@@ -25735,7 +25735,23 @@ LAYOUT (the whole server; off until the owner turns it on)
                  the agent slices are removed; otherwise at the next daemon
                  start with none live.
   layout status  The root helper's layout report, the owner's setting, and
-                 why scopes are off when they are.
+                 why scopes are off when they are. Then what to fix: RED
+                 when the bus policy (/etc/dbus-1/system.d/k2-agents.conf)
+                 is missing while the fence or agent identity is on, with the
+                 one command that installs it (k2 agent isolation layout on);
+                 the Unix-socket block's mode; and each socket it refused.
+
+UNIX SOCKETS (fenced sessions)
+  A fenced session reaches only its own hook socket, sockets in its own
+  temp folder, and the sockets you allow for that agent. Everything else
+  (systemd's buses, your tmux, an ssh-agent, a container socket) is
+  refused, where the kernel supports it (5.19 or later, Yama ptrace scope
+  0 or 1); elsewhere layout status says Unix sockets aren't blocked.
+  To allow a socket for one agent, put its exact path on a line of
+  ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # for a
+  comment) and restart the agent. systemd's and D-Bus's buses and anything
+  under ~/.k2 are never allowed there. The daemon's K2_AGENT_SOCKBLOCK=record
+  only records (a warning in layout status); =off turns it off.
 
 WHO MAY
   The server's owner turns the fence on or off. An admin may turn it on, not off.
@@ -25771,7 +25787,7 @@ WHAT IT SAYS
   it can move a process out of its label or into another agent's cgroup,
   or read the owner token on disk. A fenced agent (k2 agent isolation <ws>
   fence) can't write to its cgroup files, but unless the Unix-socket block
-  enforces (it records by default), it can still reach systemd's buses and
+  enforces (the default where the kernel supports it), it can still reach systemd's buses and
   your tmux, which can move it.
 
 WHO MAY
@@ -25793,10 +25809,10 @@ LABELLED BY AGENT (on wherever the server can have it)
   unit. K5 does this with the standard Linux kernel; no custom kernel.
   - Labelled: each process an agent starts carries its agent's label
     (systemd-cgls, ps -o pid,cgroup,cmd, k2 agent whois <pid>). A fenced
-    agent can't write to its cgroup files. Unless the Unix-socket block
-    enforces (it records by default), it can still reach programs of the same user over Unix sockets
-    (systemd's buses, your tmux), which can move it or run commands for it
-    outside its fence.
+    agent can't write to its cgroup files, and where the kernel supports
+    the Unix-socket block (on by default) it can't reach programs of the
+    same user over Unix sockets (systemd's buses, your tmux), which could
+    move it or run commands for it outside its fence.
   - A copied terminal or job passport alone no longer works: the daemon
     accepts it only on that session's own socket, only from a process in
     that agent's cgroup (else 403 passport_wrong_cgroup, with an audit row),
@@ -25821,9 +25837,10 @@ LABELLED BY AGENT (on wherever the server can have it)
   the owner token on disk, or ptrace where the kernel allows it), it can
   move any agent's processes out of their cgroup (that drops their label
   and their passport stops working), and it can call as the owner. A
-  fenced agent can't do these directly, but unless the Unix-socket block
-  enforces it can still reach systemd's buses and your tmux, which can do
-  them for it. Fencing an agent does not protect it from an unfenced one.
+  fenced agent can't do these directly, and where the Unix-socket block
+  runs (the default where the kernel supports it) it can't reach systemd's
+  buses or your tmux to have them done. Fencing an agent does not protect
+  it from an unfenced one.
 
   Agent scopes (the owner's switch, off until turned on): k2 agent
   isolation layout on gives every new session, job run and service its own
@@ -25876,19 +25893,36 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   that can't be fenced doesn't start (it says why); never silently
   unfenced. An agent can't turn its own fence off.
 
-  A fenced session's first program runs under a supervisor that, for now,
-  only records each Unix-socket connect (in ~/.k2/agents/<workspace>/
-  sockblock.log, which the owner reads; nothing is refused yet). Anything
-  the session leaves running in the background ends when its first program
-  ends. While the supervisor handles a blocking connect, a signal the
-  program catches (a handled Ctrl-C, a timer) waits until the connect
-  returns.
+  A fenced session's first program runs under a supervisor that blocks its
+  Unix-socket connects (on by default where the kernel supports it: 5.19
+  or later, Yama ptrace scope 0 or 1). It reaches only its own hook socket,
+  sockets in its own temp folder, and the sockets its owner allows; the
+  rest (systemd's buses, the user's systemd manager at /run/user/<uid>/bus,
+  your tmux or screen, an ssh-agent, a container socket, K2's own vault
+  socket) is refused with "Connection refused" and written to
+  ~/.k2/agents/<workspace>/sockblock.log. k2 agent isolation layout status
+  names each refused socket. Anything the session leaves running in the
+  background ends when its first program ends. While the supervisor
+  handles a blocking connect, a signal the program catches (a handled
+  Ctrl-C, a timer) waits until the connect returns.
 
-  Not yet a boundary: Unix sockets (systemd's buses, your tmux or screen,
-  an ssh-agent, a container socket) and, on kernels before 6.12, signals
-  to other processes aren't blocked. Through those sockets a fenced agent
-  can run commands outside its fence (systemd-run --user, a new tmux
-  window) or ask systemd to move its processes.
+  Allowing a socket: an agent that needs one (an ssh-agent, a container
+  socket) gets it from its owner: its exact path on a line of
+  ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # starts a
+  comment), then a restart of the agent. No link on the way; it must be a
+  socket. systemd's and D-Bus's buses and anything under ~/.k2 are never
+  allowed. Agents: you can't write that file; ask your person.
+
+  Where the kernel can't run the block, layout status says plainly that
+  Unix sockets aren't blocked on this box, and fenced sessions start
+  without it. The daemon's K2_AGENT_SOCKBLOCK=record only records (nothing
+  is refused; layout status warns while it is set); =off turns it off;
+  =enforce refuses to start a fenced session where the block can't run.
+  On kernels before 6.12, signals to other processes aren't blocked.
+
+  The vault socket (~/.k2/vault.sock) serves people only: a fenced
+  session, a process in an agent's cgroup or scope, and anything started
+  inside K2 get one fixed refusal on every route.
 
   Inside a fence, something refused reads "Permission denied". Builds in the
   workspace, git in the workspace, and the shared caches (cargo, npm, bun,
@@ -26015,6 +26049,12 @@ if mode == "status":
             print("    %s" % w)
     for o in v.get("oldLayout") or []:
         print("  old layout: %s (%s)" % (o.get("agent"), o.get("why")))
+    for w in v.get("warnings") or []:
+        print("  %s: %s" % (w.get("tag"), w.get("text")))
+        if w.get("fix"):
+            print("    fix: %s" % w["fix"])
+    for r in (sb.get("refused") if isinstance(sb, dict) else None) or []:
+        print("  refused socket: %s (agent %s, %s time(s), last %s)" % (r.get("path"), r.get("workspace"), r.get("count"), r.get("last")))
 elif mode == "on":
     if v.get("changed"):
         print("Agent scopes are on: %s." % v.get("appliesTo"))
@@ -45932,8 +45972,9 @@ k2 vault carry import <file> [--workspace <id>] [--apply] [--json]
 Move secrets to another box. export seals them so only the target vault
 opens them; import lists first and changes nothing until --apply.
 Workspace secrets land by workspace id on the new box, never by name.
-Export is for people: the owner or a login with the right. An agent can
-read the recipient and import.
+Export is for people: the owner or a login with the right, from their own
+terminal or SSH login (not a K2 terminal), and it asks you to confirm, at
+the computer. An agent can read the recipient and import.
 
 Example:
   new box: k2 vault recipient
@@ -48642,7 +48683,14 @@ if sys.argv[6]:
 print(json.dumps(body))' \
                         "$carry_recipient" "$carry_target" "$own_box_move" \
                         "$(IFS=$'\x1f'; echo "${carry_ws[*]:-}")" "$(IFS=$'\x1f'; echo "${carry_server[*]:-}")" "$carry_target_ws")"
-                    _vault_call POST carry/export "$cb"
+                    # People only, at the computer: the vault socket and the
+                    # carry-export confirm, bound to the target vault.
+                    _vault_person_guard
+                    local ctok
+                    ctok="$(_vault_confirm_token carry-export "$carry_target" "export to vault $carry_target")" || exit 3
+                    _vault_sock_call POST carry/export "$(_with_confirm_token "$cb" "$ctok")"
+                    ctok=""
+                    [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
                     ( umask 077; printf '%s' "$_SC_BODY" | python3 -c '
 import base64, json, sys
 v = json.load(sys.stdin)
@@ -72452,8 +72500,9 @@ PEOPLE ONLY
   don't run it — tell your owner.
 
 MOVING TO ANOTHER BOX
-  Export is for people: the owner or a login with the right. An agent can
-  read the recipient and import. A person runs `k2 vault carry export
+  Export is for people: the owner or a login with the right, from their
+  own terminal (it asks for the vault confirm, at the computer). An agent
+  can read the recipient and import. A person runs `k2 vault carry export
   --recipient … --target … --workspace <ws> --out carry.age` on the old
   box; on the new box, with "Let this agent manage server-wide secrets",
   `k2 vault recipient` and `k2 vault carry import carry.age --workspace

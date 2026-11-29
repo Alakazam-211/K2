@@ -124,6 +124,26 @@ fn set_vault_password(t: &T, pw: &str) {
     assert_eq!(s, 200, "{v}");
 }
 
+const CARRY_PW: &str = "correct horse battery";
+
+/// A `carry-export` confirm for `c` on `t`, bound to the target vault id
+/// (the vault password, set on `t` the first time).
+fn carry_token(t: &T, c: &VaultCaller, target: &str) -> String {
+    if !t.v.has_confirm_password() {
+        set_vault_password(t, CARRY_PW);
+    }
+    let (s, v) = call(t, CONFIRM_FINISH, c, json!({ "action": crate::vault_use_routes::CARRY_EXPORT_CONFIRM, "secretId": target, "method": "vault-password", "password": CARRY_PW }));
+    assert_eq!(s, 200, "a carry-export confirm for {:?}: {v}", c.actor);
+    v["token"].as_str().expect("token").to_string()
+}
+
+/// `body` (a carry export's) with `c`'s confirm for its target vault.
+fn confirmed(t: &T, c: &VaultCaller, mut body: Value) -> Value {
+    let target = body["targetVaultId"].as_str().expect("targetVaultId").to_string();
+    body["confirmToken"] = json!(carry_token(t, c, &target));
+    body
+}
+
 /// A recovery key, shown and confirmed by a person at this computer.
 /// Returns the phrase.
 fn set_up_recovery(t: &T) -> String {
@@ -459,7 +479,7 @@ fn a_carry_opens_only_in_the_target_vault_and_lists_before_applying() {
     let (s, r) = call(&dst, RECIPIENT, &owner(), Value::Null);
     assert_eq!(s, 200, "{r}");
     let body = json!({ "targetRecipient": r["recipient"], "targetVaultId": r["vaultId"], "server": ["STRIPE_KEY"] });
-    let (s, ex) = call(&src, CARRY_EXPORT, &owner(), body);
+    let (s, ex) = call(&src, CARRY_EXPORT, &owner_tty(), confirmed(&src, &owner_tty(), body));
     assert_eq!(s, 200, "{ex}");
     assert_eq!(ex["count"], 1);
     assert!(!ex.to_string().contains(SENTINEL), "export response carries ciphertext only");
@@ -531,7 +551,7 @@ fn a_carry_import_matches_the_workspace_by_id_never_by_name() {
             if let Some(t) = target_ws {
                 body["targetWorkspaceId"] = json!(t);
             }
-            let (s, ex) = call(&src, CARRY_EXPORT, &owner(), body);
+            let (s, ex) = call(&src, CARRY_EXPORT, &owner_tty(), confirmed(&src, &owner_tty(), body));
             assert_eq!(s, 200, "{ex}");
             assert_eq!(ex["count"], 1, "{ex}");
             assert!(!ex.to_string().contains(SENTINEL), "export response carries ciphertext only");
@@ -608,7 +628,7 @@ fn every_carry_route_refuses_an_agent_without_the_switch() {
         let (s, r) = call(&dst, RECIPIENT, &owner(), Value::Null);
         assert_eq!(s, 200, "{r}");
         let export = json!({ "targetRecipient": r["recipient"], "targetVaultId": r["vaultId"], "server": ["STRIPE_KEY"] });
-        let (s, ex) = call(&src, CARRY_EXPORT, &owner(), export.clone());
+        let (s, ex) = call(&src, CARRY_EXPORT, &owner_tty(), confirmed(&src, &owner_tty(), export.clone()));
         assert_eq!(s, 200, "{ex}");
         let carry = ex["carryB64"].clone();
         for c in [agent("ws1", false), shell("ws1"), login(Role::Member)] {
@@ -664,8 +684,9 @@ fn a_carry_export_is_for_people_even_with_the_switch() {
         assert!(!crate::session_token::is_agent_verb(CARRY_EXPORT), "the export is no agent verb");
         assert!(crate::session_token::is_agent_verb(CARRY_IMPORT), "the import still is");
 
-        // A person exports; the agent with the switch imports it.
-        let (s, ex) = call(&src, CARRY_EXPORT, &owner(), body);
+        // A person exports (with the confirm); the agent with the switch
+        // imports it.
+        let (s, ex) = call(&src, CARRY_EXPORT, &owner_tty(), confirmed(&src, &owner_tty(), body));
         assert_eq!(s, 200, "{ex}");
         assert_eq!(ex["count"], 2, "{ex}");
         let (s, v) = call(&dst, CARRY_IMPORT, &agent("ws2", true), json!({ "carryB64": ex["carryB64"], "apply": true }));
@@ -674,10 +695,12 @@ fn a_carry_export_is_for_people_even_with_the_switch() {
     });
 }
 
-/// People keep what they had: the owner and an Admin login carry with no
-/// confirm (the H21 audit row names them).
+/// People carry with the vault confirm, on every transport, as the box
+/// move's export: a person at a terminal outside K2 (the vault socket), an
+/// Admin login, and the owner token (the K2 app) with the confirm; the H21
+/// audit row names them.
 #[test]
-fn people_still_carry_and_are_named_in_the_audit() {
+fn people_carry_with_the_confirm_and_are_named_in_the_audit() {
     use crate::vault_use_routes::{CARRY_EXPORT, RECIPIENT};
     crate::test_support::with_temp_home(|| {
         let src = vault();
@@ -686,8 +709,8 @@ fn people_still_carry_and_are_named_in_the_audit() {
         let (s, r) = call(&dst, RECIPIENT, &owner(), Value::Null);
         assert_eq!(s, 200, "{r}");
         let body = json!({ "targetRecipient": r["recipient"], "targetVaultId": r["vaultId"], "server": ["STRIPE_KEY"] });
-        for (c, who) in [(owner(), "owner"), (login(Role::Admin), "connect:lee")] {
-            let (s, ex) = call(&src, CARRY_EXPORT, &c, body.clone());
+        for (c, who) in [(owner_tty(), "owner"), (login(Role::Admin), "connect:lee"), (owner(), "owner")] {
+            let (s, ex) = call(&src, CARRY_EXPORT, &c, confirmed(&src, &c, body.clone()));
             assert_eq!(s, 200, "{who}: {ex}");
             assert_eq!(ex["count"], 1, "{who}: {ex}");
             let rows = src.v.audit(&Default::default(), &Actor::Owner).expect("audit");
@@ -697,6 +720,54 @@ fn people_still_carry_and_are_named_in_the_audit() {
                 .unwrap_or_else(|| panic!("no carry-export summary for {who}: {rows:?}"));
             assert_eq!(summary.count, 1);
         }
+    });
+}
+
+/// A carry export needs a person and the vault confirm on every transport
+/// (the vault socket, TCP with a token, a cell socket): the owner token
+/// alone (a non-person over TCP) is refused; a person without the confirm
+/// is asked for it; a confirm for another target vault, or one already
+/// spent, is refused; a passport is refused even with a person's token.
+/// Nothing is sealed and no carry row is written for any of them.
+#[test]
+fn a_carry_export_needs_a_person_and_the_confirm() {
+    use crate::vault_use_routes::{CARRY_EXPORT, RECIPIENT};
+    crate::test_support::with_temp_home(|| {
+        let src = vault();
+        let dst = vault();
+        set_server(&src, "STRIPE_KEY", SENTINEL);
+        let (s, r) = call(&dst, RECIPIENT, &owner(), Value::Null);
+        assert_eq!(s, 200, "{r}");
+        let body = json!({ "targetRecipient": r["recipient"], "targetVaultId": r["vaultId"], "server": ["STRIPE_KEY"] });
+        let refused = |c: &VaultCaller, b: Value, want: &str| {
+            let (s, v) = call(&src, CARRY_EXPORT, c, b);
+            assert_eq!((s, code(&v)), (403, want), "{:?}: {v}", c.actor);
+            assert!(v.get("carryB64").is_none(), "sealed something for {:?}: {v}", c.actor);
+            assert!(!v.to_string().contains(SENTINEL), "{v}");
+        };
+        // The owner token alone (TCP, a cell socket, the vault socket with
+        // no terminal): no person, no confirm.
+        refused(&owner(), body.clone(), "person_required");
+        // A person without the confirm: asked for it.
+        refused(&owner_tty(), body.clone(), "vault_confirm_required");
+        refused(&login(Role::Admin), body.clone(), "vault_confirm_required");
+        // A confirm bound to another target vault.
+        let mut other = body.clone();
+        other["confirmToken"] = json!(carry_token(&src, &owner_tty(), "another-vault"));
+        refused(&owner_tty(), other, "vault_confirm_required");
+        // A passport, even carrying a person's token.
+        let mut stolen = body.clone();
+        stolen["confirmToken"] = json!(carry_token(&src, &owner_tty(), r["vaultId"].as_str().unwrap()));
+        refused(&agent("ws1", true), stolen.clone(), "owner_only");
+        // A confirm is spent once.
+        let ok = confirmed(&src, &owner_tty(), body.clone());
+        let (s, v) = call(&src, CARRY_EXPORT, &owner_tty(), ok.clone());
+        assert_eq!(s, 200, "{v}");
+        let (s, v) = call(&src, CARRY_EXPORT, &owner_tty(), ok);
+        assert_eq!(s, 403, "a spent confirm: {v}");
+        let rows = src.v.audit(&Default::default(), &Actor::Owner).expect("audit");
+        let carry = rows.iter().filter(|r| r.action == "carry-export" && r.secret_id.is_none()).count();
+        assert_eq!(carry, 1, "only the confirmed export wrote a carry row: {rows:?}");
     });
 }
 

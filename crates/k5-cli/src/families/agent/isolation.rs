@@ -326,21 +326,21 @@ pub fn layout_reader(body: &[u8], mode: Mode) -> Shown {
         match mode {
             Mode::Status => status_lines(&mut o, &v)?,
             Mode::On => {
-                if has(&v, "changed", 39)? {
-                    let applies = get_s(&v, "appliesTo", 40)?;
+                if has(&v, "changed", 45)? {
+                    let applies = get_s(&v, "appliesTo", 46)?;
                     o.line(&format!("Agent scopes are on: {applies}."));
-                    nft_lines(&mut o, &v, 41)?;
+                    nft_lines(&mut o, &v, 47)?;
                 } else {
                     o.line("Agent scopes were already on.");
                 }
             }
             Mode::Off => {
-                let applies = get_s(&v, "appliesTo", 49)?;
+                let applies = get_s(&v, "appliesTo", 55)?;
                 o.line(&format!("Agent scopes are off: {applies}."));
-                if has(&v, "message", 50)? {
-                    let m = p::idx(&v, "message", 51)?;
+                if has(&v, "message", 56)? {
+                    let m = p::idx(&v, "message", 57)?;
                     let Value::Str(_) = &m else {
-                        return Err(Raise::no_attribute(51, &m, "rstrip"));
+                        return Err(Raise::no_attribute(57, &m, "rstrip"));
                     };
                     let text = py::str_of(&m);
                     o.line(&format!("  {}.", text.trim_end_matches('.')));
@@ -435,6 +435,28 @@ fn status_lines(o: &mut Out, v: &Value) -> Result<(), Raise> {
         let agent = get_s(&item, "agent", 37)?;
         let why = get_s(&item, "why", 37)?;
         o.line(&format!("  old layout: {agent} ({why})"));
+    }
+    // What the owner should fix (RED, YELLOW) and what holds in part
+    // (NOTE), then the sockets the block refused.
+    let warnings = p::or(p::dget(v, "warnings", 38)?, p::empty_list());
+    for w in py_iter(&warnings, 38)? {
+        let tag = get_s(&w, "tag", 39)?;
+        let text = get_s(&w, "text", 39)?;
+        o.line(&format!("  {tag}: {text}"));
+        if has(&w, "fix", 40)? {
+            o.line(&format!("    fix: {}", py::str_of(&p::idx(&w, "fix", 41)?)));
+        }
+    }
+    let refused = match &sb {
+        Value::Object(_) => p::or(p::dget(&sb, "refused", 42)?, p::empty_list()),
+        _ => p::empty_list(),
+    };
+    for r in py_iter(&refused, 42)? {
+        let path = get_s(&r, "path", 43)?;
+        let ws = get_s(&r, "workspace", 43)?;
+        let count = get_s(&r, "count", 43)?;
+        let last = get_s(&r, "last", 43)?;
+        o.line(&format!("  refused socket: {path} (agent {ws}, {count} time(s), last {last})"));
     }
     Ok(())
 }
@@ -532,6 +554,21 @@ mod tests {
     }
 
     #[test]
+    fn the_warning_and_refused_socket_lines() {
+        let r = layout_reader(
+            br#"{"placing":false,"setting":"off","sockblock":{"state":"enforce: x","refused":[{"workspace":"w1","path":"/run/user/1/bus","count":2,"last":"t"}]},"warnings":[{"level":"red","tag":"RED","text":"the bus policy is missing","fix":"k2 agent isolation layout on"},{"tag":"NOTE","text":"held by enforce"}]}"#,
+            Mode::Status,
+        );
+        assert_eq!(
+            r.stdout,
+            "Agent scopes: off (the owner's setting: off)\n  Unix-socket block: enforce: x\n  RED: the bus policy is missing\n    fix: k2 agent isolation layout on\n  NOTE: held by enforce\n  refused socket: /run/user/1/bus (agent w1, 2 time(s), last t)\n"
+        );
+        assert_eq!(r.exit, Exit::Ok);
+        let r = layout_reader(br#"{"warnings":7}"#, Mode::Status);
+        assert!(r.stderr.contains("\", line 38, in <module>\n"), "{}", r.stderr);
+    }
+
+    #[test]
     fn the_agents_table_lines() {
         let r = layout_reader(
             br#"{"placing":true,"setting":"on","sockblock":{"state":"on"},"nft":{"state":"stale","why":["a slice was re-made",3],"what":"not printed"},"oldLayout":[{"agent":"x","why":"y"}]}"#,
@@ -563,7 +600,7 @@ mod tests {
             br#"{"changed":true,"nft":{"state":"on","why":true}}"#,
             Mode::On,
         );
-        assert!(r.stderr.contains("\", line 44, in <module>\n"));
+        assert!(r.stderr.contains("\", line 50, in <module>\n"));
         assert!(r
             .stderr
             .ends_with("TypeError: 'bool' object is not iterable\n"));

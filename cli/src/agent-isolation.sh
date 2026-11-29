@@ -138,6 +138,12 @@ if mode == "status":
             print("    %s" % w)
     for o in v.get("oldLayout") or []:
         print("  old layout: %s (%s)" % (o.get("agent"), o.get("why")))
+    for w in v.get("warnings") or []:
+        print("  %s: %s" % (w.get("tag"), w.get("text")))
+        if w.get("fix"):
+            print("    fix: %s" % w["fix"])
+    for r in (sb.get("refused") if isinstance(sb, dict) else None) or []:
+        print("  refused socket: %s (agent %s, %s time(s), last %s)" % (r.get("path"), r.get("workspace"), r.get("count"), r.get("last")))
 elif mode == "on":
     if v.get("changed"):
         print("Agent scopes are on: %s." % v.get("appliesTo"))

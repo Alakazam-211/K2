@@ -22,10 +22,18 @@
 //! Abstract and relative names are refused. Other families are connected as
 //! asked.
 //!
-//! Two modes ([`Mode`]): `record` (the default for now) decides as enforce
-//! would, writes every decision to `~/.k2/agents/<ws>/sockblock.log`, and
-//! allows; `enforce` refuses. The daemon's `K2_AGENT_SOCKBLOCK`
-//! (`enforce|record|off`) overrides it.
+//! Plus (3) the sockets the owner allows for that agent: exact paths, one
+//! per line, in `~/.k2/agents/<ws>/sockets.allow` (outside the agent's
+//! view), each opened with no link on the way ([`allow_list`]). systemd's
+//! and D-Bus's buses and anything under K2's home are never allowed there.
+//!
+//! Two modes ([`Mode`]): `enforce` (the default where the kernel supports
+//! the block: 5.19+, seccomp user notification, Yama 0 or 1) refuses;
+//! `record`, only when the daemon's `K2_AGENT_SOCKBLOCK=record` asks for it,
+//! decides as enforce would, writes every decision to
+//! `~/.k2/agents/<ws>/sockblock.log`, and allows. `off` turns it off. Where
+//! the kernel can't run it, fenced sessions start without it and the status
+//! says plainly that Unix sockets aren't blocked on this box.
 //!
 //! Linux (x86-64, aarch64) only; elsewhere the daemon never sets it.
 
@@ -44,8 +52,14 @@ mod run_tests;
 #[cfg(test)]
 mod tests;
 
-/// The daemon's switch: `enforce`, `record` (the default) or `off`.
+/// The daemon's switch: `enforce` (the default where supported), `record`
+/// (only when set) or `off`.
 pub const ENV_SWITCH: &str = "K2_AGENT_SOCKBLOCK";
+/// The owner's per-agent allow list, beside the log: one absolute socket
+/// path per line (`#` starts a comment).
+pub const ALLOW_NAME: &str = "sockets.allow";
+/// At most this many allowed sockets per agent.
+pub const ALLOW_MAX: usize = 32;
 /// The decision log, in the agent's own folder (`~/.k2/agents/<ws>/`),
 /// outside its view.
 pub const LOG_NAME: &str = "sockblock.log";
@@ -73,15 +87,48 @@ impl Mode {
     }
 }
 
-/// The switch's value: the mode, or off (`None`). Unset or empty: record.
-pub fn mode_from(v: Option<&str>) -> Option<Mode> {
+/// What the switch says, before the kernel is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// Unset, empty, `1`, `on` or an unknown word: enforce where the kernel
+    /// supports the block.
+    Default,
+    /// `record`: log every decision and refuse nothing (an explicit opt-in).
+    Record,
+    /// `enforce`: refuse; where the kernel can't, fenced sessions don't start.
+    Enforce,
+    /// `off`, `0`, `false`, `no`.
+    Off,
+}
+
+/// Read the switch's value.
+pub fn switch_from(v: Option<&str>) -> Switch {
     match v.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-        None | Some("") | Some("record") | Some("1") | Some("on") => Some(Mode::Record),
-        Some("enforce") => Some(Mode::Enforce),
-        Some("off" | "0" | "false" | "no") => None,
-        // Unknown words: the safe default, said in /boot-status.
-        Some(_) => Some(Mode::Record),
+        Some("record") => Switch::Record,
+        Some("enforce") => Switch::Enforce,
+        Some("off" | "0" | "false" | "no") => Switch::Off,
+        // Unset, `1`, `on`, unknown words: the default (said in the status).
+        _ => Switch::Default,
     }
+}
+
+/// The mode for a switch on a box where the block is (`supported`) or
+/// isn't supported. Off: `None`. The default is enforce where supported;
+/// where it isn't, record, which starts the session without the block (its
+/// log says so) rather than refusing it.
+pub fn mode_for(sw: Switch, supported: bool) -> Option<Mode> {
+    match sw {
+        Switch::Off => None,
+        Switch::Record => Some(Mode::Record),
+        Switch::Enforce => Some(Mode::Enforce),
+        Switch::Default if supported => Some(Mode::Enforce),
+        Switch::Default => Some(Mode::Record),
+    }
+}
+
+/// The switch's value read on this box: the mode, or off (`None`).
+pub fn mode_from(v: Option<&str>) -> Option<Mode> {
+    mode_for(switch_from(v), support().is_ok())
 }
 
 /// The daemon's mode for fenced sessions now.
@@ -103,6 +150,9 @@ pub struct BlockSpec {
     pub tmp_dir: String,
     /// The decision log (`~/.k2/agents/<ws>/sockblock.log`).
     pub log: String,
+    /// The sockets the owner allows for this agent ([`allow_list`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
 }
 
 /// The block for a fenced session of agent `ws` (`None` with the switch off
@@ -130,7 +180,53 @@ pub fn spec_for(ws_dir: &Path, tmp_dir: &Path, hook_sock: Option<&str>) -> Optio
         k2_uid,
         tmp_dir: std::fs::canonicalize(tmp_dir).unwrap_or_else(|_| tmp_dir.to_path_buf()).to_string_lossy().into_owned(),
         log: ws_dir.join(LOG_NAME).to_string_lossy().into_owned(),
+        allow: allow_list(ws_dir, &crate::paths::k2_home(), k2_uid).0,
     })
+}
+
+/// The owner's allow list for the agent whose folder is `ws_dir`: the
+/// entries the block takes, and the ones it never takes with why (shown by
+/// `k2 agent isolation layout status`). No file: nothing allowed.
+pub fn allow_list(ws_dir: &Path, k2_home: &Path, uid: u32) -> (Vec<String>, Vec<(String, String)>) {
+    let text = std::fs::read_to_string(ws_dir.join(ALLOW_NAME)).unwrap_or_default();
+    allow_entries(&text, k2_home, uid)
+}
+
+/// [`allow_list`] from the file's text (pure).
+pub fn allow_entries(text: &str, k2_home: &Path, uid: u32) -> (Vec<String>, Vec<(String, String)>) {
+    let mut ok: Vec<String> = Vec::new();
+    let mut never = Vec::new();
+    for line in text.lines() {
+        let p = line.split('#').next().unwrap_or("").trim();
+        if p.is_empty() {
+            continue;
+        }
+        match never_allowed(p, k2_home, uid) {
+            Some(why) => never.push((p.to_string(), why)),
+            None if ok.iter().any(|o| o == p) => {}
+            None if ok.len() >= ALLOW_MAX => never.push((p.to_string(), format!("past the first {ALLOW_MAX} entries"))),
+            None => ok.push(p.to_string()),
+        }
+    }
+    (ok, never)
+}
+
+/// Why `p` can't be on an allow list, else `None`.
+pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
+    if !plain_absolute(p) {
+        return Some("not a plain absolute path (no `.`, `..` or empty parts)".into());
+    }
+    let k2 = k2_home.to_string_lossy();
+    let k2 = k2.trim_end_matches('/');
+    if !k2.is_empty() && (p == k2 || p.starts_with(&format!("{k2}/"))) {
+        return Some(format!("under {}'s own folder (its vault and control sockets)", crate::brand::PRODUCT_NAME));
+    }
+    let run = format!("/run/user/{uid}");
+    let buses = [format!("{run}/bus"), "/run/dbus/system_bus_socket".to_string(), "/var/run/dbus/system_bus_socket".to_string()];
+    if buses.iter().any(|b| b == p) || p.starts_with(&format!("{run}/systemd/")) || p.starts_with("/run/systemd/") {
+        return Some("systemd's and D-Bus's sockets run commands outside the fence".into());
+    }
+    None
 }
 
 /// Whether this box has what the block needs (seccomp user notification
@@ -185,28 +281,99 @@ pub fn kernel_version(rel: &str) -> Option<(u32, u32)> {
 /// For `/boot-status` `agentIsolation.sockblock`.
 pub fn status_json() -> serde_json::Value {
     let raw = std::env::var(ENV_SWITCH).ok();
-    status_for(mode_from(raw.as_deref()), raw.as_deref(), support(), yama_scope())
+    status_for(raw.as_deref(), support(), yama_scope())
 }
 
+/// The plain line where fenced sessions run without the block.
+pub const NOT_BLOCKED: &str = "Unix sockets aren't blocked on this box";
+
 /// [`status_json`] from its inputs (tests).
-pub fn status_for(m: Option<Mode>, raw: Option<&str>, sup: Result<(), String>, yama: Option<u32>) -> serde_json::Value {
+pub fn status_for(raw: Option<&str>, sup: Result<(), String>, yama: Option<u32>) -> serde_json::Value {
+    let sw = switch_from(raw);
+    let m = mode_for(sw, sup.is_ok());
     let running = m.is_some() && sup.is_ok();
-    let state = match (m, &sup) {
-        (None, _) => "off".to_string(),
-        (Some(Mode::Record), Ok(())) => "record: every Unix-socket decision is logged to ~/.k2/agents/<workspace>/sockblock.log; nothing is refused yet".to_string(),
-        (Some(Mode::Enforce), Ok(())) => "enforce: fenced sessions reach only their own hook socket and sockets in their temp folder".to_string(),
-        (Some(Mode::Record), Err(e)) => format!("not running on this box ({e}): fenced sessions run without it"),
-        (Some(Mode::Enforce), Err(e)) => format!("not running on this box ({e}): fenced sessions don't start (enforce)"),
+    let (state, warning) = match (m, &sup) {
+        (None, _) => (
+            format!("off ({ENV_SWITCH}=off): Unix sockets aren't blocked for fenced sessions"),
+            Some(format!("the Unix-socket block is off ({ENV_SWITCH}=off): fenced sessions can reach any Unix socket of this user")),
+        ),
+        (Some(Mode::Enforce), Ok(())) => (
+            "enforce: fenced sessions reach only their own hook socket, sockets in their temp folder and the sockets their owner allows (~/.k2/agents/<workspace>/sockets.allow)".to_string(),
+            None,
+        ),
+        (Some(Mode::Enforce), Err(e)) => (format!("not running on this box ({e}): fenced sessions don't start ({ENV_SWITCH}=enforce)"), None),
+        (Some(Mode::Record), Ok(())) => (
+            format!("record ({ENV_SWITCH}=record): every Unix-socket decision is logged to ~/.k2/agents/<workspace>/sockblock.log; nothing is refused"),
+            Some(format!("the Unix-socket block only records ({ENV_SWITCH}=record): fenced sessions can reach any Unix socket of this user. Remove the setting to block them")),
+        ),
+        (Some(Mode::Record), Err(e)) => (format!("{NOT_BLOCKED} ({e}): fenced sessions run without the block"), Some(format!("{NOT_BLOCKED} ({e})"))),
     };
     serde_json::json!({
         "mode": m.map(Mode::as_str).unwrap_or("off"),
         "running": running,
+        // Connects are refused now (enforce, and the kernel runs it).
+        "blocking": running && m == Some(Mode::Enforce),
         "state": state,
+        "warning": warning,
         "appliesTo": "fenced sessions, their job runs and published services",
-        "switch": format!("{ENV_SWITCH}={}", raw.filter(|v| !v.is_empty()).unwrap_or("unset (record)")),
+        "switch": format!("{ENV_SWITCH}={}", raw.filter(|v| !v.trim().is_empty()).unwrap_or("unset (enforce where supported)")),
         "kernel": match sup { Ok(()) => serde_json::Value::from("ok"), Err(e) => serde_json::Value::from(e) },
         "yamaPtraceScope": yama,
     })
+}
+
+/// The sockets the block refused (or, in record, would refuse) as the
+/// agents' decision logs under `agents_dir` (`~/.k2/agents`) say: per
+/// workspace, each path with its count and last time, newest first, from
+/// the last 256 KiB of each log. Read only for the owner's status.
+pub fn refused_from_logs(agents_dir: &Path) -> Vec<serde_json::Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    const TAIL: u64 = 256 << 10;
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(agents_dir) else { return out };
+    let mut dirs: Vec<_> = rd.flatten().filter(|e| e.path().is_dir()).collect();
+    dirs.sort_by_key(|e| e.file_name());
+    for e in dirs {
+        let Ok(mut f) = std::fs::File::open(e.path().join(LOG_NAME)) else { continue };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if len > TAIL && f.seek(SeekFrom::Start(len - TAIL)).is_err() {
+            continue;
+        }
+        let mut buf = Vec::new();
+        if f.read_to_end(&mut buf).is_err() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&buf);
+        let mut seen: Vec<(String, u64, String, String)> = Vec::new();
+        for line in text.lines() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            if v["verdict"] != "refuse" {
+                continue;
+            }
+            let Some(path) = v["path"].as_str() else { continue };
+            let t = v["t"].as_str().unwrap_or("").to_string();
+            let applied = v["applied"].as_str().unwrap_or("").to_string();
+            match seen.iter_mut().find(|x| x.0 == path) {
+                Some(x) => {
+                    x.1 += 1;
+                    x.2 = t;
+                    x.3 = applied;
+                }
+                None => seen.push((path.to_string(), 1, t, applied)),
+            }
+        }
+        seen.sort_by(|a, b| b.2.cmp(&a.2));
+        for (path, count, last, applied) in seen.into_iter().take(20) {
+            out.push(serde_json::json!({
+                "workspace": e.file_name().to_string_lossy(),
+                "path": path,
+                "count": count,
+                "last": last,
+                "applied": applied,
+            }));
+        }
+    }
+    out
 }
 
 // ── addresses ────────────────────────────────────────────────────────

@@ -30,7 +30,23 @@ LAYOUT (the whole server; off until the owner turns it on)
                  the agent slices are removed; otherwise at the next daemon
                  start with none live.
   layout status  The root helper's layout report, the owner's setting, and
-                 why scopes are off when they are.
+                 why scopes are off when they are. Then what to fix: RED
+                 when the bus policy (/etc/dbus-1/system.d/k2-agents.conf)
+                 is missing while the fence or agent identity is on, with the
+                 one command that installs it (k2 agent isolation layout on);
+                 the Unix-socket block's mode; and each socket it refused.
+
+UNIX SOCKETS (fenced sessions)
+  A fenced session reaches only its own hook socket, sockets in its own
+  temp folder, and the sockets you allow for that agent. Everything else
+  (systemd's buses, your tmux, an ssh-agent, a container socket) is
+  refused, where the kernel supports it (5.19 or later, Yama ptrace scope
+  0 or 1); elsewhere layout status says Unix sockets aren't blocked.
+  To allow a socket for one agent, put its exact path on a line of
+  ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # for a
+  comment) and restart the agent. systemd's and D-Bus's buses and anything
+  under ~/.k2 are never allowed there. The daemon's K2_AGENT_SOCKBLOCK=record
+  only records (a warning in layout status); =off turns it off.
 
 WHO MAY
   The server's owner turns the fence on or off. An admin may turn it on, not off.

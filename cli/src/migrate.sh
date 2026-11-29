@@ -1083,7 +1083,14 @@ if sys.argv[6]:
 print(json.dumps(body))' \
                         "$carry_recipient" "$carry_target" "$own_box_move" \
                         "$(IFS=$'\x1f'; echo "${carry_ws[*]:-}")" "$(IFS=$'\x1f'; echo "${carry_server[*]:-}")" "$carry_target_ws")"
-                    _vault_call POST carry/export "$cb"
+                    # People only, at the computer: the vault socket and the
+                    # carry-export confirm, bound to the target vault.
+                    _vault_person_guard
+                    local ctok
+                    ctok="$(_vault_confirm_token carry-export "$carry_target" "export to vault $carry_target")" || exit 3
+                    _vault_sock_call POST carry/export "$(_with_confirm_token "$cb" "$ctok")"
+                    ctok=""
+                    [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
                     ( umask 077; printf '%s' "$_SC_BODY" | python3 -c '
 import base64, json, sys
 v = json.load(sys.stdin)

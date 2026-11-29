@@ -64,6 +64,11 @@ fn world(tag: &str) -> World {
     let root = std::fs::canonicalize(&root).unwrap();
     serve_unix(UnixListener::bind(root.join("cells/hook.sock")).unwrap(), b"hi");
     serve_unix(UnixListener::bind(root.join("out/other.sock")).unwrap(), b"other");
+    // On the owner's allow list (the role helper's rules).
+    serve_unix(UnixListener::bind(root.join("out/allowed.sock")).unwrap(), b"allowed");
+    // Stands in for the vault socket (`~/.k2/vault.sock`): never listed.
+    std::fs::create_dir_all(root.join("k2")).unwrap();
+    serve_unix(UnixListener::bind(root.join("k2/vault.sock")).unwrap(), b"vault");
     std::os::unix::fs::symlink(root.join("out/other.sock"), root.join("t/link")).unwrap();
     let abs = format!("k2sb-abs-{tag}-{}", std::process::id());
     {
@@ -179,6 +184,8 @@ fn a_session_under_the_block_enforced() {
     for row in ["other", "link", "dotdot", "abstract", "relative"] {
         assert_eq!(get(row), REFUSED, "{row}: refused (row 3)");
     }
+    assert_eq!(get("vault"), REFUSED, "a socket standing in for the vault socket: refused");
+    assert_eq!(get("allowed"), "ok allowed", "a socket the owner allows for this agent");
     assert_eq!(get("tcp"), "ok", "a blocking TCP connect (the pool)");
     assert_eq!(get("tcp_nonblock"), "ok", "a non-blocking TCP connect (EINPROGRESS passed back)");
     assert_eq!(get("dgram"), "err 1", "Unix datagram sockets can't be made (row 5)");
@@ -216,6 +223,8 @@ fn a_session_under_the_block_recorded() {
     let get = |k: &str| r.get(k).map(String::as_str).unwrap_or_else(|| panic!("row {k} missing:\n{text}"));
     assert_eq!(get("hook"), "ok hi");
     assert_eq!(get("other"), "ok other", "record lets it through");
+    assert_eq!(get("vault"), "ok vault", "record lets it through");
+    assert_eq!(get("allowed"), "ok allowed");
     assert_eq!(get("link"), "ok other");
     assert_eq!(get("abstract"), "ok abs");
     assert_eq!(get("dgram"), "ok");
@@ -262,6 +271,7 @@ fn role_helper() {
         rules: Rules {
             hook: Some(HookRule { path: root.join("cells/hook.sock").to_str().unwrap().as_bytes().to_vec(), uid }),
             tmp: Some(TmpRule { prefix: t.to_str().unwrap().as_bytes().to_vec(), dir, dev }),
+            allow: vec![root.join("out/allowed.sock").to_str().unwrap().as_bytes().to_vec()],
         },
         log: Log::open(&root.join("log")).unwrap(),
     };
@@ -360,6 +370,8 @@ fn role_client() {
     let r = res(UnixStream::connect(&via));
     out("tmp_proc_fd_by_name", &r);
     out("other", talk(&root.join("out/other.sock")));
+    out("vault", talk(&root.join("k2/vault.sock")));
+    out("allowed", talk(&root.join("out/allowed.sock")));
     out("link", talk(&tmp.join("link")));
     out("dotdot", talk(&tmp.join("../out/other.sock")));
     {

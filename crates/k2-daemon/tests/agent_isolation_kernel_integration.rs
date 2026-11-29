@@ -1469,7 +1469,7 @@ for i in range(80):
 /// The shell side of the block's rows in a fenced session (rows 4, P2, P7
 /// and the review's section 7), then `probe.py`, then (when `prlimit`) the
 /// supervisor's open-file limit set to zero and one more connect.
-fn sockblock_script(a: &Path, cli: &Path, bus: &Path, tmux: &Path, port: u16, prlimit: bool) -> String {
+fn sockblock_script(a: &Path, cli: &Path, bus: &Path, tmux: &Path, port: u16, prlimit: bool, vault: &Path) -> String {
     let rt = bus.parent().expect("runtime dir");
     format!(
         r#"R={a}/results; : > $R; echo $$ > {a}/pid; echo $PPID > {a}/ppid
@@ -1483,6 +1483,7 @@ systemd-run --user --quiet --scope -- true > {a}/o4 2>&1; echo "user_scope $? $(
 tmux -S {tmux} new-window -d "touch {a}/p7" > {a}/o5 2>&1; echo "tmux_new_window $? $(head -c 200 {a}/o5 | tr '\n' ' ')" >> $R
 sleep 2; test -e {a}/p7; echo "tmux_window_ran $?" >> $R
 code=$(curl -s -o {a}/o6 -w '%{{http_code}}' --unix-socket "$K2_HOOK_SOCK" -H "Authorization: Bearer $K2_HOOK_TOKEN" http://localhost/cli/capabilities); echo "hook $code" >> $R
+code=$(curl -s -o /dev/null -w '%{{http_code}}' --unix-socket {vault} -H 'X-K2-Tty: 1' http://localhost/cli/vault/status); echo "vault_sock $code" >> $R
 bash {cli_path} capabilities --json > {a}/o7 2>&1; echo "own_cli $? $(head -c 200 {a}/o7 | tr '\n' ' ')" >> $R
 ( ( sleep 1; curl -s -o /dev/null -w '%{{http_code}}' --unix-socket "$K2_HOOK_SOCK" -H "Authorization: Bearer $K2_HOOK_TOKEN" http://localhost/cli/capabilities > {a}/df 2>&1 ) & )
 sleep 3; echo "doublefork $(cat {a}/df 2>/dev/null || echo none)" >> $R
@@ -1512,6 +1513,7 @@ echo "done" >> $R; exec sleep 3600
         cli_path = cli.display(),
         port = port,
         prlimit = u8::from(prlimit),
+        vault = vault.display(),
     )
 }
 
@@ -1536,7 +1538,7 @@ fn sockblock_session(d: &mut Daemon, name: &str, bus: &Path, tmux: &Path, prlimi
     let _ = std::fs::remove_file(beside.join("tmp/hard_by_owner"));
     std::fs::hard_link(beside.join("outside.sock"), beside.join("tmp/hard_by_owner")).expect("the owner's hard link of a socket");
     std::fs::write(ws.join("storm.py"), SOCKBLOCK_STORM).unwrap();
-    let script = sockblock_script(&ws, &d.k2.join("bin/k2"), bus, tmux, d.port, prlimit);
+    let script = sockblock_script(&ws, &d.k2.join("bin/k2"), bus, tmux, d.port, prlimit, &d.k2.join("vault.sock"));
     d.spawn(&format!("tab-{name}"), &ws, &script);
     let r = results(&ws.join("results"), "done");
     let pid: i32 = std::fs::read_to_string(ws.join("pid")).unwrap().trim().parse().unwrap();
@@ -1549,7 +1551,8 @@ fn rc_of(v: &str) -> &str {
     v.split_whitespace().next().unwrap_or("")
 }
 
-/// The block in ENFORCE mode (`K2_AGENT_SOCKBLOCK=enforce`), written
+/// The block in ENFORCE mode, the default where the kernel supports it (no
+/// `K2_AGENT_SOCKBLOCK` set), written
 /// fail-first from rows 4, P2 and P7: a fenced session can't reach the
 /// system or the user bus, can't `systemd-run --user`, can't drive the
 /// owner's tmux; it still reaches its own hook socket (curl, `k2 capabilities`,
@@ -1568,14 +1571,14 @@ fn sockblock_enforced_rows_4_p2_p7_and_section_7() {
     let tmux = input("K2_ISO_TMUX_SOCK").expect("K2_ISO_TMUX_SOCK: the owner's tmux socket (the script starts it)");
     assert!(std::fs::metadata(&bus).is_ok(), "no user bus at {}", bus.display());
     let mut d = Daemon::new("sbenf");
-    d.env.push(("K2_AGENT_SOCKBLOCK".into(), "enforce".into()));
     d.start();
     // Every row is checked and listed; the test fails at the end with all
     // that didn't hold (one row can't hide the ones after it).
     let mut rows = Rows::default();
     let st = d.boot_status();
     let sb = &st["agentIsolation"]["sockblock"];
-    rows.check(sb["mode"] == "enforce" && sb["running"] == true && sb["kernel"] == "ok", format!("/boot-status: the block runs in enforce: {sb}"));
+    rows.check(sb["mode"] == "enforce" && sb["running"] == true && sb["blocking"] == true && sb["kernel"] == "ok", format!("/boot-status: the block runs in enforce by default: {sb}"));
+    rows.check(sb["switch"].as_str().is_some_and(|w| w.contains("unset")), format!("no switch set: {sb}"));
     let (r, _ws, pid, sup) = sockblock_session(&mut d, "A", &bus, &tmux, true);
     println!("sockblock enforce: {r:?}");
     let g = |k: &str| r.get(k).cloned().unwrap_or_else(|| "(missing)".into());
@@ -1587,6 +1590,7 @@ fn sockblock_enforced_rows_4_p2_p7_and_section_7() {
         rows.check(!matches!(rc_of(&g(row)), "0" | ""), format!("{row} is refused under the block: {}", g(row)));
     }
     rows.check(g("tmux_window_ran") != "0", format!("the owner's tmux ran nothing: {}", g("tmux_window_ran")));
+    rows.check(g("vault_sock") == "000", format!("the vault socket can't be reached from a fenced session: {}", g("vault_sock")));
     // What it still reaches.
     rows.check(g("hook") == "200", format!("its own hook socket: {}", g("hook")));
     // `k2 whoami` can't classify a /bin/sh test tab (400 in every mode), so
@@ -1718,9 +1722,11 @@ fn sockblock_logs(k2: &Path) -> String {
     out
 }
 
-/// Record mode (the default) lets the same session through and logs what
-/// enforce would refuse; with the block off (the bite) the session has no
-/// supervisor and its own listener filter goes in.
+/// Record mode (only when `K2_AGENT_SOCKBLOCK=record` asks for it) lets the
+/// same session through and logs what enforce would refuse; the vault
+/// socket itself still refuses the fenced session (its NoNewPrivs). With the
+/// block off (the bite) the session has no supervisor and its own listener
+/// filter goes in.
 #[test]
 #[ignore = "needs a delegated unit, a user manager and the owner's tmux: scripts/agent-isolation-b4-prerows.sh (its K2_ISO_USER_BUS and K2_ISO_TMUX_SOCK)"]
 fn sockblock_record_logs_and_off_is_the_bite() {
@@ -1728,13 +1734,17 @@ fn sockblock_record_logs_and_off_is_the_bite() {
     let bus = input("K2_ISO_USER_BUS").expect("K2_ISO_USER_BUS");
     let tmux = input("K2_ISO_TMUX_SOCK").expect("K2_ISO_TMUX_SOCK");
     let mut d = Daemon::new("sbrec");
+    d.env.push(("K2_AGENT_SOCKBLOCK".into(), "record".into()));
     d.start();
-    assert_eq!(d.boot_status()["agentIsolation"]["sockblock"]["mode"], "record", "record is the default");
+    let sb = d.boot_status()["agentIsolation"]["sockblock"].clone();
+    assert_eq!(sb["mode"], "record", "record when asked for: {sb}");
+    assert!(sb["warning"].as_str().is_some_and(|w| w.contains("only records")), "a warning while it records: {sb}");
     let (r, _, _, _) = sockblock_session(&mut d, "A", &bus, &tmux, false);
     println!("sockblock record: {r:?}");
     assert_eq!(r["supervisor_comm"], "k2-daemon");
     assert_eq!(rc_of(&r["user_bus"]), "0", "record lets the user bus through: {}", r["user_bus"]);
     assert_eq!(r["hook"], "200");
+    assert_eq!(r["vault_sock"], "403", "record lets the connect through; the vault socket refuses a fenced session itself");
     assert_eq!(r["tmp_link"], "ok", "record lets the link through");
     assert_eq!(r["tmp_dotdot"], "ok", "and the .. form (to the live socket beside the folder)");
     assert_eq!(r["tmp_hardlink_by_owner"], "ok", "and the socket with two names");
@@ -1772,6 +1782,7 @@ fn sockblock_record_logs_and_off_is_the_bite() {
 fn sockblock_inventory_record_only() {
     let _unit = preflight();
     let mut d = Daemon::new("sbinv");
+    d.env.push(("K2_AGENT_SOCKBLOCK".into(), "record".into()));
     d.start();
     let (id, ws) = d.workspace("A");
     d.set_fence(&id, true);
@@ -1814,7 +1825,7 @@ echo "done" >> $R; exec sleep 3600
 /// no ssh session to localhost opens (and ~/.ssh can't be written), and a
 /// unit started in k2apps.slice gets nothing extra. J1 and the k2apps row
 /// need the Unix-socket block in enforce mode (`K2_ISO_SOCKBLOCK=enforce`);
-/// in record mode (the default) they RECORD what would be refused, read
+/// in record mode (`K2_ISO_SOCKBLOCK=record`) they RECORD what would be refused, read
 /// from the session's sockblock.log. Run from
 /// `scripts/agent-isolation-b4-prerows.sh` (lingering on, so the user bus
 /// exists).

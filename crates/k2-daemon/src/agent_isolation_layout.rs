@@ -540,6 +540,12 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
         )
     });
     let (bus_policy, delegation, full_restart) = delegation.unwrap_or_default();
+    let mut sockblock = k2_core::agent_sockblock::status_json();
+    let agents_dir = k2_core::paths::k2_home().join("agents");
+    sockblock["refused"] = json!(k2_core::agent_sockblock::refused_from_logs(&agents_dir));
+    sockblock["allow"] = json!(allow_lists(&agents_dir));
+    let fenced_or_identity = crate::agent_isolation::any_fenced() || (k2_core::agent_cgroup::availability().is_ok() && !k2_core::agent_cgroup::switch_off());
+    let warnings = layout_warnings(cfg!(target_os = "linux"), bus_policy.as_deref(), fenced_or_identity, &sockblock, crate::vault::human::daemon_no_new_privs_warning());
     let choice = agent_scope::owner_choice();
     let b = agent_scope::box_state().unwrap_or_default();
     let why_off = if placing {
@@ -570,8 +576,13 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             "boxKind": crate::agent_isolation_delegation::box_kind(layout.as_ref()),
             "openAgents": crate::agent_isolation_delegation::open_agents(layout.as_ref()),
             // The Unix-socket block: its mode, and whether this box runs it
-            // (below 5.19 or Yama scope 2-3 it doesn't; review rulings 2, 7).
-            "sockblock": k2_core::agent_sockblock::status_json(),
+            // (below 5.19 or Yama scope 2-3 it doesn't; review rulings 2, 7),
+            // the sockets the agents' logs say it refused, and each agent's
+            // allow list.
+            "sockblock": sockblock,
+            // What the owner should fix, worst first (`red`, `yellow`), and
+            // what only holds in part (`note`).
+            "warnings": warnings,
             // The agents table (stage 1, log-only): logging, stale, missing
             // or off, and why.
             "nft": host.nft_status(),
@@ -579,6 +590,75 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             "layoutError": layout_error,
         }),
     )
+}
+
+/// Each agent's allow list (`~/.k2/agents/<ws>/sockets.allow`): the
+/// sockets the block takes, and the entries it never takes with why.
+fn allow_lists(agents_dir: &std::path::Path) -> Vec<Value> {
+    #[cfg(unix)]
+    // SAFETY: geteuid has no failure mode.
+    let uid = unsafe { libc::geteuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
+    let home = k2_core::paths::k2_home();
+    let Ok(rd) = std::fs::read_dir(agents_dir) else { return Vec::new() };
+    let mut dirs: Vec<_> = rd.flatten().filter(|e| e.path().join(k2_core::agent_sockblock::ALLOW_NAME).is_file()).collect();
+    dirs.sort_by_key(|e| e.file_name());
+    dirs.iter()
+        .map(|e| {
+            let (ok, never) = k2_core::agent_sockblock::allow_list(&e.path(), &home, uid);
+            json!({
+                "workspace": e.file_name().to_string_lossy(),
+                "allowed": ok,
+                "neverAllowed": never.iter().map(|(p, why)| json!({ "path": p, "why": why })).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+/// The command that installs the bus policy (`agents setup`, through the
+/// root helper, as `layout on` runs it).
+pub const BUS_POLICY_FIX: &str = "agent isolation layout on";
+
+/// The status's warnings, worst first: the bus policy missing while the
+/// fence or agent identity is on (`red`, with the one command that
+/// installs it), the Unix-socket block not blocking (`yellow`), the daemon's
+/// own no-new-privileges (`yellow`), and on Linux the note that a user
+/// systemd manager this user can reach is held only by the block in
+/// enforce.
+pub fn layout_warnings(linux: bool, bus_policy: Option<&str>, fenced_or_identity: bool, sockblock: &Value, daemon_nnp: Option<String>) -> Vec<Value> {
+    let mut out = Vec::new();
+    let path = k2_root_proto::agent_scope_policy::BUS_POLICY_PATH;
+    match bus_policy {
+        Some("missing") if fenced_or_identity => out.push(json!({
+            "level": "red",
+            "tag": "RED",
+            "text": format!("the bus policy {path} is missing while the folder fence or agent identity is on: agents' processes can be moved by systemd for this user"),
+            "fix": format!("{CLI_NAME} {BUS_POLICY_FIX}"),
+        })),
+        Some(p) if p != "active" && p != "missing" && fenced_or_identity => out.push(json!({
+            "level": "yellow",
+            "tag": "YELLOW",
+            "text": format!("the bus policy {path} is {p}"),
+            "fix": format!("{CLI_NAME} {BUS_POLICY_FIX}"),
+        })),
+        _ => {}
+    }
+    if let Some(w) = sockblock["warning"].as_str() {
+        out.push(json!({ "level": "yellow", "tag": "YELLOW", "text": w }));
+    }
+    if let Some(w) = daemon_nnp {
+        out.push(json!({ "level": "yellow", "tag": "YELLOW", "text": w }));
+    }
+    if linux && fenced_or_identity {
+        let blocking = sockblock["blocking"].as_bool() == Some(true);
+        out.push(json!({
+            "level": if blocking { "note" } else { "yellow" },
+            "tag": if blocking { "NOTE" } else { "YELLOW" },
+            "text": "a user systemd manager this user can reach (/run/user/<uid>/bus, systemd-run --user) is held only by the Unix-socket block in enforce",
+        }));
+    }
+    out
 }
 
 /// The TCP door's arm for [`ROUTE`] (`routes/dispatcher.rs`). `true`: the

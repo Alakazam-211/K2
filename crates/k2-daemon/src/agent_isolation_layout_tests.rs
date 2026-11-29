@@ -537,3 +537,30 @@ fn off_removes_the_agents_table_after_the_placer() {
     assert_eq!(s, 409);
     assert!(host.nft.borrow().is_empty(), "a refused off leaves the table");
 }
+
+/// The status's warnings: a missing bus policy is red, with the one command
+/// that installs it, once the fence or agent identity is on; the Unix-socket
+/// block's mode shows (a warning while it records or can't run); the user
+/// systemd manager is named as held only by enforce.
+#[test]
+fn the_status_warns_red_for_a_missing_bus_policy_and_names_the_block() {
+    let enforce = k2_core::agent_sockblock::status_for(None, Ok(()), Some(1));
+    let w = layout_warnings(true, Some("missing"), true, &enforce, None);
+    assert_eq!(w[0]["level"], "red", "{w:?}");
+    assert!(w[0]["text"].as_str().unwrap().contains("/etc/dbus-1/system.d/k2-agents.conf"), "{w:?}");
+    assert_eq!(w[0]["fix"], format!("{CLI_NAME} agent isolation layout on"));
+    let note = w.iter().find(|x| x["text"].as_str().unwrap().contains("user systemd manager")).expect("the user manager line");
+    assert_eq!(note["level"], "note", "held by enforce: a note");
+    // Neither the fence nor identity on: nothing about the bus policy.
+    assert!(layout_warnings(true, Some("missing"), false, &enforce, None).is_empty());
+    assert!(layout_warnings(true, Some("active"), true, &enforce, None).iter().all(|x| x["level"] != "red"));
+    // Record (asked for) or a kernel that can't run it: yellow, said plainly.
+    let rec = k2_core::agent_sockblock::status_for(Some("record"), Ok(()), Some(1));
+    let w = layout_warnings(true, Some("active"), true, &rec, None);
+    assert!(w.iter().any(|x| x["level"] == "yellow" && x["text"].as_str().unwrap().contains("only records")), "{w:?}");
+    assert!(w.iter().any(|x| x["level"] == "yellow" && x["text"].as_str().unwrap().contains("user systemd manager")), "{w:?}");
+    let un = k2_core::agent_sockblock::status_for(None, Err("kernel 5.15: the Unix-socket block needs 5.19 or later".into()), None);
+    let w = layout_warnings(true, None, true, &un, Some("the daemon runs with no-new-privileges".into()));
+    assert!(w.iter().any(|x| x["text"].as_str().unwrap().starts_with(k2_core::agent_sockblock::NOT_BLOCKED)), "{w:?}");
+    assert!(w.iter().any(|x| x["text"] == "the daemon runs with no-new-privileges"), "{w:?}");
+}

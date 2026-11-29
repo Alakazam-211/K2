@@ -27,7 +27,7 @@
 //!
 //! The claim is "labelled by agent" ([`k2_core::agent_cgroup::CLAIM`]),
 //! with what a fenced agent can still reach said beside it: unless the
-//! Unix-socket block enforces (it records by default), systemd's buses and the owner's tmux (kernel rows
+//! Unix-socket block enforces (the default where the kernel supports it), systemd's buses and the owner's tmux (kernel rows
 //! 4, P2, P7). Never "cannot be forged" while that holds.
 
 use std::path::{Path, PathBuf};
@@ -57,6 +57,14 @@ pub fn fenced_git_hint(what: &str) -> String {
         "this agent's folder fence is on, so {} doesn't run git for it ({what}); run git in the agent's own terminal, inside its fence",
         k2_core::brand::PRODUCT_NAME
     )
+}
+
+/// Does any workspace have its folder fence on? An unreadable table counts
+/// as yes (as [`workspace_and_fence`] reads a fence).
+pub fn any_fenced() -> bool {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT COUNT(*) FROM projects WHERE TRIM(isolation_mode) != 'off'", [], |r| r.get::<_, i64>(0)).map_or(true, |n| n > 0)
 }
 
 /// Is `ws` (a passport's workspace) fenced? An unreadable fence counts as

@@ -64,6 +64,9 @@ pub struct TmpRule {
 pub struct Rules {
     pub hook: Option<HookRule>,
     pub tmp: Option<TmpRule>,
+    /// The sockets the owner allows for this agent: exact paths
+    /// (`~/.k2/agents/<ws>/sockets.allow`), no link on the way.
+    pub allow: Vec<Vec<u8>>,
 }
 
 /// What the rule says about one path.
@@ -85,6 +88,12 @@ impl Rules {
                 Err(why) => Check::Refused(format!("the session's hook socket path, but {why}")),
             };
         }
+        if self.allow.iter().any(|a| a.as_slice() == path) {
+            return match open_allowed(path) {
+                Ok(fd) => Check::Allowed(fd, "a socket the owner allows for this agent"),
+                Err(why) => Check::Refused(format!("a socket the owner allows for this agent, but {why}")),
+            };
+        }
         if let Some(t) = &self.tmp {
             let n = t.prefix.len();
             if path.len() > n + 1 && path.starts_with(&t.prefix) && path[n] == b'/' {
@@ -94,7 +103,7 @@ impl Rules {
                 };
             }
         }
-        Check::Refused("neither the session's hook socket nor under its temp folder".into())
+        Check::Refused("neither the session's hook socket, under its temp folder, nor a socket its owner allows".into())
     }
 }
 
@@ -119,6 +128,21 @@ fn open_hook(h: &HookRule) -> Result<OwnedFd, String> {
     }
     if st.st_uid != h.uid {
         return Err(format!("it belongs to uid {}, not {}'s user", st.st_uid, crate::brand::PRODUCT_NAME));
+    }
+    Ok(fd)
+}
+
+/// An allowed socket: its exact path, no link on the way, a socket.
+fn open_allowed(path: &[u8]) -> Result<OwnedFd, String> {
+    let c = cstr(path)?;
+    let fd = sys::open_resolved(libc::AT_FDCWD, &c, libc::O_PATH | libc::O_CLOEXEC, sys::RESOLVE_NO_SYMLINKS | sys::RESOLVE_NO_MAGICLINKS)
+        .map_err(|e| match e.raw_os_error() {
+            Some(libc::ELOOP) => "a link on the way".to_string(),
+            _ => format!("it can't be opened ({e})"),
+        })?;
+    let st = sys::fstat(fd.as_raw_fd()).map_err(|e| format!("fstat: {e}"))?;
+    if !is_sock(&st) {
+        return Err("it isn't a socket".into());
     }
     Ok(fd)
 }
@@ -246,7 +270,14 @@ pub fn prepare(spec: &BlockSpec) -> Result<Option<Prepared>, String> {
         return Err(format!("the temp folder {} isn't this user's", spec.tmp_dir));
     }
     let tmp = TmpRule { prefix: spec.tmp_dir.trim_end_matches('/').as_bytes().to_vec(), dir, dev: st.st_dev };
-    Ok(Some(Prepared { mode: spec.mode, rules: Rules { hook, tmp: Some(tmp) }, log }))
+    // The daemon read the owner's list ([`super::allow_list`]); anything it
+    // never takes is dropped here too.
+    let allow: Vec<Vec<u8>> = spec.allow.iter().filter(|a| plain_absolute(a)).map(|a| a.as_bytes().to_vec()).collect();
+    if !allow.is_empty() {
+        let shown: Vec<&str> = spec.allow.iter().map(String::as_str).collect();
+        log.line(&serde_json::json!({ "t": now(), "event": "allow", "paths": shown }));
+    }
+    Ok(Some(Prepared { mode: spec.mode, rules: Rules { hook, tmp: Some(tmp), allow }, log }))
 }
 
 // ── the pool for blocking connects ───────────────────────────────────

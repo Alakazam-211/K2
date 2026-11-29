@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use crate::cli_response::CliResponse;
 use crate::vault::actor::VaultCaller;
 use crate::vault_routes::{refuse, selector, Sel};
-use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+use k2_core::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
 pub const FETCH: &str = "/cli/vault/fetch";
@@ -38,6 +38,9 @@ pub const SERVICE: &str = "/cli/vault/service";
 /// This vault's public carry recipient (clones/migrations, §13.3).
 pub const RECIPIENT: &str = "/cli/vault/recipient";
 pub const CARRY_EXPORT: &str = "/cli/vault/carry/export";
+/// The vault confirm a carry export takes, bound to the target vault id
+/// (`secretId`), as the box move's export takes `vault-move`.
+pub const CARRY_EXPORT_CONFIRM: &str = "carry-export";
 pub const CARRY_IMPORT: &str = "/cli/vault/carry/import";
 /// Papercut 8 (0.46.5): write the file secrets the caller's own running
 /// session is now granted into its `$K2_SECRETS_DIR` (`k2 vault sync`).
@@ -1220,6 +1223,8 @@ struct CarryExportBody {
     /// The workspace id on the target box these secrets are for (CL12).
     /// Needs exactly one source workspace.
     target_workspace_id: Option<String>,
+    /// The `carry-export` confirm, bound to the target vault id.
+    confirm_token: Option<String>,
 }
 
 /// A sealed carry: the age file plus `(scope label, name)` for each secret
@@ -1298,8 +1303,10 @@ pub(crate) fn seal_carry(
 
 /// A carry export seals every named secret, whoever gave it and however it
 /// is delivered, to a key the caller names: people only (the owner or an
-/// Admin). Agents, with or without "Let this agent manage server-wide
-/// secrets", and K2 shell tabs are refused; they may still import.
+/// Admin), with the vault confirm, on every transport, as the box move's
+/// export ([`carry_gate`]). Agents, with or without "Let this agent manage
+/// server-wide secrets", and K2 shell tabs are refused; they may still
+/// import.
 fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Value, VaultError> {
     if c.is_passport() {
         return Err(VaultError::forbidden(
@@ -1310,6 +1317,10 @@ fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result
     may_carry(c)?;
     let b: CarryExportBody = serde_json::from_slice(body).map_err(|_| VaultError::bad_request("bad_json", "bad request body"))?;
     let target_id = b.target_vault_id.clone().ok_or_else(|| VaultError::bad_request("target_required", concat!("the target vault id (", cli_name!(), " vault recipient on the target)")))?;
+    if let Err(e) = carry_gate(vault, c, target_id.trim(), b.confirm_token.as_deref()) {
+        crate::vault::auth_audit("vault-carry", &c.actor.stamp(), &format!("deny export to vault {}: {}", target_id.chars().take(64).collect::<String>(), e.code), "-");
+        return Err(e);
+    }
     let mut ws_ids: HashMap<String, String> = HashMap::new();
     for w in &b.workspaces {
         let id = crate::vault::workspace_id(w).ok_or_else(|| VaultError::not_found(format!("no workspace named {w}")))?;
@@ -1333,6 +1344,47 @@ fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result
         "targetWorkspaceId": target_ws,
         "notCarried": sealed.never,
     }))
+}
+
+/// The person + confirm gate of a carry export, as the box move's export
+/// (`migrate_secrets_routes`): a person's channel (a terminal outside K2 on
+/// the vault socket, a Connect login) or the owner token (the K2 app) with
+/// the `carry-export` confirm bound to the target vault (`binding`); a
+/// person's channel without it is asked for it (`vault_confirm_required`);
+/// anyone else, the owner token without a confirm included, is refused
+/// (`person_required`).
+pub(crate) fn carry_gate(vault: &LocalVault, c: &VaultCaller, binding: &str, token: Option<&str>) -> Result<(), VaultError> {
+    if c.is_passport() || c.is_job() {
+        return Err(VaultError::forbidden("owner_only", format!("exporting secrets to another box is for a person. Agents: don't run it; tell your owner. {NOT_REQUESTABLE}")));
+    }
+    let person = c.channel.is_person();
+    // The owner token with no person channel (the K2 app; a person's own
+    // program on the vault socket with no terminal): its confirm is the
+    // presence.
+    let owner_token = matches!(c.actor, Actor::Owner) && c.channel == crate::vault::actor::Channel::Plain;
+    if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
+        if !(person || owner_token) {
+            return Err(carry_person_required());
+        }
+        crate::vault_routes::take_proof(vault, c, CARRY_EXPORT_CONFIRM, Some(binding), Some(t))?;
+        return Ok(());
+    }
+    if person {
+        return Err(VaultError::forbidden(
+            "vault_confirm_required",
+            format!(
+                "exporting secrets to another computer asks you to confirm, at the computer: run {CLI_NAME} vault carry export from your own terminal or SSH login (not a {PRODUCT_NAME} terminal); it asks for the confirm (confirm action {CARRY_EXPORT_CONFIRM}, bound to the target vault id)"
+            ),
+        ));
+    }
+    Err(carry_person_required())
+}
+
+fn carry_person_required() -> VaultError {
+    VaultError::forbidden(
+        "person_required",
+        format!("exporting secrets to another computer is for a person, with the vault confirm: from your own terminal or SSH login (not a {PRODUCT_NAME} terminal), or a {LOGIN_NAME} owner or Admin login. Agents: don't run it; tell your owner."),
+    )
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1650,6 +1702,11 @@ pub(crate) fn confirm_binding(vault: &LocalVault, action: &str, secret_id: Optio
             }
         } else {
             Err(bad("secretId is add:<age1…> or remove:<fingerprint>"))
+        }),
+        CARRY_EXPORT_CONFIRM => Some(if sid.is_empty() || sid.len() > 128 || sid.chars().any(char::is_control) {
+            Err(bad("secretId is the target vault id"))
+        } else {
+            Ok((sid.to_string(), format!("seal secrets from this vault for the vault {sid} on another computer")))
         }),
         BACKUP_EXPORT_CONFIRM => Some(match std::fs::canonicalize(sid) {
             Ok(d) if !sid.is_empty() && d.is_dir() => {

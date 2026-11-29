@@ -2501,6 +2501,9 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // caller, the owner token included (agents can read it).
     crate::vault_use_routes::BACKUP_KEY_CONFIRM,
     crate::vault_use_routes::BACKUP_EXPORT_CONFIRM,
+    // A carry export (secrets sealed for another computer's vault), bound
+    // to the target vault id; every caller that may export (people only).
+    crate::vault_use_routes::CARRY_EXPORT_CONFIRM,
     // Node admin (prd-k2-node-admin-v1 §7.4): approving a held request;
     // the token is bound to the request id (`secretId`).
     "node-admin",

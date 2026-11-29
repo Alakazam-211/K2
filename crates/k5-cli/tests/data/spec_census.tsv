@@ -2,7 +2,7 @@
 # 918 entries, 1485 verb forms
 # candidate tier 1                9 entries    12 forms
 # candidate tier 2               27 entries    33 forms
-# candidate tier 3              139 entries   219 forms
+# candidate tier 3              138 entries   218 forms
 # out:confirm                    38 entries    60 forms
 # out:file                      111 entries   199 forms
 # out:many-requests              50 entries    79 forms
@@ -10,7 +10,7 @@
 # out:open-tool                 103 entries   161 forms
 # out:poll                        8 entries    14 forms
 # out:python-client             150 entries   295 forms
-# out:secret                    156 entries   217 forms
+# out:secret                    157 entries   218 forms
 entry	forms	where	via	output	kind	tier
 thread	2	cli/src/router.sh::thread	compute,send,request,post-json,post-form	body,json,python	out:file	-
 browser note	2	cli/src/browser.sh:cmd_browser:note	send,post-json	json,python	out:file	-
@@ -703,7 +703,7 @@ vault backup	1	cli/src/migrate.sh:cmd_vault:backup	curl	json,python	out:secret	-
 vault backup key	1	cli/src/migrate.sh:cmd_vault:backup~	curl	json,python	out:secret	-
 vault restore	1	cli/src/migrate.sh:cmd_vault:restore	curl	json,python	out:secret	-
 vault recipient	2	cli/src/migrate.sh:cmd_vault:recipient	sidecar	body,python	candidate	3
-vault carry export	1	cli/src/migrate.sh:cmd_vault:carry export	sidecar	json,python	candidate	3
+vault carry export	1	cli/src/migrate.sh:cmd_vault:carry export	curl	json,python	out:secret	-
 vault carry import	2	cli/src/migrate.sh:cmd_vault:carry import	sidecar	body,json,python	out:file	-
 wiki	2	cli/src/router.sh::wiki	request,post-form	json,python	out:open-tool	-
 wiki status	2	cli/src/wiki.sh:cmd_help_wiki:~	none	none	out:no-request	-

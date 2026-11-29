@@ -1,7 +1,9 @@
 //! `k2 vault carry export|import` (`cli/src/migrate.sh`, `cmd_vault`):
 //! secrets sealed for another vault, written to a file only that vault
-//! can open, and that file read back on the new box. Both go through
-//! `_vault_call` (the agent's channel); the file holds only the sealed
+//! can open, and that file read back on the new box. The export is a
+//! person's, at the computer: the vault socket and the `carry-export`
+//! confirm bound to the target vault; the import goes through
+//! `_vault_call` (the agent's channel). The file holds only the sealed
 //! bytes.
 
 use super::py::{self, get, idx, items, left, render, s, t, Lines, R};
@@ -108,7 +110,18 @@ fn export(ctx: &mut Ctx, o: &Opts) -> Result<Exit, Exit> {
     if !o.target_ws.is_empty() {
         body.push(kv("targetWorkspaceId", py::text(&o.target_ws)));
     }
-    let r = ctx.call(true, "carry/export", &obj(body))?;
+    // People only, at the computer: the vault socket and the carry-export
+    // confirm, bound to the target vault.
+    ctx.person_guard()?;
+    let label = format!("export to vault {}", o.target);
+    let Some(tok) = crate::confirm::confirm_token(&mut ctx.confirm(), "carry-export", &o.target, &label) else {
+        return Err(Exit::Refused);
+    };
+    let b = crate::confirm::with_confirm_token(&obj(body), &tok, None).unwrap_or_default();
+    let r = ctx.sock(true, "carry/export", b.as_bytes());
+    if !r.ok() {
+        return Err(ctx.fail(&r));
+    }
     // `( umask 077; … python3 … ) || exit 1`: the file first, then the
     // sealed bytes in it, then the lines on stderr.
     let shown = render(&r.body, |v, l| {

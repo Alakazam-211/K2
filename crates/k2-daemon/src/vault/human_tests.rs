@@ -1,0 +1,333 @@
+use super::*;
+
+/// P74 (V2): an agent under k2-ptyd, after a daemon restart, has NO
+/// daemon ancestor and (macOS) no cgroup — with its K2 env stripped it
+/// must still be refused, by ptyd's pid or by a `k2-ptyd` ancestor.
+#[test]
+fn judge_refuses_agents_hosted_by_ptyd() {
+    let (daemon, ptyd) = (100, 200);
+    // agent 500 → ptyd 200 → (launchd)
+    let v = judge_with(&[daemon, ptyd], false, &[500, 200], &["HOME=/h".into()], None, None);
+    assert!(!v.person, "ptyd pid in the ancestry is inside K2");
+    let v = judge_with(&[daemon], true, &[500, 300], &[], None, None);
+    assert!(!v.person, "an ancestor running a k2-ptyd copy is inside K2");
+    assert!(judge_with(&[daemon, ptyd], false, &[500, 300], &[], None, None).person, "an outside terminal still passes");
+    // Before the fix the daemon-only check let it through:
+    assert!(judge(daemon, &[500, 200], &[], None, None).person);
+}
+
+#[test]
+fn the_asker_is_named_from_the_peer_check() {
+    assert_eq!(asker_words(false, true, vec!["K2_AGENT_NAME=scout".into()]), "agent scout in a K2 terminal");
+    assert_eq!(asker_words(false, false, vec![]), "a K2 terminal or agent");
+    assert_eq!(asker_words(true, true, vec!["K2_AGENT_NAME=scout".into()]), "a terminal on this computer");
+    assert_eq!(asker_words(true, false, vec![]), "a program on this computer with no terminal");
+}
+
+#[test]
+fn judge_refuses_k2_processes() {
+    let ok = judge(100, &[500, 400, 300], &["HOME=/h".into()], Some("/user.slice/user-1000.slice/session-3.scope"), Some("/system.slice/k2.service"));
+    assert!(ok.person, "{ok:?}");
+    assert!(!judge(100, &[500, 100, 1], &[], None, None).person, "daemon ancestor");
+    assert!(!judge(100, &[500], &["K2_HOOK_SOCK=/x".into()], None, None).person, "K2 session env");
+    assert!(!judge(100, &[500], &[], Some("/system.slice/k2.service"), Some("/system.slice/k2.service")).person, "same unit");
+    assert!(!judge(100, &[500], &[], Some("/system.slice/k2.service/sub"), Some("/system.slice/k2.service")).person, "below unit");
+    assert!(judge(100, &[500], &[], Some("/system.slice/k2.serviceX"), Some("/system.slice/k2.service")).person, "prefix only");
+}
+
+/// A person's facts: this user, the process that connected, no
+/// `NoNewPrivs`, an ordinary login session.
+fn person_facts() -> PeerFacts {
+    PeerFacts {
+        pid: 500,
+        same_user: true,
+        same_process: true,
+        no_new_privs: Some(false),
+        ancestry: vec![500, 400, 300],
+        ptyd_ancestor: false,
+        env: vec!["HOME=/h".into()],
+        cgroup: Some("/user.slice/user-1000.slice/session-3.scope".into()),
+        ctty: true,
+    }
+}
+
+fn daemon_judge() -> Judge {
+    Judge {
+        k2_pids: vec![100, 200],
+        daemon_cgroup: Some("/system.slice/k2-daemon.service/daemon".into()),
+        daemon_no_new_privs: false,
+        agents_rel: Some("/k2agents.slice".into()),
+        old_agents_rel: Some("/system.slice/k2-daemon.service/agents".into()),
+    }
+}
+
+/// Every reason a peer is refused, by the kernel's facts alone; a person
+/// passes. `NoNewPrivs` refuses unless the daemon itself runs with it.
+#[test]
+fn the_socket_refuses_by_kernel_facts_and_passes_a_person() {
+    let j = daemon_judge();
+    assert_eq!(judge_peer(&person_facts(), &j), Ok(()), "a person");
+    // macOS: no such flag.
+    assert_eq!(judge_peer(&PeerFacts { no_new_privs: None, cgroup: None, ..person_facts() }, &j), Ok(()));
+    let refused = |f: PeerFacts| judge_peer(&f, &j).unwrap_err();
+    assert_eq!(refused(PeerFacts { same_user: false, ..person_facts() }), Refusal::OtherUser);
+    assert_eq!(refused(PeerFacts { same_process: false, ..person_facts() }), Refusal::Changed);
+    // The fence sets NoNewPrivs; outside K2's tree (a double fork reparented
+    // to init) and with every K2 variable stripped, it is still refused.
+    assert_eq!(refused(PeerFacts { no_new_privs: Some(true), ancestry: vec![500], ..person_facts() }), Refusal::NoNewPrivs);
+    // A daemon that runs with it itself (a sandboxed unit): NoNewPrivs tells
+    // nothing apart, and the other checks still hold.
+    let nnp_daemon = Judge { daemon_no_new_privs: true, ..daemon_judge() };
+    assert_eq!(judge_peer(&PeerFacts { no_new_privs: Some(true), ..person_facts() }, &nnp_daemon), Ok(()));
+    assert_eq!(judge_peer(&PeerFacts { no_new_privs: Some(true), ancestry: vec![500, 100], ..person_facts() }, &nnp_daemon), Err(Refusal::InsideK2));
+    // An agent's scope, an agent's cgroup (and below), its survivors', the
+    // shared leaf, even with no K2 ancestor and no NoNewPrivs.
+    for cg in [
+        "/k2agents.slice/k2agents-fenced.slice/k2-agent-ws1:0123456789abcdef.scope",
+        "/k2agents.slice/k2agents-open.slice/k2-agent-ws1:0123456789abcdef.scope/sub",
+        "/system.slice/k2-daemon.service/agents/a-ws1",
+        "/system.slice/k2-daemon.service/agents/a-ws1/sub",
+        "/system.slice/k2-daemon.service/agents",
+    ] {
+        let r = judge_peer(&PeerFacts { cgroup: Some(cg.into()), ..person_facts() }, &j);
+        assert_eq!(r, Err(Refusal::AgentCgroup), "{cg}");
+    }
+    let leaf_only = Judge { agents_rel: Some("/system.slice/k2-daemon.service/agents".into()), old_agents_rel: None, ..daemon_judge() };
+    assert_eq!(judge_peer(&PeerFacts { cgroup: Some("/system.slice/k2-daemon.service/agents/a-ws2".into()), ..person_facts() }, &leaf_only), Err(Refusal::AgentCgroup));
+    assert_eq!(refused(PeerFacts { ancestry: vec![500, 200], ..person_facts() }), Refusal::InsideK2, "k2-ptyd's child");
+    assert_eq!(refused(PeerFacts { ptyd_ancestor: true, ..person_facts() }), Refusal::InsideK2);
+    assert_eq!(refused(PeerFacts { cgroup: Some("/system.slice/k2-daemon.service/daemon".into()), ..person_facts() }), Refusal::DaemonCgroup);
+    assert_eq!(refused(PeerFacts { env: vec!["K2_HOOK_TOKEN=x".into()], ..person_facts() }), Refusal::SessionEnv);
+    // What a caller can set never makes it a person: no fact here comes
+    // from the request, and a stripped environment changes none of the above.
+    assert_eq!(refused(PeerFacts { no_new_privs: Some(true), env: vec![], ..person_facts() }), Refusal::NoNewPrivs);
+}
+
+// ── the socket, live ─────────────────────────────────────────────────
+
+/// A short scratch folder with a vault socket served against `judge`.
+#[cfg(unix)]
+fn live(tag: &str, judge: Judge) -> PathBuf {
+    let dir = k2_core::test_env::short_tmp(format!("k2vs{tag}{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join(SOCKET_NAME);
+    serve_at(&sock, Some(std::sync::Arc::new(judge)));
+    assert!(sock.exists(), "the socket is bound at {}", sock.display());
+    sock
+}
+
+/// One request (the CLI's `X-K2-Tty: 1`), the raw answer.
+#[cfg(unix)]
+fn request(method: &str, path: &str, body: &str) -> Vec<u8> {
+    format!(
+        "{method} {path} HTTP/1.1\r\nHost: k2\r\nX-K2-Tty: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+/// From this process (std, on a blocking thread).
+#[cfg(unix)]
+async fn ask(sock: &Path, req: Vec<u8>) -> String {
+    use std::io::{Read, Write};
+    let sock = sock.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut s = std::os::unix::net::UnixStream::connect(&sock).expect("connect");
+        s.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+        s.write_all(&req).expect("write");
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).expect("read");
+        String::from_utf8_lossy(&raw).into_owned()
+    })
+    .await
+    .unwrap()
+}
+
+/// From a forked child of this process that first sets `NoNewPrivs` when
+/// `no_new_privs` (raw calls only after the fork); its raw answer.
+#[cfg(unix)]
+async fn ask_from_child(sock: &Path, req: Vec<u8>, no_new_privs: bool) -> String {
+    let sock = sock.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        // SAFETY: a zeroed plain C struct, filled below.
+        let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        let p = sock.to_str().unwrap().as_bytes();
+        assert!(p.len() < addr.sun_path.len(), "socket path too long");
+        for (i, b) in p.iter().enumerate() {
+            addr.sun_path[i] = *b as libc::c_char;
+        }
+        let alen = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+        #[cfg(target_os = "macos")]
+        {
+            addr.sun_len = alen as u8;
+        }
+        // NoNewPrivs is Linux's (macOS has no such flag).
+        #[cfg(not(target_os = "linux"))]
+        let _ = no_new_privs;
+        let mut fds = [0i32; 2];
+        // SAFETY: valid out-param.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let mut buf = [0u8; 8192];
+        // SAFETY: the child makes raw calls only, then _exits.
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            // SAFETY: raw calls on buffers made before the fork.
+            unsafe {
+                libc::close(fds[0]);
+                #[cfg(target_os = "linux")]
+                {
+                    if no_new_privs && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+                        libc::_exit(3);
+                    }
+                }
+                let s = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
+                if s < 0 || libc::connect(s, &addr as *const _ as *const libc::sockaddr, alen) != 0 {
+                    libc::_exit(4);
+                }
+                let mut off = 0;
+                while off < req.len() {
+                    let n = libc::write(s, req.as_ptr().add(off).cast(), req.len() - off);
+                    if n <= 0 {
+                        libc::_exit(5);
+                    }
+                    off += n as usize;
+                }
+                let mut got = 0;
+                loop {
+                    let n = libc::read(s, buf.as_mut_ptr().add(got).cast(), buf.len() - got);
+                    if n <= 0 || got + n as usize >= buf.len() {
+                        break;
+                    }
+                    got += n as usize;
+                }
+                libc::write(fds[1], buf.as_ptr().cast(), got);
+                libc::_exit(0);
+            }
+        }
+        assert!(pid > 0, "fork");
+        // SAFETY: our end of the pipe.
+        unsafe { libc::close(fds[1]) };
+        let mut out = Vec::new();
+        loop {
+            // SAFETY: a buffer we own.
+            let n = unsafe { libc::read(fds[0], buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n as usize]);
+        }
+        let mut st = 0;
+        // SAFETY: our child.
+        unsafe {
+            libc::close(fds[0]);
+            libc::waitpid(pid, &mut st, 0);
+        }
+        assert_eq!(libc::WEXITSTATUS(st), 0, "the child connected and asked");
+        String::from_utf8_lossy(&out).into_owned()
+    })
+    .await
+    .unwrap()
+}
+
+#[cfg(unix)]
+fn status_of(raw: &str) -> &str {
+    raw.split("\r\n").next().unwrap_or("")
+}
+
+#[cfg(unix)]
+fn body_of(raw: &str) -> &str {
+    raw.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("")
+}
+
+/// The fixed refusal, and nothing else.
+#[cfg(unix)]
+fn assert_refused(raw: &str, what: &str) {
+    assert_eq!(status_of(raw), "HTTP/1.1 403 Forbidden", "{what}: {raw}");
+    assert_eq!(body_of(raw), REFUSED_BODY, "{what}: the refusal says nothing more: {raw}");
+}
+
+/// What a fenced agent would try, by route.
+#[cfg(unix)]
+fn fenced_probes() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        (
+            "carry export",
+            request(
+                "POST",
+                crate::vault_use_routes::CARRY_EXPORT,
+                r#"{"targetRecipient":"age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq","targetVaultId":"v","workspaces":["w"]}"#,
+            ),
+        ),
+        ("a grant", request("POST", crate::vault_routes::GRANT, r#"{"name":"K","to":"ws:*","as":"env"}"#)),
+        ("a policy widening", request("POST", crate::vault_routes::POLICY, r#"{"name":"K","deliveryCeiling":"api","hosts":["*"]}"#)),
+        ("a value read", request("POST", crate::vault_routes::GET, r#"{"name":"K"}"#)),
+        ("a reveal", request("POST", crate::vault_routes::REVEAL, r#"{"name":"K"}"#)),
+        ("status", request("GET", crate::vault_routes::STATUS, "")),
+        ("an unknown route", request("GET", "/cli/other", "")),
+    ]
+}
+
+/// A person (this test process, outside the processes the judge names as
+/// K2) is served; a child of a process the judge names as K2 is refused on
+/// every route with the one fixed answer, and the refusal is audited by
+/// category. The test process's own `NoNewPrivs` is the daemon's here (a
+/// CI job sets it on both).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_socket_serves_a_person_and_refuses_inside_k2_on_every_route() {
+    let me = std::process::id();
+    let person = live("p", Judge { daemon_no_new_privs: daemon_no_new_privs(), ..Judge::default() });
+    let raw = ask(&person, request("GET", crate::vault_routes::STATUS, "")).await;
+    assert_eq!(status_of(&raw), "HTTP/1.1 200 OK", "a person is served: {raw}");
+    let inside = live("i", Judge { k2_pids: vec![me], daemon_no_new_privs: daemon_no_new_privs(), ..Judge::default() });
+    for (what, req) in fenced_probes() {
+        let raw = ask_from_child(&inside, req, false).await;
+        assert_refused(&raw, what);
+    }
+    let audit = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit log");
+    assert!(audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused inside_k2 /cli/vault/carry/export")), "the refusal is audited by category: {audit}");
+    let _ = std::fs::remove_dir_all(person.parent().unwrap());
+    let _ = std::fs::remove_dir_all(inside.parent().unwrap());
+}
+
+/// The fence's mark: a process with `NoNewPrivs` set, outside every
+/// process the judge names as K2 and with no K2 variables, still gets the
+/// fixed 403 on every route (carry export, a grant, a policy widening, a
+/// value read), its own `X-K2-Tty: 1` changing nothing.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_process_with_no_new_privs_is_refused_on_every_route() {
+    let sock = live("n", Judge::default());
+    for (what, req) in fenced_probes() {
+        let raw = ask_from_child(&sock, req, true).await;
+        assert_refused(&raw, what);
+    }
+    let audit = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit log");
+    assert!(audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused no_new_privs /cli/vault/grant")), "{audit}");
+    let _ = std::fs::remove_dir_all(sock.parent().unwrap());
+}
+
+/// A peer in the agents' cgroup is refused, read from the kernel live:
+/// here the test process's own cgroup stands for the agents' leaf.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_process_in_an_agent_cgroup_is_refused() {
+    let own = super::os::cgroup("self").expect("this process's cgroup v2 path");
+    assert!(own.starts_with('/'), "{own}");
+    // NoNewPrivs neutral here (the daemon "has it"): the cgroup decides.
+    let sock = live("c", Judge { daemon_no_new_privs: true, agents_rel: Some(own.clone()), ..Judge::default() });
+    let raw = ask(&sock, request("GET", crate::vault_routes::STATUS, "")).await;
+    assert_refused(&raw, &format!("a peer in {own}"));
+    let _ = std::fs::remove_dir_all(sock.parent().unwrap());
+}
+
+/// The daemon's own judge: the test process plays the daemon, and a
+/// socket pair's peer is this very process, its own ancestor.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_process_inside_the_daemon_tree_is_not_a_person() {
+    let (a, _b) = UnixStream::pair().expect("pair");
+    assert_eq!(check_peer(&a), Err(Refusal::InsideK2));
+}

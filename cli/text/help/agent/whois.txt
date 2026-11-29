@@ -13,7 +13,7 @@ WHAT IT SAYS
   it can move a process out of its label or into another agent's cgroup,
   or read the owner token on disk. A fenced agent (k2 agent isolation <ws>
   fence) can't write to its cgroup files, but unless the Unix-socket block
-  enforces (it records by default), it can still reach systemd's buses and
+  enforces (the default where the kernel supports it), it can still reach systemd's buses and
   your tmux, which can move it.
 
 WHO MAY

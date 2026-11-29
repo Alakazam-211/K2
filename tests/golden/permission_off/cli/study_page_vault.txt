@@ -97,8 +97,9 @@ PEOPLE ONLY
   don't run it — tell your owner.
 
 MOVING TO ANOTHER BOX
-  Export is for people: the owner or a login with the right. An agent can
-  read the recipient and import. A person runs `k2 vault carry export
+  Export is for people: the owner or a login with the right, from their
+  own terminal (it asks for the vault confirm, at the computer). An agent
+  can read the recipient and import. A person runs `k2 vault carry export
   --recipient … --target … --workspace <ws> --out carry.age` on the old
   box; on the new box, with "Let this agent manage server-wide secrets",
   `k2 vault recipient` and `k2 vault carry import carry.age --workspace

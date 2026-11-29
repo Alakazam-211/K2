@@ -187,16 +187,25 @@ fn the_address_parser_takes_arbitrary_bytes() {
     }
 }
 
+/// Enforce is the default where the kernel supports the block; record only
+/// when the switch says `record`; where the block can't run, the default
+/// starts sessions without it (record, which never starts there).
 #[test]
 fn the_switch_and_paths() {
-    assert_eq!(mode_from(None), Some(Mode::Record), "unset: record");
-    assert_eq!(mode_from(Some("")), Some(Mode::Record));
-    assert_eq!(mode_from(Some(" Enforce ")), Some(Mode::Enforce));
-    assert_eq!(mode_from(Some("record")), Some(Mode::Record));
-    for off in ["off", "0", "false", "no", "OFF"] {
-        assert_eq!(mode_from(Some(off)), None, "{off}");
+    for unset in [None, Some(""), Some("1"), Some("on"), Some("strict"), Some(" ON ")] {
+        assert_eq!(switch_from(unset), Switch::Default, "{unset:?}");
+        assert_eq!(mode_for(switch_from(unset), true), Some(Mode::Enforce), "{unset:?}: enforce is the default where supported");
+        assert_eq!(mode_for(switch_from(unset), false), Some(Mode::Record), "{unset:?}: unsupported: the session starts without the block");
     }
-    assert_eq!(mode_from(Some("strict")), Some(Mode::Record), "an unknown word stays at record");
+    assert_eq!(mode_for(switch_from(Some(" Enforce ")), true), Some(Mode::Enforce));
+    assert_eq!(mode_for(switch_from(Some("enforce")), false), Some(Mode::Enforce), "an explicit enforce stays enforce (sessions don't start)");
+    for sup in [true, false] {
+        assert_eq!(mode_for(switch_from(Some("record")), sup), Some(Mode::Record), "record only when asked for");
+        assert_eq!(mode_for(switch_from(Some("RECORD")), sup), Some(Mode::Record));
+    }
+    for off in ["off", "0", "false", "no", "OFF"] {
+        assert_eq!(mode_for(switch_from(Some(off)), true), None, "{off}");
+    }
     assert_eq!(kernel_version("6.8.0-149-generic\n"), Some((6, 8)));
     assert_eq!(kernel_version("5.19.17"), Some((5, 19)));
     assert_eq!(kernel_version("x"), None);
@@ -204,11 +213,73 @@ fn the_switch_and_paths() {
     for bad in ["rel/x", "/a/../b", "/a/./b", "/a//b", "", "/a\0b"] {
         assert!(!plain_absolute(bad), "{bad:?}");
     }
-    let spec = BlockSpec { mode: Mode::Record, hook_sock: None, k2_uid: 1, tmp_dir: "/t".into(), log: "/l".into() };
+    let spec = BlockSpec { mode: Mode::Record, hook_sock: None, k2_uid: 1, tmp_dir: "/t".into(), log: "/l".into(), allow: vec![] };
     let j = serde_json::to_value(&spec).unwrap();
     assert_eq!(j["mode"], "record");
     assert!(j.get("hook_sock").is_none());
+    assert!(j.get("allow").is_none(), "an empty allow list isn't written (an older helper reads the plan)");
     assert_eq!(serde_json::from_value::<BlockSpec>(j).unwrap(), spec);
+    let spec = BlockSpec { allow: vec!["/run/user/1/ssh-agent.sock".into()], ..spec };
+    assert_eq!(serde_json::from_value::<BlockSpec>(serde_json::to_value(&spec).unwrap()).unwrap(), spec);
+}
+
+/// The owner's allow list: exact plain paths; comments and blanks skipped;
+/// the buses and K2's own folder never taken, with why.
+#[test]
+fn the_allow_list_takes_plain_paths_and_never_the_buses() {
+    let home = std::path::Path::new("/home/u/.k2");
+    let text = "# ssh-agent\n/run/user/1000/ssh-agent.sock  # mine\n\n/run/user/1000/podman/podman.sock\n/run/user/1000/ssh-agent.sock\n\
+                /run/user/1000/bus\n/run/user/1000/systemd/private\n/run/systemd/private\n/run/dbus/system_bus_socket\n\
+                /var/run/dbus/system_bus_socket\n/home/u/.k2/vault.sock\n/home/u/.k2\nrel.sock\n/a/../b\n";
+    let (ok, never) = allow_entries(text, home, 1000);
+    assert_eq!(ok, vec!["/run/user/1000/ssh-agent.sock".to_string(), "/run/user/1000/podman/podman.sock".to_string()], "exact paths, once each");
+    let refused: Vec<&str> = never.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        refused,
+        vec![
+            "/run/user/1000/bus",
+            "/run/user/1000/systemd/private",
+            "/run/systemd/private",
+            "/run/dbus/system_bus_socket",
+            "/var/run/dbus/system_bus_socket",
+            "/home/u/.k2/vault.sock",
+            "/home/u/.k2",
+            "rel.sock",
+            "/a/../b",
+        ]
+    );
+    assert!(never[0].1.contains("outside the fence"), "{never:?}");
+    assert!(never[5].1.contains("own folder"), "{never:?}");
+    // Another user's runtime folder is no bus of this one: the owner's call.
+    assert!(never_allowed("/run/user/1001/bus", home, 1000).is_none());
+    let many: String = (0..ALLOW_MAX + 3).map(|i| format!("/s/{i}.sock\n")).collect();
+    let (ok, never) = allow_entries(&many, home, 1000);
+    assert_eq!((ok.len(), never.len()), (ALLOW_MAX, 3), "a cap on the list");
+}
+
+/// The status names the sockets the logs say were refused, per workspace.
+#[test]
+fn the_status_names_refused_sockets_from_the_logs() {
+    let root = crate::test_env::short_tmp(format!("k2sbl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("ws1")).unwrap();
+    std::fs::create_dir_all(root.join("ws2")).unwrap();
+    std::fs::write(
+        root.join("ws1").join(LOG_NAME),
+        concat!(
+            "{\"t\":\"2026-11-28T10:00:00.000Z\",\"event\":\"start\",\"mode\":\"enforce\"}\n",
+            "{\"t\":\"2026-11-28T10:00:01.000Z\",\"pid\":5,\"call\":\"connect\",\"family\":\"unix\",\"path\":\"/run/user/1/bus\",\"verdict\":\"refuse\",\"mode\":\"enforce\",\"applied\":\"refused\",\"reason\":\"x\"}\n",
+            "{\"t\":\"2026-11-28T10:00:02.000Z\",\"pid\":5,\"call\":\"connect\",\"family\":\"unix\",\"path\":\"/run/user/1/bus\",\"verdict\":\"refuse\",\"mode\":\"enforce\",\"applied\":\"refused\",\"reason\":\"x\"}\n",
+            "{\"t\":\"2026-11-28T10:00:03.000Z\",\"pid\":5,\"call\":\"connect\",\"family\":\"unix\",\"path\":\"/h/.k2/run/s.sock\",\"verdict\":\"allow\",\"mode\":\"enforce\",\"applied\":\"allowed\",\"reason\":\"x\"}\n",
+            "not json\n",
+        ),
+    )
+    .unwrap();
+    let r = refused_from_logs(&root);
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert_eq!((r[0]["workspace"].as_str(), r[0]["path"].as_str(), r[0]["count"].as_u64()), (Some("ws1"), Some("/run/user/1/bus"), Some(2)));
+    assert_eq!(r[0]["last"], "2026-11-28T10:00:02.000Z");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(target_os = "linux")]
@@ -226,6 +297,7 @@ mod paths {
         Rules {
             hook: hook.map(|h| HookRule { path: h.to_str().unwrap().as_bytes().to_vec(), uid }),
             tmp: Some(TmpRule { prefix: tmp.to_str().unwrap().as_bytes().to_vec(), dir, dev }),
+            allow: Vec::new(),
         }
     }
 
@@ -323,6 +395,36 @@ mod paths {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// An allowed socket: only its exact path, a real socket, no link on
+    /// the way; connecting through the checked handle reaches it.
+    #[test]
+    fn the_allow_rule_takes_its_exact_socket() {
+        let root: PathBuf = crate::test_env::short_tmp(format!("k2sba-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("t")).unwrap();
+        std::fs::create_dir_all(root.join("o/sub")).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+        let agent = root.join("o/sub/agent.sock");
+        let l = UnixListener::bind(&agent).unwrap();
+        let _other = UnixListener::bind(root.join("o/sub/other.sock")).unwrap();
+        std::os::unix::fs::symlink(root.join("o"), root.join("ol")).unwrap();
+        let mut r = rules(&root.join("t"), None, 0);
+        assert!(allowed(&r, &agent).is_err(), "not allowed before it is listed");
+        r.allow = vec![agent.to_str().unwrap().as_bytes().to_vec(), root.join("ol/sub/other.sock").to_str().unwrap().as_bytes().to_vec()];
+        allowed(&r, &agent).expect("the listed socket");
+        let Check::Allowed(fd, why) = r.check(agent.to_str().unwrap().as_bytes()) else { panic!("allowed above") };
+        assert!(why.contains("owner allows"), "{why}");
+        let s = std::os::unix::net::UnixStream::connect(format!("/proc/self/fd/{}", fd.as_raw_fd())).expect("connect through /proc/self/fd");
+        let (peer, _) = l.accept().unwrap();
+        drop((s, peer));
+        assert!(allowed(&r, &root.join("o/sub/other.sock")).is_err(), "a neighbour isn't listed");
+        assert!(allowed(&r, &root.join("ol/sub/other.sock")).unwrap_err().contains("link"), "a listed path through a link");
+        std::fs::remove_file(&agent).unwrap();
+        std::fs::write(&agent, "x").unwrap();
+        assert!(allowed(&r, &agent).unwrap_err().contains("socket"), "a listed path that isn't a socket");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The walk used where `openat2` is missing gives the same answers as
     /// `openat2` for the forms the rule meets.
     #[test]
@@ -380,19 +482,29 @@ fn the_status_says_when_the_block_is_not_running() {
     for s in [2, 3] {
         assert!(yama_refusal(Some(s)).unwrap().contains(&format!("ptrace_scope is {s}")));
     }
-    let on = status_for(Some(Mode::Record), None, Ok(()), Some(1));
-    assert_eq!((on["running"].as_bool(), on["mode"].as_str(), on["kernel"].as_str()), (Some(true), Some("record"), Some("ok")), "{on}");
-    assert!(on["state"].as_str().unwrap().contains("nothing is refused yet"), "{on}");
+    // The default: enforce where the kernel runs the block.
+    let on = status_for(None, Ok(()), Some(1));
+    assert_eq!((on["running"].as_bool(), on["mode"].as_str(), on["kernel"].as_str(), on["blocking"].as_bool()), (Some(true), Some("enforce"), Some("ok"), Some(true)), "{on}");
+    assert!(on["warning"].is_null(), "{on}");
+    assert!(on["switch"].as_str().unwrap().contains("unset"), "{on}");
+    // Record only when asked for, with a warning while it records.
+    let rec = status_for(Some("record"), Ok(()), Some(1));
+    assert_eq!((rec["mode"].as_str(), rec["blocking"].as_bool()), (Some("record"), Some(false)), "{rec}");
+    assert!(rec["state"].as_str().unwrap().contains("nothing is refused"), "{rec}");
+    assert!(rec["warning"].as_str().unwrap().contains("only records"), "{rec}");
+    // A box that can't run it: said plainly, and sessions still start.
     let why = yama_refusal(Some(2)).unwrap();
-    let rec = status_for(Some(Mode::Record), None, Err(why.clone()), Some(2));
-    assert_eq!(rec["running"].as_bool(), Some(false));
-    assert!(rec["state"].as_str().unwrap().starts_with("not running on this box") && rec["state"].as_str().unwrap().contains("run without it"), "{rec}");
-    assert_eq!(rec["yamaPtraceScope"].as_u64(), Some(2));
-    let enf = status_for(Some(Mode::Enforce), Some("enforce"), Err("kernel 5.15: the Unix-socket block needs 5.19 or later".into()), None);
+    let un = status_for(None, Err(why.clone()), Some(2));
+    assert_eq!((un["running"].as_bool(), un["blocking"].as_bool()), (Some(false), Some(false)), "{un}");
+    assert!(un["state"].as_str().unwrap().starts_with(NOT_BLOCKED) && un["state"].as_str().unwrap().contains("run without"), "{un}");
+    assert!(un["warning"].as_str().unwrap().starts_with(NOT_BLOCKED), "{un}");
+    assert_eq!(un["yamaPtraceScope"].as_u64(), Some(2));
+    let enf = status_for(Some("enforce"), Err("kernel 5.15: the Unix-socket block needs 5.19 or later".into()), None);
     assert!(enf["state"].as_str().unwrap().contains("don't start"), "{enf}");
     assert_eq!(enf["switch"], "K2_AGENT_SOCKBLOCK=enforce");
-    let off = status_for(None, Some("off"), Ok(()), None);
-    assert_eq!((off["running"].as_bool(), off["state"].as_str()), (Some(false), Some("off")));
+    let off = status_for(Some("off"), Ok(()), None);
+    assert_eq!((off["running"].as_bool(), off["mode"].as_str()), (Some(false), Some("off")));
+    assert!(off["warning"].as_str().unwrap().contains("off"), "{off}");
 }
 
 /// K3: past its cap the pool queues (a blocking connect waits), it never

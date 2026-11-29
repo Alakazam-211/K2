@@ -46,12 +46,13 @@ UNIX SOCKETS (fenced sessions)
   ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # for a
   comment) and restart the agent. A socket you allow is a way out of the
   fence: allow only sockets that can't run commands for the agent. Never
-  allowed: systemd's and D-Bus's buses (the session bus too), anything
-  under /run/systemd or ~/.k2, container runtimes (podman, docker,
-  containerd), tmux and screen servers, and X displays. An allowed
-  ssh-agent can sign in as you, and a gpg-agent or keyring socket can sign
-  or hand over secrets as you; layout status says so for an ssh-agent. The
-  daemon's K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+  allowed, by kind: session buses (D-Bus, systemd's sockets), container
+  and VM runtimes, terminal multiplexers and the remote control of
+  terminals and editors, display servers (and the accessibility bus), and
+  anything under ~/.k2. An allowed ssh-agent can sign in as you, and a
+  gpg-agent or keyring socket can sign or hand over secrets as you; layout
+  status says so for an ssh-agent. The daemon's K2_AGENT_SOCKBLOCK=record
+  only records; =off turns it off.
   Restart fenced agents after this update: until they restart, they run as
   before, and their socket connections are only recorded.
 

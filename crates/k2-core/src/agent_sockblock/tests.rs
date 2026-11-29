@@ -250,8 +250,8 @@ fn the_allow_list_takes_plain_paths_and_never_the_buses() {
     );
     assert!(never[0].1.contains("outside the fence"), "{never:?}");
     assert!(never[5].1.contains("own folder"), "{never:?}");
-    // Another user's runtime folder is no bus of this one: the owner's call.
-    assert!(never_allowed("/run/user/1001/bus", home, 1000).is_none());
+    // A bus is a bus by its kind, whoever's runtime folder it is in.
+    assert!(never_allowed("/run/user/1001/bus", home, 1000).is_some_and(|w| w.contains("session bus")));
     // Container runtimes, tmux and screen, X11: never, each with why.
     for (p, why) in [
         ("/run/user/1000/podman/podman.sock", "container runtime"),
@@ -261,22 +261,22 @@ fn the_allow_list_takes_plain_paths_and_never_the_buses() {
         ("/run/docker.sock", "container runtime"),
         ("/run/containerd/containerd.sock", "container runtime"),
         ("/run/user/1000/containerd/containerd.sock", "container runtime"),
-        ("/tmp/tmux-1000/default", "tmux or screen"),
-        ("/tmp/tmux-1001/default", "tmux or screen"),
-        ("/run/user/1000/tmux-1000/default", "tmux or screen"),
-        ("/run/screen/S-u/123.pts-0.box", "tmux or screen"),
-        ("/home/u/.screen/123.pts-0.box", "tmux or screen"),
-        ("/tmp/.X11-unix/X0", "X display"),
-        ("/run/systemd/resolve/io.systemd.Resolve", "systemd"),
-        ("/var/run/systemd/private", "systemd"),
+        ("/tmp/tmux-1000/default", "multiplexer"),
+        ("/tmp/tmux-1001/default", "multiplexer"),
+        ("/run/user/1000/tmux-1000/default", "multiplexer"),
+        ("/run/screen/S-u/123.pts-0.box", "multiplexer"),
+        ("/home/u/.screen/123.pts-0.box", "multiplexer"),
+        ("/tmp/.X11-unix/X0", "display server"),
+        ("/run/systemd/resolve/io.systemd.Resolve", "session bus"),
+        ("/var/run/systemd/private", "session bus"),
         ("/var/snap/lxd/common/lxd/unix.socket", "container runtime"),
         ("/var/lib/incus/unix.socket", "container runtime"),
         ("/run/incus/unix.socket", "container runtime"),
         ("/run/libvirt/libvirt-sock", "container runtime"),
         ("/run/user/1000/libvirt/libvirt-sock", "container runtime"),
         ("/run/user/1000/zellij/0.41.2/main", "multiplexer"),
-        ("/run/user/1000/at-spi/bus_0", "accessibility bus"),
-        ("/tmp/dbus-AbCdEf", "D-Bus"),
+        ("/run/user/1000/at-spi/bus_0", "display server"),
+        ("/tmp/dbus-AbCdEf", "session bus"),
         ("/tmp/kitty-1000", "remote control"),
         ("/run/user/1000/wezterm/gui-sock-1234", "remote control"),
         ("/run/user/1000/vscode-ipc-1234.sock", "remote control"),

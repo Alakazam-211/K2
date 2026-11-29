@@ -244,6 +244,68 @@ pub fn allow_entries(text: &str, k2_home: &Path, uid: u32) -> (Vec<String>, Vec<
     (ok, never)
 }
 
+/// The classes of socket that hand a person's standing to whoever
+/// connects, and so are never on an allow list. Each is matched by its
+/// kind (where it lives and what serves it), not by a list of programs.
+/// Everything else is refused unless the owner allows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NeverClass {
+    /// D-Bus (system, session, anywhere) and systemd's own sockets: they
+    /// start programs for the caller.
+    SessionBus,
+    /// Container and VM runtimes: a container or VM runs as you.
+    ContainerRuntime,
+    /// Terminal multiplexers and the remote control of terminals and
+    /// editors: they type into your terminals and run commands there.
+    TerminalControl,
+    /// Display servers and the accessibility bus: input to every window.
+    DisplayServer,
+}
+
+impl NeverClass {
+    pub fn why(self) -> &'static str {
+        match self {
+            NeverClass::SessionBus => "a session bus or systemd's sockets run commands outside the fence",
+            NeverClass::ContainerRuntime => "a container runtime's socket starts programs as you, outside the fence",
+            NeverClass::TerminalControl => "a terminal multiplexer or a terminal's or editor's remote control types into your terminals",
+            NeverClass::DisplayServer => "a display server or the accessibility bus takes input for every window",
+        }
+    }
+}
+
+/// The class `p` falls in, by where it lives and what it is named for.
+pub fn never_class(p: &str, uid: u32) -> Option<NeverClass> {
+    let run = format!("/run/user/{uid}");
+    let under = |d: &str| p == d || p.starts_with(&format!("{d}/"));
+    let lower = p.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or("");
+    let parts: Vec<&str> = lower.split('/').collect();
+    // Any part of the path names the kind of service.
+    let part_is = |kinds: &[&str]| parts.iter().any(|x| kinds.iter().any(|k| x.starts_with(k)));
+    // Session buses: D-Bus anywhere, systemd's runtime folders.
+    if part_is(&["dbus", "system_bus_socket"])
+        || name == "bus"
+        || under("/run/systemd")
+        || under("/var/run/systemd")
+        || under(&format!("{run}/systemd"))
+    {
+        return Some(NeverClass::SessionBus);
+    }
+    // Container and VM runtimes.
+    if part_is(&["podman", "docker", "containerd", "crio", "cri-", "buildkit", "lxd", "lxc", "incus", "libvirt", "virt", "qemu"]) {
+        return Some(NeverClass::ContainerRuntime);
+    }
+    // Terminal multiplexers, terminal and editor remote control.
+    if part_is(&["tmux", "screen", ".screen", "zellij", "kitty", "wezterm", "vscode", "emacs", "nvim"]) {
+        return Some(NeverClass::TerminalControl);
+    }
+    // Display servers and the accessibility bus.
+    if part_is(&[".x11-unix", ".xim-unix", "at-spi", "wayland"]) {
+        return Some(NeverClass::DisplayServer);
+    }
+    None
+}
+
 /// Why `p` can't be on an allow list, else `None`.
 pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
     if !plain_absolute(p) {
@@ -254,66 +316,7 @@ pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
     if !k2.is_empty() && (p == k2 || p.starts_with(&format!("{k2}/"))) {
         return Some(format!("under {}'s own folder (its vault and control sockets)", crate::brand::PRODUCT_NAME));
     }
-    let run = format!("/run/user/{uid}");
-    let buses = [format!("{run}/bus"), "/run/dbus/system_bus_socket".to_string(), "/var/run/dbus/system_bus_socket".to_string()];
-    if buses.iter().any(|b| b == p) || p.starts_with(&format!("{run}/systemd/")) || p.starts_with("/run/systemd/") || p.starts_with("/var/run/systemd/") {
-        return Some("systemd's and D-Bus's sockets run commands outside the fence".into());
-    }
-    let under = |d: &str| p == d || p.starts_with(&format!("{d}/"));
-    let name = p.rsplit('/').next().unwrap_or("");
-    // Container runtimes: a container runs as you, outside the fence.
-    let runtime = ["podman", "docker", "containerd", "crio", "buildkit", "lxd", "incus", "libvirt"];
-    let runtime_dir = |d: &str| runtime.iter().any(|r| under(&format!("{d}/{r}")));
-    if runtime_dir(&run)
-        || runtime_dir("/run")
-        || runtime_dir("/var/run")
-        || runtime_dir("/var/lib")
-        || runtime.iter().any(|r| name.starts_with(r))
-        || under("/run/containerd")
-        || under("/var/snap/lxd")
-        || under("/var/snap/incus")
-    {
-        return Some("a container runtime's socket starts programs as you, outside the fence".into());
-    }
-    // Terminal multiplexers: they type into your terminals.
-    if under(&format!("/tmp/tmux-{uid}"))
-        || p.starts_with("/tmp/tmux-")
-        || under("/run/screen")
-        || under("/var/run/screen")
-        || p.contains("/.screen/")
-        || p.contains("/tmux-")
-        || name.starts_with("tmux")
-        || name.contains(".tmux")
-    {
-        return Some("a tmux or screen server types into your terminals".into());
-    }
-    // zellij, like tmux and screen.
-    if under(&format!("{run}/zellij")) || p.starts_with("/tmp/zellij-") || p.contains("/zellij/") || name.starts_with("zellij") {
-        return Some("a terminal multiplexer types into your terminals".into());
-    }
-    // X11 and the accessibility bus: input to every window.
-    if under("/tmp/.X11-unix") || p.contains("/.X11-unix/") || under(&format!("{run}/at-spi")) || p.contains("/at-spi") {
-        return Some("an X display or the accessibility bus takes input for every window".into());
-    }
-    // A session bus outside /run/user.
-    if p.starts_with("/tmp/dbus-") || name.starts_with("dbus-") {
-        return Some("systemd's and D-Bus's sockets run commands outside the fence".into());
-    }
-    // Terminal and editor remote control: they run commands in your
-    // windows (kitty, wezterm, VS Code, emacs, neovim).
-    let lower = p.to_ascii_lowercase();
-    if lower.contains("kitty")
-        || lower.contains("wezterm")
-        || name.starts_with("vscode-")
-        || lower.contains("/vscode")
-        || under(&format!("{run}/emacs"))
-        || p.starts_with("/tmp/emacs")
-        || name.starts_with("nvim")
-        || lower.contains("/nvim")
-    {
-        return Some("a terminal's or editor's remote control runs commands in your windows".into());
-    }
-    None
+    never_class(p, uid).map(|c| c.why().to_string())
 }
 
 /// Whether this box has what the block needs (seccomp user notification

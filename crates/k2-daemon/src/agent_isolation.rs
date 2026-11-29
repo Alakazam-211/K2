@@ -1471,6 +1471,8 @@ mod tests {
         ("sql/pgmove/real_move.rs", "psql for a Postgres move (owner-run)"),
         ("sql/sysops.rs", "Postgres system commands, through sudo"),
         ("update_routes.rs", "the owner's update helper and hostname"),
+        ("update_verifications.rs", "codesign --verify on K2's own app at a new version's first start (K2's own program, fixed arguments)"),
+        ("bin/k2-vmm-worker.rs", "the setuid VM worker asks systemctl for the daemon unit's main pid (absolute path, environment cleared); not an agent's command"),
         ("vault/keeper_client.rs", "sudo for the vault keeper (K2's own helper)"),
         ("vault/server_refs.rs", "ps reads for the vault's process checks"),
         ("vault/ssh_agent.rs", "the vault's ssh-agent is a socket in the daemon; it starts no program outside its test helpers"),

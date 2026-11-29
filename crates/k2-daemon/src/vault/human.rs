@@ -621,9 +621,11 @@ pub const FROM_THIS_COMPUTER: &str = "a request from this computer";
 
 /// The vault socket's routes that are steps only a person may take, and
 /// the confirm that leads to the steps behind a confirm (reveal, the key
-/// operations, rollback, systemd credentials): refused outright while
-/// person steps are off ([`Person::person_steps`]).
+/// operations, rollback, systemd credentials), and the box move's steps
+/// (an export moves every secret): refused outright while person steps
+/// are off ([`Person::person_steps`]).
 pub fn person_step_route(path: &str) -> bool {
+    use crate::migrate_secrets_routes as m;
     use crate::vault_routes as v;
     use crate::vault_systemd_routes as sd;
     use crate::vault_use_routes as u;
@@ -644,6 +646,12 @@ pub fn person_step_route(path: &str) -> bool {
         u::CARRY_EXPORT,
         sd::SYSTEMD_CRED,
         sd::SYSTEMD_CRED_REMOVE,
+        m::BEGIN,
+        m::EXPORT,
+        m::APPROVE,
+        m::IMPORT,
+        m::UNDO,
+        m::UNFREEZE,
     ]
     .contains(&path)
 }

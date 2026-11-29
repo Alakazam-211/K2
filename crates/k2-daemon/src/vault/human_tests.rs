@@ -432,6 +432,11 @@ fn the_person_steps_are_listed_with_the_confirm() {
     for r in [crate::vault_use_routes::CARRY_EXPORT, crate::vault_use_routes::BACKUP, crate::vault_systemd_routes::SYSTEMD_CRED] {
         assert!(person_step_route(r), "{r}");
     }
+    use crate::migrate_secrets_routes as m;
+    for r in [m::BEGIN, m::EXPORT, m::APPROVE, m::IMPORT, m::UNDO, m::UNFREEZE] {
+        assert!(person_step_route(r), "the box move's {r}");
+    }
+    assert!(!person_step_route(m::STATUS), "the box move's status reads only");
     for r in [v::STATUS, v::LIST, v::SHOW, v::SET, v::GRANT] {
         assert!(!person_step_route(r), "{r}");
     }
@@ -480,6 +485,11 @@ async fn without_person_steps_the_confirm_and_the_person_steps_are_refused() {
         (crate::vault_routes::REVEAL, r#"{"name":"K","confirmToken":"t"}"#),
         (crate::vault_routes::KEK_ROTATE, r#"{"confirmToken":"t"}"#),
         (crate::vault_routes::REKEY, r#"{"confirmToken":"t"}"#),
+        // The box move: an export moves every secret.
+        (crate::migrate_secrets_routes::BEGIN, r#"{"new":true}"#),
+        (crate::migrate_secrets_routes::EXPORT, r#"{"to":"age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq","out":"/nonexistent/m.k2mv"}"#),
+        (crate::migrate_secrets_routes::APPROVE, r#"{"request":"mv_x","confirmToken":"t"}"#),
+        (crate::migrate_secrets_routes::IMPORT, r#"{"file":"/nonexistent/m.k2mv","apply":true}"#),
     ] {
         let raw = ask(&sock, request("POST", path, body)).await;
         assert_eq!(status_of(&raw), "HTTP/1.1 403 Forbidden", "{path}: {raw}");

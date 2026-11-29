@@ -466,8 +466,10 @@ async fn real_pg_storage_door() {
     assert_eq!((st, j(&body)["statusCode"].clone()), (400, json!("409")), "a taken bucket name");
     let (st, _, body) = call(app, req("POST", "/object/docs/big.bin", Some("test-svc"), &[], &vec![0u8; (1 << 20) + 1])).await;
     assert_eq!((st, j(&body)["statusCode"].clone()), (400, json!("413")), "over the bucket's file limit");
+    // Image transforms are served since 0.46.19 (real_pg_storage_render):
+    // a missing object is storage-api's not-found, never "unsupported".
     let (st, _, body) = call(app, req("GET", "/render/image/authenticated/photos/x.png", Some("test-a"), &[], b"")).await;
-    assert_eq!((st, j(&body)["error"].clone()), (400, json!("k2_unsupported")));
+    assert_eq!((st, j(&body)["error"].clone()), (400, json!("not_found")));
 
     // ── the disk guard: an upload stops at the reserve ──
     {

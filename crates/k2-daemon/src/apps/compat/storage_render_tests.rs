@@ -340,11 +340,13 @@ fn svg_and_html_sources_are_never_rendered() {
 }
 
 /// A render past its time is refused (504) without waiting for it; the
-/// work itself is never cut off (it holds its slot until it ends).
-#[tokio::test(start_paused = true)]
+/// work itself is never cut off (it holds its slot until it ends). Real
+/// time with a short wait: a paused clock never advances while a blocking
+/// task runs, so the wait would never end.
+#[tokio::test]
 async fn a_render_past_its_time_is_refused() {
     let (go, wait) = std::sync::mpsc::channel::<()>();
-    let e = in_slot(RENDER_TIMEOUT, move || {
+    let e = in_slot(Duration::from_millis(50), move || {
         let _ = wait.recv();
         Err(processing(400, "never seen"))
     })

@@ -747,7 +747,13 @@ async fn real_pg_reference_app_trial_end_to_end() {
 
     // ── 8a. T2: generateLink hands the link back and mails nothing ──
     let (_, links_key) = k2_core::api_keys::create_app_key("links", &svc, r#"{"scopes":["service","links"]}"#).expect("links key");
-    let a = door_call(&ctx, "POST", "/auth/v1/admin/generate_link", &[("apikey", links_key.as_str())], &json!({"type": "recovery", "email": "bo-trial@example.com"}).to_string()).await;
+    // The link is built on the App's public address: this test's App has
+    // none on the link, so the call goes to the public host (Host:
+    // fieldtrial.example) with the server key allowed there for it.
+    let mut pub_cfg = cfg.clone();
+    pub_cfg.service_key_public = true;
+    let pub_ctx = door::Ctx { cfg: pub_cfg, service_id: svc.clone(), ingress: door::Ingress::Public { visitor: None } };
+    let a = door_call(&pub_ctx, "POST", "/auth/v1/admin/generate_link", &[("apikey", links_key.as_str())], &json!({"type": "recovery", "email": "bo-trial@example.com"}).to_string()).await;
     let link = a.body["action_link"].as_str().unwrap_or("").to_string();
     c.check("T2: generateLink (recovery) answers the link and its hashed token for the App to mail", a.status == 200 && !link.is_empty() && a.body["hashed_token"].is_string(), format!("{} {}", a.status, a.body));
 
@@ -806,8 +812,18 @@ async fn real_pg_reference_app_trial_end_to_end() {
         let wrote = crate::sql::routes::with_test_ops(b, || sessions_sync::write(DB, true));
         c.check("auth.sessions written from the live sessions", wrote.is_ok(), format!("{wrote:?}"));
         let svc_claims = json!({"role": "service_role"});
-        let listed = shown(&as_login(DST_PORT, DB, &authn, &authn_pw, &tx("service_role", &svc_claims, &format!("SELECT count(*) > 0 FROM auth.sessions WHERE user_id = '{BO}';"), false)));
+        let listed = b.su(DST_PORT, DB, &format!("SELECT count(*) > 0 FROM auth.sessions WHERE user_id = '{BO}';"));
         c.check("auth.sessions lists Bo's session", listed == "t", &listed);
+        // No App role reads or deletes the list directly, the service role
+        // included: only the App's own SECURITY DEFINER function (the
+        // migrator's), as revoke_user_sessions() below.
+        for role in ["service_role", "authenticated", "anon"] {
+            let claims = if role == "authenticated" { json!({"role": role, "sub": BO}) } else { json!({"role": role}) };
+            let read = shown(&as_login(DST_PORT, DB, &authn, &authn_pw, &tx(role, &claims, "SELECT count(*) FROM auth.sessions;", false)));
+            c.check(&format!("{role} can't read auth.sessions directly"), read.contains("permission denied"), &read);
+            let del = shown(&as_login(DST_PORT, DB, &authn, &authn_pw, &tx(role, &claims, &format!("DELETE FROM auth.sessions WHERE user_id = '{BO}';"), true)));
+            c.check(&format!("{role} can't delete from auth.sessions directly"), del.contains("permission denied"), &del);
+        }
         let revoked = shown(&as_login(DST_PORT, DB, &authn, &authn_pw, &tx("service_role", &svc_claims, &format!("SELECT public.revoke_user_sessions('{BO}');"), true)));
         c.check("revoke_user_sessions(Bo) runs as on Supabase", !revoked.starts_with("ERR"), &revoked);
         let drained = crate::sql::routes::with_test_ops(b, || sessions_sync::drain(DB));

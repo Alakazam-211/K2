@@ -517,7 +517,7 @@ pub(crate) mod real {
             (vec![("tags_doc", "fts(simple).pets")], vec![1, 2]),
             (vec![("body", "not.fts(english).cat")], vec![3, 4]),
             (vec![("or", "(body.fts(english).rats,doc.fts.fast)")], vec![3, 4]),
-            (vec![("or", "(id.eq.1,and(doc.fts.dog,not.body.fts(english).fast))")], vec![1, 2]),
+            (vec![("or", "(id.eq.1,and(doc.fts.dog,body.not.fts(english).fast))")], vec![1, 2]),
             (vec![("doc", "fts.cat:*")], vec![1, 2]),
             (vec![("doc", "fts.!mat")], vec![2, 3, 4]),
             // `simple` keeps "cats" as is: only the text column searched

@@ -431,7 +431,10 @@ pub async fn run_stmts<T, E>(
 /// readable by the authenticator itself).
 pub async fn introspect(pool: &Pool, schemas: &[String]) -> Result<k2_rest::SchemaCache, String> {
     let client = pool.get().await.map_err(checkout)?;
-    let row = client.query_one(k2_rest::introspect_sql(schemas).as_str(), &[]).await.map_err(|e| format!("schema cache: {e}"))?;
+    let row = client
+        .query_one(k2_rest::introspect_sql(schemas).as_str(), &[])
+        .await
+        .map_err(|e| format!("schema cache: {}", e.as_db_error().map_or_else(|| e.to_string(), |d| format!("{} ({})", d.message(), d.code().code()))))?;
     let text = row.try_get::<_, AnyText>(0).map_err(|e| format!("schema cache: {e}"))?.0;
     let v: Value = serde_json::from_str(&text).map_err(|e| format!("schema cache: {e}"))?;
     k2_rest::SchemaCache::from_json(&v)

@@ -526,7 +526,7 @@ fn real_pg_compat_identity_and_policy_drill() {
     let live = |raw: &str| k2_core::skin::resolve_skin_token(raw).is_some();
     let w = crate::sql::routes::with_test_ops(srv, || super::users_sync::sync_database(&db));
     check("sync writes carol and the session list", w.as_ref().is_ok_and(|w| w.inserted == 1), format!("{w:?}"), &mut fails);
-    let o = srv.su(&db, "SELECT u.email || ':' || count(*) FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id GROUP BY 1 ORDER BY 1;");
+    let o = srv.su(&db, "SELECT u.email || ':' || count(*) FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id GROUP BY u.email ORDER BY 1;");
     check("auth.sessions lists each user's live sessions", o == vec!["alice2@example.com:2", "carol@example.com:1"], &o, &mut fails);
     let o = srv.su(&db, &format!("SELECT count(*) FROM auth.sessions WHERE id = '{}';", a1.meta.id));
     check("a session's id is its pass id (the claims' session_id)", o == vec!["1"], &o, &mut fails);

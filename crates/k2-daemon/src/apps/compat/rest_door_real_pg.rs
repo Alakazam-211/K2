@@ -150,7 +150,8 @@ async fn real_pg_the_public_host_serves_supabase_js_shapes_as_the_caller() {
             // count + head, as supabase-js sends `{count: 'exact', head: true}`.
             request("HEAD", "/rest/v1/projects?select=*", &[("apikey", pk), ("Prefer", "count=exact")], ""),
             // A refused part of the grammar.
-            request("GET", "/rest/v1/projects?title=fts.alpha", &[("apikey", pk)], ""),
+            // (textSearch is supported since 0.46.19; csv() is still refused.)
+            request("GET", "/rest/v1/projects?select=*", &[("apikey", pk), ("Accept", "text/csv")], ""),
             // rpc.
             request("POST", "/rest/v1/rpc/add", &[("apikey", pk)], r#"{"a":1,"b":2}"#),
         ],
@@ -166,7 +167,7 @@ async fn real_pg_the_public_host_serves_supabase_js_shapes_as_the_caller() {
     assert_eq!(replies[5].body, Value::Null, "HEAD has no body");
     assert_eq!((replies[6].status, replies[6].body["code"].as_str()), (400, Some("K2REST001")));
     assert_eq!((replies[7].status, replies[7].body.clone()), (200, json!(3)));
-    assert!(super::unsupported(&r.f.app).iter().any(|(m, n)| m.contains("full-text") && *n >= 1), "{:?}", super::unsupported(&r.f.app));
+    assert!(super::unsupported(&r.f.app).iter().any(|(m, n)| m.contains("CSV") && *n >= 1), "{:?}", super::unsupported(&r.f.app));
     set_test_config(&r.f.app, None);
 }
 

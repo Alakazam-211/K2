@@ -414,7 +414,7 @@ fn real_pg_import_supabase_end_to_end() {
     c.check("functions (SECURITY DEFINER too) are the migrator's", fowner == migrator, &fowner);
     let revoke = b.su(DST_PORT, db, "SELECT count(*) FROM pg_proc WHERE proname = 'revoke_user_sessions';");
     c.check("revoke_user_sessions() (auth.sessions in a SQL body) restored", revoke == "1", &revoke);
-    let views = b.su(DST_PORT, db, "SELECT string_agg(c.relname || ':' || c.relkind, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth' AND c.relname IN ('sessions', 'refresh_tokens');");
+    let views = b.su(DST_PORT, db, "SELECT string_agg(c.relname || ':' || c.relkind::text, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth' AND c.relname IN ('sessions', 'refresh_tokens');");
     c.check("auth.sessions and auth.refresh_tokens are the stand-in views, not Supabase's tables", views == "refresh_tokens:v,sessions:v", &views);
     let gone = b.su(DST_PORT, db, "SELECT string_agg(nspname, ',' ORDER BY nspname) FROM pg_namespace WHERE nspname IN ('realtime', 'vault', 'graphql_public');");
     c.check("Supabase's own schemas are gone", gone.is_empty(), &gone);

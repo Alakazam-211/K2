@@ -76384,7 +76384,9 @@ WHO A REQUEST IS
   shape (supabase-js decodes it in setSession); never edit its claims: a
   token whose claims K2 didn't write is refused. It lasts an hour at
   most, whatever the session's own life; a refresh (refresh_token)
-  answers a new one with the claims as they are then.
+  answers a new one with the claims as they are then. Never trust
+  app_metadata from a decoded token (getClaims, or your own decode): its
+  claims are unsigned; read the person with getUser(), which asks K2.
   A new password through a session needs the current one:
   updateUser({password, current_password}); without it the answer is 400
   reauthentication_needed, and a wrong one reauthentication_not_valid

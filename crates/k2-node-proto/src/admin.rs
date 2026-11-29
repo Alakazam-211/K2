@@ -234,6 +234,17 @@ pub const VERBS: &[VerbSpec] = &[
     // node (prd-macos-tenant-compute-v1 §6): root admin changes hands, so
     // always the owner's approval and `full` (at `policy`: at the machine).
     VerbSpec { name: "servers.owner", base: Class::Privileged, min_level: Level::Full, runs: Runs::Executor },
+    // Share by assigning (prd-compute-share-by-assign-v1 §5.9, Q1): the one
+    // Privileged verb allowed at `policy`. Its approval is not a per-command
+    // `sig_o` but the owner's in-person signature on the offer statement
+    // (`crate::assign`, domain `k2-node-assign-v1`), checked by the
+    // executor against the pinned approval keys with the node, owner,
+    // expiry, one-time id, walls and slots. A node without the
+    // `servers-assign` feature refuses it by name.
+    VerbSpec { name: crate::assign::VERB_ASSIGN, base: Class::Privileged, min_level: Level::Policy, runs: Runs::Executor },
+    // The owner's optional cap on servers (§9): lowering it is Operate at
+    // `policy`; the executor re-classes raising or clearing it as Privileged.
+    VerbSpec { name: crate::assign::VERB_MAX, base: Class::Operate, min_level: Level::Policy, runs: Runs::Executor },
     // 0.46.7 (CE-24, the `compute.package-allow` card): add one system
     // package to the node's approved list (`/etc/k2-node-packages.toml`),
     // so a job's `--needs sys:<name>` installs it. Operate at `policy`:
@@ -1013,10 +1024,15 @@ mod tests {
             if v.base == Class::Read {
                 assert_eq!(v.runs, Runs::Node, "{}: read verbs never reach root", v.name);
             }
-            if v.base == Class::Privileged {
+            // Every Privileged verb needs `full`, except `servers.assign`,
+            // whose approval is the owner's signed offer (Q1, vs-live V3).
+            if v.base == Class::Privileged && v.name != crate::assign::VERB_ASSIGN {
                 assert_eq!(v.min_level, Level::Full, "{}", v.name);
             }
         }
         assert!(verb("script").is_none(), "S7 verbs are refused by name until built");
+        let assign = verb(crate::assign::VERB_ASSIGN).unwrap();
+        assert_eq!((assign.base, assign.min_level, assign.runs), (Class::Privileged, Level::Policy, Runs::Executor), "the one exception");
+        assert_eq!(verb("servers.add").unwrap().min_level, Level::Full, "the code add stays full (U5)");
     }
 }

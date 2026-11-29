@@ -13,6 +13,8 @@
 //! - [`canonical`]: canonical JSON for digests and signatures.
 //! - [`needs`]: toolchains and system packages a job declares.
 //! - [`ticket`]: one-click enroll tickets from the control plane.
+//! - [`assign`]: share a node by assigning it: the owner-signed offer
+//!   statement, `servers.assign` and `servers.max` (0.46.20).
 //! - [`admin`]: node admin — the signed command, classes, levels, the
 //!   verb catalog and refusal codes (prd-k2-node-admin-v1 §7). SSOT.
 //! - [`health`]: node health facts (§10.1).
@@ -58,6 +60,7 @@
 //!   the Simulator helper's source.
 
 pub mod admin;
+pub mod assign;
 pub mod boxes;
 pub mod cache;
 pub mod canonical;

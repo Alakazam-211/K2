@@ -1104,6 +1104,10 @@ struct ServersLoop {
     /// Released lines (by [`line_mark`]) whose slot root is already
     /// emptied (0.46.20, `node::warm`): emptied once, not every pass.
     cleared: std::collections::HashSet<String>,
+    /// Lines (`slot`, `added_at`) whose confirm already asked root for a
+    /// prune at once (F7, prd-compute-share-by-assign-v1 §5.12): once each,
+    /// so a prune that fails falls back to the 30-second tick.
+    pruned_on_confirm: std::collections::HashSet<(Slot, i64)>,
 }
 
 impl Drop for ServersLoop {
@@ -1410,7 +1414,17 @@ async fn servers_pass(node: &Arc<Node>, st: &mut ServersLoop) {
         }
     }
 
-    if due_prune && st.last_prune.is_none_or(|t| t.elapsed() >= PRUNE_EVERY) {
+    // F7 (§5.12): a pending line whose server just confirmed it is promoted
+    // at once, not on the next 30-second tick (once per line).
+    let confirmed_now: Vec<(Slot, i64)> = lines
+        .iter()
+        .filter(|(e, eff)| e.slot != OWNER_SLOT && e.state == ShareState::Pending && *eff == ServerStatus::Active)
+        .map(|(e, _)| (e.slot, e.added_at))
+        .filter(|k| !st.pruned_on_confirm.contains(k))
+        .collect();
+    let prune_now = !confirmed_now.is_empty();
+    st.pruned_on_confirm.extend(confirmed_now);
+    if due_prune && (prune_now || st.last_prune.is_none_or(|t| t.elapsed() >= PRUNE_EVERY)) {
         st.last_prune = Some(std::time::Instant::now());
         ask_prune(node, st).await;
     }
@@ -1566,7 +1580,7 @@ async fn enroll_pending(node: &Arc<Node>, st: &mut ServersLoop, e: &ServerEntry,
     let t = layout.tenant(e.slot);
     let r: Result<crate::enroll::Enrolled, String> = async {
         let name = name.ok_or("this node has no owner server")?;
-        let cred = crate::enroll::Credential::Binding { binding: req.code_binding.clone(), fp_prefix: req.fp_prefix.clone() };
+        let cred = crate::enroll::Credential::Binding { binding: req.code_binding.clone(), fp_prefix: req.fp_prefix.clone(), fp: req.fp.clone() };
         let mut ws = connect(&req.url, ENROLL_PATH).await?;
         let shared_by = (!owner_label.is_empty()).then_some(owner_label);
         let done = crate::enroll::enroll_shared(&mut ws, &node.key, &req.url, &cred, &name, &Default::default(), now, shared_by).await?;

@@ -35,8 +35,9 @@ pub enum Credential {
     Ticket(k2_node_proto::ticket::Ticket),
     /// A code's binding and fingerprint prefix, without the code: how the
     /// node enrols with a second server (`servers.add` carries only the
-    /// binding, V79; prd-compute-shared-queue-v1 §4.1).
-    Binding { binding: String, fp_prefix: String },
+    /// binding, V79; prd-compute-shared-queue-v1 §4.1). `fp` (0.46.20, a
+    /// share by assign): the server's full key, which must match exactly.
+    Binding { binding: String, fp_prefix: String, fp: Option<String> },
 }
 
 impl Credential {
@@ -177,6 +178,9 @@ where
         if let Some(prefix) = cred.fp_prefix() {
             let ok = match cred {
                 Credential::Code(enroll) => enroll.matches_controller(&controller_fp),
+                // A share by assign: the owner signed the partner's full
+                // key; a key that only shares its prefix is refused (U4).
+                Credential::Binding { fp: Some(full), .. } => crypto::ct_eq(full.as_bytes(), controller_fp.as_bytes()),
                 _ => !prefix.is_empty() && controller_fp.len() == 64 && controller_fp.starts_with(prefix),
             };
             if !ok {

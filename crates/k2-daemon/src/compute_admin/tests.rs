@@ -825,7 +825,8 @@ fn servers_listed() -> Value {
         priority: None,
     };
     serde_json::to_value(pshare::ServersList {
-        max_servers: pshare::DEFAULT_MAX_SERVERS,
+        max_servers: pshare::MAX_SLOTS,
+        cap: None,
         solo: false,
         servers: vec![
             entry(0, "rosson.k2.dev", pshare::ShareLimits::owner(2, 8, 16, 100, pshare::Network::On)),

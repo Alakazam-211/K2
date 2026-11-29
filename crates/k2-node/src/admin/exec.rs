@@ -616,6 +616,25 @@ impl Executor {
         if spec.runs != Runs::Executor {
             return Err(refused(Some(&o), AdminRefusal::new(code::VERB_NOT_ALLOWED, "the node answers this verb itself")));
         }
+        // Share by assign (prd-compute-share-by-assign-v1 §5.9, Q1): the
+        // one Privileged verb at `policy`. Its approval is the owner's
+        // in-person signature on the offer statement, never a per-command
+        // `sig_o` (a `sig_o` it carries is ignored, never trusted). In the
+        // PRD's order: 1 the level; then the arguments (6, 9); 2 the
+        // statement's signature by a pinned approval key, under its own
+        // domain; 3 this owner and this node; 4 the offer's expiry. The
+        // controller signature on the command itself was checked above.
+        if o.cmd.verb == k2_node_proto::assign::VERB_ASSIGN {
+            if cfg.level < spec.min_level {
+                return Err(refused(
+                    Some(&o),
+                    AdminRefusal::new(code::REMOTE_ADMIN_OFF, format!("remote admin here is {}; sharing this machine needs policy or full (change it at the machine)", cfg.level.as_str())),
+                ));
+            }
+            let a = k2_node_proto::assign::check_args(&o.cmd.args).map_err(|r| refused(Some(&o), r))?;
+            let key = k2_node_proto::assign::check_assign(&a, &cfg.approval_keys, &ctl.fp, &node_fp, now).map_err(|r| refused(Some(&o), r))?;
+            return Ok(Checked { opened: o, class: Class::Privileged, approval_key: Some(key), cfg, node_fp });
+        }
         let computed = self.classify(&o.cmd.verb, &o.cmd.args).map_err(|r| refused(Some(&o), r))?;
         let class = computed.max(o.cmd.class);
         let approval_key = if class == Class::Privileged {
@@ -641,6 +660,13 @@ impl Executor {
             // The owner's own wall choice stands (A-L2 / B-L8).
             "wall.enable" if super::jobs::wall_needs_owner(&self.paths) => Ok(Class::Privileged),
             k2_node_proto::share::VERB_LIMITS => super::servers::classify_limits(&self.paths.config_dir, args, self.now()),
+            // Lowering the cap applies at once; raising or clearing it is
+            // the owner's (§9).
+            k2_node_proto::assign::VERB_MAX => {
+                let a = k2_node_proto::assign::check_max_args(args)?;
+                let cur = super::servers::current_cap(&self.paths.config_dir)?;
+                Ok(if k2_node_proto::assign::max_widens(cur, a.max.filter(|m| *m < k2_node_proto::share::MAX_SLOTS)) { Class::Privileged } else { Class::Operate })
+            }
             // Narrowing applies at once; widening is the owner's (§3.4).
             k2_node_proto::admin::VERB_PACKAGES_POLICY => {
                 let a = k2_node_proto::pkgpolicy::check_policy_args(args).map_err(|m| AdminRefusal::new(code::BAD_ARGS, m))?;
@@ -787,7 +813,9 @@ impl Executor {
         let held = matches!(
             verb,
             "control.pause" | "control.drain" | "control.resume" | "unit.restart" | "node.update" | "node.rollback" | "wall.enable"
-        ) || (k2_node_proto::share::VERBS.contains(&verb) && verb != k2_node_proto::share::VERB_LIST);
+        ) || (k2_node_proto::share::VERBS.contains(&verb) && verb != k2_node_proto::share::VERB_LIST)
+            || verb == k2_node_proto::assign::VERB_ASSIGN
+            || verb == k2_node_proto::assign::VERB_MAX;
         if held && super::update::control_held(self) {
             return Err(super::owner::in_progress_refusal(verb));
         }
@@ -844,6 +872,12 @@ impl Executor {
                 let a: k2_node_proto::share::OwnerArgs = serde_json::from_value(args.clone()).map_err(|e| AdminRefusal::new(code::BAD_ARGS, e.to_string()))?;
                 let id = &c.opened.cmd.cmd_id;
                 super::owner::start(self, &a, id, &format!("owner-approval:{id}"), true)
+            }
+            // The statement's checks ran in `check` (1–4); the rest (5–9)
+            // and the line run under the servers lock.
+            k2_node_proto::assign::VERB_ASSIGN | k2_node_proto::assign::VERB_MAX => {
+                let ctx = super::servers::Ctx::for_executor(self, &format!("owner-approval:{}", c.opened.cmd.cmd_id));
+                super::servers::run_assign_verb(&ctx, verb, args)
             }
             v if k2_node_proto::share::VERBS.contains(&v) => {
                 let ctx = super::servers::Ctx::for_executor(self, &format!("owner-approval:{}", c.opened.cmd.cmd_id));
@@ -1152,7 +1186,7 @@ impl Executor {
 /// binding is a credential and never written down (V79).
 pub fn audit_args(verb: &str, args: &Value) -> Value {
     let mut a = args.clone();
-    if verb == k2_node_proto::share::VERB_ADD {
+    if verb == k2_node_proto::share::VERB_ADD || verb == k2_node_proto::assign::VERB_ASSIGN {
         if let Some(b) = a.get_mut("code_binding") {
             *b = Value::String("<redacted>".into());
         }

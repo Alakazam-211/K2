@@ -1155,6 +1155,7 @@ async fn servers_add_is_held_one_at_a_time_and_hides_the_binding() {
                 };
                 let result = serde_json::to_value(ServersList {
                     max_servers: 3,
+                    cap: Some(3),
                     solo: false,
                     servers: vec![
                         entry(0, "rosson.k2.dev", ServerStatus::Active, Trust::Own, ShareLimits::owner(2, 8, 16, 100, k2_core::compute::proto::share::Network::On)),

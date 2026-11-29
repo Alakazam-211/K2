@@ -121,6 +121,32 @@ async fn enroll_happy_path_and_sas_matches_the_controller() {
     assert!(err.contains("code_invalid"), "{err}");
 }
 
+/// Share by assign (prd-compute-share-by-assign-v1 §5.9, U4): the enrol
+/// pins the partner's **full** key. A server whose key shares the 16-hex
+/// prefix but isn't that key is refused before the node proves anything;
+/// the exact key enrols.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_assign_enrol_pins_the_full_key() {
+    let fake = Fake::start().await;
+    let code = pairing::new_code().unwrap();
+    fake.codes.lock().unwrap().push(pairing::normalize_code(&code).unwrap());
+    let es = EnrollString::new(&code, &fake.key.fingerprint()).unwrap();
+    let binding = pairing::code_binding(&es.code);
+    let fp = fake.key.fingerprint();
+    let same_prefix = format!("{}{}", &fp[..16], if fp.ends_with('0') { "1" } else { "0" }.repeat(48));
+    assert_ne!(same_prefix, fp);
+    let key = SigningKey::generate().unwrap();
+    let cred = k2_node::enroll::Credential::Binding { binding: binding.clone(), fp_prefix: fp[..16].to_string(), fp: Some(same_prefix) };
+    let mut ws = k2_node::session::connect(&fake.base, k2_node::session::ENROLL_PATH).await.unwrap();
+    let err = k2_node::enroll::enroll_on(&mut ws, &key, &fake.base, &cred, "mini-1", &BTreeMap::new(), 5).await.err().unwrap();
+    assert!(err.contains("impersonating"), "{err}");
+    assert!(fake.nodes.lock().unwrap().is_empty(), "no proof was sent, so nothing was registered");
+    let cred = k2_node::enroll::Credential::Binding { binding, fp_prefix: fp[..16].to_string(), fp: Some(fp.clone()) };
+    let mut ws = k2_node::session::connect(&fake.base, k2_node::session::ENROLL_PATH).await.unwrap();
+    let done = k2_node::enroll::enroll_on(&mut ws, &key, &fake.base, &cred, "mini-1", &BTreeMap::new(), 5).await.unwrap();
+    assert_eq!(done.pin.controller_fp, fp);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn enroll_with_the_wrong_fingerprint_prefix_is_refused() {
     let fake = Fake::start().await;

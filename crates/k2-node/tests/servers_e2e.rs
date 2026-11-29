@@ -331,7 +331,7 @@ async fn a_second_server_enrols_by_sas_and_sees_only_its_own() {
     assert_eq!((line.state.as_str(), line.sas.as_deref()), ("active", None));
     let list = servers::node_list(&n.node).unwrap();
     assert!(!list.solo);
-    assert_eq!(list.max_servers, k2_node_proto::share::DEFAULT_MAX_SERVERS);
+    assert_eq!((list.max_servers, list.cap), (k2_node_proto::share::MAX_SLOTS, None), "no cap by default (0.46.20)");
     let (o, b1) = (&list.servers[0], &list.servers[1]);
     assert_eq!((o.slot, o.state, o.online), (0, ServerStatus::Active, true), "{list:?}");
     assert_eq!((b1.slot, b1.state, b1.online, b1.sas.as_deref()), (1, ServerStatus::Active, true, None), "{list:?}");

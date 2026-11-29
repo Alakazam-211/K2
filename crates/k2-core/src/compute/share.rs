@@ -292,6 +292,28 @@ pub fn human_secs(s: u64) -> String {
     }
 }
 
+/// How long a share lasts, for a card (F5, prd-compute-share-by-assign-v1
+/// §11.1): `Some(0)` → ", with no end date"; `Some(n)` → " for 7 days" (whole
+/// days, else [`human_secs`]); `None` → the node's default: " for 7 days"
+/// for someone else's server, ", with no end date" for one of yours.
+pub fn for_words(for_secs: Option<i64>, team: bool) -> String {
+    match for_secs {
+        Some(n) if n > 0 => format!(" for {}", length_words(n as u64)),
+        Some(_) => ", with no end date".into(),
+        None if team => " for 7 days".into(),
+        None => ", with no end date".into(),
+    }
+}
+
+/// "7 days", "1 day", else [`human_secs`] ("12h").
+pub fn length_words(secs: u64) -> String {
+    match secs {
+        86_400 => "1 day".into(),
+        s if s > 0 && s % 86_400 == 0 => format!("{} days", s / 86_400),
+        s => human_secs(s),
+    }
+}
+
 /// "~6m", "~1h05m" (ETAs are durations, never clock times).
 pub fn human_eta(secs: u64) -> String {
     if secs < 60 {
@@ -936,12 +958,26 @@ mod tests {
         }
     }
 
+    /// F5 (U7): the four `for` cases on a card; never "for 0s".
+    #[test]
+    fn share_length_words() {
+        assert_eq!(for_words(Some(0), true), ", with no end date");
+        assert_eq!(for_words(Some(7 * 86_400), false), " for 7 days");
+        assert_eq!(for_words(Some(86_400), true), " for 1 day");
+        assert_eq!(for_words(Some(12 * 3600), true), " for 12h");
+        assert_eq!(for_words(None, true), " for 7 days", "the node's default for someone else's server");
+        assert_eq!(for_words(None, false), ", with no end date", "your own server: no end date");
+        let card = super::super::admin::summarize("mini-2", "servers.add", &serde_json::json!({"url": "https://x.k2.dev", "trust": "team", "for_secs": 0}));
+        assert!(card.contains("with no end date") && !card.contains("0s"), "{card}");
+    }
+
     /// The pinned `servers.list` shape (share::ServersList), parsed
     /// exactly; anything else fails loudly.
     #[test]
     fn servers_list_parses_the_pinned_shape_and_fails_loudly() {
         let list = share::ServersList {
-            max_servers: share::DEFAULT_MAX_SERVERS,
+            max_servers: 3,
+            cap: Some(3),
             solo: false,
             servers: vec![listing(0, "rosita.k2.dev", ServerStatus::Active), listing(1, "bixby.k2.dev", ServerStatus::Pending), listing(2, "old.k2.dev", ServerStatus::Refused)],
         };

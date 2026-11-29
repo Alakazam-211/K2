@@ -30,6 +30,14 @@ pub const QUEUE_FILE: &str = "queue.toml";
 /// The whole file. Absent = every default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueueFile {
+    /// The node owner's cap on servers, the owner included (0.46.20,
+    /// `servers.max`; prd-compute-share-by-assign-v1 §9). Here and not in
+    /// `servers.toml`, which rejects new keys (vs-live V2). Absent = the
+    /// owner never set one: `servers.toml`'s value counts, except the
+    /// pre-0.46.20 default 3, which reads as no cap
+    /// (`k2_node_proto::assign::effective_cap`). `8` = no cap, said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_servers: Option<u8>,
     /// Per server, keyed by the first 16 hex of its key fingerprint (a
     /// slot is reused by other servers, a key prefix isn't).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -61,14 +69,23 @@ impl QueueFile {
         self.servers.get(&key_of(e)).and_then(|s| s.priority).unwrap_or(e.slot == OWNER_SLOT)
     }
 
+    /// The cap this node applies, given `servers.toml`'s `max_servers`:
+    /// `None` = no cap (every slot).
+    pub fn cap(&self, file_max: u8) -> Option<u8> {
+        k2_node_proto::assign::effective_cap(self.max_servers, file_max)
+    }
+
     /// Set `e`'s Priority word (a value equal to the default is still
     /// written down: the owner said it).
     pub fn set_priority(&mut self, e: &ServerEntry, on: bool) {
         self.servers.entry(key_of(e)).or_default().priority = Some(on);
     }
 
-    /// Keys are 16 lowercase hex.
+    /// Keys are 16 lowercase hex; a cap is 1–8.
     pub fn validate(&self) -> Result<(), String> {
+        if self.max_servers.is_some_and(|m| !(1..=k2_node_proto::share::MAX_SLOTS).contains(&m)) {
+            return Err(format!("queue.toml: max_servers is 1–{}", k2_node_proto::share::MAX_SLOTS));
+        }
         match self.servers.keys().find(|k| !valid_key(k)) {
             Some(k) => Err(format!("queue.toml: [servers.{k}] isn't a 16-hex key prefix")),
             None => Ok(()),
@@ -126,6 +143,22 @@ mod tests {
         g.trust = Trust::Team;
         f.servers.push(g);
         f
+    }
+
+    #[test]
+    fn the_owners_cap_lives_here_and_the_old_three_is_no_cap() {
+        let q = QueueFile::default();
+        assert_eq!(q.cap(3), None, "a pre-0.46.20 file's 3 is the old default: no cap");
+        assert_eq!(q.cap(5), Some(5), "a cap set by hand stays");
+        let q = QueueFile { max_servers: Some(3), ..Default::default() };
+        assert_eq!(q.cap(3), Some(3), "the owner's own 3 (servers.max) is a cap");
+        let text = render(&q).unwrap();
+        let back: QueueFile = toml::from_str(&text).unwrap();
+        assert_eq!(back.max_servers, Some(3), "{text}");
+        assert!(render(&QueueFile { max_servers: Some(9), ..Default::default() }).is_err());
+        // A file without the key (every older one) reads.
+        let old: QueueFile = toml::from_str("[servers.0123456789abcdef]\npriority = true\n").unwrap();
+        assert_eq!(old.max_servers, None);
     }
 
     #[test]

@@ -81,6 +81,7 @@ More than one K2 server (0.46.3; the machine owner, at this machine):
   sudo k2-node servers owner --resume                    finish an owner change that stopped
   sudo k2-node servers owner --abort                     undo an owner change stuck before the node's swap (after it: --resume)
   sudo k2-node servers prune                             promote confirmed adds, drop stale ones, wipe due slots now
+  sudo k2-node servers max <1-8|none>                    cap the servers this node takes, yours included (default: none, up to 8)
   (<server> is a label, e.g. node-1.k2.dev, or slot:<n>; the new server mints CODE.FP
    with `k2 compute node add <this node>`; then read it the SAS that `servers` shows)
   k2-node install-files --os linux|macos --binary PATH --home DIR --config-dir DIR --user NAME --group NAME --out DIR
@@ -872,7 +873,17 @@ fn cmd_servers(a: &Args) -> Result<(), String> {
             need_root("prune")?;
             servers::prune(&ctx)
         }
-        Some(o) => return Err(format!("servers {o:?}: use list, add, limits, pause, resume, revoke, prune")),
+        // The owner's optional cap on servers (0.46.20, §9): `max <N|none>`.
+        Some("max") => {
+            need_root("max")?;
+            let n = a.positional.get(2).map(String::as_str).ok_or("give the cap: servers max <1-8|none>")?;
+            let max = match n {
+                "none" => None,
+                x => Some(x.parse::<u8>().map_err(|_| "servers max takes 1-8 or none".to_string())?),
+            };
+            servers::run_assign_verb(&ctx, k2_node_proto::assign::VERB_MAX, &serde_json::json!({ "max": max }))
+        }
+        Some(o) => return Err(format!("servers {o:?}: use list, add, limits, pause, resume, revoke, prune, max")),
     };
     match r {
         Ok(v) => {

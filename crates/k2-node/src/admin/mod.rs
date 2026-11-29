@@ -46,3 +46,5 @@ pub mod update;
 
 #[cfg(test)]
 pub mod tests;
+#[cfg(test)]
+mod assign_tests;

@@ -616,7 +616,18 @@ pub fn classify_policy_change(current: &Map<String, Value>, changes: &Map<String
 pub fn step_class(verb: &str) -> Option<Class> {
     let v = wire::verb(verb)?;
     // A held `packages.policy` is a widening (a narrowing is sent at once).
-    Some(if v.name == "policy.set" || v.name == super::proto::share::VERB_LIMITS || v.name == super::proto::admin::VERB_PACKAGES_POLICY { Class::Privileged } else { v.base })
+    // A held `servers.max` raises or clears the cap (a lowering is sent at once).
+    Some(
+        if v.name == "policy.set"
+            || v.name == super::proto::share::VERB_LIMITS
+            || v.name == super::proto::admin::VERB_PACKAGES_POLICY
+            || v.name == super::proto::assign::VERB_MAX
+        {
+            Class::Privileged
+        } else {
+            v.base
+        },
+    )
 }
 
 /// `servers.limits` against the share the node last listed (§4.3, §9):
@@ -735,6 +746,14 @@ pub fn validate_step(verb: &str, args: &Value) -> Result<Class, (&'static str, S
                 return Err(bad("restart is true or false".into()));
             }
         }
+        // Share by assign: only the share route sends it, with the owner's
+        // signed offer; never a generic proposal (by anyone).
+        super::proto::assign::VERB_ASSIGN => {
+            return Err((codes::VERB_NOT_ALLOWED, format!("{verb} is never proposed: share a machine with {CLI_NAME} compute node share <node> --with <server>")));
+        }
+        super::proto::assign::VERB_MAX => {
+            super::proto::assign::check_max_args(args).map_err(|r| (codes::BAD_ARGS, r.message))?;
+        }
         // Node sharing (protocol 3): one checker on both ends.
         v if v.starts_with("servers.") => super::proto::share::check_verb_args(v, args).map_err(|e| (codes::BAD_ARGS, e))?,
         super::proto::admin::VERB_PACKAGES_ALLOW => {
@@ -845,7 +864,10 @@ pub fn summarize(node: &str, verb: &str, args: &Value) -> String {
         "svc.remove" => format!("remove service {} from {node}", s("name")),
         "servers.add" => {
             let trust = s("trust");
-            let until = a.get("for_secs").and_then(Value::as_i64).map(|f| format!(" for {}", super::share::human_secs(f.max(0) as u64))).unwrap_or_default();
+            // F5 (prd-compute-share-by-assign-v1 §11.1): `--for none` (0)
+            // reads "with no end date", never "for 0s"; a missing value is
+            // the node's default (7 days for `team`, none for `own`).
+            let until = super::share::for_words(a.get("for_secs").and_then(Value::as_i64), trust == "team");
             let lim = a.get("limits").and_then(Value::as_object).filter(|m| !m.is_empty()).map(|m| format!(" ({})", arg_list(m))).unwrap_or_default();
             format!(
                 "share {node} with the server at {} as {trust}{until}{lim}: it gets its own folders{} and a share of the machine",
@@ -862,6 +884,10 @@ pub fn summarize(node: &str, verb: &str, args: &Value) -> String {
             };
             format!("change {}'s share of {node}: {set}{until}", s("server"))
         }
+        super::proto::assign::VERB_MAX => match a.get("max").and_then(Value::as_u64) {
+            Some(n) => format!("let {node} take at most {n} servers, yours included"),
+            None => format!("let {node} take up to {} servers (no cap)", super::proto::share::MAX_SLOTS),
+        },
         "servers.pause" => format!("pause {} on {node} (its queued jobs wait; running ones finish)", s("server")),
         "servers.resume" => format!("resume {} on {node}", s("server")),
         "servers.revoke" => format!(

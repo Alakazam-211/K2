@@ -65,10 +65,11 @@ pub const TENANT_USER_PREFIX: &str = "k2job-";
 /// recycled pool users (`k2job-<slot>-<n>`, uids from the tenant range), so
 /// at most this many secret jobs of one slot run as their own uid at once.
 pub const JOB_UID_POOL: u32 = 8;
-/// `servers.toml` `max_servers` when absent: 3 servers per node (the owner
-/// plus two; Rosson 2026-10-21, proposed for the Mac minis, pending his
-/// final answer). The node owner may set 1 (no sharing) up to [`MAX_SLOTS`].
-pub const DEFAULT_MAX_SERVERS: u8 = 3;
+// 0.46.20 (prd-compute-share-by-assign-v1 §9, Q2): no default cap on
+// servers any more. A `servers.toml` without `max_servers` allows every
+// slot ([`MAX_SLOTS`]: the owner plus 7). The owner may still set a cap
+// (`servers.max`, kept in `queue.toml`; see `crate::assign::effective_cap`,
+// which also reads the pre-0.46.20 default of 3 as no cap).
 /// A new server's disk budget on a Mac (the minis' 20 GB per extra server
 /// until the disk floor counts the Sew VMs, Q13); elsewhere
 /// [`DEFAULT_DISK_GB`].
@@ -630,7 +631,7 @@ pub struct ServersFile {
 }
 
 fn default_max_servers() -> u8 {
-    DEFAULT_MAX_SERVERS
+    MAX_SLOTS
 }
 
 /// One `[[server]]` line.
@@ -1032,8 +1033,14 @@ pub struct TenantTotals {
 /// server; nobody else may run the verb (owner-only admin).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServersList {
-    /// `servers.toml` `max_servers` (or the default when there's no file).
+    /// The servers this node takes, the owner included: the owner's cap,
+    /// or [`MAX_SLOTS`] when there is none (0.46.20; older nodes sent
+    /// their file's value, 3 by default).
     pub max_servers: u8,
+    /// 0.46.20: the owner's cap when one is set (`servers.max`); absent =
+    /// no cap (every slot). Older nodes never send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap: Option<u8>,
     /// No `servers.toml`: solo, the owner implied by `controller.json`.
     pub solo: bool,
     pub servers: Vec<ServerListing>,
@@ -1414,9 +1421,8 @@ mod tests {
         let o = ShareLimits::owner(2, 8, 16, 100, Network::On);
         assert!(o.allows_class(JobClass::Gate) && o.weight == 1, "every server starts at weight 1, the owner too");
         assert_eq!((own.disk_gb, ShareLimits::new_server(Trust::Own, false).disk_gb), (MAC_DISK_GB, DEFAULT_DISK_GB));
-        assert_eq!(DEFAULT_MAX_SERVERS, 3);
         let f: ServersFile = serde_json::from_value(serde_json::json!({"version": 1, "owner": "a".repeat(64)})).unwrap();
-        assert_eq!(f.max_servers, 3, "a file without max_servers allows three servers");
+        assert_eq!(f.max_servers, MAX_SLOTS, "a file without max_servers allows every slot (0.46.20, no default cap)");
         assert!(!own.allows_class(JobClass::Gate) && own.allows_class(JobClass::Interactive) && own.allows_class(JobClass::Batch));
         own.validate().unwrap();
         o.validate().unwrap();
@@ -1571,7 +1577,7 @@ mod tests {
             online: false,
             priority: None,
         };
-        let l = ServersList { max_servers: DEFAULT_MAX_SERVERS, solo: false, servers: vec![entry] };
+        let l = ServersList { max_servers: MAX_SLOTS, cap: None, solo: false, servers: vec![entry] };
         let v = serde_json::to_value(&l).unwrap();
         assert_eq!(v["servers"][0]["state"], "pending");
         assert_eq!(v["servers"][0]["limits"]["network"], "none");

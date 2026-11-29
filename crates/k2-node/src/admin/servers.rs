@@ -67,6 +67,12 @@ pub struct ServerEnroll {
     pub fp_prefix: String,
     /// Node clock; ignored after (the code's 10 minutes).
     pub expires_at: i64,
+    /// 0.46.20, a share by assign: the server's **full** key, as the
+    /// owner signed it. The node enrols only with a server whose key is
+    /// exactly this (prd-compute-share-by-assign-v1 §5.9; no SAS). An
+    /// older node can't read a file with it and enrols nothing (closed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fp: Option<String>,
 }
 
 /// What the node did with a [`ServerEnroll`] (`run/`, readable by the
@@ -352,6 +358,75 @@ pub(crate) fn write_book(state_dir: &Path, b: &Book) -> Result<(), String> {
     crate::util::atomic_write(&book_path(state_dir), &body, 0o600)
 }
 
+/// Root-only (executor state dir, 0600): every `servers.assign` offer id
+/// this node took (prd-compute-share-by-assign-v1 §5.9 check 5). Its own
+/// file, so an older executor (after a rollback) never rewrites it away.
+pub const ASSIGNED_FILE: &str = "servers-assigned.json";
+
+/// `added_by` of a line a `servers.assign` added: `owner-assign:<id>`.
+pub const ASSIGN_BY_PREFIX: &str = "owner-assign:";
+
+/// One offer id as root saw it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssignedId {
+    /// When it was first used.
+    pub at: i64,
+    /// Its line became active or was revoked: the id is spent for good.
+    /// Until then (a pending line that dropped after its 10 minutes
+    /// because the partner was offline at the dial) the owner server may
+    /// send the same signed offer again with a fresh code, while the offer
+    /// is valid.
+    #[serde(default)]
+    pub spent: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assigned {
+    #[serde(default)]
+    pub ids: BTreeMap<String, AssignedId>,
+}
+
+pub fn read_assigned(state_dir: &Path) -> Result<Assigned, String> {
+    let p = state_dir.join(ASSIGNED_FILE);
+    match std::fs::read(&p) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", p.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Assigned::default()),
+        Err(e) => Err(format!("read {}: {e}", p.display())),
+    }
+}
+
+fn write_assigned(state_dir: &Path, a: &Assigned) -> Result<(), String> {
+    crate::util::mkdir_mode(state_dir, 0o700)?;
+    let body = serde_json::to_vec_pretty(a).map_err(|e| e.to_string())?;
+    crate::util::atomic_write(&state_dir.join(ASSIGNED_FILE), &body, 0o600)
+}
+
+/// The offer id of a line `servers.assign` added.
+pub fn assign_id_of(e: &ServerEntry) -> Option<&str> {
+    e.added_by.strip_prefix(ASSIGN_BY_PREFIX)
+}
+
+/// Mark the offer ids of `lines` spent.
+fn spend_ids(state_dir: &Path, lines: &[&ServerEntry], now: i64) -> Result<(), String> {
+    let ids: Vec<&str> = lines.iter().filter_map(|e| assign_id_of(e)).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut a = read_assigned(state_dir)?;
+    let mut changed = false;
+    for id in ids {
+        let x = a.ids.entry(id.to_string()).or_insert(AssignedId { at: now, spent: false });
+        if !x.spent {
+            x.spent = true;
+            changed = true;
+        }
+    }
+    if changed {
+        write_assigned(state_dir, &a)?;
+    }
+    Ok(())
+}
+
 /// Root-only (executor state dir, 0600): each tenant line's full key, as
 /// root recorded it when the line's add was confirmed (review F5). The
 /// anchor `servers.owner` checks the node's pin against.
@@ -453,7 +528,9 @@ fn owner_file(ctx: &Ctx) -> Result<ServersFile, AdminRefusal> {
     let mem = (policy.mem_cap_bytes / GIB).clamp(1, 4096) as u32;
     let disk = (policy.disk_budget_bytes / GIB).clamp(1, 65536) as u32;
     let limits = ShareLimits::owner(policy.max_parallel.clamp(1, 64), cpus, mem, disk, Network::of_policy(&policy.network));
-    let max = share::DEFAULT_MAX_SERVERS;
+    // No default cap since 0.46.20 (§9): every slot, written out so an
+    // older node reading this file agrees.
+    let max = share::MAX_SLOTS;
     Ok(ServersFile::new(&pin.controller_fp, &label_of(pin.routes.first().map(String::as_str).unwrap_or("owner")), limits, max, ctx.now, &ctx.by))
 }
 
@@ -500,21 +577,68 @@ pub fn run(ctx: &Ctx, verb: &str, a: &Value) -> Result<Value, AdminRefusal> {
 
 /// `servers.add` (§4.1): a pending line plus the node's enrol credential.
 pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
+    let limits = a.limits.apply(&ShareLimits::new_server(a.trust, ctx.macos));
+    let expires_at = match (a.for_secs, a.trust) {
+        // `--for none` (0): no end date, even for `team` (Rosson, Q8).
+        (Some(0), _) => None,
+        (Some(s), _) => Some(ctx.now + s),
+        (None, Trust::Team) => Some(ctx.now + 7 * 24 * 3600),
+        (None, Trust::Own) => None,
+    };
+    add_line(
+        ctx,
+        &NewLine {
+            url: a.url.trim_end_matches('/').to_string(),
+            code_binding: a.code_binding.clone(),
+            fp_prefix: a.fp_prefix.clone(),
+            fp: None,
+            trust: a.trust,
+            limits,
+            expires_at,
+            added_by: ctx.by.clone(),
+            priority: None,
+        },
+    )
+}
+
+/// A new server line, from a code add or an assign.
+struct NewLine {
+    url: String,
+    code_binding: String,
+    fp_prefix: String,
+    /// The full key the enrol must match (assign only).
+    fp: Option<String>,
+    trust: Trust,
+    limits: ShareLimits,
+    expires_at: Option<i64>,
+    added_by: String,
+    /// The Priority word to write into `queue.toml` (assign only).
+    priority: Option<bool>,
+}
+
+/// The walls a new server line needs (assign §5.9 check 7).
+fn walls_for(ctx: &Ctx, trust: Trust) -> Result<(), AdminRefusal> {
     if !ctx.walled {
         return Err(refuse(
             codes::TENANT_NEEDS_JOB_WALL,
             "this node runs jobs without the job wall; a second server needs it (Linux: sudo k2-node admin job-user k2job; macOS: the node's Seatbelt profile)",
         ));
     }
-    if a.trust == Trust::Team && ctx.macos && !ctx.tenant_wall {
+    if trust == Trust::Team && ctx.macos && !ctx.tenant_wall {
         return Err(refuse(
             codes::TEAM_NEEDS_TENANT_WALL,
-            "a Mac node can't keep other people's servers apart yet (per-tenant users aren't built for macOS); add only servers you own here (--trust own), and use a Linux node for team servers",
+            "this Mac can't keep other people's jobs apart yet (it has no per-server users); add only servers you own here (--trust own), and use a Linux node for other people's servers",
         ));
     }
-    if a.trust == Trust::Team {
+    if trust == Trust::Team {
         ctx.team_wall_ready()?;
     }
+    Ok(())
+}
+
+/// This node's servers file to add to (the file, or the owner line the
+/// first add writes), pruned, with the owner's cap (`None` = no cap).
+fn file_for_add(ctx: &Ctx) -> Result<(ServersFile, Option<u8>), AdminRefusal> {
     let mut f = match read_file(&ctx.config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))? {
         Some(f) => f,
         None => owner_file(ctx)?,
@@ -527,42 +651,65 @@ pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
     let mut pruned = Vec::new();
     prune_file(ctx, &mut f, &mut pruned);
     wipe_failed_now(ctx, &pruned)?;
+    let q = crate::queue_file::read(&ctx.config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))?;
+    let cap = q.cap(f.max_servers);
+    Ok((f, cap))
+}
+
+/// Room for one more server (assign §5.9 check 8, and the code add's own):
+/// one pending add at a time, under the cap, no live line with this label
+/// or key. The slot it would take.
+fn room_for(ctx: &Ctx, f: &ServersFile, cap: Option<u8>, label: &str, fp_prefix: &str) -> Result<Slot, AdminRefusal> {
     if f.live_pending(ctx.now).is_some() {
-        return Err(refuse(codes::SERVER_ADD_PENDING, "another server is waiting for its SAS; confirm it or wait 10 minutes"));
+        return Err(refuse(codes::SERVER_ADD_PENDING, "another server is still being added; wait for it (at most 10 minutes)"));
     }
     let pending = f.servers.iter().filter(|e| e.state == ShareState::Pending).count();
-    if f.active_count(ctx.now) + pending >= f.max_servers as usize {
-        return Err(refuse(codes::MAX_SERVERS_REACHED, format!("this node takes at most {} servers (max_servers)", f.max_servers)));
+    let max = cap.unwrap_or(share::MAX_SLOTS) as usize;
+    if f.active_count(ctx.now) + pending >= max {
+        return Err(refuse(
+            codes::MAX_SERVERS_REACHED,
+            match cap {
+                Some(c) => format!("this node takes at most {c} servers (the owner's cap)"),
+                None => format!("this node already serves {} servers, the most it can", share::MAX_SLOTS),
+            },
+        ));
     }
-    let label = label_of(&a.url);
     let clash = f.servers.iter().any(|e| {
-        e.state != ShareState::Revoked && (e.label == label || e.fp_prefix.starts_with(&a.fp_prefix) || a.fp_prefix.starts_with(&e.fp_prefix))
+        e.state != ShareState::Revoked && (e.label == label || e.fp_prefix.starts_with(fp_prefix) || fp_prefix.starts_with(&e.fp_prefix))
     });
     if clash {
         return Err(refuse(codes::SERVER_EXISTS, format!("{label} (or a server with that key) is already on this node")));
     }
-    let slot = f.free_slot().ok_or_else(|| refuse(code::BAD_ARGS, "no free slot (wipe a revoked server first)"))?;
-    let limits = a.limits.apply(&ShareLimits::new_server(a.trust, ctx.macos));
-    limits.validate().map_err(|m| refuse(code::BAD_ARGS, m))?;
+    f.free_slot().ok_or_else(|| refuse(codes::MAX_SERVERS_REACHED, "no free slot (wipe a revoked server first)"))
+}
+
+fn add_line(ctx: &Ctx, n: &NewLine) -> Result<Value, AdminRefusal> {
+    walls_for(ctx, n.trust)?;
+    let (mut f, cap) = file_for_add(ctx)?;
+    let label = label_of(&n.url);
+    let slot = room_for(ctx, &f, cap, &label, &n.fp_prefix)?;
+    n.limits.validate().map_err(|m| refuse(code::BAD_ARGS, m))?;
+    write_line(ctx, &mut f, slot, &label, n)
+}
+
+/// Write the pending line, prepare the tenant, set its package policy and
+/// hand the node its enrol credential. The caller ran every refusal check.
+fn write_line(ctx: &Ctx, f: &mut ServersFile, slot: Slot, label: &str, n: &NewLine) -> Result<Value, AdminRefusal> {
+    let label = label.to_string();
+    let limits = &n.limits;
     let mut e = f.servers[0].clone();
-    e.fp_prefix = a.fp_prefix.clone();
+    e.fp_prefix = n.fp_prefix.clone();
     e.label = label.clone();
     e.state = ShareState::Pending;
-    e.trust = a.trust;
+    e.trust = n.trust;
     e.slot = slot;
     // Root's tenant.prepare hands it out (below), never reused (V64).
     e.uid = None;
-    e.set_limits(&limits);
-    e.expires_at = match (a.for_secs, a.trust) {
-        // `--for none` (0): no end date, even for `team` (Rosson, Q8).
-        (Some(0), _) => None,
-        (Some(s), _) => Some(ctx.now + s),
-        (None, Trust::Team) => Some(ctx.now + 7 * 24 * 3600),
-        (None, Trust::Own) => None,
-    };
+    e.set_limits(limits);
+    e.expires_at = n.expires_at;
     e.pending_until = ctx.now + PENDING_SECS;
     e.added_at = ctx.now;
-    e.added_by = ctx.by.clone();
+    e.added_by = n.added_by.clone();
     f.servers.push(e.clone());
     f.validate().map_err(|m| refuse(code::BAD_ARGS, m))?;
     // The pending line first (lane S3's tenant.prepare acts only on a slot
@@ -570,13 +717,13 @@ pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
     // takes the line back out (and the file, if this add created it).
     let had_file = servers_path(&ctx.config_dir).exists();
     set_stop(&ctx.config_dir, slot, false).map_err(failed)?;
-    write_file(&ctx.config_dir, &f).map_err(failed)?;
+    write_file(&ctx.config_dir, f).map_err(failed)?;
     let uid = match prepare_tenant(ctx, &e) {
         Ok(uid) => uid,
         Err(r) => {
             if had_file {
                 f.servers.retain(|x| x.slot != slot);
-                let _ = write_file(&ctx.config_dir, &f);
+                let _ = write_file(&ctx.config_dir, f);
             } else {
                 let _ = std::fs::remove_file(servers_path(&ctx.config_dir));
             }
@@ -588,7 +735,7 @@ pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
         if let Some(x) = f.servers.iter_mut().find(|x| x.slot == slot) {
             x.uid = uid;
         }
-        write_file(&ctx.config_dir, &f).map_err(failed)?;
+        write_file(&ctx.config_dir, f).map_err(failed)?;
     }
     // Protocol 7 (§3.4, Rosson Q1/Q2): the new server's package policy, set
     // once at share time when the owner hasn't written one: K2's profiles
@@ -597,11 +744,11 @@ pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
     let (_, policy_path) = crate::packages::files_for(&ctx.config_dir);
     match crate::packages::read_policy(&policy_path) {
         Ok(mut pf) if !pf.servers.contains_key(&label) => {
-            let policy = match a.trust {
+            let policy = match n.trust {
                 Trust::Team => k2_node_proto::pkgpolicy::ServerPolicy::team_default(),
                 Trust::Own => k2_node_proto::pkgpolicy::ServerPolicy::own_default(),
             };
-            pf.servers.insert(label.clone(), k2_node_proto::pkgpolicy::ServerLine { fp: a.fp_prefix.clone(), policy });
+            pf.servers.insert(label.clone(), k2_node_proto::pkgpolicy::ServerLine { fp: n.fp_prefix.clone(), policy });
             if let Err(x) = crate::packages::write_policy(&policy_path, &pf, ctx.config_dir == Path::new(crate::paths::DEFAULT_CONFIG_DIR)) {
                 crate::nlog!("package policy for {label}: {x} (it stays at list)");
             }
@@ -609,14 +756,21 @@ pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
         Ok(_) => {}
         Err(x) => crate::nlog!("package policy for {label}: {x} (it stays at list)"),
     }
+    // The owner's Priority word for this server (an assign's statement).
+    if let Some(p) = n.priority {
+        let mut q = crate::queue_file::read(&ctx.config_dir).map_err(|x| refuse(code::NOT_CONFIGURED, x))?;
+        q.set_priority(&e, p);
+        write_queue_file(&ctx.config_dir, &q).map_err(failed)?;
+    }
     // Last: the credential the node enrols with.
     let enroll = ServerEnroll {
         id: format!("add-{slot}-{}", k2_node_proto::crypto::random_id().map_err(failed)?),
         slot,
-        url: a.url.trim_end_matches('/').to_string(),
-        code_binding: a.code_binding.clone(),
-        fp_prefix: a.fp_prefix.clone(),
+        url: n.url.clone(),
+        code_binding: n.code_binding.clone(),
+        fp_prefix: n.fp_prefix.clone(),
         expires_at: e.pending_until,
+        fp: n.fp.clone(),
     };
     let body = toml::to_string(&enroll).map_err(|x| failed(x.to_string()))?;
     write_private(&enroll_path(&ctx.config_dir), body.as_bytes(), &ctx.node_user).map_err(failed)?;
@@ -624,12 +778,99 @@ pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
         "slot": slot,
         "label": label,
         "state": "pending",
-        "trust": a.trust.as_str(),
+        "trust": n.trust.as_str(),
         "uid": uid,
         "pending_until": e.pending_until,
         "expires_at": e.expires_at,
         "limits": limits,
     }))
+}
+
+/// `servers.assign` (prd-compute-share-by-assign-v1 §5.9). The root
+/// executor already checked the level and the statement's signature,
+/// owner, node and expiry (checks 1–4, `exec::check`). Here, in order:
+/// 6 and 9 the arguments and limits (again; both ends); 5 the offer id
+/// isn't spent here (`replayed`); 7 the walls; 8 room (one pending add, a
+/// free slot under the owner's cap, no live line with this label or key).
+/// Nothing is written on a refusal. Then today's add path, with the
+/// partner's **full** key for the enrol and the offer id on the line.
+pub fn assign(ctx: &Ctx, a: &k2_node_proto::assign::AssignArgs) -> Result<Value, AdminRefusal> {
+    use k2_node_proto::assign as pa;
+    let st = &a.statement;
+    pa::check_args(&serde_json::to_value(a).map_err(|x| failed(x.to_string()))?)?;
+    let mut book = read_assigned(&ctx.state_dir).map_err(failed)?;
+    if book.ids.get(&st.assign_id).is_some_and(|x| x.spent) {
+        return Err(refuse(code::REPLAYED, "this offer was already used on this node"));
+    }
+    let id_line = format!("{ASSIGN_BY_PREFIX}{}", st.assign_id);
+    walls_for(ctx, st.trust)?;
+    let (mut f, cap) = file_for_add(ctx)?;
+    if f.servers.iter().any(|e| e.state != ShareState::Revoked && e.added_by == id_line) {
+        return Err(refuse(code::REPLAYED, "this offer's server is already on this node"));
+    }
+    let label = label_of(&a.url);
+    let prefix: String = st.server.controller_fp.chars().take(16).collect();
+    let slot = room_for(ctx, &f, cap, &label, &prefix)?;
+    st.limits.validate().map_err(|m| refuse(code::BAD_ARGS, m))?;
+    // The id goes on the book before the line exists: a crash after the
+    // line is written never leaves a line whose id the book lacks.
+    book.ids.entry(st.assign_id.clone()).or_insert(AssignedId { at: ctx.now, spent: false });
+    write_assigned(&ctx.state_dir, &book).map_err(failed)?;
+    let n = NewLine {
+        url: a.url.clone(),
+        code_binding: a.code_binding.clone(),
+        fp_prefix: prefix,
+        fp: Some(st.server.controller_fp.clone()),
+        trust: st.trust,
+        limits: st.limits.clone(),
+        expires_at: (st.for_secs != 0).then(|| ctx.now + st.for_secs),
+        added_by: id_line,
+        priority: st.priority.then_some(true),
+    };
+    let mut out = write_line(ctx, &mut f, slot, &label, &n)?;
+    out["assign_id"] = st.assign_id.clone().into();
+    Ok(out)
+}
+
+/// `servers.max` (§9): the owner's cap on servers (owner included), or
+/// none. Kept in `queue.toml`; `servers.toml` gets the effective cap too,
+/// so an older node reading it agrees. Lowering never drops a server
+/// already on the node: it only stops new ones.
+pub fn set_max(ctx: &Ctx, a: &k2_node_proto::assign::MaxArgs) -> Result<Value, AdminRefusal> {
+    let mut q = crate::queue_file::read(&ctx.config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))?;
+    q.max_servers = Some(a.max.unwrap_or(share::MAX_SLOTS));
+    let cap = a.max.filter(|m| *m < share::MAX_SLOTS);
+    write_queue_file(&ctx.config_dir, &q).map_err(failed)?;
+    if let Some(mut f) = read_file(&ctx.config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))? {
+        let eff = cap.unwrap_or(share::MAX_SLOTS);
+        if f.max_servers != eff {
+            f.max_servers = eff;
+            write_file(&ctx.config_dir, &f).map_err(failed)?;
+        }
+    }
+    Ok(json!({"max_servers": cap.unwrap_or(share::MAX_SLOTS), "cap": cap}))
+}
+
+/// The cap in force now (`None` = no cap): what `servers.max` would replace.
+pub fn current_cap(config_dir: &Path) -> Result<Option<u8>, AdminRefusal> {
+    let q = crate::queue_file::read(config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))?;
+    let file_max = read_file(config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))?.map(|f| f.max_servers).unwrap_or(share::MAX_SLOTS);
+    Ok(q.cap(file_max))
+}
+
+/// `servers.assign` / `servers.max` under the same guards as [`run`]: no
+/// owner change under way, one `servers.*` change at a time.
+pub fn run_assign_verb(ctx: &Ctx, verb: &str, args: &Value) -> Result<Value, AdminRefusal> {
+    use k2_node_proto::assign as pa;
+    if ctx.state_dir.join(super::owner::STEP_FILE).exists() || super::owner::change_in_progress(&ctx.config_dir) {
+        return Err(super::owner::in_progress_refusal(verb));
+    }
+    let _g = servers_lock(ctx)?;
+    match verb {
+        pa::VERB_ASSIGN => assign(ctx, &pa::check_args(args)?),
+        pa::VERB_MAX => set_max(ctx, &pa::check_max_args(args)?),
+        _ => Err(refuse(code::VERB_NOT_ALLOWED, format!("{verb} is not an assign verb"))),
+    }
 }
 
 /// The share `servers.limits` would leave, and its end date.
@@ -755,6 +996,9 @@ pub fn revoke(ctx: &Ctx, a: &RevokeArgs) -> Result<Value, AdminRefusal> {
     }
     e.state = ShareState::Revoked;
     let (slot, label) = (e.slot, e.label.clone());
+    // A revoked assign's offer can never bring the server back (U3).
+    let line = e.clone();
+    spend_ids(&ctx.state_dir, &[&line], ctx.now).map_err(failed)?;
     let mut b = read_book(&ctx.state_dir).map_err(failed)?;
     let at = b.revoked.get(&slot.to_string()).map(|r| r.0).unwrap_or(ctx.now);
     b.revoked.insert(slot.to_string(), (at, a.wipe));
@@ -856,6 +1100,9 @@ pub(crate) fn prune_locked(ctx: &Ctx) -> Result<Value, AdminRefusal> {
     let mut changed = Vec::new();
     prune_file(ctx, &mut f, &mut changed);
     wipe_failed_now(ctx, &changed)?;
+    // An assigned line that became active spends its offer for good.
+    let promoted: Vec<&ServerEntry> = f.servers.iter().filter(|e| changed.contains(&format!("promoted:{}", e.slot))).collect();
+    spend_ids(&ctx.state_dir, &promoted, ctx.now).map_err(failed)?;
     let mut b = read_book(&ctx.state_dir).map_err(failed)?;
     let mut wiped = Vec::new();
     let mut wipe_failed = Vec::new();
@@ -919,7 +1166,8 @@ pub fn list_file(ctx: &Ctx) -> Value {
         Ok(Some(f)) => json!({
             "shared": f.shared(ctx.now),
             "owner": f.owner,
-            "max_servers": f.max_servers,
+            "max_servers": q.cap(f.max_servers).unwrap_or(share::MAX_SLOTS),
+            "cap": q.cap(f.max_servers),
             "servers": f.servers.iter().map(|e| json!({
                 "slot": e.slot,
                 "label": e.label,
@@ -975,7 +1223,8 @@ pub fn node_list(node: &crate::node::Node) -> Result<ServersList, String> {
             })
             .into_iter()
             .collect();
-        return Ok(ServersList { max_servers: share::DEFAULT_MAX_SERVERS, solo: true, servers });
+        let cap = crate::queue_file::read(&node.layout().config).unwrap_or_default().max_servers.filter(|m| *m < share::MAX_SLOTS);
+        return Ok(ServersList { max_servers: cap.unwrap_or(share::MAX_SLOTS), cap, solo: true, servers });
     };
     // Whose Priority counts here: the file as written (a broken one reads
     // as the defaults here; the servers loop logs it).
@@ -1013,7 +1262,8 @@ pub fn node_list(node: &crate::node::Node) -> Result<ServersList, String> {
             }
         })
         .collect();
-    Ok(ServersList { max_servers: f.max_servers, solo: false, servers })
+    let cap = q.cap(f.max_servers);
+    Ok(ServersList { max_servers: cap.unwrap_or(share::MAX_SLOTS), cap, solo: false, servers })
 }
 
 // ── the tenant wall (root's tenant.prepare / tenant.wipe) ───────────
@@ -1144,7 +1394,7 @@ mod tests {
         assert_eq!((r["slot"].as_u64(), r["state"].as_str()), (Some(1), Some("pending")));
         let f = read_file(&t.ctx.config_dir).unwrap().unwrap();
         assert_eq!(f.owner, t.owner.fingerprint());
-        assert_eq!(f.max_servers, share::DEFAULT_MAX_SERVERS, "three servers per node by default");
+        assert_eq!(f.max_servers, share::MAX_SLOTS, "no cap by default (0.46.20): every slot");
         let o = f.entry(0).unwrap();
         assert_eq!((o.label.as_str(), o.weight, o.gate, o.max_running), ("rosson.k2.dev", 1, true, 3));
         let b = f.entry(1).unwrap();
@@ -1244,7 +1494,9 @@ mod tests {
         crate::util::atomic_write(&t.ctx.config_dir.join(share::SERVERS_FILE), toml::to_string(&f).unwrap().as_bytes(), 0o664).unwrap();
         let e = add(&t.ctx, &add_args("https://a.k2.dev", "1123456789abcdef", Trust::Own)).unwrap_err();
         assert_eq!(e.code, codes::SERVER_EXISTS, "same key twice");
-        // Owner + two = the default three: a fourth is refused by count.
+        // The owner caps the node at three (owner + two): a fourth is
+        // refused by count. (No cap by default since 0.46.20.)
+        set_max(&t.ctx, &k2_node_proto::assign::MaxArgs { max: Some(3) }).unwrap();
         let mut g = read_file(&t.ctx.config_dir).unwrap().unwrap();
         let mut third = g.servers[1].clone();
         third.slot = 2;

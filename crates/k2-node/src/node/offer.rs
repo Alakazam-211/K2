@@ -172,6 +172,12 @@ impl Node {
         if t.is_owner() && t.speaks_shared() && !f.iter().any(|x| x == FEATURE_SERVERS_OWNER) {
             f.push(FEATURE_SERVERS_OWNER.to_string());
         }
+        // `servers-assign` (0.46.20): the owner may share this node by a
+        // signed offer (`servers.assign`, `servers.max`). Owner only: the
+        // owner server never sends the verb to a node without it.
+        if t.is_owner() && t.speaks_shared() && !f.iter().any(|x| x == k2_node_proto::assign::FEATURE_SERVERS_ASSIGN) {
+            f.push(k2_node_proto::assign::FEATURE_SERVERS_ASSIGN.to_string());
+        }
         // `tenant-wall` only when the per-tenant wall is really on (lane
         // S3's probe), and only to protocol 3.
         if t.speaks_shared() && t.tenant_wall.load(Ordering::SeqCst) && !f.iter().any(|x| x == FEATURE_TENANT_WALL) {

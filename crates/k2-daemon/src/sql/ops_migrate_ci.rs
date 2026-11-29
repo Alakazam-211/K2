@@ -225,7 +225,7 @@ fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<
                     .user(user)
                     .password(password)
                     .dbname(db)
-                    .application_name("k2 migrate")
+                    .application_name(&format!("{} migrate", k2_core::brand::CLI_NAME))
                     .connect_timeout(std::time::Duration::from_secs(10));
                 let (client, conn) = cfg.connect(tokio_postgres::NoTls).await.map_err(|e| pg_engine(&e))?;
                 let driver = tokio::spawn(conn);

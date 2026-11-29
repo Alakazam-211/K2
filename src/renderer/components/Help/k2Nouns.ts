@@ -283,6 +283,11 @@ export const K2_NOUN_GROUPS: K2NounGroup[] = [
       { noun: 'api-key', blurb: 'Keys for the public /v1 API (owner only): which workspaces and doors each opens.', example: `${CLI_NAME} api-key list` },
       { noun: 'migrate', blurb: "Move this box's vault to new hardware as one encrypted file.", example: `${CLI_NAME} migrate status` },
       { noun: 'vault', blurb: 'Secrets: fetch by name, never paste.', example: `${CLI_NAME} vault list` },
+      {
+        noun: 'compliance',
+        blurb: "This server's SOC 2 readiness report card: each area's status (pass, gap or unknown), why, and its evidence.",
+        example: `${CLI_NAME} compliance report --gaps`,
+      },
       { noun: 'job', blurb: 'Scripts on a schedule, run by the daemon with their own secrets.', example: `${CLI_NAME} job list` },
       { noun: 'update', blurb: 'Check for desktop app updates (the CLI updates with the app).', example: `${CLI_NAME} update --app` },
       {

@@ -79,7 +79,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let dir = crate::test_env::unique_temp_path("compliance-follow-up");
-        let home = dir.join(".k2");
+        let home = crate::paths::k2_home_in(&dir);
         std::fs::create_dir_all(&home).expect("home");
         let on = Arc::new(AtomicBool::new(true));
         let mut env = RunEnv::new(home);

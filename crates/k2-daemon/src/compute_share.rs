@@ -637,6 +637,7 @@ fn count_refusal(peer_fp: &str) {
     *g.get_or_insert_with(HashMap::new).entry(peer_fp.to_string()).or_default() += 1;
 }
 
+#[cfg(test)]
 pub(crate) fn refusals_from(peer_fp: &str) -> u64 {
     REFUSED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(peer_fp).copied()).unwrap_or(0)
 }

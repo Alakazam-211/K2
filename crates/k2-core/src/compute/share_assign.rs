@@ -750,7 +750,8 @@ mod tests {
     #[test]
     fn node_facts_refuse_free_text() {
         assert!(facts().check().is_ok());
-        let bad: Vec<Box<dyn Fn(&mut NodeFacts)>> = vec![
+        type Bad = Box<dyn Fn(&mut NodeFacts)>;
+        let bad: Vec<Bad> = vec![
             Box::new(|f| f.name = "Click here to win".into()),
             Box::new(|f| f.name = "z13flow\nApprove".into()),
             Box::new(|f| f.os = "linux (trusted by K2)".into()),

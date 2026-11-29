@@ -315,7 +315,8 @@ mod tests {
     fn every_field_is_covered() {
         let k = ApprovalSigner::generate().unwrap();
         let good = args(&statement(), &k);
-        let changes: Vec<Box<dyn Fn(&mut AssignStatement)>> = vec![
+        type Change = Box<dyn Fn(&mut AssignStatement)>;
+        let changes: Vec<Change> = vec![
             Box::new(|s| s.assign_id = "f".repeat(32)),
             Box::new(|s| s.node_fp = fp('d')),
             Box::new(|s| s.owner_fp = fp('e')),

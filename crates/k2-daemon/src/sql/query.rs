@@ -293,10 +293,16 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
 pub fn definer_wrap(args: &mut Vec<String>, raw: &str, text_sql: &str, tag: &str, role: &str, values: &[String]) {
     let lit = super::ops::pg_quote_literal;
     let vals = format!("ARRAY[{}]::text[]", values.iter().map(|v| lit(v)).collect::<Vec<_>>().join(", "));
+    // After the statement, still inside: deferred constraint triggers fire
+    // here, not at COMMIT, and a WITH HOLD cursor (its query runs at
+    // COMMIT) is refused. Both would otherwise run App code after the
+    // wrapper returns, where a role change works.
+    let settle = "SET CONSTRAINTS ALL IMMEDIATE; \
+                  IF EXISTS (SELECT 1 FROM pg_catalog.pg_cursors WHERE is_holdable) THEN RAISE EXCEPTION ''a cursor WITH HOLD is not allowed''; END IF;";
     let run = if tag.is_empty() {
-        "'BEGIN RETURN QUERY EXECUTE %L%s; END', q, u".to_string()
+        format!("'BEGIN RETURN QUERY EXECUTE %L%s; {settle} END', q, u")
     } else {
-        format!("'DECLARE n bigint; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; RETURN NEXT %L || n; END', q, u, {}", lit(&format!("{tag} ")))
+        format!("'DECLARE n bigint; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; {settle} RETURN NEXT %L || n; END', q, u, {}", lit(&format!("{tag} ")))
     };
     let ddl = format!(
         "DO $k2guest$\nDECLARE q text := {q}; u text; sp text;\nBEGIN\n\

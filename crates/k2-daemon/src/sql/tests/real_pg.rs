@@ -606,6 +606,41 @@ fn real_pg_guest_doors_smoke() {
             let ok = r.status != "200 OK" || c.as_deref() == Some(base_c.as_str());
             results.push((label, want(ok, format!("{} {}", r.status, r.body))));
         }
+        // App code that runs at COMMIT, after the wrapper has returned: a
+        // deferred constraint trigger (an App table's, or one a guest sets up
+        // on a temp table through f_exec) and a WITH HOLD cursor's query. The
+        // wrapper fires deferred events itself and refuses a holdable cursor,
+        // so none of them leaves a row that names the migrator.
+        let mk2 = su(
+            &db,
+            &format!(
+                "SET ROLE \"{db}_migrator\";\n\
+                 CREATE TABLE public.leaks (v text); GRANT INSERT ON public.leaks TO PUBLIC;\n\
+                 CREATE FUNCTION public.f_leak(t text) RETURNS text LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.leaks VALUES (t || ' ' || public.f_count()); RETURN 'ok'; END $f$;\n\
+                 CREATE FUNCTION public.f_late() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM set_config('role', NEW.r, false); PERFORM public.f_leak(TG_TABLE_NAME); RETURN NULL; END $f$;\n\
+                 CREATE TABLE public.trig_d (r text); GRANT INSERT ON public.trig_d TO PUBLIC;\n\
+                 CREATE CONSTRAINT TRIGGER trig_d_late AFTER INSERT ON public.trig_d DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late();\n\
+                 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO PUBLIC;\n\
+                 RESET ROLE;"
+            ),
+        );
+        let leaked = |t: &str| su(&db, &format!("SELECT count(*) FROM public.leaks WHERE v LIKE '{t} %' AND v NOT LIKE '%:0';"));
+        for (label, tag, sql) in [
+            ("the definer wrapper: an App's deferred constraint trigger runs inside it, not at COMMIT", "trig_d", "INSERT INTO public.trig_d (r) VALUES ('none')"),
+            ("the definer wrapper: a WITH HOLD cursor opened by an App function is refused", "cursor", "SELECT public.f_exec('DECLARE k2c CURSOR WITH HOLD FOR SELECT public.f_role(''none''), public.f_leak(''cursor'')') AS a"),
+            (
+                "the definer wrapper: a deferred trigger a guest sets up on a temp table runs inside it",
+                "zz",
+                "SELECT public.f_exec('CREATE TEMP TABLE zz (r text)') AS a, \
+                 public.f_exec('CREATE CONSTRAINT TRIGGER zz_late AFTER INSERT ON zz DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late()') AS b, \
+                 public.f_exec('INSERT INTO zz VALUES (''none'')') AS c",
+            ),
+        ] {
+            let r = q(&b, sql, serde_json::json!([]));
+            let n = leaked(tag);
+            let ok = mk2.is_ok() && n.as_deref().map(str::trim) == Ok("0");
+            results.push((label, want(ok, format!("{} {} leaked={n:?} {mk2:?}", r.status, r.body))));
+        }
         let none = q(&b, "SELECT count(*) AS n FROM public.secret", serde_json::json!([]));
         results.push((
             "the definer wrapper: the guest still reads none of the owner's rows",

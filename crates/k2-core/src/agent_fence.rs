@@ -1768,3 +1768,7 @@ mod launcher_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "agent_fence_device_tests.rs"]
 mod device_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "agent_fence_terminal_tests.rs"]
+mod terminal_tests;

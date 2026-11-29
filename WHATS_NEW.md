@@ -31,6 +31,13 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Apps
 - No new App login can be named `owner`, `admin`, `system` and the like, or after a workspace's handle, whoever adds or imports it, so a guest never reads as the owner or an agent. An imported user whose email would give such a name gets a number instead (`admin-2`).
 
+### Agents
+- **A fenced agent can't open another session's terminal.** With agent scopes on and the root helper at protocol 22, each fenced session's scope carries a terminal device rule: the session opens its own terminal and the terminals it makes itself (tmux, `script`, a harness's own terminal tool), and no other terminal on the server: other sessions' and yours, by name or through `/proc`. Every other device works as before. A terminal handed over as an open descriptor isn't covered by this rule; that is the Unix-socket block's to refuse.
+- What changes inside fenced sessions: a terminal a session made itself can't be reopened by its `/dev/pts` name, so tools that open their own terminal's slave by name (expect, tmux started inside tmux) don't work there.
+- Where agent scopes aren't on, or the root helper is older, a fenced session opens only the terminal it was started on, and terminals made inside it (tmux, `script`) don't open; `k2 agent isolation layout status` shows this in yellow. Sessions start either way.
+
+## 0.46.19
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

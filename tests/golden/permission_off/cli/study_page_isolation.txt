@@ -151,6 +151,15 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   workspace, git in the workspace, and the shared caches (cargo, npm, bun,
   pip, uv) work. Installing software (brew, apt, cargo install, npm -g) and
   ssh with your keys don't: ask your person.
+
+  Terminals: a fenced session can't open another session's terminal or
+  yours, by name or through /proc; it opens its own and the ones it makes
+  itself (tmux, script). With agent scopes on (root helper protocol 22)
+  that is a device rule on the session's scope, and a terminal the session
+  made can't be reopened by its /dev/pts name (expect, tmux inside tmux).
+  Without scopes it opens only the terminal it started on, and terminals
+  made inside it don't open (layout status shows yellow). A terminal handed
+  over as an open descriptor is the Unix-socket block's to refuse.
   Inside a fenced session, the agent's own harness program is reachable; a
   different CLI typed by hand in a plain fenced shell may not be.
 --- stderr

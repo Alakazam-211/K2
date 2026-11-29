@@ -391,6 +391,11 @@ zeroize = "1"
 tokio-postgres = "0.7"
 deadpool-postgres = "0.14"
 k2-rest = { path = "../k2-rest" }
+# Storage image transforms (/storage/v1/render/image, storage_render.rs),
+# and the Thread image tests' fixtures. Same version/features k2-core
+# pins: the one pure-Rust `image` already in the shipped tree (no new
+# crate, no Cargo.lock change). It was a dev-dependency only until 0.46.19.
+image = { version = "0.25", default-features = false, features = ["ico", "png", "jpeg", "webp", "gif", "bmp", "tiff"] }
 
 # K2 vault on macOS (KV5, KV7): the box key in the login Keychain through
 # Security.framework (never /usr/bin/security), and the owner confirm via
@@ -477,9 +482,6 @@ tokio = { version = "1", features = ["full", "test-util"] }
 # Same version/features k2-core pins, so Cargo resolves it to the
 # one `vte` already in the lock tree — no new crate.
 vte = { version = "0.15", features = ["std", "ansi"] }
-# Thread image tests (thread-images-v1) encode one fixture per image type.
-# Same version/features k2-core pins: the one `image` already in the tree.
-image = { version = "0.25", default-features = false, features = ["ico", "png", "jpeg", "webp", "gif", "bmp", "tiff"] }
 k2-node-proto = { path = "../k2-node-proto" }
 # Root-helper heal tests sign fixture builds with the TEST key.
 k2-root-proto = { path = "../k2-root-proto", features = ["test-signer"] }

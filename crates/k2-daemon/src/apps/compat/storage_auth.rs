@@ -136,9 +136,9 @@ pub fn resolve(app: &AppFacts, b: &DoorConfig, via: Via, r: &ReqAuth, look: &Loo
     // 2. A bearer that isn't a key.
     if let Some(t) = auth_bearer {
         if k2_core::skin::is_skin_token(t) {
-            if via == Via::Public && !b.session_bearer_public {
+            if via == Via::Public && !super::door_config::bearer_public(b.session_bearer_public) {
                 return Err(StorageError::access_denied(
-                    "a web session's pass is never a bearer on the App's public host: the browser sends the session cookie (or the owner turns session-bearer-public on)",
+                    "a web session's pass is never a bearer on the App's public host: the browser sends the session cookie",
                 )
                 .with_http(403));
             }
@@ -328,13 +328,11 @@ mod tests {
         assert_eq!(e.http_status(), 403);
         let c = run(&bind(), Via::Link, r.clone(), Some(pass("svc-jobs")), None).expect("link bearer");
         assert_eq!(c.role, DbRole::Authenticated);
-        // session-bearer-public: server code on another host sends it there.
+        // session-bearer-public is not available in this release: stored on,
+        // it still answers as off.
         let mut b = bind();
         b.session_bearer_public = true;
-        let c = run(&b, Via::Public, r.clone(), Some(pass("svc-jobs")), None).expect("public bearer with session-bearer-public");
-        assert_eq!(c.role, DbRole::Authenticated);
-        // Still only this App's live sessions.
-        let e = run(&b, Via::Public, r, Some(pass("svc-other")), None).expect_err("another App's pass");
+        let e = run(&b, Via::Public, r, Some(pass("svc-jobs")), None).expect_err("public bearer, the switch stored on");
         assert_eq!(e.http_status(), 403);
     }
 

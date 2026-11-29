@@ -114,9 +114,6 @@ fn warnings(cfg: &DoorConfig) -> Vec<String> {
     if cfg.service_key_public {
         w.push("the server key is accepted on the public host: anyone who holds it bypasses every row rule".into());
     }
-    if cfg.session_bearer_public {
-        w.push("session tokens are handed to the browser on the public host and taken back as a bearer (Supabase's model): page script can read them, so a script injected into the App can act as the person until the session ends".into());
-    }
     if cfg.unknown_email == UnknownEmail::Authenticated {
         w.push("a valid third-party token whose email is no App user runs as authenticated (Supabase's behaviour)".into());
     }
@@ -147,7 +144,7 @@ fn view(s: &Stored) -> J {
     let c = &s.config;
     json!({
         "app": c.app_id, "database": c.database, "authenticator": c.authenticator, "anon": c.anon,
-        "serviceKeyPublic": c.service_key_public, "sessionBearerPublic": c.session_bearer_public, "origins": c.origins, "schemas": c.schemas, "limits": c.limits,
+        "serviceKeyPublic": c.service_key_public, "origins": c.origins, "schemas": c.schemas, "limits": c.limits,
         "sub": c.sub_mode, "unknownEmail": c.unknown_email, "usersSyncedAt": s.users_synced_at, "since": s.created_at, "by": s.created_by,
     })
 }
@@ -272,19 +269,26 @@ fn list(v: &str) -> Vec<String> {
     v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect()
 }
 
+/// The setting `k2 app compat set` refuses in this release: its token
+/// would leave the App's hosts unrotated (it comes back with a token of
+/// its own, short-lived and bound to the compat doors).
+pub const UNAVAILABLE_SETTINGS: &[&str] = &["session-bearer-public"];
+
 /// POST `/cli/app/compat/set {app, key, value}`.
 fn set(who: &Who, body: &[u8]) -> R<J> {
     need_build(who)?;
     let v = json_body(body)?;
+    if let Some(k) = s(&v, "key").filter(|k| UNAVAILABLE_SETTINGS.contains(k)) {
+        return Err(usage(format!("{k}: not available yet")));
+    }
     let app = app_for(who, s(&v, "app"))?;
     let mut st = loaded(&app.app_id)?;
-    let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email, admin-password"))?;
+    let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, origins, schemas, max-rows, sub, unknown-email, admin-password"))?;
     let value = s(&v, "value").ok_or_else(|| usage(format!("give {key} a value")))?;
     let c = &mut st.config;
     match key {
         "anon" => c.anon = on_off(value)?,
         "service-key-public" => c.service_key_public = on_off(value)?,
-        "session-bearer-public" => c.session_bearer_public = on_off(value)?,
         "origins" => {
             let o = list(value);
             if let Some(bad) = o.iter().find(|x| url::Url::parse(x).map(|u| u.origin().ascii_serialization() != x.trim_end_matches('/')).unwrap_or(true)) {
@@ -323,7 +327,7 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
                 _ => return Err(usage("admin-password: must-change (the person chooses their own first, the default) or as-given (Supabase's: it works as the server key set it)")),
             }
         }
-        other => return Err(usage(format!("{other}: not a setting (anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email, admin-password)"))),
+        other => return Err(usage(format!("{other}: not a setting (anon, service-key-public, origins, schemas, max-rows, sub, unknown-email, admin-password)"))),
     }
     door_config::upsert(&st, now()).map_err(failed)?;
     audit(&app.app_id, "compat.set", who, json!({ "key": key, "value": value }));
@@ -434,5 +438,22 @@ pub(crate) fn forget_for_uninstall(app_id: &str) {
     }
     if let Err(e) = door_config::remove(app_id) {
         k2_core::log_debug!("[compat] {app_id}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `session-bearer-public` is not available in this release: setting
+    /// it, on or off, is refused before anything is looked up or written.
+    #[test]
+    fn session_bearer_public_is_not_settable() {
+        for value in ["on", "off"] {
+            let body = json!({ "app": "crm", "key": "session-bearer-public", "value": value }).to_string();
+            let e = handle(SET, &Who::Owner, body.as_bytes(), &HashMap::new()).expect_err("refused");
+            assert_eq!((e.code, e.status), (codes::USAGE, 400), "{}", e.hint);
+            assert_eq!(e.hint, "session-bearer-public: not available yet");
+        }
     }
 }

@@ -230,12 +230,14 @@ fn who_a_request_is_follows_the_table() {
     assert_eq!(refused(resolve(&req("GET", &[("apikey", &f.other_service_key)]), &link_ctx)), (401, "bad_server_key".into()));
 }
 
-/// `session-bearer-public` takes a session's pass as a bearer on the public
-/// host and nothing more: the publishable key as the bearer stays anon (or
-/// refused with anon off), never a person; another App's pass, an ended
-/// pass, garbage and the server key on the public host stay refused.
+/// `session-bearer-public` is not available in this release: a config
+/// built with it on (a row an earlier build stored) still answers as off.
+/// The web pass is never a bearer on the public host; the publishable key
+/// as the bearer stays anon (or refused with anon off), never a person;
+/// another App's pass, garbage and the server key on the public host stay
+/// refused.
 #[test]
-fn session_bearer_public_never_turns_a_public_key_into_a_person() {
+fn session_bearer_public_stored_on_never_turns_a_public_key_into_a_person() {
     let f = fx("sbp_key");
     let pk = publishable_key(&f.svc);
     let on = ctx(&f, public(), |c| c.session_bearer_public = true);
@@ -258,13 +260,10 @@ fn session_bearer_public_never_turns_a_public_key_into_a_person() {
     // The switch doesn't open the server key on the public host.
     let sk = f.service_key.as_str();
     assert_eq!(refused(resolve(&req("GET", &[("apikey", sk)]), &on)), (401, "server_key_on_public_host".into()));
-    // The web pass works with it on, and stops the moment its session ends.
+    // The web pass is refused as a bearer on the public host, as with the
+    // switch off.
     let web_bearer = format!("Bearer {}", f.web);
-    let w = resolve(&req("GET", &[("apikey", &pk), ("authorization", &web_bearer)]), &on).unwrap();
-    assert_eq!(w.caller.role, DbRole::Authenticated);
-    let key = k2_core::skin::compat::app_sessions(&f.svc).unwrap().into_iter().find(|s| s.kind == "browser").expect("the web session's row").key;
-    assert!(k2_core::skin::profile::revoke_browser_session(&f.ann_id, &f.svc, &key).unwrap(), "the web session ends");
-    assert_eq!(refused(resolve(&req("GET", &[("apikey", &pk), ("authorization", &web_bearer)]), &on)), (401, "pass_invalid".into()));
+    assert_eq!(refused(resolve(&req("GET", &[("apikey", &pk), ("authorization", &web_bearer)]), &on)), (401, "web_pass_as_bearer".into()));
 }
 
 /// The coordinator's guard: `service_role` only ever comes from the server

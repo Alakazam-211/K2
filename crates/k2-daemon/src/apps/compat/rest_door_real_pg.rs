@@ -284,9 +284,11 @@ async fn serve_tcp(mut s: tokio::net::TcpStream, ctx: door::Ctx) {
 /// installed with `npm ci` there) against the doors on real Postgres, as
 /// an App's server code runs them: on K2's App runtime with the shim's
 /// cookie adapter (the link), and on another host with plain @supabase/ssr
-/// (the public host with session-bearer-public on, then off). The script
-/// signs in, reads the person on the next request, reads rows through RLS
-/// and signs out; it fails on any check. Needs node 22 or later.
+/// (the public host with session-bearer-public stored on, which is not
+/// available in this release and answers as off, then off). On the link
+/// the script signs in, reads the person on the next request, reads rows
+/// through RLS and signs out; on the public host no token leaves the door.
+/// It fails on any check. Needs node 22 or later.
 /// The test runs every connection on its own thread (not spawned), so the
 /// fixture's scoped K2 records go with the work.
 #[tokio::test(flavor = "multi_thread")]

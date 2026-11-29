@@ -181,6 +181,6 @@ cat <<EOF
      table, one photo upload, and the offline queue's replay answering
      409 23505.
   T7 web: the web app on the App runtime (K2_GATEWAY_URL and the shim), a
-     Next.js revalidatePath round trip; if it runs outside K2 instead,
-     $CLI app compat set $APP session-bearer-public on (read the warning).
+     Next.js revalidatePath round trip. It runs on the App runtime: server
+     code on another host can't hold a person's session in this release.
 EOF

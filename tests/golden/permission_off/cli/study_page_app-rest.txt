@@ -30,8 +30,7 @@ WHO A REQUEST IS
   signed out              the publishable key alone: anon, only when the
                           owner turned the anon lane on
   A web session's pass sent as a bearer on the public host is refused
-  (web_pass_as_bearer) unless the owner turns session-bearer-public on
-  (below). Every request runs in one Postgres transaction as
+  (web_pass_as_bearer). Every request runs in one Postgres transaction as
   anon, authenticated or service_role, with request.jwt.claims set for
   that transaction only: auth.uid(), auth.jwt(), auth.role(), auth.email()
   and your row policies work as on Supabase.
@@ -90,7 +89,7 @@ WHO A REQUEST IS
   createUser updateUserById deleteUser; generateLink (invite, recovery)
   needs the key's links scope and hands the link back for your App to mail.
   On the public host a session answer sets the HttpOnly cookies and its
-  JSON holds no token (with session-bearer-public on, it holds them too). On the link, access_token is the pass in a JWT's
+  JSON holds no token. On the link, access_token is the pass in a JWT's
   shape (supabase-js decodes it in setSession); never edit its claims: a
   token whose claims K2 didn't write is refused.
   A link (invite or recovery) gives a short pass that only sets the
@@ -111,15 +110,9 @@ THE SHIM (@k2/supabase, sdk/supabase in K2's repo, MIT)
 SERVER CODE ON ANOTHER HOST (@supabase/ssr outside K2)
   Server code that runs on K2's App runtime uses K2_GATEWAY_URL and the
   shim: no token ever reaches the browser. Server code elsewhere (a hosted
-  preview, another platform) can't read K2's cookies, so it keeps the
-  session as Supabase does, in its own sb-…-auth-token cookies:
-    k2 app compat set <app> session-bearer-public on
-  Then sign-in, refresh and verify answers on the public host carry
-  access_token and refresh_token as Supabase's do, and the doors take a
-  session's pass as Authorization: Bearer there. Plain @supabase/ssr works
-  unchanged with the App's public URL and publishable key. The warning:
-  page script can now read the session, as on Supabase, so a script
-  injected into the App can act as the person until the session ends.
+  preview, another platform) can't hold a person's session yet: the public
+  host's answers carry no token, and a session's pass is not taken as a
+  bearer there. Run that code on K2's App runtime.
 
 SEE ALSO
   k2 study app-databases, k2 study app-identity, k2 study app-api

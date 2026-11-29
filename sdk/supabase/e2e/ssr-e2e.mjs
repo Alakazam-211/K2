@@ -5,8 +5,9 @@
 //
 //   SSR_LINK_URL    the doors as server code on K2's App runtime sees them
 //                   (the gateway link)
-//   SSR_PUBLIC_URL  the App's public host with session-bearer-public on
-//                   (server code on another host, Supabase's model)
+//   SSR_PUBLIC_URL  the App's public host with session-bearer-public
+//                   stored on (not available in this release: it answers
+//                   as off)
 //   SSR_OFF_URL     the public host with it off (the default)
 //   SSR_KEY         the App's publishable key
 //   SSR_EMAIL, SSR_PASSWORD   an App user (synthetic)
@@ -93,21 +94,17 @@ const bodies = (data) => (Array.isArray(data) ? data.map((r) => r.body).sort() :
   check('link: no user after signOut', after.data.user === null, after.data)
 }
 
-// ── 2. On another host, plain @supabase/ssr, session-bearer-public on ──
+// ── 2. On another host, plain @supabase/ssr, session-bearer-public stored
+//       on: not available in this release, so the door answers as off ──
 {
   const browser = jar()
   const s1 = createServerClient(PUBLIC, KEY, { cookies: plain(browser) })
   const signIn = await s1.auth.signInWithPassword({ email: EMAIL, password: PASSWORD })
-  check('public+switch: signInWithPassword hands out a session', !signIn.error && !!signIn.data.session?.access_token, signIn.error ?? signIn.data)
+  check('public, switch stored on: no token in the answer', !signIn.data.session?.access_token, signIn.data.session)
   await settle()
-  check("public+switch: @supabase/ssr keeps it in the app's own cookie", [...browser.m.keys()].some((k) => k.startsWith('sb-') && k.includes('-auth-token')), [...browser.m.keys()])
   const s2 = createServerClient(PUBLIC, KEY, { cookies: plain(browser) })
   const user = await s2.auth.getUser()
-  check('public+switch: getUser on the next request', !user.error && user.data.user?.id === signIn.data.user?.id, user.error ?? user.data)
-  const notes = await s2.from('notes').select('body')
-  check('public+switch: .from() runs as the person (RLS)', !notes.error && JSON.stringify(bodies(notes.data)) === JSON.stringify(ROWS), notes.error ?? notes.data)
-  const out = await s2.auth.signOut()
-  check('public+switch: signOut', !out.error, out.error)
+  check('public, switch stored on: server code on another host gets no user', user.data.user === null, user.data)
 }
 
 // ── 3. The same, with the switch off: no token leaves the door ──

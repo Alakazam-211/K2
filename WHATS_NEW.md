@@ -83,12 +83,11 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **`and()` nested inside `or()` (and the other way round) now works in `/rest/v1` filters.**
 - **Supabase-compatible Apps: `revoke_user_sessions()` works.** A DELETE on `auth.sessions` signs those sessions out within about 2 seconds, device sign-ins too, and `auth.sessions` lists each user's live sessions.
 - **`auth.admin.createUser` and `updateUserById` keep `user_metadata` and `app_metadata`, and `updateUser({data})` saves the person's own.** `k2 app compat set <app> admin-password as-given` lets a password the server key sets work as set, as on Supabase.
-- **Server code on another host can use plain `@supabase/ssr`.** `k2 app compat set <app> session-bearer-public on` hands the session tokens out on the App's public host and takes them back as a bearer, as Supabase does (off by default; turning it on warns that page script can then read the session). On K2's own App runtime the shim keeps working with cookies only, and both ways are now checked end to end against the real `@supabase/ssr`.
+- **The `@supabase/ssr` shim on K2's own App runtime keeps the session in cookies only, and is now checked end to end against the real `@supabase/ssr`.**
+
 ### Databases
 - Database migrations run directly against Postgres, one transaction per file: psql meta-commands are refused with the file and line, CREATE INDEX CONCURRENTLY can't run in a migration (use CREATE INDEX), and a migration can't change a database or role setting (ALTER DATABASE or ALTER ROLE … SET).
 - App roles can no longer run the built-in functions that execute SQL given as text: the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `cursor_to_xml`, `schema_to_xml`, `database_to_xml` and their `xmlschema` forms), `ts_stat` and `ts_rewrite`.
-
-### Databases
 - **An imported Supabase database keeps `supabase_migrations.schema_migrations`, and every later migration is recorded there too** (`k2 db import supabase … --no-schema-migrations` drops it, as before).
 - **`k2 app compat on` works right after `k2 db import supabase`;** before, it refused the imported `auth` schema.
 - **Migrations from an App's CI as SQL text:** `k2 db migrate --sql - --version V --name N`, or an App key with the new `migrate` scope calling `POST /v1/apps/<id>/db/migrate`. Each runs in one transaction through the migration rules, is recorded in both ledgers, and a failure changes nothing.

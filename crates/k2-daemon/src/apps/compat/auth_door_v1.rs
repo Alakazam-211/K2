@@ -167,17 +167,16 @@ fn pass_facts(ctx: &Ctx, pass: &str) -> (Value, i64) {
     }
 }
 
-/// A session answer. Public host: the pass goes in the cookie only (and,
-/// with `session-bearer-public`, in the JSON too, as Supabase answers: for
-/// @supabase/ssr on a host outside K2, which keeps it in that host's own
-/// cookies). On the link: the pass in a JWT's shape (supabase-js decodes it
+/// A session answer. Public host: the pass goes in the cookie only
+/// (`session-bearer-public`, which would put it in the JSON too, is not
+/// available in this release: [`super::door_config::bearer_public`]). On the link: the pass in a JWT's shape (supabase-js decodes it
 /// in setSession), and a refresh token that is never empty (setSession
 /// needs one): the device sign-in's, else the pass itself (a refresh then
 /// answers the same session while it lives).
 fn session_answer(ctx: &Ctx, pass: &str, claims: Value, exp: i64, refresh: Option<&str>, user: Value) -> DoorAnswer {
     let now = now_secs();
     let public = matches!(ctx.ingress, Ingress::Public { .. });
-    let hide = public && !ctx.cfg.session_bearer_public;
+    let hide = public && !super::door_config::bearer_public(ctx.cfg.session_bearer_public);
     let token = door::wrap_pass(pass, &claims);
     let refresh = refresh.unwrap_or(pass);
     let body = json!({
@@ -294,7 +293,7 @@ fn holder(req: &DoorRequest, ctx: &Ctx) -> Result<Option<Holder>, DoorAnswer> {
         if !door::claims_match(token, &door::session_claims(&ctx.cfg.app_id, &pass)) {
             return Err(edited());
         }
-        if public && via_bearer && !ctx.cfg.session_bearer_public && app_login::device_for_session(&pass.id).ok().flatten().is_none() {
+        if public && via_bearer && !super::door_config::bearer_public(ctx.cfg.session_bearer_public) && app_login::device_for_session(&pass.id).ok().flatten().is_none() {
             return Err(gerr(403, "web_pass_as_bearer", "a web session's pass is not accepted as a bearer on the App's public host"));
         }
         Ok(Some(Holder::Session(pass)))

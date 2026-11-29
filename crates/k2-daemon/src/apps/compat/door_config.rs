@@ -83,6 +83,8 @@ pub struct DoorConfig {
     /// a web session's pass is taken as a bearer. Off by default: then the
     /// token never reaches page script (R4). Kept in the `limits` column's
     /// JSON (`sessionBearerPublic`), beside the door's other tunables.
+    /// Not available in this release: read through [`bearer_public`],
+    /// which keeps it off.
     #[serde(default)]
     pub session_bearer_public: bool,
 }
@@ -99,8 +101,22 @@ fn limits_text(cfg: &DoorConfig) -> String {
     v.to_string()
 }
 
+/// `session-bearer-public` is not available in this release: it is
+/// forced off and `k2 app compat set` refuses it. The token it would hand
+/// out needs to be its own (short-lived, bound to the compat doors,
+/// rotated) and the switch the owner's in person before it comes back.
+pub(crate) const SESSION_BEARER_PUBLIC_AVAILABLE: bool = false;
+
+/// The switch as the doors read it: off while it isn't available, whatever
+/// a stored row or a built config says.
+pub(crate) fn bearer_public(cfg_value: bool) -> bool {
+    SESSION_BEARER_PUBLIC_AVAILABLE && cfg_value
+}
+
+/// The stored switch, read as off while it isn't available (a row written
+/// with it on behaves as off, and the next write stores it off).
 fn session_bearer_public_of(limits: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(limits).ok().and_then(|v| v.get(SESSION_BEARER_PUBLIC_KEY).and_then(serde_json::Value::as_bool)).unwrap_or(false)
+    bearer_public(serde_json::from_str::<serde_json::Value>(limits).ok().and_then(|v| v.get(SESSION_BEARER_PUBLIC_KEY).and_then(serde_json::Value::as_bool)).unwrap_or(false))
 }
 
 impl DoorConfig {
@@ -289,20 +305,40 @@ mod tests {
         s.config.unknown_email = UnknownEmail::Authenticated;
         s.config.origins = vec!["https://a.example".into()];
         s.config.limits.max_rows = 50;
-        s.config.session_bearer_public = true;
         s.config.limits.admin_password_as_given = true;
         upsert(&s, 6).unwrap();
         let back = load("crm").unwrap().unwrap();
         assert_eq!(back.config, s.config);
         assert_eq!(back.created_at, 5, "created_at stays");
-        assert!(back.config.session_bearer_public, "the switch round-trips through the limits JSON");
         assert_eq!(back.config.limits.max_rows, 50, "and the limits beside it");
-        s.config.session_bearer_public = false;
-        upsert(&s, 7).unwrap();
-        assert!(!load("crm").unwrap().unwrap().config.session_bearer_public, "and turns off again");
         // A row written before the switch existed reads as off.
         assert!(!session_bearer_public_of(r#"{"maxRows":1000}"#));
         assert!(!session_bearer_public_of("not json"));
+        assert_eq!(for_database("ws_x_main").unwrap().len(), 1);
+        assert!(remove("crm").unwrap());
+        assert_eq!(for_app("crm"), None);
+    }
+
+    /// `session-bearer-public` is not available in this release: a row
+    /// stored with it on (an earlier build of this branch) reads as off,
+    /// and the doors' reading of a config built with it on is off too.
+    #[test]
+    fn session_bearer_public_stored_on_reads_as_off() {
+        let _home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
+        assert!(!SESSION_BEARER_PUBLIC_AVAILABLE);
+        let mut s = stored("crm");
+        s.config.session_bearer_public = true;
+        upsert(&s, 6).unwrap();
+        let raw: String = {
+            let h = k2_core::db::shared();
+            let c = h.lock();
+            c.query_row("SELECT limits FROM app_compat WHERE app_id = 'crm'", [], |r| r.get(0)).unwrap()
+        };
+        assert!(raw.contains(r#""sessionBearerPublic":true"#), "the row holds it on: {raw}");
+        assert!(!load("crm").unwrap().unwrap().config.session_bearer_public, "read back as off");
+        assert!(!session_bearer_public_of(r#"{"sessionBearerPublic":true}"#));
+        assert!(!bearer_public(true), "a config built with it on is read as off");
         assert_eq!(for_database("ws_x_main").unwrap().len(), 1);
         assert!(remove("crm").unwrap());
         assert_eq!(for_app("crm"), None);

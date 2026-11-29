@@ -21,7 +21,7 @@
 //! |---|---|---|
 //! | the App's session cookie (`k2_skin_session`, an App session of this App) | public host | `authenticated` |
 //! | `Authorization: Bearer` a device pass (a device sign-in's session) | public host | `authenticated` |
-//! | `Authorization: Bearer` a web session's pass | public host | **refused** (`web_pass_as_bearer`): only the cookie carries a web session there, so the token never sits in the browser; `authenticated` only with `session-bearer-public` (server code on another host, Supabase's model) |
+//! | `Authorization: Bearer` a web session's pass | public host | **refused** (`web_pass_as_bearer`): only the cookie carries a web session there, so the token never sits in the browser (`session-bearer-public`, which would take it there, is not available in this release) |
 //! | `Authorization: Bearer` an App session's pass, web or device | gateway link | `authenticated` (server code read it from the cookie) |
 //! | `Authorization: Bearer` a third-party ID token (`a.b.c`) | either | as lane A's verifier says ([`set_third_party_verifier`]) |
 //! | the App key with the `service` scope, as `apikey` or bearer | gateway link; public host only with `service-key-public` | `service_role` |
@@ -477,12 +477,12 @@ pub fn resolve(req: &DoorRequest, ctx: &Ctx) -> Result<Resolved, DoorAnswer> {
             return Err(refuse(401, "bad_jwt", concat!("the token's claims are not the ones ", k2_core::product_name!(), " wrote for this session"), Some("sign in again")));
         }
         let device = k2_core::skin::app_login::device_for_session(&pass.id).ok().flatten().is_some();
-        if !link && !device && !cfg.session_bearer_public {
+        if !link && !device && !super::door_config::bearer_public(cfg.session_bearer_public) {
             return Err(refuse(
                 401,
                 "web_pass_as_bearer",
                 "a web session's pass is not accepted as a bearer on the App's public host",
-                Some(concat!("in a browser the session cookie carries it; server code sends the pass on K2_GATEWAY_URL, or the owner runs ", k2_core::cli_name!(), " app compat set <app> session-bearer-public on")),
+                Some("in a browser the session cookie carries it; server code sends the pass on K2_GATEWAY_URL"),
             ));
         }
         return Ok(person(app, pass, device));

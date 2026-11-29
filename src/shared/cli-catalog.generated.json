@@ -5365,7 +5365,7 @@
    },
    {
     "noun": "admin",
-    "usage": "sudo k2-node admin level off|policy|full own K2 on this machine, also over K2 Connect; never an agent)",
+    "usage": "sudo k2-node admin level off|policy|full own K2 on this machine, also over K2 Connect; never an agent). policy: keep it updated and healthy, and share it with servers the owner picks (each share signed by the owner in person)",
     "note": "raise or lower remote admin (raising: here, or the owner's",
     "section": "Remote admin"
    },

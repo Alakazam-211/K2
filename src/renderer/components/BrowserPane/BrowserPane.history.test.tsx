@@ -2,6 +2,7 @@
 // Back / forward live on the browser tab. Fail loud — no skip.
 import { renderInPrimaryRoom } from '@/test-utils/primary-room'
 import { readFileSync } from 'node:fs'
+import { tabsStoreSource } from '@/test-utils/tabs-store-source'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -125,7 +126,7 @@ describe('browser tab back and forward', () => {
     expect(app).toContain('goBack()')
     expect(app).toContain('goForward()')
 
-    const tabs = readFileSync(join(root, 'src/renderer/stores/tabs.ts'), 'utf8')
+    const tabs = tabsStoreSource()
     expect(tabs).not.toContain('canGoBack')
     expect(tabs).not.toContain('canGoForward')
     expect(tabs).toContain('navHistory')

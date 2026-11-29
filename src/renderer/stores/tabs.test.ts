@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { tabsStoreSource } from '@/test-utils/tabs-store-source'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -1074,7 +1075,7 @@ describe('browser page title and favicon', () => {
     spy.mockRestore()
 
     const root = join(dirname(fileURLToPath(import.meta.url)), '../../..')
-    const tabsSrc = readFileSync(join(root, 'src/renderer/stores/tabs.ts'), 'utf8')
+    const tabsSrc = tabsStoreSource()
     const helper = sourceBetween(tabsSrc, 'function withBrowserPageMeta(', 'function placedTab(')
     const action = sourceBetween(tabsSrc, 'applyBrowserPageMeta: (tabId', 'openUntitledDocument:')
     for (const body of [helper, action]) {

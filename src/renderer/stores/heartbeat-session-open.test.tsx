@@ -2,6 +2,7 @@
 // Heartbeat click opens the session that is already running.
 // Fail loud — no skip. Does not boot a daemon.
 import { readFileSync } from 'node:fs'
+import { tabsStoreSource } from '@/test-utils/tabs-store-source'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -459,7 +460,7 @@ describe('cold path reads the host list or the id active-session already returne
 
 describe('existingTerminalId is not passed and ignored', () => {
   it('the drawer and openHeartbeatTab no longer mention existingTerminalId', () => {
-    const tabsSrc = readFileSync(join(root, 'src/renderer/stores/tabs.ts'), 'utf8')
+    const tabsSrc = tabsStoreSource()
     const drawerSrc = readFileSync(
       join(root, 'src/renderer/components/HeartbeatsPanel/HeartbeatEntry.tsx'),
       'utf8',

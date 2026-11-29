@@ -102,6 +102,7 @@ import {
   tabMatchesApiSession,
 } from './tabs-api-sessions'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { resolveSessionResumeLaunch } from './tabs-launch'
 
 /** Project path → id (+ primary workspace) for host-session tab routing.
  *  Ledger sales pilot: api- SessionAdded must park under the event's
@@ -397,81 +398,6 @@ export async function closeV2Session(
   } catch (e) {
     console.warn(`[tabs] v2 close failed for ${agentName}:`, e)
   }
-}
-
-/**
- * Session-selection flags stripped from preset args before appending an
- * explicit resume target (mirrors ChatHistory's SESSION_FLAGS_TO_STRIP).
- * Matters most for Pi: its `--resume` is an interactive picker, so a
- * leftover preset flag would shadow the appended `--session <uuid>`.
- */
-const SESSION_FLAGS_TO_STRIP = new Set(['--resume', '-r', '--continue', '-c', '--session'])
-
-/**
- * Resolve the user's enabled preset args for an agent command (e.g.
- * claude's --dangerously-skip-permissions). Lazy-imports the presets
- * store so module-load doesn't cascade through settings.ts (which calls
- * invoke and breaks vitest environments without a window). Strips any
- * pre-existing session-selection flag so callers can append their own
- * deterministically. Returns `[]` when no enabled preset is configured.
- */
-async function resolvePresetArgs(command: string): Promise<string[]> {
-  try {
-    const { usePresetsStore } = await import('@/stores/presets')
-    const presets = usePresetsStore.getState().presets
-    const preset = presets.find((p) => p.command.split(/\s+/)[0] === command && p.enabled)
-    if (!preset) return []
-    const parts = preset.command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || []
-    const cleaned = parts.map((p: string) => p.replace(/^["']|["']$/g, ''))
-    return cleaned.slice(1).filter((a: string) => !SESSION_FLAGS_TO_STRIP.has(a))
-  } catch {
-    return []
-  }
-}
-
-/**
- * Agent-degeneralization S4 — resolve the launch (command + args) that
- * resumes a DISCOVERED session in its own provider's grammar.
- *
- * The daemon's `chat/list` aggregator is the provider oracle: its rows
- * are parsed from each provider's on-disk session store, so a row's
- * presence both names the harness AND proves the conversation exists on
- * disk. Sessions not found there (or a null id) degrade to claude
- * grammar — the pre-S4 behavior and the only honest guess.
- */
-async function resolveSessionResumeLaunch(
-  scope: ServerScope,
-  projectPath: string,
-  sessionId: string | null,
-): Promise<{ command: string; args: string[]; provider: string; listed: boolean }> {
-  let provider = 'claude'
-  let listed = false
-  if (sessionId) {
-    try {
-      const rows = await daemonCliGet<
-        Array<{ sessionId: string; provider?: string; archived?: boolean }>
-      >(scope, 'chat/list', { project_path: projectPath })
-      // Archived sessions are not resume-eligible until restored.
-      const row = rows.find((r) => r.sessionId === sessionId && !r.archived)
-      if (row) {
-        provider = row.provider || 'claude'
-        listed = true
-      }
-    } catch { /* daemon read failed — claude fallback */ }
-  }
-  // Invert RESUMABLE_CLI_TOOLS (command → tool) to provider → command.
-  const entry = Object.entries(RESUMABLE_CLI_TOOLS)
-    .find(([, tool]) => tool.provider === provider)
-  const [command, tool] = entry ?? ['claude', RESUMABLE_CLI_TOOLS['claude']]
-  let args: string[]
-  if (tool.resumeSubcommand) {
-    // Subcommand-style (codex): keep Settings → LLMs flags in front of
-    // `resume <id>` (`codex --yolo resume <uuid>`).
-    args = [...(await resolvePresetArgs(command)), tool.resumeSubcommand, sessionId ?? '']
-  } else {
-    args = [...(await resolvePresetArgs(command)), tool.resumeFlag ?? '--resume', sessionId ?? '']
-  }
-  return { command, args, provider, listed }
 }
 
 // ── Item Types ────────────────────────────────────────────────────────────

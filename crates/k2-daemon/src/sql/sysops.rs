@@ -1617,7 +1617,7 @@ impl SystemOps for FakeSystemOps {
         if sql == super::ops::one_query::SETTINGS_SQL {
             return Ok(Vec::new());
         }
-        let sql = sql.split("\n;\nDO $k2settings$").next().unwrap_or(sql);
+        let sql = sql.split("\n;\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2settings$").next().unwrap_or(sql);
         let port = c.port.to_string();
         let set_sql = c.set_role.map(|r| format!("SET ROLE {}", super::ops::pg_quote_ident(r)));
         let (args, stdin) = super::ops::role_psql_args(&port, c.db, c.user, set_sql.as_deref(), sql);

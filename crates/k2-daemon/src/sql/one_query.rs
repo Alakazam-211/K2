@@ -202,10 +202,12 @@ pub(crate) const SETTINGS_SQL: &str = "SELECT coalesce(pg_catalog.string_agg(s.s
 /// A migration's text, then a check in the same transaction: if a stored
 /// setting changed (the text check before it reads text, not SQL: a name
 /// split across `EXECUTE`, `U&"…"` or a literal gets past it), the whole
-/// migration rolls back.
+/// migration rolls back. `SET CONSTRAINTS ALL IMMEDIATE` first: a deferred
+/// constraint trigger the migration queued fires there, before the check,
+/// not at COMMIT after it.
 pub(crate) fn with_settings_check(sql: &str, before: &str) -> String {
     format!(
-        "{sql}\n;\nDO $k2settings$ BEGIN PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true); \
+        "{sql}\n;\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2settings$ BEGIN PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true); \
          IF NOT ({SETTINGS_SQL}) OPERATOR(pg_catalog.=) {} THEN \
          RAISE EXCEPTION 'the migration changed a database or role setting (ALTER DATABASE or ALTER ROLE … SET); nothing was applied'; \
          END IF; END $k2settings$;\n",

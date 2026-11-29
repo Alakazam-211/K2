@@ -328,6 +328,24 @@ fn real_pg_database_changes_run_as_one_query() {
     let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
     let left = srv.su(&db, "SELECT to_regclass('public.committed') IS NULL;");
     check("a top-level COMMIT in a migration is refused, nothing applied", format!("{r:?}").contains("COMMIT") && left == vec!["t"], format!("{r:?} {left:?}"), &mut fails);
+    // A deferred constraint trigger fires at COMMIT, after anything else in
+    // the transaction: the check sets constraints immediate first.
+    let deferred = |n: &str| format!(
+        "CREATE TABLE public.late{n} (x int);\n\
+         CREATE FUNCTION public.late{n}_fn() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET work' || '_mem = ''8MB'''; RETURN NULL; END $f$;\n\
+         CREATE CONSTRAINT TRIGGER late{n}_t AFTER INSERT ON public.late{n} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.late{n}_fn();\n\
+         INSERT INTO public.late{n} VALUES (1);\n"
+    );
+    let work_mem = |db: &str| srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%work_mem%';"));
+    let bare = crate::sql::ops::exec_as(srv, &db, &mig, &mig_pw, &format!("BEGIN;\n{}SELECT count(*) FROM pg_catalog.pg_db_role_setting s JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase WHERE d.datname = current_database();\nCOMMIT;", deferred("0")));
+    let landed = work_mem(&db);
+    check("without the change: a deferred trigger's setting isn't there yet when a check in the transaction reads, and lands at COMMIT", bare.as_deref().is_ok_and(|o| o.trim() == "0") && landed == vec!["1"], format!("{bare:?} {landed:?}"), &mut fails);
+    srv.su(&db, &format!("ALTER DATABASE \"{db}\" RESET work_mem; DROP TABLE public.late0; DROP FUNCTION public.late0_fn();"));
+    std::fs::write(migs.join("0002_strings.sql"), deferred("1")).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    let left = srv.su(&db, "SELECT to_regclass('public.late1') IS NULL;");
+    let stored = work_mem(&db);
+    check("a deferred constraint trigger that changes a setting is caught by the settings check, nothing applied", format!("{r:?}").contains("changed a database or role setting") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
     std::fs::remove_file(migs.join("0002_strings.sql")).unwrap();
     let setting = srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%standard_conforming%';"));
     check("and the database keeps no such setting", setting == vec!["0"], &setting, &mut fails);

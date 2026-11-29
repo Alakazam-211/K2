@@ -321,3 +321,34 @@ fn a_persons_accept_with_no_token_gets_it_and_confirms_in_the_same_action() {
     );
     records_clean();
 }
+
+/// A failed ask an earlier test in the same process left behind (a 401:
+/// an unattended ask then waits an hour and answers it without calling the
+/// plane) is gone once the kit is taken: an agent's claim asks the plane.
+#[test]
+fn the_kit_forgets_a_401_an_earlier_test_left_behind() {
+    // Held across both halves, so no other Postal test runs in between.
+    let _held = crate::test_support::lock_home();
+    // The earlier test: no kit, so nothing cleans up after its failed ask.
+    let before = Arc::new(KitStub::new(LABEL));
+    before.script("/decide-token", vec![unauthorized()]);
+    let plane = crate::postal_net::plane::Plane::new(Box::new(before.clone()), Box::new(|| Ok(("k2c_connect_test".to_string(), LABEL.to_string()))));
+    k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
+    decide_token::reset_for_test();
+    let unattended = decide_token::Why::Claim { person: false };
+    let e = decide_token::ready(&plane, unattended, "agent:earlier").expect_err("the plane refuses");
+    assert_eq!(e.code(), "unauthorized");
+    let again = decide_token::ready(&plane, unattended, "agent:earlier").expect_err("still refused");
+    assert_eq!(again.code(), "unauthorized");
+    assert_eq!(before.paths(), ["/decide-token"], "the 401 is remembered: the second ask didn't call the plane");
+
+    // This test takes the kit: its agent's claim asks the plane, and links.
+    let k = kit();
+    k.stub.script("/decide-token", vec![minted()]);
+    let ws = seed("plnf");
+    let addr = format!("{}::{LABEL}.postal.bot", ws.handle);
+    let r = crate::postal_routes::handle(crate::postal_routes::CLAIM, agent_who(&ws), true, json!({ "address": addr }).to_string().as_bytes(), &HashMap::new());
+    assert_eq!(k.stub.paths(), ["/decide-token"], "the claim called the plane, not the remembered 401: {}", r.body);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(stored().as_deref(), Some(TOKEN));
+}

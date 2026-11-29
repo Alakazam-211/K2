@@ -79,7 +79,8 @@ pub(crate) struct KitStub {
 }
 
 impl KitStub {
-    fn new(label: &'static str) -> Self {
+    /// `/session` answers for `label`.
+    pub(crate) fn new(label: &'static str) -> Self {
         Self { label, answers: Mutex::new(HashMap::new()), calls: Mutex::new(Vec::new()) }
     }
 

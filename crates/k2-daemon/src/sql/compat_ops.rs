@@ -326,7 +326,9 @@ pub(crate) fn write_sessions(ops: &dyn SystemOps, secrets: &dyn SecretStore, pro
     counts(&as_migrator(ops, secrets, project_id, db, &sessions_write_sql(rows_json))?, "auth.sessions")
 }
 
-/// Most queued sign-outs one pass reads.
+/// Most queued sign-outs one pass reads: [`SIGNOUT_READ_SQL`]'s LIMIT, as
+/// a literal there (a test holds the two equal).
+#[cfg(test)]
 pub(crate) const SIGNOUT_BATCH: u32 = 500;
 
 /// One queued sign-out: a DELETE on `auth.sessions` or

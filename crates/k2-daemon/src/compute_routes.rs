@@ -893,14 +893,9 @@ fn node_remove(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     Ok(serde_json::json!({"ok": true, "node": n.name, "state": "revoked", "jobsCancelled": ended}))
 }
 
-/// [`remove_now`] for a shared node this server leaves (`compute_share`).
-pub(crate) fn remove_now_pub(by: &str, n: &store::NodeRow) -> R<usize> {
-    remove_now(by, n)
-}
-
 /// Revoke a node now: cancel its queued and running jobs, tell it, forget
 /// it in the retiring set. Returns how many jobs were cancelled.
-fn remove_now(by: &str, n: &store::NodeRow) -> R<usize> {
+pub(crate) fn remove_now(by: &str, n: &store::NodeRow) -> R<usize> {
     let ended = {
         let db = k2_core::db::shared();
         let conn = db.lock();

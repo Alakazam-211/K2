@@ -274,7 +274,8 @@ fn share_accept_assign_enrol() {
     let other = SigningKey::generate().unwrap();
     assert!(t.partner(|| share_enrol(&binding, &other.fingerprint())).is_none(), "another node's key never matches");
     assert!(t.partner(|| share_enrol("not-the-binding", &node_key.fingerprint())).is_none());
-    let (row, name) = t.partner(|| share_enrol(&binding, &node_key.fingerprint())).expect("the offered node with its code");
+    let (row, entry) = t.partner(|| share_enrol(&binding, &node_key.fingerprint())).expect("the offered node with its code");
+    let name = entry.name;
     assert_eq!(name, "z13flow");
     let nid = format!("n-{}", crypto::random_id().unwrap());
     t.partner(|| {
@@ -570,7 +571,8 @@ fn changes_and_leaving() {
     t.partner(|| {
         let h = k2_core::db::shared();
         let binding = sa::inbox(&h.lock(), &oid).unwrap().code_binding.unwrap();
-        let (r, name) = share_enrol(&binding, &node_key.fingerprint()).unwrap();
+        let (r, e) = share_enrol(&binding, &node_key.fingerprint()).unwrap();
+        let name = e.name;
         store::insert_pending_node(&h.lock(), &nid, &name, &node_key.fingerprint(), &node_key.spki_pem(), &BTreeMap::new(), "share", "000000", 5).unwrap();
         share_enrolled(&nid, &r);
     });
@@ -607,7 +609,8 @@ fn a_leave_waits_for_the_owner() {
     t.partner(|| {
         let h = k2_core::db::shared();
         let binding = sa::inbox(&h.lock(), &oid).unwrap().code_binding.unwrap();
-        let (r, name) = share_enrol(&binding, &node_key.fingerprint()).unwrap();
+        let (r, e) = share_enrol(&binding, &node_key.fingerprint()).unwrap();
+        let name = e.name;
         store::insert_pending_node(&h.lock(), &nid, &name, &node_key.fingerprint(), &node_key.spki_pem(), &BTreeMap::new(), "share", "000000", 5).unwrap();
         share_enrolled(&nid, &r);
     });

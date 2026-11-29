@@ -50,7 +50,7 @@ fn statement(r: &Rig, partner: &SigningKey, trust: Trust) -> AssignStatement {
         assign_id: crypto::random_id().unwrap()[..32].to_string(),
         node_fp: r.node_fp.clone(),
         owner_fp: r.ctl.fingerprint(),
-        server: AssignServer { host: "luzz.k2.dev".into(), controller_fp: partner.fingerprint() },
+        server: AssignServer { host: "partner.k2.dev".into(), controller_fp: partner.fingerprint() },
         trust,
         limits: ShareLimits::new_server(trust, cfg!(target_os = "macos")),
         for_secs: 7 * 86400,
@@ -110,14 +110,14 @@ fn policy_takes_a_signed_offer() {
     let layout = r.exec.paths.layout();
     let f = read_file(&layout.config).unwrap().unwrap();
     let e = f.entry(1).unwrap();
-    assert_eq!((e.label.as_str(), e.state, e.trust), ("luzz.k2.dev", ShareState::Pending, Trust::Own));
+    assert_eq!((e.label.as_str(), e.state, e.trust), ("partner.k2.dev", ShareState::Pending, Trust::Own));
     assert_eq!(e.added_by, format!("owner-assign:{}", s.assign_id));
     assert_eq!(e.fp_prefix, partner.fingerprint()[..16]);
     assert_eq!(e.limits(), s.limits);
     assert_eq!(e.expires_at, Some(NOW + 7 * 86400));
     let en = read_enroll(&layout.config).unwrap().unwrap();
     assert_eq!(en.fp.as_deref(), Some(partner.fingerprint().as_str()), "the enrol pins the full key");
-    assert_eq!(en.url, "https://luzz.k2.dev");
+    assert_eq!(en.url, "https://partner.k2.dev");
     assert!(!std::fs::read_to_string(r.exec.paths.audit()).unwrap().contains("SECRET-BINDING"), "the binding never reaches the audit");
     assert!(read_assigned(&r.exec.paths.state_dir).unwrap().ids.contains_key(&s.assign_id));
 }
@@ -129,7 +129,7 @@ fn off_refuses_and_the_code_add_stays_full() {
     let (r, partner) = rig("off");
     refused(&r, args_with(&statement(&r, &partner, Trust::Own), &r.owner), code::REMOTE_ADMIN_OFF);
     let (r, partner) = rig("policy");
-    let add = json!({"url": "https://luzz.k2.dev", "code_binding": "b", "fp_prefix": &partner.fingerprint()[..16], "trust": "own"});
+    let add = json!({"url": "https://partner.k2.dev", "code_binding": "b", "fp_prefix": &partner.fingerprint()[..16], "trust": "own"});
     let res = r.run(&r.approve(r.cmd("servers.add", add)));
     assert_eq!(res.code.as_deref(), Some(code::REMOTE_ADMIN_OFF), "{res:?}");
 }
@@ -244,11 +244,11 @@ fn an_offer_is_used_once() {
     assert_eq!(res.state, "done", "an unconfirmed offer may be sent again: {res:?}");
     // The partner confirms: the line goes active and the offer is spent.
     let layout = r.exec.paths.layout();
-    let slot = read_file(&layout.config).unwrap().unwrap().servers.iter().find(|e| e.label == "luzz.k2.dev").unwrap().slot;
+    let slot = read_file(&layout.config).unwrap().unwrap().servers.iter().find(|e| e.label == "partner.k2.dev").unwrap().slot;
     let pin = crate::identity::Pin {
         controller_fp: partner.fingerprint(),
         controller_public_key_pem: partner.spki_pem(),
-        routes: vec!["https://luzz.k2.dev".into()],
+        routes: vec!["https://partner.k2.dev".into()],
         node_id: "n1".into(),
         name: "z13flow".into(),
         enrolled_at: NOW + share::PENDING_SECS + 1,
@@ -281,7 +281,7 @@ fn a_revoke_while_pending_spends_the_offer() {
     let (r, partner) = rig("policy");
     let s = statement(&r, &partner, Trust::Own);
     assert_eq!(send(&r, args_with(&s, &r.owner)).state, "done");
-    let res = r.run(&r.sign(&r.cmd("servers.revoke", json!({"server": "luzz.k2.dev", "wipe": true}))));
+    let res = r.run(&r.sign(&r.cmd("servers.revoke", json!({"server": "partner.k2.dev", "wipe": true}))));
     assert_eq!(res.state, "done", "{res:?}");
     refused(&r, args_with(&s, &r.owner), code::REPLAYED);
 }

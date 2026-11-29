@@ -604,6 +604,27 @@ Sharing a node with other K2 servers (the node's owner server; 0.46.3):
                    controllerFp (k2 compute nodes --json there). Needs
                    remote admin `full`; else at the machine:
                    sudo k2-node servers owner <server> --fp <full key>
+  k2 compute node servers <node> max <1-8|none>   cap the servers the node
+                   takes, yours included; no cap by default (0.46.20).
+                   Lowering applies at once; raising or none waits for you
+Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
+  k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none]
+                   [--jobs N] [--cpus N] [--mem 8G] [--disk 40G]
+                   [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h]
+                   [--gate] [--exclusive] [--priority] [--reason TEXT]
+                   offer a node to a paired server: held for your approval
+                   (Touch ID / vault password), which signs the offer; that
+                   server accepts or declines on a card. No code, no SAS,
+                   nobody at the machine; works at remote admin `policy`
+  k2 compute node shares [<node>] [--json]   your offers and their state
+  k2 compute node share withdraw <offer>     before it's accepted
+  k2 compute shared [--json]   offers to this server, and nodes shared with it
+  k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]
+  k2 compute shared decline <offer>    k2 compute shared leave <node>
+                   the owner, an Admin, or an agent with "Allow managing
+                   compute nodes" (its own workspace: --workspaces this)
+  k2 compute share settings [--by-assign on|off] [--offers-in on|off]
+                   [--seat-requests on|off]   the switches (a person)
   k2 compute node take-owner <node>   (owner, in person; 0.46.4)
                    a node another of your servers made this server's owner:
                    it says so, but stays that server's here until you take

@@ -1,6 +1,6 @@
     {
       "name": "compute",
-      "usage": "k2 compute <nodes|status|info|run|test|prewarm|jobs|get|fetch|wait|attach|logs|rightsize|stats|cancel|retry|events|cache|queue|retier|move|allow-nodes|git-access|receipt|provenance|verify|node|grant|revoke|grants|access|operate|manage|usage|preview|placement|prune|pin|unpin|retention|roster|lanes|seats|trust|owners|local> [...]",
+      "usage": "k2 compute <nodes|status|info|run|test|prewarm|jobs|get|fetch|wait|attach|logs|rightsize|stats|cancel|retry|events|cache|queue|retier|move|allow-nodes|git-access|receipt|provenance|verify|node|shared|share|grant|revoke|grants|access|operate|manage|usage|preview|placement|prune|pin|unpin|retention|roster|lanes|seats|trust|owners|local> [...]",
       "description": "Run commands on your own machines (compute nodes). Exit codes: 0 to 255 the command's own exit (attached runs), 2 bad usage, 3 infra with a JSON code on stderr (node_offline, not_granted, compute_off, queue_full, owner_only, job_started), 130 you detached with Ctrl-C (the job keeps running). Read k2 study compute first.",
       "args": [{"name": "verb", "required": true}],
       "flags": []
@@ -689,6 +689,67 @@
         {"name": "--caches", "arg": "move|wipe", "description": "Caches move with their server, or are wiped."},
         {"name": "--now", "arg": null, "description": "Stop running jobs instead of draining."},
         {"name": "--reason", "arg": "TEXT", "description": "Why."}
+      ]
+    },
+    {
+      "name": "compute node servers max",
+      "usage": "k2 compute node servers <node> max <1-8|none>",
+      "description": "Cap the servers the node takes, yours included. No cap by default (up to 8). Lowering applies at once; raising or none waits for the owner's approval.",
+      "args": [{"name": "node", "required": true}, {"name": "max", "required": true}],
+      "flags": []
+    },
+    {
+      "name": "compute node share",
+      "usage": "k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none] [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority] [--reason TEXT]",
+      "description": "Offer a node to a paired server. Held for the owner's approval (Touch ID or vault password), which signs the offer; that server accepts or declines on a card. No code and no SAS; works at remote admin policy. k2 compute node share withdraw <offer> takes it back before it's accepted.",
+      "args": [{"name": "node", "required": true}],
+      "flags": [
+        {"name": "--with", "arg": "host", "description": "The paired server to offer it to."},
+        {"name": "--own", "arg": null, "description": "It is one of your own servers (default: someone else's)."},
+        {"name": "--for", "arg": "7d|30d|none", "description": "How long the share lasts (default 7 days; your own: no end date)."},
+        {"name": "--jobs", "arg": "N", "description": "Jobs at once (default 1)."},
+        {"name": "--cpus", "arg": "N", "description": "CPUs per job."},
+        {"name": "--mem", "arg": "8G", "description": "Memory per job."},
+        {"name": "--disk", "arg": "40G", "description": "Disk for its folders."},
+        {"name": "--network", "arg": "on|no-lan|none", "description": "Network (default: internet, not your local network)."},
+        {"name": "--cpu-hours", "arg": "N", "description": "CPU-hours a day (soft)."},
+        {"name": "--max-time", "arg": "2h", "description": "Longest job."},
+        {"name": "--gate", "arg": null, "description": "Its CI counts here."},
+        {"name": "--exclusive", "arg": null, "description": "It may run exclusive jobs."},
+        {"name": "--priority", "arg": null, "description": "Its Priority counts here."},
+        {"name": "--reason", "arg": "TEXT", "description": "Why."}
+      ]
+    },
+    {
+      "name": "compute node shares",
+      "usage": "k2 compute node shares [<node>] [--json]",
+      "description": "This server's offers of its nodes and their state.",
+      "args": [{"name": "node", "required": false}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute shared",
+      "usage": "k2 compute shared [accept <offer> [--workspaces this|all|none] [--workspace WS]|decline <offer>|leave <node>] [--json]",
+      "description": "Nodes other servers offered or shared with this server. The owner, an Admin, or an agent with Allow managing compute nodes (its own workspace only) accepts, declines or leaves.",
+      "args": [],
+      "flags": [
+        {"name": "--workspaces", "arg": "this|all|none", "description": "Who may use it: this workspace, every workspace that uses compute (a person only), or decide later."},
+        {"name": "--workspace", "arg": "WS", "description": "The workspace for this, outside a workspace."},
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute share settings",
+      "usage": "k2 compute share settings [--by-assign on|off] [--offers-in on|off] [--seat-requests on|off] [--json]",
+      "description": "The switches for sharing by offer: the feature (the owner), offers to this server (the owner or an Admin), seat requests from other servers (the owner).",
+      "args": [],
+      "flags": [
+        {"name": "--by-assign", "arg": "on|off", "description": "Share machines by offering them (Beta)."},
+        {"name": "--offers-in", "arg": "on|off", "description": "Let other servers offer you machines."},
+        {"name": "--seat-requests", "arg": "on|off", "description": "Take CI seat requests from other servers."},
+        {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },
     {

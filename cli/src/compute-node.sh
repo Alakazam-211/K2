@@ -126,6 +126,9 @@ print("%s: %s%s. %s." % (v["node"], ("labels " + ", ".join(v["labels"])) if v["l
             ;;
         admin) cmd_compute_node_admin "$@" ;;
         servers) cmd_compute_node_servers "$@" ;;
+        # Share by offering (0.46.20, prd-compute-share-by-assign-v1).
+        share) cmd_compute_node_share "$@" ;;
+        shares) cmd_compute_node_shares "$@" ;;
         packages|pkg) cmd_compute_node_packages "$@" ;;
         take-owner)
             # MT36 (0.46.4): a node that says this server owns it now (an
@@ -747,6 +750,22 @@ if v.get("warning"): print("note: " + v["warning"], file=sys.stderr)'
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("%s on %s: %s. %s" % (v["server"], v["node"], v["action"].split(".")[-1] + "d", v["note"]))'
             ;;
+        max)
+            # The owner's cap on servers (0.46.20): 1-8, or none (no cap).
+            # Lowering applies at once; raising or none waits for the owner.
+            local mx="${1:-}"
+            case "$mx" in
+                none) mx="" ;;
+                [1-8]) ;;
+                *) echo "usage: k2 compute node servers <node> max <1-8|none>" >&2; exit 2 ;;
+            esac
+            _compute_call POST /cli/compute/nodes/servers/max "$(_compute_json K2_CJ_node="$node" K2_CJ_max_n="$mx")" tcp
+            [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+            if printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("held") else 1)'; then
+                _compute_admin_held_or_approve
+            fi
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("cap on %s: %s" % (sys.argv[1], sys.argv[2] or "none"))' "$node" "${1:-}"
+            ;;
         revoke)
             local server="" now=0 wipe=0
             while [ $# -gt 0 ]; do
@@ -1028,3 +1047,177 @@ for r in rows:
     esac
 }
 
+
+# ── Share a node by offering it (0.46.20, prd-compute-share-by-assign-v1) ──
+
+# `--for` for a share: 7d / 30d / 12h / none → seconds ("" = the default).
+_compute_share_for() {
+    local forv="$1"
+    case "$forv" in
+        "") echo "" ;;
+        none|never|0) echo 0 ;;
+        *d)
+            # Digits only reach $(( )), as in _compute_secs.
+            [[ "${forv%d}" =~ ^[0-9]+$ ]] || { echo "usage: k2 compute node share <node> --with <host> [--for 7d|30d|none] (bad --for '$forv')" >&2; exit 2; }
+            echo $(( 10#${forv%d} * 86400 )) ;;
+        *) _compute_secs "$forv" || exit 2 ;;
+    esac
+}
+
+# k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none]
+#   [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none]
+#   [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority]
+#   [--reason TEXT]
+# k2 compute node share withdraw <offer>
+cmd_compute_node_share() {
+    local usage="usage: k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none] [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority] [--reason TEXT]"
+    if [ "${1:-}" = "withdraw" ]; then
+        shift
+        [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] || { echo "usage: k2 compute node share withdraw <offer>" >&2; exit 2; }
+        _compute_call POST /cli/compute/nodes/share/withdraw "$(_compute_json K2_CJ_offer="$1")" tcp
+        printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("withdrew offer %s" % v["offer"])'
+        return
+    fi
+    local node="${1:-}"
+    [ -n "$node" ] && [ "${node#-}" = "$node" ] || { echo "$usage" >&2; exit 2; }
+    shift
+    local with="" own=0 forv="" reason="" prio=0 as_json=0 pairs=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --with) _need_value "$@"; with="${2:-}"; shift 2 ;;
+            --own) own=1; shift ;;
+            --for) _need_value "$@"; forv="${2:-}"; shift 2 ;;
+            --reason) _need_value "$@"; reason="${2:-}"; shift 2 ;;
+            --jobs) _need_value "$@"; pairs+=("max_running=${2:-}"); shift 2 ;;
+            --cpus) _need_value "$@"; pairs+=("max_cpus=${2:-}"); shift 2 ;;
+            --mem) _need_value "$@"; local m="${2:-}"; pairs+=("max_mem_gb=${m%[Gg]}"); shift 2 ;;
+            --disk) _need_value "$@"; local d="${2:-}"; pairs+=("disk_gb=${d%[Gg]}"); shift 2 ;;
+            --network) _need_value "$@"; pairs+=("network=\"${2:-}\""); shift 2 ;;
+            --cpu-hours) _need_value "$@"; pairs+=("cpu_hours_day=${2:-}"); shift 2 ;;
+            --max-time) local mt; mt="$(_compute_secs "${2:-}")" || exit 2; pairs+=("max_job_secs=$mt"); shift 2 ;;
+            --gate) pairs+=("gate=true" "top_class=\"gate\""); shift ;;
+            --exclusive) pairs+=("exclusive=true"); shift ;;
+            --priority) prio=1; shift ;;
+            --json) as_json=1; shift ;;
+            *) echo "$usage (unknown '$1')" >&2; exit 2 ;;
+        esac
+    done
+    [ -n "$with" ] || { echo "$usage" >&2; exit 2; }
+    local for_n set_json
+    for_n="$(_compute_share_for "$forv")" || exit 2
+    set_json="$(_compute_kv_json ${pairs[@]+"${pairs[@]}"})" || exit 2
+    _compute_call POST /cli/compute/nodes/share "$(_compute_json K2_CJ_node="$node" K2_CJ_with="$with" K2_CJ_own_b="$own" \
+        K2_CJ_forSecs_n="$for_n" K2_CJ_set_j="$set_json" K2_CJ_priority_b="$prio" K2_CJ_reason="$reason")" tcp
+    [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+    printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin); c=v.get("card") or {}
+print(c.get("title","")); print(c.get("body",""))' >&2
+    _compute_admin_held_or_approve
+}
+
+# k2 compute node shares [<node>] [--json]: this server's offers.
+cmd_compute_node_shares() {
+    local q="" as_json=0 a
+    for a in "$@"; do
+        case "$a" in
+            --json) as_json=1 ;;
+            -*) echo "usage: k2 compute node shares [<node>] [--json]" >&2; exit 2 ;;
+            *) q="node=$(urlencode "$a")" ;;
+        esac
+    done
+    _compute_call GET /cli/compute/nodes/shares "$q" tcp
+    [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+    printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin); rows=v.get("offers") or []
+if not v.get("byAssign"): print("sharing by offer is off on this server (k2 compute share settings --by-assign on)")
+if not rows: print("no offers")
+for o in rows:
+    print("%s  %s → %s (%s)  %s" % (o["id"][:12], o.get("node") or "?", o["peerHost"], o["trust"], o.get("stateText") or o["state"]))'
+}
+
+# k2 compute shared [--json] | accept <offer> [--workspaces this|all|none]
+#   [--workspace WS] | decline <offer> | leave <node>
+cmd_compute_shared() {
+    local act="${1:-list}" as_json=0 a
+    [ "$act" = "--json" ] && act=list
+    [ $# -gt 0 ] && [ "$act" != "list" ] && shift
+    for a in "$@"; do [ "$a" = "--json" ] && as_json=1; done
+    case "$act" in
+        list|ls)
+            _compute_call GET /cli/compute/shared "" tcp
+            [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin)
+if not v.get("offersIn"): print("offers are off on this server (k2 compute share settings --offers-in on)")
+offers=v.get("offers") or []; shared=v.get("shared") or []
+if not offers and not shared: print("no offers and no shared nodes")
+for o in offers:
+    c=o.get("card") or {}
+    print("offer %s: %s" % (o["id"], c.get("title","")))
+    for line in (c.get("body") or "").split("\n"): print("  " + line)
+    print("  k2 compute shared accept %s [--workspaces this|all|none]  ·  k2 compute shared decline %s" % (o["id"], o["id"]))
+for s in shared:
+    print("shared: %s from %s (%s)" % (s["node"]["name"], s["ownerHost"], s["state"]))'
+            ;;
+        accept)
+            local offer="" wss="" ws=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --workspaces) _need_value "$@"; wss="${2:-}"; shift 2 ;;
+                    --workspace) _need_value "$@"; ws="${2:-}"; shift 2 ;;
+                    --json) shift ;;
+                    -*) echo "usage: k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]" >&2; exit 2 ;;
+                    *) offer="$1"; shift ;;
+                esac
+            done
+            [ -n "$offer" ] || { echo "usage: k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]" >&2; exit 2; }
+            _compute_call POST /cli/compute/shared/accept "$(_compute_json K2_CJ_offer="$offer" K2_CJ_workspaces="$wss" K2_CJ_workspace="$ws")" tcp
+            [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("note",""))'
+            ;;
+        decline)
+            [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] || { echo "usage: k2 compute shared decline <offer>" >&2; exit 2; }
+            _compute_call POST /cli/compute/shared/decline "$(_compute_json K2_CJ_offer="$1")" tcp
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print("declined offer %s" % json.load(sys.stdin)["offer"])'
+            ;;
+        leave)
+            [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] || { echo "usage: k2 compute shared leave <node>" >&2; exit 2; }
+            _compute_call POST /cli/compute/shared/leave "$(_compute_json K2_CJ_node="$1")" tcp
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin)
+print("left %s%s" % (v["node"], "" if v.get("ownerTold") else " (its owner is told when it answers)"))'
+            ;;
+        *) echo "usage: k2 compute shared [list|accept|decline|leave …] (k2 study compute-shared)" >&2; exit 2 ;;
+    esac
+}
+
+_compute_share_onoff() {
+    case "$1" in on) echo 1 ;; off) echo 0 ;; *) echo "$2" >&2; exit 2 ;; esac
+}
+
+# k2 compute share settings [--by-assign on|off] [--offers-in on|off]
+#   [--seat-requests on|off]: the share switches (a person only).
+cmd_compute_share() {
+    local usage="usage: k2 compute share settings [--by-assign on|off] [--offers-in on|off] [--seat-requests on|off] [--json]"
+    [ "${1:-}" = "settings" ] || { echo "$usage" >&2; exit 2; }
+    shift
+    local by="" offers="" seats="" as_json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --by-assign) _need_value "$@"; by="$(_compute_share_onoff "${2:-}" "$usage")" || exit 2; shift 2 ;;
+            --offers-in) _need_value "$@"; offers="$(_compute_share_onoff "${2:-}" "$usage")" || exit 2; shift 2 ;;
+            --seat-requests) _need_value "$@"; seats="$(_compute_share_onoff "${2:-}" "$usage")" || exit 2; shift 2 ;;
+            --json) as_json=1; shift ;;
+            *) echo "$usage" >&2; exit 2 ;;
+        esac
+    done
+    if [ -z "$by$offers$seats" ]; then
+        _compute_call GET /cli/compute/share/settings "" tcp
+    else
+        _compute_call POST /cli/compute/share/settings/set "$(_compute_json K2_CJ_byAssign_b="$by" K2_CJ_offersIn_b="$offers" K2_CJ_seatRequestsIn_b="$seats")" tcp
+    fi
+    [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+    printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin); o=lambda b: "on" if b else "off"
+print("share by offering: %s · offers to this server: %s · seat requests from other servers: %s" % (o(v["byAssign"]), o(v["offersIn"]), o(v["seatRequestsIn"])))'
+}

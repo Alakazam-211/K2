@@ -728,12 +728,12 @@ mod tests {
     #[test]
     fn the_approval_card_says_what_the_prd_says() {
         let now = 1_796_083_200; // 2026-12-01 (UTC)
-        let (t, b) = approval_card("z13flow", "luzz.k2.dev", Trust::Team, &two_jobs(), 5 * 86400, false, now);
-        assert_eq!(t, "Share z13flow with luzz.k2.dev?");
-        assert!(b.starts_with("luzz.k2.dev gets its own user and folders on z13flow and can run up to 2 jobs at once, with 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not your local network, until Dec 6."), "{b}");
+        let (t, b) = approval_card("z13flow", "partner.k2.dev", Trust::Team, &two_jobs(), 5 * 86400, false, now);
+        assert_eq!(t, "Share z13flow with partner.k2.dev?");
+        assert!(b.starts_with("partner.k2.dev gets its own user and folders on z13flow and can run up to 2 jobs at once, with 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not your local network, until Dec 6."), "{b}");
         assert!(b.contains("Its jobs can't read your files or other servers' jobs.") && b.contains("don't jump your queue") && b.ends_with("You can narrow, pause or stop this at any time."), "{b}");
-        let (_, own) = approval_card("z13flow", "luzz.k2.dev", Trust::Own, &two_jobs(), 0, false, now);
-        assert!(own.contains("with no end date") && own.contains("luzz.k2.dev is one of your servers.") && !own.contains("0s"), "{own}");
+        let (_, own) = approval_card("z13flow", "partner.k2.dev", Trust::Own, &two_jobs(), 0, false, now);
+        assert!(own.contains("with no end date") && own.contains("partner.k2.dev is one of your servers.") && !own.contains("0s"), "{own}");
     }
 
     #[test]

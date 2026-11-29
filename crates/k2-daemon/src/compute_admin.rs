@@ -2851,8 +2851,8 @@ pub(crate) fn servers_ready_pub(node: &store::NodeRow) -> R<()> {
     servers_ready(node)
 }
 
-/// A node's `servers.toml` label for a server host (`luzz.k2.dev`):
-/// k2-node's `label_of("https://luzz.k2.dev")`.
+/// A node's `servers.toml` label for a server host (`partner.example`):
+/// k2-node's `label_of("https://<host>")`.
 pub(crate) fn server_label_of(host: &str) -> String {
     let mut s: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' }).collect();
     s.truncate(64);

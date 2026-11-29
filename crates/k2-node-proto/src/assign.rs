@@ -51,7 +51,7 @@ pub mod codes {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AssignServer {
-    /// Its host as this owner server paired it (`luzz.k2.dev`).
+    /// Its host as this owner server paired it (`partner.k2.dev`).
     pub host: String,
     /// Its compute (controller) key, full 64 hex, from `hello/1`.
     pub controller_fp: String,
@@ -282,7 +282,7 @@ mod tests {
             assign_id: "0123456789abcdef0123456789abcdef".into(),
             node_fp: fp('a'),
             owner_fp: fp('b'),
-            server: AssignServer { host: "luzz.k2.dev".into(), controller_fp: fp('c') },
+            server: AssignServer { host: "partner.k2.dev".into(), controller_fp: fp('c') },
             trust: Trust::Team,
             limits: ShareLimits::new_server(Trust::Team, false),
             for_secs: 7 * 86400,
@@ -296,7 +296,7 @@ mod tests {
         AssignArgs {
             statement: s.clone(),
             sig: crate::crypto::b64(&signer.sign(&s.message().unwrap())),
-            url: "https://luzz.k2.dev".into(),
+            url: "https://partner.k2.dev".into(),
             code_binding: "abc".into(),
             code_prefix: fp('c')[..16].into(),
         }
@@ -379,7 +379,7 @@ mod tests {
             check_args(&v).unwrap_err().code
         };
         assert_eq!(bad(&|v| v["url"] = "https://evil.k2.dev".into()), code::BAD_ARGS, "url must be the statement's host");
-        assert_eq!(bad(&|v| v["url"] = "http://luzz.k2.dev".into()), code::BAD_ARGS);
+        assert_eq!(bad(&|v| v["url"] = "http://partner.k2.dev".into()), code::BAD_ARGS);
         assert_eq!(bad(&|v| v["code_prefix"] = "1111111111111111".into()), code::BAD_ARGS, "the code names another key");
         assert_eq!(bad(&|v| v["code_binding"] = "".into()), code::BAD_ARGS);
         assert_eq!(bad(&|v| v["statement"]["extra"] = 1.into()), code::BAD_ARGS, "unknown statement field");
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(bad(&|v| v["statement"]["forSecs"] = 60.into()), code::BAD_ARGS, "for too short");
         assert_eq!(bad(&|v| v["statement"]["validUntil"] = (1_000_000 + MAX_VALID_SECS + 1).into()), code::BAD_ARGS, "offer over 30 days");
         assert_eq!(bad(&|v| v["statement"]["domain"] = "k2-node-admin-v1/owner".into()), code::BAD_ARGS);
-        assert_eq!(bad(&|v| v["statement"]["server"]["host"] = "Luzz.k2.dev".into()), code::BAD_ARGS);
+        assert_eq!(bad(&|v| v["statement"]["server"]["host"] = "Partner.k2.dev".into()), code::BAD_ARGS);
         assert_eq!(bad(&|v| v["statement"]["server"]["controllerFp"] = fp('b').into()), code::BAD_ARGS, "partner = owner");
         assert_eq!(bad(&|v| v["statement"]["limits"]["max_running"] = 0.into()), code::BAD_ARGS, "limits validate");
     }

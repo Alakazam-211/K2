@@ -14482,20 +14482,17 @@ async fn handle_one_request(
                     .await
                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
-                "/cli/federation/compute-seat" => {
+                "/cli/federation/compute-seat" | "/cli/federation/compute-share" => {
                     if !super::http::require_post(&mut *stream, &mut buf, is_post).await {
                         return DispatchOutcome::Done;
                     }
-                    // Compute seats (0.46.10 C3a, vs-live V19): NO token
-                    // gate, the signed envelope from a pinned, Trusted peer
-                    // is the credential (checked in the handler). Capped.
-                    let body = match super::http::read_post_body_capped(
-                        &mut *stream,
-                        &mut buf,
-                        crate::compute_trust::MAX_FED_BODY,
-                    )
-                    .await
-                    {
+                    // Compute seats (0.46.10 C3a, vs-live V19) and sharing a
+                    // node by offer (0.46.20): NO token gate, the signed
+                    // envelope from a pinned, Trusted peer is the credential
+                    // (checked in the handler). Capped (512 / 64 KiB).
+                    let share = p == "/cli/federation/compute-share";
+                    let cap = if share { crate::compute_share::MAX_FED_BODY } else { crate::compute_trust::MAX_FED_BODY };
+                    let body = match super::http::read_post_body_capped(&mut *stream, &mut buf, cap).await {
                         Ok(b) => b,
                         Err(refused) => {
                             super::http::refuse_body_too_large(
@@ -14503,44 +14500,13 @@ async fn handle_one_request(
                                 &refused,
                                 "413 Payload Too Large",
                                 "application/json",
-                                r#"{"error":"compute seat body over 512 KiB","code":"too_large"}"#,
+                                r#"{"error":"compute federation body too large","code":"too_large"}"#,
                             )
                             .await;
                             return DispatchOutcome::Done;
                         }
                     };
-                    tokio::task::spawn_blocking(move || crate::compute_trust::handle_federation(&body))
-                        .await
-                        .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
-                }
-                "/cli/federation/compute-share" => {
-                    if !super::http::require_post(&mut *stream, &mut buf, is_post).await {
-                        return DispatchOutcome::Done;
-                    }
-                    // Share a node by assigning it (0.46.20): NO token gate,
-                    // the signed envelope from a pinned, Trusted peer is the
-                    // credential (checked in the handler). Capped at 64 KiB.
-                    let body = match super::http::read_post_body_capped(
-                        &mut *stream,
-                        &mut buf,
-                        crate::compute_share::MAX_FED_BODY,
-                    )
-                    .await
-                    {
-                        Ok(b) => b,
-                        Err(refused) => {
-                            super::http::refuse_body_too_large(
-                                &mut *stream,
-                                &refused,
-                                "413 Payload Too Large",
-                                "application/json",
-                                r#"{"error":"compute share body over 64 KiB","code":"too_large"}"#,
-                            )
-                            .await;
-                            return DispatchOutcome::Done;
-                        }
-                    };
-                    tokio::task::spawn_blocking(move || crate::compute_share::handle_federation(&body))
+                    tokio::task::spawn_blocking(move || if share { crate::compute_share::handle_federation(&body) } else { crate::compute_trust::handle_federation(&body) })
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }

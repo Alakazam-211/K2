@@ -260,6 +260,8 @@ fn servers(words: &[&str]) -> Option<Words<Ask>> {
             )
         }
         "owner" => owner(node, rest),
+        // The owner's cap on servers (0.46.20): the shell answers it.
+        "max" => None,
         _ => usage(SERVERS_ACT_USAGE),
     }
 }

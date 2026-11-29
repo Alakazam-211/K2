@@ -223,6 +223,10 @@ else: print(v.get("state", "ok"))'
             ;;
         receipt|provenance|verify) cmd_compute_provenance "$sub" "$@" ;;
         node) cmd_compute_node "$@" ;;
+        # Share by offering (0.46.20): offers made to this server, and the
+        # share switches.
+        shared) cmd_compute_shared "$@" ;;
+        share) cmd_compute_share "$@" ;;
         grant) cmd_compute_grant "$@" ;;
         revoke)
             local node="" workspace=""

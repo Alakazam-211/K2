@@ -35661,6 +35661,27 @@ Sharing a node with other K2 servers (the node's owner server; 0.46.3):
                    controllerFp (k2 compute nodes --json there). Needs
                    remote admin `full`; else at the machine:
                    sudo k2-node servers owner <server> --fp <full key>
+  k2 compute node servers <node> max <1-8|none>   cap the servers the node
+                   takes, yours included; no cap by default (0.46.20).
+                   Lowering applies at once; raising or none waits for you
+Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
+  k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none]
+                   [--jobs N] [--cpus N] [--mem 8G] [--disk 40G]
+                   [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h]
+                   [--gate] [--exclusive] [--priority] [--reason TEXT]
+                   offer a node to a paired server: held for your approval
+                   (Touch ID / vault password), which signs the offer; that
+                   server accepts or declines on a card. No code, no SAS,
+                   nobody at the machine; works at remote admin `policy`
+  k2 compute node shares [<node>] [--json]   your offers and their state
+  k2 compute node share withdraw <offer>     before it's accepted
+  k2 compute shared [--json]   offers to this server, and nodes shared with it
+  k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]
+  k2 compute shared decline <offer>    k2 compute shared leave <node>
+                   the owner, an Admin, or an agent with "Allow managing
+                   compute nodes" (its own workspace: --workspaces this)
+  k2 compute share settings [--by-assign on|off] [--offers-in on|off]
+                   [--seat-requests on|off]   the switches (a person)
   k2 compute node take-owner <node>   (owner, in person; 0.46.4)
                    a node another of your servers made this server's owner:
                    it says so, but stays that server's here until you take
@@ -38811,6 +38832,9 @@ print("%s: %s%s. %s." % (v["node"], ("labels " + ", ".join(v["labels"])) if v["l
             ;;
         admin) cmd_compute_node_admin "$@" ;;
         servers) cmd_compute_node_servers "$@" ;;
+        # Share by offering (0.46.20, prd-compute-share-by-assign-v1).
+        share) cmd_compute_node_share "$@" ;;
+        shares) cmd_compute_node_shares "$@" ;;
         packages|pkg) cmd_compute_node_packages "$@" ;;
         take-owner)
             # MT36 (0.46.4): a node that says this server owns it now (an
@@ -39472,6 +39496,22 @@ if v.get("warning"): print("note: " + v["warning"], file=sys.stderr)'
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("%s on %s: %s. %s" % (v["server"], v["node"], v["action"].split(".")[-1] + "d", v["note"]))'
             ;;
+        max)
+            # The owner's cap on servers (0.46.20): 1-8, or none (no cap).
+            # Lowering applies at once; raising or none waits for the owner.
+            local mx="${1:-}"
+            case "$mx" in
+                none) mx="" ;;
+                [1-8]) ;;
+                *) echo "usage: k2 compute node servers <node> max <1-8|none>" >&2; exit 2 ;;
+            esac
+            _compute_call POST /cli/compute/nodes/servers/max "$(_compute_json K2_CJ_node="$node" K2_CJ_max_n="$mx")" tcp
+            [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+            if printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("held") else 1)'; then
+                _compute_admin_held_or_approve
+            fi
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("cap on %s: %s" % (sys.argv[1], sys.argv[2] or "none"))' "$node" "${1:-}"
+            ;;
         revoke)
             local server="" now=0 wipe=0
             while [ $# -gt 0 ]; do
@@ -39753,6 +39793,180 @@ for r in rows:
     esac
 }
 
+
+# ── Share a node by offering it (0.46.20, prd-compute-share-by-assign-v1) ──
+
+# `--for` for a share: 7d / 30d / 12h / none → seconds ("" = the default).
+_compute_share_for() {
+    local forv="$1"
+    case "$forv" in
+        "") echo "" ;;
+        none|never|0) echo 0 ;;
+        *d)
+            # Digits only reach $(( )), as in _compute_secs.
+            [[ "${forv%d}" =~ ^[0-9]+$ ]] || { echo "usage: k2 compute node share <node> --with <host> [--for 7d|30d|none] (bad --for '$forv')" >&2; exit 2; }
+            echo $(( 10#${forv%d} * 86400 )) ;;
+        *) _compute_secs "$forv" || exit 2 ;;
+    esac
+}
+
+# k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none]
+#   [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none]
+#   [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority]
+#   [--reason TEXT]
+# k2 compute node share withdraw <offer>
+cmd_compute_node_share() {
+    local usage="usage: k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none] [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority] [--reason TEXT]"
+    if [ "${1:-}" = "withdraw" ]; then
+        shift
+        [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] || { echo "usage: k2 compute node share withdraw <offer>" >&2; exit 2; }
+        _compute_call POST /cli/compute/nodes/share/withdraw "$(_compute_json K2_CJ_offer="$1")" tcp
+        printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("withdrew offer %s" % v["offer"])'
+        return
+    fi
+    local node="${1:-}"
+    [ -n "$node" ] && [ "${node#-}" = "$node" ] || { echo "$usage" >&2; exit 2; }
+    shift
+    local with="" own=0 forv="" reason="" prio=0 as_json=0 pairs=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --with) _need_value "$@"; with="${2:-}"; shift 2 ;;
+            --own) own=1; shift ;;
+            --for) _need_value "$@"; forv="${2:-}"; shift 2 ;;
+            --reason) _need_value "$@"; reason="${2:-}"; shift 2 ;;
+            --jobs) _need_value "$@"; pairs+=("max_running=${2:-}"); shift 2 ;;
+            --cpus) _need_value "$@"; pairs+=("max_cpus=${2:-}"); shift 2 ;;
+            --mem) _need_value "$@"; local m="${2:-}"; pairs+=("max_mem_gb=${m%[Gg]}"); shift 2 ;;
+            --disk) _need_value "$@"; local d="${2:-}"; pairs+=("disk_gb=${d%[Gg]}"); shift 2 ;;
+            --network) _need_value "$@"; pairs+=("network=\"${2:-}\""); shift 2 ;;
+            --cpu-hours) _need_value "$@"; pairs+=("cpu_hours_day=${2:-}"); shift 2 ;;
+            --max-time) local mt; mt="$(_compute_secs "${2:-}")" || exit 2; pairs+=("max_job_secs=$mt"); shift 2 ;;
+            --gate) pairs+=("gate=true" "top_class=\"gate\""); shift ;;
+            --exclusive) pairs+=("exclusive=true"); shift ;;
+            --priority) prio=1; shift ;;
+            --json) as_json=1; shift ;;
+            *) echo "$usage (unknown '$1')" >&2; exit 2 ;;
+        esac
+    done
+    [ -n "$with" ] || { echo "$usage" >&2; exit 2; }
+    local for_n set_json
+    for_n="$(_compute_share_for "$forv")" || exit 2
+    set_json="$(_compute_kv_json ${pairs[@]+"${pairs[@]}"})" || exit 2
+    _compute_call POST /cli/compute/nodes/share "$(_compute_json K2_CJ_node="$node" K2_CJ_with="$with" K2_CJ_own_b="$own" \
+        K2_CJ_forSecs_n="$for_n" K2_CJ_set_j="$set_json" K2_CJ_priority_b="$prio" K2_CJ_reason="$reason")" tcp
+    [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+    printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin); c=v.get("card") or {}
+print(c.get("title","")); print(c.get("body",""))' >&2
+    _compute_admin_held_or_approve
+}
+
+# k2 compute node shares [<node>] [--json]: this server's offers.
+cmd_compute_node_shares() {
+    local q="" as_json=0 a
+    for a in "$@"; do
+        case "$a" in
+            --json) as_json=1 ;;
+            -*) echo "usage: k2 compute node shares [<node>] [--json]" >&2; exit 2 ;;
+            *) q="node=$(urlencode "$a")" ;;
+        esac
+    done
+    _compute_call GET /cli/compute/nodes/shares "$q" tcp
+    [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+    printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin); rows=v.get("offers") or []
+if not v.get("byAssign"): print("sharing by offer is off on this server (k2 compute share settings --by-assign on)")
+if not rows: print("no offers")
+for o in rows:
+    print("%s  %s → %s (%s)  %s" % (o["id"][:12], o.get("node") or "?", o["peerHost"], o["trust"], o.get("stateText") or o["state"]))'
+}
+
+# k2 compute shared [--json] | accept <offer> [--workspaces this|all|none]
+#   [--workspace WS] | decline <offer> | leave <node>
+cmd_compute_shared() {
+    local act="${1:-list}" as_json=0 a
+    [ "$act" = "--json" ] && act=list
+    [ $# -gt 0 ] && [ "$act" != "list" ] && shift
+    for a in "$@"; do [ "$a" = "--json" ] && as_json=1; done
+    case "$act" in
+        list|ls)
+            _compute_call GET /cli/compute/shared "" tcp
+            [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin)
+if not v.get("offersIn"): print("offers are off on this server (k2 compute share settings --offers-in on)")
+offers=v.get("offers") or []; shared=v.get("shared") or []
+if not offers and not shared: print("no offers and no shared nodes")
+for o in offers:
+    c=o.get("card") or {}
+    print("offer %s: %s" % (o["id"], c.get("title","")))
+    for line in (c.get("body") or "").split("\n"): print("  " + line)
+    print("  k2 compute shared accept %s [--workspaces this|all|none]  ·  k2 compute shared decline %s" % (o["id"], o["id"]))
+for s in shared:
+    print("shared: %s from %s (%s)" % (s["node"]["name"], s["ownerHost"], s["state"]))'
+            ;;
+        accept)
+            local offer="" wss="" ws=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --workspaces) _need_value "$@"; wss="${2:-}"; shift 2 ;;
+                    --workspace) _need_value "$@"; ws="${2:-}"; shift 2 ;;
+                    --json) shift ;;
+                    -*) echo "usage: k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]" >&2; exit 2 ;;
+                    *) offer="$1"; shift ;;
+                esac
+            done
+            [ -n "$offer" ] || { echo "usage: k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]" >&2; exit 2; }
+            _compute_call POST /cli/compute/shared/accept "$(_compute_json K2_CJ_offer="$offer" K2_CJ_workspaces="$wss" K2_CJ_workspace="$ws")" tcp
+            [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("note",""))'
+            ;;
+        decline)
+            [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] || { echo "usage: k2 compute shared decline <offer>" >&2; exit 2; }
+            _compute_call POST /cli/compute/shared/decline "$(_compute_json K2_CJ_offer="$1")" tcp
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print("declined offer %s" % json.load(sys.stdin)["offer"])'
+            ;;
+        leave)
+            [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] || { echo "usage: k2 compute shared leave <node>" >&2; exit 2; }
+            _compute_call POST /cli/compute/shared/leave "$(_compute_json K2_CJ_node="$1")" tcp
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin)
+print("left %s%s" % (v["node"], "" if v.get("ownerTold") else " (its owner is told when it answers)"))'
+            ;;
+        *) echo "usage: k2 compute shared [list|accept|decline|leave …] (k2 study compute-shared)" >&2; exit 2 ;;
+    esac
+}
+
+_compute_share_onoff() {
+    case "$1" in on) echo 1 ;; off) echo 0 ;; *) echo "$2" >&2; exit 2 ;; esac
+}
+
+# k2 compute share settings [--by-assign on|off] [--offers-in on|off]
+#   [--seat-requests on|off]: the share switches (a person only).
+cmd_compute_share() {
+    local usage="usage: k2 compute share settings [--by-assign on|off] [--offers-in on|off] [--seat-requests on|off] [--json]"
+    [ "${1:-}" = "settings" ] || { echo "$usage" >&2; exit 2; }
+    shift
+    local by="" offers="" seats="" as_json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --by-assign) _need_value "$@"; by="$(_compute_share_onoff "${2:-}" "$usage")" || exit 2; shift 2 ;;
+            --offers-in) _need_value "$@"; offers="$(_compute_share_onoff "${2:-}" "$usage")" || exit 2; shift 2 ;;
+            --seat-requests) _need_value "$@"; seats="$(_compute_share_onoff "${2:-}" "$usage")" || exit 2; shift 2 ;;
+            --json) as_json=1; shift ;;
+            *) echo "$usage" >&2; exit 2 ;;
+        esac
+    done
+    if [ -z "$by$offers$seats" ]; then
+        _compute_call GET /cli/compute/share/settings "" tcp
+    else
+        _compute_call POST /cli/compute/share/settings/set "$(_compute_json K2_CJ_byAssign_b="$by" K2_CJ_offersIn_b="$offers" K2_CJ_seatRequestsIn_b="$seats")" tcp
+    fi
+    [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
+    printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v=json.load(sys.stdin); o=lambda b: "on" if b else "off"
+print("share by offering: %s · offers to this server: %s · seat requests from other servers: %s" % (o(v["byAssign"]), o(v["offersIn"]), o(v["seatRequestsIn"])))'
+}
 cmd_compute_grant() {
     local node="" workspace="" maxt="" maxd="" maxp="" maxq="" allow_ci="" maxsub="" allow_gpu="" allow_userns="" allow_naf=""
     while [ $# -gt 0 ]; do
@@ -40977,6 +41191,10 @@ else: print(v.get("state", "ok"))'
             ;;
         receipt|provenance|verify) cmd_compute_provenance "$sub" "$@" ;;
         node) cmd_compute_node "$@" ;;
+        # Share by offering (0.46.20): offers made to this server, and the
+        # share switches.
+        shared) cmd_compute_shared "$@" ;;
+        share) cmd_compute_share "$@" ;;
         grant) cmd_compute_grant "$@" ;;
         revoke)
             local node="" workspace=""
@@ -63538,7 +63756,7 @@ cmd_schema() {
     },
     {
       "name": "compute",
-      "usage": "k2 compute <nodes|status|info|run|test|prewarm|jobs|get|fetch|wait|attach|logs|rightsize|stats|cancel|retry|events|cache|queue|retier|move|allow-nodes|git-access|receipt|provenance|verify|node|grant|revoke|grants|access|operate|manage|usage|preview|placement|prune|pin|unpin|retention|roster|lanes|seats|trust|owners|local> [...]",
+      "usage": "k2 compute <nodes|status|info|run|test|prewarm|jobs|get|fetch|wait|attach|logs|rightsize|stats|cancel|retry|events|cache|queue|retier|move|allow-nodes|git-access|receipt|provenance|verify|node|shared|share|grant|revoke|grants|access|operate|manage|usage|preview|placement|prune|pin|unpin|retention|roster|lanes|seats|trust|owners|local> [...]",
       "description": "Run commands on your own machines (compute nodes). Exit codes: 0 to 255 the command's own exit (attached runs), 2 bad usage, 3 infra with a JSON code on stderr (node_offline, not_granted, compute_off, queue_full, owner_only, job_started), 130 you detached with Ctrl-C (the job keeps running). Read k2 study compute first.",
       "args": [{"name": "verb", "required": true}],
       "flags": []
@@ -64227,6 +64445,67 @@ cmd_schema() {
         {"name": "--caches", "arg": "move|wipe", "description": "Caches move with their server, or are wiped."},
         {"name": "--now", "arg": null, "description": "Stop running jobs instead of draining."},
         {"name": "--reason", "arg": "TEXT", "description": "Why."}
+      ]
+    },
+    {
+      "name": "compute node servers max",
+      "usage": "k2 compute node servers <node> max <1-8|none>",
+      "description": "Cap the servers the node takes, yours included. No cap by default (up to 8). Lowering applies at once; raising or none waits for the owner's approval.",
+      "args": [{"name": "node", "required": true}, {"name": "max", "required": true}],
+      "flags": []
+    },
+    {
+      "name": "compute node share",
+      "usage": "k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none] [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority] [--reason TEXT]",
+      "description": "Offer a node to a paired server. Held for the owner's approval (Touch ID or vault password), which signs the offer; that server accepts or declines on a card. No code and no SAS; works at remote admin policy. k2 compute node share withdraw <offer> takes it back before it's accepted.",
+      "args": [{"name": "node", "required": true}],
+      "flags": [
+        {"name": "--with", "arg": "host", "description": "The paired server to offer it to."},
+        {"name": "--own", "arg": null, "description": "It is one of your own servers (default: someone else's)."},
+        {"name": "--for", "arg": "7d|30d|none", "description": "How long the share lasts (default 7 days; your own: no end date)."},
+        {"name": "--jobs", "arg": "N", "description": "Jobs at once (default 1)."},
+        {"name": "--cpus", "arg": "N", "description": "CPUs per job."},
+        {"name": "--mem", "arg": "8G", "description": "Memory per job."},
+        {"name": "--disk", "arg": "40G", "description": "Disk for its folders."},
+        {"name": "--network", "arg": "on|no-lan|none", "description": "Network (default: internet, not your local network)."},
+        {"name": "--cpu-hours", "arg": "N", "description": "CPU-hours a day (soft)."},
+        {"name": "--max-time", "arg": "2h", "description": "Longest job."},
+        {"name": "--gate", "arg": null, "description": "Its CI counts here."},
+        {"name": "--exclusive", "arg": null, "description": "It may run exclusive jobs."},
+        {"name": "--priority", "arg": null, "description": "Its Priority counts here."},
+        {"name": "--reason", "arg": "TEXT", "description": "Why."}
+      ]
+    },
+    {
+      "name": "compute node shares",
+      "usage": "k2 compute node shares [<node>] [--json]",
+      "description": "This server's offers of its nodes and their state.",
+      "args": [{"name": "node", "required": false}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute shared",
+      "usage": "k2 compute shared [accept <offer> [--workspaces this|all|none] [--workspace WS]|decline <offer>|leave <node>] [--json]",
+      "description": "Nodes other servers offered or shared with this server. The owner, an Admin, or an agent with Allow managing compute nodes (its own workspace only) accepts, declines or leaves.",
+      "args": [],
+      "flags": [
+        {"name": "--workspaces", "arg": "this|all|none", "description": "Who may use it: this workspace, every workspace that uses compute (a person only), or decide later."},
+        {"name": "--workspace", "arg": "WS", "description": "The workspace for this, outside a workspace."},
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute share settings",
+      "usage": "k2 compute share settings [--by-assign on|off] [--offers-in on|off] [--seat-requests on|off] [--json]",
+      "description": "The switches for sharing by offer: the feature (the owner), offers to this server (the owner or an Admin), seat requests from other servers (the owner).",
+      "args": [],
+      "flags": [
+        {"name": "--by-assign", "arg": "on|off", "description": "Share machines by offering them (Beta)."},
+        {"name": "--offers-in", "arg": "on|off", "description": "Let other servers offer you machines."},
+        {"name": "--seat-requests", "arg": "on|off", "description": "Take CI seat requests from other servers."},
+        {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },
     {
@@ -79248,7 +79527,10 @@ CODES (exit 3 with a JSON code)
   server_too_old         a 0.46.2 server can't join: update it
   tenant_needs_job_wall  the node needs its job wall before a second server
   team_needs_tenant_wall other people's servers need the tenant wall
-                         (Linux nodes; Macs in 0.46.4)
+                         (Linux nodes; Macs once their per-server users
+                         are set up)
+  max_servers_reached    the node already serves its owner's cap (no cap
+                         by default since 0.46.20: up to 8, the owner too)
 
 SYSTEM PACKAGES ON A SHARED NODE (0.46.9)
   What you may install: the node's owner sets a package policy for each
@@ -79345,9 +79627,9 @@ WHAT THE WALL DOES NOT STOP (say so before you share)
   lane of theirs that allows secrets, after a person here consented
   (k2 compute owners consent <owner> on: their root can read them), to a
   Linux node behind the job wall, in a job with its own uid or
-  --exclusive. Without that consent: secret_owner_not_trusted. On a Mac in
-  0.46.3 every server's jobs run as one user: share Macs only with your
-  own servers.
+  --exclusive. Without that consent: secret_owner_not_trusted. On a Mac
+  without per-server users, every server's jobs run as one user: share
+  Macs only with your own servers.
 
 FOR THE NODE'S OWNER
   k2 compute node servers <node>                 list (slot, state, share)
@@ -79363,9 +79645,14 @@ FOR THE NODE'S OWNER
   health check covers the owner's jobs; other servers' jobs are picked up
   right after. Linux nodes without the job wall wait for running jobs: from
   0.46.13 as long as their own time limits (older nodes: ≤ 30 min).
-  An add from K2 needs the node's remote-admin level `full`; on a node set
-  to `policy`, add servers at the machine: sudo k2-node servers add …
+  An add with a code from K2 needs the node's remote-admin level `full`;
+  on a node set to `policy`, share it by offering it (below), or add
+  servers at the machine: sudo k2-node servers add …
   servers add --for none: a share with no end date.
+  k2 compute node servers <node> max <1-8|none>   cap the servers the node
+                                 takes, yours included. No cap by default
+                                 (0.46.20; up to 8). Lowering applies at
+                                 once; raising or none waits for you.
   Package requests from other servers come to you as cards (or k2 compute
   node packages requests / approve|deny outside K2). What each server may
   install without asking:
@@ -79377,6 +79664,45 @@ FOR THE NODE'S OWNER
   replaces that server's profile list. Only two profiles, for example:
     k2 compute node packages policy linux-1 globex.k2.dev level=profiles profiles=build-base,tauri-linux
   Narrowing applies at once; widening waits for your approval.
+
+SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
+  The node's owner offers a node to a server it is already paired with
+  (k2 fed pair-start; Settings → Network → Connected Servers). No codes,
+  no SAS, nobody at the machine. Both servers turn this on.
+  Owner:
+    k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none]
+        [--jobs N] [--cpus N] [--mem 8G] [--disk 40G]
+        [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h]
+        [--gate] [--exclusive] [--priority] [--reason TEXT]
+    Held for your approval (Touch ID / vault password): it signs the offer
+    with your node-admin approval key, naming this node, that server's
+    exact key, the share and an expiry. Then the other server says yes or
+    no on a card. An agent with operate or manage compute files it; only
+    you approve. Works at remote admin `policy`.
+    Someone else's server by default: 1 job at a time, 4 CPUs, 8 GB, 40 GB
+    disk, 7 days, internet but not your local network; its Priority and
+    CI don't jump your queue (--priority / --gate: yours to give).
+    k2 compute node shares [<node>] [--json]   your offers and their state
+    k2 compute node share withdraw <offer>     before it's accepted
+  The server that gets the offer:
+    k2 compute shared [--json]                offers to this server, and
+                                              nodes shared with it
+    k2 compute shared accept <offer> [--workspaces this|all|none]
+    k2 compute shared decline <offer>
+    k2 compute shared leave <node>
+    The owner, an Admin, or an agent with "Allow managing compute nodes"
+    (its own workspace only; all is a person's: needs_person) decides.
+    k2 compute share settings --offers-in off   nobody here is asked
+  Other servers can't ask you for a node: your server takes only answers
+  to offers you sent. Seat requests from other servers are off while this
+  is on (k2 compute share settings --seat-requests on to take them).
+  Nothing secret travels in an offer. Limits, pause, resume, revoke and
+  end dates work as above, and the other server is told. The join-code
+  way (servers add) stays for servers and nodes on an older K2.
+  Codes: not_paired, peer_too_old (that server needs 0.46.20), share_off,
+  offers_off, too_many_offers (5 open per server), no_open_offer,
+  key_changed (that server's key changed: share again), needs_person,
+  remote_admin_off (the node is at `off`), node_too_old (update k2-node).
 
 CHANGING THE NODE'S OWNER (0.46.4)
   k2 compute node servers <node> owner <server> [--old keep|revoke]

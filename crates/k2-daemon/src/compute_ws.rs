@@ -484,15 +484,10 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
                 return refuse(&mut ws, r.code(), &r.message()).await;
             }
         }
-    } else if let Some((row, name)) = crate::compute_share::share_enrol(&binding, &node_fp) {
-        // Share by assign (prd-compute-share-by-assign-v1 §5.10): a node
-        // enrolling with the one code minted for an offer this server
-        // accepted, whose key is the offered node's. Confirmed below, no SAS.
-        share_enrol = Some(row.clone());
-        (
-            compute::enroll::CodeEntry { binding: binding.clone(), name, minted_by: format!("share:{}", row.id), expires_at: compute::now() + 600 },
-            "code",
-        )
+    } else if let Some((row, entry)) = crate::compute_share::share_enrol(&binding, &node_fp) {
+        // Share by offer (§5.10): the offered node key with its offer's code; no SAS.
+        share_enrol = Some(row);
+        (entry, "code")
     } else if let Some((seat, name)) = k2_core::compute::ci_enabled().then(|| crate::compute_trust::seat_enrol(&binding, &node_fp)).flatten() {
         // (Seat codes only while CI on compute is on: 0.46.10 ships it
         // dark, and then a code is today's enroll code or nothing.)
@@ -620,8 +615,6 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
             let _ = tokio::task::spawn_blocking(move || crate::compute_trust::seat_enrolled(&id, &seat)).await;
             "active"
         }
-        // The offer is the trust anchor (the owner's federation-signed
-        // offer named this node key): confirmed, no SAS.
         (None, Some(row)) => {
             let (id, row) = (node_id.clone(), row.clone());
             let _ = tokio::task::spawn_blocking(move || crate::compute_share::share_enrolled(&id, &row)).await;

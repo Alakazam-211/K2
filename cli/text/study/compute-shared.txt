@@ -79,7 +79,10 @@ CODES (exit 3 with a JSON code)
   server_too_old         a 0.46.2 server can't join: update it
   tenant_needs_job_wall  the node needs its job wall before a second server
   team_needs_tenant_wall other people's servers need the tenant wall
-                         (Linux nodes; Macs in 0.46.4)
+                         (Linux nodes; Macs once their per-server users
+                         are set up)
+  max_servers_reached    the node already serves its owner's cap (no cap
+                         by default since 0.46.20: up to 8, the owner too)
 
 SYSTEM PACKAGES ON A SHARED NODE (0.46.9)
   What you may install: the node's owner sets a package policy for each
@@ -176,9 +179,9 @@ WHAT THE WALL DOES NOT STOP (say so before you share)
   lane of theirs that allows secrets, after a person here consented
   (k2 compute owners consent <owner> on: their root can read them), to a
   Linux node behind the job wall, in a job with its own uid or
-  --exclusive. Without that consent: secret_owner_not_trusted. On a Mac in
-  0.46.3 every server's jobs run as one user: share Macs only with your
-  own servers.
+  --exclusive. Without that consent: secret_owner_not_trusted. On a Mac
+  without per-server users, every server's jobs run as one user: share
+  Macs only with your own servers.
 
 FOR THE NODE'S OWNER
   k2 compute node servers <node>                 list (slot, state, share)
@@ -194,9 +197,14 @@ FOR THE NODE'S OWNER
   health check covers the owner's jobs; other servers' jobs are picked up
   right after. Linux nodes without the job wall wait for running jobs: from
   0.46.13 as long as their own time limits (older nodes: ≤ 30 min).
-  An add from K2 needs the node's remote-admin level `full`; on a node set
-  to `policy`, add servers at the machine: sudo k2-node servers add …
+  An add with a code from K2 needs the node's remote-admin level `full`;
+  on a node set to `policy`, share it by offering it (below), or add
+  servers at the machine: sudo k2-node servers add …
   servers add --for none: a share with no end date.
+  k2 compute node servers <node> max <1-8|none>   cap the servers the node
+                                 takes, yours included. No cap by default
+                                 (0.46.20; up to 8). Lowering applies at
+                                 once; raising or none waits for you.
   Package requests from other servers come to you as cards (or k2 compute
   node packages requests / approve|deny outside K2). What each server may
   install without asking:
@@ -208,6 +216,45 @@ FOR THE NODE'S OWNER
   replaces that server's profile list. Only two profiles, for example:
     k2 compute node packages policy linux-1 globex.k2.dev level=profiles profiles=build-base,tauri-linux
   Narrowing applies at once; widening waits for your approval.
+
+SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
+  The node's owner offers a node to a server it is already paired with
+  (k2 fed pair-start; Settings → Network → Connected Servers). No codes,
+  no SAS, nobody at the machine. Both servers turn this on.
+  Owner:
+    k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none]
+        [--jobs N] [--cpus N] [--mem 8G] [--disk 40G]
+        [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h]
+        [--gate] [--exclusive] [--priority] [--reason TEXT]
+    Held for your approval (Touch ID / vault password): it signs the offer
+    with your node-admin approval key, naming this node, that server's
+    exact key, the share and an expiry. Then the other server says yes or
+    no on a card. An agent with operate or manage compute files it; only
+    you approve. Works at remote admin `policy`.
+    Someone else's server by default: 1 job at a time, 4 CPUs, 8 GB, 40 GB
+    disk, 7 days, internet but not your local network; its Priority and
+    CI don't jump your queue (--priority / --gate: yours to give).
+    k2 compute node shares [<node>] [--json]   your offers and their state
+    k2 compute node share withdraw <offer>     before it's accepted
+  The server that gets the offer:
+    k2 compute shared [--json]                offers to this server, and
+                                              nodes shared with it
+    k2 compute shared accept <offer> [--workspaces this|all|none]
+    k2 compute shared decline <offer>
+    k2 compute shared leave <node>
+    The owner, an Admin, or an agent with "Allow managing compute nodes"
+    (its own workspace only; all is a person's: needs_person) decides.
+    k2 compute share settings --offers-in off   nobody here is asked
+  Other servers can't ask you for a node: your server takes only answers
+  to offers you sent. Seat requests from other servers are off while this
+  is on (k2 compute share settings --seat-requests on to take them).
+  Nothing secret travels in an offer. Limits, pause, resume, revoke and
+  end dates work as above, and the other server is told. The join-code
+  way (servers add) stays for servers and nodes on an older K2.
+  Codes: not_paired, peer_too_old (that server needs 0.46.20), share_off,
+  offers_off, too_many_offers (5 open per server), no_open_offer,
+  key_changed (that server's key changed: share again), needs_person,
+  remote_admin_off (the node is at `off`), node_too_old (update k2-node).
 
 CHANGING THE NODE'S OWNER (0.46.4)
   k2 compute node servers <node> owner <server> [--old keep|revoke]

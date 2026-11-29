@@ -285,11 +285,11 @@ pub(crate) fn node_shareable(node: &store::NodeRow, trust: Trust) -> R<()> {
         return Err(no(
             admin::codes::REMOTE_ADMIN_OFF,
             409,
-            "Sharing needs this machine to allow K2 to manage it (remote admin 'policy' or 'full'). Change it at the machine.",
+            format!("Sharing needs this machine to allow {} to manage it (remote admin 'policy' or 'full'). Change it at the machine.", k2_core::brand::PRODUCT_NAME),
         ));
     }
     if !has(pa::FEATURE_SERVERS_ASSIGN) {
-        return Err(no(pshare::codes::NODE_TOO_OLD, 409, format!("Update this machine's K2 node first: {CLI_NAME} compute node update {}", node.name)));
+        return Err(no(pshare::codes::NODE_TOO_OLD, 409, format!("Update this machine's {} node first: {CLI_NAME} compute node update {}", k2_core::brand::PRODUCT_NAME, node.name)));
     }
     // The wall between servers: the node's own feature, never the OS name
     // (§10). A Mac doesn't offer it until its per-server users exist.
@@ -316,7 +316,7 @@ fn share_file(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let node = node_or_404(s(&v, "node"))?;
     let host_in = s(&v, "with").map(|h| h.trim().trim_end_matches('/').trim_start_matches("https://").to_ascii_lowercase()).unwrap_or_default();
     if host_in.is_empty() {
-        return Err(no(admin::codes::BAD_ARGS, 400, "--with is the server to share with (luzz.k2.dev)"));
+        return Err(no(admin::codes::BAD_ARGS, 400, "--with is the paired server to share with (its host)"));
     }
     let trust = if v.get("own").and_then(Value::as_bool) == Some(true) { Trust::Own } else { Trust::Team };
     node_shareable(&node, trust)?;
@@ -490,7 +490,7 @@ fn servers_max(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let node = node_or_404(s(&v, "node"))?;
     crate::compute_admin::servers_ready_pub(&node)?;
     if !crate::compute_admin::node_features(&node.id).iter().any(|f| f == pa::FEATURE_SERVERS_ASSIGN) {
-        return Err(no(pshare::codes::NODE_TOO_OLD, 409, format!("Update this machine's K2 node first: {CLI_NAME} compute node update {}", node.name)));
+        return Err(no(pshare::codes::NODE_TOO_OLD, 409, format!("Update this machine's {} node first: {CLI_NAME} compute node update {}", k2_core::brand::PRODUCT_NAME, node.name)));
     }
     let max = match v.get("max") {
         None | Some(Value::Null) => None,
@@ -1370,7 +1370,7 @@ fn shared_leave(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
         sa::inbox_list(&conn).into_iter().find(|r| r.state == "joined" && r.node_id.as_deref() == Some(node.id.as_str()))
     }
     .ok_or_else(|| no(scodes::OFFER_NOT_FOUND, 404, format!("{} wasn't shared with this server by offer", node.name)))?;
-    crate::compute_routes::remove_now_pub(&by, &node)?;
+    crate::compute_routes::remove_now(&by, &node)?;
     let notice = json!({"nodeFp": row.node_fp});
     let delivered = fed_send(&row.owner_peer_fp, KIND_LEAVE, notice.clone()).is_ok();
     {
@@ -1386,9 +1386,9 @@ fn shared_leave(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 }
 
 /// A node enrolling with the code of an accepted offer (`compute_ws`): the
-/// offer and the name it gets here, when the binding is that offer's live
-/// code AND the node's key is the offered one (§5.10).
-pub fn share_enrol(binding: &str, node_fp: &str) -> Option<(InboxRow, String)> {
+/// offer and its enrol entry (the name it gets here), when the binding is
+/// that offer's live code AND the node's key is the offered one (§5.10).
+pub fn share_enrol(binding: &str, node_fp: &str) -> Option<(InboxRow, compute::enroll::CodeEntry)> {
     let db = k2_core::db::shared();
     let conn = db.lock();
     if !sa::by_assign_on(&conn) {
@@ -1396,7 +1396,8 @@ pub fn share_enrol(binding: &str, node_fp: &str) -> Option<(InboxRow, String)> {
     }
     let row = sa::inbox_by_code(&conn, binding, node_fp, now())?;
     let name = sa::local_name(&conn, &row.node.name, &row.owner_host);
-    Some((row, name))
+    let entry = compute::enroll::CodeEntry { binding: binding.to_string(), name, minted_by: format!("share:{}", row.id), expires_at: now() + 600 };
+    Some((row, entry))
 }
 
 /// After a shared node's pending row exists: confirm it (the offer is the

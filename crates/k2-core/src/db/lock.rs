@@ -106,6 +106,9 @@ impl DbLock {
         t0: Option<Instant>,
     ) -> DbGuard<'a> {
         let prev = self.depth.fetch_add(1, Ordering::Relaxed);
+        if prev == 0 {
+            note_hold(site);
+        }
         let outer = match t0 {
             Some(t0) if prev == 0 => {
                 let acquired = Instant::now();
@@ -171,6 +174,45 @@ pub fn wait_stats() -> WaitStats {
         waits: WAITS.load(Ordering::Relaxed),
         logged: WAITS_LOGGED.load(Ordering::Relaxed),
         waited: Duration::from_micros(WAITED_MICROS.load(Ordering::Relaxed)),
+    }
+}
+
+/// Counts one outermost hold at `site` (test builds only; see [`holds`]).
+#[cfg(any(test, feature = "test-util"))]
+fn note_hold(site: &'static Location<'static>) {
+    holds::note(site);
+}
+
+#[cfg(not(any(test, feature = "test-util")))]
+#[inline(always)]
+fn note_hold(_site: &'static Location<'static>) {}
+
+/// Test-only: how many outermost holds each call site took, process-wide
+/// (every [`DbLock`]), whether or not the lock log is on. A nested hold on
+/// the same thread is the outer one and is not counted again. Counted while
+/// the lock is held, so the count itself never contends.
+#[cfg(any(test, feature = "test-util"))]
+pub mod holds {
+    use parking_lot::Mutex;
+    use std::collections::HashMap;
+    use std::panic::Location;
+
+    /// (file, line) of the `.lock()` call -> outermost holds there.
+    static BY_SITE: Mutex<Option<HashMap<(&'static str, u32), u64>>> = Mutex::new(None);
+
+    pub(super) fn note(site: &'static Location<'static>) {
+        *BY_SITE.lock().get_or_insert_with(HashMap::new).entry((site.file(), site.line())).or_insert(0) += 1;
+    }
+
+    /// Every call site's holds so far, by `(file, line)`. Diff two of
+    /// these to count the holds a stretch of a test took.
+    pub fn by_site() -> HashMap<(&'static str, u32), u64> {
+        (*BY_SITE.lock()).clone().unwrap_or_default()
+    }
+
+    /// The holds taken so far at `file:line` (0 when it never took the lock).
+    pub fn at(file: &str, line: u32) -> u64 {
+        (*BY_SITE.lock()).iter().flatten().filter(|((f, l), _)| *f == file && *l == line).map(|(_, n)| *n).sum()
     }
 }
 
@@ -376,6 +418,23 @@ mod tests {
             ["0 (OFF)", "1 (NORMAL)", "2 (FULL)", "3 (EXTRA)"].contains(&level),
             "a known level: {line}"
         );
+    }
+
+    #[test]
+    fn an_outermost_hold_counts_once_at_its_site_and_a_nested_one_not_at_all() {
+        // Only this test reaches these lines, once per process.
+        let db = mem();
+        let outer_line = line!() + 1;
+        let outer = db.lock();
+        let nested_line = line!() + 1;
+        let nested = db.lock();
+        drop(nested);
+        drop(outer);
+        let again_line = line!() + 1;
+        drop(db.lock());
+        assert_eq!(holds::at(file!(), outer_line), 1, "the outer hold counts once");
+        assert_eq!(holds::at(file!(), nested_line), 0, "a nested hold is the outer hold");
+        assert_eq!(holds::at(file!(), again_line), 1, "a later hold counts on its own line");
     }
 
     #[test]

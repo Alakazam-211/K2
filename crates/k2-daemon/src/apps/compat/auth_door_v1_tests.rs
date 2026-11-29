@@ -173,11 +173,15 @@ fn get_update_and_sign_out_follow_the_session() {
     let pk = publishable_key(&f.svc);
     let pc = ctx(&f, public(), |_| {});
     let lc = ctx(&f, Ingress::Link, |_| {});
-    let cookie = format!("{SESSION_COOKIE}={}", f.web);
+    // Ann has a password of her own (setting it ends her other sessions, so
+    // the web session is made after it).
+    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
+    let web = skin::create_app_session_token(&ann(&f), &f.svc).unwrap().raw;
+    let cookie = format!("{SESSION_COOKIE}={web}");
     // getUser: the cookie on the public host; a web pass as bearer only on the link.
     let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Cookie", &cookie)], Value::Null), &pc);
     assert_eq!((a.status, body(&a)["id"].as_str()), (200, Some(f.ann_id.as_str())));
-    let web_bearer = format!("Bearer {}", f.web);
+    let web_bearer = format!("Bearer {web}");
     let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], Value::Null), &pc);
     assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("web_pass_as_bearer")));
     let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], Value::Null), &lc);
@@ -187,7 +191,6 @@ fn get_update_and_sign_out_follow_the_session() {
     // updateUser: the person's own password, and their own user_metadata.
     // A new password needs the current one (holding the session is not
     // enough); nothing is written until it is right.
-    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
     let put = |b: Value| route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], b), &lc);
     let a = put(json!({"password": "brand new pw", "data": {"tried": true}}));
     assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("reauthentication_needed")), "{}", body(&a));
@@ -198,7 +201,7 @@ fn get_update_and_sign_out_follow_the_session() {
     let a = put(json!({"password": "brand new pw", "current_password": "correct horse 1"}));
     assert_eq!(a.status, 200, "{}", body(&a));
     assert!(skin::verify_principal_password(&ann(&f), "brand new pw"));
-    assert!(skin::resolve_skin_token(&f.web).is_some(), "the session that changed it stays");
+    assert!(skin::resolve_skin_token(&web).is_some(), "the session that changed it stays");
     // Wrong answers are counted per person (one so far): past the limit,
     // even the right one waits.
     for _ in 1..skin::guard::CURRENT_PASSWORD_LIMIT {
@@ -232,7 +235,7 @@ fn get_update_and_sign_out_follow_the_session() {
     let a = route(&req("POST", "/auth/v1/logout?scope=local", &[("apikey", &pk), ("Cookie", &cookie)], Value::Null), &pc);
     assert_eq!(a.status, 204);
     assert!(header(&a, "Set-Cookie").unwrap().contains("Max-Age=0"));
-    assert!(skin::resolve_skin_token(&f.web).is_none(), "signed out");
+    assert!(skin::resolve_skin_token(&web).is_none(), "signed out");
 }
 
 #[test]

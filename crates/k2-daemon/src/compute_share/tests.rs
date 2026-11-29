@@ -42,6 +42,7 @@ struct Two {
     partner_peer: FederationPeer,
     owner_fp: String,
     partner_fp: String,
+    // The later guard drops first, so the thread's DB slot is restored in order.
     _g: (k2_core::db::TestDbGuard, k2_core::db::TestDbGuard),
 }
 
@@ -92,7 +93,7 @@ fn two() -> Two {
             k2_core::compute::admin::set_setting(&c, sa::SETTING_BY_ASSIGN, Some("on"), "test", 1).unwrap();
         });
     }
-    Two { odb, pdb, owner_peer, partner_peer, owner_fp, partner_fp, _g: (og, pg) }
+    Two { odb, pdb, owner_peer, partner_peer, owner_fp, partner_fp, _g: (pg, og) }
 }
 
 impl Two {

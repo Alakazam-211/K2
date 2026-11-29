@@ -1437,7 +1437,8 @@ export function RemoteAdminToggles({
       >
         <div className={SETTING_ROW_LABEL}>Let {PRODUCT_NAME} keep this computer updated and healthy</div>
         <p className={SETTING_ROW_HINT}>
-          {PRODUCT_NAME} installs signed updates to its job runner, rolls back a bad one, and can pause jobs or lower limits. Raising a limit waits for you.
+          {PRODUCT_NAME} installs signed updates to its job runner, rolls back a bad one, and can pause jobs or lower limits, and share it with servers
+          you pick (each share is signed by you). Raising a limit waits for you.
         </p>
       </SettingSwitchRow>
       {keepUpdated ? (

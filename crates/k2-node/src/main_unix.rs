@@ -90,7 +90,9 @@ More than one K2 server (0.46.3; the machine owner, at this machine):
 
 Remote admin (prd-k2-node-admin-v1; root, at this machine):
   sudo k2-node admin level off|policy|full      raise or lower remote admin (raising: here, or the owner's
-                                                 own K2 on this machine, also over K2 Connect; never an agent)
+                                                 own K2 on this machine, also over K2 Connect; never an agent).
+                                                 policy: keep it updated and healthy, and share it with servers
+                                                 the owner picks (each share signed by the owner in person)
   sudo k2-node admin pin                         pin the enrolled controller's key for the executor
   sudo k2-node admin init [--level L] [--auto-update follow|off]   (installer)
   sudo k2-node admin audit [--tail N] [--json]   check + print the root audit chain

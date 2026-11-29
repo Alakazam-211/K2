@@ -449,7 +449,12 @@ fn compute_node_labels() {
             r#"{"nodes":["mini"],"note":"n"}"#,
             1,
         )),
-        raises(one("an answer that is a list", &["node", "labels"], "[1]", 1)),
+        raises(one(
+            "an answer that is a list",
+            &["node", "labels"],
+            "[1]",
+            1,
+        )),
         raises(one(
             "an answer that is no JSON",
             &["node", "labels"],

@@ -32,8 +32,8 @@ use super::super::writes::{body_of, dumps, object, print_body, str_value, Cp, Wo
 use crate::exit::Exit;
 use crate::families::{raised, Raise, Shown};
 use crate::out::json::Value;
-use k2_client::{brand::CLI_NAME, cli_name, product_name};
 use crate::transport::encode::quote;
+use k2_client::{brand::CLI_NAME, cli_name, product_name};
 use std::path::Path;
 
 /// `cli/src/compute-node.sh`.

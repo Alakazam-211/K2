@@ -44,6 +44,13 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### People
 - Creating or promoting an admin login from the owner token now needs the same check, as do turning a disabled admin or owner login back on, setting a login's password, letting a Member watch the screen (`k2 desktop grant`, from the owner token or a terminal tab) and linking a login to the owner. A linked login counts as the owner only while it is an Owner or Admin login.
 
+### Databases
+- An App's own functions can't change the database role during an App user's query: `SET ROLE`, `RESET ROLE` or `set_config('role', …)` there now fails with "cannot set parameter role within security-definer function". Deferred constraint triggers fire before the query's answer, and a cursor WITH HOLD is refused.
+- A database with a deferrable constraint trigger (`CREATE CONSTRAINT TRIGGER … DEFERRABLE`) can't use the App lane or run migrations in this release; each says which trigger. Deferrable foreign keys and unique constraints are fine.
+- An App user's query can't write to a table whose name starts with `pg_` or to `pg_catalog` and `information_schema` (for example `pg_settings`), and can't call tablefunc's `crosstab` or `connectby`, which run SQL given as text.
+- A migration file's top-level COMMIT, ROLLBACK or `DECLARE … WITH HOLD` is refused (an outer `BEGIN; … COMMIT;` is fine), and a file that doesn't parse as SQL is refused with the parser's message.
+- A query with the wrong number of values says so: "wrong number of parameters: the statement takes 2, 1 given".
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

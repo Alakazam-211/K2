@@ -615,6 +615,53 @@ pub struct Person {
     pub person_steps: bool,
 }
 
+/// The asker's words for this computer's prompt and the phone card while
+/// person steps are off: only what K2 knows.
+pub const FROM_THIS_COMPUTER: &str = "a request from this computer";
+
+/// The vault socket's routes that are steps only a person may take, and
+/// the confirm that leads to the steps behind a confirm (reveal, the key
+/// operations, rollback, systemd credentials): refused outright while
+/// person steps are off ([`Person::person_steps`]).
+pub fn person_step_route(path: &str) -> bool {
+    use crate::vault_routes as v;
+    use crate::vault_systemd_routes as sd;
+    use crate::vault_use_routes as u;
+    [
+        v::CONFIRM_START,
+        v::CONFIRM_FINISH,
+        v::CONFIRM_PASSWORD_SET,
+        v::REVEAL,
+        v::RECOVERY_SHOW_ONCE,
+        v::RECOVERY_CONFIRM,
+        v::RECOVERY_ROTATE,
+        v::KEK_ROTATE,
+        v::REKEY,
+        v::ROLLBACK,
+        v::RESTORE,
+        u::BACKUP,
+        u::BACKUP_RECIPIENT,
+        u::CARRY_EXPORT,
+        sd::SYSTEMD_CRED,
+        sd::SYSTEMD_CRED_REMOVE,
+    ]
+    .contains(&path)
+}
+
+/// The answer to a person step while person steps are off.
+pub fn no_person_steps_body() -> String {
+    serde_json::json!({ "error": { "code": "person_required", "hint": NO_PERSON_STEPS } }).to_string()
+}
+
+/// The terminal channel for a request from `person` with this request
+/// head: a person step is allowed, the kernel says the peer has a
+/// controlling terminal, and the CLI says its own stdin/stdout are one
+/// (`X-K2-Tty: 1`; output piped away never gets the recovery words).
+pub fn channel_for(person: &Person, head: &str) -> bool {
+    let says_tty = head.lines().any(|l| l.split_once(':').is_some_and(|(n, v)| n.trim().eq_ignore_ascii_case("x-k2-tty") && v.trim() == "1"));
+    person.person_steps && terminal_channel(person.ctty, says_tty)
+}
+
 /// Why a peer on the socket takes no person step ([`Person::person_steps`]).
 pub const NO_PERSON_STEPS: &str = "the daemon runs with no-new-privileges and agent identity is off, so the vault socket can't tell an agent from you";
 
@@ -658,7 +705,8 @@ pub fn request_peer(p: &Person, tty: bool) -> super::request_peer::Peer {
         },
         Err(_) => "@sid:unknown".to_string(),
     };
-    super::request_peer::Peer { bind, asker: Some(asker_words(true, tty, Vec::new())) }
+    let asker = if p.person_steps { asker_words(true, tty, Vec::new()) } else { FROM_THIS_COMPUTER.to_string() };
+    super::request_peer::Peer { bind, asker: Some(asker) }
 }
 /// Who asks, in words, from the peer check and its environment (the
 /// environment names an agent; only people reach the vault socket now).
@@ -839,15 +887,24 @@ async fn refuse_peer(s: &mut UnixStream, r: Refusal) {
     }
     write(s, REFUSED_STATUS, "application/json", REFUSED_BODY).await;
     let _ = s.shutdown().await;
-    let mut sink = [0u8; 4096];
-    let mut left = MAX_HEAD + MAX_BODY;
-    while left > 0 {
-        match tokio::time::timeout(std::time::Duration::from_secs(2), s.read(&mut sink)).await {
-            Ok(Ok(n)) if n > 0 => left = left.saturating_sub(n),
-            _ => break,
+    // At most this long in all, however the peer trickles.
+    let drain = async {
+        let mut sink = [0u8; 4096];
+        let mut left = MAX_HEAD + MAX_BODY;
+        while left > 0 {
+            match s.read(&mut sink).await {
+                Ok(n) if n > 0 => left = left.saturating_sub(n),
+                _ => break,
+            }
         }
-    }
+    };
+    let _ = tokio::time::timeout(REFUSAL_DRAIN, drain).await;
 }
+
+/// How long a refused peer's request is read and dropped, in all.
+pub const REFUSAL_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a served peer has to send its whole request.
+pub const REQUEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[cfg(unix)]
 async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync::Arc<Judge>>) {
@@ -863,7 +920,11 @@ async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync
             return;
         }
     };
-    let (head, body) = match read_request(&mut s).await {
+    let read = match tokio::time::timeout(REQUEST_DEADLINE, read_request(&mut s)).await {
+        Ok(r) => r,
+        Err(_) => Err("408 Request Timeout"),
+    };
+    let (head, body) = match read {
         Ok(x) => x,
         Err(st) => {
             write(&mut s, st, "application/json", r#"{"error":{"code":"bad_request"}}"#).await;
@@ -887,13 +948,13 @@ async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync
         write(&mut s, "405 Method Not Allowed", "application/json", r#"{"error":{"code":"post_required"}}"#).await;
         return;
     }
-    // The terminal channel: the kernel's controlling terminal, narrowed by
-    // the CLI's own word (output piped away never gets the recovery words).
-    let says_tty = head.lines().any(|l| {
-        l.split_once(':').is_some_and(|(n, v)| n.trim().eq_ignore_ascii_case("x-k2-tty") && v.trim() == "1")
-    });
-    // No person step while the daemon can't tell an agent from you.
-    let tty = person.person_steps && terminal_channel(person.ctty, says_tty);
+    // No person step while the daemon can't tell an agent from you: not the
+    // steps, and not the confirm that leads to them.
+    if !person.person_steps && person_step_route(&path) {
+        write(&mut s, "403 Forbidden", "application/json", &no_person_steps_body()).await;
+        return;
+    }
+    let tty = channel_for(&person, &head);
     let not_person = (!person.person_steps).then_some(NO_PERSON_STEPS);
     let channel = if tty { Channel::Tty } else { Channel::Plain };
     let caller = Ok(VaultCaller { actor: k2_vault::Actor::Owner, channel, session_id: None });

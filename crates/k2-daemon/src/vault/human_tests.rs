@@ -271,6 +271,10 @@ async fn ask_from_child(sock: &Path, req: Vec<u8>, no_new_privs: bool) -> String
                 if s < 0 || libc::connect(s, &addr as *const _ as *const libc::sockaddr, alen) != 0 {
                     libc::_exit(4);
                 }
+                // An answer within 5 s, or none (a request never sent waits
+                // on no one).
+                let tv = libc::timeval { tv_sec: 5, tv_usec: 0 };
+                libc::setsockopt(s, libc::SOL_SOCKET, libc::SO_RCVTIMEO, &tv as *const _ as *const libc::c_void, std::mem::size_of::<libc::timeval>() as libc::socklen_t);
                 let mut off = 0;
                 while off < req.len() {
                     let n = libc::write(s, req.as_ptr().add(off).cast(), req.len() - off);
@@ -415,4 +419,113 @@ async fn a_process_in_an_agent_cgroup_is_refused() {
 async fn a_process_inside_the_daemon_tree_is_not_a_person() {
     let (a, _b) = UnixStream::pair().expect("pair");
     assert_eq!(check_peer(&a), Err(Refusal::InsideK2));
+}
+
+/// The routes refused outright while person steps are off: the person
+/// steps, and the confirm that leads to reveal and the key operations.
+#[test]
+fn the_person_steps_are_listed_with_the_confirm() {
+    use crate::vault_routes as v;
+    for r in [v::CONFIRM_START, v::CONFIRM_FINISH, v::REVEAL, v::KEK_ROTATE, v::REKEY, v::ROLLBACK, v::RESTORE, v::RECOVERY_SHOW_ONCE, v::CONFIRM_PASSWORD_SET] {
+        assert!(person_step_route(r), "{r}");
+    }
+    for r in [crate::vault_use_routes::CARRY_EXPORT, crate::vault_use_routes::BACKUP, crate::vault_systemd_routes::SYSTEMD_CRED] {
+        assert!(person_step_route(r), "{r}");
+    }
+    for r in [v::STATUS, v::LIST, v::SHOW, v::SET, v::GRANT] {
+        assert!(!person_step_route(r), "{r}");
+    }
+    let b: serde_json::Value = serde_json::from_str(&no_person_steps_body()).expect("json");
+    assert_eq!(b["error"]["code"], "person_required");
+}
+
+/// The terminal channel at the call site: a person step allowed, the
+/// kernel's controlling terminal and the CLI's word, all three; the header
+/// alone never makes it.
+#[test]
+fn the_terminal_channel_at_the_call_site() {
+    let head = "POST /cli/vault/status HTTP/1.1\r\nHost: k2\r\nX-K2-Tty: 1";
+    let p = |ctty: bool, person_steps: bool| Person { pid: 1, ctty, person_steps };
+    assert!(channel_for(&p(true, true), head));
+    assert!(!channel_for(&p(false, true), head), "the header alone");
+    assert!(!channel_for(&p(true, false), head), "no person step");
+    assert!(!channel_for(&p(true, true), "POST / HTTP/1.1\r\nX-K2-Tty: 0"), "output piped away");
+    assert!(!channel_for(&p(true, true), "POST / HTTP/1.1"), "no word from the CLI");
+}
+
+/// While person steps are off, the prompt and the phone card say only
+/// what K2 knows.
+#[cfg(unix)]
+#[test]
+fn a_peer_without_person_steps_is_a_request_from_this_computer() {
+    let me = std::process::id();
+    let off = request_peer(&Person { pid: me, ctty: true, person_steps: false }, false);
+    assert_eq!(off.asker.as_deref(), Some(FROM_THIS_COMPUTER));
+    let on = request_peer(&Person { pid: me, ctty: true, person_steps: true }, true);
+    assert_eq!(on.asker.as_deref(), Some("a terminal on this computer"));
+}
+
+/// The red state (the daemon with no-new-privileges, agent identity off):
+/// the socket serves the status, and refuses the confirm and every person
+/// step outright, before the vault is asked.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_person_steps_the_confirm_and_the_person_steps_are_refused() {
+    let sock = live("r", Judge { daemon_no_new_privs: true, agents_rel: None, ..Judge::default() });
+    let raw = ask(&sock, request("GET", crate::vault_routes::STATUS, "")).await;
+    assert_eq!(status_of(&raw), "HTTP/1.1 200 OK", "{raw}");
+    for (path, body) in [
+        (crate::vault_routes::CONFIRM_START, r#"{"action":"reveal","secretId":"x"}"#),
+        (crate::vault_routes::CONFIRM_FINISH, r#"{"action":"reveal","secretId":"x","method":"vault-password","password":"p"}"#),
+        (crate::vault_routes::REVEAL, r#"{"name":"K","confirmToken":"t"}"#),
+        (crate::vault_routes::KEK_ROTATE, r#"{"confirmToken":"t"}"#),
+        (crate::vault_routes::REKEY, r#"{"confirmToken":"t"}"#),
+    ] {
+        let raw = ask(&sock, request("POST", path, body)).await;
+        assert_eq!(status_of(&raw), "HTTP/1.1 403 Forbidden", "{path}: {raw}");
+        let v: serde_json::Value = serde_json::from_str(body_of(&raw)).expect("json");
+        assert_eq!(v["error"]["code"], "person_required", "{path}: {raw}");
+    }
+    let _ = std::fs::remove_dir_all(sock.parent().unwrap());
+}
+
+/// A refused peer gets its answer before it sends anything: the socket
+/// never waits on its request.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_peer_is_answered_before_it_sends() {
+    let me = std::process::id();
+    let sock = live("e", Judge { k2_pids: vec![me], daemon_no_new_privs: daemon_no_new_privs(), ..Judge::default() });
+    let t = std::time::Instant::now();
+    let raw = ask_from_child(&sock, Vec::new(), false).await;
+    assert_refused(&raw, "nothing sent");
+    assert!(t.elapsed() < std::time::Duration::from_secs(4), "answered at once: {:?}", t.elapsed());
+    let _ = std::fs::remove_dir_all(sock.parent().unwrap());
+}
+
+/// A peer that has ended by the time it is judged is never taken for a
+/// person: its process can't be pinned, or isn't the one that connected.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_peer_that_has_ended_is_refused() {
+    use std::os::fd::AsRawFd;
+    let dir = k2_core::test_env::short_tmp(format!("k2vsx{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s.sock");
+    let l = std::os::unix::net::UnixListener::bind(&path).expect("bind");
+    let mut child = std::process::Command::new("python3")
+        .arg("-c")
+        .arg("import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])")
+        .arg(&path)
+        .spawn()
+        .expect("python3");
+    assert!(child.wait().expect("reap").success(), "the peer connected and ended");
+    let (s, _) = l.accept().expect("accept");
+    let at = accepted_now();
+    match peer_facts(s.as_raw_fd(), at) {
+        None => {}
+        Some(f) => assert!(!f.same_process, "an ended peer is not the same process: {f:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

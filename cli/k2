@@ -25754,8 +25754,11 @@ UNIX SOCKETS (fenced sessions)
   allowed: systemd's and D-Bus's buses (the session bus too), anything
   under /run/systemd or ~/.k2, container runtimes (podman, docker,
   containerd), tmux and screen servers, and X displays. An allowed
-  ssh-agent can sign in as you; layout status says so. The daemon's
-  K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+  ssh-agent can sign in as you, and a gpg-agent or keyring socket can sign
+  or hand over secrets as you; layout status says so for an ssh-agent. The
+  daemon's K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+  Restart fenced agents after this update: until they restart, they run as
+  before, and their socket connections are only recorded.
 
 THE VAULT SOCKET
   ~/.k2/vault.sock serves people only. It keeps out folder-fenced agents on
@@ -25928,8 +25931,12 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   agent. Never allowed: systemd's and D-Bus's buses (the session bus too),
   anything under /run/systemd or ~/.k2, container runtimes (podman, docker,
   containerd), tmux and screen servers, and X displays. An allowed
-  ssh-agent can sign in as you; layout status warns. Agents: you can't
-  write that file; ask your person.
+  ssh-agent can sign in as you, and a gpg-agent or keyring socket can sign
+  or hand over secrets as you; layout status warns for an ssh-agent.
+  Agents: you can't write that file; ask your person.
+
+  Restart fenced agents after this update: until they restart, they run as
+  before, and their socket connections are only recorded.
 
   Where the kernel can't run the block, layout status says plainly that
   Unix sockets aren't blocked on this box (red while any agent is fenced),
@@ -48713,8 +48720,8 @@ if sys.argv[6]:
 print(json.dumps(body))' \
                         "$carry_recipient" "$carry_target" "$own_box_move" \
                         "$(IFS=$'\x1f'; echo "${carry_ws[*]:-}")" "$(IFS=$'\x1f'; echo "${carry_server[*]:-}")" "$carry_target_ws")"
-                    # People only, at the computer: the vault socket and the
-                    # carry-export confirm, bound to the target vault.
+                    # People only: the vault socket and the carry-export
+                    # confirm, bound to the target vault.
                     _vault_person_guard
                     local ctok
                     ctok="$(_vault_confirm_token carry-export "$carry_target" "export to vault $carry_target")" || exit 3

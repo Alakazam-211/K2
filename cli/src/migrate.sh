@@ -1083,8 +1083,8 @@ if sys.argv[6]:
 print(json.dumps(body))' \
                         "$carry_recipient" "$carry_target" "$own_box_move" \
                         "$(IFS=$'\x1f'; echo "${carry_ws[*]:-}")" "$(IFS=$'\x1f'; echo "${carry_server[*]:-}")" "$carry_target_ws")"
-                    # People only, at the computer: the vault socket and the
-                    # carry-export confirm, bound to the target vault.
+                    # People only: the vault socket and the carry-export
+                    # confirm, bound to the target vault.
                     _vault_person_guard
                     local ctok
                     ctok="$(_vault_confirm_token carry-export "$carry_target" "export to vault $carry_target")" || exit 3

@@ -37,6 +37,7 @@ fn every_daemon_unit_writer_keeps_no_new_privileges_off() {
     const IMPLY: &[&str] = &[
         "SystemCallFilter",
         "SystemCallArchitectures",
+        "SystemCallLog",
         "RestrictAddressFamilies",
         "MemoryDenyWriteExecute",
         "RestrictNamespaces",

@@ -268,6 +268,20 @@ fn the_allow_list_takes_plain_paths_and_never_the_buses() {
         ("/home/u/.screen/123.pts-0.box", "tmux or screen"),
         ("/tmp/.X11-unix/X0", "X display"),
         ("/run/systemd/resolve/io.systemd.Resolve", "systemd"),
+        ("/var/run/systemd/private", "systemd"),
+        ("/var/snap/lxd/common/lxd/unix.socket", "container runtime"),
+        ("/var/lib/incus/unix.socket", "container runtime"),
+        ("/run/incus/unix.socket", "container runtime"),
+        ("/run/libvirt/libvirt-sock", "container runtime"),
+        ("/run/user/1000/libvirt/libvirt-sock", "container runtime"),
+        ("/run/user/1000/zellij/0.41.2/main", "multiplexer"),
+        ("/run/user/1000/at-spi/bus_0", "accessibility bus"),
+        ("/tmp/dbus-AbCdEf", "D-Bus"),
+        ("/tmp/kitty-1000", "remote control"),
+        ("/run/user/1000/wezterm/gui-sock-1234", "remote control"),
+        ("/run/user/1000/vscode-ipc-1234.sock", "remote control"),
+        ("/run/user/1000/emacs/server", "remote control"),
+        ("/run/user/1000/nvim.1234.0", "remote control"),
     ] {
         let w = never_allowed(p, home, 1000).unwrap_or_else(|| panic!("{p} must never be allowed"));
         assert!(w.contains(why), "{p}: {w}");

@@ -262,7 +262,7 @@ pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
     let under = |d: &str| p == d || p.starts_with(&format!("{d}/"));
     let name = p.rsplit('/').next().unwrap_or("");
     // Container runtimes: a container runs as you, outside the fence.
-    let runtime = ["podman", "docker", "containerd", "crio", "buildkit", "lxd"];
+    let runtime = ["podman", "docker", "containerd", "crio", "buildkit", "lxd", "incus", "libvirt"];
     let runtime_dir = |d: &str| runtime.iter().any(|r| under(&format!("{d}/{r}")));
     if runtime_dir(&run)
         || runtime_dir("/run")
@@ -270,6 +270,8 @@ pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
         || runtime_dir("/var/lib")
         || runtime.iter().any(|r| name.starts_with(r))
         || under("/run/containerd")
+        || under("/var/snap/lxd")
+        || under("/var/snap/incus")
     {
         return Some("a container runtime's socket starts programs as you, outside the fence".into());
     }
@@ -285,9 +287,31 @@ pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
     {
         return Some("a tmux or screen server types into your terminals".into());
     }
-    // X11: input to every window on the display.
-    if under("/tmp/.X11-unix") || p.contains("/.X11-unix/") {
-        return Some("an X display takes input for every window on it".into());
+    // zellij, like tmux and screen.
+    if under(&format!("{run}/zellij")) || p.starts_with("/tmp/zellij-") || p.contains("/zellij/") || name.starts_with("zellij") {
+        return Some("a terminal multiplexer types into your terminals".into());
+    }
+    // X11 and the accessibility bus: input to every window.
+    if under("/tmp/.X11-unix") || p.contains("/.X11-unix/") || under(&format!("{run}/at-spi")) || p.contains("/at-spi") {
+        return Some("an X display or the accessibility bus takes input for every window".into());
+    }
+    // A session bus outside /run/user.
+    if p.starts_with("/tmp/dbus-") || name.starts_with("dbus-") {
+        return Some("systemd's and D-Bus's sockets run commands outside the fence".into());
+    }
+    // Terminal and editor remote control: they run commands in your
+    // windows (kitty, wezterm, VS Code, emacs, neovim).
+    let lower = p.to_ascii_lowercase();
+    if lower.contains("kitty")
+        || lower.contains("wezterm")
+        || name.starts_with("vscode-")
+        || lower.contains("/vscode")
+        || under(&format!("{run}/emacs"))
+        || p.starts_with("/tmp/emacs")
+        || name.starts_with("nvim")
+        || lower.contains("/nvim")
+    {
+        return Some("a terminal's or editor's remote control runs commands in your windows".into());
     }
     None
 }

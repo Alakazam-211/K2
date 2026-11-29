@@ -1,8 +1,8 @@
 //! `k2 vault carry export|import` (`cli/src/migrate.sh`, `cmd_vault`):
 //! secrets sealed for another vault, written to a file only that vault
 //! can open, and that file read back on the new box. The export is a
-//! person's, at the computer: the vault socket and the `carry-export`
-//! confirm bound to the target vault; the import goes through
+//! person's: the vault socket and the `carry-export` confirm bound to the
+//! target vault (the vault password, Touch ID or the phone); the import goes through
 //! `_vault_call` (the agent's channel). The file holds only the sealed
 //! bytes.
 
@@ -110,8 +110,8 @@ fn export(ctx: &mut Ctx, o: &Opts) -> Result<Exit, Exit> {
     if !o.target_ws.is_empty() {
         body.push(kv("targetWorkspaceId", py::text(&o.target_ws)));
     }
-    // People only, at the computer: the vault socket and the carry-export
-    // confirm, bound to the target vault.
+    // People only: the vault socket and the carry-export confirm, bound to
+    // the target vault.
     ctx.person_guard()?;
     let label = format!("export to vault {}", o.target);
     let Some(tok) = crate::confirm::confirm_token(&mut ctx.confirm(), "carry-export", &o.target, &label) else {

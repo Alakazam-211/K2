@@ -49,8 +49,11 @@ UNIX SOCKETS (fenced sessions)
   allowed: systemd's and D-Bus's buses (the session bus too), anything
   under /run/systemd or ~/.k2, container runtimes (podman, docker,
   containerd), tmux and screen servers, and X displays. An allowed
-  ssh-agent can sign in as you; layout status says so. The daemon's
-  K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+  ssh-agent can sign in as you, and a gpg-agent or keyring socket can sign
+  or hand over secrets as you; layout status says so for an ssh-agent. The
+  daemon's K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+  Restart fenced agents after this update: until they restart, they run as
+  before, and their socket connections are only recorded.
 
 THE VAULT SOCKET
   ~/.k2/vault.sock serves people only. It keeps out folder-fenced agents on

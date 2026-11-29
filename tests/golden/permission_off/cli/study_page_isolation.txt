@@ -116,8 +116,12 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   agent. Never allowed: systemd's and D-Bus's buses (the session bus too),
   anything under /run/systemd or ~/.k2, container runtimes (podman, docker,
   containerd), tmux and screen servers, and X displays. An allowed
-  ssh-agent can sign in as you; layout status warns. Agents: you can't
-  write that file; ask your person.
+  ssh-agent can sign in as you, and a gpg-agent or keyring socket can sign
+  or hand over secrets as you; layout status warns for an ssh-agent.
+  Agents: you can't write that file; ask your person.
+
+  Restart fenced agents after this update: until they restart, they run as
+  before, and their socket connections are only recorded.
 
   Where the kernel can't run the block, layout status says plainly that
   Unix sockets aren't blocked on this box (red while any agent is fenced),

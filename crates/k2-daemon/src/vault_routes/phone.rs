@@ -329,7 +329,13 @@ pub(super) fn raise(vault: &LocalVault, c: &VaultCaller, action: &str, b: &Confi
         params.insert(k.into(), json!(v));
     }
     let asker = request_peer::asker().unwrap_or_else(|| "your terminal".into());
-    let why = format!("You ran this in your own terminal ({asker}). It waits for your answer here or on the computer.");
+    // Only what K2 knows: a peer it can't tell from you is "a request from
+    // this computer", never "your own terminal".
+    let why = if asker == crate::vault::human::FROM_THIS_COMPUTER {
+        "A request from this computer. It waits for your answer here or on the computer.".to_string()
+    } else {
+        format!("You ran this in your own terminal ({asker}). It waits for your answer here or on the computer.")
+    };
     let stamp = c.actor.stamp();
     match crate::permission::actions::vault_owner_confirm::present(&ws, params, why, expires_at) {
         Ok((request, card, addr)) => {

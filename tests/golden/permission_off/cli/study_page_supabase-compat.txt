@@ -55,10 +55,50 @@ PHONE APPS (third-party tokens)
   auth.email(), or switch to sub user once your policies are checked.
 
 SETTINGS AND WARNINGS (k2 app compat set <app> …)
-  anon on|off · service-key-public on|off · origins · schemas · max-rows ·
-  sub token|user · unknown-email refuse|authenticated. Turning a risky one
-  on answers with a warning, not a refusal (counts of what anon reaches,
-  tables without row security).
+  anon on|off · service-key-public on|off · session-bearer-public on|off ·
+  origins · schemas · max-rows · sub token|user ·
+  unknown-email refuse|authenticated · admin-password must-change|as-given.
+  Turning a risky one on answers with a warning, not a refusal (counts of
+  what anon reaches, tables without row security).
+
+ADMIN CALLS (auth.admin.*, the server key only)
+  createUser and updateUserById take user_metadata and app_metadata,
+  merged as Supabase does (a key sent as null is removed); app_metadata
+  keys starting k2_ are K2's. Metadata is the person's on every App, so it
+  changes only for someone who belongs to this App alone. A password the
+  key sets must be changed by the person before they sign in with it;
+  admin-password as-given makes it work as set, as on Supabase (whoever
+  holds the key then knows it: a warning says so). After verifyOtp, the
+  link's pass opens only /auth/v1/user and logout until a password is set:
+  a set-password page can't read your tables before that.
+
+SIGNING USERS OUT FROM SQL (auth.sessions)
+  auth.sessions and auth.refresh_tokens list each user's live sessions;
+  K2 writes them (id = the claims' session_id; a refresh token's value is
+  never there). DELETE FROM auth.sessions WHERE user_id = … (Supabase's
+  revoke_user_sessions(), in your own SECURITY DEFINER function) signs
+  those sessions out within about 2 seconds of the commit, device
+  sign-ins too, in this database's Apps only. Deleting a user's last
+  listed session ends all of theirs. INSERT and UPDATE are refused; no App
+  role reads the views directly. A database turned on by an older K2 gets
+  this at the next start.
+
+RELEASE GATE (migrations from the App's CI)
+  The import keeps supabase_migrations.schema_migrations, and every
+  migration applied to the database afterwards is recorded there too, so
+  a gate that reads it sees the history it expects. CI applies one
+  migration with an App key of scope migrate (k2 app key mint <app>
+  --scopes migrate; it opens nothing else):
+    POST /v1/apps/<app id>/db/migrate
+    {"version": "20240101120000", "name": "create_profiles", "sql": "…"}
+  or from a workspace: k2 db migrate --sql - --version V --name N --db D.
+  It runs as the database's migrator in one transaction through the
+  migration gate (no CREATE ROLE, no FORCE ROW LEVEL SECURITY; an outer
+  BEGIN/COMMIT is taken off, other transaction control is refused), and
+  lands in _k2_migrations as V_N and in Supabase's ledger as V. The same
+  SQL again is a no-op; other SQL under V_N is checksum_mismatch (409); a
+  failure answers Postgres's own error and changes nothing. The key's
+  database is the App's compat database, never another.
 
 ROLES ARE PER CLUSTER
   Postgres role names are cluster-wide. Rights live on objects, so
@@ -68,7 +108,7 @@ ROLES ARE PER CLUSTER
 
 NOT IN THIS LAYER (yet)
   Realtime, Edge Functions, OAuth providers run by K2, MFA, writing
-  auth.users from SQL, auth.sessions and auth.refresh_tokens (they exist
-  so imported functions load, and any use says they are not built yet).
+  auth.users or auth.sessions from SQL (DELETE on auth.sessions signs out;
+  nothing else writes).
 --- stderr
 --- requests

@@ -159,8 +159,11 @@ FROM SUPABASE (prd-app-supabase-compat-v1)
     security); grants for the standard roles are kept, others named;
     FORCE RLS is lifted with a warning; auth.users keeps the ids (never a
     password); 14-digit migrations become 0001_name.sql, recorded, with
-    the map in .k2/db/supabase-migrations.json. It never guesses: a
-    reference it can't carry (vault., net., cron., auth.identities, a
+    the map in .k2/db/supabase-migrations.json; Supabase's own
+    supabase_migrations.schema_migrations stays as it was, and every
+    later k2 db migrate is recorded there too, so a release gate that
+    reads it sees the history (--no-schema-migrations drops it). It
+    never guesses: a reference it can't carry (vault., net., cron., auth.identities, a
     policy for another role) stops it with the list (--allow-unresolved
     restores anyway). Then the people, same ids:
   k2 app user import <app> --file users.jsonl [--apply]

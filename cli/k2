@@ -18148,6 +18148,12 @@ k2 app compat — the Supabase-compatible data layer for one App (off by default
                                   as anon (off by default)
       service-key-public on|off   accept the server key on the public host
                                   (off: the gateway link only)
+      session-bearer-public on|off
+                                  server code on another host (@supabase/ssr
+                                  outside K2): session answers on the public
+                                  host carry the tokens and a session's pass
+                                  is taken as a bearer there (off: cookies
+                                  only; page script never sees a token)
       origins <a,b|none>          other origins the doors answer
       schemas <a,b>               schemas the data door exposes (public)
       max-rows <n>                rows per answer (1000)
@@ -18159,6 +18165,11 @@ k2 app compat — the Supabase-compatible data layer for one App (off by default
                                   a valid token whose email is no App user:
                                   refused 403 not_a_user (default), or
                                   authenticated as Supabase does
+      admin-password must-change|as-given
+                                  a password the server key sets
+                                  (auth.admin.createUser/updateUserById):
+                                  the person changes it first (default), or
+                                  it works as set, as on Supabase (warns)
   k2 app compat sync-users <app-id> [--json]
       Check auth.users against the App's users now and repair a difference
       (the store wins). K2 also does this at every start and whenever a user
@@ -19107,9 +19118,13 @@ Move a legacy --cmd service to an App yourself (walkthrough: k2 study app-move):
                                        signin, and for the Supabase-compatible
                                        doors service (service_role on
                                        /rest/v1, the gateway link only unless
-                                       allowed on the public host) and links
+                                       allowed on the public host), links
                                        (invite and recovery links back to the
-                                       App).
+                                       App) and migrate (the App's CI applies
+                                       one migration to its compat database:
+                                       POST /v1/apps/<app id>/db/migrate
+                                       {version, name, sql}; k2 study
+                                       supabase-compat, RELEASE GATE).
   k2 app keys [<app>] [--json]         App keys (never the key itself).
   k2 app key revoke <key-id>           Stops it at once.
   k2 app approvals [<request-id>] [--app A] [--state S|--all] [--json]
@@ -60173,13 +60188,16 @@ cmd_schema() {
     },
     {
       "name": "db migrate",
-      "usage": "k2 db migrate [--dir .k2/db/migrations] [--db <name|id>] [--json]",
-      "description": "Apply SQL migrations as the database's migrator ({db}_migrator), in order. Files are numbered: NNNN_name.sql (0001_users.sql, 0002_orders.sql); anything else (init.sql, an empty file) is a loud usage error. An unchanged file already applied is skipped; a rewritten applied file is refused (checksum_mismatch). After each file K2 grants USAGE, table DML and sequences on every migrator-owned schema to the agent (and so to every App connected with k2 app db connect). Never CREATE ROLE or FORCE ROW LEVEL SECURITY in a migration (usage).",
+      "usage": "k2 db migrate [--dir .k2/db/migrations | --sql <file|-> --version <digits> --name <name>] [--db <name|id>] [--json]",
+      "description": "Apply SQL migrations as the database's migrator ({db}_migrator), in order. Files are numbered: NNNN_name.sql (0001_users.sql, 0002_orders.sql); anything else (init.sql, an empty file) is a loud usage error. An unchanged file already applied is skipped; a rewritten applied file is refused (checksum_mismatch). After each file K2 grants USAGE, table DML and sequences on every migrator-owned schema to the agent (and so to every App connected with k2 app db connect). Never CREATE ROLE or FORCE ROW LEVEL SECURITY in a migration (usage). With --sql: one migration as SQL text (a CI step), in one transaction (an outer BEGIN/COMMIT is taken off, other transaction control refused), recorded as <version>_<name>; the same SQL again is a no-op, other SQL under that version and name is checksum_mismatch, a failure is Postgres's error and changes nothing. On an imported Supabase database every migration is also recorded in supabase_migrations.schema_migrations.",
       "args": [],
       "flags": [
         {"name": "--dir", "arg": "path", "description": "Workspace-relative folder of NNNN_name.sql files (default .k2/db/migrations)."},
+        {"name": "--sql", "arg": "file|-", "description": "One migration's SQL from a file, or - for stdin (needs --version and --name; not with --dir)."},
+        {"name": "--version", "arg": "digits", "description": "With --sql: the migration's version (Supabase's 20240101120000)."},
+        {"name": "--name", "arg": "name", "description": "With --sql: its name (letters, digits, _ and -)."},
         {"name": "--db", "arg": "name|id", "description": "A database this workspace owns (default: its default database)."},
-        {"name": "--json", "arg": null, "description": "{applied: [...], discovered, noop}."}
+        {"name": "--json", "arg": null, "description": "{applied: [...], discovered, noop}; with --sql {applied, noop, version, name, db, ledgers}."}
       ]
     },
     {
@@ -60205,13 +60223,14 @@ cmd_schema() {
     },
     {
       "name": "db import supabase",
-      "usage": "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]",
-      "description": "Restore a Supabase project's pg_dump -Fc (workspace-relative) into a fresh database this workspace owns, recognisably the same: Supabase's own schemas (auth, storage, realtime, supabase_functions, graphql, pgsodium, vault, net, pgbouncer, cron, supabase_migrations) and extensions dropped; extensions a database owner may create (pgcrypto, uuid-ossp, pg_trgm, ...) carried into an extensions schema; everything restored with no owner, so the migrator owns it and SECURITY DEFINER functions keep bypassing row security; grants kept for anon, authenticated and service_role, Supabase's own roles' dropped, other roles' dropped and named; default privileges for postgres become the migrator's; FORCE ROW LEVEL SECURITY lifted with a warning per table; K2's auth.users (same ids, no passwords) and storage tables with the dump's rows; the App's triggers on auth.users and policies on storage.objects kept; 14-digit migrations renamed 0001_name and recorded (files in .k2/db/migrations, map in .k2/db/supabase-migrations.json). Anything it can't carry (vault.decrypted_secrets, net.http_post, cron.schedule, an auth/storage object K2 lacks, a policy for another role, an extension the box lacks) stops it with the list (exit 3, import_unresolved) unless --allow-unresolved. Refusals: import_target_not_empty, import_migrations_folder, roles_conflict (exit 3); import_failed (exit 1: the database is half-loaded; drop it and import into a fresh one). Then: k2 app user import for the people.",
+      "usage": "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--no-schema-migrations] [--json]",
+      "description": "Restore a Supabase project's pg_dump -Fc (workspace-relative) into a fresh database this workspace owns, recognisably the same: Supabase's own schemas (auth, storage, realtime, supabase_functions, graphql, pgsodium, vault, net, pgbouncer, cron) and extensions dropped; supabase_migrations.schema_migrations kept with its rows (and later migrations recorded in it) unless --no-schema-migrations; extensions a database owner may create (pgcrypto, uuid-ossp, pg_trgm, ...) carried into an extensions schema; everything restored with no owner, so the migrator owns it and SECURITY DEFINER functions keep bypassing row security; grants kept for anon, authenticated and service_role, Supabase's own roles' dropped, other roles' dropped and named; default privileges for postgres become the migrator's; FORCE ROW LEVEL SECURITY lifted with a warning per table; K2's auth.users (same ids, no passwords) and storage tables with the dump's rows; the App's triggers on auth.users and policies on storage.objects kept; 14-digit migrations renamed 0001_name and recorded (files in .k2/db/migrations, map in .k2/db/supabase-migrations.json). Anything it can't carry (vault.decrypted_secrets, net.http_post, cron.schedule, an auth/storage object K2 lacks, a policy for another role, an extension the box lacks) stops it with the list (exit 3, import_unresolved) unless --allow-unresolved. Refusals: import_target_not_empty, import_migrations_folder, roles_conflict (exit 3); import_failed (exit 1: the database is half-loaded; drop it and import into a fresh one). Then: k2 app user import for the people.",
       "args": [{"name": "dump", "required": true}],
       "flags": [
         {"name": "--db", "arg": "name", "description": "A fresh database this workspace owns (k2 db create --cluster <its own> --name <db>)."},
         {"name": "--dry-run", "arg": null, "description": "Read and check everything; write nothing; print the report."},
         {"name": "--allow-unresolved", "arg": null, "description": "Restore despite unresolved references (objects needing them may fail)."},
+        {"name": "--no-schema-migrations", "arg": null, "description": "Drop supabase_migrations.schema_migrations (by default it is kept with its rows, and later migrations are recorded in it too)."},
         {"name": "--json", "arg": null, "description": "The report: {db, dryRun, dropped, carried, grants, forceLifted, authUsers, storage, columnsNotCarried, migrations, unresolved, notes, next}."}
       ]
     },
@@ -73497,10 +73516,50 @@ PHONE APPS (third-party tokens)
   auth.email(), or switch to sub user once your policies are checked.
 
 SETTINGS AND WARNINGS (k2 app compat set <app> …)
-  anon on|off · service-key-public on|off · origins · schemas · max-rows ·
-  sub token|user · unknown-email refuse|authenticated. Turning a risky one
-  on answers with a warning, not a refusal (counts of what anon reaches,
-  tables without row security).
+  anon on|off · service-key-public on|off · session-bearer-public on|off ·
+  origins · schemas · max-rows · sub token|user ·
+  unknown-email refuse|authenticated · admin-password must-change|as-given.
+  Turning a risky one on answers with a warning, not a refusal (counts of
+  what anon reaches, tables without row security).
+
+ADMIN CALLS (auth.admin.*, the server key only)
+  createUser and updateUserById take user_metadata and app_metadata,
+  merged as Supabase does (a key sent as null is removed); app_metadata
+  keys starting k2_ are K2's. Metadata is the person's on every App, so it
+  changes only for someone who belongs to this App alone. A password the
+  key sets must be changed by the person before they sign in with it;
+  admin-password as-given makes it work as set, as on Supabase (whoever
+  holds the key then knows it: a warning says so). After verifyOtp, the
+  link's pass opens only /auth/v1/user and logout until a password is set:
+  a set-password page can't read your tables before that.
+
+SIGNING USERS OUT FROM SQL (auth.sessions)
+  auth.sessions and auth.refresh_tokens list each user's live sessions;
+  K2 writes them (id = the claims' session_id; a refresh token's value is
+  never there). DELETE FROM auth.sessions WHERE user_id = … (Supabase's
+  revoke_user_sessions(), in your own SECURITY DEFINER function) signs
+  those sessions out within about 2 seconds of the commit, device
+  sign-ins too, in this database's Apps only. Deleting a user's last
+  listed session ends all of theirs. INSERT and UPDATE are refused; no App
+  role reads the views directly. A database turned on by an older K2 gets
+  this at the next start.
+
+RELEASE GATE (migrations from the App's CI)
+  The import keeps supabase_migrations.schema_migrations, and every
+  migration applied to the database afterwards is recorded there too, so
+  a gate that reads it sees the history it expects. CI applies one
+  migration with an App key of scope migrate (k2 app key mint <app>
+  --scopes migrate; it opens nothing else):
+    POST /v1/apps/<app id>/db/migrate
+    {"version": "20240101120000", "name": "create_profiles", "sql": "…"}
+  or from a workspace: k2 db migrate --sql - --version V --name N --db D.
+  It runs as the database's migrator in one transaction through the
+  migration gate (no CREATE ROLE, no FORCE ROW LEVEL SECURITY; an outer
+  BEGIN/COMMIT is taken off, other transaction control is refused), and
+  lands in _k2_migrations as V_N and in Supabase's ledger as V. The same
+  SQL again is a no-op; other SQL under V_N is checksum_mismatch (409); a
+  failure answers Postgres's own error and changes nothing. The key's
+  database is the App's compat database, never another.
 
 ROLES ARE PER CLUSTER
   Postgres role names are cluster-wide. Rights live on objects, so
@@ -73510,8 +73569,8 @@ ROLES ARE PER CLUSTER
 
 NOT IN THIS LAYER (yet)
   Realtime, Edge Functions, OAuth providers run by K2, MFA, writing
-  auth.users from SQL, auth.sessions and auth.refresh_tokens (they exist
-  so imported functions load, and any use says they are not built yet).
+  auth.users or auth.sessions from SQL (DELETE on auth.sessions signs out;
+  nothing else writes).
 EOF
 }
 
@@ -73675,8 +73734,11 @@ FROM SUPABASE (prd-app-supabase-compat-v1)
     security); grants for the standard roles are kept, others named;
     FORCE RLS is lifted with a warning; auth.users keeps the ids (never a
     password); 14-digit migrations become 0001_name.sql, recorded, with
-    the map in .k2/db/supabase-migrations.json. It never guesses: a
-    reference it can't carry (vault., net., cron., auth.identities, a
+    the map in .k2/db/supabase-migrations.json; Supabase's own
+    supabase_migrations.schema_migrations stays as it was, and every
+    later k2 db migrate is recorded there too, so a release gate that
+    reads it sees the history (--no-schema-migrations drops it). It
+    never guesses: a reference it can't carry (vault., net., cron., auth.identities, a
     policy for another role) stops it with the list (--allow-unresolved
     restores anyway). Then the people, same ids:
   k2 app user import <app> --file users.jsonl [--apply]
@@ -74849,7 +74911,9 @@ THE CALLS (all under /storage/v1)
                                            search}: one folder level
   POST object/move | object/copy           {bucketId, sourceKey,
                                            destinationKey, destinationBucket?}
-  POST object/sign/<bucket>/<path>         {expiresIn} → {signedURL}
+  POST object/sign/<bucket>/<path>         {expiresIn, transform?} →
+                                           {signedURL}; with a transform the
+                                           link is a render/image/sign one
   POST object/sign/<bucket>                {expiresIn, paths} → per path
   POST object/upload/sign/<bucket>/<path>  → {url, token}; PUT that url with
                                            the bytes, no credential
@@ -74876,6 +74940,31 @@ SIGNED URLS
   ExpiredToken). k2 app storage key rotate <app> --yes makes a new key:
   every link made before stops at once.
 
+IMAGE TRANSFORMS (thumbnails)
+  GET render/image/authenticated/<bucket>/<path>?width=&height=   as the
+                                           caller: the object's own policy
+  GET render/image/public/<bucket>/<path>?…   a public bucket only
+  GET render/image/sign/<bucket>/<path>?token=   the transform the link was
+                                           signed with; its query can't
+                                           change it
+  supabase-js: download(path, {transform}), getPublicUrl(path,
+  {transform}), createSignedUrl(path, n, {transform}).
+  Options, as Supabase's: width and height (1 to 2500; a larger one is
+  clamped), resize cover (default: fill the box, crop the middle), contain
+  (fit inside) or fill (stretch), quality 20 to 100 (default 80, JPEG),
+  format origin or webp, gravity for the crop. Nothing is made bigger than
+  the source; a photo's EXIF rotation is applied first. The answer is the
+  source's format (JPEG, PNG, WebP or GIF's first frame; BMP and TIFF come
+  out as PNG), or WebP with format=webp (lossless here).
+  Not rendered, each a refusal, never the full image: format=avif and
+  gravity=sm (NotSupported); a source that isn't JPEG, PNG, WebP, GIF, BMP,
+  TIFF or ICO, HEIC included ("The source image is invalid or unsupported
+  for rendering"); over 25 MB or 50 megapixels ("… too large to process").
+  A few run at once; the rest wait, then get "Too many requests".
+  Each rendering is kept beside the object's version (storage/renders/)
+  and served from there next time; a new upload is a new version, and the
+  old renderings go with the old bytes. At most 24 are kept per version.
+
 PUBLIC BUCKETS
   k2 app storage bucket create <app> logos --public: every object in it is
   readable by anyone with its URL, with no sign-in. K2 warns when you make
@@ -74897,8 +74986,9 @@ WHERE THE BYTES LIVE (backups and restore)
   write, never by its name. A row's version names its file. The folder is
   the daemon's, outside the App's wall: the App's own code can't reach the
   bytes except through the door.
-  Also under storage/: tmp/ (uploads in flight) and import/ (the import's
-  ledger and partial downloads); neither needs a backup.
+  Also under storage/: tmp/ (uploads in flight), import/ (the import's
+  ledger and partial downloads) and renders/ (kept image renderings, made
+  again on demand); none needs a backup.
   Every file is written once: in tmp/, synced, renamed into place before
   its row commits, never rewritten. Bytes a row stops naming (an upsert's
   old version, a removed object) are retired, not deleted: listed in
@@ -74927,9 +75017,8 @@ MOVING FROM SUPABASE
      object and lists anything missing; exit 1 when it isn't clean.
 
 NOT IN V1
-  Image transforms (/render/image), resumable TUS uploads
-  (/upload/resumable), the S3 protocol (/s3): each is a 400 naming the part,
-  never a wrong answer.
+  Resumable TUS uploads (/upload/resumable) and the S3 protocol (/s3):
+  each is a 400 naming the part, never a wrong answer.
 
 SEE ALSO
   k2 app storage --help · k2 study app-databases · k2 study vault
@@ -76016,7 +76105,8 @@ WHO A REQUEST IS
   signed out              the publishable key alone: anon, only when the
                           owner turned the anon lane on
   A web session's pass sent as a bearer on the public host is refused
-  (web_pass_as_bearer). Every request runs in one Postgres transaction as
+  (web_pass_as_bearer) unless the owner turns session-bearer-public on
+  (below). Every request runs in one Postgres transaction as
   anon, authenticated or service_role, with request.jwt.claims set for
   that transaction only: auth.uid(), auth.jwt(), auth.role(), auth.email()
   and your row policies work as on Supabase.
@@ -76025,7 +76115,14 @@ WHO A REQUEST IS
   verbs     GET HEAD POST PATCH DELETE on tables and views;
             GET HEAD POST on rpc/<fn> (named arguments)
   filters   eq neq gt gte lt lte like ilike match imatch in is cs cd,
-            not.<op>, or=(…) and and=(…) one level, filters on embeds
+            not.<op>, or=(…) and and=(…) with and(…)/or(…) nested inside
+            (16 deep), filters on embeds
+  search    textSearch: fts plfts phfts wfts, each with an optional
+            (config): body=wfts(english).cat -dog. A tsvector column (or a
+            domain over one) is matched as it is; any other column gets
+            to_tsvector(config, column), as PostgREST 13 does. Compat on
+            sets the database's default config to english, as on
+            Supabase, unless you set one yourself
   select    columns, alias:col, col::type, data->a->>b, *, embeds through
             foreign keys: alias:rel!fk_or_column!inner(cols), nested,
             rel=is.null, each embed's own order and limit
@@ -76040,8 +76137,8 @@ WHO A REQUEST IS
             violation is 409 23505; an RLS refusal 403 (401 for anon)
   limits    1,000 rows an answer; 8 s a statement (3 s anon, none for the
             service role); 10 MiB bodies
-  NOT YET   textSearch, overlaps and range operators, csv(), nested and()
-            inside or(), spread embeds, aggregates, many-to-many embeds,
+  NOT YET   overlaps and range operators, csv(), spread embeds,
+            aggregates, many-to-many embeds,
             embeds through views, explain(), PUT, the OpenAPI root: a 400
             K2REST001 naming the part, never a wrong answer. The schema
             cache reloads by itself after a migration (on the first request
@@ -76053,10 +76150,11 @@ WHO A REQUEST IS
     many-to-many embeds      embed the junction table and nest the far
                              side (orders?select=*,order_items(products(*))),
                              or an rpc / a view with explicit joins
-    textSearch, overlaps     an rpc that runs the query (it gets your RLS)
+    overlaps, ranges         an rpc that runs the query (it gets your RLS)
   CHECKED AGAINST
     /rest/v1 against real PostgREST 12.2.3 (the same fixture, policies and
-    identities on both sides; every answer compared). /auth/v1 against
+    identities on both sides; every answer compared), and textSearch's
+    13.0 rows against PostgREST 13. /auth/v1 against
     GoTrue's documented shapes and supabase-js's own source, not a running
     GoTrue.
 
@@ -76067,7 +76165,7 @@ WHO A REQUEST IS
   createUser updateUserById deleteUser; generateLink (invite, recovery)
   needs the key's links scope and hands the link back for your App to mail.
   On the public host a session answer sets the HttpOnly cookies and its
-  JSON holds no token. On the link, access_token is the pass in a JWT's
+  JSON holds no token (with session-bearer-public on, it holds them too). On the link, access_token is the pass in a JWT's
   shape (supabase-js decodes it in setSession); never edit its claims: a
   token whose claims K2 didn't write is refused.
   A link (invite or recovery) gives a short pass that only sets the
@@ -76078,6 +76176,25 @@ THE SHIM (@k2/supabase, sdk/supabase in K2's repo, MIT)
   server  createServerClient(url, key, { cookies: k2Cookies(cookieStore,
           { supabaseUrl: url }) })
   browser k2BrowserAuth(createBrowserClient(url, key), { url, key })
+  get it  it is one file with no dependencies and isn't on npm: copy
+          sdk/supabase/src/index.ts into your App (say lib/k2-supabase.ts,
+          keeping its MIT line), or add it as a git dependency of K2's repo
+          (path sdk/supabase). Checked end to end against the real
+          @supabase/ssr 0.12.7 and supabase-js 2.119.0: sign in, getUser on
+          the next request, .from() through RLS, signOut.
+
+SERVER CODE ON ANOTHER HOST (@supabase/ssr outside K2)
+  Server code that runs on K2's App runtime uses K2_GATEWAY_URL and the
+  shim: no token ever reaches the browser. Server code elsewhere (a hosted
+  preview, another platform) can't read K2's cookies, so it keeps the
+  session as Supabase does, in its own sb-…-auth-token cookies:
+    k2 app compat set <app> session-bearer-public on
+  Then sign-in, refresh and verify answers on the public host carry
+  access_token and refresh_token as Supabase's do, and the doors take a
+  session's pass as Authorization: Bearer there. Plain @supabase/ssr works
+  unchanged with the App's public URL and publishable key. The warning:
+  page script can now read the session, as on Supabase, so a script
+  injected into the App can act as the person until the session ends.
 
 SEE ALSO
   k2 study app-databases, k2 study app-identity, k2 study app-api
@@ -108409,7 +108526,8 @@ _db_py() {
     D_MANAGE="${D_MANAGE:-false}" D_ROLE="${D_ROLE:-}" D_ACCESS="${D_ACCESS:-}" \
     D_RELATIONS="${D_RELATIONS:-[]}" D_MAJOR="${D_MAJOR:-}" \
     D_REVEAL="${D_REVEAL:-false}" D_AS="${D_AS:-}" D_PERM_NOTE="${_K2_PERMISSION_NOTE:-}" \
-    D_ALLOW="${D_ALLOW:-false}" D_DRY="${D_DRY:-false}" \
+    D_ALLOW="${D_ALLOW:-false}" D_DRY="${D_DRY:-false}" D_NO_LEDGER="${D_NO_LEDGER:-false}" \
+    D_SQL_FILE="${D_SQL_FILE:-}" D_VERSION="${D_VERSION:-}" D_MIG_NAME="${D_MIG_NAME:-}" \
     _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="$(_k5_py_headers)" python3 - <<'PYEOF'
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 # Loopback and plain http skip the proxy; remote https may use it.
@@ -108581,7 +108699,13 @@ elif verb == "migrate":
         body["dir"] = os.environ["D_DIR"]
     if os.environ.get("D_DB"):
         body["db"] = os.environ["D_DB"]
-    status, raw = request("POST", "/cli/db/migrate", body=body)
+    if os.environ.get("D_SQL_FILE"):
+        # --sql <file|->: the bash side saved stdin to a private file first.
+        with open(os.environ["D_SQL_FILE"], encoding="utf-8") as f:
+            body["sql"] = f.read()
+        body["version"] = os.environ.get("D_VERSION", "")
+        body["name"] = os.environ.get("D_MIG_NAME", "")
+    status, raw = request("POST", "/cli/db/migrate", body=body, timeout=3600)
     d = load(raw)
 elif verb == "dump":
     body = {"project": ws_path}
@@ -108603,6 +108727,8 @@ elif verb == "import-supabase":
         body["allowUnresolved"] = True
     if os.environ.get("D_DRY") == "true":
         body["dryRun"] = True
+    if os.environ.get("D_NO_LEDGER") == "true":
+        body["keepSchemaMigrations"] = False
     status, raw = request("POST", "/cli/db/import/supabase", body=body, timeout=6 * 3600)
     d = load(raw)
     # A refusal still carries the report (what was unresolved, what was
@@ -109001,16 +109127,32 @@ AGENT (workspace — identity from token, never body project=)
                                  k2 db run -- node migrate.js (it reads
                                  process.env.DATABASE_URL)
   migrate [--dir .k2/db/migrations] [--db <name|id>]
+  migrate --sql <file|-> --version <digits> --name <name> [--db <name|id>]
+                                 one migration as SQL text (a CI step): run
+                                 as the migrator in one transaction through
+                                 the same gate (no CREATE ROLE, no FORCE RLS),
+                                 recorded as <version>_<name> and, on an
+                                 imported Supabase database, in
+                                 supabase_migrations.schema_migrations; the
+                                 same SQL again is a no-op; a failure is
+                                 Postgres's own error and changes nothing.
+                                 From CI with an App key (scope migrate):
+                                 POST /v1/apps/<app id>/db/migrate
   dump  [--out .k2/db/dumps/<ts>.dump] [--db <name|id>]
   restore <file> [--db <name|id>]
                                  workspace-relative (no .. / abs)
   import supabase <dump> --db <name> [--dry-run] [--allow-unresolved]
+                 [--no-schema-migrations]
                                  A Supabase project's pg_dump -Fc into a fresh
                                  database: Supabase's own schemas dropped,
                                  owners remapped to the migrator, grants kept
                                  for anon/authenticated/service_role, FORCE RLS
                                  lifted (warned), 14-digit migrations renamed
-                                 (k2 study db, FROM SUPABASE)
+                                 (k2 study db, FROM SUPABASE).
+                                 supabase_migrations.schema_migrations is kept
+                                 with its rows, and every later migrate is
+                                 recorded there too (--no-schema-migrations:
+                                 drop it)
   drop --yes [--db <name|id>]    a live database (default: the default one).
                                  --db on migrate/dump/restore/drop: one this
                                  workspace owns (a grant reaches dsn --db only)
@@ -110006,17 +110148,45 @@ else:
             unset _run_out _run_url
             exec "$@" ;;
         migrate)
-            local db_sel=""
+            # `--sql <file|-> --version V --name N` (gap T5): one migration
+            # as SQL text (a CI step), instead of the folder's files.
+            local db_sel="" sql_src="" mig_version="" mig_name=""
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --json) as_json=true; shift ;;
                     --dir) _need_value "$@"; dir="${2:-}"; shift 2 ;;
                     --db) _db_need_db_value "$@"; db_sel="$2"; shift 2 ;;
                     --db=*) db_sel="${1#*=}"; shift ;;
+                    --sql) _need_value "$@"; sql_src="$2"; shift 2 ;;
+                    --version) _need_value "$@"; mig_version="$2"; shift 2 ;;
+                    --name) _need_value "$@"; mig_name="$2"; shift 2 ;;
                     *) _db_err "usage" "unexpected '$1'"; exit 2 ;;
                 esac
             done
-            D_VERB="migrate" D_JSON="$as_json" D_DIR="$dir" D_DB="$db_sel" _db_py ;;
+            if [ -z "$sql_src" ]; then
+                if [ -n "$mig_version" ] || [ -n "$mig_name" ]; then
+                    _db_err "usage" "--version and --name go with --sql <file|->"; exit 2
+                fi
+                D_VERB="migrate" D_JSON="$as_json" D_DIR="$dir" D_DB="$db_sel" _db_py
+            else
+                if [ -n "$dir" ]; then _db_err "usage" "--sql and --dir are two ways to migrate: give one"; exit 2; fi
+                if [ -z "$mig_version" ] || [ -z "$mig_name" ]; then
+                    _db_err "usage" "k2 db migrate --sql <file|-> --version <digits> --name <name> [--db <name>]"; exit 2
+                fi
+                local sql_tmp rc=0
+                sql_tmp="$(mktemp "${TMPDIR:-/tmp}/k2-migrate.XXXXXX")" || exit 1
+                if [ "$sql_src" = "-" ]; then
+                    cat >"$sql_tmp" || rc=$?
+                elif [ -f "$sql_src" ]; then
+                    cat "$sql_src" >"$sql_tmp" || rc=$?
+                else
+                    rm -f "$sql_tmp"; _db_err "not_found" "no such file: $sql_src"; exit 2
+                fi
+                if [ "$rc" -ne 0 ]; then rm -f "$sql_tmp"; _db_err "usage" "could not read the SQL"; exit 1; fi
+                D_VERB="migrate" D_JSON="$as_json" D_DB="$db_sel" D_SQL_FILE="$sql_tmp" D_VERSION="$mig_version" D_MIG_NAME="$mig_name" _db_py || rc=$?
+                rm -f "$sql_tmp"
+                exit "$rc"
+            fi ;;
         dump)
             local db_sel=""
             while [ $# -gt 0 ]; do
@@ -110046,11 +110216,11 @@ else:
         import)
             # `k2 db import supabase <dump> --db <name>` (prd-app-supabase-compat-v1
             # S2): a Supabase pg_dump -Fc, mapped and restored as the migrator.
-            local kind="${1:-}" db_sel="" allow=false dry=false
+            local kind="${1:-}" db_sel="" allow=false dry=false no_ledger=false
             shift 2>/dev/null || true
             file=""
             if [ "$kind" != "supabase" ]; then
-                _db_err "usage" "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]"; exit 2
+                _db_err "usage" "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--no-schema-migrations] [--json]"; exit 2
             fi
             while [ $# -gt 0 ]; do
                 case "$1" in
@@ -110059,6 +110229,7 @@ else:
                     --db=*) db_sel="${1#*=}"; shift ;;
                     --allow-unresolved) allow=true; shift ;;
                     --dry-run) dry=true; shift ;;
+                    --no-schema-migrations) no_ledger=true; shift ;;
                     -*) _db_err "usage" "unexpected '$1'"; exit 2 ;;
                     *) [ -z "$file" ] || { _db_err "usage" "unexpected '$1'"; exit 2; }; file="$1"; shift ;;
                 esac
@@ -110066,7 +110237,7 @@ else:
             if [ -z "$file" ] || [ -z "$db_sel" ]; then
                 _db_err "usage" "k2 db import supabase <dump> --db <name>: the dump (workspace-relative, pg_dump -Fc) and a fresh database this workspace owns"; exit 2
             fi
-            D_VERB="import-supabase" D_JSON="$as_json" D_FILE="$file" D_DB="$db_sel" D_ALLOW="$allow" D_DRY="$dry" _db_py ;;
+            D_VERB="import-supabase" D_JSON="$as_json" D_FILE="$file" D_DB="$db_sel" D_ALLOW="$allow" D_DRY="$dry" D_NO_LEDGER="$no_ledger" _db_py ;;
         drop)
             local test=false db_sel=""
             while [ $# -gt 0 ]; do

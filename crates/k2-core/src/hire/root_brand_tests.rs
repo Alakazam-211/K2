@@ -13,7 +13,7 @@ use std::path::Path;
 /// paths), each path under `root` spelled `<ROOT>`, sorted.
 fn fence_rebased(home: &Path, k2: &Path, tmp: &Path, ws: &Path, root: &Path) -> [Vec<String>; 3] {
     let env = BTreeMap::new();
-    let inputs = crate::agent_fence::ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None };
+    let inputs = crate::agent_fence::ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[] };
     let v = crate::agent_fence::default_view_in(&inputs, &[]).expect("the fence of an agent under the hire root");
     let r = root.to_string_lossy().into_owned();
     let rebase = |xs: Vec<String>| {

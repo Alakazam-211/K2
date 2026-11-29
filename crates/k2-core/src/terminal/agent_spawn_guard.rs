@@ -236,6 +236,20 @@ pub fn shell_script<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
     args.get(at + 1).map(String::as_str)
 }
 
+/// The agent CLIs a session runs: `program` itself when it is one, and
+/// each one a shell's `-c` script names ([`script_words`]).
+pub fn agent_clis_run<'a>(program: &'a str, args: &'a [String]) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    if is_agent_cli(program) {
+        out.push(program);
+    }
+    if let Some(script) = shell_script(program, args) {
+        out.extend(script_words(script).filter(|w| is_agent_cli(w)));
+    }
+    out.dedup();
+    out
+}
+
 /// The words of a shell script, split on whitespace, shell operators and
 /// quotes. Rough on purpose (it fails closed): `echo claude` counts
 /// `claude` too.

@@ -575,7 +575,23 @@ pub fn wrap(
         let tmp = tmp_dir(&iso.ws)?;
         let tmp = std::fs::canonicalize(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
         let env: std::collections::BTreeMap<String, String> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        let view = default_view(&ViewInputs { home: &home, k2_home: &k2_home, workspace: ws, tmp_dir: &tmp, env: &env, own_secrets: iso.secrets_dir.as_deref() })?;
+        // The harness this session runs, found on its PATH as the exec will
+        // find it: a launcher linking into its own install under $HOME gets
+        // that install read-only (`agent_fence::launcher_roots`).
+        let path = env.get("PATH").map(String::as_str).unwrap_or("");
+        let launchers: Vec<PathBuf> = crate::terminal::agent_spawn_guard::agent_clis_run(&program, &args)
+            .into_iter()
+            .filter_map(|n| crate::terminal::agent_spawn_guard::locate_on_path(n, path))
+            .collect();
+        let view = default_view(&ViewInputs {
+            home: &home,
+            k2_home: &k2_home,
+            workspace: ws,
+            tmp_dir: &tmp,
+            env: &env,
+            own_secrets: iso.secrets_dir.as_deref(),
+            launchers: &launchers,
+        })?;
         spec.fence = Some(view);
         fence_env(&mut spec, &tmp);
         // M2: the Unix-socket block (record by default, `K2_AGENT_SOCKBLOCK`).

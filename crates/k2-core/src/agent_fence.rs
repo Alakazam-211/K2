@@ -96,6 +96,11 @@ pub struct ViewInputs<'a> {
     /// The secrets folder the vault made for this session (review V2: never
     /// taken from the environment, which a spawn caller can set).
     pub own_secrets: Option<&'a Path>,
+    /// The harness launchers this session runs, as found on its PATH (not
+    /// resolved): a launcher that links into its own install under `$HOME`
+    /// (Claude Code's `~/.local/bin/claude` → `~/.local/share/claude/versions/<v>`)
+    /// gets that install read-only ([`launcher_roots`]). Empty: none.
+    pub launchers: &'a [PathBuf],
 }
 
 /// System paths an agent reads (and executes from).
@@ -309,6 +314,13 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     v.ro = resolve_then_carve(&v.ro, &avoid);
     v.rw = resolve_then_carve(&v.rw, &avoid);
     v.required = v.required.iter().map(|r| s(&canon(Path::new(r)))).collect();
+    // A harness whose launcher links into its own install under $HOME: that
+    // install, read-only (never written: an agent can't replace a harness
+    // other agents run). Already resolved and checked, so after the carve.
+    for d in launcher_roots(i, &v, &roots) {
+        crate::log_debug!("{}", launcher_note(&d));
+        v.ro.push(s(&d));
+    }
     let own = i.own_secrets.map(canon);
     if let Some(own) = own.filter(|o| roots.iter().any(|r| o.starts_with(r) && o != r)) {
         v.ro.push(s(&own));
@@ -365,6 +377,179 @@ pub fn carve(entry: &Path, avoid: &[PathBuf]) -> Vec<PathBuf> {
             out.extend(carve(&k, avoid));
         } else {
             out.push(k);
+        }
+    }
+    out
+}
+
+// ── a harness launcher that links into its own install ───────────────
+
+/// The toolchain folders (of [`HOME_RO`], read-only to every agent) a
+/// harness launcher may sit in for its install to be opened.
+pub const LAUNCHER_DIRS: &[&str] = &[".local/bin", ".cargo/bin", ".bun/bin", ".deno/bin", ".local/share/pnpm", ".volta", ".nvm", ".pyenv"];
+
+/// The most links followed from a launcher to its real file; a longer
+/// chain opens nothing.
+pub const LAUNCHER_MAX_HOPS: usize = 8;
+
+/// Where `start` really is, walked by hand: each component looked at with
+/// no link followed (`lstat`), each link read and its target walked the
+/// same way, at most `max_hops` links in all (more: refused). Returns the
+/// real path and every link passed on the way (where each really sits).
+pub fn resolve_links_no_follow(start: &Path, max_hops: usize) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    use std::ffi::OsString;
+    use std::path::Component;
+    fn push_parts(stack: &mut Vec<OsString>, p: &Path) {
+        let parts: Vec<OsString> = p
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(n) => Some(n.to_os_string()),
+                Component::ParentDir => Some(OsString::from("..")),
+                _ => None,
+            })
+            .collect();
+        stack.extend(parts.into_iter().rev());
+    }
+    if !start.is_absolute() {
+        return Err(format!("{} isn't an absolute path", start.display()));
+    }
+    let mut stack = Vec::new();
+    push_parts(&mut stack, start);
+    let mut out = PathBuf::from("/");
+    let mut links = Vec::new();
+    while let Some(part) = stack.pop() {
+        if part == ".." {
+            out.pop();
+            continue;
+        }
+        let next = out.join(&part);
+        let m = std::fs::symlink_metadata(&next).map_err(|e| format!("{}: {}", next.display(), e.kind()))?;
+        if !m.file_type().is_symlink() {
+            out = next;
+            continue;
+        }
+        if links.len() >= max_hops {
+            return Err(format!("{} passes more than {max_hops} links", start.display()));
+        }
+        let target = std::fs::read_link(&next).map_err(|e| format!("{}: {}", next.display(), e.kind()))?;
+        links.push(next);
+        if target.is_absolute() {
+            out = PathBuf::from("/");
+        }
+        push_parts(&mut stack, &target);
+    }
+    Ok((out, links))
+}
+
+/// The install a launcher's real file belongs to: the nearest folder
+/// (from the file up to the home folder) that is one version in a
+/// `versions` folder (Claude Code's own installer:
+/// `~/.local/share/claude/versions/<v>`, which is the file itself there),
+/// or an npm/bun package in a `node_modules` folder; else the file alone.
+pub fn install_root(real: &Path, home: &Path) -> PathBuf {
+    let name = |p: Option<&Path>| p.and_then(|p| p.file_name()).and_then(|n| n.to_str()).map(str::to_string);
+    for a in real.ancestors() {
+        if !a.starts_with(home) {
+            break;
+        }
+        let parent = a.parent();
+        if name(parent).as_deref() == Some("versions") {
+            return a.to_path_buf();
+        }
+        let pkg = a != real && std::fs::symlink_metadata(a.join("package.json")).is_ok_and(|m| m.is_file());
+        let in_modules = name(parent).as_deref() == Some("node_modules")
+            || (name(parent).is_some_and(|n| n.starts_with('@')) && name(parent.and_then(Path::parent)).as_deref() == Some("node_modules"));
+        if pkg && in_modules {
+            return a.to_path_buf();
+        }
+    }
+    real.to_path_buf()
+}
+
+/// Why `dir` (resolved) may not be opened as a launcher's install: it is
+/// the home folder, outside it, or is (or is inside, or holds) a path the
+/// fence never opens (`never`: the credential folders, `~/.k2`, K2's
+/// secrets roots, the agent's own folders). `None`: it may.
+pub fn launcher_root_refusal(dir: &Path, home: &Path, never: &[PathBuf]) -> Option<String> {
+    if dir == home {
+        return Some(format!("{} is the home folder", dir.display()));
+    }
+    if !dir.starts_with(home) {
+        return Some(format!("{} is outside the home folder", dir.display()));
+    }
+    never.iter().find(|n| dir.starts_with(n) || n.starts_with(dir)).map(|n| format!("{} is or holds {}, which the fence never opens", dir.display(), n.display()))
+}
+
+/// The line the daemon logs for each install a fenced session's view adds.
+pub fn launcher_note(dir: &Path) -> String {
+    format!("[agents] fence view: harness install added read-only: {}", dir.display())
+}
+
+/// The installs to open read-only for the session's harness launchers
+/// ([`ViewInputs::launchers`]), given the view built so far (`v`, resolved
+/// and carved) and K2's secrets roots (resolved). A launcher counts only
+/// when it is an agent CLI sitting in one of [`LAUNCHER_DIRS`] and is a
+/// link; its chain is walked with no link followed ([`LAUNCHER_MAX_HOPS`]),
+/// every link on it and its real file must lie under `$HOME` in no folder
+/// the agent may write, and the real file must not be open already. The
+/// install ([`install_root`]) is then checked ([`launcher_root_refusal`]).
+/// Read-only only; nothing outside `$HOME`.
+pub fn launcher_roots(i: &ViewInputs, v: &FenceView, secret_roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    if i.launchers.is_empty() {
+        return out;
+    }
+    let home = canon(i.home);
+    let in_any = |p: &Path, rules: &[String]| rules.iter().any(|r| p.starts_with(r));
+    let toolchains: Vec<PathBuf> = LAUNCHER_DIRS.iter().map(|d| canon(&i.home.join(d))).collect();
+    let mut never: Vec<PathBuf> = Vec::new();
+    for rel in HOME_NEVER {
+        never.push(i.home.join(rel));
+        never.push(canon(&i.home.join(rel)));
+    }
+    never.extend([i.k2_home.to_path_buf(), canon(i.k2_home), canon(i.workspace), canon(i.tmp_dir)]);
+    never.extend(secret_roots.iter().cloned());
+    for l in i.launchers {
+        let left_out = |why: &str| crate::log_debug!("[agents] fence view: harness launcher {} {why}, nothing added", l.display());
+        if !l.is_absolute() || !crate::terminal::agent_spawn_guard::is_agent_cli(&s(l)) {
+            continue;
+        }
+        let Some(dir) = l.parent().map(canon) else { continue };
+        if !toolchains.iter().any(|t| dir.starts_with(t)) {
+            continue;
+        }
+        let (real, links) = match resolve_links_no_follow(l, LAUNCHER_MAX_HOPS) {
+            Ok(r) => r,
+            Err(e) => {
+                left_out(&format!("can't be followed ({e})"));
+                continue;
+            }
+        };
+        if links.is_empty() {
+            continue;
+        }
+        if !real.starts_with(&home) {
+            left_out("links outside the home folder");
+            continue;
+        }
+        if in_any(&real, &v.ro) || in_any(&real, &v.rw) {
+            continue;
+        }
+        if links.iter().any(|k| !k.starts_with(&home) || in_any(k, &v.rw)) {
+            left_out("passes a link outside the home folder or in a folder the agent writes");
+            continue;
+        }
+        if !std::fs::symlink_metadata(&real).is_ok_and(|m| m.is_file()) {
+            left_out("doesn't end at a file");
+            continue;
+        }
+        let root = install_root(&real, &home);
+        if let Some(why) = launcher_root_refusal(&root, &home, &never) {
+            left_out(&why);
+            continue;
+        }
+        if !out.contains(&root) {
+            out.push(root);
         }
     }
     out
@@ -1123,7 +1308,7 @@ mod tests {
         std::fs::write(home.join(".ssh/id_ed25519"), "KEY").unwrap();
         std::fs::write(k2.join("daemon.token"), "TOKEN").unwrap();
         let env = BTreeMap::new();
-        let view = |ws: &Path| default_view(&ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, env: &env, own_secrets: None });
+        let view = |ws: &Path| default_view(&ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] });
         // `.git` naming ~/.ssh.
         std::fs::write(ws.join(".git"), format!("gitdir: {}\n", home.join(".ssh").display())).unwrap();
         let r = AgentReach { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: Some(&tmp), fenced: true };
@@ -1176,7 +1361,7 @@ mod tests {
         // The view: the vault's folder is opened, read-only.
         let mut env = BTreeMap::new();
         env.insert(SECRETS_DIR_ENV.to_string(), other.display().to_string());
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&own) };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&own), launchers: &[] };
         let v = default_view_in(&i, &[secrets.clone()]).unwrap();
         assert!(covers(&v.ro, &own) && !covers(&v.rw, &own), "the session's own folder is read only: {:?}", v.ro);
         for (name, rules) in [("ro", &v.ro), ("rw", &v.rw)] {
@@ -1184,15 +1369,15 @@ mod tests {
         }
         assert!(covers(&v.ro, &k2.join("hooks")), "the hooks are read and run: {:?}", v.ro);
         // No vault folder: nothing under the root opens, whatever the environment says.
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] };
         let v = default_view_in(&i, &[secrets.clone()]).unwrap();
         assert!(!covers(&v.ro, &other) && !covers(&v.rw, &other) && !covers(&v.ro, &own), "{:?}", v.ro);
         // A folder outside every root, named as the session's own: nothing is
         // opened for it, so the view is the one that names no folder. (Is it
         // open at all? That depends on where the temp folder sits: under a
         // system rule such as /tmp or /var, it is open like the rest there.)
-        let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None };
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other) };
+        let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other), launchers: &[] };
         // Compared on this test's own folders: the views also list what sits
         // beside `root` in the shared temp folder, where other tests (other
         // processes, under nextest) make and remove their folders between
@@ -1334,7 +1519,7 @@ mod tests {
     }
 
     fn inputs<'a>(home: &'a Path, k2: &'a Path, ws: &'a Path, tmp: &'a Path, env: &'a BTreeMap<String, String>) -> ViewInputs<'a> {
-        ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None }
+        ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None, launchers: &[] }
     }
 
     #[test]
@@ -1538,3 +1723,7 @@ mod tests {
         assert!(!j.contains("fence") && !j.contains("unset"), "no fence keys when off: {j}");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_launcher_tests.rs"]
+mod launcher_tests;

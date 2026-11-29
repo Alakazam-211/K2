@@ -265,20 +265,32 @@ pub fn ptyd_finished(sid: &str, key: Option<HoldKey>, release_pty: Release, ack:
         m.remove(sid);
     }
     match key {
+        // Already with the sweeper (its exit came first, then a kill):
+        // the release acknowledges it; an ack now would drop the record a
+        // restarted daemon finds the hold by.
+        None if lock(&PTYD_PENDING).contains(sid) => {}
         None => {
             let _ = ack();
         }
-        Some(k) => hold(
-            k,
-            format!("ptyd session {sid}"),
-            Box::new(move || {
-                let r = release_pty();
-                let _ = ack();
-                r
-            }),
-        ),
+        Some(k) => {
+            lock(&PTYD_PENDING).insert(sid.to_string());
+            let done = sid.to_string();
+            hold(
+                k,
+                format!("ptyd session {sid}"),
+                Box::new(move || {
+                    let r = release_pty();
+                    let _ = ack();
+                    lock(&PTYD_PENDING).remove(&done);
+                    r
+                }),
+            )
+        }
     }
 }
+
+/// ptyd sids handed to the sweeper and not released yet.
+static PTYD_PENDING: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
 
 /// The ptyd a fenced session in the device mode would run on can't hold
 /// its pty (older than `k2_ptyd::proto::HOLD_PTY_SINCE`): such sessions run
@@ -419,6 +431,21 @@ mod tests {
             }),
         );
         assert!(until(Duration::from_secs(5), || ASKED.load(Ordering::SeqCst) >= 1), "agents empty asked at the exit");
+        // The session's kill after its exit: the hold is with the sweeper,
+        // so nothing is acknowledged now (the release does that).
+        let (o3, o4) = (Arc::clone(&order), Arc::clone(&order));
+        ptyd_finished(
+            "sid-held",
+            None,
+            Box::new(move || {
+                o3.lock().unwrap().push("kill: release_pty");
+                Ok(())
+            }),
+            Box::new(move || {
+                o4.lock().unwrap().push("kill: ack_exit");
+                Ok(())
+            }),
+        );
         ANSWER.store(2, Ordering::SeqCst);
         assert!(until(Duration::from_secs(10), || ASKED.load(Ordering::SeqCst) >= 2), "asked again after a not-empty");
         std::thread::sleep(Duration::from_millis(200));

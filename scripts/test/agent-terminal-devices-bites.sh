@@ -91,8 +91,11 @@ bite "core: released on any answer" "$C" \
     "a_held_pty_is_released_only_on_a_confirmed_empty|exited_then_empty_then_release_and_not_empty_keeps_it_held" k2-core
 bite "core: a held ptyd session acked at its exit" "$C" \
     "    match key {
-        None => {" "    match key.filter(|_| false) {
-        None => {" \
+        // Already with the sweeper" "    match key.filter(|_| false) {
+        // Already with the sweeper" \
+    "exited_then_empty_then_release_and_not_empty_keeps_it_held" k2-core
+bite "core: a kill after the exit acks a held ptyd session" "$C" \
+    "None if lock(&PTYD_PENDING).contains(sid) => {}" "None if false && lock(&PTYD_PENDING).contains(sid) => {}" \
     "exited_then_empty_then_release_and_not_empty_keeps_it_held" k2-core
 bite "core: an in-process master closed at the session's end" "$C" \
     "if let Some((key, fd)) = taken {" "if let Some((key, fd)) = taken.filter(|_| false) {" \

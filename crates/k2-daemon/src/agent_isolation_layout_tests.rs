@@ -538,6 +538,33 @@ fn off_removes_the_agents_table_after_the_placer() {
     assert!(host.nft.borrow().is_empty(), "a refused off leaves the table");
 }
 
+/// A fence root that is its own mount of a folder holding the home folder is
+/// named; a separate tmpfs, or a bind of a folder beside the home, isn't.
+#[test]
+fn the_status_names_a_fence_root_mounted_from_a_folder_holding_home() {
+    let info = "\
+22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
+30 22 0:25 / /run rw,nosuid,nodev shared:5 - tmpfs tmpfs rw
+31 22 259:2 /data/srv /tmp rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
+32 22 259:3 / /home rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
+33 22 259:3 /alice /var rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
+34 22 259:3 /bob /var/tmp rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
+35 22 259:3 / /srv\\040data rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
+";
+    // /home/alice is /alice on 259:3: /var shows exactly that folder; /var/tmp
+    // shows /bob beside it; /tmp is another device's folder; /run a tmpfs.
+    assert_eq!(mounts_holding_home(info, "/home/alice", FENCE_ROOTS), vec!["/var".to_string()]);
+    assert_eq!(mounts_holding_home(info, "/home/alice/sub", &["/var"]), vec!["/var".to_string()], "a folder holding it");
+    assert!(mounts_holding_home(info, "/home/carol", FENCE_ROOTS).is_empty(), "nothing holds /home/carol");
+    // The whole file system mounted again holds every folder on it.
+    assert_eq!(mounts_holding_home(info, "/home/carol", &["/srv data"]), vec!["/srv data".to_string()], "an escaped mount point");
+    // Home on the root file system, /tmp a bind of /data/srv: no overlap;
+    // a bind of / itself onto /tmp: overlap.
+    assert!(mounts_holding_home(info, "/root", FENCE_ROOTS).is_empty());
+    let bind_root = format!("{info}40 22 259:2 / /tmp rw - ext4 /dev/nvme0n1p2 rw\n");
+    assert_eq!(mounts_holding_home(&bind_root, "/root", FENCE_ROOTS), vec!["/tmp".to_string()]);
+}
+
 /// The status's warnings: a missing bus policy is red, with the one command
 /// that installs it, once the fence or agent identity is on; the Unix-socket
 /// block's mode shows (a warning while it records or can't run); the user

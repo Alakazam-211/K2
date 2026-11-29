@@ -545,7 +545,8 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
     sockblock["refused"] = json!(k2_core::agent_sockblock::refused_from_logs(&agents_dir));
     sockblock["allow"] = json!(allow_lists(&agents_dir));
     let fenced_or_identity = crate::agent_isolation::any_fenced() || (k2_core::agent_cgroup::availability().is_ok() && !k2_core::agent_cgroup::switch_off());
-    let warnings = layout_warnings(cfg!(target_os = "linux"), bus_policy.as_deref(), fenced_or_identity, &sockblock, crate::vault::human::daemon_no_new_privs_warning());
+    let mut warnings = layout_warnings(cfg!(target_os = "linux"), bus_policy.as_deref(), fenced_or_identity, &sockblock, crate::vault::human::daemon_no_new_privs_warning());
+    warnings.extend(home_overlap_warnings());
     let choice = agent_scope::owner_choice();
     let b = agent_scope::box_state().unwrap_or_default();
     let why_off = if placing {
@@ -657,6 +658,90 @@ pub fn layout_warnings(linux: bool, bus_policy: Option<&str>, fenced_or_identity
             "tag": if blocking { "NOTE" } else { "YELLOW" },
             "text": "a user systemd manager this user can reach (/run/user/<uid>/bus, systemd-run --user) is held only by the Unix-socket block in enforce",
         }));
+    }
+    out
+}
+
+/// The folders the fence gives a session as their own roots, checked for a
+/// mount that shows a folder holding the home folder.
+pub const FENCE_ROOTS: &[&str] = &["/tmp", "/run", "/var", "/var/tmp", "/dev/shm"];
+
+/// This box: `/proc/self/mountinfo` against the user's home folder (Linux).
+fn home_overlap_warnings() -> Vec<Value> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let (Ok(info), Some(home)) = (std::fs::read_to_string("/proc/self/mountinfo"), k2_core::paths::home_dir()) else { return Vec::new() };
+    let home = std::fs::canonicalize(&home).unwrap_or(home);
+    mounts_holding_home(&info, &home.to_string_lossy(), FENCE_ROOTS)
+        .into_iter()
+        .map(|p| {
+            json!({
+                "level": "warn",
+                "tag": "WARN",
+                "text": format!("This system mounts {p} from a folder that holds the home folder; the folder fence may not fully separate them here."),
+            })
+        })
+        .collect()
+}
+
+/// One `/proc/<pid>/mountinfo` line: (device, root within it, mount point).
+fn mount_line(l: &str) -> Option<(String, String, String)> {
+    let f: Vec<&str> = l.split(' ').collect();
+    let dev = f.get(2)?.to_string();
+    Some((dev, unescape_mount(f.get(3)?), unescape_mount(f.get(4)?)))
+}
+
+/// mountinfo's octal escapes (`\040` for a space).
+fn unescape_mount(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 3 < b.len() && (b'0'..=b'3').contains(&b[i + 1]) && b[i + 2..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+            out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `p` is `dir` or below it (by path parts).
+fn under(p: &str, dir: &str) -> bool {
+    let d = dir.trim_end_matches('/');
+    d.is_empty() || p == d || p.starts_with(&format!("{d}/"))
+}
+
+/// Of `roots`, each one that is its own mount showing a folder that holds
+/// `home` (the same device, and the home folder's place on it at or below
+/// the mount's root). Pure, over the text of a mountinfo.
+pub fn mounts_holding_home(mountinfo: &str, home: &str, roots: &[&str]) -> Vec<String> {
+    let mounts: Vec<(String, String, String)> = mountinfo.lines().filter_map(mount_line).collect();
+    // The mount the home folder is on (the longest mount point holding it;
+    // the last one listed wins a tie, as the kernel stacks them).
+    let Some((home_dev, home_root, home_mp)) = mounts
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| under(home, &m.2))
+        .max_by_key(|(i, m)| (m.2.trim_end_matches('/').len(), *i))
+        .map(|(_, m)| m.clone())
+    else {
+        return Vec::new();
+    };
+    // The home folder's path inside its file system.
+    let rest = home[home_mp.trim_end_matches('/').len()..].trim_start_matches('/');
+    let home_in_fs = format!("{}/{rest}", home_root.trim_end_matches('/'));
+    let mut out = Vec::new();
+    for r in roots {
+        let shown = mounts.iter().rev().find(|m| m.2 == *r);
+        if let Some((dev, mroot, _)) = shown {
+            if *dev == home_dev && under(&home_in_fs, mroot) && !out.iter().any(|o: &String| o == r) {
+                out.push(r.to_string());
+            }
+        }
     }
     out
 }

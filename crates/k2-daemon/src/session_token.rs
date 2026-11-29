@@ -1041,6 +1041,18 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/compute/nodes/rollout/pause",
         "/cli/compute/nodes/rollout/resume",
         "/cli/compute/nodes/rollout/stop",
+        // Share by assigning (0.46.20, `compute_share`): an agent with the
+        // operate or manage switch files and withdraws an offer (only the
+        // owner approves, in person); one with "Allow managing compute
+        // nodes" accepts, declines or leaves for its own workspace. The
+        // switches and settings are NOT here.
+        "/cli/compute/nodes/share",
+        "/cli/compute/nodes/shares",
+        "/cli/compute/nodes/share/withdraw",
+        "/cli/compute/shared",
+        "/cli/compute/shared/accept",
+        "/cli/compute/shared/decline",
+        "/cli/compute/shared/leave",
         // App runtime stage 1 (prd-k2-app-runtime-v1 §5.11.1): the handler
         // scopes a passport to its own workspace's Apps and folders and
         // needs "Allow this agent to manage Apps" for every change.

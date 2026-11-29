@@ -1885,7 +1885,7 @@ fn seat_change(who: &Who, body: &[u8], to: SeatState) -> R<Value> {
 
 // ── the federation leg ───────────────────────────────────────────────
 
-fn trusted_peer(host: &str) -> R<FederationPeer> {
+pub(crate) fn trusted_peer(host: &str) -> R<FederationPeer> {
     #[cfg(test)]
     if let Some(p) = test_seams::peer(host) {
         return Ok(p);
@@ -1915,7 +1915,7 @@ fn own_attestations(r: &trust::StoredRoster) -> Vec<Signed> {
 
 /// A paired server's verified host (what it was paired as, from this
 /// server's own peer record; never a name the peer sends, M2).
-fn verified_host(peer: &FederationPeer) -> String {
+pub(crate) fn verified_host(peer: &FederationPeer) -> String {
     federation::peer_address_host(&peer.subdomain, &peer.base_url).to_ascii_lowercase()
 }
 
@@ -2036,6 +2036,20 @@ pub(crate) fn receive(peer_fp: &str, peer_host: &str, kind: &str, p: &Value) -> 
 
 /// Owner: a client's seat request lands as a held seat offer.
 fn receive_seat_request(peer_fp: &str, peer_host: &str, p: &Value) -> R<Value> {
+    // Q3 (prd-compute-share-by-assign-v1 §7.1): while sharing by offer is
+    // on, another server can't put a seat card in front of us unless the
+    // owner turned seat requests back on. Nothing is written.
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        if !k2_core::compute::share_assign::seat_requests_in_on(&conn) {
+            return Err(no(
+                "seat_requests_off",
+                409,
+                "this server doesn't take seat requests from other servers; its owner offers machines instead",
+            ));
+        }
+    }
     let seat = s(p, "seat").unwrap_or("");
     trust::name_ok("seat", seat).map_err(|e| no(tcodes::BAD_ARGS, 400, e))?;
     let ctl = s(p, "controllerFp").unwrap_or("");

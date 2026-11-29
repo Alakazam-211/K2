@@ -488,6 +488,10 @@ pub(super) const ROWS: &[Route] = &[
     // C3a, vs-live V19): the signed federation envelope from a pinned,
     // trusted peer is the credential (`compute_trust::handle_federation`).
     post("/cli/federation/compute-seat", Public),
+    // Share a node by assigning it (0.46.20): the signed federation
+    // envelope from a pinned, trusted peer is the credential
+    // (`compute_share::handle_federation`); behind the share switch.
+    post("/cli/federation/compute-share", Public),
     post("/cli/federation/inbound", Public),
     get("/cli/federation/outbox", Admin),
     post("/cli/federation/pair/confirm", Admin),

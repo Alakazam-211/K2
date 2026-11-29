@@ -45,6 +45,7 @@ pub mod rollout;
 pub mod scheduler;
 pub mod shards;
 pub mod share;
+pub mod share_assign;
 pub mod store;
 pub mod sync;
 pub mod ticket;

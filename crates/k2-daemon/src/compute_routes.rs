@@ -215,11 +215,11 @@ pub const POST_ROUTES: &[&str] = &[
 ];
 
 pub fn is_route(p: &str) -> bool {
-    ROUTES.contains(&p) || crate::compute_trust::is_route(p) || crate::compute_provenance::is_route(p) || crate::ci_routes::is_route(p) || crate::compute_retention::is_route(p) || crate::compute_node_labels::is_route(p)
+    ROUTES.contains(&p) || crate::compute_share::is_route(p) || crate::compute_trust::is_route(p) || crate::compute_provenance::is_route(p) || crate::ci_routes::is_route(p) || crate::compute_retention::is_route(p) || crate::compute_node_labels::is_route(p)
 }
 
 pub fn is_post_route(p: &str) -> bool {
-    POST_ROUTES.contains(&p) || crate::compute_trust::POST_ROUTES.contains(&p) || crate::compute_provenance::POST_ROUTES.contains(&p) || crate::ci_routes::POST_ROUTES.contains(&p) || crate::compute_retention::POST_ROUTES.contains(&p) || crate::compute_node_labels::POST_ROUTES.contains(&p)
+    POST_ROUTES.contains(&p) || crate::compute_share::POST_ROUTES.contains(&p) || crate::compute_trust::POST_ROUTES.contains(&p) || crate::compute_provenance::POST_ROUTES.contains(&p) || crate::ci_routes::POST_ROUTES.contains(&p) || crate::compute_retention::POST_ROUTES.contains(&p) || crate::compute_node_labels::POST_ROUTES.contains(&p)
 }
 
 pub fn is_socket(p: &str) -> bool {
@@ -771,6 +771,8 @@ pub fn handle_from(path: &str, who: Who, body: &[u8], params: &HashMap<String, S
         p if crate::ci_routes::is_route(p) => crate::ci_routes::handle(p, &who, body, params, mgr),
         // Node rosters, lanes, seats, signer pairing (0.46.10 C1/C3a).
         p if crate::compute_trust::is_route(p) => crate::compute_trust::handle(p, &who, body, params),
+        // Share a node by assigning it (0.46.20, prd-compute-share-by-assign-v1).
+        p if crate::compute_share::is_route(p) => crate::compute_share::handle(p, &who, body, params, mgr),
         _ => Err(no("not_found", 404, "no such compute route")),
     };
     match r {
@@ -889,6 +891,11 @@ fn node_remove(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     let n = node_or_404(s(&v, "node"))?;
     let ended = remove_now(&who.label(), &n)?;
     Ok(serde_json::json!({"ok": true, "node": n.name, "state": "revoked", "jobsCancelled": ended}))
+}
+
+/// [`remove_now`] for a shared node this server leaves (`compute_share`).
+pub(crate) fn remove_now_pub(by: &str, n: &store::NodeRow) -> R<usize> {
+    remove_now(by, n)
 }
 
 /// Revoke a node now: cancel its queued and running jobs, tell it, forget

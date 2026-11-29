@@ -113,11 +113,20 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/compute/nodes/servers", Admin),
     post("/cli/compute/nodes/servers/add", Admin),
     post("/cli/compute/nodes/servers/limits", Admin),
+    // The owner's cap on servers (0.46.20, §9): lowering at once, raising
+    // held for the owner (handler: an operator or a manager).
+    post("/cli/compute/nodes/servers/max", Admin),
     // Changing a node's owner server is the owner's alone (Q9), and held
     // for the owner's approval (prd-macos-tenant-compute-v1 §6).
     post("/cli/compute/nodes/servers/owner", Owner),
     post("/cli/compute/nodes/servers/pause", Admin),
     post("/cli/compute/nodes/servers/revoke", Owner),
+    // Share by assigning (0.46.20, prd-compute-share-by-assign-v1 §5.2):
+    // file an offer (held for the owner's in-person approval), list,
+    // withdraw. Agents need the operate or manage switch (the handler).
+    post("/cli/compute/nodes/share", Admin),
+    post("/cli/compute/nodes/share/withdraw", Admin),
+    get("/cli/compute/nodes/shares", Admin),
     // A node that says this server owns it now is taken over only by the
     // owner, in person (prd-macos-tenant-compute-v1 MT36).
     post("/cli/compute/nodes/take-owner", Owner),
@@ -154,6 +163,16 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/compute/seats/suspend", Admin),
     // iPhone on a Mac node: the node proves its key in a handshake bound
     // to a session this server opened on it; fails closed.
+    // Share by assigning (0.46.20): the feature and offers switches (the
+    // owner's; offers in: the owner or an Admin), then the partner side:
+    // offers made to this server, accept / decline / leave (a person, or an
+    // agent with "Allow managing compute nodes": the handler).
+    get("/cli/compute/share/settings", Admin),
+    post("/cli/compute/share/settings/set", Admin),
+    get("/cli/compute/shared", Admin),
+    post("/cli/compute/shared/accept", Admin),
+    post("/cli/compute/shared/decline", Admin),
+    post("/cli/compute/shared/leave", Admin),
     get("/cli/compute/sim-stream", Public),
     // prd-compute-blacksmith-class-v1 O2: a reader of one of the caller's jobs.
     get("/cli/compute/stats", Member),

@@ -457,6 +457,7 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
     };
     let mut binding = req.code_binding.trim().to_ascii_lowercase();
     let mut seat_enrol: Option<k2_core::compute::trust::SeatRow> = None;
+    let mut share_enrol: Option<k2_core::compute::share_assign::InboxRow> = None;
     let (entry, via) = if let Some(ticket) = req.ticket.as_deref() {
         // One-click (same Connect account): the control plane's signed
         // ticket stands in for the code. Still only `pending`.
@@ -483,6 +484,15 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
                 return refuse(&mut ws, r.code(), &r.message()).await;
             }
         }
+    } else if let Some((row, name)) = crate::compute_share::share_enrol(&binding, &node_fp) {
+        // Share by assign (prd-compute-share-by-assign-v1 §5.10): a node
+        // enrolling with the one code minted for an offer this server
+        // accepted, whose key is the offered node's. Confirmed below, no SAS.
+        share_enrol = Some(row.clone());
+        (
+            compute::enroll::CodeEntry { binding: binding.clone(), name, minted_by: format!("share:{}", row.id), expires_at: compute::now() + 600 },
+            "code",
+        )
     } else if let Some((seat, name)) = k2_core::compute::ci_enabled().then(|| crate::compute_trust::seat_enrol(&binding, &node_fp)).flatten() {
         // (Seat codes only while CI on compute is on: 0.46.10 ships it
         // dark, and then a code is today's enroll code or nothing.)
@@ -598,19 +608,26 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
         // The node proved the code and its key; only this server's old row
         // for it is in the way. The code stays good (until its own expiry)
         // so the node's retry works once the owner removes that row.
-        if code == "already_enrolled" && via == "code" && seat_enrol.is_none() {
+        if code == "already_enrolled" && via == "code" && seat_enrol.is_none() && share_enrol.is_none() {
             compute::enroll::restore(entry.clone());
         }
         return refuse(&mut ws, code, "a live node already has this name or key; remove it first").await;
     }
     // C3a (V20): a seat node is confirmed by the owner's roster, not a SAS.
-    let state = match &seat_enrol {
-        Some(seat) => {
+    let state = match (&seat_enrol, &share_enrol) {
+        (Some(seat), _) => {
             let (id, seat) = (node_id.clone(), seat.clone());
             let _ = tokio::task::spawn_blocking(move || crate::compute_trust::seat_enrolled(&id, &seat)).await;
             "active"
         }
-        None => "pending",
+        // The offer is the trust anchor (the owner's federation-signed
+        // offer named this node key): confirmed, no SAS.
+        (None, Some(row)) => {
+            let (id, row) = (node_id.clone(), row.clone());
+            let _ = tokio::task::spawn_blocking(move || crate::compute_share::share_enrolled(&id, &row)).await;
+            "active"
+        }
+        (None, None) => "pending",
     };
     k2_core::agent_hooks::emit(
         k2_core::agent_hooks::HookEvent::SyncSettings,

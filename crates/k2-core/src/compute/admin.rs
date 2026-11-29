@@ -43,6 +43,9 @@ pub const APPROVAL_ENGINE: &str = "compute";
 pub const APPROVAL_KEY_NAME: &str = "node-admin";
 /// The vault confirm action an approval consumes (§7.4).
 pub const CONFIRM_ACTION: &str = "node-admin";
+/// A held share offer (prd-compute-share-by-assign-v1 §5.6): no steps; the
+/// owner's approval signs the offer statement instead of sealing commands.
+pub const KIND_SHARE: &str = "share";
 
 /// Stable error codes (exit 3 with teaching text, or exit 2 for held).
 pub mod codes {

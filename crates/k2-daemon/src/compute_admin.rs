@@ -765,6 +765,14 @@ fn approve(who: &Who, body: &[u8]) -> R<Value> {
         k2_vault::HumanProof::Confirmed { method } => method,
         k2_vault::HumanProof::None => return Err(no(acodes::VAULT_CONFIRM_REQUIRED, 403, "no owner confirm")),
     };
+    // Share by assign (prd-compute-share-by-assign-v1 §5.7): the owner's
+    // in-person approval signs the offer statement with the approval key
+    // (its own domain); nothing is sent to the node now.
+    if req.kind == admin::KIND_SHARE {
+        let owner_sign = |m: &[u8]| -> Result<[u8; 64], String> { approval_sign(&vault, m) };
+        let out = crate::compute_share::approve_share(&req, &who.label(), &via, &owner_sign)?;
+        return Ok(json!({"ok": true, "share": out, "sent": false, "note": out["note"].clone()}));
+    }
     let node = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1225,11 +1233,17 @@ pub fn on_admin_result(node_id: &str, r: wire::AdminResult) {
         crate::compute_ws::notify_change();
         return;
     }
+    // Share by assign: a `servers.assign` this server sent for an offer.
+    if crate::compute_share::on_admin_result(node_id, &r) {
+        crate::compute_ws::notify_change();
+        return;
+    }
     if wait_deliver(&r) {
         crate::compute_ws::notify_change();
         return;
     }
     let mut msg: Option<(RequestRow, String)> = None;
+    let mut widened: Vec<(String, Value)> = Vec::new();
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1266,6 +1280,11 @@ pub fn on_admin_result(node_id: &str, r: wire::AdminResult) {
             // A servers.* change landed (or failed): mirror the list again.
             refresh_servers_soon(node_id);
         }
+        if r.state == "done" {
+            if let Some(st) = req.steps().ok().and_then(|s| s.into_iter().nth(step)).filter(|st| st.verb == pshare::VERB_LIMITS) {
+                widened.push((req.node_id.clone(), st.args.clone()));
+            }
+        }
         if r.state == "done" && step + 1 < req.cmd_ids.len() {
             admin::set_step_result(&conn, &req.id, &result);
             admin::reopen_for_next(&conn, &req.id);
@@ -1284,6 +1303,20 @@ pub fn on_admin_result(node_id: &str, r: wire::AdminResult) {
     }
     if let Some((req, text)) = msg {
         notify_proposer(&req, &text);
+    }
+    // An approved widening landed: a partner that got the node by an offer
+    // hears of its new share.
+    for (nid, args) in widened {
+        let node = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            store::node_by_id(&conn, &nid).map(|n| (n.clone(), store::node_servers(&conn, &nid)))
+        };
+        if let (Some((node, rows)), Ok(la)) = (node, serde_json::from_value::<pshare::LimitsArgs>(args)) {
+            if let Some(row) = rows.iter().find(|x| x.label == la.server || format!("slot:{}", x.slot) == la.server) {
+                crate::compute_share::notify_change(&node, &row.label, "limits", Some(&la.set.apply(&row.limits)));
+            }
+        }
     }
     pump(node_id);
     k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "admin_request"}));
@@ -1890,6 +1923,9 @@ fn watch_pass() {
     }
     crate::compute_rollout::maybe_follow(now);
     crate::compute_rollout::tick(now);
+    // Share by assign (0.46.20): expiry on both sides, offers to send,
+    // accepted offers' assigns, notices (headless).
+    crate::compute_share::tick();
     // Node rosters (0.46.10 C1): expire trust requests; re-sign an
     // unchanged roster before signers find it stale (V13). Not while CI on
     // compute is off (0.46.10 ships it dark): nothing signed, sent or written.
@@ -2151,10 +2187,21 @@ static SERVERS_REFRESHING: Mutex<Option<std::collections::HashSet<String>>> = Mu
 /// whichever refresh landed last: the route's own, or the ticker's that
 /// raced it (macOS r8: the ticker's answer landed and the route's timed
 /// out, so the reply had no `maxServers`/`solo` though its rows were new).
-static SERVERS_META: Mutex<Option<HashMap<String, (u8, bool)>>> = Mutex::new(None);
+static SERVERS_META: Mutex<Option<HashMap<String, (u8, bool, Option<u8>)>>> = Mutex::new(None);
 
-fn servers_meta(node_id: &str) -> Option<(u8, bool)> {
+fn servers_meta(node_id: &str) -> Option<(u8, bool, Option<u8>)> {
     SERVERS_META.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(node_id).copied())
+}
+
+/// The owner's cap on `node_id` as it last listed it (`None` = no cap, or
+/// not known yet). A node older than 0.46.20 always has one: its file's.
+pub(crate) fn cached_cap(node_id: &str) -> Option<u8> {
+    let (max, _, cap) = servers_meta(node_id)?;
+    if features(node_id).iter().any(|f| f == k2_core::compute::proto::assign::FEATURE_SERVERS_ASSIGN) {
+        cap
+    } else {
+        Some(max)
+    }
 }
 
 /// Mirror the node's server list now (blocking, up to [`ANSWER_WAIT`]).
@@ -2180,7 +2227,9 @@ fn refresh_servers(node: &store::NodeRow) -> R<pshare::ServersList> {
     for (key, text) in notes {
         share_note(&node.id, &key, &text);
     }
-    SERVERS_META.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(node.id.clone(), (meta.max_servers, meta.solo));
+    SERVERS_META.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(node.id.clone(), (meta.max_servers, meta.solo, meta.cap));
+    // Share by assign: an assigned line that went active, or dropped.
+    crate::compute_share::on_mirror(node, &rows);
     Ok(meta)
 }
 
@@ -2396,16 +2445,26 @@ fn servers_list(who: &Who, params: &HashMap<String, String>, mgr: Option<&Manage
     .collect::<Vec<_>>();
     // From the node when it was just asked, else from the last mirror
     // (this daemon's run), like the rows.
-    let (max_servers, solo) = match (&meta, servers_meta(&node.id)) {
-        (Some(m), _) => (Some(m.max_servers), Some(m.solo)),
-        (None, Some((m, s))) => (Some(m), Some(s)),
-        (None, None) => (None, None),
+    let (max_servers, solo, cap) = match (&meta, servers_meta(&node.id)) {
+        (Some(m), _) => (Some(m.max_servers), Some(m.solo), m.cap),
+        (None, Some((m, s, c))) => (Some(m), Some(s), c),
+        (None, None) => (None, None, None),
+    };
+    // 0.46.20: offers of this node to other servers, beside its servers.
+    let offers: Vec<Value> = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::compute::share_assign::offers(&conn, Some(&node.id))
+            .into_iter()
+            .filter(|o| o.is_open() || o.state == "failed")
+            .map(|o| json!({"id": o.id, "host": o.peer_host, "state": o.state, "trust": o.trust, "createdAt": o.created_at, "error": o.last_error}))
+            .collect()
     };
     // Who may do the owner-only acts here (revoke, change the owner; Q9):
     // the server's owner in person, never an Admin login or an agent.
     let owner_acts = who.is_owner() && who.passport().is_none() && mgr.is_none();
-    Ok(json!({"node": node.name, "role": "owner", "shared": node.shared, "maxServers": max_servers, "solo": solo,
-        "servers": list, "requests": pending, "note": note, "ownerActs": owner_acts}))
+    Ok(json!({"node": node.name, "role": "owner", "shared": node.shared, "maxServers": max_servers, "cap": cap, "solo": solo,
+        "servers": list, "requests": pending, "offers": offers, "note": note, "ownerActs": owner_acts}))
 }
 
 fn limits_from(v: &Value) -> R<pshare::ShareOverrides> {
@@ -2437,15 +2496,18 @@ fn servers_add(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
         "team" => pshare::Trust::Team,
         _ => return Err(no(acodes::BAD_ARGS, 400, "--trust is own (your own servers) or team (other people's)")),
     };
+    // The node's own `tenant-wall` feature decides, never the OS name
+    // (prd-compute-share-by-assign-v1 §10): a Mac doesn't offer it until
+    // its per-server users exist.
     let macos = matches!(node.os.as_deref(), Some("macos") | Some("darwin"));
-    if trust == pshare::Trust::Team && (macos || !features(&node.id).iter().any(|f| f == pshare::FEATURE_TENANT_WALL)) {
+    if trust == pshare::Trust::Team && !features(&node.id).iter().any(|f| f == pshare::FEATURE_TENANT_WALL) {
         return Err(no(
             pshare::codes::TEAM_NEEDS_TENANT_WALL,
             409,
             format!(
                 "{} can't take other people's servers yet: {}. Add your own servers with --trust own",
                 node.name,
-                if macos { "Macs take them in 0.46.4 (a user per server)" } else { "its tenant wall isn't on" }
+                if macos { "this Mac can't keep other people's jobs apart yet" } else { "its tenant wall isn't on" }
             ),
         ));
     }
@@ -2614,6 +2676,8 @@ fn servers_limits(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
             if result.as_ref().is_some_and(|r| r.code.as_deref() == Some(wire::code::APPROVAL_REQUIRED)) {
                 return hold("the node counts this as a widening");
             }
+            // A partner that got this node by an offer hears of it (§5.13).
+            crate::compute_share::notify_change(&node, &row.label, "limits", Some(&largs.set.apply(&row.limits)));
             Ok(json!({"ok": true, "node": node.name, "server": row.label, "changed": true, "class": "operate", "cmdId": cmd_id, "note": "narrowed at once"}))
         }
         _ => {
@@ -2639,6 +2703,7 @@ fn servers_pause(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let args = json!({"server": server});
     let (cmd_id, _) = servers_operate(who, &node, verb, &args)?;
     crate::compute_routes::audit(who, "server_pause", Some(&node.id), op.workspace.as_deref(), None, json!({"server": server, "verb": verb, "cmdId": cmd_id}));
+    crate::compute_share::notify_change(&node, &server, if verb == pshare::VERB_PAUSE { "paused" } else { "resumed" }, None);
     let note = if verb == pshare::VERB_PAUSE { "its queued jobs wait; running ones finish; it can still queue" } else { "its queued jobs may start again" };
     Ok(json!({"ok": true, "node": node.name, "server": server, "action": verb, "cmdId": cmd_id, "note": note}))
 }
@@ -2659,6 +2724,7 @@ fn servers_revoke(who: &Who, body: &[u8]) -> R<Value> {
     let args = serde_json::to_value(pshare::RevokeArgs { server: server.clone(), now, wipe }).map_err(|e| no("internal", 500, e.to_string()))?;
     let (cmd_id, _) = servers_operate(who, &node, pshare::VERB_REVOKE, &args)?;
     crate::compute_routes::audit(who, "server_revoke", Some(&node.id), None, None, json!({"server": server, "now": now, "wipe": wipe, "cmdId": cmd_id}));
+    crate::compute_share::notify_change(&node, &server, "revoked", None);
     share_note(&node.id, &format!("revoked:{server}:{}", compute::now()), &format!("{}: {server} was revoked; its queued jobs are cancelled{}.", node.name, if now { " and its running jobs stopped" } else { ", running ones finish" }));
     Ok(json!({
         "ok": true,
@@ -2780,6 +2846,78 @@ fn servers_owner(who: &Who, body: &[u8]) -> R<Value> {
 // ── for compute_trust (node rosters, lanes, seats: 0.46.10 C1/C3a) ───
 
 /// The vault (test seam included).
+/// `servers_ready` for the share routes.
+pub(crate) fn servers_ready_pub(node: &store::NodeRow) -> R<()> {
+    servers_ready(node)
+}
+
+/// A node's `servers.toml` label for a server host (`luzz.k2.dev`):
+/// k2-node's `label_of("https://luzz.k2.dev")`.
+pub(crate) fn server_label_of(host: &str) -> String {
+    let mut s: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' }).collect();
+    s.truncate(64);
+    if s.is_empty() {
+        "server".into()
+    } else {
+        s
+    }
+}
+
+/// File a share offer as a held node-admin request of kind `share` (the
+/// owner's in-person approval signs it; `compute_share::approve_share`).
+pub(crate) fn file_share_request(who: &Who, mgr: Option<&Manager>, node: &store::NodeRow, body: &Value, summary: &str, reason: Option<&str>) -> R<Value> {
+    let op = servers_operator(who, mgr)?;
+    file_request(&op, node, admin::KIND_SHARE, Class::Privileged, body, summary, reason)
+}
+
+/// File one held command (an operator's `servers.max` raise).
+pub(crate) fn file_command_request(who: &Who, mgr: Option<&Manager>, node: &store::NodeRow, verb: &str, args: &Value, summary: &str, reason: Option<&str>) -> R<Value> {
+    let op = servers_operator(who, mgr)?;
+    let class = admin::validate_step(verb, args).map_err(|(code, hint)| no(code, 400, hint))?;
+    file_request(&op, node, "command", class, &json!({"verb": verb, "args": args}), summary, reason)
+}
+
+/// An Operate command now from an operator or a manager, waiting briefly.
+pub(crate) fn send_and_wait_mgr(who: &Who, mgr: Option<&Manager>, node: &store::NodeRow, verb: &str, args: &Value) -> R<Option<wire::AdminResult>> {
+    servers_operator(who, mgr)?;
+    not_tenant(node)?;
+    send_direct(who, node, Class::Operate, verb, args, Some(ANSWER_WAIT)).map(|(_, r)| r)
+}
+
+/// An Operate command this server sends on its own (a partner left: its
+/// line is revoked). Not gated by the CI preview.
+pub(crate) fn send_operate_system_any(label: &str, node: &store::NodeRow, verb: &str, args: &Value) -> R<String> {
+    not_tenant(node)?;
+    let key = controller_key()?;
+    let cmd = build_command(node, &key.fingerprint(), Class::Operate, verb, args, None, label, None, compute::now())?;
+    let sealed = wire::sign_controller(&key, &cmd).map_err(|e| no("seal_failed", 500, e))?;
+    if !send(&node.id, Frame::Admin(frames::AdminFrame { cmd: sealed })) {
+        return Err(no(codes::NODE_OFFLINE, 409, format!("{} is offline", node.name)));
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    store::record_event(&conn, label, "admin_sent", Some(&node.id), None, None, json!({"cmdId": cmd.cmd_id, "verb": verb, "class": "operate"}));
+    Ok(cmd.cmd_id)
+}
+
+/// `servers.assign` (prd-compute-share-by-assign-v1 §5.8): controller-
+/// signed, labelled privileged, with no per-command owner signature: the
+/// args carry the owner's signed offer, which the node checks.
+pub(crate) fn send_assign(label: &str, node: &store::NodeRow, args: &Value) -> R<String> {
+    not_tenant(node)?;
+    let key = controller_key()?;
+    let verb = k2_core::compute::proto::assign::VERB_ASSIGN;
+    let cmd = build_command(node, &key.fingerprint(), Class::Privileged, verb, args, None, label, None, compute::now())?;
+    let sealed = wire::sign_controller(&key, &cmd).map_err(|e| no("seal_failed", 500, e))?;
+    if !send(&node.id, Frame::Admin(frames::AdminFrame { cmd: sealed })) {
+        return Err(no(codes::NODE_OFFLINE, 409, format!("{} is offline", node.name)));
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    store::record_event(&conn, label, "admin_sent", Some(&node.id), None, None, json!({"cmdId": cmd.cmd_id, "verb": verb, "class": "privileged"}));
+    Ok(cmd.cmd_id)
+}
+
 pub(crate) fn trust_vault() -> R<std::sync::Arc<k2_vault::LocalVault>> {
     vault()
 }

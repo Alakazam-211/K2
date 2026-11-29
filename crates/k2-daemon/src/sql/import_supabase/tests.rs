@@ -349,7 +349,7 @@ fn the_imported_auth_schema_is_marked_k2_s() {
     let s = standin::auth_sql("db_migrator", "db_agent");
     let mark = k2_root_proto::k2_auth::AUTH_SCHEMA_MARK;
     assert!(s.contains(&format!("COMMENT ON SCHEMA auth IS '{mark}';")), "{s}");
-    assert!(k2_root_proto::k2_auth::AUTH_SCHEMA_OWNER_QUERY.contains(mark), "the compat check reads the same words");
+    assert!(k2_root_proto::k2_auth::auth_schema_owner_query().contains(mark), "the compat check reads the same words");
 }
 
 // ── T5: one migration from CI, as SQL text ───────────────────────────

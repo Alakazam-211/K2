@@ -423,7 +423,7 @@ fn real_pg_import_supabase_end_to_end() {
     c.check("T4: supabase_migrations.schema_migrations kept row for row, the migrator's", ledger == format!("20240101120000:init:2,20240215093000:add notes:1|{migrator}"), &ledger);
     let closed = b.su(DST_PORT, db, "SELECT has_table_privilege('authenticated', 'supabase_migrations.schema_migrations', 'SELECT') || '/' || has_table_privilege('anon', 'supabase_migrations.schema_migrations', 'SELECT');");
     c.check("T4: no App role reads the ledger", closed == "false/false", &closed);
-    let marked = b.su(DST_PORT, db, k2_root_proto::k2_auth::AUTH_SCHEMA_OWNER_QUERY);
+    let marked = b.su(DST_PORT, db, &k2_root_proto::k2_auth::auth_schema_owner_query());
     c.check("the imported auth schema carries the compat mark (compat on takes it over)", !marked.is_empty() && !matches!(marked.as_str(), "none" | "other"), &marked);
     let roles = b.su(DST_PORT, "postgres", "SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'supabase_admin', 'app_reporter');");
     c.check("the standard roles exist (service_role BYPASSRLS), Supabase's don't", roles == "anon:falsefalse,authenticated:falsefalse,service_role:falsetrue", &roles);

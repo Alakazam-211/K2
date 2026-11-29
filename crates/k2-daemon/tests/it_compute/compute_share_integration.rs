@@ -36,6 +36,7 @@ impl Drop for Env {
             None => std::env::remove_var("HOME"),
         }
         std::env::remove_var("K2_COMPUTE");
+        std::env::remove_var("K2_FEDERATION");
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }
@@ -49,6 +50,9 @@ fn setup() -> Env {
     let env = Env { prev_home: std::env::var_os("HOME"), home: home.clone(), _guard: guard };
     std::env::set_var("HOME", &home);
     std::env::set_var("K2_COMPUTE", "1");
+    // Federation on, so the compute-share leg reaches its handler (off,
+    // every /cli/federation/* route is already dark).
+    std::env::set_var("K2_FEDERATION", "1");
     env
 }
 

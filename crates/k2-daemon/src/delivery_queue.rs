@@ -51,6 +51,16 @@ fn lanes() -> std::sync::MutexGuard<'static, HashMap<String, VecDeque<Job>>> {
 /// lane on (before boot), it runs on the caller's thread instead: a
 /// delivery is never dropped.
 pub(crate) fn run_later(key: &str, job: impl FnOnce() + Send + 'static) {
+    // Tests: the job reads the caller's scoped K2 database on the lane's
+    // thread (`k2_core::db::scoped_for_test` is per thread).
+    #[cfg(test)]
+    let job = {
+        let scoped = k2_core::db::scoped_handle_for_test();
+        move || match scoped {
+            Some(h) => k2_core::db::with_scoped_handle(h, job),
+            None => job(),
+        }
+    };
     let job: Job = Box::new(job);
     let mut map = lanes();
     if let Some(queue) = map.get_mut(key) {

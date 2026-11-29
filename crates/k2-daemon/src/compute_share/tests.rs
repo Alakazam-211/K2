@@ -514,6 +514,11 @@ fn the_switch() {
         assert_eq!(call(SHARE_SETTINGS_SET, &ana, json!({"byAssign": true}), None).unwrap_err().0, 403);
         call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true}), None).unwrap();
         assert!(!sa::seat_requests_in_on(&k2_core::db::shared().lock()), "Q3: off by default once sharing by offer is on");
+        // A paired server's seat request can't put a card in front of us.
+        let before = count("compute_trust_requests");
+        let e = crate::compute_trust::receive(&t.partner_peer.fingerprint, PARTNER, crate::compute_trust::KIND_SEAT_REQUEST, &json!({"seat": "s1", "controllerFp": "a".repeat(64)})).unwrap_err();
+        assert_eq!(e.code, "seat_requests_off");
+        assert_eq!(count("compute_trust_requests"), before, "nothing filed");
         call(SHARE_SETTINGS_SET, &Who::Owner, json!({"seatRequestsIn": true}), None).unwrap();
         assert!(sa::seat_requests_in_on(&k2_core::db::shared().lock()));
     });

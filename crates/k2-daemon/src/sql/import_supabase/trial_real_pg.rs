@@ -781,6 +781,18 @@ async fn real_pg_reference_app_trial_end_to_end() {
     let left = b.su(DST_PORT, DB, "SELECT to_regclass('public.half') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120200%') \
         AND NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261124120200');");
     c.check("T5: and changes nothing (no table, no ledger row)", left == "t", &left);
+    // psql's meta-commands are never read: the text goes to Postgres as is,
+    // so `\!` (a shell command on the server under psql) and `\o` are
+    // Postgres's syntax error, nothing runs and nothing is recorded (the
+    // bite: through psql the file appears).
+    let marker = std::env::temp_dir().join(format!("k2-trial-meta-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let meta_sql = format!("CREATE TABLE public.meta_t (x int);\n\\! touch {}\n\\o {}.out\nSELECT 1;\n", marker.display(), marker.display());
+    let meta = migrate("20261124120300", "meta", &meta_sql);
+    c.check("T5: a psql meta-command is Postgres's syntax error", !meta.status.starts_with("200") && meta.body.contains("syntax error"), &meta.body);
+    c.check("T5: and runs nothing on the server", !marker.exists() && !std::path::Path::new(&format!("{}.out", marker.display())).exists(), marker.display().to_string());
+    let left = b.su(DST_PORT, DB, "SELECT to_regclass('public.meta_t') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120300%');");
+    c.check("T5: and changes nothing", left == "t", &left);
     let other = migrate("20261124120000", "job_priority", "SELECT 1;");
     c.check("T5: other SQL under a recorded version is 409 checksum_mismatch", other.status.starts_with("409") && other.body.contains("checksum_mismatch"), &other.body);
     let (_, svc_key) = k2_core::api_keys::create_app_key("srv", &svc, r#"{"scopes":["service"]}"#).expect("server key");

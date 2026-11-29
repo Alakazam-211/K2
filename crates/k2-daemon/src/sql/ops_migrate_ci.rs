@@ -203,15 +203,59 @@ pub(crate) fn migration_body(sql: &str) -> Result<String, OpsError> {
     Ok(stmts[lo..hi].iter().map(|s| format!("{s};\n")).collect())
 }
 
-/// psql as `user` with the whole script in one transaction (`-1 -f -`):
-/// any error rolls every statement back, and the answer is Postgres's.
-fn exec_as_tx(ops: &dyn SystemOps, db: &str, user: &str, password: &str, sql: &str) -> Result<String, OpsError> {
-    let cl = cluster_of(db)?;
-    let port = cl.port_arg();
-    let (mut args, stdin) = role_psql_args(&port, db, user, None, sql);
-    args.extend(["-1", "-f", "-"]);
-    let out = ops.run_cmd(&cl.client_bin(ops, "psql"), &args, &[("PGPASSWORD", password)], stdin).map_err(OpsError::Engine)?;
-    Ok(String::from_utf8_lossy(&out).trim().to_string())
+/// The whole script as `user` on `db`, in one transaction, sent to
+/// Postgres as one simple query (tokio-postgres's `batch_execute`; the
+/// server runs a multi-statement query as one implicit transaction): any
+/// error rolls every statement back, and the answer is Postgres's.
+///
+/// Never through psql: psql reads a script's backslash meta-commands
+/// outside quotes (`\!` runs a shell command on this server, `\c` connects
+/// elsewhere, `\o`, `\w` and `\copy` write files, `\i` reads them), and
+/// this text comes from an App's CI. Postgres itself has no such commands:
+/// a backslash there is a syntax error.
+fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<(), OpsError> {
+    let port = cluster_of(db)?.port;
+    std::thread::scope(|s| {
+        s.spawn(|| -> Result<(), OpsError> {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| OpsError::Engine(format!("migration runtime: {e}")))?;
+            rt.block_on(async {
+                let mut cfg = tokio_postgres::Config::new();
+                cfg.host("127.0.0.1")
+                    .port(port)
+                    .user(user)
+                    .password(password)
+                    .dbname(db)
+                    .application_name("k2 migrate")
+                    .connect_timeout(std::time::Duration::from_secs(10));
+                let (client, conn) = cfg.connect(tokio_postgres::NoTls).await.map_err(|e| pg_engine(&e))?;
+                let driver = tokio::spawn(conn);
+                let ran = client.batch_execute(script).await.map_err(|e| pg_engine(&e));
+                drop(client);
+                let _ = driver.await;
+                ran
+            })
+        })
+        .join()
+        .unwrap_or_else(|_| Err(OpsError::Engine("the migration's thread stopped".into())))
+    })
+}
+
+/// Postgres's own error, as psql would print it (`ERROR:  …`, then its
+/// detail and hint).
+fn pg_engine(e: &tokio_postgres::Error) -> OpsError {
+    match e.as_db_error() {
+        Some(d) => {
+            let mut m = format!("ERROR:  {}", d.message());
+            if let Some(x) = d.detail() {
+                m.push_str(&format!("\nDETAIL:  {x}"));
+            }
+            if let Some(x) = d.hint() {
+                m.push_str(&format!("\nHINT:  {x}"));
+            }
+            OpsError::Engine(m)
+        }
+        None => OpsError::Engine(format!("database connection: {e}")),
+    }
 }
 
 /// The script [`migrate_sql`] runs: the migration, then its row in
@@ -260,7 +304,7 @@ pub fn migrate_sql(ops: &dyn SystemOps, secrets: &dyn SecretStore, row: &DbRow, 
     }
     let ledger = has_supabase_ledger(ops, &row.name, &user, &pw)?;
     let script = migrate_sql_script(&body, &k2_version, &checksum, ledger.then_some((version, name)));
-    exec_as_tx(ops, &row.name, &user, &pw, &script)?;
+    exec_on_server(&row.name, &user, &pw, &script)?;
     privilege_sync_for_row(ops, secrets, row)?;
     seal_k2_internal_tables(ops, &cluster_of(&row.name)?, &row.name)?;
     let mut ledgers = vec!["_k2_migrations"];

@@ -1,7 +1,7 @@
 import type { MosaicNode } from 'react-mosaic-component'
-import type { DesignItemData, SerializedDesignItem } from '@/components/Design/design-serialize'
-import type { MobileItemData, SerializedMobileItem } from '@/components/Mobile/mobile-serialize'
-import type { DesktopItemData, SerializedDesktopItem } from '@/components/Desktop/desktop-serialize'
+import type { DesignItemData } from '@/components/Design/design-serialize'
+import type { MobileItemData } from '@/components/Mobile/mobile-serialize'
+import type { DesktopItemData } from '@/components/Desktop/desktop-serialize'
 
 // ── Item Types ────────────────────────────────────────────────────────────
 

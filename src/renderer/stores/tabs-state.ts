@@ -20,7 +20,7 @@ import type {
 //
 // A ROOM is one workspace shown on one server: `(hostKey, projectId,
 // workspaceId)`. Each room has its own tabs store instance, built by
-// `createTabsStore(binding)`. Everything that used to be module state here
+// `createTabsStore(binding)`. Everything that used to be module state in tabs.ts
 // (layout revisions, acked layouts, the save lanes, the autosave debounce
 // and retry timers, the workspace socket handles, the load gate, the tab
 // counter) lives in that instance's closure, and every daemon call the
@@ -28,7 +28,7 @@ import type {
 // never passed per call (vs-live MS65), so the store cannot express a write
 // to another server.
 //
-//   - The PRIMARY room (`useTabsStore`, below) is the window's own room. It
+//   - The PRIMARY room (`useTabsStore`, in tabs.ts) is the window's own room. It
 //     follows the window's selected workspace, stashes the others, loads
 //     every layout (`load-all`), and resets on a server switch — exactly
 //     what the module singleton did before M3.
@@ -39,7 +39,7 @@ import type {
 //
 // The cross-store getters the projects / presets stores used to inject into
 // module refs are now the binding's `deps`. The primary room's deps are the
-// registered ones (`register*` below); a pinned room's deps are its own
+// registered ones (`register*` in tabs-room-deps.ts); a pinned room's deps are its own
 // server's data, passed at creation. A path lookup only ever searches the
 // room's own project list (MS3).
 
@@ -421,7 +421,7 @@ export interface TabsState {
 
   // 0.38.0 Commit 4 — cross-window tab sync retired. Daemon push via
   // `/cli/sessions/events` is the new source of truth; see
-  // `subscribeForActiveWorkspace` below the store body.
+  // `subscribeForActiveWorkspace` in `createTabsStore` (tabs.ts).
 }
 
 /** The room-level operations of one tabs store instance that are not store
@@ -481,9 +481,7 @@ export interface TabsRoomApi {
     layoutRevisions: Map<string, number>
     ackedLayouts: Map<string, { canonical: string; layout: SerializedLayout }>
     setAckedLayout(key: string, layout: SerializedLayout): void
-    isLayoutSaveSuppressed(): boolean
     hasLoadedWorkspaceSessions(): boolean
-    activeSessionEventsKey(): string | null
     tryReorderTabsInPlace(key: string, layout: SerializedLayout): boolean
     resetLayoutSync(): void
   }

@@ -82,7 +82,7 @@ interface AlacrittyTerminalViewProps {
   onExit?: (exitCode: number) => void
   /** performance.now() at Cmd+T / Cmd+Shift+T press. Used to log
    *  end-to-end spawn→visible latency for parity comparison with
-   *  Kessel. See tabs.ts TerminalItemData.spawnedAt. */
+   *  Kessel. See tabs-types.ts TerminalItemData.spawnedAt. */
   spawnedAt?: number
 }
 

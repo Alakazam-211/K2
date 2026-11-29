@@ -170,7 +170,8 @@ function mapTabAcrossGroups(
  *  tabs stamp the renderer they see AT CREATION, so toggling the
  *  setting mid-session doesn't hot-swap open panes — only new ones
  *  pick up the change. Safe to call from anywhere in the renderer
- *  process (every terminal-tab creation path below goes through this). */
+ *  process (every terminal-tab creation path, here, in tabs-layout-format.ts
+ *  and in tabs.ts, goes through this). */
 function currentRenderer(): TerminalRenderer {
   try {
     return useTerminalSettingsStore.getState().renderer

@@ -533,11 +533,12 @@ interface DaemonTabTitle {
 }
 
 /** Stable identity for matching a tab across a layout save/restore round-trip.
- *  `paneGroupId`s are preserved on the main group (restoreLayout "Reuse the
- *  saved ID", tabs.ts:2839), but the tab's own `id` is re-minted on restore.
+ *  `paneGroupId`s are preserved on the main group (`restoreLayout` keeps the
+ *  saved ids, in `restoreSerializedTab` in tabs.ts). The tab's own `id` is reused
+ *  too when the saved tab has one, and minted only when it doesn't (older layouts).
  *  So a tab's signature is its sorted, joined paneGroupId set — this matches a
- *  serialized tab to the live `Tab` that owns the same panes regardless of the
- *  re-minted tab id.
+ *  serialized tab to the live `Tab` that owns the same panes whether or not the
+ *  tab id was kept.
  *
  *  The joiner is written as the ESCAPE sequence backslash-u0000, never a raw NUL byte: a
  *  raw NUL makes grep/rg classify this whole FILE as binary and silently skip

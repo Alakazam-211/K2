@@ -1,4 +1,4 @@
-import { create, type StoreApi, type UseBoundStore } from 'zustand'
+import { create } from 'zustand'
 import { daemonCliGet, daemonCliGetText, daemonCliPost, RecoveringError } from '@/lib/daemon-cli'
 import { pathBaseName, pickUntitledName, untitledNamesInUse } from '@/lib/untitled-file'
 import { jittered } from '@/lib/backoff'
@@ -10,7 +10,6 @@ import {
   adoptTabTitle,
   collectStoreTabs,
   conversationIdFromTab,
-  conversationIdFromTerminal,
   findChatSessionInTab,
   pickConversationId,
   rememberLiveNamedChatTitles,
@@ -18,15 +17,13 @@ import {
   restampSessionTabsFromChatList,
 } from '@/lib/chat-session-tab'
 import { terminalKill } from '@/lib/terminal-daemon'
-import type { MosaicNode, MosaicDirection } from 'react-mosaic-component'
+import type { MosaicNode } from 'react-mosaic-component'
 import { RESUMABLE_CLI_TOOLS } from '@shared/constants'
 import { resolveAgentCommand, type AgentPresetLike } from '@/lib/agent-resolve'
 import { useSettingsStore } from '@/stores/settings'
-import { useTerminalSettingsStore, type TerminalRenderer } from '@/stores/terminal-settings'
 import { getDaemonWs, daemonHttpBase } from '@/kessel/daemon-ws'
 import { withCliTokenQuery, withDaemonFetch } from '@/web/session-token'
 import { webFeatures } from '@/web/features'
-import { useHeartbeatSessionsStore, type HeartbeatEntry } from '@/stores/heartbeat-sessions'
 // Phase 2.5 fix (finding #547) — retry the workspace-layouts load
 // when the daemon comes online after a slow boot.
 import { onDaemonConnected } from '@/lib/daemon-reconnect'
@@ -55,7 +52,6 @@ import {
   type TabOrderChangedEvent,
   type UnsubscribeFn,
 } from '@/stores/session-events'
-import { paintableBrowserIcon } from '@/lib/browser-tab-icon'
 import {
   clampReorderTarget,
   isPinnedDesignTab,
@@ -65,32 +61,18 @@ import {
   withTabPinned,
 } from '@/lib/pinned-tabs'
 import {
-  designDataFromSerializedBrowser,
-  serializeDesignItem,
-  type DesignItemData,
-  type SerializedDesignItem,
-} from '@/components/Design/design-serialize'
-import {
-  mobileDataFromSerializedBrowser,
-  serializeMobileItem,
   type MobileItemData,
-  type SerializedMobileItem,
 } from '@/components/Mobile/mobile-serialize'
 import {
-  desktopDataFromSerializedBrowser,
   desktopTabTitle,
   isServerDesktop,
-  sameDesktop,
-  serializeDesktopItem,
   type DesktopItemData,
-  type SerializedDesktopItem,
 } from '@/components/Desktop/desktop-serialize'
 import { DESKTOP_FEATURE, openDesktopIsForMe } from '@/components/Desktop/desktop-state'
 import { takeSessionRemoved } from '@/lib/sidecar-refresh-tab'
 import {
   EMPTY_SERIALIZED_LAYOUT,
   canonicalLayoutJson,
-  collapseEmptyLeadingColumns,
   mergeSerializedLayouts,
   normalizeSerializedLayout,
 } from '@/lib/layout-merge'
@@ -345,7 +327,7 @@ const LAYOUT_SAVE_MAX_BLIND_RETRIES = 3
 
 // ── P3c (D2) — generic API-spawned tab adoption + reaper close ────────────
 //
-// The workspace-scoped `subscribeForActiveWorkspace.onAdded` consumer above
+// The workspace-scoped `subscribeForActiveWorkspace.onAdded` consumer (below)
 // only adopts `tab-<paneGroupId>` sessions whose cwd lives under the ACTIVE
 // workspace path. An API-spawned cell (POST /v1/sandboxes OR host-sessions)
 // registers under a host-minted `api-<principal>-<uuid>` agent_name. Sandbox
@@ -390,7 +372,7 @@ function isApiOriginTerminal(data: TerminalItemData): boolean {
 
 // ── The store factory ────────────────────────────────────────────────────
 
-/** Build one room's tabs store. See "One tabs store per room" above. */
+/** Build one room's tabs store. See "One tabs store per room" in tabs-state.ts. */
 export function createTabsStore(binding: TabsRoomBinding): TabsStore {
   const { scope, deps } = binding
   /** `openUntitledDocument`'s queue (see there). */
@@ -3662,7 +3644,7 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
         // remote adoption restores THIS client's last selection, not a peer's.
         // Keyed by paneGroup signature (the stable identity that survives a
         // restore's tab-id re-mint). Group-0 paneGroupIds are preserved on
-        // restore ("Reuse the saved ID"), so the signature round-trips.
+        // restore (`restoreSerializedTab`), so the signature round-trips.
         persistGroup0Selection(state, tabId)
         return
       }
@@ -5729,9 +5711,9 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
    *  freshly-restored main-group tab list from the PER-CLIENT selected-tabs store.
    *
    *  The store records the user's selection as a paneGroup SIGNATURE
-   *  ({@link liveTabSignature}) rather than a tab id, because `restoreLayout`
-   *  re-mints tab ids on every restore while the main group's paneGroupIds are
-   *  preserved. We look up `getSelectedTab(projectId, workspaceId)` and match it
+   *  ({@link liveTabSignature}) rather than a tab id: `restoreLayout` keeps the
+   *  main group's paneGroupIds, but mints a tab id when the saved tab has none
+   *  (older layouts), and selections recorded earlier are stored as signatures. We look up `getSelectedTab(projectId, workspaceId)` and match it
    *  against the restored tabs by signature.
    *
    *  Fallbacks (in order): no project/workspace ids threaded yet → first tab;
@@ -6120,9 +6102,7 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
       layoutRevisions,
       ackedLayouts,
       setAckedLayout,
-      isLayoutSaveSuppressed,
       hasLoadedWorkspaceSessions: () => hasLoadedWorkspaceSessions,
-      activeSessionEventsKey: () => activeSessionEventsKey,
       tryReorderTabsInPlace,
       resetLayoutSync: () => {
         layoutRevisions.clear()

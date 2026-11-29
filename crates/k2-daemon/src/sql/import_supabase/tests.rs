@@ -407,8 +407,10 @@ fn a_migration_runs_in_k2_s_transaction_never_its_own() {
 #[test]
 fn the_ci_script_records_both_ledgers_strictly_after_the_migration() {
     let s = crate::sql::ops::migrate_sql_script("create table a (x int)", "20240101120000_init", "abc", Some(("20240101120000", "init")));
-    let (m, k, l) = (s.find("create table a").unwrap(), s.find("INSERT INTO _k2_migrations").unwrap(), s.find("INSERT INTO supabase_migrations.schema_migrations").unwrap());
+    let (m, k, l) = (s.find("create table a").unwrap(), s.find("INSERT INTO public._k2_migrations").unwrap(), s.find("INSERT INTO supabase_migrations.schema_migrations").unwrap());
     assert!(m < k && k < l, "{s}");
+    let pin = s.find("SET LOCAL search_path = pg_catalog, pg_temp;").expect("K2's rows run under pg_catalog's search_path");
+    assert!(m < pin && pin < k, "after the migration, before K2's ledger rows: {s}");
     assert!(s.contains("VALUES ('20240101120000_init', 'abc');"), "{s}");
     assert!(!s.contains("ON CONFLICT"), "a reused version fails the transaction: {s}");
     assert!(s.contains("create table a (x int)\n;\n"), "a migration without its last ; still ends before the ledger: {s}");
@@ -450,8 +452,15 @@ fn a_ci_migration_never_changes_database_or_role_settings() {
     }
     assert_eq!(parse("CREATE TABLE (").unwrap_err().code(), "usage", "a migration that doesn't parse is refused");
     let check = crate::sql::ops::settings_unchanged_sql("0123456789abcdef0123456789abcdef");
-    assert!(check.contains("pg_db_role_setting") && check.contains("IS DISTINCT FROM '0123456789abcdef0123456789abcdef'"), "{check}");
-    assert_eq!(parse(&check).unwrap().protobuf.stmts.len(), 1, "the check is one statement: {check}");
+    assert!(check.contains("pg_db_role_setting") && check.contains("OPERATOR(pg_catalog.=) '0123456789abcdef0123456789abcdef'::pg_catalog.text"), "{check}");
+    assert!(check.starts_with("SET LOCAL search_path = pg_catalog, pg_temp;"), "search_path first: {check}");
+    // Every name in the check is pg_catalog's: no bare md5(, ||, = or ::text.
+    let bare = check.split_once('\n').expect("the pin, then the check").1.replace("pg_catalog.", "");
+    for name in ["md5(", "string_agg(", "array_to_string(", "chr(", "current_database("] {
+        assert_eq!(check.matches(name).count(), check.matches(&format!("pg_catalog.{name}")).count(), "{name} unqualified: {check}");
+    }
+    assert!(!bare.contains(" || ") && !bare.contains(" = ") && !check.contains("::text"), "{check}");
+    assert_eq!(parse(&check).unwrap().protobuf.stmts.len(), 2, "the pin and the check: {check}");
 }
 
 /// A CI migration's connection reads text one way and is capped: the

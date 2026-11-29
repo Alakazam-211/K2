@@ -170,18 +170,29 @@ pub(crate) fn refuse_setting_changes(parsed: &pg_query::ParseResult) -> Result<(
 
 /// The database's and its roles' stored settings (`pg_db_role_setting`:
 /// this database's rows and every role-wide one), as one md5. Hex only, so
-/// it reads the same under any setting.
-const SETTINGS_MD5_SQL: &str = "SELECT md5(coalesce(string_agg(s.setdatabase::text || '/' || s.setrole::text || '=' || array_to_string(s.setconfig, chr(31)), chr(30) \
-     ORDER BY s.setdatabase, s.setrole), '')) FROM pg_catalog.pg_db_role_setting s \
-     WHERE s.setdatabase = 0 OR s.setdatabase = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())";
+/// it reads the same under any setting. Every function, operator and type
+/// is pg_catalog's by name: the migration runs in this session first and
+/// may leave its own `md5()` (or `||`, `=`) ahead in `search_path`.
+pub(crate) const SETTINGS_MD5_SQL: &str = "SELECT pg_catalog.md5(COALESCE(pg_catalog.string_agg(\
+     s.setdatabase::pg_catalog.text OPERATOR(pg_catalog.||) '/' OPERATOR(pg_catalog.||) s.setrole::pg_catalog.text \
+     OPERATOR(pg_catalog.||) '=' OPERATOR(pg_catalog.||) pg_catalog.array_to_string(s.setconfig, pg_catalog.chr(31)), \
+     pg_catalog.chr(30) ORDER BY s.setdatabase, s.setrole), '')) FROM pg_catalog.pg_db_role_setting s \
+     WHERE s.setdatabase OPERATOR(pg_catalog.=) 0::pg_catalog.oid OR s.setdatabase OPERATOR(pg_catalog.=) \
+     (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database())";
 
-/// The last statement of a CI migration's transaction: the stored settings
-/// are what they were before it began ([`SETTINGS_MD5_SQL`]), else the
-/// whole migration rolls back.
+/// K2's own statements after the migration's run with this `search_path`,
+/// whatever the migration set: pg_catalog's names only (and the session's
+/// own temp schema last, never ahead of them).
+const PIN_SEARCH_PATH_LOCAL: &str = "SET LOCAL search_path = pg_catalog, pg_temp;";
+
+/// The last statements of a CI migration's transaction: `search_path`
+/// back to pg_catalog's, then the stored settings must be what they were
+/// before it began ([`SETTINGS_MD5_SQL`]), else the whole migration rolls
+/// back.
 pub(crate) fn settings_unchanged_sql(md5_before: &str) -> String {
     debug_assert!(md5_before.bytes().all(|b| b.is_ascii_hexdigit()));
     format!(
-        "DO $k2_settings$ BEGIN IF ({SETTINGS_MD5_SQL}) IS DISTINCT FROM '{md5_before}' THEN \
+        "{PIN_SEARCH_PATH_LOCAL}\nDO $k2_settings$ BEGIN IF NOT (({SETTINGS_MD5_SQL}) OPERATOR(pg_catalog.=) '{md5_before}'::pg_catalog.text) THEN \
          RAISE EXCEPTION 'a CI migration can''t change database- or role-wide settings (ALTER DATABASE/ROLE … SET)'; END IF; END $k2_settings$;"
     )
 }
@@ -326,7 +337,11 @@ pub(crate) fn migrate_sql_script(body: &str, k2_version: &str, checksum: &str, l
     let mut s = String::with_capacity(body.len() + 256);
     s.push_str(body);
     s.push_str("\n;\n");
-    s.push_str(&format!("INSERT INTO _k2_migrations (version, checksum) VALUES ({}, {});\n", pg_quote_literal(k2_version), pg_quote_literal(checksum)));
+    // K2's ledger rows go where K2 reads them, whatever search_path the
+    // migration left.
+    s.push_str(PIN_SEARCH_PATH_LOCAL);
+    s.push('\n');
+    s.push_str(&format!("INSERT INTO public._k2_migrations (version, checksum) VALUES ({}, {});\n", pg_quote_literal(k2_version), pg_quote_literal(checksum)));
     if let Some((version, name)) = ledger {
         s.push_str(&supabase_ledger_sql(version, name, body, false));
         s.push('\n');

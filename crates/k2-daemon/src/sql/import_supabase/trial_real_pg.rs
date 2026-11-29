@@ -840,12 +840,31 @@ async fn real_pg_reference_app_trial_end_to_end() {
         "CREATE FUNCTION public.k2_trial_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(current_user) || ' SET backslash_quote = on'; END $f$;\nSELECT public.k2_trial_set();",
     );
     c.check("T5: and through a function", !via_fn.status.starts_with("200"), &via_fn.body);
+    // The migration brings its own md5() (answering the md5 K2 read before
+    // it began), changes a stored setting through DO … EXECUTE and leaves
+    // its schema first in search_path. K2's check reads pg_catalog's names
+    // only, so the migration still rolls back.
+    let k2_md5 = b.su(DST_PORT, DB, &format!("{};", crate::sql::ops::SETTINGS_MD5_SQL));
+    let own_md5 = migrate(
+        "20261124120406",
+        "own_md5",
+        &format!(
+            "CREATE SCHEMA stw;\nCREATE FUNCTION stw.md5(text) RETURNS text LANGUAGE sql AS $f$ SELECT '{k2_md5}'::text $f$;\n\
+             DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END $$;\n\
+             SET search_path = stw, pg_catalog, public;\n"
+        ),
+    );
+    c.check(
+        "T5: its own md5() and search_path don't hide a settings change (rolled back)",
+        !own_md5.status.starts_with("200") && own_md5.body.contains("can't change database- or role-wide settings"),
+        &own_md5.body,
+    );
     let after = settings();
     c.check("T5: the stored settings didn't move", after == before, format!("{before} -> {after}"));
     let left = b.su(
         DST_PORT,
         DB,
-        "SELECT to_regclass('public.bq_t') IS NULL AND to_regclass('public.dodge_t') IS NULL AND to_regprocedure('public.k2_trial_set()') IS NULL \
+        "SELECT to_regclass('public.bq_t') IS NULL AND to_regclass('public.dodge_t') IS NULL AND to_regprocedure('public.k2_trial_set()') IS NULL AND to_regnamespace('stw') IS NULL \
          AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '2026112412040%');",
     );
     c.check("T5: nothing of them was applied or recorded", left == "t", &left);

@@ -110,5 +110,7 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   workspace, git in the workspace, and the shared caches (cargo, npm, bun,
   pip, uv) work. Installing software (brew, apt, cargo install, npm -g) and
   ssh with your keys don't: ask your person.
+  Inside a fenced session, the agent's own harness program is reachable; a
+  different CLI typed by hand in a plain fenced shell may not be.
 --- stderr
 --- requests

@@ -211,12 +211,6 @@ export interface FileViewerPaneData {
   pinned: boolean
 }
 
-/** @deprecated Use FileViewerPaneData instead */
-export interface MarkdownPaneData {
-  type: 'markdown'
-  filePath: string
-}
-
 export type PaneData = TerminalPaneData | FileViewerPaneData | { type: 'agent'; agentName: string; projectPath: string; section?: 'inbox' | 'chat' }
 
 // Keep backward-compat alias

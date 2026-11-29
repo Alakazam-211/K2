@@ -151,7 +151,6 @@ export type {
   PaneGroup,
   TerminalPaneData,
   FileViewerPaneData,
-  MarkdownPaneData,
   PaneData,
   TerminalPane,
   SerializedTerminalItemV2,
@@ -229,7 +228,6 @@ export {
   findMobileTab,
   withPinnedDesignTab,
   withPinnedMobileTab,
-  paneGroupToActivePaneData,
 } from './tabs-builders'
 import {
   serializeTab,
@@ -6237,11 +6235,6 @@ export function __setLayoutRevisionForTests(key: string, revision: number): void
   useTabsStore.room.__test.layoutRevisions.set(key, revision)
 }
 
-/** Test-only: the primary room's suppression depth (echo-loop regression). */
-export function __isLayoutSaveSuppressedForTests(): boolean {
-  return useTabsStore.room.__test.isLayoutSaveSuppressed()
-}
-
 /** Test-only: forget the primary room's layout-sync bookkeeping (revisions,
  *  acked layouts, lanes, the autosave debounce). Suites that share one store
  *  across tests call this in `beforeEach` — `vi.clearAllTimers` alone leaves
@@ -6250,19 +6243,9 @@ export function __resetLayoutSyncForTests(): void {
   useTabsStore.room.__test.resetLayoutSync()
 }
 
-/** Test-only: the primary room's acked (daemon-confirmed) layout. */
-export function __getAckedLayoutForTests(key: string): SerializedLayout | undefined {
-  return useTabsStore.room.__test.ackedLayouts.get(key)?.layout
-}
-
 /** Test-only: seed the primary room's acked layout (as a load would). */
 export function __setAckedLayoutForTests(key: string, layout: SerializedLayout): void {
   useTabsStore.room.__test.setAckedLayout(key, layout)
-}
-
-/** Test-only: the primary room's open workspace-socket key. */
-export function __getActiveSessionEventsKey(): string | null {
-  return useTabsStore.room.__test.activeSessionEventsKey()
 }
 
 /** Test-only: drive the primary room's in-place reorder adoption (the path
@@ -6285,12 +6268,6 @@ export function hydrateApiSandboxSessions(): Promise<number> {
 }
 export function placeClickedSandboxTab(args: { groupIndex: number; cwd: string; sessionId: string; agentName: string }): void {
   useTabsStore.room.placeClickedSandboxTab(args)
-}
-export function openApiHostSessionTab(event: SessionAddedEvent): boolean {
-  return useTabsStore.room.openApiHostSessionTab(event)
-}
-export function minimizeApiSessionsForWorkspace(workspacePath: string): number {
-  return useTabsStore.room.minimizeApiSessionsForWorkspace(workspacePath)
 }
 export function dropTabAfterFailedSidecarRefresh(paneGroupId: string): void {
   useTabsStore.room.dropTabAfterFailedSidecarRefresh(paneGroupId)

@@ -9,7 +9,6 @@ import {
   type DesktopItemData,
 } from '@/components/Desktop/desktop-serialize'
 import type {
-  TerminalItemData,
   FileViewerItemData,
   AgentItemData,
   BrowserItemData,
@@ -645,39 +644,6 @@ function paneDataToItem(pane: PaneData): Item {
       type: 'file-viewer',
       data: { filePath: pane.filePath },
       pinned: pane.pinned,
-    }
-  }
-}
-
-/**
- * Get the active item of a PaneGroup projected as a flat PaneData.
- * Useful for backward-compat reads in consuming components.
- */
-export function paneGroupToActivePaneData(pg: PaneGroup): PaneData {
-  const item = pg.items[pg.activeItemIndex] ?? pg.items[0]
-  if (item.type === 'terminal') {
-    const d = item.data as TerminalItemData
-    return {
-      type: 'terminal',
-      terminalId: d.terminalId,
-      cwd: d.cwd,
-      command: d.command,
-      args: d.args,
-    }
-  } else if (item.type === 'agent') {
-    const d = item.data as AgentItemData
-    return {
-      type: 'agent',
-      agentName: d.agentName,
-      projectPath: d.projectPath,
-      section: d.section,
-    }
-  } else {
-    const d = item.data as FileViewerItemData
-    return {
-      type: 'file-viewer',
-      filePath: d.filePath,
-      pinned: item.pinned ?? false,
     }
   }
 }

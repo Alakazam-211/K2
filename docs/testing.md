@@ -159,6 +159,11 @@ groups 200x under CPU load, runs both unit binaries with shuffle seeds 1-10, and
 runs the whole suite once under load (k2-daemon's integration tests under
 cargo-nextest, profile `soak`).
 
+Some Rust tests run node, and they fail when it is missing or older than 22.
+The gate and the soak refuse to start without node 22+ (`K2_GATE_NODE` /
+`K2_SOAK_NODE` name the binary, else node on PATH) and put it on the clean
+PATH. On K2 Compute, ask for it with `--needs node@22`.
+
 Loop a flake fix before calling it fixed: run the module filter 200 times with
 `--test-threads=12` under CPU load, and once with a shuffled order
 (`RUSTC_BOOTSTRAP=1 <test-binary> -Z unstable-options --shuffle-seed N`).

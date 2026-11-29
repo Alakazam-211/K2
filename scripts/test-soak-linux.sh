@@ -24,6 +24,10 @@
 # runs' logs are kept under <workdir>/logs; the target and src are removed
 # unless K2_SOAK_KEEP=1.
 #
+# Needs on the box: cargo with cargo-nextest next to it, util-linux's
+# setsid and setpriv, and node 22 or newer (some tests run it: the App
+# templates need it). The preflight refuses to start without any of them.
+#
 # Env knobs:
 #   K2_SOAK_LOOPS      runs per loop group (default 200)
 #   K2_SOAK_SEEDS      shuffle seeds (default "1 2 3 4 5 6 7 8 9 10")
@@ -33,6 +37,8 @@
 #   K2_SOAK_STEP_TIMEOUT  time limit per step (default 4h; timeout(1) syntax)
 #   K2_SOAK_LOG_CAP_GB  largest file one step may write (default 8)
 #   K2_SOAK_KEEP=1     keep target/src
+#   K2_SOAK_NODE       the node binary (default: node on PATH); its folder
+#                      goes first on the clean PATH when it isn't on it yet
 
 set -uo pipefail
 
@@ -204,6 +210,22 @@ trap load_off EXIT
 # start without it rather than skip them.
 ( cd "$SRC" && STEP=nextest-version clean "$CARGO_BIN" nextest --version ) > "$LOGS/nextest-version.log" 2>&1 \
   || { echo "cargo-nextest is not installed next to cargo (see $LOGS/nextest-version.log)"; exit 2; }
+
+# Some tests run node 22+: refuse to start without it rather than fail them.
+# K2_SOAK_NODE names the binary, else node on PATH; its folder goes first on
+# the clean PATH unless it is already there. The check runs in the clean
+# env, so it sees the node the tests will.
+NODE_BIN=${K2_SOAK_NODE:-$(command -v node)}
+[ -n "$NODE_BIN" ] && [ "${NODE_BIN#/}" != "$NODE_BIN" ] && [ -x "$NODE_BIN" ] \
+  || { echo "node 22+ not found: put it on PATH or set K2_SOAK_NODE to the binary's absolute path"; exit 2; }
+case ":$TOOL_PATH:" in *":$(dirname "$NODE_BIN"):"*) ;; *) TOOL_PATH=$(dirname "$NODE_BIN"):$TOOL_PATH ;; esac
+( cd "$SRC" && STEP=node-version clean sh -c 'command -v node && node --version' ) > "$LOGS/node-version.log" 2>&1 \
+  || { echo "node is not on the clean PATH ($TOOL_PATH; see $LOGS/node-version.log)"; exit 2; }
+NODE_SEEN=$(sed -n 1p "$LOGS/node-version.log"); NODE_VERSION=$(sed -n 2p "$LOGS/node-version.log")
+if ! [[ $NODE_VERSION =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]] || [ "${BASH_REMATCH[1]}" -lt 22 ]; then
+  echo "node 22+ needed: the clean PATH gives $NODE_SEEN, version '$NODE_VERSION' (see $LOGS/node-version.log)"
+  exit 2
+fi
 
 # Build every test binary once and record the paths we loop.
 echo "soak: building $FULL_SHA"

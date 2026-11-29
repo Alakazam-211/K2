@@ -13,7 +13,9 @@
 #                                   need a process per test, see
 #                                   crates/k2-daemon/tests/support/env.rs)
 # under a clean `env -i` (HOME and TMPDIR = fresh temp dirs, no SHELL, no
-# K2_*/K2SO_* vars). As root it also runs the root-only ignored tests on the
+# K2_*/K2SO_* vars). The box needs cargo with cargo-nextest next to it and
+# node 22 or newer (some tests run it); the gate refuses to start without
+# either. As root it also runs the root-only ignored tests on the
 # allowlist (live nft check).
 #
 # Exit 0 only when every binary reports 0 failed AND the ignored tests are
@@ -27,6 +29,8 @@
 #                        panics still carry file:line and messages)
 #   K2_GATE_KEEP=1       keep the workdir (logs, target) after the run
 #   K2_GATE_THREADS      --test-threads (default: libtest's and nextest's choice)
+#   K2_GATE_NODE         the node binary (default: node on PATH); its folder
+#                        goes first on the clean PATH when it isn't on it yet
 #   K2_GATE_REALPG_PORT / K2_GATE_REALPG_SOCK / K2_GATE_REALPG_BIN
 #                        a throwaway Postgres 16 cluster (TCP port, socket dir,
 #                        bin dir with psql): set all three and the gate RUNS
@@ -113,6 +117,21 @@ echo "gate: $FULL_SHA -> $SRC (free ${FREE}G)"
 
 CARGO_BIN=$(command -v cargo) || { echo "cargo not on PATH"; exit 2; }
 TOOL_PATH=$(dirname "$CARGO_BIN"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Some tests run node 22+: refuse to start without it rather than fail them.
+# K2_GATE_NODE names the binary, else node on PATH; its folder goes first on
+# the clean PATH unless it is already there. The check runs in a clean env,
+# so it sees the node the tests will.
+NODE_BIN=${K2_GATE_NODE:-$(command -v node)}
+[ -n "$NODE_BIN" ] && [ "${NODE_BIN#/}" != "$NODE_BIN" ] && [ -x "$NODE_BIN" ] \
+  || { echo "gate: node 22+ not found: put it on PATH or set K2_GATE_NODE to the binary's absolute path"; exit 2; }
+case ":$TOOL_PATH:" in *":$(dirname "$NODE_BIN"):"*) ;; *) TOOL_PATH=$(dirname "$NODE_BIN"):$TOOL_PATH ;; esac
+env -i PATH="$TOOL_PATH" LANG=C.UTF-8 sh -c 'command -v node && node --version' > "$LOGS/node-version.log" 2>&1 \
+  || { echo "gate: node is not on the clean PATH ($TOOL_PATH; see $LOGS/node-version.log)"; exit 2; }
+NODE_SEEN=$(sed -n 1p "$LOGS/node-version.log"); NODE_VERSION=$(sed -n 2p "$LOGS/node-version.log")
+if ! [[ $NODE_VERSION =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]] || [ "${BASH_REMATCH[1]}" -lt 22 ]; then
+  echo "gate: node 22+ needed: the clean PATH gives $NODE_SEEN, version '$NODE_VERSION' (see $LOGS/node-version.log)"
+  exit 2
+fi
 CARGO_HOME_DIR=${CARGO_HOME:-$HOME/.cargo}
 RUSTUP_HOME_DIR=${RUSTUP_HOME:-$HOME/.rustup}
 THREAD_ARGS=()

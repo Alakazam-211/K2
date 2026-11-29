@@ -4,7 +4,10 @@ name = "k2-ptyd"
 # owner compares it against its minimum ptyd version, and it is bound into
 # the handshake MAC. It changes only when ptyd itself changes. 0.2.0 added exec self-upgrade (`upgrade`, `--selftest`,
 # `--resume-state-fd`); a 0.1.x ptyd answers `upgrade` with `unsupported`.
-version = "0.2.0"
+# 0.3.0 added `spawn{hold_pty}` and `release_pty` (a pty master kept open
+# after its child exits until the owner releases it); an older ptyd
+# ignores `hold_pty`, so the owner checks the version first.
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT OR Apache-2.0"

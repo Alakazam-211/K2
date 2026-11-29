@@ -137,6 +137,7 @@ fn spawn_agent(c: &mut Client, home: &Home, sid: &str, args: &[&str], ring: Opti
             rows: 30,
             ring_bytes: ring,
             meta: serde_json::json!({"label": "test"}),
+            hold_pty: false,
         })
         .unwrap()
     {
@@ -426,7 +427,7 @@ fn exit_codes_signals_and_ack_exit() {
     assert_eq!(c.request(Request::AckExit { sid: "e7".into() }).unwrap(), Reply::Error { code: "unknown_session".into(), detail: String::new() });
     // dup sid refused, including against an exited-unacked record.
     let r = c
-        .request(Request::Spawn { sid: "t".into(), argv: vec![AGENT.into(), "sleep".into()], env: agent_env(&home), cwd: None, cols: 80, rows: 24, ring_bytes: None, meta: serde_json::Value::Null })
+        .request(Request::Spawn { sid: "t".into(), argv: vec![AGENT.into(), "sleep".into()], env: agent_env(&home), cwd: None, cols: 80, rows: 24, ring_bytes: None, meta: serde_json::Value::Null, hold_pty: false })
         .unwrap();
     assert_eq!(r, Reply::Error { code: "dup_sid".into(), detail: String::new() });
 }
@@ -672,6 +673,7 @@ fn no_secret_reaches_the_log_or_any_ptyd_file() {
             rows: 24,
             ring_bytes: None,
             meta: serde_json::json!({"label": "x"}),
+            hold_pty: false,
         })
         .unwrap();
     assert!(matches!(r, Reply::Spawned { .. }), "{r:?}");
@@ -862,6 +864,7 @@ fn sh(c: &mut Client, home: &Home, sid: &str, script: &str) -> i32 {
             rows: 24,
             ring_bytes: None,
             meta: serde_json::json!({"label": sid}),
+            hold_pty: false,
         })
         .unwrap()
     {
@@ -1218,4 +1221,116 @@ fn f3_client_refuses_a_socket_in_a_shared_or_symlinked_dir() {
     let err = Conn::connect(&link.join("ctl.sock")).err().expect("a symlinked dir must be refused");
     assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+// ------------------------------------------------------- hold_pty (0.3.0)
+
+#[cfg(target_os = "linux")]
+fn spawn_held(c: &mut Client, home: &Home, sid: &str, args: &[String], hold_pty: bool) {
+    let mut argv = vec![AGENT.to_string()];
+    argv.extend(args.iter().cloned());
+    let reply = c
+        .request(Request::Spawn { sid: sid.into(), argv, env: agent_env(home), cwd: None, cols: 80, rows: 24, ring_bytes: None, meta: serde_json::Value::Null, hold_pty })
+        .unwrap();
+    assert!(matches!(reply, Reply::Spawned { .. }), "{reply:?}");
+}
+
+/// Spawn `tty-exit` (it writes its terminal's name, then exits 0) and
+/// return that name once the exit event came.
+#[cfg(target_os = "linux")]
+fn spawn_tty_exit(c: &mut Client, home: &Home, sid: &str, hold_pty: bool) -> PathBuf {
+    let out = home.root.join(format!("{sid}.tty"));
+    spawn_held(c, home, sid, &["tty-exit".into(), out.to_string_lossy().into_owned(), "0".into()], hold_pty);
+    assert_eq!(wait_exited(c, sid, Duration::from_secs(10)), (Some(0), None));
+    let name = PathBuf::from(std::fs::read_to_string(&out).expect("the agent wrote its terminal's name").trim());
+    assert!(name.starts_with("/dev/pts/"), "{name:?}");
+    name
+}
+
+/// `/dev/pts/<n>` is there while the pty is allocated and goes once its
+/// master's last descriptor closes (Linux devpts).
+#[cfg(target_os = "linux")]
+fn pty_freed_within(name: &Path, within: Duration) -> bool {
+    let t = Instant::now();
+    while name.exists() {
+        if t.elapsed() >= within {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn hold_pty_keeps_the_master_after_the_child_exits_until_release_pty() {
+    let home = Home::new(false);
+    let _p = Ptyd::start(&home, &[]);
+    let mut c = owner(&home);
+    let name = spawn_tty_exit(&mut c, &home, "held", true);
+    assert!(!pty_freed_within(&name, Duration::from_millis(500)), "{name:?} was freed at the child's exit: the master wasn't held");
+    // The exit is acknowledged; the held master is not the record's.
+    assert_eq!(c.request(Request::AckExit { sid: "held".into() }).unwrap(), Reply::Ok);
+    assert!(name.exists(), "acknowledging the exit doesn't free a held pty");
+    // Another sid's release frees nothing here.
+    assert_eq!(c.request(Request::ReleasePty { sid: "other".into() }).unwrap(), Reply::Ok);
+    assert!(name.exists());
+    assert_eq!(c.request(Request::ReleasePty { sid: "held".into() }).unwrap(), Reply::Ok);
+    assert!(pty_freed_within(&name, Duration::from_secs(5)), "{name:?} still there after release_pty");
+    assert_eq!(c.request(Request::ReleasePty { sid: "held".into() }).unwrap(), Reply::Ok, "again: nothing held, still ok");
+}
+
+/// An older owner's spawn has no `hold_pty`: the pty is freed at the
+/// child's exit, as before.
+#[cfg(target_os = "linux")]
+#[test]
+fn without_hold_pty_the_pty_is_freed_at_the_childs_exit_as_before() {
+    let home = Home::new(false);
+    let _p = Ptyd::start(&home, &[]);
+    let mut c = owner(&home);
+    let name = spawn_tty_exit(&mut c, &home, "plain", false);
+    assert!(pty_freed_within(&name, Duration::from_secs(5)), "{name:?} still there after the child's exit");
+    // The bytes an older owner sends: no `hold_pty` key at all.
+    let out = home.root.join("raw.tty");
+    let raw = serde_json::json!({"id": 9, "t": "spawn", "sid": "raw", "argv": [AGENT, "tty-exit", out, "0"],
+        "env": agent_env(&home), "cwd": null, "cols": 80, "rows": 24, "meta": null});
+    let f: Frame<Request> = serde_json::from_value(raw).unwrap();
+    assert!(matches!(c.request(f.body).unwrap(), Reply::Spawned { .. }));
+    assert_eq!(wait_exited(&mut c, "raw", Duration::from_secs(10)), (Some(0), None));
+    let name = PathBuf::from(std::fs::read_to_string(&out).unwrap().trim());
+    assert!(pty_freed_within(&name, Duration::from_secs(5)), "an older owner's spawn holds nothing");
+}
+
+/// A running session's hold survives ptyd's self-upgrade: after the new
+/// image takes over, its exit still holds the pty.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hold_survives_ptyds_self_upgrade() {
+    let home = Home::new(false);
+    let _p = Ptyd::start(&home, &[("K2_PTYD_TEST_VERSION", "0.0.1")]);
+    let mut c = owner(&home);
+    // It ignores SIGHUP and sleeps; its terminal is its fd 0.
+    spawn_held(&mut c, &home, "up", &["hup-ignore".into()], true);
+    let pid = match c.request(Request::List).unwrap() {
+        Reply::Sessions { sessions } => sessions.iter().find(|s| s.sid == "up").map(|s| s.pid).expect("listed"),
+        other => panic!("{other:?}"),
+    };
+    let name = std::fs::read_link(format!("/proc/{pid}/fd/0")).expect("its terminal");
+    assert!(name.starts_with("/dev/pts/"), "{name:?}");
+    assert_eq!(c.request(upgrade_req(&private_ptyd(&home))).unwrap(), Reply::Ok);
+    assert_dropped(&mut c);
+    let mut c = owner(&home);
+    assert_eq!(c.request(Request::Kill { sid: "up".into(), grace_ms: Some(100) }).unwrap(), Reply::Ok);
+    wait_gone(pid, Duration::from_secs(10));
+    assert!(!pty_freed_within(&name, Duration::from_millis(500)), "{name:?} freed: the hold was lost in the upgrade");
+    assert_eq!(c.request(Request::ReleasePty { sid: "up".into() }).unwrap(), Reply::Ok);
+    assert!(pty_freed_within(&name, Duration::from_secs(5)), "{name:?} still there after release_pty");
+}
+
+#[test]
+fn release_pty_is_a_known_message() {
+    let home = Home::new(false);
+    let _p = Ptyd::start(&home, &[]);
+    let mut c = owner(&home);
+    assert_eq!(c.request(Request::ReleasePty { sid: "none".into() }).unwrap(), Reply::Ok);
 }

@@ -1094,6 +1094,9 @@ impl DaemonPtySession {
         // before the program runs (both backends; `agent_cgroup::wrap`).
         // Anything it can't do fails the spawn here, with the reason:
         // never a session outside its cgroup, never silently unfenced.
+        // A fenced session in the device mode: its terminal is freed only
+        // once its scope is empty (`agent_pty_hold`).
+        let mut pty_hold: Option<crate::agent_pty_hold::HoldKey> = None;
         let shell = match cfg.isolation.as_ref() {
             Some(iso) if matches!(cfg.sandbox, crate::terminal::SandboxSpec::Passthrough) => {
                 let (program, args) = match shell {
@@ -1115,6 +1118,7 @@ impl DaemonPtySession {
                     log_debug!("[agents] session={} not started: isolation refused: {e}", cfg.session_id);
                     io::Error::new(io::ErrorKind::PermissionDenied, format!("{} agent isolation: {e}", crate::brand::PRODUCT_NAME))
                 })?;
+                pty_hold = crate::agent_pty_hold::hold_key(iso, &spec);
                 child_env.insert(crate::agent_fence::ENV_SPEC.to_string(), spec);
                 log_debug!(
                     "[agents] session={} agent={} identity={} fence={}",
@@ -1195,7 +1199,19 @@ impl DaemonPtySession {
                 || {
                     #[cfg(unix)]
                     {
-                        crate::terminal::ptyd::client::global().is_available()
+                        let ptyd = crate::terminal::ptyd::client::global();
+                        ptyd.is_available()?;
+                        // A held terminal needs a ptyd that holds one; an
+                        // older ptyd would free it at the exit. Such a
+                        // session runs in-process instead (said loudly).
+                        if pty_hold.is_some() {
+                            let v = ptyd.current_owner().map(|o| o.version()).unwrap_or_default();
+                            if !k2_ptyd::proto::holds_pty(&v) {
+                                crate::agent_pty_hold::note_ptyd_cannot_hold(&v);
+                                return Err(format!("ptyd_cannot_hold_pty:{v}"));
+                            }
+                        }
+                        Ok(())
                     }
                     #[cfg(not(unix))]
                     {
@@ -1206,7 +1222,7 @@ impl DaemonPtySession {
             crate::terminal::ptyd::note_selection(&choice);
             #[cfg(unix)]
             if choice == Backend::Ptyd {
-                return Self::spawn_ptyd(cfg, req, store_args);
+                return Self::spawn_ptyd(cfg, req, store_args, pty_hold);
             }
         }
 
@@ -1229,6 +1245,20 @@ impl DaemonPtySession {
                 return Err(e);
             }
         };
+        // A held terminal: a second descriptor of the master, kept past the
+        // exit until the session's scope is empty. Without it the session
+        // doesn't start (alacritty's `Pty` drop ends the child).
+        #[cfg(unix)]
+        if let Some(key) = pty_hold.clone() {
+            use std::os::fd::AsFd;
+            let dup = pty.file().as_fd().try_clone_to_owned().map_err(|e| {
+                log_debug!("[agents] session={} not started: its terminal can't be held ({e})", cfg.session_id);
+                io::Error::other(format!("agent isolation: the session's terminal can't be held: {e}"))
+            })?;
+            crate::agent_pty_hold::in_process_spawned(&cfg.session_id.to_string(), key, dup);
+        }
+        #[cfg(not(unix))]
+        let _ = &pty_hold;
         // S17 / AR18: the session's child joins the agents' memory budget
         // (a no-op unless the daemon's unit is delegated; agents_leaf).
         // An identity session joined its own cgroup itself (the helper).
@@ -1390,7 +1420,12 @@ impl DaemonPtySession {
     /// listener, broadcast channels and every other field are built
     /// exactly as on the in-process path.
     #[cfg(unix)]
-    fn spawn_ptyd(cfg: DaemonPtyConfig, req: SpawnRequest, store_args: Vec<String>) -> Result<Arc<Self>, io::Error> {
+    fn spawn_ptyd(
+        cfg: DaemonPtyConfig,
+        req: SpawnRequest,
+        store_args: Vec<String>,
+        pty_hold: Option<crate::agent_pty_hold::HoldKey>,
+    ) -> Result<Arc<Self>, io::Error> {
         use crate::terminal::ptyd::{client, env as penv};
         use k2_ptyd::proto::{Reply, Request};
 
@@ -1423,6 +1458,11 @@ impl DaemonPtySession {
                 obj.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
+        // A held terminal: its scope in the meta, so a restarted daemon
+        // still frees it only once that scope is empty.
+        if let (Some(k), Some(obj)) = (pty_hold.as_ref(), meta.as_object_mut()) {
+            obj.insert(crate::agent_pty_hold::META_KEY.into(), crate::agent_pty_hold::to_meta(k));
+        }
         let events = owner.watch(&sid);
         // With the child's start time as ptyd (its parent) read it (review B5).
         let (pid, ptyd_start) = match owner.request(Request::Spawn {
@@ -1439,8 +1479,14 @@ impl DaemonPtySession {
                 None
             },
             meta: meta.clone(),
+            hold_pty: pty_hold.is_some(),
         }) {
-            Ok(Reply::Spawned { pid, start, .. }) => (pid, start),
+            Ok(Reply::Spawned { pid, start, .. }) => {
+                if let Some(k) = pty_hold.clone() {
+                    crate::agent_pty_hold::ptyd_spawned(&sid, k);
+                }
+                (pid, start)
+            }
             Ok(Reply::Error { code, detail }) => {
                 owner.unwatch(&sid);
                 log_debug!("[daemon_pty] ptyd spawn failed session={} code={}", cfg.session_id, code);
@@ -1483,7 +1529,16 @@ impl DaemonPtySession {
                      so the daemon reads it now; restart k2-ptyd to close that gap"
                 );
             }
-            crate::agent_cgroup::place_spawned(iso, p, ptyd_start)?;
+            if let Err(e) = crate::agent_cgroup::place_spawned(iso, p, ptyd_start) {
+                // A held terminal is still freed only once its scope is
+                // empty (a refused placement stops the scope).
+                if pty_hold.is_some() {
+                    let _ = owner.request(Request::Kill { sid: sid.clone(), grace_ms: Some(100) });
+                    crate::terminal::ptyd::finished(&owner, &sid, None);
+                    owner.unwatch(&sid);
+                }
+                return Err(e);
+            }
         }
         // The vault binds this session's agent socket record to this ptyd
         // instance and process.
@@ -1520,7 +1575,7 @@ impl DaemonPtySession {
                 if !matches!(gave_up, AttachGaveUp::Ended(SessionEvent::Exited { .. })) {
                     let _ = owner.request(Request::Kill { sid: sid.clone(), grace_ms: Some(100) });
                 }
-                let _ = owner.request(Request::AckExit { sid: sid.clone() });
+                crate::terminal::ptyd::finished(&owner, &sid, None);
                 owner.unwatch(&sid);
                 return Err(io::Error::other(msg));
             }
@@ -1704,6 +1759,11 @@ impl DaemonPtySession {
             _ => LabelSource::Pty,
         };
         let events = owner.watch(&info.sid);
+        // A terminal held past its exit (in the meta since its spawn): its
+        // end still waits for its scope to be empty.
+        if let Some(k) = crate::agent_pty_hold::from_meta(m) {
+            crate::agent_pty_hold::ptyd_spawned(&info.sid, k);
+        }
         // S4 (P42): a saved screen whose offset the ring still holds →
         // restore it and replay only the tail; otherwise replay the ring.
         let snap = crate::terminal::ptyd::snapshot::read(&info.sid, info.cols.max(1) as usize, info.rows.max(1) as usize).filter(|s| s.ring_offset >= info.ring_start && s.ring_offset <= info.ring_end);
@@ -2146,6 +2206,12 @@ impl DaemonPtySession {
     pub fn mark_child_exited(&self) {
         self.child_exited
             .store(true, std::sync::atomic::Ordering::Release);
+        // In-process: a held terminal goes to the sweeper at the exit
+        // (ptyd sessions do this when their IO loop sees the exit).
+        #[cfg(unix)]
+        if matches!(self.pty_io, PtyIo::Alac(_)) {
+            crate::agent_pty_hold::in_process_ended(&self.session_id.to_string());
+        }
     }
 
     /// Write input bytes to the child's stdin. Used for user
@@ -2713,7 +2779,7 @@ impl DaemonPtySession {
                 Ok(k2_ptyd::proto::Reply::Ok) => {}
                 other => log_debug!("[ptyd] kill session={} -> {:?}", self.session_id, other),
             }
-            let _ = p.owner.request(k2_ptyd::proto::Request::AckExit { sid: p.sid.clone() });
+            crate::terminal::ptyd::finished(&p.owner, &p.sid, None);
             p.owner.release_fd(&crate::terminal::ptyd::cell_listener_name(&p.sid));
             p.owner.unwatch(&p.sid);
             crate::terminal::ptyd::adopt::release_conversations_of(&p.sid);
@@ -2847,6 +2913,10 @@ impl DaemonPtySession {
         use alacritty_terminal::event_loop::Msg;
         match &self.pty_io {
             PtyIo::Alac(n) => {
+                // A fenced session's second master descriptor goes to the
+                // sweeper: freed once its scope is empty.
+                #[cfg(unix)]
+                crate::agent_pty_hold::in_process_ended(&self.session_id.to_string());
                 let _ = n.lock().0.send(Msg::Shutdown);
             }
             #[cfg(unix)]

@@ -260,13 +260,13 @@ fn version_announces_the_compliance_namespace() {
 #[test]
 fn compliance_rides_protocol_21_never_20() {
     assert_eq!(COMPLIANCE_MIN_PROTOCOL, 21, "the report card's nft read is protocol 21");
-    assert_eq!(PROTOCOL, 21);
+    assert!(PROTOCOL >= 21, "21 or later (22 is 0.46.20's terminal devices)");
     assert!(COMPLIANCE_MIN_PROTOCOL > k2_root_proto::version::AGENTNFT_MIN_PROTOCOL);
     assert!(COMPLIANCE_MIN_PROTOCOL > k2_root_proto::version::HOSTED_CLAIM_MIN_PROTOCOL);
-    assert!(crate::BUILD_MARKER.contains(" proto=21 "), "{}", crate::BUILD_MARKER);
+    assert!(crate::BUILD_MARKER.contains(&format!(" proto={PROTOCOL} ")), "{}", crate::BUILD_MARKER);
     let t = box_root();
     let v: serde_json::Value = serde_json::from_slice(&t.call(&["helper", "version"]).stdout).unwrap();
-    assert_eq!(v["protocol"], 21, "{v}");
+    assert_eq!(v["protocol"], PROTOCOL, "{v}");
 }
 
 // ── failures read as fixed errors (T-ENC-17) ─────────────────────────

@@ -142,6 +142,11 @@ struct Session {
     sent: u64,
     kill_deadline: Option<Instant>,
     kill_waiters: Vec<(u64, Option<u64>)>,
+    /// `spawn{hold_pty}`: when the master would close (the child's exit,
+    /// or every slave closed while it runs), it moves to the held fds as
+    /// [`proto::held_pty_name`] instead, unread and unwritten, until
+    /// `release_pty`.
+    hold_pty: bool,
 }
 
 impl Session {
@@ -948,9 +953,15 @@ impl Server {
 
     fn on_request(&mut self, id: u64, rid: Option<u64>, body: Request) {
         match body {
-            Request::Spawn { sid, argv, env, cwd, cols, rows, ring_bytes, meta } => {
-                let r = self.do_spawn(sid, argv, env, cwd, cols, rows, ring_bytes, meta);
+            Request::Spawn { sid, argv, env, cwd, cols, rows, ring_bytes, meta, hold_pty } => {
+                let r = self.do_spawn(sid, argv, env, cwd, cols, rows, ring_bytes, meta, hold_pty);
                 self.reply(id, rid, r);
+            }
+            Request::ReleasePty { sid } => {
+                if self.held.remove(&proto::held_pty_name(&sid)).is_some() {
+                    self.log.line(&format!("released held pty sid={sid}"));
+                }
+                self.reply(id, rid, Reply::Ok);
             }
             Request::List => {
                 let mut v: Vec<SessionInfo> = self.sessions.iter().map(|(k, s)| s.info(k)).collect();
@@ -1104,6 +1115,7 @@ impl Server {
         rows: u16,
         ring_bytes: Option<u64>,
         meta: serde_json::Value,
+        hold_pty: bool,
     ) -> Reply {
         if self.shutting_down.is_some() {
             return err("shutting_down", "");
@@ -1120,7 +1132,7 @@ impl Server {
         let spec = SpawnSpec { argv: &argv, env: &env, cwd: cwd.as_deref(), cols, rows };
         match spawn(&spec) {
             Ok(child) => {
-                self.log.line(&format!("spawn sid={sid} pid={}", child.pid));
+                self.log.line(&format!("spawn sid={sid} pid={}{}", child.pid, if hold_pty { " hold_pty" } else { "" }));
                 self.sessions.insert(
                     sid.clone(),
                     Session {
@@ -1137,6 +1149,7 @@ impl Server {
                         sent: 0,
                         kill_deadline: None,
                         kill_waiters: Vec::new(),
+                        hold_pty,
                     },
                 );
                 self.idle_since = None;
@@ -1264,12 +1277,10 @@ impl Server {
                     self.try_reap(sid);
                 }
             }
-            if let Some(s) = self.sessions.get_mut(sid) {
-                if s.running() {
-                    // Grandchildren may still hold the slave; the leader is
-                    // alive. Keep the record running but stop reading.
-                    s.master = None;
-                }
+            if self.sessions.get(sid).is_some_and(Session::running) {
+                // Grandchildren may still hold the slave; the leader is
+                // alive. Keep the record running but stop reading.
+                self.close_master(sid);
             }
         }
     }
@@ -1381,9 +1392,9 @@ impl Server {
         // Drain whatever the child left in the PTY, then hang up the slave
         // for any lingering grandchildren (same as alacritty dropping Pty).
         self.drain_master(sid);
+        self.close_master(sid);
         let at = now_secs();
         let Some(s) = self.sessions.get_mut(sid) else { return };
-        s.master = None;
         s.input.clear();
         s.kill_deadline = None;
         s.state = SState::Exited { code, signal, at, when: Instant::now() };
@@ -1396,6 +1407,18 @@ impl Server {
         self.event(Reply::Exited { sid: sid.to_string(), code, signal, at });
         if let Some(stream) = stream {
             self.flush_stream(stream);
+        }
+    }
+
+    /// The session's master leaves the poll loop: closed, or with
+    /// `hold_pty` kept among the held fds (unread, unwritten) until
+    /// `release_pty`, so its pty isn't given to another terminal yet.
+    fn close_master(&mut self, sid: &str) {
+        let Some(s) = self.sessions.get_mut(sid) else { return };
+        let Some(m) = s.master.take() else { return };
+        if s.hold_pty {
+            self.held.insert(proto::held_pty_name(sid), Held { fd: m, unlink: None });
+            self.log.line(&format!("holding pty sid={sid} until release_pty"));
         }
     }
 
@@ -1485,8 +1508,10 @@ impl Server {
         }
         // Idle exit.
         // Held fds do not keep ptyd alive: with no sessions they are stale,
-        // and cleanup() unlinks their paths.
-        let idle = self.sessions.is_empty() && self.owner.is_none() && self.shutting_down.is_none();
+        // and cleanup() unlinks their paths. A held pty master does: it
+        // closes only on `release_pty` (or an explicit shutdown).
+        let holding_pty = self.held.keys().any(|n| n.starts_with(&proto::held_pty_name("")));
+        let idle = self.sessions.is_empty() && self.owner.is_none() && self.shutting_down.is_none() && !holding_pty;
         if idle {
             let since = *self.idle_since.get_or_insert(now);
             if since.elapsed() >= self.cfg.idle {
@@ -1501,7 +1526,7 @@ impl Server {
 
 const KNOWN_T: &[&str] = &[
     "hello", "spawn", "list", "update_meta", "resize", "signal", "fg_pgrp", "kill", "ack_exit",
-    "hold_unix_listener", "hold_fd", "take_fd", "release_fd", "upgrade", "shutdown", "ping", "attach",
+    "hold_unix_listener", "hold_fd", "take_fd", "release_fd", "upgrade", "shutdown", "ping", "attach", "release_pty",
 ];
 
 /// The version the challenge reports. Debug builds honour

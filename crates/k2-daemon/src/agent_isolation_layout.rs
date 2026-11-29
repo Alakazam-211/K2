@@ -101,6 +101,9 @@ pub(crate) trait Host {
     fn nft_status(&self) -> Value;
     /// The agents table removed: it applies only while scopes are placed.
     fn nft_remove(&self) -> Value;
+    /// Fenced sessions' terminal devices now (the device rule or the
+    /// shared mode, and what's held).
+    fn terminals(&self) -> Value;
 }
 
 /// This daemon: the root helper and `k2_core::agent_scope`.
@@ -130,11 +133,13 @@ impl Host for Live {
         st.old_layout = crate::agent_isolation::running_in_old_layout(layout);
         agent_scope::set_box_state(st);
         crate::agent_isolation::install_scope_caller();
+        crate::agent_isolation::refresh_terminal_devices(&crate::root_helper::state());
         k2_core::log_debug!("[agents] the owner turned scopes on: the root helper places each new agent session, job run and service in its own scope");
     }
 
     fn stop_placing(&self) {
         let was = agent_scope::clear_caller();
+        crate::agent_isolation::refresh_terminal_devices(&crate::root_helper::state());
         let mut st = agent_scope::box_state().unwrap_or_default();
         st.why_off = Some(crate::agent_isolation::WHY_OFF_BY_OWNER.to_string());
         agent_scope::set_box_state(st);
@@ -159,6 +164,10 @@ impl Host for Live {
 
     fn nft_remove(&self) -> Value {
         crate::agent_isolation_nft::remove_now("the owner turned scopes off")
+    }
+
+    fn terminals(&self) -> Value {
+        crate::agent_isolation::terminals_status_now()
     }
 }
 
@@ -597,6 +606,9 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             // The agents table (stage 1, log-only): logging, stale, missing
             // or off, and why.
             "nft": host.nft_status(),
+            // Fenced sessions' terminal devices: the device rule on their
+            // scopes (protocol 22, with scopes placed) or the shared mode.
+            "terminals": host.terminals(),
             "layout": layout,
             "layoutError": layout_error,
         }),

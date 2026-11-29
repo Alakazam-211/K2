@@ -76,7 +76,7 @@ owner.request(Request::Spawn {
     sid: "demo".into(),
     argv: vec!["/bin/bash".into(), "--noprofile".into(), "--norc".into(), "-c".into(), "echo hello from ptyd".into()],
     env: vec![("PATH".into(), "/usr/bin:/bin".into()), ("TERM".into(), "xterm-256color".into())],
-    cwd: None, cols: 80, rows: 24, ring_bytes: None, meta: serde_json::json!({}),
+    cwd: None, cols: 80, rows: 24, ring_bytes: None, meta: serde_json::json!({}), hold_pty: false,
 })?;
 
 // 4. Wait for the exit event. The output is still in the session's ring.

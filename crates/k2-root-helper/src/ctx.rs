@@ -314,6 +314,45 @@ pub trait AuditSink {
     fn line(&self, json: &str);
 }
 
+/// Fenced scopes' terminal devices (protocol 22,
+/// `k2_root_proto::agent_devices`): the session's own terminal as root
+/// reads it, and the device program's load and attach. Behind a trait so
+/// the fake-box tests never call `bpf()`.
+pub trait Devices {
+    /// `st_rdev` of the character device `path` names, read by `stat`
+    /// (the `/proc/<pid>/fd/0` link is followed to the device); `None`
+    /// when it can't be read or isn't a character device.
+    fn char_rdev(&self, path: &Path) -> Option<u64>;
+    /// Load the program for `own` and attach it to the cgroup open at
+    /// `cgroup` (`BPF_F_ALLOW_MULTI`). The program's descriptor is closed
+    /// on return: the attachment holds it.
+    fn attach(&self, cgroup: &Dir, own: Option<(u32, u32)>) -> Result<(), String>;
+}
+
+/// The kernel's.
+pub struct RealDevices;
+
+impl Devices for RealDevices {
+    fn char_rdev(&self, path: &Path) -> Option<u64> {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let m = std::fs::metadata(path).ok()?;
+        m.file_type().is_char_device().then(|| m.rdev())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn attach(&self, cgroup: &Dir, own: Option<(u32, u32)>) -> Result<(), String> {
+        use k2_root_proto::agent_devices::{attach, load, program};
+        let prog = load(&program(own))?;
+        attach(cgroup.fd(), &prog)
+        // `prog` closes here; the attachment keeps the program.
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn attach(&self, _cgroup: &Dir, _own: Option<(u32, u32)>) -> Result<(), String> {
+        Err("cgroup device programs are Linux only".into())
+    }
+}
+
 pub struct Ctx {
     /// `/` in production; a temp dir in tests.
     pub root: PathBuf,
@@ -339,6 +378,8 @@ pub struct Ctx {
     pub procs: Box<dyn Procs>,
     pub rand: Box<dyn Random>,
     pub audit: Box<dyn AuditSink>,
+    /// Fenced scopes' terminal device program (protocol 22).
+    pub devices: Box<dyn Devices>,
     /// Bytes for stdout (JSON, or the 32-byte KEK).
     pub out: RefCell<Vec<u8>>,
     /// Lock wait (30 s in production).
@@ -373,6 +414,7 @@ impl Ctx {
             procs: Box::new(crate::sys::RealProcs),
             rand: Box::new(crate::sys::RealRandom),
             audit: Box::new(crate::sys::SyslogAudit),
+            devices: Box::new(RealDevices),
             out: RefCell::new(Vec::new()),
             lock_timeout_ms: 30_000,
             waits: true,

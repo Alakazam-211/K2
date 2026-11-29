@@ -151,6 +151,7 @@ fn arb_request(r: &mut Rng, sids: &[String]) -> Request {
             rows: r.u16_edge(),
             ring_bytes: if r.chance(50) { None } else { Some(r.u64_edge()) },
             meta: arb_json(r, 2),
+            hold_pty: false,
         },
     }
 }
@@ -541,6 +542,7 @@ fn fuzz_live_ptyd_survives_a_hostile_owner() {
                 rows: 24,
                 ring_bytes: None,
                 meta: serde_json::Value::Null,
+                hold_pty: false,
             }) {
                 sids.push(sid);
             }
@@ -614,6 +616,7 @@ fn kill_with_edge_grace_values_keeps_ptyd_up() {
                 rows: 24,
                 ring_bytes: None,
                 meta: serde_json::Value::Null,
+                hold_pty: false,
             })
             .expect("spawn")
         {

@@ -385,6 +385,39 @@ pub fn stop(ws: &str, id: &str) -> Result<(), String> {
     (*call)(&["agents".into(), "stop".into(), ws.into(), id.into()]).map(|_| ())
 }
 
+/// Whether the root helper here serves `agents empty` (protocol 22 and
+/// `namespaces.agentttys`): set by the daemon from the helper's answer.
+/// Off until said, so an older helper is never sent it.
+static EMPTY_SERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_empty_served(on: bool) {
+    EMPTY_SERVED.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn empty_served() -> bool {
+    EMPTY_SERVED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// `agents empty <ws> <id>`: every process in the fenced scope killed, and
+/// `Ok(true)` only once the root helper saw it empty (a scope already gone
+/// is empty). The daemon frees a fenced session's terminal only on
+/// `Ok(true)`.
+pub fn empty(ws: &str, id: &str) -> Result<bool, String> {
+    empty_with(CALLER.stopper(), empty_served(), ws, id)
+}
+
+fn empty_with(call: Option<Shared>, served: bool, ws: &str, id: &str) -> Result<bool, String> {
+    if !served {
+        return Err("the root helper here doesn't serve agents empty (protocol 22, namespaces.agentttys)".into());
+    }
+    let call = call.ok_or("no root helper places agent scopes on this box")?;
+    if scope_name(ws, id).is_none() {
+        return Err(format!("{ws:?}/{id:?} doesn't name an agent scope"));
+    }
+    let v = (*call)(&["agents".into(), "empty".into(), ws.into(), id.into()])?;
+    v["empty"].as_bool().ok_or_else(|| format!("agents empty: no answer whether the scope is empty ({v})"))
+}
+
 /// The scope `pid` runs in, if it is an agent scope: read before its
 /// process is ended, so [`stop`] can end what it left behind.
 pub fn scope_of_pid(pid: u32) -> Option<(String, String)> {
@@ -493,6 +526,37 @@ mod tests {
         assert_eq!(choice_from(r#"{"layout":"scopes","by":"x","at":1}"#), OwnerChoice::On);
         assert_eq!(choice_from(r#"{"layout":"off"}"#), OwnerChoice::Off);
         assert_eq!((OwnerChoice::NotSet.as_str(), OwnerChoice::On.as_str(), OwnerChoice::Off.as_str()), ("not set", "on", "off"));
+    }
+
+    /// A protocol-21 helper (or one without `namespaces.agentttys`) is
+    /// never sent `agents empty`; a 22 one is, with exactly the helper's
+    /// argv, and only its `empty` answer counts.
+    #[test]
+    fn agents_empty_is_sent_only_where_the_helper_serves_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&calls);
+        let answer = Arc::new(Mutex::new(serde_json::json!({ "ok": true, "empty": true })));
+        let a = Arc::clone(&answer);
+        let call: Shared = Arc::new(move |argv: &[String]| {
+            n.fetch_add(1, Ordering::SeqCst);
+            let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+            assert!(matches!(k2_root_proto::agent_scope::ScopeVerb::parse(&tail), Some(k2_root_proto::agent_scope::ScopeVerb::Empty { .. })), "{argv:?}");
+            Ok(a.lock().unwrap().clone())
+        });
+        let id = "0123456789abcdef";
+        let e = empty_with(Some(call.clone()), false, WS, id).unwrap_err();
+        assert!(e.contains("protocol 22"), "{e}");
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "never sent to a helper that doesn't serve it");
+        assert_eq!(empty_with(Some(call.clone()), true, WS, id), Ok(true));
+        *answer.lock().unwrap() = serde_json::json!({ "ok": true, "empty": false });
+        assert_eq!(empty_with(Some(call.clone()), true, WS, id), Ok(false));
+        *answer.lock().unwrap() = serde_json::json!({ "ok": true });
+        assert!(empty_with(Some(call.clone()), true, WS, id).is_err(), "no answer is never empty");
+        assert!(empty_with(Some(call.clone()), true, "a/b", id).is_err());
+        assert!(empty_with(None, true, WS, id).is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert!(!empty_served(), "off until the daemon says");
     }
 
     #[test]

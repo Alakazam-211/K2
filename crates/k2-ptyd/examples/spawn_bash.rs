@@ -48,6 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rows: 24,
         ring_bytes: None,
         meta: serde_json::json!({}),
+        hold_pty: false,
     })?;
     let Reply::Spawned { pid, .. } = reply else {
         return Err(format!("spawn failed: {reply:?}").into());

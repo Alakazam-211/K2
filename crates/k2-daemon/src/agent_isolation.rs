@@ -372,6 +372,14 @@ pub fn for_service(ws: &str, cwd: &Path) -> Option<SessionIsolation> {
 /// `namespaces.agentcg`). Otherwise the reason, shown in `/boot-status`:
 /// the daemon places them itself (traceable only, identity unavailable).
 pub fn register_root_placement() {
+    // Held terminals are freed through the root helper's `agents empty`.
+    k2_core::agent_pty_hold::set_empty(empty_scope);
+    register_root_placement_inner();
+    // Fenced sessions' terminal devices follow the placement just decided.
+    refresh_terminal_devices(&crate::root_helper::state());
+}
+
+fn register_root_placement_inner() {
     if agent_cgroup::switch_off() {
         agent_cgroup::set_no_placer(format!("the emergency off-switch ({}=0)", agent_cgroup::ENV_SWITCH));
         return;
@@ -677,6 +685,93 @@ pub fn layout_ready(v: &serde_json::Value) -> Result<(), String> {
 pub fn agentscope_ok(st: &crate::root_helper::RootHelperState) -> bool {
     let ns = st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/agentscope")).and_then(serde_json::Value::as_bool) == Some(true);
     st.usable(k2_root_proto::version::AGENTSCOPE_MIN_PROTOCOL) && ns
+}
+
+/// Pure: protocol >= 22 and `namespaces.agentttys == true` (the device
+/// program on every fenced scope, and `agents empty`). Never the number
+/// alone.
+pub fn agentttys_ok(st: &crate::root_helper::RootHelperState) -> bool {
+    let flag = format!("/namespaces/{}", k2_root_proto::agent_devices::NAMESPACE);
+    let ns = st.version_json.as_ref().and_then(|v| v.pointer(&flag)).and_then(serde_json::Value::as_bool) == Some(true);
+    st.usable(k2_root_proto::agent_devices::MIN_PROTOCOL) && ns
+}
+
+/// Pure: (the helper serves `agents empty`, fenced sessions get the device
+/// mode) from the helper's answer and whether scopes are placed now.
+pub fn terminal_devices(st: &crate::root_helper::RootHelperState, placing: bool) -> (bool, bool) {
+    let served = agentttys_ok(st);
+    (served, served && placing)
+}
+
+/// Fenced sessions' terminal devices follow the root helper's answer and
+/// the scope placement: at boot, on every fresh helper probe, and when the
+/// owner turns scopes on or off.
+pub fn refresh_terminal_devices(st: &crate::root_helper::RootHelperState) {
+    let (served, device) = terminal_devices(st, k2_core::agent_scope::scope_placement());
+    k2_core::agent_scope::set_empty_served(served);
+    let was = k2_core::agent_terminals::device_rule_available();
+    k2_core::agent_terminals::set_device_rule_available(device);
+    if was != device {
+        log_debug!(
+            "[agents] fenced sessions' terminals: {}",
+            if device { "the device rule on their scopes" } else { "the shared mode (no device rule here)" }
+        );
+    }
+}
+
+/// The root helper's `agents empty` for the held-terminal sweeper.
+fn empty_scope(k: &k2_core::agent_pty_hold::HoldKey) -> Result<bool, String> {
+    k2_core::agent_scope::empty(&k.ws, &k.id)
+}
+
+/// Pure: `k2 agent isolation layout status`'s terminals row. `device`: the
+/// device rule is on fenced sessions' scopes here; `ptyd_cannot_hold`: the
+/// running k2-ptyd's version when it can't hold a terminal past its exit;
+/// `held`: terminals held now (still asked, no longer asked).
+pub fn terminals_status(device: bool, ptyd_cannot_hold: Option<&str>, held: (usize, usize)) -> serde_json::Value {
+    let mut v = if device {
+        serde_json::json!({
+            "state": "device",
+            "level": "ok",
+            "message": "a fenced session can't open another session's terminal; terminals it makes itself work",
+        })
+    } else {
+        serde_json::json!({
+            "state": "shared",
+            "level": "warn",
+            "message": format!(
+                "fenced sessions open only their own terminal, and terminals made inside them (tmux, script) don't open here: turn on agent scopes ({} agent isolation layout on) with a root helper at protocol {}",
+                k2_core::brand::CLI_NAME,
+                k2_root_proto::agent_devices::MIN_PROTOCOL
+            ),
+        })
+    };
+    if let (true, Some(ver)) = (device, ptyd_cannot_hold) {
+        v["level"] = "warn".into();
+        v["ptydCannotHold"] = ver.into();
+        v["ptydNote"] = format!(
+            "the running k2-ptyd (v{ver}) can't keep a fenced session's terminal open past its exit, so fenced sessions run inside the daemon and end with it until k2-ptyd is v{} or newer",
+            k2_ptyd::proto::HOLD_PTY_SINCE
+        )
+        .into();
+    }
+    v["held"] = held.0.into();
+    if held.1 > 0 {
+        v["level"] = "warn".into();
+        v["heldStuck"] = held.1.into();
+        v["heldNote"] = format!(
+            "{} terminal(s) of ended fenced sessions stay held: their scopes weren't confirmed empty within {}s",
+            held.1,
+            k2_core::agent_pty_hold::RETRY_FOR.as_secs()
+        )
+        .into();
+    }
+    v
+}
+
+/// The row now.
+pub fn terminals_status_now() -> serde_json::Value {
+    terminals_status(k2_core::agent_terminals::device_rule_available(), k2_core::agent_pty_hold::ptyd_cannot_hold().as_deref(), k2_core::agent_pty_hold::status())
 }
 
 /// Pure: protocol >= 19 and `namespaces.agentcg == true`.
@@ -1172,6 +1267,48 @@ pub fn describe(p: &PeerAgent) -> String {
 mod tests {
     use super::*;
 
+    fn helper(protocol: u32, agentttys: Option<bool>) -> crate::root_helper::RootHelperState {
+        let mut st = crate::root_helper::RootHelperState::missing();
+        st.kind = crate::root_helper::Kind::Root;
+        st.protocol = protocol;
+        let mut ns = serde_json::json!({ "agentscope": true, "agentnft": true, "compliance": true });
+        if let Some(b) = agentttys {
+            ns["agentttys"] = b.into();
+        }
+        st.version_json = Some(serde_json::json!({ "protocol": protocol, "namespaces": ns }));
+        st
+    }
+
+    /// Fenced sessions' terminal devices: protocol 22 AND
+    /// `namespaces.agentttys`, never the number alone; a 21 helper is never
+    /// sent `agents empty`, and the device rule needs scopes placed too.
+    #[test]
+    fn terminal_devices_need_protocol_22_its_flag_and_scope_placement() {
+        assert_eq!(terminal_devices(&helper(22, Some(true)), true), (true, true));
+        assert_eq!(terminal_devices(&helper(22, Some(true)), false), (true, false), "no scopes placed: the shared mode; agents empty still served for held terminals");
+        for st in [helper(21, Some(true)), helper(21, None), helper(22, None), helper(22, Some(false)), crate::root_helper::RootHelperState::missing()] {
+            assert_eq!(terminal_devices(&st, true), (false, false), "{:?} {:?}", st.protocol, st.version_json);
+        }
+        let mut not_root = helper(22, Some(true));
+        not_root.kind = crate::root_helper::Kind::Missing;
+        assert_eq!(terminal_devices(&not_root, true), (false, false));
+    }
+
+    /// Where the helper doesn't serve it, `agents empty` is never sent:
+    /// the refresh turns k2-core's gate off, and `empty` refuses before any
+    /// call (k2-core's `agents_empty_is_sent_only_where_the_helper_serves_it`
+    /// pins the call itself).
+    #[test]
+    fn a_21_helper_turns_agents_empty_and_the_device_rule_off() {
+        refresh_terminal_devices(&helper(22, Some(true)));
+        assert!(k2_core::agent_scope::empty_served());
+        refresh_terminal_devices(&helper(21, Some(true)));
+        assert!(!k2_core::agent_scope::empty_served(), "a 21 helper is never sent agents empty");
+        assert!(!k2_core::agent_terminals::device_rule_available());
+        let e = k2_core::agent_scope::empty("ws-1", "0123456789abcdef").unwrap_err();
+        assert!(e.contains("protocol 22"), "{e}");
+    }
+
     /// The box-run adopt rows (2026-11-24): boot adopted survivors before
     /// the main database opened, reading each agent's fence from it. On a
     /// test build `db::shared()` fell back to the in-memory test DB (a fenced
@@ -1196,7 +1333,7 @@ mod tests {
             let end = me[i..].find("\n}\n").map(|e| i + e).expect("end of fn");
             me[i..end].to_string()
         };
-        for f in ["register_root_placement", "register_scope_placement", "scope_placement_inner"] {
+        for f in ["register_root_placement", "register_root_placement_inner", "register_scope_placement", "scope_placement_inner"] {
             let b = body(f);
             for reads in ["adopt_survivors(", "workspace_and_fence(", "fence_for_adopt(", "db::shared(", "db::try_shared("] {
                 assert!(!b.contains(reads), "{f} runs before the database opens and must not call {reads}");
@@ -1348,7 +1485,7 @@ mod tests {
             assert!(read(f).contains(".secrets_dir = Some(dir.clone())"), "{f} doesn't give the fence the session's secrets folder");
         }
         let me = read("agent_isolation.rs");
-        let body = &me[me.find("pub fn register_root_placement()").unwrap()..];
+        let body = &me[me.find("fn register_root_placement_inner()").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         let placer = body.find("agent_cgroup::set_placer(").expect("the placer");
         let aside = body.find("rehome_self_placed_survivors();").expect("survivors moved aside when the root helper places");

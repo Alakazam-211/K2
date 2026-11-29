@@ -249,6 +249,22 @@
 //!   so the daemon never sends it and the card reads unknown ("older than
 //!   this check"). Gated on its own flag, never the number alone. Never 22
 //!   before 21 ships.
+//! - 22 = 0.46.20: fenced sessions' terminal devices
+//!   ([`crate::agent_devices`]). `agents scope … fenced` reads the session's
+//!   own pty as root (`stat` of `/proc/<pid>/fd/0`), loads the cgroup device
+//!   program for it and attaches it to the new scope's root-owned cgroup
+//!   (`BPF_F_ALLOW_MULTI`); an attach that fails stops the scope and
+//!   refuses. Its answer carries `"devices": "attached"` and the own pty.
+//!   An open scope gets no program. New verb `agents empty <ws> <id>`
+//!   (daemon class, the lock, like `agents stop`): `cgroup.kill` on the
+//!   fenced scope's root-owned cgroup, then `cgroup.events` read until
+//!   `populated 0` ([`crate::agent_devices::EMPTY_WAIT`] at most); answers
+//!   `empty` (a cgroup already gone is empty). The daemon frees a fenced
+//!   session's pty only after `empty` is true. Under `namespaces.agentttys`,
+//!   [`crate::agent_devices::MIN_PROTOCOL`]; a 21 helper refuses `agents
+//!   empty` and attaches nothing, so the daemon never sends it and fenced
+//!   sessions get the shared mode. Gated on its own flag, never the number
+//!   alone. Never 23 before 22 ships.
 //!
 //! The first `k2-root-helper` build ships 3 and 4 together and answers 4.
 //! Protocols are additive: a newer helper serves an older daemon.
@@ -257,7 +273,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 /// What this build of the helper speaks.
-pub const PROTOCOL: u32 = 21;
+pub const PROTOCOL: u32 = 22;
 
 /// `k2 hostmail upgrade` through the root helper. 4, not 2: the daemon's
 /// table moves from 0.16.20 OR 0.16.10 (pin 0.16.25), so `install-bin`
@@ -539,7 +555,7 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 21, "protocol 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(PROTOCOL, 22, "protocol 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
         assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),
@@ -564,6 +580,14 @@ mod tests {
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["compliance", "nft-input-policy"]),
             "protocol 21 carries compliance nft-input-policy"
+        );
+        assert_eq!(crate::agent_devices::MIN_PROTOCOL, 22, "fenced sessions' terminal devices are protocol 22, never 21");
+        assert!(crate::agent_devices::MIN_PROTOCOL > COMPLIANCE_MIN_PROTOCOL, "above 21's report card read");
+        assert!(crate::agent_devices::MIN_PROTOCOL <= PROTOCOL, "this build speaks it");
+        assert_eq!(crate::agent_devices::NAMESPACE, "agentttys");
+        assert!(
+            crate::verbs::catalog().iter().any(|v| v.argv() == ["agents", "empty", "ws-1", "0123456789abcdef"]),
+            "protocol 22 carries agents empty"
         );
         assert_eq!(PGRESTORE_MIN_PROTOCOL, 19, "pg basebackup / restore-to join the bump after 0.46.17");
         for argv in [

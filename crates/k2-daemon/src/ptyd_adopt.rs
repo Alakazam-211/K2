@@ -476,16 +476,17 @@ fn say_passport_trouble(reminted: &[String], unusable: &[(String, String)]) {
 /// P32: a session that exited while no daemon was attached — revoke its
 /// token, drop its cell listener, remove its secrets dir (boot's vault
 /// sweep already did: only RUNNING sessions' dirs are kept) and its ptyd
-/// record.
+/// record (a terminal held past its exit, `ptyHold` in its meta: once its
+/// scope is empty).
 #[cfg(unix)]
-fn cleanup_exited_while_down(owner: &k2_core::terminal::ptyd::client::Owner, exited: &[k2_ptyd::proto::SessionInfo]) {
+fn cleanup_exited_while_down(owner: &std::sync::Arc<k2_core::terminal::ptyd::client::Owner>, exited: &[k2_ptyd::proto::SessionInfo]) {
     for info in exited {
         if let Some(id) = k2_core::session::SessionId::parse(&info.sid) {
             crate::session_token::revoke_session(&id);
             let _ = std::fs::remove_file(crate::cell_uds::cell_socket_path(&id));
         }
         owner.release_fd(&k2_core::terminal::ptyd::cell_listener_name(&info.sid));
-        let _ = owner.request(k2_ptyd::proto::Request::AckExit { sid: info.sid.clone() });
+        k2_core::terminal::ptyd::finished(owner, &info.sid, k2_core::agent_pty_hold::from_meta(&info.meta));
         k2_core::terminal::ptyd::snapshot::remove(&info.sid);
         log_debug!("[ptyd] B1: session={} exited while the daemon was down ({:?})", info.sid, info.state);
     }

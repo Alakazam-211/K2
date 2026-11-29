@@ -60,6 +60,32 @@ pub fn cell_listener_name(sid: &str) -> String {
 /// The name ptyd holds the daemon's main TCP listener under (P50).
 pub const MAIN_LISTENER_NAME: &str = "main";
 
+/// A ptyd session is over for this daemon: its record is acknowledged
+/// (`ack_exit`). A session holding its terminal (`spawn{hold_pty}`; `hold`
+/// from its meta, or the hold noted at spawn or adoption) waits instead:
+/// once `agents empty` confirms its scope is empty, `release_pty`, then
+/// `ack_exit` (`crate::agent_pty_hold`). Until then its record stays in
+/// ptyd, so a restarted daemon finds the hold in its meta.
+#[cfg(unix)]
+pub fn finished(owner: &std::sync::Arc<client::Owner>, sid: &str, hold: Option<crate::agent_pty_hold::HoldKey>) {
+    use k2_ptyd::proto::{Reply, Request};
+    let (o1, o2) = (std::sync::Arc::clone(owner), std::sync::Arc::clone(owner));
+    let (s1, s2) = (sid.to_string(), sid.to_string());
+    crate::agent_pty_hold::ptyd_finished(
+        sid,
+        hold,
+        Box::new(move || match o1.request(Request::ReleasePty { sid: s1 }) {
+            Ok(Reply::Ok) => Ok(()),
+            Ok(other) => Err(format!("release_pty: {other:?}")),
+            Err(e) => Err(format!("release_pty: {e}")),
+        }),
+        Box::new(move || {
+            let _ = o2.request(Request::AckExit { sid: s2 });
+            Ok(())
+        }),
+    );
+}
+
 /// PRD §7.10 / P65: the oldest k2-ptyd this daemon leaves running. Raise it
 /// for a ptyd security fix: a running ptyd below it is exec-upgraded in
 /// place to the daemon's own binary on the first owner connection (B0).

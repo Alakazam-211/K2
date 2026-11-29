@@ -55,6 +55,8 @@ pub mod agent_fence;
 pub mod agent_sockblock;
 // Agent Isolation: a fenced session's terminal devices.
 pub mod agent_terminals;
+// ...and its terminal freed only once its scope is empty.
+pub mod agent_pty_hold;
 // prd-daemon-activity-and-thread-working-v1 S2: the per-session activity
 // row and state machine (pure; the daemon's `activity_store` owns rows).
 pub mod activity;

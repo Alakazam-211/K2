@@ -328,6 +328,7 @@ fn a_new_daemon_adopts_a_session_left_by_a_previous_daemon() {
             rows: 24,
             ring_bytes: None,
             meta: serde_json::json!({"session_id": sid, "key": "adopt-test", "program": "/bin/sh", "durable_args": ["-c", "x"], "label": "Adopted", "label_source": "Locked"}),
+            hold_pty: false,
         })
         .unwrap()
     {

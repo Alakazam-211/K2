@@ -676,9 +676,10 @@ impl<L: EventListener> Loop<L> {
         }
         self.term.lock().exit();
         self.listener.send_event(Event::Wakeup);
-        // The exit is consumed: drop ptyd's record (P25/P32) and the cell
-        // listener ptyd held for it (P44; an unknown name is fine).
-        let _ = self.owner.request(Request::AckExit { sid: self.sid.clone() });
+        // The exit is consumed: drop ptyd's record (P25/P32; a held
+        // terminal's waits for its scope to be empty) and the cell listener
+        // ptyd held for it (P44; an unknown name is fine).
+        super::finished(&self.owner, &self.sid, None);
         self.owner.release_fd(&super::cell_listener_name(&self.sid));
         self.owner.unwatch(&self.sid);
         super::adopt::release_conversations_of(&self.sid);

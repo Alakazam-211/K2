@@ -32,6 +32,17 @@
 //!   slices only, and an answer at once: the helper's lock is never held
 //!   while a scope ends (systemd's own 10 s stop timeout escalates to a
 //!   kill).
+//! - Protocol 22 (`namespaces.agentttys`, `k2_root_proto::agent_devices`):
+//!   a fenced scope, once placed and checked, gets the cgroup device
+//!   program for the session's own pty, which root reads itself (`stat` of
+//!   `/proc/<pid>/fd/0`; anything but a pty slave is no own pty). It is
+//!   attached to the scope's root-owned cgroup, opened without following a
+//!   link; an attach that fails stops the scope and refuses. An open scope
+//!   gets none.
+//! - `agents empty <ws> <id>` (daemon, protocol 22): `cgroup.kill` on the
+//!   fenced scope's root-owned cgroup, then `cgroup.events` read until
+//!   `populated 0` (`EMPTY_WAIT` at most). Answers `empty`; a cgroup
+//!   already gone is empty. It frees and stops nothing else.
 //! - `agents layout` (daemon): report only, with the P1 probe run as the
 //!   daemon's user.
 //! - `agents setup` / `agents teardown` (daemon): the slice and anchor
@@ -44,6 +55,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use k2_root_proto::agent_cgroup::{argv1, pid_ok, start_of_stat, AgentWs, AGENTS_LEAF, DAEMON_LEAF, EXEC_HELPER_ARG, PREFIX};
+use k2_root_proto::agent_devices::{own_pty, EMPTY_WAIT};
 use k2_root_proto::agent_scope::{
     anchor_unit_in, classify_probe, is_adopted_description, may_scope_from, parse_scope_name, probe_scope_name, scope_cgroup, scope_name, slice_cgroup,
     slice_unit_in, start_transient_argv, unit_files, Caps, Kind, Level, Probe, ScopeId, ScopeVerb, ADOPT_MAX_PIDS, OPEN_SLICE, SLEEP_PATHS, TOP_SLICE,
@@ -74,12 +86,17 @@ const PROCS_CAP: u64 = 1 << 20;
 /// How many parents up an adopted scope's unlisted pid may be from a
 /// checked one (a child a survivor forked after the move).
 const CHILD_HOPS: usize = 64;
+/// How often `agents empty` reads `cgroup.events` while it waits.
+const EMPTY_STEP: Duration = Duration::from_millis(20);
+/// Most bytes read from `cgroup.events`.
+const EVENTS_CAP: usize = 4096;
 
 pub fn run(ctx: &Ctx, v: &ScopeVerb, who: &Caller) -> HResult<J> {
     match v {
         ScopeVerb::Scope { ws, id, pid, start, kind, caps } => scope(ctx, who, ws, id, *pid, *start, *kind, caps),
         ScopeVerb::Adopt { ws, id, kind } => adopt(ctx, who, ws, id, *kind),
         ScopeVerb::Stop { ws, id } => stop(ctx, ws, id),
+        ScopeVerb::Empty { ws, id } => empty(ctx, ws, id),
         ScopeVerb::StopAll => stop_all(ctx),
         ScopeVerb::Layout => layout(ctx, who),
         ScopeVerb::Setup => setup(ctx, who),
@@ -251,7 +268,102 @@ fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u
             "agents scope refused: the scope holds a process other than the one checked (scope stopped)"
         }));
     }
-    Ok(json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str() }))
+    if kind == Kind::Open {
+        return Ok(json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str() }));
+    }
+    // Protocol 22: the fenced scope's terminal device program, for the
+    // session's own pty as root reads it. The session's exec helper waits
+    // until the rule is on before anything runs.
+    let own = ctx.devices.char_rdev(&ctx.p(&format!("/proc/{pid}/fd/0"))).and_then(|rdev| {
+        let (major, minor) = dev_numbers(rdev);
+        own_pty(major, minor)
+    });
+    if let Err(why) = attach_devices(ctx, &want, own) {
+        let _ = stop_no_block(ctx, &name);
+        return Err(Fail::state(format!("agents scope refused: the terminal device rule: {why} (scope stopped)")));
+    }
+    let own_json = own.map(|(major, minor)| json!({ "major": major, "minor": minor }));
+    Ok(json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str(), "devices": "attached", "ownPty": own_json }))
+}
+
+/// `st_rdev` → (major, minor), the kernel's encoding (glibc's
+/// `gnu_dev_major` / `gnu_dev_minor`).
+pub(crate) fn dev_numbers(rdev: u64) -> (u32, u32) {
+    let major = ((rdev >> 8) & 0xfff) | ((rdev >> 32) & 0xffff_f000);
+    let minor = (rdev & 0xff) | ((rdev >> 12) & 0xffff_ff00);
+    (major as u32, minor as u32)
+}
+
+/// A scope's cgroup opened beneath the root without following a link, and
+/// checked to be root's (and cgroup v2 on a real box). `Ok(None)` when the
+/// folder is not there.
+fn root_cgroup_dir(ctx: &Ctx, rel: &str) -> Result<Option<crate::fsx::Dir>, String> {
+    let abs = cg(rel);
+    let d = match ctx.dir(&abs) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("the scope's cgroup can't be opened ({})", e.kind())),
+    };
+    let st = d.stat_self().map_err(|e| format!("the scope's cgroup can't be read ({})", e.kind()))?;
+    if st.st_uid != ctx.root_uid || (ctx.real_owners && !is_cgroup2(&ctx.p(&abs))) {
+        return Err("the scope's cgroup is not root's".into());
+    }
+    Ok(Some(d))
+}
+
+fn attach_devices(ctx: &Ctx, rel: &str, own: Option<(u32, u32)>) -> Result<(), String> {
+    let d = root_cgroup_dir(ctx, rel)?.ok_or("the scope's cgroup is gone")?;
+    ctx.devices.attach(&d, own)
+}
+
+fn emptied(name: &str, gone: bool) -> J {
+    json!({ "ok": true, "empty": true, "gone": gone, "scope": name })
+}
+
+/// `agents empty`: every process in the fenced scope killed through its
+/// own `cgroup.kill`, then `cgroup.events` read until `populated 0`
+/// (`EMPTY_WAIT` at most). Only that scope; nothing is freed or stopped
+/// here. The daemon frees the session's pty only on `empty: true`.
+fn empty(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
+    let name = scope_name(ws, id);
+    let rel = scope_cgroup(Kind::Fenced, ws, id);
+    let still_there = || is_dir(&ctx.p(&cg(&rel)));
+    let refused = |why: String| Fail::state(format!("agents empty refused: {why}"));
+    let Some(d) = root_cgroup_dir(ctx, &rel).map_err(refused)? else {
+        return Ok(emptied(&name, true));
+    };
+    if let Err(e) = d.write_existing(OsStr::new("cgroup.kill"), b"1") {
+        // Ended between the open and the write.
+        if !still_there() {
+            return Ok(emptied(&name, true));
+        }
+        return Err(refused(format!("cgroup.kill can't be written ({})", e.kind())));
+    }
+    let tries = (EMPTY_WAIT.as_millis() / EMPTY_STEP.as_millis()).max(1) as u32;
+    for i in 0..=tries {
+        match d.read_file(OsStr::new("cgroup.events"), EVENTS_CAP) {
+            Ok(Some(b)) if populated(&b) == Some(false) => return Ok(emptied(&name, false)),
+            Ok(Some(_)) => {}
+            // The cgroup went away under the handle: as empty as it gets.
+            Ok(None) | Err(_) if !still_there() => return Ok(emptied(&name, true)),
+            Ok(None) => return Err(refused("the scope's cgroup has no cgroup.events".into())),
+            Err(e) => return Err(refused(format!("cgroup.events can't be read ({})", e.kind()))),
+        }
+        if ctx.waits && i < tries {
+            std::thread::sleep(EMPTY_STEP);
+        }
+    }
+    Ok(json!({ "ok": true, "empty": false, "gone": false, "scope": name, "waitedMs": EMPTY_WAIT.as_millis() as u64 }))
+}
+
+/// `cgroup.events`' `populated` line: `Some(true)` for 1, `Some(false)` for
+/// 0, `None` when it has no such line.
+pub(crate) fn populated(events: &[u8]) -> Option<bool> {
+    String::from_utf8_lossy(events).lines().find_map(|l| match l.trim().split_once(' ') {
+        Some(("populated", "0")) => Some(false),
+        Some(("populated", "1")) => Some(true),
+        _ => None,
+    })
 }
 
 /// A cgroup as read through one handle: who owns the folder and its

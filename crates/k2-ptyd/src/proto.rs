@@ -19,6 +19,28 @@ pub const MAX_META: usize = 64 * 1024;
 /// ptyd's own version (independent of its owner's release).
 pub const PTYD_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The first ptyd that serves `spawn{hold_pty}` and `release_pty`.
+pub const HOLD_PTY_SINCE: &str = "0.3.0";
+
+/// Whether a ptyd reporting `version` holds a pty master when asked
+/// (`false` for anything that doesn't parse).
+pub fn holds_pty(version: &str) -> bool {
+    match (parse_version(version), parse_version(HOLD_PTY_SINCE)) {
+        (Some(v), Some(since)) => v >= since,
+        _ => false,
+    }
+}
+
+/// The name a held pty master sits under among ptyd's held fds (so a
+/// self-upgrade carries it like any other held fd).
+pub fn held_pty_name(sid: &str) -> String {
+    format!("pty:{sid}")
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// Parse a ptyd version `MAJOR.MINOR.PATCH` (a `-suffix` or `+build` is
 /// ignored). `None` for anything else. Used for the owner's upgrade decision
 /// and the self-upgrade downgrade guard.
@@ -103,6 +125,19 @@ pub enum Request {
         ring_bytes: Option<u64>,
         #[serde(default)]
         meta: serde_json::Value,
+        /// Keep the pty master open after the child exits (output read to
+        /// the end, input ignored) until [`Request::ReleasePty`]: the pty's
+        /// number isn't given to another terminal while processes the
+        /// child left behind may still run. From ptyd [`HOLD_PTY_SINCE`];
+        /// an older ptyd ignores the field, so the owner checks the version
+        /// first. Absent (an older owner): `false`, as before.
+        #[serde(default, skip_serializing_if = "is_false")]
+        hold_pty: bool,
+    },
+    /// Close a session's held pty master ([`Request::Spawn::hold_pty`]).
+    /// `ok` whether or not one was held.
+    ReleasePty {
+        sid: String,
     },
     List,
     UpdateMeta {
@@ -385,6 +420,32 @@ mod tests {
         for bad in ["", "1", "1.2", "1.2.3.4", "a.b.c", "1..2"] {
             assert_eq!(parse_version(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_older_owners_spawn_holds_nothing_and_a_new_one_says_so_only_when_asked() {
+        let old = r#"{"id":3,"t":"spawn","sid":"s","argv":["/bin/sh"],"env":[],"cwd":null,"cols":80,"rows":24,"meta":null}"#;
+        match serde_json::from_str::<Frame<Request>>(old).unwrap().body {
+            Request::Spawn { hold_pty, .. } => assert!(!hold_pty, "absent: no hold, as before"),
+            other => panic!("{other:?}"),
+        }
+        let spawn = |hold_pty| Request::Spawn { sid: "s".into(), argv: vec![], env: vec![], cwd: None, cols: 1, rows: 1, ring_bytes: None, meta: serde_json::Value::Null, hold_pty };
+        let off = serde_json::to_value(Frame::new(Some(1), spawn(false))).unwrap();
+        assert!(off.get("hold_pty").is_none(), "an unheld spawn is the bytes an older ptyd always read: {off}");
+        let on = serde_json::to_value(Frame::new(Some(1), spawn(true))).unwrap();
+        assert_eq!(on["hold_pty"], true);
+        let r = serde_json::to_value(Frame::new(Some(2), Request::ReleasePty { sid: "s".into() })).unwrap();
+        assert_eq!(r, serde_json::json!({"id":2,"t":"release_pty","sid":"s"}));
+        assert_eq!(held_pty_name("s"), "pty:s");
+    }
+
+    #[test]
+    fn only_a_ptyd_from_hold_pty_since_holds_a_pty() {
+        assert!(holds_pty(HOLD_PTY_SINCE) && holds_pty("0.3.1") && holds_pty("1.0.0"));
+        for v in ["0.2.0", "0.1.0", "0.2.9-rc1", "", "x"] {
+            assert!(!holds_pty(v), "{v}");
+        }
+        assert!(holds_pty(PTYD_VERSION), "this build holds");
     }
 
     #[test]

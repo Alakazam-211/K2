@@ -82,6 +82,9 @@ impl Host for Stub {
         self.nft.borrow_mut().push("status");
         json!({ "state": "stale", "why": ["k2agents.slice/k2agents-open.slice was re-made since the table loaded"] })
     }
+    fn terminals(&self) -> Value {
+        crate::agent_isolation::terminals_status(self.placing.get(), None, (0, 0))
+    }
 }
 
 /// This computer's owner check for the test thread, cleared on drop.
@@ -507,6 +510,48 @@ fn on_applies_the_agents_table_after_the_placer_and_status_shows_it() {
     assert_eq!(*host.nft.borrow(), ["status"], "status reads the table, never applies it");
     assert_eq!(v["nft"]["state"], "stale", "{v}");
     assert!(v["nft"]["why"][0].as_str().expect("why").contains("re-made since the table loaded"), "{v}");
+}
+
+/// Status names fenced sessions' terminal devices: the device rule where
+/// scopes are placed with a protocol-22 helper, else the shared mode (a
+/// warning, with how to turn the rule on). The words say "open".
+#[test]
+fn status_has_a_terminals_row() {
+    let _home = crate::test_support::TempHome::new();
+    let layout = ready_layout(json!([]), json!([]));
+    let host = Stub::new(&[("layout", layout.clone())]);
+    host.placing.set(true);
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((v["terminals"]["state"].as_str(), v["terminals"]["level"].as_str()), (Some("device"), Some("ok")), "{v}");
+    assert_eq!(v["terminals"]["message"], "a fenced session can't open another session's terminal; terminals it makes itself work");
+    let host = Stub::new(&[("layout", layout)]);
+    let (_, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
+    assert_eq!((v["terminals"]["state"].as_str(), v["terminals"]["level"].as_str()), (Some("shared"), Some("warn")), "{v}");
+    let m = v["terminals"]["message"].as_str().expect("message");
+    assert!(m.starts_with("fenced sessions open only their own terminal, and terminals made inside them (tmux, script) don't open here"), "{m}");
+    assert!(m.contains("agent isolation layout on") && m.contains("protocol 22"), "{m}");
+    for w in [m, v["terminals"]["message"].as_str().unwrap_or("")] {
+        assert!(!w.contains("reach"), "the word is open: {w}");
+    }
+}
+
+/// The row's other cases: an older ptyd (fenced sessions run inside the
+/// daemon), held terminals no longer asked.
+#[test]
+fn the_terminals_row_names_an_older_ptyd_and_stuck_holds() {
+    let v = crate::agent_isolation::terminals_status(true, Some("0.2.0"), (1, 0));
+    assert_eq!((v["state"].as_str(), v["level"].as_str(), v["ptydCannotHold"].as_str()), (Some("device"), Some("warn"), Some("0.2.0")), "{v}");
+    let note = v["ptydNote"].as_str().expect("note");
+    assert!(note.contains("v0.2.0") && note.contains("run inside the daemon") && note.contains("v0.3.0"), "{note}");
+    assert_eq!(v["held"], 1);
+    let v = crate::agent_isolation::terminals_status(true, None, (0, 2));
+    assert_eq!((v["level"].as_str(), v["heldStuck"].as_u64()), (Some("warn"), Some(2)), "{v}");
+    let v = crate::agent_isolation::terminals_status(false, Some("0.2.0"), (0, 0));
+    assert!(v.get("ptydNote").is_none(), "the shared mode holds nothing, so an older ptyd doesn't matter: {v}");
+    for v in [crate::agent_isolation::terminals_status(true, Some("0.2.0"), (0, 3)), crate::agent_isolation::terminals_status(false, None, (0, 0))] {
+        assert!(!v.to_string().contains("reach"), "{v}");
+    }
 }
 
 /// `off` removes the agents table once the placer is off (the stub asserts

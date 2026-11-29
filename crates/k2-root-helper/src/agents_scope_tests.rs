@@ -734,5 +734,205 @@ fn agents_setup_refuses_without_a_sleep_program() {
     assert!(!t.p("/etc/systemd/system/k2agents.slice").exists());
 }
 
+// ── fenced sessions' terminal devices (protocol 22) ─────────────────────
+
+/// `makedev(major, minor)` in the kernel's encoding.
+fn rdev(major: u64, minor: u64) -> u64 {
+    (minor & 0xff) | ((major & 0xfff) << 8) | ((minor & !0xff) << 12) | ((major & !0xfff) << 32)
+}
+
+/// The session's fd 0, as root's `stat` of it would read.
+fn fd0_is(t: &T, r: u64) {
+    let p = t.p(&format!("/proc/{EXEC_PID}/fd/0"));
+    t.devices.0.borrow_mut().rdev.insert(p, r);
+}
+
+/// The scope's cgroup folder's (device, inode).
+fn dev_ino(t: &T, dir: &str) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(t.p(dir)).expect("the scope's cgroup");
+    (m.dev(), m.ino())
+}
+
+fn attached(t: &T) -> Vec<((u64, u64), Option<(u32, u32)>)> {
+    t.devices.0.borrow().attached.clone()
+}
+
+#[test]
+fn a_fenced_scope_gets_the_device_program_for_its_own_pty() {
+    let t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
+    let o = call_v(&t, &scope_argv("fenced", &[]));
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!(v["devices"], "attached", "{v}");
+    assert_eq!(v["ownPty"], serde_json::json!({ "major": 136, "minor": 7 }), "{v}");
+    let cg = format!("{FENCED_DIR}/{SCOPE}");
+    assert_eq!(attached(&t), vec![(dev_ino(&t, &cg), Some((136, 7)))], "once, on the scope's own cgroup, for its own pty");
+    assert!(systemctl_calls(&t).is_empty(), "nothing stopped: {:?}", systemctl_calls(&t));
+}
+
+#[test]
+fn a_pty_numbered_past_the_first_major_is_read_from_the_whole_rdev() {
+    let t = scope_box(true);
+    // pty 300 is 137:44; a large minor uses the high bits of rdev.
+    fd0_is(&t, rdev(137, 44));
+    ok(&call_v(&t, &scope_argv("fenced", &[])));
+    assert_eq!(attached(&t)[0].1, Some((137, 44)));
+    assert_eq!(crate::agents_scope::dev_numbers(rdev(143, 1_048_575)), (143, 1_048_575));
+    assert_eq!(crate::agents_scope::dev_numbers(rdev(4095, 255)), (4095, 255));
+}
+
+#[test]
+fn a_fenced_session_without_a_pty_gets_the_program_with_no_own_pty() {
+    for fd0 in [None, Some(rdev(1, 3)), Some(rdev(4, 1)), Some(rdev(5, 0))] {
+        let t = scope_box(true);
+        if let Some(r) = fd0 {
+            fd0_is(&t, r);
+        }
+        let o = call_v(&t, &scope_argv("fenced", &[]));
+        ok(&o);
+        assert_eq!(json_of(&o)["ownPty"], serde_json::Value::Null, "{fd0:?}");
+        assert_eq!(attached(&t).len(), 1, "{fd0:?}");
+        assert_eq!(attached(&t)[0].1, None, "fd 0 {fd0:?} is no pty slave: every pty slave is refused");
+    }
+}
+
+#[test]
+fn an_open_scope_gets_no_device_program() {
+    let t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
+    let o = call_v(&t, &scope_argv("open", &[]));
+    ok(&o);
+    let v = json_of(&o);
+    assert!(v.get("devices").is_none(), "{v}");
+    assert!(attached(&t).is_empty(), "{:?}", attached(&t));
+}
+
+#[test]
+fn a_failed_attach_stops_the_scope_and_refuses() {
+    let t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
+    t.devices.0.borrow_mut().fail = Some("attaching the device program: Operation not permitted".into());
+    let o = call_v(&t, &scope_argv("fenced", &["mem=512"]));
+    assert_ne!(o.code, exit::OK);
+    assert!(o.stderr.contains("agents scope refused: the terminal device rule: attaching the device program"), "{}", o.stderr);
+    assert_eq!(systemctl_calls(&t), vec![sv(&["stop", "--no-block", SCOPE])], "the scope is stopped");
+    assert!(o.stdout.is_empty(), "no answer as if placed");
+}
+
+#[test]
+fn a_fenced_scope_whose_cgroup_is_not_roots_gets_no_program_and_is_stopped() {
+    let mut t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
+    t.ctx.root_uid = t.ctx.root_uid.wrapping_add(1);
+    let o = call_v(&t, &scope_argv("fenced", &[]));
+    assert_ne!(o.code, exit::OK);
+    assert!(attached(&t).is_empty());
+    assert!(systemctl_calls(&t).contains(&sv(&["stop", "--no-block", SCOPE])), "{:?}", systemctl_calls(&t));
+}
+
+/// A fenced scope's cgroup with `cgroup.kill` and `cgroup.events`.
+fn fenced_scope_dir(t: &T, events: &str) -> String {
+    let d = format!("{FENCED_DIR}/{SCOPE}");
+    mkdirs(&t.root, &[&d]);
+    std::fs::write(t.p(&format!("{d}/cgroup.kill")), "").unwrap();
+    std::fs::write(t.p(&format!("{d}/cgroup.events")), events).unwrap();
+    d
+}
+
+#[test]
+fn agents_empty_kills_the_scope_and_answers_empty_on_populated_0() {
+    let t = scope_box(true);
+    let d = fenced_scope_dir(&t, "populated 0\nfrozen 0\n");
+    let o = t.call(&["agents", "empty", WS, SID]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["empty"].clone(), v["gone"].clone()), (serde_json::json!(true), serde_json::json!(false)), "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(&format!("{d}/cgroup.kill"))).unwrap(), "1", "every process killed through cgroup.kill");
+    assert!(systemctl_calls(&t).is_empty() && busctl_calls(&t).is_empty(), "nothing else is stopped or asked");
+    assert!(t.audit.0.borrow().iter().any(|l| l.contains("agents empty")), "audited like agents stop: {:?}", t.audit.0.borrow());
+}
+
+#[test]
+fn agents_empty_answers_not_empty_while_the_scope_is_populated() {
+    let t = scope_box(true);
+    let d = fenced_scope_dir(&t, "populated 1\nfrozen 0\n");
+    let o = t.call(&["agents", "empty", WS, SID]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!(v["empty"], false, "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(&format!("{d}/cgroup.kill"))).unwrap(), "1");
+    assert!(systemctl_calls(&t).is_empty(), "never stops the scope: {:?}", systemctl_calls(&t));
+}
+
+#[test]
+fn agents_empty_of_a_scope_that_is_gone_is_empty() {
+    let t = scope_box(true);
+    let o = t.call(&["agents", "empty", WS, SID]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["empty"].clone(), v["gone"].clone()), (serde_json::json!(true), serde_json::json!(true)), "{v}");
+}
+
+#[test]
+fn agents_empty_touches_only_the_fenced_scope_of_that_name() {
+    let t = scope_box(true);
+    let open = format!("{OPEN_DIR}/{SCOPE}");
+    mkdirs(&t.root, &[&open]);
+    std::fs::write(t.p(&format!("{open}/cgroup.kill")), "").unwrap();
+    std::fs::write(t.p(&format!("{open}/cgroup.events")), "populated 1\n").unwrap();
+    let other = format!("{FENCED_DIR}/k2-agent-{WS}:fedcba9876543210.scope");
+    mkdirs(&t.root, &[&other]);
+    std::fs::write(t.p(&format!("{other}/cgroup.kill")), "").unwrap();
+    ok(&t.call(&["agents", "empty", WS, SID]));
+    assert_eq!(std::fs::read_to_string(t.p(&format!("{open}/cgroup.kill"))).unwrap(), "", "an open scope is never killed by it");
+    assert_eq!(std::fs::read_to_string(t.p(&format!("{other}/cgroup.kill"))).unwrap(), "", "another session's scope is never killed by it");
+}
+
+#[test]
+fn agents_empty_refuses_a_cgroup_that_is_not_roots_and_writes_nothing() {
+    let mut t = scope_box(true);
+    let d = fenced_scope_dir(&t, "populated 0\n");
+    t.ctx.root_uid = t.ctx.root_uid.wrapping_add(1);
+    let o = t.call(&["agents", "empty", WS, SID]);
+    assert_ne!(o.code, exit::OK);
+    assert!(o.stderr.contains("agents empty refused: the scope's cgroup is not root's"), "{}", o.stderr);
+    assert_eq!(std::fs::read_to_string(t.p(&format!("{d}/cgroup.kill"))).unwrap(), "");
+}
+
+#[test]
+fn agents_empty_is_the_daemons_alone_and_takes_the_lock() {
+    let t = scope_box(true);
+    let d = fenced_scope_dir(&t, "populated 0\n");
+    t.as_agent();
+    let o = t.call(&["agents", "empty", WS, SID]);
+    assert_eq!(o.code, exit::NOT_DAEMON, "{}", o.stderr);
+    assert_eq!(std::fs::read_to_string(t.p(&format!("{d}/cgroup.kill"))).unwrap(), "");
+    let v = k2_root_proto::verbs::Verb::parse(&["agents", "empty", WS, SID]).expect("parses");
+    assert!(v.takes_lock(), "like agents stop");
+    assert_eq!(v.class(), Class::Daemon);
+}
+
+#[test]
+fn populated_reads_only_the_populated_line() {
+    use crate::agents_scope::populated;
+    assert_eq!(populated(b"populated 0\nfrozen 0\n"), Some(false));
+    assert_eq!(populated(b"frozen 0\npopulated 1\n"), Some(true));
+    assert_eq!(populated(b"frozen 0\n"), None);
+    assert_eq!(populated(b"populated 01\n"), None);
+    assert_eq!(populated(b""), None);
+}
+
+#[test]
+fn version_announces_agentttys_at_protocol_22() {
+    let t = box_root();
+    let v = json_of(&t.call(&["helper", "version"]));
+    assert_eq!(v["protocol"], 22, "{v}");
+    assert_eq!(v["namespaces"][k2_root_proto::agent_devices::NAMESPACE], true, "{v}");
+    assert_eq!(v["namespaces"]["agentscope"], true, "additive");
+    assert!(crate::BUILD_MARKER.contains(" proto=22 "), "{}", crate::BUILD_MARKER);
+}
+
 #[path = "agents_scope_policy_tests.rs"]
 mod policy_tests;

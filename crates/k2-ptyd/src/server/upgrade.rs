@@ -78,6 +78,9 @@ struct SessionRec {
     rows: u16,
     started_at: u64,
     meta: serde_json::Value,
+    /// `spawn{hold_pty}` (0.3.0). Absent in an older image's state: no hold.
+    #[serde(default)]
+    hold_pty: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -325,6 +328,7 @@ impl Server {
                     rows: s.rows,
                     started_at: s.started_at,
                     meta: s.meta.clone(),
+                    hold_pty: s.hold_pty,
                 }
             })
             .collect();
@@ -601,6 +605,7 @@ fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<S
                 sent: 0,
                 kill_deadline: None,
                 kill_waiters: Vec::new(),
+                hold_pty: rec.hold_pty,
             },
         );
     }

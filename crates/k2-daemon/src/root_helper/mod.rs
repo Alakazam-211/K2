@@ -229,6 +229,9 @@ static LAST_SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
 /// Keep a fresh probe's answer for `/boot-status`.
 pub(crate) fn remember(st: &RootHelperState) {
+    // A helper updated (or gone) since: fenced sessions' terminal devices
+    // follow what it serves now (protocol 22, `namespaces.agentttys`).
+    crate::agent_isolation::refresh_terminal_devices(st);
     let legacy_pg = st.kind == Kind::Missing && legacy_pg_present();
     remember_seen(Seen {
         st: st.clone(),

@@ -150,5 +150,5 @@ fn it_is_the_daemons_call_takes_no_argv_or_stdin_and_helper_version_names_it() {
     assert_eq!(cli_json(&o)["result"], "removed");
     let v = cli_json(&t.call(&["helper", "version"]));
     assert_eq!(v["namespaces"]["hostedclaim"], true);
-    assert_eq!(v["protocol"], 21, "20 is the first bump after 0.46.18; 21 (the report card's compliance read) is on top of it");
+    assert_eq!(v["protocol"], 22, "20 is the first bump after 0.46.18; 21 (the report card's compliance read) is on top of it; 22 is 0.46.20's (fenced sessions' terminal devices)");
 }

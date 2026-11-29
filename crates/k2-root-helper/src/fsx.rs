@@ -81,6 +81,12 @@ impl Dir {
         self.fd.as_raw_fd()
     }
 
+    /// The handle itself (a cgroup's, for a device program's attach).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn fd(&self) -> &OwnedFd {
+        &self.fd
+    }
+
     /// A child directory, never through a symlink (ELOOP / ENOTDIR).
     pub fn sub(&self, name: &OsStr) -> io::Result<Dir> {
         let c = cstr(name)?;

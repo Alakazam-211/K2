@@ -78,6 +78,18 @@ pub fn run() {
             out.flush().unwrap();
             sleep_forever();
         }
+        // `tty-exit <path> <code>`: write fd 0's terminal name to <path>,
+        // then exit with <code>.
+        "tty-exit" => {
+            // SAFETY: ttyname on fd 0; the string is copied at once.
+            let name = unsafe {
+                let p = libc::ttyname(0);
+                assert!(!p.is_null(), "fd 0 is a terminal");
+                std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+            };
+            std::fs::write(&args[1], name).expect("write tty name");
+            std::process::exit(args[2].parse().unwrap());
+        }
         "exit" => {
             println!("BYE");
             out.flush().unwrap();

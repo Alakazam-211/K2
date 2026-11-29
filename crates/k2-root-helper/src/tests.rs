@@ -210,6 +210,36 @@ impl AuditSink for MemAudit {
     }
 }
 
+/// What the fake device-program side saw and answers (protocol 22).
+struct DevLog {
+    /// `st_rdev` per path read (the `/proc/<pid>/fd/0` the helper stats);
+    /// a path not here is no character device.
+    rdev: HashMap<PathBuf, u64>,
+    /// Every attach: the cgroup folder (its device and inode, from the
+    /// handle) and the own pty the program was made for.
+    attached: Vec<((u64, u64), Option<(u32, u32)>)>,
+    /// `Some(why)`: the attach fails.
+    fail: Option<String>,
+}
+
+#[derive(Clone)]
+struct FakeDevices(Rc<RefCell<DevLog>>);
+
+impl crate::ctx::Devices for FakeDevices {
+    fn char_rdev(&self, path: &Path) -> Option<u64> {
+        self.0.borrow().rdev.get(path).copied()
+    }
+    fn attach(&self, cgroup: &crate::fsx::Dir, own: Option<(u32, u32)>) -> Result<(), String> {
+        let st = cgroup.stat_self().map_err(|e| e.to_string())?;
+        let mut log = self.0.borrow_mut();
+        if let Some(why) = log.fail.clone() {
+            return Err(why);
+        }
+        log.attached.push(((st.st_dev as u64, st.st_ino as u64), own));
+        Ok(())
+    }
+}
+
 const DAEMON_PID: i32 = 4242;
 const AGENT_PID: i32 = 5151;
 const SUDO_PID: i32 = 6000;
@@ -222,6 +252,7 @@ struct T {
     exec: FakeExec,
     procs: FakeProcs,
     audit: MemAudit,
+    devices: FakeDevices,
 }
 
 fn mkdirs(root: &Path, dirs: &[&str]) {
@@ -334,6 +365,7 @@ fn box_root() -> T {
         t.own_sid = DAEMON_PID;
     }
     let audit = MemAudit::default();
+    let devices = FakeDevices(Rc::new(RefCell::new(DevLog { rdev: HashMap::new(), attached: Vec::new(), fail: None })));
     let ctx = Ctx {
         root: root.clone(),
         real_owners: false,
@@ -348,6 +380,7 @@ fn box_root() -> T {
         procs: Box::new(procs.clone()),
         rand: Box::new(CountRandom(RefCell::new(0))),
         audit: Box::new(audit.clone()),
+        devices: Box::new(devices.clone()),
         out: RefCell::new(Vec::new()),
         lock_timeout_ms: 300,
         waits: false,
@@ -362,6 +395,7 @@ fn box_root() -> T {
         exec,
         procs,
         audit,
+        devices,
     }
 }
 

@@ -91,8 +91,9 @@ fn call(path: &str, who: Who, body: Value, q: &[(&str, &str)]) -> (u16, Value) {
 /// The loop's bell and the network mark as a fresh process has them, now
 /// and when the test ends (pass or fail): under `cargo test` every test
 /// shares one process, and a ring left unheard or a "connected" left set
-/// leaks into the next Postal test. Taken after a `TempHome` (its env lock
-/// keeps other Postal tests, which ring on a claim, out meanwhile).
+/// leaks into the next Postal test. Taken after a `TempHome` or the Postal
+/// kit (its env lock keeps other Postal tests, which ring on a claim, out
+/// meanwhile).
 struct Fresh;
 
 impl Fresh {
@@ -115,10 +116,8 @@ impl Drop for Fresh {
 
 #[test]
 fn a_fixed_plane_connects_on_the_next_claim_without_waiting_out_the_backoff() {
-    let _home = crate::test_support::TempHome::new();
+    let _kit = super::test_kit::PostalKit::new();
     let _fresh = Fresh::new();
-    k2_core::db::init_for_tests();
-    k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
     let _on = crate::postal_routes::switch_for_test(true);
     let plane = Arc::new(Mendable::default());
     install(Arc::new(Plane::new(Box::new(plane.clone()), Box::new(|| Ok(("k2c_test".to_string(), "initech".to_string()))))));
@@ -127,7 +126,9 @@ fn a_fixed_plane_connects_on_the_next_claim_without_waiting_out_the_backoff() {
     let stop = Arc::new(AtomicBool::new(false));
     let runner = {
         let stop = stop.clone();
-        std::thread::spawn(move || run_until(&stop))
+        // The loop's own thread reads this test's DB.
+        let db = k2_core::db::scoped_handle_for_test().expect("the kit's DB");
+        std::thread::spawn(move || k2_core::db::with_scoped_handle(db, || run_until(&stop)))
     };
 
     // The first pass fails; the loop now waits a minute before the next.
@@ -154,8 +155,8 @@ fn a_fixed_plane_connects_on_the_next_claim_without_waiting_out_the_backoff() {
     // The plane is fixed. A person claims an address: the answer says when
     // the last try ran and that it is retrying now.
     plane.fixed.store(true, Ordering::SeqCst);
-    // An address of its own: the test DB is shared by every test in the
-    // process, so a fixed one can already be held by another workspace.
+    // An address of its own (the kit's DB is this test's own; a fresh name
+    // keeps it so if that ever changes).
     let address = format!("w{}::initech.postal.bot", &uuid::Uuid::new_v4().simple().to_string()[..8]);
     let (s, v) = call(crate::postal_routes::CLAIM, Who::Owner, json!({ "workspace": ws_path, "address": address }), &[]);
     assert_eq!(s, 200, "{v}");

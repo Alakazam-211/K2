@@ -63,18 +63,18 @@ impl Transport for Arc<Stub> {
 }
 
 struct Box1 {
-    _home: crate::test_support::TempHome,
+    _kit: super::super::test_kit::PostalKit,
     stub: Arc<Stub>,
     vault: Arc<k2_vault::LocalVault>,
 }
 
 fn setup(on: bool) -> (Box1, crate::postal_routes::SwitchGuard) {
-    // TempHome holds the process-wide env lock for the whole test, so the
-    // resets below can't race another Postal test. Under `cargo test` every
-    // test shares one process: the test vault, the owner notices and the
-    // audit sink outlive each test (nextest's process per test hid that).
-    let home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    // The shared Postal kit holds the process-wide env lock for the whole
+    // test, so the resets below can't race another Postal test. Under
+    // `cargo test` every test shares one process: the test vault, the owner
+    // notices and the audit sink outlive each test (nextest's process per
+    // test hid that). The kit's secrets give way to the test vault here.
+    let kit = super::super::test_kit::PostalKit::new();
     let vault = crate::vault::ensure_test_vault();
     crate::vault::postal::install();
     k2_core::postal::keys::clear_decide_token(LABEL).expect("a clean slate");
@@ -82,10 +82,9 @@ fn setup(on: bool) -> (Box1, crate::postal_routes::SwitchGuard) {
     OWNER_NOTICES.lock().unwrap_or_else(|p| p.into_inner()).clear();
     crate::hire_routes::AUDIT_SINK.lock().unwrap_or_else(|p| p.into_inner()).retain(|a| a.0 != "postal-decide-token");
     let guard = crate::postal_routes::switch_for_test(on);
-    reset_for_test();
     let stub = Arc::new(Stub::default());
     super::super::install(Arc::new(Plane::new(Box::new(stub.clone()), Box::new(|| Ok(("k2c_connect_test".to_string(), LABEL.to_string()))))));
-    (Box1 { _home: home, stub, vault }, guard)
+    (Box1 { _kit: kit, stub, vault }, guard)
 }
 
 fn switch(on: bool) -> Value {
@@ -226,9 +225,8 @@ fn on_and_on_again_mints_nothing() {
 #[test]
 fn a_persons_accept_with_no_token_asks_once() {
     let (b, _g) = setup(true);
-    // Its own workspace handle and address: under `cargo test` the test DB
-    // is shared by every test in the process, and a fixed `scout` here took
-    // the handle and the address other Postal tests claim.
+    // Its own workspace handle and address (the kit's DB is this test's
+    // own; a fresh name keeps it so if that ever changes).
     let handle = format!("d{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
     let addr = format!("{handle}::{LABEL}.postal.bot");
     let ws_id = uuid::Uuid::new_v4().to_string();

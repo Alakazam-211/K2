@@ -46,9 +46,8 @@ impl Transport for Arc<Plane2> {
 
 #[test]
 fn a_two_character_label_registers_and_pairs_through_the_sdk() {
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
-    k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
+    // Its own DB: the send loop sends every unsent request it finds.
+    let _kit = crate::postal_net::test_kit::PostalKit::new();
     // Both rules take it: K2's and the SDK's.
     let me = k2_core::postal::parse_address(ME).expect("K2's label rule takes z3");
     assert_eq!(me.label, "z3");

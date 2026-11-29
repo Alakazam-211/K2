@@ -395,6 +395,9 @@ pub fn owner_linked() -> Option<bool> {
 }
 
 #[cfg(test)]
+pub(crate) mod test_kit;
+
+#[cfg(test)]
 #[path = "wake_tests.rs"]
 mod wake_tests;
 

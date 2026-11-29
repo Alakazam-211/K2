@@ -15,64 +15,21 @@
 //!   page on the Postal website.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use k2_core::connect_users::Role;
-use k2_core::postal::sdk::plane::Request;
 use k2_core::postal::store;
 use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, card_of, login, seed, Ws};
 use super::*;
 use crate::postal_net::decide_token;
-use crate::postal_net::plane::{Answer, Plane, Transport};
+use crate::postal_net::test_kit::{KitStub, PostalKit};
 
 const LABEL: &str = "initech";
 const TOKEN: &str = "k2c_pd_0123456789abcdef0123456789abcdef";
 const PEER: &str = "ops::globex.postal.bot";
 const PAIR: &str = "01JDQ8Z6X9K2M3N4P5R6S7T8V9";
-
-/// The plane, answered from a script per path (the last answer repeats);
-/// `/session` and `/me` answer by default. Every call is kept with its
-/// bearer, in the test's memory only.
-#[derive(Default)]
-struct Stub {
-    answers: Mutex<HashMap<String, Vec<(u16, Value)>>>,
-    calls: Mutex<Vec<(String, String)>>,
-}
-
-impl Stub {
-    fn script(&self, path: &str, answers: Vec<(u16, Value)>) {
-        self.answers.lock().unwrap().insert(path.to_string(), answers);
-    }
-    fn paths(&self) -> Vec<String> {
-        self.calls.lock().unwrap().iter().map(|c| c.0.clone()).collect()
-    }
-    fn bearer_of(&self, path: &str) -> Option<String> {
-        self.calls.lock().unwrap().iter().find(|c| c.0 == path).map(|c| c.1.clone())
-    }
-}
-
-impl Transport for Arc<Stub> {
-    fn call(&self, bearer: &str, req: &Request) -> Result<Answer, String> {
-        let path = req.path.strip_prefix("/api/postal/v1").expect("a v1 path").split('?').next().unwrap_or("").to_string();
-        self.calls.lock().unwrap().push((path.clone(), bearer.to_string()));
-        let mut a = self.answers.lock().unwrap();
-        let (s, v) = match a.get_mut(path.as_str()) {
-            Some(list) if list.len() > 1 => list.remove(0),
-            Some(list) => list[0].clone(),
-            None => match path.as_str() {
-                "/session" => (200, json!({ "token": "pst_0123456789abcdef0123456789abcdef", "label": LABEL, "expires_at": "x" })),
-                "/me" => (200, json!({ "ok": true })),
-                _ => (404, json!({ "error": { "code": "not_found", "message": "" } })),
-            },
-        };
-        Ok((s, v.to_string().into_bytes()))
-    }
-    fn post_open(&self, _path: &str, _body: &Value) -> Result<Answer, String> {
-        Err("not in this test".into())
-    }
-}
 
 fn minted() -> (u16, Value) {
     (200, json!({ "token": TOKEN, "scope": "postal-decide", "label": LABEL, "minted_at": "2026-11-21T00:00:00Z" }))
@@ -91,23 +48,21 @@ impl Drop for Connected {
     }
 }
 
+/// Fields drop in order: the kit (and its env lock) last.
 struct Kit {
-    _home: crate::test_support::TempHome,
     _on: crate::postal_routes::SwitchGuard,
     _connected: Connected,
-    stub: Arc<Stub>,
+    stub: Arc<KitStub>,
+    _postal: PostalKit,
 }
 
+/// The shared Postal kit, signed in to Connect, with Postal on and the
+/// network marked connected.
 fn kit() -> Kit {
-    let home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
-    k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
+    let postal = PostalKit::connected(LABEL);
     let on = crate::postal_routes::switch_for_test(true);
-    decide_token::reset_for_test();
     k2_core::postal::gate::set_network_available(true);
-    let stub = Arc::new(Stub::default());
-    crate::postal_net::install(Arc::new(Plane::new(Box::new(stub.clone()), Box::new(|| Ok(("k2c_connect_test".to_string(), LABEL.to_string()))))));
-    Kit { _home: home, _on: on, _connected: Connected, stub }
+    Kit { _on: on, _connected: Connected, stub: postal.stub.clone(), _postal: postal }
 }
 
 fn address(ws: &Ws) -> String {
@@ -177,7 +132,6 @@ fn records_clean() {
 
 #[test]
 fn an_invite_and_a_claim_are_refused_up_front_when_this_server_cant_accept() {
-    let _db = k2_core::db::scoped_for_test();
     let k = kit();
     let ws = seed("plnk");
     address(&ws);
@@ -222,7 +176,6 @@ fn an_invite_and_a_claim_are_refused_up_front_when_this_server_cant_accept() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_invite_gets_the_token_first_then_goes_out() {
-    let _db = k2_core::db::scoped_for_test();
     let k = kit();
     let ws = seed("plnm");
     claimed(&ws);
@@ -249,7 +202,6 @@ async fn an_invite_gets_the_token_first_then_goes_out() {
 
 #[test]
 fn the_send_loop_keeps_an_invite_here_until_this_server_can_accept() {
-    let _db = k2_core::db::scoped_for_test();
     let k = kit();
     let ws = seed("plns");
     claimed(&ws);
@@ -284,7 +236,6 @@ fn the_send_loop_keeps_an_invite_here_until_this_server_can_accept() {
 
 #[test]
 fn a_request_this_server_cant_accept_says_so_on_its_card_with_the_fix() {
-    let _db = k2_core::db::scoped_for_test();
     let k = kit();
     let ws = seed("plnr");
     address(&ws);
@@ -322,7 +273,6 @@ fn a_request_this_server_cant_accept_says_so_on_its_card_with_the_fix() {
 fn a_persons_accept_with_no_token_gets_it_and_confirms_in_the_same_action() {
     use k2_core::postal::sdk::identity::Identity;
     use k2_core::postal::sdk::pairing::{Attempts, Initiator, PairContext, Responder};
-    let _db = k2_core::db::scoped_for_test();
     let k = kit();
     let ws = seed("plna");
     let me = address(&ws);

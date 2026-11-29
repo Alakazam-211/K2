@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use super::super::held::tests::{answer_as, card_of, login, seed, Ws};
 use crate::compute_routes::Who;
 use crate::postal_net::plane::{Https, Plane};
+use crate::postal_net::test_kit::PostalKit;
 
 const LABEL: &str = "initech";
 
@@ -148,10 +149,7 @@ fn incoming(ws: &Ws, peer: &str, pair_id: &str, code: Option<&str>) -> (String, 
 
 #[test]
 fn a_cards_allow_and_deny_reach_the_plane_from_a_tokio_worker() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
-    k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let _connected = Connected::on();
     let plane = StubPlane::start();

@@ -3,12 +3,14 @@
 //! to a person, 403 to an agent); on, a person claims an address, an agent
 //! sees only its own workspace, asks on cards and tightens itself, and
 //! nobody but the Owner (or an allowed Admin) answers a request, with its
-//! pairing code when it carries one. Test DB, temp HOME; nothing talks to
-//! the Postal network. These workspaces have no pinned Thread, so an
+//! pairing code when it carries one. The shared Postal test kit (its own
+//! DB, temp HOME, a plane stub this server isn't signed in to); nothing
+//! talks to the Postal network. These workspaces have no pinned Thread, so an
 //! agent's ask answers `card_not_presented` here; the cards themselves are
 //! `permission::actions::postal`'s tests.
 
 use super::*;
+use crate::postal_net::test_kit::PostalKit;
 use serde_json::json;
 
 fn seed_ws(tag: &str) -> Ws {
@@ -43,7 +45,7 @@ fn login(role: Role) -> Who {
 
 #[test]
 fn off_by_default_every_route_answers_off_but_settings_enable_and_link_p5() {
-    let _home = crate::test_support::TempHome::new();
+    let _kit = PostalKit::new();
     let _off = switch_for_test(false);
     assert!(!k2_core::app_settings::AppSettings::default().postal_enabled, "the switch defaults off");
     let ws = seed_ws("poff");
@@ -71,7 +73,7 @@ fn off_by_default_every_route_answers_off_but_settings_enable_and_link_p5() {
 
 #[test]
 fn only_the_owner_turns_it_on_and_the_generic_settings_route_cant() {
-    let _home = crate::test_support::TempHome::new();
+    let _kit = PostalKit::new();
     let _g = switch_for_test(false);
     for who in [login(Role::Admin), login(Role::Member)] {
         let (s, v) = call(SETTINGS, who, true, json!({ "enabled": true }), &[]);
@@ -105,7 +107,7 @@ fn only_the_owner_turns_it_on_and_the_generic_settings_route_cant() {
 
 #[test]
 fn on_a_person_claims_and_an_agent_sees_only_its_own() {
-    let _home = crate::test_support::TempHome::new();
+    let _kit = PostalKit::new();
     let _on = switch_for_test(true);
     let ws = seed_ws("pon");
     let other = seed_ws("poth");
@@ -146,7 +148,7 @@ fn on_a_person_claims_and_an_agent_sees_only_its_own() {
 
 #[test]
 fn incoming_requests_wait_for_the_owner_and_an_agent_only_tightens() {
-    let _home = crate::test_support::TempHome::new();
+    let _kit = PostalKit::new();
     let _on = switch_for_test(true);
     let ws = seed_ws("pin");
     let addr = format!("{}::initech.postal.bot", ws.handle);
@@ -196,7 +198,7 @@ fn incoming_requests_wait_for_the_owner_and_an_agent_only_tightens() {
 
 #[test]
 fn an_agent_turns_a_request_down_itself_and_a_coded_request_waits() {
-    let _home = crate::test_support::TempHome::new();
+    let _kit = PostalKit::new();
     let _on = switch_for_test(true);
     let ws = seed_ws("pcode");
     call(CLAIM, Who::Owner, true, json!({ "workspace": ws.path, "address": format!("{}::initech.postal.bot", ws.handle) }), &[]);
@@ -250,7 +252,7 @@ fn an_agent_turns_a_request_down_itself_and_a_coded_request_waits() {
 fn the_sdk_gate_records_and_never_decides() {
     use k2_core::postal::gate::{FriendRequest, HumanGate, RekeyPending};
     use k2_core::postal::sdk::pairing::{Fingerprint, Side};
-    let _home = crate::test_support::TempHome::new();
+    let _kit = PostalKit::new();
     let _on = switch_for_test(true);
     let ws = seed_ws("pgate");
     let me = format!("{}::initech.postal.bot", ws.handle);

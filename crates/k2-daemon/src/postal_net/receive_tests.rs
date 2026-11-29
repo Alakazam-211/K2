@@ -62,7 +62,7 @@ impl Transport for Arc<Scripted> {
 }
 
 pub(crate) struct Box1 {
-    pub(crate) _home: crate::test_support::TempHome,
+    pub(crate) _kit: super::super::test_kit::PostalKit,
     pub(crate) scout: Identity,
     pub(crate) scout_addr: String,
     pub(crate) ws_path: std::path::PathBuf,
@@ -76,9 +76,7 @@ pub(crate) fn now() -> i64 {
 /// A workspace with the claimed handle `scout::initech.postal.bot`, its key
 /// registered, and routing to the inbox (no agent to type into here).
 pub(crate) fn setup() -> Box1 {
-    let home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
-    k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
+    let kit = super::super::test_kit::PostalKit::new();
     let tag = &uuid::Uuid::new_v4().simple().to_string()[..8];
     let ws_path = std::env::temp_dir().join(format!("k2-postal-rx-{tag}"));
     std::fs::create_dir_all(&ws_path).unwrap();
@@ -96,7 +94,7 @@ pub(crate) fn setup() -> Box1 {
     let key_name = format!("{}@{}", k2_core::postal::keys::identity_name(&scout_addr), scout.fingerprint().to_hex());
     store::set_handle_status(&conn, &h.id, "claimed", Some(&key_name)).unwrap();
     store::set_handle_route(&conn, &h.id, Some(r#"{"targets":["inbox"],"wake":false}"#)).unwrap();
-    Box1 { _home: home, scout, scout_addr, ws_path, handle_id: h.id }
+    Box1 { _kit: kit, scout, scout_addr, ws_path, handle_id: h.id }
 }
 
 /// `peer` becomes an accepted friend with its key pinned.

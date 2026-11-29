@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, below_floor, card_of, last_turn, login, row, seed, view, Ws};
 use super::*;
+use crate::postal_net::test_kit::PostalKit;
 
 fn pws(ws: &Ws) -> crate::postal_routes::Ws {
     crate::postal_routes::ws_of_token(&ws.id).expect("postal ws")
@@ -73,9 +74,7 @@ fn the_cards_are_registered_k2_presented_clicks_with_their_walls() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agents_invite_waits_for_a_person_and_allow_records_it() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let ws = seed("pinv");
     claim(&ws);
@@ -119,9 +118,7 @@ fn no_postal_turn(ws: &Ws) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_incoming_request_is_k2s_card_owner_allows_deny_rejects() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let ws = seed("ppair");
     claim(&ws);
@@ -159,9 +156,7 @@ async fn an_incoming_request_is_k2s_card_owner_allows_deny_rejects() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn incoming_requests_batch_and_each_is_answered_on_its_own() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let ws = seed("pbat");
     claim(&ws);
@@ -189,9 +184,7 @@ async fn incoming_requests_batch_and_each_is_answered_on_its_own() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_with_a_pairing_code_is_alone_never_shows_the_code_and_allow_needs_the_code() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let ws = seed("pcode");
     claim(&ws);
@@ -228,9 +221,7 @@ async fn a_request_with_a_pairing_code_is_alone_never_shows_the_code_and_allow_n
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_asks_for_its_address_and_an_admin_gives_it() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let ws = seed("pclm");
     let addr = format!("{}::initech.postal.bot", ws.handle);
@@ -250,9 +241,7 @@ async fn an_agent_asks_for_its_address_and_an_admin_gives_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_asks_the_owner_to_turn_postal_on() {
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _off = crate::postal_routes::switch_for_test(false);
     let ws = seed("pena");
     // Any Postal route refuses the agent and names the card; enable asks.
@@ -279,13 +268,11 @@ async fn an_agent_asks_the_owner_to_turn_postal_on() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn link_p5_mints_a_key_that_can_only_message_this_workspace_and_hands_it_to_p5() {
-    let _db = k2_core::db::scoped_for_test();
-    let home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let kit = PostalKit::new();
     // Works while Postal is off: it is the interim path.
     let _off = crate::postal_routes::switch_for_test(false);
     let ws = seed("plink");
-    let dir = home.path().join("p5-fake");
+    let dir = kit.home().join("p5-fake");
     std::fs::create_dir_all(&dir).unwrap();
     let got = dir.join("got");
     let p5 = dir.join("p5");
@@ -331,9 +318,7 @@ async fn link_p5_mints_a_key_that_can_only_message_this_workspace_and_hands_it_t
 async fn the_asking_box_gets_the_code_card_too() {
     use k2_core::postal::gate::{FriendRequest, HumanGate};
     use k2_core::postal::sdk::pairing::{Fingerprint, Side};
-    let _db = k2_core::db::scoped_for_test();
-    let _home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
+    let _kit = PostalKit::new();
     let _on = crate::postal_routes::switch_for_test(true);
     let ws = seed("pfrom");
     let me = claim(&ws);

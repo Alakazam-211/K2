@@ -16,8 +16,10 @@
 #                    systemd-run). Isolation tests only; no customer data.
 #   K2_ISO_SSH_OPTS  extra ssh/scp options (an identity file, a pinned
 #                    known_hosts), split on spaces
-#   K2_ISO_TESTS     how many tests must pass (default: the count of
-#                    #[test] in the test file at <commit>)
+#   K2_ISO_TESTS     how many tests must pass (default: every #[ignore]
+#                    test in the test file at <commit> less the ones the
+#                    runner --skips (they have their own scripts); the
+#                    runner's own list must name exactly that many)
 #   K2_ISO_M1B       1 (default): also the M1b run on the box's persistent
 #                    unit (agent-isolation-m1b-kernel-tests.sh; the box set
 #                    up with --setup once); 0 skips it
@@ -32,7 +34,9 @@ repo="$(git rev-parse --show-toplevel)"
 sha="$(git -C "$repo" rev-parse --verify "$sha^{commit}")"
 read -r -a ssh_opts <<< "${K2_ISO_SSH_OPTS:-}"
 ssh_opts+=(-o BatchMode=yes)
-want="${K2_ISO_TESTS:-$(git -C "$repo" show "$sha:crates/k2-daemon/tests/agent_isolation_kernel_integration.rs" | grep -c 'needs a delegated cgroup v2 system unit')}"
+ignored="$(git -C "$repo" show "$sha:crates/k2-daemon/tests/agent_isolation_kernel_integration.rs" | grep -c '^#\[ignore' || true)"
+skipped="$(git -C "$repo" show "$sha:scripts/agent-isolation-kernel-tests.sh" | grep -o -- '--skip [a-z0-9_]*' | sort -u | grep -c . || true)"
+want="${K2_ISO_TESTS:-$((ignored - skipped))}"
 [ "$want" -gt 0 ] || { echo "isolation-kernel: FAIL: no tests in the file at ${sha:0:12}" >&2; exit 1; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/k2-iso-gate.XXXXXX")"
@@ -93,6 +97,11 @@ set -e
 ssh "${ssh_opts[@]}" "$host" "rm -rf ~/$remote" || true
 if [ "$rc" -ne 0 ]; then
     echo "isolation-kernel: FAIL: the kernel tests exited $rc (build job $job)" >&2
+    exit 1
+fi
+listed="$(sed -n 's/^kernel tests to run: \([0-9][0-9]*\)$/\1/p' "$work/run.log" | head -1)"
+if [ "$listed" != "$want" ]; then
+    echo "isolation-kernel: FAIL: the runner listed ${listed:-no} tests, expected $want (build job $job)" >&2
     exit 1
 fi
 if ! grep -Eq "^test result: ok\. $want passed; 0 failed; 0 ignored" "$work/run.log"; then

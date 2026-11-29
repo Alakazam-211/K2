@@ -5,7 +5,18 @@
 # DelegateSubgroup=daemon), the shape box prep gives the daemon.
 #
 # Needs: Linux, cgroup v2, systemd 254+ (DelegateSubgroup), Landlock, sudo
-# (only to start the transient unit; the tests run as you), curl, git, bash.
+# (to start the transient unit and turn lingering on; the tests run as you),
+# curl, git, bash, tmux.
+#
+# The Unix-socket block tests need a user manager and the owner's tmux, as
+# agent-isolation-b4-prerows.sh sets them up: lingering is turned on for
+# this user (and put back as it was at the end), an owner tmux server runs
+# at /tmp/tmux-<uid>/default for the run (killed at the end), and the unit
+# gets K2_ISO_USER_BUS and K2_ISO_TMUX_SOCK.
+#
+# It lists the tests it will run first ("kernel tests to run: N") and
+# passes only when the run ends "test result: ok. N passed; 0 failed;
+# 0 ignored" with N above zero.
 #
 # usage: scripts/agent-isolation-kernel-tests.sh <artifact-dir> [test-filter]
 #   <artifact-dir> holds: agent_isolation_kernel_integration (the test
@@ -20,6 +31,9 @@ for f in agent_isolation_kernel_integration k2-daemon k2-ptyd k2-ptyd-test-agent
     [ -x "$dir/$f" ] || { echo "missing or not executable: $dir/$f" >&2; exit 2; }
 done
 [ "$(uname -s)" = Linux ] || { echo "Linux only" >&2; exit 2; }
+for t in loginctl tmux; do
+    command -v "$t" >/dev/null || { echo "missing: $t (the Unix-socket block tests need it)" >&2; exit 2; }
+done
 grep -q landlock /sys/kernel/security/lsm || { echo "Landlock is not on in this kernel (lsm=)" >&2; exit 2; }
 tc="${K2_ISO_TOOLCHAIN_HOME:-}"
 if [ -z "$tc" ] && [ -d "$HOME/.cargo" ] && [ -d "$HOME/.rustup" ]; then tc="$HOME"; fi
@@ -31,6 +45,29 @@ echo "LSMs: $(cat /sys/kernel/security/lsm)"
 # the B4 pre-rows test runs from agent-isolation-b4-prerows.sh.
 args=(--ignored --test-threads=1 --nocapture --skip root_owned_agent_cgroups_refuse_a_sibling --skip b4_prerows_from_a_fenced_session --skip a2_fenced_regression_rows)
 [ -n "$filter" ] && args=("$filter" "${args[@]}")
+# The tests this run will run, from the binary itself (the same filter and
+# skips): the pass line must name exactly this many.
+want="$("$dir/agent_isolation_kernel_integration" --list "${args[@]}" 2>/dev/null | grep -c ': test$' || true)"
+[ "$want" -gt 0 ] || { echo "no kernel tests to run (filter: ${filter:-none})" >&2; exit 2; }
+echo "kernel tests to run: $want"
+# The user manager and the owner's tmux for the Unix-socket block tests,
+# as agent-isolation-b4-prerows.sh does, and put back at the end.
+user="$(id -un)"; uid="$(id -u)"
+tsock="/tmp/tmux-$uid/default"
+linger_was="$(loginctl show-user "$user" -p Linger --value 2>/dev/null || echo no)"
+log="$(mktemp)"
+undo() {
+    tmux -S "$tsock" kill-server 2>/dev/null || true
+    if [ "$linger_was" = yes ]; then sudo loginctl enable-linger "$user"; else sudo loginctl disable-linger "$user"; fi
+    rm -f "$log"
+}
+trap undo EXIT
+sudo loginctl enable-linger "$user"
+for _ in $(seq 1 50); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.1; done
+[ -S "/run/user/$uid/bus" ] || { echo "no user bus at /run/user/$uid/bus after enable-linger" >&2; exit 1; }
+tmux -S "$tsock" kill-server 2>/dev/null || true
+mkdir -p "/tmp/tmux-$uid" && chmod 700 "/tmp/tmux-$uid"
+tmux -S "$tsock" new-session -d -s owner 'sleep 3600'
 # One test (review T1) narrows the ephemeral port range for a moment and
 # puts it back; the range must be the same after the run.
 range_before="$(cat /proc/sys/net/ipv4/ip_local_port_range)"
@@ -44,9 +81,11 @@ sudo systemd-run --uid="$(id -u)" --gid="$(id -g)" \
     --setenv=K2_PTYD_TEST_AGENT="$dir/k2-ptyd-test-agent" \
     --setenv=K2_ISO_CLI="$dir/k2" \
     --setenv=K2_ISO_TOOLCHAIN_HOME="$tc" \
+    --setenv=K2_ISO_USER_BUS="/run/user/$uid/bus" \
+    --setenv=K2_ISO_TMUX_SOCK="$tsock" \
     --setenv=RUST_BACKTRACE=1 \
-    "$dir/agent_isolation_kernel_integration" "${args[@]}"
-rc=$?
+    "$dir/agent_isolation_kernel_integration" "${args[@]}" 2>&1 | tee "$log"
+rc="${PIPESTATUS[0]}"
 set -e
 range_after="$(cat /proc/sys/net/ipv4/ip_local_port_range)"
 if [ "$range_after" != "$range_before" ]; then
@@ -54,4 +93,9 @@ if [ "$range_after" != "$range_before" ]; then
     sudo sysctl -q -w "net.ipv4.ip_local_port_range=$range_before"
     exit 1
 fi
-exit "$rc"
+[ "$rc" -eq 0 ] || exit "$rc"
+if ! grep -Eq "^test result: ok\. $want passed; 0 failed; 0 ignored" "$log"; then
+    echo "FAIL: expected $want kernel tests to pass: $(grep '^test result' "$log" || echo 'no test result line')" >&2
+    exit 1
+fi
+exit 0

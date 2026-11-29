@@ -113,7 +113,7 @@ pub(crate) use migrate_ci::{migrate_sql, MIGRATE_SQL_MAX};
 pub(crate) use migrate_ci::supabase_ledger_sql;
 use migrate_ci::{has_supabase_ledger, next_supabase_version};
 #[cfg(test)]
-pub(crate) use migrate_ci::{check_ci_migration, migrate_sql_script, migration_body, next_version_after, parse_migration, refuse_setting_changes, settings_unchanged_sql, top_level_statements};
+pub(crate) use migrate_ci::{check_ci_migration, migrate_sql_script, migration_body, next_version_after, parse_migration, refuse_setting_changes, settings_unchanged_sql};
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now()

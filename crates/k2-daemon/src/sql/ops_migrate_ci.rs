@@ -73,140 +73,67 @@ pub(crate) fn check_ci_migration(version: &str, name: &str) -> Result<(), OpsErr
     Ok(())
 }
 
-/// `sql`'s top-level statements: split on `;` outside quotes, dollar
-/// quotes and comments (each piece trimmed, empty ones dropped).
-pub(crate) fn top_level_statements(sql: &str) -> Vec<String> {
-    let b = sql.as_bytes();
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'\'' | b'"' => {
-                let q = b[i];
-                i += 1;
-                while i < b.len() {
-                    if b[i] == q {
-                        if i + 1 < b.len() && b[i + 1] == q {
-                            i += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    i += 1;
-                }
-                i += 1;
-            }
-            b'-' if i + 1 < b.len() && b[i + 1] == b'-' => {
-                while i < b.len() && b[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'/' if i + 1 < b.len() && b[i + 1] == b'*' => {
-                let mut depth = 1;
-                i += 2;
-                while i < b.len() && depth > 0 {
-                    if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
-                        depth += 1;
-                        i += 2;
-                    } else if b[i] == b'*' && i + 1 < b.len() && b[i + 1] == b'/' {
-                        depth -= 1;
-                        i += 2;
-                    } else {
-                        i += 1;
-                    }
-                }
-            }
-            b'$' => {
-                // `$tag$ … $tag$` (tag: letters, digits, _; not starting with a digit).
-                let mut j = i + 1;
-                while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
-                    j += 1;
-                }
-                let tag_ok = j < b.len() && b[j] == b'$' && !(j > i + 1 && b[i + 1].is_ascii_digit());
-                if tag_ok {
-                    let tag = &sql[i..=j];
-                    match sql[j + 1..].find(tag) {
-                        Some(end) => i = j + 1 + end + tag.len(),
-                        None => i = b.len(),
-                    }
-                } else {
-                    i += 1;
-                }
-            }
-            b';' => {
-                let piece = sql[start..i].trim();
-                if !piece.is_empty() {
-                    out.push(piece.to_string());
-                }
-                i += 1;
-                start = i;
-            }
-            _ => i += 1,
-        }
+/// The statement's own text: from where pg_query says it starts to its
+/// end (`stmt_len` 0: the rest of the text), trimmed.
+fn stmt_text<'a>(sql: &'a str, raw: &pg_query::protobuf::RawStmt) -> Result<&'a str, OpsError> {
+    let start = usize::try_from(raw.stmt_location).map_err(|_| OpsError::Usage("the migration's statements didn't parse".into()))?;
+    let end = if raw.stmt_len == 0 { sql.len() } else { start + usize::try_from(raw.stmt_len).unwrap_or(0) };
+    sql.get(start..end).map(str::trim).ok_or_else(|| OpsError::Usage("the migration's statements didn't parse".into()))
+}
+
+/// A top-level transaction-control statement, as pg_query found it.
+fn tx_kind(raw: &pg_query::protobuf::RawStmt) -> Option<(pg_query::protobuf::TransactionStmtKind, bool)> {
+    match raw.stmt.as_ref().and_then(|n| n.node.as_ref()) {
+        Some(pg_query::NodeEnum::TransactionStmt(t)) => pg_query::protobuf::TransactionStmtKind::try_from(t.kind).ok().map(|k| (k, t.chain)),
+        _ => None,
     }
-    let piece = sql[start.min(sql.len())..].trim();
-    if !piece.is_empty() {
-        out.push(piece.to_string());
-    }
-    out
-}
-
-fn words_upper(stmt: &str) -> String {
-    strip_sql_comments(stmt).split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_uppercase()
-}
-
-fn is_begin(w: &str) -> bool {
-    matches!(w, "BEGIN" | "BEGIN WORK" | "BEGIN TRANSACTION" | "START TRANSACTION")
-}
-
-fn is_tx_control(w: &str) -> bool {
-    is_begin(w)
-        || matches!(w, "COMMIT" | "COMMIT WORK" | "COMMIT TRANSACTION" | "END" | "END WORK" | "END TRANSACTION" | "ROLLBACK" | "ROLLBACK WORK" | "ROLLBACK TRANSACTION" | "ABORT")
-        || w.starts_with("COMMIT AND ")
-        || w.starts_with("ROLLBACK AND ")
-        || w.starts_with("PREPARE TRANSACTION")
-        || w.starts_with("COMMIT PREPARED")
 }
 
 /// The migration's SQL as K2 runs it inside its own transaction: an outer
 /// `BEGIN; … COMMIT;` (as many migration files have) is taken off; any
 /// other transaction control at the top level is refused, since it would
-/// end K2's transaction early and record a half-applied migration. An
-/// `END` that closes a `BEGIN ATOMIC` function body is not transaction
-/// control.
+/// end K2's transaction early and leave a half-applied, unrecorded
+/// migration. The statements are Postgres's own (pg_query, PostgreSQL
+/// 17's grammar), so a quote, a dollar quote or an `E'…'` escape can't hide
+/// one, and a plpgsql `BEGIN`/`END` or a `BEGIN ATOMIC` body is never one.
+/// SAVEPOINT, RELEASE and ROLLBACK TO stay inside K2's transaction.
 pub(crate) fn migration_body(sql: &str) -> Result<String, OpsError> {
-    // Comment-only pieces are no statement.
-    let stmts: Vec<String> = top_level_statements(sql).into_iter().filter(|s| !words_upper(s).is_empty()).collect();
+    use pg_query::protobuf::TransactionStmtKind as K;
+    let parsed = parse_migration(sql)?;
+    let stmts = &parsed.protobuf.stmts;
     if stmts.is_empty() {
         return Err(OpsError::Usage("the migration has no SQL statement".into()));
     }
-    let words: Vec<String> = stmts.iter().map(|s| words_upper(s)).collect();
-    let wrapped = stmts.len() >= 2 && is_begin(&words[0]) && matches!(words[words.len() - 1].as_str(), "COMMIT" | "COMMIT WORK" | "COMMIT TRANSACTION" | "END" | "END WORK" | "END TRANSACTION");
-    let (lo, hi) = if wrapped { (1, stmts.len() - 1) } else { (0, stmts.len()) };
-    let mut atomic = false;
-    for w in &words[lo..hi] {
-        if w.contains("BEGIN ATOMIC") {
-            atomic = !w.ends_with(" END");
-            continue;
-        }
-        if atomic {
-            if w == "END" || w.ends_with(" END") {
-                atomic = false;
+    let n = stmts.len();
+    let opens = matches!(tx_kind(&stmts[0]), Some((K::TransStmtBegin | K::TransStmtStart, _)));
+    let closes = matches!(tx_kind(&stmts[n - 1]), Some((K::TransStmtCommit, false)));
+    let wrapped = n >= 2 && opens && closes;
+    let inner = if wrapped { &stmts[1..n - 1] } else { &stmts[..] };
+    for raw in inner {
+        if let Some((k, _)) = tx_kind(raw) {
+            if !matches!(k, K::TransStmtSavepoint | K::TransStmtRelease | K::TransStmtRollbackTo) {
+                let w: String = stmt_text(sql, raw)?.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+                return Err(OpsError::Usage(format!(
+                    "the migration runs inside one transaction {} opens and records: take {w} out (an outer BEGIN; … COMMIT; is fine)",
+                    k2_core::brand::PRODUCT_NAME
+                )));
             }
-            continue;
-        }
-        if is_tx_control(w) {
-            return Err(OpsError::Usage(format!(
-                "the migration runs inside one transaction {} opens and records: take {w} out (an outer BEGIN; … COMMIT; is fine)",
-                k2_core::brand::PRODUCT_NAME
-            )));
         }
     }
     if !wrapped {
         return Ok(sql.to_string());
     }
-    Ok(stmts[lo..hi].iter().map(|s| format!("{s};\n")).collect())
+    if inner.is_empty() {
+        return Err(OpsError::Usage("the migration has no SQL statement inside its BEGIN; … COMMIT;".into()));
+    }
+    // From the first inner statement's start to the last one's end, as
+    // written (a trailing comment can't swallow the end: the `;` goes on
+    // its own line).
+    let start = usize::try_from(inner[0].stmt_location).map_err(|_| OpsError::Usage("the migration's statements didn't parse".into()))?;
+    let last = &inner[inner.len() - 1];
+    let end = usize::try_from(last.stmt_location).unwrap_or(0) + usize::try_from(last.stmt_len).unwrap_or(0);
+    let text = sql.get(start..end).ok_or_else(|| OpsError::Usage("the migration's statements didn't parse".into()))?;
+    Ok(format!("{}\n;\n", text.trim()))
 }
 
 /// The migration parsed with PostgreSQL 17's grammar (pg_query, the guest

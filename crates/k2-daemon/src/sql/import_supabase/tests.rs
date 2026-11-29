@@ -368,35 +368,40 @@ fn a_ci_migration_names_a_version_and_a_name() {
 }
 
 #[test]
-fn statements_split_outside_quotes_dollar_quotes_and_comments() {
-    let s = crate::sql::ops::top_level_statements(
-        "create table a (x text default 'a;b');\n-- c;omment\nselect 1 /* x; /* nested; */ y */;\n\
-         create function f() returns int language plpgsql as $f$ begin return 1; end $f$;\n\
-         do $$ begin perform 1; end $$; select \"we;ird\" from a",
-    );
-    assert_eq!(s.len(), 5, "{s:#?}");
-    assert!(s[0].ends_with("'a;b')"));
-    assert!(s[2].starts_with("create function") && s[2].ends_with("$f$"));
-    assert_eq!(s[4], "select \"we;ird\" from a");
-}
-
-#[test]
 fn a_migration_runs_in_k2_s_transaction_never_its_own() {
     use crate::sql::ops::migration_body as body;
-    // An outer BEGIN … COMMIT comes off; the rest stays as it was.
+    // An outer BEGIN … COMMIT comes off; the rest stays as it was written.
     let b = body("BEGIN;\ncreate table a (x int);\nalter table a enable row level security;\nCOMMIT;\n").unwrap();
-    assert_eq!(b, "create table a (x int);\nalter table a enable row level security;\n");
+    assert_eq!(b, "create table a (x int);\nalter table a enable row level security\n;\n");
+    let b = body("START TRANSACTION;\ncreate table a (x int) -- a comment before the ;\n;\nEND;").unwrap();
+    assert!(b.starts_with("create table a (x int)") && b.ends_with("\n;\n"), "the end stays on its own line: {b:?}");
+    assert_eq!(crate::sql::ops::parse_migration(&b).unwrap().protobuf.stmts.len(), 1, "{b:?}");
     let plain = "create table a (x int);";
     assert_eq!(body(plain).unwrap(), plain, "no wrapper: untouched");
     // Transaction control inside it would end K2's transaction early.
-    for bad in ["create table a (x int); commit; create table b (y int);", "begin; create table a (x int); rollback;", "create table a (x int); COMMIT AND CHAIN;", "PREPARE TRANSACTION 'x';"] {
+    for bad in [
+        "create table a (x int); commit; create table b (y int);",
+        "begin; create table a (x int); rollback;",
+        "create table a (x int); COMMIT AND CHAIN;",
+        "PREPARE TRANSACTION 'x';",
+        "BEGIN; create table a (x int); COMMIT; BEGIN; create table b (y int); COMMIT;",
+        // A quote or an escape can't hide one: Postgres's own parse finds it.
+        "create table half_a (x int); SELECT E'\\''; COMMIT; create table half_b (x int);",
+        "create table a (x text default E'it\\'s'); commit;",
+        "select $q$ ; $q$; rollback;",
+        "select 'a''b'; /* ; */ end;",
+    ] {
         let e = body(bad).unwrap_err();
         assert_eq!(e.code(), "usage", "{bad}");
+        assert!(e.hint().contains("runs inside one transaction"), "{bad}: {}", e.hint());
     }
-    // plpgsql's BEGIN/END and a BEGIN ATOMIC body are not transaction control.
+    // plpgsql's BEGIN/END, a BEGIN ATOMIC body and savepoints are not
+    // transaction control.
     assert!(body("do $$ begin perform 1; end $$;").is_ok());
     assert!(body("create function g() returns int language sql begin atomic select 1; select 2; end; create table z (i int);").is_ok());
+    assert!(body("savepoint s; create table a (x int); rollback to savepoint s; release s;").is_ok());
     assert!(body("-- nothing\n").is_err(), "no statement at all");
+    assert!(body("BEGIN; COMMIT;").is_err(), "nothing inside the wrapper");
 }
 
 #[test]

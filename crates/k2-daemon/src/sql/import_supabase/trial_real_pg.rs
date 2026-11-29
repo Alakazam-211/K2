@@ -787,6 +787,13 @@ async fn real_pg_reference_app_trial_end_to_end() {
     let left = b.su(DST_PORT, DB, "SELECT to_regclass('public.half') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120200%') \
         AND NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261124120200');");
     c.check("T5: and changes nothing (no table, no ledger row)", left == "t", &left);
+    // A COMMIT an escaped quote would hide from a text splitter is found
+    // by Postgres's own parse: refused before anything runs, so nothing is
+    // half-applied.
+    let hidden = migrate("20261124120210", "hidden_commit", "CREATE TABLE public.half_a (x int);\nSELECT E'\\'';\nCOMMIT;\nCREATE TABLE public.half_b (x int);\n");
+    c.check("T5: a COMMIT behind E'\\'' is refused (400)", hidden.status.starts_with("400") && hidden.body.contains("runs inside one transaction"), &hidden.body);
+    let left = b.su(DST_PORT, DB, "SELECT to_regclass('public.half_a') IS NULL AND to_regclass('public.half_b') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120210%');");
+    c.check("T5: and nothing of it is applied or recorded", left == "t", &left);
     // psql's meta-commands are never read: the text goes to Postgres as is,
     // so `\!` (a shell command on the server under psql) and `\o` are
     // Postgres's syntax error, nothing runs and nothing is recorded (the

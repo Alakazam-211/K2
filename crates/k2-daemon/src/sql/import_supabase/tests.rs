@@ -453,3 +453,15 @@ fn a_ci_migration_never_changes_database_or_role_settings() {
     assert!(check.contains("pg_db_role_setting") && check.contains("IS DISTINCT FROM '0123456789abcdef0123456789abcdef'"), "{check}");
     assert_eq!(parse(&check).unwrap().protobuf.stmts.len(), 1, "the check is one statement: {check}");
 }
+
+/// A CI migration's connection reads text one way and is capped: the
+/// whole migration (and each statement) at 30 minutes, a lock wait at 2.
+#[test]
+fn a_ci_migration_connection_pins_reading_and_caps_time_and_locks() {
+    use crate::sql::ops::{migrate_options, MIGRATE_LOCK_WAIT, MIGRATE_TIME_CAP};
+    assert_eq!((MIGRATE_TIME_CAP.as_secs(), MIGRATE_LOCK_WAIT.as_secs()), (1800, 120));
+    let o = migrate_options(MIGRATE_TIME_CAP, MIGRATE_LOCK_WAIT);
+    for want in ["-c standard_conforming_strings=on", "-c backslash_quote=safe_encoding", "-c statement_timeout=1800000ms", "-c lock_timeout=120000ms"] {
+        assert!(o.contains(want), "{want} in {o}");
+    }
+}

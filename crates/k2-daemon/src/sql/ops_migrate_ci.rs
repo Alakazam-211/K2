@@ -190,6 +190,40 @@ pub(crate) fn settings_unchanged_sql(md5_before: &str) -> String {
 /// quoting and the migration's parse assume.
 const MIGRATE_OPTIONS: &str = "-c standard_conforming_strings=on -c backslash_quote=safe_encoding";
 
+/// The longest a CI migration runs, all of it: past it K2 cancels it on
+/// the server (nothing is applied or recorded). Each statement is capped
+/// the same way (`statement_timeout`), and K2's own cap holds even when
+/// the migration turns that off.
+pub(crate) const MIGRATE_TIME_CAP: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// The longest one statement waits for a lock another session holds
+/// (`lock_timeout`): the migration then fails, changes nothing, and CI
+/// can run it again.
+pub(crate) const MIGRATE_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+/// After a cancel, how long K2 waits for the server's answer.
+const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[cfg(test)]
+static TEST_CAPS: std::sync::Mutex<Option<(std::time::Duration, std::time::Duration)>> = std::sync::Mutex::new(None);
+
+/// Tests: shorter caps (whole migration, lock wait) until `None`.
+#[cfg(test)]
+pub(crate) fn set_test_caps(caps: Option<(std::time::Duration, std::time::Duration)>) {
+    *TEST_CAPS.lock().unwrap_or_else(|e| e.into_inner()) = caps;
+}
+
+fn caps() -> (std::time::Duration, std::time::Duration) {
+    #[cfg(test)]
+    if let Some(c) = *TEST_CAPS.lock().unwrap_or_else(|e| e.into_inner()) {
+        return c;
+    }
+    (MIGRATE_TIME_CAP, MIGRATE_LOCK_WAIT)
+}
+
+/// The connection's startup options: how text is read, and the caps.
+pub(crate) fn migrate_options(cap: std::time::Duration, lock_wait: std::time::Duration) -> String {
+    format!("{MIGRATE_OPTIONS} -c statement_timeout={}ms -c lock_timeout={}ms", cap.as_millis(), lock_wait.as_millis())
+}
+
 /// The whole script as `user` on `db`, in one transaction, sent to
 /// Postgres as one simple query (tokio-postgres's `batch_execute`; the
 /// server runs a multi-statement query as one implicit transaction): any
@@ -204,9 +238,11 @@ const MIGRATE_OPTIONS: &str = "-c standard_conforming_strings=on -c backslash_qu
 /// The connection pins how SQL text is read ([`MIGRATE_OPTIONS`]: a
 /// startup option, which no stored setting overrides), and the script's
 /// last statement checks the stored settings didn't move
-/// ([`settings_unchanged_sql`]).
+/// ([`settings_unchanged_sql`]). It runs at most [`MIGRATE_TIME_CAP`] and
+/// waits at most [`MIGRATE_LOCK_WAIT`] for any one lock.
 fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<(), OpsError> {
     let port = cluster_of(db)?.port;
+    let (cap, lock_wait) = caps();
     std::thread::scope(|s| {
         s.spawn(|| -> Result<(), OpsError> {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| OpsError::Engine(format!("migration runtime: {e}")))?;
@@ -217,20 +253,44 @@ fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<
                     .user(user)
                     .password(password)
                     .dbname(db)
-                    .options(MIGRATE_OPTIONS)
+                    .options(migrate_options(cap, lock_wait))
                     .application_name(&format!("{} migrate", k2_core::brand::CLI_NAME))
                     .connect_timeout(std::time::Duration::from_secs(10));
                 let (client, conn) = cfg.connect(tokio_postgres::NoTls).await.map_err(|e| pg_engine(&e))?;
                 let driver = tokio::spawn(conn);
-                let ran = async {
-                    let before: String = client.query_one(SETTINGS_MD5_SQL, &[]).await.map_err(|e| pg_engine(&e))?.get(0);
-                    if before.len() != 32 || !before.bytes().all(|b| b.is_ascii_hexdigit()) {
-                        return Err(OpsError::Engine(format!("the database's settings didn't read as an md5: {before:?}")));
+                let cancel = client.cancel_token();
+                let ran = {
+                    let run = async {
+                        let before: String = client.query_one(SETTINGS_MD5_SQL, &[]).await.map_err(|e| pg_engine(&e))?.get(0);
+                        if before.len() != 32 || !before.bytes().all(|b| b.is_ascii_hexdigit()) {
+                            return Err(OpsError::Engine(format!("the database's settings didn't read as an md5: {before:?}")));
+                        }
+                        let full = format!("{script}\n{}", settings_unchanged_sql(&before));
+                        client.batch_execute(&full).await.map_err(|e| pg_engine(&e))
+                    };
+                    tokio::pin!(run);
+                    tokio::select! {
+                        r = &mut run => r,
+                        () = tokio::time::sleep(cap) => {
+                            // Cancel on the server, then take its answer: a
+                            // migration that finished just now keeps its Ok.
+                            let _ = cancel.cancel_query(tokio_postgres::NoTls).await;
+                            match tokio::time::timeout(CANCEL_GRACE, &mut run).await {
+                                Ok(Ok(())) => Ok(()),
+                                Ok(Err(e)) => Err(OpsError::Engine(format!(
+                                    "the migration ran past {} s and was stopped: nothing was applied or recorded\n{}",
+                                    cap.as_secs(),
+                                    e.hint()
+                                ))),
+                                Err(_) => Err(OpsError::Engine(format!(
+                                    "the migration ran past {} s; the server didn't answer the stop within {} s: read _k2_migrations before running it again",
+                                    cap.as_secs(),
+                                    CANCEL_GRACE.as_secs()
+                                ))),
+                            }
+                        }
                     }
-                    let full = format!("{script}\n{}", settings_unchanged_sql(&before));
-                    client.batch_execute(&full).await.map_err(|e| pg_engine(&e))
-                }
-                .await;
+                };
                 drop(client);
                 let _ = driver.await;
                 ran

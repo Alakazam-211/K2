@@ -851,6 +851,32 @@ async fn real_pg_reference_app_trial_end_to_end() {
     c.check("T5: nothing of them was applied or recorded", left == "t", &left);
     let scs = b.su(DST_PORT, DB, "SHOW standard_conforming_strings;");
     c.check("T5: a new connection still reads standard_conforming_strings on", scs == "on", &scs);
+    // Time and lock caps (shortened here: 3 s for the migration, 1 s for a
+    // lock wait). A migration that turns statement_timeout off is still
+    // stopped at K2's cap, and nothing of it stays.
+    crate::sql::ops::set_test_caps(Some((Duration::from_secs(3), Duration::from_secs(1))));
+    let t0 = std::time::Instant::now();
+    let slow = migrate("20261124120500", "slow", "SET statement_timeout = 0;\nCREATE TABLE public.slow_t (x int);\nSELECT pg_sleep(20);\n");
+    let took = t0.elapsed();
+    c.check("T5: a migration past the time cap is stopped", !slow.status.starts_with("200") && slow.body.contains("ran past 3 s"), &slow.body);
+    c.check("T5: at the cap, not after the work", took < Duration::from_secs(15), format!("{took:?}"));
+    // A lock another session holds: the statement waits at most the lock cap.
+    let holder = std::thread::spawn(move || b.su(DST_PORT, DB, "BEGIN; LOCK TABLE public.jobs IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(6); COMMIT;"));
+    std::thread::sleep(Duration::from_millis(1500));
+    let t0 = std::time::Instant::now();
+    let locked = migrate("20261124120501", "lock_wait", "ALTER TABLE public.jobs ADD COLUMN lock_wait int;\n");
+    let took = t0.elapsed();
+    c.check("T5: a migration that waits past the lock cap fails", !locked.status.starts_with("200") && locked.body.contains("lock timeout"), &locked.body);
+    c.check("T5: at the lock cap, not when the lock ends", took < Duration::from_secs(4), format!("{took:?}"));
+    let _ = holder.join();
+    crate::sql::ops::set_test_caps(None);
+    let left = b.su(
+        DST_PORT,
+        DB,
+        "SELECT to_regclass('public.slow_t') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'jobs' AND column_name = 'lock_wait') \
+         AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '2026112412050%');",
+    );
+    c.check("T5: nothing of either was applied or recorded", left == "t", &left);
     let other = migrate("20261124120000", "job_priority", "SELECT 1;");
     c.check("T5: other SQL under a recorded version is 409 checksum_mismatch", other.status.starts_with("409") && other.body.contains("checksum_mismatch"), &other.body);
     let (_, svc_key) = k2_core::api_keys::create_app_key("srv", &svc, r#"{"scopes":["service"]}"#).expect("server key");

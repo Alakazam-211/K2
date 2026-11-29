@@ -654,14 +654,20 @@ fn agents_survive_daemon_restarts_and_end_on_stop() {
 
     // P74 (V2): the adopted agent's ancestry is agent → ptyd → init, no
     // daemon pid. A child of it with every K2 variable stripped still
-    // isn't a person to the vault socket.
+    // isn't a person to the vault socket: the one fixed refusal, its reason
+    // only in the audit.
     std::fs::write(dir.join("vault-probe"), "").unwrap();
     let probe = wait_for("the vault person-check probe", Duration::from_secs(15), || {
         std::fs::read_to_string(dir.join("vault-probe.out")).ok().filter(|s| !s.is_empty())
     });
     assert!(
-        probe.contains("person_required") && probe.contains("runs inside K2"),
+        probe.starts_with("HTTP/1.1 403 Forbidden") && probe.ends_with(r#"{"error":{"code":"forbidden"}}"#),
         "P74: an env-stripped process under ptyd must not pass as a person: {probe}"
+    );
+    let audit = std::fs::read_to_string(h.home.join(".k2/auth-audit.jsonl")).unwrap_or_default();
+    assert!(
+        audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused inside_k2 /cli/vault/recovery/show-once")),
+        "P74: the refusal is audited by category: {audit}"
     );
 
     // L2: an explicit stop ends the agent (and ptyd, which then holds nothing).

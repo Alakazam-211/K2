@@ -232,15 +232,19 @@ pub(crate) const SETTINGS_SQL: &str = "SELECT coalesce(pg_catalog.string_agg(s.s
 /// split across `EXECUTE`, `U&"…"` or a literal gets past it), the whole
 /// migration rolls back. `SET CONSTRAINTS ALL IMMEDIATE` first: a deferred
 /// constraint trigger the migration queued fires there, before the check,
-/// not at COMMIT after it. A user-defined deferrable constraint trigger or
-/// a deferrable exclusion constraint ([`DEFERRABLE_TRIGGERS_SQL`]) is
-/// refused there too: App code it runs can defer again and queue work for
-/// COMMIT, after the check.
+/// not at COMMIT after it. A cursor WITH HOLD (its query runs at COMMIT,
+/// after the check) is refused there too, and so is a user-defined
+/// deferrable constraint trigger or a deferrable exclusion constraint
+/// ([`DEFERRABLE_TRIGGERS_SQL`]): App code it runs can defer again and
+/// queue work for COMMIT, after the check.
 pub(crate) fn with_settings_check(sql: &str, before: &str) -> String {
     format!(
         "{sql}\n;\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2settings$ DECLARE d pg_catalog.text; BEGIN PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true); \
          IF NOT ({SETTINGS_SQL}) OPERATOR(pg_catalog.=) {} THEN \
          RAISE EXCEPTION 'the migration changed a database or role setting (ALTER DATABASE or ALTER ROLE … SET); nothing was applied'; \
+         END IF; \
+         IF EXISTS (SELECT 1 FROM pg_catalog.pg_cursors WHERE is_holdable) THEN \
+         RAISE EXCEPTION 'the migration left a cursor WITH HOLD open (its query would run after this check); nothing was applied'; \
          END IF; \
          d := ({DEFERRABLE_TRIGGERS_SQL}); \
          IF d IS NOT NULL THEN \
@@ -375,145 +379,57 @@ pub(crate) fn strip_comments(sql: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A migration's top-level transaction control: each file is one
+/// A migration's top-level transaction control, read with Postgres's own
+/// grammar (pg_query, as the guest doors read): each file is one
 /// transaction (with the settings check at its end), so an outer
-/// `BEGIN; … COMMIT;` is taken off and any other `COMMIT`, `ROLLBACK`,
-/// `END`, `ABORT`, `BEGIN` or `START TRANSACTION` at the top level is
-/// refused, naming it. `BEGIN ATOMIC` bodies and `ROLLBACK TO` are SQL.
+/// `BEGIN; … COMMIT;` is taken off and any other top-level `COMMIT`,
+/// `ROLLBACK`, `END`, `ABORT`, `BEGIN`, `START TRANSACTION` or `PREPARE
+/// TRANSACTION` is refused, naming it. `SAVEPOINT`, `RELEASE` and
+/// `ROLLBACK TO` are SQL; `BEGIN ATOMIC` bodies are their function's. A
+/// top-level `DECLARE … WITH HOLD` is refused too: its query runs at
+/// COMMIT, after the settings check. A file the grammar can't read is
+/// refused with the parser's message (Postgres would refuse it too).
 pub(crate) fn migration_body(sql: &str) -> Result<String, String> {
-    let stmts = top_level_statements(sql);
-    let words: Vec<String> = stmts.iter().map(|s| strip_comments(s).split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_uppercase()).collect();
-    let keep: Vec<usize> = (0..stmts.len()).filter(|i| !words[*i].is_empty()).collect();
-    let begin = |w: &str| matches!(w, "BEGIN" | "BEGIN WORK" | "BEGIN TRANSACTION" | "START TRANSACTION");
-    let end = |w: &str| matches!(w, "COMMIT" | "COMMIT WORK" | "COMMIT TRANSACTION" | "END" | "END WORK" | "END TRANSACTION");
-    let wrapped = keep.len() >= 2 && begin(&words[keep[0]]) && end(&words[*keep.last().unwrap_or(&0)]);
-    let inner: Vec<usize> = if wrapped { keep[1..keep.len() - 1].to_vec() } else { keep.clone() };
-    let mut atomic = false;
-    for &i in &inner {
-        let w = &words[i];
-        if w.contains("BEGIN ATOMIC") {
-            atomic = !w.ends_with(" END");
-            continue;
+    use pg_query::protobuf::TransactionStmtKind as K;
+    use pg_query::NodeEnum;
+    const CURSOR_OPT_HOLD: i32 = 0x0020;
+    let parsed = pg_query::parse(sql).map_err(|e| format!("the file doesn't parse as SQL: {e}"))?;
+    let stmts = &parsed.protobuf.stmts;
+    let node = |i: usize| stmts[i].stmt.as_ref().and_then(|n| n.node.as_ref());
+    let kind = |i: usize| match node(i) {
+        Some(NodeEnum::TransactionStmt(t)) => Some(t.kind()),
+        _ => None,
+    };
+    let n = stmts.len();
+    let wrapped = n >= 2 && matches!(kind(0), Some(K::TransStmtBegin | K::TransStmtStart)) && kind(n - 1) == Some(K::TransStmtCommit);
+    let inner = if wrapped { 1..n - 1 } else { 0..n };
+    for i in inner.clone() {
+        if let Some(NodeEnum::DeclareCursorStmt(d)) = node(i) {
+            if d.options & CURSOR_OPT_HOLD != 0 {
+                return Err("DECLARE … WITH HOLD: a held cursor's query runs after the migration's checks; take it out".into());
+            }
         }
-        if atomic {
-            atomic = !(w == "END" || w.ends_with(" END"));
-            continue;
-        }
-        let first = w.split(' ').next().unwrap_or("");
-        let control = begin(w)
-            || matches!(first, "COMMIT" | "END" | "ABORT")
-            || (first == "ROLLBACK" && !w.starts_with("ROLLBACK TO"))
-            || w.starts_with("START TRANSACTION")
-            || w.starts_with("PREPARE TRANSACTION");
-        if control {
-            return Err(format!("{first}: each migration file runs as one transaction; take it out (an outer BEGIN; … COMMIT; is fine)"));
-        }
+        let word = match kind(i) {
+            None | Some(K::TransStmtSavepoint | K::TransStmtRelease | K::TransStmtRollbackTo) => continue,
+            Some(K::TransStmtBegin | K::TransStmtStart) => "BEGIN",
+            Some(K::TransStmtCommit) => "COMMIT",
+            Some(K::TransStmtRollback) => "ROLLBACK",
+            Some(K::TransStmtPrepare) => "PREPARE TRANSACTION",
+            Some(K::TransStmtCommitPrepared) => "COMMIT PREPARED",
+            Some(K::TransStmtRollbackPrepared) => "ROLLBACK PREPARED",
+            Some(K::Undefined) => "a transaction statement",
+        };
+        return Err(format!("{word}: each migration file runs as one transaction; take it out (an outer BEGIN; … COMMIT; is fine)"));
     }
     if !wrapped {
         return Ok(sql.to_string());
     }
-    Ok(inner.iter().map(|i| format!("{};\n", stmts[*i])).collect())
-}
-
-/// `sql`'s top-level statements: split on `;` outside literals, names,
-/// dollar quotes and comments.
-pub(crate) fn top_level_statements(sql: &str) -> Vec<String> {
-    let masked = strip_comments_mask(sql);
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (i, c) in masked.char_indices() {
-        if c == ';' {
-            let piece = sql[start..i].trim();
-            if !piece.is_empty() {
-                out.push(piece.to_string());
-            }
-            start = i + 1;
-        }
+    // Each statement after the first starts just past the `;` before it.
+    let at = |i: usize| usize::try_from(stmts[i].stmt_location).ok();
+    match (at(1), at(n - 1)) {
+        (Some(a), Some(z)) if a <= z => sql.get(a..z).map(str::to_string).ok_or_else(|| "the file's statements don't line up".to_string()),
+        _ => Err("the file's statements don't line up".to_string()),
     }
-    let piece = sql[start.min(sql.len())..].trim();
-    if !piece.is_empty() {
-        out.push(piece.to_string());
-    }
-    out
-}
-
-/// `sql` with every literal, name, dollar quote and comment byte replaced
-/// by a space (same length, so positions line up).
-fn strip_comments_mask(sql: &str) -> String {
-    let b = sql.as_bytes();
-    let mut m = b.to_vec();
-    let mut i = 0;
-    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80;
-    let mut blank = |m: &mut Vec<u8>, a: usize, z: usize| {
-        for x in m.iter_mut().take(z.min(b.len())).skip(a) {
-            if *x != b'\n' {
-                *x = b' ';
-            }
-        }
-    };
-    while i < b.len() {
-        let start = i;
-        match b[i] {
-            b'-' if b.get(i + 1) == Some(&b'-') => {
-                while i < b.len() && b[i] != b'\n' {
-                    i += 1;
-                }
-                blank(&mut m, start, i);
-            }
-            b'/' if b.get(i + 1) == Some(&b'*') => {
-                let mut depth = 1;
-                i += 2;
-                while i < b.len() && depth > 0 {
-                    if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
-                        depth += 1;
-                        i += 2;
-                    } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
-                        depth -= 1;
-                        i += 2;
-                    } else {
-                        i += 1;
-                    }
-                }
-                blank(&mut m, start, i);
-            }
-            b'\'' | b'"' => {
-                let q = b[i];
-                let e_string = q == b'\'' && i > 0 && matches!(b[i - 1], b'E' | b'e') && (i < 2 || !ident(b[i - 2]));
-                i += 1;
-                while i < b.len() {
-                    if e_string && b[i] == b'\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if b[i] == q {
-                        if b.get(i + 1) == Some(&q) {
-                            i += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    i += 1;
-                }
-                i = (i + 1).min(b.len());
-                blank(&mut m, start, i);
-            }
-            b'$' if i == 0 || !ident(b[i - 1]) => {
-                let mut j = i + 1;
-                while j < b.len() && ident(b[j]) && b[j] != b'$' {
-                    j += 1;
-                }
-                if j < b.len() && b[j] == b'$' && !b.get(i + 1).is_some_and(u8::is_ascii_digit) {
-                    let tag = &sql[i..=j];
-                    i = sql[j + 1..].find(tag).map_or(b.len(), |e| j + 1 + e + tag.len());
-                    blank(&mut m, start, i);
-                } else {
-                    i += 1;
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    String::from_utf8_lossy(&m).into_owned()
 }
 
 /// The rows `sql` printed, as `psql -q -tA -F '\t'` printed them: one line
@@ -704,7 +620,7 @@ mod tests {
     fn a_migration_is_one_transaction() {
         use super::migration_body as m;
         assert_eq!(m("CREATE TABLE t (x int);").unwrap(), "CREATE TABLE t (x int);");
-        assert_eq!(m("BEGIN;\nCREATE TABLE t (x int);\nCOMMIT;\n").unwrap(), "CREATE TABLE t (x int);\n");
+        assert_eq!(m("BEGIN;\nCREATE TABLE t (x int);\nCOMMIT;\n").unwrap().trim(), "CREATE TABLE t (x int);");
         for bad in ["CREATE TABLE t (x int);\nCOMMIT;\nCREATE TABLE u (x int);", "SELECT 1; ROLLBACK; SELECT 2;", "END; SELECT 1;", "SELECT 1; START TRANSACTION; SELECT 2;"] {
             assert!(m(bad).is_err(), "{bad}");
         }
@@ -712,6 +628,18 @@ mod tests {
         assert!(m("CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END; SELECT 2;").is_ok());
         assert!(m("SELECT 'COMMIT; ROLLBACK;';").is_ok());
         assert!(m("DO $$ BEGIN COMMIT; END $$;").is_ok(), "a COMMIT inside a body is the body's");
+        // 'BEGIN ATOMIC' in a literal, or as a column and its alias, is no body.
+        for bad in [
+            "SELECT 'BEGIN ATOMIC';\nCREATE TABLE a (x int);\nCOMMIT;\nCREATE TABLE b (x int);",
+            "SELECT begin atomic FROM (SELECT 1 AS begin) s;\nCOMMIT;\nSELECT 1 END;",
+            "DECLARE c CURSOR WITH HOLD FOR SELECT 1;",
+            "BEGIN;\nDECLARE c CURSOR WITH HOLD FOR SELECT 1;\nCOMMIT;",
+            "SELECT 1; PREPARE TRANSACTION 'x';",
+        ] {
+            assert!(m(bad).is_err(), "{bad}");
+        }
+        assert!(m("BEGIN; DECLARE c CURSOR FOR SELECT 1; CLOSE c; COMMIT;").is_ok());
+        assert!(m("SELECT * FROM").unwrap_err().contains("doesn't parse"));
     }
 
     #[test]

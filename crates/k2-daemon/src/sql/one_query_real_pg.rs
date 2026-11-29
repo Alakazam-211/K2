@@ -407,6 +407,27 @@ INSERT INTO public.mx2a VALUES (1), (2);
     let left = srv.su(&db, "SELECT to_regclass('public.mx2a') IS NULL;");
     let stored = work_mem(&db);
     check("a deferrable exclusion recheck that defers again is refused (an exclusion constraint), nothing applied", format!("{r:?}").contains("exclusion constraint") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
+    // A cursor WITH HOLD runs its query at COMMIT, after the check: one
+    // opened through EXECUTE is refused by the check, a top-level one before
+    // anything runs.
+    let held = "CREATE TABLE public.held (x int);\n\
+                CREATE FUNCTION public.held_fn() RETURNS int LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET work' || '_mem = ''8MB'''; RETURN 1; END $f$;\n";
+    for (label, open) in [
+        ("a cursor WITH HOLD opened through EXECUTE is refused by the check, nothing applied", "DO $d$ BEGIN EXECUTE 'DECLARE held_c CURSOR WITH HOLD FOR SELECT public.held_fn()'; END $d$;\n"),
+        ("a top-level DECLARE … WITH HOLD is refused, nothing applied", "DECLARE held_c CURSOR WITH HOLD FOR SELECT public.held_fn();\n"),
+    ] {
+        std::fs::write(migs.join("0002_strings.sql"), format!("{held}{open}")).unwrap();
+        let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+        let left = srv.su(&db, "SELECT to_regclass('public.held') IS NULL;");
+        let stored = work_mem(&db);
+        check(label, format!("{r:?}").contains("WITH HOLD") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
+    }
+    // 'BEGIN ATOMIC' inside a literal is no function body: the COMMIT after
+    // it is still refused and nothing is applied.
+    std::fs::write(migs.join("0002_strings.sql"), "SELECT 'BEGIN ATOMIC';\nCREATE TABLE public.desync_a (x int);\nCOMMIT;\nCREATE TABLE public.desync_b (x int);\n").unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    let left = srv.su(&db, "SELECT to_regclass('public.desync_a') IS NULL;");
+    check("'BEGIN ATOMIC' in a literal doesn't let a COMMIT through, nothing applied", format!("{r:?}").contains("COMMIT") && left == vec!["t"], format!("{r:?} {left:?}"), &mut fails);
     std::fs::remove_file(migs.join("0002_strings.sql")).unwrap();
     let setting = srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%standard_conforming%';"));
     check("and the database keeps no such setting", setting == vec!["0"], &setting, &mut fails);

@@ -1,5 +1,5 @@
 import { useHeartbeatSessionsStore } from '@/stores/heartbeat-sessions'
-import type { TabsRoomDeps } from './tabs'
+import type { TabsRoomDeps } from './tabs-state'
 
 /** Project path → id (+ primary workspace) for host-session tab routing.
  *  Ledger sales pilot: api- SessionAdded must park under the event's

@@ -142,25 +142,12 @@ export type {
   ChangesGroup,
   ChangesItemData,
   DesignItemData,
-  SerializedDesignItem,
   MobileItemData,
-  SerializedMobileItem,
   DesktopItemData,
-  SerializedDesktopItem,
   Item,
   PaneGroup,
-  TerminalPaneData,
-  FileViewerPaneData,
-  PaneData,
   TerminalPane,
-  SerializedTerminalItemV2,
-  SerializedTerminalItemV1,
-  SerializedAgentItem,
-  SerializedFileViewerItem,
   SerializedBrowserItem,
-  SerializedChangesItem,
-  SerializedItem,
-  SerializedPaneGroup,
   SerializedTab,
   SerializedLayout,
   FileTabOpenResult,
@@ -176,12 +163,8 @@ import type {
   TabsStore,
 } from './tabs-state'
 export type {
-  TabsRoomDeps,
   TabsRoomWorkspace,
-  TabsRoomBinding,
-  AddTerminalTabOptions,
   TabsState,
-  TabsRoomApi,
   TabsStore,
 } from './tabs-state'
 import {
@@ -221,11 +204,7 @@ import {
 } from './tabs-builders'
 export {
   pinnedTabOf,
-  normalizeChangesPath,
   findChangesTab,
-  fileTabColumn,
-  findDesktopTab,
-  findMobileTab,
   withPinnedDesignTab,
   withPinnedMobileTab,
 } from './tabs-builders'

@@ -159,18 +159,18 @@ export interface ChangesItemData {
 /** Design tab (prd-browser-design-mode-v1 DD1, D-A2): a Browser page with
  *  the element picker, notes tray and the pinned Chat beside it. Same data
  *  as a Browser item; the notes draft is per viewer and never in here. */
-export type { DesignItemData, SerializedDesignItem }
+export type { DesignItemData }
 
 /** Mobile tab (prd-mobile-dev-v1 M-A7): the workspace's device beside its
  *  Thread. Saved as an empty Browser item plus a `mobile` marker. The device
  *  is the daemon's (one sim session per workspace), never in here. */
-export type { MobileItemData, SerializedMobileItem }
+export type { MobileItemData }
 
 /** Desktop tab (prd-remote-desktop-tab-v1 §8): this server machine's
  *  screen (`console`). Saved as an empty Browser item plus a `desktop`
  *  marker. Not per workspace: the tab dials the server that owns the
  *  workspace whose strip holds it (vs-live R22). */
-export type { DesktopItemData, SerializedDesktopItem }
+export type { DesktopItemData }
 
 export interface Item {
   id: string

@@ -100,7 +100,7 @@ function countLeaves(tree: MosaicNode<string> | null): number {
 }
 
 /** Workspace path as the Changes tab keys it (no trailing `/`). */
-export function normalizeChangesPath(p: string): string {
+function normalizeChangesPath(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p
 }
 

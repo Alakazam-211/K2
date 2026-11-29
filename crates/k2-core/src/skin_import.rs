@@ -16,9 +16,10 @@
 //!   one transaction, and only when there is no clash. Running it again
 //!   updates changed rows and adds new ones (the cut-over's users delta).
 //!   A K2 password set since the last import (an Argon2 hash) is kept.
-//! - `app_metadata` and `user_metadata` are stored on the principal
-//!   (additive columns, 16 KiB each, JSON objects). The identity lane
-//!   (lane A) reads them into the claims and `auth.users`.
+//! - `app_metadata` is stored as this App's own (`app_user_metadata`; no
+//!   other App reads it) and `user_metadata` on the principal (16 KiB
+//!   each, JSON objects). The identity lane (lane A) reads them into the
+//!   claims and `auth.users`.
 //! - A `banned_until` in the future imports the login with its App grant
 //!   turned off.
 //!
@@ -294,10 +295,14 @@ struct Existing {
     user_metadata: Option<String>,
 }
 
-fn existing_by_id(conn: &Connection, id: &str) -> Result<Option<Existing>, String> {
+/// The login with this id, its `app_metadata` this App's (`app`).
+fn existing_by_id(conn: &Connection, app: &str, id: &str) -> Result<Option<Existing>, String> {
     conn.query_row(
-        "SELECT username, email, password_hash, app_metadata, user_metadata FROM principals WHERE id = ?1",
-        params![id],
+        "SELECT username, email, password_hash,
+                (SELECT m.app_metadata FROM app_user_metadata m WHERE m.app_service = ?2 AND m.principal_id = principals.id),
+                user_metadata
+           FROM principals WHERE id = ?1",
+        params![id, app],
         |r| Ok(Existing { username: r.get(0)?, email: r.get(1)?, password_hash: r.get(2)?, app_metadata: r.get(3)?, user_metadata: r.get(4)? }),
     )
     .optional()
@@ -368,7 +373,7 @@ pub fn import(rows: &[ImportRow], bad_lines: &[Clash], opts: Options<'_>) -> Res
                 clashes.push(clash("email_taken: another login on this box has this email"));
                 continue;
             }
-            match existing_by_id(&tx, &r.id)? {
+            match existing_by_id(&tx, app, &r.id)? {
                 Some(ex) => {
                     if let Some(ws) = opts.agent_workspace {
                         if !agent_may_touch(&tx, &r.id, ws)? {
@@ -493,9 +498,9 @@ fn write_one(tx: &Connection, r: &ImportRow, s: &Step, app: &str, role_id: Optio
     match s {
         Step::New { username, .. } => {
             tx.execute(
-                "INSERT INTO principals (id, username, created_at, email, password_hash, app_metadata, user_metadata)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![r.id, username, r.created_at.unwrap_or(now), r.email, r.password_hash, r.app_metadata, r.user_metadata],
+                "INSERT INTO principals (id, username, created_at, email, password_hash, user_metadata)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![r.id, username, r.created_at.unwrap_or(now), r.email, r.password_hash, r.user_metadata],
             )
             .map_err(|e| format!("skin import insert (line {}): {e}", r.line))?;
             if let Some(ws) = opts.agent_workspace {
@@ -508,12 +513,17 @@ fn write_one(tx: &Connection, r: &ImportRow, s: &Step, app: &str, role_id: Optio
             tx.execute(
                 "UPDATE principals SET email = ?2,
                    password_hash = CASE WHEN ?3 IS NULL OR ?4 THEN password_hash ELSE ?3 END,
-                   app_metadata = coalesce(?5, app_metadata), user_metadata = coalesce(?6, user_metadata)
+                   user_metadata = coalesce(?5, user_metadata)
                  WHERE id = ?1",
-                params![r.id, r.email, r.password_hash, *keep_k2_password, r.app_metadata, r.user_metadata],
+                params![r.id, r.email, r.password_hash, *keep_k2_password, r.user_metadata],
             )
             .map_err(|e| format!("skin import update (line {}): {e}", r.line))?;
         }
+    }
+    // app_metadata is this App's own: another App the person belongs to
+    // never reads it.
+    if let (Some(am), Step::New { .. } | Step::Update { changed: true, .. }) = (&r.app_metadata, s) {
+        super::compat::set_app_metadata_in(tx, app, &r.id, am).map_err(|e| format!("skin import metadata (line {}): {e}", r.line))?;
     }
     // The App grant: added when missing; a ban turns it off. An existing
     // grant's role and rooms are left as the owner set them.
@@ -534,15 +544,19 @@ fn write_one(tx: &Connection, r: &ImportRow, s: &Step, app: &str, role_id: Optio
     Ok(())
 }
 
-/// The stored metadata of one login (`None` when unset), for the identity
-/// lane and tests.
-pub fn metadata_of(principal_id: &str) -> Result<(Option<String>, Option<String>), String> {
+/// The stored metadata of one login as `app` sees it (`None` when unset):
+/// that App's `app_metadata` and the person's `user_metadata`. For the
+/// identity lane and tests.
+pub fn metadata_of(app: &str, principal_id: &str) -> Result<(Option<String>, Option<String>), String> {
     with_conn(|conn| {
         ensure_metadata_columns(conn);
-        conn.query_row("SELECT app_metadata, user_metadata FROM principals WHERE id = ?1", params![principal_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        let user: Option<String> = conn
+            .query_row("SELECT user_metadata FROM principals WHERE id = ?1", params![principal_id], |r| r.get(0))
             .optional()
-            .map_err(|e| format!("skin metadata lookup: {e}"))
-            .map(Option::unwrap_or_default)
+            .map_err(|e| format!("skin metadata lookup: {e}"))?
+            .flatten();
+        let app_meta = super::compat::app_metadata_text_in(conn, app, principal_id)?;
+        Ok((app_meta, user))
     })
 }
 

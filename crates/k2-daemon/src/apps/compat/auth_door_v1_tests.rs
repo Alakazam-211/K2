@@ -194,7 +194,7 @@ fn get_update_and_sign_out_follow_the_session() {
     let a = put(json!({"password": "brand new pw", "current_password": "not it at all", "data": {"tried": true}}));
     assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("reauthentication_not_valid")), "{}", body(&a));
     assert!(skin::verify_principal_password(&ann(&f), "correct horse 1"), "the password stays");
-    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({}), "and nothing else was written");
+    assert_eq!(skin::compat::metadata_of(&f.svc, &f.ann_id).unwrap().unwrap().1, json!({}), "and nothing else was written");
     let a = put(json!({"password": "brand new pw", "current_password": "correct horse 1"}));
     assert_eq!(a.status, 200, "{}", body(&a));
     assert!(skin::verify_principal_password(&ann(&f), "brand new pw"));
@@ -215,7 +215,7 @@ fn get_update_and_sign_out_follow_the_session() {
     assert_eq!(body(&a)["user_metadata"], json!({"x": 1, "theme": "dark"}));
     let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": {"x": null}})), &lc);
     assert_eq!(body(&a)["user_metadata"], json!({"theme": "dark"}), "a null removes the key, as GoTrue does");
-    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({"theme": "dark"}), "the store holds it");
+    assert_eq!(skin::compat::metadata_of(&f.svc, &f.ann_id).unwrap().unwrap().1, json!({"theme": "dark"}), "the store holds it");
     let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": [1]})), &lc);
     assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("validation_failed")));
     // app_metadata is the server key's: a person's own updateUser never
@@ -227,7 +227,7 @@ fn get_update_and_sign_out_follow_the_session() {
     assert_eq!(a.status, 200, "{}", body(&a));
     assert!(body(&a)["app_metadata"].get("plan").is_none(), "{}", body(&a));
     assert_ne!(body(&a)["app_metadata"]["k2_role"], "admin", "{}", body(&a));
-    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap(), (json!({}), json!({"theme": "dark", "lang": "fr"})), "only user_metadata moved");
+    assert_eq!(skin::compat::metadata_of(&f.svc, &f.ann_id).unwrap().unwrap(), (json!({}), json!({"theme": "dark", "lang": "fr"})), "only user_metadata moved");
     // signOut (local): the pass ends; the public host clears the cookie.
     let a = route(&req("POST", "/auth/v1/logout?scope=local", &[("apikey", &pk), ("Cookie", &cookie)], Value::Null), &pc);
     assert_eq!(a.status, 204);
@@ -435,7 +435,7 @@ fn admin_users_carry_metadata_as_gotrue_does() {
     skin::insert_chat_grant_for_tests(&f.ann_id).unwrap();
     let a = route(&req("PUT", &format!("/auth/v1/admin/users/{}", f.ann_id), &[("apikey", &sk)], json!({"user_metadata": {"x": 1}})), &lc);
     assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("not_only_this_app")), "{}", body(&a));
-    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({}), "nothing written");
+    assert_eq!(skin::compat::metadata_of(&f.svc, &f.ann_id).unwrap().unwrap().1, json!({}), "nothing written");
 
     // The admin routes stay the server key's: a user's session, the
     // publishable key and a key without the service scope are refused.
@@ -451,7 +451,51 @@ fn admin_users_carry_metadata_as_gotrue_does() {
             assert_eq!((a.status, body(&a)["code"].as_str()), (want.0, Some(want.1)), "{m} {path} {headers:?}");
         }
     }
-    assert_eq!(skin::compat::metadata_of(&id).unwrap().unwrap().1, json!({"full_name": "New Person", "lang": "fr"}), "nothing above changed it");
+    assert_eq!(skin::compat::metadata_of(&f.svc, &id).unwrap().unwrap().1, json!({"full_name": "New Person", "lang": "fr"}), "nothing above changed it");
+}
+
+/// `app_metadata` is each App's own: a role App A's server key wrote (one
+/// A's row rules may trust) never reaches App B once the person joins B:
+/// not B's data-door claims, not B's GoTrue user. A keeps it, and B's own
+/// write stays B's.
+#[test]
+fn app_metadata_one_app_wrote_never_reaches_another_app() {
+    let f = fx("auth_meta_b");
+    let lc = ctx(&f, Ingress::Link, |_| {});
+    let a = route(&req("PUT", &format!("/auth/v1/admin/users/{}", f.ann_id), &[("apikey", &f.service_key)], json!({"app_metadata": {"role": "admin"}})), &lc);
+    assert_eq!((a.status, body(&a)["app_metadata"]["role"].as_str()), (200, Some("admin")), "{}", body(&a));
+    // Ann joins App B, and signs in there.
+    skin::create_grant(&skin::SkinGrantWrite {
+        subject_kind: "principal".into(),
+        subject_id: f.ann_id.clone(),
+        kind: "app".into(),
+        target_id: f.other_svc.clone(),
+        role: None,
+        scope: Some("[]".into()),
+        created_by: Some("owner".into()),
+    })
+    .unwrap();
+    let b_ctx = Ctx { cfg: cfg_for("cmpo-auth_meta_b", "shop"), service_id: f.other_svc.clone(), ingress: Ingress::Link };
+    let b_pass = skin::create_app_session_token(&ann(&f), &f.other_svc).unwrap().raw;
+    let data = DoorRequest {
+        method: "GET".into(),
+        path: "/rest/v1/x".into(),
+        headers: vec![("apikey".into(), publishable_key(&f.other_svc)), ("authorization".into(), format!("Bearer {b_pass}"))],
+        ..Default::default()
+    };
+    let w = door::resolve(&data, &b_ctx).unwrap_or_else(|a| panic!("B's door refused Ann: {} {}", a.status, body(&a)));
+    assert_eq!(w.caller.claims["sub"], f.ann_id.as_str(), "{:?}", w.caller.claims);
+    assert!(w.caller.claims["app_metadata"].get("role").is_none(), "A's role reached B's claims: {:?}", w.caller.claims);
+    let a = route(&req("GET", "/auth/v1/user", &[("apikey", &publishable_key(&f.other_svc)), ("Authorization", &format!("Bearer {b_pass}"))], Value::Null), &b_ctx);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert!(body(&a)["app_metadata"].get("role").is_none(), "A's role reached B's getUser: {}", body(&a));
+    // A keeps it; B's own write stays B's.
+    let a_pass = skin::resolve_skin_token(&f.web).expect("A's pass");
+    assert_eq!(door::user_claims(&f.app, &a_pass).expect("A's claims")["app_metadata"]["role"], "admin");
+    skin::compat::set_metadata(&f.other_svc, &f.ann_id, Some(&json!({"role": "viewer"})), None).unwrap();
+    assert_eq!(door::user_claims(&f.app, &a_pass).expect("A's claims")["app_metadata"]["role"], "admin");
+    let w = door::resolve(&data, &b_ctx).unwrap_or_else(|a| panic!("{}", a.status));
+    assert_eq!(w.caller.claims["app_metadata"]["role"], "viewer");
 }
 
 #[test]

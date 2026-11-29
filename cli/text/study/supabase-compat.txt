@@ -42,6 +42,8 @@ THE CLAIMS (auth.jwt())
    "app_metadata": {"k2_app": <app>, "k2_role": <App role>, …},
    "user_metadata": {…}, "iat": …, "exp": …}
   app_metadata and user_metadata: k2 app user meta <app> <user>.
+  app_metadata is each App's own: what one App sets never reaches another
+  App the person belongs to. user_metadata is the person's, in every App.
 
 PHONE APPS (third-party tokens)
   k2 app identity issuer add <app> --key firebase --issuer <iss>
@@ -61,8 +63,8 @@ SETTINGS AND WARNINGS (k2 app compat set <app> …)
 ADMIN CALLS (auth.admin.*, the server key only)
   createUser and updateUserById take user_metadata and app_metadata,
   merged as Supabase does (a key sent as null is removed); app_metadata
-  keys starting k2_ are K2's. Metadata is the person's on every App, so it
-  changes only for someone who belongs to this App alone. A password the
+  keys starting k2_ are K2's. The key changes either only for someone who
+  belongs to this App alone. A password the
   key sets must be changed by the person before they sign in with it;
   admin-password as-given makes it work as set, as on Supabase (whoever
   holds the key then knows it: a warning says so). After verifyOtp, the

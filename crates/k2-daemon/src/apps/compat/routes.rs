@@ -419,7 +419,7 @@ fn user_meta(who: &Who, body: &[u8]) -> R<J> {
         return Ok(json!({ "ok": true, "user": u.username, "id": u.id, "appMetadata": u.app_metadata, "userMetadata": u.user_metadata }));
     }
     need_build(who)?;
-    k2_core::skin::compat::set_metadata(&u.id, am, um).map_err(usage)?;
+    k2_core::skin::compat::set_metadata(&app.service_id, &u.id, am, um).map_err(usage)?;
     super::users_sync::after_user_change(&app.service_id);
     audit(&app.app_id, "user.meta", who, json!({ "user": u.id, "app": am.is_some(), "user_": um.is_some() }));
     let u = app_user(&app.service_id, &u.id)?;

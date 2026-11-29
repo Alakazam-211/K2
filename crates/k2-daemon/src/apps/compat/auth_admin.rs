@@ -9,9 +9,10 @@
 //!
 //! `user_metadata` and `app_metadata` (createUser, updateUserById) are the
 //! user store's (lane A, `k2 app user meta`), merged as GoTrue merges them:
-//! a key is set, a key sent as `null` is removed. They are the person's,
-//! not one App's, so they change only for someone who belongs to this App
-//! alone. `app_metadata` keys starting `k2_` are K2's and refused.
+//! a key is set, a key sent as `null` is removed. `app_metadata` is this
+//! App's own (no other App's claims carry it); `user_metadata` is the
+//! person's, so a key changes either only for someone who belongs to this
+//! App alone. `app_metadata` keys starting `k2_` are K2's and refused.
 //!
 //! `generate_link` (invite, recovery) needs the key's `links` scope: the
 //! link is handed back for the App to mail itself.
@@ -74,7 +75,7 @@ fn only_this_app(svc: &str, principal_id: &str) -> Result<bool, DoorAnswer> {
 }
 
 fn admin_user_json(svc: &str, p: &SkinPrincipal, g: &skin::SkinGrant) -> Value {
-    let mut u = user_json(&app_id_of(svc), p);
+    let mut u = user_json(&app_id_of(svc), svc, p);
     if !g.enabled {
         u["banned_until"] = json!("2999-12-31T00:00:00Z");
     }
@@ -142,11 +143,11 @@ fn merged(patch: &MetaPatch, app: &Value, user: &Value) -> Result<(Option<Value>
 }
 
 /// Write the merged metadata of `principal_id`.
-fn write_meta(principal_id: &str, am: Option<&Value>, um: Option<&Value>) -> Result<(), DoorAnswer> {
+fn write_meta(svc: &str, principal_id: &str, am: Option<&Value>, um: Option<&Value>) -> Result<(), DoorAnswer> {
     if am.is_none() && um.is_none() {
         return Ok(());
     }
-    match skin::compat::set_metadata(principal_id, am, um) {
+    match skin::compat::set_metadata(svc, principal_id, am, um) {
         Ok(true) => Ok(()),
         Ok(false) => Err(gerr(404, "user_not_found", "User not found")),
         Err(e) => Err(gerr(422, "validation_failed", e)),
@@ -250,7 +251,7 @@ fn create(svc: &str, actor: &str, req: &DoorRequest, as_given: bool) -> Result<D
     let ws = skin::ties::app_workspace(svc).ok_or_else(|| gerr(409, "app_gone", "this App's service is gone"))?;
     let by = skin::AddedBy { app_key_workspace: Some(&ws), ..Default::default() };
     let p = skin::add_principal_for_app_by(&username, Some(&email), svc, None, actor, by).map_err(|e| gerr(422, "validation_failed", e))?;
-    write_meta(&p.id, am.as_ref(), um.as_ref())?;
+    write_meta(svc, &p.id, am.as_ref(), um.as_ref())?;
     if let Some(pw) = v.get("password").and_then(Value::as_str).filter(|p| !p.is_empty()) {
         let tie = skin::ties::TieWrite { workspace_id: &ws, set_by: actor, reason: skin::ties::REASON_APP_KEY };
         // Must-change unless the owner said as-given: the key chose it, not the person.
@@ -273,7 +274,7 @@ fn update(svc: &str, actor: &str, id: &str, req: &DoorRequest, as_given: bool) -
         if !sole {
             return Err(gerr(403, "not_only_this_app", "this person also signs in elsewhere on this server: their metadata is theirs everywhere, so only the owner changes it"));
         }
-        let (am, um) = skin::compat::metadata_of(&p.id).map_err(store_err)?.ok_or_else(|| gerr(404, "user_not_found", "User not found"))?;
+        let (am, um) = skin::compat::metadata_of(svc, &p.id).map_err(store_err)?.ok_or_else(|| gerr(404, "user_not_found", "User not found"))?;
         merged(&patch, &am, &um)?
     };
     if let Some(pw) = v.get("password").and_then(Value::as_str).filter(|p| !p.is_empty()) {
@@ -284,7 +285,7 @@ fn update(svc: &str, actor: &str, id: &str, req: &DoorRequest, as_given: bool) -
         let tie = skin::ties::TieWrite { workspace_id: &ws, set_by: actor, reason: skin::ties::REASON_APP_KEY };
         skin::set_principal_password_tied(&p.username, Some(pw), Some(tie), !as_given).map_err(|e| gerr(422, "weak_password", e))?;
     }
-    write_meta(&p.id, meta.0.as_ref(), meta.1.as_ref())?;
+    write_meta(svc, &p.id, meta.0.as_ref(), meta.1.as_ref())?;
     if let Some(email) = v.get("email").and_then(Value::as_str) {
         if !sole {
             return Err(gerr(403, "not_only_this_app", "this person also signs in elsewhere on this server; only the owner changes their email"));

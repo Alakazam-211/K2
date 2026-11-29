@@ -115,8 +115,9 @@ fn an_imported_bcrypt_user_signs_in_keeps_its_id_and_is_rehashed() {
     let p = skin::list_principals().unwrap().into_iter().find(|p| p.email.as_deref() == Some("ada@example.com")).expect("imported");
     assert_eq!(p.id, id, "the given id is the principal id");
     assert_eq!(p.created_at, 1_709_287_200, "created_at carried");
-    let (app_meta, user_meta) = metadata_of(id).unwrap();
+    let (app_meta, user_meta) = metadata_of(APP, id).unwrap();
     assert!(app_meta.is_some_and(|m| m.contains("acme")) && user_meta.is_some_and(|m| m.contains("Ada Example")));
+    assert_eq!(metadata_of("svc-another-app", id).unwrap().0, None, "the imported app_metadata is this App's own");
     assert!(is_bcrypt(&stored_hash_for_tests("ada").unwrap()), "stored as given until the first sign-in");
 
     assert!(matches!(login("ada@example.com", "wrong-pw"), SkinLoginOutcome::BadCreds));
@@ -152,7 +153,7 @@ fn a_rerun_updates_changed_rows_keeps_a_k2_password_and_adds_new_ones() {
     let (r, bad) = rows(&[changed, supa_user(b, "bee@example.com", &second)]);
     let rep = import(&r, &bad, opts(true)).expect("rerun");
     assert_eq!((rep["updated"].as_u64(), rep["new"].as_u64(), rep["keptK2Password"].as_u64()), (Some(1), Some(1), Some(1)), "{rep}");
-    assert!(metadata_of(a).unwrap().1.unwrap().contains("Ada Renamed"));
+    assert!(metadata_of(APP, a).unwrap().1.unwrap().contains("Ada Renamed"));
     assert!(stored_hash_for_tests("user-a").unwrap().starts_with("$argon2"), "the K2 password wins over the old bcrypt");
     assert!(matches!(login("a@example.com", "first-pw"), SkinLoginOutcome::Ok(_)));
     assert!(matches!(login("bee@example.com", "bee-pw"), SkinLoginOutcome::Ok(_)), "a $2y$ hash signs in");

@@ -4,7 +4,11 @@
 //! - **Metadata.** Two JSON objects per App user: `app_metadata` (the
 //!   owner, the App's agent or the server key set it; never the user) and
 //!   `user_metadata` (the user may set it). 16 KiB each. Both go into the
-//!   claims and into `auth.users`. Columns on `principals`, additive.
+//!   claims and into `auth.users`. `app_metadata` is each App's own (table
+//!   `app_user_metadata`, one row per App and person): what one App wrote
+//!   never reaches another App's claims, since an App's row rules may trust
+//!   it (`app_metadata.role`). `user_metadata` is the person's (a column on
+//!   `principals`), the same in every App they belong to.
 //! - **The App's users, as `auth.users` sees them** ([`app_users`]): every
 //!   principal with a grant for the App, enabled or not (a disabled one is
 //!   banned), with its email, metadata, App role and last sign-in.
@@ -36,7 +40,45 @@ pub(super) fn ensure_schema(conn: &Connection) -> Result<(), String> {
             UNIQUE (app_service, issuer, principal_id)
          );",
     )
-    .map_err(|e| format!("skin.db identity_links: {e}"))
+    .map_err(|e| format!("skin.db identity_links: {e}"))?;
+    ensure_app_metadata_table(conn)
+}
+
+/// `app_user_metadata`: each App's `app_metadata` for one person. Made
+/// once; at that moment each App the person already belongs to gets the
+/// per-person object they had (`principals.app_metadata`, which is no
+/// longer read), so nothing an App reads today changes. A person who joins
+/// an App later starts with none there. Additive: an older K2 ignores the
+/// table and reads the column as before.
+fn ensure_app_metadata_table(conn: &Connection) -> Result<(), String> {
+    let had = conn
+        .query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_user_metadata'", [], |_| Ok(()))
+        .optional()
+        .map_err(|e| format!("skin.db app_user_metadata: {e}"))?
+        .is_some();
+    if had {
+        return Ok(());
+    }
+    let made = conn.execute_batch(
+        "SAVEPOINT app_user_metadata_made;
+         CREATE TABLE IF NOT EXISTS app_user_metadata (
+            app_service TEXT NOT NULL,
+            principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE,
+            app_metadata TEXT NOT NULL,
+            PRIMARY KEY (app_service, principal_id)
+         );
+         INSERT OR IGNORE INTO app_user_metadata (app_service, principal_id, app_metadata)
+            SELECT g.target_id, p.id, p.app_metadata
+              FROM grants g JOIN principals p ON p.id = g.subject_id
+             WHERE g.subject_kind = 'principal' AND g.kind = 'app'
+               AND p.app_metadata IS NOT NULL AND trim(p.app_metadata) NOT IN ('', '{}');
+         RELEASE app_user_metadata_made;",
+    );
+    if let Err(e) = made {
+        let _ = conn.execute_batch("ROLLBACK TO app_user_metadata_made; RELEASE app_user_metadata_made;");
+        return Err(format!("skin.db app_user_metadata: {e}"));
+    }
+    Ok(())
 }
 
 /// One user of one App, as the claims and `auth.users` see them.
@@ -67,7 +109,9 @@ fn json_object(raw: Option<String>) -> Value {
 
 const APP_USER_SELECT: &str = "SELECT p.id, p.username, p.email, p.full_name, g.enabled, p.created_at,
         (SELECT max(t.created_at) FROM tokens t WHERE t.principal_id = p.id AND t.session = 1),
-        r.name, p.app_metadata, p.user_metadata
+        r.name,
+        (SELECT m.app_metadata FROM app_user_metadata m WHERE m.app_service = g.target_id AND m.principal_id = p.id),
+        p.user_metadata
      FROM grants g
      JOIN principals p ON p.id = g.subject_id
      LEFT JOIN roles r ON r.id = g.role_id
@@ -131,10 +175,11 @@ pub fn metadata_problem(v: &Value) -> Option<String> {
     (n > METADATA_MAX_BYTES).then(|| format!("metadata is {n} bytes; at most {METADATA_MAX_BYTES}"))
 }
 
-/// Replace a user's `app_metadata` and/or `user_metadata` (each `None` =
-/// keep). Refuses a value that isn't an object or is too big. Returns
+/// Replace a user's `app_metadata` for the App whose service is
+/// `service_id` (that App's only) and/or their `user_metadata` (each `None`
+/// = keep). Refuses a value that isn't an object or is too big. Returns
 /// whether the user exists.
-pub fn set_metadata(principal_id: &str, app: Option<&Value>, user: Option<&Value>) -> Result<bool, String> {
+pub fn set_metadata(service_id: &str, principal_id: &str, app: Option<&Value>, user: Option<&Value>) -> Result<bool, String> {
     for v in [app, user].into_iter().flatten() {
         if let Some(p) = metadata_problem(v) {
             return Err(p);
@@ -150,8 +195,10 @@ pub fn set_metadata(principal_id: &str, app: Option<&Value>, user: Option<&Value
             return Ok(false);
         }
         if let Some(v) = app {
-            c.execute("UPDATE principals SET app_metadata = ?2 WHERE id = ?1", params![principal_id, v.to_string()])
-                .map_err(|e| format!("metadata: {e}"))?;
+            if service_id.trim().is_empty() {
+                return Err("app_metadata belongs to one App: name it".into());
+            }
+            set_app_metadata_in(c, service_id, principal_id, &v.to_string())?;
         }
         if let Some(v) = user {
             c.execute("UPDATE principals SET user_metadata = ?2 WHERE id = ?1", params![principal_id, v.to_string()])
@@ -159,6 +206,25 @@ pub fn set_metadata(principal_id: &str, app: Option<&Value>, user: Option<&Value
         }
         Ok(true)
     })
+}
+
+/// Write one App's `app_metadata` for a person (the row is replaced):
+/// `json` is the object's text, already checked.
+pub(crate) fn set_app_metadata_in(c: &Connection, service_id: &str, principal_id: &str, json: &str) -> Result<(), String> {
+    c.execute(
+        "INSERT INTO app_user_metadata (app_service, principal_id, app_metadata) VALUES (?1, ?2, ?3)
+         ON CONFLICT (app_service, principal_id) DO UPDATE SET app_metadata = excluded.app_metadata",
+        params![service_id, principal_id, json],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("metadata: {e}"))
+}
+
+/// One App's `app_metadata` for a person, as stored (`None`: none yet).
+pub(crate) fn app_metadata_text_in(c: &Connection, service_id: &str, principal_id: &str) -> Result<Option<String>, String> {
+    c.query_row("SELECT app_metadata FROM app_user_metadata WHERE app_service = ?1 AND principal_id = ?2", params![service_id, principal_id], |r| r.get(0))
+        .optional()
+        .map_err(|e| format!("metadata: {e}"))
 }
 
 /// What [`match_identity`] decided for a third-party token.
@@ -238,16 +304,19 @@ pub fn linked_sub(service_id: &str, issuer: &str, principal_id: &str) -> Result<
     })
 }
 
-/// A principal's two metadata objects (`app_metadata`, `user_metadata`),
-/// `None` when there is no such principal. They are the person's, not one
-/// App's: every App the person belongs to reads the same objects.
-pub fn metadata_of(principal_id: &str) -> Result<Option<(Value, Value)>, String> {
+/// A principal's two metadata objects as the App whose service is
+/// `service_id` sees them: that App's own `app_metadata` (`{}` when it
+/// wrote none) and the person's `user_metadata`. `None` when there is no
+/// such principal.
+pub fn metadata_of(service_id: &str, principal_id: &str) -> Result<Option<(Value, Value)>, String> {
     super::with_conn(|c| {
-        c.query_row("SELECT app_metadata, user_metadata FROM principals WHERE id = ?1", params![principal_id], |r| {
-            Ok((json_object(r.get(0)?), json_object(r.get(1)?)))
-        })
-        .optional()
-        .map_err(|e| format!("metadata: {e}"))
+        let user = c
+            .query_row("SELECT user_metadata FROM principals WHERE id = ?1", params![principal_id], |r| r.get::<_, Option<String>>(0))
+            .optional()
+            .map_err(|e| format!("metadata: {e}"))?;
+        let Some(user) = user else { return Ok(None) };
+        let app = app_metadata_text_in(c, service_id, principal_id)?;
+        Ok(Some((json_object(app), json_object(user))))
     })
 }
 
@@ -385,11 +454,11 @@ mod tests {
     fn metadata_is_an_object_of_at_most_16_kib_and_reaches_the_app_user() {
         let _home = crate::test_env::TempHome::new();
         let (id, _) = app_user_fixture("svc-meta");
-        assert!(set_metadata(&id, Some(&json!([1])), None).unwrap_err().contains("object"));
+        assert!(set_metadata("svc-meta", &id, Some(&json!([1])), None).unwrap_err().contains("object"));
         let big = json!({ "x": "y".repeat(METADATA_MAX_BYTES) });
-        assert!(set_metadata(&id, None, Some(&big)).unwrap_err().contains("at most"));
-        assert!(set_metadata(&id, Some(&json!({"plan": "pro"})), Some(&json!({"theme": "dark"}))).unwrap());
-        assert!(!set_metadata("nobody", Some(&json!({})), None).unwrap());
+        assert!(set_metadata("svc-meta", &id, None, Some(&big)).unwrap_err().contains("at most"));
+        assert!(set_metadata("svc-meta", &id, Some(&json!({"plan": "pro"})), Some(&json!({"theme": "dark"}))).unwrap());
+        assert!(!set_metadata("svc-meta", "nobody", Some(&json!({})), None).unwrap());
         let u = app_user_by_email("svc-meta", "  ann@EXAMPLE.com ").unwrap().expect("by email");
         assert_eq!(u.id, id);
         assert_eq!(u.app_metadata, json!({"plan": "pro"}));
@@ -421,10 +490,76 @@ mod tests {
         assert_eq!(merge_metadata(&json!(null), json!({"a": 1}).as_object().unwrap()), json!({"a": 1}));
         let _home = crate::test_env::TempHome::new();
         let (id, _) = app_user_fixture("svc-meta-of");
-        assert_eq!(metadata_of(&id).unwrap(), Some((json!({}), json!({}))));
-        set_metadata(&id, Some(&json!({"tier": "gold"})), Some(&json!({"theme": "dark"}))).unwrap();
-        assert_eq!(metadata_of(&id).unwrap(), Some((json!({"tier": "gold"}), json!({"theme": "dark"}))));
-        assert_eq!(metadata_of("nobody").unwrap(), None);
+        assert_eq!(metadata_of("svc-meta-of", &id).unwrap(), Some((json!({}), json!({}))));
+        set_metadata("svc-meta-of", &id, Some(&json!({"tier": "gold"})), Some(&json!({"theme": "dark"}))).unwrap();
+        assert_eq!(metadata_of("svc-meta-of", &id).unwrap(), Some((json!({"tier": "gold"}), json!({"theme": "dark"}))));
+        assert_eq!(metadata_of("svc-meta-of", "nobody").unwrap(), None);
+    }
+
+    fn join(principal_id: &str, app: &str) {
+        super::super::with_conn(|c| {
+            c.execute(
+                "INSERT INTO grants (id, subject_kind, subject_id, kind, target_id, role_id, scope, created_at, enabled)
+                 VALUES (?1, 'principal', ?2, 'app', ?3, NULL, '[]', 1, 1)",
+                params![uuid::Uuid::new_v4().to_string(), principal_id, app],
+            )
+            .map_err(|e| e.to_string())
+        })
+        .expect("grant");
+    }
+
+    /// `app_metadata` is each App's own: what App A wrote (a role its row
+    /// rules may trust) never reaches App B's user, claims or
+    /// `auth.users`, whether the person joins B before or after; B's own
+    /// write never reaches A. `user_metadata` is the person's, in both.
+    #[test]
+    fn app_metadata_is_each_apps_own() {
+        let _home = crate::test_env::TempHome::new();
+        let (id, _) = app_user_fixture("svc-a");
+        assert!(set_metadata("svc-a", &id, Some(&json!({"role": "admin"})), Some(&json!({"theme": "dark"}))).unwrap());
+        join(&id, "svc-b");
+        let b = app_user("svc-b", &id).unwrap().expect("a user of B");
+        assert_eq!(b.app_metadata, json!({}), "A's role is not B's");
+        assert_eq!(b.user_metadata, json!({"theme": "dark"}), "the person's own is the same everywhere");
+        assert_eq!(metadata_of("svc-b", &id).unwrap(), Some((json!({}), json!({"theme": "dark"}))));
+        assert_eq!(app_users("svc-b").unwrap()[0].app_metadata, json!({}));
+        assert!(set_metadata("svc-b", &id, Some(&json!({"role": "viewer"})), None).unwrap());
+        assert_eq!(app_user("svc-a", &id).unwrap().unwrap().app_metadata, json!({"role": "admin"}), "B's write stays B's");
+        assert_eq!(app_user("svc-b", &id).unwrap().unwrap().app_metadata, json!({"role": "viewer"}));
+        assert!(set_metadata("", &id, Some(&json!({"x": 1})), None).unwrap_err().contains("one App"));
+    }
+
+    /// The table is made once: each App the person already belongs to gets
+    /// the per-person object they had (so nothing an App reads changes),
+    /// an empty one moves nowhere, and a later run moves nothing again.
+    #[test]
+    fn app_metadata_moves_to_each_app_once() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE principals (id TEXT PRIMARY KEY);
+             CREATE TABLE grants (id TEXT PRIMARY KEY, subject_kind TEXT, subject_id TEXT, kind TEXT, target_id TEXT);",
+        )
+        .unwrap();
+        let _ = c.execute("ALTER TABLE principals ADD COLUMN app_metadata TEXT", []);
+        c.execute_batch(
+            r#"INSERT INTO principals (id, app_metadata) VALUES ('p1', '{"role":"admin"}'), ('p2', '{}'), ('p3', '{"x":1}');
+               INSERT INTO grants VALUES ('g1', 'principal', 'p1', 'app', 'svc-a'), ('g2', 'principal', 'p1', 'app', 'svc-b'),
+                                        ('g3', 'principal', 'p2', 'app', 'svc-a'), ('g4', 'principal', 'p1', 'host', 'host');"#,
+        )
+        .unwrap();
+        ensure_schema(&c).unwrap();
+        let rows = |c: &Connection| -> Vec<(String, String, String)> {
+            let mut st = c.prepare("SELECT app_service, principal_id, app_metadata FROM app_user_metadata ORDER BY 1, 2").unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+        };
+        let want = vec![
+            ("svc-a".to_string(), "p1".to_string(), r#"{"role":"admin"}"#.to_string()),
+            ("svc-b".to_string(), "p1".to_string(), r#"{"role":"admin"}"#.to_string()),
+        ];
+        assert_eq!(rows(&c), want);
+        c.execute("UPDATE principals SET app_metadata = '{\"role\":\"owner\"}' WHERE id = 'p2'", []).unwrap();
+        ensure_schema(&c).unwrap();
+        assert_eq!(rows(&c), want, "once only");
     }
 
     #[test]

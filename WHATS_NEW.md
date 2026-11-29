@@ -84,6 +84,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Supabase-compatible Apps: `revoke_user_sessions()` works.** A DELETE on `auth.sessions` signs those sessions out within about 2 seconds, device sign-ins too, and `auth.sessions` lists each user's live sessions.
 - **`auth.admin.createUser` and `updateUserById` keep `user_metadata` and `app_metadata`, and `updateUser({data})` saves the person's own.** `k2 app compat set <app> admin-password as-given` lets a password the server key sets work as set, as on Supabase.
 - **Supabase-compatible Apps: a person's new password through `updateUser` takes their current one too** (`updateUser({password, current_password})`), as K2's own change-password does. A password set from an invite or recovery link needs only the link.
+- **Supabase-compatible Apps: `app_metadata` is each App's own.** What one App sets for a person (with its server key, `k2 app user meta` or `k2 app user import`) is in that App's claims and `auth.users` only, never in another App's the person belongs to. Values set before this update stay in each App the person already belonged to.
 - **The `@supabase/ssr` shim on K2's own App runtime keeps the session in cookies only, and is now checked end to end against the real `@supabase/ssr`.**
 
 ### Databases

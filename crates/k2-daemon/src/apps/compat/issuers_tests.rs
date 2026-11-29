@@ -105,7 +105,7 @@ fn third_party_tokens_are_checked_mapped_and_each_refusal_has_its_code() {
     assert!(add(&Issuer { app_id: APP.into(), key: "x".into(), issuer: "i".into(), audience: "a".into(), jwks_url: "http://keys.example/j".into() }, "owner", 1).unwrap_err().contains("https"));
     let ann = k2_core::skin::add_principal_for_app("tp-ann", Some("Ann@Example.com"), SVC, None, "owner").expect("ann");
     let bob = k2_core::skin::add_principal_for_app("tp-bob", Some("bob@example.com"), SVC, None, "owner").expect("bob");
-    k2_core::skin::compat::set_metadata(&ann.id, Some(&json!({"tier": "gold"})), None).unwrap();
+    k2_core::skin::compat::set_metadata(SVC, &ann.id, Some(&json!({"tier": "gold"})), None).unwrap();
     let t = now();
 
     // A good token: sub stays the issuer's id (setting a), the user's

@@ -120,7 +120,7 @@ fn real_pg_compat_identity_and_policy_drill() {
     let alice = k2_core::skin::add_principal_for_app("rpc-alice", Some("alice@example.com"), &service_id, None, "owner").expect("alice");
     let bob = k2_core::skin::add_principal_for_app("rpc-bob", Some("bob@example.com"), &service_id, None, "owner").expect("bob");
     let boss = k2_core::skin::add_principal_for_app("rpc-boss", Some("boss@example.com"), &service_id, None, "owner").expect("boss");
-    k2_core::skin::compat::set_metadata(&alice.id, Some(&json!({"tier": "gold"})), Some(&json!({"theme": "dark"}))).unwrap();
+    k2_core::skin::compat::set_metadata(&service_id, &alice.id, Some(&json!({"tier": "gold"})), Some(&json!({"theme": "dark"}))).unwrap();
 
     // A service_role someone made before K2, with a member, and itself a
     // member of something: compat on must strip both before BYPASSRLS.

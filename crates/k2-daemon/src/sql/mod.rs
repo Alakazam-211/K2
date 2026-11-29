@@ -2842,8 +2842,11 @@ mod tests {
             .expect("lock row");
         let role = line.find("SET ROLE \"app_reader\"").expect("SET ROLE bind");
         let timeout = line.find("SET statement_timeout = '10s'").expect("timeout");
+        let prep = line.find("PREPARE k2_guest_query AS").expect("PREPARE (parse only)");
         let stmt = line.find("row_to_json").expect("statement");
-        assert!(lock < role && role < timeout && timeout < stmt, "{line}");
+        let call = line.find("SELECT * FROM pg_temp.k2_guest()").expect("definer wrapper call");
+        assert!(lock < prep && prep < stmt && stmt < role && role < timeout && timeout < call, "{line}");
+        assert!(line[prep..role].contains("OWNER TO %I"), "the wrapper is given to the lane role before SET ROLE: {line}");
         assert!(line[lock..role].contains(&dentist_a), "{line}");
         let actor_lock = line
             .find("INSERT INTO pg_temp.k2_actor_lock")
@@ -3890,10 +3893,11 @@ mod tests {
                 .find("SET statement_timeout = '10s'")
                 .expect("statement_timeout");
             let user = line.find("SELECT $1::text").expect("user sql");
-            let exec = line.find("EXECUTE k2_guest_query").expect("EXECUTE");
+            let exec = line.find("SELECT * FROM pg_temp.k2_guest()").expect("definer wrapper call");
+            let values = line.find("ARRAY['''alice''']::text[]").expect("values in the wrapper's USING list");
             assert!(
-                lock < role && role < timeout && timeout < user && user < exec,
-                "lock, SET ROLE, timeout, user sql, then EXECUTE: {line}"
+                lock < user && user < values && values < role && role < timeout && timeout < exec,
+                "lock, user sql (PREPARE, parse only), the wrapper with its values, SET ROLE, timeout, then the wrapper call: {line}"
             );
             assert!(
                 line[lock..role].contains(&principal),
@@ -3915,15 +3919,8 @@ mod tests {
                 "LIMIT stays outside the user text: {line}"
             );
             assert!(line.contains("LIMIT 5001"), "{line}");
-            let exec_at = line[exec..].find('\n').map(|i| exec + i).unwrap_or(line.len());
-            assert!(
-                line[exec..exec_at].contains("'alice'"),
-                "value is only in the EXECUTE list: {line}"
-            );
-            assert!(
-                !line[..exec].contains("'alice'"),
-                "user SQL must keep $1: {line}"
-            );
+            assert_eq!(line.matches("alice").count(), 1, "value is only in the wrapper's USING list: {line}");
+            assert!(!line[..values].contains("alice"), "user SQL must keep $1: {line}");
 
             fake.pg
                 .lock()
@@ -3950,10 +3947,9 @@ mod tests {
             let wtimeout = wline
                 .find("SET statement_timeout = '10s'")
                 .expect("timeout");
-            let wsql = wline
-                .find("INSERT INTO notes (id) VALUES (1)")
-                .expect("insert");
-            assert!(wtimeout < wsql, "timeout before the write: {wline}");
+            assert!(wline.contains("INSERT INTO notes (id) VALUES (1)"), "{wline}");
+            let wcall = wline.find("SELECT * FROM pg_temp.k2_guest()").expect("definer wrapper call");
+            assert!(wtimeout < wcall, "timeout before the write: {wline}");
             assert!(
                 !wline.contains("to_json(k2_guest_src)"),
                 "non-RETURNING write is not wrapped: {wline}"
@@ -4272,7 +4268,8 @@ mod tests {
             assert_eq!(r.status, "200 OK", "{}", r.body);
             let line = guest_cmd_line(&fake.recorded()[n..]);
             let role = line.find("SET ROLE").expect("SET ROLE");
-            let call = line.find("job_update($1,$2::jsonb)").expect("call");
+            assert!(line.contains("job_update($1,$2::jsonb)"), "{line}");
+            let call = line.find("SELECT * FROM pg_temp.k2_guest()").expect("definer wrapper call");
             assert!(role < call, "{line}");
         });
         let _ = std::fs::remove_dir_all(dir);

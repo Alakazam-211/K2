@@ -301,7 +301,7 @@ pub fn definer_wrap(args: &mut Vec<String>, raw: &str, text_sql: &str, tag: &str
     let ddl = format!(
         "DO $k2guest$\nDECLARE q text := {q}; u text; sp text;\nBEGIN\n\
          SELECT coalesce(' USING ' || pg_catalog.string_agg(pg_catalog.format('(%s)::%s', v.v, v.t), ', ' ORDER BY v.i), '') INTO u \
-         FROM pg_catalog.pg_prepared_statements p, pg_catalog.unnest({vals}, p.parameter_types::text[]) WITH ORDINALITY AS v(v, t, i) \
+         FROM pg_catalog.pg_prepared_statements p, ROWS FROM (pg_catalog.unnest({vals}), pg_catalog.unnest(p.parameter_types::text[])) WITH ORDINALITY AS v(v, t, i) \
          WHERE p.name = 'k2_guest_query';\n\
          SELECT pg_catalog.string_agg(t, ', ') INTO sp FROM (SELECT pg_catalog.btrim(x) AS t \
          FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), ',')) AS x) s \
@@ -468,7 +468,8 @@ pub fn guest_command_json(stdout: &str) -> Result<serde_json::Value, OpsError> {
 /// Map a failed guest psql run. The hint is [`guest_error_message`]; the
 /// full text (argv, stderr) goes to the daemon log only.
 pub fn map_guest_engine(err: String, internal: &[String]) -> OpsError {
-    let lower = err.to_ascii_lowercase();
+    // Only what the run printed: the argv carries the wrapper's own text.
+    let lower = err.rfind(": exit ").map_or(err.as_str(), |i| &err[i..]).to_ascii_lowercase();
     if lower.contains("canceling statement due to statement timeout")
         || lower.contains("sqlstate 57014")
     {

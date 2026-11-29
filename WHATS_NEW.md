@@ -93,6 +93,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **An imported Supabase database keeps `supabase_migrations.schema_migrations`, and every later migration is recorded there too** (`k2 db import supabase … --no-schema-migrations` drops it, as before).
 - **`k2 app compat on` works right after `k2 db import supabase`;** before, it refused the imported `auth` schema.
 - **Migrations from an App's CI as SQL text:** `k2 db migrate --sql - --version V --name N`, or an App key with the new `migrate` scope calling `POST /v1/apps/<id>/db/migrate`. Each runs in one transaction through the migration rules, is recorded in both ledgers, and a failure changes nothing.
+- A CI migration can't change database- or role-wide settings (`ALTER DATABASE … SET`, `ALTER ROLE … SET`); they stay as K2 set them.
 
 ### Workspaces
 - **Worktrees, Land and K2's own git status and diff in a folder you haven't trusted no longer run programs named in that repository's settings; trust the folder first.** New worktree (the Changes tab, `k2 sidecar new --worktree`, delegating a work item) and Land answer `git_config_runs_programs` and put the folder's trust card in front of you, before anything is made. K2's status and diffs (`k2 compute run --dirty`, the Land sheet, retire, the AI-commit context) now read the repository without running git. Your own global git settings, such as Git LFS, keep working, and a trusted folder or one K2 made works as before.

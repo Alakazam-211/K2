@@ -209,6 +209,60 @@ pub(crate) fn migration_body(sql: &str) -> Result<String, OpsError> {
     Ok(stmts[lo..hi].iter().map(|s| format!("{s};\n")).collect())
 }
 
+/// The migration parsed with PostgreSQL 17's grammar (pg_query, the guest
+/// doors' parser). Postgres parses a whole simple query before it runs any
+/// of it, so a migration that doesn't parse would change nothing anyway.
+pub(crate) fn parse_migration(sql: &str) -> Result<pg_query::ParseResult, OpsError> {
+    pg_query::parse(sql).map_err(|e| OpsError::Usage(format!("the migration doesn't parse (PostgreSQL 17's grammar): {e}")))
+}
+
+/// A CI migration never changes database- or role-wide settings
+/// (`ALTER DATABASE … SET`, `ALTER ROLE … SET`, their RESET forms): every
+/// later connection to the database would start with them, K2's own
+/// included, and some (`standard_conforming_strings`, `backslash_quote`)
+/// change how SQL text is read. Found by statement type, not by text.
+/// [`settings_unchanged_sql`] stops the same change made any other way
+/// (`DO … EXECUTE`, a function).
+pub(crate) fn refuse_setting_changes(parsed: &pg_query::ParseResult) -> Result<(), OpsError> {
+    for raw in &parsed.protobuf.stmts {
+        let what = match raw.stmt.as_ref().and_then(|n| n.node.as_ref()) {
+            Some(pg_query::NodeEnum::AlterDatabaseSetStmt(s)) => Some(("ALTER DATABASE", s.setstmt.as_ref().map(|v| v.name.clone()))),
+            Some(pg_query::NodeEnum::AlterRoleSetStmt(s)) => Some(("ALTER ROLE", s.setstmt.as_ref().map(|v| v.name.clone()))),
+            _ => None,
+        };
+        if let Some((verb, name)) = what {
+            let name = name.filter(|n| !n.is_empty()).unwrap_or_else(|| "ALL".into());
+            return Err(OpsError::Usage(format!(
+                "{verb} … SET/RESET {name}: a CI migration can't change database- or role-wide settings; they stay as {} set them",
+                k2_core::brand::PRODUCT_NAME
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The database's and its roles' stored settings (`pg_db_role_setting`:
+/// this database's rows and every role-wide one), as one md5. Hex only, so
+/// it reads the same under any setting.
+const SETTINGS_MD5_SQL: &str = "SELECT md5(coalesce(string_agg(s.setdatabase::text || '/' || s.setrole::text || '=' || array_to_string(s.setconfig, chr(31)), chr(30) \
+     ORDER BY s.setdatabase, s.setrole), '')) FROM pg_catalog.pg_db_role_setting s \
+     WHERE s.setdatabase = 0 OR s.setdatabase = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())";
+
+/// The last statement of a CI migration's transaction: the stored settings
+/// are what they were before it began ([`SETTINGS_MD5_SQL`]), else the
+/// whole migration rolls back.
+pub(crate) fn settings_unchanged_sql(md5_before: &str) -> String {
+    debug_assert!(md5_before.bytes().all(|b| b.is_ascii_hexdigit()));
+    format!(
+        "DO $k2_settings$ BEGIN IF ({SETTINGS_MD5_SQL}) IS DISTINCT FROM '{md5_before}' THEN \
+         RAISE EXCEPTION 'a CI migration can''t change database- or role-wide settings (ALTER DATABASE/ROLE … SET)'; END IF; END $k2_settings$;"
+    )
+}
+
+/// Every CI migration connection reads SQL text the one way K2's own
+/// quoting and the migration's parse assume.
+const MIGRATE_OPTIONS: &str = "-c standard_conforming_strings=on -c backslash_quote=safe_encoding";
+
 /// The whole script as `user` on `db`, in one transaction, sent to
 /// Postgres as one simple query (tokio-postgres's `batch_execute`; the
 /// server runs a multi-statement query as one implicit transaction): any
@@ -219,6 +273,11 @@ pub(crate) fn migration_body(sql: &str) -> Result<String, OpsError> {
 /// elsewhere, `\o`, `\w` and `\copy` write files, `\i` reads them), and
 /// this text comes from an App's CI. Postgres itself has no such commands:
 /// a backslash there is a syntax error.
+///
+/// The connection pins how SQL text is read ([`MIGRATE_OPTIONS`]: a
+/// startup option, which no stored setting overrides), and the script's
+/// last statement checks the stored settings didn't move
+/// ([`settings_unchanged_sql`]).
 fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<(), OpsError> {
     let port = cluster_of(db)?.port;
     std::thread::scope(|s| {
@@ -231,11 +290,20 @@ fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<
                     .user(user)
                     .password(password)
                     .dbname(db)
+                    .options(MIGRATE_OPTIONS)
                     .application_name(&format!("{} migrate", k2_core::brand::CLI_NAME))
                     .connect_timeout(std::time::Duration::from_secs(10));
                 let (client, conn) = cfg.connect(tokio_postgres::NoTls).await.map_err(|e| pg_engine(&e))?;
                 let driver = tokio::spawn(conn);
-                let ran = client.batch_execute(script).await.map_err(|e| pg_engine(&e));
+                let ran = async {
+                    let before: String = client.query_one(SETTINGS_MD5_SQL, &[]).await.map_err(|e| pg_engine(&e))?.get(0);
+                    if before.len() != 32 || !before.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(OpsError::Engine(format!("the database's settings didn't read as an md5: {before:?}")));
+                    }
+                    let full = format!("{script}\n{}", settings_unchanged_sql(&before));
+                    client.batch_execute(&full).await.map_err(|e| pg_engine(&e))
+                }
+                .await;
                 drop(client);
                 let _ = driver.await;
                 ran
@@ -297,6 +365,7 @@ pub(crate) fn migrate_sql(ops: &dyn SystemOps, secrets: &dyn SecretStore, row: &
     }
     let body = migration_body(sql)?;
     refuse_user_migration_sql(&body)?;
+    refuse_setting_changes(&parse_migration(&body)?)?;
     let (user, pw) = migrator_creds(secrets, row)?;
     ensure_migrations_table(ops, &row.name, &user, &pw)?;
     let k2_version = format!("{version}_{name}");

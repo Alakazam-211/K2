@@ -92,8 +92,10 @@ RELEASE GATE (migrations from the App's CI)
     {"version": "20240101120000", "name": "create_profiles", "sql": "…"}
   or from a workspace: k2 db migrate --sql - --version V --name N --db D.
   It runs as the database's migrator in one transaction through the
-  migration gate (no CREATE ROLE, no FORCE ROW LEVEL SECURITY; an outer
-  BEGIN/COMMIT is taken off, other transaction control is refused), and
+  migration gate (no CREATE ROLE, no FORCE ROW LEVEL SECURITY, no ALTER
+  DATABASE/ROLE … SET: database- and role-wide settings stay as K2 set
+  them; an outer BEGIN/COMMIT is taken off, other transaction control is
+  refused), and
   lands in _k2_migrations as V_N and in Supabase's ledger as V. The same
   SQL again is a no-op; other SQL under V_N is checksum_mismatch (409); a
   failure answers Postgres's own error and changes nothing. The key's

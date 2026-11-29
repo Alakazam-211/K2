@@ -410,3 +410,41 @@ fn the_ci_script_records_both_ledgers_strictly_after_the_migration() {
     let s = crate::sql::ops::migrate_sql_script("select 1;", "1_x", "c", None);
     assert!(!s.contains("supabase_migrations"), "no ledger, no row: {s}");
 }
+
+/// A CI migration never changes database- or role-wide settings: found by
+/// statement type (pg_query), any setting, SET or RESET, ROLE or USER;
+/// text that only mentions one, a session SET and other ALTERs pass.
+#[test]
+fn a_ci_migration_never_changes_database_or_role_settings() {
+    use crate::sql::ops::{parse_migration as parse, refuse_setting_changes as refuse};
+    for bad in [
+        "ALTER DATABASE ws_x SET standard_conforming_strings = off;",
+        "create table a (x int);\nalter database \"ws_x\" set backslash_quote to on;",
+        "ALTER DATABASE ws_x SET search_path FROM CURRENT;",
+        "ALTER DATABASE ws_x RESET ALL;",
+        "ALTER ROLE ws_x_migrator SET standard_conforming_strings TO off;",
+        "ALTER ROLE CURRENT_USER IN DATABASE ws_x SET search_path = elsewhere;",
+        "ALTER USER ws_x_migrator SET role = anon;",
+        "alter role all set statement_timeout = 0;",
+        "/* x */ ALTER\n\tDATABASE\nws_x SET standard_conforming_strings = off",
+    ] {
+        let e = refuse(&parse(bad).unwrap()).unwrap_err();
+        assert_eq!(e.code(), "usage", "{bad}");
+        assert!(e.hint().contains("can't change database- or role-wide settings"), "{bad}: {}", e.hint());
+    }
+    let e = refuse(&parse("ALTER DATABASE d SET standard_conforming_strings = off").unwrap()).unwrap_err();
+    assert!(e.hint().contains("standard_conforming_strings"), "the setting is named: {}", e.hint());
+    for ok in [
+        "SELECT 'ALTER DATABASE d SET standard_conforming_strings = off';",
+        "-- ALTER ROLE x SET y = z\nCREATE TABLE t (i int);",
+        "SET search_path = public; CREATE TABLE t (i int);",
+        "ALTER TABLE t ALTER COLUMN i SET DEFAULT 1;",
+        "ALTER DATABASE d RENAME TO e;",
+    ] {
+        assert!(refuse(&parse(ok).unwrap()).is_ok(), "{ok}");
+    }
+    assert_eq!(parse("CREATE TABLE (").unwrap_err().code(), "usage", "a migration that doesn't parse is refused");
+    let check = crate::sql::ops::settings_unchanged_sql("0123456789abcdef0123456789abcdef");
+    assert!(check.contains("pg_db_role_setting") && check.contains("IS DISTINCT FROM '0123456789abcdef0123456789abcdef'"), "{check}");
+    assert_eq!(parse(&check).unwrap().protobuf.stmts.len(), 1, "the check is one statement: {check}");
+}

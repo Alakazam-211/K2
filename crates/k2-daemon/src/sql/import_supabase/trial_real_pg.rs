@@ -799,6 +799,51 @@ async fn real_pg_reference_app_trial_end_to_end() {
     c.check("T5: and runs nothing on the server", !marker.exists() && !std::path::Path::new(&format!("{}.out", marker.display())).exists(), marker.display().to_string());
     let left = b.su(DST_PORT, DB, "SELECT to_regclass('public.meta_t') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120300%');");
     c.check("T5: and changes nothing", left == "t", &left);
+    // Database- and role-wide settings stay as K2 set them: ALTER
+    // DATABASE/ROLE … SET is refused by statement type (400, nothing runs),
+    // and the same change made through DO … EXECUTE or a function rolls
+    // the whole migration back.
+    let settings = || {
+        b.su(
+            DST_PORT,
+            DB,
+            "SELECT coalesce(string_agg(s.setdatabase::text || '/' || s.setrole::text || '=' || array_to_string(s.setconfig, ','), ';' ORDER BY s.setdatabase, s.setrole), '') \
+             FROM pg_db_role_setting s WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()));",
+        )
+    };
+    let before = settings();
+    for (v, n, sql) in [
+        ("20261124120400", "scs_off", format!("ALTER DATABASE {DB} SET standard_conforming_strings = off;")),
+        ("20261124120401", "bq_on", "CREATE TABLE public.bq_t (x int);\nALTER ROLE CURRENT_USER SET backslash_quote = on;".to_string()),
+        ("20261124120402", "role_in_db", format!("ALTER ROLE {migrator} IN DATABASE {DB} SET standard_conforming_strings TO off;")),
+        ("20261124120403", "reset_all", format!("ALTER DATABASE {DB} RESET ALL;")),
+    ] {
+        let r = migrate(v, n, &sql);
+        c.check(&format!("T5: {n}: ALTER … SET is refused (400) through the migrate key"), r.status.starts_with("400") && r.body.contains("can't change database- or role-wide settings"), &r.body);
+    }
+    let dodge = migrate(
+        "20261124120404",
+        "via_execute",
+        "CREATE TABLE public.dodge_t (x int);\nDO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END $$;",
+    );
+    c.check("T5: the same change through DO … EXECUTE rolls the migration back", !dodge.status.starts_with("200") && dodge.body.contains("can't change database- or role-wide settings"), &dodge.body);
+    let via_fn = migrate(
+        "20261124120405",
+        "via_function",
+        "CREATE FUNCTION public.k2_trial_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(current_user) || ' SET backslash_quote = on'; END $f$;\nSELECT public.k2_trial_set();",
+    );
+    c.check("T5: and through a function", !via_fn.status.starts_with("200"), &via_fn.body);
+    let after = settings();
+    c.check("T5: the stored settings didn't move", after == before, format!("{before} -> {after}"));
+    let left = b.su(
+        DST_PORT,
+        DB,
+        "SELECT to_regclass('public.bq_t') IS NULL AND to_regclass('public.dodge_t') IS NULL AND to_regprocedure('public.k2_trial_set()') IS NULL \
+         AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '2026112412040%');",
+    );
+    c.check("T5: nothing of them was applied or recorded", left == "t", &left);
+    let scs = b.su(DST_PORT, DB, "SHOW standard_conforming_strings;");
+    c.check("T5: a new connection still reads standard_conforming_strings on", scs == "on", &scs);
     let other = migrate("20261124120000", "job_priority", "SELECT 1;");
     c.check("T5: other SQL under a recorded version is 409 checksum_mismatch", other.status.starts_with("409") && other.body.contains("checksum_mismatch"), &other.body);
     let (_, svc_key) = k2_core::api_keys::create_app_key("srv", &svc, r#"{"scopes":["service"]}"#).expect("server key");

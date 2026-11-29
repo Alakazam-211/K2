@@ -121,6 +121,11 @@ pub trait SystemOps: Send + Sync {
         stdin: Option<&[u8]>,
     ) -> Result<Vec<u8>, String>;
     fn sleep_ms(&self, ms: u64);
+    /// SQL as a role, sent to Postgres as one query
+    /// ([`super::ops::one_query`]); never psql.
+    fn run_sql(&self, c: &super::ops::one_query::RoleSql<'_>, sql: &str) -> Result<Vec<u8>, String> {
+        super::ops::one_query::run(c, sql)
+    }
     /// Does the root helper speak named clusters (protocol 15,
     /// `namespaces.pgnamed`)? `Err` = the `helper_needed: …` message.
     fn helper_pgnamed(&self) -> Result<(), String> {
@@ -1595,6 +1600,15 @@ impl SystemOps for FakeSystemOps {
             pg.sealed.insert(db.clone().unwrap_or_default());
         }
         pg.exec_sql(db.as_deref(), &sql)
+    }
+    /// The test double keeps the psql argv the role runs had, so the tests
+    /// that read the recorded calls read the same lines.
+    fn run_sql(&self, c: &super::ops::one_query::RoleSql<'_>, sql: &str) -> Result<Vec<u8>, String> {
+        self.record(format!("one-query {}@{}:{}", c.user, c.db, c.port));
+        let port = c.port.to_string();
+        let set_sql = c.set_role.map(|r| format!("SET ROLE {}", super::ops::pg_quote_ident(r)));
+        let (args, stdin) = super::ops::role_psql_args(&port, c.db, c.user, set_sql.as_deref(), sql);
+        self.run_cmd(c.psql, &args, &[("PGPASSWORD", c.password)], stdin)
     }
     fn run_cmd(
         &self,

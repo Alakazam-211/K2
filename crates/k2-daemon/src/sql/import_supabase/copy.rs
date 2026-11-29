@@ -96,6 +96,9 @@ pub fn decode_field(f: &str) -> Result<Option<String>, String> {
             other => out.push(other),
         }
     }
+    if out.contains(&0) {
+        return Err("a COPY field holds a NUL byte, which Postgres text can't hold".into());
+    }
     String::from_utf8(out).map(Some).map_err(|_| "a COPY field isn't UTF-8".into())
 }
 

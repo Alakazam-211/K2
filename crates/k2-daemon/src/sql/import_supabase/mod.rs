@@ -389,11 +389,16 @@ fn write(
     as_mig(&standin::storage_sql()).map_err(on("the storage schema"))?;
     // auth.users before anything refers to it (no trigger exists yet, so no
     // App code runs as the superuser writing these rows).
+    // Written as the migrator through one query (the dump's values never
+    // reach the superuser's psql), with INSERT granted for the length of it.
     if let Some(t) = &p.users {
+        let grant = |verb: &str| format!("{verb} INSERT ON auth.users {} {};", if verb == "GRANT" { "TO" } else { "FROM" }, ops::pg_quote_ident(mig));
+        ops::su_psql(ops, cl, db, &stop, Some(grant("GRANT").as_bytes())).map_err(on("auth.users rows"))?;
         for chunk in t.rows.chunks(CHUNK) {
             let sql = insert_sql("auth.users", t, chunk, standin::AUTH_USER_COLUMNS, &["is_anonymous"]);
-            ops::su_psql(ops, cl, db, &stop, Some(sql.as_bytes())).map_err(|e| ("auth.users rows", OpsError::Engine(first_error(e.hint()))))?;
+            as_mig(&sql).map_err(|e| ("auth.users rows", OpsError::Engine(first_error(e.hint()))))?;
         }
+        ops::su_psql(ops, cl, db, &stop, Some(grant("REVOKE").as_bytes())).map_err(on("auth.users rows"))?;
     }
     // The App's objects, as the migrator.
     let keep = tmp.write("keep.list", &p.plan.keep).map_err(on("the restore list"))?;

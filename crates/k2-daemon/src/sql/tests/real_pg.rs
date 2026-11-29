@@ -80,6 +80,11 @@ impl SystemOps for ClusterOps {
         let cmd = if cmd.ends_with("/psql") { self.psql.as_str() } else { cmd };
         RealSystemOps.run_cmd(cmd, &mapped, &env, stdin)
     }
+    /// The role runs at this rig's port (the records name another).
+    fn run_sql(&self, c: &crate::sql::ops::one_query::RoleSql<'_>, sql: &str) -> Result<Vec<u8>, String> {
+        let here = crate::sql::ops::one_query::RoleSql { port: self.port.parse().expect("the rig's port"), ..*c };
+        crate::sql::ops::one_query::run(&here, sql)
+    }
     fn sleep_ms(&self, ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }

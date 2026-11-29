@@ -102,6 +102,8 @@ pub fn persist_db_access(project_path: &str, access: Option<&str>) -> Result<(),
 
 #[path = "ops_role_sql.rs"]
 mod role_sql;
+#[path = "one_query.rs"]
+pub mod one_query;
 pub(crate) use role_sql::{refuse_dangerous_role_sql, refuse_dangerous_role_sql_compat};
 use role_sql::revoke_grantee_privileges_sql;
 
@@ -172,6 +174,7 @@ pub(crate) fn su_psql(
     flags: &[&str],
     stdin: Option<&[u8]>,
 ) -> Result<String, OpsError> {
+    one_query::refuse_su_input(stdin).map_err(OpsError::Engine)?;
     if db == "postgres" {
         return cl.helper_psql(ops, db, flags, stdin).map_err(OpsError::Engine);
     }
@@ -212,7 +215,7 @@ pub(crate) fn pg_quote_ident(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 pub(crate) fn pg_quote_literal(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    one_query::quote_literal(s)
 }
 
 /// CREATE ROLE SQL — no SUPERUSER / CREATEDB / CREATEROLE / BYPASSRLS.
@@ -290,9 +293,7 @@ pub(crate) fn strip_sql_comments(sql: &str) -> String {
 pub(crate) fn refuse_user_migration_sql(sql: &str) -> Result<(), OpsError> {
     let stripped = strip_sql_comments(sql);
     let up = stripped.to_ascii_uppercase();
-    if let Some(s) = ["STANDARD_CONFORMING_STRINGS", "BACKSLASH_QUOTE"].into_iter().find(|s| up.contains(s)) {
-        return Err(OpsError::Usage(format!("migrations can't set {}: {PRODUCT_NAME} reads every value with standard strings on", s.to_ascii_lowercase())));
-    }
+    one_query::refuse_string_settings(&up).map_err(OpsError::Usage)?;
     if up.contains("FORCE ROW LEVEL") {
         return Err(OpsError::Usage(
             "FORCE RLS is not enabled in v1 — remove FORCE ROW LEVEL SECURITY from migrations"
@@ -569,7 +570,8 @@ pub(crate) fn seal_k2_internal_tables_sql(db_name: &str) -> String {
              END IF;\n\
            END LOOP;\n\
          END\n\
-         $k2seal$;",
+         $k2seal$;\n{runners}",
+        runners = one_query::revoke_string_runners_sql(),
         internal = k2_root_proto::k2_db::INTERNAL_TABLE_OK_SQL,
         mig_ident = pg_quote_ident(&migrator),
         mig_lit = pg_quote_literal(&migrator),
@@ -1645,7 +1647,8 @@ pub(crate) fn exec_as(
 /// too (stdin would be silently dropped). `-q` drops command tags (`SET`,
 /// `INSERT 0 1`) so stdout is only the statement's rows. `-tA` without
 /// `-F` uses `|`; force tab so `SELECT version, checksum` splits cleanly.
-fn role_psql_args<'a>(
+#[cfg(test)]
+pub(crate) fn role_psql_args<'a>(
     port: &'a str,
     db: &'a str,
     user: &'a str,
@@ -1688,15 +1691,10 @@ fn exec_as_role(
     sql: &str,
     set_role: Option<&str>,
 ) -> Result<String, OpsError> {
-    let set_sql = set_role
-        .filter(|role| *role != user)
-        .map(|role| format!("SET ROLE {}", pg_quote_ident(role)));
     let cl = cluster_of(db)?;
-    let port = cl.port_arg();
-    let (args, stdin) = role_psql_args(&port, db, user, set_sql.as_deref(), sql);
-    let out = ops
-        .run_cmd(&cl.client_bin(ops, "psql"), &args, &[("PGPASSWORD", password), ("PGOPTIONS", STANDARD_STRINGS)], stdin)
-        .map_err(OpsError::Engine)?;
+    let psql = cl.client_bin(ops, "psql");
+    let c = one_query::RoleSql { psql: &psql, port: cl.port, db, user, password, set_role: set_role.filter(|role| *role != user) };
+    let out = ops.run_sql(&c, sql).map_err(OpsError::Engine)?;
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
@@ -1888,7 +1886,8 @@ pub fn migrate_db(
             )));
         }
         refuse_user_migration_sql(&sql)?;
-        exec_as(ops, &row.name, &user, &pw, &sql)?;
+        one_query::refuse_in_migration(&path.strip_prefix(ws_path).unwrap_or(&path).display().to_string(), &sql).map_err(OpsError::Usage)?;
+        exec_as(ops, &row.name, &user, &pw, &sql).map_err(one_query::migration_hint)?;
         let insert = format!(
             "INSERT INTO _k2_migrations (version, checksum) VALUES ({ver}, {sum});",
             ver = pg_quote_literal(&version),
@@ -3910,6 +3909,8 @@ fn guest_psql_args(g: &GuestConn, rows_only: bool) -> Vec<String> {
         g.db.clone(),
         "-v".into(),
         "ON_ERROR_STOP=1".into(),
+        // No ~/.psqlrc.
+        "-X".into(),
     ];
     if rows_only {
         args.extend(["-q".into(), "-tA".into(), "-F".into(), "\t".into()]);
@@ -3942,6 +3943,10 @@ fn run_guest_psql(
     g: &GuestConn,
     args: &[String],
 ) -> Result<String, OpsError> {
+    // Each `-c` is parsed SQL; a psql meta-command never reaches psql.
+    if let Some((line, cmd)) = args.windows(2).filter(|w| w[0] == "-c").find_map(|w| one_query::meta_command_at(&w[1])) {
+        return Err(OpsError::Usage(format!("line {line}: {cmd} is a psql meta-command, not SQL")));
+    }
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = ops
         .run_cmd(

@@ -137,6 +137,11 @@ impl SystemOps for Server {
         }
         RealSystemOps.run_cmd(&format!("{}/{tool}", bin()), &mapped, &env, stdin)
     }
+    /// The role runs at this rig's port (the records name another).
+    fn run_sql(&self, c: &crate::sql::ops::one_query::RoleSql<'_>, sql: &str) -> Result<Vec<u8>, String> {
+        let here = crate::sql::ops::one_query::RoleSql { port: self.port, ..*c };
+        crate::sql::ops::one_query::run(&here, sql)
+    }
     fn sleep_ms(&self, ms: u64) {
         std::thread::sleep(Duration::from_millis(ms));
     }

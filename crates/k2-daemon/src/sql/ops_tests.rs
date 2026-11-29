@@ -31,7 +31,10 @@ fn seal_sql_puts_row_security_on_both_k2_tables_for_guest_principals() {
     assert!(sql.contains("OWNER TO \"ws_abc_migrator\""), "{sql}");
     assert!(sql.contains("IS NULL THEN\nCONTINUE"), "missing tables are skipped: {sql}");
     assert!(!sql.to_ascii_uppercase().contains("CREATE ROLE"), "{sql}");
-    assert!(!sql.to_ascii_uppercase().contains("REVOKE"), "agent keeps its grants: {sql}");
+    // The only REVOKE is EXECUTE on the string-running built-ins, from PUBLIC.
+    let rest = sql.replace(&one_query::revoke_string_runners_sql(), "");
+    assert!(sql.contains(&one_query::revoke_string_runners_sql()), "{sql}");
+    assert!(!rest.to_ascii_uppercase().contains("REVOKE"), "agent keeps its grants: {sql}");
 }
 
 #[test]

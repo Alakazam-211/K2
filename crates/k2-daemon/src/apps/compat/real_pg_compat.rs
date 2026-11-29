@@ -488,6 +488,16 @@ fn real_pg_compat_identity_and_policy_drill() {
     check("a removed user's row goes and the App's ON DELETE CASCADE fires", w.as_ref().is_ok_and(|w| w.deleted == 1) && left == vec!["0"], (format!("{w:?}"), &left), &mut fails);
     let w = crate::sql::routes::with_test_ops(srv, || super::users_sync::sync_database(&db));
     check("a second sync changes nothing", w.as_ref().is_ok_and(|w| !w.changed()), format!("{w:?}"), &mut fails);
+    // The database's own setting turns standard strings off: a
+    // quote-breaking value in a person's metadata reaches auth.users as
+    // written, and nothing else runs.
+    srv.su("postgres", &format!("ALTER DATABASE \"{db}\" SET standard_conforming_strings = off;"));
+    let tricky = "t\\'); CREATE TABLE public.extra_table (x int); --";
+    k2_core::skin::compat::set_metadata(&alice.id, None, Some(&json!({"note": tricky}))).expect("metadata");
+    let w = crate::sql::routes::with_test_ops(srv, || super::users_sync::sync_database(&db));
+    let got = srv.su(&db, &format!("SELECT raw_user_meta_data ->> 'note' FROM auth.users WHERE id = '{}'; SELECT to_regclass('public.extra_table') IS NULL;", alice.id));
+    check("standard strings off: compat writes a quote-breaking value as written", w.is_ok() && got == vec![tricky.to_string(), "t".to_string()], format!("{w:?} {got:?}"), &mut fails);
+    srv.su("postgres", &format!("ALTER DATABASE \"{db}\" RESET standard_conforming_strings;"));
     let again = call(srv, super::routes::ON, json!({ "app": APP, "db": db }));
     check("compat on again (the claims key written once more)", again.is_ok(), &again, &mut fails);
     let spied = srv.su(&db, "SELECT tbl || '|' || who || '|' || sup FROM public.trig_log GROUP BY 1 ORDER BY 1;");

@@ -177,6 +177,13 @@ fn copy_blocks_and_text_arrays_decode() {
     assert!(parse_text_array("{{1}}").is_err());
     assert_eq!(decode_field("a\\tb\\nc\\\\d\\101\\x42").unwrap().as_deref(), Some("a\tb\nc\\dAB"));
     assert_eq!(decode_field("\\N").unwrap(), None);
+    // An email with a quote decodes as written; one with a NUL (octal or
+    // hex) is refused: Postgres text can't hold one, and psql would read a
+    // line only up to it.
+    assert_eq!(decode_field("o'neil@example.com").unwrap().as_deref(), Some("o'neil@example.com"));
+    for f in ["a\\000'@example.com", "a\\x00'@example.com", "a\\0b"] {
+        assert!(decode_field(f).unwrap_err().contains("NUL"), "{f}");
+    }
     assert!(parse_copy("COPY auth.users (id) FROM stdin;\nx\n", "auth.users").is_err(), "a block that never ends");
     assert!(parse_copy("INSERT INTO auth.users VALUES (1);\n", "auth.users").unwrap_err().contains("--inserts"));
     assert_eq!(parse_copy("nothing here\n", "auth.users").unwrap(), None);

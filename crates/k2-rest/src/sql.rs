@@ -9,9 +9,15 @@ pub fn qi(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// `v` as a string literal.
+/// `v` as a string literal, as PostgreSQL's `quote_literal` writes it: a
+/// value with a backslash is an `E'…'` literal with the backslash doubled,
+/// so it reads the same whatever `standard_conforming_strings` says.
 pub fn lit(v: &str) -> String {
-    format!("'{}'", v.replace('\'', "''"))
+    if v.contains('\\') {
+        format!("E'{}'", v.replace('\\', "\\\\").replace('\'', "''"))
+    } else {
+        format!("'{}'", v.replace('\'', "''"))
+    }
 }
 
 /// A value from a request: no NUL.
@@ -50,7 +56,10 @@ mod tests {
     #[test]
     fn quoting_doubles_the_quote() {
         assert_eq!(qi("a\"b"), "\"a\"\"b\"");
-        assert_eq!(lit("it's \\ fine"), "'it''s \\ fine'");
+        assert_eq!(lit("it's fine"), "'it''s fine'");
+        // A backslash: quote_literal's E'…' form, the backslash doubled, so it
+        // reads the same whatever standard_conforming_strings says.
+        assert_eq!(lit("it's \\ fine"), "E'it''s \\\\ fine'");
         assert!(check_value("x\0y").is_err());
         assert!(is_type_name("text") && is_type_name("double precision") && is_type_name("int4[]"));
         assert!(!is_type_name("text; drop") && !is_type_name("1x") && !is_type_name(""));

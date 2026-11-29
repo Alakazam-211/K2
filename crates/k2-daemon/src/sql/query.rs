@@ -115,13 +115,15 @@ fn last_part_lower(name: &str) -> String {
 }
 
 /// `set_config` (any schema) and the principal setters/clearers: a guest
-/// must never move its own principal or actor.
+/// must never move its own principal or actor. Nor run SQL given as text
+/// (`query_to_xml('…')`, `ts_stat('…')`, dblink): the parse tree can't see
+/// into a string, and the lane's session belongs to the migrator.
 fn forbidden_fn(names: &Names) -> bool {
     names.functions.iter().any(|name| {
-        matches!(
-            last_part_lower(name).as_str(),
-            "set_config" | "set_principal" | "clear_principal"
-        )
+        let n = last_part_lower(name);
+        matches!(n.as_str(), "set_config" | "set_principal" | "clear_principal")
+            || super::ops::one_query::STRING_RUNNERS.contains(&n.as_str())
+            || n.starts_with("dblink")
     })
 }
 
@@ -171,7 +173,7 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
     }
     if forbidden_fn(&names) {
         return Err(OpsError::Usage(
-            "set_config and k2.set_principal are not allowed".into(),
+            "set_config, k2.set_principal and functions that run SQL text are not allowed".into(),
         ));
     }
     if touches_k2_internal(&names) {
@@ -260,7 +262,7 @@ pub fn quote_guest_param(v: &serde_json::Value) -> Result<String, OpsError> {
             }
             Ok(s)
         }
-        serde_json::Value::String(s) => Ok(format!("'{}'", s.replace('\'', "''"))),
+        serde_json::Value::String(s) => Ok(super::ops::pg_quote_literal(s)),
         _ => Err(OpsError::Usage(
             "params must be string, number, boolean, or null".into(),
         )),

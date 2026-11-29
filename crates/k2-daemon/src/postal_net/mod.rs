@@ -77,7 +77,8 @@ pub fn install(p: Arc<Plane>) {
     *NET.lock().unwrap_or_else(|p| p.into_inner()) = Some(p);
 }
 
-/// Tests: forget the plane, so the next [`net`] makes the daemon's.
+/// Tests: forget the plane, so the next [`net`] makes the daemon's (in a
+/// test, only for a plane on this machine: see [`Plane::daemon`]).
 #[cfg(test)]
 pub(crate) fn forget_for_test() {
     *NET.lock().unwrap_or_else(|p| p.into_inner()) = None;

@@ -195,6 +195,22 @@ pub fn connect_credential() -> Result<(String, String), CallError> {
     Ok((token, label))
 }
 
+/// Tests: the daemon's plane is made only for a stub on this machine
+/// (`K2_POSTAL_PLANE_URL` on a loopback address). A test that reaches the
+/// plane with none installed stops here, never with a client for the
+/// production host; it takes `postal_net::test_kit::PostalKit`.
+#[cfg(test)]
+fn test_plane_on_this_machine() {
+    let set = std::env::var("K2_POSTAL_PLANE_URL").ok();
+    let loopback = set.as_deref().and_then(|u| url::Url::parse(u.trim()).ok()).is_some_and(|u| match u.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        None => false,
+    });
+    assert!(loopback, "no Postal plane installed for this test (K2_POSTAL_PLANE_URL is {set:?}, not a loopback address)");
+}
+
 /// What a decide-token mint came back with. No `Debug`: the token never
 /// reaches a log line.
 pub enum Mint {
@@ -229,6 +245,8 @@ impl Plane {
     /// The daemon's: HTTPS to [`base_url`], the Connect credential from
     /// this server's K2 Connect settings.
     pub fn daemon() -> Result<Self, String> {
+        #[cfg(test)]
+        test_plane_on_this_machine();
         Ok(Self::new(Box::new(Https::new(base_url())?), Box::new(connect_credential)))
     }
 

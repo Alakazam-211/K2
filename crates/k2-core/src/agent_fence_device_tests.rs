@@ -64,7 +64,7 @@ fn name_of(fd: RawFd) -> String {
 fn send_fd(sock: RawFd, fd: RawFd) -> bool {
     // SAFETY: a one-byte message with one SCM_RIGHTS fd, built in local buffers.
     unsafe {
-        let mut byte = [b'x'];
+        let mut byte = *b"x";
         let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
         let mut cbuf = [0u8; 64];
         let mut msg: libc::msghdr = std::mem::zeroed();
@@ -273,7 +273,11 @@ fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u
             let v = text.lines().filter_map(|l| l.trim().strip_prefix("K2D ")).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect();
             return (v, text);
         }
-        assert!(t.elapsed() < Duration::from_secs(60), "{variant}: the session didn't finish; it said:\n{text}");
+        if t.elapsed() > Duration::from_secs(60) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{variant}: the session didn't finish; it said:\n{text}");
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
 }

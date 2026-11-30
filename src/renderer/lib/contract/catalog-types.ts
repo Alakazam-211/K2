@@ -218,6 +218,10 @@ export const CATALOG_ERROR_CODES = [
   'needs_editor',
   // 0.46.4: a retired verb (k2.sources.ask until 0.47.0).
   'retired',
+  // Card tiers (prd-permission-card-tiers-v1): a card answered from an older
+  // screen, and a card for one person answered by someone else.
+  'card_changed',
+  'action_card_person_only',
   // 0.46.4 (catalog v22): only a person answers a card.
   'card_person_only',
   // App user profile (0.46.5, catalog v25): a person's own edits and pictures.

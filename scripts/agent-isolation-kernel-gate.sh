@@ -25,6 +25,11 @@
 #                    up with --setup once); 0 skips it
 #   K2_ISO_BUILD_NODE  pin the build to one node (a warm cache); default:
 #                    a Linux x86 node K2 picks
+#   K2_ISO_RUN_ARGS  extra `k2 compute run` options for the build, split on
+#                    spaces (e.g. "--avoid <node> --avoid <node>" to keep a
+#                    build off nodes it must not use)
+#   K2_ISO_REUSE_JOB a finished build job of this gate at the same commit:
+#                    its artifacts are fetched instead of building again
 #   K2_BIN           the k2 CLI (default k2)
 set -euo pipefail
 sha="${1:?usage: $0 <commit>}"
@@ -66,13 +71,19 @@ echo "iso-art: built"'
 rust="$(K2_RUST_PIN_REPO="$repo" k2_rust_need "$sha")"
 place=(--any --os linux --arch x86_64)
 [ -n "${K2_ISO_BUILD_NODE:-}" ] && place=("$K2_ISO_BUILD_NODE")
+read -r -a run_extra <<< "${K2_ISO_RUN_ARGS:-}"
+if [ -n "${K2_ISO_REUSE_JOB:-}" ]; then
+    job="$K2_ISO_REUSE_JOB"
+    echo "isolation-kernel: reusing build job $job for ${sha:0:12}"
+else
 echo "isolation-kernel: building ${sha:0:12} on K2 Compute ($rust)"
-out="$("$k2" compute run "${place[@]}" --sha "$sha" --tier standard \
+out="$("$k2" compute run "${place[@]}" ${run_extra[@]+"${run_extra[@]}"} --sha "$sha" --tier standard \
     --needs "$rust,cmake@3" --mem 32G --stall-timeout off --artifact 'iso-art/*' --detach \
     -- bash -c "$build" 2>&1 </dev/null)" || { echo "$out" >&2; echo "isolation-kernel: FAIL: the build job was not accepted" >&2; exit 1; }
 job="$(printf '%s\n' "$out" | sed -n 's/.*k2 compute wait \([0-9a-f]*\).*/\1/p' | head -1)"
 [ -n "$job" ] || { echo "$out" >&2; echo "isolation-kernel: FAIL: no job id" >&2; exit 1; }
 "$k2" compute wait "$job" --max-wait 90m </dev/null || { echo "isolation-kernel: FAIL: build job $job failed (k2 compute logs $job)" >&2; exit 1; }
+fi
 "$k2" compute logs "$job" </dev/null | grep -q '^iso-art: built$' \
     || { echo "isolation-kernel: FAIL: build job $job did not finish (k2 compute logs $job)" >&2; exit 1; }
 "$k2" compute fetch "$job" --out "$work" --over-relay </dev/null >/dev/null

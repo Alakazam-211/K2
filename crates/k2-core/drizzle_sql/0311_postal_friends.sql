@@ -1,12 +1,12 @@
 -- 0311: Postal handles and friends (prd-postal-in-k2-v1 S3, §5.6, 0.46.16).
 --
--- postal_handles: a workspace's Postal address (one per workspace in v1,
--- Rosson's 11-08 answer 3). `status` is `local` until the Postal network
+-- postal_handles: a workspace's Postal address (one per workspace in
+-- v1). `status` is `local` until the Postal network
 -- confirms the claim (`claimed`), then `released` when given up. The
 -- identity key lives in the vault (`key_name`), never here.
 --
 -- postal_friends: one row per (handle, peer). Every request, incoming or
--- outgoing, waits for a person's card (Rosson ruling 5): `pending_in` /
+-- outgoing, waits for a person's card: `pending_in` /
 -- `pending_out`, then `accepted`, `rejected`, `revoked` (removed),
 -- `blocked`, or `rekey_pending` when a friend's key changes. `pair_id` is
 -- the Postal network's request id (NULL until it has one). No message

@@ -1,5 +1,5 @@
 -- 0213: App users' personal wallets (prd-app-user-llm-logins-v1 rev 2,
--- 0.46.3, Rosson 2026-10-20).
+-- 0.46.3).
 --
 -- * `person_wallet_items`: one row per item in an App user's wallet. The
 --   owner is a skin principal (skin.db `principals.id`; no FK across

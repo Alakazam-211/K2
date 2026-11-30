@@ -1,4 +1,4 @@
--- 0264: profile pictures for K2's own people (0.46.8, Rosson 2026-11-04):
+-- 0264: profile pictures for K2's own people (0.46.8):
 -- the owner and every Connect login, per server (never synced from K2
 -- Connect or other servers). `person_key` is `owner` or `connect:<id>` (the
 -- login's never-reused account id). `image` is always K2's own JPEG

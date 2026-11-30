@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS approval_agents (
   granted_at   INTEGER NOT NULL
 );
 --> statement-breakpoint
--- `approval_ask_rules`: who an agent may ask (Rosson's question 3). By
+-- `approval_ask_rules`: who an agent may ask. By
 -- default an agent may ask only the person it works for (the owner: the
 -- logins the owner linked). Anyone else allows it here, for themselves;
 -- anyone (the owner included) can block an agent from asking them.

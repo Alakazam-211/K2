@@ -1,4 +1,4 @@
--- 0181: agents run Gardens end to end (0.46.0, Rosson 2026-10-16).
+-- 0181: agents run Gardens end to end (0.46.0).
 --
 -- `projects.agents_can_manage_gardens` — the per-agent "Manage Gardens and
 -- data sources" switch (`gardens_manage`). Default 0 (off). With it on, the

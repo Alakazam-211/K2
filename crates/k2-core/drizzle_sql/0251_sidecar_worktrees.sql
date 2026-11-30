@@ -1,6 +1,6 @@
 -- 0251_sidecar_worktrees — Workbench W1, worktree sidecars
 -- (research-t3code-ui-as-garden-v1-vs-live §2 E1/E5/E6/E9, slices B1 + B3;
--- Rosson 2026-10-29: "build this as a garden experimentally first"; 0.46.7).
+-- "build this as a garden experimentally first"; 0.46.7).
 --
 -- Why: `k2 sidecar new --worktree` runs a sidecar in its own git worktree
 -- (`.worktrees/k2-<name>`, branch `k2/<name>`), and a person Lands its

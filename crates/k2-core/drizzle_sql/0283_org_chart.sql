@@ -1,5 +1,5 @@
--- 0283: the Org Chart (0.46.11, prd-org-chart-v1 + Rosson's answers of
--- 2026-11-10). Orgs of agents, the head of each, the solid lines between
+-- 0283: the Org Chart (0.46.11, prd-org-chart-v1).
+-- Orgs of agents, the head of each, the solid lines between
 -- cards, the canvas positions a person placed, each org's 5-line bulletin,
 -- who read the server bulletin on which day, the night runs, members'
 -- updates and heads' asks, and "connect me to that head" asks.
@@ -9,7 +9,7 @@
 -- for this (wiki Ops - Migration numbers); renumber only with K2 and edit the
 -- migration-order tests.
 --
--- Rosson 2026-11-10: no frozen daily edition (the bulletin is live and an
+-- No frozen daily edition (the bulletin is live and an
 -- agent reads it once per day), no role field (roles live in AGENTS.md), and
 -- the purpose is a short paragraph (at most 400 characters, checked in code).
 

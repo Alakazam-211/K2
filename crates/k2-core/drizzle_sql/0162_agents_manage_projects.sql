@@ -1,5 +1,5 @@
 -- 0162: K2 projects (`k2 project`) — the per-agent "Manage K2 projects"
--- switch (Rosson 2026-10-14, 0.45.6).
+-- switch (0.45.6).
 --
 -- `projects.agents_can_manage_projects` — DEFAULT 1 (on), so every
 -- workspace keeps today's behaviour: its agent may create, rename and

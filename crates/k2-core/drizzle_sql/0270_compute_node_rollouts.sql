@@ -4,7 +4,7 @@
 --
 -- compute_node_rollouts: one push of this server's k2-node build to every
 -- node it owns (never a tenant node). `state`: running | paused | stopped |
--- done. `batch_size` 0 = all at once (Rosson's Q3: push all at once, pause
+-- done. `batch_size` 0 = all at once (push all at once, pause
 -- on the first rollback). `trigger`: explicit (`k2 compute node update
 -- --all`) | auto (the controller updated itself and `compute.nodes.follow`
 -- is on). It survives the controller's own restarts.

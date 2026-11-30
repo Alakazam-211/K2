@@ -1,5 +1,5 @@
 -- 0168: the 0.46.0 App "grace" release (prd-k2-app-runtime-v1 vs-live 2
--- §6 S45, §8.2, S13; Rosson's cross-over plan 2026-10-14: 0.46.0 adds the
+-- §6 S45, §8.2, S13; the cross-over plan: 0.46.0 adds the
 -- new ways and removes nothing; 0.46.1 is the cut-over). 0166/0167 are
 -- Sew's; the integrator renumbers on slips (never below a shipped max).
 --

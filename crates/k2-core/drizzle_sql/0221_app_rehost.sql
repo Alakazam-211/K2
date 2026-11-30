@@ -21,7 +21,7 @@
 ALTER TABLE apps ADD COLUMN rehost_policy TEXT NOT NULL DEFAULT 'auto'
   CHECK (rehost_policy IN ('auto','handover','window','manual','off'));
 ALTER TABLE apps ADD COLUMN rehost_window TEXT;
--- Rosson 2026-10-24 (Q4 + Q16): when an update can't run two copies (no
+-- When an update can't run two copies (no
 -- room for both, extra ports, the process exception): `pause` = stop, then
 -- start, with a short pause (default); `defer` = skip it and the owner
 -- updates it (the owner card). The App panel's per-App toggle (S2).

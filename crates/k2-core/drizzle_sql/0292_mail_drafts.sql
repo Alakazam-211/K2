@@ -1,4 +1,4 @@
--- 0292: drafted replies K2 keeps track of (0.46.11, Rosson 2026-11-10: an
+-- 0292: drafted replies K2 keeps track of (0.46.11: an
 -- agent's draft reply shows at the top of its thread in the mail reader,
 -- plainly unsent, and the person edits, sends or discards it).
 --

@@ -1,4 +1,4 @@
--- 0319: give hiring back to the workspaces that had it (Rosson, 0.46.16).
+-- 0319: give hiring back to the workspaces that had it (0.46.16).
 --
 -- Before 0.46.12 nothing gated an agent's own `k2 agent hire`. 0299 made
 -- "Let this agent hire agents" (`projects.agents_can_hire_agents`) its own

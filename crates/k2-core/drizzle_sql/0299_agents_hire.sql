@@ -1,4 +1,4 @@
--- 0299: hiring and sidecars become two switches (Rosson, 0.46.12).
+-- 0299: hiring and sidecars become two switches (0.46.12).
 --
 -- Until now one switch, `projects.agents_can_manage_agents` (0132, "Allow
 -- hiring and managing agents"), was the agent's only door to its helper

@@ -1,6 +1,6 @@
 -- 0294: an App's database connections (prd-app-database-integrations-v1
--- §4.7, slice S2; 0.46.11, Rosson 2026-11-10: "make sure Apps can actually
--- use the DBs").
+-- §4.7, slice S2; 0.46.11: Apps must be able to
+-- use the DBs).
 --
 -- One row per App and secret name (`as_name`, DATABASE_URL by default) and
 -- environment: which box database `k2 app db connect` connected it to, the

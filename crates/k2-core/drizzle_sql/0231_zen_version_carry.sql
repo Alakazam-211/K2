@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS zen_version_carry (
   -- 'owner' | 'agent:<projects.id>' when a signature was carried.
   maker      TEXT,
   -- How the live manifest differs from the one saved with the signed
-  -- version (Rosson 2026-10-26: carry anyway, log each difference).
+  -- version (carry anyway, log each difference).
   differs    TEXT,
   -- Why a signature was NOT carried: K2 0.46.5 served before this carry
   -- ran (a failed first carry) and the manifest changed in between, or no

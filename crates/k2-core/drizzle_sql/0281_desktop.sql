@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS desktop_settings (
 -- (`connect_users` `id`, vs-live R18), never its name, so a removed and
 -- re-added name inherits nothing. `role_at_grant`: a role change (or the
 -- login's removal or disabling) ends the grant. No TTL: a grant lasts
--- until revoked (Rosson 2026-11-10).
+-- until revoked.
 CREATE TABLE IF NOT EXISTS desktop_grants (
   desktop_id    TEXT NOT NULL,
   user_id       TEXT NOT NULL,

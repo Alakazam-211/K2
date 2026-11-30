@@ -1,5 +1,5 @@
 -- 0201: several Postgres majors per server + `k2 db upgrade` per database
--- (prd-pg17-and-db-upgrade-v1 rev 2 §4, §12; 0.46.3, Rosson 2026-10-20).
+-- (prd-pg17-and-db-upgrade-v1 rev 2 §4, §12; 0.46.3).
 --
 -- `sql_clusters` — one row per Postgres cluster K2 knows, keyed on
 -- (major, name). Nothing derives a port from a major: every caller reads

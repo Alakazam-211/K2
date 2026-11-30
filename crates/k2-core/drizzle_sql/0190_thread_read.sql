@@ -1,4 +1,4 @@
--- thread-read-v1 (0.46.1, Rosson 2026-10-17, ticket 8d8d3d37): unread
+-- thread-read-v1 (0.46.1, ticket 8d8d3d37): unread
 -- counts for Threads and project chats, K2-native, shaped like Sew's
 -- read model (S14). Research: .k2/prds/research-unread-model-v1.md.
 --

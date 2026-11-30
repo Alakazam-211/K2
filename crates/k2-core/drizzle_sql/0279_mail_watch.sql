@@ -2,7 +2,7 @@
 -- prd-routines-reminders-and-agent-mail-v1 §4.6). An agent hears about mail
 -- on the inboxes someone chose, without blocking on `k2 mail wait`.
 --
--- Nothing wakes an agent until someone chooses (Rosson 11-09). A row exists
+-- Nothing wakes an agent until someone chooses. A row exists
 -- here only for an inbox a person or the agent picked; no row = off.
 --
 -- agent_mail_watch: one per agent. `vip_session_line` = also write the VIP

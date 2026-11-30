@@ -1,4 +1,4 @@
--- 0194: agents manage compute nodes (0.46.1, Rosson 2026-10-18).
+-- 0194: agents manage compute nodes (0.46.1).
 --
 -- `projects.agents_can_manage_compute` — the per-agent "Allow managing
 -- compute nodes" switch (`compute_manage`). Default 0 (off). With it on, a

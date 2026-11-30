@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS sew_server (
   updated_at             INTEGER NOT NULL
 );
 
--- "Manage Sew" (`chat_manage`): OFF by default (Rosson 2026-10-15). On
+-- "Manage Sew" (`chat_manage`): OFF by default. On
 -- lets this workspace's agent run `k2 hostchat` (the server on this box)
 -- and the community-management verbs. Written only by POST
 -- /cli/agent-access/set {toggle: "chat_manage"} (Owner/Admin) or the hire

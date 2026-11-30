@@ -38,7 +38,7 @@
 -- sew_chat_settings  Per-box chat policy. `approvals.by` = 'people'
 --     (default when absent) or 'people+agents'.
 --
--- sew_chat_behalf  On-behalf posts (Rosson 2026-10-27, ticket 411eda53):
+-- sew_chat_behalf  On-behalf posts (ticket 411eda53):
 --     an assistant agent's post is always the agent's own; when it speaks
 --     for a person (Sew stamps `on_behalf_of` on every post of an assistant
 --     member) it does NOT wait for that person. One row per such write

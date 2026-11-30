@@ -1,4 +1,4 @@
--- 0225: "Let this agent manage its Apps' users" (0.46.4, Rosson 2026-10-26).
+-- 0225: "Let this agent manage its Apps' users" (0.46.4).
 --
 -- `projects.agents_can_manage_app_users` — the per-agent switch
 -- `apps.manage-users` (toggle `app_users`). Default 0 (off). With it on,

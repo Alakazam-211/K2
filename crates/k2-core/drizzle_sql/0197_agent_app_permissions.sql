@@ -1,5 +1,5 @@
 -- 0197: per-agent App permissions (prd-agent-app-permissions-v1 rev 2,
--- slice A; 0.46.3, Rosson 2026-10-20).
+-- slice A; 0.46.3).
 --
 -- Two switches per agent workspace, nested:
 -- * switch 1 "Build and run Apps" keeps its column,

@@ -1,5 +1,5 @@
 -- 0260_mail_forward_destinations — several destinations per hosted mailbox,
--- and opt-out outside forwards (Rosson 2026-11-02; 0.46.8).
+-- and opt-out outside forwards (0.46.8).
 --
 -- One live row per (mailbox, destination), not one per mailbox. A row's
 -- state, stop link and pause stay its own. No existing row changes here:

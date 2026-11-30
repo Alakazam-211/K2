@@ -2,7 +2,7 @@
 -- vs-live M-A11; 0.46.6). Additive.
 --
 -- 1. The per-workspace agent switch "Allow mobile devices"
---    (`projects.agents_can_use_sim`, DEFAULT 0 = off; Rosson 2026-10-27).
+--    (`projects.agents_can_use_sim`, DEFAULT 0 = off).
 --    Written only by `POST /cli/agent-access/set {toggle: "sim"}` (Admin).
 -- 2. `sim_sessions`: one row per workspace device (one device per
 --    workspace in v1). The daemon owns the row; clients render it.

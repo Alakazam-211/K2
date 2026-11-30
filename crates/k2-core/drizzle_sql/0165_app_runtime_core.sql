@@ -8,8 +8,8 @@
 -- apps          one row per App (runtime + deploy truth). Keyed to its
 --               published_services row by `service_id` (AR5): that row
 --               stays the routing / URL / frame-policy / skin.db truth.
---               `memory_limit_bytes` NULL = no per-App limit (Rosson
---               2026-10-10: the user decides App memory; stage R owns the
+--               `memory_limit_bytes` NULL = no per-App limit (the
+--               user decides App memory; stage R owns the
 --               protected reserve). `front_port` = the daemon-owned stable
 --               loopback port the control-plane target points at (AR4).
 -- deployments   every event that moves (or tries to move) the live

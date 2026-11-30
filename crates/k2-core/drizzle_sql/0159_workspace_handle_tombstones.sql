@@ -1,4 +1,4 @@
--- Workspace handles are never reused (0.45.x, Rosson).
+-- Workspace handles are never reused (0.45.x).
 --
 -- A workspace handle is its address (`k2 msg <handle>`, `<handle>::host`
 -- on federated peers). Display names stay free to change and reuse; the
@@ -26,7 +26,7 @@
 -- Nothing is backfilled: workspaces deleted before this migration left no
 -- rows behind, so their names can't be recovered.
 --
--- There is no release command (Rosson: "for good").
+-- There is no release command ("for good").
 CREATE TABLE IF NOT EXISTS retired_workspace_handles (
     handle TEXT NOT NULL,
     former_workspace_id TEXT NOT NULL,

@@ -1,5 +1,5 @@
 -- 0218: permission cards (prd-agent-settings-cards-v1 rev 3.1; 0.46.3,
--- behind the "Permission cards" Beta switch, Rosson 2026-10-21).
+-- behind the "Permission cards" Beta switch).
 --
 -- Additive only. With the switches off (the default) nothing reads these.
 -- 0214–0216 are compute sharing, 0217 is held by the disk guard (Slice B,

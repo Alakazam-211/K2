@@ -1,5 +1,5 @@
 -- A phone's push registration ends with the login that made it (0.46.3,
--- K2 Companion ask, Rosson go 2026-10-19).
+-- K2 Companion ask).
 --
 -- `session_sid` = the K2 Connect login session that last registered the
 -- device: `cu_` + the first 32 hex of SHA-256(session token) — the same

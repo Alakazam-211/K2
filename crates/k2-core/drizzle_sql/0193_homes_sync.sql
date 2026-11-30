@@ -1,5 +1,5 @@
 -- 0193: Homes sync between a person's devices (homes-sync-v1, 0.46.1;
--- research-homes-sync-v1, Rosson's rulings on ticket 4f537560).
+-- research-homes-sync-v1).
 --
 -- One Homes set per PERSON on this server (the owner token and every login
 -- the owner linked are the person `owner`; any other login is its own

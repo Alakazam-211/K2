@@ -6,7 +6,7 @@
 -- reads or writes these tables and they stay empty: the G4 pass that first
 -- fills them runs only on an off→on flip of the switch.
 --
--- Rev 4 (Rosson 2026-10-22): no per-Garden sight limits, so rev 2's
+-- Rev 4: no per-Garden sight limits, so rev 2's
 -- `zen_garden_sight` and `zen_widget_legacy_reach` are not created.
 --
 -- * `zen_garden_access` — the list: which workspaces (agents) may edit a

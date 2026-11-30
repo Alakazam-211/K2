@@ -1,5 +1,5 @@
 -- 0262_mail_forward_volume — the owner's numbers for how much one mailbox may
--- forward (Rosson 2026-11-03; 0.46.8). NULL means the default.
+-- forward (0.46.8). NULL means the default.
 --
 -- `forward_copies_per_day`: copies per mailbox per trailing 24 hours, where K2
 -- pauses its outside forwards (K2's own pass, `mail::forward_outcomes`).

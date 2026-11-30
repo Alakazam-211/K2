@@ -92,17 +92,46 @@ fn write_atomic(path: &Path, body: &[u8]) -> std::io::Result<()> {
 // ─────────────────────────────────────────────────────────────────────
 
 /// Every real `daemon-latest.json` fetch: keep a verified block, drop a
-/// refused or missing one, and tell every socket when that changed.
+/// refused or missing one, and tell every socket when that changed. A
+/// verified block's `minReceiver` goes to the handover floor (raised, never
+/// lowered; handover v2.1 V5).
 pub fn record_from_manifest(raw: &Value) {
     let _g = lock();
-    if record_with(k2_release_keys::UPDATER_KEYS, raw, &record_path()) {
+    if record_with_floor(k2_release_keys::UPDATER_KEYS, raw, &record_path(), &mut accept_min_receiver) {
         let _ = crate::session_events::emit(SessionEvent::SuccessorChanged { person: None });
     }
 }
 
-/// [`record_from_manifest`] with explicit keys and file (tests). Returns
-/// true when what the file holds changed.
+/// The floor K2 holds K5's handover helper to: only the brand that serves
+/// the handover keeps one (`cfg(k2_bridge_serve)`).
+#[cfg(k2_bridge_serve)]
+fn accept_min_receiver(min_receiver: &str) -> Result<(), String> {
+    let floor = crate::k5_handover::floor::accept(min_receiver)?;
+    k2_core::log_debug!("[daemon/successor] the K5 handover floor is {floor} (the block names {min_receiver})");
+    Ok(())
+}
+
+#[cfg(not(k2_bridge_serve))]
+fn accept_min_receiver(_min_receiver: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// [`record_from_manifest`] with explicit keys and file (tests), and no
+/// floor. Returns true when what the file holds changed.
 pub fn record_with(keys: &[TrustedKey], raw: &Value, path: &Path) -> bool {
+    record_with_floor(keys, raw, path, &mut |_| Ok(()))
+}
+
+/// [`record_with`], handing a verified block's `minReceiver` to `floor`
+/// on every fetch (the same block again is a no-op there). Only a block
+/// that verified reaches it: a refused, tampered or edited one never does,
+/// and a floor that fails to store is logged and changes nothing else.
+pub fn record_with_floor(
+    keys: &[TrustedKey],
+    raw: &Value,
+    path: &Path,
+    floor: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> bool {
     let before = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     let after = match k2_release_keys::check_successor_with(keys, raw, k2_release_keys::SUCCESSOR_URL_ALLOW) {
         SuccessorCheck::Absent => None,
@@ -117,6 +146,11 @@ pub fn record_with(keys: &[TrustedKey], raw: &Value, path: &Path) -> bool {
                 s.version,
                 s.key_id
             );
+            if let Some(m) = s.min_receiver.as_deref() {
+                if let Err(e) = floor(m) {
+                    k2_core::log_debug!("[daemon/successor] the K5 handover floor didn't take minReceiver {m}: {e}");
+                }
+            }
             Some(json!({
                 "manifestVersion": raw.get("version").and_then(Value::as_str).unwrap_or_default(),
                 "block": raw.get("successor").cloned().unwrap_or(Value::Null),

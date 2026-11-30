@@ -11,9 +11,16 @@ The input file is the block without k2_signatures:
   {"name": "K5", "version": "0.47.0", "bundleId": "dev.k5.app",
    "whyUrl": "https://k5.dev/k2-to-k5",
    "notBefore": 1795000000,            (optional, unix seconds)
-   "minFrom": "0.46.16",               (optional)
+   "minFrom": "0.46.20",               (required: at least the bridge)
+   "minReceiver": "0.47.0",            (optional: the lowest K5 handover
+                                        helper this K2 serves, SemVer)
    "platforms": {"darwin-aarch64": {"url": "https://github.com/Alakazam-211/...",
                                     "signature": "<base64 of the U2 minisig of that file>"}}}
+
+minFrom is required and at least the bridge (brand/k2-bridge-version.txt,
+0.46.20): no K2 below it can hand over (handover v2 4.1). minReceiver, when
+present, raises the floor a K2 daemon keeps for K5's handover helper; a
+daemon never lowers it.
 
 The platforms' signatures come from the new app's own release (the same
 scheme as an app update: file:<the URL's file name>, version:<its version>).
@@ -42,6 +49,29 @@ import sys
 SUCCESSOR_URL_ALLOW = ("github.com/Alakazam-211/", "k2.dev", "k5.dev")
 MAX_NAME, MAX_URL, MAX_SIG, MAX_PLATFORMS, MAX_BLOCK = 64, 2048, 4096, 16, 32 * 1024
 VERSION_RE = re.compile(r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$")
+# SemVer 2.0 as crates/k2-release-keys (is_semver) and k2-client's
+# k5_bridge::version read it: no leading zeros, optional -pre and +build.
+_NUM = r"(?:0|[1-9][0-9]{0,8})"
+_PRE = r"(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+SEMVER_RE = re.compile(r"^%s\.%s\.%s(?:-%s(?:\.%s)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$" % (_NUM, _NUM, _NUM, _PRE, _PRE))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def bridge_version():
+    """brand/k2-bridge-version.txt: the one x.y.z line."""
+    path = os.path.join(ROOT, "brand", "k2-bridge-version.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
+    except OSError as e:
+        raise Refused("can't read %s: %s" % (path, e))
+    if len(lines) != 1 or not VERSION_RE.match(lines[0]):
+        raise Refused("%s must hold one x.y.z line" % path)
+    return lines[0]
+
+
+def vtuple(v):
+    return tuple(int(x) for x in v.split("."))
 
 
 class Refused(Exception):
@@ -121,8 +151,15 @@ def check_block(block):
         raise Refused("successor bundleId %r is not a reverse-DNS id" % b)
     url_allowed(text(block, "whyUrl", MAX_URL, True))
     m = text(block, "minFrom", MAX_NAME, False)
-    if m is not None and not VERSION_RE.match(m):
+    if m is None:
+        raise Refused("successor has no minFrom (at least the bridge, %s)" % bridge_version())
+    if not VERSION_RE.match(m):
         raise Refused("successor minFrom %r is not x.y.z" % m)
+    if vtuple(m) < vtuple(bridge_version()):
+        raise Refused("successor minFrom %s is below the bridge %s: no K2 below it can hand over" % (m, bridge_version()))
+    r = block.get("minReceiver")
+    if r is not None and (not isinstance(r, str) or not SEMVER_RE.match(r)):
+        raise Refused("successor minReceiver %r is not a version (x.y.z, an optional -pre-release, an optional +build)" % (r,))
     nb = block.get("notBefore")
     if nb is not None and (isinstance(nb, bool) or not isinstance(nb, int) or nb < 0):
         raise Refused("successor notBefore is not unix seconds")

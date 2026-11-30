@@ -12,7 +12,8 @@
 //!   "bundleId": "dev.k5.app",
 //!   "whyUrl": "https://k5.dev/k2-to-k5",
 //!   "notBefore": 1795000000,
-//!   "minFrom": "0.46.16",
+//!   "minFrom": "0.46.20",
+//!   "minReceiver": "0.47.0",
 //!   "platforms": {
 //!     "darwin-aarch64": { "url": "https://github.com/Alakazam-211/K5/releases/download/v0.47.0/K5.dmg",
 //!                         "signature": "<base64 of the U2 minisig of that file>" }
@@ -21,10 +22,19 @@
 //! }
 //! ```
 //!
-//! `notBefore` (unix seconds, staged rollout) and `minFrom` (builds below it
-//! ignore the block) are optional. A target with no `platforms` entry has no
-//! successor on that OS yet. There is no free text for people and no
-//! "required" flag: the move is never forced.
+//! `notBefore` (unix seconds, staged rollout), `minFrom` and `minReceiver`
+//! are optional. A target with no `platforms` entry has no successor on that
+//! OS yet. There is no free text for people and no "required" flag: the move
+//! is never forced.
+//!
+//! - `minFrom` (`x.y.z`): builds below it ignore the block. The release
+//!   script writes the bridge, 0.46.20, the first K2 that can hand over
+//!   (`brand/k2-bridge-version.txt`; PRD handover v2 4.1).
+//! - `minReceiver` (a SemVer version, `0.47.2` or `0.47.0-rc.3`): the
+//!   lowest K5 handover helper `CFBundleVersion` this K2 serves. A daemon
+//!   that verified the block raises its stored floor to it and never lowers
+//!   it (`k2_client::k5_bridge::version::accept_min_receiver`), so a
+//!   replayed older block changes nothing.
 //!
 //! **Two signatures, both with the update keys ([`crate::UPDATER_KEYS`]).**
 //! - `platforms.<target>.signature` covers the new app's download, the same
@@ -106,6 +116,9 @@ pub struct Successor {
     pub not_before: Option<i64>,
     /// Builds below this version ignore the block.
     pub min_from: Option<String>,
+    /// The lowest K5 handover helper version this K2 serves (a SemVer
+    /// version; the daemon keeps the highest it has seen).
+    pub min_receiver: Option<String>,
     /// Per target (`darwin-aarch64`, `windows-x86_64`, `linux-x86_64`, …).
     pub platforms: BTreeMap<String, SuccessorPlatform>,
     /// Every signed field as published (known and unknown), without
@@ -273,6 +286,12 @@ pub fn verify_successor_block_with(
             return Err(format!("successor minFrom {m:?} is not x.y.z"));
         }
     }
+    let min_receiver = text_field(obj, "minReceiver", MAX_NAME, false)?;
+    if let Some(m) = &min_receiver {
+        if !is_semver(m) {
+            return Err(format!("successor minReceiver {m:?} is not a version (x.y.z, an optional -pre-release, an optional +build)"));
+        }
+    }
     let not_before = match obj.get("notBefore") {
         None | Some(Value::Null) => None,
         Some(Value::Number(n)) => Some(n.as_i64().filter(|t| *t >= 0).ok_or("successor notBefore is not unix seconds")?),
@@ -307,7 +326,18 @@ pub fn verify_successor_block_with(
     }
     let mut fields = obj.clone();
     fields.remove("k2_signatures");
-    Ok(Successor { name, version, bundle_id, why_url, not_before, min_from, platforms, fields, key_id: v.key_id })
+    Ok(Successor {
+        name,
+        version,
+        bundle_id,
+        why_url,
+        not_before,
+        min_from,
+        min_receiver,
+        platforms,
+        fields,
+        key_id: v.key_id,
+    })
 }
 
 fn text_field(o: &Map<String, Value>, name: &str, max: usize, required: bool) -> Result<Option<String>, String> {
@@ -353,6 +383,37 @@ pub fn verify_successor_download_with(
 fn is_plain_version(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A SemVer 2.0 version, as `k2_client::k5_bridge::version` parses it: no
+/// leading `v`, numbers without leading zeros, then an optional pre-release
+/// and optional build metadata of dot-separated `[0-9A-Za-z-]` parts (a
+/// numeric pre-release part has no leading zero either).
+fn is_semver(v: &str) -> bool {
+    fn number(s: &str) -> bool {
+        !s.is_empty() && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()) && !(s.len() > 1 && s.starts_with('0'))
+    }
+    fn ident(s: &str) -> bool {
+        !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }
+    let (rest, build) = match v.split_once('+') {
+        Some((r, b)) => (r, Some(b)),
+        None => (v, None),
+    };
+    if build.is_some_and(|b| !b.split('.').all(ident)) {
+        return false;
+    }
+    let (core, pre) = match rest.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (rest, None),
+    };
+    let nums: Vec<&str> = core.split('.').collect();
+    if nums.len() != 3 || !nums.iter().all(|n| number(n)) {
+        return false;
+    }
+    pre.is_none_or(|p| {
+        p.split('.').all(|part| ident(part) && (!part.bytes().all(|b| b.is_ascii_digit()) || number(part)))
+    })
 }
 
 /// The bytes a successor signature covers: the canonical JSON of the block

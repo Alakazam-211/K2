@@ -317,3 +317,89 @@ fn successor_routes_through_the_handler_on_a_temp_home() {
     assert!(known().is_none());
     assert_eq!(summary_json(), Value::Null);
 }
+
+#[cfg(k2_bridge_serve)]
+/// daemon-latest.json at `version` whose block names `min_receiver`,
+/// signed by `k` for that manifest version (what release.sh writes).
+fn manifest_min_receiver(k: &TestKey, version: &str, min_receiver: &str) -> Value {
+    let mut m = manifest_with(k, false, |b| {
+        b["minFrom"] = json!("0.46.20");
+        b["minReceiver"] = json!(min_receiver);
+    });
+    let mut block = m["successor"].clone();
+    let bytes = k2_release_keys::successor_canonical_bytes(&block).expect("canonical");
+    block["k2_signatures"] = json!({ k.id(): b64(&k.sign(&bytes, k2_release_keys::SUCCESSOR_ASSET, version)) });
+    m["successor"] = block;
+    m["version"] = json!(version);
+    m
+}
+
+/// T48 (handover v2.1 V5), through the daemon's own path: a verified
+/// block's minReceiver raises the floor; a replayed older signed block, a
+/// lower one, a tampered one and an edited kept file never lower it; the
+/// receiver compare follows SemVer (an RC is below its release).
+#[cfg(k2_bridge_serve)]
+#[test]
+fn successor_min_receiver_raises_the_handover_floor_and_nothing_lowers_it() {
+    use k2_core::k5_bridge::version::{accept_min_receiver, current_floor, meets_floor, MemFloor, Version};
+    let dir = TmpDir::new();
+    let path = dir.path().join("successor.json");
+    let k = test_key("floor");
+    let keys = [k.trusted()];
+    let store = MemFloor::default();
+    let mut floor = |m: &str| accept_min_receiver(&store, m).map(|_| ());
+    let v = |s: &str| Version::parse(s).expect("version");
+
+    // Nothing accepted yet: the built-in 0.47.0. A 0.46.99 or an RC of
+    // 0.47.0 helper is below it.
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.0"));
+    assert!(!meets_floor("0.46.99", &current_floor(&store).expect("floor")));
+    assert!(!meets_floor("0.47.0-rc.3", &current_floor(&store).expect("floor")));
+    assert!(meets_floor("0.47.0", &current_floor(&store).expect("floor")));
+
+    // A block naming a floor below the built-in one changes nothing.
+    let low = manifest_min_receiver(&k, "0.46.20", "0.46.99");
+    assert!(record_with_floor(&keys, &low, &path, &mut floor));
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.0"));
+
+    // The release's block raises it to 0.47.2.
+    let raised = manifest_min_receiver(&k, "0.46.21", "0.47.2");
+    assert!(record_with_floor(&keys, &raised, &path, &mut floor));
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.2"));
+    assert!(!meets_floor("0.47.1", &current_floor(&store).expect("floor")));
+    assert!(!meets_floor("0.47.2-rc.1", &current_floor(&store).expect("floor")));
+    assert!(meets_floor("0.47.2+build.9", &current_floor(&store).expect("floor")));
+
+    // The older signed manifest replayed (a valid block for its own
+    // version): kept as the latest record, the floor stays 0.47.2.
+    let replayed = manifest_min_receiver(&k, "0.46.20", "0.47.0");
+    assert!(record_with_floor(&keys, &replayed, &path, &mut floor));
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.2"), "a replayed block never lowers the floor");
+    assert!(record_with_floor(&keys, &low, &path, &mut floor));
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.2"));
+
+    // minReceiver lowered after signing: refused, never reaches the floor.
+    let mut tampered = manifest_min_receiver(&k, "0.46.22", "0.47.5");
+    tampered["successor"]["minReceiver"] = json!("0.47.0");
+    record_with_floor(&keys, &tampered, &path, &mut floor);
+    assert!(load_with(&keys, &path).is_none());
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.2"));
+    // And raised after signing: refused too (only a signed value counts).
+    let mut tampered = manifest_min_receiver(&k, "0.46.22", "0.47.0");
+    tampered["successor"]["minReceiver"] = json!("9.0.0");
+    record_with_floor(&keys, &tampered, &path, &mut floor);
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.2"));
+
+    // The kept file edited to a lower floor: the file never feeds the
+    // floor, and its edited block is refused on read.
+    assert!(record_with_floor(&keys, &raised, &path, &mut floor));
+    let mut kept: Value = serde_json::from_slice(&std::fs::read(&path).expect("kept")).expect("json");
+    kept["block"]["minReceiver"] = json!("0.47.0");
+    std::fs::write(&path, kept.to_string()).expect("edit");
+    assert!(load_with(&keys, &path).is_none());
+    assert_eq!(current_floor(&store).expect("floor"), v("0.47.2"));
+
+    // A stored floor that doesn't parse is an error, never "no floor".
+    *store.0.lock().expect("lock") = Some("not a version".into());
+    assert!(current_floor(&store).is_err());
+}

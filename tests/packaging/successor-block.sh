@@ -36,6 +36,19 @@ bad "pre-signed"        "{$base,\"whyUrl\":\"https://k5.dev/x\",$plat,\"k2_signa
 bad "no platforms"      "{$base,\"whyUrl\":\"https://k5.dev/x\"}"
 bad "bad version"       "{\"name\":\"K5\",\"version\":\"0.47\",\"bundleId\":\"dev.k5.app\",\"whyUrl\":\"https://k5.dev/x\",$plat}"
 bad "raw signature"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"platforms\":{\"darwin-aarch64\":{\"url\":\"https://k5.dev/K5.dmg\",\"signature\":\"not base64!\"}}}"
+# minFrom is required and at least the bridge; minReceiver is a version.
+good="{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",$plat}"
+printf '%s' "$good" > "$T/good.json"
+python3 -I "$PY" canonical "$T/good.json" > /dev/null || fail "a minimal block with minFrom 0.46.20 was refused"
+bad "no minFrom"        "{$base,\"whyUrl\":\"https://k5.dev/x\",$plat}"
+bad "minFrom below"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.19\",$plat}"
+bad "minReceiver v"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":\"v0.47.0\",$plat}"
+bad "minReceiver zero"  "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":\"0.47.0-01\",$plat}"
+bad "minReceiver int"   "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":47,$plat}"
+for ok in 0.47.0 0.47.0-rc.3 1.0.0-alpha.beta-1+build.7; do
+    printf '%s' "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":\"$ok\",$plat}" > "$T/ok.json"
+    python3 -I "$PY" canonical "$T/ok.json" > /dev/null || fail "minReceiver $ok was refused"
+done
 
 # 3. embed: the block goes in with k2_signatures, every other key stays.
 printf '{"version":"0.46.16","notes":"K2 v0.46.16","platforms":{"darwin-aarch64":{"url":"u","signature":"s","k2_signatures":{"AAAAAAAAAAAAAAAA":"x"}}}}' > "$T/latest.json"
@@ -68,6 +81,20 @@ for slot, path, why in (("u1", sys.argv[2], "U2 only"), ("u2", sys.argv[3], "not
         continue
     sys.exit("accepted: " + why)
 assert not k.successor_url_ok("https://box.k5.dev/x") and k.successor_url_ok("https://k5.dev/x")
+# A canonical block whose minReceiver isn't a version is refused too.
+import json, os, tempfile
+b = json.loads(open(sys.argv[2]).read())
+b["minReceiver"] = "v0.47.0"
+fd, bad = tempfile.mkstemp()
+os.write(fd, json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode())
+os.close(fd)
+try:
+    k.successor_evidence("u2", bad)
+    sys.exit("accepted: a minReceiver that isn't a version")
+except k.Refused:
+    pass
+finally:
+    os.remove(bad)
 PY
 grep -q '^assets.u2 = .* k2-successor.json$' "$ROOT/scripts/k2sign/policy" || fail "the signer policy can't sign k2-successor.json with U2"
 grep -q '^assets.u1 = .*k2-successor.json' "$ROOT/scripts/k2sign/policy" && fail "k2-successor.json must not be signable with U1"

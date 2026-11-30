@@ -4,7 +4,8 @@
   "version": "0.47.0",
   "bundleId": "dev.k5.app",
   "notBefore": 1795000000,
-  "minFrom": "0.46.16",
+  "minFrom": "0.46.20",
+  "minReceiver": "0.47.0-rc.3",
   "platforms": {
     "windows-x86_64": {"url": "https://github.com/Alakazam-211/K5/releases/download/v0.47.0/K5_0.47.0_x64-setup.exe", "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHBsYWNlaG9sZGVyCg=="},
     "darwin-aarch64": {"url": "https://github.com/Alakazam-211/K5/releases/download/v0.47.0/K5.dmg", "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHBsYWNlaG9sZGVyCg=="}

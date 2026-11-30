@@ -133,6 +133,13 @@ SUCCESSOR_ASSET = "k2-successor.json"
 # Keep equal to SUCCESSOR_URL_ALLOW in crates/k2-release-keys (a test reads
 # both): exact hosts, or host/path-prefix.
 SUCCESSOR_URL_ALLOW = ("github.com/Alakazam-211/", "k2.dev", "k5.dev")
+# minReceiver (the lowest K5 handover helper a K2 serves): SemVer 2.0, as
+# scripts/successor-block.py and crates/k2-release-keys read it.
+SUCCESSOR_SEMVER_RE = re.compile(
+    r"^(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})"
+    r"(?:-(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
 MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]+) os=([a-z]+) arch=([a-z0-9_]+);")
 TOKEN_RE = re.compile(r"^(github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})$")
 # owner/name, as GitHub API paths and attestation identities carry it.
@@ -1282,6 +1289,9 @@ def successor_evidence(slot, path):
             raise Refused("%s has no %s" % (SUCCESSOR_ASSET, k))
     if not VERSION_RE.match(b["version"].strip()):
         raise Refused("%s version %r is not x.y.z" % (SUCCESSOR_ASSET, b["version"]))
+    r = b.get("minReceiver")
+    if r is not None and (not isinstance(r, str) or not SUCCESSOR_SEMVER_RE.match(r)):
+        raise Refused("%s minReceiver %r is not a version" % (SUCCESSOR_ASSET, r))
     if not successor_url_ok(b["whyUrl"].strip()):
         raise Refused("%s whyUrl is not https on %s" % (SUCCESSOR_ASSET, ", ".join(SUCCESSOR_URL_ALLOW)))
     plats = b.get("platforms")

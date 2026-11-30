@@ -312,3 +312,39 @@ fn successor_this_target_uses_the_tauri_names() {
         assert!(t.starts_with("darwin-"), "{t}");
     }
 }
+
+/// `minReceiver` (handover v2.1 V5): signed like every key, a SemVer
+/// version (a pre-release allowed), absent = none; anything else refuses
+/// the whole block.
+#[test]
+fn successor_min_receiver_is_signed_and_must_be_a_version() {
+    let u2 = new_key();
+    let keys = [u2.trusted("primary")];
+    let s = verified(check_successor_with(&keys, &manifest("0.46.20", Some(signed(&u2, block(&u2), "0.46.20"))), SUCCESSOR_URL_ALLOW));
+    assert_eq!(s.min_receiver, None, "absent: no floor from the block");
+    for ok in ["0.47.0", "0.47.2", "0.47.0-rc.3", "1.0.0-alpha.beta-1+build.7", "10.20.30"] {
+        let mut b = block(&u2);
+        b["minReceiver"] = json!(ok);
+        b["minFrom"] = json!("0.46.20");
+        let s = verified(check_successor_with(&keys, &manifest("0.46.20", Some(signed(&u2, b, "0.46.20"))), SUCCESSOR_URL_ALLOW));
+        assert_eq!(s.min_receiver.as_deref(), Some(ok));
+        assert_eq!(s.min_from.as_deref(), Some("0.46.20"));
+        assert_eq!(s.offer("darwin-aarch64", "0.46.19", 0), SuccessorOffer::BelowMinFrom);
+        assert_eq!(s.offer("darwin-aarch64", "0.46.20", 0), SuccessorOffer::Offered);
+    }
+    for bad in ["v0.47.0", "0.47", "0.047.0", "0.47.0-", "0.47.0-rc..1", "0.47.0-01", "0.47.0+", "soon", "0.47.0-rc_1"] {
+        let mut b = block(&u2);
+        b["minReceiver"] = json!(bad);
+        let e = refused(check_successor_with(&keys, &manifest("0.46.20", Some(signed(&u2, b, "0.46.20"))), SUCCESSOR_URL_ALLOW));
+        assert!(e.contains("minReceiver"), "{bad:?}: {e}");
+    }
+    let mut b = block(&u2);
+    b["minReceiver"] = json!(47);
+    assert!(refused(check_successor_with(&keys, &manifest("0.46.20", Some(signed(&u2, b, "0.46.20"))), SUCCESSOR_URL_ALLOW)).contains("minReceiver"));
+    // Lowered after signing: a tampered block.
+    let mut b = block(&u2);
+    b["minReceiver"] = json!("0.47.2");
+    let mut t = signed(&u2, b, "0.46.20");
+    t["minReceiver"] = json!("0.47.0");
+    assert!(refused(check_successor_with(&keys, &manifest("0.46.20", Some(t)), SUCCESSOR_URL_ALLOW)).contains("successor signature"));
+}

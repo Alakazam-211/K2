@@ -10,6 +10,8 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const VALUE: &str = "sk_test_CACLI_CARRY_BYID_4c3b2a1f0e9d";
+const OWNER: &str = "carry-owner";
+const PASSWORD: &str = "carry by id owner password";
 
 struct KillOnDrop(std::process::Child);
 
@@ -75,6 +77,15 @@ async fn carry_import_goes_by_workspace_id_never_by_name() {
     let k2_dir = k2_core::paths::k2_home_in(&home);
     let shim_dir = home.join("agent-shim-empty");
     std::fs::create_dir_all(&shim_dir).expect("mkdir");
+    // The owner's Connect login (a person's channel), in this box's user
+    // store, written before the daemon starts (one test per binary, so HOME
+    // is ours to point). A carry export is a person's step with the vault
+    // confirm, so the export below goes through this login, as a person's
+    // does from the desktop or another computer.
+    std::env::set_var("HOME", &home);
+    k2_core::connect_users::add_user(OWNER, PASSWORD).expect("add owner login");
+    k2_core::connect_users::set_role(OWNER, k2_core::connect_users::Role::Owner).expect("owner role");
+    let login = k2_core::connect_users::create_session(OWNER);
     let _rt = k2_core::test_env::DaemonRuntime::new(&home);
     let _daemon = KillOnDrop(
         Command::new(env!("CARGO_BIN_EXE_k2-daemon"))
@@ -154,20 +165,34 @@ async fn carry_import_goes_by_workspace_id_never_by_name() {
     let rec = ok(&k2(&home, &home, &["vault", "recipient", "--json"]), "recipient");
     let rec: serde_json::Value = serde_json::from_str(&rec).expect("recipient json");
     let carry = home.join("carry.age");
-    ok(
-        &k2(
-            &home,
-            &home,
-            &[
-                "vault", "carry", "export",
-                "--recipient", rec["recipient"].as_str().expect("recipient"),
-                "--target", rec["vaultId"].as_str().expect("vaultId"),
-                "--workspace", &source_id,
-                "--out", carry.to_str().expect("path"),
-            ],
-        ),
-        "carry export",
-    );
+    let target = rec["vaultId"].as_str().expect("vaultId");
+    // The export, as a person: the carry-export confirm (the login's own
+    // password), bound to the target vault, then the export with it.
+    let conf = curl(&[
+        "-X", "POST", "-H", "Content-Type: application/json", "--data",
+        &serde_json::json!({ "action": "carry-export", "secretId": target, "method": "connect-password", "password": PASSWORD }).to_string(),
+        &format!("{base}/cli/vault/confirm/finish?token={login}"),
+    ]);
+    let conf: serde_json::Value = serde_json::from_str(&conf).unwrap_or_else(|_| panic!("confirm json: {conf}"));
+    let ctok = conf["token"].as_str().unwrap_or_else(|| panic!("a confirm token: {conf}")).to_string();
+    let exp = curl(&[
+        "-X", "POST", "-H", "Content-Type: application/json", "--data",
+        &serde_json::json!({
+            "targetRecipient": rec["recipient"], "targetVaultId": target, "ownBoxMove": false,
+            "workspaces": [source_id], "server": [], "confirmToken": ctok,
+        })
+        .to_string(),
+        &format!("{base}/cli/vault/carry/export?token={login}"),
+    ]);
+    assert!(!exp.contains(VALUE), "the export answer carries no value");
+    let exp: serde_json::Value = serde_json::from_str(&exp).unwrap_or_else(|_| panic!("export json: {exp}"));
+    assert_eq!(exp["ok"], true, "carry export: {exp}");
+    assert_eq!(exp["count"], 1, "one secret carried: {exp}");
+    {
+        use base64::Engine as _;
+        let raw = base64::engine::general_purpose::STANDARD.decode(exp["carryB64"].as_str().expect("carryB64")).expect("b64");
+        std::fs::write(&carry, raw).expect("write carry");
+    }
     let file = std::fs::read(&carry).expect("carry file");
     assert!(!String::from_utf8_lossy(&file).contains(VALUE), "the carry file is ciphertext");
 

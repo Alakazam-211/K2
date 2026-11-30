@@ -29,7 +29,8 @@
 #    says no_bash = false carry it, each its own way, and the check finds
 #    each: k5's gzip member and its BLAKE3, the root helper's raw deflate
 #    copy and its sha256, the daemon's plain text. XY_BASH_BITE=0 leaves
-#    this bite out (it says so).
+#    this bite out (it says so). None holds the switch to K5's words or a
+#    test-rig marker either (tests/packaging/bridge-release-strings.sh).
 # 3. What that binary prints for every help and study form
 #    (scripts/brand/collect-outputs.sh), read by the three output judges
 #    (scripts/brand/output-judges.py). Every form must print, less the rows
@@ -187,6 +188,9 @@ step "no xy program carries the shell CLI (cli.no_bash = true): every one in $LI
 # since it reads packed streams a piece at a time): a slow check fails
 # here, with its step named, well inside the job's 2 h.
 CHECK_NO_BASH_TIMES=1 timeout 10m python3 scripts/brand/check-no-bash.py --cli cli/k2 --bins "$LIST" "$XY_TARGET/debug"
+
+step "no xy program carries the switch to K5 or a test-rig marker (PRD bridge 18, T23): every one in $LIST"
+bash tests/packaging/bridge-release-strings.sh --brand xy $(for b in $SHIPPED; do printf '%s ' "$XY_TARGET/debug/$b"; done)
 
 step "what the xy binary prints"
 bash scripts/brand/collect-outputs.sh "$BIN" brand/xy "$W/corpus"

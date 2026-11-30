@@ -121,6 +121,8 @@ part_web() {
     step "CLI tests take their k2 from _cli_under_test.sh"; bash tests/cli/cli_under_test_gate.sh
     step "every urlopen in cli/src carries the hand-over headers"; bash tests/cli/k5_urlopen_gate.sh
     step "k2 study prints cli/text/study byte for byte"; bash tests/cli/study_text.sh
+    step "k2 study k5-move: the bridge's page, on, in every list"; bash tests/cli/k5_bridge_study.sh
+    step "the bridge's WHATS_NEW and study texts are the ruled ones"; bash tests/garden/bridge-texts.sh
     step "k2 help prints cli/text/help byte for byte"; bash tests/cli/help_text.sh
     step "the help k5 answers itself is a plain print in bash"; bash tests/cli/help_native.sh
     step "the CLI test helper picks the program";  bash tests/cli/cli_under_test_helper.sh

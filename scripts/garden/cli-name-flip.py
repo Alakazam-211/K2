@@ -92,6 +92,7 @@ COMMAND_PHRASES = (
     ("since ", " nouns are reserved", "the command's own nouns, which an App id may not take (app-move)"),
     ("Do not sudo ", " — that is not", "the program a person must not run under sudo (apps)"),
     ("(", ": Python 3, for a command", "the program that names what it needs (errors, exit 69; the page spells it k5, brand_text's PROGRAM_PHRASES)"),
+    ("(", " keeps working)", "the command that keeps answering beside k5 after the switch (the bridge's k5-move page)"),
 )
 EXTRA_VERBS = {"help", "version", "study", "update", "setup", "explain", "capabilities", "whoami", "cli", "command", "commands", "verb", "verbs"}
 

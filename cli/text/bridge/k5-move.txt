@@ -1,0 +1,43 @@
+k2 study k5-move — get ready for the move to K5
+
+WHAT IS CHANGING
+  K2 is becoming K5. When your person switches this computer to K5
+  (Download K5 in K2's app, then Touch ID or their password), K5 takes
+  over this computer's server:
+    ~/.k2              becomes  ~/.k5   (~/.k2 stays as a link for now)
+    k2 <verb>          also     k5 <verb>  (k2 keeps working)
+  Your workspace's .k2/ folder does not move in this switch.
+  Your agents keep running through it. Nothing on other servers changes.
+
+WHAT COMES OVER (your person's app, not you)
+  The app's server list and sign-ins, the {login} sign-in and the
+  vault key. You don't do anything for this. On a Mac only your person
+  can start it: K2 asks them to confirm with Touch ID or their password.
+
+WHAT HAPPENS BY ITSELF (nothing to do)
+  - Your skills and AGENTS.md are written again with the new names.
+  - Hooks installed in your harness (notify, statusline) keep working.
+  - Running terminal sessions keep running through the move.
+
+WHAT ONLY YOU CAN FIX: things you or your person wrote
+  K2 never edits your own files. Look in each of these for ~/.k2 or a
+  k2 command:
+  1. Cron and timers    crontab -l | grep -n 'k2'
+                        and your own launchd jobs or systemd user timers
+  2. Your scripts       grep -rnE '(~|\$HOME)/\.k2|/\.k2/|(^|[^a-z0-9_.-])k2 [a-z]' <your folders>
+  3. Git hooks          grep -rn 'k2' .git/hooks/
+  4. Services you run   unit files, pm2 or supervisor configs, Dockerfiles, compose files
+  5. Shell setup        aliases, functions and PATH lines in your shell profile
+  6. Your own notes     AGENT.md, WAKEUP.md and memory files that tell you to run k2
+  7. Apps you built     code that reads K2_* variables or imports @k2/...:
+                        these KEEP working. Do not change them for this move.
+
+HOW TO WRITE IT SO IT LASTS
+  - Commands: write k5 <verb>. It works now and after the move.
+  - The home folder: don't read files under ~/.k2 or ~/.k5 yourself. Ask
+    the CLI for what you need.
+
+WHEN YOU ARE DONE
+  Tell your person what you changed, and what you couldn't change
+  yourself (a cron job of another user, a service you can't restart). If
+  something needs their say, ask with k2 feedback ask and a brief.

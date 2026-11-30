@@ -49,6 +49,13 @@
 //! With a passport, `send-feedback`'s page is one line while an agent's
 //! server says agents may not report ([`crate::feedback_optin`], its
 //! switch [`crate::feedback_optin::FEEDBACK_HIDE_NATIVE`]).
+//!
+//! A build that serves the switch to K5 (brand k2, `cfg(k2_bridge_serve)`)
+//! names the bridge's page, `k5-move`, in the list, the usage and the list
+//! as JSON, as the shell does while `_k5_bridge_on` (`cli/src/k5-bridge.sh`,
+//! on in the bridge release). The page itself is the shell's
+//! (`cli/text/bridge/k5-move.txt`, not under `cli/text/study`), so the
+//! binary hands `study k5-move` to it. Any other brand names nothing.
 
 use crate::exit::Exit;
 use crate::offline::{Env, Prelude};
@@ -126,6 +133,74 @@ pub const CARDS_CATALOG_LINE: &str = concat!(
 
 /// The usage's last line while cards are on (`_study_usage_all`).
 pub const CARDS_USAGE_LINE: &str = "  permissions";
+
+/// The bridge's page (`_study_topic_ids_all` while `_k5_bridge_on`): its
+/// id, its title (`_study_title`), its line in the list (before the blank
+/// line above the list's `Usage:` line, `_study_catalog_all`'s second awk)
+/// and in the usage (after the cards line, `_study_usage_all`). Only in a
+/// build that serves the switch to K5.
+#[cfg(k2_bridge_serve)]
+pub const BRIDGE_TOPIC: &str = "k5-move";
+#[cfg(k2_bridge_serve)]
+pub const BRIDGE_TITLE: &str = "Getting ready for the move to K5";
+#[cfg(k2_bridge_serve)]
+pub const BRIDGE_CATALOG_LINE: &str =
+    "  k5-move             Get ready for the move to K5: what moves, what to check, what keeps working";
+#[cfg(k2_bridge_serve)]
+pub const BRIDGE_USAGE_LINE: &str = "  k5-move";
+
+/// `_study_usage_all`'s bridge line after `text` (the usage, with or
+/// without the cards line). Not a serving build: `text` as it is.
+#[cfg(k2_bridge_serve)]
+fn bridged_usage(text: Cow<'static, str>) -> Cow<'static, str> {
+    format!("{text}{BRIDGE_USAGE_LINE}\n").into()
+}
+#[cfg(not(k2_bridge_serve))]
+fn bridged_usage(text: Cow<'static, str>) -> Cow<'static, str> {
+    text
+}
+
+/// `_study_catalog_all`'s second awk: [`BRIDGE_CATALOG_LINE`] before the
+/// blank lines above the first line that starts `Usage: ` (none when the
+/// list has no such line). Not a serving build: `text` as it is.
+#[cfg(k2_bridge_serve)]
+fn bridged_catalog(text: Cow<'static, str>) -> Cow<'static, str> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let Some(usage) = lines.iter().position(|l| l.starts_with("Usage: ")) else {
+        return text;
+    };
+    let mut at = usage;
+    while at > 0 && lines[at - 1] == "\n" {
+        at -= 1;
+    }
+    let mut out = String::with_capacity(text.len() + BRIDGE_CATALOG_LINE.len() + 1);
+    for (i, line) in lines.iter().enumerate() {
+        if i == at {
+            out.push_str(BRIDGE_CATALOG_LINE);
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    out.into()
+}
+#[cfg(not(k2_bridge_serve))]
+fn bridged_catalog(text: Cow<'static, str>) -> Cow<'static, str> {
+    text
+}
+
+/// The list as JSON with the bridge's topic last (`_study_topic_ids_all`
+/// puts it after the cards-only one). Not a serving build: as it is.
+#[cfg(k2_bridge_serve)]
+fn bridged_json(json: String) -> String {
+    let body = json
+        .strip_suffix("]}\n")
+        .expect("catalog_json ends its topics list with ]} and a newline");
+    format!("{body},{{\"id\":\"{BRIDGE_TOPIC}\",\"title\":\"{BRIDGE_TITLE}\"}}]}}\n")
+}
+#[cfg(not(k2_bridge_serve))]
+fn bridged_json(json: String) -> String {
+    json
+}
 
 /// With a passport, `k2 study`, `k2 study list` and `k2 study --help` ask
 /// the daemon whether cards are on. True: the binary asks the same way
@@ -683,7 +758,7 @@ pub fn study_page(
     };
     // The list as JSON: its python3 must read the titles as here.
     if s == Study::CatalogJson {
-        if let Err(end) = json_check(env, &catalog_json(true)) {
+        if let Err(end) = json_check(env, &bridged_json(catalog_json(true))) {
             return end;
         }
     }
@@ -716,7 +791,7 @@ pub fn study_page(
         return Some(Page {
             text: format!(
                 "Error: unknown study topic '{CARDS_ONLY}'\n{}",
-                usage(false)?
+                bridged_usage(usage(false)?)
             )
             .into(),
             stderr: true,
@@ -726,17 +801,17 @@ pub fn study_page(
     }
     if let Study::Extra { word } = s {
         return Some(Page {
-            text: format!("Error: unexpected extra argument '{word}'\n{}", usage(on)?).into(),
+            text: format!("Error: unexpected extra argument '{word}'\n{}", bridged_usage(usage(on)?)).into(),
             stderr: true,
             exit: Exit::Usage,
             lead: None,
         });
     }
     let text: Cow<'static, str> = match s {
-        Study::Usage => usage(on)?,
+        Study::Usage => bridged_usage(usage(on)?),
         Study::Extra { .. } => unreachable!("printed above"),
-        Study::Catalog => catalog(on)?,
-        Study::CatalogJson => catalog_json(on).into(),
+        Study::Catalog => bridged_catalog(catalog(on)?),
+        Study::CatalogJson => bridged_json(catalog_json(on)).into(),
         Study::Page { json: false, .. } if hidden => off_page(),
         Study::Page { topic, json: false } => with_tiers(study_text(topic, on)?, topic, tiers)?,
         Study::Page { topic, json: true } => {
@@ -1322,6 +1397,55 @@ mod tests {
     /// [`STUDY_TITLES`] is `_STUDY_TOPIC_IDS` in its order, then
     /// `permissions`, each with `_study_title`'s line (the names the
     /// brand's: a `K2_BRAND_DIR=brand/xy` build says `xy` and `Globex Desk`).
+    /// The bridge's lines are the shell's (`cli/src/k5-bridge.sh` on,
+    /// `cli/src/study-index.sh`), and each form gets its one line in the
+    /// shell's place: the list before the blank line above `Usage:`, the
+    /// usage last, the JSON last.
+    #[cfg(k2_bridge_serve)]
+    #[test]
+    fn a_serving_build_names_the_bridge_page_as_the_shell_does() {
+        assert!(src("k5-bridge.sh").contains("\n_K5_BRIDGE_NOTICES_DEFAULT=1\n"), "the shell's page is on");
+        let index = src("study-index.sh");
+        for line in [
+            format!("        {BRIDGE_TOPIC}) echo \"{BRIDGE_TITLE}\" ;;\n"),
+            format!("        {BRIDGE_TOPIC}) _study_page_k5_move ;;\n"),
+            format!("    if _k5_bridge_on; then ids=\"$ids {BRIDGE_TOPIC}\"; fi\n"),
+            format!("    if _k5_bridge_on; then\n        echo \"{BRIDGE_USAGE_LINE}\"\n    fi\n"),
+            format!("                 /^Usage: / && !done {{ print \"{BRIDGE_CATALOG_LINE}\"; done = 1 }}\n"),
+        ] {
+            assert!(index.contains(&line), "no {line:?} in study-index.sh");
+        }
+        for on in [false, true] {
+            let base = catalog(on).unwrap();
+            let tail = "\nUsage: ";
+            let at = base.find(tail).expect("the list has its Usage: line after a blank line");
+            assert_eq!(&base[at - 1..at], "\n", "a blank line above Usage:");
+            let want = format!("{}{BRIDGE_CATALOG_LINE}\n{}", &base[..at], &base[at..]);
+            assert_eq!(bridged_catalog(base.clone()).as_ref(), want);
+            assert_eq!(want.matches(BRIDGE_TOPIC).count(), 1);
+            let u = usage(on).unwrap();
+            assert_eq!(bridged_usage(u.clone()).as_ref(), format!("{u}{BRIDGE_USAGE_LINE}\n"));
+            let j = bridged_json(catalog_json(on));
+            assert!(j.ends_with(&format!(",{{\"id\":\"{BRIDGE_TOPIC}\",\"title\":\"{BRIDGE_TITLE}\"}}]}}\n")), "{j}");
+        }
+        // The page is the shell's: no embedded study page, so `study k5-move`
+        // is not the binary's.
+        assert!(text::study(BRIDGE_TOPIC).is_none());
+        assert_eq!(study(&[BRIDGE_TOPIC]), None);
+        assert_eq!(study(&[BRIDGE_TOPIC, "--json"]), None);
+    }
+
+    /// Any other brand's build names no bridge page anywhere.
+    #[cfg(not(k2_bridge_serve))]
+    #[test]
+    fn a_build_that_does_not_serve_names_no_bridge_page() {
+        for on in [false, true] {
+            assert!(!bridged_catalog(catalog(on).unwrap()).contains("k5-move"));
+            assert!(!bridged_usage(usage(on).unwrap()).contains("k5-move"));
+            assert!(!bridged_json(catalog_json(on)).contains("k5-move"));
+        }
+    }
+
     #[test]
     fn the_study_titles_are_the_shell_s_in_the_brand_s_name() {
         let sh = src("study-index.sh");

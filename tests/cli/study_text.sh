@@ -18,6 +18,10 @@
 #    _catalog.txt and `k2 study --help` is _usage.txt. Every text file is
 #    a topic's page, one of those two, the cards-only page (CARDS_ONLY) or
 #    the card-tiers part of it (TIERS_ONLY).
+#    The bridge release's page (k5-move, cli/text/bridge, on by default:
+#    cli/src/k5-bridge.sh) adds one line to each: the list's before the
+#    blank line above Usage:, the usage's last (tests/cli/k5_bridge_study.sh
+#    checks the page and the lines).
 # 2. With --base REV: `git show REV:cli/k2` runs beside the CLI under test
 #    (CLI_UNDER_TEST). Every topic of either, each page as text and as
 #    JSON, the list, the list as JSON and the usage: same bytes, same exit.
@@ -59,9 +63,14 @@ while [ $# -gt 0 ]; do
 done
 
 # Pages still written in bash, and why.
-BASH_PAGES="app-api app-errors live"
+BASH_PAGES="app-api app-errors live k5-move"
 #   app-api, app-errors, live: contract-gen writes them into their part
 #   (fenced `# >>> generated` blocks), so they move with contract-gen.
+#   k5-move: the bridge release's page (cli/text/bridge/k5-move.txt), only
+#   in the shell, which carries it in brand k2 alone.
+# The bridge page's line in the list and in the usage.
+BRIDGE_LINE="  k5-move             Get ready for the move to K5: what moves, what to check, what keeps working"
+BRIDGE_USAGE="  k5-move"
 # A page only shown while permission cards are on. That needs a daemon, so
 # this test can't print it; tests/cli/permission_teach.sh does, on a stub.
 CARDS_ONLY="permissions"
@@ -148,11 +157,17 @@ for id in $BASH_PAGES; do
     grep -qx -- "$id" <<<"$ids" || bad "BASH_PAGES names $id, which is not a topic"
 done
 run "$NEW" "$SANDBOX/out/list" study
-cli_page "$TEXT/_catalog.txt" > "$SANDBOX/out/catalog.want"
-same "k2 study is cli/text/study/_catalog.txt" "$SANDBOX/out/list" "$SANDBOX/out/catalog.want"
+cli_page "$TEXT/_catalog.txt" | python3 -c '
+import sys
+text, line = sys.stdin.read(), sys.argv[1]
+at = text.index("\nUsage: ")
+assert text[at - 1] == "\n", "a blank line above Usage:"
+sys.stdout.write(text[:at] + line + "\n" + text[at:])
+' "$BRIDGE_LINE" > "$SANDBOX/out/catalog.want"
+same "k2 study is cli/text/study/_catalog.txt and the bridge line" "$SANDBOX/out/list" "$SANDBOX/out/catalog.want"
 run "$NEW" "$SANDBOX/out/usage" study --help
-cli_page "$TEXT/_usage.txt" > "$SANDBOX/out/usage.want"
-same "k2 study --help is cli/text/study/_usage.txt" "$SANDBOX/out/usage" "$SANDBOX/out/usage.want"
+{ cli_page "$TEXT/_usage.txt"; printf '%s\n' "$BRIDGE_USAGE"; } > "$SANDBOX/out/usage.want"
+same "k2 study --help is cli/text/study/_usage.txt and the bridge line" "$SANDBOX/out/usage" "$SANDBOX/out/usage.want"
 for f in "$TEXT"/*.txt; do
     name="$(basename "$f" .txt)"
     case "$seen" in *" $name "*) ;; *) bad "cli/text/study/$name.txt is not a page any topic prints" ;; esac

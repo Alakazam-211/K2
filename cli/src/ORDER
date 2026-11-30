@@ -111,6 +111,7 @@ explain.sh
 compliance.sh
 setup.sh
 send-feedback.sh
+k5-bridge.sh
 study-index.sh
 study-desktop-ci.sh
 study-docs-live.sh

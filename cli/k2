@@ -70033,6 +70033,77 @@ if nx:
     esac
 }
 
+# ── The move to K5: `k2 study k5-move` (the bridge release) ──────────
+# `k2 study k5-move` (cli/text/bridge/k5-move.txt) is a topic while the
+# bridge's page is on: the default below (on in the bridge release), or
+# K2_K5_BRIDGE_NOTICES=1 in the environment (the rigs, in a build that has
+# it off). On, it is in the list (after the last topic), the usage and the
+# JSON. Off, `k2 study` prints exactly what it printed before: the list,
+# the usage, the JSON and the unknown-topic error. The page is not under
+# cli/text/study, so the k5 binary doesn't answer it itself and falls
+# through to here; the k5 binary of a build that serves the handover
+# (brand k2, cfg(k2_bridge_serve)) prints the same list, usage and JSON
+# lines itself (crates/k5-cli/src/pages.rs, BRIDGE_*).
+#
+# Moved out of the page for the bridge (PRD bridge 20.3): what the page
+# said about a workspace's .k2/ becoming .k5/ (the agent files moving with
+# the folder, workspace paths that spell neither, and the .k2 link notice
+# with workspace unlink-k2). The workspace folder does not move in the
+# switch; those parts go on the 0.47.x page with the workspace move (L5).
+
+_K5_BRIDGE_NOTICES_DEFAULT=1
+
+_k5_bridge_on() {
+    [ "$_K5_BRIDGE_NOTICES_DEFAULT" = 1 ] || [ "${K2_K5_BRIDGE_NOTICES:-}" = 1 ]
+}
+
+_study_page_k5_move() {
+    cat <<'EOF'
+k2 study k5-move — get ready for the move to K5
+
+WHAT IS CHANGING
+  K2 is becoming K5. When your person switches this computer to K5
+  (Download K5 in K2's app, then Touch ID or their password), K5 takes
+  over this computer's server:
+    ~/.k2              becomes  ~/.k5   (~/.k2 stays as a link for now)
+    k2 <verb>          also     k5 <verb>  (k2 keeps working)
+  Your workspace's .k2/ folder does not move in this switch.
+  Your agents keep running through it. Nothing on other servers changes.
+
+WHAT COMES OVER (your person's app, not you)
+  The app's server list and sign-ins, the K2 Connect sign-in and the
+  vault key. You don't do anything for this. On a Mac only your person
+  can start it: K2 asks them to confirm with Touch ID or their password.
+
+WHAT HAPPENS BY ITSELF (nothing to do)
+  - Your skills and AGENTS.md are written again with the new names.
+  - Hooks installed in your harness (notify, statusline) keep working.
+  - Running terminal sessions keep running through the move.
+
+WHAT ONLY YOU CAN FIX: things you or your person wrote
+  K2 never edits your own files. Look in each of these for ~/.k2 or a
+  k2 command:
+  1. Cron and timers    crontab -l | grep -n 'k2'
+                        and your own launchd jobs or systemd user timers
+  2. Your scripts       grep -rnE '(~|\$HOME)/\.k2|/\.k2/|(^|[^a-z0-9_.-])k2 [a-z]' <your folders>
+  3. Git hooks          grep -rn 'k2' .git/hooks/
+  4. Services you run   unit files, pm2 or supervisor configs, Dockerfiles, compose files
+  5. Shell setup        aliases, functions and PATH lines in your shell profile
+  6. Your own notes     AGENT.md, WAKEUP.md and memory files that tell you to run k2
+  7. Apps you built     code that reads K2_* variables or imports @k2/...:
+                        these KEEP working. Do not change them for this move.
+
+HOW TO WRITE IT SO IT LASTS
+  - Commands: write k5 <verb>. It works now and after the move.
+  - The home folder: don't read files under ~/.k2 or ~/.k5 yourself. Ask
+    the CLI for what you need.
+
+WHEN YOU ARE DONE
+  Tell your person what you changed, and what you couldn't change
+  yourself (a cron job of another user, a service you can't restart). If
+  something needs their say, ask with k2 feedback ask and a brief.
+EOF
+}
 # ── `k2 study` — bounded teaching pages (daemon-optional) ────────────
 # Static in-CLI copy. Not --help. Not a crawl of .k2/wiki or .k2/prds.
 # Runtime cannot cat sibling markdown after install — pages live here.
@@ -70162,6 +70233,7 @@ _study_title() {
         permissions) echo "Permission cards: ask a person to allow what K2 refused you" ;;
         garden-access) echo "Garden access: who may edit a Garden" ;;
         garden-changes) echo "What changed for Gardens in 0.46.3" ;;
+        k5-move) echo "Getting ready for the move to K5" ;;
         *) echo "" ;;
     esac
 }
@@ -70181,6 +70253,7 @@ _study_is_topic() {
 _study_topic_ids_all() {
     local ids="$_STUDY_TOPIC_IDS"
     if _permission_cli_enabled; then ids="$ids permissions"; fi
+    if _k5_bridge_on; then ids="$ids k5-move"; fi
     printf '%s\n' "$ids"
 }
 
@@ -70193,12 +70266,26 @@ _study_usage_all() {
     if _permission_cli_enabled; then
         echo "  permissions"
     fi
+    if _k5_bridge_on; then
+        echo "  k5-move"
+    fi
 }
 
 _study_catalog_all() {
     _study_catalog | {
         if _permission_cli_enabled; then
             awk '{ print } /^  design   / { print "  permissions         Permission cards: ask a person to allow what K2 refused you" }'
+        else
+            cat
+        fi
+    } | {
+        # The bridge: the move's page after the last topic (before the blank
+        # lines above the first Usage: line), while it is on.
+        if _k5_bridge_on; then
+            awk '/^$/ { blank++; next }
+                 /^Usage: / && !done { print "  k5-move             Get ready for the move to K5: what moves, what to check, what keeps working"; done = 1 }
+                 { while (blank > 0) { print ""; blank-- } print }
+                 END { while (blank > 0) { print ""; blank-- } }'
         else
             cat
         fi
@@ -70397,6 +70484,7 @@ _study_page() {
         agent-hire) _study_page_agent_hire ;;
         design) _study_page_design ;;
         permissions) _study_page_permissions; _study_page_permissions_tiers ;;
+        k5-move) _study_page_k5_move ;;
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;
@@ -80303,7 +80391,8 @@ print(json.dumps({"topics": topics}, separators=(",", ":")))
 
     # What people call heartbeats, so a search lands on the right page.
     case "$topic" in routines|routine|reminders|reminder|cron) topic="heartbeats" ;; esac
-    if ! _study_is_topic "$topic" && ! { [ "$topic" = permissions ] && _permission_cli_enabled; }; then
+    if ! _study_is_topic "$topic" && ! { [ "$topic" = permissions ] && _permission_cli_enabled; } \
+        && ! { [ "$topic" = k5-move ] && _k5_bridge_on; }; then
         echo "Error: unknown study topic '$topic'" >&2
         _study_usage_all >&2
         exit 2

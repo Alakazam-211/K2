@@ -1,0 +1,13 @@
+WHAT IS CHANGING
+  K2 is becoming K5. When your person switches this computer to K5
+  (Download K5 in K2's app, then Touch ID or their password), K5 takes
+  over this computer's server:
+    ~/.k2              becomes  ~/.k5   (~/.k2 stays as a link for now)
+    k2 <verb>          also     k5 <verb>  (k2 keeps working)
+  Your workspace's .k2/ folder does not move in this switch.
+  Your agents keep running through it. Nothing on other servers changes.
+
+WHAT COMES OVER (your person's app, not you)
+  The app's server list and sign-ins, the K2 Connect sign-in and the
+  vault key. You don't do anything for this. On a Mac only your person
+  can start it: K2 asks them to confirm with Touch ID or their password.

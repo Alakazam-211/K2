@@ -106,6 +106,7 @@ _study_title() {
         permissions) echo "Permission cards: ask a person to allow what K2 refused you" ;;
         garden-access) echo "Garden access: who may edit a Garden" ;;
         garden-changes) echo "What changed for Gardens in 0.46.3" ;;
+        k5-move) echo "Getting ready for the move to K5" ;;
         *) echo "" ;;
     esac
 }
@@ -125,6 +126,7 @@ _study_is_topic() {
 _study_topic_ids_all() {
     local ids="$_STUDY_TOPIC_IDS"
     if _permission_cli_enabled; then ids="$ids permissions"; fi
+    if _k5_bridge_on; then ids="$ids k5-move"; fi
     printf '%s\n' "$ids"
 }
 
@@ -137,12 +139,26 @@ _study_usage_all() {
     if _permission_cli_enabled; then
         echo "  permissions"
     fi
+    if _k5_bridge_on; then
+        echo "  k5-move"
+    fi
 }
 
 _study_catalog_all() {
     _study_catalog | {
         if _permission_cli_enabled; then
             awk '{ print } /^  design   / { print "  permissions         Permission cards: ask a person to allow what K2 refused you" }'
+        else
+            cat
+        fi
+    } | {
+        # The bridge: the move's page after the last topic (before the blank
+        # lines above the first Usage: line), while it is on.
+        if _k5_bridge_on; then
+            awk '/^$/ { blank++; next }
+                 /^Usage: / && !done { print "  k5-move             Get ready for the move to K5: what moves, what to check, what keeps working"; done = 1 }
+                 { while (blank > 0) { print ""; blank-- } print }
+                 END { while (blank > 0) { print ""; blank-- } }'
         else
             cat
         fi
@@ -243,6 +259,7 @@ _study_page() {
         agent-hire) _study_page_agent_hire ;;
         design) _study_page_design ;;
         permissions) _study_page_permissions; _study_page_permissions_tiers ;;
+        k5-move) _study_page_k5_move ;;
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;

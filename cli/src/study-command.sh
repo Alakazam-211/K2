@@ -48,7 +48,8 @@ print(json.dumps({"topics": topics}, separators=(",", ":")))
 
     # What people call heartbeats, so a search lands on the right page.
     case "$topic" in routines|routine|reminders|reminder|cron) topic="heartbeats" ;; esac
-    if ! _study_is_topic "$topic" && ! { [ "$topic" = permissions ] && _permission_cli_enabled; }; then
+    if ! _study_is_topic "$topic" && ! { [ "$topic" = permissions ] && _permission_cli_enabled; } \
+        && ! { [ "$topic" = k5-move ] && _k5_bridge_on; }; then
         echo "Error: unknown study topic '$topic'" >&2
         _study_usage_all >&2
         exit 2

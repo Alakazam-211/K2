@@ -78,6 +78,7 @@ const COMMAND_PHRASES: &[(&str, &str)] = &[
     ("since ", " nouns are reserved"),
     ("Do not sudo ", " — that is not"),
     ("(", ": Python 3, for a command"),
+    ("(", " keeps working)"),
 ];
 
 /// Words that, with spaces after them, put the command after them (the

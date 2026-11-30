@@ -95,7 +95,7 @@ async function k2(home, args) {
 function parseStudySummaries(text) {
   const out = {}
   for (const line of text.split('\n')) {
-    const m = /^ {2}([a-z][a-z-]*) {2,}(\S.*)$/.exec(line)
+    const m = /^ {2}([a-z][a-z0-9-]*) {2,}(\S.*)$/.exec(line)
     if (m) out[m[1]] = m[2].trim()
   }
   return out

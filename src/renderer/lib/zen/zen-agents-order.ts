@@ -1,4 +1,4 @@
-// The person's order and pins in a Garden's Agents widget (0.46.4; Baden
+// The person's order and pins in a Garden's Agents widget (0.46.4; Bixby
 // via Appa 2026-10-22; prd-garden-column-collapse-and-agent-list-v1 §3, Q3).
 //
 // In any Agents widget the person can drag agents into their own order (or

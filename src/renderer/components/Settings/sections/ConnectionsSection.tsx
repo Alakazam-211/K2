@@ -1518,7 +1518,7 @@ function HostTile({
   // instead of looping forever.
   //
   // When `expectedVersion` is set (post-update path), success is VERSION-GATED
-  // via shouldResolveComeback (Baden rule): ready+old without sawDown keeps
+  // via shouldResolveComeback (Bixby rule): ready+old without sawDown keeps
   // watching; ready+expected → success; ready+wrong after sawDown → hard fail
   // ("update did not take"). Plain restart (no expected) still accepts any ready.
   const waitForHostReady = async (opts?: { expectedVersion?: string }): Promise<void> => {
@@ -1535,7 +1535,7 @@ function HostTile({
     const expected = opts?.expectedVersion
     const deadline = Date.now() + 4 * 60_000 // cap the total wait at ~4 minutes
     const intervalMs = 2500
-    // Baden: old daemon keeps answering ready until swap — track an outage.
+    // Bixby: old daemon keeps answering ready until swap — track an outage.
     let sawDown = false
     try {
       while (aliveRef.current && Date.now() < deadline) {

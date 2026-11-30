@@ -1,4 +1,4 @@
-// `k2.open(url)` (catalog `links.open`, cap `links:open`; 0.46.4, Baden's
+// `k2.open(url)` (catalog `links.open`, cap `links:open`; 0.46.4, Bixby's
 // Board via Appa 2026-10-23): a custom widget opens a link in the person's
 // browser.
 //

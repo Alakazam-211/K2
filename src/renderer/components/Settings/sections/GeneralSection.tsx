@@ -1808,7 +1808,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
     setWatching(false)
     // A fresh check supersedes any resolved comeback verdict — its result
     // is newer truth than a line computed during the restart window (the
-    // Baden screenshot: a stale "rolled back to v0.40.44" line sitting
+    // Bixby screenshot: a stale "rolled back to v0.40.44" line sitting
     // under a correct "is on v0.40.47" check result).
     setComeback(null)
     setJobNote(null)

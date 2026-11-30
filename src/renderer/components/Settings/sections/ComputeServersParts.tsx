@@ -632,7 +632,7 @@ function AddServerForm({
     <div className="space-y-1 border border-[var(--color-border)] p-2" data-testid="compute-add-server">
       <label className={`type-hint ${secondary} flex items-center gap-2`}>
         <span className="w-24">Address</span>
-        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={`https://baden${ZONE_SUFFIX}`} aria-label="New server address" className="flex-1" />
+        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={`https://bixby${ZONE_SUFFIX}`} aria-label="New server address" className="flex-1" />
       </label>
       <label className={`type-hint ${secondary} flex items-center gap-2`}>
         <span className="w-24">Code</span>

@@ -334,7 +334,7 @@ export function updateSlowComebackCopy(hostLabel: string): string {
 /**
  * Comeback watcher verdict for post-apply /boot-status polling.
  *   - keep-watching: not ready yet, or ready on the OLD version without ever
- *     seeing the host go down (pre-update daemon still answering — Baden bug)
+ *     seeing the host go down (pre-update daemon still answering — Bixby bug)
  *   - success: ready on the expected version (or ready after sawDown with no
  *     usable version pair to contradict)
  *   - wrong-version: ready after sawDown, but version ≠ expected — update
@@ -343,7 +343,7 @@ export function updateSlowComebackCopy(hostLabel: string): string {
 export type ComebackVerdict = 'keep-watching' | 'success' | 'wrong-version'
 
 /**
- * The comeback watcher's RESOLUTION RULE (pure, unit-tested — the Baden
+ * The comeback watcher's RESOLUTION RULE (pure, unit-tested — the Bixby
  * false-rollback bug): during an update the OLD daemon keeps answering
  * /boot-status `ready` right up until the process actually swaps
  * (bundled-app hosts especially — the Tauri updater downloads for a while

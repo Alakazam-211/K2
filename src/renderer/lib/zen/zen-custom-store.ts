@@ -10,7 +10,7 @@
 //   daemon's error envelope into the shared error list.
 // - `by`: the daemon answers `you`, `you via <widget>` or `agent:<handle>`;
 //   K2 names "you" with Settings' name for the person (`viewer.get`,
-//   BG9), so a Board labels your notes "Baden" and a rename shows
+//   BG9), so a Board labels your notes "Bixby" and a rename shows
 //   everywhere.
 // - Push: `k2.store.subscribe(prefix, cb)` arrives as a subscription on
 //   `store.changes`. Each subscription keeps its own cursor in this widget's

@@ -1642,7 +1642,7 @@ export function cardClosedAs(doc: OverlayDoc): CardClosedAs | null {
   return c.closedAs === 'dismissed' || c.closedAs === 'withdrawn' ? c.closedAs : null
 }
 
-/** "Dismissed by Baden: Shipped yesterday" / "Withdrawn by sales" for a
+/** "Dismissed by Bixby: Shipped yesterday" / "Withdrawn by sales" for a
  *  card's closed line. `who`: the answerer label ("You", a login), `agent`:
  *  the card's sender. */
 export function closedCardLine(closedAs: CardClosedAs, who: string | null, agent: string, reason?: string | null): string {

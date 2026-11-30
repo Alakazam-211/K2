@@ -62,7 +62,7 @@
 // Only Gardens read any of this; the app's Agents page doesn't change.
 //
 // 0.46.3 r10 list mode (prd-garden-column-collapse-and-agent-list-v1 A2,
-// Baden's Board): with `list-from = "<custom widget id>"` the widget shows
+// Bixby's Board): with `list-from = "<custom widget id>"` the widget shows
 // just the agents that custom widget lists with `k2.agents.show([...])`, in
 // its order: rows from the Garden's reach (this computer and the person's
 // Homes on up to 8 servers, remote agents included, each with its own
@@ -73,7 +73,7 @@
 // footer counts the agents off the list that need you ("2 others need
 // you"), so a list can never hide one. The Agents rail view ignores it.
 //
-// 0.46.4 (Baden via Appa 2026-10-22; the PRD's §3 and Q3): the person's own
+// 0.46.4 (Bixby via Appa 2026-10-22; the PRD's §3 and Q3): the person's own
 // order and pins, per Garden, on this computer (`zen-agents-order.ts`; the
 // daemon keeps them, agents can read them and never set them).
 //   - Drag a row (or a pin) to move it, or focus it and press Alt+Up /

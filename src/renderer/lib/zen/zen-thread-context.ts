@@ -1,7 +1,7 @@
 // prd-garden-column-collapse-and-agent-list-v1 §4 (0.46.3 r10, CA6–CA8,
 // CA14, CA16) — the Board context chip, renderer side.
 //
-// A custom widget (Baden's Board) calls `k2.conversation.setContext(text)`.
+// A custom widget (Bixby's Board) calls `k2.conversation.setContext(text)`.
 // The line is held here, in this window's memory, under the widget's view
 // key (`<garden>/<placement>`), and drawn as a visible, removable chip in the
 // message box of every Conversation that follows that widget: directly

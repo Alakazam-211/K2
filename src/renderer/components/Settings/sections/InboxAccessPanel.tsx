@@ -14,7 +14,7 @@
 // `{code, hint}` errors (403 not-primary, not_found) surface inline. This
 // panel NEVER shows credentials.
 //
-// EFFECTIVE SEND (Appa/Baden, macOS 0.45.4): a level of Send only works when
+// EFFECTIVE SEND (Appa/Bixby, macOS 0.45.4): a level of Send only works when
 // that workspace's agent-send gate allows it (`k2 mail sending`). The level
 // and the gate stay two controls — the gate is per WORKSPACE and covers
 // every inbox it uses (hosted and linked) plus hosted approval, so folding

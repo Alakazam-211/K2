@@ -85,7 +85,7 @@ export interface ChoiceCardProps {
    *  Settings → Gardens → Local Data."), shown under the chosen option. */
   resultMessage?: string | null
   /** Why the last pick didn't count, in the daemon's words ("only this
-   *  server's owner answers…", "Already answered: … by baden at …"):
+   *  server's owner answers…", "Already answered: … by bixby at …"):
    *  shown on the card, never only in the console. */
   error?: string | null
   /** Answer with `label`. Return a promise to have the pick shown at once

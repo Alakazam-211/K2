@@ -267,7 +267,7 @@ done < "$HERE/tests/garden/brand-lint-fields.tsv"
 brand tk q8 q8 "Initech Hub"
 set_field "$T/tk/brand.toml" install takeover true
 lint "$T/tk"
-want_tk="$(python3 -c 'import re,sys; print(re.search(r"const TAKEOVER_REFUSED: &str = \"([^\"]+)\";", open(sys.argv[1]).read()).group(1))' "$HERE/crates/k2-brand/src/brand_file.rs")"
+want_tk="$(python3 -c 'import re,sys; print(re.search(r"const TAKEOVER_REFUSED: &str = \"([^\"]+)\";", open(sys.argv[1]).read()).group(1))' "$HERE/crates/k2-brand/src/brand_file_takeover.rs")"
 [ "$rc" = 1 ] && [[ "$out" == *"field install.takeover: takeover: $want_tk"* ]] || die "takeover on in a partner brand: $out"; ok
 
 # ── the logo and the tab icons: [look] mark and favicons ─────────────

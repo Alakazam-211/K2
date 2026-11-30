@@ -531,7 +531,8 @@ HOSTED_NOT_OURS = (
 ROOT_HELPER_REFUSED = ("the root helper runs as root and is signed only by K5's release keys; partner "
                        "builds ship ours (a new owner decision is needed if a partner runs its own servers)")
 # install.takeover is on only in brand k5 from this repo (crates/k2-brand
-# TAKEOVER_BRAND and TAKEOVER_REFUSED: the same rule and words).
+# brand_file_takeover.rs, TAKEOVER_BRAND and TAKEOVER_REFUSED: the same
+# rule and words).
 TAKEOVER_BRAND = "k5"
 TAKEOVER_REFUSED = ("install.takeover = true is only for brand k5 from this repo: no other build takes K2's place "
                     "on first launch (leave it out or set it false)")

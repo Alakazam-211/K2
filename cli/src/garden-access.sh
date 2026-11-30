@@ -610,7 +610,7 @@ else:
     _zen_print news-seen "$as_json" "$raw"
 }
 
-# `k2 zen agents-order [<garden>] [--json]` (0.46.4; Baden via Appa
+# `k2 zen agents-order [<garden>] [--json]` (0.46.4; Bixby via Appa
 # 2026-10-22): the person's order and pins in each Garden's Agents widget on
 # this computer. Read only, on purpose: agents may read it and never set it;
 # the person drags and pins in Zen (POST /cli/zen/agents/order/set takes the

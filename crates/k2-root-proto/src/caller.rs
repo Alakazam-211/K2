@@ -42,11 +42,16 @@ pub fn user_ok(u: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
 }
 
+/// A systemd service unit name K2 passes to `systemctl` as root: `<stem>.service`,
+/// the stem 1–64 of `[A-Za-z0-9@._-]`, never starting with `-` (systemctl
+/// would read `-H….service` as an option; Steward 11-29). [`main_pid`] also
+/// puts `--` before the unit.
 pub fn unit_ok(u: &str) -> bool {
     let Some(stem) = u.strip_suffix(".service") else {
         return false;
     };
     !stem.is_empty()
+        && !stem.starts_with('-')
         && stem.len() <= 64
         && stem
             .bytes()
@@ -94,7 +99,9 @@ pub trait SystemdQuery {
 /// user itself controls, so user scope is weaker than system scope (any
 /// process of that user can change what the unit runs).
 pub fn main_pid(q: &dyn SystemdQuery, d: &DaemonEntry) -> Option<i32> {
-    let show = ["show", "-p", "MainPID", "--value", d.unit.as_str()];
+    // `--`: the unit is never an option, whatever it says ([`unit_ok`]
+    // already refuses a leading `-`).
+    let show = ["show", "-p", "MainPID", "--value", "--", d.unit.as_str()];
     let parse = |(status, stdout): (i32, Vec<u8>)| -> Option<i32> {
         if status != 0 {
             return None;
@@ -265,5 +272,34 @@ mod tests {
         let root = q(false, true);
         assert_eq!(match_main_pid(&root, &daemons, 777, 1002).unwrap().user, "k2u");
         assert!(root.calls.borrow().iter().any(|(p, _)| p == RUNUSER));
+    }
+
+    /// A unit starting with `-` would be an option to systemctl as root
+    /// (`-H<host>.service`): refused, in daemon.toml too. Every systemctl
+    /// call puts `--` right before the unit.
+    #[test]
+    fn a_unit_is_never_an_option() {
+        for bad in ["-H.service", "-Hroot@evil.service", "--user.service", "-.service"] {
+            assert!(!unit_ok(bad), "{bad}");
+            let toml = format!("[[daemon]]\nuser = \"k2\"\nunit = \"{bad}\"\nscope = \"system\"\n");
+            assert_eq!(parse_daemon_toml(&toml).err(), Some("daemon.toml entry invalid"), "{bad}");
+        }
+        for ok in ["k2-daemon.service", "k2-daemon-std.service", "a.service", "k2@x.service", "k2-.service"] {
+            assert!(unit_ok(ok), "{ok}");
+        }
+        let daemons = parse_daemon_toml(
+            "[[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"system\"\n\
+             [[daemon]]\nuser = \"k2u\"\nunit = \"k2-user.service\"\nscope = \"user\"\n",
+        )
+        .unwrap();
+        let root = q(false, true);
+        assert_eq!(match_main_pid(&root, &daemons, 4242, 1001).unwrap().unit, "k2-daemon.service");
+        assert_eq!(match_main_pid(&root, &daemons, 777, 1002).unwrap().user, "k2u");
+        let calls = root.calls.borrow();
+        assert_eq!(calls.len(), 3, "system, user bus, runuser: {calls:?}");
+        for (prog, args) in calls.iter() {
+            let n = args.len();
+            assert!(n >= 2 && args[n - 2] == "--" && args[n - 1].ends_with(".service"), "{prog} {args:?}");
+        }
     }
 }

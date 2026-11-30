@@ -58,7 +58,7 @@ sudo pacman -R k2
 | `/usr/bin/k2-daemon` | daemon |
 | `/usr/bin/k2-node` | K2 Compute node agent |
 | `/usr/lib/systemd/user/k2-daemon.service` | **user** unit, `ExecStart=/usr/bin/k2-daemon`. Not auto-enabled. Not `k2so-daemon`. Not a system unit. |
-| `/usr/lib/systemd/user/k2-daemon-home.service` | oneshot that creates `~/.k2` before the daemon unit opens its log files (or links it to `~/.k5` when K5 moved the home and the link is missing). |
+| `/usr/lib/systemd/user/k2-daemon-home.service` | oneshot that creates `~/.k2` before the daemon unit opens its log files. |
 
 ## Depends (until a real Omarchy `ldd`)
 

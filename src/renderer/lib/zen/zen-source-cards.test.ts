@@ -114,8 +114,8 @@ function healthy(card: Card): ZenSourceView {
     case 'relays-dns-3':
       return view({
         items: [
-          fixtureItem('ohana', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-01', up: true } }),
-          fixtureItem('larkspur', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-02', up: true } }),
+          fixtureItem('ohlan', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-01', up: true } }),
+          fixtureItem('larchbox', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-02', up: true } }),
         ],
       })
     case 'deploys-1':
@@ -238,8 +238,8 @@ describe('@3 (0.46.4): no Ask an agent', () => {
       health: 'crit',
       display: 'crit',
       items: [
-        fixtureItem('ohana', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null, relay: 'k2e-01', up: false } }),
-        fixtureItem('larkspur', { health: 'unknown', fields: { relay: 'k2e-02' } }),
+        fixtureItem('ohlan', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null, relay: 'k2e-01', up: false } }),
+        fixtureItem('larchbox', { health: 'unknown', fields: { relay: 'k2e-02' } }),
       ],
       counts: { ok: 0, warn: 0, crit: 1, unknown: 1 },
     })
@@ -274,33 +274,33 @@ describe('card specifics', () => {
         display: 'crit',
         items: [
           fixtureItem('alpha'),
-          fixtureItem('ohana', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null } }),
-          fixtureItem('larkspur', { health: 'unknown' }),
+          fixtureItem('ohlan', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null } }),
+          fixtureItem('larchbox', { health: 'unknown' }),
           fixtureItem('beta', { health: 'warn', fields: { version: '0.45.6', phase: 'draining' } }),
         ],
         counts: { ok: 1, warn: 1, crit: 1, unknown: 1 },
       }),
     )
     const tile = (k: string) => m.card.querySelector(`[data-k2c-item="${k}"]`)
-    expect(tile('ohana')?.getAttribute('data-k2c-state')).toBe('crit')
-    expect(tile('ohana')?.textContent).toContain('timeout')
-    expect(tile('larkspur')?.className).toContain('k2c-unknown')
+    expect(tile('ohlan')?.getAttribute('data-k2c-state')).toBe('crit')
+    expect(tile('ohlan')?.textContent).toContain('timeout')
+    expect(tile('larchbox')?.className).toContain('k2c-unknown')
     expect(tile('alpha')?.querySelector('[data-k2c-ask]')).toBeNull()
     expect(tile('beta')?.querySelector('[data-k2c-ask]')).toBeNull()
     expect(m.card.querySelector('[data-k2c-banner]')?.textContent).toBe('1 down · 1 warning · 1 unknown')
-    ;(tile('ohana')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
-    ;(tile('larkspur')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
+    ;(tile('ohlan')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
+    ;(tile('larchbox')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
     expect(m.asks).toEqual([
-      ['fleet', 'ohana'],
-      ['fleet', 'larkspur'],
+      ['fleet', 'ohlan'],
+      ['fleet', 'larchbox'],
     ])
   })
 
   it('fleet grid: labelField and detailFields from config; text stays text', async () => {
     const m = await mount('fleet-grid-1', { source: 'fleet', labelField: 'name', detailFields: 'phase' })
-    m.push(view({ items: [fixtureItem('a', { fields: { name: '<b>Ohana</b>', phase: 'ready', version: '9' } })] }))
+    m.push(view({ items: [fixtureItem('a', { fields: { name: '<b>Ohlan</b>', phase: 'ready', version: '9' } })] }))
     const t = m.card.querySelector('[data-k2c-item="a"]')
-    expect(t?.querySelector('.k2c-tile-name')?.textContent).toBe('<b>Ohana</b>')
+    expect(t?.querySelector('.k2c-tile-name')?.textContent).toBe('<b>Ohlan</b>')
     expect(t?.querySelector('b')).toBeNull()
     expect(t?.textContent).not.toContain('9')
   })
@@ -335,9 +335,9 @@ describe('card specifics', () => {
     m.push(
       view({
         items: [
-          fixtureItem('ohana', { fields: { relay: 'k2e-01', up: true } }),
-          fixtureItem('larkspur', { health: 'crit', fields: { relay: 'k2e-01', up: false } }),
-          fixtureItem('aperture', { fields: { relay: 'k2e-02', up: true } }),
+          fixtureItem('ohlan', { fields: { relay: 'k2e-01', up: true } }),
+          fixtureItem('larchbox', { health: 'crit', fields: { relay: 'k2e-01', up: false } }),
+          fixtureItem('apricots', { fields: { relay: 'k2e-02', up: true } }),
         ],
       }),
     )
@@ -398,9 +398,9 @@ function opsBoxes(over: Partial<SourceResult> = {}): ZenSourceView {
       label: 'Ops: boxes',
       fields: { target_version: '0.46.0', behind: 2, far_behind: 1, boxes: 3, ts: NOW - 30 },
       items: [
-        fixtureItem('ohana', { fields: { version: '0.44.4', online: true, phase: 'ready', customer: true, needs_go: 'rosson' } }),
+        fixtureItem('ohlan', { fields: { version: '0.44.4', online: true, phase: 'ready', customer: true, needs_go: 'rosson' } }),
         fixtureItem('akzm', { fields: { version: '0.46.0', online: true, phase: 'ready', customer: false, needs_go: null } }),
-        fixtureItem('larkspur', { health: 'warn', fields: { version: '0.45.9', online: true, phase: 'ready', customer: false, needs_go: null } }),
+        fixtureItem('larchbox', { health: 'warn', fields: { version: '0.45.9', online: true, phase: 'ready', customer: false, needs_go: null } }),
       ],
       counts: { ok: 2, warn: 1, crit: 0, unknown: 0 },
       ...over,
@@ -416,9 +416,9 @@ describe('@2 cards', () => {
     m.push(
       view({
         items: [
-          fixtureItem('ohana', { fields: { version: '0.44.4', phase: 'ready' } }),
+          fixtureItem('ohlan', { fields: { version: '0.44.4', phase: 'ready' } }),
           fixtureItem('akzm', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null } }),
-          fixtureItem('larkspur', { fields: { version: '0.45.9', phase: 'ready' } }),
+          fixtureItem('larchbox', { fields: { version: '0.45.9', phase: 'ready' } }),
         ],
         counts: { ok: 2, warn: 0, crit: 1, unknown: 0 },
       }),
@@ -427,11 +427,11 @@ describe('@2 cards', () => {
     expect(m.card.querySelector('[data-k2c-source="k2-ops-boxes"]')?.textContent).toContain('Loading')
     m.push(opsBoxes(), 1)
     const tile = (k: string) => m.card.querySelector(`[data-k2c-item="${k}"]`)
-    expect(tile('ohana')?.textContent).toContain('customer')
-    expect(tile('ohana')?.textContent).toContain('go: rosson')
+    expect(tile('ohlan')?.textContent).toContain('customer')
+    expect(tile('ohlan')?.textContent).toContain('go: rosson')
     expect(tile('akzm')?.getAttribute('data-k2c-state')).toBe('crit')
     expect(tile('akzm')?.textContent).toContain('0.46.0')
-    expect(tile('larkspur')?.getAttribute('data-k2c-state')).toBe('warn')
+    expect(tile('larchbox')?.getAttribute('data-k2c-state')).toBe('warn')
     expect(m.card.querySelectorAll('[data-k2c-item]')).toHaveLength(3)
     expect(m.card.querySelector('[data-k2c-banner]')?.textContent).toBe('1 down · 1 warning')
     expect(m.card.textContent).toContain('2 sources')
@@ -440,7 +440,7 @@ describe('@2 cards', () => {
     m.push(opsBoxes({ phase: 'stale', display: 'stale', reasonText: 'Timed out.' }), 1)
     expect(m.card.querySelector('[data-k2c-source="k2-ops-boxes"]')?.textContent).toBe('k2-ops-boxes: Stale: Timed out.')
     expect(m.card.querySelector('.k2c-greyed')).toBeNull()
-    expect(tile('ohana')?.getAttribute('data-k2c-state')).toBe('ok')
+    expect(tile('ohlan')?.getAttribute('data-k2c-state')).toBe('ok')
     // Ask goes to the source the box came from.
     ;(tile('akzm')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
     expect(m.asks).toEqual([['fleet', 'akzm']])
@@ -451,12 +451,12 @@ describe('@2 cards', () => {
     m.push(
       opsBoxes({
         soft: { count: 2, of: 3, level: 'crit' },
-        items: [fixtureItem('ohana', { health: 'warn', soft: { count: 2, of: 3, level: 'crit' }, fields: { version: '0.44.4' } })],
+        items: [fixtureItem('ohlan', { health: 'warn', soft: { count: 2, of: 3, level: 'crit' }, fields: { version: '0.44.4' } })],
       }),
     )
     expect(m.card.querySelector('.k2c-soft')?.textContent).toBe('soft crit 2/3')
     expect(m.card.querySelector('.k2c-soft')?.getAttribute('data-k2c-level')).toBe('crit')
-    expect(m.card.querySelector('[data-k2c-item="ohana"]')?.textContent).toContain('soft crit 2/3')
+    expect(m.card.querySelector('[data-k2c-item="ohlan"]')?.textContent).toContain('soft crit 2/3')
     expect(m.card.textContent).not.toContain('retrying')
   })
 
@@ -521,7 +521,7 @@ describe('@2 cards', () => {
       ['0.44.4', true],
     ])
     expect(m.card.querySelector('.k2c-number')?.className).toContain('k2c-crit')
-    expect(m.card.querySelector('[data-k2c-item="ohana"]')?.getAttribute('data-k2c-state')).toBe('warn')
+    expect(m.card.querySelector('[data-k2c-item="ohlan"]')?.getAttribute('data-k2c-state')).toBe('warn')
     expect(m.card.querySelector('[data-k2c-item="akzm"]')).toBeNull()
   })
 

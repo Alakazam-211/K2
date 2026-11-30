@@ -167,7 +167,7 @@ beforeEach(() => {
           ],
         }
       case 'sources/triggers/log':
-        return { fires: [{ id: 'f1', at: Math.floor(Date.now() / 1000) - 120, incidentId: 'i', itemKey: 'ohana', outcome: 'suppressed', suppressReason: 'muted', deliveredAt: null, woke: null, noteBytes: null, detail: null }] }
+        return { fires: [{ id: 'f1', at: Math.floor(Date.now() / 1000) - 120, incidentId: 'i', itemKey: 'ohlan', outcome: 'suppressed', suppressReason: 'muted', deliveredAt: null, woke: null, noteBytes: null, detail: null }] }
       case 'vault/list':
         return { secrets: [] }
       default:

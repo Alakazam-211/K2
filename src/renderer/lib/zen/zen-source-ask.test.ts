@@ -20,8 +20,8 @@ const RED = fixtureView({
   fields: { newest: 'v9.9.9-secretish', total: 4242 },
   items: [
     fixtureItem('alpha'),
-    fixtureItem('ohana', { health: 'crit', reason: 'timeout', fields: { version: '0.0.1-value' } }),
-    fixtureItem('larkspur', { health: 'unknown', reason: null }),
+    fixtureItem('ohlan', { health: 'crit', reason: 'timeout', fields: { version: '0.0.1-value' } }),
+    fixtureItem('larchbox', { health: 'unknown', reason: null }),
   ],
 })
 
@@ -38,8 +38,8 @@ describe('zenSourceAskDraft', () => {
     expect(d).toContain('"Fleet boxes" (fleet::akzm.k2.dev)')
     expect(d).toContain('red (crit)')
     expect(d).toContain('Some boxes are down.')
-    expect(d).toContain('ohana (crit, timeout)')
-    expect(d).toContain('larkspur (unknown)')
+    expect(d).toContain('ohlan (crit, timeout)')
+    expect(d).toContain('larchbox (unknown)')
     expect(d).not.toContain('alpha')
     expect(d).toContain('This check runs on akzm.k2.dev.')
     expect(d).toContain('k2 sources show fleet')
@@ -47,8 +47,8 @@ describe('zenSourceAskDraft', () => {
   })
 
   it('a tile ask names the item; a local source says nothing about hosts', () => {
-    const d = zenSourceAskDraft({ gardenId: 'g', gardenName: 'G', address: 'fleet', itemKey: 'ohana', view: zenSourceView('fleet', RED), madeBy: null })
-    expect(d).toContain("I'm asking about ohana (crit, timeout).")
+    const d = zenSourceAskDraft({ gardenId: 'g', gardenName: 'G', address: 'fleet', itemKey: 'ohlan', view: zenSourceView('fleet', RED), madeBy: null })
+    expect(d).toContain("I'm asking about ohlan (crit, timeout).")
     expect(d).not.toContain('This check runs on')
   })
 

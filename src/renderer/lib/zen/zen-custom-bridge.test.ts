@@ -738,9 +738,9 @@ describe('Garden v3: sources.* verbs', () => {
       sourceAddresses: ['fleet'],
     })
     const layer = createZenCustomLayer(h.deps)
-    expect(await call(layer, 'thread.post', 'alice::local', 'box ohana is behind target')).toMatchObject({ ok: true })
+    expect(await call(layer, 'thread.post', 'alice::local', 'box ohlan is behind target')).toMatchObject({ ok: true })
     const posts = () => h.calls.filter((c) => c.verb === 'thread.post')
-    expect(posts().map((c) => c.args[1])).toEqual(['box ohana is behind target'])
+    expect(posts().map((c) => c.args[1])).toEqual(['box ohlan is behind target'])
     expect(await call(layer, 'sources.read', 'fleet')).toMatchObject({ ok: true })
     expect(zenEffectiveCaps({ caps: ['thread:post', 'sources:read'] as never, requested: ['thread:post', 'sources:read'] as never })).toEqual(
       new Set(['thread:post', 'sources:read']),

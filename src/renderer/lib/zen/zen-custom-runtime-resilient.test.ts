@@ -102,7 +102,7 @@ const VIEW = {
   phase: 'live',
   display: 'warn',
   fields: { target_version: '0.46.0' },
-  items: [{ key: 'ohana', health: 'warn', fields: { version: '0.44.4' }, soft: { count: 1, of: 3, level: 'crit' } }],
+  items: [{ key: 'ohlan', health: 'warn', fields: { version: '0.44.4' }, soft: { count: 1, of: 3, level: 'crit' } }],
   counts: { ok: 0, warn: 1, crit: 0, unknown: 0 },
   soft: { count: 0, of: 3 },
   serverNow: 1000,

@@ -2881,7 +2881,7 @@
    {
     "name": "compute node share",
     "usage": "k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none] [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority] [--reason TEXT]",
-    "description": "Offer a node to a paired server. Held for the owner's approval (Touch ID or vault password), which signs the offer; that server accepts or declines on a card. No code and no SAS; works at remote admin policy. k2 compute node share withdraw <offer> takes it back before it's accepted."
+    "description": "Offer a node to a paired server. Held for the owner's approval (Touch ID or vault password), which signs the offer; that server accepts or declines on a card. No code and no SAS; works at remote admin policy. k2 compute node share withdraw <offer> takes it back until the node has the server."
    },
    {
     "name": "compute node shares",

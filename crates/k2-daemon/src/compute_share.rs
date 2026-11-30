@@ -454,7 +454,7 @@ fn shares_list(who: &Who, params: &HashMap<String, String>, mgr: Option<&Manager
     Ok(json!({"offers": rows.iter().map(|o| offer_json(o, None)).collect::<Vec<_>>(), "byAssign": by_assign_on()}))
 }
 
-/// `POST /cli/compute/nodes/share/withdraw {offer}`: before it's accepted.
+/// `POST /cli/compute/nodes/share/withdraw {offer}`: until the node has the server (accepted included).
 fn share_withdraw(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let (by, _) = owner_side_operator(who, mgr)?;
     let v = json_body(body)?;

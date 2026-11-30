@@ -2050,11 +2050,18 @@ fn first_prompt_never_goes_into_a_startup_menu() {
 /// Writes `rows` to a `cat` terminal and waits until the screen shows
 /// them: the last row is drawn and, for the menu, the product's own
 /// check sees the menu. Fails with the screen if that never happens.
+///
+/// A write that lands while the terminal is still starting can be lost
+/// (under load the screen then stays empty), so while the screen shows
+/// no text at all the rows are written again, at most once a second. A
+/// second copy is harmless: the menu check reads only the bottom rows.
 #[cfg(unix)]
 fn show_on_cat(live: &session_lookup::LiveSession, rows: &[String]) {
     let mut text = rows.join("\r\n");
     text.push_str("\r\n");
     live.write(text.as_bytes()).expect("prime the screen");
+    let mut writes = 1;
+    let mut last_write = std::time::Instant::now();
     let last = rows.iter().rev().map(|r| r.trim()).find(|r| !r.is_empty()).expect("rows to show");
     let mark = last.trim_matches(|c: char| !c.is_ascii()).trim();
     assert!(!mark.is_empty(), "the last row needs plain text to wait for: {last:?}");
@@ -2068,9 +2075,16 @@ fn show_on_cat(live: &session_lookup::LiveSession, rows: &[String]) {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "the screen never showed the rows (last row {mark:?}, menu {menu}):\n{}",
+            "the screen never showed the rows (last row {mark:?}, menu {menu}, writes {writes}, cat alive {}):\n{}",
+            live.is_child_alive(),
             screen.join("\n")
         );
+        let blank = screen.iter().all(|r| r.trim().is_empty());
+        if blank && last_write.elapsed() >= Duration::from_secs(1) {
+            live.write(text.as_bytes()).expect("prime the screen again");
+            writes += 1;
+            last_write = std::time::Instant::now();
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
 }

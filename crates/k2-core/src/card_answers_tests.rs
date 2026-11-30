@@ -39,22 +39,19 @@ impl AnchorSink for TestVault {
     }
 }
 
+/// A temp home and the test vault as the anchor sink. The sink guard is
+/// first, so it puts back the sink it found before the home goes.
 struct Fixture {
+    _sink: AnchorSinkGuard,
     _home: crate::test_env::TempHome,
     vault: Arc<TestVault>,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        set_anchor_sink(None);
-    }
 }
 
 fn fixture() -> Fixture {
     let home = crate::test_env::TempHome::new();
     let vault = Arc::new(TestVault::default());
-    set_anchor_sink(Some(vault.clone() as Arc<dyn AnchorSink>));
-    Fixture { _home: home, vault }
+    let sink = AnchorSinkGuard::set(Some(vault.clone() as Arc<dyn AnchorSink>));
+    Fixture { _sink: sink, _home: home, vault }
 }
 
 /// A fixed, fully filled row (the golden's input).
@@ -314,7 +311,7 @@ fn a_locked_vault_logs_each_head_once() {
 #[test]
 fn t_aud_5_verify_has_a_budget_and_resumes() {
     let _f = fixture();
-    set_anchor_sink(None);
+    let _no_sink = AnchorSinkGuard::set(None);
     let conn = mem();
     conn.execute_batch("BEGIN").unwrap();
     for i in 1..=25_000 {
@@ -379,4 +376,65 @@ fn app_user_names_are_never_stored_and_revoked_fields_follow_the_event() {
     assert_eq!((rows[1].data.revoked_at, rows[1].data.revoked_by.as_deref()), (Some(rows[1].data.at), Some("owner")));
     let only_ws = page(&conn, &Filter { limit: 10, workspace: Some("nope".into()), ..Default::default() }).unwrap();
     assert!(only_ws.is_empty());
+}
+
+/// Whether the installed anchor sink is `want` (the same object, or both
+/// none).
+fn sink_is(want: Option<&Arc<dyn AnchorSink>>) -> bool {
+    match (&*sink_cell().read(), want) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::as_ptr(a) as *const () == Arc::as_ptr(b) as *const (),
+        _ => false,
+    }
+}
+
+/// The sink guard puts back the sink it found: after a nested guard (the
+/// env lock is re-entrant, so a holder can take it again), and after a
+/// test that panics while it holds one.
+#[test]
+fn a_sink_guard_puts_back_the_sink_it_found() {
+    let _env = crate::test_env::lock();
+    let before = sink_cell().read().clone();
+    let outer_sink: Arc<dyn AnchorSink> = Arc::new(TestVault::default());
+    let inner_sink: Arc<dyn AnchorSink> = Arc::new(TestVault::default());
+    let outer = AnchorSinkGuard::set(Some(Arc::clone(&outer_sink)));
+    {
+        let _inner = AnchorSinkGuard::set(Some(Arc::clone(&inner_sink)));
+        assert!(sink_is(Some(&inner_sink)), "the inner guard's sink is installed");
+    }
+    assert!(sink_is(Some(&outer_sink)), "the inner guard put back the outer sink");
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _g = AnchorSinkGuard::set(Some(Arc::clone(&inner_sink)));
+        panic!("a test panics while it holds the sink guard");
+    }));
+    assert!(panicked.is_err(), "the closure panicked");
+    assert!(sink_is(Some(&outer_sink)), "the panicking test's guard put back the outer sink");
+    drop(outer);
+    assert!(sink_is(before.as_ref()), "the outer guard put back the sink it found");
+}
+
+/// While one test's sink guard lives, another test's guard on another
+/// thread waits for it: the other test can't install its sink, so neither
+/// sees the other's, until the first guard drops.
+#[test]
+fn a_sink_guard_keeps_another_tests_guard_out_until_it_drops() {
+    let first: Arc<dyn AnchorSink> = Arc::new(TestVault::default());
+    let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let guard = AnchorSinkGuard::set(Some(Arc::clone(&first)));
+    let other = {
+        let released = Arc::clone(&released);
+        std::thread::spawn(move || {
+            let second: Arc<dyn AnchorSink> = Arc::new(TestVault::default());
+            let _g = AnchorSinkGuard::set(Some(Arc::clone(&second)));
+            assert!(released.load(Ordering::SeqCst), "the other test's guard got in while the first one lived");
+            assert!(sink_is(Some(&second)), "the other test sees its own sink");
+        })
+    };
+    // Time for the other thread to try: a guard that doesn't hold the
+    // lock lets it in here, and the checks below and in it fail.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(sink_is(Some(&first)), "the first test still sees its own sink");
+    released.store(true, Ordering::SeqCst);
+    drop(guard);
+    other.join().expect("the other test's guard waited, then saw its own sink");
 }

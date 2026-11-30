@@ -490,6 +490,37 @@ pub fn set_anchor_sink(sink: Option<Arc<dyn AnchorSink>>) {
     *sink_cell().write() = sink;
 }
 
+/// Tests: the anchor sink is one per process, so a test sets it through
+/// this guard. It holds the test env lock ([`crate::test_env::lock`],
+/// re-entrant on the holder's thread, so a test that holds a `TempHome`
+/// may take it too) from the set to the restore: no other test that sets
+/// the sink runs in between. On drop, also on a panic, it puts back the
+/// sink it found.
+#[cfg(any(test, feature = "test-util"))]
+#[must_use = "bind the guard for the test's duration"]
+pub struct AnchorSinkGuard {
+    prev: Option<Arc<dyn AnchorSink>>,
+    _lock: crate::test_env::EnvLock,
+}
+
+#[cfg(any(test, feature = "test-util"))]
+impl AnchorSinkGuard {
+    /// Take the env lock, then install `sink` (`None` = no sink).
+    pub fn set(sink: Option<Arc<dyn AnchorSink>>) -> Self {
+        let lock = crate::test_env::lock();
+        let prev = std::mem::replace(&mut *sink_cell().write(), sink);
+        AnchorSinkGuard { prev, _lock: lock }
+    }
+}
+
+#[cfg(any(test, feature = "test-util"))]
+impl Drop for AnchorSinkGuard {
+    fn drop(&mut self) {
+        // The lock is still held here: the field drops after this body.
+        set_anchor_sink(self.prev.take());
+    }
+}
+
 /// The newest seq anchored in this process (0 = none yet).
 static LAST_ANCHORED: AtomicI64 = AtomicI64::new(0);
 

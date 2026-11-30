@@ -995,11 +995,12 @@ mod tests {
         s.head();
         s.nothing_more();
 
-        // Nothing listening.
-        let dead = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let dead_base = format!("http://{}", dead.local_addr().expect("addr"));
-        drop(dead);
+        // Nothing listening: a reserved port, refused while the guard
+        // lives (docs/testing.md rule 8), held past the check.
+        let dead = crate::test_env::ClosedPort::new();
+        let dead_base = format!("http://127.0.0.1:{}", dead.port());
         assert!(matches!(check_http(&dead_base), Err(Failed::Unreachable(_))));
+        drop(dead);
     }
 
     // ── The brand's account databases (hold in every brand) ─────────────

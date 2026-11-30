@@ -124,10 +124,10 @@ fn gateway_down_falls_back_to_profiles_and_skips_empty_shells() {
     let gw = FakeGateway::start(json!([]));
     let (_home, sand) = setup(&gw);
     sand.add_shell("5c5c5c5c-0000-4000-8000-000000000005");
-    // Point at a closed port.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = closed.local_addr().expect("addr").port();
-    drop(closed);
+    // Point at a closed port: reserved and refused while the guard lives
+    // (docs/testing.md rule 8), held to the end of the test.
+    let closed = crate::test_env::ClosedPort::new();
+    let port = closed.port();
     sand.write_gateway(port);
     let g = GrokBot::for_current_user();
     let list = g.list_agents().expect("disk fallback");

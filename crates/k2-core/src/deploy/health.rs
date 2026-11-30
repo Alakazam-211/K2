@@ -239,7 +239,10 @@ mod tests {
     fn probe_reads_the_status() {
         assert!(probe_once(serve("HTTP/1.1 200 OK"), "/", &[], Duration::from_secs(2)).healthy());
         assert_eq!(probe_once(serve("HTTP/1.0 503 Busy"), "/", &[], Duration::from_secs(2)), Probe::Status(503));
-        let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Reserved and refused while the guard lives (docs/testing.md
+        // rule 8): held to the end of the test.
+        let closed = crate::test_env::ClosedPort::new();
+        let dead = closed.port();
         assert!(matches!(probe_once(dead, "/", &[], Duration::from_millis(300)), Probe::NoAnswer(_)));
     }
 
@@ -263,7 +266,10 @@ mod tests {
         assert!(!probe_as(false, api, "/", &[], Duration::from_secs(2)).healthy());
         assert!(probe_as(true, api, "/", &[], Duration::from_secs(2)).healthy());
         assert_eq!(wait_healthy_as(true, api, "/", &[], Duration::from_millis(20), Duration::from_secs(1), Duration::from_secs(2), || true), Ok(1));
-        let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Reserved and refused while the guard lives (docs/testing.md
+        // rule 8): held to the end of the test.
+        let closed = crate::test_env::ClosedPort::new();
+        let dead = closed.port();
         assert!(!probe_tcp(dead, Duration::from_millis(300)).healthy());
         let e = wait_healthy_as(true, dead, "/", &[], Duration::from_millis(20), Duration::from_millis(300), Duration::from_millis(200), || true).unwrap_err();
         assert!(e.message.starts_with(&format!("nothing accepted a connection on port {dead}")), "{e:?}");

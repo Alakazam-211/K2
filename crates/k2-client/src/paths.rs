@@ -126,6 +126,16 @@ pub fn k2_home_in(home: impl AsRef<std::path::Path>) -> PathBuf {
     home.as_ref().join(HOME_DIR_NAME)
 }
 
+/// The name K5 gives the home folder (`~/.k5`), whatever the brand. K2's
+/// switch code only looks at it (`k5_bridge`); nothing in K2 makes, links
+/// or adopts one.
+pub const K5_HOME_DIR_NAME: &str = ".k5";
+
+/// `<home>/.k5`, K5's home inside the user home `home` (a path only).
+pub fn k5_home_in(home: impl AsRef<std::path::Path>) -> PathBuf {
+    home.as_ref().join(K5_HOME_DIR_NAME)
+}
+
 /// The home override: the K2 home folder itself (what `~/.k2` is
 /// otherwise), for rigs and tests. Read as `K5_HOME_OVERRIDE`, then
 /// `K2_HOME_OVERRIDE` (`env_names::HOME_OVERRIDE`). Unset means no

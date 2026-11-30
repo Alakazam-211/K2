@@ -5,7 +5,8 @@
 #   bash scripts/test/compliance-r0-followups-bites.sh
 # BITES=<word> runs only the bites whose name holds it
 # (pathlist stuckrun stuckread marker fresh seen norecord logins ownertoken
-# allgone unreadable folder notafile emptydb corruptread corruptsplit nonote unknownpass).
+# allgone unreadable folder notafile emptydb corruptread corruptsplit recordnote oldstore
+# nofollow runhold splitonce racefail nonote unknownpass).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -65,7 +66,7 @@ bite "stuckrun: the next run leaves a stuck row running" crates/k2-core/src/comp
 bite "stuckread: a read after a restart leaves a stuck row running" crates/k2-core/src/compliance/runner.rs \
     "        if let Some(s) = &store {
             if !self.swept.swap(true, Ordering::SeqCst) {
-                s.mark_interrupted((self.env.now)())?;
+                s.mark_interrupted_before((self.env.now)(), self.born_ms)?;
             }
         }" \
     "" \
@@ -100,8 +101,8 @@ bite "ownertoken: the owner token's own lines count as a login" crates/k2-core/s
     '&& !user.is_empty()' \
     "compliance_split_failed_signins_and_the_owner_token" k2-daemon
 bite "allgone: the card stops naming the gap" "$D" \
-    "        \"notCovered\": [OWNER_SPLIT_NOT_COVERED]," \
-    "        \"notCovered\": Vec::<&str>::new()," \
+    "        \"notCovered\": [OWNER_SPLIT_NOT_COVERED, OWNER_SPLIT_NOT_COVERED_OLD_STORE]," \
+    "        \"notCovered\": [OWNER_SPLIT_NOT_COVERED_OLD_STORE]," \
     "compliance_split_store_db_and_log_all_gone" k2-daemon
 bite "unreadable: an unreadable store reads self-hosted" "$D" \
     "        ClaimRead::StoreUnreadable => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE))," \
@@ -112,25 +113,53 @@ bite "folder: a folder in the store's place reads as a missing store" crates/k2-
     "    std::fs::symlink_metadata(store_path()).is_ok_and(|m| m.is_file())" \
     "compliance_split_a_folder_in_the_stores_place" k2-daemon
 bite "notafile: anything but a file at compliance.db's path reads as never seen" crates/k2-core/src/compliance/store.rs \
-    "        _ => return Some(true),
+    "        _ => return Some(RunsSaw::Unreadable),
     }" \
     "        _ => return None,
     }" \
     "a_compliance_db_that_cant_be_read_counts_as_having_seen"
 bite "emptydb: an emptied compliance.db reads as never seen" crates/k2-core/src/compliance/store.rs \
     "        if v == 0 {
-            return Ok(true);
+            return Ok(RunsSaw::Unreadable);
         }" \
     "" \
     "a_compliance_db_that_cant_be_read_counts_as_having_seen"
 bite "corruptread: a compliance.db that fails to read reads as never seen" crates/k2-core/src/compliance/store.rs \
-    "    Some(read().unwrap_or(true))" \
-    "    Some(read().unwrap_or(false))" \
-    "a_compliance_db_that_cant_be_read_counts_as_having_seen"
+    "    Some(read().unwrap_or(RunsSaw::Unreadable))" \
+    "    Some(read().unwrap_or(RunsSaw::NotSeen))" \
+    "a_compliance_db_that_cant_be_read_counts_as_having_seen|a_compliance_db_without_read_permission"
 bite "corruptsplit: the split reads a corrupt compliance.db as never seen" crates/k2-core/src/compliance/store.rs \
-    "    Some(read().unwrap_or(true))" \
-    "    Some(read().unwrap_or(false))" \
+    "    Some(read().unwrap_or(RunsSaw::Unreadable))" \
+    "    Some(read().unwrap_or(RunsSaw::NotSeen))" \
     "compliance_split_store_missing_and_an_unreadable_compliance_db" k2-daemon
+bite "recordnote: an unreadable record of earlier checks says an earlier check saw it" "$D" \
+    "        ClaimRead::StoreMissing if f.record_unreadable => split(OwnerMode::Hosted, false, Some(CLAIM_RECORD_UNREADABLE))," \
+    "        ClaimRead::StoreMissing if f.record_unreadable => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING))," \
+    "compliance_split_store_missing_and_an_unreadable_compliance_db|compliance_owner_split_rule_cases" k2-daemon
+bite "oldstore: the card stops naming the pre-0.46.20 store gap" "$D" \
+    "        \"notCovered\": [OWNER_SPLIT_NOT_COVERED, OWNER_SPLIT_NOT_COVERED_OLD_STORE]," \
+    "        \"notCovered\": [OWNER_SPLIT_NOT_COVERED]," \
+    "compliance_split_store_db_and_log_all_gone" k2-daemon
+bite "nofollow: the store opens compliance.db through a link" crates/k2-core/src/compliance/store.rs \
+    "        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)?;" \
+    "        let conn = Connection::open(&db)?;" \
+    "compliance_db_is_never_opened_through_a_link"
+bite "runhold: a run's own card shows a pass while the split is unknown" crates/k2-core/src/compliance/runner.rs \
+    "        let mut card = build_card(collectors, &self.results, now_ms, self.split.mode);
+        if self.split.unknown {
+            super::view::hold_split_passes(&mut card, collectors);
+        }
+        card" \
+    "        build_card(collectors, &self.results, now_ms, self.split.mode)" \
+    "a_run_reads_the_owner_split_once"
+bite "splitonce: a run reads the owner split again for its collectors" crates/k2-core/src/compliance/runner.rs \
+    "        let slots = self.collect_all(selected, settings, &fence, started, req.follow_up, mode);" \
+    "        let slots = self.collect_all(selected, settings, &fence, started, req.follow_up, self.env.owner_split().mode);" \
+    "a_run_reads_the_owner_split_once"
+bite "racefail: the first read after a start fails a live run" crates/k2-core/src/compliance/runner.rs \
+    "                s.mark_interrupted_before((self.env.now)(), self.born_ms)?;" \
+    "                s.mark_interrupted((self.env.now)())?;" \
+    "the_first_read_after_a_start_never_fails_a_run_of_this_process"
 bite "nonote: the card stops saying why" "$D" \
     "        \"ownerSplitNote\": split.note," \
     "        \"ownerSplitNote\": Option::<&str>::None," \

@@ -246,12 +246,26 @@ pub struct RunOutcome {
     pub results: Vec<StoredResult>,
     /// The follow-ups this run asked for (handed to the sink as well).
     pub follow_ups: Vec<FollowUp>,
+    /// The owner split this run read once, at its start: its collectors,
+    /// its checks, its record of what it saw and its card all use this one
+    /// value (Steward S3, 0.46.20).
+    pub split: OwnerSplit,
 }
 
 impl RunOutcome {
     /// The card from this run's results (for an ephemeral run).
     pub fn card(&self, collectors: &[Arc<dyn Collector>], now_ms: i64, mode: OwnerMode) -> Vec<CheckView> {
         build_card(collectors, &self.results, now_ms, mode)
+    }
+
+    /// The card from this run's results with the split the run read: an
+    /// unknown split holds every split-dependent pass, as the card read does.
+    pub fn held_card(&self, collectors: &[Arc<dyn Collector>], now_ms: i64) -> Vec<CheckView> {
+        let mut card = build_card(collectors, &self.results, now_ms, self.split.mode);
+        if self.split.unknown {
+            super::view::hold_split_passes(&mut card, collectors);
+        }
+        card
     }
 }
 
@@ -300,6 +314,9 @@ pub struct Engine {
     limits: RunLimits,
     current: Mutex<Option<String>>,
     swept: AtomicBool,
+    /// When this engine was made (unix ms): the first sweep fails only rows
+    /// that started before it (S4).
+    born_ms: i64,
     follow_up_sink: Mutex<Option<FollowUpSink>>,
 }
 
@@ -364,7 +381,9 @@ enum Slot {
 
 impl Engine {
     pub fn new(env: RunEnv, collectors: Vec<Arc<dyn Collector>>) -> Self {
+        let born_ms = (env.now)();
         Self {
+            born_ms,
             env,
             collectors,
             limits: RunLimits::default(),
@@ -419,7 +438,7 @@ impl Engine {
     pub fn open_store(&self) -> Result<Store, EngineError> {
         let store = Store::open(&self.env.store_root)?;
         if !self.swept.swap(true, Ordering::SeqCst) {
-            store.mark_interrupted((self.env.now)())?;
+            store.mark_interrupted_before((self.env.now)(), self.born_ms)?;
         }
         Ok(store)
     }
@@ -432,7 +451,7 @@ impl Engine {
         let store = Store::open_existing(&self.env.store_root)?;
         if let Some(s) = &store {
             if !self.swept.swap(true, Ordering::SeqCst) {
-                s.mark_interrupted((self.env.now)())?;
+                s.mark_interrupted_before((self.env.now)(), self.born_ms)?;
             }
         }
         Ok(store)
@@ -538,6 +557,9 @@ impl Engine {
             return Err(EngineError::Disabled);
         }
         let started = (self.env.now)();
+        // Read once per run (S3): the login store, compliance.db and the
+        // sign-in log are scanned once, and the run can't mix two modes.
+        let split = self.env.owner_split();
         let selected: Vec<Arc<dyn Collector>> = match &req.scope {
             RunScope::All => self.collectors.clone(),
             RunScope::Check(id) => {
@@ -550,7 +572,6 @@ impl Engine {
             // row still `running` is one whose final write failed (or a
             // stopped daemon's), and it is marked failed before this run.
             s.mark_interrupted(started)?;
-            let split = self.env.owner_split();
             s.insert_run(&RunRow {
                 run_id: run_id.to_string(),
                 trigger: req.trigger,
@@ -578,6 +599,7 @@ impl Engine {
             evidence: Vec::new(),
             results: Vec::new(),
             follow_ups: Vec::new(),
+            split,
         };
         // A store error past the run row (a blob write or rename, a row
         // write) ends the run recorded as failed with its error, never a
@@ -615,7 +637,8 @@ impl Engine {
         out: &mut RunOutcome,
     ) -> Result<(), EngineError> {
         let fence = Arc::new(FenceSnapshot::read(&*self.env.fences, self.env.platform));
-        let slots = self.collect_all(selected, settings, &fence, started, req.follow_up);
+        let mode = out.split.mode;
+        let slots = self.collect_all(selected, settings, &fence, started, req.follow_up, mode);
 
         // Evidence ids, and the facts other collectors may read.
         let ev_ids: Vec<String> = selected.iter().map(|_| format!("ev_{}", ulid::Ulid::new())).collect();
@@ -645,7 +668,7 @@ impl Engine {
                 Err(_) => Err(CollectError::new(ErrorCode::Lint, "the recorded query selects every column")),
             });
             let (evidence, results, ok, raw) =
-                self.finish_collector(run_id, c.as_ref(), res, collected_at, &ev_id, &others, settings, &fence, store)?;
+                self.finish_collector(run_id, c.as_ref(), res, collected_at, &ev_id, &others, settings, &fence, store, mode)?;
             if let Some(s) = store {
                 s.write_collector(&evidence, &results)?;
                 // Heal a blob a concurrent purge removed between write and row.
@@ -697,6 +720,7 @@ impl Engine {
         settings: &Arc<AppSettings>,
         fence: &Arc<FenceSnapshot>,
         store: Option<&Store>,
+        mode: OwnerMode,
     ) -> Result<(EvidenceRow, Vec<StoredResult>, bool, Option<Vec<u8>>), EngineError> {
         let stale_after = collected_at + c.window().as_millis() as i64;
         let mut ev = EvidenceRow {
@@ -773,7 +797,7 @@ impl Engine {
         let mut others = others.clone();
         others.remove(c.id());
         let mut ectx = EvalCtx::new(collected_at)
-            .with_owner_mode(self.env.owner_split().mode)
+            .with_owner_mode(mode)
             .with_settings(Arc::clone(settings))
             .with_fence(Arc::clone(fence));
         for (id, (ev, facts)) in others {
@@ -824,11 +848,11 @@ impl Engine {
         fence: &Arc<FenceSnapshot>,
         now: i64,
         follow_up: u8,
+        owner_mode: OwnerMode,
     ) -> Vec<Slot> {
         type Msg = (usize, std::thread::Result<Result<Collected, CollectError>>);
         let (tx, rx) = mpsc::channel::<Msg>();
         let run_deadline = Instant::now() + self.limits.run_cap;
-        let owner_mode = self.env.owner_split().mode;
         let mut pending: VecDeque<usize> = (0..selected.len()).collect();
         let mut running: HashMap<usize, (Instant, Arc<CollectCtx>)> = HashMap::new();
         let mut slots: Vec<Option<Slot>> = (0..selected.len()).map(|_| None).collect();

@@ -1179,6 +1179,37 @@ fn an_unknown_owner_split_never_shows_a_pass() {
     assert!(card.iter().all(|c| c.status != Status::Pass));
 }
 
+/// The run path (Steward S3, S5): a run reads the owner split once, at its
+/// start, and its own card (`held_card`, the one an ephemeral run answers
+/// with) holds every split-dependent pass when that read was unknown.
+/// Bites `runhold` (no hold on the run's card) and `splitonce` (a second
+/// read inside the run) fail it.
+#[test]
+fn a_run_reads_the_owner_split_once_and_its_card_never_shows_a_pass_while_unknown() {
+    use super::runner::OwnerSplit;
+    use std::sync::atomic::AtomicUsize;
+    let rig = Rig::new(true);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let unknown = Arc::new(AtomicBool::new(true));
+    let mut env = rig.env();
+    let (count, flag) = (Arc::clone(&reads), Arc::clone(&unknown));
+    env.owner_split_now = Some(Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        OwnerSplit { mode: OwnerMode::Hosted, unknown: flag.load(Ordering::SeqCst), note: None, store_seen: Some(false), claim_seen: Some(false) }
+    }));
+    let engine = Arc::new(Engine::new(env, vec![Arc::new(SplitDependent) as Arc<dyn Collector>]));
+    let out = engine.run_now(RunRequest::ephemeral("daemon", RunScope::All)).expect("run");
+    assert_eq!(reads.load(Ordering::SeqCst), 1, "one read of the owner split per run");
+    assert!(out.split.unknown);
+    let card = out.held_card(engine.collectors(), T0);
+    assert_eq!(card[0].status, Status::Unknown, "the run's own card: never a pass");
+    assert_eq!(card[0].reason, super::view::SPLIT_UNKNOWN_REASON);
+    assert!(card[0].items.iter().all(|i| i.status != Status::Pass), "{:?}", card[0].items);
+    unknown.store(false, Ordering::SeqCst);
+    let out = engine.run_now(RunRequest::ephemeral("daemon", RunScope::All)).expect("run");
+    assert_eq!(out.held_card(engine.collectors(), T0)[0].status, Status::Pass, "known split: it passes");
+}
+
 /// Fail closed (Steward, 0.46.20): only nothing at compliance.db's path
 /// reads as "no runs saw it". Anything else there that can't be read as a
 /// store counts as seen: a corrupt file, an emptied file, a folder, a link.
@@ -1190,18 +1221,57 @@ fn a_compliance_db_that_cant_be_read_counts_as_having_seen_the_login_store() {
     let db = root.join(super::store::DB_FILE);
     assert_eq!(super::store::runs_saw_login_store(&root), None, "nothing there");
     std::fs::write(&db, b"this is not a database, not even close to one").expect("corrupt");
-    assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "a corrupt file");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Unreadable), "a corrupt file");
     std::fs::write(&db, b"").expect("emptied");
-    assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "an emptied file");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Unreadable), "an emptied file");
     std::fs::remove_file(&db).expect("rm");
     std::fs::create_dir(&db).expect("a folder in its place");
-    assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "a folder");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Unreadable), "a folder");
     std::fs::remove_dir(&db).expect("rmdir");
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(root.join("nowhere"), &db).expect("a dangling link");
-        assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "a link");
+        assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Unreadable), "a link");
     }
+}
+
+/// MUST (Steward, 0.46.20): a compliance.db this process can't open for
+/// reading (its permissions) counts as unreadable, never as not seen. The
+/// test can't take a file's read away from root, so as root it says so and
+/// checks only the rest (the log shows which).
+#[cfg(unix)]
+#[test]
+fn a_compliance_db_without_read_permission_reads_as_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new(true);
+    drop(Store::open(&rig.root).expect("a real store"));
+    let db = rig.root.join(super::store::DB_FILE);
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o000)).expect("chmod 000");
+    let root_user = std::fs::File::open(&db).is_ok();
+    let got = super::store::runs_saw_login_store(&rig.root);
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).expect("chmod back");
+    if root_user {
+        eprintln!("running as a user who reads any file: the permission case can't be made here");
+        return;
+    }
+    eprintln!("the permission case ran: compliance.db at 000");
+    assert_eq!(got, Some(super::store::RunsSaw::Unreadable));
+}
+
+/// S6 (Steward, 0.46.20): compliance.db is never opened through a link,
+/// for the store or for the read-only look; the link's target is untouched.
+#[cfg(unix)]
+#[test]
+fn compliance_db_is_never_opened_through_a_link() {
+    let dir = TempDir::new("compliance-link");
+    let root = dir.0.join("compliance");
+    std::fs::create_dir_all(&root).expect("root");
+    let target = dir.0.join("elsewhere.db");
+    std::fs::write(&target, b"").expect("target");
+    std::os::unix::fs::symlink(&target, root.join(super::store::DB_FILE)).expect("link");
+    assert!(Store::open(&root).is_err(), "the store refuses a link");
+    assert_eq!(std::fs::metadata(&target).expect("target").len(), 0, "the target is untouched");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Unreadable));
 }
 
 /// The store's v2 records what each run saw of the login store; a v1 file
@@ -1227,9 +1297,9 @@ fn runs_record_what_they_saw_of_the_login_store() {
             note: None,
         })
         .expect("run");
-    assert_eq!(super::store::runs_saw_login_store(&rig.root), Some(false));
+    assert_eq!(super::store::runs_saw_login_store(&rig.root), Some(super::store::RunsSaw::NotSeen));
     store.record_run_seen("cr_seen", Some(true), Some(false)).expect("seen");
-    assert_eq!(super::store::runs_saw_login_store(&rig.root), Some(true));
+    assert_eq!(super::store::runs_saw_login_store(&rig.root), Some(super::store::RunsSaw::Seen));
     drop(store);
     // A v1 file (from before 0.46.20) is upgraded in place.
     let dir = TempDir::new("compliance-v1");
@@ -1239,7 +1309,7 @@ fn runs_record_what_they_saw_of_the_login_store() {
     conn.execute_batch(super::store::SCHEMA_V1_FOR_TESTS).expect("v1");
     conn.execute_batch("PRAGMA user_version = 1").expect("v1");
     drop(conn);
-    assert_eq!(super::store::runs_saw_login_store(&root), Some(false), "a v1 file has nothing seen");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::NotSeen), "a v1 file has nothing seen");
     drop(Store::open(&root).expect("upgrade"));
     let conn = rusqlite::Connection::open(root.join(super::store::DB_FILE)).expect("db");
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).expect("v");

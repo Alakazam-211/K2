@@ -272,9 +272,45 @@ fn a_run_left_running_by_a_failed_final_write_is_failed_at_the_next_start() {
     let rig = Rig::new(true);
     let engine = rig.engine(collectors());
     let id = stuck_run(&rig, &engine);
+    rig.clock.fetch_add(60_000, Ordering::SeqCst);
     let restarted = rig.engine(collectors());
     let store = restarted.existing_store().expect("q").expect("store");
     let old = store.run(&id).expect("q").expect("row");
     assert_eq!(old.state, RunState::Failed, "marked failed at the first read after a restart");
     assert!(old.finished_at.is_some());
+}
+
+/// S4 (Steward, 0.46.20): the first read after a start fails only runs that
+/// started before this engine existed. A run of this process still going
+/// when that read lands is left alone, never failed. Bite `racefail` (the
+/// first sweep fails every running row) fails it.
+#[test]
+fn the_first_read_after_a_start_never_fails_a_run_of_this_process() {
+    use crate::compliance::store::RunRow;
+    use crate::compliance::Trigger;
+    let rig = Rig::new(true);
+    let row = |id: &str, at: i64| RunRow {
+        run_id: id.into(),
+        trigger: Trigger::Manual,
+        triggered_by: "daemon".into(),
+        scope: "all".into(),
+        started_at: at,
+        finished_at: None,
+        state: RunState::Running,
+        collectors_ok: 0,
+        collectors_failed: 0,
+        k2_version: "t".into(),
+        server_id: "s".into(),
+        note: None,
+    };
+    let old_at = rig.clock.load(Ordering::SeqCst);
+    Store::open(&rig.root).expect("store").insert_run(&row("cr_before", old_at)).expect("an old row left running");
+    rig.clock.fetch_add(60_000, Ordering::SeqCst);
+    let engine = rig.engine(vec![Fake::new("test.ok", Behaviour::Ok(json!({"n": 1}))).arc()]);
+    let live_at = rig.clock.load(Ordering::SeqCst) + 1;
+    // A run of this process, its row written, still going.
+    Store::open(&rig.root).expect("store").insert_run(&row("cr_live", live_at)).expect("a live row");
+    let store = engine.existing_store().expect("q").expect("store");
+    assert_eq!(store.run("cr_before").expect("q").expect("row").state, RunState::Failed, "the old row is failed");
+    assert_eq!(store.run("cr_live").expect("q").expect("row").state, RunState::Running, "the live run is left alone");
 }

@@ -1043,7 +1043,7 @@ fn compliance_fresh_box_is_off_and_collects_nothing() {
 #[test]
 fn compliance_owner_split_rule_cases() {
     use ClaimRead::*;
-    let f = |marker, claim, seen_before, logins_used| split_from(SplitFacts { marker, claim, seen_before, logins_used });
+    let f = |marker, claim, seen_before, logins_used| split_from(SplitFacts { marker, claim, seen_before, record_unreadable: false, logins_used });
     // A store that reads as never claimed: self-hosted.
     let s = f(false, Unclaimed, false, false);
     assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::SelfHosted, false, None));
@@ -1059,6 +1059,12 @@ fn compliance_owner_split_rule_cases() {
     // Missing and seen by a run: hosted.
     let s = f(false, StoreMissing, true, true);
     assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)));
+    // Missing, and the record of earlier checks can't be read: hosted, with
+    // its own note, even with logins in the log (fail closed, S1).
+    for logins_used in [false, true] {
+        let s = split_from(SplitFacts { marker: false, claim: StoreMissing, seen_before: false, record_unreadable: true, logins_used });
+        assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_RECORD_UNREADABLE)));
+    }
     // Missing, unseen, logins used: unknown, read as hosted for every claim.
     let s = f(false, StoreMissing, false, true);
     assert_eq!((s.mode, s.unknown, s.note, s.wire()), (OwnerMode::Hosted, true, Some(CLAIM_STORE_MISSING_LOGINS), "unknown"));
@@ -1097,7 +1103,7 @@ fn compliance_split_a_fresh_box_reads_no_logins_yet() {
     let v = split_card(&Engine::new(run_env(), Vec::new()));
     assert_eq!(v["ownerSplit"], "self");
     assert_eq!(v["ownerSplitNote"], NO_LOGINS_YET);
-    assert_eq!(v["notCovered"], json!([OWNER_SPLIT_NOT_COVERED]));
+    assert_eq!(v["notCovered"], json!([OWNER_SPLIT_NOT_COVERED, OWNER_SPLIT_NOT_COVERED_OLD_STORE]));
 }
 
 /// Case: the store deleted after a run that saw it: hosted. The run
@@ -1111,7 +1117,7 @@ fn compliance_split_a_store_deleted_after_a_run_that_saw_it_reads_hosted() {
     empty_user_store();
     let engine = Engine::new(run_env(), Vec::new());
     engine.run_now(RunRequest::manual("daemon", RunScope::All)).expect("a run");
-    assert_eq!(cc::store::runs_saw_login_store(&k2_core::compliance::default_root()), Some(true), "the run recorded it");
+    assert_eq!(cc::store::runs_saw_login_store(&k2_core::compliance::default_root()), Some(cc::store::RunsSaw::Seen), "the run recorded it");
     std::fs::remove_file(k2_core::connect_users::store_path()).expect("delete the store");
     let s = owner_split();
     assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)));
@@ -1167,7 +1173,7 @@ fn compliance_split_store_db_and_log_all_gone_reads_no_logins_yet_with_the_gap_n
     assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::SelfHosted, false, Some(NO_LOGINS_YET)));
     let v = split_card(&engine);
     assert_eq!(v["ownerSplit"], "self");
-    assert_eq!(v["notCovered"], json!([OWNER_SPLIT_NOT_COVERED]));
+    assert_eq!(v["notCovered"], json!([OWNER_SPLIT_NOT_COVERED, OWNER_SPLIT_NOT_COVERED_OLD_STORE]));
 }
 
 /// Case: an unreadable store: hosted, whatever the log says.
@@ -1203,7 +1209,7 @@ fn compliance_split_store_missing_and_an_unreadable_compliance_db_reads_hosted()
     std::fs::write(root.join(cc::store::DB_FILE), b"not a database at all, just bytes").expect("corrupt");
     assert!(!k2_core::connect_users::store_present(), "no login store");
     let s = owner_split();
-    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)));
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_RECORD_UNREADABLE)));
 }
 
 /// M1: a claimed rented server whose marker was removed after the claim

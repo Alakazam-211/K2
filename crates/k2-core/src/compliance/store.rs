@@ -679,33 +679,48 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Whether a run kept in the store at `root` saw the login store or its
-/// claim record. `None` only when nothing is at compliance.db's path. Fail
-/// closed: anything else there that can't be read as a store counts as
-/// having seen it (a folder, a link, an unreadable or corrupt file, or an
-/// emptied one: a store this code opened is never at version 0). A v1 file
-/// (before 0.46.20) recorded nothing, so it reads as not seen. Read only:
-/// nothing is created, upgraded or swept.
-pub fn runs_saw_login_store(root: &Path) -> Option<bool> {
+/// What the kept runs say about the login store ([`runs_saw_login_store`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunsSaw {
+    /// A kept run saw the login store or its claim record.
+    Seen,
+    /// No kept run saw it. A v1 file (before 0.46.20) recorded nothing, so
+    /// it reads this way too (Steward, 0.46.20: accepted).
+    NotSeen,
+    /// Something is at compliance.db's path that can't be read as a store:
+    /// a folder, a link, a file that can't be opened, read or locked past
+    /// the busy timeout, a corrupt one, or an emptied one (a store this code
+    /// opened is never at version 0). Fail closed: treated as seen, but the
+    /// card says the record can't be read (Steward S1, 0.46.20).
+    Unreadable,
+}
+
+/// What a run kept in the store at `root` saw of the login store or its
+/// claim record. `None` only when nothing is at compliance.db's path. Read
+/// only, and never through a link: nothing is created, upgraded or swept.
+pub fn runs_saw_login_store(root: &Path) -> Option<RunsSaw> {
     let db = root.join(DB_FILE);
     match std::fs::symlink_metadata(&db) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Ok(m) if m.is_file() => {}
-        _ => return Some(true),
+        _ => return Some(RunsSaw::Unreadable),
     }
-    let read = || -> rusqlite::Result<bool> {
-        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let read = || -> rusqlite::Result<RunsSaw> {
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let conn = Connection::open_with_flags(&db, flags)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v == 0 {
-            return Ok(true);
+            return Ok(RunsSaw::Unreadable);
         }
         if v < 2 {
-            return Ok(false);
+            return Ok(RunsSaw::NotSeen);
         }
-        conn.query_row("SELECT EXISTS(SELECT 1 FROM compliance_runs WHERE store_seen = 1 OR claim_seen = 1)", [], |r| r.get(0))
+        let seen: bool =
+            conn.query_row("SELECT EXISTS(SELECT 1 FROM compliance_runs WHERE store_seen = 1 OR claim_seen = 1)", [], |r| r.get(0))?;
+        Ok(if seen { RunsSaw::Seen } else { RunsSaw::NotSeen })
     };
-    Some(read().unwrap_or(true))
+    Some(read().unwrap_or(RunsSaw::Unreadable))
 }
 
 impl Store {
@@ -718,7 +733,8 @@ impl Store {
         let blobs = root.join("blobs").join("sha256");
         crate::fs_atomic::create_private_dir_all(&blobs)?;
         let db = root.join(DB_FILE);
-        let conn = Connection::open(&db)?;
+        // Never through a link at compliance.db's path (Steward S6, 0.46.20).
+        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
         crate::private_fs::make_private_file(&db)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")?;
@@ -903,6 +919,16 @@ impl Store {
     }
 
     /// Runs left `running` by a daemon that stopped mid-run become `failed`.
+    /// The first sweep after a start (S4, 0.46.20): only rows that started
+    /// before this process's engine existed. A run of this process can't be
+    /// one of them, so a read racing a run never fails a live one.
+    pub fn mark_interrupted_before(&self, now_ms: i64, before_ms: i64) -> Result<usize> {
+        Ok(self.conn.execute(
+            r#"UPDATE compliance_runs SET state = 'failed', finished_at = ?1, note = '{"interrupted":true}' WHERE state = 'running' AND started_at < ?2"#,
+            [now_ms, before_ms],
+        )?)
+    }
+
     pub fn mark_interrupted(&self, now_ms: i64) -> Result<usize> {
         Ok(self.conn.execute(
             r#"UPDATE compliance_runs SET state = 'failed', finished_at = ?1, note = '{"interrupted":true}' WHERE state = 'running'"#,

@@ -855,6 +855,37 @@ fn inject_lock_serializes_concurrent_injectors_same_session() {
 
 #[cfg(unix)]
 fn spawn_cat_live() -> session_lookup::LiveSession {
+    spawn_program_live("cat", &[])
+}
+
+/// A `cat` terminal whose tty is raw with echo off, for the tests that draw
+/// rows on its screen (`show_on_cat`): what is written comes back once,
+/// exactly as sent. With echo on, the tty's echo and cat's own copy of each
+/// line can land interleaved (even inside a multi-byte character), and the
+/// screen then never holds the rows. Returns once the tty is set: a marker
+/// printed after `stty` is on the screen.
+#[cfg(unix)]
+fn spawn_raw_cat_live() -> session_lookup::LiveSession {
+    const READY: &str = "k2-fixture-raw-tty";
+    let live = spawn_program_live("sh", &["-c", "stty raw -echo && printf 'k2-fixture-raw-tty\\r\\n' && exec cat"]);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = live.visible_text_rows();
+        if screen.iter().any(|r| r.contains(READY)) {
+            return live;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the raw cat fixture never printed {READY:?} (alive {}):\n{}",
+            live.is_child_alive(),
+            screen.join("\n")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+fn spawn_program_live(program: &str, args: &[&str]) -> session_lookup::LiveSession {
     use k2_core::terminal::{DaemonPtyConfig, LabelSource};
     use std::path::PathBuf;
     let cfg = DaemonPtyConfig {
@@ -862,8 +893,8 @@ fn spawn_cat_live() -> session_lookup::LiveSession {
         cols: 80,
         rows: 24,
         cwd: Some(PathBuf::from("/tmp")),
-        program: Some("cat".to_string()),
-        args: vec![],
+        program: Some(program.to_string()),
+        args: args.iter().map(|a| a.to_string()).collect(),
         durable_args: None,
         env: Default::default(),
         drain_on_exit: true,
@@ -2095,7 +2126,7 @@ fn bypass_menu_on_screen_holds_every_inject_and_types_nothing() {
     // The chokepoint (every k2 msg, Thread send, wake and hello goes
     // through it): with the menu on screen nothing is written, so no
     // Enter can pick "No, exit".
-    let live = spawn_cat_live();
+    let live = spawn_raw_cat_live();
     show_on_cat(&live, &bypass_menu_rows());
     let out = inject_and_submit_with_timeout(&live, "[from owner] hello-from-the-first-run", Duration::from_secs(2));
     assert_eq!(out, InjectOutcome::GateHold, "the menu must hold the send");
@@ -2115,12 +2146,12 @@ fn first_prompt_waits_out_the_bypass_menu_and_goes_at_the_prompt() {
         ready_via_bracketed_paste: false,
         post_spawn_settle: Duration::ZERO,
     };
-    let ready = spawn_cat_live();
+    let ready = spawn_raw_cat_live();
     show_on_cat(&ready, &idle_claude_rows());
     assert_eq!(wait_for_first_prompt(&ready, &profile, None, Duration::from_secs(10)), FirstPrompt::Ready);
     ready.0.kill();
 
-    let menu = spawn_cat_live();
+    let menu = spawn_raw_cat_live();
     show_on_cat(&menu, &bypass_menu_rows());
     let t0 = std::time::Instant::now();
     assert_eq!(wait_for_first_prompt(&menu, &profile, None, Duration::from_secs(3)), FirstPrompt::Wait, "never ready while the menu shows");
@@ -2181,9 +2212,9 @@ fn first_prompt_unknown_tool_gets_its_hello_after_the_old_wait_but_never_into_th
     let fallback = first_prompt_fallback("", &profile);
     let old_wait = fallback.expect("an unknown tool has a fallback");
 
-    let ready = spawn_cat_live();
+    let ready = spawn_raw_cat_live();
     show_on_cat(&ready, &idle_claude_rows());
-    let menu = spawn_cat_live();
+    let menu = spawn_raw_cat_live();
     show_on_cat(&menu, &bypass_menu_rows());
     let (r2, m2) = (ready.clone(), menu.clone());
     let at_prompt = std::thread::spawn(move || {

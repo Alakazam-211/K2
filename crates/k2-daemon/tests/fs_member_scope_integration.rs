@@ -89,13 +89,14 @@ fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
 /// `~/ws` holding `inside.txt`, `sub/`, `rc` (a link to `~/.zshrc`),
 /// `tok` (a link to the token file) and `otherdir` (a link to `~/other`).
 struct Rig {
+    // Fields drop in order: the daemon before the temp home.
+    _d: test_harness::TestDaemon,
     _home: k2_core::test_env::TempHome,
     home: PathBuf,
     ws: PathBuf,
     port: u16,
     member: String,
     admin: String,
-    _d: test_harness::TestDaemon,
 }
 
 impl Rig {
@@ -394,7 +395,7 @@ async fn member_archives_only_inside_a_workspace() {
     let abs = rig.p("other/abs.txt");
     for (i, name) in ["../climbed.txt", abs.as_str()].iter().enumerate() {
         let z = rig.ws.join(format!("bad{i}.zip"));
-        zip_at(&z, &[("ok.txt", "ok"), (name, "x")]);
+        zip_at(&z, &[("ok.txt", "ok"), (*name, "x")]);
         let r = post(port, "/cli/fs/extract", m, &serde_json::json!({ "path": z.to_string_lossy() }));
         assert_eq!(r.status, 200, "extract starts: {}", r.body);
         let job = r.json()["job_id"].as_str().expect("job id").to_string();
@@ -491,7 +492,7 @@ async fn a_refusal_writes_one_audit_line_without_a_path() {
     for l in &fs {
         let text = l.to_string();
         let home = rig.home.to_string_lossy();
-        assert!(!text.contains(home.as_ref()) && !text.contains("daemon.token") && !text.contains(".k2/"), "no path in the line: {text}");
+        assert!(!text.contains(&*home) && !text.contains("daemon.token") && !text.contains(".k2/"), "no path in the line: {text}");
     }
     // Admin and the owner token write no line.
     let _ = get(port, "/cli/fs/read-file", &rig.admin, &[("path", &rig.p(".zshrc"))]);

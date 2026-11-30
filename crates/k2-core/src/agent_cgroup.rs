@@ -615,9 +615,9 @@ pub fn wrap_with(
             launchers: &launchers,
             workspaces: workspaces.as_deref(),
         };
-        // Its own Claude Code project folder (and the folders Claude Code
-        // writes each run) exist before the view names them.
-        crate::agent_fence::prepare_claude_home(&inputs);
+        // What a harness home opened entry by entry needs (its own Claude
+        // Code project folder, Codex's folders) exists before the view names it.
+        crate::agent_fence::prepare_harness_homes(&inputs);
         let view = default_view(&inputs)?;
         spec.fence = Some(view);
         fence_env(&mut spec, &tmp);

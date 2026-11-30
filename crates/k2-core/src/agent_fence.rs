@@ -173,6 +173,27 @@ pub const CLAUDE_PROJECT_NAME_MAX: usize = 200;
 pub const CLAUDE_READ_ONLY_ENTRIES: &[&str] =
     &["settings.json", "settings.local.json", "hooks", "plugins", "skills", "agents", "commands", "CLAUDE.md", ".claude.json"];
 
+/// Entries of a Codex home (`~/.codex` or a slot) a fenced session only
+/// reads: what sets the commands other sessions run (`config.toml`'s notify
+/// and MCP servers, `hooks.json`, plugins, rules) and what steers them
+/// (skills, prompts, `AGENTS.md`), as a slot's links to them already are.
+pub const CODEX_READ_ONLY_ENTRIES: &[&str] = &["config.toml", "hooks.json", "plugins", "rules", "skills", "prompts", "AGENTS.md"];
+
+/// Folders Codex writes in its home. A fenced session opens that home's
+/// entries one by one (so its settings can be read-only), so it can't make
+/// a new entry there; [`prepare_harness_homes`] makes these first, and the
+/// `-wal` / `-shm` files of each SQLite database there.
+pub const CODEX_HOME_DIRS: &[&str] = &["sessions", "archived_sessions", "log", "tmp", ".tmp", "memories", "shell_snapshots", "cache"];
+
+/// A harness home opened entry by entry (not as one folder): its read-only
+/// entries and the folders made first. `None`: one read-write rule.
+fn carved_home(var: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    match var {
+        "CODEX_HOME" => Some((CODEX_READ_ONLY_ENTRIES, CODEX_HOME_DIRS)),
+        _ => None,
+    }
+}
+
 /// The harness homes a session may run on: env var, default dir, default
 /// extra file.
 const HARNESS_HOMES: &[(&str, &str, Option<&str>)] = &[
@@ -848,6 +869,92 @@ pub fn prepare_claude_home(i: &ViewInputs) {
     }
 }
 
+/// Before a fenced session's view is built, for every harness home it may
+/// run on: [`prepare_claude_home`], and in a home opened entry by entry
+/// ([`carved_home`]) its folders and each SQLite database's `-wal` and
+/// `-shm` files (beside the database where it really is), which the
+/// session can't make itself. Nothing is made through a link (a database
+/// reached through one of a slot's links gets its files beside its target).
+pub fn prepare_harness_homes(i: &ViewInputs) {
+    prepare_claude_home(i);
+    let slots = i.k2_home.join("llm-accounts");
+    for (var, default_dir, _) in HARNESS_HOMES {
+        let Some((_, dirs)) = carved_home(var) else { continue };
+        let tool_home = i.home.join(default_dir);
+        let Ok(dir) = pinned_home(i, &slots, var, &tool_home).map(|p| p.map(|(d, _)| d).unwrap_or(tool_home)) else { continue };
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let made = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        for name in dirs.iter() {
+            let p = dir.join(name);
+            if !made(&p) {
+                if let Err(e) = std::fs::create_dir(&p) {
+                    crate::log_debug!("[agents] fence view: can't make {}: {e}", p.display());
+                }
+            }
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            if !e.file_name().to_string_lossy().ends_with(".sqlite") {
+                continue;
+            }
+            let Ok(db) = std::fs::canonicalize(e.path()) else { continue };
+            for suffix in ["-wal", "-shm"] {
+                let side = PathBuf::from(format!("{}{suffix}", db.display()));
+                if !made(&side) {
+                    if let Err(e) = side_file(&side) {
+                        crate::log_debug!("[agents] fence view: can't make {}: {e}", side.display());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A new empty file, owner-only, never through a link.
+fn side_file(p: &Path) -> std::io::Result<()> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    o.open(p).map(|_| ())
+}
+
+/// The rules for a home opened entry by entry: each entry read-write but
+/// `read_only`'s, read-only. A link is never a rule (a slot's links get
+/// theirs from [`slot_links`]); never the home itself.
+fn entry_rules(dir: &Path, read_only: &[&str], v: &mut FenceView) {
+    let Ok(rd) = std::fs::read_dir(canon(dir)) else { return };
+    let mut kids: Vec<std::fs::DirEntry> = rd.flatten().collect();
+    kids.sort_by_key(|e| e.file_name());
+    for e in kids {
+        if e.file_type().map_or(true, |t| t.is_symlink()) {
+            continue;
+        }
+        if e.file_name().to_str().is_some_and(|n| read_only.contains(&n)) {
+            v.ro.push(s(&e.path()));
+        } else {
+            v.rw.push(s(&e.path()));
+        }
+    }
+}
+
+/// The rules for one harness home: Claude Code's ([`claude_home_rules`]),
+/// one opened entry by entry ([`carved_home`]), or one read-write rule.
+fn home_rules(i: &ViewInputs, var: &str, dir: &Path, v: &mut FenceView) {
+    if var == CLAUDE_VAR {
+        claude_home_rules(i, dir, v);
+    } else if let Some((read_only, _)) = carved_home(var) {
+        entry_rules(dir, read_only, v);
+    } else {
+        v.rw.push(s(dir));
+    }
+}
+
 /// The workspace folders registered on this server (`None`: no database,
 /// or it can't be read).
 pub fn registered_workspaces() -> Option<Vec<PathBuf>> {
@@ -869,17 +976,24 @@ fn harness_rules(i: &ViewInputs, slots: &Path, v: &mut FenceView) -> Result<(), 
         let tool_home = i.home.join(default_dir);
         match pinned_home(i, slots, var, &tool_home)? {
             Some((dir, slot)) => {
-                if *var == CLAUDE_VAR {
-                    claude_home_rules(i, &dir, v);
-                } else {
-                    v.rw.push(s(&dir));
-                }
+                home_rules(i, var, &dir, v);
                 // A slot's links into the tool's own home: only the ones K2's
                 // slot code makes, each to the same-named entry there.
                 if slot {
                     for (target, write) in slot_links(&dir, &tool_home, var) {
                         if !under(&target, &canon(i.k2_home)) {
                             if write {
+                                // A database's -wal / -shm beside it (made
+                                // by prepare_harness_homes), when they are
+                                // plain files there.
+                                if target.to_string_lossy().ends_with(".sqlite") {
+                                    for suffix in ["-wal", "-shm"] {
+                                        let side = PathBuf::from(format!("{}{suffix}", target.display()));
+                                        if std::fs::symlink_metadata(&side).is_ok_and(|m| m.is_file()) {
+                                            v.rw.push(s(&side));
+                                        }
+                                    }
+                                }
                                 v.rw.push(s(&target));
                             } else {
                                 v.ro.push(s(&target));
@@ -889,11 +1003,7 @@ fn harness_rules(i: &ViewInputs, slots: &Path, v: &mut FenceView) -> Result<(), 
                 }
             }
             None => {
-                if *var == CLAUDE_VAR {
-                    claude_home_rules(i, &tool_home, v);
-                } else {
-                    v.rw.push(s(&tool_home));
-                }
+                home_rules(i, var, &tool_home, v);
                 if let Some(f) = default_file {
                     if CLAUDE_READ_ONLY_ENTRIES.contains(f) {
                         v.ro.push(s(&i.home.join(f)));
@@ -1951,3 +2061,7 @@ mod claude_tests;
 #[cfg(all(test, unix))]
 #[path = "agent_fence_run_tests.rs"]
 mod run_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_codex_tests.rs"]
+mod codex_tests;

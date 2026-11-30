@@ -642,8 +642,22 @@ cmd_daemon_survive() {
     local sub="${1:-status}" resp
     case "$sub" in
         on|off)
+            # 0.46.20: the setting before the change (unset, on and auto
+            # all mean on since 0.46.5), so `on` says whether running
+            # sessions change at all; "?" when it can't be read.
+            local prev="?"
+            if [ "$sub" = "on" ]; then
+                prev=$(cli_request "/cli/settings/get" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "null")
+    print(str((d.get("terminal") or {}).get("ptyd") or "") if isinstance(d, dict) and not d.get("error") else "?")
+except Exception:
+    print("?")
+' 2>/dev/null) || prev="?"
+            fi
             resp=$(cli_post_json "/cli/settings/update" "{\"terminal\":{\"ptyd\":\"$sub\"}}")
-            printf '%s' "$resp" | SV_WANT="$sub" python3 -c '
+            printf '%s' "$resp" | SV_WANT="$sub" SV_PREV="$prev" python3 -c '
 import json, os, sys
 try:
     d = json.loads(sys.stdin.read() or "null")
@@ -656,7 +670,7 @@ if got != os.environ["SV_WANT"]:
     print("Error: the daemon kept terminal.ptyd=%s" % got, file=sys.stderr); sys.exit(1)
 if got == "on":
     print("Agents keep running through updates and restarts: on.")
-    print("New agent sessions run under k2-ptyd; sessions already running stop at the next restart.")
+    print({"off": "New agent sessions run under k2-ptyd; sessions already running stop at the next restart.", "?": "New agent sessions run under k2-ptyd; any session started while this was off stops at the next restart."}.get(os.environ.get("SV_PREV", "?").strip().lower(), "Nothing changes for running sessions: they already run under k2-ptyd."))
 else:
     print("Agents keep running through updates and restarts: off. New sessions stop with the daemon.")
 ' || exit $?

@@ -19,7 +19,8 @@
 //! - `_daemon_wait_ready` (`--wait`): two seconds, then up to 30 GETs of
 //!   `/boot-status` two seconds apart, connect 3 s, at most 5 s, with the
 //!   token as Bearer when there is one ([`wait_ready`]).
-//! - `survive on|off`: `cli_post_json /cli/settings/update`; `survive
+//! - `survive on|off`: `cli_post_json /cli/settings/update` (`on` reads
+//!   `cli_request /cli/settings/get` first, 0.46.20); `survive
 //!   status`: `cli_request /cli/settings/get`, then `/boot-status` with
 //!   `$TOKEN` (connect 3 s, at most 5 s). Then what the shell's Python
 //!   prints of them.
@@ -901,6 +902,19 @@ fn survive(client: &mut Client, sv: Survive) -> Exit {
             let body = format!("{{\"terminal\":{{\"ptyd\":\"{want}\"}}}}");
             let mut closing = crate::prelude::Closing::default();
             let passport = client.passport().is_some();
+            // 0.46.20: `on` reads the setting first, as the shell does, so
+            // it can say whether running sessions change ("?" unread).
+            let prev = if on {
+                match client.call(Channel::Tcp, "/cli/settings/get", Call::Request(&[])) {
+                    Ok(r) => {
+                        closing.answer(&r, passport);
+                        prev_reader(&held(&r.body))
+                    }
+                    Err(_) => "?".to_string(),
+                }
+            } else {
+                "?".to_string()
+            };
             let resp = match client.call(
                 Channel::Tcp,
                 "/cli/settings/update",
@@ -917,7 +931,7 @@ fn survive(client: &mut Client, sv: Survive) -> Exit {
                 }
                 Err(_) => Vec::new(),
             };
-            let exit = switch_reader(&String::from_utf8_lossy(&resp), want).print();
+            let exit = switch_reader(&String::from_utf8_lossy(&resp), want, &prev).print();
             closing.flush(client, exit);
             exit
         }
@@ -971,8 +985,28 @@ fn terminal_ptyd(d: &Value, line: u32) -> Result<Option<Value>, Raise> {
     }
 }
 
-/// `on|off`'s Python on the answer (`SV_WANT` is `want`).
-pub fn switch_reader(raw: &str, want: &str) -> Shown {
+/// `on`'s first Python, on `/cli/settings/get`'s answer: the setting as
+/// it was (`terminal.ptyd`, "" when unset), or "?" when the answer isn't
+/// a settings object (unparseable, not an object, an error, a `terminal`
+/// that isn't an object).
+pub fn prev_reader(body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(body);
+    let text = if text.is_empty() { "null" } else { text.as_ref() };
+    let Ok(d) = loads(text) else { return "?".into() };
+    if !matches!(d, Value::Object(_)) || py_get(&d, "error", 0).ok().flatten().is_some_and(py::truthy) {
+        return "?".into();
+    }
+    let t = py_get(&d, "terminal", 0).ok().flatten().filter(|v| py::truthy(v));
+    match t {
+        None => String::new(),
+        Some(t @ Value::Object(_)) => py_get(t, "ptyd", 0).ok().flatten().filter(|v| py::truthy(v)).map(py::str_of).unwrap_or_default(),
+        Some(_) => "?".into(),
+    }
+}
+
+/// `on|off`'s Python on the answer (`SV_WANT` is `want`, `SV_PREV` is
+/// `prev`, from [`prev_reader`]).
+pub fn switch_reader(raw: &str, want: &str, prev: &str) -> Shown {
     let text = if raw.is_empty() { "null" } else { raw };
     let Ok(d) = loads(text) else {
         return Shown::err(
@@ -1004,9 +1038,14 @@ pub fn switch_reader(raw: &str, want: &str) -> Shown {
         );
     }
     if want == "on" {
-        Shown::out(
-            "Agents keep running through updates and restarts: on.\nNew agent sessions run under k2-ptyd; sessions already running stop at the next restart.\n",
-        )
+        // Unset, on and auto all mean on since 0.46.5: only from off do
+        // the sessions already running change.
+        let running = match prev.trim().to_lowercase().as_str() {
+            "off" => "New agent sessions run under k2-ptyd; sessions already running stop at the next restart.",
+            "?" => "New agent sessions run under k2-ptyd; any session started while this was off stops at the next restart.",
+            _ => "Nothing changes for running sessions: they already run under k2-ptyd.",
+        };
+        Shown::out(format!("Agents keep running through updates and restarts: on.\n{running}\n"))
     } else {
         Shown::out(
             "Agents keep running through updates and restarts: off. New sessions stop with the daemon.\n",
@@ -1300,14 +1339,14 @@ mod tests {
 
     #[test]
     fn the_survive_readers_print_what_the_python_prints() {
-        let on = switch_reader(r#"{"terminal":{"ptyd":"on"}}"#, "on");
+        let on = switch_reader(r#"{"terminal":{"ptyd":"on"}}"#, "on", "");
         assert_eq!(on.exit, Exit::Ok);
         assert!(on.stdout.starts_with("Agents keep running"));
-        let kept = switch_reader(r#"{"terminal":{"ptyd":1}}"#, "on");
+        let kept = switch_reader(r#"{"terminal":{"ptyd":1}}"#, "on", "");
         assert_eq!(kept.stderr, "Error: the daemon kept terminal.ptyd=1\n");
-        assert_eq!(switch_reader("{}", "off").exit, Exit::Ok);
-        assert_eq!(switch_reader("[1]", "on").exit, Exit::Refused);
-        assert_eq!(switch_reader("nope", "on").exit, Exit::Error);
+        assert_eq!(switch_reader("{}", "off", "?").exit, Exit::Ok);
+        assert_eq!(switch_reader("[1]", "on", "").exit, Exit::Refused);
+        assert_eq!(switch_reader("nope", "on", "").exit, Exit::Error);
         let s =
             status_reader("{\"terminal\":{\"ptyd\":\" OFF \"}}\n{\"ptyd\":\"on\",\"adopted\":2}");
         assert_eq!(
@@ -1316,5 +1355,37 @@ mod tests {
         );
         let unset = status_reader("{}\n");
         assert_eq!(unset.stdout, "Setting:  terminal.ptyd = unset (on)\n");
+    }
+
+    /// 0.46.20: unset, on and auto all mean on since 0.46.5, so `survive
+    /// on` from them changes nothing for running sessions and says so;
+    /// only from off do running sessions stop at the next restart. The
+    /// same lines as the shell (tests/cli/daemon_survive_switch.sh).
+    #[test]
+    fn survive_on_says_whether_running_sessions_change() {
+        let on = |prev: &str| switch_reader(r#"{"terminal":{"ptyd":"on"}}"#, "on", prev).stdout;
+        let head = "Agents keep running through updates and restarts: on.\n";
+        for prev in ["", "on", "auto", " ON "] {
+            assert_eq!(on(prev), format!("{head}Nothing changes for running sessions: they already run under k2-ptyd.\n"), "{prev:?}");
+        }
+        for prev in ["off", " OFF "] {
+            assert_eq!(on(prev), format!("{head}New agent sessions run under k2-ptyd; sessions already running stop at the next restart.\n"), "{prev:?}");
+        }
+        assert_eq!(on("?"), format!("{head}New agent sessions run under k2-ptyd; any session started while this was off stops at the next restart.\n"));
+        for (body, want) in [
+            ("{}", ""),
+            (r#"{"terminal":{}}"#, ""),
+            (r#"{"terminal":null}"#, ""),
+            (r#"{"terminal":{"ptyd":"off"}}"#, "off"),
+            (r#"{"terminal":{"ptyd":"auto"}}"#, "auto"),
+            (r#"{"terminal":{"ptyd":""}}"#, ""),
+            ("", "?"),
+            ("nope", "?"),
+            ("[1]", "?"),
+            (r#"{"error":"owner only"}"#, "?"),
+            (r#"{"terminal":[1]}"#, "?"),
+        ] {
+            assert_eq!(prev_reader(body.as_bytes()), want, "{body:?}");
+        }
     }
 }

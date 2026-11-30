@@ -1179,6 +1179,31 @@ fn an_unknown_owner_split_never_shows_a_pass() {
     assert!(card.iter().all(|c| c.status != Status::Pass));
 }
 
+/// Fail closed (Steward, 0.46.20): only nothing at compliance.db's path
+/// reads as "no runs saw it". Anything else there that can't be read as a
+/// store counts as seen: a corrupt file, an emptied file, a folder, a link.
+#[test]
+fn a_compliance_db_that_cant_be_read_counts_as_having_seen_the_login_store() {
+    let dir = TempDir::new("compliance-unreadable");
+    let root = dir.0.join("compliance");
+    std::fs::create_dir_all(&root).expect("root");
+    let db = root.join(super::store::DB_FILE);
+    assert_eq!(super::store::runs_saw_login_store(&root), None, "nothing there");
+    std::fs::write(&db, b"this is not a database, not even close to one").expect("corrupt");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "a corrupt file");
+    std::fs::write(&db, b"").expect("emptied");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "an emptied file");
+    std::fs::remove_file(&db).expect("rm");
+    std::fs::create_dir(&db).expect("a folder in its place");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "a folder");
+    std::fs::remove_dir(&db).expect("rmdir");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("nowhere"), &db).expect("a dangling link");
+        assert_eq!(super::store::runs_saw_login_store(&root), Some(true), "a link");
+    }
+}
+
 /// The store's v2 records what each run saw of the login store; a v1 file
 /// is upgraded once, and its old runs read as neither seen nor unseen.
 #[test]

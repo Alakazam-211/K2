@@ -680,18 +680,26 @@ pub fn migrate(conn: &Connection) -> Result<()> {
 }
 
 /// Whether a run kept in the store at `root` saw the login store or its
-/// claim record. `None`: no compliance.db there. A file that can't be read
-/// counts as having seen it (fail closed). Read only: nothing is created,
-/// upgraded or swept.
+/// claim record. `None` only when nothing is at compliance.db's path. Fail
+/// closed: anything else there that can't be read as a store counts as
+/// having seen it (a folder, a link, an unreadable or corrupt file, or an
+/// emptied one: a store this code opened is never at version 0). A v1 file
+/// (before 0.46.20) recorded nothing, so it reads as not seen. Read only:
+/// nothing is created, upgraded or swept.
 pub fn runs_saw_login_store(root: &Path) -> Option<bool> {
     let db = root.join(DB_FILE);
-    if !db.is_file() {
-        return None;
+    match std::fs::symlink_metadata(&db) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Ok(m) if m.is_file() => {}
+        _ => return Some(true),
     }
     let read = || -> rusqlite::Result<bool> {
         let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v == 0 {
+            return Ok(true);
+        }
         if v < 2 {
             return Ok(false);
         }

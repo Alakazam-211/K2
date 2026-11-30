@@ -1192,6 +1192,20 @@ fn compliance_split_a_folder_in_the_stores_place_reads_hosted() {
     assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE)));
 }
 
+/// Case: the login store missing and compliance.db there but unreadable:
+/// hosted with the note, never "no logins yet" (Steward, 0.46.20).
+#[test]
+fn compliance_split_store_missing_and_an_unreadable_compliance_db_reads_hosted() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let root = k2_core::compliance::default_root();
+    std::fs::create_dir_all(&root).expect("root");
+    std::fs::write(root.join(cc::store::DB_FILE), b"not a database at all, just bytes").expect("corrupt");
+    assert!(!k2_core::connect_users::store_present(), "no login store");
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)));
+}
+
 /// M1: a claimed rented server whose marker was removed after the claim
 /// reads hosted, and `k2cloud` as its only Owner reads unknown (no named
 /// person), never "Owner: k2cloud." and a pass. Before the claim it was

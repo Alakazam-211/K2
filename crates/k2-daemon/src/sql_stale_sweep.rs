@@ -214,7 +214,12 @@ mod tests {
     #[test]
     fn the_sweep_names_only_k2s_own_roles_and_keeps_the_grantees_and_the_database_s_own() {
         let sql = sweep_sql("ws_a", &["ws_b_agent".to_string()]);
-        assert!(sql.contains("LIKE 'ws\\_%\\_agent'"), "only K2's workspace roles: {sql}");
+        // The pattern goes in as an E'' literal with its backslashes doubled
+        // (K2's quoting); it reads back as the pattern ws\_%\_agent.
+        assert!(sql.contains("LIKE E'ws\\\\_%\\\\_agent'"), "only K2's workspace roles: {sql}");
+        let lit = ops::pg_quote_literal(K2_ROLE_LIKE);
+        let read = lit.strip_prefix("E'").and_then(|l| l.strip_suffix('\'')).expect("an E'' literal").replace("\\\\", "\\").replace("''", "'");
+        assert_eq!(read, "ws\\_%\\_agent", "the literal means the pattern: {lit}");
         assert!(sql.contains("ARRAY['ws_a_agent', 'ws_a_migrator', 'ws_b_agent']::text[]"), "{sql}");
         assert!(sql.contains("pg_catalog.pg_get_userbyid(c.relowner) = current_user"), "only what the migrator owns: {sql}");
         assert!(sql.contains("ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM %I"), "{sql}");

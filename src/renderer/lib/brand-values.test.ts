@@ -923,6 +923,38 @@ describe('the Help explorer catalog and the widget kit manifest a brand\'s build
     expect(JSON.stringify(after)).toContain('K2Diff.render(')
   })
 
+  it('the live views\' samples lose their spec notes and name the brand\'s product; _view stays', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const files = readdirSync(mod.LIVE_VIEW_SAMPLES, { recursive: true }).map(String).filter((f: string) => f.endsWith('.json'))
+    expect(files.length).toBeGreaterThan(10)
+    const word = /(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/
+    let views = 0
+    for (const f of files) {
+      const text = readFileSync(join(mod.LIVE_VIEW_SAMPLES, f), 'utf8')
+      expect(mod.brandLiveSampleJson(text, { product: 'K2' })).toBe(text)
+      const out = JSON.parse(mod.brandLiveSampleJson(text, { product: 'Globex Desk' }))
+      const walk = (v: unknown): void => {
+        if (typeof v === 'string') expect(v, f).not.toMatch(word)
+        else if (Array.isArray(v)) v.forEach(walk)
+        else if (v && typeof v === 'object') {
+          for (const [k, x] of Object.entries(v)) {
+            if (k.startsWith('_')) expect(k, f).toBe('_view')
+            if (k === '_view') views++
+            walk(x)
+          }
+        }
+      }
+      walk(out)
+    }
+    expect(views).toBeGreaterThan(0)
+    const saves = JSON.parse(mod.brandLiveSampleJson(readFileSync(join(mod.LIVE_VIEW_SAMPLES, 'scene/samples/saves.json'), 'utf8'), { product: 'Globex Desk' }))
+    const titles = JSON.stringify(saves)
+    expect(titles).toContain("a save Globex Desk can't keep live: declined, edits pause")
+    expect(titles).toContain('the file is moved or deleted outside Globex Desk: missing')
+    expect(titles).toContain('The file was deleted or moved outside Globex Desk.')
+    expect(mod.brandLiveSampleJson('{"form":"visible range (K2 Design ask 1)","_note":"x"}', { product: 'Globex Desk' })).toBe('{\n "form": "visible range"\n}\n')
+  })
+
   it('the widget capabilities\' words name the brand\'s product, in strings only', async () => {
     const mod = await import(/* @vite-ignore */ SCRIPT)
     const text = readFileSync(mod.CAPS_SOURCE, 'utf8')

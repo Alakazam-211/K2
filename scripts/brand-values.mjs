@@ -1083,6 +1083,38 @@ export function brandZenLibJson(text, brand) {
   return `${JSON.stringify(doc, null, 2)}\n`
 }
 
+/** The live views' sample files (JSON under this folder). */
+export const LIVE_VIEW_SAMPLES = join(ROOT, 'src/renderer/lib/live-view')
+
+/** The sample keys a program reads though they start with _ (the goldens
+ *  read each frame's _view). */
+export const LIVE_SAMPLE_KEPT_NOTES = ['_view']
+
+/** A live-view sample's text for a brand that isn't ours: its spec notes
+ *  (every key starting with _, less LIVE_SAMPLE_KEPT_NOTES) are left out,
+ *  a note naming one of our teams in brackets ("(K2 Design ask 1)") is
+ *  taken out of the text it sits in, and our product's name as a word in
+ *  what is left is the brand's (the save panel's lines). For brand/k2 the
+ *  text itself. */
+export function brandLiveSampleJson(text, brand) {
+  if (brand.product === SOURCE_PRODUCT) return text
+  const word = /(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/g
+  const teamNote = /\s*\([^()]*(?<![A-Za-z0-9_])K2 (?:Design|Cores|Render)(?![A-Za-z0-9_])[^()]*\)/g
+  const fix = (v) => {
+    if (typeof v === 'string') return v.replace(teamNote, '').replace(word, () => brand.product)
+    if (Array.isArray(v)) return v.map(fix)
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.entries(v)
+          .filter(([k]) => !k.startsWith('_') || LIVE_SAMPLE_KEPT_NOTES.includes(k))
+          .map(([k, x]) => [k, fix(x)]),
+      )
+    }
+    return v
+  }
+  return `${JSON.stringify(fix(JSON.parse(text)), null, 1)}\n`
+}
+
 /** The widget capabilities' words (contract-gen's output, read by the
  *  widget permission sheets). */
 export const CAPS_SOURCE = join(ROOT, 'src/renderer/lib/k2-caps.generated.ts')
@@ -1108,7 +1140,8 @@ export function brandModuleStrings(text, brand) {
  *  the Help explorer's catalog import points at this build's catalog
  *  (catalogFor), the widget kit manifest's prose names the brand's
  *  product (brandZenLibJson), and so do the widget capabilities' words
- *  (brandModuleStrings on k2-caps.generated.ts). vite.config.ts and vite.config.web.ts use it
+ *  (brandModuleStrings on k2-caps.generated.ts); the live views' sample
+ *  files lose their spec notes (brandLiveSampleJson). vite.config.ts and vite.config.web.ts use it
  *  beside viteBrandValues. */
 export function viteBrandCatalog() {
   let catalog = null
@@ -1128,7 +1161,14 @@ export function viteBrandCatalog() {
     transform(code, id) {
       if (!brand) return null
       const file = resolve(id.split('?')[0])
-      const out = file === ZEN_LIB_SOURCE ? brandZenLibJson(code, brand) : file === CAPS_SOURCE ? brandModuleStrings(code, brand) : code
+      const liveSample = file.endsWith('.json') && file.startsWith(`${LIVE_VIEW_SAMPLES}/`)
+      const out = file === ZEN_LIB_SOURCE
+        ? brandZenLibJson(code, brand)
+        : file === CAPS_SOURCE
+          ? brandModuleStrings(code, brand)
+          : liveSample
+            ? brandLiveSampleJson(code, brand)
+            : code
       return out === code ? null : { code: out, map: null }
     },
   }

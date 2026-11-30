@@ -250,6 +250,139 @@ impl crate::ctx::Devices for FakeDevices {
     }
 }
 
+
+/// What the fake kernel checks side saw and answers (protocol 23).
+#[derive(Default)]
+struct BadgeLog {
+    /// Every call, in order ("preflight", "load", "unload", "enrol", ...).
+    calls: Vec<String>,
+    /// `Some`: preflight fails with it.
+    preflight_fail: Option<crate::agents_badge::Off>,
+    /// `Some`: the load fails with it (nothing left pinned).
+    load_fail: Option<crate::agents_badge::Off>,
+    pinned: bool,
+    /// What a good load records.
+    rec: crate::agents_badge::Loaded,
+    /// Overrides for what health reads (else the record's own ids).
+    health_links: Option<std::collections::BTreeMap<String, (u32, u32)>>,
+    health_misses: Option<std::collections::BTreeMap<String, u64>>,
+    health_fail: Option<crate::agents_badge::Off>,
+    counters: (u64, u64, u64),
+    scope_agent: std::collections::BTreeMap<u64, u32>,
+    tags: std::collections::BTreeMap<u32, u32>,
+    allow: std::collections::BTreeSet<[u8; 16]>,
+    fd0: HashMap<u32, crate::agents_badge::Fd0>,
+    host_pts: Option<u64>,
+    /// What the open descriptor's fstat says (else the stat's).
+    fstat: Option<crate::agents_badge::Fd0>,
+    enrol_fail: Option<String>,
+    home: Option<String>,
+    fs_magic: Option<i64>,
+}
+
+#[derive(Clone)]
+struct FakeBadge(Rc<RefCell<BadgeLog>>);
+
+struct FakeTty(crate::agents_badge::Fd0);
+impl crate::agents_badge::HeldTty for FakeTty {
+    fn fstat(&self) -> crate::agents_badge::Fd0 {
+        self.0
+    }
+}
+
+impl crate::agents_badge::Badge for FakeBadge {
+    fn preflight(&self, _: &Ctx) -> Result<crate::agents_badge::Plan, crate::agents_badge::Off> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push("preflight".into());
+        l.preflight_fail.clone().map_or(Ok(crate::agents_badge::Plan::default()), Err)
+    }
+    fn load(&self, _: &Ctx, _: &crate::agents_badge::Plan) -> Result<crate::agents_badge::Loaded, crate::agents_badge::Off> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push("load".into());
+        if let Some(o) = l.load_fail.clone() {
+            return Err(o);
+        }
+        l.pinned = true;
+        let mut rec = l.rec.clone();
+        rec.baseline = l.counters;
+        Ok(rec)
+    }
+    fn unload(&self, _: &Ctx, tags: &[String]) -> crate::agents_badge::Unloaded {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("unload {}", tags.join(",")));
+        let detached = l.scope_agent.len() as u64;
+        l.pinned = false;
+        l.scope_agent.clear();
+        l.allow.clear();
+        crate::agents_badge::Unloaded { detached, ..Default::default() }
+    }
+    fn pinned(&self, _: &Ctx) -> bool {
+        self.0.borrow().pinned
+    }
+    fn health(&self, _: &Ctx) -> Result<crate::agents_badge::Health, crate::agents_badge::Off> {
+        let l = self.0.borrow();
+        if let Some(o) = l.health_fail.clone() {
+            return Err(o);
+        }
+        if !l.pinned {
+            return Err(crate::agents_badge::Off::new(k2_root_proto::agent_badge::Reason::TaggerFault, "nothing pinned"));
+        }
+        Ok(crate::agents_badge::Health {
+            links: l.health_links.clone().unwrap_or_else(|| l.rec.links.clone()),
+            misses: l.health_misses.clone().unwrap_or_else(|| l.rec.misses.clone()),
+            counters: l.counters,
+            scopes: l.scope_agent.keys().copied().collect(),
+        })
+    }
+    fn fd0(&self, _: &Ctx, pid: u32) -> Option<crate::agents_badge::Fd0> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("stat fd0 {pid}"));
+        l.fd0.get(&pid).copied()
+    }
+    fn host_pts_dev(&self, _: &Ctx) -> Option<u64> {
+        self.0.borrow().host_pts
+    }
+    fn open_fd0(&self, _: &Ctx, pid: u32) -> Result<Box<dyn crate::agents_badge::HeldTty>, String> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("open fd0 {pid}"));
+        let st = l.fstat.or_else(|| l.fd0.get(&pid).copied()).ok_or("no fd 0")?;
+        Ok(Box::new(FakeTty(st)))
+    }
+    fn enrol(&self, _: &Ctx, _: &crate::fsx::Dir, scope: u64, agent: u32, pty: u32) -> Result<(), String> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("enrol {agent} {pty}"));
+        if let Some(e) = l.enrol_fail.clone() {
+            return Err(e);
+        }
+        l.scope_agent.insert(scope, agent);
+        l.tags.insert(pty, agent);
+        Ok(())
+    }
+    fn unenrol(&self, _: &Ctx, scope: u64, pty: Option<u32>) {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("unenrol {pty:?}"));
+        l.scope_agent.remove(&scope);
+        if let Some(n) = pty {
+            l.tags.insert(n, 0);
+        }
+    }
+    fn set_allow(&self, _: &Ctx, remove: &[[u8; 16]], add: &[[u8; 16]]) -> Result<(), String> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("allow -{} +{}", remove.len(), add.len()));
+        for k in remove {
+            l.allow.remove(k);
+        }
+        l.allow.extend(add.iter().copied());
+        Ok(())
+    }
+    fn home_of(&self, _: &str) -> Option<String> {
+        self.0.borrow().home.clone()
+    }
+    fn fs_magic(&self, _: &crate::fsx::Dir) -> Option<i64> {
+        self.0.borrow().fs_magic
+    }
+}
+
 const DAEMON_PID: i32 = 4242;
 const AGENT_PID: i32 = 5151;
 const SUDO_PID: i32 = 6000;
@@ -263,6 +396,7 @@ struct T {
     procs: FakeProcs,
     audit: MemAudit,
     devices: FakeDevices,
+    badge: FakeBadge,
 }
 
 fn mkdirs(root: &Path, dirs: &[&str]) {
@@ -376,6 +510,7 @@ fn box_root() -> T {
     }
     let audit = MemAudit::default();
     let devices = FakeDevices(Rc::new(RefCell::new(DevLog { rdev: HashMap::new(), attached: Vec::new(), fail: None, probe_fail: None })));
+    let badge = FakeBadge(Rc::new(RefCell::new(BadgeLog::default())));
     let ctx = Ctx {
         root: root.clone(),
         real_owners: false,
@@ -391,6 +526,7 @@ fn box_root() -> T {
         rand: Box::new(CountRandom(RefCell::new(0))),
         audit: Box::new(audit.clone()),
         devices: Box::new(devices.clone()),
+        badge: Box::new(badge.clone()),
         out: RefCell::new(Vec::new()),
         lock_timeout_ms: 300,
         waits: false,
@@ -406,6 +542,7 @@ fn box_root() -> T {
         procs,
         audit,
         devices,
+        badge,
     }
 }
 

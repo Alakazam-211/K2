@@ -265,6 +265,15 @@
 //!   empty` and attaches nothing, so the daemon never sends it and fenced
 //!   sessions get the shared mode. Gated on its own flag, never the number
 //!   alone. Never 23 before 22 ships.
+//! - 23 = 0.46.20: the kernel checks for agent sessions, experimental and
+//!   off by default ([`crate::agent_badge`]). New verbs `agents badge
+//!   enable|disable|status|load|check|allow` (daemon class) and the `badge`
+//!   flag after `devices` on `agents scope … fenced`, which never refuses a
+//!   scope. Available only where provisioning placed
+//!   [`crate::agent_badge::MARKER`]; `disable` is never refused. Under
+//!   `namespaces.agentbadge`, [`crate::agent_badge::MIN_PROTOCOL`]; a 22
+//!   helper refuses the verbs and the flag, so the daemon sends neither.
+//!   Gated on its own flag, never the number alone. Never 24 before 23 ships.
 //!
 //! - 24 = 0.46.20: the root owner reset
 //!   ([`crate::owner_reset`]), `reset-owner-password <login>`. Not a
@@ -571,7 +580,7 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 24, "protocol 24 = 0.46.20's root owner reset (on top of 22; 23 is another 0.46.20 lane); 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(PROTOCOL, 24, "protocol 24 = 0.46.20's root owner reset (on top of 22 and 23); 23 = the kernel checks (experimental, off by default) in 0.46.20; 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
         assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),
@@ -601,6 +610,11 @@ mod tests {
         assert!(crate::agent_devices::MIN_PROTOCOL > COMPLIANCE_MIN_PROTOCOL, "above 21's report card read");
         assert!(crate::agent_devices::MIN_PROTOCOL <= PROTOCOL, "this build speaks it");
         assert_eq!(crate::agent_devices::NAMESPACE, "agentttys");
+        assert_eq!(crate::agent_badge::MIN_PROTOCOL, 23, "the kernel checks are protocol 23, never 22");
+        assert!(crate::agent_badge::MIN_PROTOCOL > crate::agent_devices::MIN_PROTOCOL, "above 22's terminal devices");
+        assert!(crate::agent_badge::MIN_PROTOCOL <= PROTOCOL, "this build speaks it");
+        assert_eq!(crate::agent_badge::NAMESPACE, "agentbadge");
+        assert!(crate::verbs::catalog().iter().any(|v| v.argv() == ["agents", "badge", "disable"]), "protocol 23 carries agents badge");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["agents", "empty", "ws-1", "0123456789abcdef"]),
             "protocol 22 carries agents empty"

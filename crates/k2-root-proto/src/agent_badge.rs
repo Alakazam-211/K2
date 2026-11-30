@@ -58,8 +58,10 @@ pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 pub const MAX_NUM_TAGS: u32 = 1 << 20;
 pub const SCOPE_AGENT_MAX: u32 = 65_536;
 pub const ALLOW_SOCK_MAX: u32 = 16_384;
-/// How many extra socket paths one `allow` takes.
+/// How many extra socket paths one `allow` takes (on its stdin, one a line).
 pub const ALLOW_PATHS_MAX: usize = 16;
+/// `allow`'s stdin cap.
+pub const ALLOW_STDIN_CAP: usize = ALLOW_PATHS_MAX * 4097;
 /// The kernel's license string for every program.
 pub const LICENSE: &str = "Dual MIT/GPL";
 /// Pin names under [`PIN_DIR`].
@@ -127,9 +129,10 @@ pub enum BadgeVerb {
     /// The health checks; any fault unloads (needs the state on).
     Check,
     /// List the session's hook socket (`<cells>/<sid>.sock`) and any extra
-    /// socket paths for the workspace's agent by (device, inode), replacing
-    /// what an earlier `allow` for the session wrote.
-    Allow { ws: crate::agent_cgroup::AgentWs, sid: String, paths: Vec<String> },
+    /// socket paths (stdin, [`allow_paths`]) for the workspace's agent by
+    /// (device, inode), replacing what an earlier `allow` for the session
+    /// wrote.
+    Allow { ws: crate::agent_cgroup::AgentWs, sid: String },
 }
 
 impl BadgeVerb {
@@ -141,12 +144,7 @@ impl BadgeVerb {
             ["status"] => BadgeVerb::Status,
             ["load"] => BadgeVerb::Load,
             ["check"] => BadgeVerb::Check,
-            ["allow", ws, sid, paths @ ..] => {
-                if !session_ok(sid) || paths.len() > ALLOW_PATHS_MAX || !paths.iter().all(|p| allow_path_ok(p)) {
-                    return None;
-                }
-                BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string(), paths: paths.iter().map(|p| p.to_string()).collect() }
-            }
+            ["allow", ws, sid] if session_ok(sid) => BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string() },
             _ => return None,
         })
     }
@@ -159,11 +157,7 @@ impl BadgeVerb {
             BadgeVerb::Status => vec!["status".into()],
             BadgeVerb::Load => vec!["load".into()],
             BadgeVerb::Check => vec!["check".into()],
-            BadgeVerb::Allow { ws, sid, paths } => {
-                let mut v = vec!["allow".to_string(), ws.as_str().to_string(), sid.clone()];
-                v.extend(paths.iter().cloned());
-                v
-            }
+            BadgeVerb::Allow { ws, sid } => vec!["allow".to_string(), ws.as_str().to_string(), sid.clone()],
         }
     }
 
@@ -186,10 +180,24 @@ impl BadgeVerb {
             BadgeVerb::Status,
             BadgeVerb::Load,
             BadgeVerb::Check,
-            BadgeVerb::Allow { ws: ws.clone(), sid: "0f0e0d0c-0b0a-4900-8000-000000000001".into(), paths: vec![] },
-            BadgeVerb::Allow { ws, sid: "s1".into(), paths: vec!["/srv/app/run/app.sock".into()] },
+            BadgeVerb::Allow { ws: ws.clone(), sid: "0f0e0d0c-0b0a-4900-8000-000000000001".into() },
+            BadgeVerb::Allow { ws, sid: "s1".into() },
         ]
     }
+}
+
+/// `allow`'s stdin: extra socket paths, one a line (empty: none). Each
+/// must pass [`allow_path_ok`]; at most [`ALLOW_PATHS_MAX`].
+pub fn allow_paths(stdin: &[u8]) -> Result<Vec<String>, String> {
+    let text = std::str::from_utf8(stdin).map_err(|_| "the socket paths are not text")?;
+    let paths: Vec<String> = text.lines().filter(|l| !l.is_empty()).map(str::to_string).collect();
+    if paths.len() > ALLOW_PATHS_MAX {
+        return Err(format!("more than {ALLOW_PATHS_MAX} socket paths"));
+    }
+    if let Some(bad) = paths.iter().find(|p| !allow_path_ok(p)) {
+        return Err(format!("not an absolute socket path: {:?}", bad.chars().take(80).collect::<String>()));
+    }
+    Ok(paths)
 }
 
 /// The root-only unload entry (`k2-root-helper badge-unload`): accepted

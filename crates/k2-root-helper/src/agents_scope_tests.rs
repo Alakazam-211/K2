@@ -1061,3 +1061,7 @@ fn version_announces_agentttys_at_protocol_22() {
 
 #[path = "agents_scope_policy_tests.rs"]
 mod policy_tests;
+
+// `agents badge` and the `badge` flag (protocol 23, the kernel checks), same doubles.
+#[path = "agents_badge_tests.rs"]
+mod badge_tests;

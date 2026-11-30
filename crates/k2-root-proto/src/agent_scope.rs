@@ -437,11 +437,13 @@ pub fn unit_files(sleep: &str) -> Option<Vec<(&'static str, String)>> {
 /// are M1b's (protocol 19 too), in `crate::verbs::Verb`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopeVerb {
-    /// `agents scope <ws> <id> <pid> <start> <open|fenced> [mem=N] [cpu=N] [devices]`.
+    /// `agents scope <ws> <id> <pid> <start> <open|fenced> [mem=N] [cpu=N] [devices [badge]]`.
     /// `devices` (protocol 22, fenced only): the daemon asks for the
     /// terminal device program on the scope (a terminal session in the
-    /// device mode); without it root attaches none.
-    Scope { ws: AgentWs, id: ScopeId, pid: u32, start: u64, kind: Kind, caps: Caps, devices: bool },
+    /// device mode); without it root attaches none. `badge` (protocol 23,
+    /// after `devices` only): enrol the scope in the kernel checks
+    /// ([`crate::agent_badge`]); it never refuses the scope.
+    Scope { ws: AgentWs, id: ScopeId, pid: u32, start: u64, kind: Kind, caps: Caps, devices: bool, badge: bool },
     /// `agents adopt <ws> <id> <open|fenced>`: every process left in the
     /// old layout's `<unit>/agents/a-<ws>` into one new scope.
     Adopt { ws: AgentWs, id: ScopeId, kind: Kind },
@@ -469,6 +471,10 @@ impl ScopeVerb {
         Some(match rest {
             ["scope", ws, id, pid, start, kind, rest @ ..] => {
                 let kind = Kind::parse(kind)?;
+                let (badge, rest) = match rest.split_last() {
+                    Some((&"badge", before)) if kind == Kind::Fenced && before.last() == Some(&"devices") => (true, before),
+                    _ => (false, rest),
+                };
                 let (devices, caps) = match rest.split_last() {
                     Some((&"devices", caps)) if kind == Kind::Fenced => (true, caps),
                     _ => (false, rest),
@@ -481,6 +487,7 @@ impl ScopeVerb {
                     kind,
                     caps: Caps::parse(caps)?,
                     devices,
+                    badge,
                 }
             }
             ["adopt", ws, id, kind] => ScopeVerb::Adopt { ws: AgentWs::parse(ws)?, id: ScopeId::parse(id)?, kind: Kind::parse(kind)? },
@@ -498,11 +505,14 @@ impl ScopeVerb {
     pub fn tail(&self) -> Vec<String> {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         match self {
-            ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices } => {
+            ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices, badge } => {
                 let mut v = s(&["scope", ws.as_str(), id.as_str(), &pid.to_string(), &start.to_string(), kind.as_str()]);
                 v.extend(caps.tokens());
                 if *devices {
                     v.push("devices".into());
+                    if *badge {
+                        v.push("badge".into());
+                    }
                 }
                 v
             }
@@ -535,7 +545,7 @@ impl ScopeVerb {
         let ws = AgentWs::parse("ws-1").expect("ws");
         let id = ScopeId::parse("0123456789abcdef").expect("id");
         vec![
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 123456, kind: Kind::Open, caps: Caps::default(), devices: false },
+            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 123456, kind: Kind::Open, caps: Caps::default(), devices: false, badge: false },
             ScopeVerb::Scope {
                 ws: ws.clone(),
                 id: id.clone(),
@@ -544,9 +554,11 @@ impl ScopeVerb {
                 kind: Kind::Fenced,
                 caps: Caps { mem_mb: Some(512), cpu_pct: Some(150) },
                 devices: false,
+                badge: false,
             },
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Open, caps: Caps { mem_mb: None, cpu_pct: Some(50) }, devices: false },
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Fenced, caps: Caps::default(), devices: true },
+            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Open, caps: Caps { mem_mb: None, cpu_pct: Some(50) }, devices: false, badge: false },
+            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Fenced, caps: Caps::default(), devices: true, badge: false },
+            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Fenced, caps: Caps::default(), devices: true, badge: true },
             ScopeVerb::Adopt { ws: ws.clone(), id: id.clone(), kind: Kind::Fenced },
             ScopeVerb::Stop { ws: ws.clone(), id: id.clone() },
             ScopeVerb::Empty { ws, id },

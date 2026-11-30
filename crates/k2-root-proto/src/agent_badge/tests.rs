@@ -590,9 +590,7 @@ fn badge_verbs_round_trip_and_refuse_bad_arguments() {
         vec!["allow", "ws-1"],
         vec!["allow", "ws-1", "../x"],
         vec!["allow", "ws-1", "a/b"],
-        vec!["allow", "ws-1", "s", "relative.sock"],
-        vec!["allow", "ws-1", "s", "/a/../b.sock"],
-        vec!["allow", "ws-1", "s", "/a//b.sock"],
+        vec!["allow", "ws-1", "s", "/x.sock"],
         vec!["allow", "WS 1", "s"],
         vec!["load", "now"],
         vec!["unload"],
@@ -600,10 +598,20 @@ fn badge_verbs_round_trip_and_refuse_bad_arguments() {
     ] {
         assert_eq!(BadgeVerb::parse(&bad), None, "{bad:?}");
     }
-    let many: Vec<String> = (0..=ALLOW_PATHS_MAX).map(|n| format!("/s/{n}.sock")).collect();
-    let mut argv = vec!["allow", "ws-1", "s"];
-    argv.extend(many.iter().map(String::as_str));
-    assert_eq!(BadgeVerb::parse(&argv), None, "too many paths");
+    assert_eq!(allow_paths(b""), Ok(vec![]));
+    assert_eq!(allow_paths(b"/srv/a.sock\n/run/b.sock\n"), Ok(vec!["/srv/a.sock".to_string(), "/run/b.sock".to_string()]));
+    for bad in [&b"relative.sock\n"[..], b"/a/../b.sock", b"/a//b.sock", b"/a/./b.sock", b"\xff"] {
+        assert!(allow_paths(bad).is_err(), "{bad:?}");
+    }
+    let many: String = (0..=ALLOW_PATHS_MAX).map(|n| format!("/s/{n}.sock\n")).collect();
+    assert!(allow_paths(many.as_bytes()).is_err(), "too many paths");
+    // Through the verb catalog: stdin is read only for allow.
+    use crate::verbs::Verb;
+    assert_eq!(Verb::parse(&["agents", "badge", "allow", "ws-1", "s1"]), Ok(Verb::AgentBadge(BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse("ws-1").unwrap(), sid: "s1".into() })));
+    assert_eq!(Verb::AgentBadge(BadgeVerb::Status).stdin_cap(), None);
+    assert!(Verb::AgentBadge(BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse("ws-1").unwrap(), sid: "s1".into() }).stdin_cap().is_some());
+    assert_eq!(Verb::AgentBadge(BadgeVerb::Load).namespace(), "agents");
+    assert!(!Verb::AgentBadge(BadgeVerb::Status).takes_lock() && Verb::AgentBadge(BadgeVerb::Load).takes_lock());
     assert!(BadgeVerb::Status.reads_only() && !BadgeVerb::Disable.reads_only());
 }
 

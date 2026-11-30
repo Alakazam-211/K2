@@ -97,7 +97,7 @@ const EVENTS_CAP: usize = 4096;
 
 pub fn run(ctx: &Ctx, v: &ScopeVerb, who: &Caller) -> HResult<J> {
     match v {
-        ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices } => scope(ctx, who, ws, id, *pid, *start, *kind, caps, *devices),
+        ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices, badge } => scope(ctx, who, ws, id, *pid, *start, *kind, caps, *devices, *badge),
         ScopeVerb::Adopt { ws, id, kind } => adopt(ctx, who, ws, id, *kind),
         ScopeVerb::Stop { ws, id } => stop(ctx, ws, id),
         ScopeVerb::Empty { ws, id } => empty(ctx, ws, id),
@@ -229,7 +229,7 @@ fn scope_members(ctx: &Ctx, kind: Kind, ws: &AgentWs, id: &ScopeId) -> Option<Ve
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, kind: Kind, caps: &Caps, devices: bool) -> HResult<J> {
+fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, kind: Kind, caps: &Caps, devices: bool, badge: bool) -> HResult<J> {
     let (_, unit, uid) = daemon_unit(ctx, who)?;
     let held = held_exec(ctx, &unit, ws, pid, start, uid)?;
     require_slice(ctx, kind)?;
@@ -296,7 +296,18 @@ fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u
         return Err(Fail::state(format!("agents scope refused: the terminal device rule: {why} (scope stopped)")));
     }
     let own_json = own.map(|(major, minor)| json!({ "major": major, "minor": minor }));
-    Ok(json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str(), "devices": "attached", "ownPty": own_json }))
+    let mut out = json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str(), "devices": "attached", "ownPty": own_json });
+    // Protocol 23: the kernel checks, only where the daemon asked. This
+    // never refuses the scope: it answers "added" or "off: <reason>", and
+    // the scope runs with the device rule either way.
+    if badge {
+        let answer = match root_cgroup_dir(ctx, &want) {
+            Ok(Some(d)) => crate::agents_badge::enrol(ctx, ws, id, pid, start, held.as_ref(), &|| start_now(ctx, pid), &d),
+            _ => "off: the scope's cgroup can't be read".to_string(),
+        };
+        out["badge"] = answer.into();
+    }
+    Ok(out)
 }
 
 /// `st_rdev` → (major, minor), the kernel's encoding (glibc's
@@ -338,6 +349,8 @@ fn emptied(name: &str, gone: bool) -> J {
 /// (`EMPTY_WAIT` at most). Only that scope; nothing is freed or stopped
 /// here. The daemon frees the session's pty only on `empty: true`.
 fn empty(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
+    // The kernel checks (protocol 23): the scope's entry goes with it.
+    crate::agents_badge::forget_scope(ctx, ws, id);
     let name = scope_name(ws, id);
     let rel = scope_cgroup(Kind::Fenced, ws, id);
     let still_there = || is_dir(&ctx.p(&cg(&rel)));
@@ -616,6 +629,8 @@ fn live_scope_dirs(ctx: &Ctx) -> Vec<(String, PathBuf)> {
 /// R2: no wait under the helper's lock; the scope's 10 s stop timeout
 /// escalates to SIGKILL inside systemd).
 fn stop(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
+    // The kernel checks (protocol 23): the scope's entry goes with it.
+    crate::agents_badge::forget_scope(ctx, ws, id);
     let name = scope_name(ws, id);
     let dir_of = |k: Kind| ctx.p(&cg(&scope_cgroup(k, ws, id)));
     let Some(kind) = Kind::ALL.into_iter().find(|k| is_dir(&dir_of(*k))) else {

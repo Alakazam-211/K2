@@ -19,10 +19,15 @@
 #![cfg(unix)]
 
 pub mod agents;
+pub mod agents_badge;
 pub mod agents_nft;
 pub mod agents_scope;
 pub mod agents_scope_policy;
 pub mod apps;
+#[cfg(target_os = "linux")]
+pub mod badge_selftest;
+#[cfg(target_os = "linux")]
+pub mod badge_sys;
 pub mod caller;
 pub mod compliance;
 pub mod core;
@@ -282,6 +287,7 @@ fn dispatch(
         Verb::AgentsCheck => Some(agents::check(ctx, who)?),
         Verb::AgentScope(v) => Some(agents_scope::run(ctx, v, who)?),
         Verb::AgentNft(v) => Some(agents_nft::run(ctx, v, who)?),
+        Verb::AgentBadge(v) => Some(agents_badge::run(ctx, v, stdin, who)?),
 
         Verb::FrontStatus => Some(front::status(ctx)?),
         Verb::FrontInstall => Some(front::install(ctx, who)?),
@@ -454,6 +460,14 @@ pub fn run(ctx: &Ctx, args: &[&str], stdin: impl Read) -> Outcome {
         stdout: Vec::new(),
         stderr: f.msg,
     };
+    // The kernel checks' root-only unload (protocol 23): never a catalog
+    // verb, so the daemon's sudo rule has no class that reaches it.
+    if args == [k2_root_proto::agent_badge::ROOT_UNLOAD_ARG] {
+        let out = agents_badge::root_unload(ctx);
+        let line = serde_json::json!({ "ns": "agents", "verb": "badge-unload", "class": "root", "code": out.code });
+        ctx.audit.line(&line.to_string());
+        return out;
+    }
     // The root owner reset (protocol 24): never a catalog verb, so the
     // daemon's sudo rule has no class that reaches it; it reads stdin itself.
     if k2_root_proto::owner_reset::is_root_entry(args) {

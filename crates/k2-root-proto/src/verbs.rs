@@ -969,6 +969,10 @@ pub enum Verb {
     /// see `crate::agent_nft`): `agents nft apply|remove|status`, the
     /// log-only `inet k2agents` table.
     AgentNft(crate::agent_nft::NftVerb),
+    /// Protocol 23 (Agent Isolation kernel checks, experimental, off by
+    /// default; `namespaces.agentbadge`; see `crate::agent_badge`):
+    /// `agents badge enable|disable|status|load|check|allow`.
+    AgentBadge(crate::agent_badge::BadgeVerb),
     // front (protocol 8, 0.46.1 front443; see `crate::templates::front_socket_unit`)
     /// `front status` (open, read-only): whether the fixed
     /// `k2-front-443.socket` unit and each system daemon's `k2-front.conf`
@@ -1255,8 +1259,9 @@ impl Verb {
         } else if args.starts_with(&["pg", "psql", "--cluster"]) {
             9
         } else if args.starts_with(&["agents", "scope"]) {
-            // ws, id, pid, start, kind, then `mem=` and `cpu=` (protocol 19).
-            9
+            // ws, id, pid, start, kind, then `mem=` and `cpu=` (protocol 19),
+            // `devices` (22) and `badge` (23).
+            11
         } else if args.starts_with(&["apps", "nft", "app"]) {
             // id, gateway, every box service, then `--db <port>…` (15).
             5 + crate::apps::MAX_BOX_SERVICES + 1 + crate::apps::MAX_DB_PORTS
@@ -1578,6 +1583,7 @@ impl Verb {
                 start: crate::agent_cgroup::start_ok(start).ok_or(REFUSED)?,
             },
             ["agents", "nft", rest @ ..] => Verb::AgentNft(crate::agent_nft::NftVerb::parse(rest).ok_or(REFUSED)?),
+            ["agents", "badge", rest @ ..] => Verb::AgentBadge(crate::agent_badge::BadgeVerb::parse(rest).ok_or(REFUSED)?),
             ["agents", rest @ ..] => Verb::AgentScope(crate::agent_scope::ScopeVerb::parse(rest).ok_or(REFUSED)?),
             ["front", "status"] => Verb::FrontStatus,
             ["front", "install"] => Verb::FrontInstall,
@@ -1868,6 +1874,11 @@ impl Verb {
                 a.extend(v.tail());
                 a
             }
+            Verb::AgentBadge(v) => {
+                let mut a = s(&["agents", "badge"]);
+                a.extend(v.tail());
+                a
+            }
             Verb::FrontStatus => s(&["front", "status"]),
             Verb::FrontInstall => s(&["front", "install"]),
             Verb::FrontRemove => s(&["front", "remove"]),
@@ -2039,6 +2050,7 @@ impl Verb {
             Verb::AgentsPlace { .. } | Verb::AgentsCheck => Daemon,
             Verb::AgentScope(v) => v.class(),
             Verb::AgentNft(v) => v.class(),
+            Verb::AgentBadge(v) => v.class(),
             Verb::FrontStatus | Verb::FrontHttpStatus => Open,
             // Moves who owns the box's :443 onto the daemon's own unit (and
             // back): only the daemon itself may ask.
@@ -2086,6 +2098,8 @@ impl Verb {
             Verb::AppsInstallEngine => Some(CAP_ENGINE),
             Verb::AppsPodmanInstall => Some(crate::podman::CAP_BUNDLE),
             Verb::PgPsql { .. } => Some(CAP_SQL),
+            // Extra socket paths for the kernel checks (protocol 23), one a line.
+            Verb::AgentBadge(crate::agent_badge::BadgeVerb::Allow { .. }) => Some(crate::agent_badge::ALLOW_STDIN_CAP),
             Verb::PgCopyRoles { .. } => Some(CAP_ROLES),
             // The database owner's login (review #1 H1): one small JSON object.
             Verb::PgMoveRestore { .. } => Some(CAP_MOVE_LOGIN),
@@ -2112,6 +2126,9 @@ impl Verb {
             return !v.reads_only();
         }
         if let Verb::AgentNft(v) = self {
+            return !v.reads_only();
+        }
+        if let Verb::AgentBadge(v) = self {
             return !v.reads_only();
         }
         !matches!(
@@ -2428,6 +2445,7 @@ pub fn catalog() -> Vec<Verb> {
     v.extend(SewVerb::catalog().into_iter().map(Verb::Sew));
     v.extend(crate::agent_scope::ScopeVerb::catalog().into_iter().map(Verb::AgentScope));
     v.extend(crate::agent_nft::NftVerb::catalog().into_iter().map(Verb::AgentNft));
+    v.extend(crate::agent_badge::BadgeVerb::catalog().into_iter().map(Verb::AgentBadge));
     v.extend([Verb::FrontStatus, Verb::FrontInstall, Verb::FrontRemove]);
     v.extend([Verb::FrontHttpStatus, Verb::FrontHttpInstall, Verb::FrontHttpRemove]);
     v.extend([
@@ -3175,6 +3193,8 @@ mod tests {
                         // Report only (protocol 20): it reads the table and
                         // the cgroups' inodes, and must not wait on an apply.
                         | Verb::AgentNft(crate::agent_nft::NftVerb::Status)
+                        // Report only (protocol 23): the state and counters.
+                        | Verb::AgentBadge(crate::agent_badge::BadgeVerb::Status)
                         // The report card's firewall read (protocol 21): read-only,
                         // bounded, never the global lock (build pack §4.12).
                         | Verb::ComplianceNftInputPolicy

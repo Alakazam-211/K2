@@ -115,7 +115,7 @@ fn hex_sha(b: &[u8]) -> String {
 
 /// A directory root alone may write: root-owned (in production) and not
 /// group/other-writable.
-fn root_only(ctx: &Ctx, d: &Dir, what: &'static str) -> HResult<()> {
+pub(crate) fn root_only(ctx: &Ctx, d: &Dir, what: &'static str) -> HResult<()> {
     let st = d.stat_self().map_err(|e| Fail::io_err("stat", e))?;
     if crate::fsx::mode(&st) & 0o022 != 0 || (ctx.real_owners && st.st_uid != 0) {
         return Err(Fail::state(what));

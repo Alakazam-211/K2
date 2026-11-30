@@ -1,0 +1,471 @@
+//! `agents badge` and the `badge` flag on `agents scope` (protocol 23, the
+//! kernel checks, experimental and off by default) over the temp root and
+//! the fake kernel side (`FakeBadge`): what is refused when off or not
+//! available, that `disable` never is, that failures unload and record a
+//! reason, the health checks, `allow`'s replacement, and that the flag
+//! never refuses a scope. The kernel's own rows are the root tests.
+
+use super::*;
+use crate::agents_badge::{read_state, write_state, Fd0, Loaded, Off, State};
+use k2_root_proto::agent_badge::{kernel_dev, sock_key, Reason, MARKER, STATE_FILE};
+use std::collections::BTreeMap;
+
+fn badge(t: &T) -> std::cell::RefMut<'_, BadgeLog> {
+    t.badge.0.borrow_mut()
+}
+
+fn calls(t: &T) -> Vec<String> {
+    t.badge.0.borrow().calls.clone()
+}
+
+fn marker_on(t: &T) {
+    std::fs::write(t.p(MARKER), b"").unwrap();
+    std::fs::set_permissions(t.p(MARKER), std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+fn rec() -> Loaded {
+    let mut links = BTreeMap::new();
+    let mut misses = BTreeMap::new();
+    for (n, name) in ["k2b_pty_new", "k2b_pty_kill", "k2b_unix_conn", "k2b_unix_send"].iter().enumerate() {
+        links.insert(name.to_string(), (n as u32 + 1, n as u32 + 11));
+        misses.insert(name.to_string(), 0);
+    }
+    Loaded { links, dev_tag: "a1b2c3d4e5f60708".into(), misses, num_tags: 5120, ..Loaded::default() }
+}
+
+fn badge_argv(rest: &[&str]) -> Vec<String> {
+    let mut v = sv(&["agents", "badge"]);
+    v.extend(sv(rest));
+    v
+}
+
+/// The scope box with the marker, the checks enabled and loaded.
+fn loaded_box() -> T {
+    let t = scope_box(true);
+    marker_on(&t);
+    badge(&t).rec = rec();
+    ok(&call_v(&t, &badge_argv(&["enable"])));
+    let o = call_v(&t, &badge_argv(&["load"]));
+    ok(&o);
+    assert_eq!(json_of(&o)["loaded"], true, "{}", String::from_utf8_lossy(&o.stdout));
+    t
+}
+
+fn refused_with(o: &crate::Outcome, words: &str) {
+    assert_eq!(o.code, exit::STATE, "stdout {} stderr {}", String::from_utf8_lossy(&o.stdout), o.stderr);
+    assert!(o.stderr.contains(words), "{}", o.stderr);
+}
+
+// ── off means nothing ───────────────────────────────────────────────────
+
+/// T-S3: with the checks off nothing loads, every verb but enable,
+/// disable and status answers badge_off, and the fake kernel saw no load.
+#[test]
+fn off_means_nothing_loads_and_the_verbs_answer_badge_off() {
+    let t = scope_box(true);
+    marker_on(&t);
+    let st = json_of(&call_v(&t, &badge_argv(&["status"])));
+    assert_eq!((st["on"].clone(), st["loaded"].clone(), st["available"].clone()), (false.into(), false.into(), true.into()), "{st}");
+    for v in [vec!["load"], vec!["check"], vec!["allow", WS, "s1"]] {
+        refused_with(&call_v(&t, &badge_argv(&v)), "badge_off");
+    }
+    ok(&call_v(&t, &badge_argv(&["disable"])));
+    let c = calls(&t);
+    assert!(!c.iter().any(|x| x == "load" || x == "preflight"), "{c:?}");
+    assert!(!badge(&t).pinned);
+}
+
+/// T-S13: no marker means not available: enable, load and allow refused
+/// with the words; disable still works; a group-writable
+/// `/etc/k2-root-helper` counts as no marker.
+#[test]
+fn without_the_marker_it_is_not_available_and_disable_still_works() {
+    let t = scope_box(true);
+    refused_with(&call_v(&t, &badge_argv(&["enable"])), "not available on this server");
+    // A state written on by hand (an old box): still refused.
+    write_state(&t.ctx, &State { on: true, ..State::default() }).unwrap();
+    refused_with(&call_v(&t, &badge_argv(&["load"])), "not available on this server");
+    refused_with(&call_v(&t, &badge_argv(&["allow", WS, "s1"])), "not available on this server");
+    let o = call_v(&t, &badge_argv(&["disable"]));
+    ok(&o);
+    assert_eq!(json_of(&o)["on"], false);
+    assert!(!calls(&t).iter().any(|x| x == "load"));
+    // The marker in a folder anyone in its group can write: not available.
+    marker_on(&t);
+    std::fs::set_permissions(t.p("/etc/k2-root-helper"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    refused_with(&call_v(&t, &badge_argv(&["enable"])), "not root's alone");
+    std::fs::set_permissions(t.p("/etc/k2-root-helper"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    ok(&call_v(&t, &badge_argv(&["enable"])));
+    // Status always answers.
+    std::fs::remove_file(t.p(MARKER)).unwrap();
+    let st = json_of(&call_v(&t, &badge_argv(&["status"])));
+    assert_eq!(st["available"], false, "{st}");
+}
+
+/// T-S13: the marker removed while loaded: the next check unloads and
+/// says why.
+#[test]
+fn a_marker_removed_while_loaded_unloads_at_the_next_check() {
+    let t = loaded_box();
+    std::fs::remove_file(t.p(MARKER)).unwrap();
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["loaded"], false, "{v}");
+    assert_eq!(v["reason"], Reason::MarkerRemoved.key(), "{v}");
+    assert!(calls(&t).iter().any(|c| c.starts_with("unload")));
+    ok(&call_v(&t, &badge_argv(&["disable"])));
+}
+
+/// T-S13: no helper code writes the marker. Only provisioning does.
+#[test]
+fn no_helper_code_writes_the_marker() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let path = MARKER.rsplit('/').next().unwrap();
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "tests.rs" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains(path), "{name} names the marker's path");
+        let uses = text.matches("MARKER").count();
+        if name == "agents_badge.rs" {
+            // The import, and the one read in `marker`.
+            assert_eq!(uses, 2, "agents_badge.rs only reads the marker");
+            let body = &text[text.find("pub fn marker").unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            for w in ["write", "create", "mkdir", "rename", "link"] {
+                assert!(!body.contains(w), "marker() {w}s");
+            }
+        } else {
+            assert_eq!(uses, 0, "{name} uses MARKER");
+        }
+    }
+}
+
+// ── load, check, failures ───────────────────────────────────────────────
+
+#[test]
+fn a_good_load_records_and_status_counts_from_the_baseline() {
+    let t = scope_box(true);
+    marker_on(&t);
+    badge(&t).rec = rec();
+    // Counts the load-time test left behind (T-S17): the baseline.
+    badge(&t).counters = (0, 7, 3);
+    ok(&call_v(&t, &badge_argv(&["enable"])));
+    let v = json_of(&call_v(&t, &badge_argv(&["load"])));
+    assert_eq!((v["loaded"].clone(), v["disagreements"].clone(), v["inbound"].clone()), (true.into(), 0.into(), 0.into()), "{v}");
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["loaded"], true, "the first check after a green test keeps it loaded: {v}");
+    assert_eq!(read_state(&t.ctx).loaded.unwrap().dev_tag, "a1b2c3d4e5f60708");
+    // A second load while loaded changes nothing.
+    let v = json_of(&call_v(&t, &badge_argv(&["load"])));
+    assert_eq!(v["already"], true);
+    assert_eq!(calls(&t).iter().filter(|c| *c == "load").count(), 1);
+}
+
+/// T-S1 / T-S4: any load failure leaves nothing loaded, records the reason,
+/// and keeps the owner's on.
+#[test]
+fn a_failed_load_unloads_and_records_why() {
+    for (stage, r) in [("preflight", Reason::NoBtf), ("preflight", Reason::AttachPointOnlyClone), ("load", Reason::LoadTimeTestFailed), ("load", Reason::PatchTable), ("load", Reason::HashMismatch)] {
+        let t = scope_box(true);
+        marker_on(&t);
+        ok(&call_v(&t, &badge_argv(&["enable"])));
+        let off = Off::new(r, "test");
+        if stage == "preflight" {
+            badge(&t).preflight_fail = Some(off);
+        } else {
+            badge(&t).load_fail = Some(off);
+        }
+        let v = json_of(&call_v(&t, &badge_argv(&["load"])));
+        assert_eq!((v["on"].clone(), v["loaded"].clone(), v["reason"].clone()), (true.into(), false.into(), r.key().into()), "{v}");
+        assert!(calls(&t).iter().any(|c| c.starts_with("unload")), "{r:?}: the cleanup runs");
+        assert!(!badge(&t).pinned);
+    }
+    // Scopes off: the same, before the kernel is touched.
+    let t = box_root();
+    marker_on(&t);
+    ok(&call_v(&t, &badge_argv(&["enable"])));
+    let v = json_of(&call_v(&t, &badge_argv(&["load"])));
+    assert_eq!(v["reason"], Reason::ScopesOff.key());
+    assert!(!calls(&t).iter().any(|c| c == "preflight"));
+}
+
+#[test]
+fn health_faults_unload_and_disagreements_only_count() {
+    // A tagger link missing.
+    let t = loaded_box();
+    let mut l = rec().links;
+    l.remove("k2b_pty_kill");
+    badge(&t).health_links = Some(l);
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!((v["loaded"].clone(), v["reason"].clone()), (false.into(), Reason::TaggerFault.key().into()), "{v}");
+
+    // T-S19: a recursion miss on the socket hook.
+    let t = loaded_box();
+    let mut m = rec().misses;
+    m.insert("k2b_unix_conn".into(), 1);
+    badge(&t).health_misses = Some(m);
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!((v["loaded"].clone(), v["reason"].clone()), (false.into(), Reason::RecursionMiss.key().into()), "{v}");
+
+    // A number past the end of the tags.
+    let t = loaded_box();
+    badge(&t).counters.0 += 1;
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["reason"], Reason::TaggerFault.key(), "{v}");
+
+    // A read that fails.
+    let t = loaded_box();
+    badge(&t).health_fail = Some(Off::new(Reason::TaggerFault, "read"));
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["loaded"], false, "{v}");
+
+    // T-K13: disagreements and inbound connects are counted; never a fault.
+    let t = loaded_box();
+    badge(&t).counters.1 += 4;
+    badge(&t).counters.2 += 9;
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!((v["loaded"].clone(), v["disagreements"].clone(), v["inbound"].clone()), (true.into(), 4.into(), 9.into()), "{v}");
+    assert!(!calls(&t).iter().any(|c| c.starts_with("unload")));
+}
+
+/// S7: the state off with something pinned is cleaned up by the next verb.
+#[test]
+fn a_verb_cleans_up_pins_left_with_the_state_off() {
+    let t = scope_box(true);
+    marker_on(&t);
+    badge(&t).pinned = true;
+    refused_with(&call_v(&t, &badge_argv(&["check"])), "badge_off");
+    assert!(calls(&t).iter().any(|c| c.starts_with("unload")));
+    assert!(!badge(&t).pinned);
+}
+
+/// Disable unloads first, then writes off; never refused.
+#[test]
+fn disable_unloads_then_writes_off() {
+    let t = loaded_box();
+    let v = json_of(&call_v(&t, &badge_argv(&["disable"])));
+    assert_eq!((v["on"].clone(), v["loaded"].clone()), (false.into(), false.into()), "{v}");
+    assert!(calls(&t).iter().any(|c| c == "unload a1b2c3d4e5f60708"), "{:?}", calls(&t));
+    let s = read_state(&t.ctx);
+    assert!(!s.on && s.loaded.is_none() && s.dev_tags == vec!["a1b2c3d4e5f60708".to_string()], "the tag stays known for later walks");
+    // The state file is root's 0600.
+    let mode = std::fs::metadata(t.p(STATE_FILE)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
+// ── allow ───────────────────────────────────────────────────────────────
+
+/// The daemon's user is the test runner (so the hook socket it binds is
+/// "the K2 user's"); its home has the cells folder.
+fn allow_box() -> T {
+    let t = loaded_box();
+    // SAFETY: getuid has no preconditions.
+    let me = unsafe { libc::getuid() };
+    {
+        let mut p = t.procs.0.borrow_mut();
+        p.users.insert("k2".into(), me);
+        p.procs.get_mut(&DAEMON_PID).unwrap().ruid = me;
+        p.procs.get_mut(&SUDO_PID).unwrap().ruid = me;
+    }
+    mkdirs(&t.root, &["/home/k2/.k2/run/cells"]);
+    badge(&t).home = Some("/home/k2".into());
+    badge(&t).fs_magic = Some(0xef53);
+    t
+}
+
+fn bind(t: &T, abs: &str) -> std::os::unix::net::UnixListener {
+    let _ = std::fs::remove_file(t.p(abs));
+    std::os::unix::net::UnixListener::bind(t.p(abs)).expect("bind a test socket")
+}
+
+fn key_of(t: &T, abs: &str, agent: u32) -> [u8; 16] {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(t.p(abs)).unwrap();
+    sock_key(agent, kernel_dev(m.dev()).unwrap(), m.ino())
+}
+
+/// T-K11 (the helper's half, V2-M2): a rebound hook socket replaces the
+/// session's old entry; the old (dev, inode) is gone.
+#[test]
+fn allow_lists_the_hook_socket_and_a_rebind_replaces_the_old_entry() {
+    let t = allow_box();
+    let hook = "/home/k2/.k2/run/cells/s1.sock";
+    let _l1 = bind(&t, hook);
+    let first = key_of(&t, hook, 16);
+    let v = json_of(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    assert_eq!(v["allow"], "listed", "{v}");
+    assert_eq!(badge(&t).allow.iter().copied().collect::<Vec<_>>(), vec![first]);
+    // Rebound: a new inode (keep the first file's inode busy so it differs).
+    let keep = t.p("/home/k2/keep");
+    std::fs::rename(t.p(hook), &keep).unwrap();
+    let _l2 = bind(&t, hook);
+    let second = key_of(&t, hook, 16);
+    assert_ne!(first, second);
+    let v = json_of(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    assert_eq!((v["allow"].clone(), v["replaced"].clone()), ("listed".into(), 1.into()), "{v}");
+    assert_eq!(badge(&t).allow.iter().copied().collect::<Vec<_>>(), vec![second], "the old entry is gone");
+    // Extra sockets on stdin, one a line.
+    let _l3 = bind(&t, "/home/k2/other.sock");
+    let o = t.call_in(&["agents", "badge", "allow", WS, "s1"], t.p("/home/k2/other.sock").to_string_lossy().as_bytes());
+    ok(&o);
+    assert_eq!(badge(&t).allow.len(), 2);
+    // A second workspace gets the next agent id.
+    let _l4 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    ok(&call_v(&t, &badge_argv(&["allow", "ws-other", "s2"])));
+    assert!(badge(&t).allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", 17)));
+}
+
+/// T-K15 (the helper's half): a socket on a filesystem the checks don't
+/// list sockets on (btrfs here) turns the checks off with the reason.
+#[test]
+fn allow_on_an_unlisted_filesystem_unloads_with_the_reason() {
+    let t = allow_box();
+    let _l = bind(&t, "/home/k2/.k2/run/cells/s1.sock");
+    badge(&t).fs_magic = Some(0x9123_683e);
+    let v = json_of(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    assert_eq!((v["loaded"].clone(), v["reason"].clone()), (false.into(), Reason::AllowFailed.key().into()), "{v}");
+    assert!(v["allow"].as_str().unwrap().starts_with("off: "));
+    // A missing hook socket: the same, never a refused call.
+    let t = allow_box();
+    let o = call_v(&t, &badge_argv(&["allow", WS, "nosuch"]));
+    ok(&o);
+    assert_eq!(json_of(&o)["reason"], Reason::AllowFailed.key());
+}
+
+// ── the badge flag on agents scope ─────────────────────────────────────
+
+const HOST_PTS: u64 = 25;
+
+fn tty(t: &T, major: u64, minor: u64, dev: u64) {
+    fd0_is(t, rdev(major, minor));
+    badge(t).fd0.insert(EXEC_PID as u32, Fd0 { is_char: true, rdev: rdev(major, minor), dev, ino: 1000 + minor });
+    badge(t).host_pts = Some(HOST_PTS);
+}
+
+fn place_badge(t: &T) -> serde_json::Value {
+    let o = call_v(t, &scope_argv("fenced", &["devices", "badge"]));
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!(v["devices"], "attached", "the device rule is on whatever the checks do: {v}");
+    v
+}
+
+/// T-S11: the flag never refuses a scope: off, not available, not loaded
+/// and failing all start the scope with the device rule only.
+#[test]
+fn the_badge_flag_never_refuses_a_scope() {
+    // Off.
+    let t = scope_box(true);
+    tty(&t, 136, 7, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "off: the kernel checks are off");
+    // On, not loaded.
+    let t = scope_box(true);
+    marker_on(&t);
+    tty(&t, 136, 7, HOST_PTS);
+    ok(&call_v(&t, &badge_argv(&["enable"])));
+    assert!(place_badge(&t)["badge"].as_str().unwrap().starts_with("off: "));
+    // Loaded, then the marker gone.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    std::fs::remove_file(t.p(MARKER)).unwrap();
+    assert_eq!(place_badge(&t)["badge"], "off: not available on this server");
+    // Loaded, and the enrol fails: the checks unload, the scope runs.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    badge(&t).enrol_fail = Some("attaching k2b_dev: EPERM".into());
+    assert_eq!(place_badge(&t)["badge"], format!("off: {}", Reason::AttachFailed.text()));
+    assert!(calls(&t).iter().any(|c| c.starts_with("unload")));
+    assert!(systemctl_calls(&t).is_empty(), "nothing stopped");
+    // Loaded and healthy: enrolled.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "added");
+    assert_eq!(badge(&t).scope_agent.values().copied().collect::<Vec<_>>(), vec![16]);
+    assert_eq!(badge(&t).tags.get(&7), Some(&16), "the session's own pty is tagged for its agent");
+    assert_eq!(attached(&t).len(), 1, "the device rule too");
+    // The scope's stop drops its entry.
+    systemd_stops(&t);
+    ok(&call_v(&t, &sv(&["agents", "stop", WS, SID])));
+    assert!(badge(&t).scope_agent.is_empty());
+    assert!(read_state(&t.ctx).scopes.is_empty());
+}
+
+/// T-P1 and T-C11 (placement): stat first; anything but a pty slave on the
+/// host's devpts is never opened.
+#[test]
+fn placement_stats_first_and_opens_only_a_host_pty() {
+    for (what, major, minor, dev, is_char) in [
+        ("a FIFO", 0u64, 0u64, HOST_PTS, false),
+        ("/dev/null", 1, 3, 5, true),
+        ("a serial port", 4, 64, 5, true),
+        ("a pty of a private devpts", 136, 7, 99, true),
+    ] {
+        let t = loaded_box();
+        tty(&t, major, minor, dev);
+        badge(&t).fd0.get_mut(&(EXEC_PID as u32)).unwrap().is_char = is_char;
+        assert_eq!(place_badge(&t)["badge"], "off: no terminal", "{what}");
+        let c = calls(&t);
+        assert!(c.iter().any(|x| x.starts_with("stat fd0")), "{what}: {c:?}");
+        assert!(!c.iter().any(|x| x.starts_with("open fd0")), "{what}: root opened it: {c:?}");
+        assert!(badge(&t).scope_agent.is_empty());
+    }
+    // A pty that changed between the stat and the open.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    badge(&t).fstat = Some(Fd0 { is_char: true, rdev: rdev(136, 7), dev: HOST_PTS, ino: 1 });
+    assert_eq!(place_badge(&t)["badge"], "off: terminal changed");
+    assert!(badge(&t).scope_agent.is_empty());
+    // The order on a good one: stat, then open.
+    let t = loaded_box();
+    tty(&t, 136, 300, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "added");
+    let c = calls(&t);
+    let at = |w: &str| c.iter().position(|x| x.starts_with(w)).unwrap();
+    assert!(at("stat fd0") < at("open fd0") && at("open fd0") < at("enrol"), "{c:?}");
+    assert_eq!(badge(&t).tags.get(&300), Some(&16), "a number past 255, whole");
+}
+
+// ── root's own unload ──────────────────────────────────────────────────
+
+/// T-S16: `badge-unload` from the daemon (through its sudo) is refused;
+/// from a root shell it unloads and writes off; it has no load path.
+#[test]
+fn badge_unload_runs_only_from_a_root_shell_and_only_unloads() {
+    let t = loaded_box();
+    let o = t.call(&["badge-unload"]);
+    assert_eq!(o.code, exit::STATE, "{}", o.stderr);
+    assert!(o.stderr.contains("root shell"));
+    assert!(read_state(&t.ctx).loaded.is_some(), "nothing unloaded");
+    // A root shell under sudo.
+    {
+        // SAFETY: getuid has no preconditions.
+        let me = unsafe { libc::getuid() };
+        let mut p = t.procs.0.borrow_mut();
+        p.procs.insert(9000, P { exe: "/usr/bin/bash".into(), exe_owner: 0, ppid: 1, ruid: me, sid: 9000 });
+        p.procs.get_mut(&SUDO_PID).unwrap().ppid = 9000;
+    }
+    let o = t.call(&["badge-unload"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let s = read_state(&t.ctx);
+    assert!(!s.on && s.loaded.is_none());
+    assert!(calls(&t).iter().any(|c| c.starts_with("unload")));
+    // No load path in it.
+    let text = include_str!("agents_badge.rs");
+    let body = &text[text.find("pub fn root_unload").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    for w in ["load(", "preflight", "enable(", ".enrol(", "s.on = true"] {
+        assert!(!body.contains(w), "root_unload has {w}");
+    }
+}
+
+#[test]
+fn version_announces_agentbadge_at_protocol_23() {
+    let t = box_root();
+    let v = json_of(&t.call(&["helper", "version"]));
+    assert_eq!(v["protocol"], 23, "{v}");
+    assert_eq!(v["namespaces"][k2_root_proto::agent_badge::NAMESPACE], true, "{v}");
+    assert_eq!(v["namespaces"]["agentttys"], true, "additive");
+}

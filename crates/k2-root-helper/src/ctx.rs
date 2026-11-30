@@ -419,6 +419,8 @@ pub struct Ctx {
     pub audit: Box<dyn AuditSink>,
     /// Fenced scopes' terminal device program (protocol 22).
     pub devices: Box<dyn Devices>,
+    /// The kernel checks (protocol 23, experimental, off by default).
+    pub badge: Box<dyn crate::agents_badge::Badge>,
     /// Bytes for stdout (JSON, or the 32-byte KEK).
     pub out: RefCell<Vec<u8>>,
     /// Lock wait (30 s in production).
@@ -454,6 +456,10 @@ impl Ctx {
             rand: Box::new(crate::sys::RealRandom),
             audit: Box::new(crate::sys::SyslogAudit),
             devices: Box::new(RealDevices),
+            #[cfg(target_os = "linux")]
+            badge: Box::new(crate::badge_sys::RealBadge),
+            #[cfg(not(target_os = "linux"))]
+            badge: Box::new(crate::agents_badge::NoBadge),
             out: RefCell::new(Vec::new()),
             lock_timeout_ms: 30_000,
             waits: true,

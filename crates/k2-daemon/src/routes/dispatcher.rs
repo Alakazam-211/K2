@@ -5567,7 +5567,7 @@ async fn handle_one_request(
             if is_post {
                 super::http::send_response(&mut *stream, "405 Method Not Allowed", "application/json", r#"{"error":"method not allowed for this route"}"#).await;
             } else {
-                super::http::send_response(&mut *stream, "200 OK", "text/html; charset=utf-8", crate::skin_gateway::SET_PASSWORD_HTML).await;
+                super::http::send_response(&mut *stream, "200 OK", "text/html; charset=utf-8", crate::skin_gateway::set_password_html()).await;
             }
         }
         // POST /cli/skin/password/reset — PUBLIC (no token gate). Ignore

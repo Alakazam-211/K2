@@ -42,13 +42,19 @@ pub const CROSS_ORIGIN_REFUSED_JSON: &str =
     r#"{"error":"cross-origin request refused","code":"cross_origin_refused"}"#;
 const LOGIN_HTML: &str = include_str!("login.html");
 
-/// The brand's terms line on the bundled sign-in page.
-mod sign_in_terms;
+/// The bundled pages in this build's brand (names, and the terms line on
+/// the sign-in page).
+mod brand_pages;
 const RESET_HTML: &str = include_str!("reset.html");
 /// K2's own set-password page (agent-app-users): the owner's reset links
 /// land here. Served from these bundled bytes only, never from a skin
 /// `--root` or an App, on the gateway and by the daemon.
-pub const SET_PASSWORD_HTML: &str = include_str!("set_password.html");
+const SET_PASSWORD_SOURCE: &str = include_str!("set_password.html");
+
+/// K2's own set-password page as served: in this build's brand's names.
+pub fn set_password_html() -> &'static str {
+    brand_pages::set_password()
+}
 /// Where K2's own set-password page lives on every front door.
 pub const SET_PASSWORD_PATH: &str = "/cli/skin/password/set";
 const APP_HTML: &str = include_str!("app.html");
@@ -1194,7 +1200,7 @@ fn login_static_bytes(root: Option<&AppRoot>) -> Vec<u8> {
             return bytes;
         }
     }
-    sign_in_terms::bundled_login(LOGIN_HTML).into_bytes()
+    brand_pages::login().as_bytes().to_vec()
 }
 
 /// GET `/reset`: `<dir>/reset.html` when `--root` has it; else bundled.
@@ -1205,12 +1211,12 @@ fn reset_static_bytes(root: Option<&AppRoot>) -> Vec<u8> {
             return bytes;
         }
     }
-    RESET_HTML.as_bytes().to_vec()
+    brand_pages::reset().as_bytes().to_vec()
 }
 
 async fn serve_static(gw: &Gateway, stream: &mut TcpStream, path: &str, head_only: bool) {
     if path == SET_PASSWORD_PATH {
-        write_bytes(gw, stream, "200 OK", "text/html; charset=utf-8", SET_PASSWORD_HTML.as_bytes(), head_only).await;
+        write_bytes(gw, stream, "200 OK", "text/html; charset=utf-8", set_password_html().as_bytes(), head_only).await;
         return;
     }
     if path == "/login" {
@@ -1250,14 +1256,10 @@ async fn serve_static(gw: &Gateway, stream: &mut TcpStream, path: &str, head_onl
         }
         return;
     }
-    let login;
     let (ct, body): (&str, &[u8]) = match path {
-        "/" | "/index.html" => ("text/html; charset=utf-8", APP_HTML.as_bytes()),
-        "/login" => {
-            login = login_static_bytes(None);
-            ("text/html; charset=utf-8", &login)
-        }
-        "/reset" => ("text/html; charset=utf-8", RESET_HTML.as_bytes()),
+        "/" | "/index.html" => ("text/html; charset=utf-8", brand_pages::app().as_bytes()),
+        "/login" => ("text/html; charset=utf-8", brand_pages::login().as_bytes()),
+        "/reset" => ("text/html; charset=utf-8", brand_pages::reset().as_bytes()),
         "/assets/app.css" => ("text/css; charset=utf-8", APP_CSS.as_bytes()),
         "/assets/app.js" => ("text/javascript; charset=utf-8", APP_JS.as_bytes()),
         _ => {

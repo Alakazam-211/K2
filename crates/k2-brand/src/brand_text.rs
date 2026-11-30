@@ -724,7 +724,7 @@ pub fn rename_prose_escaped(text: &str, prose: &Prose) -> String {
 /// it is built on, as `skill_regen::licence_line` does in the agent files:
 /// `<product> is built on K2, which is MIT-licensed open source` (the one
 /// K2 that stays, a credit).
-const LICENCE: &str = "K2 is MIT-licensed open source";
+pub const LICENCE: &str = "K2 is MIT-licensed open source";
 
 /// Stands in for the credited `K2` while the names are renamed: a
 /// private-use character, never in our text and never a word character.

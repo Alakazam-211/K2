@@ -35,6 +35,10 @@ pub mod session;
 // brand's id. And the reserved-label rule: a label no server of this brand
 // may take (the shared control plane's list and rules, and the brand's own
 // `zones.reserved`).
+/// The CLI's renamer (k2-brand's brand_text.rs): the names our sources
+/// spell, and this build's in their place.
+pub use k2_brand::brand_text;
+
 pub use k2_brand::{
     label_is_reserved, AliasMode, BRAND_ID, CLI_ALIASES, CLI_ALIAS_MODES, CLI_NAME, CLI_NO_BASH, IS_OURS,
     LOGIN_NAME, PRODUCT_NAME, REFUSES_RESERVED_LABELS,

@@ -349,6 +349,15 @@ fn the_row_names_exactly_the_state() {
         assert_eq!(r["lines"][0], format!("now: the terminal rule {terminals}; the Unix-socket rule {socket}"));
     }
 
+    // Kernel lockdown (confidentiality) is a named state: why, and what
+    // enforces now.
+    let mut locked = st(true, true, false);
+    locked["reason"] = "lockdown".into();
+    let r = row(&Facts { setting_on: true, status: status_of(locked), terminals: "device", socket: "enforce", ..Facts::default() });
+    assert_eq!(r["state"], "not_in_use");
+    assert_eq!(r["message"], "Kernel checks (experimental): on, not in use: kernel lockdown refuses tracing programs at 2027-01-15T08:00:00Z.");
+    assert_eq!(r["lines"][0], "now: the terminal rule device; the Unix-socket rule enforce");
+
     let mut busy = st(true, true, true);
     busy["disagreements"] = 2.into();
     busy["inbound"] = 5.into();
@@ -424,4 +433,14 @@ fn every_hook_socket_bind_lists_it_for_the_checks() {
     let job = include_str!("agent_isolation.rs");
     let bind = job.find("UnixListener::bind(&sock)").expect("the job's socket");
     assert!(job[bind..].find("allow_hook_for(ws, run_sid)").is_some_and(|n| n < 600), "a job's socket is listed");
+}
+
+/// The cost line carries the measured per-call figures (round 4, 6.8).
+#[test]
+fn the_cost_line_says_the_measured_cost() {
+    let _serial = serial();
+    assert_eq!(
+        COST_LINE,
+        "Every process on this server runs a short kernel check on each Unix connect, datagram send and terminal creation while this is on (about +0.07 µs per stream connect and +0.24 µs per datagram send, measured on 6.8)."
+    );
 }

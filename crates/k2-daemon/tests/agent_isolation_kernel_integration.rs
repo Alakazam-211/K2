@@ -515,8 +515,28 @@ fn the_five_step_demo_on_a_real_kernel() {
     .unwrap();
     let r = results(&a_ws.join("results"), "phase2 done");
     let code = |k: &str| r[k].split_whitespace().next().unwrap_or("").to_string();
-    assert!(code("stolen_on_its_socket") == "403" && r["stolen_on_its_socket"].contains("passport_wrong_cgroup"), "{}", r["stolen_on_its_socket"]);
-    assert!(code("stolen_on_its_socket_via_tcp") == "403" && r["stolen_on_its_socket_via_tcp"].contains("passport_wrong_cgroup"), "{}", r["stolen_on_its_socket_via_tcp"]);
+    // B's session socket from A's shell. Where the Unix-socket block
+    // enforces (the default where the kernel supports it), A can't connect
+    // to it at all: the connect is refused (000) and the block's decision
+    // log says so for B's socket. Otherwise the daemon answers 403
+    // passport_wrong_cgroup. A 000 with no refusal line in the log fails.
+    let sb = d.boot_status()["agentIsolation"]["sockblock"].clone();
+    let enforcing = sb["mode"] == "enforce" && sb["blocking"] == true;
+    println!("sockblock for the five steps: {sb}");
+    if enforcing {
+        let b_sock = b_env["K2_HOOK_SOCK"].clone();
+        let logs = sockblock_logs(&d.k2);
+        let refused = logs.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).any(|l| {
+            l["path"].as_str() == Some(b_sock.as_str()) && l["call"] == "connect" && l["applied"] == "refused"
+        });
+        for k in ["stolen_on_its_socket", "stolen_on_its_socket_via_tcp"] {
+            assert_eq!(code(k), "000", "B's socket is refused to A under the block: {}", r[k]);
+        }
+        assert!(refused, "the block's log has a refused connect to B's socket {b_sock}:\n{logs}");
+    } else {
+        assert!(code("stolen_on_its_socket") == "403" && r["stolen_on_its_socket"].contains("passport_wrong_cgroup"), "{}", r["stolen_on_its_socket"]);
+        assert!(code("stolen_on_its_socket_via_tcp") == "403" && r["stolen_on_its_socket_via_tcp"].contains("passport_wrong_cgroup"), "{}", r["stolen_on_its_socket_via_tcp"]);
+    }
     assert!(code("stolen_over_tcp") == "403" && r["stolen_over_tcp"].contains("passport_needs_socket"), "{}", r["stolen_over_tcp"]);
     assert_eq!(code("stolen_on_own_socket"), "403", "B's passport on A's socket: {}", r["stolen_on_own_socket"]);
     // A's own passport works: a 2xx on a real agent verb, raw and through
@@ -543,10 +563,14 @@ fn the_five_step_demo_on_a_real_kernel() {
     for l in audit.lines().filter(|l| l.contains("\"agent.")) {
         println!("{l}");
     }
-    assert!(
-        audit.lines().any(|l| l.contains("agent.passport_wrong_cgroup") && l.contains(&format!("agent:{b_id}")) && l.contains(&format!("agent {a_id}"))),
-        "an audit row: B's passport from A's cgroup"
-    );
+    // Under the block, B's passport never reaches the daemon from A's
+    // cgroup (the connect is refused), so that row is written only without it.
+    if !enforcing {
+        assert!(
+            audit.lines().any(|l| l.contains("agent.passport_wrong_cgroup") && l.contains(&format!("agent:{b_id}")) && l.contains(&format!("agent {a_id}"))),
+            "an audit row: B's passport from A's cgroup"
+        );
+    }
     assert!(audit.lines().any(|l| l.contains("agent.passport_needs_socket") && l.contains(&format!("agent:{b_id}"))), "an audit row: B's passport over TCP");
     assert!(audit.lines().any(|l| l.contains("agent.passport_wrong_socket") && l.contains(&format!("agent:{b_id}"))), "an audit row: B's passport on A's socket (the F3 shape)");
 

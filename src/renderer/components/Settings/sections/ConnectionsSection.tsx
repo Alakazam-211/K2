@@ -107,6 +107,11 @@ import {
 } from '@/components/ui'
 import { SETTING_LIST_ROW_BAND, SETTING_ROW_LABEL, SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { AccessSheet, DIALOG_FIELD, DIALOG_MUTED, Field } from './AccessDialogs'
+
+/** GH#56: an address, a server's name and a username are typed as they
+ *  are: no capital first letter, no autocorrect, no spellcheck (as the
+ *  other sign-in fields). */
+const NO_AUTO_TEXT = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } as const
 import {
   ConnectionRow,
   Facts,
@@ -834,6 +839,7 @@ function ServerFormDialog({
         id={`${id}-url`}
         ref={step === 'address' ? labelRef : undefined}
         autoFocus={step === 'address'}
+        {...NO_AUTO_TEXT}
         className={DIALOG_FIELD}
         aria-invalid={fieldProblem('address') ? true : undefined}
         value={draft.url}
@@ -852,6 +858,7 @@ function ServerFormDialog({
         id={`${id}-name`}
         ref={step === 'edit' ? labelRef : undefined}
         autoFocus={step === 'edit'}
+        {...NO_AUTO_TEXT}
         className={DIALOG_FIELD}
         value={draft.label}
         onChange={(e) => setDraft({ ...draft, label: e.target.value })}
@@ -864,6 +871,7 @@ function ServerFormDialog({
         id={`${id}-user`}
         autoFocus={step === 'sign-in'}
         autoComplete="username"
+        {...NO_AUTO_TEXT}
         className={DIALOG_FIELD}
         aria-invalid={fieldProblem('username') ? true : undefined}
         value={draft.username}

@@ -157,6 +157,24 @@ describe('Add a server', () => {
     expect(document.querySelector('[data-server-row="Office Mac"]')).not.toBeNull()
   })
 
+  // GH#56: the address, name and username fields never capitalize the
+  // first letter, autocorrect or spellcheck what's typed.
+  it('GH#56: address, name and username turn off autocapitalize, autocorrect and spellcheck', async () => {
+    openAdd()
+    const plain = (label: string): void => {
+      const input = screen.getByLabelText(label) as HTMLInputElement
+      expect(input.getAttribute('autocapitalize'), label).toBe('none')
+      expect(input.getAttribute('autocorrect'), label).toBe('off')
+      expect(input.getAttribute('spellcheck'), label).toBe('false')
+    }
+    plain('Address')
+    plain('Name (optional)')
+    type('Address', 'office.example.com')
+    await submit()
+    await waitFor(() => expect(screen.getByLabelText('Username')).toBeTruthy())
+    plain('Username')
+  })
+
   it('Back keeps the address and drops the password', async () => {
     openAdd()
     type('Address', 'office.example.com')

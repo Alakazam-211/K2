@@ -175,13 +175,26 @@ impl Stub {
     }
 }
 
-/// A port nothing listens on.
+/// A loopback port nothing listens on, and nothing will: 1, below every
+/// system's range for a port given out by a bind to port 0, so no stub (in
+/// this test or one running beside it) can be handed it. A port bound and
+/// let go could come back from the next such bind anywhere, and the
+/// "closed" proxy would answer. Checked once per process: a connect there
+/// must be refused.
 pub fn closed_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    const PORT: u16 = 1;
+    static CHECKED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    CHECKED.get_or_init(|| {
+        let at = SocketAddr::from(([127, 0, 0, 1], PORT));
+        let err = TcpStream::connect_timeout(&at, Duration::from_secs(5))
+            .expect_err("something listens on the closed port");
+        assert_eq!(
+            err.kind(),
+            std::io::ErrorKind::ConnectionRefused,
+            "a connect to {at}: {err}"
+        );
+    });
+    PORT
 }
 
 struct Rec<'a, S> {

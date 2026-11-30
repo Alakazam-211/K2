@@ -42,7 +42,11 @@
 //! - `agents empty <ws> <id>` (daemon, protocol 22): `cgroup.kill` on the
 //!   fenced scope's root-owned cgroup, then `cgroup.events` read until
 //!   `populated 0` (`EMPTY_WAIT` at most). Answers `empty`; a cgroup
-//!   already gone is empty. It frees and stops nothing else.
+//!   already gone is empty. It frees and stops nothing else. The one
+//!   exception to "no wait under the lock" (`agents stop` below): the
+//!   wait is bounded (`EMPTY_WAIT`, 5 s), the kill is the kernel's own
+//!   `cgroup.kill` (SIGKILL, nothing to escalate), and the answer must be
+//!   the confirmed state, since the daemon frees a terminal on it.
 //! - `agents layout` (daemon): report only, with the P1 probe run as the
 //!   daemon's user.
 //! - `agents setup` / `agents teardown` (daemon): the slice and anchor
@@ -278,6 +282,12 @@ fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u
         let (major, minor) = dev_numbers(rdev);
         own_pty(major, minor)
     });
+    // The fd 0 just read was the checked process's: still alive (the held
+    // handle), still started at `start` (not a reused pid).
+    if !held.alive() || start_now(ctx, pid) != Some(start) {
+        let _ = stop_no_block(ctx, &name);
+        return Err(Fail::state("agents scope refused: the process changed while its terminal was read (scope stopped)"));
+    }
     if let Err(why) = attach_devices(ctx, &want, own) {
         let _ = stop_no_block(ctx, &name);
         return Err(Fail::state(format!("agents scope refused: the terminal device rule: {why} (scope stopped)")));
@@ -750,12 +760,16 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
                 .ok()
                 .filter(|o| o.status == 0)
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+            // Protocol 22: the device programs on the scope itself (a fenced
+            // scope made before 22, or adopted, has none).
+            let devices = root_cgroup_dir(ctx, &scope_cgroup(k, &ws, &id)).ok().flatten().and_then(|c| ctx.devices.programs(&c).ok());
             json!({
                 "ws": ws.as_str(),
                 "id": id.as_str(),
                 "kind": k.as_str(),
                 "pids": pids_in(&d).len(),
                 "adopted": desc.as_deref().is_some_and(is_adopted_description),
+                "devices": devices,
             })
         })
         .collect();
@@ -805,6 +819,10 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
         "pidMax": pid_max,
         "p1": p1.as_str(),
         "p1Detail": if p1 == Probe::Refused { String::new() } else { p1_err },
+        // Protocol 22: whether the device program loads here at all (no
+        // CGROUP_BPF, a container, an LSM): where it doesn't, the daemon
+        // gives fenced sessions the shared mode instead.
+        "devicesProbe": match ctx.devices.probe() { Ok(()) => "ok".to_string(), Err(e) => e },
     });
     if let Some(m) = v.as_object_mut() {
         m.extend(policy);

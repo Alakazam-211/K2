@@ -178,6 +178,9 @@ fn sweep_now() -> Duration {
     let mut mine = std::mem::take(&mut *lock(&HELD));
     let out = sweep(&mut mine, &|k| empty(k), Instant::now());
     for (k, o) in out {
+        if matches!(o, Outcome::Released(_)) {
+            forget(&k);
+        }
         match o {
             Outcome::Released(Ok(())) => crate::log_debug!("[agents] scope {}:{} is empty: its terminal is released", k.ws, k.id),
             Outcome::Released(Err(e)) => crate::log_debug!("[agents] scope {}:{} is empty; releasing its terminal: {e}", k.ws, k.id),
@@ -194,6 +197,180 @@ fn sweep_now() -> Duration {
     g.extend(mine);
     let now = Instant::now();
     g.iter().filter(|h| !h.gave_up).map(|h| h.next_at.saturating_duration_since(now)).min().unwrap_or(Duration::from_secs(60)).max(Duration::from_millis(50))
+}
+
+/// Before a k2-ptyd shutdown, which closes every terminal it holds: every
+/// scope whose terminal ptyd holds or may hold (`ptyd_keys`: the holds in
+/// its sessions' metas) and every hold the sweeper has, emptied now with
+/// `agents empty`. `Ok(n)`: all `n` confirmed empty, their holds dropped
+/// (the shutdown frees them). `Err(why)`: at least one isn't; nothing is
+/// dropped, and the caller must not shut ptyd down.
+pub fn empty_before_shutdown(ptyd_keys: Vec<HoldKey>) -> Result<usize, String> {
+    let Some(empty) = *lock(&EMPTY) else {
+        let n = ptyd_keys.len() + lock(&HELD).len();
+        return if n == 0 { Ok(0) } else { Err(format!("{n} held terminal(s), and no agents empty here")) };
+    };
+    empty_before_shutdown_with(ptyd_keys, &|k| empty(k))
+}
+
+fn empty_before_shutdown_with(ptyd_keys: Vec<HoldKey>, empty: &dyn Fn(&HoldKey) -> Result<bool, String>) -> Result<usize, String> {
+    let mut keys = ptyd_keys;
+    keys.extend(lock(&HELD).iter().map(|h| h.key.clone()));
+    keys.extend(lock(&PTYD).as_ref().into_iter().flat_map(|m| m.values().cloned()));
+    keys.sort_by(|a, b| (&a.ws, &a.id).cmp(&(&b.ws, &b.id)));
+    keys.dedup();
+    let mut not = Vec::new();
+    for k in &keys {
+        match empty(k) {
+            Ok(true) => {}
+            Ok(false) => not.push(format!("{}:{} still has processes", k.ws, k.id)),
+            Err(e) => not.push(format!("{}:{}: {e}", k.ws, k.id)),
+        }
+    }
+    if !not.is_empty() {
+        return Err(not.join("; "));
+    }
+    lock(&HELD).retain(|h| !keys.contains(&h.key));
+    for k in &keys {
+        forget(k);
+    }
+    Ok(keys.len())
+}
+
+// ── scopes whose terminal may already be free (MUST 3) ─────────────────
+
+/// Every device-mode session's scope, kept on disk from its spawn until its
+/// terminal is released after a confirmed empty. After a crash (the daemon
+/// or k2-ptyd killed) the terminals are free but the scopes, and the number
+/// each may open, live on: the boot sweep empties every recorded scope no
+/// running session claims, before the first new spawn.
+pub const RECORD_FILE: &str = "agent-terminal-scopes.json";
+
+static RECORD_LOCK: Mutex<()> = Mutex::new(());
+
+fn record_path() -> std::path::PathBuf {
+    crate::paths::k2_home().join("run").join(RECORD_FILE)
+}
+
+fn read_record() -> Vec<HoldKey> {
+    std::fs::read(record_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write_record(keys: &[HoldKey]) {
+    let p = record_path();
+    let r = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
+        let tmp = p.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(keys).unwrap_or_default())?;
+        std::fs::rename(&tmp, &p)
+    });
+    if let Err(e) = r {
+        crate::log_debug!("[agents] WARN the record of fenced terminals' scopes ({}) wasn't written: {e}", p.display());
+    }
+}
+
+/// A device-mode session is about to start in `key`'s scope.
+pub fn record(key: &HoldKey) {
+    let _g = lock(&RECORD_LOCK);
+    let mut v = read_record();
+    if !v.contains(key) {
+        v.push(key.clone());
+        write_record(&v);
+    }
+}
+
+/// `key`'s scope was confirmed empty and its terminal released.
+pub fn forget(key: &HoldKey) {
+    let _g = lock(&RECORD_LOCK);
+    let mut v = read_record();
+    let n = v.len();
+    v.retain(|k| k != key);
+    if v.len() != n {
+        write_record(&v);
+    }
+    lock(&UNSETTLED).retain(|k| k != key);
+}
+
+/// Scopes whose terminal may already be free and that aren't confirmed
+/// empty yet (left from before this start, or k2-ptyd lost): emptied
+/// before the next new terminal starts.
+static UNSETTLED: Mutex<Vec<HoldKey>> = Mutex::new(Vec::new());
+
+/// Pure: of the recorded scopes, the ones no running session claims are
+/// asked `agents empty`: (confirmed empty, still unsettled).
+pub fn boot_sweep_with(recorded: &[HoldKey], claimed: &[HoldKey], empty: &dyn Fn(&HoldKey) -> Result<bool, String>) -> (Vec<HoldKey>, Vec<(HoldKey, String)>) {
+    let mut done = Vec::new();
+    let mut left = Vec::new();
+    for k in recorded.iter().filter(|k| !claimed.contains(k)) {
+        match empty(k) {
+            Ok(true) => done.push(k.clone()),
+            Ok(false) => left.push((k.clone(), "its scope still has processes".to_string())),
+            Err(e) => left.push((k.clone(), e)),
+        }
+    }
+    (done, left)
+}
+
+/// Boot, after k2-ptyd's sessions are adopted and before the server is
+/// ready: every recorded scope that no running session claims (`claimed`:
+/// the scopes of ptyd's running sessions) is emptied now. One that isn't
+/// confirmed stays unsettled (asked again by the sweeper, and before the
+/// next new spawn). Returns how many were emptied.
+pub fn boot_sweep(claimed: &[HoldKey]) -> usize {
+    let recorded = read_record();
+    let Some(empty) = *lock(&EMPTY) else {
+        if !recorded.is_empty() {
+            crate::log_debug!("[agents] WARN {} fenced terminal scope(s) from before this start, and no agents empty here", recorded.len());
+        }
+        return 0;
+    };
+    let (done, left) = boot_sweep_with(&recorded, claimed, &|k| empty(k));
+    for k in &done {
+        crate::log_debug!("[agents] boot: scope {}:{} (left from before this start) is empty", k.ws, k.id);
+        forget(k);
+    }
+    for (k, why) in left {
+        crate::log_debug!("[agents] WARN boot: scope {}:{} (left from before this start) isn't confirmed empty: {why}", k.ws, k.id);
+        mark_unsettled(k.clone());
+        hold(k, "a scope left from before this start".into(), Box::new(|| Ok(())));
+    }
+    done.len()
+}
+
+fn mark_unsettled(k: HoldKey) {
+    let mut g = lock(&UNSETTLED);
+    if !g.contains(&k) {
+        g.push(k);
+    }
+}
+
+/// k2-ptyd was lost: the terminal of ptyd session `sid` is already free.
+pub fn ptyd_lost(sid: &str) {
+    if let Some(k) = ptyd_hold_of(sid) {
+        crate::log_debug!("[agents] WARN k2-ptyd lost: scope {}:{}'s terminal is free before its scope is empty; emptied before the next new terminal", k.ws, k.id);
+        mark_unsettled(k);
+    }
+}
+
+/// Before a new terminal starts: every unsettled scope is emptied first (a
+/// new terminal could get a number such a scope may still open). One still
+/// not confirmed is said loudly; the spawn goes on.
+pub fn settle_before_spawn() {
+    let keys = lock(&UNSETTLED).clone();
+    if keys.is_empty() {
+        return;
+    }
+    let Some(empty) = *lock(&EMPTY) else { return };
+    for k in keys {
+        match empty(&k) {
+            Ok(true) => forget(&k),
+            other => crate::log_debug!("[agents] WARN a new terminal starts while scope {}:{} isn't confirmed empty ({other:?})", k.ws, k.id),
+        }
+    }
+}
+
+/// Scopes not confirmed empty whose terminal may already be free.
+pub fn unsettled() -> usize {
+    lock(&UNSETTLED).len()
 }
 
 /// For the status row: (held and still asked, held and no longer asked).
@@ -292,20 +469,46 @@ pub fn ptyd_finished(sid: &str, key: Option<HoldKey>, release_pty: Release, ack:
 /// ptyd sids handed to the sweeper and not released yet.
 static PTYD_PENDING: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
 
-/// The ptyd a fenced session in the device mode would run on can't hold
-/// its pty (older than `k2_ptyd::proto::HOLD_PTY_SINCE`): such sessions run
-/// in the daemon instead. Its version, for the status row.
+/// Whether a fenced terminal session may get the device mode: only when it
+/// runs on a k2-ptyd (`ptyd_version`: the running one's version; `None`:
+/// the session runs in the daemon) that holds a terminal past its exit
+/// (`k2_ptyd::proto::HOLD_PTY_SINCE`). In the daemon, or on an older ptyd,
+/// the daemon's own exit (an update, a restart, a crash) would free the
+/// terminal while the session's scope, and the number it may open, live
+/// on; such a session gets the shared mode, whose rule names the terminal
+/// itself, not its number.
+pub fn terminal_device_mode(ptyd_version: Option<&str>) -> bool {
+    ptyd_version.is_some_and(k2_ptyd::proto::holds_pty)
+}
+
+/// The running k2-ptyd can't hold a terminal (older than
+/// `k2_ptyd::proto::HOLD_PTY_SINCE`): fenced sessions on it get the shared
+/// mode. Its version, for the status row.
 static NO_PTYD_HOLD: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn note_ptyd_cannot_hold(version: &str) {
     let mut g = lock(&NO_PTYD_HOLD);
     if g.as_deref() != Some(version) {
         crate::log_debug!(
-            "[agents] WARN k2-ptyd v{version} can't hold a terminal past its session's exit (needs v{}): fenced sessions run inside the daemon, and end with it, until k2-ptyd is updated",
+            "[agents] WARN k2-ptyd v{version} can't hold a terminal past its session's exit (needs v{}): fenced sessions get the shared mode until k2-ptyd is updated",
             k2_ptyd::proto::HOLD_PTY_SINCE
         );
         *g = Some(version.to_string());
     }
+}
+
+/// A fenced session ran in the daemon (k2-ptyd off or unavailable) and so
+/// got the shared mode, for the status row.
+static IN_PROCESS_SHARED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn note_in_process_shared() {
+    if !IN_PROCESS_SHARED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        crate::log_debug!("[agents] WARN a fenced session runs inside the daemon (k2-ptyd off or unavailable): it gets the shared mode, since its terminal can't be held past the daemon's exit");
+    }
+}
+
+pub fn in_process_shared() -> bool {
+    IN_PROCESS_SHARED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 pub fn ptyd_cannot_hold() -> Option<String> {
@@ -490,6 +693,77 @@ mod tests {
         unsafe {
             let fl = libc::fcntl(r.as_raw_fd(), libc::F_GETFL);
             assert!(fl >= 0 && libc::fcntl(r.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK) == 0);
+        }
+    }
+
+    /// MUST 2: a k2-ptyd shutdown waits for every held terminal's scope to
+    /// be confirmed empty, the ones in ptyd's metas and the sweeper's; one
+    /// that isn't refuses the shutdown and drops nothing.
+    #[test]
+    fn a_ptyd_shutdown_needs_every_held_scope_empty_first() {
+        let other = HoldKey { ws: "ws-2".into(), id: "fedcba9876543210".into() };
+        let released = Arc::new(AtomicUsize::new(0));
+        lock(&HELD).push(Held::new(key(), "s".into(), counted(&released), Instant::now()));
+        let asked = Mutex::new(Vec::new());
+        let r = empty_before_shutdown_with(vec![other.clone(), key()], &|k| {
+            asked.lock().unwrap().push(k.clone());
+            Ok(k != &other)
+        });
+        let e = r.expect_err("a scope still has processes");
+        assert!(e.contains("ws-2:fedcba9876543210 still has processes"), "{e}");
+        assert_eq!(asked.lock().unwrap().len(), 2, "each scope asked once (deduplicated)");
+        assert_eq!(lock(&HELD).len(), 1, "nothing dropped");
+        assert_eq!(empty_before_shutdown_with(vec![other.clone()], &|_| Err("gone helper".into())).map_err(|e| e.contains("gone helper")), Err(true));
+        assert_eq!(empty_before_shutdown_with(vec![other], &|_| Ok(true)), Ok(2));
+        assert!(lock(&HELD).is_empty(), "confirmed empty: the shutdown frees them");
+        assert_eq!(released.load(Ordering::SeqCst), 0, "never released by ptyd here; its exit closes them");
+    }
+
+    /// MUST 3: at boot, every recorded scope no running session claims is
+    /// emptied; one not confirmed stays unsettled; a claimed one is never
+    /// asked (its session runs, its terminal still held by ptyd).
+    #[test]
+    fn the_boot_sweep_empties_every_unclaimed_recorded_scope() {
+        let a = key();
+        let b = HoldKey { ws: "ws-2".into(), id: "fedcba9876543210".into() };
+        let c = HoldKey { ws: "ws-3".into(), id: "00112233445566778899".into() };
+        let asked = Mutex::new(Vec::new());
+        let (done, left) = boot_sweep_with(&[a.clone(), b.clone(), c.clone()], std::slice::from_ref(&c), &|k| {
+            asked.lock().unwrap().push(k.clone());
+            if k == &a {
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        });
+        assert_eq!(done, vec![a.clone()]);
+        assert_eq!(left, vec![(b.clone(), "its scope still has processes".to_string())]);
+        assert_eq!(*asked.lock().unwrap(), vec![a, b], "the claimed scope is never asked");
+    }
+
+    /// k2-ptyd lost: a held session's scope is unsettled until emptied;
+    /// the spawn gate empties it before a new terminal starts.
+    #[test]
+    fn a_lost_ptyd_unsettles_the_scope_until_the_spawn_gate_empties_it() {
+        ANSWER.store(1, Ordering::SeqCst);
+        set_empty(test_empty);
+        ptyd_spawned("sid-lost", key());
+        ptyd_lost("sid-lost");
+        assert_eq!(unsettled(), 1);
+        settle_before_spawn();
+        assert_eq!(unsettled(), 0, "emptied before the next terminal");
+        ptyd_lost("never-held");
+        assert_eq!(unsettled(), 0);
+    }
+
+    /// MUST 1: the device mode only on a k2-ptyd that holds a terminal;
+    /// never in the daemon, never on an older ptyd.
+    #[test]
+    fn the_device_mode_needs_a_ptyd_that_holds_the_terminal() {
+        assert!(terminal_device_mode(Some(k2_ptyd::proto::HOLD_PTY_SINCE)));
+        assert!(terminal_device_mode(Some(k2_ptyd::proto::PTYD_VERSION)));
+        for v in [None, Some("0.2.0"), Some("0.1.0"), Some(""), Some("x")] {
+            assert!(!terminal_device_mode(v), "{v:?}");
         }
     }
 

@@ -10,7 +10,9 @@
 //! - major 4 (virtual consoles, `ttyS*` serial ports);
 //! - `/dev/console` (5:1);
 //! - major 7 (`vcs*`, `vcsa*`: the consoles' screen memory);
-//! - legacy BSD ptys (majors 2 and 3), where the kernel has them.
+//! - legacy BSD ptys (majors 2 and 3), where the kernel has them;
+//! - major 204 (low-density serial ports: `ttyAMA*` and the like) and
+//!   major 229 (`hvc*`, a VM's hypervisor consoles), where logins can run.
 //!
 //! `/dev/tty` (5:0) and `/dev/ptmx` (5:2) stay open: a session opens its own
 //! terminal as `/dev/tty`, and makes terminals of its own through `/dev/ptmx`
@@ -84,7 +86,7 @@ pub const ACC_WRITE: u32 = 4;
 /// Unix98 pty slaves' majors.
 pub const PTS_MAJORS: std::ops::RangeInclusive<u32> = 136..=143;
 /// Majors refused whole.
-pub const REFUSED_MAJORS: [u32; 4] = [2, 3, 4, 7];
+pub const REFUSED_MAJORS: [u32; 6] = [2, 3, 4, 7, 204, 229];
 /// `/dev/console`.
 pub const CONSOLE: (u32, u32) = (5, 1);
 
@@ -334,5 +336,75 @@ mod tests {
         assert!(p.len() < 32, "{} instructions", p.len());
         assert_eq!(p.iter().filter(|i| i.code == EXIT).count(), 2);
         assert!(PROG_NAME.len() < 16);
+    }
+
+    /// The hypervisor consoles (229, `hvc*`) and the low-density serial
+    /// ports (204, `ttyAMA*`) are terminals too: refused, read and write.
+    #[test]
+    fn hvc_and_low_density_serial_consoles_are_refused() {
+        let p = program(Some((136, 7)));
+        for (maj, min) in [(229, 0), (229, 7), (204, 64), (204, 0)] {
+            for acc in [ACC_READ, ACC_WRITE, ACC_READ | ACC_WRITE] {
+                assert_eq!(run(&p, DEV_CHAR, acc, maj, min), 0, "{maj}:{min}");
+            }
+        }
+        assert_eq!(run(&p, DEV_BLOCK, ACC_READ, 229, 0), 1, "block devices aren't terminals");
+    }
+
+    /// The program's exact bytes, for an own pty (136:7) and for none: any
+    /// change to what the kernel runs shows up here, in review (the
+    /// program is built per scope, so this stands in for a hash pin).
+    #[test]
+    fn the_programs_exact_bytes() {
+        let bytes = |p: Vec<Insn>| p.iter().map(|i| i.to_bytes()).collect::<Vec<[u8; 8]>>();
+        let own: Vec<[u8; 8]> = vec![
+            [0x61, 0x12, 0, 0, 0, 0, 0, 0],       // r2 = access_type
+            [0x54, 0x02, 0, 0, 0xff, 0xff, 0, 0], // r2 &= 0xffff (the type)
+            [0x55, 0x02, 15, 0, 2, 0, 0, 0],      // not a char device: allow
+            [0x61, 0x13, 4, 0, 0, 0, 0, 0],       // r3 = major
+            [0x61, 0x14, 8, 0, 0, 0, 0, 0],       // r4 = minor (all 32 bits)
+            [0x15, 0x03, 11, 0, 5, 0, 0, 0],      // major 5: /dev/console?
+            [0x15, 0x03, 13, 0, 2, 0, 0, 0],      // majors 2, 3, 4, 7, 204, 229: refuse
+            [0x15, 0x03, 12, 0, 3, 0, 0, 0],
+            [0x15, 0x03, 11, 0, 4, 0, 0, 0],
+            [0x15, 0x03, 10, 0, 7, 0, 0, 0],
+            [0x15, 0x03, 9, 0, 204, 0, 0, 0],
+            [0x15, 0x03, 8, 0, 229, 0, 0, 0],
+            [0xa5, 0x03, 5, 0, 136, 0, 0, 0],     // below 136: allow
+            [0x25, 0x03, 4, 0, 143, 0, 0, 0],     // above 143: allow
+            [0x55, 0x03, 5, 0, 136, 0, 0, 0],     // not the own major: refuse
+            [0x55, 0x04, 4, 0, 7, 0, 0, 0],       // not the own minor: refuse
+            [0x05, 0x00, 1, 0, 0, 0, 0, 0],       // the own pty: allow
+            [0x15, 0x04, 2, 0, 1, 0, 0, 0],       // 5:1 (console): refuse
+            [0xb7, 0x00, 0, 0, 1, 0, 0, 0],       // allow: r0 = 1
+            [0x95, 0, 0, 0, 0, 0, 0, 0],
+            [0xb7, 0x00, 0, 0, 0, 0, 0, 0], // refuse: r0 = 0
+            [0x95, 0, 0, 0, 0, 0, 0, 0],
+        ];
+        assert_eq!(bytes(program(Some((136, 7)))), own);
+        let none: Vec<[u8; 8]> = vec![
+            [0x61, 0x12, 0, 0, 0, 0, 0, 0],
+            [0x54, 0x02, 0, 0, 0xff, 0xff, 0, 0],
+            [0x55, 0x02, 13, 0, 2, 0, 0, 0],
+            [0x61, 0x13, 4, 0, 0, 0, 0, 0],
+            [0x61, 0x14, 8, 0, 0, 0, 0, 0],
+            [0x15, 0x03, 9, 0, 5, 0, 0, 0],
+            [0x15, 0x03, 11, 0, 2, 0, 0, 0],
+            [0x15, 0x03, 10, 0, 3, 0, 0, 0],
+            [0x15, 0x03, 9, 0, 4, 0, 0, 0],
+            [0x15, 0x03, 8, 0, 7, 0, 0, 0],
+            [0x15, 0x03, 7, 0, 204, 0, 0, 0],
+            [0x15, 0x03, 6, 0, 229, 0, 0, 0],
+            [0xa5, 0x03, 3, 0, 136, 0, 0, 0],
+            [0x25, 0x03, 2, 0, 143, 0, 0, 0],
+            [0x05, 0x00, 3, 0, 0, 0, 0, 0], // a pty slave, and no own pty: refuse
+            [0x15, 0x04, 2, 0, 1, 0, 0, 0],
+            [0xb7, 0x00, 0, 0, 1, 0, 0, 0],
+            [0x95, 0, 0, 0, 0, 0, 0, 0],
+            [0xb7, 0x00, 0, 0, 0, 0, 0, 0],
+            [0x95, 0, 0, 0, 0, 0, 0, 0],
+        ];
+        assert_eq!(bytes(program(None)), none);
+        assert_eq!((LICENSE, PROG_NAME), ("Dual MIT/GPL", "k2_agent_ttys"));
     }
 }

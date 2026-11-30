@@ -220,6 +220,8 @@ struct DevLog {
     attached: Vec<((u64, u64), Option<(u32, u32)>)>,
     /// `Some(why)`: the attach fails.
     fail: Option<String>,
+    /// `Some(why)`: the probe load fails (`agents layout`).
+    probe_fail: Option<String>,
 }
 
 #[derive(Clone)]
@@ -237,6 +239,14 @@ impl crate::ctx::Devices for FakeDevices {
         }
         log.attached.push(((st.st_dev as u64, st.st_ino as u64), own));
         Ok(())
+    }
+    fn programs(&self, cgroup: &crate::fsx::Dir) -> Result<u32, String> {
+        let st = cgroup.stat_self().map_err(|e| e.to_string())?;
+        let at = (st.st_dev as u64, st.st_ino as u64);
+        Ok(self.0.borrow().attached.iter().filter(|(d, _)| *d == at).count() as u32)
+    }
+    fn probe(&self) -> Result<(), String> {
+        self.0.borrow().probe_fail.clone().map_or(Ok(()), Err)
     }
 }
 
@@ -365,7 +375,7 @@ fn box_root() -> T {
         t.own_sid = DAEMON_PID;
     }
     let audit = MemAudit::default();
-    let devices = FakeDevices(Rc::new(RefCell::new(DevLog { rdev: HashMap::new(), attached: Vec::new(), fail: None })));
+    let devices = FakeDevices(Rc::new(RefCell::new(DevLog { rdev: HashMap::new(), attached: Vec::new(), fail: None, probe_fail: None })));
     let ctx = Ctx {
         root: root.clone(),
         real_owners: false,

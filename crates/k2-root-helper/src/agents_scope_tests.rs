@@ -591,6 +591,31 @@ fn layout_with(status: i32, stderr: &str, desc: &str) -> (T, serde_json::Value) 
     (t, v)
 }
 
+/// MUST 4, SHOULD 8: `agents layout` says how many device programs each
+/// live scope has (a fenced scope made before protocol 22 has none), and
+/// whether the program loads on this box at all.
+#[test]
+fn agents_layout_counts_each_scopes_device_programs_and_probes_a_load() {
+    let t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
+    ok(&call_v(&t, &scope_argv("fenced", &[])));
+    let old = format!("{FENCED_DIR}/k2-agent-{WS}:fedcba9876543210.scope");
+    mkdirs(&t.root, &[&old]);
+    {
+        let mut e = t.exec.0.borrow_mut();
+        e.answers.insert(RUNUSER.into(), ExecOut { status: 1, stdout: vec![], stderr: b"Access denied".to_vec() });
+        e.rules.push((SYSTEMCTL.into(), "is-active".into(), ExecOut { status: 0, stdout: b"active\n".to_vec(), stderr: vec![] }));
+    }
+    let v = json_of(&t.call(&["agents", "layout"]));
+    let of = |id: &str| v["scopes"].as_array().expect("scopes").iter().find(|s| s["id"] == id).unwrap_or_else(|| panic!("{id}: {v}"))["devices"].clone();
+    assert_eq!(of(SID), 1, "the scope placed at 22 has its program: {v}");
+    assert_eq!(of("fedcba9876543210"), 0, "a fenced scope from before 22 has none: {v}");
+    assert_eq!(v["devicesProbe"], "ok", "{v}");
+    t.devices.0.borrow_mut().probe_fail = Some("loading the device program: Operation not permitted".into());
+    let v = json_of(&t.call(&["agents", "layout"]));
+    assert_eq!(v["devicesProbe"], "loading the device program: Operation not permitted", "{v}");
+}
+
 #[test]
 fn agents_layout_reports_p1_refused_when_systemd_says_no() {
     let (t, v) = layout_with_probe(1, "Failed to start transient scope unit: Access denied");
@@ -600,7 +625,7 @@ fn agents_layout_reports_p1_refused_when_systemd_says_no() {
     assert_eq!(v["anchors"]["k2agents-fenced-anchor.service"]["active"], true, "{v}");
     assert_eq!(v["unit"]["delegate"], true, "{v}");
     assert_eq!(v["unit"]["cgroup"], UNIT, "{v}");
-    assert_eq!(v["scopes"], serde_json::json!([{"ws": WS, "id": SID, "kind": "open", "pids": 2, "adopted": true}]), "{v}");
+    assert_eq!(v["scopes"], serde_json::json!([{"ws": WS, "id": SID, "kind": "open", "pids": 2, "adopted": true, "devices": 0}]), "{v}");
     assert_eq!(v["pidMax"], 4_194_304, "{v}");
     assert_eq!(v["survivors"][0]["ws"], "ws-old", "{v}");
     assert_eq!(v["survivors"][0]["pids"], 1, "{v}");

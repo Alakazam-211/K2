@@ -1790,6 +1790,9 @@ async fn async_main() {
     // boot overdue fire and every reattaching client see them. Bounded to
     // 10 s (the rest are retried in the background). No-op without ptyd.
     crate::ptyd_adopt::b1();
+    // Fenced terminals' scopes left from before this start (a crash freed
+    // their terminals): emptied before the first new spawn.
+    crate::agent_isolation::sweep_terminal_scopes_at_boot();
     boot_clock.phase("garden access, permission default, ptyd adopt");
 
     // Mobile dev: register the device lanes before `ready`, so the first

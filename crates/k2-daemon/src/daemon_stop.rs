@@ -347,10 +347,14 @@ pub fn end_all_ptyd_sessions(owner: &k2_core::terminal::ptyd::client::Owner) -> 
         n += 1;
     }
     // Sessions B1 hadn't settled, and the held listeners: ptyd ends them
-    // and exits.
-    match owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true }) {
-        Ok(k2_ptyd::proto::Reply::Ok) => {}
-        other => log_debug!("[daemon] ptyd shutdown: {other:?}"),
+    // and exits. Its exit closes every terminal it holds, so each fenced
+    // scope is emptied first; one that isn't leaves ptyd running.
+    match k2_core::terminal::ptyd::empty_held_before_shutdown(owner) {
+        Ok(_) => match owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true }) {
+            Ok(k2_ptyd::proto::Reply::Ok) => {}
+            other => log_debug!("[daemon] ptyd shutdown: {other:?}"),
+        },
+        Err(why) => log_debug!("[daemon] WARN ptyd left running, holding its terminals: {why}"),
     }
     // S4 / S-5: every ptyd session just ended, so no saved screen is
     // needed (the IO loops may not see their exit before this daemon does).
@@ -411,9 +415,14 @@ pub fn end_ptyd_sessions_for_downgrade() -> usize {
                 let _ = std::fs::remove_file(crate::cell_uds::cell_socket_path(&id));
             }
         }
-        match owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true }) {
-            Ok(k2_ptyd::proto::Reply::Ok) => {}
-            other => log_debug!("[daemon] downgrade guard: ptyd shutdown: {other:?}"),
+        // The fenced scopes emptied first (the shutdown closes every
+        // terminal ptyd holds); one that isn't leaves ptyd running.
+        match k2_core::terminal::ptyd::empty_held_before_shutdown(&owner) {
+            Ok(_) => match owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true }) {
+                Ok(k2_ptyd::proto::Reply::Ok) => {}
+                other => log_debug!("[daemon] downgrade guard: ptyd shutdown: {other:?}"),
+            },
+            Err(why) => log_debug!("[daemon] WARN downgrade guard: ptyd left running, holding its terminals: {why}"),
         }
         k2_core::terminal::ptyd::snapshot::sweep(&std::collections::HashSet::new());
         n

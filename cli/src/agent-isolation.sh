@@ -135,9 +135,8 @@ if mode == "status":
     if isinstance(tt, dict) and tt.get("state"):
         label = "device rule on" if tt["state"] == "device" else "shared"
         print("  terminals: %s%s: %s" % ("WARNING " if tt.get("level") == "warn" else "", label, tt.get("message")))
-        for k in ("ptydNote", "heldNote"):
-            if tt.get(k):
-                print("    %s" % tt[k])
+        for n in tt.get("notes") or []:
+            print("    %s" % n)
     nt = v.get("nft")
     if isinstance(nt, dict) and nt.get("state"):
         print("  agents table (log-only, drops nothing): %s" % nt["state"])

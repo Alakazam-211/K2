@@ -541,6 +541,20 @@ pub fn wrap(
     args: Vec<String>,
     env: &std::collections::HashMap<String, String>,
 ) -> Result<(String, Vec<String>, String), String> {
+    wrap_with(iso, program, args, env, true)
+}
+
+/// [`wrap`], where `device_ok` says whether this session may get the device
+/// mode for its terminals: `false` gives it the shared mode whatever the
+/// box has (a terminal session whose terminal can't be held past the
+/// daemon's exit: in-process, or on a k2-ptyd older than the hold).
+pub fn wrap_with(
+    iso: &SessionIsolation,
+    program: String,
+    args: Vec<String>,
+    env: &std::collections::HashMap<String, String>,
+    device_ok: bool,
+) -> Result<(String, Vec<String>, String), String> {
     use crate::agent_fence::{default_view, fence_env, landlock_abi, ExecSpec, ViewInputs, ARG};
     let helper = exec_helper().ok_or("the daemon has no exec helper for isolated sessions")?;
     let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
@@ -585,7 +599,7 @@ pub fn wrap(
             .collect();
         // The terminal devices: the device rule on the session's scope where
         // root puts it there, else the shared mode.
-        let scoped = iso.identity && crate::agent_scope::scope_placement() && iso.scope.is_some();
+        let scoped = device_ok && iso.identity && crate::agent_scope::scope_placement() && iso.scope.is_some();
         spec.terminals = Some(crate::agent_terminals::TerminalsSpec::new(crate::agent_terminals::box_mode(scoped)));
         let view = default_view(&ViewInputs {
             home: &home,

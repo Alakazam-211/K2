@@ -327,6 +327,12 @@ pub trait Devices {
     /// `cgroup` (`BPF_F_ALLOW_MULTI`). The program's descriptor is closed
     /// on return: the attachment holds it.
     fn attach(&self, cgroup: &Dir, own: Option<(u32, u32)>) -> Result<(), String>;
+    /// How many device programs are attached to the cgroup open at
+    /// `cgroup` itself (`BPF_PROG_QUERY`, not the effective ones above it).
+    fn programs(&self, cgroup: &Dir) -> Result<u32, String>;
+    /// Load the program once and close it (`agents layout`): where this
+    /// fails, every fenced scope would be refused.
+    fn probe(&self) -> Result<(), String>;
 }
 
 /// The kernel's.
@@ -349,6 +355,39 @@ impl Devices for RealDevices {
 
     #[cfg(not(target_os = "linux"))]
     fn attach(&self, _cgroup: &Dir, _own: Option<(u32, u32)>) -> Result<(), String> {
+        Err("cgroup device programs are Linux only".into())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn programs(&self, cgroup: &Dir) -> Result<u32, String> {
+        use std::os::fd::AsRawFd;
+        const BPF_PROG_QUERY: libc::c_long = 16;
+        const BPF_CGROUP_DEVICE: u32 = 6;
+        let mut a = [0u8; 128];
+        a[0..4].copy_from_slice(&(cgroup.fd().as_raw_fd() as u32).to_le_bytes());
+        a[4..8].copy_from_slice(&BPF_CGROUP_DEVICE.to_le_bytes());
+        // query_flags 0 (this cgroup's own), prog_ids null, prog_cnt 0: the
+        // kernel writes the count back at offset 24.
+        // SAFETY: a zeroed, sized `union bpf_attr` the kernel reads and writes.
+        let r = unsafe { libc::syscall(libc::SYS_bpf, BPF_PROG_QUERY, a.as_mut_ptr(), a.len() as u32) };
+        if r < 0 {
+            return Err(format!("querying the cgroup's device programs: {}", std::io::Error::last_os_error()));
+        }
+        Ok(u32::from_le_bytes([a[24], a[25], a[26], a[27]]))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn programs(&self, _cgroup: &Dir) -> Result<u32, String> {
+        Err("cgroup device programs are Linux only".into())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn probe(&self) -> Result<(), String> {
+        k2_root_proto::agent_devices::load(&k2_root_proto::agent_devices::program(None)).map(drop)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn probe(&self) -> Result<(), String> {
         Err("cgroup device programs are Linux only".into())
     }
 }

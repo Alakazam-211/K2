@@ -60,6 +60,20 @@ pub fn cell_listener_name(sid: &str) -> String {
 /// The name ptyd holds the daemon's main TCP listener under (P50).
 pub const MAIN_LISTENER_NAME: &str = "main";
 
+/// Before any `shutdown` of k2-ptyd: every scope whose terminal it holds or
+/// may hold (each session's meta `ptyHold`, running or exited, and the
+/// sweeper's holds) is emptied with `agents empty`. `Err(why)`: one isn't
+/// confirmed empty, and the caller leaves ptyd running (it keeps holding).
+#[cfg(unix)]
+pub fn empty_held_before_shutdown(owner: &client::Owner) -> Result<usize, String> {
+    let scan = adopt::list(owner);
+    if let Some(why) = scan.skipped {
+        return Err(format!("ptyd's sessions can't be listed ({why})"));
+    }
+    let keys: Vec<_> = scan.running.iter().chain(scan.exited.iter()).filter_map(|s| crate::agent_pty_hold::from_meta(&s.meta)).collect();
+    crate::agent_pty_hold::empty_before_shutdown(keys)
+}
+
 /// A ptyd session is over for this daemon: its record is acknowledged
 /// (`ack_exit`). A session holding its terminal (`spawn{hold_pty}`; `hold`
 /// from its meta, or the hold noted at spawn or adoption) waits instead:
@@ -91,7 +105,13 @@ pub fn finished(owner: &std::sync::Arc<client::Owner>, sid: &str, hold: Option<c
 /// place to the daemon's own binary on the first owner connection (B0).
 /// A 0.1.x ptyd (K2 0.46.2–0.46.4) can't exec-upgrade (`unsupported`), so
 /// raising this above 0.1.0 only reaches ptyds from 0.46.5 on.
-pub const MIN_PTYD_VERSION: &str = "0.1.0";
+///
+/// 0.3.0 (0.46.20): the first ptyd that holds a fenced session's terminal
+/// past its exit (`k2_ptyd::proto::HOLD_PTY_SINCE`). A running 0.2.x ptyd
+/// is exec-upgraded in place, sessions kept, so fenced sessions get the
+/// device mode with their terminal held; until then (and on a 0.1.x ptyd,
+/// which can't upgrade) they get the shared mode.
+pub const MIN_PTYD_VERSION: &str = "0.3.0";
 
 /// [`MIN_PTYD_VERSION`], or (debug builds only) `K2_PTYD_TEST_MIN_VERSION`
 /// so tests can make the daemon upgrade a ptyd.
@@ -413,9 +433,16 @@ mod tests {
         assert_eq!(decide_upgrade("0.3.0", (6, 6), (4, 5), "0.1.0", || Some("0.2.0".into())), UpgradeDecision::Keep("candidate_not_newer"));
         // A ptyd that reports nonsense is left alone.
         assert_eq!(decide_upgrade("x", (1, 1), d, "9.9.9", never), UpgradeDecision::Keep("running_version_unparsable"));
-        // The shipped minimum never upgrades the 0.46.3/0.46.4 ptyd (0.1.0),
-        // which can't exec-upgrade anyway.
-        assert_eq!(decide_upgrade("0.1.0", (1, 1), d, MIN_PTYD_VERSION, never), UpgradeDecision::Keep("current"));
+        // The shipped minimum is the first ptyd that holds a terminal: a
+        // running 0.2.x ptyd is upgraded in place to this build's, a 0.3.0
+        // one is current. (A 0.1.x ptyd answers the upgrade `unsupported`
+        // and is kept, P66.)
+        assert_eq!(MIN_PTYD_VERSION, k2_ptyd::proto::HOLD_PTY_SINCE, "the minimum is the first ptyd that holds a fenced session's terminal");
+        assert_eq!(
+            decide_upgrade("0.2.0", (1, 1), d, MIN_PTYD_VERSION, || Some(k2_ptyd::proto::PTYD_VERSION.into())),
+            UpgradeDecision::Upgrade { reason: "min_version", to: k2_ptyd::proto::PTYD_VERSION.into() }
+        );
+        assert_eq!(decide_upgrade(k2_ptyd::proto::HOLD_PTY_SINCE, (1, 1), d, MIN_PTYD_VERSION, never), UpgradeDecision::Keep("current"));
     }
 
     #[test]

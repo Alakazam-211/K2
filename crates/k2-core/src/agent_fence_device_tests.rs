@@ -3,10 +3,15 @@
 //! ordinary user in a cgroup carrying the device program, tries every way
 //! to another terminal and makes terminals of its own.
 //!
-//! Three runs, each the bite for the next: `control` (no device program,
+//! Four runs, each the bite for the next: `control` (no device program,
 //! no Landlock: everything opens), `device` (the device program alone),
 //! `fenced` (the device program and a Landlock domain, as a fenced
-//! session has). Run as root on a throwaway Linux box:
+//! session has), `blocked` (the same through the exec helper with the
+//! Unix-socket block enforcing: a terminal passed over a socket from
+//! outside doesn't arrive). Then two reuse rows with a daemonized
+//! leftover: the terminal freed first (the hazard, seen) and the scope
+//! emptied first (K2's order: nothing opens the reused number). Run as
+//! root on a throwaway Linux box:
 //! `K2_DEVICE_TEST_UID=<an unused uid> <test binary> --ignored --exact
 //! agent_fence::device_tests::terminal_devices_in_the_cgroup --nocapture`.
 
@@ -22,6 +27,74 @@ const SIB: &str = "K2_DEVICE_TEST_SIB";
 const OWNER: &str = "K2_DEVICE_TEST_OWNER";
 const SOCK: &str = "K2_DEVICE_TEST_SOCK";
 const TMUX: &str = "K2_DEVICE_TEST_TMUX";
+const BLOCK_TMP: &str = "K2_DEVICE_TEST_BLOCK_TMP";
+const BLOCK_LOG: &str = "K2_DEVICE_TEST_BLOCK_LOG";
+const LEFT_NAME: &str = "K2_DEVICE_TEST_LEFT_NAME";
+const LEFT_MARK: &str = "K2_DEVICE_TEST_LEFT_MARK";
+
+/// A fenced session's Landlock domain here (the device rules read-write,
+/// everything else read-only).
+fn fenced_view() -> FenceView {
+    FenceView {
+        ro: vec!["/".into()],
+        rw: ["/dev/pts", "/dev/ptmx", "/dev/tty", "/dev/null", "/tmp"].iter().map(|s| s.to_string()).collect(),
+        required: vec![],
+    }
+}
+
+/// `blocked`: the session's program through the real exec helper path
+/// (`run_from_args`) with the folder fence and the Unix-socket block in
+/// enforce mode, as a fenced session has; it then runs as `blocked-inner`.
+fn blocked_entry() -> ! {
+    use crate::agent_sockblock::{BlockSpec, Mode as BlockMode};
+    // SAFETY: geteuid has no failure mode.
+    let uid = unsafe { libc::geteuid() };
+    let spec = ExecSpec {
+        v: 1,
+        cgroup: None,
+        wait_cgroup: None,
+        fence: Some(fenced_view()),
+        unset: vec![],
+        set: BTreeMap::new(),
+        sockblock: Some(BlockSpec { mode: BlockMode::Enforce, hook_sock: None, k2_uid: uid, tmp_dir: std::env::var(BLOCK_TMP).unwrap(), log: std::env::var(BLOCK_LOG).unwrap() }),
+        terminals: None,
+    };
+    std::env::set_var(ENV_SPEC, spec_json(&spec).expect("the spec"));
+    std::env::set_var(CHILD, "blocked-inner");
+    let exe = std::env::current_exe().unwrap().into_os_string();
+    let args: Vec<std::ffi::OsString> =
+        [exe.clone(), ARG.into(), "--".into(), exe, "--exact".into(), NAME.into(), "--ignored".into(), "--nocapture".into(), "--test-threads=1".into()].into();
+    std::process::exit(run_from_args(&args));
+}
+
+/// `leftover`: a session that leaves a daemonized process behind (its own
+/// session, its terminal closed), which keeps trying to open the session's
+/// old terminal by name and marks the first time it does.
+fn leftover() -> ! {
+    let name = std::ffi::CString::new(std::env::var(LEFT_NAME).unwrap()).unwrap();
+    let mark = std::env::var(LEFT_MARK).unwrap();
+    // SAFETY: fork/setsid/open/close with plain arguments; the parent exits.
+    unsafe {
+        if libc::fork() != 0 {
+            libc::_exit(0);
+        }
+        libc::setsid();
+        let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
+        for fd in 0..3 {
+            libc::dup2(null, fd);
+        }
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(30) {
+            let fd = libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK);
+            if fd >= 0 {
+                let _ = std::fs::write(&mark, "opened");
+                libc::close(fd);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        libc::_exit(0);
+    }
+}
 
 fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(-1)
@@ -109,15 +182,10 @@ fn recv_fd(sock: RawFd) -> Option<RawFd> {
 /// The session's program: every route, one `K2D key=value` line each.
 fn child(variant: &str) -> ! {
     if variant == "fenced" {
-        // A Landlock domain as a fenced session has (the device rules
-        // read-write, everything else read-only): what it adds here is
-        // its scoping of ptrace and /proc to the domain.
-        let view = FenceView {
-            ro: vec!["/".into()],
-            rw: ["/dev/pts", "/dev/ptmx", "/dev/tty", "/dev/null", "/tmp"].iter().map(|s| s.to_string()).collect(),
-            required: vec![],
-        };
-        apply_fence(&view).expect("the Landlock domain");
+        // A Landlock domain as a fenced session has: what it adds here is
+        // its scoping of ptrace and /proc to the domain. (`blocked-inner`
+        // got it from the exec helper, with the socket block.)
+        apply_fence(&fenced_view()).expect("the Landlock domain");
     }
     let mut out: Vec<(String, String)> = Vec::new();
     let mut put = |k: &str, v: String| out.push((k.into(), v));
@@ -328,7 +396,11 @@ fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u
 #[ignore = "root on a throwaway Linux box: attaches a cgroup device program"]
 fn terminal_devices_in_the_cgroup() {
     if let Ok(v) = std::env::var(CHILD) {
-        child(&v);
+        match v.as_str() {
+            "blocked" => blocked_entry(),
+            "leftover" => leftover(),
+            _ => child(&v),
+        }
     }
     // SAFETY: geteuid has no failure mode.
     assert_eq!(unsafe { libc::geteuid() }, 0, "this test runs as root (it attaches a cgroup device program)");
@@ -368,20 +440,35 @@ fn terminal_devices_in_the_cgroup() {
             send_fd(c.as_raw_fd(), pass);
         }
     });
+    // The socket block's temp folder and decision log (`blocked`), the
+    // session user's; the session's own tmux socket sits in that folder.
+    let block_tmp = PathBuf::from(format!("/tmp/k2-devtest-{}-blocked-tmp", std::process::id()));
+    let block_log = PathBuf::from(format!("/tmp/k2-devtest-{}-blocked.log", std::process::id()));
+    std::fs::create_dir(&block_tmp).unwrap_or_else(|e| panic!("{}: {e}", block_tmp.display()));
+    std::fs::write(&block_log, "").unwrap();
+    for p in [&block_tmp, &block_log] {
+        std::os::unix::fs::chown(p, Some(uid), Some(uid)).unwrap();
+    }
+    std::fs::set_permissions(&block_tmp, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    made.files.push(block_log.clone());
+    made.files.push(block_tmp.join("tmux"));
+    std::env::set_var(BLOCK_TMP, &block_tmp);
+    std::env::set_var(BLOCK_LOG, &block_log);
     // Each session in a fresh cgroup, with and without the program.
     let mut report = String::new();
     let mut results: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for variant in ["control", "device", "fenced"] {
+    for variant in ["control", "device", "fenced", "blocked"] {
         let cg = PathBuf::from(format!("/sys/fs/cgroup/k2-devtest-{}-{variant}", std::process::id()));
         std::fs::create_dir(&cg).unwrap_or_else(|e| panic!("{}: {e}", cg.display()));
         made.cgroups.push(cg.clone());
-        let tmux = PathBuf::from(format!("/tmp/k2-devtest-{}-tmux-{variant}", std::process::id()));
+        let tmux = if variant == "blocked" { block_tmp.join("tmux") } else { PathBuf::from(format!("/tmp/k2-devtest-{}-tmux-{variant}", std::process::id())) };
         made.files.push(tmux.clone());
         let (v, text) = session(variant, &cg, variant != "control", uid, &sib, owner_pid, &sock, &tmux);
         report.push_str(&format!("---- {variant}:\n{text}\n"));
         results.insert(variant.into(), v);
     }
     drop(made);
+    let _ = std::fs::remove_dir(&block_tmp);
     drop(sm);
     eprintln!("{report}");
     let get = |v: &str, k: &str| results[v].get(k).cloned().unwrap_or_else(|| panic!("{v}: no {k}: {report}"));
@@ -406,7 +493,145 @@ fn terminal_devices_in_the_cgroup() {
     for k in ["own_open", "dev_tty", "nested_openpty", "nested_peer", "tmux"] {
         assert_eq!(get("fenced", k), "ok", "fenced: {k}");
     }
-    // Reported, not asserted: whether a passed fd arrives (the socket
-    // block's part, not the device program's).
-    eprintln!("SCM_RIGHTS: control {} / device {} / fenced {}", get("control", "scm_arrived"), get("device", "scm_arrived"), get("fenced", "scm_arrived"));
+    // A terminal passed as an open fd (SCM_RIGHTS) is the socket block's to
+    // refuse, not the device program's: with no block it arrives (the
+    // control); with the block enforcing, as a fenced session has it, the
+    // outside listener can't be reached, so nothing arrives (MUST 6b).
+    eprintln!(
+        "SCM_RIGHTS: control {} / device {} / fenced {} / blocked {}",
+        get("control", "scm_arrived"),
+        get("device", "scm_arrived"),
+        get("fenced", "scm_arrived"),
+        get("blocked", "scm_arrived")
+    );
+    assert_eq!(get("control", "scm_arrived"), "yes", "control: a passed fd arrives without the block (the test can see it)");
+    assert_ne!(get("blocked", "scm_arrived"), "yes", "blocked: a terminal's fd from an outside listener arrived under the socket block");
+    for k in ["sib_read", "sib_write", "nested_by_name"] {
+        assert_eq!(get("blocked", k), "errno-1", "blocked: {k}");
+    }
+    for k in ["own_open", "dev_tty", "nested_openpty", "nested_peer", "tmux"] {
+        assert_eq!(get("blocked", k), "ok", "blocked: {k}");
+    }
+    // MUST 6a: a pty number isn't handed to another terminal while a
+    // daemonized leftover in the old scope may still open it. The control
+    // row frees the terminal first (the leftover opens the new terminal
+    // with the reused number: the test sees the hazard); the K2 order
+    // empties the scope first (nothing left to open it).
+    let hazard = reuse_row(uid, true);
+    let ordered = reuse_row(uid, false);
+    eprintln!("reuse: terminal freed before the scope is empty: {hazard}; scope emptied first: {ordered}");
+    assert_eq!(hazard, "opened", "control: freed first, the leftover opens the reused number (the device program allows it)");
+    assert_eq!(ordered, "not opened", "emptied first: no process of the old scope opens the reused number");
+}
+
+/// One reuse row: a session in a fresh cgroup with the device program for
+/// its pty leaves a daemonized process that keeps trying to open that
+/// pty's name. Then either the pty is freed first (`free_first`, the
+/// hazard) or the cgroup is emptied first (`cgroup.kill`, `populated 0`,
+/// as `agents empty`); then ptys are opened until one gets the same number,
+/// given to the session's user as the next session's would be. What the
+/// leftover managed: `opened` or `not opened`.
+fn reuse_row(uid: u32, free_first: bool) -> String {
+    use std::os::unix::process::CommandExt;
+    let mut made = Made::default();
+    let tag = if free_first { "free-first" } else { "empty-first" };
+    let cg = PathBuf::from(format!("/sys/fs/cgroup/k2-devtest-{}-reuse-{tag}", std::process::id()));
+    std::fs::create_dir(&cg).unwrap_or_else(|e| panic!("{}: {e}", cg.display()));
+    made.cgroups.push(cg.clone());
+    let mark = PathBuf::from(format!("/tmp/k2-devtest-{}-reuse-{tag}.mark", std::process::id()));
+    let _ = std::fs::remove_file(&mark);
+    made.files.push(mark.clone());
+    let (m, s) = openpty().expect("the session's pty");
+    let name = name_of(s.as_raw_fd());
+    {
+        use k2_root_proto::agent_devices as ad;
+        // SAFETY: fstat of our own pty into a zeroed local.
+        let st = unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            libc::fstat(s.as_raw_fd(), &mut st);
+            st
+        };
+        let prog = ad::load(&ad::program(Some((libc::major(st.st_rdev), libc::minor(st.st_rdev))))).expect("load the device program");
+        let dir = OwnedFd::from(std::fs::File::open(&cg).expect("the cgroup dir"));
+        ad::attach(&dir, &prog).expect("attach the device program");
+    }
+    // SAFETY: chown our own pty slave to the session's user.
+    unsafe { libc::fchown(s.as_raw_fd(), uid, uid) };
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", NAME, "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "leftover")
+        .env(LEFT_NAME, &name)
+        .env(LEFT_MARK, &mark)
+        .current_dir("/tmp");
+    for io in 0..3 {
+        let f = std::fs::File::from(s.try_clone().unwrap());
+        match io {
+            0 => cmd.stdin(f),
+            1 => cmd.stdout(f),
+            _ => cmd.stderr(f),
+        };
+    }
+    let procs = std::ffi::CString::new(cg.join("cgroup.procs").to_string_lossy().into_owned()).unwrap();
+    // SAFETY: in the child: join the cgroup (as root), its own session on
+    // the pty, then the ordinary user. Plain syscalls only.
+    unsafe {
+        cmd.pre_exec(move || {
+            let f = libc::open(procs.as_ptr(), libc::O_WRONLY);
+            if f < 0 || libc::write(f, b"0".as_ptr().cast(), 1) != 1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            libc::close(f);
+            libc::setsid();
+            libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+            if libc::setgroups(0, std::ptr::null()) != 0 || libc::setgid(uid) != 0 || libc::setuid(uid) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut first = cmd.spawn().expect("the session starts");
+    drop(s);
+    assert!(first.wait().expect("the session's first process").success(), "{tag}: the session's first process");
+    // Its leftover runs on in the cgroup, its terminal closed.
+    let t = Instant::now();
+    while std::fs::read_to_string(cg.join("cgroup.procs")).unwrap_or_default().trim().is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(5), "{tag}: no leftover in the cgroup");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!mark.exists(), "{tag}: the leftover opened its terminal while it was still the session's");
+    if free_first {
+        drop(m);
+    } else {
+        std::fs::write(cg.join("cgroup.kill"), "1").expect("cgroup.kill");
+        let t = Instant::now();
+        while !std::fs::read_to_string(cg.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == "populated 0")) {
+            assert!(t.elapsed() < Duration::from_secs(5), "{tag}: the cgroup never emptied");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(m);
+    }
+    // The next terminals, until one has the old number; the session user's.
+    let mut next = Vec::new();
+    let t = Instant::now();
+    loop {
+        let (nm, ns) = openpty().expect("a next terminal");
+        let same = name_of(ns.as_raw_fd()) == name;
+        if same {
+            // SAFETY: chown our own pty slave to the session's user.
+            unsafe { libc::fchown(ns.as_raw_fd(), uid, uid) };
+        }
+        next.push((nm, ns));
+        if same {
+            break;
+        }
+        assert!(next.len() < 4000 && t.elapsed() < Duration::from_secs(20), "{tag}: {name} was never handed out again");
+    }
+    let t = Instant::now();
+    while !mark.exists() && t.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let r = if mark.exists() { "opened" } else { "not opened" };
+    drop(made);
+    drop(next);
+    r.to_string()
 }

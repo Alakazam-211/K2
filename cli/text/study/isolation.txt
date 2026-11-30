@@ -157,5 +157,13 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   Without scopes it opens only the terminal it started on, and terminals
   made inside it don't open (layout status shows yellow). A terminal handed
   over as an open descriptor is the Unix-socket block's to refuse.
+  The device rule needs k2-ptyd 0.3.0 or newer, which keeps a session's
+  terminal until everything the session started has ended; anything it left
+  running in the background (nohup, disown) is ended with the session. A
+  fenced session running inside the server itself, or on an older k2-ptyd,
+  gets the yellow mode instead. On kernels before Linux 6.12 (Landlock ABI
+  below 6) a fenced session can still send signals to the server and
+  k2-ptyd: the rule holds only while both keep running, and layout status
+  says so.
   Inside a fenced session, the agent's own harness program is reachable; a
   different CLI typed by hand in a plain fenced shell may not be.

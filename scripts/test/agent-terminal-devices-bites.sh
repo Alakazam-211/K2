@@ -82,11 +82,56 @@ bite "daemon: a 21 helper is taken for 22" "$D" \
     "st.usable(k2_root_proto::agent_devices::MIN_PROTOCOL) && ns" "st.usable(21) && ns" \
     "terminal_devices_need_protocol_22_its_flag_and_scope_placement|a_21_helper_turns_agents_empty_and_the_device_rule_off" k2-daemon
 bite "daemon: the device mode without scopes placed" "$D" \
-    "(served, served && placing)" "(served, served)" \
+    "(served, served && placing && loads)" "(served, served && loads)" \
     "terminal_devices_need_protocol_22_its_flag_and_scope_placement" k2-daemon
 bite "daemon: the shared mode reads as the device rule" "$D" \
-    "\"state\": \"shared\"," "\"state\": \"device\"," \
+    "    let mut v = if f.device {" "    let mut v = if f.device || true {" \
     "status_has_a_terminals_row" k2-daemon
+bite "daemon MUST 2: EndAgents shuts ptyd down without emptying the held scopes" crates/k2-daemon/src/daemon_stop.rs \
+    "    match k2_core::terminal::ptyd::empty_held_before_shutdown(owner) {" "    match Ok::<usize, String>(0) {" \
+    "every_ptyd_shutdown_empties_the_held_scopes_first" k2-daemon
+bite "daemon MUST 3: no boot sweep" crates/k2-daemon/src/daemon_main.rs \
+    "    crate::agent_isolation::sweep_terminal_scopes_at_boot();" "" \
+    "the_terminal_scope_sweep_runs_after_adoption_and_before_ready" k2-daemon
+bite "daemon MUST 4: fenced sessions without the rule not counted" "$D" \
+    "s[\"kind\"] == \"fenced\" && s[\"devices\"].as_u64() == Some(0)" "s[\"kind\"] == \"fenced\" && s[\"devices\"].as_u64() == Some(99)" \
+    "the_terminals_row_counts_fenced_sessions_without_the_rule" k2-daemon
+bite "daemon MUST 5: no kernel qualifier below Landlock ABI 6" "$D" \
+    "if f.landlock_abi.is_none_or(|a| a < SIGNAL_SCOPE_ABI) {" "if false && f.landlock_abi.is_none_or(|a| a < SIGNAL_SCOPE_ABI) {" \
+    "below_landlock_abi_6_the_row_says_the_rule_needs_the_daemon_and_ptyd_running" k2-daemon
+bite "daemon SHOULD 8: a failed probe still gives the device mode" "$D" \
+    "(served, served && placing && loads)" "(served, served && placing)" \
+    "terminal_devices_need_protocol_22_its_flag_and_scope_placement" k2-daemon
+bite "core MUST 1: the device mode in the daemon or on an older ptyd" crates/k2-core/src/agent_pty_hold.rs \
+    "ptyd_version.is_some_and(k2_ptyd::proto::holds_pty)" "ptyd_version.is_none() || ptyd_version.is_some()" \
+    "the_device_mode_needs_a_ptyd_that_holds_the_terminal" k2-core
+bite "core MUST 1: the ptyd minimum left below the hold" crates/k2-core/src/terminal/ptyd/mod.rs \
+    "pub const MIN_PTYD_VERSION: &str = \"0.3.0\";" "pub const MIN_PTYD_VERSION: &str = \"0.1.0\";" \
+    "upgrade_only_when_needed_and_newer_and_never_down" k2-core
+bite "core MUST 2: a shutdown with a scope not confirmed empty" crates/k2-core/src/agent_pty_hold.rs \
+    "    if !not.is_empty() {
+        return Err(not.join(\"; \"));" "    if false && !not.is_empty() {
+        return Err(not.join(\"; \"));" \
+    "a_ptyd_shutdown_needs_every_held_scope_empty_first" k2-core
+bite "core MUST 3: the boot sweep skips unclaimed scopes" crates/k2-core/src/agent_pty_hold.rs \
+    "for k in recorded.iter().filter(|k| !claimed.contains(k)) {" "for k in recorded.iter().filter(|k| !claimed.contains(k) && false) {" \
+    "the_boot_sweep_empties_every_unclaimed_recorded_scope" k2-core
+bite "core MUST 3: a lost ptyd leaves nothing unsettled" crates/k2-core/src/agent_pty_hold.rs \
+    "        mark_unsettled(k);
+    }
+}" "        let _ = k;
+    }
+}" \
+    "a_lost_ptyd_unsettles_the_scope_until_the_spawn_gate_empties_it" k2-core
+bite "ptyd MUST 2: a plain shutdown frees a held terminal" crates/k2-ptyd/src/server.rs \
+    "if !end_sessions && holding > 0 {" "if false && !end_sessions && holding > 0 {" \
+    "a_plain_shutdown_is_refused_while_a_terminal_is_held" k2-ptyd ptyd
+bite "root MUST 4: layout reports no device programs" "$H" \
+    "\"devices\": devices," "\"devices\": devices.map(|_| 0u32)," \
+    "agents_layout_counts_each_scopes_device_programs_and_probes_a_load" k2-root-helper
+bite "root SHOULD 8: layout says the program loads where it doesn't" "$H" \
+    "\"devicesProbe\": match ctx.devices.probe() { Ok(()) => \"ok\".to_string(), Err(e) => e }," "\"devicesProbe\": \"ok\"," \
+    "agents_layout_counts_each_scopes_device_programs_and_probes_a_load" k2-root-helper
 
 C=crates/k2-core/src/agent_pty_hold.rs
 bite "core: agents empty sent to a helper that doesn't serve it" crates/k2-core/src/agent_scope.rs \
@@ -127,6 +172,14 @@ bite "ptyd: the hold lost in a self-upgrade" crates/k2-ptyd/src/server/upgrade.r
 bite "ptyd: an older ptyd taken for one that holds" crates/k2-ptyd/src/proto.rs \
     "pub const HOLD_PTY_SINCE: &str = \"0.3.0\";" "pub const HOLD_PTY_SINCE: &str = \"0.2.0\";" \
     "only_a_ptyd_from_hold_pty_since_holds_a_pty" k2-ptyd
+
+AD=crates/k2-root-proto/src/agent_devices.rs
+bite "proto SHOULD 1: hvc consoles open" "$AD" \
+    "pub const REFUSED_MAJORS: [u32; 6] = [2, 3, 4, 7, 204, 229];" "pub const REFUSED_MAJORS: [u32; 6] = [2, 3, 4, 7, 204, 4];" \
+    "hvc_and_low_density_serial_consoles_are_refused|the_programs_exact_bytes" k2-root-proto
+bite "proto SHOULD 2: the program changes unseen" "$AD" \
+    "    p.push(I::J(JGT_K, 3, *PTS_MAJORS.end() as i32, To::Allow));" "    p.push(I::J(JGT_K, 3, 144, To::Allow));" \
+    "the_programs_exact_bytes" k2-root-proto
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

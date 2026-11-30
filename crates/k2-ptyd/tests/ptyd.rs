@@ -1327,6 +1327,27 @@ fn a_hold_survives_ptyds_self_upgrade() {
     assert!(pty_freed_within(&name, Duration::from_secs(5)), "{name:?} still there after release_pty");
 }
 
+/// A plain shutdown (`end_sessions: false`) is refused while a terminal is
+/// held (it would free it before its scope is empty); after `release_pty`
+/// it goes through.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_plain_shutdown_is_refused_while_a_terminal_is_held() {
+    let home = Home::new(false);
+    let mut p = Ptyd::start(&home, &[]);
+    let mut c = owner(&home);
+    let name = spawn_tty_exit(&mut c, &home, "held", true);
+    assert_eq!(c.request(Request::AckExit { sid: "held".into() }).unwrap(), Reply::Ok);
+    match c.request(Request::Shutdown { end_sessions: false }).unwrap() {
+        Reply::Error { code, detail } => assert_eq!((code.as_str(), detail.as_str()), ("holding_pty", "1")),
+        other => panic!("a shutdown while holding a terminal: {other:?}"),
+    }
+    assert!(name.exists(), "still held after the refused shutdown");
+    assert_eq!(c.request(Request::ReleasePty { sid: "held".into() }).unwrap(), Reply::Ok);
+    assert_eq!(c.request(Request::Shutdown { end_sessions: false }).unwrap(), Reply::Ok);
+    p.wait_exit(Duration::from_secs(10));
+}
+
 #[test]
 fn release_pty_is_a_known_message() {
     let home = Home::new(false);

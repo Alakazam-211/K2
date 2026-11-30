@@ -1085,6 +1085,13 @@ impl Server {
                 if !end_sessions && running > 0 {
                     return self.reply(id, rid, err("sessions_running", &running.to_string()));
                 }
+                // A held terminal closes only on `release_pty` (the owner
+                // frees it once the session's scope is empty); a plain
+                // shutdown would free it now.
+                let holding = self.held.keys().filter(|n| n.starts_with(&proto::held_pty_name(""))).count();
+                if !end_sessions && holding > 0 {
+                    return self.reply(id, rid, err("holding_pty", &holding.to_string()));
+                }
                 self.log.line(&format!("shutdown requested end_sessions={end_sessions} running={running}"));
                 self.begin_shutdown(Some((id, rid)));
             }

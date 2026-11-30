@@ -1097,6 +1097,16 @@ impl DaemonPtySession {
         // A fenced session in the device mode: its terminal is freed only
         // once its scope is empty (`agent_pty_hold`).
         let mut pty_hold: Option<crate::agent_pty_hold::HoldKey> = None;
+        // k2-ptyd backend selection (PRD §7.5), before the wrap: a fenced
+        // session gets the device mode only where its terminal can be held
+        // past the daemon's own exit (`terminal_device_mode`). With the
+        // switch off (the default) this returns InProcess before evaluating
+        // anything else, and ptyd is never contacted.
+        let (choice, device_ok) = Self::choose_backend(&cfg);
+        // Every new terminal: the scopes whose terminal may already be free
+        // (k2-ptyd lost, left from before this start) are emptied first, so
+        // this one can't get a number such a scope may still open.
+        crate::agent_pty_hold::settle_before_spawn();
         let shell = match cfg.isolation.as_ref() {
             Some(iso) if matches!(cfg.sandbox, crate::terminal::SandboxSpec::Passthrough) => {
                 let (program, args) = match shell {
@@ -1114,11 +1124,16 @@ impl DaemonPtySession {
                         }
                     }
                 };
-                let (helper, argv, spec) = crate::agent_cgroup::wrap(iso, program, args, &child_env).map_err(|e| {
+                let (helper, argv, spec) = crate::agent_cgroup::wrap_with(iso, program, args, &child_env, device_ok).map_err(|e| {
                     log_debug!("[agents] session={} not started: isolation refused: {e}", cfg.session_id);
                     io::Error::new(io::ErrorKind::PermissionDenied, format!("{} agent isolation: {e}", crate::brand::PRODUCT_NAME))
                 })?;
                 pty_hold = crate::agent_pty_hold::hold_key(iso, &spec);
+                // On disk until released after a confirmed empty: a crash
+                // before then is swept at the next start (MUST 3).
+                if let Some(k) = &pty_hold {
+                    crate::agent_pty_hold::record(k);
+                }
                 child_env.insert(crate::agent_fence::ENV_SPEC.to_string(), spec);
                 log_debug!(
                     "[agents] session={} agent={} identity={} fence={}",
@@ -1181,50 +1196,13 @@ impl DaemonPtySession {
             // SLICE 3: the microVM backend consumes it; Passthrough ignores it.
             overlay: cfg.overlay.clone(),
         };
-        // k2-ptyd backend selection (PRD §7.5). With the switch off (the
-        // default) this returns InProcess before evaluating anything else —
-        // ptyd is never contacted — and the code below is the unchanged
-        // in-process path.
-        {
-            use crate::terminal::ptyd::{select_backend, Switch};
-            #[cfg(unix)]
-            use crate::terminal::ptyd::Backend;
-            let choice = select_backend(
-                cfg.survive,
-                // Non-survive spawns never read the switch (it may read
-                // settings.json); select_backend ignores it for them.
-                if cfg.survive { Switch::resolve() } else { Switch::Off },
-                matches!(cfg.sandbox, SandboxSpec::Passthrough),
-                crate::terminal::ptyd::current_killmode,
-                || {
-                    #[cfg(unix)]
-                    {
-                        let ptyd = crate::terminal::ptyd::client::global();
-                        ptyd.is_available()?;
-                        // A held terminal needs a ptyd that holds one; an
-                        // older ptyd would free it at the exit. Such a
-                        // session runs in-process instead (said loudly).
-                        if pty_hold.is_some() {
-                            let v = ptyd.current_owner().map(|o| o.version()).unwrap_or_default();
-                            if !k2_ptyd::proto::holds_pty(&v) {
-                                crate::agent_pty_hold::note_ptyd_cannot_hold(&v);
-                                return Err(format!("ptyd_cannot_hold_pty:{v}"));
-                            }
-                        }
-                        Ok(())
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        Err("unsupported_os".to_string())
-                    }
-                },
-            );
-            crate::terminal::ptyd::note_selection(&choice);
-            #[cfg(unix)]
-            if choice == Backend::Ptyd {
-                return Self::spawn_ptyd(cfg, req, store_args, pty_hold);
-            }
+        // The backend chosen above (before the isolation wrap).
+        #[cfg(unix)]
+        if choice == crate::terminal::ptyd::Backend::Ptyd {
+            return Self::spawn_ptyd(cfg, req, store_args, pty_hold);
         }
+        #[cfg(not(unix))]
+        let _ = &choice;
 
         let backend = cfg.sandbox.backend();
 
@@ -1419,6 +1397,47 @@ impl DaemonPtySession {
     /// and K2's own IO loop replaces alacritty's `EventLoop`. The Term,
     /// listener, broadcast channels and every other field are built
     /// exactly as on the in-process path.
+    /// The backend (PRD §7.5, P27 logging), and whether a fenced session may
+    /// get the device mode here: only on a k2-ptyd that holds a terminal past
+    /// its exit (`agent_pty_hold::terminal_device_mode`). In-process, and on
+    /// an older ptyd, the daemon's own exit would free the terminal while the
+    /// session's scope lives on, so such a session gets the shared mode.
+    fn choose_backend(cfg: &DaemonPtyConfig) -> (crate::terminal::ptyd::Backend, bool) {
+        use crate::terminal::ptyd::{select_backend, Switch};
+        let choice = select_backend(
+            cfg.survive,
+            // Non-survive spawns never read the switch (it may read
+            // settings.json); select_backend ignores it for them.
+            if cfg.survive { Switch::resolve() } else { Switch::Off },
+            matches!(cfg.sandbox, SandboxSpec::Passthrough),
+            crate::terminal::ptyd::current_killmode,
+            || {
+                #[cfg(unix)]
+                {
+                    crate::terminal::ptyd::client::global().is_available()
+                }
+                #[cfg(not(unix))]
+                {
+                    Err("unsupported_os".to_string())
+                }
+            },
+        );
+        crate::terminal::ptyd::note_selection(&choice);
+        #[cfg(unix)]
+        let version = (choice == crate::terminal::ptyd::Backend::Ptyd).then(|| crate::terminal::ptyd::client::global().current_owner().map(|o| o.version()).unwrap_or_default());
+        #[cfg(not(unix))]
+        let version: Option<String> = None;
+        let fenced = cfg.isolation.as_ref().is_some_and(|i| i.fence && i.scope.as_ref().is_some_and(|p| p.fenced));
+        let device_ok = crate::agent_pty_hold::terminal_device_mode(version.as_deref());
+        if fenced && !device_ok && crate::agent_terminals::device_rule_available() {
+            match version.as_deref() {
+                Some(v) => crate::agent_pty_hold::note_ptyd_cannot_hold(v),
+                None => crate::agent_pty_hold::note_in_process_shared(),
+            }
+        }
+        (choice, device_ok)
+    }
+
     #[cfg(unix)]
     fn spawn_ptyd(
         cfg: DaemonPtyConfig,

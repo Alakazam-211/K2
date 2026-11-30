@@ -82,8 +82,13 @@ impl Host for Stub {
         self.nft.borrow_mut().push("status");
         json!({ "state": "stale", "why": ["k2agents.slice/k2agents-open.slice was re-made since the table loaded"] })
     }
-    fn terminals(&self) -> Value {
-        crate::agent_isolation::terminals_status(self.placing.get(), None, (0, 0))
+    fn terminals(&self, layout: Option<&Value>) -> Value {
+        crate::agent_isolation::terminals_status(&crate::agent_isolation::TerminalsFacts {
+            device: self.placing.get(),
+            unruled: crate::agent_isolation::unruled_fenced(layout),
+            landlock_abi: Some(6),
+            ..Default::default()
+        })
     }
 }
 
@@ -536,22 +541,70 @@ fn status_has_a_terminals_row() {
     }
 }
 
-/// The row's other cases: an older ptyd (fenced sessions run inside the
-/// daemon), held terminals no longer asked.
+/// The row's other cases: an older ptyd (fenced sessions get the shared
+/// mode), held terminals no longer asked.
 #[test]
 fn the_terminals_row_names_an_older_ptyd_and_stuck_holds() {
-    let v = crate::agent_isolation::terminals_status(true, Some("0.2.0"), (1, 0));
+    use crate::agent_isolation::{terminals_status, TerminalsFacts};
+    let ok6 = TerminalsFacts { device: true, landlock_abi: Some(6), ..Default::default() };
+    let notes = |v: &Value| v["notes"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+    let v = terminals_status(&ok6);
+    assert_eq!((v["level"].as_str(), v["signalScoped"].as_bool()), (Some("ok"), Some(true)), "{v}");
+    let v = terminals_status(&TerminalsFacts { ptyd_cannot_hold: Some("0.2.0".into()), held: (1, 0), ..ok6.clone() });
     assert_eq!((v["state"].as_str(), v["level"].as_str(), v["ptydCannotHold"].as_str()), (Some("device"), Some("warn"), Some("0.2.0")), "{v}");
-    let note = v["ptydNote"].as_str().expect("note");
-    assert!(note.contains("v0.2.0") && note.contains("run inside the daemon") && note.contains("v0.3.0"), "{note}");
+    let n = notes(&v).join(" | ");
+    assert!(n.contains("v0.2.0") && n.contains("get the shared mode") && n.contains("v0.3.0"), "{n}");
     assert_eq!(v["held"], 1);
-    let v = crate::agent_isolation::terminals_status(true, None, (0, 2));
+    let v = terminals_status(&TerminalsFacts { held: (0, 2), ..ok6.clone() });
     assert_eq!((v["level"].as_str(), v["heldStuck"].as_u64()), (Some("warn"), Some(2)), "{v}");
-    let v = crate::agent_isolation::terminals_status(false, Some("0.2.0"), (0, 0));
-    assert!(v.get("ptydNote").is_none(), "the shared mode holds nothing, so an older ptyd doesn't matter: {v}");
-    for v in [crate::agent_isolation::terminals_status(true, Some("0.2.0"), (0, 3)), crate::agent_isolation::terminals_status(false, None, (0, 0))] {
+    let v = terminals_status(&TerminalsFacts { device: false, ptyd_cannot_hold: Some("0.2.0".into()), ..Default::default() });
+    assert!(!notes(&v).iter().any(|n| n.contains("k2-ptyd")), "the shared mode holds nothing, so an older ptyd doesn't matter: {v}");
+    for v in [terminals_status(&TerminalsFacts { ptyd_cannot_hold: Some("0.2.0".into()), held: (0, 3), unruled: 2, landlock_abi: Some(4), ..ok6.clone() }), terminals_status(&TerminalsFacts::default())] {
         assert!(!v.to_string().contains("reach"), "{v}");
     }
+}
+
+/// MUST 4: fenced sessions started before the rule (live fenced scopes
+/// with no device program) are counted, and the row isn't "ok".
+#[test]
+fn the_terminals_row_counts_fenced_sessions_without_the_rule() {
+    use crate::agent_isolation::{terminals_status, unruled_fenced, TerminalsFacts};
+    let layout = json!({ "scopes": [
+        { "ws": WS_F, "id": "0123456789abcdef", "kind": "fenced", "devices": 1 },
+        { "ws": WS_F, "id": "1123456789abcdef", "kind": "fenced", "devices": 0 },
+        { "ws": WS_O, "id": "2123456789abcdef", "kind": "open", "devices": 0 },
+        { "ws": WS_F, "id": "3123456789abcdef", "kind": "fenced" },
+    ] });
+    assert_eq!(unruled_fenced(Some(&layout)), 1, "only a fenced scope that reports no program; an older helper reports none");
+    assert_eq!(unruled_fenced(None), 0);
+    let v = terminals_status(&TerminalsFacts { device: true, unruled: 1, landlock_abi: Some(6), ..Default::default() });
+    assert_eq!((v["level"].as_str(), v["unruled"].as_u64()), (Some("warn"), Some(1)), "{v}");
+    assert!(v["notes"][0].as_str().expect("note").contains("1 fenced session(s) started before this rule run without it: restart them"), "{v}");
+}
+
+/// MUST 5: below Landlock ABI 6 (no scoped signals) the row says the rule
+/// holds only while the daemon and k2-ptyd keep running.
+#[test]
+fn below_landlock_abi_6_the_row_says_the_rule_needs_the_daemon_and_ptyd_running() {
+    use crate::agent_isolation::{terminals_status, TerminalsFacts};
+    for abi in [None, Some(1), Some(5)] {
+        let v = terminals_status(&TerminalsFacts { device: true, landlock_abi: abi, ..Default::default() });
+        assert_eq!((v["level"].as_str(), v["signalScoped"].as_bool()), (Some("warn"), Some(false)), "{abi:?}: {v}");
+        let n = v["notes"][0].as_str().expect("note");
+        assert!(n.contains("can still send signals to the daemon and k2-ptyd") && n.contains("holds only while they keep running") && n.contains("Linux 6.12"), "{n}");
+    }
+}
+
+/// SHOULD 8: where the program doesn't load, the shared mode with why.
+#[test]
+fn where_the_program_does_not_load_the_row_says_so() {
+    use crate::agent_isolation::{probe_error, terminals_status, TerminalsFacts};
+    assert_eq!(probe_error(&json!({ "devicesProbe": "ok" })), None);
+    assert_eq!(probe_error(&json!({})), None, "a helper below 22 says nothing");
+    let e = probe_error(&json!({ "devicesProbe": "loading the device program: Operation not permitted" })).expect("why");
+    let v = terminals_status(&TerminalsFacts { probe_error: Some(e), ..Default::default() });
+    assert_eq!((v["state"].as_str(), v["level"].as_str()), (Some("shared"), Some("warn")), "{v}");
+    assert!(v["message"].as_str().expect("message").contains("doesn't load on this server (loading the device program: Operation not permitted)"), "{v}");
 }
 
 /// `off` removes the agents table once the placer is off (the stub asserts

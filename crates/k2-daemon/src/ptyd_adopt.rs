@@ -264,7 +264,13 @@ pub fn b1() {
             // Nothing survived. With the switch off this ptyd has no more
             // use: let it exit (it holds no session).
             if k2_core::terminal::ptyd::Switch::resolve() == k2_core::terminal::ptyd::Switch::Off {
-                let _ = owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: false });
+                // A held terminal (a session handed to the sweeper just
+                // above) keeps ptyd up: it refuses the plain shutdown
+                // (`holding_pty`) until the release.
+                match owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: false }) {
+                    Ok(k2_ptyd::proto::Reply::Ok) => {}
+                    other => log_debug!("[ptyd] switch off: ptyd kept running: {other:?}"),
+                }
             }
             return;
         }

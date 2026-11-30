@@ -103,7 +103,7 @@ pub(crate) trait Host {
     fn nft_remove(&self) -> Value;
     /// Fenced sessions' terminal devices now (the device rule or the
     /// shared mode, and what's held).
-    fn terminals(&self) -> Value;
+    fn terminals(&self, layout: Option<&Value>) -> Value;
 }
 
 /// This daemon: the root helper and `k2_core::agent_scope`.
@@ -166,8 +166,8 @@ impl Host for Live {
         crate::agent_isolation_nft::remove_now("the owner turned scopes off")
     }
 
-    fn terminals(&self) -> Value {
-        crate::agent_isolation::terminals_status_now()
+    fn terminals(&self, layout: Option<&Value>) -> Value {
+        crate::agent_isolation::terminals_status_now(layout)
     }
 }
 
@@ -608,7 +608,7 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             "nft": host.nft_status(),
             // Fenced sessions' terminal devices: the device rule on their
             // scopes (protocol 22, with scopes placed) or the shared mode.
-            "terminals": host.terminals(),
+            "terminals": host.terminals(layout.as_ref()),
             "layout": layout,
             "layoutError": layout_error,
         }),

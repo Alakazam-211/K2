@@ -660,6 +660,11 @@ impl<L: EventListener> Loop<L> {
     fn finish_exit(&mut self, ev: SessionEvent) -> IoEnd {
         use std::os::unix::process::ExitStatusExt;
         self.go_live();
+        // ptyd gone: its terminals were freed with it, before any scope was
+        // emptied (MUST 3: emptied before the next new terminal).
+        if matches!(ev, SessionEvent::OwnerLost) {
+            crate::agent_pty_hold::ptyd_lost(&self.sid);
+        }
         let status = match ev {
             SessionEvent::Exited { code: Some(c), .. } => Some(std::process::ExitStatus::from_raw((c & 0xff) << 8)),
             SessionEvent::Exited { signal: Some(s), .. } => Some(std::process::ExitStatus::from_raw(s & 0x7f)),

@@ -558,6 +558,11 @@ pub fn layout_now() -> Result<serde_json::Value, String> {
 pub fn note_layout(state: &mut k2_core::agent_scope::BoxState, v: &serde_json::Value) {
     state.p1 = v["p1"].as_str().map(str::to_string);
     state.pid_max = v["pidMax"].as_u64();
+    let err = probe_error(v);
+    if let Some(e) = &err {
+        log_debug!("[agents] WARN the terminal device program doesn't load here ({e}): fenced sessions get the shared mode");
+    }
+    *DEVICE_PROBE_ERR.lock().unwrap_or_else(|e| e.into_inner()) = err;
 }
 
 /// Every isolated process gets its own scope from now on (boot, or the
@@ -697,17 +702,36 @@ pub fn agentttys_ok(st: &crate::root_helper::RootHelperState) -> bool {
 }
 
 /// Pure: (the helper serves `agents empty`, fenced sessions get the device
-/// mode) from the helper's answer and whether scopes are placed now.
-pub fn terminal_devices(st: &crate::root_helper::RootHelperState, placing: bool) -> (bool, bool) {
+/// mode) from the helper's answer, whether scopes are placed now, and
+/// whether the device program loads on this box (`agents layout`'s
+/// `devicesProbe`; where it doesn't, every fenced scope would be refused).
+pub fn terminal_devices(st: &crate::root_helper::RootHelperState, placing: bool, loads: bool) -> (bool, bool) {
     let served = agentttys_ok(st);
-    (served, served && placing)
+    (served, served && placing && loads)
+}
+
+/// `agents layout`'s `devicesProbe` when it wasn't `ok` (the last layout
+/// read: boot, `layout on`, status).
+static DEVICE_PROBE_ERR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn device_probe_err() -> Option<String> {
+    DEVICE_PROBE_ERR.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Pure: the layout's probe answer → why the program doesn't load, if it
+/// doesn't. A helper below 22 sends none: nothing to say.
+pub fn probe_error(layout: &serde_json::Value) -> Option<String> {
+    match layout["devicesProbe"].as_str() {
+        None | Some("ok") => None,
+        Some(e) => Some(e.to_string()),
+    }
 }
 
 /// Fenced sessions' terminal devices follow the root helper's answer and
 /// the scope placement: at boot, on every fresh helper probe, and when the
 /// owner turns scopes on or off.
 pub fn refresh_terminal_devices(st: &crate::root_helper::RootHelperState) {
-    let (served, device) = terminal_devices(st, k2_core::agent_scope::scope_placement());
+    let (served, device) = terminal_devices(st, k2_core::agent_scope::scope_placement(), device_probe_err().is_none());
     k2_core::agent_scope::set_empty_served(served);
     let was = k2_core::agent_terminals::device_rule_available();
     k2_core::agent_terminals::set_device_rule_available(device);
@@ -719,21 +743,78 @@ pub fn refresh_terminal_devices(st: &crate::root_helper::RootHelperState) {
     }
 }
 
+/// Boot, after k2-ptyd's sessions are adopted (B1) and before `ready`:
+/// every fenced terminal scope recorded before this start that no running
+/// ptyd session claims (a crash freed its terminal) is emptied before the
+/// first new spawn (`agent_pty_hold::boot_sweep`).
+pub fn sweep_terminal_scopes_at_boot() {
+    #[cfg(unix)]
+    let claimed: Vec<k2_core::agent_pty_hold::HoldKey> = k2_core::terminal::ptyd::adopt::running()
+        .iter()
+        .filter_map(|s| u32::try_from(s.pid).ok())
+        .filter_map(k2_core::agent_scope::scope_of_pid)
+        .map(|(ws, id)| k2_core::agent_pty_hold::HoldKey { ws, id })
+        .collect();
+    #[cfg(not(unix))]
+    let claimed = Vec::new();
+    let n = k2_core::agent_pty_hold::boot_sweep(&claimed);
+    if n > 0 {
+        log_debug!("[agents] boot: {n} fenced terminal scope(s) left from before this start emptied");
+    }
+}
+
 /// The root helper's `agents empty` for the held-terminal sweeper.
 fn empty_scope(k: &k2_core::agent_pty_hold::HoldKey) -> Result<bool, String> {
     k2_core::agent_scope::empty(&k.ws, &k.id)
 }
 
-/// Pure: `k2 agent isolation layout status`'s terminals row. `device`: the
-/// device rule is on fenced sessions' scopes here; `ptyd_cannot_hold`: the
-/// running k2-ptyd's version when it can't hold a terminal past its exit;
-/// `held`: terminals held now (still asked, no longer asked).
-pub fn terminals_status(device: bool, ptyd_cannot_hold: Option<&str>, held: (usize, usize)) -> serde_json::Value {
-    let mut v = if device {
+/// What the terminals row says.
+#[derive(Debug, Clone, Default)]
+pub struct TerminalsFacts {
+    /// The device rule is on fenced sessions' scopes here.
+    pub device: bool,
+    /// The running k2-ptyd's version when it can't hold a terminal.
+    pub ptyd_cannot_hold: Option<String>,
+    /// A fenced session ran in the daemon (k2-ptyd off or unavailable).
+    pub in_process_shared: bool,
+    /// Terminals held now: (still asked, no longer asked).
+    pub held: (usize, usize),
+    /// Scopes whose terminal may be free and aren't confirmed empty.
+    pub unsettled: usize,
+    /// Live fenced scopes without the device program (made before
+    /// protocol 22, or adopted).
+    pub unruled: usize,
+    /// Why the device program doesn't load here, if it doesn't.
+    pub probe_error: Option<String>,
+    /// This kernel's Landlock ABI (`None`: no Landlock).
+    pub landlock_abi: Option<i64>,
+}
+
+/// Pure: live fenced scopes in `agents layout` with no device program
+/// (`devices: 0`; a helper below 22 reports none, so nothing is counted).
+pub fn unruled_fenced(layout: Option<&serde_json::Value>) -> usize {
+    layout
+        .and_then(|l| l["scopes"].as_array())
+        .map_or(0, |a| a.iter().filter(|s| s["kind"] == "fenced" && s["devices"].as_u64() == Some(0)).count())
+}
+
+/// The Landlock ABI below which a fenced session can still signal other
+/// processes of the same user (scoped signals: ABI 6, Linux 6.12).
+pub const SIGNAL_SCOPE_ABI: i64 = 6;
+
+/// Pure: `k2 agent isolation layout status`'s terminals row.
+pub fn terminals_status(f: &TerminalsFacts) -> serde_json::Value {
+    let mut v = if f.device {
         serde_json::json!({
             "state": "device",
             "level": "ok",
             "message": "a fenced session can't open another session's terminal; terminals it makes itself work",
+        })
+    } else if let Some(e) = &f.probe_error {
+        serde_json::json!({
+            "state": "shared",
+            "level": "warn",
+            "message": format!("fenced sessions open only their own terminal, and terminals made inside them (tmux, script) don't open here: the terminal device program doesn't load on this server ({e})"),
         })
     } else {
         serde_json::json!({
@@ -746,32 +827,66 @@ pub fn terminals_status(device: bool, ptyd_cannot_hold: Option<&str>, held: (usi
             ),
         })
     };
-    if let (true, Some(ver)) = (device, ptyd_cannot_hold) {
-        v["level"] = "warn".into();
-        v["ptydCannotHold"] = ver.into();
-        v["ptydNote"] = format!(
-            "the running k2-ptyd (v{ver}) can't keep a fenced session's terminal open past its exit, so fenced sessions run inside the daemon and end with it until k2-ptyd is v{} or newer",
-            k2_ptyd::proto::HOLD_PTY_SINCE
-        )
-        .into();
+    let mut notes: Vec<String> = Vec::new();
+    if f.device {
+        if let Some(ver) = &f.ptyd_cannot_hold {
+            v["ptydCannotHold"] = ver.as_str().into();
+            notes.push(format!(
+                "the running k2-ptyd (v{ver}) can't keep a fenced session's terminal open past its exit, so fenced sessions get the shared mode until k2-ptyd is v{} or newer (the daemon updates it in place at its next start)",
+                k2_ptyd::proto::HOLD_PTY_SINCE
+            ));
+        }
+        if f.in_process_shared {
+            notes.push("fenced sessions that run inside the daemon (k2-ptyd off or unavailable) get the shared mode".into());
+        }
+        // MUST 5: below scoped signals, a fenced session can end the daemon
+        // or k2-ptyd, which frees the terminals they hold.
+        if f.landlock_abi.is_none_or(|a| a < SIGNAL_SCOPE_ABI) {
+            v["signalScoped"] = false.into();
+            notes.push(format!(
+                "on this kernel (Landlock ABI {}; signals are scoped from ABI {SIGNAL_SCOPE_ABI}, Linux 6.12) a fenced session can still send signals to the daemon and k2-ptyd, so this holds only while they keep running: if one of them ends, a fenced session's terminal can be freed before its leftover processes are",
+                f.landlock_abi.map_or("none".to_string(), |a| a.to_string())
+            ));
+        } else {
+            v["signalScoped"] = true.into();
+        }
+        if f.unruled > 0 {
+            v["unruled"] = f.unruled.into();
+            notes.push(format!("{} fenced session(s) started before this rule run without it: restart them to get it", f.unruled));
+        }
     }
-    v["held"] = held.0.into();
-    if held.1 > 0 {
-        v["level"] = "warn".into();
-        v["heldStuck"] = held.1.into();
-        v["heldNote"] = format!(
+    v["held"] = f.held.0.into();
+    if f.held.1 > 0 {
+        v["heldStuck"] = f.held.1.into();
+        notes.push(format!(
             "{} terminal(s) of ended fenced sessions stay held: their scopes weren't confirmed empty within {}s",
-            held.1,
+            f.held.1,
             k2_core::agent_pty_hold::RETRY_FOR.as_secs()
-        )
-        .into();
+        ));
+    }
+    if f.unsettled > 0 {
+        v["unsettled"] = f.unsettled.into();
+        notes.push(format!("{} fenced session scope(s) whose terminal was freed early aren't confirmed empty yet", f.unsettled));
+    }
+    if !notes.is_empty() {
+        v["level"] = "warn".into();
+        v["notes"] = notes.into();
     }
     v
 }
 
-/// The row now.
-pub fn terminals_status_now() -> serde_json::Value {
-    terminals_status(k2_core::agent_terminals::device_rule_available(), k2_core::agent_pty_hold::ptyd_cannot_hold().as_deref(), k2_core::agent_pty_hold::status())
+/// The row now (`layout`: `agents layout`'s answer, when read).
+pub fn terminals_status_now(layout: Option<&serde_json::Value>) -> serde_json::Value {
+    terminals_status(&TerminalsFacts {
+        device: k2_core::agent_terminals::device_rule_available(),
+        ptyd_cannot_hold: k2_core::agent_pty_hold::ptyd_cannot_hold(),
+        in_process_shared: k2_core::agent_pty_hold::in_process_shared(),
+        held: k2_core::agent_pty_hold::status(),
+        unsettled: k2_core::agent_pty_hold::unsettled(),
+        unruled: unruled_fenced(layout),
+        probe_error: layout.and_then(probe_error).or_else(device_probe_err),
+        landlock_abi: k2_core::agent_fence::landlock_abi().ok(),
+    })
 }
 
 /// Pure: protocol >= 19 and `namespaces.agentcg == true`.
@@ -1284,14 +1399,49 @@ mod tests {
     /// sent `agents empty`, and the device rule needs scopes placed too.
     #[test]
     fn terminal_devices_need_protocol_22_its_flag_and_scope_placement() {
-        assert_eq!(terminal_devices(&helper(22, Some(true)), true), (true, true));
-        assert_eq!(terminal_devices(&helper(22, Some(true)), false), (true, false), "no scopes placed: the shared mode; agents empty still served for held terminals");
+        assert_eq!(terminal_devices(&helper(22, Some(true)), true, true), (true, true));
+        assert_eq!(terminal_devices(&helper(22, Some(true)), false, true), (true, false), "no scopes placed: the shared mode; agents empty still served for held terminals");
+        assert_eq!(terminal_devices(&helper(22, Some(true)), true, false), (true, false), "the program doesn't load here: the shared mode (SHOULD 8)");
         for st in [helper(21, Some(true)), helper(21, None), helper(22, None), helper(22, Some(false)), crate::root_helper::RootHelperState::missing()] {
-            assert_eq!(terminal_devices(&st, true), (false, false), "{:?} {:?}", st.protocol, st.version_json);
+            assert_eq!(terminal_devices(&st, true, true), (false, false), "{:?} {:?}", st.protocol, st.version_json);
         }
         let mut not_root = helper(22, Some(true));
         not_root.kind = crate::root_helper::Kind::Missing;
-        assert_eq!(terminal_devices(&not_root, true), (false, false));
+        assert_eq!(terminal_devices(&not_root, true, true), (false, false));
+    }
+
+    /// MUST 2: every k2-ptyd shutdown that ends its sessions (EndAgents, the
+    /// downgrade guard) first empties every fenced scope whose terminal it
+    /// holds, and shuts it down only once that worked: ptyd's exit closes
+    /// those terminals.
+    #[test]
+    fn every_ptyd_shutdown_empties_the_held_scopes_first() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut seen = 0;
+        for f in ["daemon_stop.rs", "ptyd_adopt.rs"] {
+            let text = std::fs::read_to_string(src.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
+            let prod = text.find("\n#[cfg(test)]\nmod tests {").map_or(text.as_str(), |i| &text[..i]);
+            for (at, _) in prod.match_indices("Shutdown { end_sessions: true }") {
+                seen += 1;
+                let fn_start = prod[..at].rfind("\nfn ").into_iter().chain(prod[..at].rfind("\npub fn ")).max().expect("inside a fn");
+                let body = &prod[fn_start..at];
+                let empty = body.rfind("empty_held_before_shutdown(").unwrap_or_else(|| panic!("{f}: a shutdown ending ptyd's sessions without emptying the held scopes first"));
+                assert!(body[empty..].contains("Ok(_) =>"), "{f}: the shutdown runs only once the scopes are empty");
+            }
+        }
+        assert!(seen >= 2, "EndAgents and the downgrade guard: {seen}");
+    }
+
+    /// MUST 3: the boot sweep runs after k2-ptyd's sessions are adopted (so
+    /// their scopes are claimed) and before the server is ready (so before
+    /// any new spawn).
+    #[test]
+    fn the_terminal_scope_sweep_runs_after_adoption_and_before_ready() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let main = std::fs::read_to_string(src.join("daemon_main.rs")).unwrap();
+        let at = |n: &str| main.find(n).unwrap_or_else(|| panic!("daemon_main.rs has no {n}"));
+        let (b1, sweep, ready) = (at("crate::ptyd_adopt::b1();"), at("crate::agent_isolation::sweep_terminal_scopes_at_boot();"), at("boot_status::set_ready();"));
+        assert!(b1 < sweep && sweep < ready, "b1 {b1} < sweep {sweep} < ready {ready}");
     }
 
     /// Where the helper doesn't serve it, `agents empty` is never sent:

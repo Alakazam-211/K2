@@ -273,7 +273,7 @@ pub(crate) async fn send_plain_404_close(stream: &mut TcpStream) {
 
 /// PRD connect-login-edge-only §4.1 G1: `302 Found` to the hosted web
 /// client, no body, not cacheable, then close. `location` MUST be built
-/// from daemon config (see `dispatcher::tunnel_root_redirect_location`),
+/// from daemon config (see `sign_in_root::tunnel_root_redirect_location`),
 /// never from request data.
 pub(crate) async fn send_redirect_close(stream: &mut TcpStream, location: &str) {
     let resp = format!(

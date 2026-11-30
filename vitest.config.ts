@@ -12,6 +12,10 @@ import { resolve } from 'path'
 // The default `include` glob below picks them up everywhere under
 // `src/`, no per-folder wiring required.
 export default defineConfig({
+  // The handover's renderer half, as in a brand-k2 build (vite.config.ts).
+  define: {
+    'import.meta.env.VITE_K2_BRIDGE_SERVE': JSON.stringify('1'),
+  },
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src/renderer'),

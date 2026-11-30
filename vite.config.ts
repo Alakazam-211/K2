@@ -5,7 +5,7 @@ import { resolve, join, normalize, sep } from 'path'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 // The brand's names for the renderer (src/renderer/lib/brand.generated.ts),
 // written from the brand file before the build.
-import { viteBrandCatalog, viteBrandValues } from './scripts/brand-values.mjs'
+import { brandDir, readBrand, viteBrandCatalog, viteBrandValues } from './scripts/brand-values.mjs'
 import { shikiLeftOutPlugin } from './src/renderer/lib/shiki-vite-plugin'
 
 /**
@@ -56,7 +56,20 @@ function zenLibDesktopCopy(): Plugin {
   }
 }
 
+/**
+ * The K2 → K5 handover's renderer half (the "K5 is ready" pill, the sheet,
+ * the moved and interrupted screens) is built only for the brand that
+ * serves the handover, as Rust's `cfg(k2_bridge_serve)` is
+ * (crates/k2-brand `bridge::SERVE_BRAND`). Every other brand's bundle
+ * folds the flag to false and drops those chunks.
+ */
+const BRIDGE_SERVE_BRAND = 'k2'
+const bridgeServe = readBrand(brandDir('')).id === BRIDGE_SERVE_BRAND
+
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_K2_BRIDGE_SERVE': JSON.stringify(bridgeServe ? '1' : '0'),
+  },
   // The code viewer's shiki grammars and themes: left-out ones never reach a
   // chunk (src/renderer/lib/shiki-vite-plugin.ts).
   plugins: [viteBrandValues(), viteBrandCatalog(), react(), tailwindcss(), zenLibDesktopCopy(), shikiLeftOutPlugin(__dirname)],

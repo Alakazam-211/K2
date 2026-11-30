@@ -109,3 +109,11 @@ pub mod ui_webview_focus;
 // "host down" vs "webview pool poisoned") + the user-initiated
 // `restart_app` escape hatch + `open_app_devtools`.
 pub mod connection;
+
+/// The K5 download and its checks (handover state 4a, brand k2); the same
+/// command names, empty, elsewhere.
+#[cfg(k2_bridge_serve)]
+pub mod k5_download;
+#[cfg(not(k2_bridge_serve))]
+#[path = "k5_download_off.rs"]
+pub mod k5_download;

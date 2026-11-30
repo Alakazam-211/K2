@@ -1,5 +1,5 @@
 import React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { useConnectHostStore } from '@/stores/connect-host'
@@ -95,6 +95,7 @@ import { HealthWord, StatusDot, type HealthTone } from './ConnectionsParts'
 import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SendFeedbackRows } from './SendFeedbackRows'
 import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
+import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'General', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
@@ -362,7 +363,6 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
   const linuxInstalling = useUpdateStore((s) => s.linuxInstalling)
   const linuxManualCommand = useUpdateStore((s) => s.linuxManualCommand)
   const successor = useUpdateStore((s) => s.successor)
-  const successorDismissed = useUpdateStore((s) => s.successorDismissed)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -515,26 +515,15 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
   }
 
   // The successor signal: a new app that replaces this one, signed and
-  // checked in Rust, offered on this computer. Its own notice, above any
-  // update (never instead of it: nothing here installs anything). The
-  // download goes through the bridge (K2 Onboarding), which checks it
-  // first; this notice only links "What's changing". Placeholder words.
-  if (webFeatures.appUpdater && successor && !successorDismissed) {
+  // checked in Rust, offered on this computer (handover v2, state 3). Its
+  // own row, above any update (never instead of it). Only a build that
+  // carries the K5 bridge has the row (`K5BridgeSettingsRowLazy`); it stays
+  // after Remind me later.
+  if (webFeatures.appUpdater && successor && K5BridgeSettingsRowLazy) {
     const notice = (
-      <Callout tone="info" data-testid="successor-notice" className="space-y-2">
-        <CalloutLines
-          title={`${successor.name} is now a separate app`}
-          detail={`${successor.name} ${successor.version} is a new download, not an update to this app. Nothing changes until you choose.`}
-        />
-        <div className="flex items-center gap-2">
-          <Button variant="accent" onClick={() => void useUpdateStore.getState().openSuccessorWhy()}>
-            What&apos;s changing
-          </Button>
-          <Button variant="quiet" onClick={() => useUpdateStore.getState().dismissSuccessor()}>
-            Not now
-          </Button>
-        </div>
-      </Callout>
+      <Suspense fallback={null}>
+        <K5BridgeSettingsRowLazy />
+      </Suspense>
     )
     below = below ? (
       <div className="space-y-2">

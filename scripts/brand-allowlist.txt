@@ -211,6 +211,7 @@
 1 K5 crates/k5-cli/src/families/voice.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design), as the shell CLI's voice lines do
 1 K5 crates/kessel-attest/src/verify.rs keeper: the repo's new name, AlakazamLabs/K5, in RENAMED_REPOS (a statement's source is compared with it; kessel-attest does not link k2-client)
 1 K5 crates/k2-brand/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
+1 K5 src/renderer/lib/k5-bridge/words.ts keeper: the K2 → K5 handover's words name the app that replaces this one; the bridge's renderer half is compiled only into brand k2 (VITE_K2_BRIDGE_SERVE, as Rust's cfg(k2_bridge_serve)), and brand k5 is the app it names
 2 repo crates/kessel-attest/src/main.rs keeper: kessel-attest does not link k2-client; its help names the format docs in this repo
 1 repo cli/src/schema/hostmail.entries keeper: partner builds ship our root helper, and the daemon's real 409 names ours
 1 repo cli/text/help/hostmail/enable.txt keeper: partner builds ship our root helper, and the daemon's real 409 names ours

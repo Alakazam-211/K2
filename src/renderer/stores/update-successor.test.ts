@@ -111,14 +111,13 @@ describe('the successor signal', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
-  it('a check for updates also toasts an offered successor, once', async () => {
+  it('a check for updates also asks for a successor; the K5 bridge shows it, with no toast', async () => {
     successor = K5
     await checkForUpdate(false)
     await vi.waitFor(() => expect(useUpdateStore.getState().successor).toEqual(K5))
     await checkForUpdate(false)
     await vi.waitFor(() => expect(cmds().filter((c) => c === 'app_successor_check')).toHaveLength(2))
-    const toasts = useToastStore.getState().toasts.map((t) => t.message)
-    expect(toasts.filter((m) => m === 'K5 is now a separate app')).toHaveLength(1)
+    expect(useToastStore.getState().toasts).toEqual([])
     expect(cmds()).toContain('app_update_check')
   })
 })

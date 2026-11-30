@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { Suspense, useState, useEffect, useMemo } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow as getCurrentTauriWindow } from '@tauri-apps/api/window'
 import { useWindowFocusStore } from './stores/window-focus'
@@ -114,6 +114,7 @@ import { installBothShifts } from '@/lib/both-shifts'
 import { bootAppStores } from './boot-app-stores'
 import { applyAppZoomToDocument } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
 
 // The first loads of the stores that come in with the app
 // (boot-app-stores.ts). They ran while the imports above were evaluated.
@@ -1191,6 +1192,13 @@ function AppRoot(): React.JSX.Element {
       <OwnerAccountPrompt />
       {/* "Get this server ready for Apps": the owners' card (the daemon says when). */}
       <AppsReadyOffer />
+      {/* The K5 bridge's sheet (brand k2 desktop only): "K2 is becoming K5"
+          and the handover's steps. */}
+      {K5BridgeHostLazy ? (
+        <Suspense fallback={null}>
+          <K5BridgeHostLazy />
+        </Suspense>
+      ) : null}
       {/* May agents report problems: the setup row's card, Settings' Choose
           now, and the one-time offer on a server already in use. */}
       <AgentReportsHost />

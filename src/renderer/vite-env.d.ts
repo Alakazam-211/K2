@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_K2_ROOMFRAME_HOST?: string
   /** Throwaway spike builds only: `s0` renders the Zen v2 sealed-frame spike instead of the app. */
   readonly VITE_K2_ZEN_SPIKE?: string
+  /** `1` in a build of the brand that serves the K2 → K5 handover (vite.config.ts). */
+  readonly VITE_K2_BRIDGE_SERVE?: string
 }
 
 interface ImportMeta {

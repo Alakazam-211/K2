@@ -913,12 +913,39 @@ fn zen_spike_build() -> bool {
     option_env!("VITE_K2_ZEN_SPIKE") == Some("s0")
 }
 
+/// The K5 bridge (handover v2.1, states 5 and 5′): set at start when a
+/// switch to K5 is pending or K5 owns this home. The app then starts no
+/// daemon, heals no launch agent or CLI link, and its window shows K2's
+/// screen for that state (the renderer asks `k5_bridge_status`).
+static K5_BRIDGE_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This launch leaves the daemon, its launch agent, the menu-bar helper
+/// and the CLI link alone: a Zen spike build, or a K5 bridge stop.
+fn daemon_left_alone() -> bool {
+    zen_spike_build() || K5_BRIDGE_STOP.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The switch to K5: the app binary's headless retire mode, for `main`.
 pub fn k5_bridge_headless(args: &[String]) -> Option<i32> {
     commands::k5_bridge::headless_mode(args)
 }
 
 pub fn run() {
+    // The switch to K5 (brand k2, handover v2.1): first, before anything
+    // reads the home or the environment. A switch pending (5′) or a home K5
+    // moved (5), read from the user record's home, never the environment:
+    // the app still opens its window, which shows that state's screen, and
+    // starts nothing (no daemon, launch agent, home migration, CLI link or
+    // menu-bar helper).
+    #[cfg(k2_bridge_serve)]
+    {
+        let mode = commands::k5_bridge::boot_mode();
+        if mode != commands::k5_bridge::BootMode::Normal {
+            eprintln!("[boot] K5 bridge: {mode:?}: starting nothing; the window shows the switch's screen");
+            K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     // Before any window exists: a caught ObjC exception or panic in tao's
     // `sendEvent:` writes one line to ~/.k2/client-event-faults.log.
     #[cfg(target_os = "macos")]
@@ -942,9 +969,11 @@ pub fn run() {
     // user's data in ~/.k2so and force the migration's Conflict branch —
     // caught by the convergence rig, 2026-06-10). The daemon boot runs
     // the same idempotent call; first process wins.
-    match k2_client::migration_home::migrate_home_dir() {
-        Ok(o) => eprintln!("[boot] home migration: {o:?}"),
-        Err(e) => eprintln!("[boot] home migration failed: {e} — continuing on legacy layout"),
+    if !K5_BRIDGE_STOP.load(std::sync::atomic::Ordering::SeqCst) {
+        match k2_client::migration_home::migrate_home_dir() {
+            Ok(o) => eprintln!("[boot] home migration: {o:?}"),
+            Err(e) => eprintln!("[boot] home migration failed: {e} — continuing on legacy layout"),
+        }
     }
 
     // Rustls 0.23 refuses to auto-pick when more than one CryptoProvider
@@ -1033,6 +1062,9 @@ pub fn run() {
             // probes the login shell. A dev build (`target/…`) does nothing.
             #[cfg(all(not(windows), not(target_os = "linux")))]
             std::thread::spawn(|| {
+                if daemon_left_alone() {
+                    return;
+                }
                 let Ok(exe) = std::env::current_exe() else { return };
                 match k2_client::cli_install::boot_heal(&exe) {
                     Some(Ok(report)) => {
@@ -1046,7 +1078,7 @@ pub fn run() {
             });
             #[cfg(any(windows, target_os = "linux"))]
             {
-                if crate::commands::settings::cli_symlink_needs_heal() {
+                if !daemon_left_alone() && crate::commands::settings::cli_symlink_needs_heal() {
                     std::thread::spawn(|| match crate::commands::settings::cli_heal_silent() {
                         Ok(true) => eprintln!("[boot] CLI heal: k2 (+ k2so) installed for this user"),
                         Ok(false) => eprintln!("[boot] CLI heal: a {} CLI is already installed", k2_client::brand::PRODUCT_NAME),
@@ -1058,7 +1090,7 @@ pub fn run() {
             // 0.40.0 — retire com.k2so.* LaunchAgents (the daemon plist
             // re-installs below under dev.k2.daemon; heartbeat +
             // claude-auth re-ensure from the daemon's own boot).
-            let swept = k2_client::migration_launchd::migrate_launchd_labels();
+            let swept = if daemon_left_alone() { Vec::new() } else { k2_client::migration_launchd::migrate_launchd_labels() };
             if !swept.is_empty() {
                 eprintln!("[boot] launchd labels migrated: {swept:?}");
             }
@@ -1146,7 +1178,7 @@ pub fn run() {
                 log_debug!(
                     "[k2] daemon self-heal: launchd unavailable — ensure local k2-daemon process"
                 );
-                if !zen_spike_build() {
+                if !daemon_left_alone() {
                     ensure_local_daemon_process();
                 }
             }
@@ -1172,7 +1204,7 @@ pub fn run() {
             // is already correct, or when the current exe is itself transient.
             #[cfg(target_os = "macos")]
             perf_timer!("startup_heal_daemon_plist", {
-                if !zen_spike_build() && heal_daemon_plist_program() {
+                if !daemon_left_alone() && heal_daemon_plist_program() {
                     log_debug!("[k2] daemon plist self-healed at startup (#14)");
                 }
             });
@@ -1190,6 +1222,7 @@ pub fn run() {
                     .filter(|p| p.exists())
                     .filter(|p| !k2_client::daemon_lifecycle::is_transient_exe_location(p));
                 match daemon_bin {
+                    _ if daemon_left_alone() => log_debug!("[k2] daemon logon autostart skipped (a K5 bridge stop)"),
                     Some(bin) if !cfg!(debug_assertions) => match k2_client::win_autostart::ensure(&bin) {
                         Ok(true) => log_debug!("[k2] daemon logon autostart set -> {}", bin.display()),
                         Ok(false) => {}
@@ -1208,8 +1241,8 @@ pub fn run() {
             // toggle, in both debug and release builds.
             #[cfg(target_os = "macos")]
             perf_timer!("startup_ensure_daemon_loaded", {
-              if zen_spike_build() {
-                log_debug!("[zen-spike] S0 spike build: daemon autostart skipped");
+              if daemon_left_alone() {
+                log_debug!("[k2] daemon autostart skipped (Zen spike build or a K5 bridge stop)");
               } else {
                 let plist = k2_client::wake::DaemonPlist::canonical(
                     std::path::PathBuf::from("/unused"),
@@ -1273,7 +1306,7 @@ pub fn run() {
             // to stage until `k2-menubar` sits next to this exe.
             #[cfg(target_os = "macos")]
             {
-                if !zen_spike_build() {
+                if !daemon_left_alone() {
                     install_menu_bar_helper();
                 }
             }
@@ -1422,7 +1455,7 @@ pub fn run() {
             //
             // (0.46.4: the hook_config sync that used to run here fed
             // in-process terminals this app no longer has; removed.)
-            if !zen_spike_build() {
+            if !daemon_left_alone() {
                 check_daemon_version_and_restart();
             }
             // Phase 2 Unit 7b: the per-workspace legacy migrations
@@ -1622,6 +1655,12 @@ pub fn run() {
             commands::updater::app_update_install,
             // The successor signal: a new app that replaces this one.
             commands::updater::app_successor_check,
+            // The K5 download and its checks (handover state 4a).
+            commands::k5_download::k5_download_start,
+            commands::k5_download::k5_download_cancel,
+            commands::k5_download::k5_download_launch,
+            commands::k5_download::k5_package_command,
+            commands::k5_download::k5_bridge_k2_in_trash,
             commands::updater::broadcast_sync,
             commands::linux_pkg_update::install_linux_package_update,
             commands::linux_pkg_update::relaunch_after_linux_package_update,

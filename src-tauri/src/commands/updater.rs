@@ -226,7 +226,7 @@ fn decide_install_update(
     }
 }
 
-fn fetch_latest_manifest() -> Result<String, String> {
+pub(crate) fn fetch_latest_manifest() -> Result<String, String> {
     let url = LATEST_JSON_URL.ok_or_else(|| NO_UPDATE_FEED.to_string())?;
     let client = update_http_client()?;
     let response = client

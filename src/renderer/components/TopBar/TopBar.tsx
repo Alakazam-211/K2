@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { daemonCliGet } from '@/lib/daemon-cli'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
@@ -10,6 +10,7 @@ import DesktopChromeLeft from './DesktopChromeLeft'
 import DesktopChromeRight from './DesktopChromeRight'
 import K2MarkButton from './K2MarkButton'
 import TopBarUtilities from './TopBarUtilities'
+import { K5ReadyPillLazy } from '@/lib/k5-bridge/entry'
 import TopBarTitle, { type TopBarRemoteServer } from './TopBarTitle'
 import { RunIcon } from '@/components/icons/K2Icons'
 import { Surface } from '@/components/ui'
@@ -104,6 +105,13 @@ export default function TopBar({
           toggles live in the room and drawer tab bars
           (`Layout/DrawerTabBarToggle.tsx`), not here. */}
       <DesktopChromeRight>
+        {/* The K5 bridge's "K5 is ready" (brand k2 desktop only), just left
+            of the utilities cluster. */}
+        {K5ReadyPillLazy ? (
+          <Suspense fallback={null}>
+            <K5ReadyPillLazy />
+          </Suspense>
+        ) : null}
         {/* 0.43.2 Z14/Z36: only this bar (Agents and Home) follows a
             focused remote Home room. */}
         <TopBarUtilities

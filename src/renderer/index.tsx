@@ -2,7 +2,9 @@ import './globals.css'
 // Dev-only room-frame shim (Home P1.5 spike). Must stay the first JS import.
 import './dev/room-frame-shim'
 import ReactDOM from 'react-dom/client'
+import { Suspense } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import { bridgeBootStatus, K5BridgeScreenLazy } from './lib/k5-bridge/entry'
 import { ConnectionGate } from './components/ConnectionGate'
 import { installExternalLinkHandler } from './lib/external-link-handler'
 import { installRandomUUIDPolyfill } from './lib/random-uuid'
@@ -110,10 +112,32 @@ if (roomFrameProbe) {
 } else if (zenSpikeS0) {
   void import('./dev/zen-spike-s0').then((m) => m.startZenSpikeS0(root))
 } else {
-  ReactDOM.createRoot(root).render(
-    <>
-      <ConnectionGate />
-      {isWebClient() && <WebBundleBar />}
-    </>
-  )
+  const renderApp = (): void => {
+    ReactDOM.createRoot(root).render(
+      <>
+        <ConnectionGate />
+        {isWebClient() && <WebBundleBar />}
+      </>
+    )
+  }
+  // The K5 bridge (brand k2 desktop only; null elsewhere, and the chunk is
+  // folded out of other brands): a switch pending (5′) or a computer K5
+  // owns (5). The app started no daemon then; this window shows that
+  // state's screen instead of the gate.
+  const Screen = K5BridgeScreenLazy
+  if (Screen) {
+    void bridgeBootStatus().then((status) => {
+      if (!status) {
+        renderApp()
+        return
+      }
+      ReactDOM.createRoot(root).render(
+        <Suspense fallback={null}>
+          <Screen status={status} />
+        </Suspense>
+      )
+    })
+  } else {
+    renderApp()
+  }
 }

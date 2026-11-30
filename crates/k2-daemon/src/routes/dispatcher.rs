@@ -1666,10 +1666,7 @@ async fn handle_one_request(
     // its own gate above. `K2_APP_PASS_GATE=off` = no fence.
     super::pass_gate::set_fenced(super::pass_gate::fences(ingress == Ingress::App, &method, &path, &query));
 
-    // Files gate (0.46.20, `crate::fs_scope`): a Member or Voice & Chat
-    // login's `/cli/fs/*` and `/cli/git/*` requests name only paths inside
-    // a registered workspace; open-external/open-finder need an Admin
-    // login. Reads a POST body once and hands it to the arm.
+    // Files gate (0.46.20): Members' `/cli/fs/*` and `/cli/git/*` paths stay in workspaces (`crate::fs_scope`).
     if crate::fs_scope::gate_tcp(&mut *stream, &mut buf, &path, &query, state.token.as_str(), is_post).await {
         return DispatchOutcome::Done;
     }
@@ -15663,27 +15660,13 @@ async fn handle_one_request(
                         Some(pass)
                     }
                     Some(_) => {
-                        let r = crate::skin_routes::missing_cap_response(
-                            crate::skin_routes::FILES_READ,
-                        );
-                        super::http::send_response(
-                            &mut *stream,
-                            r.status,
-                            r.content_type,
-                            &r.body,
-                        )
-                        .await;
+                        let r = crate::skin_routes::missing_cap_response(crate::skin_routes::FILES_READ);
+                        super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                         return DispatchOutcome::Done;
                     }
                     None => {
                         let r = crate::skin_routes::revoked_skin_response();
-                        super::http::send_response(
-                            &mut *stream,
-                            r.status,
-                            r.content_type,
-                            &r.body,
-                        )
-                        .await;
+                        super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                         return DispatchOutcome::Done;
                     }
                 }
@@ -15697,15 +15680,9 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let path_owned = p.to_string();
             let resp = tokio::task::spawn_blocking(move || match path_owned.as_str() {
-                "/cli/fs/read-dir" => {
-                    crate::fs_routes::handle_read_dir_gated(&params, skin_pass)
-                }
-                "/cli/fs/read-file" => {
-                    crate::fs_routes::handle_read_file_gated(&params, skin_pass)
-                }
-                "/cli/fs/read-binary" => {
-                    crate::fs_routes::handle_read_binary_gated(&params, skin_pass)
-                }
+                "/cli/fs/read-dir" => crate::fs_routes::handle_read_dir_gated(&params, skin_pass),
+                "/cli/fs/read-file" => crate::fs_routes::handle_read_file_gated(&params, skin_pass),
+                "/cli/fs/read-binary" => crate::fs_routes::handle_read_binary_gated(&params, skin_pass),
                 "/cli/fs/stat" => crate::fs_routes::handle_stat_gated(&params, skin_pass),
                 _ => crate::fs_routes::handle_read_range_gated(&params, skin_pass),
             })

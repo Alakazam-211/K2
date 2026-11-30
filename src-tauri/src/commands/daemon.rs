@@ -469,11 +469,10 @@ mod tests {
 
     #[test]
     fn daemon_status_reports_unreachable_when_nothing_answers() {
-        // Bind then drop a listener: the port is (almost surely) closed.
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-            l.local_addr().expect("addr").port()
-        };
+        // Reserved and refused while the guard lives (docs/testing.md
+        // rule 8): held to the end of the test.
+        let closed = k2_core::test_env::ClosedPort::new();
+        let port = closed.port();
         let dir = tempfile::tempdir().expect("tempdir");
         write_port_token(dir.path(), port);
         match daemon_status_in(dir.path()) {

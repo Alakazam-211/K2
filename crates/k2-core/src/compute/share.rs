@@ -943,7 +943,7 @@ mod tests {
         let list = share::ServersList {
             max_servers: share::DEFAULT_MAX_SERVERS,
             solo: false,
-            servers: vec![listing(0, "rosson.k2.dev", ServerStatus::Active), listing(1, "baden.k2.dev", ServerStatus::Pending), listing(2, "old.k2.dev", ServerStatus::Refused)],
+            servers: vec![listing(0, "rosita.k2.dev", ServerStatus::Active), listing(1, "bixby.k2.dev", ServerStatus::Pending), listing(2, "old.k2.dev", ServerStatus::Refused)],
         };
         let (meta, rows) = parse_servers_list(&serde_json::to_value(&list).unwrap()).expect("parses");
         assert_eq!((meta.max_servers, meta.solo), (3, false));

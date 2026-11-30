@@ -1,4 +1,4 @@
-//! `k2.open(url)` (catalog `links.open`, cap `links:open`; 0.46.4, Baden's
+//! `k2.open(url)` (catalog `links.open`, cap `links:open`; 0.46.4, Bixby's
 //! Board via Appa 2026-10-23): the sites a person let a Garden's widgets
 //! open in their browser without asking again.
 //!

@@ -1766,7 +1766,7 @@ fn approve_seat_offer(req: &TrustRequest, by: &str, via: &str) -> R<Value> {
 }
 
 /// A node's `servers.toml` label for a server URL (k2-node's `label_of`,
-/// `https://baden.k2.dev:8443/` → `baden.k2.dev-8443`): what `servers.*`
+/// `https://bixby.k2.dev:8443/` → `bixby.k2.dev-8443`): what `servers.*`
 /// verbs name.
 fn node_server_label(url: &str) -> String {
     let host = url.split("://").nth(1).unwrap_or(url).trim_end_matches('/');

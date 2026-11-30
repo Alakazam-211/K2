@@ -1,5 +1,5 @@
 //! `store.patch`: a field-level merge on one Garden data document
-//! (0.46.4; Baden's Board via Appa 2026-10-23).
+//! (0.46.4; Bixby's Board via Appa 2026-10-23).
 //!
 //! The partial is a JSON Merge Patch (RFC 7396): each field it names
 //! replaces the stored field, an object merges into an object field the

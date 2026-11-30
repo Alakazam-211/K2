@@ -1881,7 +1881,7 @@ mod tests {
         mine.session_id = Some("sess".into());
         w.queued = vec![mine];
         let d = w.decide();
-        let labels = BTreeMap::from([(0, "rosson.k2.dev".to_string()), (1, "baden.k2.dev".to_string())]);
+        let labels = BTreeMap::from([(0, "rosita.k2.dev".to_string()), (1, "bixby.k2.dev".to_string())]);
         let v = view(&w.input(), &d, &Viewer { slot: 1, owner: false, labels: &labels, tiers: false, tiers2: false }, "r1");
         assert_eq!(v.request_id, "r1");
         let other = &v.entries[0];
@@ -1891,9 +1891,9 @@ mod tests {
         assert!(me.mine && me.job_id.as_deref() == Some("my-job") && me.session_id.as_deref() == Some("sess"));
         assert!(v.totals.is_empty());
         let text = crate::canonical::to_string(&v).unwrap();
-        assert!(!text.contains("secret-job") && !text.contains("owner-ws") && !text.contains("rosson"), "{text}");
+        assert!(!text.contains("secret-job") && !text.contains("owner-ws") && !text.contains("rosita"), "{text}");
         let o = view(&w.input(), &d, &Viewer { slot: 0, owner: true, labels: &labels, tiers: false, tiers2: false }, "r2");
-        assert_eq!(o.entries[1].server_label.as_deref(), Some("baden.k2.dev"));
+        assert_eq!(o.entries[1].server_label.as_deref(), Some("bixby.k2.dev"));
         assert!(o.entries[1].job_id.is_none(), "the owner sees labels, not other servers' jobs");
         assert_eq!(o.totals.len(), 2);
 

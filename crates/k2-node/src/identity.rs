@@ -202,7 +202,7 @@ mod tests {
         let pin = Pin {
             controller_fp: k.fingerprint(),
             controller_public_key_pem: k.spki_pem(),
-            routes: vec!["https://baden.k2.dev".into()],
+            routes: vec!["https://bixby.k2.dev".into()],
             node_id: "n".into(),
             name: "mini-1".into(),
             enrolled_at: 1,

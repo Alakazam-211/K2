@@ -221,13 +221,13 @@ pub const SKILL_VERSION_CANONICAL_AGENT: u32 = 3;
 /// so the Kanban reopens with its Thread as the person left it (Rosson
 /// 2026-10-24, for 0.46.4).
 /// v35 = a custom widget's code may be 512 KB raw (was 256 KB; the bundle
-/// stays 3 MB) (Baden's Board via Appa 2026-10-23, for 0.46.4).
+/// stays 3 MB) (Bixby's Board via Appa 2026-10-23, for 0.46.4).
 /// v36 = `k2.store.patch` / `k2 store patch --widget`: a field-level merge
 /// that keeps the fields it doesn't name, with `ifRev` (catalog v21; Appa
 /// 2026-10-23, for 0.46.4).
 /// v37 = `k2.open(url)` (catalog v21 `links.open`, cap `links:open`): a link
 /// in the person's browser after their click, K2's card the first time per
-/// site in each Garden; `k2 zen links` (Baden's Board via Appa 2026-10-23,
+/// site in each Garden; `k2 zen links` (Bixby's Board via Appa 2026-10-23,
 /// for 0.46.4).
 /// v38 = widgets stacked in a column are separate tiles; `joined = true` on
 /// a `[[layout.column]]` keeps one panel (Rosson 2026-10-23, for 0.46.4).
@@ -236,7 +236,7 @@ pub const SKILL_VERSION_CANONICAL_AGENT: u32 = 3;
 /// 0.46.4).
 /// v40 = the Agents widget's order and pins: the person drags and pins per
 /// Garden on this computer (`agents-order.json`); agents read them with
-/// `k2 zen agents-order` and never set them (Baden via Appa 2026-10-22, for
+/// `k2 zen agents-order` and never set them (Bixby via Appa 2026-10-22, for
 /// 0.46.4).
 /// v41 = box usage's Garden card `k2:box-disk@1` and the garden-local
 /// `app.resources` verb (disk guard Slice B, 0.46.4).

@@ -1,5 +1,5 @@
 //! The person's order and pins in each Garden's Agents widget, on this
-//! computer (0.46.4; Baden via Appa 2026-10-22;
+//! computer (0.46.4; Bixby via Appa 2026-10-22;
 //! prd-garden-column-collapse-and-agent-list-v1 §3 and Q3).
 //!
 //! `agents-order.json` (daemon-written): per Garden id,

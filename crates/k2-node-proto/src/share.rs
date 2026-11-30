@@ -1098,7 +1098,7 @@ pub const VERBS: &[&str] = &[VERB_LIST, VERB_ADD, VERB_LIMITS, VERB_PAUSE, VERB_
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddArgs {
-    /// The new server's base URL (`https://baden.k2.dev`).
+    /// The new server's base URL (`https://bixby.k2.dev`).
     pub url: String,
     pub code_binding: String,
     /// The code's fingerprint prefix (16 hex).
@@ -1364,10 +1364,10 @@ mod tests {
     /// B4: a new server is https, or plain http only on loopback.
     #[test]
     fn add_urls_are_https_or_loopback() {
-        for ok in ["https://baden.k2.dev", "https://10.0.0.5:8443", "http://127.0.0.1:41234", "http://localhost:9", "http://[::1]:80"] {
+        for ok in ["https://bixby.k2.dev", "https://10.0.0.5:8443", "http://127.0.0.1:41234", "http://localhost:9", "http://[::1]:80"] {
             assert!(add_url_ok(ok), "{ok}");
         }
-        for bad in ["http://baden.k2.dev", "http://192.168.1.20:8080", "http://10.0.0.5", "http://user@127.0.0.1", "ftp://x", "https://", "baden.k2.dev"] {
+        for bad in ["http://bixby.k2.dev", "http://192.168.1.20:8080", "http://10.0.0.5", "http://user@127.0.0.1", "ftp://x", "https://", "bixby.k2.dev"] {
             assert!(!add_url_ok(bad), "{bad}");
         }
     }
@@ -1376,7 +1376,7 @@ mod tests {
         let mut f = ServersFile::new(&fp('a'), "rosson.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 8, 1000, "local:rosson");
         let mut b = f.servers[0].clone();
         b.slot = 1;
-        b.label = "baden.k2.dev".into();
+        b.label = "bixby.k2.dev".into();
         b.fp_prefix = "0123456789abcdef".into();
         b.trust = Trust::Team;
         b.set_limits(&ShareLimits::new_server(Trust::Team, false));
@@ -1470,7 +1470,7 @@ mod tests {
         assert_eq!(p.status(1600), ServerStatus::Expired);
         assert!(f.shared(1999) && !f.shared(2000));
         assert_eq!(f.free_slot(), Some(2));
-        assert_eq!(f.find("baden.k2.dev").unwrap().slot, 1);
+        assert_eq!(f.find("bixby.k2.dev").unwrap().slot, 1);
         assert_eq!(f.find("slot:0").unwrap().label, "rosson.k2.dev");
         assert!(b.matches_fp(&format!("0123456789abcdef{}", "0".repeat(48))));
         assert!(!b.matches_fp(&fp('a')));
@@ -1516,7 +1516,7 @@ mod tests {
     #[test]
     fn verb_args_are_checked() {
         let add = serde_json::json!({
-            "url": "https://baden.k2.dev",
+            "url": "https://bixby.k2.dev",
             "code_binding": "b64binding",
             "fp_prefix": "0123456789abcdef",
             "trust": "team",
@@ -1530,7 +1530,7 @@ mod tests {
         let mut extra = add.clone();
         extra["limits"]["surprise"] = 1.into();
         assert!(check_verb_args(VERB_ADD, &extra).is_err());
-        check_verb_args(VERB_LIMITS, &serde_json::json!({"server": "baden.k2.dev", "set": {"max_running": 2}})).unwrap();
+        check_verb_args(VERB_LIMITS, &serde_json::json!({"server": "bixby.k2.dev", "set": {"max_running": 2}})).unwrap();
         // The weight path (`k2 compute node servers limits <node> <server>
         // --weight N`): a raise widens (owner approval), a cut narrows.
         let w2 = serde_json::json!({"server": "slot:0", "set": {"weight": 2}});
@@ -1541,7 +1541,7 @@ mod tests {
         assert!(ShareOverrides { weight: Some(1), ..Default::default() }.apply(&a.set.apply(&base)).widens(&a.set.apply(&base)).is_empty());
         assert!(check_verb_args(VERB_LIMITS, &serde_json::json!({"server": "b", "set": {"weight": 0}})).is_err(), "weight is 1–100");
         assert!(check_verb_args(VERB_LIMITS, &serde_json::json!({"server": "b", "set": {"weight": 101}})).is_err());
-        assert!(check_verb_args(VERB_LIMITS, &serde_json::json!({"server": "baden.k2.dev", "set": {}})).is_err());
+        assert!(check_verb_args(VERB_LIMITS, &serde_json::json!({"server": "bixby.k2.dev", "set": {}})).is_err());
         check_verb_args(VERB_REVOKE, &serde_json::json!({"server": "slot:3", "now": true})).unwrap();
         assert!(check_verb_args(VERB_REVOKE, &serde_json::json!({"server": "slot:9"})).is_err());
         check_verb_args(VERB_LIST, &serde_json::json!({})).unwrap();

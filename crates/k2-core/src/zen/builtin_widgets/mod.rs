@@ -1562,7 +1562,7 @@ mod tests {
         };
         for (name, body) in w.files {
             let low = body.to_lowercase();
-            for bad in ["baden", "board-builder", "keeper", "rosson", "/users/", "switchback", ".k2.dev", "\u{29c9}board1"] {
+            for bad in ["bixby", "board-builder", "keeper", "rosita", "/users/", "switchback", ".k2.dev", "\u{29c9}board1"] {
                 assert!(!low.contains(bad), "{name} still has '{bad}'");
             }
             assert!(!word(body, "appa"), "{name} names appa");
@@ -1600,7 +1600,7 @@ mod tests {
         for needle in ["ifRev: 0", "k2.store.batch(", "k2.blobs.put(", "k2.store.grantees", "core_off", "person:owner"] {
             assert!(store.contains(needle), "store.js lost {needle}");
         }
-        for gone in ["threadStore", "hasK2Data", "BOARD_DATA", "isMain", "notify(", "tell(", "acl/", "setAccess", "'Baden'"] {
+        for gone in ["threadStore", "hasK2Data", "BOARD_DATA", "isMain", "notify(", "tell(", "acl/", "setAccess", "'Bixby'"] {
             assert!(!store.contains(gone), "store.js still has {gone}");
         }
         let code: usize = w.files.iter().filter(|(f, _)| *f != "manifest.json").map(|(_, b)| b.len()).sum();

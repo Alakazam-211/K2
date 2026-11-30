@@ -877,7 +877,7 @@ added_by = "local:rosson"
 
 [[server]]
 fp_prefix = "0123456789abcdef"
-label = "baden.k2.dev"
+label = "bixby.k2.dev"
 state = "active"
 trust = "team"
 slot = 1

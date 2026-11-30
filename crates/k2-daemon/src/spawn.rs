@@ -171,7 +171,7 @@ pub struct SpawnWorkspaceSessionOutcome {
 /// is already registered under that key and its child PID is still
 /// alive, return the existing session_id with `reused=true` instead
 /// of spawning a duplicate. This is what makes `agents launch`
-/// idempotent end-to-end and closes Baden's "session A vs B
+/// idempotent end-to-end and closes Bixby's "session A vs B
 /// accumulating" bug class.
 ///
 /// When `req.project_id` is None (legacy bare-name callers, vanishingly

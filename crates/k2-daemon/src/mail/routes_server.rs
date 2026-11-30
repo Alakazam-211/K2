@@ -2262,7 +2262,7 @@ mod tests {
         }
     }
 
-    /// `k2 mail sending <ws> [off|approval|on]` (Appa/Baden, macOS
+    /// `k2 mail sending <ws> [off|approval|on]` (Appa/Bixby, macOS
     /// 0.45.4): the owner sets each mode for a workspace on EVERY OS and
     /// reads it back from `GET /cli/mail/config?workspace=`; the
     /// workspace's own agent is refused (with or without mail-manage);

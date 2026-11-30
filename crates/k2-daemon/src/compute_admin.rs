@@ -2465,7 +2465,7 @@ fn servers_add(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
             ),
         ));
     }
-    let url = s(&v, "url").ok_or_else(|| no(acodes::BAD_ARGS, 400, "--url is the new server's address (https://baden.k2.dev)"))?;
+    let url = s(&v, "url").ok_or_else(|| no(acodes::BAD_ARGS, 400, "--url is the new server's address (https://bixby.k2.dev)"))?;
     let code = s(&v, "code").ok_or_else(|| no(acodes::BAD_ARGS, 400, concat!("--code is the CODE.FP the new server's `", cli_name!(), " compute node add` printed")))?;
     let (binding, fp_prefix) = share::split_add_code(code).map_err(|e| no(acodes::BAD_ARGS, 400, e))?;
     let for_secs = match crate::compute_routes::n(&v, "forSecs") {

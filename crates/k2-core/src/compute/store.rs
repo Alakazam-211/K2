@@ -2451,7 +2451,7 @@ mod tests {
             },
             crate::compute::share::ServerRow {
                 slot: 1,
-                label: "baden.k2.dev".into(),
+                label: "bixby.k2.dev".into(),
                 fp: Some("0123456789abcdef".into()),
                 state: "pending".into(),
                 trust: "team".into(),

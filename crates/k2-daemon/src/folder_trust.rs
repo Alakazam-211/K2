@@ -891,7 +891,7 @@ pub fn decision_label(d: Decision) -> &'static str {
     }
 }
 
-/// "Always trusted by baden at 2026-11-05 15:12 UTC."
+/// "Always trusted by bixby at 2026-11-05 15:12 UTC."
 pub fn decision_words(d: Decision, by: Option<&str>, at: Option<i64>) -> String {
     let what = match d {
         Decision::Once => "Trusted (this version of its settings)",

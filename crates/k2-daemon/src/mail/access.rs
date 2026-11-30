@@ -1228,7 +1228,7 @@ pub fn catalog_json(viewer: Option<&str>) -> serde_json::Value {
     let conn = db.lock();
     let rows = load_catalog_rows(&conn);
     // A level of `send` only works when the workspace's agent-send gate
-    // lets it (Appa/Baden, macOS 0.45.4: Settings showed "Send" while
+    // lets it (Appa/Bixby, macOS 0.45.4: Settings showed "Send" while
     // every send was gated). Every workspace entry carries the gate mode
     // (`agentSend`) and the EFFECTIVE result (`sendState`) so Settings and
     // `k2 mail inboxes` show one truth.
@@ -1732,7 +1732,7 @@ mod tests {
         cleanup(&grantee);
     }
 
-    /// Appa/Baden (macOS 0.45.4): Settings showed level "Send" on a
+    /// Appa/Bixby (macOS 0.45.4): Settings showed level "Send" on a
     /// linked inbox while every send was gated by the workspace's
     /// agent-send gate. The catalog now carries the gate (`agentSend`)
     /// and the EFFECTIVE result (`sendState`) for the primary, every

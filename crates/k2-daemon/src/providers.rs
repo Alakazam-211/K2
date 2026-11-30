@@ -194,7 +194,7 @@ fn try_auto_launch(agent: &str, signal: &AgentSignal) -> Result<(), String> {
     // resolved (projects.default_agent → global
     // AppSettings.default_agent → `claude
     // --dangerously-skip-permissions`) instead of hardcoding claude.
-    // Custom workflows (Baden's SMS bridge, --print single-shot
+    // Custom workflows (Bixby's SMS bridge, --print single-shot
     // patterns, custom resume logic) still author an explicit
     // `launch:` block in AGENT.md and override these defaults
     // field-by-field.

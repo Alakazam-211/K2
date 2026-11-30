@@ -1,5 +1,5 @@
 //! The person's order and pins in each Garden's Agents widget, on this
-//! computer (0.46.4; Baden via Appa 2026-10-22; "agent-readable, not
+//! computer (0.46.4; Bixby via Appa 2026-10-22; "agent-readable, not
 //! settable"). The state is `k2_core::zen::agents_order`'s
 //! `agents-order.json`.
 //!

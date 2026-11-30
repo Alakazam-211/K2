@@ -414,8 +414,8 @@ fn record_confirmed_keys(ctx: &Ctx, f: &ServersFile) {
 
 // ── shared helpers ───────────────────────────────────────────────────
 
-/// A plain label from a URL's host (`https://baden.k2.dev:8443/` →
-/// `baden.k2.dev-8443`).
+/// A plain label from a URL's host (`https://bixby.k2.dev:8443/` →
+/// `bixby.k2.dev-8443`).
 pub fn label_of(url: &str) -> String {
     let host = url.split("://").nth(1).unwrap_or(url).trim_end_matches('/');
     let host = host.split('/').next().unwrap_or(host);
@@ -1167,14 +1167,14 @@ mod tests {
         assert_eq!(e.code, codes::TENANT_NEEDS_JOB_WALL);
         assert!(read_file(&t.ctx.config_dir).unwrap().is_none(), "nothing written");
         t.ctx.walled = true;
-        let e = add(&t.ctx, &add_args("https://baden.k2.dev", "0123456789abcdef", Trust::Team)).unwrap_err();
+        let e = add(&t.ctx, &add_args("https://bixby.k2.dev", "0123456789abcdef", Trust::Team)).unwrap_err();
         assert_eq!(e.code, codes::TEAM_NEEDS_TENANT_WALL, "Macs take own servers only in 0.46.3");
         let mut l = setup(false);
         l.ctx.tenant_wall = false;
-        assert_eq!(add(&l.ctx, &add_args("https://baden.k2.dev", "0123456789abcdef", Trust::Team)).unwrap_err().code, codes::TEAM_NEEDS_TENANT_WALL);
+        assert_eq!(add(&l.ctx, &add_args("https://bixby.k2.dev", "0123456789abcdef", Trust::Team)).unwrap_err().code, codes::TEAM_NEEDS_TENANT_WALL);
     }
 
-    /// mac-b e2e fix 2: after a plain revoke, `revoke <label> --now` (and
+    /// mac-q e2e fix 2: after a plain revoke, `revoke <label> --now` (and
     /// `--wipe`) still finds the line by its label, not only by `slot:N`.
     #[test]
     fn a_revoked_line_is_found_by_its_label() {
@@ -1386,7 +1386,7 @@ mod tests {
 
     #[test]
     fn labels_are_plain() {
-        assert_eq!(label_of("https://baden.k2.dev/"), "baden.k2.dev");
+        assert_eq!(label_of("https://bixby.k2.dev/"), "bixby.k2.dev");
         assert_eq!(label_of("http://127.0.0.1:4100"), "127.0.0.1-4100");
         assert_eq!(label_of("https://u@h.example/x"), "h.example");
         assert!(share::valid_label(&label_of("https://a b")));

@@ -23,7 +23,7 @@ pub(crate) fn card_author_words(a: Option<&overlay::PostAuthor>) -> String {
 }
 
 /// What a closed card says about itself: "Already answered: “Always trust
-/// this folder” by baden at 2026-11-05 15:12 UTC. Always trusted. …".
+/// this folder” by bixby at 2026-11-05 15:12 UTC. Always trusted. …".
 pub(crate) fn closed_card_words(doc: &overlay::OverlayDoc) -> String {
     let Some(c) = doc.choice.as_ref() else {
         return "this card is no longer waiting for an answer".to_string();

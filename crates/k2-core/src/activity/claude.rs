@@ -437,7 +437,7 @@ pub(crate) fn lead_end(row: &mut Row, outcome: Outcome, reason: Reason, now: i64
     }
 }
 
-/// Phantom children (0.46.4 field bug, Baden / appa: the Thread said the
+/// Phantom children (0.46.4 field bug, Bixby / appa: the Thread said the
 /// agent was working after its turn ended) and the children's labels.
 #[cfg(test)]
 mod phantom_tests {

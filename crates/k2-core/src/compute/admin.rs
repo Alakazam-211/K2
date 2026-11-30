@@ -1511,7 +1511,7 @@ mod tests {
     fn servers_limits_classification() {
         use crate::compute::proto::share::{LimitsArgs, ShareLimits, ShareOverrides, Trust};
         let cur = ShareLimits::new_server(Trust::Team, false);
-        let args = |set: ShareOverrides, for_secs: Option<i64>| LimitsArgs { server: "baden.k2.dev".into(), set, for_secs, priority: None };
+        let args = |set: ShareOverrides, for_secs: Option<i64>| LimitsArgs { server: "bixby.k2.dev".into(), set, for_secs, priority: None };
         let c = |a: LimitsArgs, exp: Option<i64>| classify_servers_limits(&cur, exp, Some(false), &a, 1000);
         // T8: a guest's Priority starting to count is a widening; stopping
         // it narrows; the same word is no change; unknown + true waits.

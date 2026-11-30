@@ -589,6 +589,16 @@ fn connection_claimer_capable(identity: &ConnIdentity) -> bool {
     }
 }
 
+/// 0.46.20: hold `identity`'s input while `rows` show a CLI's own folder
+/// trust dialog? Only a stream-token connection's: a machine driver
+/// (`/v1/sandboxes`), never a person, and whether to trust a folder is a
+/// person's call (an Enter there answers Claude's "No, exit"). Owner and
+/// login connections are people typing in their own terminal: they answer
+/// it here. The same rule as `/cli/terminal/write` and message delivery.
+fn trust_dialog_holds_input(identity: &ConnIdentity, rows: &[String]) -> bool {
+    matches!(identity, ConnIdentity::StreamToken) && crate::classify_routes::screen_shows_cli_trust_dialog(rows)
+}
+
 /// The state transition a `SetActive` frame implies, given the
 /// session's current `active_subscriber` value and the requesting
 /// subscriber's id. Extracted as a pure function so the idempotence
@@ -1762,6 +1772,21 @@ pub async fn serve_session_grid_connection(
                                 // keystrokes (a lone Esc / Ctrl-C) for
                                 // interrupt inference. Injected text never
                                 // passes through here.
+                                // 0.46.20: a machine driver's input waits
+                                // while the CLI's folder trust dialog shows
+                                // (a person answers it).
+                                if trust_dialog_holds_input(&identity, &session.visible_text_rows()) {
+                                    log_debug!(
+                                        "[daemon/sessions_grid_ws] input held: folder trust dialog \
+                                         (stream token) session={} sub={}",
+                                        session.session_id,
+                                        subscriber_id,
+                                    );
+                                    if send_outbound(&mut write, &Outbound::InputDenied { reason: "trust_prompt" }).await.is_err() {
+                                        break;
+                                    }
+                                    continue;
+                                }
                                 crate::activity_store::note_client_input(
                                     &session.session_id.to_string(),
                                     text.as_bytes(),
@@ -2186,6 +2211,28 @@ async fn send_error_then_close(stream: &mut TcpStream, msg: &str) {
 
 #[cfg(test)]
 mod tests {
+    /// 0.46.20: a stream token's input waits on a CLI's folder trust
+    /// dialog; a person's (owner, login) never does, and no input waits
+    /// on any other screen.
+    #[test]
+    fn only_a_machine_drivers_input_waits_on_a_trust_dialog() {
+        use super::{trust_dialog_holds_input, ConnIdentity};
+        let dialog: Vec<String> = [
+            "│ Quick safety check: Is this a project you created or one you │",
+            "│ ❯ No, exit                                                   │",
+            "│   Yes, I trust this folder                                   │",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let prompt: Vec<String> = vec!["> ".to_string(), "? for shortcuts".to_string()];
+        assert!(trust_dialog_holds_input(&ConnIdentity::StreamToken, &dialog));
+        for person in [ConnIdentity::Owner, ConnIdentity::ConnectUser { username: "gina".into() }] {
+            assert!(!trust_dialog_holds_input(&person, &dialog), "{person:?} answers it in their terminal");
+        }
+        assert!(!trust_dialog_holds_input(&ConnIdentity::StreamToken, &prompt));
+    }
+
     use super::*;
 
     // ── PR3 attach settle fence ───────────────────────────────────

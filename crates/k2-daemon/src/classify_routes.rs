@@ -227,37 +227,63 @@ pub(crate) fn screen_shows_menu(screen: &str) -> bool {
 const TRUST_DIALOG_SCAN_ROWS: usize = 30;
 
 /// The question lines of the CLIs' own folder trust dialogs, lowercased:
-/// Claude (old and 2.x wording), Codex, Gemini, cursor-agent.
+/// Claude (old and 2.x wording), Codex (old and current), Gemini,
+/// cursor-agent. The current versions' strings are pinned, verbatim, in
+/// `trust_dialog_wording.txt` (a test per CLI).
 const TRUST_QUESTIONS: &[&str] = &[
     "do you trust the files in this folder",
     "do you trust the contents of this directory",
     "do you trust this folder",
+    "trust this folder?",
     "quick safety check",
     "is this a project you created or one you trust",
     "workspace trust",
 ];
 
 /// The answer rows of those dialogs (a row's text once its box edge,
-/// cursor glyph and number are taken off), lowercased.
+/// cursor glyph, number and key hint are taken off), lowercased. A row
+/// is the answer itself, or the answer and then a space, `(` or `,`
+/// (Gemini's "Trust folder (kessel)").
 const TRUST_ANSWERS: &[&str] = &[
     "yes, i trust this folder",
+    "no, continue without these permissions",
     "yes, proceed",
     "no, exit",
     "yes, continue",
     "no, quit",
+    "trust and continue",
+    "open restricted",
     "trust folder",
     "trust parent folder",
     "don't trust",
+    "trust this workspace",
     "trust workspace",
+    "quit",
 ];
 
-/// One screen row as an answer row's text: box edges, a cursor glyph and
-/// a leading `1.` / `2)` / grok-style radio taken off, lowercased.
+/// One screen row as an answer row's text: box edges, a cursor glyph, a
+/// leading `1.` / `2)` / grok-style radio and a key hint (`[a]`, `(q)`)
+/// taken off, lowercased.
 fn trust_row_text(row: &str) -> String {
     let t = row.trim().trim_matches(|c: char| c == '│' || c == '|' || c == '┃').trim();
     let t = strip_cursor_glyph(t).unwrap_or(t);
     let t = numbered_option_label(t).unwrap_or(t);
+    let t = strip_key_hint(t.trim());
     t.trim().to_lowercase()
+}
+
+/// `[a] Trust this workspace` / `(q) Quit` → the label.
+fn strip_key_hint(t: &str) -> &str {
+    let b = t.as_bytes();
+    if b.len() >= 4 && matches!((b[0], b[2]), (b'[', b']') | (b'(', b')')) && b[1].is_ascii_alphanumeric() && b[3] == b' ' {
+        return &t[4..];
+    }
+    t
+}
+
+/// Is `row` (from [`trust_row_text`]) the answer `a`?
+fn is_trust_answer(row: &str, a: &str) -> bool {
+    row.strip_prefix(a).is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '(', ',']))
 }
 
 /// Pure: does the bottom of the screen show a CLI's own folder trust
@@ -275,7 +301,7 @@ pub(crate) fn screen_shows_cli_trust_dialog(rows: &[String]) -> bool {
     let tail = &rows[start..];
     let lower: Vec<String> = tail.iter().map(|r| r.to_lowercase()).collect();
     let asked = lower.iter().any(|r| TRUST_QUESTIONS.iter().any(|q| r.contains(q)));
-    asked && tail.iter().map(|r| trust_row_text(r)).any(|r| TRUST_ANSWERS.iter().any(|a| r.starts_with(a)))
+    asked && tail.iter().map(|r| trust_row_text(r)).any(|r| TRUST_ANSWERS.iter().any(|a| is_trust_answer(&r, a)))
 }
 
 /// Best-effort detector. Returns `Some(ClassifyResult)` (always
@@ -678,6 +704,89 @@ Enter to confirm · Esc to exit";
             assert_eq!((r.is_hitl, r.kind.as_str()), (Some(true), "permission"), "{screen}");
             assert!(screen_shows_cli_trust_dialog(&rows(screen)), "{screen}");
         }
+    }
+
+    /// Claude Code 2.1.332's dialog as it draws it: "No, exit" first with
+    /// the cursor on it, no numbers (an Enter answers "No, exit").
+    const CLAUDE_TRUST_2_1_332: &str = "\
+╭──────────────────────────────────────────────────────────────╮
+│ Accessing workspace:                                         │
+│                                                              │
+│ /home/k2/ai/Kessel                                           │
+│                                                              │
+│ Quick safety check: Is this a project you created or one you │
+│ trust? (Like your own code, a well-known open source project, │
+│ or work from your team). If not, take a moment to review     │
+│ what's in this folder first.                                 │
+│                                                              │
+│ Claude Code'll be able to read, edit, and execute files here. │
+│                                                              │
+│ ❯ No, exit                                                   │
+│   Yes, I trust this folder                                   │
+╰──────────────────────────────────────────────────────────────╯
+   Enter to confirm · Esc to cancel";
+
+    /// The pinned wording, one block per CLI: (cli, version, questions,
+    /// answers), verbatim from each CLI's current build.
+    fn pinned_wording() -> Vec<(String, String, Vec<String>, Vec<String>)> {
+        let mut out: Vec<(String, String, Vec<String>, Vec<String>)> = Vec::new();
+        for line in include_str!("trust_dialog_wording.txt").lines() {
+            if line.trim().is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let f: Vec<&str> = line.split('\t').collect();
+            assert_eq!(f.len(), 4, "a wording line has 4 tab-separated fields: {line:?}");
+            let i = match out.iter().position(|(c, v, _, _)| c == f[0] && v == f[1]) {
+                Some(i) => i,
+                None => {
+                    out.push((f[0].to_string(), f[1].to_string(), Vec::new(), Vec::new()));
+                    out.len() - 1
+                }
+            };
+            match f[2] {
+                "question" => out[i].2.push(f[3].to_string()),
+                "answer" => out[i].3.push(f[3].to_string()),
+                other => panic!("a wording line's kind is question or answer, not {other:?}: {line:?}"),
+            }
+        }
+        out
+    }
+
+    /// One row per CLI, from its current build's own strings: each CLI's
+    /// question with each of its answers, drawn as the CLIs draw them
+    /// (Claude boxed with a cursor and no numbers, Gemini numbered with a
+    /// radio, cursor-agent with key hints, Codex plain), is a trust
+    /// dialog. A CLI that rewords its dialog fails here once its new
+    /// strings are copied in, and in scripts/ci/trust-dialog-wording.sh on
+    /// a machine with that CLI before.
+    #[test]
+    fn each_clis_current_trust_dialog_is_recognised() {
+        let pinned = pinned_wording();
+        let clis: Vec<&str> = pinned.iter().map(|(c, ..)| c.as_str()).collect();
+        assert_eq!(clis, ["claude", "codex", "gemini", "cursor-agent"], "one block per CLI, in order");
+        for (cli, version, questions, answers) in &pinned {
+            assert!(!questions.is_empty() && !answers.is_empty(), "{cli} {version}: a question and its answers");
+            for (n, answer) in answers.iter().enumerate() {
+                let label = answer.strip_suffix(" (").map(|a| format!("{a} (kessel)")).unwrap_or_else(|| answer.clone());
+                let row = match cli.as_str() {
+                    "claude" => format!("│ {} {label}", if n == 0 { "❯" } else { " " }),
+                    "gemini" => format!("{} {}. {label}", if n == 0 { "●" } else { " " }, n + 1),
+                    "cursor-agent" => format!("  [{}] {label}", label.chars().next().unwrap_or('x').to_ascii_lowercase()),
+                    _ => format!("  {label}"),
+                };
+                let mut screen: Vec<String> = questions.iter().map(|q| format!("│ {q}")).collect();
+                screen.push(String::new());
+                screen.push(row.clone());
+                assert!(screen_shows_cli_trust_dialog(&screen), "{cli} {version}: {answer:?} is not seen as a trust dialog: {screen:#?}");
+                // The question alone, or the answer alone, isn't one.
+                assert!(!screen_shows_cli_trust_dialog(std::slice::from_ref(&row)), "{cli} {version}: the answer alone counted: {row}");
+            }
+            let question_only: Vec<String> = questions.iter().map(|q| format!("│ {q}")).collect();
+            assert!(!screen_shows_cli_trust_dialog(&question_only), "{cli} {version}: the question alone counted");
+        }
+        let drawn = rows(CLAUDE_TRUST_2_1_332);
+        assert!(screen_shows_cli_trust_dialog(&drawn), "Claude 2.1.332 as drawn");
+        assert!(fast_path_detect(CLAUDE_TRUST_2_1_332).is_some_and(|r| r.kind == "permission"), "a first hello waits on it");
     }
 
     #[test]

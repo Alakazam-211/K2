@@ -2137,6 +2137,43 @@ fn bypass_menu_on_screen_holds_every_inject_and_types_nothing() {
     live.0.kill();
 }
 
+/// Claude Code 2.1.332's folder trust dialog: "No, exit" first with the
+/// cursor on it, so an Enter answers it.
+fn claude_trust_dialog_rows() -> Vec<String> {
+    [
+        "╭──────────────────────────────────────────────────────────────╮",
+        "│ Accessing workspace:                                         │",
+        "│ /home/k2/ai/Kessel                                           │",
+        "│ Quick safety check: Is this a project you created or one you │",
+        "│ trust? (Like your own code, a well-known open source project, │",
+        "│ ❯ No, exit                                                   │",
+        "│   Yes, I trust this folder                                   │",
+        "╰──────────────────────────────────────────────────────────────╯",
+        "   Enter to confirm · Esc to cancel",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn trust_dialog_on_screen_holds_every_inject_and_types_nothing() {
+    // 0.46.20: the chokepoint every k2 msg, Thread send, wake, hello and
+    // `/cli/terminal/send-message` (send_message_to_session_with_command →
+    // inject_and_submit) goes through: with a CLI's folder trust dialog on
+    // screen nothing is written, so no Enter or "2" (as in "K2") answers it.
+    let live = spawn_raw_cat_live();
+    show_on_cat(&live, &claude_trust_dialog_rows());
+    let out = inject_and_submit_with_timeout(&live, "[from owner] K2 says hello-trust-dialog", Duration::from_secs(2));
+    assert_eq!(out, InjectOutcome::GateHold, "the trust dialog must hold the send; the screen:\n{}", live.visible_text_rows().join("\n"));
+    std::thread::sleep(Duration::from_millis(400));
+    let screen = live.visible_text_rows().join("\n");
+    assert!(!screen.contains("hello-trust-dialog"), "nothing was typed: {screen}");
+    assert!(live.is_child_alive());
+    live.0.kill();
+}
+
 #[cfg(unix)]
 #[test]
 fn first_prompt_waits_out_the_bypass_menu_and_goes_at_the_prompt() {

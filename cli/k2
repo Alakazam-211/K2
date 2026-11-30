@@ -72466,6 +72466,12 @@ WHAT K2 DOES
   "Already answered: … by <who> at <time>". A trust starts the spawns K2
   held there again; a session K2 stopped starts again when its tab opens.
 
+  The CLI's own trust prompt (Claude's "Quick safety check", Codex's,
+  Gemini's, Cursor's): K2 doesn't answer it; terminal write and message
+  delivery wait for a person. K2 trusts its workspace folders in each
+  CLI's store ahead of time, so the prompt showing means that missed;
+  the person answers it in the terminal.
+
   While a card waits: no new session starts in that folder (the spawn gets
   409 folder_trust_pending and runs once the owner trusts it), heartbeats
   are skipped (held: folder trust), k2 msg tells you the same. Print mode

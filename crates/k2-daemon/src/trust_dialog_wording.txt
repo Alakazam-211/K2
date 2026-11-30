@@ -1,0 +1,32 @@
+# The CLIs' own folder trust dialogs, verbatim from each CLI's current build
+# (read from the installed binary or bundle, 2026-11-30). One line per
+# string: <cli> TAB <version> TAB question|answer TAB <text>.
+#
+# classify_routes' tests build each CLI's dialog from these lines and require
+# `screen_shows_cli_trust_dialog` to see it; scripts/ci/trust-dialog-wording.sh
+# checks every string is still in the CLI installed on the machine it runs on,
+# so a CLI that changes its wording fails there. When it does: copy the new
+# strings in here (and the version), and the detector's tables if needed.
+#
+# Claude Code: the dialog lists "No, exit" first with the cursor on it and
+# no numbers (cancelFirst, focus "cancel", hideIndexes), so an Enter typed
+# into it answers "No, exit". The settings variant says "No, continue
+# without these permissions".
+claude	2.1.332	question	Quick safety check: Is this a project you created or one you trust?
+claude	2.1.332	answer	No, exit
+claude	2.1.332	answer	Yes, I trust this folder
+claude	2.1.332	answer	No, continue without these permissions
+# Codex
+codex	0.171.0	question	Trust this folder? Codex can read, edit, and run files here
+codex	0.171.0	answer	Trust and continue
+codex	0.171.0	answer	Open restricted
+# Gemini CLI (a numbered radio list; the labels name the folders)
+gemini	0.70.0	question	Do you trust the files in this folder?
+gemini	0.70.0	answer	Trust folder (
+gemini	0.70.0	answer	Trust parent folder (
+gemini	0.70.0	answer	Don't trust
+# cursor-agent (options with key hints: a, w, q; "q" quits)
+cursor-agent	2026.09.15-d2fe57e	question	Workspace Trust Required
+cursor-agent	2026.09.15-d2fe57e	question	Do you trust the contents of this directory?
+cursor-agent	2026.09.15-d2fe57e	answer	Trust this workspace
+cursor-agent	2026.09.15-d2fe57e	answer	Quit

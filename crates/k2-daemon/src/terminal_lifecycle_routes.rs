@@ -344,6 +344,13 @@ pub fn handle_log(body_bytes: &[u8]) -> CliResponse {
 ///
 /// Body: `{"id": "...", "data": "..."}`. The data string is sent
 /// as bytes via `TerminalManager::write`.
+///
+/// No folder trust dialog hold here (0.46.20, agreed with the Steward):
+/// this is a person's own typing path (the renderer's legacy pane sends
+/// each keystroke here), and agent passports are already denied this
+/// route (`session_token`'s denylist). A person answers a CLI's trust
+/// dialog by typing; `/cli/terminal/write`, message delivery and a stream
+/// token's grid input are the doors that wait.
 pub fn handle_lifecycle_write(body_bytes: &[u8]) -> CliResponse {
     let body: WriteBody = match serde_json::from_slice(body_bytes) {
         Ok(b) => b,

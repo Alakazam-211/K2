@@ -218,6 +218,8 @@ fn health_faults_unload_and_disagreements_only_count() {
     let mut m = rec().misses;
     m.insert("k2b_unix_conn".into(), 1);
     badge(&t).health_misses = Some(m);
+    let st = json_of(&call_v(&t, &badge_argv(&["status"])));
+    assert_eq!(st["recursionMisses"], 1, "status shows the misses since the load: {st}");
     let v = json_of(&call_v(&t, &badge_argv(&["check"])));
     assert_eq!((v["loaded"].clone(), v["reason"].clone()), (false.into(), Reason::RecursionMiss.key().into()), "{v}");
 

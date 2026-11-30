@@ -371,6 +371,11 @@ pub struct Status {
     /// inside its scope). Reset at an unload.
     #[serde(default)]
     pub session_checks_passed: u64,
+    /// Calls the four tracing programs missed since the load because the
+    /// kernel's recursion guard skipped them (a socket hook skipped is a
+    /// call not judged). Any growth is a fault at the next check.
+    #[serde(default)]
+    pub recursion_misses: u64,
 }
 
 fn is_zero(n: &u64) -> bool {

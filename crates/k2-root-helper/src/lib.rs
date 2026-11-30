@@ -85,6 +85,12 @@ pub static BUILD_MARKER: &str = concat!(
 #[used]
 pub static TEST_KEYS_FLAG: &str = "K2_ROOT_HELPER_TEST_KEYS_ENABLED";
 
+/// A kernel checks test build (`badge-test-bad-pin`): the signing script
+/// refuses a binary that carries this string.
+#[cfg(feature = "badge-test-bad-pin")]
+#[used]
+pub static BADGE_TEST_FLAG: &str = "K2_ROOT_HELPER_TEST_KEYS_ENABLED badge-test-bad-pin";
+
 /// Referenced from `helper version` so the linker keeps the flag string.
 pub fn test_keys_flag() -> Option<&'static str> {
     #[cfg(feature = "test-keys")]

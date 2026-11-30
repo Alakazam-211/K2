@@ -320,6 +320,7 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         st.past_end = h.counters.0.saturating_sub(l.baseline.0);
         st.disagreements = h.counters.1.saturating_sub(l.baseline.1);
         st.inbound = h.counters.2.saturating_sub(l.baseline.2);
+        st.recursion_misses = h.misses.values().sum::<u64>().saturating_sub(l.misses.values().sum::<u64>());
     }
     st
 }

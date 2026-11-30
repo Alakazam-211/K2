@@ -473,6 +473,8 @@ pub fn patched(name: &str, v: &Values) -> Result<Vec<u8>, Off> {
     use sha2::Digest;
     let bytes = objects::object_bytes(name).ok_or_else(|| Off::new(Reason::HashMismatch, format!("{name} isn't embedded")))?;
     let got: String = sha2::Sha256::digest(bytes).iter().map(|x| format!("{x:02x}")).collect();
+    // A test build for the fallback row: no pin ever matches.
+    let got = if cfg!(feature = "badge-test-bad-pin") { format!("{got}-test-build") } else { got };
     if objects::sha256_of(name) != Some(got.as_str()) {
         return Err(Off::new(Reason::HashMismatch, name.to_string()));
     }

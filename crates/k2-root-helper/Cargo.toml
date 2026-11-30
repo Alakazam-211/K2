@@ -30,6 +30,12 @@ sew-test-pins = ["k2-root-proto/sew-test-pins"]
 sew-test-pins-upgrade = ["sew-test-pins", "k2-root-proto/sew-test-pins-upgrade"]
 # TEST ONLY: the real pins plus Sew's next test build (k2-root-proto).
 sew-test-pin-next = ["sew-test-pins", "k2-root-proto/sew-test-pin-next"]
+# TEST ONLY: the kernel checks compare every program object against a pin
+# that never matches, so a load always fails (the isolation box's fallback
+# row: the session runs with the device rule and the socket block, and
+# status says why). Release builds never enable it; sign-root-helper.sh
+# refuses a binary built with it.
+badge-test-bad-pin = []
 
 [dependencies]
 k2-root-proto = { path = "../k2-root-proto" }

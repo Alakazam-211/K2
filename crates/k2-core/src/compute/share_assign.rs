@@ -481,15 +481,17 @@ pub fn set_offer_accepted(conn: &Connection, id: &str, by: &str, now: i64) -> Re
     .map_err(|e| e.to_string())
 }
 
-/// One assign attempt's outcome: `connecting` (sent), or back to
-/// `accepted` with the next try's time and why.
-pub fn set_offer_try(conn: &Connection, id: &str, state: &str, next_try_at: Option<i64>, error: Option<&str>, now: i64) -> Result<(), String> {
+/// One assign attempt's outcome: `connecting` (sent), back to `accepted`
+/// with the next try's time and why, or `failed`. One way only (R2-S2):
+/// it moves an offer that is still `accepted` or `connecting`, never one
+/// withdrawn (or otherwise ended) meanwhile. True when it moved.
+pub fn set_offer_try(conn: &Connection, id: &str, state: &str, next_try_at: Option<i64>, error: Option<&str>, now: i64) -> Result<bool, String> {
     conn.execute(
         "UPDATE compute_share_offers SET state = ?2, tries = tries + 1, next_try_at = ?3, last_error = ?4, updated_at = ?5, \
-         assigned_at = CASE WHEN ?2 = 'connecting' THEN ?5 ELSE assigned_at END WHERE id = ?1",
+         assigned_at = CASE WHEN ?2 = 'connecting' THEN ?5 ELSE assigned_at END WHERE id = ?1 AND state IN ('accepted', 'connecting')",
         params![id, state, next_try_at, error, now],
     )
-    .map(|_| ())
+    .map(|n| n > 0)
     .map_err(|e| e.to_string())
 }
 

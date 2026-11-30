@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::admin::{code, AdminRefusal, ApprovalKey, CLOCK_SKEW_SECS};
-use crate::share::{valid_fp, ShareLimits, Trust, MAX_SLOTS};
+use crate::share::{valid_fp, JobClass, Network, ShareLimits, Trust, MAX_SLOTS};
 
 /// The approval key's domain for an assign statement.
 pub const DOMAIN_ASSIGN: &str = "k2-node-assign-v1";
@@ -57,6 +57,51 @@ pub struct AssignServer {
     pub controller_fp: String,
 }
 
+/// `ShareLimits` as the signed statement carries it: the same fields,
+/// none unknown (the Steward's round-2 note).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrictLimits {
+    weight: u32,
+    top_class: JobClass,
+    gate: bool,
+    exclusive: bool,
+    max_running: u32,
+    max_queued: u32,
+    cpu_hours_day: u32,
+    max_job_secs: u64,
+    max_cpus: u32,
+    max_mem_gb: u32,
+    disk_gb: u32,
+    network: Network,
+}
+
+fn strict_limits<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ShareLimits, D::Error> {
+    let l = StrictLimits::deserialize(d)?;
+    Ok(ShareLimits {
+        weight: l.weight,
+        top_class: l.top_class,
+        gate: l.gate,
+        exclusive: l.exclusive,
+        max_running: l.max_running,
+        max_queued: l.max_queued,
+        cpu_hours_day: l.cpu_hours_day,
+        max_job_secs: l.max_job_secs,
+        max_cpus: l.max_cpus,
+        max_mem_gb: l.max_mem_gb,
+        disk_gb: l.disk_gb,
+        network: l.network,
+    })
+}
+
+/// Is `sent` (the statement as it came) exactly the canonical form of what
+/// parsed? The primary gate: the signature is checked over the parsed
+/// form's bytes, so any field a second reader could see differently must
+/// fail here.
+pub fn sent_is_canonical(st: &AssignStatement, sent: &Value) -> Result<bool, String> {
+    Ok(st.canonical()? == crate::canonical::to_vec(sent)?)
+}
+
 /// The owner's signed offer (§5.7). Canonical JSON is what is signed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -72,7 +117,11 @@ pub struct AssignStatement {
     pub owner_fp: String,
     pub server: AssignServer,
     pub trust: Trust,
-    /// The full share (never overrides).
+    /// The full share (never overrides). Read strictly: a field the node
+    /// doesn't know is refused here (a second layer under the canonical
+    /// check), while `ShareLimits` itself stays lenient for mirror rows
+    /// and views that must skip newer fields.
+    #[serde(deserialize_with = "strict_limits")]
     pub limits: ShareLimits,
     /// 0 = no end date, else the share's length.
     pub for_secs: i64,
@@ -174,8 +223,7 @@ pub fn check_args(args: &Value) -> Result<AssignArgs, AdminRefusal> {
     // exactly the canonical form of what parsed (no extra or reordered
     // fields a second reader might see differently).
     let sent = args.get("statement").ok_or_else(|| bad(format!("{VERB_ASSIGN}: statement is required")))?;
-    let sent_bytes = crate::canonical::to_vec(sent).map_err(bad)?;
-    if a.statement.canonical().map_err(bad)? != sent_bytes {
+    if !sent_is_canonical(&a.statement, sent).map_err(bad)? {
         return Err(bad(format!("{VERB_ASSIGN}: statement is not in its canonical form")));
     }
     a.statement.check_shape().map_err(|e| bad(format!("{VERB_ASSIGN}: {e}")))?;
@@ -384,9 +432,8 @@ mod tests {
         assert_eq!(bad(&|v| v["code_prefix"] = "1111111111111111".into()), code::BAD_ARGS, "the code names another key");
         assert_eq!(bad(&|v| v["code_binding"] = "".into()), code::BAD_ARGS);
         assert_eq!(bad(&|v| v["statement"]["extra"] = 1.into()), code::BAD_ARGS, "unknown statement field");
-        // `limits` parses with a field it doesn't know (and the signature
-        // over the parsed form still holds): only the canonical check sees
-        // that the bytes sent are not the bytes signed.
+        // An unknown field inside `limits`: refused (strict type and
+        // canonical check; each layer alone is tested below).
         assert_eq!(bad(&|v| v["statement"]["limits"]["extra"] = 1.into()), code::BAD_ARGS, "a second reading of the statement");
         assert_eq!(bad(&|v| v["extra"] = 1.into()), code::BAD_ARGS, "unknown arg");
         assert_eq!(bad(&|v| v["statement"]["forSecs"] = 60.into()), code::BAD_ARGS, "for too short");
@@ -448,6 +495,21 @@ mod tests {
             let env = crate::admin::SignedCommand { body_b64: crate::crypto::b64(bad.as_bytes()), sig_c, sig_o: None, plan_b64: None };
             assert_eq!(crate::admin::open(env.to_json().unwrap().as_bytes(), ctl.spki_der()).unwrap_err().code, code::MALFORMED, "{bad}");
         }
+    }
+
+    /// The two layers under a second reading, each on its own: the strict
+    /// limits type refuses an unknown field, and the canonical check finds
+    /// the sent bytes differ from the parsed form's.
+    #[test]
+    fn each_layer_refuses_a_second_reading() {
+        let s = statement();
+        let mut sent = serde_json::to_value(&s).unwrap();
+        assert!(sent_is_canonical(&s, &sent).unwrap());
+        sent["limits"]["extra"] = 1.into();
+        assert!(serde_json::from_value::<AssignStatement>(sent.clone()).is_err(), "the strict limits type");
+        assert!(!sent_is_canonical(&s, &sent).unwrap(), "the canonical check");
+        // ShareLimits itself stays lenient (mirror rows and views).
+        assert!(serde_json::from_value::<ShareLimits>(sent["limits"].clone()).is_ok());
     }
 
     #[test]

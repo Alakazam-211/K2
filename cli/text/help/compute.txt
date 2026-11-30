@@ -624,7 +624,8 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
                    the owner, an Admin, or an agent with "Allow managing
                    compute nodes" (its own workspace: --workspaces this)
   k2 compute share settings [--by-assign on|off] [--offers-in on|off]
-                   [--seat-requests on|off]   the switches (a person)
+                   [--seat-requests on|off]   the switches (a person;
+                   on for the first two is the owner's, with a confirm)
   k2 compute node take-owner <node>   (owner, in person; 0.46.4)
                    a node another of your servers made this server's owner:
                    it says so, but stays that server's here until you take

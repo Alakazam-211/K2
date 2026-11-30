@@ -224,7 +224,7 @@ fn operator(who: &Who) -> R<(String, Option<String>)> {
 
 /// Take a person's confirm token (`action`, bound to `bound`). Returns how
 /// they confirmed.
-fn take_confirm(who: &Who, v: &Value, action: &str, bound: &str) -> R<String> {
+pub(crate) fn take_confirm(who: &Who, v: &Value, action: &str, bound: &str) -> R<String> {
     let token = s(v, "confirmToken").ok_or_else(|| {
         no(
             "vault_confirm_required",
@@ -266,12 +266,33 @@ fn trust_reason(b: &str) -> Result<String, &'static str> {
             &t.key_fp[..16.min(t.key_fp.len())]
         ));
     }
+    if let Some(keys) = b.strip_prefix(crate::compute_share::SWITCH_BOUND_PREFIX) {
+        return share_switch_reason(keys);
+    }
     if let Some((op, seat)) = seat_action_of(b) {
         let s = trust::seat(&conn, "owner", seat).ok_or("no seat by that id")?;
         return Ok(format!("{op} the CI seat {} of {} (lane {}, nodes {})", s.id, s.client_label, s.lane, s.nodes.join(", ")));
     }
     let r = trust::request_by_id(&conn, b).filter(|r| r.state == "pending" && r.expires_at > now()).ok_or("that trust request isn't waiting for a person")?;
     Ok(format!("approve: {}", r.summary))
+}
+
+/// The sheet's words for turning sharing switches on (`share-switch:<keys>`,
+/// keys from `compute_share::PERSON_SWITCHES` only, in that order).
+fn share_switch_reason(keys: &str) -> Result<String, &'static str> {
+    let ks: Vec<&str> = keys.split(',').collect();
+    let known = crate::compute_share::PERSON_SWITCHES;
+    if ks.is_empty() || ks.iter().any(|k| !known.contains(k)) || ks.windows(2).any(|w| known.iter().position(|k| *k == w[0]) >= known.iter().position(|k| *k == w[1])) {
+        return Err("a sharing switch confirm names byAssign and/or offersIn");
+    }
+    let words: Vec<&str> = ks
+        .iter()
+        .map(|k| match *k {
+            "byAssign" => "share machines by offering them to paired servers",
+            _ => "let paired servers offer this server machines (your workspaces' jobs there are seen by that machine's owner)",
+        })
+        .collect();
+    Ok(format!("turn on: {}", words.join("; and ")))
 }
 
 /// `seat-end:<id>`, `seat-suspend:<id>`, `seat-resume:<id>`: the verb and the seat.

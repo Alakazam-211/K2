@@ -35681,7 +35681,8 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
                    the owner, an Admin, or an agent with "Allow managing
                    compute nodes" (its own workspace: --workspaces this)
   k2 compute share settings [--by-assign on|off] [--offers-in on|off]
-                   [--seat-requests on|off]   the switches (a person)
+                   [--seat-requests on|off]   the switches (a person;
+                   on for the first two is the owner's, with a confirm)
   k2 compute node take-owner <node>   (owner, in person; 0.46.4)
                    a node another of your servers made this server's owner:
                    it says so, but stays that server's here until you take
@@ -39942,7 +39943,8 @@ _compute_share_onoff() {
 }
 
 # k2 compute share settings [--by-assign on|off] [--offers-in on|off]
-#   [--seat-requests on|off]: the share switches (a person only).
+#   [--seat-requests on|off]: the share switches (a person only; ON for
+#   --by-assign and --offers-in is the owner's, with a confirm).
 cmd_compute_share() {
     local usage="usage: k2 compute share settings [--by-assign on|off] [--offers-in on|off] [--seat-requests on|off] [--json]"
     [ "${1:-}" = "settings" ] || { echo "$usage" >&2; exit 2; }
@@ -39960,7 +39962,16 @@ cmd_compute_share() {
     if [ -z "$by$offers$seats" ]; then
         _compute_call GET /cli/compute/share/settings "" tcp
     else
-        _compute_call POST /cli/compute/share/settings/set "$(_compute_json K2_CJ_byAssign_b="$by" K2_CJ_offersIn_b="$offers" K2_CJ_seatRequestsIn_b="$seats")" tcp
+        # Turning sharing by offer or offers in ON is the owner's, in person:
+        # a fresh confirm (Touch ID, the login or the vault password) bound to
+        # the switches turned on. OFF needs none.
+        local on_keys="" tok=""
+        [ "$by" = "1" ] && on_keys="byAssign"
+        [ "$offers" = "1" ] && on_keys="${on_keys:+$on_keys,}offersIn"
+        if [ -n "$on_keys" ]; then
+            tok="$(_vault_confirm_token compute-trust "share-switch:$on_keys" "turn on compute sharing switches")" || exit 3
+        fi
+        _compute_call POST /cli/compute/share/settings/set "$(_compute_json K2_CJ_byAssign_b="$by" K2_CJ_offersIn_b="$offers" K2_CJ_seatRequestsIn_b="$seats" K2_CJ_confirmToken="$tok")" tcp
     fi
     [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
     printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
@@ -79691,10 +79702,16 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
     k2 compute shared decline <offer>
     k2 compute shared leave <node>
     The owner, an Admin, or an agent with "Allow managing compute nodes"
-    (its own workspace only; all is a person's: needs_person) decides.
+    (its own workspace only; all is a person's: needs_person) decides. An
+    agent can accept with no person present; that workspace's jobs then
+    run where the machine's owner (its root) sees everything they do.
     k2 compute share settings --offers-in on    take offers (off by default)
-  Nothing another server sends puts a card in front of you: your server
-  takes only answers to offers you sent. Seat requests from other servers
+    Turning --offers-in or --by-assign on is the owner's, in person (it
+    asks for a confirm); off is a plain switch, the owner's or an Admin's.
+    Offers off closes offers waiting here: they can't be accepted or
+    enrolled. Machines already joined stay until you leave them.
+  Nothing another server sends puts a card in front of you as a node's
+  owner: your server takes only answers to offers you sent. Seat requests from other servers
   are off while this is on (k2 compute share settings --seat-requests on
   to take them). Nothing secret travels in an offer. The signed offer is
   canonical JSON (keys in byte order, no spaces, whole numbers) under the

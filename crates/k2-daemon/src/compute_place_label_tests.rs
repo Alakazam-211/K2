@@ -111,3 +111,28 @@ fn the_placement_line_names_the_matched_labels() {
     let rec = placement_record(c, Tier::Offline, &plain, &ex, 1);
     assert!(!rec.why.contains("label"), "{}", rec.why);
 }
+
+/// Share by assign S7: a machine another server shared with this one, taken
+/// with "Decide later" (no workspace chosen), has no grant, so no
+/// workspace's job is ever placed there; a grant later is what opens it.
+#[test]
+fn a_shared_node_without_a_grant_is_never_a_candidate() {
+    let _db = k2_core::db::scoped_for_test();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        seed(&conn);
+        store::insert_pending_node(&conn, "node-s", "node-s", "fp-node-s", "pem", &BTreeMap::new(), "share:x", "000000", 1).expect("node");
+        store::confirm_node(&conn, "node-s", "share:x", 2).expect("confirm");
+        store::set_tenant_of(&conn, "node-s", "owner.example").expect("tenant");
+        store::store_offer(&conn, "node-s", &tests::cand("node-s", 30, 32, 0, 2).offer, 4);
+    }
+    let now = compute::now();
+    assert_eq!(names(&candidates_report_raw(&want(&[]), &[], now)), ["node-a", "node-b", "node-c"], "decide later: not a candidate");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        store::set_grant(&conn, "node-s", WS, &store::GrantLimits::default(), "owner", 5).expect("grant");
+    }
+    assert_eq!(names(&candidates_report_raw(&want(&[]), &[], now)), ["node-a", "node-b", "node-c", "node-s"], "a grant opens it");
+}

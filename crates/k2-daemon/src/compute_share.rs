@@ -25,7 +25,7 @@
 //! an accepted offer only; the node that enrols with it is confirmed only
 //! when its key is the offered one (no SAS).
 //!
-//! **Nothing another server sends puts a card in front of the owner**
+//! **Nothing another server sends puts a card in front of a node's owner**
 //! (§7.1): the owner side takes only `accept`, `decline`, `code` and
 //! `leave`, and only for an offer it sent to that same peer (else `404
 //! no_open_offer`); such a message never creates a card, an inbox note, a
@@ -751,13 +751,7 @@ fn receive_offer(peer_fp: &str, peer_host: &str, p: &Value) -> R<Value> {
         if s(p, "offerId").and_then(|id| sa::inbox_from_owner(&conn, id, peer_fp)).is_some() {
             return Ok(json!({"ok": true}));
         }
-        if sa::open_inbox_count(&conn, peer_fp) >= sa::MAX_OPEN_OFFERS_PER_PEER {
-            return Err(no(scodes::TOO_MANY_OFFERS, 429, "too many open offers from that server"));
-        }
-        // M3: a stored daily cap on new offers, whatever became of them.
-        if sa::new_offers_since(&conn, peer_fp, now() - 86_400) >= sa::MAX_NEW_OFFERS_PER_DAY {
-            return Err(no(scodes::TOO_MANY_OFFERS, 429, "that server made too many offers today"));
-        }
+        over_cap(&conn, peer_fp)?;
     }
     let bad = |m: &str| no(admin::codes::BAD_ARGS, 400, m.to_string());
     let id = s(p, "offerId").filter(|x| pa::valid_assign_id(x)).ok_or_else(|| bad("offerId is 32 hex"))?.to_string();
@@ -784,8 +778,14 @@ fn receive_offer(peer_fp: &str, peer_host: &str, p: &Value) -> R<Value> {
         return Err(bad("the statement doesn't match the offer"));
     }
     let row = {
+        // The caps again, under the same lock as the insert (R2-S1): offers
+        // arriving together can't all pass a count taken before any landed.
         let db = k2_core::db::shared();
         let conn = db.lock();
+        if !sa::offers_in_on(&conn) {
+            return Err(no(scodes::OFFERS_OFF, 409, "this server doesn't take offered machines"));
+        }
+        over_cap(&conn, peer_fp)?;
         sa::insert_inbox(
             &conn,
             &sa::NewInbox { id: &id, owner_peer_fp: peer_fp, owner_host: peer_host, node: &facts, trust, limits: &limits, for_secs, offer_expires_at: exp.min(st.valid_until), now: t },
@@ -796,6 +796,18 @@ fn receive_offer(peer_fp: &str, peer_host: &str, p: &Value) -> R<Value> {
         announce_offer(&row);
     }
     Ok(json!({"ok": true}))
+}
+
+/// The per-peer caps on offers here: open at once, and new in any 24 hours
+/// whatever became of them (M3, a stored count).
+fn over_cap(conn: &rusqlite::Connection, peer_fp: &str) -> R<()> {
+    if sa::open_inbox_count(conn, peer_fp) >= sa::MAX_OPEN_OFFERS_PER_PEER {
+        return Err(no(scodes::TOO_MANY_OFFERS, 429, "too many open offers from that server"));
+    }
+    if sa::new_offers_since(conn, peer_fp, now() - 86_400) >= sa::MAX_NEW_OFFERS_PER_DAY {
+        return Err(no(scodes::TOO_MANY_OFFERS, 429, "that server made too many offers today"));
+    }
+    Ok(())
 }
 
 /// The offer card goes to this server's people (Settings → Cores → Compute
@@ -809,7 +821,11 @@ fn announce_offer(r: &InboxRow) {
             Some(&ws),
             None,
             "compute node offered",
-            &format!("[compute] {title}: {}. Accept for this workspace: {CLI_NAME} compute shared accept {} --workspaces this (or decline)", r.node.name, r.id),
+            &format!(
+                "[compute] {title}: {}. You can accept it for this workspace without a person: {CLI_NAME} compute shared accept {} --workspaces this (or decline). \
+                 If you do, this workspace's jobs run on that machine, and {}'s admins (its root) can see everything those jobs do: their files, commands and output.",
+                r.node.name, r.id, r.owner_host
+            ),
         );
     }
 }
@@ -821,7 +837,8 @@ fn receive_code(peer_fp: &str, p: &Value) -> R<Value> {
     let row = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        sa::inbox_from_owner(&conn, &id, peer_fp)
+        // Offers off: nothing accepted enrols any more (R2-M2).
+        sa::inbox_from_owner(&conn, &id, peer_fp).filter(|_| sa::offers_in_on(&conn))
     }
     .filter(|r| r.state == "accepted")
     .ok_or_else(no_open_offer)?;
@@ -1108,8 +1125,12 @@ pub(crate) fn try_assign(id: &str) -> R<()> {
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        sa::set_offer_try(&conn, &o.id, "connecting", None, None, t).map_err(db_err)?;
-        store::record_event(&conn, "controller", "share_assign_sent", Some(&node.id), None, None, json!({"offer": o.id, "cmdId": cmd_id}));
+        // One way (R2-S2): a withdraw that landed meanwhile stays; the
+        // node's pending line then never confirms (the partner refuses the
+        // enrol) and drops after its 10 minutes.
+        let moved = sa::set_offer_try(&conn, &o.id, "connecting", None, None, t).map_err(db_err)?;
+        let kind = if moved { "share_assign_sent" } else { "share_assign_sent_after_withdraw" };
+        store::record_event(&conn, "controller", kind, Some(&node.id), None, None, json!({"offer": o.id, "cmdId": cmd_id}));
     }
     quick_watch(&node.id);
     Ok(())
@@ -1131,10 +1152,14 @@ fn next_try(o: &OfferRow, why: &str) {
 }
 
 fn fail(o: &OfferRow, node: &str, why: &str) {
-    {
+    let moved = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        let _ = sa::set_offer_try(&conn, &o.id, "failed", None, Some(why), now());
+        sa::set_offer_try(&conn, &o.id, "failed", None, Some(why), now()).unwrap_or(false)
+    };
+    // A withdrawn offer isn't "failed": no note (R2-S2).
+    if !moved {
+        return;
     }
     tell_people(&format!("failed:{}", o.id), &format!("Sharing {node} with {} failed: {why}", o.peer_host));
 }
@@ -1372,7 +1397,9 @@ fn shared_list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
         let conn = db.lock();
         (sa::inbox_list(&conn), sa::offers_in_on(&conn))
     };
-    Ok(json!({"offers": rows.iter().filter(|r| r.state == "offered").map(inbox_json).collect::<Vec<_>>(),
+    // Offers off: stored offers are closed (R2-M2): not listed, not
+    // accepted, no code, no enrol. Joined machines stay until left.
+    Ok(json!({"offers": rows.iter().filter(|r| offers_in && r.state == "offered").map(inbox_json).collect::<Vec<_>>(),
         "shared": rows.iter().filter(|r| matches!(r.state.as_str(), "accepted" | "joined")).map(inbox_json).collect::<Vec<_>>(),
         "offersIn": offers_in, "byAssign": by_assign_on()}))
 }
@@ -1388,6 +1415,9 @@ fn shared_accept(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let (by, agent_ws) = partner_decider(who, mgr)?;
     if !by_assign_on() {
         return Err(share_off());
+    }
+    if !sa::offers_in_on(&k2_core::db::shared().lock()) {
+        return Err(no(scodes::OFFERS_OFF, 409, "offers to this server are off: turn them on to accept one"));
     }
     let v = json_body(body)?;
     let id = s(&v, "offer").ok_or_else(|| no(admin::codes::BAD_ARGS, 400, "name the offer"))?.to_string();
@@ -1470,7 +1500,7 @@ fn shared_leave(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 pub fn share_enrol(binding: &str, node_fp: &str) -> Option<(InboxRow, compute::enroll::CodeEntry)> {
     let db = k2_core::db::shared();
     let conn = db.lock();
-    if !sa::by_assign_on(&conn) {
+    if !sa::by_assign_on(&conn) || !sa::offers_in_on(&conn) {
         return None;
     }
     let row = sa::inbox_by_code(&conn, binding, node_fp, now())?;
@@ -1517,23 +1547,40 @@ fn settings_show(who: &Who) -> R<Value> {
     Ok(json!({"byAssign": sa::by_assign_on(&conn), "offersIn": sa::offers_in_on(&conn), "seatRequestsIn": sa::seat_requests_in_on(&conn)}))
 }
 
-/// `POST /cli/compute/share/settings/set {byAssign?, offersIn?, seatRequestsIn?}`:
-/// the feature switch is the owner's; the offers switch the owner's or an
-/// Admin's (never a passport).
+/// The confirm a person gives to turn sharing switches ON: the
+/// compute-trust action, bound to `share-switch:<keys>` (the keys turned on
+/// in this call, comma-joined in this order: byAssign, offersIn).
+pub(crate) const SWITCH_BOUND_PREFIX: &str = "share-switch:";
+
+/// The switches whose ON is the owner's, in person (the Steward's R2-M1).
+pub(crate) const PERSON_SWITCHES: [&str; 2] = ["byAssign", "offersIn"];
+
+/// `POST /cli/compute/share/settings/set {byAssign?, offersIn?, seatRequestsIn?, confirmToken?}`.
+/// Turning sharing by offer or offers to this server ON is the owner's, in
+/// person: the owner token or login plus a fresh confirm (Touch ID, the
+/// login or the vault password). Turning either OFF is a plain tap by the
+/// owner or an Admin. Never a passport or an app pass.
 fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
     crate::compute_routes::need_admin(who)?;
     if who.passport().is_some() {
         return Err(crate::compute_routes::owner_only());
     }
     let v = json_body(body)?;
+    let turning_on: Vec<&str> = PERSON_SWITCHES.iter().copied().filter(|k| v.get(*k).and_then(Value::as_bool) == Some(true)).collect();
+    let via = if turning_on.is_empty() {
+        None
+    } else {
+        if !who.is_owner() {
+            return Err(crate::compute_routes::owner_only());
+        }
+        let bound = format!("{SWITCH_BOUND_PREFIX}{}", turning_on.join(","));
+        Some(crate::compute_trust::take_confirm(who, &v, k2_core::compute::trust::CONFIRM_TRUST, &bound)?)
+    };
     let t = now();
     let db = k2_core::db::shared();
     let conn = db.lock();
     let onoff = |b: bool| if b { "on" } else { "off" };
     if let Some(b) = v.get("byAssign").and_then(Value::as_bool) {
-        if !who.is_owner() {
-            return Err(crate::compute_routes::owner_only());
-        }
         admin::set_setting(&conn, sa::SETTING_BY_ASSIGN, Some(onoff(b)), &who.label(), t).map_err(db_err)?;
     }
     if let Some(b) = v.get("offersIn").and_then(Value::as_bool) {
@@ -1545,7 +1592,14 @@ fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
         }
         admin::set_setting(&conn, sa::SETTING_SEAT_REQUESTS_IN, Some(onoff(b)), &who.label(), t).map_err(db_err)?;
     }
-    store::record_event(&conn, &who.label(), "share_settings", None, None, None, v.clone());
+    let mut ev = v.clone();
+    if let Some(o) = ev.as_object_mut() {
+        o.remove("confirmToken");
+        if let Some(m) = &via {
+            o.insert("via".into(), json!(m));
+        }
+    }
+    store::record_event(&conn, &who.label(), "share_settings", None, None, None, ev);
     drop(conn);
     k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "share_assign"}));
     settings_show(who)

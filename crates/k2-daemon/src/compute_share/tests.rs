@@ -527,7 +527,7 @@ fn the_switch() {
         // An Admin login may not turn the feature on; the owner may.
         let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
         assert_eq!(call(SHARE_SETTINGS_SET, &ana, json!({"byAssign": true}), None).unwrap_err().0, 403);
-        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true}), None).unwrap();
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true, "confirmToken": switch_token("byAssign")}), None).unwrap();
         assert!(!sa::seat_requests_in_on(&k2_core::db::shared().lock()), "Q3: off by default once sharing by offer is on");
         // A paired server's seat request can't put a card in front of us.
         let before = count("compute_trust_requests");
@@ -873,4 +873,113 @@ fn decide_later_gives_no_workspace_the_node() {
         let grants: i64 = h.lock().query_row("SELECT COUNT(*) FROM compute_node_grants WHERE node_id = ?1", rusqlite::params![nid], |r| r.get(0)).unwrap();
         assert_eq!(grants, 0, "decide later: no grant, so no workspace's job goes there");
     });
+}
+
+
+/// A person's confirm for turning sharing switches on (`keys` as bound).
+fn switch_token(keys: &str) -> String {
+    admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{SWITCH_BOUND_PREFIX}{keys}")), "owner", "local-auth")
+}
+
+fn setting(key: &str) -> Option<String> {
+    admin::setting(&k2_core::db::shared().lock(), key)
+}
+
+/// R2-M1: turning offers in (or sharing by offer) ON is the owner's, in
+/// person: no confirm, a confirm for another switch, an Admin login with a
+/// valid confirm of its own, an agent: all refused, nothing changed. OFF is
+/// a plain tap by the owner or an Admin.
+#[test]
+fn turning_offers_on_is_the_owners_in_person() {
+    let _c = compute_on();
+    let t = two();
+    t.partner(|| {
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": false}), None).unwrap();
+        let before = setting(sa::SETTING_OFFERS_IN);
+        let e = call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true}), None).unwrap_err();
+        assert_eq!((e.0, e.1.as_str()), (403, "vault_confirm_required"), "no confirm");
+        let e = call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("byAssign")}), None).unwrap_err();
+        assert_eq!(e.1, "vault_confirm_required", "a confirm for another switch");
+        let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
+        let ana_tok = admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{SWITCH_BOUND_PREFIX}offersIn")), "connect:ana", "local-auth");
+        let e = call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": true, "confirmToken": ana_tok}), None).unwrap_err();
+        assert_eq!((e.0, e.1.as_str()), (403, compute::codes::OWNER_ONLY), "an Admin login, even with its own confirm");
+        let ws = workspace("w", true, true);
+        assert_eq!(call(SHARE_SETTINGS_SET, &agent(&ws), json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap_err().0, 403);
+        assert_eq!(setting(sa::SETTING_OFFERS_IN), before, "nothing changed");
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap();
+        assert!(sa::offers_in_on(&k2_core::db::shared().lock()));
+        // OFF: an Admin's plain tap.
+        call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": false}), None).unwrap();
+        assert!(!sa::offers_in_on(&k2_core::db::shared().lock()));
+        // Both on in one call: one confirm bound to both.
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true, "offersIn": true, "confirmToken": switch_token("byAssign,offersIn")}), None).unwrap();
+        assert!(sa::offers_in_on(&k2_core::db::shared().lock()) && sa::by_assign_on(&k2_core::db::shared().lock()));
+    });
+}
+
+/// R2-M2: turning offers in OFF closes what's stored: a waiting offer is
+/// no longer listed and can't be accepted; an accepted one gets no code and
+/// can't enrol. A machine already joined stays.
+#[test]
+fn offers_off_closes_stored_offers() {
+    let _c = compute_on();
+    let t = two();
+    let (_, k1) = t.owner(|| owned_node("a1", "policy", FEATURES));
+    t.owner(|| owned_node("a2", "policy", FEATURES));
+    let waiting = t.owner(|| file_and_approve("a1", &Who::Owner, json!({})));
+    let accepted = t.owner(|| file_and_approve("a2", &Who::Owner, json!({})));
+    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": accepted, "workspaces": "none"}), None)).unwrap();
+    t.owner(|| try_assign(&accepted)).unwrap();
+    let binding = t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &accepted).unwrap().code_binding.unwrap());
+    let node2_fp = t.owner(|| store::live_node_by_name(&k2_core::db::shared().lock(), "a2").unwrap().fingerprint);
+    t.partner(|| call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": false}), None)).unwrap();
+    let list = t.partner(|| call(SHARED, &Who::Owner, json!({}), None)).unwrap();
+    assert!(list["offers"].as_array().unwrap().is_empty(), "not listed: {list}");
+    let e = t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": waiting, "workspaces": "none"}), None)).unwrap_err();
+    assert_eq!(e.1, scodes::OFFERS_OFF);
+    assert_eq!(t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &waiting).unwrap()).state, "offered", "nothing accepted");
+    test_seams::reset_rate();
+    let e = t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_CODE, &json!({"offerId": accepted}))).unwrap_err();
+    assert_eq!(e.code, scodes::NO_OPEN_OFFER, "no code for an accepted offer while off");
+    assert!(t.partner(|| share_enrol(&binding, &node2_fp)).is_none(), "no enrol while off");
+    let _ = k1;
+}
+
+/// R2-S2: a withdraw stays withdrawn: a later try's outcome (the next try,
+/// or a failure) never moves it back, and makes no "failed" note.
+#[test]
+fn a_withdraw_is_never_undone() {
+    let _c = compute_on();
+    let t = two();
+    t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    let o = t.owner(|| offer_row(&oid));
+    t.owner(|| call(SHARE_WITHDRAW, &Who::Owner, json!({"offer": oid}), None)).unwrap();
+    t.owner(|| next_try(&o, "the node is offline"));
+    assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
+    let notes = t.owner(|| notes_with("failed:"));
+    t.owner(|| fail(&o, "z13flow", "gave up"));
+    assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
+    assert_eq!(t.owner(|| notes_with("failed:")), notes, "no failed note for a withdrawn offer");
+    let moved = t.owner(|| sa::set_offer_try(&k2_core::db::shared().lock(), &oid, "connecting", None, None, compute::now())).unwrap();
+    assert!(!moved);
+}
+
+/// S5: an offer signed but never sent (the peer unreachable) expires.
+#[test]
+fn a_signed_offer_expires() {
+    let _c = compute_on();
+    let t = two();
+    t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| {
+        k2_core::db::shared()
+            .lock()
+            .execute("UPDATE compute_share_offers SET state = 'signed', expires_at = ?2 WHERE id = ?1", rusqlite::params![oid, compute::now() - 1])
+            .unwrap();
+        tick();
+    });
+    assert_eq!(t.owner(|| offer_row(&oid)).state, "expired");
 }

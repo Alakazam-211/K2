@@ -371,3 +371,19 @@ fn every_promotion_spends_the_offer() {
     c.class = Class::Privileged;
     assert_eq!(again.handle_command(&r.sign(&c)).code.as_deref(), Some(code::REPLAYED));
 }
+
+/// S3: the Priority word is written as the owner signed it, `false`
+/// included: an older `queue.toml` word for the same key prefix (from a
+/// server that used that key before) never carries over.
+#[test]
+fn priority_is_written_as_signed() {
+    let (r, partner) = rig("policy");
+    let layout = r.exec.paths.layout();
+    let key: String = partner.fingerprint().chars().take(16).collect();
+    std::fs::write(crate::queue_file::path(&layout.config), format!("[servers.{key}]\npriority = true\n")).unwrap();
+    let s = statement(&r, &partner, Trust::Own);
+    assert!(!s.priority);
+    assert_eq!(send(&r, args_with(&s, &r.owner)).state, "done");
+    let q = crate::queue_file::read(&layout.config).unwrap();
+    assert_eq!(q.servers.get(&key).and_then(|x| x.priority), Some(false), "the signed false, not the old true");
+}

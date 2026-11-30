@@ -5,12 +5,12 @@
 # candidate tier 3              139 entries   220 forms
 # out:confirm                    40 entries    63 forms
 # out:file                      110 entries   197 forms
-# out:many-requests              53 entries    84 forms
+# out:many-requests              52 entries    82 forms
 # out:no-request                127 entries   196 forms
 # out:open-tool                 103 entries   161 forms
 # out:poll                        8 entries    14 forms
 # out:python-client             150 entries   295 forms
-# out:secret                    157 entries   218 forms
+# out:secret                    158 entries   220 forms
 entry	forms	where	via	output	kind	tier
 thread	2	cli/src/router.sh::thread	compute,send,request,post-json,post-form	body,json,python	out:file	-
 browser note	2	cli/src/browser.sh:cmd_browser:note	send,post-json	json,python	out:file	-
@@ -590,7 +590,7 @@ compute node servers max	1	cli/src/compute-node.sh:cmd_compute_node_servers:max	
 compute node share	1	cli/src/compute-node.sh:cmd_compute_node:share	compute	body,json,python	out:many-requests	-
 compute node shares	2	cli/src/compute-node.sh:cmd_compute_node:shares	compute	body,python	candidate	3
 compute shared	2	cli/src/compute-command.sh:cmd_compute:shared	compute	body,python	out:many-requests	-
-compute share settings	2	cli/src/compute-node.sh:cmd_compute_share:~	compute	body,python	out:many-requests	-
+compute share settings	2	cli/src/compute-node.sh:cmd_compute_share:~	compute,curl	body,json,python	out:secret	-
 compute node take-owner	1	cli/src/compute-node.sh:cmd_compute_node:take-owner	compute,curl	json,python	out:secret	-
 compute node health	2	cli/src/compute-node.sh:cmd_compute_node:health	compute	body,python	candidate	3
 compute node policy show	1	cli/src/compute-node.sh:cmd_compute_node:policy show	compute	body,json,python	candidate	3

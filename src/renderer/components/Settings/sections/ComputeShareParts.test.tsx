@@ -20,6 +20,7 @@ vi.mock('./compute-api', async (importOriginal) => {
     fetchShared: vi.fn(),
     fetchShareSettings: vi.fn(),
     setShareSettings: vi.fn(),
+    turnOnShareSwitch: vi.fn(),
     acceptShared: vi.fn(),
     declineShared: vi.fn(),
     leaveShared: vi.fn(),
@@ -139,6 +140,17 @@ describe('Shared with you', () => {
     await waitFor(() => expect(m.leaveShared).toHaveBeenCalledWith('z13flow'))
     fireEvent.click(screen.getByLabelText('Let other servers offer you machines'))
     await waitFor(() => expect(m.setShareSettings).toHaveBeenCalledWith({ offersIn: false }))
+    expect(m.turnOnShareSwitch).not.toHaveBeenCalled()
+  })
+
+  it('turns offers on only through the owner’s confirm', async () => {
+    m.fetchShared.mockResolvedValue({ offers: [], shared: [], offersIn: false, byAssign: true })
+    m.fetchShareSettings.mockResolvedValue({ byAssign: true, offersIn: false, seatRequestsIn: false })
+    m.turnOnShareSwitch.mockResolvedValue({ byAssign: true, offersIn: true, seatRequestsIn: false })
+    render(<SharedWithYou />)
+    fireEvent.click(await screen.findByLabelText('Let other servers offer you machines'))
+    await waitFor(() => expect(m.turnOnShareSwitch).toHaveBeenCalledWith('offersIn'))
+    expect(m.setShareSettings).not.toHaveBeenCalled()
   })
 })
 

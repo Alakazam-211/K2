@@ -1196,7 +1196,8 @@ _compute_share_onoff() {
 }
 
 # k2 compute share settings [--by-assign on|off] [--offers-in on|off]
-#   [--seat-requests on|off]: the share switches (a person only).
+#   [--seat-requests on|off]: the share switches (a person only; ON for
+#   --by-assign and --offers-in is the owner's, with a confirm).
 cmd_compute_share() {
     local usage="usage: k2 compute share settings [--by-assign on|off] [--offers-in on|off] [--seat-requests on|off] [--json]"
     [ "${1:-}" = "settings" ] || { echo "$usage" >&2; exit 2; }
@@ -1214,7 +1215,16 @@ cmd_compute_share() {
     if [ -z "$by$offers$seats" ]; then
         _compute_call GET /cli/compute/share/settings "" tcp
     else
-        _compute_call POST /cli/compute/share/settings/set "$(_compute_json K2_CJ_byAssign_b="$by" K2_CJ_offersIn_b="$offers" K2_CJ_seatRequestsIn_b="$seats")" tcp
+        # Turning sharing by offer or offers in ON is the owner's, in person:
+        # a fresh confirm (Touch ID, the login or the vault password) bound to
+        # the switches turned on. OFF needs none.
+        local on_keys="" tok=""
+        [ "$by" = "1" ] && on_keys="byAssign"
+        [ "$offers" = "1" ] && on_keys="${on_keys:+$on_keys,}offersIn"
+        if [ -n "$on_keys" ]; then
+            tok="$(_vault_confirm_token compute-trust "share-switch:$on_keys" "turn on compute sharing switches")" || exit 3
+        fi
+        _compute_call POST /cli/compute/share/settings/set "$(_compute_json K2_CJ_byAssign_b="$by" K2_CJ_offersIn_b="$offers" K2_CJ_seatRequestsIn_b="$seats" K2_CJ_confirmToken="$tok")" tcp
     fi
     [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
     printf '%s' "$_CP_BODY" | python3 -c 'import json,sys

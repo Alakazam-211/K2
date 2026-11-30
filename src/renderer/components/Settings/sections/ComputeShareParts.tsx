@@ -22,6 +22,7 @@ import {
   fetchShareSettings,
   leaveShared,
   setShareSettings,
+  turnOnShareSwitch,
   SHARE_PRESETS,
   shareNode,
   withdrawShare,
@@ -261,7 +262,7 @@ export function SharedWithYou(): React.JSX.Element {
               <Toggle
                 checked={settings.byAssign}
                 onChange={(on) => void act(async () => {
-                  await setShareSettings({ byAssign: on })
+                  await (on ? turnOnShareSwitch('byAssign') : setShareSettings({ byAssign: false }))
                   return null
                 })}
                 aria-label="Share machines by offering them"
@@ -279,7 +280,7 @@ export function SharedWithYou(): React.JSX.Element {
               <Toggle
                 checked={settings.offersIn}
                 onChange={(on) => void act(async () => {
-                  await setShareSettings({ offersIn: on })
+                  await (on ? turnOnShareSwitch('offersIn') : setShareSettings({ offersIn: false }))
                   return null
                 })}
                 aria-label="Let other servers offer you machines"
@@ -287,7 +288,10 @@ export function SharedWithYou(): React.JSX.Element {
             }
           >
             <div className={SETTING_ROW_LABEL}>Let other servers offer you machines</div>
-            <p className={SETTING_ROW_HINT}>Off by default: offers are refused and nobody here is asked.</p>
+            <p className={SETTING_ROW_HINT}>
+              Off by default: offers are refused and nobody here is asked. Only the owner turns it on, in person. Turning it off closes offers
+              waiting here; machines already joined stay until you leave them.
+            </p>
           </SettingSwitchRow>
         </>
       ) : null}

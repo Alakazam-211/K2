@@ -17,7 +17,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { primaryScope, scopeForHost, type ServerScope } from '@/kessel/server-scope'
 import type { AdminRequest } from './compute-admin-api'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 
 // ── Types (camelCase from the daemon unless noted) ──────────────────────
 
@@ -885,6 +885,27 @@ export async function fetchShareSettings(): Promise<ShareSettings> {
 
 export async function setShareSettings(body: Partial<ShareSettings>): Promise<ShareSettings> {
   return daemonCliPost(primaryScope(), 'compute/share/settings/set', body)
+}
+
+/** Turn a sharing switch ON: the owner's, in person (the daemon refuses
+ *  anyone else). Here that is Touch ID on the server's own Mac; elsewhere
+ *  the terminal command asks for the login or the vault password. OFF
+ *  needs no confirm: `setShareSettings`. */
+export async function turnOnShareSwitch(key: 'byAssign' | 'offersIn'): Promise<ShareSettings> {
+  const secretId = `share-switch:${key}`
+  const start = await daemonCliPost<{ methods?: string[] }>(primaryScope(), 'vault/confirm/start', { action: 'compute-trust', secretId })
+  const methods = Array.isArray(start?.methods) ? start.methods : []
+  if (!methods.includes('local-auth')) {
+    const flag = key === 'byAssign' ? '--by-assign' : '--offers-in'
+    throw new Error(`Only the owner turns this on, in person: on the server's own Mac, or from a terminal outside ${PRODUCT_NAME} with ${CLI_NAME} compute share settings ${flag} on.`)
+  }
+  const { token } = await daemonCliPost<{ token: string }>(primaryScope(), 'vault/confirm/finish', {
+    action: 'compute-trust',
+    secretId,
+    method: 'local-auth',
+    label: 'turn on compute sharing',
+  })
+  return daemonCliPost(primaryScope(), 'compute/share/settings/set', { [key]: true, confirmToken: token })
 }
 
 /** Why the share button is greyed out on this node, or null (§5.4). From

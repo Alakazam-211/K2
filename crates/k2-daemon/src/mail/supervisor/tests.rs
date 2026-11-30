@@ -2116,10 +2116,10 @@ fn tls_probe_against_fake_endpoints() {
     let v = tls_cert_json(host, &[(993, probe)], now_secs());
     assert_eq!(v["state"], "mismatch", "{v}");
 
-    // Nothing listening: missing, not issued.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let dead = closed.local_addr().expect("addr");
-    drop(closed);
+    // Nothing listening: missing, not issued. Reserved and refused while
+    // the guard lives (docs/testing.md rule 8): held to the end of the test.
+    let closed = k2_core::test_env::ClosedPort::new();
+    let dead = std::net::SocketAddr::from(([127, 0, 0, 1], closed.port()));
     let v = tls_cert_json(host, &[(993, probe_tls_endpoint(host, &[dead], false))], now_secs());
     assert_eq!(v["state"], "missing", "{v}");
 }

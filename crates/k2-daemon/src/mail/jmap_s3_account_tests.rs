@@ -285,11 +285,11 @@ fn account_disable_renames_and_is_idempotent() {
 fn account_engine_errors_never_leak_the_password() {
     // A refused/failed create must surface the transport error
     // without the secret riding along (mirrors the S1 credential
-    // rule). Closed port → immediate refusal, no live dial.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    drop(listener); // port now closed
-    let c = StalwartClient::new(format!("http://{addr}"), "k2-test-key");
+    // rule). Closed port → immediate refusal, no live dial. Reserved and
+    // refused while the guard lives (docs/testing.md rule 8): held to the
+    // end of the test.
+    let closed = k2_core::test_env::ClosedPort::new();
+    let c = StalwartClient::new(format!("http://127.0.0.1:{}", closed.port()), "k2-test-key");
     let err = c
         .account_create("bot", "dom-1", "super-secret-pw", 1, 1, None)
         .expect_err("closed port must fail");

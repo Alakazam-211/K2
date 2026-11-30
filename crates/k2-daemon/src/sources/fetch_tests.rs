@@ -248,11 +248,13 @@ fn a_secretless_ip_source_without_lan_never_connects() {
 #[test]
 fn transport_failures_are_fixed_reasons() {
     let _a = AirgapEnv::set(false);
-    let dead = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = dead.local_addr().expect("addr").port();
-    drop(dead);
+    // Reserved and refused while the guard lives (docs/testing.md rule 8),
+    // held past the fetch.
+    let dead = k2_core::test_env::ClosedPort::new();
+    let port = dead.port();
     let out = fetch_once(&plan(&format!("http://127.0.0.1:{port}"), "/", true));
     assert!(matches!(out, FetchOutcome::Err { reason: Reason::Connect, .. }), "{out:?}");
+    drop(dead);
 
     let silent = TcpListener::bind("127.0.0.1:0").expect("bind");
     let sport = silent.local_addr().expect("addr").port();

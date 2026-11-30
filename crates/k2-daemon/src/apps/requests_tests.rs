@@ -145,8 +145,11 @@ async fn k2s_503_and_502_give_rows_with_k2s_code() {
     assert_eq!(r.bytes_out, out.len() as u64);
     assert!(r.visitor.is_some() && r.deployment.is_none(), "{r:?}");
 
-    // A backend port nobody listens on: K2's 502.
-    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // A backend port nobody listens on: K2's 502. Reserved and refused
+    // while the guard lives (docs/testing.md rule 8): held to the end of
+    // the test.
+    let closed = k2_core::test_env::ClosedPort::new();
+    let dead = closed.port();
     let gone = "req-log-dead";
     let _ = crate::apps::router::switch(gone, dead);
     let out = ask(gone, None, "GET /api/items?page=2 HTTP/1.1\r\nHost: a\r\n\r\n").await;

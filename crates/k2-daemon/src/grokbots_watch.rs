@@ -363,9 +363,10 @@ mod tests {
         let a = fresh();
         let a = a.as_str();
         let home = crate::test_support::TempHome::new();
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = closed.local_addr().expect("addr").port();
-        drop(closed);
+        // Reserved and refused while the guard lives (docs/testing.md
+        // rule 8): held to the end of the test.
+        let closed = k2_core::test_env::ClosedPort::new();
+        let port = closed.port();
         let sand = FakeSandData::create(home.path(), port);
         sand.add_agent(a, "Cortana", "x");
         let p = GrokBot::for_current_user();

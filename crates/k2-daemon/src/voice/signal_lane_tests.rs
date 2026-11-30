@@ -166,9 +166,10 @@ async fn the_splice_carries_frames_both_ways_and_a_large_server_message() {
 
 #[tokio::test]
 async fn an_unreachable_engine_is_a_502_without_the_token() {
-    let free = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let addr = free.local_addr().expect("addr").to_string();
-    drop(free);
+    // Reserved and refused while the guard lives (docs/testing.md rule 8):
+    // held to the end of the test.
+    let closed = k2_core::test_env::ClosedPort::new();
+    let addr = format!("127.0.0.1:{}", closed.port());
     let (mut client, mut server) = tokio::io::duplex(64 * 1024);
     let req = native("");
     client.write_all(req.as_bytes()).await.expect("handshake");

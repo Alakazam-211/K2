@@ -1179,10 +1179,10 @@ mod tests {
     #[test]
     fn errors_never_carry_the_url_query_or_path() {
         let _a = AirgapEnv::set(false);
-        // A port with nothing listening.
-        let dead = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let dead_port = dead.local_addr().expect("addr").port();
-        drop(dead);
+        // A port with nothing listening: reserved and refused while the
+        // guard lives (docs/testing.md rule 8), held to the end of the test.
+        let dead = k2_core::test_env::ClosedPort::new();
+        let dead_port = dead.port();
         let pat = OriginPattern::parse(&format!("http://127.0.0.1:{dead_port}"), false).expect("pattern");
         let inj = Injection { dst: Dst::Query("key".into()), fmt: "{}".into(), ..bearer(vec![pat]) };
         let e = run(

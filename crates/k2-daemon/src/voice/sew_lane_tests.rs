@@ -192,9 +192,10 @@ async fn refusals_are_answered_here_and_never_reach_sew() {
 
 #[tokio::test]
 async fn sew_down_is_a_clean_answer_with_no_credential_in_it() {
-    let l = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let addr = l.local_addr().expect("addr").to_string();
-    drop(l);
+    // Reserved and refused while the guard lives (docs/testing.md rule 8):
+    // held to the end of the test.
+    let closed = k2_core::test_env::ClosedPort::new();
+    let addr = format!("127.0.0.1:{}", closed.port());
     let out = through(&addr, true, &post("/api/v1/me/voice/state", "Authorization: Bearer sewcc_down.secretdown\r\n", "{}")).await;
     assert!(out.starts_with("HTTP/1.1 502") && out.contains("voice_unavailable"), "{out}");
     assert!(!out.contains("secretdown"), "{out}");

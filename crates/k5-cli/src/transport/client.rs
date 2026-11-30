@@ -2794,10 +2794,7 @@ mod tests {
     /// [`Client::own_curl`] tries a refused connect again.
     #[test]
     fn an_own_curl_once_is_not_tried_again() {
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let port = crate::transport::dead_port();
         let mut c = Client::new("127.0.0.1", port, "/p", Auth::None);
         c.pause = Duration::ZERO;
         let how = OwnCurl {

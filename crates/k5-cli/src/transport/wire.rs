@@ -1047,9 +1047,7 @@ mod tests {
 
     #[test]
     fn a_closed_port_is_a_connect_failure() {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
+        let port = crate::transport::dead_port();
         let deadline = Instant::now() + Duration::from_secs(5);
         assert!(matches!(
             connect(

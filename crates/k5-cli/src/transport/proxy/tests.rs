@@ -304,9 +304,7 @@ fn anything_but_a_2xx_is_curl_56_with_nothing_sent() {
 /// fails 97, a setting curl refuses its 7 or 5 with no connection made.
 #[test]
 fn a_proxy_that_fails_is_curl_s_code() {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
+    let port = crate::transport::dead_port();
     for url in [
         format!("http://127.0.0.1:{port}"),
         format!("socks5h://127.0.0.1:{port}"),

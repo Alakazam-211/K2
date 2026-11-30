@@ -1416,7 +1416,7 @@ fn wiki_publish_through_the_proxy() {
     let refusing = ProxyStub::start(ProxyMode::Refuse);
     let dead = format!(
         "http://{PROXY_USER}:{PROXY_PASS}@127.0.0.1:{}",
-        dead_tcp_port()
+        dead_port()
     );
     for (name, url, p) in [
         (
@@ -1443,12 +1443,6 @@ fn wiki_publish_through_the_proxy() {
         }
         tunnel::assert_unprinted(name, &[b, r], &[PROXY_PASS, TUN_TOK]);
     }
-}
-
-/// A port nothing listens on.
-fn dead_tcp_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
 }
 
 /// The rules on `K2_CONNECT_BASE`, checked as publish starts: no

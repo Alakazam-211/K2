@@ -279,10 +279,7 @@ fn an_https_daemon_through_the_proxy() {
         );
     }
     // A proxy nothing listens on: the refused connect, as for the daemon.
-    let dead = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = dead.local_addr().expect("addr").port();
-    drop(dead);
-    match proxied(port).open(&req) {
+    match proxied(crate::transport::dead_port()).open(&req) {
         Outcome::Raised(r) => {
             assert_eq!((r.class, r.kind), (Class::UrlError, Kind::Refused), "{r:?}");
         }
@@ -444,8 +441,7 @@ fn no_answer_is_python_s_exception() {
 
 #[test]
 fn a_refused_connect_is_url_error() {
-    // Nothing listens on port 1 (see tests/common/stub.rs, dead_port).
-    let r = match opener(1).open(&get("/a")) {
+    let r = match opener(crate::transport::dead_port()).open(&get("/a")) {
         Outcome::Raised(r) => r,
         other => panic!("not refused: {other:?}"),
     };

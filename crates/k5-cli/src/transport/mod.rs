@@ -211,6 +211,11 @@ pub mod tls;
 pub mod urllib;
 pub mod wire;
 
+#[cfg(test)]
+mod dead_port;
+#[cfg(test)]
+pub(crate) use dead_port::dead_port;
+
 pub use client::{
     Auth, Call, Channel, Client, Error, Healer, NoAnswer, OwnCurl, Passport, Response, SecretsDir,
 };

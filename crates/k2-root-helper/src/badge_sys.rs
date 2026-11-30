@@ -162,9 +162,12 @@ pub fn prog_load(ty: u32, attach: u32, btf_id: u32, insns: &[u8], name: &str, lo
     put32(&mut a, 4, (insns.len() / 8) as u32);
     put64(&mut a, 8, insns.as_ptr() as u64);
     put64(&mut a, 16, license.as_ptr() as u64);
-    put32(&mut a, 24, log_level);
-    put32(&mut a, 28, log.len() as u32);
-    put64(&mut a, 32, log.as_mut_ptr() as u64);
+    // A log buffer only with a log level (the kernel refuses one without).
+    if log_level > 0 {
+        put32(&mut a, 24, log_level);
+        put32(&mut a, 28, log.len() as u32);
+        put64(&mut a, 32, log.as_mut_ptr() as u64);
+    }
     name16(&mut a, 48, name);
     put32(&mut a, 68, attach);
     put32(&mut a, 108, btf_id);

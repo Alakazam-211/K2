@@ -19,8 +19,13 @@
  *   (4c) and the app quits. The arm ending with no ack, or any other ack:
  *   back to `confirm` with 6c's words.
  *
- * Linux deb, rpm and Arch installs show the package command instead of a
- * download (`packageCommand`).
+ * The three systems (the lead builder's ruling, 11-30):
+ * - macOS: arm, the app set, K5 opens, the status poll, ack → quit.
+ * - Windows: arm (Windows Hello); on 200 K5's installer runs, 4c, quit.
+ *   Nothing is served, so no app set and no poll.
+ * - Linux desktop: no confirm view and no arm (nothing is served): after
+ *   the download K5 runs, 4c, quit. deb, rpm and Arch installs show the
+ *   package command instead of a download (`packageCommand`).
  */
 import { create } from 'zustand'
 import { listen } from '@tauri-apps/api/event'
@@ -128,6 +133,17 @@ export function setQuitForTests(fn: () => Promise<void>): void {
   quitApp = fn
 }
 let sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+function thisOs(): DesktopOs {
+  return desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator)
+}
+
+/** Windows and Linux: run the checked K5, show "Opening K5", quit. */
+async function launchAndQuit(set: (s: Partial<K5BridgeState>) => void): Promise<void> {
+  await launchDownloadedK5()
+  set({ view: 'opening', waiting: false })
+  await quitApp()
+}
 export function setSleepForTests(fn: (ms: number) => Promise<void>): void {
   sleep = fn
 }
@@ -177,7 +193,10 @@ export const useK5BridgeStore = create<K5BridgeState>((set, get) => ({
     try {
       const ready = await downloadK5()
       if (attempt !== my) return
-      set({ ready, view: 'confirm', note: null, waiting: false })
+      set({ ready, note: null, waiting: false })
+      // Linux: nothing to confirm (nothing is served there).
+      if (thisOs() === 'linux') await launchAndQuit(set)
+      else set({ view: 'confirm' })
     } catch (e) {
       if (attempt !== my) return
       const fail = asK5Fail(e)
@@ -216,12 +235,20 @@ export const useK5BridgeStore = create<K5BridgeState>((set, get) => ({
       return
     }
     if (attempt !== my) return
+    if (thisOs() !== 'mac') {
+      // Windows: the person confirmed; nothing is served there.
+      try {
+        await launchAndQuit(set)
+      } catch {
+        if (attempt === my) set({ waiting: false, view: 'confirm', note: 'move-failed' })
+      }
+      return
+    }
     set({ waiting: false, view: 'move' })
     try {
       const counts = await sendAppSet(hosts)
       set({ moved: counts })
-      if (desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator) === 'mac') await openK5()
-      else await launchDownloadedK5()
+      await openK5()
       // Read the daemon's status until K5's helper acks or the arm ends.
       for (;;) {
         await sleep(STATUS_POLL_MS)
@@ -244,7 +271,7 @@ export const useK5BridgeStore = create<K5BridgeState>((set, get) => ({
   },
 
   loadPlatformFacts: async () => {
-    const os = desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator)
+    const os = thisOs()
     let touchId = false
     if (os === 'mac') {
       try {

@@ -179,6 +179,42 @@ describe('4b and 4c: the move', () => {
     }
   })
 
+  it('Windows: arm (Windows Hello), then K5’s installer runs, Opening K5 and quit; no app set, no poll', async () => {
+    Object.defineProperty(window.navigator, 'platform', { value: 'Win32', configurable: true })
+    await toConfirm()
+    vi.mocked(localDaemonCliPost).mockResolvedValue({ armed: false, confirmed: true })
+    await useK5BridgeStore.getState().confirm(HOSTS)
+    expect(localDaemonCliPost).toHaveBeenCalledWith('k5-handover/arm', { k5App: READY.k5App })
+    expect(cmds()).toContain('k5_download_launch')
+    expect(cmds()).not.toContain('k5_handover_send_app_set')
+    expect(cmds()).not.toContain('k5_bridge_open_k5')
+    expect(localDaemonCliGet).not.toHaveBeenCalled()
+    expect(useK5BridgeStore.getState().view).toBe('opening')
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('Windows: a failed or cancelled Windows Hello stays on the confirm view', async () => {
+    Object.defineProperty(window.navigator, 'platform', { value: 'Win32', configurable: true })
+    await toConfirm()
+    vi.mocked(localDaemonCliPost).mockRejectedValue(Object.assign(new Error('x'), { code: 'local-auth-cancelled' }))
+    await useK5BridgeStore.getState().confirm(HOSTS)
+    expect(useK5BridgeStore.getState().view).toBe('confirm')
+    expect(useK5BridgeStore.getState().note).toBe('not-confirmed')
+    expect(cmds()).not.toContain('k5_download_launch')
+    expect(quit).not.toHaveBeenCalled()
+  })
+
+  it('Linux desktop: no confirm view and no arm; after the download K5 runs, Opening K5 and quit', async () => {
+    Object.defineProperty(window.navigator, 'platform', { value: 'Linux x86_64', configurable: true })
+    useK5BridgeStore.getState().openSheet()
+    await useK5BridgeStore.getState().startDownload()
+    expect(localDaemonCliPost).not.toHaveBeenCalled()
+    expect(localDaemonCliGet).not.toHaveBeenCalled()
+    expect(cmds()).toEqual(['k5_download_start', 'k5_download_launch'])
+    expect(useK5BridgeStore.getState().view).toBe('opening')
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
   it('nothing closes the sheet once the move started', async () => {
     await toConfirm()
     useK5BridgeStore.setState({ view: 'move' })

@@ -158,11 +158,12 @@ mod tests {
     }
 
     /// A loopback URL nothing listens on: a connect there is refused.
-    fn closed() -> String {
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let url = format!("http://{}", l.local_addr().expect("addr"));
-        drop(l);
-        url
+    /// The port stays reserved while the returned guard lives, so keep it
+    /// until after the send (docs/testing.md rule 8).
+    fn closed() -> (crate::test_env::ClosedPort, String) {
+        let port = crate::test_env::ClosedPort::new();
+        let url = format!("http://127.0.0.1:{}", port.port());
+        (port, url)
     }
 
     fn get(url: &str) -> Result<(u16, String), reqwest::Error> {
@@ -235,7 +236,8 @@ mod tests {
     #[test]
     fn a_failed_connect_moves_on_to_the_next_host() {
         let (second, hits) = server("200 OK");
-        let list = InOrder::new(vec![closed(), second.clone()]);
+        let (_first_port, first) = closed();
+        let list = InOrder::new(vec![first, second.clone()]);
         let mut tried = Vec::new();
         let got = list.send(|ep| {
             tried.push(ep.to_string());
@@ -265,7 +267,9 @@ mod tests {
     /// The last host's failure is returned as it is.
     #[test]
     fn when_none_connects_the_last_failure_is_returned() {
-        let list = InOrder::new(vec![closed(), closed()]);
+        let (_first_port, first) = closed();
+        let (_second_port, second) = closed();
+        let list = InOrder::new(vec![first, second]);
         let mut n = 0;
         let e = list
             .send(|ep| {
@@ -281,7 +285,8 @@ mod tests {
     #[test]
     fn one_endpoint_is_one_send() {
         let mut n = 0;
-        let e = InOrder::new(vec![closed()])
+        let (_only_port, only) = closed();
+        let e = InOrder::new(vec![only])
             .send(|ep| {
                 n += 1;
                 get(ep)

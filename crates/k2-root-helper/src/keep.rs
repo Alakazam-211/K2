@@ -160,7 +160,7 @@ fn new_kek(ctx: &Ctx) -> HResult<Vec<u8>> {
     Ok(k)
 }
 
-/// Test seam: where `kek commit` stops as if the process ended there.
+// Test seam: where `kek commit` stops as if the process ended there.
 #[cfg(test)]
 thread_local! {
     pub(crate) static COMMIT_STOP: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };

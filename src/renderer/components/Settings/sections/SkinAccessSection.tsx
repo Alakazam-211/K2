@@ -335,17 +335,23 @@ export type SkinHydra = {
   hint: string | null
 }
 
-const HYDRA_LINUX_BANNER =
-  'THIS FEATURE ONLY WORKS ON LINUX DEPLOYMENTS, THIS PAGE IS JUST HERE FOR EXAMPLE PURPOSES.'
-
+/** Before `skin/hydra` answers, or when it can't be read: off and not
+ *  supported (so the switch stays disabled), with no claim about the
+ *  server. GH#84: this default used to carry "only works on Linux
+ *  deployments", which showed on a Linux server until the read came back
+ *  and whenever it failed. The page says "Linux only" only from a read
+ *  that answered `supported: false` ([`HydraRead`]). */
 export const DEFAULT_HYDRA: SkinHydra = {
   supported: false,
   enabled: false,
   running: false,
-  publicUrl: 'http://127.0.0.1:4444/',
-  adminUrl: 'http://127.0.0.1:4445/',
-  hint: HYDRA_LINUX_BANNER,
+  publicUrl: null,
+  adminUrl: null,
+  hint: null,
 }
+
+/** Where the page's `skin/hydra` read stands. */
+export type HydraRead = 'loading' | 'ok' | 'failed'
 
 const CONNECT_URL_STUB = `https://skin.${boxHost('<sub>')}`
 const DIRECT_LISTEN_STUB = 'Caddy :443 (or LAN port) → 127.0.0.1:daemon'
@@ -742,6 +748,7 @@ export function SkinAccessSection(): React.JSX.Element {
   const [mintedSecret, setMintedSecret] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [hydra, setHydra] = useState<SkinHydra>(DEFAULT_HYDRA)
+  const [hydraRead, setHydraRead] = useState<HydraRead>('loading')
   const [hydraBusy, setHydraBusy] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(false)
   const [editKeyId, setEditKeyId] = useState<string | null>(null)
@@ -817,9 +824,11 @@ export function SkinAccessSection(): React.JSX.Element {
     try {
       const h = await daemonCliGet<unknown>(primaryScope(), 'skin/hydra')
       setHydra(parseHydra(h))
+      setHydraRead('ok')
     } catch (e) {
       failures.push(`sign-in for other sites: ${errText(e)}`)
       setHydra(DEFAULT_HYDRA)
+      setHydraRead('failed')
     }
     if (failures.length) {
       setError({
@@ -1815,12 +1824,18 @@ export function SkinAccessSection(): React.JSX.Element {
                     settingId="skin-access.hydra"
                     hint="Let other sites sign people in with this server. Turning on Apps doesn’t turn this on."
                   >
-                    {!hydra.supported ? (
+                    {/* GH#84: "Linux only" only when this server answered that it can't run it. */}
+                    {hydraRead === 'ok' && !hydra.supported ? (
                       <div className="px-4 py-3">
                         <LinuxOnlyNote testId="apps-hydra-linux">
-                          This runs on Linux servers. On this Mac it can&rsquo;t be turned on.
+                          This runs on Linux servers. This server can&rsquo;t turn it on.
                         </LinuxOnlyNote>
                       </div>
+                    ) : null}
+                    {hydraRead === 'failed' ? (
+                      <p className={`px-4 py-3 ${SETTING_SERVER_REASON}`} data-testid="apps-hydra-unread">
+                        Couldn&rsquo;t read whether this server can run it. Try again in a moment.
+                      </p>
                     ) : null}
                     <SettingSwitchRow
                       control={

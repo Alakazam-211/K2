@@ -510,13 +510,51 @@ describe('SkinAccessSection', () => {
     render(<SkinAccessSection />)
     await openHost()
     expect(h.daemonCliGet.mock.calls.map((c) => c[0])).toContain('skin/hydra')
-    expect(screen.getByTestId('apps-hydra-linux').textContent).toBe('This runs on Linux servers. On this Mac it can’t be turned on.')
+    expect(screen.getByTestId('apps-hydra-linux').textContent).toBe('This runs on Linux servers. This server can’t turn it on.')
     expect(screen.queryByText(/THIS FEATURE ONLY WORKS/)).toBeNull()
     const sw = screen.getByRole('switch', { name: 'Turn on Hydra OIDC issuer' })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     expect((sw as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(sw)
     expect(h.daemonCliPost.mock.calls.map((c) => String(c[0])).join(' ')).not.toMatch(/hydra/i)
+  })
+
+  // GH#84: on a Linux server the page never says "Linux only": not while
+  // skin/hydra is still loading, not after it answers supported, and a
+  // failed read says it couldn't read, never "Linux only".
+  it('GH#84: the Linux-only note follows the connected server’s answer, never the default', async () => {
+    let answerHydra: (v: unknown) => void = () => {}
+    const base = h.daemonCliGet.getMockImplementation()!
+    h.daemonCliGet.mockImplementation(async (route: string) => {
+      if (route === 'skin/hydra') return new Promise((resolve) => (answerHydra = resolve))
+      return base(route)
+    })
+    render(<SkinAccessSection />)
+    await waitFor(() => {
+      expect(h.daemonCliGet.mock.calls.map((c) => c[0])).toContain('skin/hydra')
+    })
+    expect(screen.queryByTestId('apps-hydra-linux')).toBeNull()
+    expect(screen.queryByText(/only works on linux/i)).toBeNull()
+    answerHydra(HYDRA_SUPPORTED)
+    await openHost()
+    expect(screen.queryByTestId('apps-hydra-linux')).toBeNull()
+    expect(screen.queryByTestId('apps-hydra-unread')).toBeNull()
+    expect(screen.queryByText(/only works on linux/i)).toBeNull()
+    expect((screen.getByRole('switch', { name: 'Turn on Hydra OIDC issuer' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('GH#84: a failed skin/hydra read says it couldn’t read, never “Linux only”', async () => {
+    const base = h.daemonCliGet.getMockImplementation()!
+    h.daemonCliGet.mockImplementation(async (route: string) => {
+      if (route === 'skin/hydra') throw new Error('hydra read failed')
+      return base(route)
+    })
+    render(<SkinAccessSection />)
+    await openHost()
+    expect(screen.getByTestId('apps-hydra-unread').textContent).toBe('Couldn’t read whether this server can run it. Try again in a moment.')
+    expect(screen.queryByTestId('apps-hydra-linux')).toBeNull()
+    expect(screen.queryByText(/only works on linux/i)).toBeNull()
+    expect((screen.getByRole('switch', { name: 'Turn on Hydra OIDC issuer' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('supported Hydra toggle POSTs {enabled, apply:true} when owner', async () => {

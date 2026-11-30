@@ -9,7 +9,7 @@ import { Callout } from '@/components/ui'
 /** "<what> runs on Linux servers. …" `what` is the feature in sentence
  *  case, as a person would name it: "Email hosting", "Chat and voice".
  *  `children` replaces the sentence where the page shows no sample data
- *  (Apps: "This runs on Linux servers. On this Mac it can't be turned on."). */
+ *  (Apps: "This runs on Linux servers. This server can't turn it on."). */
 export function LinuxOnlyNote({
   what,
   children,

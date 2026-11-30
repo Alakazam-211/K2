@@ -237,7 +237,7 @@ async fn root_rows_the_socket_admits_root_and_refuses_the_daemon_unit() {
     assert_eq!(unsafe { libc::geteuid() }, 0, "a root row: run it as root on the box runner");
     let own = std::fs::read_to_string("/proc/self/cgroup").expect("own cgroup");
     let own = own.lines().find_map(|l| l.strip_prefix("0::")).expect("cgroup v2").trim().to_string();
-    const UNIT: &str = "/k2-owner-reset-rowtest.service";
+    const UNIT: &str = "/pwreset-rowtest.service";
     assert_eq!(k2_root_proto::owner_reset::cgroup_outside_agents(&own, Some(UNIT)), Ok(()), "the runner itself must run outside the agents ({own})");
     let base = format!("/sys/fs/cgroup{UNIT}");
     let leaf = format!("{base}/agents");

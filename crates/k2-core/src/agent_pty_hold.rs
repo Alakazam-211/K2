@@ -840,6 +840,16 @@ mod tests {
         }
     }
 
+    /// [`status`] for this module's test key only: (held, given up). The
+    /// hold table is the process's, so another test of the crate (outside
+    /// this module's lock) may hold a terminal of its own meanwhile.
+    fn held_of_key() -> (usize, usize) {
+        let g = lock(&HELD);
+        let mine: Vec<&Held> = g.iter().filter(|h| h.key == key()).collect();
+        let stuck = mine.iter().filter(|h| h.gave_up).count();
+        (mine.len() - stuck, stuck)
+    }
+
     fn until(within: Duration, mut f: impl FnMut() -> bool) -> bool {
         let t = Instant::now();
         while !f() {
@@ -895,11 +905,11 @@ mod tests {
         assert!(until(Duration::from_secs(10), || ASKED.load(Ordering::SeqCst) >= 2), "asked again after a not-empty");
         std::thread::sleep(Duration::from_millis(200));
         assert!(order.lock().unwrap().is_empty(), "not empty, then a failed ask: still held, not acknowledged");
-        assert_eq!(status(), (1, 0));
+        assert_eq!(held_of_key(), (1, 0), "this test's hold: held, not given up (all holds now: {:?})", status());
         ANSWER.store(1, Ordering::SeqCst);
         assert!(until(Duration::from_secs(15), || order.lock().unwrap().len() == 2), "released once empty");
         assert_eq!(*order.lock().unwrap(), ["release_pty", "ack_exit"]);
-        assert_eq!(status(), (0, 0));
+        assert_eq!(held_of_key(), (0, 0), "this test's hold is gone (all holds now: {:?})", status());
         assert_eq!(ptyd_hold_of("sid-held"), None);
     }
 

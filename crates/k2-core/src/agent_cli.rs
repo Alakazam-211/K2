@@ -273,8 +273,10 @@ pub fn rename_command<'a>(text: &'a str, from: &str, to: &str) -> Cow<'a, str> {
     Cow::Owned(out)
 }
 
-/// Words after which the next word is a value (a name), never the command.
-const VALUE_AFTER: &[&str] = &["workspace", "agent", "user", "node", "server", "handle"];
+/// Words after which the next word is a value (a name), never the command:
+/// `--workspace k2`'s noun, and prose that names one (`a workspace named
+/// k2 is …`, `an agent called k2 has …`).
+const VALUE_AFTER: &[&str] = &["workspace", "agent", "user", "node", "server", "handle", "named", "called"];
 
 fn is_command_at(text: &str, i: usize, len: usize) -> bool {
     let joined = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '-' | '~' | '$' | ':' | '@' | '\\' | '=');
@@ -373,6 +375,12 @@ mod tests {
                 format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {NEXT} compute grant k2n12-vin --workspace {n} --userns"),
             ),
             (format!("- {n} msg <ws>"), format!("- {NEXT} msg <ws>")),
+            // A named value kept, the command after it renamed.
+            (
+                format!("--userns: workspace {n} isn't granted user namespaces on 'k2n12-vin'. The node's owner or an Admin grants it: {n} compute grant k2n12-vin --workspace {n} --userns"),
+                format!("--userns: workspace {n} isn't granted user namespaces on 'k2n12-vin'. The node's owner or an Admin grants it: {NEXT} compute grant k2n12-vin --workspace {n} --userns"),
+            ),
+            (format!("a workspace named {n}: run {n} compute grant"), format!("a workspace named {n}: run {NEXT} compute grant")),
         ];
         for (from, want) in renamed {
             assert_eq!(rename_command(&from, n, NEXT), want, "{from}");
@@ -410,6 +418,11 @@ mod tests {
             format!("workspace {n} is not on this node"),
             format!("the node `{n}` has no slot"),
             format!("user {n} needs a role"),
+            // Prose that names the value (Steward 11-29: "a workspace named
+            // k2" was still renamed after the flag rule).
+            format!("a workspace named {n} is not on this node"),
+            format!("an agent called {n} has no slot"),
+            format!("the workspace named `{n}` keeps its grant"),
         ];
         for text in kept {
             assert!(matches!(rename_command(&text, n, NEXT), Cow::Borrowed(_)), "{text}");

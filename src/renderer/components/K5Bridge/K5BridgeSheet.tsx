@@ -33,14 +33,14 @@ function StepGlyph({ state }: { state: StepState }): React.JSX.Element {
   if (state === 'running') return <Spinner className="h-3.5 w-3.5" />
   if (state === 'done')
     return (
-      <svg width="14" height="14" viewBox="0 0 16 16" className="text-[var(--color-status-ok)]" aria-hidden="true">
-        <path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 8.5l3 3 7-7" fill="none" stroke="var(--color-status-ok)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     )
   if (state === 'warn')
     return (
-      <svg width="14" height="14" viewBox="0 0 16 16" className="text-[var(--color-status-warn)]" aria-hidden="true">
-        <path d="M8 1.5 15 14H1z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5 15 14H1z" fill="none" stroke="var(--color-status-warn)" strokeWidth="1.4" strokeLinejoin="round" />
       </svg>
     )
   return (

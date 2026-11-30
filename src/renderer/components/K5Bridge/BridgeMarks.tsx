@@ -15,9 +15,9 @@ export function BridgeMarks({ size, between = 'arrow' }: { size: 28 | 64; betwee
     <div className="flex items-center gap-3" data-testid="k5-bridge-marks" aria-hidden="true">
       <img src={APP_LOGO} alt="" width={size} height={size} draggable={false} style={{ borderRadius: radius }} />
       {between === 'warn' ? (
-        <svg width={glyph} height={glyph} viewBox="0 0 16 16" className="text-[var(--color-status-warn)]" data-testid="k5-bridge-warn">
-          <path d="M8 1.5 15 14H1z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-          <path d="M8 6v3.5M8 11.5v.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        <svg width={glyph} height={glyph} viewBox="0 0 16 16" data-testid="k5-bridge-warn">
+          <path d="M8 1.5 15 14H1z" fill="none" stroke="var(--color-status-warn)" strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M8 6v3.5M8 11.5v.5" stroke="var(--color-status-warn)" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
       ) : (
         <svg width={glyph} height={glyph} viewBox="0 0 16 16" className="text-[var(--color-text-muted)]" data-testid="k5-bridge-arrow">

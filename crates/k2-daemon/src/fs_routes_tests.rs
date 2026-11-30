@@ -763,7 +763,7 @@ impl ConfigRoom {
 /// A room with `.k2/agent/ROLE.md`, `.k2/inbox/`, `.k2/heartbeats/`,
 /// `notes/a.md`, and `cfg -> .k2` / `agentdir -> .k2/agent` symlinks.
 fn config_room(tag: &str) -> ConfigRoom {
-    let dir = std::env::temp_dir().join(format!("k2-cfg-{tag}-{}", uuid::Uuid::new_v4()));
+    let dir = k2_core::test_env::stable_temp_dir().join(format!("k2-cfg-{tag}-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(dir.join(".k2/agent")).expect("agent dir");
     std::fs::create_dir_all(dir.join(".k2/inbox")).expect("inbox dir");
     std::fs::create_dir_all(dir.join(".k2/heartbeats/digest")).expect("hb dir");
@@ -1563,16 +1563,19 @@ fn upload_into_a_new_folder_past_a_link_out_of_the_room_is_refused() {
 
 /// Every guest copy and move writes one audit line: the room, the
 /// sources and destination as sent, and the entry count (or the error).
+/// The audit file lives under `$HOME`, so the test holds its own home
+/// from the first line to the last read: writes and reads see one file.
 #[test]
 fn guest_copy_and_move_write_an_audit_line() {
+    let _home = crate::test_support::TempHome::new();
     let room = config_room("audit");
     let pass = writer(&room, false);
     k2_core::test_env::symlink(room.dir.join("notes/a.md"), room.dir.join("notes/near-link.md")).expect("link");
     std::fs::create_dir_all(room.dir.join("backup")).expect("backup");
     let lines = |event: &str| -> Vec<String> {
         let room_tag = format!("room={} ", room.id);
-        k2_core::auth_audit::tail(1000)
-            .expect("audit tail")
+        k2_core::auth_audit::read_all()
+            .expect("audit read")
             .into_iter()
             .filter(|e| e["event"] == event && e["outcome"].as_str().expect("outcome").starts_with(&room_tag))
             .map(|e| {

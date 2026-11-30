@@ -1181,7 +1181,7 @@ mod tests {
 
     #[test]
     fn hold_key_needs_the_device_mode_and_a_fenced_scope() {
-        let plan = crate::agent_scope::ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false };
+        let plan = crate::agent_scope::ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false, badge: false };
         let iso = crate::agent_cgroup::SessionIsolation {
             ws: "ws-1".into(),
             identity: true,

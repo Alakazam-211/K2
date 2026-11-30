@@ -195,6 +195,11 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
     if words.iter().any(|w| matches!(*w, "-h" | "--help")) {
         return None;
     }
+    // `agent isolation kernel …` (the kernel checks, experimental) is the
+    // shell's (`cmd_agent_isolation_kernel`).
+    if verb == "isolation" && rest.first() == Some(&"kernel") {
+        return None;
+    }
     // `agent template` alone only prints its page: the shell skips the
     // gate for it.
     if matches!(verb, "template" | "templates") && rest.first().is_none_or(|w| w.is_empty()) {

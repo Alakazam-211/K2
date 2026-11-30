@@ -80,13 +80,17 @@ pub struct ScopePlan {
     /// terminal device program on its scope (protocol 22, `devices`).
     /// Never for jobs, services or the shared mode.
     pub devices: bool,
+    /// The kernel checks (protocol 23, `badge`, after `devices` only): root
+    /// enrols the scope where the checks are loaded. Never refuses the
+    /// scope ([`crate::agent_kernel_checks`]).
+    pub badge: bool,
 }
 
 impl ScopePlan {
     pub fn new(fenced: bool) -> Result<Self, String> {
         let mut b = [0u8; 8];
         getrandom::getrandom(&mut b).map_err(|e| format!("no random scope id: {e}"))?;
-        Ok(ScopePlan { id: b.iter().map(|x| format!("{x:02x}")).collect(), fenced, mem_mb: None, cpu_pct: None, devices: false })
+        Ok(ScopePlan { id: b.iter().map(|x| format!("{x:02x}")).collect(), fenced, mem_mb: None, cpu_pct: None, devices: false, badge: false })
     }
     pub fn kind(&self) -> Kind {
         if self.fenced {
@@ -127,6 +131,9 @@ impl ScopePlan {
         }
         if self.devices && self.fenced {
             v.push("devices".into());
+            if self.badge {
+                v.push("badge".into());
+            }
         }
         v
     }
@@ -387,6 +394,10 @@ fn place_with(call: Option<Shared>, ws: &str, plan: &ScopePlan, pid: u32, start:
     if let (Some(major), Some(n)) = (own("major"), own("minor")) {
         crate::agent_pty_hold::note_own_pty(&crate::agent_pty_hold::HoldKey { ws: ws.to_string(), id: plan.id.clone() }, major, n);
     }
+    // Protocol 23: what the kernel checks' enrolment answered (status counts).
+    if plan.badge {
+        crate::agent_kernel_checks::note_placement(ws, &plan.id, &v);
+    }
     match v["cgroup"].as_str() {
         Some(cg) if cg == want => Ok(want),
         other => Err(format!("agents scope: the helper answered {other:?}, not {want}")),
@@ -400,6 +411,7 @@ pub fn stop(ws: &str, id: &str) -> Result<(), String> {
     if scope_name(ws, id).is_none() {
         return Err(format!("{ws:?}/{id:?} doesn't name an agent scope"));
     }
+    crate::agent_kernel_checks::forget(ws, id);
     (*call)(&["agents".into(), "stop".into(), ws.into(), id.into()]).map(|_| ())
 }
 
@@ -421,7 +433,11 @@ pub fn empty_served() -> bool {
 /// is empty). The daemon frees a fenced session's terminal only on
 /// `Ok(true)`.
 pub fn empty(ws: &str, id: &str) -> Result<bool, String> {
-    empty_with(CALLER.stopper(), empty_served(), ws, id)
+    let r = empty_with(CALLER.stopper(), empty_served(), ws, id);
+    if r == Ok(true) {
+        crate::agent_kernel_checks::forget(ws, id);
+    }
+    r
 }
 
 fn empty_with(call: Option<Shared>, served: bool, ws: &str, id: &str) -> Result<bool, String> {
@@ -474,11 +490,20 @@ mod tests {
         let ws = rp::AgentWs::parse(WS).unwrap();
         let id = rp::ScopeId::parse("0123456789abcdef").unwrap();
         assert_eq!(scope_name(WS, "0123456789abcdef"), Some(rp::scope_name(&ws, &id)));
-        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: Some(512), cpu_pct: Some(150), devices: false };
+        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: Some(512), cpu_pct: Some(150), devices: false, badge: false };
         assert_eq!(p.cgroup(WS), Some(rp::scope_cgroup(rp::Kind::Fenced, &ws, &id)));
         let argv = p.argv(WS, 4242, 99);
         let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
         assert!(rp::ScopeVerb::parse(&tail).is_some(), "the helper parses the daemon's argv: {argv:?}");
+        // The kernel checks' flag rides after `devices` only, and the helper
+        // reads it as asked (protocol 23).
+        let b = ScopePlan { devices: true, badge: true, mem_mb: None, cpu_pct: None, ..p.clone() };
+        let argv = b.argv(WS, 4242, 99);
+        assert!(argv.ends_with(&["devices".to_string(), "badge".to_string()]), "{argv:?}");
+        let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        assert!(matches!(rp::ScopeVerb::parse(&tail), Some(rp::ScopeVerb::Scope { devices: true, badge: true, .. })), "{argv:?}");
+        let no_devices = ScopePlan { devices: false, badge: true, ..b.clone() };
+        assert!(!no_devices.argv(WS, 1, 1).iter().any(|a| a == "badge"), "no badge without devices");
         for name in [format!("k2-agent-{WS}:0123456789abcdef.scope"), "k2-agent-a:b.scope".into(), format!("k2-agent-{WS}-0123456789abcdef.scope")] {
             assert_eq!(parse_scope_name(&name).is_some(), rp::parse_scope_name(&name).is_some(), "{name}");
         }
@@ -600,7 +625,7 @@ mod tests {
 
     #[test]
     fn a_plan_names_its_scope_and_slice() {
-        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false };
+        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false, badge: false };
         assert_eq!(p.unit(WS).as_deref(), Some(format!("k2-agent-{WS}:0123456789abcdef.scope").as_str()));
         assert_eq!(p.cgroup(WS).as_deref(), Some(format!("/k2agents.slice/k2agents-fenced.slice/k2-agent-{WS}:0123456789abcdef.scope").as_str()));
         assert_eq!(p.argv(WS, 4242, 99), ["agents", "scope", WS, "0123456789abcdef", "4242", "99", "fenced"]);

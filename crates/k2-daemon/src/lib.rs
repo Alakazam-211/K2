@@ -345,6 +345,7 @@ pub mod cell_server;
 pub mod agent_isolation;
 // Agent Isolation M2 B4: the owner's switch for root-owned agent scopes
 // (`k2 agent isolation layout on|off|status`).
+pub mod agent_isolation_kernel;
 pub mod agent_isolation_layout;
 // SOC 2 report card B-7: POST /cli/agent-principal/set.
 pub mod agent_principal;

@@ -1850,6 +1850,11 @@ async fn async_main() {
     // Fenced terminals' scopes left from before this start (a crash freed
     // their terminals): emptied before the first new spawn.
     crate::agent_isolation::sweep_terminal_scopes_at_boot();
+    // The kernel checks (experimental): the root helper follows the owner's
+    // setting before the first fenced placement, and the running sessions'
+    // hook sockets are listed again; then the 60 s check.
+    crate::agent_isolation_kernel::boot();
+    crate::agent_isolation_kernel::spawn_tick();
     boot_clock.phase("garden access, permission default, ptyd adopt");
 
     // Mobile dev: register the device lanes before `ready`, so the first

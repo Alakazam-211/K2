@@ -24,6 +24,10 @@ pub(super) const ROWS: &[Route] = &[
     // Agent Isolation M2 B4 (`agent_isolation_layout`): status is an Admin
     // read; on and off are the owner's (the handler refuses an Admin, and
     // `on` takes this computer's owner check).
+    // The kernel checks (experimental, `agent_isolation_kernel`): status is
+    // an Admin read; on and off are the owner's, each with this computer's
+    // owner check (the handler refuses an Admin both ways).
+    both("/cli/agent-isolation/kernel", Admin),
     both("/cli/agent-isolation/layout", Admin),
     // SOC 2 report card B-7 (`agent_principal`): the person an agent acts
     // for. The owner token (with this computer's own user check) or an

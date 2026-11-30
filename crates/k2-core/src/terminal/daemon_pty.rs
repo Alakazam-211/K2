@@ -1150,8 +1150,13 @@ impl DaemonPtySession {
         // The device mode: root puts the terminal device program on this
         // session's scope only when asked (`devices`, SHOULD 7).
         if pty_hold.is_some() {
+            // Protocol 23: the kernel checks are added only where the device
+            // rule and the enforcing Unix-socket block both apply; they
+            // change neither (`agent_kernel_checks::wants_badge`).
+            let badge = child_env.get(crate::agent_fence::ENV_SPEC).is_some_and(|s| crate::agent_kernel_checks::wants_badge_now(s));
             if let Some(p) = cfg.isolation.as_mut().and_then(|i| i.scope.as_mut()) {
                 p.devices = true;
+                p.badge = badge;
             }
         }
         // Capture spawn-failure diagnostics before `req` takes ownership

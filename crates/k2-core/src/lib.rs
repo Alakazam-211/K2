@@ -49,6 +49,7 @@ pub mod active;
 pub mod agents_leaf;
 // Agent Isolation M1: per-agent cgroups (identity) and the folder fence.
 pub mod agent_cgroup;
+pub mod agent_kernel_checks;
 pub mod agent_scope;
 pub mod agent_fence;
 // Agent Isolation M2: the Unix-socket block for fenced sessions.

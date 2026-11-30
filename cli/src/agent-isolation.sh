@@ -30,6 +30,11 @@ cmd_agent_isolation() {
         cmd_agent_isolation_layout "$@"
         return
     fi
+    if [ "${1:-}" = "kernel" ]; then
+        shift
+        cmd_agent_isolation_kernel "$@"
+        return
+    fi
     local ws="" mode="" json_out=0
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -164,6 +169,64 @@ else:
     print("Agent scopes are off: %s." % v.get("appliesTo"))
     if v.get("message"):
         print("  %s." % v["message"].rstrip("."))'
+}
+
+# k2 agent isolation kernel on|off|status [--json]: the kernel checks
+# (experimental; off by default; not available on every server). on and off
+# are the owner's, each with this computer's owner check: on a Mac or
+# Windows PC the daemon asks at once; otherwise it answers
+# vault_presence_required with the check to get, which is asked here (a
+# terminal outside K2) and the mode is sent again with its token. status is
+# the owner's or an admin's.
+cmd_agent_isolation_kernel() {
+    local mode="" json_out=0 raw sid tok
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) cmd_help_agent_isolation; return 0 ;;
+            --json) json_out=1; shift ;;
+            -*) echo "Unknown flag: $1" >&2; cmd_help_agent_isolation >&2; exit 2 ;;
+            *) if [ -z "$mode" ]; then mode="$1"; else cmd_help_agent_isolation >&2; exit 2; fi; shift ;;
+        esac
+    done
+    case "$mode" in
+        on|off|status) ;;
+        '') cmd_help_agent_isolation >&2; exit 2 ;;
+        *) echo "Error: the kernel checks are on, off or status (got '$mode')" >&2; exit 2 ;;
+    esac
+    raw="$(_compute_send POST /cli/agent-isolation/kernel "$(_compute_json K2_CJ_mode="$mode")")"
+    _compute_split "$raw"
+    if [ "$mode" != status ] && [ "$_CP_STATUS" != "200" ]; then
+        sid="$(printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+e = d.get("error") if isinstance(d, dict) else None
+c = d.get("confirm") if isinstance(d, dict) else None
+ok = isinstance(e, dict) and e.get("code") == "vault_presence_required" and isinstance(c, dict) and c.get("action") == "kernel-checks"
+print((c.get("secretId") or "") if ok else "")')"
+        if [ -n "$sid" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
+            tok="$(_vault_confirm_token kernel-checks "$sid" "")" || exit 3
+            raw="$(_compute_send POST /cli/agent-isolation/kernel "$(_compute_json K2_CJ_mode="$mode" K2_CJ_confirmToken="$tok")")"
+            tok=""
+            _compute_split "$raw"
+        fi
+    fi
+    [ "$_CP_STATUS" = "200" ] || _compute_fail "$_CP_STATUS" "$_CP_BODY"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | K2_AIK_MODE="$mode" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+r = v.get("row") if isinstance(v.get("row"), dict) else {}
+print(r.get("message") or "Kernel checks (experimental): no answer.")
+lines = r.get("lines") or []
+for l in lines:
+    print("  %s" % l)
+if os.environ["K2_AIK_MODE"] == "on" and v.get("cost") and v["cost"] not in lines:
+    print("  %s" % v["cost"])
+if v.get("helperError"):
+    print("  %s" % v["helperError"])'
 }
 
 # k2 agent whois <pid> [--json]

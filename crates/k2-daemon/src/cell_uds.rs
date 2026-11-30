@@ -76,19 +76,63 @@ mod unix_impl {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
 
         let path = cell_socket_path(session_id);
-        // A stale socket file from a prior daemon would make bind() fail
+        // A leftover socket file from a prior daemon would make bind() fail
         // with EADDRINUSE; remove it (best-effort — a missing file is fine).
         if path.exists() {
             let _ = std::fs::remove_file(&path);
         }
 
-        let listener = std::os::unix::net::UnixListener::bind(&path)?;
+        // socket(), bind(), then the kernel checks' listing of the new
+        // inode, then listen(): no connect reaches a listener the checks
+        // haven't listed (before listen() a connect is refused anyway).
+        let fd = bound_socket(&path)?;
         // 0600 on the socket — only the daemon uid may connect. A microVM-
         // backed cell additionally chowns this inode to the dedicated `k2cell`
         // uid AFTER bind (see [`set_cell_socket_owner`]); a bare-PTY cell never
         // does, so it stays daemon-only — byte-identical to pre-B2.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-        Ok(listener)
+        crate::agent_isolation_kernel::allow_session_hook(&session_id.to_string());
+        listen_on(fd)
+    }
+
+    /// A Unix stream socket bound at `path`, not listening yet.
+    fn bound_socket(path: &std::path::Path) -> std::io::Result<std::os::fd::OwnedFd> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        // SAFETY: plain socket(2).
+        let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+        if raw < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: a fresh descriptor, owned from here.
+        let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+        // SAFETY: an all-zero sockaddr_un is valid.
+        let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        let b = path.as_os_str().as_bytes();
+        if b.len() >= addr.sun_path.len() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the cell socket path is too long"));
+        }
+        for (i, c) in b.iter().enumerate() {
+            addr.sun_path[i] = *c as libc::c_char;
+        }
+        let len = (std::mem::size_of::<libc::sa_family_t>() + b.len() + 1) as libc::socklen_t;
+        use std::os::fd::AsRawFd;
+        // SAFETY: a valid descriptor, address and length.
+        if unsafe { libc::bind(fd.as_raw_fd(), &addr as *const libc::sockaddr_un as *const libc::sockaddr, len) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(fd)
+    }
+
+    /// `listen()` on a bound socket, as a std listener.
+    fn listen_on(fd: std::os::fd::OwnedFd) -> std::io::Result<std::os::unix::net::UnixListener> {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a bound socket we own.
+        if unsafe { libc::listen(fd.as_raw_fd(), libc::SOMAXCONN) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(std::os::unix::net::UnixListener::from(fd))
     }
 
     /// [`bind_cell_socket`] for a spawned session. A k2-ptyd session's
@@ -111,7 +155,12 @@ mod unix_impl {
                 let name = k2_core::terminal::ptyd::cell_listener_name(&sid);
                 let held = owner.hold_unix_listener(&name, &cell_socket_path(&session.session_id), 0o600);
                 return match held {
-                    Ok(listener) => Ok(listener),
+                    Ok(listener) => {
+                        // ptyd bound and listens: list the inode for the
+                        // kernel checks before the session uses it.
+                        crate::agent_isolation_kernel::allow_session_hook(&sid);
+                        Ok(listener)
+                    }
                     Err(e) => bind_after_failed_hold(&session.session_id, &e, || {
                         owner.request(k2_ptyd::proto::Request::ReleaseFd { name: name.clone() })
                     }),

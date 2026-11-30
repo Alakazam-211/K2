@@ -305,6 +305,9 @@ pub fn for_job(run_sid: &str, ws: &str, root: &Path, env: &mut std::collections:
         let _ = std::fs::remove_file(&sock);
         let listener = std::os::unix::net::UnixListener::bind(&sock).map_err(|e| format!("the job's session socket: {e}"))?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("the job's session socket: {e}"))?;
+        // The kernel checks: the run's new socket is listed for its agent
+        // before the run starts (no-op while they aren't in use).
+        crate::agent_isolation_kernel::allow_hook_for(ws, run_sid);
         let rt = crate::rt::handle().ok_or("no runtime for the job's session socket")?;
         let _g = rt.enter();
         crate::cell_server::serve_cell_at(run_sid.to_string(), sock.clone(), listener, None);

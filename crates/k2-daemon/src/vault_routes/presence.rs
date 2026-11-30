@@ -85,11 +85,17 @@ pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desk
 /// [`ISOLATION_LAYOUT_BINDING`]. The owner token or an owner login.
 pub const ISOLATION_LAYOUT: &str = "isolation-layout";
 pub const ISOLATION_LAYOUT_BINDING: &str = "layout:on";
+/// Agent Isolation kernel checks (experimental): turning them on or off
+/// (`k2 agent isolation kernel on|off`); `secretId` =
+/// [`KERNEL_CHECKS_BINDING`]. The owner token or an owner login. Its own
+/// action and binding: a layout token never works for it.
+pub const KERNEL_CHECKS: &str = "kernel-checks";
+pub const KERNEL_CHECKS_BINDING: &str = "kernel-checks:change";
 
 /// The vault's own steps (taken on the vault routes).
 #[cfg_attr(not(test), allow(dead_code))]
 pub const VAULT_STEPS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD];
-pub const ACTIONS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD, OWNER_LOGIN, ISOLATION_LAYOUT];
+pub const ACTIONS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD, OWNER_LOGIN, ISOLATION_LAYOUT, KERNEL_CHECKS];
 
 pub const LOCAL_AUTH: &str = "local-auth";
 pub const WINDOWS_HELLO: &str = "windows-hello";
@@ -130,6 +136,7 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
             None => format!("add a {PN} vault backup key"),
         },
         ISOLATION_LAYOUT => "turn on a root-owned scope for every agent session on this server".into(),
+        KERNEL_CHECKS => "turn the experimental kernel checks for agent sessions on or off on this server".into(),
         _ => {
             if let Some(u) = s.strip_prefix("role:") {
                 format!("make login {u} an owner of this server")
@@ -224,6 +231,7 @@ fn step(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => "a box-move export of the vault before a recovery key is confirmed",
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
+        KERNEL_CHECKS => "turning the kernel checks for agent sessions on or off",
         _ => "this change with the owner token (making a login an owner or an admin, turning one back on, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing, keeping or removing a phone, or turning on Remote desktop)",
     }
 }
@@ -236,6 +244,7 @@ fn command(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => concat!(cli_name!(), " migrate export-secrets"),
         BACKUP_KEY_ADD => concat!(cli_name!(), " vault backup key <age1…>"),
         ISOLATION_LAYOUT => concat!(k2_core::cli_name!(), " agent isolation layout on"),
+        KERNEL_CHECKS => concat!(k2_core::cli_name!(), " agent isolation kernel on|off"),
         _ => concat!("the ", cli_name!(), " users or ", cli_name!(), " desktop command, the agent principal or compliance settings change (or the ", k2_core::product_name!(), " app's Settings)"),
     }
 }
@@ -316,7 +325,7 @@ pub fn methods(c: &VaultCaller, action: &str) -> Vec<&'static str> {
             // A Linux server with no owner login: a terminal outside K2
             // for its first owner login, and for turning on agent scopes
             // (a tightening; without it such a server could never).
-            None if action == OWNER_LOGIN || action == ISOLATION_LAYOUT => vec![TERMINAL],
+            None if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS => vec![TERMINAL],
             None => vec![],
         },
         _ => vec![],
@@ -409,6 +418,8 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         },
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
+        KERNEL_CHECKS if sid == KERNEL_CHECKS_BINDING => Ok(Some(KERNEL_CHECKS_BINDING.to_string())),
+        KERNEL_CHECKS => Err(bad("secretId is kernel-checks:change")),
         _ => {
             const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, reset-link:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, grant:<username>, link:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
@@ -466,7 +477,7 @@ pub fn compliance_setting_pairs(raw: &str) -> Result<String, &'static str> {
 /// request's peer.
 pub(super) fn bound_stamp(c: &VaultCaller, action: &str) -> String {
     let stamp = c.actor.stamp();
-    if action == OWNER_LOGIN || action == ISOLATION_LAYOUT {
+    if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS {
         // Minted on the vault socket or TCP, taken on the users routes or
         // the agent-isolation layout route (TCP): the owner only.
         stamp
@@ -704,6 +715,35 @@ fn take_slot(g: &mut Vec<std::time::Instant>, now: std::time::Instant) -> Result
     }
     g.push(now);
     Ok(())
+}
+
+/// This computer's owner check for turning the kernel checks on or off:
+/// a token from `/cli/vault/confirm/finish` for [`KERNEL_CHECKS`] /
+/// [`KERNEL_CHECKS_BINDING`] minted for this caller, or this computer's own
+/// prompt where it has one. A token for any other action is refused.
+pub fn kernel_checks_change(c: &VaultCaller, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    kernel_checks_change_on(None, c, token, ingress)
+}
+
+/// [`kernel_checks_change`] on a given vault (tests); `None`: the daemon's.
+pub(crate) fn kernel_checks_change_on(vault: Option<&LocalVault>, c: &VaultCaller, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    let res = owner_human(c).and_then(|()| match token.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => match vault {
+            Some(v) => take(v, c, KERNEL_CHECKS, Some(KERNEL_CHECKS_BINDING), Some(t)).map(|_| ()),
+            None => crate::vault::get().and_then(|v| take(&v, c, KERNEL_CHECKS, Some(KERNEL_CHECKS_BINDING), Some(t)).map(|_| ())),
+        },
+        None => match methods(c, KERNEL_CHECKS).into_iter().find(|m| matches!(*m, LOCAL_AUTH | WINDOWS_HELLO)) {
+            Some(method) => os_check(KERNEL_CHECKS, method, &prompt(KERNEL_CHECKS, Some(KERNEL_CHECKS_BINDING))),
+            None if methods(c, KERNEL_CHECKS).is_empty() => Err(unavailable(KERNEL_CHECKS)),
+            None => Err(required(KERNEL_CHECKS)),
+        },
+    });
+    let outcome = match &res {
+        Ok(()) => format!("ok {KERNEL_CHECKS_BINDING}"),
+        Err(e) => format!("deny {KERNEL_CHECKS_BINDING}: {}", e.code),
+    };
+    crate::vault::auth_audit("kernel-checks-check", &c.actor.stamp(), &outcome, ingress);
+    res
 }
 
 /// An owner login's sign-in password. `username` names the login; with

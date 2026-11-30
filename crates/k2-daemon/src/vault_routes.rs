@@ -2500,6 +2500,7 @@ const CONFIRM_ACTIONS: &[&str] = &[
     presence::BACKUP_KEY_ADD,
     presence::OWNER_LOGIN,
     presence::ISOLATION_LAYOUT,
+    presence::KERNEL_CHECKS,
     "recovery-rotate",
     "confirm-password-change",
     "legacy-export",

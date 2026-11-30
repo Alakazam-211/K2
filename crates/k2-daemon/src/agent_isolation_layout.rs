@@ -609,6 +609,8 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             // Fenced sessions' terminal devices: the device rule on their
             // scopes (protocol 22, with scopes placed) or the shared mode.
             "terminals": host.terminals(layout.as_ref()),
+            // The kernel checks (experimental): computed from the state.
+            "kernelChecks": crate::agent_isolation_kernel::row_now(layout.as_ref()),
             "layout": layout,
             "layoutError": layout_error,
         }),

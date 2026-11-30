@@ -2083,6 +2083,15 @@ mod tests {
         assert_eq!((p["requestable"].as_bool(), p["where"].as_str()), (Some(false), Some(POSTAL_OTHER_WHERE)), "{p}");
     }
 
+    /// The kernel checks (experimental): no card turns them on or off.
+    #[test]
+    fn no_card_turns_the_kernel_checks_on_or_off() {
+        for mode in ["on", "off"] {
+            let p = teach_of(403, "POST", crate::agent_isolation_kernel::ROUTE, &[], Some(json!({ "mode": mode })), json!({"error":{"code":"owner_only","hint":"x"}}));
+            assert!(p.as_ref().is_none_or(|p| p.get("action").is_none() && p["requestable"].as_bool() != Some(true)), "{mode}: {p:?}");
+        }
+    }
+
     #[test]
     fn doc_not_shared_asks_for_the_resolved_workspace_and_path() {
         let p = teach_of(

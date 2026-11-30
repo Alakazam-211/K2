@@ -370,7 +370,7 @@ _vault_confirm_token() {
     login="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("login") or "")')"
     local body
     local first_setup=0
-    case "$action" in vault-password-set|recovery-setup|backup-export-initial|box-move-export|backup-key-add|owner-login|isolation-layout) first_setup=1 ;; esac
+    case "$action" in vault-password-set|recovery-setup|backup-export-initial|box-move-export|backup-key-add|owner-login|isolation-layout|kernel-checks) first_setup=1 ;; esac
     local text
     text="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("confirmText") or "")')"
     [ "$first_setup" = 1 ] && [ -n "$text" ] && echo "You are approving: $text" >&2

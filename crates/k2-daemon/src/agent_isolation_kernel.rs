@@ -1,0 +1,692 @@
+//! Agent Isolation kernel checks (experimental, off by default; root
+//! helper protocol 23, `namespaces.agentbadge`, `k2_root_proto::agent_badge`).
+//!
+//! `k2 agent isolation kernel on|off|status`, over
+//! `POST /cli/agent-isolation/kernel {mode: "on"|"off"|"status", confirmToken?}`
+//! and `GET /cli/agent-isolation/kernel` (status):
+//!
+//! - **status**: the owner token, an Owner login or an Admin login.
+//! - **on** / **off**: the owner only (the owner token or an Owner login),
+//!   each with this computer's owner check (`presence::KERNEL_CHECKS`, its
+//!   own action and binding). An Admin is refused both ways; a passport is
+//!   refused; no permission card turns it on or off. Without the root
+//!   helper's availability marker the answer is "not available on this
+//!   server". On: the setting, then `agents badge enable` and, with agent
+//!   scopes placed, `agents badge load`. Off: `agents badge disable`, then
+//!   the setting.
+//!
+//! The setting lives in its own file (`k2_core::agent_kernel_checks`); the
+//! generic settings route can't write it. Every change and refusal is
+//! audited (`agent.kernel_checks`) and logged.
+//!
+//! The daemon also: reconciles the helper with the setting at boot (before
+//! the first fenced placement), lists each session's hook socket for its
+//! agent wherever it binds or rebinds one ([`allow_session_hook`]), runs
+//! `agents badge check` every 60 s ([`spawn_tick`]) and logs one line
+//! (a number only) when the disagreement count grows. A disagreement never
+//! turns anything off. The status row ([`row`]) is computed from the
+//! current state.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
+
+use k2_core::agent_kernel_checks as kc;
+use k2_core::brand::CLI_NAME;
+use k2_core::log_debug;
+use k2_root_proto::agent_badge::{Reason, Status};
+use serde_json::{json, Value};
+
+use crate::cli_response::CliResponse;
+use crate::sidecar_routes::Caller;
+use crate::vault_routes::presence;
+
+pub const ROUTE: &str = "/cli/agent-isolation/kernel";
+pub const MAX_BODY: usize = 4 * 1024;
+
+/// The audit event of every on/off and refusal.
+const AUDIT_EVENT: &str = "agent.kernel_checks";
+
+/// What every process pays while the checks are on (the on answer, status).
+pub const COST_LINE: &str = "Every process on this server runs a short kernel check on each Unix connect, datagram send and terminal creation while this is on.";
+
+/// The row's first words.
+const ROW: &str = "Kernel checks (experimental)";
+
+/// Who asks, at their current role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Who {
+    Owner,
+    OwnerLogin(String),
+    Admin(String),
+    NotAPerson,
+}
+
+impl Who {
+    fn audit_user(&self) -> String {
+        match self {
+            Who::Owner => "owner".into(),
+            Who::OwnerLogin(u) => format!("owner:{u}"),
+            Who::Admin(u) => format!("admin:{u}"),
+            Who::NotAPerson => "passport".into(),
+        }
+    }
+}
+
+/// What the route and the loops need from the root helper and the box, so
+/// tests run on stubs (never a root call).
+pub(crate) trait Host {
+    /// `Err(why)` unless the helper serves the checks (protocol 23 and its flag).
+    fn helper_ok(&self) -> Result<(), String>;
+    /// One `agents badge <verb>` (daemon class): its JSON answer.
+    fn badge(&self, verb: &str) -> Result<Value, String>;
+    /// Agent scopes are placed on this daemon now.
+    fn scopes_on(&self) -> bool;
+}
+
+/// Pure: protocol >= 23 and `namespaces.agentbadge == true`; else why not.
+/// Never the number alone.
+pub fn helper_why(st: &crate::root_helper::RootHelperState) -> Option<String> {
+    let flag = format!("/namespaces/{}", k2_root_proto::agent_badge::NAMESPACE);
+    let ns = st.version_json.as_ref().and_then(|v| v.pointer(&flag)).and_then(Value::as_bool) == Some(true);
+    if st.usable(k2_root_proto::agent_badge::MIN_PROTOCOL) && ns {
+        None
+    } else {
+        Some(format!("the root helper here is below protocol {}", k2_root_proto::agent_badge::MIN_PROTOCOL))
+    }
+}
+
+struct Live;
+
+impl Host for Live {
+    fn helper_ok(&self) -> Result<(), String> {
+        helper_why(&crate::root_helper::state()).map_or(Ok(()), Err)
+    }
+
+    fn badge(&self, verb: &str) -> Result<Value, String> {
+        badge_call(&[verb], None)
+    }
+
+    fn scopes_on(&self) -> bool {
+        k2_core::agent_scope::scope_placement()
+    }
+}
+
+/// This computer's owner check for on and off (its own action and
+/// binding): refused with the confirm the CLI asks for.
+fn owner_check(who: &Who, token: Option<&str>, ingress: &str) -> Result<(), CliResponse> {
+    presence::kernel_checks_change(&vault_caller(who), token, ingress).map_err(|e| {
+        answer(
+            e.status,
+            json!({
+                "error": { "code": e.code, "hint": e.hint },
+                "confirm": { "action": presence::KERNEL_CHECKS, "secretId": presence::KERNEL_CHECKS_BINDING },
+            }),
+        )
+    })
+}
+
+/// `agents badge <args…>` through the root helper.
+fn badge_call(args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String> {
+    let mut argv = vec!["agents".to_string(), "badge".to_string()];
+    argv.extend(args.iter().map(|s| s.to_string()));
+    let out = crate::root_helper::call(&argv, stdin)?;
+    serde_json::from_slice(&out).map_err(|e| format!("agents badge {}: not JSON: {e}", args.first().copied().unwrap_or("")))
+}
+
+// ── what the daemon last heard ──────────────────────────────────────────
+
+/// The helper's last answer, and when.
+#[derive(Debug, Clone, Default)]
+struct Heard {
+    status: Option<Status>,
+    at: u64,
+}
+
+static HEARD: Mutex<Heard> = Mutex::new(Heard { status: None, at: 0 });
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Keep a badge verb's answer; the daemon asks root for the `badge` flag
+/// only while the setting is on and the last answer said loaded. Returns
+/// the disagreement count's growth since the last answer.
+fn remember(v: &Value, setting_on: bool) -> u64 {
+    let st: Option<Status> = serde_json::from_value(v.clone()).ok();
+    let mut h = HEARD.lock().unwrap_or_else(|e| e.into_inner());
+    let before = h.status.as_ref().map_or(0, |s| s.disagreements);
+    let loaded = st.as_ref().is_some_and(|s| s.loaded && s.on);
+    let grew = st.as_ref().map_or(0, |s| s.disagreements.saturating_sub(before));
+    if !loaded {
+        kc::forget_all();
+    }
+    kc::set_asking(setting_on && loaded);
+    h.status = st;
+    h.at = now();
+    grew
+}
+
+/// Forget the helper's answer (off, or a helper below 23).
+fn forget() {
+    kc::set_asking(false);
+    kc::forget_all();
+    *HEARD.lock().unwrap_or_else(|e| e.into_inner()) = Heard::default();
+}
+
+fn heard() -> Option<Status> {
+    HEARD.lock().unwrap_or_else(|e| e.into_inner()).status.clone()
+}
+
+/// Pure: a disagreement count that grew → the one log line (a number only).
+pub fn disagreement_line(grew: u64, total: u64) -> Option<String> {
+    (grew > 0).then(|| format!("[agents] kernel checks: {grew} new disagreement(s) since the last check ({total} counted since the load)"))
+}
+
+// ── boot, the tick, the hook sockets ────────────────────────────────────
+
+/// Boot, after adoption and before `ready`: the helper follows the
+/// owner's setting (S7). Off: `disable` where the helper still says on.
+/// On: `enable`, then `load` where agent scopes are placed, before the
+/// first fenced placement. Then every running session's hook socket is
+/// listed again (M8).
+pub fn boot() {
+    let sids: Vec<String> = running_sids();
+    boot_with(&Live, kc::owner_on(), &sids, &|ws, sid| allow_call(ws, sid));
+}
+
+#[cfg(unix)]
+fn running_sids() -> Vec<String> {
+    k2_core::terminal::ptyd::adopt::running().into_iter().map(|s| s.sid).collect()
+}
+
+#[cfg(not(unix))]
+fn running_sids() -> Vec<String> {
+    Vec::new()
+}
+
+pub(crate) fn boot_with(host: &dyn Host, setting_on: bool, sids: &[String], allow: &dyn Fn(&str, &str) -> Result<(), String>) {
+    if let Err(why) = host.helper_ok() {
+        forget();
+        if setting_on {
+            log_debug!("[agents] kernel checks: on, not in use: {why}");
+        }
+        return;
+    }
+    let st = match host.badge("status") {
+        Ok(v) => v,
+        Err(e) => {
+            forget();
+            log_debug!("[agents] WARN kernel checks: the helper's status: {e}");
+            return;
+        }
+    };
+    if !setting_on {
+        let helper_on = st["on"].as_bool() == Some(true) || st["loaded"].as_bool() == Some(true);
+        if helper_on {
+            match host.badge("disable") {
+                Ok(v) => {
+                    remember(&v, false);
+                    log_debug!("[agents] kernel checks: the setting is off; unloaded at boot");
+                }
+                Err(e) => log_debug!("[agents] WARN kernel checks: disable at boot: {e}"),
+            }
+        }
+        forget();
+        return;
+    }
+    let mut last = st;
+    if last["available"].as_bool() == Some(true) {
+        if last["on"].as_bool() != Some(true) {
+            if let Ok(v) = host.badge("enable") {
+                last = v;
+            }
+        }
+        if host.scopes_on() && last["loaded"].as_bool() != Some(true) {
+            match host.badge("load") {
+                Ok(v) => last = v,
+                Err(e) => log_debug!("[agents] WARN kernel checks: load at boot: {e}"),
+            }
+        }
+    }
+    remember(&last, true);
+    if last["loaded"].as_bool() == Some(true) {
+        let mut n = 0;
+        for sid in sids {
+            if let Some((ws, _, _)) = crate::session_token::agent_binding_of_session(sid) {
+                if allow(&ws, sid).is_ok() {
+                    n += 1;
+                }
+            }
+        }
+        log_debug!("[agents] kernel checks: loaded; {n} running session hook socket(s) listed again");
+    }
+}
+
+/// The 60 s tick (headless: the daemon's own thread, no client needed):
+/// `agents badge check` while the setting is on and the helper serves the
+/// checks. A grown disagreement count is one log line; nothing is turned
+/// off for it.
+pub fn spawn_tick() {
+    let _ = std::thread::Builder::new().name("kernel-checks-tick".into()).spawn(|| loop {
+        std::thread::sleep(k2_root_proto::agent_badge::TICK);
+        tick_with(&Live, kc::owner_on());
+    });
+}
+
+pub(crate) fn tick_with(host: &dyn Host, setting_on: bool) -> Option<String> {
+    if !setting_on || host.helper_ok().is_err() {
+        forget();
+        return None;
+    }
+    match host.badge("check") {
+        Ok(v) => {
+            let grew = remember(&v, true);
+            let line = disagreement_line(grew, v["disagreements"].as_u64().unwrap_or(0));
+            if let Some(l) = &line {
+                log_debug!("{l}");
+            }
+            line
+        }
+        Err(e) => {
+            log_debug!("[agents] WARN kernel checks: check: {e}");
+            None
+        }
+    }
+}
+
+fn allow_call(ws: &str, sid: &str) -> Result<(), String> {
+    let v = badge_call(&["allow", ws, sid], None)?;
+    remember(&v, kc::owner_on());
+    match v["allow"].as_str() {
+        Some("listed") => Ok(()),
+        other => Err(format!("{other:?}")),
+    }
+}
+
+/// A session's hook socket was bound or rebound (`cell_uds`, a job's
+/// socket): list it for the session's agent by (device, inode) before the
+/// session uses it. Only while the checks are in use; a failure only logs
+/// (the helper unloads the checks itself).
+pub fn allow_session_hook(sid: &str) {
+    if !kc::asking() {
+        return;
+    }
+    let Some((ws, _, _)) = crate::session_token::agent_binding_of_session(sid) else { return };
+    allow_hook_for(&ws, sid);
+}
+
+/// [`allow_session_hook`] where the workspace is known (a job run).
+pub fn allow_hook_for(ws: &str, sid: &str) {
+    if !kc::asking() {
+        return;
+    }
+    if let Err(e) = allow_call(ws, sid) {
+        log_debug!("[agents] WARN kernel checks: a hook socket was not listed ({e})");
+    }
+}
+
+// ── the status row ──────────────────────────────────────────────────────
+
+/// What the row is built from.
+#[derive(Debug, Clone, Default)]
+pub struct Facts {
+    pub setting_on: bool,
+    /// Why the helper doesn't serve the checks, if it doesn't.
+    pub helper_why: Option<String>,
+    /// The helper's last answer.
+    pub status: Option<Status>,
+    /// The terminal rule now: `device` or `shared`.
+    pub terminals: &'static str,
+    /// The Unix-socket rule now: `enforce`, `record`, `off` or `unsupported`.
+    pub socket: &'static str,
+    /// Live fenced sessions with the checks, and without them by reason.
+    pub with: usize,
+    pub without: BTreeMap<String, usize>,
+}
+
+fn at(t: Option<u64>) -> String {
+    t.map_or_else(|| "an unknown time".to_string(), |t| k2_core::app_updates::rfc3339(t as i64))
+}
+
+fn reason_text(key: &str) -> String {
+    Reason::from_key(key).map_or_else(|| key.to_string(), |r| r.text().to_string())
+}
+
+/// Pure: the row, computed from the state (never a fixed sentence).
+pub fn row(f: &Facts) -> Value {
+    if !f.setting_on {
+        return json!({ "state": "off", "message": format!("{ROW}: off."), "lines": [] });
+    }
+    let enforce_now = format!("now: the terminal rule {}; the Unix-socket rule {}", f.terminals, f.socket);
+    if let Some(why) = &f.helper_why {
+        return json!({ "state": "not_in_use", "message": format!("{ROW}: on, not in use: {why}."), "lines": [enforce_now] });
+    }
+    let Some(st) = &f.status else {
+        return json!({ "state": "not_in_use", "message": format!("{ROW}: on, not in use: the root helper hasn't answered yet."), "lines": [enforce_now] });
+    };
+    if !st.available {
+        return json!({ "state": "not_available", "message": format!("{ROW}: not available on this server."), "lines": [] });
+    }
+    if !st.loaded {
+        let why = st.reason.as_deref().map_or_else(|| "not loaded".to_string(), reason_text);
+        return json!({ "state": "not_in_use", "message": format!("{ROW}: on, not in use: {why} at {}.", at(st.at)), "lines": [enforce_now] });
+    }
+    let mut lines = vec![
+        format!("{} fenced session(s) have them; the terminal device rule and the Unix-socket block also enforce for each", f.with),
+    ];
+    let without: usize = f.without.values().sum();
+    if without > 0 {
+        let why: Vec<String> = f.without.iter().map(|(r, n)| format!("{n}: {r}")).collect();
+        lines.push(format!("{without} fenced session(s) run without them ({})", why.join("; ")));
+    } else {
+        lines.push("0 fenced sessions run without them".to_string());
+    }
+    lines.push(format!("load-time test passed at {}", at(st.test_passed_at)));
+    lines.push(format!("disagreements: {}", st.disagreements));
+    lines.push(format!("connects into fenced sessions from outside their agent: {} counted", st.inbound));
+    lines.push(COST_LINE.to_string());
+    json!({ "state": "in_use", "message": format!("{ROW}: on; adds checks."), "lines": lines })
+}
+
+/// The socket rule now, as the block's own status says.
+fn socket_now() -> &'static str {
+    match (k2_core::agent_sockblock::mode(), k2_core::agent_sockblock::support()) {
+        (None, _) => "off",
+        (Some(_), Err(_)) => "unsupported",
+        (Some(k2_core::agent_sockblock::Mode::Enforce), Ok(())) => "enforce",
+        (Some(k2_core::agent_sockblock::Mode::Record), Ok(())) => "record",
+    }
+}
+
+/// Live fenced sessions without the checks, by reason. `live`: the fenced
+/// scopes in `agents layout` (`<ws>:<id>`).
+fn counts(live: &[String]) -> (usize, BTreeMap<String, usize>) {
+    let (with, mut why) = kc::placement_counts(live);
+    let asked: usize = why.values().sum();
+    let never = live.len().saturating_sub(with + asked);
+    if never > 0 {
+        why.insert("started before the checks loaded, or not in the device mode with the block enforcing".into(), never);
+    }
+    (with, why)
+}
+
+/// The row now (`layout`: `agents layout`'s answer, when read).
+pub fn row_now(layout: Option<&Value>) -> Value {
+    let live: Vec<String> = layout
+        .and_then(|l| l["scopes"].as_array())
+        .map(|a| {
+            a.iter()
+                .filter(|s| s["kind"] == "fenced")
+                .filter_map(|s| Some(format!("{}:{}", s["ws"].as_str()?, s["id"].as_str()?)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let (with, without) = counts(&live);
+    row(&Facts {
+        setting_on: kc::owner_on(),
+        helper_why: helper_why(&crate::root_helper::state()),
+        status: heard(),
+        terminals: if k2_core::agent_terminals::device_rule_available() { "device" } else { "shared" },
+        socket: socket_now(),
+        with,
+        without,
+    })
+}
+
+// ── the route ───────────────────────────────────────────────────────────
+
+fn status_line(code: u16) -> &'static str {
+    match code {
+        200 => "200 OK",
+        400 => "400 Bad Request",
+        401 => "401 Unauthorized",
+        403 => "403 Forbidden",
+        405 => "405 Method Not Allowed",
+        409 => "409 Conflict",
+        413 => "413 Payload Too Large",
+        503 => "503 Service Unavailable",
+        _ => "500 Internal Server Error",
+    }
+}
+
+fn answer(code: u16, v: Value) -> CliResponse {
+    CliResponse { status: status_line(code), content_type: "application/json", body: v.to_string() }
+}
+
+fn refuse(code: u16, err: &str, hint: impl Into<String>) -> CliResponse {
+    answer(code, json!({ "error": { "code": err, "hint": hint.into() } }))
+}
+
+fn who_of(caller: &Caller) -> Result<Who, CliResponse> {
+    match caller {
+        Caller::Owner => Ok(Who::Owner),
+        Caller::Login { username } => match k2_core::connect_users::role_for_user(username) {
+            Some(k2_core::connect_users::Role::Owner) => Ok(Who::OwnerLogin(username.clone())),
+            Some(k2_core::connect_users::Role::Admin) => Ok(Who::Admin(username.clone())),
+            _ => Err(refuse(403, "owner_only", "the kernel checks are the server owner's (an admin may read their status)")),
+        },
+        Caller::Shell { .. } | Caller::Agent(_) | Caller::WrongCredential => Ok(Who::NotAPerson),
+        Caller::Invalid => Err(refuse(401, "unauthorized", "the owner token or an owner or admin Connect login")),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    On,
+    Off,
+    Status,
+}
+
+impl Mode {
+    fn word(self) -> &'static str {
+        match self {
+            Mode::On => "on",
+            Mode::Off => "off",
+            Mode::Status => "status",
+        }
+    }
+}
+
+fn parse(is_post: bool, body: &[u8], params: &HashMap<String, String>) -> Result<(Mode, Option<String>), CliResponse> {
+    let mode_of = |m: &str| match m {
+        "on" => Some(Mode::On),
+        "off" => Some(Mode::Off),
+        "status" => Some(Mode::Status),
+        _ => None,
+    };
+    if !is_post {
+        return match params.get("mode").map(String::as_str) {
+            None | Some("status") => Ok((Mode::Status, None)),
+            Some("on" | "off") => Err(answer(405, json!({ "error": { "code": "method_not_allowed", "hint": "turning the kernel checks on or off is a POST" } }))),
+            Some(other) => Err(refuse(400, "bad_request", format!("mode is on, off or status (got {other:?})"))),
+        };
+    }
+    let v: Value = serde_json::from_slice(body).map_err(|_| refuse(400, "bad_request", "the body is JSON: {\"mode\": \"on\" | \"off\" | \"status\"}"))?;
+    let m = v.get("mode").and_then(Value::as_str).unwrap_or("");
+    let mode = mode_of(m).ok_or_else(|| refuse(400, "bad_request", format!("mode is on, off or status (got {m:?})")))?;
+    let token = v.get("confirmToken").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    Ok((mode, token))
+}
+
+/// The route (TCP; [`serve_tcp`]), on this daemon.
+pub fn handle(caller: Caller, is_post: bool, body: &[u8], params: &HashMap<String, String>, ingress: &str) -> CliResponse {
+    handle_with(&Live, caller, is_post, body, params, ingress)
+}
+
+pub(crate) fn handle_with(host: &dyn Host, caller: Caller, is_post: bool, body: &[u8], params: &HashMap<String, String>, ingress: &str) -> CliResponse {
+    let who = match who_of(&caller) {
+        Ok(w) => w,
+        Err(r) => return r,
+    };
+    let (mode, token) = match parse(is_post, body, params) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    match mode {
+        Mode::Status => status(host, &who),
+        Mode::On | Mode::Off => change(host, &who, mode, token.as_deref(), ingress),
+    }
+}
+
+fn audit(who: &Who, outcome: impl Into<String>, ingress: &str) {
+    let outcome = outcome.into();
+    log_debug!("[agents] kernel checks: {} by {} ({ingress})", outcome, who.audit_user());
+    k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(AUDIT_EVENT, &who.audit_user(), outcome, ingress, "-", "cli"));
+}
+
+fn vault_caller(who: &Who) -> crate::vault::actor::VaultCaller {
+    use crate::vault::actor::{Channel, VaultCaller};
+    match who {
+        Who::OwnerLogin(u) => VaultCaller { actor: k2_vault::Actor::Login { username: u.clone(), role: k2_vault::Role::Owner }, channel: Channel::Login, session_id: None },
+        _ => VaultCaller { actor: k2_vault::Actor::Owner, channel: Channel::Plain, session_id: None },
+    }
+}
+
+fn not_a_person() -> CliResponse {
+    refuse(
+        403,
+        "owner_only",
+        format!("the kernel checks are the server owner's to turn on or off, with this computer's owner check, from a terminal of their own ({CLI_NAME} agent isolation kernel on|off). Agents: ask your owner"),
+    )
+}
+
+/// On or off: the owner only, with the person check, both ways.
+fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: &str) -> CliResponse {
+    let from = if kc::owner_on() { "on" } else { "off" };
+    let to = mode.word();
+    match who {
+        Who::Owner | Who::OwnerLogin(_) => {}
+        Who::Admin(_) => {
+            audit(who, format!("refused {from}->{to}: admin"), ingress);
+            return refuse(403, "owner_only", format!("only the server's owner turns the kernel checks on or off (an admin may read {CLI_NAME} agent isolation kernel status)"));
+        }
+        Who::NotAPerson => {
+            audit(who, format!("refused {from}->{to}: not a person"), ingress);
+            return not_a_person();
+        }
+    }
+    if let Err(r) = owner_check(who, token, ingress) {
+        audit(who, format!("refused {from}->{to}: owner check"), ingress);
+        return r;
+    }
+    if mode == Mode::Off {
+        let helper = match host.helper_ok() {
+            Ok(()) => match host.badge("disable") {
+                Ok(v) => {
+                    remember(&v, false);
+                    None
+                }
+                Err(e) => Some(e),
+            },
+            Err(_) => None,
+        };
+        if let Err(e) = kc::set_owner_on(false, &who.audit_user()) {
+            audit(who, format!("failed {from}->off: {e}"), ingress);
+            return refuse(500, "write_failed", e);
+        }
+        forget();
+        audit(who, format!("{from}->off"), ingress);
+        let mut v = json!({ "ok": true, "on": false, "changed": from == "on", "row": row_now(None) });
+        if let Some(e) = helper {
+            v["helperError"] = format!("the root helper didn't confirm the unload ({e}); it is unloaded at the next daemon start").into();
+        }
+        return answer(200, v);
+    }
+    if let Err(why) = host.helper_ok() {
+        audit(who, format!("refused {from}->on: {why}"), ingress);
+        return refuse(409, "not_available", format!("not available on this server ({why})"));
+    }
+    let st = match host.badge("status") {
+        Ok(v) => v,
+        Err(e) => return refuse(503, "helper_failed", e),
+    };
+    if st["available"].as_bool() != Some(true) {
+        audit(who, format!("refused {from}->on: not available"), ingress);
+        return refuse(409, "not_available", "not available on this server");
+    }
+    if let Err(e) = kc::set_owner_on(true, &who.audit_user()) {
+        audit(who, format!("failed {from}->on: {e}"), ingress);
+        return refuse(500, "write_failed", e);
+    }
+    let mut last = match host.badge("enable") {
+        Ok(v) => v,
+        Err(e) => {
+            audit(who, format!("{from}->on (enable failed: {e})"), ingress);
+            return answer(200, json!({ "ok": true, "on": true, "changed": from == "off", "helperError": e, "cost": COST_LINE, "row": row_now(None) }));
+        }
+    };
+    if host.scopes_on() {
+        match host.badge("load") {
+            Ok(v) => last = v,
+            Err(e) => log_debug!("[agents] WARN kernel checks: load: {e}"),
+        }
+    }
+    remember(&last, true);
+    audit(who, format!("{from}->on"), ingress);
+    answer(200, json!({ "ok": true, "on": true, "changed": from == "off", "status": last, "cost": COST_LINE, "row": row_now(None) }))
+}
+
+fn status(host: &dyn Host, who: &Who) -> CliResponse {
+    if *who == Who::NotAPerson {
+        return refuse(403, "owner_only", "the kernel checks' status is for the server's owner or an admin");
+    }
+    let helper = host.helper_ok();
+    let st = match &helper {
+        Ok(()) => host.badge("status").ok(),
+        Err(_) => None,
+    };
+    if let Some(v) = &st {
+        remember(v, kc::owner_on());
+    } else if helper.is_err() {
+        forget();
+    }
+    answer(
+        200,
+        json!({
+            "ok": true,
+            "setting": if kc::owner_on() { "on" } else { "off" },
+            "helper": helper.err(),
+            "status": st,
+            "cost": COST_LINE,
+            "row": row_now(None),
+        }),
+    )
+}
+
+/// The TCP door's arm for [`ROUTE`] (`routes/dispatcher.rs`). `true`: the
+/// dispatcher ends the connection (an over-cap body).
+pub(crate) async fn serve_tcp(
+    stream: &mut tokio::net::TcpStream,
+    buf: &mut [u8],
+    is_post: bool,
+    path: &str,
+    query: &str,
+    bearer: Option<&str>,
+    owner_token: &str,
+) -> bool {
+    use tokio::io::AsyncReadExt;
+    let body = if is_post {
+        match crate::routes::http::read_post_body_capped(&mut *stream, buf, MAX_BODY).await {
+            Ok(b) => b,
+            Err(refused) => {
+                let r = refuse(413, "body_too_large", "request bodies here are at most 4 KiB");
+                crate::routes::http::refuse_body_too_large(stream, &refused, r.status, r.content_type, &r.body).await;
+                return true;
+            }
+        }
+    } else {
+        let _ = stream.read(buf).await;
+        Vec::new()
+    };
+    let caller = crate::sidecar_routes::caller_from_tcp(ROUTE, query, bearer, owner_token);
+    let params = crate::routes::http::parse_params(path, query);
+    let r = tokio::task::spawn_blocking(move || handle(caller, is_post, &body, &params, "cli"))
+        .await
+        .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
+    crate::routes::http::send_response(stream, r.status, r.content_type, &r.body).await;
+    false
+}
+
+#[cfg(test)]
+#[path = "agent_isolation_kernel_tests.rs"]
+mod tests;

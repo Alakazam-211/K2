@@ -1068,12 +1068,14 @@ pub(crate) fn note_budget_drop(class: k2_core::push::budget::BudgetClass) {
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
     if last.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)) {
         *last = Some(Instant::now());
-        k2_core::log_debug!("[push] local {class:?} budget spent; dropping pushes (not queued)");
+        k2_core::log_debug!("[push] local {class:?} budget spent; held for the next window");
     }
 }
 
-/// The ticket/project send chokepoint: air-gap → (test: capture) →
-/// the `Other` budget → a detached send. Never waits on the gateway.
+/// The ticket send chokepoint: air-gap → (test: capture) → the `Other`
+/// budget → a detached send. Never waits on the gateway. Project chat
+/// lines take the same `Other` bucket, but in the Thread coalescer
+/// ([`take_other_budget`]).
 fn dispatch_push(event: PushEvent) {
     if airgap_blocks() {
         note_airgap_drop();
@@ -1095,7 +1097,7 @@ fn dispatch_push(event: PushEvent) {
         std::thread::spawn(move || {
             for (principal, devices) in ticket_or_project_targets(&event) {
                 // One dispatch per person (TP29), each taking one token
-                // from the ticket/project bucket (never the Thread one).
+                // from the `Other` bucket (never the Thread one).
                 if !budget::global().try_take(budget::BudgetClass::Other, budget::OTHER_PER_HOUR, Instant::now()) {
                     note_budget_drop(budget::BudgetClass::Other);
                     return;

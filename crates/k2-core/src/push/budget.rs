@@ -11,7 +11,9 @@
 //!   fleet's one global window.
 //! - [`BudgetClass::Other`] (tickets, project chat): [`OTHER_PER_HOUR`].
 //!   Thread pushes can never use it, so a chatty agent never blocks a
-//!   ticket.
+//!   ticket. Project chat lines go through the Thread coalescer (since
+//!   project-chat-thread-v1 P6) but still take this bucket, never the
+//!   Thread one.
 //! - [`BudgetClass::Call`] (DM call rings and the missed or ended push that
 //!   replaces each, prd-home-people-channels-v1 §11a.3): [`CALL_PER_HOUR`],
 //!   apart from every other bucket, so a ring never waits behind Thread or

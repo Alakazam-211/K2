@@ -124,6 +124,12 @@ impl VaultAnchors {
         Self { vault: None }
     }
 
+    /// Tests: the same anchors in the test's own vault.
+    #[cfg(test)]
+    pub(crate) fn with_vault(vault: std::sync::Arc<k2_vault::LocalVault>) -> Self {
+        Self { vault: Some(vault) }
+    }
+
     /// This sink's own vault when it has one, else the daemon's
     /// (`crate::vault::get()`).
     fn vault(&self) -> Result<std::sync::Arc<k2_vault::LocalVault>, k2_vault::VaultError> {

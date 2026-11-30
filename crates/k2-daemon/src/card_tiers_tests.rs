@@ -128,6 +128,16 @@ fn t_pay_1_no_card_moves_money_and_the_catalog_is_admin_only() {
     }
 }
 
+/// A vault of the test's own (a temp dir and a fake key store, as the
+/// shared test vault is made), never installed as the daemon's vault.
+fn own_vault() -> (k2_vault::fsutil::TestDir, std::sync::Arc<k2_vault::LocalVault>) {
+    let dir = k2_vault::fsutil::TestDir::new("card-tiers-own-vault");
+    let ks: std::sync::Arc<dyn k2_vault::KeyStore> = std::sync::Arc::new(k2_vault::keystore::fake::FakeKeyStore::new());
+    let v = k2_vault::LocalVault::open(dir.path().join("vault"), ks, k2_vault::OpenOptions { kdf: k2_vault::confirm::KdfCost::Floor })
+        .expect("open the test's own vault");
+    (dir, std::sync::Arc::new(v))
+}
+
 /// The daemon's anchors carry no vault of their own: they always use the
 /// daemon's vault. Only a test can bind one (`with_vault` is test-only).
 #[test]
@@ -140,12 +150,16 @@ fn the_daemon_anchors_bind_no_vault() {
 /// SQL (outside the vault) makes the record's check FAIL
 /// (`anchors_broken`), not `unavailable` and not `ok` (bite: read the
 /// anchors through `verify_audit_chain`, which walks only what is there).
+/// On a vault of its own, set as the sink through the sink guard: the cut
+/// never reaches the shared test vault, and no other test's sink is
+/// swapped while this one is set.
 #[test]
 fn a_cut_vault_audit_tail_fails_the_record_check() {
     let _home = k2_core::test_env::TempHome::new();
     let _ = k2_core::db::init_for_tests();
-    let vault = crate::vault::ensure_test_vault();
-    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors::daemon())));
+    let (_dir, vault) = own_vault();
+    let anchors = VaultAnchors::with_vault(std::sync::Arc::clone(&vault));
+    let _sink = k2_core::card_answers::AnchorSinkGuard::set(Some(std::sync::Arc::new(anchors)));
     let row = |i: i64| k2_core::card_answers::NewRow {
         event: "answered".into(),
         at: 1_790_000_000 + i,
@@ -183,7 +197,6 @@ fn a_cut_vault_audit_tail_fails_the_record_check() {
     let db = k2_core::db::shared();
     let conn = db.lock();
     let v = k2_core::card_answers::verify(&conn, 0, Default::default());
-    k2_core::card_answers::set_anchor_sink(None);
     assert_eq!((v.kind.as_str(), v.anchors.as_str()), ("anchors_broken", "broken"), "{v:?}");
 }
 

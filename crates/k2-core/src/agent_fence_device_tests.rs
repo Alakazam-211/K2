@@ -652,6 +652,13 @@ fn reuse_row(uid: u32, free_first: bool) -> String {
     }
     // The leftover starts trying only now, after the free or the empty.
     std::fs::write(&go, "go").unwrap();
+    // The kernel frees the number in deferred work after the last close:
+    // wait until its /dev/pts name is gone before asking for terminals.
+    let t = Instant::now();
+    while std::path::Path::new(&name).exists() {
+        assert!(t.elapsed() < Duration::from_secs(5), "{tag}: {name} wasn't freed after its last close");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     // The next terminals, until one has the old number; the session user's.
     let mut next = Vec::new();
     let t = Instant::now();

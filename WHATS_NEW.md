@@ -36,7 +36,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - What changes inside fenced sessions: a terminal a session made itself can't be reopened by its `/dev/pts` name, so tools that open their own terminal's slave by name (expect, tmux started inside tmux) don't work there.
 - It needs k2-ptyd 0.3.0 or newer (the server updates a running k2-ptyd in place at its next start, sessions kept), which keeps a fenced session's terminal until everything the session started has ended. Background processes a fenced session leaves running (nohup, disown) now end with it. A fenced session that runs inside the server itself, or on an older k2-ptyd, gets the yellow mode below.
 - On kernels before Linux 6.12 (Landlock ABI below 6), a fenced session can still send signals to the server and k2-ptyd, so the rule holds only while both keep running; `k2 agent isolation layout status` says so on such a server.
-- Where agent scopes aren't on, or the root helper is older, a fenced session opens only the terminal it was started on, and terminals made inside it (tmux, `script`) don't open; `k2 agent isolation layout status` shows this in yellow. Sessions start either way.
+- Where agent scopes aren't on, the root helper is older, or the kernel refuses the device rule, a fenced session opens only the terminal it was started on, and terminals made inside it (tmux, `script`) don't open; `k2 agent isolation layout status` shows this in yellow. Sessions start either way.
 
 ## 0.46.19
 

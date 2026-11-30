@@ -25996,8 +25996,9 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   itself (tmux, script). With agent scopes on (root helper protocol 22)
   that is a device rule on the session's scope, and a terminal the session
   made can't be reopened by its /dev/pts name (expect, tmux inside tmux).
-  Without scopes it opens only the terminal it started on, and terminals
-  made inside it don't open (layout status shows yellow). A terminal handed
+  Without scopes, or where the kernel refuses the rule, it opens only the
+  terminal it started on, and terminals made inside it don't open (layout
+  status shows yellow). A terminal handed
   over as an open descriptor is the Unix-socket block's to refuse.
   The device rule needs k2-ptyd 0.3.0 or newer, which keeps a session's
   terminal until everything the session started has ended; anything it left

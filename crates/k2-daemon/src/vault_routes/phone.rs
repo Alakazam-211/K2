@@ -146,10 +146,17 @@ fn caller_key(c: &VaultCaller) -> String {
 
 /// The steps this path covers: every owner confirm except making a login an
 /// owner or re-keying an owner login (`presence` takes no login password
-/// for those), turning on agent scopes (confirmed at the computer or with an
-/// owner login's own password), and the card's own confirm.
+/// for those), turning on an agent's permissions (`agent-access-on`: at the
+/// computer, or from a phone by a signed approval, 0.46.20), enrolling a
+/// phone's approver keys (the person's own desktop login), and the card's
+/// own confirm.
 pub fn eligible(action: &str) -> bool {
-    CONFIRM_ACTIONS.contains(&action) && action != presence::OWNER_LOGIN && action != presence::ISOLATION_LAYOUT && action != CARD_CONFIRM
+    CONFIRM_ACTIONS.contains(&action)
+        && action != presence::OWNER_LOGIN
+        && action != presence::ISOLATION_LAYOUT
+        && action != CARD_CONFIRM
+        && action != crate::agent_access::presence::CONFIRM_ACTION
+        && action != crate::agent_access::keys::ENROL_CONFIRM
 }
 
 /// May `c` raise a phone card for `action` here? `Err` says why not.

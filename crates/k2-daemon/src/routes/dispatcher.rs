@@ -6005,8 +6005,13 @@ async fn handle_one_request(
                 .unwrap_or_else(|| actor_audit_fallback(actor).to_string());
             // Off the async runtime: turning a multiplayer core off writes
             // its live docs back to disk before the answer.
+            // 0.46.20: raising a server-wide master takes the person present
+            // (`agent_access::presence::settings_masters_door`).
+            let cred = crate::agent_access::presence::credential_from_tcp("/cli/settings/update", &query, bearer_token.as_deref(), state.token.as_str());
             let updated = tokio::task::spawn_blocking(move || {
-                crate::settings_routes::handle_settings_update_as(&body_bytes, actor, &by)
+                crate::agent_access::presence::settings_masters_door(&cred, &body_bytes, |b| {
+                    crate::settings_routes::handle_settings_update_as(b, actor, &by)
+                })
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));

@@ -2776,6 +2776,12 @@ fn confirm_start_here(vault: &LocalVault, c: &VaultCaller, action: &str, b: &Con
             Some(r) => Some(r.map_err(|m| err("bad_secret_id", 400, m))?),
             None => None,
         },
+        // Turning an agent's permissions on (0.46.20): which agent and which
+        // switches, from the server's own records, as the Touch ID text.
+        (crate::agent_access::presence::CONFIRM_ACTION, _, _) => match crate::agent_access::presence::confirm_reason(action, b.secret_id.as_deref()) {
+            Some(r) => Some(r.map_err(|m| err("bad_secret_id", 400, m))?),
+            None => None,
+        },
         _ => None,
     };
     let (server, login) = confirm_identity(c);
@@ -3023,6 +3029,12 @@ fn confirm_check_as(
             Actor::Login { username, .. } => check_connect_password(vault, username, password.unwrap_or("")),
             _ => Err(err("bad_method", 400, "connect-password is for a Connect login")),
         },
+        // Touch ID is the owner's own check at the server's Mac (the
+        // methods it is offered with): a login, whoever holds its session,
+        // confirms with its own password and never makes the Mac ask.
+        "local-auth" if !matches!(c.actor, Actor::Owner) || c.channel == Channel::Login => {
+            Err(err("bad_method", 400, "Touch ID confirms only the owner at the server's own Mac; a login confirms with its own password"))
+        }
         "local-auth" => local_auth(&sheet_text(reason)),
         presence::OWNER_LOGIN_PASSWORD if owner_password_ok(vault, c, action) => {
             presence::owner_login_check(vault, action, username, password.unwrap_or(""))

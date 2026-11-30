@@ -40,6 +40,10 @@ pub const CONFIRM_ACTION: &str = "agent-access-on";
 /// The refusal while the confirm is missing or spent (every client knows it:
 /// it names the action and what the confirm binds to).
 pub const CONFIRM_REQUIRED: &str = "vault_confirm_required";
+/// The vault's method name for a confirm given on the owner's phone (its
+/// phone card).
+pub(crate) const PHONE_CONFIRM_METHOD: &str = crate::vault_routes::phone::METHOD;
+const PHONE_CONFIRM_HINT: &str = "a confirm given on a phone doesn't turn an agent's permission on: confirm at the computer (Touch ID, your login password or the vault password), or ask from the phone with a signed approval (POST /cli/agent-access/request-on; never for the desktop-only set)";
 /// The refusal for a value that is not exactly on or off.
 pub const BAD_VALUE: &str = "bad_switch_value";
 /// The refusal for a credential that never loosens.
@@ -61,6 +65,8 @@ pub const DOORS: &[&str] = &[
     "/cli/agents-manage-skin",
     "/cli/compute/agents/set",
     "/cli/db/create",
+    // A server-wide master raised (`settings_masters_door`): every agent.
+    "/cli/settings/update",
     // A person's hire or setup step (`hire_gate`): the agent is always made
     // with the switch off, and the answer says how to turn it on (one
     // confirm for the lot, `batch`, through `super::SET` above).
@@ -298,7 +304,7 @@ fn gate(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, 
                 return Err(refuse(403, super::DESKTOP_ONLY, super::desktop_only_hint(&act.toggle)));
             }
             let stamp = cred.stamp().unwrap_or_default();
-            match proof {
+            let method = match proof {
                 Proof::Confirm(t) => take_confirm(&stamp, CONFIRM_ACTION, &act.bound(), t).map_err(|r| {
                     if r.body.contains(CONFIRM_REQUIRED) {
                         confirm_required(act)
@@ -310,7 +316,14 @@ fn gate(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, 
                 Proof::Card { token: None, .. } | Proof::None => Err(confirm_required(act)),
                 // A signed approval comes from a phone, never this credential.
                 Proof::Signed(_) => Err(refuse(403, super::PHONE_ON, super::PHONE_ON_HINT)),
+            }?;
+            // A confirm given on a phone (the vault's phone card) never turns
+            // a switch on: from a phone it takes a signed approval, and the
+            // desktop-only set never goes on from a phone at all.
+            if method == PHONE_CONFIRM_METHOD {
+                return Err(refuse(403, super::PHONE_ON, PHONE_CONFIRM_HINT));
             }
+            Ok(method)
         }
     }
 }
@@ -524,6 +537,84 @@ pub(crate) fn db_create_door(cred: &Credential, body: &[u8], run: impl FnOnce() 
     }
 }
 
+/// What a server-wide master's confirm binds to: `server:<settings key>`.
+pub(crate) const SERVER: &str = "server";
+
+/// The server-wide masters `/cli/settings/update` writes: with one on, every
+/// agent on the server has that power (`super::master_allows`), so turning
+/// one on is a loosening like an agent's own switch (0.46.20).
+pub(crate) const MASTERS: &[&str] = &["dnsManageEnabled", "agentsCanCreateConnections", "allowRemoteInstruct", "mailAgentSend"];
+
+/// How far a master lets agents go: 0 off; `mailAgentSend` is 1 for
+/// `approval`, 2 for `on`.
+fn master_rank(key: &str, v: &Json) -> Result<u8, CliResponse> {
+    if key == "mailAgentSend" {
+        return match v.as_str() {
+            Some("off") => Ok(0),
+            Some("approval") => Ok(1),
+            Some("on") => Ok(2),
+            _ => Err(refuse(400, BAD_VALUE, "mailAgentSend must be \"off\", \"approval\" or \"on\"")),
+        };
+    }
+    match v {
+        Json::Bool(b) => Ok(u8::from(*b)),
+        _ => Err(bad_value(key)),
+    }
+}
+
+/// A master's rank on this server now.
+fn master_rank_now(key: &str) -> u8 {
+    let s = k2_core::app_settings::load();
+    match key {
+        "dnsManageEnabled" => u8::from(s.dns_manage_enabled),
+        "agentsCanCreateConnections" => u8::from(s.agents_can_create_connections),
+        "allowRemoteInstruct" => u8::from(s.allow_remote_instruct),
+        _ => match s.mail_agent_send.as_str() {
+            "on" => 2,
+            "approval" => 1,
+            _ => 0,
+        },
+    }
+}
+
+/// The door for `POST /cli/settings/update`: a master raised above what it
+/// is now takes the person present (`confirmToken`, bound to
+/// `server:<key>`), one per request; never from a paired phone (there is
+/// no signed approval for a master: the desktop only). Lowering one, and
+/// every other key, runs as before. `run` gets the body without
+/// `confirmToken` (never a setting).
+pub(crate) fn settings_masters_door(cred: &Credential, body: &[u8], run: impl FnOnce(&[u8]) -> CliResponse) -> CliResponse {
+    let Ok(mut v) = serde_json::from_slice::<Json>(body) else { return run(body) };
+    let token = v.as_object_mut().and_then(|o| o.remove("confirmToken"));
+    let clean = v.to_string();
+    let run = move || run(clean.as_bytes());
+    let mut raising: Vec<&str> = Vec::new();
+    for key in MASTERS {
+        let Some(val) = v.get(*key) else { continue };
+        match master_rank(key, val) {
+            Ok(rank) if rank > master_rank_now(key) => raising.push(key),
+            Ok(_) => {}
+            Err(r) => return r,
+        }
+    }
+    let Some(key) = raising.first().copied() else { return run() };
+    if raising.len() > 1 {
+        return refuse(400, "one_loosening_per_request", "turn one server-wide master on per request (each needs its own confirm)");
+    }
+    let label = label_of(key, None);
+    if matches!(cred, Credential::Phone(_)) {
+        return refuse(
+            403,
+            super::DESKTOP_ONLY,
+            format!("turning on \"{label}\" gives it to every agent on this server: it is made at the desktop only (Settings, with your confirm)"),
+        );
+    }
+    match require_for_loosening(cred, &Loosening::new(SERVER, key, None), Proof::confirm(token.as_ref().and_then(Json::as_str))) {
+        Ok(_) => run(),
+        Err(r) => r,
+    }
+}
+
 /// `POST /cli/mail/config/set {workspace, agentSend, confirmToken?}`:
 /// `agentSend` other than "off" turns "Let this agent send email" on.
 /// Every other mail path, and this one without `agentSend`, runs as before.
@@ -622,6 +713,9 @@ pub fn confirm_reason(action: &str, bound: Option<&str>) -> Option<Result<String
     }
     let mut parts = b.splitn(3, ':');
     let (ws, toggle, core) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
+    if ws == SERVER && MASTERS.contains(&toggle) && core.is_none() {
+        return Some(Ok(format!("turn on \"{}\" for every agent on this server", label_of(toggle, None))));
+    }
     let Some(w) = crate::sidecar_routes::workspace_by_id(ws) else {
         return Some(Err("no such agent".into()));
     };
@@ -643,6 +737,11 @@ pub(super) fn label_of(toggle: &str, core: Option<&str>) -> String {
 /// Switches outside the twelve that still loosen through the same gate.
 fn known_switch(toggle: &str) -> Option<&'static str> {
     Some(match toggle {
+        // The server-wide masters (`/cli/settings/update`, `MASTERS`).
+        "dnsManageEnabled" => "Let agents manage DNS (every agent on this server)",
+        "agentsCanCreateConnections" => "Let agents add connections (every agent on this server)",
+        "allowRemoteInstruct" => "Let agents on other servers message agents here (every agent on this server)",
+        "mailAgentSend" => "Let agents send email (the server-wide default)",
         "compute_manage" => "Let this agent manage compute nodes",
         "chat_manage" => "Manage chat and voice",
         "chat_refresh" => "Let this agent refresh its pinned chat",

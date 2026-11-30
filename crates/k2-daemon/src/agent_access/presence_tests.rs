@@ -204,6 +204,13 @@ fn unproven(path: &str, ws: &Ws) -> CliResponse {
                 CliResponse::ok_json("{}".into())
             })
         }
+        "/cli/settings/update" => {
+            let _ = ws;
+            presence::settings_masters_door(&owner, json!({ "dnsManageEnabled": true }).to_string().as_bytes(), |_| {
+                ran.set(true);
+                CliResponse::ok_json("{}".into())
+            })
+        }
         "/cli/db/create" => {
             let b = json!({ "project": ws_path(ws), "access": "write" });
             presence::db_create_door(&owner, b.to_string().as_bytes(), || {
@@ -402,4 +409,104 @@ fn the_confirm_sheet_names_the_switch_and_agent_from_the_servers_records() {
     let r = presence::confirm_reason(super::keys::ENROL_CONFIRM, Some(&format!("{owner}:dev-psh"))).expect("ours").expect("paired");
     assert!(r.contains("Test phone"), "{r}");
     assert!(presence::confirm_reason(super::keys::ENROL_CONFIRM, Some(&format!("{owner}:dev-none"))).expect("ours").is_err());
+}
+
+/// A confirm given on the owner's phone (the vault's phone card, method
+/// `phone`) never turns a switch on, from any door: the phone card is never
+/// offered for `agent-access-on` (nor for enrolling approver keys), and a
+/// token with that method, if one existed, is refused by the gate: for a
+/// switch, a desktop-only switch, a batch and a card's Allow. The same
+/// token minted by the vault password goes through.
+#[test]
+fn a_confirm_given_on_a_phone_never_turns_a_switch_on() {
+    let _home = crate::test_support::TempHome::new();
+    let ws = seed("pphone");
+    set_hire(&ws, false);
+    use crate::vault_routes::phone;
+    assert!(!phone::eligible(presence::CONFIRM_ACTION), "no phone card for agent-access-on");
+    assert!(!phone::eligible(super::keys::ENROL_CONFIRM), "no phone card for enrolling approver keys");
+    assert!(phone::eligible("reveal"), "the phone card still covers the owner's other confirms");
+    assert_eq!(presence::PHONE_CONFIRM_METHOD, phone::METHOD);
+    let vault = crate::vault::ensure_test_vault();
+    let mint = |bound: &str, method: &str| vault.confirm.mint(presence::CONFIRM_ACTION, Some(bound), "owner", method);
+    // One switch, and a desktop-only one.
+    for t in ["agents_hire", "compute_operate"] {
+        let tok = mint(&Loosening::new(&ws.id, t, None).bound(), phone::METHOD);
+        let r = set(Caller::Owner, json!({ "toggle": t, "workspace": ws.handle, "value": true, "confirmToken": tok }));
+        assert_refused(&r, "403 Forbidden", super::PHONE_ON);
+    }
+    assert_eq!(hire_on(&ws), 0);
+    assert_ne!(column(&ws, "agents_can_operate_compute"), json!(1));
+    // A batch.
+    let list = vec!["agents_hire".to_string(), "agents_manage".to_string()];
+    let tok = mint(&super::batch::bound(&ws.id, &list), phone::METHOD);
+    let r = set(Caller::Owner, json!({ "workspace": ws.handle, "toggles": list, "value": true, "confirmToken": tok }));
+    assert_refused(&r, "403 Forbidden", super::PHONE_ON);
+    assert_eq!(hire_on(&ws), 0);
+    // A card's Allow, bound to its request.
+    let tok = mint("pr_phonecard", phone::METHOD);
+    let r = presence::require_for_loosening(&Credential::OwnerToken, &Loosening::new(&ws.id, "agents_hire", None), Proof::Card { token: Some(&tok), request: "pr_phonecard" })
+        .expect_err("a phone confirm on a card");
+    assert_refused(&r, "403 Forbidden", super::PHONE_ON);
+    // The vault password's confirm for the same change goes through.
+    let tok = mint(&Loosening::new(&ws.id, "agents_hire", None).bound(), "vault-password");
+    let r = set(Caller::Owner, hire(&ws, json!({ "confirmToken": tok })));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(hire_on(&ws), 1);
+}
+
+/// The server-wide masters on `/cli/settings/update` (0.46.20): raising one
+/// (it gives that power to every agent) takes the person present, bound to
+/// `server:<key>`, one per request; a paired phone is refused (desktop
+/// only); lowering one, one already on and every other key need nothing.
+#[test]
+fn a_server_wide_master_goes_on_only_with_the_person_present() {
+    let _home = crate::test_support::TempHome::new();
+    use crate::settings_routes::{handle_settings_update_as, SettingsActor};
+    let update = |cred: &Credential, b: Value| {
+        presence::settings_masters_door(cred, b.to_string().as_bytes(), |clean| {
+            assert!(!String::from_utf8_lossy(clean).contains("confirmToken"), "the confirm is never a setting");
+            handle_settings_update_as(clean, SettingsActor::Owner, "owner-token")
+        })
+    };
+    let mint = |key: &str, method: &str| crate::vault::ensure_test_vault().confirm.mint(presence::CONFIRM_ACTION, Some(&format!("server:{key}")), "owner", method);
+    let now = || k2_core::app_settings::load();
+    for key in presence::MASTERS {
+        let on = if *key == "mailAgentSend" { json!("on") } else { json!(true) };
+        let off = if *key == "mailAgentSend" { json!("off") } else { json!(false) };
+        // Without the confirm: refused, nothing written.
+        let r = update(&Credential::OwnerToken, json!({ (*key): on }));
+        assert_refused(&r, "403 Forbidden", presence::CONFIRM_REQUIRED);
+        assert_eq!(body(&r)["error"]["secretId"], json!(format!("server:{key}")), "{key}");
+        // A paired phone: the desktop only, confirm or not.
+        let phone = super::Phone { username: "own".into(), session_id: "s".into(), device_id: "d".into() };
+        let r = update(&Credential::Phone(phone), json!({ (*key): on, "confirmToken": mint(key, "vault-password") }));
+        assert_refused(&r, "403 Forbidden", super::DESKTOP_ONLY);
+        // A confirm given on a phone card: refused too.
+        let r = update(&Credential::OwnerToken, json!({ (*key): on, "confirmToken": mint(key, "phone") }));
+        assert_refused(&r, "403 Forbidden", super::PHONE_ON);
+        // With the person's confirm: on.
+        let r = update(&Credential::OwnerToken, json!({ (*key): on, "confirmToken": mint(key, "vault-password") }));
+        assert_eq!(r.status, "200 OK", "{key}: {}", r.body);
+        // Already on, and off: nothing asked.
+        let r = update(&Credential::OwnerToken, json!({ (*key): on }));
+        assert_eq!(r.status, "200 OK", "{key} again: {}", r.body);
+        let r = update(&Credential::OwnerToken, json!({ (*key): off }));
+        assert_eq!(r.status, "200 OK", "{key} off: {}", r.body);
+    }
+    let s = now();
+    assert!(!s.dns_manage_enabled && !s.agents_can_create_connections && !s.allow_remote_instruct && s.mail_agent_send == "off");
+    // approval -> on is a raise too; two masters at once: one per request.
+    let r = update(&Credential::OwnerToken, json!({ "mailAgentSend": "approval", "confirmToken": mint("mailAgentSend", "vault-password") }));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_refused(&update(&Credential::OwnerToken, json!({ "mailAgentSend": "on" })), "403 Forbidden", presence::CONFIRM_REQUIRED);
+    let r = update(&Credential::OwnerToken, json!({ "dnsManageEnabled": true, "allowRemoteInstruct": true }));
+    assert_refused(&r, "400 Bad Request", "one_loosening_per_request");
+    assert_refused(&update(&Credential::OwnerToken, json!({ "dnsManageEnabled": "yes" })), "400 Bad Request", presence::BAD_VALUE);
+    // An agent never.
+    assert_refused(&update(&Credential::Other, json!({ "dnsManageEnabled": true })), "403 Forbidden", presence::NOT_A_PERSON);
+    // The confirm sheet names the master.
+    let words = presence::confirm_reason(presence::CONFIRM_ACTION, Some("server:dnsManageEnabled")).expect("ours").expect("words");
+    assert_eq!(words, "turn on \"Let agents manage DNS (every agent on this server)\" for every agent on this server");
+    assert!(!now().dns_manage_enabled);
 }

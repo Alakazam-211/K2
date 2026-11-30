@@ -451,6 +451,29 @@ fn local_auth_confirm_uses_the_fake_in_tests() {
     assert_eq!(s, 200, "{v}");
 }
 
+/// Touch ID is offered only to the owner at the server's Mac: a login,
+/// whoever holds its session, can't make the Mac ask (the method it didn't
+/// get is refused, and the check never runs).
+#[test]
+fn a_login_never_makes_the_mac_ask() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let t = vault();
+    test_hooks::set_local_auth_fake(Some(|_r| {
+        ASKED.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }));
+    let mut refused = Vec::new();
+    for role in [Role::Owner, Role::Admin] {
+        let (s, v) = call(&t, CONFIRM_FINISH, &login(role), json!({ "action": "rekey", "method": "local-auth" }));
+        refused.push((s, code(&v).to_string()));
+    }
+    let asked = ASKED.load(Ordering::SeqCst);
+    test_hooks::set_local_auth_fake(None);
+    assert_eq!(refused, vec![(400, "bad_method".to_string()), (400, "bad_method".to_string())]);
+    assert_eq!(asked, 0, "the Mac was never asked");
+}
+
 #[test]
 fn moving_secrets_needs_an_admin_or_an_agent_allowed_to_manage() {
     let t = vault();

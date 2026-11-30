@@ -351,7 +351,8 @@ fn start_serving(_k5_app: &Path) -> Result<u64, String> {
     Err("only a Mac serves the handover".into())
 }
 
-/// Write a serve event into the serve record.
+/// Write a serve event into the serve record (the serve is macOS-only).
+#[cfg(target_os = "macos")]
 pub fn record_event(k2_home: &Path, e: k2_core::k5_bridge::serve::Event) {
     use k2_core::k5_bridge::serve::Event;
     let mut rec = read_serve_record(k2_home).ok().flatten().unwrap_or(ServeRecord { v: 1, ..Default::default() });

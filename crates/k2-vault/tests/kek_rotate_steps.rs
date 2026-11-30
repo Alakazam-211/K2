@@ -81,8 +81,7 @@ fn a_rotation_stopped_at_each_step_opens_with_exactly_one_key() {
                 }
                 s != step
             })
-            .err()
-            .expect("the rotation stops at the step");
+            .expect_err("the rotation stops at the step");
         assert!(err.hint.contains(&format!("{step:?}")), "{step:?}: {}", err.hint);
         let new = new.expect("the staged key");
         assert!(old != new);
@@ -165,9 +164,9 @@ fn a_pending_rotation_is_never_staged_over() {
     let ks = Arc::new(FakeKeyStore::new());
     let v = open_with(t.path(), ks.clone()).expect("open");
     put_secret(&v);
-    let _ = v.kek_rotate_steps("owner:test", &mut |s| s != RotateStep::Switched).err().expect("stopped");
+    let _ = v.kek_rotate_steps("owner:test", &mut |s| s != RotateStep::Switched).expect_err("stopped");
     let staged = ks.keys().1.expect("staged");
-    let err = v.kek_rotate(&Actor::Owner, &HumanProof::Confirmed { method: "t".into() }).err().expect("refused");
+    let err = v.kek_rotate(&Actor::Owner, &HumanProof::Confirmed { method: "t".into() }).expect_err("refused");
     assert_eq!(err.code, "kek_rotation_pending");
     assert_eq!(ks.keys().1, Some(staged), "the staged key is untouched");
     drop(v);

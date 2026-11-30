@@ -86,7 +86,7 @@ fn an_open_item_left_at_the_staged_name_is_replaced_not_written_into() {
     let v = open(&t, &ks);
     assert!(items.get(SERVICE, "kek.next").is_none(), "the open settles: the stray staged item goes");
     items.put(SERVICE, "kek.next", b"0123456789abcdef0123456789abcdef", open_acl());
-    let err = v.kek_rotate(&Actor::Owner, &confirmed()).err().expect("a pending change is never staged over");
+    let err = v.kek_rotate(&Actor::Owner, &confirmed()).expect_err("a pending change is never staged over");
     assert_eq!(err.code, "kek_rotation_pending");
     drop(v);
     let v = open(&t, &ks);
@@ -107,7 +107,7 @@ fn a_program_that_keeps_an_open_item_at_the_staged_name_stops_the_change() {
     let old = kek(&items);
     // Another program re-creates an open `kek.next` as soon as it's deleted.
     items.squat.lock().expect("squat").push("kek.next".into());
-    let err = v.kek_rotate(&Actor::Owner, &confirmed()).err().expect("refused");
+    let err = v.kek_rotate(&Actor::Owner, &confirmed()).expect_err("refused");
     assert_eq!(err.code, "keychain_item_held", "{}", err.hint);
     assert_eq!(items.get(SERVICE, "kek.next").expect("theirs").data, b"squatter", "no key went into their item");
     assert_eq!(kek(&items), old, "the vault keeps its key");
@@ -126,7 +126,7 @@ fn a_keychain_that_keeps_another_list_stops_the_change() {
     put(&v);
     let old = kek(&items);
     *items.add_stores.lock().expect("hook") = Some(open_acl());
-    let err = v.kek_rotate(&Actor::Owner, &confirmed()).err().expect("refused");
+    let err = v.kek_rotate(&Actor::Owner, &confirmed()).expect_err("refused");
     assert_eq!(err.code, "keychain_access_mismatch", "{}", err.hint);
     assert!(items.get(SERVICE, "kek.next").is_none(), "the item with the wrong list is gone");
     assert_eq!(kek(&items), old, "the vault keeps its key");
@@ -147,7 +147,7 @@ fn a_commit_the_keychain_refuses_leaves_the_vault_on_its_one_live_key() {
     let old = kek(&items);
     // Stop just before the store commit, then make the commit fail: an open
     // `kek` keeps coming back.
-    let _ = v.kek_rotate_steps("owner:test", &mut |s| s != k2_vault::vault::RotateStep::Switched).err().expect("stopped");
+    let _ = v.kek_rotate_steps("owner:test", &mut |s| s != k2_vault::vault::RotateStep::Switched).expect_err("stopped");
     let staged = items.get(SERVICE, "kek.next").expect("staged").data;
     items.squat.lock().expect("squat").push("kek".into());
     drop(v);

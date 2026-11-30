@@ -457,7 +457,7 @@ mod tests {
             assert!(!is_never_trusted(p), "{p}");
         }
         let items = FakeItems::new();
-        let err = write_exact(&items, SVC, "a", None, b"x", &[PathBuf::from("/usr/bin/security")]).err().expect("refused");
+        let err = write_exact(&items, SVC, "a", None, b"x", &[PathBuf::from("/usr/bin/security")]).expect_err("refused");
         assert!(matches!(err, ExactError::NoIdentity(_)), "{err:?}");
         assert!(items.get(SVC, "a").is_none());
     }
@@ -505,7 +505,7 @@ mod tests {
         let items = FakeItems::new();
         items.put(SVC, "a", b"squatter", open_acl());
         items.squat.lock().expect("squat").push("a".into());
-        let err = write_exact(&items, SVC, "a", None, b"secret", &paths()).err().expect("refused");
+        let err = write_exact(&items, SVC, "a", None, b"secret", &paths()).expect_err("refused");
         assert_eq!(err, ExactError::Exists);
         assert_eq!(items.get(SVC, "a").expect("theirs").data, b"squatter", "the secret never went into their item");
     }
@@ -514,7 +514,7 @@ mod tests {
     fn a_write_refuses_and_removes_an_item_the_keychain_gave_another_list() {
         let items = FakeItems::new();
         *items.add_stores.lock().expect("hook") = Some(open_acl());
-        let err = write_exact(&items, SVC, "a", None, b"secret", &paths()).err().expect("refused");
+        let err = write_exact(&items, SVC, "a", None, b"secret", &paths()).expect_err("refused");
         assert!(matches!(err, ExactError::AccessMismatch(_)), "{err:?}");
         assert!(items.get(SVC, "a").is_none(), "the item with the wrong list is deleted");
     }

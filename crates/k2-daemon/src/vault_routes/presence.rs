@@ -109,21 +109,24 @@ fn shown(s: &str) -> String {
     s.chars().filter(|ch| !ch.is_control()).take(120).collect()
 }
 
-/// What the person approves, in plain words (the prompt's text).
+/// What the person approves, in plain words (the prompt's text): a verb
+/// first (macOS shows "<app> is trying to <text>"), and a vault step names
+/// the vault with the product's name.
 pub fn reason(action: &str, secret: Option<&str>) -> String {
+    const PN: &str = k2_core::brand::PRODUCT_NAME;
     let s = secret.map(shown).unwrap_or_default();
     match action {
-        PASSWORD_SET => "set your first vault password".into(),
-        RECOVERY_SETUP => "show your vault recovery words".into(),
-        BACKUP_EXPORT_INITIAL if !s.is_empty() => format!("make a vault backup in {s}"),
-        BACKUP_EXPORT_INITIAL => "make a vault backup".into(),
+        PASSWORD_SET => format!("set your first {PN} vault password"),
+        RECOVERY_SETUP => format!("show your {PN} vault recovery words"),
+        BACKUP_EXPORT_INITIAL if !s.is_empty() => format!("make a {PN} vault backup in {s}"),
+        BACKUP_EXPORT_INITIAL => format!("make a {PN} vault backup"),
         BOX_MOVE_EXPORT => match s.strip_prefix("export:") {
-            Some(fp) => format!("export your vault to another server (move key {fp})"),
-            None => "export your vault to another server".into(),
+            Some(fp) => format!("export your {PN} vault to another server (move key {fp})"),
+            None => format!("export your {PN} vault to another server"),
         },
         BACKUP_KEY_ADD => match secret.and_then(|x| x.strip_prefix("add:")).and_then(|r| k2_vault::agefmt::Recipient::parse(r.trim()).ok()) {
-            Some(r) => format!("add a vault backup key ({})", r.fingerprint()),
-            None => "add a vault backup key".into(),
+            Some(r) => format!("add a {PN} vault backup key ({})", r.fingerprint()),
+            None => format!("add a {PN} vault backup key"),
         },
         ISOLATION_LAYOUT => "turn on a root-owned scope for every agent session on this server".into(),
         _ => {
@@ -185,9 +188,10 @@ fn cut(s: &str, max: usize) -> String {
     out
 }
 
-/// The prompt's whole text: the step, and who asks where known.
+/// The prompt's whole text: the step ([`reason`], a verb first, as macOS
+/// shows "<app> is trying to <text>"; it names the vault itself, so there
+/// is no "<product> vault: " head), and who asks where known.
 pub fn prompt(action: &str, secret: Option<&str>) -> String {
-    let what = if action == OWNER_LOGIN || action == ISOLATION_LAYOUT { k2_core::brand::PRODUCT_NAME.to_string() } else { format!("{} vault", k2_core::brand::PRODUCT_NAME) };
     // 0.46.20: over TCP with the owner key nothing says which program
     // asked; say so, so a prompt the owner didn't start reads as one.
     let asker = match request_peer::asker() {
@@ -195,7 +199,7 @@ pub fn prompt(action: &str, secret: Option<&str>) -> String {
         None if action == OWNER_LOGIN => ASKED_BY_OWNER_KEY.to_string(),
         None => String::new(),
     };
-    compose(&format!("{what}: "), &reason(action, secret), &asker)
+    compose("", &reason(action, secret), &asker)
 }
 
 /// `head` + `step` + `asker` in at most [`PROMPT_MAX`] characters, control
@@ -899,13 +903,14 @@ mod tests {
 
     #[test]
     fn the_prompt_names_the_step_and_the_asker() {
+        let pn = k2_core::brand::PRODUCT_NAME;
         let r = k2_vault::agefmt::Identity::generate().recipient();
         let cases = [
-            (PASSWORD_SET, None, "set your first vault password".to_string()),
-            (RECOVERY_SETUP, None, "show your vault recovery words".to_string()),
-            (BACKUP_EXPORT_INITIAL, Some("/tmp/bk".to_string()), "make a vault backup in /tmp/bk".to_string()),
-            (BOX_MOVE_EXPORT, Some("export:ab12cd".to_string()), "export your vault to another server (move key ab12cd)".to_string()),
-            (BACKUP_KEY_ADD, Some(format!("add:{}", r.encode())), format!("add a vault backup key ({})", r.fingerprint())),
+            (PASSWORD_SET, None, format!("set your first {pn} vault password")),
+            (RECOVERY_SETUP, None, format!("show your {pn} vault recovery words")),
+            (BACKUP_EXPORT_INITIAL, Some("/tmp/bk".to_string()), format!("make a {pn} vault backup in /tmp/bk")),
+            (BOX_MOVE_EXPORT, Some("export:ab12cd".to_string()), format!("export your {pn} vault to another server (move key ab12cd)")),
+            (BACKUP_KEY_ADD, Some(format!("add:{}", r.encode())), format!("add a {pn} vault backup key ({})", r.fingerprint())),
             (OWNER_LOGIN, Some("role:eve".to_string()), "make login eve an owner of this server".to_string()),
             (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for login eve".to_string()),
             (OWNER_LOGIN, Some("principal:5e2c9a10-0000-4000-8000-00000000b007".to_string()), "set the person agent 5e2c9a10-0000-4000-8000-00000000b007 acts for".to_string()),
@@ -919,8 +924,9 @@ mod tests {
             assert_eq!(reason(a, s.as_deref()), want, "{a}");
         }
         let p = request_peer::scoped(request_peer::Peer { bind: "@sid:9".into(), asker: Some("agent scout in a K2 terminal".into()) }, || prompt(RECOVERY_SETUP, None));
-        assert_eq!(p, format!("{} vault: show your vault recovery words (asked from agent scout in a K2 terminal)", k2_core::brand::PRODUCT_NAME));
-        assert_eq!(prompt(OWNER_LOGIN, Some("role:eve")), format!("{}: make login eve an owner of this server{ASKED_BY_OWNER_KEY}", k2_core::brand::PRODUCT_NAME));
+        assert_eq!(p, format!("show your {pn} vault recovery words (asked from agent scout in a K2 terminal)"));
+        // The owner-key warning stays whole after K2 Design's words.
+        assert_eq!(prompt(OWNER_LOGIN, Some("role:eve")), format!("make login eve an owner of this server{ASKED_BY_OWNER_KEY}"));
         // No control characters reach the prompt.
         assert!(!reason(BACKUP_EXPORT_INITIAL, Some("/tmp/a\nb\u{1b}[2J")).chars().any(char::is_control));
     }

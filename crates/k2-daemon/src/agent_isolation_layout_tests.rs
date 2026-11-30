@@ -177,7 +177,7 @@ fn the_owner_turns_scopes_on_with_this_computers_check() {
     assert!(v["appliesTo"].as_str().expect("appliesTo").contains("Running sessions keep their place"), "{v}");
     assert_eq!(
         seam::last_prompt().as_deref(),
-        Some(format!("{}: turn on a root-owned scope for every agent session on this server", k2_core::brand::PRODUCT_NAME).as_str()),
+        Some("turn on a root-owned scope for every agent session on this server"),
         "this computer's prompt names the step"
     );
     assert!(audit_outcomes().iter().any(|o| o.starts_with("ok on")), "{:?}", audit_outcomes());

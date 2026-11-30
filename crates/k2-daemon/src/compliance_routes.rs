@@ -1313,11 +1313,13 @@ fn clip(s: &str, max: usize) -> String {
     out
 }
 
-/// The confirm text, built only from the stored pending purge: who asked
-/// (first, so the 160-character Touch ID sheet and phone card always show
-/// the owner token's warning), how many items from where, and the reason
-/// code. Never an evidence id, client text or the note (Steward F-1); the
-/// ids are in the route's JSON. At most [`CONFIRM_SHOWN_CHARS`] characters.
+/// The confirm text, built only from the stored pending purge: the step
+/// first, a verb (macOS shows its sheet as "<app> is trying to <text>"):
+/// how many items from where; then who asked (the owner token's warning,
+/// inside the 160-character Touch ID sheet and phone card: the collector
+/// and login are clipped so the whole text fits), and the reason code.
+/// Never an evidence id, client text or the note (Steward F-1); the ids
+/// are in the route's JSON. At most [`CONFIRM_SHOWN_CHARS`] characters.
 pub fn purge_confirm_text(rec: &PurgeRecord) -> String {
     let who = if rec.via_owner_token {
         OWNER_TOKEN_ASKED.to_string()
@@ -1333,7 +1335,7 @@ pub fn purge_confirm_text(rec: &PurgeRecord) -> String {
         Some(c) => format!("collector {}", clip(c, CONFIRM_COLLECTOR_CHARS)),
         None => "the compliance store".to_string(),
     };
-    format!("{who} Delete {items} from {from}. Reason: {}.", rec.reason.as_str())
+    format!("delete {items} from {from}. {who} Reason: {}.", rec.reason.as_str())
 }
 
 /// The vault confirm sheet's words for a `compliance-purge` confirm

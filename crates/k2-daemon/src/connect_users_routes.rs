@@ -1958,7 +1958,7 @@ mod tests {
             assert!(matches!(connect_users::check_and_record("chk_mem", "another pw 123"), connect_users::LoginOutcome::Ok));
             assert_eq!(
                 presence::fake::last_prompt().as_deref(),
-                Some(format!("{}: set a new password for login chk_mem{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str())
+                Some(format!("set a new password for login chk_mem{}", presence::ASKED_BY_OWNER_KEY).as_str())
             );
         });
     }
@@ -2006,7 +2006,7 @@ mod tests {
                 assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Admin));
                 assert_eq!(
                     presence::fake::last_prompt().as_deref(),
-                    Some(format!("{}: make login adm_new an admin of this server{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str())
+                    Some(format!("make login adm_new an admin of this server{}", presence::ASKED_BY_OWNER_KEY).as_str())
                 );
             }
             // Turning a disabled Admin login back on.

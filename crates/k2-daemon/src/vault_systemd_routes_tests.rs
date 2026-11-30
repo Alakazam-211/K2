@@ -408,7 +408,7 @@ fn an_agent_written_value_needs_an_explicit_accept_and_the_sheet_says_who_wrote_
     assert_eq!(v["authorIsPerson"], false);
     assert!(v["author"].as_str().unwrap().starts_with("agent:ws1"), "{v}");
     let text = v["confirmText"].as_str().unwrap();
-    assert!(text.starts_with("WARNING: no person wrote this value.") && text.contains("written by an agent of workspace"), "{text}");
+    assert!(text.starts_with("re-place ") && text.contains("(written by an agent of workspace") && text.contains("; WARNING: no person wrote this value)"), "{text}");
     let (s, v) = call(&t, SYSTEMD_CRED, &owner(), replace_body(&t, &id, false));
     assert_eq!((s, code(&v)), (409, "agent_written_value"), "{v}");
     assert!(v["error"]["hint"].as_str().unwrap().contains("k2 vault reveal INGEST_KEY"), "{v}");
@@ -470,7 +470,7 @@ fn rollback_of_a_placed_secret_needs_a_confirm_bound_to_the_target_and_units() {
     let other = RollbackPlan { sel: Sel { id: Some(id.clone()), ..Default::default() }, version: Some(1), accept_agent_value: true };
     let (d1, t1) = rollback_binding(&t.v, &owner(), &other).unwrap().unwrap();
     assert_ne!(d1, digest, "bound to the target version");
-    assert!(t1.starts_with("WARNING: no person wrote that version"), "{t1}");
+    assert!(t1.starts_with("roll ") && t1.contains("; WARNING: no person wrote that version)"), "{t1}");
     let tok = t.v.confirm.mint("rollback", Some(&digest), &Actor::Owner.stamp(), "vault-password");
     let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": id, "version": 2, "confirmToken": tok }));
     assert_eq!(s, 200, "{v}");

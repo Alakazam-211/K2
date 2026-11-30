@@ -966,7 +966,7 @@ fn compliance_setting_with_the_owner_token_takes_this_computers_check() {
     assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default());
     assert_eq!(
         seam::last_prompt().as_deref(),
-        Some(format!("{}: change the compliance settings: enabled=false,retentionDays=365{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str())
+        Some(format!("change the compliance settings: enabled=false,retentionDays=365{}", presence::ASKED_BY_OWNER_KEY).as_str())
     );
     assert_eq!(
         setting_lines().last(),
@@ -1475,12 +1475,12 @@ fn t_role_33_owner_token_purges_are_flagged() {
     let ev = e.evidence_of("agents.fixture");
     let (pid, v) = ask_purge(&ctx, Viewer::OwnerToken, &[&ev], "");
     let text = v["confirmText"].as_str().expect("confirmText");
-    assert_eq!(text, "Asked with the owner token, which an agent may hold. Delete 1 evidence item from the compliance store. Reason: typed_password.");
+    assert_eq!(text, "delete 1 evidence item from the compliance store. Asked with the owner token, which an agent may hold. Reason: typed_password.");
     assert_eq!(v["viaOwnerToken"], true);
     assert!(e.store().purge(&pid).expect("read").expect("stored").via_owner_token);
     let (_, v) = ask_purge(&ctx, owner_login(), &[&ev], "");
     let text = v["confirmText"].as_str().expect("confirmText");
-    assert_eq!(text, "Asked by login owner-one. Delete 1 evidence item from the compliance store. Reason: typed_password.");
+    assert_eq!(text, "delete 1 evidence item from the compliance store. Asked by login owner-one. Reason: typed_password.");
     assert_eq!(v["viaOwnerToken"], false);
 }
 
@@ -1522,15 +1522,15 @@ fn purge_confirm_text_shows_who_asked_within_160_characters() {
     assert!(n >= 5, "{v}");
     assert_eq!(
         by_ids,
-        format!("Asked with the owner token, which an agent may hold. Delete {n} evidence items from the compliance store. Reason: typed_password.")
+        format!("delete {n} evidence items from the compliance store. Asked with the owner token, which an agent may hold. Reason: typed_password.")
     );
     assert!(
-        by_collector.starts_with("Asked with the owner token, which an agent may hold. Delete ") && by_collector.ends_with(" evidence items from collector agents.fixture. Reason: customer_data."),
+        by_collector.starts_with("delete ") && by_collector.ends_with(" evidence items from collector agents.fixture. Asked with the owner token, which an agent may hold. Reason: customer_data."),
         "{by_collector}"
     );
     for text in [&by_ids, &by_collector] {
         assert!(text.chars().count() <= CONFIRM_SHOWN_CHARS, "{} characters: {text}", text.chars().count());
-        assert!(shown_on_the_sheet(text).starts_with(OWNER_TOKEN_ASKED), "{text}");
+        assert!(shown_on_the_sheet(text).contains(OWNER_TOKEN_ASKED), "{text}");
         assert_eq!(&shown_on_the_sheet(text), text, "never cut");
         for id in &ids {
             assert!(!text.contains(id.as_str()), "no evidence id on the sheet: {text}");
@@ -1543,8 +1543,8 @@ fn purge_confirm_text_shows_who_asked_within_160_characters() {
 
 /// Steward F-1: the longest confirm text (the owner token, the largest
 /// count, the longest reason code, a 64-character collector id or 200
-/// 64-character ids, a long login name) stays within 160 characters, with
-/// who asked first.
+/// 64-character ids, a long login name) stays within 160 characters, the
+/// step first (a verb, for the macOS sheet) and who asked inside them.
 #[test]
 fn purge_confirm_text_longest_case_is_within_160_characters() {
     let rec = |via_owner_token: bool, by: String, collector: Option<String>, ids: Vec<String>, evidence: u64, reason: PurgeReason| PurgeRecord {
@@ -1577,8 +1577,9 @@ fn purge_confirm_text_longest_case_is_within_160_characters() {
                 let count = text.chars().count();
                 longest = longest.max(count);
                 assert!(count <= CONFIRM_SHOWN_CHARS, "{count} characters: {text}");
-                let first = if via { OWNER_TOKEN_ASKED.to_string() } else { "Asked by login ".to_string() };
-                assert!(text.starts_with(&first), "who asked first: {text}");
+                let who = if via { OWNER_TOKEN_ASKED.to_string() } else { "Asked by login ".to_string() };
+                assert!(text.starts_with("delete "), "the step first: {text}");
+                assert!(text.contains(&who), "who asked: {text}");
                 assert!(!text.contains("ev_0"), "no evidence id: {text}");
                 assert!(!text.contains("note"), "{text}");
                 assert!(!text.chars().any(char::is_control), "{text}");
@@ -1632,7 +1633,7 @@ fn t_role_35_purge_confirm_text_comes_from_the_stored_purge() {
     let (pid, v) = ask_purge(&ctx, owner_login(), &[&ev], "NOTE-TEXT-in-the-request");
     let text = v["confirmText"].as_str().expect("confirmText").to_string();
     assert!(!text.contains("NOTE-TEXT"), "{text}");
-    assert_eq!(text, "Asked by login owner-one. Delete 1 evidence item from the compliance store. Reason: typed_password.");
+    assert_eq!(text, "delete 1 evidence item from the compliance store. Asked by login owner-one. Reason: typed_password.");
     assert!(!text.contains(&ev), "no evidence id: {text}");
     let now = (e.engine.env().now)();
     assert_eq!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).expect("pending"), text);

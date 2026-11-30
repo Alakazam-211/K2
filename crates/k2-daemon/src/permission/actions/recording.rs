@@ -140,6 +140,10 @@ fn words(ctx: &Ctx, out: &mut Ctx) {
                 );
             }
             effects.push(format!("To turn it off: {CLI_NAME} app recording {n} set --required off --server-read off."));
+            if what.is_empty() {
+                // Only switches turned off: still a step a person names.
+                what.push(format!("change the recording of {ws}'s App {n}"));
+            }
             (what.join(", and "), effects.join(" "))
         }
         Err(e) => (format!("Change the recording of one of {ws}'s Apps"), e),

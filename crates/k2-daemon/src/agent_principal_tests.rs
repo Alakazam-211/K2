@@ -163,7 +163,7 @@ fn an_admin_or_the_owner_sets_it_by_login_id_and_each_change_is_audited() {
     assert_eq!(stored().1.as_deref(), Some("owner-token+presence"));
     assert_eq!(
         seam::last_prompt().as_deref(),
-        Some(format!("{}: set the person agent {WS} acts for{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str()),
+        Some(format!("set the person agent {WS} acts for{}", presence::ASKED_BY_OWNER_KEY).as_str()),
         "this computer's prompt names the step"
     );
 

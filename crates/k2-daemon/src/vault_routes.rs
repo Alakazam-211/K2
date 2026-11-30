@@ -2634,6 +2634,78 @@ const CONFIRM_ACTIONS: &[&str] = &[
     crate::compliance_routes::PURGE_CONFIRM_ACTION,
 ];
 
+/// The words a person approves for a confirm whose action has no builder
+/// of its own (`bound_step`'s last branch), each a verb phrase: macOS
+/// shows its sheet as "<app> is trying to <text>" ([`sheet_text`]), and
+/// the phone card and the CLI print the same words. A client's label
+/// follows in brackets. Every other action's words come from its builder.
+const CONFIRM_WORDS: &[(&str, &str)] = &[
+    (HANDOFF_CONFIRM_ACTION, "send a secret you gave to another server"),
+    (crate::migrate_secrets_routes::CONFIRM_ACTION, "move this vault's secrets between servers (a step of a box move)"),
+    ("reveal", "reveal a secret"),
+    (GRANT_READ_CONFIRM_ACTION, "let a grant read a secret's value"),
+    (crate::sew::recording_settings::CONFIRM_SPACE, "change call recording in a chat Space"),
+    (crate::sew::recording_settings::CONFIRM_LOCK, "lock call recording in a chat Space"),
+    (crate::sew::recording_settings::CONFIRM_POLICY, "change this server's call recording policy"),
+    ("kek-rotate", "rotate the vault's key"),
+    ("rekey", "re-key the vault"),
+    ("rollback", "roll a secret back to an earlier version"),
+    ("restore", "restore the vault from a backup, or accept an older copy of it"),
+    ("recovery-rotate", "replace the vault's recovery key"),
+    ("confirm-password-change", "change the vault password"),
+    ("legacy-export", "export the vault's secrets the old way"),
+    (k2_core::compute::admin::CONFIRM_ACTION, "approve a held compute node request"),
+    ("source-secret", "bind a secret to a Garden data source"),
+    ("source-batch", "approve a batch of Garden data source requests"),
+    ("hire-key-mint", "make an API key that can hire agents"),
+    ("app-approve", "approve a held App request"),
+    ("app-key-mint", "make a key for an App"),
+    (crate::apps::exception::CONFIRM_ACTION, "loosen an App's wall (its process exception)"),
+    (crate::apps::access::PURGE_CONFIRM, "delete an App and its data"),
+    (crate::apps::handover_guard::CONFIRM_ACTION, "hand an App to another agent"),
+    ("sew-purge", "remove Sew and its data from this server"),
+    ("sew-recovery-key", "show Sew's recovery key"),
+    ("sew-drop-prev", "finish a Sew master key change (drop the old key)"),
+    (crate::sew::routes::CONFIRM_ACCEPT_BINARY, "accept a Sew program this server doesn't know"),
+    (crate::sew::supervisor::CONFIRM_ROLLBACK_DATA_LOSS, "roll Sew back to a version that loses data"),
+    (crate::sew::recording::CONFIRM_ENABLE, "turn on call recording in Sew"),
+    ("clone-approve", "approve a workspace clone"),
+    ("chat-keys-emergency", "wipe the chat keys in an emergency"),
+    (crate::sew::governed::CONFIRM_GOVERNANCE, "change who governs a chat Space"),
+    ("chat-owner-handoff", "open Sew as its owner in your browser (a one-time code)"),
+    (crate::chat_pass::handoff::END_CONFIRM_ACTION, "end the owner's chat sessions"),
+    (k2_core::sew_chat::CONFIRM_APPROVE, "approve a queued chat post"),
+    (k2_core::sew_chat::CONFIRM_APPROVE_BATCH, "approve a batch of queued chat posts"),
+    (k2_core::sew_chat::CONFIRM_BEHALF_APPROVE, "approve a post an assistant made for you"),
+    (crate::garden_data::guest_rooms::CONFIRM_ACTION, "change a Garden's guest rooms"),
+    (k2_core::llm_accounts::auto_next::CONFIRM_ACTION, "let your AI subscriptions switch to the next one by themselves"),
+];
+
+/// [`CONFIRM_WORDS`]' words for `action`. Every action that reaches
+/// `bound_step`'s last branch has a row (a test holds them to the list).
+fn confirm_words(action: &str) -> &'static str {
+    CONFIRM_WORDS.iter().find(|(a, _)| *a == action).map_or("approve a vault confirm", |(_, w)| *w)
+}
+
+/// The text of this computer's own person check for a vault confirm
+/// (Touch ID or the login password on a Mac, Windows Hello on Windows).
+/// macOS shows "<app> is trying to <text>", so the text starts with a
+/// verb and names the vault: "use your <product> vault to <the words>",
+/// the words being a builder's or [`CONFIRM_WORDS`]' (control characters
+/// dropped, at most 160 characters, a capitalised first verb in lower
+/// case). `presence::prompt` words the person checks of its own actions.
+pub(crate) fn sheet_text(reason: &str) -> String {
+    let words: String = reason.chars().filter(|ch| !ch.is_control()).take(160).collect();
+    let words = words.trim();
+    let mut chars = words.chars();
+    let words = match (chars.next(), chars.next()) {
+        // "Give …" reads "give …"; "SMTP …" or "WARNING" is left alone.
+        (Some(a), Some(b)) if a.is_uppercase() && b.is_lowercase() => format!("{}{}", a.to_lowercase(), &words[a.len_utf8()..]),
+        _ => words.to_string(),
+    };
+    format!("use your {PRODUCT_NAME} vault to {words}")
+}
+
 fn confirm_start(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str) -> Result<Value, VaultError> {
     human_admin(c)?;
     let b: ConfirmBody = parse(body)?;
@@ -2881,13 +2953,17 @@ fn bound_step(vault: &LocalVault, c: &VaultCaller, action: &str, b: &ConfirmBody
         let reason = reason.map_err(|m| err("bad_secret_id", 400, m))?;
         (b.secret_id.as_deref().map(|s| s.trim().to_string()), reason)
     } else {
-        let label = b.label.as_deref().map(|l| format!(" {}", l.chars().take(64).collect::<String>())).unwrap_or_default();
-        (b.secret_id.clone(), format!("{}{label}", action.replace('-', " ")))
+        // An action with no builder: its own words, then the client's label.
+        let label: String = b.label.as_deref().unwrap_or("").chars().filter(|ch| !ch.is_control()).take(64).collect();
+        let label = label.trim();
+        let label = if label.is_empty() { String::new() } else { format!(" ({label})") };
+        (b.secret_id.clone(), format!("{}{label}", confirm_words(action)))
     })
 }
 
 /// Check one person-confirm method and mint a token bound to (action,
-/// secret, caller). `reason` is the macOS sheet's text after "K2 vault: ".
+/// secret, caller). `reason` is the step's words; the macOS sheet shows
+/// them through [`sheet_text`].
 /// Shared by `/cli/vault/confirm/finish` and `/cli/clone/vault/confirm`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn confirm_check(
@@ -2936,7 +3012,7 @@ fn confirm_check_as(
             Actor::Login { username, .. } => check_connect_password(vault, username, password.unwrap_or("")),
             _ => Err(err("bad_method", 400, "connect-password is for a Connect login")),
         },
-        "local-auth" => local_auth(&format!("{PRODUCT_NAME} vault: {}", reason.chars().filter(|ch| !ch.is_control()).take(160).collect::<String>())),
+        "local-auth" => local_auth(&sheet_text(reason)),
         presence::OWNER_LOGIN_PASSWORD if owner_password_ok(vault, c, action) => {
             presence::owner_login_check(vault, action, username, password.unwrap_or(""))
         }

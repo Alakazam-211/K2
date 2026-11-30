@@ -394,7 +394,7 @@ fn local_check(action: &str, method: &str, reason: &str, secret: Option<&str>) -
         let shown = if presence::is_action(action) {
             presence::prompt(action, secret)
         } else {
-            format!("{} vault: {}", k2_core::brand::PRODUCT_NAME, reason.chars().filter(|ch| !ch.is_control()).take(160).collect::<String>())
+            super::sheet_text(reason)
         };
         let method = method.to_string();
         Box::new(move |stop| os_prompt(&method, &shown, stop))

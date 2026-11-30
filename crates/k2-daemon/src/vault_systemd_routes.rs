@@ -468,23 +468,25 @@ pub fn author_of(vault: &LocalVault, secret_id: &str, version: u32) -> Result<Au
 
 /// (digest, text) for a plan, both derived by the daemon from the request
 /// it will run. Place and replace name the version and who wrote it; a
-/// value no person wrote leads with a warning.
+/// value no person wrote carries a warning beside who wrote it (the text
+/// starts with its verb: macOS shows "<app> is trying to <text>").
 fn plan_text(vault: &LocalVault, c: &VaultCaller, op: Op, p: &CredPlan, door: &dyn CredsDoor) -> Result<(String, String), VaultError> {
     let m = person_secret(vault, c, &p.sel, door)?;
     let version = p.version.unwrap_or(m.latest_version);
-    // (what, warning): the warning leads the whole text.
-    let who = |v: u32| -> Result<(String, &'static str), VaultError> {
+    // The secret, its version and who wrote it; a warning in the same
+    // brackets when no person did, early enough to show on a short sheet.
+    let who = |v: u32| -> Result<String, VaultError> {
         let a = author_of(vault, &m.id, v)?;
-        let warn = if a.person { "" } else { "WARNING: no person wrote this value. " };
-        Ok((format!("{} v{v} ({})", m.name, a.text), warn))
+        let warn = if a.person { "" } else { "; WARNING: no person wrote this value" };
+        Ok(format!("{} v{v} ({}{warn})", m.name, a.text))
     };
     match op {
         Op::Place => {
             let unit = unit_of(p)?;
             let cred = cred_of(p, &m)?;
-            let (what, warn) = who(version)?;
+            let what = who(version)?;
             let text = format!(
-                "{warn}put {what} into {unit} as systemd credential {cred}{} (root reads it; only people may change it there)",
+                "put {what} into {unit} as systemd credential {cred}{} (root reads it; only people may change it there)",
                 if p.restart { ", then restart the unit" } else { "" }
             );
             Ok((plan_digest(op, &m.id, version, &unit, &cred, p.restart, p.accept_agent_value, &[]), text))
@@ -509,8 +511,8 @@ fn plan_text(vault: &LocalVault, c: &VaultCaller, op: Op, p: &CredPlan, door: &d
             let text = if units.is_empty() {
                 format!("re-place {}: nothing is behind", m.name)
             } else {
-                let (what, warn) = who(version)?;
-                format!("{warn}re-place {what} into {}", units.join(", "))
+                let what = who(version)?;
+                format!("re-place {what} into {}", units.join(", "))
             };
             Ok((plan_digest(op, &m.id, version, "", "", false, p.accept_agent_value, &ids), text))
         }
@@ -967,8 +969,8 @@ pub fn rollback_binding(vault: &LocalVault, c: &VaultCaller, plan: &RollbackPlan
             ),
         ));
     }
-    let warn = if a.person { "" } else { "WARNING: no person wrote that version. " };
-    let text = format!("{warn}roll {} back to v{target} ({}) and re-place it into {}", m.name, a.text, units.join(", "));
+    let warn = if a.person { "" } else { "; WARNING: no person wrote that version" };
+    let text = format!("roll {} back to v{target} ({}{warn}) and re-place it into {}", m.name, a.text, units.join(", "));
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
     for part in ["rollback", m.id.as_str(), &target.to_string(), &row_ids(&rows).join(","), if plan.accept_agent_value { "1" } else { "0" }] {

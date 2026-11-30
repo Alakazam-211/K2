@@ -2040,10 +2040,10 @@ fn the_prompt_says_what_it_unlocks_and_who_asks() {
     });
     assert_eq!(
         presence::fake::last_prompt().as_deref(),
-        Some(format!("{} vault: export your vault to another server (move key ab12cd) (asked from agent scout in a K2 terminal)", k2_core::brand::PRODUCT_NAME).as_str())
+        Some(format!("export your {} vault to another server (move key ab12cd) (asked from agent scout in a K2 terminal)", k2_core::brand::PRODUCT_NAME).as_str())
     );
     let _ = presence_token(&t, &owner(), presence::RECOVERY_SETUP, None);
-    assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("{} vault: show your vault recovery words", k2_core::brand::PRODUCT_NAME).as_str()));
+    assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("show your {} vault recovery words", k2_core::brand::PRODUCT_NAME).as_str()));
 }
 
 /// The recovery words go only to a person's channel: never to a peer on
@@ -2197,7 +2197,7 @@ fn an_owner_token_caller_cannot_create_a_login_that_passes_the_presence_check() 
         let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
         assert_eq!((status(&r), code(&body(&r))), (403, "confirm_failed"), "{}", r.body);
         assert_eq!(cu::role_for_user("eve"), Some(R::Admin));
-        assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("{}: make login eve an owner of this server{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str()));
+        assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("make login eve an owner of this server{}", presence::ASKED_BY_OWNER_KEY).as_str()));
     }
     {
         let _p = Presence::approving();
@@ -2414,4 +2414,131 @@ fn an_owner_purge_needs_an_owner_password_and_says_how_to_set_one() {
     assert_eq!((s, v["methods"].clone()), (200, json!(["vault-password"])), "{v}");
     let (s, v) = purge(&owner_tty(), "app-purge", presence::OWNER_LOGIN_PASSWORD, "olive-pass-123");
     assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
+}
+
+/// What the local-auth fake was asked last (a fn pointer can't capture).
+static SHEET_SEEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// K2 Design: macOS shows a person check as "<app> is trying to <text>",
+/// so every vault confirm's text is a verb phrase that names the vault.
+/// Every action is worded once: by a builder of its own, or by a row of
+/// CONFIRM_WORDS when `bound_step` falls through to it (each row's action
+/// really does); every row, and presence's own words, start with a verb;
+/// and the sheet frames them as "use your <product> vault to <words>".
+#[test]
+fn every_vault_confirm_reads_as_a_verb_phrase_on_the_sheet() {
+    // The verbs the words start with (rows, presence, builders).
+    const VERBS: &[&str] = &[
+        "accept", "add", "approve", "bind", "change", "choose", "copy", "delete", "end", "export", "finish", "give",
+        "hand", "let", "lock", "loosen", "make", "move", "open", "pair", "put", "re-key", "re-place", "remove",
+        "replace", "require", "restore", "resume", "reveal", "roll", "rotate", "seal", "send", "set", "share",
+        "show", "store", "suspend", "switch", "take", "turn", "use", "widen", "wipe", "write",
+    ];
+    let verb_first = |s: &str| VERBS.contains(&s.split(' ').next().unwrap_or(""));
+    // The actions whose words come from a builder (bound_step's other
+    // branches, presence::reason, the phone card's original action).
+    let built: &[&str] = &[
+        crate::permission::actions::vault::SHARE_CONFIRM,
+        crate::permission::actions::chat_cards::KEY_CONFIRM,
+        crate::permission::actions::chat_cards::GOV_CONFIRM,
+        crate::permission::actions::recording::CONFIRM,
+        crate::apps::recording_routes::CONFIRM_WIDEN,
+        crate::apps::recording_routes::CONFIRM_OWNER,
+        crate::permission::actions::voice_recording::START_CONFIRM,
+        crate::permission::actions::voice_recording::DM_CONFIRM,
+        presence::RECOVERY_SETUP,
+        presence::PASSWORD_SET,
+        presence::BACKUP_EXPORT_INITIAL,
+        presence::BOX_MOVE_EXPORT,
+        presence::BACKUP_KEY_ADD,
+        presence::OWNER_LOGIN,
+        presence::ISOLATION_LAYOUT,
+        crate::vault_use_routes::BACKUP_KEY_CONFIRM,
+        crate::vault_use_routes::BACKUP_EXPORT_CONFIRM,
+        crate::vault_use_routes::CARRY_EXPORT_CONFIRM,
+        k2_core::compute::trust::CONFIRM_TRUST,
+        k2_core::compute::trust::CONFIRM_SIGNER,
+        crate::app_push::creds::CONFIRM_ACTION,
+        crate::app_push::CONFIRM_ON,
+        crate::app_pairing::CONFIRM_ACTION,
+        crate::apps::chat_key_routes::CONFIRM_ACTION,
+        crate::clone_vault::CONFIRM_ACTION,
+        crate::vault_systemd_routes::CONFIRM_ACTION,
+        crate::email_notify::CONFIRM_SENDER,
+        crate::email_notify::CONFIRM_SYSTEM_SENDER,
+        crate::email_notify::CONFIRM_RELAY,
+        crate::email_notify::CONFIRM_TEST,
+        crate::email_notify::CONFIRM_APP_ON,
+        crate::email_notify::CONFIRM_APP_ANY,
+        crate::email_notify::CONFIRM_RESUME,
+        crate::email_notify::CONFIRM_AGENT_ON,
+        phone::CARD_CONFIRM,
+        crate::compliance_routes::PURGE_CONFIRM_ACTION,
+    ];
+    let worded = |a: &str| CONFIRM_WORDS.iter().filter(|(w, _)| *w == a).count();
+    for (a, words) in CONFIRM_WORDS {
+        assert_eq!(worded(a), 1, "{a}: one row");
+        assert!(CONFIRM_ACTIONS.contains(a), "{a}: a row for a confirm action");
+        assert!(!built.contains(a), "{a}: a row and a builder");
+        assert!(verb_first(words), "{a}: {words:?} starts with a verb");
+        assert!(!words.ends_with('.') && !words.chars().next().is_some_and(char::is_uppercase), "{a}: {words:?}");
+    }
+    let t = vault();
+    for a in CONFIRM_ACTIONS {
+        assert_eq!(CONFIRM_ACTIONS.iter().filter(|x| *x == a).count(), 1, "{a}: listed once");
+        assert!(built.contains(a) != (worded(a) == 1), "{a}: worded by a builder or by CONFIRM_WORDS, exactly one");
+        if worded(a) == 1 {
+            // No builder answers it: bound_step falls through to the row.
+            let (sid, text) = bound_step(&t.v, &owner(), a, &ConfirmBody::default()).unwrap_or_else(|e| panic!("{a}: {}", e.code));
+            assert_eq!((sid, text.as_str()), (None, confirm_words(a)), "{a}");
+            let b = ConfirmBody { label: Some("  the\nimport ".into()), ..Default::default() };
+            let (_, text) = bound_step(&t.v, &owner(), a, &b).unwrap_or_else(|e| panic!("{a}: {}", e.code));
+            assert_eq!(text, format!("{} (theimport)", confirm_words(a)), "{a}: the label in brackets, no control characters");
+        }
+    }
+    // presence's own steps, every shape.
+    let r = k2_vault::agefmt::Identity::generate().recipient();
+    for (a, s) in [
+        (presence::PASSWORD_SET, None),
+        (presence::RECOVERY_SETUP, None),
+        (presence::BACKUP_EXPORT_INITIAL, Some("/tmp/bk".to_string())),
+        (presence::BACKUP_EXPORT_INITIAL, None),
+        (presence::BOX_MOVE_EXPORT, Some("export:ab12".to_string())),
+        (presence::BOX_MOVE_EXPORT, None),
+        (presence::BACKUP_KEY_ADD, Some(format!("add:{}", r.encode()))),
+        (presence::BACKUP_KEY_ADD, None),
+        (presence::ISOLATION_LAYOUT, None),
+        (presence::OWNER_LOGIN, Some("role:eve".to_string())),
+        (presence::OWNER_LOGIN, Some("password:eve".to_string())),
+        (presence::OWNER_LOGIN, Some("principal:ws1".to_string())),
+        (presence::OWNER_LOGIN, Some("compliance-setting:enabled=false".to_string())),
+        (presence::OWNER_LOGIN, None),
+    ] {
+        let words = presence::reason(a, s.as_deref());
+        assert!(verb_first(&words), "{a}: {words:?} starts with a verb");
+        assert_eq!(presence::prompt(a, s.as_deref()), words, "{a}: the prompt is the step's words");
+        if a != presence::OWNER_LOGIN && a != presence::ISOLATION_LAYOUT {
+            assert!(words.contains(&format!("{PRODUCT_NAME} vault")), "{a}: names the vault: {words:?}");
+        }
+    }
+    // The sheet's frame.
+    let pn = PRODUCT_NAME;
+    assert_eq!(sheet_text("reveal a secret (OPENAI_KEY)"), format!("use your {pn} vault to reveal a secret (OPENAI_KEY)"));
+    assert_eq!(sheet_text("Give App x a chat key"), format!("use your {pn} vault to give App x a chat key"), "a capitalised verb in lower case");
+    assert_eq!(sheet_text("SMTP relay"), format!("use your {pn} vault to SMTP relay"), "an all-caps word is left alone");
+    assert_eq!(sheet_text(" rotate\nthe\u{1b}key "), format!("use your {pn} vault to rotatethekey"));
+    let long = format!("reveal {}", "x".repeat(400));
+    assert_eq!(sheet_text(&long), format!("use your {pn} vault to {}", &long[..160]), "at most 160 characters of words");
+    for (a, words) in CONFIRM_WORDS {
+        assert_eq!(sheet_text(words), format!("use your {pn} vault to {words}"), "{a}");
+    }
+    // End to end: the text this computer's check is given.
+    test_hooks::set_local_auth_fake(Some(|r| {
+        *SHEET_SEEN.lock().expect("seen") = Some(r.to_string());
+        Ok(())
+    }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "method": "local-auth", "label": "OPENAI_KEY" }));
+    test_hooks::set_local_auth_fake(None);
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(SHEET_SEEN.lock().expect("seen").as_deref(), Some(format!("use your {pn} vault to reveal a secret (OPENAI_KEY)").as_str()));
 }

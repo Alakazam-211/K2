@@ -366,6 +366,9 @@ fn fenced_probes() -> Vec<(&'static str, Vec<u8>)> {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_socket_serves_a_person_and_refuses_inside_k2_on_every_route() {
+    // The audit log is under $HOME: hold one home from the first refusal
+    // to the read, so another test moving HOME can't split them.
+    let _home = crate::test_support::TempHome::new();
     let me = std::process::id();
     let person = live("p", Judge { daemon_no_new_privs: daemon_no_new_privs(), ..Judge::default() });
     let raw = ask(&person, request("GET", crate::vault_routes::STATUS, "")).await;
@@ -388,6 +391,9 @@ async fn the_socket_serves_a_person_and_refuses_inside_k2_on_every_route() {
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_process_with_no_new_privs_is_refused_on_every_route() {
+    // The audit log is under $HOME: hold one home from the first refusal
+    // to the read, so another test moving HOME can't split them.
+    let _home = crate::test_support::TempHome::new();
     let sock = live("n", Judge::default());
     for (what, req) in fenced_probes() {
         let raw = ask_from_child(&sock, req, true).await;

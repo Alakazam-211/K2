@@ -303,13 +303,13 @@ async fn link_p5_mints_a_key_that_can_only_message_this_workspace_and_hands_it_t
     let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!((s.as_str(), a["error"]["code"].as_str()), ("403 Forbidden", Some(crate::agent_access::presence::CONFIRM_REQUIRED)), "{a}");
     assert!(!got.exists(), "nothing handed over without the confirm");
-    let request = v["id"].as_str().expect("request id").to_string();
+    let request = v["request"].as_str().unwrap_or_else(|| panic!("the card's request id: {v}")).to_string();
     let tok = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&request), "owner", "local-auth");
     let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": tok }));
     *P5_FOR_TESTS.lock().unwrap() = None;
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
-    let key = std::fs::read_to_string(&got).expect("p5 got the key on stdin");
+    let key = std::fs::read_to_string(&got).unwrap_or_else(|e| panic!("p5 got the key on stdin ({e}): {a}"));
     let args = std::fs::read_to_string(dir.join("got.args")).unwrap();
     assert_eq!(args.trim(), format!("k2 link {} --path {} --key-stdin", ws.handle, pws(&ws).path));
     let p = k2_core::api_keys::resolve_api_key(key.trim()).expect("a live key");

@@ -1,4 +1,7 @@
 import { TERMINAL_ENGINE_NAME } from '@/lib/brand-copy'
+
+/** Re-exported for TerminalPane's own label (one import line there). */
+export { TERMINAL_ENGINE_NAME }
 /**
  * TerminalPane's two non-grid states, kept out of the pane's own file.
  *

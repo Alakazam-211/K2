@@ -91,6 +91,9 @@ mod hosts_tests;
 pub mod agent_file;
 use agent_file::Agent;
 
+#[path = "brand_file_look.rs"]
+mod look_file;
+
 /// Why this brand can't be built for `target_os` (cargo's
 /// `CARGO_CFG_TARGET_OS`), if it can't: a brand with `cli.no_bash` true has
 /// no command on Windows, which has only the shell CLI until the k5
@@ -997,11 +1000,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
     let path_links = get_bool(doc, "install", "path_links")?.unwrap_or(true);
     let icons = get_str(doc, "look", "icons", check_rel_path)?;
     let accent = get_str(doc, "look", "accent", check_colour)?;
-    // look.mark and look.favicons are the web renderer's (the logo and the
-    // browser-tab icons, read by scripts/brand-values.mjs, which checks the
-    // files themselves); this reader checks their shape and keeps neither.
-    get_str(doc, "look", "mark", check_mark_path)?;
-    get_str(doc, "look", "favicons", check_inside_path)?;
+    look_file::check_web_look(doc)?;
     let site = inherit(
         get_str(doc, "links", "site", check_https)?,
         b(|f| &f.site),
@@ -1337,27 +1336,6 @@ fn check_rel_path(v: &str, field: &str) -> Result<(), String> {
         return Err(format!(
             "{field} {v:?} must be a folder from the brand folder: relative, parts split by /"
         ));
-    }
-    Ok(())
-}
-
-/// A path inside the brand folder: relative, parts split by `/`, no `.`
-/// or `..` part.
-fn check_inside_path(v: &str, field: &str) -> Result<(), String> {
-    check_rel_path(v, field)?;
-    if v.split('/').any(|p| p == "." || p == "..") {
-        return Err(format!(
-            "{field} {v:?} must be inside the brand folder (no . or .. part)"
-        ));
-    }
-    Ok(())
-}
-
-/// `look.mark`: an `.svg` or `.png` file inside the brand folder.
-fn check_mark_path(v: &str, field: &str) -> Result<(), String> {
-    check_inside_path(v, field)?;
-    if !(v.ends_with(".svg") || v.ends_with(".png")) {
-        return Err(format!("{field} {v:?} must be an .svg or a .png file"));
     }
     Ok(())
 }
@@ -2069,12 +2047,12 @@ mod tests {
 
     /// A brand file in a folder of its own under the temp dir, removed
     /// when dropped.
-    struct TempBrand {
+    pub(super) struct TempBrand {
         dir: PathBuf,
     }
 
     impl TempBrand {
-        fn new(tag: &str, text: Option<&str>) -> TempBrand {
+        pub(super) fn new(tag: &str, text: Option<&str>) -> TempBrand {
             let dir =
                 std::env::temp_dir().join(format!("k2-brand-test-{}-{tag}", std::process::id()));
             if dir.exists() {
@@ -2087,7 +2065,7 @@ mod tests {
             TempBrand { dir }
         }
 
-        fn file(&self) -> PathBuf {
+        pub(super) fn file(&self) -> PathBuf {
             self.dir.join("brand.toml")
         }
     }
@@ -2864,23 +2842,6 @@ call_name = "Hub Calls"
             .fields
     }
 
-    /// `look.mark` and `look.favicons` (the web renderer's logo and tab
-    /// icons) load; this reader keeps neither, so the fields are the same.
-    #[test]
-    fn a_mark_and_favicons_load() {
-        let plain = TempBrand::new("look-plain", Some(FULL));
-        let with = TempBrand::new(
-            "look-mark",
-            Some(&full_with(
-                "icons = \"assets/icons\"",
-                "icons = \"assets/icons\"\nmark = \"icons/mark.svg\"\nfavicons = \"icons/favicons\"",
-            )),
-        );
-        let a = load(&plain.file(), &default_file()).expect("the full file loads");
-        let b = load(&with.file(), &default_file()).expect("a mark and favicons load");
-        assert_eq!(a.fields, b.fields);
-    }
-
     /// Every field a brand may set is read as set, the machine names and
     /// the app's ids included.
     #[test]
@@ -3157,10 +3118,6 @@ call_name = "Hub Calls"
             ("accent = \"#3A6FF7\"", "accent = \"#3A6FF\"", "look.accent \"#3A6FF\" must be a colour in hex"),
             ("icons = \"assets/icons\"", "icons = \"/abs/icons\"", "look.icons \"/abs/icons\" must be a folder from the brand folder"),
             ("icons = \"assets/icons\"", "icons = \"assets//icons\"", "look.icons \"assets//icons\" must be a folder"),
-            ("icons = \"assets/icons\"", "icons = \"assets/icons\"\nmark = \"../mark.svg\"", "look.mark \"../mark.svg\" must be inside the brand folder"),
-            ("icons = \"assets/icons\"", "icons = \"assets/icons\"\nmark = \"/mark.svg\"", "look.mark \"/mark.svg\" must be a folder from the brand folder"),
-            ("icons = \"assets/icons\"", "icons = \"assets/icons\"\nmark = \"icons/mark.jpg\"", "look.mark \"icons/mark.jpg\" must be an .svg or a .png file"),
-            ("icons = \"assets/icons\"", "icons = \"assets/icons\"\nfavicons = \"icons/../..\"", "look.favicons \"icons/../..\" must be inside the brand folder"),
             ("support_email = \"help@example.invalid\"", "support_email = \"help\"", "links.support_email \"help\" must be an email address"),
             ("contact_email = \"hello@example.invalid\"", "contact_email = \"hello\"", "links.contact_email \"hello\" must be an email address"),
             ("contact_email = \"hello@example.invalid\"", "contact_email = \"\"", "links.contact_email is empty"),

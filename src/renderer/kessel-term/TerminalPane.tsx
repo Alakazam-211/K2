@@ -97,7 +97,7 @@ import {
 } from '@/components/Terminal/terminalLinkDetector'
 import { TerminalComposeBar } from '@/components/Terminal/TerminalComposeBar'
 import { shouldShowTerminalComposeBar } from '@/components/Terminal/terminalCompose'
-import { TerminalErrorBox, TerminalHeldLabel } from './terminalPaneStates'
+import { TERMINAL_ENGINE_NAME, TerminalErrorBox, TerminalHeldLabel } from './terminalPaneStates'
 import {
   SessionColumns,
   useReportTerminalThreadHandle,
@@ -193,7 +193,6 @@ import {
   probeCellMetrics,
 } from './measurePaneFit'
 import { usePinnedSizeStore, type PinnedSize } from '@/stores/pinned-size'
-import { TERMINAL_ENGINE_NAME } from '@/lib/brand-copy'
 
 /**
  * Focus the terminal shadow input only when safe — never steal from the

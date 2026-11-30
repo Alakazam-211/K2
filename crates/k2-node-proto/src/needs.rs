@@ -396,11 +396,20 @@ pub fn valid_package(p: &str) -> bool {
 }
 
 /// mise tool names: `node`, `python`, `aqua:cli/cli`, `npm:prettier`.
+/// After a backend's `:` the name may have capitals
+/// (`aqua:EmbarkStudios/cargo-deny`): the aqua registry and Go module
+/// paths are case-sensitive, so the spelling is kept as typed.
 fn valid_tool(t: &str) -> bool {
+    let caps_from = t.find(':').map_or(usize::MAX, |i| i + 1);
     !t.is_empty()
         && t.len() <= 64
         && t.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.' | ':' | '/'))
+        && t.char_indices().all(|(i, c)| {
+            c.is_ascii_lowercase()
+                || (i >= caps_from && c.is_ascii_uppercase())
+                || c.is_ascii_digit()
+                || matches!(c, '-' | '_' | '.' | ':' | '/')
+        })
         && !t.contains("..")
         && !t.ends_with('/')
         && !t.ends_with(':')
@@ -452,6 +461,16 @@ pub fn parse(token: &str) -> Result<Need, String> {
         None => (t, "latest"),
     };
     let tool = canonical_tool(tool);
+    // A backend's name is lowercase whatever the case typed (`AQUA:x/y` is
+    // `aqua:x/y`); the name after it keeps its case ([`valid_tool`]).
+    let lowered;
+    let tool = match tool.split_once(':') {
+        Some((backend, rest)) if backend.bytes().any(|b| b.is_ascii_uppercase()) => {
+            lowered = format!("{}:{rest}", backend.to_ascii_lowercase());
+            lowered.as_str()
+        }
+        _ => tool,
+    };
     if !valid_tool(tool) {
         return Err(format!("{t:?}: a tool is <name>@<version> (e.g. node@22, python@3.12, rust@stable)"));
     }
@@ -582,6 +601,27 @@ mod tests {
         assert_eq!(parse("nextest").unwrap(), Need::Nextest);
         assert_eq!(parse("sys:libssl-dev").unwrap(), Need::System { package: "libssl-dev".into() });
         assert_eq!(parse("aqua:cli/cli@2").unwrap().token(), "aqua:cli/cli@2");
+    }
+
+    /// 0.46.20: an aqua (or other backend) name keeps the capitals its
+    /// registry spells it with (`need_invalid` before); the backend's name
+    /// is lowercased. A plain tool, a backend name and the first letter
+    /// stay lowercase-only, and nothing else gets in with the capitals.
+    #[test]
+    fn a_backend_name_keeps_its_case() {
+        let n = parse("aqua:EmbarkStudios/cargo-deny@0.20.2").unwrap();
+        assert_eq!(n, Need::Tool { tool: "aqua:EmbarkStudios/cargo-deny".into(), version: "0.20.2".into() });
+        assert_eq!(n.token(), "aqua:EmbarkStudios/cargo-deny@0.20.2");
+        assert!(check_supported(&n).is_ok());
+        assert_eq!(parse("AQUA:EmbarkStudios/cargo-deny@0.20.2").unwrap(), n, "the backend is lowercased");
+        assert_eq!(parse("Aqua:cli/cli@2").unwrap().token(), "aqua:cli/cli@2");
+        assert_eq!(parse("go:github.com/BurntSushi/toml/cmd/tomlv@1").unwrap().token(), "go:github.com/BurntSushi/toml/cmd/tomlv@1");
+        assert_eq!(parse("aqua:embarkstudios/cargo-deny@0.20.2").unwrap().token(), "aqua:embarkstudios/cargo-deny@0.20.2");
+        assert!(parse_all(&["aqua:EmbarkStudios/cargo-deny@0.20.2", "node@22"]).is_ok());
+        for bad in ["Node@22", "CMAKE@3", "aqua:Embark Studios/x@1", "aqua:X/y;z@1", "aqua:../X@1", "aqua:X/@1", "ASDF:X/y@1"] {
+            let r = parse(bad).and_then(|n| check_supported(&n).map(|_| n));
+            assert!(r.is_err(), "{bad}: {r:?}");
+        }
     }
 
     /// CE-16 / CE-A10: components ride on the token with `+` (needs are

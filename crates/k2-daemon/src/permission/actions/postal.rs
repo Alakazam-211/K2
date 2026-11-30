@@ -718,8 +718,23 @@ enum Asker<'a> {
     Agent { session: &'a str },
 }
 
-/// Put one card up on the workspace's pinned Thread (joining a batch when
-/// one fits). Answers `{card, request, addr, batch}`, `{card, request,
+/// The Thread an agent's ask goes on: the asking session's own when it is a
+/// sidecar (`<ws>/<n>`, the chat its person is looking at), as
+/// `permission/routes.rs` and `apps/held_cards.rs` place theirs (0.46.6
+/// client papercut 12); else the pinned Chat. K2's own cards (`Daemon`)
+/// always go on the pinned Chat. `(conversation, address)`.
+fn asking_thread(ws_id: &str, handle: &str, asker: Asker<'_>) -> Option<(String, String)> {
+    let own = match asker {
+        Asker::Agent { session } => crate::cell_identity::sidecar_thread_addr(ws_id, session)
+            .and_then(|a| crate::overlay_routes::conversation_for_addr(&a).map(|c| (c, a))),
+        Asker::Daemon => None,
+    };
+    own.or_else(|| crate::overlay_routes::pinned_chat_of(ws_id).map(|c| (c, handle.to_string())))
+}
+
+/// Put one card up on the asking agent's Thread ([`asking_thread`]: a
+/// sidecar's own, else the pinned Chat), joining a batch when one fits.
+/// Answers `{card, request, addr, batch}`, `{card, request,
 /// waiting: true}` when one is open already, `{card: null, why}` when it
 /// can't go up, or `{card: null, limited: {status, code, hint}}` when an
 /// agent's ask hit a limit.
@@ -728,13 +743,21 @@ fn present(ws: &Ws, action: &str, params: Map<String, Value>, why: &str, held_re
         return json!({ "card": null, "why": "not registered" });
     };
     let hash = params_hash(&params);
-    if let Some(open) = open_for(&ws.id, action, held_ref.as_deref()).into_iter().find(|r| held_ref.is_some() || r.params_hash == hash) {
+    let handle = present::workspace_handle(&ws.id);
+    let thread = asking_thread(&ws.id, &handle, asker);
+    // An agent's ask answers with the card already open on ITS Thread, never
+    // one on another Thread its person may not see (a sidecar's owner never
+    // saw the pinned Chat's Postal switch card, 0.46.19 field report).
+    let same_thread = |r: &PermissionRequest| match (asker, &thread) {
+        (Asker::Agent { .. }, Some((conv, _))) => r.conversation_id.as_deref() == Some(conv.as_str()),
+        _ => true,
+    };
+    if let Some(open) = open_for(&ws.id, action, held_ref.as_deref()).into_iter().find(|r| (held_ref.is_some() || r.params_hash == hash) && same_thread(r)) {
         return json!({ "card": open.card_id, "request": open.display_id(), "waiting": true, "addr": open.addr });
     }
-    let Some(conversation_id) = crate::overlay_routes::pinned_chat_of(&ws.id) else {
+    let Some((conversation_id, thread_addr)) = thread else {
         return json!({ "card": null, "why": "this agent has no pinned chat Thread to put the card on" });
     };
-    let handle = present::workspace_handle(&ws.id);
     let ctx = Ctx { workspace_id: ws.id.clone(), workspace_handle: handle.clone(), params: params.clone() };
     if let Check::Moved(why) | Check::Unavailable { why, .. } = reg.check_named(&ctx) {
         return json!({ "card": null, "why": why });
@@ -754,7 +777,7 @@ fn present(ws: &Ws, action: &str, params: Map<String, Value>, why: &str, held_re
         workspace_id: ws.id.clone(),
         session_id: Some(session).filter(|s| !s.is_empty()),
         conversation_id: None,
-        addr: Some(handle.clone()),
+        addr: Some(thread_addr.clone()),
         card_id: None,
         action: action.to_string(),
         params: Value::Object(params),
@@ -797,7 +820,7 @@ fn present(ws: &Ws, action: &str, params: Map<String, Value>, why: &str, held_re
         };
         answer::audit(k2_core::permission::audit_event::REQUEST, &by, if by == "k2" { "daemon" } else { "passport" }, &stored);
     }
-    json!({ "card": placed.card_id, "request": req.display_id(), "addr": handle, "batch": placed.batch })
+    json!({ "card": placed.card_id, "request": req.display_id(), "addr": thread_addr, "batch": placed.batch })
 }
 
 /// The route's answer for a card it put up (or found open).
@@ -829,7 +852,7 @@ fn asked(v: Value, action: &str, what: &str, hint: &str) -> CliResponse {
     )
 }
 
-const ANSWER_COMES_BACK: &str = "a person answers the card on your pinned Thread; the answer comes back to you as a [permission:] turn";
+const ANSWER_COMES_BACK: &str = "a person answers the card on your Thread (addr); the answer comes back to you as a [permission:] turn";
 
 /// An agent's invite: K2 presents `postal.invite` with the agent's why.
 pub(crate) fn ask_invite(ws: &Ws, session: &str, to: &str, why: &str) -> CliResponse {

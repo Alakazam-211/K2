@@ -937,6 +937,50 @@ fn a_sidecars_ask_lands_on_its_own_thread_and_the_answer_comes_back_to_it() {
     assert!(inject::sent_to(&ws.handle).iter().all(|t| !t.contains(&id)), "the main session gets no turn for the sidecar's ask");
 }
 
+/// 0.46.20 (a 0.46.19 field report): an agent's Postal ask (`k2 postal
+/// enable`) from a side chat goes on that side chat's own Thread, the one
+/// its person is in, as every other ask does. It went on the pinned Chat,
+/// which that person never saw. The pinned session's own ask still goes on
+/// the pinned Chat, and an ask again answers with the card on its own Thread.
+#[cfg(unix)]
+#[test]
+fn a_sidecars_postal_ask_lands_on_its_own_thread() {
+    let _db = k2_core::db::scoped_for_test();
+    let _off = crate::postal_routes::switch_for_test(false);
+    let ws = seed("pcpost");
+    let conv = uuid::Uuid::new_v4().to_string();
+    seed_sidecar(&ws, &conv, "helper");
+    let side_addr = format!("{}/helper", ws.handle);
+    let cell = LiveCell::spawn(&conv);
+    let enable = |who: &Who| -> Value {
+        let r = crate::postal_routes::handle(crate::postal_routes::ENABLE, who.clone(), true, b"{}", &HashMap::new());
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body))
+    };
+
+    let v = enable(&cell.passport(&ws));
+    assert_eq!(v["asked"], true, "{v}");
+    assert_eq!(v["addr"], side_addr.as_str(), "the card names the side chat's Thread: {v}");
+    let card = card_of(&v);
+    let r = row(v["request"].as_str().expect("request id"));
+    assert_eq!(r.conversation_id.as_deref(), Some(conv.as_str()), "on the side chat's conversation, not the pinned {}", ws.conv);
+    assert_eq!(r.addr.as_deref(), Some(side_addr.as_str()));
+    assert!(overlay::get_thread_doc(&conv, &card).expect("doc read").is_some(), "the card doc is on the side chat's Thread");
+    assert!(overlay::get_thread_doc(&ws.conv, &card).expect("doc read").is_none(), "and not on the pinned Chat");
+
+    // Asked again from the side chat: the same open card, no second one.
+    let again = enable(&cell.passport(&ws));
+    assert_eq!((again["card"].as_str(), again["waiting"].as_bool()), (Some(card.as_str()), Some(true)), "{again}");
+
+    // The pinned session's ask goes on the pinned Chat, never answered with
+    // the side chat's card.
+    let pinned = enable(&agent(&ws));
+    assert_eq!(pinned["addr"], ws.handle.as_str(), "{pinned}");
+    let pinned_card = card_of(&pinned);
+    assert_ne!(pinned_card, card, "{pinned}");
+    assert!(overlay::get_thread_doc(&ws.conv, &pinned_card).expect("doc read").is_some(), "on the pinned Chat");
+}
+
 #[test]
 fn a_cell_that_is_not_a_sidecar_still_asks_on_the_pinned_thread() {
     let _db = k2_core::db::scoped_for_test();

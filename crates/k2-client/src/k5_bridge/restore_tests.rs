@@ -122,11 +122,12 @@ fn t47b_k5_not_installed_offers_download() {
 
 #[test]
 fn a_fact_that_cant_be_read_blocks_restore() {
-    let f = Facts { marker: Ok(false), lock_held: Ok(false), k2_real_folder: Ok(true), k5_vault_items: Err("keychain locked".into()) };
+    let plain = crate::k5_bridge::handoff::Wording::Plain;
+    let f = Facts { marker: Ok(false), lock_held: Ok(false), k2_real_folder: Ok(true), k5_vault_items: Err("keychain locked".into()), wording: plain };
     assert!(!restore_offered(&offer(&f, true)));
-    let f = Facts { marker: Err("EACCES".into()), lock_held: Ok(false), k2_real_folder: Ok(true), k5_vault_items: Ok(0) };
+    let f = Facts { marker: Err("EACCES".into()), lock_held: Ok(false), k2_real_folder: Ok(true), k5_vault_items: Ok(0), wording: plain };
     assert!(!restore_offered(&offer(&f, true)));
-    let f = Facts { marker: Ok(false), lock_held: Err("EIO".into()), k2_real_folder: Ok(true), k5_vault_items: Ok(0) };
+    let f = Facts { marker: Ok(false), lock_held: Err("EIO".into()), k2_real_folder: Ok(true), k5_vault_items: Ok(0), wording: plain };
     assert!(!restore_offered(&offer(&f, true)));
 }
 
@@ -138,4 +139,92 @@ fn restore_removes_both_flags() {
     remove_pending_flags(&home).unwrap();
     assert!(!crate::k5_bridge::pending::pending_in(&home).is_pending());
     remove_pending_flags(&home).unwrap();
+}
+
+// The Steward's v2.4 rows (PRD 12.3.4): the handoff file steers the words
+// only; a K5 vault item refuses Restore whatever the file or K2's serve
+// record says.
+
+const SHA: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+#[cfg(unix)]
+fn write_handoff(home: &Path, state: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = crate::k5_bridge::handoff::handoff_path(home).expect("a place on this system");
+    let d = p.parent().unwrap();
+    std::fs::create_dir_all(d).unwrap();
+    std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(&p, format!(r#"{{"v":1,"session_sha":"{SHA}","state":"{state}"}}"#)).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+fn write_serve_record(home: &Path) {
+    let rec = crate::k5_bridge::records::ServeRecord { v: 1, frozen_session_sha256: Some(SHA.into()), served_at: Some(1), ..Default::default() };
+    crate::k5_bridge::records::write_serve_record(&home.join(".k2"), &rec).unwrap();
+}
+
+fn k5_item() -> MemKeychain {
+    let kc = MemKeychain::new();
+    kc.put_foreign(K5_VAULT_SERVICE, "kek", b"x");
+    kc
+}
+
+/// A forged "aborted" with a K5 vault item present: refused.
+#[cfg(unix)]
+#[test]
+fn v24_a_forged_aborted_with_a_k5_item_is_refused() {
+    let home = stranded_home();
+    write_serve_record(&home);
+    write_handoff(&home, "aborted");
+    let o = offer(&facts(&home, &k5_item()), true);
+    assert!(!restore_offered(&o), "{o:?}");
+}
+
+/// K2's serve record deleted, a K5 vault item present: refused.
+#[cfg(unix)]
+#[test]
+fn v24_a_deleted_serve_record_with_a_k5_item_is_refused() {
+    let home = stranded_home();
+    write_handoff(&home, "serving");
+    assert_eq!(crate::k5_bridge::records::read_serve_record(&home.join(".k2")), Ok(None));
+    let o = offer(&facts(&home, &k5_item()), true);
+    assert!(!restore_offered(&o), "{o:?}");
+    // With no handoff file either: row 3 never skips row 2.
+    let home = stranded_home();
+    let o = offer(&facts(&home, &k5_item()), true);
+    assert!(!restore_offered(&o), "{o:?}");
+}
+
+/// A stale "serving", no K5 item, no lock holder: Restore, with the
+/// mid-switch words and the second confirm.
+#[cfg(unix)]
+#[test]
+fn v24_a_stale_serving_with_no_item_and_no_lock_asks_twice() {
+    let home = stranded_home();
+    write_serve_record(&home);
+    write_handoff(&home, "serving");
+    match offer(&facts(&home, &MemKeychain::new()), true) {
+        Offer::Interrupted { restore: true, mid_switch: true, .. } => {}
+        o => panic!("{o:?}"),
+    }
+    // "aborted" for the same serve: Restore with the plain words.
+    write_handoff(&home, "aborted");
+    match offer(&facts(&home, &MemKeychain::new()), true) {
+        Offer::Interrupted { restore: true, mid_switch: false, .. } => {}
+        o => panic!("{o:?}"),
+    }
+}
+
+/// Row 1: the lock held refuses whatever the file says.
+#[cfg(unix)]
+#[test]
+fn v24_the_lock_refuses_whatever_the_file_says() {
+    let home = stranded_home();
+    write_serve_record(&home);
+    for state in ["aborted", "committed", "serving"] {
+        write_handoff(&home, state);
+        let held = hold_lock(&home.join(".k2").join("daemon.lock")).unwrap();
+        assert_eq!(offer(&facts(&home, &MemKeychain::new()), true), Offer::K5Finishing, "{state}");
+        drop(held);
+    }
 }

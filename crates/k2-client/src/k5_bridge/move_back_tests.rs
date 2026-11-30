@@ -1,0 +1,346 @@
+//! Move back (PRD 12.3.5, v2.4): the conditions, the steps, the crash rows
+//! and the stored-path rule (Q19).
+
+use std::cell::Cell;
+use std::os::unix::fs::PermissionsExt;
+
+use super::*;
+use crate::k5_bridge::keychain::MemKeychain;
+
+struct Code(bool);
+impl CodeCheck for Code {
+    fn satisfies(&self, _p: &Path, _r: &str) -> Result<bool, String> {
+        Ok(self.0)
+    }
+}
+
+struct Stored {
+    journal: Journal,
+    rows: Cell<usize>,
+    /// Rows left once the journal is rolled back.
+    after_rollback: usize,
+    rolled: Cell<bool>,
+}
+impl Stored {
+    fn clean() -> Stored {
+        Stored { journal: Journal::NoJournal, rows: Cell::new(0), after_rollback: 0, rolled: Cell::new(false) }
+    }
+}
+impl StoredPaths for Stored {
+    fn rollback(&self, _k5: &Path) -> Journal {
+        self.rolled.set(true);
+        if self.journal == Journal::RolledBack {
+            self.rows.set(self.after_rollback);
+        }
+        self.journal.clone()
+    }
+    fn rows_under_k5(&self, _k5: &Path) -> Result<usize, String> {
+        Ok(self.rows.get())
+    }
+}
+
+struct StopAfter(Step);
+impl Crash for StopAfter {
+    fn after(&self, step: Step) -> Result<(), String> {
+        if step == self.0 {
+            Err(format!("stopped after {step:?}"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+const NOW: u64 = 1_800_000_000;
+
+fn uid() -> u32 {
+    crate::k5_bridge::moved::own_uid()
+}
+
+/// A home as K5's move leaves it: a private ~/.k5 with K2's files, and
+/// ~/.k2 a link to it.
+fn moved_home() -> PathBuf {
+    let home = std::env::temp_dir().join(format!("k5-moveback-{}", uuid::Uuid::new_v4()));
+    let k5 = home.join(".k5");
+    std::fs::create_dir_all(k5.join("app-state")).unwrap();
+    std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(k5.join("k2.db"), b"db").unwrap();
+    std::os::unix::fs::symlink(&k5, home.join(".k2")).unwrap();
+    home
+}
+
+fn run_with(home: &Path, kc: &MemKeychain, code: &Code, stored: &Stored, crash: &dyn Crash, asked: &Cell<u32>) -> Result<Done, Refusal> {
+    let confirm = || {
+        asked.set(asked.get() + 1);
+        Ok::<(), String>(())
+    };
+    run(&Deps { real_home: home, uid: uid(), code, keychain: kc, stored, confirm: &confirm, crash, now: NOW })
+}
+
+fn go(home: &Path) -> Result<Done, Refusal> {
+    run_with(home, &MemKeychain::new(), &Code(false), &Stored::clean(), &NoCrash, &Cell::new(0))
+}
+
+fn is_moved_back(home: &Path) {
+    let k2 = home.join(".k2");
+    let m = std::fs::symlink_metadata(&k2).unwrap();
+    assert!(m.is_dir() && !m.file_type().is_symlink(), "~/.k2 is a real folder");
+    assert_eq!(std::fs::read(k2.join("k2.db")).unwrap(), b"db");
+    assert!(std::fs::symlink_metadata(home.join(".k5")).is_err(), "no ~/.k5");
+    assert_eq!(link_files(home).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(layout(home), Ok(Layout::NotMoved));
+}
+
+fn unchanged(home: &Path) {
+    assert_eq!(layout(home), Ok(Layout::Linked), "nothing changed");
+}
+
+#[test]
+fn moves_back_after_the_person_confirms() {
+    let home = moved_home();
+    let asked = Cell::new(0);
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &NoCrash, &asked), Ok(Done::MovedBack));
+    assert_eq!(asked.get(), 1);
+    is_moved_back(&home);
+}
+
+#[test]
+fn not_confirmed_changes_nothing() {
+    let home = moved_home();
+    let no = || Err::<(), String>("Not confirmed".to_string());
+    let stored = Stored::clean();
+    let r = run(&Deps { real_home: &home, uid: uid(), code: &Code(false), keychain: &MemKeychain::new(), stored: &stored, confirm: &no, crash: &NoCrash, now: NOW });
+    assert!(matches!(r, Err(Refusal::NotConfirmed(_))), "{r:?}");
+    assert!(!stored.rolled.get(), "nothing rolled back before the person confirmed");
+    unchanged(&home);
+}
+
+/// Every fact is checked again under the lock after the person's step: a
+/// K5 vault item or an open ~/.k5 that appears meanwhile refuses.
+#[test]
+fn facts_that_change_while_the_person_is_asked_refuse() {
+    let home = moved_home();
+    let kc = MemKeychain::new();
+    let add_item = || {
+        kc.put_foreign(crate::k5_bridge::restore::K5_VAULT_SERVICE, "kek", b"x");
+        Ok::<(), String>(())
+    };
+    let stored = Stored::clean();
+    let r = run(&Deps { real_home: &home, uid: uid(), code: &Code(false), keychain: &kc, stored: &stored, confirm: &add_item, crash: &NoCrash, now: NOW });
+    assert!(matches!(r, Err(Refusal::Facts(_))), "{r:?}");
+    assert!(!stored.rolled.get());
+    unchanged(&home);
+    let k5 = home.join(".k5");
+    let open_up = || {
+        std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o777)).unwrap();
+        Ok::<(), String>(())
+    };
+    let r = run(&Deps { real_home: &home, uid: uid(), code: &Code(false), keychain: &MemKeychain::new(), stored: &stored, confirm: &open_up, crash: &NoCrash, now: NOW });
+    assert!(matches!(r, Err(Refusal::Facts(_))), "{r:?}");
+    unchanged(&home);
+}
+
+// (i): ~/.k5 a real, private folder of this user's; ~/.k2 a link to exactly it.
+
+#[test]
+fn refuses_a_k5_that_is_a_link() {
+    let home = moved_home();
+    let real = home.join("elsewhere");
+    std::fs::rename(home.join(".k5"), &real).unwrap();
+    std::os::unix::fs::symlink(&real, home.join(".k5")).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    assert!(is_link(&home.join(".k5")) && is_link(&home.join(".k2")));
+}
+
+#[test]
+fn refuses_a_k5_others_can_write() {
+    for mode in [0o720, 0o702, 0o777] {
+        let home = moved_home();
+        std::fs::set_permissions(home.join(".k5"), std::fs::Permissions::from_mode(mode)).unwrap();
+        assert!(matches!(go(&home), Err(Refusal::Facts(_))), "{mode:o}");
+        unchanged(&home);
+    }
+}
+
+#[test]
+fn refuses_a_link_that_points_anywhere_else() {
+    let home = moved_home();
+    std::fs::remove_file(home.join(".k2")).unwrap();
+    std::os::unix::fs::symlink(home.join(".k5").join("app-state"), home.join(".k2")).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    // A relative spelling isn't exactly ~/.k5 either.
+    std::fs::remove_file(home.join(".k2")).unwrap();
+    std::os::unix::fs::symlink(".k5", home.join(".k2")).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    assert!(is_link(&home.join(".k2")));
+}
+
+// The other conditions.
+
+#[test]
+fn refuses_while_something_holds_the_lock() {
+    let home = moved_home();
+    let held = crate::k5_bridge::restore::hold_lock(&home.join(".k2").join("daemon.lock")).unwrap();
+    assert_eq!(go(&home), Err(Refusal::Held));
+    assert!(offer(&home, uid(), &Code(false), &MemKeychain::new()).is_err());
+    drop(held);
+    unchanged(&home);
+    assert_eq!(offer(&home, uid(), &Code(false), &MemKeychain::new()), Ok(()));
+}
+
+#[test]
+fn refuses_with_a_k5_vault_item_or_a_commit() {
+    let home = moved_home();
+    let kc = MemKeychain::new();
+    kc.put_foreign(crate::k5_bridge::restore::K5_VAULT_SERVICE, "kek.next", b"x");
+    let asked = Cell::new(0);
+    assert!(matches!(run_with(&home, &kc, &Code(false), &Stored::clean(), &NoCrash, &asked), Err(Refusal::Facts(_))));
+    // A valid marker (its owner K5's daemon): committed.
+    let body = br#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/Applications/K5.app/Contents/MacOS/k5-daemon"}}"#;
+    std::fs::write(home.join(".k5").join(crate::takeover_marker::MARKER_FILE), body).unwrap();
+    assert!(matches!(run_with(&home, &MemKeychain::new(), &Code(true), &Stored::clean(), &NoCrash, &asked), Err(Refusal::Facts(_))));
+    // The same marker whose owner isn't K5's daemon commits nothing.
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &NoCrash, &asked), Ok(Done::MovedBack));
+}
+
+// (ii): the link file's name is taken exclusively.
+
+#[test]
+fn the_link_name_must_not_exist() {
+    let home = moved_home();
+    std::fs::write(home.join(format!("{LINK_PREFIX}{NOW}")), b"someone's").unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Step(_))));
+    unchanged(&home);
+    assert_eq!(std::fs::read(home.join(format!("{LINK_PREFIX}{NOW}"))).unwrap(), b"someone's");
+}
+
+#[test]
+fn rename_excl_never_replaces() {
+    let d = std::env::temp_dir().join(format!("k5-rename-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(d.join("a")).unwrap();
+    std::fs::create_dir_all(d.join("b")).unwrap();
+    assert!(rename_excl(&d.join("a"), &d.join("b")).is_err());
+    std::fs::write(d.join("f"), b"1").unwrap();
+    std::fs::write(d.join("g"), b"2").unwrap();
+    assert!(rename_excl(&d.join("f"), &d.join("g")).is_err());
+    assert_eq!(std::fs::read(d.join("g")).unwrap(), b"2");
+    rename_excl(&d.join("f"), &d.join("h")).unwrap();
+}
+
+// The crash rows.
+
+#[test]
+fn crash_after_a_resumes_after_the_facts_and_the_person_again() {
+    let home = moved_home();
+    let asked = Cell::new(0);
+    let r = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &StopAfter(Step::A), &asked);
+    assert!(matches!(r, Err(Refusal::Step(_))), "{r:?}");
+    let link = home.join(format!("{LINK_PREFIX}{NOW}"));
+    assert_eq!(layout(&home), Ok(Layout::AfterA { link_file: link.clone() }));
+    // K2 doesn't start there: ~/.k2 is missing beside K5's folder.
+    assert!(matches!(
+        crate::k5_bridge::pending::first_check_in(Some(&home), &Code(false), uid()),
+        crate::k5_bridge::pending::FirstCheck::Unconfirmed(_)
+    ));
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &NoCrash, &asked), Ok(Done::Resumed));
+    assert_eq!(asked.get(), 2, "the person is asked again on resume");
+    is_moved_back(&home);
+}
+
+#[test]
+fn a_resume_rechecks_the_facts() {
+    let home = moved_home();
+    let asked = Cell::new(0);
+    let _ = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &StopAfter(Step::A), &asked);
+    std::fs::set_permissions(home.join(".k5"), std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    std::fs::set_permissions(home.join(".k5"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    // A second link file: which one is the move's isn't certain.
+    std::os::unix::fs::symlink(home.join(".k5"), home.join(format!("{LINK_PREFIX}{}", NOW + 1))).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    std::fs::remove_file(home.join(format!("{LINK_PREFIX}{}", NOW + 1))).unwrap();
+    let kc = MemKeychain::new();
+    kc.put_foreign(crate::k5_bridge::restore::K5_VAULT_SERVICE, "kek", b"x");
+    assert!(matches!(run_with(&home, &kc, &Code(false), &Stored::clean(), &NoCrash, &asked), Err(Refusal::Facts(_))));
+    assert_eq!(go(&home), Ok(Done::Resumed));
+}
+
+#[test]
+fn crash_after_b_leaves_a_dangling_link_the_next_start_removes() {
+    let home = moved_home();
+    let r = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &StopAfter(Step::B), &Cell::new(0));
+    assert!(matches!(r, Err(Refusal::Step(_))), "{r:?}");
+    let link = home.join(format!("{LINK_PREFIX}{NOW}"));
+    assert_eq!(layout(&home), Ok(Layout::AfterB { stray: vec![link.clone()] }));
+    // K2 starts normally there.
+    assert_eq!(crate::k5_bridge::pending::first_check_in(Some(&home), &Code(false), uid()), crate::k5_bridge::pending::FirstCheck::Go);
+    assert_eq!(clean_stray(&home), Ok(1));
+    is_moved_back(&home);
+    assert_eq!(clean_stray(&home), Ok(0));
+}
+
+#[test]
+fn clean_stray_leaves_other_files_alone() {
+    let home = moved_home();
+    assert_eq!(clean_stray(&home), Ok(0), "nothing while ~/.k2 is the link");
+    assert_eq!(go(&home), Ok(Done::MovedBack));
+    // A person's own file with a similar name, and a link elsewhere.
+    std::fs::write(home.join(format!("{LINK_PREFIX}123")), b"mine").unwrap();
+    std::os::unix::fs::symlink("/tmp", home.join(format!("{LINK_PREFIX}124"))).unwrap();
+    std::os::unix::fs::symlink(home.join(".k5"), home.join(format!("{LINK_PREFIX}12x"))).unwrap();
+    assert_eq!(clean_stray(&home), Ok(0));
+    assert!(home.join(format!("{LINK_PREFIX}123")).exists());
+}
+
+// Q19: the stored paths.
+
+#[test]
+fn q19_a_faked_move_with_no_journal_and_no_k5_rows_moves_back() {
+    let home = moved_home();
+    let stored = Stored::clean();
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &stored, &NoCrash, &Cell::new(0)), Ok(Done::MovedBack));
+    assert!(stored.rolled.get());
+    is_moved_back(&home);
+}
+
+#[test]
+fn q19_a_real_move_with_its_journal_lost_is_refused_and_points_to_k5() {
+    for journal in [Journal::NoJournal, Journal::Unreadable("truncated".into())] {
+        let home = moved_home();
+        let stored = Stored { journal, rows: Cell::new(17), after_rollback: 17, rolled: Cell::new(false) };
+        match run_with(&home, &MemKeychain::new(), &Code(false), &stored, &NoCrash, &Cell::new(0)) {
+            Err(Refusal::StoredPaths(why)) => assert!(why.contains("open K5") && why.contains("download K5"), "{why}"),
+            r => panic!("{r:?}"),
+        }
+        unchanged(&home);
+    }
+}
+
+#[test]
+fn q19_the_rollback_then_move_back() {
+    let home = moved_home();
+    let stored = Stored { journal: Journal::RolledBack, rows: Cell::new(17), after_rollback: 0, rolled: Cell::new(false) };
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &stored, &NoCrash, &Cell::new(0)), Ok(Done::MovedBack));
+    assert_eq!(stored.rows.get(), 0);
+    is_moved_back(&home);
+    // A rollback that leaves rows naming ~/.k5 refuses.
+    let home = moved_home();
+    let stored = Stored { journal: Journal::RolledBack, rows: Cell::new(17), after_rollback: 2, rolled: Cell::new(false) };
+    assert!(matches!(run_with(&home, &MemKeychain::new(), &Code(false), &stored, &NoCrash, &Cell::new(0)), Err(Refusal::StoredPaths(_))));
+    unchanged(&home);
+}
+
+#[test]
+fn refuses_when_the_handoff_file_says_committed() {
+    // The handoff file lives outside the home's K2/K5 folders (K5's
+    // journal folder), under this test's temporary home.
+    let home = moved_home();
+    let p = crate::k5_bridge::handoff::handoff_path(&home).unwrap();
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::set_permissions(p.parent().unwrap(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(&p, br#"{"v":1,"session_sha":"","state":"committed"}"#).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    unchanged(&home);
+    std::fs::write(&p, br#"{"v":1,"session_sha":"","state":"aborted"}"#).unwrap();
+    assert_eq!(go(&home), Ok(Done::MovedBack));
+}

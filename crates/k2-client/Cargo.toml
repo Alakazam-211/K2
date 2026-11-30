@@ -43,7 +43,7 @@ k2-brand = { path = "../k2-brand" }
 # Windows: the daemon's logon autostart (HKCU Run value; win_autostart).
 # windows-sys 0.61 is already in Cargo.lock.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

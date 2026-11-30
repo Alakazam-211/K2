@@ -16,6 +16,9 @@ pub const PERSON_OK: i32 = 0;
 pub const PERSON_DECLINED: i32 = 3;
 pub const PERSON_UNAVAILABLE: i32 = 4;
 
+/// Move back's words (PRD 12.3.2: the reason names what happens).
+pub const MOVE_BACK_REASON: &str = "move this computer’s server back to K2 and start K2 again";
+
 /// The fixed words for each person check (K2 Design: macOS and Windows
 /// show "<app> is trying to <reason>"). The daemon's helper mode takes only
 /// these ids, never words from its caller.
@@ -23,6 +26,7 @@ pub fn reason(id: &str) -> Option<&'static str> {
     match id {
         "restore" => Some("cancel the switch to K5 and start K2 again on this computer"),
         "cleanup" => Some(super::retire::STATE5_REASON),
+        "move-back" => Some(MOVE_BACK_REASON),
         _ => None,
     }
 }

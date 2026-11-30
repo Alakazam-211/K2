@@ -381,6 +381,37 @@ fn rollback_restores_every_old_value_and_the_folder() {
     std::fs::remove_dir_all(&user).unwrap();
 }
 
+/// K2 0.46.20's Move back (Q19): after a real move, the rows naming
+/// `~/.k5` are counted without changing anything; the journal's rollback
+/// puts them back, and then none are left. With the journal lost, the
+/// count still finds them (Move back refuses and points to K5).
+#[test]
+fn q19_rows_under_the_moved_home_are_counted_and_the_rollback_clears_them() {
+    let user = tmp("count");
+    let rows = fixture(&user);
+    let before_move = rows_under(&user.join(".k2"), &user, ".k5", ".k2").unwrap();
+    assert_eq!(before_move, 0, "no row names ~/.k5 before the move");
+    boot(&user, &NoCrash).unwrap();
+    let home = user.join(".k5");
+    // The home's own rows (the moved workspace's rows name ws/.k5, not
+    // ~/.k5).
+    let moved = rows_under(&home, &user, ".k5", ".k2").unwrap();
+    assert!(moved > 0, "{moved}");
+    assert_values(&home, &rows, &news(&rows), "counting changes nothing");
+    // The journal lost: the rows are still found.
+    let j = journal::path(&home);
+    let aside = j.with_extension("aside");
+    std::fs::rename(&j, &aside).unwrap();
+    assert_eq!(rows_under(&home, &user, ".k5", ".k2").unwrap(), moved);
+    std::fs::rename(&aside, &j).unwrap();
+    // The rollback, then nothing left.
+    let report = rollback(&home, &[]).unwrap();
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert_eq!(rows_under(&home, &user, ".k5", ".k2").unwrap(), 0);
+    assert_values(&home, &rows, &olds(&rows), "after the rollback");
+    std::fs::remove_dir_all(&user).unwrap();
+}
+
 /// A value changed since the rewrite is not put back (only the
 /// rewrite's own values are).
 #[test]

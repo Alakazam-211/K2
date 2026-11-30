@@ -297,3 +297,4 @@
 2 value crates/k2-client/src/k5_bridge/peer.rs keeper: outside; the brand mark (k2_brand::mark id) the handover reads from the peer's binary, K2's or K5's; built only for brands k2 and k5
 1 value crates/k2-client/src/takeover_marker.rs keeper: outside; the brand mark (k2_brand::mark id) the handover reads from the peer's binary, K2's or K5's; built only for brands k2 and k5
 2 value cli/text/bridge/k5-move.txt keeper: inert; the bridge page's grep patterns look for the old name k2 in a person's own files (the page ships only with the shell, in brand k2)
+1 value crates/k2-client/src/home_move.rs keeper: inside; the brand id (BRAND_ID == "k5") that decides whether this build moves the home (only brand k5 does); read by the home move at boot

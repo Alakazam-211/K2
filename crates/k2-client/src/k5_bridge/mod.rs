@@ -29,6 +29,10 @@ pub mod secret_buf;
 pub mod version;
 
 #[cfg(k2_bridge_serve)]
+pub mod handoff;
+#[cfg(k2_bridge_serve)]
+pub mod move_back;
+#[cfg(k2_bridge_serve)]
 pub mod moved;
 #[cfg(k2_bridge_serve)]
 pub mod pending;

@@ -86,6 +86,12 @@ pub fn first(raw_args: &[OsString]) {
     if let Some(code) = person_check(raw_args) {
         std::process::exit(code);
     }
+    // Move back (PRD 12.3.5): the person-confirmed way from an unconfirmed
+    // move back to K2's own folder. It runs while a switch looks pending
+    // (that is when it is needed) and decides from facts under the lock.
+    if super::move_back_mode::asked(raw_args) {
+        std::process::exit(super::move_back_mode::run(raw_args));
+    }
     match decide(real_user_home().as_deref(), raw_args) {
         Boot::StopPending(line) => {
             eprintln!("[daemon/boot] {line}");
@@ -109,6 +115,15 @@ pub fn first(raw_args: &[OsString]) {
         // forged file never stops K2 for good.
         FirstCheck::Unconfirmed(_) | FirstCheck::Pending(_) => std::process::exit(EXIT_STOPPED_FOR_K5),
         FirstCheck::Go => {}
+    }
+    // A Move back stopped after its second rename left a link file that
+    // points nowhere: remove it (nothing live changes).
+    if let Some(home) = real_user_home() {
+        match k2_core::k5_bridge::move_back::clean_stray(&home) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("[daemon/boot] removed {n} link file(s) a move back left"),
+            Err(e) => eprintln!("[daemon/boot] a move back's link file stays: {e}"),
+        }
     }
 }
 

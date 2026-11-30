@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use k2_client::k5_bridge::pending::{first_check, FirstCheck};
 use k2_client::k5_bridge::real_home::real_user_home;
 use k2_client::k5_bridge::restore::{self, Offer};
+use k2_client::k5_bridge::{move_back, moved};
 use k2_client::k5_bridge::retire::{self, APP_MODE_ARG};
 
 /// What the app is at start.
@@ -225,6 +226,13 @@ pub struct PendingView {
     pub k5_installed: bool,
     /// Restore K2 is offered (decided from facts).
     pub restore: bool,
+    /// "K5 stopped mid-switch": the words, and Restore asks a second time
+    /// after the person check (K5's handoff file says "serving"; it steers
+    /// the words only, never the decision).
+    pub mid_switch: bool,
+    /// Move back is offered (`~/.k2` a link into `~/.k5`, no commit, no K5
+    /// vault item, nothing running: PRD 12.3.5).
+    pub move_back: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -253,8 +261,10 @@ pub fn k5_app_path() -> Option<std::path::PathBuf> {
 /// The pending screen's offer from the facts.
 pub fn pending_view(offer: &Offer) -> PendingView {
     match offer {
-        Offer::K5Finishing => PendingView { offer: "k5-finishing", k5_installed: true, restore: false },
-        Offer::Interrupted { k5_installed, restore, .. } => PendingView { offer: "interrupted", k5_installed: *k5_installed, restore: *restore },
+        Offer::K5Finishing => PendingView { offer: "k5-finishing", k5_installed: true, restore: false, mid_switch: false, move_back: false },
+        Offer::Interrupted { k5_installed, restore, mid_switch, .. } => {
+            PendingView { offer: "interrupted", k5_installed: *k5_installed, restore: *restore, mid_switch: *mid_switch, move_back: false }
+        }
     }
 }
 
@@ -287,11 +297,15 @@ fn status() -> BridgeStatus {
     match first_check() {
         FirstCheck::Go => BridgeStatus { mode: "normal", pending: None, moved: None, cleanup: CleanupView { items_left: false } },
         FirstCheck::Pending(_) | FirstCheck::Unconfirmed(_) => {
-            let offer = match real_user_home() {
-                Some(h) => restore::offer(&restore::facts(&h, &kc), k5_app_path().is_some()),
-                None => Offer::Interrupted { k5_installed: k5_app_path().is_some(), restore: false, why_not: vec!["no home".into()] },
+            let home = real_user_home();
+            let offer = match &home {
+                Some(h) => restore::offer(&restore::facts(h, &kc), k5_app_path().is_some()),
+                None => Offer::Interrupted { k5_installed: k5_app_path().is_some(), restore: false, why_not: vec!["no home".into()], mid_switch: false },
             };
-            BridgeStatus { mode: "pending", pending: Some(pending_view(&offer)), moved: None, cleanup: CleanupView { items_left: false } }
+            let mut view = pending_view(&offer);
+            view.move_back = !matches!(offer, Offer::K5Finishing)
+                && home.as_deref().is_some_and(|h| move_back::offer(h, moved::own_uid(), moved::code_check(), &kc).is_ok());
+            BridgeStatus { mode: "pending", pending: Some(view), moved: None, cleanup: CleanupView { items_left: false } }
         }
         FirstCheck::MovedToK5(marker) => {
             let by_version = marker.by_version;
@@ -310,11 +324,17 @@ pub const RESTORE_REASON: &str = "cancel the switch to K5 and start K2 again on 
 /// on Linux, which the screen asks for and passes here); then the pending
 /// flag goes and K2's daemon is installed afresh and started. Never while
 /// something holds daemon.lock (a takeover running).
+///
+/// "K5 stopped mid-switch" (PRD 12.3.4 row 4): after the person check the
+/// answer is `second-confirm` and Restore keeps holding daemon.lock; the
+/// screen asks "K5 was still bringing things over when it stopped. Restore
+/// K2 anyway?" and calls again with `second_confirm: true` (or
+/// [`k5_bridge_restore_cancel`]). The answer is `done` once K2 is restored.
 #[tauri::command]
-pub async fn k5_bridge_restore(password: Option<String>) -> Result<(), String> {
+pub async fn k5_bridge_restore(password: Option<String>, second_confirm: Option<bool>) -> Result<&'static str, String> {
     tokio::task::spawn_blocking(move || {
         let mut password = password.map(String::into_bytes);
-        let r = restore_now(password.as_deref());
+        let r = restore_now(password.as_deref(), second_confirm == Some(true));
         if let Some(p) = password.as_mut() {
             zeroize_bytes(p);
         }
@@ -331,24 +351,108 @@ fn zeroize_bytes(b: &mut [u8]) {
     }
 }
 
-fn restore_now(password: Option<&[u8]>) -> Result<(), String> {
+/// How long a confirmed Restore waits for the second confirm, holding
+/// daemon.lock.
+const SECOND_CONFIRM_SECS: u64 = 120;
+
+/// A Restore the person confirmed that waits for the second confirm: when,
+/// and daemon.lock, held.
+type Waiting = Option<(std::time::Instant, std::fs::File)>;
+static WAITING: std::sync::Mutex<Waiting> = std::sync::Mutex::new(None);
+
+fn take_waiting() -> Waiting {
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// Drop a Restore that waits for the second confirm (the person said no).
+#[tauri::command]
+pub fn k5_bridge_restore_cancel() {
+    take_waiting();
+}
+
+fn restore_now(password: Option<&[u8]>, second_confirm: bool) -> Result<&'static str, String> {
     let home = real_user_home().ok_or("this user has no home in the user record")?;
     let kc = keychain();
     let allowed = |f: &restore::Facts| matches!(restore::offer(f, true), Offer::Interrupted { restore: true, .. });
-    if !allowed(&restore::facts(&home, &kc)) {
-        return Err("K2 can't be restored now: something of K5's is in place. Open K5 to finish or undo the switch.".into());
-    }
-    person_confirm("restore", password)?;
-    // Hold daemon.lock from the last check through the flag removal, so a
-    // takeover can't begin in between (the Steward's V3 round 3, MUST 1).
-    let held = restore::hold_lock(&k2_client::paths::k2_home_in(&home).join("daemon.lock"))?;
-    if !allowed(&restore::facts_holding_lock(&home, &kc, &held)) {
+    let held = if second_confirm {
+        match take_waiting() {
+            Some((at, held)) if at.elapsed().as_secs() < SECOND_CONFIRM_SECS => held,
+            _ => return Err("Restore wasn't confirmed in time, so nothing was changed. Try again.".into()),
+        }
+    } else {
+        take_waiting();
+        if !allowed(&restore::facts(&home, &kc)) {
+            return Err("K2 can't be restored now: something of K5's is in place. Open K5 to finish or undo the switch.".into());
+        }
+        person_confirm("restore", password)?;
+        // Hold daemon.lock from the last check through the flag removal, so
+        // a takeover can't begin in between (the Steward's V3 round 3,
+        // MUST 1).
+        restore::hold_lock(&k2_client::paths::k2_home_in(&home).join("daemon.lock"))?
+    };
+    let f = restore::facts_holding_lock(&home, &kc, &held);
+    if !allowed(&f) {
         return Err("K2 can't be restored now: something of K5's is in place.".into());
+    }
+    if !second_confirm && matches!(restore::offer(&f, true), Offer::Interrupted { mid_switch: true, .. }) {
+        *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), held));
+        return Ok("second-confirm");
     }
     restore::remove_pending_flags(&home).map_err(|e| format!("couldn't remove the switch's flag ({e})"))?;
     // K2's daemon takes the lock itself when it starts.
     drop(held);
-    crate::commands::daemon::daemon_install_blocking().map(|_| ())
+    crate::commands::daemon::daemon_install_blocking().map(|_| "done")
+}
+
+/// Move back (PRD 12.3.5), from the unconfirmed-move screen: K2's daemon
+/// binary runs it (`--k5-move-back`; it asks the person itself, and on
+/// Linux the login password the screen asked for goes to its stdin). Then,
+/// when nothing else stops K2, K2's daemon is installed afresh and started.
+#[tauri::command]
+pub async fn k5_bridge_move_back(password: Option<String>) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut password = password.map(String::into_bytes);
+        let r = move_back_now(password.as_deref());
+        if let Some(p) = password.as_mut() {
+            zeroize_bytes(p);
+        }
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn move_back_now(password: Option<&[u8]>) -> Result<String, String> {
+    use std::io::Write;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
+    let mut child = std::process::Command::new(daemon)
+        .arg("--k5-move-back")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("couldn't run K2's daemon ({e})"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let (true, Some(p)) = (cfg!(target_os = "linux"), password) {
+            let _ = stdin.write_all(p);
+        }
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let line = String::from_utf8_lossy(&out.stdout).lines().last().unwrap_or("").to_string();
+    let v: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+    let detail = v.get("detail").and_then(|d| d.as_str()).unwrap_or("").to_string();
+    if !out.status.success() {
+        return Err(match out.status.code() {
+            Some(3) => "Not confirmed, so nothing was changed.".to_string(),
+            _ if detail.is_empty() => "Move back didn't run.".to_string(),
+            _ => detail,
+        });
+    }
+    if !first_check().stops() {
+        crate::commands::daemon::daemon_install_blocking()?;
+    }
+    Ok(v.get("code").and_then(|c| c.as_str()).unwrap_or("moved-back").to_string())
 }
 
 /// The person's step for `id` (`restore`, `cleanup`), with its fixed words.
@@ -479,8 +583,12 @@ mod tests {
 
     #[test]
     fn the_pending_screen_never_offers_restore_while_k5_finishes() {
-        assert_eq!(pending_view(&Offer::K5Finishing), PendingView { offer: "k5-finishing", k5_installed: true, restore: false });
-        let v = pending_view(&Offer::Interrupted { k5_installed: false, restore: true, why_not: vec![] });
+        assert_eq!(
+            pending_view(&Offer::K5Finishing),
+            PendingView { offer: "k5-finishing", k5_installed: true, restore: false, mid_switch: false, move_back: false }
+        );
+        let v = pending_view(&Offer::Interrupted { k5_installed: false, restore: true, why_not: vec![], mid_switch: true });
+        assert!(v.mid_switch);
         assert_eq!(v.offer, "interrupted");
         assert!(!v.k5_installed && v.restore);
     }

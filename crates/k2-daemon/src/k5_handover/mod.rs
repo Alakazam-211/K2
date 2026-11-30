@@ -17,4 +17,5 @@
 pub mod arm;
 pub mod boot;
 pub mod floor;
+pub mod move_back_mode;
 pub mod retire_mode;

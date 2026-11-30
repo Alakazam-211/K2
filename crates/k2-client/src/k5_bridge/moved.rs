@@ -48,7 +48,7 @@ fn note(s: String) -> Home {
 /// Whether `dir` is a real folder owned by `uid` that only its owner can
 /// write.
 #[cfg(unix)]
-fn private_folder(dir: &Path, uid: u32) -> Result<(), String> {
+pub(super) fn private_folder(dir: &Path, uid: u32) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::symlink_metadata(dir).map_err(|e| format!("{} ({e})", dir.display()))?;
     if m.file_type().is_symlink() || !m.is_dir() {
@@ -64,7 +64,7 @@ fn private_folder(dir: &Path, uid: u32) -> Result<(), String> {
 }
 
 #[cfg(not(unix))]
-fn private_folder(dir: &Path, _uid: u32) -> Result<(), String> {
+pub(super) fn private_folder(dir: &Path, _uid: u32) -> Result<(), String> {
     let m = std::fs::symlink_metadata(dir).map_err(|e| format!("{} ({e})", dir.display()))?;
     if m.file_type().is_symlink() || !m.is_dir() {
         return Err(format!("{} isn't a real folder", dir.display()));

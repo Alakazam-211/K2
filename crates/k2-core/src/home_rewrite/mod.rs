@@ -32,6 +32,7 @@
 //! A store that fails is left as it was and logged; the link keeps its old
 //! rows working.
 
+mod count;
 pub mod journal;
 pub mod json_edit;
 pub mod sqlite;
@@ -42,6 +43,7 @@ use std::path::{Path, PathBuf};
 
 use crate::home_move::{self, HomeMarker, HomeNames, MoveEnv, MoveOutcome};
 use journal::{Change, Journal, Line};
+pub use count::rows_under;
 pub use sqlite::{StoreCount, Undone};
 
 /// Milliseconds since the epoch (journal stamps).

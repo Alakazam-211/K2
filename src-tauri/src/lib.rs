@@ -1733,6 +1733,8 @@ pub fn run() {
             commands::k5_bridge::k5_handover_send_app_set,
             commands::k5_bridge::k5_bridge_status,
             commands::k5_bridge::k5_bridge_restore,
+            commands::k5_bridge::k5_bridge_restore_cancel,
+            commands::k5_bridge::k5_bridge_move_back,
             commands::k5_bridge::k5_bridge_cleanup,
             commands::k5_bridge::k5_bridge_open_k5,
             commands::k5_bridge::k5_bridge_has_touch_id,

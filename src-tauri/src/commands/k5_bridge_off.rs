@@ -39,7 +39,16 @@ pub async fn k5_bridge_status() -> Result<Normal, String> {
 }
 
 #[tauri::command]
-pub async fn k5_bridge_restore(password: Option<String>) -> Result<(), String> {
+pub async fn k5_bridge_restore(password: Option<String>, second_confirm: Option<bool>) -> Result<(), String> {
+    let _ = (password, second_confirm);
+    Err(OFF.into())
+}
+
+#[tauri::command]
+pub fn k5_bridge_restore_cancel() {}
+
+#[tauri::command]
+pub async fn k5_bridge_move_back(password: Option<String>) -> Result<(), String> {
     let _ = password;
     Err(OFF.into())
 }

@@ -21,6 +21,14 @@
 //! K2 never leaves two live keys. A fact that can't be read blocks Restore.
 //! Restore itself is a person's step (Touch ID or the login password),
 //! checked again right before it acts.
+//!
+//! **K2's serve record and K5's handoff file (PRD 12.3.4, v2.4) steer the
+//! words only.** Restore is decided by the facts above whether or not K2
+//! served, and whatever the handoff file says (a process of this user can
+//! write it: a forged "aborted" never lifts fact 4). When K2 served (or its
+//! record is gone while a handoff file exists) and the file says
+//! "serving", the screen says "K5 stopped mid-switch" and Restore asks a
+//! second time ([`Offer::Interrupted::mid_switch`]).
 
 use std::path::{Path, PathBuf};
 
@@ -42,6 +50,9 @@ pub struct Facts {
     pub k2_real_folder: Result<bool, String>,
     /// How many `dev.k5.vault` items exist.
     pub k5_vault_items: Result<usize, String>,
+    /// The words: K2's serve record and K5's handoff file
+    /// ([`super::handoff::wording`]). Never part of the decision.
+    pub wording: super::handoff::Wording,
 }
 
 /// What the screen offers.
@@ -59,6 +70,10 @@ pub enum Offer {
         /// Why Restore isn't offered (for the log and support), empty when
         /// it is.
         why_not: Vec<String>,
+        /// "K5 stopped mid-switch": Restore asks the person a second time
+        /// ("K5 was still bringing things over when it stopped. Restore K2
+        /// anyway?") after the person check.
+        mid_switch: bool,
     },
 }
 
@@ -151,7 +166,9 @@ pub fn facts(real_home: &Path, keychain: &dyn Keychain) -> Facts {
         Err(e) => Err(format!("can't look at {} ({e})", k2.display())),
     };
     let k5_vault_items = keychain.accounts(K5_VAULT_SERVICE).map(|a| a.len()).map_err(|e| e.to_string());
-    Facts { marker, lock_held, k2_real_folder, k5_vault_items }
+    let serve = super::records::read_serve_record(&k2);
+    let wording = super::handoff::wording(&serve, &super::handoff::read(real_home, super::moved::own_uid()));
+    Facts { marker, lock_held, k2_real_folder, k5_vault_items, wording }
 }
 
 /// The screen's offer from the facts.
@@ -180,7 +197,8 @@ pub fn offer(f: &Facts, k5_installed: bool) -> Offer {
         Ok(n) => why_not.push(format!("{n} item(s) of {K5_VAULT_SERVICE} exist")),
         Err(e) => why_not.push(format!("can't list {K5_VAULT_SERVICE} ({e})")),
     }
-    Offer::Interrupted { k5_installed, restore: why_not.is_empty(), why_not }
+    let mid_switch = f.wording == super::handoff::Wording::MidSwitch;
+    Offer::Interrupted { k5_installed, restore: why_not.is_empty(), why_not, mid_switch }
 }
 
 /// The flags Restore removes: both places the pending flag can be.

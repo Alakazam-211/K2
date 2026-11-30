@@ -42,6 +42,9 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// `import-supabase`'s `timeout=6 * 3600`.
 const IMPORT_TIMEOUT: Duration = Duration::from_secs(6 * 3600);
 
+/// `migrate`'s `timeout=3600`.
+const MIGRATE_TIMEOUT: Duration = Duration::from_secs(3600);
+
 /// `die`'s codes that are refusals: exit 3.
 pub const REFUSED: &[&str] = &[
     "gated",
@@ -69,81 +72,81 @@ pub mod line {
     pub const DIE_ADD: u32 = 21;
     pub const REQUEST_DIE: u32 = 48;
     pub const REQUEST_HTTP_READ: u32 = 45;
-    pub const GRANT_RELATIONS: u32 = 214;
-    pub const PUT_JSON: u32 = 251;
-    pub const NOTE: u32 = 299;
-    pub const DIE_OK_FALSE: u32 = 300;
-    pub const NOTE_STATUS: u32 = 302;
-    pub const DIE_STATUS_ERROR: u32 = 304;
-    pub const DIE_STATUS: u32 = 305;
-    pub const STATUS: u32 = 312;
-    pub const STATUS_SRC: u32 = 327;
-    pub const STATUS_CLUSTERS: u32 = 328;
-    pub const STATUS_CLUSTER: u32 = 329;
-    pub const STATUS_UPGRADES: u32 = 330;
-    pub const STATUS_UPGRADE: u32 = 331;
-    pub const STATUS_UPGRADE_CHECK: u32 = 332;
-    pub const STATUS_UPGRADE_LATER: u32 = 334;
-    pub const STATUS_FIRST: u32 = 336;
-    pub const STATUS_STALE: u32 = 338;
-    pub const STATUS_STALE_LINE: u32 = 340;
-    pub const CLUSTERS: u32 = 342;
-    pub const CLUSTERS_HEAD: u32 = 343;
-    pub const CLUSTERS_FOR: u32 = 344;
-    pub const CLUSTERS_LABEL: u32 = 345;
-    pub const CLUSTERS_NAMED_N: u32 = 348;
-    pub const CLUSTERS_MAIN_N: u32 = 350;
-    pub const CLUSTERS_ROLE: u32 = 352;
-    pub const CLUSTERS_ROW: u32 = 356;
-    pub const CLUSTERS_HEALTH: u32 = 357;
-    pub const CLUSTERS_SIZES: u32 = 364;
-    pub const CLUSTERS_ARCHIVER: u32 = 365;
-    pub const CLUSTERS_CONNECTIONS: u32 = 366;
-    pub const CLUSTERS_WAL: u32 = 368;
-    pub const CLUSTERS_LSN: u32 = 369;
-    pub const CLUSTERS_LSN_PRINT: u32 = 370;
-    pub const CLUSTERS_UPGRADES: u32 = 371;
-    pub const CLUSTERS_UPGRADE: u32 = 372;
-    pub const DEFAULT_MAJOR: u32 = 374;
-    pub const STATE: u32 = 376;
-    pub const CREATE: u32 = 378;
-    pub const CREATE_KEPT: u32 = 390;
-    pub const CREATE_CAP: u32 = 396;
-    pub const CREATE_APPS: u32 = 397;
-    pub const CREATE_APP: u32 = 398;
-    pub const DSN: u32 = 402;
-    pub const LIST: u32 = 413;
-    pub const LIST_LEN: u32 = 414;
-    pub const LIST_FOR: u32 = 415;
-    pub const LIST_ROW: u32 = 416;
-    pub const MIGRATE: u32 = 418;
-    pub const MIGRATE_APPLIED: u32 = 421;
-    pub const MIGRATE_NOOP: u32 = 422;
-    pub const MIGRATE_NONE: u32 = 425;
-    pub const DUMP: u32 = 427;
-    pub const RESTORE: u32 = 429;
-    pub const DROP: u32 = 433;
-    pub const DROP_APPS: u32 = 434;
-    pub const DROP_APP: u32 = 435;
-    pub const GRANT: u32 = 437;
-    pub const GRANT_APPS: u32 = 440;
-    pub const GRANT_APP: u32 = 441;
-    pub const REVOKE: u32 = 443;
-    pub const REVOKE_APPS: u32 = 444;
-    pub const REVOKE_APP: u32 = 445;
-    pub const BIND: u32 = 447;
-    pub const DOCTOR: u32 = 449;
-    pub const DOCTOR_CLUSTERS: u32 = 455;
-    pub const DOCTOR_CLUSTER: u32 = 457;
-    pub const DOCTOR_RAM: u32 = 459;
-    pub const DOCTOR_GUCS: u32 = 469;
-    pub const DOCTOR_GUC: u32 = 470;
-    pub const DOCTOR_HINT: u32 = 471;
-    pub const OTHER: u32 = 474;
+    pub const GRANT_RELATIONS: u32 = 222;
+    pub const PUT_JSON: u32 = 259;
+    pub const NOTE: u32 = 307;
+    pub const DIE_OK_FALSE: u32 = 308;
+    pub const NOTE_STATUS: u32 = 310;
+    pub const DIE_STATUS_ERROR: u32 = 312;
+    pub const DIE_STATUS: u32 = 313;
+    pub const STATUS: u32 = 320;
+    pub const STATUS_SRC: u32 = 335;
+    pub const STATUS_CLUSTERS: u32 = 336;
+    pub const STATUS_CLUSTER: u32 = 337;
+    pub const STATUS_UPGRADES: u32 = 338;
+    pub const STATUS_UPGRADE: u32 = 339;
+    pub const STATUS_UPGRADE_CHECK: u32 = 340;
+    pub const STATUS_UPGRADE_LATER: u32 = 342;
+    pub const STATUS_FIRST: u32 = 344;
+    pub const STATUS_STALE: u32 = 346;
+    pub const STATUS_STALE_LINE: u32 = 348;
+    pub const CLUSTERS: u32 = 350;
+    pub const CLUSTERS_HEAD: u32 = 351;
+    pub const CLUSTERS_FOR: u32 = 352;
+    pub const CLUSTERS_LABEL: u32 = 353;
+    pub const CLUSTERS_NAMED_N: u32 = 356;
+    pub const CLUSTERS_MAIN_N: u32 = 358;
+    pub const CLUSTERS_ROLE: u32 = 360;
+    pub const CLUSTERS_ROW: u32 = 364;
+    pub const CLUSTERS_HEALTH: u32 = 365;
+    pub const CLUSTERS_SIZES: u32 = 372;
+    pub const CLUSTERS_ARCHIVER: u32 = 373;
+    pub const CLUSTERS_CONNECTIONS: u32 = 374;
+    pub const CLUSTERS_WAL: u32 = 376;
+    pub const CLUSTERS_LSN: u32 = 377;
+    pub const CLUSTERS_LSN_PRINT: u32 = 378;
+    pub const CLUSTERS_UPGRADES: u32 = 379;
+    pub const CLUSTERS_UPGRADE: u32 = 380;
+    pub const DEFAULT_MAJOR: u32 = 382;
+    pub const STATE: u32 = 384;
+    pub const CREATE: u32 = 386;
+    pub const CREATE_KEPT: u32 = 398;
+    pub const CREATE_CAP: u32 = 404;
+    pub const CREATE_APPS: u32 = 405;
+    pub const CREATE_APP: u32 = 406;
+    pub const DSN: u32 = 410;
+    pub const LIST: u32 = 421;
+    pub const LIST_LEN: u32 = 422;
+    pub const LIST_FOR: u32 = 423;
+    pub const LIST_ROW: u32 = 424;
+    pub const MIGRATE: u32 = 426;
+    pub const MIGRATE_APPLIED: u32 = 429;
+    pub const MIGRATE_NOOP: u32 = 430;
+    pub const MIGRATE_NONE: u32 = 433;
+    pub const DUMP: u32 = 435;
+    pub const RESTORE: u32 = 437;
+    pub const DROP: u32 = 441;
+    pub const DROP_APPS: u32 = 442;
+    pub const DROP_APP: u32 = 443;
+    pub const GRANT: u32 = 445;
+    pub const GRANT_APPS: u32 = 448;
+    pub const GRANT_APP: u32 = 449;
+    pub const REVOKE: u32 = 451;
+    pub const REVOKE_APPS: u32 = 452;
+    pub const REVOKE_APP: u32 = 453;
+    pub const BIND: u32 = 455;
+    pub const DOCTOR: u32 = 457;
+    pub const DOCTOR_CLUSTERS: u32 = 463;
+    pub const DOCTOR_CLUSTER: u32 = 465;
+    pub const DOCTOR_RAM: u32 = 467;
+    pub const DOCTOR_GUCS: u32 = 477;
+    pub const DOCTOR_GUC: u32 = 478;
+    pub const DOCTOR_HINT: u32 = 479;
+    pub const OTHER: u32 = 482;
     /// `import-supabase`: `print_import(d["report"])` before a refusal,
     /// and `print_import(d)` as the verb's lines.
-    pub const IMPORT_REPORT: u32 = 201;
-    pub const IMPORT_PRINT: u32 = 431;
+    pub const IMPORT_REPORT: u32 = 209;
+    pub const IMPORT_PRINT: u32 = 439;
     /// `print_import`'s lines.
     pub const PI_HEAD: u32 = 58;
     pub const PI_DROPPED: u32 = 59;
@@ -219,21 +222,21 @@ impl Verb {
             Verb::DefaultMajor => 144,
             Verb::List => 147,
             Verb::Dsn => 163,
-            Verb::Migrate => 171,
-            Verb::Dump => 179,
-            Verb::Restore => 185,
-            Verb::ImportSupabase => 193,
-            Verb::Drop => 208,
-            Verb::Grant => 224,
-            Verb::Revoke => 231,
-            Verb::Bind => 237,
-            Verb::StoreCreate => 240,
-            Verb::StoreList => 243,
-            Verb::StorePut => 253,
-            Verb::StoreGet => 256,
-            Verb::StoreQuery => 262,
-            Verb::StoreRm => 265,
-            Verb::StoreDrop => 268,
+            Verb::Migrate => 177,
+            Verb::Dump => 185,
+            Verb::Restore => 191,
+            Verb::ImportSupabase => 201,
+            Verb::Drop => 216,
+            Verb::Grant => 232,
+            Verb::Revoke => 239,
+            Verb::Bind => 245,
+            Verb::StoreCreate => 248,
+            Verb::StoreList => 251,
+            Verb::StorePut => 261,
+            Verb::StoreGet => 264,
+            Verb::StoreQuery => 270,
+            Verb::StoreRm => 273,
+            Verb::StoreDrop => 276,
         }
     }
 }
@@ -276,6 +279,18 @@ pub struct Ask {
     pub allow: bool,
     /// `D_DRY`: `import supabase --dry-run`.
     pub dry: bool,
+    /// `D_NO_LEDGER`: `import supabase --no-schema-migrations`.
+    pub no_ledger: bool,
+    /// `migrate --sql <file|->`: where the SQL comes from (`-`: stdin).
+    pub sql_src: String,
+    /// The SQL text, read from `sql_src` before the script runs (the
+    /// shell's private copy, `D_SQL_FILE`). It goes only in the request
+    /// body.
+    pub sql: Option<String>,
+    /// `D_VERSION`: `migrate --version`.
+    pub version: String,
+    /// `D_MIG_NAME`: `migrate --name`.
+    pub mig_name: String,
 }
 
 impl Ask {
@@ -308,6 +323,11 @@ impl Ask {
             reference: false,
             allow: false,
             dry: false,
+            no_ledger: false,
+            sql_src: String::new(),
+            sql: None,
+            version: String::new(),
+            mig_name: String::new(),
         }
     }
 }
@@ -641,10 +661,10 @@ impl<'a> Py<'a> {
         body: Option<Value>,
         from: u32,
     ) -> R<(u16, String)> {
-        let timeout = if self.ask.verb == Verb::ImportSupabase {
-            IMPORT_TIMEOUT
-        } else {
-            TIMEOUT
+        let timeout = match self.ask.verb {
+            Verb::ImportSupabase => IMPORT_TIMEOUT,
+            Verb::Migrate => MIGRATE_TIMEOUT,
+            _ => TIMEOUT,
         };
         let mut req = Request::new(method, route, timeout).query(params);
         if let Some(t) = self.opener.token() {
@@ -795,6 +815,11 @@ impl<'a> Py<'a> {
                 if !ask.db.is_empty() {
                     body.push(("db", s(&ask.db)));
                 }
+                if let Some(sql) = &ask.sql {
+                    body.push(("sql", s(sql)));
+                    body.push(("version", s(&ask.version)));
+                    body.push(("name", s(&ask.mig_name)));
+                }
                 self.load(
                     Method::Post,
                     "/cli/db/migrate",
@@ -837,6 +862,9 @@ impl<'a> Py<'a> {
                 }
                 if ask.dry {
                     body.push(("dryRun", Value::Bool(true)));
+                }
+                if ask.no_ledger {
+                    body.push(("keepSchemaMigrations", Value::Bool(false)));
                 }
                 let r = self.load(
                     Method::Post,

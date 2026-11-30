@@ -233,7 +233,11 @@ pub fn parse(words: &[&str]) -> Line {
 
 const IMPORT_USAGE: &str = concat!(
     cli_name!(),
-    " db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]"
+    " db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--no-schema-migrations] [--json]"
+);
+const MIGRATE_SQL_USAGE: &str = concat!(
+    cli_name!(),
+    " db migrate --sql <file|-> --version <digits> --name <name> [--db <name>]"
 );
 const IMPORT_NEEDS: &str = concat!(
     cli_name!(),
@@ -332,6 +336,10 @@ fn verb(words: &[&str]) -> Result<Form, Form> {
                     }
                     "--dry-run" => {
                         k.dry = true;
+                        a.shift(1);
+                    }
+                    "--no-schema-migrations" => {
+                        k.no_ledger = true;
                         a.shift(1);
                     }
                     _ if w.starts_with("--db=") => {
@@ -474,6 +482,9 @@ fn verb(words: &[&str]) -> Result<Form, Form> {
                         a.shift(1);
                     }
                     ("migrate", "--dir") => k.dir = a.value()?.to_string(),
+                    ("migrate", "--sql") => k.sql_src = a.value()?.to_string(),
+                    ("migrate", "--version") => k.version = a.value()?.to_string(),
+                    ("migrate", "--name") => k.mig_name = a.value()?.to_string(),
                     ("dump", "--out") => k.out = a.value()?.to_string(),
                     ("drop", "--yes") => {
                         k.yes = true;
@@ -489,6 +500,22 @@ fn verb(words: &[&str]) -> Result<Form, Form> {
                         a.shift(1);
                     }
                     _ => return Err(unexpected(w)),
+                }
+            }
+            // `--sql <file|-> --version V --name N` (gap T5): the shell's
+            // checks, in its order.
+            if k.verb == Verb::Migrate {
+                if k.sql_src.is_empty() {
+                    if !k.version.is_empty() || !k.mig_name.is_empty() {
+                        return Err(usage("--version and --name go with --sql <file|->"));
+                    }
+                } else {
+                    if !k.dir.is_empty() {
+                        return Err(usage("--sql and --dir are two ways to migrate: give one"));
+                    }
+                    if k.version.is_empty() || k.mig_name.is_empty() {
+                        return Err(usage(MIGRATE_SQL_USAGE));
+                    }
                 }
             }
             Form::Py(Box::new(k))
@@ -877,6 +904,28 @@ pub fn prelude_for(args: &[OsString], settings: &Settings, tool: &str) -> Result
 }
 
 /// The help page `page` on stdout, exit 0.
+/// The shell's `migrate --sql` read: `-` is stdin, else a regular file
+/// (`[ -f ]`); a missing one is `not_found` (exit 2), a failed read
+/// `could not read the SQL` (exit 1). The text is UTF-8, as the script
+/// opens it.
+fn read_sql(src: &str) -> Result<String, (&'static str, String, Exit)> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    if src == "-" {
+        if std::io::stdin().read_to_end(&mut raw).is_err() {
+            return Err(("usage", "could not read the SQL".into(), Exit::Error));
+        }
+    } else {
+        if !std::fs::metadata(src).map(|m| m.is_file()).unwrap_or(false) {
+            return Err(("not_found", format!("no such file: {src}"), Exit::Usage));
+        }
+        if std::fs::File::open(src).and_then(|mut f| f.read_to_end(&mut raw)).is_err() {
+            return Err(("usage", "could not read the SQL".into(), Exit::Error));
+        }
+    }
+    String::from_utf8(raw).map_err(|_| ("usage", "could not read the SQL".into(), Exit::Error))
+}
+
 pub fn help_page(page: &str) -> Exit {
     let text = crate::text::help(page).unwrap_or_default();
     match out::stdout(text) {
@@ -926,7 +975,21 @@ fn run_with(args: &[OsString], line: Line, settings: Settings) -> Exit {
             let netloc = format!("{}:{port_text}", settings.host);
             return run::run(&mut client, closing, &project, &r, netloc);
         }
-        Form::Py(ask) => {
+        Form::Py(mut ask) => {
+            // `migrate --sql`: the shell reads the SQL (the file, or stdin
+            // for `-`) before the script, into a private copy the script
+            // sends. It goes only in the request body; an error names the
+            // source, never the SQL.
+            if ask.verb == Verb::Migrate && !ask.sql_src.is_empty() {
+                match read_sql(&ask.sql_src) {
+                    Ok(text) => ask.sql = Some(text),
+                    Err((code, hint, exit)) => {
+                        out::stderr_line(&err_line(code, &hint));
+                        closing.flush(&mut client, exit);
+                        return exit;
+                    }
+                }
+            }
             return run_py(
                 &mut client,
                 closing,

@@ -224,10 +224,10 @@ fn verb_line(v: Verb) -> u32 {
         Verb::Clusters => 128,
         Verb::DefaultMajor => 144,
         Verb::Dsn => 163,
-        Verb::Grant => 224,
-        Verb::StorePut => 253,
-        Verb::StoreDrop => 268,
-        Verb::ImportSupabase => 193,
+        Verb::Grant => 232,
+        Verb::StorePut => 261,
+        Verb::StoreDrop => 276,
+        Verb::ImportSupabase => 201,
         other => panic!("{other:?}"),
     }
 }
@@ -463,7 +463,7 @@ fn import_supabase_s_words_are_the_shell_s() {
     for h in [
         concat!(
             cli_name!(),
-            " db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]"
+            " db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--no-schema-migrations] [--json]"
         ),
         concat!(
             cli_name!(),
@@ -486,7 +486,9 @@ fn import_supabase_s_words_are_the_shell_s() {
     assert_eq!((a.file.as_str(), a.db.as_str()), ("d.dump", "supa"));
     assert!(a.dry && a.allow && a.json);
     let a = ask(&["import", "supabase", "--db", "supa", "d.dump"]);
-    assert!(!a.dry && !a.allow && !a.json);
+    assert!(!a.dry && !a.allow && !a.json && !a.no_ledger);
+    let a = ask(&["import", "supabase", "d.dump", "--db", "supa", "--no-schema-migrations"]);
+    assert!(a.no_ledger, "--no-schema-migrations: keepSchemaMigrations false");
     assert!(hint(&["import", "mysql", "d", "--db", "x"]).contains("[--allow-unresolved]"));
     assert!(hint(&["import"]).contains("[--allow-unresolved]"));
     assert!(hint(&["import", "supabase", "d.dump"]).contains("a fresh database"));
@@ -593,4 +595,27 @@ fn the_compute_verbs_words_are_the_shell_s() {
         C::Upgrade(u) => assert!(u.live && u.no_wait && u.to == "17" && u.db == "d"),
         other => panic!("{other:?}"),
     }
+}
+
+/// `migrate --sql <file|-> --version V --name N` (gap T5): the shell's
+/// words and checks, in its order.
+#[test]
+fn migrate_sql_s_words_are_the_shell_s() {
+    let text = source();
+    for h in [
+        "--version and --name go with --sql <file|->",
+        "--sql and --dir are two ways to migrate: give one",
+        concat!(cli_name!(), " db migrate --sql <file|-> --version <digits> --name <name> [--db <name>]"),
+    ] {
+        let shell = h.replace(cli_name!(), "k2");
+        assert!(text.contains(&shell), "{shell:?} is not in db-store.sh");
+    }
+    let a = ask(&["migrate", "--sql", "-", "--version", "20261124120000", "--name", "init", "--db", "app"]);
+    assert_eq!(a.verb, Verb::Migrate);
+    assert_eq!((a.sql_src.as_str(), a.version.as_str(), a.mig_name.as_str(), a.db.as_str()), ("-", "20261124120000", "init", "app"));
+    assert!(a.sql.is_none(), "the SQL is read when the command runs, not when it parses");
+    assert_eq!(hint(&["migrate", "--version", "1"]), "--version and --name go with --sql <file|->");
+    assert_eq!(hint(&["migrate", "--sql", "x.sql", "--dir", "d", "--version", "1", "--name", "n"]), "--sql and --dir are two ways to migrate: give one");
+    assert!(hint(&["migrate", "--sql", "x.sql", "--version", "1"]).contains("--sql <file|-> --version <digits> --name <name>"));
+    assert_eq!(hint(&["migrate", "--sql", "x.sql", "--version", "1", "--name", "n", "--bogus"]), "unexpected '--bogus'");
 }

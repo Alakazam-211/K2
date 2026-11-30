@@ -47,6 +47,12 @@ pub(crate) fn with_presented_token<T>(token: Option<&str>, f: impl FnOnce() -> T
     })
 }
 
+/// The token a request presented: its bearer header, else the query's
+/// token (the dispatcher's Thread arm passes it to [`with_presented_token`]).
+pub(crate) fn presented_token(bearer: Option<&str>, query: &str) -> Option<String> {
+    bearer.filter(|s| !s.is_empty()).or_else(|| crate::routes::http::extract_token(query)).map(str::to_string)
+}
+
 fn bound_session() -> Option<k2_core::connect_users::SessionAuth> {
     SESSION.with(|s| s.borrow().clone())
 }

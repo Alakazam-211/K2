@@ -10007,11 +10007,7 @@ async fn handle_one_request(
             // keep Settings' loopback/LAN-only rule (sew.owner-handoff).
             let answer_ingress = ingress.as_str();
             // The card answer record: how the answering login signed in.
-            let presented_token = bearer_token
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or_else(|| super::http::extract_token(&query))
-                .map(str::to_string);
+            let presented_token = crate::card_audit::presented_token(bearer_token.as_deref(), &query);
             let resp = tokio::task::spawn_blocking(move || {
                 crate::card_audit::with_presented_token(presented_token.as_deref(), || crate::permission::answer::with_ingress(answer_ingress, || crate::overlay_routes::with_request_skin(bound_skin, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || match catchup_ctx {

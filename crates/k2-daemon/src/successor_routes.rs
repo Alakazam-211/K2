@@ -102,12 +102,20 @@ pub fn record_from_manifest(raw: &Value) {
     }
 }
 
+/// [`record_from_manifest`] for a fetched manifest's bytes (not JSON:
+/// nothing to record).
+pub fn record_from_manifest_bytes(bytes: &[u8]) {
+    if let Ok(raw) = serde_json::from_slice::<Value>(bytes) {
+        record_from_manifest(&raw);
+    }
+}
+
 /// The floor K2 holds K5's handover helper to: only the brand that serves
 /// the handover keeps one (`cfg(k2_bridge_serve)`).
 #[cfg(k2_bridge_serve)]
 fn accept_min_receiver(min_receiver: &str) -> Result<(), String> {
     let floor = crate::k5_handover::floor::accept(min_receiver)?;
-    k2_core::log_debug!("[daemon/successor] the K5 handover floor is {floor} (the block names {min_receiver})");
+    k2_core::log_debug!("[daemon/successor] the handover floor is {floor} (the block names {min_receiver})");
     Ok(())
 }
 
@@ -148,7 +156,7 @@ pub fn record_with_floor(
             );
             if let Some(m) = s.min_receiver.as_deref() {
                 if let Err(e) = floor(m) {
-                    k2_core::log_debug!("[daemon/successor] the K5 handover floor didn't take minReceiver {m}: {e}");
+                    k2_core::log_debug!("[daemon/successor] the handover floor didn't take minReceiver {m}: {e}");
                 }
             }
             Some(json!({
@@ -380,6 +388,39 @@ pub fn handle(is_post: bool, path: &str, actor: Option<&Actor>) -> CliResponse {
         }
     }
     CliResponse::ok_json(status_for(person.as_deref()).to_string())
+}
+
+/// The dispatcher's arm for `/cli/successor*`. The person (for `hidden`)
+/// comes from the credential like the setup checklist's: the owner token
+/// or a Connect login; hide and show refuse anything else. The GET never
+/// fetches. A GET to a POST route is 405 in the handler.
+pub async fn serve(
+    stream: &mut tokio::net::TcpStream,
+    buf: &mut [u8],
+    query: &str,
+    owner_token: &str,
+    is_post: bool,
+    path: &str,
+) {
+    use tokio::io::AsyncReadExt as _;
+    let actor = if crate::routes::http::token_is_owner(query, owner_token) {
+        Some(Actor::owner_token())
+    } else {
+        crate::routes::http::extract_token(query)
+            .filter(|t| !t.is_empty())
+            .and_then(k2_core::connect_users::validate_session)
+            .map(|u| Actor::login(&u))
+    };
+    if is_post {
+        let _ = crate::routes::http::read_post_body_capped(&mut *stream, buf, 1024).await;
+    } else {
+        let _ = stream.read(buf).await;
+    }
+    let p_owned = path.to_string();
+    let result = tokio::task::spawn_blocking(move || handle(is_post, &p_owned, actor.as_ref()))
+        .await
+        .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
+    crate::routes::http::send_response(stream, result.status, result.content_type, &result.body).await;
 }
 
 #[cfg(test)]

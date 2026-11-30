@@ -10964,34 +10964,7 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, result.status, result.content_type, &result.body)
                 .await;
         }
-        // The successor signal (K5 ships as a new app) — `/cli/successor`,
-        // `/cli/successor/hide`, `/cli/successor/show`. The Member floor ran
-        // in `role_gate`. The person (for `hidden`) comes from the
-        // credential like the setup checklist's: the owner token or a
-        // Connect login; hide and show refuse anything else. The GET never
-        // fetches. A GET to a POST route is 405 in the handler.
-        p if crate::successor_routes::is_route(p) => {
-            let actor = if super::http::token_is_owner(&query, state.token.as_str()) {
-                Some(crate::notify_routes::Actor::owner_token())
-            } else {
-                super::http::extract_token(&query)
-                    .filter(|t| !t.is_empty())
-                    .and_then(k2_core::connect_users::validate_session)
-                    .map(|u| crate::notify_routes::Actor::login(&u))
-            };
-            if is_post {
-                let _ = super::http::read_post_body_capped(&mut *stream, &mut buf, 1024).await;
-            } else {
-                let _ = stream.read(&mut buf).await;
-            }
-            let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
-                crate::successor_routes::handle(is_post, &p_owned, actor.as_ref())
-            })
-            .await
-            .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
-            super::http::send_response(&mut *stream, result.status, result.content_type, &result.body).await;
-        }
+        p if crate::successor_routes::is_route(p) => crate::successor_routes::serve(&mut *stream, &mut buf, &query, state.token.as_str(), is_post, p).await,
         // The setup checklist (prd-setup-checklist-v1 C1) — `/cli/first-run/*`:
         // a person's own list. The PERSON comes from the token (owner token →
         // `owner`; a live Connect session → its person key), never the body.

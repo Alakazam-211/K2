@@ -94,12 +94,7 @@ pub struct DaemonManifest {
     /// Optional human-readable release notes.
     #[serde(default)]
     pub notes: Option<String>,
-    /// The successor signal (K5 ships as a new app), kept raw: it is
-    /// verified by `k2_release_keys::check_successor` against the whole
-    /// manifest (its signature names the manifest's `version`), never
-    /// trusted as parsed. Absent on every release before 0.46.16, and a
-    /// 0.46.15 daemon's parser (this struct without the field; no
-    /// `deny_unknown_fields`) ignores it.
+    /// The successor block, raw (`successor_routes` verifies it); older parsers ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor: Option<serde_json::Value>,
 }
@@ -946,8 +941,6 @@ pub fn handle_check_body(body: &[u8]) -> CliResponse {
     if let Some(o) = v.as_object_mut() {
         // When the manifest behind this answer was fetched (unix seconds).
         o.insert("checkedAt".to_string(), serde_json::json!(manifest.fetched_at));
-        // The successor signal, beside the update (never instead of it: the
-        // move is never forced). Null when no verified block is known.
         o.insert("successor".to_string(), crate::successor_routes::summary_json());
     }
     CliResponse::ok_json(v.to_string())
@@ -2140,12 +2133,7 @@ pub fn manifest_cached(max_age: Duration) -> Result<CachedManifest, String> {
     }
     let bytes = fetch_bytes(&url).map_err(|e| format!("fetch manifest: {e}"))?;
     let manifest = DaemonManifest::parse(&bytes)?;
-    // The successor signal: verified against the whole manifest (its
-    // signature names `version`), kept or dropped, `successor_changed` on
-    // a change. Never fails the fetch.
-    if let Ok(raw) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-        crate::successor_routes::record_from_manifest(&raw);
-    }
+    crate::successor_routes::record_from_manifest_bytes(&bytes); // never fails the fetch
     let fresh = CachedManifest { manifest, fetched_at: now, url };
     *manifest_cache().lock().unwrap_or_else(|p| p.into_inner()) = Some(fresh.clone());
     record_latest_known(&LatestKnown {
@@ -2238,7 +2226,6 @@ pub fn latest_known_value() -> serde_json::Value {
         "current": current,
         "installKind": crate::boot_status::install_kind(),
         "latestKnown": latest,
-        // The successor signal (`GET /cli/successor` has the rest).
         "successor": crate::successor_routes::summary_json(),
     })
 }

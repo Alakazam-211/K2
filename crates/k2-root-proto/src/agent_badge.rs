@@ -358,9 +358,14 @@ pub struct Status {
     pub disagreements: u64,
     pub inbound: u64,
     pub past_end: u64,
-    /// `k2b_dev` copies found that this box never loaded (reported, not detached).
+    /// At the last unload: `k2b_dev` copies on agent scopes with a tag this
+    /// box never recorded (detached like the rest, and reported).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unknown_copies: u64,
+    /// At the last unload: programs named `k2b_dev` on cgroups outside the
+    /// agent slices (never touched; reported).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub outside_copies: u64,
 }
 
 fn is_zero(n: &u64) -> bool {

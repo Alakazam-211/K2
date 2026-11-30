@@ -13,6 +13,7 @@
 
 use std::ffi::{CString, OsStr, OsString};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 
 use k2_root_proto::agent_badge::asm::Insn;
 use k2_root_proto::agent_badge::objects;
@@ -160,16 +161,60 @@ fn badge_root_load_passes_and_unload_leaves_nothing() {
     }
     std::fs::write(dir.join("patch-values.txt"), format!("{:#?}\nattach ids: {:?}\nnum_tags {} scope level {}\n", l.plan.values, l.plan.attach_ids, l.plan.num_tags, l.plan.scope_level)).unwrap();
     std::fs::write(dir.join("pins.txt"), objects::SHA256.iter().map(|(n, h)| format!("{n} {h}\n")).collect::<String>()).unwrap();
-    // An extra copy on a scope, not tracked anywhere: the walk finds it.
+    // The Steward's ruling on off (M9): every program named k2b_dev on a
+    // cgroup under the agent slices goes, whatever its tag, each reported;
+    // one outside them is left alone and reported; C1's program stays.
+    // (a) A known copy (not tracked anywhere) and an unknown-tag copy on
+    // agent scopes; (c) C1's device rule on the first.
     let s = Scope::new(&l.ctx, "copy");
     let dev = badge_sys::dev_prog(&l.ctx).unwrap();
     prog_attach(s.dir.raw(), &dev).unwrap();
     drop(dev);
+    let c1 = k2_root_proto::agent_devices::load(&k2_root_proto::agent_devices::program(None)).unwrap();
+    k2_root_proto::agent_devices::attach(s.dir.fd(), &c1).unwrap();
+    let other = {
+        let maps = l.maps();
+        let mut v = l.plan.values.clone();
+        v.maps.insert(k2_root_proto::agent_badge::asm::MapRef::ScopeAgent, maps.scope_agent.as_raw_fd());
+        v.maps.insert(k2_root_proto::agent_badge::asm::MapRef::NumTags, maps.num_tags.as_raw_fd());
+        // Another scope level: other bytes, another tag, the same name.
+        v.consts.insert(k2_root_proto::agent_badge::asm::Const::ScopeLevel, l.plan.scope_level + 1);
+        let bytes = badge_sys::patched("k2b_dev", &v).unwrap();
+        badge_sys::prog_load(15, 6, 0, &bytes, "k2b_dev", 0).map_err(|(e, log)| format!("{e} {log}")).unwrap().0
+    };
+    let other_tag: String = badge_sys::prog_info(&other, false).unwrap().tag.iter().map(|x| format!("{x:02x}")).collect();
+    assert_ne!(other_tag, l.rec.dev_tag);
+    let s2 = Scope::new(&l.ctx, "unknown");
+    prog_attach(s2.dir.raw(), &other).unwrap();
+    // (b) The same name on a cgroup outside the agent slices.
+    let cgfs = l.ctx.dir(crate::agents::CGROUP_FS).unwrap();
+    let outside = OsString::from(format!("k2b-roottest-outside-{}", std::process::id()));
+    cgfs.mkdir(&outside, 0o755).unwrap();
+    let out_dir = cgfs.sub(&outside).unwrap();
+    prog_attach(out_dir.raw(), &other).unwrap();
+    drop(other);
     let u = RealBadge.unload(&l.ctx, std::slice::from_ref(&l.rec.dev_tag));
-    assert!(u.detached >= 1 && u.errors.is_empty() && u.left == 0, "{u:?}");
-    assert!(prog_query(s.dir.raw()).unwrap().is_empty(), "no copy left on the scope");
+    std::fs::write(artifacts().join("unload-report.txt"), format!("{u:#?}\n")).unwrap();
+    assert!(u.errors.is_empty(), "{u:?}");
+    assert_eq!((u.detached, u.unknown, u.outside), (2, 1, 1), "{u:?}");
+    let on = |d: &Dir| -> Vec<String> { prog_query(d.raw()).unwrap().into_iter().map(|id| badge_sys::prog_info(&badge_sys::prog_by_id(id).unwrap(), false).unwrap().name).collect() };
+    assert_eq!(on(&s.dir), vec![k2_root_proto::agent_devices::PROG_NAME.to_string()], "(c) only C1's program left on the scope");
+    assert!(on(&s2.dir).is_empty(), "(a) the unknown-tag copy detached");
+    assert_eq!(on(&out_dir), vec!["k2b_dev".to_string()], "(b) the copy outside the slices left alone");
+    let reported = |inside: bool, known: bool| u.copies.iter().filter(|c| c.inside == inside && c.known == known).count();
+    assert_eq!((reported(true, true), reported(true, false), reported(false, false)), (1, 1, 1), "each copy reported: {:?}", u.copies);
+    assert_eq!(u.left, 0, "nothing else of ours loaded");
     assert!(!std::path::Path::new(PIN_DIR).exists());
-    drop(s);
+    // Clean up (b) by hand.
+    for id in prog_query(out_dir.raw()).unwrap() {
+        let fd = badge_sys::prog_by_id(id).unwrap();
+        badge_sys::prog_detach(out_dir.raw(), &fd).unwrap();
+    }
+    drop(out_dir);
+    let c = CString::new(outside.as_bytes()).unwrap();
+    // SAFETY: removing our empty test cgroup.
+    unsafe { libc::unlinkat(cgfs.raw(), c.as_ptr(), libc::AT_REMOVEDIR) };
+    drop((s, s2, c1));
     std::mem::forget(l); // already unloaded
 }
 

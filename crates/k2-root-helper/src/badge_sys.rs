@@ -211,7 +211,7 @@ pub fn prog_attach(cgroup: RawFd, prog: &OwnedFd) -> Result<(), std::io::Error> 
     bpf(PROG_ATTACH, &mut a).map(drop)
 }
 
-fn prog_detach(cgroup: RawFd, prog: &OwnedFd) -> Result<(), std::io::Error> {
+pub fn prog_detach(cgroup: RawFd, prog: &OwnedFd) -> Result<(), std::io::Error> {
     let mut a = [0u8; 160];
     put32(&mut a, 0, cgroup as u32);
     put32(&mut a, 4, prog.as_raw_fd() as u32);
@@ -233,7 +233,7 @@ pub fn prog_query(cgroup: RawFd) -> Result<Vec<u32>, std::io::Error> {
     Ok(ids)
 }
 
-fn prog_by_id(id: u32) -> Result<OwnedFd, std::io::Error> {
+pub fn prog_by_id(id: u32) -> Result<OwnedFd, std::io::Error> {
     let mut a = [0u8; 160];
     put32(&mut a, 0, id);
     bpf(PROG_GET_FD_BY_ID, &mut a).map(fd_of)
@@ -609,10 +609,11 @@ impl Badge for RealBadge {
                 }
             }
         }
-        // 1. Every k2b_dev copy under the agent slices; load-time test scopes.
-        let top = format!("{}/{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::TOP_SLICE);
-        if let Ok(d) = ctx.dir(&top) {
-            walk_detach(&d, 0, &tags, &mut u);
+        // 1. Every program named k2b_dev on a cgroup under the agent slices,
+        // whatever its tag (each reported); load-time test scopes.
+        let top_rel = format!("/{}", k2_root_proto::agent_scope::TOP_SLICE);
+        if let Ok(d) = ctx.dir(&format!("{}{top_rel}", crate::agents::CGROUP_FS)) {
+            walk_detach(&d, &top_rel, 0, &tags, &mut u);
         }
         let fenced = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Fenced));
         if let Ok(d) = ctx.dir(&fenced) {
@@ -641,7 +642,9 @@ impl Badge for RealBadge {
                 u.errors.push(format!("remove {PIN_DIR}: {e}"));
             }
         }
-        // The kernel frees the programs once nothing holds them.
+        // The kernel frees the programs once nothing holds them. Any still
+        // loaded after that: look (read only) for k2b_dev on cgroups outside
+        // the agent slices, which are never touched, and report them.
         for i in 0..20 {
             u.left = loaded_k2b();
             if u.left == 0 {
@@ -650,6 +653,13 @@ impl Badge for RealBadge {
             if i < 19 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
+        }
+        if u.left > 0 {
+            if let Ok(root) = ctx.dir(crate::agents::CGROUP_FS) {
+                let mut seen = 0usize;
+                walk_report_outside(&root, "", 0, &tags, &top_rel, &mut seen, &mut u);
+            }
+            u.left = u.left.saturating_sub(u.outside);
         }
         u
     }
@@ -780,33 +790,65 @@ pub fn loaded_k2b() -> u64 {
     n
 }
 
-/// Detach `k2b_dev` copies with a known tag from `d` and every cgroup
-/// below it (no link followed; four levels at most).
-fn walk_detach(d: &Dir, depth: usize, tags: &[String], u: &mut Unloaded) {
-    if let Ok(ids) = prog_query(d.raw()) {
-        for id in ids {
-            let Ok(fd) = prog_by_id(id) else { continue };
-            let Ok(info) = prog_info(&fd, false) else { continue };
-            if info.name != "k2b_dev" {
-                continue;
-            }
-            let tag: String = info.tag.iter().map(|x| format!("{x:02x}")).collect();
-            if !tags.contains(&tag) {
+/// Programs named `k2b_dev` attached to the cgroup open at `d` itself:
+/// (descriptor, id, tag).
+fn dev_copies(d: &Dir) -> Vec<(OwnedFd, u32, String)> {
+    let mut out = Vec::new();
+    for id in prog_query(d.raw()).unwrap_or_default() {
+        let Ok(fd) = prog_by_id(id) else { continue };
+        let Ok(info) = prog_info(&fd, false) else { continue };
+        if info.name == "k2b_dev" {
+            out.push((fd, id, info.tag.iter().map(|x| format!("{x:02x}")).collect()));
+        }
+    }
+    out
+}
+
+/// Under the agent slices only: detach every program named `k2b_dev` from
+/// `d` and every cgroup below it (no link followed; four levels at most),
+/// whatever its tag, and report each. Nothing else is detached.
+fn walk_detach(d: &Dir, path: &str, depth: usize, tags: &[String], u: &mut Unloaded) {
+    for (fd, id, tag) in dev_copies(d) {
+        let known = tags.contains(&tag);
+        let res = prog_detach(d.raw(), &fd);
+        if let Err(e) = &res {
+            u.errors.push(format!("detach k2b_dev {id} from {path}: {e}"));
+        } else {
+            u.detached += 1;
+            if !known {
                 u.unknown += 1;
-                continue;
-            }
-            match prog_detach(d.raw(), &fd) {
-                Ok(()) => u.detached += 1,
-                Err(e) => u.errors.push(format!("detach k2b_dev: {e}")),
             }
         }
+        u.copies.push(crate::agents_badge::DevCopy { prog_id: id, tag, cgroup: path.to_string(), known, inside: true, detached: res.is_ok() });
     }
     if depth >= 4 {
         return;
     }
     for name in d.entries().unwrap_or_default() {
         if let Ok(sub) = d.sub(&name) {
-            walk_detach(&sub, depth + 1, tags, u);
+            walk_detach(&sub, &format!("{path}/{}", name.to_string_lossy()), depth + 1, tags, u);
+        }
+    }
+}
+
+/// Read only, outside the agent slices: report programs named `k2b_dev`
+/// on any other cgroup (bounded: 8 levels, 20,000 cgroups). Never detaches.
+fn walk_report_outside(d: &Dir, path: &str, depth: usize, tags: &[String], skip: &str, seen: &mut usize, u: &mut Unloaded) {
+    *seen += 1;
+    if *seen > 20_000 || path == skip {
+        return;
+    }
+    for (_, id, tag) in dev_copies(d) {
+        u.outside += 1;
+        let known = tags.contains(&tag);
+        u.copies.push(crate::agents_badge::DevCopy { prog_id: id, tag, cgroup: if path.is_empty() { "/".into() } else { path.to_string() }, known, inside: false, detached: false });
+    }
+    if depth >= 8 {
+        return;
+    }
+    for name in d.entries().unwrap_or_default() {
+        if let Ok(sub) = d.sub(&name) {
+            walk_report_outside(&sub, &format!("{path}/{}", name.to_string_lossy()), depth + 1, tags, skip, seen, u);
         }
     }
 }

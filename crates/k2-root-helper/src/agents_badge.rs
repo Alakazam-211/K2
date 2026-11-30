@@ -89,13 +89,34 @@ pub struct Health {
     pub scopes: Vec<u64>,
 }
 
+/// One program named `k2b_dev` an unload found attached to a cgroup.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevCopy {
+    pub prog_id: u32,
+    pub tag: String,
+    /// The cgroup's path under the cgroup root.
+    pub cgroup: String,
+    /// The tag is one this box recorded at a load.
+    pub known: bool,
+    /// Under the agent slices (detached) or outside them (never touched).
+    pub inside: bool,
+    pub detached: bool,
+}
+
 /// What an unload did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unloaded {
-    /// `k2b_dev` copies detached.
+    /// `k2b_dev` copies detached from cgroups under the agent slices,
+    /// whatever their tag.
     pub detached: u64,
-    /// `k2b_dev` copies found with a tag this box never loaded (left).
+    /// Of those, copies with a tag this box never recorded.
     pub unknown: u64,
+    /// Programs named `k2b_dev` on cgroups outside the agent slices: left
+    /// alone and reported.
+    pub outside: u64,
+    /// Each copy found, inside or outside.
+    pub copies: Vec<DevCopy>,
     /// Load-time test scopes removed.
     pub test_scopes: u64,
     /// `k2b_*` programs still loaded after the unload (the kernel frees
@@ -194,6 +215,8 @@ pub struct State {
     pub dev_tags: Vec<String>,
     #[serde(default)]
     pub unknown_copies: u64,
+    #[serde(default)]
+    pub outside_copies: u64,
 }
 
 fn now() -> u64 {
@@ -283,6 +306,7 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         test_passed_at: s.loaded.as_ref().map(|l| l.test_passed_at),
         enrolled: s.scopes.len() as u64,
         unknown_copies: s.unknown_copies,
+        outside_copies: s.outside_copies,
         ..Status::default()
     };
     if let (Some(l), Ok(h)) = (&s.loaded, ctx.badge.health(ctx)) {
@@ -317,6 +341,7 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
     s.sessions.clear();
     s.scopes.clear();
     s.unknown_copies = u.unknown;
+    s.outside_copies = u.outside;
     s.reason = why.map(|o| o.reason.key().to_string()).or(Some(Reason::Unloaded.key().to_string()));
     s.at = Some(now());
     let line = json!({
@@ -327,6 +352,8 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
         "detail": why.map(|o| o.detail.clone()),
         "detached": u.detached,
         "unknownCopies": u.unknown,
+        "outsideCopies": u.outside,
+        "copies": u.copies,
         "left": u.left,
         "errors": u.errors.len(),
     });
@@ -683,7 +710,7 @@ pub fn root_unload(ctx: &Ctx) -> crate::Outcome {
     s.on = false;
     s.reason = None;
     let written = write_state(ctx, &s);
-    let j = json!({ "ok": written.is_ok(), "detached": u.detached, "unknownCopies": u.unknown, "left": u.left, "errors": u.errors });
+    let j = json!({ "ok": written.is_ok(), "detached": u.detached, "unknownCopies": u.unknown, "outsideCopies": u.outside, "copies": u.copies, "left": u.left, "errors": u.errors });
     crate::Outcome { code: if written.is_ok() { 0 } else { k2_root_proto::verbs::exit::IO }, stdout: format!("{j}\n").into_bytes(), stderr: String::new() }
 }
 

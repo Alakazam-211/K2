@@ -143,7 +143,7 @@ fn the_brand_mark_check_wants_an_executable_k5_program() {
     use std::os::unix::fs::PermissionsExt;
     let d = tmp();
     let mut mark = [0u8; 32];
-    mark[..14].copy_from_slice(b"K5_BRAND_MARK=");
+    mark[..14].copy_from_slice(k2_brand::mark::BRAND_MARK_PREFIX.as_bytes());
     mark[14..16].copy_from_slice(b"k5");
     let p = d.join("k5-daemon");
     std::fs::write(&p, mark).unwrap();

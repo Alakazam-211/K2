@@ -69,6 +69,10 @@ pub(super) fn private_folder(dir: &Path, _uid: u32) -> Result<(), String> {
     if m.file_type().is_symlink() || !m.is_dir() {
         return Err(format!("{} isn't a real folder", dir.display()));
     }
+    // Owned by this user, no write for Everyone, Users or Authenticated
+    // Users.
+    #[cfg(windows)]
+    super::win_acl::private_to_this_user(dir)?;
     Ok(())
 }
 

@@ -53,6 +53,9 @@ pub mod lock_handoff;
 #[cfg(target_os = "macos")]
 pub mod mac;
 
+#[cfg(all(windows, k2_bridge_serve))]
+pub mod win_acl;
+
 /// The handover protocol's version (the frame header's `v`).
 pub const PROTOCOL_V: u64 = 1;
 

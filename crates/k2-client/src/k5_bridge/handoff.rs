@@ -81,8 +81,8 @@ fn private_dir(dir: &Path, uid: u32) -> bool {
 }
 
 #[cfg(not(unix))]
-fn private_dir(dir: &Path, _uid: u32) -> bool {
-    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+fn private_dir(dir: &Path, uid: u32) -> bool {
+    super::moved::private_folder(dir, uid).is_ok()
 }
 
 /// Read the file for a real home folder; `uid` is this user's.

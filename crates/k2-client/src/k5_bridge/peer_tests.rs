@@ -268,15 +268,19 @@ fn the_k5_ids_match_k5s_brand_file() {
 #[test]
 fn brand_marks_are_whole_blocks() {
     let mut mark = [0u8; 32];
-    mark[..14].copy_from_slice(b"K5_BRAND_MARK=");
+    mark[..14].copy_from_slice(k2_brand::mark::BRAND_MARK_PREFIX.as_bytes());
     mark[14..16].copy_from_slice(b"k5");
     let mut bin = b"junk K5_BRAND_MARK= more text k5 then".to_vec();
     bin.extend_from_slice(&mark);
     bin.extend_from_slice(b"tail");
     assert_eq!(brand_mark_in(&bin).as_deref(), Some("k5"));
     // The bare prefix alone (a string elsewhere) is not a mark.
-    assert_eq!(brand_mark_in(b"K5_BRAND_MARK=k5"), None);
-    assert_eq!(brand_mark_in(b"K5_BRAND_MARK=k5xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), None);
+    // (Built at run time: a literal with the prefix and an id would sit in
+    // this test binary's own data, where padding NULs after it can make it
+    // read as a second mark in the last check below.)
+    let prefix = k2_brand::mark::BRAND_MARK_PREFIX;
+    assert_eq!(brand_mark_in(format!("{prefix}{}", "k5").as_bytes()), None);
+    assert_eq!(brand_mark_in(format!("{prefix}{}{}", "k5", "x".repeat(33)).as_bytes()), None);
     // Two different marks: none.
     let mut other = mark;
     other[14..16].copy_from_slice(b"xy");

@@ -119,6 +119,9 @@ cleanup() {
     fi
     exit "$rc"
 }
+# Killed (the job's time limit sends TERM): exit 143, so the step's M
+# line says the step didn't pass (a bare EXIT trap saw the last command's 0).
+trap 'exit 143' TERM
 trap cleanup EXIT
 export CARGO_TARGET_DIR="$XY_TARGET"
 export CARGO_PROFILE_DEV_DEBUG=0
@@ -180,7 +183,10 @@ step "the marked programs carry the xy brand mark, and only it ($(echo $MARKED))
 python3 scripts/brand/check-brand-mark.py --brand xy $(for b in $MARKED; do printf '%s ' "$XY_TARGET/debug/$b"; done)
 
 step "no xy program carries the shell CLI (cli.no_bash = true): every one in $LIST"
-CHECK_NO_BASH_TIMES=1 python3 scripts/brand/check-no-bash.py --cli cli/k2 --bins "$LIST" "$XY_TARGET/debug"
+# A time limit far above what the check takes (about 10 s on the daemon
+# since it reads packed streams a piece at a time): a slow check fails
+# here, with its step named, well inside the job's 2 h.
+CHECK_NO_BASH_TIMES=1 timeout 10m python3 scripts/brand/check-no-bash.py --cli cli/k2 --bins "$LIST" "$XY_TARGET/debug"
 
 step "what the xy binary prints"
 bash scripts/brand/collect-outputs.sh "$BIN" brand/xy "$W/corpus"
@@ -302,8 +308,14 @@ k2-daemon|the shell CLI's first two lines, as text"
         echo "M xy bite build $b=0 ($(( (SECONDS - STEP_AT) / 60 )) min into the step)"
     done
     rc=0
-    python3 scripts/brand/check-no-bash.py --cli cli/k2 "$XY_TARGET/debug/k5-cli" "$XY_TARGET/debug/k2-root-helper" \
-        "$XY_TARGET/debug/k2-daemon" > /dev/null 2> "$W/bite-nb.err" || rc=$?
+    CHECK_NO_BASH_TIMES=1 timeout 10m python3 scripts/brand/check-no-bash.py --cli cli/k2 "$XY_TARGET/debug/k5-cli" \
+        "$XY_TARGET/debug/k2-root-helper" "$XY_TARGET/debug/k2-daemon" > /dev/null 2> "$W/bite-nb.err" || rc=$?
+    grep -F "check-no-bash: time" "$W/bite-nb.err" || true
+    if [ "$rc" = 124 ]; then
+        echo "xy build: check-no-bash on the no_bash = false build ran past its 10 min limit" >&2
+        cat "$W/bite-nb.err" >&2
+        exit 1
+    fi
     if [ "$rc" != 1 ] || ! grep -qF "REFUSED: the build carries the shell CLI" "$W/bite-nb.err"; then
         echo "xy build: the no_bash = false build was not refused as it should be (rc $rc):" >&2
         cat "$W/bite-nb.err" >&2

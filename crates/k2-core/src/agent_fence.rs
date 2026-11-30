@@ -116,11 +116,21 @@ pub struct ViewInputs<'a> {
     pub workspaces: Option<&'a [PathBuf]>,
 }
 
-/// System paths an agent reads (and executes from).
+/// System paths an agent reads (and executes from). Not `/run` as a whole
+/// ([`RUN_RO`]).
 pub const SYSTEM_RO: &[&str] = &[
-    "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/snap", "/run", "/var",
+    "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/snap", "/var",
     "/proc", "/sys", "/dev", "/tmp", "/home/linuxbrew/.linuxbrew",
 ];
+
+/// The only folders under `/run` an agent reads: where the resolvers keep
+/// the `resolv.conf` that `/etc/resolv.conf` links to (a folder, not the
+/// file: they replace it by rename). Nothing else there: `/run` holds the
+/// services' credentials (`/run/credentials/<unit>`, where the daemon's
+/// vault key can be), container secrets (`/run/secrets`), each user's
+/// runtime folder (`/run/user/<uid>`: buses and agent sockets) and whatever
+/// a service adds later.
+pub const RUN_RO: &[&str] = &["/run/systemd/resolve", "/run/NetworkManager", "/run/resolvconf", "/run/connman"];
 
 /// Devices a terminal program writes.
 pub const DEVICES_RW: &[&str] = &[
@@ -234,8 +244,8 @@ pub fn shm_secrets_root(roots: &[PathBuf]) -> Option<&PathBuf> {
 /// the override), K2's runtime dir chain (`/run/user/<uid>/k2`), and the
 /// vault's ssh-agent fallback folders (`/tmp/k2a-<uid>-<ns>`). A fenced view
 /// leaves them all out but the session's own folder: they hold other
-/// sessions' secret files, passports and ssh-agent sockets, and `/run`,
-/// `/tmp` and `/dev/shm` are otherwise open.
+/// sessions' secret files, passports and ssh-agent sockets, and `/tmp` and
+/// `/dev/shm` are otherwise open (of `/run`, only [`RUN_RO`]).
 pub fn secrets_roots() -> Vec<PathBuf> {
     #[cfg(unix)]
     // SAFETY: geteuid has no failure mode.
@@ -288,7 +298,7 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
         return Err(format!("the workspace {} is inside ~/.k2", ws.display()));
     }
     let mut v = FenceView { required: vec![s(ws)], ..FenceView::default() };
-    v.ro.extend(SYSTEM_RO.iter().map(|p| p.to_string()));
+    v.ro.extend(SYSTEM_RO.iter().chain(RUN_RO).map(|p| p.to_string()));
     v.rw.extend(DEVICES_RW.iter().map(|p| p.to_string()));
     v.rw.push(s(ws));
     v.rw.push(s(i.tmp_dir));
@@ -1916,3 +1926,7 @@ mod terminal_tests;
 #[cfg(all(test, unix))]
 #[path = "agent_fence_claude_tests.rs"]
 mod claude_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_run_tests.rs"]
+mod run_tests;

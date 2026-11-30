@@ -32,7 +32,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - No new App login can be named `owner`, `admin`, `system` and the like, or after a workspace's handle, whoever adds or imports it, so a guest never reads as the owner or an agent. An imported user whose email would give such a name gets a number instead (`admin-2`).
 
 ### Agents
-- An agent's folder fence now keeps it out of other workspaces' Claude Code project data.
+- An agent's folder fence now keeps it out of other workspaces' Claude Code project data and the server's own credentials. Under /run, a fenced agent now reads only the DNS resolver's files.
 
 ## 0.46.19
 

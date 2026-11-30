@@ -1,0 +1,104 @@
+//! A fenced session reads only the resolver folders of `/run`
+//! ([`RUN_RO`]): never the services' credentials (`/run/credentials/<unit>`),
+//! container secrets, users' runtime folders or anything else there.
+
+use super::*;
+
+fn scratch_in(base: &Path, tag: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf, PathBuf) {
+    std::fs::create_dir_all(base).unwrap();
+    let root = canon(base).join(format!("k2-run-{tag}-{}", uuid::Uuid::new_v4().simple()));
+    let home = root.join("home");
+    let (k2, ws, tmp) = (home.join(".k2"), home.join("ws/A"), root.join("tmp"));
+    for d in [&ws, &tmp, &k2.join("bin")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    (root, home, k2, ws, tmp)
+}
+
+fn view_in(home: &Path, k2: &Path, ws: &Path, tmp: &Path) -> FenceView {
+    let env = BTreeMap::new();
+    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    default_view_in(&i, &[]).expect("the fenced view")
+}
+
+/// Lexically (the paths needn't exist): does a rule open `p`?
+fn opens(v: &FenceView, p: &str) -> bool {
+    v.rw.iter().chain(&v.ro).any(|r| Path::new(p).starts_with(r))
+}
+
+#[test]
+fn a_fenced_view_reads_only_the_resolver_folders_of_run() {
+    let (root, home, k2, ws, tmp) = scratch_in(&std::env::temp_dir(), "view");
+    let v = view_in(&home, &k2, &ws, &tmp);
+    for never in [
+        "/run",
+        "/run/credentials/k2-daemon.service/k2-vault-kek",
+        "/run/secrets/db-password",
+        "/run/user/1000/bus",
+        "/run/docker.sock",
+        "/run/a-service-added-later/state",
+    ] {
+        assert!(!opens(&v, never), "{never} is opened: {:?}", v.ro);
+    }
+    assert!(opens(&v, "/run/systemd/resolve/stub-resolv.conf"), "the resolver's folder: {:?}", v.ro);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// On a real kernel: a fenced process is refused a file under `/run` that
+/// it reads unfenced, and listing `/run`, and still reads `/etc/resolv.conf`
+/// through its link into the resolver's folder.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "applies a real Landlock fence in a child process: run with --ignored on a Linux box with Landlock"]
+fn a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel() {
+    const VIEW: &str = "K2_TEST_RUN_FENCE_VIEW";
+    const OPS: &str = "K2_TEST_RUN_FENCE_OPS";
+    let read = |p: &Path| std::fs::read(p).map(|_| ()).map_err(|e| format!("{:?}", e.kind()));
+    let list = |p: &Path| std::fs::read_dir(p).map(|_| ()).map_err(|e| format!("{:?}", e.kind()));
+    if let (Ok(view), Ok(ops)) = (std::env::var(VIEW), std::env::var(OPS)) {
+        let view: FenceView = serde_json::from_str(&view).expect("the view");
+        let ops: Vec<(String, PathBuf)> = serde_json::from_str(&ops).expect("the ops");
+        apply_fence(&view).expect("the fence applies");
+        for (kind, p) in ops {
+            let r = if kind == "list" { list(&p) } else { read(&p) };
+            println!("K2FENCE {kind} {} {}", p.display(), r.err().unwrap_or_else(|| "ok".into()));
+        }
+        std::process::exit(0);
+    }
+    landlock_abi().expect("this kernel has Landlock");
+    // Unfenced first: what the fenced process is then refused.
+    let resolv = Path::new("/etc/resolv.conf");
+    assert_eq!(read(resolv), Ok(()), "this box's /etc/resolv.conf is readable unfenced");
+    let real = canon(resolv);
+    let mut files: Vec<PathBuf> = std::fs::read_dir("/run").expect("/run lists unfenced").flatten().map(|e| e.path()).collect();
+    files.sort();
+    let in_run_ro = |p: &Path| RUN_RO.iter().any(|r| p.starts_with(r));
+    let file = files
+        .into_iter()
+        .find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) && !in_run_ro(p) && read(p).is_ok())
+        .expect("a file under /run this test reads unfenced (utmp, a pid file)");
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-run-fence-tests");
+    let (root, home, k2, ws, tmp) = scratch_in(&base, "ll");
+    let view = view_in(&home, &k2, &ws, &tmp);
+    let ops: Vec<(String, PathBuf)> = vec![
+        ("read".into(), resolv.to_path_buf()),
+        ("read".into(), real.clone()),
+        ("read".into(), file.clone()),
+        ("list".into(), PathBuf::from("/run")),
+    ];
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "agent_fence::run_tests::a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(VIEW, serde_json::to_string(&view).unwrap())
+        .env(OPS, serde_json::to_string(&ops).unwrap())
+        .output()
+        .expect("the child runs");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "the child failed: {stdout}{}", String::from_utf8_lossy(&out.stderr));
+    let got: Vec<&str> = stdout.lines().filter_map(|l| l.strip_prefix("K2FENCE ")).map(|l| l.rsplit(' ').next().unwrap()).collect();
+    assert_eq!(got.len(), ops.len(), "one line per op: {stdout}");
+    assert_eq!(got[0], "ok", "/etc/resolv.conf (-> {}) reads fenced: {stdout}", real.display());
+    assert_eq!(got[1], "ok", "{} reads fenced: {stdout}", real.display());
+    assert_ne!(got[2], "ok", "{} under /run is refused fenced: {stdout}", file.display());
+    assert_ne!(got[3], "ok", "/run doesn't list fenced: {stdout}");
+    let _ = std::fs::remove_dir_all(&root);
+}

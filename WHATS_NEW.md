@@ -20,6 +20,17 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Projects
 - Project chat notifications no longer wait behind busy Thread notifications.
 
+### Tunnel
+- If your server's public name stops answering while the tunnel still looks connected (for example after the machine switched networks), K2 notices within about two minutes and restarts the tunnel by itself. If a restart doesn't help, it waits longer before the next one, up to an hour.
+
+### Vault
+- Many ssh logins at once through an agent's vault ssh-agent no longer lose signatures (at 8 or more in parallel, about 4 in 25 failed). Every refused signature and every connection the agent closes early now shows in the vault's log.
+- `k2 vault fetch --help` says exactly what a reply masks: every value this server's vault holds, not only the secret you named.
+- `k2 study vault` says plainly who can find the vault's key and what an agent's folder fence closes.
+
+### Apps
+- No new App login can be named `owner`, `admin`, `system` and the like, or after a workspace's handle, whoever adds or imports it, so a guest never reads as the owner or an agent. An imported user whose email would give such a name gets a number instead (`admin-2`).
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

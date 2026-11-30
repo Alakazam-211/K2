@@ -143,6 +143,12 @@ jobs:
       - name: cargo-deny policy and git pins (no cargo)
         run: bash tests/packaging/cargo-deny-policy.sh
 
+      # An advisory allowed because of how K2 is built keeps that build true
+      # (scripts/ci/audit-ignores.py BUILD_GUARDS): RUSTSEC-2026-0620 goes
+      # red on a nightly toolchain or an AVX-512 / native-CPU flag. No cargo.
+      - name: Advisory build guards on broken trees (no cargo)
+        run: bash tests/packaging/audit-build-guard.sh
+
       # release.sh K2_LINUX_BUILDS=compute (stage 1): pre-flight vs the repo
       # variable, fatal before the tag, the tree check before the push,
       # staging, and the workflows' LINUX_BUILDS switch (checks.yml stays manual).

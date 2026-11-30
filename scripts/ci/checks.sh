@@ -75,6 +75,7 @@ part_web() {
     step "Embedded Python compiles (cli/k2, tests, scripts)"; bash tests/check-embedded-python.sh
     step "Rust pin (rust-toolchain.toml)";         bash tests/packaging/rust-pin.sh
     step "cargo-deny policy and git pins (no cargo)"; bash tests/packaging/cargo-deny-policy.sh
+    step "advisory build guards on broken trees (no cargo)"; bash tests/packaging/audit-build-guard.sh
     step "release.sh compute mode (stubbed)";      bash tests/packaging/release-compute-mode.sh
     step "Linux build gate on K2 Compute (stubbed)"; bash tests/packaging/linux-gate.sh
     step "Release gates on K2 Compute (stubbed)";  bash tests/packaging/release-gates.sh

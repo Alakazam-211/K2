@@ -339,11 +339,15 @@ fn restore_now(password: Option<&[u8]>) -> Result<(), String> {
         return Err("K2 can't be restored now: something of K5's is in place. Open K5 to finish or undo the switch.".into());
     }
     person_confirm("restore", password)?;
-    // Again, right before acting.
-    if !allowed(&restore::facts(&home, &kc)) {
+    // Hold daemon.lock from the last check through the flag removal, so a
+    // takeover can't begin in between (the Steward's V3 round 3, MUST 1).
+    let held = restore::hold_lock(&k2_client::paths::k2_home_in(&home).join("daemon.lock"))?;
+    if !allowed(&restore::facts_holding_lock(&home, &kc, &held)) {
         return Err("K2 can't be restored now: something of K5's is in place.".into());
     }
     restore::remove_pending_flags(&home).map_err(|e| format!("couldn't remove the switch's flag ({e})"))?;
+    // K2's daemon takes the lock itself when it starts.
+    drop(held);
     crate::commands::daemon::daemon_install_blocking().map(|_| ())
 }
 

@@ -107,6 +107,39 @@ pub fn lock_held(lock: &Path) -> Result<bool, String> {
     }
 }
 
+/// Take `daemon.lock` for Restore (the Steward's V3 round 3, MUST 1):
+/// non-blocking and exclusive, made 0600 if it isn't there, held for as
+/// long as the returned file lives. Restore holds it from its last fact
+/// check through the flag removal, so K5's takeover can't take the lock in
+/// between (and K5's engine, once it has the lock, re-reads the flag).
+/// `Err` when something else holds it.
+pub fn hold_lock(lock: &Path) -> Result<std::fs::File, String> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let f = opts.open(lock).map_err(|e| format!("can't open {} ({e})", lock.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: a valid fd for the call.
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err("something holds daemon.lock (K5 may be finishing the switch)".into());
+        }
+    }
+    #[cfg(windows)]
+    f.try_lock().map_err(|_| "something holds daemon.lock (K5 may be finishing the switch)".to_string())?;
+    Ok(f)
+}
+
+/// The facts while Restore itself holds `daemon.lock` ([`hold_lock`]): the
+/// lock fact is Restore's own, so it reads as free.
+pub fn facts_holding_lock(real_home: &Path, keychain: &dyn Keychain, _held: &std::fs::File) -> Facts {
+    let mut f = facts(real_home, keychain);
+    f.lock_held = Ok(false);
+    f
+}
+
 /// Gather the facts for a real home.
 pub fn facts(real_home: &Path, keychain: &dyn Keychain) -> Facts {
     let k2 = crate::paths::k2_home_in(real_home);

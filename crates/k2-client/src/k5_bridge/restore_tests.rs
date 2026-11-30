@@ -93,6 +93,24 @@ fn design_k5_holding_the_lock_is_finishing_and_never_restore() {
     assert_eq!(lock_held(&lock), Ok(false));
 }
 
+/// V3 round 3, MUST 1: Restore holds daemon.lock through its last check;
+/// while it does, nobody else can take it, and it can't take a lock
+/// someone else holds.
+#[cfg(unix)]
+#[test]
+fn restore_holds_the_lock_through_its_last_check() {
+    let home = stranded_home();
+    let lock = home.join(".k2").join("daemon.lock");
+    let held = hold_lock(&lock).expect("free");
+    // K5's engine (another open of the lock) can't take it now.
+    assert_eq!(lock_held(&lock), Ok(true));
+    assert!(hold_lock(&lock).is_err(), "a second taker is refused");
+    // Restore's own check reads its own lock as free.
+    assert!(restore_offered(&offer(&facts_holding_lock(&home, &MemKeychain::new(), &held), true)));
+    drop(held);
+    assert_eq!(lock_held(&lock), Ok(false));
+}
+
 #[test]
 fn t47b_k5_not_installed_offers_download() {
     let home = stranded_home();

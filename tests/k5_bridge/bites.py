@@ -171,6 +171,10 @@ BITES = [
      "    let Some(words) = reason(id) else { return Some(2) };",
      "    let Some(words) = reason(id).or(Some(\"anything\")) else { return Some(2) };",
      ["cargo", "test", "--locked", "-p", "k2-daemon", "--lib", "k5_handover::boot::tests::the_person_check_takes_only_fixed_reasons"]),
+    ("B52 Restore doesn't hold daemon.lock", C + "restore.rs",
+     "        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {",
+     "        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_UN) } != 0 {",
+     ["cargo", "test", "--locked", "-p", "k2-client", "--lib", "k5_bridge::restore::tests::restore_holds_the_lock_through_its_last_check"]),
 ]
 
 caught, missed = [], []
@@ -190,7 +194,9 @@ for name, path, old, new, cmd in BITES:
         open(path, "w").write(src)
     out = r.stdout + r.stderr
     tail = "\n".join(l for l in out.splitlines() if "test result" in l or "panicked" in l or l.startswith("error"))[-600:]
-    if r.returncode != 0 and "error[E" not in out:
+    # Caught only when the named test itself failed (not a link error or a
+    # missing tool): the Steward's round-3 SHOULD.
+    if r.returncode != 0 and "error[E" not in out and ("FAILED" in out or "panicked" in out):
         caught.append(name)
         print(f"=== BITE {name}: CAUGHT (the test failed)\n{tail}", flush=True)
     elif "error[E" in out:

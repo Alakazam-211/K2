@@ -681,6 +681,12 @@ impl KeyStore for ScratchKeyStore {
     fn abort_next(&self) -> Result<()> {
         Ok(())
     }
+    fn rotation_pending(&self) -> Result<bool> {
+        Ok(false)
+    }
+    fn load_next(&self) -> Result<Option<Key32>> {
+        Ok(None)
+    }
     fn remove(&self) -> Result<()> {
         *self.kek.lock() = None;
         Ok(())

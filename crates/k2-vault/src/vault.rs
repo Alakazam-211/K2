@@ -51,6 +51,9 @@ pub use oauth_store::{OauthCurrent, OauthStatus};
 pub use placement_store::{NewPlacement, Placement, PlacementTarget, Placements};
 
 pub const FORMAT: &str = "k2-vault/1";
+/// The info note an open leaves after it settled a box key change that
+/// stopped partway.
+pub const ROTATION_SETTLED_NOTE: &str = "a box key change that stopped partway was settled at open; the vault opens with one key";
 /// Distinct tamper notes kept (status and doctor show them).
 const TAMPER_NOTES_MAX: usize = 256;
 pub const VERSION_RETENTION_DAYS: i64 = 30;
@@ -663,6 +666,7 @@ impl LocalVault {
             }
         }
         let existing = load_header(&conn)?;
+        let mut rotation_note = false;
         let (header, keys, tamper_notes) = match existing {
             None => {
                 let kek = ks.load_or_init()?;
@@ -715,7 +719,13 @@ impl LocalVault {
             }
             Some((h, mac)) => {
                 let vid = vid_bytes(&h.vault_id)?;
-                let kek = ks.load()?.ok_or_else(|| {
+                // A box key change that stopped partway is finished or
+                // rolled back here, before anything else reads the key.
+                let (kek, settled) = settle_rotation(&conn, ks.as_ref(), &h, &mac, &vid)?;
+                if settled {
+                    rotation_note = true;
+                }
+                let kek = kek.ok_or_else(|| {
                     VaultError::new(
                         "vault_key_missing",
                         500,
@@ -772,6 +782,9 @@ impl LocalVault {
         };
         if v.dir.join(crate::boxmove::FROZEN_MARKER).exists() {
             v.frozen.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        if rotation_note {
+            v.info_once(ROTATION_SETTLED_NOTE.to_string());
         }
         v.check_anchor(&header)?;
         v.verify_all();
@@ -2994,7 +3007,21 @@ impl LocalVault {
 
     // ── KEK rotation, rekey, rollback acknowledge ───────────────────
 
-    /// Rotate the box key: new KEK, re-wrap, then commit it in the store.
+    /// Rotate the box key. Each step leaves exactly one key that opens the
+    /// vault, and the next open settles a change that stopped partway
+    /// (`settle_rotation`):
+    ///
+    /// 1. `Staged`: the new key sits in the store's next slot; the vault
+    ///    still opens with the current key only.
+    /// 2. `WrapWritten`: the data key wrapped to the new key is written
+    ///    beside the live wrap (`kek_next_wrap`), not used yet.
+    /// 3. `Checked`: the new key, read back from the store, opens that
+    ///    wrap to this vault's data key.
+    /// 4. The switch: one vault.db transaction moves the new wrap into the
+    ///    header, MACs the header under the new key and deletes the side
+    ///    row (`MidSwitch` is inside it, before the commit).
+    /// 5. `Switched`: vault.db opens with the new key only; the store then
+    ///    makes the next key current.
     pub fn kek_rotate(&self, actor: &Actor, proof: &HumanProof) -> Result<()> {
         if !actor.is_admin_human() || !matches!(proof, HumanProof::Confirmed { .. }) {
             return Err(VaultError::forbidden("vault_confirm_required", "rotating the box key needs the owner's confirm"));
@@ -3002,15 +3029,146 @@ impl LocalVault {
         if self.is_frozen() {
             return Err(crate::boxmove::moved_out());
         }
+        self.rotate_kek(&actor.stamp(), &mut |_| true)
+    }
+
+    /// Test seam: [`LocalVault::kek_rotate`]'s steps with `at` called after
+    /// each one. `at` returning `false` stops there as if the process
+    /// ended: nothing is cleaned up (a stop at `MidSwitch` drops the open
+    /// transaction, as a process end would). Tests may also end the
+    /// process from `at`.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn kek_rotate_steps(&self, stamp: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
+        self.rotate_kek(stamp, at)
+    }
+
+    fn rotate_kek(&self, stamp: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
+        let stopped = |s: RotateStep| VaultError::internal(format!("box key change stopped at {s:?}"));
+        if self.ks.rotation_pending()? {
+            // Staging again would overwrite a key vault.db may already be
+            // wrapped to; the next open settles it first.
+            return Err(VaultError::conflict(
+                "kek_rotation_pending",
+                "a box key change is still settling; reopen the vault (restart K2) and try again",
+            ));
+        }
         let next = self.ks.stage_next()?;
-        let res = self.rewrap_box(&next, &actor.stamp(), "kek-rotate");
-        match res {
-            Ok(()) => self.ks.commit_next(),
+        if !at(RotateStep::Staged) {
+            return Err(stopped(RotateStep::Staged));
+        }
+        let undo = || {
+            if let Err(e) = clear_next_wrap(&self.conn.lock()) {
+                self.tamper_once(format!("box key change: couldn't clear the side wrap: {}", e.code));
+            }
+            if let Err(e) = self.ks.abort_next() {
+                self.tamper_once(format!("box key change: couldn't drop the staged key: {}", e.code));
+            }
+        };
+        if let Err(e) = self.write_next_wrap(&next) {
+            undo();
+            return Err(e);
+        }
+        if !at(RotateStep::WrapWritten) {
+            return Err(stopped(RotateStep::WrapWritten));
+        }
+        if let Err(e) = self.check_next_wrap(&next) {
+            undo();
+            return Err(e);
+        }
+        if !at(RotateStep::Checked) {
+            return Err(stopped(RotateStep::Checked));
+        }
+        match self.switch_box_key(&next, stamp, at) {
+            Ok(true) => {}
+            Ok(false) => return Err(stopped(RotateStep::MidSwitch)),
             Err(e) => {
-                let _ = self.ks.abort_next();
-                Err(e)
+                undo();
+                return Err(e);
             }
         }
+        if !at(RotateStep::Switched) {
+            return Err(stopped(RotateStep::Switched));
+        }
+        // vault.db is on the new key now: never abort past this point. A
+        // failed commit stays pending and the next open finishes it.
+        self.ks.commit_next()
+    }
+
+    /// Step 2: the data key wrapped to `next`, beside the live wrap.
+    fn write_next_wrap(&self, next: &Key32) -> Result<()> {
+        let keys = self.keys.read();
+        let boxw = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_BOX_WRAP);
+        let (n, ct) = xseal(&boxw, &box_aad(&self.vid), keys.vdk.as_bytes());
+        let mut w = n.to_vec();
+        w.extend_from_slice(&ct);
+        self.conn.lock().execute(
+            "INSERT OR REPLACE INTO kek_next_wrap (id, box_wrap, created_at) VALUES (1, ?1, ?2)",
+            params![w, ts(now())],
+        )?;
+        Ok(())
+    }
+
+    /// Step 3: the staged key as the store keeps it opens the side wrap to
+    /// this vault's data key.
+    fn check_next_wrap(&self, staged: &Key32) -> Result<()> {
+        let stored = match self.ks.load_next() {
+            Ok(Some(k)) => k,
+            Ok(None) => return Err(VaultError::internal("the box key store lost the staged key")),
+            Err(e) if e.code == crate::keystore::NEXT_UNREADABLE => staged.duplicate(),
+            Err(e) => return Err(e),
+        };
+        if stored != *staged {
+            return Err(VaultError::internal("the box key store kept other bytes than the staged key"));
+        }
+        let keys = self.keys.read();
+        let w: Vec<u8> = self
+            .conn
+            .lock()
+            .query_row("SELECT box_wrap FROM kek_next_wrap WHERE id = 1", [], |r| r.get(0))
+            .optional()?
+            .ok_or_else(|| VaultError::internal("the new box wrap is missing"))?;
+        let boxw = hkdf32(stored.as_bytes(), &self.vid, crypto::INFO_BOX_WRAP);
+        if !box_wrap_holds(&boxw, &self.vid, &w, &keys.vdk)? {
+            return Err(VaultError::internal("the new box wrap doesn't open to this vault's data key"));
+        }
+        Ok(())
+    }
+
+    /// Step 4, in one transaction: the checked side wrap becomes the
+    /// header's wrap, the header is MACed under `next`, the side row goes.
+    /// `Ok(false)`: `at` stopped at `MidSwitch` and the transaction was
+    /// dropped (rolled back).
+    fn switch_box_key(&self, next: &Key32, stamp: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<bool> {
+        let mut keys = self.keys.write();
+        let new_header = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_HEADER);
+        let new_boxw = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_BOX_WRAP);
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let w: Vec<u8> = tx
+            .query_row("SELECT box_wrap FROM kek_next_wrap WHERE id = 1", [], |r| r.get(0))
+            .optional()?
+            .ok_or_else(|| VaultError::internal("the new box wrap is missing"))?;
+        // The row switched to is the row that was checked.
+        if !box_wrap_holds(&new_boxw, &self.vid, &w, &keys.vdk)? {
+            return Err(VaultError::internal("the new box wrap doesn't open to this vault's data key"));
+        }
+        let mut h = load_header(&tx)?.ok_or_else(|| VaultError::internal("header"))?.0;
+        h.box_wrap = w;
+        append_audit(&tx, &keys.audit, &mut h, &Entry::new("kek-rotate", stamp, "ok"))?;
+        h.gen += 1;
+        write_header(&tx, &h, &new_header)?;
+        tx.execute("DELETE FROM kek_next_wrap", [])?;
+        if !at(RotateStep::MidSwitch) {
+            drop(tx);
+            return Ok(false);
+        }
+        tx.commit()?;
+        drop(conn);
+        keys.header = new_header;
+        keys.boxw = new_boxw;
+        drop(keys);
+        self.write_anchor(&h);
+        Ok(true)
     }
 
     /// Re-wrap the VDK to a new KEK (KEK rotation or an in-place KeyStore
@@ -4560,6 +4718,107 @@ fn read_request_raw(r: &Row<'_>) -> Result<(SecretRequest, Vec<u8>)> {
         once: false,
     };
     Ok((req, r.get("row_mac")?))
+}
+
+/// The steps of a box key change, in order (see [`LocalVault::kek_rotate`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotateStep {
+    Staged,
+    WrapWritten,
+    Checked,
+    MidSwitch,
+    Switched,
+}
+
+impl RotateStep {
+    pub const ALL: [RotateStep; 5] =
+        [RotateStep::Staged, RotateStep::WrapWritten, RotateStep::Checked, RotateStep::MidSwitch, RotateStep::Switched];
+}
+
+/// Does `w` (nonce ‖ ciphertext) open under `boxw` to `vdk`?
+fn box_wrap_holds(boxw: &Key32, vid: &[u8; 16], w: &[u8], vdk: &Key32) -> Result<bool> {
+    if w.len() < 24 {
+        return Err(VaultError::tamper("box wrap too short"));
+    }
+    let mut got = match xopen(boxw, &w[..24], &box_aad(vid), &w[24..]) {
+        Ok(b) => b,
+        Err(_) => return Ok(false),
+    };
+    let same = got.len() == 32 && {
+        let mut d = 0u8;
+        for (a, b) in got.iter().zip(vdk.as_bytes().iter()) {
+            d |= a ^ b;
+        }
+        d == 0
+    };
+    zeroize::Zeroize::zeroize(&mut got);
+    Ok(same)
+}
+
+fn clear_next_wrap(conn: &Connection) -> Result<()> {
+    conn.execute("DELETE FROM kek_next_wrap", [])?;
+    Ok(())
+}
+
+fn header_opens_with(k: &Key32, vid: &[u8; 16], h: &Header, mac: &[u8]) -> bool {
+    hmac_verify(&hkdf32(k.as_bytes(), vid, crypto::INFO_HEADER), &h.mac_input(), mac)
+}
+
+/// Settle a box key change that stopped partway, before the open reads
+/// the key. Returns the key to open with and whether anything was settled.
+///
+/// - No staged key: the current key, as before (a leftover side wrap is
+///   deleted).
+/// - The header verifies under the current key: the switch never
+///   committed. Roll back: delete the side wrap and the staged key. (Also
+///   the case of a two-write store commit that stopped after writing the
+///   current key: the staged copy is the same key and goes.)
+/// - The header verifies under the staged key: the switch committed.
+///   Finish: the store makes it current; checked by reading it back.
+/// - A store that can't hand the staged key back: commit, then the
+///   caller's header check decides.
+/// - Neither key verifies: nothing changes; the caller reports
+///   `vault_substituted`.
+fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8], vid: &[u8; 16]) -> Result<(Option<Key32>, bool)> {
+    let cur = ks.load()?;
+    let side_rows: i64 = conn.query_row("SELECT COUNT(*) FROM kek_next_wrap", [], |r| r.get(0))?;
+    if !ks.rotation_pending()? {
+        if side_rows > 0 {
+            clear_next_wrap(conn)?;
+            return Ok((cur, true));
+        }
+        return Ok((cur, false));
+    }
+    if cur.as_ref().is_some_and(|k| header_opens_with(k, vid, h, mac)) {
+        clear_next_wrap(conn)?;
+        ks.abort_next()?;
+        return Ok((cur, true));
+    }
+    let next = match ks.load_next() {
+        Ok(n) => n,
+        Err(e) if e.code == crate::keystore::NEXT_UNREADABLE => {
+            ks.commit_next()?;
+            clear_next_wrap(conn)?;
+            return Ok((ks.load()?, true));
+        }
+        Err(e) => return Err(e),
+    };
+    match next {
+        Some(n) if header_opens_with(&n, vid, h, mac) => {
+            ks.commit_next()?;
+            if ks.rotation_pending()? {
+                // A two-write store that kept the staged copy: same key.
+                ks.abort_next()?;
+            }
+            let now = ks.load()?;
+            if now.as_ref() != Some(&n) {
+                return Err(VaultError::internal("the box key store didn't keep the new key current"));
+            }
+            clear_next_wrap(conn)?;
+            Ok((Some(n), true))
+        }
+        _ => Ok((cur, false)),
+    }
 }
 
 fn load_header(conn: &Connection) -> Result<Option<(Header, Vec<u8>)>> {

@@ -156,6 +156,14 @@ impl<T: KeeperTransport> KeyStore for KeeperKeyStore<T> {
         self.t.call(&["keep", "kek", "abort"]).map(|_| ())
     }
 
+    /// The helper prints the staged key only once, from `kek stage`.
+    fn load_next(&self) -> Result<Option<Key32>> {
+        if !self.rotation_pending()? {
+            return Ok(None);
+        }
+        Err(VaultError::new(super::NEXT_UNREADABLE, 500, "the root helper keeps the staged box key without a verb to read it"))
+    }
+
     fn remove(&self) -> Result<()> {
         Err(VaultError::forbidden(
             "keeper_remove_refused",

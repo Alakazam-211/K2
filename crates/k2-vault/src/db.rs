@@ -331,6 +331,20 @@ CREATE TABLE IF NOT EXISTS oauth_state (
 );
 "#;
 
+/// A box key change in progress: the data key wrapped to the staged key,
+/// kept beside the live `header.box_wrap` until the switch (one
+/// transaction) moves it into the header and deletes this row. At most
+/// one row. The open never reads it: whether the switch happened is
+/// decided by which key the header's MAC verifies under, and a leftover
+/// row is deleted. Additive (H22): `user_version` stays 1.
+pub const KEK_NEXT_TABLES: &str = r#"
+CREATE TABLE IF NOT EXISTS kek_next_wrap (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    box_wrap BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+"#;
+
 /// The columns a table has (empty when it doesn't exist).
 fn columns(conn: &Connection, table: &str) -> Result<Vec<String>> {
     let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
@@ -391,5 +405,6 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(CARD_INJECT_TABLES)?;
     conn.execute_batch(ONCE_TABLES)?;
     conn.execute_batch(OAUTH_TABLES)?;
+    conn.execute_batch(KEK_NEXT_TABLES)?;
     Ok(())
 }

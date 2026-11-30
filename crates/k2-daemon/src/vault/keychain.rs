@@ -141,6 +141,17 @@ impl KeyStore for KeychainKeyStore {
         Self::delete(NEXT)
     }
 
+    fn rotation_pending(&self) -> Result<bool, VaultError> {
+        Ok(Self::read(NEXT)?.is_some())
+    }
+
+    fn load_next(&self) -> Result<Option<Key32>, VaultError> {
+        match Self::read(NEXT)? {
+            Some(v) => Ok(Some(Self::key_from(v)?)),
+            None => Ok(None),
+        }
+    }
+
     fn remove(&self) -> Result<(), VaultError> {
         Self::delete(KEK)?;
         Self::delete(NEXT)

@@ -117,8 +117,18 @@ pub trait KeyStore: Send + Sync {
 
     /// A KEK rotation is half done (a staged next key is present). The box
     /// move export refuses then (BM-A8): the vault may already be wrapped
-    /// to the staged key.
-    fn rotation_pending(&self) -> Result<bool> {
-        Ok(false)
-    }
+    /// to the staged key. Every store answers for itself (no default): the
+    /// vault's open settles a half-done rotation from this.
+    fn rotation_pending(&self) -> Result<bool>;
+
+    /// The staged KEK as the store keeps it (`None` when none is staged).
+    /// A store that can't hand it back answers [`NEXT_UNREADABLE`] (the
+    /// root helper has no verb for it): a rotation then checks the key
+    /// `stage_next` returned, and the open settles by committing and
+    /// checking the result.
+    fn load_next(&self) -> Result<Option<Key32>>;
 }
+
+/// The error code a store gives when it keeps a staged KEK it can't hand
+/// back (see [`KeyStore::load_next`]).
+pub const NEXT_UNREADABLE: &str = "keystore_next_unreadable";

@@ -183,6 +183,14 @@ impl KeyStore for DpapiKeyStore {
         Self::remove_file(&self.next_path())
     }
 
+    fn rotation_pending(&self) -> Result<bool> {
+        Ok(self.next_path().exists())
+    }
+
+    fn load_next(&self) -> Result<Option<Key32>> {
+        Self::read_key(&self.next_path())
+    }
+
     fn remove(&self) -> Result<()> {
         Self::remove_file(&self.kek_path())?;
         Self::remove_file(&self.next_path())

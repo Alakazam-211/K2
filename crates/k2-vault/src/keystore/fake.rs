@@ -14,12 +14,21 @@ pub struct FakeKeyStore {
     anchor: Mutex<Option<Anchor>>,
     /// Simulate a crash between the vault.db commit and the anchor write.
     pub fail_set_anchor: Mutex<bool>,
+    /// Simulate a store whose commit is two writes (the macOS Keychain:
+    /// write `kek`, then delete `kek.next`) stopping between them.
+    pub commit_keeps_next: Mutex<bool>,
     pub anchor_supported: bool,
 }
 
 impl FakeKeyStore {
     pub fn new() -> FakeKeyStore {
         FakeKeyStore { anchor_supported: true, ..Default::default() }
+    }
+
+    /// A store that holds `kek` (no anchor kept: a test opening a vault
+    /// with a given key).
+    pub fn with_kek(kek: [u8; 32]) -> FakeKeyStore {
+        FakeKeyStore { kek: Mutex::new(Some(kek)), anchor_supported: false, ..Default::default() }
     }
 
     pub fn without_anchor() -> FakeKeyStore {
@@ -33,6 +42,11 @@ impl FakeKeyStore {
 
     pub fn has_kek(&self) -> bool {
         self.kek.lock().is_some()
+    }
+
+    /// Test view: the current and the staged key bytes.
+    pub fn keys(&self) -> (Option<[u8; 32]>, Option<[u8; 32]>) {
+        (*self.kek.lock(), *self.next.lock())
     }
 }
 
@@ -88,9 +102,18 @@ impl KeyStore for FakeKeyStore {
     }
 
     fn commit_next(&self) -> Result<()> {
+        if *self.commit_keeps_next.lock() {
+            let n = (*self.next.lock()).ok_or_else(|| VaultError::conflict("no_staged_kek", "nothing staged"))?;
+            *self.kek.lock() = Some(n);
+            return Ok(());
+        }
         let n = self.next.lock().take().ok_or_else(|| VaultError::conflict("no_staged_kek", "nothing staged"))?;
         *self.kek.lock() = Some(n);
         Ok(())
+    }
+
+    fn load_next(&self) -> Result<Option<Key32>> {
+        Ok(self.next.lock().as_ref().map(Key32::from_bytes))
     }
 
     fn abort_next(&self) -> Result<()> {

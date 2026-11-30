@@ -91,7 +91,7 @@ fn writes_secret_rows(line: &str) -> bool {
 #[test]
 fn every_value_change_goes_through_a_redactor_bump() {
     const BUMPS: &[&str] = &["mutate_inner", "rekey"];
-    const OTHER_COMMITS: &[&str] = &["flush_rollups_if_due", "rewrap_box", "adopt_with_identity"];
+    const OTHER_COMMITS: &[&str] = &["flush_rollups_if_due", "rewrap_box", "switch_box_key", "adopt_with_identity"];
     let mut found_bumps = vec![];
     for (file, src) in sources() {
         let lines: Vec<&str> = src.lines().collect();

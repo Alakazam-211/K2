@@ -99,6 +99,14 @@ impl KeyStore for SystemdCredsKeyStore {
         Ok(())
     }
 
+    fn rotation_pending(&self) -> Result<bool, VaultError> {
+        Ok(false)
+    }
+
+    fn load_next(&self) -> Result<Option<Key32>, VaultError> {
+        Ok(None)
+    }
+
     fn remove(&self) -> Result<(), VaultError> {
         Err(read_only())
     }

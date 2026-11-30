@@ -131,7 +131,17 @@ impl KeyStore for FileKeyStore {
     }
 
     fn abort_next(&self) -> Result<()> {
-        Self::wipe(&self.next_path())
+        Self::wipe(&self.next_path())?;
+        crate::fsutil::fsync_dir(&self.dir);
+        Ok(())
+    }
+
+    fn rotation_pending(&self) -> Result<bool> {
+        Ok(self.next_path().exists())
+    }
+
+    fn load_next(&self) -> Result<Option<Key32>> {
+        Self::read_key(&self.next_path())
     }
 
     fn remove(&self) -> Result<()> {

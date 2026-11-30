@@ -744,23 +744,42 @@ pub fn refresh_terminal_devices(st: &crate::root_helper::RootHelperState) {
 }
 
 /// Boot, after k2-ptyd's sessions are adopted (B1) and before `ready`:
-/// every fenced terminal scope recorded before this start that no running
-/// ptyd session claims (a crash freed its terminal) is emptied before the
-/// first new spawn (`agent_pty_hold::boot_sweep`).
+/// every fenced terminal scope recorded before this start that no ptyd
+/// session claims (a crash freed its terminal) is emptied before the first
+/// new spawn (`agent_pty_hold::boot_sweep`).
 pub fn sweep_terminal_scopes_at_boot() {
     #[cfg(unix)]
-    let claimed: Vec<k2_core::agent_pty_hold::HoldKey> = k2_core::terminal::ptyd::adopt::running()
-        .iter()
-        .filter_map(|s| u32::try_from(s.pid).ok())
-        .filter_map(k2_core::agent_scope::scope_of_pid)
-        .map(|(ws, id)| k2_core::agent_pty_hold::HoldKey { ws, id })
-        .collect();
+    let claimed = claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &k2_core::terminal::ptyd::adopt::exited(), &k2_core::agent_scope::scope_of_pid);
     #[cfg(not(unix))]
     let claimed = Vec::new();
     let n = k2_core::agent_pty_hold::boot_sweep(&claimed);
     if n > 0 {
         log_debug!("[agents] boot: {n} fenced terminal scope(s) left from before this start emptied");
     }
+}
+
+/// Pure: the scopes whose terminal k2-ptyd still holds, which the boot
+/// sweep leaves alone: a running session's scope (`scope_of`: its pid's
+/// scope), and an exited session's whose meta names a hold (ptyd keeps its
+/// terminal until the sweeper's release, as `ptyd_adopt` hands it over).
+/// Without the second, such a scope that isn't confirmed empty at boot is
+/// unsettled with its number in ptyd's hands, so it can't be kept out of
+/// use and the spawn gate refuses every new terminal.
+pub fn claimed_keys(
+    running: &[k2_ptyd::proto::SessionInfo],
+    exited: &[k2_ptyd::proto::SessionInfo],
+    scope_of: &dyn Fn(u32) -> Option<(String, String)>,
+) -> Vec<k2_core::agent_pty_hold::HoldKey> {
+    let mut v: Vec<k2_core::agent_pty_hold::HoldKey> = running
+        .iter()
+        .filter_map(|s| u32::try_from(s.pid).ok())
+        .filter_map(scope_of)
+        .map(|(ws, id)| k2_core::agent_pty_hold::HoldKey { ws, id })
+        .collect();
+    v.extend(exited.iter().filter_map(|s| k2_core::agent_pty_hold::from_meta(&s.meta)));
+    v.sort();
+    v.dedup();
+    v
 }
 
 /// The root helper's `agents empty` for the held-terminal sweeper.
@@ -1452,6 +1471,41 @@ mod tests {
         let at = |n: &str| main.find(n).unwrap_or_else(|| panic!("daemon_main.rs has no {n}"));
         let (b1, sweep, ready) = (at("crate::ptyd_adopt::b1();"), at("crate::agent_isolation::sweep_terminal_scopes_at_boot();"), at("boot_status::set_ready();"));
         assert!(b1 < sweep && sweep < ready, "b1 {b1} < sweep {sweep} < ready {ready}");
+        let iso = std::fs::read_to_string(src.join("agent_isolation.rs")).unwrap();
+        assert!(
+            iso.contains("claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &k2_core::terminal::ptyd::adopt::exited(),"),
+            "the boot sweep claims ptyd's running sessions and its exited ones that still hold a terminal"
+        );
+    }
+
+    /// NEW-1: the boot sweep leaves alone every scope whose terminal ptyd
+    /// still holds: a running session's (by its pid's scope) and an exited
+    /// session's whose meta names a hold. An exited session without a hold
+    /// claims nothing (its terminal is free).
+    #[test]
+    fn an_exited_ptyd_session_that_still_holds_its_terminal_claims_its_scope() {
+        use k2_core::agent_pty_hold::{to_meta, HoldKey, META_KEY};
+        use k2_ptyd::proto::{SessionInfo, SessionState};
+        let info = |sid: &str, pid: i32, state: SessionState, meta: serde_json::Value| SessionInfo {
+            sid: sid.into(),
+            pid,
+            state,
+            cols: 80,
+            rows: 24,
+            ring_start: 0,
+            ring_end: 0,
+            started_at: 0,
+            meta,
+        };
+        let k = |ws: &str, id: &str| HoldKey { ws: ws.into(), id: id.into() };
+        let exited = SessionState::Exited { code: Some(0), signal: None, at: 1 };
+        let running = [info("r1", 4242, SessionState::Running, serde_json::json!({})), info("r2", 4343, SessionState::Running, serde_json::json!({}))];
+        let mut held_meta = serde_json::json!({ "session_id": "e1" });
+        held_meta[META_KEY] = to_meta(&k("ws-2", "1123456789abcdef"));
+        let gone = [info("e1", 5000, exited.clone(), held_meta), info("e2", 5001, exited, serde_json::json!({ "session_id": "e2" }))];
+        let scope_of = |pid: u32| (pid == 4242).then(|| ("ws-1".to_string(), "0123456789abcdef".to_string()));
+        assert_eq!(claimed_keys(&running, &gone, &scope_of), vec![k("ws-1", "0123456789abcdef"), k("ws-2", "1123456789abcdef")]);
+        assert_eq!(claimed_keys(&[], &gone[1..], &scope_of), Vec::<HoldKey>::new(), "an exited session without a hold claims nothing");
     }
 
     /// Where the helper doesn't serve it, `agents empty` is never sent:

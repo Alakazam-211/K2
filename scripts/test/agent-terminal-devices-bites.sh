@@ -211,5 +211,13 @@ bite "core wiring: the device decision doesn't reach the wrap" crates/k2-core/sr
     "crate::agent_cgroup::wrap_with(iso, program, args, &child_env, device_ok)" "crate::agent_cgroup::wrap_with(iso, program, args, &child_env, true)" \
     "the_spawn_path_and_ptyd_loss_are_wired" k2-core
 
+bite "daemon NEW-1: the boot sweep claims no exited session that still holds its terminal" "$D" \
+    "    v.extend(exited.iter().filter_map(|s| k2_core::agent_pty_hold::from_meta(&s.meta)));" "    let _ = exited;" \
+    "an_exited_ptyd_session_that_still_holds_its_terminal_claims_its_scope" k2-daemon
+bite "daemon NEW-1: the boot sweep reads only running sessions" "$D" \
+    "    let claimed = claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &k2_core::terminal::ptyd::adopt::exited(), &k2_core::agent_scope::scope_of_pid);" \
+    "    let claimed = claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &[], &k2_core::agent_scope::scope_of_pid);" \
+    "the_terminal_scope_sweep_runs_after_adoption_and_before_ready" k2-daemon
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

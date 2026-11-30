@@ -495,7 +495,7 @@ mod tests {
     }
 
     fn tmp_canon(tmp: &TempDir) -> PathBuf {
-        dunce::canonicalize(&tmp.path()).unwrap()
+        dunce::canonicalize(tmp.path()).unwrap()
     }
 
     /// Build a simple zip at `zip_path` with the given (name, bytes) files.

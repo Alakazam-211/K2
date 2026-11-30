@@ -51,6 +51,12 @@ impl LiveReads {
     pub fn daemon() -> Self {
         Self { vault: None }
     }
+
+    /// Tests: the same reads on the test's own vault.
+    #[cfg(test)]
+    pub(crate) fn with_vault(vault: Arc<LocalVault>) -> Self {
+        Self { vault: Some(vault) }
+    }
 }
 
 impl DaemonReads for LiveReads {
@@ -162,6 +168,12 @@ impl LiveVaultMeta {
     pub fn daemon() -> Self {
         Self { vault: None }
     }
+
+    /// Tests: the same reader on the test's own vault.
+    #[cfg(test)]
+    pub(crate) fn with_vault(vault: Arc<LocalVault>) -> Self {
+        Self { vault: Some(vault) }
+    }
 }
 
 impl VaultMetaReader for LiveVaultMeta {
@@ -242,6 +254,12 @@ impl LiveVaultChain {
     /// The daemon's check, on the daemon's vault.
     pub fn daemon() -> Self {
         Self { vault: None }
+    }
+
+    /// Tests: the same check on the test's own vault.
+    #[cfg(test)]
+    pub(crate) fn with_vault(vault: Arc<LocalVault>) -> Self {
+        Self { vault: Some(vault) }
     }
 }
 

@@ -75,13 +75,35 @@ struct Fixture {
     work: PathBuf,
     k2: PathBuf,
     home: TempHome,
+    /// The folder of a vault of the fixture's own ([`Fixture::with_own_vault`]);
+    /// last, so it goes after the fixture's handle on that vault.
+    own_dir: Option<TestDir>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        Self::build(false)
+    }
+
+    /// The same fixture on a vault of its own (a temp dir and a fake key
+    /// store, as the shared test vault is made), never installed as the
+    /// daemon's vault: the engine's readers are bound to it. For a test
+    /// that changes the vault's rows by hand, so no other test sees that.
+    fn with_own_vault() -> Self {
+        Self::build(true)
+    }
+
+    fn build(own: bool) -> Self {
         let home = TempHome::new();
         let air = EnvVar::remove("K2_AIRGAP");
-        let vault = crate::vault::ensure_test_vault();
+        let (own_dir, vault) = if own {
+            let dir = TestDir::new("compliance-own-vault");
+            let ks: Arc<dyn KeyStore> = Arc::new(FakeKeyStore::new());
+            let v = LocalVault::open(dir.path().join("vault"), ks, OpenOptions { kdf: KdfCost::Floor }).expect("open own vault");
+            (Some(dir), Arc::new(v))
+        } else {
+            (None, crate::vault::ensure_test_vault())
+        };
         let k2 = k2_core::paths::k2_home();
         k2_core::connect_users::add_user(OWNER, "a password 12345").expect("a login");
         k2_core::connect_users::set_role(OWNER, Role::Owner).expect("its role");
@@ -109,7 +131,7 @@ impl Fixture {
         );
         set_sudo(sudo_out(&[ROOT_HELPER_LINE]));
         k2_core::app_settings::update(json!({ "compliance": { "enabled": true } })).expect("compliance on");
-        let f = Fixture { _air: air, vault, work, k2, home };
+        let f = Fixture { _air: air, vault, work, k2, home, own_dir };
         f.shared_secret("fixture-value-0123456789");
         f
     }
@@ -134,8 +156,17 @@ impl Fixture {
     }
 
     /// The daemon's own wiring: `run_env()` and `compliance_collectors()`.
+    /// On a fixture's own vault, the same wiring with its three vault
+    /// readers bound to that vault.
     fn engine(&self) -> Arc<Engine> {
-        Arc::new(Engine::new(run_env(), compliance_collectors()))
+        if self.own_dir.is_none() {
+            return Arc::new(Engine::new(run_env(), compliance_collectors()));
+        }
+        let mut env = run_env();
+        env.vault_meta = Arc::new(LiveVaultMeta::with_vault(Arc::clone(&self.vault)));
+        env.vault_chain = Arc::new(LiveVaultChain::with_vault(Arc::clone(&self.vault)));
+        let collectors = r0_collectors(Arc::new(LiveReads::with_vault(Arc::clone(&self.vault))));
+        Arc::new(Engine::new(env, collectors))
     }
 
     fn run(&self, engine: &Engine) -> RunOutcome {
@@ -372,10 +403,11 @@ fn compliance_vault_full_check_confirms_or_names_the_row() {
 /// the header and names the missing seq itself: it expects `mid` and finds
 /// `mid + 1`, so the first bad row is `mid`, not the row after it. The
 /// follow-up confirms the kept walk and the stored result is a gap at
-/// `mid`, never a pass.
+/// `mid`, never a pass. On a vault of its own: the deleted row and the
+/// failed full check never reach the shared test vault.
 #[test]
 fn compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq() {
-    let f = Fixture::new();
+    let f = Fixture::with_own_vault();
     for i in 0..4 {
         f.vault.audit_note("test-note", &Actor::Owner, &format!("consumer-{i}")).expect("note");
     }

@@ -378,6 +378,28 @@ fn the_row_names_exactly_the_state() {
             COST_LINE,
         ]
     );
+    // The helper's own count of enrolments whose session rows passed
+    // (`sessionChecksPassed`), when it says.
+    let r = row(&Facts { setting_on: true, status: status_of(st(true, true, true)), terminals: "device", socket: "enforce", session_checks: Some(7), ..Facts::default() });
+    assert_eq!(r["lines"][2], "load-time test passed at 2027-01-15T08:00:00Z; own terminal and hook checks: 7 passed");
+}
+
+/// The per-session count comes from the helper's own answer, never from
+/// the session.
+#[test]
+fn the_session_check_count_is_the_helpers() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    let mut host = Stub::new();
+    let mut v = st(true, true, true);
+    v["sessionChecksPassed"] = 4.into();
+    host.answers.insert("check", v);
+    tick_with(&host, true);
+    assert_eq!(heard().1, Some(4));
+    host.answers.insert("check", st(true, true, true));
+    tick_with(&host, true);
+    assert_eq!(heard().1, None, "a helper that doesn't say: no number shown");
+    forget();
 }
 
 /// The counts: live fenced scopes with the checks, with an answer that

@@ -139,10 +139,14 @@ fn badge_call(args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String> {
 #[derive(Debug, Clone, Default)]
 struct Heard {
     status: Option<Status>,
+    /// The helper's own count of enrolments whose session rows (the
+    /// session's own terminal and hook) passed since the load
+    /// (`sessionChecksPassed`); `None` from a helper that doesn't say.
+    session_checks: Option<u64>,
     at: u64,
 }
 
-static HEARD: Mutex<Heard> = Mutex::new(Heard { status: None, at: 0 });
+static HEARD: Mutex<Heard> = Mutex::new(Heard { status: None, session_checks: None, at: 0 });
 
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -162,6 +166,7 @@ fn remember(v: &Value, setting_on: bool) -> u64 {
     }
     kc::set_asking(setting_on && loaded);
     h.status = st;
+    h.session_checks = v["sessionChecksPassed"].as_u64();
     h.at = now();
     grew
 }
@@ -173,8 +178,9 @@ fn forget() {
     *HEARD.lock().unwrap_or_else(|e| e.into_inner()) = Heard::default();
 }
 
-fn heard() -> Option<Status> {
-    HEARD.lock().unwrap_or_else(|e| e.into_inner()).status.clone()
+fn heard() -> (Option<Status>, Option<u64>) {
+    let h = HEARD.lock().unwrap_or_else(|e| e.into_inner());
+    (h.status.clone(), h.session_checks)
 }
 
 /// Pure: a disagreement count that grew → the one log line (a number only).
@@ -342,6 +348,9 @@ pub struct Facts {
     /// Live fenced sessions with the checks, and without them by reason.
     pub with: usize,
     pub without: BTreeMap<String, usize>,
+    /// The helper's count of enrolments whose own-terminal and hook rows
+    /// passed since the load (`None`: the helper doesn't say).
+    pub session_checks: Option<u64>,
 }
 
 fn at(t: Option<u64>) -> String {
@@ -381,7 +390,10 @@ pub fn row(f: &Facts) -> Value {
     } else {
         lines.push("0 fenced sessions run without them".to_string());
     }
-    lines.push(format!("load-time test passed at {}", at(st.test_passed_at)));
+    lines.push(match f.session_checks {
+        Some(k) => format!("load-time test passed at {}; own terminal and hook checks: {k} passed", at(st.test_passed_at)),
+        None => format!("load-time test passed at {}", at(st.test_passed_at)),
+    });
     lines.push(format!("disagreements: {}", st.disagreements));
     lines.push(format!("connects into fenced sessions from outside their agent: {} counted", st.inbound));
     lines.push(COST_LINE.to_string());
@@ -422,10 +434,12 @@ pub fn row_now(layout: Option<&Value>) -> Value {
         })
         .unwrap_or_default();
     let (with, without) = counts(&live);
+    let (status, session_checks) = heard();
     row(&Facts {
         setting_on: kc::owner_on(),
         helper_why: helper_why(&crate::root_helper::state()),
-        status: heard(),
+        status,
+        session_checks,
         terminals: if k2_core::agent_terminals::device_rule_available() { "device" } else { "shared" },
         socket: socket_now(),
         with,

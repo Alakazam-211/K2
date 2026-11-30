@@ -164,7 +164,9 @@ fn username_for(email: &str) -> Result<String, DoorAnswer> {
     }
     for n in 0..1000 {
         let u = if n == 0 { base.clone() } else { format!("{base}-{n}") };
-        if !skin::principal_exists(&u).map_err(store_err)? {
+        // A reserved name (`admin@…` -> `admin`, or a workspace's handle)
+        // gets a number like a taken one: the add refuses those (GitHub #68).
+        if !skin::principal_exists(&u).map_err(store_err)? && !skin::creators::name_reserved(&u).map_err(store_err)? {
             return Ok(u);
         }
     }

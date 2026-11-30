@@ -200,7 +200,11 @@ fn apply_app_login(
     undo: &mut Vec<Undo>,
 ) -> Result<serde_json::Value, HireError> {
     let created_by = caller.actor();
-    let p = crate::skin::add_principal_for_app(&a.username, a.email.as_deref(), &a.app, a.role.as_deref(), &created_by)
+    // The login is this agent's own (marked below), so it may take the
+    // agent's handle; any other workspace's handle or a reserved word is
+    // refused like any login (GitHub #68).
+    let by = crate::skin::AddedBy { own_login_of: Some(ws_id), ..Default::default() };
+    let p = crate::skin::add_principal_for_app_by(&a.username, a.email.as_deref(), &a.app, a.role.as_deref(), &created_by, by)
         .map_err(|e| HireError::new(409, "app_login_failed", format!("app login {}: {e}", a.username)))?;
     undo.push(Undo::AppLogin(p.username.clone()));
     let rooms: Vec<String> = a

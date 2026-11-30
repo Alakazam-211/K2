@@ -2027,6 +2027,9 @@ pub fn add_principal_with_email(
     email: Option<&str>,
 ) -> Result<SkinPrincipal, String> {
     let username = normalize_username(username)?;
+    if let Some(refused) = creators::reserved_for_everyone(&username, None) {
+        return Err(refused);
+    }
     let email = match email {
         Some(raw) => normalize_email(raw)?,
         None => None,
@@ -5886,6 +5889,10 @@ pub struct AddedBy<'a> {
     /// The workspace of the App whose App key made the guest: tied to it
     /// (`app_key`, Q3), no creator stamp.
     pub app_key_workspace: Option<&'a str>,
+    /// The workspace whose agent this login is (a hire's App login, named
+    /// after that agent's handle by default): that workspace's handle is
+    /// allowed as the name ([`creators::reserved_for_everyone`]).
+    pub own_login_of: Option<&'a str>,
 }
 
 /// Test-only failpoint: an error after the principal, grant and stamp
@@ -5912,6 +5919,9 @@ pub fn add_principal_for_app_by(
     by: AddedBy<'_>,
 ) -> Result<SkinPrincipal, String> {
     let username = normalize_username(username)?;
+    if let Some(refused) = creators::reserved_for_everyone(&username, by.own_login_of) {
+        return Err(refused);
+    }
     let email = match email {
         Some(raw) => normalize_email(raw)?,
         None => None,

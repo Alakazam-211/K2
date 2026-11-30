@@ -114,7 +114,9 @@ mod tie_tests {
     }
 }
 
-/// The start of the refusal when an agent or App key picks a reserved name.
+/// The start of the refusal when a login would take a reserved name
+/// ([`reserved_for_everyone`] for everyone, [`name_reserved`] for an agent
+/// or App key).
 pub const NAME_RESERVED: &str = "login_name_reserved";
 
 /// The fixed words in [`name_reserved`] (with the box's logins and the
@@ -127,13 +129,42 @@ pub const RESERVED_WORDS: &[&str] = &["owner", "root", "admin", "administrator",
 /// terminals: it must never read as a person who signs in to the box itself.
 pub fn name_reserved(username: &str) -> Result<bool, String> {
     let u = username.trim().to_ascii_lowercase();
-    if RESERVED_WORDS.contains(&u.as_str()) {
+    if reserved_for_everyone(&u, None).is_some() {
         return Ok(true);
     }
     if crate::connect_users::list_users()?.iter().any(|c| c.username.eq_ignore_ascii_case(&u)) {
         return Ok(true);
     }
     Ok(crate::person_name::sender_identity_now(crate::person_name::Sender::OwnerToken).eq_ignore_ascii_case(&u))
+}
+
+/// Why no new login may take this name, whoever makes it (the owner
+/// too; GitHub #68), as the refusal's text; `None` when it is free. A
+/// guest's name is most of what a Thread or a terminal shows of who spoke,
+/// so it may not be one of [`RESERVED_WORDS`] or the handle (or a former
+/// handle) of a workspace on this box: a guest named after an agent reads
+/// as that agent. Case and spaces don't matter (`Sales `, `sales`).
+/// `own_login_of`: the workspace (`projects.id`) whose agent this login is
+/// (a hire's App login, named after the agent's handle and marked as that
+/// agent's), whose handle it may take. With no main database (a tool, not
+/// the daemon; in a test build, no scoped test database) only the words
+/// are checked.
+pub fn reserved_for_everyone(username: &str, own_login_of: Option<&str>) -> Option<String> {
+    let u = username.trim().to_ascii_lowercase();
+    if RESERVED_WORDS.contains(&u.as_str()) {
+        return Some(format!("{NAME_RESERVED}: '{u}' is a reserved name ({}): pick another", RESERVED_WORDS.join(", ")));
+    }
+    // Test builds read only a test's own scoped database: the binary-wide
+    // test database holds every other test's workspaces, so a guest name
+    // could collide with one by test order.
+    #[cfg(any(test, feature = "test-util"))]
+    let db = crate::db::scoped_handle_for_test();
+    #[cfg(not(any(test, feature = "test-util")))]
+    let db = crate::db::try_shared();
+    let workspace = db?.read(|c| crate::workspace::handle::handle_collision_owner(c, &u, own_login_of))?;
+    Some(format!(
+        "{NAME_RESERVED}: '{u}' is the handle of the workspace '{workspace}', so a login named that would read as its agent: pick another"
+    ))
 }
 
 /// Stamp `principal_id` as added by the agent of `workspace_id`.
@@ -211,4 +242,47 @@ pub fn app_guests_tied_to(app: &str, workspace_id: &str) -> Result<Vec<String>, 
         }
         Ok(out)
     })
+}
+
+#[cfg(test)]
+mod reserved_name_tests {
+    use super::*;
+    use crate::skin::{add_principal, add_principal_for_app, add_principal_for_app_by, AddedBy};
+
+    /// GitHub #68: no login takes `owner`, `system` or a workspace's handle
+    /// (live or former), whoever adds it, in any case or spacing. A hire's
+    /// own App login keeps its agent's handle; nobody else gets it.
+    #[test]
+    fn no_login_takes_a_reserved_word_or_a_workspace_handle() {
+        let _home = crate::test_env::TempHome::new();
+        let _db = crate::db::scoped_for_test();
+        {
+            let h = crate::db::shared();
+            let conn = h.lock();
+            conn.execute("INSERT INTO projects (id, name, path, handle) VALUES ('ws-r68', 'Sales Team', '/tmp/r68-sales', 'sales-r68')", [])
+                .expect("project");
+            conn.execute("INSERT INTO project_handle_aliases (project_id, alias) VALUES ('ws-r68', 'old-sales-r68')", []).expect("alias");
+        }
+        for name in ["owner", "Owner ", "SYSTEM", "root", "sales-r68", "Sales-R68", " sales-r68 ", "old-sales-r68"] {
+            let box_login = add_principal(name).expect_err(name);
+            assert!(box_login.starts_with(NAME_RESERVED), "{name}: {box_login}");
+            let app_login = add_principal_for_app(name, None, "svc-r68", None, "owner-token").expect_err(name);
+            assert!(app_login.starts_with(NAME_RESERVED), "{name}: {app_login}");
+            let stored = name.trim().to_ascii_lowercase();
+            assert!(!crate::skin::principal_exists(&stored).expect("lookup"), "{name}: refused, so nothing was written");
+        }
+        let why = add_principal("sales-r68").expect_err("handle");
+        assert!(why.contains("the workspace 'Sales Team'"), "{why}");
+        // Another workspace's own login may not take this one's handle.
+        let elsewhere = AddedBy { own_login_of: Some("ws-elsewhere"), ..Default::default() };
+        let other = add_principal_for_app_by("sales-r68", None, "svc-r68", None, "owner-token", elsewhere).expect_err("someone else's handle");
+        assert!(other.starts_with(NAME_RESERVED), "{other}");
+        // The agent's own login (a hire) may.
+        let mine = AddedBy { own_login_of: Some("ws-r68"), ..Default::default() };
+        let own = add_principal_for_app_by("sales-r68", None, "svc-r68", None, "owner-token", mine).expect("the agent's own login");
+        assert_eq!(own.username, "sales-r68");
+        // A free name is untouched.
+        assert_eq!(add_principal("sales-r68-guest").expect("free name").username, "sales-r68-guest");
+        assert!(name_reserved("old-sales-r68").expect("agent check"), "an agent's add refuses a former handle too");
+    }
 }

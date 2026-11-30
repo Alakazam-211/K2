@@ -421,13 +421,13 @@ pub(crate) mod tests {
         let c = cx(&r, &st);
         let t = trig(TriggerOn::ItemWentCrit);
         assert_eq!(
-            evaluate(&t, &tr(TransitionKind::WentCrit, Some("ohana"), true), &c),
-            FireDecision::Fire { incident_id: "inc-1".into(), item_key: Some("ohana".into()) }
+            evaluate(&t, &tr(TransitionKind::WentCrit, Some("ohlan"), true), &c),
+            FireDecision::Fire { incident_id: "inc-1".into(), item_key: Some("ohlan".into()) }
         );
         // Soft blips, source-level crit and other kinds are ignored.
-        assert_eq!(evaluate(&t, &tr(TransitionKind::WentCrit, Some("ohana"), false), &c), FireDecision::Ignore);
+        assert_eq!(evaluate(&t, &tr(TransitionKind::WentCrit, Some("ohlan"), false), &c), FireDecision::Ignore);
         assert_eq!(evaluate(&t, &tr(TransitionKind::WentCrit, None, true), &c), FireDecision::Ignore);
-        assert_eq!(evaluate(&t, &tr(TransitionKind::WentWarn, Some("ohana"), true), &c), FireDecision::Ignore);
+        assert_eq!(evaluate(&t, &tr(TransitionKind::WentWarn, Some("ohlan"), true), &c), FireDecision::Ignore);
         let src = trig(TriggerOn::WentCrit);
         assert!(matches!(evaluate(&src, &tr(TransitionKind::WentCrit, None, true), &c), FireDecision::Fire { .. }));
         assert_eq!(evaluate(&src, &tr(TransitionKind::WentCrit, Some("x"), true), &c), FireDecision::Ignore);
@@ -525,9 +525,9 @@ pub(crate) mod tests {
         st.health = Health::Crit;
         st.incident_id = Some("src-inc".into());
         st.items.insert(
-            "ohana".into(),
+            "ohlan".into(),
             ItemState {
-                item_key: "ohana".into(),
+                item_key: "ohlan".into(),
                 is_target: true,
                 origin: None,
                 health: Health::Crit,
@@ -547,7 +547,7 @@ pub(crate) mod tests {
         let open = open_incidents(&st);
         assert_eq!(open.len(), 2);
         assert!(open.iter().all(|t| t.hard));
-        assert!(open.iter().any(|t| t.scope_item.as_deref() == Some("ohana") && t.incident_id.as_deref() == Some("item-inc")));
+        assert!(open.iter().any(|t| t.scope_item.as_deref() == Some("ohlan") && t.incident_id.as_deref() == Some("item-inc")));
         st.phase = Phase::Stale;
         assert_eq!(open_incidents(&st).len(), 3);
     }

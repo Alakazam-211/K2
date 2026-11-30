@@ -36,13 +36,13 @@ fn spec(name: &str) -> SourceSpec {
 }
 
 /// What K2 Web answers, by `?part=` (the live shapes), with knobs the
-/// test turns: the block age, ohana's version, larkspur online, a relay's push
+/// test turns: the block age, ohlan's version, larchbox online, a relay's push
 /// age, the past-due / canceled rows.
 #[derive(Clone)]
 struct Web {
     now: i64,
     ts_age: i64,
-    ohana: &'static str,
+    ohlan: &'static str,
     larkspur_online: bool,
     k2e02_push_age: i64,
     canceled: Vec<&'static str>,
@@ -56,9 +56,9 @@ impl Web {
             "boxes" => json!({"boxes": {"ts": ts, "error": null, "target_version": "0.46.1", "items": [
                 {"label": "akzm", "customer": false, "needs_go": null, "online": true, "version": "0.46.1", "phase": "ready",
                  "last_ok": ts, "down_since": null, "tier": "pro", "stripe_status": "active"},
-                {"label": "ohana", "customer": true, "needs_go": "rosson", "online": true, "version": self.ohana, "phase": "ready",
+                {"label": "ohlan", "customer": true, "needs_go": "rosson", "online": true, "version": self.ohlan, "phase": "ready",
                  "last_ok": ts, "down_since": null, "tier": "pro", "stripe_status": "active"},
-                {"label": "larkspur", "customer": true, "needs_go": "rosson", "online": self.larkspur_online, "version": "0.46.0",
+                {"label": "larchbox", "customer": true, "needs_go": "rosson", "online": self.larkspur_online, "version": "0.46.0",
                  "phase": "ready", "last_ok": ts, "down_since": if self.larkspur_online { Value::Null } else { json!(ts - 60) },
                  "tier": "ded-s", "stripe_status": "active"}
             ]}}),
@@ -138,7 +138,7 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     let web = Arc::new(Mutex::new(Web {
         now: T0,
         ts_age: 10,
-        ohana: "0.44.4",
+        ohlan: "0.44.4",
         larkspur_online: true,
         k2e02_push_age: 20,
         canceled: vec!["quahog"],
@@ -188,13 +188,13 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     assert_eq!(boxes["phase"], "live");
     assert_eq!(boxes["fields"]["target_version"], "0.46.1");
     assert_eq!((boxes["fields"]["behind"].clone(), boxes["fields"]["far_behind"].clone()), (json!(2), json!(1)));
-    assert_eq!(item(&boxes, "ohana")["fields"]["needs_go"], "rosson");
-    assert_eq!(item(&boxes, "ohana")["fields"]["customer"], true);
-    // ohana is a minor behind: warn after 3 checks (warnAfter 3), so it
+    assert_eq!(item(&boxes, "ohlan")["fields"]["needs_go"], "rosson");
+    assert_eq!(item(&boxes, "ohlan")["fields"]["customer"], true);
+    // ohlan is a minor behind: warn after 3 checks (warnAfter 3), so it
     // waits; a box never rated yet reads unknown meanwhile (as before 0.46.1).
-    assert_eq!(item(&boxes, "ohana")["health"], "unknown");
-    assert_eq!(item(&boxes, "ohana")["soft"], json!({"count": 1, "of": 3, "level": "warn"}));
-    assert_eq!(item(&boxes, "larkspur")["health"], "ok", "a patch behind stays ok");
+    assert_eq!(item(&boxes, "ohlan")["health"], "unknown");
+    assert_eq!(item(&boxes, "ohlan")["soft"], json!({"count": 1, "of": 3, "level": "warn"}));
+    assert_eq!(item(&boxes, "larchbox")["health"], "ok", "a patch behind stays ok");
 
     // Billing: keep_live warns at once (opted in), canceled-but-routing is a
     // list item and a count, the old first-row fields stay for the widgets.
@@ -229,8 +229,8 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     assert_eq!(read("k2-ops-backups")["health"], "ok");
 
     check(&mut h, "k2-ops-boxes"); // check 2
-    assert_eq!(item(&read("k2-ops-boxes"), "ohana")["soft"]["count"], 2);
-    // Check 3: larkspur goes offline, k2e-02 stops pushing.
+    assert_eq!(item(&read("k2-ops-boxes"), "ohlan")["soft"]["count"], 2);
+    // Check 3: larchbox goes offline, k2e-02 stops pushing.
     {
         let mut w = web.lock().unwrap();
         w.larkspur_online = false;
@@ -238,9 +238,9 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     }
     check(&mut h, "k2-ops-boxes");
     let boxes = read("k2-ops-boxes");
-    assert_eq!(item(&boxes, "ohana")["health"], "warn", "a minor behind warns on its 3rd check");
-    assert_eq!(item(&boxes, "larkspur")["health"], "warn", "offline warns at once…");
-    assert_eq!(item(&boxes, "larkspur")["soft"], json!({"count": 1, "of": 3, "level": "crit"}));
+    assert_eq!(item(&boxes, "ohlan")["health"], "warn", "a minor behind warns on its 3rd check");
+    assert_eq!(item(&boxes, "larchbox")["health"], "warn", "offline warns at once…");
+    assert_eq!(item(&boxes, "larchbox")["soft"], json!({"count": 1, "of": 3, "level": "crit"}));
     // A relay 1000 s quiet: warn, then crit on its 2nd check (critAfter 2).
     let k2e02 = |n: &str| item(&read("k2-ops-edge"), "k2e-02")[n].clone();
     for _ in 0..3 {
@@ -263,21 +263,21 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     assert_eq!(cert(), "warn", "certs' legacy wait ends on the 3rd check");
     // The boxes block goes old while K2 Web still serves it.
     web.lock().unwrap().ts_age = 1000;
-    let larkspur_before = item(&read("k2-ops-boxes"), "larkspur")["soft"]["count"].clone();
+    let larkspur_before = item(&read("k2-ops-boxes"), "larchbox")["soft"]["count"].clone();
     check(&mut h, "k2-ops-boxes");
     let boxes = read("k2-ops-boxes");
     assert_eq!(boxes["health"], "crit", "the block's own ts is 1000 s old");
     assert_eq!(boxes["phase"], "live", "an old block is crit on its ts, not a stale fetch");
     if larkspur_before == json!(1) {
-        assert_eq!(item(&boxes, "larkspur")["health"], "warn", "2 checks offline: still warn");
+        assert_eq!(item(&boxes, "larchbox")["health"], "warn", "2 checks offline: still warn");
         check(&mut h, "k2-ops-boxes");
     }
-    assert_eq!(item(&read("k2-ops-boxes"), "larkspur")["health"], "crit", "…and crit after 3 checks offline");
+    assert_eq!(item(&read("k2-ops-boxes"), "larchbox")["health"], "crit", "…and crit after 3 checks offline");
     let events = {
         let conn = db.lock();
         let row = store::get_by_name(&conn, "k2-ops-boxes").unwrap().unwrap();
         store::events(&conn, &row.id, 50).unwrap()
     };
-    assert!(events.iter().any(|e| e.kind == "went_crit" && e.item_key.as_deref() == Some("larkspur")));
-    assert!(events.iter().any(|e| e.kind == "went_warn" && e.item_key.as_deref() == Some("ohana")));
+    assert!(events.iter().any(|e| e.kind == "went_crit" && e.item_key.as_deref() == Some("larchbox")));
+    assert!(events.iter().any(|e| e.kind == "went_warn" && e.item_key.as_deref() == Some("ohlan")));
 }

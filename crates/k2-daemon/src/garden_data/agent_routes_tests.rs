@@ -390,7 +390,7 @@ fn a_maker_agent_with_the_switch_seeds_its_own_widget_without_a_grant() {
         )
         .unwrap();
     }
-    let put = json!({"widget": "fleet-ops-lists", "key": "holds/ohana", "value": {"why": "customer freeze"}});
+    let put = json!({"widget": "fleet-ops-lists", "key": "holds/ohlan", "value": {"why": "customer freeze"}});
     let (code, c) = err(&builder, "POST", "/cli/zen/data/put", put.clone(), &[]);
     assert_eq!((code, c.as_str()), (403, "not_granted"), "no switch, no grant");
     {
@@ -400,7 +400,7 @@ fn a_maker_agent_with_the_switch_seeds_its_own_widget_without_a_grant() {
     }
     let v = ok(&builder, "POST", "/cli/zen/data/put", put, &[]);
     assert_eq!(v["rev"], 1, "{v}");
-    let v = ok(&builder, "GET", "/cli/zen/data/get", json!({}), &[("widget", "fleet-ops-lists"), ("key", "holds/ohana")]);
+    let v = ok(&builder, "GET", "/cli/zen/data/get", json!({}), &[("widget", "fleet-ops-lists"), ("key", "holds/ohlan")]);
     assert_eq!(v["entry"]["value"]["why"], "customer freeze");
     // Another agent with the switch didn't make it: still refused.
     let (code, c) = err(

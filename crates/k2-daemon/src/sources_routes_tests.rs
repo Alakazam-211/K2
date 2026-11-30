@@ -333,7 +333,7 @@ fn history_reads_health_changes_and_any_count_or_aggregate() {
         };
         store::insert_events(&conn, &row.id, t0, &[tr(None, Health::Unknown, Health::Ok, TransitionKind::WentOk)], false).unwrap();
         store::insert_events(&conn, &row.id, t0 + 60, &[tr(None, Health::Ok, Health::Warn, TransitionKind::WentWarn),
-                                                        tr(Some("ohana"), Health::Ok, Health::Crit, TransitionKind::WentCrit)], false).unwrap();
+                                                        tr(Some("ohlan"), Health::Ok, Health::Crit, TransitionKind::WentCrit)], false).unwrap();
         store::insert_points(&conn, &row.id, t0, &[("past_due_n".into(), Some(0.0)), ("boxes".into(), Some(3.0))]).unwrap();
         store::insert_points(&conn, &row.id, t0 + 60, &[("past_due_n".into(), Some(2.0))]).unwrap();
         row.id
@@ -343,7 +343,7 @@ fn history_reads_health_changes_and_any_count_or_aggregate() {
     let kinds: Vec<&str> = v["events"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, vec!["went_ok", "went_warn"], "source-level changes, oldest first");
     assert_eq!(v["events"][1]["to"], "warn");
-    let (_, v) = get("/cli/sources/history", &agent("p1"), &[("name", "ops"), ("field", "health"), ("item", "ohana")]);
+    let (_, v) = get("/cli/sources/history", &agent("p1"), &[("name", "ops"), ("field", "health"), ("item", "ohlan")]);
     assert_eq!(v["events"].as_array().unwrap().len(), 1);
     assert_eq!(v["events"][0]["to"], "crit");
     let (s, v) = get("/cli/sources/history", &agent("p1"), &[("name", "ops"), ("field", "past_due_n")]);

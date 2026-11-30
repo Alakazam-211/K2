@@ -297,15 +297,15 @@ fn fleet_ops() -> SourceSpec {
 fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
     let spec = fleet_ops();
     let mut r = Run::new(spec);
-    let body = |now: i64, ts_age: i64, ohana: &str, larkspur_seen_age: i64, past_due: usize| {
+    let body = |now: i64, ts_age: i64, ohlan: &str, larkspur_seen_age: i64, past_due: usize| {
         ok(json!({
             "ts": now - ts_age,
             "target_version": "0.46.0",
             "past_due": vec![json!({"id": "x"}); past_due],
             "boxes": [
                 {"name": "akzm", "version": "0.46.0", "last_seen": now - 30},
-                {"name": "ohana", "version": ohana, "last_seen": now - 30},
-                {"name": "larkspur", "version": "0.46.1", "last_seen": now - larkspur_seen_age}
+                {"name": "ohlan", "version": ohlan, "last_seen": now - 30},
+                {"name": "larchbox", "version": "0.46.1", "last_seen": now - larkspur_seen_age}
             ],
             "certs": [{"host": "k2.dev", "days_left": 60}, {"host": "app.k2.dev", "days_left": 12}]
         }))
@@ -315,7 +315,7 @@ fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
     // All current except a cert in 12 days (warn at once, not after failAfter).
     let ts = r.poll(vec![(None, body(next(&r), 10, "0.46.0", 30, 0))]);
     assert_eq!(r.st.items["akzm"].health, Health::Ok);
-    assert_eq!(r.st.items["larkspur"].health, Health::Ok, "ahead of target is ok");
+    assert_eq!(r.st.items["larchbox"].health, Health::Ok, "ahead of target is ok");
     assert_eq!(r.st.items["certs/app.k2.dev"].health, Health::Warn);
     assert_eq!(r.st.items["certs/k2.dev"].health, Health::Ok);
     assert_eq!(r.st.health, Health::Warn);
@@ -324,23 +324,23 @@ fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
     assert_eq!((p.fields["behind"].clone(), p.fields["far_behind"].clone()), (json!(0), json!(0)));
     assert_eq!(p.fields["past_due_n"], json!(0));
 
-    // ohana falls one patch behind: warn on the first check.
+    // ohlan falls one patch behind: warn on the first check.
     r.poll(vec![(None, body(next(&r), 10, "0.45.9", 30, 0))]);
-    assert_eq!(r.st.items["ohana"].health, Health::Warn);
+    assert_eq!(r.st.items["ohlan"].health, Health::Warn);
     assert_eq!(r.proj.as_ref().unwrap().fields["behind"], json!(1));
 
-    // ohana a minor behind: warn now, crit after 3 checks in a row.
+    // ohlan a minor behind: warn now, crit after 3 checks in a row.
     r.poll(vec![(None, body(next(&r), 10, "0.44.4", 30, 0))]);
-    assert_eq!(r.st.items["ohana"].health, Health::Warn);
-    assert_eq!(r.st.items["ohana"].soft_health, Some(Health::Crit));
+    assert_eq!(r.st.items["ohlan"].health, Health::Warn);
+    assert_eq!(r.st.items["ohlan"].soft_health, Some(Health::Crit));
     assert_eq!(r.proj.as_ref().unwrap().fields["far_behind"], json!(1));
     let ts = r.poll(vec![(None, body(next(&r), 10, "0.44.4", 30, 0))]);
-    assert_eq!(hard(&ts), vec![(Some("ohana"), TransitionKind::WentCrit), (None, TransitionKind::WentCrit)], "streak of 3 (0.45.9, 0.44.4, 0.44.4)");
+    assert_eq!(hard(&ts), vec![(Some("ohlan"), TransitionKind::WentCrit), (None, TransitionKind::WentCrit)], "streak of 3 (0.45.9, 0.44.4, 0.44.4)");
 
     // The block's own timestamp goes old while it is still served: warn,
     // then crit, with no fetch failing.
     r.poll(vec![(None, body(next(&r), 0, "0.46.0", 30, 0))]);
-    assert_eq!(r.st.items["ohana"].health, Health::Ok);
+    assert_eq!(r.st.items["ohlan"].health, Health::Ok);
     assert_eq!(r.st.self_health, Some(Health::Ok));
     r.poll(vec![(None, body(next(&r), 400, "0.46.0", 30, 0))]);
     assert_eq!(r.st.self_health, Some(Health::Warn), "ts 400 s old");
@@ -352,9 +352,9 @@ fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
     // A box not seen for 10+ minutes: crit only after 2 checks.
     r.poll(vec![(None, body(next(&r), 0, "0.46.0", 30, 0))]);
     r.poll(vec![(None, body(next(&r), 0, "0.46.0", 900, 0))]);
-    assert_eq!(r.st.items["larkspur"].health, Health::Warn, "crit after 2: warn first");
+    assert_eq!(r.st.items["larchbox"].health, Health::Warn, "crit after 2: warn first");
     r.poll(vec![(None, body(next(&r), 0, "0.46.0", 900, 0))]);
-    assert_eq!(r.st.items["larkspur"].health, Health::Crit);
+    assert_eq!(r.st.items["larchbox"].health, Health::Crit);
 
     // A second list shows up as a count: past_due goes warn at once.
     r.poll(vec![(None, body(next(&r), 0, "0.46.0", 30, 2))]);

@@ -560,11 +560,11 @@ mod tests {
             outcome,
             suppress_reason: (outcome == "suppressed").then_some("cooldown"),
         };
-        let f1 = insert_fire(&conn, &fire("i1", Some("ohana"), 1000, "pending")).unwrap().expect("first fire");
-        assert_eq!(insert_fire(&conn, &fire("i1", Some("ohana"), 1001, "pending")).unwrap(), None, "deduped");
-        assert!(insert_fire(&conn, &fire("i1", Some("larkspur"), 1002, "pending")).unwrap().is_some(), "per item");
-        assert!(insert_fire(&conn, &fire("i1", Some("ohana"), 1003, "suppressed")).unwrap().is_some(), "suppressions log freely");
-        assert!(incident_fired(&conn, &t.id, "i1", Some("ohana")).unwrap());
+        let f1 = insert_fire(&conn, &fire("i1", Some("ohlan"), 1000, "pending")).unwrap().expect("first fire");
+        assert_eq!(insert_fire(&conn, &fire("i1", Some("ohlan"), 1001, "pending")).unwrap(), None, "deduped");
+        assert!(insert_fire(&conn, &fire("i1", Some("larchbox"), 1002, "pending")).unwrap().is_some(), "per item");
+        assert!(insert_fire(&conn, &fire("i1", Some("ohlan"), 1003, "suppressed")).unwrap().is_some(), "suppressions log freely");
+        assert!(incident_fired(&conn, &t.id, "i1", Some("ohlan")).unwrap());
         assert!(!incident_fired(&conn, &t.id, "i1", None).unwrap());
         assert_eq!(fires_since(&conn, &t.id, 0).unwrap(), 2);
         assert_eq!(agent_fires_since(&conn, "p1", 1002).unwrap(), 1);
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(rows[0].at, 1003, "newest first");
         let f1r = get_fire(&conn, &f1).unwrap().unwrap();
         assert_eq!((f1r.outcome.as_str(), f1r.woke, f1r.note_bytes), ("delivered", Some(true), Some(120)));
-        assert_eq!(pending_before(&conn, 5000).unwrap().len(), 1, "larkspur is still pending");
+        assert_eq!(pending_before(&conn, 5000).unwrap().len(), 1, "larchbox is still pending");
         let (p, ..) = pending_before(&conn, 5000).unwrap().remove(0);
         mark_coalesced(&conn, &p, &f1).unwrap();
         assert_eq!(get_fire(&conn, &p).unwrap().unwrap().outcome, "coalesced");

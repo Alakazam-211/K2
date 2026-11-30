@@ -858,15 +858,15 @@ mod tests {
     fn fires_once_per_incident_with_a_note() {
         let e = env();
         let t = add_trigger(TriggerOn::ItemWentCrit, "p1");
-        set_item("ohana", "crit", Some("inc-o"));
-        let tr = item_crit("ohana", "inc-o");
+        set_item("ohlan", "crit", Some("inc-o"));
+        let tr = item_crit("ohlan", "inc-o");
         handle_transitions(&row(), std::slice::from_ref(&tr), NOW);
         assert_eq!(drain(&e, NOW), 1);
         let calls = e.fake.calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].project_id, "p1");
         assert_eq!(calls[0].from, "source:fleet");
-        assert!(calls[0].note.starts_with("[source:fleet] ohana went red at "), "{}", calls[0].note);
+        assert!(calls[0].note.starts_with("[source:fleet] ohlan went red at "), "{}", calls[0].note);
         assert!(calls[0].note.contains("Owner's note: check the relay first"));
         drop(calls);
         let f = fires(&t.id);
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn live_note_has_a_single_source_tag() {
         use std::rc::Rc;
-        let note = "[source:fleet] ohana went red at 03:12 UTC. Runs on h.\n\n[source:fleet] recovered at 03:20 UTC.";
+        let note = "[source:fleet] ohlan went red at 03:12 UTC. Runs on h.\n\n[source:fleet] recovered at 03:20 UTC.";
         let req = WakeRequest { project_id: "p1".into(), note: note.into(), from: "source:fleet".into(), title: "t".into() };
         let seen: Rc<RefCellLog> = Rc::new(RefCellLog::default());
         let s1 = seen.clone();
@@ -1184,7 +1184,7 @@ mod tests {
         };
         deliver_with(&req, &live, &|_| Some("/w".into()), &|_, _, _, _| Ok(()));
         let wire = seen.take().remove(0);
-        assert!(wire.starts_with("[from source:fleet] ohana went red at 03:12"), "{wire}");
+        assert!(wire.starts_with("[from source:fleet] ohlan went red at 03:12"), "{wire}");
         assert_eq!(wire.matches("[source:fleet]").count(), 1, "only the coalesced second block keeps its tag: {wire}");
         assert!(!wire.contains("[from source:fleet] [source:fleet]"), "{wire}");
         // The inbox body keeps the full note (its `from` is shown apart).

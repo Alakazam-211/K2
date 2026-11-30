@@ -564,15 +564,15 @@ fn a_widget_reads_a_declared_neighbours_data_read_only() {
     };
     std::fs::write(d.f.widget_dir("board").join("manifest.json"), reader("[\"lists\"]")).expect("manifest");
     d.stamp(MadeBy::Owner);
-    ok(&DataWho::Owner, "POST", "/cli/zen/data/put", json!({"widget": "lists", "key": "holds/ohana", "value": "freeze"}), &[]);
-    ok(&DataWho::Owner, "POST", "/cli/zen/data/put", json!({"widget": "lists", "key": "holds/larkspur", "value": "migrating"}), &[]);
+    ok(&DataWho::Owner, "POST", "/cli/zen/data/put", json!({"widget": "lists", "key": "holds/ohlan", "value": "freeze"}), &[]);
+    ok(&DataWho::Owner, "POST", "/cli/zen/data/put", json!({"widget": "lists", "key": "holds/larchbox", "value": "migrating"}), &[]);
 
-    let e = d.call("store.get", json!(["holds/ohana", {"from": "lists"}]));
+    let e = d.call("store.get", json!(["holds/ohlan", {"from": "lists"}]));
     assert_eq!(e["value"], "freeze", "{e}");
-    assert_eq!(d.call("store.get", json!(["holds/ohana"])), Value::Null, "without from, its own data");
+    assert_eq!(d.call("store.get", json!(["holds/ohlan"])), Value::Null, "without from, its own data");
     let page = d.call("store.list", json!([{"prefix": "holds/", "from": "lists"}]));
     let keys: Vec<&str> = page["items"].as_array().unwrap().iter().map(|i| i["key"].as_str().unwrap()).collect();
-    assert_eq!(keys, vec!["holds/larkspur", "holds/ohana"]);
+    assert_eq!(keys, vec!["holds/larchbox", "holds/ohlan"]);
     let ch = d.call("store.changes", json!([{"since": 0, "from": "lists"}]));
     assert_eq!(ch["items"].as_array().unwrap().len(), 2, "{ch}");
     // Read-only: no write verb takes from.
@@ -581,7 +581,7 @@ fn a_widget_reads_a_declared_neighbours_data_read_only() {
     let v = ok(&DataWho::Owner, "GET", "/cli/zen/data/get", json!({}), &[("widget", "lists"), ("key", "holds/x")]);
     assert_eq!(v["entry"], Value::Null, "nothing written to the neighbour");
     // Not in reads → not_bound.
-    assert_eq!(d.refuse("store.get", json!(["holds/ohana", {"from": "diary"}])), "not_bound");
+    assert_eq!(d.refuse("store.get", json!(["holds/ohlan", {"from": "diary"}])), "not_bound");
     // In reads but not placed on this Garden → not_bound.
     std::fs::write(d.f.widget_dir("board").join("manifest.json"), reader("[\"lists\", \"elsewhere\"]")).expect("manifest");
     d.stamp(MadeBy::Owner);
@@ -595,9 +595,9 @@ fn a_widget_reads_a_declared_neighbours_data_read_only() {
     let html = std::fs::read_to_string(&index).expect("index.html");
     std::fs::write(&index, format!("{html}\n<!-- agent version -->\n")).expect("index.html");
     d.stamp(MadeBy::Agent { project_id: "w-builder".into() });
-    assert_eq!(d.refuse("store.get", json!(["holds/ohana", {"from": "lists"}])), "not_granted");
+    assert_eq!(d.refuse("store.get", json!(["holds/ohlan", {"from": "lists"}])), "not_granted");
     person_grant("lists", "w-builder", "read", "holds/");
-    assert_eq!(d.call("store.get", json!(["holds/ohana", {"from": "lists"}]))["value"], "freeze");
+    assert_eq!(d.call("store.get", json!(["holds/ohlan", {"from": "lists"}]))["value"], "freeze");
 }
 
 // ── a widget subscribing to a quiet prefix (0.46.12) ─────────────────

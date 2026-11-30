@@ -378,30 +378,30 @@ fn fleet_ops_fixture_through_the_scheduler() {
         move |_| {
             let t = *ts2.lock().unwrap();
             ok_body(json!({"ts": t, "target_version": "0.46.0", "boxes": [
-                {"name": "akzm", "version": "0.46.0"}, {"name": "ohana", "version": "0.44.4"}, {"name": "larkspur", "version": "0.45.9"}]}))
+                {"name": "akzm", "version": "0.46.0"}, {"name": "ohlan", "version": "0.44.4"}, {"name": "larchbox", "version": "0.45.9"}]}))
         },
         T0,
     );
     warm(&mut h, &conn);
     let (st, proj) = store::load_state(&conn, &row.id).unwrap().unwrap();
-    assert_eq!(st.items["larkspur"].health, Health::Warn, "behind target warns on the first check");
-    assert_eq!((st.items["ohana"].health, st.items["ohana"].soft_health), (Health::Warn, Some(Health::Crit)), "soft crit 1/3");
+    assert_eq!(st.items["larchbox"].health, Health::Warn, "behind target warns on the first check");
+    assert_eq!((st.items["ohlan"].health, st.items["ohlan"].soft_health), (Health::Warn, Some(Health::Crit)), "soft crit 1/3");
     assert_eq!(st.items["akzm"].health, Health::Ok);
     assert_eq!(proj.as_ref().unwrap().fields["behind"], json!(2));
     // The card view says so too.
     let row_now = store::get_by_id(&conn, &row.id).unwrap().unwrap();
     let v = k2_core::sources::view::build(&row_now, &st, proj.as_ref(), k2_core::sources::Viewer::Person, h.wall);
-    let ohana = v.items.iter().find(|i| i.key == "ohana").unwrap();
-    assert_eq!((ohana.soft.count, ohana.soft.of, ohana.soft.level), (1, 3, Some(Health::Crit)));
+    let ohlan = v.items.iter().find(|i| i.key == "ohlan").unwrap();
+    assert_eq!((ohlan.soft.count, ohlan.soft.of, ohlan.soft.level), (1, 3, Some(Health::Crit)));
     for _ in 0..2 {
         h.advance(60);
         h.step(&conn);
     }
     let (st, _) = store::load_state(&conn, &row.id).unwrap().unwrap();
-    assert_eq!(st.items["ohana"].health, Health::Crit, "crit after 3 checks, re-checked every 60 s");
+    assert_eq!(st.items["ohlan"].health, Health::Crit, "crit after 3 checks, re-checked every 60 s");
     let ev = store::events(&conn, &row.id, 50).unwrap();
-    assert!(ev.iter().any(|e| e.kind == "went_crit" && e.item_key.as_deref() == Some("ohana")));
-    assert!(ev.iter().any(|e| e.kind == "went_warn" && e.item_key.as_deref() == Some("larkspur")));
+    assert!(ev.iter().any(|e| e.kind == "went_crit" && e.item_key.as_deref() == Some("ohlan")));
+    assert!(ev.iter().any(|e| e.kind == "went_warn" && e.item_key.as_deref() == Some("larchbox")));
     // The block's ts goes old while still served.
     *ts.lock().unwrap() = T0 - 10_000;
     h.advance(400);

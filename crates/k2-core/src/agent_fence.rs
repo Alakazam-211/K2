@@ -159,7 +159,7 @@ const CLAUDE_VAR: &str = "CLAUDE_CONFIG_DIR";
 /// holds every workspace's `projects/<name>`), so it can't make a new entry
 /// there; [`prepare_claude_home`] makes these first.
 pub const CLAUDE_SESSION_DIRS: &[&str] =
-    &["todos", "shell-snapshots", "statsig", "session-env", "file-history", "plans", "debug", "ide", "paste-cache"];
+    &["todos", "shell-snapshots", "statsig", "session-env", "file-history", "plans", "debug", "ide", "paste-cache", "sessions"];
 
 /// The longest project folder name Claude Code uses as is; a longer one
 /// gets a hash added, which K2 doesn't compute, so nothing is opened.

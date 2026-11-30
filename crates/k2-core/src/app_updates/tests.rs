@@ -445,9 +445,10 @@ fn a_pull_reaches_a_new_host_and_an_old_one_says_not_supported() {
 
 #[test]
 fn an_unreachable_host_is_unavailable_not_zero() {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let base = format!("http://{}", l.local_addr().expect("addr"));
-    drop(l);
+    // Reserved and refused while the guard lives (docs/testing.md rule 8):
+    // held to the end of the test.
+    let closed = crate::test_env::ClosedPort::new();
+    let base = format!("http://127.0.0.1:{}", closed.port());
     let mut c = Client::new(&base, TOKEN).expect("client");
     quick(&mut c);
     c.attempts = 2;

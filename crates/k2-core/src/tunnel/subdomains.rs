@@ -1242,12 +1242,10 @@ mod tests {
             });
             (url, hits)
         }
-        let closed = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-            let u = format!("http://{}", l.local_addr().expect("addr"));
-            drop(l);
-            u
-        };
+        // Reserved and refused while the guard lives (docs/testing.md
+        // rule 8): held to the end of the test.
+        let closed_port = crate::test_env::ClosedPort::new();
+        let closed = format!("http://127.0.0.1:{}", closed_port.port());
         let client = http_client().expect("client");
         let call = |bases: &InOrder| {
             bases.send(|b| client.get(format!("{b}/subdomains")).send()).map(|r| r.status().as_u16())

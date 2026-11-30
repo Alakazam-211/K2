@@ -810,11 +810,12 @@ mod tests {
     }
 
     /// A loopback URL nothing listens on: a connect there is refused.
-    fn closed() -> String {
-        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let url = format!("http://127.0.0.1:{}/cert", l.local_addr().unwrap().port());
-        drop(l);
-        url
+    /// The port stays reserved while the returned guard lives, so keep it
+    /// until after the request (docs/testing.md rule 8).
+    fn closed() -> (crate::test_env::ClosedPort, String) {
+        let port = crate::test_env::ClosedPort::new();
+        let url = format!("http://127.0.0.1:{}/cert", port.port());
+        (port, url)
     }
 
     fn list<S: AsRef<str>>(urls: &[S]) -> crate::control_hosts::InOrder {
@@ -837,11 +838,14 @@ mod tests {
         assert_eq!((hits(&first_hits), hits(&second_hits)), (1, 0), "the twin is not asked when k2 answers");
 
         let (second, second_hits) = serve(http("200 OK", "", ok));
-        let got = post_in_order(&list(&[&closed(), &second]), "{}").expect("the twin answers");
+        let (_first_port, first) = closed();
+        let got = post_in_order(&list(&[&first, &second]), "{}").expect("the twin answers");
         assert_eq!(got, (200, ok.to_string()));
         assert_eq!(hits(&second_hits), 1);
 
-        match post_in_order(&list(&[&closed(), &closed()]), "{}") {
+        let (_first_port, first) = closed();
+        let (_second_port, second) = closed();
+        match post_in_order(&list(&[&first, &second]), "{}") {
             Err(BrokerError::Unreachable(d)) => assert!(d.starts_with("POST http://127.0.0.1:"), "{d}"),
             other => panic!("nothing connects: {other:?}"),
         }

@@ -225,6 +225,7 @@ fn operator(who: &Who) -> R<(String, Option<String>)> {
 /// Take a person's confirm token (`action`, bound to `bound`). Returns how
 /// they confirmed.
 pub(crate) fn take_confirm(who: &Who, v: &Value, action: &str, bound: &str) -> R<String> {
+    crate::agent_access::presence::share_switch_desk(who, bound, None)?;
     let token = s(v, "confirmToken").ok_or_else(|| {
         no(
             "vault_confirm_required",
@@ -235,7 +236,7 @@ pub(crate) fn take_confirm(who: &Who, v: &Value, action: &str, bound: &str) -> R
     let stamp = crate::compute_admin::person_stamp(who).ok_or_else(crate::compute_routes::owner_only)?;
     let vault = crate::compute_admin::trust_vault()?;
     match vault.confirm.take(token, action, Some(bound), &stamp) {
-        Ok(k2_vault::HumanProof::Confirmed { method }) => Ok(method),
+        Ok(k2_vault::HumanProof::Confirmed { method }) => crate::agent_access::presence::share_switch_desk(who, bound, Some(&method)).map(|()| method),
         _ => Err(no("vault_confirm_required", 403, "confirm again: a confirm works once, for this request, within 60 seconds")),
     }
 }

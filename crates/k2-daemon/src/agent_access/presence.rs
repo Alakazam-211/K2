@@ -707,6 +707,29 @@ pub(crate) fn mail_config_door(cred: &Credential, path: &str, body: &[u8], run: 
 /// The server-wide default for agent email, as `/cli/settings/update` names it.
 const MAIL_MASTER: &str = "mailAgentSend";
 
+/// Turning compute sharing on, `POST /cli/compute/share/settings/set` with
+/// `{"byAssign": true}` (`share_by_assign`) or `{"offersIn": true}`
+/// (`share_offers_in`): the owner's own confirm at the desktop, like the
+/// server-wide masters. Its confirm is `compute-trust` bound to
+/// `share-switch:<keys>`; this keys on that binding, so the rule holds
+/// wherever the route takes it. Turning either off takes no confirm.
+pub const SHARE_SWITCH_BOUND: &str = "share-switch:";
+
+/// `compute_trust::take_confirm`'s check for [`SHARE_SWITCH_BOUND`]: never
+/// from a paired phone, and never with a confirm the phone gave (`method`,
+/// once the token is taken). Any other binding passes.
+pub(crate) fn share_switch_desk(who: &crate::compute_routes::Who, bound: &str, method: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
+    let phone = matches!(super::hire_gate::credential_of(who), Credential::Phone(_)) || method == Some(PHONE_CONFIRM_METHOD);
+    if !bound.starts_with(SHARE_SWITCH_BOUND) || !phone {
+        return Ok(());
+    }
+    Err(crate::compute_routes::no(
+        super::DESKTOP_ONLY,
+        403,
+        "turning compute sharing on is made at the desktop only (the server's own Mac with Touch ID, or a terminal with your login or the vault password); a phone can turn it off",
+    ))
+}
+
 thread_local! {
     /// The paired phone answering a permission card, when it is one (the
     /// dispatcher tags it on the card answer's request).

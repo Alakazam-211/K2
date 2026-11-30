@@ -159,6 +159,13 @@ pub fn eligible(action: &str) -> bool {
         && action != crate::agent_access::keys::ENROL_CONFIRM
 }
 
+/// A binding of an action the phone otherwise confirms that is made at
+/// the desktop only: turning compute sharing on (`compute-trust` bound to
+/// `share-switch:…`, `agent_access::presence::share_switch_desk`).
+pub fn desk_only(action: &str, secret: Option<&str>) -> bool {
+    action == k2_core::compute::trust::CONFIRM_TRUST && secret.is_some_and(|s| s.starts_with(crate::agent_access::presence::SHARE_SWITCH_BOUND))
+}
+
 /// May `c` raise a phone card for `action` here? `Err` says why not.
 pub fn offered(c: &VaultCaller, action: &str) -> Result<(), String> {
     if c.is_passport() || !matches!(c.actor, Actor::Owner) || c.channel == Channel::Login {
@@ -305,6 +312,9 @@ fn sweep() {
 /// `/cli/vault/confirm/start` with `phone: true`: raise the card.
 pub(super) fn raise(vault: &LocalVault, c: &VaultCaller, action: &str, b: &ConfirmBody, ingress: &str) -> Result<Value, VaultError> {
     offered(c, action).map_err(|why| err("phone_confirm_unavailable", 409, why))?;
+    if desk_only(action, b.secret_id.as_deref()) {
+        return Err(err("phone_confirm_unavailable", 409, "this step is confirmed at the computer only"));
+    }
     if b.proposal.as_deref().is_some_and(|p| !p.trim().is_empty()) {
         return Err(err("phone_confirm_unavailable", 409, "a clone proposal's confirm is answered at the computer"));
     }

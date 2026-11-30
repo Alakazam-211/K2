@@ -2730,14 +2730,14 @@ fn confirm_start(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str
         // 0.46.17: a server with no check of its own for the owner token (a
         // Linux server with no vault password): the owner's phone is its
         // confirm, answered with an owner login's own password.
-        Err(e) if e.code == "no_confirm_method" && phone::only_path(c, action) => {
+        Err(e) if e.code == "no_confirm_method" && phone::only_path(c, action) && !phone::desk_only(action, b.secret_id.as_deref()) => {
             let (server, login) = confirm_identity(c);
             json!({ "methods": [], "expiresIn": 60, "confirmText": null, "server": server, "login": login, "phoneOnly": true })
         }
         Err(e) => return Err(e),
     };
     // 0.46.17: whether the owner's terminal may also ask the phone.
-    out["phoneOffered"] = json!(phone::offered(c, action).is_ok());
+    out["phoneOffered"] = json!(phone::offered(c, action).is_ok() && !phone::desk_only(action, b.secret_id.as_deref()));
     Ok(out)
 }
 

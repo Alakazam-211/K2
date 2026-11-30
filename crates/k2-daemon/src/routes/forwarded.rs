@@ -118,20 +118,13 @@ impl<'a> Facts<'a> {
         self.own_tls() || (self.vouched() && claims_https(headers_blob))
     }
 
-    /// The first `X-Forwarded-Host` value (lowercase), only when vouched for.
+    /// The first `X-Forwarded-Host` value (lowercase), only when vouched
+    /// for. `None`: the request's own `Host` is the host it asked for.
     pub(crate) fn forwarded_host(&self, headers_blob: &str) -> Option<String> {
         if !self.vouched() {
             return None;
         }
         first_forwarded_host(headers_blob)
-    }
-
-    /// The host the browser asked for: a vouched-for `X-Forwarded-Host`,
-    /// else the request's own `Host` (lowercase).
-    pub(crate) fn host(&self, headers_blob: &str) -> Option<String> {
-        self.forwarded_host(headers_blob).or_else(|| {
-            super::http::extract_host(super::http::request_head(headers_blob)).map(|h| h.trim().to_ascii_lowercase())
-        })
     }
 
     /// The client address a vouched-for hop names: an edge's signed `ip=`,

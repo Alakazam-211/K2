@@ -139,6 +139,15 @@ fn gate(head: &str, facts: &Facts) -> &'static str {
     }
 }
 
+/// The host a request is answered as: a vouched-for forwarded host, else
+/// its own `Host`.
+fn unknown_or_unsigned_host(facts: &Facts, head: &str) -> String {
+    facts
+        .forwarded_host(head)
+        .or_else(|| super::http::extract_host(head).map(|h| h.to_ascii_lowercase()))
+        .expect("a host")
+}
+
 #[test]
 fn origin_gate_takes_a_forwarded_host_only_with_a_signature() {
     let none: &[IpAddr] = &[];
@@ -147,17 +156,17 @@ fn origin_gate_takes_a_forwarded_host_only_with_a_signature() {
     assert_eq!(gate(&head, &unsigned), "403", "unsigned: judged by its real Host");
     assert!(!origin_allowed("https://evil.example", &head, &unsigned));
     assert_eq!(unsigned.forwarded_host(&head), None);
-    assert_eq!(unsigned.host(&head).as_deref(), Some("rosson.k2.dev"));
+    assert_eq!(unknown_or_unsigned_host(&unsigned, &head), "rosson.k2.dev");
 
     let att = signed("203.0.113.9");
     let edge = Facts::new(TUNNEL, lo(), none).attested(Some(&att));
     assert_eq!(gate(&head, &edge), "pass", "signed: the edge named the browser's host");
-    assert_eq!(edge.host(&head).as_deref(), Some("evil.example"));
+    assert_eq!(edge.forwarded_host(&head).as_deref(), Some("evil.example"));
 
     let other = unknown_kid("203.0.113.9");
     let unknown = Facts::new(TUNNEL, lo(), none).attested(other.as_ref());
     assert_eq!(gate(&head, &unknown), "403", "unknown kid: unsigned");
-    assert_eq!(unknown.host(&head).as_deref(), Some("rosson.k2.dev"));
+    assert_eq!(unknown_or_unsigned_host(&unknown, &head), "rosson.k2.dev");
 }
 
 #[test]

@@ -322,6 +322,13 @@ fn nobody_can_ask_us() {
             let e = receive(&t.partner_peer.fingerprint, PARTNER, kind, &p).unwrap_err();
             assert_eq!((e.status, e.code), (404, scodes::NO_OPEN_OFFER), "{kind}");
         }
+        // An offer: this server takes none until its people turn offers on
+        // (off by default, M3), so it is refused and writes nothing either.
+        test_seams::reset_rate();
+        let offer = json!({"offerId": fake, "node": {"name": "x", "fp": "a".repeat(64), "os": "linux", "arch": "x86_64", "cpus": 1, "memGb": 1}, "trust": "team"});
+        let e = receive(&t.partner_peer.fingerprint, PARTNER, KIND_OFFER, &offer).unwrap_err();
+        assert_eq!(e.code, scodes::OFFERS_OFF);
+        assert!(!sa::offers_in_on(&k2_core::db::shared().lock()), "offers to a server start off");
         let after: Vec<i64> = ["compute_share_offers", "compute_share_inbox", "compute_admin_requests", "compute_trust_requests", "compute_events"].iter().map(|x| count(x)).collect();
         assert_eq!(before, after, "nothing written");
     });

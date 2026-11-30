@@ -284,7 +284,7 @@ export function SharedWithYou(): React.JSX.Element {
             }
           >
             <div className={SETTING_ROW_LABEL}>Let other servers offer you machines</div>
-            <p className={SETTING_ROW_HINT}>Off: offers are refused and nobody here is asked.</p>
+            <p className={SETTING_ROW_HINT}>Off by default: offers are refused and nobody here is asked.</p>
           </SettingSwitchRow>
         </>
       ) : null}

@@ -247,7 +247,7 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
     k2 compute shared leave <node>
     The owner, an Admin, or an agent with "Allow managing compute nodes"
     (its own workspace only; all is a person's: needs_person) decides.
-    k2 compute share settings --offers-in off   nobody here is asked
+    k2 compute share settings --offers-in on    take offers (off by default)
   Nothing another server sends puts a card in front of you: your server
   takes only answers to offers you sent. Seat requests from other servers
   are off while this is on (k2 compute share settings --seat-requests on

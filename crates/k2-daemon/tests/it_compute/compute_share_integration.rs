@@ -132,11 +132,12 @@ async fn the_share_routes_over_http() {
     let r = call(d.port, "POST", "/cli/compute/nodes/share", Some(OWNER), Some(json!({"node": "x", "with": "y"}).to_string().into_bytes())).await;
     assert_eq!(code(&r), "share_off", "{}", r.body);
 
-    // The owner turns it on; seat requests from other servers go off (Q3).
+    // The owner turns it on; seat requests from other servers go off (Q3);
+    // offers to this server stay off until its people turn them on.
     let r = call(d.port, "POST", "/cli/compute/share/settings/set", Some(OWNER), Some(json!({"byAssign": true}).to_string().into_bytes())).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v: Value = serde_json::from_str(&r.body).unwrap();
-    assert_eq!((v["byAssign"].as_bool(), v["offersIn"].as_bool(), v["seatRequestsIn"].as_bool()), (Some(true), Some(true), Some(false)));
+    assert_eq!((v["byAssign"].as_bool(), v["offersIn"].as_bool(), v["seatRequestsIn"].as_bool()), (Some(true), Some(false), Some(false)));
 
     // Not an envelope, a forged one, an oversized body: refused, nothing written.
     let r = call(d.port, "POST", "/cli/federation/compute-share", None, Some(b"{\"kind\":\"compute-share-offer/1\"}".to_vec())).await;

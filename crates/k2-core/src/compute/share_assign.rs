@@ -21,7 +21,9 @@ use super::proto::share::{Network, ShareLimits, Trust};
 /// The feature switch (Settings → Cores → Compute → "Share machines by
 /// offering them (Beta)"): off by default in the first build (§8).
 pub const SETTING_BY_ASSIGN: &str = "share_by_assign";
-/// The partner's "Let other servers offer you machines" (on by default).
+/// The partner's "Let other servers offer you machines". OFF by default
+/// (the Steward's recommendation): a server's people turn it on. To flip
+/// the default, change `offers_in_on` alone.
 pub const SETTING_OFFERS_IN: &str = "share_offers_in";
 /// Inbound CI seat requests (`compute-seat-request/1`) while sharing by
 /// offer is on: off unless the owner turns them back on (Q3).
@@ -60,7 +62,7 @@ pub fn by_assign_on(conn: &Connection) -> bool {
 
 /// May other servers offer machines here? (On unless turned off.)
 pub fn offers_in_on(conn: &Connection) -> bool {
-    super::admin::setting(conn, SETTING_OFFERS_IN).as_deref() != Some("off")
+    super::admin::setting(conn, SETTING_OFFERS_IN).as_deref() == Some("on")
 }
 
 /// Are inbound CI seat requests taken? While sharing by offer is on they

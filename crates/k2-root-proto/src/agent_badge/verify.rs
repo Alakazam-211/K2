@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
 //! Checks on program bytes that follow the return register (r0) along
 //! every path: which values a program can return from a given instruction.
 //! Used on the committed objects (tests) and on the kernel's translated

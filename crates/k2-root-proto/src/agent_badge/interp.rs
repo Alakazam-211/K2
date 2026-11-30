@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
 //! Tests only: runs a patched program against fake kernel memory, fake
 //! maps and a fake "current cgroup at level L", for exactly the
 //! instructions and helpers the builder emits. Every unknown opcode,

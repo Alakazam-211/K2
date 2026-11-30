@@ -1,4 +1,6 @@
 fn main() {
+    // The switch to K5: the K2 side only in a brand-k2 build.
+    k2_brand::bridge::print_cargo_cfgs();
     // Windows only (the setting is ignored elsewhere): Tauri links the VC++
     // runtime statically by default. The test build also links k2-core (a
     // dev-dependency), and a C dependency built in debug can link the DEBUG

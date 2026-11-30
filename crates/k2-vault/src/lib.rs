@@ -49,4 +49,5 @@ pub use store::{
     AuditQuery, AuditRow, Grant, GrantRequest, ListFilter, Placeholder, PolicyPatch, ProxyItem, PutMode, PutOutcome, PutRequest,
     Requester, Resolved, SecretMeta, SecretStore, Selector, SpawnItem, Use,
 };
+pub use vault::probe::probe_header;
 pub use vault::{LocalVault, OpenOptions, VaultStatus};

@@ -5605,6 +5605,7 @@ dependencies = [
  "gtk",
  "ignore",
  "image",
+ "k2-brand",
  "k2-client",
  "k2-core",
  "k2-release-keys",
@@ -5687,12 +5688,17 @@ dependencies = [
 name = "k2-client"
 version = "0.46.2"
 dependencies = [
+ "base64 0.22.1",
+ "block2",
  "chrono",
  "core-foundation 0.10.1",
  "dirs 5.0.1",
  "dunce",
  "k2-brand",
  "libc",
+ "objc2",
+ "objc2-foundation",
+ "objc2-local-authentication",
  "parking_lot",
  "security-framework 3.7.0",
  "security-framework-sys",
@@ -5702,6 +5708,7 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -5823,6 +5830,7 @@ dependencies = [
  "instant-acme",
  "jsonwebtoken",
  "k2-approve",
+ "k2-brand",
  "k2-core",
  "k2-deckrender",
  "k2-deskd-proto",

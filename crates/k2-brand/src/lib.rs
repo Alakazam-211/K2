@@ -100,6 +100,72 @@ extern crate self as k2_brand;
 /// build script renames its pages with it; k2-node renames its own help
 /// and messages with it at run time ([`brand_text::this_build`]).
 pub mod brand_text;
+/// Which half of the switch from K2 to K5 this build carries (the K2 side
+/// is final in 0.46.20). A crate that has bridge code turns these into
+/// `cfg(k2_bridge_serve)` / `cfg(k2_bridge_receive)` in its build script,
+/// so a build without that half has none of its bytes; a runtime `if` on a
+/// const is not enough.
+pub mod bridge {
+    const fn same(a: &str, b: &str) -> bool {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    /// The brand that hands over: K2 itself, and nothing else.
+    pub const SERVE_BRAND: &str = "k2";
+    /// The brand that receives: K5, and only with `install.takeover` on.
+    pub const RECEIVE_BRAND: &str = "k5";
+    /// This build serves the handover (arm, serve, the retire modes, the
+    /// refusal while a switch is pending).
+    pub const SERVE: bool = same(crate::BRAND_ID, SERVE_BRAND);
+    /// This build receives it (the takeover, the receiver, the carry import).
+    pub const RECEIVE: bool = same(crate::BRAND_ID, RECEIVE_BRAND) && crate::install::TAKEOVER;
+
+    /// For a build script: print the two `cfg`s this build gets (and the
+    /// check-cfg lines for both, so `unexpected_cfgs` knows them).
+    pub fn print_cargo_cfgs() {
+        println!("cargo:rerun-if-env-changed=K2_BRAND_DIR");
+        println!("cargo::rustc-check-cfg=cfg(k2_bridge_serve)");
+        println!("cargo::rustc-check-cfg=cfg(k2_bridge_receive)");
+        if SERVE {
+            println!("cargo::rustc-cfg=k2_bridge_serve");
+        }
+        if RECEIVE {
+            println!("cargo::rustc-cfg=k2_bridge_receive");
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn at_most_one_half_and_only_ours() {
+            assert!(!(SERVE && RECEIVE), "a build never carries both halves");
+            assert!(same("k2", "k2") && !same("k2", "k5") && !same("k2", "k22") && !same("", "k2"));
+            if SERVE {
+                assert_eq!(crate::BRAND_ID, "k2");
+            }
+            if RECEIVE {
+                assert_eq!(crate::BRAND_ID, "k5");
+                assert!(crate::install::TAKEOVER);
+            }
+            if crate::BRAND_ID != "k2" && crate::BRAND_ID != "k5" {
+                assert!(!SERVE && !RECEIVE, "a partner brand carries neither half");
+            }
+        }
+    }
+}
 
 /// The reserved-label rule (`reserved.rs`), shared with the brand file's
 /// reader.

@@ -28,6 +28,9 @@ fn main() {
     embed_ptyd();
     embed_export();
     embed_deskd();
+    // The switch to K5: the K2 side (arm, serve, retire modes, the refusal
+    // while a switch is pending) only in a brand-k2 build.
+    k2_brand::bridge::print_cargo_cfgs();
 
     // Link libkrun ONLY for linux + sandbox-microvm. Anywhere else: do nothing.
     if target_os != "linux" || !feature_on {

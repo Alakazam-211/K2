@@ -309,6 +309,8 @@ harness = false
 
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }
+# The switch to K5: cfg(k2_bridge_serve) from the brand.
+k2-brand = { path = "../crates/k2-brand" }
 
 # The `objc` crate's `msg_send!` macro expands to `#[cfg(cargo-clippy)]`
 # gates that the newer Rust `unexpected_cfgs` lint doesn't recognize.

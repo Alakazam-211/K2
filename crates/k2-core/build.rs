@@ -50,6 +50,8 @@ fn main() {
     agent_templates(&manifest);
     migrations_list(&manifest);
     no_bash();
+    // The handover from K2 to K5: which half this brand carries.
+    k2_brand::bridge::print_cargo_cfgs();
 }
 
 /// `cfg(k2_no_bash)` when the brand carries no shell CLI. A `cfg`, not an

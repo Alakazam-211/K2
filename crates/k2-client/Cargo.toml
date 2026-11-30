@@ -32,6 +32,13 @@ serde_json = "1"
 sha2 = "0.10"
 url = "2"
 libc = "0.2"
+# The switch to K5 (k5_bridge): secrets held in one locked buffer are wiped
+# on drop. Already in Cargo.lock (k2-daemon, k2-vault).
+zeroize = "1"
+
+# k5_bridge's cfgs come from the brand (build.rs).
+[build-dependencies]
+k2-brand = { path = "../k2-brand" }
 
 # Windows: the daemon's logon autostart (HKCU Run value; win_autostart).
 # windows-sys 0.61 is already in Cargo.lock.
@@ -42,6 +49,14 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 security-framework = "3"
 security-framework-sys = "2.17"
 core-foundation = "0.10"
+# k5_bridge::mac::person: the app's Touch ID / password check (Restore and
+# the state-5 cleanup). The same crates and features k2-daemon's vault uses.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAError"] }
+block2 = "0.6"
 
 [dev-dependencies]
 uuid = { version = "1", features = ["v4"] }
+# k5_bridge's frame tests: no secret in the header in any spelling.
+base64 = "0.22"

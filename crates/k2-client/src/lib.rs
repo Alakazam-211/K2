@@ -96,3 +96,8 @@ pub mod win_cli;
 pub mod workspace_dir;
 /// "This computer runs K5 now": the bridge's reader of K5's takeover marker.
 pub mod takeover_marker;
+/// The handover from K2 to K5 (the last K2, 0.46.20): the K2 side in a
+/// brand-k2 build, the shared wire types in brand k2 and k5, nothing in a
+/// partner build.
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
+pub mod k5_bridge;

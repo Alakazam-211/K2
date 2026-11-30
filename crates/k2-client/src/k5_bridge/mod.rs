@@ -1,0 +1,77 @@
+//! The handover from K2 to K5 (`handover v1`).
+//!
+//! K2 0.46.20 is the last K2, so its side is small and fixed:
+//! - the person confirms at this computer before anything is read (arm);
+//! - K2's daemon serves what the app holds, once, to a K5 helper whose code
+//!   signature it checked, over a socket in the home (serve);
+//! - while a switch is pending, K2's daemon, app and command line start
+//!   nothing ([`pending`]);
+//! - two headless modes remove K2's old copies after K5 has committed
+//!   ([`retire`]);
+//! - when a switch was left half done, K2 offers a way back only when the
+//!   facts say nothing of K5's holds a key ([`restore`]).
+//!
+//! Everything that can grow lives in K5. This module holds the K2 side and
+//! the wire types both sides share. Platform calls (the keychain, code
+//! signatures, the person check) sit behind traits so the rules run in
+//! tests on any system; the macOS versions are in [`mac`].
+//!
+//! Built only for brand `k2` (the serve side) and brand `k5` (the shared
+//! types and the lock hand-off); a partner build has none of it
+//! (`k2_brand::bridge`).
+
+pub mod frame;
+pub mod keychain;
+pub mod peer;
+pub mod real_home;
+pub mod records;
+pub mod secret_buf;
+pub mod version;
+
+#[cfg(k2_bridge_serve)]
+pub mod pending;
+#[cfg(k2_bridge_serve)]
+pub mod restore;
+#[cfg(k2_bridge_serve)]
+pub mod retire;
+#[cfg(all(unix, k2_bridge_serve))]
+pub mod run_dir;
+#[cfg(all(unix, k2_bridge_serve))]
+pub mod serve;
+
+#[cfg(all(unix, any(k2_bridge_receive, test)))]
+pub mod lock_handoff;
+
+#[cfg(target_os = "macos")]
+pub mod mac;
+
+/// The handover protocol's version (the frame header's `v`).
+pub const PROTOCOL_V: u64 = 1;
+
+/// The exit code of K2's daemon, app and command line when they start
+/// nothing (the same 77 as the marker's: "stopped for good, do not
+/// restart").
+pub const EXIT_STOPPED_FOR_K5: i32 = crate::takeover_marker::EXIT_K5_OWNS_HOME;
+
+/// The socket K2's daemon listens on while armed, under the real home's
+/// K2 folder: `<home>/.k2/run/k5-handover.sock`.
+pub const RUN_DIR: &str = "run";
+pub const SOCKET_NAME: &str = "k5-handover.sock";
+/// How long an arm lasts.
+pub const ARM_SECONDS: u64 = 15 * 60;
+
+/// K2's serve record, in the K2 home's `app-state` (it moves with the home).
+pub const SERVE_RECORD: &str = "k5-handover-served.json";
+/// K5's import record, in the K5 home's `app-state` (K5 writes it).
+pub const IMPORT_RECORD: &str = "k2-handover.json";
+/// The folder both records live in.
+pub const APP_STATE_DIR: &str = "app-state";
+
+/// The verb K2's app sends with its own items.
+pub const VERB_APP_SET: &str = "app-set";
+/// The verb K5's handover helper sends to receive the bundle.
+pub const VERB_RECEIVE: &str = "receive";
+
+/// The audit line for a refused peer or a failed person check, followed
+/// by `:<reason>`.
+pub const AUDIT_REFUSED: &str = "k5-handover-refused";

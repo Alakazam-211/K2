@@ -454,6 +454,8 @@ seccompiler = { version = "0.4", optional = true }
 [build-dependencies]
 # k2-ptyd P84: build.rs hashes the embedded k2-ptyd binary.
 sha2 = "0.10"
+# The switch to K5: cfg(k2_bridge_serve) from the brand.
+k2-brand = { path = "../k2-brand" }
 
 [dev-dependencies]
 # Enable k2-core's `test-util` feature for integration tests that

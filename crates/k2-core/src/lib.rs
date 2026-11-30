@@ -273,6 +273,9 @@ pub mod stream;
 pub mod resource_samples;
 pub use k2_client::migration_home;
 pub use k2_client::takeover_marker;
+/// The handover from K2 to K5 (brand k2 and k5 builds only).
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
+pub use k2_client::k5_bridge;
 pub use k2_client::paths;
 pub use k2_client::hosts;
 pub mod control_hosts;

@@ -36,7 +36,6 @@ use crate::recovery::{RecoverySeed, CHECK_WORDS};
 use crate::redact::{Redactor, SURFACE_MIN_LEN};
 use crate::secret::{Key32, SecretBytes};
 use crate::store::*;
-
 mod agent_store;
 mod audit_snapshot;
 mod handoff_store;
@@ -44,6 +43,7 @@ mod deliveries;
 mod oauth_store;
 mod person_given;
 mod placement_store;
+pub(crate) mod probe;
 
 pub use agent_store::{AgentIdentity, AgentPolicy, AgentPolicyPatch, AgentSocket, DowngradeBlockers};
 pub use audit_snapshot::{AuditBreak, AuditChainCheck, CheckStep, FullAuditCheck, FullAuditOutcome, PassLimits, PASS_LIMITS, WAL_CHECKPOINT_BYTES, WAL_WARN_BYTES};

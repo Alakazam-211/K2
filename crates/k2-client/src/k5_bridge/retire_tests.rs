@@ -1,0 +1,309 @@
+//! T14, T36, T43, T43b (the rules): each retire mode deletes only when
+//! every check holds, and nothing a same-user program can fake is enough.
+
+use super::*;
+use crate::k5_bridge::keychain::MemKeychain;
+use crate::k5_bridge::pending::PENDING_FILE;
+use crate::k5_bridge::{APP_STATE_DIR, IMPORT_RECORD};
+
+const K5_DAEMON: &str = "/Applications/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k5-daemon";
+const VAULT_ID: &str = "2f6a3c1e-0000-4000-8000-000000000001";
+const SECRET: [u8; 32] = [42u8; 32];
+
+/// Satisfies the K5 daemon requirement only at [`K5_DAEMON`].
+struct Code;
+impl CodeCheck for Code {
+    fn satisfies(&self, path: &Path, requirement: &str) -> Result<bool, String> {
+        assert_eq!(requirement, developer_id_requirement(K5_DAEMON_ID));
+        Ok(path == Path::new(K5_DAEMON))
+    }
+}
+
+/// A vault header to hand back.
+struct Probe(VaultHeader);
+impl VaultProbe for Probe {
+    fn header(&self, vault_dir: &Path, keys: &[&[u8]]) -> Result<VaultHeader, String> {
+        assert!(vault_dir.ends_with("vault"));
+        assert!(!keys.is_empty(), "K2's keys are passed for the check");
+        Ok(self.0.clone())
+    }
+}
+
+fn rewrapped() -> Probe {
+    Probe(VaultHeader { vault_id: VAULT_ID.into(), gen: 6, a_k2_key_opens_it: false })
+}
+
+fn tmp() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("k5-retire-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A home after a committed switch: ~/.k2 a link to ~/.k5, K5's marker,
+/// K5's import record `stored`.
+fn switched_home() -> PathBuf {
+    let home = tmp();
+    let k5 = home.join(".k5");
+    std::fs::create_dir_all(k5.join("vault")).unwrap();
+    std::fs::create_dir_all(k5.join(APP_STATE_DIR)).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&k5, home.join(".k2")).unwrap();
+    std::fs::write(
+        k5.join("takeover.json"),
+        format!(r#"{{"marker":"k5-home-takeover","v":1,"owner":{{"binary":"{K5_DAEMON}","kind":"macos-app","id":"dev.k5.app"}},"byVersion":"0.47.0"}}"#),
+    )
+    .unwrap();
+    std::fs::write(k5.join(APP_STATE_DIR).join(IMPORT_RECORD), br#"{"v":1,"result":"stored"}"#).unwrap();
+    home
+}
+
+fn k2_keychain() -> MemKeychain {
+    let kc = MemKeychain::new();
+    let v = vault_service();
+    kc.put_own(v, "kek", &[1u8; 32]);
+    kc.put_own(v, "anchor", format!(r#"{{"vaultId":"{VAULT_ID}","gen":5}}"#).as_bytes());
+    kc.put_own(v, VAULT_HASH_ACCOUNT, &digest(&SECRET));
+    kc.put_own(APP_HASH_SERVICE, APP_HASH_ACCOUNT, &digest(&SECRET));
+    kc.put_own("dev.k2.connect.host-token", "host-a", b"t1");
+    kc.put_own("dev.k2.connect.host-token", "host-b", b"t2");
+    kc.put_own("dev.k2.connect.host-password", "host-a", b"p1");
+    kc.put_own("dev.k2.voice.device", "dev-1", b"v1");
+    kc.put_own("dev.k2.connect.account", "session", b"s");
+    kc.put_own("dev.k2.node", "keep-me", b"n");
+    kc
+}
+
+fn ctx<'a>(kc: &'a MemKeychain, home: &Path) -> Ctx<'a> {
+    Ctx { keychain: kc, code: &Code, real_home: Some(home.to_path_buf()) }
+}
+
+#[cfg(unix)]
+#[test]
+fn t14_the_vault_mode_deletes_k2s_vault_items_when_everything_holds() {
+    let home = switched_home();
+    let kc = k2_keychain();
+    let out = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::Secret(Some(&SECRET)));
+    assert_eq!(out.result, "ok", "{out:?}");
+    assert_eq!(out.deleted, vec!["dev.k2.vault/kek", "dev.k2.vault/anchor", "dev.k2.vault/k5-retire"]);
+    assert_eq!(out.not_found, vec!["dev.k2.vault/kek.next"]);
+    assert!(!kc.has(vault_service(), "kek"));
+    assert!(kc.has("dev.k2.connect.host-token", "host-a"), "the vault mode touches only the vault's items");
+    let line = out.json_line();
+    assert!(!line.contains("\\u0001") && !line.contains("42,42"), "names only: {line}");
+}
+
+#[cfg(unix)]
+#[test]
+fn t36_the_app_mode_deletes_the_app_set_when_everything_holds() {
+    let home = switched_home();
+    let kc = k2_keychain();
+    let out = run_app(&ctx(&kc, &home), &Proof::Secret(Some(&SECRET)));
+    assert_eq!(out.result, "ok", "{out:?}");
+    for (s, a) in [
+        ("dev.k2.connect.host-token", "host-a"),
+        ("dev.k2.connect.host-token", "host-b"),
+        ("dev.k2.connect.host-password", "host-a"),
+        ("dev.k2.voice.device", "dev-1"),
+        ("dev.k2.connect.account", "session"),
+        (APP_HASH_SERVICE, APP_HASH_ACCOUNT),
+    ] {
+        assert!(!kc.has(s, a), "{s}/{a}");
+    }
+    assert_eq!(out.deleted.last().map(String::as_str), Some("dev.k2.app-retire/k5-retire"), "the hash goes last");
+    assert!(kc.has("dev.k2.node", "keep-me"), "exact names only");
+    assert!(kc.has(vault_service(), "kek"), "the app mode leaves the daemon's items");
+}
+
+/// T43: nothing a same-user program can fake deletes anything.
+#[cfg(unix)]
+#[test]
+fn t43_every_faked_precondition_deletes_nothing() {
+    type Setup = Box<dyn Fn(&Path, &MemKeychain)>;
+    let wrong = [7u8; 32];
+    type Case = (&'static str, Option<[u8; 32]>, Setup, Probe, &'static str);
+    let cases: Vec<Case> = vec![
+        ("no secret", None, Box::new(|_, _| {}), rewrapped(), "no-secret"),
+        ("wrong secret", Some(wrong), Box::new(|_, _| {}), rewrapped(), "wrong-secret"),
+        (
+            "hash item made by another program",
+            Some(SECRET),
+            Box::new(|_, kc| kc.put_foreign(vault_service(), VAULT_HASH_ACCOUNT, &digest(&SECRET))),
+            rewrapped(),
+            "retire-hash-not-ours",
+        ),
+        (
+            "no hash item",
+            Some(SECRET),
+            Box::new(|_, kc| {
+                kc.delete(vault_service(), VAULT_HASH_ACCOUNT).unwrap();
+            }),
+            rewrapped(),
+            "retire-hash-not-ours",
+        ),
+        (
+            "forged marker (owner isn't K5's daemon)",
+            Some(SECRET),
+            Box::new(|h, _| {
+                std::fs::write(
+                    h.join(".k5/takeover.json"),
+                    r#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/tmp/agent/k5-daemon"},"byVersion":"0.47.0"}"#,
+                )
+                .unwrap()
+            }),
+            rewrapped(),
+            "marker-owner-not-k5",
+        ),
+        ("no marker", Some(SECRET), Box::new(|h, _| std::fs::remove_file(h.join(".k5/takeover.json")).unwrap()), rewrapped(), "no-marker"),
+        (
+            "garbage vault (K2's key 'fails' it, but it's not this vault)",
+            Some(SECRET),
+            Box::new(|_, _| {}),
+            Probe(VaultHeader { vault_id: "garbage".into(), gen: 99, a_k2_key_opens_it: false }),
+            "vault-check",
+        ),
+        (
+            "a vault swapped for another",
+            Some(SECRET),
+            Box::new(|_, _| {}),
+            Probe(VaultHeader { vault_id: "11111111-0000-4000-8000-000000000009".into(), gen: 6, a_k2_key_opens_it: false }),
+            "vault-check",
+        ),
+        (
+            "generation not above the anchor's",
+            Some(SECRET),
+            Box::new(|_, _| {}),
+            Probe(VaultHeader { vault_id: VAULT_ID.into(), gen: 5, a_k2_key_opens_it: false }),
+            "vault-check",
+        ),
+        (
+            "K2's key still opens it (no re-wrap)",
+            Some(SECRET),
+            Box::new(|_, _| {}),
+            Probe(VaultHeader { vault_id: VAULT_ID.into(), gen: 6, a_k2_key_opens_it: true }),
+            "vault-check",
+        ),
+        (
+            "pending",
+            Some(SECRET),
+            Box::new(|h, _| std::fs::write(h.join(".k5").join(PENDING_FILE), b"{}").unwrap()),
+            rewrapped(),
+            "pending",
+        ),
+        (
+            "~/.k2 a real folder (not moved)",
+            Some(SECRET),
+            Box::new(|h, _| {
+                std::fs::remove_file(h.join(".k2")).unwrap();
+                std::fs::create_dir(h.join(".k2")).unwrap();
+            }),
+            rewrapped(),
+            "home-not-moved",
+        ),
+    ];
+    for (name, secret, setup, probe, want) in cases {
+        let home = switched_home();
+        let kc = k2_keychain();
+        setup(&home, &kc);
+        let before = kc.len();
+        let out = run_vault(&ctx(&kc, &home), &probe, &Proof::Secret(secret.as_ref()));
+        assert_eq!(out.result, "refused", "{name}: {out:?}");
+        assert_eq!(out.reason.as_deref(), Some(want), "{name}");
+        assert_eq!(kc.len(), before, "{name}: nothing deleted");
+        assert!(out.deleted.is_empty());
+    }
+}
+
+/// T43: a fake home named by the environment is never looked at; with no
+/// user record there is no home at all.
+#[cfg(unix)]
+#[test]
+fn t43_an_env_home_is_never_used() {
+    let fake = switched_home();
+    let real = tmp(); // the real home: never switched
+    std::fs::create_dir_all(real.join(".k2")).unwrap();
+    let kc = k2_keychain();
+    // The fake home is ready in every way; the run looks only at the real one.
+    let c = Ctx { keychain: &kc, code: &Code, real_home: Some(real.clone()) };
+    std::env::set_var("K2_TEST_UNUSED_HOME", &fake);
+    let out = run_vault(&c, &rewrapped(), &Proof::Secret(Some(&SECRET)));
+    assert_eq!(out.reason.as_deref(), Some("home-not-moved"), "{out:?}");
+    let c = Ctx { keychain: &kc, code: &Code, real_home: None };
+    assert_eq!(run_vault(&c, &rewrapped(), &Proof::Secret(Some(&SECRET))).reason.as_deref(), Some("no-home"));
+    assert_eq!(run_app(&c, &Proof::Secret(Some(&SECRET))).reason.as_deref(), Some("no-home"));
+}
+
+#[cfg(unix)]
+#[test]
+fn t36_t43_the_app_mode_refusals() {
+    // Without the marker, a non-K5 owner, while pending, no import record,
+    // no or wrong secret.
+    type Case = (&'static str, Option<[u8; 32]>, Box<dyn Fn(&Path)>, &'static str);
+    let cases: Vec<Case> = vec![
+        ("no secret", None, Box::new(|_| {}), "no-secret"),
+        ("wrong secret", Some([0u8; 32]), Box::new(|_| {}), "wrong-secret"),
+        ("no marker", Some(SECRET), Box::new(|h| std::fs::remove_file(h.join(".k5/takeover.json")).unwrap()), "no-marker"),
+        (
+            "non-K5 owner",
+            Some(SECRET),
+            Box::new(|h| {
+                std::fs::write(h.join(".k5/takeover.json"), r#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/usr/local/bin/other"}}"#).unwrap()
+            }),
+            "marker-owner-not-k5",
+        ),
+        ("pending", Some(SECRET), Box::new(|h| std::fs::write(h.join(".k5").join(PENDING_FILE), b"x").unwrap()), "pending"),
+        (
+            "import not stored",
+            Some(SECRET),
+            Box::new(|h| std::fs::write(h.join(".k5").join(APP_STATE_DIR).join(IMPORT_RECORD), br#"{"v":1,"result":"rolled-back"}"#).unwrap()),
+            "no-import",
+        ),
+    ];
+    for (name, secret, setup, want) in cases {
+        let home = switched_home();
+        setup(&home);
+        let kc = k2_keychain();
+        let before = kc.len();
+        let out = run_app(&ctx(&kc, &home), &Proof::Secret(secret.as_ref()));
+        assert_eq!(out.reason.as_deref(), Some(want), "{name}: {out:?}");
+        assert_eq!(kc.len(), before, "{name}");
+    }
+}
+
+/// T43b: the state-5 cleanup has no secret; it runs checks 2-5 only once
+/// the person confirmed (the binary asks before it calls these).
+#[cfg(unix)]
+#[test]
+fn t43b_the_state5_cleanup_still_needs_the_other_checks() {
+    let home = switched_home();
+    let kc = k2_keychain();
+    std::fs::write(home.join(".k5").join(PENDING_FILE), b"x").unwrap();
+    let out = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::PersonConfirmed);
+    assert_eq!(out.reason.as_deref(), Some("pending"));
+    std::fs::remove_file(home.join(".k5").join(PENDING_FILE)).unwrap();
+    let out = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::PersonConfirmed);
+    assert_eq!(out.result, "ok", "{out:?}");
+}
+
+/// T43: the secret comes on stdin only, exactly 32 bytes; anything in argv
+/// refuses.
+#[test]
+fn t43_stdin_only() {
+    assert!(read_secret(&mut &SECRET[..]).is_some());
+    assert!(read_secret(&mut &[0u8; 31][..]).is_none());
+    assert!(read_secret(&mut &[0u8; 33][..]).is_none());
+    assert!(read_secret(&mut &b""[..]).is_none());
+    let hex: String = SECRET.iter().map(|b| format!("{b:02x}")).collect();
+    let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(parse_args(&args(&["k2-daemon", VAULT_MODE_ARG]), VAULT_MODE_ARG), Ok(false));
+    assert_eq!(parse_args(&args(&["k2-daemon", VAULT_MODE_ARG, CONFIRM_HERE_ARG]), VAULT_MODE_ARG), Ok(true));
+    assert!(parse_args(&args(&["k2-daemon", VAULT_MODE_ARG, &hex]), VAULT_MODE_ARG).is_err());
+    assert!(parse_args(&args(&["k2-daemon", VAULT_MODE_ARG, "--secret", &hex]), VAULT_MODE_ARG).is_err());
+    assert!(parse_args(&args(&["k2", APP_MODE_ARG, VAULT_MODE_ARG]), APP_MODE_ARG).is_err());
+}
+
+#[test]
+fn constant_time_compare() {
+    assert!(ct_eq(b"abc", b"abc"));
+    assert!(!ct_eq(b"abc", b"abd"));
+    assert!(!ct_eq(b"abc", b"ab"));
+}

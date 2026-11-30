@@ -213,6 +213,13 @@ fn marker_folder(user_home: Option<&Path>, home_override: Option<&Path>) -> Opti
     }
 }
 
+/// The marker at `path` (for the switch's retire modes, which read it in
+/// the real `~/.k5`): `Ok(None)` no file, `Err(why)` a file that is not a
+/// marker.
+pub fn read_marker_at(path: &Path) -> Result<Option<Marker>, String> {
+    read_marker(path)
+}
+
 /// `Ok(None)`: no file. `Err(why)`: a file that is not a marker.
 fn read_marker(path: &Path) -> Result<Option<Marker>, String> {
     let meta = match std::fs::metadata(path) {

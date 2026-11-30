@@ -324,6 +324,28 @@ function lastEnsureCall(): Record<string, unknown> | null {
   return bodies.length === 0 ? null : bodies[bodies.length - 1]
 }
 
+/** Waits until the pane is attached to a session (the ensure answered).
+ *  A view that shows the Thread draws a held pane while the ensure is in
+ *  flight, so the pane being there is not enough: the header has no
+ *  current chat until the pane lets go. */
+async function waitAttached(): Promise<void> {
+  await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false'))
+}
+
+/** Waits for the first daemon POST to `route` that matches, and returns it. */
+async function waitPost(
+  route: string,
+  match: (body: Record<string, unknown>) => boolean = () => true,
+): Promise<[string, unknown?]> {
+  return waitFor(() => {
+    const call = h.daemonCliPost.mock.calls.find(
+      (c) => c[0] === route && match((c[1] ?? {}) as Record<string, unknown>),
+    )
+    expect(call).toBeTruthy()
+    return call!
+  })
+}
+
 describe('#683 daemon-owned path — mount → ensure-pinned-chat → attach', () => {
   // A workspace visit mounts this pane; seedBoot / Active-list warming
   // must not. Visit still POSTs ensure-pinned-chat
@@ -605,7 +627,9 @@ describe('#683 daemon-owned path — broadcast re-attach / idle', () => {
     h.daemonCliPost.mockClear()
 
     // Daemon observed the child exit → broadcasts SessionRemoved.
-    h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    await act(async () => {
+      h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    })
 
     await waitFor(() => {
       expect(screen.queryByTestId('terminal-pane')).toBeNull()
@@ -619,7 +643,11 @@ describe('#683 daemon-owned path — broadcast re-attach / idle', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
 
-    h.sessionHandlers.current!.onRemoved!({ agent_name: 'some-other-proj', workspace_path: '/ws' })
+    // In act: the event is handled (and anything it renders is drawn)
+    // before the checks below.
+    await act(async () => {
+      h.sessionHandlers.current!.onRemoved!({ agent_name: 'some-other-proj', workspace_path: '/ws' })
+    })
 
     // Still attached — the event wasn't ours.
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
@@ -630,14 +658,18 @@ describe('#683 daemon-owned path — broadcast re-attach / idle', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
 
-    h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    await act(async () => {
+      h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    })
     await waitFor(() => expect(screen.queryByText('Chat session ended')).not.toBeNull())
 
     // Daemon respawned (e.g. k2 msg find-or-spawn) → SessionAdded.
-    h.sessionHandlers.current!.onAdded!({
-      agent_name: 'proj-1',
-      workspace_path: '/ws',
-      session_id: 'sess-2',
+    await act(async () => {
+      h.sessionHandlers.current!.onAdded!({
+        agent_name: 'proj-1',
+        workspace_path: '/ws',
+        session_id: 'sess-2',
+      })
     })
 
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
@@ -949,8 +981,15 @@ describe('Continue in a new chat — pinned session switcher', () => {
   it('pins Continue in a new chat… above the rows, including when the list is empty', async () => {
     listRows()
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     await openSwitcher()
+    // The rows come from the header's chat/list read, which can answer
+    // after the menu is drawn.
+    await waitFor(() => {
+      const rows = screen.getByTestId('pinned-session-list').textContent
+      expect(rows).toContain('Finish the editor')
+      expect(rows).toContain('Notes from Monday')
+    })
 
     const row = continueRow()
     const list = screen.getByTestId('pinned-session-list')
@@ -959,8 +998,6 @@ describe('Continue in a new chat — pinned session switcher', () => {
     expect(list.className).toContain('overflow-y-auto')
     expect(list.className).toContain('border-t')
     expect(row.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(list.textContent).toContain('Finish the editor')
-    expect(list.textContent).toContain('Notes from Monday')
     expect(screen.getByLabelText('Refresh chat session')).not.toBeNull()
     expect(row.parentElement?.contains(screen.getByLabelText('Refresh chat session'))).toBe(false)
 
@@ -972,7 +1009,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
       return undefined
     })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     await openSwitcher()
     const emptyList = screen.getByTestId('pinned-session-list')
     const again = continueRow()
@@ -996,7 +1033,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     listRows()
     h.daemonCliPost.mockResolvedValueOnce(mountEnsure({ claudeSessionId: '', pendingSessionDiscovery: true, resumedExisting: false, args: [] }))
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     await openSwitcher()
     expect(screen.getByLabelText('Switch pinned chat session').textContent).toContain('New chat')
     expect(continueRow().disabled).toBe(true)
@@ -1016,7 +1053,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
       args: ['--dangerously-skip-permissions', '--session-id', PREMINT],
     }))
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     await openSwitcher()
     expect(screen.getByLabelText('Switch pinned chat session').textContent).toContain('New chat')
     expect(continueRow().disabled).toBe(false)
@@ -1029,7 +1066,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
   it('opens the shared dialog without switching, seeding, or adding a tab', async () => {
     listRows()
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     h.daemonCliPost.mockClear()
     h.setChatSession.mockClear()
     h.addTabToGroup.mockClear()
@@ -1056,7 +1093,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
       return mountEnsure()
     })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     h.daemonCliPost.mockClear()
 
     await openSwitcher()
@@ -1094,7 +1131,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
       return mountEnsure()
     })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     h.daemonCliPost.mockClear()
     h.setChatSession.mockClear()
     h.addTabToGroup.mockClear()
@@ -1103,40 +1140,35 @@ describe('Continue in a new chat — pinned session switcher', () => {
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
 
-    await waitFor(() => {
-      expect(h.daemonCliPost.mock.calls.some((call) => call[0] === 'chat/continue-seed')).toBe(true)
-    })
-    const seed = h.daemonCliPost.mock.calls.find((call) => call[0] === 'chat/continue-seed')
-    expect(seed?.[1]).toEqual({
+    const seed = await waitPost('chat/continue-seed')
+    expect(seed[1]).toEqual({
       provider: 'claude',
       sessionId: 'claude-1',
       projectPath: '/ws',
       mode: 'recent',
       targetProvider: 'claude',
     })
-    const ensured = h.daemonCliPost.mock.calls.find((call) => {
-      const body = call[1] as Record<string, unknown> | undefined
-      return call[0] === 'workspace/ensure-pinned-chat' && body?.freshProvider
-    })
-    expect(ensured?.[1]).toEqual({ project: '/ws', freshProvider: 'claude' })
+    // The fresh ensure goes out only after the seed (and the chat list) answer.
+    const ensured = await waitPost('workspace/ensure-pinned-chat', (body) => Boolean(body.freshProvider))
+    expect(ensured[1]).toEqual({ project: '/ws', freshProvider: 'claude' })
     expect(h.addTabToGroup).not.toHaveBeenCalled()
 
-    await waitFor(() => {
-      expect(h.daemonCliPost.mock.calls.some((call) => call[0] === 'terminal/send-message')).toBe(true)
-    })
-    const send = h.daemonCliPost.mock.calls.find((call) => call[0] === 'terminal/send-message')
-    expect(send?.[1]).toEqual({
+    const send = await waitPost('terminal/send-message')
+    expect(send[1]).toEqual({
       session_id: 'pty-new',
       text: 'SEED TEXT from the daemon\n\nPrevious session file: /ws',
     })
-    await waitFor(() => expect(h.setChatSession).toHaveBeenCalledWith('/ws', PREMINT, 'claude'))
+    // The tab is stamped once set-chat-session answers, a step after the call.
+    await waitFor(() => {
+      expect(h.setChatSession).toHaveBeenCalledWith('/ws', PREMINT, 'claude')
+      expect(h.stampAgentSessionId).toHaveBeenCalledWith('agent', '/ws', PREMINT, 'proj-1')
+    })
     expect(h.setChatSession.mock.calls.some((call) => call[1] === 'claude-1')).toBe(false)
-    expect(h.stampAgentSessionId).toHaveBeenCalledWith('agent', '/ws', PREMINT, 'proj-1')
     await waitFor(() => expect(screen.queryByTestId('continue-new-chat')).toBeNull())
 
     await openSwitcher()
-    const selected = screen.getByRole('option', { selected: true })
-    expect(selected.textContent).toContain('Continued')
+    // The header marks the new chat once its list read names it.
+    await waitFor(() => expect(screen.getByRole('option', { selected: true }).textContent).toContain('Continued'))
     const sourceRow = screen.getByRole('option', { name: /Finish the editor/ })
     expect(sourceRow.getAttribute('aria-selected')).toBe('false')
     expect(screen.getByRole('option', { name: /Notes from Monday/ })).toBeTruthy()
@@ -1159,17 +1191,20 @@ describe('Continue in a new chat — pinned session switcher', () => {
       return mountEnsure()
     })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     await openSwitcher()
     fireEvent.click(continueRow())
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByText('Loading session…')
     expect(screen.getByTestId('continue-new-chat')).toBeTruthy()
-    h.sessionHandlers.current!.onAdded!({
-      agent_name: 'proj-1',
-      workspace_path: '/ws',
-      session_id: 'pty-uuid-not-a-chat',
+    // Heard while the fresh ensure is in flight: handled (in act) before it answers.
+    await act(async () => {
+      h.sessionHandlers.current!.onAdded!({
+        agent_name: 'proj-1',
+        workspace_path: '/ws',
+        session_id: 'pty-uuid-not-a-chat',
+      })
     })
     release(undefined)
     const alert = await screen.findByRole('alert')
@@ -1206,7 +1241,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
       return mountEnsure()
     })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     h.setChatSession.mockClear()
     await openSwitcher()
     fireEvent.click(continueRow())
@@ -1232,7 +1267,8 @@ describe('Continue in a new chat — pinned session switcher', () => {
     await waitFor(() => expect(h.setChatSession).toHaveBeenCalledWith('/ws', 'codex-new', 'codex'), { timeout: 3000 })
     expect(h.setChatSession.mock.calls.some((call) => call[1] === 'claude-1')).toBe(false)
     await openSwitcher()
-    expect(screen.getByRole('option', { selected: true }).textContent).toContain('Codex continued')
+    // The header marks the new chat once its list read names it.
+    await waitFor(() => expect(screen.getByRole('option', { selected: true }).textContent).toContain('Codex continued'))
     expect(screen.getByRole('option', { name: /Finish the editor/ }).getAttribute('aria-selected')).toBe('false')
   })
 
@@ -1248,13 +1284,13 @@ describe('Continue in a new chat — pinned session switcher', () => {
       return mountEnsure()
     })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    await waitAttached()
     h.daemonCliPost.mockClear()
     h.resumeChatArgs.mockClear()
     h.setChatSession.mockClear()
     await openSwitcher()
     fireEvent.click(continueRow())
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('cannot continue a pinned chat in place')
     expect(screen.getByTestId('continue-new-chat')).toBeTruthy()
@@ -1455,7 +1491,11 @@ describe('a sleeping agent stays asleep in Thread view', () => {
 
   it('a message goes through the Thread route without an ensure; the daemon wakes it, and the terminal attaches only when shown', async () => {
     await openAsleep('thread')
-    const box = screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea') as HTMLTextAreaElement
+    const box = await waitFor(() => {
+      const el = screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')
+      expect(el).not.toBeNull()
+      return el as HTMLTextAreaElement
+    })
     box.focus()
     fireEvent.change(box, { target: { value: 'morning' } })
     fireEvent.keyDown(box, { key: 'Enter' })
@@ -1466,14 +1506,16 @@ describe('a sleeping agent stays asleep in Thread view', () => {
     await act(async () => {
       h.sessionHandlers.current!.onAdded!({ agent_name: 'proj-1', workspace_path: '/ws', session_id: 'sess-woken' })
     })
+    // Running now: the pane names the session, and the label no longer says asleep.
+    await waitFor(() => {
+      const pane = screen.getByTestId('terminal-pane')
+      expect(pane.getAttribute('data-sessionid')).toBe('sess-woken')
+      expect(pane.textContent).not.toContain(ASLEEP_LABEL)
+    })
+    // Then a quiet moment: nothing ensures it, and, not shown, it stays held.
     await settle()
     expect(ensureBodies()).toHaveLength(0)
-    // Running now, but not shown: still held, no attach.
-    const pane = screen.getByTestId('terminal-pane')
-    expect(pane.getAttribute('data-sessionid')).toBe('sess-woken')
-    expect(pane.getAttribute('data-hold')).toBe('true')
-    // The label no longer says asleep.
-    expect(pane.textContent).not.toContain(ASLEEP_LABEL)
+    expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('true')
     // Shown: it attaches to the running session, still with no ensure and no remount.
     await pickView('Terminal')
     await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false'))
@@ -1599,13 +1641,21 @@ describe('a sleeping agent stays asleep in Thread view', () => {
     await act(async () => {
       h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws', session_id: 'sess-1' })
     })
+    // Asleep: the pane says so and the Thread's box stays.
+    await waitFor(() => {
+      expect(screen.getByTestId('terminal-pane').textContent).toContain(ASLEEP_LABEL)
+      expect(screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')).not.toBeNull()
+    })
+    // Then a quiet moment: nothing restarts it.
     await settle()
-    expect(screen.getByTestId('terminal-pane').textContent).toContain(ASLEEP_LABEL)
-    expect(screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')).not.toBeNull()
     expect(screen.queryByText('Chat session ended')).toBeNull()
     expect(ensureBodies()).toHaveLength(1)
     await pickView('Terminal')
-    await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false'))
+    // Shown: one ensure wakes it and the pane attaches.
+    await waitFor(() => {
+      expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false')
+      expect(ensureBodies()).toHaveLength(2)
+    })
     await settle()
     expect(ensureBodies()).toHaveLength(2)
   })
@@ -1878,8 +1928,13 @@ describe('remote Thread load Fix 1 — the Thread starts beside the ensure', () 
     renderInRoom(handled, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false'))
     const thread = screen.getByTestId('thread-overlay-pane')
-    const box = screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')
-    expect(h.terminalMountCount.value).toBe(1)
+    const box = await waitFor(() => {
+      const el = screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')
+      expect(el).not.toBeNull()
+      return el
+    })
+    // The probe counts a mount in its effect, which can run after the paint.
+    await waitFor(() => expect(h.terminalMountCount.value).toBe(1))
     let release: () => void = () => {}
     const pending = new Promise<void>((resolve) => {
       release = resolve
@@ -1897,12 +1952,16 @@ describe('remote Thread load Fix 1 — the Thread starts beside the ensure', () 
       })
       // The old pane gave way to a fresh held one; the Thread and its box stay.
       await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('true'))
-      expect(h.terminalMountCount.value).toBe(2)
+      // The fresh pane's mount, counted in its effect.
+      await waitFor(() => expect(h.terminalMountCount.value).toBe(2))
       expect(screen.getByTestId('thread-overlay-pane')).toBe(thread)
       expect(screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')).toBe(box)
       await act(async () => release())
-      await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-sessionid')).toBe('sess-2'))
-      expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false')
+      await waitFor(() => {
+        const pane = screen.getByTestId('terminal-pane')
+        expect(pane.getAttribute('data-sessionid')).toBe('sess-2')
+        expect(pane.getAttribute('data-hold')).toBe('false')
+      })
       expect(lastEnsureCall()).toMatchObject({ forceRespawn: true })
       // The held pane attached in place: no second remount, same Thread.
       expect(h.terminalMountCount.value).toBe(2)
@@ -1919,12 +1978,17 @@ describe('remote Thread load Fix 1 — the Thread starts beside the ensure', () 
     renderInRoom(handled, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-hold')).toBe('false'))
     const thread = screen.getByTestId('thread-overlay-pane')
-    const box = screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')
+    const box = await waitFor(() => {
+      const el = screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')
+      expect(el).not.toBeNull()
+      return el
+    })
     await act(async () => {
       h.sessionHandlers.current!.onAdded!({ agent_name: 'proj-1', workspace_path: '/ws', session_id: 'sess-NEW' })
     })
     await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-sessionid')).toBe('sess-NEW'))
-    expect(h.terminalMountCount.value).toBe(2)
+    // The re-attached pane's mount, counted in its effect.
+    await waitFor(() => expect(h.terminalMountCount.value).toBe(2))
     expect(screen.getByTestId('thread-overlay-pane')).toBe(thread)
     expect(screen.getByTestId('agent-session-thread-compose-slot').querySelector('textarea')).toBe(box)
     localStorage.clear()
@@ -2027,7 +2091,9 @@ describe('folder trust: the decision shows where the session would be', () => {
     refuseEnsure = null
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
-    h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    await act(async () => {
+      h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    })
     await screen.findByTestId('folder-trust-hold-choices')
     expectNoFailureView()
   })
@@ -2056,8 +2122,14 @@ describe('folder trust: the decision shows where the session would be', () => {
     await screen.findByTestId('folder-trust-hold-choices')
     current = status({ state: 'trusted', decided_by: 'rosson' })
     refuseEnsure = null
-    window.dispatchEvent(new Event('focus'))
-    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+    // The window comes back. The panel listens for that in an effect that can
+    // run after the choices paint, and the test can't see the listener; a
+    // focus sent before it would be lost and leave only the 5 s re-read. So
+    // the focus is sent again until the session starts.
+    await waitFor(() => {
+      window.dispatchEvent(new Event('focus'))
+      expect(screen.queryByTestId('terminal-pane')).not.toBeNull()
+    })
     expect(routes()).not.toContain('folder-trust/decide')
   })
 
@@ -2117,7 +2189,9 @@ describe('folder trust: the decision shows where the session would be', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
     h.daemonCliPost.mockClear()
-    h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    await act(async () => {
+      h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws' })
+    })
     // Slow under full-suite load; ~3.5 s alone.
     await screen.findByText('Chat session ended', undefined, { timeout: 10000 })
     expect(screen.queryByTestId('folder-trust-hold')).toBeNull()

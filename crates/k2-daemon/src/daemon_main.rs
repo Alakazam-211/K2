@@ -441,14 +441,14 @@ async fn async_main() {
     // whichever process boots first performs the move and the other
     // finds the migrated layout (+ compat symlink for old tooling).
     //
-    // K5's home move (debut rows I3/I4), dark: only a k5-brand build does
-    // anything here; every other brand returns at once. Before the K2SO
+    // K5's home move (debut rows I3/I4): compiled only into a build that
+    // receives the switch (brand k5); no other brand has the call. Before the K2SO
     // move, the DB, the port claim and the singleton lock: under the old
     // home's daemon.lock it renames ~/.k2 to ~/.k5, leaves the link,
     // rewrites stored paths (docs.redb through the docs code), then lets
     // the lock go. A refusal (a daemon running, both homes real, no room)
     // changes nothing and boots on the home as it is.
-    #[cfg(not(k2_bridge_serve))]
+    #[cfg(k2_bridge_receive)]
     match k2_core::home_rewrite::at_boot(
         &k2_core::home_move::BrandHomeNames,
         &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
@@ -1869,8 +1869,8 @@ async fn async_main() {
     // K5's home move (dark, the k5 brand only): the "runs K5 now" marker
     // comes LAST, once this daemon answers ready and no update is pending.
     // The marker is lane L3's (`takeover_marker::write_marker`); NoMarker
-    // until it lands. Every other brand returns at once.
-    #[cfg(not(k2_bridge_serve))]
+    // until it lands. Compiled only into a build that receives the switch.
+    #[cfg(k2_bridge_receive)]
     match k2_core::home_move::finish_after_ready(&k2_core::home_move::BrandHomeNames, &k2_core::home_move::NoMarker) {
         Ok(true) => log_debug!("[daemon] K5 home move finished: marker written"),
         Ok(false) => {}

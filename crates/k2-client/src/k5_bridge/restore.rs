@@ -132,7 +132,11 @@ pub fn hold_lock(lock: &Path) -> Result<std::fs::File, String> {
     let mut opts = std::fs::OpenOptions::new();
     opts.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Never through a link at the lock's name (the Steward's v2.4 nit).
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
     let f = opts.open(lock).map_err(|e| format!("can't open {} ({e})", lock.display()))?;
     #[cfg(unix)]
     {
@@ -218,6 +222,106 @@ pub fn remove_pending_flags(real_home: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// What a Restore call did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// K2 is restored: the flag is gone and the lock released (the caller
+    /// installs K2's daemon afresh).
+    Done,
+    /// "K5 stopped mid-switch": the person confirmed; Restore holds
+    /// daemon.lock and waits for the second confirm.
+    SecondConfirm,
+}
+
+/// A Restore that waits for the second confirm: daemon.lock, held, until
+/// the next call takes it, [`Waiter::cancel`], or the timeout drops it
+/// (the Steward's v2.4 SHOULD: not only on the next call or quit).
+pub struct Waiter {
+    slot: std::sync::Mutex<Option<(u64, std::fs::File)>>,
+    next: std::sync::atomic::AtomicU64,
+}
+
+impl Default for Waiter {
+    fn default() -> Self {
+        Waiter::new()
+    }
+}
+
+impl Waiter {
+    pub const fn new() -> Waiter {
+        Waiter { slot: std::sync::Mutex::new(None), next: std::sync::atomic::AtomicU64::new(1) }
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<(u64, std::fs::File)>> {
+        self.slot.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Hold `lock` for at most `timeout`.
+    fn park(&'static self, lock: std::fs::File, timeout: std::time::Duration) {
+        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        *self.slot() = Some((id, lock));
+        std::thread::spawn(move || {
+            std::thread::sleep(timeout);
+            let mut s = self.slot();
+            if s.as_ref().is_some_and(|(held, _)| *held == id) {
+                *s = None;
+            }
+        });
+    }
+
+    fn take(&self) -> Option<std::fs::File> {
+        self.slot().take().map(|(_, f)| f)
+    }
+
+    /// Drop a waiting Restore (the person said no).
+    pub fn cancel(&self) {
+        self.slot().take();
+    }
+
+    /// Whether a Restore waits.
+    pub fn waiting(&self) -> bool {
+        self.slot().is_some()
+    }
+}
+
+/// Restore's steps (PRD 12.3.4, 12.3.6), for the app on every system:
+/// the facts; the person (`confirm`); daemon.lock taken; every fact again
+/// under the lock; "K5 stopped mid-switch" parks the lock in `waiter` for
+/// the second confirm (at most `timeout`); the pending flags removed; the
+/// lock released. `second_confirm` answers a parked Restore: without one
+/// waiting (none, cancelled, or timed out) it changes nothing.
+pub fn restore_now(
+    real_home: &Path,
+    keychain: &dyn Keychain,
+    confirm: &dyn Fn() -> Result<(), String>,
+    second_confirm: bool,
+    waiter: &'static Waiter,
+    timeout: std::time::Duration,
+) -> Result<Step, String> {
+    let allowed = |f: &Facts| matches!(offer(f, true), Offer::Interrupted { restore: true, .. });
+    let held = if second_confirm {
+        waiter.take().ok_or("Restore wasn't confirmed in time, so nothing was changed. Try again.")?
+    } else {
+        waiter.cancel();
+        if !allowed(&facts(real_home, keychain)) {
+            return Err("K2 can't be restored now: something of K5's is in place. Open K5 to finish or undo the switch.".into());
+        }
+        confirm()?;
+        hold_lock(&crate::paths::k2_home_in(real_home).join("daemon.lock"))?
+    };
+    let f = facts_holding_lock(real_home, keychain, &held);
+    if !allowed(&f) {
+        return Err("K2 can't be restored now: something of K5's is in place.".into());
+    }
+    if !second_confirm && matches!(offer(&f, true), Offer::Interrupted { mid_switch: true, .. }) {
+        waiter.park(held, timeout);
+        return Ok(Step::SecondConfirm);
+    }
+    remove_pending_flags(real_home).map_err(|e| format!("couldn't remove the switch's flag ({e})"))?;
+    drop(held);
+    Ok(Step::Done)
 }
 
 #[cfg(test)]

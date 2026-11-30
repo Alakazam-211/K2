@@ -231,3 +231,128 @@ fn v24_the_lock_refuses_whatever_the_file_says() {
         drop(held);
     }
 }
+
+// The app's Restore steps (`restore_now`, the Steward's v2.4 review: they
+// had no Rust test).
+
+#[cfg(unix)]
+fn waiter() -> &'static Waiter {
+    Box::leak(Box::new(Waiter::new()))
+}
+
+#[cfg(unix)]
+const LONG: std::time::Duration = std::time::Duration::from_secs(120);
+
+#[cfg(unix)]
+fn flag_up(home: &Path) -> bool {
+    crate::k5_bridge::pending::pending_in(home).is_pending()
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_now_removes_the_flag_after_the_person() {
+    let home = stranded_home();
+    let asked = std::cell::Cell::new(0);
+    let yes = || {
+        asked.set(asked.get() + 1);
+        Ok(())
+    };
+    assert_eq!(restore_now(&home, &MemKeychain::new(), &yes, false, waiter(), LONG), Ok(Step::Done));
+    assert_eq!(asked.get(), 1);
+    assert!(!flag_up(&home));
+    assert_eq!(lock_held(&home.join(".k2").join("daemon.lock")), Ok(false), "released");
+    // Not confirmed: nothing changes.
+    let home = stranded_home();
+    let no = || Err::<(), String>("Not confirmed".into());
+    assert!(restore_now(&home, &MemKeychain::new(), &no, false, waiter(), LONG).is_err());
+    assert!(flag_up(&home));
+}
+
+/// The lock is taken after the person's step and every fact is checked
+/// again under it: K5 taking the lock, or a K5 item appearing, while the
+/// person is asked refuses.
+#[cfg(unix)]
+#[test]
+fn restore_now_takes_the_lock_and_checks_again_after_the_person() {
+    let home = stranded_home();
+    let lock = home.join(".k2").join("daemon.lock");
+    let k5_took = std::cell::RefCell::new(None);
+    let k5_takes_the_lock = || {
+        *k5_took.borrow_mut() = Some(hold_lock(&lock).unwrap());
+        Ok::<(), String>(())
+    };
+    assert!(restore_now(&home, &MemKeychain::new(), &k5_takes_the_lock, false, waiter(), LONG).is_err());
+    assert!(flag_up(&home));
+    drop(k5_took.take());
+    let kc = MemKeychain::new();
+    let k5_item_appears = || {
+        kc.put_foreign(K5_VAULT_SERVICE, "kek", b"x");
+        Ok::<(), String>(())
+    };
+    assert!(restore_now(&home, &kc, &k5_item_appears, false, waiter(), LONG).is_err());
+    assert!(flag_up(&home));
+    assert_eq!(lock_held(&lock), Ok(false));
+}
+
+/// Mid-switch: the person, then Restore holds the lock and waits; the
+/// second confirm finishes it.
+#[cfg(unix)]
+#[test]
+fn restore_now_mid_switch_holds_the_lock_for_the_second_confirm() {
+    let home = stranded_home();
+    write_serve_record(&home);
+    write_handoff(&home, "serving");
+    let w = waiter();
+    let yes = || Ok::<(), String>(());
+    assert_eq!(restore_now(&home, &MemKeychain::new(), &yes, false, w, LONG), Ok(Step::SecondConfirm));
+    let lock = home.join(".k2").join("daemon.lock");
+    assert_eq!(lock_held(&lock), Ok(true), "the lock is held while it waits");
+    assert!(flag_up(&home));
+    let never = || Err::<(), String>("the second confirm asks nobody".into());
+    assert_eq!(restore_now(&home, &MemKeychain::new(), &never, true, w, LONG), Ok(Step::Done));
+    assert!(!flag_up(&home));
+    assert_eq!(lock_held(&lock), Ok(false));
+}
+
+/// A second confirm with no Restore waiting (never asked, cancelled, or
+/// timed out) changes nothing.
+#[cfg(unix)]
+#[test]
+fn a_second_confirm_without_a_waiting_restore_changes_nothing() {
+    let home = stranded_home();
+    let yes = || Ok::<(), String>(());
+    assert!(restore_now(&home, &MemKeychain::new(), &yes, true, waiter(), LONG).is_err());
+    assert!(flag_up(&home));
+    // Cancelled.
+    write_serve_record(&home);
+    write_handoff(&home, "serving");
+    let w = waiter();
+    assert_eq!(restore_now(&home, &MemKeychain::new(), &yes, false, w, LONG), Ok(Step::SecondConfirm));
+    w.cancel();
+    assert_eq!(lock_held(&home.join(".k2").join("daemon.lock")), Ok(false));
+    assert!(restore_now(&home, &MemKeychain::new(), &yes, true, w, LONG).is_err());
+    assert!(flag_up(&home));
+}
+
+/// The waiting lock drops on its own after the timeout; a late second
+/// confirm changes nothing.
+#[cfg(unix)]
+#[test]
+fn the_waiting_lock_drops_after_the_timeout() {
+    let home = stranded_home();
+    write_serve_record(&home);
+    write_handoff(&home, "serving");
+    let w = waiter();
+    let yes = || Ok::<(), String>(());
+    let short = std::time::Duration::from_millis(100);
+    assert_eq!(restore_now(&home, &MemKeychain::new(), &yes, false, w, short), Ok(Step::SecondConfirm));
+    let lock = home.join(".k2").join("daemon.lock");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while lock_held(&lock) == Ok(true) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(lock_held(&lock), Ok(false), "dropped by the timer, with no call");
+    assert!(!w.waiting());
+    assert!(restore_now(&home, &MemKeychain::new(), &yes, true, w, short).is_err());
+    assert!(flag_up(&home));
+}

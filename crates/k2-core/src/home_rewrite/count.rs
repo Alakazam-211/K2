@@ -4,9 +4,11 @@
 //! (`<name>` back to `<back_to>`) and never applied: each planned change is
 //! a row that still names the moved home.
 //!
-//! The thread store and `docs.redb` change only at a workspace move (row
-//! I5), which K2 0.46.20 never runs; the home move alone leaves both as
-//! they were, so they aren't counted.
+//! **Accepted deviation (the Steward's v2.4 review; PRD 12.3.5):** this
+//! counts 14 of the rewrite's 17 store items. The thread store and
+//! `docs.redb` change only at a workspace move (row I5), which K2 0.46.20
+//! never runs; the home move alone leaves both as they were, so they aren't
+//! counted.
 
 use std::path::Path;
 

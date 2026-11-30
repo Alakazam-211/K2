@@ -140,13 +140,28 @@ pub fn layout(real_home: &Path) -> Result<Layout, String> {
 }
 
 /// Whether a valid commit marker is in `~/.k5` (its owner K5's daemon).
+/// Fail closed (the Steward's v2.4 review): only "no file there" is "not
+/// committed"; a marker that can't be read, or whose owner can't be
+/// checked, refuses.
 fn committed(real_home: &Path, code: &dyn CodeCheck) -> Result<bool, String> {
     let path = crate::paths::k5_home_in(real_home).join(crate::takeover_marker::MARKER_FILE);
     match crate::takeover_marker::read_marker_at(&path) {
         Ok(None) => Ok(false),
-        // A file there that isn't a marker commits nothing.
-        Err(_) => Ok(false),
+        Err(e) => Err(format!("{} can't be read ({e})", path.display())),
         Ok(Some(m)) => code.satisfies(Path::new(&m.owner_binary), &developer_id_requirement(K5_DAEMON_ID)),
+    }
+}
+
+/// Whether K5's own home-move journal (`~/.k5/run/k5-move/move.json`)
+/// says the move finished. On Linux a K5 a person installed in their home
+/// is never K5's daemon by the marker's rule (root's, not writable by
+/// others), so a finished switch shows here instead. No journal is "not
+/// finished"; one that can't be read refuses.
+fn k5_move_finished(real_home: &Path) -> Result<bool, String> {
+    match crate::home_move::read_record(&crate::paths::k5_home_in(real_home)) {
+        Ok(None) => Ok(false),
+        Ok(Some(r)) => Ok(r.phase == crate::home_move::Phase::Done),
+        Err(e) => Err(format!("K5's move journal can't be read ({e})")),
     }
 }
 
@@ -158,6 +173,8 @@ pub struct Facts {
     pub k5_folder: Result<(), String>,
     /// A valid commit marker.
     pub committed: Result<bool, String>,
+    /// K5's move journal says its move finished.
+    pub k5_move_finished: Result<bool, String>,
     /// How many `dev.k5.vault` items exist.
     pub k5_vault_items: Result<usize, String>,
     /// K5's handoff file says `committed`.
@@ -171,6 +188,7 @@ pub fn facts(real_home: &Path, uid: u32, code: &dyn CodeCheck, keychain: &dyn Ke
         layout: layout(real_home),
         k5_folder: super::moved::private_folder(&crate::paths::k5_home_in(real_home), uid),
         committed: committed(real_home, code),
+        k5_move_finished: k5_move_finished(real_home),
         k5_vault_items: keychain.accounts(super::restore::K5_VAULT_SERVICE).map(|a| a.len()).map_err(|e| e.to_string()),
         handoff_committed: matches!(handoff, super::handoff::Handoff::Present { state: super::handoff::State::Committed, .. }),
     }
@@ -191,7 +209,12 @@ pub fn why_not(f: &Facts) -> Vec<String> {
     match &f.committed {
         Ok(false) => {}
         Ok(true) => out.push("K5 committed the switch".into()),
-        Err(e) => out.push(format!("the marker's owner can't be checked ({e})")),
+        Err(e) => out.push(format!("the commit marker can't be checked ({e})")),
+    }
+    match &f.k5_move_finished {
+        Ok(false) => {}
+        Ok(true) => out.push("K5's move journal says the switch finished".into()),
+        Err(e) => out.push(e.clone()),
     }
     match &f.k5_vault_items {
         Ok(0) => {}

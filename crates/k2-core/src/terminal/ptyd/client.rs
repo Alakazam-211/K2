@@ -567,10 +567,11 @@ impl Ptyd {
     pub fn for_home(home: &Path) -> Ptyd {
         Ptyd {
             paths: Paths::from_home(home),
-            // K5's home move never runs in a K2 build (dark): nothing to try.
-            #[cfg(k2_bridge_serve)]
+            // K5's home move runs only in a build that receives the switch
+            // (brand k5); every other brand has nothing to try.
+            #[cfg(not(k2_bridge_receive))]
             previous: Vec::new(),
-            #[cfg(not(k2_bridge_serve))]
+            #[cfg(k2_bridge_receive)]
             previous: crate::home_move::previous_homes(home),
             owner: Mutex::new(None),
             swept: AtomicBool::new(false),

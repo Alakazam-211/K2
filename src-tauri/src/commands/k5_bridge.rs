@@ -352,56 +352,29 @@ fn zeroize_bytes(b: &mut [u8]) {
 }
 
 /// How long a confirmed Restore waits for the second confirm, holding
-/// daemon.lock.
-const SECOND_CONFIRM_SECS: u64 = 120;
+/// daemon.lock; then the lock is dropped on its own.
+const SECOND_CONFIRM: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// A Restore the person confirmed that waits for the second confirm: when,
-/// and daemon.lock, held.
-type Waiting = Option<(std::time::Instant, std::fs::File)>;
-static WAITING: std::sync::Mutex<Waiting> = std::sync::Mutex::new(None);
-
-fn take_waiting() -> Waiting {
-    WAITING.lock().unwrap_or_else(|e| e.into_inner()).take()
-}
+/// A Restore the person confirmed that waits for the second confirm.
+static WAITER: restore::Waiter = restore::Waiter::new();
 
 /// Drop a Restore that waits for the second confirm (the person said no).
 #[tauri::command]
 pub fn k5_bridge_restore_cancel() {
-    take_waiting();
+    WAITER.cancel();
 }
 
+/// Restore's steps are `k5_bridge::restore::restore_now` (tested there);
+/// here only the person check, and K2's daemon installed afterwards.
 fn restore_now(password: Option<&[u8]>, second_confirm: bool) -> Result<&'static str, String> {
     let home = real_user_home().ok_or("this user has no home in the user record")?;
     let kc = keychain();
-    let allowed = |f: &restore::Facts| matches!(restore::offer(f, true), Offer::Interrupted { restore: true, .. });
-    let held = if second_confirm {
-        match take_waiting() {
-            Some((at, held)) if at.elapsed().as_secs() < SECOND_CONFIRM_SECS => held,
-            _ => return Err("Restore wasn't confirmed in time, so nothing was changed. Try again.".into()),
-        }
-    } else {
-        take_waiting();
-        if !allowed(&restore::facts(&home, &kc)) {
-            return Err("K2 can't be restored now: something of K5's is in place. Open K5 to finish or undo the switch.".into());
-        }
-        person_confirm("restore", password)?;
-        // Hold daemon.lock from the last check through the flag removal, so
-        // a takeover can't begin in between (the Steward's V3 round 3,
-        // MUST 1).
-        restore::hold_lock(&k2_client::paths::k2_home_in(&home).join("daemon.lock"))?
-    };
-    let f = restore::facts_holding_lock(&home, &kc, &held);
-    if !allowed(&f) {
-        return Err("K2 can't be restored now: something of K5's is in place.".into());
+    let confirm = || person_confirm("restore", password);
+    match restore::restore_now(&home, &kc, &confirm, second_confirm, &WAITER, SECOND_CONFIRM)? {
+        restore::Step::SecondConfirm => Ok("second-confirm"),
+        // K2's daemon takes the lock itself when it starts.
+        restore::Step::Done => crate::commands::daemon::daemon_install_blocking().map(|_| "done"),
     }
-    if !second_confirm && matches!(restore::offer(&f, true), Offer::Interrupted { mid_switch: true, .. }) {
-        *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), held));
-        return Ok("second-confirm");
-    }
-    restore::remove_pending_flags(&home).map_err(|e| format!("couldn't remove the switch's flag ({e})"))?;
-    // K2's daemon takes the lock itself when it starts.
-    drop(held);
-    crate::commands::daemon::daemon_install_blocking().map(|_| "done")
 }
 
 /// Move back (PRD 12.3.5), from the unconfirmed-move screen: K2's daemon

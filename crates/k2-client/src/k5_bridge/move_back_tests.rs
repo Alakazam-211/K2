@@ -202,6 +202,53 @@ fn refuses_with_a_k5_vault_item_or_a_commit() {
     assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &NoCrash, &asked), Ok(Done::MovedBack));
 }
 
+/// Fail closed (the Steward's v2.4 review): a marker that can't be read
+/// refuses; only "no marker" is "not committed".
+#[test]
+fn an_unreadable_marker_refuses() {
+    let home = moved_home();
+    let at = home.join(".k5").join(crate::takeover_marker::MARKER_FILE);
+    std::fs::write(&at, b"\x00 not a marker").unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    unchanged(&home);
+    // A link where the marker goes.
+    std::fs::remove_file(&at).unwrap();
+    std::os::unix::fs::symlink("/dev/null", &at).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    unchanged(&home);
+    std::fs::remove_file(&at).unwrap();
+    assert_eq!(go(&home), Ok(Done::MovedBack));
+}
+
+/// On Linux a K5 installed in the person's home never passes the marker's
+/// owner rule, so K5 committed and quit shows as an unconfirmed move: K5's
+/// own move journal saying "done" refuses Move back.
+#[test]
+fn k5_committed_and_quit_refuses_by_its_move_journal() {
+    use crate::home_move::{write_record, MoveRecord, Phase};
+    let rec = |phase| MoveRecord {
+        schema: 1,
+        phase,
+        from: PathBuf::from("/h/.k2"),
+        to: PathBuf::from("/h/.k5"),
+        by: "K5 0.47.0".into(),
+        started_ms: 1,
+        updated_ms: 2,
+        fresh: false,
+    };
+    let home = moved_home();
+    write_record(&home.join(".k5"), &rec(Phase::Done)).unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    unchanged(&home);
+    // A journal that can't be read refuses too.
+    std::fs::write(crate::home_move::journal_path(&home.join(".k5")), b"{").unwrap();
+    assert!(matches!(go(&home), Err(Refusal::Facts(_))));
+    unchanged(&home);
+    // Not finished (the marker never came): Move back may run.
+    write_record(&home.join(".k5"), &rec(Phase::Rewritten)).unwrap();
+    assert_eq!(go(&home), Ok(Done::MovedBack));
+}
+
 // (ii): the link file's name is taken exclusively.
 
 #[test]

@@ -142,6 +142,28 @@ mod tests {
         v.iter().map(OsString::from).collect()
     }
 
+    /// K5's home-move hooks (lane L4) are compiled only into a build that
+    /// receives the switch: brand k2 (this build) and every partner brand
+    /// have no call to them (the Steward's v2.4 review, rule 6). The
+    /// release job checks the same on the built programs' symbols.
+    #[test]
+    fn brand_k2_has_no_home_move_boot_call() {
+        let daemon_main = include_str!("../daemon_main.rs");
+        let ptyd = include_str!("../../../k2-core/src/terminal/ptyd/client.rs");
+        let gated = |src: &str, call: &str| {
+            let lines: Vec<&str> = src.lines().collect();
+            let at: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.contains(call)).map(|(i, _)| i).collect();
+            assert!(!at.is_empty(), "{call} not found");
+            for i in at {
+                assert_eq!(lines[i - 1].trim(), "#[cfg(k2_bridge_receive)]", "{call} at line {} isn't compiled out", i + 1);
+            }
+        };
+        gated(daemon_main, "k2_core::home_rewrite::at_boot(");
+        gated(daemon_main, "k2_core::home_move::finish_after_ready(");
+        gated(ptyd, "previous: crate::home_move::previous_homes(home),");
+        assert!(!cfg!(k2_bridge_receive), "brand k2 never receives the switch");
+    }
+
     /// The person-check helper takes only the fixed reason ids, never
     /// words from its caller.
     #[test]

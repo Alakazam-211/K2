@@ -186,6 +186,10 @@ cat > "$PKGROOT/usr/lib/systemd/user/k2-daemon-home.service" <<'HOME'
 [Unit]
 Description=Create ~/.k2 for the K2 daemon logs
 Before=k2-daemon.service
+# Never while ~/.k5 exists: K5's switch, or a Move back stopped part-way,
+# keeps the data there, and an empty ~/.k2 beside it would start K2 on
+# nothing.
+ConditionPathExists=!%h/.k5
 
 [Service]
 Type=oneshot

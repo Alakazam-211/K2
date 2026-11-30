@@ -59,6 +59,14 @@ bite "root: agents empty kills nothing" "$H" \
 bite "root: agents empty answers empty without populated 0" "$H" \
     "Ok(Some(b)) if populated(&b) == Some(false) =>" "Ok(Some(_)) =>" \
     "agents_empty_answers_not_empty_while_the_scope_is_populated" k2-root-helper
+bite "root: a pty number read as its low 8 bits" "$H" \
+    "let minor = (rdev & 0xff) | ((rdev >> 12) & 0xffff_ff00);" "let minor = rdev & 0xff;" \
+    "pty_numbers_past_255_are_read_and_matched_in_full|this_kernel_numbers_ptys_past_255_under_major_136" k2-root-helper
+bite "root: the own pty made from the number's low 8 bits" "$H" \
+    "        own_pty(major, minor)
+    });" "        own_pty(major, minor & 0xff)
+    });" \
+    "pty_numbers_past_255_are_read_and_matched_in_full" k2-root-helper
 bite "root: helper version without namespaces.agentttys" crates/k2-root-helper/src/core.rs \
     "\"compliance\": true, \"agentttys\": true}" "\"compliance\": true}" \
     "version_announces_agentttys_at_protocol_22" k2-root-helper

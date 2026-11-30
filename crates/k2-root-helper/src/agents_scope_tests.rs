@@ -783,6 +783,85 @@ fn a_pty_numbered_past_the_first_major_is_read_from_the_whole_rdev() {
     assert_eq!(crate::agents_scope::dev_numbers(rdev(4095, 255)), (4095, 255));
 }
 
+/// A pty slave is major 136 with its number as the minor, up to 20 bits
+/// (`/dev/pts/300` is 136:300, not 137:44). Root reads the number in full
+/// from `st_rdev` and the program matches it in full: the pty with only the
+/// low 8 bits of the number (`/dev/pts/44` for 300) is refused, as is every
+/// neighbour. The `st_rdev` values are the kernel's own encoding, written
+/// out (not made by this file's `rdev`).
+#[test]
+fn pty_numbers_past_255_are_read_and_matched_in_full() {
+    use k2_root_proto::agent_devices::{program, run, ACC_READ, ACC_WRITE, DEV_CHAR};
+    // (st_rdev as stat gives it, the pty's number), major 136.
+    for (st_rdev, n) in [(34_816u64, 0u32), (35_071, 255), (1_083_392, 256), (1_083_436, 300), (4_229_120, 1024), (4_229_121, 1025), (4_293_953_791, 1_048_575)] {
+        assert_eq!(crate::agents_scope::dev_numbers(st_rdev), (136, n), "st_rdev {st_rdev}");
+        let t = scope_box(true);
+        fd0_is(&t, st_rdev);
+        let o = call_v(&t, &scope_argv("fenced", &[]));
+        ok(&o);
+        assert_eq!(json_of(&o)["ownPty"], serde_json::json!({ "major": 136, "minor": n }), "/dev/pts/{n}");
+        let own = attached(&t)[0].1;
+        assert_eq!(own, Some((136, n)), "/dev/pts/{n}: the program is made for the whole number");
+        let p = program(own);
+        let rw = ACC_READ | ACC_WRITE;
+        assert_eq!(run(&p, DEV_CHAR, rw, 136, n), 1, "/dev/pts/{n} itself opens");
+        let mut refused = vec![n ^ 1, n.wrapping_add(1) & 0xf_ffff, 0, 255, 256, 1024, 1_048_575];
+        if n > 255 {
+            refused.push(n & 0xff);
+            refused.push(n >> 8);
+        }
+        for other in refused.into_iter().filter(|m| *m != n) {
+            assert_eq!(run(&p, DEV_CHAR, rw, 136, other), 0, "own /dev/pts/{n}: /dev/pts/{other} refused");
+        }
+        for maj in 137..=143 {
+            assert_eq!(run(&p, DEV_CHAR, rw, maj, n & 0xff), 0, "own /dev/pts/{n}: {maj}:{} refused", n & 0xff);
+        }
+    }
+}
+
+/// On this kernel, a pty numbered 256 or more is major 136 with its whole
+/// number as the minor (the premise of the test above): ptys are opened and
+/// held until one is numbered 1024 or more, and each one's `/dev/pts` name
+/// is stat'ed. Unprivileged; everything opened is closed on return.
+#[cfg(target_os = "linux")]
+#[test]
+fn this_kernel_numbers_ptys_past_255_under_major_136() {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::unix::fs::MetadataExt;
+    // Room for ~1100 descriptors.
+    // SAFETY: plain rlimit calls on this test process.
+    unsafe {
+        let mut rl: libc::rlimit = std::mem::zeroed();
+        assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut rl), 0);
+        if rl.rlim_cur < 1400 {
+            rl.rlim_cur = rl.rlim_max.min(4096);
+            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &rl), 0);
+        }
+        assert!(rl.rlim_cur >= 1100, "this test needs 1100 descriptors; the hard limit is {}", rl.rlim_max);
+    }
+    let mut held: Vec<OwnedFd> = Vec::new();
+    let mut seen = std::collections::BTreeMap::new();
+    while !seen.keys().any(|n| *n >= 1024) {
+        assert!(held.len() < 1100, "opened {} ptys without reaching number 1024 (kernel.pty.max too low?)", held.len());
+        // SAFETY: open/unlockpt/ioctl on a descriptor owned here.
+        let (fd, n) = unsafe {
+            let m = libc::open(c"/dev/ptmx".as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            assert!(m >= 0, "/dev/ptmx: {}", std::io::Error::last_os_error());
+            let fd = OwnedFd::from_raw_fd(m);
+            let mut n: libc::c_uint = 0;
+            assert!(libc::unlockpt(m) == 0 && libc::ioctl(m, libc::TIOCGPTN, &mut n) == 0, "{}", std::io::Error::last_os_error());
+            (fd, n)
+        };
+        let st = std::fs::metadata(format!("/dev/pts/{n}")).expect("the pty's /dev/pts name");
+        seen.insert(n, crate::agents_scope::dev_numbers(st.rdev()));
+        held.push(fd);
+    }
+    for (n, (major, minor)) in seen.iter().filter(|(n, _)| **n >= 256) {
+        assert_eq!((*major, *minor), (136, *n), "/dev/pts/{n}");
+        assert_eq!(k2_root_proto::agent_devices::own_pty(*major, *minor), Some((136, *n)));
+    }
+}
+
 #[test]
 fn a_fenced_session_without_a_pty_gets_the_program_with_no_own_pty() {
     for fd0 in [None, Some(rdev(1, 3)), Some(rdev(4, 1)), Some(rdev(5, 0))] {

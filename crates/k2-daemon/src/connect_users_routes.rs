@@ -1196,6 +1196,45 @@ pub fn account_page_html() -> String {
     )
 }
 
+/// `/account` on the tunnel of a box whose brand isn't ours and that has
+/// no app (sign-in) edge, in `edge` sign-in mode: a sign-in there needs an
+/// edge attestation it can't get, so instead of a password form that
+/// always fails, the page says to sign in from the app. No script, no
+/// form, nothing from the request.
+pub fn use_the_app_page_html() -> String {
+    format!(
+        r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{PRODUCT_NAME}</title>
+<style>
+  :root {{ color-scheme: dark; }}
+  body {{
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0d1117; color: #e6edf3;
+  }}
+  .card {{
+    width: min(380px, calc(100vw - 32px));
+    background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+    padding: 28px 26px;
+  }}
+  h1 {{ font-size: 17px; font-weight: 600; margin: 0 0 8px; }}
+  p {{ color: #8b949e; font-size: 14px; margin: 0; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Use the {PRODUCT_NAME} app to sign in</h1>
+    <p>This server doesn't take sign-ins on the web. Open the {PRODUCT_NAME} app on your computer or phone and sign in to this server there.</p>
+  </div>
+</body>
+</html>"##
+    )
+}
+
 #[derive(serde::Deserialize)]
 struct ChangePasswordReq {
     #[serde(rename = "currentPassword")]

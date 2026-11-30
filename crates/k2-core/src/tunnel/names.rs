@@ -1019,6 +1019,26 @@ pub fn this_voice_host(label: &str) -> String {
     voice_host_in(mode(), current().as_ref(), label)
 }
 
+/// The gate word for an app (sign-in) edge in a zone.
+pub const FEATURE_APPS_EDGE: &str = "apps_edge";
+
+/// The zone of this box's primary name when the switch is on and the
+/// control plane says an app edge serves that zone (`apps_edge`): people
+/// then sign in at `<label>.app.<zone>`. `None` otherwise (no list, the
+/// switch off or in shadow, or no edge there). Memory only.
+pub fn primary_app_edge_zone(cfg: &TunnelConfig) -> Option<String> {
+    app_edge_zone_in(mode_for(cfg), current().as_ref())
+}
+
+/// [`primary_app_edge_zone`] on a given switch and list.
+pub fn app_edge_zone_in(mode: Mode, names: Option<&Names>) -> Option<String> {
+    if mode != Mode::On {
+        return None;
+    }
+    let p = names?.primary();
+    p.features.iter().any(|f| f == FEATURE_APPS_EDGE).then(|| p.zone.clone())
+}
+
 fn turn_host_in(mode: Mode, names: Option<&Names>, built: String) -> String {
     let listed = names.and_then(|n| n.primary().turn.clone());
     pick(mode, built, listed)
@@ -1264,6 +1284,20 @@ mod tests {
             ]
         );
         assert_eq!(n.primary().fqdn, "alice.partner.example");
+    }
+
+    /// The app edge counts only on the PRIMARY zone, and only with the
+    /// switch on: `full()`'s edge is on its other zone.
+    #[test]
+    fn the_app_edge_zone_is_the_primary_zone_s_own() {
+        let (n, _) = active(parse(&wire(&full())));
+        assert_eq!(app_edge_zone_in(Mode::On, Some(&n)), None, "the edge is on globex.example, not the primary");
+        let mut edged = n.clone();
+        edged.primary_zone = ZONE.to_string();
+        assert_eq!(app_edge_zone_in(Mode::On, Some(&edged)).as_deref(), Some(ZONE));
+        assert_eq!(app_edge_zone_in(Mode::Off, Some(&edged)), None);
+        assert_eq!(app_edge_zone_in(Mode::Shadow, Some(&edged)), None);
+        assert_eq!(app_edge_zone_in(Mode::On, None), None);
     }
 
     #[test]

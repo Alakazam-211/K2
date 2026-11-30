@@ -49,7 +49,7 @@ fn dump() -> String {
         ),
         (
             format!("daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, {LABEL}, box_host)"),
-            k2_daemon::routes::dispatcher::tunnel_root_location_for(brand::IS_OURS, LABEL, &|l| hosts::box_host(l))
+            k2_daemon::routes::dispatcher::tunnel_root_location_for(brand::IS_OURS, LABEL, &|l| hosts::box_host(l), None)
                 .unwrap_or_else(|| panic!("no tunnel root for the label {LABEL}")),
         ),
         ("daemon.domains.acme.ACME_NAMESERVERS".into(), k2_daemon::domains::acme::ACME_NAMESERVERS.join(",")),

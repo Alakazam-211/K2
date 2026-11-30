@@ -115,6 +115,13 @@ pub const CONTACT_EMAIL: &str = k2_brand::links::CONTACT_EMAIL;
 /// ours (partner builds ship our root helper).
 pub const REPO_URL: &str = k2_brand::links::REPO;
 
+/// The brand's terms of service page (`links.terms`); None: the brand
+/// has none (ours). Sign-in forms link it beside [`PRIVACY_URL`].
+pub const TERMS_URL: Option<&str> = k2_brand::links::TERMS;
+
+/// The brand's privacy policy page (`links.privacy`); None: none (ours).
+pub const PRIVACY_URL: Option<&str> = k2_brand::links::PRIVACY;
+
 /// The repo releases come from, `owner/name`.
 pub const RELEASE_REPO: &str = release_repo!();
 

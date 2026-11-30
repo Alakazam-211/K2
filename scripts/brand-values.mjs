@@ -530,8 +530,8 @@ export function readBrand(dir) {
   // out, the renderer shows its own).
   const mark = markField(file, dir, doc)
   const favicons = faviconsField(file, dir, doc)
-  const { dashboard, connect, relay, serverAgentName } = rendererHostFields(file, doc, base, ours)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, dashboard, connect, relay, serverAgentName }
+  const { dashboard, connect, relay, serverAgentName, terms, privacy } = rendererHostFields(file, doc, base, ours)
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, dashboard, connect, relay, serverAgentName, terms, privacy }
 }
 
 /** What a brand that isn't ours calls the server's own agent when its file
@@ -542,7 +542,7 @@ export const NEUTRAL_SERVER_AGENT = 'Server Assistant'
 /** The renderer's other host and name fields, each the file's own or the
  *  default brand's: links.dashboard ("" none), control.connect and
  *  control.relay ([control] is all six or none: crates/k2-brand and the
- *  lint hold that), and agent.server_name (a brand that
+ *  lint hold that), links.terms and links.privacy ("" none), and agent.server_name (a brand that
  *  isn't ours and leaves it out gets NEUTRAL_SERVER_AGENT). */
 function rendererHostFields(file, doc, base, ours) {
   const links = doc.tables.links ?? {}
@@ -558,7 +558,18 @@ function rendererHostFields(file, doc, base, ours) {
   let serverAgentName = own(file, doc, 'agent', 'server_name', checkName)
   if (serverAgentName === null && base) serverAgentName = ours ? base.serverAgentName : NEUTRAL_SERVER_AGENT
   if (serverAgentName === null) fail(file, 'agent.server_name is missing; the default brand file spells every field')
-  return { dashboard, connect, relay, serverAgentName }
+  const optionalLink = (key) => {
+    let v = null
+    if (key in links) {
+      v = links[key]
+      if (typeof v !== 'string') fail(file, `links.${key} must be a string ("" for none)`)
+      if (v) checkHttps(file, `links.${key}`, v)
+    }
+    return inherit(file, v, base, key, `links.${key}`)
+  }
+  const terms = optionalLink('terms')
+  const privacy = optionalLink('privacy')
+  return { dashboard, connect, relay, serverAgentName, terms, privacy }
 }
 
 /** control.account_db_anon_key: the account server's public anon key, or
@@ -769,6 +780,12 @@ export function rendererModule(brand) {
     '/** The terminal engine\'s name in its own messages: Kessel (our crate',
     ' *  family\'s name) in our brands, plain Terminal otherwise. */',
     `export const TERMINAL_ENGINE_NAME: string = ${q(brand.ours ? 'Kessel' : 'Terminal')}`,
+    '',
+    '/** The brand\'s terms of service page (links.terms). "": none. */',
+    `export const TERMS_URL: string = ${q(brand.terms)}`,
+    '',
+    '/** The brand\'s privacy policy page (links.privacy). "": none. */',
+    `export const PRIVACY_URL: string = ${q(brand.privacy)}`,
     '',
   ].join('\n')
 }

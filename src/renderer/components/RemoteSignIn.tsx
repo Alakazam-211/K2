@@ -42,6 +42,7 @@ import GateChrome from './TopBar/GateChrome'
 import { PasswordRotationStep } from './PasswordRotationStep'
 import { useToastStore } from '@/stores/toast'
 import { Checkbox } from '@/components/ui'
+import { SignInTerms } from './SignInTerms'
 
 /** Shown when the host says "remember" but the keychain has no password
  *  (GH #42) — instead of a checked box over a silently empty field. */
@@ -312,6 +313,8 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
             className={`${inputCls} ${usernameLocked ? 'opacity-70' : ''} disabled:opacity-60`}
           />
         </label>
+
+        <SignInTerms />
 
         <label className="flex flex-col gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
           Password

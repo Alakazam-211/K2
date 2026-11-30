@@ -35,11 +35,13 @@ export {
   COMPANY_NAME,
   CONTACT_EMAIL,
   PRODUCT_LOCKUP,
+  PRIVACY_URL,
   PRODUCT_NAME,
   PUBLIC_SITE,
   REPO_URL,
   SERVER_AGENT_NAME,
   SUPPORT_EMAIL,
+  TERMS_URL,
 } from './brand.generated'
 
 /** The product's name as a RegExp source (special characters escaped), for

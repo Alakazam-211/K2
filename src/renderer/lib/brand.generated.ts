@@ -52,3 +52,9 @@ export const REPO_URL: string = 'https://github.com/Alakazam-211/K2'
 /** The terminal engine's name in its own messages: Kessel (our crate
  *  family's name) in our brands, plain Terminal otherwise. */
 export const TERMINAL_ENGINE_NAME: string = 'Kessel'
+
+/** The brand's terms of service page (links.terms). "": none. */
+export const TERMS_URL: string = ''
+
+/** The brand's privacy policy page (links.privacy). "": none. */
+export const PRIVACY_URL: string = ''

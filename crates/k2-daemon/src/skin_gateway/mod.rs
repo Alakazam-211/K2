@@ -41,6 +41,9 @@ pub const GATEWAY_FORBIDDEN_JSON: &str = r#"{"error":"not allowed"}"#;
 pub const CROSS_ORIGIN_REFUSED_JSON: &str =
     r#"{"error":"cross-origin request refused","code":"cross_origin_refused"}"#;
 const LOGIN_HTML: &str = include_str!("login.html");
+
+/// The brand's terms line on the bundled sign-in page.
+mod sign_in_terms;
 const RESET_HTML: &str = include_str!("reset.html");
 /// K2's own set-password page (agent-app-users): the owner's reset links
 /// land here. Served from these bundled bytes only, never from a skin
@@ -1191,7 +1194,7 @@ fn login_static_bytes(root: Option<&AppRoot>) -> Vec<u8> {
             return bytes;
         }
     }
-    LOGIN_HTML.as_bytes().to_vec()
+    sign_in_terms::bundled_login(LOGIN_HTML).into_bytes()
 }
 
 /// GET `/reset`: `<dir>/reset.html` when `--root` has it; else bundled.
@@ -1247,9 +1250,13 @@ async fn serve_static(gw: &Gateway, stream: &mut TcpStream, path: &str, head_onl
         }
         return;
     }
-    let (ct, body) = match path {
+    let login;
+    let (ct, body): (&str, &[u8]) = match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", APP_HTML.as_bytes()),
-        "/login" => ("text/html; charset=utf-8", LOGIN_HTML.as_bytes()),
+        "/login" => {
+            login = login_static_bytes(None);
+            ("text/html; charset=utf-8", &login)
+        }
         "/reset" => ("text/html; charset=utf-8", RESET_HTML.as_bytes()),
         "/assets/app.css" => ("text/css; charset=utf-8", APP_CSS.as_bytes()),
         "/assets/app.js" => ("text/javascript; charset=utf-8", APP_JS.as_bytes()),

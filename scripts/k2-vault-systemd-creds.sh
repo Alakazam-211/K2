@@ -4,10 +4,14 @@
 # Seals the K2 vault's box key as a systemd encrypted credential, so it is
 # no longer a file in the daemon user's home folder. PID 1 decrypts it at
 # daemon start (root-only host key, plus the TPM2 when the machine has
-# one) into $CREDENTIALS_DIRECTORY, visible to the daemon's service only.
-# Home backups and provider snapshots of /home then stop carrying the key;
-# with a TPM2, so does a stolen disk. It does NOT keep the key from agents
-# running as the daemon's user while K2 runs (they can read that directory).
+# one) into $CREDENTIALS_DIRECTORY, the daemon service's credentials
+# directory, which programs running as the daemon's user can read.
+#
+# What it does: home-folder backups and provider snapshots of /home stop
+# carrying the key (with a TPM2, so does a stolen disk). What it does NOT
+# do: protect the key from agents or other programs running as the
+# daemon's user. They can read the credentials directory while K2 runs
+# (accepted: agents are trusted like staff).
 #
 # The existing key is sealed as-is, so nothing is re-encrypted; on its next
 # start the daemon sees the credential, checks it opens the vault, and
@@ -24,7 +28,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --user) user="${2:-}"; shift 2 ;;
         --unit) unit="${2:-}"; shift 2 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d'; exit 0 ;;
         *) echo "usage: $0 --user <daemon user> --unit <system unit>" >&2; exit 2 ;;
     esac
 done

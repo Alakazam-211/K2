@@ -5,11 +5,13 @@
 //! encrypted credential. When the daemon's system unit carries
 //! `LoadCredentialEncrypted=k2-vault-kek:/etc/k2/k2-vault-kek.cred`, PID 1
 //! decrypts it (root-only host key, plus TPM2 when present) into
-//! `$CREDENTIALS_DIRECTORY/k2-vault-kek` (ramfs, non-swappable) for the
-//! daemon only. The key is then no longer a file in the home directory, so
-//! home backups and provider snapshots of `/home` don't carry it. It does
-//! not stop same-user agents (they can read the credentials dir), and the
-//! copy says so.
+//! `$CREDENTIALS_DIRECTORY/k2-vault-kek` (ramfs, non-swappable), the
+//! daemon service's credentials dir, readable by programs running as the
+//! daemon's user. The key is then no longer a file in the home directory,
+//! so home backups and provider snapshots of `/home` don't carry it; that
+//! is all it protects against. It is not protection against same-user
+//! agents or other same-user programs (they can read the credentials dir;
+//! accepted: agents are trusted like staff), and the copy says so.
 //!
 //! Set up with `scripts/k2-vault-systemd-creds.sh` (root, once), which
 //! seals the existing file key so nothing re-wraps. Read-only here: the

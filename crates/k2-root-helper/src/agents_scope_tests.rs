@@ -914,6 +914,10 @@ fn a_fenced_scope_gets_the_program_only_when_the_daemon_asks() {
     let v = json_of(&o);
     assert!(v.get("devices").is_none(), "{v}");
     assert!(attached(&t).is_empty(), "no ask, no program: {:?}", attached(&t));
+    // A box where the program can't attach still places un-asked fenced
+    // scopes (the yellow mode's sessions start).
+    let t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
     t.devices.0.borrow_mut().fail = Some("would fail".into());
     ok(&call_v(&t, &scope_argv("fenced", &[])));
     assert!(systemctl_calls(&t).is_empty(), "a box where the program fails still places un-asked fenced scopes: {:?}", systemctl_calls(&t));

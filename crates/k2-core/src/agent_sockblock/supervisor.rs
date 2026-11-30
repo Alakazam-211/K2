@@ -667,7 +667,10 @@ pub fn run(prep: Prepared, cmd: std::process::Command) -> i32 {
         "t": now(), "event": "start", "mode": prep.mode.as_str(), "pid": child,
         "hook": prep.rules.hook.as_ref().map(|h| String::from_utf8_lossy(&h.path).into_owned()),
         "tmp": prep.rules.tmp.as_ref().map(|t| String::from_utf8_lossy(&t.prefix).into_owned()),
-        "notCovered": "32-bit and x32 programs: their calls run without the block in record mode (enforce refuses them)",
+        "notCovered": format!(
+            "32-bit and x32 programs: their calls run without the block in record mode (enforce refuses them). Calls the system already refuses before {}'s check (for example inside a container or a compute job) don't appear in the record log.",
+            crate::brand::PRODUCT_NAME
+        ),
     });
     if prep.mode == Mode::Record {
         prep.log.line(&start);

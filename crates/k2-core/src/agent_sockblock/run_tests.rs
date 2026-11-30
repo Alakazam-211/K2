@@ -164,6 +164,29 @@ fn preflight() {
     assert_eq!(rc, 0, "this test process can't install a seccomp listener filter here (errno {rc}): {}", std::io::Error::from_raw_os_error(rc));
 }
 
+/// Whether a seccomp filter this test process already runs under (a
+/// container's, a compute job's) refuses io_uring_setup. Such a filter
+/// answers before the block's own: in record mode the call is then never
+/// seen, so it can't be logged. A kernel that turns io_uring off by its
+/// own setting also answers EPERM, but only after the block's filter has
+/// seen the call, so EPERM counts here only under a filter already.
+fn outer_filter_refuses_io_uring() -> bool {
+    let mut params = [0u8; 120];
+    // SAFETY: io_uring_setup with one entry and a zeroed params buffer that
+    // lives across the call.
+    let r = unsafe { libc::syscall(libc::SYS_io_uring_setup, 1u32, params.as_mut_ptr()) };
+    if r >= 0 {
+        // SAFETY: the descriptor io_uring_setup just returned, closed once.
+        unsafe { libc::close(r as i32) };
+        return false;
+    }
+    let refused = errno() == libc::EPERM;
+    let status = std::fs::read_to_string("/proc/self/status").expect("read /proc/self/status");
+    let filtered = status.lines().any(|l| l.split_whitespace().eq(["Seccomp:", "2"]));
+    println!("io_uring probe before the block: EPERM {refused}, under a seccomp filter {filtered}");
+    refused && filtered
+}
+
 const REFUSED: &str = "err 111";
 
 /// Enforce: every row of the review's section 7 that a process can check
@@ -218,6 +241,7 @@ fn a_session_under_the_block_enforced() {
 #[test]
 fn a_session_under_the_block_recorded() {
     preflight();
+    let outer = outer_filter_refuses_io_uring();
     let w = world("r");
     let (status, r, text) = run(&w, Some(Mode::Record), "agent_sockblock::run_tests::role_client");
     let get = |k: &str| r.get(k).map(String::as_str).unwrap_or_else(|| panic!("row {k} missing:\n{text}"));
@@ -245,7 +269,16 @@ fn a_session_under_the_block_recorded() {
     assert_eq!(find("hook.sock")["verdict"], "allow");
     assert_eq!(find("@k2sb-abs")["verdict"], "refuse");
     assert!(lines.iter().any(|l| l["call"] == "socket" && l["verdict"] == "refuse"), "the datagram socket");
-    assert!(lines.iter().any(|l| l["call"] == "io_uring_setup"), "io_uring");
+    if outer {
+        // A filter this process already ran under answered io_uring_setup
+        // before ours could ask: the session got its EPERM, and record mode
+        // never saw the call, so it has no line (the start line's notCovered).
+        println!("io_uring: a seccomp filter outside the block refuses it first; the record log can't hold the call");
+        assert_eq!(get("uring"), "err 1", "the outer filter's EPERM reaches the session");
+        assert!(!lines.iter().any(|l| l["call"] == "io_uring_setup"), "the outer filter answered first: no io_uring line");
+    } else {
+        assert!(lines.iter().any(|l| l["call"] == "io_uring_setup"), "io_uring");
+    }
     assert!(lines.iter().any(|l| l["family"] == "inet" && l["verdict"] == "allow"), "TCP");
     let _ = std::fs::remove_dir_all(&w.root);
 }

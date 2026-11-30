@@ -10,6 +10,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **A preview of two kinds of card**, behind the owner's `cardTiers` setting and off by default: it splits cards into the ones agents send their own person (choices, secrets and similar questions about your own things) and admin permission cards, each with its own switch for the server and for each agent, and shows the record in Settings → Access → Permission Cards (with Check the record) and in `k2 permission answers`. Also only with it on: a card for one person (`k2 thread ask --for`, `k2 thread secret --person`; refused while it is off, never posted for everyone), sample cards (`k2 thread card-sample`) and an agent asking a person to refresh the chat of an agent it manages.
 - A card answered from a screen that showed an older version of it is refused, so the person sees the card as it is now and answers again.
 - An agent's chat refresh card now refuses a note that looks like it holds a secret (the card couldn't show it), and a sandboxed session can't ask for one.
+- An agent's Postal cards (`k2 postal enable` and the rest) now go on the Thread of the chat that asked, as its other cards do, not always on its main chat.
 
 ### Compute
 - Compute nodes keep each workspace's build cache in its own folder, and clear a server's slot when it's released.
@@ -34,6 +35,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Agents
 - An agent's folder fence now keeps it out of other workspaces' Claude Code project data and the server's own credentials. Under /run, a fenced agent now reads only the DNS resolver's files.
 - Inside an agent's folder fence, Claude Code's settings, hooks and plugins can't be changed. Inside the fence, Claude Code's automatic memory works only when the workspace is its own git repository (as every workspace made since 0.46.19 is).
+- A new agent's main chat is always shown when it opens, so its cards and setup steps can be reached; before, a new agent on a slow connection could open with only a side chat.
 
 ## 0.46.19
 

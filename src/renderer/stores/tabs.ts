@@ -1034,6 +1034,15 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
 
   let tabCounter = 0
 
+  /** The pinned-tab ensures in flight, by workspace key. An empty
+   *  workspace's default-agent spawn (`launchDefaultAgent`) waits for its
+   *  key's ensure and stands down once the pinned Chat is in. Racing it, the
+   *  spawn started an extra harness tab (a side chat, `<ws>/1`) and, landing
+   *  after the ensure, replaced the strip with that tab: the pinned Chat was
+   *  gone, with its cards and the steps only it may run (0.46.19 field
+   *  report, a new server agent on a remote server). */
+  const pinnedEnsuresInFlight = new Map<string, Promise<void>>()
+
   /** Ensure the pinned system agent tab matches the given agent mode.
    *  Called by the projects store after workspace restore/switch.
    *  Resolves the primary agent name from the backend asynchronously.
@@ -1140,11 +1149,19 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
         store.getState().ensurePinnedMobileTab(projectPath)
       }
     }
-    return new Promise<void>((resolve, reject) => {
+    const ensured = new Promise<void>((resolve, reject) => {
       setTimeout(() => {
         resolveAndStamp().then(resolve, reject)
       }, 0)
     })
+    if (expectedWorkspaceKey) {
+      pinnedEnsuresInFlight.set(expectedWorkspaceKey, ensured)
+      const clear = (): void => {
+        if (pinnedEnsuresInFlight.get(expectedWorkspaceKey) === ensured) pinnedEnsuresInFlight.delete(expectedWorkspaceKey)
+      }
+      ensured.then(clear, clear)
+    }
+    return ensured
   }
 
   function restampBuiltTabs(tabs: Tab[], liveById: Map<string, Tab>): Tab[] {
@@ -4374,6 +4391,11 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
 
         // ── No adoptable sessions — fresh default-agent spawn ──
         setTimeout(async () => {
+          // The pinned Chat + Inbox ensure for this workspace runs after its
+          // restore; let it land first. With the pinned tabs in, there is
+          // nothing to seed: the workspace's agent is its pinned Chat.
+          const ensuring = pinnedEnsuresInFlight.get(key)
+          if (ensuring) await ensuring.catch(() => undefined)
           if (get().activeWorkspaceKey !== key || get().tabs.length !== 0) return
           tabCounter++
           const tabId = crypto.randomUUID()
@@ -4433,6 +4455,10 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
             mosaicTree: paneGroupId,
             paneGroups: new Map([[paneGroupId, pg]])
           }
+          // Checked again after the awaits above: tabs that came in
+          // meanwhile (the pinned Chat + Inbox, a restore, a Cmd+T) are
+          // never replaced, and no extra harness starts beside them.
+          if (get().activeWorkspaceKey !== key || get().tabs.length !== 0) return
           set({ tabs: [tab], activeTabId: tabId })
         }, 100)
       })()

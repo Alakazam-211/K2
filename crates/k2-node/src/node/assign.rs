@@ -97,7 +97,7 @@ impl Node {
             t.hub.send(self.state_frame(&job, gen, JobState::Failed, Some("wrong_node"), Some("this plan names another node")));
             return None;
         }
-        // 0.46.20: a project key belongs to one (server, workspace) here;
+        // 0.46.20: a project key belongs to one workspace of each server here;
         // the server is this session's, never the plan's word (`warm`).
         if let Some(src) = &a.plan.src {
             if let Err(e) = self.bind_job_project_key(t, &a.plan.workspace_id, &src.project_key) {

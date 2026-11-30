@@ -7,11 +7,12 @@
 //!   anything the plan says), the plan's workspace id and its project key.
 //!   Two workspaces, or two servers, with the same project key never share
 //!   a folder.
-//! - **One owner per project key.** [`bind_project_key`]: the first job
-//!   binds a project key to its (server, workspace) in the node's own
-//!   state; a job of another (server, workspace) with that key is refused
-//!   `project_key_bound` before any folder is touched. A binding whose
-//!   server no longer has a pin on this node is taken over.
+//! - **One workspace per project key, per server.** [`bind_project_key`]:
+//!   a server's first job with a project key binds it to that job's
+//!   workspace in the node's own state; a job of another workspace of the
+//!   same server with that key is refused `project_key_bound` before any
+//!   folder is touched. Another server's job with the same key is never
+//!   refused (its folders are its own), so no server can keep another out.
 //! - **Old folders go.** [`Node::drop_raw_key_folders`]: the folders a node
 //!   before 0.46.20 named by the raw project key are removed once (not
 //!   migrated: the next build there is cold), when none of that server's
@@ -36,7 +37,7 @@ use super::{Node, Tenant};
 use crate::wall::Wall;
 
 /// `failed/project_key_bound`: the project key belongs to another
-/// (server, workspace) on this node. Nothing ran.
+/// workspace of the same server on this node. Nothing ran.
 pub const PROJECT_KEY_BOUND: &str = "project_key_bound";
 
 /// A warm folder's name: 32 hex of a hash of the authenticated server's
@@ -67,7 +68,7 @@ impl Tenant {
     }
 }
 
-/// `state/warm-bindings.json`: project key → the (server, workspace) it
+/// `state/warm-bindings.json`: (server, project key) → the workspace it
 /// belongs to on this node.
 pub const BINDINGS_FILE: &str = "warm-bindings.json";
 const MAX_BINDINGS_BYTES: u64 = 8 << 20;
@@ -84,13 +85,22 @@ struct Binding {
     workspace: String,
 }
 
+/// A binding's entry: the server and the project key (one server's keys
+/// never meet another's).
+fn binding_key(server_fp: &str, project_key: &str) -> String {
+    format!("{server_fp}/{project_key}")
+}
+
 /// One read-modify-write of the bindings file at a time in this process.
 static BINDINGS_LOCK: Mutex<()> = Mutex::new(());
 
-/// Bind `project_key` to (`server_fp`, `workspace_id`) in `state_dir`'s
-/// bindings file, or refuse when another (server, workspace) holds it and
-/// that server still has a pin here (`live_servers`). An unreadable file
-/// refuses too (never fail open).
+/// Bind `project_key` to `workspace_id` for the server `server_fp` in
+/// `state_dir`'s bindings file, or refuse when another workspace of that
+/// same server holds it. Another server's job with the same key is never
+/// refused: its folders are its own anyway ([`folder_key`]), so one server
+/// can't keep another's jobs out by taking a key first. Bindings of servers
+/// with no pin here any more (`live_servers`) go with the next write. An
+/// unreadable file refuses (never fail open).
 pub fn bind_project_key(state_dir: &Path, live_servers: &[String], server_fp: &str, workspace_id: &str, project_key: &str) -> Result<(), String> {
     let _g = BINDINGS_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let path = state_dir.join(BINDINGS_FILE);
@@ -100,16 +110,15 @@ pub fn bind_project_key(state_dir: &Path, live_servers: &[String], server_fp: &s
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
     let want = Binding { server: server_fp.to_string(), workspace: workspace_id.to_string() };
-    match b.keys.get(project_key) {
+    let key = binding_key(server_fp, project_key);
+    match b.keys.get(&key) {
         Some(have) if *have == want => return Ok(()),
-        Some(have) if live_servers.contains(&have.server) => {
-            return Err("this project key already belongs to another workspace or server on this node; nothing ran".to_string());
-        }
-        _ => {}
+        Some(_) => return Err("this project key already belongs to another workspace of this server on this node; nothing ran".to_string()),
+        None => {}
     }
     // Bindings of servers that left the node go with this write.
     b.keys.retain(|_, v| live_servers.contains(&v.server));
-    b.keys.insert(project_key.to_string(), want);
+    b.keys.insert(key, want);
     let body = serde_json::to_vec(&b).map_err(|e| format!("encode {}: {e}", path.display()))?;
     crate::util::atomic_write(&path, &body, 0o600)
 }

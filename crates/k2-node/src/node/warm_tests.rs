@@ -93,35 +93,42 @@ async fn the_server_part_comes_from_the_slots_pin() {
     }
 }
 
-/// A project key belongs to one (server, workspace): another workspace,
-/// or another server (a plan claiming the first server's key), is
-/// refused; a server that left the node gives its keys up.
+/// A project key belongs to one workspace of each server: that server's
+/// other workspace is refused. Another server with the same key (even one
+/// whose plan copies the first server's key and workspace id) is never
+/// refused: its folders are its own, so it can't keep the first out, nor
+/// be kept out. A server that left the node gives its keys up.
 #[test]
-fn a_project_key_is_bound_to_one_server_and_workspace() {
+fn a_project_key_is_bound_to_one_workspace_per_server() {
     let d = crate::util::temp_dir("warm-bind");
     let live = [fp('a'), fp('b')];
     bind_project_key(&d, &live, &fp('a'), "w1", PK).expect("the first job binds it");
     bind_project_key(&d, &live, &fp('a'), "w1", PK).expect("the same owner again");
-    let e = bind_project_key(&d, &live, &fp('a'), "w2", PK).expect_err("another workspace");
-    assert!(e.contains("another workspace or server") && e.contains("nothing ran"), "{e}");
-    bind_project_key(&d, &live, &fp('b'), "w1", PK).expect_err("another server's plan claiming the key");
-    bind_project_key(&d, &live, &fp('b'), "w9", "fedcba9876543210").expect("its own key is its own");
-    // Server a left the node (no pin here any more): its key is free.
-    bind_project_key(&d, &[fp('b')], &fp('b'), "w1", PK).expect("taken over");
-    bind_project_key(&d, &[fp('b')], &fp('a'), "w1", PK).expect_err("now b's");
+    let e = bind_project_key(&d, &live, &fp('a'), "w2", PK).expect_err("the same server's other workspace");
+    assert!(e.contains("another workspace of this server") && e.contains("nothing ran"), "{e}");
+    bind_project_key(&d, &live, &fp('b'), "w1", PK).expect("another server: its own folder, never refused");
+    bind_project_key(&d, &live, &fp('b'), "w1", PK).expect("again");
+    bind_project_key(&d, &live, &fp('b'), "w2", PK).expect_err("and b's own other workspace is refused in turn");
+    bind_project_key(&d, &live, &fp('a'), "w1", PK).expect("b never took a's key from a");
+    // Server a left the node (no pin here any more): its binding goes.
+    bind_project_key(&d, &[fp('b')], &fp('b'), "w1", "fedcba9876543210").expect("a write");
+    bind_project_key(&d, &[fp('a'), fp('b')], &fp('a'), "w2", PK).expect("a's old binding was dropped when it left");
     // A broken file refuses, never fails open.
     std::fs::write(d.join(BINDINGS_FILE), b"{not json").unwrap();
     bind_project_key(&d, &live, &fp('b'), "w1", PK).expect_err("unreadable bindings");
 }
 
-/// The node's own check, with the live servers from its open slots.
+/// The node's own check on its slots: one server's other workspace is
+/// refused, another server's job with the same key and workspace id is
+/// not (and lands in another folder).
 #[tokio::test]
-async fn the_node_refuses_another_servers_key_on_its_slots() {
+async fn the_node_refuses_only_the_same_servers_other_workspace() {
     let (n, layout) = node("warm-bind-node").await;
     let t1 = tenant(&n, &layout, 1, &fp('a')).await;
     let t2 = tenant(&n, &layout, 2, &fp('b')).await;
     n.bind_job_project_key(&t1, "w1", PK).expect("server a's job binds it");
-    n.bind_job_project_key(&t2, "w1", PK).expect_err("server b's plan with a's key and workspace id");
+    n.bind_job_project_key(&t2, "w1", PK).expect("server b's plan with a's key and workspace id: its own folder");
+    assert_ne!(t1.folder_key("w1", PK), t2.folder_key("w1", PK));
     n.bind_job_project_key(&t1, "w2", PK).expect_err("a's other workspace");
 }
 

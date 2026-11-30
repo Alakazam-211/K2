@@ -102,8 +102,8 @@ pub const MAX_RETRIES: u32 = 5;
 /// never retried, never held against a node.
 const JOB_FAILED_REASONS: &[&str] = &[
     "cwd_invalid",
-    // 0.46.20: the project key is another (server, workspace)'s on that
-    // node: the plan's doing, never the node's.
+    // 0.46.20: the project key is another workspace's of the same server on
+    // that node: the plan's doing, never the node's.
     "project_key_bound",
     "env_refused",
     "tool_unsupported",

@@ -67,6 +67,42 @@ extern "C" {
     fn SecTranslocateIsTranslocatedURL(path: CFURLRef, translocated: *mut bool, error: *mut CFTypeRef) -> u8;
 }
 
+extern "C" {
+    /// The kernel's code-signing ops for the exact process an audit token
+    /// names (pid and pid version; <sys/codesign.h>).
+    fn csops_audittoken(pid: libc::pid_t, ops: u32, useraddr: *mut c_void, usersize: usize, token: *const AuditToken) -> libc::c_int;
+}
+
+/// `CS_OPS_STATUS`: the process's code-signing flags, as the kernel holds them.
+const CS_OPS_STATUS: u32 = 0;
+/// `CS_OPS_CDHASH`: the cdhash of the code the kernel validated for the
+/// process (20 bytes).
+const CS_OPS_CDHASH: u32 = 5;
+
+/// The kernel's status flags for the process `tok` names; fails when that
+/// process (pid and pid version) is gone.
+fn kernel_status(tok: &AuditToken) -> Result<u32, String> {
+    let mut status: u32 = 0;
+    // SAFETY: a 4-byte out buffer; the token is plain data.
+    let rc = unsafe { csops_audittoken(tok.val[5] as libc::pid_t, CS_OPS_STATUS, (&mut status as *mut u32).cast(), 4, tok) };
+    if rc != 0 {
+        return Err(format!("csops status: {}", std::io::Error::last_os_error()));
+    }
+    Ok(status)
+}
+
+/// The kernel's cdhash for the process `tok` names (what it runs, not what
+/// is on disk now).
+fn kernel_cdhash(tok: &AuditToken) -> Result<Vec<u8>, String> {
+    let mut hash = [0u8; 20];
+    // SAFETY: a 20-byte out buffer; the token is plain data.
+    let rc = unsafe { csops_audittoken(tok.val[5] as libc::pid_t, CS_OPS_CDHASH, hash.as_mut_ptr().cast(), hash.len(), tok) };
+    if rc != 0 {
+        return Err(format!("csops cdhash: {}", std::io::Error::last_os_error()));
+    }
+    Ok(hash.to_vec())
+}
+
 /// An owned CF object (released on drop).
 struct Owned(CFTypeRef);
 impl Drop for Owned {
@@ -173,6 +209,7 @@ fn translocated(path: &Path) -> bool {
 struct MacPeer {
     code: Owned,
     uid: u32,
+    token: AuditToken,
 }
 
 impl MacPeer {
@@ -233,10 +270,12 @@ impl CapturedPeer for MacPeer {
             uid: self.uid,
             satisfies_requirement: satisfies,
             identifier: string_of(get(&dynamic, unsafe { kSecCodeInfoIdentifier })),
-            cs_status: status,
+            cs_status: status | kernel_status(&self.token)?,
             entitlements: entitlements_of(get(&dynamic, unsafe { kSecCodeInfoEntitlementsDict })),
             signed_version,
-            running_cdhash: data_of(get(&dynamic, unsafe { kSecCodeInfoUnique })),
+            // The kernel's cdhash of the running process; the static
+            // code's is from what is on disk (Steward M1 SHOULD 1).
+            running_cdhash: Some(kernel_cdhash(&self.token)?),
             static_cdhash: data_of(get(&fixed, unsafe { kSecCodeInfoUnique })),
             translocated: executable.as_deref().is_none_or(translocated),
             brand_mark,
@@ -245,10 +284,15 @@ impl CapturedPeer for MacPeer {
     }
 
     fn recheck(&self, who: &Identity) -> Result<(), String> {
-        match self.validity(who)? {
-            true => Ok(()),
-            false => Err("the peer no longer satisfies its requirement".into()),
+        if !self.validity(who)? {
+            return Err("the peer no longer satisfies its requirement".into());
         }
+        // The flags again, from the kernel: still valid, no debugger.
+        let s = kernel_status(&self.token)?;
+        if s & crate::k5_bridge::peer::cs::VALID == 0 || s & crate::k5_bridge::peer::cs::DEBUGGED != 0 {
+            return Err("the peer's code-signing status changed".into());
+        }
+        Ok(())
     }
 }
 
@@ -279,7 +323,7 @@ impl PeerInspector for MacInspector {
         if st != 0 || code.is_null() {
             return Err(format!("SecCodeCopyGuestWithAttributes ({st})"));
         }
-        Ok(Box::new(MacPeer { code: Owned(code), uid: tok.val[1] }))
+        Ok(Box::new(MacPeer { code: Owned(code), uid: tok.val[1], token: tok }))
     }
 }
 

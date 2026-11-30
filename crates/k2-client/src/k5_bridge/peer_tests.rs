@@ -168,6 +168,42 @@ fn t30b_t50_each_verb_has_one_identity() {
     assert_eq!(code(check(&Identity::K2App, &f, UID)), "peer-check:requirement");
 }
 
+/// get-task-allow, as the flag or as the entitlement, is refused for every
+/// identity; the daemons' tolerated disable-library-validation is not.
+#[test]
+fn get_task_allow_is_refused_for_every_identity() {
+    let mut k2_daemon = good_k5_daemon();
+    k2_daemon.identifier = Some(K2_DAEMON_ID.into());
+    k2_daemon.brand_mark = Some("k2".into());
+    let cases = [
+        (receiver(), good_receiver()),
+        (Identity::K2App, good_k2_app()),
+        (Identity::K2Daemon, k2_daemon),
+        (Identity::K5Daemon, good_k5_daemon()),
+    ];
+    for (who, good) in cases {
+        assert_eq!(code(check(&who, &good, UID)), "ok", "{who:?}");
+        let mut f = good.clone();
+        f.entitlements.push("com.apple.security.get-task-allow".into());
+        assert_eq!(code(check(&who, &f, UID)), "peer-check:entitlement", "{who:?} entitlement");
+        let mut f = good.clone();
+        f.cs_status |= cs::GET_TASK_ALLOW;
+        assert_eq!(code(check(&who, &f, UID)), "peer-check:flags", "{who:?} flag");
+        let mut f = good.clone();
+        f.cs_status |= cs::DEBUGGED;
+        assert_eq!(code(check(&who, &f, UID)), "peer-check:flags", "{who:?} debugged");
+        let mut f = good.clone();
+        f.cs_status &= !cs::RUNTIME;
+        assert_eq!(code(check(&who, &f, UID)), "peer-check:flags", "{who:?} runtime");
+        let mut f = good.clone();
+        f.brand_mark = Some("xy".into());
+        assert_eq!(code(check(&who, &f, UID)), "peer-check:brand", "{who:?} brand");
+        let mut f = good;
+        f.uid += 1;
+        assert_eq!(code(check(&who, &f, UID)), "peer-check:uid", "{who:?} uid");
+    }
+}
+
 /// The app holds the socket's listener to K2's daemon before it sends.
 #[test]
 fn the_app_sends_only_to_k2s_daemon() {

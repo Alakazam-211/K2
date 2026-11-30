@@ -342,6 +342,9 @@ fn a_helper_below_the_floor_or_that_changed_gets_nothing() {
         assert!(matches!(end, End::Refused(_)), "{name}: {end:?}");
         let got = got.map(|(f, _)| f.entries.len());
         assert!(got.is_err() || got == Ok(0), "{name}: no secret went out");
+        // Nothing went out, so no serve and no freeze is recorded (Steward
+        // M1 SHOULD 2).
+        assert!(w.events.lock().unwrap().is_empty(), "{name}: {:?}", w.events.lock().unwrap());
     }
 }
 

@@ -278,6 +278,12 @@ fn serve_bundle(stream: &mut UnixStream, deps: &Deps, arm: &mut Arm, peer: Box<d
         "appItems": app.entries.len(),
         "hosts": hosts.as_array().map(Vec::len).unwrap_or(0),
     });
+    // Right before writing: the same code, checked again.
+    if let Err(e) = peer.recheck(who) {
+        return refuse(stream, deps, refusal("peer-check:recheck", e));
+    }
+    // Recorded after the re-check and before the write: the freeze holds
+    // from the moment anything secret can go out, and only then.
     (deps.record)(Event::Serving {
         peer_identifier: facts.identifier.clone().unwrap_or_default(),
         peer_version: facts.signed_version.clone().unwrap_or_default(),
@@ -286,10 +292,6 @@ fn serve_bundle(stream: &mut UnixStream, deps: &Deps, arm: &mut Arm, peer: Box<d
         counts: counts.clone(),
         frozen_session_sha256: connect.as_ref().map(|r| session_sha256(own.get(r.clone()))),
     });
-    // Right before writing: the same code, checked again.
-    if let Err(e) = peer.recheck(who) {
-        return refuse(stream, deps, refusal("peer-check:recheck", e));
-    }
     arm.served = true;
     let header = json!({"v": PROTOCOL_V, "handover": 1, "fromVersion": deps.from_version, "hosts": hosts, "counts": counts});
     let wrote = write_frame(stream, header, &items);
@@ -420,9 +422,9 @@ pub fn send_app_set_to_k2_daemon(
     send_app_set(stream, hosts, items)
 }
 
-/// The client side of `app-set` (K2's app): send the items, read the
-/// answer. Returns the reply header.
-pub fn send_app_set(stream: &mut UnixStream, hosts: Value, items: &[(SecretEntry, &[u8])]) -> Result<serde_json::Map<String, Value>, String> {
+/// The client side of `app-set`, unchecked: only
+/// [`send_app_set_to_k2_daemon`] calls it, after the listener check.
+fn send_app_set(stream: &mut UnixStream, hosts: Value, items: &[(SecretEntry, &[u8])]) -> Result<serde_json::Map<String, Value>, String> {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     write_frame(stream, json!({"v": PROTOCOL_V, "verb": VERB_APP_SET, "hosts": hosts}), items).map_err(|e| e.to_string())?;
     stream.flush().map_err(|e| e.to_string())?;

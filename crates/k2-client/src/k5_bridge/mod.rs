@@ -34,9 +34,9 @@ pub mod pending;
 pub mod restore;
 #[cfg(k2_bridge_serve)]
 pub mod retire;
-#[cfg(all(unix, k2_bridge_serve))]
+#[cfg(all(k2_bridge_serve, any(target_os = "macos", all(test, unix))))]
 pub mod run_dir;
-#[cfg(all(unix, k2_bridge_serve))]
+#[cfg(all(k2_bridge_serve, any(target_os = "macos", all(test, unix))))]
 pub mod serve;
 
 #[cfg(all(unix, any(k2_bridge_receive, test)))]

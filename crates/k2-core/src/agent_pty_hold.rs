@@ -346,9 +346,19 @@ pub fn record(key: &HoldKey) {
     }
 }
 
-/// Root placed `key`'s scope with the session's own pty number `n` (the
-/// minor of a Unix98 pty slave: `/dev/pts/<n>`).
-pub fn note_own_pty(key: &HoldKey, n: u32) {
+/// The major Linux numbers every `/dev/pts/<n>` under, with `n` whole as
+/// its minor.
+pub const PTS_MAJOR: u32 = 136;
+
+/// Root placed `key`'s scope with the session's own pty (`major`, `minor`):
+/// a Unix98 pty slave `/dev/pts/<minor>` when `major` is [`PTS_MAJOR`].
+/// Any other major isn't a number this file can keep out of use: nothing
+/// is recorded (an unsettled scope without a number refuses new terminals).
+pub fn note_own_pty(key: &HoldKey, major: u32, n: u32) {
+    if major != PTS_MAJOR {
+        crate::log_debug!("[agents] WARN scope {}:{}: its own pty ({major}:{n}) isn't a /dev/pts number; not recorded", key.ws, key.id);
+        return;
+    }
     let _g = lock(&RECORD_LOCK);
     let mut v = read_entries();
     if let Some(e) = v.iter_mut().find(|e| e.is(key)) {
@@ -357,7 +367,7 @@ pub fn note_own_pty(key: &HoldKey, n: u32) {
     }
 }
 
-fn recorded_pty(key: &HoldKey) -> Option<u32> {
+pub(crate) fn recorded_pty(key: &HoldKey) -> Option<u32> {
     read_entries().iter().find(|e| e.is(key)).and_then(|e| e.pty)
 }
 
@@ -1037,7 +1047,7 @@ mod tests {
         let _home = crate::test_env::TempHome::new();
         let n = pty_master().1;
         record(&key());
-        note_own_pty(&key(), n);
+        note_own_pty(&key(), PTS_MAJOR, n);
         ANSWER.store(2, Ordering::SeqCst);
         set_empty(test_empty);
         ptyd_spawned("sid-b", key());
@@ -1063,7 +1073,7 @@ mod tests {
     fn unsettled_with_its_number_taken(sid: &str) -> (std::os::fd::OwnedFd, u32) {
         let (other, n) = pty_master();
         record(&key());
-        note_own_pty(&key(), n);
+        note_own_pty(&key(), PTS_MAJOR, n);
         ANSWER.store(2, Ordering::SeqCst);
         *lock(&EMPTY) = Some(test_empty);
         ptyd_spawned(sid, key());
@@ -1122,7 +1132,7 @@ mod tests {
         let _home = crate::test_env::TempHome::new();
         let n = pty_master().1;
         record(&key());
-        note_own_pty(&key(), n);
+        note_own_pty(&key(), PTS_MAJOR, n);
         assert_eq!(unsettled(), 0);
         assert_eq!(try_burn(&key()), Ok(None));
         assert_eq!(burned(), 0);

@@ -590,6 +590,17 @@ fn the_terminals_row_counts_numbers_kept_out_of_use() {
     let v = terminals_status(&TerminalsFacts { device: true, burned: 2, unsettled: 2, landlock_abi: Some(6), ..Default::default() });
     assert_eq!((v["level"].as_str(), v["burned"].as_u64(), v["unsettled"].as_u64()), (Some("warn"), Some(2), Some(2)), "{v}");
     assert!(v.to_string().contains("2 terminal number(s) kept out of use"), "{v}");
+    assert!(v.get("refusing").is_none() && !v.to_string().contains("are refused"), "every number kept out of use: nothing refused: {v}");
+}
+
+/// An unsettled scope whose number isn't kept out of use makes the spawn
+/// gate refuse new terminals: the row says so, with the count.
+#[test]
+fn the_terminals_row_says_new_terminals_are_refused_while_a_number_is_not_kept() {
+    use crate::agent_isolation::{terminals_status, TerminalsFacts};
+    let v = terminals_status(&TerminalsFacts { device: true, burned: 1, unsettled: 3, refusing: 2, landlock_abi: Some(6), ..Default::default() });
+    assert_eq!((v["level"].as_str(), v["refusing"].as_u64()), (Some("warn"), Some(2)), "{v}");
+    assert!(v.to_string().contains("2 of those scope(s) have no terminal number kept out of use: new terminals are refused until they are confirmed empty"), "{v}");
 }
 
 /// MUST 5: below Landlock ABI 6 (no scoped signals) the row says the rule

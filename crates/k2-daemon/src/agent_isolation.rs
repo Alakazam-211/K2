@@ -802,6 +802,9 @@ pub struct TerminalsFacts {
     pub unsettled: usize,
     /// Terminal numbers kept out of use for those scopes.
     pub burned: usize,
+    /// Of those scopes, the ones whose number isn't kept out of use: while
+    /// there is one, new terminals are refused.
+    pub refusing: usize,
     /// Live fenced scopes without the device program (made before
     /// protocol 22, or adopted).
     pub unruled: usize,
@@ -896,6 +899,13 @@ pub fn terminals_status(f: &TerminalsFacts) -> serde_json::Value {
             f.burned
         ));
     }
+    if f.refusing > 0 {
+        v["refusing"] = f.refusing.into();
+        notes.push(format!(
+            "{} of those scope(s) have no terminal number kept out of use: new terminals are refused until they are confirmed empty",
+            f.refusing
+        ));
+    }
     if !notes.is_empty() {
         v["level"] = "warn".into();
         v["notes"] = notes.into();
@@ -912,6 +922,7 @@ pub fn terminals_status_now(layout: Option<&serde_json::Value>) -> serde_json::V
         held: k2_core::agent_pty_hold::status(),
         unsettled: k2_core::agent_pty_hold::unsettled(),
         burned: k2_core::agent_pty_hold::burned(),
+        refusing: k2_core::agent_pty_hold::unsettled_unburned(),
         unruled: unruled_fenced(layout),
         probe_error: layout.and_then(probe_error).or_else(device_probe_err),
         landlock_abi: k2_core::agent_fence::landlock_abi().ok(),

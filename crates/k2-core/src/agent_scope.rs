@@ -373,14 +373,19 @@ pub fn old_layout_allowed(ws: &str) -> bool {
 /// Place `pid` (an exec helper waiting, started at `start`) in its scope.
 /// `Ok(the scope's cgroup)`.
 pub fn place(ws: &str, plan: &ScopePlan, pid: u32, start: u64) -> Result<String, String> {
-    let call = CALLER.placer().ok_or("no root helper places agent scopes on this box")?;
+    place_with(CALLER.placer(), ws, plan, pid, start)
+}
+
+fn place_with(call: Option<Shared>, ws: &str, plan: &ScopePlan, pid: u32, start: u64) -> Result<String, String> {
+    let call = call.ok_or("no root helper places agent scopes on this box")?;
     let v = (*call)(&plan.argv(ws, pid, start))?;
     let want = plan.cgroup(ws).ok_or_else(|| format!("workspace id {ws:?} or scope id {:?} can't name a scope", plan.id))?;
     // Protocol 22: the session's own pty, as root read it, kept with the
     // scope's record (`agent_pty_hold`): if its terminal is ever freed
     // before the scope is empty, that number is kept out of use.
-    if let Some(n) = v["ownPty"]["minor"].as_u64().and_then(|n| u32::try_from(n).ok()) {
-        crate::agent_pty_hold::note_own_pty(&crate::agent_pty_hold::HoldKey { ws: ws.to_string(), id: plan.id.clone() }, n);
+    let own = |f: &str| v["ownPty"][f].as_u64().and_then(|n| u32::try_from(n).ok());
+    if let (Some(major), Some(n)) = (own("major"), own("minor")) {
+        crate::agent_pty_hold::note_own_pty(&crate::agent_pty_hold::HoldKey { ws: ws.to_string(), id: plan.id.clone() }, major, n);
     }
     match v["cgroup"].as_str() {
         Some(cg) if cg == want => Ok(want),
@@ -570,6 +575,27 @@ mod tests {
         assert!(empty_with(None, true, WS, id).is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         assert!(!empty_served(), "off until the daemon says");
+    }
+
+    /// Protocol 22: `place` keeps root's `ownPty` with the scope's record
+    /// (the number kept out of use if its terminal is ever freed early),
+    /// only for a `/dev/pts` major; the placement itself is checked as before.
+    #[test]
+    fn place_records_the_sessions_own_pty_number() {
+        let _home = crate::test_env::TempHome::new();
+        let plan = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: true };
+        let key = crate::agent_pty_hold::HoldKey { ws: WS.into(), id: plan.id.clone() };
+        let want = plan.cgroup(WS).expect("a cgroup");
+        let answer = |major: u32, minor: u32| -> Shared {
+            let cg = want.clone();
+            Arc::new(move |_: &[String]| Ok(serde_json::json!({ "ok": true, "cgroup": cg, "ownPty": { "major": major, "minor": minor } })))
+        };
+        crate::agent_pty_hold::record(&key);
+        assert_eq!(place_with(Some(answer(137, 9)), WS, &plan, 4242, 99), Ok(want.clone()));
+        assert_eq!(crate::agent_pty_hold::recorded_pty(&key), None, "not a /dev/pts major: nothing recorded");
+        assert_eq!(place_with(Some(answer(136, 300)), WS, &plan, 4242, 99), Ok(want.clone()));
+        assert_eq!(crate::agent_pty_hold::recorded_pty(&key), Some(300));
+        assert!(place_with(None, WS, &plan, 4242, 99).is_err());
     }
 
     #[test]

@@ -237,6 +237,21 @@ bite "core NEW-3: a number taken after its scope settled stays kept" "$C" \
         lock(&BURNED).insert(k.clone(), fd);" "    if true || unsettled.contains(k) {
         lock(&BURNED).insert(k.clone(), fd);" \
     "a_number_taken_as_its_scope_settles_goes_back" k2-core
+bite "core nit: place keeps no ownPty" crates/k2-core/src/agent_scope.rs \
+    "        crate::agent_pty_hold::note_own_pty(&crate::agent_pty_hold::HoldKey { ws: ws.to_string(), id: plan.id.clone() }, major, n);" "        let _ = (major, n);" \
+    "place_records_the_sessions_own_pty_number" k2-core
+bite "core nit: an own pty of any major recorded" "$C" \
+    "    if major != PTS_MAJOR {" "    if false && major != PTS_MAJOR {" \
+    "place_records_the_sessions_own_pty_number" k2-core
+bite "core wiring: a session's lost ptyd unsettles nothing" crates/k2-core/src/terminal/ptyd/io.rs \
+    "            crate::agent_pty_hold::ptyd_lost(&self.sid);" "" \
+    "the_spawn_path_and_ptyd_loss_are_wired" k2-core
+bite "core wiring: a device-mode session isn't recorded" crates/k2-core/src/terminal/daemon_pty.rs \
+    "                    crate::agent_pty_hold::record(k);" "                    let _ = k;" \
+    "the_spawn_path_and_ptyd_loss_are_wired" k2-core
+bite "daemon nit: the row doesn't say new terminals are refused" "$D" \
+    "    if f.refusing > 0 {" "    if f.refusing > 99 {" \
+    "the_terminals_row_says_new_terminals_are_refused_while_a_number_is_not_kept" k2-daemon
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

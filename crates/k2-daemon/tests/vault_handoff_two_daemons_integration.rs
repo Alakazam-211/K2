@@ -182,6 +182,26 @@ fn try_http(port: u16, method: &str, path: &str, body: Option<&[u8]>) -> Option<
     Some(Resp { status, body })
 }
 
+/// The owner's "Let agents on other servers message agents here" switch on
+/// for `d`. 0.46.20: turning this server-wide master on through
+/// settings/update takes the person present (refused here without the
+/// confirm; its own tests cover the confirm); these tests are about
+/// federation, so the switch is set on disk, as the owner set it.
+fn remote_instruct_on(d: &Daemon) {
+    let (st, v) = http(d, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));
+    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("vault_confirm_required")), "settings: {v}");
+    let file = k2_core::paths::k2_home_in(&d.home).join("settings.json");
+    let mut s: serde_json::Value = match std::fs::read_to_string(&file) {
+        Ok(text) => serde_json::from_str(&text).expect("settings json"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => panic!("settings.json: {e}"),
+    };
+    s["allowRemoteInstruct"] = serde_json::json!(true);
+    std::fs::write(&file, s.to_string()).expect("write settings.json");
+    let (st, v) = http(d, "GET", "/cli/settings/get", None);
+    assert_eq!((st, v["allowRemoteInstruct"].as_bool()), (200, Some(true)), "settings: {v}");
+}
+
 fn http(d: &Daemon, method: &str, path: &str, body: Option<serde_json::Value>) -> (u16, serde_json::Value) {
     let sep = if path.contains('?') { '&' } else { '?' };
     let p = format!("{path}{sep}token={}", d.owner);
@@ -342,8 +362,7 @@ fn two_daemons_hand_a_secret_over_sealed_and_old_peers_get_peer_too_old() {
     create_workspace(&b, "ops");
     create_workspace(&b, "billing");
     // B lists its agents to peers and takes their messages (opt-in on).
-    let (st, v) = http(&b, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));
-    assert_eq!(st, 200, "settings: {v}");
+    remote_instruct_on(&b);
 
     // The owner gave sales this key, so it's person-given (R3).
     let secret = format!("k2test_TWO_DAEMON_SENTINEL_{}", uuid::Uuid::new_v4().simple());

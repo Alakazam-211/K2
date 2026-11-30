@@ -156,6 +156,26 @@ fn http_as(d: &Daemon, token: &str, method: &str, path: &str, body: Option<serde
     (r.status, serde_json::from_str(&r.body).unwrap_or(serde_json::Value::Null))
 }
 
+/// The owner's "Let agents on other servers message agents here" switch on
+/// for `d`. 0.46.20: turning this server-wide master on through
+/// settings/update takes the person present (refused here without the
+/// confirm; its own tests cover the confirm); these tests are about
+/// federation, so the switch is set on disk, as the owner set it.
+fn remote_instruct_on(d: &Daemon) {
+    let (st, v) = http(d, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));
+    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("vault_confirm_required")), "settings: {v}");
+    let file = k2_core::paths::k2_home_in(&d.home).join("settings.json");
+    let mut s: serde_json::Value = match std::fs::read_to_string(&file) {
+        Ok(text) => serde_json::from_str(&text).expect("settings json"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => panic!("settings.json: {e}"),
+    };
+    s["allowRemoteInstruct"] = serde_json::json!(true);
+    std::fs::write(&file, s.to_string()).expect("write settings.json");
+    let (st, v) = http(d, "GET", "/cli/settings/get", None);
+    assert_eq!((st, v["allowRemoteInstruct"].as_bool()), (200, Some(true)), "settings: {v}");
+}
+
 fn http(d: &Daemon, method: &str, path: &str, body: Option<serde_json::Value>) -> (u16, serde_json::Value) {
     http_as(d, &d.owner.clone(), method, path, body)
 }
@@ -283,8 +303,7 @@ fn peer_rosters_lists_this_server_then_paired_servers_a_to_z_with_offline_ones_c
     create_workspace(&b, "Billing");
     create_workspace(&b, "archive");
     // B lists its agents to paired servers.
-    let (st, v) = http(&b, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));
-    assert_eq!(st, 200, "settings: {v}");
+    remote_instruct_on(&b);
 
     let t = Instant::now();
     let (st, v) = http(&a, "GET", "/cli/federation/peer-rosters", None);
@@ -506,8 +525,7 @@ fn receiver() -> (Daemon, rcgen::KeyPair, String, PathBuf) {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
     write_peers(&b, &[("far", &key.public_key_pem(), "http://127.0.0.1:9".to_string(), 2)]);
     let (ops_id, ops_path) = create_workspace(&b, "ops");
-    let (st, v) = http(&b, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));
-    assert_eq!(st, 200, "settings: {v}");
+    remote_instruct_on(&b);
     (b, key, ops_id, ops_path)
 }
 

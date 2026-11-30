@@ -638,9 +638,11 @@ fn person_sign_ins_capture_the_whole_link_from_real_shaped_output() {
 
 // ── A person's sign-in never installs a missing CLI ─────────────────
 
+#[cfg(unix)]
 /// Puts the real installer back when the test ends (even on a panic).
 struct FakeInstaller;
 
+#[cfg(unix)]
 impl Drop for FakeInstaller {
     fn drop(&mut self) {
         crate::llm_accounts_runtime::set_cli_installer_for_tests(None);

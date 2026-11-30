@@ -1716,15 +1716,18 @@ mod tests {
 
     // ── A sign-in that would install a CLI is Admin and above ────────
 
+    #[cfg(unix)]
     /// Puts the real installer back when a test ends (even on a panic).
     struct RealInstaller;
 
+    #[cfg(unix)]
     impl Drop for RealInstaller {
         fn drop(&mut self) {
             rt::set_cli_installer_for_tests(None);
         }
     }
 
+    #[cfg(unix)]
     /// The installer seam counts its runs and installs nothing.
     fn counting_installer() -> (std::sync::Arc<std::sync::atomic::AtomicUsize>, RealInstaller) {
         let ran = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1736,6 +1739,7 @@ mod tests {
         (ran, RealInstaller)
     }
 
+    #[cfg(unix)]
     fn wait_for_quiet() {
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while rt::login_watchers() > 0 {
@@ -1744,6 +1748,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn claude_doc(v: &Value) -> Value {
         v["tools"].as_array().expect("tools").iter().find(|t| t["tool"] == "claude").cloned().expect("claude")
     }

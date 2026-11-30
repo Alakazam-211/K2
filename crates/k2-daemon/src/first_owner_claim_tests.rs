@@ -281,6 +281,7 @@ fn a_claim_without_an_ops_name_returns_no_ops_fields() {
 
 // ── The marker after a claim (0.46.19) ──────────────────────────────────
 
+#[cfg(unix)]
 /// The door (as the dispatcher runs it: this box's opener, the tunnel, the
 /// dashboard's signature) and then the claim. `Err` is the door's refusal.
 fn door_and_claim(signer: &EdgeSigner, body: &[u8]) -> Result<CliResponse, String> {
@@ -289,6 +290,7 @@ fn door_and_claim(signer: &EdgeSigner, body: &[u8]) -> Result<CliResponse, Strin
         .map(|att| handle(body, &format!("edge:{}", att.kid)))
 }
 
+#[cfg(unix)]
 /// Takes the burn record out of the login store by hand (nothing in K2
 /// clears it), to see what else keeps the door shut.
 fn forget_burn_record() {
@@ -467,6 +469,7 @@ fn our_claim_reads_k2_account_only() {
 
 // ── A kept marker is retried (0.46.19) ──────────────────────────────────
 
+#[cfg(unix)]
 /// A protocol-19 helper: never asked, the marker stays.
 fn old_helper_remove() -> Result<String, String> {
     remove_marker_with(&helper_state(19, true), |_| panic!("a protocol 19 helper is never asked"))

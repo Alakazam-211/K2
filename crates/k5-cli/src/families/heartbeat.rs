@@ -849,6 +849,7 @@ fn show(args: &[&str], resolve: &dyn Fn(&str) -> Option<String>) -> Option<Form>
     Some(Form::Show { name, json, ws })
 }
 
+#[cfg(unix)]
 /// `${EDITOR:-vi}`: `EDITOR`, or vi when it is unset or empty, as its
 /// bytes (a name that is not UTF-8 runs as bash runs it).
 fn editor() -> std::ffi::OsString {
@@ -858,6 +859,7 @@ fn editor() -> std::ffi::OsString {
     }
 }
 
+#[cfg(unix)]
 /// `exec "${EDITOR:-vi}" <file>` failed: bash's line names its script and
 /// line ("exec: <editor>: not found", 127; "cannot execute: Permission
 /// denied", 126). The rule: the binary names the editor and the

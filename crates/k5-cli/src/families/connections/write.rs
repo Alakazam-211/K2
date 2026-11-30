@@ -24,7 +24,9 @@
 //!    exit 3 when it is the "agents may not change connections" gate,
 //!    else `Error: <hint>` on stderr and exit 1 (0.46.17: every error on
 //!    stderr, stdout only the result lines); else `Connected to <x>`
-//!    (or `Already connected to <x> (<message>)`), the workspace a remote
+//!    (or `Already connected to <x> (<message>)`; a remote add the daemon
+//!    couldn't bind, `bound: false`, is `Saved <x>, not connected yet` or
+//!    `Already saved <x>, not connected yet (<message>)`), the workspace a remote
 //!    add reaches, and the daemon's warnings on stderr (`add`), or
 //!    `Disconnected.` (`remove`).
 //! 5. The EXIT trap's lines, with the pipeline's code (`set -o pipefail`).
@@ -229,13 +231,19 @@ fn lines(d: &Value, verb: Verb, stdout: &mut String, stderr: &mut String) -> Res
         return Ok(Exit::Ok);
     }
     let target_or_q = at(d, "target").cloned().unwrap_or_else(|| s("?"));
+    // `d.get('bound') is False`: only a JSON false (a remote add the
+    // daemon couldn't bind) reads as not connected.
+    let unbound = at(d, "bound") == Some(&Value::Bool(false));
     if truthy_at(d, "noop") {
         let message = at(d, "message").cloned().unwrap_or_else(|| s(""));
-        stdout.push_str(&format!(
-            "Already connected to {} ({})\n",
-            py::str_of(&target_or_q),
-            py::str_of(&message)
-        ));
+        let (t, m) = (py::str_of(&target_or_q), py::str_of(&message));
+        stdout.push_str(&if unbound {
+            format!("Already saved {t}, not connected yet ({m})\n")
+        } else {
+            format!("Already connected to {t} ({m})\n")
+        });
+    } else if unbound {
+        stdout.push_str(&format!("Saved {}, not connected yet\n", py::str_of(&target_or_q)));
     } else {
         stdout.push_str(&format!("Connected to {}\n", py::str_of(&target_or_q)));
     }

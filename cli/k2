@@ -49471,6 +49471,10 @@ else:
             # Settings path (agents_create_connections_disabled).
             # 0.46.16: every error goes to stderr; stdout carries only the
             # result lines. Exit codes are unchanged.
+            # 0.46.20: a remote add the daemon couldn't bind (bound: false:
+            # the peer was unreachable, or the name isn't on its roster)
+            # says Saved ..., not connected yet, never Connected: messages
+            # can't go there until it binds. The warning says why.
             cli_request_post "/cli/connections" "action=add&target=$(urlencode "$target")$note_pair" | python3 -c "
 import json, sys
 raw = sys.stdin.read()
@@ -49506,9 +49510,9 @@ if err is not None:
     sys.stderr.write('Error: %s\n' % hint)
     sys.exit(1)
 if d.get('noop'):
-    print('Already connected to %s (%s)' % (d.get('target', '?'), d.get('message', '')))
+    print(('Already saved %s, not connected yet (%s)' if d.get('bound') is False else 'Already connected to %s (%s)') % (d.get('target', '?'), d.get('message', '')))
 else:
-    print('Connected to %s' % d.get('target', '?'))
+    print(('Saved %s, not connected yet' if d.get('bound') is False else 'Connected to %s') % d.get('target', '?'))
 # A7 / CA8: a remote add checks the peer's roster when it can. Bound →
 # say which workspace; otherwise warn (the connection is still saved).
 if d.get('bound') and d.get('handle'):

@@ -63,6 +63,8 @@ ANSWERS = {
     "added": {"/cli/connections": (200, '{"ok":true,"target":"beta"}')},
     "noop": {"/cli/connections": (200, '{"ok":true,"noop":true,"target":"beta","message":"already connected"}')},
     "bound": {"/cli/connections": (200, '{"ok":true,"target":"seoca::quahog.example","bound":true,"handle":"quahog-site","displayName":"Quahog Site","bindWarning":"slow peer"}')},
+    "unbound": {"/cli/connections": (200, '{"ok":true,"target":"ghost::quahog.example","bound":false,"bindWarning":"ghost is not on the roster of quahog.example (it lists: a, b)"}')},
+    "unbound_noop": {"/cli/connections": (200, '{"ok":true,"noop":true,"target":"ghost::quahog.example","message":"exists","bound":false,"bindWarning":"x"}')},
     "gated": {"/cli/connections": (403, '{"error":{"code":"agents_create_connections_disabled","hint":"no"}}')},
     "missing": {"/cli/connections": (404, '{"error":{"code":"not_found","hint":"no workspace named nope"}}')},
     "removed": {"/cli/connections": (200, '{"ok":true}')},
@@ -209,6 +211,13 @@ assert_eq "already connected" "$out" "Already connected to beta (already connect
 run bound connections add 'seoca::quahog.example'
 assert_eq "a remote add: the lines" "$out" "$(printf 'Connected to seoca::quahog.example\n  reaches quahog-site::quahog.example (Quahog Site)')"
 assert_eq "a remote add: the warning" "$err" "warning: slow peer"
+# 0.46.20: a remote add the daemon couldn't bind never says Connected.
+run unbound connections add 'ghost::quahog.example'
+assert_eq "an unbound remote add: exit 0 (the row is saved)" "$rc" "0"
+assert_eq "an unbound remote add: saved, not connected" "$out" "Saved ghost::quahog.example, not connected yet"
+assert_eq "an unbound remote add: why, on stderr" "$err" "warning: ghost is not on the roster of quahog.example (it lists: a, b)"
+run unbound_noop connections add 'ghost::quahog.example'
+assert_eq "an unbound noop: saved, not connected" "$out" "Already saved ghost::quahog.example, not connected yet (exists)"
 run gated connections add beta
 assert_eq "the gate: exit 3" "$rc" "3"
 assert_eq "the gate: JSON on stderr" "$err" '{"error": {"code": "agents_create_connections_disabled", "hint": "no — this agent isn'"'"'t allowed to create or remove connections — Owner can turn on: Settings → Network → Tunnel → Policies → \"Agents can add connections\" (or Settings → Workspaces / Agents → <workspace> → Connections → \"Let this agent add connections\")."}}'

@@ -100,9 +100,12 @@ fn the_python() {
         (35, "if d.get('noop'):"),
         (
             36,
-            "print('Already connected to %s (%s)' % (d.get('target', '?'), d.get('message', '')))",
+            "print(('Already saved %s, not connected yet (%s)' if d.get('bound') is False else 'Already connected to %s (%s)') % (d.get('target', '?'), d.get('message', '')))",
         ),
-        (38, "print('Connected to %s' % d.get('target', '?'))"),
+        (
+            38,
+            "print(('Saved %s, not connected yet' if d.get('bound') is False else 'Connected to %s') % d.get('target', '?'))",
+        ),
         (41, "if d.get('bound') and d.get('handle'):"),
         (
             line::RPARTITION,
@@ -164,6 +167,29 @@ fn what_an_add_prints() {
     assert_eq!(o, "Connected to plain\n  reaches h::plain\n");
     let (o, _, _) = show(r#"{"target":"a::","bound":true,"handle":"h"}"#, Verb::Add);
     assert_eq!(o, "Connected to a::\n  reaches h\n");
+}
+
+/// A remote add the daemon couldn't bind (`bound: false`: the peer was
+/// unreachable, or the name isn't on its roster) never says Connected.
+/// Only a JSON false counts, as Python's `is False`.
+#[test]
+fn an_unbound_remote_add_says_saved_not_connected() {
+    let (o, e, c) = show(
+        r#"{"success":true,"target":"ghost::peer.example","bound":false,"bindWarning":"ghost isn't on peer.example's roster (it lists: a, b)"}"#,
+        Verb::Add,
+    );
+    assert_eq!(o, "Saved ghost::peer.example, not connected yet\n");
+    assert_eq!(e, "warning: ghost isn't on peer.example's roster (it lists: a, b)\n");
+    assert_eq!(c, 0);
+    let (o, _, _) = show(
+        r#"{"noop":true,"target":"ghost::peer.example","message":"exists","bound":false,"bindWarning":"x"}"#,
+        Verb::Add,
+    );
+    assert_eq!(o, "Already saved ghost::peer.example, not connected yet (exists)\n");
+    for falsy in ["0", "null", "\"\""] {
+        let (o, _, _) = show(&format!(r#"{{"target":"t","bound":{falsy}}}"#), Verb::Add);
+        assert_eq!(o, "Connected to t\n", "bound {falsy} is not False");
+    }
 }
 
 #[test]

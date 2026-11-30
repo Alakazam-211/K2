@@ -2206,7 +2206,7 @@ pub fn remove_principal_as(username: &str, actor: &str) -> Result<bool, String> 
         ..Default::default()
     };
     let now = now_secs();
-    let mut removed_email: Option<String> = None;
+    let (mut removed_email, mut removed_id): (Option<String>, Option<String>) = (None, None);
     let (r, enqueued) = with_conn(|conn| {
         let row: Option<(String, Option<String>)> = conn
             .query_row(
@@ -2219,7 +2219,7 @@ pub fn remove_principal_as(username: &str, actor: &str) -> Result<bool, String> 
         let Some((id, email)) = row else {
             return Ok((false, 0));
         };
-        removed_email = email;
+        (removed_email, removed_id) = (email, Some(id.clone()));
         // Email Notifications E16: their proven addresses go with them.
         conn.execute("DELETE FROM principal_email_proven WHERE principal_id = ?1", params![id])
             .map_err(|e| format!("skin principal proven delete: {e}"))?;
@@ -2285,6 +2285,8 @@ pub fn remove_principal_as(username: &str, actor: &str) -> Result<bool, String> 
         crate::workspace::context_layers::refresh_skin_roster_after_people_change();
         // App user change (rev 147 / K31 seam).
         crate::tool_hook::kick_reconcile();
+        // Their App client-log bundles go now, not at the 14-day sweep.
+        crate::app_client_logs::forget_removed_now(removed_id.as_deref());
         // Email Notifications E22: the removed person's address is blanked
         // in the send log (k2.db). The rows and counts stay, so removing a
         // user never gives an App budget back (security review H1).

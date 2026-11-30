@@ -10,7 +10,8 @@
 //!
 //! Rows go after the App's retention ([`DEFAULT_KEEP_DAYS`] unless the
 //! owner sets 1 to [`MAX_KEEP_DAYS`]), past [`MAX_ROWS_PER_APP`] (oldest
-//! first), and with the person's account deletion ([`forget_person`]).
+//! first), with the person's account deletion ([`forget_person`]), and at
+//! once when the owner removes the login ([`forget_removed_now`]).
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -274,6 +275,26 @@ pub fn forget_person(conn: &Connection, app: &str, principal_id: &str) -> rusqli
     conn.execute("DELETE FROM app_client_logs WHERE app_id = ?1 AND principal_id = ?2", params![app, principal_id])
 }
 
+/// A removed login's bundles, in every App, go at once (the owner's
+/// `k2 app user remove`), as [`forget_person`] does for one App when the
+/// person deletes their own account, instead of waiting for [`sweep`].
+/// Returns how many.
+pub fn forget_principal(conn: &Connection, principal_id: &str) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM app_client_logs WHERE principal_id = ?1", params![principal_id])
+}
+
+/// [`forget_principal`] on the daemon's database, for the login
+/// `skin::remove_principal_as` just removed (`None`: nothing was removed).
+/// A failure is logged; the removal itself has already happened.
+pub fn forget_removed_now(principal_id: Option<&str>) {
+    let Some(pid) = principal_id else { return };
+    let db = crate::db::shared();
+    let conn = db.lock();
+    if let Err(e) = forget_principal(&conn, pid) {
+        crate::log_debug!("[skin] WARN client-log purge for a removed person: {e}");
+    }
+}
+
 /// Every App's bundles older than its retention go. Returns how many.
 pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
     conn.execute(
@@ -356,6 +377,32 @@ mod tests {
         let ok = clean_bundle(Incoming { app_version: "1\u{1b}[31m".into(), os: "x".into(), message: Some("m".into()), ..Default::default() }).unwrap();
         assert_eq!(ok.kind, KIND_LOG);
         assert!(!ok.app_version.contains('\u{1b}'), "{:?}", ok.app_version);
+    }
+
+    /// Steward 0.46.20: the owner's removal of a login (`k2 app user
+    /// remove`, `POST /cli/skin/users/remove`) takes that login's bundles
+    /// in every App at once; another login's stay.
+    #[test]
+    fn removing_a_login_takes_its_bundles_at_once() {
+        let _home = crate::test_env::TempHome::new();
+        let _db = crate::db::scoped_for_test();
+        let gone = crate::skin::add_principal_for_app("logs-gone", None, "svc-logs-a", None, "owner-token").expect("guest");
+        let kept = crate::skin::add_principal_for_app("logs-kept", None, "svc-logs-a", None, "owner-token").expect("guest");
+        let b = clean_bundle(incoming(vec!["a".into()])).unwrap();
+        {
+            let db = crate::db::shared();
+            let c = db.lock();
+            insert(&c, "svc-logs-a", &gone.id, "logs-gone", &b).unwrap();
+            insert(&c, "svc-logs-b", &gone.id, "logs-gone", &b).unwrap();
+            insert(&c, "svc-logs-a", &kept.id, "logs-kept", &b).unwrap();
+        }
+        assert!(crate::skin::remove_principal_as("logs-gone", "owner-token").expect("remove"));
+        let db = crate::db::shared();
+        let c = db.lock();
+        let all = |app: &str| list(&c, app, &Query { limit: 50, ..Default::default() }).unwrap();
+        let a = all("svc-logs-a");
+        assert_eq!(a.iter().map(|r| r.username.as_str()).collect::<Vec<_>>(), vec!["logs-kept"], "the other login's bundle stays");
+        assert!(all("svc-logs-b").is_empty(), "the removed login's bundles go from every App");
     }
 
     #[test]

@@ -883,19 +883,27 @@ export const ThreadBubble = memo(function ThreadBubble({
           onPick={(label) => {
             // A refusal (not the owner, already answered, the folder
             // changed) is shown on the card in the daemon's words: a tap
-            // that does nothing visible reads as broken (2026-11-05).
+            // that does nothing visible reads as broken (2026-11-05). The
+            // card shows the pick at once and rolls it back on a refusal
+            // (0.46.20): it gets the answer's promise.
             const shown = (err: unknown): void => {
               console.warn('[thread] answer failed:', err)
               setPickError(daemonErrorText(err) || `${PRODUCT_NAME} couldn’t record that answer.`)
             }
             setPickError(null)
-            try {
-              const sent = onAnswer?.({ answer: label })
-              if (sent instanceof Promise) sent.catch(shown)
-              else if (!onAnswer) setPickError('This view can’t answer cards.')
-            } catch (err) {
-              shown(err)
+            if (!onAnswer) {
+              const why = 'This view can’t answer cards.'
+              setPickError(why)
+              return Promise.reject(new Error(why))
             }
+            let sent: Promise<unknown>
+            try {
+              sent = Promise.resolve(onAnswer({ answer: label }))
+            } catch (err) {
+              sent = Promise.reject(err)
+            }
+            sent.catch(shown)
+            return sent
           }}
         />
       )}
@@ -912,7 +920,11 @@ export const ThreadBubble = memo(function ThreadBubble({
               await onAnswer?.(payload)
             }}
             onDismiss={() => {
-              void Promise.resolve(onVoid?.()).catch((err: unknown) => console.warn('[thread] dismiss failed:', err))
+              // The card shows "Not now" at once and rolls back with the
+              // refusal's words (0.46.20): it gets the promise.
+              const sent = Promise.resolve(onVoid?.())
+              sent.catch((err: unknown) => console.warn('[thread] dismiss failed:', err))
+              return sent
             }}
             onMoreOptions={secret?.onMoreOptions}
           />

@@ -6,10 +6,18 @@
 // whose `permission` carries the daemon's `cards=2` view routes to
 // `PermissionCard` / `PermissionBatchCard`. Without a view (the fallback, an
 // older daemon) it stays this card.
+//
+// Optimistic picks (0.46.20, Rosson 11-30): a tapped option shows as chosen
+// at once ("Sending…") while `onPick`'s promise runs; it stays chosen when
+// the daemon takes it, and rolls back with the daemon's words when it
+// refuses. The daemon's doc stays the truth: once the card isn't pending,
+// its own answer is drawn.
 
 import { SitePinForm } from '@/components/WorkspacePanel/SitePinForm'
 import type { ServerScope } from '@/kessel/server-scope'
-import { useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
+import { daemonErrorText } from '@/lib/daemon-error'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { CardDismiss } from './CardDismiss'
 import { cardExpiryLabel, closedCardLine, type CardClosedAs } from './overlayThread'
 import { CardWordTag, PermissionBatchCard, PermissionCard } from './PermissionCard'
@@ -80,7 +88,9 @@ export interface ChoiceCardProps {
    *  server's owner answers…", "Already answered: … by baden at …"):
    *  shown on the card, never only in the console. */
   error?: string | null
-  onPick: (label: string) => void
+  /** Answer with `label`. Return a promise to have the pick shown at once
+   *  and rolled back (with its error shown) when the promise rejects. */
+  onPick: (label: string) => unknown
   /** A permission card's `cards=2` view (`choice.permission`): drawn as
    *  PermissionCard / PermissionBatchCard instead. */
   permission?: PermissionCardData | null
@@ -125,6 +135,39 @@ function PlainChoiceCard({
   sample,
 }: ChoiceCardProps): JSX.Element {
   const pending = status === 'pending'
+  // The pick shown before the daemon's doc says so (sending, then sent).
+  const [picked, setPicked] = useState<{ label: string; phase: 'sending' | 'sent' } | null>(null)
+  const [pickError, setPickError] = useState<string | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const optimistic = pending ? picked : null
+  const shownAnswer = optimistic ? optimistic.label : answer
+  const pick = (label: string): void => {
+    if (!pending || picked) return
+    setPickError(null)
+    setPicked({ label, phase: 'sending' })
+    const rollback = (err: unknown): void => {
+      if (!mounted.current) return
+      setPicked(null)
+      setPickError(daemonErrorText(err) || `${PRODUCT_NAME} couldn’t record that answer.`)
+    }
+    let sent: unknown
+    try {
+      sent = onPick(label)
+    } catch (err) {
+      rollback(err)
+      return
+    }
+    Promise.resolve(sent).then(() => {
+      if (mounted.current) setPicked((p) => (p && p.label === label ? { label, phase: 'sent' } : p))
+    }, rollback)
+  }
+  const shownError = error ?? pickError
   // "Dismissed by You" / "Withdrawn by sales", then ": why" when given.
   const closedHead = status === 'voided' && closedAs ? closedCardLine(closedAs, answeredBy ?? null, from ?? '') : null
   const closedWhy = closeReason?.trim() || null
@@ -160,7 +203,7 @@ function PlainChoiceCard({
         </div>
       )}
       {options.map((opt, i) => {
-          const selected = answer === opt.label
+          const selected = shownAnswer === opt.label
           const letter = choiceLetter(i)
           const result = selected && status === 'answered' && resultMessage ? resultMessage : null
           const chip = (
@@ -179,8 +222,9 @@ function PlainChoiceCard({
               data-label={opt.label}
               data-letter={letter}
               data-primary={i === 0 ? 'true' : 'false'}
-              disabled={!pending}
-              onClick={() => onPick(opt.label)}
+              data-optimistic={selected && optimistic ? optimistic.phase : undefined}
+              disabled={!pending || optimistic !== null}
+              onClick={() => pick(opt.label)}
               className={`flex w-full items-center gap-2 box-border rounded-[var(--thread-card-radius,0px)] px-2 py-1.5 text-left text-[11px] font-medium border transition-colors ${
                 selected
                   ? 'border-[var(--thread-card-accent,var(--color-accent))] bg-[var(--thread-card-accent,var(--color-accent))]/15 text-[var(--thread-card-text,var(--color-text-primary))]'
@@ -217,13 +261,28 @@ function PlainChoiceCard({
       {openPinForm && pinScope && !pinClosed && (
         <SitePinForm scope={pinScope} label={openPinForm} onDone={() => setPinClosed(true)} onCancel={() => setPinClosed(true)} />
       )}
-      {error ? (
+      {optimistic && !options.some((o) => o.label === optimistic.label) ? (
+        // A custom answer: no chip to mark, so the words show here.
+        <div data-testid="thread-choice-picked-custom" className="text-[11px] text-[var(--thread-card-text,var(--color-text-primary))]">
+          “{optimistic.label}”
+        </div>
+      ) : null}
+      {optimistic ? (
+        <div
+          data-testid="thread-choice-sending"
+          data-phase={optimistic.phase}
+          className="text-[10px] text-[var(--thread-card-muted,var(--color-text-muted))]"
+        >
+          {optimistic.phase === 'sending' ? 'Sending…' : 'Sent'}
+        </div>
+      ) : null}
+      {shownError ? (
         <div
           data-testid="thread-choice-error"
           role="alert"
           className="text-[10px] text-[var(--color-danger,#c33)] leading-relaxed"
         >
-          {error}
+          {shownError}
         </div>
       ) : null}
       {closedHead && (
@@ -247,7 +306,7 @@ function PlainChoiceCard({
           answered by {answeredBy}
         </div>
       )}
-      {allowCustom && pending && (
+      {allowCustom && pending && !optimistic && (
         <div className="mt-0.5 flex gap-2">
           <input
             data-testid="thread-choice-custom"
@@ -260,14 +319,14 @@ function PlainChoiceCard({
             type="button"
             data-testid="thread-choice-custom-submit"
             disabled={!custom.trim()}
-            onClick={() => onPick(custom.trim())}
+            onClick={() => pick(custom.trim())}
             className="px-2 py-1 text-[11px] border border-[var(--thread-card-border,var(--color-border))]"
           >
             Send
           </button>
         </div>
       )}
-      {pending && onDismiss ? (
+      {pending && onDismiss && !optimistic ? (
         <CardDismiss onDismiss={onDismiss} aside={expiryLine} />
       ) : (
         expiryLine

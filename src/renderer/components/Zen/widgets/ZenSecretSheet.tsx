@@ -65,9 +65,11 @@ export function ZenSecretSheet({
             onDone()
           }}
           onDismiss={() => {
-            void dismiss()
-              .catch((err: unknown) => console.warn('[zen] dismissing the secret card failed:', err))
-              .finally(onDone)
+            // The card shows "Not now" at once; a refusal rolls it back with
+            // its words and the sheet stays open (0.46.20).
+            const sent = dismiss()
+            sent.then(onDone, (err: unknown) => console.warn('[zen] dismissing the secret card failed:', err))
+            return sent
           }}
         />
       ) : (

@@ -79,6 +79,7 @@ export function CardButton({
   primary = false,
   danger = false,
   disabled = false,
+  chosen = false,
   type = 'button',
 }: {
   label: string
@@ -87,6 +88,9 @@ export function CardButton({
   primary?: boolean
   danger?: boolean
   disabled?: boolean
+  /** The person's pick, shown before the daemon confirms it (0.46.20):
+   *  marked, and not dimmed while the card's buttons wait. */
+  chosen?: boolean
   type?: 'button' | 'submit'
 }): JSX.Element {
   const edge = primary ? CARD_ACCENT_FILL : danger ? CARD_DANGER_FILL : CARD_CONTROL_EDGE
@@ -101,10 +105,12 @@ export function CardButton({
       data-chamfer=""
       data-card-primary={primary ? '' : undefined}
       data-card-danger={danger && !primary ? '' : undefined}
+      data-chosen={chosen ? '' : undefined}
+      aria-pressed={chosen ? true : undefined}
       disabled={disabled}
       onClick={onClick}
       style={{ ...chamferVars({ cut: chamferCutFor(24), fill, edge, border: 1 }), borderColor: edge, background: fill, color: primary ? CARD_ON_ACCENT : danger ? CARD_ON_DANGER : CARD_TEXT2 }}
-      className={`${CARD_CONTROL_RADIUS} border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`${CARD_CONTROL_RADIUS} border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed ${chosen ? 'outline outline-1 outline-offset-1 outline-[var(--thread-card-accent,var(--color-accent))]' : 'disabled:opacity-50'} ${
         primary
           ? 'hover:enabled:!bg-[var(--thread-card-accent-fill-hover,var(--thread-card-accent-fill,var(--thread-card-accent,var(--color-accent))))]'
           : danger

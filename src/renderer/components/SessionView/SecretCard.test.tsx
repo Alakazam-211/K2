@@ -603,7 +603,13 @@ describe('SecretCard: how K2 sends it', () => {
     fireEvent.click(screen.getByTestId('thread-secret-submit'))
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(calls[0]).toEqual({ secret: VALUE, disclosed: true })
-    fireEvent.click(box.querySelector('input[value="query"]') as HTMLInputElement)
+    // Saved, the card waits for the daemon's doc (0.46.20): the second
+    // pick is on the same card drawn again.
+    cleanup()
+    card({ hosts: ROBOT }, onSubmit)
+    openAdvanced()
+    const again = screen.getByTestId('thread-secret-inject')
+    fireEvent.click(again.querySelector('input[value="query"]') as HTMLInputElement)
     fireEvent.change(screen.getByTestId('thread-secret-inject-query'), { target: { value: 'key' } })
     paste(VALUE)
     fireEvent.click(screen.getByTestId('thread-secret-submit'))

@@ -281,7 +281,9 @@ export interface SecretCardProps {
   compact?: boolean
   /** POSTs the answer. Throws the daemon's refusal. */
   onSubmit: (answer: ThreadAnswerPayload & { secret: string }) => Promise<void>
-  onDismiss: () => void
+  /** "Not now". Return a promise to have it shown at once and rolled back
+   *  (with the daemon's words) when it rejects. */
+  onDismiss: () => unknown
   /** Compact only: open the full card in the Thread pane. */
   onMoreOptions?: () => void
 }
@@ -325,6 +327,11 @@ export function SecretCard({
   const [warning, setWarning] = useState<{ code: string; hint: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // 0.46.20: the person's pick, shown before the daemon's doc says so
+  // (Saving…/Saved, Not now…/Not given). Rolled back on a refusal; the
+  // field keeps what was pasted until the daemon took it.
+  const [picked, setPicked] = useState<{ kind: 'save' | 'dismiss'; phase: 'sending' | 'sent' } | null>(null)
+  const locked = busy || picked !== null
 
   const siteValues = sites.map((s) => s.value)
   const sitesChanged =
@@ -361,10 +368,11 @@ export function SecretCard({
 
   const save = async (): Promise<void> => {
     const el = fieldRef.current
-    if (!el || busy || needsSite || unknownInject || injectFix) return
+    if (!el || locked || needsSite || unknownInject || injectFix) return
     const confirm = warning !== null
     setBusy(true)
     setError(null)
+    setPicked({ kind: 'save', phase: 'sending' })
     // Read once from the field; nothing keeps it past this call.
     const value = el.value
     const send = (withConfirm: boolean): Promise<void> =>
@@ -394,7 +402,9 @@ export function SecretCard({
       el.value = ''
       setHasValue(false)
       setWarning(null)
+      setPicked({ kind: 'save', phase: 'sent' })
     } catch (e) {
+      setPicked(null)
       const info = daemonErrorOf(e)
       if (info && SECRET_CARD_WARNINGS.has(info.code) && !confirm) {
         setWarning(info)
@@ -408,10 +418,36 @@ export function SecretCard({
   }
 
   const decline = (): void => {
+    if (locked) return
     if (fieldRef.current) fieldRef.current.value = ''
     setHasValue(false)
-    onDismiss()
+    setError(null)
+    setPicked({ kind: 'dismiss', phase: 'sending' })
+    let sent: unknown
+    try {
+      sent = onDismiss()
+    } catch (e) {
+      setPicked(null)
+      setError(daemonErrorText(e))
+      return
+    }
+    Promise.resolve(sent).then(
+      () => setPicked((p) => (p?.kind === 'dismiss' ? { kind: 'dismiss', phase: 'sent' } : p)),
+      (e: unknown) => {
+        setPicked(null)
+        setError(daemonErrorText(e))
+      },
+    )
   }
+  const pickedLine = picked
+    ? picked.kind === 'save'
+      ? picked.phase === 'sending'
+        ? 'Saving…'
+        : 'Saved'
+      : picked.phase === 'sending'
+        ? 'Not now…'
+        : 'Not given'
+    : null
 
   const muted = 'text-[var(--thread-card-muted,var(--color-text-muted))]'
   const text = 'text-[var(--thread-card-text,var(--color-text-primary))]'
@@ -793,12 +829,17 @@ export function SecretCard({
           {error}
         </div>
       )}
+      {picked && (
+        <div className={`text-[10px] ${muted}`} data-testid="thread-secret-picked" data-kind={picked.kind} data-phase={picked.phase}>
+          <span className="font-mono">{secret.name}</span> {pickedLine}
+        </div>
+      )}
       <div className="flex justify-end gap-2">
         <button
           type="button"
           data-testid="thread-secret-dismiss"
           onClick={decline}
-          disabled={busy}
+          disabled={locked}
           className={`px-2 py-1 text-[11px] ${muted} cursor-pointer`}
         >
           Not now
@@ -806,7 +847,7 @@ export function SecretCard({
         <button
           type="button"
           data-testid="thread-secret-submit"
-          disabled={!hasValue || busy || needsSite || unknownInject || injectFix !== null}
+          disabled={!hasValue || locked || needsSite || unknownInject || injectFix !== null}
           onClick={() => void save()}
           className={`px-2 py-1 text-[11px] border ${
             warning ? 'border-[var(--color-danger,#e5484d)]' : border

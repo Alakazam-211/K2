@@ -17,6 +17,11 @@
 //     the agent) and a note box for the owner or admin. No buttons.
 // Every state line is the phone contract's (§17.2.4). The daemon re-checks
 // the floor and the confirm at the click; nothing here decides who may.
+//
+// Optimistic answers (0.46.20, Rosson 11-30): a click shows the choice at
+// once (its button marked, the rest locked, "Sending…"); it stays when the
+// daemon takes it ("Sent", until the card's own state line replaces it) and
+// rolls back with the daemon's words when it refuses.
 
 import { SitePinForm } from '@/components/WorkspacePanel/SitePinForm'
 import { GitAccessSetupForm } from './GitAccessSetupForm'
@@ -246,6 +251,19 @@ function ErrorLine({ text }: { text: string | null }): JSX.Element | null {
   )
 }
 
+/** A click shown before the daemon's doc says so (0.46.20). */
+type Chosen = { answer: string; label: string; phase: 'sending' | 'sent' }
+
+/** "Allow · Sending…", then "Allow · Sent", under a card's buttons. */
+function ChosenLine({ chosen }: { chosen: Chosen | null }): JSX.Element | null {
+  if (!chosen) return null
+  return (
+    <div data-testid="permission-chosen" data-answer={chosen.answer} data-phase={chosen.phase} className="text-[10px]" style={{ color: MUTED }}>
+      {chosen.label} · {chosen.phase === 'sending' ? 'Sending…' : 'Sent'}
+    </div>
+  )
+}
+
 /** The note box for people below the floor (§4.3, §17.5). */
 export function PermissionNoteBox({
   item,
@@ -381,26 +399,35 @@ function AnswerControls({
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<Chosen | null>(null)
+  // In flight or taken: every button waits for the daemon's doc.
+  const locked = busy || chosen !== null
   const confirm = item.proof.kind === 'confirm'
-  const send = async (a: PermissionAnswer): Promise<void> => {
-    setBusy(true)
-    setError(null)
-    try {
-      const r = await actions.answer(batchItem ? { ...a, item: item.requestId } : a)
-      const secret = forYouSecret(r)
-      if (secret && onReveal) onReveal(secret)
-      setStep({ kind: 'idle' })
-    } catch (e) {
-      setError(permissionErrorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
   const confirmAction = confirmActionOf(item.proof.action)
   // A Postal friend request reads in the Postal tab's words.
   const isPostal = item.action === POSTAL_PAIR_ACCEPT_ACTION
   const denyLabel = isPostal ? POSTAL_PAIR_LABEL.deny : PERMISSION_LABEL.deny
   const allowLabel = isPostal ? POSTAL_PAIR_LABEL.allow : allowButtonLabel(item.action, always)
+  const send = async (a: PermissionAnswer): Promise<void> => {
+    if (chosen) return
+    const label = a.answer === PERMISSION_LABEL.allow ? allowLabel : a.answer === PERMISSION_LABEL.deny ? denyLabel : a.answer
+    setBusy(true)
+    setError(null)
+    setChosen({ answer: a.answer, label, phase: 'sending' })
+    try {
+      const r = await actions.answer(batchItem ? { ...a, item: item.requestId } : a)
+      const secret = forYouSecret(r)
+      if (secret && onReveal) onReveal(secret)
+      setStep({ kind: 'idle' })
+      setChosen({ answer: a.answer, label, phase: 'sent' })
+    } catch (e) {
+      setChosen(null)
+      setError(permissionErrorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const isChosen = (answer: string): boolean => chosen?.answer === answer
   if (step.kind === 'confirm' && actions.confirmScope && confirmAction && item.proof.secretId) {
     return (
       <div data-testid="permission-confirm-sheet" className="flex flex-col gap-1">
@@ -424,6 +451,7 @@ function AnswerControls({
           onToken={(token) => void send({ answer: step.answer, confirmToken: token })}
           onCancel={() => setStep({ kind: 'idle' })}
         />
+        <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>
     )
@@ -444,11 +472,13 @@ function AnswerControls({
             label={denyLabel}
             testId="permission-deny-send"
             danger
-            disabled={busy}
+            chosen={isChosen(PERMISSION_LABEL.deny)}
+            disabled={locked}
             onClick={() => void send({ answer: PERMISSION_LABEL.deny, ...(reason.trim() ? { reason: reason.trim() } : {}) })}
           />
-          <CardButton label="Back" testId="permission-deny-back" disabled={busy} onClick={() => setStep({ kind: 'idle' })} />
+          <CardButton label="Back" testId="permission-deny-back" disabled={locked} onClick={() => setStep({ kind: 'idle' })} />
         </div>
+        <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>
     )
@@ -468,17 +498,19 @@ function AnswerControls({
             onDone={() => void send({ answer: PERMISSION_LABEL.allow })}
             onCancel={() => setStep({ kind: 'idle' })}
           />
-          <ErrorLine text={error} />
+          <ChosenLine chosen={chosen} />
+        <ErrorLine text={error} />
         </div>
       )
     }
     return (
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap gap-1.5">
-          <CardButton label="Set a PIN" testId="permission-allow" primary disabled={busy} onClick={() => setStep({ kind: 'pin' })} />
-          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={busy} onClick={() => setStep({ kind: 'deny' })} />
+          <CardButton label="Set a PIN" testId="permission-allow" primary disabled={locked} onClick={() => setStep({ kind: 'pin' })} />
+          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
         </div>
         <Muted testId="permission-pin-note">You type the PIN into {PRODUCT_NAME}'s form. The agent never sees it.</Muted>
+        <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>
     )
@@ -497,17 +529,19 @@ function AnswerControls({
             onDone={() => void send({ answer: PERMISSION_LABEL.allow })}
             onCancel={() => setStep({ kind: 'idle' })}
           />
-          <ErrorLine text={error} />
+          <ChosenLine chosen={chosen} />
+        <ErrorLine text={error} />
         </div>
       )
     }
     return (
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap gap-1.5">
-          <CardButton label="Set up GitHub access" testId="permission-allow" primary disabled={busy} onClick={() => setStep({ kind: 'git' })} />
-          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={busy} onClick={() => setStep({ kind: 'deny' })} />
+          <CardButton label="Set up GitHub access" testId="permission-allow" primary disabled={locked} onClick={() => setStep({ kind: 'git' })} />
+          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
         </div>
         <Muted testId="permission-git-note">You enter the key or token in {PRODUCT_NAME}'s form. The agent never sees it.</Muted>
+        <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>
     )
@@ -523,10 +557,11 @@ function AnswerControls({
           item={item}
           scope={actions.confirmScope}
           friend={postal ?? null}
-          busy={busy}
+          busy={locked}
           onAllow={() => void send({ answer: PERMISSION_LABEL.allow })}
           onDeny={() => setStep({ kind: 'deny' })}
         />
+        <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>
     )
@@ -539,13 +574,14 @@ function AnswerControls({
     return (
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap gap-1.5">
-          <CardButton label={REVEAL_ALLOW_LABEL[mode]} testId="permission-allow" primary disabled={busy} onClick={() => void send(allowWith(mode))} />
+          <CardButton label={REVEAL_ALLOW_LABEL[mode]} testId="permission-allow" primary disabled={locked} onClick={() => void send(allowWith(mode))} />
           {item.reveal.emailOffered && mode !== 'email' && (
-            <CardButton label="Email them a link instead" testId="permission-allow-email" disabled={busy} onClick={() => void send(allowWith('email'))} />
+            <CardButton label="Email them a link instead" testId="permission-allow-email" disabled={locked} onClick={() => void send(allowWith('email'))} />
           )}
-          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={busy} onClick={() => setStep({ kind: 'deny' })} />
+          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
         </div>
         {mode !== 'email' && <Muted testId="permission-reveal-note">Shown here once, only to you. The agent never sees it.</Muted>}
+        <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>
     )
@@ -558,7 +594,8 @@ function AnswerControls({
             label={confirm ? 'Allow (needs your confirm)' : allowLabel}
             testId="permission-allow"
             primary
-            disabled={busy || (confirm && !canConfirmHere)}
+            chosen={isChosen(PERMISSION_LABEL.allow)}
+            disabled={locked || (confirm && !canConfirmHere)}
             onClick={() =>
               confirm ? setStep({ kind: 'confirm', answer: PERMISSION_LABEL.allow }) : void send({ answer: PERMISSION_LABEL.allow })
             }
@@ -568,16 +605,18 @@ function AnswerControls({
           <CardButton
             label={confirm ? `${always} (needs your confirm)` : always}
             testId="permission-always"
-            disabled={busy || (confirm && !canConfirmHere)}
+            chosen={isChosen(always)}
+            disabled={locked || (confirm && !canConfirmHere)}
             onClick={() => (confirm ? setStep({ kind: 'confirm', answer: always }) : void send({ answer: always }))}
           />
         )}
-        <CardButton label={denyLabel} testId="permission-deny" disabled={busy} onClick={() => setStep({ kind: 'deny' })} />
+        <CardButton label={denyLabel} testId="permission-deny" chosen={isChosen(PERMISSION_LABEL.deny)} disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
       </div>
       {confirm && !canConfirmHere && (
         <Muted testId="permission-confirm-elsewhere">Open the agent’s Thread to confirm this, or answer it on your phone.</Muted>
       )}
-      <ErrorLine text={error} />
+      <ChosenLine chosen={chosen} />
+        <ErrorLine text={error} />
     </div>
   )
 }
@@ -609,24 +648,31 @@ function UndoButton({ label, onUndo }: { label: string; onUndo: () => Promise<un
 
 /** "Close" on an "Already on" card: answers it as a no-op. */
 function CloseButton({ onClose }: { onClose: () => Promise<unknown> }): JSX.Element {
-  const [busy, setBusy] = useState(false)
+  const [chosen, setChosen] = useState<Chosen | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const close = PERMISSION_LABEL.close
   return (
     <div className="flex flex-col gap-1">
       <div>
         <CardButton
-          label={PERMISSION_LABEL.close}
+          label={close}
           testId="permission-close"
-          disabled={busy}
+          chosen={chosen !== null}
+          disabled={chosen !== null}
           onClick={() => {
-            setBusy(true)
             setError(null)
-            onClose()
-              .catch((e: unknown) => setError(permissionErrorText(e)))
-              .finally(() => setBusy(false))
+            setChosen({ answer: close, label: close, phase: 'sending' })
+            onClose().then(
+              () => setChosen({ answer: close, label: close, phase: 'sent' }),
+              (e: unknown) => {
+                setChosen(null)
+                setError(permissionErrorText(e))
+              },
+            )
           }}
         />
       </div>
+      <ChosenLine chosen={chosen} />
       <ErrorLine text={error} />
     </div>
   )
@@ -825,21 +871,22 @@ export interface PermissionBatchCardProps {
 /** Several requests from one agent at once (`permission.batch`, §4.5). */
 export function PermissionBatchCard({ view, from, actions, nowSec, onDismiss, adminTag }: PermissionBatchCardProps): JSX.Element {
   const now = nowSec ?? Math.floor(Date.now() / 1000)
-  const [busy, setBusy] = useState(false)
+  const [chosen, setChosen] = useState<Chosen | null>(null)
   const [error, setError] = useState<string | null>(null)
   const agent = view.items.find((i) => i.why)?.why?.by || from || 'The agent'
   const approver = view.viewer.mode === 'approve' && view.viewer.canAnswer
   const pending = view.items.filter((i) => i.state === 'pending')
+  const busy = chosen !== null
   const all = async (answer: string): Promise<void> => {
-    if (!actions) return
-    setBusy(true)
+    if (!actions || chosen) return
     setError(null)
+    setChosen({ answer, label: answer, phase: 'sending' })
     try {
       await actions.answer({ answer })
+      setChosen({ answer, label: answer, phase: 'sent' })
     } catch (e) {
+      setChosen(null)
       setError(permissionErrorText(e))
-    } finally {
-      setBusy(false)
     }
   }
   const expiry = expiryOf(view.state === 'pending' ? 'pending' : 'done', view.expiresAt, now)
@@ -861,13 +908,21 @@ export function PermissionBatchCard({ view, from, actions, nowSec, onDismiss, ad
               label={`${PERMISSION_LABEL.allowAll} (${pending.length})`}
               testId="permission-allow-all"
               primary
+              chosen={chosen?.answer === PERMISSION_LABEL.allowAll}
               disabled={busy}
               onClick={() => void all(PERMISSION_LABEL.allowAll)}
             />
           )}
-          <CardButton label={PERMISSION_LABEL.denyAll} testId="permission-deny-all" disabled={busy} onClick={() => void all(PERMISSION_LABEL.denyAll)} />
+          <CardButton
+            label={PERMISSION_LABEL.denyAll}
+            testId="permission-deny-all"
+            chosen={chosen?.answer === PERMISSION_LABEL.denyAll}
+            disabled={busy}
+            onClick={() => void all(PERMISSION_LABEL.denyAll)}
+          />
         </div>
       )}
+      <ChosenLine chosen={chosen} />
       <ErrorLine text={error} />
       <div className="flex flex-col gap-1.5">
         {view.items.map((item) => (

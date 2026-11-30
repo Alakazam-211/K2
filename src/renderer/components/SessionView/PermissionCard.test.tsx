@@ -445,6 +445,11 @@ describe('PermissionBatchCard (§17.11.12, §4.5)', () => {
     expect(text('permission-allow-all')).toBe('Allow all (3)')
     fireEvent.click(screen.getByTestId('permission-allow-all'))
     await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: 'Allow all' }))
+    // Sent: the card waits for the daemon's doc (0.46.20), so Deny all is
+    // tried on the same card drawn again.
+    expect((screen.getByTestId('permission-deny-all') as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+    draw(batchDoc({ canAnswerAll: true }), actions)
     fireEvent.click(screen.getByTestId('permission-deny-all'))
     await waitFor(() => expect(actions.answer).toHaveBeenLastCalledWith({ answer: 'Deny all' }))
   })

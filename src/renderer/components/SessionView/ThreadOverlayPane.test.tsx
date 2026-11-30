@@ -668,18 +668,20 @@ describe('Thread overlay choice chips + secret field', () => {
         },
       },
     }
-    renderInRoom(overlayRoom,
-      <ThreadItemRow
-        item={item}
-        onAnswer={(p) => {
-          submitted.push(p.secret || '')
-        }}
-        onVoid={() => {
-          dismissed += 1
-        }}
-        cardContext={{ workspace: 'grok', server: 'This computer' }}
-      />,
-    )
+    const row = (): void =>
+      renderInRoom(overlayRoom,
+        <ThreadItemRow
+          item={item}
+          onAnswer={(p) => {
+            submitted.push(p.secret || '')
+          }}
+          onVoid={() => {
+            dismissed += 1
+          }}
+          cardContext={{ workspace: 'grok', server: 'This computer' }}
+        />,
+      )
+    row()
     const field = screen.getByTestId('thread-secret-field') as HTMLInputElement
     expect(field.type).toBe('password')
     // The prompt is in the card as plain text, not the message body.
@@ -690,6 +692,11 @@ describe('Thread overlay choice chips + secret field', () => {
     await act(async () => {})
     expect(field.value).toBe('')
     expect(screen.queryByText('s3cr3t-bytes')).toBeNull()
+    // Saved: the card waits for the daemon's doc (0.46.20), so Not now is
+    // another card's (the same one, drawn again while it waits).
+    expect((screen.getByTestId('thread-secret-dismiss') as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+    row()
     fireEvent.click(screen.getByTestId('thread-secret-dismiss'))
     expect(dismissed).toBe(1)
   })

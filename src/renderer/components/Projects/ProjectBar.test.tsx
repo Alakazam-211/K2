@@ -438,7 +438,9 @@ describe('the project bar', () => {
     const field = (await waitFor(() => screen.getByLabelText('Dashboard name'))) as HTMLInputElement
     expect(daemon.posts.find((p) => p.route === 'project-group/dashboard/create')!.body).toMatchObject({ group: 'g1', name: 'New dashboard' })
     expect(field.value).toBe('New dashboard')
-    expect(document.activeElement).toBe(field)
+    // The field takes focus in its mount effect, which can run a moment
+    // after the field is on the page: wait for it.
+    await waitFor(() => expect(document.activeElement).toBe(field))
     fireEvent.change(field, { target: { value: 'Launch week' } })
     fireEvent.keyDown(field, { key: 'Enter' })
     await waitFor(() =>

@@ -191,6 +191,9 @@ fn with_temp_home<F: FnOnce()>(f: F) {
         }
     }
     ensure_fake_gateway();
+    // The push budgets are one per process: start each test with every
+    // bucket empty, so an earlier test's pushes never hold this one's back.
+    k2_core::push::budget::global().reset_for_tests();
     let tmp = std::env::temp_dir().join(format!("k2-thread-read-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
     let shim_dir = tmp.join("shim");
     std::fs::create_dir_all(&shim_dir).expect("shim dir");

@@ -165,6 +165,17 @@ impl Budgets {
             None => self.permission.lock().unwrap_or_else(|p| p.into_inner()).get(key).map_or(0, |q| used_in(q, now)),
         }
     }
+
+    /// Tests: empty every class's window. [`global`] lives as long as the
+    /// process, so tests that share one would otherwise spend each other's
+    /// budget.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn reset_for_tests(&self) {
+        for slot in [&self.thread, &self.other, &self.badge, &self.call, &self.home_chat] {
+            slot.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        }
+        self.permission.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
 }
 
 /// The daemon-wide budgets.

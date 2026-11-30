@@ -1,0 +1,35 @@
+# k2b_pty_kill (29 instructions)
+   0: 79 16 00 00 00 00 00 00  r6 = fsi (1st argument)
+   1: 79 17 08 00 00 00 00 00  r7 = idx, the freed pty's number (2nd argument)
+   2: bf 63 00 00 00 00 00 00  r3 = fsi
+   3: 07 03 00 00 00 00 00 00  r3 = &fsi->sb
+   4: bf a1 00 00 00 00 00 00  r1 = the stack
+   5: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+   6: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+   7: 85 00 00 00 71 00 00 00  read fsi->sb (from r3)
+   8: 55 00 12 00 00 00 00 00  the read failed
+   9: 79 a3 e0 ff 00 00 00 00  r3 = fsi->sb
+  10: 15 03 10 00 00 00 00 00  no superblock
+  11: 07 03 00 00 00 00 00 00  r3 = &sb->s_dev
+  12: bf a1 00 00 00 00 00 00  r1 = the stack
+  13: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  14: b7 02 00 00 04 00 00 00  r2 = 4 bytes
+  15: 85 00 00 00 71 00 00 00  read sb->s_dev (from r3)
+  16: 55 00 0a 00 00 00 00 00  the read failed
+  17: 61 a1 e0 ff 00 00 00 00  r1 = sb->s_dev
+  18: 56 01 08 00 00 00 00 00  not the host's devpts: leave its numbers alone
+  19: 63 7a f4 ff 00 00 00 00  key = the number
+  20: 18 11 00 00 00 00 00 00  r1 = num_tags
+  21: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  22: bf a2 00 00 00 00 00 00  r2 = the stack
+  23: 07 02 00 00 f4 ff ff ff  r2 = the key
+  24: 85 00 00 00 01 00 00 00  look up the number's tag
+  25: 15 00 01 00 00 00 00 00  a number past the end: nothing to clear
+  26: 62 00 00 00 00 00 00 00  the number's tag = 0
+  27: b7 00 00 00 00 00 00 00  r0 = 0
+  28: 95 00 00 00 00 00 00 00  return 0
+# patch table: instruction, opcode found there, what the loader writes
+   3: 07  Offset(PtsFsInfoSb)
+  11: 07  Offset(SuperBlockDev)
+  18: 56  Value(HostPtsDev)
+  20: 18  Map(NumTags)

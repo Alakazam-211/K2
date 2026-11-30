@@ -477,7 +477,8 @@ fn badge_unload_runs_only_from_a_root_shell_and_only_unloads() {
     // No load path in it.
     let text = include_str!("agents_badge.rs");
     let body = &text[text.find("pub fn root_unload").unwrap()..];
-    let body = &body[..body.find("\n}\n").unwrap()];
+    // From the line after the signature (its own name ends in "load(").
+    let body = &body[body.find('\n').unwrap()..body.find("\n}\n").unwrap()];
     for w in ["load(", "preflight", "enable(", ".enrol(", "s.on = true"] {
         assert!(!body.contains(w), "root_unload has {w}");
     }

@@ -99,7 +99,7 @@ pub fn exit_values(insns: &[Insn], from: usize) -> Result<BTreeSet<i64>, String>
 
 /// Instructions from raw bytes (a translated dump).
 pub fn insns_of(bytes: &[u8]) -> Result<Vec<Insn>, String> {
-    if bytes.len() % 8 != 0 {
+    if !bytes.len().is_multiple_of(8) {
         return Err("not whole instructions".into());
     }
     Ok(bytes.chunks(8).map(Insn::from_bytes).collect())

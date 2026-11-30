@@ -1,0 +1,59 @@
+# k2b_pty_new (50 instructions)
+   0: 79 16 00 00 00 00 00 00  r6 = fsi (1st argument)
+   1: 79 17 08 00 00 00 00 00  r7 = index, the new pty's number (2nd argument)
+   2: bf 63 00 00 00 00 00 00  r3 = fsi
+   3: 07 03 00 00 00 00 00 00  r3 = &fsi->sb
+   4: bf a1 00 00 00 00 00 00  r1 = the stack
+   5: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+   6: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+   7: 85 00 00 00 71 00 00 00  read fsi->sb (from r3)
+   8: 55 00 27 00 00 00 00 00  the read failed
+   9: 79 a3 e0 ff 00 00 00 00  r3 = fsi->sb
+  10: 15 03 25 00 00 00 00 00  no superblock
+  11: 07 03 00 00 00 00 00 00  r3 = &sb->s_dev
+  12: bf a1 00 00 00 00 00 00  r1 = the stack
+  13: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  14: b7 02 00 00 04 00 00 00  r2 = 4 bytes
+  15: 85 00 00 00 71 00 00 00  read sb->s_dev (from r3)
+  16: 55 00 1f 00 00 00 00 00  the read failed
+  17: 61 a1 e0 ff 00 00 00 00  r1 = sb->s_dev
+  18: 56 01 1d 00 00 00 00 00  not the host's devpts: leave its numbers alone
+  19: b7 08 00 00 00 00 00 00  r8 = 0: the maker is not an agent
+  20: b7 01 00 00 00 00 00 00  r1 = the scope level
+  21: 85 00 00 00 7b 00 00 00  r0 = the caller's cgroup at the scope level (0 above it)
+  22: 7b 0a f8 ff 00 00 00 00  key = the maker's scope id
+  23: 18 11 00 00 00 00 00 00  r1 = scope_agent
+  24: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  25: bf a2 00 00 00 00 00 00  r2 = the stack
+  26: 07 02 00 00 f8 ff ff ff  r2 = the key
+  27: 85 00 00 00 01 00 00 00  look up the maker's agent
+  28: 15 00 01 00 00 00 00 00  not an enrolled scope: tag 0
+  29: 61 08 00 00 00 00 00 00  r8 = the maker's agent id
+  30: 63 7a f4 ff 00 00 00 00  key = the number
+  31: 18 11 00 00 00 00 00 00  r1 = num_tags
+  32: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  33: bf a2 00 00 00 00 00 00  r2 = the stack
+  34: 07 02 00 00 f4 ff ff ff  r2 = the key
+  35: 85 00 00 00 01 00 00 00  look up the number's tag
+  36: 15 00 02 00 00 00 00 00  a number past the end of the tags
+  37: 63 80 00 00 00 00 00 00  the number's tag = r8 (overwrites any earlier tag)
+  38: 05 00 09 00 00 00 00 00  done
+  39: 62 0a f0 ff 00 00 00 00  key 0
+  40: 18 11 00 00 00 00 00 00  r1 = health
+  41: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  42: bf a2 00 00 00 00 00 00  r2 = the stack
+  43: 07 02 00 00 f0 ff ff ff  r2 = the key
+  44: 85 00 00 00 01 00 00 00  look up the counters
+  45: 15 00 02 00 00 00 00 00  no counters (never on a loaded map)
+  46: b7 01 00 00 01 00 00 00  r1 = 1
+  47: db 10 00 00 00 00 00 00  count a number past the end
+  48: b7 00 00 00 00 00 00 00  r0 = 0
+  49: 95 00 00 00 00 00 00 00  return 0
+# patch table: instruction, opcode found there, what the loader writes
+   3: 07  Offset(PtsFsInfoSb)
+  11: 07  Offset(SuperBlockDev)
+  18: 56  Value(HostPtsDev)
+  20: b7  Value(ScopeLevel)
+  23: 18  Map(ScopeAgent)
+  31: 18  Map(NumTags)
+  40: 18  Map(Health)

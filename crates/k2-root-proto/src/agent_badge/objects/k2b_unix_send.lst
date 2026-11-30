@@ -1,0 +1,190 @@
+# k2b_unix_send (167 instructions)
+   0: 79 13 08 00 00 00 00 00  r3 = other, the receiving socket (2nd argument)
+   1: b7 06 00 00 00 00 00 00  r6 = 0 until other->sk is read
+   2: 15 03 07 00 00 00 00 00  no other socket
+   3: 07 03 00 00 00 00 00 00  r3 = &other->sk
+   4: bf a1 00 00 00 00 00 00  r1 = the stack
+   5: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+   6: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+   7: 85 00 00 00 71 00 00 00  read other->sk (from r3)
+   8: 55 00 01 00 00 00 00 00  the read failed
+   9: 79 a6 e0 ff 00 00 00 00  r6 = other->sk
+  10: b7 01 00 00 00 00 00 00  r1 = the scope level
+  11: 85 00 00 00 7b 00 00 00  r0 = the caller's cgroup at the scope level (0 above it)
+  12: bf 09 00 00 00 00 00 00  r9 = the caller's scope id
+  13: bf 63 00 00 00 00 00 00  r3 = the socket
+  14: b7 08 00 00 00 00 00 00  0 until the socket's scope is read
+  15: 15 03 2a 00 00 00 00 00  no socket
+  16: 07 03 00 00 00 00 00 00  r3 = &sk->sk_cgrp_data
+  17: 07 03 00 00 00 00 00 00  r3 = &sk->sk_cgrp_data.cgroup
+  18: bf a1 00 00 00 00 00 00  r1 = the stack
+  19: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  20: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+  21: 85 00 00 00 71 00 00 00  read the socket's cgroup (from r3)
+  22: 55 00 23 00 00 00 00 00  the read failed
+  23: 79 a7 e0 ff 00 00 00 00  r7 = the socket's cgroup
+  24: 15 07 21 00 00 00 00 00  no cgroup
+  25: bf 73 00 00 00 00 00 00  r3 = the cgroup
+  26: 07 03 00 00 00 00 00 00  r3 = &cgroup->level
+  27: bf a1 00 00 00 00 00 00  r1 = the stack
+  28: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  29: b7 02 00 00 04 00 00 00  r2 = 4 bytes
+  30: 85 00 00 00 71 00 00 00  read cgroup->level (from r3)
+  31: 55 00 1a 00 00 00 00 00  the read failed
+  32: 61 a1 e0 ff 00 00 00 00  r1 = cgroup->level
+  33: a5 01 18 00 00 00 00 00  above the scope level: no scope
+  34: bf 73 00 00 00 00 00 00  r3 = the cgroup
+  35: 07 03 00 00 00 00 00 00  r3 = &cgroup->ancestors[scope level]
+  36: bf a1 00 00 00 00 00 00  r1 = the stack
+  37: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  38: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+  39: 85 00 00 00 71 00 00 00  read the ancestor at the scope level (from r3)
+  40: 55 00 11 00 00 00 00 00  the read failed
+  41: 79 a3 e0 ff 00 00 00 00  r3 = the ancestor at the scope level
+  42: 15 03 0f 00 00 00 00 00  no ancestor
+  43: 07 03 00 00 00 00 00 00  r3 = &ancestor->kn
+  44: bf a1 00 00 00 00 00 00  r1 = the stack
+  45: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  46: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+  47: 85 00 00 00 71 00 00 00  read ancestor->kn (from r3)
+  48: 55 00 09 00 00 00 00 00  the read failed
+  49: 79 a3 e0 ff 00 00 00 00  r3 = ancestor->kn
+  50: 15 03 07 00 00 00 00 00  no kernfs node
+  51: 07 03 00 00 00 00 00 00  r3 = &kn->id
+  52: bf a1 00 00 00 00 00 00  r1 = the stack
+  53: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  54: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+  55: 85 00 00 00 71 00 00 00  read the socket's scope id (from r3)
+  56: 55 00 01 00 00 00 00 00  the read failed
+  57: 79 a8 e0 ff 00 00 00 00  r8 = the socket's scope id
+  58: 7b 9a f8 ff 00 00 00 00  key = the caller's scope id
+  59: 18 11 00 00 00 00 00 00  r1 = scope_agent
+  60: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  61: bf a2 00 00 00 00 00 00  r2 = the stack
+  62: 07 02 00 00 f8 ff ff ff  r2 = the key
+  63: 85 00 00 00 01 00 00 00  look up the caller's agent
+  64: 15 00 51 00 00 00 00 00  the caller is not in an enrolled scope: count only
+  65: 61 07 00 00 00 00 00 00  r7 = the caller's agent id
+  66: 15 07 4f 00 00 00 00 00  agent id 0: count only
+  67: 15 08 0b 00 00 00 00 00  the peer's scope is unknown
+  68: 1d 98 4b 00 00 00 00 00  the peer socket was made in the caller's own scope: allow
+  69: 7b 8a f8 ff 00 00 00 00  key = the peer's scope id
+  70: 18 11 00 00 00 00 00 00  r1 = scope_agent
+  71: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  72: bf a2 00 00 00 00 00 00  r2 = the stack
+  73: 07 02 00 00 f8 ff ff ff  r2 = the key
+  74: 85 00 00 00 01 00 00 00  look up the peer's agent
+  75: 15 00 03 00 00 00 00 00  the peer's scope is not enrolled
+  76: 61 01 00 00 00 00 00 00  r1 = the peer's agent id
+  77: 15 01 01 00 00 00 00 00  agent id 0 matches nothing
+  78: 1d 71 41 00 00 00 00 00  the peer socket is the caller's agent's: allow
+  79: 15 06 34 00 00 00 00 00  no peer socket
+  80: bf 63 00 00 00 00 00 00  r3 = the peer socket (a unix_sock)
+  81: 07 03 00 00 00 00 00 00  r3 = &unix_sk->path
+  82: 07 03 00 00 00 00 00 00  r3 = &unix_sk->path.dentry
+  83: bf a1 00 00 00 00 00 00  r1 = the stack
+  84: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  85: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+  86: 85 00 00 00 71 00 00 00  read the bound path's dentry (from r3)
+  87: 55 00 2c 00 00 00 00 00  the read failed
+  88: 79 a3 e0 ff 00 00 00 00  r3 = the bound path's dentry
+  89: 15 03 2a 00 00 00 00 00  not bound to a path (unbound or abstract)
+  90: 07 03 00 00 00 00 00 00  r3 = &dentry->d_inode
+  91: bf a1 00 00 00 00 00 00  r1 = the stack
+  92: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+  93: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+  94: 85 00 00 00 71 00 00 00  read the path's inode (from r3)
+  95: 55 00 24 00 00 00 00 00  the read failed
+  96: 79 a6 e0 ff 00 00 00 00  r6 = the path's inode
+  97: 15 06 22 00 00 00 00 00  no inode
+  98: bf 63 00 00 00 00 00 00  r3 = the inode
+  99: 07 03 00 00 00 00 00 00  r3 = &inode->i_ino
+ 100: bf a1 00 00 00 00 00 00  r1 = the stack
+ 101: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+ 102: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+ 103: 85 00 00 00 71 00 00 00  read the inode number (from r3)
+ 104: 55 00 1b 00 00 00 00 00  the read failed
+ 105: 79 a1 e0 ff 00 00 00 00  r1 = the inode number
+ 106: 15 01 19 00 00 00 00 00  inode number 0
+ 107: 7b 1a f0 ff 00 00 00 00  key.inode = the inode number
+ 108: bf 63 00 00 00 00 00 00  r3 = the inode
+ 109: 07 03 00 00 00 00 00 00  r3 = &inode->i_sb
+ 110: bf a1 00 00 00 00 00 00  r1 = the stack
+ 111: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+ 112: b7 02 00 00 08 00 00 00  r2 = 8 bytes
+ 113: 85 00 00 00 71 00 00 00  read the inode's superblock (from r3)
+ 114: 55 00 11 00 00 00 00 00  the read failed
+ 115: 79 a3 e0 ff 00 00 00 00  r3 = the inode's superblock
+ 116: 15 03 0f 00 00 00 00 00  no superblock
+ 117: 07 03 00 00 00 00 00 00  r3 = &sb->s_dev
+ 118: bf a1 00 00 00 00 00 00  r1 = the stack
+ 119: 07 01 00 00 e0 ff ff ff  r1 = the scratch slot
+ 120: b7 02 00 00 04 00 00 00  r2 = 4 bytes
+ 121: 85 00 00 00 71 00 00 00  read the superblock's s_dev (from r3)
+ 122: 55 00 09 00 00 00 00 00  the read failed
+ 123: 61 a1 e0 ff 00 00 00 00  r1 = the superblock's s_dev
+ 124: 63 1a ec ff 00 00 00 00  key.dev = s_dev
+ 125: 63 7a e8 ff 00 00 00 00  key.agent = the caller's agent id
+ 126: 18 11 00 00 00 00 00 00  r1 = allow_sock
+ 127: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+ 128: bf a2 00 00 00 00 00 00  r2 = the stack
+ 129: 07 02 00 00 e8 ff ff ff  r2 = the key
+ 130: 85 00 00 00 01 00 00 00  look up (agent, dev, inode)
+ 131: 55 00 0c 00 00 00 00 00  listed for the caller's agent: allow
+ 132: a5 07 09 00 10 00 00 00  a load-time test agent: not counted
+ 133: 62 0a dc ff 00 00 00 00  key 0
+ 134: 18 11 00 00 00 00 00 00  r1 = health
+ 135: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+ 136: bf a2 00 00 00 00 00 00  r2 = the stack
+ 137: 07 02 00 00 dc ff ff ff  r2 = the key
+ 138: 85 00 00 00 01 00 00 00  look up the counters
+ 139: 15 00 02 00 00 00 00 00  no counters (never on a loaded map)
+ 140: b7 01 00 00 01 00 00 00  r1 = 1
+ 141: db 10 08 00 00 00 00 00  count a disagreement
+ 142: b7 00 00 00 91 ff ff ff  r0 = -ECONNREFUSED
+ 143: 95 00 00 00 00 00 00 00  refuse
+ 144: b7 00 00 00 00 00 00 00  r0 = 0
+ 145: 95 00 00 00 00 00 00 00  allow: the kernel's own checks run
+ 146: 15 08 12 00 00 00 00 00  the peer's scope is unknown
+ 147: 7b 8a f8 ff 00 00 00 00  key = the peer's scope id
+ 148: 18 11 00 00 00 00 00 00  r1 = scope_agent
+ 149: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+ 150: bf a2 00 00 00 00 00 00  r2 = the stack
+ 151: 07 02 00 00 f8 ff ff ff  r2 = the key
+ 152: 85 00 00 00 01 00 00 00  look up the peer's agent
+ 153: 15 00 0b 00 00 00 00 00  the peer's scope is not enrolled
+ 154: 61 01 00 00 00 00 00 00  r1 = the peer's agent id
+ 155: 15 01 09 00 00 00 00 00  agent id 0 matches nothing
+ 156: 62 0a dc ff 00 00 00 00  key 0
+ 157: 18 11 00 00 00 00 00 00  r1 = health
+ 158: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+ 159: bf a2 00 00 00 00 00 00  r2 = the stack
+ 160: 07 02 00 00 dc ff ff ff  r2 = the key
+ 161: 85 00 00 00 01 00 00 00  look up the counters
+ 162: 15 00 02 00 00 00 00 00  no counters (never on a loaded map)
+ 163: b7 01 00 00 01 00 00 00  r1 = 1
+ 164: db 10 10 00 00 00 00 00  count a connect into a fenced session from outside its agent
+ 165: b7 00 00 00 00 00 00 00  r0 = 0
+ 166: 95 00 00 00 00 00 00 00  return 0
+# patch table: instruction, opcode found there, what the loader writes
+   3: 07  Offset(SocketSk)
+  10: b7  Value(ScopeLevel)
+  16: 07  Offset(SockCgrpData)
+  17: 07  Offset(SockCgroupDataCgroup)
+  26: 07  Offset(CgroupLevel)
+  33: a5  Value(ScopeLevel)
+  35: 07  Offset(CgroupAncestorAtScopeLevel)
+  43: 07  Offset(CgroupKn)
+  51: 07  Offset(KernfsNodeId)
+  59: 18  Map(ScopeAgent)
+  70: 18  Map(ScopeAgent)
+  81: 07  Offset(UnixSockPath)
+  82: 07  Offset(PathDentry)
+  90: 07  Offset(DentryInode)
+  99: 07  Offset(InodeIno)
+ 109: 07  Offset(InodeSb)
+ 117: 07  Offset(SuperBlockDev)
+ 126: 18  Map(AllowSock)
+ 134: 18  Map(Health)
+ 148: 18  Map(ScopeAgent)
+ 157: 18  Map(Health)

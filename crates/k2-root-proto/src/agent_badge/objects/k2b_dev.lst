@@ -1,0 +1,47 @@
+# k2b_dev (42 instructions)
+   0: 61 12 00 00 00 00 00 00  r2 = access_type
+   1: 54 02 00 00 ff ff 00 00  r2 = the device type
+   2: 55 02 23 00 02 00 00 00  a block device: allow
+   3: 61 16 04 00 00 00 00 00  r6 = major
+   4: 61 17 08 00 00 00 00 00  r7 = minor (all 32 bits: a pty's whole number)
+   5: 15 06 1f 00 05 00 00 00  major 5: /dev/console?
+   6: 15 06 21 00 02 00 00 00  char major 2: refuse
+   7: 15 06 20 00 03 00 00 00  char major 3: refuse
+   8: 15 06 1f 00 04 00 00 00  char major 4: refuse
+   9: 15 06 1e 00 07 00 00 00  char major 7: refuse
+  10: 15 06 1d 00 cc 00 00 00  char major 204: refuse
+  11: 15 06 1c 00 e5 00 00 00  char major 229: refuse
+  12: a5 06 19 00 88 00 00 00  below 136: allow
+  13: 25 06 18 00 8f 00 00 00  above 143: allow
+  14: 55 06 19 00 88 00 00 00  137-143: refuse
+  15: 63 7a fc ff 00 00 00 00  key = the pty's number
+  16: 18 11 00 00 00 00 00 00  r1 = num_tags
+  17: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  18: bf a2 00 00 00 00 00 00  r2 = the stack
+  19: 07 02 00 00 fc ff ff ff  r2 = the key
+  20: 85 00 00 00 01 00 00 00  look up the number's tag
+  21: 15 00 12 00 00 00 00 00  past the end of the tags: refuse
+  22: 61 08 00 00 00 00 00 00  r8 = the number's tag
+  23: 15 08 10 00 00 00 00 00  tag 0 (nobody's): refuse
+  24: b7 01 00 00 00 00 00 00  r1 = the scope level
+  25: 85 00 00 00 7b 00 00 00  r0 = the caller's cgroup at the scope level (0 above it)
+  26: 7b 0a f0 ff 00 00 00 00  key = the opener's scope id
+  27: 18 11 00 00 00 00 00 00  r1 = scope_agent
+  28: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  29: bf a2 00 00 00 00 00 00  r2 = the stack
+  30: 07 02 00 00 f0 ff ff ff  r2 = the key
+  31: 85 00 00 00 01 00 00 00  look up the opener's agent
+  32: 15 00 07 00 00 00 00 00  the opener's scope is not enrolled: refuse
+  33: 61 01 00 00 00 00 00 00  r1 = the opener's agent id
+  34: 15 01 05 00 00 00 00 00  agent id 0: refuse
+  35: 5d 81 04 00 00 00 00 00  another agent's pty: refuse
+  36: 05 00 01 00 00 00 00 00  the opener's agent made it: allow
+  37: 15 07 02 00 01 00 00 00  5:1, /dev/console: refuse
+  38: b7 00 00 00 01 00 00 00  r0 = 1
+  39: 95 00 00 00 00 00 00 00  allow
+  40: b7 00 00 00 00 00 00 00  r0 = 0
+  41: 95 00 00 00 00 00 00 00  refuse
+# patch table: instruction, opcode found there, what the loader writes
+  16: 18  Map(NumTags)
+  24: b7  Value(ScopeLevel)
+  27: 18  Map(ScopeAgent)

@@ -18,7 +18,7 @@ pub const MAP_FD_BASE: i32 = 100;
 #[derive(Clone, Debug)]
 pub enum Map {
     Hash { key: usize, value: usize, entries: HashMap<Vec<u8>, usize> },
-    Array { value: usize, entries: Vec<usize> },
+    Array { entries: Vec<usize> },
 }
 
 /// The world a program runs in.
@@ -38,9 +38,9 @@ impl World {
     pub fn new(num_tags: usize) -> Self {
         let mut w = World { ctx: Vec::new(), kmem: HashMap::new(), ancestors: Vec::new(), maps: HashMap::new(), values: Vec::new(), helper_calls: Vec::new() };
         let tags: Vec<usize> = (0..num_tags).map(|_| w.region(4)).collect();
-        w.maps.insert(MapRef::NumTags, Map::Array { value: 4, entries: tags });
+        w.maps.insert(MapRef::NumTags, Map::Array { entries: tags });
         let h = w.region(super::progs::HEALTH_VALUE_SIZE as usize);
-        w.maps.insert(MapRef::Health, Map::Array { value: super::progs::HEALTH_VALUE_SIZE as usize, entries: vec![h] });
+        w.maps.insert(MapRef::Health, Map::Array { entries: vec![h] });
         w.maps.insert(MapRef::ScopeAgent, Map::Hash { key: 8, value: 4, entries: HashMap::new() });
         w.maps.insert(MapRef::AllowSock, Map::Hash { key: 16, value: 4, entries: HashMap::new() });
         w

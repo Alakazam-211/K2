@@ -3165,6 +3165,7 @@ mod tests {
                     assert_eq!(cap, Some(crate::pg_dual::CAP_DUAL_SECRET))
                 }
                 Verb::PgForceRls { .. } => assert_eq!(cap, Some(crate::pg_dual::CAP_FORCE_OIDS)),
+                Verb::AgentBadge(crate::agent_badge::BadgeVerb::Allow { .. }) => assert_eq!(cap, Some(crate::agent_badge::ALLOW_STDIN_CAP)),
                 _ => assert_eq!(cap, None, "{v:?} reads no stdin"),
             }
             if v.class() == Class::Daemon

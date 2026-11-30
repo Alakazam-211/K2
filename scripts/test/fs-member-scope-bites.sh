@@ -6,18 +6,28 @@
 #   bash scripts/test/fs-member-scope-bites.sh            # every bite
 #   BITES_SET=lib bash scripts/test/fs-member-scope-bites.sh   # unit-test bites
 #   BITES_SET=it  bash scripts/test/fs-member-scope-bites.sh   # end-to-end bites
+#   BITES_PART=2/3 bash scripts/test/fs-member-scope-bites.sh  # every third bite, from the 2nd
+# A bite rebuilds the daemon, so split a long run into parts (one job each,
+# well under the 2 h job limit). Each result prints as it finishes.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
-pass=0; fail=0
+pass=0; fail=0; seen=0
 IT=fs_member_scope_integration
+BAK=/tmp/fs-scope-bite.bak
 
 # bite <set> <name> <crate> <test target: lib | integration name> <file> <old> <new> <test filter>
 bite() {
     local set="$1" name="$2" crate="$3" target="$4" file="$5" old="$6" new="$7" filter="$8"
     case "${BITES_SET:-all}" in all|"$set") ;; *) return ;; esac
     case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
-    cp "$file" "/tmp/bite.bak"
+    seen=$((seen + 1))
+    if [ -n "${BITES_PART:-}" ]; then
+        local k="${BITES_PART%/*}" n="${BITES_PART#*/}"
+        [ $(( (seen - 1) % n + 1 )) -eq "$k" ] || return
+    fi
+    echo "BITE $name: running ($(date -u +%H:%M:%S))"
+    cp "$file" "$BAK"
     if ! python3 - "$file" "$old" "$new" <<'PY'
 import sys
 p, old, new = sys.argv[1:4]
@@ -27,7 +37,7 @@ if old not in s:
 open(p, "w").write(s.replace(old, new, 1))
 PY
     then
-        echo "BITE $name: the line to break wasn't found (stale bite)"; fail=$((fail + 1)); cp /tmp/bite.bak "$file"; return
+        echo "BITE $name: the line to break wasn't found (stale bite)"; fail=$((fail + 1)); restore "$file"; return
     fi
     local which=(--lib)
     [ "$target" = lib ] || which=(--test "$target")
@@ -39,7 +49,16 @@ PY
     else
         echo "BITE $name: caught"; pass=$((pass + 1))
     fi
-    cp /tmp/bite.bak "$file"
+    restore "$file"
+}
+
+# Put the file back from the copy and prove it with cmp; a file that isn't
+# back stops the run (later bites would test a broken tree).
+restore() {
+    cp "$BAK" "$1"
+    if ! cmp -s "$BAK" "$1"; then
+        echo "RESTORE FAILED for $1: stopping"; exit 2
+    fi
 }
 
 G=crates/k2-daemon/src/fs_scope.rs

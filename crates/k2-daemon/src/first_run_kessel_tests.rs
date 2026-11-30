@@ -756,7 +756,8 @@ fn kessel_is_made_with_the_switches_off_and_a_notice() {
     let id = out["workspaceId"].as_str().expect("id").to_string();
     let handle = out["handle"].as_str().expect("handle").to_string();
     assert!(!k2_core::workspace::settings::agents_can_request_permissions(&id), "the cards switch stays off");
-    for a in KESSEL_STARTER_PERMISSIONS {
+    // "Manage K2 projects" is on by default for every agent.
+    for a in KESSEL_STARTER_PERMISSIONS.iter().filter(|a| **a != "projects.manage") {
         assert!(!on(&id, a), "{a} stays off");
     }
     let notice = out["notice"].as_str().expect("notice");
@@ -790,7 +791,8 @@ fn kessel_from_a_phone_is_made_with_the_switches_off() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let out = json_of(&r);
     let id = out["workspaceId"].as_str().expect("id").to_string();
-    for a in KESSEL_STARTER_PERMISSIONS {
+    // "Manage K2 projects" is on by default for every agent.
+    for a in KESSEL_STARTER_PERMISSIONS.iter().filter(|a| **a != "projects.manage") {
         assert!(!on(&id, a), "{a} stays off from a phone");
     }
     assert!(!out["turnOn"].as_array().expect("turnOn").is_empty(), "{out}");

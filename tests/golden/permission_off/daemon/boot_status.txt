@@ -112,4 +112,6 @@ features:
   connect-db-guard-v1
   jobs-ui-v1
   cards-v3
+  agent-access-write-v1
+  agent-access-signed-on-v1
   boot-status-views-v1

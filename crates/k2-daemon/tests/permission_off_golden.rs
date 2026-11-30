@@ -77,6 +77,9 @@
 //! One more `/boot-status` key was added on purpose (SOC 2 report card
 //! B-8): `startedAt` (the daemon's start time on the full views; nothing
 //! about permission cards), so `boot_status.txt` lists it.
+//! Two `/boot-status` features were added on purpose (0.46.20, the Agent
+//! tab's switches from a phone): `agent-access-write-v1` and
+//! `agent-access-signed-on-v1` (nothing about permission cards).
 //!
 //! No vault, keychain, real `~/.k2` or running daemon is touched: `$HOME` is
 //! a short temp dir under /tmp (Unix socket paths are length-capped).

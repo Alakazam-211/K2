@@ -81,6 +81,7 @@ const PROJECT_ROW_KEYS: &[&str] = &[
     "lastOpenedAt",
     "mailManageEnabled",
     "manuallyActive",
+    "masterAllows",
     "mobileTabEnabled",
     "name",
     "path",
@@ -228,12 +229,16 @@ async fn default_list_is_unchanged_and_rev_list_sends_revisions() {
     let d = test_harness::start(OWNER).await;
     let port = d.port;
     tokio::task::spawn_blocking(move || {
-        // Default: byte for byte what the core read serializes to.
+        // Default: what the core read serializes to, plus each row's
+        // `masterAllows` (agent-access-write-v1, 0.46.20: the server-wide
+        // masters on now, none here).
         let plain = list(port, OWNER, "");
         assert_eq!(plain.status, 200, "{}", plain.text());
-        let want = serde_json::to_string(&projects_ops::projects_list_with_workspaces_read().expect("core read"))
-            .expect("serialize");
-        assert_eq!(plain.text(), want, "the default list is the core read, unchanged");
+        let mut want = serde_json::to_value(projects_ops::projects_list_with_workspaces_read().expect("core read")).expect("serialize");
+        for row in want.as_array_mut().expect("rows") {
+            row.as_object_mut().expect("row").insert("masterAllows".into(), serde_json::json!([]));
+        }
+        assert_eq!(plain.json(), want, "the default list is the core read, with masterAllows");
         let rows = rows_by_id(&plain.json());
         let (ra, rb) = (&rows[&a], &rows[&b]);
         let snapshot: BTreeSet<String> = PROJECT_ROW_KEYS.iter().map(|k| k.to_string()).collect();

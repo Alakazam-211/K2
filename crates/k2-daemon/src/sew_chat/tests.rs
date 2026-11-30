@@ -1431,6 +1431,10 @@ fn turning_the_switch_on_makes_the_account_and_off_keeps_it() {
     let _e = env();
     chat_on();
     let on = |value: bool| crate::sidecar_routes::access_entry(&crate::permission::actions::Answerer::OwnerToken, &json!({"toggle": "chat_manage", "workspace": WC, "value": value}));
+    // 0.46.20: an in-process ON is one the loosening gate passed (Settings
+    // and cards pass it first, with the person's confirm).
+    let ws = crate::sidecar_routes::workspace_by_token(WC).expect("the agent");
+    crate::agent_access::presence::mark_proven(&crate::agent_access::presence::Loosening::new(&ws.id, "chat_manage", None));
     let r = on(true);
     assert!(r.status.starts_with("200"), "{}", r.body);
     assert_eq!(serde_json::from_str::<Value>(&r.body).expect("json")["chatAccountMade"], json!(true), "{}", r.body);

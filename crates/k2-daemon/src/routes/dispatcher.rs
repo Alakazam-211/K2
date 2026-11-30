@@ -10596,11 +10596,15 @@ async fn handle_one_request(
             let p_owned = p.to_string();
             let manages = super::http::token_is_owner_or_admin(&query, state.token.as_str());
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let result = tokio::task::spawn_blocking(move || match p_owned.as_str() {
-                "/cli/db/create" => crate::agent_access::presence::db_create_door(&cred, &body_bytes, || {
-                    crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages)
-                }),
-                _ => crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages),
+            let result = tokio::task::spawn_blocking(move || {
+                let run = || crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages);
+                // A database create's access raise takes the person's
+                // confirm first (`agent_access::presence`).
+                if p_owned == "/cli/db/create" {
+                    crate::agent_access::presence::db_create_door(&cred, &body_bytes, run)
+                } else {
+                    run()
+                }
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {

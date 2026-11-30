@@ -761,7 +761,8 @@ fn claude_home(i: &ViewInputs) -> Result<PathBuf, String> {
 /// path as Claude Code writes it ([`crate::chat_history::claude_project_hash`]:
 /// every character but a letter or digit becomes `-`). Refused when another
 /// registered workspace's path gives the same name (`/w/a-b` and `/w/a/b`
-/// both give `-w-a-b`), when the registered workspaces aren't known, when
+/// both give `-w-a-b`; a second row for the same folder, or one linking to
+/// it, too), when the registered workspaces aren't known, when
 /// the name is longer than Claude Code uses as is, or when `projects` or
 /// the folder itself is a link (a link made before the fence went on would
 /// open its target).
@@ -772,7 +773,9 @@ pub fn claude_project_dir(i: &ViewInputs, dir: &Path) -> Result<PathBuf, String>
         return Err(format!("the workspace's Claude Code project name is longer than {CLAUDE_PROJECT_NAME_MAX} characters"));
     }
     let Some(others) = i.workspaces else { return Err("the server's registered workspaces aren't known".into()) };
-    if let Some(o) = others.iter().find(|o| canon(o) != ws && crate::chat_history::claude_project_hash(&s(o)) == name) {
+    // Every other registered row, by its own path: one that is (or links
+    // to) the same folder counts as another workspace too.
+    if let Some(o) = others.iter().find(|o| o.as_path() != i.workspace && crate::chat_history::claude_project_hash(&s(o)) == name) {
         return Err(format!("another workspace ({}) has the same Claude Code project name ({name})", o.display()));
     }
     let projects = canon(dir).join("projects");
@@ -1239,7 +1242,7 @@ pub fn spec_json(spec: &ExecSpec) -> Result<String, String> {
     if json.len() > SPEC_MAX {
         let rules = spec.fence.as_ref().map_or(0, |v| v.ro.len() + v.rw.len());
         return Err(format!(
-            "the folder fence's view has {rules} rules ({} KiB), more than a session start can carry ({} KiB): a folder {} carves (/tmp, /dev, /run) holds too many entries; the session doesn't start",
+            "the folder fence's view has {rules} rules ({} KiB), more than a session start can carry ({} KiB): a folder {} carves (/tmp, /dev) holds too many entries; the session doesn't start",
             json.len() / 1024,
             SPEC_MAX / 1024,
             crate::brand::PRODUCT_NAME

@@ -92,10 +92,13 @@ fn a_claude_project_name_another_workspace_shares_is_never_opened() {
         let v = view_of(&home, &k2, ws, &tmp, &env, Some(both.as_slice()));
         assert!(!opens(&v, &shared.join("memory/MEMORY.md")), "{}: a shared name is opened for neither: {:?}", ws.display(), v.rw);
     }
-    // The same workspace registered by another spelling (a link to it) is itself.
+    // Registered alone, its folder is its own.
+    let v = view_of(&home, &k2, &x, &tmp, &env, Some(vec![x.clone()].as_slice()));
+    assert!(opens(&v, &shared), "its own folder: {:?}", v.rw);
+    // A second row whose path links to the same folder is another workspace.
     symlink(&x, home.join("x-link")).unwrap();
     let v = view_of(&home, &k2, &x, &tmp, &env, Some(vec![x.clone(), home.join("x-link")].as_slice()));
-    assert!(opens(&v, &shared), "its own folder, registered through a link too: {:?}", v.rw);
+    assert!(!opens(&v, &shared), "a second row for the same folder: {:?}", v.rw);
     // Unknown registered workspaces: none.
     let v = view_of(&home, &k2, &a, &tmp, &env, None);
     assert!(!v.rw.iter().any(|r| r.contains("/projects")), "{:?}", v.rw);

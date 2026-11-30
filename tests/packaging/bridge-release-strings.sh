@@ -11,8 +11,9 @@
 # marker a debug k2-deskd carries, crates/k2-deskd-proto) is refused.
 # A partner build (--brand other than k2 or k5; default: the id in
 # $K2_BRAND_DIR/brand.toml, else k2): also k5-handover, takeover-pending,
-# --retire-k2-vault-keys, --retire-k2-app-items and --k5-person-check (the
-# handover's, and the daemon's person-check mode), and
+# --retire-k2-vault-keys, --retire-k2-app-items, --k5-person-check and
+# --k5-move-back (the handover's, and the daemon's person-check and Move
+# back modes), k2-handoff.json (K5's handoff file), and
 # takeover.json, k5-home-takeover, takeover-pending.json and "This
 # computer runs K5 now" (the takeover marker's reader, its stop and the
 # shell's guard): the switch's words a partner build compiles out.
@@ -30,7 +31,7 @@ set -euo pipefail
 export LC_ALL=C
 
 EVERY=(K2_TAKEOVER_RIG_SUCCESSOR dev.k2.rig. K2_DESKD_DEV_PEER_REQUIREMENT)
-PARTNER=(k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items --k5-person-check K2_TAKEOVER_RIG_SUCCESSOR
+PARTNER=(k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items --k5-person-check --k5-move-back k2-handoff.json K2_TAKEOVER_RIG_SUCCESSOR
     takeover.json k5-home-takeover takeover-pending.json "This computer runs K5 now")
 
 usage() { echo "usage: $0 [--brand ID] [--also WORD]... <file or folder>... | --self-test" >&2; exit 2; }
@@ -157,6 +158,7 @@ PY
     mk deskd-debug cffaedfe "anchor apple generic" "K2_DESKD_DEV_PEER_REQUIREMENT"
     mk serve 7f454c46 "k5-handover.sock" "takeover-pending.json" "--retire-k2-vault-keys" "--retire-k2-app-items"
     mk person 7f454c46 "usage: k2-daemon --k5-person-check"
+    mk moveback 7f454c46 "k2-daemon --k5-move-back takes no other argument" "dev.k5.app/k2-handoff.json"
     mk glued 7f454c46 "xxk5-handover-servedxx"
     mk marker 7f454c46 "takeover.json" "k5-home-takeover" "This computer runs K5 now: its home is K5's"
     # A program carrying a shell script as a gzip member (as k5 does).
@@ -196,6 +198,12 @@ PY
     run --brand xy "$t/person"
     [ "$rc" = 1 ] && [[ "$out" == *"holds '--k5-person-check'"* ]] && [[ "$out" == *"REFUSED: 1 finding(s)"* ]] \
         || die "the person-check mode in brand xy: $rc $out"; ok
+    # Move back and K5's handoff file: brand k2's, never a partner's.
+    run --brand k2 "$t/moveback"
+    [ "$rc" = 0 ] || die "Move back in brand k2: $rc $out"; ok
+    run --brand xy "$t/moveback"
+    [ "$rc" = 1 ] && [[ "$out" == *"holds '--k5-move-back'"* ]] && [[ "$out" == *"holds 'k2-handoff.json'"* ]] \
+        || die "Move back in brand xy: $rc $out"; ok
     # The takeover marker's reader and the shell's guard: ours, never a partner's.
     run --brand k2 "$t/marker"
     [ "$rc" = 0 ] || die "the marker words in brand k2: $rc $out"; ok

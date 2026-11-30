@@ -747,6 +747,32 @@ pub fn validate_skin_root(workspace: &Path, raw: &str) -> Result<String, String>
     Ok(t.replace('\\', "/"))
 }
 
+/// Whether a nested label's `target` (`127.0.0.1:N`, `localhost:N`,
+/// `[::1]:N`) is a `--skin` site's browser helper: a published service of
+/// kind skin listens on that loopback port (0.46.20, the tunnel then owns
+/// `X-Forwarded-Proto` on the way in: `tunnel_tls_listener::nested_rewrite`).
+pub(crate) fn is_skin_helper_target(target: &str) -> bool {
+    let Some((host, port)) = target.trim().rsplit_once(':') else {
+        return false;
+    };
+    let loopback = matches!(host, "localhost" | "[::1]") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    let Ok(port) = port.parse::<u16>() else {
+        return false;
+    };
+    if !loopback {
+        return false;
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    match ps::list_all(&conn) {
+        Ok(rows) => rows.iter().any(|r| r.kind == KIND_SKIN && r.port == i64::from(port)),
+        Err(e) => {
+            log_debug!("[publish] skin helper lookup for {target}: {e} (treated as not a helper)");
+            false
+        }
+    }
+}
+
 fn spawn_skin_helper(
     row: &ps::PublishedService,
     project_id: &str,

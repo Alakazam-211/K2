@@ -730,8 +730,11 @@ where
     let activity = AtomicU64::new(0);
     let replay = client_ip::Replay::new(peeked.bytes, &mut *client);
     let counted = Activity { inner: replay, n: &activity };
+    // Always a rewrite here; a `--skin` site's helper also gets K2's own
+    // `X-Forwarded-Proto: https` (`nested_rewrite`, 0.46.20).
+    let mode = crate::tunnel_tls_listener::nested_rewrite(&g.upstream, true, ip).await.unwrap_or(client_ip::Mode::Tunnel(ip));
     let res = tokio::select! {
-        r = client_ip::forward_gated(counted, &mut upstream, client_ip::Mode::Tunnel(ip), hooks) => {
+        r = client_ip::forward_gated(counted, &mut upstream, mode, hooks) => {
             r.map_err(|e| format!("splice TLS↔site {}: {e}", g.upstream))
         }
         _ = conn.watchdog(&activity) => {

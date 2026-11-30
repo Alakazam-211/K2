@@ -980,3 +980,95 @@ fn e2e_off_refuses_private_and_pin() {
     let why = door_refusal("anything").expect("E2E off");
     assert!(why.starts_with("visibility_door_unsupported:") && why.contains("E2E"), "{why}");
 }
+
+/// `--skin` service rows this test made; removed when it ends, pass or fail
+/// (the test database is shared, and a stray skin row on a port another
+/// test binds would change what that test's site sees).
+struct SkinRows(String);
+
+impl Drop for SkinRows {
+    fn drop(&mut self) {
+        let ws = self.0.clone();
+        let _ = db(|c| c.execute("DELETE FROM published_services WHERE project_id = ?1", params![ws]));
+    }
+}
+
+/// Every value of header `name` in one request head.
+fn head_values(head: &str, name: &str) -> Vec<String> {
+    head.lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .filter(|(n, _)| n.trim().eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.trim().to_string())
+        .collect()
+}
+
+/// 0.46.20: a `--skin` site's browser helper is reached only through the
+/// tunnel, which ended the visitor's TLS, so K2 owns `X-Forwarded-Proto`:
+/// the helper sees exactly `https`, whatever the visitor sent, on the
+/// public splice and through the gate alike. Any other nested site keeps
+/// today's bytes (its raw splice passes the visitor's header as sent).
+#[tokio::test]
+async fn a_skin_sites_helper_sees_k2s_own_forwarded_proto() {
+    let (skin_port, skin_seen) = spawn_site().await;
+    let (plain_port, plain_seen) = spawn_site().await;
+    let (private_port, private_seen) = spawn_site().await;
+    let rig = Rig::new(&[("sg-skin", skin_port), ("sg-plain", plain_port), ("sg-skin-private", private_port)]).await;
+    let ws = format!("ws-skin-{}", uuid::Uuid::new_v4().simple());
+    let _rows = SkinRows(ws.clone());
+    db(|c| {
+        c.execute("INSERT OR REPLACE INTO projects (id, path, name) VALUES (?1, ?2, ?3)", params![ws, format!("/tmp/{ws}"), ws]).unwrap();
+        for (label, port) in [("sg-skin", skin_port), ("sg-skin-private", private_port)] {
+            k2_core::published_services::insert(c, &ws, label, "skin", &format!("/tmp/{ws}"), port, "tunnel", "running", k2_core::published_services::KIND_SKIN, "").unwrap();
+        }
+        sv::set_public(c, "sg-skin", "launch", "o").unwrap();
+        sv::set_public(c, "sg-plain", "launch", "o").unwrap();
+    });
+    let sent = "X-Forwarded-Proto: http\r\nForwarded: for=6.6.6.6;proto=http\r\nX-Forwarded-For: 6.6.6.6\r\n";
+
+    // Public: the helper sees K2's https and none of the visitor's copies.
+    let r = rig.ask("sg-skin", sent, "GET /skin").await;
+    assert!(r.starts_with("HTTP/1.1 200 OK"), "{r}");
+    let head = skin_seen.requests.lock().unwrap().last().cloned().expect("the helper got the request");
+    assert_eq!(head_values(&head, "x-forwarded-proto"), vec!["https".to_string()], "{head}");
+    assert!(head_values(&head, "forwarded").is_empty() && !head.contains("6.6.6.6"), "{head}");
+
+    // Through the gate (a private site, signed in): the same.
+    let cookie = rig.sign_in("sg-skin-private", sv::USER_OWNER_TOKEN).await;
+    let r = rig.ask("sg-skin-private", &format!("Cookie: {cookie}\r\n{sent}"), "GET /private").await;
+    assert!(r.starts_with("HTTP/1.1 200 OK"), "{r}");
+    let head = private_seen.requests.lock().unwrap().last().cloned().expect("the helper got the request");
+    assert_eq!(head_values(&head, "x-forwarded-proto"), vec!["https".to_string()], "{head}");
+
+    // Any other public nested site: today's raw splice, bytes as sent.
+    let r = rig.ask("sg-plain", sent, "GET /plain").await;
+    assert!(r.starts_with("HTTP/1.1 200 OK"), "{r}");
+    let head = plain_seen.requests.lock().unwrap().last().cloned().expect("the site got the request");
+    assert_eq!(head_values(&head, "x-forwarded-proto"), vec!["http".to_string()], "{head}");
+}
+
+/// Which loopback targets count as a `--skin` site's helper, and what
+/// rewrite each nested target gets.
+#[tokio::test]
+async fn nested_rewrite_picks_the_door_for_a_skin_helper_only() {
+    use crate::client_ip::Mode;
+    let _home = crate::test_support::TempHome::new();
+    let ws = format!("ws-skin-{}", uuid::Uuid::new_v4().simple());
+    let _rows = SkinRows(ws.clone());
+    // A port no listener here holds, so no other test's site sits on it.
+    let (_hold, port) = dead_port();
+    db(|c| {
+        c.execute("INSERT OR REPLACE INTO projects (id, path, name) VALUES (?1, ?2, ?3)", params![ws, format!("/tmp/{ws}"), ws]).unwrap();
+        k2_core::published_services::insert(c, &ws, "sg-nr-skin", "skin", &format!("/tmp/{ws}"), port, "tunnel", "running", k2_core::published_services::KIND_SKIN, "").unwrap();
+    });
+    let ip = Some(std::net::IpAddr::from([203, 0, 113, 7]));
+    for t in [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")] {
+        assert_eq!(crate::tunnel_tls_listener::nested_rewrite(&t, false, ip).await, Some(Mode::Door(ip)), "{t}");
+        assert_eq!(crate::tunnel_tls_listener::nested_rewrite(&t, true, ip).await, Some(Mode::Door(ip)), "{t}");
+    }
+    // Not loopback, or not a helper's port: as before.
+    assert_eq!(crate::tunnel_tls_listener::nested_rewrite(&format!("10.0.0.5:{port}"), false, ip).await, None);
+    let other = if port == 65535 { port - 1 } else { port + 1 };
+    assert_eq!(crate::tunnel_tls_listener::nested_rewrite(&format!("127.0.0.1:{other}"), false, ip).await, None);
+    assert_eq!(crate::tunnel_tls_listener::nested_rewrite(&format!("127.0.0.1:{other}"), true, ip).await, Some(Mode::Tunnel(ip)));
+}

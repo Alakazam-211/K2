@@ -1496,20 +1496,47 @@ where
     } else {
         None
     };
-    let res = if opted_in {
-        let mode = crate::client_ip::Mode::Tunnel(client_ip);
-        crate::client_ip::forward(&mut *tls, &mut upstream, mode)
+    let res = match nested_rewrite(&target, opted_in, client_ip).await {
+        Some(mode) => crate::client_ip::forward(&mut *tls, &mut upstream, mode)
             .await
-            .map_err(|e| format!("splice TLS↔internal {target}: {e}"))
-    } else {
-        tokio::io::copy_bidirectional(&mut *tls, &mut upstream)
+            .map_err(|e| format!("splice TLS↔internal {target}: {e}")),
+        None => tokio::io::copy_bidirectional(&mut *tls, &mut upstream)
             .await
             .map(|_| ())
-            .map_err(|e| format!("splice TLS↔internal {target}: {e}"))
+            .map_err(|e| format!("splice TLS↔internal {target}: {e}")),
     };
     // H6: clean close_notify after the splice on the nested path too.
     let _ = tls.shutdown().await;
     res
+}
+
+/// The rewrite a nested label's decrypted stream gets on its way to
+/// `target`, or `None` for the raw splice (any protocol, as before 0.46.3).
+///
+/// - A `--skin` site's browser helper (`k2-daemon --skin-gateway`) always
+///   gets [`crate::client_ip::Mode::Door`] (0.46.20): this daemon ended
+///   the visitor's TLS, so K2 owns `X-Forwarded-Proto` and sends exactly
+///   `https`, replacing any value the visitor sent; the helper keys its
+///   cookie (`__Host-`, `Secure`) and its Origin check on it. The visitor's
+///   own client-address headers go too, as on every rewrite.
+/// - A label that opted in to the client-IP rewrite (`k2 publish client-ip
+///   <label> on`; `opted_in`) gets [`crate::client_ip::Mode::Tunnel`].
+/// - Anything else: the raw splice.
+///
+/// The helper lookup reads the database off the runtime's threads, as the
+/// site gate's own classify does.
+pub(crate) async fn nested_rewrite(target: &str, opted_in: bool, client_ip: Option<std::net::IpAddr>) -> Option<crate::client_ip::Mode> {
+    let t = target.to_string();
+    let helper = tokio::task::spawn_blocking(move || crate::publish_runtime::is_skin_helper_target(&t))
+        .await
+        .unwrap_or_else(|e| {
+            log_debug!("[daemon/e2e] skin helper lookup for {target}: {e}");
+            false
+        });
+    if helper {
+        return Some(crate::client_ip::Mode::Door(client_ip));
+    }
+    opted_in.then_some(crate::client_ip::Mode::Tunnel(client_ip))
 }
 
 #[cfg(test)]

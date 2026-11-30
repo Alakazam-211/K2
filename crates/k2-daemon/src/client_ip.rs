@@ -288,7 +288,9 @@ pub enum Mode {
     /// The App TLS door (0.46.6, custom App names): as `Tunnel`, and K2
     /// also owns `X-Forwarded-Proto`: every request carries exactly
     /// `X-Forwarded-Proto: https` (TLS ended at the door), so an App marks
-    /// its session cookie Secure. `Host` passes through unchanged.
+    /// its session cookie Secure. `Host` passes through unchanged. Also a
+    /// `--skin` site's browser helper behind a nested label (0.46.20,
+    /// `tunnel_tls_listener::nested_rewrite`): TLS ended at the tunnel.
     Door(Option<IpAddr>),
 }
 

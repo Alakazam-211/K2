@@ -2,7 +2,8 @@
 # 0.46.20 one reader for forwarded headers: the bites. Each one gives back
 # the old unconditional trust in one family of reader (the sign-in cookie's
 # Secure, the cookie Origin gate, the login throttle's client address, the
-# one-reader scan), runs the test that pins it, and expects it to FAIL; then
+# one-reader scan, the tunnel's splice into a --skin site's helper), runs the
+# test that pins it, and expects it to FAIL; then
 # the file is put back. Run on a compute node from a clean checkout of the
 # branch: bash scripts/test/forwarded-host-bites.sh   (BITES=<words>: only
 # the bites whose name holds them.)
@@ -88,6 +89,17 @@ bite "throttle: a tunnel login keys on X-Forwarded-For" "$R/dispatcher.rs" \
             Some(ip) => ThrottleKey::Client(ip.to_string()),
             None => ThrottleKey::TunnelShared," \
     lib "tunnel_connect_uses_attested_ip_not_headers"
+
+# ── family 4: the tunnel's splice into a --skin site's helper ──
+bite "skin: the helper's splice passes the visitor's X-Forwarded-Proto" crates/k2-daemon/src/tunnel_tls_listener.rs \
+    "    if helper {
+        return Some(crate::client_ip::Mode::Door(client_ip));
+    }" "    let _ = helper;" \
+    lib "a_skin_sites_helper_sees_k2s_own_forwarded_proto|nested_rewrite_picks_the_door_for_a_skin_helper_only"
+bite "skin: the gate's splice into the helper passes it too" crates/k2-daemon/src/site_gate/mod.rs \
+    "let mode = crate::tunnel_tls_listener::nested_rewrite(&g.upstream, true, ip).await.unwrap_or(client_ip::Mode::Tunnel(ip));" \
+    "let mode = client_ip::Mode::Tunnel(ip);" \
+    lib "a_skin_sites_helper_sees_k2s_own_forwarded_proto"
 
 rm -f "$bak" "$log"
 echo "bites: $pass caught, $fail not"

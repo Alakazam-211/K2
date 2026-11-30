@@ -282,7 +282,7 @@ kind = "agents"                    # agents | conversation | nav-rail (garden-em
 column = 0
 [widget.props]
 home = "Work"
-agent = "cortana"                  # one agent → mode "agent"
+agent = "corvina"                  # one agent → mode "agent"
 ```
 
 **Weight (0.46.1).** Widgets stacked in one column's body share its height
@@ -1110,7 +1110,7 @@ posts `garden/sync` with `part: "both"`.
 
 ## The person's order and pins in the Agents widget (0.46.4)
 
-Baden via Appa 2026-10-22; prd-garden-column-collapse-and-agent-list-v1 §3,
+Bixby via Appa 2026-10-22; prd-garden-column-collapse-and-agent-list-v1 §3,
 Q3. The person drags rows in a Garden's Agents widget (or moves them with
 ⌥↑ / ⌥↓) and pins or unpins an agent there (the row's menu: right-click,
 Shift+F10 or the context-menu key). That is the person's view state, per

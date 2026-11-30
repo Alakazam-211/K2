@@ -312,12 +312,20 @@ mod tests {
     }
 
     #[test]
-    fn a_pty_numbered_past_256_is_its_own_major() {
-        // pty 300 is 137:44.
-        let p = program(Some((137, 44)));
-        assert_eq!(run(&p, DEV_CHAR, ACC_READ, 137, 44), 1);
-        assert_eq!(run(&p, DEV_CHAR, ACC_READ, 136, 44), 0);
-        assert_eq!(run(&p, DEV_CHAR, ACC_READ, 137, 45), 0);
+    fn a_pty_numbered_past_255_keeps_major_136_and_its_whole_number() {
+        // A pty slave is major 136 with its number as the minor (20 bits):
+        // /dev/pts/300 is 136:300 and /dev/pts/1024 is 136:1024. The own
+        // pty is matched by the whole number, never its low 8 bits.
+        for n in [300u32, 1024] {
+            let p = program(Some((136, n)));
+            assert_eq!(run(&p, DEV_CHAR, ACC_READ, 136, n), 1, "/dev/pts/{n} itself");
+            for other in [n & 0xff, n + 1, n - 1, n >> 8, 0, 1_048_575] {
+                assert_eq!(run(&p, DEV_CHAR, ACC_READ, 136, other), 0, "own /dev/pts/{n}: /dev/pts/{other} refused");
+            }
+            for maj in 137..=143 {
+                assert_eq!(run(&p, DEV_CHAR, ACC_READ, maj, n & 0xff), 0, "own /dev/pts/{n}: {maj}:{} refused", n & 0xff);
+            }
+        }
     }
 
     #[test]

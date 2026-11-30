@@ -478,6 +478,9 @@ fn reader_loop(mut conn: Conn, owner: std::sync::Weak<Owner>) {
                     }
                 }
                 crate::log_debug!("[ptyd] owner connection closed");
+                // ptyd is gone: every terminal it held is free now, before
+                // any of their scopes was confirmed empty.
+                crate::agent_pty_hold::ptyd_gone();
                 o.mark_dead();
                 return;
             }

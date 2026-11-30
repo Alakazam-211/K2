@@ -31,6 +31,7 @@ const BLOCK_TMP: &str = "K2_DEVICE_TEST_BLOCK_TMP";
 const BLOCK_LOG: &str = "K2_DEVICE_TEST_BLOCK_LOG";
 const LEFT_NAME: &str = "K2_DEVICE_TEST_LEFT_NAME";
 const LEFT_MARK: &str = "K2_DEVICE_TEST_LEFT_MARK";
+const LEFT_GO: &str = "K2_DEVICE_TEST_LEFT_GO";
 
 /// A fenced session's Landlock domain here (the device rules read-write,
 /// everything else read-only).
@@ -68,23 +69,41 @@ fn blocked_entry() -> ! {
 }
 
 /// `leftover`: a session that leaves a daemonized process behind (its own
-/// session, its terminal closed), which keeps trying to open the session's
-/// old terminal by name and marks the first time it does.
+/// session, its terminal closed). Once the test's go-file exists (written
+/// after the old terminal was freed or its scope emptied), it keeps trying
+/// to open the session's old terminal by name and marks the first time it
+/// does.
 fn leftover() -> ! {
     let name = std::ffi::CString::new(std::env::var(LEFT_NAME).unwrap()).unwrap();
     let mark = std::env::var(LEFT_MARK).unwrap();
-    // SAFETY: fork/setsid/open/close with plain arguments; the parent exits.
+    let go = std::env::var(LEFT_GO).unwrap();
+    // SAFETY: signal/pipe/fork/setsid/open/close with plain arguments. SIGHUP
+    // is ignored before the fork (the session leader's exit hangs up the
+    // terminal), and the parent exits only once the child has its own
+    // session.
     unsafe {
+        libc::signal(libc::SIGHUP, libc::SIG_IGN);
+        let mut p = [0i32; 2];
+        assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
         if libc::fork() != 0 {
+            libc::close(p[1]);
+            let mut b = [0u8; 1];
+            libc::read(p[0], b.as_mut_ptr().cast(), 1);
             libc::_exit(0);
         }
+        libc::close(p[0]);
         libc::setsid();
+        libc::write(p[1], b"s".as_ptr().cast(), 1);
+        libc::close(p[1]);
         let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
         for fd in 0..3 {
             libc::dup2(null, fd);
         }
         let t = Instant::now();
-        while t.elapsed() < Duration::from_secs(30) {
+        while t.elapsed() < Duration::from_secs(30) && !std::path::Path::new(&go).exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        while t.elapsed() < Duration::from_secs(60) {
             let fd = libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK);
             if fd >= 0 {
                 let _ = std::fs::write(&mark, "opened");
@@ -505,7 +524,10 @@ fn terminal_devices_in_the_cgroup() {
         get("blocked", "scm_arrived")
     );
     assert_eq!(get("control", "scm_arrived"), "yes", "control: a passed fd arrives without the block (the test can see it)");
-    assert_ne!(get("blocked", "scm_arrived"), "yes", "blocked: a terminal's fd from an outside listener arrived under the socket block");
+    // The block's own refusal (EPERM or EACCES on the connect) or nothing
+    // passed; a dead listener (connect-111) or anything else fails.
+    let scm = get("blocked", "scm_arrived");
+    assert!(matches!(scm.as_str(), "no" | "connect-1" | "connect-13"), "blocked: the socket block didn't refuse the outside listener (scm_arrived={scm})");
     for k in ["sib_read", "sib_write", "nested_by_name"] {
         assert_eq!(get("blocked", k), "errno-1", "blocked: {k}");
     }
@@ -541,6 +563,9 @@ fn reuse_row(uid: u32, free_first: bool) -> String {
     let mark = PathBuf::from(format!("/tmp/k2-devtest-{}-reuse-{tag}.mark", std::process::id()));
     let _ = std::fs::remove_file(&mark);
     made.files.push(mark.clone());
+    let go = PathBuf::from(format!("/tmp/k2-devtest-{}-reuse-{tag}.go", std::process::id()));
+    let _ = std::fs::remove_file(&go);
+    made.files.push(go.clone());
     let (m, s) = openpty().expect("the session's pty");
     let name = name_of(s.as_raw_fd());
     {
@@ -562,6 +587,7 @@ fn reuse_row(uid: u32, free_first: bool) -> String {
         .env(CHILD, "leftover")
         .env(LEFT_NAME, &name)
         .env(LEFT_MARK, &mark)
+        .env(LEFT_GO, &go)
         .current_dir("/tmp");
     for io in 0..3 {
         let f = std::fs::File::from(s.try_clone().unwrap());
@@ -590,6 +616,9 @@ fn reuse_row(uid: u32, free_first: bool) -> String {
         });
     }
     let mut first = cmd.spawn().expect("the session starts");
+    // `Command` keeps its own copies of the stdio files until it is
+    // dropped: while any slave fd is open, the number is never freed.
+    drop(cmd);
     drop(s);
     assert!(first.wait().expect("the session's first process").success(), "{tag}: the session's first process");
     // Its leftover runs on in the cgroup, its terminal closed.
@@ -610,6 +639,8 @@ fn reuse_row(uid: u32, free_first: bool) -> String {
         }
         drop(m);
     }
+    // The leftover starts trying only now, after the free or the empty.
+    std::fs::write(&go, "go").unwrap();
     // The next terminals, until one has the old number; the session user's.
     let mut next = Vec::new();
     let t = Instant::now();

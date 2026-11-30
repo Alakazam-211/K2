@@ -1348,6 +1348,40 @@ fn a_plain_shutdown_is_refused_while_a_terminal_is_held() {
     p.wait_exit(Duration::from_secs(10));
 }
 
+/// N1: the orphan timeout (no owner) ends the sessions but keeps a held
+/// terminal, and ptyd with it, until a returning owner releases it; the
+/// session's exited record stays so that owner finds the hold.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_orphan_timeout_keeps_a_held_terminal_until_an_owner_releases_it() {
+    let home = Home::new(false);
+    let mut p = Ptyd::start(&home, &[("K2_PTYD_TEST_ORPHAN_MS", "1500"), ("K2_PTYD_TEST_IDLE_SECS", "1")]);
+    let mut c = owner(&home);
+    spawn_held(&mut c, &home, "orph", &["hup-ignore".into()], true);
+    let pid = match c.request(Request::List).unwrap() {
+        Reply::Sessions { sessions } => sessions.iter().find(|s| s.sid == "orph").map(|s| s.pid).expect("listed"),
+        other => panic!("{other:?}"),
+    };
+    let name = std::fs::read_link(format!("/proc/{pid}/fd/0")).expect("its terminal");
+    drop(c);
+    // The orphan timeout ends the session (SIGHUP, then SIGKILL after the grace).
+    wait_gone(pid, Duration::from_secs(20));
+    assert!(!pty_freed_within(&name, Duration::from_secs(3)), "{name:?} freed by the orphan timeout");
+    assert!(p.child.try_wait().unwrap().is_none(), "ptyd stays up while it holds a terminal (no idle exit either)");
+    let mut c = owner(&home);
+    match c.request(Request::List).unwrap() {
+        Reply::Sessions { sessions } => assert!(
+            sessions.iter().any(|s| s.sid == "orph" && matches!(s.state, SessionState::Exited { .. })),
+            "the exited record stays while its terminal is held: {sessions:?}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(c.request(Request::ReleasePty { sid: "orph".into() }).unwrap(), Reply::Ok);
+    assert!(pty_freed_within(&name, Duration::from_secs(5)), "{name:?} still there after release_pty");
+    assert_eq!(c.request(Request::Shutdown { end_sessions: false }).unwrap(), Reply::Ok);
+    p.wait_exit(Duration::from_secs(10));
+}
+
 #[test]
 fn release_pty_is_a_known_message() {
     let home = Home::new(false);

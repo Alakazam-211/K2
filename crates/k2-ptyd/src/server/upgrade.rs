@@ -643,6 +643,7 @@ fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<S
         shutting_down: None,
         exit_now: false,
         orphan_warned: false,
+        keep_holds: false,
         _lock: lock,
     })
 }

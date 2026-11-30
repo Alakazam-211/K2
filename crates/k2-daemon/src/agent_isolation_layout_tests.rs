@@ -582,6 +582,16 @@ fn the_terminals_row_counts_fenced_sessions_without_the_rule() {
     assert!(v["notes"][0].as_str().expect("note").contains("1 fenced session(s) started before this rule run without it: restart them"), "{v}");
 }
 
+/// N2: numbers kept out of use (a stuck root helper) are counted, so they
+/// show rather than slowly use up terminal numbers.
+#[test]
+fn the_terminals_row_counts_numbers_kept_out_of_use() {
+    use crate::agent_isolation::{terminals_status, TerminalsFacts};
+    let v = terminals_status(&TerminalsFacts { device: true, burned: 2, unsettled: 2, landlock_abi: Some(6), ..Default::default() });
+    assert_eq!((v["level"].as_str(), v["burned"].as_u64(), v["unsettled"].as_u64()), (Some("warn"), Some(2), Some(2)), "{v}");
+    assert!(v.to_string().contains("2 terminal number(s) kept out of use"), "{v}");
+}
+
 /// MUST 5: below Landlock ABI 6 (no scoped signals) the row says the rule
 /// holds only while the daemon and k2-ptyd keep running.
 #[test]

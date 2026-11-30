@@ -97,7 +97,7 @@ const EVENTS_CAP: usize = 4096;
 
 pub fn run(ctx: &Ctx, v: &ScopeVerb, who: &Caller) -> HResult<J> {
     match v {
-        ScopeVerb::Scope { ws, id, pid, start, kind, caps } => scope(ctx, who, ws, id, *pid, *start, *kind, caps),
+        ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices } => scope(ctx, who, ws, id, *pid, *start, *kind, caps, *devices),
         ScopeVerb::Adopt { ws, id, kind } => adopt(ctx, who, ws, id, *kind),
         ScopeVerb::Stop { ws, id } => stop(ctx, ws, id),
         ScopeVerb::Empty { ws, id } => empty(ctx, ws, id),
@@ -229,7 +229,7 @@ fn scope_members(ctx: &Ctx, kind: Kind, ws: &AgentWs, id: &ScopeId) -> Option<Ve
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, kind: Kind, caps: &Caps) -> HResult<J> {
+fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, kind: Kind, caps: &Caps, devices: bool) -> HResult<J> {
     let (_, unit, uid) = daemon_unit(ctx, who)?;
     let held = held_exec(ctx, &unit, ws, pid, start, uid)?;
     require_slice(ctx, kind)?;
@@ -272,7 +272,10 @@ fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u
             "agents scope refused: the scope holds a process other than the one checked (scope stopped)"
         }));
     }
-    if kind == Kind::Open {
+    // Protocol 22: the device program only where the daemon asked for it
+    // (a fenced terminal session in the device mode). Without the ask (an
+    // older daemon, the shared mode, a job or a service) none is attached.
+    if kind == Kind::Open || !devices {
         return Ok(json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str() }));
     }
     // Protocol 22: the fenced scope's terminal device program, for the

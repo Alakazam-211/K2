@@ -65,7 +65,12 @@ fn main() {
     };
     let cfg = Config {
         paths,
-        orphan: orphan_from_env(std::env::var("K2_PTYD_ORPHAN_SECS").ok().as_deref()),
+        // Debug builds only (tests): an orphan timeout in milliseconds,
+        // below the 120 s floor.
+        orphan: match std::env::var("K2_PTYD_TEST_ORPHAN_MS").ok().filter(|_| cfg!(debug_assertions)).and_then(|s| s.parse().ok()) {
+            Some(ms) => Duration::from_millis(ms),
+            None => orphan_from_env(std::env::var("K2_PTYD_ORPHAN_SECS").ok().as_deref()),
+        },
         idle,
         exited_ttl: EXITED_TTL,
         ready_fd: None,

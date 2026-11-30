@@ -810,7 +810,7 @@ impl DaemonPtySession {
     /// Returns an `Arc<Self>` because typical use has multiple
     /// owners (e.g. `session_map` + the WS handler). Returning Arc
     /// eagerly saves every caller from having to re-wrap.
-    pub fn spawn(cfg: DaemonPtyConfig) -> Result<Arc<Self>, io::Error> {
+    pub fn spawn(mut cfg: DaemonPtyConfig) -> Result<Arc<Self>, io::Error> {
         // Runtime stage H: a daemon that handed off to its successor starts
         // no PTY — the successor resumes the sessions (two would double-
         // resume one conversation on the same tree).
@@ -1106,7 +1106,7 @@ impl DaemonPtySession {
         // Every new terminal: the scopes whose terminal may already be free
         // (k2-ptyd lost, left from before this start) are emptied first, so
         // this one can't get a number such a scope may still open.
-        crate::agent_pty_hold::settle_before_spawn();
+        crate::agent_pty_hold::settle_before_spawn().map_err(io::Error::other)?;
         let shell = match cfg.isolation.as_ref() {
             Some(iso) if matches!(cfg.sandbox, crate::terminal::SandboxSpec::Passthrough) => {
                 let (program, args) = match shell {
@@ -1147,6 +1147,13 @@ impl DaemonPtySession {
             _ => shell,
         };
 
+        // The device mode: root puts the terminal device program on this
+        // session's scope only when asked (`devices`, SHOULD 7).
+        if pty_hold.is_some() {
+            if let Some(p) = cfg.isolation.as_mut().and_then(|i| i.scope.as_mut()) {
+                p.devices = true;
+            }
+        }
         // Capture spawn-failure diagnostics before `req` takes ownership
         // of `shell` / `child_env`. PATH entry count helps distinguish
         // bare-name ENOENT (PATH too thin) from other spawn errors.

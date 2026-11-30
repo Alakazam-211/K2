@@ -250,6 +250,9 @@ struct Server {
     shutting_down: Option<(u64, Option<u64>, Instant)>,
     exit_now: bool,
     orphan_warned: bool,
+    /// The orphan timeout is ending the sessions: keep held terminals (and
+    /// stay up) when the shutdown finishes.
+    keep_holds: bool,
     _lock: std::fs::File,
 }
 
@@ -446,6 +449,7 @@ pub fn serve(cfg: Config) -> io::Result<Exit> {
         shutting_down: None,
         exit_now: false,
         orphan_warned: false,
+        keep_holds: false,
         _lock: lock,
     };
     ready(ready_fd, b'R');
@@ -1232,7 +1236,20 @@ impl Server {
         for id in ids {
             self.conn_writable(id);
         }
+        // The orphan timeout ended the sessions, but a held terminal stays
+        // held (its scope may still have processes): ptyd stays up until an
+        // owner releases it (`release_pty`) or shuts it down after an empty.
+        let holding = self.holding_ptys();
+        if std::mem::take(&mut self.keep_holds) && holding > 0 {
+            self.log.line(&format!("orphan timeout: sessions ended; keeping {holding} held terminal(s) until an owner releases them"));
+            return;
+        }
         self.exit_now = true;
+    }
+
+    /// Terminals held past their session's exit (`pty:<sid>`).
+    fn holding_ptys(&self) -> usize {
+        self.held.keys().filter(|n| n.starts_with(&proto::held_pty_name(""))).count()
     }
 
     // ------------------------------------------------------------ masters
@@ -1372,7 +1389,12 @@ impl Server {
         }
         if term && self.shutting_down.is_none() {
             // Someone deliberately signalled ptyd: an explicit stop. End
-            // the agents with grace rather than orphaning them.
+            // the agents with grace rather than orphaning them. This exits
+            // even with terminals held (a system shutdown sends SIGTERM and
+            // must not wait on them; the scopes end with the box). A SIGTERM
+            // by hand frees held terminals: the owner treats it as ptyd
+            // lost (their scopes unsettled, their numbers kept out of use
+            // until emptied).
             self.log.line("SIGTERM: ending sessions and exiting");
             self.begin_shutdown(None);
         }
@@ -1490,11 +1512,13 @@ impl Server {
                 self.shutting_down = Some((cid, rid, now + Duration::from_millis(200)));
             }
         }
-        // Exited records with no owner for an hour.
+        // Exited records with no owner for an hour, except one whose
+        // terminal is still held: a returning owner finds the hold by it.
         if self.owner.is_none() {
             let ttl = self.cfg.exited_ttl;
-            self.sessions.retain(|_, s| match s.state {
-                SState::Exited { when, .. } => when.elapsed() < ttl,
+            let held: std::collections::HashSet<String> = self.held.keys().cloned().collect();
+            self.sessions.retain(|sid, s| match s.state {
+                SState::Exited { when, .. } => when.elapsed() < ttl || held.contains(&proto::held_pty_name(sid)),
                 SState::Running => true,
             });
         }
@@ -1504,6 +1528,7 @@ impl Server {
                 let running = self.sessions.values().any(|s| s.running());
                 if running && since.elapsed() >= self.cfg.orphan {
                     self.log.line("orphan timeout: ending sessions");
+                    self.keep_holds = true;
                     self.begin_shutdown(None);
                     return;
                 }

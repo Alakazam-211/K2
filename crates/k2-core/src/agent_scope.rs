@@ -76,13 +76,17 @@ pub struct ScopePlan {
     /// `MemoryMax` and `CPUQuotaPerSecUSec`; never a property string).
     pub mem_mb: Option<u32>,
     pub cpu_pct: Option<u32>,
+    /// A fenced terminal session in the device mode: root puts the
+    /// terminal device program on its scope (protocol 22, `devices`).
+    /// Never for jobs, services or the shared mode.
+    pub devices: bool,
 }
 
 impl ScopePlan {
     pub fn new(fenced: bool) -> Result<Self, String> {
         let mut b = [0u8; 8];
         getrandom::getrandom(&mut b).map_err(|e| format!("no random scope id: {e}"))?;
-        Ok(ScopePlan { id: b.iter().map(|x| format!("{x:02x}")).collect(), fenced, mem_mb: None, cpu_pct: None })
+        Ok(ScopePlan { id: b.iter().map(|x| format!("{x:02x}")).collect(), fenced, mem_mb: None, cpu_pct: None, devices: false })
     }
     pub fn kind(&self) -> Kind {
         if self.fenced {
@@ -120,6 +124,9 @@ impl ScopePlan {
         }
         if let Some(c) = self.cpu_pct {
             v.push(format!("cpu={c}"));
+        }
+        if self.devices && self.fenced {
+            v.push("devices".into());
         }
         v
     }
@@ -369,6 +376,12 @@ pub fn place(ws: &str, plan: &ScopePlan, pid: u32, start: u64) -> Result<String,
     let call = CALLER.placer().ok_or("no root helper places agent scopes on this box")?;
     let v = (*call)(&plan.argv(ws, pid, start))?;
     let want = plan.cgroup(ws).ok_or_else(|| format!("workspace id {ws:?} or scope id {:?} can't name a scope", plan.id))?;
+    // Protocol 22: the session's own pty, as root read it, kept with the
+    // scope's record (`agent_pty_hold`): if its terminal is ever freed
+    // before the scope is empty, that number is kept out of use.
+    if let Some(n) = v["ownPty"]["minor"].as_u64().and_then(|n| u32::try_from(n).ok()) {
+        crate::agent_pty_hold::note_own_pty(&crate::agent_pty_hold::HoldKey { ws: ws.to_string(), id: plan.id.clone() }, n);
+    }
     match v["cgroup"].as_str() {
         Some(cg) if cg == want => Ok(want),
         other => Err(format!("agents scope: the helper answered {other:?}, not {want}")),
@@ -456,7 +469,7 @@ mod tests {
         let ws = rp::AgentWs::parse(WS).unwrap();
         let id = rp::ScopeId::parse("0123456789abcdef").unwrap();
         assert_eq!(scope_name(WS, "0123456789abcdef"), Some(rp::scope_name(&ws, &id)));
-        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: Some(512), cpu_pct: Some(150) };
+        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: Some(512), cpu_pct: Some(150), devices: false };
         assert_eq!(p.cgroup(WS), Some(rp::scope_cgroup(rp::Kind::Fenced, &ws, &id)));
         let argv = p.argv(WS, 4242, 99);
         let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
@@ -561,7 +574,7 @@ mod tests {
 
     #[test]
     fn a_plan_names_its_scope_and_slice() {
-        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None };
+        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false };
         assert_eq!(p.unit(WS).as_deref(), Some(format!("k2-agent-{WS}:0123456789abcdef.scope").as_str()));
         assert_eq!(p.cgroup(WS).as_deref(), Some(format!("/k2agents.slice/k2agents-fenced.slice/k2-agent-{WS}:0123456789abcdef.scope").as_str()));
         assert_eq!(p.argv(WS, 4242, 99), ["agents", "scope", WS, "0123456789abcdef", "4242", "99", "fenced"]);

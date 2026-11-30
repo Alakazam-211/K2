@@ -46,7 +46,7 @@ bite "root: a fenced scope gets no device program" "$H" \
     "if let Err(why) = attach_devices(ctx, &want, own) {" "if let Err(why) = Ok::<(), String>(()) {" \
     "a_fenced_scope_gets_the_device_program_for_its_own_pty" k2-root-helper
 bite "root: an open scope gets the device program too" "$H" \
-    "if kind == Kind::Open {" "if false && kind == Kind::Open {" \
+    "if kind == Kind::Open || !devices {" "if false && kind == Kind::Open {" \
     "an_open_scope_gets_no_device_program" k2-root-helper
 bite "root: a failed attach leaves the scope running" "$H" \
     "        let _ = stop_no_block(ctx, &name);
@@ -117,11 +117,9 @@ bite "core MUST 3: the boot sweep skips unclaimed scopes" crates/k2-core/src/age
     "for k in recorded.iter().filter(|k| !claimed.contains(k)) {" "for k in recorded.iter().filter(|k| !claimed.contains(k) && false) {" \
     "the_boot_sweep_empties_every_unclaimed_recorded_scope" k2-core
 bite "core MUST 3: a lost ptyd leaves nothing unsettled" crates/k2-core/src/agent_pty_hold.rs \
-    "        mark_unsettled(k);
-    }
-}" "        let _ = k;
-    }
-}" \
+    "terminal is free before its scope is empty\", k.ws, k.id);
+        mark_unsettled(k);" "terminal is free before its scope is empty\", k.ws, k.id);
+        let _ = k;" \
     "a_lost_ptyd_unsettles_the_scope_until_the_spawn_gate_empties_it" k2-core
 bite "ptyd MUST 2: a plain shutdown frees a held terminal" crates/k2-ptyd/src/server.rs \
     "if !end_sessions && holding > 0 {" "if false && !end_sessions && holding > 0 {" \
@@ -180,6 +178,38 @@ bite "proto SHOULD 1: hvc consoles open" "$AD" \
 bite "proto SHOULD 2: the program changes unseen" "$AD" \
     "    p.push(I::J(JGT_K, 3, *PTS_MAJORS.end() as i32, To::Allow));" "    p.push(I::J(JGT_K, 3, 144, To::Allow));" \
     "the_programs_exact_bytes" k2-root-proto
+
+bite "root SHOULD 7: the program attached without the daemon asking" "$H" \
+    "if kind == Kind::Open || !devices {" "if kind == Kind::Open {" \
+    "a_fenced_scope_gets_the_program_only_when_the_daemon_asks" k2-root-helper
+bite "ptyd N1: the orphan timeout frees a held terminal" crates/k2-ptyd/src/server.rs \
+    "                    self.keep_holds = true;
+" "" \
+    "the_orphan_timeout_keeps_a_held_terminal_until_an_owner_releases_it" k2-ptyd ptyd
+bite "core N2: the gate lets a terminal start with an unsettled number free" "$C" \
+    "        return Err(format!(
+            \"a fenced session's scope" "        if true { continue; }
+        return Err(format!(
+            \"a fenced session's scope" \
+    "the_spawn_gate_refuses_while_a_scope_with_no_known_number_is_unsettled" k2-core
+bite "core N2: an unsettled number not kept out of use" "$C" \
+    "                lock(&BURNED).insert(k, fd);" "                drop(fd);" \
+    "an_unsettled_scopes_number_is_kept_out_of_use_until_its_scope_is_empty" k2-core
+bite "core N2: a burned number never comes back" "$C" \
+    "    if lock(&BURNED).remove(key).is_some() {" "    if lock(&BURNED).get(key).is_some() {" \
+    "an_unsettled_scopes_number_is_kept_out_of_use_until_its_scope_is_empty" k2-core
+bite "daemon N2: numbers kept out of use not counted in the row" "$D" \
+    "    if f.burned > 0 {" "    if f.burned > 99 {" \
+    "the_terminals_row_counts_numbers_kept_out_of_use" k2-daemon
+bite "core wiring: no spawn gate" crates/k2-core/src/terminal/daemon_pty.rs \
+    "        crate::agent_pty_hold::settle_before_spawn().map_err(io::Error::other)?;" "" \
+    "the_spawn_path_and_ptyd_loss_are_wired" k2-core
+bite "core wiring: a lost ptyd unsettles nothing" crates/k2-core/src/terminal/ptyd/client.rs \
+    "                crate::agent_pty_hold::ptyd_gone();" "" \
+    "the_spawn_path_and_ptyd_loss_are_wired" k2-core
+bite "core wiring: the device decision doesn't reach the wrap" crates/k2-core/src/terminal/daemon_pty.rs \
+    "crate::agent_cgroup::wrap_with(iso, program, args, &child_env, device_ok)" "crate::agent_cgroup::wrap_with(iso, program, args, &child_env, true)" \
+    "the_spawn_path_and_ptyd_loss_are_wired" k2-core
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

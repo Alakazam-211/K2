@@ -781,6 +781,8 @@ pub struct TerminalsFacts {
     pub held: (usize, usize),
     /// Scopes whose terminal may be free and aren't confirmed empty.
     pub unsettled: usize,
+    /// Terminal numbers kept out of use for those scopes.
+    pub burned: usize,
     /// Live fenced scopes without the device program (made before
     /// protocol 22, or adopted).
     pub unruled: usize,
@@ -868,6 +870,13 @@ pub fn terminals_status(f: &TerminalsFacts) -> serde_json::Value {
         v["unsettled"] = f.unsettled.into();
         notes.push(format!("{} fenced session scope(s) whose terminal was freed early aren't confirmed empty yet", f.unsettled));
     }
+    if f.burned > 0 {
+        v["burned"] = f.burned.into();
+        notes.push(format!(
+            "{} terminal number(s) kept out of use until their fenced session's scope is confirmed empty (agents empty isn't confirming it: check the root helper)",
+            f.burned
+        ));
+    }
     if !notes.is_empty() {
         v["level"] = "warn".into();
         v["notes"] = notes.into();
@@ -883,6 +892,7 @@ pub fn terminals_status_now(layout: Option<&serde_json::Value>) -> serde_json::V
         in_process_shared: k2_core::agent_pty_hold::in_process_shared(),
         held: k2_core::agent_pty_hold::status(),
         unsettled: k2_core::agent_pty_hold::unsettled(),
+        burned: k2_core::agent_pty_hold::burned(),
         unruled: unruled_fenced(layout),
         probe_error: layout.and_then(probe_error).or_else(device_probe_err),
         landlock_abi: k2_core::agent_fence::landlock_abi().ok(),

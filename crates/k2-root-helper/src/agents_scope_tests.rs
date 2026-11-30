@@ -598,7 +598,7 @@ fn layout_with(status: i32, stderr: &str, desc: &str) -> (T, serde_json::Value) 
 fn agents_layout_counts_each_scopes_device_programs_and_probes_a_load() {
     let t = scope_box(true);
     fd0_is(&t, rdev(136, 7));
-    ok(&call_v(&t, &scope_argv("fenced", &[])));
+    ok(&call_v(&t, &scope_argv("fenced", &["devices"])));
     let old = format!("{FENCED_DIR}/k2-agent-{WS}:fedcba9876543210.scope");
     mkdirs(&t.root, &[&old]);
     {
@@ -787,7 +787,7 @@ fn attached(t: &T) -> Vec<((u64, u64), Option<(u32, u32)>)> {
 fn a_fenced_scope_gets_the_device_program_for_its_own_pty() {
     let t = scope_box(true);
     fd0_is(&t, rdev(136, 7));
-    let o = call_v(&t, &scope_argv("fenced", &[]));
+    let o = call_v(&t, &scope_argv("fenced", &["devices"]));
     ok(&o);
     let v = json_of(&o);
     assert_eq!(v["devices"], "attached", "{v}");
@@ -802,7 +802,7 @@ fn a_pty_numbered_past_the_first_major_is_read_from_the_whole_rdev() {
     let t = scope_box(true);
     // pty 300 is 137:44; a large minor uses the high bits of rdev.
     fd0_is(&t, rdev(137, 44));
-    ok(&call_v(&t, &scope_argv("fenced", &[])));
+    ok(&call_v(&t, &scope_argv("fenced", &["devices"])));
     assert_eq!(attached(&t)[0].1, Some((137, 44)));
     assert_eq!(crate::agents_scope::dev_numbers(rdev(143, 1_048_575)), (143, 1_048_575));
     assert_eq!(crate::agents_scope::dev_numbers(rdev(4095, 255)), (4095, 255));
@@ -822,7 +822,7 @@ fn pty_numbers_past_255_are_read_and_matched_in_full() {
         assert_eq!(crate::agents_scope::dev_numbers(st_rdev), (136, n), "st_rdev {st_rdev}");
         let t = scope_box(true);
         fd0_is(&t, st_rdev);
-        let o = call_v(&t, &scope_argv("fenced", &[]));
+        let o = call_v(&t, &scope_argv("fenced", &["devices"]));
         ok(&o);
         assert_eq!(json_of(&o)["ownPty"], serde_json::json!({ "major": 136, "minor": n }), "/dev/pts/{n}");
         let own = attached(&t)[0].1;
@@ -894,12 +894,29 @@ fn a_fenced_session_without_a_pty_gets_the_program_with_no_own_pty() {
         if let Some(r) = fd0 {
             fd0_is(&t, r);
         }
-        let o = call_v(&t, &scope_argv("fenced", &[]));
+        let o = call_v(&t, &scope_argv("fenced", &["devices"]));
         ok(&o);
         assert_eq!(json_of(&o)["ownPty"], serde_json::Value::Null, "{fd0:?}");
         assert_eq!(attached(&t).len(), 1, "{fd0:?}");
         assert_eq!(attached(&t)[0].1, None, "fd 0 {fd0:?} is no pty slave: every pty slave is refused");
     }
+}
+
+/// SHOULD 7: root attaches the device program only when the daemon asks
+/// (`devices`): a fenced scope without the ask (an older daemon, the shared
+/// mode, a job) gets none, and is placed as before.
+#[test]
+fn a_fenced_scope_gets_the_program_only_when_the_daemon_asks() {
+    let t = scope_box(true);
+    fd0_is(&t, rdev(136, 7));
+    let o = call_v(&t, &scope_argv("fenced", &[]));
+    ok(&o);
+    let v = json_of(&o);
+    assert!(v.get("devices").is_none(), "{v}");
+    assert!(attached(&t).is_empty(), "no ask, no program: {:?}", attached(&t));
+    t.devices.0.borrow_mut().fail = Some("would fail".into());
+    ok(&call_v(&t, &scope_argv("fenced", &[])));
+    assert!(systemctl_calls(&t).is_empty(), "a box where the program fails still places un-asked fenced scopes: {:?}", systemctl_calls(&t));
 }
 
 #[test]
@@ -918,7 +935,7 @@ fn a_failed_attach_stops_the_scope_and_refuses() {
     let t = scope_box(true);
     fd0_is(&t, rdev(136, 7));
     t.devices.0.borrow_mut().fail = Some("attaching the device program: Operation not permitted".into());
-    let o = call_v(&t, &scope_argv("fenced", &["mem=512"]));
+    let o = call_v(&t, &scope_argv("fenced", &["mem=512", "devices"]));
     assert_ne!(o.code, exit::OK);
     assert!(o.stderr.contains("agents scope refused: the terminal device rule: attaching the device program"), "{}", o.stderr);
     assert_eq!(systemctl_calls(&t), vec![sv(&["stop", "--no-block", SCOPE])], "the scope is stopped");
@@ -930,7 +947,7 @@ fn a_fenced_scope_whose_cgroup_is_not_roots_gets_no_program_and_is_stopped() {
     let mut t = scope_box(true);
     fd0_is(&t, rdev(136, 7));
     t.ctx.root_uid = t.ctx.root_uid.wrapping_add(1);
-    let o = call_v(&t, &scope_argv("fenced", &[]));
+    let o = call_v(&t, &scope_argv("fenced", &["devices"]));
     assert_ne!(o.code, exit::OK);
     assert!(attached(&t).is_empty());
     assert!(systemctl_calls(&t).contains(&sv(&["stop", "--no-block", SCOPE])), "{:?}", systemctl_calls(&t));

@@ -541,7 +541,10 @@ pub fn wrap(
     args: Vec<String>,
     env: &std::collections::HashMap<String, String>,
 ) -> Result<(String, Vec<String>, String), String> {
-    wrap_with(iso, program, args, env, true)
+    // Jobs and services: no terminal of their own to hold, and root puts
+    // the device program only on a scope the daemon asks it for (a fenced
+    // terminal session): the shared mode.
+    wrap_with(iso, program, args, env, false)
 }
 
 /// [`wrap`], where `device_ok` says whether this session may get the device

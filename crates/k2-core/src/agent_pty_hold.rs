@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 /// The session's scope: the root helper's `agents empty <ws> <id>`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct HoldKey {
     pub ws: String,
     pub id: String,
@@ -252,15 +252,38 @@ fn record_path() -> std::path::PathBuf {
     crate::paths::k2_home().join("run").join(RECORD_FILE)
 }
 
-fn read_record() -> Vec<HoldKey> {
+/// One recorded scope, with its session's own pty number when root said it
+/// (`agents scope`'s `ownPty`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Entry {
+    ws: String,
+    id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pty: Option<u32>,
+}
+
+impl Entry {
+    fn key(&self) -> HoldKey {
+        HoldKey { ws: self.ws.clone(), id: self.id.clone() }
+    }
+    fn is(&self, k: &HoldKey) -> bool {
+        self.ws == k.ws && self.id == k.id
+    }
+}
+
+fn read_entries() -> Vec<Entry> {
     std::fs::read(record_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn write_record(keys: &[HoldKey]) {
+fn read_record() -> Vec<HoldKey> {
+    read_entries().iter().map(Entry::key).collect()
+}
+
+fn write_record(entries: &[Entry]) {
     let p = record_path();
     let r = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
         let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(keys).unwrap_or_default())?;
+        std::fs::write(&tmp, serde_json::to_vec(entries).unwrap_or_default())?;
         std::fs::rename(&tmp, &p)
     });
     if let Err(e) = r {
@@ -271,29 +294,98 @@ fn write_record(keys: &[HoldKey]) {
 /// A device-mode session is about to start in `key`'s scope.
 pub fn record(key: &HoldKey) {
     let _g = lock(&RECORD_LOCK);
-    let mut v = read_record();
-    if !v.contains(key) {
-        v.push(key.clone());
+    let mut v = read_entries();
+    if !v.iter().any(|e| e.is(key)) {
+        v.push(Entry { ws: key.ws.clone(), id: key.id.clone(), pty: None });
         write_record(&v);
     }
 }
 
-/// `key`'s scope was confirmed empty and its terminal released.
+/// Root placed `key`'s scope with the session's own pty number `n` (the
+/// minor of a Unix98 pty slave: `/dev/pts/<n>`).
+pub fn note_own_pty(key: &HoldKey, n: u32) {
+    let _g = lock(&RECORD_LOCK);
+    let mut v = read_entries();
+    if let Some(e) = v.iter_mut().find(|e| e.is(key)) {
+        e.pty = Some(n);
+        write_record(&v);
+    }
+}
+
+fn recorded_pty(key: &HoldKey) -> Option<u32> {
+    read_entries().iter().find(|e| e.is(key)).and_then(|e| e.pty)
+}
+
+/// `key`'s scope was confirmed empty: its record goes, it is settled, and
+/// a number burned for it comes back.
 pub fn forget(key: &HoldKey) {
     let _g = lock(&RECORD_LOCK);
-    let mut v = read_record();
+    let mut v = read_entries();
     let n = v.len();
-    v.retain(|k| k != key);
+    v.retain(|e| !e.is(key));
     if v.len() != n {
         write_record(&v);
     }
     lock(&UNSETTLED).retain(|k| k != key);
+    #[cfg(target_os = "linux")]
+    if lock(&BURNED).remove(key).is_some() {
+        crate::log_debug!("[agents] scope {}:{} is empty: its terminal's number is back in use", key.ws, key.id);
+    }
 }
 
 /// Scopes whose terminal may already be free and that aren't confirmed
-/// empty yet (left from before this start, or k2-ptyd lost): emptied
-/// before the next new terminal starts.
+/// empty yet (left from before this start, or k2-ptyd lost).
 static UNSETTLED: Mutex<Vec<HoldKey>> = Mutex::new(Vec::new());
+
+/// Numbers kept out of use for unsettled scopes: a pty with that number,
+/// held open and unused, so no new terminal on this box (K2's or anyone's)
+/// gets it while a process of that scope may still open it.
+#[cfg(target_os = "linux")]
+static BURNED: Mutex<std::collections::BTreeMap<HoldKey, std::os::fd::OwnedFd>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// Take pty number `n` and keep it: ptys are opened (lowest free number
+/// first) until one is `n`; the others close again. `Err` when `n` is in
+/// use already (another terminal has it) or can't be reached.
+#[cfg(target_os = "linux")]
+pub fn burn(n: u32) -> Result<std::os::fd::OwnedFd, String> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let mut others: Vec<OwnedFd> = Vec::new();
+    for _ in 0..=(n.min(4096) + 64) {
+        // SAFETY: open/ioctl on a descriptor owned here.
+        let (fd, got) = unsafe {
+            let m = libc::open(c"/dev/ptmx".as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            if m < 0 {
+                return Err(format!("/dev/ptmx: {}", std::io::Error::last_os_error()));
+            }
+            let fd = OwnedFd::from_raw_fd(m);
+            let mut got: libc::c_uint = 0;
+            if libc::ioctl(fd.as_raw_fd(), libc::TIOCGPTN, &mut got) != 0 {
+                return Err(format!("a pty's number: {}", std::io::Error::last_os_error()));
+            }
+            (fd, got)
+        };
+        if got == n {
+            return Ok(fd);
+        }
+        if got > n {
+            return Err(format!("/dev/pts/{n} is already another terminal's"));
+        }
+        others.push(fd);
+    }
+    Err(format!("/dev/pts/{n} wasn't reached"))
+}
+
+/// Numbers kept out of use now.
+pub fn burned() -> usize {
+    #[cfg(target_os = "linux")]
+    {
+        lock(&BURNED).len()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
 
 /// Pure: of the recorded scopes, the ones no running session claims are
 /// asked `agents empty`: (confirmed empty, still unsettled).
@@ -313,15 +405,13 @@ pub fn boot_sweep_with(recorded: &[HoldKey], claimed: &[HoldKey], empty: &dyn Fn
 /// Boot, after k2-ptyd's sessions are adopted and before the server is
 /// ready: every recorded scope that no running session claims (`claimed`:
 /// the scopes of ptyd's running sessions) is emptied now. One that isn't
-/// confirmed stays unsettled (asked again by the sweeper, and before the
-/// next new spawn). Returns how many were emptied.
+/// confirmed stays unsettled, its number kept out of use (asked again by
+/// the sweeper, and before each new spawn). Returns how many were emptied.
 pub fn boot_sweep(claimed: &[HoldKey]) -> usize {
     let recorded = read_record();
-    let Some(empty) = *lock(&EMPTY) else {
-        if !recorded.is_empty() {
-            crate::log_debug!("[agents] WARN {} fenced terminal scope(s) from before this start, and no agents empty here", recorded.len());
-        }
-        return 0;
+    let empty: EmptyFn = match *lock(&EMPTY) {
+        Some(f) => f,
+        None => |_| Err("no agents empty here".into()),
     };
     let (done, left) = boot_sweep_with(&recorded, claimed, &|k| empty(k));
     for k in &done {
@@ -336,36 +426,76 @@ pub fn boot_sweep(claimed: &[HoldKey]) -> usize {
     done.len()
 }
 
+/// `k`'s terminal may already be free while its scope isn't confirmed
+/// empty: it is unsettled, and its number (when recorded) is kept out of
+/// use until the scope is confirmed empty.
 fn mark_unsettled(k: HoldKey) {
-    let mut g = lock(&UNSETTLED);
-    if !g.contains(&k) {
-        g.push(k);
+    {
+        let mut g = lock(&UNSETTLED);
+        if g.contains(&k) {
+            return;
+        }
+        g.push(k.clone());
+    }
+    #[cfg(target_os = "linux")]
+    match recorded_pty(&k) {
+        Some(n) => match burn(n) {
+            Ok(fd) => {
+                crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty: /dev/pts/{n} is kept out of use until it is", k.ws, k.id);
+                lock(&BURNED).insert(k, fd);
+            }
+            Err(e) => crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty, and its number can't be kept out of use: {e}", k.ws, k.id),
+        },
+        None => crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty, and its terminal's number isn't known", k.ws, k.id),
     }
 }
 
 /// k2-ptyd was lost: the terminal of ptyd session `sid` is already free.
 pub fn ptyd_lost(sid: &str) {
     if let Some(k) = ptyd_hold_of(sid) {
-        crate::log_debug!("[agents] WARN k2-ptyd lost: scope {}:{}'s terminal is free before its scope is empty; emptied before the next new terminal", k.ws, k.id);
+        crate::log_debug!("[agents] WARN k2-ptyd lost: scope {}:{}'s terminal is free before its scope is empty", k.ws, k.id);
         mark_unsettled(k);
     }
 }
 
-/// Before a new terminal starts: every unsettled scope is emptied first (a
-/// new terminal could get a number such a scope may still open). One still
-/// not confirmed is said loudly; the spawn goes on.
-pub fn settle_before_spawn() {
-    let keys = lock(&UNSETTLED).clone();
-    if keys.is_empty() {
-        return;
-    }
-    let Some(empty) = *lock(&EMPTY) else { return };
+/// The connection to k2-ptyd closed (it exited or was killed): every hold
+/// it had is free now, the sessions still running and the ones waiting
+/// for their scope to empty (with the sweeper) alike.
+pub fn ptyd_gone() {
+    let mut keys: Vec<HoldKey> = lock(&PTYD).as_ref().into_iter().flat_map(|m| m.values().cloned()).collect();
+    keys.extend(lock(&HELD).iter().map(|h| h.key.clone()));
     for k in keys {
-        match empty(&k) {
-            Ok(true) => forget(&k),
-            other => crate::log_debug!("[agents] WARN a new terminal starts while scope {}:{} isn't confirmed empty ({other:?})", k.ws, k.id),
-        }
+        mark_unsettled(k);
     }
+}
+
+/// Before a new terminal starts: every unsettled scope is emptied first.
+/// One that still isn't confirmed is fine when its number is kept out of
+/// use (the new terminal can't get it); otherwise the spawn is refused,
+/// with why.
+pub fn settle_before_spawn() -> Result<(), String> {
+    settle_with(lock(&EMPTY).unwrap_or(|_| Err("no agents empty here".into())))
+}
+
+fn settle_with(empty: EmptyFn) -> Result<(), String> {
+    let keys = lock(&UNSETTLED).clone();
+    for k in keys {
+        if empty(&k) == Ok(true) {
+            forget(&k);
+            continue;
+        }
+        #[cfg(target_os = "linux")]
+        if lock(&BURNED).contains_key(&k) {
+            continue;
+        }
+        return Err(format!(
+            "a fenced session's scope ({}:{}) isn't confirmed empty and its terminal's number may be free: no new terminal starts until it is ({} agent isolation layout status)",
+            k.ws,
+            k.id,
+            crate::brand::CLI_NAME
+        ));
+    }
+    Ok(())
 }
 
 /// Scopes not confirmed empty whose terminal may already be free.
@@ -745,15 +875,104 @@ mod tests {
     /// the spawn gate empties it before a new terminal starts.
     #[test]
     fn a_lost_ptyd_unsettles_the_scope_until_the_spawn_gate_empties_it() {
+        let _home = crate::test_env::TempHome::new();
         ANSWER.store(1, Ordering::SeqCst);
         set_empty(test_empty);
         ptyd_spawned("sid-lost", key());
         ptyd_lost("sid-lost");
         assert_eq!(unsettled(), 1);
-        settle_before_spawn();
+        assert_eq!(settle_before_spawn(), Ok(()));
         assert_eq!(unsettled(), 0, "emptied before the next terminal");
         ptyd_lost("never-held");
         assert_eq!(unsettled(), 0);
+    }
+
+    /// N2: when `agents empty` can't confirm an unsettled scope and its
+    /// terminal's number isn't known, a new terminal is refused (the gate
+    /// fails closed), pointing at layout status.
+    #[test]
+    fn the_spawn_gate_refuses_while_a_scope_with_no_known_number_is_unsettled() {
+        let _home = crate::test_env::TempHome::new();
+        ANSWER.store(2, Ordering::SeqCst);
+        set_empty(test_empty);
+        ptyd_spawned("sid-x", key());
+        ptyd_lost("sid-x");
+        let e = settle_before_spawn().expect_err("refused while unsettled with no number to keep out of use");
+        assert!(e.contains("no new terminal starts until it is") && e.contains("agent isolation layout status"), "{e}");
+        ANSWER.store(1, Ordering::SeqCst);
+        assert_eq!(settle_before_spawn(), Ok(()), "confirmed empty: terminals start again");
+        assert_eq!(unsettled(), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn pty_master() -> (std::os::fd::OwnedFd, u32) {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // SAFETY: a fresh descriptor owned by the OwnedFd; TIOCGPTN on it.
+        unsafe {
+            let m = libc::open(c"/dev/ptmx".as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            assert!(m >= 0, "/dev/ptmx: {}", std::io::Error::last_os_error());
+            let fd = OwnedFd::from_raw_fd(m);
+            let mut n: libc::c_uint = 0;
+            assert_eq!(libc::ioctl(fd.as_raw_fd(), libc::TIOCGPTN, &mut n), 0);
+            (fd, n)
+        }
+    }
+
+    /// N2 (b): an unsettled scope whose number is recorded has that number
+    /// kept out of use (no new pty gets it), the spawn gate lets terminals
+    /// start, it is counted, and the number comes back only once the scope
+    /// is confirmed empty.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unsettled_scopes_number_is_kept_out_of_use_until_its_scope_is_empty() {
+        let _home = crate::test_env::TempHome::new();
+        let n = pty_master().1;
+        record(&key());
+        note_own_pty(&key(), n);
+        ANSWER.store(2, Ordering::SeqCst);
+        set_empty(test_empty);
+        ptyd_spawned("sid-b", key());
+        ptyd_lost("sid-b");
+        assert_eq!(burned(), 1, "the number is kept out of use");
+        let next: Vec<_> = (0..3).map(|_| pty_master()).collect();
+        assert!(next.iter().all(|(_, got)| *got != n), "a new terminal got the unsettled number {n}");
+        drop(next);
+        assert_eq!(settle_before_spawn(), Ok(()), "the number is out of use: terminals start");
+        assert_eq!(burned(), 1, "still kept: the scope isn't confirmed empty");
+        ANSWER.store(1, Ordering::SeqCst);
+        assert_eq!(settle_before_spawn(), Ok(()));
+        assert_eq!((burned(), unsettled()), (0, 0), "confirmed empty: the number is back");
+        let again = burn(n).expect("the number is free again");
+        drop(again);
+    }
+
+    /// The wiring, by source: every terminal spawn goes through the gate
+    /// before any pty opens; a device-mode session is recorded and asks root
+    /// for the program; the backend's device decision reaches the wrap; a
+    /// lost ptyd (per session and as a whole) unsettles its scopes.
+    #[test]
+    fn the_spawn_path_and_ptyd_loss_are_wired() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let read = |f: &str| std::fs::read_to_string(src.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
+        let pty = read("terminal/daemon_pty.rs");
+        let at = |n: &str| pty.find(n).unwrap_or_else(|| panic!("daemon_pty.rs has no {n}"));
+        let gate = at("crate::agent_pty_hold::settle_before_spawn().map_err(io::Error::other)?;");
+        assert!(gate < at("return Self::spawn_ptyd(cfg, req, store_args, pty_hold);") && gate < at("let SpawnedChild { pty, child_pid } = match backend.spawn(req)"), "the gate runs before either backend opens a pty");
+        assert!(at("crate::agent_cgroup::wrap_with(iso, program, args, &child_env, device_ok)") > at("let (choice, device_ok) = Self::choose_backend(&cfg);"), "the backend's decision reaches the wrap");
+        assert!(pty.contains("crate::agent_pty_hold::record(k);"), "a device-mode session is recorded");
+        assert!(pty.contains("p.devices = true;"), "a device-mode session asks root for the program");
+        assert!(read("terminal/ptyd/io.rs").contains("crate::agent_pty_hold::ptyd_lost(&self.sid);"), "a session's lost ptyd unsettles its scope");
+        assert!(read("terminal/ptyd/client.rs").contains("crate::agent_pty_hold::ptyd_gone();"), "a lost ptyd unsettles every hold it had");
+    }
+
+    /// A number another terminal has can't be burned.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_number_in_use_is_never_burned() {
+        let (fd, n) = pty_master();
+        let e = burn(n).expect_err("in use");
+        assert!(e.contains("already another terminal's"), "{e}");
+        drop(fd);
     }
 
     /// MUST 1: the device mode only on a k2-ptyd that holds a terminal;
@@ -769,7 +988,7 @@ mod tests {
 
     #[test]
     fn hold_key_needs_the_device_mode_and_a_fenced_scope() {
-        let plan = crate::agent_scope::ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None };
+        let plan = crate::agent_scope::ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false };
         let iso = crate::agent_cgroup::SessionIsolation {
             ws: "ws-1".into(),
             identity: true,

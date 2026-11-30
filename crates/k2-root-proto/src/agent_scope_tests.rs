@@ -365,6 +365,9 @@ fn agent_scope_verbs_round_trip_and_are_classed() {
     for a in [
         &["agents", "scope", "ws-1", id, "4242", "1", "open"][..],
         &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "mem=512", "cpu=150"],
+        // Protocol 22: the daemon asks for the device program (fenced only, last).
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "devices"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "mem=512", "devices"],
         &["agents", "adopt", "ws-1", id, "open"],
         &["agents", "stop", "ws-1", id],
         &["agents", "stop-all"],
@@ -390,6 +393,9 @@ fn agent_scope_verbs_refuse_other_argv() {
         &["agents", "scope"],
         &["agents", "scope", "ws-1", id, "4242", "1"],
         &["agents", "scope", "ws-1", id, "4242", "1", "both"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "devices"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "devices", "devices"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "devices", "mem=512"],
         &["agents", "scope", "ws-1", id, "1", "1", "open"],
         &["agents", "scope", "ws-1", id, "4242", "01", "open"],
         &["agents", "scope", "ws-1", "0123456789ABCDEF", "4242", "1", "open"],

@@ -2774,6 +2774,7 @@ mod unix_impl {
         fn cell_serves_only_the_three_compliance_reads() {
             let _home = crate::test_support::TempHome::new();
             let _db = k2_core::db::scoped_for_test();
+            let _engine = crate::compliance_routes::test_engine::for_this_home();
             let none = HashMap::new();
             for path in crate::compliance_routes::AGENT_ROUTES {
                 assert!(crate::session_token::is_agent_verb(path), "{path}");

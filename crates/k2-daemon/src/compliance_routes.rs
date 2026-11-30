@@ -201,7 +201,50 @@ pub fn run_env() -> RunEnv {
 /// The process's engine (made on first use; creating it touches nothing
 /// on disk).
 pub fn engine() -> Arc<Engine> {
+    #[cfg(test)]
+    if let Some(e) = test_engine::current() {
+        return e;
+    }
     Arc::clone(ENGINE.get_or_init(|| Arc::new(Engine::new(run_env(), compliance_collectors()))))
+}
+
+/// Tests: the process's engine keeps the store folder of the first
+/// caller's home for good, and a test's home is removed when it ends. A
+/// test that reaches [`engine`] installs its own for its thread instead.
+#[cfg(test)]
+pub(crate) mod test_engine {
+    use std::cell::RefCell;
+    use std::sync::Arc;
+
+    use super::{compliance_collectors, run_env, Engine};
+
+    thread_local! {
+        static SLOT: RefCell<Option<Arc<Engine>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn current() -> Option<Arc<Engine>> {
+        SLOT.with(|s| s.borrow().clone())
+    }
+
+    /// The daemon's engine for the current home ([`run_env`] and
+    /// [`compliance_collectors`], as [`super::engine`] makes it) serves this
+    /// thread's [`super::engine`] until the guard drops.
+    pub(crate) fn for_this_home() -> Guard {
+        let e = Arc::new(Engine::new(run_env(), compliance_collectors()));
+        Guard { prev: SLOT.with(|s| s.replace(Some(e))) }
+    }
+
+    /// Puts back what the thread had before.
+    pub(crate) struct Guard {
+        prev: Option<Arc<Engine>>,
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let prev = self.prev.take();
+            SLOT.with(|s| *s.borrow_mut() = prev);
+        }
+    }
 }
 
 /// Boot: build the engine and the scheduler, and start the scheduler when

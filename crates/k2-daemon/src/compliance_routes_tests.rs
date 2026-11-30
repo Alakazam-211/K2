@@ -1443,6 +1443,7 @@ fn t_role_35_purge_confirm_text_comes_from_the_stored_purge() {
     let now = (e.engine.env().now)();
     assert_eq!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).expect("pending"), text);
     // The vault's chain reads the daemon's own store: the same words.
+    let _daemon = test_engine::for_this_home();
     assert_eq!(confirm_reason(PURGE_CONFIRM_ACTION, Some(&pid)).expect("our action").expect("pending"), text);
     assert!(confirm_reason("reveal", Some(&pid)).is_none(), "other actions aren't ours");
     assert!(confirm_reason(PURGE_CONFIRM_ACTION, Some("cp_nothing")).expect("our action").is_err(), "no token for a purge that isn't pending");

@@ -187,19 +187,6 @@ impl Ingress {
         }
     }
 
-    /// 0.46.20, remote desktop's "same machine": a request whose socket is
-    /// loopback is this computer whatever proxy headers it sends. No proxy
-    /// of ours reaches the main listener from loopback (the Connect tunnel
-    /// has its own listener, `Tunnel`), so an `X-Forwarded-For` there names
-    /// nothing we can trust.
-    pub fn for_desktop(self, peer: Option<std::net::IpAddr>) -> Self {
-        if self == Ingress::Lan && peer.is_some_and(|ip| ip.is_loopback()) {
-            Ingress::Loopback
-        } else {
-            self
-        }
-    }
-
     /// The audit-log token (L1 `ingress` field for un-attested requests).
     pub fn as_str(self) -> &'static str {
         match self {
@@ -222,40 +209,14 @@ fn helper_caller(ingress: Ingress, query: &str, owner_token: &str) -> crate::pow
     }
 }
 
-/// phone-web-off: the caller of a `/cli/auth/device*` route, from the token
-/// only: the owner token, or a live Connect login (with whether its role is
-/// Owner). Everything else (no token, an agent passport, an App pass, an
-/// API key) is `None`.
-fn device_caller(query: &str, owner_token: &str) -> Option<crate::connect_device_routes::Caller> {
-    use crate::connect_device_routes::Caller;
-    let tok = super::http::extract_token(query).filter(|t| !t.is_empty())?;
-    if super::http::ct_eq_token(tok, owner_token) {
-        return Some(Caller::OwnerToken);
-    }
-    // Review L3: anything not shaped like a session token never reaches the
-    // session store (or its lock).
-    if !k2_core::connect_users::looks_like_session_token(tok) {
-        return None;
-    }
-    let username = k2_core::connect_users::validate_session(tok)?;
-    let role = k2_core::connect_users::role_for_user(&username)?;
-    Some(Caller::Login { owner_role: k2_core::connect_users::can_change_roles(role), username })
-}
-
-/// One `device-pair-code` / `device-pair` / `device-revoke` audit row.
-fn device_audit(event: &str, user: &str, outcome: &str, ingress: Ingress, ip: &str, web: bool, actor: Option<&str>) {
-    let mut ev = k2_core::auth_audit::AuditEvent::new(event, user, outcome, ingress.as_str(), ip, if web { "web" } else { "api" });
-    if let Some(a) = actor {
-        ev = ev.with_actor(a);
-    }
-    k2_core::auth_audit::record(&ev);
-}
+#[path = "dispatcher_device_pair.rs"]
+mod device_pair;
+use device_pair::{device_audit, device_caller};
 
 /// `POST /cli/auth/device/pair-code` (see `crate::connect_device_routes`):
 /// the caller, the browser refusal, the target rule, a login's password
-/// re-check behind the login limiter (F1), the owner token's own user
-/// check at this computer (0.46.20), the mint throttle (F4), the mint, and
-/// one audit row naming actor and target (F2).
+/// re-check behind the login limiter (F1), the mint throttle (F4), the owner
+/// token's own check (`device_pair::owner_pair_check`), the mint, and one audit row (F2).
 #[allow(clippy::too_many_arguments)]
 async fn device_pair_code(
     limiter: &crate::login_throttle::LoginLimiter,
@@ -332,29 +293,16 @@ async fn device_pair_code(
             return dev::password_invalid();
         }
     }
-    // 0.46.20: counted before the owner check, so a refused attempt counts
-    // too and nothing can raise this computer's prompt past the limit.
+    // 0.46.20: counted before the owner check, so nothing raises this computer's prompt past it.
     if limiter.check_and_record_with_limit(&format!("pair-code:{target}"), dev::MINT_LIMIT, limiter.now())
         == crate::login_throttle::Verdict::Limited
     {
         audit(&target, "rate_limited");
         return dev::rate_limited();
     }
-    if caller == crate::connect_device_routes::Caller::OwnerToken {
-        // 0.46.20: the owner token pairs the owner's own login only after
-        // this computer's own user
-        // check: Touch ID or the Mac's password right here, or a token from
-        // it (an owner login's password on a Linux server).
-        let (binding_user, token) = (target.clone(), req.confirm_token.clone());
-        let gate = tokio::task::spawn_blocking(move || {
-            crate::connect_users_routes::owner_login_gate("pair", &binding_user, token.as_deref())
-        })
-        .await
-        .unwrap_or_else(|e| Err(crate::cli_response::CliResponse::internal_error(format!("worker join: {e}"))));
-        if let Err(r) = gate {
-            audit(&target, "refused_confirm");
-            return r;
-        }
+    if let Err(r) = device_pair::owner_pair_check(&caller, &target, req.confirm_token.clone()).await {
+        audit(&target, "refused_confirm");
+        return r;
     }
     let host = crate::boot_status::public_host();
     let (t, a) = (target.clone(), actor.clone());
@@ -4190,7 +4138,6 @@ async fn handle_one_request(
                 .unwrap_or_default();
             let params = super::http::parse_params(&path, &query);
             let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
-            // 0.46.20: a loopback socket is this computer for remote desktop.
             let ingress_label = ingress.for_desktop(peer_ip(stream)).as_str().to_string();
             let p_owned = p.to_string();
             let r = tokio::task::spawn_blocking(move || {
@@ -4762,47 +4709,7 @@ async fn handle_one_request(
                 None => return DispatchOutcome::Done,
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            // 0.46.20: turning an Owner or Admin login back on with the
-            // owner token runs this computer's own user check (up to two
-            // minutes on a prompt): off the accept loop, and audited.
-            let by_owner_token = super::http::token_is_owner(&query, state.token.as_str());
-            let actor_for_audit = if by_owner_token {
-                "owner-token".to_string()
-            } else {
-                super::http::extract_token(&query)
-                    .and_then(k2_core::connect_users::validate_session)
-                    .map(|u| format!("user:{u}"))
-                    .unwrap_or_else(|| "-".to_string())
-            };
-            let target_for_audit = crate::connect_users_routes::login_body_username(&body_bytes);
-            let turning_on = serde_json::from_slice::<serde_json::Value>(&body_bytes)
-                .ok()
-                .and_then(|v| v.get("disabled").and_then(serde_json::Value::as_bool))
-                .map(|d| !d);
-            let r = tokio::task::spawn_blocking(move || {
-                crate::connect_users_routes::handle_set_disabled_as(actor_role, by_owner_token, &body_bytes)
-            })
-            .await
-            .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
-            let outcome = if r.status.starts_with("200") {
-                match turning_on {
-                    Some(true) => "enabled".to_string(),
-                    _ => "disabled".to_string(),
-                }
-            } else {
-                format!("rejected:{}", r.status.split_whitespace().next().unwrap_or("?"))
-            };
-            k2_core::auth_audit::record(
-                &k2_core::auth_audit::AuditEvent::new(
-                    "set-disabled",
-                    &target_for_audit,
-                    outcome,
-                    ingress.as_str(),
-                    "-",
-                    if web_client_header { "web" } else { "api" },
-                )
-                .with_actor(&actor_for_audit),
-            );
+            let r = device_pair::set_disabled_audited(actor_role, &query, state.token.as_str(), ingress, web_client_header, body_bytes).await;
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
         // POST /cli/users/set-role — CHANGE-ROLES is OWNER-ONLY (K2SO #629).
@@ -5936,38 +5843,8 @@ async fn handle_one_request(
             };
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
-        // POST /cli/auth/device/keep {id, confirmToken?} (0.46.20) — the
-        // owner token keeps a phone paired from the owner token without the
-        // check, after this computer's own user check (`keep:<id>`). Anyone
-        // else (a login, an agent passport, an App pass) is refused.
-        // Audited, refusals included.
-        p if p == crate::connect_device_routes::KEEP => {
-            if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
-            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
-            let caller = device_caller(&query, state.token.as_str());
-            let actor = caller.as_ref().map(|c| c.actor()).unwrap_or_else(|| "not-owner".to_string());
-            let (r, kept_for, target) = if caller != Some(crate::connect_device_routes::Caller::OwnerToken) {
-                (crate::connect_device_routes::keep_owner_only(), None, String::new())
-            } else {
-                tokio::task::spawn_blocking(move || {
-                    let Some((id, token)) = crate::connect_device_routes::id_and_token(&body_bytes) else {
-                        return (crate::connect_device_routes::handle_keep(&body_bytes).0, None, String::new());
-                    };
-                    if let Err(r) = crate::connect_users_routes::owner_login_gate("keep", &id, token.as_deref()) {
-                        return (r, None, id);
-                    }
-                    let (r, user) = crate::connect_device_routes::handle_keep(&body_bytes);
-                    (r, user, id)
-                })
-                .await
-                .unwrap_or_else(|e| (crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")), None, String::new()))
-            };
-            let outcome = if kept_for.is_some() { "ok".to_string() } else { format!("refused:{}", r.status.split_whitespace().next().unwrap_or("?")) };
-            let who = kept_for.clone().unwrap_or(target);
-            device_audit("device-keep", &who, &outcome, ingress, &ip, web_client_header, Some(&actor));
-            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
-        }
+        // POST /cli/auth/device/keep {id, confirmToken?} (0.46.20): `device_pair::keep`.
+        p if p == crate::connect_device_routes::KEEP => if !device_pair::keep(&mut *stream, &mut buf, is_post, &query, state.token.as_str(), ingress, web_client_header).await { return DispatchOutcome::Done; },
         // POST /cli/auth/device/revoke {id} — end one paired phone (the
         // owner: anyone's; a login: its own). Audited.
         p if p == crate::connect_device_routes::REVOKE => {
@@ -5978,18 +5855,7 @@ async fn handle_one_request(
             let (r, ended_for) = match caller {
                 None => (crate::connect_device_routes::login_required(), None),
                 Some(caller) => tokio::task::spawn_blocking(move || {
-                    // 0.46.20: with the owner token, a phone on the review
-                    // list (kept automatically, or waiting for Keep) is
-                    // removed only after this computer's own user check.
-                    if caller == crate::connect_device_routes::Caller::OwnerToken {
-                        if let Some((id, token)) = crate::connect_device_routes::id_and_token(&body_bytes) {
-                            if k2_core::connect_users::device_session_in_review(&id) {
-                                if let Err(r) = crate::connect_users_routes::owner_login_gate("remove", &id, token.as_deref()) {
-                                    return (r, None);
-                                }
-                            }
-                        }
-                    }
+                    if let Some(r) = device_pair::review_remove_check(&caller, &body_bytes) { return (r, None); }
                     crate::connect_device_routes::handle_revoke(&caller, &body_bytes)
                 })
                 .await
@@ -16739,20 +16605,6 @@ fn auth_scope_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 0.46.20 (M1): for remote desktop, a loopback socket is this computer
-    /// whatever proxy headers it sends (they reclassify it Lan for logins);
-    /// a LAN peer stays Lan and the tunnel stays the tunnel.
-    #[test]
-    fn a_loopback_socket_is_this_computer_for_remote_desktop() {
-        let loopback = Some(std::net::IpAddr::from([127, 0, 0, 1]));
-        let lan = Some(std::net::IpAddr::from([192, 168, 1, 20]));
-        let proxied = Ingress::Loopback.reclassify_proxied("GET /cli/desktop/ticket HTTP/1.1\r\nX-Forwarded-For: 203.0.113.9\r\n\r\n");
-        assert_eq!(proxied, Ingress::Lan, "logins still count it as Lan");
-        assert_eq!(proxied.for_desktop(loopback), Ingress::Loopback);
-        assert_eq!(Ingress::Lan.for_desktop(lan), Ingress::Lan);
-        assert_eq!(Ingress::Loopback.for_desktop(loopback), Ingress::Loopback);
-    }
 
     #[test]
     fn tunnel_route_audit_logs_mutations_with_caller_and_never_reads() {

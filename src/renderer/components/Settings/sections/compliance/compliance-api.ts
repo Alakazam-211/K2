@@ -144,6 +144,10 @@ export interface ComplianceCard {
   enabled?: boolean
   viewer: ComplianceViewer
   ownerSplit: 'self' | 'hosted'
+  /** Why the server reads hosted when the reason is a fault (the login
+   *  store missing or unreadable); the server's own words. Absent from an
+   *  older body. */
+  ownerSplitNote?: string | null
   lastRun: ComplianceRun | null
   summary: ComplianceStatusCounts
   areas: ComplianceAreaResult[]

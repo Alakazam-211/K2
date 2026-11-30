@@ -60,7 +60,7 @@ pub use fence::{AgentFence, FenceSnapshot, FenceSource, FenceState, LiveSession,
 pub use framework::{
     CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, ErrorCode, EvalCtx, Platform, Subject, MAX_FOLLOW_UPS,
 };
-pub use runner::{Engine, EngineError, FollowUp, FollowUpSink, RunEnv, RunLimits, RunOutcome, RunRequest, RunScope, RunStart};
+pub use runner::{Engine, EngineError, FollowUp, FollowUpSink, OwnerSplit, RunEnv, RunLimits, RunOutcome, RunRequest, RunScope, RunStart};
 pub use schedule::Scheduler;
 pub use store::{
     EvidenceRow, PruneReport, PurgeCounts, PurgeError, PurgeReason, PurgeRecord, PurgeRequest, PurgeScope,

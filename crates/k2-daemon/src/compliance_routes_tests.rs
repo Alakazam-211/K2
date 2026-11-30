@@ -1039,13 +1039,49 @@ fn compliance_fresh_box_is_off_and_collects_nothing() {
     assert_eq!(any_db(&home), None, "no compliance.db (or -wal, -shm) under HOME");
 }
 
-/// M1: hosted is the trusted marker OR the claim record.
+/// M1: hosted is the trusted marker OR the claim record; and, failing
+/// closed, a claim store that is missing or can't be read.
 #[test]
 fn compliance_owner_mode_is_the_marker_or_the_claim_record() {
-    assert_eq!(owner_mode_from(false, false), OwnerMode::SelfHosted);
-    assert_eq!(owner_mode_from(true, false), OwnerMode::Hosted, "an open claim");
-    assert_eq!(owner_mode_from(false, true), OwnerMode::Hosted, "claimed, marker removed");
-    assert_eq!(owner_mode_from(true, true), OwnerMode::Hosted);
+    use ClaimRead::*;
+    assert_eq!(owner_mode_from(false, Unclaimed), OwnerMode::SelfHosted);
+    assert_eq!(owner_mode_from(true, Unclaimed), OwnerMode::Hosted, "an open claim");
+    assert_eq!(owner_mode_from(false, Claimed), OwnerMode::Hosted, "claimed, marker removed");
+    assert_eq!(owner_mode_from(true, Claimed), OwnerMode::Hosted);
+    assert_eq!(owner_mode_from(false, StoreMissing), OwnerMode::Hosted, "a removed claim store");
+    assert_eq!(owner_mode_from(false, StoreUnreadable), OwnerMode::Hosted, "an unreadable claim store");
+}
+
+/// A fresh test home's login store: there, and never claimed.
+fn empty_user_store() {
+    std::fs::write(k2_core::connect_users::store_path(), "{}").expect("the login store");
+}
+
+/// The claim store removed: the server reads hosted (fail closed, never
+/// self-hosted), the card says why in `ownerSplitNote`, and the split is
+/// read live, so the engine made before the removal sees it too.
+#[test]
+fn compliance_a_missing_claim_store_reads_hosted_and_the_card_says_so() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let (marker, _) = crate::first_owner_claim::marker_location();
+    assert!(!marker.exists(), "no marker");
+    empty_user_store();
+    let engine = Engine::new(run_env(), Vec::new());
+    let card = |e: &Engine| card_json(e, &Scope::Server { role: ViewerRole::Owner }, &[], Value::Null, k2_core::compliance::now_ms());
+    assert_eq!(owner_mode(), OwnerMode::SelfHosted, "a store that reads as never claimed");
+    let v = card(&engine);
+    assert_eq!(v["ownerSplit"], "self");
+    assert_eq!(v["ownerSplitNote"], Value::Null);
+    std::fs::remove_file(k2_core::connect_users::store_path()).expect("remove the login store");
+    assert_eq!(owner_split(), OwnerSplit { mode: OwnerMode::Hosted, note: Some(CLAIM_STORE_MISSING) });
+    let v = card(&engine);
+    assert_eq!(v["ownerSplit"], "hosted", "the engine made earlier reads it now");
+    assert_eq!(v["ownerSplitNote"], CLAIM_STORE_MISSING);
+    std::fs::write(k2_core::connect_users::store_path(), "not json").expect("a broken store");
+    assert_eq!(owner_split(), OwnerSplit { mode: OwnerMode::Hosted, note: Some(CLAIM_STORE_UNREADABLE) });
+    empty_user_store();
+    assert_eq!(card(&engine)["ownerSplit"], "self", "back once the store is back");
 }
 
 /// M1: a claimed rented server whose marker was removed after the claim
@@ -1058,6 +1094,7 @@ fn compliance_claimed_server_with_the_marker_removed_reads_hosted() {
     let _db = k2_core::db::scoped_for_test();
     let (marker, _) = crate::first_owner_claim::marker_location();
     assert!(!marker.exists(), "no marker");
+    empty_user_store();
     assert_eq!(owner_mode(), OwnerMode::SelfHosted);
     k2_core::connect_users::record_first_owner_claimed("at=1 user=buyer ops=k2cloud account=acct-7").expect("the claim record");
     assert_eq!(owner_mode(), OwnerMode::Hosted);
@@ -1079,6 +1116,7 @@ fn compliance_claimed_server_with_the_marker_removed_reads_hosted() {
 fn compliance_partner_claim_record_without_a_marker_reads_hosted() {
     let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
+    empty_user_store();
     assert_eq!(owner_mode(), OwnerMode::SelfHosted);
     k2_core::connect_users::record_first_owner_claimed("at=1 user=buyer ops=site-ops account=partner-acct-3").expect("the partner's claim record");
     assert_eq!(owner_mode(), OwnerMode::Hosted);

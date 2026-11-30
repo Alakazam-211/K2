@@ -57,7 +57,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use k2_core::compliance::{
-    self as cc, rfc3339, rollup, Area, CheckView, Collector, ComplianceSettings, Engine, EngineError, Outcome, OwnerMode,
+    self as cc, rfc3339, rollup, Area, CheckView, Collector, ComplianceSettings, Engine, EngineError, Outcome, OwnerMode, OwnerSplit,
     PurgeError, PurgeReason, PurgeRecord, PurgeRequest, PurgeScope, PurgeState, RunEnv, RunOutcome, RunRequest, RunRow,
     RunScope, RunStart, RunState, Scheduler, Status, Store, SubjectKind, Trigger,
 };
@@ -159,19 +159,61 @@ static SCHEDULER: OnceLock<Scheduler> = OnceLock::new();
 /// made (0.46.19 removes the marker after the claim; a partner's claim
 /// writes the same record).
 pub fn owner_mode() -> OwnerMode {
+    owner_split().mode
+}
+
+/// The claim record as read for the owner split.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimRead {
+    Claimed,
+    Unclaimed,
+    /// `connect-users.json` isn't there: its claim record can't be read, so
+    /// a removed store never turns a rented server into a self-hosted one.
+    StoreMissing,
+    /// It is there but can't be read or parsed.
+    StoreUnreadable,
+}
+
+/// The card's note when the claim store is missing.
+pub const CLAIM_STORE_MISSING: &str =
+    "The login store (connect-users.json) is missing, so this server can't show it was never rented. It is treated as run by a hosting provider until the store is back.";
+/// The card's note when the claim store can't be read.
+pub const CLAIM_STORE_UNREADABLE: &str =
+    "The login store (connect-users.json) can't be read, so this server can't show it was never rented. It is treated as run by a hosting provider until the store reads again.";
+
+fn claim_read() -> ClaimRead {
+    if !k2_core::connect_users::store_present() {
+        return ClaimRead::StoreMissing;
+    }
+    match k2_core::connect_users::first_owner_claimed() {
+        Ok(Some(_)) => ClaimRead::Claimed,
+        Ok(None) => ClaimRead::Unclaimed,
+        Err(_) => ClaimRead::StoreUnreadable,
+    }
+}
+
+/// [`owner_mode`] with the card's note: read now, every time.
+pub fn owner_split() -> OwnerSplit {
     let (path, uid) = crate::first_owner_claim::marker_location();
     let marker = crate::first_owner_claim::marker_ok(&path, uid).is_ok();
-    let claimed = matches!(k2_core::connect_users::first_owner_claimed(), Ok(Some(_)));
-    owner_mode_from(marker, claimed)
+    let claim = claim_read();
+    let note = match claim {
+        ClaimRead::StoreMissing => Some(CLAIM_STORE_MISSING),
+        ClaimRead::StoreUnreadable => Some(CLAIM_STORE_UNREADABLE),
+        _ => None,
+    };
+    OwnerSplit { mode: owner_mode_from(marker, claim), note }
 }
 
 /// [`owner_mode`]'s rule: hosted when the marker is trusted or the claim
-/// record exists.
-fn owner_mode_from(marker: bool, claimed: bool) -> OwnerMode {
-    if marker || claimed {
-        OwnerMode::Hosted
-    } else {
+/// record exists, and (fail closed) when the claim store is missing or
+/// unreadable. Self-hosted only with no marker and a store that reads as
+/// never claimed.
+pub(crate) fn owner_mode_from(marker: bool, claim: ClaimRead) -> OwnerMode {
+    if !marker && claim == ClaimRead::Unclaimed {
         OwnerMode::SelfHosted
+    } else {
+        OwnerMode::Hosted
     }
 }
 
@@ -189,6 +231,7 @@ pub fn run_env() -> RunEnv {
     env.k2_version = env!("CARGO_PKG_VERSION").to_string();
     env.server_id = crate::boot_status::server_id().unwrap_or_default();
     env.owner_mode = owner_mode();
+    env.owner_split_now = Some(Arc::new(owner_split));
     env.daemon_started_at_ms = daemon_started_at_ms();
     env.vault_meta = Arc::new(crate::compliance_reads::LiveVaultMeta::daemon());
     env.vault_chain = Arc::new(crate::compliance_reads::LiveVaultChain::daemon());
@@ -698,6 +741,7 @@ fn areas_json(checks: &[CheckView]) -> Vec<Value> {
 /// The card body (`ComplianceCard`).
 pub fn card_json(engine: &Engine, scope: &Scope, checks: &[CheckView], last_run: Value, now_ms: i64) -> Value {
     let env = engine.env();
+    let split = env.owner_split();
     let seen = if scope.is_server() { "server" } else { "own" };
     json!({
         "server": server_name(),
@@ -706,7 +750,8 @@ pub fn card_json(engine: &Engine, scope: &Scope, checks: &[CheckView], last_run:
         "banner": BANNER,
         "enabled": engine.enabled(),
         "viewer": { "role": scope.role().as_str(), "scope": seen },
-        "ownerSplit": env.owner_mode.as_str(),
+        "ownerSplit": split.mode.as_str(),
+        "ownerSplitNote": split.note,
         "lastRun": last_run,
         "summary": counts(checks.iter().map(|c| c.status)),
         "areas": areas_json(checks),
@@ -1025,7 +1070,7 @@ fn run(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8]) -> CliResponse {
     match ctx.engine.run_now(RunRequest::ephemeral(by, scope)) {
         Ok(out) => {
             let finished = (ctx.engine.env().now)();
-            let checks = out.card(ctx.engine.collectors(), finished, ctx.engine.env().owner_mode);
+            let checks = out.card(ctx.engine.collectors(), finished, ctx.engine.env().owner_split().mode);
             let (scope, seen) = match filter_for(viewer, checks) {
                 Ok(x) => x,
                 Err(r) => return r,

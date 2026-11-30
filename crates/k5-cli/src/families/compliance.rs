@@ -742,6 +742,12 @@ fn summary(o: &mut String, c: &Value) {
     if !banner.is_empty() {
         line(o, &banner);
     }
+    // Why the server reads hosted when that is a fault (its login store is
+    // missing or unreadable): the server's words, never quiet.
+    let note = s(&get_key(c, "ownerSplitNote"));
+    if !note.is_empty() {
+        line(o, &note);
+    }
     if matches!(get_key(c, "enabled"), Value::Bool(false)) {
         line(
             o,
@@ -1275,6 +1281,16 @@ mod tests {
             cli_name!()
         );
         assert_eq!(text(Mode::Summary, body), want);
+    }
+
+    #[test]
+    fn the_summary_says_why_a_server_reads_hosted_when_its_login_store_is_missing() {
+        let body = r#"{"server":"server-01","asOf":"2026-11-26T03:14:40Z","banner":"B","enabled":true,"ownerSplit":"hosted",
+            "ownerSplitNote":"The login store is missing.","lastRun":null,"summary":{"pass":0,"gap":0,"unknown":0},"areas":[]}"#;
+        let out = text(Mode::Summary, body);
+        assert!(out.contains("\nB\nThe login store is missing.\n"), "{out}");
+        let quiet = body.replace(r#""ownerSplitNote":"The login store is missing.","#, "");
+        assert!(!text(Mode::Summary, &quiet).contains("login store"));
     }
 
     #[test]

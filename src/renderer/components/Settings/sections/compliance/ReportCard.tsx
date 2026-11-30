@@ -598,6 +598,11 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
         {readinessHeading(card.server, neverRun ? null : localWhen(card.asOf))}
       </h3>
       {banner}
+      {typeof card.ownerSplitNote === 'string' && card.ownerSplitNote ? (
+        <Callout tone="warn" role="status" data-testid="compliance-owner-split-note" className="type-row">
+          {card.ownerSplitNote}
+        </Callout>
+      ) : null}
 
       {off ? (
         <Callout tone="info" role="status" data-testid="compliance-off" className="type-row flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

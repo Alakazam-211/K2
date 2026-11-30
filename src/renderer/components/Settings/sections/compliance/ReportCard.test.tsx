@@ -313,6 +313,21 @@ describe('one filter row', () => {
   })
 })
 
+describe('owner split note', () => {
+  it('says why the server reads hosted when its login store is missing, in the server’s words', async () => {
+    const fx = await loadComplianceFixture('expected-current-build')
+    fx.card.ownerSplit = 'hosted'
+    fx.card.ownerSplitNote = 'The login store (connect-users.json) is missing.'
+    await show(fx)
+    expect(screen.getByTestId('compliance-owner-split-note').textContent).toBe('The login store (connect-users.json) is missing.')
+  })
+
+  it('stays away when there is no note', async () => {
+    await show('expected-current-build')
+    expect(screen.queryByTestId('compliance-owner-split-note')).toBeNull()
+  })
+})
+
 describe('owner column', () => {
   it('is hidden on a self-hosted card (every check platform)', async () => {
     await show('expected-current-build')

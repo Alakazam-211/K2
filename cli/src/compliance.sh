@@ -91,6 +91,8 @@ def summary(c):
     print("%s SOC 2 readiness, %s, as of %s" % (product, s(c.get("server")), when(c.get("asOf"))))
     if s(c.get("banner")):
         print(s(c.get("banner")))
+    if s(c.get("ownerSplitNote")):
+        print(s(c.get("ownerSplitNote")))
     if c.get("enabled") is False:
         print("Collection is off on this server: no evidence is kept, and a run checks now without saving.")
     aa = areas(c)

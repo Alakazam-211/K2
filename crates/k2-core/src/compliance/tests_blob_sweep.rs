@@ -179,3 +179,99 @@ fn a_failed_blob_write_ends_the_run_recorded_as_failed() {
     assert!(err.starts_with("compliance store: "), "{err}");
     assert_eq!(store.last_full_run().expect("q").expect("the last run").run_id, run.run_id, "the card's last run");
 }
+
+/// The sweep lists a shard through the folder it opened, never by its path
+/// again: a folder swapped into the shard's place between the open and the
+/// listing is never listed, and the folder that was opened is still swept:
+/// its stale temp file goes, wherever it moved (a listing by path would
+/// never see it).
+/// Bite `pathlist` (list by path) fails it.
+#[cfg(unix)]
+#[test]
+fn the_sweep_lists_the_shard_it_opened_not_a_folder_swapped_in() {
+    use crate::compliance::store::SWEEP_OPEN_HOOK;
+    let rig = Rig::new(true);
+    drop(Store::open(&rig.root).expect("create"));
+    let shard = rig.root.join("blobs").join("sha256").join("ab");
+    std::fs::create_dir_all(&shard).expect("shard");
+    old_file(&shard.join(".tmp-opened-0001"));
+    let moved = rig.root.join("blobs").join("sha256").join("moved-away");
+    let swapped = Arc::new(AtomicBool::new(false));
+    {
+        let (shard, moved, swapped) = (shard.clone(), moved.clone(), Arc::clone(&swapped));
+        *SWEEP_OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+            rig.root.clone(),
+            Box::new(move |p: &Path| {
+                if p == shard && !swapped.swap(true, Ordering::SeqCst) {
+                    std::fs::rename(&shard, &moved).expect("move the opened folder away");
+                    std::fs::create_dir(&shard).expect("a folder swapped in");
+                    std::fs::write(shard.join(".tmp-swapped-in-0001"), b"fresh").expect("a fresh temp file");
+                }
+            }),
+        ));
+    }
+    let opened = Store::open(&rig.root).map(drop);
+    {
+        let mut g = SWEEP_OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|(r, _)| *r == rig.root) {
+            *g = None;
+        }
+    }
+    opened.expect("open");
+    assert!(swapped.load(Ordering::SeqCst), "the swap ran between the open and the listing");
+    assert!(shard.join(".tmp-swapped-in-0001").is_file(), "the swapped-in folder is left alone");
+    assert!(!moved.join(".tmp-opened-0001").exists(), "the opened folder is swept through its descriptor");
+}
+
+/// A run whose final run-row write fails (and the write of its failure
+/// too) is left `running`. It never stays the current run: the next run of
+/// the same daemon marks it failed before its own row (bite `stuckrun`),
+/// and after a restart the first read marks it failed before the card shows
+/// it, with no run needed (bite `stuckread`).
+#[test]
+fn a_run_left_running_by_a_failed_final_write_is_failed_at_the_next_start() {
+    use crate::compliance::store::FINISH_RUN_FAILS;
+    struct Fails(PathBuf);
+    impl Drop for Fails {
+        fn drop(&mut self) {
+            let mut g = FINISH_RUN_FAILS.lock().unwrap_or_else(|e| e.into_inner());
+            if g.as_ref() == Some(&self.0) {
+                *g = None;
+            }
+        }
+    }
+    let stuck_run = |rig: &Rig, engine: &Arc<crate::compliance::Engine>| -> String {
+        *FINISH_RUN_FAILS.lock().unwrap_or_else(|e| e.into_inner()) = Some(rig.root.clone());
+        let fails = Fails(rig.root.clone());
+        let res = engine.run_now(RunRequest::manual("daemon", RunScope::All));
+        drop(fails);
+        assert!(matches!(res, Err(EngineError::Store(_))), "the run reports the failed write");
+        let raw = Store::open_existing(&rig.root).expect("q").expect("store");
+        let runs = raw.runs(10).expect("runs");
+        assert_eq!(runs[0].state, RunState::Running, "the row is left running: {runs:?}");
+        runs[0].run_id.clone()
+    };
+    let collectors = || vec![Fake::new("test.ok", Behaviour::Ok(json!({"n": 1}))).arc()];
+
+    // The same daemon's next run.
+    let rig = Rig::new(true);
+    let engine = rig.engine(collectors());
+    let id = stuck_run(&rig, &engine);
+    let next = engine.run_now(RunRequest::manual("daemon", RunScope::All)).expect("the next run");
+    let store = engine.existing_store().expect("q").expect("store");
+    let old = store.run(&id).expect("q").expect("row");
+    assert_eq!(old.state, RunState::Failed, "marked failed at the next run");
+    assert!(old.finished_at.is_some());
+    assert_eq!(store.run(&next.run_id).expect("q").expect("row").state, RunState::Ok);
+    assert_eq!(store.last_full_run().expect("q").expect("last").run_id, next.run_id);
+
+    // A restart: the first read marks it, before any run.
+    let rig = Rig::new(true);
+    let engine = rig.engine(collectors());
+    let id = stuck_run(&rig, &engine);
+    let restarted = rig.engine(collectors());
+    let store = restarted.existing_store().expect("q").expect("store");
+    let old = store.run(&id).expect("q").expect("row");
+    assert_eq!(old.state, RunState::Failed, "marked failed at the first read after a restart");
+    assert!(old.finished_at.is_some());
+}

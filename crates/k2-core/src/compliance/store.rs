@@ -347,6 +347,15 @@ fn blob_write_hook(dir: &Path) {
     }
 }
 
+/// Tests: every run-row finish fails for stores under the given root.
+#[cfg(test)]
+pub(crate) static FINISH_RUN_FAILS: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn finish_run_fails(root: &Path) -> bool {
+    FINISH_RUN_FAILS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| root.starts_with(r))
+}
+
 /// A blob shard folder's name: two lowercase hex digits.
 fn is_shard_name(s: &str) -> bool {
     s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -377,9 +386,11 @@ fn sweep_temp_in(shard: &Path, now: std::time::SystemTime) {
     else {
         return;
     };
-    let Ok(names) = std::fs::read_dir(shard) else { return };
-    for f in names.flatten() {
-        let name = f.file_name();
+    #[cfg(test)]
+    sweep_open_hook(shard);
+    // The names come from the folder already open (never the path again,
+    // so a folder swapped in after the open is never listed).
+    for name in names_in(&dir) {
         if !name.as_bytes().starts_with(TMP_PREFIX.as_bytes()) {
             continue;
         }
@@ -394,6 +405,58 @@ fn sweep_temp_in(shard: &Path, now: std::time::SystemTime) {
         }
         // SAFETY: as above; flags 0 removes a file entry only (never a folder).
         unsafe { libc::unlinkat(dir.as_raw_fd(), c.as_ptr(), 0) };
+    }
+}
+
+/// The entry names in an open folder, read through a duplicate of its
+/// descriptor (`fdopendir`), never by path. `.` and `..` are left out.
+#[cfg(unix)]
+fn names_in(dir: &std::fs::File) -> Vec<std::ffi::OsString> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = Vec::new();
+    // SAFETY: a duplicate of a descriptor this function borrows; on success
+    // `fdopendir` owns it and `closedir` closes it, on failure it is closed
+    // here. `readdir` entries are read before the next call.
+    unsafe {
+        let fd = libc::fcntl(dir.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0);
+        if fd < 0 {
+            return out;
+        }
+        let dp = libc::fdopendir(fd);
+        if dp.is_null() {
+            libc::close(fd);
+            return out;
+        }
+        libc::rewinddir(dp);
+        loop {
+            let e = libc::readdir(dp);
+            if e.is_null() {
+                break;
+            }
+            let name = std::ffi::CStr::from_ptr((*e).d_name.as_ptr()).to_bytes();
+            if name != b"." && name != b".." {
+                out.push(std::ffi::OsStr::from_bytes(name).to_os_string());
+            }
+        }
+        libc::closedir(dp);
+    }
+    out
+}
+
+/// Tests: runs between the sweep's open of a shard folder and its listing,
+/// for shards under the given root.
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub(crate) static SWEEP_OPEN_HOOK: std::sync::Mutex<Option<(PathBuf, Box<dyn Fn(&Path) + Send>)>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn sweep_open_hook(shard: &Path) {
+    let g = SWEEP_OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((root, hook)) = g.as_ref() {
+        if shard.starts_with(root) {
+            hook(shard);
+        }
     }
 }
 
@@ -728,6 +791,10 @@ impl Store {
         failed: u32,
         note: Option<&str>,
     ) -> Result<()> {
+        #[cfg(test)]
+        if finish_run_fails(&self.root) {
+            return Err(StoreError::Io(std::io::Error::other("test: the run row's write failed")));
+        }
         self.conn.execute(
             "UPDATE compliance_runs SET finished_at = ?2, state = ?3, collectors_ok = ?4, collectors_failed = ?5, note = ?6 WHERE run_id = ?1",
             params![run_id, finished_at, state.as_str(), ok, failed, note],

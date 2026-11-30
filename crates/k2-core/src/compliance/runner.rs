@@ -73,8 +73,14 @@ pub struct RunEnv {
     /// `serverId` from `boot_status::server_id()`.
     pub server_id: String,
     pub platform: Platform,
-    /// From the hosted-claim marker (§3.7); the daemon reads it.
+    /// From the hosted-claim marker (§3.7); the daemon reads it. Used when
+    /// [`Self::owner_split_now`] is unset.
     pub owner_mode: OwnerMode,
+    /// The daemon's live read of the owner split (marker, claim record, and
+    /// whether the claim store is there at all), asked at every run and
+    /// card read so a claim made, or a claim store removed, after start
+    /// counts at once. None: [`Self::owner_mode`] as set.
+    pub owner_split_now: Option<Arc<dyn Fn() -> OwnerSplit + Send + Sync>>,
     pub daemon_started_at_ms: Option<i64>,
     pub vault_meta: Arc<dyn VaultMetaReader>,
     pub vault_chain: Arc<dyn VaultChainCheck>,
@@ -96,12 +102,32 @@ impl RunEnv {
             server_id: String::new(),
             platform: Platform::current(),
             owner_mode: OwnerMode::SelfHosted,
+            owner_split_now: None,
             daemon_started_at_ms: None,
             vault_meta: Arc::new(NoVaultMeta),
             vault_chain: Arc::new(NoVaultChainCheck),
             fences: Arc::new(NoFenceSource),
             settings: Arc::new(crate::app_settings::load),
             now: Arc::new(now_ms),
+        }
+    }
+}
+
+/// The owner split as read now: the mode, and why a server reads hosted
+/// when the reason is a fault the card should name (a claim store that is
+/// missing or can't be read).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnerSplit {
+    pub mode: OwnerMode,
+    pub note: Option<&'static str>,
+}
+
+impl RunEnv {
+    /// The owner split now ([`Self::owner_split_now`], else the set mode).
+    pub fn owner_split(&self) -> OwnerSplit {
+        match &self.owner_split_now {
+            Some(f) => f(),
+            None => OwnerSplit { mode: self.owner_mode, note: None },
         }
     }
 }
@@ -371,9 +397,18 @@ impl Engine {
         Ok(store)
     }
 
-    /// The store if it exists; never creates it.
+    /// The store if it exists; never creates it. The first open in this
+    /// process (this one or [`Self::open_store`]) marks runs a stopped daemon
+    /// left `running` as failed, so the card never shows one as current
+    /// after a restart, even before the next run.
     pub fn existing_store(&self) -> Result<Option<Store>, EngineError> {
-        Ok(Store::open_existing(&self.env.store_root)?)
+        let store = Store::open_existing(&self.env.store_root)?;
+        if let Some(s) = &store {
+            if !self.swept.swap(true, Ordering::SeqCst) {
+                s.mark_interrupted((self.env.now)())?;
+            }
+        }
+        Ok(store)
     }
 
     /// Unix ms the newest full run finished; None if never (or no store).
@@ -391,7 +426,7 @@ impl Engine {
             Some(s) => s.latest_results()?,
             None => Vec::new(),
         };
-        Ok(build_card(&self.collectors, &rows, (self.env.now)(), self.env.owner_mode))
+        Ok(build_card(&self.collectors, &rows, (self.env.now)(), self.env.owner_split().mode))
     }
 
     /// Start a run in the background; returns its id at once. A second
@@ -479,6 +514,10 @@ impl Engine {
         };
         let store = if req.persist { Some(self.open_store()?) } else { None };
         if let Some(s) = &store {
+            // This engine's gate is held, so no other run of it is going: a
+            // row still `running` is one whose final write failed (or a
+            // stopped daemon's), and it is marked failed before this run.
+            s.mark_interrupted(started)?;
             s.insert_run(&RunRow {
                 run_id: run_id.to_string(),
                 trigger: req.trigger,
@@ -698,7 +737,7 @@ impl Engine {
         let mut others = others.clone();
         others.remove(c.id());
         let mut ectx = EvalCtx::new(collected_at)
-            .with_owner_mode(self.env.owner_mode)
+            .with_owner_mode(self.env.owner_split().mode)
             .with_settings(Arc::clone(settings))
             .with_fence(Arc::clone(fence));
         for (id, (ev, facts)) in others {
@@ -753,6 +792,7 @@ impl Engine {
         type Msg = (usize, std::thread::Result<Result<Collected, CollectError>>);
         let (tx, rx) = mpsc::channel::<Msg>();
         let run_deadline = Instant::now() + self.limits.run_cap;
+        let owner_mode = self.env.owner_split().mode;
         let mut pending: VecDeque<usize> = (0..selected.len()).collect();
         let mut running: HashMap<usize, (Instant, Arc<CollectCtx>)> = HashMap::new();
         let mut slots: Vec<Option<Slot>> = (0..selected.len()).map(|_| None).collect();
@@ -769,7 +809,7 @@ impl Engine {
                     now,
                     self.env.platform,
                     Arc::clone(settings),
-                    self.env.owner_mode,
+                    owner_mode,
                     self.env.daemon_started_at_ms,
                     Arc::clone(&self.env.vault_meta),
                     Arc::clone(&self.env.vault_chain),

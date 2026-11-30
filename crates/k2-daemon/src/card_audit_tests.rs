@@ -98,11 +98,11 @@ fn t_aud_11_how_the_approver_signed_in() {
     assert_eq!(surface(None, &a), ("web".to_string(), "claimed"));
 
     let epoch = cu::live_user_epoch("dana").expect("live");
-    let phone = cu::create_device_session("dana", epoch, "ios-1", "Phone", "owner-token").expect("pair");
+    let phone = cu::create_device_session("dana", epoch, "ios-1", "Phone", "owner-token", true).expect("pair");
     let p = with_presented_token(Some(phone.as_str()), || Approver::login("dana"));
     assert_eq!((p.auth_method, p.session_minted_by.as_deref()), ("device_pair", Some("owner_token")));
     assert_eq!(surface(None, &p), ("phone".to_string(), "observed"));
-    let own = cu::create_device_session("dana", epoch, "ios-2", "Phone 2", "user:dana").expect("pair");
+    let own = cu::create_device_session("dana", epoch, "ios-2", "Phone 2", "user:dana", true).expect("pair");
     let p2 = with_presented_token(Some(own.as_str()), || Approver::login("dana"));
     assert_eq!(p2.session_minted_by.as_deref(), Some("self"));
     // Outside the bound request, a login reads as a password sign-in.

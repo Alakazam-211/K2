@@ -113,13 +113,32 @@ pub fn publish(tiers: bool, general: bool) {
 /// `card_answers_anchor` by the system actor `card_answers`, consumer
 /// `"<seq>:<hash>"`. A locked or closed vault refuses; the record counts
 /// the rows not yet anchored.
-struct VaultAnchors;
+struct VaultAnchors {
+    /// A test's own vault; `None` (the daemon) uses the daemon's vault.
+    vault: Option<std::sync::Arc<k2_vault::LocalVault>>,
+}
+
+impl VaultAnchors {
+    /// The daemon's anchors, in the daemon's vault.
+    fn daemon() -> Self {
+        Self { vault: None }
+    }
+
+    /// This sink's own vault when it has one, else the daemon's
+    /// (`crate::vault::get()`).
+    fn vault(&self) -> Result<std::sync::Arc<k2_vault::LocalVault>, k2_vault::VaultError> {
+        match &self.vault {
+            Some(v) => Ok(std::sync::Arc::clone(v)),
+            None => crate::vault::get(),
+        }
+    }
+}
 
 const ANCHOR_ACTOR: &str = "card_answers";
 
 impl k2_core::card_answers::AnchorSink for VaultAnchors {
     fn write(&self, seq: i64, hash: &str) -> Result<(), String> {
-        let vault = crate::vault::get().map_err(|e| e.to_string())?;
+        let vault = self.vault().map_err(|e| e.to_string())?;
         vault
             .audit_note(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into()), &format!("{seq}:{hash}"))
             .map_err(|e| e.to_string())
@@ -127,7 +146,7 @@ impl k2_core::card_answers::AnchorSink for VaultAnchors {
 
     fn read(&self) -> k2_core::card_answers::AnchorRead {
         use k2_core::card_answers::AnchorRead;
-        let Ok(vault) = crate::vault::get() else { return AnchorRead::Unavailable };
+        let Ok(vault) = self.vault() else { return AnchorRead::Unavailable };
         // The header-checking path: a vault audit log cut at its end fails
         // here (`verify_audit_chain` walks only the rows that are there).
         if !vault.audit_log_checked() {
@@ -153,7 +172,7 @@ impl k2_core::card_answers::AnchorSink for VaultAnchors {
 /// yet). Every append anchors on its own; the tick only catches up, and
 /// only while the card tiers are on.
 pub fn start_anchors() {
-    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors)));
+    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors::daemon())));
     std::thread::Builder::new()
         .name("card-answers-anchor".into())
         .spawn(|| loop {

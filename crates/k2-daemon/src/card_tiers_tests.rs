@@ -128,6 +128,13 @@ fn t_pay_1_no_card_moves_money_and_the_catalog_is_admin_only() {
     }
 }
 
+/// The daemon's anchors carry no vault of their own: they always use the
+/// daemon's vault. Only a test can bind one (`with_vault` is test-only).
+#[test]
+fn the_daemon_anchors_bind_no_vault() {
+    assert!(VaultAnchors::daemon().vault.is_none());
+}
+
 /// The header check, end to end on a real vault: anchors go into
 /// the vault's MAC'd audit log; a row cut from that log's end with plain
 /// SQL (outside the vault) makes the record's check FAIL
@@ -138,7 +145,7 @@ fn a_cut_vault_audit_tail_fails_the_record_check() {
     let _home = k2_core::test_env::TempHome::new();
     let _ = k2_core::db::init_for_tests();
     let vault = crate::vault::ensure_test_vault();
-    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors)));
+    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors::daemon())));
     let row = |i: i64| k2_core::card_answers::NewRow {
         event: "answered".into(),
         at: 1_790_000_000 + i,

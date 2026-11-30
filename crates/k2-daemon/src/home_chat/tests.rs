@@ -352,7 +352,7 @@ fn typing_only_for_viewed_conversations() {
     assert!(st.apply_event("typing_started", &json!({"channel_id": "900", "member_id": "41"}), false).is_empty());
 }
 
-/// 0.46.19: a phone paired from the owner token without this computer's own
+/// 0.46.20: a phone paired from the owner token without this computer's own
 /// check is no proof of its person: Home chat, calls (the voice BFF's
 /// person rule) and the chat pass refuse it, phones paired before the
 /// check existed included (their record carries no marker, as this one
@@ -397,7 +397,7 @@ fn a_phone_paired_without_a_persons_check_is_nobody_for_home_chat_and_calls() {
     assert_eq!((r.status, r.code.as_str()), want);
 }
 
-/// 0.46.19 update: after the first start's review, the owner's own linked
+/// 0.46.20 update: after the first start's review, the owner's own linked
 /// login's phone paired from the owner token (a v0.46.18 store) keeps Home
 /// chat, calls and the chat pass; another login's owner-token phone is
 /// refused for all three until the owner keeps it.

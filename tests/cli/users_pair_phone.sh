@@ -39,7 +39,7 @@ set -e
 contains "the hint says how to link a login" "Your account" "$out"
 contains "the code is named" "owner_login_not_linked" "$out"
 
-# 2. 0.46.19: the owner token can't pair someone else's login: refused,
+# 2. 0.46.20: the owner token can't pair someone else's login: refused,
 #    exit 3, and the hint says the person pairs from their own sign-in.
 set +e
 out="$(k2 users pair-phone --user mobile 2>&1)"; rc=$?
@@ -110,7 +110,7 @@ contains "prints the link" "Link: https://oona.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC
 want_mid="$(printf '\xe2\x96\x88\xe2\x96\x88\xe2\x96\x84\xe2\x96\x80\xe2\x96\x88\xe2\x96\x88')"
 contains "the matrix is drawn with half blocks" "$want_mid" "$out"
 
-# 5. 0.46.19: phones paired from the owner token without this computer's
+# 5. 0.46.20: phones paired from the owner token without this computer's
 #    own check are listed for review (a stub answers the list).
 stub_port_file="$SANDBOX_HOME/stub2.port"
 python3 - "$stub_port_file" <<'PY' &

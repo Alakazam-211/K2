@@ -348,7 +348,7 @@ async fn tuw1_widgets_round_trip_on_the_real_daemon() {
     // §5.2.1, §2.4 named exception 3, Rosson Q2): the owner PERSON (GP-B1),
     // so a login of any role the owner didn't link gets owner_only, an
     // Owner-role one too; a linked Admin or Owner login is past the gate
-    // (this empty body is then refused as a bad request). Since 0.46.19 a
+    // (this empty body is then refused as a bad request). Since 0.46.20 a
     // linked Member is only itself: still owner_only.
     let mut sessions = Vec::new();
     for role in ["member", "admin", "owner"] {

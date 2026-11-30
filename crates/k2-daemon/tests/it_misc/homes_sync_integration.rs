@@ -120,7 +120,7 @@ fn isolate_homes() {
         .expect("isolate homes");
 }
 
-/// The owner's own login: an Admin login (since 0.46.19 only an Owner or
+/// The owner's own login: an Admin login (since 0.46.20 only an Owner or
 /// Admin login counts as linked to the owner). The role is set before the
 /// sign-in, since a role change ends the login's sessions.
 fn admin_login(port: u16, username: &str) -> String {

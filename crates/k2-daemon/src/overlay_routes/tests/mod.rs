@@ -1288,7 +1288,7 @@ fn a_persons_own_posts_say_mine_at_every_door() {
     let mut s = before;
     s.owner_accounts.push(linked.clone());
     k2_core::app_settings::save(&s).expect("link the login");
-    // 0.46.19: only an Owner or Admin login counts as the owner's own.
+    // 0.46.20: only an Owner or Admin login counts as the owner's own.
     k2_core::connect_users::add_user(&linked, "password123").expect("the linked login");
     k2_core::connect_users::set_role(&linked, k2_core::connect_users::Role::Admin).expect("an admin login");
 

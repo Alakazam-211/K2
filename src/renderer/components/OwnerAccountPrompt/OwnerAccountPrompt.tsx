@@ -168,7 +168,7 @@ function CreateAdminForm({
         await daemonCliPost(scope, 'users/add', body)
         created.current = name
       }
-      // 0.46.19: making an admin from the owner key asks this computer's
+      // 0.46.20: making an admin from the owner key asks this computer's
       // own check (Touch ID on a Mac; an owner login's password on Linux).
       await withOwnerCheck((confirmToken) =>
         daemonCliPost(scope, 'users/set-role', confirmToken ? { username: name, role: 'admin', confirmToken } : { username: name, role: 'admin' }),

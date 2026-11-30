@@ -25,7 +25,7 @@ use k2_client::{cli_name, product_name};
 pub const PAIR_CODE: &str = "/cli/auth/device/pair-code";
 pub const DEVICES: &str = "/cli/auth/devices";
 pub const REVOKE: &str = "/cli/auth/device/revoke";
-/// 0.46.19: the owner keeps a phone paired from the owner token.
+/// 0.46.20: the owner keeps a phone paired from the owner token.
 pub const KEEP: &str = "/cli/auth/device/keep";
 
 /// The daemon's words when a login must type its password again.
@@ -50,7 +50,7 @@ pub enum Form {
         id: String,
         json: bool,
     },
-    /// `phones keep <id>` (0.46.19).
+    /// `phones keep <id>` (0.46.20).
     Keep {
         id: String,
         json: bool,
@@ -194,7 +194,7 @@ pub fn answer(u: &mut Users<'_>, form: Form, decode: Decode) -> Result<Exit, Exi
     let resp = match &form {
         Form::Pair { user, .. } => {
             let body = user_body(user, None);
-            // 0.46.19: the owner token pairs only its own linked login,
+            // 0.46.20: the owner token pairs only its own linked login,
             // after this computer's own user check (`_users_post_checked`).
             let mut resp = u.post_checked(PAIR_CODE, &body)?;
             if contains(&resp, AGAIN) {
@@ -236,7 +236,7 @@ pub fn answer(u: &mut Users<'_>, form: Form, decode: Decode) -> Result<Exit, Exi
         Form::List { .. } => u.held(DEVICES, Call::Request(&[]))?,
         Form::Unpair { id, .. } => {
             let body = crate::confirm::dumps(&crate::confirm::object(vec![("id", s(id))]));
-            // 0.46.19: a phone on the review list takes this computer's own check.
+            // 0.46.20: a phone on the review list takes this computer's own check.
             u.post_checked(REVOKE, &body)?
         }
         Form::Keep { id, .. } => {
@@ -604,7 +604,7 @@ pub fn list_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
         let cells: Vec<String> = r.iter().enumerate().map(|(i, c)| ljust(c, w[i])).collect();
         o.out(cells.join("  ").trim_end_matches(py_space));
     }
-    // 0.46.19: phones paired from the owner token before this update, for
+    // 0.46.20: phones paired from the owner token before this update, for
     // review: kept automatically first, then the ones waiting for keep.
     let mut review = Vec::new();
     for key in ["grandfathered", "pairAgain"] {
@@ -643,7 +643,7 @@ pub fn list_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
     Ok(())
 }
 
-/// `phones keep`'s line (0.46.19).
+/// `phones keep`'s line (0.46.20).
 pub fn keep_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
     if as_json {
         dumped(d, o);

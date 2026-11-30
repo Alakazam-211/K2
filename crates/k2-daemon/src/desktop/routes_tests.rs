@@ -394,7 +394,7 @@ fn a_ticket_is_for_a_remote_login_that_may_watch_and_works_once() {
 #[test]
 fn a_shell_tab_manages_and_an_agent_doesnt() {
     let _e = env();
-    // 0.46.19: a shell tab's grant asks this computer's own check (approved).
+    // 0.46.20: a shell tab's grant asks this computer's own check (approved).
     let _c = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
     login("mel", Role::Member);
     let (s, v) = call_at(&shell(), "/cli/desktop/enable", json!({}), "cell");
@@ -1209,7 +1209,7 @@ fn people_only_carries_feedback_only_while_agents_may_report() {
     assert_eq!(body(super::people_only()).get("feedback"), None, "a person said no");
 }
 
-// ── 0.46.19: a person's own check ────────────────────────────────────
+// ── 0.46.20: a person's own check ────────────────────────────────────
 
 /// This computer's own user check for the test thread (never a real
 /// prompt), cleared on drop.
@@ -1316,7 +1316,7 @@ fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() 
     assert_eq!(claim.session_token, own);
 }
 
-/// 0.46.19 update: after the first start's review the owner's own linked
+/// 0.46.20 update: after the first start's review the owner's own linked
 /// login's phone paired from the owner token keeps its desktop ticket;
 /// another login's (an Admin the owner didn't link) gets none until kept.
 #[test]
@@ -1339,7 +1339,7 @@ fn after_the_update_the_owners_phone_keeps_its_desktop_ticket() {
     assert_eq!(s, 200, "kept: {v}");
 }
 
-/// 0.46.19 (M1): letting a login watch this computer's screen from the owner
+/// 0.46.20 (M1): letting a login watch this computer's screen from the owner
 /// token or a K2 shell tab takes this computer's own check, bound to that
 /// login: no check here, or declined, and no grant is made (the refusal is
 /// in the access log); approved, it is. An Owner login signed in with its

@@ -16,7 +16,7 @@
 //!   - A login: for itself only, and only with its `password` typed again
 //!     (F1, argon2 behind the login limiter). Naming anyone else is 403
 //!     `own_sign_in_required` for every login role (F2).
-//!   - The owner token (0.46.19): only for the Owner/Admin login the owner
+//!   - The owner token (0.46.20): only for the Owner/Admin login the owner
 //!     linked to themselves (`ownerAccounts`, Settings → General → Your
 //!     account; `user` may name it), else 409 `owner_login_not_linked`, and
 //!     only after this computer's own user check
@@ -52,10 +52,10 @@
 //!   until it pairs again from the person's own sign-in).
 //! - `POST /cli/auth/device/revoke {id, confirmToken?}`: end one paired
 //!   phone (the owner token or an Owner login: anyone's; any other login:
-//!   its own). With the owner token, a phone on the 0.46.19 review list
+//!   its own). With the owner token, a phone on the 0.46.20 review list
 //!   (kept automatically, or waiting for Keep) takes this computer's own
 //!   user check first (`remove:<id>`).
-//! - `POST /cli/auth/device/keep {id, confirmToken?}` (0.46.19): the owner
+//! - `POST /cli/auth/device/keep {id, confirmToken?}` (0.46.20): the owner
 //!   token keeps a phone paired from the owner token without the check,
 //!   after this computer's own user check (`keep:<id>`); it may use Home
 //!   chat, calls and remote desktop again. Nobody else may. Audited
@@ -102,7 +102,7 @@ pub const PAIR: &str = "/cli/auth/device/pair";
 pub const PAIR_CHECK: &str = "/cli/auth/device/pair/check";
 pub const DEVICES: &str = "/cli/auth/devices";
 pub const REVOKE: &str = "/cli/auth/device/revoke";
-/// 0.46.19: the owner keeps a phone paired from the owner token without
+/// 0.46.20: the owner keeps a phone paired from the owner token without
 /// the check (POST `{id, confirmToken?}`).
 pub const KEEP: &str = "/cli/auth/device/keep";
 /// One code's state, for its minter (GET, `?id=<codeId>`).
@@ -315,7 +315,7 @@ pub fn pair_browser_refused() -> CliResponse {
     )
 }
 
-/// 0.46.19: the refusal code for a phone paired from the owner token
+/// 0.46.20: the refusal code for a phone paired from the owner token
 /// without this computer's own user check (Home chat, calls, remote
 /// desktop).
 ///
@@ -390,7 +390,7 @@ pub fn parse_pair_code_body(body: &[u8]) -> Result<PairCodeBody, CliResponse> {
 
 /// Every Owner or Admin login the owner linked to themselves
 /// (`ownerAccounts`) that exists and is enabled: the logins whose phones
-/// paired from the owner token before 0.46.19 stay working.
+/// paired from the owner token before 0.46.20 stay working.
 pub fn owner_linked_admin_logins() -> Vec<String> {
     let mut out: Vec<String> = k2_core::app_settings::load()
         .owner_accounts
@@ -424,7 +424,7 @@ fn review_line(d: &connect_users::DeviceSessionView) -> String {
     )
 }
 
-/// What the 0.46.19 review lists beside the phones: Member desktop grants
+/// What the 0.46.20 review lists beside the phones: Member desktop grants
 /// made from the owner key or a terminal tab (they keep working), and the
 /// logins linked to the owner (each acts as the owner).
 #[derive(Debug, Clone, Default)]
@@ -457,7 +457,7 @@ fn link_line((login, role): &(String, connect_users::Role)) -> String {
     format!("- **{login}** ({} login) counts as you, the owner, in chat, calls and notifications", role.label())
 }
 
-/// The owner's notice for the 0.46.19 review: every phone kept
+/// The owner's notice for the 0.46.20 review: every phone kept
 /// automatically and every phone waiting for Keep, the desktop grants made
 /// from the owner key, and the logins linked to the owner. `None` when
 /// there is nothing to list.
@@ -523,7 +523,7 @@ fn review_extras() -> ReviewExtras {
     ReviewExtras { grants, links }
 }
 
-/// 0.46.19, at the daemon's start: the one-time review
+/// 0.46.20, at the daemon's start: the one-time review
 /// ([`connect_users::review_owner_token_phones`]) and, when it listed any
 /// phone, the owner's notice (Tickets, owners only). A second start does
 /// nothing.
@@ -552,7 +552,7 @@ pub fn review_at_boot() {
     }
 }
 
-/// 0.46.19: refused, for anyone but the owner token (an agent passport, an
+/// 0.46.20: refused, for anyone but the owner token (an agent passport, an
 /// App pass, a login): keeping a phone is the owner's step at this computer.
 pub fn keep_owner_only() -> CliResponse {
     refusal(
@@ -679,7 +679,7 @@ fn password_change_required(user: &str) -> CliResponse {
 
 /// What a new code from `caller` pairs as. `Err` is the refusal.
 ///
-/// 0.46.19: the owner token pairs only the owner's own linked login (the
+/// 0.46.20: the owner token pairs only the owner's own linked login (the
 /// one Settings → General → Your account names; `asked` may name it). Any
 /// other login pairs from its own sign-in ([`own_sign_in_required`]).
 pub fn pair_target(caller: &Caller, asked: Option<&str>) -> Result<String, CliResponse> {
@@ -1031,7 +1031,7 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
             json!({ "user": Value::Null, "needsPassword": caller.login().is_some(), "error": err["error"].clone() })
         }
     };
-    // 0.46.19: the owner token pairs only its own linked login, after this
+    // 0.46.20: the owner token pairs only its own linked login, after this
     // computer's own user check; the client shows which check it asks for
     // (`local-auth` / `windows-hello`: right on the request; an owner
     // login's password on a Linux server, sent to /cli/vault/confirm/finish
@@ -1078,7 +1078,7 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
                         // Home chat, calls and remote desktop refuse it
                         // until it pairs again from the person's own sign-in.
                         "pairAgain": !d.paired_with_presence,
-                        // 0.46.19: kept automatically at the update.
+                        // 0.46.20: kept automatically at the update.
                         "grandfathered": d.grandfathered,
                         "lastUsedAt": d.last_used_at,
                         "current": current == Some(d.id.as_str()),

@@ -6,9 +6,9 @@
 //!   vault, and adding a vault backup key;
 //! - with the owner token: making a login an owner, setting a new password
 //!   for any login (`/cli/users/set-role`, `/cli/users/set-password`;
-//!   any login since 0.46.19), setting the person an agent acts for
+//!   any login since 0.46.20), setting the person an agent acts for
 //!   (`/cli/agent-principal/set`), changing the compliance settings
-//!   (`/cli/compliance/settings`), and (0.46.19) pairing a phone for the
+//!   (`/cli/compliance/settings`), and (0.46.20) pairing a phone for the
 //!   owner's own linked login (`/cli/auth/device/pair-code`) and turning
 //!   remote desktop on (`/cli/desktop/enable`).
 //!
@@ -67,8 +67,8 @@ pub const BACKUP_KEY_ADD: &str = "backup-key-add";
 /// `agent_principal`), changing the compliance settings
 /// (`compliance-setting:<key=value,...>`, the canonical change: see
 /// [`compliance_setting_pairs`]; SOC 2 report card B-4), pairing a phone for
-/// the owner's own linked login (`pair:<username>`, 0.46.19), or turning
-/// remote desktop on (`desktop:console` / `desktop:virtual`, 0.46.19).
+/// the owner's own linked login (`pair:<username>`, 0.46.20), or turning
+/// remote desktop on (`desktop:console` / `desktop:virtual`, 0.46.20).
 pub const OWNER_LOGIN: &str = "owner-login";
 /// The `owner-login` binding kind of a compliance settings change.
 pub const COMPLIANCE_SETTING: &str = "compliance-setting";
@@ -170,7 +170,7 @@ fn phone_label(id: &str) -> String {
         .unwrap_or_else(|| cut(&shown(id), PHONE_NAME_MAX))
 }
 
-/// How much of a phone's name (or id) a prompt shows (0.46.19).
+/// How much of a phone's name (or id) a prompt shows (0.46.20).
 pub const PHONE_NAME_MAX: usize = 40;
 /// The longest prompt text this computer shows.
 pub const PROMPT_MAX: usize = 240;
@@ -188,7 +188,7 @@ fn cut(s: &str, max: usize) -> String {
 /// The prompt's whole text: the step, and who asks where known.
 pub fn prompt(action: &str, secret: Option<&str>) -> String {
     let what = if action == OWNER_LOGIN || action == ISOLATION_LAYOUT { k2_core::brand::PRODUCT_NAME.to_string() } else { format!("{} vault", k2_core::brand::PRODUCT_NAME) };
-    // 0.46.19: over TCP with the owner key nothing says which program
+    // 0.46.20: over TCP with the owner key nothing says which program
     // asked; say so, so a prompt the owner didn't start reads as one.
     let asker = match request_peer::asker() {
         Some(a) => format!(" (asked from {a})"),
@@ -323,7 +323,7 @@ pub fn owner_token_methods() -> Vec<&'static str> {
     methods(&VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None }, OWNER_LOGIN)
 }
 
-/// [`methods`] for one step (0.46.19): a terminal outside K2 stands in for
+/// [`methods`] for one step (0.46.20): a terminal outside K2 stands in for
 /// this computer's check only to make a server's first owner login
 /// (`role:<login>` while no owner login exists) or to turn on agent
 /// scopes; never for the other owner-login steps (pairing, passwords,
@@ -649,7 +649,7 @@ pub(crate) fn isolation_layout_change_on(vault: Option<&LocalVault>, c: &VaultCa
 }
 
 /// How many of this computer's own prompts may show in
-/// [`PROMPT_WINDOW_SECS`] (0.46.19): past it, a step is refused before any
+/// [`PROMPT_WINDOW_SECS`] (0.46.20): past it, a step is refused before any
 /// prompt shows, so nothing can flood the owner with prompts.
 pub const PROMPT_LIMIT: usize = 3;
 
@@ -734,7 +734,7 @@ fn os_check(action: &str, method: &str, shown: &str) -> Result<(), VaultError> {
         if let Some(f) = fake::from_env() {
             return if f.approve { Ok(()) } else { Err(err("confirm_failed", 403, "not approved")) };
         }
-        // 0.46.19: never more than a few real prompts a minute.
+        // 0.46.20: never more than a few real prompts a minute.
         prompt_slot()?;
         match method {
             LOCAL_AUTH => mac_check(action, shown),
@@ -968,7 +968,7 @@ mod tests {
         assert!(e.hint.contains("tell your owner"), "{}", e.hint);
     }
 
-    /// 0.46.19 (S3): this computer's prompt shows at most PROMPT_LIMIT times
+    /// 0.46.20 (S3): this computer's prompt shows at most PROMPT_LIMIT times
     /// a minute; the next step is refused before any prompt, and a slot
     /// frees once the minute has passed.
     #[test]
@@ -984,7 +984,7 @@ mod tests {
         take_slot(&mut g, start + std::time::Duration::from_secs(PROMPT_WINDOW_SECS + 1)).expect("a minute later");
     }
 
-    /// 0.46.19 (R4): each caller kind has its own prompt bucket: a full
+    /// 0.46.20 (R4): each caller kind has its own prompt bucket: a full
     /// owner-key bucket leaves a person's sign-in and a terminal theirs.
     #[test]
     fn each_caller_kind_has_its_own_prompt_bucket() {
@@ -1004,7 +1004,7 @@ mod tests {
         take_slot(buckets.entry(kind("@sid:7")).or_default(), start).expect("a terminal still gets its prompt");
     }
 
-    /// 0.46.19 (R4): a long phone name (or id) is cut, never the warning:
+    /// 0.46.20 (R4): a long phone name (or id) is cut, never the warning:
     /// the whole prompt fits this computer's limit and ends with it.
     #[test]
     fn a_long_phone_name_never_cuts_the_owner_key_warning() {
@@ -1024,7 +1024,7 @@ mod tests {
         assert_eq!(p.chars().count(), PROMPT_MAX, "{p}");
     }
 
-    /// 0.46.19 (S3): over TCP with the owner key the prompt says a program
+    /// 0.46.20 (S3): over TCP with the owner key the prompt says a program
     /// asked, not a person in the app.
     #[test]
     fn an_owner_key_prompt_says_a_program_asked() {
@@ -1032,7 +1032,7 @@ mod tests {
         assert!(p.contains("pair a phone that signs in as your login eve") && p.contains("asked by a program using the owner key"), "{p}");
     }
 
-    /// 0.46.19 (S2): a terminal outside K2 stands in only for a server's
+    /// 0.46.20 (S2): a terminal outside K2 stands in only for a server's
     /// first owner login, never for the other owner-key steps.
     #[test]
     fn the_terminal_check_is_only_for_the_first_owner_login() {

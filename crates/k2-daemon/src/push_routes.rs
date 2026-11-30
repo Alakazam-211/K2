@@ -970,7 +970,7 @@ pub(crate) fn deliver_home_chat(event: PushEvent) {
     }
 }
 
-/// 0.46.19: the phones a Home chat push goes to: every registered phone but
+/// 0.46.20: the phones a Home chat push goes to: every registered phone but
 /// one whose sign-in is a phone paired from the owner token without this
 /// computer's own check (Home chat refuses that phone, so its pushes stop
 /// too, until the person pairs it again from their own sign-in).
@@ -1351,7 +1351,7 @@ pub(crate) mod test_push_capture {
 mod home_chat_phone_tests {
     use k2_core::{connect_device_pairing as pairing, connect_users, push_devices};
 
-    /// 0.46.19: a Home chat push skips a phone whose sign-in was paired from
+    /// 0.46.20: a Home chat push skips a phone whose sign-in was paired from
     /// the owner token without this computer's own check; the person's own
     /// pairing, and a registration with no sign-in tied to it, still get it.
     #[test]
@@ -1379,7 +1379,7 @@ mod home_chat_phone_tests {
         assert_eq!(kept, vec!["hcp-own".to_string(), "hcp-untied".to_string()]);
     }
 
-    /// 0.46.19 update: the owner's own phone paired from the owner token
+    /// 0.46.20 update: the owner's own phone paired from the owner token
     /// keeps its Home chat pushes after the first start's review; another
     /// login's gets none until the owner keeps it.
     #[test]

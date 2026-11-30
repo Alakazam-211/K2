@@ -377,7 +377,7 @@ async fn owner_token_is_never_restricted() {
 // (c) seed-users file: consumed once, roles+flags applied, skips existing
 // ─────────────────────────────────────────────────────────────────────
 
-/// An owner or (0.46.19) admin row needs the server's first start: once
+/// An owner or (0.46.20) admin row needs the server's first start: once
 /// K2's database is there, a seed file can't make an owner or admin login
 /// (Member rows still apply).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -176,7 +176,7 @@ function YourAccountReads({ groupTitle, onRetry }: { groupTitle?: string; onRetr
 
   if (!available || access === 'hidden') return null
 
-  // 0.46.19: linking a login asks this computer's own check; on a Linux
+  // 0.46.20: linking a login asks this computer's own check; on a Linux
   // server the sheet beside the row asks for an owner login's password.
   const wrap = (row: React.JSX.Element): React.JSX.Element => (
     <>

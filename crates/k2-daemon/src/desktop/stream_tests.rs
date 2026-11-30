@@ -877,7 +877,7 @@ fn the_vp8_rate_follows_the_displays_height() {
 #[path = "stream_live_tests.rs"]
 mod live;
 
-/// 0.46.19: a phone paired from the owner token without this computer's own
+/// 0.46.20: a phone paired from the owner token without this computer's own
 /// check never opens the stream, even with a ticket made for it; the same
 /// login's phone paired from its own sign-in does.
 #[test]

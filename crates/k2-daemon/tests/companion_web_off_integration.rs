@@ -15,7 +15,7 @@
 //! - who may mint for whom: a login only for itself and only with its
 //!   password again; the owner token only for its own linked login (409
 //!   `owner_login_not_linked` without one) and only after this computer's
-//!   own user check (0.46.19), never for another person's login (403
+//!   own user check (0.46.20), never for another person's login (403
 //!   `own_sign_in_required`); never from a browser;
 //! - an ended device session answers 403 `device_session_ended`, sockets
 //!   included; audit rows name the actor; the pair notice is filed;
@@ -174,7 +174,7 @@ fn add_login(name: &str, role: Role) -> String {
 }
 
 /// `user` makes a code for itself from its own sign-in (loopback, no web
-/// markers), its password typed again: since 0.46.19 the owner token pairs
+/// markers), its password typed again: since 0.46.20 the owner token pairs
 /// only its own linked login.
 fn own_code(port: u16, user: &str) -> String {
     own_code_with(port, user, PW)
@@ -331,7 +331,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_eq!(r.json()["pairUrl"], Value::Null, "no public host on this test box: {}", r.body);
     let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"user":"other_user","password":"password123"}"#), &[&bearer(&device)]);
     assert_code(&r, 403, "own_sign_in_required", "a login can't name someone else");
-    // 0.46.19: nor can the owner token: that person pairs from their own
+    // 0.46.20: nor can the owner token: that person pairs from their own
     // sign-in (an unknown name gets the same answer).
     for who in ["other_user", "phone_user", "nobody"] {
         let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(&format!(r#"{{"user":"{who}"}}"#)), &[]);
@@ -441,7 +441,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_code(&r, 403, "device_pairing_not_from_browser", "web on: the web app can't mint");
 }
 
-/// Which login a code pairs as (0.46.19): a login →
+/// Which login a code pairs as (0.46.20): a login →
 /// itself; the owner token → only the login linked to the owner (named or
 /// not), else 409 `owner_login_not_linked`, and only after this computer's
 /// own user check; anyone else's login → 403 `own_sign_in_required`, for
@@ -475,7 +475,7 @@ async fn who_a_pairing_code_signs_in_as() {
     let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
     let pa = r.json()["pairAs"].clone();
     assert_eq!((pa["user"].clone(), pa["source"].clone(), pa["needsPassword"].clone()), (Value::from("deputy"), Value::from("owner-linked"), Value::from(false)), "{}", r.body);
-    assert_eq!(pa.get("choices"), None, "the owner token picks nobody else's login (0.46.19): {}", r.body);
+    assert_eq!(pa.get("choices"), None, "the owner token picks nobody else's login (0.46.20): {}", r.body);
     assert_eq!(pa["needsConfirm"], true, "{}", r.body);
     assert_eq!(pa["confirm"]["action"], "owner-login", "{}", r.body);
     assert_eq!(pa["confirm"]["secretId"], "pair:deputy", "{}", r.body);
@@ -484,7 +484,7 @@ async fn who_a_pairing_code_signs_in_as() {
     assert_eq!(r.json()["pairAs"].get("choices"), None, "a login gets no choices (F2): {}", r.body);
     assert_eq!(r.json()["pairAs"]["needsConfirm"], false, "a login types its password instead: {}", r.body);
 
-    // 0.46.19: the owner token's code for its own login needs this
+    // 0.46.20: the owner token's code for its own login needs this
     // computer's own user check. Declined, or no check here: no code.
     for (answer, status, code) in [("decline", 403, "confirm_failed"), ("none", 403, "vault_presence_required")] {
         std::env::set_var("K2_TEST_PRESENCE", answer);
@@ -807,7 +807,7 @@ async fn a_redeem_and_an_expiry_reach_only_the_minters_sockets_without_secrets()
     let d = test_harness::start(OWNER_TOKEN).await;
     let port = d.port;
     connect_users::add_user("ps_phone", PW).expect("add ps_phone");
-    // The owner token pairs only its own linked login (0.46.19).
+    // The owner token pairs only its own linked login (0.46.20).
     connect_users::set_role("ps_phone", Role::Admin).expect("admin");
     k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["ps_phone"] })).expect("link");
     // An Owner-role login the owner did NOT link: its own person.
@@ -977,7 +977,7 @@ fn device_row(port: u16, device_id: &str) -> Value {
         .unwrap_or_else(|| panic!("{device_id} listed: {}", r.body))
 }
 
-/// 0.46.19 update: a store from v0.46.18 with phones paired from
+/// 0.46.20 update: a store from v0.46.18 with phones paired from
 /// the owner token. The first start keeps the owner's own linked login's
 /// phone working (grandfathered) and lists it, with another login's phone
 /// still waiting, in one owner notice (name, login, paired, last used).
@@ -1112,7 +1112,7 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     assert_eq!(tickets.body.matches("Owner-key access to review").count(), 1, "one notice: {}", tickets.body);
 }
 
-/// 0.46.19: over the wire, making an Admin and turning an Admin login back
+/// 0.46.20: over the wire, making an Admin and turning an Admin login back
 /// on with the owner token take this computer's own check, and every
 /// attempt is in the access audit, refusals included.
 #[tokio::test(flavor = "multi_thread")]
@@ -1148,7 +1148,7 @@ async fn owner_token_admin_steps_are_checked_and_audited() {
     }
 }
 
-/// 0.46.19 (S3): the owner token's pairing code is throttled BEFORE this
+/// 0.46.20 (S3): the owner token's pairing code is throttled BEFORE this
 /// computer's own check, so a refused attempt counts too and nothing can
 /// raise the owner's prompt past the limit.
 #[tokio::test(flavor = "multi_thread")]

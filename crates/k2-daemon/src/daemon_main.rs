@@ -2013,7 +2013,7 @@ async fn async_main() {
         log_debug!("[app-pairing] WARN: boot snapshot join: {e}");
     }
 
-    // 0.46.19, once per session store: phones paired from the owner token
+    // 0.46.20, once per session store: phones paired from the owner token
     // before the pairing check existed. The owner's own linked logins'
     // phones keep working; the owner gets one notice listing every such
     // phone (Keep / remove). Before any phone's request is served.

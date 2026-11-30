@@ -8,7 +8,7 @@ _desktop_usage() {
 EOF
 }
 
-# The owner-login check's secret id in a refusal body (0.46.19: turning
+# The owner-login check's secret id in a refusal body (0.46.20: turning
 # Remote desktop on with the owner token), else nothing.
 _desktop_confirm_sid() {
     printf '%s' "${1:-}" | python3 -c '
@@ -454,7 +454,7 @@ cmd_desktop() {
             sub=enable
             body="$(_desktop_body "{}" "$desk")"
             raw="$(_sidecar_send POST /cli/desktop/enable "$body")"
-            # 0.46.19: with the owner token, turning it on takes this
+            # 0.46.20: with the owner token, turning it on takes this
             # computer's own user check. A Mac asks right away; otherwise
             # the answer names the check, asked here (a terminal outside
             # K2), and the request goes again with its token.
@@ -492,7 +492,7 @@ cmd_desktop() {
             body="$(python3 -c 'import json,sys; print(json.dumps({"user": sys.argv[1], "mode": sys.argv[2]}))' "${args[0]}" "$mode")"
             body="$(_desktop_body "$body" "$desk")"
             raw="$(_sidecar_send POST /cli/desktop/grant "$body")"
-            # 0.46.19: with the owner token (or from a K2 shell tab), a grant
+            # 0.46.20: with the owner token (or from a K2 shell tab), a grant
             # takes this computer's own user check, asked as for enable.
             qs="$(_desktop_confirm_sid "${raw%$'\n'*}")"
             if [ -n "$qs" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then

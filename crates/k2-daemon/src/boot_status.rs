@@ -1092,7 +1092,7 @@ pub const FEATURE_APP_MOBILE_ACCESS: &str = "app-mobile-access-v1";
 /// migration (the Connect session file carries the device binding).
 pub const FEATURE_COMPANION_PAIRING: &str = "companion-pairing-v1";
 
-/// 0.46.19: pairing a phone takes a person's own check. A phone paired from
+/// 0.46.20: pairing a phone takes a person's own check. A phone paired from
 /// the owner token without it gets 403 `device_session_ended` with
 /// `error.details.reason` `owner_keep_required` from Home chat,
 /// calls and remote desktop until the person pairs again or the owner keeps
@@ -1721,7 +1721,7 @@ mod tests {
                 "llm-account-for-v1",
                 "usage-refresh-async",
                 "companion-pairing-v1",
-                // 0.46.19: a phone paired without the check, and Keep.
+                // 0.46.20: a phone paired without the check, and Keep.
                 "device-pair-check-v1",
                 "companion-password-ticket-v1",
                 "files-download-v1",

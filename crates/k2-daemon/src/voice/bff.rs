@@ -598,7 +598,7 @@ pub fn person_of_login(token: &str, login: &str, role: Role, owner_token: &str) 
     Ok(Person { ident, ext, login: login.to_string(), role, client: Client::Login })
 }
 
-/// 0.46.19: a phone paired from the owner token without this computer's
+/// 0.46.20: a phone paired from the owner token without this computer's
 /// own user check: no Home chat, calls or remote desktop as the person
 /// until they pair it again from their own sign-in.
 pub fn phone_pair_again() -> Refusal {

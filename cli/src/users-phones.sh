@@ -52,7 +52,7 @@ if os.environ.get("USER_ARG"):
     b["user"] = os.environ["USER_ARG"]
 print(json.dumps(b))
 ')
-    # The owner token (0.46.19) pairs only its own linked login, after this
+    # The owner token (0.46.20) pairs only its own linked login, after this
     # computer's own user check: a Mac asks right away; a Linux server's
     # check (an owner login's password) is asked here, from a terminal
     # outside K2, and the request sent again with its token.
@@ -127,7 +127,7 @@ print("A paired phone stays signed in while used (30 days unused or 180 days in 
 
 _users_phones() {
     local as_json=0
-    # 0.46.19: `k2 users phones keep <id>`: the owner keeps a phone paired
+    # 0.46.20: `k2 users phones keep <id>`: the owner keeps a phone paired
     # from the owner token (after this computer's own check).
     if [ "${1:-}" = "keep" ]; then
         shift
@@ -231,7 +231,7 @@ _users_unpair_phone() {
     fi
     local body resp
     body=$(ID="$id" python3 -c 'import json, os; print(json.dumps({"id": os.environ["ID"]}))')
-    # 0.46.19: a phone on the review list takes this computer's own check.
+    # 0.46.20: a phone on the review list takes this computer's own check.
     resp=$(_users_post_checked "/cli/auth/device/revoke" "$body") || resp=""
     if [ -z "$resp" ]; then
         echo "Error: empty response from daemon (is it running?)" >&2

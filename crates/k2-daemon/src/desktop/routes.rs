@@ -440,7 +440,7 @@ pub fn handle(who: &Who, req: &Req<'_>) -> CliResponse {
     if matches!(p, Principal::Login { role: Role::VoiceChat, .. }) {
         return refuse(403, "role_required", "Remote desktop isn't for a Voice & Chat only login");
     }
-    // 0.46.19: a phone paired from the owner token without this computer's
+    // 0.46.20: a phone paired from the owner token without this computer's
     // own user check is no proof of its person: no ticket, no management,
     // until it pairs again from the person's own sign-in.
     if matches!(p, Principal::Login { .. }) && k2_core::connect_users::device_session_needs_own_pairing(req.token) {
@@ -557,7 +557,7 @@ fn status(p: &Principal, a: &Access, desktop: &str) -> CliResponse {
     ok(v)
 }
 
-/// 0.46.19: turning Remote desktop on with the owner token takes this
+/// 0.46.20: turning Remote desktop on with the owner token takes this
 /// computer's own user check, bound to
 /// `desktop:<switch>`: Touch ID or the Mac's password right here, or a
 /// `confirmToken` from it (an owner login's password on a Linux server).
@@ -753,7 +753,7 @@ fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliRespon
     if let Err(e) = grants::check(&facts, mode) {
         return grant_error(&e);
     }
-    // 0.46.19: letting a login watch this computer's screen, from the owner
+    // 0.46.20: letting a login watch this computer's screen, from the owner
     // token or a K2 shell tab, takes this computer's own user check, bound
     // to that login (`grant:<login>`). An Owner login signed in with its
     // password needs none.

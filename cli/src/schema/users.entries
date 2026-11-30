@@ -122,7 +122,7 @@
     {
       "name": "users phones",
       "usage": "k2 users phones [keep <id>] [--json]",
-      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as, and lists for review the phones paired from the owner token before 0.46.19: the owner's own, kept automatically (grandfathered), and anyone else's (pairAgain: chat, calls and remote desktop wait until the owner keeps it or the person pairs again from their own sign-in). keep <id>: the owner keeps one (POST /cli/auth/device/keep), after this computer's own user check.",
+      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as, and lists for review the phones paired from the owner token before 0.46.20: the owner's own, kept automatically (grandfathered), and anyone else's (pairAgain: chat, calls and remote desktop wait until the owner keeps it or the person pairs again from their own sign-in). keep <id>: the owner keeps one (POST /cli/auth/device/keep), after this computer's own user check.",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,devices[],pairAs}."}

@@ -260,7 +260,7 @@ pub fn list(desktop: &str) -> Result<Vec<Grant>, String> {
 }
 
 /// Every live grant on every desktop (the console and each virtual one),
-/// stale ones deleted on the way. For the 0.46.19 one-time review.
+/// stale ones deleted on the way. For the 0.46.20 one-time review.
 pub fn list_all() -> Result<Vec<Grant>, String> {
     let facts = all_user_facts()?;
     let db = crate::db::shared();

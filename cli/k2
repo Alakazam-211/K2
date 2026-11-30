@@ -34257,7 +34257,7 @@ k2 study desktop.
 EOF
 }
 
-# The owner-login check's secret id in a refusal body (0.46.19: turning
+# The owner-login check's secret id in a refusal body (0.46.20: turning
 # Remote desktop on with the owner token), else nothing.
 _desktop_confirm_sid() {
     printf '%s' "${1:-}" | python3 -c '
@@ -34703,7 +34703,7 @@ cmd_desktop() {
             sub=enable
             body="$(_desktop_body "{}" "$desk")"
             raw="$(_sidecar_send POST /cli/desktop/enable "$body")"
-            # 0.46.19: with the owner token, turning it on takes this
+            # 0.46.20: with the owner token, turning it on takes this
             # computer's own user check. A Mac asks right away; otherwise
             # the answer names the check, asked here (a terminal outside
             # K2), and the request goes again with its token.
@@ -34741,7 +34741,7 @@ cmd_desktop() {
             body="$(python3 -c 'import json,sys; print(json.dumps({"user": sys.argv[1], "mode": sys.argv[2]}))' "${args[0]}" "$mode")"
             body="$(_desktop_body "$body" "$desk")"
             raw="$(_sidecar_send POST /cli/desktop/grant "$body")"
-            # 0.46.19: with the owner token (or from a K2 shell tab), a grant
+            # 0.46.20: with the owner token (or from a K2 shell tab), a grant
             # takes this computer's own user check, asked as for enable.
             qs="$(_desktop_confirm_sid "${raw%$'\n'*}")"
             if [ -n "$qs" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
@@ -54418,7 +54418,7 @@ USAGE
   k2 users phones [--json]      Paired phones (the owner sees everyone's)
                                 and the login a new code pairs as. Lists
                                 the phones paired from the owner token
-                                before 0.46.19 for review: the owner's own
+                                before 0.46.20 for review: the owner's own
                                 (kept automatically) and anyone else's
                                 (chat, calls and remote desktop wait until
                                 the owner keeps it or the person pairs
@@ -55294,7 +55294,7 @@ if os.environ.get("USER_ARG"):
     b["user"] = os.environ["USER_ARG"]
 print(json.dumps(b))
 ')
-    # The owner token (0.46.19) pairs only its own linked login, after this
+    # The owner token (0.46.20) pairs only its own linked login, after this
     # computer's own user check: a Mac asks right away; a Linux server's
     # check (an owner login's password) is asked here, from a terminal
     # outside K2, and the request sent again with its token.
@@ -55369,7 +55369,7 @@ print("A paired phone stays signed in while used (30 days unused or 180 days in 
 
 _users_phones() {
     local as_json=0
-    # 0.46.19: `k2 users phones keep <id>`: the owner keeps a phone paired
+    # 0.46.20: `k2 users phones keep <id>`: the owner keeps a phone paired
     # from the owner token (after this computer's own check).
     if [ "${1:-}" = "keep" ]; then
         shift
@@ -55473,7 +55473,7 @@ _users_unpair_phone() {
     fi
     local body resp
     body=$(ID="$id" python3 -c 'import json, os; print(json.dumps({"id": os.environ["ID"]}))')
-    # 0.46.19: a phone on the review list takes this computer's own check.
+    # 0.46.20: a phone on the review list takes this computer's own check.
     resp=$(_users_post_checked "/cli/auth/device/revoke" "$body") || resp=""
     if [ -z "$resp" ]; then
         echo "Error: empty response from daemon (is it running?)" >&2
@@ -62077,7 +62077,7 @@ cmd_schema() {
     {
       "name": "users phones",
       "usage": "k2 users phones [keep <id>] [--json]",
-      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as, and lists for review the phones paired from the owner token before 0.46.19: the owner's own, kept automatically (grandfathered), and anyone else's (pairAgain: chat, calls and remote desktop wait until the owner keeps it or the person pairs again from their own sign-in). keep <id>: the owner keeps one (POST /cli/auth/device/keep), after this computer's own user check.",
+      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as, and lists for review the phones paired from the owner token before 0.46.20: the owner's own, kept automatically (grandfathered), and anyone else's (pairAgain: chat, calls and remote desktop wait until the owner keeps it or the person pairs again from their own sign-in). keep <id>: the owner keeps one (POST /cli/auth/device/keep), after this computer's own user check.",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,devices[],pairAs}."}

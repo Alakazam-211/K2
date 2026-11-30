@@ -404,7 +404,7 @@ pub struct Refused {
     pub hint: String,
     /// The machine's state, for `desktop_unavailable`.
     pub state: Option<&'static str>,
-    /// `error.details` (0.46.19: the reason on a phone paired without the
+    /// `error.details` (0.46.20: the reason on a phone paired without the
     /// check).
     pub details: Option<Value>,
 }
@@ -423,7 +423,7 @@ impl Refused {
             e["details"] = d.clone();
         }
         let mut body = json!({"ok": false, "error": e, "code": self.code});
-        // 0.46.19: the reason at the top too, beside `code` (what a phone
+        // 0.46.20: the reason at the top too, beside `code` (what a phone
         // reads off the WebSocket upgrade's HTTP answer).
         if let Some(r) = self.details.as_ref().and_then(|d| d.get("reason")) {
             body["reason"] = r.clone();
@@ -479,7 +479,7 @@ pub fn admit(params: &HashMap<String, String>, ingress: &str) -> Result<Admitted
     if username != claim.username {
         return Err(Refused::new(401, wire::reason::AUTH_REVOKED, "the login behind that ticket changed"));
     }
-    // 0.46.19: the ticket route refuses such a phone already; the stream
+    // 0.46.20: the ticket route refuses such a phone already; the stream
     // checks again (a ticket made before the check existed, or any other
     // door).
     if connect_users::device_session_needs_own_pairing(&claim.session_token) {

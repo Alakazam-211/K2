@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(crate::session_events_ws::socket_person(Some(&named_owner)), None);
         // A linked login of another name still is; the roster-less fallback
         // never makes anyone the owner.
-        // 0.46.19: only an Owner or Admin login counts as the owner's own.
+        // 0.46.20: only an Owner or Admin login counts as the owner's own.
         k2_core::connect_users::set_role("gina", k2_core::connect_users::Role::Admin).expect("admin");
         k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["gina"] })).expect("link gina");
         assert_eq!(person(&Actor::login("gina"), "gina linked"), OWNER);

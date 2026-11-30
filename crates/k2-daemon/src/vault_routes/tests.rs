@@ -2120,7 +2120,7 @@ fn an_owner_token_caller_cannot_create_a_login_that_passes_the_presence_check() 
         assert_eq!((status(&r), code(&v)), (403, presence::CODE), "{v}");
         assert_eq!((v["confirm"]["action"].as_str(), v["confirm"]["secretId"].as_str()), (Some(presence::OWNER_LOGIN), Some("role:eve")), "{v}");
         assert_eq!(cu::role_for_user("eve"), Some(R::Member), "not promoted");
-        // 0.46.19: making an Admin with the owner token takes the same
+        // 0.46.20: making an Admin with the owner token takes the same
         // check, bound to that login and role.
         let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"admin"}"#);
         let v = body(&r);
@@ -2215,7 +2215,7 @@ fn an_owner_token_caller_cannot_create_a_login_that_passes_the_presence_check() 
     }
 }
 
-/// 0.46.19: the owner token's code for its own login, and turning Remote
+/// 0.46.20: the owner token's code for its own login, and turning Remote
 /// desktop on, take an owner-login token bound to `pair:<login>` /
 /// `desktop:<switch>` (on a Linux server: an owner login's password). It
 /// works once, for that step only; a token for another step or login never

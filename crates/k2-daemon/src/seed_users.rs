@@ -148,7 +148,7 @@ fn apply_row(row: &SeedUser, first_start: bool) -> SeedOutcome {
         Ok(r) => r,
         Err(e) => return SeedOutcome::Failed(e),
     };
-    // 0.46.19: an Admin row too (a file in ~/.k2 is no person's check).
+    // 0.46.20: an Admin row too (a file in ~/.k2 is no person's check).
     if matches!(role, Role::Owner | Role::Admin) && !first_start {
         return SeedOutcome::Failed(OWNER_ROW_AFTER_FIRST_START.to_string());
     }

@@ -5,7 +5,7 @@
 //! lets a paired phone through the "web access off" wall.
 //!
 //! - **Minted** by `POST /cli/auth/device/pair-code`: a login for itself
-//!   after typing its password again (security review F1/F2), or (0.46.19)
+//!   after typing its password again (security review F1/F2), or (0.46.20)
 //!   the owner token for the owner's own linked login after this
 //!   computer's own user check; never on a request that looks like a
 //!   browser (the daemon route checks all of that, and audits it).
@@ -93,7 +93,7 @@ pub struct Paired {
     pub minted_by: String,
     /// The redeemed code's id.
     pub code_id: String,
-    /// The code was made with a person's own check (0.46.19).
+    /// The code was made with a person's own check (0.46.20).
     pub with_presence: bool,
 }
 
@@ -567,7 +567,7 @@ mod tests {
         });
     }
 
-    /// 0.46.19: a code says whether a person's own check made it, and the
+    /// 0.46.20: a code says whether a person's own check made it, and the
     /// paired phone keeps it: a login's own code and an owner-token code
     /// made after this computer's check count; a bare owner-token code
     /// does not, and its phone is the one Home chat, calls and remote
@@ -600,7 +600,7 @@ mod tests {
         });
     }
 
-    /// 0.46.19 update: a store as v0.46.18 wrote it (phones with no marker).
+    /// 0.46.20 update: a store as v0.46.18 wrote it (phones with no marker).
     /// The first review keeps the owner's own linked login's owner-token
     /// phone working and leaves another login's owner-token phone unchecked
     /// until the owner keeps it; a login's own pairing was never in doubt.

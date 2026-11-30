@@ -27,7 +27,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     }
     const res = await once()
     if (res.status !== 403) return res
-    // 0.46.19: a refusal from this computer's own check is the answer, not
+    // 0.46.20: a refusal from this computer's own check is the answer, not
     // a stale token: sending it again would ask Touch ID twice.
     const text = await res.clone().text().catch(() => '')
     if (/vault_presence_required|confirm_failed/.test(text)) return res
@@ -107,7 +107,7 @@ function ownerCheckSecret(body: unknown): string | null {
   return c.secretId
 }
 
-/** 0.46.19: run `send` (a daemonCliPost-based call that throws on a
+/** 0.46.20: run `send` (a daemonCliPost-based call that throws on a
  *  refusal); when the daemon asks for this computer's own check on a Linux
  *  server, ask the owner, confirm, and run `send` again with the token. */
 export async function withOwnerCheck<T>(send: (confirmToken?: string) => Promise<T>): Promise<T> {
@@ -122,7 +122,7 @@ export async function withOwnerCheck<T>(send: (confirmToken?: string) => Promise
   }
 }
 
-/** 0.46.19: POST /cli/users<suffix> for a change that, from the owner key,
+/** 0.46.20: POST /cli/users<suffix> for a change that, from the owner key,
  *  takes this computer's own check (making an admin or an owner, enabling
  *  one again, setting a password). On a Mac or a Windows PC the daemon asks
  *  on the request itself. On a Linux server it answers

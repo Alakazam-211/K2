@@ -341,7 +341,7 @@ export async function fetchOwnerAccounts(scope: ServerScope = primaryScope()): P
   return parseOwnerAccounts(await daemonCliGet<unknown>(scope, 'owner/accounts'))
 }
 
-/** Replace the linked list (owner token only). 0.46.19: a login newly
+/** Replace the linked list (owner token only). 0.46.20: a login newly
  *  linked takes this computer's own check; on a Linux server the owner's
  *  sheet asks for an owner login's password (`withOwnerCheck`). */
 export async function setOwnerAccounts(accounts: string[], scope: ServerScope = primaryScope()): Promise<OwnerAccounts> {

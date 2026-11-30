@@ -315,7 +315,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     expect(body(calls.find((c) => c.url.includes('pair-code'))?.init)).toEqual({})
   })
 
-  // 0.46.19: the owner key pairs its own login only after this computer's
+  // 0.46.20: the owner key pairs its own login only after this computer's
   // own check.
   const CONFIRMING = (methods: string[], login: string | null = null) => ({
     user: 'oona',

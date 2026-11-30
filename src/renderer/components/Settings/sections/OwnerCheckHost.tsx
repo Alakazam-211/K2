@@ -1,4 +1,4 @@
-// 0.46.19: the one sheet that asks for this computer's own check on a server
+// 0.46.20: the one sheet that asks for this computer's own check on a server
 // with no prompt of its own (a Linux server): an owner login's sign-in
 // password, for the people changes that take it from the owner key (making
 // an admin or an owner, turning one back on, setting a password, linking a

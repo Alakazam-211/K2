@@ -318,7 +318,7 @@ pub fn wanted_people() -> BTreeSet<String> {
         if disabled || !live.contains(&username) {
             continue;
         }
-        // 0.46.19: the one link rule (listed AND an Owner or Admin login).
+        // 0.46.20: the one link rule (listed AND an Owner or Admin login).
         if role >= k2_core::connect_users::Role::Admin && linked.is_linked(&username) {
             out.insert("k2:owner".to_string());
         } else if !id.is_empty() && matches!(k2_core::tool_hook::connect_chat_gate(&id, &username), Ok(k2_core::tool_hook::ConnectChatGate::Ready)) {

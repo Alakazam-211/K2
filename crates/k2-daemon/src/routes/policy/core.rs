@@ -141,7 +141,7 @@ pub(super) const ROWS: &[Route] = &[
     // Public (the one-time code is the credential); minting a code, the
     // paired-phone list and revoke take a login (the owner sees and ends
     // everyone's, a Member only its own; the handlers enforce that).
-    // 0.46.19: the owner keeps a phone (the handler takes the owner token
+    // 0.46.20: the owner keeps a phone (the handler takes the owner token
     // only, after this computer's own user check).
     post("/cli/auth/device/keep", Member),
     post("/cli/auth/device/pair", Public),

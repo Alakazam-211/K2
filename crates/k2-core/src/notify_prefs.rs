@@ -56,7 +56,7 @@ impl People {
     }
 
     /// True when `login` is an owner-linked account: listed in
-    /// `ownerAccounts` AND (0.46.19) an Owner or Admin login. A Member (or a
+    /// `ownerAccounts` AND (0.46.20) an Owner or Admin login. A Member (or a
     /// Voice & Chat only login) on the list is just itself: it never chats,
     /// moderates or acts as the owner.
     ///
@@ -578,7 +578,7 @@ mod tests {
         (g, a, b)
     }
 
-    /// 0.46.19 (R1): with no user rows (the Sew Admin Space and chat facts
+    /// 0.46.20 (R1): with no user rows (the Sew Admin Space and chat facts
     /// pass none) the role comes from the login store: a linked Admin login
     /// is still the owner, a linked Member or an unknown name is not.
     #[test]

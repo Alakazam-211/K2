@@ -7,7 +7,7 @@
 //!   the gate; K2SO #629): provision + manage username+password accounts.
 //!   `set-role` is Owner-only; `set-password`/`policy` stay owner-only.
 //!   With the owner token, making a login an owner and setting any login's
-//!   password (0.46.19: not only an owner login's) also take this
+//!   password (0.46.20: not only an owner login's) also take this
 //!   computer's own user check ([`owner_login_gate`]).
 //!   Bodies carry credentials so they stay out of URL logs.
 //! - **`/cli/auth/login`** (PUBLIC — no token at the gate): how a remote
@@ -234,7 +234,7 @@ pub fn add_password_flags(role: connect_users::Role, must: Option<bool>, fixed: 
 /// password reset on one of them is the owner changing their own
 /// password, so it is not temporary.
 fn is_owner_linked_login(username: &str) -> bool {
-    // 0.46.19: the one link rule (listed AND an Owner or Admin login).
+    // 0.46.20: the one link rule (listed AND an Owner or Admin login).
     k2_core::notify_prefs::People { users: Vec::new(), linked: k2_core::app_settings::load().owner_accounts }
         .is_linked(username)
 }
@@ -297,7 +297,7 @@ struct SetPasswordReq {
     /// login is never temporary, whatever this says (0.46.18).
     #[serde(default)]
     must_change_password: Option<bool>,
-    /// The owner token (0.46.19: on any login): a token from this
+    /// The owner token (0.46.20: on any login): a token from this
     /// computer's own user check for `password:<username>` (else the check
     /// runs here).
     #[serde(default)]
@@ -436,7 +436,7 @@ pub fn set_password_reply(actor: &SetPasswordActor, body: &[u8]) -> SetPasswordR
             .to_string(),
         });
     }
-    // 0.46.19: every login, not only an owner login: a login's password
+    // 0.46.20: every login, not only an owner login: a login's password
     // passes the vault's own checks and pairs that login's phone, so a new
     // one is set only after this computer's own user check.
     if matches!(actor, SetPasswordActor::OwnerToken) {
@@ -531,7 +531,7 @@ pub fn handle_audit_tail(tail_param: Option<&str>) -> CliResponse {
 struct SetDisabledReq {
     username: String,
     disabled: bool,
-    /// 0.46.19, the owner token turning an Owner or Admin login back on: a
+    /// 0.46.20, the owner token turning an Owner or Admin login back on: a
     /// token from this computer's own user check for `enable:<username>`.
     #[serde(default, rename = "confirmToken")]
     confirm_token: Option<String>,
@@ -547,7 +547,7 @@ pub fn handle_set_disabled(actor_role: connect_users::Role, body: &[u8]) -> CliR
 }
 
 /// [`handle_set_disabled`] knowing whether the caller is the owner token
-/// (0.46.19): turning a disabled Owner or Admin login back on with it takes
+/// (0.46.20): turning a disabled Owner or Admin login back on with it takes
 /// this computer's own user check (`enable:<username>`).
 pub fn handle_set_disabled_as(actor_role: connect_users::Role, by_owner_token: bool, body: &[u8]) -> CliResponse {
     let req: SetDisabledReq = match serde_json::from_slice(body) {
@@ -647,7 +647,7 @@ pub fn handle_set_role_audited(
         );
     }
     // With the owner token, raising a login to Owner (`role:<login>`) or,
-    // since 0.46.19, to Admin (`admin:<login>`) takes this computer's own
+    // since 0.46.20, to Admin (`admin:<login>`) takes this computer's own
     // user check, bound to that login and that role. Lowering, and Member
     // <-> Voice & Chat only, don't.
     if by_owner_token {
@@ -1896,7 +1896,7 @@ mod tests {
         }
     }
 
-    /// 0.46.19: the owner token setting ANY login's password (a Member's, an
+    /// 0.46.20: the owner token setting ANY login's password (a Member's, an
     /// Admin's, the owner's own linked login's) takes this computer's own
     /// user check: refused with nothing changed when it is declined or
     /// unavailable, applied when it is approved.
@@ -1937,7 +1937,7 @@ mod tests {
         });
     }
 
-    /// 0.46.19: with the owner token, raising a login to Admin (as to
+    /// 0.46.20: with the owner token, raising a login to Admin (as to
     /// Owner) and turning a disabled Owner or Admin login back on take this
     /// computer's own user check, bound to that login and step. Member and
     /// Voice & Chat only changes, lowering, disabling, and an Owner login's
@@ -2010,7 +2010,7 @@ mod tests {
 
     #[test]
     fn owner_token_reset_is_temporary_except_on_the_owners_own_login() {
-        // The owner at this computer approves each change (0.46.19).
+        // The owner at this computer approves each change (0.46.20).
         let _c = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
         with_temp_home(|| {
             connect_users::add_user("rst_other", "password1").expect("add");
@@ -2020,7 +2020,7 @@ mod tests {
             k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["rst_me", "rst_mem"] }))
                 .expect("link the owner's login");
 
-            // 0.46.19: a linked Member is not the owner's own login (the one
+            // 0.46.20: a linked Member is not the owner's own login (the one
             // link rule): its reset is temporary like anyone else's.
             let r = handle_set_password_as(
                 &SetPasswordActor::OwnerToken,

@@ -142,7 +142,7 @@ pub enum Refusal {
     /// its manifest, and this person's App role holds none of them that
     /// the owner approved for the App. Never an uncapped pass instead.
     NoChatCaps { actor: String },
-    /// 403 `device_session_ended`, reason `owner_keep_required` (0.46.19):
+    /// 403 `device_session_ended`, reason `owner_keep_required` (0.46.20):
     /// a paired phone whose code the
     /// owner token made without this computer's own user check (phones
     /// paired before the check existed included). It is no proof that the
@@ -368,7 +368,7 @@ pub fn classify_with(bearer: &str, owner_token: &str, owner_connect_is_k2_owner:
         return Err(Refusal::NotAllowed { hint: "agents never get chat passes", actor: "agent".into() });
     }
     if let Some(username) = k2_core::connect_users::validate_session(tok) {
-        // 0.46.19: a phone paired from the owner token without this
+        // 0.46.20: a phone paired from the owner token without this
         // computer's own check chats as nobody until the owner keeps it or
         // the person pairs it again from their own sign-in.
         if k2_core::connect_users::device_session_needs_own_pairing(tok) {

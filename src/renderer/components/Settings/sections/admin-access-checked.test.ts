@@ -1,4 +1,4 @@
-// 0.46.19: Settings' people changes that, from the owner key, take this
+// 0.46.20: Settings' people changes that, from the owner key, take this
 // computer's own check (making an admin or an owner, turning one back on,
 // setting a password). On a Linux server the daemon answers
 // vault_presence_required with the step's confirm; userPostChecked asks the

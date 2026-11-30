@@ -12,7 +12,7 @@
 //     types its password first (F1); the local owner key does not (the
 //     daemon says which with `pairAs.needsPassword`).
 //
-// 0.46.19: the local owner key pairs only the owner's own linked login, and
+// 0.46.20: the local owner key pairs only the owner's own linked login, and
 // only after this computer's own check (`pairAs.needsConfirm`): on a Mac or
 // a Windows PC the daemon shows Touch ID / Windows Hello while the request
 // waits (one tap); on a Linux server the panel asks for an owner login's
@@ -261,7 +261,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
   const choices = mode === 'all' ? pairAs?.choices ?? null : null
   const target = choices ? picked || pairAs?.user || '' : pairAs?.user ?? ''
   const needsPassword = pairAs?.needsPassword === true
-  // 0.46.19: the owner key's check at this computer before a code.
+  // 0.46.20: the owner key's check at this computer before a code.
   const confirmMethods = pairAs?.needsConfirm ? (pairAs.confirm?.methods ?? []) : []
   const asksHere = confirmMethods.includes('local-auth') || confirmMethods.includes('windows-hello')
   const asksOwnerPassword = pairAs?.needsConfirm === true && !asksHere && confirmMethods.includes('owner-login-password')
@@ -305,7 +305,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
 
   /** Remove a phone; the answer says whether it worked. The list is read
    *  again either way. */
-  /** 0.46.19: a token from this computer's own check for an owner step on
+  /** 0.46.20: a token from this computer's own check for an owner step on
    *  a Linux server (an owner login's password); none needed on a Mac or a
    *  Windows PC, where the daemon asks on the request itself. */
   const ownerToken = async (secretId: string, pw: string): Promise<{ ok: true; value?: string } | { ok: false; error: DaemonError }> => {
@@ -314,7 +314,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
   }
 
   /** Remove a phone; the answer says whether it worked. The list is read
-   *  again either way. A phone on the 0.46.19 review list takes the owner's
+   *  again either way. A phone on the 0.46.20 review list takes the owner's
    *  check (`pw`: the owner login's password on a Linux server). */
   const revoke = async (id: string, pw = ''): Promise<DaemonError | null> => {
     const phone = view?.devices.find((d) => d.id === id)
@@ -330,7 +330,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     return r.ok ? null : r.error
   }
 
-  /** 0.46.19: the owner keeps a phone paired from the owner token. */
+  /** 0.46.20: the owner keeps a phone paired from the owner token. */
   const keep = async (id: string, pw = ''): Promise<DaemonError | null> => {
     const c = await ownerToken(`keep:${id}`, pw)
     if (!c.ok) return c.error
@@ -411,7 +411,7 @@ export function PhonePairing({
   return mode === 'all' ? <PairingCards p={p} /> : <PairingCompact p={p} />
 }
 
-/** 0.46.19: the owner's own phone, kept automatically at the update. */
+/** 0.46.20: the owner's own phone, kept automatically at the update. */
 function KeptNote({ lastUsedAt }: { lastUsedAt: string }): React.JSX.Element {
   return (
     <p className="m-0 type-hint text-[var(--color-text-secondary)]" data-pair-kept="">
@@ -420,7 +420,7 @@ function KeptNote({ lastUsedAt }: { lastUsedAt: string }): React.JSX.Element {
   )
 }
 
-/** 0.46.19: a phone paired from the owner key without this computer's own
+/** 0.46.20: a phone paired from the owner key without this computer's own
  *  check. The daemon refuses it for chat, calls and remote desktop. */
 function PairAgainNote({ username }: { username: string }): React.JSX.Element {
   return (

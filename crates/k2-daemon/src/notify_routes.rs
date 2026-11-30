@@ -603,7 +603,7 @@ fn owner_accounts_write(people: &People, actor: &Actor, body: &[u8]) -> CliRespo
         }
     }
     accounts.sort();
-    // 0.46.19: linking a login to the owner (it then chats and moderates as
+    // 0.46.20: linking a login to the owner (it then chats and moderates as
     // the owner) takes this computer's own user check for each login newly
     // linked (`link:<login>`); unlinking takes none. One new login per
     // request when the check comes as a token (it is bound to one login).
@@ -925,7 +925,7 @@ mod tests {
         beta: String,
     }
 
-    /// This computer's own check for the test thread (0.46.19: linking a
+    /// This computer's own check for the test thread (0.46.20: linking a
     /// login to the owner asks it), approved unless a test says otherwise;
     /// cleared on drop.
     struct Check;
@@ -1167,7 +1167,7 @@ mod tests {
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
     }
 
-    /// 0.46.19 (M2): linking a login to the owner takes this computer's own
+    /// 0.46.20 (M2): linking a login to the owner takes this computer's own
     /// check, bound to that login (`link:<login>`): no check, or declined,
     /// and nothing is linked (the refusal is audited); approved, it is.
     /// Unlinking takes none. A Member on the list is never the owner person.

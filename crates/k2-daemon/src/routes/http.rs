@@ -1258,7 +1258,7 @@ pub(crate) fn session_password_gate(
     None
 }
 
-/// 0.46.19: what a phone paired from the owner token without this
+/// 0.46.20: what a phone paired from the owner token without this
 /// computer's own check may still reach until the owner keeps it or the
 /// person pairs it again: who it is, signing out, its own phones, and a new
 /// code for itself (its password typed again). Everything else answers 403
@@ -3608,7 +3608,7 @@ mod tests {
         );
     }
 
-    // ── 0.46.19 (M3): a phone waiting for Keep is limited everywhere ──────
+    // ── 0.46.20 (M3): a phone waiting for Keep is limited everywhere ──────
 
     #[test]
     fn a_phone_waiting_for_keep_reaches_only_its_own_sign_in_routes() {

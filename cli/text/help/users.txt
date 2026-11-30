@@ -110,7 +110,7 @@ USAGE
   k2 users phones [--json]      Paired phones (the owner sees everyone's)
                                 and the login a new code pairs as. Lists
                                 the phones paired from the owner token
-                                before 0.46.19 for review: the owner's own
+                                before 0.46.20 for review: the owner's own
                                 (kept automatically) and anyone else's
                                 (chat, calls and remote desktop wait until
                                 the owner keeps it or the person pairs

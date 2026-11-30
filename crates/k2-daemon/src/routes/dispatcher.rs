@@ -187,7 +187,7 @@ impl Ingress {
         }
     }
 
-    /// 0.46.19, remote desktop's "same machine": a request whose socket is
+    /// 0.46.20, remote desktop's "same machine": a request whose socket is
     /// loopback is this computer whatever proxy headers it sends. No proxy
     /// of ours reaches the main listener from loopback (the Connect tunnel
     /// has its own listener, `Tunnel`), so an `X-Forwarded-For` there names
@@ -254,7 +254,7 @@ fn device_audit(event: &str, user: &str, outcome: &str, ingress: Ingress, ip: &s
 /// `POST /cli/auth/device/pair-code` (see `crate::connect_device_routes`):
 /// the caller, the browser refusal, the target rule, a login's password
 /// re-check behind the login limiter (F1), the owner token's own user
-/// check at this computer (0.46.19), the mint throttle (F4), the mint, and
+/// check at this computer (0.46.20), the mint throttle (F4), the mint, and
 /// one audit row naming actor and target (F2).
 #[allow(clippy::too_many_arguments)]
 async fn device_pair_code(
@@ -332,7 +332,7 @@ async fn device_pair_code(
             return dev::password_invalid();
         }
     }
-    // 0.46.19: counted before the owner check, so a refused attempt counts
+    // 0.46.20: counted before the owner check, so a refused attempt counts
     // too and nothing can raise this computer's prompt past the limit.
     if limiter.check_and_record_with_limit(&format!("pair-code:{target}"), dev::MINT_LIMIT, limiter.now())
         == crate::login_throttle::Verdict::Limited
@@ -341,7 +341,7 @@ async fn device_pair_code(
         return dev::rate_limited();
     }
     if caller == crate::connect_device_routes::Caller::OwnerToken {
-        // 0.46.19: the owner token pairs the owner's own login only after
+        // 0.46.20: the owner token pairs the owner's own login only after
         // this computer's own user
         // check: Touch ID or the Mac's password right here, or a token from
         // it (an owner login's password on a Linux server).
@@ -4190,7 +4190,7 @@ async fn handle_one_request(
                 .unwrap_or_default();
             let params = super::http::parse_params(&path, &query);
             let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
-            // 0.46.19: a loopback socket is this computer for remote desktop.
+            // 0.46.20: a loopback socket is this computer for remote desktop.
             let ingress_label = ingress.for_desktop(peer_ip(stream)).as_str().to_string();
             let p_owned = p.to_string();
             let r = tokio::task::spawn_blocking(move || {
@@ -4762,7 +4762,7 @@ async fn handle_one_request(
                 None => return DispatchOutcome::Done,
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            // 0.46.19: turning an Owner or Admin login back on with the
+            // 0.46.20: turning an Owner or Admin login back on with the
             // owner token runs this computer's own user check (up to two
             // minutes on a prompt): off the accept loop, and audited.
             let by_owner_token = super::http::token_is_owner(&query, state.token.as_str());
@@ -5936,7 +5936,7 @@ async fn handle_one_request(
             };
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
-        // POST /cli/auth/device/keep {id, confirmToken?} (0.46.19) — the
+        // POST /cli/auth/device/keep {id, confirmToken?} (0.46.20) — the
         // owner token keeps a phone paired from the owner token without the
         // check, after this computer's own user check (`keep:<id>`). Anyone
         // else (a login, an agent passport, an App pass) is refused.
@@ -5978,7 +5978,7 @@ async fn handle_one_request(
             let (r, ended_for) = match caller {
                 None => (crate::connect_device_routes::login_required(), None),
                 Some(caller) => tokio::task::spawn_blocking(move || {
-                    // 0.46.19: with the owner token, a phone on the review
+                    // 0.46.20: with the owner token, a phone on the review
                     // list (kept automatically, or waiting for Keep) is
                     // removed only after this computer's own user check.
                     if caller == crate::connect_device_routes::Caller::OwnerToken {
@@ -16740,7 +16740,7 @@ fn auth_scope_failure(
 mod tests {
     use super::*;
 
-    /// 0.46.19 (M1): for remote desktop, a loopback socket is this computer
+    /// 0.46.20 (M1): for remote desktop, a loopback socket is this computer
     /// whatever proxy headers it sends (they reclassify it Lan for logins);
     /// a LAN peer stays Lan and the tunnel stays the tunnel.
     #[test]

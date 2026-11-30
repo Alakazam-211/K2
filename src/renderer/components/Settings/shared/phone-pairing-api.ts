@@ -6,7 +6,7 @@
 //   POST /cli/auth/device/revoke     → {revoked, username}
 //   GET  /cli/auth/device/pair-code/status?id= → {codeId, state, user, deviceName, sessionId}
 //        (0.46.6; the fallback for the `pair_code_changed` frame)
-//   POST /cli/vault/confirm/finish   → {token} (0.46.19: the owner token's
+//   POST /cli/vault/confirm/finish   → {token} (0.46.20: the owner token's
 //        code on a Linux server, confirmed with an owner login's password)
 // The daemon decides who a code pairs as, which logins the owner may pick,
 // whether a password is needed, and every refusal; this only carries it.
@@ -24,12 +24,12 @@ export interface PairedPhone {
   expiresAt: string
   maxExpiresAt: string
   pairedBy: string | null
-  /** 0.46.19: paired with a person's own check (true from an older server). */
+  /** 0.46.20: paired with a person's own check (true from an older server). */
   pairedWithPresence: boolean
-  /** 0.46.19: paired from the owner token without this computer's own
+  /** 0.46.20: paired from the owner token without this computer's own
    *  check: chat, calls and remote desktop refuse it until it pairs again. */
   pairAgain: boolean
-  /** 0.46.19: the owner's own phone, kept automatically at the update. */
+  /** 0.46.20: the owner's own phone, kept automatically at the update. */
   grandfathered: boolean
   /** About when the phone last used its sign-in (within a day). */
   lastUsedAt: string
@@ -41,7 +41,7 @@ export interface DaemonError {
   hint: string
 }
 
-/** The owner token's check before a code (0.46.19): the checks this
+/** The owner token's check before a code (0.46.20): the checks this
  *  computer offers (`local-auth` / `windows-hello`: asked on the request
  *  itself; `owner-login-password`: an owner login's password, sent first). */
 export interface PairConfirm {
@@ -61,7 +61,7 @@ export interface PairAs {
   /** Logins the caller may pick instead (an older server's owner token). */
   choices: string[] | null
   error: DaemonError | null
-  /** 0.46.19: the owner token runs this computer's own check first. */
+  /** 0.46.20: the owner token runs this computer's own check first. */
   needsConfirm: boolean
   confirm: PairConfirm | null
 }
@@ -221,7 +221,7 @@ export async function fetchPairedPhones(opts: { mine: boolean; scope: ServerScop
 export async function makePairCode(opts: {
   password?: string
   user?: string
-  /** 0.46.19: the owner token's check, from {@link confirmOwnerLogin}. */
+  /** 0.46.20: the owner token's check, from {@link confirmOwnerLogin}. */
   confirmToken?: string
   scope: ServerScope
 }): Promise<Result<PairCode>> {
@@ -238,7 +238,7 @@ export async function makePairCode(opts: {
   return { ok: true, value: parsePairCode(body) }
 }
 
-/** 0.46.19, a server with no prompt of its own (Linux): the owner token's
+/** 0.46.20, a server with no prompt of its own (Linux): the owner token's
  *  check before a code is an owner login's sign-in password, traded for a
  *  one-time token bound to this code's login (`secretId`, `pair:<login>`). */
 export async function confirmOwnerLogin(opts: {
@@ -275,7 +275,7 @@ export async function revokePairedPhone(id: string, scope: ServerScope, confirmT
   return { ok: true, value: id }
 }
 
-/** 0.46.19: the owner keeps a phone paired from the owner token (the
+/** 0.46.20: the owner keeps a phone paired from the owner token (the
  *  daemon runs this computer's own check on the request, or takes
  *  `confirmToken` from {@link confirmOwnerLogin} on a Linux server). */
 export async function keepPairedPhone(id: string, scope: ServerScope, confirmToken?: string): Promise<Result<string>> {

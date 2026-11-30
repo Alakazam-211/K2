@@ -38,7 +38,7 @@ static TUNNEL: OnceLock<u16> = OnceLock::new();
 
 /// One request. `remote` sends it through the tunnel listener (a caller
 /// off this machine). A loopback socket is this machine whatever proxy
-/// headers it carries (0.46.19), so `X-Forwarded-For` can't stand in.
+/// headers it carries (0.46.20), so `X-Forwarded-For` can't stand in.
 fn http(port: u16, method: &str, path: &str, body: Option<&str>, remote: bool) -> Resp {
     let port = if remote { *TUNNEL.get().expect("tunnel port set") } else { port };
     let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");

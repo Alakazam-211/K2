@@ -640,7 +640,7 @@ fn run_with(
     }
 }
 
-/// 0.46.19, `enable` and `grant`: turning Remote desktop on, or letting a
+/// 0.46.20, `enable` and `grant`: turning Remote desktop on, or letting a
 /// login watch, with the owner token takes
 /// this computer's own user check. On a Mac the daemon asks right away;
 /// otherwise it answers `vault_presence_required` with the check to get,

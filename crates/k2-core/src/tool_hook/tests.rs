@@ -2076,7 +2076,7 @@ fn s0_a_later_box_login_moves_the_app_user_off_the_plain_handle() {
     );
 }
 
-/// 0.46.19 (R1): the chat and Admin Space facts read the owner link with
+/// 0.46.20 (R1): the chat and Admin Space facts read the owner link with
 /// no user rows; a linked Admin login is still the owner there (never a
 /// separate member), a linked Member is only itself.
 #[test]

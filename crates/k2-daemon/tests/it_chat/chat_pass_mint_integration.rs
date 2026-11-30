@@ -448,7 +448,7 @@ async fn owner_linked_connect_login_mints_k2_owner_with_its_cu_sid() {
     k2_core::tool_hook::allow_target_off_linux_for_tests(true);
     k2_core::tool_hook::set_target("chat", true, Some("/tmp/k2-mint-sew.sock"), Some("/tmp/k2-mint-sew.token"), "owner-token")
         .expect("enable chat target");
-    // 0.46.19: only an Owner or Admin login counts as the owner's own.
+    // 0.46.20: only an Owner or Admin login counts as the owner's own.
     let tok = login("zoe", Role::Admin);
     let uuid = connect_users::user_uuid("zoe").expect("uuid").expect("exists");
     k2_core::app_settings::update(json!({ "ownerAccounts": ["zoe"] })).expect("link owner account");

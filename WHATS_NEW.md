@@ -33,6 +33,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Agents
 - An agent's folder fence now keeps it out of other workspaces' Claude Code project data and the server's own credentials. Under /run, a fenced agent now reads only the DNS resolver's files.
+- Inside an agent's folder fence, Claude Code's settings, hooks and plugins can't be changed.
 
 ## 0.46.19
 

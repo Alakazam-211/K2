@@ -109,3 +109,75 @@ fn a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel() {
     assert_ne!(got[3], "ok", "/run doesn't list fenced: {stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Stops a transient unit when the test ends, however it ends.
+#[cfg(target_os = "linux")]
+struct StopUnit(String);
+
+#[cfg(target_os = "linux")]
+impl Drop for StopUnit {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("systemctl").args(["stop", &self.0]).status();
+    }
+}
+
+/// As root on a box with systemd (a root row for the box runner): a
+/// transient unit loads a real credential (`LoadCredential=`), which this
+/// process reads unfenced under `/run/credentials/<unit>/`, and a process
+/// fenced with an agent's view is refused.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "root with systemd: starts a transient unit with a credential (a root row for the box runner)"]
+fn a_fenced_process_is_refused_a_real_systemd_credential() {
+    use std::os::unix::fs::OpenOptionsExt;
+    const VIEW: &str = "K2_TEST_CRED_FENCE_VIEW";
+    const CRED: &str = "K2_TEST_CRED_PATH";
+    if let (Ok(view), Ok(cred)) = (std::env::var(VIEW), std::env::var(CRED)) {
+        let view: FenceView = serde_json::from_str(&view).expect("the view");
+        apply_fence(&view).expect("the fence applies");
+        let code = match std::fs::read(&cred) {
+            Ok(_) => 3,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => 42,
+            Err(e) => {
+                eprintln!("{cred}: {e}");
+                4
+            }
+        };
+        std::process::exit(code);
+    }
+    // SAFETY: geteuid has no failure mode.
+    assert_eq!(unsafe { libc::geteuid() }, 0, "run as root: it starts a transient systemd unit");
+    landlock_abi().expect("this kernel has Landlock");
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-cred-fence-tests");
+    let (root, home, k2, ws, tmp) = scratch_in(&base, "cred");
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let source = root.join("kek");
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&source).expect("the credential's source");
+        f.write_all(id.as_bytes()).expect("the credential's value");
+    }
+    let unit = format!("k2-fence-cred-{}.service", &id[..12]);
+    let started = std::process::Command::new("systemd-run")
+        .args(["--unit", &unit, "--property", &format!("LoadCredential=k2-vault-kek:{}", source.display()), "--", "/bin/sleep", "300"])
+        .status()
+        .expect("systemd-run runs");
+    assert!(started.success(), "systemd-run started {unit}");
+    let _stop = StopUnit(unit.clone());
+    let cred = Path::new("/run/credentials").join(&unit).join("k2-vault-kek");
+    let t = std::time::Instant::now();
+    while !cred.exists() && t.elapsed() < std::time::Duration::from_secs(10) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(std::fs::read_to_string(&cred).expect("the credential reads unfenced"), id, "{}", cred.display());
+    let view = view_in(&home, &k2, &ws, &tmp);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "agent_fence::run_tests::a_fenced_process_is_refused_a_real_systemd_credential", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(VIEW, serde_json::to_string(&view).unwrap())
+        .env(CRED, &cred)
+        .output()
+        .expect("the child runs");
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(42), "the fenced process is refused {}: {said}", cred.display());
+    let _ = std::fs::remove_dir_all(&root);
+}

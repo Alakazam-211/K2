@@ -72,6 +72,47 @@ fn a_fenced_view_opens_only_its_own_claude_project_folder() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Does a read-write rule open `p`?
+fn writes(v: &FenceView, p: &Path) -> bool {
+    let p = canon(p);
+    v.rw.iter().any(|r| p.starts_with(r))
+}
+
+/// What sets the commands other sessions run (settings, hooks, plugins,
+/// `.claude.json`) and what steers them (skills, agents, commands,
+/// CLAUDE.md) is read, never written, in `~/.claude` and in a slot's own
+/// entries; the rest stays read-write.
+#[test]
+fn a_fenced_view_only_reads_claude_settings_and_hooks() {
+    let (root, home, k2, a, _b, tmp) = scratch_in(&std::env::temp_dir(), "settings");
+    let slot = k2.join("llm-accounts/claude/acct-1");
+    for cfg in [home.join(".claude"), slot.clone()] {
+        claude_dir(&cfg, &[&a]);
+        for d in ["hooks", "plugins", "skills", "agents", "commands"] {
+            std::fs::create_dir_all(cfg.join(d)).unwrap();
+        }
+        for f in ["settings.local.json", "CLAUDE.md"] {
+            std::fs::write(cfg.join(f), "{}").unwrap();
+        }
+    }
+    std::fs::write(home.join(".claude.json"), "{}").unwrap();
+    std::fs::write(slot.join(".claude.json"), "{}").unwrap();
+    let only_a = vec![a.clone()];
+    for (what, cfg, beside, env) in [
+        ("~/.claude", home.join(".claude"), home.join(".claude.json"), BTreeMap::new()),
+        ("a slot", slot.clone(), slot.join(".claude.json"), BTreeMap::from([(CLAUDE_VAR.to_string(), s(&slot))])),
+    ] {
+        let v = view_of(&home, &k2, &a, &tmp, &env, Some(only_a.as_slice()));
+        for name in CLAUDE_READ_ONLY_ENTRIES.iter().filter(|n| **n != ".claude.json") {
+            let p = cfg.join(name);
+            assert!(opens(&v, &p) && !writes(&v, &p), "{what}: {name} is read, never written: ro {:?} rw {:?}", v.ro, v.rw);
+        }
+        assert!(opens(&v, &beside) && !writes(&v, &beside), "{what}: .claude.json is read, never written: {:?}", v.rw);
+        assert!(writes(&v, &cfg.join("todos/x.json")) && writes(&v, &cfg.join("projects").join(name_of(&a))), "{what}: {:?}", v.rw);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Claude Code names a project folder by the path with every character but
 /// a letter or digit as `-`, so `/w/a-b` and `/w/a/b` share one. Such a
 /// folder is opened for neither; nor any when the registered workspaces
@@ -239,11 +280,13 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
         eprintln!("fenced child ({}):\n{text}", ws.display());
         got
     };
-    for (what, cfg, env) in [
-        ("~/.claude", home.join(".claude"), BTreeMap::new()),
-        ("a slot", slot.clone(), BTreeMap::from([(CLAUDE_VAR.to_string(), s(&slot))])),
+    for (what, cfg, beside, env) in [
+        ("~/.claude", home.join(".claude"), home.join(".claude.json"), BTreeMap::new()),
+        ("a slot", slot.clone(), slot.join(".claude.json"), BTreeMap::from([(CLAUDE_VAR.to_string(), s(&slot))])),
     ] {
         claude_dir(&cfg, &[&b]);
+        std::fs::create_dir_all(cfg.join("hooks")).unwrap();
+        std::fs::write(&beside, "{}").unwrap();
         let own = cfg.join("projects").join(name_of(&a));
         let other = cfg.join("projects").join(name_of(&b));
         let ops = vec![
@@ -260,13 +303,20 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
             ("create", other.join("memory/added.md")),
             ("mkdir", cfg.join("projects/-new")),
             ("read", home.join(".claude/projects").join(name_of(&b)).join("memory/MEMORY.md")),
+            // Settings, hooks and .claude.json: read, never written.
+            ("read", cfg.join("settings.json")),
+            ("append", cfg.join("settings.json")),
+            ("create", cfg.join("hooks/run.sh")),
+            ("append", beside.clone()),
         ];
         let got = run(&a, &env, &ops);
         for (n, ((kind, p), r)) in ops.iter().zip(&got).enumerate() {
-            let want_ok = n < 6;
+            let want_ok = n < 6 || n == 13;
             assert_eq!(r == "ok", want_ok, "{what}: {kind} {}: {r} (want {})", p.display(), if want_ok { "ok" } else { "refused" });
         }
         assert_eq!(std::fs::read_to_string(other.join("memory/MEMORY.md")).unwrap(), "notes", "{what}: another workspace's memory is unchanged");
+        assert_eq!(std::fs::read_to_string(cfg.join("settings.json")).unwrap(), "{}", "{what}: settings.json is unchanged");
+        assert_eq!(std::fs::read_to_string(&beside).unwrap(), "{}", "{what}: .claude.json is unchanged");
     }
     // A shared project name: refused for the workspace whose path gives it.
     let shared = home.join(".claude/projects").join(name_of(&y));
@@ -274,5 +324,105 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
     claude_dir(&home.join(".claude"), &[&y]);
     let got = run(&x, &BTreeMap::new(), &ops);
     assert!(got.iter().all(|r| r != "ok"), "a project name another workspace shares: {got:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Lines of `text` that say a file operation was refused.
+#[cfg(target_os = "linux")]
+fn refusal_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| {
+            let l = l.to_ascii_lowercase();
+            ["eacces", "eperm", "erofs", "permission denied", "operation not permitted", "read-only file system"].iter().any(|k| l.contains(k))
+        })
+        .map(|l| l.chars().take(300).collect())
+        .collect()
+}
+
+/// On a real kernel, Claude Code itself, fenced as a session in the default
+/// home: three turns (`-p`, then `-p --continue` twice) against a local
+/// stand-in for the Messages API. Each turn answers, the transcript lands
+/// in its own project folder, and `.claude.json`, `settings.json` and
+/// another workspace's memory are unchanged. Every refused file operation
+/// Claude Code reports (its output and `~/.claude/debug`) is printed.
+///
+/// Run by `scripts/ci/fence-claude-code-run.sh` (it installs Claude Code
+/// from npm and starts `tests/data/fence/stub_messages.py`), which sets
+/// `K2_TEST_CLAUDE_BIN`, `K2_TEST_CLAUDE_STUB` and `K2_TEST_CLAUDE_RO`.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "runs Claude Code under a real Landlock fence: scripts/ci/fence-claude-code-run.sh"]
+fn fenced_claude_code_runs_turns_on_a_real_kernel() {
+    use std::os::unix::process::CommandExt;
+    const VIEW: &str = "K2_TEST_CC_FENCE_VIEW";
+    const ARGV: &str = "K2_TEST_CC_ARGV";
+    if let (Ok(view), Ok(argv)) = (std::env::var(VIEW), std::env::var(ARGV)) {
+        let view: FenceView = serde_json::from_str(&view).expect("the view");
+        let argv: Vec<String> = serde_json::from_str(&argv).expect("the argv");
+        apply_fence(&view).expect("the fence applies");
+        let e = std::process::Command::new(&argv[0]).args(&argv[1..]).env_remove(VIEW).env_remove(ARGV).exec();
+        eprintln!("exec {}: {e}", argv[0]);
+        std::process::exit(127);
+    }
+    let need = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} isn't set: run scripts/ci/fence-claude-code-run.sh"));
+    let (bin, stub) = (need("K2_TEST_CLAUDE_BIN"), need("K2_TEST_CLAUDE_STUB"));
+    let extra_ro: Vec<String> = need("K2_TEST_CLAUDE_RO").split(':').filter(|p| !p.is_empty()).map(str::to_string).collect();
+    landlock_abi().expect("this kernel has Landlock");
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-claude-code-fence-tests");
+    let (root, home, k2, a, b, tmp) = scratch_in(&base, "cc");
+    let cfg = home.join(".claude");
+    claude_dir(&cfg, &[&b]);
+    let key = serde_json::to_string(&s(&canon(&a))).unwrap();
+    let claude_json = format!("{{\"hasCompletedOnboarding\":true,\"projects\":{{{key}:{{\"hasTrustDialogAccepted\":true}}}}}}");
+    std::fs::write(home.join(".claude.json"), &claude_json).unwrap();
+    let workspaces = vec![a.clone(), b.clone()];
+    let env = BTreeMap::new();
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &a, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(workspaces.as_slice()) };
+    prepare_claude_home(&i);
+    let mut view = default_view_in(&i, &[]).expect("the fenced view");
+    // Node and the npm install, wherever the box keeps them.
+    view.ro.extend(extra_ro);
+    let mut said_all = String::new();
+    for (n, turn) in [vec!["-p", "turn one"], vec!["-p", "--continue", "turn two"], vec!["-p", "--continue", "turn three"]].iter().enumerate() {
+        let mut argv = vec![bin.clone()];
+        argv.extend(turn.iter().map(|x| x.to_string()));
+        argv.push("--debug".into());
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "agent_fence::claude_tests::fenced_claude_code_runs_turns_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
+            .env(VIEW, serde_json::to_string(&view).unwrap())
+            .env(ARGV, serde_json::to_string(&argv).unwrap())
+            .env("HOME", &home)
+            .env("TMPDIR", &tmp)
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env("ANTHROPIC_API_KEY", "sk-ant-api03-fence-test")
+            .env("ANTHROPIC_BASE_URL", &stub)
+            .env("DISABLE_AUTOUPDATER", "1")
+            .env("DISABLE_TELEMETRY", "1")
+            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .current_dir(&a)
+            .output()
+            .expect("the child runs");
+        let said = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let short: Vec<&str> = said.lines().filter(|l| !l.contains("[DEBUG]")).collect();
+        eprintln!("──── turn {} (exit {:?}) ────\n{}", n + 1, out.status.code(), short.join("\n"));
+        assert!(out.status.success(), "turn {}: Claude Code failed fenced: {said}", n + 1);
+        assert!(String::from_utf8_lossy(&out.stdout).contains("pong from the stub"), "turn {}: no answer: {said}", n + 1);
+        said_all.push_str(&said);
+    }
+    let own = cfg.join("projects").join(name_of(&a));
+    let transcripts: Vec<PathBuf> =
+        std::fs::read_dir(&own).expect("its own project folder").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
+    assert!(!transcripts.is_empty(), "a transcript in its own project folder: {}", own.display());
+    assert_eq!(std::fs::read_to_string(home.join(".claude.json")).unwrap(), claude_json, ".claude.json is unchanged");
+    assert_eq!(std::fs::read_to_string(cfg.join("settings.json")).unwrap(), "{}", "settings.json is unchanged");
+    assert_eq!(std::fs::read_to_string(cfg.join("projects").join(name_of(&b)).join("memory/MEMORY.md")).unwrap(), "notes");
+    let mut debug = String::new();
+    if let Ok(rd) = std::fs::read_dir(cfg.join("debug")) {
+        for e in rd.flatten() {
+            debug.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
+        }
+    }
+    let refused = refusal_lines(&format!("{said_all}\n{debug}"));
+    eprintln!("──── refused file operations Claude Code reported ({}) ────\n{}", refused.len(), refused.join("\n"));
     let _ = std::fs::remove_dir_all(&root);
 }

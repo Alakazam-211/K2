@@ -165,6 +165,14 @@ pub const CLAUDE_SESSION_DIRS: &[&str] =
 /// gets a hash added, which K2 doesn't compute, so nothing is opened.
 pub const CLAUDE_PROJECT_NAME_MAX: usize = 200;
 
+/// Entries of a Claude Code config folder (and its `.claude.json` beside
+/// `~/.claude`) a fenced session only reads: what sets the commands other
+/// sessions run (settings, hooks, plugins with their hooks and MCP servers,
+/// `.claude.json`'s MCP servers) and what steers them (skills, agents,
+/// commands, `CLAUDE.md`), as a slot's links to the shared ones already are.
+pub const CLAUDE_READ_ONLY_ENTRIES: &[&str] =
+    &["settings.json", "settings.local.json", "hooks", "plugins", "skills", "agents", "commands", "CLAUDE.md", ".claude.json"];
+
 /// The harness homes a session may run on: env var, default dir, default
 /// extra file.
 const HARNESS_HOMES: &[(&str, &str, Option<&str>)] = &[
@@ -789,7 +797,8 @@ pub fn claude_project_dir(i: &ViewInputs, dir: &Path) -> Result<PathBuf, String>
 }
 
 /// The rules for a Claude Code config folder: each of its entries but
-/// `projects`, read-write as they are (a link is never a rule: a slot's
+/// `projects`, read-write as they are except [`CLAUDE_READ_ONLY_ENTRIES`],
+/// read-only (a link is never a rule: a slot's
 /// links get theirs from [`slot_links`]), and of `projects` only this
 /// workspace's own folder ([`claude_project_dir`]). Never the folder
 /// itself: a rule there would reach every workspace's project folder.
@@ -801,7 +810,12 @@ fn claude_home_rules(i: &ViewInputs, dir: &Path, v: &mut FenceView) {
             if e.file_name() == "projects" || e.file_type().map_or(true, |t| t.is_symlink()) {
                 continue;
             }
-            v.rw.push(s(&e.path()));
+            let read_only = e.file_name().to_str().is_some_and(|n| CLAUDE_READ_ONLY_ENTRIES.contains(&n));
+            if read_only {
+                v.ro.push(s(&e.path()));
+            } else {
+                v.rw.push(s(&e.path()));
+            }
         }
     }
     match claude_project_dir(i, dir) {
@@ -881,7 +895,11 @@ fn harness_rules(i: &ViewInputs, slots: &Path, v: &mut FenceView) -> Result<(), 
                     v.rw.push(s(&tool_home));
                 }
                 if let Some(f) = default_file {
-                    v.rw.push(s(&i.home.join(f)));
+                    if CLAUDE_READ_ONLY_ENTRIES.contains(f) {
+                        v.ro.push(s(&i.home.join(f)));
+                    } else {
+                        v.rw.push(s(&i.home.join(f)));
+                    }
                 }
             }
         }
@@ -1729,7 +1747,7 @@ mod tests {
         assert!(!v.rw.iter().any(|p| p == "/sys" || p == "/sys/fs/cgroup"), "no write under /sys");
         // The pool login's own homes when no slot is pinned: Claude Code's
         // config folder only entry by entry, never as a whole.
-        assert!(!v.rw.contains(&"/home/k2/.claude".to_string()) && v.rw.contains(&"/home/k2/.claude.json".to_string()), "{:?}", v.rw);
+        assert!(!v.rw.contains(&"/home/k2/.claude".to_string()) && v.ro.contains(&"/home/k2/.claude.json".to_string()) && !v.rw.contains(&"/home/k2/.claude.json".to_string()), "{:?}", v.rw);
         // With the registered workspaces known: its own project folder.
         let none: Vec<PathBuf> = Vec::new();
         let v = default_view(&ViewInputs { workspaces: Some(none.as_slice()), ..inputs(home, &k2, &ws, &tmp, &env) }).unwrap();

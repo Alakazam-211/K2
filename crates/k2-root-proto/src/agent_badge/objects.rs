@@ -171,9 +171,13 @@ impl std::fmt::Display for PatchError {
 pub fn patch(o: &Object, v: &Values) -> Result<Vec<Insn>, PatchError> {
     let mut out = o.insns.clone();
     let mut listed = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeSet::new();
     for s in &o.sites {
         let at = s.at as usize;
         let bad = |why| PatchError::Site { at: s.at, why };
+        if !seen.insert(at) {
+            return Err(bad("listed twice"));
+        }
         let i = *out.get(at).ok_or(bad("past the end"))?;
         if i.code != s.code {
             return Err(bad("the opcode differs from the table"));

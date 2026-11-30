@@ -128,7 +128,12 @@ fn no_helper_code_writes_the_marker() {
         }
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(!text.contains(path), "{name} names the marker's path");
-        let uses = text.matches("MARKER").count();
+        // The identifier alone (not BUILD_MARKER, HOSTED_CLAIM_MARKER, ...).
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        let uses = text
+            .match_indices("MARKER")
+            .filter(|(i, _)| !word(text[..*i].chars().last()) && !word(text[i + 6..].chars().next()))
+            .count();
         if name == "agents_badge.rs" {
             // The import, and the one read in `marker`.
             assert_eq!(uses, 2, "agents_badge.rs only reads the marker");
@@ -138,7 +143,13 @@ fn no_helper_code_writes_the_marker() {
                 assert!(!body.contains(w), "marker() {w}s");
             }
         } else {
-            assert_eq!(uses, 0, "{name} uses MARKER");
+            // Other files may have markers of their own (podman's); none
+            // names the kernel checks' one.
+            let _ = uses;
+            assert!(!text.contains("agent_badge::MARKER"), "{name} uses the kernel checks' marker");
+            for l in text.lines().filter(|l| l.contains("agent_badge::")) {
+                assert!(!l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == "MARKER"), "{name}: {l}");
+            }
         }
     }
 }
@@ -309,7 +320,8 @@ fn allow_lists_the_hook_socket_and_a_rebind_replaces_the_old_entry() {
     assert_eq!(badge(&t).allow.iter().copied().collect::<Vec<_>>(), vec![second], "the old entry is gone");
     // Extra sockets on stdin, one a line.
     let _l3 = bind(&t, "/home/k2/other.sock");
-    let o = t.call_in(&["agents", "badge", "allow", WS, "s1"], t.p("/home/k2/other.sock").to_string_lossy().as_bytes());
+    // (Paths are the box's; this root is the test's.)
+    let o = t.call_in(&["agents", "badge", "allow", WS, "s1"], b"/home/k2/other.sock\n");
     ok(&o);
     assert_eq!(badge(&t).allow.len(), 2);
     // A second workspace gets the next agent id.
@@ -435,14 +447,16 @@ fn placement_stats_first_and_opens_only_a_host_pty() {
 #[test]
 fn badge_unload_runs_only_from_a_root_shell_and_only_unloads() {
     let t = loaded_box();
+    // The daemon's user is never this runner's (root's in this test).
+    // SAFETY: getuid has no preconditions.
+    let me = unsafe { libc::getuid() };
+    t.procs.0.borrow_mut().procs.get_mut(&DAEMON_PID).unwrap().ruid = me.wrapping_add(1);
     let o = t.call(&["badge-unload"]);
     assert_eq!(o.code, exit::STATE, "{}", o.stderr);
     assert!(o.stderr.contains("root shell"));
     assert!(read_state(&t.ctx).loaded.is_some(), "nothing unloaded");
     // A root shell under sudo.
     {
-        // SAFETY: getuid has no preconditions.
-        let me = unsafe { libc::getuid() };
         let mut p = t.procs.0.borrow_mut();
         p.procs.insert(9000, P { exe: "/usr/bin/bash".into(), exe_owner: 0, ppid: 1, ruid: me, sid: 9000 });
         p.procs.get_mut(&SUDO_PID).unwrap().ppid = 9000;

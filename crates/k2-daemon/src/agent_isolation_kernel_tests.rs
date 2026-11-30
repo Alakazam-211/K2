@@ -48,6 +48,9 @@ impl Host for Stub {
     fn scopes_on(&self) -> bool {
         self.scopes
     }
+    fn layout(&self) -> Option<Value> {
+        None
+    }
 }
 
 /// The daemon's view of the checks is process-wide: one test at a time.

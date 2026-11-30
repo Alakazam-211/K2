@@ -81,6 +81,8 @@ pub(crate) trait Host {
     fn badge(&self, verb: &str) -> Result<Value, String>;
     /// Agent scopes are placed on this daemon now.
     fn scopes_on(&self) -> bool;
+    /// `agents layout`'s answer (the live scopes), when it can be read.
+    fn layout(&self) -> Option<Value>;
 }
 
 /// Pure: protocol >= 23 and `namespaces.agentbadge == true`; else why not.
@@ -108,6 +110,11 @@ impl Host for Live {
 
     fn scopes_on(&self) -> bool {
         k2_core::agent_scope::scope_placement()
+    }
+
+    fn layout(&self) -> Option<Value> {
+        let out = crate::root_helper::call(&["agents".to_string(), "layout".to_string()], None).ok()?;
+        serde_json::from_slice(&out).ok()
     }
 }
 
@@ -662,7 +669,9 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             "helper": helper.err(),
             "status": st,
             "cost": COST_LINE,
-            "row": row_now(None),
+            // The live scopes, so the row counts the sessions that have them
+            // (as the layout status row does).
+            "row": row_now(host.layout().as_ref()),
         }),
     )
 }

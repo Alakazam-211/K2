@@ -476,11 +476,10 @@ mod tests {
             }
         }
         let _remove = Remove(uid);
-        // A port that was bound and released: closed, and ours.
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-            l.local_addr().expect("addr").port()
-        };
+        // A reserved port, refused while the guard lives (docs/testing.md
+        // rule 8): held to the end of the test.
+        let closed = k2_core::test_env::ClosedPort::new();
+        let port = closed.port();
         let t = std::time::Instant::now();
         let err = std::net::TcpStream::connect_timeout(
             &std::net::SocketAddr::from(([127, 0, 0, 1], port)),

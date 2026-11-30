@@ -361,6 +361,27 @@ pub struct RcRecord {
     pub code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signal: Option<i32>,
+    /// 0.46.20 (GH#88): the shim's own check that failed before the
+    /// command ran ([`CHECK_LOOPBACK`], [`CHECK_SYSCALL_WALL`]): the node's
+    /// job sandbox, not the job. Absent when the command ran (and from
+    /// older shims).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+}
+
+/// [`RcRecord::check`]: the job's loopback didn't answer ([`loopback_check`]).
+pub const CHECK_LOOPBACK: &str = "loopback";
+/// [`RcRecord::check`]: the job's syscall wall couldn't be put up.
+pub const CHECK_SYSCALL_WALL: &str = "syscall_wall";
+
+/// The shim check an rc file says failed before the job's command ran
+/// ([`RcRecord::check`]). `None` when the command ran, or when no plain
+/// small rc file proves an exit ([`read_rc`]).
+pub fn read_rc_check(p: &Path) -> Option<String> {
+    read_rc(p)?;
+    let s = crate::util::read_regular_max(p, MAX_RC_BYTES).ok()?;
+    let r: RcRecord = serde_json::from_str(&s).ok()?;
+    r.check.filter(|c| !c.is_empty())
 }
 
 /// The exit an rc file proves: `None` when there is no file, it isn't a
@@ -455,7 +476,13 @@ const SHIM_SHIELD: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP
 
 /// Write [`EXEC_RC`] (as the job user, 0644: the node reads it).
 pub fn write_rc(p: &Path, exit: &k2_node_proto::frames::ExitInfo) -> Result<(), String> {
-    let r = RcRecord { v: 1, code: exit.code, signal: exit.signal };
+    write_rc_check(p, exit, None)
+}
+
+/// [`write_rc`] for an end where the shim's own `check` failed before the
+/// command ran ([`RcRecord::check`]).
+pub fn write_rc_check(p: &Path, exit: &k2_node_proto::frames::ExitInfo, check: Option<&str>) -> Result<(), String> {
+    let r = RcRecord { v: 1, code: exit.code, signal: exit.signal, check: check.map(str::to_string) };
     let body = serde_json::to_vec(&r).map_err(|e| format!("encode {}: {e}", p.display()))?;
     crate::util::atomic_write(p, &body, 0o644)
 }
@@ -503,18 +530,67 @@ pub const LOOPBACK_EXIT: u8 = 69;
 /// k2-node 0.46.14 `none` unit: `IPAddressDeny=any` with no allow for
 /// localhost) otherwise makes every local client in the job hang (a test
 /// that starts a server and connects to it) instead of failing. An `Err`
-/// is the whole message for the job's stderr.
-pub fn loopback_check(timeout: Duration) -> Result<(), String> {
-    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
-    let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| no_loopback(&format!("it can't listen on 127.0.0.1 ({e}): loopback (lo) isn't up in this job's network namespace")))?;
+/// is the whole message for the job's stderr; `Ok` lists the addresses
+/// checked.
+///
+/// `block` is the job's own port block (`K2_JOB_PORT_BASE`,
+/// `K2_JOB_PORT_COUNT`: [`job_port_block`]). The check listens there
+/// (GH#88, 0.46.20), in the range the job is told to use, so a node whose
+/// firewall lets loopback through only on the job port blocks still runs
+/// jobs. An ephemeral port only when the job has no block.
+pub fn loopback_check(timeout: Duration, block: Option<(u16, u16)>) -> Result<Vec<std::net::SocketAddr>, String> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let addr_of = |l: &std::net::TcpListener| l.local_addr().map_err(|e| no_loopback(&format!("the check's listener has no address ({e})")));
+    let v4 = bind_in_block(IpAddr::V4(Ipv4Addr::LOCALHOST), block)
+        .map_err(|e| no_loopback(&format!("it can't listen on 127.0.0.1{} ({e}): loopback (lo) isn't up in this job's network namespace", block_words(block))))?;
     loopback_answers(&v4, timeout).map_err(|e| no_loopback(&e))?;
-    match TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) {
-        Ok(v6) => loopback_answers(&v6, timeout).map_err(|e| no_loopback(&e)),
+    let mut checked = vec![addr_of(&v4)?];
+    match bind_in_block(IpAddr::V6(Ipv6Addr::LOCALHOST), block) {
+        Ok(v6) => {
+            loopback_answers(&v6, timeout).map_err(|e| no_loopback(&e))?;
+            checked.push(addr_of(&v6)?);
+            Ok(checked)
+        }
         // No IPv6 loopback in this namespace (IPv6 off on lo, or a kernel
         // without IPv6): nothing to check, as for any program here.
-        Err(e) if matches!(e.raw_os_error(), Some(libc::EADDRNOTAVAIL) | Some(libc::EAFNOSUPPORT)) => Ok(()),
-        Err(e) => Err(no_loopback(&format!("it can't listen on ::1 ({e})"))),
+        Err(e) if matches!(e.raw_os_error(), Some(libc::EADDRNOTAVAIL) | Some(libc::EAFNOSUPPORT)) => Ok(checked),
+        Err(e) => Err(no_loopback(&format!("it can't listen on ::1{} ({e})", block_words(block)))),
     }
+}
+
+/// The job's port block from its env: `K2_JOB_PORT_BASE` and
+/// `K2_JOB_PORT_COUNT` as the node set them (`node::run::with_job_hints`),
+/// as `(base, count)`. `None` when either is missing or they don't make a
+/// range of one or more ports inside 1..=65535.
+pub fn job_port_block(env: &[(String, String)]) -> Option<(u16, u16)> {
+    use k2_node_proto::env::{ENV_JOB_PORT_BASE, ENV_JOB_PORT_COUNT};
+    let get = |k: &str| env.iter().rev().find(|(n, _)| n == k).and_then(|(_, v)| v.trim().parse::<u16>().ok());
+    let (base, count) = (get(ENV_JOB_PORT_BASE)?, get(ENV_JOB_PORT_COUNT)?);
+    (base > 0 && count > 0 && u32::from(base) + u32::from(count) - 1 <= u32::from(u16::MAX)).then_some((base, count))
+}
+
+fn block_words(block: Option<(u16, u16)>) -> String {
+    match block {
+        Some((base, count)) => format!(" on a port of the job's block {base}-{}", u32::from(base) + u32::from(count) - 1),
+        None => String::new(),
+    }
+}
+
+/// A listener on `ip` inside `block`, from its top port down (a job's own
+/// programs usually start at the base), or on an ephemeral port when there
+/// is no block. The error is the last port's.
+fn bind_in_block(ip: std::net::IpAddr, block: Option<(u16, u16)>) -> std::io::Result<std::net::TcpListener> {
+    let Some((base, count)) = block else { return std::net::TcpListener::bind((ip, 0)) };
+    let mut last = std::io::Error::new(std::io::ErrorKind::AddrInUse, "no port of the block was free");
+    for port in (u32::from(base)..u32::from(base) + u32::from(count)).rev() {
+        match std::net::TcpListener::bind((ip, port as u16)) {
+            Ok(l) => return Ok(l),
+            // The address itself isn't there: no other port helps.
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EADDRNOTAVAIL) | Some(libc::EAFNOSUPPORT)) => return Err(e),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 fn no_loopback(why: &str) -> String {
@@ -548,6 +624,13 @@ pub fn loopback_answers(l: &std::net::TcpListener, timeout: Duration) -> Result<
         .and_then(|_| s.set_read_timeout(Some(left)))
         .and_then(|_| c.write_all(PROBE))
         .and_then(|_| s.read_exact(&mut got));
+    // The client closes first and the server reads that end, so the closed
+    // connection's TIME_WAIT is the client's (an ephemeral port), never the
+    // listener's port in the job's block.
+    if r.is_ok() {
+        drop(c);
+        let _ = s.read(&mut [0u8; 1]);
+    }
     match r {
         Ok(()) if &got == PROBE => Ok(()),
         Ok(()) => Err(format!("bytes sent over {addr} came back changed")),
@@ -593,9 +676,10 @@ pub fn job_exec(spec_path: &Path) -> ShimEnd {
     };
     // 0.46.17: loopback must answer before the job runs, so a sandbox that
     // drops it fails the job at once, with why, instead of hanging it.
-    if let Err(e) = loopback_check(LOOPBACK_CHECK_TIMEOUT) {
+    // 0.46.20 (GH#88): it listens inside the job's own port block.
+    if let Err(e) = loopback_check(LOOPBACK_CHECK_TIMEOUT, job_port_block(&spec.env)) {
         if let Some(rc) = &spec.rc_file {
-            let _ = write_rc(rc, &k2_node_proto::frames::ExitInfo { code: Some(i32::from(LOOPBACK_EXIT)), signal: None });
+            let _ = write_rc_check(rc, &k2_node_proto::frames::ExitInfo { code: Some(i32::from(LOOPBACK_EXIT)), signal: None }, Some(CHECK_LOOPBACK));
         }
         return ShimEnd::NoLoopback(e);
     }
@@ -603,7 +687,7 @@ pub fn job_exec(spec_path: &Path) -> ShimEnd {
     // `--userns`; the denylist always), before anything of the job runs.
     if let Err(e) = crate::jobsec::shim_wall() {
         if let Some(rc) = &spec.rc_file {
-            let _ = write_rc(rc, &k2_node_proto::frames::ExitInfo { code: Some(i32::from(crate::jobsec::WALL_EXIT)), signal: None });
+            let _ = write_rc_check(rc, &k2_node_proto::frames::ExitInfo { code: Some(i32::from(crate::jobsec::WALL_EXIT)), signal: None }, Some(CHECK_SYSCALL_WALL));
         }
         return ShimEnd::NoSyscallWall(e);
     }
@@ -1504,8 +1588,76 @@ mod tests {
     #[test]
     fn the_loopback_check_passes_on_a_working_loopback() {
         let t0 = std::time::Instant::now();
-        super::loopback_check(super::LOOPBACK_CHECK_TIMEOUT).unwrap();
+        super::loopback_check(super::LOOPBACK_CHECK_TIMEOUT, None).unwrap();
         assert!(t0.elapsed() < std::time::Duration::from_secs(1), "{:?}", t0.elapsed());
+    }
+
+    /// GH#88 (0.46.20): with a port block in the job's env, the check
+    /// listens only inside it (a node whose firewall lets loopback through
+    /// only on the job port blocks refused every job when the check took
+    /// an ephemeral port). Run inside a compute job, the test uses that
+    /// job's own block, so the node's own firewall rules hold.
+    #[test]
+    fn the_loopback_check_listens_inside_the_jobs_port_block() {
+        use k2_node_proto::env::{ENV_JOB_PORT_BASE, ENV_JOB_PORT_COUNT};
+        let own = super::job_port_block(&[
+            (ENV_JOB_PORT_BASE.to_string(), std::env::var(ENV_JOB_PORT_BASE).unwrap_or_default()),
+            (ENV_JOB_PORT_COUNT.to_string(), std::env::var(ENV_JOB_PORT_COUNT).unwrap_or_default()),
+        ]);
+        let (base, count) = own.unwrap_or((29_900, 100));
+        let env = vec![
+            ("PATH".to_string(), "/bin".to_string()),
+            (ENV_JOB_PORT_BASE.to_string(), base.to_string()),
+            (ENV_JOB_PORT_COUNT.to_string(), count.to_string()),
+        ];
+        let block = super::job_port_block(&env);
+        assert_eq!(block, Some((base, count)));
+        let checked = super::loopback_check(super::LOOPBACK_CHECK_TIMEOUT, block).unwrap();
+        assert!(!checked.is_empty());
+        for a in &checked {
+            assert!(a.ip().is_loopback(), "{a}");
+            assert!((base..=base + (count - 1)).contains(&a.port()), "{a} is outside the job's block {base}+{count}");
+        }
+        // The top port first: a job's own server usually starts at the base.
+        assert_eq!(checked[0].port(), base + count - 1, "{checked:?}");
+        // The top port taken: the next one down.
+        let busy = std::net::TcpListener::bind(("127.0.0.1", base + count - 1)).unwrap();
+        let again = super::loopback_check(super::LOOPBACK_CHECK_TIMEOUT, block).unwrap();
+        assert_eq!(again[0].port(), base + count - 2, "{again:?}");
+        drop(busy);
+    }
+
+    /// The block as the node writes it, and what isn't one.
+    #[test]
+    fn a_job_port_block_is_read_only_when_it_makes_a_range() {
+        let env = |b: &str, c: &str| vec![("K2_JOB_PORT_BASE".to_string(), b.to_string()), ("K2_JOB_PORT_COUNT".to_string(), c.to_string())];
+        assert_eq!(super::job_port_block(&env("20300", "100")), Some((20300, 100)));
+        assert_eq!(super::job_port_block(&env("65500", "36")), Some((65500, 36)), "up to 65535");
+        assert_eq!(super::job_port_block(&env("65500", "37")), None, "past 65535");
+        assert_eq!(super::job_port_block(&env("0", "100")), None);
+        assert_eq!(super::job_port_block(&env("20300", "0")), None);
+        assert_eq!(super::job_port_block(&env("x", "100")), None);
+        assert_eq!(super::job_port_block(&[("K2_JOB_PORT_BASE".to_string(), "20300".to_string())]), None, "no count");
+        assert_eq!(super::job_port_block(&[]), None, "no block: an ephemeral port");
+    }
+
+    /// GH#88: the shim records which of its own checks failed, so the node
+    /// reports the end as the node's sandbox (`failed/node_selfcheck`),
+    /// never as the job's exit 69; an end of the command itself has none.
+    #[test]
+    fn an_rc_file_says_which_shim_check_failed() {
+        use k2_node_proto::frames::ExitInfo;
+        let d = crate::util::temp_dir("rc-check");
+        let p = d.join("rc.json");
+        super::write_rc_check(&p, &ExitInfo { code: Some(i32::from(super::LOOPBACK_EXIT)), signal: None }, Some(super::CHECK_LOOPBACK)).unwrap();
+        assert_eq!(super::read_rc(&p), Some(ExitInfo { code: Some(69), signal: None }), "the exit still reads as before");
+        assert_eq!(super::read_rc_check(&p).as_deref(), Some("loopback"));
+        super::write_rc(&p, &ExitInfo { code: Some(69), signal: None }).unwrap();
+        assert_eq!(super::read_rc_check(&p), None, "the job's own exit 69 is the job's");
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("check"), "an older node reads the same file");
+        std::fs::write(&p, r#"{"v":1,"check":"loopback"}"#).unwrap();
+        assert_eq!(super::read_rc_check(&p), None, "no proven exit: nothing");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// 0.46.17: loopback whose packets are dropped (on nodes running k2-node 0.46.14: a

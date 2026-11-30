@@ -667,6 +667,43 @@ fn reserve_one(cx: &mut Cx, r: &Value) -> Result<String, Raise> {
     cx.at(l, p::pct("%s (%s)", &[short, s(&joined)]))
 }
 
+/// GH#88 (0.46.20): a node set aside after infrastructure failures in a
+/// row, and why (`node_selfcheck`: its job sandbox fails its own check).
+fn set_aside_lines(cx: &mut Cx, line: u32, n: &Value) -> Result<Vec<String>, Raise> {
+    cx.call(line, "set_aside_lines", |cx| {
+        let l = ln!("u = n.get(\"setAsideUntil\")");
+        let u = cx.at(l, p::get(n, "setAsideUntil"))?;
+        if !p::truthy(&u) {
+            return Ok(Vec::new());
+        }
+        let l = ln!("w = n.get(\"setAsideWhy\") or \"\"");
+        let w = p::or(cx.at(l, p::get(n, "setAsideWhy"))?, s(""));
+        let why = if p::eq_s(&w, "node_selfcheck") {
+            "its job sandbox fails its own check before every job (loopback or syscall wall; the job log says which)".to_string()
+        } else if p::truthy(&w) {
+            let l = ln!("why = \"infrastructure failures in a row (last: %s)\" % w");
+            cx.at(l, p::pct("infrastructure failures in a row (last: %s)", &[w]))?
+        } else {
+            "infrastructure failures in a row".to_string()
+        };
+        let l = ln!("return [\"%-14s set aside until %s:");
+        let now = cx.now();
+        let at = cx.at(l, p::strftime("%H:%M", &u, now))?;
+        let name = cx.at(l, p::get(n, "name"))?;
+        Ok(vec![cx.at(
+            l,
+            p::pct(
+                concat!(
+                    "%-14s set aside until %s: %s; auto placement skips it until then, and the next job after that is the re-check (",
+                    cli_name!(),
+                    " compute node resume %s puts it back now)"
+                ),
+                &[s(""), s(&at), s(&why), name],
+            ),
+        )?])
+    })
+}
+
 fn leftover_lines(cx: &mut Cx, line: u32, n: &Value) -> Result<Vec<String>, Raise> {
     cx.call(line, "leftover_lines", |cx| {
         let l = ln!("l = n.get(\"leftovers\") if isinstance");
@@ -864,6 +901,9 @@ fn nodes(cx: &mut Cx, v: &Value) -> Result<(), Raise> {
         for x in lines {
             cx.print(&x);
         }
+        for x in set_aside_lines(cx, ln!("        for l in set_aside_lines(n):"), &n)? {
+            cx.print(&x);
+        }
         let l = ln!("        for l in share_lines(n):");
         for x in share_lines(cx, l, &n)? {
             cx.print(&x);
@@ -932,6 +972,9 @@ fn info(cx: &mut Cx, v: &Value) -> Result<(), Raise> {
     let mut lines = reserve_lines(cx, l, v)?;
     lines.extend(leftover_lines(cx, l, v)?);
     for x in lines {
+        cx.print(&x);
+    }
+    for x in set_aside_lines(cx, ln!("    for l in set_aside_lines(v):"), v)? {
         cx.print(&x);
     }
     for x in share_lines(cx, ln!("    for l in share_lines(v):"), v)? {

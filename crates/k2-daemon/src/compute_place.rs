@@ -108,6 +108,12 @@ pub fn set_aside_until(node_id: &str, now: i64) -> Option<i64> {
     with_health(|m| m.get(node_id).and_then(|h| h.until).filter(|u| *u > now))
 }
 
+/// Why `node_id` is set aside (the reason of the end that did it, e.g.
+/// `node_selfcheck`), while it is.
+pub fn set_aside_why(node_id: &str, now: i64) -> Option<String> {
+    with_health(|m| m.get(node_id).filter(|h| h.is_set_aside(now)).and_then(|h| h.why.clone()))
+}
+
 /// Owner/admin: put a set-aside node back at once.
 pub fn clear_set_aside(node_id: &str) {
     with_health(|m| m.remove(node_id));

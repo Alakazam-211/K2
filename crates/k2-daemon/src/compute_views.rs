@@ -120,6 +120,8 @@ fn node_json(n: &store::NodeRow, show_sas: bool) -> serde_json::Value {
     if let Some(u) = crate::compute_place::set_aside_until(&n.id, compute::now()) {
         // Infra failures in a row: `--any` skips it until then.
         v["setAsideUntil"] = u.into();
+        // GH#88: why (`node_selfcheck`: its job sandbox fails its own check).
+        v["setAsideWhy"] = crate::compute_place::set_aside_why(&n.id, compute::now()).into();
     }
     // Node sharing (protocol 3): only for shared nodes and tenants, so a
     // solo node's JSON is unchanged.

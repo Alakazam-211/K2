@@ -812,6 +812,19 @@ mod handoff_tests {
         output_kept(&e);
     }
 
+    /// GH#88 (0.46.20): the rc file says the shim's own check failed (its
+    /// loopback): the node's sandbox, so the end is `failed/node_selfcheck`
+    /// (infra, held against the node), never `done` with the job's exit 69.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_shim_check_ends_failed_node_selfcheck_not_done() {
+        let e = handoff("handoff-selfcheck", UnitStatus::default(), Some(r#"{"v":1,"code":69,"check":"loopback"}"#)).await;
+        assert_eq!((e.row.state, e.row.reason.as_deref()), (JobState::Failed, Some(super::super::run::SELFCHECK_FAILED)), "{:?}", e.row);
+        let detail = e.row.detail.clone().unwrap_or_default();
+        assert!(detail.contains("loopback check") && detail.contains("not the job"), "{detail}");
+        assert!(e.log.contains("[k2-node] nothing of the job ran"), "the log says it too: {}", e.log);
+        output_kept(&e);
+    }
+
     /// The facts name an rc file the wrapper never wrote (it was killed
     /// before it could): systemd's record of the kill is the proof.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

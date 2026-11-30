@@ -188,12 +188,24 @@ pub fn backoff_secs(n: u32, t: &Tuning, seed: u64) -> i64 {
     (raw + jitter).clamp(0, t.retry_cap_secs.max(raw))
 }
 
+/// `failed/node_selfcheck` (GH#88, k2-node 0.46.20): the node's job
+/// sandbox failed its own check before the job's command ran (its
+/// loopback, its syscall wall). Infrastructure, held against the node:
+/// after [`Tuning::quarantine_after`] in a row the node is set aside, so
+/// auto placement, `--any` and the "could start it now" hints skip it
+/// until [`Tuning::quarantine_secs`] pass (the next job there is the
+/// re-check) or a person resumes it.
+pub const NODE_SELFCHECK: &str = "node_selfcheck";
+
 /// Consecutive node failures (in memory on the controller).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodeHealth {
     pub consecutive: u32,
     /// Set aside until this time.
     pub until: Option<i64>,
+    /// The reason of the end that set it aside (`k2 compute nodes` says
+    /// why: e.g. [`NODE_SELFCHECK`]).
+    pub why: Option<String>,
 }
 
 impl NodeHealth {
@@ -203,6 +215,7 @@ impl NodeHealth {
             self.consecutive += 1;
             if self.consecutive >= t.quarantine_after.max(1) && !self.is_set_aside(now) {
                 self.until = Some(now + t.quarantine_secs);
+                self.why = Some(reason.unwrap_or(state.as_str()).to_string());
                 self.consecutive = 0;
                 return true;
             }
@@ -331,6 +344,25 @@ mod tests {
         assert!(h.record(JobState::Failed, Some("spawn_failed"), 7, &t), "third in a row");
         assert!(h.is_set_aside(50));
         assert!(!h.is_set_aside(107), "for a while, not forever");
+    }
+
+    /// GH#88: a node whose job sandbox fails its own check refuses every
+    /// job. Those ends are infra held against the node (retried elsewhere
+    /// when the job allows it), and a few in a row set it aside, saying why.
+    #[test]
+    fn a_node_whose_sandbox_check_fails_is_set_aside_with_why() {
+        assert_eq!(NODE_SELFCHECK, "node_selfcheck", "the code k2-node sends");
+        assert!(is_infra(JobState::Failed, Some(NODE_SELFCHECK)), "retried");
+        assert!(!retry_elsewhere_only(Some(NODE_SELFCHECK)), "a pinned job may retry too: the node may be fixed");
+        assert!(counts_against_node(JobState::Failed, Some(NODE_SELFCHECK)));
+        let t = Tuning { quarantine_after: 3, quarantine_secs: 100, ..Tuning::default() };
+        let mut h = NodeHealth::default();
+        assert!(!h.record(JobState::Failed, Some(NODE_SELFCHECK), 1, &t));
+        assert!(!h.record(JobState::Failed, Some(NODE_SELFCHECK), 2, &t));
+        assert!(h.record(JobState::Failed, Some(NODE_SELFCHECK), 3, &t), "third in a row");
+        assert!(h.is_set_aside(50));
+        assert_eq!(h.why.as_deref(), Some(NODE_SELFCHECK));
+        assert!(!h.is_set_aside(104), "the next job after the window is the re-check");
     }
 
     /// SE11: grant/secret refusals are results; a dropped link or a locked

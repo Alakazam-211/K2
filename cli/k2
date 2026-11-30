@@ -36251,6 +36251,21 @@ def reserve_lines(n):
     if others:
         shown.append("%d job(s) of other servers" % others)
     return ["%-14s reserved by %s" % ("", ", ".join(shown))]
+def set_aside_lines(n):
+    # GH#88 (0.46.20): a node set aside after infra failures in a row (its
+    # job sandbox failing its own check, for one): auto placement and the
+    # could-start-it-now hints skip it until then.
+    u = n.get("setAsideUntil")
+    if not u:
+        return []
+    w = n.get("setAsideWhy") or ""
+    if w == "node_selfcheck":
+        why = "its job sandbox fails its own check before every job (loopback or syscall wall; the job log says which)"
+    elif w:
+        why = "infrastructure failures in a row (last: %s)" % w
+    else:
+        why = "infrastructure failures in a row"
+    return ["%-14s set aside until %s: %s; auto placement skips it until then, and the next job after that is the re-check (k2 compute node resume %s puts it back now)" % ("", time.strftime("%H:%M", time.localtime(u)), why, n.get("name"))]
 def leftover_lines(n):
     # 0.46.16: processes of the job user that no live job owns (the last
     # health report of the node). Reported, never killed by the check.
@@ -36309,6 +36324,8 @@ if verb == "nodes":
         print(node_line(n) + ("  [off the node list]" if n.get("allowed") is False else ""))
         for l in reserve_lines(n) + leftover_lines(n):
             print(l)
+        for l in set_aside_lines(n):
+            print(l)
         for l in share_lines(n):
             print(l)
         for l in update_lines(n):
@@ -36321,6 +36338,8 @@ if verb == "nodes":
 elif verb == "info":
     print(node_line(v))
     for l in reserve_lines(v) + leftover_lines(v):
+        print(l)
+    for l in set_aside_lines(v):
         print(l)
     for l in share_lines(v):
         print(l)

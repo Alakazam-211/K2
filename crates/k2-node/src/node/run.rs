@@ -59,6 +59,21 @@ pub(super) enum Proc {
 /// `interrupted/node_update` instead.
 pub const EXIT_UNKNOWN: &str = "exit_unknown";
 
+/// `failed/node_selfcheck` (GH#88, 0.46.20): the `job-exec` shim's own
+/// check failed before the job's command ran (the rc file's `check`). The
+/// node's job sandbox, not the job: infrastructure, held against the node.
+pub const SELFCHECK_FAILED: &str = "node_selfcheck";
+
+/// The detail (and log line) of a [`SELFCHECK_FAILED`] end.
+pub(super) fn selfcheck_text(check: &str) -> String {
+    let what = match check {
+        crate::wall::CHECK_LOOPBACK => "its loopback check (a listener on 127.0.0.1 in the job's port block got no answer)",
+        crate::wall::CHECK_SYSCALL_WALL => "its syscall wall couldn't be put up",
+        _ => "its own sandbox check",
+    };
+    format!("nothing of the job ran: the node's job sandbox failed {what}. This is the node, not the job: run it on another node; the node's owner sees why in the job's log")
+}
+
 /// The detail (and log line) of an end whose exit nobody can prove.
 pub(super) fn unknown_exit_detail(adopted: bool, why: &str) -> String {
     let when = if adopted { " after a k2-node update" } else { "" };
@@ -1808,10 +1823,25 @@ impl Node {
             let _ = journal.lock().unwrap().append(k2_node_proto::frames::LogStream::Sys, format!("[k2-node] {d}\n").as_bytes());
             crate::nlog!("job {job} gen {gen}: {d}");
         }
+        // GH#88 (0.46.20): the shim's own check failed before the command
+        // ran (its loopback, its syscall wall): the node's sandbox, never
+        // the job's exit. `failed/node_selfcheck` is infra: retried on
+        // another node when the job allows it, and it counts against this
+        // node, so the controller sets the node aside after a few in a row.
+        let selfcheck = match (&proc, ended_by.is_none() && !oom) {
+            (Proc::Unit { rc: Some(rc), .. }, true) => crate::wall::read_rc_check(rc),
+            _ => None,
+        };
+        let selfcheck_detail = selfcheck.as_deref().map(selfcheck_text);
+        if let Some(d) = &selfcheck_detail {
+            let _ = journal.lock().unwrap().append(k2_node_proto::frames::LogStream::Sys, format!("[k2-node] {d}\n").as_bytes());
+            crate::nlog!("job {job} gen {gen}: {d}");
+        }
         let mut journal = Arc::try_unwrap(journal).ok().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner()));
         let (state, reason) = match ended_by {
             Some(s) => (s.state, Some(s.reason)),
             None if oom => (JobState::Failed, Some("mem_cap".to_string())),
+            None if selfcheck.is_some() => (JobState::Failed, Some(SELFCHECK_FAILED.to_string())),
             // Ended at its limit while no node watched: the unit's
             // `RuntimeMaxSec` or the holder's own deadline.
             None if proc.timed_out() => (JobState::Timeout, Some("timeout".to_string())),
@@ -1923,6 +1953,8 @@ impl Node {
             preset_detail
         } else if unknown_detail.is_some() {
             unknown_detail
+        } else if selfcheck_detail.is_some() {
+            selfcheck_detail
         } else {
             match reason.as_deref() {
             Some("stalled") => Some(match stall_end {

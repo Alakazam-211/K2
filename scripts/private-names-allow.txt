@@ -1,4 +1,443 @@
-# Public terms the CLI prints that a private name list may also hold, for
-# scripts/private-names-gate.py: <sha256 of the lowercased word><TAB><reason>.
-# Only a word that is public anyway goes here (a wire value, a public endpoint).
+# Allow rows for scripts/private-names-gate.py. Two kinds; neither names a word.
+#   <sha256 of the lowercased word><TAB><reason>
+#       a public term the CLI prints that a private name list may also hold
+#       (a wire value, a public endpoint). Only a word that is public anyway.
+#   <path><TAB><sha256 of the exact line><TAB><reason>
+#       one line in one file, kept word for word. The same words anywhere
+#       else, or this line edited, are hits. Make a row's first two columns
+#       with: python3 scripts/private-names-gate.py --line-row FILE:LINE
+# A row no line uses fails the gate (stale): delete it when its line goes.
 a6fadb1e873cdcbfaf3eae94427506c5a3e7beef3c00c259d4ef89b3539b1765	the App push channel value for the companion phone app (crates/k2-core/src/skin_app_push.rs): a wire value
+
+# licence credit or licence text, kept word for word
+NOTICE.md	309ab352d7efbdcaabefc87eb0500b03c055c73b7f4043a591063bf65a894678	licence credit or licence text, kept word for word
+NOTICE.md	85b6f0ab0219f06e3cfc1f69838e7ab72104c1b0366927c9013b305bfcbeffe8	licence credit or licence text, kept word for word
+NOTICE.md	92ffdd0862c470a2f1c4ba6d4e66afc9282bfcf936fb13677a28ad3ecda503b2	licence credit or licence text, kept word for word
+NOTICE.md	eb84a830fbb20fe52c744899dc31d424aca0abfd1e2494632dfeee181644ce88	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	03f5bd9f5c7d1535f69503265456cac80f500931e7927db646b1398c89383e32	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	309ab352d7efbdcaabefc87eb0500b03c055c73b7f4043a591063bf65a894678	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	51daa447fdccc4ff7a11ea9568e746cd28c6dd9b9aa2dfc4ad06beef7109a3e2	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	7dea7eb413f00e1a64d07e418fad28fe20be4b81e44fc0372febc0d09fa00ccf	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	85b6f0ab0219f06e3cfc1f69838e7ab72104c1b0366927c9013b305bfcbeffe8	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	85ba38d37b8094a6b411ab5b6ebec6ee8423f4c9739dec1b2c3749448390a784	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	92ffdd0862c470a2f1c4ba6d4e66afc9282bfcf936fb13677a28ad3ecda503b2	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	eb84a830fbb20fe52c744899dc31d424aca0abfd1e2494632dfeee181644ce88	licence credit or licence text, kept word for word
+resources/THIRD-PARTY-NOTICES.md	ebd3e5f6f06306e8aa259b208b8a2d2082f7eaad9bd48934473e412ca6a7608c	licence credit or licence text, kept word for word
+src/renderer/assets/lucide/LICENSE	85ba38d37b8094a6b411ab5b6ebec6ee8423f4c9739dec1b2c3749448390a784	licence credit or licence text, kept word for word
+
+# the official contact address on a legal page
+TRADEMARKS.md	8d86c480f877fdf3bfa3065813f34a82a16d578356a5821a4aac1b90a68e0417	the official contact address on a legal page
+
+# a public endpoint the program reads
+brand/k2/brand.toml	410b2861eb53991ffca4ad49e48e62914d8c39663766fa4cbfdf17b8ee3a30d0	a public endpoint the program reads
+brand/k5-preview/brand.toml	410b2861eb53991ffca4ad49e48e62914d8c39663766fa4cbfdf17b8ee3a30d0	a public endpoint the program reads
+brand/k5/brand.toml	410b2861eb53991ffca4ad49e48e62914d8c39663766fa4cbfdf17b8ee3a30d0	a public endpoint the program reads
+crates/k2-client/src/hosts.rs	40833ccd0b50b1260eb0e7a4b6be0793c7a1f7391a7a3fbae6361fabf0d79ec3	a public endpoint the program reads
+crates/k2-client/tests/data/brand-hosts/k2.txt	0737624efa45482282c9e25eeb53012b6b163bbc961e0c46a700a9988aeb13ce	a public endpoint the program reads
+crates/k2-client/tests/data/brand-hosts/k2.txt	2bff3ba2b57891442c92ea2a119bb50f693f608d83a4014b860480e2666ec88b	a public endpoint the program reads
+crates/k2-client/tests/data/brand-hosts/k5.txt	0737624efa45482282c9e25eeb53012b6b163bbc961e0c46a700a9988aeb13ce	a public endpoint the program reads
+crates/k2-client/tests/data/brand-hosts/k5.txt	2bff3ba2b57891442c92ea2a119bb50f693f608d83a4014b860480e2666ec88b	a public endpoint the program reads
+crates/k2-core/src/product_feedback/mod.rs	05540a77a21d75b398dc0bdf6287817dfe3895dac8a5fd92ddce5b6e677a2b00	a public endpoint the program reads
+crates/k2-daemon/tests/data/brand-hosts/k2.txt	5c21045e2541b8b16ba3a694dea0ef7749fafca2d30fbf8d77e644278231a183	a public endpoint the program reads
+crates/k2-daemon/tests/data/brand-hosts/k2.txt	e1578b93fd1919daf84011c8cd02cb0f084e8558ff92aed87b5349de91fc5fe8	a public endpoint the program reads
+crates/k2-daemon/tests/data/brand-hosts/k5.txt	5c21045e2541b8b16ba3a694dea0ef7749fafca2d30fbf8d77e644278231a183	a public endpoint the program reads
+crates/k2-daemon/tests/data/brand-hosts/k5.txt	e1578b93fd1919daf84011c8cd02cb0f084e8558ff92aed87b5349de91fc5fe8	a public endpoint the program reads
+crates/k2-daemon/tests/it_misc/product_feedback_integration.rs	ff7a171cf956c8d353e1ea93be56232f70797abf461c45ebf053df3b21d11ea1	a public endpoint the program reads
+crates/k2-root-proto/src/podman.rs	5230f95c33561d5ee32214beb254a48504c8f8563cc8bc39acc1e59eca180a2a	a public endpoint the program reads
+crates/k2-root-proto/src/podman.rs	d3b0464316ac968a24701b4d27f9dff498e7259fa80b7f93208c4e68b401e93a	a public endpoint the program reads
+docs/product-feedback-replies-v1.md	05cf3612bd34a6629248a79d577d17df4ba42454f07e0e80a68b97392823d659	a public endpoint the program reads
+docs/product-feedback-replies-v1.md	3a7d4dcc9ce3513dfdc897bd0667419b02df2736b418dc4753094e02f4712b46	a public endpoint the program reads
+docs/product-feedback-wire-v1.md	0387f61bbb459118f2c64131a6c1b2b754328eca5a10f6adb4006fc56b1636cf	a public endpoint the program reads
+docs/product-feedback-wire-v1.md	e73a1e7c6bfc75148c8f296ebdfe534da22440f606e4de6d1ab70fa0964f0d32	a public endpoint the program reads
+src/renderer/components/SendFeedback/SendFeedback.test.tsx	82141dad0ccafc2c93977d3cadc2d0de6eb996d0aba37b629c468741ecbb34b3	a public endpoint the program reads
+src/renderer/lib/product-feedback.test.ts	468dab490e3b29511d5eaa9b23717b7178f30279bc53f09a4d2c87bc46816743	a public endpoint the program reads
+tests/cli/product_feedback_headless.sh	85e12abe106ce0251fccb066afe231fc457528da02055b4028093cb46af51ccf	a public endpoint the program reads
+
+# a relay edge key id, config the program reads
+brand/k5/brand.toml	4b8d48b3097bea0be5f25f8cd1de28db84a439921c649841c2d98faefb289c4e	a relay edge key id, config the program reads
+brand/k5/brand.toml	4c7d23763d7c482c63a1e5b38bb0e4473cc1e5ed9dc8dc4e76355d7e1ebec90a	a relay edge key id, config the program reads
+brand/k5/brand.toml	52a1440d8666f68aa596cc94eb067f97293f57405d6f3ee83806ea47468f9c21	a relay edge key id, config the program reads
+brand/k5/brand.toml	56c3901865b76bf010b3d248abd094224a964ca5b0e6d621822dafa1d2db9822	a relay edge key id, config the program reads
+brand/k5/brand.toml	f12b37b4fcd6c627f08a3d3956c4176f25eaaa6bc650494ce45e05d84344c450	a relay edge key id, config the program reads
+crates/k2-brand/src/brand_file_hosts_tests.rs	2de2d8db046ee504d244aa976da368bf51c062edd44b2885a27c23088e9ccbbe	a relay edge key id, config the program reads
+crates/k2-brand/src/brand_file_hosts_tests.rs	a1f3326df359467b6116a6fe1b1575b6f8c3c309adaddf2a5ff8b0aa8d8dbd1e	a relay edge key id, config the program reads
+crates/k2-core/src/edge_attest.rs	1fdb0be625f0f0e1baa36247f79cb94bbe97d4934da55177bf75094f3e674cde	a relay edge key id, config the program reads
+crates/k2-core/src/edge_attest.rs	ebefb153afe0760115939b5f9ceda4b6522fe6a9606835fa7273d60713cb4890	a relay edge key id, config the program reads
+tests/garden/no-placeholder-key.sh	b59ec56a0784d6d525587481f347b040c323cb013799494a83e0ab8ba57e2df2	a relay edge key id, config the program reads
+tests/garden/no-placeholder-key.sh	e2b7b289c825b1b4af777f64b70e317b2de9426a4c8fcaaa6e367b8d803fcee7	a relay edge key id, config the program reads
+
+# a file name the root helper writes on a box
+crates/k2-root-helper/src/apps_tests.rs	4823a78718c4e06f99f6815e6d1169f19fb619c29bddc6e0f5b275a585d4eae3	a file name the root helper writes on a box
+crates/k2-root-helper/src/apps_tests.rs	5708f09dad3720796b7dadb9903f7b809e65adef29af3bcdbb019f7075316a1e	a file name the root helper writes on a box
+crates/k2-root-helper/src/apps_tests.rs	c4016fc3a0d494a8bbf5b0698ce2316d89b3f7a71b378fab5b9cf71b8651fd0d	a file name the root helper writes on a box
+crates/k2-root-helper/src/apps_tests.rs	d94b02f4a83b9117bc106eb5433ccaccb1287035d6ed73dfaf81aa5a514d70aa	a file name the root helper writes on a box
+crates/k2-root-helper/src/apps_tests.rs	e3f583b8ad48a204a13d20b663c815173781763771a2c6230dc20fcc29e57419	a file name the root helper writes on a box
+crates/k2-root-proto/src/agent_scope_policy.rs	c4bee1e7f488d4c3acb66314feaec7002ca278c6fbe6f76b3fabb5f17a8f8107	a file name the root helper writes on a box
+crates/k2-root-proto/src/apps.rs	a7746e71c71733671660ddc9cd9a8aeea998d6cbc50624d57d0ddcb77a0c2ea5	a file name the root helper writes on a box
+crates/k2-root-proto/src/apps.rs	b369d38731da3724bcdbde7032e48e307f18f2951ac10cd9cc41febf0553e578	a file name the root helper writes on a box
+crates/k2-root-proto/src/apps.rs	b5fd315c8fa4b0fbf540e0dc4355b43a96c94b085dab53337ade897669418b07	a file name the root helper writes on a box
+tests/linux/apps_box_in_container.sh	0e3a8172027a6f089ad433932ef03b9bf8b6d5746f50d317d04a68c768cae730	a file name the root helper writes on a box
+tests/linux/apps_box_in_container.sh	fc1813357f1aedd1e80963ea3fe4aeba95ce449885b988c8dcb6f3b8ce7bb97d	a file name the root helper writes on a box
+
+# a DOM attribute the design picker sets and reads
+src-tauri/src/commands/design_picker.js	6d2ef67c1569a69ff531d49e1fab5d8223d4512ca15964a4bd1333bbe74b88f4	a DOM attribute the design picker sets and reads
+src/renderer/lib/design-picker.test.ts	8086a923f2382b1387985a614cd5bcce6341bd978ec789140b2fb87e31784740	a DOM attribute the design picker sets and reads
+
+# E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	114819f3e285e7ece9a498c11669dd83bd95be4d5c7870bcd00c4660a96d07d5	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	2a5c067807e3652ce460a66effc46b21cf03c5c8b72e73cb240f872b8321e302	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	89a20fc47dcef0f5f6c77d99bf063041bce2f282b348f87938df59362f58474e	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	a01d4dadcadc5a0639c24a09a21b7a8d14f3637343d3ba2ab84f375fc864065f	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	acdce9573a570ee17cc0a525f0e0d1401e33be7c94668f28b2be839d099c57be	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	b328788a802537877edb50cf43b1034cfd89fcae658c49ca9d583bacd465b5f8	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	bd43429bdfa1c26f35bfd09da4aeacab5f04e24f42afed3b9f6ff19b4b18af2e	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	c54064b53d5c92273f0029e80d9b979b2dfc557ea9f23c58acbdb8ef559919bb	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	dd253e4fd6138fe2cfd5013f6251a051bbd847977b70940e0b803578a8b05eef	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/src/push/vectors.rs	e79dbcb0af6c180d0e4278483907c396300d8e2e47d9db8ad3c649a35f2bf8e5	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	403b41ba14b9a0e093c6bc2a6b8268812a0b711e3f2e420d4f8b5fbabea36563	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	46cb3bd3d3279fb256252d4be79928539ce46428224c6db68c4f3716dcee1027	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	524cfaf488a932563021d12589897344d8ad101ecf85c2760afce74a586f2797	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	7dfe060510dd70dd949969e31617139b8d5264ff0234a2dd6d38a356a30fb2a6	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	8e9687c575484a702a565512ebbf55ac8063547f815a1982ce2f163ff0b1b9cd	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	a4507c2ff15608d5b704448672568740a5f77e2c408c738dd5c43d297bc38570	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	b15fdcc2ffe1cbe985018fb635a614623de5f6eef884bd3243327d23a3f15eb8	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	ca19db86b34d46b5a97adef4efa4afa83edc6d6f0696c88711c1825d3b32c65a	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	d764ba8362b0009de3f3c50cc7b037a8c696870767f6fde0e4eddf221ca38d68	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors.json	e3121484a416f3b0556afbf62e0fe8d9c045bae4934f76a0c49d751355124cd5	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	40bc2c54b73ebc73076e40581f9477141e65a0ce6e3ca1d6043cddcbb158af7e	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	524cfaf488a932563021d12589897344d8ad101ecf85c2760afce74a586f2797	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	57285da0a326b4d7fc5baed2bb4b2083a604c5738343936190d0a986e575992b	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	6b7c9cc22463c8379c2e463a927afd3bec4f771192970660cbf6262c3c002228	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	97e27085f54ceffa07c4f9b454469809b03a0c0829ef77cb38b4dc8449e016cb	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	ae476628d414227b1564fa93d4c599013ae97827d0c354ab171fe7e7223840f0	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	b99bc8c39b3fabaf677e49fa535a2470536ecdf24b991207359a68c26880b983	E2E push test vectors shared with the phone apps, fixed bytes
+crates/k2-core/tests/data/e2e_push_vectors_v2.json	f461d3cb11435f832d52caa39b426bf3ee33125f9c95248168528b457265ac7e	E2E push test vectors shared with the phone apps, fixed bytes
+
+# a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/canvas-1/canvas.js	36e9af128248b9f9e6cb81cae5fdb4b635671184c7bf86beab85a64552ed210e	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	188d158d15bfc0619171eb6a14b9225a86eeabdd7f27cffba9c3c2ee51f9da44	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	20f70cd44f77a9b78d3c0f8dd0715ecb9097a4c2b0c50d40621dac33f2f60306	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	4275b3bb1d89d672debb92ef74b644d7249f627d286008c724c362ce7abc8aac	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	43ca5055f3e6679da95cdefbc1b3f1e45267ed58492faf1f2b1e62d9c9c006b9	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	4710f8bbeafc69f4660c1ac77d0b1012536b80011563ef7aec18db58f565ddb0	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	95b66dd2251e236666ddd2038bbd84f49d760775135b094a7c3e65898d704482	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.css	9a0397c7ac1c16a1e20c03c4d01b065a278639114bf12e99d232e2dcf28d2bcd	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	0e79c9844c59b1bd068304fb4ab662a1dce47987352c957925acacf7d4c47eba	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	0ffbe5da9b7b749e8311b81e26f65dcab7129fcec1f9ef3837056199751a1a0d	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	130486e85b34728d33623b1e61dcf1eff1ccfd531072ed055029c6b9bfc0c875	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	5d6ee3822ba9b303c63c97fad11ecae2a175d923fb8fb943c2ccde29ce385472	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	72790cbe98204d490d775c15b1833de5f9e6111b03e7d6dbd6a8830616ee35e0	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	86b85029d544bccd9f4bbd7a8f585bd26bec09ac817d9ebe4cb57b20134dd086	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	89bb137eec1f231291435d96f1dc14fb98d434299a8888a28713532448d9f87c	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	98db0280dbfb2035a73f7842cbc429ec688de753ece892bdb49b73561ff0127c	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	a181882d0a520d6fc158b3b893929845c0fa82a3d57b335033acc90bf2663f2c	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	b49baf8721136fb64da95d0f5024b6322201d588a99e98fa08dd7f47b38017f8	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	bb8426fd058189f98bb1e2d54e72ef8ea19a41eebc3d3da87d6fcd33dc6a1b73	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	dc27c71f2c6197a7ec0a6872431d98f4a565a9f9d35b0e3d252380e0dd8164f2	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	de57bb348ecd54307d4bef16819b4e92f7c8acac3858e00513e6358b7af663d5	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	e0f55f1d5d278bb6fc60976b3ce622a7042e71467e401b5ebc2256c0ab3b1bac	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	e4035e27597074a5f0a35ed5b76c299aa972d134bb574934e5603ed2c7094708	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary-2/diary.js	e89260c52b06749b0aa16b4934a6dd84101291a2a65c1c1143544eb8652dc2be	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary/diary.css	31850bddcc9ce98d4d11ca1e882135f985f45592bcfa6d994ff982d3db4d2358	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary/diary.js	3efe3b0ff80b1dfb14a0906181cdf827e265e46b3237fefcf54374fe0f2566e4	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/diary/diary.js	e4035e27597074a5f0a35ed5b76c299aa972d134bb574934e5603ed2c7094708	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/kanban-2/kanban.css	d19feb1fcdeaf17c27e7aa8bd00e7a416f0074581895df7a878c2fc9d9092d9f	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/kanban-3/kanban.css	8f6eae4d1cb57fa794a9ca89ef2c0321bd260a3c8aeede22faf1dcff25d3da97	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/kanban-4/kanban.css	8f6eae4d1cb57fa794a9ca89ef2c0321bd260a3c8aeede22faf1dcff25d3da97	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/kanban-5/kanban.css	4d093fe2d0caca49a371c53d24cddef35c863b20477083d093c59980d936d68f	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/kanban-5/kanban.css	eecb01678b08f24bed6861378cc422da7dc801a78a0e30aa4ef59a4ed9bd856a	a released built-in widget: its bytes are pinned by hash and never change
+crates/k2-core/src/zen/builtin_widgets/sources-kit-3/kit.js	dd33ccb50a7fb752a36a200fe76772c9ef51145e5dfacff5b19a1b1d8d4fab9b	a released built-in widget: its bytes are pinned by hash and never change
+
+# a test that the study pages never print this word
+tests/cli/study.sh	af648b84d2ae9e3c71c3e44ea70d895542c75d64aa9b73d11c510b3e5ea831b1	a test that the study pages never print this word
+
+# signed-approval fixtures shared with the phone app and k2sign, fixed wording
+crates/k2-approve/fixtures/sa1/make_fixtures.py	457644b9660246f170807b8f362f507e7fbe33431fcf581e98735db34bacc0a0	signed-approval fixtures shared with the phone app and k2sign, fixed wording
+crates/k2-approve/fixtures/sa1/make_fixtures.py	693f0a7d64938dd4a8318b33e4bcfafeb8bb67133233ff235f538d3833373208	signed-approval fixtures shared with the phone app and k2sign, fixed wording
+crates/k2-approve/fixtures/sa1/make_fixtures.py	94b7d123db873030ecc384031c702637cba949680ec42bb97ee390f330966e8e	signed-approval fixtures shared with the phone app and k2sign, fixed wording
+crates/k2-approve/fixtures/sa1/payloads/valid/agent-access-app-core.txt	92c2c322048b09cb5a4fba73f717a9b4ffa770cf30cc41b90bbfeb9a4499569c	signed-approval fixtures shared with the phone app and k2sign, fixed wording
+crates/k2-approve/fixtures/sa1/payloads/valid/agent-access.txt	1623dc7c261f7d31ae84d2832c5d43d635f623184fb00e0dc36660123874d2ab	signed-approval fixtures shared with the phone app and k2sign, fixed wording
+crates/k2-approve/tests/fixtures.rs	3c9b1883cf68481ca06d2d00618bd9f2cb433ee0cef01f0504bc20d461318327	signed-approval fixtures shared with the phone app and k2sign, fixed wording
+
+# a reference vector cross-checked with another implementation, fixed bytes
+crates/k2-core/src/compute/ticket.rs	d91974dcea467f0596149148bd00e385f58d06dbffa5887d4159a3d4674bf67f	a reference vector cross-checked with another implementation, fixed bytes
+crates/k2-core/src/compute/ticket.rs	da884f3c398712e4b9801bbac501403c5d70c4feb9bc1d58c04e736d9f25e9b3	a reference vector cross-checked with another implementation, fixed bytes
+
+# shell text the Rust CLI's port pins by hash (crates/k5-cli/src/front_gate.rs): it changes with the port and its review
+cli/k2	11333233517fab7e7341e8c3894c7181519cac0ec82070916e6f5580015d07e5	shell text the Rust CLI's port pins by hash (crates/k5-cli/src/front_gate.rs): it changes with the port and its review
+cli/src/cli-tools-policy.sh	11333233517fab7e7341e8c3894c7181519cac0ec82070916e6f5580015d07e5	shell text the Rust CLI's port pins by hash (crates/k5-cli/src/front_gate.rs): it changes with the port and its review
+
+# release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/arch-package.yml	070213f2b4e3f861981cbb6408c37504140bbfddefcc1bdfa2c687a59db4c742	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/arch-package.yml	243c8cd900f09af208ad637fc4a92ec8cb8c37de2fbf9208d287b2eeea2023f8	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/arch-package.yml	7cd7266addaacd0503d7e076e9dc9ca085bdde9ad65a6d7f696c53833c634314	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/arch-package.yml	a05d596f5df7785f4d63e0276bed05aab44e98a320906199abd327959daf9495	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/checks.yml	1a8aaf453fb8ddc597de1e0408ee507db9cea01ffe3fdce7a90b2e97175ba351	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/checks.yml	dae76cd60703015bebfe7703cf397259e131fea60e42d2b14f7367c5f1001cc6	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/checks.yml	f085448e689380696367e43fec96e8543fbcb7aa8311bd036d70aaf574ebf03e	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/cla.yml	36c63c6095f1f6c69b2a14c3b3e890f0add55a5aa86eba11a97dbe4ba29d4b62	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	0869269fcd32015e5261e411608ca0b908d21f3d70374bc5e4904b24b98476e7	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	096e0c7a64701a3e15748349c42ed53a260a5b4f620e0e4a8a1d6b92f5fb915a	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	1b1bcbe894fc972d30ed72169a705c78531ac8b2cc78a0486a96380f7df05fac	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	31e36cdbd8623993db1563687ebf57dacc4ae3ce6b7ebfcaae503dcdbad674e0	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	3caa917890ef7424eaf17cad4bd796dbd89e4e6ddecad812e734549c4fb9111c	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	4ac4cb3dcaba8be91c2906a2bf2fb9a3b4deec07ab94ca8ea989df37449ce4d4	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	6a664ff1124df0e023c0ccedbeb62afdfd8f7b345826f3c93d118ce1a8bbb5a9	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	6e916a3ea2860b9101a00a31fe3d4b3170a91c6c3bcbe25bd48e56e40a8da3a6	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	72bbb45dd6eef49b006515a2d7275415fe04c05d3e2c567c54655c3e3d56396a	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	790fb62219ee4882304521ddc838d21444daa80951942f2037b0a8b0c322486e	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	b889362c12679f60254e354311edf10a7097d5f6568a51842e071caa041512be	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	c686e7470fd8e85f0ed1bf2dc53dce083043287358de9de050853a1d7bfdcddc	release path: config or text the release reads; changing it needs K2's OK
+.github/workflows/daemon-binaries.yml	d05f424dc64b4483831f2655dbf41cb0300167824101be442bc553c930bfa582	release path: config or text the release reads; changing it needs K2's OK
+.k2/ci.toml	f3691cc648e85b7fc4079a5a48c616a3f482ea478843b003277ef1b0781995b1	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/lib.rs	3aa1adcb36ef1eaac4959d28024fcd0bedbea7a729744e59567763c7106ecf35	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/lib.rs	cb8257cfb096368138805f98354a63a8861a5b7d049a4929499e4483623d2bf6	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/lib.rs	dcc4e02b7942227ed7ad6ab48adfc2769a06ccaf1ccb8f782e9e21c45a30b665	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/tests.rs	80fa7bcf2c3740968521fed22982192f1cdf122f64c887261250432bc663a430	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/tests.rs	a5b9dfa3ed42d64f87c9f87a663354bc75d9f9c6dc9a22c1a6334c05056b7ee6	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/tests.rs	afd67f2398d7e12b270cf45fa65865626be3b1155c1c6f05f0e5baa7574f7c7a	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/src/tests.rs	ddf51144e19dabcfe0abd23d6bcfc18d4e7a0ac5bc81cbb35658bf4e2033c791	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-release-keys/tests/fixtures/real-minisign/MADE_WITH	b29902cda0da168e5cbb2ce555e434a814cd130bd647b2eaf9c549059a09ae56	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	03794ca81d35f0d015a247db22a28933d000ab08e28ae20f2318831a9ae4c37e	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	0b2e52d15e0fcb972dd693d4fd44aa2141c18108d8ee3d73e8ead0851cb342c7	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	0d185a08aed50408160385081a9810c59cbf01aa91cff9ff0fecc5ab244dd8ed	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	0e0e0a6e7b2a4c95971410588e7d807562a4199c45b3f283e84326ba4c1061aa	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	0ef2184c03e794b20bd60df8a1dd5310c1bb78936f23ff6ed803d3ca83a6263f	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	1340245a60c0d3cda59f6bf3a8621692c6d964e6b988d28aa987c79c08738c7a	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	1c3c3c3d7665ba0325ae82a9a120d7d8fa0613a0fd4af7bfc933495a93501b8a	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	208ce554862545470b3df3c1ca6a4e1deb2365bb4f8202cac9f189cc8031a6a5	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	23193a911a8fa4d2bda1908336f145b8569348b0a9c49e4a735bfb782d66790c	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	27fc38a478cfd4bd15acf1e6397b60b8428abaa482705e4abab85e69e11f804c	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	2ae4575131a8e4aec7dd62b1dd7467f81f6a259ebe889f36c171dd0aee1fa4bb	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	33dda481d3815292ce40487d7f3d71bf6469399bebd41aa7458e56a923af0fda	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	349c22b795c6c831cf678195437bbfb5448dc2bb8e6dd09e15c2570b177c47db	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	34d4dde5696b7c32d1bc1dbeb438eac55c6a3d1fbb937dad9f536aee3706b706	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	3746803baf17872b39146489f6b444d30ded5b0711e0256afe2a83ba91b3dce7	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	3967d3500a21ea145e98a42eb20ebae21085c74a2f279fe53a3c2bf5b59fbbdf	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	3cb07f154b719e3475ab50c071f8080931fbb33e82476430b08830ded49d29e6	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	3e1d62ac2f5924388123403d63af0a1000eecb5c48a4550962bcbaca8722015e	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	46712a69a96bb2a09d960921b7165972a160467f591a8bca26d17ad049850a50	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	4c94c633889853694dae153e92b5f014dc667bd7ba6f0fbd47db86fe82aa8afb	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	5002130e98180b007c85cb2fedaeb23142a7fbee367cb734230b932dece716f5	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	534461d50bc2c2f522e9cb02e07fefcb201f577a59f4ceb2cb4e0a2891c3c2f7	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	56cc02b35d31feecaae5870e45e47a77e1b9cb28e63f7ae86bd2d11c495067d9	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	5b95f96cc4ade82f62940d400dc2c9831f6218fd53350b63cf827281f46d86de	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	65d80c8cf54c65ae78a1d5147d08fc08dfc15aae63675126aea7f16511027478	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	677d98cf61037e68889607c6b8dd0dc92b1a14a0fc4d67afcf5a3d5ce258bd9d	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	6d7047ef5b8d52650788d7433baee0739bb3f85b0a1aca7dcd2c4c6bf68a836b	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	72d80e3f9e9eaec7e95901925078b4c2e9371b4a6a32d35f2efc1d11ccaf622b	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	79fb9db3149b3be5752de5a8f6407f08d5cb5ce373a43ceb72e78b430326c707	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	82ddf7c534c1f3ad7f1defe2dfa1d7f9b679de7ba37268719d3027b660dbf444	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	905851f5cc3eecc14610086dbfe8c83a31444460565b3e97f590fbb525212f02	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	93900bc7259a3597b6a88dae2807bf0c55acbbc59bf14c80d43cf78376b78247	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	9c63b119238e0549cc73dc9e4bd1abf13879dd6473ca599a74774ad36896d924	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	aab210bb899513d2221957b6e23bae93064661d90dc1ce9a59fbe58160f2a794	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	b5642403f802a68025bedfd8d130ea5fa427ed467ebb26e20aa9636df288c145	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	bf253473fb61e220fb85cb5fc651638844f5ec39c931c10749ad1a2b4cc2a7d9	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	c95a9ff3cbb76101ee556c86f9e1173fe273080fbd367d770d184c36147a9453	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	c9d35901a1c74f45244ca1e6e31d0373f9d99ae0a77a9ba6078cdce1549fdeeb	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	cc7e9e2daa035e5f028b1eb73ae563e0843d843217e72bfd323cdf9bd76ac606	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	cd7ad85f9916cd21c19f64a27e4464bf415018b1e30594e67c1b9a24662fc4bd	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	cdc6c5f37672f51082e10d176a94013f1fe3a0bcf6be940e5fab07980de26867	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	d3122dc8e82d0174ff0c2ae7a67911527b334a73b04e67119ead3b285b1ea63e	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	e34b14cc8aec1838bf2417b64b920b1a9adf92f29ce69e329890cdbca84146ca	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	e58ea675486968c6e2980d2cb942bc5af6ec5705ade8343d74be01d30a939c7e	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	e73f7ebde1b7a8e3685088fe7b75405ba0cb3f6da90e45ae8f791b5beaefdb17	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	e78e43281edb29528a923990acbbf5aa604a9557a7ad4edf753899697e4ad0e9	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	e99d11bfad47eaa2947b941356347b70fcd63a466288c930132f8e41a22c799a	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	ebc2693aec6525027f0fdbdf69175df24401d79c98f8175d3e536374b8a19a51	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	f1052b0a4863806b07edfc06507a7fd038f8bdd50c654c3bee9a0d04dc52f6e7	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	f41ccbd7133b92dd9b383b41eb6d3326bd9c9e2875322377626d6cf563e0bbd8	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	f47184adc7a9531617874faa75cfce56de1ee362cb45bf66be51cbb62f0c1873	release path: config or text the release reads; changing it needs K2's OK
+packaging/arch/build-release-pkg.sh	0956ecd0ab301ec1b9c0b2bdaf08e2161902ee5b78c65b0414d36098046ad623	release path: config or text the release reads; changing it needs K2's OK
+scripts/arch-upload-pkg.sh	e8bed37856473b327d3c958f905e9f1b74e484b1662dc94d35091334567d6204	release path: config or text the release reads; changing it needs K2's OK
+scripts/ci/build-linux-bins.sh	43968870935a94bf1a1cf3a41c6631d660635698813ec456310ce4b18c58fc93	release path: config or text the release reads; changing it needs K2's OK
+scripts/ci/k2-ci-poll.sh	bab893d5586b6e1976bb5f74533d0dfb78c5d828351e428fc464871add859225	release path: config or text the release reads; changing it needs K2's OK
+scripts/ci/run-checks.sh	c41516de5b03f9fd80a5564acf184d148f356ffa93ca303879d7eb3a48fa97eb	release path: config or text the release reads; changing it needs K2's OK
+scripts/ci/shadow-linux-builds.sh	8e2fbacc3faebf20bd31964545d65e202d7c9423e3126a4cf28ca76e32963ebc	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/approve/main.swift	1df8f8f5c44ae65e3ff8825268698a4d91f7753007a9b1f08ffa89f1a705e75f	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/approve/main.swift	b5ff2857eb5553bb869f06de703aa6851f9daa41f5362f1a7475e135e09c9cd1	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/install.sh	3d45ec8dd3cf319c9cff71f7425390e07a4d6464828562dccb5d9548ed238ed5	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/install.sh	644811b46d2e2f44cca4a5484c54494f04dffb5769669af9f5a5c912a3a7b5a4	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/install.sh	770e93f6093eadc6c2ca8f6357839da351d79f70a0ed5287ffddccdc166ed4ad	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/install.sh	ce7c42dff11be80f4d0047a109920a7f0829d7b237f8e82efbebe9ecd9149b67	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/k2sign.py	1a78ea909ecc991a827d0b802b6947f6ff6c26635ab82aa52b3dd38088373b8b	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/k2sign.py	62ce558ade29acf50ed165ba2b79da6f32970300d45a227f2be5e6cea535aa15	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/k2sign.py	8aff3a7ce1e66c5a7d3552a91e5f8b4a6f0e3a5ab5dff7e09034f77f867f4509	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	18dc17860f3bf919589a2a1cd9b35d216ad1f5847b4e1d88c1d5d883b737122f	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	429f685c7cef9ecd475c1f8ef441ea032dec562b425f280c2359970d60c21a18	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	5c034cc40157fe3dc33627e43a442ab3770c2c4d06fa86cabaabdacc158a3994	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	647dddf8dd1260b24183dc4883ad2d850b0629b2feeedc6090d8c7e676ee78f5	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	7090d0a025150e96cb910b9fce7f48e6025aeefdf9c8e2678a608f6f626bf9c4	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	9a5332724d1d06d666edf62767dea3d6fd3cd621272f9c0b764077ef9ad238c1	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	a019470d796167fbe2fba586108fbdc90ab67b609478f0c80ae6041625093ef5	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	b1879bb442c216d9bec53ce9e4c9e6958ac8918c322da03c3dc5ed73583c490e	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	b55f081cc3c554c7e9264ec551aa339cb4ebcf9521c9719d6d493c649488b385	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	bcb5c095fc5c7d6daa8c593059ba0b3eefab56232b2931d7819c4f5f32d51dae	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	cb5475649393ce884a4864c3408fa2be9ad4d367968da7ba23013298a257a1c1	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	fb85da2d4eadef56f5eda6e101c01641a5713ec39d3b6a50ca9d680bc1404ad9	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/build-binaries.sh	157ea2d782819427fb0dee8a96bf671bcf104bd1176188bd52cd9b5f4fd4435d	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/build-binaries.sh	3689771c268200c0b60d45bdaefb1776ed394afbecb35e5d88a40d010e3d3633	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	092b732a7324bc038b849327c0e5c2f385bd4358f5179ef1e5a676a7ad1262f5	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	0de70bfb0a07dc08c20aaff387ef471d47a159f83e0f278a2491ba68f2c1ddab	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	1ff1863047ea02f7d7f10e5059e45d5f537c1f67fb2e637e069d1352526e4a79	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	4600a166daaec411df089c1bb76ddba06e3f0d78f3d209bd62a55e315fa48ea2	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	50907bc32d5fcda377640d1c364d578db12ae10508961b433a93a188845d0d43	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	53407563a3b0397ca4c084d079e170959d5265e638d8a1d2dbbade597870d50b	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	73dbe47e8d110e3ff6ddada018fd2a8d4d7c9b5113ac2e2fd2d05e69a9147ad0	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	83b7e8aa748791d80172bba0859bf5988994c14f2bc085308e37348e3d9de89c	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	8a8df87ee9fc8c75be55cd3aae6bf009c00bd7e44d91b6282838aaf9b84c3837	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	9f9a4905277d6c95c86caa0bb1229af8ebe08ee5f60a3e6c07acd9e143fe93b1	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	a515668f348153379a8ab3e344443c79b555f161656d896dfc96265159f86f6a	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	afb0a0bb2d74c24f7e1f3c62c57577a66f287e9945794ac2aec61fed51610642	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	bf5e0225aa51627907fd304570c47f513d9d0e740aa510c8c8b71ded74e328dd	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	cf98401b6a9d57d6f656948fbc04d39c34fb38d898b677c5b34b39997053b01d	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	e0b9b0d8c0dfff590dbf606b4429a851b274cd78045dfd9b0e9d9c408e683e2d	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-release.sh	f349a14b7ef1f28a1e3470388d4fe85b1fc1d6c01bfe38e92060447d035e19cb	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-tier.sh	7b7b67b52dd2c1e3a37a457d3683da0d4bfbd9caf3cd769cb531f394d987d8ee	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-tier.sh	b3fd0158d05f9a664bc00f0fe1fd0566f61964f034be2208e006cdc327b51835	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-tier.sh	dbd1f47497706d90467ca5493ad32bc1c0e0d9fac89463ec6e45e1f24e195d55	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/linux-sums-step.sh	63a954a3c71f3264f2325984942d7f5a2c7f8265cf045cadf89deae3489929b3	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/linux-sums-step.sh	fe1f88e4517bcccb20b273b296dd0fe356be21def30a1a2dc2f1574a628c734e	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	0b0d137839fe0673d58a6cad6e37ac4be530d75dd3085f31c731fa208a339bec	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	1f2b965970c3eaeb9f7d4aa6df5888590d9a102ef2888f182da183be73fec687	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	23bd9b182608b74a93ebf1b5538d190952e7f710cdaed7587ab00ecc8e347329	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	4b4a76e794d3a3dc5e3a27cfefa64f20568584bd7475e49ba25b68433610d3d2	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	56ff85e2e01a2c76f3cf64886401aa46fbec501d9445b36eea13f3f28933847b	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	78f8494c04288ea8e6e48f21929cab3a50fa7c45ddf0eb719b0cd11707a8bff4	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	ab5636a0ad8b29004a4fca9aace294b7619de6f387c6de8fd0bc8a218a5c5278	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	b481f1f934a97a29ec19bcd1552ede99aa53fa65aae38270a83a5113c6f6c9c3	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	b4d84faeab136758170e289efeba8d0359e3619c93302006b0efeeaa1f804dc5	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	bba6c0e5a61bd40617a345ed4067ef7ad8259521a1a0e5d938b1f4c9b3e86038	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	bedee03687ce6606018d55397ea1f16aa215b92c4bcacde6f2f728b278976777	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/sign-updater.sh	057e0b8585d8d11f1bb9b2e68594401e993a47fe837801e7c62c8c500afbe939	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/sign-updater.sh	5e4c844e74d912413b4d0a994f9bf2d54f73c466b25634eb275f4e0147f69c38	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/sign-updater.sh	60db8336618b5d60b4b913f842f455493dd75c5d956a194bfd3fd80817efa83a	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/sign-updater.sh	bce0c1cee8517ff76d8107861740526cd2c7d5e277a722613c6ed10c32d182ee	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/wait-progress.sh	d8801a93ad87abe6e51c4f9fd09821069d9bd25adb073c144acba93d18764838	release path: config or text the release reads; changing it needs K2's OK
+scripts/release-lock.sh	08879620d1ee06b34d360cbafed14448f45032170b10f4d9f0d620d860bebbab	release path: config or text the release reads; changing it needs K2's OK
+scripts/release-lock.sh	133c9a1ad0e58f594f85e7d144d42215c906d26a7f565539349a7916cf67b44d	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	00cc173c47d80532c61bf359f1f8b851040214f76470a3e44ba216633cf34b55	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	112683b0379388905ca8065ec93dff34355833ffc29728ebc4f6f0716b5f9018	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	33b616653741c921211fd77523f9136279b256351c9ea33f0046091ab1c56e41	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	518eed7f10842766cd83554e93c0ef8b8cf8ed7e775e6423c10efc2e2df5cf05	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	527d9186ce41b0d1b5b944aca0e4ea38a83a6f359f7530ed7e3b7082804b9acc	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	7d748ade5acd83c3608ea23371e1739d8b0c2c993ac09855a05a5e4922685e92	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	7f95013ecb13ccaa47120bfdf2ee04b3d1606b93140d1679072a49f0d5996d98	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	8df33e0b7cd8d50ae0c1325d0675aa93f12cd7ec584a851e112485d4e43ecbcf	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	8e898197cc2071e691761c8a2ccfd8535d8c441a0cf475d7183819f159bc49ff	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	af3b197dc3429b0e6f92505dd3ec23e4cf3c7d840c583fe63ad0619966e295a1	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	c36639034b733f8a7b3b1725908b41fd43a200c1ddca9ac7aeeafb29fae3897a	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	ce7aea27262c61e016825e85fa49c12a4e16e325691b215a7421f5f6071f30b8	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	e6d0fb76b2ca2e854bddaa2077514772ac25dff52f0b49cd75a3f72cab2f14c4	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	e8a3262e3736c1959c94b73a8a69b3cd456c53068278aad057302bc14c3bf333	release path: config or text the release reads; changing it needs K2's OK
+scripts/release.sh	feb21526c425633c30175ed4100e7b1f55e16436872a6e0b39eb486f8c95d1b4	release path: config or text the release reads; changing it needs K2's OK
+scripts/sign-root-helper.sh	14c78553c309e9c926a18efa2b467d42bfcc63c66eb8e8b90ec441a41a7e7ec6	release path: config or text the release reads; changing it needs K2's OK
+scripts/updater-key-ceremony.sh	0f27a2ea489e240e9db4e0d3853959a6e3e010f076eab52ab5aa73dfd3cc4da5	release path: config or text the release reads; changing it needs K2's OK
+scripts/updater-key-ceremony.sh	3aa1adcb36ef1eaac4959d28024fcd0bedbea7a729744e59567763c7106ecf35	release path: config or text the release reads; changing it needs K2's OK
+scripts/updater-key-ceremony.sh	40e3d76890acf909c485271f936e6f2a9a818078092d3b460ee332eed5958c32	release path: config or text the release reads; changing it needs K2's OK
+scripts/updater-key-ceremony.sh	cb8257cfb096368138805f98354a63a8861a5b7d049a4929499e4483623d2bf6	release path: config or text the release reads; changing it needs K2's OK
+scripts/updater-key-ceremony.sh	db2f7fdc95b9b542f8d0c4d12e7bc1ecad25f528c3e7db72d54669a3a633c788	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/arch-release-asset.sh	6d9a6d60ad69acb423b4f46ec6c6653c94a3b3547f99f226e4a5b68bb0e74dab	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/arch-release-asset.sh	7d7db22d27cdd3da0cc41d8b682cd582b4e38ca86f6cb664ce228cd814498569	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/arch-release-asset.sh	ddccc7894f3f1d4d77451aa18f41a4a17233be27f0ceeda6b3176886510a9722	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	26ec664b5df28d2ed4addf612af0e65074167d96738bf1fbdf2fd06db14a9a53	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	4215853d76eb20fb78a97215ac994355bff549fde8e76a8788979818b492614f	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	45ba205e6cfa957112240612713b40c1c0e4eb281d74d436ee1c325138f244e8	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	52d6c9dfc09a8d91f80aa53cc2bbf7075ab0a0a86b80c5dcb3740f8a65eda119	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	96590d841c770e45e03c868eb8d772144d0409ce5d4b1b9d4ff2d3dd10e87bd9	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	c5d7f5af976882d6a7de4b920a2cd254576c01cb6048be0129a30aaa4cb275fc	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	c81a612c3faa15f62b64a000a6139c7cbbdf641c06a9c7e1d83fbcbb805ff6ff	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	e4bca990305e6179733e2b4bf121f429438f6278d27cd942b3c5b9f96112f575	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	f376fccc9b74404a9d6d8c383d5459139075bbde88212f70457e3e86dae2b740	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	fa5bf1fd16bb215ec3f7591b7f050c6b27d0a7f18073c695dbeb232f122684ec	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	0025ef01beac56d3dae0319ff0fd1a2800e6981afb9c0ff352afa843aaabb41e	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	0560306d52f10c0a5d994513a7804d9eb15fe2eca6c21e103e9fe0fcb94cabb2	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	0b32bde39cedcb801d84f4594c0bf0b66a7fe5eac805537c8e9ccc81e859bd21	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	0f7acf4cde94e2608fcea5bac4c11f59b66442c93f7e3f4b461a578d3976cd07	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	16f0bde9f655e4bd4acaff4c122f18e696ddb9fda2576749d205fd8cb9346b29	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	1e601458a5d531a1e6d022633fa09da79208560bf2c7edaef27865e428275b51	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	22bc0f923536cab1228f6e9017eee32a9376f16a1edb02ac0c54fff3f1764bb9	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	365857666d97bc213b6760cb2c63f9c3fbcbf86999d3df57f14cb2bdd764ebbf	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	3786dc511b00d4759107f3feec9582694a6239b68e22b05dbef997bfce4c6b52	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	39d77d2155e51770ab589e97dccde5aaa12985a27509a1cc47c2f49434d4158b	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	3a635f186cf3078d7c2e30c8e834399d4e197cf724955a1b2869066876feead4	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	3d98ee4c71b896a6a4f986e6858dcc7ac29e07bc2d4e616085649842daa2e2c0	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	41155ec8ffc5243605f26f14bd60e90fc8d8c8ca694a710e8ae991bdc5c158e4	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	4851c62e68cea3a86a6cff2eb97824261a3ed3cde767acec63a46c37c84e7cdd	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	4efd39ebe3c02857301f3990105c1995d6b466584507f8e7cbfe93e2ab4e1474	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	5a5cac680f77908415cffe1cad4a20e407088559a0ec5ac0119cab27b5872c3c	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	5aa0de8b2aa79b546401b8e6c3e923fd37ec50abff2e88986cf1a492c2886971	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	5d29a6bfd1f38f1fa84911f3950ba08e8922f520a17cbcc7bd123978b6cb5b2d	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	5e3a1ed3860e5f1094dd743ca096452ccea823e7a6f2246962a59c5fec17cb77	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	618115c586c541c417d104a6f47bcf6198d4766ee6aa5e6a3335feff45a45794	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	628f3709da12384be35d7f7579421a8994567ed04cfd0cd52c3d6fcc26b2e017	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	6889d6b14c2714dbd9eff6fb59388a3eeb16222b221093e981ae0e000000c17d	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	6c9a866e368dd69f4b76d8d807bec48776a3a09b45544f6eb72dff6766891ad7	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	79dafebb2f0775cfc661ee2e67ab2997e1276eb783ab1cb5e0a040b7ffb0fa97	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	7abd807513e5bc9a4e5924c09759b23a6f937b83c1690a41012dddec86e3caef	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	859087125a01a38d1a96bfd73e160daec3e29721a4596d10f223d8ed434eb1e8	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	885d592d69be995fa13289b95b338cf57b9b8aaa1369fb7a0b64886e0fdaae66	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	966d1096122073445c74e8aec53d03a66839078f42cfe5463856465faa5057a1	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	997c3f0475f00de6ee7330a58491a8a55d1ef5b5dc98805898ed5164ab4aa4ff	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	a6d1f6eb0c0ae3888849b47d3eb06c9d687b81a0d401d42562202abbc4139fa7	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	a99d389f81c327655f175a8acf83afacf166f859047247762098e995678685b9	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	adf1340dd64e50b872c7009adb025d89a789be571a757b56f559033702c5811a	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	b684c0ffcbfbf3eea69a168ef53c9b16fd0e0a83a951364dc0f9882c2753e5ce	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	bd5551990650f9dce613dcc93575f8604a6ad93769842ba3f9a1c97ccb4fb801	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	c3a53e052eb9715c6563b518a25542b283ee9d3842019e1c2d05e1d1d7c2d914	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	c66b02705ceed10b09159cc3b789aa94e01ce67cb2210cf4a4f90aa1d09f3877	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	c93f0601d9c30ac1ef0012fd2743d61f7141909cbfc114df7ead2ddf26e91871	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	d26ef877e934293624d001d80fda0d4defa754b80cbf27b54901237c320e8f2e	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	d5540088f082e78d42d7a88dd3d73088aece3a5da5b36e06ad556faa843ad252	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	e1526f7e40a780174238a836730dba7b5d6be83d1344daa5b9efebb5557c0254	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	ecce3a8ff19ac7c844fb2d0a5cb2e115be45f2f34ef2dae8cefaf51b0597cdd7	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	eee47ee0384fdb36c2952b806df09a6245744443f71ca67999c17f561791a265	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	f44b98c8e245c2b640a0c18cd84ee8001ee23d2ce79186a4e398eb929c1b1723	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	f50a17b543038698d128935abf097a4e46ecab697cb8ae6239e57854730bfb69	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	f5e26f08f9c94beec84814a69eace2ca633fe6edbc58474d9c2e8f8e11195577	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/compute-release.sh	fce7394cea495954ecff3b9dec341c546ece28feb13733b74c0bdcb9ac384fea	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/linux-gate.sh	18b011b0802ef2b6917c1a16474bc766c39fdd204aee91a3690173c257c49466	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/linux-gate.sh	65c3a8990dd3979bed318702b1e1a8bcdfa4d9c42698ed5a4255a4cb9a5bbecc	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/linux-gate.sh	9a16bc5fef87c1758637446e007244bc121f508f627ec5d90568babee7c21532	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/linux-gate.sh	c3004d3ea042a6e18330ecb4598cfae21faa59a7412e54a8e7726a14935114d4	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/linux-gate.sh	c60d05501d48aae7538c82b302984a682a92f8e4a59b942145b98e22429091e3	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/linux-gate.sh	e0c0751ab6289e159244ce96d7584a3e6687d1bf1b6517a7ed9c7474e056009c	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	1760099bf2a18fa548c4f7d911aba5e2ab36c9b939e976f2bedfa13d60c765de	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	1cb19f155bc30ce84f3ee210d5e69256aac2a0f0939378a4d69f5f1e00203bba	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	286d64d9e64c04fc5d314f3ef6ff53be531d4700b06305cf9d12e9db140635a1	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	2a1f7a60841b9e903597514d37b3beac5a8ab6bb12517cb3c48405c5529b5d94	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	3ea383643690df14a275691e95e533481b174a4f2d81df6a35e5ff9145962c9c	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	4b5208886fc17b6f4c2ec80644f6e26bf3af69ac5a4cae1e13ac3b8b7284f4da	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	5a5c5fe6f31c529f7e47588d07a5fb9ec8dfbeb222423041cdf48b33f457fa85	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	7656c961eb845012773b70e17e0cff518ca2f1eca88da0dbc4f83e902abac343	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	76661f6c4917134b542effb0a6c4682fc291ec331a83ed16309e932406534a94	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	7ab03c4db3a2aaf6a5bf6e6374f5e25c933d241fbdc0d49e3ae650acaf747453	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	8465859c961adf5827df9d19560374b16a95d7ddbd5c90a802e59cc1820b7182	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	86d836ee4b86d13b59f97ee5a311726efa928d671aa7faa16df4ac670b6e93a2	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	87533aaba18e476fe24513a797b42fc1cb6a4c04fe02cf1e8360d4fd59706245	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	87b3e82f35122fb9849d56584971f22b5c72682a201afc26bfa5bc4ce80ffab7	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	909483e1084c91e26640ac73689fa1104d4736f6bad4522845ed92b16e080a9e	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	a422770494c8519e04fa96bb219176eb584269e1129c18f0ac9b7b2295edd431	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	a44b3bd185b45c2158d6dcd52ed5fc9163949013179851807f85558a66a1c59c	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	ab89faee0ad5f9111106282650a0df9594c21f2e8fc455a46275f00bce390dae	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	c6e698deeabbc987d5dd98497bd045d90f7fc1554e7ff33daa0c69dc5eb5f726	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	cbc39aa174fb802cad358596bbb19ceeb5465800e9054ca7b313087ff3b71d88	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	d4948734131a6e2aa69c491d53a293173a63e5d6a36b8aa4a2dc609dd214826a	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	d650b3a0bdfc9e551b74fd05b508f4d165bcb95fff86abcdc3e688fd6bb84d14	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	e21cf894975ec144af1f2c919422b65f79732632a1ffd08ba52264d56b63a7a0	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-compute-mode.sh	f6c39a4d31f0a2e1b82e8e4aec0b0c8f20cdf17a268ecbd6e2e3bc60ef3dea7f	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	220cc190074e8a8b60fdbd7541481e32c1def92607d7ec96c8fcf78e8f36b096	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	782207f93c0ab25285e79d8ccd3e2562c84da6f7f96a92decb76ffaf28c6dbd2	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	7b5ddd82babf5e3e6e429eee6738946b34db5ed97e638d0e01380cecdf5d4bc1	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	8b59c48747757d7c0ea0b17139cc4b6d1b52afb20639115e4bd23e8d938b314d	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	979b7bfc9dfb34d85026064aa277f22fe61ee3658d373f2293673e148c1d0e42	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	d172b25038e0d15cac0a3f46d8534297e02773db7e00ebb9c1f497794982cae0	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	d9556f92a0a07375e1f84042023966103de8d129a18e2b7e5cbc5ae9eec4cd6f	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	f21fb64450a6aefe29ff1487c06a4d177b3a918a36339aea51b2392f1cd8635c	release path: config or text the release reads; changing it needs K2's OK
+tests/release/k2sign-s1.sh	3659759e927cb824a5ad7a9373f41afcfec7a3b4706e872604850b3e2c5be19e	release path: config or text the release reads; changing it needs K2's OK
+tests/release/k2sign-s1.sh	4377a0f169f1c50a917fb0d927dbbc11248373a66ba78b1129c35437ca94fc94	release path: config or text the release reads; changing it needs K2's OK
+tests/release/k2sign-s1.sh	62ae0e35fc7d63f592c37da8a52bde2472a4829e1cd7189561914b62395b00c0	release path: config or text the release reads; changing it needs K2's OK
+tests/release/run-k2sign-tests.sh	510d29b992b27d4ba5e11025b24cb28c50de59e3d3378d72b4c3a3b42377c859	release path: config or text the release reads; changing it needs K2's OK
+tests/release/run-k2sign-tests.sh	a3b1adffd1236017c3601a55145fef3d325ff9aca004f307fbb00e84cc04ea51	release path: config or text the release reads; changing it needs K2's OK
+tests/release/run-k2sign-tests.sh	f5acd723253bcd5d917888187de2af19b1930337ffd95a7402b5f36db1cb97e4	release path: config or text the release reads; changing it needs K2's OK

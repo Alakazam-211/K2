@@ -3,7 +3,8 @@
 # with made-up lists (never a real name): a name planted in a scratch copy of
 # cli/text fails the gate in the plain and the salted form, a wrong salt
 # catches nothing, no list says it skipped, and a required list that is
-# missing or empty fails.
+# missing or empty fails. In a made-up whole tree, a line row allows one
+# exact line in one file and nothing else, and the skipped folders are skipped.
 # Text files only: no CLI, no daemon, no cargo.
 # Run: bash tests/garden/private-names-gate.sh
 set -euo pipefail
@@ -81,6 +82,7 @@ plant 'Send it to ops::boxlabelzed.k2.dev instead.' 4
 plant 'Ask QuillFeather first.' 2
 plant 'Built on node99-xq, then node99-xq-b.' 3
 plant 'see the boxlabelzed-staging-api host' 4
+plant 'let screen = "x % ls\nquillfeather@host % ";' 2
 
 # Whole words only: a name inside a longer word is not a hit.
 { cat "$T/saved"; printf '%s\n' 'quillfeathers and xnode99-xq and boxlabelzed2'; } > "$page"
@@ -113,6 +115,78 @@ gate --list "$T/public" "$T/text"
 printf 'two words\n' > "$T/bad"
 gate --list "$T/bad" "$T/text"
 [ "$rc" = 1 ] && case "$out" in *"not a name the gate reads as a token"*) true ;; *) false ;; esac || die "a bad name: rc $rc: $out"; ok
+
+# The whole tree (no PATH): a made-up tree of the test's own, read with
+# --root and --allow. A line row allows one exact line in one file only.
+W="$T/tree"
+mkdir -p "$W/scripts" "$W/docs" "$W/src" "$W/vendor/other" "$W/third_party/x" "$W/node_modules/m" \
+    "$W/crates/a/target" "$W/sdk/server/dist" "$W/web/dist" "$W/.k2/agent" "$W/out"
+credit='Board widget (c) 2026 Quillfeather Example, MIT licence.'
+printf 'Notices\n%s\n' "$credit" > "$W/NOTICE.md"
+printf 'plain text\n' > "$W/docs/guide.md"
+printf 'let x = 1;\n' > "$W/src/main.rs"
+for f in vendor/other/a.txt third_party/x/a.txt node_modules/m/a.txt crates/a/target/a.txt web/dist/a.txt \
+    .k2/agent/notes.md out/a.txt AGENTS.md; do
+    printf 'ask quillfeather\n' > "$W/$f"
+done
+printf 'ask\0quillfeather\n' > "$W/src/blob.bin"
+lrow() { python3 "$G" --root "$W" --line-row "$1"; }
+row="$(lrow NOTICE.md:2)"
+[ "$row" = "NOTICE.md	$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$credit")	" ] || die "--line-row: $row"; ok
+printf '# made-up allow file\n%sthe Board widget'"'"'s licence credit, word for word\n' "$row" > "$W/allow"
+tg() { gate --root "$W" --allow "$W/allow" --list "$T/plain"; }
+tg
+[ "$rc" = 0 ] && case "$out" in *"1 allowed lines)"*) true ;; *) false ;; esac || die "the credit by path and line: rc $rc: $out"; ok
+# The skipped folders and the binary file count for nothing; a kept dist does.
+printf 'ask quillfeather\n' > "$W/sdk/server/dist/a.js"
+tg
+rm "$W/sdk/server/dist/a.js"
+[ "$rc" = 1 ] && case "$out" in *"sdk/server/dist/a.js:1:"*) true ;; *) false ;; esac || die "sdk/server/dist read: rc $rc: $out"; ok
+case "$out" in *vendor*|*third_party*|*node_modules*|*target*|*web/dist*|*.k2/agent*|*out/a.txt*|*AGENTS.md*|*blob.bin*) die "a skipped file was read: $out" ;; esac; ok
+# The same credit line in another file is a hit.
+printf '%s\n' "$credit" > "$W/docs/copy.md"
+tg
+rm "$W/docs/copy.md"
+[ "$rc" = 1 ] && case "$out" in *"docs/copy.md:1: a private name (list rows 2)"*) true ;; *) false ;; esac || die "the credit line elsewhere: rc $rc: $out"; ok
+case "$out" in *quillfeather*|*Quillfeather*) die "the gate printed a name: $out" ;; esac; ok
+# The word on another line of the same file is a hit.
+printf 'Notices\n%s\nThanks, Quillfeather.\n' "$credit" > "$W/NOTICE.md"
+tg
+[ "$rc" = 1 ] && case "$out" in *"NOTICE.md:3: a private name"*) true ;; *) false ;; esac \
+    && case "$out" in *"NOTICE.md:2:"*) false ;; *) true ;; esac || die "the word elsewhere in the file: rc $rc: $out"; ok
+# The credit edited by one letter is a hit, and its row is stale.
+printf 'Notices\n%s\n' "${credit/2026/2027}" > "$W/NOTICE.md"
+tg
+[ "$rc" = 1 ] && case "$out" in *"NOTICE.md:2: a private name"*) true ;; *) false ;; esac \
+    && case "$out" in *"stale allow row (allow:2)"*) true ;; *) false ;; esac || die "an edited credit: rc $rc: $out"; ok
+# The credit moved down a line is still allowed (the row names no line number).
+printf 'Notices\n\n%s\n' "$credit" > "$W/NOTICE.md"
+tg
+[ "$rc" = 0 ] || die "the credit on another line number: rc $rc: $out"; ok
+printf 'Notices\n%s\n' "$credit" > "$W/NOTICE.md"
+# A row for a line with no name in it is stale.
+printf '%splain text, no name\n' "$(lrow docs/guide.md:1)" >> "$W/allow"
+tg
+[ "$rc" = 1 ] && case "$out" in *"stale allow row (allow:3)"*) true ;; *) false ;; esac || die "a row for a clean line: rc $rc: $out"; ok
+# A row with no reason, or an absolute path, is refused.
+for bad in "$(lrow NOTICE.md:2)" "/abs/NOTICE.md	$(printf %64s | tr ' ' a)	why"; do
+    printf '%s\n' "$bad" > "$W/badallow"
+    gate --root "$W" --allow "$W/badallow" --list "$T/plain"
+    [ "$rc" = 1 ] && case "$out" in *"not <sha256 of a name><TAB><reason> or <path><TAB><sha256 of a line><TAB><reason>"*) true ;; *) false ;; esac \
+        || die "a bad allow row: rc $rc: $out"; ok
+done
+# The allow file is in the tree: a reason that names a word is a hit.
+printf '%sQuillfeather'"'"'s credit\n' "$row" > "$W/scripts/private-names-allow.txt"
+gate --root "$W" --list "$T/plain"
+[ "$rc" = 1 ] && case "$out" in *"scripts/private-names-allow.txt:1: a private name"*) true ;; *) false ;; esac || die "a reason naming a word: rc $rc: $out"; ok
+rm "$W/scripts/private-names-allow.txt"
+# The salted list reads the tree the same way.
+gate --root "$W" --allow "$W/allow" --list "$T/salted"
+[ "$rc" = 1 ] && case "$out" in *"stale allow row (allow:3)"*) true ;; *) false ;; esac || die "salted whole tree: rc $rc: $out"; ok
+# No list: the whole tree skips with the same line.
+gate --root "$W" --allow "$W/allow"
+[ "$rc" = 0 ] && [ "$out" = "private-names-gate: private name list not present; skipped" ] || die "whole tree, no list: rc $rc: $out"; ok
+echo "bit: the credit allowed by path and exact line only"
 
 # The private-docs gate runs it: no list here, so the skipped line shows.
 rc=0; out="$(cd / && bash "$HERE/scripts/private-docs-gate.sh" 2>&1)" || rc=$?

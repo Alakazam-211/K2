@@ -1088,10 +1088,11 @@ fn daemon_survive_answers_as_the_shell_does() {
             "survive on",
             &["survive", "on"],
             &[],
-            vec![ok(r#"{"terminal":{"ptyd":"on"}}"#)],
+            // 0.46.20: the setting before the change first, then the update.
+            vec![ok(r#"{"terminal":{"ptyd":"off"}}"#), ok(r#"{"terminal":{"ptyd":"on"}}"#)],
             base,
             0,
-            1,
+            2,
         ),
         // native: daemon survive off
         case(
@@ -1116,28 +1117,28 @@ fn daemon_survive_answers_as_the_shell_does() {
             "survive on: an error",
             &["survive", "on"],
             &[],
-            vec![Reply::Answer(403, r#"{"error":"owner_only"}"#.into())],
+            vec![ok(r#"{"terminal":{"ptyd":"off"}}"#), Reply::Answer(403, r#"{"error":"owner_only"}"#.into())],
             base,
             3,
-            1,
+            2,
         ),
         case(
             "survive on: a list",
             &["survive", "on"],
             &[],
-            vec![ok("[1, 2]")],
+            vec![ok(r#"{"terminal":{"ptyd":"off"}}"#), ok("[1, 2]")],
             base,
             3,
-            1,
+            2,
         ),
         case(
             "survive on: not JSON",
             &["survive", "on"],
             &[],
-            vec![ok("nope")],
+            vec![ok(r#"{"terminal":{"ptyd":"off"}}"#), ok("nope")],
             base,
             1,
-            1,
+            2,
         ),
         // native: daemon survive status
         case(

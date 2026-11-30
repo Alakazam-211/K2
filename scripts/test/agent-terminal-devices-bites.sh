@@ -193,7 +193,7 @@ bite "core N2: the gate lets a terminal start with an unsettled number free" "$C
             \"a fenced session's scope" \
     "the_spawn_gate_refuses_while_a_scope_with_no_known_number_is_unsettled" k2-core
 bite "core N2: an unsettled number not kept out of use" "$C" \
-    "                lock(&BURNED).insert(k, fd);" "                drop(fd);" \
+    "        lock(&BURNED).insert(k.clone(), fd);" "        drop(fd);" \
     "an_unsettled_scopes_number_is_kept_out_of_use_until_its_scope_is_empty" k2-core
 bite "core N2: a burned number never comes back" "$C" \
     "    if lock(&BURNED).remove(key).is_some() {" "    if lock(&BURNED).get(key).is_some() {" \
@@ -224,6 +224,19 @@ bite "core NEW-2: a lost ptyd misses the holds a sweep has out" "$C" \
 bite "core NEW-2: a sweep keeps no note of the holds it has out" "$C" \
     "        *lock(&SWEEPING) = g.iter().map(|h| h.key.clone()).collect();" "" \
     "a_ptyd_lost_during_a_sweep_unsettles_the_scopes_the_sweep_has_out" k2-core
+bite "core NEW-3: the spawn gate doesn't try again to keep a number out of use" "$C" \
+    "            if kept || matches!(try_burn(&k), Ok(Some(_))) {" "            if kept {" \
+    "the_spawn_gate_keeps_a_number_out_of_use_once_it_is_free" k2-core
+bite "core NEW-3: the sweeper doesn't try again to keep a number out of use" "$C" \
+    "            match try_burn(&k) {
+                Ok(Some(n)) =>" "            match Ok::<Option<u32>, String>(None) {
+                Ok(Some(n)) =>" \
+    "the_sweeper_keeps_a_number_out_of_use_once_it_is_free" k2-core
+bite "core NEW-3: a number taken after its scope settled stays kept" "$C" \
+    "    if unsettled.contains(k) {
+        lock(&BURNED).insert(k.clone(), fd);" "    if true || unsettled.contains(k) {
+        lock(&BURNED).insert(k.clone(), fd);" \
+    "a_number_taken_as_its_scope_settles_goes_back" k2-core
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

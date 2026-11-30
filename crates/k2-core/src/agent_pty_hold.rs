@@ -177,7 +177,10 @@ fn kick() {
 
 /// One sweep of the global list; how long until the next one is due.
 fn sweep_now() -> Duration {
-    let Some(empty) = *lock(&EMPTY) else { return Duration::from_secs(5) };
+    let Some(empty) = *lock(&EMPTY) else {
+        retry_burns();
+        return Duration::from_secs(5);
+    };
     // The asks run outside the list's lock (each is a root helper call);
     // their keys stay visible in SWEEPING meanwhile.
     let mut mine = {
@@ -209,7 +212,36 @@ fn sweep_now() -> Duration {
         let now = Instant::now();
         g.iter().filter(|h| !h.gave_up).map(|h| h.next_at.saturating_duration_since(now)).min().unwrap_or(Duration::from_secs(60))
     };
-    next.max(Duration::from_millis(50))
+    // NEW-3: an unsettled scope whose number couldn't be kept out of use
+    // (not free yet) is tried again, soon.
+    let retry = retry_burns();
+    (if retry { next.min(BURN_RETRY) } else { next }).max(Duration::from_millis(50))
+}
+
+/// How soon the sweeper tries again to keep an unsettled scope's number
+/// out of use.
+const BURN_RETRY: Duration = Duration::from_secs(5);
+
+/// Every unsettled scope with a known number not yet kept out of use: try
+/// to take it now. `true` while one is still left.
+fn retry_burns() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let keys = lock(&UNSETTLED).clone();
+        let mut left = false;
+        for k in keys {
+            match try_burn(&k) {
+                Ok(Some(n)) => crate::log_debug!("[agents] scope {}:{} isn't confirmed empty: /dev/pts/{n} is now kept out of use until it is", k.ws, k.id),
+                Ok(None) => {}
+                Err(_) => left = true,
+            }
+        }
+        left
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// Before a k2-ptyd shutdown, which closes every terminal it holds: every
@@ -451,15 +483,49 @@ fn mark_unsettled(k: HoldKey) {
         g.push(k.clone());
     }
     #[cfg(target_os = "linux")]
-    match recorded_pty(&k) {
-        Some(n) => match burn(n) {
-            Ok(fd) => {
-                crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty: /dev/pts/{n} is kept out of use until it is", k.ws, k.id);
-                lock(&BURNED).insert(k, fd);
-            }
-            Err(e) => crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty, and its number can't be kept out of use: {e}", k.ws, k.id),
-        },
-        None => crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty, and its terminal's number isn't known", k.ws, k.id),
+    match try_burn(&k) {
+        Ok(Some(n)) => crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty: /dev/pts/{n} is kept out of use until it is", k.ws, k.id),
+        Ok(None) => crate::log_debug!("[agents] WARN scope {}:{} isn't confirmed empty, and its terminal's number isn't known", k.ws, k.id),
+        Err(e) => crate::log_debug!(
+            "[agents] WARN scope {}:{} isn't confirmed empty, and its number can't be kept out of use yet ({e}): tried again shortly and before each new terminal",
+            k.ws,
+            k.id
+        ),
+    }
+}
+
+/// Keep unsettled `k`'s recorded number out of use, unless it already is.
+/// `Ok(Some(n))`: taken now; `Ok(None)`: already kept, no number known, or
+/// `k` is settled; `Err`: the number can't be taken (yet: another
+/// terminal, or a process still holding the scope's own, has it).
+#[cfg(target_os = "linux")]
+fn try_burn(k: &HoldKey) -> Result<Option<u32>, String> {
+    if lock(&BURNED).contains_key(k) {
+        return Ok(None);
+    }
+    let Some(n) = recorded_pty(k) else { return Ok(None) };
+    let fd = burn(n)?;
+    // Settled meanwhile (`forget`): the number goes back (the fd closes).
+    let unsettled = lock(&UNSETTLED);
+    if unsettled.contains(k) {
+        lock(&BURNED).insert(k.clone(), fd);
+        return Ok(Some(n));
+    }
+    Ok(None)
+}
+
+/// Unsettled scopes whose number isn't kept out of use: while there is one,
+/// the spawn gate refuses new terminals.
+pub fn unsettled_unburned() -> usize {
+    let keys = lock(&UNSETTLED).clone();
+    #[cfg(target_os = "linux")]
+    {
+        let b = lock(&BURNED);
+        keys.iter().filter(|k| !b.contains_key(*k)).count()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        keys.len()
     }
 }
 
@@ -502,9 +568,14 @@ fn settle_with(empty: EmptyFn) -> Result<(), String> {
             forget(&k);
             continue;
         }
+        // NEW-3: a number not kept out of use yet (it wasn't free when the
+        // scope was unsettled) is tried again before each new terminal.
         #[cfg(target_os = "linux")]
-        if lock(&BURNED).contains_key(&k) {
-            continue;
+        {
+            let kept = lock(&BURNED).contains_key(&k);
+            if kept || matches!(try_burn(&k), Ok(Some(_))) {
+                continue;
+            }
         }
         return Err(format!(
             "a fenced session's scope ({}:{}) isn't confirmed empty and its terminal's number may be free: no new terminal starts until it is ({} agent isolation layout status)",
@@ -982,6 +1053,80 @@ mod tests {
         assert_eq!((burned(), unsettled()), (0, 0), "confirmed empty: the number is back");
         let again = burn(n).expect("the number is free again");
         drop(again);
+    }
+
+    /// NEW-3 setup: an unsettled scope whose recorded number another
+    /// terminal still has (a leftover process keeping the scope's own open,
+    /// or a number not freed yet): it can't be kept out of use, so the gate
+    /// refuses. Returns that terminal and the number. No sweeper thread.
+    #[cfg(target_os = "linux")]
+    fn unsettled_with_its_number_taken(sid: &str) -> (std::os::fd::OwnedFd, u32) {
+        let (other, n) = pty_master();
+        record(&key());
+        note_own_pty(&key(), n);
+        ANSWER.store(2, Ordering::SeqCst);
+        *lock(&EMPTY) = Some(test_empty);
+        ptyd_spawned(sid, key());
+        ptyd_lost(sid);
+        assert_eq!((unsettled(), burned(), unsettled_unburned()), (1, 0, 1), "its number is still another terminal's");
+        let e = settle_before_spawn().expect_err("refused while the number can't be kept out of use");
+        assert!(e.contains("no new terminal starts until it is"), "{e}");
+        (other, n)
+    }
+
+    /// NEW-3: once the number is free, the spawn gate takes it (kept out of
+    /// use) and terminals start again, the scope still unsettled.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_spawn_gate_keeps_a_number_out_of_use_once_it_is_free() {
+        let _home = crate::test_env::TempHome::new();
+        let (other, n) = unsettled_with_its_number_taken("sid-g");
+        drop(other);
+        assert!(until(Duration::from_secs(5), || settle_before_spawn().is_ok()), "the gate took the freed number");
+        assert_eq!((burned(), unsettled(), unsettled_unburned()), (1, 1, 0));
+        let next: Vec<_> = (0..3).map(|_| pty_master()).collect();
+        assert!(next.iter().all(|(_, got)| *got != n), "a new terminal got the unsettled number {n}");
+        drop(next);
+        ANSWER.store(1, Ordering::SeqCst);
+        assert_eq!(settle_before_spawn(), Ok(()));
+        assert_eq!((burned(), unsettled()), (0, 0), "confirmed empty: the number is back");
+    }
+
+    /// NEW-3: the sweeper takes the number too, once it is free, with no
+    /// spawn asking.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_sweeper_keeps_a_number_out_of_use_once_it_is_free() {
+        let _home = crate::test_env::TempHome::new();
+        let (other, n) = unsettled_with_its_number_taken("sid-s");
+        assert!(sweep_now() <= BURN_RETRY, "asked again soon while the number isn't kept");
+        assert_eq!(burned(), 0);
+        drop(other);
+        assert!(
+            until(Duration::from_secs(5), || {
+                sweep_now();
+                burned() == 1
+            }),
+            "the sweeper took the freed number"
+        );
+        assert_eq!(unsettled_unburned(), 0);
+        assert!(burn(n).is_err(), "kept out of use");
+    }
+
+    /// NEW-3: a number taken for a scope that settled meanwhile (confirmed
+    /// empty between the read of its number and the take) goes back at
+    /// once, never kept for a scope no longer unsettled.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_number_taken_as_its_scope_settles_goes_back() {
+        let _home = crate::test_env::TempHome::new();
+        let n = pty_master().1;
+        record(&key());
+        note_own_pty(&key(), n);
+        assert_eq!(unsettled(), 0);
+        assert_eq!(try_burn(&key()), Ok(None));
+        assert_eq!(burned(), 0);
+        drop(burn(n).expect("the number went back"));
     }
 
     /// The wiring, by source: every terminal spawn goes through the gate

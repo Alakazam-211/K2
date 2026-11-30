@@ -1,31 +1,18 @@
-//! "This computer runs K5 now": the bridge's reader of K5's takeover
-//! marker (K5 plan, Amendment 3 M1-M9, with the design note's Amendment 4
-//! rulings 3 and 4: the marker is read in the home's real folder, and a
-//! home moved by a newer version is refused).
+//! K5's takeover marker (K5 plan, Amendment 3 M1-M9; Amendment 4 rulings
+//! 3 and 4): the file's format, K5's writer, and a careful reader.
 //!
-//! One question, asked before anything touches the home (the daemon, the
-//! app, and the CLI before it starts a daemon): does another program own
-//! this home now? If so the caller starts nothing: the daemon logs one
-//! line, takes itself out of its supervisor and exits
-//! [`EXIT_K5_OWNS_HOME`]; the app says so and quits.
+//! The marker is K5's `takeover.json` at the top of the moved home's real
+//! folder (`~/.k5/takeover.json`). Its format is fixed (M3-M5): one JSON
+//! object of at most 4096 bytes; `marker` (`"k5-home-takeover"`), `v` (an
+//! integer of 1 or more) and `owner.binary` (the owner daemon's program
+//! path) are read, and `byVersion`. Unknown keys are ignored.
 //!
-//! The marker is K5's `takeover.json` at the top of the home's real folder
-//! (`~/.k5/takeover.json` after the move; the folder `~/.k2` resolves to,
-//! whatever its name, when `~/.k2` is a link). Its format is fixed (M3-M5):
-//! one JSON object of at most 4096 bytes; the decision reads `marker`
-//! (`"k5-home-takeover"`), `v` (an integer of 1 or more) and `owner.binary`
-//! (the owner daemon's program path), and the downgrade guard reads
-//! `byVersion`. Unknown keys are ignored; a later `v` is read the same way.
+//! The file alone decides nothing. Whether K2 treats this computer as moved
+//! to K5 is `k5_bridge::moved` (the K2 side): the home must really have
+//! moved and the marker's owner must be K5's signed daemon. A marker in a
+//! real `~/.k2`, or naming any other program, is ignored.
 //!
-//! The reader fails OPEN: anything missing, unreadable or malformed counts
-//! as no marker, and the caller starts as always (a wrong stop leaves a
-//! server down with nobody at the keyboard; `daemon.lock` still keeps two
-//! daemons off one home). It never writes, moves or removes the marker,
-//! the link or either folder.
-//!
-//! Without a K5 home on the machine (no `~/.k5`, `~/.k2` a real folder or
-//! missing) this reads one name that is not there and answers
-//! [`HomeOwner::Start`] with nothing to log: every boot is as before.
+//! Built for brand k2 (the reader) and brand k5 (the writer) only.
 
 use std::path::{Path, PathBuf};
 
@@ -41,7 +28,7 @@ pub const MAX_BYTES: u64 = 4096;
 /// (the Windows supervisor's restart and already-running). The systemd
 /// units carry `RestartPreventExitStatus=77`, and the Windows supervisor
 /// ends its loop on it.
-pub const EXIT_K5_OWNS_HOME: i32 = 77;
+pub const EXIT_K5_OWNS_HOME: i32 = crate::daemon_lifecycle::EXIT_STOPPED_FOR_GOOD;
 
 /// `brand/k2-bridge-version.txt`, embedded at build time: the one place
 /// the bridge's version lives (K5's Linux packages take their K2 floor from
@@ -90,152 +77,32 @@ pub struct Marker {
     pub by_version: Option<String>,
 }
 
-/// Why a counted marker stops this program.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopReason {
-    /// `owner.binary` is not this program: another install owns the home.
-    AnotherProgram,
-    /// This program owns it, but the marker was written by a newer version
-    /// than this one (a downgrade onto a moved home).
-    NewerVersion,
-}
-
-/// The answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HomeOwner {
-    /// Start as always. `note` is the one line to log when something
-    /// K5-shaped was there but did not count (a link to `.k5` without a
-    /// marker, a malformed file); `None` when there was nothing to say.
-    Start { note: Option<String> },
-    /// K5 owns this home: start nothing.
-    K5 { marker: Marker, reason: StopReason },
-}
-
-impl HomeOwner {
-    /// Whether the caller must stop.
-    pub fn stops(&self) -> bool {
-        matches!(self, HomeOwner::K5 { .. })
-    }
-
-    /// The one log line for this answer, if any.
-    pub fn log_line(&self) -> Option<String> {
-        match self {
-            HomeOwner::Start { note } => note.as_ref().map(|n| format!("[k5-marker] starting: {n}")),
-            HomeOwner::K5 { marker, reason } => Some(format!(
-                "[k5-marker] this computer runs K5 now ({}; owner {}{}, written by {}): starting nothing",
-                match reason {
-                    StopReason::AnotherProgram => "the home is owned by another program",
-                    StopReason::NewerVersion => "the home was moved by a newer version",
-                },
-                marker.owner_binary,
-                marker.owner_id.as_deref().map(|id| format!(" ({id})")).unwrap_or_default(),
-                marker.by_version.as_deref().unwrap_or("an unknown version"),
-            )),
-        }
-    }
-}
-
-/// The brand that WRITES the marker. Its own builds never stop on it: K5
-/// owning its home is K5's business (the 0.47 takeover keeps `owner.binary`
-/// true, M7), so this reader is the bridge's, for every other brand.
-pub const MARKER_WRITER_BRAND: &str = "k5";
-
-/// The check for this process: the home override when set, else the user
-/// home; this program's own path; `own_version` is the caller's version
-/// (the daemon's or the app's `CARGO_PKG_VERSION`). A build of
-/// [`MARKER_WRITER_BRAND`] always starts.
-pub fn check_this_process(own_version: &str) -> HomeOwner {
-    if crate::brand::BRAND_ID == MARKER_WRITER_BRAND {
-        return HomeOwner::Start { note: None };
-    }
-    let over = crate::paths::home_override();
-    let user = crate::paths::home_dir();
-    let exe = std::env::current_exe().ok();
-    check(user.as_deref(), over.as_deref(), exe.as_deref(), own_version)
-}
-
-/// The rule (M6, with the marker in the real folder), over explicit inputs.
-/// `own_exe` `None` (this program's path is unknown) compares as "another
-/// program": a marker that counts then stops.
-pub fn check(user_home: Option<&Path>, home_override: Option<&Path>, own_exe: Option<&Path>, own_version: &str) -> HomeOwner {
-    let Some(folder) = marker_folder(user_home, home_override) else {
-        return HomeOwner::Start { note: None };
-    };
-    let (dir, k5_shaped) = folder;
-    let path = dir.join(MARKER_FILE);
-    let marker = match read_marker(&path) {
-        Ok(Some(m)) => m,
-        Ok(None) => {
-            return HomeOwner::Start {
-                note: k5_shaped.then(|| format!("the home is K5's folder {} but has no {MARKER_FILE}", dir.display())),
-            }
-        }
-        Err(why) => return HomeOwner::Start { note: Some(format!("{} is not a K5 marker: {why}", path.display())) },
-    };
-    let same = own_exe.is_some_and(|exe| same_program(exe, Path::new(&marker.owner_binary)));
-    if !same {
-        return HomeOwner::K5 { marker, reason: StopReason::AnotherProgram };
-    }
-    if marker.by_version.as_deref().is_some_and(|v| newer_than(v, own_version)) {
-        return HomeOwner::K5 { marker, reason: StopReason::NewerVersion };
-    }
-    HomeOwner::Start { note: Some(format!("{} names this program as the owner (a restart of the owner)", path.display())) }
-}
-
-/// The folder to read the marker in, and whether it is K5-shaped (a link,
-/// or K5's own name), so a missing marker there is worth a log line:
-/// - the override: its real folder, when it is one;
-/// - `~/.k2` a link: the folder it resolves to (any name: the marker lives
-///   in the real folder, Amendment 4.3); a link to nothing: none;
-/// - `~/.k2` a real folder: itself (K5 never marks it, so normally none);
-/// - no `~/.k2` and `~/.k5` a folder: `~/.k5`'s real folder;
-/// - otherwise none.
-fn marker_folder(user_home: Option<&Path>, home_override: Option<&Path>) -> Option<(PathBuf, bool)> {
-    if let Some(over) = home_override {
-        let real = std::fs::canonicalize(over).ok().filter(|p| p.is_dir())?;
-        let k5 = real.file_name().is_some_and(|n| n == crate::paths::K5_HOME_DIR_NAME);
-        return Some((real, k5));
-    }
-    let home = user_home?;
-    let k2 = crate::paths::k2_home_in(home);
-    match std::fs::symlink_metadata(&k2) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            let real = std::fs::canonicalize(&k2).ok().filter(|p| p.is_dir())?;
-            Some((real, true))
-        }
-        Ok(meta) if meta.is_dir() => Some((k2, false)),
-        Ok(_) => None,
-        Err(_) => {
-            let k5 = crate::paths::k5_home_in(home);
-            let real = std::fs::canonicalize(&k5).ok().filter(|p| p.is_dir())?;
-            Some((real, true))
-        }
-    }
-}
-
-/// The marker at `path` (for the switch's retire modes, which read it in
-/// the real `~/.k5`): `Ok(None)` no file, `Err(why)` a file that is not a
-/// marker.
+/// The marker at `path`: `Ok(None)` no file, `Err(why)` a file that is not
+/// a marker. One open, never following a link and never waiting on a FIFO
+/// (`O_NOFOLLOW | O_NONBLOCK`), then the open file must be a regular file;
+/// at most 4097 bytes are read.
 pub fn read_marker_at(path: &Path) -> Result<Option<Marker>, String> {
-    read_marker(path)
-}
-
-/// `Ok(None)`: no file. `Err(why)`: a file that is not a marker.
-fn read_marker(path: &Path) -> Result<Option<Marker>, String> {
-    let meta = match std::fs::metadata(path) {
-        Ok(m) => m,
+    use std::io::Read;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    let f = match opts.open(path) {
+        Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("unreadable ({e})")),
     };
+    let meta = f.metadata().map_err(|e| format!("unreadable ({e})"))?;
     if !meta.is_file() {
-        return Err("not a file".into());
+        return Err("not a regular file".into());
     }
     if meta.len() > MAX_BYTES {
         return Err(format!("{} bytes, more than {MAX_BYTES}", meta.len()));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("unreadable ({e})"))?;
+    let mut bytes = Vec::with_capacity(MAX_BYTES as usize + 1);
+    f.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("unreadable ({e})"))?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(format!("{} bytes, more than {MAX_BYTES}", bytes.len()));
+        return Err(format!("more than {MAX_BYTES} bytes"));
     }
     parse_marker(path, &bytes)
 }
@@ -263,12 +130,6 @@ fn parse_marker(path: &Path, bytes: &[u8]) -> Result<Option<Marker>, String> {
         owner_id: str_of("id").filter(|s| !s.is_empty()),
         by_version: obj.get("byVersion").and_then(|s| s.as_str()).map(str::to_string),
     }))
-}
-
-/// Both paths with links resolved (as written when one does not resolve).
-fn same_program(a: &Path, b: &Path) -> bool {
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    real(a) == real(b)
 }
 
 /// `a` is a later version than `b`, by their numeric `major.minor.patch`
@@ -347,7 +208,8 @@ pub fn write_marker(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<()>
         f.write_all(body.as_bytes())?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, real_home.join(MARKER_FILE))
+        std::fs::rename(&tmp, real_home.join(MARKER_FILE))?;
+        sync_dir(real_home)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -362,8 +224,18 @@ pub fn write_marker(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<()>
 pub fn remove_marker(real_home: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(real_home.join(MARKER_FILE)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        other => other,
+        Err(e) => Err(e),
+        Ok(()) => sync_dir(real_home),
     }
+}
+
+/// Flush a folder's entries (a rename or unlink in it survives a power cut).
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }
 
 #[cfg(test)]

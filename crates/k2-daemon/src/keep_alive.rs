@@ -34,9 +34,9 @@ pub const ARG: &str = "--keep-alive";
 pub const EXIT_QUIT: i32 = 0;
 pub const EXIT_RESTART: i32 = 75;
 pub const EXIT_ALREADY_RUNNING: i32 = 76;
-/// This computer runs K5 now (`k2_core::takeover_marker`): the loop ends,
+/// Stopped for good (`k5_home::stop_for_good`): the loop ends,
 /// as for a quit.
-pub const EXIT_K5_OWNS_HOME: i32 = k2_core::takeover_marker::EXIT_K5_OWNS_HOME;
+pub const EXIT_K5_OWNS_HOME: i32 = k2_core::daemon_lifecycle::EXIT_STOPPED_FOR_GOOD;
 
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);

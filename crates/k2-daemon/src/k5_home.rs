@@ -1,9 +1,8 @@
-//! The K5 bridge's stop at boot (K5 plan, Amendment 3; the home marker
-//! note, sections 2, 8 and 9): when K5's takeover marker says another
-//! program owns this home, or a newer version moved it, the daemon logs one
-//! line, takes itself out of its supervisor and exits
-//! [`k2_core::takeover_marker::EXIT_K5_OWNS_HOME`] (77), before it writes
-//! anything.
+//! "Stopped for good": the daemon takes itself out of its supervisor and
+//! exits 77 (`daemon_lifecycle::EXIT_STOPPED_FOR_GOOD`), before it writes
+//! anything. Every brand uses it for a database a newer build moved past
+//! (a floor migration); K2 also uses it once its home moved to K5 and the
+//! facts agree (`k5_handover::boot`).
 //!
 //! Leaving the supervisor, because a unit or plist line only reaches
 //! installs that got the new file:
@@ -19,28 +18,16 @@
 //!   inside; its `RestartPreventExitStatus=77` line does it.
 //! - Windows: the supervisor is ours, and 77 ends its loop (`keep_alive`).
 
-use k2_core::takeover_marker;
+use k2_core::daemon_lifecycle::EXIT_STOPPED_FOR_GOOD;
 
 /// The daemon's systemd unit, as every unit file K2 writes names it.
 pub const DAEMON_UNIT: &str = "k2-daemon.service";
-
-/// The check, and the stop when it says so: `Some(77)` to exit with.
-pub fn stop_if_k5_owns_home() -> Option<i32> {
-    let owner = takeover_marker::check_this_process(env!("CARGO_PKG_VERSION"));
-    if let Some(line) = owner.log_line() {
-        eprintln!("[daemon/boot] {line}");
-    }
-    if !owner.stops() {
-        return None;
-    }
-    Some(stop_for_good())
-}
 
 /// Leave the supervisor and answer the exit code for "stopped for good"
 /// (77): also for a database a newer build refused (a floor migration).
 pub fn stop_for_good() -> i32 {
     leave_supervisor();
-    takeover_marker::EXIT_K5_OWNS_HOME
+    EXIT_STOPPED_FOR_GOOD
 }
 
 fn leave_supervisor() {
@@ -51,7 +38,7 @@ fn leave_supervisor() {
             // SAFETY: getuid has no preconditions.
             let uid = unsafe { libc::getuid() };
             let args = k2_core::daemon_lifecycle::launchctl_bootout_args(uid);
-            eprintln!("[daemon/boot] [k5-marker] launchctl {}", args.join(" "));
+            eprintln!("[daemon/boot] stopped for good: launchctl {}", args.join(" "));
             // launchd ends this process as part of the bootout; spawn, so
             // the exit below is ours whichever comes first.
             let _ = std::process::Command::new("/bin/launchctl").args(&args).spawn();
@@ -62,7 +49,7 @@ fn leave_supervisor() {
     {
         let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
         if let Some(unit) = user_unit_from_cgroup(&cgroup).filter(|u| u == DAEMON_UNIT) {
-            eprintln!("[daemon/boot] [k5-marker] systemctl --user stop --no-block {unit}");
+            eprintln!("[daemon/boot] stopped for good: systemctl --user stop --no-block {unit}");
             let _ = std::process::Command::new("systemctl").args(["--user", "stop", "--no-block", &unit]).status();
         }
     }
@@ -106,7 +93,7 @@ mod tests {
     /// again; and each still restarts after a clean exit (updates use it).
     #[test]
     fn every_daemon_unit_prevents_a_restart_after_the_k5_stop() {
-        let want = format!("RestartPreventExitStatus={}", takeover_marker::EXIT_K5_OWNS_HOME);
+        let want = format!("RestartPreventExitStatus={}", EXIT_STOPPED_FOR_GOOD);
         let files: [(&str, &str); 6] = [
             ("packaging/arch/k2-daemon.service", include_str!("../../../packaging/arch/k2-daemon.service")),
             ("scripts/package-daemon-deb.sh", include_str!("../../../scripts/package-daemon-deb.sh")),

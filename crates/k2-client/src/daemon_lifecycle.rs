@@ -43,6 +43,14 @@ pub const DAEMON_LAUNCH_AGENT_LABEL: &str = crate::brand::ids::LAUNCHD_DAEMON;
 /// all agree.
 pub const DAEMON_BINARY_NAME: &str = "k2-daemon";
 
+/// The daemon's exit code for "stopped for good, do not restart": not 0
+/// (launchd and systemd restart a clean exit), not 1-5 (the CLI's), not 75
+/// or 76 (the Windows supervisor's). The systemd units carry
+/// `RestartPreventExitStatus=77`; the Windows supervisor ends its loop on
+/// it. Used by every brand (a database a newer build moved past) and by
+/// K2's switch to K5.
+pub const EXIT_STOPPED_FOR_GOOD: i32 = 77;
+
 /// macOS: the background-only helper app that wraps the daemon so
 /// Activity Monitor shows the K2 icon and "K2 Daemon" instead of a blank
 /// executable. Lives at `K2.app/Contents/Helpers/K2 Daemon.app`.

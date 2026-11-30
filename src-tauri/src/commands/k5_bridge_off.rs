@@ -1,8 +1,7 @@
 //! A build without the handover (every brand but k2): the same command
 //! names, so the app's command list is one list, and none of the
 //! handover's code. Everything answers "not in this build"; the app is
-//! always in its normal mode here (K5's marker still stops it, through
-//! `takeover_marker`).
+//! always in its normal mode here; it carries nothing of the switch to K5.
 
 use serde::Serialize;
 

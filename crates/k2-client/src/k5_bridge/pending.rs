@@ -133,9 +133,13 @@ pub enum FirstCheck {
     /// A switch to K5 is pending: start nothing (exit 77 / the app's
     /// "interrupted" screen).
     Pending(Pending),
-    /// K5 owns the home (the marker): start nothing (exit 77 / "K2 has
-    /// moved to K5").
-    MovedToK5(crate::takeover_marker::HomeOwner),
+    /// The home moved to K5 and the facts agree (`moved`): start nothing,
+    /// step out of the supervisor (exit 77 / "K2 has moved to K5").
+    MovedToK5(crate::takeover_marker::Marker),
+    /// K5's folder, but the facts don't agree: start nothing, change
+    /// nothing (exit 77 without leaving the supervisor / the "interrupted"
+    /// screen).
+    Unconfirmed(String),
 }
 
 impl FirstCheck {
@@ -153,46 +157,36 @@ impl FirstCheck {
                 why.as_deref().map(|w| format!("; {w}")).unwrap_or_default()
             )),
             FirstCheck::Pending(Pending::No) => None,
-            FirstCheck::MovedToK5(owner) => owner.log_line(),
+            FirstCheck::MovedToK5(m) => Some(format!(
+                "[k5-switch] this computer runs K5 now (owner {}, moved by {}): starting nothing",
+                m.owner_binary,
+                m.by_version.as_deref().unwrap_or("an unknown version")
+            )),
+            FirstCheck::Unconfirmed(why) => Some(format!("[k5-switch] this home is K5's folder, but {why}: starting nothing. Open K5.")),
         }
     }
 }
 
-/// The first check over explicit inputs: the pending flag in `real_home`,
-/// then K5's marker in `real_home`, then (as before) the marker under a
-/// home override. The override can add a stop, never remove one.
-pub fn first_check_in(
-    real_home: Option<&Path>,
-    home_override: Option<&Path>,
-    own_exe: Option<&Path>,
-    own_version: &str,
-) -> FirstCheck {
-    if let Some(home) = real_home {
-        let p = pending_in(home);
-        if p.is_pending() {
-            return FirstCheck::Pending(p);
-        }
-        let owner = crate::takeover_marker::check(Some(home), None, own_exe, own_version);
-        if owner.stops() {
-            return FirstCheck::MovedToK5(owner);
-        }
+/// The first check over explicit inputs: the pending flag, then whether
+/// the home moved to K5 (`moved::decide`), both in the user record's home.
+/// No environment variable takes part.
+pub fn first_check_in(real_home: Option<&Path>, code: &dyn super::peer::CodeCheck, uid: u32) -> FirstCheck {
+    let Some(home) = real_home else { return FirstCheck::Go };
+    let p = pending_in(home);
+    if p.is_pending() {
+        return FirstCheck::Pending(p);
     }
-    if home_override.is_some() {
-        let owner = crate::takeover_marker::check(real_home, home_override, own_exe, own_version);
-        if owner.stops() {
-            return FirstCheck::MovedToK5(owner);
-        }
+    match super::moved::decide(home, code, uid) {
+        super::moved::Home::Normal { .. } => FirstCheck::Go,
+        super::moved::Home::Moved { marker } => FirstCheck::MovedToK5(marker),
+        super::moved::Home::Unconfirmed { why } => FirstCheck::Unconfirmed(why),
     }
-    FirstCheck::Go
 }
 
-/// [`first_check_in`] for this process: the user record's home, this
-/// program's path, and `K2_HOME` only as an extra place to find a marker.
-pub fn first_check(own_version: &str) -> FirstCheck {
+/// [`first_check_in`] for this process.
+pub fn first_check() -> FirstCheck {
     let home = super::real_home::real_user_home();
-    let over = crate::paths::home_override();
-    let exe = std::env::current_exe().ok();
-    first_check_in(home.as_deref(), over.as_deref(), exe.as_deref(), own_version)
+    first_check_in(home.as_deref(), super::moved::code_check(), super::moved::own_uid())
 }
 
 #[cfg(test)]

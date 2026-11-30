@@ -29,6 +29,8 @@ pub mod secret_buf;
 pub mod version;
 
 #[cfg(k2_bridge_serve)]
+pub mod moved;
+#[cfg(k2_bridge_serve)]
 pub mod pending;
 #[cfg(k2_bridge_serve)]
 pub mod restore;

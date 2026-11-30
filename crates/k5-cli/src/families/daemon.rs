@@ -106,7 +106,7 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     // whose guard refuses it with 77 (the same rule, the user record's
     // home, every variable ignored).
     #[cfg(k2_bridge_serve)]
-    if starts_a_daemon_here(&ask) && k2_client::k5_bridge::pending::first_check(env!("CARGO_PKG_VERSION")).stops() {
+    if starts_a_daemon_here(&ask) && k2_client::k5_bridge::pending::first_check().stops() {
         return None;
     }
     if !python::family_native(python::here()) {

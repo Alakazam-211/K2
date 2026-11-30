@@ -253,99 +253,19 @@ DISK_OWNER_TOKEN=""
 # Daemon home: ~/.k2 post-0.40 (the migration leaves ~/.k2so as a compat
 # symlink, so either resolves to the same files — prefer the new name,
 # fall back for a not-yet-migrated machine).
-# A home K5 moved (~/.k5) is read when ~/.k2 has no entry at all, as the
-# daemon's k2_home() does; nothing here makes either folder.
 K2_HOME="${HOME}/.k2"
-if [ ! -e "$K2_HOME" ] && [ ! -L "$K2_HOME" ] && [ -d "${HOME}/.k5" ]; then
-    K2_HOME="${HOME}/.k5"
-elif [ ! -d "$K2_HOME" ]; then
-    K2_HOME="${HOME}/.k2so"
-fi
+[ -d "$K2_HOME" ] || K2_HOME="${HOME}/.k2so"
 
-# "This computer runs K5 now": the shell twin of the bridge's marker reader
-# (k2_client::takeover_marker; K5 plan Amendment 3 M6/M8, marker in the
-# home's real folder, a home moved by a newer version refused). Prints one
-# word, then a reason for "stop":
-#   start            no marker that counts: start as always
-#   stop another     K5's takeover.json names another daemon program
-#   stop newer       it names this one, written by a newer version
-# _k5_home_owner <user home> <daemon program> <version>
-# Reads only: <home>/.k2 (a link: the folder it resolves to; a real
-# folder: itself), else <home>/.k5's real folder, and takeover.json there
-# (at most 4096 bytes, one JSON object: marker "k5-home-takeover", v an
-# integer of 1 or more, owner.binary a non-empty string; byVersion for the
-# version guard). Anything else, and no python3, is "start". Never writes.
-# tests/cli/k5_home_marker.sh runs it over the same table as the Rust reader.
-_k5_home_owner() {
-    local home="$1" self="$2" ver="$3" oldhome="$1/.k2" dir=""
-    if [ -L "$oldhome" ]; then
-        dir="$(cd "$oldhome" 2>/dev/null && pwd -P)" || dir=""
-    elif [ -d "$oldhome" ]; then
-        dir="$oldhome"
-    elif [ ! -e "$oldhome" ] && [ -d "$home/.k5" ]; then
-        dir="$(cd "$home/.k5" 2>/dev/null && pwd -P)" || dir=""
-    fi
-    if [ -z "$dir" ] || [ ! -f "$dir/takeover.json" ] || ! command -v python3 >/dev/null 2>&1; then
-        echo start
-        return 0
-    fi
-    python3 -I -c '
-import json, os, re, sys
-path, me, mine = sys.argv[1], sys.argv[2], sys.argv[3]
-def out(w):
-    print(w)
-    sys.exit(0)
-try:
-    if os.path.getsize(path) > 4096:
-        out("start")
-    raw = open(path, "rb").read()
-except OSError:
-    out("start")
-if len(raw) > 4096 or raw.startswith(b"\xef\xbb\xbf"):
-    out("start")
-try:
-    obj = json.loads(raw.decode("utf-8"))
-except Exception:
-    out("start")
-if not isinstance(obj, dict) or obj.get("marker") != "k5-home-takeover":
-    out("start")
-v = obj.get("v")
-if isinstance(v, bool) or not isinstance(v, int) or v < 1 or v >= 2 ** 64:
-    out("start")
-owner = obj.get("owner")
-binary = owner.get("binary") if isinstance(owner, dict) else None
-if not isinstance(binary, str) or binary == "":
-    out("start")
-real = lambda p: os.path.realpath(p) if p and os.path.exists(p) else p
-if not me or real(me) != real(binary):
-    out("stop another")
-def parse(s):
-    core = re.split(r"[-+]", s.strip().lstrip("v"))[0]
-    parts = core.split(".")
-    if len(parts) > 3 or not all(re.fullmatch(r"[0-9]+", p) for p in parts):
-        return None
-    return [int(p) for p in parts] + [0] * (3 - len(parts))
-by = obj.get("byVersion")
-a, b = (parse(by), parse(mine)) if isinstance(by, str) else (None, None)
-out("stop newer" if a is not None and b is not None and a > b else "start")
-' "$dir/takeover.json" "$self" "$ver" 2>/dev/null || echo start
-}
-
-# The daemon program `k2 daemon start` would start: the launch agent's
-# program on macOS, the k2-daemon on PATH (or /usr/bin's) on Linux.
-_k5_daemon_program() {
-    local plist="$HOME/Library/LaunchAgents/dev.k2.daemon.plist"
-    if [ "$(uname -s)" = Darwin ]; then
-        [ -f "$plist" ] && /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist" 2>/dev/null && return 0
-        echo ""
-        return 0
-    fi
-    command -v k2-daemon 2>/dev/null || echo /usr/bin/k2-daemon
-}
+# >>> k5-bridge: brand k2 only. crates/k5-cli/build.rs puts the one-line
+# stand-in at the end of this section in its place for every other brand,
+# so their builds carry none of it.
+#
+# The switch to K5 (K2 0.46.20): the shell twin of k2_client::k5_bridge's
+# first check, for the verbs that start a daemon here.
 
 # The user's home from the system's user record, never from $HOME or any
-# other variable (the switch to K5, PRD 11.2): dscl on macOS, getent
-# elsewhere. Empty when there is no record.
+# other variable (PRD 11.2): dscl on macOS, getent elsewhere. Empty when
+# there is no record.
 _k5_real_home() {
     local h=""
     if [ "$(uname -s)" = Darwin ]; then
@@ -358,8 +278,7 @@ _k5_real_home() {
 
 # A switch to K5 is pending when anything is at takeover-pending.json in
 # the real home's ~/.k2 or ~/.k5 (fail closed: a link, a folder, a file
-# that doesn't parse all count). The shell twin of
-# k2_client::k5_bridge::pending.
+# that doesn't parse all count).
 _k5_pending_in() {
     local h="$1" f
     for f in "$h/.k2/takeover-pending.json" "$h/.k5/takeover-pending.json"; do
@@ -370,28 +289,43 @@ _k5_pending_in() {
     return 1
 }
 
+# The home is K5's folder: ~/.k2 is a link into the real ~/.k5, or there is
+# no ~/.k2 beside a ~/.k5 folder. A marker file alone never decides it (a
+# marker in a real ~/.k2 is ignored), and nothing here makes, links or
+# reads into either folder. Whether K5 confirmed the move (its signed
+# daemon named in its marker) only changes what the daemon and the app do
+# next; here both cases start nothing.
+_k5_home_is_k5s() {
+    local h="$1" a b
+    if [ -L "$h/.k2" ]; then
+        [ -d "$h/.k5" ] && [ ! -L "$h/.k5" ] || return 1
+        a="$(cd "$h/.k2" 2>/dev/null && pwd -P)" || return 1
+        b="$(cd "$h/.k5" 2>/dev/null && pwd -P)" || return 1
+        [ "$a" = "$b" ]
+        return
+    fi
+    [ ! -e "$h/.k2" ] && [ -d "$h/.k5" ] && [ ! -L "$h/.k5" ]
+}
+
 # Before `k2 daemon start|restart|install` on this computer: while a
-# switch to K5 is pending, or once K5 owns this home, start nothing (exit
-# 77, the daemon's own code for it). The home is the user record's; a
-# different $HOME can add a stop, never remove one.
+# switch to K5 is pending, or when the home is K5's folder, start nothing
+# (exit 77, the daemon's own code for it). The user record's home only.
 _k5_home_guard() {
-    local verdict real
+    local real
     real="$(_k5_real_home)"
-    if [ -n "$real" ] && _k5_pending_in "$real"; then
+    [ -n "$real" ] || return 0
+    if _k5_pending_in "$real"; then
         echo "A switch to K5 is under way on this computer, so K2 starts no server. Open K5 to finish or undo it." >&2
         exit 77
     fi
-    for h in ${real:+"$real"} "$HOME"; do
-        verdict="$(_k5_home_owner "$h" "$(_k5_daemon_program)" "$K2_CLI_VERSION")"
-        case "$verdict" in
-            stop*)
-                echo "This computer runs K5 now: its home is K5's, so K2 starts no server here. Use k5 instead." >&2
-                exit 77
-                ;;
-        esac
-    done
+    if _k5_home_is_k5s "$real"; then
+        echo "This computer's home is K5's now, so K2 starts no server here. Open K5." >&2
+        exit 77
+    fi
     return 0
 }
+# k5-bridge stand-in: _k5_home_guard() { return 0; }
+# <<< k5-bridge
 
 # Air-gap: same polarity as k2_core::airgap (env wins; garbage → on;
 # unset → persisted `airgap` in ~/.k2/settings.json; default off).

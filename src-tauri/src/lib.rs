@@ -913,28 +913,6 @@ fn zen_spike_build() -> bool {
     option_env!("VITE_K2_ZEN_SPIKE") == Some("s0")
 }
 
-/// The K5 bridge's word to a person who opened K2 on a computer K5 owns
-/// (DRAFT wording, for the Steward). macOS: one alert with Open K5 and
-/// Quit, before any window or daemon; Open K5 opens the owner's bundle id
-/// from the marker (passed to `open -b` as an argument, never into the
-/// script). Elsewhere the boot line on stderr is all.
-fn k5_owns_home_notice(marker: &k2_client::takeover_marker::Marker) {
-    #[cfg(target_os = "macos")]
-    {
-        let script = r#"display alert "This computer runs K5 now" message "K5 has taken K2's place on this computer, with your work and settings. Open K5 to carry on." buttons {"Quit", "Open K5"} default button "Open K5""#;
-        let chose_open = std::process::Command::new("/usr/bin/osascript")
-            .args(["-e", script])
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("Open K5"));
-        let id = marker.owner_id.as_deref().filter(|_| marker.owner_kind.as_deref() == Some("macos-app"));
-        if let (true, Some(id)) = (chose_open, id) {
-            let _ = std::process::Command::new("/usr/bin/open").args(["-b", id]).status();
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = marker;
-}
-
 /// The switch to K5: the app binary's headless retire mode, for `main`.
 pub fn k5_bridge_headless(args: &[String]) -> Option<i32> {
     commands::k5_bridge::headless_mode(args)
@@ -964,20 +942,6 @@ pub fn run() {
     // user's data in ~/.k2so and force the migration's Conflict branch —
     // caught by the convergence rig, 2026-06-10). The daemon boot runs
     // the same idempotent call; first process wins.
-    // The K5 bridge: when K5 owns this home now (its takeover marker), the
-    // app starts no daemon and touches nothing: it says so, offers to open
-    // K5, and quits. Without a K5 home this reads one name and goes on.
-    {
-        let owner = k2_client::takeover_marker::check_this_process(env!("CARGO_PKG_VERSION"));
-        if let Some(line) = owner.log_line() {
-            eprintln!("[boot] {line}");
-        }
-        if let k2_client::takeover_marker::HomeOwner::K5 { marker, .. } = &owner {
-            k5_owns_home_notice(marker);
-            std::process::exit(0);
-        }
-    }
-
     match k2_client::migration_home::migrate_home_dir() {
         Ok(o) => eprintln!("[boot] home migration: {o:?}"),
         Err(e) => eprintln!("[boot] home migration failed: {e} — continuing on legacy layout"),

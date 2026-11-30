@@ -8,7 +8,8 @@
 //! - Otherwise the switch was **interrupted**. Open K5 when K5 is
 //!   installed, Download K5 when it isn't (the download's checks, no arm),
 //!   and Restore K2 only when all of these hold:
-//!   1. no K5 marker in `~/.k2` or `~/.k5` (anything at the name counts);
+//!   1. the home hasn't moved to K5 (`moved::decide`: a marker alone,
+//!      forged or stray, doesn't count);
 //!   2. no holder of `daemon.lock` (a non-blocking `flock` test);
 //!   3. `~/.k2` is a real folder, not a link (no home move began, or it was
 //!      undone);
@@ -31,7 +32,9 @@ pub const K5_VAULT_SERVICE: &str = "dev.k5.vault";
 /// The facts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    /// Something is at a marker's name in `~/.k2` or `~/.k5`.
+    /// The home moved to K5 and the facts agree (`moved::decide`): a
+    /// marker alone, in K2's own folder or naming any other program, isn't
+    /// one (Steward L3 M1).
     pub marker: Result<bool, String>,
     /// Something holds `daemon.lock`.
     pub lock_held: Result<bool, String>,
@@ -57,16 +60,6 @@ pub enum Offer {
         /// it is.
         why_not: Vec<String>,
     },
-}
-
-fn anything_at(p: &Path) -> Result<bool, String> {
-    match std::fs::symlink_metadata(p) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        #[cfg(unix)]
-        Err(e) if e.raw_os_error() == Some(libc::ENOTDIR) => Ok(false),
-        Err(e) => Err(format!("can't look at {} ({e})", p.display())),
-    }
 }
 
 /// Whether some process holds `lock` (a `flock` test that takes and drops
@@ -117,9 +110,7 @@ pub fn lock_held(lock: &Path) -> Result<bool, String> {
 /// Gather the facts for a real home.
 pub fn facts(real_home: &Path, keychain: &dyn Keychain) -> Facts {
     let k2 = crate::paths::k2_home_in(real_home);
-    let k5 = crate::paths::k5_home_in(real_home);
-    let marker_file = crate::takeover_marker::MARKER_FILE;
-    let marker = anything_at(&k2.join(marker_file)).and_then(|a| Ok(a || anything_at(&k5.join(marker_file))?));
+    let marker = Ok(matches!(super::moved::decide(real_home, super::moved::code_check(), super::moved::own_uid()), super::moved::Home::Moved { .. }));
     let lock_held = lock_held(&k2.join("daemon.lock"));
     let k2_real_folder = match std::fs::symlink_metadata(&k2) {
         Ok(m) => Ok(m.is_dir() && !m.file_type().is_symlink()),
@@ -138,7 +129,7 @@ pub fn offer(f: &Facts, k5_installed: bool) -> Offer {
     let mut why_not = Vec::new();
     match &f.marker {
         Ok(false) => {}
-        Ok(true) => why_not.push("K5's marker is there".to_string()),
+        Ok(true) => why_not.push("the home moved to K5".to_string()),
         Err(e) => why_not.push(e.clone()),
     }
     match &f.lock_held {

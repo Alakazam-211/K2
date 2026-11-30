@@ -111,14 +111,6 @@ pub fn run() {
         std::process::exit(crate::keep_alive::run());
     }
 
-    // The K5 bridge: before anything touches the home (the stderr log, the
-    // 0.40 home move, the DB, the port claim), does K5 own this home now?
-    // Then log one line, leave the supervisor and exit 77, writing nothing.
-    // Without a K5 home on the machine this reads one name and goes on.
-    if let Some(code) = crate::k5_home::stop_if_k5_owns_home() {
-        std::process::exit(code);
-    }
-
     // Runtime stage H: before any thread or child exists, keep systemd's
     // NOTIFY_SOCKET for a hand-off (and drop it from the environment every
     // child inherits) and record the executable path.

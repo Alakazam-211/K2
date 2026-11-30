@@ -35,6 +35,17 @@ fn a_newer_builds_migrations_are_reported_and_the_database_still_opens() {
     run_migrations(&conn).unwrap();
 }
 
+/// K2 (brand k2): a floor row is reported, never a stop for good (Steward
+/// L3 S3: a row is plantable, and an undone switch could leave one).
+#[cfg(k2_bridge_serve)]
+#[test]
+fn k2_reports_a_floor_migration_and_opens() {
+    let conn = migrated();
+    conn.execute_batch("INSERT INTO _migrations (name) VALUES ('1000_floor_k5_home');").unwrap();
+    assert_eq!(check_known_migrations(&conn).unwrap(), vec!["1000_floor_k5_home".to_string()]);
+}
+
+#[cfg(not(k2_bridge_serve))]
 #[test]
 fn a_floor_migration_this_build_does_not_know_is_refused_before_any_write() {
     let conn = migrated();

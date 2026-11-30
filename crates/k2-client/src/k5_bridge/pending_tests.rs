@@ -2,6 +2,23 @@
 //! every shape, and the environment can't remove the stop.
 
 use super::*;
+use crate::k5_bridge::peer::CodeCheck;
+
+/// No program passes.
+struct NoCode;
+impl CodeCheck for NoCode {
+    fn satisfies(&self, _: &Path, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+/// Every program passes.
+struct AnyCode;
+impl CodeCheck for AnyCode {
+    fn satisfies(&self, _: &Path, _: &str) -> Result<bool, String> {
+        Ok(true)
+    }
+}
 
 fn tmp() -> PathBuf {
     let d = std::env::temp_dir().join(format!("k5-pending-{}", uuid::Uuid::new_v4()));
@@ -19,7 +36,7 @@ fn no_flag_no_stop() {
     assert_eq!(pending_in(&home), Pending::No);
     std::fs::create_dir_all(home.join(".k2")).unwrap();
     assert_eq!(pending_in(&home), Pending::No);
-    assert_eq!(first_check_in(Some(&home), None, None, "0.46.20"), FirstCheck::Go);
+    assert_eq!(first_check_in(Some(&home), &NoCode, 0), FirstCheck::Go);
 }
 
 #[test]
@@ -34,7 +51,7 @@ fn a_good_flag_stops_and_is_read_for_the_screen() {
         }
         other => panic!("{other:?}"),
     }
-    let c = first_check_in(Some(&home), None, None, "0.46.20");
+    let c = first_check_in(Some(&home), &NoCode, 0);
     assert!(c.stops());
     assert!(c.line().unwrap().contains("starting nothing"));
 }
@@ -58,7 +75,7 @@ fn every_odd_flag_still_stops() {
         make(&home.join(".k2").join(PENDING_FILE));
         let p = pending_in(&home);
         assert!(p.is_pending(), "{name}: {p:?}");
-        assert!(first_check_in(Some(&home), None, None, "0.46.20").stops(), "{name}");
+        assert!(first_check_in(Some(&home), &NoCode, 0).stops(), "{name}");
     }
 }
 
@@ -105,40 +122,32 @@ fn the_flag_in_the_moved_home_stops() {
     assert!(pending_in(&home).is_pending(), "~/.k2 a link to ~/.k5");
 }
 
-/// T44's rule: the stop comes from the real home; a home override can add
-/// a stop (a marker there) and never take one away.
+/// The moved-home facts are `moved`'s (its tests); here only that a
+/// confirmed move stops and an ignored marker doesn't.
+#[cfg(unix)]
 #[test]
-fn an_override_never_removes_the_stop() {
+fn a_confirmed_move_stops_and_a_stray_marker_doesnt() {
     let home = tmp();
     std::fs::create_dir_all(home.join(".k2")).unwrap();
-    std::fs::write(home.join(".k2").join(PENDING_FILE), record()).unwrap();
-    let elsewhere = tmp();
-    std::fs::create_dir_all(elsewhere.join(".k2")).unwrap();
-    let c = first_check_in(Some(&home), Some(&elsewhere.join(".k2")), None, "0.46.20");
-    assert!(matches!(c, FirstCheck::Pending(_)), "{c:?}");
-    // And a flag only in the override's home is not this user's switch.
-    let clean = tmp();
-    std::fs::write(elsewhere.join(".k2").join(PENDING_FILE), record()).unwrap();
-    assert_eq!(first_check_in(Some(&clean), Some(&elsewhere.join(".k2")), None, "0.46.20"), FirstCheck::Go);
-}
-
-/// The marker in the real home stops too (L3's reader, the real home only).
-#[test]
-fn the_marker_in_the_real_home_stops() {
-    let home = tmp();
-    std::fs::create_dir_all(home.join(".k5")).unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(home.join(".k5"), home.join(".k2")).unwrap();
-    std::fs::write(
-        home.join(".k5").join("takeover.json"),
-        r#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/Applications/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k5-daemon","kind":"macos-app","id":"dev.k5.app"},"byVersion":"0.47.0"}"#,
-    )
-    .unwrap();
-    let c = first_check_in(Some(&home), None, Some(Path::new("/Applications/K2.app/Contents/MacOS/k2")), "0.46.20");
+    std::fs::write(home.join(".k2").join("takeover.json"), br#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/opt/k5"}}"#).unwrap();
+    assert_eq!(first_check_in(Some(&home), &AnyCode, crate::k5_bridge::moved::own_uid()), FirstCheck::Go, "a marker in K2's own folder");
+    let moved = tmp();
+    let k5 = moved.join(".k5");
+    std::fs::create_dir_all(&k5).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::os::unix::fs::symlink(&k5, moved.join(".k2")).unwrap();
+    std::fs::write(k5.join("takeover.json"), br#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/opt/k5"}}"#).unwrap();
+    let c = first_check_in(Some(&moved), &AnyCode, crate::k5_bridge::moved::own_uid());
     assert!(matches!(c, FirstCheck::MovedToK5(_)), "{c:?}");
+    let c = first_check_in(Some(&moved), &NoCode, crate::k5_bridge::moved::own_uid());
+    assert!(matches!(c, FirstCheck::Unconfirmed(_)), "{c:?}");
+    assert!(c.line().unwrap().contains("starting nothing"));
 }
 
 #[test]
 fn no_user_record_means_no_switch() {
-    assert_eq!(first_check_in(None, None, None, "0.46.20"), FirstCheck::Go);
+    assert_eq!(first_check_in(None, &NoCode, 0), FirstCheck::Go);
 }

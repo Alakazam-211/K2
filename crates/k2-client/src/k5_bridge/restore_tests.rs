@@ -55,15 +55,22 @@ fn t47_no_restore_after_the_home_move_or_with_a_marker() {
         let o = offer(&facts(&home, &kc), true);
         assert!(!restore_offered(&o), "{o:?}");
     }
-    // A marker in ~/.k5 (any content).
+}
+
+/// Steward L3 M1: a marker alone (forged, stray, in K2's own folder or in a
+/// ~/.k5 beside it) never takes the way out away: with ~/.k2 a real folder
+/// and no K5 vault item, Restore stays on offer.
+#[test]
+fn t47_a_stray_marker_never_blocks_restore() {
+    let kc = MemKeychain::new();
     let home = stranded_home();
+    let body = br#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/opt/k5/k5-daemon"}}"#;
     std::fs::create_dir_all(home.join(".k5")).unwrap();
-    std::fs::write(home.join(".k5").join("takeover.json"), b"not even json").unwrap();
-    assert!(!restore_offered(&offer(&facts(&home, &kc), true)));
-    // A marker in ~/.k2.
-    let home = stranded_home();
-    std::fs::write(home.join(".k2").join("takeover.json"), b"{}").unwrap();
-    assert!(!restore_offered(&offer(&facts(&home, &kc), true)));
+    std::fs::write(home.join(".k5").join("takeover.json"), body).unwrap();
+    std::fs::write(home.join(".k2").join("takeover.json"), body).unwrap();
+    let f = facts(&home, &kc);
+    assert_eq!(f.marker, Ok(false));
+    assert!(restore_offered(&offer(&f, true)));
 }
 
 #[cfg(unix)]

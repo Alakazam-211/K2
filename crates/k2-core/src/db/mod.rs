@@ -752,7 +752,16 @@ pub(crate) fn check_known_migrations(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare("SELECT name FROM _migrations ORDER BY id")?;
     let names = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<String>>>()?;
     let unknown: Vec<String> = names.into_iter().filter(|n| !known.contains(n.as_str())).collect();
-    if let Some(floor) = unknown.iter().find(|n| is_floor_migration(n)) {
+    // K2 (the last K2, 0.46.20) never stops for good on a database row: a
+    // row is something any program running as this user can write, and an
+    // undone switch to K5 could leave one behind. Whether K5 owns this
+    // computer is decided from facts at boot (k5_bridge::moved); here the
+    // unknown names are only reported (Steward L3 review, S3).
+    #[cfg(k2_bridge_serve)]
+    let floor: Option<&String> = None;
+    #[cfg(not(k2_bridge_serve))]
+    let floor = unknown.iter().find(|n| is_floor_migration(n));
+    if let Some(floor) = floor {
         return Err(rusqlite::Error::InvalidParameterName(format!(
             "{FLOOR_REFUSED} (it carries migration {floor}, which this build does not know). Start the newer program, or restore a backup from before it"
         )));

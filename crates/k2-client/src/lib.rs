@@ -94,7 +94,9 @@ pub mod win_autostart;
 pub mod win_cli;
 /// A workspace's private folder: `.k5`, `.k2`, or an older workspace's `.k2so`.
 pub mod workspace_dir;
-/// "This computer runs K5 now": the bridge's reader of K5's takeover marker.
+/// K5's takeover marker: its format, K5's writer and a careful reader
+/// (brand k2 and k5 builds only).
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 pub mod takeover_marker;
 /// The handover from K2 to K5 (the last K2, 0.46.20): the K2 side in a
 /// brand-k2 build, the shared wire types in brand k2 and k5, nothing in a

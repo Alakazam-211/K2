@@ -257,6 +257,9 @@ fn script(manifest: &Path, out: &Path) -> String {
         )
     });
     let version = version_of(&bytes, &script);
+    // The switch to K5 is brand k2's alone: every other brand's copy gets
+    // the section's one-line stand-in, so none of it ships there.
+    let bytes = if k2_brand::bridge::SERVE { bytes } else { strip_k5_bridge(&bytes) };
 
     let blake = blake3::hash(&bytes).to_hex().to_string();
 
@@ -278,6 +281,26 @@ fn script(manifest: &Path, out: &Path) -> String {
          {}",
         version_items(&version, "`cli/k2`")
     )
+}
+
+/// `cli/k2` with its `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
+/// `cli/src/prelude.sh`) replaced by the stand-in the section names on its
+/// `# k5-bridge stand-in: ` line. The build stops when the markers or the
+/// stand-in are missing, or appear twice.
+fn strip_k5_bridge(bytes: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(bytes).expect("cli/k2 is UTF-8");
+    let open = "\n# >>> k5-bridge";
+    let close = "\n# <<< k5-bridge\n";
+    let (Some(a), Some(b)) = (text.find(open), text.find(close)) else {
+        panic!("cli/k2 has no k5-bridge section to leave out of this brand");
+    };
+    assert!(text.matches(open).count() == 1 && text.matches(close).count() == 1 && a < b, "cli/k2's k5-bridge section must appear once");
+    let section = &text[a..b];
+    let stand_in = section
+        .lines()
+        .find_map(|l| l.strip_prefix("# k5-bridge stand-in: "))
+        .expect("the k5-bridge section names its stand-in");
+    format!("{}\n{stand_in}\n{}", &text[..a], &text[b + close.len()..]).into_bytes()
 }
 
 /// `embedded.rs` for a build with no shell CLI: no copy and no BLAKE3,

@@ -9,8 +9,11 @@
 //!    `K2_ALLOW_MULTI_DAEMON`, not `K2_HANDOFF_FD`, not `K2_HOME` or `HOME`;
 //! 2. `--retire-k2-vault-keys` runs (it refuses on its own while pending,
 //!    and is meant for after K5's commit, when the marker is there);
-//! 3. K5's marker in the real home (and, as before, under a home override)
-//!    stops it: one log line, out of its supervisor, exit 77.
+//! 3. the home moved to K5 (`k5_bridge::moved`, facts only: ~/.k2 a link
+//!    into a private ~/.k5 whose marker names K5's signed daemon) stops it:
+//!    one log line, out of its supervisor, exit 77. K5's folder without
+//!    those facts stops it too, but leaves the supervisor alone: a file
+//!    alone never stops K2 for good.
 
 use std::ffi::OsString;
 
@@ -59,11 +62,18 @@ pub fn first(raw_args: &[OsString]) {
         }
         Boot::Go => {}
     }
-    if let FirstCheck::MovedToK5(owner) = first_check(env!("CARGO_PKG_VERSION")) {
-        if let Some(line) = owner.log_line() {
-            eprintln!("[daemon/boot] {line}");
-        }
-        std::process::exit(crate::k5_home::stop_for_good());
+    let c = first_check();
+    if let Some(line) = c.line() {
+        eprintln!("[daemon/boot] {line}");
+    }
+    match c {
+        // Moved, and the facts agree: out of the supervisor, for good.
+        FirstCheck::MovedToK5(_) => std::process::exit(crate::k5_home::stop_for_good()),
+        // K5's folder without the facts (or a switch that began since the
+        // check above): start nothing, but leave the supervisor alone, so a
+        // forged file never stops K2 for good.
+        FirstCheck::Unconfirmed(_) | FirstCheck::Pending(_) => std::process::exit(EXIT_STOPPED_FOR_K5),
+        FirstCheck::Go => {}
     }
 }
 

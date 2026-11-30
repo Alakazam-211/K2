@@ -36,9 +36,10 @@ pub enum BootMode {
 /// The first check, for the app (before any daemon is started or asked
 /// for): the user record's home, never the environment.
 pub fn boot_mode() -> BootMode {
-    match first_check(env!("CARGO_PKG_VERSION")) {
+    match first_check() {
         FirstCheck::Go => BootMode::Normal,
-        FirstCheck::Pending(_) => BootMode::Pending,
+        // K5's folder without the facts is the "interrupted" screen too.
+        FirstCheck::Pending(_) | FirstCheck::Unconfirmed(_) => BootMode::Pending,
         FirstCheck::MovedToK5(_) => BootMode::Moved,
     }
 }
@@ -283,20 +284,17 @@ pub async fn k5_bridge_status() -> Result<BridgeStatus, String> {
 
 fn status() -> BridgeStatus {
     let kc = keychain();
-    match first_check(env!("CARGO_PKG_VERSION")) {
+    match first_check() {
         FirstCheck::Go => BridgeStatus { mode: "normal", pending: None, moved: None, cleanup: CleanupView { items_left: false } },
-        FirstCheck::Pending(_) => {
+        FirstCheck::Pending(_) | FirstCheck::Unconfirmed(_) => {
             let offer = match real_user_home() {
                 Some(h) => restore::offer(&restore::facts(&h, &kc), k5_app_path().is_some()),
                 None => Offer::Interrupted { k5_installed: k5_app_path().is_some(), restore: false, why_not: vec!["no home".into()] },
             };
             BridgeStatus { mode: "pending", pending: Some(pending_view(&offer)), moved: None, cleanup: CleanupView { items_left: false } }
         }
-        FirstCheck::MovedToK5(owner) => {
-            let by_version = match owner {
-                k2_client::takeover_marker::HomeOwner::K5 { marker, .. } => marker.by_version,
-                _ => None,
-            };
+        FirstCheck::MovedToK5(marker) => {
+            let by_version = marker.by_version;
             BridgeStatus { mode: "moved", pending: None, moved: Some(MovedView { by_version }), cleanup: CleanupView { items_left: items_left(&kc) } }
         }
     }

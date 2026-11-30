@@ -55,7 +55,7 @@ SOFT_VIEW = {
     "soft": {"count": 2, "of": 3, "level": "crit"}, "serverNow": 1000, "updatedAt": 990, "checkedAt": 990,
     "nextAt": None, "hardSince": 900, "recoveredAt": None, "gap": None, "muted": None, "simulated": None,
     "pinned": False, "keep": "values", "masked": False, "link": None, "fields": {},
-    "items": [{"key": "ohana", "health": "warn", "reason": None, "since": 900,
+    "items": [{"key": "ohlan", "health": "warn", "reason": None, "since": 900,
                "soft": {"count": 2, "of": 3, "level": "crit"}, "fields": {"version": "0.44.4"}},
               {"key": "certs/k2.dev", "list": "certs", "health": "ok", "reason": None, "since": None,
                "soft": {"count": 0, "of": 3, "level": None}, "fields": {"cert_days": 60}}],
@@ -176,9 +176,9 @@ set -e
 [ "$rc" = "2" ] && ok "3: a bad version distance exits 2" || bad "3: exit $rc: $(cat "$WORK/o")"
 
 # 4. history health.
-out="$(k2 sources history ops health --item ohana 2>&1)" || bad "4: exit non-zero: $out"
-check "4: history query" "r['path'] == '/cli/sources/history' and r['query']['field'] == 'health' and r['query']['item'] == 'ohana'"
-grep -qF 'went_crit ohana' <<<"$out" && grep -qF 'warn → crit' <<<"$out" && ok "4: prints the changes" || bad "4: output: $out"
+out="$(k2 sources history ops health --item ohlan 2>&1)" || bad "4: exit non-zero: $out"
+check "4: history query" "r['path'] == '/cli/sources/history' and r['query']['field'] == 'health' and r['query']['item'] == 'ohlan'"
+grep -qF 'went_crit ohlan' <<<"$out" && grep -qF 'warn → crit' <<<"$out" && ok "4: prints the changes" || bad "4: output: $out"
 
 # 5. pending scope own.
 out="$(k2 sources pending 2>&1)" || bad "5: exit non-zero: $out"

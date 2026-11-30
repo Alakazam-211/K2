@@ -361,6 +361,52 @@ fn real_pg_database_changes_run_as_one_query() {
     let left = srv.su(&db, "SELECT to_regclass('public.rd_outer') IS NULL;");
     let stored = work_mem(&db);
     check("a deferred trigger that defers again is refused (a deferrable constraint trigger), nothing applied", format!("{r:?}").contains("deferrable constraint trigger") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
+    // A deferrable exclusion constraint on an expression: its recheck runs
+    // the App's function. MX1, one stage: the check's SET CONSTRAINTS ALL
+    // IMMEDIATE fires it before the settings comparison, which refuses the
+    // setting it stored. MX2, two stages: the recheck defers again and
+    // queues a second one for COMMIT; refused as an exclusion constraint.
+    let mx1 = r#"CREATE FUNCTION public.mx1_go() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET work' || '_mem = ''8MB'''; END $f$;
+CREATE FUNCTION public.mx1_f(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$ BEGIN
+  IF x = 2 THEN
+    IF coalesce(current_setting('k2m.a', true), '') = '' THEN PERFORM set_config('k2m.a', 'arm', false); RETURN 0; END IF;
+    IF current_setting('k2m.a', true) = 'arm' THEN PERFORM set_config('k2m.a', 'done', false); PERFORM public.mx1_go(); END IF;
+    RETURN 2;
+  END IF;
+  RETURN 0; END $f$;
+CREATE TABLE public.mx1 (x int, EXCLUDE USING btree ((public.mx1_f(x)) WITH =) DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO public.mx1 VALUES (1), (2);
+"#;
+    std::fs::write(migs.join("0002_strings.sql"), mx1).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    let left = srv.su(&db, "SELECT to_regclass('public.mx1') IS NULL;");
+    let stored = work_mem(&db);
+    check("a deferrable exclusion recheck that stores a setting fires before the check (IMMEDIATE) and is refused, nothing applied", format!("{r:?}").contains("changed a database or role setting") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
+    let mx2 = r#"CREATE FUNCTION public.mx2_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET work' || '_mem = ''8MB'''; END $f$;
+CREATE FUNCTION public.mx2_go() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN SET CONSTRAINTS ALL DEFERRED; PERFORM set_config('k2m.b', 'arm', false); INSERT INTO public.mx2b VALUES (1), (2); END $f$;
+CREATE FUNCTION public.mx2_fa(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$ BEGIN
+  IF x = 2 THEN
+    IF coalesce(current_setting('k2m.c', true), '') = '' THEN PERFORM set_config('k2m.c', 'arm', false); RETURN 0; END IF;
+    IF current_setting('k2m.c', true) = 'arm' THEN PERFORM set_config('k2m.c', 'done', false); PERFORM public.mx2_go(); END IF;
+    RETURN 2;
+  END IF;
+  RETURN 0; END $f$;
+CREATE FUNCTION public.mx2_fb(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$ BEGIN
+  IF x = 2 THEN
+    IF current_setting('k2m.b', true) = 'arm' THEN PERFORM set_config('k2m.b', 'fire', false); RETURN 0; END IF;
+    IF current_setting('k2m.b', true) = 'fire' THEN PERFORM set_config('k2m.b', 'done', false); PERFORM public.mx2_set(); END IF;
+    RETURN 2;
+  END IF;
+  RETURN 0; END $f$;
+CREATE TABLE public.mx2b (x int, EXCLUDE USING btree ((public.mx2_fb(x)) WITH =) DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE public.mx2a (x int, EXCLUDE USING btree ((public.mx2_fa(x)) WITH =) DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO public.mx2a VALUES (1), (2);
+"#;
+    std::fs::write(migs.join("0002_strings.sql"), mx2).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    let left = srv.su(&db, "SELECT to_regclass('public.mx2a') IS NULL;");
+    let stored = work_mem(&db);
+    check("a deferrable exclusion recheck that defers again is refused (an exclusion constraint), nothing applied", format!("{r:?}").contains("exclusion constraint") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
     std::fs::remove_file(migs.join("0002_strings.sql")).unwrap();
     let setting = srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%standard_conforming%';"));
     check("and the database keeps no such setting", setting == vec!["0"], &setting, &mut fails);

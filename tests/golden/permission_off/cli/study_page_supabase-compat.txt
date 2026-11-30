@@ -121,8 +121,8 @@ NOT IN THIS LAYER (yet)
   auth.users or auth.sessions from SQL (DELETE on auth.sessions signs out;
   nothing else writes).
   A deferrable constraint trigger (CREATE CONSTRAINT TRIGGER …
-  DEFERRABLE): a database with one can't use the brokered lane or run
-  migrations in this release. Deferrable foreign keys and unique
-  constraints are fine.
+  DEFERRABLE) or deferrable exclusion constraint (EXCLUDE … DEFERRABLE):
+  a database with one can't use the brokered lane or run migrations in
+  this release. Deferrable foreign keys and unique constraints are fine.
 --- stderr
 --- requests

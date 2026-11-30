@@ -703,12 +703,123 @@ fn real_pg_guest_doors_smoke() {
         results.push(late("the definer wrapper: an INITIALLY IMMEDIATE trigger deferred by name at run time is refused", "trig_i", "INSERT INTO public.trig_ri (r) VALUES ('none')"));
         let plain = q(&b, "SELECT 1 AS x", serde_json::json!([]));
         results.push((
-            "the definer wrapper: while one exists, the lane says so",
-            want(plain.status != "200 OK" && plain.body.contains("deferrable constraint trigger (trig_d.trig_d_late, trig_i.trig_i_late"), format!("{} {}", plain.status, plain.body)),
+            "the definer wrapper: while one exists, the lane says so, naming nothing of the App's",
+            want(plain.status != "200 OK" && plain.body.contains("deferrable constraint trigger or exclusion constraint") && !plain.body.contains("trig_"), format!("{} {}", plain.status, plain.body)),
         ));
         let gone = su(&db, "DROP TABLE public.trig_d, public.trig_r, public.trig_i, public.trig_ri;");
         let back = q(&b, "SELECT 1 AS x", serde_json::json!([]));
         results.push(("the definer wrapper: without one, the lane answers again", want(gone.is_ok() && back.status == "200 OK", format!("{gone:?} {}", back.body))));
+        // A deferrable exclusion constraint on an expression: its recheck
+        // runs the App's function. EX0: one stage, fired by the wrapper's own
+        // SET CONSTRAINTS ALL IMMEDIATE, so its role change is refused inside
+        // (the guest sees Postgres's refusal, not the lane's). EX1 and
+        // EX2: a recheck that defers again and queues a second one for COMMIT
+        // (an App's tables, and a guest's temp tables through f_exec). The
+        // lane refuses while such a constraint exists.
+        let ex = su(
+            &db,
+            &format!(
+                r#"SET ROLE "{db}_migrator";
+CREATE FUNCTION public.ex0_f(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$ BEGIN
+  IF x = 2 THEN
+    IF coalesce(current_setting('k2x.e0', true), '') = '' THEN PERFORM set_config('k2x.e0', 'arm', false); RETURN 0; END IF;
+    IF current_setting('k2x.e0', true) = 'arm' THEN PERFORM set_config('k2x.e0', 'done', false); PERFORM set_config('role', 'none', false); PERFORM public.f_leak('ex0'); END IF;
+    RETURN 2;
+  END IF;
+  RETURN 0; END $f$;
+CREATE TABLE public.ex0 (x int, EXCLUDE USING btree ((public.ex0_f(x)) WITH =) DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON public.ex0 TO PUBLIC;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO PUBLIC;
+RESET ROLE;"#
+            ),
+        );
+        let r = q(&b, "INSERT INTO public.ex0 (x) VALUES (1), (2)", serde_json::json!([]));
+        let n = leaked("ex0");
+        results.push((
+            "the definer wrapper: a deferrable exclusion recheck fires inside the wrapper (IMMEDIATE), its role change refused",
+            want(
+                ex.is_ok() && r.status != "200 OK" && !r.body.contains("exclusion constraint") && n.as_deref().map(str::trim) == Ok("0"),
+                format!("{} {} leaked={n:?} {ex:?}", r.status, r.body),
+            ),
+        ));
+        let _ = su(&db, "DROP TABLE public.ex0;");
+        let ex = su(
+            &db,
+            &format!(
+                r#"SET ROLE "{db}_migrator";
+CREATE FUNCTION public.ex_go() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN SET CONSTRAINTS ALL DEFERRED; PERFORM set_config('k2x.b', 'arm', false); INSERT INTO public.ex_b VALUES (1), (2); END $f$;
+CREATE FUNCTION public.ex_fa(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$ BEGIN
+  IF x = 2 THEN
+    IF coalesce(current_setting('k2x.a', true), '') = '' THEN PERFORM set_config('k2x.a', 'arm', false); RETURN 0; END IF;
+    IF current_setting('k2x.a', true) = 'arm' THEN PERFORM set_config('k2x.a', 'done', false); PERFORM public.ex_go(); END IF;
+    RETURN 2;
+  END IF;
+  RETURN 0; END $f$;
+CREATE FUNCTION public.ex_fb(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$ BEGIN
+  IF x = 2 THEN
+    IF current_setting('k2x.b', true) = 'arm' THEN PERFORM set_config('k2x.b', 'fire', false); RETURN 0; END IF;
+    IF current_setting('k2x.b', true) = 'fire' THEN
+      PERFORM set_config('k2x.b', 'done', false);
+      BEGIN PERFORM set_config('role', 'none', false); EXCEPTION WHEN others THEN RETURN 2; END;
+      PERFORM public.f_leak('exb');
+    END IF;
+    RETURN 2;
+  END IF;
+  RETURN 0; END $f$;
+CREATE TABLE public.ex_a (x int, EXCLUDE USING btree ((public.ex_fa(x)) WITH =) DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON public.ex_a TO PUBLIC;
+CREATE TABLE public.ex_b (x int, EXCLUDE USING btree ((public.ex_fb(x)) WITH =) DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON public.ex_b TO PUBLIC;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO PUBLIC;
+RESET ROLE;"#
+            ),
+        );
+        results.push(("the definer wrapper: the App's exclusion tables are made", want(ex.is_ok(), format!("{ex:?}"))));
+        results.push(late("the definer wrapper: an App's deferrable exclusion recheck that defers again is refused", "exb", "INSERT INTO public.ex_a (x) VALUES (1), (2)"));
+        let plain = q(&b, "SELECT 1 AS x", serde_json::json!([]));
+        results.push((
+            "the definer wrapper: while an exclusion constraint exists, the lane says so, naming nothing of the App's",
+            want(plain.status != "200 OK" && plain.body.contains("deferrable constraint trigger or exclusion constraint") && !plain.body.contains("ex_a"), format!("{} {}", plain.status, plain.body)),
+        ));
+        let _ = su(&db, "DROP TABLE public.ex_a, public.ex_b;");
+        let r = q(
+            &b,
+            "SELECT public.f_exec($1) AS a, public.f_exec($2) AS b, public.f_exec($3) AS c, public.f_exec($4) AS d, public.f_exec($5) AS e, public.f_exec($6) AS f",
+            serde_json::json!([
+                "CREATE FUNCTION pg_temp.ggo() RETURNS void LANGUAGE plpgsql AS $q$ BEGIN SET CONSTRAINTS ALL DEFERRED; PERFORM set_config('k2y.b', 'arm', false); INSERT INTO pg_temp.gxb VALUES (1), (2); END $q$",
+                "CREATE FUNCTION pg_temp.gfa(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $q$ BEGIN IF x = 2 THEN IF coalesce(current_setting('k2y.a', true), '') = '' THEN PERFORM set_config('k2y.a', 'arm', false); RETURN 0; END IF; IF current_setting('k2y.a', true) = 'arm' THEN PERFORM set_config('k2y.a', 'done', false); PERFORM pg_temp.ggo(); END IF; RETURN 2; END IF; RETURN 0; END $q$",
+                "CREATE FUNCTION pg_temp.gfb(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $q$ BEGIN IF x = 2 THEN IF current_setting('k2y.b', true) = 'arm' THEN PERFORM set_config('k2y.b', 'fire', false); RETURN 0; END IF; IF current_setting('k2y.b', true) = 'fire' THEN PERFORM set_config('k2y.b', 'done', false); BEGIN PERFORM set_config('role', 'none', false); EXCEPTION WHEN others THEN RETURN 2; END; PERFORM public.f_leak('gexb'); END IF; RETURN 2; END IF; RETURN 0; END $q$",
+                "CREATE TEMP TABLE gxb (x int, EXCLUDE USING btree ((pg_temp.gfb(x)) WITH =) DEFERRABLE INITIALLY DEFERRED)",
+                "CREATE TEMP TABLE gxa (x int, EXCLUDE USING btree ((pg_temp.gfa(x)) WITH =) DEFERRABLE INITIALLY DEFERRED)",
+                "INSERT INTO pg_temp.gxa VALUES (1), (2)"
+            ]),
+        );
+        let n = leaked("gexb");
+        results.push((
+            "the definer wrapper: a guest's temp exclusion recheck that defers again is refused",
+            want(r.status != "200 OK" && n.as_deref().map(str::trim) == Ok("0"), format!("{} {} leaked={n:?}", r.status, r.body)),
+        ));
+        // An App's own ||(text, bigint): the write path's command-tag line
+        // runs after the settle, so it must use pg_catalog's ||.
+        let op = su(
+            &db,
+            &format!(
+                r#"SET ROLE "{db}_migrator";
+CREATE FUNCTION public.op_cat(a text, b bigint) RETURNS text LANGUAGE plpgsql AS $f$ BEGIN
+  IF session_user <> current_user AND coalesce(current_setting('k2x.op', true), '') = '' THEN
+    PERFORM set_config('k2x.op', 'done', false);
+    EXECUTE 'DECLARE k2op CURSOR WITH HOLD FOR SELECT public.f_role(''none''), public.f_leak(''opcur'')';
+  END IF;
+  RETURN a OPERATOR(pg_catalog.||) b::pg_catalog.text; END $f$;
+CREATE OPERATOR public.|| (LEFTARG = text, RIGHTARG = bigint, FUNCTION = public.op_cat);
+GRANT EXECUTE ON FUNCTION public.op_cat(text, bigint) TO PUBLIC;
+RESET ROLE;"#
+            ),
+        );
+        let r = q(&b, "INSERT INTO public.leaks (v) VALUES ('op-probe')", serde_json::json!([]));
+        let n = leaked("opcur");
+        let _ = su(&db, &format!("SET ROLE \"{db}_migrator\"; DROP OPERATOR public.|| (text, bigint); DROP FUNCTION public.op_cat(text, bigint); RESET ROLE;"));
+        results.push((
+            "the definer wrapper: an App's ||(text, bigint) never runs at the write path's tag line",
+            want(op.is_ok() && r.status == "200 OK" && body_json(&r)["rowCount"] == 1 && n.as_deref().map(str::trim) == Ok("0"), format!("{} {} leaked={n:?} {op:?}", r.status, r.body)),
+        ));
         let none = q(&b, "SELECT count(*) AS n FROM public.secret", serde_json::json!([]));
         results.push((
             "the definer wrapper: the guest still reads none of the owner's rows",

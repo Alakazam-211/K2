@@ -175,7 +175,7 @@ vi.mock('@/lib/daemon-cli', () => ({
       // The Agents page resolver: the pinned Chat's durable address, which
       // is NOT the row handle.
       return scope.hostKey === 'local'
-        ? [{ kind: 'canonical', handle: 'cortana-main/chat', agentName: 'p1' }]
+        ? [{ kind: 'canonical', handle: 'corvina-main/chat', agentName: 'p1' }]
         : [{ kind: 'canonical', handle: 'sales-desk/chat', agentName: 'bp1' }]
     }
     if (route === 'thread') {
@@ -209,7 +209,7 @@ vi.mock('@/lib/daemon-cli', () => ({
           brief: { html: '<h2>Which DNS?</h2><p>Pick one.</p>', text: 'Which DNS? Pick one.', bytes: 40, sha256: 'feedc0de', sanitizer: 'k2-brief-v1', createdAt: 900 },
         }
       }
-      return { ...t, workspace: 'cortana', canonicalSessionId: null, comments: [{ author: 'cortana', body: 'Which DNS host should I use?', at: 900 }] }
+      return { ...t, workspace: 'corvina', canonicalSessionId: null, comments: [{ author: 'corvina', body: 'Which DNS host should I use?', at: 900 }] }
     }
     if (route === 'home/avatars' && scope.hostKey === 'local') {
       const want = String(p.addresses).split(',')
@@ -302,7 +302,7 @@ vi.mock('@/stores/home-rooms', async (importOriginal) => {
   const { scopeForHost } = await import('@/kessel/server-scope')
   const { activityStore } = await import('@/stores/activity')
   const remoteProjects: Record<string, unknown[]> = {
-    'akzm.k2.dev': [
+    'akri.k2.dev': [
       { id: 'bp1', name: 'sales', handle: 'sales', path: '/b/sales', color: '#888', agentMode: 'off', workspaces: [{ id: 'bw1', type: 'main', name: 'main' }] },
     ],
   }
@@ -443,16 +443,16 @@ async function pickAttach(plus: Element | null): Promise<void> {
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const B = 'akzm.k2.dev'
+const B = 'akri.k2.dev'
 const C = 'box.example.k2.dev'
 const D = 'old.k2.dev'
-/** The window server's rollup for cortana's workspace (S5). */
+/** The window server's rollup for corvina's workspace (S5). */
 function windowWorkspace(display: ActivityDisplay): void {
   __seedActivityForTests(primaryScope(), {
     workspaces: [
       {
         projectId: 'p1',
-        workspacePath: '/w/cortana',
+        workspacePath: '/w/corvina',
         display,
         counts: { working: 0, monitoring: 0, waiting: 0, unverifiable: 0, idle: 0, [display]: 1 },
         since: null,
@@ -487,7 +487,7 @@ function roomRow(index: number, display: ActivityDisplay, counts?: ActivityRow['
 }
 
 const ROWS = {
-  cortana: { address: 'cortana::local', workspaceId: 'p1', label: 'cortana' },
+  corvina: { address: 'corvina::local', workspaceId: 'p1', label: 'corvina' },
   sales: { address: `sales::${B}`, workspaceId: 'bp1', label: 'sales' },
   julie: { address: `julie::${C}`, workspaceId: 'cp1', label: 'julie' },
   ops: { address: `ops::${D}`, workspaceId: 'dp1', label: 'ops' },
@@ -556,8 +556,8 @@ let uninstall: (() => void) | null = null
 beforeEach(() => {
   h.calls.length = 0
   h.threads = {
-    [threadKey('local', 'cortana-main')]: [
-      { collection: 'thread', seq: 1, id: 'a1', doc: { id: 'a1', kind: 'text', from: 'cortana', body: 'Pushed the fix.', created_at: 900 } },
+    [threadKey('local', 'corvina-main')]: [
+      { collection: 'thread', seq: 1, id: 'a1', doc: { id: 'a1', kind: 'text', from: 'corvina', body: 'Pushed the fix.', created_at: 900 } },
       {
         collection: 'thread',
         seq: 2,
@@ -565,7 +565,7 @@ beforeEach(() => {
         doc: {
           id: 'a2',
           kind: 'choice',
-          from: 'cortana',
+          from: 'corvina',
           body: 'Want me to ship it?',
           created_at: 950,
           choice: { prompt: 'Want me to ship it?', options: [{ label: 'Ship' }, { label: 'Wait' }], allow_custom: true, status: 'pending' },
@@ -577,7 +577,7 @@ beforeEach(() => {
     ],
   }
   h.latest = {
-    [threadKey('local', 'cortana')]: { preview: 'Asked: Want me to ship it?', seq: 2 },
+    [threadKey('local', 'corvina')]: { preview: 'Asked: Want me to ship it?', seq: 2 },
     [threadKey(B, 'sales')]: { preview: 'Draft is in your inbox.', seq: 7 },
   }
   h.pageCaps = null
@@ -598,12 +598,12 @@ beforeEach(() => {
   useRemoteRoomsPreviewStore.getState().setEnabled(false)
   useConnectHostStore.setState({
     activeHost: 'local',
-    hosts: [host('b', 'akzm', B), host('c', 'ledger', C), host('d', 'old box', D)],
+    hosts: [host('b', 'akri', B), host('c', 'ledger', C), host('d', 'old box', D)],
     connectionStatus: 'connected',
   })
   useProjectsStore.setState({
     projects: [
-      { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/cortana', color: '#c2662d', workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+      { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/corvina', color: '#c2662d', workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
     ] as never,
     activeProjectId: null,
     // The window's own room selects the workspace (its project switch is
@@ -613,7 +613,7 @@ beforeEach(() => {
   __resetActivityForTests()
   useHomesStore.setState({
     homes: [
-      { id: 'h1', name: 'Work', rows: [ROWS.cortana, ROWS.sales, ROWS.julie, ROWS.ops] },
+      { id: 'h1', name: 'Work', rows: [ROWS.corvina, ROWS.sales, ROWS.julie, ROWS.ops] },
       { id: 'h2', name: 'Personal', rows: [] },
     ],
     selectedId: 'h1',
@@ -780,18 +780,18 @@ function bandRow(which: 'top' | 'bottom' = 'top'): string[] {
 describe('Agents widget', () => {
   it('rows follow the Home’s order, and ⌘1–9 selects row N in place', async () => {
     await mountZen()
-    expect(rowAddresses()).toEqual([ROWS.cortana.address, ROWS.sales.address, ROWS.julie.address, ROWS.ops.address])
+    expect(rowAddresses()).toEqual([ROWS.corvina.address, ROWS.sales.address, ROWS.julie.address, ROWS.ops.address])
 
     // Reorder the Home: Zen follows.
     act(() => useHomesStore.getState().moveRow('h1', 1, 0))
-    expect(rowAddresses()).toEqual([ROWS.sales.address, ROWS.cortana.address, ROWS.julie.address, ROWS.ops.address])
+    expect(rowAddresses()).toEqual([ROWS.sales.address, ROWS.corvina.address, ROWS.julie.address, ROWS.ops.address])
 
-    // ⌘2 is the Home's row 2 (cortana now).
+    // ⌘2 is the Home's row 2 (corvina now).
     await act(async () => {
       fireEvent.keyDown(window, { key: '2', code: 'Digit2', metaKey: true })
     })
-    await waitFor(() => expect(rowEl(ROWS.cortana.address).hasAttribute('data-selected')).toBe(true))
-    expect(document.querySelector('[data-zen-conversation-title]')?.textContent).toBe('cortana')
+    await waitFor(() => expect(rowEl(ROWS.corvina.address).hasAttribute('data-selected')).toBe(true))
+    expect(document.querySelector('[data-zen-conversation-title]')?.textContent).toBe('corvina')
 
     // ⌘1 is the remote row: opened in place, never a window switch.
     await act(async () => {
@@ -814,21 +814,21 @@ describe('Agents widget', () => {
   it('live status: the window’s server, an open pinned room, and the pool; a server that can’t say shows none', async () => {
     await mountZen()
     // Window's server, from active-agents.
-    expect(rowEl(ROWS.cortana.address).getAttribute('data-activity')).toBe('idle')
+    expect(rowEl(ROWS.corvina.address).getAttribute('data-activity')).toBe('idle')
     act(() =>
       windowWorkspace('working'),
     )
-    expect(rowEl(ROWS.cortana.address).getAttribute('data-activity')).toBe('working')
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-activity]')?.textContent).toBe('working')
+    expect(rowEl(ROWS.corvina.address).getAttribute('data-activity')).toBe('working')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-activity]')?.textContent).toBe('working')
     act(() => windowWorkspace('waiting'))
-    expect(rowEl(ROWS.cortana.address).getAttribute('data-activity')).toBe('needs-you')
+    expect(rowEl(ROWS.corvina.address).getAttribute('data-activity')).toBe('needs-you')
     // Q13: widgets get the daemon's real display, no compat shim.
     act(() => windowWorkspace('monitoring'))
-    expect(rowEl(ROWS.cortana.address).getAttribute('data-activity')).toBe('monitoring')
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-activity]')?.textContent).toBe('monitoring')
+    expect(rowEl(ROWS.corvina.address).getAttribute('data-activity')).toBe('monitoring')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-activity]')?.textContent).toBe('monitoring')
     act(() => windowWorkspace('unverifiable'))
-    expect(rowEl(ROWS.cortana.address).getAttribute('data-activity')).toBe('unverifiable')
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-activity]')?.textContent).toBe('no update')
+    expect(rowEl(ROWS.corvina.address).getAttribute('data-activity')).toBe('unverifiable')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-activity]')?.textContent).toBe('no update')
     act(() => windowWorkspace('waiting'))
 
     // Another server, closed row: the pool's summary activity.
@@ -869,11 +869,11 @@ describe('Agents widget', () => {
     await waitFor(() =>
       expect(rowEl(ROWS.sales.address).querySelector('[data-zen-preview]')?.textContent).toBe('Draft is in your inbox.'),
     )
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-preview]')?.textContent).toBe('Asked: Want me to ship it?')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-preview]')?.textContent).toBe('Asked: Want me to ship it?')
     const latest = h.calls.filter((c) => c.route === 'thread/latest')
     expect(latest.map((c) => [c.hostKey, c.data.addrs]).sort()).toEqual([
       [B, 'sales'],
-      ['local', 'cortana'],
+      ['local', 'corvina'],
     ])
     // The older server: one newest item, never limit=0. No-access: nothing.
     const fallback = h.calls.filter((c) => c.route === 'thread')
@@ -884,7 +884,7 @@ describe('Agents widget', () => {
   })
 })
 
-// Rosson 2026-10-04: Garden 1's thin left rail. Agents, Projects and
+// Garden 1's thin left rail. Agents, Projects and
 // Tickets switch Garden 1's VIEW in this window, inside Zen.
 describe('the nav rail (Garden 1)', () => {
   function navButton(page: string): HTMLElement {
@@ -928,7 +928,7 @@ describe('the nav rail (Garden 1)', () => {
       expect(b.querySelector('svg')).not.toBeNull()
       expect(b.textContent?.trim()).toBe('')
     }
-    // K2's one icon set, style A3 (Rosson 2026-10-16): the top bar's page
+    // K2's one icon set, style A3: the top bar's page
     // tab icons, 16px, 1.75 stroke, squared (square caps, mitred joins).
     expect(
       Array.from(rail.querySelectorAll('[data-zen-nav]')).map((b) => [b.getAttribute('data-zen-nav'), b.querySelector('svg')?.getAttribute('data-k2-icon')]),
@@ -1125,7 +1125,7 @@ describe('the nav rail (Garden 1)', () => {
     expect(useZenWindowStore.getState().on).toBe(true)
   })
 
-  // Rosson 2026-10-04, Option A: one liquid glass pill under the current
+  // Option A: one liquid glass pill under the current
   // item, springing between icons (Motion shared layout).
   describe('the glass selection pill', () => {
     let restoreMatchMedia: PropertyDescriptor | undefined
@@ -1212,7 +1212,7 @@ describe('the nav rail (Garden 1)', () => {
       await mountZen()
       const css = document.querySelector('[data-zen-widget="nav-rail"] style[data-zen-nav-rail-glass]')?.textContent ?? ''
       expect(css).toBe(ZEN_NAV_RAIL_CSS)
-      // Rosson 2026-10-04: no gradient inside the pill (the glass is its edge).
+      // No gradient inside the pill (the glass is its edge).
       expect(css).not.toMatch(/gradient\(/)
       // No backdrop blur on the pill (stale WebKit layers after a theme switch).
       expect(css).not.toMatch(/blur\(/)
@@ -1248,11 +1248,11 @@ async function openRailView(view: 'agents' | 'projects' | 'tickets'): Promise<vo
   })
 }
 
-// Rosson 2026-10-04: the rail's Agents view mirrors My Home with this
+// The rail's Agents view mirrors My Home with this
 // server's workspaces, and the app's focus groups in place of the Home picker.
 describe('the Agents view (Garden 1)', () => {
   const PROJECTS = [
-    { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/cortana', color: '#c2662d', focusGroupId: 'g-work', pinned: 0, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+    { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/corvina', color: '#c2662d', focusGroupId: 'g-work', pinned: 0, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
     { id: 'p2', name: 'atlas', handle: 'atlas', path: '/w/atlas', color: '#3366aa', focusGroupId: 'g-play', pinned: 1, workspaces: [{ id: 'w2', type: 'main', name: 'main' }] },
     { id: 'p3', name: 'bolt', handle: 'bolt', path: '/w/bolt', color: '#33aa66', focusGroupId: 'g-play', pinned: 0, workspaces: [{ id: 'w3', type: 'main', name: 'main' }] },
     { id: 'p4', name: 'drift', handle: 'drift', path: '/w/drift', color: '#aa3366', focusGroupId: null, pinned: 0, workspaces: [{ id: 'w4', type: 'main', name: 'main' }] },
@@ -1278,7 +1278,7 @@ describe('the Agents view (Garden 1)', () => {
     await mountZen()
     await openRailView('agents')
     // Pinned first, then the rest, as the Agents page lists them.
-    expect(await agentsViewRows(4)).toEqual(['atlas::local', 'cortana::local', 'bolt::local', 'drift::local'])
+    expect(await agentsViewRows(4)).toEqual(['atlas::local', 'corvina::local', 'bolt::local', 'drift::local'])
     expect(document.querySelector('[data-zen-focus-group-picker]')).toBeNull()
     expect(document.querySelector('[data-zen-home-picker]')).toBeNull()
     expect(document.querySelector('[data-zen-add-agent]')).toBeNull()
@@ -1294,11 +1294,11 @@ describe('the Agents view (Garden 1)', () => {
     await mountZen()
     await openRailView('agents')
     // Pinned, then the group's, then ungrouped ones (GH #26).
-    expect(await agentsViewRows(3)).toEqual(['atlas::local', 'cortana::local', 'drift::local'])
+    expect(await agentsViewRows(3)).toEqual(['atlas::local', 'corvina::local', 'drift::local'])
     const picker = document.querySelector('[data-zen-focus-group-picker]') as HTMLElement
     expect(picker).not.toBeNull()
     expect(picker.textContent).toContain('Work')
-    // Rosson 2026-10-04: the dropdown reads "GROUP:" in front (uppercase via CSS).
+    // The dropdown reads "GROUP:" in front (uppercase via CSS).
     const label = picker.querySelector('[data-zen-focus-group-label]') as HTMLElement
     expect(label.textContent).toBe('Group:')
     expect(label.className).toContain('uppercase')
@@ -1395,10 +1395,10 @@ describe('the Agents view (Garden 1)', () => {
     await mountZen()
     await openRailView('agents')
     await agentsViewRows(4)
-    await select('cortana::local')
-    await threadReady('cortana::local')
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message cortana'))
-    expect(rowEl('cortana::local').hasAttribute('data-selected')).toBe(true)
+    await select('corvina::local')
+    await threadReady('corvina::local')
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message corvina'))
+    expect(rowEl('corvina::local').hasAttribute('data-selected')).toBe(true)
     expect(useConnectHostStore.getState().activeHost).toBe('local')
     // Its selection is the Agents view's own: My Home's list is untouched.
     await act(async () => {
@@ -1419,18 +1419,18 @@ describe('the Agents view (Garden 1)', () => {
     expect(useZenComposeFocusStore.getState().request).toBeNull()
     expect(document.activeElement?.hasAttribute('data-zen-compose-input')).toBe(false)
 
-    await select('cortana::local')
-    await threadReady('cortana::local')
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message cortana'))
+    await select('corvina::local')
+    await threadReady('corvina::local')
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message corvina'))
     await openRailView('tickets')
     expect(document.activeElement?.hasAttribute('data-zen-compose-input')).toBe(false)
     await openRailView('agents')
-    await threadReady('cortana::local')
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message cortana'))
+    await threadReady('corvina::local')
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message corvina'))
   })
 })
 
-// Rosson 2026-10-04: the rail's Projects view is coming soon.
+// The rail's Projects view is coming soon.
 describe('the Projects view (Garden 1)', () => {
   it('a centred “Coming soon — or build a new one yourself!”, and the link asks one of this computer’s agents', async () => {
     await mountZen()
@@ -1447,19 +1447,19 @@ describe('the Projects view (Garden 1)', () => {
     await act(async () => {
       fireEvent.click(document.querySelector('[data-zen-projects-build]') as HTMLElement)
     })
-    await waitFor(() => expect(document.querySelector('[data-zen-ask-agent="cortana::local"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-zen-ask-agent="corvina::local"]')).not.toBeNull())
     expectEveryButtonPointer()
     await act(async () => {
-      fireEvent.click(document.querySelector('[data-zen-ask-agent="cortana::local"]') as HTMLElement)
+      fireEvent.click(document.querySelector('[data-zen-ask-agent="corvina::local"]') as HTMLElement)
     })
-    await threadReady('cortana::local')
+    await threadReady('corvina::local')
     const draft = zenProjectsAskDraft({ id: 'g-default', name: 'Garden 1' })
     await waitFor(() => expect(composeInput().value).toBe(draft))
     expect(h.calls.some((c) => c.route === 'thread/post')).toBe(false)
   })
 })
 
-// Rosson 2026-10-04: the rail's Tickets view, the Tickets page in glass,
+// The rail's Tickets view, the Tickets page in glass,
 // chat only.
 describe('the Tickets view (Garden 1)', () => {
   const TICKET = {
@@ -1467,7 +1467,7 @@ describe('the Tickets view (Garden 1)', () => {
     projectId: 'p1',
     sessionId: 'sess-9',
     sessionKind: 'canonical',
-    agentName: 'cortana',
+    agentName: 'corvina',
     kind: 'question',
     title: 'Which DNS host?',
     body: null,
@@ -1482,8 +1482,8 @@ describe('the Tickets view (Garden 1)', () => {
     assignees: [],
     hasBrief: true,
     briefBytes: 40,
-    projectPath: '/w/cortana',
-    projectName: 'cortana',
+    projectPath: '/w/corvina',
+    projectName: 'corvina',
     linked: true,
   }
 
@@ -1560,7 +1560,7 @@ describe('the Tickets view (Garden 1)', () => {
   })
 })
 
-// Rosson 2026-10-04: the app top bar's usage tool in Zen's top band.
+// The app top bar's usage tool in Zen's top band.
 describe('the usage tool in the top band', () => {
   it('sits immediately left of the theme control, in glass, and its menu opens inside Zen over the page', async () => {
     await mountZen()
@@ -1600,7 +1600,7 @@ describe('the usage tool in the top band', () => {
   })
 })
 
-// Rosson 2026-10-04: "update the other tiles to all have that effect that
+// "update the other tiles to all have that effect that
 // those two tiles have that make them look like glass" — one shared glass
 // (`lib/zen/zen-glass.ts`) on every Zen tile.
 describe('every Zen tile is the same glass', () => {
@@ -1715,7 +1715,7 @@ describe('every Zen tile is the same glass', () => {
     expect(ZEN_TICKETS_GLASS_CSS).toContain(zenGlassRule(panels))
     await waitFor(() => expect(document.querySelector('[data-zen-tickets] [data-testid="ticket-list"]')).not.toBeNull())
     expectGlass(document.querySelector('[data-zen-tickets] [data-testid="ticket-list"]'), 'Tickets list panel')
-    // No private recipe, and no background gradient (Rosson 2026-10-04).
+    // No private recipe, and no background gradient.
     for (const css of [ZEN_TICKETS_GLASS_CSS, ZEN_USAGE_CSS]) {
       expect(css).not.toMatch(/blur\(\d/)
       expect(css).not.toMatch(/--zen-glass[a-z-]*:/)
@@ -1732,7 +1732,7 @@ describe('every Zen tile is the same glass', () => {
   })
 })
 
-// Rosson 2026-10-04: "When leaving My Home and coming back, it isn't
+// "When leaving My Home and coming back, it isn't
 // auto-selecting the text area."
 describe('coming back to a conversation focuses its message box', () => {
   const isCompose = (): boolean => document.activeElement?.hasAttribute('data-zen-compose-input') === true
@@ -1748,15 +1748,15 @@ describe('coming back to a conversation focuses its message box', () => {
 
   it('My Home → Tickets → My Home: “Message <agent>” has the caret again', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message cortana'))
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message corvina'))
 
     await openRailView('tickets')
     expect(isCompose()).toBe(false)
     await backHome()
-    await threadReady(ROWS.cortana.address)
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message cortana'))
+    await threadReady(ROWS.corvina.address)
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message corvina'))
     expect(useZenComposeFocusStore.getState().request).toBeNull()
 
     // A remote update afterwards never takes the caret back.
@@ -1788,15 +1788,15 @@ describe('coming back to a conversation focuses its message box', () => {
 
   it('never steals focus from a field you are typing in', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     await openRailView('tickets')
     const other = document.createElement('input')
     document.body.appendChild(other)
     other.focus()
     // The view comes back while the caret is in another field: it stays there.
     act(() => useZenWindowStore.getState().setView('home'))
-    await threadReady(ROWS.cortana.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.activeElement).toBe(other)
     expect(useZenComposeFocusStore.getState().request).toBeNull()
     other.remove()
@@ -1804,20 +1804,20 @@ describe('coming back to a conversation focuses its message box', () => {
 
   it('entering Zen with an agent selected puts the caret in its box', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     ;(document.activeElement as HTMLElement).blur()
     // Leave Zen, come back.
     act(() => useZenWindowStore.getState().setOn(false))
     await waitFor(() => expect(document.querySelector('[data-zen-root]')).toBeNull())
     act(() => useZenWindowStore.getState().setOn(true))
     await waitFor(() => expect(document.querySelectorAll('[data-zen-agent-row]').length).toBe(4))
-    await threadReady(ROWS.cortana.address)
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message cortana'))
+    await threadReady(ROWS.corvina.address)
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Message corvina'))
   })
 })
 
-// Rosson 2026-10-04: picking an agent puts the caret in its message box.
+// Picking an agent puts the caret in its message box.
 describe('picking an agent focuses its message box', () => {
   const focusedLabel = (): string | null => document.activeElement?.getAttribute('aria-label') ?? null
 
@@ -1833,10 +1833,10 @@ describe('picking an agent focuses its message box', () => {
     await threadReady(ROWS.sales.address)
     expect(document.activeElement?.hasAttribute('data-zen-compose-input')).toBe(false)
 
-    // A click on cortana: its box takes the caret.
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
-    await waitFor(() => expect(focusedLabel()).toBe('Message cortana'))
+    // A click on corvina: its box takes the caret.
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
+    await waitFor(() => expect(focusedLabel()).toBe('Message corvina'))
     expect(useZenComposeFocusStore.getState().request).toBeNull()
 
     // A remote update re-renders the box: focus is not taken back from
@@ -1858,12 +1858,12 @@ describe('picking an agent focuses its message box', () => {
     // request is dropped, the field keeps focus.
     const other = document.createElement('input')
     document.body.appendChild(other)
-    act(() => requestZenComposeFocus(ROWS.cortana.address))
+    act(() => requestZenComposeFocus(ROWS.corvina.address))
     other.focus()
     await act(async () => {
       fireEvent.keyDown(window, { key: '1', code: 'Digit1', metaKey: true })
     })
-    await threadReady(ROWS.cortana.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.activeElement).toBe(other)
     expect(useZenComposeFocusStore.getState().request).toBeNull()
     other.remove()
@@ -1872,12 +1872,12 @@ describe('picking an agent focuses its message box', () => {
   it('a stale request (older than the TTL) is dropped', async () => {
     await mountZen()
     useZenComposeFocusStore.setState({
-      request: { address: ROWS.cortana.address, at: Date.now() - ZEN_COMPOSE_FOCUS_TTL_MS - 1 },
+      request: { address: ROWS.corvina.address, at: Date.now() - ZEN_COMPOSE_FOCUS_TTL_MS - 1 },
     })
     await act(async () => {
       fireEvent.keyDown(window, { key: '1', code: 'Digit1', metaKey: true })
     })
-    await threadReady(ROWS.cortana.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.activeElement?.hasAttribute('data-zen-compose-input')).toBe(false)
     expect(useZenComposeFocusStore.getState().request).toBeNull()
   })
@@ -1907,13 +1907,13 @@ describe('Conversation widget', () => {
     expect(h.sockets.map((s) => s.hostKey)).toEqual([B])
     expect(document.querySelector('[data-zen-message="b7"]')?.textContent).toContain('Draft is in your inbox.')
     // Header names the server.
-    expect(document.querySelector('[data-zen-conversation]')?.textContent).toContain('akzm')
+    expect(document.querySelector('[data-zen-conversation]')?.textContent).toContain('akri')
   })
 
   it('reads and posts through the bridge on the agent’s own server; live frames and answers land', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     expect(useProjectsStore.getState().activeProjectId).toBe('p1')
     // vs-live Z52: the resolved pinned Chat address, not the row handle.
     expect(
@@ -1921,7 +1921,7 @@ describe('Conversation widget', () => {
         // The snapshot only: not a catch-up (`since_seq`) nor a delta (`after_seq`).
         .filter((c) => c.route === 'thread' && c.hostKey === 'local' && c.data.since_seq === undefined && c.data.after_seq === undefined)
         .map((c) => [c.hostKey, c.data.addr]),
-    ).toEqual([['local', 'cortana-main']])
+    ).toEqual([['local', 'corvina-main']])
     const agentMsg = document.querySelector('[data-zen-message="a1"]')
     expect(agentMsg?.hasAttribute('data-mine')).toBe(false)
     expect(document.querySelector('[data-zen-message="a2"] [data-testid="thread-choice-card"]')).not.toBeNull()
@@ -1929,10 +1929,10 @@ describe('Conversation widget', () => {
     await typeAndSend('Ship it.')
     await waitFor(() => expect(document.querySelectorAll('[data-zen-message][data-mine]').length).toBe(1))
     const posts = h.calls.filter((c) => c.route === 'thread/post')
-    expect(posts.map((c) => [c.hostKey, c.data])).toEqual([['local', { addr: 'cortana-main', text: 'Ship it.', via: 'compose' }]])
+    expect(posts.map((c) => [c.hostKey, c.data])).toEqual([['local', { addr: 'corvina-main', text: 'Ship it.', via: 'compose' }]])
     expect(composeInput().value).toBe('')
     // The row's preview follows the open conversation at once.
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-preview]')?.textContent).toBe('You: Ship it.')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-preview]')?.textContent).toBe('You: Ship it.')
 
     // A live overlay frame from the agent lands in the conversation.
     const live = h.sockets.filter((s) => s.hostKey === 'local' && s.onmessage !== null)
@@ -1941,7 +1941,7 @@ describe('Conversation widget', () => {
     if (!ws.onmessage) throw new Error('no overlay socket')
     act(() =>
       ws.onmessage?.({
-        data: JSON.stringify({ collection: 'thread', seq: 300, id: 'a3', doc: { id: 'a3', kind: 'text', from: 'cortana', body: 'Shipped.' } }),
+        data: JSON.stringify({ collection: 'thread', seq: 300, id: 'a3', doc: { id: 'a3', kind: 'text', from: 'corvina', body: 'Shipped.' } }),
       }),
     )
     await waitFor(() => expect(document.querySelector('[data-zen-message="a3"]')?.textContent).toContain('Shipped.'))
@@ -1953,17 +1953,17 @@ describe('Conversation widget', () => {
       fireEvent.click(chip)
     })
     expect(h.calls.filter((c) => c.route === 'thread/answer').map((c) => [c.hostKey, c.data])).toEqual([
-      ['local', { addr: 'cortana-main', id: 'a2', answer: 'Ship' }],
+      ['local', { addr: 'corvina-main', id: 'a2', answer: 'Ship' }],
     ])
   })
 
   it('Thread sync: a message from another place lands once, and the Garden’s own send plus its echo is one bubble', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     await typeAndSend('Ship it.')
     await waitFor(() => expect(document.querySelectorAll('[data-zen-message][data-mine]').length).toBe(1))
-    const own = h.threads[threadKey('local', 'cortana-main')].at(-1) as { seq: number; id: string }
+    const own = h.threads[threadKey('local', 'corvina-main')].at(-1) as { seq: number; id: string }
     const ws = h.sockets.find((s) => s.hostKey === 'local' && s.onmessage !== null)
     if (!ws?.onmessage) throw new Error('no overlay socket')
     const push = (frame: unknown): void => {
@@ -1978,7 +1978,7 @@ describe('Conversation widget', () => {
       collection: 'thread',
       seq: own.seq - 1,
       id: 'elsewhere1',
-      doc: { id: 'elsewhere1', kind: 'text', from: 'cortana', body: 'Sent from the Agents page.' },
+      doc: { id: 'elsewhere1', kind: 'text', from: 'corvina', body: 'Sent from the Agents page.' },
     }
     push(other)
     push(other)
@@ -1993,8 +1993,8 @@ describe('Conversation widget', () => {
 
   it('a shared Thread: another person’s post is theirs, not "You"; the owner’s own post is "You"', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     const ws = h.sockets.find((s) => s.hostKey === 'local' && s.onmessage !== null)
     if (!ws?.onmessage) throw new Error('no overlay socket')
     const push = (frame: unknown): void => {
@@ -2014,24 +2014,24 @@ describe('Conversation widget', () => {
     await waitFor(() => expect(document.querySelector('[data-zen-message="bob1"]')?.textContent).toContain('Bob here.'))
     expect(document.querySelector('[data-zen-message="bob1"]')?.hasAttribute('data-mine')).toBe(false)
     expect(meta('bob1').startsWith('bob · ')).toBe(true)
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-preview]')?.textContent).toBe('Bob here.')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-preview]')?.textContent).toBe('Bob here.')
 
     push({
       collection: 'thread',
       seq: 401,
       id: 'own1',
-      doc: { id: 'own1', kind: 'text', from: 'Rosson', via: 'compose', body: 'Mine.', author: { kind: 'owner', login: 'owner' } },
+      doc: { id: 'own1', kind: 'text', from: 'Rosita', via: 'compose', body: 'Mine.', author: { kind: 'owner', login: 'owner' } },
     })
     await waitFor(() => expect(document.querySelector('[data-zen-message="own1"]')?.hasAttribute('data-mine')).toBe(true))
     expect(meta('own1').startsWith('You · ')).toBe(true)
-    expect(rowEl(ROWS.cortana.address).querySelector('[data-zen-preview]')?.textContent).toBe('You: Mine.')
+    expect(rowEl(ROWS.corvina.address).querySelector('[data-zen-preview]')?.textContent).toBe('You: Mine.')
   })
 
   it('a widget without thread:post is refused by the bridge (built-ins go through it too)', async () => {
     h.pageCaps = { agents: ['agents:read'], conversation: ['agents:read', 'thread:read'] }
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     await typeAndSend('hello')
     await waitFor(() => expect(document.querySelector('[data-zen-compose-error]')?.textContent).toContain('cap_not_granted'))
     expect(h.calls.some((c) => c.route === 'thread/post')).toBe(false)
@@ -2040,11 +2040,11 @@ describe('Conversation widget', () => {
   })
 
   it('an empty Thread invites the first message', async () => {
-    h.threads[threadKey('local', 'cortana-main')] = []
+    h.threads[threadKey('local', 'corvina-main')] = []
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
-    expect(document.querySelector('[data-zen-thread-empty]')?.textContent).toBe(zenEmptyThreadText('cortana'))
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
+    expect(document.querySelector('[data-zen-thread-empty]')?.textContent).toBe(zenEmptyThreadText('corvina'))
   })
 
   it('attachments: path text on a server without thread-attachments-v1; files riding the post on one with it (0.46.3)', async () => {
@@ -2063,12 +2063,12 @@ describe('Conversation widget', () => {
     ])
     expect(document.querySelector('[data-zen-attachment]')).toBeNull()
 
-    // This computer (every feature, Thread parity 0.46.3, Rosson
-    // 2026-10-20): the file rides the post as an attachment, as the desktop
+    // This computer (every feature, Thread parity 0.46.3):
+    // the file rides the post as an attachment, as the desktop
     // Thread does (S4). Outside the workspace, so copied into its
     // .k2/downloads first; files alone are a message.
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     await pickAttach(document.querySelector('[data-zen-attach]'))
     await waitFor(() => expect(document.querySelector('[data-zen-attachment="shot.png"]')).not.toBeNull())
     await act(async () => {
@@ -2077,17 +2077,17 @@ describe('Conversation widget', () => {
     await waitFor(() => expect(h.calls.filter((c) => c.route === 'thread/post').length).toBe(2))
     expect(h.remoteDrops).toEqual([
       { hostKey: B, paths: ['/Users/me/shot.png'], workspacePath: '/b/sales' },
-      { hostKey: 'local', paths: ['/Users/me/shot.png'], workspacePath: '/w/cortana' },
+      { hostKey: 'local', paths: ['/Users/me/shot.png'], workspacePath: '/w/corvina' },
     ])
     expect(h.calls.filter((c) => c.route === 'thread/post')[1].data).toEqual({
-      addr: 'cortana-main',
+      addr: 'corvina-main',
       text: '',
       via: 'compose',
       attachments: [{ path: '.k2/downloads/shot.png' }],
     })
   })
 
-  // Rosson 2026-10-07: K2 never steers people to human-in-the-loop flows,
+  // K2 never steers people to human-in-the-loop flows,
   // so the banner states the fact and offers no button. The
   // `conversation.open(address, {where: 'agents'})` verb stays for
   // user-built Gardens; it is driven through a bridge below.
@@ -2112,15 +2112,15 @@ describe('Conversation widget', () => {
 
   it('a permission prompt shows a status line with no button', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.querySelector('[data-zen-permission]')).toBeNull()
     act(() =>
       windowWorkspace('waiting'),
     )
     const banner = document.querySelector('[data-zen-permission]')
     if (!(banner instanceof HTMLElement)) throw new Error('no permission banner')
-    expect(banner.textContent).toBe(zenPermissionText('cortana'))
+    expect(banner.textContent).toBe(zenPermissionText('corvina'))
     expect(banner.getAttribute('role')).toBe('status')
     expect(banner.querySelector('button')).toBeNull()
     expect(banner.querySelector('[data-zen-open-in-agents]')).toBeNull()
@@ -2131,10 +2131,10 @@ describe('Conversation widget', () => {
 
   it('conversation.open with where agents opens the agent without switching the window', async () => {
     await mountZen()
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     await act(async () => {
-      await gardenBridge().call('conversation.open', ROWS.cortana.address, { where: 'agents' })
+      await gardenBridge().call('conversation.open', ROWS.corvina.address, { where: 'agents' })
     })
     // The window's own server: Zen turns off FIRST (G32/G54), then the
     // Agents page shows that workspace, live.
@@ -2171,10 +2171,10 @@ describe('Conversation widget', () => {
   })
 })
 
-// Rosson 2026-10-04: My Home and Agents show the agent's picture when it has
+// My Home and Agents show the agent's picture when it has
 // one, from the same places the app's Home and Agents pages paint it.
 describe('agent pictures in Zen', () => {
-  const PNG_CORTANA = 'data:image/png;base64,Y29ydGFuYQ=='
+  const PNG_CORVINA = 'data:image/png;base64,Y29ydmluYQ=='
   const PNG_SALES = 'data:image/png;base64,c2FsZXM='
   const PNG_OPS = 'data:image/png;base64,b3Bz'
   const PNG_ATLAS = 'data:image/png;base64,YXRsYXM='
@@ -2206,13 +2206,13 @@ describe('agent pictures in Zen', () => {
   it('My Home: a local row paints its workspace picture, remote rows paint the Home avatar cache, a row with none paints its initials', async () => {
     useProjectsStore.setState({
       projects: [
-        { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/zen-av/cortana', color: '#c2662d', iconUrl: PNG_CORTANA, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+        { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/zen-av/corvina', color: '#c2662d', iconUrl: PNG_CORVINA, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
       ] as never,
     })
     h.avatars = { [ROWS.sales.address]: cached(PNG_SALES), [ROWS.julie.address]: cached(null) }
     await mountZen()
     await waitFor(() => expect(avatarOf(rowEl(ROWS.sales.address)).src).toBe(PNG_SALES))
-    expect(avatarOf(rowEl(ROWS.cortana.address)).src).toBe(PNG_CORTANA)
+    expect(avatarOf(rowEl(ROWS.corvina.address)).src).toBe(PNG_CORVINA)
     // The cache says "no image", and a row the cache has never seen: initials.
     expect(avatarOf(rowEl(ROWS.julie.address))).toEqual({ src: null, text: 'J' })
     expect(avatarOf(rowEl(ROWS.ops.address))).toEqual({ src: null, text: 'O' })
@@ -2221,7 +2221,7 @@ describe('agent pictures in Zen', () => {
     expect(reads.length).toBeGreaterThan(0)
     expect(reads.every((c) => c.hostKey === 'local')).toBe(true)
     expect(String(reads[0].data.addresses).split(',').sort()).toEqual(
-      [ROWS.cortana.address, ROWS.sales.address, ROWS.julie.address, ROWS.ops.address].sort(),
+      [ROWS.corvina.address, ROWS.sales.address, ROWS.julie.address, ROWS.ops.address].sort(),
     )
 
     // A picture that lands in the cache later paints at once.
@@ -2234,27 +2234,27 @@ describe('agent pictures in Zen', () => {
   it('a workspace with no listed icon paints the Agents page’s get-icon picture; a picture that fails to load paints initials', async () => {
     useProjectsStore.setState({
       projects: [
-        { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/zen-av/cortana-geticon', color: '#c2662d', iconUrl: null, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+        { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/zen-av/corvina-geticon', color: '#c2662d', iconUrl: null, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
       ] as never,
     })
-    h.icons = { '/w/zen-av/cortana-geticon': { found: true, dataUrl: PNG_CORTANA } }
+    h.icons = { '/w/zen-av/corvina-geticon': { found: true, dataUrl: PNG_CORVINA } }
     await mountZen()
-    await waitFor(() => expect(avatarOf(rowEl(ROWS.cortana.address)).src).toBe(PNG_CORTANA))
+    await waitFor(() => expect(avatarOf(rowEl(ROWS.corvina.address)).src).toBe(PNG_CORVINA))
     // One lookup, on the window's server, with the workspace's path and id.
     expect(h.calls.filter((c) => c.route === 'projects/get-icon').map((c) => [c.hostKey, c.data])).toEqual([
-      ['local', { path: '/w/zen-av/cortana-geticon', project_id: 'p1' }],
+      ['local', { path: '/w/zen-av/corvina-geticon', project_id: 'p1' }],
     ])
-    const img = rowEl(ROWS.cortana.address).querySelector('img[data-zen-avatar-img]') as HTMLImageElement
+    const img = rowEl(ROWS.corvina.address).querySelector('img[data-zen-avatar-img]') as HTMLImageElement
     act(() => {
       fireEvent.error(img)
     })
-    expect(avatarOf(rowEl(ROWS.cortana.address))).toEqual({ src: null, text: 'C' })
+    expect(avatarOf(rowEl(ROWS.corvina.address))).toEqual({ src: null, text: 'C' })
   })
 
   it('the Agents view: this server’s workspaces paint their pictures (listed or get-icon), else initials', async () => {
     useProjectsStore.setState({
       projects: [
-        { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/zen-av/v-cortana', color: '#c2662d', iconUrl: null, pinned: 0, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+        { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/zen-av/v-corvina', color: '#c2662d', iconUrl: null, pinned: 0, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
         { id: 'p2', name: 'atlas', handle: 'atlas', path: '/w/zen-av/v-atlas', color: '#3366aa', iconUrl: PNG_ATLAS, pinned: 1, workspaces: [{ id: 'w2', type: 'main', name: 'main' }] },
         { id: 'p3', name: 'bolt', handle: 'bolt', path: '/w/zen-av/v-bolt', color: '#33aa66', iconUrl: null, pinned: 0, workspaces: [{ id: 'w3', type: 'main', name: 'main' }] },
       ] as never,
@@ -2274,13 +2274,13 @@ describe('agent pictures in Zen', () => {
     }
     await waitFor(() => expect(avatarOf(row('bolt::local')).src).toBe(PNG_BOLT))
     expect(avatarOf(row('atlas::local')).src).toBe(PNG_ATLAS)
-    expect(avatarOf(row('cortana::local'))).toEqual({ src: null, text: 'C' })
+    expect(avatarOf(row('corvina::local'))).toEqual({ src: null, text: 'C' })
   })
 
   it('the conversation header shows the agent’s picture, or its initials', async () => {
     useProjectsStore.setState({
       projects: [
-        { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/zen-av/h-cortana', color: '#c2662d', iconUrl: null, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+        { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/zen-av/h-corvina', color: '#c2662d', iconUrl: null, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
       ] as never,
     })
     h.avatars = { [ROWS.sales.address]: cached(PNG_SALES) }
@@ -2293,8 +2293,8 @@ describe('agent pictures in Zen', () => {
       return el
     }
     expect(avatarOf(header()).src).toBe(PNG_SALES)
-    await select(ROWS.cortana.address)
-    await waitFor(() => expect(document.querySelector('[data-zen-conversation-title]')?.textContent).toBe('cortana'))
+    await select(ROWS.corvina.address)
+    await waitFor(() => expect(document.querySelector('[data-zen-conversation-title]')?.textContent).toBe('corvina'))
     expect(avatarOf(header())).toEqual({ src: null, text: 'C' })
   })
 
@@ -2304,7 +2304,7 @@ describe('agent pictures in Zen', () => {
   it('initials paint on the agent’s color; no color keeps today’s look; a recolor repaints', async () => {
     useProjectsStore.setState({
       projects: [
-        { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/zen-av/c-cortana', color: '#C26', iconUrl: null, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+        { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/zen-av/c-corvina', color: '#C26', iconUrl: null, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
       ] as never,
     })
     await mountZen()
@@ -2313,8 +2313,8 @@ describe('agent pictures in Zen', () => {
       if (!(av instanceof HTMLElement)) throw new Error('no avatar')
       return av
     }
-    await waitFor(() => expect(avatarEl(rowEl(ROWS.cortana.address)).getAttribute('data-zen-avatar-color')).toBe('#cc2266'))
-    const own = avatarEl(rowEl(ROWS.cortana.address))
+    await waitFor(() => expect(avatarEl(rowEl(ROWS.corvina.address)).getAttribute('data-zen-avatar-color')).toBe('#cc2266'))
+    const own = avatarEl(rowEl(ROWS.corvina.address))
     expect(own.textContent).toBe('C')
     expect(own.style.background).toBe('rgb(204, 34, 102)')
     expect(own.style.color).toBe('rgb(255, 255, 255)')
@@ -2329,20 +2329,20 @@ describe('agent pictures in Zen', () => {
       applyAgentIdentityChanged({
         kind: 'agent_identity_changed',
         projectId: 'p1',
-        workspacePath: '/w/zen-av/c-cortana',
+        workspacePath: '/w/zen-av/c-corvina',
         fields: ['color'],
-        name: 'cortana',
-        displayName: 'cortana',
-        handle: 'cortana',
+        name: 'corvina',
+        displayName: 'corvina',
+        handle: 'corvina',
         color: '#f5f5a0',
       }),
     )
-    await waitFor(() => expect(avatarEl(rowEl(ROWS.cortana.address)).getAttribute('data-zen-avatar-color')).toBe('#f5f5a0'))
+    await waitFor(() => expect(avatarEl(rowEl(ROWS.corvina.address)).getAttribute('data-zen-avatar-color')).toBe('#f5f5a0'))
     // Dark text on a light color.
-    expect(avatarEl(rowEl(ROWS.cortana.address)).style.color).toBe('rgb(17, 17, 17)')
+    expect(avatarEl(rowEl(ROWS.corvina.address)).style.color).toBe('rgb(17, 17, 17)')
 
     // The conversation header paints the color too.
-    await select(ROWS.cortana.address)
+    await select(ROWS.corvina.address)
     const header = document.querySelector('[data-zen-conversation] [data-zen-conversation-title]')?.parentElement?.parentElement
     if (!header) throw new Error('no conversation header')
     expect(avatarEl(header).getAttribute('data-zen-avatar-color')).toBe('#f5f5a0')
@@ -2361,7 +2361,7 @@ describe('template controls (G24, G25, G58)', () => {
     // FC12: the band itself is the drag area; its empty space keeps 120px.
     expect(bar.getAttribute('data-zen-bound')).toBe('drag-region')
     expect((bar.querySelector('[data-zen-drag]') as HTMLElement).style.minWidth).toBe(`${ZEN_DRAG_MIN_WIDTH_PX}px`)
-    // Rosson 2026-10-04: the Zen toggle is back in the top-right corner (the
+    // The Zen toggle is back in the top-right corner (the
     // top bar's spot outside Zen): switcher, drag space, then usage, theme,
     // Zen toggle.
     expect(bandRow()).toEqual(['garden-switcher', 'drag', 'usage', 'theme-picker', 'zen-toggle'])
@@ -2385,7 +2385,7 @@ describe('template controls (G24, G25, G58)', () => {
     expect(bar.querySelector('[data-zen-add-agent]')).toBeNull()
     // No Home switcher anywhere in Zen any more.
     expect(document.querySelector('[data-zen-home-pill], [data-zen-home-option]')).toBeNull()
-    // Rosson 2026-10-04: every Zen button shows a pointer on hover (the
+    // Every Zen button shows a pointer on hover (the
     // agent rows keep the list's default arrow, like a chat list).
     for (const sel of ['[data-zen-switch]', '[data-zen-add-agent]', '[data-zen-garden-pill]', '[data-zen-theme-button]', '[data-zen-home-picker-button]']) {
       expect(document.querySelector(sel)?.classList.contains('cursor-pointer'), sel).toBe(true)
@@ -2431,11 +2431,11 @@ describe('template controls (G24, G25, G58)', () => {
   }, 10_000)
 })
 
-// Rosson 2026-10-04 bug: "Zen Safe Mode keeps popping up" though the Zen
+// The bug: "Zen Safe Mode keeps popping up" though the Zen
 // toggle is on the page. Opening the Garden menu and closing it again
 // within a second (a second click on the pill) left a sticky wiring
 // failure, so the next two scheduled checks put the window in safe mode.
-describe('no false safe mode (Rosson 2026-10-04)', () => {
+describe('no false safe mode', () => {
   it('opening and closing the Garden menu quickly, then two scheduled checks: still not safe mode', async () => {
     await mountZen()
     const pill = document.querySelector('[data-zen-garden-pill]') as HTMLElement
@@ -2467,7 +2467,7 @@ describe('no false safe mode (Rosson 2026-10-04)', () => {
   })
 })
 
-// Zen v1 bug (Rosson): agent messages drew white text on Zen's light agent
+// Zen v1 bug: agent messages drew white text on Zen's light agent
 // bubble. The Thread markdown (`.chat-markdown p { color:
 // var(--color-text-primary) }`) took the app Style's text colour. The real
 // stylesheets (`styles.generated.css` + `globals.css`) are loaded here, so
@@ -2580,9 +2580,9 @@ describe('Zen text follows Zen tokens, never the app Style', () => {
       sheets.push(s)
     }
     restoreMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia')
-    const first = h.threads[threadKey('local', 'cortana-main')]
-    h.threads[threadKey('local', 'cortana-main')] = [
-      { collection: 'thread', seq: 1, id: 'a1', doc: { id: 'a1', kind: 'text', from: 'cortana', body: MARKDOWN, created_at: 900 } },
+    const first = h.threads[threadKey('local', 'corvina-main')]
+    h.threads[threadKey('local', 'corvina-main')] = [
+      { collection: 'thread', seq: 1, id: 'a1', doc: { id: 'a1', kind: 'text', from: 'corvina', body: MARKDOWN, created_at: 900 } },
       ...first.slice(1),
     ]
   })
@@ -2624,8 +2624,8 @@ describe('Zen text follows Zen tokens, never the app Style', () => {
       const appText = raw(document.documentElement, '--color-text-primary')
       expect(appText).toBe(app === 'light' ? '#221e15' : '#e4e4e7')
       await mountZen()
-      await select(ROWS.cortana.address)
-      await threadReady(ROWS.cortana.address)
+      await select(ROWS.corvina.address)
+      await threadReady(ROWS.corvina.address)
       const root = zenRoot()
       expect(root.getAttribute('data-zen-scheme')).toBe(zen)
       expect(root.style.colorScheme).toBe(zen)
@@ -2729,7 +2729,7 @@ describe('Zen Add agent', () => {
     return b
   }
 
-  // K2 Companion `c29b6db` (Rosson 2026-10-18): the bottom-bar "+" is at
+  // K2 Companion `c29b6db`: the bottom-bar "+" is at
   // full ink at rest, like the header pills' text; the words stay muted.
   it('its "+" is the header pills’ ink (--zen-text) at rest; the words stay muted', async () => {
     await mountZen()
@@ -2769,7 +2769,7 @@ describe('Zen Add agent', () => {
     await act(async () => {
       fireEvent.click(menuButton('This server'))
     })
-    // The shared searchable list: search box, cortana already on the Home
+    // The shared searchable list: search box, corvina already on the Home
     // (checked), atlas pickable.
     expect(p.querySelector('[role="combobox"]')).not.toBeNull()
     expect(p.querySelector('[data-ws-filter-value="p1"]')?.getAttribute('data-row-state')).toBe('checked')
@@ -2780,7 +2780,7 @@ describe('Zen Add agent', () => {
       fireEvent.click(atlas)
     })
     expect(selectedHome(useHomesStore.getState()).rows.map((r) => r.address)).toEqual([
-      ROWS.cortana.address,
+      ROWS.corvina.address,
       ROWS.sales.address,
       ROWS.julie.address,
       ROWS.ops.address,
@@ -2788,7 +2788,7 @@ describe('Zen Add agent', () => {
     ])
     await waitFor(() => expect(rowAddresses()).toContain('atlas::local'))
     expect(rowEl('atlas::local').querySelector('[data-zen-agent-name]')?.textContent).toBe('atlas')
-    // Rosson 2026-10-04: adding closes the picker and opens atlas, with the
+    // Adding closes the picker and opens atlas, with the
     // caret in its message box.
     expect(picker()).toBeNull()
     await waitFor(() => expect(rowEl('atlas::local').getAttribute('data-selected')).toBe(''))
@@ -2968,7 +2968,7 @@ describe('the Agents widget’s Home picker (G27, TG4.4)', () => {
     // Settles the widget's first Home as its own pick (the window's Home then).
     await waitFor(() => expect(useZenGardenHomesStore.getState().picks['g-default/agents']).toBe('h1'))
     act(() => useHomesStore.getState().selectHome('h2'))
-    expect(rowAddresses()).toEqual([ROWS.cortana.address, ROWS.sales.address, ROWS.julie.address, ROWS.ops.address])
+    expect(rowAddresses()).toEqual([ROWS.corvina.address, ROWS.sales.address, ROWS.julie.address, ROWS.ops.address])
     act(() => {
       window.dispatchEvent(
         new StorageEvent('storage', {
@@ -2984,7 +2984,7 @@ describe('the Agents widget’s Home picker (G27, TG4.4)', () => {
     await mountZen()
     const box = document.querySelector('[data-zen-widget-id="agents"]') as HTMLElement
     const card = box.closest('[data-zen-column]') as HTMLElement
-    // The card that clipped it (Rosson 2026-10-04: "the agent section borders cuts it off").
+    // The card that clipped it ("the agent section borders cuts it off").
     expect(card.style.overflow).toBe('hidden')
     const button = box.querySelector('[data-zen-home-picker-button]') as HTMLElement
     button.getBoundingClientRect = () =>
@@ -3083,7 +3083,7 @@ describe('the Agents widget’s Home picker (G27, TG4.4)', () => {
   })
 })
 
-// Rosson 2026-10-06: a Garden file puts the nav rail in the top band
+// A Garden file puts the nav rail in the top band
 // (`[[widget]] slot = "top"`), as a row right of the Garden switcher. The
 // band's controls stay the template's.
 describe('a widget in the top band (slot = "top")', () => {
@@ -3273,7 +3273,7 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
         { id: 'whole', kind: 'agents', column: 1, props: { mode: 'home', home: 'Personal', 'home-picker': false }, caps: ['agents:read'], source: 'builtin' },
       ],
     }
-    useHomesStore.getState().addRow('h2', ROWS.cortana)
+    useHomesStore.getState().addRow('h2', ROWS.corvina)
     useZenWindowStore.setState({ garden: 'g-layout' })
   })
 
@@ -3303,7 +3303,7 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
     await waitFor(() => expect(widgetRows('solo')).toEqual([ROWS.sales.address]))
     expect(document.querySelector('[data-zen-widget-id="solo"]')?.getAttribute('data-zen-agents-mode')).toBe('agent')
     expect(document.querySelector('[data-zen-widget-id="solo"]')?.getAttribute('data-zen-agents-home')).toBe('h1')
-    expect(widgetRows('whole')).toEqual([ROWS.cortana.address])
+    expect(widgetRows('whole')).toEqual([ROWS.corvina.address])
     expect(document.querySelector('[data-zen-widget-id="whole"]')?.getAttribute('data-zen-agents-mode')).toBe('home')
     expect(document.querySelector('[data-zen-widget-id="whole"]')?.getAttribute('data-zen-agents-home')).toBe('h2')
     // No `home-picker` prop: no picker.
@@ -3320,7 +3320,7 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
     )
     // Selecting in the other widget doesn't drive this conversation.
     await act(async () => {
-      fireEvent.click(document.querySelector(`[data-zen-widget-id="whole"] [data-zen-agent-row="${ROWS.cortana.address}"]`) as HTMLElement)
+      fireEvent.click(document.querySelector(`[data-zen-widget-id="whole"] [data-zen-agent-row="${ROWS.corvina.address}"]`) as HTMLElement)
     })
     expect(document.querySelector('[data-zen-column="0"] [data-zen-conversation]')?.getAttribute('data-zen-conversation')).toBe(
       ROWS.sales.address,
@@ -3338,11 +3338,11 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
 
   it('a Conversation pinned with `agent` + `home` opens that agent on its own, with no list', async () => {
     h.pages['g-layout'].widgets = [
-      { id: 'pin', kind: 'conversation', column: 0, props: { agent: 'cortana', home: 'Work', compose: true, attachments: false, 'load-older': true }, caps: ['agents:read', 'thread:read', 'thread:post'], source: 'builtin' },
+      { id: 'pin', kind: 'conversation', column: 0, props: { agent: 'corvina', home: 'Work', compose: true, attachments: false, 'load-older': true }, caps: ['agents:read', 'thread:read', 'thread:post'], source: 'builtin' },
     ]
     h.pages['g-layout'].layout = { kind: 'columns', split: [100] }
     await mountGarden('k2.blank@1')
-    await threadReady(ROWS.cortana.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.querySelector('[data-zen-agent-row]')).toBeNull()
     // `attachments: false`: the "+" has no attach choice, only Save to stash.
     expect(document.querySelector('[data-zen-attach]')).toBeNull()
@@ -3353,11 +3353,11 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
   it('a Conversation with `pick` gets exactly its agents, here and on another server, and switches from its header', async () => {
     h.pages['g-layout'].widgets = [
       // As the daemon sends it: no `agents` link for a pick Conversation.
-      { id: 'duo', kind: 'conversation', column: 0, props: { pick: ['sales', 'cortana', 'ghost'], compose: true, attachments: true, 'load-older': true, 'activity-drawer': true, mute: false }, caps: ['agents:read', 'thread:read', 'thread:post'], source: 'builtin' },
+      { id: 'duo', kind: 'conversation', column: 0, props: { pick: ['sales', 'corvina', 'ghost'], compose: true, attachments: true, 'load-older': true, 'activity-drawer': true, mute: false }, caps: ['agents:read', 'thread:read', 'thread:post'], source: 'builtin' },
     ]
     h.pages['g-layout'].layout = { kind: 'columns', split: [100] }
     await mountGarden('k2.blank@1')
-    // The first one (sales, on akzm) opens in place: no window switch.
+    // The first one (sales, on akri) opens in place: no window switch.
     await threadReady(ROWS.sales.address)
     expect(h.switched).toEqual([])
     expect(document.querySelector('[data-zen-agent-row]')).toBeNull()
@@ -3367,16 +3367,16 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
       fireEvent.click(button)
     })
     const options = Array.from(document.querySelectorAll('[data-zen-pick-option]'))
-    expect(options.map((o) => o.getAttribute('data-zen-pick-option'))).toEqual([ROWS.sales.address, ROWS.cortana.address, ''])
+    expect(options.map((o) => o.getAttribute('data-zen-pick-option'))).toEqual([ROWS.sales.address, ROWS.corvina.address, ''])
     expect(options[2].getAttribute('data-zen-pick-missing')).toBe('ghost')
     await act(async () => {
       fireEvent.click(options[1])
     })
-    await threadReady(ROWS.cortana.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.querySelector('[data-zen-pick-menu]')).toBeNull()
     expect(JSON.parse(localStorage.getItem('k2.zen.conversationPicks.v1') ?? 'null')).toEqual({
       version: 1,
-      picks: { 'g-layout/duo': ROWS.cortana.address },
+      picks: { 'g-layout/duo': ROWS.corvina.address },
     })
     // Only the listed agents are this view's rows: previews are asked for
     // them alone, never for the Home's other agents (julie, ops).
@@ -3394,15 +3394,15 @@ describe('built-in widgets: modes and layout (G38, answer 5)', () => {
     h.pages['g-layout'].layout = { kind: 'columns', split: [50, 50] }
     await mountGarden('k2.blank@1')
     await waitFor(() => expect(widgetRows('w').length).toBe(4))
-    // Previews arrive but aren't shown; the akzm tag isn't drawn; idle isn't shown.
+    // Previews arrive but aren't shown; the akri tag isn't drawn; idle isn't shown.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     expect(document.querySelector('[data-zen-preview]')).toBeNull()
     expect(document.querySelector('[data-zen-server-tag]')).toBeNull()
-    expect(rowEl(ROWS.cortana.address).getAttribute('data-activity')).toBe('unknown')
-    await select(ROWS.cortana.address)
-    await threadReady(ROWS.cortana.address)
+    expect(rowEl(ROWS.corvina.address).getAttribute('data-activity')).toBe('unknown')
+    await select(ROWS.corvina.address)
+    await threadReady(ROWS.corvina.address)
     expect(document.querySelector('[data-zen-compose]')).toBeNull()
   })
 
@@ -3421,7 +3421,7 @@ describe('Garden shortcuts (G26, G52, TG3.6)', () => {
     const spy = vi.fn()
     useProjectsStore.setState({
       projects: [
-        { id: 'p1', name: 'cortana', handle: 'cortana', path: '/w/cortana', color: '#c2662d', pinned: true, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
+        { id: 'p1', name: 'corvina', handle: 'corvina', path: '/w/corvina', color: '#c2662d', pinned: true, workspaces: [{ id: 'w1', type: 'main', name: 'main' }] },
       ] as never,
       setActiveWorkspace: spy as never,
     })
@@ -3461,7 +3461,7 @@ describe('Garden shortcuts (G26, G52, TG3.6)', () => {
     await act(async () => {
       fireEvent.keyDown(window, { key: '1', code: 'Digit1', metaKey: true })
     })
-    await waitFor(() => expect(rowEl(ROWS.cortana.address).hasAttribute('data-selected')).toBe(true))
+    await waitFor(() => expect(rowEl(ROWS.corvina.address).hasAttribute('data-selected')).toBe(true))
     expect(spy).not.toHaveBeenCalled()
   })
 
@@ -3503,7 +3503,7 @@ describe('the empty Garden: Ask my agent (G28, TG5.1)', () => {
     const offered = Array.from(document.querySelectorAll('[data-zen-ask-agent]')).map((e) => e.getAttribute('data-zen-ask-agent'))
     // Home rows on this computer, then this computer's other workspaces;
     // never an agent on another server.
-    expect(offered).toEqual(['cortana::local', 'atlas::local'])
+    expect(offered).toEqual(['corvina::local', 'atlas::local'])
     expect(offered).not.toContain(ROWS.sales.address)
   })
 
@@ -3512,11 +3512,11 @@ describe('the empty Garden: Ask my agent (G28, TG5.1)', () => {
     await act(async () => {
       fireEvent.click(document.querySelector('[data-zen-ask-my-agent]') as HTMLElement)
     })
-    await waitFor(() => expect(document.querySelector('[data-zen-ask-agent="cortana::local"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-zen-ask-agent="corvina::local"]')).not.toBeNull())
     await act(async () => {
-      fireEvent.click(document.querySelector('[data-zen-ask-agent="cortana::local"]') as HTMLElement)
+      fireEvent.click(document.querySelector('[data-zen-ask-agent="corvina::local"]') as HTMLElement)
     })
-    await threadReady('cortana::local')
+    await threadReady('corvina::local')
     const draft = zenGardenAskDraft({ id: 'g-notes', name: 'Notes' })
     expect(draft).toBe(
       'In my Zen Garden "Notes" (id g-notes), please add: \n(Use the k2-zen skill: built-in widgets, or your own with k2 zen widget new; check with k2 zen validate.)',
@@ -3531,7 +3531,7 @@ describe('the empty Garden: Ask my agent (G28, TG5.1)', () => {
     await typeAndSend(finished)
     await waitFor(() => expect(h.calls.filter((c) => c.route === 'thread/post').length).toBe(1))
     expect(h.calls.filter((c) => c.route === 'thread/post').map((c) => [c.hostKey, c.data])).toEqual([
-      ['local', { addr: 'cortana-main', text: finished, via: 'compose' }],
+      ['local', { addr: 'corvina-main', text: finished, via: 'compose' }],
     ])
   })
 
@@ -3582,7 +3582,7 @@ describe('the empty Garden: Ask my agent (G28, TG5.1)', () => {
     })
     await waitFor(() => expect(document.querySelectorAll('[data-zen-ask-agent]').length).toBe(2))
     expect(Array.from(document.querySelectorAll('[data-zen-ask-agent]')).map((e) => e.getAttribute('data-zen-ask-agent'))).toEqual([
-      'cortana::local',
+      'corvina::local',
       'nova::local',
     ])
     // One read of this computer's list (the window's own server keeps its own).
@@ -3653,7 +3653,7 @@ describe('S6 source ratchets', () => {
     expect(view).toContain("import { TicketsPageBoard } from '@/components/Feedback/FeedbackPage'")
     expect(view).toContain('<TicketRailTerminalContext.Provider value={false}>')
     expect(view).not.toContain('<TicketBoard')
-    // Rosson 2026-10-04: no background gradient behind the Tickets view.
+    // No background gradient behind the Tickets view.
     expect(view).not.toMatch(/gradient\(/)
     const page = read('components/Feedback/FeedbackPage.tsx')
     expect(page).toContain('<TicketsPageBoardView data={data} />')

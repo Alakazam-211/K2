@@ -354,7 +354,7 @@ export function ZenRoot(): React.JSX.Element {
   // page (G15); it also ends safe mode (Z29).
   useEffect(() => watchLocalZenChanged(() => void reloadListAndPage()), [])
 
-  // Rosson 2026-11-05: a daemon restart (a new instance id) relaunches the
+  // A daemon restart (a new instance id) relaunches the
   // Garden's widgets once that daemon is ready again (`zen-relaunch.ts`).
   useEffect(() => installZenRelaunchOnRestart({ reloadPage: reloadListAndPage }), [])
 
@@ -413,7 +413,7 @@ export function ZenRoot(): React.JSX.Element {
 
   // K2's own extras, one per chrome kind (prd-zen-freeform-chrome FC50):
   // the usage tool and the theme control, wherever the page places them
-  // (the template: immediately left of the Zen toggle, Rosson 2026-10-04).
+  // (the template: immediately left of the Zen toggle).
   // None in safe mode: safe mode never changes the theme and reads nothing
   // it doesn't need (FC22).
   const themePick = themeTools.pick

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The desktop Thread wears the Zen Thread widget's look (Rosson 2026-10-16:
-// "match what we have in mobile/the zen garden ... keep the / commands ...
-// make sure Esc and the hot keys still pass through to the terminal").
+// The desktop Thread wears the Zen Thread widget's look (it
+// matches mobile and the Zen garden, keeps the / commands, and
+// Esc and the hot keys still pass through to the terminal).
 //
 //   1. Parity: the desktop row and the Zen widget's row are the same shared
 //      bubble (`ThreadZenKit`), so they render the same markup.
@@ -119,7 +119,7 @@ describe('the desktop Thread row is the Zen Thread widget\'s row', () => {
     collection: 'thread',
     seq: 4,
     id: 'm1',
-    doc: { id: 'm1', kind: 'text', from: 'Rosson', via: 'compose', author: { kind: 'owner', login: 'owner' }, body: 'thanks', created_at: NOW },
+    doc: { id: 'm1', kind: 'text', from: 'Rosita', via: 'compose', author: { kind: 'owner', login: 'owner' }, body: 'thanks', created_at: NOW },
   }
   const choice: OverlayThreadItem = {
     collection: 'thread',
@@ -238,7 +238,7 @@ describe('the Thread\'s message box (Zen look)', () => {
     expect(field.contains(box())).toBe(true)
     expect(field.contains(screen.getByRole('button', { name: 'Attach or save' }))).toBe(true)
     expect(field.contains(screen.getByTestId('compose-slash-button'))).toBe(true)
-    // Rosson: the "+" to "/" gap equals the field's edge to "+" (visible ink).
+    // The "+" to "/" gap equals the field's edge to "+" (visible ink).
     const tools = field.querySelector('[data-compose-tools]') as HTMLElement
     const plus = screen.getByRole('button', { name: 'Attach or save' })
     const slash = screen.getByTestId('compose-slash-button')
@@ -265,7 +265,7 @@ describe('the Thread\'s message box (Zen look)', () => {
     // Hit areas: the buttons keep their pads (22px and 18px wide, 26px tall).
     expect(plus.style.height).toBe('26px')
     expect(slash.style.height).toBe('26px')
-    // Rosson: the field is 6px shorter (46 → 40): 26px controls + 2×6 padding + 2×1 border.
+    // The field is 6px shorter (46 → 40): 26px controls + 2×6 padding + 2×1 border.
     const sendBtn = screen.getByRole('button', { name: 'Send message' })
     expect([sendBtn.style.width, sendBtn.style.height]).toEqual(['26px', '26px'])
     expect(26 + 2 * THREAD_COMPOSE_BOX_PAD + 2 * THREAD_COMPOSE_BOX_BORDER).toBe(40)
@@ -493,7 +493,7 @@ describe('the activity drawer on the Thread\'s message box', () => {
   })
 })
 
-// Rosson 2026-10-16: in K2's square Style the bubbles, the message field,
+// In K2's square Style the bubbles, the message field,
 // Send and the activity drawer (tab, Stop, tags, pulse dot), then the file
 // chips, cards and "Earlier messages", get chamfered corners (the presence
 // chips' 45° cuts); Glass keeps them round. "+" and "/" have no
@@ -513,7 +513,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
     seq: mine ? 2 : 1,
     id,
     doc: mine
-      ? { id, kind: 'text', from: 'Rosson', via: 'compose', author: { kind: 'owner', login: 'owner' }, body: 'hi', created_at: 1 }
+      ? { id, kind: 'text', from: 'Rosita', via: 'compose', author: { kind: 'owner', login: 'owner' }, body: 'hi', created_at: 1 }
       : { id, kind: 'text', from: 'k2', body: 'hello', created_at: 1 },
   })
 
@@ -589,7 +589,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
                           : e.outerHTML.slice(0, 60),
     )
     expect(named.sort()).toEqual(['bubble:agent', 'bubble:me', 'drawer', 'earlier', 'field', 'jump', 'plus', 'send', 'slash', 'stash', 'stop'])
-    // Rosson 2026-10-31: their backdrop (hover, held, on) is a square, never a
+    // Their backdrop (hover, held, on) is a square, never a
     // circle or an oval: a 3px cut, transparent until hovered.
     for (const small of [screen.getByTestId('compose-plus'), screen.getByTestId('compose-slash-button'), screen.getByTestId('stash-button')]) {
       expect(['tl', 'tr', 'br', 'bl'].map((k) => small.style.getPropertyValue(`--ch-${k}`))).toEqual(['5px', '5px', '5px', '5px'])
@@ -612,7 +612,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
     expect(['tl', 'tr', 'br', 'bl'].map((k) => tile.style.getPropertyValue(`--ch-${k}`))).toEqual(['5px', '5px', '0px', '0px'])
   })
 
-  // Rosson 2026-10-30: the stash is a bookmark left of Send (only while the
+  // The stash is a bookmark left of Send (only while the
   // box is empty) that opens the drawer (one ✕); native in each K2 Style.
   it.each(['terminal', 'glass'])('%s Style: the stash button shows on an empty box, hides on typing, opens the drawer', async (style) => {
     document.documentElement.setAttribute('data-style', style)
@@ -672,7 +672,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
     expect(stash.querySelector('[stroke]')).toBeNull()
     expect(Number(plus.querySelector('rect')?.getAttribute('width'))).toBe(2)
     const { w, outer, inner } = stashBookmarkShape(14)
-    // Option D (Rosson 2026-11-01): both top corners cut 2px at 45°, exactly as the
+    // Option D: both top corners cut 2px at 45°, exactly as the
     // options page drew it.
     expect(w).toBe(10)
     expect(outer.map(([x, y]) => [x, y])).toEqual([[2, 0], [8, 0], [10, 2], [10, 14], [5, 10], [0, 14], [0, 2]])
@@ -760,7 +760,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
     }
   })
 
-  // Rosson 2026-11-25: Glass draws the "+" as a circle (like the phone's),
+  // Glass draws the "+" as a circle (like the phone's),
   // resting and lit with its menu open; Terminal keeps its chamfered square.
   const roundPlus = (e: HTMLElement): boolean => e.matches(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus]`)
   const roundPlusLit = (e: HTMLElement): boolean => e.matches(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus][data-zen-lit]`)
@@ -821,7 +821,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
   })
 })
 
-// Rosson 2026-10-16, from K2 Companion (7cbf584): frosted glass behind the
+// From K2 Companion (7cbf584): frosted glass behind the
 // whole bottom area; messages scroll under the box and the drawer's tab,
 // blurred, and show through them.
 describe('frosted glass behind the message box', () => {
@@ -1048,8 +1048,8 @@ describe('frosted glass behind the message box', () => {
       expect(body, head).toContain(`:where(html[data-scheme="light"]) ${field}`)
       expect(body, head).toContain('var(--zen-canvas) 95%, transparent) 6px')
     }
-    // The activity tab keeps its own darker fill in every state of the box
-    // (Rosson 2026-10-16), so no glass rule names it.
+    // The activity tab keeps its own darker fill in every state of the box,
+    // so no glass rule names it.
     expect(THREAD_FOOTER_FADE_CSS).not.toContain(tab)
     // Only the desktop bar's own field (not Zen's box).
     expect(THREAD_FOOTER_FADE_CSS.split('\n').filter((l) => l.includes('surface-raised')).every((l) => l.includes('[data-k2-thread-zen] [data-zen-compose] '))).toBe(true)
@@ -1078,7 +1078,7 @@ describe('frosted glass behind the message box', () => {
   })
 })
 
-// Rosson 2026-10-16 ("really clean"): past 3 lines the Thread's box stacks
+// Past 3 lines the Thread's box stacks
 // (text on its own full-width line, "+", "/" and Send under it); back at 2.
 // The rule is the shared kit's, so a Garden box can use it too.
 describe('stacked message box', () => {

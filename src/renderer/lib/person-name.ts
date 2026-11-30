@@ -1,4 +1,4 @@
-// Person names (0.46.0, Rosson 2026-10-17): an optional first and last
+// Person names (0.46.0): an optional first and last
 // name for every person. The daemon owns them (`/cli/people/name`; the
 // owner's in `ownerFirstName` / `ownerLastName`, a Connect login's on its
 // `connect-users.json` row) and serves `firstName`, `lastName` and a
@@ -43,7 +43,7 @@ export function personDisplayName(user: string, names?: PersonNames | null): str
   return realName(names) ?? (clean(names?.displayName) || shownUsername(user))
 }
 
-/** Initials from the first and last name (`Rosson Long` → `RL`, first
+/** Initials from the first and last name (`Rosita Long` → `RL`, first
  *  only → `R`), or null when no real name is set. */
 export function nameInitials(names: PersonNames | null | undefined): string | null {
   const f = clean(names?.firstName)

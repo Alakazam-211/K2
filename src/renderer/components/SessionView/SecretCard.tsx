@@ -1,6 +1,6 @@
 // K2 vault secret card (prd-k2-vault-v1 §10.1, KV9; §23.4 VS12/VS13).
 //
-// 0.46.3 (Rosson 2026-10-21): the simple card. The agent makes the choices
+// 0.46.3: the simple card. The agent makes the choices
 // (where the secret is kept, which sites it may go to, how the agent gets
 // it) with `k2 thread secret`. The card says what it chose in one plain
 // sentence ("Sales will get this as a file it can read, for this

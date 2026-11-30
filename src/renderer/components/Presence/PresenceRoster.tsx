@@ -85,7 +85,7 @@ export default function PresenceRoster({
         </span>
       </button>
       {trailing ? trailing({ withPipe: false }) : null}
-      {/* Rosson 2026-10-17: a divider between the people and the usage
+      {/* A divider between the people and the usage
           chip. It lives here so it shows only while the roster does. */}
       <TopBarPipe />
 

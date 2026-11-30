@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A ticket's discussion in the Thread's look (Rosson 2026-10-18), with the
+// A ticket's discussion in the Thread's look, with the
 // ticket's own data and routes kept:
 //   - the comments are the Thread's bubbles ("You" on the owner's, the
 //     agent's on the left), markdown inside, in light, dark and named Styles;

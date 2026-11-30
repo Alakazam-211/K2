@@ -1,5 +1,5 @@
 // A chat markdown table whose column widths make it as short as possible
-// (Rosson 2026-11-07; the algorithm is lib/tableBalance, shared with the
+// (the algorithm is lib/tableBalance, shared with the
 // K2 Companion). The browser's auto layout gives the room to the column
 // with the most text, so a short Status column wrapped into tall rows.
 //

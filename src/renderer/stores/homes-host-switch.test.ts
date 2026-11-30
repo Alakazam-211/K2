@@ -87,7 +87,7 @@ function remote(): ConnectHost {
     id: 'host-b',
     label: 'Box B',
     hostname: 'b.k2.dev',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 'session-token',
@@ -114,7 +114,7 @@ describe('Homes survive a server switch', () => {
     const st = useHomesStore.getState()
     const second = st.createHome('Work') as string
     expect(st.addRow(second, { address: 'bee::b.k2.dev', workspaceId: 'pb', label: 'Bee' })).toBe(true)
-    expect(useHomesStore.getState().addRow(second, { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' })).toBe(true)
+    expect(useHomesStore.getState().addRow(second, { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' })).toBe(true)
     usePageViewStore.getState().setPage('home')
 
     const before = JSON.stringify(useHomesStore.getState().homes)

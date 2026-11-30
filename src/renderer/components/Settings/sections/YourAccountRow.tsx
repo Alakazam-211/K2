@@ -1,4 +1,4 @@
-// Settings → General → You → "Your account" (0.46.0, Rosson 2026-10-17).
+// Settings → General → You → "Your account" (0.46.0).
 // The owner picks the Connect login their own phone or laptop signs in
 // with. It replaced the per-row "This is me (owner)" checkbox on Admin
 // Access (that row now shows an "Owner's account" tag).

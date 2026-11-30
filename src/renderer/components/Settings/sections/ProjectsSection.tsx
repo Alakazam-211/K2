@@ -1845,7 +1845,7 @@ function ProjectDetail({
                   </SettingsGroup>
                 ) : null}
                 <SettingsGroup title="Agents and secrets" card>
-                  {/* First (Rosson 2026-11-10): the switch that lets this
+                  {/* First: the switch that lets this
                       agent ask for every other one on a card. */}
                   <AgentPermissionCardsRow project={project} />
                   <AgentsManageAgentsToggle project={project} />
@@ -2370,7 +2370,7 @@ export function AgentsManageAgentsToggle({
   )
 }
 
-// "Let this agent hire agents" (0.46.12, Rosson; migration 0299). DEFAULTS
+// "Let this agent hire agents" (0.46.12; migration 0299). DEFAULTS
 // OFF; on wherever the old "hire and manage agents" switch was on. Lets this
 // workspace's main agent run `k2 agent hire` (a new workspace, a template
 // hire). Writes POST /cli/agent-access/set `{workspace, toggle:
@@ -2551,7 +2551,7 @@ export function AgentsManageVaultToggle({
 }
 
 // K2 compute nodes — "Allow compute nodes". DEFAULTS OFF. The single
-// control for an agent's compute (Rosson 2026-10-11: it lives here with the
+// control for an agent's compute (it lives here with the
 // other agent permissions, not in Settings → Compute). Writes POST
 // /cli/agent-access/set `{workspace, toggle: 'compute', value}` (Owner/Admin)
 // via `setWorkspaceComputeSwitch`; the daemon then grants every machine
@@ -2774,7 +2774,7 @@ export function AgentsOperateComputeToggle({
   )
 }
 
-// Agents manage compute nodes (0194, Rosson 2026-10-18) — "Allow managing
+// Agents manage compute nodes (0194) — "Allow managing
 // compute nodes". DEFAULTS OFF. On: a local agent from this workspace adds
 // and confirms machines, renames, pauses/drains/resumes, retires and routes
 // them, and grants or revokes them for any workspace, each act an Access
@@ -3012,7 +3012,7 @@ export function AgentsManagePostgresToggle({
   )
 }
 
-// K2 projects (0162, Rosson 2026-10-14) — "Manage K2 projects". DEFAULTS
+// K2 projects (0162) — "Manage K2 projects". DEFAULTS
 // ON (projects are open by default). Off: this workspace's agent gets 403
 // `agent_permission_off` on every project mutation (create, rename, delete,
 // members, settings); reading projects and posting in its project chat
@@ -3102,7 +3102,7 @@ export function AgentsManageProjectsToggle({
   )
 }
 
-// Agents run Gardens end to end (0181, Rosson 2026-10-16) — "Manage Gardens
+// Agents run Gardens end to end (0181) — "Manage Gardens
 // and data sources". DEFAULTS OFF. On: this workspace's agent approves data
 // sources (its own proposals and others'), binds a secret it may already
 // use, pauses, pins, enables triggers and edits Gardens and widgets with no

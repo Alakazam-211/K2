@@ -1,5 +1,5 @@
 // The ticket's chat rail — the pre-redesign ticket chat surface, restored
-// (Rosson, after the 0.43.2 board review: the rail had lost its compose
+// (after the 0.43.2 board review: the rail had lost its compose
 // box). It is the old FeedbackItemView's two tabs, moved to the right of
 // the brief:
 //
@@ -28,7 +28,7 @@
 // the ticket's agent terminal as its terminal drawer (TicketThreadPane).
 // The tabs below are an older server's.
 //
-// Zen's Tickets view (Rosson 2026-10-04) shows the chat only: it provides
+// Zen's Tickets view shows the chat only: it provides
 // `TicketRailTerminalContext` = false, so the rail draws no tabs and no
 // Agent terminal, just the Thread.
 //
@@ -315,7 +315,7 @@ function DiscussionStatus({ item, onChanged }: { item: FeedbackShow; onChanged: 
 
 // ── Thread tab (the restored ThreadTab) ──────────────────────────────────
 //
-// Rosson 2026-10-18: it wears the Thread's look in every Style
+// It wears the Thread's look in every Style
 // (`components/Thread/ThreadChat`): the Thread's bubbles and "author ·
 // time", its message box and round Send (Enter sends, Shift+Enter is a new
 // line, ⌘/Ctrl+Enter still sends), the quick answers as soft pills above
@@ -444,7 +444,7 @@ export function ThreadTab({
   const listShown = item !== null && !error
   // At the bottom, the list stays at its true bottom when the message box
   // grows (a new line) or the rows change size; typing never moves it
-  // (Rosson 2026-10-24). Scrolled up, nothing moves.
+  //. Scrolled up, nothing moves.
   const follow = useFollowOnResize({
     scroller,
     targets: () => [scrollRef.current],

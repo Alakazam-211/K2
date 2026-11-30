@@ -1,5 +1,5 @@
-// Settings → 3rd Party Bots → Hermes / Instinct / Muse / Dots (0.45.7,
-// Rosson). Placeholder pages for bot providers K2 doesn't support yet; the
+// Settings → 3rd Party Bots → Hermes / Instinct / Muse / Dots (0.45.7).
+// Placeholder pages for bot providers K2 doesn't support yet; the
 // nav marks each leaf "Soon". When a provider ships, its row in
 // `THIRD_PARTY_BOTS` (Settings.tsx) gets a capability and a real page, like
 // Grok Bot.

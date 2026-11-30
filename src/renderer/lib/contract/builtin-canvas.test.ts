@@ -82,7 +82,7 @@ function fakeK2(opts: Any = {}): Any {
       nodes: async () => {
         log.nodes++
         if (opts.computeError) throw Object.assign(new Error('nope'), { code: 'cap_not_granted', message: 'compute.nodes needs compute:nodes' })
-        return { at: NOW, controller: 'rosson.k2.dev', nodes: opts.nodes || [] }
+        return { at: NOW, controller: 'rosita.k2.dev', nodes: opts.nodes || [] }
       },
     },
     agents: {

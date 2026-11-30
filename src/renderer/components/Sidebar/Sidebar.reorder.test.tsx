@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// Drag-to-reorder in the Agents nav (Rosson 2026-10-16: "reorganize the
-// agents in the main nav without having to go to the workspace settings
-// page"). The real Sidebar is rendered; its row leaves (avatar, presence,
+// Drag-to-reorder in the Agents nav (reorder the
+// agents in the main nav without going to the workspace settings
+// page). The real Sidebar is rendered; its row leaves (avatar, presence,
 // tags, git, activity) are stubbed.
 //
 // Asserted:

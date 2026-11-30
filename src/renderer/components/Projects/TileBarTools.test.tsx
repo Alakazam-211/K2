@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// An agent tile's bell and search sit in its bar (Rosson, 2026-11-11): Thread
+// An agent tile's bell and search sit in its bar (2026-11-11): Thread
 // view both, Chatter view search only, Terminal and Heartbeats neither. They
 // are the bar's quiet icon buttons (the ×'s look), and ⌘F anywhere in the
 // tile opens the search under the bar.

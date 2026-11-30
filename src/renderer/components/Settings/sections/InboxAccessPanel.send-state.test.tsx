@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Appa/Baden (macOS 0.45.4): Settings showed appa's level "Send" on the
+// Appa/Bixby (macOS 0.45.4): Settings showed appa's level "Send" on the
 // linked Gmail while every send was gated by appa's workspace agent-send
 // gate. The panel must show the EFFECTIVE state next to a Send level
 // (daemon `sendState`) and offer "Turn on sending" when it is blocked.
@@ -19,7 +19,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }))
 vi.mock('@/stores/projects', () => ({
   useProjectsStore: (sel: (s: { projects: Array<{ id: string; name: string }> }) => unknown) =>
-    sel({ projects: [{ id: 'p-baden', name: 'baden' }, { id: 'p-appa', name: 'appa' }] }),
+    sel({ projects: [{ id: 'p-bixby', name: 'bixby' }, { id: 'p-appa', name: 'appa' }] }),
 }))
 vi.mock('./email-api', async (orig) => {
   const real = await orig<typeof import('./email-api')>()
@@ -39,12 +39,12 @@ import type { Inbox, InboxParticipant } from './email-api'
 
 function inbox(appa: Partial<InboxParticipant>): Inbox {
   return {
-    address: 'baden@gmail.com',
+    address: 'bixby@gmail.com',
     source: 'linked',
     displayName: null,
     status: 'connected',
     primary: {
-      projectId: 'p-baden', workspace: 'baden', level: 'send', canManage: true, canDelete: false,
+      projectId: 'p-bixby', workspace: 'bixby', level: 'send', canManage: true, canDelete: false,
       agentSend: 'on', sendState: 'on',
     },
     grants: [{
@@ -90,13 +90,13 @@ describe('sendStateNote', () => {
 })
 
 describe('InboxAccessPanel effective send state', () => {
-  it("Baden's case: appa at Send with the gate off shows BLOCKED and a Turn on button", async () => {
+  it("Bixby's case: appa at Send with the gate off shows BLOCKED and a Turn on button", async () => {
     render(<Harness start={inbox({})} />)
     const line = screen.getByTestId('send-state-p-appa')
     expect(line.getAttribute('data-send-state')).toBe('blocked_off')
     expect(line.textContent).toContain("Can't send yet: sending is off for this workspace's agents")
     // The primary (gate on) says it works, with no button.
-    const primary = screen.getByTestId('send-state-p-baden')
+    const primary = screen.getByTestId('send-state-p-bixby')
     expect(primary.textContent).toContain('Sending is on')
     expect(primary.querySelector('button')).toBeNull()
 

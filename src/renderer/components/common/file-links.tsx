@@ -1,4 +1,4 @@
-// Thread file links (Rosson 2026-10-18): "file paths that lead to somewhere
+// Thread file links: "file paths that lead to somewhere
 // in this workspace are clickable. If they're outside the workspace then
 // they're not clickable."
 //

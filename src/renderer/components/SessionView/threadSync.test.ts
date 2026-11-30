@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Thread sync (Rosson 2026-10-04): "when other systems (like a garden
+// Thread sync: "when other systems (like a garden
 // view) add messages to a thread, that message doesn't appear in the
 // thread in other places." Every Thread surface — the Agents page Thread
 // pane, a Home room, a Zen Garden conversation — is a `useOverlayThread`.
@@ -209,8 +209,8 @@ beforeEach(async () => {
   })
   daemonCliPost.mockImplementation(async (route: string, body: Record<string, string>) => {
     if (route !== 'thread/post') throw new Error(`unexpected POST ${route}`)
-    const row = write(`own-${server.seq + 1}`, 'rosson', body.text, 'compose')
-    return { ok: true, id: row.id, seq: row.seq, from: 'rosson', body: body.text, kind: 'text', via: 'compose', conversation_id: server.conv }
+    const row = write(`own-${server.seq + 1}`, 'rosita', body.text, 'compose')
+    return { ok: true, id: row.id, seq: row.seq, from: 'rosita', body: body.text, kind: 'text', via: 'compose', conversation_id: server.conv }
   })
 })
 
@@ -249,7 +249,7 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
     expect(ids(view.result.current.items)).toEqual(['a1'])
 
     // Another surface posts; the daemon pushes the frame to this view.
-    const fromGarden = write('g2', 'rosson', 'sent from the Garden', 'compose')
+    const fromGarden = write('g2', 'rosita', 'sent from the Garden', 'compose')
     broadcast(fromGarden)
     const fromAgent = write('a3', 'sales', 'on it')
     broadcast(fromAgent)
@@ -297,7 +297,7 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
     await waitFor(() => expect(live().length).toBe(1))
     // Written after the snapshot, before this view subscribed: no frame
     // will ever come for it.
-    write('g2', 'rosson', 'sent from the Garden', 'compose')
+    write('g2', 'rosita', 'sent from the Garden', 'compose')
     act(() => live()[0].open())
     await waitFor(() => expect(ids(view.result.current.items)).toEqual(['a1', 'g2']))
     // The delta since the snapshot's newest row (it also carries a card
@@ -321,7 +321,7 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
     act(() => sock.drop())
     // While this view is offline: a Garden message, and the card answered
     // in another window.
-    write('g2', 'rosson', 'sent while you were away', 'compose')
+    write('g2', 'rosita', 'sent while you were away', 'compose')
     rewrite('card', (doc) => ({
       ...doc,
       choice: { ...(doc.choice as Record<string, unknown>), status: 'answered', answer: 'Ship' },
@@ -343,7 +343,7 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
     write('a1', 'sales', 'hello')
     const { view, sock } = await mountLive('conv-1')
     act(() => sock.drop())
-    write('g2', 'rosson', 'from the Garden', 'compose')
+    write('g2', 'rosita', 'from the Garden', 'compose')
     // The backoff would wait a minute; focus does not.
     act(() => {
       window.dispatchEvent(new Event('focus'))
@@ -361,7 +361,7 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
     // New pinned Chat: the address resolves elsewhere; the Garden posts there.
     server.conv = 'conv-2'
     server.rows = []
-    write('n1', 'rosson', 'to the new chat', 'compose')
+    write('n1', 'rosita', 'to the new chat', 'compose')
     act(() => sock.drop())
     await waitFor(() => expect(live().length).toBe(1))
     act(() => live()[0].open())
@@ -400,14 +400,14 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
         seq: 9,
         id: 'elsewhere',
         conversation_id: 'conv-other',
-        doc: { id: 'elsewhere', kind: 'text', from: 'rosson', body: 'other agent', via: 'compose' },
+        doc: { id: 'elsewhere', kind: 'text', from: 'rosita', body: 'other agent', via: 'compose' },
       })
     })
     expect(ids(view.result.current.items)).toEqual(['a1'])
   })
 })
 
-// Rosson 2026-10-07: "if you send a message in the Thread for Codex, the
+// "if you send a message in the Thread for Codex, the
 // response from Codex doesn't land in the Thread. You have to refresh, and
 // then the first message you sent disappears". Codex mints its own id, so
 // its Thread starts under the pane key; on adoption the daemon moves the
@@ -416,7 +416,7 @@ describe('Thread sync: every view converges on the daemon’s Thread', () => {
 describe('Thread sync: a Thread that moves on adoption (Codex/Hermes)', () => {
   it('follows the move: keeps the first message, re-subscribes on the new key, shows the reply', async () => {
     server.conv = 'pane-1'
-    write('u1', 'rosson', 'hello codex', 'compose')
+    write('u1', 'rosita', 'hello codex', 'compose')
     const { view, sock } = await mountLive(null)
     expect(view.result.current.conversationId).toBe('pane-1')
     expect(ids(view.result.current.items)).toEqual(['u1'])
@@ -455,7 +455,7 @@ describe('Thread sync: a Thread that moves on adoption (Codex/Hermes)', () => {
         seq: 9,
         id: 'own-9',
         conversation_id: 'codex-1',
-        doc: { id: 'own-9', kind: 'text', from: 'rosson', body: 'thanks', via: 'compose' },
+        doc: { id: 'own-9', kind: 'text', from: 'rosita', body: 'thanks', via: 'compose' },
       })
     })
     expect(ids(view.result.current.items)).toEqual(['u1', 'a2', 'a3', 'own-9'])
@@ -469,7 +469,7 @@ describe('Thread sync: a Thread that moves on adoption (Codex/Hermes)', () => {
 
     // The moved first message sorts before the reply; seqs were renumbered.
     server.rows = [
-      { collection: 'thread', seq: 1, id: 'u0', doc: { id: 'u0', kind: 'text', from: 'rosson', body: 'hello codex', via: 'compose' } },
+      { collection: 'thread', seq: 1, id: 'u0', doc: { id: 'u0', kind: 'text', from: 'rosita', body: 'hello codex', via: 'compose' } },
       { collection: 'thread', seq: 2, id: 'a1', doc: { id: 'a1', kind: 'text', from: 'sales', body: 'early reply', via: 'thread' } },
     ]
     server.seq = 2
@@ -507,7 +507,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
 
   it('every socket open reads the live turn (since_seq never replays activity)', async () => {
     setOverlayReconnectBaseForTests(5)
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     server.turn = body()
     const { view, sock } = await mountLive('conv-1')
     await waitFor(() => expect(view.result.current.turn?.turnId).toBe('turn-1'))
@@ -524,7 +524,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
   })
 
   it('activity frames move the turn and never the items (T-S7c); an end ends it', async () => {
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     const { view, sock } = await mountLive('conv-1')
     await waitFor(() => expect(server.turnAsks).toHaveLength(1))
     const items = view.result.current.items
@@ -548,7 +548,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
   // the end among them, and the bar stuck on "working". Now it sends an
   // `activity_reset` with the turn as it is now (or null).
   it('an activity_reset replaces a stuck turn: null clears it, a body replaces it', async () => {
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     const { view, sock } = await mountLive('conv-1')
     await waitFor(() => expect(server.turnAsks).toHaveLength(1))
     act(() => sock.activity(body({ rev: 4, state: 'monitoring', phase: 'children', line: null })))
@@ -564,7 +564,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
   })
 
   it('a catch-up answer older than a frame that arrived meanwhile is dropped', async () => {
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     let release!: () => void
     server.turnGate = new Promise((r) => {
       release = r
@@ -817,7 +817,7 @@ describe('Thread sync: re-sync by delta (speed pass P3)', () => {
     })
     expect(view.result.current.items).toHaveLength(300)
     // A new message whose frame never came (a half-open socket after sleep).
-    write('m301', 'rosson', 'while asleep', 'compose')
+    write('m301', 'rosita', 'while asleep', 'compose')
     const before = server.deltas.length
     focusLater()
     await waitFor(() => expect(view.result.current.items).toHaveLength(301))
@@ -850,7 +850,7 @@ describe('Thread sync: re-sync by delta (speed pass P3)', () => {
 
   it('a message deleted elsewhere shows as its tombstone after a reconnect', async () => {
     setOverlayReconnectBaseForTests(5)
-    write('p1', 'rosson', 'my password is hunter2', 'compose')
+    write('p1', 'rosita', 'my password is hunter2', 'compose')
     write('a2', 'sales', 'noted')
     const { view, sock } = await mountLive('conv-1')
     act(() => sock.drop())
@@ -899,9 +899,9 @@ describe('Thread sync: re-sync by delta (speed pass P3)', () => {
     const { view, sock } = await mountLive('conv-1')
     act(() => sock.drop())
     server.deltaLimit = 2
-    write('g3', 'rosson', 'one', 'compose')
-    write('g4', 'rosson', 'two', 'compose')
-    write('g5', 'rosson', 'three', 'compose')
+    write('g3', 'rosita', 'one', 'compose')
+    write('g4', 'rosita', 'two', 'compose')
+    write('g5', 'rosita', 'three', 'compose')
     await waitFor(() => expect(live().length).toBe(1))
     act(() => live()[0].open())
     await waitFor(() => expect(ids(view.result.current.items)).toEqual(['a1', 'a2', 'g3', 'g4', 'g5']))

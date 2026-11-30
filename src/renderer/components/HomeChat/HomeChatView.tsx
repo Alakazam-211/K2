@@ -1,6 +1,6 @@
 // A DM or a channel in Home's main area (prd-home-people-channels-v1 §8).
 //
-// It LOOKS like the Thread (Rosson: "almost the same as today's Thread"):
+// It LOOKS like the Thread ("almost the same as today's Thread"):
 // `ThreadChatScope`, the Thread's bubbles and runs, its message box, the
 // render window and the reply chip, all from the Thread kit. Its DATA is
 // not the Thread's: DMs and channels come from Sew through this server's

@@ -13,7 +13,7 @@
 //
 // What decides a column, strongest first:
 //   1. the last fold saved here: the person's click on K2's chevron or tab,
-//      or a widget's `k2.layout.set` / `toggle` (0.46.4, Rosson 2026-10-24).
+//      or a widget's `k2.layout.set` / `toggle` (0.46.4).
 //      A widget may fold only within 5 s of the person's press in it, 4 a
 //      second (`zen-custom-bridge`), so it is still the person asking (Q4:
 //      no unprompted folds) and it is saved the same way;

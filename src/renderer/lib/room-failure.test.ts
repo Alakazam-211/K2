@@ -31,7 +31,7 @@ describe('roomFailure', () => {
     expect(roomFailure({ ...base, entry: entry({ role: 'admin' }) })).toBeNull()
   })
 
-  it('the floor is 0.41.0 (MS30; 0.43.2 Z5, Rosson Q5)', () => {
+  it('the floor is 0.41.0 (MS30; 0.43.2 Z5)', () => {
     expect(HOME_ROOM_MIN_VERSION).toBe('0.41.0')
   })
 

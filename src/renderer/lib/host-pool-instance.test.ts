@@ -65,7 +65,7 @@ const B: ConnectHost = {
   id: 'id-b',
   label: 'Box B',
   hostname: 'b.k2.dev',
-  username: 'rosson',
+  username: 'rosita',
   port: 443,
   secure: true,
   token: 'tok-old',
@@ -102,10 +102,10 @@ beforeEach(async () => {
       if (u.pathname === '/cli/auth/login') {
         loginPosts += 1
         validTokens.add('tok-new')
-        return json(200, { token: 'tok-new', username: 'rosson', expiresAt: '2026-10-07T00:00:00Z', mustChangePassword: false })
+        return json(200, { token: 'tok-new', username: 'rosita', expiresAt: '2026-10-07T00:00:00Z', mustChangePassword: false })
       }
       if (!validTokens.has(token)) return json(403, { error: 'Invalid or missing auth token' })
-      if (u.pathname === '/cli/auth/whoami') return json(200, { username: 'rosson', owner: false, role: 'member' })
+      if (u.pathname === '/cli/auth/whoami') return json(200, { username: 'rosita', owner: false, role: 'member' })
       if (u.pathname === '/cli/agents/list') return json(200, { agents: ['anna'] })
       throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
     }),
@@ -206,7 +206,7 @@ describe('request cap and retry (MS25, MS23)', () => {
         await new Promise<void>((r) => releases.push(r))
         // boot-status-views-v1: the pool sends the host's token (`?token=`).
         if (new URL(url).pathname === '/boot-status') return json(200, { phase: 'ready', version: '0.41.6', protocol: 1, instanceId: 'i-b' })
-        return json(200, { username: 'rosson', role: 'member', workspaces: [] })
+        return json(200, { username: 'rosita', role: 'member', workspaces: [] })
       }),
     )
     const calls = Array.from({ length: 4 }, () => daemonCliGet(scopeForHost('b.k2.dev'), 'agents/list'))

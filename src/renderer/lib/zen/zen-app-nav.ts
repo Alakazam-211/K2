@@ -1,9 +1,9 @@
-// Rosson 2026-10-04 — the `app:navigate` bridge verbs behind Zen's nav rail
+// The `app:navigate` bridge verbs behind Zen's nav rail
 // (`nav-rail` widget, Garden 1's thin left rail).
 //
 //   bridge.call('app.open', 'home' | 'agents' | 'projects' | 'tickets')
-//     Switches the Garden's VIEW in this window; Zen stays on (Rosson,
-//     2026-10-04: Agents, Projects and Tickets open Zen versions of those
+//     Switches the Garden's VIEW in this window; Zen stays on
+//     (Agents, Projects and Tickets open Zen versions of those
 //     pages inside the Garden). `home` is the Garden's own page. It never
 //     touches the app's page store: the page under Zen stays put. The view
 //     is per window and remembered (`k2.zen.window.v1.<label>`).

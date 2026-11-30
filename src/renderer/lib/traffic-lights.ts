@@ -10,7 +10,7 @@ import { TOP_BAR_PAD_X_PX, TRAFFIC_LIGHT_CLUSTER_RIGHT_PX } from './desktop-chro
 export const TRAFFIC_LIGHT_Y_NUDGE_PX = 3
 
 /**
- * Zen's own stoplight inset (Rosson 2026-10-04): a Garden has more room, so
+ * Zen's own stoplight inset: a Garden has more room, so
  * in Zen the lights come down and to the right by this much, before the
  * theme's `[chrome] stoplight-offset` nudge. Leaving Zen hands the window
  * back to the Style, which never adds it.

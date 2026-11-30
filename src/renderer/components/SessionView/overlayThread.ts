@@ -281,7 +281,7 @@ export interface SecretInject {
 export interface OverlayHandoff {
   deliveryId: string
   name: string
-  /** The sender: `sales` (this server) or `sales::rosson.k2.dev`. */
+  /** The sender: `sales` (this server) or `sales::rosita.k2.dev`. */
   from: string
   host?: string | null
   kind: string
@@ -1224,8 +1224,8 @@ export interface ThreadTurnEnd {
   at: number
 }
 
-/** One child of the turn's session, by name (0.46.5, Rosson 2026-10-27:
- *  "show what's actually going on"): a subagent, a background shell or a
+/** One child of the turn's session, by name (0.46.5,
+ *  to show what is actually going on): a subagent, a background shell or a
  *  monitor. The daemon picks the label (a subagent's type, a shell's
  *  redacted command line, a task type); the renderer only says it. */
 export interface ThreadTurnChild {

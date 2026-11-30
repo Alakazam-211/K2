@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-10-04 — how a Garden starts: "Start with the default" on an
+// How a Garden starts: "Start with the default" on an
 // empty Garden, and "Start empty and ask my agent" from + New Garden.
 // Through the real ZenHost, Zen root, page, template controls, bridge and
 // the real empty-Garden widget. Only the edges are faked: the daemon
@@ -170,7 +170,7 @@ import { ZenGardenEmptyWidget, ZEN_START_DEFAULT } from './widgets/ZenGardenEmpt
 
 const GARDEN_1: Garden = { id: 'g-default', name: 'Garden 1', template: 'k2.texting@1' }
 const GARDEN_2: Garden = { id: 'g-garden2', name: 'Garden 2', template: 'k2.blank@1' }
-const LOCAL_AGENT = { address: 'cortana::local', workspaceId: 'p1', label: 'cortana' }
+const LOCAL_AGENT = { address: 'corvina::local', workspaceId: 'p1', label: 'corvina' }
 
 let lastRected: Element | null = null
 const fakeGeometry: ZenGeometry = {
@@ -363,7 +363,7 @@ describe('+ New Garden → Start empty and ask my agent', () => {
     await act(async () => void fireEvent.click(el('[data-zen-new-garden-create]')))
     await pageReady('k2.blank@1')
     expect(h.calls.filter((c) => c.route === 'zen/garden/new').map((c) => c.data)).toEqual([{ name: 'Ideas', template: 'blank' }])
-    await waitFor(() => expect(el('[data-zen-ask-chooser]').querySelector('[data-zen-ask-agent="cortana::local"]')).not.toBeNull())
+    await waitFor(() => expect(el('[data-zen-ask-chooser]').querySelector('[data-zen-ask-agent="corvina::local"]')).not.toBeNull())
     expectNoSafeMode()
 
     // Leave and come back: the empty page again, no chooser.

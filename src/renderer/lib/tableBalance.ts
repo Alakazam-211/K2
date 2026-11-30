@@ -3,8 +3,8 @@
 // Keep the two copies in sync: change it there first, then copy it here
 // below this header. The desktop wrapper is components/common/BalancedTable.tsx.
 
-// Column widths that make a markdown table as short as possible (Rosson,
-// 2026-11-07): the browser's auto layout hands the room to the column with
+// Column widths that make a markdown table as short as possible:
+// the browser's auto layout hands the room to the column with
 // the most text, so short columns ("Status", "on main, pushed") wrap into
 // tall rows. Here every split of the width is scored by the table's height
 // in lines (each row is as tall as its tallest cell), even if one row ends

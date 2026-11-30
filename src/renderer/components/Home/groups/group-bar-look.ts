@@ -1,7 +1,7 @@
 // Home groups: the look's numbers in one place (K2 Design's home-groups
-// notes). The bar's glyph size is ONE constant (Rosson chose 12 px over the
-// mock's 8 px, 2026-11-14, then 15% bigger, 14 px, 2026-11-15), and the space between glyphs is the nav
-// footer's own gap between "Add Agent" and « (Rosson, 2026-11-14). The
+// notes). The bar's glyph size is ONE constant (12 px over the
+// mock's 8 px, then 15% bigger, 14 px), and the space between glyphs is the nav
+// footer's own gap between "Add Agent" and « (2026-11-14). The
 // target size, the line weight, the bare numeral and the CSS tokens
 // (`--k2-group-icon`, `--k2-group-gap`, `--k2-group-target`, set on the
 // bar's root) all follow GROUP_BAR_ICON_PX and GROUP_BAR_GAP_PX.
@@ -9,7 +9,7 @@
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
 import { NAV_COLLAPSE_GAP_PX } from '@/components/Sidebar/SidebarCollapseButton'
 
-/** The bar's glyph size (px). Rosson's pick: 12 (the mock drew 8), then
+/** The bar's glyph size (px). 12 (the mock drew 8), then
  *  15% bigger: 12 × 1.15 = 13.8, drawn at 14 for whole pixels. */
 export const GROUP_BAR_ICON_PX = 14
 
@@ -58,7 +58,7 @@ export function groupNumeralPx(px: number): number {
 }
 
 /** The Groups dialog: up to 880 wide, kept 16 px from the window's sides,
- *  and 80% of the window's height (Rosson), centred. Two panes need 640 px
+ *  and 80% of the window's height, centred. Two panes need 640 px
  *  of width. Only its lists and the icon grid scroll. */
 export const GROUP_DIALOG_MAX = { width: 880 } as const
 /** The dialog's height as a share of the window's (`--k2-vh`, zoom-aware). */

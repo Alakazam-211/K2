@@ -261,7 +261,7 @@
 [data-style="glass"] [data-chrome="bar"]:not(:has(.k2-stoplight-spacer)):not([data-zen-root] *) { padding-left: 0; }
 /* Both capsules: 24px controls 3px in from the rim on every side, so a
    selected or hovered circle sits evenly inside, like the phone's thumb. 8px
-   between controls (Rosson, 2026-11-09: 4px was too packed). */
+   between controls (2026-11-09: 4px was too packed). */
 [data-style="glass"] :is([data-top-bar-cluster], [data-page-tabs]):not([data-zen-root] *) {
   --k2-capsule-gap: 8px;
   padding: 3px;
@@ -297,7 +297,7 @@
   color: var(--color-on-accent);
   /* Glass on the selected circle, drawn so it reads on desktop displays: a
      soft light falling from the top, and a faint rim all the way round. The
-     phone's top-only 0.5px line showed as a band here (Rosson, 2026-11-09). */
+     phone's top-only 0.5px line showed as a band here (2026-11-09). */
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0) 70%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 1px 4px color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
@@ -524,7 +524,7 @@
   background: var(--color-accent-fill);
   /* Glass on the selected pill, drawn so it reads on desktop displays: a
      soft light at the top that is gone before the label, and a faint rim.
-     The phone's top-only 0.5px line showed as a band here (Rosson,
+     The phone's top-only 0.5px line showed as a band here (Rosita,
      2026-11-09). */
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 45%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 1px 3px color-mix(in srgb, var(--color-accent) 30%, transparent);

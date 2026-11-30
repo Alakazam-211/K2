@@ -5,7 +5,7 @@
 //   Switch 1  "Build and run Apps"
 //     Switch 2  "Manage its Apps end to end"
 //   "Let this agent manage its Apps' users" (0225: its own switch, the
-//   owner's both ways; Rosson 2026-10-26: in this box with the others)
+//   owner's both ways; in this box with the others)
 //   "Loosening the wall always asks you."
 //   Cores     Database · Files and rooms · Thread · Mail · Sew
 //

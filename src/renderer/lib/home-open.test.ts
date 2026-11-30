@@ -49,7 +49,7 @@ const B: ConnectHost = {
 }
 
 const remoteRow: HomeRow = { address: 'anna::b.k2.dev', workspaceId: 'pb', label: 'Anna' }
-const localRow: HomeRow = { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' }
+const localRow: HomeRow = { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' }
 
 let pickHost: ReturnType<typeof vi.fn>
 let setActiveProject: ReturnType<typeof vi.fn>
@@ -91,7 +91,7 @@ beforeEach(() => {
   setActiveProject = vi.fn()
   useConnectHostStore.setState({ hosts: [B], activeHost: 'local', pickHost } as never)
   useProjectsStore.setState({
-    projects: [{ id: 'pl', name: 'cortana', path: '/ws/cortana', handle: 'cortana', workspaces: [] }],
+    projects: [{ id: 'pl', name: 'corvina', path: '/ws/corvina', handle: 'corvina', workspaces: [] }],
     setActiveProject,
   } as never)
   usePageViewStore.getState().setPage('agents')

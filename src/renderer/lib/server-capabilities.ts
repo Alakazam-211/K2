@@ -109,7 +109,7 @@ export const FEATURES = {
    *  remote hides the panel instead of hammering 404s. Local is always
    *  true via serverSupports. */
   'usage-turns': '0.40.150',
-  /** Home M4 (MS30) and 0.43.2 Z5 (Rosson Q5, 2026-10-03): the oldest K2
+  /** Home M4 (MS30) and 0.43.2 Z5 (2026-10-03): the oldest K2
    *  that opens in place on Home. Below it a Home row switches the window
    *  instead (`lib/home-room-floor.ts`), and a room already open says which
    *  version it needs (`lib/room-failure.ts`). It sits above the read-only
@@ -130,7 +130,7 @@ export const FEATURES = {
    *  `/cli/heartbeat/*` app doors. Must be at or above
    *  `heartbeat-next-fire` (the app rows carry those fields). Settings →
    *  User Access offers the two caps only at or above this. Moves to the
-   *  real version at the release cut (Rosson R5: 0.43.0). */
+   *  real version at the release cut (0.43.0). */
   'app-heartbeats': '0.43.0',
   /** App identity surface (0.45.5): the `agent:identity` / `agent:handle`
    *  app caps and `GET|POST /cli/agent/identity`, `POST /cli/agent/handle`.
@@ -143,7 +143,7 @@ export const FEATURES = {
    *  above this (an older server refuses the unknown cap). Confirm at the
    *  release cut. */
   'agent-config-write': '0.45.6',
-  /** Thread downloads (0.46.3, Rosson 2026-10-22): the `files:download`
+  /** Thread downloads (0.46.3): the `files:download`
    *  app cap, `canDownload` on Thread attachments and
    *  `GET /cli/thread/attachment?mode=download`. Settings → User Access
    *  offers the cap only at or above this (an older server refuses the

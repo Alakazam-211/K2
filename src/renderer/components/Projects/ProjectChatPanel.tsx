@@ -1,6 +1,6 @@
 // Projects V1 P6 (prd-projects-v1 §6.4, reshaped by §6.7.3) — the
 // project chat as a full-height RIGHT-HAND side panel of the dashboard
-// area (was a bottom drawer). Since 0.46.1 (Rosson 2026-10-18) its stream
+// area (was a bottom drawer). Since 0.46.1 its stream
 // and message box are the Thread's (`components/Thread/ThreadChat`): the
 // Thread's bubbles, "author · time", markdown, list spacing, message box
 // and round Send, in every K2 Style. Data, routes, unread/mute and the PoC
@@ -273,7 +273,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
   const runs = useMemo(() => threadRunWindow(runInputs, win.lo, win.hi), [runInputs, win.lo, win.hi])
   // At the bottom, the list stays at its true bottom when the message box
   // grows (a new line) or the rows change size; typing never moves it
-  // (Rosson 2026-10-24). Scrolled up, nothing moves.
+  //. Scrolled up, nothing moves.
   const follow = useFollowOnResize({
     scroller: () => scrollRef.current,
     targets: () => [scrollRef.current?.querySelector('[data-thread-column]')],
@@ -500,7 +500,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
       </div>
 
       {/* The stream and the message box wear the Thread's look in every
-          Style (Rosson 2026-10-18; components/Thread/ThreadChat). */}
+          Style (components/Thread/ThreadChat). */}
       {/* 0.46.3: paths that are files in the project's Point of Contact
           workspace are links, like the main Thread. */}
       <WorkspaceFileLinks workspace={show.pocWorkspaceId} scope={primaryScope()}>

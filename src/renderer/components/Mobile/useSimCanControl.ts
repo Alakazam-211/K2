@@ -1,5 +1,5 @@
-// May this viewer tap, type, boot and stop the device? (Rosson 2026-10-27:
-// remote Connect Members watch, they don't tap.)
+// May this viewer tap, type, boot and stop the device? (Remote
+// Connect Members watch, they don't tap.)
 //
 // The daemon decides and enforces it. The tab only hides controls it would
 // refuse:

@@ -1,4 +1,4 @@
-// A built-in widget that needs a Beta core (the Board, Rosson 2026-11-01).
+// A built-in widget that needs a Beta core (the Board).
 //
 // `k2:board@<n>` runs only while the Board core is on (Settings → Cores →
 // Multiplayer, `k2 doc cores on board`). Off, the widget's place shows a

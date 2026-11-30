@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// One attach for every box (Rosson 2026-11-23: "when you add the UI with the
-// + we just keep it identical to what we have elsewhere"). The agent chat's
+// One attach for every box (the UI with
+// the + is identical everywhere). The agent chat's
 // compose bar and a Home DM or channel's box draw the SAME components from
 // `ComposeAttach`: the "+" (`ComposeAttachButton`, the same markup in both)
 // and the chips (`ComposeAttachmentChip`). Fail loud.

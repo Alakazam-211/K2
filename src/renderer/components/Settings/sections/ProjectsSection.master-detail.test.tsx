@@ -59,12 +59,12 @@ beforeEach(() => {
     focusGroups: [{ id: 'g1', name: 'Labs', color: null, tabOrder: 0 }],
     focusGroupsEnabled: true,
   } as never)
-  // Listed order: Pinned (cortana), Labs (atlas, beacon), Ungrouped (delta).
+  // Listed order: Pinned (corvina), Labs (atlas, beacon), Ungrouped (delta).
   useProjectsStore.setState({
     projects: [
       workspace('a', 'atlas', { focusGroupId: 'g1' }),
       workspace('b', 'beacon', { focusGroupId: 'g1' }),
-      workspace('c', 'cortana', { pinned: 1 }),
+      workspace('c', 'corvina', { pinned: 1 }),
       workspace('d', 'delta'),
     ],
   } as never)
@@ -102,7 +102,7 @@ describe('side by side', () => {
     expect(document.querySelector('[data-workspaces-layout="two-column"]')).toBeTruthy()
     // Pinned comes first in the list.
     expect(selectedRowIds()).toEqual(['c'])
-    expect(shownName()).toBe('cortana')
+    expect(shownName()).toBe('corvina')
     expect(screen.getByRole('tablist', { name: 'Workspace settings' })).toBeTruthy()
     // No page to go back from.
     expect(screen.queryByTestId('workspaces-back')).toBeNull()
@@ -153,7 +153,7 @@ describe('side by side', () => {
 
   it('Advanced worktree rows start on the card\'s text edge (no leading icon)', () => {
     useProjectsStore.setState({
-      projects: [workspace('c', 'cortana', { pinned: 1, workspaces: [{ id: 'w1', name: 'main', branch: 'main', type: 'branch' }] })],
+      projects: [workspace('c', 'corvina', { pinned: 1, workspaces: [{ id: 'w1', name: 'main', branch: 'main', type: 'branch' }] })],
     } as never)
     render(<ProjectsSection />)
     fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }))
@@ -196,12 +196,12 @@ describe('side by side', () => {
     expect(document.activeElement).toBe(row('b'))
     fireEvent.keyDown(row('b'), { key: 'ArrowUp' })
     fireEvent.keyDown(row('a'), { key: 'ArrowUp' })
-    expect(shownName()).toBe('cortana')
+    expect(shownName()).toBe('corvina')
     expect(document.activeElement).toBe(row('c'))
     // A key on the pin button stays the button's.
     const pin = within(row('d')).getByRole('button', { name: 'Pin delta to top' })
     fireEvent.keyDown(pin, { key: 'Enter' })
-    expect(shownName()).toBe('cortana')
+    expect(shownName()).toBe('corvina')
   })
 
   it('a search that hides the shown workspace selects the first match; one that still matches stays', () => {

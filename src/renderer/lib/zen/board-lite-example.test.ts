@@ -2,7 +2,7 @@
 // The board-lite widget example (crates/k2-core/src/zen/examples/board-lite;
 // contract-garden-data-v1 §11.4, §12.3/§12.4) against a fake `k2` with the
 // Garden data SDK shape (contract §7.2): store.list/get/put/delete/subscribe
-// and viewer(). Proves Baden's Board flow at the widget's edge:
+// and viewer(). Proves Bixby's Board flow at the widget's edge:
 //   - one key per object under the placement's config.prefix;
 //   - an agent's write shows live (no reload), labelled with its handle;
 //   - field-level writes: a conflict re-reads and re-applies only the
@@ -59,7 +59,7 @@ function fakeK2(opts: { prefix?: string; caps?: string[]; listError?: string } =
     ready: () => {
       ready += 1
     },
-    viewer: async () => ({ kind: 'owner', name: 'Rosson' }),
+    viewer: async () => ({ kind: 'owner', name: 'Rosita' }),
     store: {
       list: async (o: { prefix: string; after?: string; limit?: number }) => {
         if (opts.listError) throw new K2Error(opts.listError)
@@ -172,7 +172,7 @@ describe('board-lite example', () => {
     expect(sticky(`${P}obj/a`)?.dataset.color).toBe('blue')
     expect(sticky(`${P}obj/a`)?.style.left).toBe('10px')
     expect(sticky(`${P}obj/c`)?.querySelector('.by')?.textContent).toBe('board-keeper')
-    expect(sticky(`${P}obj/a`)?.querySelector('.by')?.textContent).toBe('Rosson')
+    expect(sticky(`${P}obj/a`)?.querySelector('.by')?.textContent).toBe('Rosita')
     expect(document.querySelector('[data-key="project/8/board/1/obj/z"]')).toBeNull()
     expect(f.subs.map((s) => s.prefix)).toEqual([`${P}obj/`])
     expect((document.getElementById('add') as HTMLButtonElement).disabled).toBe(false)
@@ -205,7 +205,7 @@ describe('board-lite example', () => {
     expect(typeof put.value.batch).toBe('string')
     expect(put.value.id).toBe(put.key.slice(`${P}obj/`.length))
     await until('drawn', () => sticky(put.key) !== null)
-    expect(sticky(put.key)?.querySelector('.by')?.textContent).toBe('Rosson')
+    expect(sticky(put.key)?.querySelector('.by')?.textContent).toBe('Rosita')
   })
 
   it('field-level: an edit that hits a conflict re-reads and re-applies only its own field', async () => {

@@ -217,19 +217,19 @@ describe('homes store — rows', () => {
     const s = createHomesStore({ local, session: new MemStorage(), newId: ids() })
     const two = s.getState().createHome('Two') as string
 
-    expect(s.getState().addRow('h1', row('cortana::local', 'p1'))).toBe(true)
-    expect(s.getState().addRow('h1', row('Cortana::LOCAL', 'p1'))).toBe(false)
-    expect(s.getState().homes[0].rows).toEqual([row('cortana::local', 'p1')])
+    expect(s.getState().addRow('h1', row('corvina::local', 'p1'))).toBe(true)
+    expect(s.getState().addRow('h1', row('Corvina::LOCAL', 'p1'))).toBe(false)
+    expect(s.getState().homes[0].rows).toEqual([row('corvina::local', 'p1')])
 
     // Same agent on a second Home.
-    expect(s.getState().addRow(two, row('cortana::local', 'p1'))).toBe(true)
+    expect(s.getState().addRow(two, row('corvina::local', 'p1'))).toBe(true)
     expect(s.getState().homes[1].rows).toHaveLength(1)
 
     // Removing from one Home leaves the other.
-    s.getState().removeRow('h1', 'cortana::local')
+    s.getState().removeRow('h1', 'corvina::local')
     expect(s.getState().homes[0].rows).toEqual([])
-    expect(s.getState().homes[1].rows).toEqual([row('cortana::local', 'p1')])
-    expect(stored(local).homes[1].rows).toEqual([row('cortana::local', 'p1')])
+    expect(s.getState().homes[1].rows).toEqual([row('corvina::local', 'p1')])
+    expect(stored(local).homes[1].rows).toEqual([row('corvina::local', 'p1')])
   })
 
   it('refuses a malformed address and an unknown Home', () => {
@@ -371,20 +371,20 @@ describe('homes store — storage trouble', () => {
 
 describe('home row addresses (H14)', () => {
   const lan: Pick<ConnectHost, 'hostname' | 'port' | 'secure'> = { hostname: '192.168.1.20', port: 38471, secure: false }
-  const hosted: Pick<ConnectHost, 'hostname' | 'port' | 'secure'> = { hostname: 'Rosson.K2.dev', port: 443, secure: true }
+  const hosted: Pick<ConnectHost, 'hostname' | 'port' | 'secure'> = { hostname: 'Rosita.K2.dev', port: 443, secure: true }
 
   it('host key: local, default port dropped, LAN keeps ip:port', () => {
     expect(homeHostKey('local')).toBe('local')
-    expect(homeHostKey(hosted)).toBe('rosson.k2.dev')
+    expect(homeHostKey(hosted)).toBe('rosita.k2.dev')
     expect(homeHostKey(lan)).toBe('192.168.1.20:38471')
     expect(homeHostKey({ hostname: 'box.k2.dev', port: 8443, secure: true })).toBe('box.k2.dev:8443')
   })
 
   it('address is formatAgentHost and round-trips, including local and ip:port', () => {
-    for (const host of ['local', 'rosson.k2.dev', '192.168.1.20:38471']) {
-      const a = homeAddress('Cortana', host)
-      expect(a).toBe(formatAgentHost('Cortana', host))
-      expect(parseHomeAddress(a)).toEqual({ handle: 'cortana', host })
+    for (const host of ['local', 'rosita.k2.dev', '192.168.1.20:38471']) {
+      const a = homeAddress('Corvina', host)
+      expect(a).toBe(formatAgentHost('Corvina', host))
+      expect(parseHomeAddress(a)).toEqual({ handle: 'corvina', host })
     }
     expect(parseHomeAddress('nohost')).toBeNull()
     expect(parseHomeAddress('::local')).toBeNull()
@@ -393,7 +393,7 @@ describe('home row addresses (H14)', () => {
 
   it('finds by handle first, then repairs by id; handle falls back to the name slug', () => {
     const list = [
-      { id: 'p1', name: 'Cortana', handle: 'cortana' },
+      { id: 'p1', name: 'Corvina', handle: 'corvina' },
       { id: 'p2', name: 'Anna Bot', handle: '' },
     ]
     expect(workspaceHandle(list[1])).toBe('anna-bot')
@@ -401,7 +401,7 @@ describe('home row addresses (H14)', () => {
     // Handle moved: the id finds it.
     expect(findWorkspaceForRow(list, { address: 'old-name::local', workspaceId: 'p1' })?.id).toBe('p1')
     // Handle wins over a stale id.
-    expect(findWorkspaceForRow(list, { address: 'cortana::local', workspaceId: 'p2' })?.id).toBe('p1')
+    expect(findWorkspaceForRow(list, { address: 'corvina::local', workspaceId: 'p2' })?.id).toBe('p1')
     expect(findWorkspaceForRow(list, { address: 'gone::local', workspaceId: 'p404' })).toBeNull()
   })
 

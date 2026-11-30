@@ -1,5 +1,5 @@
-// Zen: using the whole canvas (0.45.3; Rosson: "People should be able to
-// use the canvas however they want. No limitations.").
+// Zen: using the whole canvas (0.45.3: people can
+// use the canvas however they want, no limits).
 //
 // On a full-canvas Garden (`[layout] canvas = "full"`) a custom widget's
 // sealed frame fills the window, and K2's top band (the drag strip, about

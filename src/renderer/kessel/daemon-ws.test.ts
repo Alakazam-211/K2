@@ -56,12 +56,12 @@ describe('daemon-ws URL helpers', () => {
 
   // K2 Connect step #4 — TLS scheme selection.
   it('secure remote on 443 → https/wss with the port OMITTED', () => {
-    const creds = { host: 'rosson.k2.dev', port: 443, token: 't', secure: true }
-    expect(daemonHttpBase(creds)).toBe('https://rosson.k2.dev')
-    expect(daemonWsBase(creds)).toBe('wss://rosson.k2.dev')
+    const creds = { host: 'rosita.k2.dev', port: 443, token: 't', secure: true }
+    expect(daemonHttpBase(creds)).toBe('https://rosita.k2.dev')
+    expect(daemonWsBase(creds)).toBe('wss://rosita.k2.dev')
     // The shape a live socket builds.
     expect(`${daemonWsBase(creds)}/cli/sessions/grid`).toBe(
-      'wss://rosson.k2.dev/cli/sessions/grid',
+      'wss://rosita.k2.dev/cli/sessions/grid',
     )
   })
 
@@ -126,7 +126,7 @@ describe('getDaemonWs host-awareness', () => {
     const host = {
       id: 'r2',
       label: 'Hosted',
-      hostname: 'rosson.k2.dev',
+      hostname: 'rosita.k2.dev',
       port: 443,
       token: 'hosted-tok',
       secure: true,
@@ -145,7 +145,7 @@ describe('getDaemonWs host-awareness', () => {
     expect(creds.secure).toBe(true)
     // step #4: 443 omitted; wss scheme; token as ?token= over TLS.
     expect(`${daemonWsBase(creds)}/cli/sessions/grid?token=${creds.token}`).toBe(
-      'wss://rosson.k2.dev/cli/sessions/grid?token=hosted-tok',
+      'wss://rosita.k2.dev/cli/sessions/grid?token=hosted-tok',
     )
   })
 

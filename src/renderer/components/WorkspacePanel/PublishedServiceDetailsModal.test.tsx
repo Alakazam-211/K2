@@ -20,7 +20,7 @@ function svc(over: Partial<PublishedService> & { name: string }): PublishedServi
     desired: 'running',
     status: 'running',
     pid: 42,
-    url: 'https://web.rosson.k2.dev',
+    url: 'https://web.rosita.k2.dev',
     target: 'localhost:3000',
     error: null,
     lastExitCode: null,
@@ -133,7 +133,7 @@ describe('PublishedServiceDetailsModal', () => {
       <PublishedByoDetailsModal
         leftover={{
           label: 'staging',
-          url: 'https://staging.rosson.k2.dev',
+          url: 'https://staging.rosita.k2.dev',
           target: 'localhost:4000',
         }}
         hostLabel="This Mac"
@@ -142,7 +142,7 @@ describe('PublishedServiceDetailsModal', () => {
     )
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('staging')).toBeTruthy()
-    expect(within(dialog).getByText('https://staging.rosson.k2.dev')).toBeTruthy()
+    expect(within(dialog).getByText('https://staging.rosita.k2.dev')).toBeTruthy()
     expect(within(dialog).getByText('localhost:4000')).toBeTruthy()
     expect(within(dialog).queryByText(/PID/)).toBeNull()
     expect(within(dialog).queryByRole('button', { name: 'Start' })).toBeNull()

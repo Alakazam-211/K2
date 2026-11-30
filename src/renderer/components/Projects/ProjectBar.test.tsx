@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The project bar and the nav after the 0.46.12 reorganisation
-// (projects-reorg-draft §3.1–3.2, Rosson 2026-11-11):
+// (projects-reorg-draft §3.1–3.2):
 //   - the nav: "Projects" with "+", Pinned / All projects, "N agents" (a
 //     capped list); a divider, then the selected project's section: its
 //     agents (view, awake or asleep, the Point of contact tag, ⌘N on hover)

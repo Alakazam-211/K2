@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// A live open the daemon refuses never blanks the page (Rosson 2026-11-17: a
+// A live open the daemon refuses never blanks the page (before: a
 // 10 KB HTML file in another workspace's `.k2/agent/work/` opened to "Live
 // editing stopped. This file can't be edited live: too large, or not text." and
 // an empty preview: a 0.46.13 app over a daemon that refused it as

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The top bar's centre title (Rosson 2026-10-16). Local agent: `agent /
+// The top bar's centre title. Local agent: `agent /
 // branch` as before. An agent on ANOTHER server (Home): `[server icon with
 // that server's status LEDs] server / agent / branch`, the server drawn like
 // the switcher draws one (picker label, ellipsis, full name in the tooltip).
@@ -70,14 +70,14 @@ afterEach(() => {
 
 describe('local agent (the window’s server)', () => {
   it('shows agent / branch and no server crumb', () => {
-    render(<TopBarTitle agent="cortana" branch="main" />)
-    expect(parts()).toEqual(['cortana', '/', 'main'])
+    render(<TopBarTitle agent="corvina" branch="main" />)
+    expect(parts()).toEqual(['corvina', '/', 'main'])
     expect(screen.queryByTestId('top-bar-title-server')).toBe(null)
     expect(screen.queryByTestId('server-status-icon')).toBe(null)
   })
 
   it('a worktree shows its branch the same way', () => {
-    render(<TopBarTitle agent="cortana" branch="feat/icons" />)
+    render(<TopBarTitle agent="corvina" branch="feat/icons" />)
     expect(screen.getByTestId('top-bar-title-branch').textContent).toBe('feat/icons')
   })
 

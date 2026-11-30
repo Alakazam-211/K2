@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// 0.45.2 (Rosson 2026-10-08: "say how many ghosts are working and how many
-// scary things (tool calls) have happened"): the activity counts reach a
+// 0.45.2 (how many ghosts are working and how many
+// scary things (tool calls) have happened): the activity counts reach a
 // sealed widget frame end to end, for a built-in (k2:diary@2) and a user
 // custom widget alike. Every link is K2's real code except the daemon:
 //   activity store rows (as the daemon's frames land them) → zen-data
@@ -40,10 +40,10 @@ import { __resetZenDataForTests, zenAgentRows, zenCustomViewFor, type ZenAgentRo
 const ZEN = resolve(__dirname, '../../../../crates/k2-core/src/zen')
 const read = (p: string): string => readFileSync(resolve(ZEN, p), 'utf8')
 
-const HOME: Home = { id: 'home-test', name: 'Test', rows: [{ address: 'cortana::local', workspaceId: 'p1', label: 'Cortana' }] }
+const HOME: Home = { id: 'home-test', name: 'Test', rows: [{ address: 'corvina::local', workspaceId: 'p1', label: 'Corvina' }] }
 const GARDEN = 'g-test0001'
 
-/** The window server's activity for cortana's workspace: the rollup says
+/** The window server's activity for corvina's workspace: the rollup says
  *  `display`, and one session row carries `counts` (absent: an older K2). */
 function activity(display: ActivityDisplay, counts?: ActivityRow['counts']): void {
   const row: ActivityRow = {
@@ -51,7 +51,7 @@ function activity(display: ActivityDisplay, counts?: ActivityRow['counts']): voi
     sessionId: 'sess-1',
     agentName: 'tab-sess-1',
     projectId: 'p1',
-    workspacePath: '/w/cortana',
+    workspacePath: '/w/corvina',
     harness: 'claude',
     display,
     lead: { state: display === 'idle' ? 'idle' : 'working', outcome: 'none', since: 0, promptId: null },
@@ -70,7 +70,7 @@ function activity(display: ActivityDisplay, counts?: ActivityRow['counts']): voi
     workspaces: [
       {
         projectId: 'p1',
-        workspacePath: '/w/cortana',
+        workspacePath: '/w/corvina',
         display,
         counts: { working: 0, monitoring: 0, waiting: 0, unverifiable: 0, idle: 0, [display]: 1 },
         since: null,
@@ -239,7 +239,7 @@ beforeEach(() => {
   useHomesStore.setState({ homes: [HOME], selectedId: HOME.id })
   useConnectHostStore.setState({ activeHost: 'local', hosts: [], connectionStatus: 'connected' })
   useProjectsStore.setState({
-    projects: [{ id: 'p1', name: 'Cortana', handle: 'cortana', path: '/w/cortana', pinned: false } as never],
+    projects: [{ id: 'p1', name: 'Corvina', handle: 'corvina', path: '/w/corvina', pinned: false } as never],
   })
   __resetActivityForTests()
   __resetZenDataForTests()
@@ -259,7 +259,7 @@ describe('0.45.2 counts: the activity store to the row a widget sees', () => {
     const w = widget('user')
     activity('working', { subagents: 2, tools: 14, commands: 5 })
     const [row] = rowsFor(w)
-    expect(row?.address).toBe('cortana::local')
+    expect(row?.address).toBe('corvina::local')
     expect(row?.activity).toBe('working')
     expect(row?.counts).toEqual({ subagents: 2, tools: 14, commands: 5 })
     // An idle session's finished turn is not "now".
@@ -282,7 +282,7 @@ describe.each(['user', 'builtin'] as const)('0.45.2 counts reach a %s widget’s
     f.pushRows(rowsFor(w))
     await until('rows in the frame', () => got.length === 1)
     const first = got[0][0] as Record<string, unknown>
-    expect(first.address).toBe('cortana::local')
+    expect(first.address).toBe('corvina::local')
     expect(first.counts).toEqual({ subagents: 3, tools: 14, commands: 5 })
     activity('working', { subagents: 1, tools: 15, commands: 5 })
     f.pushRows(rowsFor(w))
@@ -302,7 +302,7 @@ describe('0.45.2 counts: k2:diary@2 on the real path says how many ghosts and sc
     )
   }
   const thread = (turn: ZenThreadView['turn']): ZenThreadView => ({
-    address: 'cortana::local',
+    address: 'corvina::local',
     phase: 'ready',
     note: null,
     items: [
@@ -329,7 +329,7 @@ describe('0.45.2 counts: k2:diary@2 on the real path says how many ghosts and sc
     }
     activity('working', { subagents: 3, tools: 14, commands: 5 })
     f.pushRows(rowsFor(w))
-    await until('a page for Cortana', () => document.getElementById('who')?.textContent === 'Cortana')
+    await until('a page for Corvina', () => document.getElementById('who')?.textContent === 'Corvina')
     await f.pushThread(thread({ state: 'working', since: 1 }))
     await until('the ghost line', () => !line().hidden)
     expect(line().textContent).toMatch(/\bthree ghosts\b/)

@@ -34,7 +34,7 @@ function me(id: string, at: number): OverlayThreadItem {
 }
 
 function agent(id: string, at: number): OverlayThreadItem {
-  return { collection: 'thread', seq: 0, id, doc: { id, kind: 'text', from: 'k2-design', author: { kind: 'agent', login: 'k2-design' }, created_at: at, body: `agent ${id}` } }
+  return { collection: 'thread', seq: 0, id, doc: { id, kind: 'text', from: 'k2-dexter', author: { kind: 'agent', login: 'k2-dexter' }, created_at: at, body: `agent ${id}` } }
 }
 
 function notice(id: string, at: number): OverlayThreadItem {

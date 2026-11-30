@@ -81,7 +81,7 @@ function listWith(over: Record<string, unknown> = {}): Record<string, unknown> {
     sendEnabled: false,
     installed: true,
     status: { reachable: true, busy: false },
-    agents: [item(ID, 'Cortana', { working: true }), item(ID2, 'Jarvis')],
+    agents: [item(ID, 'Corvina', { working: true }), item(ID2, 'Jarvis')],
     ...over,
   }
 }
@@ -135,7 +135,7 @@ describe('Agents sidebar', () => {
     render(<GrokBotSidebarSection />)
     await screen.findByTestId('grokbot-section')
     expect(screen.getAllByTestId('grokbot-tag')).toHaveLength(2)
-    expect(screen.getByText('Cortana')).toBeTruthy()
+    expect(screen.getByText('Corvina')).toBeTruthy()
     const states = screen.getAllByTestId('grokbot-state').map((e) => e.getAttribute('data-state'))
     expect(states).toEqual(['working', 'idle'])
     // Same row shell: line 2 (the status cluster) sits 2px below the name line.
@@ -156,7 +156,7 @@ describe('Agents sidebar', () => {
   it('right-click → Add to Home adds a grokbot row; the menu has no workspace items', async () => {
     menu.pick = ADD_TO_HOME_MENU_ID
     render(<GrokBotSidebarSection />)
-    const row = await screen.findByText('Cortana')
+    const row = await screen.findByText('Corvina')
     await act(async () => {
       fireEvent.contextMenu(row)
     })
@@ -164,7 +164,7 @@ describe('Agents sidebar', () => {
     expect(menu.items.map((i) => i.id)).toEqual([ADD_TO_HOME_MENU_ID])
     expect(useHomesStore.getState().homes[0].rows[0]).toMatchObject({
       address: `grokbot-${ID}::local`,
-      label: 'Cortana',
+      label: 'Corvina',
     })
   })
 
@@ -189,14 +189,14 @@ describe('row hover text', () => {
 
 describe('My Home', () => {
   it('a Grok Bot Home row shows the tag and live status and opens the chat', async () => {
-    const row = { address: `grokbot-${ID}::local`, workspaceId: ID, label: 'Cortana' }
+    const row = { address: `grokbot-${ID}::local`, workspaceId: ID, label: 'Corvina' }
     const home = { id: 'h1', name: 'Home', rows: [row] }
     render(<GrokBotHomeRow home={home} row={row} index={0} />)
     await waitFor(() => expect(screen.getByTestId('grokbot-state').getAttribute('data-state')).toBe('working'))
     const line2 = screen.getByTestId('grokbot-state').closest('[data-agent-row-line2]')
     if (!line2) throw new Error('Grok Bot Home status is not on line 2')
     expect(line2.classList.contains('mt-0.5')).toBe(true)
-    fireEvent.click(screen.getByText('Cortana'))
+    fireEvent.click(screen.getByText('Corvina'))
     expect(useGrokBotsStore.getState().open).toEqual({ hostKey: 'local', agentId: ID })
   })
 
@@ -221,7 +221,7 @@ describe('chat view', () => {
           created_at: 1_000,
           updated_at: 1_000,
           deleted_at: null,
-          source: { server_id: null, server_label: null, user: null, agent: 'Cortana', agent_name: 'Cortana' },
+          source: { server_id: null, server_label: null, user: null, agent: 'Corvina', agent_name: 'Corvina' },
         },
       ],
       markUsed: vi.fn(async () => undefined),
@@ -265,7 +265,7 @@ describe('chat view', () => {
     cli.list = listWith({ sendEnabled: true })
     render(<GrokBotChatView hostKey="local" agentId={ID} />)
     const input = (await screen.findByTestId('grokbot-compose-input')) as HTMLTextAreaElement
-    // Cortana is working: a gentle note, sending still allowed.
+    // Corvina is working: a gentle note, sending still allowed.
     expect(screen.getByTestId('grokbot-compose').textContent).toContain('is busy')
     fireEvent.change(input, { target: { value: 'ship it' } })
     await act(async () => {
@@ -278,15 +278,15 @@ describe('chat view', () => {
     cli.thread = {
       ...THREAD,
       messages: [
-        { seq: 1, author: 'human', text: '[from Rosson Test] ship it', atMs: 1_791_990_000_000, viaK2: true },
+        { seq: 1, author: 'human', text: '[from Rosita Test] ship it', atMs: 1_791_990_000_000, viaK2: true },
         { seq: 2, author: 'human', text: '[from Typed] by hand', atMs: 1_791_990_010_000 },
       ],
     }
     render(<GrokBotChatView hostKey="local" agentId={ID} />)
     await screen.findByText('ship it')
-    expect(screen.queryByText('[from Rosson Test] ship it')).toBeNull()
+    expect(screen.queryByText('[from Rosita Test] ship it')).toBeNull()
     const [k2, typed] = screen.getAllByTestId('grokbot-message')
-    expect(k2.textContent).toContain('Rosson Test')
+    expect(k2.textContent).toContain('Rosita Test')
     expect(k2.textContent).toContain('sent from K2')
     expect(k2.textContent).not.toContain('You')
     // Typed in Grok Bot itself: shown as stored, author "You".
@@ -317,13 +317,13 @@ describe('chat view', () => {
       messages: [
         { seq: 1, author: 'system', system: 'start', text: 'K2 started collecting', atMs: started },
         { seq: 2, author: 'agent', text: 'Shipped the October report.', atMs: started + 60_000 },
-        { seq: 3, author: 'human', text: '[from Rosson Test] send it to the board', atMs: started + 120_000, viaK2: true },
+        { seq: 3, author: 'human', text: '[from Rosita Test] send it to the board', atMs: started + 120_000, viaK2: true },
         { seq: 4, author: 'system', system: 'gap', text: '… earlier messages not shown — open Grok Bot', atMs: started + 180_000 },
         { seq: 5, author: 'agent', text: 'Done: report sent.', atMs: started + 180_000, previewOnly: true },
       ],
     }
     render(<GrokBotChatView hostKey="local" agentId={ID} />)
-    // No stale warning (Rosson 2026-10-15: "We don't need to tell people that").
+    // No stale warning ("We don't need to tell people that").
     const start = await screen.findByTestId('grokbot-start-line')
     expect(screen.queryByTestId('grokbot-stale-banner')).toBeNull()
     expect(screen.getByTestId('grokbot-chat').textContent).not.toContain('runs outside this computer')
@@ -334,10 +334,10 @@ describe('chat view', () => {
     expect(start.compareDocumentPosition(bubbles[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(bubbles[0].textContent).toContain('Shipped the October report.')
     // K2's own line with its sender, without the stamp.
-    expect(bubbles[1].textContent).toContain('Rosson Test')
+    expect(bubbles[1].textContent).toContain('Rosita Test')
     expect(bubbles[1].textContent).toContain('send it to the board')
     expect(bubbles[1].textContent).toContain('sent from K2')
-    expect(bubbles[1].textContent).not.toContain('[from Rosson Test]')
+    expect(bubbles[1].textContent).not.toContain('[from Rosita Test]')
     // A gap line only where lines may be missing, right before that line.
     const gaps = screen.getAllByTestId('grokbot-gap-line')
     expect(gaps).toHaveLength(1)
@@ -382,7 +382,7 @@ describe('chat view', () => {
     }
     render(<GrokBotChatView hostKey="local" agentId={ID} />)
     expect((await screen.findByTestId('grokbot-empty')).textContent).toBe('No messages yet')
-    expect(screen.getByTestId('grokbot-start-line').textContent).toContain('K2 started collecting Cortana')
+    expect(screen.getByTestId('grokbot-start-line').textContent).toContain('K2 started collecting Corvina')
   })
 
   it('a current bot has no stale banner', async () => {

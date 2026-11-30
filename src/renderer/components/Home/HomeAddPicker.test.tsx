@@ -57,7 +57,7 @@ function host(id: string, label: string, token: string): ConnectHost {
     id,
     label,
     hostname: `${id}.k2.dev`,
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token,

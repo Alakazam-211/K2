@@ -1,5 +1,5 @@
 // Reading a remote host's update replies + driving a Connections update job
-// (z3.k2.dev, 2026-11-05). Rosson's client showed "vundefined" and the
+// (z3.k2.dev, 2026-11-05). A client showed "vundefined" and the
 // update sat `staged` on the host with no apply: replies that weren't the
 // route's answer were cast to the result type, and a status without a phase
 // (or a tile that unmounted) left the job with nothing to apply it.

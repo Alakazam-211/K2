@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// Refresh keeps the draft (Rosson 2026-11-10: "When pressing the refresh
-// button to refresh a thread, don't lose the message that the user has
-// typed up"). A refresh respawns the PTY: the pane remounts (AgentSessionChrome's
+// Refresh keeps the draft (pressing the refresh
+// button on a thread never loses the message the person has
+// typed). A refresh respawns the PTY: the pane remounts (AgentSessionChrome's
 // nonce key, the pinned Chat's attach/refresh nonce) and the bar comes back
 // with no sessionId, then a NEW one. The draft is keyed by the pane's agent
 // (`draftId`), so it survives; another agent's bar never shows it; a sent

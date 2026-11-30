@@ -54,8 +54,8 @@ async function callEverything(): Promise<void> {
   await signIn('r@k2.dev', 'pw')
   await refreshSession('r')
   await listSubdomains('a')
-  await claimSubdomain('a', 'rosson', 'dev-1')
-  await releaseSubdomain('a', 'rosson', 'dev-1')
+  await claimSubdomain('a', 'rosita', 'dev-1')
+  await releaseSubdomain('a', 'rosita', 'dev-1')
   await supabaseRestGet('compute_machines?select=sub', 'a')
   await signOut('a')
 }

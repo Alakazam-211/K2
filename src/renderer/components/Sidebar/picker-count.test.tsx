@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Agent counts in the two nav pickers (Rosson 2026-10-16): the Agents
+// Agent counts in the two nav pickers: the Agents
 // nav's focus-group picker shows how many agents the nav lists for the
 // pick, like the Home nav header does for a group; in both, the count sits
 // right after the name (not at the far edge), a long name truncates, and
@@ -225,7 +225,7 @@ describe('Home group header count', () => {
     const id = st.createHome(LONG)
     if (!id) throw new Error('createHome refused')
     for (const r of [...selectedHome(useHomesStore.getState()).rows]) st.removeRow(id, r.address)
-    st.addRow(id, { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' })
+    st.addRow(id, { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' })
     st.addRow(id, { address: 'nova::local', workspaceId: 'pn', label: 'Nova' })
   })
 
@@ -251,7 +251,7 @@ describe('Home group header count', () => {
     const home = selectedHome(useHomesStore.getState())
     act(() => { useHomesStore.getState().addRow(home.id, { address: 'bee::b.k2.dev', workspaceId: 'pb', label: 'Bee' }) })
     expect(labelParts(trigger('[data-group-name-header]')).count.textContent).toBe('3')
-    act(() => { useHomesStore.getState().removeRow(home.id, 'cortana::local') })
+    act(() => { useHomesStore.getState().removeRow(home.id, 'corvina::local') })
     expect(labelParts(trigger('[data-group-name-header]')).count.textContent).toBe('2')
   })
 })

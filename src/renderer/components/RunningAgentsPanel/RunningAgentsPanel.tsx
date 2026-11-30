@@ -21,14 +21,14 @@ interface RunningAgentInfo {
   terminalId: string
   cwd: string
   command: string | null
-  /** Daemon-canonical agent name from the v2 session map (e.g. "cortana"). */
+  /** Daemon-canonical agent name from the v2 session map (e.g. "corvina"). */
   agentName?: string
   tabTitle?: string
   workspaceName?: string
 }
 
 /** Does a tab item render this running session? Terminal items match by
- *  terminal/session id; pinned agent tabs (Cortana's chat — AgentItemData)
+ *  terminal/session id; pinned agent tabs (Corvina's chat — AgentItemData)
  *  carry NO terminal id, only the agent identity, so they match by
  *  agentName. This is the link the panel was missing after the v2
  *  migration ("no active sessions" while pinned chats were live). */

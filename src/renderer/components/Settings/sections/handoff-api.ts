@@ -17,7 +17,7 @@ export interface HandoffView {
   workspaceId: string
   /** The local workspace's label. */
   workspace: string
-  /** The other end: `sales` (this server) or `sales::rosson.k2.dev`. */
+  /** The other end: `sales` (this server) or `sales::rosita.k2.dev`. */
   peer: string
   cross: boolean
   name: string
@@ -192,7 +192,7 @@ export const handoffApi = {
   ): Promise<SendAllowList> => coerceSendAllow(await daemonCliPost(scope, 'vault/send-allow', body)),
 }
 
-/** `sales::rosson.k2.dev` → `{ agent: 'sales', host: 'rosson.k2.dev' }`. */
+/** `sales::rosita.k2.dev` → `{ agent: 'sales', host: 'rosita.k2.dev' }`. */
 export function splitPeer(peer: string): { agent: string; host: string | null } {
   const i = peer.indexOf('::')
   if (i < 0) return { agent: peer, host: null }
@@ -221,7 +221,7 @@ export interface HandoffProvenance {
   decidedBy?: string | null
 }
 
-/** "sent by sales on rosson.k2.dev, 16 Oct (hd_7f3c…)"; without the
+/** "sent by sales on rosita.k2.dev, 16 Oct (hd_7f3c…)"; without the
  *  daemon's provenance, "sent by another agent (hd_…)". */
 export function handoffOriginText(origin: string, prov?: HandoffProvenance | null): string {
   const id = origin.startsWith('handoff:') ? origin.slice('handoff:'.length) : prov?.deliveryId || ''

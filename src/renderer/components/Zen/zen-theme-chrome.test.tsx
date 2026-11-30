@@ -324,7 +324,7 @@ describe('theme on the Zen root', () => {
 })
 
 describe('native chrome: held while Zen is shown, restored on leave (macOS)', () => {
-  it('Rosson 2026-10-08 (the Diary): stoplights "hidden" hides the native buttons, reserves nothing, and leaving shows them again', async () => {
+  it('the Diary: stoplights "hidden" hides the native buttons, reserves nothing, and leaving shows them again', async () => {
     h.page = zenPage({ chrome: { corners: 'system', stoplights: 'hidden', 'stoplight-offset': [0, 0] } })
     await enterZen()
     await waitFor(() => expect(lastNative('set_traffic_light_inset')).toMatchObject({ hidden: true }))
@@ -345,7 +345,7 @@ describe('native chrome: held while Zen is shown, restored on leave (macOS)', ()
     act(() => useSettingsStore.setState({ settingsOpen: false }))
   })
 
-  it('Rosson 2026-10-08 (the Diary): [layout] canvas "full" floats the top band over a bare, edge-to-edge page', async () => {
+  it('the Diary: [layout] canvas "full" floats the top band over a bare, edge-to-edge page', async () => {
     const full = zenPage() as { page: { layout: Record<string, unknown> } }
     full.page.layout = { ...full.page.layout, canvas: 'full' }
     h.page = full
@@ -439,7 +439,7 @@ describe('theme picker and cycle keys (Omarchy 2)', () => {
     if (!button) throw new Error('no theme button')
     act(() => void fireEvent.click(button))
     expect(document.querySelector('[data-zen-theme-option="k2-light"]')?.getAttribute('aria-selected')).toBe('true')
-    // Rosson 2026-10-04: the picker shows capitalized names (the daemon's
+    // The picker shows capitalized names (the daemon's
     // label, else the id with a capital); the id is what a switch sends.
     expect(Array.from(document.querySelectorAll('[data-zen-theme-option]')).map((b) => [b.getAttribute('data-zen-theme-option'), b.textContent])).toEqual([
       ['k2-light', '✓K2 Lightbuilt in'],

@@ -1,5 +1,5 @@
 // Tickets board — the list + detail layout shared by the Tickets page and
-// the Projects page Feedback tab (0.43.2 quick redesign, Rosson).
+// the Projects page Feedback tab (0.43.2 quick redesign).
 //
 // One flow in three parts: pick a ticket in the LIST on the left, read its
 // REPORT in the middle, and DISCUSS it on the right until it's resolved.

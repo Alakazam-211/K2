@@ -1,4 +1,4 @@
-// The Thread's "Jump to bottom" pill (Rosson 2026-11-11, matching K2
+// The Thread's "Jump to bottom" pill (matching K2
 // Companion's phone pill).
 //
 // One element, centred over the bottom of the message list, a little above
@@ -8,7 +8,7 @@
 //     "N new messages ↓" (the accent treatment);
 //   - the person sent while scrolled up (a send doesn't move the list):
 //     "Sent ↓" (quiet).
-// Where it floats (Rosson 2026-11-14, "match mobile"): THREAD_JUMP_PILL_GAP
+// Where it floats ("match mobile"): THREAD_JUMP_PILL_GAP
 // above whatever is topmost on the message box, the activity bar while it
 // stands there, else the box itself. The Thread column measures both and
 // sets THREAD_DOCK_BOX_VAR (the list's foot to the box's top: a growing
@@ -32,7 +32,7 @@
 // that draws it each keep their own look. They ride variables (`--jump-*`),
 // never inline paint, so the Style's own rules can take over.
 //
-// Glass (Rosson 2026-11-15, "the same glass theme that mobile has"): K2
+// Glass ("the same glass theme that mobile has"): K2
 // Companion's JumpPill. The shared Frost material (data-material="frost":
 // the phone's .zen-glass, 10% white over a 28px blur at 180%, a 0.5px rim,
 // a 1px light catch), a full pill, 13px words 32px tall with 14px sides, a

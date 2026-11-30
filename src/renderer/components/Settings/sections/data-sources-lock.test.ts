@@ -21,8 +21,8 @@ import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 const PAGE = {
   page: {
     widgets: [
-      { kind: 'custom', sourceAddresses: ['fleet::akzm.k2.dev', 'latest::akzm.k2.dev'] },
-      { kind: 'custom', sourceAddresses: ['fleet::akzm.k2.dev', 'money'] },
+      { kind: 'custom', sourceAddresses: ['fleet::akri.k2.dev', 'latest::akri.k2.dev'] },
+      { kind: 'custom', sourceAddresses: ['fleet::akri.k2.dev', 'money'] },
       { kind: 'agents' },
     ],
   },
@@ -36,23 +36,23 @@ beforeEach(() => {
 
 describe('data-sources-lock', () => {
   it('collects every address a page shows, once', () => {
-    expect(gardenSourceAddresses(PAGE.page)).toEqual(['fleet::akzm.k2.dev', 'latest::akzm.k2.dev', 'money'])
+    expect(gardenSourceAddresses(PAGE.page)).toEqual(['fleet::akri.k2.dev', 'latest::akri.k2.dev', 'money'])
     expect(gardenSourceAddresses({ widgets: [{}] })).toEqual([])
     // What a phone's config binds is protected too (rev 2 §A.3).
     expect(gardenSourceAddresses({ widgets: [{ sourceAddresses: ['fleet'], phoneSourceAddresses: ['small', 'fleet'] }] })).toEqual(['fleet', 'small'])
     expect(gardenSourceAddresses(null)).toEqual([])
     expect(splitAddress('money')).toEqual({ name: 'money', host: 'local' })
-    expect(splitAddress('fleet::akzm.k2.dev')).toEqual({ name: 'fleet', host: 'akzm.k2.dev' })
+    expect(splitAddress('fleet::akri.k2.dev')).toEqual({ name: 'fleet', host: 'akri.k2.dev' })
   })
 
   it('pins each source on its own server and reports failures', async () => {
     const seen: string[] = []
-    const r = await pinAddresses(['fleet::akzm.k2.dev', 'money'], async (host, name) => {
+    const r = await pinAddresses(['fleet::akri.k2.dev', 'money'], async (host, name) => {
       seen.push(`${host}/${name}`)
       if (name === 'money') throw new Error('403: {"error":{"code":"person_only","hint":"x"}}')
     })
-    expect(seen).toEqual(['akzm.k2.dev/fleet', 'local/money'])
-    expect(r.pinned).toEqual(['fleet::akzm.k2.dev'])
+    expect(seen).toEqual(['akri.k2.dev/fleet', 'local/money'])
+    expect(r.pinned).toEqual(['fleet::akri.k2.dev'])
     expect(r.failed).toEqual([{ address: 'money', text: 'This needs a person (Owner or Admin) on this server.' }])
   })
 
@@ -64,11 +64,11 @@ describe('data-sources-lock', () => {
     const r = await offerPinOnLock('g1', 'Fleet')
     expect(daemonCliGet).toHaveBeenCalledWith('local-scope', 'zen/get', { garden: 'g1' })
     expect(confirm.mock.calls[0]?.[0].title).toBe('Also pin the 3 sources it shows?')
-    expect(r?.pinned).toEqual(['fleet::akzm.k2.dev', 'latest::akzm.k2.dev', 'money'])
-    expect(scopes).toEqual(['akzm.k2.dev', 'akzm.k2.dev', 'local'])
+    expect(r?.pinned).toEqual(['fleet::akri.k2.dev', 'latest::akri.k2.dev', 'money'])
+    expect(scopes).toEqual(['akri.k2.dev', 'akri.k2.dev', 'local'])
     expect(daemonCliPost.mock.calls.map((c) => [c[0].hostKey, c[1], c[2]])).toEqual([
-      ['akzm.k2.dev', 'sources/pin', { name: 'fleet' }],
-      ['akzm.k2.dev', 'sources/pin', { name: 'latest' }],
+      ['akri.k2.dev', 'sources/pin', { name: 'fleet' }],
+      ['akri.k2.dev', 'sources/pin', { name: 'latest' }],
       ['local', 'sources/pin', { name: 'money' }],
     ])
   })

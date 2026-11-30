@@ -187,7 +187,7 @@ function makeRemoteHost(): ConnectHost {
     id: 'host-1',
     label: 'Hetzner box',
     hostname: '178.156.232.105',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 'session-token',
@@ -455,7 +455,7 @@ describe('#625 host-switch re-fetches all remaining daemon-backed stores', () =>
   it('projects.fetchProjects re-fires + active selection clears so restore re-runs', () => {
     // Seed an OLD-host active selection as if it survived the App remount.
     useProjectsStore.setState({
-      projects: [{ id: 'local-project-A', name: 'cortana', path: '/tmp/cortana', workspaces: [] } as never],
+      projects: [{ id: 'local-project-A', name: 'corvina', path: '/tmp/corvina', workspaces: [] } as never],
       activeProjectId: 'local-project-A',
       activeWorkspaceId: 'local-ws-1',
     })
@@ -480,8 +480,8 @@ describe('#625 host-switch re-fetches all remaining daemon-backed stores', () =>
 
   it('project-groups.fetchGroups re-fires + nav tags clear on a host change', () => {
     useProjectGroupsStore.setState({
-      groups: [{ id: 'local-g', name: 'cortana', color: null } as never],
-      tagsByWorkspaceId: { 'local-ws': [{ id: 'local-g', name: 'cortana', color: null }] },
+      groups: [{ id: 'local-g', name: 'corvina', color: null } as never],
+      tagsByWorkspaceId: { 'local-ws': [{ id: 'local-g', name: 'corvina', color: null }] },
       selectedGroupId: 'local-g',
     })
     const spy = vi

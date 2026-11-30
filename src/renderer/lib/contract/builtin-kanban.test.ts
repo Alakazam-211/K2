@@ -191,7 +191,7 @@ function fakeK2(
     ready: () => {
       ready += 1
     },
-    viewer: async () => ({ kind: 'owner', name: 'Rosson' }),
+    viewer: async () => ({ kind: 'owner', name: 'Rosita' }),
     canvas: {
       setHitRegions: async (rects: unknown) => {
         hitRegions.push(rects)
@@ -305,8 +305,8 @@ function fakeK2(
         puts.push({ key, value, ifRev: o.ifRev })
         check(key, o.ifRev)
         head += 1
-        data.set(key, { rev: head, value, by: 'Rosson via k2:kanban' })
-        push([{ key, rev: head, value, by: 'Rosson via k2:kanban' }])
+        data.set(key, { rev: head, value, by: 'Rosita via k2:kanban' })
+        push([{ key, rev: head, value, by: 'Rosita via k2:kanban' }])
         return { rev: head }
       },
       delete: async (key: string, o: { ifRev?: number } = {}) => {
@@ -315,7 +315,7 @@ function fakeK2(
         if (!data.has(key)) return { rev: 0, deleted: false }
         head += 1
         data.delete(key)
-        push([{ key, rev: head, value: null, by: 'Rosson via k2:kanban' }])
+        push([{ key, rev: head, value: null, by: 'Rosita via k2:kanban' }])
         return { rev: head, deleted: true }
       },
       batch: async (ops: Op[]) => {
@@ -325,8 +325,8 @@ function fakeK2(
         head += 1
         const changes = ops.map((op) => {
           if (op.op === 'delete') data.delete(op.key)
-          else data.set(op.key, { rev: head, value: op.value, by: 'Rosson via k2:kanban' })
-          return { key: op.key, rev: head, value: op.op === 'delete' ? null : (op.value as Json), by: 'Rosson via k2:kanban' }
+          else data.set(op.key, { rev: head, value: op.value, by: 'Rosita via k2:kanban' })
+          return { key: op.key, rev: head, value: op.op === 'delete' ? null : (op.value as Json), by: 'Rosita via k2:kanban' }
         })
         push(changes)
         return { ops: ops.length, rev: head }
@@ -445,9 +445,9 @@ function board(cols: Array<[string, string, number]>, cards: Array<[string, stri
   const m = new Map<string, Stored>()
   let rev = 0
   m.set(`${P}meta`, { rev: ++rev, value: { v: 1, seeded: true }, by: 'you' })
-  for (const [id, name, order] of cols) m.set(`${P}col/${id}`, { rev: ++rev, value: { id, name, order }, by: 'Rosson via k2:kanban' })
+  for (const [id, name, order] of cols) m.set(`${P}col/${id}`, { rev: ++rev, value: { id, name, order }, by: 'Rosita via k2:kanban' })
   for (const [id, title, col, order, note] of cards) {
-    m.set(`${P}card/${id}`, { rev: ++rev, value: { id, title, note: note ?? '', col, order }, by: 'Rosson via k2:kanban' })
+    m.set(`${P}card/${id}`, { rev: ++rev, value: { id, title, note: note ?? '', col, order }, by: 'Rosita via k2:kanban' })
   }
   return m
 }
@@ -558,7 +558,7 @@ describe.each(['kanban-1', 'kanban-2', 'kanban-3', 'kanban-4', 'kanban-5'] as co
     expect(put.value.id).toBe(put.key.slice(`${P}card/`.length))
     await until('drawn', () => m.cardsIn('todo').join() === 'Alpha,Beta,Delta')
     expect(m.doc.querySelector('.col[data-col="todo"] .add-card-input')).not.toBeNull()
-    expect(m.doc.querySelector(`.card[data-key="${put.key}"] .card-by`)?.textContent).toBe('Rosson')
+    expect(m.doc.querySelector(`.card[data-key="${put.key}"] .card-by`)?.textContent).toBe('Rosita')
   })
 
   it('edits only the changed fields, renders the note as safe markdown, and deletes', async () => {
@@ -867,22 +867,22 @@ describe.each(['kanban-1', 'kanban-2', 'kanban-3', 'kanban-4'] as const)('k2:kan
     m.$('#btnThread').click()
     expect(m.$('#threadDock').hidden).toBe(false)
     expect(f.agentSubs).toHaveLength(1)
-    f.agentSubs[0]([{ address: 'cortana::local', label: 'Cortana', state: 'idle' }])
+    f.agentSubs[0]([{ address: 'corvina::local', label: 'Corvina', state: 'idle' }])
     expect(m.$('.ap-trigger .ap-name').textContent).toBe('Pick an agent')
     expect(m.$('#dockBody').textContent).toBe('Pick an agent above to talk to it here.')
     expect((m.$('#btnSend') as HTMLButtonElement).disabled).toBe(true)
     await until('saved', () => f.saveSets.length >= 1)
     expect(f.saveSets.at(-1)).toEqual(['dock/g-test0001', { open: true, agent: null }])
 
-    // Pick Cortana; Send board posts the markdown export to her.
+    // Pick Corvina; Send board posts the markdown export to her.
     m.$('.ap-trigger').click()
-    m.$('.ap-row[data-address="cortana::local"]').click()
+    m.$('.ap-row[data-address="corvina::local"]').click()
     expect((m.$('#btnSend') as HTMLButtonElement).disabled).toBe(false)
     m.$('#btnSend').click()
     await until('posted', () => f.posts.length === 1)
-    expect(f.posts[0][0]).toBe('cortana::local')
+    expect(f.posts[0][0]).toBe('corvina::local')
     expect(f.posts[0][1]).toContain('## To do')
-    expect(f.saveSets.at(-1)).toEqual(['dock/g-test0001', { open: true, agent: 'cortana::local' }])
+    expect(f.saveSets.at(-1)).toEqual(['dock/g-test0001', { open: true, agent: 'corvina::local' }])
 
     // Without the Thread caps there's no Thread button at all.
     const g = fakeK2({ data: THREE(), caps: ALL_CAPS.filter((c) => !c.startsWith('thread.') && !c.startsWith('agents.')) })
@@ -903,7 +903,7 @@ const PAGE_COLUMNS = (): LayoutColumn[] => [
 /** agents.subscribe rows from the board's view (the Garden's reach), the
  *  one K2's Conversation shows marked `selected`. */
 const reachRows = (selected: string | null): Array<Record<string, unknown>> =>
-  ['cortana::local', 'ada::local', 'ops::box.k2.dev'].map((address) => ({
+  ['corvina::local', 'ada::local', 'ops::box.k2.dev'].map((address) => ({
     address,
     label: address.split('::')[0],
     state: 'ok',
@@ -917,7 +917,7 @@ describe('k2:kanban@5: the Thread is K2’s own Conversation in its column', () 
     const f = fakeK2({ data: THREE(), columns: PAGE_COLUMNS() })
     const m = await started(f)
     await until('agents read', () => f.agentSubs.length === 1)
-    f.agentSubs[0](reachRows('cortana::local'))
+    f.agentSubs[0](reachRows('corvina::local'))
     expect(f.threadSubs).toEqual([])
     expect(m.doc.querySelector('#threadDock, #dockBody, .ap-trigger, .dock-compose, .bubble')).toBeNull()
     for (const gone of ['picker.js', 'dock.js']) expect(HTML).not.toContain(gone)
@@ -977,16 +977,16 @@ describe('k2:kanban@5: the Thread is K2’s own Conversation in its column', () 
     expect(send.disabled).toBe(true)
     expect(send.title).toBe('Pick an agent in the Thread first')
 
-    // The header picks Cortana (the shared selection): Send board posts to her.
-    f.agentSubs[0](reachRows('cortana::local'))
+    // The header picks Corvina (the shared selection): Send board posts to her.
+    f.agentSubs[0](reachRows('corvina::local'))
     expect(send.disabled).toBe(false)
-    expect(send.title).toBe('Post the board, as markdown, to cortana in the Thread')
+    expect(send.title).toBe('Post the board, as markdown, to corvina in the Thread')
     send.click()
     await until('posted', () => f.posts.length === 1)
-    expect(f.posts[0][0]).toBe('cortana::local')
+    expect(f.posts[0][0]).toBe('corvina::local')
     expect(f.posts[0][1]).toContain('## To do')
     expect(f.posts[0][1]).toContain('Alpha')
-    await until('toast', () => m.$('#toast').textContent === 'Sent the board to cortana')
+    await until('toast', () => m.$('#toast').textContent === 'Sent the board to corvina')
 
     // The header switches to another server's agent: the next send goes there.
     f.agentSubs[0](reachRows('ops::box.k2.dev'))
@@ -1033,7 +1033,7 @@ describe('k2:kanban@5: the Thread is K2’s own Conversation in its column', () 
     const g = fakeK2({ data: THREE(), columns: PAGE_COLUMNS(), saves: kept })
     await started(g)
     await until('agents read', () => g.agentSubs.length === 1)
-    g.agentSubs[0](reachRows('cortana::local'))
+    g.agentSubs[0](reachRows('corvina::local'))
     await tick()
     expect(g.convOpens).toEqual([])
     expect(g.saveRemoves).toEqual([])
@@ -1067,7 +1067,7 @@ function textItem(seq: number, body: string, o: { mine?: boolean; from?: string;
     doc: {
       id: `m${seq}`,
       kind: 'text',
-      from: o.from ?? (o.mine ? 'Rosson' : ADA),
+      from: o.from ?? (o.mine ? 'Rosita' : ADA),
       to: null,
       created_at: testNow - (o.ago ?? 0),
       body,
@@ -1282,7 +1282,7 @@ describe.each(['kanban-2', 'kanban-3', 'kanban-4'] as const)('k2:kanban Thread p
 })
 
 // ── k2:kanban@3: the Thread panel never moves a reader who scrolled up ──
-// Rosson 2026-10-20: "When new messages come in it should just offer to see
+// "When new messages come in it should just offer to see
 // those new messages down below, not jump me all over the chat." @2 rebuilt
 // the whole list on every Thread event, and WebKit (the macOS window) puts a
 // scroll box whose content was replaced back at the top. jsdom has no
@@ -1428,7 +1428,7 @@ describe.each(['kanban-3', 'kanban-4'] as const)('k2:kanban Thread panel scrolli
   })
 })
 
-// ── k2:kanban@4: Thread parity (Rosson 2026-10-20, for 0.46.3) ──────────
+// ── k2:kanban@4: Thread parity (for 0.46.3) ──────────
 // "app gateway and garden gateway both need the attachments and any other
 // systems to match parity with the new thread features." The panel draws a
 // message's files (chips with their state; images as pictures, only ever

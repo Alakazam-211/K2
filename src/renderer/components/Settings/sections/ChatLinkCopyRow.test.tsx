@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Settings → General → "Show a copy button beside links on hover" (Rosson
-// 2026-11-04): off by default, this install's localStorage only, next to the
+// Settings → General → "Show a copy button beside links on hover":
+// off by default, this install's localStorage only, next to the
 // font rows.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

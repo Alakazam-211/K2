@@ -36,7 +36,7 @@ export function limitBarTitle(w: UsageWindow, nowMs: number): string | undefined
   return parts.join(' · ')
 }
 
-/** Every limit bar is 6px tall (Rosson 2026-10-16: the 4px Settings bars on
+/** Every limit bar is 6px tall (the 4px Settings bars on
  *  a near-invisible border-colour track were too thin to read). */
 export const LIMIT_BAR_HEIGHT_CLASS = 'h-1.5'
 /** The palette's control track (a toggle's off state): visible in light and

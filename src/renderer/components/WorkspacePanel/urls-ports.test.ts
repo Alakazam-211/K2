@@ -38,28 +38,28 @@ import {
 
 describe('nestedPublicUrl', () => {
   it('prefixes the label onto the tunnel public host', () => {
-    expect(nestedPublicUrl('staging', 'rosson', 'https://rosson.k2.dev')).toBe(
-      'https://staging.rosson.k2.dev',
+    expect(nestedPublicUrl('staging', 'rosita', 'https://rosita.k2.dev')).toBe(
+      'https://staging.rosita.k2.dev',
     )
   })
 
   it('tolerates a trailing slash on the public URL', () => {
-    expect(nestedPublicUrl('staging', '', 'https://rosson.k2.dev/')).toBe(
-      'https://staging.rosson.k2.dev',
+    expect(nestedPublicUrl('staging', '', 'https://rosita.k2.dev/')).toBe(
+      'https://staging.rosita.k2.dev',
     )
   })
 
   it('falls back to primary label + k2.dev when no public URL', () => {
-    expect(nestedPublicUrl('staging', 'rosson', null)).toBe(
-      'https://staging.rosson.k2.dev',
+    expect(nestedPublicUrl('staging', 'rosita', null)).toBe(
+      'https://staging.rosita.k2.dev',
     )
   })
 
   it('publicUrl wins over the primary fallback (host truth over label guess)', () => {
     // A daemon on a non-default host suffix must derive from the URL it
     // actually predicted, not the k2.dev fallback.
-    expect(nestedPublicUrl('staging', 'rosson', 'https://rosson.custom.example')).toBe(
-      'https://staging.rosson.custom.example',
+    expect(nestedPublicUrl('staging', 'rosita', 'https://rosita.custom.example')).toBe(
+      'https://staging.rosita.custom.example',
     )
   })
 
@@ -69,13 +69,13 @@ describe('nestedPublicUrl', () => {
   })
 
   it('returns null for a blank label', () => {
-    expect(nestedPublicUrl('', 'rosson', 'https://rosson.k2.dev')).toBeNull()
-    expect(nestedPublicUrl('   ', 'rosson', null)).toBeNull()
+    expect(nestedPublicUrl('', 'rosita', 'https://rosita.k2.dev')).toBeNull()
+    expect(nestedPublicUrl('   ', 'rosita', null)).toBeNull()
   })
 
   it('ignores a non-https publicUrl and uses the primary fallback', () => {
-    expect(nestedPublicUrl('staging', 'rosson', 'http://insecure.example')).toBe(
-      'https://staging.rosson.k2.dev',
+    expect(nestedPublicUrl('staging', 'rosita', 'http://insecure.example')).toBe(
+      'https://staging.rosita.k2.dev',
     )
     expect(nestedPublicUrl('staging', '', 'http://insecure.example')).toBeNull()
   })
@@ -203,7 +203,7 @@ function svc(over: Partial<PublishedService> & { name: string }): PublishedServi
     desired: 'running',
     status: 'running',
     pid: 42,
-    url: 'https://web.rosson.k2.dev',
+    url: 'https://web.rosita.k2.dev',
     target: 'localhost:3000',
     error: null,
     lastExitCode: null,
@@ -242,7 +242,7 @@ describe('parsePublishList', () => {
             desired: 'running',
             status: 'running',
             pid: 9,
-            url: 'https://web.rosson.k2.dev',
+            url: 'https://web.rosita.k2.dev',
             target: 'localhost:3000',
             error: null,
             lastExitCode: null,
@@ -372,7 +372,7 @@ describe('isLocalOnly / servicePublicUrl', () => {
   it('tunnel + url surfaces the public URL', () => {
     const tun = svc({ name: 'web' })
     expect(isLocalOnly(tun)).toBe(false)
-    expect(servicePublicUrl(tun)).toBe('https://web.rosson.k2.dev')
+    expect(servicePublicUrl(tun)).toBe('https://web.rosita.k2.dev')
   })
 })
 
@@ -480,9 +480,9 @@ describe('publishedHostLabel (P13)', () => {
 
   it('remote uses label, then hostname — never This Mac', () => {
     expect(publishedHostLabel({ label: 'Hetzner box', hostname: 'box.example' })).toBe('Hetzner box')
-    expect(publishedHostLabel({ label: '', hostname: 'rosson.k2.dev' })).toBe('rosson.k2.dev')
+    expect(publishedHostLabel({ label: '', hostname: 'rosita.k2.dev' })).toBe('rosita.k2.dev')
     expect(publishedHostLabel({ label: '  ', hostname: 'k2e-01' })).toBe('k2e-01')
-    expect(publishedHostLabel({ label: 'Web', hostname: 'rosson.k2.dev' })).not.toBe('This Mac')
+    expect(publishedHostLabel({ label: 'Web', hostname: 'rosita.k2.dev' })).not.toBe('This Mac')
   })
 })
 
@@ -500,14 +500,14 @@ describe('parsePublishLeftovers (keeps unknown target)', () => {
       parsePublishLeftovers({
         leftovers: [
           { label: 'portal', target: '', url: null },
-          { label: 'api', target: 'localhost:3000', url: 'https://api.rosson.k2.dev' },
+          { label: 'api', target: 'localhost:3000', url: 'https://api.rosita.k2.dev' },
           { label: '  ' },
           null,
         ],
       }),
     ).toEqual([
       { label: 'portal', target: '', url: null },
-      { label: 'api', target: 'localhost:3000', url: 'https://api.rosson.k2.dev' },
+      { label: 'api', target: 'localhost:3000', url: 'https://api.rosita.k2.dev' },
     ])
   })
 

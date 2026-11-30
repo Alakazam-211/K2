@@ -1,4 +1,4 @@
-// One org, opened from its bucket (Rosson 11-10): its purpose (a short
+// One org, opened from its bucket: its purpose (a short
 // paragraph, ≤ 400 characters), its bulletin (at most 5 lines, 160
 // characters each, live: a head's or an Admin's edit lands at once), its
 // head and its members. Whoever may manage the chart edits the name,

@@ -353,9 +353,9 @@ describe('Usage page sections', () => {
     fireEvent.click(screen.getByTestId('usage-this-workspace'))
     await waitFor(() => expect(lastTokensCall().workspace).toBe('/w/k2'))
     act(() => {
-      useConnectHostStore.setState({ activeHost: { id: 'r1', label: 'Rosson', hostname: 'rosson.k2.dev', port: 443, secure: true, token: 'tok' } as never })
+      useConnectHostStore.setState({ activeHost: { id: 'r1', label: 'Rosita', hostname: 'rosita.k2.dev', port: 443, secure: true, token: 'tok' } as never })
     })
-    await waitFor(() => expect(screen.getByTestId('usage-subtitle').textContent).toContain('used on rosson.k2.dev'))
+    await waitFor(() => expect(screen.getByTestId('usage-subtitle').textContent).toContain('used on rosita.k2.dev'))
     await waitFor(() => expect(lastTokensCall().workspace).toBeUndefined())
     expect(screen.queryByTestId('usage-filter-workspace')).toBeNull()
   })

@@ -30,7 +30,7 @@ vi.mock('@/kessel/daemon-ws', async (importOriginal) => {
 
 import { fetchBootStatus } from './ConnectionGate'
 
-const CREDS = { port: 443, token: 'tok', host: 'rosson.k2.dev', secure: true }
+const CREDS = { port: 443, token: 'tok', host: 'rosita.k2.dev', secure: true }
 
 const READY = { version: '0.40.48', protocol: 1, phase: 'ready', detail: '' }
 
@@ -45,7 +45,7 @@ describe('fetchBootStatus — discriminated boot probe', () => {
     const body = { ...READY, instanceId: 'abcd1234abcd1234' }
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       // PRD boot-status-ghost: a remote host gets its own token.
-      expect(url).toBe('https://rosson.k2.dev/boot-status?token=tok')
+      expect(url).toBe('https://rosita.k2.dev/boot-status?token=tok')
       return { ok: true, status: 200, json: async () => body } as unknown as Response
     }))
 
@@ -72,7 +72,7 @@ describe('fetchBootStatus — discriminated boot probe', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(fetchBootStatus()).resolves.toEqual({ kind: 'ok', status: READY, tokenSent: false })
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://rosson.k2.dev/boot-status'])
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://rosita.k2.dev/boot-status'])
   })
 
   it('a ≤0.46.2 daemon 403s a must-change-password session: retry once without the token', async () => {
@@ -84,8 +84,8 @@ describe('fetchBootStatus — discriminated boot probe', () => {
 
     await expect(fetchBootStatus()).resolves.toEqual({ kind: 'ok', status: READY, tokenSent: false })
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
-      'https://rosson.k2.dev/boot-status?token=tok',
-      'https://rosson.k2.dev/boot-status',
+      'https://rosita.k2.dev/boot-status?token=tok',
+      'https://rosita.k2.dev/boot-status',
     ])
     expect(invalidateDaemonWsMock).not.toHaveBeenCalled()
   })

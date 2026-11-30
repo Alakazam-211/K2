@@ -83,15 +83,15 @@ const ThreadSenderPicture = lazy(() =>
   import('@/components/Thread/ThreadSenderAvatars').then((m) => ({ default: m.ThreadSenderPicture })),
 )
 
-// 2026-10-16 (Rosson: "update the thread UI in K2 to match what we have in
-// mobile/the zen garden"): the desktop Thread draws the Zen Thread widget's
+// 2026-10-16 (the thread UI in K2 matches
+// mobile and the Zen garden): the desktop Thread draws the Zen Thread widget's
 // pieces (`components/Thread/ThreadZenKit`): text bubbles, the cards inside, "Earlier messages", the empty line, and the
 // activity drawer (`ZenActivityDrawer`) in place of the old working strip,
 // with the strip's Stop kept. Colours come from the app's Style
 // (`THREAD_ZEN_DESKTOP_TOKENS`); the shapes are Zen's.
 //
-// 2026-11-09 (Rosson: "In mobile, the answers from others go at the top of
-// the message while the delivery details from you go at the bottom"): the
+// 2026-11-09 (as on mobile, answers from others go at the top of
+// the message and your delivery details at the bottom): the
 // details sit where the phone puts them, by run (threadRuns): another
 // sender's "name • time" over the first bubble of their run, and under the
 // last of yours one status line (the time, Sending…, Not sent, or the
@@ -612,7 +612,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     [roomScope, addr],
   )
 
-  // Sender pictures (Rosson 2026-11-04, 2026-11-09): two or more other
+  // Sender pictures (2026-11-09): two or more other
   // senders among every loaded message put each other sender's picture on
   // their left; once on, on until another Thread opens. Runs (threadRuns):
   // the name line, the tail, your status line. Recomputed when the rows or

@@ -6,7 +6,7 @@
 //   grant creates the person's Sew account; what they see is set inside Sew.
 // - SewAdminAccessState (Admin Access): READ-ONLY. A Connect login gets a
 //   Sew account only from its own `connect` chat grant, never from its role
-//   (Rosson rev 147: Connect owners/admins are server control, not Sew
+//   (Connect owners/admins are server control, not Sew
 //   members by role). Shown only where such a grant exists; no controls.
 //
 // Both read `GET /cli/sew/status` through the shared 30 s cache and hide

@@ -24,7 +24,7 @@ function heights(rows: BalanceCell[][], widths: number[]): number {
   );
 }
 
-// K2's 0.46.10 sitrep (Rosson's screenshot): a long middle column between
+// K2's 0.46.10 sitrep: a long middle column between
 // two short ones.
 const SITREP = table([
   ["", "Item", "Status"],

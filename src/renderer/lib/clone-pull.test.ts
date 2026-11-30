@@ -29,18 +29,18 @@ import { primaryOnly } from '@/test-utils/scope'
 const PACKED: ClonePackStatus = {
   job_id: 'job-1',
   phase: 'done',
-  bundle_path: '/home/rosson/.k2/clone-tmp/myws-20260701-000000.tar.gz',
+  bundle_path: '/home/rosita/.k2/clone-tmp/myws-20260701-000000.tar.gz',
   size_bytes: 10,
   entry_count: 42,
   scrubbed_secret_count: 3,
 }
 
 const UNPACK: CloneUnpackResult = {
-  project: { id: 'local-proj', name: 'myws', path: '/Users/rosson/work/myws' },
-  dest_path: '/Users/rosson/work/myws',
+  project: { id: 'local-proj', name: 'myws', path: '/Users/rosita/work/myws' },
+  dest_path: '/Users/rosita/work/myws',
 }
 
-const LOCAL_BUNDLE = '/Users/rosson/.k2/clone-tmp/myws-20260701-000000.tar.gz'
+const LOCAL_BUNDLE = '/Users/rosita/.k2/clone-tmp/myws-20260701-000000.tar.gz'
 
 /** Build a dep bag whose calls are recorded into `order` (a flat call log)
  *  so we can assert sequencing. Individual steps are overridable. The
@@ -79,7 +79,7 @@ function makeDeps(
   }) as ClonePullDeps['localDaemonCliPost'] & ReturnType<typeof vi.fn>
   const pickLocalFolder = vi.fn(async () => {
     order.push('pick-local-folder')
-    return '/Users/rosson/work'
+    return '/Users/rosita/work'
   })
   const localDownloadChunk = vi.fn(
     async (_id: string, _name: string, _offset: number, _b64: string, isLast: boolean) => {
@@ -213,7 +213,7 @@ describe('cloneWorkspaceToThisComputer', () => {
     // + the picked parent — never the active-host helper.
     expect(spies.localDaemonCliPost).toHaveBeenCalledWith('clone/unpack', {
       bundle_path: LOCAL_BUNDLE,
-      dest_parent: '/Users/rosson/work',
+      dest_parent: '/Users/rosita/work',
     })
     expect(onBundled).toHaveBeenCalledWith({
       entry_count: 42,
@@ -377,7 +377,7 @@ describe('cloneWorkspaceToThisComputer — vault carry', () => {
     })
     expect(spies.localDaemonCliPost).toHaveBeenCalledWith('clone/unpack', {
       bundle_path: LOCAL_BUNDLE,
-      dest_parent: '/Users/rosson/work',
+      dest_parent: '/Users/rosita/work',
       vault_carry_b64: 'SEALED-CARRY',
     })
     expect(onVaultCarry).toHaveBeenCalledWith({ imported: ['A_KEY', 'B_KEY'], skipped: [], blank: ['C_KEY'], note: null })
@@ -398,7 +398,7 @@ describe('cloneWorkspaceToThisComputer — vault carry', () => {
     })
     expect(spies.localDaemonCliPost).toHaveBeenCalledWith('clone/unpack', {
       bundle_path: LOCAL_BUNDLE,
-      dest_parent: '/Users/rosson/work',
+      dest_parent: '/Users/rosita/work',
     })
     expect(onVaultCarry).not.toHaveBeenCalled()
   })
@@ -433,7 +433,7 @@ describe('cloneWorkspaceToThisComputer — vault carry', () => {
 
     expect(spies.localDaemonCliPost).toHaveBeenCalledWith('clone/unpack', {
       bundle_path: LOCAL_BUNDLE,
-      dest_parent: '/Users/rosson/work',
+      dest_parent: '/Users/rosita/work',
     })
     expect(onVaultCarry.mock.calls[0][0].note).toMatch(/older K2/)
   })

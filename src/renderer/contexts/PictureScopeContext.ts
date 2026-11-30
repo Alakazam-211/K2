@@ -1,5 +1,5 @@
 // Which server a person chip reads its picture from (0.46.8, per-server
-// pictures, Rosson 2026-11-04). `RoomProvider` sets it to its room's server,
+// pictures). `RoomProvider` sets it to its room's server,
 // so a chip in a Thread, a room's rows or a pinned room shows the picture
 // that server keeps for the person. Outside any room (Settings, the
 // profile modal) it is null and the chip reads the window's own server.

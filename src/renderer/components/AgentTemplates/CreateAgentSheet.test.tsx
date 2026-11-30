@@ -82,7 +82,7 @@ const LIST = {
     card('writer'),
     card('general'),
     card('k5', { kind: 'system', name: 'K5' }),
-    card('my-writer', { origin: 'library', author: 'user:rosson', name: 'My writer' }),
+    card('my-writer', { origin: 'library', author: 'user:rosita', name: 'My writer' }),
     card('developer'),
   ],
 }
@@ -113,7 +113,7 @@ const DETAILS: Record<string, Record<string, unknown>> = {
     params: { about: { label: 'What should it focus on?', max: 500, required: true } },
     questions: [{ id: 'voice', ask: 'How would you describe your voice?', fills: 'Voice and style.md' }],
   }),
-  'my-writer': detail('my-writer', { origin: 'library', author: 'user:rosson' }),
+  'my-writer': detail('my-writer', { origin: 'library', author: 'user:rosita' }),
 }
 
 const ROWS = [
@@ -144,9 +144,9 @@ function plan(dryRun: boolean): Record<string, unknown> {
     template: { id: 'writer', version: 1, hash: 'h', kind: 'agent', name: 'Writer', origin: 'builtin', author: 'K2' },
     steps: [],
     rows: ROWS,
-    charter: 'You write for Rosson.',
+    charter: 'You write for Rosita.',
     permissions: { cards: true, suggested: ['compute.use'], granted: [], carded: [] },
-    hello: dryRun ? null : 'Say hello to Rosson.',
+    hello: dryRun ? null : 'Say hello to Rosita.',
     questions: [{ id: 'voice', ask: 'How would you describe your voice?', fills: 'Voice and style.md', answered: false }],
   }
 }
@@ -292,7 +292,7 @@ describe('CreateAgentSheet', () => {
     expect(screen.queryByTestId('create-agent-template-k5')).toBeNull()
     const yours = within(screen.getByTestId('create-agent-yours')).getAllByRole('radio')
     expect(yours.map((r) => (r as HTMLInputElement).value)).toEqual(['my-writer'])
-    expect(screen.getByTestId('create-agent-author-my-writer').textContent).toBe('By rosson')
+    expect(screen.getByTestId('create-agent-author-my-writer').textContent).toBe('By rosita')
     expect((screen.getByTestId('create-agent-template-general') as HTMLInputElement).checked).toBe(true)
   })
 
@@ -431,7 +431,7 @@ describe('CreateAgentSheet', () => {
     // The heartbeat says why once: the reason, not the state as well.
     expect(step('heartbeat')[0].textContent).toBe('Daily digest (heartbeat)daily-digestA heartbeat with this name exists')
     expect(screen.getByTestId('create-agent-open-questions').textContent).toContain('How would you describe your voice?')
-    expect(screen.getByTestId('create-agent-charter').textContent).toContain('You write for Rosson.')
+    expect(screen.getByTestId('create-agent-charter').textContent).toContain('You write for Rosita.')
   })
 
   it('Review (T3): each permission is a checkbox; an unticked one is sent as declinePermissions', async () => {
@@ -511,7 +511,7 @@ describe('CreateAgentSheet', () => {
     await waitFor(() => expect(h.daemonCliPostQuery).toHaveBeenCalledTimes(2))
     expect(h.daemonCliPostQuery.mock.calls[0]).toEqual(['workspace/ensure-canonical-session', { project: '/home/r/agents/max' }])
     expect(h.daemonCliPostQuery.mock.calls[1][0]).toBe('workspace/msg')
-    expect(h.daemonCliPostQuery.mock.calls[1][1]).toMatchObject({ workspace: '/home/r/agents/max', text: 'Say hello to Rosson.', wake: 'true' })
+    expect(h.daemonCliPostQuery.mock.calls[1][1]).toMatchObject({ workspace: '/home/r/agents/max', text: 'Say hello to Rosita.', wake: 'true' })
   })
 
   it('helloDelivered: true: the daemon said hello, so the app sends nothing', async () => {
@@ -624,14 +624,14 @@ describe('CreateAgentSheet', () => {
   it('a library template’s review names its author and shows its charter open', async () => {
     h.daemonCliPost.mockImplementation(async (_r: string, body: { dryRun: boolean }) => ({
       ...plan(body.dryRun),
-      template: { id: 'my-writer', version: 2, hash: 'h', kind: 'agent', name: 'My writer', origin: 'library', author: 'user:rosson' },
+      template: { id: 'my-writer', version: 2, hash: 'h', kind: 'agent', name: 'My writer', origin: 'library', author: 'user:rosita' },
     }))
     await toName('my-writer')
     await next()
     await waitFor(() => expect(screen.getByTestId('create-agent-tools')).toBeTruthy())
     await next()
     await waitFor(() => expect(screen.getByTestId('create-agent-library-note')).toBeTruthy())
-    expect(screen.getByTestId('create-agent-review-agent').textContent).toContain('by rosson')
+    expect(screen.getByTestId('create-agent-review-agent').textContent).toContain('by rosita')
     expect(screen.getByTestId('create-agent-charter-toggle').getAttribute('aria-expanded')).toBe('true')
   })
 
@@ -706,7 +706,7 @@ describe('CreateAgentSheet', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(panel.hidden).toBe(false)
-    expect(panel.textContent).toContain('You write for Rosson.')
+    expect(panel.textContent).toContain('You write for Rosita.')
   })
 
   it('the footer’s hairline shows only while the body scrolls under it', async () => {

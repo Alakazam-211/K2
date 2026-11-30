@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // "Open other servers' agents in Home" (MS55; prd-home-seamless-0432 Z1,
-// Z2, Z4, Z28, T1.1, T1.2, T1.4; Rosson 2026-10-03 Q1, Q2; Rosson
-// 2026-10-11; graduated Rosson 2026-10-21): on by default on every OS from
+// Z2, Z4, Z28, T1.1, T1.2, T1.4; graduated
+// in 0.46.3): on by default on every OS from
 // 0.45.5 (Windows included), an explicit off (or on) is kept on every OS,
 // junk is migrated to "never touched", an Experimental-era off is reset
 // exactly once (0.46.3 graduation), per computer in localStorage, shared
@@ -215,7 +215,7 @@ describe('the 0.43.2 migration (Q1)', () => {
   })
 })
 
-describe('the 0.45.5 default flip (Rosson 2026-10-11)', () => {
+describe('the 0.45.5 default flip', () => {
   // Only the toggle has ever written the key ('1' / '0', since bd76de15d),
   // so a stored '0' is always an explicit off and a missing key is "never
   // touched". No migration is needed to tell them apart.
@@ -251,7 +251,7 @@ describe('the 0.45.5 default flip (Rosson 2026-10-11)', () => {
   })
 })
 
-describe('the 0.46.3 graduation (Rosson 2026-10-21)', () => {
+describe('the 0.46.3 graduation', () => {
   it("resets an Experimental-era '0' exactly once: flag first, then the '0' is removed and it reads on", () => {
     const s = memStorage('0')
     expect(graduateRemoteRoomsPreview(s)).toBe('reset')

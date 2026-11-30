@@ -1,4 +1,4 @@
-// The board's name in its tab (Rosson 2026-11-11: "you can't rename the board from inside it"). K2's own DOM over the
+// The board's name in its tab ("you can't rename the board from inside it"). K2's own DOM over the
 // sealed frame's top-left corner: the frame is told how wide this is (`--zen-board-name-w`) and hides its own name
 // (`--zen-board-name-host: none`), so its bar starts just right of this one. A frame from an older daemon keeps its
 // name, under this one.

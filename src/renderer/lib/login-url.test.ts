@@ -13,29 +13,29 @@ import { brandHostsModule } from '@/test-utils/brand-hosts-module'
 // rules, run as each brand's own module in every run, are at the end.
 describe.runIf(BRAND_ID === 'k2')('loginUrlFor — mapping table', () => {
   const table: Array<[input: string, expected: string, why: string]> = [
-    ['https://rosson.k2.dev', 'https://rosson.app.k2.dev/cli/auth/login', 'apex k2.dev → edge'],
-    ['https://ROSSON.K2.DEV', 'https://rosson.app.k2.dev/cli/auth/login', 'uppercase host → lowercased edge'],
-    ['https://Rosson.k2.dev/', 'https://rosson.app.k2.dev/cli/auth/login', 'trailing slash tolerated'],
-    ['https://z3thon.k5.dev', 'https://z3thon.app.k5.dev/cli/auth/login', 'apex k5.dev → its own edge'],
-    ['https://Z3THON.K5.DEV/', 'https://z3thon.app.k5.dev/cli/auth/login', 'uppercase k5.dev host → lowercased edge'],
+    ['https://rosita.k2.dev', 'https://rosita.app.k2.dev/cli/auth/login', 'apex k2.dev → edge'],
+    ['https://ROSITA.K2.DEV', 'https://rosita.app.k2.dev/cli/auth/login', 'uppercase host → lowercased edge'],
+    ['https://Rosita.k2.dev/', 'https://rosita.app.k2.dev/cli/auth/login', 'trailing slash tolerated'],
+    ['https://globex.k5.dev', 'https://globex.app.k5.dev/cli/auth/login', 'apex k5.dev → its own edge'],
+    ['https://GLOBEX.K5.DEV/', 'https://globex.app.k5.dev/cli/auth/login', 'uppercase k5.dev host → lowercased edge'],
     ['https://a.b.k2.dev', 'https://a.b.k2.dev/cli/auth/login', 'nested label is not a tunnel apex'],
     ['https://a.b.k5.dev', 'https://a.b.k5.dev/cli/auth/login', 'nested k5.dev label is not a tunnel apex'],
-    ['https://rosson.app.k2.dev', 'https://rosson.app.k2.dev/cli/auth/login', 'already the edge (hosted web origin)'],
-    ['https://rosson.app.k5.dev', 'https://rosson.app.k5.dev/cli/auth/login', 'already the k5.dev edge'],
+    ['https://rosita.app.k2.dev', 'https://rosita.app.k2.dev/cli/auth/login', 'already the edge (hosted web origin)'],
+    ['https://rosita.app.k5.dev', 'https://rosita.app.k5.dev/cli/auth/login', 'already the k5.dev edge'],
     ['https://app.k2.dev', 'https://app.k2.dev/cli/auth/login', 'the edge apex itself is reserved'],
     ['https://app.k5.dev', 'https://app.k5.dev/cli/auth/login', 'the k5.dev edge apex itself is reserved'],
     ['https://www.k5.dev', 'https://www.k5.dev/cli/auth/login', 'www is reserved in k5.dev too'],
     ['https://k2.dev', 'https://k2.dev/cli/auth/login', 'bare apex has no label'],
     ['http://192.168.1.50:60710', 'http://192.168.1.50:60710/cli/auth/login', 'LAN ip:port unchanged'],
     ['http://localhost:47800', 'http://localhost:47800/cli/auth/login', 'loopback unchanged'],
-    ['http://rosson.k2.dev', 'http://rosson.k2.dev/cli/auth/login', 'plain http never re-routed'],
-    ['https://rosson.k2.dev:8443', 'https://rosson.k2.dev:8443/cli/auth/login', 'explicit non-443 port unchanged'],
-    ['https://rosson.k5.dev:8443', 'https://rosson.k5.dev:8443/cli/auth/login', 'explicit port on k5.dev unchanged'],
+    ['http://rosita.k2.dev', 'http://rosita.k2.dev/cli/auth/login', 'plain http never re-routed'],
+    ['https://rosita.k2.dev:8443', 'https://rosita.k2.dev:8443/cli/auth/login', 'explicit non-443 port unchanged'],
+    ['https://rosita.k5.dev:8443', 'https://rosita.k5.dev:8443/cli/auth/login', 'explicit port on k5.dev unchanged'],
     ['https://k2.example.com', 'https://k2.example.com/cli/auth/login', 'custom domain unchanged'],
-    ['https://rosson.k2.dev.evil.com', 'https://rosson.k2.dev.evil.com/cli/auth/login', 'suffix look-alike unchanged'],
-    ['https://rosson.k5.dev.evil.com', 'https://rosson.k5.dev.evil.com/cli/auth/login', 'k5.dev suffix look-alike unchanged'],
-    ['https://rossonk2.dev', 'https://rossonk2.dev/cli/auth/login', 'missing dot is not k2.dev'],
-    ['https://rosson.k2xdev', 'https://rosson.k2xdev/cli/auth/login', 'the zone dot is literal'],
+    ['https://rosita.k2.dev.evil.com', 'https://rosita.k2.dev.evil.com/cli/auth/login', 'suffix look-alike unchanged'],
+    ['https://rosita.k5.dev.evil.com', 'https://rosita.k5.dev.evil.com/cli/auth/login', 'k5.dev suffix look-alike unchanged'],
+    ['https://rositak2.dev', 'https://rositak2.dev/cli/auth/login', 'missing dot is not k2.dev'],
+    ['https://rosita.k2xdev', 'https://rosita.k2xdev/cli/auth/login', 'the zone dot is literal'],
   ]
 
   for (const [input, expected, why] of table) {
@@ -52,22 +52,22 @@ describe.runIf(BRAND_ID === 'k2')('loginUrlFor — mapping table', () => {
 
 describe.runIf(BRAND_ID === 'k2')('k2DevApexLabel', () => {
   it('returns the lowercase label for an apex hosted host in either zone', () => {
-    expect(k2DevApexLabel('https://Rosson.k2.dev')).toBe('rosson')
+    expect(k2DevApexLabel('https://Rosita.k2.dev')).toBe('rosita')
     expect(k2DevApexLabel('https://my-box-01.k2.dev')).toBe('my-box-01')
-    expect(k2DevApexLabel('https://Z3thon.k5.dev')).toBe('z3thon')
+    expect(k2DevApexLabel('https://Globex.k5.dev')).toBe('globex')
   })
   it('returns null for everything else', () => {
     for (const h of [
       'https://a.b.k2.dev',
       'https://app.k2.dev',
       'https://app.k5.dev',
-      'http://rosson.k2.dev',
-      'http://rosson.k5.dev',
-      'https://rosson.k2.dev:8443',
+      'http://rosita.k2.dev',
+      'http://rosita.k5.dev',
+      'https://rosita.k2.dev:8443',
       'https://k2.example.com',
       'http://192.168.1.50:60710',
-      'https://rosson_k2.k2.dev',
-      'https://rosson.k2.dev/path',
+      'https://rosita_k2.k2.dev',
+      'https://rosita.k2.dev/path',
     ]) {
       expect(k2DevApexLabel(h), h).toBeNull()
     }
@@ -122,21 +122,21 @@ afterEach(() => {
 const ALWAYS_REFUSED = [
   'https://a.b.k2.dev',
   'https://a.b.k5.dev',
-  'https://rosson.app.k2.dev',
-  'https://rosson.app.k5.dev',
+  'https://rosita.app.k2.dev',
+  'https://rosita.app.k5.dev',
   'https://app.k2.dev',
   'https://app.k5.dev',
   'https://www.k2.dev',
   'https://www.k5.dev',
   'https://k5.dev',
-  'http://rosson.k2.dev',
-  'http://z3thon.k5.dev',
-  'https://rosson.k2.dev:8443',
-  'https://z3thon.k5.dev:443',
-  'https://z3thon.k5.dev/x',
-  'https://rosson.k2.dev.evil.com',
-  'https://z3thonk5.dev',
-  'https://rosson_x.k5.dev',
+  'http://rosita.k2.dev',
+  'http://globex.k5.dev',
+  'https://rosita.k2.dev:8443',
+  'https://globex.k5.dev:443',
+  'https://globex.k5.dev/x',
+  'https://rosita.k2.dev.evil.com',
+  'https://globexk5.dev',
+  'https://rosita_x.k5.dev',
   'http://192.168.1.50:60710',
   'https://desk.example.com',
 ]
@@ -148,12 +148,12 @@ describe('loginUrlFor per brand (each brand file’s module)', () => {
     expect(hosts.ZONE).toBe('k5.dev')
     expect(hosts.APP_ZONE).toBe('app.k5.dev')
     expect(hosts.BRAND_IS_OURS).toBe(true)
-    // The 12-09 bug: a K5 app signing in to a K2 0.46.20 box at rosson.k2.dev.
-    expect(m.loginUrlFor('https://rosson.k2.dev')).toBe('https://rosson.app.k2.dev/cli/auth/login')
-    expect(m.k2DevApexLabel('https://rosson.k2.dev')).toBe('rosson')
-    expect(m.loginUrlFor('https://z3thon.k5.dev')).toBe('https://z3thon.app.k5.dev/cli/auth/login')
-    expect(m.loginUrlFor('https://ROSSON.K2.DEV/')).toBe('https://rosson.app.k2.dev/cli/auth/login')
-    expect(m.loginUrlFor('https://Z3thon.K5.dev')).toBe('https://z3thon.app.k5.dev/cli/auth/login')
+    // The 12-09 bug: a K5 app signing in to a K2 0.46.20 box at rosita.k2.dev.
+    expect(m.loginUrlFor('https://rosita.k2.dev')).toBe('https://rosita.app.k2.dev/cli/auth/login')
+    expect(m.k2DevApexLabel('https://rosita.k2.dev')).toBe('rosita')
+    expect(m.loginUrlFor('https://globex.k5.dev')).toBe('https://globex.app.k5.dev/cli/auth/login')
+    expect(m.loginUrlFor('https://ROSITA.K2.DEV/')).toBe('https://rosita.app.k2.dev/cli/auth/login')
+    expect(m.loginUrlFor('https://Globex.K5.dev')).toBe('https://globex.app.k5.dev/cli/auth/login')
     for (const h of ALWAYS_REFUSED) {
       expect(m.k2DevApexLabel(h), h).toBeNull()
       expect(m.loginUrlFor(h), h).toBe(`${h.replace(/\/+$/, '')}/cli/auth/login`)
@@ -163,9 +163,9 @@ describe('loginUrlFor per brand (each brand file’s module)', () => {
   it('brand k2: both zones map the same way', async () => {
     const { m, hosts } = await asBrand('brand/k2')
     expect(hosts.ZONE).toBe('k2.dev')
-    expect(m.loginUrlFor('https://rosson.k2.dev')).toBe('https://rosson.app.k2.dev/cli/auth/login')
-    expect(m.loginUrlFor('https://z3thon.k5.dev')).toBe('https://z3thon.app.k5.dev/cli/auth/login')
-    expect(m.loginUrlFor('https://Z3THON.k5.DEV')).toBe('https://z3thon.app.k5.dev/cli/auth/login')
+    expect(m.loginUrlFor('https://rosita.k2.dev')).toBe('https://rosita.app.k2.dev/cli/auth/login')
+    expect(m.loginUrlFor('https://globex.k5.dev')).toBe('https://globex.app.k5.dev/cli/auth/login')
+    expect(m.loginUrlFor('https://GLOBEX.k5.DEV')).toBe('https://globex.app.k5.dev/cli/auth/login')
     for (const h of ALWAYS_REFUSED) {
       expect(m.k2DevApexLabel(h), h).toBeNull()
       expect(m.loginUrlFor(h), h).toBe(`${h.replace(/\/+$/, '')}/cli/auth/login`)
@@ -190,7 +190,7 @@ describe('loginUrlFor per brand (each brand file’s module)', () => {
       return
     }
     expect(loginUrlFor(`https://acme.${ZONE}`)).toBe(`https://acme.${APP_ZONE}/cli/auth/login`)
-    expect(loginUrlFor('https://rosson.k2.dev')).toBe('https://rosson.app.k2.dev/cli/auth/login')
-    expect(loginUrlFor('https://z3thon.k5.dev')).toBe('https://z3thon.app.k5.dev/cli/auth/login')
+    expect(loginUrlFor('https://rosita.k2.dev')).toBe('https://rosita.app.k2.dev/cli/auth/login')
+    expect(loginUrlFor('https://globex.k5.dev')).toBe('https://globex.app.k5.dev/cli/auth/login')
   })
 })

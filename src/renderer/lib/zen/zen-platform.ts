@@ -1,4 +1,4 @@
-// prd-zen-mode-v1 Z2, Q5 (Rosson 2026-10-04 answers 3 and 5) — where Zen
+// prd-zen-mode-v1 Z2, Q5 — where Zen
 // exists at all.
 //
 // - Desktop only: the hosted web client and the Companion apps get nothing.

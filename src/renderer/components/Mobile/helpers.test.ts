@@ -134,7 +134,7 @@ describe('gestures → device input (§2.4, §5; stream::ViewerMsg)', () => {
   })
 })
 
-describe('who may control (Rosson 2026-10-27: remote Members watch)', () => {
+describe('who may control (remote Members watch)', () => {
   it('the daemon’s answer wins; else local yes, remote Owner/Admin yes, Member or unknown no', () => {
     const c = (daemonSays: boolean | null, isRemote: boolean, role: 'owner' | 'admin' | 'member' | null, roomMayWrite = true): boolean =>
       simControlFor({ daemonSays, isRemote, role, roomMayWrite })

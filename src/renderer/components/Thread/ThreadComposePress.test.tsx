@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// K2 Companion `c29b6db` (Rosson 2026-10-18), on every desktop message box
+// K2 Companion `c29b6db`, on every desktop message box
 // with the pieces (the desktop Thread, Zen and Garden composers):
 //   - the "+" is lit while pressed (pointerdown until up / cancel / leave)
 //     and while its menu is open: a soft glass fill (the text colour at
@@ -117,7 +117,7 @@ describe('the lit "+"', () => {
   })
 })
 
-// Rosson 2026-11-25: in Glass the "+" is a circle, as on the phone, in every
+// In Glass the "+" is a circle, as on the phone, in every
 // desktop Thread box (Home DMs and channels, project chat, a ticket's chat,
 // the agent chat); Terminal keeps its chamfered square; Gardens draw their own.
 describe('the "+" is a circle in Glass', () => {

@@ -61,7 +61,7 @@ function need<T>(v: T | null, what: string): T {
 
 // ── Is this daemon on Garden access? ────────────────────────────────
 //
-// Read-only. From 0.46.3 there is no switch (Rosson 2026-10-23): a 0.46.3+
+// Read-only. From 0.46.3 there is no switch: a 0.46.3+
 // daemon always answers `gardenAccess: true` and refuses `false`. The
 // store stays so a page can tell that daemon from an older one (and so
 // tests can still drive the retired path until 0.47.0); nothing in the

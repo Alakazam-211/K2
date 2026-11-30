@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — what a Garden with a nav rail (Garden 1) shows for
+// What a Garden with a nav rail (Garden 1) shows for
 // each rail view, as a page the Zen page runtime draws like any other.
 //
 //   - My Home (`home`): the Garden's own page, unchanged.
@@ -29,7 +29,7 @@ import type { ZenRailView } from './zen-window'
 
 /** The rail widget kind (a Garden with one gets the rail views). */
 export const ZEN_NAV_RAIL_KIND = 'nav-rail'
-/** K2's Projects view (Rosson: coming soon). */
+/** K2's Projects view (coming soon). */
 export const ZEN_PROJECTS_VIEW_KIND = 'projects-view'
 /** K2's Tickets view (list + item, chat only, liquid glass). */
 export const ZEN_TICKETS_VIEW_KIND = 'tickets-view'

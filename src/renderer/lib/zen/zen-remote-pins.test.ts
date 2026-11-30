@@ -63,7 +63,7 @@ function saved(n: number): ConnectHost {
     hostname: `box${n}.example.test`,
     port: 443,
     secure: true,
-    username: 'rosson',
+    username: 'rosita',
     token: 'tok-test',
     remember: true,
     lastConnectedAt: null,

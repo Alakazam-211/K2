@@ -13,7 +13,7 @@ function refusal(code: string, hint: string): Error {
 const BASE: OverlayHandoff = {
   deliveryId: 'hd_7f3c0000000000000000000000000000',
   name: 'STRIPE_KEY',
-  from: 'sales::rosson.k2.dev',
+  from: 'sales::rosita.k2.dev',
   kind: 'api_key',
   hosts: ['https://api.stripe.com:443'],
   note: 'for the refund job',
@@ -80,7 +80,7 @@ describe('HandoffCard', () => {
     const { container } = render(<HandoffCard handoff={BASE} onDecide={async () => {}} />)
     const header = screen.getByTestId('thread-handoff-header').textContent ?? ''
     expect(header).toContain('sales')
-    expect(header).toContain('(rosson.k2.dev)')
+    expect(header).toContain('(rosita.k2.dev)')
     expect(header).toContain('STRIPE_KEY')
     expect(header).toContain('api key, for api.stripe.com')
     expect(screen.getByTestId('thread-handoff-note').textContent).toContain('for the refund job')
@@ -167,7 +167,7 @@ describe('HandoffCard', () => {
     const card = screen.getByTestId('thread-handoff-card')
     expect(card.textContent).toContain('accepted')
     // The sender is named with its server once decided too.
-    expect(card.textContent).toContain('from sales (rosson.k2.dev) accepted')
+    expect(card.textContent).toContain('from sales (rosita.k2.dev) accepted')
     expect(screen.getByTestId('thread-handoff-answered-by').textContent).toBe(' by lee')
     expect(screen.getByTestId('thread-handoff-ref').textContent).toBe('k2v://ws/ops/STRIPE_KEY')
     expect(card.querySelectorAll('button')).toHaveLength(0)
@@ -206,7 +206,7 @@ describe('coerceHandoff', () => {
   })
 })
 
-// Home / remote rooms (Rosson hit these live, 0.46.6): a handoff doc from
+// Home / remote rooms (hit live, 0.46.6): a handoff doc from
 // another server can come without `hosts`, and a view-only room can't decide.
 describe('HandoffCard from another server', () => {
   it('a doc without hosts renders (no crash, no "for …" sites)', () => {
@@ -221,8 +221,8 @@ describe('HandoffCard from another server', () => {
 
   it('where this window can’t decide (a view-only room): no Accept or Decline, just "Open <host> directly to accept this"', () => {
     const onDecide = vi.fn(async () => {})
-    render(<HandoffCard handoff={BASE} onDecide={onDecide} remoteHost="rosson.k2.dev" />)
-    expect(screen.getByTestId('thread-handoff-remote').textContent).toBe('Open rosson.k2.dev directly to accept this.')
+    render(<HandoffCard handoff={BASE} onDecide={onDecide} remoteHost="rosita.k2.dev" />)
+    expect(screen.getByTestId('thread-handoff-remote').textContent).toBe('Open rosita.k2.dev directly to accept this.')
     for (const id of ['thread-handoff-accept', 'thread-handoff-decline', 'thread-handoff-accept-as', 'thread-handoff-replace', 'thread-handoff-always']) {
       expect(screen.queryByTestId(id)).toBeNull()
     }

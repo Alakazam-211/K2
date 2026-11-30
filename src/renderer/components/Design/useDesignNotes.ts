@@ -17,8 +17,8 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { buildNotesBody, redeliverDesignNotes, sendDesignNotes } from './designApi'
 import type { DesignNoteDraft, NoteElement, NoteIntent } from './types'
 
-/** Most notes one Design tab's tray holds: a 3 × 3 grid of tiles (Rosson
- *  2026-10-16). The limit is not shown; an Add past it is refused with
+/** Most notes one Design tab's tray holds: a 3 × 3 grid of tiles.
+ *  The limit is not shown; an Add past it is refused with
  *  NOTES_FULL_REASON. The daemon takes up to 20 per Send. */
 export const MAX_DESIGN_NOTES = 9
 

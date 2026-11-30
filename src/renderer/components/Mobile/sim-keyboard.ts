@@ -1,5 +1,5 @@
-// The computer's keyboard → the device (Rosson 10-30: "typing on the
-// keyboard should type into the device, including paste"). Pure, so the
+// The computer's keyboard → the device (typing on the
+// keyboard types into the device, paste included). Pure, so the
 // rules are tested without a DOM. `useSimKeyboard` wires them to the
 // focused device.
 //

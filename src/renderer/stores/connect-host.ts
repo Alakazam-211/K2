@@ -110,7 +110,7 @@ export interface ConnectHost {
   /**
    * TLS (K2 Connect step #4). When true, daemon-ws.ts builds
    * `https://`/`wss://` URLs and omits port 443 — for a hosted tunnel
-   * like `rosson.k2.dev` where Caddy terminates TLS. Defaults to true
+   * like `rosita.k2.dev` where Caddy terminates TLS. Defaults to true
    * for non-local hostnames added via the switcher; false for
    * localhost/LAN direct-IP. Non-secret, so it persists to localStorage.
    */
@@ -155,7 +155,7 @@ type PersistedHost = Omit<ConnectHost, 'token'>
 
 /** A loopback / LAN-localhost hostname speaks plain HTTP — never TLS.
  *  Used to pick the `secure` default when adding a host: non-local
- *  hostnames (e.g. `rosson.k2.dev`) default to secure (TLS via the
+ *  hostnames (e.g. `rosita.k2.dev`) default to secure (TLS via the
  *  tunnel), localhost/127.0.0.1/::1 default to plain. */
 export function isLocalHostname(hostname: string): boolean {
   const h = hostname.trim().toLowerCase()

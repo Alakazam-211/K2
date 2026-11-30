@@ -30,7 +30,7 @@ export const CONTACT_ADDRESS = CONTACT_EMAIL
 export const MAX_TEXT_BYTES = 20_000
 
 export type FeedbackCategory = 'bug' | 'idea' | 'praise' | 'other'
-/** The dialog's picker (Rosson 2026-11-10: no Praise tab). 'praise' stays a
+/** The dialog's picker (no Praise tab). 'praise' stays a
  *  valid category for `k2 send-feedback` and for rows already sent. */
 export const CATEGORIES: readonly { value: FeedbackCategory; label: string }[] = [
   { value: 'bug', label: 'Bug' },
@@ -47,7 +47,7 @@ export const WHATS_SENT_LINE =
 export const DIAGNOSTICS_LABEL = `Include details about ${PRODUCT_NAME} on this computer`
 export const DIAGNOSTICS_HINT =
   `Versions, settings that are on, recent errors and the end of ${PRODUCT_NAME}'s log, with passwords, keys and names taken out. You can read all of it first.`
-/** The hint at the top of the Send tab (Rosson 2026-11-10): agents can send it too. */
+/** The hint at the top of the Send tab: agents can send it too. */
 export const ASK_AGENT_HINT =
   `Or ask your agent: in its chat, say \u201cSend this issue as feedback to ${PRODUCT_NAME}\u201d and it sends the feedback to us itself, with ${CLI_NAME} send-feedback.`
 export const REMEMBER_LABEL = 'Remember this for my feedback on this server'

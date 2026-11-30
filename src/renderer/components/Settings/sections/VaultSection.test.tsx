@@ -1153,9 +1153,9 @@ describe('originLabel (handoff, prd-agent-secret-handoff-v1 §10.3)', () => {
       originLabel({
         origin: 'handoff:hd_7f3c0000000000000000000000000000',
         createdBy: 'system:handoff',
-        handoff: { deliveryId: 'hd_7f3c0000000000000000000000000000', from: 'sales::rosson.k2.dev', at: '2026-10-16T10:00:00Z' },
+        handoff: { deliveryId: 'hd_7f3c0000000000000000000000000000', from: 'sales::rosita.k2.dev', at: '2026-10-16T10:00:00Z' },
       }),
-    ).toBe('sent by sales on rosson.k2.dev, 16 Oct (hd_7f3c…)')
+    ).toBe('sent by sales on rosita.k2.dev, 16 Oct (hd_7f3c…)')
     expect(
       originLabel({
         origin: 'handoff:hd_7f3c0000000000000000000000000000',
@@ -1178,7 +1178,7 @@ describe('Vault → Incoming / Sent (prd-agent-secret-handoff-v1 §10.3)', () =>
       status: 'pending',
       workspaceId: 'p-ops',
       workspace: 'ops',
-      peer: 'sales::rosson.k2.dev',
+      peer: 'sales::rosita.k2.dev',
       cross: true,
       name: 'STRIPE_KEY',
       kind: 'api_key',
@@ -1213,13 +1213,13 @@ describe('Vault → Incoming / Sent (prd-agent-secret-handoff-v1 §10.3)', () =>
     fireEvent.click(screen.getByRole('tab', { name: 'Incoming' }))
     const rows = await screen.findAllByTestId('vault-incoming-row')
     expect(rows).toHaveLength(2)
-    expect(rows[0]!.textContent).toContain('From sales on rosson.k2.dev to ops')
+    expect(rows[0]!.textContent).toContain('From sales on rosita.k2.dev to ops')
     expect(rows[0]!.textContent).toContain('Waiting for you')
     // The delivery id and the reference stay out of the row's text (the id is the line's title).
     expect(rows[0]!.textContent).not.toContain('hd_1111')
     expect(rows[0]!.querySelector('[title*="hd_1111aaaa"]')).not.toBeNull()
     expect(rows[1]!.textContent).not.toContain('k2v://')
-    expect(rows[1]!.textContent).toContain('Accepted by owner · from sales on rosson.k2.dev to ops')
+    expect(rows[1]!.textContent).toContain('Accepted by owner · from sales on rosita.k2.dev to ops')
     expect(within(rows[1]!).queryByTestId('vault-incoming-accept')).toBeNull()
     postHandler = (route) => {
       if (route === 'vault/incoming/decide') {

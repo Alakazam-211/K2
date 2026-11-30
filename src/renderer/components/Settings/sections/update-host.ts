@@ -79,7 +79,7 @@ export interface UpdateStatusResult {
 
 // ── Reading the host's replies (z3.k2.dev, 2026-11-05) ───────────────
 //
-// Rosson updated z3 from his desktop: the row showed "vundefined" and the
+// An update of z3 from a desktop: the row showed "vundefined" and the
 // update sat `staged` on the host with no apply. A 2xx whose body is not
 // the route's answer (HTML, a bare string, another route's JSON) used to be
 // cast straight to the result type, so `current` read as undefined and a
@@ -387,7 +387,7 @@ export function shouldResolveComeback(args: {
 
 // ── Remote update across the restart (0.46.3) ─────────────────────────
 //
-// Rosson 2026-10-19: updating a remote server from Settings → General always
+// Updating a remote server from Settings → General always
 // said it failed, yet the server updated. On a Linux host without hand-off
 // the daemon stopped its K2 Connect tunnel BEFORE answering `apply`, so the
 // ack never arrived; the client saw "Load failed", retried `apply` once into
@@ -487,8 +487,8 @@ const STARTED_PHASES: ReadonlySet<string> = new Set([
 /**
  * `apply` answered 400 "unknown job_id …" or "… not 'staged'". Settings →
  * General used to treat that as the install going ahead and waited up to
- * ten minutes for a restart that never came (Rosson 2026-11-05: "Install &
- * restart … doesn't actually perform the update"). Decide from what the
+ * ten minutes for a restart that never came (Install &
+ * restart did not perform the update). Decide from what the
  * host reports now:
  *   - unreachable, or a different daemon instance than before `apply`
  *     → it restarted: went ahead;

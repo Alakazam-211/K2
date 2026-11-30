@@ -1,4 +1,4 @@
-// The Boards Garden's file list (Rosson 2026-11-03): every `.k5board` the viewer may read, across the workspaces on
+// The Boards Garden's file list: every `.k5board` the viewer may read, across the workspaces on
 // this computer, beside the Garden's own boards. Names only for 0.46.8 (no titles, counts or thumbnails).
 //
 // Daemon-first: the rows are the daemon's `GET /cli/board/file/list` (it walks the workspaces and checks each file
@@ -226,7 +226,7 @@ export function workspaceOfBoard(rows: readonly BoardFileRow[], path: string): s
 }
 
 /**
- * The Board tab's switcher (Rosson 2026-11-11): the `.k5board` files in the same workspace as `path`, by name, from
+ * The Board tab's switcher: the `.k5board` files in the same workspace as `path`, by name, from
  * the same daemon list as the Board Garden's "Board files" (so the same rights and the same re-lists).
  */
 export function workspaceBoardsFor(

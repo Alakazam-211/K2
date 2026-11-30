@@ -2,7 +2,7 @@
 // Compact two-icon selector (not page tabs): both modes stay visible;
 // the selected one is filled. Eye = viewer, pencil = claimer.
 //
-// 0.46.11 (Rosson, thread-first): it lives in the terminal's own bar
+// 0.46.11 (thread-first): it lives in the terminal's own bar
 // (Terminal view's session header), not the app's top bar, and shows at
 // all times, alone or not, once the window's mode has resolved. A pinned
 // remote room shows its fixed mode, disabled. Drop `<ModeToggle />` into

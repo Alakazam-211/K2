@@ -16,9 +16,9 @@ beforeEach(() => {
 
 describe('Home row hover prefetch', () => {
   it('a remote row reads its pinned Chat Thread (the row handle) on its server', () => {
-    prefetchHomeRow('sales::rosson.k2.dev')
-    expect(h.scopeForHost).toHaveBeenCalledWith('rosson.k2.dev')
-    expect(h.prefetchThread).toHaveBeenCalledWith({ hostKey: 'rosson.k2.dev', isRemote: true }, 'sales')
+    prefetchHomeRow('sales::rosita.k2.dev')
+    expect(h.scopeForHost).toHaveBeenCalledWith('rosita.k2.dev')
+    expect(h.prefetchThread).toHaveBeenCalledWith({ hostKey: 'rosita.k2.dev', isRemote: true }, 'sales')
   })
 
   it('a row on this computer, a bad address, or a server no longer saved reads nothing', () => {

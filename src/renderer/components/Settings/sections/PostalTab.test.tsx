@@ -528,9 +528,9 @@ describe('postalRouteText', () => {
     expect(postalRouteText('{"targets":["terminal"]}')).toBe('Mail: its terminal, wakes it')
     expect(postalRouteText('{"targets":["inbox"],"wake":true}')).toBe('Mail: its inbox')
     expect(postalRouteText('{"targets":["inbox+pointer"],"wake":true}')).toBe('Mail: its inbox, with a note in its terminal')
-    expect(postalRouteText('{"targets":["thread:rosson"],"wake":true}')).toBe('Mail: rosson’s Thread')
-    expect(postalRouteText('{"targets":["thread:rosson","terminal"],"wake":false}')).toBe(
-      'Mail: rosson’s Thread and its terminal, doesn’t wake it',
+    expect(postalRouteText('{"targets":["thread:rosita"],"wake":true}')).toBe('Mail: rosita’s Thread')
+    expect(postalRouteText('{"targets":["thread:rosita","terminal"],"wake":false}')).toBe(
+      'Mail: rosita’s Thread and its terminal, doesn’t wake it',
     )
     expect(postalRouteText('{"targets":["inbox"],"wake":false}')).toBe('Mail: its inbox, doesn’t wake it')
   })

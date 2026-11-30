@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Admin Access: people's pictures (0.46.8, Rosson 2026-11-04). Each row
+// Admin Access: people's pictures (0.46.8). Each row
 // shows the person's picture on this server (initials until they have
 // one); in its "Name and picture…" dialog, "Add picture" / "Change
 // picture" / "Remove picture" set or remove
@@ -136,7 +136,7 @@ function fire(person: string, imageHash: string | null): void {
 beforeEach(() => {
   resetPersonPicturesForTests()
   cli.users = [
-    { username: 'zoe', disabled: false, role: 'admin', firstName: 'Rosson', lastName: 'Long', displayName: 'Rosson Long' },
+    { username: 'zoe', disabled: false, role: 'admin', firstName: 'Rosita', lastName: 'Long', displayName: 'Rosita Long' },
     { username: 'gina', disabled: false, role: 'member', firstName: null, lastName: null, displayName: 'gina' },
   ]
   cli.pictures = { zoe: { hash: 'h-z', url: jpeg('zoe') } }

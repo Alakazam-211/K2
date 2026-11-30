@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.46.0 (Rosson 2026-10-16): Garden 1's Glass look uses K2 Companion's real
+// 0.46.0: Garden 1's Glass look uses K2 Companion's real
 // materials (`lib/zen/zen-materials.ts`), through the real widgets:
 //   - GLASS only on small floating controls: the top band's pills (Garden
 //     switcher, Zen toggle, theme, menu), the nav rail (Home | Agents),
@@ -167,10 +167,10 @@ function item(id: string, from: string, body: string, seq: number, extra: Partia
 
 function threadView(over: Partial<ZenThreadView> = {}): ZenThreadView {
   return {
-    address: 'cortana::local',
+    address: 'corvina::local',
     phase: 'ready',
     note: null,
-    items: [item('m1', 'cortana', 'Hi there', 1), item('m2', 'me', 'Hello', 2, { via: 'compose' } as Partial<OverlayThreadItem['doc']>)],
+    items: [item('m1', 'corvina', 'Hi there', 1), item('m2', 'me', 'Hello', 2, { via: 'compose' } as Partial<OverlayThreadItem['doc']>)],
     loaded: true,
     hasMore: true,
     loadingOlder: false,
@@ -186,7 +186,7 @@ const OPTIONS = { compose: true, attachments: true, loadOlder: true, activityDra
 
 function renderConversation(mobile: boolean, reduced = false): void {
   const fb = fakeBridge([])
-  const r = row('cortana', { activity: 'working', working: true, selected: true })
+  const r = row('corvina', { activity: 'working', working: true, selected: true })
   render(
     <Root mobile={mobile} reduced={reduced}>
       <ZenConversation bridge={fb.bridge} row={r} options={OPTIONS} />
@@ -385,14 +385,14 @@ describe('Glass: each surface’s material', () => {
   })
 
   it('attachment chips are solid; a picked choice pill says so', () => {
-    const choice = item('c1', 'cortana', '', 3, {
+    const choice = item('c1', 'corvina', '', 3, {
       kind: 'choice',
       choice: { prompt: 'Ship it?', options: [{ label: 'Yes' }, { label: 'No' }], allow_custom: false, status: 'answered', answer: 'Yes' },
     } as Partial<OverlayThreadItem['doc']>)
     render(
       <Root mobile>
         <ThreadAttachmentChip name="plan.md" onRemove={() => {}} />
-        <ThreadBubble item={choice} mine={false} author="cortana" timeLabel="now" viewer={null} />
+        <ThreadBubble item={choice} mine={false} author="corvina" timeLabel="now" viewer={null} />
       </Root>,
     )
     expect(material('[data-zen-attachment="plan.md"]')).toBe('solid')

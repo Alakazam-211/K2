@@ -77,11 +77,11 @@ describe('session-token web auth helpers', () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => '{}' }))
     vi.stubGlobal('fetch', fetchMock)
     // sessionStorage may be missing in node — logout still fires fetch
-    await logoutWebSession('https://rosson.app.k2.dev')
+    await logoutWebSession('https://rosita.app.k2.dev')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     const [url, init] = call
-    expect(url).toBe('https://rosson.app.k2.dev/cli/auth/logout')
+    expect(url).toBe('https://rosita.app.k2.dev/cli/auth/logout')
     expect(init.method).toBe('POST')
     expect(init.credentials).toBe('include')
     const headers = init.headers as Headers

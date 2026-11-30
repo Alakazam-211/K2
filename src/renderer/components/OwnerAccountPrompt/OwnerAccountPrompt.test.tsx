@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "Your account" setup prompt (0.46.0, Rosson 2026-10-17). The daemon
+// "Your account" setup prompt (0.46.0). The daemon
 // decides whether it shows (`GET /cli/owner/account-prompt`); this client
 // shows it only in the main window of a local connection. Pick mode: a
 // list with Not now and "Create a new account"; create mode (no admins):
@@ -77,7 +77,7 @@ beforeEach(() => {
     'users/set-role': () => ({ success: true }),
   }
   h.routes = {
-    'owner/account-prompt': pickView([cand('zoe', { firstName: 'Rosson', lastName: 'Long', displayName: 'Rosson Long' }), cand('julie')]),
+    'owner/account-prompt': pickView([cand('zoe', { firstName: 'Rosita', lastName: 'Long', displayName: 'Rosita Long' }), cand('julie')]),
     'people/color': { ok: true, palette: [], person: 'owner', color: '#8c62c4', chosen: null, colors: {} },
   }
 })
@@ -117,7 +117,7 @@ describe('owner account prompt: when it shows', () => {
     expect(el.textContent).toContain(PROMPT_WHY)
     expect(PROMPT_WHY).toBe('Agents see your messages as from this user.')
     // Display name + username + colour dot per admin.
-    expect(screen.getByTestId('owner-account-option-zoe').textContent).toContain('Rosson Long')
+    expect(screen.getByTestId('owner-account-option-zoe').textContent).toContain('Rosita Long')
     expect(screen.getByTestId('owner-account-option-zoe').textContent).toContain('zoe')
     expect(screen.getByTestId('owner-account-dot-julie').style.background).toBe('rgb(58, 135, 168)')
   })
@@ -180,7 +180,7 @@ describe('owner account prompt: pre-select', () => {
       ['owner-account', 'julie', true],
     ])
     // The label still names it (a real radio inside its label).
-    expect(screen.getByRole('radio', { name: /Rosson Long/ })).toBe(radio('zoe'))
+    expect(screen.getByRole('radio', { name: /Rosita Long/ })).toBe(radio('zoe'))
     // Focusable, and Space/arrow selection is the browser's own radio:
     // a change event picks it like a click does.
     radio('julie').focus()
@@ -255,16 +255,16 @@ describe('owner account prompt: create a new account (admins exist)', () => {
   it('a create makes the user (add, admin role) and links it, then closes', async () => {
     await shown()
     act(() => void fireEvent.click(screen.getByTestId('owner-account-create-option')))
-    fill('Username', '  Rosson-Mac ')
+    fill('Username', '  Rosita-Mac ')
     fill('Password', 'pass-1234')
     fill('Confirm password', 'pass-1234')
-    fill('First name', 'Rosson')
+    fill('First name', 'Rosita')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
     await waitFor(() => expect(prompt()).toBeNull())
     expect(h.posts).toEqual([
-      { route: 'users/add', body: { username: 'rosson-mac', password: 'pass-1234', mustChangePassword: false, firstName: 'Rosson' } },
-      { route: 'users/set-role', body: { username: 'rosson-mac', role: 'admin' } },
-      { route: 'owner/accounts', body: { accounts: ['rosson-mac'] } },
+      { route: 'users/add', body: { username: 'rosita-mac', password: 'pass-1234', mustChangePassword: false, firstName: 'Rosita' } },
+      { route: 'users/set-role', body: { username: 'rosita-mac', role: 'admin' } },
+      { route: 'owner/accounts', body: { accounts: ['rosita-mac'] } },
     ])
   })
 })
@@ -302,7 +302,7 @@ describe('owner account prompt: no admins (create is required)', () => {
     await shown()
     const create = screen.getByRole('button', { name: 'Create and use this account' }) as HTMLButtonElement
     expect(create.disabled).toBe(true)
-    fill('Username', 'rosson')
+    fill('Username', 'rosita')
     fill('Password', 'pass-1234')
     fill('Confirm password', 'pass-9999')
     expect(screen.getByText('The passwords don’t match.')).toBeTruthy()
@@ -313,23 +313,23 @@ describe('owner account prompt: no admins (create is required)', () => {
 
   it('a successful create links the user and closes the modal', async () => {
     await shown()
-    fill('Username', 'rosson')
+    fill('Username', 'rosita')
     fill('Password', 'pass-1234')
     fill('Confirm password', 'pass-1234')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
     await waitFor(() => expect(prompt()).toBeNull())
     expect(h.posts.map((p) => p.route)).toEqual(['users/add', 'users/set-role', 'owner/accounts'])
     // 0.46.8: the owner's own login is never a temporary password.
-    expect(h.posts[0].body).toEqual({ username: 'rosson', password: 'pass-1234', mustChangePassword: false })
-    expect(h.posts[2].body).toEqual({ accounts: ['rosson'] })
+    expect(h.posts[0].body).toEqual({ username: 'rosita', password: 'pass-1234', mustChangePassword: false })
+    expect(h.posts[2].body).toEqual({ accounts: ['rosita'] })
   })
 
   it('a daemon error stays inline and the modal stays open', async () => {
     h.postRoutes['users/add'] = () => {
-      throw new Error("user 'rosson' already exists")
+      throw new Error("user 'rosita' already exists")
     }
     await shown()
-    fill('Username', 'rosson')
+    fill('Username', 'rosita')
     fill('Password', 'pass-1234')
     fill('Confirm password', 'pass-1234')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
@@ -345,7 +345,7 @@ describe('owner account prompt: no admins (create is required)', () => {
       return { ok: true, accounts: b.accounts, aliases: b.accounts }
     }
     await shown()
-    fill('Username', 'rosson')
+    fill('Username', 'rosita')
     fill('Password', 'pass-1234')
     fill('Confirm password', 'pass-1234')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))

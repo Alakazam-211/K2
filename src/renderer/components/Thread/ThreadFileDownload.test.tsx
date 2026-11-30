@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Thread file downloads (0.46.3, Rosson 2026-10-22). Fail loud.
+// Thread file downloads (0.46.3). Fail loud.
 //
 //   1. The Download button shows only when the daemon said `canDownload`
 //      (true) for this viewer: never without it, never for hidden or gone.

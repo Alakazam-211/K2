@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // Settings → Subs / Tokens: the server default is always first in its
-// provider's card, as on the phone (Rosson 2026-11-15: "so you don't have
-// to go hunting for it"). The rest keep the daemon's order. Make default
+// provider's card, as on the phone (so you don't have
+// to go hunting for it). The rest keep the daemon's order. Make default
 // moves the row to the top as soon as the switch is sent (a short move on
 // the Style's medium motion, none under reduced motion), keeps keyboard
 // focus on that row and says so politely; a refusal puts the order back.

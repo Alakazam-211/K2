@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Owner-linked accounts UI (prd-thread-push-notifications-v1 §3; Rosson
-// 2026-10-11). 0.46.0 (Rosson 2026-10-17): the per-row "This is me
+// Owner-linked accounts UI (prd-thread-push-notifications-v1 §3).
+// 0.46.0: the per-row "This is me
 // (owner)" checkbox on Admin Access is gone; the owner picks their login in
 // Settings → General → Your account (YourAccountRow.test.tsx) and Admin
 // Access shows an "Owner's account" tag on that row. The list still

@@ -1,6 +1,6 @@
 // Install & restart on a remote host: an `apply` the host turned down must
-// say so at once (Rosson 2026-11-05: "when I click Install and restart
-// after the download is done … it doesn't actually perform the update").
+// say so at once (a click on Install and restart
+// after the download used to not perform the update).
 // A 400 "unknown job_id" / "not 'staged'" used to count as the install
 // going ahead, so the row waited ten minutes for a restart that never came.
 import { describe, expect, it } from 'vitest'

@@ -181,7 +181,7 @@ describe('the check', () => {
     expect(check(undefined, [lights])).toEqual({ ok: true })
   })
 
-  it('only two controls are required (Rosson 2026-10-04): a tiny, covered, unbound or undeclared drag region never fails', () => {
+  it('only two controls are required: a tiny, covered, unbound or undeclared drag region never fails', () => {
     const { drag } = goodPage()
     rects.set(drag, { left: 300, top: 8, width: 100, height: 4 })
     covered.add(drag)
@@ -229,7 +229,7 @@ describe('the check', () => {
   })
 })
 
-// Rosson 2026-10-04 bug: "Zen Safe Mode keeps popping up" with the Zen
+// The bug: "Zen Safe Mode keeps popping up" with the Zen
 // toggle right there. The switcher's 1 s wiring deadline read the options
 // AT the deadline, so a menu opened and shut inside that second (a second
 // click on the pill, Esc, a click outside, picking the Garden you're on)

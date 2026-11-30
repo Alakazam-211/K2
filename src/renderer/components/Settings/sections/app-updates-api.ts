@@ -1,4 +1,4 @@
-// Settings → Apps → <App> → Releases (prd-tauri-core-0467-v1, Rosson 10-29,
+// Settings → Apps → <App> → Releases (prd-tauri-core-0467-v1,
 // 0.46.7): typed bindings for `/cli/app/updates*`. Thin client: the daemon
 // owns the releases, the channels, the uploads to the download host, the
 // check-in counts and every rule (forward-only promote, the platform guard,

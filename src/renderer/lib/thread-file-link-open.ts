@@ -1,5 +1,5 @@
-// What a Thread file link does when clicked (Thread file links, Rosson
-// 2026-10-18). The daemon already said the path is a file or folder inside
+// What a Thread file link does when clicked (Thread file links).
+// The daemon already said the path is a file or folder inside
 // the Thread's workspace (`components/common/file-links.tsx`); this only
 // opens it, in the room the Thread is shown in, the same way the Files
 // drawer does:

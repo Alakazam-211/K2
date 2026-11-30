@@ -1,7 +1,7 @@
-// Where the Thread's Jump to bottom pill floats (Rosson 2026-11-14: "If you
-// look on mobile, it floats just above the activity bar and when the
-// activity bar is collapsed it also moves down to be just above the message
-// the agent text area"). The column measures its message bar and hands the
+// Where the Thread's Jump to bottom pill floats (as on
+// mobile: just above the activity bar, and when the
+// activity bar is collapsed, just above the message
+// box). The column measures its message bar and hands the
 // pill two numbers as CSS variables on its root (ThreadJumpPill reads them):
 //   - box: the list's foot to the message box's top. A growing draft grows
 //     the box, and the pill rises with it at once;

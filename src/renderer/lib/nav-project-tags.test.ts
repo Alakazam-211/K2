@@ -14,11 +14,11 @@ const groups = [
 describe('buildTagsByWorkspaceId', () => {
   it('indexes each workspace to its groups, name-sorted', () => {
     const index = buildTagsByWorkspaceId(groups, {
-      rpm: ['cortana'],
-      sales: ['cortana', 'sarah'],
+      rpm: ['corvina'],
+      sales: ['corvina', 'sarah'],
       ops: ['k2-dev-web'],
     })
-    expect(index.cortana.map((t) => t.name)).toEqual(['REKALL', 'Sales'])
+    expect(index.corvina.map((t) => t.name)).toEqual(['REKALL', 'Sales'])
     expect(index.sarah.map((t) => t.id)).toEqual(['sales'])
     expect(index['k2-dev-web'][0].name).toBe('Ops')
     expect(index.nobody).toBeUndefined()
@@ -26,9 +26,9 @@ describe('buildTagsByWorkspaceId', () => {
 
   it('skips empty member ids and duplicate memberships', () => {
     const index = buildTagsByWorkspaceId(groups, {
-      sales: ['cortana', '', 'cortana'],
+      sales: ['corvina', '', 'corvina'],
     })
-    expect(index.cortana).toHaveLength(1)
+    expect(index.corvina).toHaveLength(1)
   })
 })
 

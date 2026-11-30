@@ -30,18 +30,18 @@ describe('zenSourceAskDraft', () => {
     const d = zenSourceAskDraft({
       gardenId: 'g-1',
       gardenName: 'Fleet',
-      address: 'fleet::akzm.k2.dev',
+      address: 'fleet::akri.k2.dev',
       itemKey: null,
-      view: zenSourceView('fleet::akzm.k2.dev', RED),
+      view: zenSourceView('fleet::akri.k2.dev', RED),
       madeBy: null,
     })
-    expect(d).toContain('"Fleet boxes" (fleet::akzm.k2.dev)')
+    expect(d).toContain('"Fleet boxes" (fleet::akri.k2.dev)')
     expect(d).toContain('red (crit)')
     expect(d).toContain('Some boxes are down.')
     expect(d).toContain('ohlan (crit, timeout)')
     expect(d).toContain('larchbox (unknown)')
     expect(d).not.toContain('alpha')
-    expect(d).toContain('This check runs on akzm.k2.dev.')
+    expect(d).toContain('This check runs on akri.k2.dev.')
     expect(d).toContain('k2 sources show fleet')
     for (const value of ['v9.9.9-secretish', '4242', '0.0.1-value', '0.45.6']) expect(d).not.toContain(value)
   })
@@ -53,9 +53,9 @@ describe('zenSourceAskDraft', () => {
   })
 
   it('unreachable and removed say so; no view still drafts', () => {
-    const v = { ...zenSourceView('fleet::akzm.k2.dev', RED), reach: 'unreachable' as const, display: 'stale' as const, phase: 'stale' as const }
+    const v = { ...zenSourceView('fleet::akri.k2.dev', RED), reach: 'unreachable' as const, display: 'stale' as const, phase: 'stale' as const }
     expect(zenSourceAskDraft({ gardenId: 'g', gardenName: 'G', address: v.address, itemKey: null, view: v, madeBy: null })).toContain(
-      'akzm.k2.dev isn’t answering',
+      'akri.k2.dev isn’t answering',
     )
     const d = zenSourceAskDraft({ gardenId: 'g', gardenName: 'G', address: 'money', itemKey: null, view: null, madeBy: null })
     expect(d).toContain('(money)')
@@ -79,7 +79,7 @@ describe('which agent', () => {
 
   it('the maker is agent:<projectId>; people makers are not agents', () => {
     expect(zenSourceMakerProject('agent:7c1e')).toBe('7c1e')
-    expect(zenSourceMakerProject('login:rosson')).toBeNull()
+    expect(zenSourceMakerProject('login:rosita')).toBeNull()
     expect(zenSourceMakerProject(null)).toBeNull()
   })
 

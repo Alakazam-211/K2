@@ -1,5 +1,5 @@
-// The selected project's section of the Projects nav (Rosson, 2026-11-11:
-// keep the agents and their files in the nav, organised): under the project
+// The selected project's section of the Projects nav (it
+// keeps the agents and their files in the nav, organised): under the project
 // list, a divider, then the project's picture and name, its agents, and
 // "Add an agent…".
 //   - each agent row: picture, name, a star for the point of contact, the view its

@@ -1,5 +1,5 @@
 // Which widgets and data sources each Garden uses, for Settings → Gardens
-// (Rosson 2026-10-23: a Garden's pane shows its Local Data and External
+// (a Garden's pane shows its Local Data and External
 // Data; what no Garden uses sits under "Not in a Garden").
 //
 // Thin client: the facts come from this computer's daemon, one

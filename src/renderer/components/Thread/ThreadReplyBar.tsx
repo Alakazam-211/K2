@@ -1,7 +1,7 @@
 // The desktop Thread's reply bar: what the next send replies to, standing
-// on the message box (Rosson 2026-11-15: "the reply object that floats
-// above the activity ear or message the agent area is kinda bad too. It is
-// wider than the activity ear and it's completely transparent").
+// on the message box (the old reply
+// object floated above the activity ear, wider than it
+// and completely transparent).
 //
 // - Where: a row of the message bar, on the ear's own edges
 //   (THREAD_EAR_INSET_PX in from the box, as the activity bar and the stash),

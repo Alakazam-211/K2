@@ -1,5 +1,5 @@
 // One-shot requests a Thread file link leaves for the file tab and the Files
-// drawer it opens (Thread file links, Rosson 2026-10-18):
+// drawer it opens (Thread file links):
 //
 //   - a line: the next code editor that mounts (or is already showing) the
 //     file on that server jumps to it;

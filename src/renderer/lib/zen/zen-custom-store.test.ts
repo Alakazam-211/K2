@@ -52,7 +52,7 @@ function fake(answer: (verb: string, args: unknown[]) => unknown): Fake {
   f.deps = {
     call: async (verb, args) => {
       f.calls.push({ verb, args })
-      if (verb === 'viewer.get') return { kind: 'owner', name: 'Baden' }
+      if (verb === 'viewer.get') return { kind: 'owner', name: 'Bixby' }
       return f.answer(verb, args)
     },
     onChanged: (cb) => {
@@ -81,17 +81,17 @@ function change(key: string, rev: number, by = 'agent:board-keeper'): Record<str
 
 describe('the store: calls and names', () => {
   it('names "you" with the person’s name, everywhere a `by` comes back', async () => {
-    expect(zenStoreBy('you', 'Baden')).toBe('Baden')
-    expect(zenStoreBy('you via board', 'Baden')).toBe('Baden via board')
-    expect(zenStoreBy('agent:board-keeper', 'Baden')).toBe('agent:board-keeper')
+    expect(zenStoreBy('you', 'Bixby')).toBe('Bixby')
+    expect(zenStoreBy('you via board', 'Bixby')).toBe('Bixby via board')
+    expect(zenStoreBy('agent:board-keeper', 'Bixby')).toBe('agent:board-keeper')
     const f = fake((verb) => {
       if (verb === 'store.get') return { key: 'a', rev: 1, value: 1, updatedAt: 1, by: 'you via board' }
       if (verb === 'store.list') return { items: [{ key: 'a', rev: 1, value: 1, updatedAt: 1, by: 'you' }], next: null }
       return null
     })
     const s = createZenCustomStore(f.deps)
-    await expect(s.call('store.get', ['a'])).resolves.toMatchObject({ by: 'Baden via board' })
-    await expect(s.call('store.list', [{}])).resolves.toMatchObject({ items: [{ by: 'Baden' }] })
+    await expect(s.call('store.get', ['a'])).resolves.toMatchObject({ by: 'Bixby via board' })
+    await expect(s.call('store.list', [{}])).resolves.toMatchObject({ items: [{ by: 'Bixby' }] })
     await s.call('store.get', ['a'])
     expect(f.calls.filter((c) => c.verb === 'viewer.get')).toHaveLength(1)
   })
@@ -132,7 +132,7 @@ describe('the store: subscribe', () => {
     const got: unknown[] = []
     const off = s.subscribe('obj/', (v) => got.push(v), (e) => got.push({ failed: e }))
     await flush()
-    expect(got).toEqual([[{ key: 'obj/1', rev: 3, value: { k: 'obj/1' }, by: 'Baden' }]])
+    expect(got).toEqual([[{ key: 'obj/1', rev: 3, value: { k: 'obj/1' }, by: 'Bixby' }]])
     expect(f.calls.filter((c) => c.verb === 'store.changes')[0].args[0]).toEqual({ since: 0, prefix: 'obj/' })
     for (const cb of f.changed) cb('data:other', 9)
     for (const cb of f.changed) cb('data:board', 7)
@@ -161,7 +161,7 @@ describe('the store: subscribe', () => {
     const got: unknown[] = []
     s.subscribe({ since: 2 }, (v) => got.push(v), (e) => got.push({ failed: e }))
     await flush()
-    expect(got[0]).toEqual({ resync: true, items: [{ key: 'a', rev: 9, value: 1, updatedAt: 1, by: 'Baden' }] })
+    expect(got[0]).toEqual({ resync: true, items: [{ key: 'a', rev: 9, value: 1, updatedAt: 1, by: 'Bixby' }] })
     expect(got[1]).toEqual([{ key: 'a', rev: 9, value: { k: 'a' }, by: 'agent:board-keeper' }])
   })
 
@@ -180,7 +180,7 @@ describe('the store: subscribe', () => {
     const got: unknown[] = []
     s.subscribe('projects/', (v) => got.push(v), (e) => got.push({ failed: e }))
     await flush()
-    expect(got).toEqual([{ resync: true, items: [{ key: 'projects/p1', rev: 171, value: 1, updatedAt: 1, by: 'Baden' }] }])
+    expect(got).toEqual([{ resync: true, items: [{ key: 'projects/p1', rev: 171, value: 1, updatedAt: 1, by: 'Bixby' }] }])
     // Other codes keep theirs too: a conflict names the key and rev.
     const c = zenStoreErrorFrom(daemonError(409, 'conflict', "'obj/7' changed", { key: 'obj/7', rev: 42 }))
     expect(c.wire).toEqual({ code: 'conflict', message: "'obj/7' changed (now rev 42)", last: { key: 'obj/7', rev: 42 } })
@@ -281,7 +281,7 @@ describe('the custom layer: Garden data verbs', () => {
     for (const verb of ZEN_STORE_VERBS) {
       const r = await ask(layer, verb, 'k', 1)
       if (verb === 'store.put') expect(r).toMatchObject({ ok: false, error: { code: 'not_granted', message: 'no grant for this key' } })
-      else if (verb === 'viewer.get') expect(r).toMatchObject({ ok: true, value: { kind: 'owner', name: 'Baden' } })
+      else if (verb === 'viewer.get') expect(r).toMatchObject({ ok: true, value: { kind: 'owner', name: 'Bixby' } })
       else expect(r, verb).toMatchObject({ ok: true, value: { verb } })
     }
     expect(new Set(seen)).toEqual(new Set([...ZEN_STORE_VERBS].filter((v) => v !== 'viewer.get')))

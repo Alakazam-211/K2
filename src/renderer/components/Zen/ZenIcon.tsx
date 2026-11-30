@@ -1,4 +1,4 @@
-// The Zen icon (Rosson 2026-10-04): small SVGs on a 24 viewBox in
+// The Zen icon: small SVGs on a 24 viewBox in
 // `currentColor`, drawn at ~16px. Off is outlined and light; on fills with
 // the accent. The top bar's Zen toggle draws the one `lib/zen/zen-icon.ts`
 // picks (the ensō); the other two stay so a change of mind is one constant.
@@ -40,9 +40,9 @@ function rippleArc(rx: number, ry: number): string {
 const RIPPLES_D = [rippleArc(6.6, 5), rippleArc(10, 7.6)]
 
 // ── enso ───────────────────────────────────────────────────────────────
-// Rosson 2026-10-07: the stroke starts at the bottom left and loops
+// The stroke starts at the bottom left and loops
 // clockwise round to the bottom right (the old -52° start turned 180°,
-// then 30° counterclockwise — Rosson 2026-10-07).
+// then 30° counterclockwise).
 const ENSO_START_DEG = 98
 const ENSO_SWEEP_DEG = 318
 const ENSO_STEPS = 48
@@ -82,7 +82,7 @@ function ensoSpine(): string {
   return d
 }
 
-// Rosson 2026-10-07: a fatter entry, so the stroke starts with more body
+// A fatter entry, so the stroke starts with more body
 // before it tapers (was 2.5 / 3.5 at the start).
 const ENSO_OFF_D = ensoBrush(3.2, 0.6)
 const ENSO_ON_D = ensoBrush(4.4, 0.9)

@@ -26,7 +26,7 @@ const TOKEN = `k2dn_${ID}.Ab-c_d9`
 const answer = { ok: true, url: `/_k2/transfers/downloads/${ID}`, transferToken: TOKEN, size: 5, name: 'A-101 é.pdf', mime: 'application/pdf', etag: '"e"', expiresAt: 1 }
 
 /** The hosted web client's scope: same origin, TLS. */
-const webScope = { creds: async () => ({ host: 'rosson.app.k2.dev', port: 443, secure: true, token: '' }) } as unknown as ServerScope
+const webScope = { creds: async () => ({ host: 'rosita.app.k2.dev', port: 443, secure: true, token: '' }) } as unknown as ServerScope
 /** A desktop scope on the local daemon. */
 const localScope = { creds: async () => ({ host: '127.0.0.1', port: 51234, secure: false, token: 'tok' }) } as unknown as ServerScope
 
@@ -42,7 +42,7 @@ describe('linkFromAnswer', () => {
   it('builds the door URL on the scope’s own origin with the token in the query', async () => {
     const l = await linkFromAnswer(webScope, answer, 'x')
     expect(l).toEqual({
-      url: `https://rosson.app.k2.dev/_k2/transfers/downloads/${ID}?token=${TOKEN}`,
+      url: `https://rosita.app.k2.dev/_k2/transfers/downloads/${ID}?token=${TOKEN}`,
       name: 'A-101 é.pdf',
       size: 5,
       mime: 'application/pdf',
@@ -88,7 +88,7 @@ describe('mint', () => {
   })
 })
 
-const link: FileLink = { url: `https://rosson.app.k2.dev/_k2/transfers/downloads/${ID}?token=${TOKEN}`, name: 'a.pdf', size: 6, mime: 'application/pdf' }
+const link: FileLink = { url: `https://rosita.app.k2.dev/_k2/transfers/downloads/${ID}?token=${TOKEN}`, name: 'a.pdf', size: 6, mime: 'application/pdf' }
 
 function streamOf(chunks: number[][]): ReadableStream<Uint8Array> {
   return new ReadableStream({

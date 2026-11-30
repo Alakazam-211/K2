@@ -628,13 +628,13 @@ describe('projects store — Plan B host-aware migration', () => {
 
   it('addProject toasts daemon err.message and rethrows (workspace already exists)', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    daemonCliPost.mockRejectedValueOnce(new Error('workspace already exists Cortana'))
+    daemonCliPost.mockRejectedValueOnce(new Error('workspace already exists Corvina'))
 
-    await expect(useProjectsStore.getState().addProject('/tmp/cortana')).rejects.toThrow(
-      'workspace already exists Cortana'
+    await expect(useProjectsStore.getState().addProject('/tmp/corvina')).rejects.toThrow(
+      'workspace already exists Corvina'
     )
 
-    expect(addToast).toHaveBeenCalledWith('workspace already exists Cortana', 'error')
+    expect(addToast).toHaveBeenCalledWith('workspace already exists Corvina', 'error')
     expect(addToast).not.toHaveBeenCalledWith('Failed to add workspace', 'error')
     errSpy.mockRestore()
   })

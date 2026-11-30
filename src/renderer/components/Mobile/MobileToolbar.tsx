@@ -5,7 +5,7 @@
 // device's own controls live on the rail beside the phone
 // (MobileControlRail); Stop is in the rail's ⋯. Every control is a gesture
 // to the daemon; the bar keeps no device state. A watch-only viewer (remote
-// Connect Members, Rosson 2026-10-27) sees the device and "Watching" only.
+// Connect Members) sees the device and "Watching" only.
 
 import { useState } from 'react'
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'

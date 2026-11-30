@@ -291,7 +291,7 @@ describe('connect-host store', () => {
   it('hydrateFromDisk loads the file list and resolves remembered tokens from the keychain', async () => {
     // Seed a durable file with two hosts: one remembered, one not.
     fakeHostsFile = JSON.stringify([
-      { id: 'remembered', label: 'Hetzner', hostname: 'rosson.k2.dev', port: 443, secure: true, remember: true, lastConnectedAt: 1 },
+      { id: 'remembered', label: 'Hetzner', hostname: 'rosita.k2.dev', port: 443, secure: true, remember: true, lastConnectedAt: 1 },
       { id: 'forgotten', label: 'LAN box', hostname: '10.0.0.5', port: 47800, secure: false, remember: false, lastConnectedAt: null },
     ])
     fakeKeychain.set(`${K2_CONNECT_KEYCHAIN_SERVICE}:remembered`, 'kc-token')
@@ -327,7 +327,7 @@ describe('isLocalHostname', () => {
   })
 
   it('treats hosted / LAN hostnames as non-local (TLS default)', () => {
-    for (const h of ['rosson.k2.dev', 'example.com', '10.0.0.9', '192.168.1.50']) {
+    for (const h of ['rosita.k2.dev', 'example.com', '10.0.0.9', '192.168.1.50']) {
       expect(isLocalHostname(h)).toBe(false)
     }
   })

@@ -18,7 +18,7 @@ function makeRemoteHost(): ConnectHost {
     id: 'ledger-1',
     label: 'Ledger',
     hostname: 'box.example.k2.dev',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 'tok',

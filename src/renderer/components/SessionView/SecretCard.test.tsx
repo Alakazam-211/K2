@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // prd-k2-vault-v1 §10.1 / KV9 / VS12 / VS13: the K2-drawn secret card.
-// 0.46.3 (Rosson 2026-10-21): the simple card. The agent's choice in one
+// 0.46.3: the simple card. The agent's choice in one
 // plain sentence, one field, one Save; Advanced (closed) holds the old
 // controls. The wire-level regression (real daemon client) is in
 // SecretCardWire.test.tsx.

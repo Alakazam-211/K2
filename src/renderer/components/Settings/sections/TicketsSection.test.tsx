@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → Tickets (0.45.4, Rosson 2026-10-10): the server's ticket rules
+// Settings → Tickets (0.45.4): the server's ticket rules
 // (daemon-owned, owner/admin may change them) and the person's own
 // "Open the Tickets page on" preference (this computer, per server+login).
 import React from 'react'

@@ -45,7 +45,7 @@ const summary: PresenceWorkspace[] = [
     path: '/srv/bee',
     count: 3,
     people: [
-      { user: 'owner', name: 'Rosson', role: 'owner' },
+      { user: 'owner', name: 'Rosita', role: 'owner' },
       { user: 'anna', name: 'anna', role: 'member' },
       { user: 'me', name: 'me', role: 'member' },
     ],
@@ -287,7 +287,7 @@ describe('presenceForRow', () => {
 
   it('initials', () => {
     expect(personInitials('anna')).toBe('A')
-    expect(personInitials('Rosson Long')).toBe('RL')
+    expect(personInitials('Rosita Long')).toBe('RL')
     expect(personInitials('sum_member')).toBe('SM')
     expect(personInitials('  ')).toBe('?')
   })

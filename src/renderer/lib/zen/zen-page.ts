@@ -23,8 +23,8 @@ import type { ZenCustomWidgetPayload } from './zen-custom-types'
 import { parseZenCustomWidget } from './zen-custom-payload'
 import { PRODUCT_NAME } from '@/lib/brand'
 
-/** The two controls every Garden page must draw and K2 checks (G24,
- *  Rosson 2026-10-04): the Zen toggle (the way out) and the Garden
+/** The two controls every Garden page must draw and K2 checks (G24):
+ *  the Zen toggle (the way out) and the Garden
  *  switcher. The drag region is still drawn and bound (it moves the
  *  window) but is not checked, so it can never put a window in safe mode. */
 export const ZEN_REQUIRED_CONTROLS = ['zen-toggle', 'garden-switcher'] as const
@@ -45,7 +45,7 @@ export interface ZenLayout {
   split: number[]
   /** Minimum px widths, one per column (0 = none). */
   minWidths: number[]
-  /** `[layout] canvas = "full"` (the Diary, Rosson 2026-10-08): the page
+  /** `[layout] canvas = "full"` (the Diary): the page
    *  is the whole window: the top band floats over the columns, which lose
    *  their margin and glass box. Absent = `framed`. */
   canvas?: 'full'
@@ -70,7 +70,7 @@ export interface ZenColumnFold {
   label: string | null
 }
 
-/** Where a widget sits (Rosson 2026-10-06; prd-zen-freeform-chrome FC7):
+/** Where a widget sits (prd-zen-freeform-chrome FC7):
  *  a layout column (the default), or a band of the page (`top`,
  *  `bottom`). The daemon's schema owns the values and which kinds fit a
  *  band (`BAND_WIDGET_KINDS`). A string, so later slots are new values. */
@@ -187,7 +187,7 @@ export const ZEN_CUSTOM_KIND = 'custom'
 export interface ZenThemeEntry {
   /** The id (lower case): what a switch sends. */
   name: string
-  /** What the picker shows: "Basic", "Paper", "Midnight" (Rosson 2026-10-04). */
+  /** What the picker shows: "Basic", "Paper", "Midnight". */
   label: string
   /** Shipped inside K2 (read-only). */
   builtin: boolean
@@ -291,7 +291,7 @@ export const BUILTIN_TEXTING_PAGE: ZenResolvedPage = Object.freeze({
       caps: ['agents:read', 'presence:read', 'thread:read', 'thread:post'],
       source: 'builtin',
     },
-    // The thin left rail (Rosson 2026-10-04): left edge of column 0.
+    // The thin left rail: left edge of column 0.
     { id: 'nav', kind: 'nav-rail', column: 0, props: {}, caps: ['app:navigate'], source: 'builtin' },
   ],
   controls: ['garden-switcher', 'drag-region', 'zen-toggle', 'add-agent'],

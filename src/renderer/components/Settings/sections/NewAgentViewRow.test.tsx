@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "New agents open in" (0.46.0, Rosson): Workspaces / Agents → Workspace
+// "New agents open in" (0.46.0): Workspaces / Agents → Workspace
 // settings since 0.46.5 (General → Workspaces before), under the auto-select
 // row. Split view adds two side pickers that never match.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

@@ -1,4 +1,4 @@
-// Garden 1's activity drawer (0.45.6, Rosson 2026-10-15; ported from K2
+// Garden 1's activity drawer (0.45.6; ported from K2
 // Companion's `ThreadWorkingStrip.tsx` + `threadDrawer.css`). A tile pulled
 // out of the message box's top edge while the agent works on your message,
 // so what it is doing stays in view while you read back. Collapsed it is one
@@ -92,7 +92,7 @@ export function zenDrawerCounterBudget(width: number, clock: string): number {
 
 // ── One pulse for the dot and the words ─────────────────────────────────
 //
-// Rosson 2026-10-17: "The pulse for the words and the pulse for the square
+// "The pulse for the words and the pulse for the square
 // dot to the left of the words: can we make those be in sync? I was getting
 // a headache just looking at that." The dot ran the shared `zen-pulse`
 // (opacity + scale, `--zen-anim-workingPulse-duration`: 1.4s on the
@@ -151,7 +151,7 @@ export const ZEN_DRAWER_EAR_FILL = 'var(--zen-surface)'
 /** A Zen root, or the desktop Thread's box (it draws this drawer too). */
 const DRAWER_SCOPE = `:is([data-zen-root], [${THREAD_ZEN_SCOPE_ATTR}])`
 
-// The ear's fill is the darker surface, always (Rosson 2026-10-16: the
+// The ear's fill is the darker surface, always (the
 // shade it used to take on hover). It had a hover fill on the raised fill,
 // and the message box grows upward and pushes the ear up, so a pointer
 // resting on the ear ended up on the field after a line or two, or when the
@@ -325,7 +325,7 @@ function CounterGlyphs({ c }: { c: StripCounter }): React.JSX.Element {
 
 /** Expanded detail bits, each led by its collapsed counter's icon (same
  *  size, same baseline) so the words map to the icons (K2 Companion
- *  `c29b6db`, Rosson 2026-10-18). The words and the " · " between them
+ *  `c29b6db`). The words and the " · " between them
  *  are unchanged; no items: the plain words. */
 function DetailBits({ items, fallback }: { items: StripDetailItem[]; fallback: string }): React.JSX.Element {
   if (!items.length) return <>{fallback}</>
@@ -374,8 +374,8 @@ function StepBody({ step }: { step: ThreadStripStep }): React.JSX.Element {
  *  turn's first frame only comes once the message is delivered and the
  *  agent is on it (the inject's own timed sleeps are ~0.5s). Until then the
  *  drawer keeps showing the turn it had, so it doesn't slide out and back
- *  in (Rosson 2026-10-16: "if the agent is still working we don't need to
- *  collapse the activity dog ear and then re-open it"). Past this hold with
+ *  in (while the agent is still working the activity dog ear
+ *  does not collapse and re-open). Past this hold with
  *  no new turn, it goes as any ended turn does. 3s, as K2 Companion holds
  *  it (`f7c4d19`): over a tunnel the new turn's first frame can take a
  *  second or more. */
@@ -424,9 +424,9 @@ function useDrawerNow(turn: ThreadTurn | null, holding: boolean): number {
 
 // ── A calm open ear (0.46.18) ───────────────────────────────────────────
 //
-// Rosson 2026-11-23 (on 0.46.17): "the activity ear, when it's open, is just
-// jumping up and down a lot more", and "if it jumps around in height, it
-// makes it hard to read the messages above." The open ear sized itself to
+// On 0.46.17 the open activity ear jumped up and down a lot, and a
+// height that jumps around makes the messages above hard to
+// read. The open ear sized itself to
 // its words on every frame: the step wraps to one, two or three lines as
 // each tool call starts ("Thinking…" → "Running `a long command …`"), goes
 // away once the agent replied, and the tally and subagent lines come and
@@ -665,7 +665,7 @@ export function ZenActivityDrawer({
             // Longhands only: on the box the tab has no bottom edge. Mixed
             // with a shorthand, a tone change re-set `borderStyle` alone,
             // which brought the bottom edge back (3px, the text colour):
-            // the white line Rosson saw along the tab (2026-11-14).
+            // the white line seen along the tab.
             borderColor: 'var(--zen-border)',
             borderStyle: display.tone === 'unverifiable' ? 'dashed' : 'solid',
             borderWidth: attached ? '1px 1px 0' : '1px',

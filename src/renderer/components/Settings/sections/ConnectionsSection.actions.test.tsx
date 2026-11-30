@@ -37,7 +37,7 @@ const base: ConnectHost = {
   hostname: 'z3.k2.dev',
   port: 443,
   secure: true,
-  username: 'rosson',
+  username: 'rosita',
   token: 't',
   remember: true,
   lastConnectedAt: null,

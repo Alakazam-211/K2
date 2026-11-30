@@ -218,7 +218,7 @@ describe('AppApprovalsSection', () => {
     expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }])
   })
 
-  // 0.46.13 (Rosson 2026-11-15): an Admin login approves too. 0.47.0: with
+  // 0.46.13: an Admin login approves too. 0.47.0: with
   // one click, by role.
   it('an Admin login sees what it decides on and approves in one click', async () => {
     let approved = false
@@ -228,10 +228,11 @@ describe('AppApprovalsSection', () => {
         ok: true,
         requests: approved ? [] : [req()],
         canApprove: true,
-        ownerConfirm: { available: true, methods: ['connect-password'], server: 'rosson.k2.dev', login: 'ada' },
+        ownerConfirm: { available: true, methods: ['connect-password'], server: 'rosita.k2.dev', login: 'ada' },
       }
     })
     posts({
+
       'app/approve': () => {
         approved = true
         return { ok: true, status: 'approved', request: req({ status: 'approved', decidedBy: 'user:ada', confirmVia: 'person-role' }) }

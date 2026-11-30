@@ -82,7 +82,7 @@ describe('workspaceMatchesSearch', () => {
     expect(workspaceMatchesSearch(w, '   ')).toBe(true)
     expect(workspaceMatchesSearch(w, 'FLEET')).toBe(true)
     expect(workspaceMatchesSearch(w, 'dev/fleet')).toBe(true)
-    expect(workspaceMatchesSearch(w, 'cortana')).toBe(false)
+    expect(workspaceMatchesSearch(w, 'corvina')).toBe(false)
   })
 })
 

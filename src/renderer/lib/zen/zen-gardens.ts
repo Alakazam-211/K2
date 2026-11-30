@@ -210,7 +210,7 @@ function mapError(err: unknown, name: string): ZenGardenError {
   return new ZenGardenError('failed', msg)
 }
 
-/** `+ New Garden` (G25; Rosson 2026-10-04): create a Garden named `name`
+/** `+ New Garden` (G25): create a Garden named `name`
  *  on `template` (`texting`: Garden 1's page, "the default"; `blank`:
  *  empty), add it to the list at once, and switch this window to it. With
  *  `ask`, the empty Garden opens Ask my agent once it shows. The
@@ -255,7 +255,7 @@ export async function createZenGarden(
 export const ZEN_GARDEN_HAS_CHANGES_TEXT =
   `This Garden has changes of its own. Starting with the default replaces them; ${PRODUCT_NAME} keeps the old page in its history.`
 
-/** Start with the default (Rosson 2026-10-04): turn Garden `id` into
+/** Start with the default: turn Garden `id` into
  *  `template`, keeping its id, name and place (`POST garden/template`).
  *  The daemon keeps the old file in history and announces the change with
  *  one `zen_changed`, which re-reads the page in every window showing it.

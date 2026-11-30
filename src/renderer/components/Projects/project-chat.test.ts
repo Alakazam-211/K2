@@ -144,12 +144,12 @@ describe('pocLabel', () => {
 
 describe('composerPlaceholder (exactly "Message <PoC agent name>")', () => {
   const members: ProjectGroupMemberInfo[] = [
-    { workspaceId: 'w1', name: 'k2', path: '/k2', agentName: 'cortana', createdAt: 1 },
+    { workspaceId: 'w1', name: 'k2', path: '/k2', agentName: 'corvina', createdAt: 1 },
     { workspaceId: 'w2', name: 'relay', path: '/relay', agentName: null, createdAt: 2 },
   ]
 
   it('uses the PoC AGENT name — nothing else in the placeholder', () => {
-    expect(composerPlaceholder(members, 'w1')).toBe('Message cortana')
+    expect(composerPlaceholder(members, 'w1')).toBe('Message corvina')
   })
 
   it('falls back to the workspace name when the agent has no display name', () => {

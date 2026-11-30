@@ -38,7 +38,7 @@ describe('person colours', () => {
 
   it('are stable per username', () => {
     expect(personColor('anna')).toBe(personColor('anna'))
-    expect(PERSON_COLORS).toContain(personColor('rosson'))
+    expect(PERSON_COLORS).toContain(personColor('rosita'))
   })
 })
 
@@ -52,8 +52,8 @@ describe('PresenceChip', () => {
   })
 
   it('one letter below 20px, two at 20px and up', () => {
-    expect(chipInitials('Rosson Long', 14)).toBe('R')
-    expect(chipInitials('Rosson Long', 20)).toBe('RL')
+    expect(chipInitials('Rosita Long', 14)).toBe('R')
+    expect(chipInitials('Rosita Long', 20)).toBe('RL')
     expect(chipInitials('owner', 20)).toBe('O')
   })
 
@@ -107,7 +107,7 @@ describe('row presence grid', () => {
   it('14px chips, the cluster gap, 2px before the last (over the number column), no overlap', () => {
     const users = [
       { user: 'anna', role: 'member' as const },
-      { user: 'baden', role: 'admin' as const },
+      { user: 'bixby', role: 'admin' as const },
     ]
     const { container } = render(<PresenceAvatarCluster users={users} />)
     const grid = container.querySelector<HTMLElement>('[data-presence-grid]')!
@@ -150,7 +150,7 @@ describe('rows never show you', () => {
   })
 })
 
-// 0.46.0 (Rosson 2026-10-17): the daemon serves each person's effective
+// 0.46.0: the daemon serves each person's effective
 // colour (chosen in their profile, else the same hash). The chip paints it
 // when present and falls back to its own hash for an older daemon.
 describe('server-provided person colour', () => {
@@ -200,13 +200,13 @@ describe('server-provided person colour', () => {
   })
 
   it('a real name drives the initials and the tooltip', () => {
-    const names = { firstName: 'Rosson', lastName: 'Long' }
+    const names = { firstName: 'Rosita', lastName: 'Long' }
     expect(chipInitials('zoe', 20, names)).toBe('RL')
     expect(chipInitials('zoe', 14, names)).toBe('R')
     expect(chipInitials('zoe', 20, { firstName: 'Cher' })).toBe('C')
     expect(chipInitials('zoe', 20, null)).toBe('Z')
     const { container } = render(<PresenceChip name="zoe" role="admin" names={names} />)
-    expect(container.querySelector('[data-presence-chip]')?.getAttribute('title')).toBe('Rosson Long (zoe) · admin')
+    expect(container.querySelector('[data-presence-chip]')?.getAttribute('title')).toBe('Rosita Long (zoe) · admin')
     expect(container.querySelector('[data-presence-chip]')?.textContent).toBe('RL')
   })
 

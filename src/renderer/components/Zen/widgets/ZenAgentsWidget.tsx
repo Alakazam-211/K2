@@ -1,5 +1,5 @@
 // prd-zen-mode-v1 Z38, Z39, Z32 (answers 4, 5, 9) and prd-zen-gardens-v1
-// G27, G38 (Rosson's 2026-10-04 answer 5) — the Agents widget: a Home's
+// G27, G38 — the Agents widget: a Home's
 // agents like a list of chats.
 //
 // It shows ONE Home: its own pick from the Home picker in its header
@@ -27,13 +27,13 @@
 // Selecting a row opens its conversation in place (`conversation.open`):
 // never a window server switch. ⌘↑ / ⌘↓ move between conversations.
 //
-// The list ends with an "Add agent" row in its bottom-left corner (Rosson
-// 2026-10-04: part of the list, not a floating page control). It opens K2's
+// The list ends with an "Add agent" row in its bottom-left corner (part
+// of the list, not a floating page control). It opens K2's
 // Add agent picker for THIS widget's Home through the bridge (`agents.add`,
 // cap `agents:add`) above the row. It shows in whole-Home mode when the
 // widget holds the cap; a one-agent widget has nothing to add to.
 //
-// The Agents view (Rosson 2026-10-04, the nav rail's Agents in Garden 1):
+// The Agents view (the nav rail's Agents in Garden 1):
 // the same widget with `source: "workspaces"` lists THIS server's
 // workspaces the way the app's Agents page does. In place of the Home
 // picker it shows the app's focus-group dropdown (`FocusGroupDropdown`)
@@ -43,7 +43,7 @@
 //
 // Everything comes through the bridge (`agents:read`, `agents:add`).
 //
-// 0.45.6 Garden 1 (Rosson 2026-10-15, ported from K2 Companion):
+// 0.45.6 Garden 1 (ported from K2 Companion):
 //   - `pins`: pinned agents (their workspace pin on their own server) as a
 //     grid of pictures at the top, three across, more rows as you pin more
 //     (no paging); the list below leaves them out (`zen-pin-grid.ts`).
@@ -913,7 +913,7 @@ function AddAgentRow({ bridge }: { bridge: ZenWidgetBridge }): React.JSX.Element
       >
         {/* The "+" at full ink at rest, like the header pills' text
             (`--zen-text`): K2 Companion's Agents bottom-bar plus is white
-            like its header bubbles' icons (Rosson 2026-10-18). The words
+            like its header bubbles' icons. The words
             stay muted. */}
         <span
           aria-hidden

@@ -1,4 +1,4 @@
-// Usage v2 (Rosson 2026-10-16) — the Usage page's plan limits: one row per
+// Usage v2 — the Usage page's plan limits: one row per
 // tool for its default login ("Claude · 58% · resets in 3d"), linking to
 // Settings → Language Models → Subs / Tokens, where every login's bars live.
 // Owner / Admin only (the route's floor); a refusal or an older daemon

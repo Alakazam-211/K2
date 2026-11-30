@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Right-click on the pinned Design or Mobile tab (Rosson 2026-10-29), fail
+// Right-click on the pinned Design or Mobile tab, fail
 // loud: K2's context menu offers "Remove from this workspace's tabs"; picking
 // it removes the tab here at once, writes that workspace's switch off on the
 // room's server (`/cli/workspace/set`, so every client follows), mirrors it

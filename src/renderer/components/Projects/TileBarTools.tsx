@@ -1,6 +1,5 @@
-// An agent tile's bell and search, in its bar (Rosson, 2026-11-11: "each
-// tile's bell and search sit in the tile's bar", not floating over the
-// Thread). Thread view has both, Chatter view search only, Terminal and
+// An agent tile's bell and search, in its bar (not
+// floating over the Thread). Thread view has both, Chatter view search only, Terminal and
 // Heartbeats neither (threadFloats.tsx, the `tile` places). They are the
 // Thread view's own objects, drawn as the bar's buttons: the same quiet look
 // as the bar's × (a 24px target, muted at rest, a soft fill under the

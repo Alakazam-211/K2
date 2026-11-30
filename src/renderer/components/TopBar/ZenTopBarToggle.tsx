@@ -12,7 +12,7 @@
 
 //
 // Its icon is the ensō (`ZenIcon`, off state; the choice is
-// `lib/zen/zen-icon.ts`, Rosson 2026-10-04), at the top bar's one A3 icon
+// `lib/zen/zen-icon.ts`), at the top bar's one A3 icon
 // size (`K2Icons`). Pointing at it (or tabbing to it) draws the stroke in
 // once more (`ZenHoverIcon`); reduced motion keeps it still.
 

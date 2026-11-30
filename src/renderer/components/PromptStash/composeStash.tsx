@@ -1,5 +1,5 @@
-// "Save to stash" for every box a person types to an agent in (Rosson
-// 2026-10-30: the phone's "+" menu everywhere). The Thread box and the
+// "Save to stash" for every box a person types to an agent in (like
+// the phone's "+" menu). The Thread box and the
 // terminal bar have their own wiring in TerminalComposeBar; the other boxes
 // (the Zen Conversation widget, project chat, a ticket's discussion, a Grok
 // Bot chat, the Inbox's "Chat about this") use these:

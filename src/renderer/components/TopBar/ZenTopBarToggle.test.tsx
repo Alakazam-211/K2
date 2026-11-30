@@ -26,7 +26,7 @@ vi.mock('@/components/Timer/KeepAwakeButton', () => ({ default: () => <span data
 vi.mock('@/components/Help/HelpButton', () => ({ default: () => <span data-stub="help" /> }))
 vi.mock('@/components/SendFeedback/SendFeedbackButton', () => ({ default: () => <span data-stub="send-feedback" /> }))
 vi.mock('@/components/Presence/PresenceRoster', () => ({ default: () => <span data-stub="presence" /> }))
-// Rosson 2026-10-16: the Admin profile button sits right of the Zen toggle
+// The Admin profile button sits right of the Zen toggle
 // (`AdminProfileButton.test.tsx` checks it).
 vi.mock('./AdminProfileButton', () => ({ default: () => <span data-stub="admin-profile" /> }))
 
@@ -104,7 +104,7 @@ describe('the Zen toggle in the top bar (G5, TG3.4)', () => {
 
   it('a click turns this window’s Zen on over the current page; Shift starts safe mode', () => {
     render(<TopBarUtilities />)
-    // Rosson 2026-10-04: a pointer on hover.
+    // A pointer on hover.
     expect(document.querySelector('[data-zen-enter]')?.classList.contains('cursor-pointer')).toBe(true)
     act(() => void fireEvent.click(document.querySelector('[data-zen-enter]') as HTMLElement))
     expect(useZenWindowStore.getState().on).toBe(true)
@@ -150,7 +150,7 @@ describe('the Zen toggle in the top bar (G5, TG3.4)', () => {
   })
 })
 
-// Rosson 2026-10-04: the top bar's Zen toggle draws the ensō (picked from
+// The top bar's Zen toggle draws the ensō (picked from
 // three candidates; `lib/zen/zen-icon.ts`). Pointing at it draws the
 // stroke in again, unless the OS asks for reduced motion.
 describe('the ensō icon on the top bar’s Zen toggle', () => {

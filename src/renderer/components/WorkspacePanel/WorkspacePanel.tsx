@@ -138,7 +138,7 @@ export default function WorkspacePanel(): React.JSX.Element {
     <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* ── Status ── The agent's name, handle, picture and color live on
           the Agent drawer tab (0.46.0). Here: View Wiki on the left, the
-          phone push toggle and the completion bell on the right (Rosson
+          phone push toggle and the completion bell on the right (Rosita
           2026-10-16). The block spans the drawer: View Wiki and View Inbox
           carry the drawer's one left inset (px-3) themselves, so their
           icons start at the section headers' chevrons and their hover bands

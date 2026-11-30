@@ -74,9 +74,9 @@ function chrome(openTerminal?: () => void): SessionViewChromeValue {
     viewTab: 'thread',
     splitLeft: 'terminal',
     splitRight: 'thread',
-    overlayAddr: 'k2-design',
+    overlayAddr: 'k2-dexter',
     conversationId: 'c1',
-    agentName: 'k2-design',
+    agentName: 'k2-dexter',
     ...(openTerminal ? { openTerminal } : {}),
   }
 }
@@ -85,11 +85,11 @@ function draw(
   item: OverlayThreadItem,
   opts: { openTerminal?: () => void; noSource?: boolean; scope?: ServerScope; viewer?: ThreadViewer | null; addr?: string } = {},
 ) {
-  const bubble = <ThreadBubble item={item} mine={false} author="k2-design" timeLabel="2m" viewer={opts.viewer ?? OWNER_VIEWER} runStart tail />
+  const bubble = <ThreadBubble item={item} mine={false} author="k2-dexter" timeLabel="2m" viewer={opts.viewer ?? OWNER_VIEWER} runStart tail />
   const inner: ReactNode = opts.noSource ? (
     bubble
   ) : (
-    <ThreadAttachmentSourceProvider value={{ scope: opts.scope ?? scope, addr: opts.addr ?? 'k2-design' }}>{bubble}</ThreadAttachmentSourceProvider>
+    <ThreadAttachmentSourceProvider value={{ scope: opts.scope ?? scope, addr: opts.addr ?? 'k2-dexter' }}>{bubble}</ThreadAttachmentSourceProvider>
   )
   return render(<SessionViewChromeContext.Provider value={chrome(opts.openTerminal)}>{inner}</SessionViewChromeContext.Provider>)
 }
@@ -194,7 +194,7 @@ describe('Send again', () => {
     draw(DELIVERY_NOTICES.neverReadIn, { openTerminal: vi.fn() })
     fireEvent.click(screen.getByRole('button', { name: 'Send again' }))
     expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
-    expect(h.daemonCliPost).toHaveBeenCalledWith(scope, 'thread/resend', { thread: 'k2-design', doc: 'n-never' })
+    expect(h.daemonCliPost).toHaveBeenCalledWith(scope, 'thread/resend', { thread: 'k2-dexter', doc: 'n-never' })
     const busy = screen.getByRole('button', { name: 'Sending…' }) as HTMLButtonElement
     expect(busy.disabled).toBe(true)
     expect(busy.getAttribute('aria-busy')).toBe('true')
@@ -236,10 +236,10 @@ describe('Send again', () => {
     expect(row().querySelector('[data-notice-done]')?.textContent).toBe('Sent again')
     cleanup()
     // The owner pressed it, ada looking: the owner's stamped name.
-    draw(delivery([resendAction('n-never', { doneAt: 1_793_000_100, doneBy: { kind: 'owner', login: 'owner', name: 'rosson' } })]), {
+    draw(delivery([resendAction('n-never', { doneAt: 1_793_000_100, doneBy: { kind: 'owner', login: 'owner', name: 'rosita' } })]), {
       viewer: { principal: 'ada', aliases: [] },
     })
-    expect(row().querySelector('[data-notice-done]')?.textContent).toBe('Sent again by rosson')
+    expect(row().querySelector('[data-notice-done]')?.textContent).toBe('Sent again by rosita')
   })
 
   it.each([
@@ -307,7 +307,7 @@ describe('Open its terminal', () => {
   it('opens its own agent through the Agents page from a view with no terminal (a Home conversation)', async () => {
     draw(DELIVERY_NOTICES.neverReadIn, { scope: scopeWith([FEATURE], { windowHost: true }) })
     fireEvent.click(screen.getByRole('button', { name: 'Open its terminal' }))
-    await waitFor(() => expect(h.openAgentTerminal).toHaveBeenCalledWith('k2-design'))
+    await waitFor(() => expect(h.openAgentTerminal).toHaveBeenCalledWith('k2-dexter'))
   })
 
   it('says so when the window\'s server has no such agent', async () => {
@@ -360,13 +360,13 @@ describe('not a system notice', () => {
     const { container } = draw(LOOKALIKE_AGENT_POST, { openTerminal: vi.fn() })
     expect(screen.queryByTestId('thread-system-notice')).toBeNull()
     const bubble = container.querySelector('[data-zen-bubble="agent"]')!
-    expect(bubble.textContent).toContain("K2: k2-design didn't take")
+    expect(bubble.textContent).toContain("K2: k2-dexter didn't take")
     expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull()
   })
 
   it("an old daemon's notice (no stamp, no notice) stays the agent's bubble, words as sent", () => {
     const { container } = draw(OLD_DAEMON_NOTICE)
     expect(screen.queryByTestId('thread-system-notice')).toBeNull()
-    expect(container.querySelector('[data-zen-bubble="agent"]')!.textContent).toContain('K2: k2-design')
+    expect(container.querySelector('[data-zen-bubble="agent"]')!.textContent).toContain('K2: k2-dexter')
   })
 })

@@ -4,7 +4,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { Toggle } from '@/components/ui'
 import { SettingRow } from '../controls/SettingControls'
 
-/** App master label (Rosson 2026-10-16). */
+/** App master label. */
 export const MASTER_SWITCH_LABEL = 'Let agents on other servers message every agent'
 /** Shown while the master is on. */
 export const MASTER_SWITCH_ON_TEXT =
@@ -15,7 +15,7 @@ export const MASTER_SWITCH_OFF_TEXT =
 
 // ── App master: "Let agents on other servers message every agent" ──────
 // Internal name: `allowRemoteInstruct` in `~/.k2/settings.json`. Since
-// 2026-10-16 (Rosson) it covers FEDERATED agents only: on → every agent on
+// 2026-10-16 it covers FEDERATED agents only: on → every agent on
 // this server is in the roster paired servers see and federated live
 // messages to it are delivered; off → only agents whose own switch
 // (Workspaces → the workspace → "Let agents on other servers message this

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The Workspace tab mounts the Apps section right next to Published
-// (Rosson 2026-11-15: "add apps just above/below the published area").
+// ("add apps just above/below the published area").
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { createStore } from 'zustand/vanilla'
@@ -30,11 +30,11 @@ import { renderInRoom, testRoom } from '@/test-utils/room'
 
 const project = {
   id: 'p1',
-  name: 'cortana',
-  path: '/ws/cortana',
+  name: 'corvina',
+  path: '/ws/corvina',
   color: '#3b82f6',
   iconUrl: null,
-  handle: 'cortana',
+  handle: 'corvina',
   agentMode: 'custom',
   workspaces: [],
 } as unknown as ProjectWithWorkspaces

@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — the app top bar's usage tool (the subscription usage
+// The app top bar's usage tool (the subscription usage
 // chip and its menu, `UsageButton`), the `usage` chrome widget: by default
 // in Zen's top band, immediately left of the theme control (usage, theme,
 // Zen toggle). A Garden file may move it, tuck it in a menu or leave it

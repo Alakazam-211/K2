@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// Home on the Agents shell (prd-home-v1 H2, Rosson 2026-09-30: "the Home
-// UI should match the agents page UI"). The page is rendered through the
+// Home on the Agents shell (prd-home-v1 H2: the Home
+// UI matches the Agents page UI). The page is rendered through the
 // real `AgentsShell` + `Layout` + `TopBar` + drawers; only the leaf
 // surfaces are stubbed (the room's TerminalArea, the drawer bodies, the
 // server switcher / page tabs, and the Agents `Sidebar` default export so
@@ -134,7 +134,7 @@ vi.mock('@/stores/projects', async () => {
   }
   const ws = (id: string, name: string): Ws => ({ id, name, type: 'main', navVisible: 0, worktreePath: null })
   const projects: Proj[] = [
-    { id: 'pl', name: 'Cortana', path: '/w/cortana', handle: 'cortana', color: '#e06c75', iconUrl: null, workspaces: [ws('wl', 'main')] },
+    { id: 'pl', name: 'Corvina', path: '/w/corvina', handle: 'corvina', color: '#e06c75', iconUrl: null, workspaces: [ws('wl', 'main')] },
     { id: 'pn', name: 'Nova', path: '/w/nova', handle: 'nova', color: '#61afef', iconUrl: null, workspaces: [ws('wn', 'main')] },
   ]
   const useProjectsStore = create<{
@@ -218,7 +218,7 @@ const boxB: ConnectHost = {
   id: 'b',
   label: 'Box B',
   hostname: 'b.k2.dev',
-  username: 'rosson',
+  username: 'rosita',
   port: 443,
   secure: true,
   token: 'tok-b',
@@ -246,7 +246,7 @@ const fetchMock = vi.fn(async (url: string) => {
   }
   if (url === 'https://b.k2.dev/cli/auth/whoami?token=tok-b') {
     return new Response(
-      JSON.stringify({ username: 'rosson', owner: false, role: 'member', mustChangePassword: false }),
+      JSON.stringify({ username: 'rosita', owner: false, role: 'member', mustChangePassword: false }),
       { status: 200 },
     )
   }
@@ -262,7 +262,7 @@ const fetchMock = vi.fn(async (url: string) => {
             path: '/srv/bee',
             count: 2,
             people: [
-              { user: 'rosson', name: 'rosson', role: 'member' },
+              { user: 'rosita', name: 'rosita', role: 'member' },
               { user: 'anna', name: 'anna', role: 'member' },
             ],
           },
@@ -304,12 +304,12 @@ function Shell(): React.JSX.Element {
 
 beforeEach(async () => {
   vi.stubGlobal('fetch', fetchMock)
-  // S5: the connected server's daemon says Cortana's workspace is working.
+  // S5: the connected server's daemon says Corvina's workspace is working.
   __seedActivityForTests(primaryScope(), {
     workspaces: [
       {
         projectId: 'pl',
-        workspacePath: '/w/cortana',
+        workspacePath: '/w/corvina',
         display: 'working',
         counts: { working: 1, monitoring: 0, waiting: 0, unverifiable: 0, idle: 0 },
         since: null,
@@ -341,7 +341,7 @@ beforeEach(async () => {
   const home = useHomesStore.getState().homes[0]
   for (const r of home.rows) useHomesStore.getState().removeRow(home.id, r.address)
   useHomesStore.getState().selectHome(home.id)
-  useHomesStore.getState().addRow(home.id, { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' })
+  useHomesStore.getState().addRow(home.id, { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' })
   useHomesStore.getState().addRow(home.id, { address: 'bee::b.k2.dev', workspaceId: 'pb', label: 'Bee' })
   useHomesStore.getState().addRow(home.id, { address: 'cee::c.k2.dev', workspaceId: 'pc', label: 'Cee' })
   usePageViewStore.getState().setPage('home')
@@ -395,7 +395,7 @@ describe('Home — the Agents page shell', () => {
     rerender(<Shell />)
     expect(screen.queryByTestId('agents-sidebar')).toBeNull()
     expect(homeSidebar()).toBeTruthy()
-    // Home is out of beta: no notice above the picker (Rosson 2026-10-16).
+    // Home is out of beta: no notice above the picker.
     expect(within(homeSidebar()).queryByTestId('home-beta-notice')).toBeNull()
     // Every Home row is the Agents row shell.
     const rows = homeSidebar().querySelectorAll('[data-agent-row]')
@@ -406,9 +406,9 @@ describe('Home — the Agents page shell', () => {
       if (!line2) throw new Error('Home row has no line 2')
       expect(line2.classList.contains('mt-0.5')).toBe(true)
     }
-    // Same room, still mounted, and shown: Cortana is on this Home.
+    // Same room, still mounted, and shown: Corvina is on this Home.
     expect(roomArea().style.display).toBe('')
-    expect(within(roomArea()).getByTestId('terminal-area').getAttribute('data-cwd')).toBe('/w/cortana')
+    expect(within(roomArea()).getByTestId('terminal-area').getAttribute('data-cwd')).toBe('/w/corvina')
   })
 
   it('a selected local agent has the Agents drawers on Home (toggled from the tab bars, not the top bar)', () => {
@@ -420,9 +420,9 @@ describe('Home — the Agents page shell', () => {
     expect(screen.queryByTitle('Toggle left panel')).toBeNull()
     expect(screen.queryByTitle('Toggle right panel')).toBeNull()
     // Drawer bodies for the selected agent.
-    expect(screen.getByTestId('drawer-files').getAttribute('data-root')).toBe('/w/cortana')
-    expect(screen.getByTestId('drawer-history').getAttribute('data-root')).toBe('/w/cortana')
-    expect(screen.getByText('Cortana', { selector: 'span.text-\\[var\\(--color-text-secondary\\)\\]' })).toBeTruthy()
+    expect(screen.getByTestId('drawer-files').getAttribute('data-root')).toBe('/w/corvina')
+    expect(screen.getByTestId('drawer-history').getAttribute('data-root')).toBe('/w/corvina')
+    expect(screen.getByText('Corvina', { selector: 'span.text-\\[var\\(--color-text-secondary\\)\\]' })).toBeTruthy()
 
     act(() => usePanelsStore.getState().toggleLeftPanel())
     expect(usePanelsStore.getState().leftPanelOpen).toBe(false)
@@ -440,14 +440,14 @@ describe('Home — the Agents page shell', () => {
     expect(screen.getByText('Pick an agent in this group')).toBeTruthy()
     expect(screen.queryByTestId('drawer-files')).toBeNull()
 
-    fireEvent.click(rowOf('Cortana'))
+    fireEvent.click(rowOf('Corvina'))
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
     expect(useProjectsStore.getState().activeWorkspaceId).toBe('wl')
     expect(usePageViewStore.getState().page).toBe('home')
     // The room opens in the main area; the sidebar still shows the Home roster.
-    expect(within(roomArea()).getByTestId('terminal-area').getAttribute('data-cwd')).toBe('/w/cortana')
+    expect(within(roomArea()).getByTestId('terminal-area').getAttribute('data-cwd')).toBe('/w/corvina')
     expect(screen.queryByText('Pick an agent in this group')).toBeNull()
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
     expect(homeSidebar().querySelectorAll('[data-agent-row]').length).toBe(3)
   })
 
@@ -574,7 +574,7 @@ describe('Home — the Agents page shell', () => {
     expect(peekHostSelect()).toMatchObject({ hostId: 'b', row: { address: 'bee::b.k2.dev', workspaceId: 'pb' } })
     // Homes do not change.
     expect(useHomesStore.getState().homes[0].rows.map((r) => r.address)).toEqual([
-      'cortana::local',
+      'corvina::local',
       'bee::b.k2.dev',
       'cee::c.k2.dev',
     ])
@@ -642,8 +642,8 @@ describe('Home — the Agents page shell', () => {
     render(<Shell />)
     // Connected row = the Agents row: the working cell grid in its working
     // slot (plan-agent-status-unify-v1).
-    expect(rowOf('Cortana').querySelector('[data-slot="working"] [data-agent-working]')).not.toBeNull()
-    expect(rowOf('Cortana').querySelector('[data-machine-chip]')).toBeNull()
+    expect(rowOf('Corvina').querySelector('[data-slot="working"] [data-agent-working]')).not.toBeNull()
+    expect(rowOf('Corvina').querySelector('[data-machine-chip]')).toBeNull()
     // Other servers carry a machine chip.
     expect(rowOf('Bee').querySelector('[data-machine-chip]')?.textContent).toBe('Box B')
     expect(rowOf('Cee').querySelector('[data-machine-chip]')?.textContent).toBe('Box C')
@@ -652,9 +652,9 @@ describe('Home — the Agents page shell', () => {
     await waitFor(() =>
       expect(rowOf('Bee').querySelector('[data-row-status]')?.getAttribute('data-row-status')).toBe('live'),
     )
-    // Presence: anna is there; you (rosson on B) are not shown.
+    // Presence: anna is there; you (rosita on B) are not shown.
     expect(within(rowOf('Bee')).getByTitle('anna')).toBeTruthy()
-    expect(within(rowOf('Bee')).queryByTitle(/rosson/)).toBeNull()
+    expect(within(rowOf('Bee')).queryByTitle(/rosita/)).toBeNull()
 
     const urls = fetchMock.mock.calls.map((c) => c[0])
     expect(urls).toContain('https://b.k2.dev/boot-status?token=tok-b')
@@ -817,7 +817,7 @@ describe('Home — the Agents page shell', () => {
     menu.options = []
     menu.next = null
     await act(async () => {
-      fireEvent.contextMenu(rowOf('Cortana'))
+      fireEvent.contextMenu(rowOf('Corvina'))
     })
     expect(menu.options[0]).toEqual({ look: 'clear' })
   })
@@ -874,10 +874,10 @@ describe('Home — the Agents page shell', () => {
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['This computer', 'Box B', 'Box C'])
     expect(groups[0].querySelector('[data-add-source-head]')?.textContent).toBe('This computerconnected')
     // An agent already in the group says so and can't be picked.
-    const cortana = within(groups[0]).getByRole('option', { name: /Cortana/ })
-    expect(cortana.getAttribute('aria-disabled')).toBe('true')
-    expect(cortana.querySelector('[data-add-in-group]')?.textContent).toBe(`In ${home.name}`)
-    fireEvent.click(cortana)
+    const corvina = within(groups[0]).getByRole('option', { name: /Corvina/ })
+    expect(corvina.getAttribute('aria-disabled')).toBe('true')
+    expect(corvina.querySelector('[data-add-in-group]')?.textContent).toBe(`In ${home.name}`)
+    fireEvent.click(corvina)
     expect(screen.getByRole('dialog', { name: 'Add to Home' })).toBe(dialog)
     // Picking adds to the current group, closes, and gives focus back to +.
     const nova = within(groups[0]).getByRole('option', { name: /Nova/ })
@@ -903,8 +903,8 @@ describe('Home — the Agents page shell', () => {
 
     fireEvent.change(input, { target: { value: '/w/nov' } })
     expect(shown()).toEqual(['Nova, add to Group 1'])
-    fireEvent.change(input, { target: { value: 'cortana' } })
-    expect(shown()).toEqual(['Cortana, already in Group 1'])
+    fireEvent.change(input, { target: { value: 'corvina' } })
+    expect(shown()).toEqual(['Corvina, already in Group 1'])
     fireEvent.change(input, { target: { value: 'zzz' } })
     expect(within(dialog).queryByRole('group', { name: 'This computer' })).toBeNull()
     expect(dialog.querySelector('[data-add-empty]')?.textContent).toBe('No agents match “zzz”')
@@ -915,13 +915,13 @@ describe('Home — the Agents page shell', () => {
     })
     expect(document.activeElement).toBe(input)
 
-    // ↓ skips the taken Cortana and lands on Nova; the list is one tab stop.
+    // ↓ skips the taken Corvina and lands on Nova; the list is one tab stop.
     fireEvent.change(input, { target: { value: '' } })
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     const nova = within(dialog).getByRole('option', { name: /Nova/ })
     expect(document.activeElement).toBe(nova)
     expect(nova.tabIndex).toBe(0)
-    expect(within(dialog).getByRole('option', { name: /Cortana/ }).tabIndex).toBe(-1)
+    expect(within(dialog).getByRole('option', { name: /Corvina/ }).tabIndex).toBe(-1)
 
     // Esc closes it, and focus goes back to +.
     fireEvent.keyDown(nova, { key: 'Escape' })
@@ -972,8 +972,8 @@ describe('Home — the Agents page shell', () => {
       const rowsBefore = Array.from(list.querySelectorAll('[data-home-row]'))
       const dividersBefore = list.querySelectorAll('[data-row-divider]').length
       const line = (): HTMLElement | null => list.querySelector<HTMLElement>(':scope > [data-row-drop-line]')
-      const cortana = rowOf('Cortana')
-      fireEvent.mouseDown(cortana, { button: 0, clientX: 10, clientY: 20 })
+      const corvina = rowOf('Corvina')
+      fireEvent.mouseDown(corvina, { button: 0, clientX: 10, clientY: 20 })
       // Middle: between Bee and Cee (the seam at 80), the 2px centred on it.
       fireEvent.mouseMove(document, { clientX: 10, clientY: 70 })
       expect(line()!.style.top).toBe(`${2 * ROW - 1}px`)
@@ -998,7 +998,7 @@ describe('Home — the Agents page shell', () => {
       fireEvent.mouseMove(document, { clientX: 400, clientY: 110 })
       expect(line()).toBeNull()
       fireEvent.mouseUp(document)
-      expect(useHomesStore.getState().homes[0].rows.map((r) => r.label)).toEqual(['Cortana', 'Bee', 'Cee'])
+      expect(useHomesStore.getState().homes[0].rows.map((r) => r.label)).toEqual(['Corvina', 'Bee', 'Cee'])
 
       // Top: Cee to the top, then released there.
       fireEvent.mouseDown(rowOf('Cee'), { button: 0, clientX: 10, clientY: 100 })
@@ -1006,7 +1006,7 @@ describe('Home — the Agents page shell', () => {
       expect(line()!.style.top).toBe(`${3 - 1}px`)
       fireEvent.mouseUp(document)
       expect(line()).toBeNull()
-      expect(useHomesStore.getState().homes[0].rows.map((r) => r.label)).toEqual(['Cee', 'Cortana', 'Bee'])
+      expect(useHomesStore.getState().homes[0].rows.map((r) => r.label)).toEqual(['Cee', 'Corvina', 'Bee'])
     } finally {
       rect.mockRestore()
     }
@@ -1039,7 +1039,7 @@ describe('Home — the Agents page shell', () => {
 
   it('rows 1–9 carry the pinned area badge (Cmd+N order); no ⌘ 1-9 hint; each Home its ⌥⌘N', () => {
     const home = useHomesStore.getState().homes[0]
-    // 3 rows from beforeEach (connected Cortana, Bee, Cee) + Nova + 7 more on
+    // 3 rows from beforeEach (connected Corvina, Bee, Cee) + Nova + 7 more on
     // the no-login server = 11 rows of three kinds.
     useHomesStore.getState().addRow(home.id, { address: 'nova::local', workspaceId: 'pn', label: 'Nova' })
     for (let i = 1; i <= 7; i++) {
@@ -1067,7 +1067,7 @@ describe('Home — the Agents page shell', () => {
         useHomesStore.getState().homes[0].rows.map((r) => r.address),
       )
       // Connected rows (SingleProjectItem) and other-server rows both carry it.
-      expect(rowOf('Cortana').querySelector('[data-shortcut-badge="1"]')).not.toBeNull()
+      expect(rowOf('Corvina').querySelector('[data-shortcut-badge="1"]')).not.toBeNull()
       expect(rowOf('Bee').querySelector('[data-shortcut-badge="2"]')).not.toBeNull()
       expect(rowOf('Nova').querySelector('[data-shortcut-badge="4"]')).not.toBeNull()
       // No `⌘ 1-9` hint in the header: it holds the current group's name
@@ -1246,12 +1246,12 @@ describe('Home — the Agents page shell', () => {
       fireEvent.contextMenu(rowOf('Cee'))
     })
     expect(menu.items[0].map((i) => i.label)).toContain('Remove from Group 1')
-    expect(useHomesStore.getState().homes[0].rows.map((r) => r.address)).toEqual(['cortana::local', 'bee::b.k2.dev'])
+    expect(useHomesStore.getState().homes[0].rows.map((r) => r.address)).toEqual(['corvina::local', 'bee::b.k2.dev'])
     // The connected row's menu is the workspace menu, Pin (with the ⌘N it
     // will get) and remove.
     menu.next = null
     await act(async () => {
-      fireEvent.contextMenu(rowOf('Cortana'))
+      fireEvent.contextMenu(rowOf('Corvina'))
     })
     expect(menu.items[1].map((i) => i.id)).toEqual(['home-settings', 'home-settings-separator', 'home-wiki', 'home-sep', 'home-pin', 'home-move', 'home-remove'])
   })
@@ -1273,7 +1273,7 @@ describe('Home — the Agents page shell', () => {
       expect(item?.label).toBe('Move to group…')
       expect(item?.submenu?.map((r) => r.label)).toEqual(['Work', '', 'New group'])
       const homes = useHomesStore.getState().homes
-      expect(homes.find((h) => h.id === first.id)?.rows.map((r) => r.address)).toEqual(['cortana::local', 'cee::c.k2.dev'])
+      expect(homes.find((h) => h.id === first.id)?.rows.map((r) => r.address)).toEqual(['corvina::local', 'cee::c.k2.dev'])
       expect(homes.find((h) => h.id === target)?.rows.map((r) => r.address)).toEqual(['bee::b.k2.dev'])
     } finally {
       menu.next = null
@@ -1427,7 +1427,7 @@ describe('Home — the Agents page shell', () => {
 
 })
 
-// Rosson 2026-10-30: an agent on another server keeps its own color (the
+// An agent on another server keeps its own color (the
 // machine chip already says where it lives). The color is data from that
 // server's listing, validated as `#rrggbb`; unknown → the muted color;
 // offline / not-found rows keep their dimming.
@@ -1519,7 +1519,7 @@ describe('the color of a row on another server', () => {
 
 })
 
-// Rosson 2026-10-16: "When going to home, if there is no agent selected,
+// "When going to home, if there is no agent selected,
 // select the top-most one." Each mount of HomeShellEffects is an entry.
 describe('entering Home selects the top row when nothing is selected', () => {
   // Homes made here go, so later tests see the one Home.
@@ -1551,13 +1551,13 @@ describe('entering Home selects the top row when nothing is selected', () => {
   it('picking another Home keeps a selection that is a row of it', () => {
     const work = addWorkHome([
       { address: 'nova::local', workspaceId: 'pn', label: 'Nova' },
-      { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' },
+      { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' },
     ])
     render(<Shell />)
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
     act(() => useHomesStore.getState().selectHome(work))
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
   })
 
   it('the next group sits beside the list for the swipe as cheap, inert rows: the workspace’s name and avatar, no status or number', () => {
@@ -1575,7 +1575,7 @@ describe('entering Home selects the top row when nothing is selected', () => {
     expect(rows.map((r) => r.querySelector('[data-agent-row]')?.textContent)).toEqual(['NNova', 'BBee'])
     expect(next.querySelectorAll('[data-row-status], [data-shortcut-badge], [data-remote-row-badges], [data-nav-chip]')).toHaveLength(0)
     // The list itself stays live.
-    expect(rowOf('Cortana').closest('[data-group-swipe-side]')).toBeNull()
+    expect(rowOf('Corvina').closest('[data-group-swipe-side]')).toBeNull()
   })
 
   it('picking an empty Home selects nothing new', () => {
@@ -1591,8 +1591,8 @@ describe('entering Home selects the top row when nothing is selected', () => {
     render(<Shell />)
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
     expect(useProjectsStore.getState().activeWorkspaceId).toBe('wl')
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
-    expect(within(roomArea()).getByTestId('terminal-area').getAttribute('data-cwd')).toBe('/w/cortana')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
+    expect(within(roomArea()).getByTestId('terminal-area').getAttribute('data-cwd')).toBe('/w/corvina')
     expect(usePageViewStore.getState().page).toBe('home')
   })
 
@@ -1600,7 +1600,7 @@ describe('entering Home selects the top row when nothing is selected', () => {
     useProjectsStore.getState().setActiveProject('pn')
     render(<Shell />)
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
   })
 
   it('a selected row of this Home is kept, even when it is not the top one', () => {
@@ -1610,7 +1610,7 @@ describe('entering Home selects the top row when nothing is selected', () => {
     render(<Shell />)
     expect(useProjectsStore.getState().activeProjectId).toBe('pn')
     expect(rowOf('Nova').getAttribute('aria-current')).toBe('true')
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBeNull()
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBeNull()
   })
 
   it('an empty Home selects nothing', () => {
@@ -1634,8 +1634,8 @@ describe('entering Home selects the top row when nothing is selected', () => {
   })
 })
 
-// Rosson 2026-11-24: coming back to a group focuses the agent you had
-// focused there, not the top of its list. Group 1 is Cortana (top), Bee,
+// Coming back to a group focuses the agent you had
+// focused there, not the top of its list. Group 1 is Corvina (top), Bee,
 // Cee, then Nova; group "Work" holds Quill on box B (its room), so no
 // agent of group 1 is on screen while Work is shown.
 describe('coming back to a group focuses the agent you had focused there', () => {
@@ -1663,7 +1663,7 @@ describe('coming back to a group focuses the agent you had focused there', () =>
   async function focusNovaThenLeave(): Promise<{ first: string; work: string }> {
     const ids = twoGroups()
     render(<Shell />)
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
     await act(async () => {
       fireEvent.click(rowOf('Nova'))
     })
@@ -1681,7 +1681,7 @@ describe('coming back to a group focuses the agent you had focused there', () =>
     expect(homeRooms.store.getState().shown).toBeNull()
     expect(useProjectsStore.getState().activeProjectId).toBe('pn')
     expect(rowOf('Nova').getAttribute('aria-current')).toBe('true')
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBeNull()
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBeNull()
   })
 
   it('the remembered agent was removed from the group: the top row opens, as before', async () => {
@@ -1690,7 +1690,7 @@ describe('coming back to a group focuses the agent you had focused there', () =>
     act(() => useHomesStore.getState().selectHome(first))
     expect(homeRooms.store.getState().shown).toBeNull()
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
   })
 
   it('after a reload, entering group 1 with nothing selected opens the remembered agent', async () => {
@@ -1759,7 +1759,7 @@ describe('the selected agent row drops the dividers around it (Home nav)', () =>
     for (const r of [...home.rows]) useHomesStore.getState().removeRow(home.id, r.address)
     const all: Record<string, { address: string; workspaceId: string; label: string }> = {
       Nova: { address: 'nova::local', workspaceId: 'pn', label: 'Nova' },
-      Cortana: { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' },
+      Corvina: { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' },
       Bee: { address: 'bee::b.k2.dev', workspaceId: 'pb', label: 'Bee' },
       Cee: { address: 'cee::c.k2.dev', workspaceId: 'pc', label: 'Cee' },
     }
@@ -1767,35 +1767,35 @@ describe('the selected agent row drops the dividers around it (Home nav)', () =>
   }
 
   it('a middle row: the line over it and the line under it go; the rest show', () => {
-    rowsOf(['Nova', 'Cortana', 'Bee', 'Cee'])
+    rowsOf(['Nova', 'Corvina', 'Bee', 'Cee'])
     useProjectsStore.getState().setActiveProject('pl')
     render(<Shell />)
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
-    // Lines under Nova, Cortana and Bee (none under the last row).
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
+    // Lines under Nova, Corvina and Bee (none under the last row).
     expect(lines()).toEqual(['hidden', 'hidden', 'shown'])
   })
 
   it('the first row: only the line under it goes', () => {
-    rowsOf(['Cortana', 'Nova', 'Bee', 'Cee'])
+    rowsOf(['Corvina', 'Nova', 'Bee', 'Cee'])
     useProjectsStore.getState().setActiveProject('pl')
     render(<Shell />)
     expect(lines()).toEqual(['hidden', 'shown', 'shown'])
   })
 
   it('the last pin: the line over it goes; the "Agents" caption below keeps no line to lose', () => {
-    rowsOf(['Nova', 'Cortana', 'Bee', 'Cee'])
+    rowsOf(['Nova', 'Corvina', 'Bee', 'Cee'])
     const home = useHomesStore.getState().homes[0]
     useHomesStore.getState().pinRow(home.id, 'nova::local')
-    useHomesStore.getState().pinRow(home.id, 'cortana::local')
+    useHomesStore.getState().pinRow(home.id, 'corvina::local')
     useProjectsStore.getState().setActiveProject('pl')
     render(<Shell />)
-    expect(rowOf('Cortana').getAttribute('aria-current')).toBe('true')
+    expect(rowOf('Corvina').getAttribute('aria-current')).toBe('true')
     // Under Nova (pin), none under the last pin, under Bee.
     expect(lines()).toEqual(['hidden', 'shown'])
   })
 
-  it('a hovered row drops the lines beside it too, like a hovered tab (Rosson 2026-11-15)', () => {
-    rowsOf(['Nova', 'Cortana', 'Bee', 'Cee'])
+  it('a hovered row drops the lines beside it too, like a hovered tab', () => {
+    rowsOf(['Nova', 'Corvina', 'Bee', 'Cee'])
     useProjectsStore.getState().setActiveProject('pn')
     render(<Shell />)
     // Nova selected: only the line under it goes.
@@ -1808,7 +1808,7 @@ describe('the selected agent row drops the dividers around it (Home nav)', () =>
   })
 })
 
-// Rosson 2026-11-14, on the collapsed rail: the pane showed one agent (a
+// Before the fix, on the collapsed rail: the pane showed one agent (a
 // room from another server), the rail lit a different one (the window's
 // own agent behind that room), and clicking the right icon did nothing.
 // The rail and the nav read one answer for "which row is on screen" and
@@ -1867,7 +1867,7 @@ describe('the collapsed rail and the nav agree on the agent on screen', () => {
   it('a room from another server on screen: the rail lights that agent, not the window\'s own agent behind it', async () => {
     useRemoteRoomsPreviewStore.setState({ enabled: true })
     render(<Shell />)
-    // Entering Home opened the top row: Cortana, the window's own agent.
+    // Entering Home opened the top row: Corvina, the window's own agent.
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
     await openBeeRoomFromNav()
     expect(navSelected()).toEqual(['Bee'])
@@ -1875,14 +1875,14 @@ describe('the collapsed rail and the nav agree on the agent on screen', () => {
     collapse(true)
     expect(railSelected()).toEqual(['Bee'])
     expect(railIcon('Bee').getAttribute('aria-current')).toBe('true')
-    expect(railIcon('Cortana').getAttribute('aria-current')).toBeNull()
+    expect(railIcon('Corvina').getAttribute('aria-current')).toBeNull()
   })
 
   it('a rail click on another server\'s agent opens its room and lights it', async () => {
     useRemoteRoomsPreviewStore.setState({ enabled: true })
     useSidebarStore.setState({ isCollapsed: true })
     render(<Shell />)
-    expect(railSelected()).toEqual(['Cortana'])
+    expect(railSelected()).toEqual(['Corvina'])
     await act(async () => {
       fireEvent.click(railIcon('Bee'))
     })
@@ -1896,18 +1896,18 @@ describe('the collapsed rail and the nav agree on the agent on screen', () => {
     await openBeeRoomFromNav()
     collapse(true)
     await act(async () => {
-      fireEvent.click(railIcon('Cortana'))
+      fireEvent.click(railIcon('Corvina'))
     })
     expect(homeRooms.store.getState().shown).toBeNull()
     expect(useProjectsStore.getState().activeProjectId).toBe('pl')
-    expect(railSelected()).toEqual(['Cortana'])
+    expect(railSelected()).toEqual(['Corvina'])
     collapse(false)
-    expect(navSelected()).toEqual(['Cortana'])
+    expect(navSelected()).toEqual(['Corvina'])
   })
 
   it('across collapse, expand and group switches, the rail lights what the nav marks', async () => {
     useRemoteRoomsPreviewStore.setState({ enabled: true })
-    // Group "Work": Cortana again, under a top row that can't open now (its
+    // Group "Work": Corvina again, under a top row that can't open now (its
     // agent is gone), so entering Work keeps Bee's room on screen: the
     // agent on screen is then in Group 1, not in the group shown.
     const st = useHomesStore.getState()
@@ -1915,7 +1915,7 @@ describe('the collapsed rail and the nav agree on the agent on screen', () => {
     const work = st.createHome('Work')
     if (!work) throw new Error('createHome refused')
     useHomesStore.getState().addRow(work, { address: 'ghost::local', workspaceId: 'px', label: 'Ghost' })
-    useHomesStore.getState().addRow(work, { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' })
+    useHomesStore.getState().addRow(work, { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' })
     useHomesStore.getState().addRow(work, { address: 'nova::local', workspaceId: 'pn', label: 'Nova' })
     useHomesStore.getState().selectHome(first)
 
@@ -1926,7 +1926,7 @@ describe('the collapsed rail and the nav agree on the agent on screen', () => {
     expect(railSelected()).toEqual(['Bee'])
 
     // The agent on screen (Bee's room) is not in Work: nothing is lit in
-    // either, never Cortana (the window's own agent, behind the room).
+    // either, never Corvina (the window's own agent, behind the room).
     act(() => useHomesStore.getState().selectHome(work))
     expect(homeRooms.store.getState().shown).toBe('bee::b.k2.dev')
     expect(railSelected()).toEqual([])

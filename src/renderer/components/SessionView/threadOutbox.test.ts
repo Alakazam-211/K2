@@ -65,7 +65,7 @@ const server = { conv: 'conv-1', rows: [] as Row[], seq: 0 }
 
 function write(id: string, body: string, extra: Record<string, unknown> = {}): Row {
   server.seq += 1
-  const row: Row = { collection: 'thread', seq: server.seq, id, doc: { id, kind: 'text', from: 'rosson', body, via: 'compose', ...extra } }
+  const row: Row = { collection: 'thread', seq: server.seq, id, doc: { id, kind: 'text', from: 'rosita', body, via: 'compose', ...extra } }
   server.rows.push(row)
   return row
 }
@@ -98,7 +98,7 @@ class FakeSocket {
 
 /** The answer a `thread/post` gets (what overlay_routes.rs sends). */
 function answerFor(row: Row, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { ok: true, id: row.id, seq: row.seq, from: 'rosson', body: row.doc.body, kind: 'text', via: 'compose', conversation_id: server.conv, ...(row.doc.clientMsgId ? { clientMsgId: row.doc.clientMsgId } : {}), ...extra }
+  return { ok: true, id: row.id, seq: row.seq, from: 'rosita', body: row.doc.body, kind: 'text', via: 'compose', conversation_id: server.conv, ...(row.doc.clientMsgId ? { clientMsgId: row.doc.clientMsgId } : {}), ...extra }
 }
 
 /** POST bodies sent to `thread/post`. */
@@ -549,7 +549,7 @@ describe('reconcileOutbox', () => {
     collection: 'thread',
     seq: 1,
     id,
-    doc: { id, kind: 'text', from: 'rosson', via: 'compose', body: 'hi', ...doc },
+    doc: { id, kind: 'text', from: 'rosita', via: 'compose', body: 'hi', ...doc },
   })
 
   it('a keyed entry matches only its own id; each server item answers one entry', () => {

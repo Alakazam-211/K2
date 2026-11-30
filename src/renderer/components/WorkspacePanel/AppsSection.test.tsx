@@ -66,8 +66,8 @@ function app(over: Record<string, unknown> & { appId: string }): Record<string, 
     label: 'Guarded (container)',
     state: 'running',
     stateReason: null,
-    url: `https://${over.appId}.rosson.k2.dev`,
-    hosts: [`${over.appId}.rosson.k2.dev`],
+    url: `https://${over.appId}.rosita.k2.dev`,
+    hosts: [`${over.appId}.rosita.k2.dev`],
     workspace: 'p1',
     ...over,
   }
@@ -141,28 +141,28 @@ describe('AppsSection', () => {
   it('Open opens the App’s address the way Published opens a site', async () => {
     serve({ p1: [app({ appId: 'shop' })] })
     renderInRoom(room, <AppsSection projectId="p1" />)
-    const open = await screen.findByRole('button', { name: 'Open shop at shop.rosson.k2.dev' })
+    const open = await screen.findByRole('button', { name: 'Open shop at shop.rosita.k2.dev' })
     fireEvent.click(open)
     expect(openSite).toHaveBeenCalledTimes(1)
-    expect(openSite).toHaveBeenCalledWith(primaryScope(), 'https://shop.rosson.k2.dev')
+    expect(openSite).toHaveBeenCalledWith(primaryScope(), 'https://shop.rosita.k2.dev')
   })
 
   it('+N comes from hosts: the first host, then +N for the rest', async () => {
-    serve({ p1: [app({ appId: 'shop', url: 'https://shop.rosson.k2.dev', hosts: ['shop.rosson.k2.dev', 'shop.example.com', 'www.shop.example.com'] })] })
+    serve({ p1: [app({ appId: 'shop', url: 'https://shop.rosita.k2.dev', hosts: ['shop.rosita.k2.dev', 'shop.example.com', 'www.shop.example.com'] })] })
     renderInRoom(room, <AppsSection projectId="p1" />)
-    expect((await screen.findByTestId('app-open')).textContent).toBe('shop.rosson.k2.dev')
+    expect((await screen.findByTestId('app-open')).textContent).toBe('shop.rosita.k2.dev')
     expect(screen.getByTestId('app-more-hosts').textContent).toBe('+2')
   })
 
   it('two addresses: the first, then +1 with the full list in the tooltip', async () => {
-    serve({ p1: [app({ appId: 'shop', hosts: ['shop.rosson.k2.dev', 'shop.example.com'] })] })
+    serve({ p1: [app({ appId: 'shop', hosts: ['shop.rosita.k2.dev', 'shop.example.com'] })] })
     renderInRoom(room, <AppsSection projectId="p1" />)
     const open = await screen.findByTestId('app-open')
-    expect(open.textContent).toBe('shop.rosson.k2.dev')
-    expect(open.getAttribute('title')).toBe('shop.rosson.k2.dev\nshop.example.com')
+    expect(open.textContent).toBe('shop.rosita.k2.dev')
+    expect(open.getAttribute('title')).toBe('shop.rosita.k2.dev\nshop.example.com')
     const more = screen.getByTestId('app-more-hosts')
     expect(more.textContent).toBe('+1')
-    expect(more.getAttribute('title')).toBe('shop.rosson.k2.dev\nshop.example.com')
+    expect(more.getAttribute('title')).toBe('shop.rosita.k2.dev\nshop.example.com')
   })
 
   it('no Apps: Published’s empty voice with the deploy command', async () => {
@@ -226,14 +226,14 @@ describe('AppsSection', () => {
     serve({ p1: [app({ appId: 'shop', hosts: [] })] })
     renderInRoom(room, <AppsSection projectId="p1" />)
     const open = await screen.findByTestId('app-open')
-    expect(open.textContent).toBe('shop.rosson.k2.dev')
+    expect(open.textContent).toBe('shop.rosita.k2.dev')
     expect(screen.queryByTestId('app-more-hosts')).toBeNull()
   })
 
   it('Details opens Published’s details sheet for the App’s service row', async () => {
     serve(
       { p1: [app({ appId: 'shop', serviceId: 'svc-shop' })] },
-      [{ id: 'svc-shop', name: 'shop', cmd: 'npm start', cwd: '/p', port: 3000, expose: 'tunnel', desired: 'running', status: 'running', pid: 7, url: 'https://shop.rosson.k2.dev', target: null, error: null, lastExitCode: null, kind: 'cmd', skinRoot: '' }],
+      [{ id: 'svc-shop', name: 'shop', cmd: 'npm start', cwd: '/p', port: 3000, expose: 'tunnel', desired: 'running', status: 'running', pid: 7, url: 'https://shop.rosita.k2.dev', target: null, error: null, lastExitCode: null, kind: 'cmd', skinRoot: '' }],
     )
     renderInRoom(room, <AppsSection projectId="p1" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Details for shop' }))

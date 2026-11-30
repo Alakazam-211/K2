@@ -5,7 +5,7 @@
 // `splitTerminalArea` and never touches the room's shared `splitCount` /
 // `extraGroups` (DD5): selecting a Design tab is this window's view only.
 //
-//  - Thread column (Rosson 2026-10-16): its own Thread instance for the
+//  - Thread column: its own Thread instance for the
 //    workspace's agent (`DesignThreadColumn`), never the pinned Chat's
 //    retained AgentChatPane. Opening or closing Design never moves that
 //    instance or changes the Chat tab's view. Notes sent "via Design"

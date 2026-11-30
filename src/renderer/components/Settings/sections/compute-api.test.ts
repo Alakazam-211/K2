@@ -55,10 +55,10 @@ beforeEach(() => {
 
 describe('controller routes go to the focused server', () => {
   it('nodes list', async () => {
-    get.mockResolvedValue({ nodes: [{ name: 'mini-1' }], waitingCodes: [{ name: 'x', expiresAt: 1 }], controller: 'rosson.k2.dev' })
+    get.mockResolvedValue({ nodes: [{ name: 'mini-1' }], waitingCodes: [{ name: 'x', expiresAt: 1 }], controller: 'rosita.k2.dev' })
     const out = await fetchComputeNodes()
     expect(get).toHaveBeenCalledWith(primaryScope(), 'compute/nodes')
-    expect(out.controller).toBe('rosson.k2.dev')
+    expect(out.controller).toBe('rosita.k2.dev')
     expect(out.nodes).toHaveLength(1)
     expect(out.waitingCodes).toEqual([{ name: 'x', expiresAt: 1 }])
   })
@@ -155,9 +155,9 @@ describe('this computer routes go to the local daemon', () => {
   })
 
   it('enable sends privateHome explicitly and always elevate: true', async () => {
-    await enableLocalNode({ controller: 'https://rosson.k2.dev', enroll: 'ABCDE-FGHJK.0123456789abcdef', name: 'mini-1', privateHome: false })
+    await enableLocalNode({ controller: 'https://rosita.k2.dev', enroll: 'ABCDE-FGHJK.0123456789abcdef', name: 'mini-1', privateHome: false })
     expect(post).toHaveBeenLastCalledWith(local(), 'compute/local/enable', {
-      controller: 'https://rosson.k2.dev',
+      controller: 'https://rosita.k2.dev',
       enroll: 'ABCDE-FGHJK.0123456789abcdef',
       name: 'mini-1',
       privateHome: false,
@@ -167,9 +167,9 @@ describe('this computer routes go to the local daemon', () => {
     await enableLocalNode({ name: 'mini-1', privateHome: true })
     expect(post).toHaveBeenLastCalledWith(local(), 'compute/local/enable', { name: 'mini-1', privateHome: true, elevate: true })
     // One-click: a ticket instead of an enroll code.
-    await enableLocalNode({ controller: 'https://rosson.k2.dev', ticket: 'tkt', name: 'mini-1', privateHome: true })
+    await enableLocalNode({ controller: 'https://rosita.k2.dev', ticket: 'tkt', name: 'mini-1', privateHome: true })
     expect(post).toHaveBeenLastCalledWith(local(), 'compute/local/enable', {
-      controller: 'https://rosson.k2.dev',
+      controller: 'https://rosita.k2.dev',
       ticket: 'tkt',
       name: 'mini-1',
       privateHome: true,
@@ -221,8 +221,8 @@ describe('errors and formatting', () => {
     expect(formatBytes(null)).toBe('—')
     expect(formatCores(8000)).toBe('8 cores')
     expect(formatCores(1500)).toBe('1.5 cores')
-    expect(controllerHost('https://Rosson.k2.dev/')).toBe('rosson.k2.dev')
-    expect(controllerHost('rosson.k2.dev')).toBe('rosson.k2.dev')
+    expect(controllerHost('https://Rosita.k2.dev/')).toBe('rosita.k2.dev')
+    expect(controllerHost('rosita.k2.dev')).toBe('rosita.k2.dev')
     expect(controllerHost('http://192.168.1.5:38471')).toBe('192.168.1.5')
   })
 })
@@ -262,8 +262,8 @@ describe('job tiers (0.46.5)', () => {
   })
 
   it('the Priority switch posts the servers-limits route with priority only', async () => {
-    await setServerPriority('mini-2', 'baden.k2.dev', true)
-    expect(post).toHaveBeenCalledWith(primaryScope(), 'compute/nodes/servers/limits', { node: 'mini-2', server: 'baden.k2.dev', priority: true })
+    await setServerPriority('mini-2', 'bixby.k2.dev', true)
+    expect(post).toHaveBeenCalledWith(primaryScope(), 'compute/nodes/servers/limits', { node: 'mini-2', server: 'bixby.k2.dev', priority: true })
   })
 
   it('tier tags and counts are display only', () => {

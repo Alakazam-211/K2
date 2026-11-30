@@ -1,11 +1,11 @@
-// Omarchy additions 2 and 4 (prd-zen-mode-v1, Rosson 2026-10-04) — the
+// Omarchy additions 2 and 4 (prd-zen-mode-v1) — the
 // in-Zen theme picker and the Zen shortcut cheat sheet, both drawn by K2
 // with `--zen-*` tokens only (never Styles tokens).
 //
 // - Theme picker: a small swatch button (a shared Zen glass tile, like
 //   the usage chip beside it), the `theme-picker` chrome widget: by
 //   default in the top band's end group, immediately left of the Zen
-//   toggle (Rosson 2026-10-04); a Garden file may move it
+//   toggle; a Garden file may move it
 //   (prd-zen-freeform-chrome). Its list opens toward the page through
 //   `useAnchoredMenu` (FC20). It lists
 //   the daemon's themes (built-in ones marked), checks the active one, and

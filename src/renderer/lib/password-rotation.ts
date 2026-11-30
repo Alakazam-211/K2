@@ -67,7 +67,7 @@ export function lockedCopy(minutes: number): string {
 export type RotationCopy = { readonly [K in keyof typeof ROTATION_COPY]: string }
 
 /** The same step, reached by choice from the top bar's Admin profile (a
- *  Connect login changing its own password; Rosson 2026-10-16). Same
+ *  Connect login changing its own password). Same
  *  route, same re-login; only the words differ. */
 export const CHANGE_PASSWORD_COPY: RotationCopy = {
   title: 'Change your password',

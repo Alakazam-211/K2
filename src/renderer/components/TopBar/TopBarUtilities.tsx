@@ -26,7 +26,7 @@ export function hasTopBarPageToggles(children: ReactNode): boolean {
  * its own toggles, then (where Zen exists) a pipe and the Zen toggle as the
  * LAST item: right of the drawer toggles on Agents and Home
  * (prd-zen-gardens-v1 G5, G63). The Admin profile button sits right of
- * the Zen toggle, wherever that toggle shows (Rosson 2026-10-16).
+ * the Zen toggle, wherever that toggle shows.
  * No Agents run button — pass it as `leading` from TopBar only.
  *
  * 0.43.2 Z36: `followRoom` (TopBar only) lets presence, usage and Keep

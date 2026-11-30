@@ -32,8 +32,8 @@ const fake = vi.hoisted(() => {
       s.done.push(STEPS[s.done.length])
       if (s.done.length === STEPS.length) {
         s.state = 'degraded'
-        // The recovery key went into the vault with the enable (Rosson
-        // 2026-10-30): only the off-box alarm is left.
+        // The recovery key went into the vault with the enable:
+        // only the off-box alarm is left.
         s.recoverySaved = true
         s.alarms = ['k2_backup_offbox_none']
       }

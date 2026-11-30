@@ -23,8 +23,8 @@ import {
 import { useTip } from '@/lib/tip'
 
 // Apps: a collapsible Workspace-drawer section listing the Apps this
-// workspace's agent maintains (Rosson 2026-11-15: "now that agents oversee
-// apps"). Daemon-first: `GET /cli/app/list?workspace=` filters on the
+// workspace's agent maintains (agents oversee
+// apps). Daemon-first: `GET /cli/app/list?workspace=` filters on the
 // App's owner_workspace; this only renders the answer. Each row: the
 // state as a dot and a word, the address (the k2 host, then "+N" custom
 // domains with the full list in the tooltip) which opens the App the way

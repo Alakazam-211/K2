@@ -398,7 +398,7 @@ describe('0.46.3: a refused (cb, onError) source subscription is retried too', (
     const r = realm()
     const { host, heard } = connect(r)
     const errors: any[] = []
-    r.k2.subscribe('presence.subscribe', 'ada::rosson.k2.dev', () => undefined, (e: unknown) => errors.push(e))
+    r.k2.subscribe('presence.subscribe', 'ada::rosita.k2.dev', () => undefined, (e: unknown) => errors.push(e))
     await tick()
     host.postMessage({ sub: subsOf(heard, 'presence.subscribe')[0], error: { code: 'not_bound', message: 'x' } })
     await tick()

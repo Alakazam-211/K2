@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Thread file links against a server without `POST /cli/fs/resolve-links`
-// (0.46.0). 0.46.1 RC smoke (Rosson 2026-10-18): the RC window showed this
-// Mac's Threads (rosson.k2.dev, daemon 0.46.0) and none of the paths in a
+// (0.46.0). 0.46.1 RC smoke: the RC window showed this
+// Mac's Threads (rosita.k2.dev, daemon 0.46.0) and none of the paths in a
 // message opened, because the resolve call 405'd and the resolver dropped
 // the whole Thread to plain text. The real transport now answers from the
 // routes 0.46.0 has (workspace/resolve, fs/info, fs/read-dir), and a click
@@ -71,9 +71,9 @@ registerPrimaryRoomProjects({
   subscribe: () => () => {},
 } as unknown as PrimaryProjectsStore)
 
-const SCOPE = { hostKey: 'host:rosson.k2.dev' } as unknown as ServerScope
+const SCOPE = { hostKey: 'host:rosita.k2.dev' } as unknown as ServerScope
 
-/** The message K2 sent Rosson (inline code, a :line, a bare path with a
+/** A message K2 sent (inline code, a :line, a bare path with a
  *  space in it, and a path outside the workspace). */
 const MESSAGE = [
   'Mockup: `.k2/prds/mockup-projects-chatter-v1.html`',
@@ -142,7 +142,7 @@ describe('Thread file links on a 0.46.0 server', () => {
     const links = [...container.querySelectorAll('[role="link"]')]
     fireEvent.click(links[1])
     expect(openFileAsTab).toHaveBeenCalledWith(`${ROOT}/crates/k2-daemon/src/push_routes.rs`)
-    expect(takeFileLine('host:rosson.k2.dev', `${ROOT}/crates/k2-daemon/src/push_routes.rs`)).toEqual({ line: 40 })
+    expect(takeFileLine('host:rosita.k2.dev', `${ROOT}/crates/k2-daemon/src/push_routes.rs`)).toEqual({ line: 40 })
     fireEvent.keyDown(links[0], { key: 'Enter' })
     expect(openFileAsTab).toHaveBeenLastCalledWith(`${ROOT}/.k2/prds/mockup-projects-chatter-v1.html`)
   })

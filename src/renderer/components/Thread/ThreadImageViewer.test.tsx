@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The Thread image viewer (0.46.11, Rosson: "display it in a little modal
-// that has an 'open in tab' option … show the number of images sent and
-// give the user the ability to look through them"). Fail loud.
+// The Thread image viewer (0.46.11: a small modal
+// with an 'open in tab' option, the number of images sent, and
+// a way to look through them). Fail loud.
 //
 //   1. A click on a picture opens the viewer at THAT picture; focus moves in.
 //   2. Several pictures: "2 of 5" (polite), labelled previous / next
@@ -272,7 +272,7 @@ describe('the Thread image viewer', () => {
   })
 })
 
-// Zoom (Rosson: "you can't pinch-to-zoom to see the images closer up"). The
+// Zoom ("you can't pinch-to-zoom to see the images closer up"). The
 // picture is the file pane's ZoomableImage at `fit="contain"`: the whole
 // picture in the stage (800×600 here, at 100,50), never past its own size.
 //   7. Ctrl+wheel (a trackpad pinch in Chromium) and Cmd+wheel zoom about

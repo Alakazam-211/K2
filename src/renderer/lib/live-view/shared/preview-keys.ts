@@ -7,7 +7,7 @@
 // through the `storage` event. Renderer keys only: there is no daemon
 // setting behind them yet.
 //
-// One list, in one place. Rosson may want one "Live views (preview)" switch
+// One list, in one place. We may want one "Live views (preview)" switch
 // instead of one per type: then LIVE_PREVIEW_SWITCHES becomes one entry with
 // `types: ['workbook', 'scene', 'timeline']`, and nothing else changes (the
 // Settings rows, the entry and the keys all read this list).

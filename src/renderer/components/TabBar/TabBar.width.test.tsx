@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Tab width (Rosson 2026-10-16, 0.46.0): a tab is as wide as its content
+// Tab width (0.46.0): a tab is as wide as its content
 // (padding + icon + title + status slot), capped at TAB_MAX_PX where the
 // title truncates, never below TAB_MIN_PX. A short title gives a narrow
 // tab. Working takes the status slot's place (its status becomes a corner

@@ -1,4 +1,4 @@
-// Both Shift keys pressed together opens Send feedback (Rosson 2026-11-11).
+// Both Shift keys pressed together opens Send feedback.
 //
 // The chord fires once when the second Shift goes down while the first is
 // still held and no other key was pressed in between, so Shift+typing,

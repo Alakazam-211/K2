@@ -126,8 +126,8 @@ describe('AgentHandoffAcceptFrom', () => {
 
 describe('typedSenderOk', () => {
   it('takes agent::host, agent@host, team: and ws:, never a wildcard', () => {
-    expect(typedSenderOk('sales::rosson.k2.dev')).toBe(true)
-    expect(typedSenderOk('sales@rosson.k2.dev')).toBe(true)
+    expect(typedSenderOk('sales::rosita.k2.dev')).toBe(true)
+    expect(typedSenderOk('sales@rosita.k2.dev')).toBe(true)
     expect(typedSenderOk('team:g-1')).toBe(true)
     expect(typedSenderOk('ws:abc')).toBe(true)
     expect(typedSenderOk('*')).toBe(false)

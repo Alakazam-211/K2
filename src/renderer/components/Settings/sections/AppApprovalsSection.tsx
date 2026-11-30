@@ -1,7 +1,7 @@
 // Settings → Cores → App Approvals (prd-k2-app-runtime-v1 §5.6, 0.46.1 door).
 //
-// Agents propose, an owner or admin approves in person (0.46.13, Rosson
-// 2026-11-15: an Admin login confirms with its own login password; the
+// Agents propose, an owner or admin approves in person (0.46.13:
+// an Admin login confirms with its own login password; the
 // daemon's `canApprove` says whether this login may). Every held App request
 // (config, publish run, App key, clean mode, egress, deploy/install caps,
 // raw database, overcommit, manage, quota) waits here in plain words:

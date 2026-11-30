@@ -44,7 +44,7 @@ export interface StashQuote {
  *  any agent on any server. Field rules settled after the Companion 4.1.4
  *  review: an absent value is null, never "". */
 export interface StashSource {
-  /** The server's host key (`rosson.k2.dev`, `ip:port`): the same on every
+  /** The server's host key (`rosita.k2.dev`, `ip:port`): the same on every
    *  device, never this device's `local`. Null when it isn't known. */
   server_id: string | null
   server_label: string | null
@@ -305,7 +305,7 @@ export function stashPreview(rec: Pick<StashRecord, 'text' | 'quotes' | 'attachm
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
 
-/** "sales on rosson.k2.dev": where it was written. */
+/** "sales on rosita.k2.dev": where it was written. */
 export function stashSourceLabel(src: StashSource): string {
   const agent = src.agent_name || src.agent
   const server = src.server_label || src.server_id

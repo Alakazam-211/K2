@@ -30,7 +30,7 @@ const view = {
   profile,
   appId: 'com.acme.app',
   lastUsedAt: 1,
-  hold: { kind: 'person', by: 'rosson', ms: 2000 },
+  hold: { kind: 'person', by: 'rosita', ms: 2000 },
   viewers: 2,
 }
 
@@ -58,7 +58,7 @@ describe('route adapter parses (sim::api)', () => {
       state: 'running',
       profile,
       appId: 'com.acme.app',
-      hold: { kind: 'person', by: 'rosson', ms: 2000 },
+      hold: { kind: 'person', by: 'rosita', ms: 2000 },
       viewers: 2,
     })
     expect(firstUsableLane(st.lanes)?.lane).toBe('android')
@@ -161,9 +161,9 @@ describe('stream adapter (sim::stream)', () => {
   })
 
   it('reads every server message and says what close codes mean', () => {
-    expect(parseServerMsg('{"t":"hold","hold":{"kind":"person","by":"rosson","ms":2000}}')).toEqual({
+    expect(parseServerMsg('{"t":"hold","hold":{"kind":"person","by":"rosita","ms":2000}}')).toEqual({
       t: 'hold',
-      hold: { kind: 'person', by: 'rosson', ms: 2000 },
+      hold: { kind: 'person', by: 'rosita', ms: 2000 },
     })
     expect(parseServerMsg('{"t":"state","state":"running"}')).toEqual({ t: 'state', state: 'running' })
     expect(parseServerMsg('{"t":"fps","fps":8}')).toEqual({ t: 'fps', fps: 8 })

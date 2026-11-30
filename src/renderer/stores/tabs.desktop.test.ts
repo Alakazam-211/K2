@@ -191,7 +191,7 @@ describe('open_desktop (k2 desktop open)', () => {
     const off = initOpenDesktopTabs()
     const id = primaryScope().id
     // This window is this computer's app (the owner token): `owner` only.
-    fire(id, 'rosson')
+    fire(id, 'rosita')
     expect(desktopTabs()).toHaveLength(0)
     fire(id, 'owner', '2')
     expect(desktopTabs()).toHaveLength(1)

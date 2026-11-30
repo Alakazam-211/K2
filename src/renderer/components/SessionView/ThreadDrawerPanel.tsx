@@ -34,8 +34,8 @@ function useNowSec(active: boolean): number {
 }
 
 /** Thread view's Chatter or Heartbeats panel, in the column the terminal
- *  reveal slides out (`SplitSessionColumns`). A plain list for now (Rosson,
- *  2026-11-09: "until we can think of a better way to display it").
+ *  reveal slides out (`SplitSessionColumns`). A plain list for now
+ *  (until there is a better way to show it).
  *  `active`: open (not sliding shut), so it reads and listens. */
 export function ThreadDrawerPanel({ kind, active }: { kind: ThreadPanelKind; active: boolean }): JSX.Element {
   const tip = useTip()

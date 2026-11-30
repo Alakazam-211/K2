@@ -115,7 +115,7 @@ function healthy(card: Card): ZenSourceView {
       return view({
         items: [
           fixtureItem('ohlan', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-01', up: true } }),
-          fixtureItem('larchbox', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-02', up: true } }),
+          fixtureItem('larchbox', { fields: { version: '0.45.6', phase: 'ready', relay: 'k2e-92', up: true } }),
         ],
       })
     case 'deploys-1':
@@ -175,8 +175,8 @@ describe.each(CARDS)('%s: every PRD §12 state', (card) => {
 
   it('muted and TEST badges; the link’s host', async () => {
     const m = await mount(card, { source: 'fleet' })
-    m.push({ ...healthy(card), muted: { until: NOW + 600, by: 'rosson', reason: 'roll' }, simulated: { state: 'crit', until: NOW + 3600, by: 'k2-dev-web' } })
-    expect(m.card.textContent).toContain('Muted by rosson until')
+    m.push({ ...healthy(card), muted: { until: NOW + 600, by: 'rosita', reason: 'roll' }, simulated: { state: 'crit', until: NOW + 3600, by: 'k2-dev-web' } })
+    expect(m.card.textContent).toContain('Muted by rosita until')
     expect(m.card.querySelector('.k2c-test')?.textContent).toContain('TEST: crit')
     expect(m.card.textContent).toContain('↗ box.example.test')
   })
@@ -192,17 +192,17 @@ describe.each(CARDS)('%s: every PRD §12 state', (card) => {
   })
 
   it('another server: unreachable shows the last value greyed; not saved; removed; can’t read', async () => {
-    const m = await mount(card, { source: 'fleet::akzm.k2.dev' })
+    const m = await mount(card, { source: 'fleet::akri.k2.dev' })
     const last = zenStaleView(healthy(card), 'unreachable')
     m.fail({ code: 'unreachable', message: 'x', last })
-    expect(m.card.textContent).toContain('akzm.k2.dev unreachable')
+    expect(m.card.textContent).toContain('akri.k2.dev unreachable')
     expect(m.card.querySelector('.k2c-greyed')).not.toBeNull()
     m.fail({ code: 'unreachable', message: 'x' })
-    expect(m.card.textContent).toContain('akzm.k2.dev unreachable')
+    expect(m.card.textContent).toContain('akri.k2.dev unreachable')
     m.fail({ code: 'server_not_saved', message: 'x' })
-    expect(m.card.textContent).toContain('Add akzm.k2.dev to your servers')
+    expect(m.card.textContent).toContain('Add akri.k2.dev to your servers')
     m.fail({ code: 'removed', message: 'x' })
-    expect(m.card.textContent).toContain('Removed on akzm.k2.dev')
+    expect(m.card.textContent).toContain('Removed on akri.k2.dev')
     m.fail({ code: 'cap_not_granted', message: 'x' })
     expect(m.card.textContent).toContain('can’t read this source')
     // Never blank.
@@ -239,7 +239,7 @@ describe('@3 (0.46.4): no Ask an agent', () => {
       display: 'crit',
       items: [
         fixtureItem('ohlan', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null, relay: 'k2e-01', up: false } }),
-        fixtureItem('larchbox', { health: 'unknown', fields: { relay: 'k2e-02' } }),
+        fixtureItem('larchbox', { health: 'unknown', fields: { relay: 'k2e-92' } }),
       ],
       counts: { ok: 0, warn: 0, crit: 1, unknown: 1 },
     })
@@ -306,8 +306,8 @@ describe('card specifics', () => {
   })
 
   it('version spread: bars per version, behind boxes amber, newest from config.latest, sparkline from history', async () => {
-    const m = await mount('version-spread-1', { source: 'fleet', latest: 'release::akzm.k2.dev' })
-    expect(m.subs.map((s) => s.address)).toEqual(['fleet', 'release::akzm.k2.dev'])
+    const m = await mount('version-spread-1', { source: 'fleet', latest: 'release::akri.k2.dev' })
+    expect(m.subs.map((s) => s.address)).toEqual(['fleet', 'release::akri.k2.dev'])
     m.push(
       view({
         items: [
@@ -318,7 +318,7 @@ describe('card specifics', () => {
         ],
       }),
     )
-    m.push(view({ name: 'release', fields: { newest: 'v0.45.7' }, items: [] }, 'release::akzm.k2.dev'), 1)
+    m.push(view({ name: 'release', fields: { newest: 'v0.45.7' }, items: [] }, 'release::akri.k2.dev'), 1)
     await flush()
     expect([...m.card.querySelectorAll('[data-k2c-version]')].map((b) => [b.getAttribute('data-k2c-version'), b.className.includes('k2c-warn')])).toEqual([
       ['0.45.6', true],
@@ -337,13 +337,13 @@ describe('card specifics', () => {
         items: [
           fixtureItem('ohlan', { fields: { relay: 'k2e-01', up: true } }),
           fixtureItem('larchbox', { health: 'crit', fields: { relay: 'k2e-01', up: false } }),
-          fixtureItem('apricots', { fields: { relay: 'k2e-02', up: true } }),
+          fixtureItem('apricots', { fields: { relay: 'k2e-92', up: true } }),
         ],
       }),
     )
     expect(m.card.querySelector('[data-k2c-item="k2e-01"]')?.getAttribute('data-k2c-state')).toBe('crit')
     expect(m.card.querySelector('[data-k2c-item="k2e-01"]')?.textContent).toContain('1 down')
-    expect(m.card.querySelector('[data-k2c-item="k2e-02"]')?.getAttribute('data-k2c-state')).toBe('ok')
+    expect(m.card.querySelector('[data-k2c-item="k2e-92"]')?.getAttribute('data-k2c-state')).toBe('ok')
     m.push(view({ items: [fixtureItem('api_dns', { health: 'crit', fields: { name: 'DNS', group: 'edge', up: false } })] }))
     expect(m.card.querySelector('[data-k2c-item="api_dns"] .k2c-tile-name')?.textContent).toBe('DNS')
     m.push(view())
@@ -398,8 +398,8 @@ function opsBoxes(over: Partial<SourceResult> = {}): ZenSourceView {
       label: 'Ops: boxes',
       fields: { target_version: '0.46.0', behind: 2, far_behind: 1, boxes: 3, ts: NOW - 30 },
       items: [
-        fixtureItem('ohlan', { fields: { version: '0.44.4', online: true, phase: 'ready', customer: true, needs_go: 'rosson' } }),
-        fixtureItem('akzm', { fields: { version: '0.46.0', online: true, phase: 'ready', customer: false, needs_go: null } }),
+        fixtureItem('ohlan', { fields: { version: '0.44.4', online: true, phase: 'ready', customer: true, needs_go: 'rosita' } }),
+        fixtureItem('akri', { fields: { version: '0.46.0', online: true, phase: 'ready', customer: false, needs_go: null } }),
         fixtureItem('larchbox', { health: 'warn', fields: { version: '0.45.9', online: true, phase: 'ready', customer: false, needs_go: null } }),
       ],
       counts: { ok: 2, warn: 1, crit: 0, unknown: 0 },
@@ -417,7 +417,7 @@ describe('@2 cards', () => {
       view({
         items: [
           fixtureItem('ohlan', { fields: { version: '0.44.4', phase: 'ready' } }),
-          fixtureItem('akzm', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null } }),
+          fixtureItem('akri', { health: 'crit', reason: 'timeout', fields: { version: null, phase: null } }),
           fixtureItem('larchbox', { fields: { version: '0.45.9', phase: 'ready' } }),
         ],
         counts: { ok: 2, warn: 0, crit: 1, unknown: 0 },
@@ -428,9 +428,9 @@ describe('@2 cards', () => {
     m.push(opsBoxes(), 1)
     const tile = (k: string) => m.card.querySelector(`[data-k2c-item="${k}"]`)
     expect(tile('ohlan')?.textContent).toContain('customer')
-    expect(tile('ohlan')?.textContent).toContain('go: rosson')
-    expect(tile('akzm')?.getAttribute('data-k2c-state')).toBe('crit')
-    expect(tile('akzm')?.textContent).toContain('0.46.0')
+    expect(tile('ohlan')?.textContent).toContain('go: rosita')
+    expect(tile('akri')?.getAttribute('data-k2c-state')).toBe('crit')
+    expect(tile('akri')?.textContent).toContain('0.46.0')
     expect(tile('larchbox')?.getAttribute('data-k2c-state')).toBe('warn')
     expect(m.card.querySelectorAll('[data-k2c-item]')).toHaveLength(3)
     expect(m.card.querySelector('[data-k2c-banner]')?.textContent).toBe('1 down · 1 warning')
@@ -442,8 +442,8 @@ describe('@2 cards', () => {
     expect(m.card.querySelector('.k2c-greyed')).toBeNull()
     expect(tile('ohlan')?.getAttribute('data-k2c-state')).toBe('ok')
     // Ask goes to the source the box came from.
-    ;(tile('akzm')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
-    expect(m.asks).toEqual([['fleet', 'akzm']])
+    ;(tile('akri')?.querySelector('[data-k2c-ask]') as HTMLButtonElement).click()
+    expect(m.asks).toEqual([['fleet', 'akri']])
   })
 
   it('@2 says "soft crit 2/3" from soft.level, on the card and on a tile', async () => {
@@ -522,7 +522,7 @@ describe('@2 cards', () => {
     ])
     expect(m.card.querySelector('.k2c-number')?.className).toContain('k2c-crit')
     expect(m.card.querySelector('[data-k2c-item="ohlan"]')?.getAttribute('data-k2c-state')).toBe('warn')
-    expect(m.card.querySelector('[data-k2c-item="akzm"]')).toBeNull()
+    expect(m.card.querySelector('[data-k2c-item="akri"]')).toBeNull()
   })
 
   it('version spread @2: config.target when no source names one; a release still wins', async () => {
@@ -545,7 +545,7 @@ describe('@2 cards', () => {
         fields: { wildcard_a: 'primary', failover_armed: true, relays_ts: NOW - 20 },
         items: [
           fixtureItem('k2e-01', { fields: { role: 'primary', tunnels: 41, cp: 'active', frps: 'active' } }),
-          fixtureItem('k2e-02', { health: 'crit', fields: { role: 'standby', tunnels: 0, cp: 'failed', frps: 'active' } }),
+          fixtureItem('k2e-92', { health: 'crit', fields: { role: 'standby', tunnels: 0, cp: 'failed', frps: 'active' } }),
         ],
         counts: { ok: 1, warn: 0, crit: 1, unknown: 0 },
       }, 'k2-ops-edge'),
@@ -554,7 +554,7 @@ describe('@2 cards', () => {
     m.push(view({ name: 'k2-connect', fields: {}, items: [], counts: { ok: 0, warn: 0, crit: 0, unknown: 0 }, httpStatus: 401 }, 'k2-connect'), 2)
     const tile = (k: string) => m.card.querySelector(`[data-k2c-item="${k}"]`)
     expect(tile('k2e-01')?.textContent).toContain('primary · 41 tunnels')
-    expect(tile('k2e-02')?.getAttribute('data-k2c-state')).toBe('crit')
+    expect(tile('k2e-92')?.getAttribute('data-k2c-state')).toBe('crit')
     expect(tile('dns')?.textContent).toContain('DNS: primary')
     expect(tile('dns')?.textContent).toContain('failover armed')
     expect(tile('k2-connect')?.textContent).toContain('HTTP 401')

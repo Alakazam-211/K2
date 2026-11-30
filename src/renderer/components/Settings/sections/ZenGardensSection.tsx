@@ -1,10 +1,10 @@
 // Settings → Gardens → Gardens (prd-zen-gardens-v1 item 17;
-// prd-garden-lock-and-sync-v1 §3, Rosson 2026-10-13). The first page of the
-// Gardens group (0.45.7, Rosson: Gardens get their own section, like K2
+// prd-garden-lock-and-sync-v1 §3). The first page of the
+// Gardens group (0.45.7: Gardens get their own section, like K2
 // Server and Logs); Local Data is the group's second page
 // (`ZenWidgetDataSection`). This computer's Zen Gardens, one row each: the
 // grip to drag it into place, the name as an in-place editor with Save,
-// Delete (asks in K2's confirm dialog) (Rosson 2026-10-13), and two checkboxes,
+// Delete (asks in K2's confirm dialog), and two checkboxes,
 // "Lock garden" and "Keep in sync with future template updates"
 // (`ZenGardenSyncControls`). Above the list: + New Garden (the same modal as
 // Zen's) and a search by name. Advanced (always shown, the right half behind
@@ -18,7 +18,7 @@
 // (`useZenGardensSettingsShown`); the web client never mounts it.
 //
 // prd-garden-access-v1 G27: Garden access is always on from 0.46.3
-// (Rosson 2026-10-23: no switch, the daemon always answers
+// (no switch, the daemon always answers
 // `gardenAccess: true`), so once Gardens are set up this page is the
 // master-detail page (`ZenGardensAccessPage`). Before set-up it is the
 // set-up prompt plus External Data. The old list page below is reached
@@ -73,8 +73,8 @@ export const ZEN_GARDENS_MANIFEST: SettingEntry[] = [
   },
 ]
 
-// The two columns are Settings → LLMs' (AgentsSection), class for class
-// (Rosson 2026-10-13): a full-height row, two equal columns that each
+// The two columns are Settings → LLMs' (AgentsSection), class for class:
+// a full-height row, two equal columns that each
 // scroll on their own and carry their own padding, the right one with the
 // divider (`border-l`). The padding is inside the columns, so the line
 // touches the top and bottom of the pane, in the middle. Settings gives
@@ -473,7 +473,7 @@ function GardenList({
   )
 }
 
-/** Search the Gardens by name (Rosson 2026-10-13): Settings' one search
+/** Search the Gardens by name: Settings' one search
  *  field (a × to clear, Escape clears too). Not remembered. */
 function GardenSearch({ value, onChange }: { value: string; onChange(v: string): void }): React.JSX.Element {
   return (
@@ -489,7 +489,7 @@ function GardenSearch({ value, onChange }: { value: string; onChange(v: string):
   )
 }
 
-/** Advanced, always shown (Rosson 2026-10-13): the global theme and the folder. */
+/** Advanced, always shown: the global theme and the folder. */
 function Advanced({
   setUp,
   path,

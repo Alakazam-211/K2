@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The Jump to bottom pill in Glass is K2 Companion's glass pill (Rosson
-// 2026-11-15, "following the same glass theme that mobile has"): the shared
+// The Jump to bottom pill in Glass is K2 Companion's glass pill (the
+// same glass theme as mobile): the shared
 // Frost material (the phone's .zen-glass: 10% white over a 28px blur at 180%
 // saturation, a 0.5px white rim, a 1px light catch), a full pill, 13px words
 // at 32px tall with 14px sides, the "↓" glyph, the same quiet pill for every

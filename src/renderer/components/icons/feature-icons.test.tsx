@@ -13,7 +13,7 @@ function drawing(id: FeatureIconId): string {
 describe('FEATURE_ICONS', () => {
   const ids = Object.keys(FEATURE_ICONS) as FeatureIconId[]
 
-  it('gives Board its own icon, not Design\'s (Rosson 2026-11-09)', () => {
+  it('gives Board its own icon, not Design\'s', () => {
     expect(FEATURE_ICONS.board).not.toBe(FEATURE_ICONS.design)
     expect(drawing('board')).not.toBe(drawing('design'))
   })

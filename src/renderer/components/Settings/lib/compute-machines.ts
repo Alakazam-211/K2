@@ -52,7 +52,7 @@ function nodeStatus(n: ComputeNode): MachineStatus {
   return 'on'
 }
 
-/** This server's k2.dev label (`rosson.k2.dev` → `rosson`), else null. */
+/** This server's k2.dev label (`rosita.k2.dev` → `rosita`), else null. */
 export function controllerSub(controller: string | null | undefined): string | null {
   const host = (controller ?? '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[/:].*$/, '')
   const m = /^([a-z0-9-]+)\.k2\.dev$/.exec(host)

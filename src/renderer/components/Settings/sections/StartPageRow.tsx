@@ -1,4 +1,4 @@
-// Settings → General → "Start page" (Rosson 2026-10-30): the page this
+// Settings → General → "Start page": the page this
 // window opens on, Agents (the default) or Home. Per client (localStorage,
 // `stores/page-view` readStartPage / writeStartPage), not a daemon setting.
 // Drawn as Settings' segmented control (Styles → Scheme), so it reads the

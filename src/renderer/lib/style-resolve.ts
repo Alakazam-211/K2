@@ -44,7 +44,7 @@ export interface ResolvedStyle {
 }
 
 /**
- * The look for a client that has never picked one (Rosson, 2026-11-11):
+ * The look for a client that has never picked one (2026-11-11):
  * Glass under Auto, Obsidian when the system is light and Dusk (id `yellow`) when it is
  * dark (both dark palettes: Auto lets the palette decide the scheme), each
  * palette with DEFAULT_PALETTE_ACCENTS. `paletteId` is the dark side's, the

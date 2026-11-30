@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   daemonCliGet: vi.fn(async (_scope: unknown, route: string): Promise<unknown> => {
     // This computer's Connect host: its stable `server_id`.
-    if (route === 'tunnel/status') return { public_url: 'https://rosson.k2.dev' }
+    if (route === 'tunnel/status') return { public_url: 'https://rosita.k2.dev' }
     return {}
   }),
   daemonCliPost: vi.fn(async () => ({ ok: true })),
@@ -77,7 +77,7 @@ describe('"Save to stash" in a message\'s menu', () => {
     await waitFor(() => expect(usePromptStashStore.getState().items).toHaveLength(1))
     const rec = usePromptStashStore.getState().items[0]
     expect(rec.text).toBe('Try: refactor the parser')
-    expect(rec.source).toMatchObject({ server_id: 'rosson.k2.dev', agent: 'k2', agent_name: 'k2', user: 'owner' })
+    expect(rec.source).toMatchObject({ server_id: 'rosita.k2.dev', agent: 'k2', agent_name: 'k2', user: 'owner' })
     expect(h.daemonCliPost).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Message menu' }))
@@ -157,7 +157,7 @@ describe('"Save for later" in the Inbox "Chat about this" dialog', () => {
     const rec = usePromptStashStore.getState().items[0]
     expect(rec.text).toBe('look at this tomorrow')
     expect(rec.quotes).toEqual([{ text: '[k2 inboxID:pkg-1] Build failed\nOpen: k2 inbox read pkg-1', from: 'Inbox' }])
-    expect(rec.source).toMatchObject({ server_id: 'rosson.k2.dev', agent: 'sales' })
+    expect(rec.source).toMatchObject({ server_id: 'rosita.k2.dev', agent: 'sales' })
     expect(h.daemonCliPost).not.toHaveBeenCalled()
   })
 

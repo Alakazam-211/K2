@@ -8,11 +8,11 @@ export type SplitPaneView = 'terminal' | 'thread' | 'chatter'
 
 // The Chat view (the agent's JSONL transcript drawn over its PTY, LIVE
 // 0.41.0) was retired from the UI in 0.46.4 and its code deleted in 0.46.5
-// (Rosson 2026-10-23: "we're sticking with threads"). Saved state on this
+// ("we're sticking with threads"). Saved state on this
 // client can still name it: a remembered view, a Split side, or the
 // "New agents open in" choice. Since 0.46.5 that saved `chat` opens the
-// agent's Thread (Rosson 2026-10-27: "Anyone using it as a default point them
-// at threads"), the fixed value is written back, and nothing stores `chat`.
+// agent's Thread (anyone using it as a default is pointed
+// at threads), the fixed value is written back, and nothing stores `chat`.
 // See wiki `Plan - Retirement ledger`.
 const LEGACY_CHAT = 'chat'
 
@@ -249,8 +249,8 @@ export interface NewAgentViewPref {
 }
 
 /** "New agents open in" when this install has never picked one: Split view,
- *  Terminal left and Thread right (Rosson 2026-11-07, for 0.46.10: "Split
- *  view is the default moving forward"). It was Terminal before 0.46.10.
+ *  Terminal left and Thread right (0.46.10: Split
+ *  view is the default from now on). It was Terminal before 0.46.10.
  *  Only a conversation this client has never shown reads it; a remembered
  *  view, and a saved "New agents open in" pick, keep winning. */
 export const NEW_AGENT_VIEW_DEFAULT: NewAgentViewPref = {

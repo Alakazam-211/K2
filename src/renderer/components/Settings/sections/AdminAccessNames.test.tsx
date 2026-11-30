@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Admin Access: optional first and last names (0.46.0, Rosson 2026-10-17).
+// Admin Access: optional first and last names (0.46.0).
 // The Add a person dialog sends them with POST /cli/users/add; a row shows
 // the real name beside the username; "Name and picture…" sets someone's names through
 // POST /cli/people/name with `person` (the daemon applies the floors).
@@ -66,7 +66,7 @@ function json(body: unknown, status = 200): Response {
 beforeEach(() => {
   cli.whoami = { owner: true, role: 'owner' }
   cli.users = [
-    { username: 'zoe', disabled: false, role: 'admin', firstName: 'Rosson', lastName: 'Long', displayName: 'Rosson Long' },
+    { username: 'zoe', disabled: false, role: 'admin', firstName: 'Rosita', lastName: 'Long', displayName: 'Rosita Long' },
     { username: 'gina', disabled: false, role: 'member', firstName: null, lastName: null, displayName: 'gina' },
   ]
   cli.fetches = []
@@ -120,7 +120,7 @@ function menuItem(user: string, name: RegExp): void {
 describe('Admin Access: first and last names', () => {
   it('a row shows the real name beside the username; no name shows the username alone', async () => {
     render(<K2ConnectSection panel="people" />)
-    expect((await screen.findByTestId('user-real-name-zoe')).textContent).toBe('Rosson Long')
+    expect((await screen.findByTestId('user-real-name-zoe')).textContent).toBe('Rosita Long')
     expect(screen.getByText('zoe')).toBeTruthy()
     expect(document.querySelector('[data-testid="user-real-name-gina"]')).toBeNull()
   })
@@ -162,7 +162,7 @@ describe('Admin Access: first and last names', () => {
     render(<K2ConnectSection panel="people" />)
     await screen.findByTestId('user-real-name-zoe')
     menuItem('zoe', /Name and picture/)
-    expect((screen.getByLabelText('zoe first name') as HTMLInputElement).value).toBe('Rosson')
+    expect((screen.getByLabelText('zoe first name') as HTMLInputElement).value).toBe('Rosita')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Save name' })))
     const err = await screen.findByTestId('dialog-error')
     expect(err.textContent).toContain('Couldn’t save zoe’s name.')

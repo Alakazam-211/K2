@@ -58,8 +58,8 @@ const usage = (windows: Array<{ label: string; used: number; resetsAt: string }>
   harness: 'claude', plan: 'Max', windows, checkedAt: '', status: '', ...extra,
 })
 
-const RAKZM = account({
-  id: 'acc_rakzm', label: 'rAKZM', active: true, plan: 'max',
+const RAKRI = account({
+  id: 'acc_rakri', label: 'rAKRI', active: true, plan: 'max',
   usage: usage([{ label: 'Session', used: 0.95, resetsAt: IN_TWO_DAYS }, { label: 'Weekly', used: 0.27, resetsAt: IN_TWO_DAYS }], {
     error: 'usage endpoint status 429',
   }),
@@ -80,7 +80,7 @@ const SWITCHED_AT = NOW_S - 2 * 3600
 let logins: unknown[] = []
 let docExtra: Record<string, unknown> = {}
 /** The daemon's server default for Claude (a switch moves it). */
-let defaultId = 'acc_rakzm'
+let defaultId = 'acc_rakri'
 
 function doc(): Record<string, unknown> {
   const notYet = (tool: string, display: string) => ({
@@ -91,7 +91,7 @@ function doc(): Record<string, unknown> {
       {
         tool: 'claude', display: 'Claude', supported: true, subscription: true, apiKeys: true, activeId: defaultId,
         liveAccountId: defaultId, switchedAt: SWITCHED_AT, switchedBy: 'owner-token', loginMethod: 'temp_home',
-        accounts: [RAKZM, AFSROW, LUMON].map((a) => ({ ...a, active: a.id === defaultId })), pins: [],
+        accounts: [RAKRI, AFSROW, LUMON].map((a) => ({ ...a, active: a.id === defaultId })), pins: [],
       },
       notYet('codex', 'Codex'), notYet('grok', 'Grok'), notYet('gemini', 'Gemini'),
       notYet('cursor', 'Cursor Agent'), notYet('pi', 'Pi'), notYet('hermes', 'Hermes'),
@@ -107,7 +107,7 @@ beforeEach(() => {
   resetLlmAccountsForTests()
   logins = []
   docExtra = {}
-  defaultId = 'acc_rakzm'
+  defaultId = 'acc_rakri'
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.daemonCliGet.mockImplementation(async (route: string) => {
@@ -125,7 +125,7 @@ afterEach(() => cleanup())
 
 async function renderColumn(): Promise<void> {
   render(<AgentAccountsColumn />)
-  await screen.findByTestId('llm-account-acc_rakzm')
+  await screen.findByTestId('llm-account-acc_rakri')
 }
 
 const makeDefault = (id: string): HTMLButtonElement =>
@@ -138,7 +138,7 @@ describe('switching the server default', () => {
     await renderColumn()
     fireEvent.click(makeDefault('acc_afsrow'))
     const dialog = screen.getByRole('dialog', { name: 'Make “afsrow” the Claude server default?' })
-    expect(dialog.textContent).toContain('From: Claude · Max · rAKZM')
+    expect(dialog.textContent).toContain('From: Claude · Max · rAKRI')
     expect(dialog.textContent).toContain('To: Claude · Max · afsrow')
     expect(dialog.textContent).not.toContain('Warning')
     expect(confirmButton('Make default')).toBeTruthy()
@@ -189,7 +189,7 @@ describe('switching the server default', () => {
   })
 })
 
-// Rosson 11-12: "Make default" showed its note, but the list kept the old
+// "Make default" showed its note, but the list kept the old
 // default and the top bar kept the old numbers; a second try worked.
 describe('Make default shows the change on the screen', () => {
   const isDefault = (id: string): boolean =>
@@ -231,19 +231,19 @@ describe('Make default shows the change on the screen', () => {
   it('the badge moves at once, before the daemon answers, and stays after', async () => {
     const sw = holdSwitch()
     await renderColumn()
-    expect(isDefault('acc_rakzm')).toBe(true)
+    expect(isDefault('acc_rakri')).toBe(true)
     fireEvent.click(makeDefault('acc_afsrow'))
     fireEvent.click(confirmButton('Make default'))
     await waitFor(() => expect(isDefault('acc_afsrow')).toBe(true))
-    expect(isDefault('acc_rakzm')).toBe(false)
+    expect(isDefault('acc_rakri')).toBe(false)
     // The old default now offers Make default; the new one doesn't.
-    expect(makeDefault('acc_rakzm').disabled).toBe(false)
+    expect(makeDefault('acc_rakri').disabled).toBe(false)
     expect(within(screen.getByTestId('llm-account-acc_afsrow')).queryByRole('button', { name: 'Make default' })).toBeNull()
     sw.answer()
     expect((await screen.findByText('“afsrow” is now the Claude server default.'))).toBeTruthy()
     await waitFor(() => expect(h.daemonCliGet.mock.calls.filter((c) => c[0] === 'llm/accounts/list').length).toBeGreaterThan(1))
     expect(isDefault('acc_afsrow')).toBe(true)
-    expect(isDefault('acc_rakzm')).toBe(false)
+    expect(isDefault('acc_rakri')).toBe(false)
   })
 
   it('a list read that began before the switch cannot put the old default back', async () => {
@@ -266,7 +266,7 @@ describe('Make default shows the change on the screen', () => {
     await waitFor(() => expect(h.daemonCliGet.mock.calls.length).toBeGreaterThan(reads))
     await new Promise((r) => setTimeout(r, 0))
     expect(isDefault('acc_afsrow')).toBe(true)
-    expect(isDefault('acc_rakzm')).toBe(false)
+    expect(isDefault('acc_rakri')).toBe(false)
     expect(switches()).toBe(1)
   })
 
@@ -278,12 +278,12 @@ describe('Make default shows the change on the screen', () => {
     await waitFor(() => expect(isDefault('acc_afsrow')).toBe(true))
     sw.fail('the server is busy')
     expect((await screen.findByTestId('llm-row-error')).textContent).toContain('the server is busy')
-    expect(isDefault('acc_rakzm')).toBe(true)
+    expect(isDefault('acc_rakri')).toBe(true)
     expect(isDefault('acc_afsrow')).toBe(false)
   })
 })
 
-describe('the server default is Admin and above (Rosson 2026-10-20)', () => {
+describe('the server default is Admin and above', () => {
   const REASON = 'Only an Admin or the Owner can change the server default token. Ask an Admin, or set a token for your own chat instead.'
 
   it('a Member sees the tokens, but both switch controls are off with the reason shown', async () => {
@@ -323,14 +323,14 @@ describe('the server default is Admin and above (Rosson 2026-10-20)', () => {
 describe('what each row says', () => {
   it('the server default says since when and, in its menu, how to sign it in again', async () => {
     await renderColumn()
-    const since = screen.getByTestId('llm-facts-acc_rakzm').textContent ?? ''
+    const since = screen.getByTestId('llm-facts-acc_rakri').textContent ?? ''
     expect(since.startsWith('Server default since ')).toBe(true)
     expect(since.length).toBeGreaterThan('Server default since '.length)
-    const row = screen.getByTestId('llm-account-acc_rakzm')
+    const row = screen.getByTestId('llm-account-acc_rakri')
     expect(within(row).queryByRole('button', { name: 'Sign in again' })).toBeNull()
     expect(within(row).queryByRole('button', { name: 'Make default' })).toBeNull()
     expect(screen.queryByTestId('llm-facts-acc_afsrow')).toBeNull()
-    fireEvent.click(within(row).getByRole('button', { name: 'More actions for rAKZM' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'More actions for rAKRI' }))
     const relogin = screen.getByRole('menuitem', { name: /^Sign in again/ })
     expect(relogin.getAttribute('aria-disabled')).toBe('true')
     expect(relogin.textContent).toContain(ACTIVE_RELOGIN_HINT)
@@ -338,8 +338,8 @@ describe('what each row says', () => {
 
   it('each row says how old its usage is, and a failed check says so', async () => {
     await renderColumn()
-    expect(screen.getByTestId('llm-usage-age-acc_rakzm').textContent).toContain('Usage checked 5 min ago')
-    expect(screen.getByTestId('llm-usage-error-acc_rakzm').textContent).toContain('last check failed (usage endpoint status 429)')
+    expect(screen.getByTestId('llm-usage-age-acc_rakri').textContent).toContain('Usage checked 5 min ago')
+    expect(screen.getByTestId('llm-usage-error-acc_rakri').textContent).toContain('last check failed (usage endpoint status 429)')
     expect(screen.getByTestId('llm-usage-age-acc_afsrow').textContent).toContain('Usage checked 3 h ago')
     expect(screen.queryByTestId('llm-usage-error-acc_afsrow')).toBeNull()
     expect(screen.getByTestId('llm-usage-age-acc_lumon').textContent).toContain('Usage checked just now')

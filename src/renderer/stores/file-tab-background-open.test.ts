@@ -1,4 +1,4 @@
-// Thread file links, Option/Alt-click (0.46.1 RC, Rosson 2026-10-18): "open
+// Thread file links, Option/Alt-click (0.46.1 RC): "open
 // the tab but don't navigate to it".
 //
 //   - `openFileAsTab(path, { activate: false })` appends the tab unselected,
@@ -193,7 +193,7 @@ describe('openFileAsTab in the open workspace', () => {
 })
 
 describe('openFileAsTab with split columns: the pinned Chat stays on the left', () => {
-  // Rosson 2026-11-09 (K2 Cores' play/together.md): Chat pinned in column 0,
+  // K2 Cores' play/together.md: Chat pinned in column 0,
   // files in column 1. A file opened from the Thread or the Files drawer
   // used to land in column 0 and cover the Chat.
   function chatTab(): Tab {

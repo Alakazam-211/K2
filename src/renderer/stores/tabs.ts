@@ -1129,8 +1129,8 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
       // ensureSystemAgentTabs mutates the GLOBALLY-active tab set, so a
       // stale callback would stamp THIS workspace's agent/projectPath
       // into whichever workspace is now active — e.g. switching from a
-      // K2 worktree (agent `cli-eng`, path `…/K2`) into HK47 mid-
-      // resolution writes `cli-eng`/`…/K2` into HK47's pinned tabs.
+      // K2 worktree (agent `cli-eng`, path `…/K2`) into HK99 mid-
+      // resolution writes `cli-eng`/`…/K2` into HK99's pinned tabs.
       // Bail if the active workspace changed since we were scheduled.
       if (store.getState().activeWorkspaceKey !== expectedWorkspaceKey) return
       tabsStore.ensureSystemAgentTabs(agentName, projectPath, title)

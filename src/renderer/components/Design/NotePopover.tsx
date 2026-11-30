@@ -1,5 +1,4 @@
-// The note editor beside a picked element (PRD C1, D-A12; reworked Rosson
-// 2026-10-16).
+// The note editor beside a picked element (PRD C1, D-A12; reworked).
 //
 // A tile titled "New Note" (the notes section's header style), the picked
 // element's chip, Change | Question tabs (the note's kind), the text, and

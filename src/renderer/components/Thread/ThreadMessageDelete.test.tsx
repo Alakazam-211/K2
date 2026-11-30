@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// Delete message (thread-message-delete-v1, 0.46.11). Rosson: "If a user
-// enters something sensitive into the threads, we need to give them a way
-// to delete the sensitive message."
+// Delete message (thread-message-delete-v1, 0.46.11). If a person
+// enters something sensitive into a Thread, they need a way
+// to delete that message.
 //
 //   1. A deleted post draws as one quiet "Message deleted" line for everyone:
 //      muted text, no bubble, no words, no files, no menu, no status line.

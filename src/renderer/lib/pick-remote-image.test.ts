@@ -1,6 +1,6 @@
 // Host-aware icon upload — pick-remote-image tests.
 //
-// Rosson's bug: connected to a REMOTE host, the icon "Upload" button
+// The bug: connected to a REMOTE host, the icon "Upload" button
 // opened the LOCAL macOS Finder. The fix routes remote hosts through the
 // RemoteFolderPicker in FILE mode + fs/read-binary. These tests exercise
 // the shared `pickIconImage` chokepoint both surfaces call, plus the
@@ -147,7 +147,7 @@ describe('pickIconImage', () => {
     expect(useRemoteFolderPickerStore.getState().isOpen).toBe(true)
     expect(clickNativeInput).not.toHaveBeenCalled()
 
-    useRemoteFolderPickerStore.getState().select('/home/rosson/avatar.webp')
+    useRemoteFolderPickerStore.getState().select('/home/rosita/avatar.webp')
     await promise
 
     expect(clickNativeInput).not.toHaveBeenCalled()

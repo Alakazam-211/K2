@@ -1,6 +1,6 @@
 // Agent-row line-2 chips (project tags, the Home machine chip) are
 // chamfered rectangles in K2's square Style, like the presence chips and the
-// Thread (Rosson 2026-10-16); rounded Styles keep their look.
+// Thread; rounded Styles keep their look.
 
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'

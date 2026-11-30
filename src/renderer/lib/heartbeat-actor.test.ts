@@ -4,7 +4,7 @@ import { heartbeatActorPhrase, heartbeatHistoryActorLine } from './heartbeat-act
 describe('heartbeatActorPhrase (AH18, twin of k2_core actor_phrase)', () => {
   it('names every caller class', () => {
     expect(heartbeatActorPhrase('owner-token')).toBe('the owner')
-    expect(heartbeatActorPhrase('user:rosson')).toBe('user rosson')
+    expect(heartbeatActorPhrase('user:rosita')).toBe('user rosita')
     expect(heartbeatActorPhrase('agent:sales')).toBe('agent sales')
     expect(heartbeatActorPhrase('app:bob')).toBe('app user bob')
     expect(heartbeatActorPhrase('app-token:kiosk')).toBe('app token kiosk')
@@ -22,8 +22,8 @@ describe('heartbeatHistoryActorLine', () => {
       'disabled by app user bob',
     )
     expect(
-      heartbeatHistoryActorLine({ decision: 'changed', reason: 'instructions edited', actor: 'user:rosson' }),
-    ).toBe('instructions edited by user rosson')
+      heartbeatHistoryActorLine({ decision: 'changed', reason: 'instructions edited', actor: 'user:rosita' }),
+    ).toBe('instructions edited by user rosita')
   })
   it('fires with an actor read "fired by <who>"', () => {
     expect(heartbeatHistoryActorLine({ decision: 'fired', reason: 'ok', actor: 'agent:sales' })).toBe(

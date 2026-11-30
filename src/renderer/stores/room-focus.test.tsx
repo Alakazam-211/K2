@@ -204,7 +204,7 @@ describe('Cmd+1–9 is one window-level handler (MS18, Q5)', () => {
     const homes = useHomesStore.getState()
     const id = homes.createHome('Test Home')
     if (!id) throw new Error('createHome failed')
-    for (const address of ['cortana::local', 'noaccess::b.test', 'anna::dharma.k2.dev']) {
+    for (const address of ['corvina::local', 'noaccess::b.test', 'anna::dharma.k2.dev']) {
       useHomesStore.getState().addRow(id, { address, workspaceId: null, label: address })
     }
     usePageViewStore.getState().setPage('home')
@@ -215,7 +215,7 @@ describe('Cmd+1–9 is one window-level handler (MS18, Q5)', () => {
       fireEvent.keyDown(window, { key: '2', metaKey: true })
       fireEvent.keyDown(window, { key: '9', metaKey: true })
     })
-    expect(opened.rows).toEqual(['anna::dharma.k2.dev', 'cortana::local'])
+    expect(opened.rows).toEqual(['anna::dharma.k2.dev', 'corvina::local'])
   })
 
   it('on Agents, Cmd+N switches workspace as before and opens no Home row', () => {
@@ -249,7 +249,7 @@ describe('Cmd+Option+1–9: Home switcher on Home, Agents switch elsewhere (0.43
     for (const h of [...st.homes].slice(1)) useHomesStore.getState().deleteHome(h.id)
     const first = useHomesStore.getState().homes[0]
     for (const r of [...first.rows]) useHomesStore.getState().removeRow(first.id, r.address)
-    useHomesStore.getState().addRow(first.id, { address: 'cortana::local', workspaceId: null, label: 'cortana' })
+    useHomesStore.getState().addRow(first.id, { address: 'corvina::local', workspaceId: null, label: 'corvina' })
     const second = useHomesStore.getState().createHome('Second')
     const third = useHomesStore.getState().createHome('Third')
     if (!second || !third) throw new Error('createHome failed')
@@ -301,7 +301,7 @@ describe('Cmd+Option+1–9: Home switcher on Home, Agents switch elsewhere (0.43
     usePageViewStore.getState().setPage('home')
     render(<Index />)
     fireEvent.keyDown(window, { code: 'Digit1', key: '1', metaKey: true })
-    expect(opened.rows).toEqual(['cortana::local'])
+    expect(opened.rows).toEqual(['corvina::local'])
     fireEvent.keyDown(window, { code: 'Digit2', key: '2', ctrlKey: true })
     fireEvent.keyDown(window, { code: 'Digit2', key: '@', metaKey: true, shiftKey: true })
     fireEvent.keyDown(window, { code: 'Digit2', key: '2', metaKey: true, altKey: true, shiftKey: true })

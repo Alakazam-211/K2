@@ -34,16 +34,16 @@ const TAB = String.fromCharCode(0x09)
 
 describe('sanitizeOwnerDisplayName', () => {
   it('keeps a normal name untouched', () => {
-    expect(sanitizeOwnerDisplayName('Rosson')).toBe('Rosson')
+    expect(sanitizeOwnerDisplayName('Rosita')).toBe('Rosita')
   })
 
   it('trims surrounding whitespace', () => {
-    expect(sanitizeOwnerDisplayName('  Rosson  ')).toBe('Rosson')
+    expect(sanitizeOwnerDisplayName('  Rosita  ')).toBe('Rosita')
   })
 
   it('strips a raw ESC (0x1b) — anti-splice, mirrors the daemon', () => {
     const out = sanitizeOwnerDisplayName(`ro${ESC}sson`)
-    expect(out).toBe('rosson')
+    expect(out).toBe('rosita')
     expect(out).not.toContain(ESC)
   })
 

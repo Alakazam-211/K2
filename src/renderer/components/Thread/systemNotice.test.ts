@@ -49,10 +49,10 @@ describe('parseSystemNotice', () => {
     expect(n).not.toBeNull()
     expect(n!.kind).toBe('delivery')
     expect(n!.code).toBe('delivery.not_taken.never_read_in')
-    expect(n!.text.startsWith('k2-design didn\'t take the message "Got tokens back."')).toBe(true)
+    expect(n!.text.startsWith('k2-dexter didn\'t take the message "Got tokens back."')).toBe(true)
     expect(n!.actions).toEqual([
-      { id: 'resend', label: 'Send again', call: { kind: 'post', route: 'thread/resend', body: { thread: 'k2-design', doc: 'n-never' } }, done: null },
-      { id: 'open_terminal', label: 'Open its terminal', call: { kind: 'open_terminal', workspace: 'k2-design' }, done: null },
+      { id: 'resend', label: 'Send again', call: { kind: 'post', route: 'thread/resend', body: { thread: 'k2-dexter', doc: 'n-never' } }, done: null },
+      { id: 'open_terminal', label: 'Open its terminal', call: { kind: 'open_terminal', workspace: 'k2-dexter' }, done: null },
     ])
   })
 
@@ -73,7 +73,7 @@ describe('parseSystemNotice', () => {
   it('is never a notice without the system stamp, whatever the words or fields say', () => {
     expect(parseSystemNotice(LOOKALIKE_AGENT_POST)).toBeNull()
     expect(parseSystemNotice(OLD_DAEMON_NOTICE)).toBeNull()
-    expect(parseSystemNotice(withDoc(DELIVERY_NOTICES.neverReadIn, { author: { kind: 'agent', login: 'k2-design' } }))).toBeNull()
+    expect(parseSystemNotice(withDoc(DELIVERY_NOTICES.neverReadIn, { author: { kind: 'agent', login: 'k2-dexter' } }))).toBeNull()
     expect(parseSystemNotice(withDoc(DELIVERY_NOTICES.neverReadIn, { author: { kind: 'System', login: 'k2' } }))).toBeNull()
     expect(parseSystemNotice(withDoc(DELIVERY_NOTICES.neverReadIn, { author: 'system' }))).toBeNull()
     expect(parseSystemNotice(withDoc(DELIVERY_NOTICES.neverReadIn, { author: null }))).toBeNull()

@@ -23,7 +23,7 @@ import { DEV_SHARE_WARNING, pinProblem, SitePinForm } from './SitePinForm'
 const scope = { id: 'local', hostKey: 'local', isPrimary: true } as unknown as ServerScope
 
 function site(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return { label: 'docs', mode: 'private', dev: false, pinSet: false, reason: null, enforced: true, url: 'https://docs.rosson.k2.dev', warnings: [], ...over }
+  return { label: 'docs', mode: 'private', dev: false, pinSet: false, reason: null, enforced: true, url: 'https://docs.rosita.k2.dev', warnings: [], ...over }
 }
 
 beforeEach(() => {
@@ -139,29 +139,29 @@ describe('SiteVisibilityControls', () => {
 
 describe('the no-step swap (PV-5)', () => {
   it('asks only about nested K2 sites', async () => {
-    expect(isNestedSiteUrl('https://docs.rosson.k2.dev/a')).toBe(true)
-    expect(isNestedSiteUrl('https://rosson.k2.dev/')).toBe(false)
+    expect(isNestedSiteUrl('https://docs.rosita.k2.dev/a')).toBe(true)
+    expect(isNestedSiteUrl('https://rosita.k2.dev/')).toBe(false)
     expect(isNestedSiteUrl('https://example.com/')).toBe(false)
     expect(await siteUrlForTab(scope, 'https://example.com/')).toBe('https://example.com/')
     expect(post).not.toHaveBeenCalled()
   })
 
   it('loads the one-time link the daemon mints', async () => {
-    post.mockResolvedValue({ swap: true, url: 'https://docs.rosson.k2.dev/_k2/site/open?code=abc' })
-    expect(await siteUrlForTab(scope, 'https://docs.rosson.k2.dev/guide')).toBe('https://docs.rosson.k2.dev/_k2/site/open?code=abc')
-    expect(post).toHaveBeenCalledWith(scope, 'publish/open', { url: 'https://docs.rosson.k2.dev/guide' })
+    post.mockResolvedValue({ swap: true, url: 'https://docs.rosita.k2.dev/_k2/site/open?code=abc' })
+    expect(await siteUrlForTab(scope, 'https://docs.rosita.k2.dev/guide')).toBe('https://docs.rosita.k2.dev/_k2/site/open?code=abc')
+    expect(post).toHaveBeenCalledWith(scope, 'publish/open', { url: 'https://docs.rosita.k2.dev/guide' })
   })
 
   it('keeps the plain address for a public site, or when the daemon refuses', async () => {
     post.mockResolvedValueOnce({ swap: false })
-    expect(await siteUrlForTab(scope, 'https://docs.rosson.k2.dev/')).toBe('https://docs.rosson.k2.dev/')
+    expect(await siteUrlForTab(scope, 'https://docs.rosita.k2.dev/')).toBe('https://docs.rosita.k2.dev/')
     post.mockRejectedValueOnce(new Error('role_required'))
-    expect(await siteUrlForTab(scope, 'https://docs.rosson.k2.dev/')).toBe('https://docs.rosson.k2.dev/')
+    expect(await siteUrlForTab(scope, 'https://docs.rosita.k2.dev/')).toBe('https://docs.rosita.k2.dev/')
   })
 
   it('Open: the desktop hands the plain address to the Browser tab, which swaps it', async () => {
-    await openSite(scope, 'https://docs.rosson.k2.dev/')
-    expect(openOff).toHaveBeenCalledWith('https://docs.rosson.k2.dev/')
+    await openSite(scope, 'https://docs.rosita.k2.dev/')
+    expect(openOff).toHaveBeenCalledWith('https://docs.rosita.k2.dev/')
     expect(post).not.toHaveBeenCalled()
   })
 
@@ -169,10 +169,10 @@ describe('the no-step swap (PV-5)', () => {
     features.browserPane = false
     const tab = { opener: {}, location: { href: '' } }
     const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
-    post.mockResolvedValue({ swap: true, url: 'https://docs.rosson.k2.dev/_k2/site/open?code=abc' })
-    await openSite(scope, 'https://docs.rosson.k2.dev/')
+    post.mockResolvedValue({ swap: true, url: 'https://docs.rosita.k2.dev/_k2/site/open?code=abc' })
+    await openSite(scope, 'https://docs.rosita.k2.dev/')
     expect(open).toHaveBeenCalledWith('about:blank', '_blank')
-    expect(tab.location.href).toBe('https://docs.rosson.k2.dev/_k2/site/open?code=abc')
+    expect(tab.location.href).toBe('https://docs.rosita.k2.dev/_k2/site/open?code=abc')
     expect(tab.opener).toBeNull()
     open.mockRestore()
   })

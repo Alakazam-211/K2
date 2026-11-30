@@ -22,11 +22,11 @@ describe('resolveCopyableTerminalId', () => {
     const id = resolveCopyableTerminalId(
       [{
         type: 'terminal',
-        data: { terminalId: 'local-uuid', attachAgentName: 'cortana' },
+        data: { terminalId: 'local-uuid', attachAgentName: 'corvina' },
       }],
       {},
     )
-    expect(id).toBe('cortana')
+    expect(id).toBe('corvina')
   })
 
   it('falls back to renderer terminalId (no command required — GA restore path)', () => {

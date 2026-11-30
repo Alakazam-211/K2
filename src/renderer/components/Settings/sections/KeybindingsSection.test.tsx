@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Settings → Key Bindings lists the page chords (0.46.0, Rosson 2026-10-16:
-// "Make sure to add this to the bindings list"): Navigation, rebindable,
+// Settings → Key Bindings lists the page chords (0.46.0):
+// Navigation, rebindable,
 // ⌃⌘1–6 on macOS and Ctrl+Alt+1–6 elsewhere (5 Wiki, 6 Settings: 0.46.4).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'

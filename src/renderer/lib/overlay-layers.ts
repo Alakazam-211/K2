@@ -26,7 +26,7 @@ export const REMOVE_WORKSPACE_Z = 1000
  *  opened after the folder picker (HOST_PICKER_Z) from Settings → Workspaces,
  *  Home (⌘O) and the sidebar, so above Settings (200) and Home (150). At 50
  *  they opened hidden under Settings/Home and a new folder seemed to do
- *  nothing (Rosson 2026-11-04). */
+ *  nothing. */
 export const ADD_WORKSPACE_Z = 1000
 
 /** The floating call tile (Voice/CallTile): over the room and over Zen

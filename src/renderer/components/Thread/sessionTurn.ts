@@ -1,5 +1,5 @@
-// The Thread's activity drawer for a chat that lands in one agent session
-// (Rosson 2026-10-18): a ticket's reply goes to the ticket's agent session,
+// The Thread's activity drawer for a chat that lands in one agent session:
+// a ticket's reply goes to the ticket's agent session,
 // the project chat to the PoC's. Those posts are not Thread injects, so the
 // daemon opens no Thread turn for them (`thread_activity.rs`: a turn starts
 // on a human Thread inject only). What the daemon does say about that

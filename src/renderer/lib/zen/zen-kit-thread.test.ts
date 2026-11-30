@@ -22,7 +22,7 @@ const MARKED = readFileSync(resolve(LIB, 'marked@18.0.14/marked.umd.js'), 'utf8'
 const PURIFY = readFileSync(resolve(LIB, 'dompurify@3.4.17/purify.min.js'), 'utf8')
 
 const ALL = ['agents.subscribe', 'thread.subscribe', 'thread.post', 'thread.answer']
-const AGENT = 'ada::rosson.k2.dev'
+const AGENT = 'ada::rosita.k2.dev'
 
 type View = { address: string; phase: string; items: unknown[]; turn: { state: string; since: number } | null; note?: string }
 
@@ -137,7 +137,7 @@ function msg(seq: number, body: string, mine = false, extra: Record<string, unkn
   return {
     seq,
     id: `m${seq}`,
-    doc: { id: `m${seq}`, kind: 'text', from: mine ? 'rosson' : 'ada', to: null, created_at: 1_790_000_000, body, via: mine ? 'compose' : null, choice: null, ...extra },
+    doc: { id: `m${seq}`, kind: 'text', from: mine ? 'rosita' : 'ada', to: null, created_at: 1_790_000_000, body, via: mine ? 'compose' : null, choice: null, ...extra },
   }
 }
 
@@ -426,13 +426,13 @@ describe('k2-thread@1: stick-to-bottom and the new-messages pill', () => {
     const f = fakeK2()
     const { win, root, $ } = boot(f)
     const p = win.K2Thread.mount(root, { address: AGENT })
-    p.open('bob::rosson.k2.dev', 'Bob')
+    p.open('bob::rosita.k2.dev', 'Bob')
     expect(f.threadSubs[0].live).toBe(false)
-    expect(f.threadSubs[1].address).toBe('bob::rosson.k2.dev')
+    expect(f.threadSubs[1].address).toBe('bob::rosita.k2.dev')
     // A late view for the old Thread is ignored.
     f.threadSubs[0].cb(view([msg(1, 'stale')]))
     expect($('.k2t-body').textContent).not.toContain('stale')
-    expect(p.state()).toMatchObject({ address: 'bob::rosson.k2.dev', stuck: true, unseen: 0 })
+    expect(p.state()).toMatchObject({ address: 'bob::rosita.k2.dev', stuck: true, unseen: 0 })
   })
 })
 

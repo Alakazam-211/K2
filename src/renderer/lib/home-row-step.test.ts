@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// ⌥⌘↑ / ⌥⌘↓ on Home (Rosson 2026-11-16): the Home nav's row above / below
+// ⌥⌘↑ / ⌥⌘↓ on Home: the Home nav's row above / below
 // the selected one, in the order the nav shows them (pins first, most
 // recent first when on); the ends stop; with nothing selected ↓ takes the
 // first row and ↑ the last; a code editor or a dialog keeps the keys; off

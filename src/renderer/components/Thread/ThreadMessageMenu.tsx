@@ -1,4 +1,4 @@
-// prd-thread-message-menu-v1 (Rosson 2026-10-30) — a Thread message's menu.
+// prd-thread-message-menu-v1 — a Thread message's menu.
 //
 // Right-click (desktop), a long press (touch), or the ⋯ beside
 // "author · time" opens it:
@@ -63,7 +63,7 @@ export interface ThreadMessageDelete {
   id: string
 }
 
-/** The confirm (Rosson 2026-11-11: a sensitive message, said plainly). */
+/** The confirm (a sensitive message, said plainly). */
 export const DELETE_MESSAGE_CONFIRM = {
   title: 'Delete this message?',
   message: "It's removed from this Thread and from the agent's server. The agent is told you deleted it; it can't be undone.",

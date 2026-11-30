@@ -5,7 +5,7 @@
 // `ZenCustomWidgetPayload` (`zen-custom-types.ts`): the manifest's name,
 // description, reasons and requested caps, the bundle hash and state, where
 // it came from and the runaway pause. A widget in your own Garden runs with
-// every Garden-safe cap it asks for; there is no grant (Rosson 2026-10-08).
+// every Garden-safe cap it asks for; there is no grant.
 // Nothing past this file sees raw JSON. A field this client can't read
 // falls back to the closed, safe value: no caps, `broken`.
 

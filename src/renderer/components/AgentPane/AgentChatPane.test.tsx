@@ -2012,7 +2012,7 @@ describe('remote Thread load Fix 1 — the Thread starts beside the ensure', () 
   })
 })
 
-// Rosson 2026-11-09: a folder held by the trust gate left the agent
+// A folder held by the trust gate left the agent
 // unopenable, so nobody could reach the Thread card that unlocks it. The
 // decision now shows where the session would be, instead of a Retry.
 describe('folder trust: the decision shows where the session would be', () => {
@@ -2064,7 +2064,7 @@ describe('folder trust: the decision shows where the session would be', () => {
         return ENSURED
       }
       if (route === 'folder-trust/decide') {
-        current = status({ state: 'always', decided_by: 'rosson' })
+        current = status({ state: 'always', decided_by: 'rosita' })
         refuseEnsure = null
         return { ok: true, message: 'Always trusted.', status: current }
       }
@@ -2131,7 +2131,7 @@ describe('folder trust: the decision shows where the session would be', () => {
   it('a decision made elsewhere starts the session too', async () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await screen.findByTestId('folder-trust-hold-choices')
-    current = status({ state: 'trusted', decided_by: 'rosson' })
+    current = status({ state: 'trusted', decided_by: 'rosita' })
     refuseEnsure = null
     // The window comes back. The panel listens for that in an effect that can
     // run after the choices paint, and the test can't see the listener; a
@@ -2163,11 +2163,11 @@ describe('folder trust: the decision shows where the session would be', () => {
 
   it('denied says why, with the way to change it for the owner', async () => {
     refuseEnsure = refusal('folder_trust_denied')
-    current = status({ state: 'denied', decided_by: 'rosson', decided_at: Date.UTC(2026, 10, 9, 12) / 1000 })
+    current = status({ state: 'denied', decided_by: 'rosita', decided_at: Date.UTC(2026, 10, 9, 12) / 1000 })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await screen.findByTestId('folder-trust-hold')
     expect(screen.getByText("K2 won't start this chat in this folder")).toBeTruthy()
-    expect(screen.getByTestId('folder-trust-hold-line').textContent).toBe('Not trusted by rosson on 11-09: K2 starts no programs here.')
+    expect(screen.getByTestId('folder-trust-hold-line').textContent).toBe('Not trusted by rosita on 11-09: K2 starts no programs here.')
     expect(screen.queryByTestId('folder-trust-hold-choices')).toBeNull()
     expectNoFailureView()
     fireEvent.click(screen.getByRole('button', { name: 'Change this decision' }))
@@ -2177,7 +2177,7 @@ describe('folder trust: the decision shows where the session would be', () => {
 
   it('denied, for someone who may not change it: why, and no button', async () => {
     refuseEnsure = refusal('folder_trust_denied')
-    current = status({ state: 'denied', decided_by: 'rosson', can_decide: false })
+    current = status({ state: 'denied', decided_by: 'rosita', can_decide: false })
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await screen.findByTestId('folder-trust-hold')
     expect(screen.getByTestId('folder-trust-hold-line').textContent).toContain("Only this server's owner can change that.")

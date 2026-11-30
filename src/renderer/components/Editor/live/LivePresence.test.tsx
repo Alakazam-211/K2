@@ -82,7 +82,7 @@ function member(handle: string, name: string, o: Record<string, unknown> = {}): 
 const caret = (text: string) => ({ root: 'source', anchor: DOC.indexOf(text), head: DOC.indexOf(text) })
 const roster = (t: ScriptedTransport, members: Record<string, unknown>[]): void =>
   act(() => t.push({ type: 'roster_event', event: { kind: 'snapshot', version: 1, members, watching: 0 } }))
-const everyone = [member(SELF, 'Rosson', { self: true }), member('agent:atlas', 'Atlas', { kind: 'agent', cursor: caret('Clone it.') }), member('person:brook', 'Brook', { away: true })]
+const everyone = [member(SELF, 'Rosita', { self: true }), member('agent:atlas', 'Atlas', { kind: 'agent', cursor: caret('Clone it.') }), member('person:brook', 'Brook', { away: true })]
 
 async function open(t: ScriptedTransport, o: { onCoreOff?: () => void; width?: number } = {}) {
   const r = render(<LiveEditorFile scope={scope} filePath="/w/README.md" kind="markdown" roomReadOnly={null} onCoreOff={o.onCoreOff ?? (() => undefined)} width={o.width ?? 1440} createTransport={() => t} />)
@@ -196,7 +196,7 @@ describe('Say something', () => {
       fireEvent.keyDown(field, { key: 'Enter' })
       await waitFor(() => expect(post).toHaveBeenCalledWith(scope, 'docs/say', { path: '/w/README.md', text: 'Keep step 3 short, please', to: 'agent:atlas', at: '@h:setup' }))
       await waitFor(() => expect(screen.getByTestId('lv-say-last').textContent).toBe('You → Atlas: Keep step 3 short, please'))
-      act(() => t.push({ type: 'say', id: 'say-2', from: { id: 'agent:atlas', name: 'Atlas', kind: 'agent', colour: '#7c3aed' }, to: { id: SELF, name: 'Rosson', kind: 'person', colour: null }, text: 'Will do. One line, with the command.', at: null, time: null, reply_to: 'say-1', at_ms: 20 }))
+      act(() => t.push({ type: 'say', id: 'say-2', from: { id: 'agent:atlas', name: 'Atlas', kind: 'agent', colour: '#7c3aed' }, to: { id: SELF, name: 'Rosita', kind: 'person', colour: null }, text: 'Will do. One line, with the command.', at: null, time: null, reply_to: 'say-1', at_ms: 20 }))
       await waitFor(() => expect(screen.getByTestId('lv-say-last').textContent).toBe('Atlas → You: Will do. One line, with the command.'))
       expect(screen.getAllByTestId('lv-message').map((m) => m.textContent?.split(':')[0])).toEqual(['Atlas → You', 'You → Atlas'])
     } finally {
@@ -211,7 +211,7 @@ describe('Say something', () => {
     roster(t, [...everyone, member('person:sam', 'Sam', { cursor: caret('A table.') })])
     fireEvent.click(await screen.findByTestId('lv-follow'))
     await screen.findByTestId('lv-say-field')
-    act(() => t.push({ type: 'say', id: 'say-9', from: { id: 'agent:atlas', name: 'Atlas', kind: 'agent', colour: '#7c3aed' }, to: { id: SELF, name: 'Rosson', kind: 'person', colour: null }, text: 'On it.', at: null, time: null, reply_to: null, at_ms: 30 }))
+    act(() => t.push({ type: 'say', id: 'say-9', from: { id: 'agent:atlas', name: 'Atlas', kind: 'agent', colour: '#7c3aed' }, to: { id: SELF, name: 'Rosita', kind: 'person', colour: null }, text: 'On it.', at: null, time: null, reply_to: null, at_ms: 30 }))
     await waitFor(() => expect(screen.getByTestId('lv-say-last').textContent).toBe('Atlas → You: On it.'))
     const row = within(screen.getByTestId('ed-live-panel')).getByTestId('lv-person-person:sam')
     fireEvent.click(row.closest('button') ?? row.querySelector('button') ?? row)

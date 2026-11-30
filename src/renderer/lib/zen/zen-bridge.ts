@@ -99,7 +99,7 @@ export interface ZenHomeSummary {
   name: string
 }
 
-/** What a Garden starts as, or turns into (Rosson 2026-10-04): `texting`
+/** What a Garden starts as, or turns into: `texting`
  *  is Garden 1's page ("the default"), `blank` the empty page an agent
  *  builds; the Garden catalog adds more by short name (`diary`,
  *  prd-zen-user-widgets-v2 UWB23, R5), read from `GET /cli/zen/templates`.
@@ -111,7 +111,7 @@ export type ZenGardenTemplate = 'texting' | 'blank' | (string & {})
 export interface ZenGardenCreateOptions {
   ask?: boolean
   /** The person confirmed in New Garden that adding this Garden turns its
-   *  Beta core on (the Board, Rosson 2026-11-01): `garden/new` turns it on
+   *  Beta core on (the Board): `garden/new` turns it on
    *  in the same step. Only K2's own New Garden sends it. */
   turnOnCore?: string
 }

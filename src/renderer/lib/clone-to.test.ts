@@ -32,8 +32,8 @@ import { primaryOnly } from '@/test-utils/scope'
 const DEST: ConnectHost = {
   id: 'host-1',
   label: 'Hetzner box',
-  hostname: 'rosson.k2.dev',
-  username: 'rosson',
+  hostname: 'rosita.k2.dev',
+  username: 'rosita',
   port: 443,
   secure: true,
   token: 'tok',
@@ -47,8 +47,8 @@ const BUNDLE: CloneBundleResult = {
 }
 
 const UNPACK: CloneUnpackResult = {
-  project: { id: 'remote-proj', name: 'myworkspace', path: '/home/rosson/work/myworkspace' },
-  dest_path: '/home/rosson/work/myworkspace',
+  project: { id: 'remote-proj', name: 'myworkspace', path: '/home/rosita/work/myworkspace' },
+  dest_path: '/home/rosita/work/myworkspace',
 }
 
 /** Build a dep bag whose calls are recorded into `order` (a flat call log)
@@ -60,12 +60,12 @@ function makeDeps(
   const daemonCliPost = vi.fn(async (route: string, _body?: unknown) => {
     order.push(`post:${route}`)
     if (route === 'clone/bundle') return BUNDLE as unknown
-    if (route === 'fs/upload-binary') return { path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz' } as unknown
+    if (route === 'fs/upload-binary') return { path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz' } as unknown
     if (route === 'fs/upload-chunk') {
       // Mirror the daemon: only the final chunk returns the assembled path.
       const b = (_body ?? {}) as { is_last?: boolean }
       return (b.is_last
-        ? { path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz', done: true }
+        ? { path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz', done: true }
         : { done: false }) as unknown
     }
     if (route === 'clone/unpack') return UNPACK as unknown
@@ -73,7 +73,7 @@ function makeDeps(
   }) as CloneDeps['daemonCliPost'] & ReturnType<typeof vi.fn>
   const daemonCliGet = vi.fn(async (route: string) => {
     order.push(`get:${route}`)
-    if (route === 'fs/info') return { home: '/home/rosson', separator: '/', os: 'linux' } as unknown
+    if (route === 'fs/info') return { home: '/home/rosita', separator: '/', os: 'linux' } as unknown
     return {} as unknown
   }) as CloneDeps['daemonCliGet'] & ReturnType<typeof vi.fn>
   const readLocalFileBase64 = vi.fn(async (_path: string) => {
@@ -98,7 +98,7 @@ function makeDeps(
   })
   const pickRemoteFolder = vi.fn(async () => {
     order.push('pickRemoteFolder')
-    return '/home/rosson/work'
+    return '/home/rosita/work'
   })
   const destVaultRecipient = vi.fn(async (_host: ConnectHost) => {
     order.push('dest-vault-recipient')
@@ -165,7 +165,7 @@ describe('cloneWorkspaceTo — happy path', () => {
     const onDone = vi.fn()
     const onError = vi.fn()
 
-    const result = await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {
+    const result = await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {
       onStage,
       onBundled,
       onDone,
@@ -188,7 +188,7 @@ describe('cloneWorkspaceTo — happy path', () => {
     // Right args at each step. carry_secrets + all-history both default to
     // include (live_only defaults false).
     expect(spies.daemonCliPost).toHaveBeenNthCalledWith(1, 'clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
@@ -198,14 +198,14 @@ describe('cloneWorkspaceTo — happy path', () => {
     // Upload targets the host temp dir derived from fs/info home, carries the
     // bundle basename + the base64 read locally.
     expect(spies.daemonCliPost).toHaveBeenCalledWith('fs/upload-binary', {
-      dir: '/home/rosson/.k2/clone-tmp',
+      dir: '/home/rosita/.k2/clone-tmp',
       filename: 'myworkspace.tar.gz',
       base64: 'BASE64BYTES',
     })
     // Unpack uses the UPLOADED remote path + the chosen parent.
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/unpack', {
-      bundle_path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz',
-      dest_parent: '/home/rosson/work',
+      bundle_path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz',
+      dest_parent: '/home/rosita/work',
     })
 
     // Hooks.
@@ -223,7 +223,7 @@ describe('cloneWorkspaceTo — happy path', () => {
   })
 
   it('sizes the bundle while local is active, then reads bytes lazily after the switch', async () => {
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps)
     const bundleIdx = order.indexOf('post:clone/bundle')
     const sizeIdx = order.indexOf('size-probe')
     const switchIdx = order.indexOf('pickHost')
@@ -246,9 +246,9 @@ describe('cloneWorkspaceTo — happy path', () => {
         throw new Error('fs/info not supported')
       }) as unknown) as CloneDeps['daemonCliGet'],
     }))
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('fs/upload-binary', {
-      dir: '/home/rosson/work',
+      dir: '/home/rosita/work',
       filename: 'myworkspace.tar.gz',
       base64: 'BASE64BYTES',
     })
@@ -259,9 +259,9 @@ describe('cloneWorkspaceTo — carry_secrets toggle', () => {
   it('passes carry_secrets: true to clone/bundle by default (include)', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
@@ -270,9 +270,9 @@ describe('cloneWorkspaceTo — carry_secrets toggle', () => {
   it('passes carry_secrets: true when explicitly opted in', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {}, true)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {}, true)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
@@ -281,9 +281,9 @@ describe('cloneWorkspaceTo — carry_secrets toggle', () => {
   it('passes carry_secrets: false to clone/bundle when the toggle is unchecked', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {}, false)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {}, false)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: false,
       live_only: false,
     })
@@ -294,9 +294,9 @@ describe('cloneWorkspaceTo — include-all-history toggle (GitHub #21)', () => {
   it('passes live_only: false (carry ALL history) by default', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
@@ -305,9 +305,9 @@ describe('cloneWorkspaceTo — include-all-history toggle (GitHub #21)', () => {
   it('passes live_only: false when all-history is explicitly opted in', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {}, true, true)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {}, true, true)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
@@ -316,9 +316,9 @@ describe('cloneWorkspaceTo — include-all-history toggle (GitHub #21)', () => {
   it('passes live_only: true when the all-history toggle is unchecked', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {}, true, false)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {}, true, false)
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: true,
     })
@@ -338,7 +338,7 @@ describe('cloneWorkspaceTo — cancellation & errors', () => {
     const onDone = vi.fn()
 
     await expect(
-      cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onError, onDone }),
+      cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onError, onDone }),
     ).rejects.toBeInstanceOf(CloneCancelledError)
 
     expect(spies.daemonCliPost).not.toHaveBeenCalledWith('fs/upload-binary', expect.anything())
@@ -358,7 +358,7 @@ describe('cloneWorkspaceTo — cancellation & errors', () => {
     const onError = vi.fn()
 
     await expect(
-      cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onError }),
+      cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onError }),
     ).rejects.toBeInstanceOf(CloneCancelledError)
 
     // Bundle + size-probe happened; byte read / picker / upload / unpack did
@@ -387,7 +387,7 @@ describe('cloneWorkspaceTo — cancellation & errors', () => {
     const onStage = vi.fn()
 
     await expect(
-      cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onError, onDone, onStage }),
+      cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onError, onDone, onStage }),
     ).rejects.toThrow('disk full on host')
 
     // unpack never fired.
@@ -408,7 +408,7 @@ describe('cloneWorkspaceTo — cancellation & errors', () => {
     const onError = vi.fn()
 
     await expect(
-      cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onError }),
+      cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onError }),
     ).rejects.toThrow('no such project')
 
     expect(spies.pickHost).not.toHaveBeenCalled()
@@ -433,7 +433,7 @@ describe('cloneWorkspaceTo — large bundle (chunked streaming, GH #3)', () => {
     })
     const onUploadProgress = vi.fn()
 
-    const result = await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {
+    const result = await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {
       onUploadProgress,
     })
     expect(result).toEqual(UNPACK)
@@ -472,13 +472,13 @@ describe('cloneWorkspaceTo — large bundle (chunked streaming, GH #3)', () => {
     expect(last.is_last).toBe(true)
     expect(last.offset).toBe(LARGE - 1)
     expect(bodies.slice(0, -1).every((b) => b.is_last === false)).toBe(true)
-    expect(bodies.every((b) => b.dir === '/home/rosson/.k2/clone-tmp')).toBe(true)
+    expect(bodies.every((b) => b.dir === '/home/rosita/.k2/clone-tmp')).toBe(true)
     expect(bodies.every((b) => b.filename === 'myworkspace.tar.gz')).toBe(true)
 
     // The finalized chunk path flows into unpack.
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/unpack', {
-      bundle_path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz',
-      dest_parent: '/home/rosson/work',
+      bundle_path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz',
+      dest_parent: '/home/rosita/work',
     })
 
     // Progress was reported and ends at 1.0 (last chunk completes the transfer).
@@ -503,7 +503,7 @@ describe('cloneWorkspaceTo — large bundle (chunked streaming, GH #3)', () => {
     const onError = vi.fn()
 
     await expect(
-      cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onError }),
+      cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onError }),
     ).rejects.toThrow('relay dropped the chunk')
     expect(order).not.toContain('post:clone/unpack')
     expect(onError).toHaveBeenCalledWith('relay dropped the chunk')
@@ -533,7 +533,7 @@ describe('cloneWorkspaceTo — vault carry', () => {
     const daemonCliPost = vi.fn(async (route: string, _body?: unknown) => {
       order.push(`post:${route}`)
       if (route === 'clone/bundle') return bundle as unknown
-      if (route === 'fs/upload-binary') return { path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz' } as unknown
+      if (route === 'fs/upload-binary') return { path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz' } as unknown
       if (route === 'clone/unpack') {
         return (unpack ?? { ...UNPACK, vault_imported: ['STRIPE_KEY'], vault_skipped: [] }) as unknown
       }
@@ -552,7 +552,7 @@ describe('cloneWorkspaceTo — vault carry', () => {
 
     await cloneWorkspaceTo(
       primaryScope(),
-      '/Users/rosson/myworkspace',
+      '/Users/rosita/myworkspace',
       DEST,
       deps,
       { onVaultCarry, onDone },
@@ -567,14 +567,14 @@ describe('cloneWorkspaceTo — vault carry', () => {
     expect(order[1]).toBe('post:clone/bundle')
     expect(spies.destVaultRecipient).toHaveBeenCalledWith(DEST)
     expect(spies.daemonCliPost).toHaveBeenNthCalledWith(1, 'clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
       vault_target: { recipient: 'age1destrecipient', vault_id: 'vault-dest-1', label: DEST.label },
     })
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/unpack', {
-      bundle_path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz',
-      dest_parent: '/home/rosson/work',
+      bundle_path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz',
+      dest_parent: '/home/rosita/work',
       vault_carry_b64: 'SEALED-CARRY',
     })
     expect(onVaultCarry).toHaveBeenCalledTimes(1)
@@ -587,18 +587,18 @@ describe('cloneWorkspaceTo — vault carry', () => {
     const { deps, spies } = vaultDeps(order)
     const onVaultCarry = vi.fn()
 
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onVaultCarry }, true, true, false)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onVaultCarry }, true, true, false)
 
     expect(spies.destVaultRecipient).not.toHaveBeenCalled()
     expect(spies.daemonCliPost).toHaveBeenNthCalledWith(1, 'clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
     // Even if a source answered with a carry, nothing rides to unpack.
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/unpack', {
-      bundle_path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz',
-      dest_parent: '/home/rosson/work',
+      bundle_path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz',
+      dest_parent: '/home/rosita/work',
     })
     expect(onVaultCarry).not.toHaveBeenCalled()
   })
@@ -614,17 +614,17 @@ describe('cloneWorkspaceTo — vault carry', () => {
     })
     const onVaultCarry = vi.fn()
 
-    const result = await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
+    const result = await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
 
     expect(result.dest_path).toBe(UNPACK.dest_path)
     expect(spies.daemonCliPost).toHaveBeenNthCalledWith(1, 'clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
     })
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/unpack', {
-      bundle_path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz',
-      dest_parent: '/home/rosson/work',
+      bundle_path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz',
+      dest_parent: '/home/rosita/work',
     })
     expect(onVaultCarry).toHaveBeenCalledTimes(1)
     const outcome = onVaultCarry.mock.calls[0][0]
@@ -643,7 +643,7 @@ describe('cloneWorkspaceTo — vault carry', () => {
     })
     const onVaultCarry = vi.fn()
 
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
 
     expect(spies.daemonCliPost.mock.calls[0][1]).not.toHaveProperty('vault_target')
     expect(onVaultCarry.mock.calls[0][0].note).toContain('this needs an Owner or Admin')
@@ -659,11 +659,11 @@ describe('cloneWorkspaceTo — vault carry', () => {
     })
     const onVaultCarry = vi.fn()
 
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
 
     expect(spies.daemonCliPost).toHaveBeenCalledWith('clone/unpack', {
-      bundle_path: '/home/rosson/.k2/clone-tmp/myworkspace.tar.gz',
-      dest_parent: '/home/rosson/work',
+      bundle_path: '/home/rosita/.k2/clone-tmp/myworkspace.tar.gz',
+      dest_parent: '/home/rosita/work',
     })
     expect(onVaultCarry).toHaveBeenCalledWith({
       imported: [],
@@ -687,7 +687,7 @@ describe('cloneWorkspaceTo — vault carry', () => {
     const onDone = vi.fn()
     const onError = vi.fn()
 
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onVaultCarry, onDone, onError }, true, true, true)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onVaultCarry, onDone, onError }, true, true, true)
 
     expect(onError).not.toHaveBeenCalled()
     expect(onDone).toHaveBeenCalledTimes(1)
@@ -706,7 +706,7 @@ describe('cloneWorkspaceTo — vault carry', () => {
     })
     const onVaultCarry = vi.fn()
 
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, { onVaultCarry }, true, true, true)
 
     expect(onVaultCarry).toHaveBeenCalledWith({
       imported: ['STRIPE_KEY'],
@@ -720,14 +720,14 @@ describe('cloneWorkspaceTo — vault carry', () => {
     const order: string[] = []
     const { deps, spies } = vaultDeps(order)
 
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/myworkspace', DEST, deps, {}, true, true, true, {
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps, {}, true, true, true, {
       cloneId: 'clone-7',
       secrets: { GMAIL_TOKEN: 'skip', OPENAI_KEY: 'copy' },
       confirmToken: 'k2vc_x',
     })
 
     expect(spies.daemonCliPost).toHaveBeenNthCalledWith(1, 'clone/bundle', {
-      project_path: '/Users/rosson/myworkspace',
+      project_path: '/Users/rosita/myworkspace',
       carry_secrets: true,
       live_only: false,
       vault_target: { recipient: 'age1destrecipient', vault_id: 'vault-dest-1', label: DEST.label },
@@ -742,14 +742,14 @@ describe('cloneWorkspaceTo — 0.46.0 Thread extras and the dialog-made vault ta
   it('passes threads, clone_id and proposal_id through to clone/bundle (no secrets or tokens in extras)', async () => {
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/ws', DEST, deps, {}, false, true, false, {}, {
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/ws', DEST, deps, {}, false, true, false, {}, {
       threads: { sinceDays: 30 },
       clone_id: 'clone-1',
       proposal_id: 'cp_1',
     })
     const bundleCall = spies.daemonCliPost.mock.calls.find((c) => c[0] === 'clone/bundle')
     expect(bundleCall?.[1]).toEqual({
-      project_path: '/Users/rosson/ws',
+      project_path: '/Users/rosita/ws',
       carry_secrets: false,
       live_only: false,
       threads: { sinceDays: 30 },
@@ -762,7 +762,7 @@ describe('cloneWorkspaceTo — 0.46.0 Thread extras and the dialog-made vault ta
     const order: string[] = []
     const { deps, spies } = makeDeps(order)
     const target = { recipient: 'age1dialog', vault_id: 'vault-d', label: DEST.label }
-    await cloneWorkspaceTo(primaryScope(), '/Users/rosson/ws', DEST, deps, {}, true, true, true, {
+    await cloneWorkspaceTo(primaryScope(), '/Users/rosita/ws', DEST, deps, {}, true, true, true, {
       target,
       cloneId: 'clone-2',
       secrets: { STRIPE_KEY: 'copy' },
@@ -771,7 +771,7 @@ describe('cloneWorkspaceTo — 0.46.0 Thread extras and the dialog-made vault ta
     expect(spies.destVaultRecipient).not.toHaveBeenCalled()
     const bundleCall = spies.daemonCliPost.mock.calls.find((c) => c[0] === 'clone/bundle')
     expect(bundleCall?.[1]).toEqual({
-      project_path: '/Users/rosson/ws',
+      project_path: '/Users/rosita/ws',
       carry_secrets: true,
       live_only: false,
       threads: 'all',
@@ -794,7 +794,7 @@ describe('cloneWorkspaceTo — 0.46.0 Thread extras and the dialog-made vault ta
     })
     const onError = vi.fn()
     await expect(
-      cloneWorkspaceTo(primaryScope(), '/Users/rosson/ws', DEST, deps, { onError }, false, true, false, {}, { threads: 'none' }),
+      cloneWorkspaceTo(primaryScope(), '/Users/rosita/ws', DEST, deps, { onError }, false, true, false, {}, { threads: 'none' }),
     ).rejects.toThrow(hint)
     expect(onError).toHaveBeenCalledWith(hint)
     expect(spies.pickHost).not.toHaveBeenCalled()

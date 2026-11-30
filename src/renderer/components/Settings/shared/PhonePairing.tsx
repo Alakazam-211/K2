@@ -1,4 +1,4 @@
-// Phone pairing (phone-web-off, 2026-10-24; places per Rosson the same day):
+// Phone pairing (phone-web-off, 2026-10-24):
 //
 //   - Settings → K2 Companion (`mode="all"`): the owner's view, as two
 //     Settings cards. "Pair a phone" says which login the code pairs as
@@ -27,9 +27,9 @@
 // counts down to the daemon's `expiresAt`. Device names come from phones
 // and are rendered as text only.
 //
-// 0.46.6 pair success (Rosson): when the phone redeems the code the daemon
+// 0.46.6 pair success: when the phone redeems the code the daemon
 // sends `pair_code_changed` to the minter's sockets; the panel swaps the QR
-// for a success state ("Paired iPhone as rosson", Done) and the phones list
+// for a success state ("Paired iPhone as rosita", Done) and the phones list
 // adds the phone at once, highlighted. If the code runs out unused (the
 // frame, or the countdown) the panel says so and offers a new code. While
 // a code shows, `GET …/pair-code/status` is polled as the fallback for a

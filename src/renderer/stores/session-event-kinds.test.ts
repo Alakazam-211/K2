@@ -88,7 +88,7 @@ function host(over: Partial<ConnectHost>): ConnectHost {
   return {
     id: 'a',
     label: 'A',
-    hostname: 'rosson.k2.dev',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
     token: 'tok-a',
@@ -244,7 +244,7 @@ describe('voice_rooms_changed (voice rooms S5)', () => {
     const onB: Array<number | null> = []
     cleanups.push(onVoiceRoomsChanged(a, (r) => onA.push(r)))
     cleanups.push(onVoiceRoomsChanged(b, (r) => onB.push(r)))
-    const app = await newSocket(() => subscribeToActiveState(a), 'wss://rosson.k2.dev/cli/sessions/events?path=&')
+    const app = await newSocket(() => subscribeToActiveState(a), 'wss://rosita.k2.dev/cli/sessions/events?path=&')
     push(app, { kind: 'voice_rooms_changed', rev: 4 })
     expect(onA).toEqual([4])
     expect(onB).toEqual([])
@@ -264,7 +264,7 @@ describe('mail_changed (Q7)', () => {
     const onB: string[] = []
     cleanups.push(onMailChanged(a, (r) => onA.push(r)))
     cleanups.push(onMailChanged(b, (r) => onB.push(r)))
-    const app = await newSocket(() => subscribeToActiveState(a), 'wss://rosson.k2.dev/cli/sessions/events?path=&')
+    const app = await newSocket(() => subscribeToActiveState(a), 'wss://rosita.k2.dev/cli/sessions/events?path=&')
     push(app, { kind: 'mail_changed', reason: 'send-approval-requested' })
     push(app, { kind: 'mail_changed', reason: 'send-decided' })
     expect(onA).toEqual(['send-approval-requested', 'send-decided'])

@@ -9,7 +9,7 @@
 //
 // Sew 0.9.0: "Require recording when two or more people are in a room"
 // shows while the daemon says K2's desktop answers recording notices
-// (`recording.consentSheet`, on since 0.46.11; Rosson's answer 6). The line
+// (`recording.consentSheet`, on since 0.46.11). The line
 // "Agents on this server may read the transcript" shows while an agent holds
 // "Read call transcripts" (`recording.agentReaders`).
 //

@@ -79,9 +79,9 @@ const BOX = {
       appId: 'shop',
       state: 'running',
       parked: false,
-      maintainer: { agent: 'Sales', handle: 'sales', address: 'sales::rosson.k2.dev', kind: 'agent', workspaceId: 'ws-sales' },
+      maintainer: { agent: 'Sales', handle: 'sales', address: 'sales::rosita.k2.dev', kind: 'agent', workspaceId: 'ws-sales' },
       memory: { limitBytes: 512 * 1024 * 1024 },
-      hostnames: ['shop.rosson.k2.dev'],
+      hostnames: ['shop.rosita.k2.dev'],
       switches: { buildAndRun: true, manageEndToEnd: false, cores: ['db', 'thread'] },
       database: { name: 'ws_sales', major: 16, source: 'default', sharedWith: [], requires: '>=16', available: [17] },
     },
@@ -180,8 +180,8 @@ describe('the Apps rows', () => {
     // Two lines: state and keeper (by name, never the raw agent address), then address and memory.
     expect(within(row).getByTestId('apps-row-shop-state').textContent).toBe('Running')
     expect(within(row).getByTestId('apps-row-shop-agent').textContent).toContain('kept up by Sales')
-    expect(row.textContent).not.toContain('sales::rosson.k2.dev')
-    expect(within(row).getByTestId('apps-row-shop-meta').textContent).toBe('shop.rosson.k2.dev · up to 512 MB')
+    expect(row.textContent).not.toContain('sales::rosita.k2.dev')
+    expect(within(row).getByTestId('apps-row-shop-meta').textContent).toBe('shop.rosita.k2.dev · up to 512 MB')
     // The rest (database, what the agent may do) is on the App's own page.
     expect(within(row).queryByTestId('apps-row-shop-postgres')).toBeNull()
     expect(within(row).queryByTestId('apps-row-shop-access')).toBeNull()
@@ -199,7 +199,7 @@ describe('the Apps rows', () => {
     render(<AppAboutCard appId="shop" />)
     const about = await screen.findByTestId('apps-about')
     expect(about.textContent).toContain('Sales')
-    expect(about.textContent).not.toContain('sales::rosson.k2.dev')
+    expect(about.textContent).not.toContain('sales::rosita.k2.dev')
     expect(screen.getByTestId('apps-about-access').textContent).toContain('Builds and runs its Apps · uses Database, Thread')
     expect(screen.getByTestId('apps-about-postgres').textContent).toBe('Postgres 16 · 17 available')
     expect(about.textContent).toContain('Up to 512 MB')

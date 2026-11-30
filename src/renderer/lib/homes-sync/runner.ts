@@ -1,7 +1,7 @@
 // homes-sync-v1 (0.46.1) — the desktop's Homes sync runner.
 //
-// The desktop syncs its Homes with its OWN daemon by default (Rosson,
-// ticket 4f537560): `scopeForHost('local')`, owner token. Local-first: the
+// The desktop syncs its Homes with its OWN daemon by default:
+// `scopeForHost('local')`, owner token. Local-first: the
 // Homes store (`stores/homes.ts`, localStorage `k2.homes.v1`) stays the
 // working copy and renders whatever happens here; an offline or old daemon
 // only pauses sync ("Sync paused · 3 changes waiting"), never the Home

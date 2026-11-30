@@ -1,4 +1,4 @@
-// Thread file links (Rosson 2026-10-18): find path-shaped text in a Thread
+// Thread file links: find path-shaped text in a Thread
 // message. This is TOKENIZING only: what it finds is a candidate, and the
 // daemon (`POST /cli/fs/resolve-links`, `k2_core::file_links`) decides
 // whether each one is a file or folder inside the message's workspace. A

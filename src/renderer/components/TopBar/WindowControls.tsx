@@ -6,7 +6,7 @@ import { useTip } from '@/lib/tip'
 
 /**
  * Custom window controls for frameless Win/Linux chrome.
- * Full top-bar height (hover fill); width 24px (Rosson). Small pad after close.
+ * Full top-bar height (hover fill); width 24px. Small pad after close.
  * Hover via normal Tailwind classes (globals @custom-variant hover fixes WebView2).
  */
 export default function WindowControls(): React.JSX.Element | null {
@@ -59,7 +59,7 @@ export default function WindowControls(): React.JSX.Element | null {
     flexShrink: 0,
     height: TOPBAR_HEIGHT_CSS,
     alignItems: 'stretch',
-    // Small gap past close (was 8; Rosson: ~40% less → 5).
+    // Small gap past close (was 8; ~40% less → 5).
     paddingRight: 0,
     // @ts-expect-error -- Electron/WebView app-region
     WebkitAppRegion: 'no-drag',

@@ -364,7 +364,7 @@ export function RemoteDesktopSection({ scope = primaryScope() }: { scope?: Serve
     if (next) {
       const yes = await confirm({ title: 'Turn on Remote Desktop?', message: virtual ? VIRTUAL_ENABLE_CARD : DESKTOP_ENABLE_CARD, confirmLabel: 'Turn on' })
       if (!yes) return
-      // One action (Rosson 2026-11-15): on a Mac the daemon starts K2
+      // One action: on a Mac the daemon starts K2
       // Screen, which asks macOS for its permission at once.
       await act(
         () => enableDesktop(scope, virtual ? 'virtual' : undefined),

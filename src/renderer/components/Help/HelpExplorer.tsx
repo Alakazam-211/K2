@@ -1,4 +1,4 @@
-// Help: the CLI tool explorer (Rosson 2026-10-16). Left rail = the CLI
+// Help: the CLI tool explorer. Left rail = the CLI
 // tools K2 ships (`k2` with its noun families, `k2-node`) and the pages
 // (`k2 study`, the daemon glossary). Right = the selected tool's nouns,
 // their commands and examples, or a page. Top middle = one search over

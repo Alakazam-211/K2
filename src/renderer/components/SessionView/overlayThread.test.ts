@@ -291,7 +291,7 @@ describe('compose thread/post ingest', () => {
         ok: true,
         id: 'new-1',
         seq: 3,
-        from: 'rosson',
+        from: 'rosita',
         body: 'hello thread',
         kind: 'text',
         via: 'compose',
@@ -397,7 +397,7 @@ describe('Thread sync: merge by id (every source, no duplicates)', () => {
   it('a frame from another sender lands even when its seq is below one this list already has', () => {
     // This window's own send (seq 3) came back before the agent's reply
     // (seq 2) reached the socket: the reply is new, not a replay.
-    const start = [row(1, 'a'), row(3, 'own', 'my send', 'rosson')]
+    const start = [row(1, 'a'), row(3, 'own', 'my send', 'rosita')]
     const after = applyOverlayFrame(
       start,
       { collection: 'thread', seq: 2, id: 'reply', doc: { id: 'reply', kind: 'text', from: 'sales', body: 'reply' } },
@@ -468,12 +468,12 @@ describe('a deleted message read back', () => {
   })
 })
 
-// Own send time (Rosson 2026-10-16: "You -" until the echo): the
+// Own send time ("You -" until the echo): the
 // `thread/post` answer has no `created_at`, so the row carries the send time
 // and the server's stamp replaces it whichever copy lands first.
 describe('own send carries a time', () => {
-  const postResp = { ok: true, id: 'own-1', seq: 5, from: 'Rosson', body: 'hi', via: 'compose', conversation_id: 'c' }
-  const echoDoc = (at: number) => ({ id: 'own-1', kind: 'text', from: 'Rosson', body: 'hi', via: 'compose', created_at: at })
+  const postResp = { ok: true, id: 'own-1', seq: 5, from: 'Rosita', body: 'hi', via: 'compose', conversation_id: 'c' }
+  const echoDoc = (at: number) => ({ id: 'own-1', kind: 'text', from: 'Rosita', body: 'hi', via: 'compose', created_at: at })
 
   it('overlayItemFromThreadPost stamps the local send time and marks it local', () => {
     const item = overlayItemFromThreadPost(postResp, 'hi', 1_000)

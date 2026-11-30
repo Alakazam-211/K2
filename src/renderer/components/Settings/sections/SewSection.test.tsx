@@ -417,7 +417,7 @@ describe('recovery key (person-only)', () => {
     })
     await renderReady('Running')
     tab('Backups and keys')
-    // Rosson 2026-10-30: one line says where it is; nothing asks to save it.
+    // One line says where it is; nothing asks to save it.
     expect(screen.getByTestId('sew-recovery-in-vault').textContent).toContain('in the K2 vault')
     expect(document.body.textContent).not.toContain('Save your recovery key')
     fireEvent.click(screen.getByRole('button', { name: 'Show recovery key' }))

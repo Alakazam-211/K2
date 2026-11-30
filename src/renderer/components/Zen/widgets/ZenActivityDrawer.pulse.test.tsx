@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Rosson 2026-10-17: "The pulse for the words and the pulse for the square
+// "The pulse for the words and the pulse for the square
 // dot to the left of the words: can we make those be in sync?" and "The
 // slower of the two is better." The dot and the thinking words play one
 // keyframe on one timing (1.6s ease-in-out), each phase-locked to the page

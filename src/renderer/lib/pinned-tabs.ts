@@ -1,4 +1,4 @@
-// Pinned tabs (Rosson 2026-10-16): any tab can be pinned from the tab
+// Pinned tabs: any tab can be pinned from the tab
 // itself. A column's strip is always
 // [system][design][mobile][pinned][regular]:
 //
@@ -9,8 +9,8 @@
 //               the workspace's "Show the Design tab" setting adds or
 //               removes it;
 //   - mobile  — the workspace's pinned Mobile tab (`isPinnedMobile`), fixed
-//               the same way; "Show the Mobile tab" adds or removes it
-//               (Rosson 2026-10-29);
+//               the same way; "Show the Mobile tab" adds or removes it;
+//
 //   - pinned  — tabs the user pinned, in pin order;
 //   - regular — everything else.
 //

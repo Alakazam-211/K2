@@ -11,7 +11,7 @@ function scope(key: string, token = 'tok'): ServerScope {
     connectionKey: `host:${key}`,
     hostKey: key,
     isRemote: true,
-    connectHost: () => ({ username: 'rosson', token }),
+    connectHost: () => ({ username: 'rosita', token }),
   } as unknown as ServerScope
 }
 
@@ -23,11 +23,11 @@ beforeEach(() => {
 describe('shared whoami', () => {
   it('one request per login: concurrent and later callers share it', async () => {
     getMock.mockResolvedValue({ owner: true, role: 'owner' })
-    const s = scope('rosson.k2.dev')
+    const s = scope('rosita.k2.dev')
     const [a, b] = await Promise.all([loadWhoami(s), loadWhoami(s)])
     expect(a).toEqual({ owner: true, role: 'owner' })
     expect(b).toBe(a)
-    expect(await loadWhoami(scope('rosson.k2.dev'))).toBe(a)
+    expect(await loadWhoami(scope('rosita.k2.dev'))).toBe(a)
     expect(getMock).toHaveBeenCalledTimes(1)
     expect(getMock).toHaveBeenCalledWith(s, 'auth/whoami')
   })

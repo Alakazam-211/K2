@@ -18,14 +18,14 @@ const h = vi.hoisted(() => ({
   tunnel: {
     status: {
       running: true,
-      public_url: 'https://rosson.k2.dev',
-      subdomain: 'rosson',
+      public_url: 'https://rosita.k2.dev',
+      subdomain: 'rosita',
       local_port: 5000,
       server_addr: 'relay',
       frpc_installed: true,
     },
     subs: {
-      primary: 'rosson',
+      primary: 'rosita',
       targets: {
         staging: { target: 'localhost:3000', projectId: 'p1' },
         docs: { target: 'localhost:4000', projectId: null },
@@ -102,9 +102,9 @@ describe('TunnelUrlsPanel — add', () => {
   it('previews the full host and validates the label as you type', () => {
     render(<TunnelUrlsPanel canManage />)
     const form = openAddForm()
-    expect(within(form).getByTestId('subdomain-preview').textContent).toBe('<label>.rosson.k2.dev')
+    expect(within(form).getByTestId('subdomain-preview').textContent).toBe('<label>.rosita.k2.dev')
     fireEvent.change(within(form).getByPlaceholderText('staging'), { target: { value: 'my-app' } })
-    expect(within(form).getByTestId('subdomain-preview').textContent).toBe('my-app.rosson.k2.dev')
+    expect(within(form).getByTestId('subdomain-preview').textContent).toBe('my-app.rosita.k2.dev')
     fireEvent.change(within(form).getByPlaceholderText('staging'), { target: { value: 'mail' } })
     expect(within(form).getByText(/'mail' is reserved/)).toBeTruthy()
     const add = within(form).getByRole('button', { name: 'Add' }) as HTMLButtonElement
@@ -129,7 +129,7 @@ describe('TunnelUrlsPanel — add', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(h.api.create).toHaveBeenCalledTimes(1))
     expect(h.api.create).toHaveBeenCalledWith('preview', 'localhost:5173', { projectId: null })
-    await waitFor(() => expect(screen.getByText('Added preview.rosson.k2.dev.')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Added preview.rosita.k2.dev.')).toBeTruthy())
   })
 
   it('shows the mapped control-plane error and keeps the form open', async () => {
@@ -167,7 +167,7 @@ describe('TunnelUrlsPanel — per row', () => {
     await waitFor(() => expect(h.api.remove).toHaveBeenCalledTimes(1))
     expect(h.confirm).toHaveBeenCalledTimes(1)
     const opts = h.confirm.mock.calls[0][0] as { message: string; destructive: boolean }
-    expect(opts.message).toContain('staging.rosson.k2.dev')
+    expect(opts.message).toContain('staging.rosita.k2.dev')
     expect(opts.destructive).toBe(true)
     expect(h.api.remove).toHaveBeenCalledWith('staging', { projectId: 'p1' })
     await waitFor(() => expect(screen.getByText('Removed. The URL list updates within a minute.')).toBeTruthy())
@@ -203,12 +203,12 @@ describe('TunnelUrlsPanel — "This server" agrees with the Status card', () => 
   it('just forgotten: the card has no address, so the row drops the old one', () => {
     render(<TunnelUrlsPanel serverStatus={STOPPED} />)
     expect(row()).toContain('No address while the tunnel is off.')
-    expect(row()).not.toContain('rosson.k2.dev')
+    expect(row()).not.toContain('rosita.k2.dev')
     expect(row()).not.toContain('local port')
   })
 
   it('without the card’s status (a remote server) it reads its own', () => {
     render(<TunnelUrlsPanel />)
-    expect(row()).toContain('https://rosson.k2.dev')
+    expect(row()).toContain('https://rosita.k2.dev')
   })
 })

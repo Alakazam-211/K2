@@ -1,6 +1,6 @@
-// 0.46.3 Thread parity in Gardens (Rosson 2026-10-20: "app gateway and
-// garden gateway both need the attachments and any other systems to match
-// parity with the new thread features"). What K2's own data verbs do for a
+// 0.46.3 Thread parity in Gardens (the app gateway and
+// garden gateway both match the new thread features, attachments
+// included). What K2's own data verbs do for a
 // Garden's Thread, beside `zen-data.ts` (which registers them with the open
 // conversation's server, Thread address and workspace):
 //

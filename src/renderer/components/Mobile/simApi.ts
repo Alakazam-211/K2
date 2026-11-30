@@ -109,7 +109,7 @@ export interface SimStatus {
   /** The workspace's "Allow mobile devices" agent switch. */
   agentsAllowed: boolean
   /** May THIS caller tap, type, boot and stop? Remote Connect Members watch
-   *  only (Rosson 2026-10-27). Read from the daemon's `canControl` when it
+   *  only. Read from the daemon's `canControl` when it
    *  sends one; else null and the pane asks `auth/whoami`. */
   canControl: boolean | null
   /** Is THIS caller the server's owner, who alone accepts licences and

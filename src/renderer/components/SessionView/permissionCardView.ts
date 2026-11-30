@@ -10,7 +10,7 @@
 // decides nothing about who may answer: the daemon re-checks the floor and
 // the confirm at the click.
 //
-// Rosson's rules (2026-10-21): only a person answers; the card tells the
+// Only a person answers; the card tells the
 // person they can keep working with the agent and can leave a note for an
 // owner or admin; there are no info cards.
 

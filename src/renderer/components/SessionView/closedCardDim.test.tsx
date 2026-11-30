@@ -18,7 +18,7 @@ function closedCard(): OverlayThreadItem {
   const doc = {
     id: 'tc_closed1',
     kind: 'choice',
-    from: 'k2-design',
+    from: 'k2-dexter',
     body: QUESTION,
     choice: {
       prompt: QUESTION,
@@ -49,7 +49,7 @@ describe('closed-card dimming stays out of Gardens', () => {
   it('inside a Zen root (the Garden’s Thread widget) the question is not dimmed', () => {
     render(
       <div data-zen-root="">
-        <ThreadBubble item={closedCard()} mine={false} author="k2-design" timeLabel="now" viewer={null} nowSec={1761062000} />
+        <ThreadBubble item={closedCard()} mine={false} author="k2-dexter" timeLabel="now" viewer={null} nowSec={1761062000} />
       </div>,
     )
     expect(screen.getByTestId('thread-choice-closed')).toBeTruthy()

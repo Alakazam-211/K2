@@ -1,8 +1,8 @@
 // One live view of a Thread (the Agents page Thread pane, a Home room's
 // Thread, a Zen Garden conversation — every surface mounts this hook).
 //
-// Thread sync (Rosson 2026-10-04: "a message added from a Garden doesn't
-// show in the Thread elsewhere"). The daemon owns the Thread: every write
+// Thread sync (a message added from a Garden once didn't
+// show in the Thread elsewhere). The daemon owns the Thread: every write
 // route, whoever sends it, publishes one frame on `WS /cli/overlay/events`
 // (overlay_ws.rs). This hook keeps its list converged on that truth:
 //
@@ -29,7 +29,7 @@
 //      pane key to the provider's id, daemon side, with every row) is
 //      followed in place: the socket re-subscribes on the new key and
 //      re-reads the whole Thread, merged by id. Nothing on screen goes
-//      away and nothing waits for a refresh (Rosson 2026-10-07: Codex's
+//      away and nothing waits for a refresh (once, Codex's
 //      reply never showed, and a refresh lost the first message).
 //   5b. Thread survives a tab rename (prd-thread-survives-tab-rename S4,
 //      TR13): a renamed chat answers at a new address. An `addr` change

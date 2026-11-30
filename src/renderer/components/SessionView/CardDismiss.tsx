@@ -1,6 +1,6 @@
 // Dismiss for a waiting Thread card (prd-popup-close-and-card-dismiss-v1
-// B8, 0.46.11). Rosson: "cards should have some kind of 'dismiss' system
-// because sometimes the question is no longer relevant."
+// B8, 0.46.11). Cards can be dismissed,
+// because sometimes the question is no longer relevant.
 //
 // A small "Dismiss" under the card. Pressed, it opens one line: an optional
 // reason (at most 200 characters), "Dismiss card" and "Keep". Esc keeps the

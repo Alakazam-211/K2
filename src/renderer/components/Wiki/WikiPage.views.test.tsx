@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// prd-wiki-3d-view-v1 §3.1, §12, W6 (Rosson 2026-10-16): the Wiki page's
+// prd-wiki-3d-view-v1 §3.1, §12, W6: the Wiki page's
 // three views (Wiki | 2D | 3D) on a POPULATED wiki — the standard reading
 // view (note list, note, wikilink navigation, "Linked from"), selection
 // shared across views, the per-window choice, and Esc (Home, then close).

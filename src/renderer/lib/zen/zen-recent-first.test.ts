@@ -69,9 +69,9 @@ describe('orderZenRecentFirst', () => {
   })
 
   it('keys by host + handle: the same handle on two servers is two rows', () => {
-    const list = rows('cortana::local', 'cortana::box.k2.dev')
-    expect(order(orderZenRecentFirst(list, { 'cortana::box.k2.dev': 1 }, key))).toEqual(['cortana::box.k2.dev', 'cortana::local'])
-    expect(zenRecentKey('  Cortana::Box.K2.dev ')).toBe('cortana::box.k2.dev')
+    const list = rows('corvina::local', 'corvina::box.k2.dev')
+    expect(order(orderZenRecentFirst(list, { 'corvina::box.k2.dev': 1 }, key))).toEqual(['corvina::box.k2.dev', 'corvina::local'])
+    expect(zenRecentKey('  Corvina::Box.K2.dev ')).toBe('corvina::box.k2.dev')
     expect(zenRecentKey('')).toBeNull()
   })
 })
@@ -110,11 +110,11 @@ describe('the setting (this computer)', () => {
 
   it('records sends while it is off, lowercased, capped', () => {
     expect(useZenRecentFirstStore.getState().stored).toBeNull()
-    useZenRecentFirstStore.getState().markSent('Cortana::Local', 42)
-    expect(useZenRecentFirstStore.getState().sent).toEqual({ 'cortana::local': 42 })
-    expect(readZenRecentSent()).toEqual({ 'cortana::local': 42 })
+    useZenRecentFirstStore.getState().markSent('Corvina::Local', 42)
+    expect(useZenRecentFirstStore.getState().sent).toEqual({ 'corvina::local': 42 })
+    expect(readZenRecentSent()).toEqual({ 'corvina::local': 42 })
     useZenRecentFirstStore.getState().markSent('', 43)
-    expect(readZenRecentSent()).toEqual({ 'cortana::local': 42 })
+    expect(readZenRecentSent()).toEqual({ 'corvina::local': 42 })
   })
 
   it('a garbage stored value reads as empty', () => {

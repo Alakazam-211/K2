@@ -37,17 +37,17 @@ function host(over: Partial<ConnectHost>): ConnectHost {
   return {
     id: 'h1',
     label: 'Box',
-    hostname: 'rosson.k2.dev',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
-    token: 'tok-rosson',
+    token: 'tok-rosita',
     remember: false,
     lastConnectedAt: null,
     ...over,
   }
 }
 
-const ROSSON = host({})
+const ROSITA = host({})
 const LAN = host({ id: 'h2', label: 'LAN', hostname: '192.168.1.20', port: 38471, secure: false, token: 'tok-lan' })
 
 beforeEach(() => {
@@ -60,7 +60,7 @@ beforeEach(() => {
     if (cmd === 'daemon_ws_url') return { state: 'available', port: 50123, token: 'local-tok' }
     return null
   })
-  useConnectHostStore.getState().addHost(ROSSON)
+  useConnectHostStore.getState().addHost(ROSITA)
   useConnectHostStore.getState().addHost(LAN)
 })
 
@@ -84,14 +84,14 @@ describe('primaryScope — the window active host at call time', () => {
 
   it('follows a server switch without being re-fetched', async () => {
     const s = primaryScope()
-    useConnectHostStore.getState().selectHost(ROSSON)
-    expect(s.hostKey).toBe('rosson.k2.dev')
-    expect(s.connectionKey).toBe('h1:rosson.k2.dev:443')
+    useConnectHostStore.getState().selectHost(ROSITA)
+    expect(s.hostKey).toBe('rosita.k2.dev')
+    expect(s.connectionKey).toBe('h1:rosita.k2.dev:443')
     expect(s.isRemote).toBe(true)
     expect(s.connectHost()?.id).toBe('h1')
-    expect(await s.httpBase()).toBe('https://rosson.k2.dev')
-    expect(await s.wsBase()).toBe('wss://rosson.k2.dev')
-    expect((await s.creds()).token).toBe('tok-rosson')
+    expect(await s.httpBase()).toBe('https://rosita.k2.dev')
+    expect(await s.wsBase()).toBe('wss://rosita.k2.dev')
+    expect((await s.creds()).token).toBe('tok-rosita')
     // Unknown version on an active remote → gated features are false.
     expect(s.serverSupports('canonical-active')).toBe(false)
     useConnectHostStore.getState().setServerInfo({ version: '0.41.6', protocol: 1 })
@@ -144,36 +144,36 @@ describe('host keys are canonical (MS60)', () => {
 describe('scopeForHost — pinned to one saved server', () => {
   it('host keys match Home row keys (local, <sub>.k2.dev, ip:port)', () => {
     expect(hostKeyOf('local')).toBe('local')
-    expect(hostKeyOf(ROSSON)).toBe('rosson.k2.dev')
+    expect(hostKeyOf(ROSITA)).toBe('rosita.k2.dev')
     expect(hostKeyOf(LAN)).toBe('192.168.1.20:38471')
-    expect(hostKeyOf('  Rosson.K2.dev ')).toBe('rosson.k2.dev')
+    expect(hostKeyOf('  Rosita.K2.dev ')).toBe('rosita.k2.dev')
   })
 
   it('returns the same object per host key, and never follows a switch', async () => {
-    const a = scopeForHost(ROSSON)
-    expect(scopeForHost('rosson.k2.dev')).toBe(a)
-    expect(a.id).toBe('host:rosson.k2.dev')
+    const a = scopeForHost(ROSITA)
+    expect(scopeForHost('rosita.k2.dev')).toBe(a)
+    expect(a.id).toBe('host:rosita.k2.dev')
     expect(a.isPrimary).toBe(false)
     expect(a.isWindowHost()).toBe(false)
     useConnectHostStore.getState().selectHost(LAN)
-    expect(a.hostKey).toBe('rosson.k2.dev')
-    expect(a.connectionKey).toBe('host:rosson.k2.dev')
-    expect(await a.httpBase()).toBe('https://rosson.k2.dev')
+    expect(a.hostKey).toBe('rosita.k2.dev')
+    expect(a.connectionKey).toBe('host:rosita.k2.dev')
+    expect(await a.httpBase()).toBe('https://rosita.k2.dev')
     expect(a.isWindowHost()).toBe(false)
-    useConnectHostStore.getState().selectHost(ROSSON)
+    useConnectHostStore.getState().selectHost(ROSITA)
     expect(a.isWindowHost()).toBe(true)
   })
 
   it('reads the saved token at call time, so a re-login is picked up', async () => {
-    const a = scopeForHost(ROSSON)
-    expect((await a.creds()).token).toBe('tok-rosson')
-    useConnectHostStore.getState().setHostToken('h1', 'tok-rosson-2')
-    expect((await a.creds()).token).toBe('tok-rosson-2')
+    const a = scopeForHost(ROSITA)
+    expect((await a.creds()).token).toBe('tok-rosita')
+    useConnectHostStore.getState().setHostToken('h1', 'tok-rosita-2')
+    expect((await a.creds()).token).toBe('tok-rosita-2')
   })
 
   it('LAN scope keeps its port; local scope uses this computer daemon even while remote is active', async () => {
     expect(await scopeForHost(LAN).httpBase()).toBe('http://192.168.1.20:38471')
-    useConnectHostStore.getState().selectHost(ROSSON)
+    useConnectHostStore.getState().selectHost(ROSITA)
     const local = scopeForHost('local')
     expect(local.isRemote).toBe(false)
     expect(await local.httpBase()).toBe('http://127.0.0.1:50123')
@@ -186,22 +186,22 @@ describe('scopeForHost — pinned to one saved server', () => {
     await expect(ghost.creds()).rejects.toBeInstanceOf(ServerRemovedError)
     await expect(ghost.httpBase()).rejects.toThrow('no saved server for ghost.k2.dev')
     // A saved one that is then removed goes the same way.
-    const a = scopeForHost(ROSSON)
-    expect((await a.creds()).token).toBe('tok-rosson')
+    const a = scopeForHost(ROSITA)
+    expect((await a.creds()).token).toBe('tok-rosita')
     useConnectHostStore.getState().removeHost('h1')
     const err = await a.creds().then(
       () => null,
       (e: unknown) => e,
     )
     expect(err).toBeInstanceOf(ServerRemovedError)
-    expect((err as ServerRemovedError).hostKey).toBe('rosson.k2.dev')
+    expect((err as ServerRemovedError).hostKey).toBe('rosita.k2.dev')
   })
 
   it('label is the saved label, or This computer for local', () => {
     expect(LOCAL_SCOPE_LABEL).toBe('This computer')
     expect(primaryScope().label).toBe('This computer')
     expect(scopeForHost('local').label).toBe('This computer')
-    expect(scopeForHost(ROSSON).label).toBe('Box')
+    expect(scopeForHost(ROSITA).label).toBe('Box')
     useConnectHostStore.getState().selectHost(LAN)
     expect(primaryScope().label).toBe('LAN')
   })
@@ -209,27 +209,27 @@ describe('scopeForHost — pinned to one saved server', () => {
   it('serverSupports uses that server version, not the window one', () => {
     useConnectHostStore.getState().selectHost(LAN)
     useConnectHostStore.getState().setServerInfo({ version: '0.41.6', protocol: 1 })
-    const b = scopeForHost(ROSSON)
+    const b = scopeForHost(ROSITA)
     expect(b.serverSupports('canonical-active')).toBe(false)
-    noteServerVersion('rosson.k2.dev', '0.39.10')
+    noteServerVersion('rosita.k2.dev', '0.39.10')
     expect(b.serverSupports('canonical-active')).toBe(false)
-    noteServerVersion('rosson.k2.dev', '0.41.0')
+    noteServerVersion('rosita.k2.dev', '0.41.0')
     expect(b.serverSupports('canonical-active')).toBe(true)
   })
 
   it('a reported feature (spawn-attach-only) is only what that server listed, never its version', () => {
-    const b = scopeForHost(ROSSON)
+    const b = scopeForHost(ROSITA)
     // Unknown server: unsupported.
     expect(b.serverSupports('spawn-attach-only')).toBe(false)
     // A released daemon (no `features` in /boot-status) with the same
     // version string as main: still unsupported.
-    noteServerVersion('rosson.k2.dev', '0.41.6', [])
+    noteServerVersion('rosita.k2.dev', '0.41.6', [])
     expect(b.serverSupports('spawn-attach-only')).toBe(false)
     expect(b.serverSupports('canonical-active')).toBe(true)
-    noteServerVersion('rosson.k2.dev', '0.41.6', ['spawn-attach-only'])
+    noteServerVersion('rosita.k2.dev', '0.41.6', ['spawn-attach-only'])
     expect(b.serverSupports('spawn-attach-only')).toBe(true)
     // A later boot without the key (downgraded) takes it back.
-    noteServerVersion('rosson.k2.dev', '0.41.6', [])
+    noteServerVersion('rosita.k2.dev', '0.41.6', [])
     expect(b.serverSupports('spawn-attach-only')).toBe(false)
     // The window's remote server: the same rule, from its own report.
     useConnectHostStore.getState().selectHost(LAN)
@@ -258,14 +258,14 @@ describe('scopeForHost — pinned to one saved server', () => {
     expect(primary.serverSupports('daemon-activity')).toBe(true)
     expect(local.serverSupports('daemon-activity')).toBe(true)
     // A remote window host never borrows this computer's list.
-    useConnectHostStore.getState().selectHost(ROSSON)
+    useConnectHostStore.getState().selectHost(ROSITA)
     expect(primary.serverSupports('daemon-activity')).toBe(false)
   })
 
   it('scopedKey never collides across two servers for the same key', () => {
-    const a = scopeForHost(ROSSON)
+    const a = scopeForHost(ROSITA)
     const b = scopeForHost(LAN)
-    expect(scopedKey(a, 'p1:w1')).toBe('rosson.k2.dev|p1:w1')
+    expect(scopedKey(a, 'p1:w1')).toBe('rosita.k2.dev|p1:w1')
     expect(scopedKey(b, 'p1:w1')).toBe('192.168.1.20:38471|p1:w1')
     expect(scopedKey(primaryScope(), 'p1:w1')).toBe('local|p1:w1')
   })

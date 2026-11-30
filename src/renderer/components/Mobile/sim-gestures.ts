@@ -1,5 +1,5 @@
-// Trackpad and mouse gestures on the device canvas (0.46.7, Rosson
-// 2026-10-30: "green light there on gestures with momentum"). Pure, so the
+// Trackpad and mouse gestures on the device canvas (0.46.7,
+// with momentum). Pure, so the
 // rules are tested without a canvas; MobilePane wires them to events.
 //
 //  - Flick velocity: a live-touch drag's `up` carries the release velocity

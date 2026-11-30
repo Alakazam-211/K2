@@ -45,7 +45,7 @@ describe('Agent-tab "Let this agent manage its sidecars" toggle', () => {
   })
 })
 
-// 0.46.12 (Rosson): hiring is its own switch, "Let this agent hire agents",
+// 0.46.12: hiring is its own switch, "Let this agent hire agents",
 // right after the sidecars row; same Admin route, toggle `agents_hire`.
 describe('Agent-tab "Let this agent hire agents" toggle', () => {
   it('has a manifest id, follows the sidecars row, and posts agent-access/set agents_hire', () => {
@@ -100,7 +100,7 @@ describe('Agent-tab "Allow managing server-wide secrets" toggle', () => {
   })
 })
 
-// K2 compute nodes (Rosson 2026-10-11): "Allow compute nodes" is the single
+// K2 compute nodes: "Allow compute nodes" is the single
 // per-agent compute control and lives here, with the other agent
 // permissions — not in Settings → Compute. It writes through the same Admin
 // route (toggle `compute`), which also grants every machine.

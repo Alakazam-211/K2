@@ -1,4 +1,4 @@
-// Zen "Add agent" (Rosson 2026-10-04; prd-zen-gardens-v1 G33, G55): the
+// Zen "Add agent" (prd-zen-gardens-v1 G33, G55): the
 // bridge verb `agents.add` opens K2's own Add agent picker for the Home the
 // calling Agents widget shows (its own Home picker's pick, G27) — never the
 // window's selected Home. It is the same searchable picker the regular Home
@@ -20,7 +20,7 @@
 // Esc, a click outside it, that widget's Home changing, a Garden switch,
 // when Zen leaves the window (`ZenAddAgentPicker` unmounts), and when the
 // person adds an agent: Zen then opens that agent's conversation with the
-// caret in its box (Rosson 2026-10-04; `added`, read by the Agents widget).
+// caret in its box (`added`, read by the Agents widget).
 
 import { create } from 'zustand'
 import { registerZenVerb, ZenBridgeError, type ZenVerbCtx } from './zen-bridge'

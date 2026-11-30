@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings → Projects, 0.46.1 (Rosson 2026-10-18; eval-project-settings-v1):
+// Settings → Projects, 0.46.1 (eval-project-settings-v1):
 //   - edit rights follow the login's ROLE (whoami), not the window's
 //     eye/pencil switch; a member sees one banner saying why;
 //   - two halves (left General + Dashboards, right Agents) that scroll on
@@ -109,7 +109,7 @@ const DASH: ProjectGroupDashboard = {
 const SHOW: ProjectGroupShow = {
   ...GROUP,
   members: [
-    { workspaceId: 'w1', name: 'cortana', path: '/w/cortana', agentName: 'Cortana', createdAt: 1 },
+    { workspaceId: 'w1', name: 'corvina', path: '/w/corvina', agentName: 'Corvina', createdAt: 1 },
     { workspaceId: 'w2', name: 'ada', path: '/w/ada', agentName: 'Ada', createdAt: 2 },
   ],
   dashboards: [DASH, { ...DASH, id: 'd2', name: 'Ops', position: 1 }],
@@ -379,7 +379,7 @@ describe('quiet destructive actions, steady paths, search follows', () => {
 
   it('the point of contact can’t be removed from its menu, and says why', async () => {
     await renderReady()
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for Cortana' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Corvina' }))
     const remove = screen.getByRole('menuitem', { name: /Remove from project/ })
     expect(remove.getAttribute('aria-disabled')).toBe('true')
     expect(remove.textContent).toContain('Make another agent the point of contact first.')

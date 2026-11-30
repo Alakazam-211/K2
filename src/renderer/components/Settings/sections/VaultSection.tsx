@@ -11,7 +11,7 @@
 // field once on submit, sent as `valueB64` in the POST body, and the field
 // is emptied. Nothing is stored, logged or kept in a store.
 //
-// VS1 is deferred for 0.45.2 (Rosson): this page talks to the daemon with
+// VS1 is deferred for 0.45.2: this page talks to the daemon with
 // the app's owner token like every other Settings page; no attested channel.
 // Recovery-key setup (0.45.4): the owner token alone isn't a person (VS2),
 // so the page first asks for a confirm (the Mac's sheet, or a password),

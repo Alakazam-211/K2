@@ -387,7 +387,7 @@ describe('PermissionCard: Already on (§17.11.9)', () => {
         options: ['Close'],
         choice: { status: 'answered', answer: 'Close' },
         result: { message: 'Already on. Nothing was applied.', outcome: 'already_done' },
-        view: { state: 'already_done', answer: { decision: 'close', by: 'rosson', via: 'phone', at: 1761061200, reason: null } },
+        view: { state: 'already_done', answer: { decision: 'close', by: 'rosita', via: 'phone', at: 1761061200, reason: null } },
       }),
     )
     expect(text('permission-state-line')).toBe('Already on. Nothing was applied.')
@@ -416,7 +416,7 @@ describe('PermissionCard: closed states (§17.2.4)', () => {
 
   it('approved, seen by the asker: by name, no undo', () => {
     draw(permissionDoc({ ...APPROVED, viewer: VIEWERS.dana, view: { ...APPROVED.view, undo: null } }))
-    expect(text('permission-state-line')).toBe(`Allowed by rosson, from the phone, ${permissionTime(1761061200)}`)
+    expect(text('permission-state-line')).toBe(`Allowed by rosita, from the phone, ${permissionTime(1761061200)}`)
     expect(screen.queryByTestId('permission-undo')).toBeNull()
     expect(screen.queryByTestId('permission-note-box')).toBeNull()
   })

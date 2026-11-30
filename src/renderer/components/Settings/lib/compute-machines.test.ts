@@ -55,13 +55,13 @@ function machine(over: Partial<ComputeMachine> = {}): ComputeMachine {
 
 describe('mergeMachines', () => {
   it('matches account machines to nodes by key fingerprint (case-insensitive)', () => {
-    const rows = mergeMachines([node()], [machine({ node_fp: 'aa'.repeat(32), sub: 'mini' })], 'rosson.k2.dev', {}, NOW)
+    const rows = mergeMachines([node()], [machine({ node_fp: 'aa'.repeat(32), sub: 'mini' })], 'rosita.k2.dev', {}, NOW)
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ name: 'mini-1', sub: 'mini', status: 'on', cpuCores: 16, os: 'macos' })
   })
 
   it('code-enrolled nodes show without an account row; revoked ones do not', () => {
-    const rows = mergeMachines([node(), node({ id: 'n2', name: 'gone', state: 'revoked' })], [], 'rosson.k2.dev', {}, NOW)
+    const rows = mergeMachines([node(), node({ id: 'n2', name: 'gone', state: 'revoked' })], [], 'rosita.k2.dev', {}, NOW)
     expect(rows.map((r) => r.name)).toEqual(['mini-1'])
     expect(rows[0].sub).toBeNull()
   })
@@ -79,7 +79,7 @@ describe('mergeMachines', () => {
         tools: {},
       },
     })
-    const [row] = mergeMachines([n], [machine({ node_fp: 'aa'.repeat(32) })], 'rosson.k2.dev', {}, NOW)
+    const [row] = mergeMachines([n], [machine({ node_fp: 'aa'.repeat(32) })], 'rosita.k2.dev', {}, NOW)
     expect(row).toMatchObject({ cpuCores: 6, memBytes: 8, diskFreeBytes: 77, online: true })
   })
 
@@ -90,10 +90,10 @@ describe('mergeMachines', () => {
         machine({ sub: 'free1', node_fp: 'd1'.repeat(32), node_name: 'free1' }),
         machine({ sub: 'asked', node_fp: 'd2'.repeat(32), node_name: 'asked' }),
         machine({ sub: 'other', node_fp: 'd3'.repeat(32), node_name: 'other', node_state: 'online', controller: 'else.k2.dev' }),
-        machine({ sub: 'stale', node_fp: 'd4'.repeat(32), node_name: 'stale', node_state: 'offline', controller: 'rosson.k2.dev' }),
+        machine({ sub: 'stale', node_fp: 'd4'.repeat(32), node_name: 'stale', node_state: 'offline', controller: 'rosita.k2.dev' }),
         machine({ sub: 'late', node_fp: 'd5'.repeat(32), node_name: 'late' }),
       ],
-      'rosson.k2.dev',
+      'rosita.k2.dev',
       { asked: NOW - 1000, late: NOW - REQUEST_TTL_MS - 1 },
       NOW,
     )
@@ -112,8 +112,8 @@ describe('mergeMachines', () => {
 
 describe('helpers', () => {
   it('controllerSub only for k2.dev names', () => {
-    expect(controllerSub('rosson.k2.dev')).toBe('rosson')
-    expect(controllerSub('https://Rosson.k2.dev/')).toBe('rosson')
+    expect(controllerSub('rosita.k2.dev')).toBe('rosita')
+    expect(controllerSub('https://Rosita.k2.dev/')).toBe('rosita')
     expect(controllerSub('192.168.1.5')).toBeNull()
     expect(controllerSub('a.b.k2.dev')).toBeNull()
     expect(controllerSub('')).toBeNull()

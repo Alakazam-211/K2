@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Boards Garden's file list (Rosson 2026-11-03, a preview): the daemon's rows re-listed on its change events,
+// The Boards Garden's file list (a preview): the daemon's rows re-listed on its change events,
 // debounced and never on a timer; the two verbs only K2's own Board widget gets, and only with board files on.
 import { describe, expect, it } from 'vitest'
 import { createZenCustomLayer, type ZenCustomBoardFiles, type ZenCustomLayerDeps } from '@/lib/zen/zen-custom-bridge'

@@ -23,8 +23,8 @@
 //     running. They're paused. [Run them]" while `zenPausedStart()` names
 //     its Garden; **Run them** calls `resumeZenPausedStart()`.
 //
-// Relaunch first (Rosson 2026-11-05: "If K2 restarts while widgets are
-// running ..., relaunch the widgets after the restart is done"). A restart
+// Relaunch first (if K2 restarts while widgets are
+// running, the widgets relaunch after the restart is done). A restart
 // that looks like a freeze no longer pauses at once:
 //   - a window that was hidden when it went quiet (`hidden` on the marker,
 //     kept by `noteZenWidgetsVisibility` on every visibilitychange) runs its

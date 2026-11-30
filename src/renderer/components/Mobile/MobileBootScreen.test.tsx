@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Mobile tab's loading screen (Rosson 2026-10-29), fail loud:
+// The Mobile tab's loading screen, fail loud:
 //  - the steps follow the session state: installing (first use only) →
 //    starting the device → connecting the screen; passed steps are done;
 //  - an elapsed counter ticks, and the first-start hint shows after 10 s;

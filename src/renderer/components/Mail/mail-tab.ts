@@ -1,8 +1,7 @@
 // Whether the top bar shows the Mail tab (OA5): for an Owner, Admin or Member
 // login (and the owner token) on the window's server, and only when that
-// server has mail: hosted mail enabled or any linked inbox (Rosson
-// 2026-11-10: "The mail icon should only pop up when/if there is a linked
-// inbox or if there is mail hosting enabled"). The daemon answers that from
+// server has mail: hosted mail enabled or any linked inbox.
+// The daemon answers that from
 // its own state (GET /cli/mail/reader/presence); a Member on a server with
 // mail but no mailbox of their own still sees the tab and the reader's
 // "no mailboxes" line.

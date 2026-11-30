@@ -61,7 +61,7 @@ export const PAGE_TAB_LABELS = {
   mail: { name: 'Mail', title: 'Mail — read the inboxes on this server (hosted and linked)' },
 } as const
 
-/** The Org Chart tab (prd-org-chart-v1 §6.5, Rosson 2026-11-10): just left
+/** The Org Chart tab (prd-org-chart-v1 §6.5): just left
  *  of the cog, only while the server's Org Chart switch is on. No default
  *  chord (⌃⌘6 stays Settings); `goToOrgChart` can be bound. */
 export const ORG_CHART_TAB = {
@@ -75,14 +75,14 @@ export function orgChartTabTitle(keybindings: Record<string, string>, isMac: boo
   return chord ? `${ORG_CHART_TAB.title} (${chord})` : ORG_CHART_TAB.title
 }
 
-/** 0.46.0 experiment (Rosson 2026-10-16): the page tabs are icons, not
+/** 0.46.0 experiment: the page tabs are icons, not
  *  words. The word stays as the tooltip and the accessible name. Icon
  *  style A3 (`components/icons/K2Icons.tsx`): one 16px size for every
  *  top-bar icon, the cog included, inside the 24px-tall tab. */
 export const PAGE_TAB_ICON_PX = K2_ICON_PX
 
-/** The page tabs in order, with their A3 icons. Wiki (0.46.0, Rosson
- *  2026-10-16) opens the wiki of the workspace on screen
+/** The page tabs in order, with their A3 icons. Wiki (0.46.0)
+ *  opens the wiki of the workspace on screen
  *  (`lib/wiki-open.ts`), not a bare page switch. */
 export const PAGE_TAB_ITEMS = [
   { page: 'home', Icon: FEATURE_ICONS.home },
@@ -90,8 +90,8 @@ export const PAGE_TAB_ITEMS = [
   { page: 'projects', Icon: FEATURE_ICONS.projects },
   { page: 'feedback', Icon: FEATURE_ICONS.tickets },
   // OA5 (prd-ocmail-admin-in-k2-v1): the mail reader, right after Tickets
-  // and right before the Wiki (Rosson 2026-11-10: "DMs and Email go right
-  // after Tickets and right before the Wiki"); shown for Owner, Admin and
+  // and right before the Wiki;
+  // shown for Owner, Admin and
   // Member logins only (`useMailTabShown`).
   { page: 'mail', Icon: FEATURE_ICONS.mail },
   { page: 'wiki', Icon: FEATURE_ICONS.wiki },
@@ -270,7 +270,7 @@ export default function PageTabs(): React.JSX.Element {
           <FEATURE_ICONS.orgChart size={PAGE_TAB_ICON_PX} />
         </PageTab>
       )}
-      {/* 0.46.3 (Rosson 2026-10-21): the cog is last, right of the Wiki
+      {/* 0.46.3: the cog is last, right of the Wiki
           (library) tab, so DOM, Tab-key and visual order all agree. */}
       <PageTab
         selected={settingsOpen}

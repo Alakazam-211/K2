@@ -1,4 +1,4 @@
-// Design tab controls (DD7, reworked Rosson 2026-10-16).
+// Design tab controls (DD7, reworked).
 //
 //  - `DesignPaletteButton` sits in the Browser chrome bar after Back /
 //    Forward, before the URL. It IS the Select toggle: accent colour while

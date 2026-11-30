@@ -106,7 +106,7 @@ function setup(o: { markdown?: boolean; welcome?: Partial<TappedWelcome> } = {})
   tap.welcome(o.welcome)
   ed.emit('state', 'live')
   ed.emit('roster', [
-    entry('person:owner', 'Rosson', { self: true, cursor: at(3) }),
+    entry('person:owner', 'Rosita', { self: true, cursor: at(3) }),
     entry('agent:atlas', 'Atlas', { kind: 'agent', cursor: at(7) }),
     entry('person:sam', 'Sam', { cursor: at(13) }),
     entry('person:brook', 'Brook', { away: true, cursor: at(6) }),

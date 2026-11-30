@@ -338,7 +338,7 @@ describe('tab bar plus menu', () => {
     const items = useContextMenuStore.getState().items
     expect(items.map((i) => i.label)).toEqual(['Terminal', 'New File', 'Browser', 'Design', 'Board', 'Mobile', 'Changes'])
     expect(items.find((i) => i.id === 'board')?.badge).toBe('Beta')
-    // Its own icon, never Design's palette (Rosson 2026-11-09).
+    // Its own icon, never Design's palette.
     const iconOf = (id: string): unknown => (items.find((i) => i.id === id)?.icon as { type?: unknown } | undefined)?.type
     expect(iconOf('board')).toBe(FEATURE_ICONS.board)
     expect(iconOf('design')).toBe(FEATURE_ICONS.design)
@@ -384,7 +384,7 @@ describe('tab bar plus menu', () => {
   })
 
   it('the Board row is in the first list, not only after a repaint: a second open with the changes state cached keeps it', async () => {
-    // Rosson 2026-11-04: no Board in the + menu. The first `show` left the row
+    // No Board in the + menu. The first `show` left the row
     // out and only a repaint (Option, or the git probe moving the changes
     // state) added it, so once the state was cached it never came back.
     // git/info answers the same each time (a clean repo), so the second open

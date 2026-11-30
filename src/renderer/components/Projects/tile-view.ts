@@ -12,8 +12,8 @@
 
 import type { ProjectDefaultView } from './projects-api'
 
-/** What a tile can show: a default view, or Heartbeats (Rosson, 2026-11-10:
- *  a fourth picker option, the agent's recently fired heartbeats). Heartbeats
+/** What a tile can show: a default view, or Heartbeats
+ *  (a fourth picker option, the agent's recently fired heartbeats). Heartbeats
  *  is only ever a personal switch, never a project default. There is no Split
  *  in a tile. */
 export type TileView = ProjectDefaultView | 'heartbeats'

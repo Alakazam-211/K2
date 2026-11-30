@@ -9,17 +9,17 @@ afterEach(() => registerZenSourcesBatchReview(null))
 
 describe('zenPendingSources', () => {
   it('groups proposed sources by server; active, unreadable and repeated ones are left out', async () => {
-    const f = fakeSources(['akzm.k2.dev'])
+    const f = fakeSources(['akri.k2.dev'])
     f.servers.get('local').views.set('fleet', fixtureView({ status: 'proposed', phase: 'pending', display: 'pending' }))
     f.servers.get('local').views.set('money', fixtureView({ name: 'money' }))
-    f.servers.get('akzm.k2.dev').views.set('deploys', fixtureView({ name: 'deploys', status: 'proposed' }))
-    f.servers.get('akzm.k2.dev').views.set('alpha', fixtureView({ name: 'alpha', status: 'proposed' }))
+    f.servers.get('akri.k2.dev').views.set('deploys', fixtureView({ name: 'deploys', status: 'proposed' }))
+    f.servers.get('akri.k2.dev').views.set('alpha', fixtureView({ name: 'alpha', status: 'proposed' }))
     const r = createZenSourcesReader(f.deps)
     const by = await zenPendingSources(
-      ['fleet', 'money', 'deploys::akzm.k2.dev', 'alpha::AKZM.k2.dev', 'fleet', 'gone::nope.k2.dev', 'Bad Address'],
+      ['fleet', 'money', 'deploys::akri.k2.dev', 'alpha::AKRI.k2.dev', 'fleet', 'gone::nope.k2.dev', 'Bad Address'],
       r,
     )
-    expect(by).toEqual({ local: ['fleet'], 'akzm.k2.dev': ['alpha', 'deploys'] })
+    expect(by).toEqual({ local: ['fleet'], 'akri.k2.dev': ['alpha', 'deploys'] })
     expect(zenPendingCount(by)).toBe(3)
   })
 

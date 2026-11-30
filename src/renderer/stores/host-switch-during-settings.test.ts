@@ -162,7 +162,7 @@ function makeRemoteHost(token: string): ConnectHost {
     id: 'host-1',
     label: 'Hetzner box',
     hostname: '178.156.232.105',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token,

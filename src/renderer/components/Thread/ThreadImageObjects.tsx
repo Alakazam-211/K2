@@ -140,7 +140,7 @@ export function useNearViewport(ref: RefObject<Element | null>, margin = '300px'
 // focuses the tab when it is already open); Download saves it through the
 // attachment door. Focus moves in and goes back to the clicked card.
 //
-// The picture zooms (0.46.20, Rosson: "you can't pinch-to-zoom"): the file
+// The picture zooms (0.46.20, "you can't pinch-to-zoom"): the file
 // pane's `ZoomableImage`, so a trackpad or touch pinch, Ctrl/Cmd + wheel and
 // a double-click or double-tap work as they do there; a drag pans when
 // zoomed (a swipe turns the picture only at fit). A pinch never zooms the

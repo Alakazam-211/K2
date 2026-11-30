@@ -1,4 +1,4 @@
-// Pinned tabs (Rosson 2026-10-16): any tab pins from the tab itself and sits
+// Pinned tabs: any tab pins from the tab itself and sits
 // right after the system Chat / Inbox tabs, in pin order. Store side: pin /
 // unpin, ordering, drags inside the pinned group, columns, persistence.
 

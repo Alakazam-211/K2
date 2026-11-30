@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.46.4 (Baden via Appa 2026-10-22; prd-garden-column-collapse-and-agent-
+// 0.46.4 (Bixby via Appa 2026-10-22; prd-garden-column-collapse-and-agent-
 // list-v1 §3, Q3): the person's order and pins in the Agents widget, per
 // Garden, on this computer — through the real widget with a fake bridge and
 // a fake daemon (`daemon-cli`):

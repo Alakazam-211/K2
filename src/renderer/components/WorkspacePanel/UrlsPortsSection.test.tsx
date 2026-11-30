@@ -21,8 +21,8 @@ const tunnelState: {
   status: { public_url?: string | null } | null
   subs: { primary: string; targets: Record<string, { target: string; projectId: string | null }> } | null
 } = {
-  status: { public_url: 'https://rosson.k2.dev' },
-  subs: { primary: 'rosson', targets: {} },
+  status: { public_url: 'https://rosita.k2.dev' },
+  subs: { primary: 'rosita', targets: {} },
 }
 
 vi.mock('@/hooks/useTunnelUrls', () => ({
@@ -94,7 +94,7 @@ function wire(over: Record<string, unknown> & { name: string }): Record<string, 
     desired: 'running',
     status: 'running',
     pid: 42,
-    url: 'https://web.rosson.k2.dev',
+    url: 'https://web.rosita.k2.dev',
     target: 'localhost:3000',
     error: null,
     lastExitCode: null,
@@ -111,8 +111,8 @@ describe('UrlsPortsSection', () => {
     daemonCliPost.mockReset()
     publishChanged = null
     hostState.activeHost = 'local'
-    tunnelState.status = { public_url: 'https://rosson.k2.dev' }
-    tunnelState.subs = { primary: 'rosson', targets: {} }
+    tunnelState.status = { public_url: 'https://rosita.k2.dev' }
+    tunnelState.subs = { primary: 'rosita', targets: {} }
     if (typeof localStorage !== 'undefined') localStorage.clear()
   })
 
@@ -131,7 +131,7 @@ describe('UrlsPortsSection', () => {
   it('unattributed tunnel host is not imported into this workspace list', async () => {
     mockPublishGets({ leftovers: { leftovers: [] } })
     tunnelState.subs = {
-      primary: 'rosson',
+      primary: 'rosita',
       targets: { stray: { target: 'localhost:9', projectId: null } },
     }
     renderInRoom(overlayRoom, <UrlsPortsSection projectId="proj-1" />)
@@ -184,7 +184,7 @@ describe('UrlsPortsSection', () => {
     mockPublishGets({
       list: { services: [wire({ name: 'portal' })] },
       leftovers: {
-        leftovers: [{ label: 'portal', target: 'localhost:3000', url: 'https://portal.rosson.k2.dev' }],
+        leftovers: [{ label: 'portal', target: 'localhost:3000', url: 'https://portal.rosita.k2.dev' }],
       },
     })
     renderInRoom(overlayRoom, <UrlsPortsSection projectId="proj-1" />)
@@ -198,7 +198,7 @@ describe('UrlsPortsSection', () => {
   it('leftovers GET 404 falls back to today tunnel ∩ filter', async () => {
     mockPublishGets({ leftoversError: new Error('route not found') })
     tunnelState.subs = {
-      primary: 'rosson',
+      primary: 'rosita',
       targets: { staging: { target: 'localhost:4000', projectId: 'proj-1' } },
     }
     renderInRoom(overlayRoom, <UrlsPortsSection projectId="proj-1" />)
@@ -289,7 +289,7 @@ describe('UrlsPortsSection', () => {
     mockPublishGets({
       leftovers: {
         leftovers: [
-          { label: 'staging', target: 'localhost:4000', url: 'https://staging.rosson.k2.dev' },
+          { label: 'staging', target: 'localhost:4000', url: 'https://staging.rosita.k2.dev' },
         ],
       },
     })

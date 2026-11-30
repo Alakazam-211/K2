@@ -20,7 +20,7 @@ const ITEM_7F = {
   notes: [{ by: 'dana', role: 'member', text: 'I need this for the payroll run', at: 1761060300 }],
   askedFor: 'dana',
   askers: null,
-  approvers: { floor: 'admin', label: 'owner or admin', names: ['rosson', 'maya'] },
+  approvers: { floor: 'admin', label: 'owner or admin', names: ['rosita', 'maya'] },
   proof: { kind: 'click' },
   expiresAt: 1761319200,
   settingsPage: 'workspaces/billing/agent',
@@ -29,7 +29,7 @@ const ITEM_7F = {
   undo: null,
 }
 
-const ROSSON = { login: 'rosson', role: 'owner', via: 'login', mode: 'approve', canAnswer: true, isAsker: false }
+const ROSITA = { login: 'rosita', role: 'owner', via: 'login', mode: 'approve', canAnswer: true, isAsker: false }
 const DANA = { login: 'dana', role: 'member', via: 'login', mode: 'wait', canAnswer: false, isAsker: true }
 const LEE = { login: 'lee', role: 'member', via: 'login', mode: 'wait', canAnswer: false, isAsker: false }
 
@@ -41,7 +41,7 @@ export function permissionDoc(o: {
   options?: string[]
   result?: Json | null
 }): Json {
-  const viewer = o.viewer ?? ROSSON
+  const viewer = o.viewer ?? ROSITA
   const options = o.options ?? (viewer.mode === 'approve' ? ['Allow', 'Deny'] : [])
   return {
     id: 'tc_7f3a2c90',
@@ -68,15 +68,15 @@ export function permissionDoc(o: {
   }
 }
 
-export const VIEWERS = { rosson: ROSSON, dana: DANA, lee: LEE }
+export const VIEWERS = { rosita: ROSITA, dana: DANA, lee: LEE }
 
 /** §11.2: approved from the phone, with "Turn off again". */
 export const APPROVED = {
-  choice: { status: 'answered', answer: 'Allow', answeredBy: { kind: 'user', login: 'rosson' }, answeredAt: 1761061200 },
+  choice: { status: 'answered', answer: 'Allow', answeredBy: { kind: 'user', login: 'rosita' }, answeredAt: 1761061200 },
   result: { message: 'Allowed. Turn it off again in Settings → Workspaces → billing → Agent.', outcome: 'approved' },
   view: {
     state: 'approved',
-    answer: { decision: 'allow', by: 'rosson', via: 'phone', at: 1761061200, reason: null },
+    answer: { decision: 'allow', by: 'rosita', via: 'phone', at: 1761061200, reason: null },
     undo: { label: 'Turn off again', until: 1761666000 },
   },
 }
@@ -99,7 +99,7 @@ export const CONFIRM_VIEW = {
   why: { by: 'shopdev', text: 'The storefront needs its API process to take checkout calls' },
   notes: [],
   askedFor: null,
-  approvers: { floor: 'owner', label: 'owner', names: ['rosson'] },
+  approvers: { floor: 'owner', label: 'owner', names: ['rosita'] },
   proof: { kind: 'confirm', action: 'app-approve', secretId: 'ar_22' },
   settingsPage: 'app-approvals',
 }
@@ -112,7 +112,7 @@ export function batchDoc(o: { canAnswerAll?: boolean; items?: Json[]; state?: st
     notes: [],
     askedFor: null,
     why: { by: 'billing', text: 'Set up the App' },
-    approvers: { floor: 'owner', label: 'owner', names: ['rosson'] },
+    approvers: { floor: 'owner', label: 'owner', names: ['rosita'] },
     ...extra,
   })
   const items = o.items ?? [
@@ -157,8 +157,8 @@ export function batchDoc(o: { canAnswerAll?: boolean; items?: Json[]; state?: st
           v: 1,
           kind: 'batch',
           state: o.state ?? 'pending',
-          viewer: o.viewer ?? { ...ROSSON, canAnswerAll: o.canAnswerAll ?? false },
-          approvers: { floor: 'owner', label: 'owner', names: ['rosson'] },
+          viewer: o.viewer ?? { ...ROSITA, canAnswerAll: o.canAnswerAll ?? false },
+          approvers: { floor: 'owner', label: 'owner', names: ['rosita'] },
           expiresAt: 1761319200,
           items,
         },

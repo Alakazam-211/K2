@@ -1,7 +1,7 @@
 // Settings → Network → Home Sync (homes-sync-v1, 0.46.1). People see the
 // sections inside Home as groups; the feature is Home sync.
 //
-// Rosson (ticket 4f537560): one home server per person, local-first. The
+// One home server per person, local-first. The
 // desktop syncs its Homes with its own daemon; a phone picks its server and
 // that server lists the devices syncing from it. Here: this computer's sync
 // state, "Change Home sync" / "Sync again", and the devices syncing their Homes
@@ -258,7 +258,7 @@ export function HomesSyncSection(props: {
     }
   }
 
-  // Rosson 11-11: "Stop syncing" read as a scare word. The button says
+  // "Stop syncing" read as a scare word. The button says
   // "Change Home sync"; turning it off is a choice inside, with what it
   // keeps spelled out.
   const change = async (): Promise<void> => {

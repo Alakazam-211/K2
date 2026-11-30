@@ -43,7 +43,7 @@ async function pick(row: HTMLElement, trigger: string, option: string): Promise<
 }
 
 describe('General page order', () => {
-  it('the app font sits below the app and CLI versions (Rosson 2026-10-16)', () => {
+  it('the app font sits below the app and CLI versions', () => {
     const src = readFileSync(join(__dirname, '../sections/GeneralSection.tsx'), 'utf8')
     const body = src.slice(src.indexOf('function GeneralTab('))
     const version = body.indexOf('<AppVersionRow')

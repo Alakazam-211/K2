@@ -1,4 +1,4 @@
-// Step through the Home nav's rows from the keyboard (Rosson 2026-11-16):
+// Step through the Home nav's rows from the keyboard:
 //
 //   ⌥⌘↑ the row above the selected one · ⌥⌘↓ the row below   (macOS)
 //   Ctrl+Alt+Up / Ctrl+Alt+Down                              (Linux / Windows)

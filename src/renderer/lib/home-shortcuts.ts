@@ -30,11 +30,11 @@ export interface ChordEvent {
 /**
  * The Home switcher: Cmd+Option+1–9 (⌥⌘N) selects the Nth named Home, on
  * the Home page only. It is the Agents page's own workspace-switch chord
- * (Rosson 2026-10-04: "like we did on the agents page"), with the same
+ * ("like we did on the agents page"), with the same
  * modifiers on every platform (`metaKey` + `altKey`, as that handler reads
  * them) and the same `⌥⌘` glyphs.
  *
- * Rosson first asked for Cmd+Shift+1–9. It is NOT the default: macOS keeps
+ * Cmd+Shift+1–9 was the first ask. It is NOT the default: macOS keeps
  * Cmd+Shift+3, 4 and 5 (and 6 on Touch Bar Macs) for screenshots. The app
  * never receives those keys, and taking them would break screenshots.
  */

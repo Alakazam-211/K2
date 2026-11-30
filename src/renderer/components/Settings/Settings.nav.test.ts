@@ -92,7 +92,7 @@ describe('Settings nav Apps', () => {
   })
 })
 
-describe('Settings nav Gardens page (0.46.3, Rosson 2026-10-23: one page, like Apps and Workspaces)', () => {
+describe('Settings nav Gardens page (0.46.3, one page, like Apps and Workspaces)', () => {
   it('Gardens is one top-level page beneath Tickets and above Context Catalog; no Gardens group, no data leaves', () => {
     expect(src).not.toContain("title: 'Gardens'")
     const tickets = src.indexOf("{ kind: 'item', id: 'tickets', label: 'Tickets' },")
@@ -115,7 +115,7 @@ describe('Settings nav Gardens page (0.46.3, Rosson 2026-10-23: one page, like A
   })
 })
 
-describe('Settings nav Language Models group (0.46, Rosson: Subs / Tokens · Providers / Models · Usage)', () => {
+describe('Settings nav Language Models group (0.46, Subs / Tokens · Providers / Models · Usage)', () => {
   it('Language Models is a group: Subs / Tokens, Providers / Models, Usage, before Access', () => {
     const start = src.indexOf("title: 'Language Models'")
     const server = src.indexOf("title: 'Access'")

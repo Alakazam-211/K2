@@ -33,13 +33,13 @@ const ANSWERED = {
     ...PENDING.choice,
     status: 'answered',
     answer: 'Always trust this folder',
-    answeredBy: { kind: 'user', login: 'baden' },
+    answeredBy: { kind: 'user', login: 'bixby' },
     answeredAt: 1793978568,
     action: { ...PENDING.choice.action, result: { decision: 'always', message: 'Always trusted. Undo in Settings → Workspaces.' } },
   },
 }
 
-const STALE_HINT = '“Always trust this folder” by baden at 2026-11-05 15:12 UTC. Always trusted. Undo in Settings → Workspaces.'
+const STALE_HINT = '“Always trust this folder” by bixby at 2026-11-05 15:12 UTC. Always trusted. Undo in Settings → Workspaces.'
 
 function itemOf(doc: Record<string, unknown>): OverlayThreadItem {
   return threadItemsFromSnapshot({ conversation_id: 'c', items: [{ collection: 'thread', seq: 41, id: doc.id, doc }] }).items[0]
@@ -101,7 +101,7 @@ describe('staleCardFrame', () => {
     expect([c.status, c.answer, c.answeredBy?.login, c.resultMessage]).toEqual([
       'answered',
       'Always trust this folder',
-      'baden',
+      'bixby',
       'Always trusted. Undo in Settings → Workspaces.',
     ])
   })
@@ -116,7 +116,7 @@ describe('staleCardFrame', () => {
   it('renders the updated card as answered, with who answered and the result', () => {
     const [item] = applyOverlayFrame([itemOf(PENDING)], staleCardFrame(staleRefusal())!, 0)
     render(<ThreadBubble item={item} mine={false} author="k2-market-research" timeLabel="now" viewer={null} nowSec={1793978600} onAnswer={() => Promise.resolve()} />)
-    expect(screen.getByTestId('thread-choice-answered-by').textContent).toBe('answered by baden')
+    expect(screen.getByTestId('thread-choice-answered-by').textContent).toBe('answered by bixby')
     expect(screen.getByTestId('thread-choice-result').textContent).toBe('Always trusted. Undo in Settings → Workspaces.')
     for (const b of screen.getAllByTestId('thread-choice-chip')) expect((b as HTMLButtonElement).disabled).toBe(true)
   })

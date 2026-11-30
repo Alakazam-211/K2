@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Thread file objects must survive the trip from the daemon to the screen
-// (0.46.1 RC smoke, Rosson 2026-10-18): Cortana's Thread on mac-b showed
+// (0.46.1 RC smoke): Corvina's Thread on mac-q showed
 // seqs 59–62 without their chips and seq 63 (files only) as an empty
 // bubble, although `GET /cli/thread` carried `attachments`. The page went
 // through `threadItemsFromSnapshot` → `coerceItem`, which rebuilt the doc
@@ -63,12 +63,12 @@ function wireFile(path: string, extra: Record<string, unknown> = {}): Record<str
   }
 }
 
-/** The `GET /cli/thread?addr=cortana&limit=10` body, trimmed to the items
- *  Rosson saw: text + files (59), and a files-only post (63). */
+/** The `GET /cli/thread?addr=corvina&limit=10` body, trimmed to the items
+ *  seen live: text + files (59), and a files-only post (63). */
 const WIRE = {
   ok: true,
   collection: 'thread',
-  addr: 'cortana',
+  addr: 'corvina',
   conversation_id: 'conv-1',
   has_more: false,
   pastAddresses: [],
@@ -81,7 +81,7 @@ const WIRE = {
       doc: {
         id: 'm59',
         kind: 'text',
-        from: 'cortana',
+        from: 'corvina',
         to: 'owner',
         created_at: 1_760_000_000,
         body: 'Here are the two files.',
@@ -96,7 +96,7 @@ const WIRE = {
       doc: {
         id: 'm63',
         kind: 'text',
-        from: 'cortana',
+        from: 'corvina',
         to: 'owner',
         created_at: 1_760_000_100,
         body: '',
@@ -170,7 +170,7 @@ describe('Thread file objects survive the load', () => {
 
   it('a loaded Thread draws the chips under the text, and a files-only post has no empty bubble', () => {
     threadHook.items = threadItemsFromSnapshot(WIRE).items
-    const { container } = renderInRoom(room, <ThreadOverlayPane addr="cortana" conversationId="conv-1" />)
+    const { container } = renderInRoom(room, <ThreadOverlayPane addr="corvina" conversationId="conv-1" />)
     const rows = [...container.querySelectorAll('[data-testid="thread-item"]')]
     expect(rows.map((r) => r.getAttribute('data-seq'))).toEqual(['59', '63'])
 
@@ -190,7 +190,7 @@ describe('Thread file objects survive the load', () => {
   it('the Zen Garden Thread widget\'s bubble (same ThreadBubble) draws the loaded chips too', () => {
     const [m59] = threadItemsFromSnapshot(WIRE).items
     const { container } = render(
-      <ThreadBubble item={m59} mine={false} author="cortana" timeLabel="8m ago" viewer={null} />,
+      <ThreadBubble item={m59} mine={false} author="corvina" timeLabel="8m ago" viewer={null} />,
     )
     expect(container.querySelectorAll('[data-thread-files] [data-thread-file]').length).toBe(2)
   })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The built-in Diary widget, k2:diary@1 (prd-zen-user-widgets-v2 UWB21,
-// UWB24; the haunted Diary, Rosson 2026-10-08), run byte for byte against a
+// UWB24; the haunted Diary), run byte for byte against a
 // fake `k2` object with a hand-cranked frame clock. The real frame, bridge
 // and caps are B4's (TUW3.x); this pins the widget's own behaviour:
 //   - one page per agent on THIS computer: a remote server's row never gets
@@ -180,12 +180,12 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('one page per agent on this computer: a remote agent never gets a page; labels stay text; ready once', async () => {
     const h = await harness({ reduced: true })
-    h.rows([row('cortana', 0, { label: '<img src=x onerror=alert(1)>' }), remote('julie', 1), row('nora', 2)])
+    h.rows([row('corvina', 0, { label: '<img src=x onerror=alert(1)>' }), remote('julie', 1), row('nora', 2)])
     expect(h.who()).toBe('<img src=x onerror=alert(1)>')
     expect(document.querySelector('#who img, .page img')).toBeNull()
     expect(h.$('caption').textContent).toBe('you are writing to')
     expect(h.$('folio').textContent).toBe('page i of ii')
-    expect(h.following()).toEqual(['cortana::local'])
+    expect(h.following()).toEqual(['corvina::local'])
     // Every page, turned through: never Julie (box.example.test).
     const seen = [h.who()]
     for (let i = 0; i < 3; i++) {
@@ -193,15 +193,15 @@ describe('k2:diary@1, the haunted Diary', () => {
       seen.push(h.who())
     }
     expect([...new Set(seen)]).toEqual(['<img src=x onerror=alert(1)>', 'Nora'])
-    expect(h.k2.thread.subscribe.mock.calls.map((c) => c[0])).toEqual(['cortana::local', 'nora::local'])
+    expect(h.k2.thread.subscribe.mock.calls.map((c) => c[0])).toEqual(['corvina::local', 'nora::local'])
     expect(document.body.textContent).not.toContain('Julie')
-    h.rows([row('cortana', 0), remote('julie', 1), row('nora', 2)])
+    h.rows([row('corvina', 0), remote('julie', 1), row('nora', 2)])
     expect(h.k2.ready).toHaveBeenCalledTimes(1)
   })
 
   it('turning the page changes who you write to; your words go to that agent’s Thread only', async () => {
     const h = await harness({ reduced: true })
-    h.rows([row('cortana', 0), row('nora', 1)])
+    h.rows([row('corvina', 0), row('nora', 1)])
     expect((h.$('prev') as HTMLButtonElement).disabled).toBe(true)
     h.key('PageDown')
     expect(h.who()).toBe('Nora')
@@ -217,24 +217,24 @@ describe('k2:diary@1, the haunted Diary', () => {
     await flush()
     // A keyboard click on the back corner turns back; the pen follows.
     h.$('prev').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
-    expect(h.who()).toBe('Cortana')
-    h.view('cortana::local', { items: [] })
+    expect(h.who()).toBe('Corvina')
+    h.view('corvina::local', { items: [] })
     ink.value = 'And you?'
     h.$('pen').dispatchEvent(new Event('submit', { cancelable: true }))
     expect(h.k2.thread.post.mock.calls).toEqual([
       ['nora::local', 'Who wrote here before me?'],
-      ['cortana::local', 'And you?'],
+      ['corvina::local', 'And you?'],
     ])
   })
 
   it('arrows don’t turn the page while you are writing; PageDown does', async () => {
     const h = await harness({ reduced: true })
-    h.rows([row('cortana', 0), row('nora', 1)])
-    h.view('cortana::local', { items: [] })
+    h.rows([row('corvina', 0), row('nora', 1)])
+    h.view('corvina::local', { items: [] })
     const ink = h.$('ink') as HTMLTextAreaElement
     ink.value = 'half a thought'
     ink.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-    expect(h.who()).toBe('Cortana')
+    expect(h.who()).toBe('Corvina')
     ink.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }))
     expect(h.who()).toBe('Nora')
     // The draft waits on its own page.
@@ -244,14 +244,14 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('with motion, a turn lifts the old page as a leaf over the new one, then follows the new Thread', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0), row('nora', 1)])
+    h.rows([row('corvina', 0), row('nora', 1)])
     h.$('next').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
     const leaf = document.querySelector<HTMLElement>('.leaf.next')
     expect(leaf).not.toBeNull()
     // The leaf is a copy: no ids, nothing to focus.
     expect(leaf?.querySelector('[id]')).toBeNull()
     expect(h.who()).toBe('Nora')
-    expect(h.following()).toEqual(['cortana::local'])
+    expect(h.following()).toEqual(['corvina::local'])
     h.advance(300)
     expect(leaf?.style.transform).toMatch(/^rotateY\(-\d+(\.\d+)?deg\)$/)
     h.settle()
@@ -261,7 +261,7 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('grab the corner and drag: a tiny tug lifts nothing, a real drag turns the page', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0), row('nora', 1)])
+    h.rows([row('corvina', 0), row('nora', 1)])
     const next = h.$('next')
     next.setPointerCapture = () => {}
     const pointer = (type: string, x: number): void =>
@@ -280,12 +280,12 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('history is shown whole; a new reply bleeds in as handwriting; a tap shows it all', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0)])
-    h.view('cortana::local', { items: [item(1, 'hello', true), item(2, 'old reply', false)] })
+    h.rows([row('corvina', 0)])
+    h.view('corvina::local', { items: [item(1, 'hello', true), item(2, 'old reply', false)] })
     expect(h.$('entries').textContent).toContain('old reply')
     expect(document.querySelector('.entry.bleeding')).toBeNull()
     const reply = 'A new reply, bleeding through the paper.'
-    h.view('cortana::local', { items: [item(1, 'hello', true), item(2, 'old reply', false), item(3, 'next', true), item(4, reply, false)] })
+    h.view('corvina::local', { items: [item(1, 'hello', true), item(2, 'old reply', false), item(3, 'next', true), item(4, reply, false)] })
     const body = document.querySelector('.entry.bleeding .body') as HTMLElement
     expect(body).not.toBeNull()
     h.advance(200)
@@ -294,7 +294,7 @@ describe('k2:diary@1, the haunted Diary', () => {
     // The wet edge of the ink is its own span.
     expect(body.querySelector('.wet')?.textContent?.length).toBeGreaterThan(0)
     // A later push (the turn ends) keeps the hand going, not restarting it.
-    h.view('cortana::local', { items: [item(1, 'hello', true), item(2, 'old reply', false), item(3, 'next', true), item(4, reply, false)], turn: null })
+    h.view('corvina::local', { items: [item(1, 'hello', true), item(2, 'old reply', false), item(3, 'next', true), item(4, reply, false)], turn: null })
     expect(document.querySelector('.entry.bleeding')).not.toBeNull()
     h.$('sheet').dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(document.querySelector('.entry.bleeding')).toBeNull()
@@ -303,16 +303,16 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('a page with no history still bleeds in its first reply', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0)])
-    h.view('cortana::local', { items: [] })
+    h.rows([row('corvina', 0)])
+    h.view('corvina::local', { items: [] })
     expect(h.$('note').textContent).toBe('A blank page. Write something, and see what writes back.')
-    h.view('cortana::local', { items: [item(7, 'I have been waiting.', false)] })
+    h.view('corvina::local', { items: [item(7, 'I have been waiting.', false)] })
     expect(document.querySelector('.entry.bleeding')).not.toBeNull()
   })
 
   it('reduced motion: the turn is instant with no leaf, and replies arrive whole', async () => {
     const h = await harness({ reduced: true })
-    h.rows([row('cortana', 0), row('nora', 1)])
+    h.rows([row('corvina', 0), row('nora', 1)])
     expect(document.documentElement.classList.contains('reduced')).toBe(true)
     h.$('next').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
     expect(document.querySelector('.leaf')).toBeNull()
@@ -325,23 +325,23 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('sending soaks the ink into the page and fades your words', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0)])
-    h.view('cortana::local', { items: [] })
+    h.rows([row('corvina', 0)])
+    h.view('corvina::local', { items: [] })
     const ink = h.$('ink') as HTMLTextAreaElement
     expect(h.$('pen').hidden).toBe(false)
-    ink.value = 'Dear Cortana, how goes it?'
+    ink.value = 'Dear Corvina, how goes it?'
     ink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
-    expect(h.k2.thread.post).toHaveBeenCalledWith('cortana::local', 'Dear Cortana, how goes it?')
+    expect(h.k2.thread.post).toHaveBeenCalledWith('corvina::local', 'Dear Corvina, how goes it?')
     expect(h.$('soak').classList.contains('on')).toBe(true)
     await flush()
-    h.view('cortana::local', { items: [{ ...item(99, 'Dear Cortana, how goes it?', true), id: 'm99' }] })
+    h.view('corvina::local', { items: [{ ...item(99, 'Dear Corvina, how goes it?', true), id: 'm99' }] })
     expect(document.querySelector('.entry.mine.absorbed')).not.toBeNull()
   })
 
   it('a refused post gives the words back and says why, in the Diary’s words', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0)])
-    h.view('cortana::local', { items: [] })
+    h.rows([row('corvina', 0)])
+    h.view('corvina::local', { items: [] })
     h.k2.thread.post.mockRejectedValueOnce(Object.assign(new Error('off'), { code: 'sending_off' }))
     const ink = h.$('ink') as HTMLTextAreaElement
     ink.value = 'kept'
@@ -354,14 +354,14 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('working stirs the ink; needs-you lifts the bookmark, and the corner toward a calling page smoulders', async () => {
     const h = await harness({ reduced: true })
-    h.rows([row('cortana', 0), row('mara', 1, { needsYou: true, activity: 'needs-you' })])
+    h.rows([row('corvina', 0), row('mara', 1, { needsYou: true, activity: 'needs-you' })])
     expect(h.$('next').classList.contains('calls')).toBe(true)
     expect(h.$('prev').classList.contains('calls')).toBe(false)
-    h.view('cortana::local', { items: [item(1, 'hi', true)], turn: { state: 'working', since: 1 } })
+    h.view('corvina::local', { items: [item(1, 'hi', true)], turn: { state: 'working', since: 1 } })
     expect(h.$('stir').hidden).toBe(false)
     expect(h.$('mood').textContent).toBe('stirs…')
     expect(h.$('bookmark').hidden).toBe(true)
-    h.view('cortana::local', { items: [item(1, 'hi', true)], turn: { state: 'needs-you', since: 1 } })
+    h.view('corvina::local', { items: [item(1, 'hi', true)], turn: { state: 'needs-you', since: 1 } })
     expect(h.$('stir').hidden).toBe(true)
     expect(h.$('bookmark').hidden).toBe(false)
     expect(h.$('mood').textContent).toBe('is calling for you')
@@ -369,10 +369,10 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('scrolling to the top of a page reads older words with beforeSeq', async () => {
     const h = await harness({ reduced: true })
-    h.rows([row('cortana', 0)])
-    h.view('cortana::local', { items: [item(5, 'first', true), item(6, 'r1', false)], hasMore: true })
+    h.rows([row('corvina', 0)])
+    h.view('corvina::local', { items: [item(5, 'first', true), item(6, 'r1', false)], hasMore: true })
     h.$('sheet').dispatchEvent(new Event('scroll'))
-    expect(h.k2.thread.read).toHaveBeenCalledWith('cortana::local', { beforeSeq: 5, limit: 50 })
+    expect(h.k2.thread.read).toHaveBeenCalledWith('corvina::local', { beforeSeq: 5, limit: 50 })
     await flush()
     await flush()
     expect(h.$('entries').textContent).toContain('the very first words')
@@ -380,14 +380,14 @@ describe('k2:diary@1, the haunted Diary', () => {
 
   it('choice cards answer through thread.answer; secret cards stay in K2', async () => {
     const h = await harness()
-    h.rows([row('cortana', 0)])
+    h.rows([row('corvina', 0)])
     const choice = { prompt: 'Ship it?', options: [{ label: 'Yes' }, { label: 'No' }], allow_custom: false, status: 'pending' }
-    h.view('cortana::local', {
+    h.view('corvina::local', {
       items: [item(1, 'q', true), item(2, '', false, { kind: 'ask', choice }), item(3, '', false, { kind: 'secret' })],
     })
     const yes = [...document.querySelectorAll('.choice button')].find((b) => b.textContent === 'Yes') as HTMLButtonElement
     yes.click()
-    expect(h.k2.thread.answer).toHaveBeenCalledWith('cortana::local', 'm2', 'Yes')
+    expect(h.k2.thread.answer).toHaveBeenCalledWith('corvina::local', 'm2', 'Yes')
     expect(h.$('entries').textContent).toContain('Answer it in K2’s Thread')
   })
 
@@ -412,8 +412,8 @@ describe('k2:diary@1, the haunted Diary', () => {
   it('the hello comes after the script (the real order): the Diary waits for it, then subscribes and turns pages', async () => {
     const h = await harness({ reduced: true })
     expect(h.k2.agents.subscribe).toHaveBeenCalledTimes(1)
-    h.rows([row('cortana', 0)])
-    expect(h.who()).toBe('Cortana')
+    h.rows([row('corvina', 0)])
+    expect(h.who()).toBe('Corvina')
     expect(h.$('note').textContent).not.toContain('sealed')
     expect(h.k2.ready).toHaveBeenCalledTimes(1)
   })

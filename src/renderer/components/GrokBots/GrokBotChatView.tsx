@@ -311,7 +311,7 @@ export default function GrokBotChatView({ hostKey, agentId }: { hostKey: string;
       data-home-chat-tile=""
     >
       {/* The top section: the bot's name and status. No stale warning
-          (Rosson 2026-10-15: "We don't need to tell people that"). */}
+          ("We don't need to tell people that"). */}
       <div className="border-b border-[var(--color-border)] px-4 py-2.5" data-testid="grokbot-chat-header">
         <div className="flex items-center gap-2.5">
           <ProjectAvatar

@@ -1,5 +1,5 @@
-// Settings → General → "Show a copy button beside links on hover" (Rosson
-// 2026-11-04): brings back 0.46.7's hover copy icon beside links in chat
+// Settings → General → "Show a copy button beside links on hover":
+// brings back 0.46.7's hover copy icon beside links in chat
 // markdown (Threads, Zen Conversation, project chat, tickets), off by
 // default. Sits next to the font rows. Per client (localStorage,
 // `stores/chat-link-copy`), not a daemon setting. Right-click → "Copy link"

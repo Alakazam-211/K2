@@ -183,7 +183,7 @@ beforeEach(() => {
     projects: [project('p-sales', 'sales', { agentsCanUseCompute: 0 }), project('p-ops', 'ops')],
   } as never)
   useConfirmDialogStore.setState({ confirm: vi.fn(async () => true) } as never)
-  m.fetchComputeNodes.mockResolvedValue({ nodes: [PENDING, ONLINE], waitingCodes: [], controller: 'rosson.k2.dev' })
+  m.fetchComputeNodes.mockResolvedValue({ nodes: [PENDING, ONLINE], waitingCodes: [], controller: 'rosita.k2.dev' })
   m.fetchComputeGrants.mockResolvedValue([GRANT])
   m.fetchComputeJobs.mockResolvedValue([])
   m.fetchComputeEvents.mockResolvedValue([])
@@ -214,7 +214,7 @@ async function openTab(name: string): Promise<void> {
   fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${name}`) }))
 }
 
-describe('agents are not on this page (Rosson 2026-10-11)', () => {
+describe('agents are not on this page', () => {
   it('no "Agents that can use compute" section, no per-agent switches; a note points at the Agent tab', async () => {
     render(<ComputeSection />)
     await screen.findByTestId('compute-machines')
@@ -303,7 +303,7 @@ describe('nodes of this server', () => {
     m.fetchComputeNodes.mockResolvedValue({
       nodes: [{ ...ONLINE, controllerPause: 'paused' }],
       waitingCodes: [],
-      controller: 'rosson.k2.dev',
+      controller: 'rosita.k2.dev',
     })
     render(<ComputeSection />)
     await openTab('Machine settings')
@@ -331,7 +331,7 @@ describe('nodes of this server', () => {
     m.fetchComputeNodes.mockResolvedValue({
       nodes: [{ ...ONLINE, offer: { ...ONLINE.offer!, features: ['needs', 'system-packages'] } }],
       waitingCodes: [],
-      controller: 'rosson.k2.dev',
+      controller: 'rosita.k2.dev',
     })
     m.fetchComputeJobs.mockResolvedValue([
       {
@@ -377,7 +377,7 @@ describe('nodes of this server', () => {
       controllerFp: 'ff',
       enroll: 'ABCDE-FGHJK.0123456789abcdef',
       expiresAt: Math.floor(Date.now() / 1000) + 600,
-      controllerUrl: 'https://rosson.k2.dev',
+      controllerUrl: 'https://rosita.k2.dev',
       install: { linux: 'sudo linux-install', macos: 'sudo mac-install', enrollOnly: 'k2-node enroll x' },
       confirm: 'k2 compute node confirm mini-3 <code>',
     })
@@ -403,7 +403,7 @@ describe('this computer', () => {
 
   function fillCodeForm(sheet: HTMLElement): void {
     fireEvent.change(within(sheet).getByLabelText('Name for this computer'), { target: { value: 'mac-1' } })
-    fireEvent.change(within(sheet).getByLabelText('Server address'), { target: { value: 'https://rosson.k2.dev' } })
+    fireEvent.change(within(sheet).getByLabelText('Server address'), { target: { value: 'https://rosita.k2.dev' } })
     fireEvent.change(within(sheet).getByLabelText('Pairing code'), { target: { value: 'ABCDE-FGHJK.0123456789abcdef' } })
   }
 
@@ -423,7 +423,7 @@ describe('this computer', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Pair this computer' }))
     await waitFor(() =>
       expect(m.enableLocalNode).toHaveBeenCalledWith({
-        controller: 'https://rosson.k2.dev',
+        controller: 'https://rosita.k2.dev',
         enroll: 'ABCDE-FGHJK.0123456789abcdef',
         name: 'mac-1',
         privateHome: true,
@@ -472,7 +472,7 @@ describe('this computer', () => {
     m.fetchLocalStatus.mockResolvedValue({
       ...LOCAL_OFF,
       installed: true,
-      node: { state: 'pending', name: 'mac-1', controller: 'https://rosson.k2.dev', sas: '654321', node_fp: 'ab', control: 'active', running: [] },
+      node: { state: 'pending', name: 'mac-1', controller: 'https://rosita.k2.dev', sas: '654321', node_fp: 'ab', control: 'active', running: [] },
     })
     m.confirmComputeNode.mockResolvedValue({ ok: true })
     render(<ComputeSection />)
@@ -505,7 +505,7 @@ describe('this computer', () => {
     const acct = await import('../lib/compute-account')
     const conn = await import('./K2ConnectSection')
     vi.mocked(conn.getAccountAccessToken).mockResolvedValue('acc-tok')
-    vi.mocked(acct.listAccountServers).mockResolvedValue([{ label: 'rosson', status: 'active', tunnel_token: 'x' }])
+    vi.mocked(acct.listAccountServers).mockResolvedValue([{ label: 'rosita', status: 'active', tunnel_token: 'x' }])
     vi.mocked(acct.requestEnrollTicket).mockResolvedValue({ ok: true, ticket: 'tkt-1' })
     m.fetchLocalStatus.mockResolvedValue({
       ...LOCAL_OFF,
@@ -518,13 +518,13 @@ describe('this computer', () => {
     const sheet = await openSheet()
     fireEvent.change(within(sheet).getByLabelText('Name for this computer'), { target: { value: 'mac-1' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Pick one of your servers' }))
-    fireEvent.click(await within(sheet).findByRole('button', { name: 'rosson.k2.dev' }))
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'rosita.k2.dev' }))
     await waitFor(() =>
-      expect(acct.requestEnrollTicket).toHaveBeenCalledWith('acc-tok', { controllerSub: 'rosson', nodeFp: 'fp-local', nodeName: 'mac-1' }),
+      expect(acct.requestEnrollTicket).toHaveBeenCalledWith('acc-tok', { controllerSub: 'rosita', nodeFp: 'fp-local', nodeName: 'mac-1' }),
     )
     await waitFor(() =>
       expect(m.enableLocalNode).toHaveBeenCalledWith({
-        controller: 'https://rosson.k2.dev',
+        controller: 'https://rosita.k2.dev',
         ticket: 'tkt-1',
         name: 'mac-1',
         privateHome: true,
@@ -535,7 +535,7 @@ describe('this computer', () => {
 
   it('one-click with no node key yet: installs first, then pairs with the key the install returned', async () => {
     vi.mocked(getAccountAccessToken).mockResolvedValue('acc-tok')
-    vi.mocked(listAccountServers).mockResolvedValue([{ label: 'rosson', status: 'active', tunnel_token: 'x' }])
+    vi.mocked(listAccountServers).mockResolvedValue([{ label: 'rosita', status: 'active', tunnel_token: 'x' }])
     vi.mocked(requestEnrollTicket).mockResolvedValue({ ok: true, ticket: 'tkt-2' })
     m.enableLocalNode
       .mockResolvedValueOnce({ ok: true, step: 'installed', nodeFp: 'fp-new', message: 'installed' })
@@ -545,13 +545,13 @@ describe('this computer', () => {
     const sheet = await openSheet()
     fireEvent.change(within(sheet).getByLabelText('Name for this computer'), { target: { value: 'mac-1' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Pick one of your servers' }))
-    fireEvent.click(await within(sheet).findByRole('button', { name: 'rosson.k2.dev' }))
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'rosita.k2.dev' }))
     await waitFor(() => expect(m.enableLocalNode).toHaveBeenCalledTimes(2))
     expect(m.enableLocalNode.mock.calls[0][0]).toEqual({ name: 'mac-1', privateHome: true, remoteAdmin: 'policy' })
     expect(requestEnrollTicket).toHaveBeenCalledTimes(1)
-    expect(requestEnrollTicket).toHaveBeenCalledWith('acc-tok', { controllerSub: 'rosson', nodeFp: 'fp-new', nodeName: 'mac-1' })
+    expect(requestEnrollTicket).toHaveBeenCalledWith('acc-tok', { controllerSub: 'rosita', nodeFp: 'fp-new', nodeName: 'mac-1' })
     expect(m.enableLocalNode.mock.calls[1][0]).toEqual({
-      controller: 'https://rosson.k2.dev',
+      controller: 'https://rosita.k2.dev',
       ticket: 'tkt-2',
       name: 'mac-1',
       privateHome: true,
@@ -559,7 +559,7 @@ describe('this computer', () => {
     })
   })
 
-  // Rosson 2026-10-24 (ticket fd47ac33): two toggles right below the main
+  // Two toggles right below the main
   // one; policy on by default and sent with the enable (one root step);
   // full only when asked, and only while policy is on.
   it('remote admin: policy is on by default and rides the enable; full is hidden until policy is on', async () => {
@@ -736,7 +736,7 @@ describe('this computer', () => {
     const acct = await import('../lib/compute-account')
     const conn = await import('./K2ConnectSection')
     vi.mocked(conn.getAccountAccessToken).mockResolvedValue('acc-tok')
-    vi.mocked(acct.listAccountServers).mockResolvedValue([{ label: 'rosson', status: 'active', tunnel_token: 'x' }])
+    vi.mocked(acct.listAccountServers).mockResolvedValue([{ label: 'rosita', status: 'active', tunnel_token: 'x' }])
     vi.mocked(acct.requestEnrollTicket).mockResolvedValue({
       ok: false,
       unavailable: true,
@@ -752,9 +752,9 @@ describe('this computer', () => {
     const sheet = await openSheet()
     fireEvent.change(within(sheet).getByLabelText('Name for this computer'), { target: { value: 'mac-1' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Pick one of your servers' }))
-    fireEvent.click(await within(sheet).findByRole('button', { name: 'rosson.k2.dev' }))
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'rosita.k2.dev' }))
     await waitFor(() => expect(sheet.textContent).toContain("One-click isn't available on this account yet; use an enroll code"))
-    expect((within(sheet).getByLabelText('Server address') as HTMLInputElement).value).toBe('https://rosson.k2.dev')
+    expect((within(sheet).getByLabelText('Server address') as HTMLInputElement).value).toBe('https://rosita.k2.dev')
     expect(m.enableLocalNode).not.toHaveBeenCalled()
   })
 
@@ -803,7 +803,7 @@ describe('job tiers (prd-compute-job-tiers-v1, 0.46.5)', () => {
     m.fetchComputeNodes.mockResolvedValue({
       nodes: [ONLINE],
       waitingCodes: [],
-      controller: 'rosson.k2.dev',
+      controller: 'rosita.k2.dev',
       criticalPath: [{ submitter: 'k2/7f3a/builder-ptyd', workspace: 'k2', jobs: 2 }],
     })
     render(<ComputeSection />)
@@ -811,7 +811,7 @@ describe('job tiers (prd-compute-job-tiers-v1, 0.46.5)', () => {
     const line = await screen.findByTestId('compute-critical-path')
     expect(line.textContent).toContain('k2/7f3a/builder-ptyd has Priority: 2 jobs')
     cleanup()
-    m.fetchComputeNodes.mockResolvedValue({ nodes: [ONLINE], waitingCodes: [], controller: 'rosson.k2.dev', criticalPath: [] })
+    m.fetchComputeNodes.mockResolvedValue({ nodes: [ONLINE], waitingCodes: [], controller: 'rosita.k2.dev', criticalPath: [] })
     render(<ComputeSection />)
     await openTab('Jobs')
     await screen.findByTestId('compute-jobs-empty')
@@ -822,7 +822,7 @@ describe('job tiers (prd-compute-job-tiers-v1, 0.46.5)', () => {
     m.fetchComputeNodes.mockResolvedValue({
       nodes: [{ ...ONLINE, queueTiers: { ci: 1, priority: 0, normal: 3 } }],
       waitingCodes: [],
-      controller: 'rosson.k2.dev',
+      controller: 'rosita.k2.dev',
     })
     render(<ComputeSection />)
     await openTab('Machine settings')
@@ -832,7 +832,7 @@ describe('job tiers (prd-compute-job-tiers-v1, 0.46.5)', () => {
     m.fetchComputeNodes.mockResolvedValue({
       nodes: [{ ...ONLINE, queueTiers: { ci: 0, priority: 0, normal: 0 } }],
       waitingCodes: [],
-      controller: 'rosson.k2.dev',
+      controller: 'rosita.k2.dev',
     })
     render(<ComputeSection />)
     await openTab('Machine settings')
@@ -904,7 +904,7 @@ describe('package requests and host facts (prd-compute-self-serve-environments-v
   }
 
   it('each node shows its host line, manager, policy, open requests and the reboot badge behind Show; an empty requests card stays hidden', async () => {
-    m.fetchComputeNodes.mockResolvedValue({ nodes: [HOSTED], waitingCodes: [], controller: 'rosson.k2.dev' })
+    m.fetchComputeNodes.mockResolvedValue({ nodes: [HOSTED], waitingCodes: [], controller: 'rosita.k2.dev' })
     render(<ComputeSection />)
     await openTab('Machine settings')
     const card = await screen.findByTestId('compute-node-mini-2')
@@ -921,12 +921,12 @@ describe('package requests and host facts (prd-compute-self-serve-environments-v
   })
 
   it('this machine, when it is one of the listed nodes, shows its policy and open requests beside the approved list', async () => {
-    m.fetchComputeNodes.mockResolvedValue({ nodes: [HOSTED], waitingCodes: [], controller: 'rosson.k2.dev' })
+    m.fetchComputeNodes.mockResolvedValue({ nodes: [HOSTED], waitingCodes: [], controller: 'rosita.k2.dev' })
     m.fetchLocalStatus.mockResolvedValue({
       ...LOCAL_OFF,
       installed: true,
       platform: 'linux',
-      node: { state: 'online', name: 'mini-2', node_fp: 'fp1', controller: 'https://rosson.k2.dev', control: 'active', running: [] },
+      node: { state: 'online', name: 'mini-2', node_fp: 'fp1', controller: 'https://rosita.k2.dev', control: 'active', running: [] },
       packages: { manager: 'apt', approved: ['cmake'], installer: true },
     })
     vi.mocked(pkgApi.fetchNodePackages).mockResolvedValue({
@@ -960,7 +960,7 @@ describe('package requests and host facts (prd-compute-self-serve-environments-v
   })
 
   it('this machine under another server: no package summary for it', async () => {
-    m.fetchComputeNodes.mockResolvedValue({ nodes: [HOSTED], waitingCodes: [], controller: 'rosson.k2.dev' })
+    m.fetchComputeNodes.mockResolvedValue({ nodes: [HOSTED], waitingCodes: [], controller: 'rosita.k2.dev' })
     m.fetchLocalStatus.mockResolvedValue({
       ...LOCAL_OFF,
       installed: true,

@@ -58,9 +58,9 @@ export type ThreadFloatId =
   | 'history'
   | 'refresh'
 
-/** The only objects split view's Thread column shows (Rosson, 2026-11-10:
- *  "the agent name and image can stay in the thread like it was, same with
- *  the search and the bell icon"): what belongs to the Thread. The view
+/** The only objects split view's Thread column shows (the
+ *  agent name and image stay in the thread as they were, and so do
+ *  the search and the bell icon): what belongs to the Thread. The view
  *  menu, Token, the session and restart are on split view's bar; the
  *  drawers' selector stays in Thread view (split view picks its sides). A
  *  Chatter column standing in for the Thread shows these less what Chatter
@@ -85,7 +85,7 @@ export const CHATTER_VIEW_FLOATS: ReadonlySet<ThreadFloatId> = new Set<ThreadFlo
 
 /** An agent tile on the Projects page, in Thread view (prd-projects-threads-v1
  *  §3.3): search and the bell only. They sit in the tile's bar, beside its
- *  name and view picker, not floating over the Thread (Rosson, 2026-11-11;
+ *  name and view picker, not floating over the Thread (see
  *  Projects/TileBarTools.tsx). Restart, Token and the session history stay
  *  on the Agents page. */
 export const TILE_THREAD_FLOATS: ReadonlySet<ThreadFloatId> = new Set<ThreadFloatId>(['bell', 'search'])

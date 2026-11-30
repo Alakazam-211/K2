@@ -1,5 +1,5 @@
-// Stick-to-bottom for a scrolling message list (Zen conversation; Rosson
-// 2026-10-04, the "working dots vanish when I type" and "messages don't move
+// Stick-to-bottom for a scrolling message list (Zen conversation;
+// the "working dots vanish on typing" and "messages don't move
 // up with the box" bugs).
 //
 // The rule:

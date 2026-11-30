@@ -299,7 +299,7 @@ export function pickerGroups(list: readonly TemplateSummary[]): { builtIn: Templ
   return { builtIn, yours }
 }
 
-/** "user:rosson" → "rosson", "agent:scout" → "the agent scout". */
+/** "user:rosita" → "rosita", "agent:scout" → "the agent scout". */
 export function authorLabel(author: string): string {
   const a = author.trim()
   if (a.startsWith('user:')) return a.slice(5)

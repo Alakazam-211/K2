@@ -1,8 +1,8 @@
 // prd-zen-user-widgets-v2 UW25, UW32, UW38, UWB9 — a custom (agent-written)
 // widget's box on a Garden.
 //
-// No permissions (Rosson 2026-10-08: "If the widget exists, it should be
-// able to interact with agents"): a widget in your own Garden runs at
+// No permissions (a widget that exists can
+// interact with agents): a widget in your own Garden runs at
 // once, with every Garden-safe cap it asks for. There is no review card,
 // grant dialog, scope picker or Sending switch.
 //
@@ -20,8 +20,8 @@
 //      is "Reload <name>" in that menu instead (`zen-fill-reload`).
 //      Garden v3: a widget that reads data sources also gets "Open <host>"
 //      there for a source's link; K2's built-in data-source cards get the
-//      menu too. (Its "Ask an agent about this" rows went in 0.46.4, Rosson
-//      2026-10-23: not useful; `ZenSourceAsk` goes in 0.47.0.)
+//      menu too. (Its "Ask an agent about this" rows went in 0.46.4:
+//      not useful; `ZenSourceAsk` goes in 0.47.0.)
 //      prd-garden-access-v1 G26a: with Garden access on, an agent-written
 //      widget's menu also has History… (the widget history modal), read
 //      "History · not signed" when its live version fails the signer gate
@@ -352,7 +352,7 @@ export function ZenCustomWidget({ decl, bridge }: ZenWidgetProps): React.JSX.Ele
   }
   if (widget.state === 'broken' && !widget.hash) return brokenCard()
 
-  // 0. Its Beta core is off (the Board, Rosson 2026-11-01): one click turns
+  // 0. Its Beta core is off (the Board): one click turns
   //    it on; the daemon refuses its data meanwhile (`core_off`).
   if (core && coreState === 'checking') return wrap(<div data-zen-custom-waiting="" className="flex-1" />)
   if (core && coreState === 'off') {

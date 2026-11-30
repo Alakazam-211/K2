@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Workspace columns keep their dragged widths when you leave and come back
-// (Rosson 2026-10-14: a 2-column split came back half/half, a 3-column split
+// (before, a 2-column split came back half/half, a 3-column split
 // came back in thirds). Leaving a workspace stashes it — `splitCount` drops
 // to 1 and `activeWorkspaceKey` to null — and coming back restores the
 // split, and the old TerminalArea reset its widths on every `splitCount`

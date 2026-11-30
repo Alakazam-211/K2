@@ -111,12 +111,12 @@ describe('the sent message', () => {
 
   it('a post answer and a page keep `context`; a doc without one has none', () => {
     const item = overlayItemFromThreadPost(
-      { ok: true, id: 'm1', seq: 4, kind: 'text', from: 'rosson', body: 'ship it', via: 'compose', context: CONTEXT },
+      { ok: true, id: 'm1', seq: 4, kind: 'text', from: 'rosita', body: 'ship it', via: 'compose', context: CONTEXT },
       'ship it',
     )
     expect(item?.doc.context).toEqual(CONTEXT)
     expect(item?.doc.body, 'the body is the person’s text only').toBe('ship it')
-    const plain = overlayItemFromThreadPost({ ok: true, id: 'm2', seq: 5, kind: 'text', from: 'rosson', body: 'x' }, 'x')
+    const plain = overlayItemFromThreadPost({ ok: true, id: 'm2', seq: 5, kind: 'text', from: 'rosita', body: 'x' }, 'x')
     expect(plain && 'context' in plain.doc).toBe(false)
     // A malformed one is dropped.
     const bad = overlayItemFromThreadPost({ ok: true, id: 'm3', seq: 6, kind: 'text', from: 'r', body: 'x', context: { text: 'y' } }, 'x')
@@ -128,7 +128,7 @@ describe('the sent message', () => {
       collection: 'thread',
       seq: 4,
       id: 'm1',
-      doc: { id: 'm1', kind: 'text', from: 'rosson', body: 'ship it', via: 'compose', context: CONTEXT },
+      doc: { id: 'm1', kind: 'text', from: 'rosita', body: 'ship it', via: 'compose', context: CONTEXT },
     } as OverlayThreadItem
     render(<ThreadBubble item={item} mine author="You" timeLabel="now" viewer={null} nowSec={0} />)
     const line = q('[data-thread-context]')
@@ -141,7 +141,7 @@ describe('the sent message', () => {
       collection: 'thread',
       seq: 4,
       id: 'm1',
-      doc: { id: 'm1', kind: 'text', from: 'rosson', body: 'ship it', via: 'compose', context: CONTEXT },
+      doc: { id: 'm1', kind: 'text', from: 'rosita', body: 'ship it', via: 'compose', context: CONTEXT },
     } as OverlayThreadItem
     expect(projectZenThreadItem(item)?.doc).toMatchObject({ context: { text: 'Board: K2 Boards', widget: 'board-builder', placement: 'board' } })
     const projected = projectZenThreadItem(item)?.doc as { context?: Record<string, unknown> }

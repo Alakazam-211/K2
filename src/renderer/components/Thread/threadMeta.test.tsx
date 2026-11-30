@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Where a message's details go (Rosson 2026-11-09, from K2 Companion):
+// Where a message's details go (from K2 Companion):
 // another sender's "name • time" over the first bubble of their run; under
 // the last of yours one status line (the time, Sending…, Not sent, or the
 // Thread's "Delivered" / "Read"); nothing under the bubbles between. The
@@ -56,7 +56,7 @@ function me(id: string, at: number): OverlayThreadItem {
     collection: 'thread',
     seq: 0,
     id,
-    doc: { id, kind: 'text', from: 'Rosson', via: 'compose', author: { kind: 'owner', login: 'owner' }, created_at: at, body: `me ${id}` },
+    doc: { id, kind: 'text', from: 'Rosita', via: 'compose', author: { kind: 'owner', login: 'owner' }, created_at: at, body: `me ${id}` },
   }
 }
 
@@ -335,7 +335,7 @@ describe('the bubble without runs (Gardens) is as before', () => {
   })
 })
 
-describe('the ⋯ menu on your own messages (Rosson 2026-11-09)', () => {
+describe('the ⋯ menu on your own messages', () => {
   it('sits at the status line’s inner end, before the time or receipt, out of the flow', () => {
     pane([agent('a1', T0), me('m1', T0 + 10)])
     const status = statusLine('m1')!
@@ -405,7 +405,7 @@ describe('a deleted message after returning to the Thread', () => {
       doc: {
         id,
         kind: 'text',
-        from: 'Rosson',
+        from: 'Rosita',
         via: 'compose',
         author: { kind: 'owner', login: 'owner' },
         created_at: at,

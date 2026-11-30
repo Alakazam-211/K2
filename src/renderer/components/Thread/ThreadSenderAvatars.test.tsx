@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Sender pictures in a Thread (Rosson 2026-11-04, 2026-11-09): only once
+// Sender pictures in a Thread (2026-11-09): only once
 // two or more other senders are among the loaded messages, then on while
 // that Thread is open; one picture per run; never on your own messages; no
 // motion class under reduced motion. The picture sits beside the last
@@ -55,7 +55,7 @@ function me(i: number): OverlayThreadItem {
     collection: 'thread',
     seq: i + 1,
     id,
-    doc: { id, kind: 'text', from: 'Rosson', via: 'compose', author: { kind: 'owner', login: 'owner' }, created_at: 1_700_000_000 + i, body: `me ${i}` },
+    doc: { id, kind: 'text', from: 'Rosita', via: 'compose', author: { kind: 'owner', login: 'owner' }, created_at: 1_700_000_000 + i, body: `me ${i}` },
   }
 }
 
@@ -157,14 +157,14 @@ describe('threadSenderSlots', () => {
     const stamped = threadSender({ ...agent(1).doc, author: { kind: 'agent', login: agent(1).doc.from } })
     expect(stamped.kind).toBe('agent')
     expect(stamped.key).toBe(old.key)
-    const shell = threadSender({ ...agent(2).doc, from: 'Rosson', author: { kind: 'owner', login: 'owner' } })
+    const shell = threadSender({ ...agent(2).doc, from: 'Rosita', author: { kind: 'owner', login: 'owner' } })
     expect(shell.kind).toBe('person')
     expect(shell.key).toBe(threadSender(me(3).doc).key)
   })
 
   it('the owner on two clients is one sender, not two', () => {
     const a = threadSender(me(0).doc)
-    const b = threadSender({ ...me(1).doc, from: 'rosson-laptop' })
+    const b = threadSender({ ...me(1).doc, from: 'rosita-laptop' })
     expect(a.key).toBe(b.key)
   })
 
@@ -268,7 +268,7 @@ describe('Thread pane sender pictures', () => {
   })
 
   it('your own posts from another device are you, not a second sender', () => {
-    const other: OverlayThreadItem = { ...me(2), id: 'm2b', doc: { ...me(2).doc, id: 'm2b', from: 'rosson-phone' } }
+    const other: OverlayThreadItem = { ...me(2), id: 'm2b', doc: { ...me(2).doc, id: 'm2b', from: 'rosita-phone' } }
     threadHook.items = [me(0), agent(1), other, agent(3)]
     renderInRoom(room, <ThreadOverlayPane addr="sales" conversationId="c" />)
     expect(columnsOn()).toEqual([])

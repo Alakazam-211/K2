@@ -1,4 +1,4 @@
-// prd-zen-mode-v1 Z30, Z53, Z55, Z63 (Rosson 2026-10-04 answer 1) — the
+// prd-zen-mode-v1 Z30, Z53, Z55, Z63 — the
 // escape hatch that always works.
 //
 // Chord: ⌃⌘Z on macOS, Ctrl+Alt+Z on Linux and Windows. Checked against the

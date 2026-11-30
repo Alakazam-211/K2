@@ -1,9 +1,9 @@
-// Rosson 2026-10-08 — the New Garden modal: a name field and a browsable
+// The New Garden modal: a name field and a browsable
 // list of the catalog defaults as cards with a small preview sketch (the
 // Diary first, then Start with the default and Start empty and ask my
 // agent). Pick one, name it, Create: one step.
 //
-// No permissions (Rosson 2026-10-08): a catalog Garden's widgets work the
+// No permissions: a catalog Garden's widgets work the
 // moment it's created, like any widget in your own Garden. Nothing to
 // agree to, no scope picker, no agent chooser.
 //
@@ -41,7 +41,7 @@ export function ZenGardenSketch({ entry }: { entry: ZenTemplateInfo }): React.JS
         <path d="M22 10 v74" stroke="#8c6f43" strokeWidth="4" />
         <path d="M126 84 l12 -8 h-12 z" fill="#c9b183" />
         <text x="34" y="30" fontFamily="Caveat, cursive" fontSize="15" fontWeight="700" fill="#5c0f0f">
-          Cortana
+          Corvina
         </text>
         {[44, 54, 64].map((y, i) => (
           <path
@@ -141,7 +141,7 @@ export function ZenGardenSketch({ entry }: { entry: ZenTemplateInfo }): React.JS
 
 // ── The modal ─────────────────────────────────────────────────────────────
 
-/** The core a pick turns on (the Board, Rosson 2026-11-01): a Garden that
+/** The core a pick turns on (the Board): a Garden that
  *  needs a Beta core that's off. Adding it is the opt-in, so New Garden says
  *  so beside Create and the create sends `turnOnCore`. */
 export function zenNewGardenTurnsOn(entry: ZenTemplateInfo | null): string | null {

@@ -66,7 +66,7 @@ describe('extractBriefOptions', () => {
 describe('scopes', () => {
   const rows = [
     { id: 'a', status: 'waiting' as const, assignees: ['owner'] },
-    { id: 'b', status: 'answered' as const, assignees: ['Rosson'] },
+    { id: 'b', status: 'answered' as const, assignees: ['Rosita'] },
     { id: 'c', status: 'waiting' as const, assignees: ['julie'] },
     { id: 'd', status: 'waiting' as const, assignees: [] },
     { id: 'e', status: 'needs_discussion' as const, assignees: ['owner'] },
@@ -81,13 +81,13 @@ describe('scopes', () => {
   })
 
   it('me = owner + display name for the owner, the username for a Connect user', () => {
-    expect(myAssigneeNames({ owner: true, username: null }, 'Rosson')).toEqual(['owner', 'rosson'])
-    expect(myAssigneeNames({ owner: false, username: 'julie' }, 'Rosson')).toEqual(['julie'])
-    expect(myAssigneeNames(null, 'Rosson')).toEqual([])
+    expect(myAssigneeNames({ owner: true, username: null }, 'Rosita')).toEqual(['owner', 'rosita'])
+    expect(myAssigneeNames({ owner: false, username: 'julie' }, 'Rosita')).toEqual(['julie'])
+    expect(myAssigneeNames(null, 'Rosita')).toEqual([])
   })
 
   it('Mine = assigned to me; Waiting on me = mine and waiting or needs discussion; All = all', () => {
-    const owner = myAssigneeNames({ owner: true }, 'Rosson')
+    const owner = myAssigneeNames({ owner: true }, 'Rosita')
     expect(filterByScope(rows, 'mine', owner).map((r) => r.id)).toEqual(['a', 'b', 'e', 'g', 'h', 'i'])
     // Waiting + needs discussion kept; answered / planned / resolved /
     // dismissed dropped; unassigned (d, f) and someone else's (c) dropped.
@@ -107,13 +107,13 @@ describe('scopes', () => {
       { id: 'y', status: 'needs_discussion' as const, assignees: [' ZOE '] },
     ]
     const me = myAssigneeNames(
-      { owner: true, username: null, ticketMe: ['owner', 'rosson', ' Zoe ', '', 'owner'] },
+      { owner: true, username: null, ticketMe: ['owner', 'rosita', ' Zoe ', '', 'owner'] },
       'Ignored',
     )
-    expect(me).toEqual(['owner', 'rosson', 'zoe'])
+    expect(me).toEqual(['owner', 'rosita', 'zoe'])
     expect(filterByScope(linked, 'waiting', me).map((r) => r.id)).toEqual(['a', 'e', 'z', 'y'])
     // Without the link (older daemon / unlinked): zoe's tickets are not mine.
-    const unlinked = myAssigneeNames({ owner: true, username: null }, 'Rosson')
+    const unlinked = myAssigneeNames({ owner: true, username: null }, 'Rosita')
     expect(filterByScope(linked, 'waiting', unlinked).map((r) => r.id)).toEqual(['a', 'e'])
     // An empty daemon list is respected (no fallback guessing).
     expect(myAssigneeNames({ owner: false, username: 'julie', ticketMe: [] }, '')).toEqual([])
@@ -129,7 +129,7 @@ describe('scopes', () => {
 
   it('initials', () => {
     expect(assigneeInitials('julie')).toBe('J')
-    expect(assigneeInitials('Rosson Long')).toBe('RL')
+    expect(assigneeInitials('Rosita Long')).toBe('RL')
     expect(assigneeInitials('Owner')).toBe('O')
     expect(assigneeInitials('  ')).toBe('?')
   })

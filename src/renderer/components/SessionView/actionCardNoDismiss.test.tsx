@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // C13 (lane B), as changed in 0.46.11 (prd-popup-close-and-card-dismiss-v1,
-// Rosson: cards need a dismiss "because sometimes the question is no longer
+// Cards need a dismiss "because sometimes the question is no longer
 // relevant"): a person who may answer an action card may now dismiss it
 // (`thread/void`, the daemon checks the answer gate; nothing is applied or
 // denied). It is never a one-tap X: a Dismiss link opens a confirm line

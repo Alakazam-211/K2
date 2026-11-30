@@ -7,7 +7,7 @@ import { grokAgentStatus, remoteAgentStatus, remoteRowBadges, rowActionWord, row
 import type { PresenceActivity, RowStatus } from './home-status'
 import { parsePresenceActivity } from './host-pool'
 
-const row = { address: 'press::akzm.k2.dev', workspaceId: 'w1', label: 'press' }
+const row = { address: 'press::akri.k2.dev', workspaceId: 'w1', label: 'press' }
 const live: RowStatus = { kind: 'live', label: 'Live', people: [] }
 
 function st(kind: RowStatus['kind']): RowStatus {

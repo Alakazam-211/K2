@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Right-clicking an agent puts "Workspace Settings" first, with a separator
-// under it (Rosson 2026-11-18), in the Agents nav and in the Home nav, even
+// under it, in the Agents nav and in the Home nav, even
 // while the agent has unread (Mark all as read used to sit above it). Both
 // menus build through lib/agent-menu-order.ts; only the server and the
 // native menu are faked.

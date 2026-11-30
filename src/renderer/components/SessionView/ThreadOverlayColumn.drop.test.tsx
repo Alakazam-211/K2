@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// A file dropped anywhere on the Thread pane attaches to its message box
-// (Rosson 2026-11-16), through the box's own drop handler: the same chips,
+// A file dropped anywhere on the Thread pane attaches to its message box,
+// through the box's own drop handler: the same chips,
 // image previews, limits and refusals as a drop on the box. Fail loud.
 //
 //   1. A drop on the message list (or the empty pane) attaches; the drop

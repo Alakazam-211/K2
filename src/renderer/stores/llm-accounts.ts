@@ -175,7 +175,7 @@ export interface LlmAccountsDoc {
   switchNote: string
   keychainRepairs: KeychainRepair[]
   /** May THIS viewer change the server default (switch / next)? Admin
-   *  and above only (Rosson 2026-10-20); the daemon decides. */
+   *  and above only; the daemon decides. */
   canChangeDefault: boolean
   /** Why not, shown on the disabled control. */
   changeDefaultReason: string | null

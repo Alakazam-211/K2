@@ -202,7 +202,7 @@ describe('remote servers', () => {
     id: 'x',
     label: 'DHARMA',
     hostname: 'DHARMA.k2.dev',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 't',

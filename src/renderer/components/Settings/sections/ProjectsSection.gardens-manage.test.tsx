@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-// The Agent tab's "Manage Gardens and data sources" (0181, Rosson
-// 2026-10-16): off by default; one gesture = one agent-access write (toggle
+// The Agent tab's "Manage Gardens and data sources" (0181):
+// off by default; one gesture = one agent-access write (toggle
 // `gardens_manage`, the Owner/Admin route); the store patches
 // optimistically and rolls back on a refusal.
 

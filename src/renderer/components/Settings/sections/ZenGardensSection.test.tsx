@@ -8,8 +8,8 @@
 // Asserted (fail loudly):
 //   - the Gardens group (0.45.7: Gardens, then Local Data) shows exactly
 //     where the Zen toggle shows (Mac and Windows yes, Focus
-//     window no), sits right after Access (Rosson 2026-10-15: "Move
-//     Gardens beneath Access"), and hides when this computer's daemon has no Gardens routes
+//     window no), sits right after Access,
+//     and hides when this computer's daemon has no Gardens routes
 //     (`unknown zen route`, the renderer's `zen-gardens-v1` signal);
 //   - Local Data is its own page (the same block that sat under the list),
 //     with a pointer to Gardens before setup and a link to External Data;
@@ -17,7 +17,7 @@
 //   - list, rename (the name is the editor, with Save) and delete (asks in
 //     K2's confirm dialog; a copy stays in history) hit the LOCAL scope
 //     with the right bodies; no ⋯ menu;
-//   - reorder is drag and drop on the row's grip (Rosson 2026-10-13): mouse
+//   - reorder is drag and drop on the row's grip: mouse
 //     drag and the keyboard (arrows; Space pick / arrows / Space drop /
 //     Escape) post one `garden/reorder {garden, to}` with the final spot,
 //     paint at once, and roll back with an error toast on a refusal; a
@@ -151,7 +151,7 @@ function fakeGet(route: string): unknown {
       themes: h.themes.map((name) => ({ name, builtin: true, user: false, summary: '', active: name === h.global })),
     }
   }
-  // Rosson 2026-10-08: no widget permissions; Settings never asks for them.
+  // No widget permissions; Settings never asks for them.
   if (route === 'zen/widget/grants') throw new Error('Settings must not read widget permissions')
   if (route === 'zen/templates') {
     if (h.templates === null) throw new Error('unknown zen route')
@@ -310,7 +310,7 @@ import { join } from 'node:path'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // Settings → LLMs' (AgentsSection) two-column layout, which Gardens copies
-// (Rosson 2026-10-13). Checked against LLMs' source below, so the two pages
+//. Checked against LLMs' source below, so the two pages
 // can't drift apart. (LLMs' left column adds `space-y-8` for its own stacked
 // blocks; that is content spacing, not the column.)
 const LLMS_ROW = 'flex h-full min-h-0'
@@ -370,7 +370,7 @@ function announced(): string {
   return el.textContent ?? ''
 }
 
-/** The New Garden modal's cards, in order (Rosson 2026-10-08). */
+/** The New Garden modal's cards, in order. */
 function newGardenCards(): string[] {
   return [...document.querySelectorAll('[data-zen-new-garden-card]')].map((el) => el.getAttribute('data-zen-new-garden-card') ?? '')
 }
@@ -416,7 +416,7 @@ function dialogText(): string | null {
   return st.isOpen ? `${st.title} ${st.message}` : null
 }
 
-/** Advanced is always shown now (Rosson 2026-10-13): a labelled section, no
+/** Advanced is always shown now: a labelled section, no
  *  toggle. Returns it. */
 function advanced(): HTMLElement {
   const sec = screen.getByRole('region', { name: 'Advanced' })
@@ -478,7 +478,7 @@ afterEach(() => {
 })
 
 describe('Settings → Gardens: where it shows', () => {
-  it('0.46.3 (Rosson 2026-10-23): Gardens is one page beneath Tickets, no Gardens group, no data leaves', () => {
+  it('0.46.3: Gardens is one page beneath Tickets, no Gardens group, no data leaves', () => {
     const nav = settingsNav({ zenGardens: true })
     expect(nav.some((b) => b.kind === 'group' && b.title === 'Gardens')).toBe(false)
     const items = nav.flatMap((b) => (b.kind === 'item' ? [b.id] : []))
@@ -680,7 +680,7 @@ describe('Settings → Gardens: the section', () => {
     expect(within(adv).getByRole('button', { name: 'Global Zen theme' })).toBeTruthy()
     const list = document.querySelector('[data-settings-id="zen-gardens.list"]') as HTMLElement
     expect(list.contains(adv)).toBe(false)
-    // Settings → LLMs' layout, class for class (Rosson 2026-10-13): the page
+    // Settings → LLMs' layout, class for class: the page
     // is the full-height row; two equal columns carry their own padding, so
     // the divider (the right column's border-l) touches the top and bottom
     // of the pane, in the middle. The title sits in the left column.
@@ -703,7 +703,7 @@ describe('Settings → Gardens: the section', () => {
       ['GET', 'local', 'zen/status'],
       ['GET', 'local', 'zen/theme/list'],
       // prd-zen-user-widgets-v2: the Garden catalog (this daemon has no
-      // route: quietly absent). No widget permissions (Rosson 2026-10-08).
+      // route: quietly absent). No widget permissions.
       ['GET', 'local', 'zen/templates'],
     ])
     expect(document.querySelector('[data-zen-settings-grants]')).toBeNull()
@@ -1323,7 +1323,7 @@ describe('Settings → Gardens: the Garden catalog, and no widget permissions (p
     useHomesStore.setState({ homes: savedHomes })
   })
 
-  it('Rosson 2026-10-08: the Diary is the first card in + New Garden; Create posts no grant (no permissions)', async () => {
+  it('the Diary is the first card in + New Garden; Create posts no grant (no permissions)', async () => {
     h.templates = [...STARTS, DIARY]
     await mountSection()
     fireEvent.click(screen.getByRole('button', { name: 'New Garden' }))
@@ -1371,7 +1371,7 @@ describe('Settings → Gardens: the Garden catalog, and no widget permissions (p
     }
   })
 
-  it('Rosson 2026-10-08: nothing in Settings mentions widget permissions, sending switches or grants', async () => {
+  it('nothing in Settings mentions widget permissions, sending switches or grants', async () => {
     h.templates = [...STARTS, DIARY]
     h.gardens.push({ id: 'g-diary', name: 'Diary', template: 'k2.diary@1', theme: null })
     await mountSection()
@@ -1389,7 +1389,7 @@ describe('Settings → Gardens: the Garden catalog, and no widget permissions (p
     expect(text).not.toMatch(/permission|sending on|sending off|turn off|grant/i)
     expect(h.calls.some((c) => String(c.route).startsWith('zen/widget/'))).toBe(false)
     // The search manifest has no widget-permissions entry either. Garden
-    // data grants (prd-gardens-local-services-v1 rev 3, Rosson 2026-10-14)
+    // data grants (prd-gardens-local-services-v1 rev 3)
     // are which AGENTS may read a widget's data, not widget permissions;
     // they live on the Local Data page (0.45.7: its own page in the
     // Gardens group, its own entry and test), not on this one.
@@ -1441,7 +1441,7 @@ describe('Settings → Gardens → Local Data (0.45.7 page; 0.46.3: inside each 
     expect(useSettingsStore.getState().activeSection).toBe('data-sources')
   })
 
-  it('Rosson 2026-10-15: search finds both pages by the new names and the old ones', () => {
+  it('search finds both pages by the new names and the old ones', () => {
     const entries = [...ZEN_WIDGET_DATA_MANIFEST, ...DATA_SOURCES_MANIFEST]
     const top = (q: string): string => searchManifest(entries, q)[0].section
     expect(ZEN_WIDGET_DATA_MANIFEST[0].label).toBe('Local Data')

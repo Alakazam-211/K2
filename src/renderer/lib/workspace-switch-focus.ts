@@ -12,7 +12,7 @@
 // bar's own mount): "Message agent" goes to the Thread's composer when the
 // Thread is open for that agent, else the agent message box. Never while
 // a dialog is open or the user is typing in some other field; `off` moves
-// nothing (Rosson 2026-10-16).
+// nothing.
 //
 // The watch after a switch only moves focus when the room itself changes
 // (a compose bar mounts); a name tip, tooltip or popover mounting is not a

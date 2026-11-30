@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "Save to stash" everywhere a person types to an agent (Rosson 2026-10-30,
+// "Save to stash" everywhere a person types to an agent (like
 // the phone's "+" menu): the Zen Conversation widget's box (Gardens and
 // Apps) and the Inbox's "Chat about this" (Cmd+S). The "+" menu lists the
 // attach choice (when the box has one), then Save to stash, dimmed while

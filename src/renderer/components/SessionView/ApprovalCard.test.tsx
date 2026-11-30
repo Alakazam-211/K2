@@ -12,13 +12,13 @@ import { threadItemsFromSnapshot, type OverlayThreadItem } from './overlayThread
 
 afterEach(() => cleanup())
 
-const APPROVAL = { requestId: 'ap_0123456789abcdef', status: 'waiting', requestedBy: 'k2', person: 'rosson', answerBy: 1762870500 }
+const APPROVAL = { requestId: 'ap_0123456789abcdef', status: 'waiting', requestedBy: 'k2', person: 'rosita', answerBy: 1762870500 }
 
 const DOC = {
   id: 'apr1',
   kind: 'approval',
   from: 'k2',
-  to: 'rosson',
+  to: 'rosita',
   via: 'card',
   body: 'Approval requested: open K2 to read it',
   created_at: 1762869600,

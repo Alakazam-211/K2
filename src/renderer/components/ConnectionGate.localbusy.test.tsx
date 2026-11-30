@@ -4,8 +4,8 @@
 // Field report (0.46.17, mac-a under heavy compute load): one CLI request
 // took 12.6 s, the next 0.1 s. The window read "offline", couldn't be used
 // and took ~20 s to come back, while other saved servers were failing too
-// (401s, a server that no longer answers). Rosson's rule: "If servers aren't
-// responding it shouldn't impact my local daemon."
+// (401s, a server that no longer answers). The rule: servers that aren't
+// responding must not affect the local daemon.
 //
 //   1. Another server down leaves the local window mounted and usable.
 //   2. A slow local /boot-status shows the light note over the live app,

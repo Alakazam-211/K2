@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Fleet Ops 2 (Rosson 2026-10-24) — a Conversation with `pick`: the header
+// Fleet Ops 2 — a Conversation with `pick`: the header
 // is the drop-down, one layer. Through the real widget with a fake bridge
 // that answers like the K2 side (`conversation.open` selects the row and
 // re-emits the rows):

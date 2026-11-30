@@ -1,7 +1,7 @@
 // The Thread's look, shared by the Zen Thread widget (Gardens, from K2
-// Companion) and the desktop Thread beside an agent (Rosson 2026-10-16:
-// "update the thread UI in K2 to match what we have in mobile/the zen
-// garden"). One set of pieces, so the two stay in sync:
+// Companion) and the desktop Thread beside an agent (it
+// matches mobile and the Zen
+// garden). One set of pieces, so the two stay in sync:
 //
 //   - `ThreadBubble`: a message as a text bubble (mine right, others left),
 //     the choice and secret cards inside it. Where the Thread knows its runs
@@ -248,10 +248,10 @@ html:not([data-style="terminal"]) [${THREAD_ZEN_SCOPE_ATTR}] [data-thread-chat-c
 
 // ── Frosted glass behind the message box ────────────────────────────────
 //
-// Rosson 2026-10-16, from K2 Companion (`ZenFooterBlur`, 7cbf584 on main,
-// after 4.0.0): "the area behind the text area is transparent so that
-// messages can be visible below and above/slightly to the side of the ear
-// as you scroll but blurred." The list runs under the whole bottom area
+// From K2 Companion (`ZenFooterBlur`, 7cbf584 on main,
+// after 4.0.0): the area behind the text area is transparent so that
+// messages show below, above and slightly to the side of the ear
+// as you scroll, but blurred. The list runs under the whole bottom area
 // (the column pads it by the bar's height, so the newest message still
 // rests above the box). The glass covers the bar's slot from FOOTER_FADE_PX
 // above whatever sits on top of the box (the activity drawer's tab while
@@ -259,26 +259,26 @@ html:not([data-style="terminal"]) [${THREAD_ZEN_SCOPE_ATTR}] [data-thread-chat-c
 // width: beside the tab and behind the field too. The field gets a
 // see-through wash of its own fill so the blurred messages show through it
 // while the text stays readable (stronger in light schemes). The tab keeps
-// its own solid, darker fill (ZenActivityDrawer's ZEN_DRAWER_EAR_FILL;
-// Rosson 2026-10-16), the same in every state of the box.
+// its own solid, darker fill (ZenActivityDrawer's ZEN_DRAWER_EAR_FILL),
+// the same in every state of the box.
 //
-// A progressive blur (Rosson: "gentle at the top, heavy at the bottom"):
+// A progressive blur ("gentle at the top, heavy at the bottom"):
 // four stacked backdrop-blur layers, light to heavy (1/4/10/20px), each
 // masked to show from its own start down, each mask overlapping the one
 // before so there are no bands. Over the glass's height: the top ~20% is
 // barely blurred, the bottom ~40% fully heavy. A tint of the window's
 // background (`--zen-canvas`) ramps the same way, nearly clear at the top.
 // WebKit (the 2026-10-04 no-blur rule, suspended for this strip on the dev
-// branch while Rosson judges it): no will-change, no animated blur radius,
+// branch while it is judged): no will-change, no animated blur radius,
 // clicks pass through; only the glass's top moves with the tab. Prefixed
 // and standard properties both. Reduced transparency, or no
 // backdrop-filter: no blur, the field opaque, and an opaque-going
 // gradient (px stops) behind them.
 
 /** How far (px) the fade reaches above the topmost thing on the message
- *  box: the drawer's tab when it is out, else the field (Rosson: "like 4px
- *  above the status dog ear when it's out, or above the chat area", then
- *  "start the blur like 2px higher"). The blur and tint ramp from there
+ *  box: the drawer's tab when it is out, else the field (about 4px
+ *  above the status dog ear when it's out, or above the chat area, then
+ *  the blur starts 2px higher). The blur and tint ramp from there
  *  down to the bottom (reduced transparency: its tint is near opaque by
  *  that element's top edge). */
 export const FOOTER_FADE_PX = 6
@@ -567,7 +567,7 @@ const META_STATUS_STYLE: CSSProperties = {
 /** The hover status line's corners (the Thread's small radius). */
 const THREAD_HOVER_STATUS_RADIUS = 'calc(var(--zen-radius) / 2)'
 /** Yours: the menu's button at the status line's inner end (before the
- *  time or receipt, pointing back into the Thread; Rosson 2026-11-09).
+ *  time or receipt, pointing back into the Thread).
  *  Out of the flow, so the words never move when it shows. */
 const MORE_STATUS_SLOT: CSSProperties = {
   position: 'absolute',
@@ -1187,7 +1187,7 @@ export function ThreadLoadOlder({
 
 // ── Stacking past 3 lines ──
 //
-// Rosson 2026-10-16 ("really clean"): once the text wraps past 3 lines the
+// Once the text wraps past 3 lines the
 // box stacks: the text takes its own full-width line and the buttons sit
 // on the line under it (Send on the right). Any box built from this kit
 // can do it: pass `stacked` to ThreadComposeBox, give the textarea's slot
@@ -1286,7 +1286,7 @@ export function ThreadComposeBox({
 }
 
 // ── The "+" lit while held or while its menu is open ──────────────────────
-// K2 Companion `c29b6db` (Rosson 2026-10-18): the composer's "+" shows it's
+// K2 Companion `c29b6db`: the composer's "+" shows it's
 // selected while pressed and while its attach menu is open, a soft glass
 // fill with the glyph at full ink. The phone's fill is white at 20% and its
 // glyph white, on a dark canvas. Here the same is the theme's text colour
@@ -1305,7 +1305,7 @@ export const THREAD_PLUS_LIT_INK = 'var(--zen-text)'
 export const THREAD_PLUS_LIT_TRANSITION = 'background-color 90ms ease-out, color 90ms ease-out, opacity 140ms ease'
 
 // ── Glass: the "+" is a circle ────────────────────────────────────────────
-// Rosson 2026-11-25: in Glass the "+" is round in every state (resting,
+// In Glass the "+" is round in every state (resting,
 // hovered, held, and lit with its menu open), as the phone's composer draws
 // it: a circle, lit with the palette's `wash-3`. Its box goes square (its
 // height on both sides, `--thread-plus-side`) and takes the pill radius. A
@@ -1394,7 +1394,7 @@ export function ThreadRoundButton({
       onClick={onClick}
       {...(lightable ? handlers : {})}
       {...data}
-      // Its backdrop (hover, held, on) is a square (Rosson 2026-10-31: never
+      // Its backdrop (hover, held, on) is a square (never
       // a circle or an oval): the square Style's chamfer; elsewhere a
       // rounded square, the cards' radius. The "+" (`lightable`) is the one
       // exception: a circle in Glass, like the phone's (2026-11-25).

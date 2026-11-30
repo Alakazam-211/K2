@@ -1,4 +1,4 @@
-// plan-agent-status-unify-v1 colour rule (Rosson 2026-10-16): working is the
+// plan-agent-status-unify-v1 colour rule: working is the
 // theme's accent (`--color-status-working`); orange (`--color-status-needs-
 // you`) means the person is needed. After part 1 moved working to the
 // accent, every use of the working token was audited (part 2): "needs the

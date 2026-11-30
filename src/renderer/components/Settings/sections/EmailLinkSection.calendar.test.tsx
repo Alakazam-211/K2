@@ -39,7 +39,7 @@ import { useToastStore } from '@/stores/toast'
 
 function inbox(capabilities?: InboxCapabilities): Inbox {
   return {
-    address: 'rosson@contoso.example',
+    address: 'rosita@contoso.example',
     source: 'linked',
     displayName: null,
     status: 'connected',
@@ -51,7 +51,7 @@ function inbox(capabilities?: InboxCapabilities): Inbox {
   }
 }
 
-const UPGRADE_FIX = 'k2 mail link upgrade rosson@contoso.example --features calendar (owner)'
+const UPGRADE_FIX = 'k2 mail link upgrade rosita@contoso.example --features calendar (owner)'
 
 const msMailOnly: InboxCapabilities = {
   source: 'microsoft',
@@ -61,7 +61,7 @@ const msMailOnly: InboxCapabilities = {
   ],
 }
 
-const GOOGLE_FIX = 'k2 mail link upgrade rosson@gmail.example --features calendar (owner)'
+const GOOGLE_FIX = 'k2 mail link upgrade rosita@gmail.example --features calendar (owner)'
 const googleMailOnly: InboxCapabilities = {
   source: 'google',
   missing: [
@@ -119,18 +119,18 @@ describe('AddCalendarAccess', () => {
       verificationUrl: 'https://microsoft.example/devicelogin',
       expiresIn: 900,
     })
-    api.linkOauthStatus.mockResolvedValueOnce({ state: 'pending' }).mockResolvedValue({ state: 'connected', address: 'rosson@contoso.example' })
+    api.linkOauthStatus.mockResolvedValueOnce({ state: 'pending' }).mockResolvedValue({ state: 'connected', address: 'rosita@contoso.example' })
     const addToast = vi.spyOn(useToastStore.getState(), 'addToast')
     const onUpgraded = vi.fn()
     render(<AddCalendarAccess inbox={inbox(msMailOnly)} canMutate onUpgraded={onUpgraded} pollMs={10} />)
 
     fireEvent.click(screen.getByTestId('add-calendar-button'))
-    expect(api.linkOauthUpgrade).toHaveBeenCalledWith({ inbox: 'rosson@contoso.example', features: 'calendar-read' })
+    expect(api.linkOauthUpgrade).toHaveBeenCalledWith({ inbox: 'rosita@contoso.example', features: 'calendar-read' })
     await screen.findByText('FAKE-0042')
     expect(screen.getByTestId('add-calendar-device').textContent).toContain('https://microsoft.example/devicelogin')
     await waitFor(() => expect(onUpgraded).toHaveBeenCalledTimes(1))
     expect(api.linkOauthStatus).toHaveBeenCalledWith('lnk-1')
-    expect(addToast).toHaveBeenCalledWith('Calendar access added for rosson@contoso.example', 'success')
+    expect(addToast).toHaveBeenCalledWith('Calendar access added for rosita@contoso.example', 'success')
     expect(screen.queryByTestId('add-calendar-device')).toBeNull()
   })
 
@@ -184,15 +184,15 @@ describe('AddCalendarAccess', () => {
     })
     api.linkOauthComplete.mockResolvedValue({ ok: true })
     let connected = false
-    api.linkOauthStatus.mockImplementation(async () => (connected ? { state: 'connected', address: 'rosson@gmail.example' } : { state: 'pending' }))
+    api.linkOauthStatus.mockImplementation(async () => (connected ? { state: 'connected', address: 'rosita@gmail.example' } : { state: 'pending' }))
     const onUpgraded = vi.fn()
-    const g = { ...inbox(googleMailOnly), address: 'rosson@gmail.example' }
+    const g = { ...inbox(googleMailOnly), address: 'rosita@gmail.example' }
     render(<AddCalendarAccess inbox={g} canMutate onUpgraded={onUpgraded} pollMs={10} />)
 
     fireEvent.click(screen.getByTestId('add-calendar-button'))
     await screen.findByTestId('add-calendar-browser')
     expect(api.linkOauthUpgrade).toHaveBeenCalledWith({
-      inbox: 'rosson@gmail.example',
+      inbox: 'rosita@gmail.example',
       features: 'calendar-read',
       clientCapture: true,
       redirectUri: 'http://127.0.0.1:5555/cb',

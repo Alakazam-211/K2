@@ -1,7 +1,7 @@
 // Home M1 — two servers that share a workspace path and project id never
 // share a request target. The two checkouts are byte-identical
 // (`/Users/zoe/DevProjects/K2`, project `p-k2`) on purpose: mac-a and
-// mac-b really do have the same path.
+// mac-q really do have the same path.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
@@ -39,7 +39,7 @@ function host(over: Partial<ConnectHost>): ConnectHost {
   return {
     id: 'a',
     label: 'A',
-    hostname: 'rosson.k2.dev',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
     token: 'tok-a',
@@ -96,7 +96,7 @@ describe('two scopes, same workspace path + project id', () => {
     await daemonCliGetText(b, 'timer/entries-export', params)
     const got = urls()
     expect(got).toHaveLength(6)
-    const forA = got.filter((u) => u.startsWith('https://rosson.k2.dev/cli/'))
+    const forA = got.filter((u) => u.startsWith('https://rosita.k2.dev/cli/'))
     const forB = got.filter((u) => u.startsWith('https://zoe.k2.dev/cli/'))
     expect(forA).toHaveLength(3)
     expect(forB).toHaveLength(3)
@@ -114,7 +114,7 @@ describe('two scopes, same workspace path + project id', () => {
   it('getDaemonWs resolves each scope to its own server', async () => {
     const ca = await getDaemonWs(scopeForHost(A))
     const cb = await getDaemonWs(scopeForHost(B))
-    expect(ca).toEqual({ port: 443, token: 'tok-a', host: 'rosson.k2.dev', secure: true })
+    expect(ca).toEqual({ port: 443, token: 'tok-a', host: 'rosita.k2.dev', secure: true })
     expect(cb).toEqual({ port: 443, token: 'tok-b', host: 'zoe.k2.dev', secure: true })
   })
 
@@ -123,7 +123,7 @@ describe('two scopes, same workspace path + project id', () => {
     await daemonCliGet(primaryScope(), 'fs/read-dir', { path: SAME_PATH })
     await daemonCliGet(scopeForHost(B), 'fs/read-dir', { path: SAME_PATH })
     const [p, pinned] = urls()
-    expect(p.startsWith('https://rosson.k2.dev/cli/fs/read-dir?')).toBe(true)
+    expect(p.startsWith('https://rosita.k2.dev/cli/fs/read-dir?')).toBe(true)
     expect(pinned.startsWith('https://zoe.k2.dev/cli/fs/read-dir?')).toBe(true)
   })
 
@@ -166,7 +166,7 @@ describe('two scopes, same workspace path + project id', () => {
     const b = scopeForHost(B)
     const onA = [1, 2, 3, 4, 5].map(() => daemonCliGet(a, 'projects/list'))
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(4)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(4)
     const onB = daemonCliGet(b, 'projects/list')
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5))
     expect(remoteCliInflightForTests('zoe.k2.dev')).toBe(1)
@@ -175,7 +175,7 @@ describe('two scopes, same workspace path + project id', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6))
     releases.shift()!(okRes({}))
     await Promise.all([...onA, onB])
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(0)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(0)
     expect(remoteCliInflightForTests('zoe.k2.dev')).toBe(0)
   })
 })
@@ -214,7 +214,7 @@ describe('G1 / MS59 / MS77 — background auth failures never delete a saved log
   })
 
   it('a failed background revive drops the token in memory only (keychain + CLI mirror kept)', async () => {
-    useConnectHostStore.getState().addHost({ ...B, username: 'rosson' })
+    useConnectHostStore.getState().addHost({ ...B, username: 'rosita' })
     fetchMock.mockImplementation(async (url: string) => {
       if (url.includes('/cli/auth/whoami')) {
         return {
@@ -237,7 +237,7 @@ describe('G1 / MS59 / MS77 — background auth failures never delete a saved log
   })
 
   it("the window's own server still expires in the foreground and forgets its token", async () => {
-    useConnectHostStore.getState().addHost({ ...A, username: 'rosson' })
+    useConnectHostStore.getState().addHost({ ...A, username: 'rosita' })
     useConnectHostStore.getState().selectHost(useConnectHostStore.getState().hosts.find((h) => h.id === 'a')!)
     fetchMock.mockImplementation(async (url: string) => {
       if (url.includes('/cli/auth/whoami')) {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// prd-zen-user-widgets-v2 as changed by Rosson's 0.45.1 smoke (2026-10-08:
+// prd-zen-user-widgets-v2 as changed by the 0.45.1 smoke (2026-10-08:
 // no permissions): a widget runs with zero clicks (no review card, dialog,
 // scope picker or Sending switch); UW25 (corner menu: Reload only); the
 // runaway pause strip with one-click Resume (R6); UW32 (paused start); the
@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   gets: [] as string[],
   getParams: [] as unknown[],
   bundleError: null as string | null,
-  // The Board's Beta core (Rosson 2026-11-01): GET docs/cores.
+  // The Board's Beta core: GET docs/cores.
   boardOn: false,
 }))
 
@@ -141,7 +141,7 @@ afterEach(() => {
   useZenGardensStore.setState({ gardens: saved.gardens as never })
 })
 
-describe('No permissions (Rosson 2026-10-08): a widget runs with zero clicks', () => {
+describe('No permissions: a widget runs with zero clicks', () => {
   it('a new widget mounts its sealed frame at once: no review card, no dialog, no strip', async () => {
     mount(payload())
     expect(document.querySelector('[data-zen-custom-frame-slot="arcade"]')).not.toBeNull()
@@ -302,7 +302,7 @@ describe('paused start and broken', () => {
   })
 })
 
-describe('The Board behind its Beta core (Rosson 2026-11-01)', () => {
+describe('The Board behind its Beta core', () => {
   const board = (): ZenCustomWidgetPayload =>
     payload({ id: 'board', widget: 'k2:board@1', source: 'builtin' as never, name: 'Board', caps: ['store:read', 'store:write'] })
 

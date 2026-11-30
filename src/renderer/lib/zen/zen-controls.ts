@@ -1,6 +1,6 @@
 // prd-zen-mode-v1 Z27, Z28, Z64 and prd-zen-gardens-v1 G24 — the required
-// controls: bound by K2, then checked by K2. Two are required (Rosson
-// 2026-10-04): the Zen toggle and the Garden switcher. The drag region is
+// controls: bound by K2, then checked by K2. Two are required:
+// the Zen toggle and the Garden switcher. The drag region is
 // bound for its behaviour only and never checked.
 //
 // The page draws its own Zen toggle, Garden switcher and drag region, in

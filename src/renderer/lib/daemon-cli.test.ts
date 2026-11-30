@@ -92,7 +92,7 @@ import { zenStoreErrorFrom } from './zen/zen-custom-store'
 import { setPresenceHost } from './presence-confirm'
 
 const LOCAL_CREDS = { port: 47800, token: 'local-tok', host: '127.0.0.1', secure: false }
-const SECURE_CREDS = { port: 443, token: 'remote-tok', host: 'rosson.k2.dev', secure: true }
+const SECURE_CREDS = { port: 443, token: 'remote-tok', host: 'rosita.k2.dev', secure: true }
 
 /** A minimal Response stand-in covering exactly what daemon-cli reads. */
 function fakeRes({
@@ -116,8 +116,8 @@ function makeRemoteHost(): ConnectHost {
   return {
     id: 'r1',
     label: 'Hosted',
-    hostname: 'rosson.k2.dev',
-    username: 'rosson',
+    hostname: 'rosita.k2.dev',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 'remote-tok',
@@ -162,7 +162,7 @@ describe('daemonCliGet — hits the active host + carries its token', () => {
     await daemonCliGet(primaryScope(), 'projects/list')
 
     const url = lastFetchUrl(fetchMock)
-    expect(url).toContain('https://rosson.k2.dev/cli/projects/list?')
+    expect(url).toContain('https://rosita.k2.dev/cli/projects/list?')
     expect(url).toContain('token=remote-tok')
     expect(url).not.toContain(':443')
     expect(url).not.toContain('local-tok')
@@ -182,7 +182,7 @@ describe('daemonCliGet — hits the active host + carries its token', () => {
 
     getDaemonWsMock.mockResolvedValue(SECURE_CREDS)
     await daemonCliGet(primaryScope(), 'projects/list')
-    expect(lastFetchUrl(fetchMock)).toContain('https://rosson.k2.dev/cli/projects/list')
+    expect(lastFetchUrl(fetchMock)).toContain('https://rosita.k2.dev/cli/projects/list')
     expect(lastFetchUrl(fetchMock)).toContain('token=remote-tok')
   })
 
@@ -404,7 +404,7 @@ describe('remote auth failures — session revival / expiry through daemon-cli',
       if (url.includes('/cli/auth/login')) {
         return {
           ...fakeRes({ status: 200, body: '' }),
-          json: async () => ({ token: 'fresh-tok', username: 'rosson', expiresAt: 'x' }),
+          json: async () => ({ token: 'fresh-tok', username: 'rosita', expiresAt: 'x' }),
         } as unknown as Response
       }
       // The data route: stale token → 403; fresh token → 200.

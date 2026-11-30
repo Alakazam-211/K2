@@ -21,7 +21,7 @@ const ID = '0e5f5de8-7619-4ba4-9753-32c5470b2346'
 
 const agent = (over: Partial<GrokBotAgent> = {}): GrokBotAgent => ({
   id: ID,
-  name: 'Cortana',
+  name: 'Corvina',
   title: null,
   avatar: null,
   color: null,
@@ -57,7 +57,7 @@ describe('parsing', () => {
       installed: true,
       status: { reachable: true, busy: true, activeAgentId: ID },
       agents: [
-        { id: ID, kind: 'grokbot', name: 'Cortana', avatar: 'data:image/png;base64,AA', source: 'gateway', working: true },
+        { id: ID, kind: 'grokbot', name: 'Corvina', avatar: 'data:image/png;base64,AA', source: 'gateway', working: true },
         { id: 'x', name: 'Bad', avatar: 'file:///etc/passwd', source: 'disk' },
         { name: 'no id' },
       ],
@@ -203,11 +203,11 @@ describe('grokK2Sender', () => {
   })
 
   it('reads the sender from a K2 send and strips the stamp', () => {
-    expect(grokK2Sender(msg({ text: '[from Rosson Test] ship it' }))).toEqual({ from: 'Rosson Test', text: 'ship it' })
+    expect(grokK2Sender(msg({ text: '[from Rosita Test] ship it' }))).toEqual({ from: 'Rosita Test', text: 'ship it' })
     // Only K2's leading stamp comes off; a typed one stays as text.
-    expect(grokK2Sender(msg({ text: '[from pat] [from Rosson] do it' }))).toEqual({
+    expect(grokK2Sender(msg({ text: '[from pat] [from Rosita] do it' }))).toEqual({
       from: 'pat',
-      text: '[from Rosson] do it',
+      text: '[from Rosita] do it',
     })
     expect(grokK2Sender(msg({ text: '[from pat] line one\nline two' }))).toEqual({
       from: 'pat',

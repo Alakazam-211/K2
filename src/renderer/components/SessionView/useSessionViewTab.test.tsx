@@ -212,7 +212,7 @@ describe('useSessionViewTab — New agents open in', () => {
 })
 
 // The Chat view was deleted in 0.46.5; a saved Chat view or default opens
-// the agent's Thread instead (Rosson 2026-10-27), and the fix is written back.
+// the agent's Thread instead, and the fix is written back.
 describe('useSessionViewTab — saved Chat view migrates to Threads (0.46.5)', () => {
   beforeEach(() => {
     localStorage.clear()

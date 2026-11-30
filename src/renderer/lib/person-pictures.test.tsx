@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// People's pictures are per server (Rosson 2026-11-04): a person chip shows
+// People's pictures are per server: a person chip shows
 // the picture the server that owns where it sits keeps for that login, read
 // with that server's own scope; the same login on two servers can show two
 // pictures. A chip in a room reads its room's server; one given
@@ -133,9 +133,9 @@ describe('person pictures are per server', () => {
   })
 
   it('an owner-linked login shows the owner\'s picture', () => {
-    expect(parsePictureList({ people: [{ person: 'owner', logins: ['owner', 'Rosson'], imageHash: 'h1' }, { person: 'x', imageHash: '' }] })).toEqual({
+    expect(parsePictureList({ people: [{ person: 'owner', logins: ['owner', 'Rosita'], imageHash: 'h1' }, { person: 'x', imageHash: '' }] })).toEqual({
       owner: 'h1',
-      rosson: 'h1',
+      rosita: 'h1',
     })
   })
 })

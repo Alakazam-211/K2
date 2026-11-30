@@ -1,6 +1,6 @@
 // Paused start (prd-zen-user-widgets-v2 UW32, TUW4.4): the boot decision
-// from the per-window marker and the shell's watchdog note. Since Rosson
-// 2026-11-05 ("relaunch the widgets after the restart is done") a restart
+// from the per-window marker and the shell's watchdog note. Since the relaunch
+// rule (widgets relaunch after the restart is done) a restart
 // relaunches them once on its own; only a freeze right after that relaunch
 // pauses, and a window that was hidden (throttled timers) never pauses.
 import { afterEach, describe, expect, it } from 'vitest'
@@ -115,7 +115,7 @@ describe('marker lifecycle in one window', () => {
     expect(takeZenPausedAtBoot(null, { label: 'main', storage })).toBeNull()
   })
 
-  it('a watchdog reload later in the session relaunches them (Rosson 2026-11-05), a second one right after pauses', () => {
+  it('a watchdog reload later in the session relaunches them, a second one right after pauses', () => {
     const storage = memStorage()
     takeZenPausedAtBoot(null, { label: 'main', storage })
     markZenWidgetsRunning('g-test0001', { label: 'main', now: 1_000, storage, hidden: false })

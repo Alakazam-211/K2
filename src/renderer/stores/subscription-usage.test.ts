@@ -211,7 +211,7 @@ describe('one poller per server (B32) and the push (B20)', () => {
     expect(pushes.size).toBe(0)
   })
 
-  // Rosson 11-12: after "Make default" the chip kept the old token's numbers.
+  // Once, after "Make default" the chip kept the old token's numbers.
   it('re-reads at once when the server default changes, and stops listening on release', async () => {
     stop = startUsageCachePoll(target)
     expect(accountPushes.size).toBe(1)

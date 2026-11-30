@@ -30,14 +30,14 @@ const CONN = {
   host: 'rpm.k2.dev',
   agent: 'ai',
   gone: false,
-  sourceWorkspace: 'Cortana',
-  sourcePath: '/srv/cortana',
+  sourceWorkspace: 'Corvina',
+  sourcePath: '/srv/corvina',
 }
 
 async function clickRemove(): Promise<void> {
   list.mockResolvedValue([CONN])
   render(<FederationOverview />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Remove ai::rpm.k2.dev from Cortana' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove ai::partner.k2.dev from Corvina' }))
   await waitFor(() => expect(useConfirmDialogStore.getState().isOpen).toBe(true))
 }
 
@@ -70,8 +70,8 @@ describe('FederationOverview', () => {
     expect(dialog.confirmLabel).toBe('Remove')
     // A remote agent is always named with its server (its name is the
     // peer's to choose, and may look like an agent here).
-    expect(dialog.title).toBe('Remove ai::rpm.k2.dev from Cortana?')
-    expect(dialog.message).toContain('Cortana stops being able to message ai::rpm.k2.dev.')
+    expect(dialog.title).toBe('Remove ai::partner.k2.dev from Corvina?')
+    expect(dialog.message).toContain('Corvina stops being able to message ai::partner.k2.dev.')
     expect(dialog.message).toContain('The server stays paired')
     expect(remove).not.toHaveBeenCalled()
   })
@@ -87,22 +87,22 @@ describe('FederationOverview', () => {
     await clickRemove()
     list.mockResolvedValue([])
     act(() => useConfirmDialogStore.getState().onResolve?.(true))
-    await waitFor(() => expect(remove).toHaveBeenCalledWith('/srv/cortana', 'ai::rpm.k2.dev'))
-    await waitFor(() => screen.getByText('Removed ai::rpm.k2.dev from Cortana.'))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('/srv/corvina', 'ai::partner.k2.dev'))
+    await waitFor(() => screen.getByText('Removed ai::partner.k2.dev from Corvina.'))
   })
 
   it('a gone agent says where to add it again, with a link to that tab', async () => {
     const open = vi.fn()
     const prevOpen = useSettingsStore.getState().openSettings
     useSettingsStore.setState({ openSettings: open } as never)
-    useProjectsStore.setState({ projects: [{ id: 'p-cortana', name: 'Cortana', path: '/srv/cortana' }] } as never)
+    useProjectsStore.setState({ projects: [{ id: 'p-corvina', name: 'Corvina', path: '/srv/corvina' }] } as never)
     try {
       list.mockResolvedValue([{ ...CONN, gone: true }])
       render(<FederationOverview />)
-      const note = await screen.findByText(/Add it again from Cortana’s Connections tab\./)
+      const note = await screen.findByText(/Add it again from Corvina’s Connections tab\./)
       expect(note.textContent).toContain('Its workspace is no longer on rpm.k2.dev.')
-      fireEvent.click(screen.getByRole('button', { name: 'Open Cortana’s Connections tab' }))
-      expect(open).toHaveBeenCalledWith('projects', 'p-cortana', 'connections')
+      fireEvent.click(screen.getByRole('button', { name: 'Open Corvina’s Connections tab' }))
+      expect(open).toHaveBeenCalledWith('projects', 'p-corvina', 'connections')
     } finally {
       useSettingsStore.setState({ openSettings: prevOpen } as never)
       useProjectsStore.setState({ projects: [] } as never)

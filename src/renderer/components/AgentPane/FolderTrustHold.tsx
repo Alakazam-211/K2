@@ -1,5 +1,5 @@
-// The chat's "this session can't start" view when the folder is the reason
-// (Rosson 2026-11-09): the Thread card can't be reached when the agent can't
+// The chat's "this session can't start" view when the folder is the reason:
+// the Thread card can't be reached when the agent can't
 // be opened, so the decision shows where the session would be, instead of
 // "Chat session ended / Retry". It is Settings' folder-trust row in another
 // place: same status, same three choices, same daemon decision. The daemon

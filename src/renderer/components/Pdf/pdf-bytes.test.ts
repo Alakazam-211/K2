@@ -24,7 +24,7 @@ vi.mock('@/lib/file-link', () => ({
 import { base64Bytes, bytesToBinaryString, loadPdfBytes } from './pdf-bytes'
 
 const scope = { id: 'test' } as unknown as ServerScope
-const link = { url: 'https://rosson.app.k2.dev/_k2/transfers/downloads/x?token=k2dn_x.y', name: 'a.pdf', size: 3, mime: 'application/pdf' }
+const link = { url: 'https://rosita.app.k2.dev/_k2/transfers/downloads/x?token=k2dn_x.y', name: 'a.pdf', size: 3, mime: 'application/pdf' }
 
 beforeEach(() => {
   web.on = false

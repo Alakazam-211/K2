@@ -1,4 +1,4 @@
-// Rosson 2026-10-06 and prd-zen-freeform-chrome FC43 — the clip a band's
+// prd-zen-freeform-chrome FC43 — the clip a band's
 // (or column edge's) CONTENT widgets sit in. A Garden file places a widget
 // in a band with `[[widget]] slot = "top"` (or `"bottom"`), the way it
 // places one in a column (`docs/zen-contract.md`). `ZenBands` draws each

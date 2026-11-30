@@ -1,7 +1,7 @@
 // Garden v3 data sources — the Garden's "Review N pending" (PRD §9.5, Q12;
 // contract-sources-v1 §8, §11.4). The sources a Garden's placements name
 // that are still `proposed` on their servers, grouped by server host key
-// (`local`, `akzm.k2.dev`), for B2's batch dialog
+// (`local`, `akri.k2.dev`), for B2's batch dialog
 // (`openSourcesBatchReview({gardenName, byServer})`).
 //
 // The dialog is B2's (Settings); it registers itself here

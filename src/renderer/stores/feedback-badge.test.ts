@@ -46,10 +46,10 @@ function host(over: Partial<ConnectHost>): ConnectHost {
   return {
     id: 'h1',
     label: 'Box',
-    hostname: 'rosson.k2.dev',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
-    token: 'tok-rosson',
+    token: 'tok-rosita',
     remember: false,
     lastConnectedAt: null,
     ...over,
@@ -57,7 +57,7 @@ function host(over: Partial<ConnectHost>): ConnectHost {
 }
 
 const A = host({ id: 'hA', label: 'A', hostname: '192.168.1.20', port: 38471, secure: false, token: 'tok-a' })
-const B = host({ id: 'hB', label: 'B', hostname: 'baden.k2.dev' })
+const B = host({ id: 'hB', label: 'B', hostname: 'bixby.k2.dev' })
 
 function badge(): { count: number; stale: boolean; unsupported: boolean } {
   const s = useFeedbackStore.getState()

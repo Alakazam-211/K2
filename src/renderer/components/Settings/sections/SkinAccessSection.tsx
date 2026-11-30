@@ -115,7 +115,7 @@ export const SKIN_HEARTBEAT_CAPS = ['heartbeats:read', 'heartbeats:write'] as co
 // grant because a handle change breaks links. Neither implies the other.
 // Offered only when the window's server supports `agent-identity`.
 export const SKIN_AGENT_IDENTITY_CAPS = ['agent:identity', 'agent:handle'] as const
-// Own group (0.46.3 Thread downloads, Rosson 2026-10-22): save Thread files.
+// Own group (0.46.3 Thread downloads): save Thread files.
 // Never implied by thread:read or files:read, never a default, and a
 // person's grant (an agent can't set it). Offered only on servers that
 // accept it (`thread-download`, 0.46.3).

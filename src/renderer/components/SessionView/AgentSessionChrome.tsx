@@ -273,7 +273,7 @@ export function barShowsModeToggle(viewTab: SessionViewTab, place: ThreadFloatsP
   return place === null && viewTab === 'terminal'
 }
 
-/** Split view's one bar across both columns (Rosson, 2026-11-10): the view
+/** Split view's one bar across both columns (2026-11-10): the view
  *  menu and side choosers, the picture and name (also on the Thread, so it
  *  shows with Chatter on both sides), and Token, the session and restart.
  *  Search and the bell belong to the Thread: its column floats them

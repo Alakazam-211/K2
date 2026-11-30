@@ -456,7 +456,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
     const rect = e.currentTarget.getBoundingClientRect()
     const altAtClick = e.altKey
     // The agent list is loaded by the launch bar; with the bar hidden (a
-    // fresh install, Rosson 2026-11-10) nothing has loaded it yet, and the
+    // fresh install) nothing has loaded it yet, and the
     // menu would show no agents. Load it here first.
     if (!usePresetsStore.getState().presetsLoaded) await usePresetsStore.getState().fetchPresets()
     const presets = usePresetsStore.getState().presets
@@ -1264,7 +1264,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
               data-selected={isActive ? '' : undefined}
               // Styles hide the dividers beside a tab being dragged.
               data-dragging={isDragged ? '' : undefined}
-              // Width (Rosson 2026-10-16): the tab is as wide as its
+              // Width: the tab is as wide as its
               // content (icon + title + status slot + padding), capped at
               // TAB_MAX_PX where the title truncates, never below
               // TAB_MIN_PX. No fixed width: a short title gives a narrow

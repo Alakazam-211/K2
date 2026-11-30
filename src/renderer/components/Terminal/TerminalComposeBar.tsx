@@ -256,8 +256,8 @@ export function TerminalComposeBar({
   const tip = useTip()
   // 1c (D4) renderer-hide: the owner and every login (Admin or Member) get
   // the composer whatever the "Let agents on other servers message this
-  // agent" switch says — that switch covers federated agents only (Rosson
-  // 2026-10-16). The daemon decides by role (`authorize_send_message`).
+  // agent" switch says — that switch covers federated agents only.
+  // The daemon decides by role (`authorize_send_message`).
   // Home M4: the ROOM's server decides, and its own project record (MS3).
   const room = useRoom()
   const scope = room.scope
@@ -543,7 +543,7 @@ export function TerminalComposeBar({
   // the long placeholder used to wrap (especially before width settled
   // or on a hidden tab) and pin every bar at the 160px cap until typed.
   // The Thread's box stacks past 3 lines (text above, buttons under it;
-  // Rosson 2026-10-16: "really clean"). The rule is the shared kit's.
+  // "really clean"). The rule is the shared kit's.
   const [stacked, setStacked] = useState(false)
   const autoGrow = useCallback(() => {
     const el = textareaRef.current
@@ -1757,8 +1757,8 @@ export function TerminalComposeBar({
     />
   )
   // The stash button sits left of Send, only while the box is empty (no
-  // text, no files): typing hides it, an empty box brings it back (Rosson
-  // 2026-10-30; it replaced the dog ear on the box's top edge).
+  // text, no files): typing hides it, an empty box brings it back (it
+  // replaced the dog ear on the box's top edge).
   const composeEmpty = draft.length === 0 && pendingFiles.length === 0
   const textarea = (
     <textarea
@@ -1886,7 +1886,7 @@ export function TerminalComposeBar({
     // drawer on its top edge — plus the desktop's "/" commands. Keys are
     // the same handler as the terminal's bar (`handleKeyDown`): Esc,
     // Ctrl+C, Ctrl+B and an empty Enter reach the agent's PTY.
-    // "+" and "/" (Rosson 2026-10-16): the gap between the two glyphs is
+    // "+" and "/": the gap between the two glyphs is
     // the gap between the field's edge and "+". Both are drawn shapes of a
     // known ink width (no font side bearings), each button pads its ink by
     // COMPOSE_TOOL.pad on both sides (the hit area), and the group's margin

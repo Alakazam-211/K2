@@ -1,7 +1,7 @@
 // The role gate behind Settings → General's Update and Restart rows
-// (Rosson 2026-11-05: "it often leaves the button greyed out and says you
-// need to be an owner or an admin, even though I am logged in as an owner
-// or an admin"). Only a role the host REPORTED below Admin refuses.
+// (it used to grey out the button and say you
+// need to be an owner or an admin, even when logged in as an owner
+// or an admin). Only a role the host REPORTED below Admin refuses.
 import { describe, expect, it } from 'vitest'
 import {
   hostActionGate,
@@ -26,7 +26,7 @@ function withStatus(message: string, status: number): Error {
 
 describe('roleFromWhoami', () => {
   it('reads the role the daemon names', () => {
-    expect(roleFromWhoami({ username: 'rosson', owner: false, role: 'admin' })).toBe('admin')
+    expect(roleFromWhoami({ username: 'rosita', owner: false, role: 'admin' })).toBe('admin')
     expect(roleFromWhoami({ username: null, owner: true, role: 'owner' })).toBe('owner')
     expect(roleFromWhoami({ username: 'm', owner: false, role: 'member' })).toBe('member')
   })
@@ -45,7 +45,7 @@ describe('roleFromWhoami', () => {
 
 describe('roleStateFrom: one whoami attempt', () => {
   it('a request the gate never sent (connection recovering, host switched) is still checking', () => {
-    const recovering = named('RecoveringError', 'host "Rosson" is reconnecting — request skipped until recovery completes')
+    const recovering = named('RecoveringError', 'host "Rosita" is reconnecting — request skipped until recovery completes')
     expect(isNotSentError(recovering)).toBe(true)
     expect(roleStateFrom({ err: recovering })).toEqual({ kind: 'checking' })
     expect(roleStateFrom({ err: named('HostSwitchedError') })).toEqual({ kind: 'checking' })
@@ -83,7 +83,7 @@ describe('re-reading', () => {
 
 describe('hostActionGate', () => {
   const gate = (role: HostRoleState, over: Partial<{ isRemote: boolean; supported: boolean }> = {}) =>
-    hostActionGate({ isRemote: true, supported: true, role, hostLabel: 'Rosson', action: 'update', ...over })
+    hostActionGate({ isRemote: true, supported: true, role, hostLabel: 'Rosita', action: 'update', ...over })
 
   it('this computer, or a server without the route: hidden', () => {
     expect(gate({ kind: 'known', role: 'owner' }, { isRemote: false }).show).toBe(false)
@@ -99,47 +99,47 @@ describe('hostActionGate', () => {
     expect(g.show).toBe(true)
     expect(g.enabled).toBe(false)
     expect(g.note).toBeNull()
-    expect(g.title).toBe('Checking your access on Rosson…')
+    expect(g.title).toBe('Checking your access on Rosita…')
     expect(g.title).not.toMatch(/owner|admin/i)
   })
   it('a Member: off, and says so on the row', () => {
     const g = gate({ kind: 'known', role: 'member' })
     expect(g.enabled).toBe(false)
-    expect(g.note).toBe("You're signed in to Rosson as a Member. Only the server's owner or an admin can update it.")
+    expect(g.note).toBe("You're signed in to Rosita as a Member. Only the server's owner or an admin can update it.")
   })
   it('an expired sign-in: off, and says sign in again (not "owner or admin")', () => {
     const g = gate({ kind: 'signed-out', reason: 'invalid or missing token' })
     expect(g.enabled).toBe(false)
-    expect(g.note).toBe('Your sign-in to Rosson has expired. Sign in to Rosson again to update it.')
+    expect(g.note).toBe('Your sign-in to Rosita has expired. Sign in to Rosita again to update it.')
   })
   it('unreadable: stays on (the host decides) with a note', () => {
     const g = gate({ kind: 'unreadable', reason: 'Load failed' })
     expect(g.enabled).toBe(true)
-    expect(g.note).toBe("Couldn't read your access on Rosson (Load failed). Still checking…")
+    expect(g.note).toBe("Couldn't read your access on Rosita (Load failed). Still checking…")
   })
 })
 
 describe('refusalCopy: a 403 from an update route, read against whoami', () => {
   const msg = 'invalid or missing token'
   it('whoami says Member: the Member copy', () => {
-    expect(refusalCopy('Rosson', 'update', msg, { kind: 'known', role: 'member' })).toBe(
-      "You're signed in to Rosson as a Member. Only the server's owner or an admin can update it.",
+    expect(refusalCopy('Rosita', 'update', msg, { kind: 'known', role: 'member' })).toBe(
+      "You're signed in to Rosita as a Member. Only the server's owner or an admin can update it.",
     )
   })
   it('whoami refuses the login too: sign in again', () => {
-    expect(refusalCopy('Rosson', 'restart', msg, { kind: 'signed-out', reason: msg })).toBe(
-      'Your sign-in to Rosson has expired. Sign in to Rosson again to restart it.',
+    expect(refusalCopy('Rosita', 'restart', msg, { kind: 'signed-out', reason: msg })).toBe(
+      'Your sign-in to Rosita has expired. Sign in to Rosita again to restart it.',
     )
   })
   it('whoami says owner/admin: never "only the owner or an admin"', () => {
-    const owner = refusalCopy('Rosson', 'update', msg, { kind: 'known', role: 'owner' })
+    const owner = refusalCopy('Rosita', 'update', msg, { kind: 'known', role: 'owner' })
     expect(owner).toContain("although you're the owner there")
     expect(owner).not.toMatch(/only the server's owner/i)
-    expect(refusalCopy('Rosson', 'update', msg, { kind: 'known', role: 'admin' })).toContain("you're an Admin there")
+    expect(refusalCopy('Rosita', 'update', msg, { kind: 'known', role: 'admin' })).toContain("you're an Admin there")
   })
   it('whoami unreadable: quotes the host, no role claim', () => {
-    expect(refusalCopy('Rosson', 'update', msg, { kind: 'unreadable', reason: 'x' })).toBe(
-      "Rosson turned down the update: invalid or missing token. Couldn't confirm your access there right now.",
+    expect(refusalCopy('Rosita', 'update', msg, { kind: 'unreadable', reason: 'x' })).toBe(
+      "Rosita turned down the update: invalid or missing token. Couldn't confirm your access there right now.",
     )
   })
 })

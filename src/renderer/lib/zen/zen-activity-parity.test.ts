@@ -1,5 +1,5 @@
-// 0.46.5 activity SDK, Garden parity (Rosson 2026-10-27: "Improve the Garden
-// to get at least the same thing that we have available for the apps").
+// 0.46.5 activity SDK, Garden parity (the Garden
+// gets at least what the apps have).
 //
 // A custom widget with thread:read + activity:read (`k2.thread.onActivity`)
 // gets the SAME turn an App guest with the same caps gets from

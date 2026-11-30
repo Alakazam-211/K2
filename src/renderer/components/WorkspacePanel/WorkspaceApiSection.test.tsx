@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Workspace drawer → API (Rosson 2026-11-15, "Is there a better icon for
-// APIs?"): the header glyph is `ApiIcon` (Lucide `braces`, K2's stroke and
+// Workspace drawer → API (a better icon for
+// APIs): the header glyph is `ApiIcon` (Lucide `braces`, K2's stroke and
 // caps), not a plus in a rounded square that reads as "add".
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, screen } from '@testing-library/react'
@@ -26,7 +26,7 @@ describe('Workspace drawer API section header', () => {
     localStorage.clear()
     renderInRoom(
       testRoom({ tabs: createStore(() => ({})) }),
-      <WorkspaceApiSection project={{ id: 'p1', name: 'cortana', path: '/ws/cortana' }} />,
+      <WorkspaceApiSection project={{ id: 'p1', name: 'corvina', path: '/ws/corvina' }} />,
     )
     const header = await screen.findByTitle('Collapse API')
     const icon = header.querySelector('svg[data-k2-icon="api"]')

@@ -3,7 +3,7 @@
 // so K2 must slug every heading exactly as the pack does, repeats included.
 //
 // fixtures/heading-slugs.json is a verbatim copy of
-//   k2-cores/k2-mpc-markdown @ 8df9d53: crates/markdown/tests/data/heading-slugs.json
+//   k2-coral/k2-mpc-markdown @ 8df9d53: crates/markdown/tests/data/heading-slugs.json
 // copied 2026-11-16 (24 single headings, 9 documents).
 // TODO: read the vendored copy instead (the vendored markdown pack's
 // crates/markdown/tests/data/heading-slugs.json) once the next vendoring

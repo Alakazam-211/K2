@@ -11,7 +11,7 @@ const noDrag = {
   WebkitAppRegion: 'no-drag',
 } as React.CSSProperties
 
-/** Top-bar Help: opens the CLI tool explorer (Rosson 2026-10-16; was the
+/** Top-bar Help: opens the CLI tool explorer (was the
  *  K2 cheat sheet). Rests like the page tabs, brighter while open. */
 export default function HelpButton(): React.JSX.Element {
   const tip = useTip()

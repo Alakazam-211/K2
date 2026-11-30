@@ -34,7 +34,7 @@ export function writeMobileScreenOnly(on: boolean): void {
 }
 
 /** Live touch (down / move / up while dragging): on by default since
- *  0.46.7 (Rosson 2026-10-30). Stored as `'1'` on / `'0'` off; no key is
+ *  0.46.7. Stored as `'1'` on / `'0'` off; no key is
  *  the default. Before 0.46.7, off removed the key, so that old off reads
  *  as the default now; the `'0'` an explicit off writes today stays off. */
 export function readMobileLiveTouch(): boolean {

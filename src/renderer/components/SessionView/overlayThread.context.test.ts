@@ -21,7 +21,7 @@ const scope = {} as never
 
 beforeEach(() => {
   h.bodies.length = 0
-  h.answer = { ok: true, id: 'm1', seq: 3, kind: 'text', from: 'rosson', body: 'ship it', via: 'compose' }
+  h.answer = { ok: true, id: 'm1', seq: 3, kind: 'text', from: 'rosita', body: 'ship it', via: 'compose' }
 })
 
 describe('postThreadCompose and the Board context', () => {

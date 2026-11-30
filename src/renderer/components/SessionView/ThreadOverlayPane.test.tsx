@@ -144,7 +144,7 @@ describe('Thread overlay pane', () => {
       doc: {
         id,
         kind: 'text',
-        from: mine ? 'Rosson' : from,
+        from: mine ? 'Rosita' : from,
         ...(mine ? { via: 'compose', author: { kind: 'owner', login: 'owner' } } : {}),
         created_at: at,
         body: `body ${id}`,
@@ -305,7 +305,7 @@ describe('Thread overlay choice chips + secret field', () => {
       doc: {
         id: 't-agent-widget',
         kind: 'text',
-        from: 'cortana',
+        from: 'corvina',
         via: 'thread',
         created_at: Math.floor(Date.now() / 1000),
         body: 'agent reply',
@@ -313,7 +313,7 @@ describe('Thread overlay choice chips + secret field', () => {
       },
     }
     renderInRoom(overlayRoom, <ThreadItemRow item={item} />)
-    expect(screen.getByText('cortana')).not.toBeNull()
+    expect(screen.getByText('corvina')).not.toBeNull()
     expect(screen.queryByText(/via Agent Arcade/)).toBeNull()
   })
 
@@ -352,7 +352,7 @@ describe('Thread overlay choice chips + secret field', () => {
     }
 
     it('owner viewer: own post is You, a Connect user\'s post shows their name', () => {
-      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-own', 'Rosson', { kind: 'owner', login: 'owner' })} viewer={ownerViewer} />)
+      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-own', 'Rosita', { kind: 'owner', login: 'owner' })} viewer={ownerViewer} />)
       expect(authorText()).toBe('You')
       cleanup()
       renderInRoom(overlayRoom, <ThreadItemRow item={post('p-bob', 'bob', { kind: 'user', login: 'bob' })} viewer={ownerViewer} />)
@@ -364,14 +364,14 @@ describe('Thread overlay choice chips + secret field', () => {
       renderInRoom(overlayRoom, <ThreadItemRow item={post('p-alice', 'alice', { kind: 'user', login: 'Alice' })} viewer={aliceViewer} />)
       expect(authorText()).toBe('You')
       cleanup()
-      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-owner', 'Rosson', { kind: 'owner', login: 'owner' })} viewer={aliceViewer} />)
-      expect(authorText()).toBe('Rosson')
+      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-owner', 'Rosita', { kind: 'owner', login: 'owner' })} viewer={aliceViewer} />)
+      expect(authorText()).toBe('Rosita')
       expect(screen.queryByText('You')).toBeNull()
     })
 
     it('the owner\'s linked login (their phone) reads as You to the owner', () => {
-      const viewer: ThreadViewer = { principal: 'owner', aliases: ['rosson'] }
-      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-phone', 'rosson', { kind: 'user', login: 'Rosson' })} viewer={viewer} />)
+      const viewer: ThreadViewer = { principal: 'owner', aliases: ['rosita'] }
+      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-phone', 'rosita', { kind: 'user', login: 'Rosita' })} viewer={viewer} />)
       expect(authorText()).toBe('You')
     })
 
@@ -395,8 +395,8 @@ describe('Thread overlay choice chips + secret field', () => {
     })
 
     it('an unknown viewer sees names, not You', () => {
-      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-unknown', 'Rosson', { kind: 'owner', login: 'owner' })} viewer={null} />)
-      expect(authorText()).toBe('Rosson')
+      renderInRoom(overlayRoom, <ThreadItemRow item={post('p-unknown', 'Rosita', { kind: 'owner', login: 'owner' })} viewer={null} />)
+      expect(authorText()).toBe('Rosita')
     })
 
     it('an old compose doc with no author keeps the old You for any viewer', () => {
@@ -404,9 +404,9 @@ describe('Thread overlay choice chips + secret field', () => {
       expect(authorText()).toBe('You')
     })
 
-    // thread-mine-v1 (Rosson 2026-11-04, a desktop on another Mac signed in
-    // to rosson.k2.dev as the owner's linked login `zoe`): "The bubbles
-    // are blue for a moment, and then they turn grey." The pending bubble
+    // thread-mine-v1 (a desktop on another Mac signed in
+    // to rosita.k2.dev as the owner's linked login `zoe`): the bubbles
+    // were blue for a moment, and then turned grey. The pending bubble
     // is always mine; the server's copy was decided by the client's own
     // viewer lookup, which on that remote missed. The daemon now says
     // `mine` for the reader, and that wins.
@@ -416,7 +416,7 @@ describe('Thread overlay choice chips + secret field', () => {
       const missedViewers: Array<[string, ThreadViewer | null]> = [
         ['no answer yet on a remote', null],
         ['the owner with no linked logins', { principal: 'owner', aliases: [] }],
-        ['another login', { principal: 'rosson', aliases: [] }],
+        ['another login', { principal: 'rosita', aliases: [] }],
       ]
 
       it.each(missedViewers)('a sent message stays mine after the server copy replaces the pending bubble (%s)', (_why, viewer) => {
@@ -467,7 +467,7 @@ describe('Thread overlay choice chips + secret field', () => {
       setThreadViewerForTests(overlayRoom.scope, aliceViewer)
       threadHook.items = [
         post('pane-alice', 'alice', { kind: 'user', login: 'alice' }),
-        { ...post('pane-owner', 'Rosson', { kind: 'owner', login: 'owner' }), seq: 11 },
+        { ...post('pane-owner', 'Rosita', { kind: 'owner', login: 'owner' }), seq: 11 },
       ]
       renderInRoom(overlayRoom, <ThreadOverlayPane addr="sales" conversationId="c" />)
       const rows = screen.getAllByTestId('thread-item')
@@ -477,7 +477,7 @@ describe('Thread overlay choice chips + secret field', () => {
       expect(rows[0].hasAttribute('data-mine')).toBe(true)
       expect(rows[0].querySelector('[data-thread-author]')).toBeNull()
       expect(rows[1].hasAttribute('data-mine')).toBe(false)
-      expect(rows[1].querySelector('[data-thread-author]')?.textContent).toBe('Rosson')
+      expect(rows[1].querySelector('[data-thread-author]')?.textContent).toBe('Rosita')
       expect(rows[1].textContent).not.toContain('You')
     })
   })
@@ -1046,7 +1046,7 @@ describe('Thread overlay list scroll restore', () => {
 })
 
 // prd-daemon-activity-and-thread-working-v1 S7 (T-S7a, T-S7b), drawn the Zen
-// Thread widget's way (Rosson 2026-10-16, "match mobile/the zen garden"): the
+// Thread widget's way ("match mobile/the zen garden"): the
 // activity drawer (`ZenActivityDrawer`) from the hook's `turn`, in place of
 // the strip under the last message. Alone (no message box) the pane draws it
 // under the list; the strip's Stop (Esc to the agent's PTY) is kept.
@@ -1390,7 +1390,7 @@ describe('Thread activity drawer keeps the scroll pin (S7)', () => {
   })
 })
 
-// Rosson 2026-10-16: his own post read "You -" until the echo. It reads
+// His own post read "You -" until the echo. It reads
 // "You · just now" on send and then minutes, like an agent's message.
 describe('own post time on the author line', () => {
   afterEach(() => cleanup())
@@ -1404,7 +1404,7 @@ describe('own post time on the author line', () => {
   const sent = 2_000_000
   const own = (): OverlayThreadItem => {
     const item = overlayItemFromThreadPost(
-      { ok: true, id: 'own', seq: 9, from: 'Rosson', body: 'hey', via: 'compose', author: { kind: 'owner', login: 'owner' } },
+      { ok: true, id: 'own', seq: 9, from: 'Rosita', body: 'hey', via: 'compose', author: { kind: 'owner', login: 'owner' } },
       'hey',
       sent,
     )

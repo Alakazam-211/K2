@@ -59,20 +59,20 @@ describe('restartHostVisibility — REMOTE-only gating (#661)', () => {
 
 describe('restartHostConfirmCopy — unmistakable remote targeting (#661)', () => {
   it('NAMES the active host in the title, message, and confirm button', () => {
-    const copy = restartHostConfirmCopy('Hetzner box', 'rosson.k2.dev')
+    const copy = restartHostConfirmCopy('Hetzner box', 'rosita.k2.dev')
     expect(copy.title).toContain('Hetzner box')
     expect(copy.confirmLabel).toContain('Hetzner box')
     expect(copy.message).toContain('Hetzner box')
     // The hostname is shown too, and it's framed as the server you're
     // connected to, explicitly not this computer.
-    expect(copy.message).toContain('rosson.k2.dev')
+    expect(copy.message).toContain('rosita.k2.dev')
     expect(copy.message).toContain("the server you're connected to")
     expect(copy.message).toContain('not this computer')
   })
 
   it('falls back to the hostname when used as the label (never blank copy)', () => {
-    const copy = restartHostConfirmCopy('rosson.k2.dev', 'rosson.k2.dev')
-    expect(copy.title).toBe('Restart rosson.k2.dev?')
-    expect(copy.confirmLabel).toBe('Restart rosson.k2.dev')
+    const copy = restartHostConfirmCopy('rosita.k2.dev', 'rosita.k2.dev')
+    expect(copy.title).toBe('Restart rosita.k2.dev?')
+    expect(copy.confirmLabel).toBe('Restart rosita.k2.dev')
   })
 })

@@ -39,7 +39,7 @@ import {
 const A: ConnectHost = {
   id: 'a',
   label: 'A',
-  hostname: 'rosson.k2.dev',
+  hostname: 'rosita.k2.dev',
   port: 443,
   secure: true,
   token: 'tok-a',
@@ -81,7 +81,7 @@ describe('Fix 0: per-request timing', () => {
     await daemonCliPost(scopeForHost(A), 'workspace-layouts/save', { projectId: 'p' })
     const t = getCliTimings()
     expect(t).toHaveLength(2)
-    expect(t[0]).toMatchObject({ host: 'rosson.k2.dev', route: 'projects/list', method: 'GET', lane: 'normal', status: 200 })
+    expect(t[0]).toMatchObject({ host: 'rosita.k2.dev', route: 'projects/list', method: 'GET', lane: 'normal', status: 200 })
     expect(t[1]).toMatchObject({ route: 'workspace-layouts/save', method: 'POST', status: 200 })
     for (const row of t) {
       expect(row.queuedMs).toBeGreaterThanOrEqual(0)
@@ -90,7 +90,7 @@ describe('Fix 0: per-request timing', () => {
       expect(JSON.stringify(row)).not.toContain('tok-a')
       expect(JSON.stringify(row)).not.toContain('/secret/path')
     }
-    expect(lastCliActivityAt('rosson.k2.dev')).not.toBeNull()
+    expect(lastCliActivityAt('rosita.k2.dev')).not.toBeNull()
   })
 
   it('a request that waited for a slot shows the wait as queued, not network', async () => {
@@ -125,7 +125,7 @@ describe('Fix 0: per-request timing', () => {
     setCliTimingLog(true)
     fetchMock.mockImplementation(async () => okRes({}))
     await daemonCliGet(scopeForHost(A), 'projects/list')
-    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/^\[cli-timing\] GET projects\/list host=rosson\.k2\.dev lane=normal/))
+    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/^\[cli-timing\] GET projects\/list host=rosita\.k2\.dev lane=normal/))
     expect(mem.get('k2.debug.cliTiming')).toBe('1')
     setCliTimingLog(false)
     debug.mockRestore()
@@ -135,7 +135,7 @@ describe('Fix 0: per-request timing', () => {
     await daemonCliGet(scopeForHost(A), 'projects/list')
     await daemonCliGet(scopeForHost(A), 'projects/list')
     await daemonCliGet(scopeForHost(A), 'thread', { addr: 'k2' })
-    const s = summarizeCliTimings('rosson.k2.dev')
+    const s = summarizeCliTimings('rosita.k2.dev')
     expect(s.map((r) => [r.route, r.count])).toEqual([
       ['projects/list', 2],
       ['thread', 1],
@@ -166,21 +166,21 @@ describe('Fix 1: the Thread lane', () => {
     const thread = daemonCliGet(a, 'thread', { addr: 'k2', limit: 25 })
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5))
     expect(routeOf(fetchMock.mock.calls[4])).toBe('thread')
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(5)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(5)
     held[4].resolve(okRes({ items: [] }))
     await expect(thread).resolves.toEqual({ items: [] })
     expect(getCliTimings().find((t) => t.route === 'thread')).toMatchObject({ lane: 'priority' })
     // Freeing the extra slot does not let a room read past the normal cap.
     await new Promise((r) => setTimeout(r, 10))
     expect(fetchMock).toHaveBeenCalledTimes(5)
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(4)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(4)
     while (held.length > 0 || fetchMock.mock.calls.length < 11) {
       const next = held.shift()
       if (next) next.resolve(okRes({}))
       else await new Promise((r) => setTimeout(r, 1))
     }
     await Promise.all(room)
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(0)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(0)
   })
 
   it('the lane is capped: at most 4 + 2 in flight, and a waiting Thread call takes the next free slot before room reads', async () => {
@@ -193,19 +193,19 @@ describe('Fix 1: the Thread lane', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6))
     await new Promise((r) => setTimeout(r, 10))
     expect(fetchMock).toHaveBeenCalledTimes(6)
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(6)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(6)
     // A room read finishes: the third Thread post goes, not the room read
     // that waited longer.
     held[0].resolve(okRes({}))
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(7))
     expect(routeOf(fetchMock.mock.calls[6])).toBe('thread/post')
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(6)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(6)
     for (let i = 1; i < held.length; i++) held[i].resolve(okRes({}))
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(8))
     expect(routeOf(fetchMock.mock.calls[7])).toBe('projects/list')
     held[7].resolve(okRes({}))
     await Promise.all([...room, roomWaiting, ...threads])
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(0)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(0)
   })
 
   it('pool checks (withHostCliSlot) stay on the normal slots', async () => {
@@ -213,13 +213,13 @@ describe('Fix 1: the Thread lane', () => {
     const a = scopeForHost(A)
     const checks = Array.from({ length: 5 }, () => withHostCliSlot(a, () => new Promise<void>((r) => releases.push(r))))
     await vi.waitFor(() => expect(releases).toHaveLength(4))
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(4)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(4)
     await daemonCliGet(a, 'thread', { addr: 'k2' })
     releases.shift()!()
     await vi.waitFor(() => expect(releases).toHaveLength(4))
     while (releases.length > 0) releases.shift()!()
     await Promise.all(checks)
-    expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(0)
+    expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(0)
   })
 })
 
@@ -246,7 +246,7 @@ describe('thread-send-resilience: a keyed Thread post gives up when no answer co
       )
       expect(err).toBeInstanceOf(CliTimeoutError)
       expect((err as { status?: unknown }).status).toBeUndefined()
-      expect(remoteCliInflightForTests('rosson.k2.dev')).toBe(0)
+      expect(remoteCliInflightForTests('rosita.k2.dev')).toBe(0)
     } finally {
       setThreadPostTimeoutForTests(null)
     }

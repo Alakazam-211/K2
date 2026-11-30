@@ -5,8 +5,8 @@
 // the window's. The server list is the Home pool's (`lib/host-pool.ts`), the
 // same one Home's multi-server rows use: the window's own server first, then
 // each other server this window is signed in to (`auth: 'ok'`) whose whoami
-// role is `owner` or `admin`. An owner or an admin approves (0.46.13, Rosson
-// 2026-11-15), so a Member login, a server not signed in, or one the pool
+// role is `owner` or `admin`. An owner or an admin approves (0.46.13),
+// so a Member login, a server not signed in, or one the pool
 // has not checked yet is left out (it shows up once the pool has read it).
 // Each server is read, approved and denied with ITS scope and login, and an
 // approval takes a fresh confirm of that person on that server's own vault

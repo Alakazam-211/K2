@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Rosson 2026-11-23 (0.46.17): "if it jumps around in height, it makes it
-// hard to read the messages above."
+// 0.46.17: if it jumps around in height, it makes it
+// hard to read the messages above.
 //
 // The desktop Thread: the list, the message box under it, and the open
 // activity ear on the box, against a fake layout. The box floats over the

@@ -1,5 +1,5 @@
 // Workspace settings → Tabs: "Show the Design tab" and "Show the Mobile tab"
-// (Rosson 2026-10-29). Each switch shows what the room does now and stores
+//. Each switch shows what the room does now and stores
 // 0 or 1 when flipped. Mobile's default is auto (shown where this server can
 // run a phone); a server that can't never shows a Mobile tab, so its switch
 // is off and greyed there. The caller passes the server it writes to (MS79).

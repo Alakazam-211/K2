@@ -78,7 +78,7 @@ describe('threadDrawerLine', () => {
     expect(d.detail.children).toBe('1 subagent running · 2 background tasks')
   })
 
-  // 0.46.5 (Rosson 2026-10-27, "it should show what's actually going on"):
+  // 0.46.5 ("it should show what's actually going on"):
   // the daemon names the children; the line and the detail say them.
   it('children by name: a background shell after a reply reads as itself, not "typing"', () => {
     const d = threadDrawerLine(
@@ -196,7 +196,7 @@ describe('counters', () => {
   })
 })
 
-// K2 Companion `c29b6db` (Rosson 2026-10-18): each expanded bit carries
+// K2 Companion `c29b6db`: each expanded bit carries
 // the counter key it explains, so the drawer can lead it with that
 // counter's icon. The text-only wrappers stay for existing callers.
 describe('detail items', () => {

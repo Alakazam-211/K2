@@ -192,7 +192,7 @@ beforeEach(async () => {
 afterEach(cleanup)
 
 describe('VoiceButton', () => {
-  // Rosson 2026-11-09: "the drop-down menu for the meeting rooms … is hidden
+  // "the drop-down menu for the meeting rooms … is hidden
   // behind things." Glass's frosted capsule trapped it under the tiles.
   it('the voice rooms list opens on the popover layer, out of the frosted top-bar capsule', () => {
     h.entries = { 'sewlab.k2.dev': entry('sewlab.k2.dev') }
@@ -438,7 +438,7 @@ describe('VoiceButton', () => {
 
   it('the call row and the room list draw the same people the same way: display names, one colour each', async () => {
     const people = [
-      { user: 'owner', name: 'Rosson Long', memberId: 'm-1', role: 'owner', color: '#3366cc', muted: false, deafened: false, speaking: false },
+      { user: 'owner', name: 'Rosita Long', memberId: 'm-1', role: 'owner', color: '#3366cc', muted: false, deafened: false, speaking: false },
       { user: 'ana', name: 'Ana Ruiz', memberId: 'm-2', role: 'admin', color: null, muted: false, deafened: false, speaking: false },
       { user: 'ben', name: null, memberId: 'm-3', role: null, color: null, muted: false, deafened: false, speaking: false },
     ]
@@ -457,7 +457,7 @@ describe('VoiceButton', () => {
         call: {
           ...c,
           participants: [
-            { user: 'Rosson Long', memberId: 'm-1', speaking: false, muted: false, isSelf: true },
+            { user: 'Rosita Long', memberId: 'm-1', speaking: false, muted: false, isSelf: true },
             { user: 'Ana Ruiz', memberId: 'm-2', speaking: false, muted: false },
             { user: 'ben', memberId: 'm-3', speaking: false, muted: false },
           ],

@@ -1,4 +1,4 @@
-// Zen "Add agent" picker (Rosson 2026-10-04), drawn by K2 over the Zen page
+// Zen "Add agent" picker, drawn by K2 over the Zen page
 // when a widget calls the bridge verb `agents.add` (`lib/zen/zen-add-agent`).
 //
 // It is the regular Home's picker, not a copy: `AddAgentPicker` (This server
@@ -7,7 +7,7 @@
 // widget shows (prd-zen-gardens-v1 G33, G55) — never the window's selected
 // Home, which never moves. Adding writes the row into that Home, and the
 // Agents widget shows it at once. Adding closes the picker and opens that
-// agent's conversation with the caret in its box (Rosson 2026-10-04).
+// agent's conversation with the caret in its box.
 //
 // Opens above the widget's anchor (left-aligned), else in the bottom-left
 // corner. Registered as a K2 overlay, so the required-controls check never

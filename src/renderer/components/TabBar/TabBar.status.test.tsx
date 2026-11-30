@@ -3,7 +3,7 @@
 // plan-agent-status-unify-v1 S5 (mock-up "Tab strip", AFTER): session tabs
 // draw the shared status model in ONE status slot: the ranked status, else
 // live / reaped. While working, the 3×3 grid takes that slot and the status
-// moves to a bottom-left corner badge (Rosson 2026-10-16, 0.46.0: no space
+// moves to a bottom-left corner badge (0.46.0: no space
 // reserved for working). Hovering the tab swaps only the status slot for ×. The
 // pinned Chat swaps its icon for the grid while working and wears its
 // status as a corner badge (no underline). Done and failed are never the

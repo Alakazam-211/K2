@@ -1,4 +1,4 @@
-// 0.46.0 (Rosson 2026-10-16) — Garden 1's Glass look uses K2 Companion's real
+// 0.46.0 — Garden 1's Glass look uses K2 Companion's real
 // materials. Mobile has three, and a fourth thing that is not an object:
 //
 //   GLASS  (`.zen-glass` on the phone): a see-through white fill over a

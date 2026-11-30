@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-// The desktop Thread's reply bar (Rosson 2026-11-15: "the reply object that
-// floats above the activity ear or message the agent area is kinda bad
-// too. It is wider than the activity ear and it's completely
-// transparent"). It stands on the ear's own edges (THREAD_EAR_INSET_PX in
+// The desktop Thread's reply bar (the old reply
+// object floated above the activity ear, wider than it
+// and completely transparent). It stands on the ear's own edges (THREAD_EAR_INSET_PX in
 // from the box, as the ear and the stash), says "Replying to <name>" and the
 // quoted message's first line in whole words, and × or Esc cancels it.
 // Glass: the Jump to bottom pill's glass (the shared Frost, its scrim, rim

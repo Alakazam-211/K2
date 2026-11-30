@@ -27,7 +27,7 @@ import { __resetRemoteSessionForTests } from '@/lib/remote-session'
 
 describe('rowAddressForSend', () => {
   it('names the agent: a sidecar address is its agent, case folded', () => {
-    expect(rowAddressForSend('rosson.k2.dev', 'Nova')).toBe('nova::rosson.k2.dev')
+    expect(rowAddressForSend('rosita.k2.dev', 'Nova')).toBe('nova::rosita.k2.dev')
     expect(rowAddressForSend('local', 'k2/3')).toBe('k2::local')
     expect(rowAddressForSend('local', '  ')).toBeNull()
   })
@@ -72,7 +72,7 @@ describe('createSendStamper', () => {
 const A: ConnectHost = {
   id: 'a',
   label: 'A',
-  hostname: 'rosson.k2.dev',
+  hostname: 'rosita.k2.dev',
   port: 443,
   secure: true,
   token: 'tok-a',
@@ -110,8 +110,8 @@ describe('which sends count', () => {
       await daemonCliPost(scopeForHost(A), 'thread/post', { addr: 'nova', text: 'hi', via: 'compose' })
       await daemonCliPost(scopeForHost(A), 'thread/answer', { addr: 'nova', id: 'c1', answer: 'yes' })
       expect(seen).toEqual([
-        ['rosson.k2.dev', 'nova'],
-        ['rosson.k2.dev', 'nova'],
+        ['rosita.k2.dev', 'nova'],
+        ['rosita.k2.dev', 'nova'],
       ])
       expect([...USER_SEND_ROUTES].sort()).toEqual(['thread/answer', 'thread/post'])
     } finally {

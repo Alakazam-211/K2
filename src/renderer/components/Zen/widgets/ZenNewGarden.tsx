@@ -1,5 +1,5 @@
-// prd-zen-gardens-v1 G25 and Rosson 2026-10-04 — "+ New Garden" in the
-// Garden switcher's menu; Rosson 2026-10-08 — it opens the New Garden
+// prd-zen-gardens-v1 G25: "+ New Garden" in the
+// Garden switcher's menu; it opens the New Garden
 // modal (`ZenNewGardenModal`): a name and a browsable list of the catalog
 // defaults (the Diary first, then Start with the default and Start empty
 // and ask my agent). Pick one, name it, Create. For K2's own catalog

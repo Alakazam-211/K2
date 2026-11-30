@@ -351,13 +351,13 @@ describe('the Groups dialog: Agents | Icon', () => {
     ({ id, name, handle: name.toLowerCase(), path: `/w/${name.toLowerCase()}`, color: '#61afef', iconUrl: null, workspaces: [] }) as never
 
   beforeEach(() => {
-    useProjectsStore.setState({ projects: [proj('pc', 'Cortana'), proj('pn', 'Nova'), proj('pq', 'Quill')] } as never)
+    useProjectsStore.setState({ projects: [proj('pc', 'Corvina'), proj('pn', 'Nova'), proj('pq', 'Quill')] } as never)
     setHomeNames(['Home', 'Studio'])
     const studio = useHomesStore.getState().homes[1]
     act(() => {
       useHomesStore.getState().selectHome(studio.id)
-      useHomesStore.getState().addRow(studio.id, { address: 'cortana::local', workspaceId: 'pc', label: 'Cortana' })
-      useHomesStore.getState().pinRow(studio.id, 'cortana::local')
+      useHomesStore.getState().addRow(studio.id, { address: 'corvina::local', workspaceId: 'pc', label: 'Corvina' })
+      useHomesStore.getState().pinRow(studio.id, 'corvina::local')
     })
   })
   afterEach(() => useProjectsStore.setState({ projects: [] } as never))
@@ -383,19 +383,19 @@ describe('the Groups dialog: Agents | Icon', () => {
     expect(detail.lastElementChild?.hasAttribute('data-group-delete-row')).toBe(true)
 
     expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('1 in Studio')
-    expect([check('Cortana').checked, check('Nova').checked, check('Quill').checked]).toEqual([true, false, false])
+    expect([check('Corvina').checked, check('Nova').checked, check('Quill').checked]).toEqual([true, false, false])
 
     fireEvent.click(check('Nova'))
-    expect(studio().rows.map((r) => r.address)).toEqual(['cortana::local', 'nova::local'])
+    expect(studio().rows.map((r) => r.address)).toEqual(['corvina::local', 'nova::local'])
     expect(check('Nova').checked).toBe(true)
     expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('2 in Studio')
 
-    // Unticking the pinned Cortana takes it out, pin and all.
-    expect(pinnedRows(studio()).map((r) => r.address)).toEqual(['cortana::local'])
-    fireEvent.click(check('Cortana'))
+    // Unticking the pinned Corvina takes it out, pin and all.
+    expect(pinnedRows(studio()).map((r) => r.address)).toEqual(['corvina::local'])
+    fireEvent.click(check('Corvina'))
     expect(studio().rows.map((r) => r.address)).toEqual(['nova::local'])
     expect(pinnedRows(studio())).toEqual([])
-    expect(check('Cortana').checked).toBe(false)
+    expect(check('Corvina').checked).toBe(false)
     // The other group is untouched.
     expect(useHomesStore.getState().homes[0].rows.map((r) => r.address)).not.toContain('nova::local')
   })
@@ -404,10 +404,10 @@ describe('the Groups dialog: Agents | Icon', () => {
     act(() => useHomesStore.getState().addRow(studio().id, { address: 'oldnova::local', workspaceId: 'pn', label: 'Nova' }))
     render(<Wired />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit groups (Studio)' }))
-    expect([check('Cortana').checked, check('Nova').checked, check('Quill').checked]).toEqual([true, true, false])
+    expect([check('Corvina').checked, check('Nova').checked, check('Quill').checked]).toEqual([true, true, false])
     expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('2 in Studio')
     fireEvent.click(check('Nova'))
-    expect(studio().rows.map((r) => r.address)).toEqual(['cortana::local'])
+    expect(studio().rows.map((r) => r.address)).toEqual(['corvina::local'])
   })
 
   it('the agents list fades right under its search: heavy, in the dialog\'s fill, no room under the field', () => {
@@ -437,7 +437,7 @@ describe('the Groups dialog: Agents | Icon', () => {
     expect(document.activeElement).toBe(check('Nova'))
     expect(within(modal()).getAllByRole('checkbox').map((b) => b.tabIndex)).toEqual([-1, 0, -1])
     fireEvent.keyDown(check('Nova'), { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(check('Cortana'))
+    expect(document.activeElement).toBe(check('Corvina'))
   })
 
   it('a right-click opens on Icon; ←/→ switch the segment, which stays as the selection changes', () => {

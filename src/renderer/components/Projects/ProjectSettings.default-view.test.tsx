@@ -75,7 +75,7 @@ const GROUP: ProjectGroup = {
 }
 const SHOW: ProjectGroupShow = {
   ...GROUP,
-  members: [{ workspaceId: 'w1', name: 'cortana', path: '/w/cortana', agentName: 'Cortana', createdAt: 1 }],
+  members: [{ workspaceId: 'w1', name: 'corvina', path: '/w/corvina', agentName: 'Corvina', createdAt: 1 }],
   dashboards: [
     { id: 'd1', groupId: 'g1', name: 'Main', layoutJson: '{"version":1,"panes":[]}', revision: 1, position: 0, createdAt: 1, updatedAt: 1 },
   ],

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 //
-// The selected agent row drops the dividers around it, like the active tab
-// (Rosson 2026-11-14: "if you select an agent the dividers around the agent
-// you selected should go away (like the tabs in the tab area)"). The real
+// The selected agent row drops the dividers around it, like the active tab.
+// The real
 // Agents nav is rendered; its row leaves are stubbed. The Home nav's case is
 // in components/Home/HomePage.test.tsx.
 //
@@ -15,8 +14,8 @@
 //   - the Pinned section's end rule goes under a selected last pin, and
 //     is not hidden by the rule while the section is folded (it folds away
 //     with the pins then; nav-top-row.test.tsx);
-//   - a hovered row drops the same lines, as a hovered tab does (Rosson
-//     2026-11-15); jsdom has no pointer, so the test reads the rule with
+//   - a hovered row drops the same lines, as a hovered tab does;
+//     jsdom has no pointer, so the test reads the rule with
 //     :hover standing in as a [data-test-hover] mark on the row;
 //   - inside a Garden nothing is hidden.
 

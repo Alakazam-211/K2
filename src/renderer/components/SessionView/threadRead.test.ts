@@ -13,7 +13,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { prefetchThread, PREFETCH_FRESH_MS, readThreadFirstPage, resetThreadReadsForTests } from './threadRead'
 import { peekThreadView, resetThreadViewCacheForTests } from './threadViewCache'
 
-function scope(remote: boolean, host = remote ? 'rosson.k2.dev' : 'local'): ServerScope {
+function scope(remote: boolean, host = remote ? 'rosita.k2.dev' : 'local'): ServerScope {
   return { hostKey: host, connectionKey: `host:${host}`, isRemote: remote, serverSupports: () => false } as unknown as ServerScope
 }
 
@@ -36,7 +36,7 @@ describe('the shared first page read', () => {
     expect(await a).toBe(page)
     expect(await b).toBe(page)
     expect(getMock).toHaveBeenCalledTimes(1)
-    expect(peekThreadView('rosson.k2.dev', 'k2')?.items.map((it) => it.id)).toEqual(['t1'])
+    expect(peekThreadView('rosita.k2.dev', 'k2')?.items.map((it) => it.id)).toEqual(['t1'])
     // Done: the next read goes out again.
     getMock.mockResolvedValueOnce(page)
     await readThreadFirstPage(s, 'k2')

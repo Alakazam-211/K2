@@ -1,5 +1,5 @@
 // Projects V1 P8 (prd-projects-v1 §6.5) — the per-project Settings
-// surface. RELOCATION directive (Rosson, 2026-07-05 live review): this
+// surface. RELOCATION directive (2026-07-05 live review): this
 // lives INSIDE the core Settings area as its own "Projects" section
 // (Settings.tsx, id 'project-groups' — NOT the legacy 'projects' id,
 // which is the Workspaces section), so projects flow exactly like
@@ -15,7 +15,7 @@
 // the rest of Settings. With no projects yet (or while the list loads or
 // after it failed) the page is one column: a title and one state card.
 //
-// 0.46.1 LAYOUT (Rosson, 2026-10-18; eval-project-settings-v1.md): no
+// 0.46.1 LAYOUT (2026-10-18; eval-project-settings-v1.md): no
 // tabs and no long single scroll with a nested tab strip. A fixed
 // header (picture, name, "Open project"), one banner when something is
 // read-only, then TWO HALVES that scroll on their own:
@@ -26,7 +26,7 @@
 //   - right = Agents (members, point of contact, add agent).
 // Below HALVES_MIN_WIDTH the halves stack into one column.
 //
-// Permissions (0.46.1, Rosson): from the login's ROLE as the daemon
+// Permissions (0.46.1): from the login's ROLE as the daemon
 // reports it (auth/whoami → fetchViewerRole), never the window's
 // eye/pencil switch. Name, pin and agents: any login. Picture, color,
 // dashboards and deleting the project: owner or admin (the daemon

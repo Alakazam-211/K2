@@ -14,10 +14,10 @@
 // is this widget's own state, and its conversation closes on unmount).
 //
 // The same Ask my agent flow (`ZenAskMyAgent`) serves the nav rail's
-// Projects view (Rosson 2026-10-04): "Coming soon — or build a new one
+// Projects view: "Coming soon — or build a new one
 // yourself!", where "build a new one yourself" opens the chooser.
 //
-// Beside Ask my agent, **Start with the default** (Rosson 2026-10-04)
+// Beside Ask my agent, **Start with the default**
 // turns THIS Garden into Garden 1's texting page, same id, name and place
 // (`gardens.useTemplate('texting')`, cap `gardens:template`; the daemon
 // keeps the old file in history). It shows only while the Garden really is

@@ -848,7 +848,7 @@ describe('Usage v2 limit bars from /cli/usage/limits (Owner / Admin)', () => {
       'ok',
     ])
     expect(meter.querySelectorAll('[data-testid="limit-pace-mark"]')).toHaveLength(1)
-    // Rosson 2026-10-16: the Subs / Tokens bars were hair-thin (4px on the
+    // The Subs / Tokens bars were hair-thin (4px on the
     // border colour). Every bar is now 6px on the visible control track.
     const bars = [...meter.querySelectorAll('[role="progressbar"]')]
     expect(bars).toHaveLength(3)

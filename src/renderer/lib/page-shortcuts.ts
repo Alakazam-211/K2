@@ -1,5 +1,5 @@
-// Page switch chords (0.46.0, Rosson 2026-10-16): the top bar's tabs in
-// order. Wiki and Settings joined in 0.46.4 (Rosson 2026-10-24).
+// Page switch chords (0.46.0): the top bar's tabs in
+// order. Wiki and Settings joined in 0.46.4.
 //
 //   ⌃⌘1 My Home · ⌃⌘2 Agents · ⌃⌘3 Projects · ⌃⌘4 Tickets
 //   ⌃⌘5 Wiki · ⌃⌘6 Settings                                  (macOS)

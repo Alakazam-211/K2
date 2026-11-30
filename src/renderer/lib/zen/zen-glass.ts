@@ -1,10 +1,10 @@
-// Rosson 2026-10-04 — one glass for every Zen tile: "the tile that holds the
+// One glass for every Zen tile: "the tile that holds the
 // tickets feels like glass, same with the usage button tile … update the
 // other tiles to all have that effect. It's very subtle, but it looks good!"
 //
 // The recipe is the Tickets view's panels and the usage tool's pill, made
 // one definition:
-//   - a flat Zen surface inside (no see-through gradient; Rosson 2026-10-04),
+//   - a flat Zen surface inside (no see-through gradient),
 //   - backdrop blur + saturate (with the `-webkit-` prefix: WebKit draws
 //     it; no SVG filters, no `url(`),
 //   - a soft edge (the Zen border mixed with a little text colour),
@@ -29,13 +29,13 @@ export const ZEN_GLASS_PROPS = { [ZEN_GLASS_ATTR]: '' } as const
 /** The glass tokens, on the Zen root. */
 export const ZEN_GLASS_TOKENS_CSS = `
 [data-zen-root] {
-  /* Rosson 2026-10-04: a flat inside — no backdrop showing through as a
+  /* A flat inside — no backdrop showing through as a
      gradient. The glass is the edge: rim, top highlight, shadow. */
   --zen-glass: var(--zen-surface);
   --zen-glass-raised: var(--zen-surface-raised);
   --zen-glass-edge: color-mix(in srgb, var(--zen-border) 55%, color-mix(in srgb, var(--zen-text) 14%, transparent));
   /* No backdrop blur: the inside is solid, and WebKit left stale blurred
-     layers behind after a theme switch (paper → basic). Rosson 2026-10-04. */
+     layers behind after a theme switch (paper → basic). */
   --zen-glass-blur: none;
   --zen-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
   --zen-glass-shadow: 0 10px 30px color-mix(in srgb, black 8%, transparent);

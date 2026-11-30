@@ -131,12 +131,12 @@ describe('findLocalNode', () => {
 
   it('matches by the node key fingerprint first, then the same name under the same controller', () => {
     const nodes = [node(), node({ id: 'n-8', name: 'mini-1', fingerprint: 'fp-mini' })]
-    expect(api.findLocalNode(status({ node_fp: 'fp-mini', name: 'other' }), nodes, 'rosson.k2.dev')?.name).toBe('mini-1')
+    expect(api.findLocalNode(status({ node_fp: 'fp-mini', name: 'other' }), nodes, 'rosita.k2.dev')?.name).toBe('mini-1')
     expect(
-      api.findLocalNode(status({ name: 'rig7', controller: 'https://rosson.k2.dev' }), nodes, 'rosson.k2.dev')?.name,
+      api.findLocalNode(status({ name: 'rig7', controller: 'https://rosita.k2.dev' }), nodes, 'rosita.k2.dev')?.name,
     ).toBe('rig7')
-    expect(api.findLocalNode(status({ name: 'rig7', controller: 'https://acme.k2.dev' }), nodes, 'rosson.k2.dev')).toBeNull()
-    expect(api.findLocalNode(null, nodes, 'rosson.k2.dev')).toBeNull()
+    expect(api.findLocalNode(status({ name: 'rig7', controller: 'https://acme.k2.dev' }), nodes, 'rosita.k2.dev')).toBeNull()
+    expect(api.findLocalNode(null, nodes, 'rosita.k2.dev')).toBeNull()
   })
 })
 

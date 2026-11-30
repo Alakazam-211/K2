@@ -124,7 +124,7 @@ export type EnrollTicketResult =
   | { ok: false; unavailable: boolean; message: string }
 
 export interface EnrollTicketRequest {
-  /** The server's k2.dev label, e.g. `rosson` for rosson.k2.dev. */
+  /** The server's k2.dev label, e.g. `rosita` for rosita.k2.dev. */
   controllerSub: string
   /** This computer's node key fingerprint (`k2-node` status `node_fp`). */
   nodeFp: string
@@ -181,7 +181,7 @@ export async function requestEnrollTicket(
   return { ok: true, ticket: body.ticket }
 }
 
-// ── Machines you can use (Settings → Compute, Rosson 2026-10-11) ────────
+// ── Machines you can use (Settings → Compute) ────────
 //
 // A server with "Make this computer a node" on advertises itself to K2
 // Connect (its daemon, `compute_advertise`); the account's machines are a
@@ -200,7 +200,7 @@ export interface ComputeMachine {
   node_name: string | null
   /** unenrolled | pending | connecting | online | offline | revoked */
   node_state: string | null
-  /** Host of the controller it is enrolled with, e.g. `rosson.k2.dev`. */
+  /** Host of the controller it is enrolled with, e.g. `rosita.k2.dev`. */
   controller: string | null
   control: string | null
   /** The 6 digits the machine shows while pending (owner-only via RLS). */
@@ -285,7 +285,7 @@ export function machineOnline(m: Pick<ComputeMachine, 'updated_at'>, nowMs: numb
 }
 
 export interface EnrollOfferRequest {
-  /** This controller's label (`rosson` for rosson.k2.dev). */
+  /** This controller's label (`rosita` for rosita.k2.dev). */
   controllerSub: string
   /** The machine's label: Connect delivers the ticket to it. */
   nodeSub: string

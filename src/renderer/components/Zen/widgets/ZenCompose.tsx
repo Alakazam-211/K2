@@ -19,7 +19,7 @@
 // Besides that and a file just attached, nothing focuses it: not first
 // render, not a remote update.
 //
-// 0.46.0 (Rosson 2026-10-16): past 3 lines the box stacks like the desktop
+// 0.46.0: past 3 lines the box stacks like the desktop
 // Thread's (the shared rule in ThreadZenKit), on by default.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -188,7 +188,7 @@ export function ZenCompose({
   // around the box keeps its height meanwhile, or the box would collapse to
   // one line in that forced layout, the list above would grow, and the
   // browser would clamp its scrollTop: the newest message and the working
-  // dots would slip under the box on every keystroke (Rosson 2026-10-04).
+  // dots would slip under the box on every keystroke.
   //
   // Past 3 lines the box stacks like the desktop Thread's (ThreadZenKit:
   // the text on its own full-width line, "+" and Send under it); back to one

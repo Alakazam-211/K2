@@ -1,6 +1,6 @@
 // prd-zen-user-widgets-v2 UW35, UWB9 — custom-widget routes on THIS
 // computer's daemon. There are no permission routes: a widget in your own
-// Garden runs with every Garden-safe cap it asks for (Rosson 2026-10-08).
+// Garden runs with every Garden-safe cap it asks for.
 //   GET  /cli/zen/widget/bundle?widget=<name>&garden=<id>  the last good bundle
 //                                              (nonced); `garden` lets a locked
 //                                              Garden get its frozen copy

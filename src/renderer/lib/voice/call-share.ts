@@ -1,4 +1,4 @@
-// A screen share in the middle (Rosson 2026-11-10): while someone shares, in
+// A screen share in the middle: while someone shares, in
 // the expanded view and the call's own window, the share takes the middle and
 // the people become a column of smaller tiles on the left. Pure.
 //

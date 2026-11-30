@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 0.43.2 tickets redesign (Rosson): the board opens on Waiting on me
+// 0.43.2 tickets redesign: the board opens on Waiting on me
 // (GitHub #75, 0.45.4; the person's "Open the Tickets page on" pref), the list
 // width (400 px default) + collapsed state are remembered per window, the
 // brief's Options become quick-answer buttons that answer the ticket (free
@@ -40,7 +40,7 @@ const cli = vi.hoisted(() => ({
     if (route === 'auth/whoami') return { owner: true, username: null, role: 'owner' }
     if (route === 'sessions/list-for-workspace') return cli.liveSessions
     if (route === 'sessions/lookup-by-agent') return { sessionAlive: false, sessionId: null }
-    if (route === 'users') return { users: [{ username: 'julie' }, { username: 'baden' }] }
+    if (route === 'users') return { users: [{ username: 'julie' }, { username: 'bixby' }] }
     return {}
   }),
   liveSessions: [] as unknown[],
@@ -604,7 +604,7 @@ describe('ticket detail', () => {
       expect(within(menu).getAllByTestId('ticket-reassign-option').map((b) => b.textContent)).toEqual([
         'owner',
         'julie',
-        'baden',
+        'bixby',
       ]),
     )
     expect(within(menu).getAllByRole('menuitemcheckbox').map((b) => b.getAttribute('aria-checked'))).toEqual([

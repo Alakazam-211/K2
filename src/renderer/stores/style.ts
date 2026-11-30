@@ -562,7 +562,7 @@ function seedDefaultAccents(): [string, AccentChoice][] {
 let _seededDefaultAccents: [string, AccentChoice][] = []
 
 /**
- * The one-time switch to the default look (Rosson, 2026-11-11): every client,
+ * The one-time switch to the default look (2026-11-11): every client,
  * new or existing, starts 0.46.11 on Glass under Auto (Obsidian light, Dusk
  * dark, id `yellow`), once. It writes only the accents DEFAULT_PALETTE_ACCENTS names, each
  * on its own palette; every other palette keeps its accent. Runs before the first read of the

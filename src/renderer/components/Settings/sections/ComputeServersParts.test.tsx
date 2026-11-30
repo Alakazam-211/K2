@@ -75,9 +75,9 @@ function owned(over: Partial<NodeServersOwner> = {}): NodeServersOwner {
     maxServers: 3,
     solo: false,
     servers: [
-      row({ slot: 0, label: 'rosson.k2.dev', fp: 'a'.repeat(64), role: 'owner' }),
+      row({ slot: 0, label: 'rosita.k2.dev', fp: 'a'.repeat(64), role: 'owner' }),
       row({}),
-      row({ slot: 2, label: 'baden.k2.dev', trust: 'team', fp: 'c'.repeat(64) }),
+      row({ slot: 2, label: 'bixby.k2.dev', trust: 'team', fp: 'c'.repeat(64) }),
       row({ slot: 3, label: 'new.k2.dev', state: 'pending', fp: '0123456789abcdef', sas: '482 913', usage: { online: false } }),
     ],
     requests: [],
@@ -190,7 +190,7 @@ describe('the Servers panel (S1)', () => {
   it('shows refusals and the open requests waiting for approval', async () => {
     m.fetchNodeServers.mockResolvedValue(
       owned({
-        servers: [row({ slot: 0, label: 'rosson.k2.dev', role: 'owner' }), row({ state: 'refused', refusal: 'server_too_old' })],
+        servers: [row({ slot: 0, label: 'rosita.k2.dev', role: 'owner' }), row({ state: 'refused', refusal: 'server_too_old' })],
         requests: [{ id: 'car_9', state: 'pending', summary: 'share mini-2 with the server at https://x.k2.dev as own' } as never],
       }),
     )
@@ -325,7 +325,7 @@ describe('a tenant (S7)', () => {
       share: {
         shared: true,
         role: 'tenant',
-        ownerLabel: 'rosson.k2.dev',
+        ownerLabel: 'rosita.k2.dev',
         servers: 2,
         state: 'active',
         expiresAt: null,
@@ -340,7 +340,7 @@ describe('a tenant (S7)', () => {
     t.offer = { ...t.offer!, features: ['servers', 'queue'] }
     render(<NodeSharingPanel node={t} />)
     const s = screen.getByTestId('compute-tenant-share')
-    expect(s.textContent).toContain('Shared by rosson.k2.dev (2 servers)')
+    expect(s.textContent).toContain('Shared by rosita.k2.dev (2 servers)')
     expect(s.textContent).toContain('Your share: active · 1 running · 0 queued · 1.0 CPU-h today · no end date')
     expect(screen.queryByRole('button', { name: 'Servers' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull()
@@ -385,9 +385,9 @@ describe('job tiers: Priority counts here (0.46.5)', () => {
   function tiered(): NodeServersOwner {
     return owned({
       servers: [
-        row({ slot: 0, label: 'rosson.k2.dev', fp: 'a'.repeat(64), role: 'owner', priority: true }),
+        row({ slot: 0, label: 'rosita.k2.dev', fp: 'a'.repeat(64), role: 'owner', priority: true }),
         row({ priority: false }),
-        row({ slot: 2, label: 'baden.k2.dev', trust: 'team', fp: 'c'.repeat(64), priority: true }),
+        row({ slot: 2, label: 'bixby.k2.dev', trust: 'team', fp: 'c'.repeat(64), priority: true }),
         row({ slot: 3, label: 'old.k2.dev', fp: 'd'.repeat(64), priority: null }),
       ],
     })
@@ -399,7 +399,7 @@ describe('job tiers: Priority counts here (0.46.5)', () => {
     expect(within(screen.getByTestId('compute-server-row-0')).queryByTestId('compute-server-priority')).toBeNull()
     const off = within(screen.getByTestId('compute-server-row-1')).getByRole('switch', { name: 'Priority counts here: zoe.k2.dev' })
     expect(off.getAttribute('aria-checked')).toBe('false')
-    const on = within(screen.getByTestId('compute-server-row-2')).getByRole('switch', { name: 'Priority counts here: baden.k2.dev' })
+    const on = within(screen.getByTestId('compute-server-row-2')).getByRole('switch', { name: 'Priority counts here: bixby.k2.dev' })
     expect(on.getAttribute('aria-checked')).toBe('true')
     const old = screen.getByTestId('compute-server-row-3')
     const oldSw = within(old).getByRole('switch', { name: 'Priority counts here: old.k2.dev' })
@@ -421,8 +421,8 @@ describe('job tiers: Priority counts here (0.46.5)', () => {
     m.fetchNodeServers.mockResolvedValue(tiered())
     m.setServerPriority.mockRejectedValue(new Error(JSON.stringify({ error: { code: 'node_too_old', hint: 'mini-2 runs k2-node 0.46.4' } })))
     await openServers()
-    fireEvent.click(within(screen.getByTestId('compute-server-row-2')).getByRole('switch', { name: 'Priority counts here: baden.k2.dev' }))
-    await waitFor(() => expect(m.setServerPriority).toHaveBeenCalledWith('mini-2', 'baden.k2.dev', false))
+    fireEvent.click(within(screen.getByTestId('compute-server-row-2')).getByRole('switch', { name: 'Priority counts here: bixby.k2.dev' }))
+    await waitFor(() => expect(m.setServerPriority).toHaveBeenCalledWith('mini-2', 'bixby.k2.dev', false))
     await waitFor(() => expect(screen.getByTestId('compute-servers-mini-2').textContent).toContain('mini-2 runs k2-node 0.46.4'))
   })
 

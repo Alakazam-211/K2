@@ -1,9 +1,9 @@
-// Sender icons in a Thread (Rosson 2026-11-04): once more than two people
+// Sender icons in a Thread: once more than two people
 // are talking, each other sender's messages get a small column on their
 // left with that sender's picture, so a Thread with a second agent or
 // another person reads like a group chat.
 //
-//   - Who counts (Rosson 2026-11-09, "in the loaded list of messages";
+//   - Who counts (in the loaded list of messages;
 //     the phone will build the same rule): the distinct senders of every
 //     message the Thread has loaded (all fetched pages, plus sends in
 //     progress), not just the rows drawn. You never count, from any
@@ -13,8 +13,8 @@
 //     Thread starts over.
 //   - Every message from another sender gets the column, so they line up;
 //     the picture draws once per run from one sender, on its LAST message,
-//     at the bottom left of the bubble, level with its tail (Rosson
-//     2026-11-18: the phone-chat place). The rest of the run leaves the
+//     at the bottom left of the bubble, level with its tail (the
+//     phone-chat place). The rest of the run leaves the
 //     space empty; the name line stays over the first bubble (threadRuns).
 //     A run ends where threadRuns ends it: another sender, you, a gap, a
 //     deleted message or one of K2's notices. A new message from the same

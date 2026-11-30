@@ -31,7 +31,7 @@ const boxB: ConnectHost = {
   id: 'b',
   label: 'Box B',
   hostname: 'b.k2.dev',
-  username: 'rosson',
+  username: 'rosita',
   port: 443,
   secure: true,
   token: 'tok-b',

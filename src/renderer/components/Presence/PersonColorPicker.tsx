@@ -1,5 +1,5 @@
-// "Colour" in the profile modal (0.46.0, Rosson 2026-10-17: "give the user
-// a hex colour option rather than the colours displayed"). Whoever is
+// "Colour" in the profile modal (0.46.0: a hex
+// colour option, not only the colours shown). Whoever is
 // signed in picks their own:
 //
 //   - Automatic: the name hash over the Automatic palette (the default);
@@ -47,7 +47,7 @@ export function PersonColorPicker({
 }: {
   scope: ServerScope
   /** The current view, live while editing (null: an older daemon without
-   *  the route). The parent's own chip is the preview (Rosson: one avatar,
+   *  the route). The parent's own chip is the preview (one avatar,
    *  not a second one beside the picker). */
   onView?: (view: PersonColorView | null) => void
 }): React.JSX.Element | null {

@@ -18,11 +18,11 @@
 /**
  * Only an APEX label under one of our zones is a hosted tunnel host:
  * exactly one DNS label, `[a-z0-9-]`, then the zone, no port, no path.
- * Nested labels (`rosson.app.k2.dev`, `a.b.k2.dev`), custom domains, LAN
+ * Nested labels (`rosita.app.k2.dev`, `a.b.k2.dev`), custom domains, LAN
  * `ip:port`, plain http and any explicit port are all "everything else".
  *
- * In our brands (k2, k5) a label is one identity across both of our zones
- * (Rosson 12-06): `<label>.k2.dev` and `<label>.k5.dev` both sign in, each
+ * In our brands (k2, k5) a label is one identity across both of our zones:
+ * `<label>.k2.dev` and `<label>.k5.dev` both sign in, each
  * through the sign-in edge of the zone it was added under
  * (`<label>.app.k2.dev`, `<label>.app.k5.dev`), whichever brand the app is.
  * The brand's own zone takes its edge from the brand file (`zones.app`);
@@ -109,13 +109,13 @@ export function k2DevApexLabel(hostBaseUrl: string): string | null {
  * (`<scheme>://<host>[:<port>]`, as built by connect-host's `hostBaseUrl`).
  * In either of our brands:
  *
- *   https://rosson.k2.dev        → https://rosson.app.k2.dev/cli/auth/login
- *   https://ROSSON.K2.DEV        → https://rosson.app.k2.dev/cli/auth/login
- *   https://z3thon.k5.dev        → https://z3thon.app.k5.dev/cli/auth/login
- *   https://rosson.app.k2.dev    → https://rosson.app.k2.dev/cli/auth/login  (already the edge)
+ *   https://rosita.k2.dev        → https://rosita.app.k2.dev/cli/auth/login
+ *   https://ROSITA.K2.DEV        → https://rosita.app.k2.dev/cli/auth/login
+ *   https://globex.k5.dev        → https://globex.app.k5.dev/cli/auth/login
+ *   https://rosita.app.k2.dev    → https://rosita.app.k2.dev/cli/auth/login  (already the edge)
  *   https://a.b.k2.dev           → https://a.b.k2.dev/cli/auth/login          (nested: not a tunnel apex)
  *   http://192.168.1.50:60710    → http://192.168.1.50:60710/cli/auth/login   (LAN / self-host)
- *   http://rosson.k2.dev         → http://rosson.k2.dev/cli/auth/login        (plain http: unchanged)
+ *   http://rosita.k2.dev         → http://rosita.k2.dev/cli/auth/login        (plain http: unchanged)
  *   https://k2.example.com       → https://k2.example.com/cli/auth/login      (custom domain)
  *
  * Pure; no I/O. The first branch is the ONLY host change this rule makes.

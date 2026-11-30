@@ -336,7 +336,7 @@ describe('host and socket lifecycle', () => {
     expect(host.changes).toHaveLength(1)
     host.key = 'remote-b'
     cli.get.mockReset()
-    cli.get.mockResolvedValue({ ok: true, person: 'rosson', total: 0, waitingTotal: 0, byConversation: [], muted: [] })
+    cli.get.mockResolvedValue({ ok: true, person: 'rosita', total: 0, waitingTotal: 0, byConversation: [], muted: [] })
     host.changes[0]()
     // Reset at once, before the new summary lands.
     expect(useUnreadStore.getState().byKey).toEqual({})

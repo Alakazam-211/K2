@@ -1,4 +1,4 @@
-// The call in its own window (Rosson 2026-11-10, "pop out", as a Focus
+// The call in its own window ("pop out", as a Focus
 // window holds one agent): the call's video, its time, and its controls, and
 // nothing else. With a screen share, the share is in the middle and the
 // people in a column of smaller tiles on the left (CallStage); with none, the

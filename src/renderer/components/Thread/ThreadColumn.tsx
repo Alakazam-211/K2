@@ -1,7 +1,6 @@
-// The Thread's message column, and whether it is narrow (Rosson 2026-10-18:
-// "once the width of the messaging area gets too thin, can we allow the
-// message cards to consume the full width of the thread space rather than
-// the ratio/% of the width that it currently consumes?").
+// The Thread's message column, and whether it is narrow (once
+// the messaging area gets too thin, the message cards take the full
+// width of the thread space rather than a ratio of it).
 //
 // `ThreadMessageColumn` is the list's flex column (overlay Thread, ticket
 // chat, project chat). It measures its own width (a ResizeObserver: the

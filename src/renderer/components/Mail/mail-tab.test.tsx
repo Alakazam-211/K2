@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// OA5 + Rosson 2026-11-10: the Mail tab shows for Owner, Admin and Member
+// OA5: the Mail tab shows for Owner, Admin and Member
 // logins (and the owner token, whose whoami says owner), and only when the
 // server has mail (hosting on or a linked inbox, from
 // GET /cli/mail/reader/presence). Never for a Voice & Chat only login or an

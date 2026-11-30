@@ -1,6 +1,6 @@
 // The Home nav's top row (GroupNameHeader): "…" and « share one small hover
-// shape round the glyph (a circle in Glass, a chamfered square in Terminal;
-// Rosson 2026-11-14), and the count is a tag right after the name that reads
+// shape round the glyph (a circle in Glass, a chamfered square in Terminal),
+// and the count is a tag right after the name that reads
 // at 4.5:1 in the four shipped looks. CSS rules are read from globals.css,
 // palette colours from the style packages (WCAG formula).
 import { readFileSync } from 'node:fs'

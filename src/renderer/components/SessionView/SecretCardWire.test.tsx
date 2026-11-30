@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Regression (0.46.2, Rosson 2026-10-21): a secret card with a readable
+// Regression (0.46.2): a secret card with a readable
 // delivery could never be saved. Every Save got "the agent will be able to
 // see this value; confirm to save" again and the card stayed pending.
 //
@@ -122,7 +122,7 @@ describe('secret card through the real daemon client', () => {
     expect(daemonErrorOf(new Error('plain'))).toBeNull()
   })
 
-  it("Rosson's repro: a readable delivery saves in one click (the sentence is the disclosure)", async () => {
+  it("Rosita's repro: a readable delivery saves in one click (the sentence is the disclosure)", async () => {
     stubDaemon('readable')
     render(<Card secret={READABLE} />)
     expect(screen.getByTestId('thread-secret-plan').textContent).toBe(

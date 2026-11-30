@@ -1,4 +1,4 @@
-// The Wiki header's workspace picker (0.46.0, Rosson 2026-10-16): which
+// The Wiki header's workspace picker (0.46.0): which
 // wiki the page shows. The agent pickers' look — the nav's focus-group
 // trigger (`Sidebar/FocusGroupDropdown`: bordered button, uppercase name via
 // `PickerTriggerLabel`, chevron) with the workspace's avatar, and the shared

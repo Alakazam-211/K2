@@ -1,7 +1,7 @@
 // prd-zen-user-widgets-v2 UW15–UW19, UW26, UW29, UWA4, UWA6, UWA10,
 // UWB8–UWB11 — the custom layer: what a sealed widget's frame may ask K2
 // for, checked on every message before anything reaches K2's own verbs.
-// No permissions (Rosson 2026-10-08): a widget in your own Garden may use
+// No permissions: a widget in your own Garden may use
 // every Garden-safe verb it asks for, on the Garden's reach, at once.
 //
 // One layer per placement (one private port, UW15): who is calling comes
@@ -51,7 +51,7 @@
 // `downloads.save`, at most 16 / 50 MiB; the 64 KB check can't see them
 // (an ArrayBuffer stringifies to `{}`), so step 1 checks them itself. A
 // `blobs.get` reply moves its buffer back the same way.
-// 0.46.3 Thread parity (Rosson 2026-10-20): `thread.read` takes `afterSeq`
+// 0.46.3 Thread parity: `thread.read` takes `afterSeq`
 // (a delta: items, hasMore, changed, removed), and `thread.markRead`,
 // `thread.attachment`, `thread.open`, `thread.links` and `thread.pickFiles`
 // are answered (`zen-thread-files`); attachments cross as the catalog's
@@ -405,7 +405,7 @@ export const ZEN_STORE_SUBSCRIBE_VERB = 'store.changes'
 /**
  * The caps a placement runs with, intersected again here (UW26 step 2:
  * `source: user` whatever the body said). **Sources widgets keep what they
- * ask for (Rosson 2026-10-17, 0.46.1):** a widget that asks for
+ * ask for (0.46.1):** a widget that asks for
  * `sources:read` may also post to the Thread (`thread:post`) and write its
  * own store (`store:write`) when its manifest asks for those caps, the
  * same rule as the daemon's `effective_caps`. A cap it didn't ask for is
@@ -1326,7 +1326,7 @@ export function createZenCustomLayer(deps: ZenCustomLayerDeps): ZenCustomLayer {
       })
     },
     // K2's own Ask box: the widget supplies no text (works with or without thread:post).
-    // Retired in 0.46.4 (Rosson 2026-10-23: Ask an agent wasn't useful): the
+    // Retired in 0.46.4 (Ask an agent wasn't useful): the
     // cap and the address are still checked, then it answers `retired` and
     // opens nothing; the row goes in 0.47.0 (retirement ledger).
     'sources.ask': (args) => {

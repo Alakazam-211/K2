@@ -1,7 +1,7 @@
 // K2's recording notice for its own voice rooms (K2 0.46.11, Sew 0.9.0) and
 // its DM calls.
 //
-// Rosson 2026-11-10: in K2's rooms people are told a recording is happening
+// In K2's rooms people are told a recording is happening
 // and can't opt out. The notice says who started it, what is kept and for how
 // long, and (when an agent holds "Read call transcripts") that agents on this
 // server may read the transcript. One acknowledgement, "OK" (the person's

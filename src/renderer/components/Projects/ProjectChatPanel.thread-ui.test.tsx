@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The project chat in the Thread's look (Rosson 2026-10-18), with its own
+// The project chat in the Thread's look, with its own
 // data and behaviour kept:
 //   - the stream is the Thread's bubbles ("You" on the right for the owner,
 //     others on the left), markdown inside, in light, dark and a named
@@ -330,7 +330,7 @@ describe('project chat in the Thread look', () => {
   })
 })
 
-describe('the stash in project chat (Rosson 2026-10-30)', () => {
+describe('the stash in project chat', () => {
   it('a bookmark left of Send on an empty box, hidden on typing; it opens the stash drawer (one ✕) and a pick fills the box', async () => {
     usePromptStashStore.setState({
       loaded: true,

@@ -21,7 +21,7 @@
 //     to 6 rem (FC27);
 //   - the Zen toggle is a switch, on, that turns Zen off in this window
 //     (the "Zen" label and the knob; the ensō icon is the top bar's way IN,
-//     `ZenTopBarToggle`, Rosson 2026-10-04).
+//     `ZenTopBarToggle`).
 
 import { useCallback, useContext, useState } from 'react'
 import type { ZenGardenSummary, ZenWidgetBridge } from '@/lib/zen/zen-bridge'

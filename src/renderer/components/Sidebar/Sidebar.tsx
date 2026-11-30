@@ -208,7 +208,7 @@ export function NavRowDivider(): React.JSX.Element {
  *  shortcut).
  *  Agents' `SingleProjectItem` and the Home roster both render through it
  *  so the two sidebars stay one look.
- *  The text never dims for being unselected (Rosson 2026-11-17): the name
+ *  The text never dims for being unselected: the name
  *  is primary text in every state, and the second line's muted text reads
  *  at the secondary tier at rest too (globals.css, `data-nav-agent-row`).
  *  Hover and selection show only through the background and the accent
@@ -276,7 +276,7 @@ export function AgentRowButton({
           )}
           <span className="flex items-center">{nameAside}</span>
         </div>
-        {/* Line 2 sits 2px below line 1 (`mt-0.5`, Rosson 2026-10-16): the
+        {/* Line 2 sits 2px below line 1 (`mt-0.5`): the
             tag, cluster and number read apart from the name and presence.
             16 + 2 + 14 = 32 = the avatar, so the row height holds. */}
         <div data-agent-row-line2="" className="mt-0.5 h-3.5 min-h-3.5 leading-none flex items-center gap-1">{subline}</div>

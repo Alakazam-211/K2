@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 0.46.0 (Rosson 2026-10-16): the Workspace drawer header's Thread push
+// 0.46.0: the Workspace drawer header's Thread push
 // toggle, beside the completion bell. It reads and writes the caller's own
 // prefs on the ROOM's server (POST /cli/notify/prefs), flips optimistically
 // and rolls back on error, says where an inherited value came from, dims

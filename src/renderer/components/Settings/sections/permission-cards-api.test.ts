@@ -128,7 +128,7 @@ describe('GET permission/agents (d2-asks.md)', () => {
       { handle: 'nows', on: true },
     ],
     recent: [
-      { id: 'pr_1', agent: 'billing', workspace: 'p-billing', action: 'compute.use', setting: 'Allow compute nodes', state: 'approved', askedAt: 100, expiresAt: 200, answeredBy: 'rosson', answeredAt: 150, addr: 'billing', card: 'tc_1' },
+      { id: 'pr_1', agent: 'billing', workspace: 'p-billing', action: 'compute.use', setting: 'Allow compute nodes', state: 'approved', askedAt: 100, expiresAt: 200, answeredBy: 'rosita', answeredAt: 150, addr: 'billing', card: 'tc_1' },
       { id: 'pr_2', state: 'pending' },
     ],
   }
@@ -140,7 +140,7 @@ describe('GET permission/agents (d2-asks.md)', () => {
       { workspace: 'p-ops', handle: 'ops', name: 'Ops', on: false },
     ])
     expect(out.recent).toEqual([
-      { id: 'pr_1', agent: 'billing', workspace: 'p-billing', action: 'compute.use', setting: 'Allow compute nodes', state: 'approved', askedAt: 100, answeredBy: 'rosson', answeredAt: 150, addr: 'billing', card: 'tc_1' },
+      { id: 'pr_1', agent: 'billing', workspace: 'p-billing', action: 'compute.use', setting: 'Allow compute nodes', state: 'approved', askedAt: 100, answeredBy: 'rosita', answeredAt: 150, addr: 'billing', card: 'tc_1' },
     ])
   })
 

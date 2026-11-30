@@ -177,7 +177,7 @@ describe('traffic light re-apply', () => {
   })
 })
 
-describe('Zen hidden stoplights (Rosson 2026-10-08, the Diary)', () => {
+describe('Zen hidden stoplights (the Diary)', () => {
   it('a Zen hidden light is a hidden command; the Style never hides them', () => {
     expect(trafficLightCommand({ styleId: 'glass', inset: 10, zoom: 1, zen: { square: false, x: 0, y: 0, hidden: true } })).toMatchObject({
       hidden: true,
@@ -236,7 +236,7 @@ describe('traffic light source locks', () => {
 })
 
 describe('stoplight spacer under app zoom', () => {
-  // The zoom levels Cmd+- / Cmd+= step through that Rosson checked.
+  // The zoom levels Cmd+- / Cmd+= step through that were checked by hand.
   const expected: Array<[number, number]> = [
     [0.8, 69 / 0.8 - 12],
     [1.0, 57],
@@ -397,7 +397,7 @@ describe('stoplight spacer under app zoom', () => {
   })
 })
 
-describe('Zen stoplights (Rosson 2026-10-04: down and right in Zen)', () => {
+describe('Zen stoplights (down and right in Zen)', () => {
   it('Zen adds its own 8px inset right and down on top of the theme offset; the Style never does', () => {
     expect(ZEN_STOPLIGHT_INSET_PX).toBe(8)
     const zen = trafficLightCommand({ styleId: 'terminal', inset: 0, zoom: 1.25, zen: { square: false, x: 0, y: 0 } })

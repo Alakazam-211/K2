@@ -98,8 +98,8 @@ describe('session view tab (C3/C8)', () => {
   })
 })
 
-// The Chat view was deleted in 0.46.5. Rosson 2026-10-27: "Anyone using it
-// as a default point them at threads." Saved state that names it migrates on
+// The Chat view was deleted in 0.46.5. Anyone using it
+// as a default is pointed at threads. Saved state that names it migrates on
 // read to the Thread, and the caller writes the fixed value back.
 describe('saved Chat view migrates to Threads on read (0.46.5)', () => {
   beforeEach(() => {

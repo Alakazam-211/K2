@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The split button on the pinned tab leaves the new column empty
-// (Rosson 2026-10-16). The empty column says how to fill it; an empty
+//. The empty column says how to fill it; an empty
 // single-column workspace keeps the keyboard hints.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'

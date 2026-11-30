@@ -56,11 +56,11 @@ const ME_FILL: Record<Look, Record<Scheme, string>> = {
   glass: { light: '#007aff', dark: '#0a84ff' },
 }
 
-const AGENT = 'ada::rosson.k2.dev'
+const AGENT = 'ada::rosita.k2.dev'
 const now = Math.floor(Date.now() / 1000)
 const ITEMS = [
   { seq: 1, id: 'm1', doc: { id: 'm1', kind: 'text', from: 'ada', to: null, created_at: now - 600, body: 'Morning. The 0.46.3 rollout is green on 9 of 11 boxes.', via: null, choice: null } },
-  { seq: 2, id: 'm2', doc: { id: 'm2', kind: 'text', from: 'rosson', to: null, created_at: now - 540, body: 'Which two are behind?', via: 'compose', choice: null } },
+  { seq: 2, id: 'm2', doc: { id: 'm2', kind: 'text', from: 'rosita', to: null, created_at: now - 540, body: 'Which two are behind?', via: 'compose', choice: null } },
   {
     seq: 3, id: 'm3',
     doc: { id: 'm3', kind: 'choice', from: 'ada', to: null, created_at: now - 120, body: null, via: null,

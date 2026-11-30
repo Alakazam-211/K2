@@ -1,4 +1,4 @@
-// The call in its own window (Rosson 2026-11-10, "pop out", like a Focus
+// The call in its own window ("pop out", like a Focus
 // window for one agent). Per-client view state: whether the call's window is
 // open, so every other window's stage gives way to it, and comes back when
 // it closes. Never daemon state.

@@ -1,4 +1,4 @@
-// The app font family and font size (0.45.7, Rosson: show the most general
+// The app font family and font size (0.45.7: shows the most general
 // font settings at the top of Settings → General too). One control, two
 // places: Settings → General (top) and Editors / Fonts → Code. Both read and
 // write the same setting (`editor.fontFamily`, `editor.fontSize`), so a

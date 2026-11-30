@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.46.11 (Rosson): the eye/pencil shows in the session bar at all times,
+// 0.46.11: the eye/pencil shows in the session bar at all times,
 // alone or not, once the window's mode has resolved. A pinned remote room
 // shows its fixed mode, eye or pencil, disabled.
 

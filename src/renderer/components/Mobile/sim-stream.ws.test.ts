@@ -143,7 +143,7 @@ describe('wsSimStream (k2-core::sim::stream)', () => {
     })
     sock.onmessage?.({ data: encodeFrame({ seq: 41, widthPx: 824, heightPx: 1830, widthPt: 412, heightPt: 915 }, new Uint8Array([0xff, 0xd8])) })
     sock.onmessage?.({ data: new Uint8Array([0xff, 0xd8]).buffer }) // no header: dropped
-    sock.onmessage?.({ data: '{"t":"hold","hold":{"kind":"takeover","by":"rosson","idle_ms":600000}}' })
+    sock.onmessage?.({ data: '{"t":"hold","hold":{"kind":"takeover","by":"rosita","idle_ms":600000}}' })
     conn.ack(41)
     conn.setFps(4)
     conn.send({ t: 'take-over' })

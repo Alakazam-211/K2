@@ -73,7 +73,7 @@ function paletteAccentHex(style: StyleMeta, p: StylePaletteMeta): string {
 }
 
 /** Retired looks stay compiled but never reach the picker. */
-// The default look first: Glass, then Terminal (Rosson, 2026-11-11).
+// The default look first: Glass, then Terminal (2026-11-11).
 const PICKER_STYLES = STYLES.filter((s) => !s.hidden).sort(
   (a, b) => Number(b.id === DEFAULT_SELECTION.styleId) - Number(a.id === DEFAULT_SELECTION.styleId),
 )

@@ -4,7 +4,7 @@
 //   - `WorkspacePhonePushToggle`: Workspaces → ws → Agent tab, "Phone
 //     notifications (you)" (the window's server).
 //   - `WorkspacePhonePushBell`: the Workspace drawer header, beside the
-//     completion bell (0.46.0, Rosson 2026-10-16), on the room's server.
+//     completion bell (0.46.0), on the room's server.
 //
 // Both edit only the caller's own row for this workspace (POST
 // /cli/notify/prefs), never the workspace default, and read the daemon's

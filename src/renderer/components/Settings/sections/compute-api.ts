@@ -290,7 +290,7 @@ export interface WaitingCode {
 export interface ComputeNodesList {
   nodes: ComputeNode[]
   waitingCodes: WaitingCode[]
-  /** This server's label as nodes see it, e.g. `rosson.k2.dev`. */
+  /** This server's label as nodes see it, e.g. `rosita.k2.dev`. */
   controller: string
   /** This server trusts a one-click ticket key (absent on older daemons). */
   ticketSupported?: boolean
@@ -654,7 +654,7 @@ export async function fetchComputeEvents(limit = 30): Promise<ComputeEvent[]> {
 }
 
 /** The Agent tab's "Allow compute nodes" (Owner/Admin; the single
- *  control, Rosson 2026-10-11): on = the switch plus a grant on every
+ *  control): on = the switch plus a grant on every
  *  machine switched on here, default limits (machines added later are
  *  granted by the daemon); off = switch off and every grant removed. */
 export async function setWorkspaceComputeSwitch(

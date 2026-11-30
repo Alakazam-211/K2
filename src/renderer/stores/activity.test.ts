@@ -692,7 +692,7 @@ describe('surface mappings (T-S5c, RL10)', () => {
     snapshots.push(
       snap(1, [
         row('sid-a', 'working', { agentName: 'tab-term-a' }),
-        row('sid-b', 'monitoring', { agentName: 'cortana-hb' }),
+        row('sid-b', 'monitoring', { agentName: 'corvina-hb' }),
       ]),
     )
     attachActivity(SCOPE)
@@ -701,7 +701,7 @@ describe('surface mappings (T-S5c, RL10)', () => {
     // Before reconcile the tab has no sessionId: `tab-<terminalId>`.
     expect(terminalDisplay(state(), { terminalId: 'term-a' })).toBe('working')
     // A surfaced heartbeat tab attaches under its own agent name.
-    expect(terminalDisplay(state(), { terminalId: 'term-z', attachAgentName: 'cortana-hb' })).toBe('monitoring')
+    expect(terminalDisplay(state(), { terminalId: 'term-z', attachAgentName: 'corvina-hb' })).toBe('monitoring')
     expect(terminalDisplay(state(), { terminalId: 'nope' })).toBe('idle')
   })
 

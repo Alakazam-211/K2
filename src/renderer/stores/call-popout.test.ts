@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Pop out (Rosson 2026-11-10): the call's own window. The store follows it
+// Pop out: the call's own window. The store follows it
 // over a fake bridge: opening it hides the tile at once, the window's own
 // open/closed event is the truth, a window opened before this one is caught
 // up with, and a failure to open puts the call back and says why.

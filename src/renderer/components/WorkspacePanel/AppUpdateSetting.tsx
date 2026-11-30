@@ -1,4 +1,4 @@
-// App runtime update continuity (0.46.4, Rosson 2026-10-24, Q4 + Q16): the
+// App runtime update continuity (0.46.4, Q4 + Q16): the
 // App panel's per-App switch for K2 updates. When K2 updates, it moves each
 // App to a fresh instance on the new runtime with no downtime. An App that
 // can't run two copies at once (no room for both, extra ports, the process

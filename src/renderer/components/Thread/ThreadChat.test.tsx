@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Thread's look for chats that are not Threads (Rosson 2026-10-18):
+// The Thread's look for chats that are not Threads:
 // a ticket's discussion and the project chat draw the Thread's own pieces.
 //
 //   1. Parity: a chat message is the Thread's bubble, markup for markup

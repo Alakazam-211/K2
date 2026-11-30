@@ -455,7 +455,7 @@ function AppRoot(): React.JSX.Element {
     if (main) void trashK2WhenRetired()
   }, [])
 
-  // Both Shift keys together opens Send feedback (Rosson 2026-11-11).
+  // Both Shift keys together opens Send feedback.
   useEffect(() => installBothShifts(() => openSendFeedback('Both Shift keys')), [])
 
   // Mission Control reads the native window title. Restamp it when this
@@ -658,11 +658,11 @@ function AppRoot(): React.JSX.Element {
   // click handler focuses a terminal on the next rAF and the 200ms poll
   // does the same — both collapse the highlight within a split second.
   // TerminalPane already guards the same way on its own focus path (0.37.11).
-  // Home ↔ Agents applies the workspace-switch focus setting (Rosson
-  // 2026-10-16: leaving a remote room on Home for Agents left the caret in
+  // Home ↔ Agents applies the workspace-switch focus setting (leaving
+  // a remote room on Home for Agents left the caret in
   // the parked room).
   useEffect(() => installRoomPageSwitchFocus(), [])
-  // Home and Agents each keep their own selected agent (Rosson 2026-10-16).
+  // Home and Agents each keep their own selected agent.
   useEffect(() => installPageSelectionMemory(), [])
 
   useEffect(() => {

@@ -94,7 +94,7 @@ describe('isOwnThreadPost', () => {
     expect(isOwnThreadPost({ ...moved, imported: undefined }, viewer)).toBe(true)
   })
 
-  const owner = { principal: 'owner', aliases: ['rosson'] }
+  const owner = { principal: 'owner', aliases: ['rosita'] }
   const alice = { principal: 'alice', aliases: [] }
   const doc = (author?: unknown, via = 'compose') => ({ via, author })
 
@@ -106,7 +106,7 @@ describe('isOwnThreadPost', () => {
   it('a Connect login is its own person (case-insensitive), or the owner when linked', () => {
     expect(isOwnThreadPost(doc({ kind: 'user', login: 'ALICE' }), alice)).toBe(true)
     expect(isOwnThreadPost(doc({ kind: 'user', login: 'bob' }), alice)).toBe(false)
-    expect(isOwnThreadPost(doc({ kind: 'user', login: 'Rosson' }), owner)).toBe(true)
+    expect(isOwnThreadPost(doc({ kind: 'user', login: 'Rosita' }), owner)).toBe(true)
     expect(isOwnThreadPost(doc({ kind: 'user', login: 'alice' }), owner)).toBe(false)
   })
 
@@ -120,8 +120,8 @@ describe('isOwnThreadPost', () => {
     const imported = (login: string) => ({ via: 'import', author: { kind: 'imported', login, name: `${login} (Connect, src.k2.dev)` } })
     expect(isOwnThreadPost(imported('owner'), owner)).toBe(false)
     expect(isOwnThreadPost(imported('alice'), alice)).toBe(false)
-    expect(isOwnThreadPost(imported('rosson'), owner)).toBe(false)
-    expect(cardAnswererLabel({ kind: 'imported', login: 'owner', name: 'Rosson' }, owner)).toBe('Rosson')
+    expect(isOwnThreadPost(imported('rosita'), owner)).toBe(false)
+    expect(cardAnswererLabel({ kind: 'imported', login: 'owner', name: 'Rosita' }, owner)).toBe('Rosita')
     expect(cardAnswererLabel({ kind: 'imported', login: 'alice' }, alice)).toBe('alice')
   })
 
@@ -191,14 +191,14 @@ describe('the viewer', () => {
   })
 
   it('asks notify/prefs on a thread-push server (principal + owner aliases), once per connection', async () => {
-    const scope = fakeScope({ key: 'p1', remote: true, username: 'rosson', push: true })
-    calls.prefs.push({ principal: 'owner', aliases: ['rosson'] })
+    const scope = fakeScope({ key: 'p1', remote: true, username: 'rosita', push: true })
+    calls.prefs.push({ principal: 'owner', aliases: ['rosita'] })
     const first = loadThreadViewer(scope)
     const second = loadThreadViewer(scope)
-    expect(await first).toEqual({ principal: 'owner', aliases: ['rosson'] })
-    expect(await second).toEqual({ principal: 'owner', aliases: ['rosson'] })
-    expect(await loadThreadViewer(scope)).toEqual({ principal: 'owner', aliases: ['rosson'] })
-    expect(threadViewerNow(scope)).toEqual({ principal: 'owner', aliases: ['rosson'] })
+    expect(await first).toEqual({ principal: 'owner', aliases: ['rosita'] })
+    expect(await second).toEqual({ principal: 'owner', aliases: ['rosita'] })
+    expect(await loadThreadViewer(scope)).toEqual({ principal: 'owner', aliases: ['rosita'] })
+    expect(threadViewerNow(scope)).toEqual({ principal: 'owner', aliases: ['rosita'] })
     expect(calls.log).toEqual(['notify/prefs'])
   })
 
@@ -212,7 +212,7 @@ describe('the viewer', () => {
 
   it('shares its whoami with the other Thread callers (the clone-proposals banner): one request', async () => {
     calls.whoami.push({ owner: true, username: null, role: 'owner' })
-    const scope = fakeScope({ key: 's1', remote: true, username: 'rosson' })
+    const scope = fakeScope({ key: 's1', remote: true, username: 'rosita' })
     const [viewer, who] = await Promise.all([loadThreadViewer(scope), loadWhoami(scope)])
     expect(viewer).toEqual({ principal: 'owner', aliases: [] })
     expect(who).toEqual({ owner: true, username: null, role: 'owner' })
@@ -266,7 +266,7 @@ describe('Thread docs keep author and widget', () => {
     expect('widget' in snap.items[1].doc).toBe(false)
 
     const posted = overlayItemFromThreadPost(
-      { ok: true, id: 'p', seq: 3, from: 'Rosson', via: 'compose', body: 'x', author: { kind: 'owner', login: 'owner' }, widget: null },
+      { ok: true, id: 'p', seq: 3, from: 'Rosita', via: 'compose', body: 'x', author: { kind: 'owner', login: 'owner' }, widget: null },
       'x',
     )
     if (!posted) throw new Error('post answer did not parse')
@@ -276,26 +276,26 @@ describe('Thread docs keep author and widget', () => {
 })
 
 describe('cardAnswererLabel', () => {
-  const owner = { principal: 'owner', aliases: ['rosson'] }
+  const owner = { principal: 'owner', aliases: ['rosita'] }
   const alice = { principal: 'alice', aliases: [] }
   it('says You for the viewer, the owner for the owner token, else the login', () => {
     expect(cardAnswererLabel({ kind: 'owner', login: 'owner' }, owner)).toBe('You')
-    expect(cardAnswererLabel({ kind: 'user', login: 'rosson' }, owner)).toBe('You')
+    expect(cardAnswererLabel({ kind: 'user', login: 'rosita' }, owner)).toBe('You')
     expect(cardAnswererLabel({ kind: 'user', login: 'alice' }, alice)).toBe('You')
     expect(cardAnswererLabel({ kind: 'owner', login: 'owner' }, alice)).toBe('the owner')
     expect(cardAnswererLabel({ kind: 'guest', login: 'patty' }, owner)).toBe('patty')
     expect(cardAnswererLabel({ kind: 'guest', login: 'alice' }, alice)).toBe('alice')
   })
   it("shows the owner's display name, never a bare owner", () => {
-    const rosson = { kind: 'owner', login: 'owner', name: 'Rosson Long' }
-    expect(cardAnswererLabel(rosson, alice)).toBe('Rosson Long')
-    expect(cardAnswererLabel(rosson, null)).toBe('Rosson Long')
-    expect(cardAnswererLabel(rosson, owner)).toBe('You')
+    const rosita = { kind: 'owner', login: 'owner', name: 'Rosita Long' }
+    expect(cardAnswererLabel(rosita, alice)).toBe('Rosita Long')
+    expect(cardAnswererLabel(rosita, null)).toBe('Rosita Long')
+    expect(cardAnswererLabel(rosita, owner)).toBe('You')
     expect(cardAnswererLabel({ kind: 'owner', login: 'owner', name: ' ' }, alice)).toBe('the owner')
     expect(cardAnswererLabel({ kind: 'owner', login: 'owner', name: 'owner' }, alice)).toBe('the owner')
     // A name on any other kind is ignored: the login is who it was.
-    expect(cardAnswererLabel({ kind: 'guest', login: 'patty', name: 'Rosson' }, owner)).toBe('patty')
-    expect(parseThreadAuthor({ kind: 'owner', login: 'owner', name: ' Rosson ' })).toEqual({ kind: 'owner', login: 'owner', name: 'Rosson' })
+    expect(cardAnswererLabel({ kind: 'guest', login: 'patty', name: 'Rosita' }, owner)).toBe('patty')
+    expect(parseThreadAuthor({ kind: 'owner', login: 'owner', name: ' Rosita ' })).toEqual({ kind: 'owner', login: 'owner', name: 'Rosita' })
   })
   it('names nobody for a card without answeredBy (older cards render as before)', () => {
     expect(cardAnswererLabel(undefined, owner)).toBeNull()

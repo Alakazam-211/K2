@@ -14,7 +14,7 @@
 //     button state; the daemon's add-pane/remove-pane routes do the
 //     actual layout edit — 0.46.1 daemon-first, no client-side
 //     read-modify-write of the whole layout),
-//   - who may change what (0.46.1, Rosson 2026-10-18): from the login's
+//   - who may change what (0.46.1): from the login's
 //     ROLE as the daemon reports it, never the window's eye/pencil.
 
 import { adoptLayout, isHtmlDocPane, readingOrder, type LayoutNode } from './dashboard-layout'

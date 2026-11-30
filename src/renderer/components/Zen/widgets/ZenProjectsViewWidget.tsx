@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — the nav rail's Projects view in Garden 1: one
+// The nav rail's Projects view in Garden 1: one
 // centred line, "Coming soon — or build a new one yourself!". "Build a new
 // one yourself" is the empty Garden's Ask my agent (`ZenAskMyAgent`): a
 // chooser of agents on this computer, then that agent's conversation in
@@ -9,7 +9,7 @@ import { ZEN_GARDEN_HINT, ZenAskMyAgent } from './ZenGardenEmptyWidget'
 
 export const ZEN_PROJECTS_SOON = 'Coming soon'
 export const ZEN_PROJECTS_BUILD = 'build a new one yourself'
-/** The whole line, as Rosson wrote it. */
+/** The whole line, word for word. */
 export const ZEN_PROJECTS_TEXT = `${ZEN_PROJECTS_SOON} — or ${ZEN_PROJECTS_BUILD}!`
 
 /** The draft "build a new one yourself" puts in the message box. */

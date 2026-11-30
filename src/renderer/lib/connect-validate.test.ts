@@ -19,11 +19,11 @@ describe('validateHost', () => {
       seen = url
       return { ok: true, status: 200, json: async () => ({ version: '0.40.0', protocol: 1, phase: 'ready', detail: '' }) }
     })
-    const r = await validateHost({ hostname: 'rosson.k2.dev', port: 443, secure: true, token: 'tok' })
+    const r = await validateHost({ hostname: 'rosita.k2.dev', port: 443, secure: true, token: 'tok' })
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.version).toBe('0.40.0')
     // secure + 443 omits the port; token rides as a query param.
-    expect(seen).toBe('https://rosson.k2.dev/boot-status?token=tok')
+    expect(seen).toBe('https://rosita.k2.dev/boot-status?token=tok')
   })
 
   it('builds an http URL WITH the port for a non-secure LAN host', async () => {
@@ -60,10 +60,10 @@ describe('validateHost', () => {
 
 describe('parseServerUrl', () => {
   it('keeps hosted names as https/443', () => {
-    const r = parseServerUrl('rosson.k2.dev')
+    const r = parseServerUrl('rosita.k2.dev')
     expect(r.ok).toBe(true)
     if (!r.ok) throw new Error(`expected ok, got ${r.reason}`)
-    expect(r.hostname).toBe('rosson.k2.dev')
+    expect(r.hostname).toBe('rosita.k2.dev')
     expect(r.secure).toBe(true)
     expect(r.port).toBe(443)
   })

@@ -21,7 +21,7 @@
 //     login) on the server that owns where the chip sits: `pictureScope`
 //     when the caller passes one, else the enclosing room's server
 //     (`RoomProvider`), else the window's own server. Pictures are per
-//     server (Rosson 2026-11-04). `imageUrl` (even null) overrides it.
+//     server. `imageUrl` (even null) overrides it.
 //   - Role: a small corner mark, never colour: filled = owner, hollow =
 //     admin, none = member. Amber is gone from presence. Not in the top
 //     bar or the people panel it opens (2026-12-02: `roleMark`).
@@ -38,7 +38,7 @@ import { useTip } from '@/lib/tip'
 
 export type PresenceRole = 'owner' | 'admin' | 'member'
 
-/** The Automatic palette (0.46.0 refresh, Rosson 2026-10-17): eight
+/** The Automatic palette (0.46.0 refresh): eight
  *  mid-saturation hues that sit together on the dark themes and still read
  *  on light — teal, petrol, indigo, violet, orchid, rose, mauve, slate. None
  *  near needs-you orange, ok green, error red or the accent blue. The daemon's
@@ -106,7 +106,7 @@ function shownName(name: string): string {
 }
 
 /** Initials: one letter below 20px, two at 20px and up when the name has
- *  two parts (`Rosson Long` → `RL`, `anna` → `A`). */
+ *  two parts (`Rosita Long` → `RL`, `anna` → `A`). */
 export function chipInitials(name: string, size: number, names?: PersonNames | null): string {
   // A real name wins: its first and last initials (one below 20px).
   const fromNames = nameInitials(names)

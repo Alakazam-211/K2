@@ -1,4 +1,4 @@
-// Settings → Apps → <App> → Releases (Rosson 10-29, 0.46.7): the App's
+// Settings → Apps → <App> → Releases (0.46.7): the App's
 // update channels and current versions; every version's files with download
 // links and sizes; downloads (the download host's numbers) and active users
 // (update checks) per version; promote, roll back and pull. Not a GitHub

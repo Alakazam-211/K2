@@ -290,7 +290,7 @@ export function presenceForRow(
   return hit.people.filter((p) => p.user !== self)
 }
 
-/** Initials for a presence chip (`anna` → `A`, `Rosson Long` → `RL`). */
+/** Initials for a presence chip (`anna` → `A`, `Rosita Long` → `RL`). */
 export function personInitials(name: string): string {
   const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
   if (parts.length === 0) return '?'

@@ -1,4 +1,4 @@
-// The workspace's pinned Design and Mobile tabs (Rosson 2026-10-29):
+// The workspace's pinned Design and Mobile tabs:
 // "Show the Design tab" (`projects.design_mode_enabled`, 0179, default on)
 // and "Show the Mobile tab" (`projects.mobile_tab_enabled`, 0250, NULL =
 // auto). Both are daemon-owned and written through `POST /cli/workspace/set`;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Rosson 2026-11-14: "When an agent is monitoring something or working,
+// "When an agent is monitoring something or working,
 // there's a solid or dotted white line along the bottom of the activity
 // area. Whatever it's telling us, it's not useful and it looks dumb."
 //

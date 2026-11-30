@@ -10,7 +10,7 @@ import { wrapLines } from '@/lib/tableBalance'
 
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn(async () => {}) }))
 
-// Balanced chat tables (Rosson 2026-11-07): the chat markdown renderer
+// Balanced chat tables: the chat markdown renderer
 // (Thread, project and ticket chat, the Garden Thread widget) picks column
 // widths that make a table as short as possible. jsdom has no layout or
 // canvas, so the wrapper's width and the canvas are faked: every character
@@ -49,7 +49,7 @@ const fakeCtx = {
   },
 }
 
-// K2's 0.46.10 sitrep (Rosson's screenshot): a long middle column between
+// K2's 0.46.10 sitrep: a long middle column between
 // two short status columns.
 const SITREP =
   '|  | Item | Status |\n' +

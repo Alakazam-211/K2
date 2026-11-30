@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.45.2 polish (Rosson 2026-10-08, the Diary Lab Garden): a custom widget
+// 0.45.2 polish (the Diary Lab Garden): a custom widget
 // that fills a full-canvas Garden has no floating ⋯; its Reload is
 // "Reload <name>" in the Garden's own menu. With no menu the ⋯ stays; a
 // normal column Garden is unchanged; K2's built-ins never get a Reload.

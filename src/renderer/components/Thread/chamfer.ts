@@ -1,6 +1,6 @@
 // Chamfered corners in K2's Terminal Style.
 //
-// Rosson 2026-10-16: in K2's Terminal Style the Thread doesn't go round. Its
+// In K2's Terminal Style the Thread doesn't go round. Its
 // bubbles, message field, Send, activity drawer (tab, Stop, tags and pulse
 // dot), file chips, cards and the "Earlier messages" pill get the chamfered
 // corners of the presence chips (mockup-activity-status-v1 §Presence: small
@@ -27,8 +27,8 @@ export const THREAD_ZEN_SCOPE_ATTR = 'data-k2-thread-zen'
 export type ChamferCorners = readonly [number, number, number, number]
 
 /** Fixed cuts, matching the Terminal tokens (`chamfer.surface` and
- *  `chamfer.control`): cards, bubbles and the field 7px, controls 5px. Rosson
- *  chose 5/7 on 2026-11-09; 3/4 read as rounded. Controls under 24px scale
+ *  `chamfer.control`): cards, bubbles and the field 7px, controls 5px.
+ *  5/7 was chosen; 3/4 read as rounded. Controls under 24px scale
  *  down with `chamferCutFor`. */
 export const CHAMFER_CUT = { surface: 7, button: 5, send: 5, drawer: 5 } as const
 

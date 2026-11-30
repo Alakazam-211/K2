@@ -133,11 +133,11 @@ describe('who is typing', () => {
   })
 
   it('never shows the viewer', () => {
-    act(() => setThreadViewerForTests(scope, { principal: 'owner', aliases: ['rosson'] }))
+    act(() => setThreadViewerForTests(scope, { principal: 'owner', aliases: ['rosita'] }))
     const { result } = renderHook(() => useThreadTyping(scope, 'sales'))
     act(() => {
       noteThreadTyping('box', frame('owner', 'Owner'))
-      noteThreadTyping('box', frame('Rosson', 'Rosson'))
+      noteThreadTyping('box', frame('Rosita', 'Rosita'))
       noteThreadTyping('box', frame('mira', 'Mira'))
     })
     expect(result.current).toEqual(['Mira'])

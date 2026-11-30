@@ -1,4 +1,4 @@
-// "Your account" setup prompt (0.46.0, Rosson 2026-10-17). An owner with
+// "Your account" setup prompt (0.46.0). An owner with
 // no linked account now sends as `[from owner]` (it used to be the old
 // display name), so K2 asks once which Admin Access login is theirs.
 //
@@ -57,7 +57,7 @@ export interface PromptView {
   show: boolean
   /** `pick` an existing Owner/Admin login (Not now allowed), or `create`
    *  one: there are none, and the prompt can't be dismissed until one is
-   *  made (Rosson 2026-10-17). */
+   *  made. */
   mode: 'pick' | 'create'
   candidates: PromptCandidate[]
   preselect: string | null

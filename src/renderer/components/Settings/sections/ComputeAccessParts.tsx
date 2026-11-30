@@ -1,4 +1,4 @@
-// Settings → Compute, the everyday section (Rosson 2026-10-11):
+// Settings → Compute, the everyday section:
 //
 //   Machines you can use — this server's nodes plus the account's
 //   machines with "Make this computer a node" on. Each row's toggle

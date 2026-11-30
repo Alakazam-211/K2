@@ -1,8 +1,8 @@
 // "Show a copy button beside links on hover" (Settings → General, next to
-// the font rows). Rosson 2026-11-04: the hover copy icon beside links in chat
+// the font rows). The hover copy icon beside links in chat
 // markdown (removed 10-31) comes back behind a switch, off by default.
 //
-// A client setting, not a server one (Rosson 2026-11-04): kept in this
+// A client setting, not a server one: kept in this
 // install's localStorage (`k2.chatLinkCopyButton`), like
 // `k2.workspaceSwitchFocus`. No daemon key. A blocked or broken store reads
 // as off.

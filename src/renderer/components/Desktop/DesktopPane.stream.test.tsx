@@ -185,7 +185,7 @@ describe('DesktopPane stream', () => {
     expect(button('[data-desktop-take-control]').dataset.desktopTakeControl).toBe('take')
     fireEvent.click(button('[data-desktop-take-control]'))
     expect(sent(sock).at(-1)).toEqual({ t: 'take-control' })
-    await act(async () => sock.serverText({ t: 'control', controller: 'rosson', you: true, localHold: false }))
+    await act(async () => sock.serverText({ t: 'control', controller: 'rosita', you: true, localHold: false }))
     expect(button('[data-desktop-take-control]').dataset.desktopTakeControl).toBe('hand-back')
     fireEvent.keyDown(stage, { code: 'KeyA', key: 'a' })
     expect(sent(sock).at(-1)).toEqual({ t: 'key', code: 'KeyA', down: true })
@@ -277,7 +277,7 @@ describe('DesktopPane stream', () => {
   it('a pointer lands on the display point at Fit', async () => {
     rect({ left: 0, top: 0, width: 800, height: 600 })
     const sock = await openPane()
-    await act(async () => sock.serverText({ t: 'control', controller: 'rosson', you: true, localHold: false }))
+    await act(async () => sock.serverText({ t: 'control', controller: 'rosita', you: true, localHold: false }))
     const stage = document.querySelector<HTMLElement>('[data-desktop-picture]')!
     expect(stage.dataset.desktopPicture).toBe('fit')
     // 1600×900 in 800×600: scale 0.5, letterboxed 75 px top and bottom.
@@ -295,7 +295,7 @@ describe('DesktopPane stream', () => {
     // frame is scrolled 100 px left.
     rect({ left: -100, top: 0, width: 1600, height: 900 })
     const sock = await openPane({ desktopId: 'console', fit: '1:1' })
-    await act(async () => sock.serverText({ t: 'control', controller: 'rosson', you: true, localHold: false }))
+    await act(async () => sock.serverText({ t: 'control', controller: 'rosita', you: true, localHold: false }))
     const stage = document.querySelector<HTMLElement>('[data-desktop-picture]')!
     expect(stage.dataset.desktopPicture).toBe('1:1')
     const frame = document.querySelector<HTMLElement>('[data-desktop-frame]')!
@@ -308,7 +308,7 @@ describe('DesktopPane stream', () => {
     const sock = await openPane()
     const picker = document.querySelector<HTMLSelectElement>('[data-desktop-display-picker]')!
     expect(picker.disabled).toBe(true)
-    await act(async () => sock.serverText({ t: 'control', controller: 'rosson', you: true, localHold: false }))
+    await act(async () => sock.serverText({ t: 'control', controller: 'rosita', you: true, localHold: false }))
     expect(picker.disabled).toBe(false)
     fireEvent.change(picker, { target: { value: '2' } })
     expect(sent(sock).at(-1)).toEqual({ t: 'display', id: '2' })

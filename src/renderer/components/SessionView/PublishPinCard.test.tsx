@@ -36,7 +36,7 @@ const PIN_VIEW = {
   why: { by: 'agent-x', text: 'I need this site behind a PIN.' },
   notes: [],
   askedFor: null,
-  approvers: { floor: 'admin', label: 'owner or admin', names: ['rosson'] },
+  approvers: { floor: 'admin', label: 'owner or admin', names: ['rosita'] },
   settingsPage: 'k2-connect',
 }
 

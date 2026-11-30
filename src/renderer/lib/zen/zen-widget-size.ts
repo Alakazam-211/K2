@@ -2,7 +2,7 @@
 // "Large widget" line. The daemon sends each custom widget's code size with
 // the size K2 warns above (512 KB) and its limit (1 MB); the line shows in
 // the widget's ⋯ menu (the Zen menu for a full-canvas widget) and next to
-// its name in Settings → Gardens, never on the canvas (Rosson: Fleet Ops 2
+// its name in Settings → Gardens, never on the canvas (Fleet Ops 2
 // looks exactly as it does). Thin client: the numbers are the daemon's.
 
 import type { ZenWidgetSize } from './zen-custom-types'

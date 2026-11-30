@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The file viewer's toolbar pin is the tab strip's pin (Rosson 2026-10-16):
+// The file viewer's toolbar pin is the tab strip's pin:
 // for any file kind it toggles THIS viewer's tab's pin flag in place (no
 // second tab), and it is hidden when no pinnable tab holds the viewer.
 

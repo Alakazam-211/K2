@@ -9,7 +9,7 @@ import { CLI_NAME } from '@/lib/brand'
 // (`staging → { target: localhost:3000, projectId: <uuid>|null }`); the
 // public host a browser reaches each label at is `<label>.<primary-host>`
 // — i.e. the label prefixed onto the tunnel's own public host
-// (`rosson.k2.dev`). Deriving from `public_url` first keeps us honest
+// (`rosita.k2.dev`). Deriving from `public_url` first keeps us honest
 // against whatever host the daemon actually predicted; the `primary`
 // label + the canonical `k2.dev` suffix is the fallback when the tunnel
 // status doesn't carry a URL (e.g. tunnel stopped but the map is still

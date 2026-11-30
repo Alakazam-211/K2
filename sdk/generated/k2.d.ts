@@ -2106,7 +2106,7 @@ export interface K2 {
     inbox(cb: (value: ThreadInboxItem) => void, onError?: (error: K2Error) => void): () => void
     /** Handler object: re-subscribes on its own after a retryable refusal (capped backoff). */
     inbox(handlers: K2Handlers<ThreadInboxItem>): () => void
-    /** Mark the person's own read cursor in a conversation (forward only), as reading it in K2 does (Rosson 2026-10-20, replaces UW51). cap thread:read · local · thread-read-v1. e.g. `await k2.thread.markRead(row.address, {seq: last.seq})` */
+    /** Mark the person's own read cursor in a conversation (forward only), as reading it in K2 does (replaces UW51). cap thread:read · local · thread-read-v1. e.g. `await k2.thread.markRead(row.address, {seq: last.seq})` */
     markRead(address: string, opts?: { seq?: number }): Promise<ThreadReadState>
     /** One attachment of a message: its live meta, a preview, or an image thumbnail (thread-images-v1). cap thread:read · local · thread-images-v1. e.g. `const t = await k2.thread.attachment(row.address, item.id, 0, {mode: 'thumb'})` */
     attachment(address: string, docId: string, n: number, opts?: { mode?: 'meta' | 'preview' | 'thumb'; px?: number }): Promise<ThreadFileData>

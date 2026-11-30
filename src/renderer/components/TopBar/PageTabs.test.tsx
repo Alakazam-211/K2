@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Home P1 (H1/H12) — the top switcher order is Home, Agents, Projects,
-// Tickets, Wiki, gear (0.46.3, Rosson 2026-10-21: cog last, right of the
+// Tickets, Wiki, gear (0.46.3: cog last, right of the
 // Wiki/library tab; it was first through 0.46.2). Selecting Home sets the page and does not open
 // Settings; from Settings it closes Settings first (same as every tab).
 
@@ -303,7 +303,7 @@ describe('PageTabs — Wiki tab (0.46.0)', () => {
   })
 
   it('is active (pressed + accent underline) while the wiki is open, and only it', () => {
-    usePageViewStore.getState().openWiki('/w/cortana')
+    usePageViewStore.getState().openWiki('/w/corvina')
     const { container } = render(<PageTabs />)
     const list = tabs(container)
     expect(list.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'false', 'true', 'false'])
@@ -321,11 +321,11 @@ describe('PageTabs — Wiki tab (0.46.0)', () => {
 
   it('clicking it again while the wiki is open keeps the wiki shown', () => {
     usePageViewStore.getState().setPage('home')
-    usePageViewStore.getState().openWiki('/w/cortana')
+    usePageViewStore.getState().openWiki('/w/corvina')
     render(<PageTabs />)
     fireEvent.click(screen.getByRole('button', { name: 'Wiki' }))
     const s = usePageViewStore.getState()
-    expect([s.page, s.wikiProjectPath, s.wikiReturnPage]).toEqual(['wiki', '/w/cortana', 'home'])
+    expect([s.page, s.wikiProjectPath, s.wikiReturnPage]).toEqual(['wiki', '/w/corvina', 'home'])
   })
 
   it('from Settings it closes Settings and opens the wiki', () => {
@@ -394,7 +394,7 @@ describe('PageTabs — malformed store values never crash the top bar', () => {
   })
 })
 
-// prd-org-chart-v1 §6.5 (Rosson 2026-11-10): off by default, turned on in
+// prd-org-chart-v1 §6.5: off by default, turned on in
 // Settings; when on, a tab just left of the cog. No default chord.
 describe('PageTabs — Org Chart tab', () => {
   it('is not there while the Org Chart is off (the default)', () => {

@@ -84,9 +84,9 @@ describe('useRemoteWarmPing', () => {
 
   function scope(remote: boolean): ServerScope {
     return {
-      hostKey: remote ? 'rosson.k2.dev' : 'local',
+      hostKey: remote ? 'rosita.k2.dev' : 'local',
       isRemote: remote,
-      httpBase: async () => (remote ? 'https://rosson.k2.dev' : 'http://127.0.0.1:1'),
+      httpBase: async () => (remote ? 'https://rosita.k2.dev' : 'http://127.0.0.1:1'),
     } as unknown as ServerScope
   }
 
@@ -96,10 +96,10 @@ describe('useRemoteWarmPing', () => {
     await vi.advanceTimersByTimeAsync(WARM_PING_INTERVAL_MS)
     expect(WARM_PING_INTERVAL_MS).toBeLessThan(60_000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledWith('https://rosson.k2.dev/boot-status', { method: 'GET', cache: 'no-store' })
+    expect(fetchMock).toHaveBeenCalledWith('https://rosita.k2.dev/boot-status', { method: 'GET', cache: 'no-store' })
     // Traffic of its own keeps it warm: no ping.
     await vi.advanceTimersByTimeAsync(WARM_PING_INTERVAL_MS - 5_000)
-    noteHostActivity('rosson.k2.dev', Date.now())
+    noteHostActivity('rosita.k2.dev', Date.now())
     await vi.advanceTimersByTimeAsync(5_000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     // The window hides: nothing.

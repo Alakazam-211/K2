@@ -1,7 +1,7 @@
 // Files in a Home DM or channel's message box (contract-home-chat-attachments-v1;
 // the server lists `home-chat-attachments-v1`).
 //
-// The agent chat's attach, the same pieces (Rosson 2026-11-23: identical to
+// The agent chat's attach, the same pieces (identical to
 // what we have elsewhere): its "+" (`ComposeAttachButton`) with its menu
 // (Attach a file or image, Save to stash), its chips
 // (`ComposeAttachmentChip`: a picture for an image, the name, ×) and the

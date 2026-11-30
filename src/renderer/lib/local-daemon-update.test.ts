@@ -7,7 +7,7 @@ import {
 } from './local-daemon-update'
 
 const DROP_IN_MESSAGE =
-  'k2-daemon.service starts /home/rosson/dev/K2/target/release/k2-daemon, not /usr/bin/k2-daemon, so restarting it cannot load the v0.46.1 daemon. A drop-in overrides ExecStart: /home/rosson/.config/systemd/user/k2-daemon.service.d/dev-hop.conf. K2 does not edit your systemd files.'
+  'k2-daemon.service starts /home/rosita/dev/K2/target/release/k2-daemon, not /usr/bin/k2-daemon, so restarting it cannot load the v0.46.1 daemon. A drop-in overrides ExecStart: /home/rosita/.config/systemd/user/k2-daemon.service.d/dev-hop.conf. K2 does not edit your systemd files.'
 
 describe('daemonUpdateCopy', () => {
   it('a local version mismatch says Updating K2 daemon, not Connecting', () => {

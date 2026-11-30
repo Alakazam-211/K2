@@ -186,20 +186,19 @@ function multiplayerShown(): boolean {
 
 /** The sidebar. Top-level pages, then groups: Language Models, Access, Gardens,
  *  Network, Editors / Fonts, Logs, Cores (Sidecars before 0.45.7; ids
- *  unchanged), 3rd Party Bots. Gardens sits right after Access (Rosson
- *  2026-10-15: "Move Gardens beneath Access").
- *  LLMs is a group from 0.45.7 (Rosson: "Group the LLM details under one
- *  section as well: LLMs · Tokens · Token Usage"): LLMs (id `agents`:
+ *  unchanged), 3rd Party Bots. Gardens sits right after Access.
+ *  LLMs is a group from 0.45.7 (the LLM details in one
+ *  section: LLMs · Tokens · Token Usage): LLMs (id `agents`:
  *  default agent, launch bar, presets, CLI install), Tokens (id
  *  `llm-tokens`: the subscriptions and API tokens that were the LLMs page's
  *  right half) and Token Usage (id `token-usage`).
- *  Renamed 0.46 (Rosson: "change the "LLMs" section to say "Language
- *  Models" … call the first tab "models". Then do Subscriptions / Tokens.
- *  Then do Usage"; then 'Do "Subs / Tokens" (subscriptions is too long)'):
- *  Language Models → Models · Subs / Tokens · Usage; then the first tab became "Providers / Models" (Rosson 2026-10-16).
- *  Order flipped 2026-10-17 (Rosson: "put Subs / Tokens above Providers / Models"):
+ *  Renamed 0.46 (LLMs became Language
+ *  Models, with tabs Models, then Subscriptions / Tokens (shortened to
+ *  Subs / Tokens), then Usage):
+ *  Language Models → Models · Subs / Tokens · Usage; then the first tab became "Providers / Models".
+ *  Order flipped 2026-10-17 ("put Subs / Tokens above Providers / Models"):
  *  Language Models → Subs / Tokens · Providers / Models · Usage. Ids unchanged, so deep links still land on the same pages.
- *  K2 Server split in two in 0.45.7 (Rosson): Access (who may get in and
+ *  K2 Server split in two in 0.45.7: Access (who may get in and
  *  with what: Admin Access, User Access, User Templates, API Keys, Vault;
  *  the login log stays in Logs → Access Audit, which each Access page links
  *  to) and Network (how this server is reached: Tunnel, Custom Domains,
@@ -209,14 +208,14 @@ function multiplayerShown(): boolean {
  *  Bot. Old ids are unchanged, so deep links land on the same pages.
  *  `zenGardens`: show the Gardens group, which is
  *  `useZenGardensSettingsShown()` (where the Zen toggle shows, prd-zen-gardens-v1
- *  item 17). Gardens is its own group from 0.45.7 (Rosson: "give Gardens
- *  their own section … like K2 Server and Logs"): Gardens (list, lock,
- *  sync, theme, folder), Local Data, then External Data (0.45.7, Rosson: was Widget data and Data Sources).
- *  0.46.3 (Rosson 2026-10-23): no Gardens group any more. Gardens is ONE
+ *  item 17). Gardens is its own group from 0.45.7 (Gardens get
+ *  their own section, like K2 Server and Logs): Gardens (list, lock,
+ *  sync, theme, folder), Local Data, then External Data (0.45.7, was Widget data and Data Sources).
+ *  0.46.3: no Gardens group any more. Gardens is ONE
  *  page beneath Tickets (master-detail like Apps); each Garden's pane shows
  *  its Local Data and External Data, and "Not in a Garden" the rest; the
  *  old section ids land there (gardens-landing.ts). Tickets sits directly beneath Projects
- *  (0.45.4, Rosson). `notifications`: the window's
+ *  (0.45.4). `notifications`: the window's
  *  server reports `thread-push-v1`; Notifications sits directly after General
  *  (prd-thread-push-notifications-v1 §9). */
 export function settingsNav({
@@ -239,7 +238,7 @@ export function settingsNav({
     { kind: 'item', id: 'projects', label: 'Workspaces / Agents' },
     { kind: 'item', id: 'project-groups', label: 'Projects' },
     { kind: 'item', id: 'tickets', label: 'Tickets' },
-    // 0.46.3 (Rosson 2026-10-23): Gardens is one page, beneath Tickets; each
+    // 0.46.3: Gardens is one page, beneath Tickets; each
     // Garden's pane holds its Local Data and External Data, and "Not in a
     // Garden" the rest (see gardens-landing.ts).
     ...(zenGardens ? ([{ kind: 'item', id: 'zen-gardens' as const, label: 'Gardens' }] satisfies NavBlock[]) : []),
@@ -303,7 +302,7 @@ export function settingsNav({
       items: [
         { id: 'terminal', label: 'Terminal' },
         { id: 'code-editor', label: 'Code' },
-        // Rosson 2026-10-15: Key Bindings lives with the editors.
+        // Key Bindings lives with the editors.
         { id: 'keybindings', label: 'Key Bindings' },
         { id: 'editors', label: 'Defaults' },
       ],
@@ -330,11 +329,11 @@ export function settingsNav({
         { id: 'email-notifications', label: 'Email Notifications' },
         // OA2 (prd-ocmail-admin-in-k2-v1): the mailbox access log (Mail page + agent tabs).
         { id: 'email-reader-log', label: 'Email Reader Log' },
-        // Sew, run on this box (Rosson 2026-10-15): the S32 K27 page (`k2 hostchat` headless).
+        // Sew, run on this box: the S32 K27 page (`k2 hostchat` headless).
         { id: 'sew', label: 'Chat / Voice' },
         // prd-k2-voice-rooms-v1 §3.3: only with the preview on (voiceRoomsShown).
         { id: 'voice-rooms', label: 'Voice Rooms', beta: true, hide: !voiceRoomsShown() },
-        // Rosson 2026-10-15: Compute is a core (it sits on the runtime), between Chat Hosting and Database.
+        // Compute is a core (it sits on the runtime), between Chat Hosting and Database.
         { id: 'compute', label: 'Compute', beta: true },
         { id: 'data', label: 'Database' },
         // prd-multiplayer-cores-settings-v1 §1.1: one switch per multiplayer
@@ -646,7 +645,7 @@ export default function Settings(): React.JSX.Element {
                         className="w-full text-left pl-7 pr-2.5 py-1.5 type-control text-[var(--color-text-muted)] flex items-center justify-between"
                       >
                         <span>{it.label}</span>
-                        {/* The same right-hand SOON tag as 3rd Party Bots (Rosson 2026-10-15). */}
+                        {/* The same right-hand SOON tag as 3rd Party Bots. */}
                         <Tag tone="muted" className="ml-auto">SOON</Tag>
                       </div>
                     )

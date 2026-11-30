@@ -165,7 +165,7 @@ export interface VoiceRecordingSettings {
   /** Sew can require recording (`recording_required`). */
   canRequire: boolean
   /** K2's desktop answers consent prompts: until then "require recording"
-   *  stays hidden (Rosson's answer 6). */
+   *  stays hidden. */
   consentSheet: boolean
   /** 0.46.11: an agent holds "Read call transcripts" (the notice says so). */
   agentReaders: boolean
@@ -422,7 +422,7 @@ export function callEndedText(reason: string, roomName: string, serverLabel: str
     case 'recording_withdrawn':
       return `You left ${roomName}: you stopped being recorded, and this room needs everyone recorded.`
     case 'recording_consent_timeout':
-      // Rosson 2026-11-10: a plain ended state, not an error.
+      // A plain ended state, not an error.
       return "You left the call because you didn't answer the recording notice."
     case 'recording_consent_required':
       return `The call to ${roomName} ended: it's now recorded. Join again to see its recording notice.`

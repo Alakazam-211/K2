@@ -1,10 +1,10 @@
-// Profile pictures for K2's own people (0.46.8, Rosson 2026-11-04): the
+// Profile pictures for K2's own people (0.46.8): the
 // owner and every Connect login. The daemon owns them
 // (`/cli/people/picture`, k2.db `person_pictures`); this module is the one
 // place the app reads them, so every person chip (`PresenceChip`: the top
 // bar, Home, Thread, Admin Access, the profile modal) shows the same one.
 //
-// - **Per server** (Rosson 2026-11-04): each server keeps its own picture
+// - **Per server**: each server keeps its own picture
 //   for each person, and a person may have different ones on two servers.
 //   So everything here is keyed by the server (`scope.hostKey`): a chip
 //   reads the picture from the server that owns the room, Thread or page

@@ -298,7 +298,7 @@ describe('the banners and the chip', () => {
   })
 })
 
-describe('renaming from the name (Rosson 2026-11-11)', () => {
+describe('renaming from the name', () => {
   async function open(): Promise<void> {
     noteServerVersion(LOCAL_HOME_HOST, null, ['board-file-v1'])
     pane()
@@ -346,7 +346,7 @@ describe('renaming from the name (Rosson 2026-11-11)', () => {
   })
 })
 
-describe('the switcher in the tab (Rosson 2026-11-11)', () => {
+describe('the switcher in the tab', () => {
   const ws = (path: string, name: string, workspace = '/w'): Record<string, string> => ({
     path,
     rel: path.slice(workspace.length + 1),

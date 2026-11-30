@@ -656,7 +656,7 @@ export async function bindSewAppSpace(app: string, spaceId: string): Promise<{ o
 }
 
 /**
- * S32 Q3 (Rosson 2026-10-27): unbinding is a choice. By default everyone
+ * S32 Q3: unbinding is a choice. By default everyone
  * stays (reversible); `removeAppMembers` removes only the members K2 added.
  */
 export async function unbindSewAppSpace(app: string, spaceId: string, removeAppMembers = false): Promise<{ ok: boolean }> {

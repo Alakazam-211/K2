@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Home and Agents each keep their own selected agent (Rosson 2026-10-16:
+// Home and Agents each keep their own selected agent (so
 // selecting an agent on Home must not change the agent the Agents page
 // had, even when the Home agent is on this computer, and back).
 //

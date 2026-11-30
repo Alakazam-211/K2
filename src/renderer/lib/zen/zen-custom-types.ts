@@ -1,6 +1,6 @@
 // Custom Garden widgets: the wire shapes between the daemon, the renderer
 // and the sealed frame (prd-zen-user-widgets-v2 UW15, UW35, UW38, UWB9,
-// UWB21–UWB23; no permissions since Rosson's 2026-10-08 smoke).
+// UWB21–UWB23; no permissions since the 0.45.1 smoke).
 //
 // Day-0 interface (Zen v2, 2026-10-08). Owner: B4 (renderer). The Rust side
 // is `crates/k2-core/src/zen/widget_access.rs` (WidgetOrigin, Pause) and
@@ -17,8 +17,8 @@ import { PRODUCT_NAME } from '@/lib/brand'
 /**
  * Where a widget came from (Rust `WidgetOrigin`). `local` = in your own
  * Garden on this computer (a widget folder or a built-in `k2:`): it runs
- * with every Garden-safe cap it asks for, no review (Rosson 2026-10-08:
- * "If the widget exists, it should be able to interact with agents").
+ * with every Garden-safe cap it asks for, no review (a
+ * widget that exists can interact with agents).
  * `other` = anything else (v4's widgets imported from other people, not
  * built; or an origin this client can't read): no caps until a review
  * exists, and `zenWidgetMayRun` is where that review will go.
@@ -163,7 +163,7 @@ export const ZEN_TEMPLATES_FALLBACK: readonly ZenTemplateInfo[] = [
   {
     id: 'k2.texting@1',
     short: 'texting',
-    // Rosson 2026-10-15: offered by name, next to the Diary (Rust
+    // Offered by name, next to the Diary (Rust
     // `GARDEN_ONE_LABEL` / `GARDEN_ONE_DESCRIPTION`).
     label: 'Garden 1',
     description: `${PRODUCT_NAME}’s default: your agents beside a conversation, pinned agents on top, live activity above the box.`,

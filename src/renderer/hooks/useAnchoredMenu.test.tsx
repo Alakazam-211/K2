@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-10-04: "In home, when I select the drop-down, the options are
+// "In home, when I select the drop-down, the options are
 // cut-off because the agent section borders cuts it off." Dropdown menus are
 // portalled and fixed to their trigger (`useAnchoredMenu`), so no clipping
 // ancestor can cut them off: the focus-group dropdown (Agents sidebar, Zen's

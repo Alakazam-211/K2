@@ -12,9 +12,9 @@
 //   4. Message previews, Workspace defaults (Owner/Admin): what new and unset
 //      people get.
 //   5. People (Owner/Admin): everyone's settings. Admins see them; only the
-//      owner changes other people's switches (Rosson 2026-10-11). Each
+//      owner changes other people's switches. Each
 //      person is one collapsed row (name, role, a summary); one opens at a
-//      time (Rosson 2026-10-18).
+//      time.
 //
 // Hidden entirely unless the window's server reports `thread-push-v1`.
 // Refetches on `notify_prefs_changed` (no payload).

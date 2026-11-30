@@ -5,7 +5,7 @@
 // The role used to be read once per host id at mount; one failed read
 // (the connection still recovering after a boot, reload or server switch,
 // the token not in memory yet, a blip) left the button greyed with "Only the
-// host owner or an admin…" until the page was closed (Rosson 2026-11-05).
+// host owner or an admin…" until the page was closed.
 // Now it is read again:
 //   - when the server, its login token or its sign-in epoch changes (the
 //     keychain landing after boot, a re-login, a token rotation);

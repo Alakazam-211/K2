@@ -1,5 +1,5 @@
-// Each feature's one icon (Rosson 2026-11-09: "The icon for board needs to
-// be a different icon. It can't be the same one as Design."). The top bar's
+// Each feature's one icon (Board's icon is
+// not the same as Design's). The top bar's
 // page tabs, the tab strip, the + menu and the split-pane rows all read their
 // icon here, so two features can't drift onto the same one; the test beside
 // this file fails if two entries share a component or a drawing.

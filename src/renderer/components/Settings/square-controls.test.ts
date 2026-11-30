@@ -71,7 +71,7 @@ describe('Settings square controls', () => {
   })
 })
 
-// Rosson 2026-10-18: a raw radio anywhere in the app's components paints
+// A raw radio anywhere in the app's components paints
 // the browser's round control. Every `type="radio"` must be the shared
 // Radio (components/ui/Radio.tsx), the one file allowed to
 // spell it. Tests are skipped; no sr-only exception for radios.

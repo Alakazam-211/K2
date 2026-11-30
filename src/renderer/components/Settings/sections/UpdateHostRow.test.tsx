@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Settings → General → Update (remote host) across the boot-status views
-// (PRD boot-status-ghost, 0.46.3). Rosson's condition for shipping the
-// views: "boot status ghost is fine as long as it doesn't ruin how the
-// server update flow works from the general settings page". These tests
+// (PRD boot-status-ghost, 0.46.3). The condition for shipping the
+// views: boot status ghost must not break the
+// server update flow from the General settings page. These tests
 // drive the real `UpdateHostRow` through check → start → staged → install
 // & restart → comeback against a scripted remote daemon that HIDES its
 // version from strangers (ghost) and answers its full body only to the
@@ -33,12 +33,12 @@ import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { RecoveringError } from '@/lib/daemon-cli'
 
 const HOST: ConnectHost = {
-  id: 'id-rosson',
-  label: 'Rosson',
-  hostname: 'rosson.k2.dev',
+  id: 'id-rosita',
+  label: 'Rosita',
+  hostname: 'rosita.k2.dev',
   port: 443,
   secure: true,
-  username: 'rosson',
+  username: 'rosita',
   token: 'host-session-tok',
   remember: true,
   lastConnectedAt: null,
@@ -97,7 +97,7 @@ function scriptUpdate(opts: {
 }): void {
   let restarted = false
   cliGet.mockImplementation(async (_scope: unknown, route: string) => {
-    if (route === 'auth/whoami') return { username: 'rosson', role: 'owner' }
+    if (route === 'auth/whoami') return { username: 'rosita', role: 'owner' }
     if (route === 'daemon/update/status') {
       if (!restarted) return { phase: 'staged', progress: 1 }
       if (opts.jobAfterRestart === null) throw Object.assign(new Error('unknown job'), { status: 404 })
@@ -168,7 +168,7 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     scriptUpdate({ check: { current: '0.46.3', latest: '0.46.3', available: false, installKind: 'standalone' } })
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
-    await screen.findByText('Rosson is on v0.46.3')
+    await screen.findByText('Rosita is on v0.46.3')
     expect(screen.queryByRole('button', { name: UPDATE_LABELS.server })).toBeNull()
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy()
   })
@@ -178,24 +178,24 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     render(<UpdateHostRow />)
 
     await clickButton('Check for updates')
-    await screen.findByText('Update available for Rosson — 0.46.2 → 0.46.3')
+    await screen.findByText('Update available for Rosita — 0.46.2 → 0.46.3')
 
     await clickButton(UPDATE_LABELS.server)
-    await screen.findByText('Update staged for Rosson — ready to install & restart.')
+    await screen.findByText('Update staged for Rosita — ready to install & restart.')
 
-    await clickButton('Install & restart Rosson')
+    await clickButton('Install & restart Rosita')
     // While it is away: the reconnecting line, never a failure.
-    await screen.findByText('Updating Rosson… reconnecting…')
+    await screen.findByText('Updating Rosita… reconnecting…')
     // Back: the job is gone (an older daemon would 404), so the version can
     // only come from /boot-status — which a ghost host tells its own token.
-    await screen.findByText('Updated Rosson to v0.46.3.', undefined, { timeout: 5000 })
-    expect(screen.getByText('Rosson is on v0.46.3')).toBeTruthy()
+    await screen.findByText('Updated Rosita to v0.46.3.', undefined, { timeout: 5000 })
+    expect(screen.getByText('Rosita is on v0.46.3')).toBeTruthy()
     expect(row().textContent).not.toMatch(/failed|Couldn't/i)
 
     // Every handshake read carried the host's own token (never a stranger's view).
     expect(remote.bootUrls.length).toBeGreaterThanOrEqual(3)
     for (const url of remote.bootUrls) {
-      expect(url).toBe('https://rosson.k2.dev/boot-status?token=host-session-tok')
+      expect(url).toBe('https://rosita.k2.dev/boot-status?token=host-session-tok')
     }
   })
 
@@ -205,8 +205,8 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await clickButton('Install & restart Rosson')
-    await screen.findByText('Updated Rosson to v0.46.3.', undefined, { timeout: 5000 })
+    await clickButton('Install & restart Rosita')
+    await screen.findByText('Updated Rosita to v0.46.3.', undefined, { timeout: 5000 })
   })
 
   it('bundled-app host: one-shot Update server, comeback on the new instance', async () => {
@@ -221,14 +221,14 @@ describe('Settings → General → Update on a remote host (boot-status views)',
       return post(scope, route, body)
     })
     cliGet.mockImplementation(async (_scope: unknown, route: string) => {
-      if (route === 'auth/whoami') return { username: 'rosson', role: 'owner' }
+      if (route === 'auth/whoami') return { username: 'rosita', role: 'owner' }
       if (route === 'daemon/update/status') throw new TypeError('Load failed') // the host went away
       throw new Error(`unexpected GET ${route}`)
     })
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await screen.findByText('Updated Rosson to v0.46.3.', undefined, { timeout: 5000 })
+    await screen.findByText('Updated Rosita to v0.46.3.', undefined, { timeout: 5000 })
     expect(remote.bootUrls.every((u) => u.endsWith('?token=host-session-tok'))).toBe(true)
   })
 
@@ -238,9 +238,9 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await clickButton('Install & restart Rosson')
+    await clickButton('Install & restart Rosita')
     await screen.findByText(
-      'Update failed on Rosson: it came back on v0.46.2; the update to v0.46.3 did not install.',
+      'Update failed on Rosita: it came back on v0.46.2; the update to v0.46.3 did not install.',
       undefined,
       { timeout: 5000 },
     )
@@ -252,8 +252,8 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await clickButton('Install & restart Rosson')
-    await screen.findByText('Update failed on Rosson: boot verifier failed.', undefined, { timeout: 5000 })
+    await clickButton('Install & restart Rosita')
+    await screen.findByText('Update failed on Rosita: boot verifier failed.', undefined, { timeout: 5000 })
   })
 
   // z3.k2.dev, 2026-11-05: the row showed "vundefined" and the update sat
@@ -272,7 +272,7 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     await waitFor(() => expect(cliPost).toHaveBeenCalledWith(expect.anything(), 'daemon/update/check', {}))
     await waitFor(() => {
       const toasts = useToastStore.getState().toasts.map((t) => t.message)
-      expect(toasts.some((m) => m.includes('Unexpected reply from Rosson to the update check'))).toBe(true)
+      expect(toasts.some((m) => m.includes('Unexpected reply from Rosita to the update check'))).toBe(true)
     })
     const all = [row().textContent ?? '', ...useToastStore.getState().toasts.map((t) => t.message)].join('\n')
     expect(all).not.toContain('undefined')
@@ -283,7 +283,7 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     scriptUpdate({ check: CHECK_AVAILABLE })
     let bad = 2
     cliGet.mockImplementation(async (_scope: unknown, route: string) => {
-      if (route === 'auth/whoami') return { username: 'rosson', role: 'owner' }
+      if (route === 'auth/whoami') return { username: 'rosita', role: 'owner' }
       if (route === 'daemon/update/status') {
         if (bad > 0) {
           bad -= 1
@@ -296,10 +296,10 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await screen.findByText(/Unexpected reply from Rosson to the update status/)
+    await screen.findByText(/Unexpected reply from Rosita to the update status/)
     // The job is kept: the Update server button does not come back for it.
     expect(screen.queryByRole('button', { name: UPDATE_LABELS.server })).toBeNull()
-    await screen.findByRole('button', { name: 'Install & restart Rosson' }, { timeout: 5000 })
+    await screen.findByRole('button', { name: 'Install & restart Rosita' }, { timeout: 5000 })
     expect(row().textContent).not.toMatch(/Unexpected reply/)
   })
 
@@ -308,14 +308,14 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     const first = render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await screen.findByText('Update staged for Rosson — ready to install & restart.')
+    await screen.findByText('Update staged for Rosita — ready to install & restart.')
     first.unmount()
 
     render(<UpdateHostRow />)
-    await screen.findByRole('button', { name: 'Install & restart Rosson' }, { timeout: 5000 })
+    await screen.findByRole('button', { name: 'Install & restart Rosita' }, { timeout: 5000 })
     const starts = cliPost.mock.calls.filter((c) => c[1] === 'daemon/update/start')
     expect(starts).toHaveLength(1)
-    await clickButton('Install & restart Rosson')
+    await clickButton('Install & restart Rosita')
     const applies = cliPost.mock.calls.filter((c) => c[1] === 'daemon/update/apply')
     expect(applies).toHaveLength(1)
     expect(applies[0][2]).toEqual({ job_id: 'job-1' })
@@ -326,16 +326,16 @@ describe('Settings → General → Update on a remote host (boot-status views)',
     const first = render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await screen.findByText('Update staged for Rosson — ready to install & restart.')
+    await screen.findByText('Update staged for Rosita — ready to install & restart.')
     first.unmount()
 
     cliGet.mockImplementation(async (_scope: unknown, route: string) => {
-      if (route === 'auth/whoami') return { username: 'rosson', role: 'owner' }
+      if (route === 'auth/whoami') return { username: 'rosita', role: 'owner' }
       if (route === 'daemon/update/status') throw Object.assign(new Error('not found'), { status: 404 })
       throw new Error(`unexpected GET ${route}`)
     })
     render(<UpdateHostRow />)
-    await screen.findByText(/Rosson no longer has the downloaded update/, undefined, { timeout: 5000 })
+    await screen.findByText(/Rosita no longer has the downloaded update/, undefined, { timeout: 5000 })
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy()
   })
 
@@ -352,14 +352,14 @@ describe('Settings → General → Update on a remote host (boot-status views)',
   })
 })
 
-// ── The role gate and Install & restart (Rosson 2026-11-05) ────────────
+// ── The role gate and Install & restart ────────────
 // "It often leaves the button greyed out and says you need to be an owner
 // or an admin, even though I am logged in as an owner or an admin … when I
 // click Install and restart after the download is done … it doesn't
 // actually perform the update." The role used to be read ONCE at mount; a
 // failed read greyed the row for good with the owner/admin copy.
 describe('Settings → General → Update: who may update, and Install & restart', () => {
-  const OWNER = { username: 'rosson', owner: false, role: 'owner' }
+  const OWNER = { username: 'rosita', owner: false, role: 'owner' }
   const B: ConnectHost = { ...HOST, id: 'id-z3', label: 'z3', hostname: 'z3.k2.dev', token: '' }
 
   function checkButton(): HTMLButtonElement {
@@ -392,13 +392,13 @@ describe('Settings → General → Update: who may update, and Install & restart
     // The real request gate: no request while the window's host recovers.
     routeGets(() => {
       const s = useConnectHostStore.getState()
-      if (s.recovery.kind !== 'connected') throw new RecoveringError('Rosson', s.recovery.kind)
+      if (s.recovery.kind !== 'connected') throw new RecoveringError('Rosita', s.recovery.kind)
       return OWNER
     })
     render(<UpdateHostRow />)
     await waitFor(() => expect(cliGet).toHaveBeenCalledWith(expect.anything(), 'auth/whoami'))
     expect(checkButton().disabled).toBe(true)
-    expect(checkButton().title).toBe('Checking your access on Rosson…')
+    expect(checkButton().title).toBe('Checking your access on Rosita…')
     expect(row().textContent).not.toMatch(/owner or an admin/i)
 
     act(() => {
@@ -421,7 +421,7 @@ describe('Settings → General → Update: who may update, and Install & restart
     render(<UpdateHostRow />)
     // While it can't be read the button stays usable (the host decides),
     // with a note, never the owner/admin refusal.
-    await screen.findByText("Couldn't read your access on Rosson (Load failed). Still checking…")
+    await screen.findByText("Couldn't read your access on Rosita (Load failed). Still checking…")
     expect(row().textContent).not.toMatch(/owner or an admin/i)
     await waitFor(() => expect(screen.queryByText(/Couldn't read your access/)).toBeNull(), { timeout: 4000 })
     expect(checkButton().disabled).toBe(false)
@@ -463,7 +463,7 @@ describe('Settings → General → Update: who may update, and Install & restart
     scriptUpdate({ check: CHECK_AVAILABLE })
     routeGets(() => ({ username: 'm', owner: false, role: 'member' }))
     render(<UpdateHostRow />)
-    await screen.findByText("You're signed in to Rosson as a Member. Only the server's owner or an admin can update it.")
+    await screen.findByText("You're signed in to Rosita as a Member. Only the server's owner or an admin can update it.")
     expect(checkButton().disabled).toBe(true)
     expect(cliPost).not.toHaveBeenCalled()
   })
@@ -496,7 +496,7 @@ describe('Settings → General → Update: who may update, and Install & restart
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await waitFor(() =>
-      expect(toastText()).toContain('Your sign-in to Rosson has expired. Sign in to Rosson again to update it.'),
+      expect(toastText()).toContain('Your sign-in to Rosita has expired. Sign in to Rosita again to update it.'),
     )
   })
 
@@ -515,9 +515,9 @@ describe('Settings → General → Update: who may update, and Install & restart
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await clickButton('Install & restart Rosson')
-    await screen.findByText('Updated Rosson to v0.46.3.', undefined, { timeout: 5000 })
-    expect(applies).toEqual([{ host: 'rosson.k2.dev', body: { job_id: 'job-1' } }])
+    await clickButton('Install & restart Rosita')
+    await screen.findByText('Updated Rosita to v0.46.3.', undefined, { timeout: 5000 })
+    expect(applies).toEqual([{ host: 'rosita.k2.dev', body: { job_id: 'job-1' } }])
   })
 
   it('an apply the host refuses is on the row at once, and Install & restart comes back', async () => {
@@ -532,10 +532,10 @@ describe('Settings → General → Update: who may update, and Install & restart
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await clickButton('Install & restart Rosson')
-    await screen.findByText("Couldn't install the update on Rosson: swap binary: Permission denied (os error 13)")
-    expect(screen.queryByText('Updating Rosson… reconnecting…')).toBeNull()
-    await screen.findByRole('button', { name: 'Install & restart Rosson' })
+    await clickButton('Install & restart Rosita')
+    await screen.findByText("Couldn't install the update on Rosita: swap binary: Permission denied (os error 13)")
+    expect(screen.queryByText('Updating Rosita… reconnecting…')).toBeNull()
+    await screen.findByRole('button', { name: 'Install & restart Rosita' })
   })
 
   it('apply answers "unknown job_id" from the same daemon: nothing installed, said at once (no 10-minute wait)', async () => {
@@ -560,11 +560,11 @@ describe('Settings → General → Update: who may update, and Install & restart
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await clickButton('Install & restart Rosson')
+    await clickButton('Install & restart Rosita')
     await screen.findByText(
-      'Rosson no longer has the downloaded update (it restarted), so nothing was installed. Check for updates to download it again.',
+      'Rosita no longer has the downloaded update (it restarted), so nothing was installed. Check for updates to download it again.',
     )
-    expect(screen.queryByText('Updating Rosson… reconnecting…')).toBeNull()
+    expect(screen.queryByText('Updating Rosita… reconnecting…')).toBeNull()
     expect(checkButton()).toBeTruthy()
   })
 
@@ -585,7 +585,7 @@ describe('Settings → General → Update: who may update, and Install & restart
     render(<UpdateHostRow />)
     await clickButton('Check for updates')
     await clickButton(UPDATE_LABELS.server)
-    await screen.findByRole('button', { name: 'Install & restart Rosson' }, { timeout: 5000 })
+    await screen.findByRole('button', { name: 'Install & restart Rosita' }, { timeout: 5000 })
     expect(toastText()).not.toMatch(/Only the server's owner or an admin/)
   })
 })

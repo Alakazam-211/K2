@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Help (Rosson 2026-10-16): the top-bar Help button opens a CLI tool
+// Help: the top-bar Help button opens a CLI tool
 // explorer. Rail = CLI tools (k2 with its noun families, k2-node) + pages
 // (k2 study, the daemon glossary); right = nouns/commands or a page; top
 // middle = one search across all of it.

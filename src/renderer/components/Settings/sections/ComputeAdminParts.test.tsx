@@ -112,7 +112,7 @@ describe('ApprovalsPanel', () => {
 
   it('an older server that still asks: the person’s own sign-in password, then the approve with the token', async () => {
     m.fetchAdminRequests.mockResolvedValue({ requests: [req()], canApprove: true })
-    m.startAdminConfirm.mockResolvedValue({ methods: ['connect-password'], server: 'rosson.k2.dev', login: 'ada' })
+    m.startAdminConfirm.mockResolvedValue({ methods: ['connect-password'], server: 'rosita.k2.dev', login: 'ada' })
     m.finishAdminConfirm.mockResolvedValue({ token: 'k2vc_pw' })
     m.approveAdminRequest
       .mockRejectedValueOnce(new Error('{"error":{"code":"vault_confirm_required","hint":"approving needs a fresh owner confirm"}}'))
@@ -122,7 +122,7 @@ describe('ApprovalsPanel', () => {
     const pw = (await screen.findByTestId('compute-approve-password')) as HTMLInputElement
     expect(m.approveAdminRequest).toHaveBeenCalledTimes(1)
     expect(m.approveAdminRequest).toHaveBeenCalledWith('car_1')
-    expect(screen.getByText('Your sign-in password for rosson.k2.dev (login ada)')).toBeTruthy()
+    expect(screen.getByText('Your sign-in password for rosita.k2.dev (login ada)')).toBeTruthy()
     const user = screen.getByTestId('compute-approve-username') as HTMLInputElement
     expect([user.value, user.getAttribute('autocomplete'), user.form]).toEqual(['ada', 'username', pw.form])
     fireEvent.change(pw, { target: { value: 'hunter2-long' } })

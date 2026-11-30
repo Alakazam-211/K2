@@ -1,7 +1,7 @@
 // Which Home row is on screen: the one answer the nav's rows and the
 // collapsed rail's icons both paint as selected.
 //
-// Rosson 2026-11-14: with another server's room on screen, the rail lit the
+// With another server's room on screen, the rail lit the
 // window's own agent behind it (it read only the active workspace) and gave
 // the room's icon no selected state at all, so clicking it changed nothing
 // you could see. The nav already had the full rule; now both read this.

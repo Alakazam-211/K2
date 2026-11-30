@@ -144,7 +144,7 @@ describe('countByStatus', () => {
 
 describe('filterBySearch', () => {
   const rows: Pick<FeedbackListRow, 'id' | 'title' | 'agentName' | 'projectName' | 'kind' | 'status'>[] = [
-    { id: 'fb-abc123', title: 'Ship the release?', agentName: 'Cortana', projectName: 'K2', kind: 'approval', status: 'waiting' },
+    { id: 'fb-abc123', title: 'Ship the release?', agentName: 'Corvina', projectName: 'K2', kind: 'approval', status: 'waiting' },
     { id: 'fb-def456', title: 'Which DB schema wins', agentName: 'Appa', projectName: 'Fleet', kind: 'question', status: 'answered' },
   ]
 
@@ -154,9 +154,9 @@ describe('filterBySearch', () => {
   })
 
   it('every term must match, terms can hit different fields, any order', () => {
-    expect(filterBySearch(rows, 'cortana release').map((r) => r.id)).toEqual(['fb-abc123'])
-    expect(filterBySearch(rows, 'release cortana').map((r) => r.id)).toEqual(['fb-abc123'])
-    expect(filterBySearch(rows, 'cortana schema')).toEqual([])
+    expect(filterBySearch(rows, 'corvina release').map((r) => r.id)).toEqual(['fb-abc123'])
+    expect(filterBySearch(rows, 'release corvina').map((r) => r.id)).toEqual(['fb-abc123'])
+    expect(filterBySearch(rows, 'corvina schema')).toEqual([])
   })
 
   it('matches case-insensitively across title, agent, workspace, kind, status, and id', () => {

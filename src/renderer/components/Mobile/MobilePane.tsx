@@ -2,7 +2,7 @@
 //
 // A sibling of the Design tab and laid out the same way:
 //  - Left: the agent's conversation in Thread view, exactly like Design
-//    (`DesignThreadColumn`, Rosson 2026-10-27). Never the pinned Chat's
+//    (`DesignThreadColumn`). Never the pinned Chat's
 //    retained terminal.
 //  - The split width is this window's, per room (`k2.windowChrome.mobile.`).
 //  - Right: the device toolbar, then the device in its phone frame
@@ -373,7 +373,7 @@ export function simHolderLabel(by: string, ownerName: string): string {
 
 /** How the hold banner reads, or null when nothing shows. The person
  *  holding the device sees nothing (each of their inputs holds it a few
- *  seconds so agents wait; Rosson 2026-10-30 read his own hold as someone
+ *  seconds so agents wait; a person once read their own hold as someone
  *  else's). Everyone else sees who has it. */
 export function holdBanner(
   hold: SimHold,

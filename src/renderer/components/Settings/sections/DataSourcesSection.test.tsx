@@ -16,10 +16,10 @@ vi.mock('@/kessel/server-scope', () => {
     id: 'primary',
     isPrimary: true,
     get hostKey() {
-      return 'akzm.k2.dev'
+      return 'akri.k2.dev'
     },
     get label() {
-      return 'akzm.k2.dev'
+      return 'akri.k2.dev'
     },
     get isRemote() {
       return scopeState.isRemote
@@ -235,7 +235,7 @@ describe('DataSourcesSection', () => {
     expect(r.textContent).toContain('Fleet boxes')
     expect(r.textContent).toContain('ok · 18 ok, 2 unknown · 40 s ago · 1 trigger')
     expect(r.textContent).toContain('pinned')
-    expect(screen.getByTestId('sources-runs-on').textContent).toBe('K2 runs them on akzm.k2.dev, even with no window open.')
+    expect(screen.getByTestId('sources-runs-on').textContent).toBe('K2 runs them on akri.k2.dev, even with no window open.')
     expect(screen.queryByTestId('sources-mac-hint')).toBeNull()
     expect(await screen.findByTestId('sources-poller')).toHaveProperty('textContent', 'Poller: 1 source · 20 targets · on time')
   })
@@ -439,7 +439,7 @@ describe('batch review', () => {
     pending = BATCH as typeof pending
     postHandler = (route) => (route === 'sources/batch-approve' ? { approved: ['fleet', 'money'], triggersApproved: ['t-9'] } : {})
     const { primaryScope } = await import('@/kessel/server-scope')
-    render(<DataSourcesBatchDialog args={{ gardenName: 'Fleet', byServer: { 'akzm.k2.dev': ['fleet', 'money', 'nas'] } }} onClose={() => {}} scopeOf={() => primaryScope()} />)
+    render(<DataSourcesBatchDialog args={{ gardenName: 'Fleet', byServer: { 'akri.k2.dev': ['fleet', 'money', 'nas'] } }} onClose={() => {}} scopeOf={() => primaryScope()} />)
     expect(screen.getByText('Review pending for Garden “Fleet”')).toBeTruthy()
     const boxes = await screen.findAllByTestId('sources-batch-item')
     expect(boxes).toHaveLength(4)
@@ -476,6 +476,6 @@ describe('batch review', () => {
     const want = await batchHash([{ id: 'src-money', secret: 'STRIPE_RK' }])
     expect(posts.find((p) => p.route === 'vault/confirm/finish')!.body).toMatchObject({ action: 'source-batch', secretId: want, method: 'connect-password' })
     expect(posts.filter((p) => p.route === 'sources/batch-approve')[1].body).toEqual({ items: ITEMS, triggers: ['t-9'], confirmToken: `tok-${want}` })
-    expect(await screen.findByText('Approved 3 on akzm.k2.dev.')).toBeTruthy()
+    expect(await screen.findByText('Approved 3 on akri.k2.dev.')).toBeTruthy()
   })
 })

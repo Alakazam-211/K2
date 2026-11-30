@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Rosson 2026-10-16: the remote switch covers agents on other servers only.
+// The remote switch covers agents on other servers only.
 // The per-agent and master switches carry the new copy, and the old
 // "remote users" copy is gone. Fail loud — no skip.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

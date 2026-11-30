@@ -202,7 +202,7 @@ describe('useOverlayThread paging', () => {
         seq: 3,
         id: 'thread-3',
         conversation_id: 'conv-1',
-        doc: { id: 'thread-3', kind: 'text', from: 'rosson', body: 'from compose', via: 'compose' },
+        doc: { id: 'thread-3', kind: 'text', from: 'rosita', body: 'from compose', via: 'compose' },
       })
     })
     expect(result.current.items).toHaveLength(3)

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings → LLMs "Tokens" is per server (Rosson 2026-10-08): with the
+// Settings → LLMs "Tokens" is per server: with the
 // window on another server it must show THAT server's subscriptions and
 // API tokens, never this computer's. 0.45.0 kept every server's list under
 // the one `primary` key and never dropped it on a server switch, and a
@@ -57,7 +57,7 @@ const REMOTE: ConnectHost = {
   id: 'h-z3',
   label: 'Z3 build',
   hostname: 'zoe.k2.dev',
-  username: 'rosson',
+  username: 'rosita',
   port: 443,
   secure: true,
   token: 'session-token',

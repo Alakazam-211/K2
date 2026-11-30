@@ -1,10 +1,10 @@
 // Home groups: what the sideways swipe looks like in the nav and the rail
-// (Rosson: slide only, no reduced-motion variant, and no words telling
+// (slide only, no reduced-motion variant, and no words telling
 // the person what to do).
 //   - `GroupSwipeStrip` wraps the agent list. The groups either side of
 //     the current one sit beside it, just out of view, as one strip: each
 //     a cheap copy of that group's rows (avatar, name, pin; no status,
-//     presence, badges or effects). Rosson: no tile naming the
+//     presence, badges or effects). No tile naming the
 //     group; the bar's colours already say where it goes.
 //   - The strip follows the fingers 1:1, then glides on: to the next group
 //     (the switch happens as it lands) or back home. Past the first or last

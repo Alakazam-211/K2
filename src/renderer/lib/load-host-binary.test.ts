@@ -70,7 +70,7 @@ describe('loadHostBinary', () => {
       id: 'dharma-1',
       label: 'DHARMA',
       hostname: 'anna.k2.dev',
-      username: 'rosson',
+      username: 'rosita',
       port: 443,
       secure: true,
       token: 'tok',

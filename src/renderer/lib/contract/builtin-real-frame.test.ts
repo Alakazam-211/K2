@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Widgets on K2's REAL frame runtime (sdk/generated/k2-frame.js) in the REAL
-// order (the 0.45.1 smoke bug, mac-b): K2 inlines the runtime first, the
+// order (the 0.45.1 smoke bug, mac-q): K2 inlines the runtime first, the
 // widget's own script runs next, and only then, on the frame's `load`
 // (ZenCustomFrame onLoad), does the host post the hello with the port. A
 // widget that called `k2.can()` at startup saw false and drew "the diary is
@@ -192,19 +192,19 @@ describe.each([
     const f = await realFrame({ html: read(`builtin_widgets/${dir}/index.html`), run: runDiary, caps: DIARY_CAPS })
     await until('the Diary subscribes to agents', () => f.subscribed('agents.subscribe').length === 1)
     expect(f.$('caption').textContent).not.toBe('the diary is sealed')
-    f.push('agents.subscribe', [row('cortana', 0), row('nora', 1)])
-    await until('a page for Cortana', () => f.$('who').textContent === 'Cortana')
+    f.push('agents.subscribe', [row('corvina', 0), row('nora', 1)])
+    await until('a page for Corvina', () => f.$('who').textContent === 'Corvina')
     expect(f.$('caption').textContent).toBe('you are writing to')
     expect(f.$('folio').textContent).toBe('page i of ii')
     await until('the Thread subscription', () => f.subscribed('thread.subscribe').length === 1)
-    expect(f.subscribed('thread.subscribe')[0].args).toEqual(['cortana::local'])
-    f.push('thread.subscribe', { address: 'cortana::local', phase: 'ready', note: null, hasMore: false, turn: null, items: [] }, 'cortana::local')
+    expect(f.subscribed('thread.subscribe')[0].args).toEqual(['corvina::local'])
+    f.push('thread.subscribe', { address: 'corvina::local', phase: 'ready', note: null, hasMore: false, turn: null, items: [] }, 'corvina::local')
     await until('the pen shows', () => !(f.$('pen') as HTMLFormElement).hidden)
     const ink = f.$('ink') as HTMLTextAreaElement
     ink.value = 'Are you there?'
     f.$('pen').dispatchEvent(new Event('submit', { cancelable: true }))
     await until('the post reaches K2', () => f.heard.some((m) => m.verb === 'thread.post'))
-    expect(f.heard.filter((m) => m.verb === 'thread.post').map((m) => m.args)).toEqual([['cortana::local', 'Are you there?']])
+    expect(f.heard.filter((m) => m.verb === 'thread.post').map((m) => m.args)).toEqual([['corvina::local', 'Are you there?']])
     expect(f.ready()).toBe(1)
     expect(document.body.textContent).not.toMatch(/Allow|permission/i)
   })
@@ -228,7 +228,7 @@ describe('examples on the real runtime, hello after the script', () => {
       caps: ['agents:read', 'thread:read', 'thread:post'],
     })
     await until('the arcade subscribes to agents', () => f.subscribed('agents.subscribe').length === 1)
-    f.push('agents.subscribe', [row('cortana', 0)])
+    f.push('agents.subscribe', [row('corvina', 0)])
     await until('a hero', () => document.querySelectorAll('.hero').length === 1)
     expect((f.$('empty') as HTMLElement).hidden).toBe(true)
     ;(document.querySelector('.hero') as HTMLButtonElement).click()
@@ -236,7 +236,7 @@ describe('examples on the real runtime, hello after the script', () => {
     ;(f.$('talk-text') as HTMLInputElement).value = 'hi'
     f.$('talk').dispatchEvent(new Event('submit', { cancelable: true }))
     await until('the post reaches K2', () => f.heard.some((m) => m.verb === 'thread.post'))
-    expect(f.heard.filter((m) => m.verb === 'thread.post').map((m) => m.args)).toEqual([['cortana::local', 'hi']])
+    expect(f.heard.filter((m) => m.verb === 'thread.post').map((m) => m.args)).toEqual([['corvina::local', 'hi']])
     expect(f.ready()).toBe(1)
     expect(document.body.textContent).not.toMatch(/Allow|permission/i)
   })

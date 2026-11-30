@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson's bug: on a REMOTE server, Settings → Agent → Identity → Upload
+// The bug: on a REMOTE server, Settings → Agent → Identity → Upload
 // opened the host image picker "on a different page" — the picker
 // (z-60) rendered BEHIND the opaque Settings overlay (z-200), so it only
 // showed after leaving Settings and the agent image could never be set.

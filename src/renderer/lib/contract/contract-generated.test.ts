@@ -100,7 +100,7 @@ describe('TUWA4 twin: generated files match the catalog', () => {
 })
 
 describe('TUWA5: the generated tables', () => {
-  // 37 until catalog v16; Thread parity (0.46.3, Rosson 2026-10-20) adds
+  // 37 until catalog v16; Thread parity (0.46.3) adds
   // thread.attachment, thread.open, thread.links and thread.pickFiles.
   // app-room-stream (0.46.3) adds thread.inbox. Catalog v20 (0.46.3 r10)
   // adds agents.show and conversation.setContext. Catalog v50 adds
@@ -220,7 +220,7 @@ describe('TUWA5: the generated tables', () => {
       'presence.subscribe': { cap: 'presence:read', reach: 'local', kind: 'subscribe' },
       'thread.read': { cap: 'thread:read', reach: 'portable', kind: 'call' },
       'thread.subscribe': { cap: 'thread:read', reach: 'portable', kind: 'subscribe' },
-      // Thread parity (catalog v16, 0.46.3, Rosson 2026-10-20): read state,
+      // Thread parity (catalog v16, 0.46.3): read state,
       // attachments, links and K2's file picker reach widgets.
       'thread.markRead': { cap: 'thread:read', reach: 'local', kind: 'call' },
       'thread.attachment': { cap: 'thread:read', reach: 'local', kind: 'call' },

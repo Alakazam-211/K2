@@ -35,7 +35,7 @@
 //     cache nothing (P27).
 //   - The web client has no local daemon: everything here is off (P20).
 //
-// Agent colors ride the same listings (Rosson 10-30: a row on another
+// Agent colors ride the same listings (a row on another
 // server keeps its agent's own color; the machine chip already says where
 // it lives):
 //   - Every listing this module reads (a stale picture's, the Add Agent

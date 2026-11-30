@@ -32,7 +32,7 @@ const RESET_VIEW = {
   why: { by: 'agent-acme', text: 'Adam is locked out' },
   notes: [],
   askedFor: null,
-  approvers: { floor: 'owner', label: 'owner', names: ['rosson'] },
+  approvers: { floor: 'owner', label: 'owner', names: ['rosita'] },
   settingsPage: 'people',
 }
 

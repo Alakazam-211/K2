@@ -25,9 +25,9 @@ import { AgentSkillsSection } from './AgentSkillsSection'
 import { RemoteRoomsPreviewRow } from './RemoteRoomsPreviewRow'
 
 // ── Workspace settings (Settings → Workspaces / Agents → Workspace settings)
-// Moved out of Settings → General → Workspaces in 0.46.5 (Rosson
-// 2026-10-27: "a page that you can visit on the Workspace / agents page by
-// putting it above the focus groups toggle"). The rows, their stores and
+// Moved out of Settings → General → Workspaces in 0.46.5 (a
+// page reached from the Workspace / agents page, above the focus groups
+// toggle). The rows, their stores and
 // their daemon reads/writes are the same ones General used; only the page
 // that holds them moved. The search ids stay `general.*` so saved links and
 // tests that name a row keep working; their section is now `projects` and
@@ -56,7 +56,7 @@ export const WORKSPACE_SETTINGS_MANIFEST: SettingEntry[] = [
   { id: 'general.new-agent-view', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'New agents open in', description: 'The view a new agent opens in: Terminal, Thread, Chatter, or Split view with the two sides you choose. Agents you already set a view for keep it.', keywords: ['new', 'agent', 'default', 'view', 'open', 'terminal', 'thread', 'chatter', 'split', 'split view', 'left', 'right', 'side', 'layout', 'workspace'] },
   { id: 'general.thread-text-width', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Thread text width', description: 'How wide the text gets in Thread view, centered in the pane, or Full width. On this computer only.', keywords: ['thread', 'text', 'width', 'column', 'readable', 'narrow', 'wide', 'full width', 'center', 'centre', 'limit', 'chat'] },
   { id: 'general.link-previews-send', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Show link previews for links I send', description: LINK_PREVIEWS_SEND_HINT, keywords: ['link', 'links', 'preview', 'previews', 'card', 'url', 'thread', 'send', 'og', 'title', 'picture'] },
-  // Graduated out of Experimental in 0.46.3 (Rosson 2026-10-21). Desktop
+  // Graduated out of Experimental in 0.46.3. Desktop
   // only: the hosted web client is single-server (MS56).
   ...(webFeatures.multiHost
     ? [{ id: 'general.remote-rooms-preview', section: 'projects' as const, group: WORKSPACE_SETTINGS_GROUP, label: "Open other servers' agents in Home", description: 'On: clicking an agent on Home that lives on another server opens it right here. Off: it switches this window to that server', keywords: ['home', 'remote', 'room', 'rooms', 'server', 'servers', 'other', 'multi', 'switch', 'open', 'agent', 'agents', 'here'] }]
@@ -158,8 +158,8 @@ function ActiveWindowHoursRow(): React.JSX.Element {
 
 // ── Focus Groups ───────────────────────────────────────────────────────
 // Named groups of workspaces, in the Workspaces / Agents list and the
-// sidebar. Lived in the list column until 0.46.11 (Rosson 2026-11-10: "move
-// the focus groups toggle into the workspace settings itself"); the list
+// sidebar. Lived in the list column until 0.46.11 (then
+// moved into the workspace settings itself); the list
 // keeps "+ Group" while it is on. Daemon setting (`focusGroupsEnabled`).
 function FocusGroupsRow(): React.JSX.Element {
   const enabled = useFocusGroupsStore((s) => s.focusGroupsEnabled)

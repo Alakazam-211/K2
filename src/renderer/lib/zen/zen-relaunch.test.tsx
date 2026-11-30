@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-11-05: "If K2 restarts while widgets are running in the Fleet
+// "If K2 restarts while widgets are running in the Fleet
 // Ops 2 Garden, relaunch the widgets after the restart is done." A daemon
 // restart (a new instance id, then ready) re-reads the page and remounts
 // every custom frame once; a same-instance reconnect does nothing; a restart

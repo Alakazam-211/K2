@@ -214,7 +214,7 @@ describe('collapseEmptyLeadingColumns', () => {
   })
 })
 
-// Pinned tabs (Rosson 2026-10-16): a tab's pin is part of its own edit, and
+// Pinned tabs: a tab's pin is part of its own edit, and
 // the merged columns always keep [system][pinned][regular].
 describe('pinned tabs in the merge', () => {
   const pinned = (id: string): SerializedTab => tab(id, `pg-${id}`, { isPinnedFile: true })

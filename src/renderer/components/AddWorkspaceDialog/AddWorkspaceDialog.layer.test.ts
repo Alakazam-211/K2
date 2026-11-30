@@ -1,4 +1,4 @@
-// Rosson's bug (2026-11-04): from Settings → Workspaces, Home (⌘O) or the
+// The bug: from Settings → Workspaces, Home (⌘O) or the
 // sidebar, picking a new folder made the folder but no workspace. The Add
 // Workspace and Initialize git dialogs that follow the folder picker rendered
 // at z-50, under Settings (200) and Home (150), so they opened hidden and the

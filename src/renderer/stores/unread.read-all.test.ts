@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Mark all as read (thread-read-all-v1, 0.46.5; Rosson 2026-10-26: "a
-// message that says unread but I can never read it"):
+// Mark all as read (thread-read-all-v1, 0.46.5: a
+// message that says unread but can never be read):
 //   - on the window's own server: the agent's unread drops at once (its
 //     waiting cards stay, other agents untouched), `thread/read-all
 //     {projectId}` goes to that server, and the store re-reads the

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Workspace drawer → Connected Agents (Rosson 2026-11-15): each connected
+// Workspace drawer → Connected Agents: each connected
 // agent paints as its avatar (the shared `ProjectAvatar`: octagon in
 // Terminal, round in Glass), never an 8px colour square, and the section
 // header uses the app's agent icon (`AgentsIcon`, Lucide `bot` squared).
@@ -49,7 +49,7 @@ function render(): void {
   localStorage.clear()
   const room = testRoom({
     tabs: createStore(() => ({})),
-    projects: [project('p1', 'cortana', '#3b82f6'), project('p2', 'halsey', '#22c55e')],
+    projects: [project('p1', 'corvina', '#3b82f6'), project('p2', 'halsey', '#22c55e')],
     activeProjectId: 'p1',
   })
   renderInRoom(room, <ConnectedAgentsSection projectId="p1" />)

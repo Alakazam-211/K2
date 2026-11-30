@@ -14,7 +14,7 @@ describe('thread address bus (prd-thread-survives-tab-rename S4)', () => {
     expect(displayThreadAddress('k2/3', 'k2/critic', past)).toBe('k2/critic')
     expect(displayThreadAddress('k2/reviewer', 'k2/critic', past)).toBe('k2/critic')
     expect(displayThreadAddress('k2', 'k2/critic', past)).toBe('k2')
-    expect(displayThreadAddress('rosson', 'k2/critic', past)).toBe('rosson')
+    expect(displayThreadAddress('rosita', 'k2/critic', past)).toBe('rosita')
     // An older daemon sends no past addresses: storage is shown as is.
     expect(displayThreadAddress('k2/3', 'k2/critic', [])).toBe('k2/3')
     expect(displayThreadAddress('k2/3', '', past)).toBe('k2/3')

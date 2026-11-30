@@ -389,7 +389,7 @@ export function formatResetsIn(resetsAt: string, nowMs: number): string {
 // only draws them. The pace mark is the one figure drawn here: where even
 // spending would be, from `windowStart` / `windowSecs` and the clock.
 
-/** Amber from here (Rosson 2026-10-16). */
+/** Amber from here. */
 export const LIMIT_WARN_PCT = 75
 /** Red from here. */
 export const LIMIT_OVER_PCT = 90

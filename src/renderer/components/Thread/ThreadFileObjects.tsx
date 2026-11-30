@@ -31,14 +31,14 @@
 // and never fetch. Without the feature or without a
 // `ThreadAttachmentSourceProvider` (a ticket, the project chat): chips only.
 //
-// Viewer (0.46.11, Rosson): a click on a picture opens the image viewer
+// Viewer (0.46.11): a click on a picture opens the image viewer
 // (`ThreadImageViewer`) over the window, at that picture, with the
 // message's other pictures a step away ("2 of 5"). Its "Open in tab" is the
 // provider's open (a file tab, focused; the one already open is focused),
 // shown only where the provider exists. Option/Alt-click still opens the
 // tab in the background, without the viewer.
 //
-// Every image type, video and sound (0.46.20, Rosson 2026-12-01: "open
+// Every image type, video and sound (0.46.20: "open
 // everything from a Thread in a pop-up first"; `lib/thread-media`): PNG,
 // JPEG, GIF, WebP, AVIF, BMP, ICO, SVG, HEIC/HEIF and TIFF draw as picture
 // cards (AVIF from the whole picture, up to 8 MB: the server has no AVIF
@@ -51,7 +51,7 @@
 // `canPlayType` refuses) opens as a tab, as before, and a video or sound
 // this webview can't play draws as the chip.
 //
-// Download (0.46.3, Rosson 2026-10-22): every file tile (chip, list row,
+// Download (0.46.3): every file tile (chip, list row,
 // image card) gets a Download button on its right when the daemon said
 // `canDownload` for this viewer (people: always; an App guest only with
 // `files:download`) and the message's attachments can be read (a

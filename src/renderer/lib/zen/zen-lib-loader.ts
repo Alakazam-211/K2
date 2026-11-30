@@ -1,5 +1,5 @@
 // The widget standard library loader (prd-zen-user-widgets-v2 §13.9,
-// UWB12–UWB15; Rosson R2, R8 2026-10-08).
+// UWB12–UWB15).
 //
 // Day-0 interface (Zen v2, 2026-10-08). Owner: B3. B4's frame host calls
 // `zenLib.texts(refs)` and inlines each text as a nonced classic <script>

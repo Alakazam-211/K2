@@ -17,7 +17,7 @@
 //     and "+ New Garden" asks how it starts (Start with the default = the
 //     texting page, selected; Start empty and ask my agent = blank), creates
 //     on the local daemon, switches to the new Garden and shows the clash
-//     copy (G25, TG4.2; Rosson 2026-10-04); a Garden deleted elsewhere moves
+//     copy (G25, TG4.2); a Garden deleted elsewhere moves
 //     the window to the first one (TG4.5);
 //   - a missing / invisible / unwired / undeclared Garden switcher, or one
 //     whose options miss a Garden, is safe mode after two failed checks, not
@@ -124,7 +124,7 @@ import { useZenBind } from './ZenTemplateControls'
 
 const DEFAULT: Garden = { id: 'g-default', name: 'Garden 1', template: 'k2.texting@1' }
 const MORNINGS: Garden = { id: 'g-mornings', name: 'Mornings', template: 'k2.blank@1' }
-/** The second Garden setup makes (Rosson 2026-10-04): empty, to build. */
+/** The second Garden setup makes: empty, to build. */
 const GARDEN_2: Garden = { id: 'g-garden2', name: 'Garden 2', template: 'k2.blank@1' }
 
 /** `GET /cli/zen/gardens` as the daemon answers it (G13). */
@@ -329,7 +329,7 @@ describe('Zen is a mode of the window (G1–G5)', () => {
       ['GET', 'local', 'zen/get'],
     ])
     expect(zenCalls[1].data).toEqual({ garden: 'g-default' })
-    // Rosson 2026-10-04: the top band's usage tool reads the window's
+    // The top band's usage tool reads the window's
     // server's usage, like the top bar (here this computer), and nothing else.
     expect(h.calls.filter((c) => !c.route.startsWith('zen/')).map((c) => [c.method, c.hostKey, c.route])).toEqual([
       ['GET', 'local', 'usage/subscriptions'],
@@ -456,7 +456,7 @@ describe('Gardens (G22–G25)', () => {
     expect(document.querySelector('[data-zen-garden-menu]')).toBeNull()
   })
 
-  it('+ New Garden opens the modal: the Garden 1 card makes Garden 1’s page, Start empty makes an empty Garden (TG4.2, Rosson 2026-10-08)', async () => {
+  it('+ New Garden opens the modal: the Garden 1 card makes Garden 1’s page, Start empty makes an empty Garden (TG4.2)', async () => {
     mount()
     await enterViaTopBar()
     await pageReady()
@@ -910,7 +910,7 @@ describe('the escape hatch', () => {
   })
 })
 
-// Rosson 2026-10-04: the ensō is the top bar's way in; inside Zen the top
+// The ensō is the top bar's way in; inside Zen the top
 // band keeps the "Zen" label with its switch (no icon).
 describe('the Zen toggles after the icon pick', () => {
   it('top bar: one ensō toggle; Zen: the "Zen" label and switch, bound, no icon, no safe mode', async () => {

@@ -702,7 +702,7 @@ describe('live access: how a call ends', () => {
     const s = await inCall()
     s.fire('state', payload)
     expect(s.ctl.store.getState().call).toBeNull()
-    // Not answering in time is a plain end (Rosson 2026-11-10), every other one an error.
+    // Not answering in time is a plain end, every other one an error.
     expect(s.ctl.store.getState().notice).toMatchObject({ text: lines[reason as string], kind: reason === 'recording_consent_timeout' ? 'info' : 'error' })
   })
 

@@ -6,7 +6,7 @@
 // prd-home-v1 H2: "reuses the Agents page shell"); 'projects', 'feedback'
 // and 'wiki' render as full-page overlays gated on this store. Settings is a
 // store overlay (settingsOpen), not an AppPage — the cog is a tab that opens
-// it. Wiki is a page tab too (0.46.0, Rosson 2026-10-16): the tab opens the
+// it. Wiki is a page tab too (0.46.0): the tab opens the
 // wiki of the workspace on screen (`lib/wiki-open.ts`); the drawer's View
 // Wiki and the nav menus open one workspace's wiki directly. Close (Esc or
 // the X) returns to the page the wiki was opened from. All of this is
@@ -26,7 +26,7 @@ import { markSwitchStageOnPaint, markSwitchStart } from '@/lib/switch-timing'
 // overlay like Tickets; Members see only their own mailboxes.
 export type AppPage = 'home' | 'agents' | 'projects' | 'feedback' | 'wiki' | 'orgChart' | 'mail'
 
-// ── Start page (Rosson 2026-10-30) ──────────────────────────────────────
+// ── Start page ──────────────────────────────────────
 // The page this window opens on: Agents (the default, as before) or Home.
 // A per-client view preference (`k2.startPage` in localStorage, like
 // `k2.workspaceSwitchFocus`), not a daemon setting. It applies at launch

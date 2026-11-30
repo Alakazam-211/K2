@@ -5,7 +5,7 @@
 // change) on that server's agents, as it lands, instead of one overlay
 // socket per conversation. The daemon decides what this login may read
 // (a login reads every Thread, as `GET /cli/thread` does); Projects are not
-// on it (Rosson 2026-10-20: no Projects on the bridge for now).
+// on it (no Projects on the bridge for now).
 //
 // Widgets never see a room id, a conversation id or a token: each frame is
 // turned into `{address, item}` here (the row address the Agents widget

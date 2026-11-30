@@ -462,7 +462,7 @@ export function __resetNamedChatTitleCachesForTests(): void {
 
 /** label_initial / label_changed / OSC: never unlocked-write a locked tab.
  *  Also never stamp a harness basename onto a named-chat tab (Grok OSC
- *  "grok" was still winning the first paint on Cortana). */
+ *  "grok" was still winning the first paint on Corvina). */
 export function applyUnlockedTabLabel(
   tab: (Pick<Tab, 'id' | 'locked'> & Partial<Pick<Tab, 'paneGroups'>>) | undefined,
   label: string,

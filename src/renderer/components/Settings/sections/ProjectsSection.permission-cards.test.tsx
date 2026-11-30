@@ -23,7 +23,7 @@ describe('Agent tab wiring', () => {
     expect(row).toBeGreaterThan(group)
     const groupEnd = src.indexOf('</SettingsGroup>', group)
     expect(row).toBeLessThan(groupEnd)
-    // Rosson 2026-11-10: first in the list, before every other agent row.
+    // First in the list, before every other agent row.
     const rows = [...src.slice(group, groupEnd).matchAll(/<(Agent\w+) project=\{project\} \/>/g)].map((m) => m[1])
     expect(rows).toEqual([
       'AgentPermissionCardsRow',

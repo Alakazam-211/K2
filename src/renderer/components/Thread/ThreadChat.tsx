@@ -1,4 +1,4 @@
-// The Thread's look for chats that are not Threads (Rosson 2026-10-18): a
+// The Thread's look for chats that are not Threads: a
 // ticket's discussion (the Tickets page's rail) and the project chat (the
 // Projects page). Their data, routes and keys stay their own; what they
 // draw is the Thread's: the same bubbles (markdown inside; by run, as the

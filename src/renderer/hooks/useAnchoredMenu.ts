@@ -1,5 +1,5 @@
-// A dropdown menu that no ancestor can clip (Rosson 2026-10-04: "the
-// options are cut-off because the agent section borders cuts it off").
+// A dropdown menu that no ancestor can clip (the agent
+// section's borders used to cut the options off).
 //
 // The menu is portalled out of its trigger's tree and placed with
 // `position: fixed` against the trigger's rect, so `overflow: hidden` /

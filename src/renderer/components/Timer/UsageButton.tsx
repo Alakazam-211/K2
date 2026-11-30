@@ -59,7 +59,7 @@ export function chipTitle(rows: HarnessUsage[], nowMs: number, whose: string | n
  * numbers (its CLI logins run the room's agents), read through the room's
  * scope. An offline room or one that needs a sign-in says so; it never
  * shows the window server's numbers instead. The server's name is not
- * drawn here (Rosson 2026-10-16): the centre breadcrumb names it, and the
+ * drawn here: the centre breadcrumb names it, and the
  * tooltip and menu say whose numbers these are.
  */
 export default function UsageButton(): React.JSX.Element {
@@ -198,7 +198,7 @@ export default function UsageButton(): React.JSX.Element {
         }}
         title={tip(chipTitle(rows, now, serverName, readFailed))}
       >
-        {/* Rosson 2026-10-16: no server name here any more; the top bar's
+        {/* No server name here any more; the top bar's
             centre breadcrumb names a remote room's server. The tooltip and
             the menu still say whose usage this is. */}
         {/* A top bar too narrow for its items (top-bar-fit.ts) hides the

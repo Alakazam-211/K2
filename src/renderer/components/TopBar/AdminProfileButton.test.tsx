@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-10-16: an "Admin profile" icon in the top bar, right of the
+// An "Admin profile" icon in the top bar, right of the
 // Zen toggle; a click opens a read-only modal with who this window is
 // signed in as. Two sign-in cases: the owner key on this computer, and a
 // Connect login from another device. Every value comes from existing
@@ -45,7 +45,7 @@ vi.mock('@/components/Settings/shared/phone-pairing-api', async (orig) => {
       h.pairCalls.push(opts)
       return {
         ok: true,
-        value: real.parsePairCode({ code: 'K2P-AAAAA-BBBBB-CCCCC-DDDDD', user: 'rosson-phone', expiresAt: new Date(Date.now() + 600_000).toISOString(), expiresInSecs: 600, host: null, pairUrl: null }),
+        value: real.parsePairCode({ code: 'K2P-AAAAA-BBBBB-CCCCC-DDDDD', user: 'rosita-phone', expiresAt: new Date(Date.now() + 600_000).toISOString(), expiresInSecs: 600, host: null, pairUrl: null }),
       }
     }),
   }
@@ -135,7 +135,7 @@ import { resetPersonPicturesForTests } from '@/lib/person-pictures'
 
 const USERS = {
   users: [
-    { username: 'rosson-phone', createdAt: '2026-08-01T12:00:00Z', role: 'admin', disabled: false, wasViewer: false },
+    { username: 'rosita-phone', createdAt: '2026-08-01T12:00:00Z', role: 'admin', disabled: false, wasViewer: false },
     { username: 'sam', createdAt: '2026-09-02T12:00:00Z', role: 'member', disabled: false, wasViewer: false },
   ],
 }
@@ -144,22 +144,22 @@ const USERS = {
 const AUDIT = {
   tail: 200,
   events: [
-    { ts: '2026-10-10T09:00:00Z', event: 'login', user: 'rosson-phone', outcome: 'ok', ingress: 'tunnel', ip: '10.0.0.5' },
+    { ts: '2026-10-10T09:00:00Z', event: 'login', user: 'rosita-phone', outcome: 'ok', ingress: 'tunnel', ip: '10.0.0.5' },
     { ts: '2026-10-11T09:00:00Z', event: 'login', user: 'sam', outcome: 'ok', ingress: 'tunnel', ip: '10.0.0.9' },
-    { ts: '2026-10-12T09:00:00Z', event: 'change-password', user: 'rosson-phone', outcome: 'ok', ingress: 'tunnel', ip: '-' },
-    { ts: '2026-10-13T09:00:00Z', event: 'login', user: 'rosson-phone', outcome: 'bad_password', ingress: 'lan', ip: '192.168.1.7' },
+    { ts: '2026-10-12T09:00:00Z', event: 'change-password', user: 'rosita-phone', outcome: 'ok', ingress: 'tunnel', ip: '-' },
+    { ts: '2026-10-13T09:00:00Z', event: 'login', user: 'rosita-phone', outcome: 'bad_password', ingress: 'lan', ip: '192.168.1.7' },
   ],
 }
 
 function ownerRoutes(): Record<string, unknown> {
   return {
     'auth/whoami': { owner: true, username: null, role: 'owner', mustChangePassword: false },
-    'owner/accounts': { accounts: ['rosson-phone'], aliases: ['rosson-phone'] },
+    'owner/accounts': { accounts: ['rosita-phone'], aliases: ['rosita-phone'] },
     users: USERS,
     'users/audit': AUDIT,
-    'tunnel/status': { running: true, public_url: 'https://rosson.k2.dev', frpc_installed: true },
+    'tunnel/status': { running: true, public_url: 'https://rosita.k2.dev', frpc_installed: true },
     'people/color': colorView('owner', null, '#8c62c4'),
-    'people/name': nameView('owner', 'Rosson', 'Long'),
+    'people/name': nameView('owner', 'Rosita', 'Long'),
     'people/picture': pictureRoute,
   }
 }
@@ -220,13 +220,13 @@ beforeEach(() => {
   h.settingsUpdates = []
   h.phoneCalls = []
   h.pairCalls = []
-  h.phones = { ok: true, devices: [], pairAs: { user: 'rosson-phone', source: 'owner-linked', needsPassword: false, choices: ['rosson-phone', 'sam'] } }
+  h.phones = { ok: true, devices: [], pairAs: { user: 'rosita-phone', source: 'owner-linked', needsPassword: false, choices: ['rosita-phone', 'sam'] } }
   h.routes = ownerRoutes()
   h.scope = { label: 'This computer', isRemote: false, host: null }
   h.pictures = {}
   h.pictureHandlers.clear()
   resetPersonPicturesForTests()
-  useSettingsStore.setState({ settingsOpen: false, ownerDisplayName: 'Rosson Long' })
+  useSettingsStore.setState({ settingsOpen: false, ownerDisplayName: 'Rosita Long' })
 })
 
 afterEach(() => {
@@ -237,20 +237,20 @@ afterEach(() => {
 /** The saved server a Connect login signed in to from this device. */
 function remoteHost(remember = true): Record<string, unknown> {
   return {
-    id: 'host-rosson',
-    label: 'Rosson’s Mac',
-    hostname: 'rosson.k2.dev',
+    id: 'host-rosita',
+    label: 'Rosita’s Mac',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
     token: 'sess-old',
     remember,
-    username: 'rosson-phone',
+    username: 'rosita-phone',
   }
 }
 
 function connectAdmin(remember = true): void {
-  h.scope = { label: 'Rosson’s Mac', isRemote: true, host: remoteHost(remember) }
-  h.routes['auth/whoami'] = { owner: false, username: 'rosson-phone', role: 'admin', mustChangePassword: false }
+  h.scope = { label: 'Rosita’s Mac', isRemote: true, host: remoteHost(remember) }
+  h.routes['auth/whoami'] = { owner: false, username: 'rosita-phone', role: 'admin', mustChangePassword: false }
   h.routes['people/color'] = colorView('owner', null, '#8c62c4')
   delete h.routes['users/audit']
 }
@@ -259,13 +259,13 @@ describe('the Admin profile modal: Your phones (phone-web-off)', () => {
   it('the owner on this computer sees their own phones and pairs without a password or a login picker', async () => {
     h.phones = {
       ok: true,
-      devices: [{ id: 's1', username: 'rosson-phone', deviceId: 'ios', name: 'Rosson iPhone', createdAt: '2026-10-24T10:00:00Z', expiresAt: '2026-11-23T10:00:00Z', current: false }],
-      pairAs: { user: 'rosson-phone', source: 'owner-linked', needsPassword: false, choices: ['rosson-phone', 'sam'] },
+      devices: [{ id: 's1', username: 'rosita-phone', deviceId: 'ios', name: 'Rosita iPhone', createdAt: '2026-10-24T10:00:00Z', expiresAt: '2026-11-23T10:00:00Z', current: false }],
+      pairAs: { user: 'rosita-phone', source: 'owner-linked', needsPassword: false, choices: ['rosita-phone', 'sam'] },
     }
     render(<AdminProfileButton />)
     await openLoaded()
     const section = await waitFor(() => screen.getByTestId('admin-profile-phones'))
-    await waitFor(() => expect(section.textContent).toContain('Rosson iPhone'))
+    await waitFor(() => expect(section.textContent).toContain('Rosita iPhone'))
     expect(h.phoneCalls[0]?.mine, 'own phones only').toBe(true)
     expect(within(section).queryByLabelText('Pairs as')).toBeNull()
     expect(within(section).queryByLabelText('Your password')).toBeNull()
@@ -276,7 +276,7 @@ describe('the Admin profile modal: Your phones (phone-web-off)', () => {
 
   it('a Connect login types its password before a code is made', async () => {
     connectAdmin()
-    h.phones = { ok: true, devices: [], pairAs: { user: 'rosson-phone', source: 'self', needsPassword: true } }
+    h.phones = { ok: true, devices: [], pairAs: { user: 'rosita-phone', source: 'self', needsPassword: true } }
     render(<AdminProfileButton />)
     await openLoaded()
     const section = await waitFor(() => screen.getByTestId('admin-profile-phones'))
@@ -397,7 +397,7 @@ describe('the Admin profile modal: open and close', () => {
   })
 
   it('has no "go to Settings" hint anywhere, for the owner (with and without an account) or a Connect login', async () => {
-    // Rosson 2026-10-17: edit here, don't say where things live.
+    // Edit here, don't say where things live.
     const noHints = (): void => {
       const t = dialog().textContent ?? ''
       expect(t).not.toMatch(/Settings/)
@@ -431,12 +431,12 @@ describe('the Admin profile modal: who you are', () => {
     render(<AdminProfileButton />)
     await openLoaded()
     // Header: the owner's name, the picked login, its role, how/where.
-    await waitFor(() => expect(text('admin-profile-name')).toBe('Rosson Long'))
-    expect(text('admin-profile-username')).toBe('rosson-phone')
+    await waitFor(() => expect(text('admin-profile-name')).toBe('Rosita Long'))
+    expect(text('admin-profile-username')).toBe('rosita-phone')
     expect(text('admin-profile-role')).toBe('Admin')
     expect(text('admin-profile-how')).toContain('As the owner, on this computer')
     expect(text('admin-profile-server')).toContain('This computer')
-    expect(text('admin-profile-server')).toContain('https://rosson.k2.dev')
+    expect(text('admin-profile-server')).toContain('https://rosita.k2.dev')
     expect(text('admin-profile-created')).toContain('2026')
     expect(screen.getByTestId('admin-profile-header').querySelector('[data-presence-chip]')).toBeTruthy()
     // The modal keeps the chip's role mark (the profile pages drop it).
@@ -449,9 +449,9 @@ describe('the Admin profile modal: who you are', () => {
     expect(labels).toEqual(['Picture', 'Colour', 'First name', 'Last name', 'Your account'])
     // One avatar in the whole modal: the header chip (the picker has none).
     expect(dialog().querySelectorAll('[data-presence-chip]').length).toBe(1)
-    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosson')
+    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosita')
     expect((screen.getByLabelText('Last name') as HTMLInputElement).value).toBe('Long')
-    expect((screen.getByLabelText('Your account') as HTMLButtonElement).textContent).toContain('rosson-phone')
+    expect((screen.getByLabelText('Your account') as HTMLButtonElement).textContent).toContain('rosita-phone')
     expect(dialog().textContent).not.toContain('sam')
 
     // Change password sits above Security; Security starts collapsed.
@@ -465,7 +465,7 @@ describe('the Admin profile modal: who you are', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(text('admin-profile-sign-ins')).toContain('Recent sign-ins')
 
-    // Only rosson-phone's sign-in events, newest first; not sam's, not the
+    // Only rosita-phone's sign-in events, newest first; not sam's, not the
     // password change.
     const rows = Array.from(document.querySelectorAll('[data-testid="admin-profile-sign-in"]')).map((r) => r.textContent ?? '')
     expect(rows.length).toBe(2)
@@ -473,7 +473,7 @@ describe('the Admin profile modal: who you are', () => {
     expect(rows[0]).toContain('192.168.1.7')
     expect(rows[0]).toContain('Local network')
     expect(rows[1]).toContain('Signed in')
-    expect(rows[1]).toContain('rosson-phone')
+    expect(rows[1]).toContain('rosita-phone')
     expect(rows[1]).toContain('K2 Connect')
     // A grid: one header row with these columns; each row has one cell per column.
     const grid = screen.getByTestId('admin-profile-sign-in-grid')
@@ -514,13 +514,13 @@ describe('the Admin profile modal: who you are', () => {
     connectAdmin()
     render(<AdminProfileButton />)
     await openLoaded()
-    await waitFor(() => expect(text('admin-profile-name')).toBe('Rosson Long'))
-    expect(text('admin-profile-username')).toBe('rosson-phone')
+    await waitFor(() => expect(text('admin-profile-name')).toBe('Rosita Long'))
+    expect(text('admin-profile-username')).toBe('rosita-phone')
     expect(text('admin-profile-role')).toBe('Admin')
     expect(text('admin-profile-owners-account')).toBe('Owner\'s account')
     expect(text('admin-profile-how')).toContain('With a Connect login, from this device')
-    expect(text('admin-profile-server')).toContain('Rosson’s Mac')
-    expect(text('admin-profile-server')).toContain('rosson.k2.dev')
+    expect(text('admin-profile-server')).toContain('Rosita’s Mac')
+    expect(text('admin-profile-server')).toContain('rosita.k2.dev')
     expect(text('admin-profile-created')).toContain('2026')
     expect(document.querySelector('[data-testid="admin-profile-display-name"]')).toBeNull()
     expect(document.querySelector('[data-testid="admin-profile-your-account"]')).toBeNull()
@@ -530,7 +530,7 @@ describe('the Admin profile modal: who you are', () => {
   })
 
   it('a Connect member sees only their own editable fields: names, Colour, Password; only whoami, tunnel, colour, names and pictures are read', async () => {
-    h.scope = { label: 'Rosson’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
+    h.scope = { label: 'Rosita’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
     h.routes = {
       'auth/whoami': { owner: false, username: 'sam', role: 'member', mustChangePassword: false },
       'tunnel/status': { running: false, frpc_installed: true },
@@ -590,7 +590,7 @@ describe('the Admin profile modal: editing inline (the owner)', () => {
     }
     render(<AdminProfileButton />)
     await openLoaded()
-    await waitFor(() => expect(text('admin-profile-name')).toBe('Rosson Long'))
+    await waitFor(() => expect(text('admin-profile-name')).toBe('Rosita Long'))
     // Esc with the menu open closes the menu only; the profile stays.
     act(() => void fireEvent.click(screen.getByLabelText('Your account')))
     await screen.findByTestId('setting-dropdown-menu')
@@ -620,15 +620,15 @@ describe('the Admin profile modal: editing inline (the owner)', () => {
     await openLoaded()
     await pickAccount('julie')
     expect((await screen.findByRole('alert')).textContent).toContain('owner token required')
-    expect((screen.getByLabelText('Your account') as HTMLButtonElement).textContent).toContain('rosson-phone')
-    expect(text('admin-profile-username')).toBe('rosson-phone')
+    expect((screen.getByLabelText('Your account') as HTMLButtonElement).textContent).toContain('rosita-phone')
+    expect(text('admin-profile-username')).toBe('rosita-phone')
   })
 
   it('changes first and last name: posts people/name for the owner (the linked account) and the header follows', async () => {
-    h.postRoutes['people/name'] = (body) => nameView('owner', (body.firstName as string) ?? 'Rosson', (body.lastName as string) ?? 'Long')
+    h.postRoutes['people/name'] = (body) => nameView('owner', (body.firstName as string) ?? 'Rosita', (body.lastName as string) ?? 'Long')
     render(<AdminProfileButton />)
     await openLoaded()
-    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosson'))
+    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosita'))
     const first = screen.getByLabelText('First name') as HTMLInputElement
     act(() => void fireEvent.change(first, { target: { value: '  Ross  ' } }))
     act(() => void fireEvent.blur(first))
@@ -650,17 +650,17 @@ describe('the Admin profile modal: editing inline (the owner)', () => {
     }
     render(<AdminProfileButton />)
     await openLoaded()
-    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosson'))
+    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosita'))
     const first = screen.getByLabelText('First name') as HTMLInputElement
     act(() => void fireEvent.change(first, { target: { value: 'Robert' } }))
     act(() => void fireEvent.blur(first))
     expect((await screen.findByRole('alert')).textContent).toContain('longer than 64')
-    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosson'))
-    expect(text('admin-profile-name')).toBe('Rosson Long')
+    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Rosita'))
+    expect(text('admin-profile-name')).toBe('Rosita Long')
   })
 
   it('a Connect member sets their own names (no person in the body)', async () => {
-    h.scope = { label: 'Rosson’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
+    h.scope = { label: 'Rosita’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
     h.routes = {
       'auth/whoami': { owner: false, username: 'sam', role: 'member', mustChangePassword: false },
       'tunnel/status': { running: false, frpc_installed: true },
@@ -690,10 +690,10 @@ describe('the Admin profile modal: change password (Connect logins only)', () =>
    *  change-password POST, on the server's own address. */
   function stubDaemon(changeStatus = 200): ReturnType<typeof vi.fn> {
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.startsWith('https://rosson.k2.dev/cli/users/policy')) {
+      if (url.startsWith('https://rosita.k2.dev/cli/users/policy')) {
         return new Response(JSON.stringify({ minLength: 8, requireSpecial: false, requireNumber: true, requireUppercase: false }), { status: 200 })
       }
-      if (url.startsWith('https://rosson.k2.dev/cli/auth/change-password')) {
+      if (url.startsWith('https://rosita.k2.dev/cli/auth/change-password')) {
         return new Response(changeStatus === 200 ? '{"success":true}' : '{"error":"unauthorized"}', { status: changeStatus })
       }
       throw new Error(`unexpected fetch: ${url}`)
@@ -720,14 +720,14 @@ describe('the Admin profile modal: change password (Connect logins only)', () =>
     await openLoaded()
     act(() => void fireEvent.click(screen.getByTestId('admin-profile-change-password')))
     const form = screen.getByTestId('admin-profile-owner-password')
-    expect(form.textContent).toContain('rosson-phone')
+    expect(form.textContent).toContain('rosita-phone')
     // Not the self-service step: no current password, no re-login.
     expect(document.querySelector('[data-testid="password-rotation-step"]')).toBeNull()
     fill('New password', 'new-pass-22')
     fill('Confirm new password', 'new-pass-22')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Set password' })))
-    await waitFor(() => expect(text('admin-profile-notice')).toBe(ownerPasswordChangedNotice('rosson-phone')))
-    expect(h.posts).toEqual([{ route: 'users/set-password', body: { username: 'rosson-phone', password: 'new-pass-22', mustChangePassword: false } }])
+    await waitFor(() => expect(text('admin-profile-notice')).toBe(ownerPasswordChangedNotice('rosita-phone')))
+    expect(h.posts).toEqual([{ route: 'users/set-password', body: { username: 'rosita-phone', password: 'new-pass-22', mustChangePassword: false } }])
     expect(h.login).not.toHaveBeenCalled()
     expect(h.remember).not.toHaveBeenCalled()
   })
@@ -747,7 +747,7 @@ describe('the Admin profile modal: change password (Connect logins only)', () =>
   })
 
   it('a Connect member gets it too (self-service, any role)', async () => {
-    h.scope = { label: 'Rosson’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
+    h.scope = { label: 'Rosita’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
     h.routes = {
       'auth/whoami': { owner: false, username: 'sam', role: 'member', mustChangePassword: false },
       'tunnel/status': { running: false, frpc_installed: true },
@@ -798,8 +798,8 @@ describe('the Admin profile modal: change password (Connect logins only)', () =>
 
     expect(h.login).toHaveBeenCalledTimes(1)
     const [loginHost, loginPw] = h.login.mock.calls[0] as [{ id: string; username: string }, string]
-    expect([loginHost.id, loginHost.username, loginPw]).toEqual(['host-rosson', 'rosson-phone', 'new-pass-22'])
-    expect(h.remember.mock.calls).toEqual([['host-rosson', 'new-pass-22']])
+    expect([loginHost.id, loginHost.username, loginPw]).toEqual(['host-rosita', 'rosita-phone', 'new-pass-22'])
+    expect(h.remember.mock.calls).toEqual([['host-rosita', 'new-pass-22']])
   })
 
   it('a login that does not remember its password leaves the keychain alone', async () => {
@@ -901,7 +901,7 @@ describe('the Admin profile modal: colour', () => {
   })
 
   it('a Connect member picks their own colour', async () => {
-    h.scope = { label: 'Rosson’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
+    h.scope = { label: 'Rosita’s Mac', isRemote: true, host: { ...remoteHost(), username: 'sam' } }
     h.routes = {
       'auth/whoami': { owner: false, username: 'sam', role: 'member', mustChangePassword: false },
       'tunnel/status': { running: false, frpc_installed: true },
@@ -930,7 +930,7 @@ describe('the Admin profile modal: colour', () => {
       expect((screen.getByTestId(id) as HTMLInputElement).disabled).toBe(true)
     }
     expect(h.posts).toEqual([])
-    expect(text('admin-profile-username')).toBe('rosson-phone')
+    expect(text('admin-profile-username')).toBe('rosita-phone')
   })
 })
 
@@ -987,7 +987,7 @@ describe('the Admin profile modal: your picture (0.46.8)', () => {
 
   it('a Connect login shows its own picture, read by its username', async () => {
     connectAdmin()
-    h.pictures['rosson-phone'] = { hash: 'h-p', url: jpeg('phone') }
+    h.pictures['rosita-phone'] = { hash: 'h-p', url: jpeg('phone') }
     h.pictures.owner = { hash: 'h-o', url: jpeg('owner') }
     render(<AdminProfileButton />)
     await openLoaded()

@@ -1,4 +1,4 @@
-// K2's one icon set (style "A3", Rosson 2026-10-16; mock-up
+// K2's one icon set (style "A3"; mock-up
 // `.k2/prds/mockup-icon-styles-v1.html`, table "A3: exact sources per
 // icon"). Every icon is 16px on a 24 viewBox with one 1.75 stroke in
 // `currentColor`.
@@ -50,7 +50,7 @@ export const K2_ICON_PX = 16
 export const K2_ICON_STROKE = 1.75
 
 /** A top-bar icon button at rest: the page tabs' slightly brighter
- *  secondary text, and their hover (Rosson 2026-10-16). */
+ *  secondary text, and their hover. */
 export const TOP_BAR_ICON_REST_CLASS =
   'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)]'
 /** A top-bar icon button that is on (timer running, Keep awake on, the
@@ -215,7 +215,7 @@ export interface ServerIconProps extends K2IconProps {
 const SERVER_DOT = 3.5
 /** The rack LED: a short bar starting at Lucide's dot (x 4.25), the old
  *  square's height and 2x its width (7, just under half the frame's 18.25
- *  inside width; Rosson 2026-10-16). */
+ *  inside width). */
 export const SERVER_LED = { x: 4.25, width: 2 * SERVER_DOT, height: SERVER_DOT, y: [4.25, 16.25] } as const
 
 /** Server: Lucide `server`, squared. Its two rack LEDs are short filled
@@ -408,7 +408,7 @@ export function PaletteIcon(props: K2IconProps = {}): React.JSX.Element {
 }
 
 /** Board (a `.k5board` tab, its + menu row, its file in the Files drawer;
- *  Rosson 2026-11-09: never Design's palette): Lucide `presentation`, a
+ *  Never Design's palette): Lucide `presentation`, a
  *  whiteboard on its stand, squared (no corner radius). Not a kanban: the
  *  Board is a whiteboard, and the Kanban is another Garden. */
 export function BoardIcon(props: K2IconProps = {}): React.JSX.Element {
@@ -591,7 +591,7 @@ export function MoonIcon(props: K2IconProps = {}): React.JSX.Element {
 
 /** Voice rooms (prd-k2-voice-rooms-v1 §4.1): Lucide `phone`, its exact path
  *  as K2 Companion has it (lucide-react 1.48.0), round as `phone-off` is
- *  (Rosson 2026-11-10: the rooms are calls, and headphones are Deafen's). `live` adds a small accent dot top right
+ *  (the rooms are calls, and headphones are Deafen's). `live` adds a small accent dot top right
  *  (someone's in a room, or in a call); `muted` turns that dot the error
  *  colour. Never a slash: a slashed phone is Leave call, right beside it. */
 export function VoiceRoomsIcon({

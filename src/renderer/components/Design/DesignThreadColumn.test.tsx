@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Design column's Thread (Rosson 2026-10-16), fail loud: it is its own
+// The Design column's Thread, fail loud: it is its own
 // Thread instance for the workspace's address (overlay list + the Thread
 // message box), it shows a post sent "via Design", and it never writes the
 // pinned Chat's remembered view.

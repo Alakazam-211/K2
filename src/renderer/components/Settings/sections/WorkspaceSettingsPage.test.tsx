@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Workspace settings moved from Settings → General → Workspaces to
-// Settings → Workspaces / Agents in 0.46.5 (Rosson 2026-10-27): "a page that
+// Settings → Workspaces / Agents in 0.46.5: "a page that
 // you can visit on the Workspace / agents page by putting it above the focus
 // groups toggle". The entry is at the very top of the list; its page holds
 // the same rows (same stores, same daemon writes) and the Canonical Agent

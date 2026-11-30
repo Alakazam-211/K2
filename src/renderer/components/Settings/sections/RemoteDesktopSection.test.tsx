@@ -259,7 +259,7 @@ describe('Remote Desktop availability', () => {
   })
 })
 
-// One action (Rosson 2026-11-15): the switch has K2 Screen ask macOS; the
+// One action: the switch has K2 Screen ask macOS; the
 // row shows the two permissions as steps, each with its System Settings
 // button, and updates itself.
 function permission(over: Partial<DesktopPermission> = {}): DesktopPermission {

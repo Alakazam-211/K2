@@ -3,7 +3,7 @@
 // A Home row on this computer names its agent `handle::<hostKey>`: `local`
 // for this computer's daemon, a saved server's hostname otherwise. That is
 // device-relative: the laptop's `atlas::local` is the phone's
-// `atlas::rosson.k2.dev`. Synced rows name the server by its `serverId`
+// `atlas::rosita.k2.dev`. Synced rows name the server by its `serverId`
 // instead (`/boot-status` `serverId`: the first 16 hex of SHA-256 over the
 // box's federation identity key, stable across restarts), so every device
 // means the same agent.

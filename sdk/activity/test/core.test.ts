@@ -127,7 +127,7 @@ group('words', () => {
     expect(at(byName('permission'), 'owner').headline).toBe('Stuck on a permission prompt')
     expect(at(byName('permission'), 'guest').headline).toBe('Waiting on the owner')
     expect(at(byName('question'), 'owner').headline).toBe('Stuck on a question')
-    expect(at(byName('monitoring'), 'owner').headline).toBe("Replied · Running `npm run dev` in /Users/rosson/app in the background +1")
+    expect(at(byName('monitoring'), 'owner').headline).toBe("Replied · Running `npm run dev` in /Users/rosita/app in the background +1")
     expect(at(byName('monitoring'), 'guest').headline).toBe('Replied · 2 subagents done +1')
     expect(at(byName('done'), 'guest').headline).toBe('Done')
     expect(at(byName('superseded'), 'guest').headline).toBe('Stopped')

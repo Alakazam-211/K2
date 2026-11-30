@@ -21,7 +21,7 @@ function makeRemoteHost(): ConnectHost {
     id: 'dharma-1',
     label: 'DHARMA',
     hostname: 'anna.k2.dev',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 'tok',
@@ -39,8 +39,8 @@ describe('isMacTmpPath', () => {
 
   it('does not refuse /Users or C:\\Users', () => {
     expect(isMacTmpPath('/Users/zoe/Desktop/Screenshot.png')).toBe(false)
-    expect(isMacTmpPath('C:\\Users\\rosson\\Pictures\\x.png')).toBe(false)
-    expect(isMacTmpPath('/home/rosson/shot.png')).toBe(false)
+    expect(isMacTmpPath('C:\\Users\\rosita\\Pictures\\x.png')).toBe(false)
+    expect(isMacTmpPath('/home/rosita/shot.png')).toBe(false)
     expect(isMacTmpPath('/var/folders-backup/x')).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-// "Read call transcripts" for one agent (K2 0.46.11; Rosson 2026-11-10: off
+// "Read call transcripts" for one agent (K2 0.46.11: off
 // by default, the Owner turns it on). On: the agent lists this server's
 // recorded voice-room calls and reads their transcripts (`k2 voice
 // recordings`, `k2 voice transcript`); every read is logged, and while any

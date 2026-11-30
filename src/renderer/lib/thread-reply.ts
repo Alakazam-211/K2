@@ -1,9 +1,9 @@
 // prd-thread-message-menu-v1 — replying to one Thread message (or a piece of
-// one) from the message's menu (Rosson 2026-10-30).
+// one) from the message's menu.
 //
 // The reply rides the message TEXT, not a new daemon field: every server and
 // every client already carries it, and the agent gets it on its PTY with the
-// rest of the person's words. One short fixed format (Rosson: keep it short;
+// rest of the person's words. One short fixed format (keep it short;
 // agents learn the lookup once, from `k2 study` and the k2-cli skill), so
 // agents read it the same way every time and this window can draw it back:
 //

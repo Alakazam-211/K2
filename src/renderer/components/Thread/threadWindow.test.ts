@@ -15,7 +15,7 @@ import {
 
 const keys = (n: number): string[] => Array.from({ length: n }, (_, i) => `k${i}`)
 
-describe('the window sizes (Rosson 2026-10-18, as on the phone)', () => {
+describe('the window sizes (as on the phone)', () => {
   it('opens at 30, grows by 20, at most 50', () => {
     expect([WINDOW_ROWS, WINDOW_STEP, WINDOW_MAX_ROWS]).toEqual([30, 20, 50])
   })

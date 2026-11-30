@@ -150,7 +150,7 @@ const boxB: ConnectHost = {
   id: 'b',
   label: 'Box B',
   hostname: B,
-  username: 'rosson',
+  username: 'rosita',
   port: 443,
   secure: true,
   token: 'tok-b',
@@ -563,7 +563,7 @@ describe('missing rows', () => {
   })
 })
 
-// ── Agent colors (Rosson 10-30) ─────────────────────────────────────────
+// ── Agent colors ─────────────────────────────────────────
 //
 // A row on another server keeps its agent's own color. The color rides the
 // listings this module already reads; only hex survives validation; a row

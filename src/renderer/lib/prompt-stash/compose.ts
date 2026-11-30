@@ -57,7 +57,7 @@ export async function readComposeFiles(scope: ServerScope, paths: readonly strin
 
 // ── source.server_id: the server's host key, the same on every device ──
 //
-// A saved server's scope already carries it (`rosson.k2.dev`, `ip:port`).
+// A saved server's scope already carries it (`rosita.k2.dev`, `ip:port`).
 // This computer's daemon is `local` here, which means a different box on
 // every device, so it goes by its Connect host instead (`GET
 // /cli/tunnel/status` `public_url`, learned once per connection). With no

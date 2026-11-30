@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Where the Jump to bottom pill floats (Rosson 2026-11-14, "match mobile"):
+// Where the Jump to bottom pill floats ("match mobile"):
 // THREAD_JUMP_PILL_GAP above the activity bar while it stands on the
 // message box, down to the same gap above the box when the bar slides out
 // (starting with the slide, on its curve), and up with the box as a draft

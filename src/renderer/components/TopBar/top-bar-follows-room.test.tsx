@@ -233,7 +233,7 @@ beforeEach(() => {
   h.answer = defaultAnswer
   useConnectHostStore.setState({ hosts: [B, C], activeHost: 'local' } as never)
   usePageViewStore.setState({ page: 'agents' })
-  usePresenceStore.setState({ roster: [user('rosson', 'owner'), user('alice')], supported: true })
+  usePresenceStore.setState({ roster: [user('rosita', 'owner'), user('alice')], supported: true })
   useServerSwitcherStore.setState({ open: false })
   setPool({ role: 'member' })
   setPoolStatusSource(poolStore)
@@ -295,7 +295,7 @@ describe('useTopBarScope (T3.1)', () => {
   })
 })
 
-/** Rosson 2026-10-16: the usage chip no longer draws the room's server name
+/** The usage chip no longer draws the room's server name
  *  (nor a divider after it); the tooltip still says whose numbers. */
 function expectNoServerName(): void {
   expect(screen.queryByTestId('usage-server')).toBe(null)
@@ -597,14 +597,14 @@ describe('presence roster follows the room (Z15, Z34)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('presence-roster').getAttribute('title')).toBe('2 connected on B — click for details'),
     )
-    // Rosson 2026-10-16: no server name drawn between the people and the
+    // No server name drawn between the people and the
     // usage chip (or anywhere in the cluster); the centre breadcrumb has it.
     await waitFor(() => expect(screen.getByTestId('subscription-usage').textContent).toBe('Claude42%'))
     expect(screen.queryByTestId('usage-server')).toBe(null)
     expect(screen.queryAllByText('B', { exact: true })).toHaveLength(0)
     const rosterOnB = screen.getByTestId('presence-roster')
     const usage = screen.getByTestId('subscription-usage')
-    // Rosson 2026-10-17: only the top-bar divider sits between them.
+    // Only the top-bar divider sits between them.
     const between = rosterOnB.nextElementSibling
     if (!between) throw new Error('nothing after the roster')
     expect(between.hasAttribute('data-top-bar-pipe')).toBe(true)
@@ -651,7 +651,7 @@ describe('server switcher label (Z20, Q4, T3.5)', () => {
       const beforeClass = before.className
 
       focus(roomOnB())
-      // Rosson 2026-10-16: no name swap, no dashed border, the window's lights.
+      // No name swap, no dashed border, the window's lights.
       expect(screen.getByTestId('server-switcher-label').textContent).toBe('This computer')
       const trigger = screen.getByTestId('server-switcher-trigger')
       expect(trigger.getAttribute('data-follows-room')).toBe('true')

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
 // The Home and Agents navs never dim a row's text for being unselected
-// (Rosson 2026-11-17: "Can we not dim the text? The selector and background
-// highlight already do the work of showing what's active. Same with hover:
-// the background highlights."). Every nav row (agents, people, channels,
+// (the selector and background
+// highlight already show what's active; on hover,
+// the background highlights). Every nav row (agents, people, channels,
 // Grok Bots) paints through AgentRowButton, so the rule lives there and in
 // globals.css:
 //   - the name reads in the primary text colour, resting, hovered or

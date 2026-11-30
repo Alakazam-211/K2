@@ -171,8 +171,8 @@ export function cardAnswererLabel(raw: unknown, viewer: ThreadViewer | null): st
   if (!a) return null
   if (isViewerAuthor(a, viewer)) return 'You'
   if (a.kind === 'owner') return a.name && a.name.toLowerCase() !== 'owner' ? a.name : 'the owner'
-  // A card that came with a clone: its historical name ("Rosson",
-  // "alice (Connect, rosson.k2.dev)"), never "You" here.
+  // A card that came with a clone: its historical name ("Rosita",
+  // "alice (Connect, rosita.k2.dev)"), never "You" here.
   if (a.kind === 'imported') return a.name || a.login
   return a.login
 }

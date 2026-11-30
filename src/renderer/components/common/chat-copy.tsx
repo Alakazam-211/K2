@@ -145,8 +145,8 @@ function onChatLinkClick(e: MouseEvent<HTMLAnchorElement>, href: string): void {
  *  leaves `data-chat-link` anchors to this one. Right-click offers "Copy
  *  link" (the app's own menu, since the webview's is off). It handles its
  *  own menu, so a link inside a Thread message opens this one, not the
- *  message's. With the "copy button beside links" setting on (Rosson
- *  2026-11-04; off by default), a copy icon also shows beside the link on
+ *  message's. With the "copy button beside links" setting on (off
+ *  by default), a copy icon also shows beside the link on
  *  hover, as in 0.46.7. */
 export function ChatLink({
   node: _node,

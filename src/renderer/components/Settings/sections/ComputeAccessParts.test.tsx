@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// Settings → Compute, "Machines you can use" (Rosson 2026-10-11): the rows
+// Settings → Compute, "Machines you can use": the rows
 // merge daemon nodes with the account's machines; toggles send one gesture
 // each; one-click degrades to "needs a K2 Connect update" while the account
 // side is missing. Which agents may use the machines is the Agent tab's
@@ -92,7 +92,7 @@ function machine(over: Partial<ComputeMachine> = {}): ComputeMachine {
 }
 
 function list(nodes: ComputeNode[], ticketSupported = true): ComputeNodesList {
-  return { nodes, waitingCodes: [], controller: 'rosson.k2.dev', ticketSupported }
+  return { nodes, waitingCodes: [], controller: 'rosita.k2.dev', ticketSupported }
 }
 
 let onChanged: ReturnType<typeof vi.fn>
@@ -146,7 +146,7 @@ describe('Machines you can use', () => {
     expect(sw.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(sw)
     await waitFor(() =>
-      expect(offer).toHaveBeenCalledWith('acc-token', { controllerSub: 'rosson', nodeSub: 'z13', nodeFp: 'bb'.repeat(32), nodeName: 'z13' }),
+      expect(offer).toHaveBeenCalledWith('acc-token', { controllerSub: 'rosita', nodeSub: 'z13', nodeFp: 'bb'.repeat(32), nodeName: 'z13' }),
     )
     await waitFor(() => expect(within(screen.getByTestId('compute-machine-z13')).getByTestId('compute-machine-status').textContent).toBe('Asked to join…'))
     expect(screen.queryByTestId('compute-oneclick-missing')).toBeNull()
@@ -217,7 +217,7 @@ describe('Machines you can use', () => {
 
   it('a pending machine whose reported code matches is confirmed with one click', async () => {
     const pending = { ...NODE, fingerprint: 'bb'.repeat(32), name: 'z13', state: 'pending' as const, sas: '123 456', offer: undefined }
-    listMachines.mockResolvedValue({ ok: true, machines: [machine({ node_state: 'pending', controller: 'rosson.k2.dev', sas: '123456' })] })
+    listMachines.mockResolvedValue({ ok: true, machines: [machine({ node_state: 'pending', controller: 'rosita.k2.dev', sas: '123456' })] })
     render(<MachinesPart list={list([pending])} onChanged={onChanged} />)
     const row = await screen.findByTestId('compute-machine-z13')
     fireEvent.click(await within(row).findByRole('button', { name: 'Codes match: confirm' }))
@@ -226,7 +226,7 @@ describe('Machines you can use', () => {
 
   it('a pending machine reporting a different code is not offered a confirm', async () => {
     const pending = { ...NODE, fingerprint: 'bb'.repeat(32), name: 'z13', state: 'pending' as const, sas: '123 456', offer: undefined }
-    listMachines.mockResolvedValue({ ok: true, machines: [machine({ node_state: 'pending', controller: 'rosson.k2.dev', sas: '999999' })] })
+    listMachines.mockResolvedValue({ ok: true, machines: [machine({ node_state: 'pending', controller: 'rosita.k2.dev', sas: '999999' })] })
     render(<MachinesPart list={list([pending])} onChanged={onChanged} />)
     const row = await screen.findByTestId('compute-machine-z13')
     await waitFor(() => expect(row.textContent).toContain("The codes differ: don’t confirm"))
@@ -242,7 +242,7 @@ describe('Machines you can use', () => {
   })
 })
 
-describe('agent access is not set on this page (Rosson 2026-10-11)', () => {
+describe('agent access is not set on this page', () => {
   it('has no per-agent section; the machines part points at the Agent tab', async () => {
     expect(Object.keys(parts)).toEqual(['MachinesPart'])
     vi.mocked(getAccountAccessToken).mockResolvedValue(null)

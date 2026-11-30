@@ -986,7 +986,7 @@ describe('the running device', () => {
     fireEvent.click(tool('appearance'))
     fireEvent.click(tool('take-over'))
     await act(async () => {
-      stub.pushServer({ t: 'hold', hold: { kind: 'takeover', by: 'rosson', idleMs: 600000 } })
+      stub.pushServer({ t: 'hold', hold: { kind: 'takeover', by: 'rosita', idleMs: 600000 } })
     })
     // This viewer took over: no banner about itself.
     expect(document.querySelector('[data-mobile-held]')).toBeNull()
@@ -1054,7 +1054,7 @@ describe('the running device', () => {
 })
 
 describe('the hold banner: the holder sees no "is using" pop-up', () => {
-  const OWNER = { principal: 'owner', aliases: ['rosson'] }
+  const OWNER = { principal: 'owner', aliases: ['rosita'] }
   const JULES = { principal: 'jules', aliases: [] }
 
   afterEach(() => {
@@ -1066,9 +1066,9 @@ describe('the hold banner: the holder sees no "is using" pop-up', () => {
     const owner = { kind: 'person' as const, by: 'owner', ms: 2000 }
     expect(holdBanner(owner, false, OWNER)).toBeNull()
     // The owner's linked login holding it is the owner too.
-    expect(holdBanner({ kind: 'person', by: 'Rosson', ms: 2000 }, false, OWNER)).toBeNull()
+    expect(holdBanner({ kind: 'person', by: 'Rosita', ms: 2000 }, false, OWNER)).toBeNull()
     expect(holdBanner({ kind: 'person', by: 'jules', ms: 2000 }, false, JULES)).toBeNull()
-    expect(holdBanner(owner, false, JULES, 'Rosson Long')).toBe('Rosson Long is using the device')
+    expect(holdBanner(owner, false, JULES, 'Rosita Long')).toBe('Rosita Long is using the device')
     expect(holdBanner(owner, false, JULES, '')).toBe("The server's owner is using the device")
     expect(holdBanner(owner, false, null, '')).toBe("The server's owner is using the device")
     expect(holdBanner({ kind: 'person', by: 'jules', ms: 2000 }, false, OWNER)).toBe('jules is using the device')
@@ -1081,7 +1081,7 @@ describe('the hold banner: the holder sees no "is using" pop-up', () => {
 
   it('the owner using the device on this computer sees no pill', async () => {
     setThreadViewerForTests(primaryScope(), OWNER)
-    useSettingsStore.setState({ ownerDisplayName: 'Rosson Long' })
+    useSettingsStore.setState({ ownerDisplayName: 'Rosita Long' })
     const stub = createStubSimStream()
     renderMobile(stub)
     await flush()
@@ -1094,14 +1094,14 @@ describe('the hold banner: the holder sees no "is using" pop-up', () => {
 
   it('another viewer sees the owner by display name', async () => {
     setThreadViewerForTests(primaryScope(), JULES)
-    useSettingsStore.setState({ ownerDisplayName: 'Rosson Long' })
+    useSettingsStore.setState({ ownerDisplayName: 'Rosita Long' })
     const stub = createStubSimStream()
     renderMobile(stub)
     await flush()
     await act(async () => {
       stub.pushServer({ t: 'hold', hold: { kind: 'person', by: 'owner', ms: 2000 } })
     })
-    expect(document.querySelector('[data-mobile-held]')?.textContent).toBe('Rosson Long is using the device')
+    expect(document.querySelector('[data-mobile-held]')?.textContent).toBe('Rosita Long is using the device')
   })
 })
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.46.0 (Rosson 2026-10-16): the Wiki header's workspace picker and the
+// 0.46.0: the Wiki header's workspace picker and the
 // close path. The picker lists this window's server's workspaces grouped by
 // focus group, "All of K2" (the server-wide `k2` map) first; picking
 // one switches the wiki shown without changing the room. Close (Esc or the
@@ -101,7 +101,7 @@ beforeEach(() => {
     projects: [
       project('alpha', 'g1'),
       project('bravo', 'g2'),
-      project('cortana', null, { workspaces: [{ worktreePath: '/w/cortana/.wt/fix' }] }),
+      project('corvina', null, { workspaces: [{ worktreePath: '/w/corvina/.wt/fix' }] }),
     ] as never,
     activeProjectId: 'alpha',
   })
@@ -146,7 +146,7 @@ describe('Wiki header workspace picker', () => {
     expect(trigger().querySelector('[data-avatar="alpha"]')).not.toBeNull()
 
     const menu = openMenu()
-    expect(rowValues(menu)).toEqual(['all', '/w/alpha', '/w/bravo', '/w/cortana'])
+    expect(rowValues(menu)).toEqual(['all', '/w/alpha', '/w/bravo', '/w/corvina'])
     expect(within(menu).getAllByRole('option')[0].textContent).toBe('All of K2')
     const groups = Array.from(menu.querySelectorAll('[data-agent-list-section]')).map((g) => g.getAttribute('aria-label'))
     expect(groups).toEqual([null, 'Work', 'Play', 'Ungrouped'])
@@ -187,16 +187,16 @@ describe('Wiki header workspace picker', () => {
     expect(usePageViewStore.getState().page).toBe('wiki')
 
     h.indexCalls = []
-    fireEvent.click(openMenu().querySelector('[data-ws-filter-value="/w/cortana"]') as HTMLElement)
-    await waitFor(() => expect(h.indexCalls).toContainEqual({ project: '/w/cortana', scope: undefined }))
+    fireEvent.click(openMenu().querySelector('[data-ws-filter-value="/w/corvina"]') as HTMLElement)
+    await waitFor(() => expect(h.indexCalls).toContainEqual({ project: '/w/corvina', scope: undefined }))
     expect(screen.getByRole('button', { name: 'Global' }).className).toContain('bg-[var(--color-accent)]/15')
     expect(screen.queryByRole('button', { name: /^Serve/ })).toBeNull()
   })
 
   it('a worktree wiki (nav View Wiki) shows its workspace in the picker', () => {
-    act(() => usePageViewStore.getState().openWiki('/w/cortana/.wt/fix'))
+    act(() => usePageViewStore.getState().openWiki('/w/corvina/.wt/fix'))
     render(<WikiPage />)
-    expect(trigger().getAttribute('aria-label')).toBe('Wiki workspace: cortana')
+    expect(trigger().getAttribute('aria-label')).toBe('Wiki workspace: corvina')
   })
 
   it('Esc with the picker open closes only the picker', () => {
@@ -276,8 +276,8 @@ describe.each(['wiki', '2d'] as const)('a workspace with notes shows its notes a
   })
 
   it('a worktree wiki (nav View Wiki) loads that path', async () => {
-    h.populated = new Set(['/w/cortana/.wt/fix'])
-    act(() => usePageViewStore.getState().openWiki('/w/cortana/.wt/fix'))
+    h.populated = new Set(['/w/corvina/.wt/fix'])
+    act(() => usePageViewStore.getState().openWiki('/w/corvina/.wt/fix'))
     render(<WikiPage />)
     await expectNotesShown()
   })

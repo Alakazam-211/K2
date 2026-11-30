@@ -126,7 +126,7 @@ describe('k2:board@1 shipped files', () => {
   it('names nobody: no people, agents, paths, demo companies or hosts from where it was built', () => {
     for (const f of FILES) {
       const s = read(f)
-      for (const bad of [/baden/i, /appa/i, /board-builder/i, /keeper/i, /rosson/i, /\/Users\//, /switchback/i, /[a-z0-9-]+\.k2\.dev/i, /OWNER\s*=/]) {
+      for (const bad of [/bixby/i, /appa/i, /board-builder/i, /keeper/i, /rosita/i, /\/Users\//, /switchback/i, /[a-z0-9-]+\.k2\.dev/i, /OWNER\s*=/]) {
         expect(s, f + ' has ' + bad).not.toMatch(bad)
       }
     }

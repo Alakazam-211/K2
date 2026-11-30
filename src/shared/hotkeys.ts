@@ -69,9 +69,9 @@ export const HOTKEYS: HotkeyDefinition[] = [
     defaultKey: 'Meta+Shift+.',
     category: 'Navigation'
   },
-  // Page switch (0.46.0, Rosson 2026-10-16): the top bar's tabs in order.
+  // Page switch (0.46.0): the top bar's tabs in order.
   // ⌃⌘1–6 on macOS, Ctrl+Alt+1–6 on Linux / Windows; 5 Wiki and 6 Settings
-  // since 0.46.4 (Rosson 2026-10-24). Handled by `useWorkspaceIndexShortcuts`
+  // since 0.46.4. Handled by `useWorkspaceIndexShortcuts`
   // (lib/page-shortcuts.ts); no native menu accelerator, so a rebind here is
   // the only owner of the chord.
   { id: 'goToHome', label: 'Go to My Home', defaultKey: 'Ctrl+Meta+1', defaultKeyOther: 'Ctrl+Alt+1', category: 'Navigation' },
@@ -83,7 +83,7 @@ export const HOTKEYS: HotkeyDefinition[] = [
   // The Org Chart tab (prd-org-chart-v1 §6.5): bindable, no default chord
   // (⌃⌘6 stays Settings). Does nothing while the Org Chart is off.
   { id: 'goToOrgChart', label: 'Go to Org Chart', defaultKey: '', category: 'Navigation' },
-  // Home nav rows (Rosson 2026-11-16): the row above / below the selected
+  // Home nav rows: the row above / below the selected
   // one, on Home only. ⌥⌘↑ / ⌥⌘↓ on macOS, Ctrl+Alt+Up / Down elsewhere.
   // Handled by `useHomeRowStepShortcut` (lib/home-row-step.ts); no native
   // menu accelerator. Clear of ⌥⌘← / ⌥⌘→ (tabs) and every ⌥↑ / ⌥↓ list

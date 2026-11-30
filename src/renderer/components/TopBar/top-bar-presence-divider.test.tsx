@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-10-17: with presence on, a divider sits between the people
+// With presence on, a divider sits between the people
 // chips and the usage chip. Without presence there is no extra divider,
 // and two dividers never touch.
 

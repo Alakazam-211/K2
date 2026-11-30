@@ -37,7 +37,7 @@ class FakeData {
     this.heard.push({ verb, args })
     switch (verb) {
       case 'viewer.get':
-        return { kind: 'owner', name: 'Baden' }
+        return { kind: 'owner', name: 'Bixby' }
       case 'store.get':
         return this.entries.get(args[0]) ?? null
       case 'store.list': {
@@ -225,8 +225,8 @@ describe('Garden data SDK helpers', () => {
 
   it('k2.viewer() and k2.viewer.get() name the person; subscribe rides store.changes', async () => {
     const { k2, heard } = frame()
-    await expect(k2.viewer()).resolves.toEqual({ kind: 'owner', name: 'Baden' })
-    await expect(k2.viewer.get()).resolves.toEqual({ kind: 'owner', name: 'Baden' })
+    await expect(k2.viewer()).resolves.toEqual({ kind: 'owner', name: 'Bixby' })
+    await expect(k2.viewer.get()).resolves.toEqual({ kind: 'owner', name: 'Bixby' })
     expect(Object.isFrozen(k2.store)).toBe(true)
     const off = k2.store.subscribe({ prefix: 'obj/', since: 4 }, () => undefined)
     await new Promise((r) => setTimeout(r, 15))

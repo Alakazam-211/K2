@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-10-08 — New Garden is one modal: a name and the catalog's
+// New Garden is one modal: a name and the catalog's
 // cards (the Diary first, then the starts). Pick one, name it, Create. No
-// permissions (Rosson 2026-10-08): no consent sentence, no scope picker, no
+// permissions: no consent sentence, no scope picker, no
 // grant in the create. An older daemon keeps the two starts. "See it in New
 // Garden" opens the modal on that entry.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -48,7 +48,7 @@ const STARTS = [
   { id: 'k2.texting@1', short: 'texting', label: 'Start with the default', description: 'Garden 1’s layout.', section: 'start', newUsers: true },
   { id: 'k2.blank@1', short: 'blank', label: 'Start empty and ask my agent', description: 'An empty page.', section: 'start', newUsers: true },
 ]
-// The Board (Rosson 2026-11-01): a catalog Garden behind a Beta core.
+// The Board: a catalog Garden behind a Beta core.
 const BOARD = { id: 'k2.board@1', short: 'board', label: 'Board', description: 'A whiteboard.', section: 'catalog', newUsers: false, core: 'board', coreOn: false }
 const STICKERS = { id: 'k2.stickers@1', short: 'stickers', label: 'Stickers', description: 'Just a look.', section: 'catalog', newUsers: false }
 
@@ -122,7 +122,7 @@ afterEach(() => {
   useHomesStore.setState({ homes: savedHomes })
 })
 
-describe('New Garden: one modal, the catalog as cards (Rosson 2026-10-08)', () => {
+describe('New Garden: one modal, the catalog as cards', () => {
   it('the menu row closes its menu and opens the modal: a name, the cards (Diary first, each with a sketch)', async () => {
     h.templates = [...STARTS, DIARY, STICKERS]
     const done = await openFromMenu()

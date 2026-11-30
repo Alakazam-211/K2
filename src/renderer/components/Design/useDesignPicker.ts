@@ -1,6 +1,6 @@
 // Design tab picker loop (D-A11).
 //
-// Select is ON when the Design tab opens (Rosson 2026-10-16); the palette
+// Select is ON when the Design tab opens; the palette
 // button in the chrome bar toggles it. There is no in-page hotkey: Esc in
 // the page leaves Select, everything else belongs to the page.
 //

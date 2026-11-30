@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → General → You → "Your account" (0.46.0, Rosson 2026-10-17):
+// Settings → General → You → "Your account" (0.46.0):
 // a dropdown of the server's Owner/Admin Connect logins plus "None". It
 // writes the existing owner-linked list (`POST /cli/owner/accounts`) and
 // keeps today's floors: the owner token edits, Admin/Owner-role logins see

@@ -14,7 +14,7 @@ import {
   fetchInOrder,
 } from './compute-account'
 
-const REQ = { controllerSub: 'rosson', nodeFp: 'ab'.repeat(32), nodeName: 'mini-1' }
+const REQ = { controllerSub: 'rosita', nodeFp: 'ab'.repeat(32), nodeName: 'mini-1' }
 
 function respond(status: number, body: unknown): Response {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
@@ -50,7 +50,7 @@ describe('requestEnrollTicket', () => {
     expect(init.method).toBe('POST')
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer acc-token')
     expect(JSON.parse(String(init.body))).toEqual({
-      controller_sub: 'rosson',
+      controller_sub: 'rosita',
       node_fp: 'ab'.repeat(32),
       node_name: 'mini-1',
     })
@@ -134,13 +134,13 @@ describe('listAccountServers', () => {
   it('keeps active apex servers only', async () => {
     fetchMock.mockResolvedValue(
       respond(200, [
-        { label: 'rosson', status: 'active', tunnel_token: 'x' },
+        { label: 'rosita', status: 'active', tunnel_token: 'x' },
         { label: 'later', status: 'pending', tunnel_token: 'y' },
-        { label: 'api.rosson', status: 'active', tunnel_token: 'z' },
+        { label: 'api.rosita', status: 'active', tunnel_token: 'z' },
       ]),
     )
     const rows = await listAccountServers('acc')
-    expect(rows.map((r) => r.label)).toEqual(['rosson'])
+    expect(rows.map((r) => r.label)).toEqual(['rosita'])
   })
 })
 
@@ -189,14 +189,14 @@ describe('listComputeMachines', () => {
 })
 
 describe('requestEnrollOffer', () => {
-  const OFFER = { controllerSub: 'rosson', nodeSub: 'z13', nodeFp: 'ab'.repeat(32), nodeName: 'z13' }
+  const OFFER = { controllerSub: 'rosita', nodeSub: 'z13', nodeFp: 'ab'.repeat(32), nodeName: 'z13' }
 
   it('asks Connect to mint and deliver to the machine', async () => {
     fetchMock.mockResolvedValue(respond(200, { ticket: 't', exp: 1, delivered: true, offer_id: 'o1' }))
     expect(await requestEnrollOffer('acc', OFFER)).toEqual({ ok: true, ticket: 't' })
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(COMPUTE_ENROLL_TICKET_URL)
-    expect(JSON.parse(String(init.body))).toEqual({ controller_sub: 'rosson', node_fp: 'ab'.repeat(32), node_name: 'z13', deliver_to_sub: 'z13' })
+    expect(JSON.parse(String(init.body))).toEqual({ controller_sub: 'rosita', node_fp: 'ab'.repeat(32), node_name: 'z13', deliver_to_sub: 'z13' })
   })
 
   it('a route that minted without delivering is the needs-update case', async () => {

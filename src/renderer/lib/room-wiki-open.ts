@@ -1,4 +1,4 @@
-// 0.46.0 (Rosson 2026-10-16) — View Wiki in a room on another server.
+// 0.46.0 — View Wiki in a room on another server.
 //
 // The Wiki page reads the WINDOW's server (`wiki-api.ts` → `primaryScope()`),
 // so a room on server B cannot open B's wiki in place (MS3: B's path means

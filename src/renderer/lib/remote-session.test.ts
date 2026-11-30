@@ -74,7 +74,7 @@ function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
     id: 'rpm',
     label: 'RPM box',
     hostname: 'rpm.k2.dev',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: 'stale-tok',
@@ -166,7 +166,7 @@ describe('reviveRemoteSession — dead session + remembered password', () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url.includes('/cli/auth/whoami')) return fakeRes(403, { error: 'Invalid or missing auth token' })
       if (url.includes('/cli/auth/login')) {
-        return fakeRes(200, { token: 'fresh-tok', username: 'rosson', expiresAt: '2026-08-01T00:00:00+00:00' })
+        return fakeRes(200, { token: 'fresh-tok', username: 'rosita', expiresAt: '2026-08-01T00:00:00+00:00' })
       }
       throw new Error(`unexpected fetch: ${url}`)
     })
@@ -191,7 +191,7 @@ describe('reviveRemoteSession — dead session + remembered password', () => {
     const whoamiCall = fetchMock.mock.calls.find(([u]) => (u as string).includes('/cli/auth/whoami'))!
     expect(whoamiCall[0]).toBe('https://rpm.k2.dev/cli/auth/whoami?token=stale-tok')
     const init = loginCall[1] as RequestInit
-    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosson', password: 'hunter2', app: BRAND_ID })
+    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosita', password: 'hunter2', app: BRAND_ID })
   })
 
   it('whoami alive → still-valid, no login attempt, token untouched', async () => {
@@ -200,7 +200,7 @@ describe('reviveRemoteSession — dead session + remembered password', () => {
     seedPassword('rpm', 'hunter2')
 
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes('/cli/auth/whoami')) return fakeRes(200, { username: 'rosson' })
+      if (url.includes('/cli/auth/whoami')) return fakeRes(200, { username: 'rosita' })
       throw new Error(`unexpected fetch: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -301,7 +301,7 @@ describe('reviveRemoteSession — the three-state recovery surface (active host)
         await whoamiGate
         return fakeRes(403, { error: 'Invalid or missing auth token' })
       }
-      return fakeRes(200, { token: 'fresh-tok', username: 'rosson', expiresAt: 'x' })
+      return fakeRes(200, { token: 'fresh-tok', username: 'rosita', expiresAt: 'x' })
     }))
 
     const p = reviveRemoteSession('rpm')
@@ -353,7 +353,7 @@ describe('reviveRemoteSession — single-flight + backoff', () => {
         return fakeRes(403, { error: 'Invalid or missing auth token' })
       }
       if (url.includes('/cli/auth/login')) {
-        return fakeRes(200, { token: 'fresh-tok', username: 'rosson', expiresAt: 'x' })
+        return fakeRes(200, { token: 'fresh-tok', username: 'rosita', expiresAt: 'x' })
       }
       throw new Error(`unexpected fetch: ${url}`)
     })
@@ -403,13 +403,13 @@ describe('reviveRemoteSession — single-flight + backoff', () => {
     // Forced success clears the failure count…
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/cli/auth/whoami')) return fakeRes(403, { error: 'Invalid or missing auth token' })
-      return fakeRes(200, { token: 'fresh-tok', username: 'rosson', expiresAt: 'x' })
+      return fakeRes(200, { token: 'fresh-tok', username: 'rosita', expiresAt: 'x' })
     }))
     await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('revived')
 
     // …so the next unforced call is NOT in cooldown.
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.includes('/cli/auth/whoami')) return fakeRes(200, { username: 'rosson' })
+      if (url.includes('/cli/auth/whoami')) return fakeRes(200, { username: 'rosita' })
       throw new Error(`unexpected fetch: ${url}`)
     }))
     await expect(reviveRemoteSession('rpm')).resolves.toBe('still-valid')
@@ -447,7 +447,7 @@ describe('reviveRemoteSession — D3 404 is terminal, W4 temp password rotates (
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/cli/auth/whoami')) return fakeRes(403, { error: 'Invalid or missing auth token' })
       if (url.includes('/cli/auth/login')) {
-        return fakeRes(200, { token: 'restricted', username: 'rosson', expiresAt: 'x', mustChangePassword: true })
+        return fakeRes(200, { token: 'restricted', username: 'rosita', expiresAt: 'x', mustChangePassword: true })
       }
       throw new Error(`unexpected fetch: ${url}`)
     })
@@ -469,7 +469,7 @@ describe('reviveRemoteSession — D3 404 is terminal, W4 temp password rotates (
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/cli/auth/whoami')) return fakeRes(403, { error: 'Invalid or missing auth token' })
       if (url.includes('/cli/auth/login')) {
-        return fakeRes(200, { token: 'restricted', username: 'rosson', expiresAt: 'x', mustChangePassword: true })
+        return fakeRes(200, { token: 'restricted', username: 'rosita', expiresAt: 'x', mustChangePassword: true })
       }
       throw new Error(`unexpected fetch: ${url}`)
     })

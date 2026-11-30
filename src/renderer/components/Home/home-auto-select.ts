@@ -1,6 +1,4 @@
-// Entering Home with nothing selected opens the top row (Rosson
-// 2026-10-16: "When going to home, if there is no agent selected, select
-// the top-most one").
+// Entering Home with nothing selected opens the top row.
 //
 // "Selected" is what the rows paint as active, in this order: an open Grok
 // Bot chat (it covers the main area), a remote room on screen, else the
@@ -14,9 +12,9 @@
 // answer may not be known yet (the server's list or the row's status still
 // loading), so it waits for the stores, once per entry, and gives up after
 // AUTO_SELECT_WAIT_MS or the moment something is selected. Picking another
-// Home in the Home picker is an entry too (Rosson 2026-10-16).
+// Home in the Home picker is an entry too.
 //
-// Each group remembers the agent it last had on screen (Rosson 2026-11-24,
+// Each group remembers the agent it last had on screen (see
 // lib/home-group-focus): an entry, and so coming back to a group by click,
 // swipe or ⌥⌘1–9, opens that agent instead of the top row while it is
 // still in the group and can open now. A group with nothing remembered, or
@@ -144,7 +142,7 @@ export function useSelectTopHomeRowOnEnter(): void {
   useRememberGroupFocus()
   useEffect(() => {
     // Arriving on Home lands the caret per Settings → Workspaces / Agents → Workspace settings
-    // ("auto-select"), Thread composer first (Rosson 2026-10-16). Opening
+    // ("auto-select"), Thread composer first. Opening
     // a row below re-applies for that row. A Grok Bot chat has no room.
     if (!useGrokBotsStore.getState().open) applyWorkspaceSwitchFocus()
     if (trySelectTopHomeRow()) return

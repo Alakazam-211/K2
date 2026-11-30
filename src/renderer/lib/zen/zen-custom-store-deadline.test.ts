@@ -1,4 +1,4 @@
-// A Garden widget's snapshot read always gets an answer (Rosson 2026-11-16:
+// A Garden widget's snapshot read always gets an answer (once
 // the Compute Garden's Compute load tile stopped following its nodes). The
 // tile chains its next 30 s poll on each k2.compute.nodes() answer, so a
 // read the daemon never answers stopped it for good while the terminal's

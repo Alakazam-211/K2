@@ -48,7 +48,7 @@ function result(dryRun: boolean): Record<string, unknown> {
     dryRun,
     id: 'max-writer',
     version: 2,
-    author: 'user:rosson',
+    author: 'user:rosita',
     path: '~/.k2/agent-templates/max-writer/v2',
     hash: 'sha256:x',
     files: [
@@ -174,7 +174,7 @@ describe('SaveTemplateSheet', () => {
     expect(skip).toContain('Skill')
     expect(skip).toContain('k2-cli')
     expect(skip).toContain('K2 provides it')
-    expect(screen.getByTestId('save-template-review-head').textContent).toContain('Byrosson')
+    expect(screen.getByTestId('save-template-review-head').textContent).toContain('Byrosita')
   })
 
   it('Save writes and says what was saved', async () => {

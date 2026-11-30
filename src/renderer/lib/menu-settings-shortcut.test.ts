@@ -1,6 +1,6 @@
 // ⌘, must open Settings with a Browser or Design tab in the window
-// (0.46.0 smoke, Rosson 2026-10-17: "Cmd+, isn't taking me to the Settings
-// page anymore").
+// (0.46.0 smoke: Cmd+, stopped opening the Settings
+// page).
 //
 // On macOS the Settings menu item's accelerator consumes ⌘, so the native
 // menu event is the only keyboard path. menu.rs used to look the window up

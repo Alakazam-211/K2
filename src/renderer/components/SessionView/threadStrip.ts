@@ -18,8 +18,8 @@
 //           background tasks
 //
 // After the agent replies, a turn whose subagents or background tasks are
-// still running stays on the strip in phase `children` (Rosson
-// 2026-10-07: a reply must not hide live work). Every clock is the
+// still running stays on the strip in phase `children` (a
+// reply must not hide live work). Every clock is the
 // daemon's: server times read as `Date.now() + skewMs`. An ended turn
 // shows nothing, except a turn you stopped, which reads "Stopped" for a
 // moment so the click visibly landed.
@@ -131,9 +131,9 @@ export const COUNTER_CHECK_PX = 11
 export const COUNTER_GROUP_GAP_PX = 7
 /** The working grid's ink height, in em of the counter text: 0.8em − 2px
  *  at the 12px default (7.6px), a little under the digits and centred on
- *  them (Rosson's tune; em so it follows the text). */
+ *  them (the tune; em so it follows the text). */
 export const COUNTER_SPINNER_INK_EM = 0.633
-/** The counter row uses the narrow 2×3 grid (Rosson: narrow spots get
+/** The counter row uses the narrow 2×3 grid (narrow spots get
  *  2×3): its ink is 9 units wide by 14 tall. */
 export const COUNTER_SPINNER_COLS = 2
 /** The working grid's layout box width, in em of the counter text: its ink
@@ -142,7 +142,7 @@ export const COUNTER_SPINNER_EM = Math.ceil(((COUNTER_SPINNER_INK_EM * 9) / 14) 
 /** Space (px) between the working grid and the running count after it. */
 export const COUNTER_SPINNER_GAP_PX = 2
 /** Extra space (px) between the agent icon and the working grid, on top of
- *  the icon's COUNTER_ICON_GAP_PX (Rosson's tune: 1px more there). */
+ *  the icon's COUNTER_ICON_GAP_PX (the tune: 1px more there). */
 export const COUNTER_SPINNER_LEAD_PX = 1
 /** The grid's ink is 14 of its 24-unit height (StatusGlyphs), so the svg is
  *  drawn this many em tall to make the ink COUNTER_SPINNER_INK_EM tall. */

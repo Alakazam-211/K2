@@ -1,11 +1,11 @@
-// The "Split into columns" button and the pinned tab (Rosson 2026-10-16):
+// The "Split into columns" button and the pinned tab:
 //   1. On the pinned Chat/Inbox tab → the new column starts EMPTY.
 //   2. On any other tab → that tab MOVES (same id, PTY untouched) into the
 //      new column, which gets focus, and the source column shows the
 //      pinned tab.
 //   Fallbacks: no pinned tab → still move the tab when the source keeps
 //   another one; the source's only tab stays and the new column starts
-//   empty. A split never makes a terminal (Rosson 2026-11-09).
+//   empty. A split never makes a terminal.
 //   Every new column (2nd, 3rd) follows the same rule, from the FOCUSED
 //   column (the split button keeps the focus where it was).
 //   An empty column must survive serialize → restore and the 409 merge.
@@ -264,7 +264,7 @@ describe('split button fallbacks (no pinned tab)', () => {
   })
 })
 
-describe('every new column follows the 2nd column’s rule (Rosson 2026-11-09)', () => {
+describe('every new column follows the 2nd column’s rule', () => {
   // The reported path: Chat pinned in column 0, the 2nd column opened from a
   // regular tab, then the 3rd column opened with a fresh terminal.
   beforeEach(() => {

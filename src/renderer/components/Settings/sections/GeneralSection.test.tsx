@@ -406,7 +406,7 @@ describe('Settings → General, connected to another server', () => {
     hostname: 'lab.k2.dev',
     port: 443,
     secure: true,
-    username: 'rosson',
+    username: 'rosita',
     token: 'tok',
     remember: true,
     lastConnectedAt: null,

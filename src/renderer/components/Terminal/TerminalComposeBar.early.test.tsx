@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The Thread's message box before the session is ready (Rosson 2026-11-10:
-// "Even if the terminal hasn't loaded yet … The user should be able to type
-// there"): editable at once, the text, caret and focus kept when the
+// The Thread's message box before the session is ready (even
+// if the terminal hasn't loaded yet, the person can type
+// there): editable at once, the text, caret and focus kept when the
 // session comes up (in place, or across the remount from the pinned Chat's
 // starting body to its terminal pane), sent through the Thread route
 // without a session, and kept when a send or the start fails.

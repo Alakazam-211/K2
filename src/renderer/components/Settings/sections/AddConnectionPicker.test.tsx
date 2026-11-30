@@ -73,7 +73,7 @@ const ROSTERS = {
       host: '',
       status: 'ok',
       error: null,
-      agents: [agent('ws-billing', 'Billing', 'billing'), agent('ws-cortana', 'Cortana', 'cortana'), agent(SELF, 'News desk', 'news')],
+      agents: [agent('ws-billing', 'Billing', 'billing'), agent('ws-corvina', 'Corvina', 'corvina'), agent(SELF, 'News desk', 'news')],
     },
     {
       kind: 'peer',
@@ -112,7 +112,7 @@ const ROSTERS = {
       repair_recommended: false,
       status: 'ok',
       error: null,
-      agents: [agent('r1', 'Argus', 'argus'), agent('r2', 'Cortana', 'cortana', ['cora']), agent('r3', 'globex', 'globex')],
+      agents: [agent('r1', 'Argus', 'argus'), agent('r2', 'Corvina', 'corvina', ['cora']), agent('r3', 'globex', 'globex')],
     },
   ],
   timeout_secs: 5,
@@ -182,7 +182,7 @@ beforeEach(() => {
   cli.handler = ok(ROSTERS)
   useProjectsStore.setState({
     projects: [
-      project('ws-cortana', 'Cortana', 'cortana'),
+      project('ws-corvina', 'Corvina', 'corvina'),
       project('ws-billing', 'Billing', 'billing'),
       project(SELF, 'News desk', 'news'),
     ] as never,
@@ -196,8 +196,8 @@ describe('AddConnectionPicker: sections in the daemon order', () => {
     render(<Harness />)
     await screen.findByText('RPM')
     expect(sectionKeys()).toEqual(['local', 'peer:fp-acme', 'peer:fp-old', 'peer:fp-rpm'])
-    expect(rowLabels('local')).toEqual(['Billing', 'Cortana'])
-    expect(rowLabels('peer:fp-rpm')).toEqual(['Argus', 'Cortana', 'globex'])
+    expect(rowLabels('local')).toEqual(['Billing', 'Corvina'])
+    expect(rowLabels('peer:fp-rpm')).toEqual(['Argus', 'Corvina', 'globex'])
     // The handle and the server are the row's detail (a peer names its
     // workspace freely; the server is always beside it); the host also sits
     // beside the server name.
@@ -259,10 +259,10 @@ describe('AddConnectionPicker: search and keyboard', () => {
     await screen.findByText('RPM')
     fireEvent.change(search(), { target: { value: 'rpm cort' } })
     expect(sectionKeys()).toEqual(['peer:fp-rpm'])
-    expect(rowLabels('peer:fp-rpm')).toEqual(['Cortana'])
+    expect(rowLabels('peer:fp-rpm')).toEqual(['Corvina'])
 
     fireEvent.change(search(), { target: { value: 'cora' } })
-    expect(rowLabels('peer:fp-rpm')).toEqual(['Cortana'])
+    expect(rowLabels('peer:fp-rpm')).toEqual(['Corvina'])
 
     fireEvent.change(search(), { target: { value: 'acme.k2' } })
     expect(sectionKeys()).toEqual(['peer:fp-acme'])
@@ -282,18 +282,18 @@ describe('AddConnectionPicker: search and keyboard', () => {
     render(<Harness local={['ws-billing']} onAddLocal={onAddLocal} onAddRemote={onAddRemote} />)
     await screen.findByText('RPM')
     const box = search()
-    // Billing is connected: the first pickable row is Cortana (This server).
+    // Billing is connected: the first pickable row is Corvina (This server).
     fireEvent.keyDown(box, { key: 'ArrowDown' })
-    expect(box.getAttribute('aria-activedescendant')).toBe(option('local', 'Cortana').id)
+    expect(box.getAttribute('aria-activedescendant')).toBe(option('local', 'Corvina').id)
     fireEvent.keyDown(box, { key: 'ArrowDown' })
     expect(box.getAttribute('aria-activedescendant')).toBe(option('peer:fp-acme', 'Adam').id)
     fireEvent.keyDown(box, { key: 'ArrowUp' })
     fireEvent.keyDown(box, { key: 'Enter' })
     // The first Enter only arms the confirm.
-    expect(document.querySelector('[data-picker-confirm]')?.textContent).toContain('Connect News desk ↔ Cortana?')
+    expect(document.querySelector('[data-picker-confirm]')?.textContent).toContain('Connect News desk ↔ Corvina?')
     expect(onAddLocal).not.toHaveBeenCalled()
     fireEvent.keyDown(box, { key: 'Enter' })
-    await waitFor(() => expect(onAddLocal).toHaveBeenCalledWith('ws-cortana'))
+    await waitFor(() => expect(onAddLocal).toHaveBeenCalledWith('ws-corvina'))
     expect(onAddRemote).not.toHaveBeenCalled()
 
     fireEvent.change(box, { target: { value: 'jobs' } })
@@ -316,13 +316,13 @@ describe('AddConnectionPicker: search and keyboard', () => {
 describe('AddConnectionPicker: connected agents and adding', () => {
   it('shows agents already connected checked, and clicking one does nothing', async () => {
     const onAddRemote = vi.fn(async () => null)
-    render(<Harness local={['ws-cortana']} remote={['argus::rpm.k2.dev']} onAddRemote={onAddRemote} />)
+    render(<Harness local={['ws-corvina']} remote={['argus::partner.k2.dev']} onAddRemote={onAddRemote} />)
     await screen.findByText('RPM')
     const argus = option('peer:fp-rpm', 'Argus')
     expect(argus.getAttribute('data-row-state')).toBe('checked')
     expect(argus.getAttribute('title')).toBe('Already connected to argus::rpm.k2.dev')
-    expect(option('local', 'Cortana').getAttribute('data-row-state')).toBe('checked')
-    expect(option('peer:fp-rpm', 'Cortana').getAttribute('data-row-state')).toBe('pickable')
+    expect(option('local', 'Corvina').getAttribute('data-row-state')).toBe('checked')
+    expect(option('peer:fp-rpm', 'Corvina').getAttribute('data-row-state')).toBe('pickable')
     fireEvent.click(argus)
     expect(onAddRemote).not.toHaveBeenCalled()
   })
@@ -346,11 +346,11 @@ describe('AddConnectionPicker: connected agents and adding', () => {
   it('names the server beside a peer workspace in the confirm, even one named like a local agent', async () => {
     render(<Harness />)
     await screen.findByText('RPM')
-    // RPM has a workspace called Cortana, as This server does.
-    fireEvent.click(option('peer:fp-rpm', 'Cortana'))
+    // RPM has a workspace called Corvina, as This server does.
+    fireEvent.click(option('peer:fp-rpm', 'Corvina'))
     const confirm = document.querySelector('[data-picker-confirm]') as HTMLElement
-    expect(confirm.textContent).toContain('Connect News desk ↔ Cortana · rpm.k2.dev?')
-    expect(within(option('peer:fp-rpm', 'Cortana')).getByText('cortana · rpm.k2.dev')).toBeTruthy()
+    expect(confirm.textContent).toContain('Connect News desk ↔ Corvina · partner.k2.dev?')
+    expect(within(option('peer:fp-rpm', 'Corvina')).getByText('corvina · partner.k2.dev')).toBeTruthy()
   })
 
   it('shows an add error in the footer and keeps the picker open', async () => {
@@ -378,8 +378,8 @@ describe('AddConnectionPicker: who each row is, and the confirm (0.46.18)', () =
         ...ROSTERS.servers[0],
         agents: [
           { ...agent('ws-billing', 'Billing', 'billing'), ...rich(2, '~/clients/billing', 'Billing desk') },
-          { ...agent('ws-cortana', 'Cortana', 'cortana'), ...rich(40, '~/hub/cortana', 'Cortana') },
-          { ...agent('ws-cortana2', 'Cortana', 'cortana-staff'), ...rich(1, '~/staff/cortana', 'Cortana') },
+          { ...agent('ws-corvina', 'Corvina', 'corvina'), ...rich(40, '~/hub/corvina', 'Corvina') },
+          { ...agent('ws-corvina2', 'Corvina', 'corvina-staff'), ...rich(1, '~/staff/corvina', 'Corvina') },
         ],
       },
     ],
@@ -393,13 +393,13 @@ describe('AddConnectionPicker: who each row is, and the confirm (0.46.18)', () =
     const details = [...sectionEl('local').querySelectorAll('[data-row-detail]')].map((d) => d.textContent)
     expect(details).toEqual([
       '@billing · ~/clients/billing · 2 connections',
-      '@cortana · ~/hub/cortana · 40 connections',
-      '@cortana-staff · ~/staff/cortana · 1 connection',
+      '@corvina · ~/hub/corvina · 40 connections',
+      '@corvina-staff · ~/staff/corvina · 1 connection',
     ])
     expect(sectionEl('local').querySelectorAll('[data-hub]').length).toBe(1)
     fireEvent.change(search(), { target: { value: 'staff' } })
-    expect(rowLabels('local')).toEqual(['Cortana'])
-    expect(sectionEl('local').querySelector('[data-row-detail]')?.textContent).toContain('@cortana-staff')
+    expect(rowLabels('local')).toEqual(['Corvina'])
+    expect(sectionEl('local').querySelector('[data-row-detail]')?.textContent).toContain('@corvina-staff')
   })
 
   it('a pick arms a one-line confirm that names a hub; Cancel connects nothing', async () => {
@@ -408,12 +408,12 @@ describe('AddConnectionPicker: who each row is, and the confirm (0.46.18)', () =
     render(<Harness onAddLocal={onAddLocal} />)
     await waitFor(() => expect(sectionEl('local').querySelectorAll('[data-hub]').length).toBe(1))
     const hubRow = [...sectionEl('local').querySelectorAll('[role="option"]')].find((r) =>
-      r.textContent?.includes('@cortana ·'),
+      r.textContent?.includes('@corvina ·'),
     ) as HTMLElement
     fireEvent.click(hubRow)
     const confirm = document.querySelector('[data-picker-confirm]') as HTMLElement
-    expect(confirm.textContent).toContain('Connect News desk ↔ Cortana?')
-    expect(confirm.querySelector('[data-confirm-hub]')?.textContent).toContain('Cortana is a hub: 40 connections.')
+    expect(confirm.textContent).toContain('Connect News desk ↔ Corvina?')
+    expect(confirm.querySelector('[data-confirm-hub]')?.textContent).toContain('Corvina is a hub: 40 connections.')
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
     expect(document.querySelector('[data-picker-confirm]')).toBeNull()
     expect(onAddLocal).not.toHaveBeenCalled()
@@ -421,7 +421,7 @@ describe('AddConnectionPicker: who each row is, and the confirm (0.46.18)', () =
     // A note for both agents rides the connection (papercut 8).
     fireEvent.change(screen.getByLabelText('Note for both agents'), { target: { value: '  brief only  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await waitFor(() => expect(onAddLocal).toHaveBeenCalledWith('ws-cortana', 'brief only'))
+    await waitFor(() => expect(onAddLocal).toHaveBeenCalledWith('ws-corvina', 'brief only'))
     expect(onAddLocal).toHaveBeenCalledTimes(1)
   })
 })
@@ -431,7 +431,7 @@ describe('AddConnectionPicker: honest states', () => {
     let release: (v: unknown) => void = () => undefined
     cli.handler = () => new Promise((r) => (release = r))
     render(<Harness />)
-    expect(rowLabels('local')).toEqual(['Billing', 'Cortana'])
+    expect(rowLabels('local')).toEqual(['Billing', 'Corvina'])
     expect(sectionEl('peers-pending').textContent).toContain('Asking paired servers… (5 s at most each)')
     await act(async () => release(ROSTERS))
     await screen.findByText('RPM')
@@ -444,7 +444,7 @@ describe('AddConnectionPicker: honest states', () => {
     }
     render(<Harness />)
     await screen.findByText(/Connect agents across servers is off on this server/)
-    expect(rowLabels('local')).toEqual(['Billing', 'Cortana'])
+    expect(rowLabels('local')).toEqual(['Billing', 'Corvina'])
     expect(cli.calls.map((c) => c.route)).toEqual(['federation/peer-rosters', 'federation/peers'])
   })
 
@@ -493,7 +493,7 @@ describe('AddConnectionPicker: honest states', () => {
   })
 })
 
-// Rosson's 0.46.1 RC smoke: a click on blank space outside the picker did
+// The 0.46.1 RC smoke: a click on blank space outside the picker did
 // not close it; only the + did. The real Connections panel, + and all.
 describe('Connections panel: the + picker closes like a popover', () => {
   const panelRoutes: Handler = async (route) => {

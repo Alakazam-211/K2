@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Rosson 2026-10-16: "When I send messages, if the agent is still working we
+// "When I send messages, if the agent is still working we
 // don't need to collapse the activity dog ear and then re-open it."
 //
 // A message sent mid-turn makes the daemon end the open turn `superseded` at

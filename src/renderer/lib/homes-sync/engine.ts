@@ -1,6 +1,6 @@
 // homes-sync-v1 (0.46.1) — the pure merge engine for a device's Homes.
 //
-// Local-first (Rosson, ticket 4f537560): the device's own `k2.homes.v1` is
+// Local-first (ticket 4f537560): the device's own `k2.homes.v1` is
 // the working copy and the only thing the UI reads. The home server is the
 // sync peer. This module holds no timers and does no I/O: the runner
 // (`runner.ts`) feeds it the local Homes and the server's answers and

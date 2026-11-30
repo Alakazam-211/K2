@@ -51,7 +51,7 @@ describe('picker', () => {
       t('lead'),
       t('k5', { kind: 'system' }),
       t('general'),
-      t('mine', { origin: 'library', author: 'user:rosson' }),
+      t('mine', { origin: 'library', author: 'user:rosita' }),
       t('chief-of-staff', { kind: 'system' }),
       t('writer'),
     ])
@@ -60,7 +60,7 @@ describe('picker', () => {
   })
 
   it('names authors plainly', () => {
-    expect(authorLabel('user:rosson')).toBe('rosson')
+    expect(authorLabel('user:rosita')).toBe('rosita')
     expect(authorLabel('agent:scout')).toBe('the agent scout')
     expect(authorLabel('K2')).toBe('K2')
   })

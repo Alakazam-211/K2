@@ -109,7 +109,7 @@ export function composeEmptyEnterSequence(e: {
 /**
  * Composer 1c (D4) — renderer-hide predicate. The composer shows for every
  * person who can reach the room: the owner, and any login (Admin or Member)
- * on a remote server. Rosson 2026-10-16: people who log in can always
+ * on a remote server. People who log in can always
  * message agents — their role decides it on the daemon
  * (`authorize_send_message`), not the per-agent "Let agents on other
  * servers message this agent" switch, which covers federated agents only.
@@ -647,7 +647,7 @@ type ComposeAutosizeEl = {
  * browser clamps that list's `scrollTop` to its new (smaller) maximum, and
  * when the box grows back the list has lost the box's height off its
  * bottom. On every keystroke: a ticket's discussion jumped up to the top
- * of the last message while typing (Rosson 2026-10-24).
+ * of the last message while typing.
  */
 export function applyComposeTextareaAutosize(el: ComposeAutosizeEl, fontSize: number): void {
   if (!el.value) {

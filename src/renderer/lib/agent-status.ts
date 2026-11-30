@@ -1,5 +1,5 @@
-// One agent status language (plan-agent-status-unify-v1 §3, approved by
-// Rosson Long 2026-10-16). Every agent row (Agents nav, Home nav, Active
+// One agent status language (plan-agent-status-unify-v1 §3).
+// Every agent row (Agents nav, Home nav, Active
 // drawer; tabs reuse it) draws four slots at its right edge:
 //
 //   working | heartbeat | status-or-live | number

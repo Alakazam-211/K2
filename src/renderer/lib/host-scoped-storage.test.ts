@@ -59,7 +59,7 @@ function host(over: Partial<ConnectHost>): ConnectHost {
   return {
     id: 'a',
     label: 'A',
-    hostname: 'rosson.k2.dev',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
     token: 'tok-a',
@@ -105,7 +105,7 @@ describe('MS64 one-time migration of the three key formats', () => {
     storage.setItem('k2.showLaunchBar.gone:old.k2.dev:443', '0')
     storage.setItem('k2:session-view-tab:local:conv-1', 'split')
     storage.setItem('k2:session-view-split:lan-id:192.168.1.20:38471:conv-2', '{"left":"chat"}')
-    storage.setItem('k2:project-groups:last-seen:a:rosson.k2.dev:443:g1', '1700000000')
+    storage.setItem('k2:project-groups:last-seen:a:rosita.k2.dev:443:g1', '1700000000')
     storage.setItem('k2:project-groups:last-seen:gone:old.k2.dev:443:g2', '1700000001')
     // Not ours: untouched.
     storage.setItem('k2.homes.v1', '{"version":1,"homes":[]}')
@@ -132,7 +132,7 @@ describe('MS64 one-time migration of the three key formats', () => {
       'local|urls-ports.section-collapsed.p1': 'closed',
       'local|workspace-api.section-collapsed.p1': 'open',
       'local|worktrees.section-collapsed.p1': 'closed',
-      'rosson.k2.dev|k2:project-groups:last-seen:g1': '1700000000',
+      'rosita.k2.dev|k2:project-groups:last-seen:g1': '1700000000',
     })
   })
 
@@ -165,7 +165,7 @@ describe('MS52 f — same workspace key on two servers never shares a key', () =
     const a = scopeForHost(A)
     const b = scopeForHost(B)
     const base = `urls-ports.section-collapsed.${PROJECT}`
-    expect(scopedKey(a, base)).toBe(`rosson.k2.dev|${base}`)
+    expect(scopedKey(a, base)).toBe(`rosita.k2.dev|${base}`)
     expect(scopedKey(b, base)).toBe(`zoe.k2.dev|${base}`)
   })
 
@@ -178,7 +178,7 @@ describe('MS52 f — same workspace key on two servers never shares a key', () =
     expect(st.getSelected(a, PROJECT, WORKSPACE)).toBe('tab-on-a')
     expect(useSelectedTabsStore.getState().getSelected(b, PROJECT, WORKSPACE)).toBe('tab-on-b')
     expect(JSON.parse(mem.getItem('k2so:selected-tabs')!)).toEqual({
-      [`rosson.k2.dev|${PROJECT}:${WORKSPACE}`]: 'tab-on-a',
+      [`rosita.k2.dev|${PROJECT}:${WORKSPACE}`]: 'tab-on-a',
       [`zoe.k2.dev|${PROJECT}:${WORKSPACE}`]: 'tab-on-b',
     })
   })
@@ -213,9 +213,9 @@ describe('MS60 — Home rows on plain http:80 keep their port', () => {
   const HTTP80 = { hostname: 'box.lan', port: 80, secure: false }
 
   it('rewrites a bare host whose only saved match is http:80', () => {
-    const out = migrateHomeRowHostKeys(homes(['anna::box.lan', 'cortana::local']), [HTTP80])
+    const out = migrateHomeRowHostKeys(homes(['anna::box.lan', 'corvina::local']), [HTTP80])
     expect(out).not.toBe(null)
-    expect(out![0]!.rows.map((r) => r.address)).toEqual(['anna::box.lan:80', 'cortana::local'])
+    expect(out![0]!.rows.map((r) => r.address)).toEqual(['anna::box.lan:80', 'corvina::local'])
   })
 
   it('leaves rows alone when an https entry still matches, or nothing is saved', () => {
@@ -223,6 +223,6 @@ describe('MS60 — Home rows on plain http:80 keep their port', () => {
       migrateHomeRowHostKeys(homes(['anna::box.lan']), [HTTP80, { hostname: 'box.lan', port: 443, secure: true }]),
     ).toBe(null)
     expect(migrateHomeRowHostKeys(homes(['anna::box.lan']), [])).toBe(null)
-    expect(migrateHomeRowHostKeys(homes(['anna::rosson.k2.dev']), [A])).toBe(null)
+    expect(migrateHomeRowHostKeys(homes(['anna::rosita.k2.dev']), [A])).toBe(null)
   })
 })

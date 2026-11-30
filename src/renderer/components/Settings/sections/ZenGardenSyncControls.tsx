@@ -10,7 +10,7 @@
 //   - Keep in sync: `POST zen/garden/sync {garden, part: "both", sync}`.
 //     One part synced and one a copy shows a dash; a click syncs both.
 //     Checked (or the dash): a tag to its right names the template the
-//     Garden follows (Rosson 2026-10-13). A Garden made from scratch
+//     Garden follows. A Garden made from scratch
 //     (`k2.blank@1`, or no template) has nothing to follow: the box is off
 //     and disabled, with no tag.
 // After either change, an 8 s toast with Undo. A daemon without

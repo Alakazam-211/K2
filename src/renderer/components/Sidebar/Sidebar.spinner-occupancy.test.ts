@@ -65,7 +65,7 @@ describe('SingleProjectItem reserved two-row template', () => {
   })
 
   it('line 2 (tag + cluster + number) sits 2px below line 1 (name + presence)', () => {
-    // Rosson 2026-10-16: the whole second line moves down, not just the
+    // The whole second line moves down, not just the
     // number. mt-0.5 = 2px; 16 + 2 + 14 = 32 = the avatar, so height holds.
     expect(agentRowButton).toContain('data-agent-row-line2="" className="mt-0.5 h-3.5 min-h-3.5 leading-none')
     expect(agentRowButton).not.toMatch(/flex flex-col[^"]*gap-/)

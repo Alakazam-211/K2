@@ -1,4 +1,4 @@
-// Tickets board — the ticket detail (0.43.2 quick redesign, Rosson).
+// Tickets board — the ticket detail (0.43.2 quick redesign).
 //
 //   - A slim header that stays put: the title, Expand, Open in window and
 //     the chat toggle (Hide chat / Show chat, remembered per window); under

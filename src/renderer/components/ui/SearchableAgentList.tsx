@@ -121,7 +121,7 @@ export function matchesAgentRow(row: AgentListRow, query: string): boolean {
 
 /** Fuzzy-ish match (0.46.1): every whitespace-separated token of the query
  *  is a substring of the label or some keyword, in any order, ignoring
- *  case. So "rpm cort" finds Cortana on rpm. An empty query matches. */
+ *  case. So "rpm cort" finds Corvina on rpm. An empty query matches. */
 export function tokenAndMatch(row: AgentListRow, query: string): boolean {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return true

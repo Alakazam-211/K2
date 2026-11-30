@@ -1,6 +1,6 @@
 // prd-zen-gardens-v1 G1, G21 — Zen is a mode of the WINDOW: one remembered
 // on/off per window, plus the Garden that window shows, plus the view its
-// nav rail shows (Rosson 2026-10-04: My Home, Agents, Projects or Tickets,
+// nav rail shows (My Home, Agents, Projects or Tickets,
 // all inside Zen).
 //
 // localStorage `k2.zen.window.v1.<window label>` =
@@ -11,7 +11,7 @@
 // has no doc, so it starts outside Zen. The Gardens themselves are shared by
 // every window: they live in this computer's daemon (`zen-gardens.ts`).
 //
-// Per-Home Zen never shipped (Rosson 2026-10-04): there is no import from
+// Per-Home Zen never shipped: there is no import from
 // its old per-Home store.
 //
 // Storage can throw (private mode, quota, a locked-down webview): reads and
@@ -31,7 +31,7 @@ export function zenWindowKey(label: string): string {
   return `${ZEN_WINDOW_KEY_PREFIX}${label}`
 }
 
-/** What a Garden's nav rail shows in this window (Rosson 2026-10-04). My
+/** What a Garden's nav rail shows in this window. My
  *  Home is the Garden's own page; the others are Zen versions of the app
  *  pages, drawn inside the Garden. */
 export type ZenRailView = 'home' | 'agents' | 'projects' | 'tickets'

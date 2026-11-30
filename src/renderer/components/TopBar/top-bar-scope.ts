@@ -105,7 +105,7 @@ export function roomServerState(status: PoolHostStatus | null): RoomServerState 
   return 'ok'
 }
 
-/** Q3 (Rosson's default, 2026-10-03): only an Admin or Owner may change
+/** Q3 (2026-10-03): only an Admin or Owner may change
  *  Keep awake. The daemon enforces it (route floor Admin) and says so per
  *  login in the status (`canChange`). From a room, the pool's role must
  *  also be Admin or Owner: a Member, or a role not read yet, is read-only. */

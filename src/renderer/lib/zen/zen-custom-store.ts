@@ -60,7 +60,7 @@ export const ZEN_STORE_VERBS: ReadonlySet<string> = new Set([
   'compute.nodes',
   // garden-person-rows-v1 (0.46.3): the App rows a Garden shares, answered
   // by the same daemon door as the person on this computer (no project
-  // chat on the bridge, Rosson 2026-10-20).
+  // chat on the bridge).
   'thread.catchup',
   'thread.unread',
   'thread.mute',
@@ -88,7 +88,7 @@ export const ZEN_STORE_VERBS: ReadonlySet<string> = new Set([
   'store.grantees',
 ])
 
-/** Reads a widget polls for a snapshot of now (Rosson 2026-11-16: the
+/** Reads a widget polls for a snapshot of now (once the
  *  Compute Garden's Compute load tile stopped following its nodes). Each
  *  is answered within {@link ZEN_STORE_READ_DEADLINE_MS}: the daemon's
  *  answer, or `unreachable` (retryable). A widget chains its next poll on

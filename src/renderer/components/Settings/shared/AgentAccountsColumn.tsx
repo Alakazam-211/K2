@@ -22,7 +22,7 @@
 // (`AutoNextRow`: the daemon presses that same Next at 99% of the limit).
 //
 // The server default is always first in its provider's card, as on the
-// phone (Rosson 2026-11-15), so nobody goes hunting for it; the rest keep
+// phone, so nobody goes hunting for it; the rest keep
 // the daemon's order. Make default moves the row up as soon as the switch
 // is sent (a short move, none under reduced motion), keeps keyboard focus
 // on that row and says so politely; a refusal puts it back. With no

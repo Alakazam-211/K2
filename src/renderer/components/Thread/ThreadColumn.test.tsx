@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A narrow Thread column lets bubbles and cards use its full width
-// (Rosson 2026-10-18). The column measures itself (ResizeObserver); under
+//. The column measures itself (ResizeObserver); under
 // 480px a message's max width is the column less a 12px inset, at or above
 // it the old `min(78%, 46rem)`.
 
@@ -180,12 +180,12 @@ describe('the Zen Garden Thread widget (phone width)', () => {
         throw new Error(`unexpected bridge verb ${verb}`)
       },
     } as unknown as ZenWidgetBridge
-    const row = { address: 'cortana::local', label: 'cortana', hostKey: 'local', server: null, working: false, activity: 'idle', reach: 'live', state: 'ok', people: [] } as unknown as ZenAgentRow
+    const row = { address: 'corvina::local', label: 'corvina', hostKey: 'local', server: null, working: false, activity: 'idle', reach: 'live', state: 'ok', people: [] } as unknown as ZenAgentRow
     const { getByTestId } = render(<ZenConversation bridge={bridge} row={row} />)
     expect(listener).not.toBeNull()
     act(() =>
       listener!({
-        address: 'cortana::local',
+        address: 'corvina::local',
         phase: 'ready',
         note: null,
         items: [item('a', 'theirs'), { ...item('b', 'mine'), doc: { ...item('b', 'mine').doc, from: 'me', via: 'compose' } } as OverlayThreadItem],
@@ -240,7 +240,7 @@ describe('ThreadBubble: a handoff card from another server', () => {
       id: 'h1',
       doc: { id: 'h1', kind: 'handoff', from: 'k2', created_at: 0, body: 'sales sent STRIPE_KEY.', handoff },
     }) as unknown as OverlayThreadItem
-  const raw = { deliveryId: 'hd_1', name: 'STRIPE_KEY', from: 'sales::rosson.k2.dev', kind: 'api_key', note: '', status: 'pending' }
+  const raw = { deliveryId: 'hd_1', name: 'STRIPE_KEY', from: 'sales::rosita.k2.dev', kind: 'api_key', note: '', status: 'pending' }
 
   it('a doc without hosts draws the card', () => {
     const r = render(<ThreadBubble item={doc(raw)} mine={false} author="sales" timeLabel="now" viewer={null} />)
@@ -254,9 +254,9 @@ describe('ThreadBubble: a handoff card from another server', () => {
 
   it('a room this window can’t decide in (view-only) says to open the server directly', () => {
     const r = render(
-      <ThreadBubble item={doc(raw)} mine={false} author="sales" timeLabel="now" viewer={null} handoffRemoteHost="rosson.k2.dev" />,
+      <ThreadBubble item={doc(raw)} mine={false} author="sales" timeLabel="now" viewer={null} handoffRemoteHost="rosita.k2.dev" />,
     )
-    expect(r.getByTestId('thread-handoff-remote').textContent).toBe('Open rosson.k2.dev directly to accept this.')
+    expect(r.getByTestId('thread-handoff-remote').textContent).toBe('Open rosita.k2.dev directly to accept this.')
     expect(r.queryByTestId('thread-handoff-accept')).toBeNull()
   })
 })

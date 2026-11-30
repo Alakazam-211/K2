@@ -23,7 +23,7 @@
 //     fingers move (0.46.18, "laggy" on 0.46.17).
 // A commit glides the strip all the way to the next group first; the
 // group switches when the glide lands, so the bar's accent moves then.
-// There is no reduced-motion variant: the swipe always slides (Rosson).
+// There is no reduced-motion variant: the swipe always slides.
 //
 // No layout reads per event: whether a wheel event may swipe (it walks up
 // from the target reading scroll sizes) is asked once per target per

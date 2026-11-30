@@ -82,7 +82,7 @@ function member(handle: string, name: string, o: Record<string, unknown> = {}): 
 const caret = (text: string) => ({ root: 'source', anchor: DOC.indexOf(text), head: DOC.indexOf(text) })
 const roster = (t: ScriptedTransport, members: Record<string, unknown>[]): void =>
   act(() => t.push({ type: 'roster_event', event: { kind: 'snapshot', version: 1, members, watching: 0 } }))
-const everyone = [member(SELF, 'Rosson', { self: true }), member('agent:atlas', 'Atlas', { kind: 'agent', cursor: caret('Clone it.') }), member('person:brook', 'Brook', { away: true })]
+const everyone = [member(SELF, 'Rosita', { self: true }), member('agent:atlas', 'Atlas', { kind: 'agent', cursor: caret('Clone it.') }), member('person:brook', 'Brook', { away: true })]
 
 async function open(t: ScriptedTransport, o: { onCoreOff?: () => void; width?: number } = {}) {
   const r = render(<LiveEditorFile scope={scope} filePath="/w/README.md" kind="markdown" roomReadOnly={null} onCoreOff={o.onCoreOff ?? (() => undefined)} width={o.width ?? 1440} createTransport={() => t} />)

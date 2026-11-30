@@ -1,7 +1,7 @@
 // The top bar's centre title (Agents and Home).
 //
 // Local agent (the window's own server): `agent / branch`, as before.
-// 0.46.0 experiment (Rosson 2026-10-16): when Home shows an agent on ANOTHER
+// 0.46.0 experiment: when Home shows an agent on ANOTHER
 // server, the title leads with that server, drawn like the server switcher
 // draws one: the server icon whose two LEDs are that server's status light,
 // then its name (the picker's label, truncated with an ellipsis, the full

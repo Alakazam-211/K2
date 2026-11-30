@@ -1,5 +1,5 @@
-// Settings → Apps → This server (0.46.3, "Apps on for real"; Rosson
-// 2026-10-20). Set up Apps on the window's server from the desktop app, with
+// Settings → Apps → This server (0.46.3, "Apps on for real").
+// Set up Apps on the window's server from the desktop app, with
 // no terminal on the box: the owner logs in over K2 Connect (or is local)
 // and everything here goes to that server (`primaryScope()`).
 //

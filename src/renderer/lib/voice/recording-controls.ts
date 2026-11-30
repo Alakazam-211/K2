@@ -1,7 +1,7 @@
 // K2 0.46.11 (Sew 0.9.0): the call bar's Record and Stop, and K2's own
 // recording notice for its voice rooms.
 //
-// Rosson 2026-11-10: in K2's own rooms people are told a recording is on and
+// In K2's own rooms people are told a recording is on and
 // can't opt out. The notice has one acknowledgement ("OK": the person's grant,
 // sent with the notice version they saw) and "Leave call". There is no "join
 // without being recorded" and no "stop recording me": the daemon sets each K2

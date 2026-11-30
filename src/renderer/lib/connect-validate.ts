@@ -101,8 +101,8 @@ export async function validateHost(
 /**
  * Parse a user-entered K2 server URL (connect-users #617) into the
  * hostname / secure / port fields a ConnectHost needs. Accepts a bare
- * host (`rosson.k2.dev`) — defaulted to `https://` — or a full URL
- * (`https://rosson.k2.dev`, `http://192.168.1.5:47800`).
+ * host (`rosita.k2.dev`) — defaulted to `https://` — or a full URL
+ * (`https://rosita.k2.dev`, `http://192.168.1.5:47800`).
  *
  *   - scheme `https` (or absent, non-RFC1918) → secure:true, port defaults to 443
  *   - scheme `http`                          → secure:false, port defaults to 80

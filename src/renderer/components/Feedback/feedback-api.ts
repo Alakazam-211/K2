@@ -406,7 +406,7 @@ export const TICKET_SCOPES: ReadonlyArray<{ value: TicketScope; label: string }>
   { value: 'all', label: 'All' },
 ]
 
-/** The board opens on Waiting on me (GitHub #75, Rosson 2026-10-10); a
+/** The board opens on Waiting on me (GitHub #75); a
  *  person can change it in Settings → Tickets (`lib/ticket-open-pref.ts`). */
 export const DEFAULT_TICKET_SCOPE: TicketScope = 'waiting'
 
@@ -449,7 +449,7 @@ export function isAssignedToMe(
 }
 
 /** The statuses "Waiting on me" keeps: a new ticket still waiting for an
- *  answer, and one marked Needs discussion (Rosson 2026-10-16). */
+ *  answer, and one marked Needs discussion. */
 export function isWaitingOnSomeone(status: FeedbackStatus): boolean {
   return status === 'waiting' || status === 'needs_discussion'
 }
@@ -470,7 +470,7 @@ export function filterByScope<T extends { status: FeedbackStatus; assignees?: st
 }
 
 /** Up to two initials for an assignee chip: "julie" → "J",
- *  "Rosson Long" → "RL", the wire `owner` → "O". */
+ *  "Rosita Long" → "RL", the wire `owner` → "O". */
 export function assigneeInitials(name: string): string {
   const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
   if (parts.length === 0) return '?'

@@ -1,4 +1,4 @@
-// A menu's lit row stays inside the menu's shape (Rosson 2026-11-14): the
+// A menu's lit row stays inside the menu's shape: the
 // rows sit --inset-menu in from the edge, and a row's corner runs parallel
 // to the menu's: in Glass its radius is the menu's less the inset (the
 // phone's hold menu: a 16px box, rows 6px in, 10px corners); in Terminal it

@@ -6,7 +6,7 @@ import type { ProjectWithWorkspaces } from '@/stores/projects'
 import { Toggle } from '@/components/ui'
 import { SETTING_ROW_HINT, SETTING_ROW_LABEL, SaveError, SaveNote, SettingSwitchRow, useSaveStatus } from '../controls/SettingControls'
 
-/** Per-agent switch label (Rosson 2026-10-16). */
+/** Per-agent switch label. */
 export const AGENT_SWITCH_LABEL = 'Let agents on other servers message this agent'
 /** Shown while the per-agent switch is off. */
 export const AGENT_SWITCH_OFF_TEXT =

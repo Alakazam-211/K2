@@ -4,8 +4,8 @@ import {
   type ResolvableProject,
 } from './resolveHost'
 
-// Two workspaces: K2 (globally active, running heartbeats) and HK47.
-// Issue #7: opening HK47's history panel showed K2's chats because the
+// Two workspaces: K2 (globally active, running heartbeats) and HK99.
+// Issue #7: opening HK99's history panel showed K2's chats because the
 // component resolved from the GLOBAL active pointers (which pointed at
 // K2) instead of the host workspace the panel was mounted inside.
 const K2: ResolvableProject = {
@@ -16,25 +16,25 @@ const K2: ResolvableProject = {
     { id: 'ws-k2-feat', branch: 'feat/x', worktreePath: '/repos/k2-feat' },
   ],
 }
-const HK47: ResolvableProject = {
-  id: 'proj-hk47',
-  path: '/repos/hk47',
-  workspaces: [{ id: 'ws-hk47-main', branch: 'main', worktreePath: null }],
+const HK99: ResolvableProject = {
+  id: 'proj-hk99',
+  path: '/repos/hk99',
+  workspaces: [{ id: 'ws-hk99-main', branch: 'main', worktreePath: null }],
 }
-const PROJECTS = [K2, HK47]
+const PROJECTS = [K2, HK99]
 
 describe('resolveChatHistoryHost', () => {
   it('binds to the HOST project by path even when another project is globally active (#7)', () => {
-    // Global pointers say K2 is active, but the panel is mounted in HK47.
-    const r = resolveChatHistoryHost(PROJECTS, '/repos/hk47', 'proj-k2', 'ws-k2-main')
-    expect(r.project?.id).toBe('proj-hk47')
-    expect(r.projectPath).toBe('/repos/hk47')
+    // Global pointers say K2 is active, but the panel is mounted in HK99.
+    const r = resolveChatHistoryHost(PROJECTS, '/repos/hk99', 'proj-k2', 'ws-k2-main')
+    expect(r.project?.id).toBe('proj-hk99')
+    expect(r.projectPath).toBe('/repos/hk99')
     // Crucially NOT K2.
     expect(r.project?.id).not.toBe('proj-k2')
   })
 
   it('resolves a worktree workspace by matching worktreePath', () => {
-    const r = resolveChatHistoryHost(PROJECTS, '/repos/k2-feat', 'proj-hk47', 'ws-hk47-main')
+    const r = resolveChatHistoryHost(PROJECTS, '/repos/k2-feat', 'proj-hk99', 'ws-hk99-main')
     expect(r.project?.id).toBe('proj-k2')
     expect(r.workspace?.id).toBe('ws-k2-feat')
     expect(r.workspace?.branch).toBe('feat/x')
@@ -68,8 +68,8 @@ describe('resolveChatHistoryHost', () => {
   it('fallback prefers worktreePath, then project path, then undefined', () => {
     // Main workspace active → project path.
     expect(
-      resolveChatHistoryHost(PROJECTS, undefined, 'proj-hk47', 'ws-hk47-main').projectPath,
-    ).toBe('/repos/hk47')
+      resolveChatHistoryHost(PROJECTS, undefined, 'proj-hk99', 'ws-hk99-main').projectPath,
+    ).toBe('/repos/hk99')
     // Nothing active → undefined (blank panel).
     expect(
       resolveChatHistoryHost(PROJECTS, undefined, null, null).projectPath,

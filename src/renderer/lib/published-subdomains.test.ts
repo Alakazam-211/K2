@@ -113,20 +113,20 @@ describe('validateTarget', () => {
 
 describe('previewHost', () => {
   it('uses the primary label under k2.dev', () => {
-    expect(previewHost('staging', 'rosson', null)).toBe('staging.rosson.k2.dev')
+    expect(previewHost('staging', 'rosita', null)).toBe('staging.rosita.k2.dev')
   })
 
   it('prefers the running public URL host', () => {
-    expect(previewHost('staging', 'rosson', 'https://rosson.k2.dev/')).toBe('staging.rosson.k2.dev')
+    expect(previewHost('staging', 'rosita', 'https://rosita.k2.dev/')).toBe('staging.rosita.k2.dev')
   })
 
   it('shows placeholders for what is not known yet', () => {
-    expect(previewHost('', 'rosson', null)).toBe('<label>.rosson.k2.dev')
+    expect(previewHost('', 'rosita', null)).toBe('<label>.rosita.k2.dev')
     expect(previewHost('staging', '', null)).toBe('staging.<your subdomain>.k2.dev')
   })
 
   it('lowercases what was typed', () => {
-    expect(previewHost('Staging', 'rosson', null)).toBe('staging.rosson.k2.dev')
+    expect(previewHost('Staging', 'rosita', null)).toBe('staging.rosita.k2.dev')
   })
 })
 
@@ -156,7 +156,7 @@ describe('control-plane request bodies (same as cli/k2)', () => {
 
 describe('publishedSubdomains(scope)', () => {
   it('create with no workspace: proxy POST then refresh, no claim', async () => {
-    postMock.mockResolvedValueOnce(okProxy({ host: 'staging.rosson.k2.dev' }))
+    postMock.mockResolvedValueOnce(okProxy({ host: 'staging.rosita.k2.dev' }))
     postQueryMock.mockResolvedValueOnce({ success: true })
     const r = await publishedSubdomains(scope).create('staging', 'localhost:3000')
     expect(r).toEqual({ refreshed: true, warning: null })
@@ -335,8 +335,8 @@ describe('controlPlaneErrorMessage (cli/k2 table)', () => {
   })
 
   it('pro_required is the plan upsell', () => {
-    expect(controlPlaneErrorMessage(403, { error: 'pro_required', detail: 'rosson' })).toBe(
-      'rosson needs the Pro plan to create nested subdomains. Upgrade your plan on the dashboard: https://k2.dev/dashboard',
+    expect(controlPlaneErrorMessage(403, { error: 'pro_required', detail: 'rosita' })).toBe(
+      'rosita needs the Pro plan to create nested subdomains. Upgrade your plan on the dashboard: https://k2.dev/dashboard',
     )
     expect(controlPlaneErrorMessage(403, { error: 'pro_required' })).toMatch(/^This subdomain needs the Pro plan/)
   })

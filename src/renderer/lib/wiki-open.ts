@@ -1,7 +1,7 @@
-// What the top bar's Wiki tab opens (0.46.0, Rosson 2026-10-16).
+// What the top bar's Wiki tab opens (0.46.0).
 //
-// The tab opens on **All of K2** (the server-wide map; Rosson: "When
-// arriving in K2, default to All of K2 in the drop-down"). The drawer's
+// The tab opens on **All of K2** (the server-wide map, the
+// default in the drop-down on arrival). The drawer's
 // View Wiki and the nav menus still open one workspace's wiki directly.
 //
 // The workspace below is still recorded as the wiki's workspace (the one
@@ -13,8 +13,8 @@
 // A Home selection on another server, nothing selected, or any other page:
 // the last wiki viewed in this window (when that workspace is still on this
 // server), else the first workspace in the nav order (Pinned, then the list
-// under the focus-group picker). No note about other servers (Rosson: "just
-// show the wikis for the agents on that server").
+// under the focus-group picker). No note about other servers (just
+// the wikis for the agents on that server).
 //
 // Per-window view state only: reads this window's stores, writes the page
 // store (and closes this window's Settings, as every tab click does). No

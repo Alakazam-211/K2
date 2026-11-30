@@ -1,4 +1,4 @@
-// Zoom on a video tile (Rosson 2026-11-11): a viewer magnifies a screen share
+// Zoom on a video tile: a viewer magnifies a screen share
 // to read what's small on it. This viewer's only: the sharer sends the same
 // and everyone else sees what they saw (the sink just asks this viewer's
 // media server subscription for a sharper picture, video-core `setZoom`).

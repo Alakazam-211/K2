@@ -1,5 +1,5 @@
 // Projects V1 P4 (prd-projects-v1 §6.1) — the Projects page's LEFT NAV,
-// in two parts (0.46.12, Rosson 2026-11-11):
+// in two parts (0.46.12):
 //   1. which project: a "Projects" header with "+" (New project), then
 //      Pinned and All projects as Settings → Projects shows them (sentence
 //      case, "6 agents"). The list has a capped height and scrolls on its

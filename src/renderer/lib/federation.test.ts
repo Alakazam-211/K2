@@ -294,7 +294,7 @@ describe('peerMatchesHostname', () => {
 
 describe('federatedHostFromSubdomain / federatedPeerHost', () => {
   it('suffixes Connect labels only — never LAN IP:port.k2.dev', () => {
-    expect(federatedHostFromSubdomain('rosson')).toBe('rosson.k2.dev')
+    expect(federatedHostFromSubdomain('rosita')).toBe('rosita.k2.dev')
     expect(federatedHostFromSubdomain('rpm.k2.dev')).toBe('rpm.k2.dev')
     expect(federatedHostFromSubdomain('192.168.1.50:38471')).toBe('192.168.1.50:38471')
     expect(federatedHostFromSubdomain('10.2.40.28:38471.k2.dev')).toBe('10.2.40.28:38471')
@@ -677,9 +677,9 @@ describe('addRemoteConnection reverse row', () => {
   const reverseConns = (rec: Recorded[]) =>
     rec.filter((r) => r.url.startsWith(REMOTE_BASE) && r.url.includes('/cli/connections'))
 
-  it('records the reverse row on the REMOTE base (project=/srv/ai, target=cortana::mybox.k2.dev)', async () => {
+  it('records the reverse row on the REMOTE base (project=/srv/ai, target=corvina::mybox.k2.dev)', async () => {
     const rec = installFetch({ localPeers: [], remotePeers: [] })
-    const res = await addRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')
+    const res = await addRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')
     expect(res.reverseWarning).toBeNull()
 
     // Forward: LOCAL base, action=add, canonical target=ai::rpm.k2.dev.
@@ -688,17 +688,17 @@ describe('addRemoteConnection reverse row', () => {
     )
     expect(forward).toBeDefined()
     const fu = new URL(forward!.url)
-    expect(fu.searchParams.get('project')).toBe('/Users/me/cortana')
+    expect(fu.searchParams.get('project')).toBe('/Users/me/corvina')
     expect(fu.searchParams.get('action')).toBe('add')
     expect(fu.searchParams.get('target')).toBe('ai::rpm.k2.dev')
 
-    // Reverse call on REMOTE base: project=/srv/ai, action=add, target=cortana::mybox.k2.dev.
+    // Reverse call on REMOTE base: project=/srv/ai, action=add, target=corvina::mybox.k2.dev.
     const reverse = reverseConns(rec)
     expect(reverse).toHaveLength(1)
     const ru = new URL(reverse[0].url)
     expect(ru.searchParams.get('project')).toBe('/srv/ai')
     expect(ru.searchParams.get('action')).toBe('add')
-    expect(ru.searchParams.get('target')).toBe('cortana::mybox.k2.dev')
+    expect(ru.searchParams.get('target')).toBe('corvina::mybox.k2.dev')
   })
 
   it('refuses to pair (loud) when this server has no tunnel subdomain', async () => {
@@ -706,7 +706,7 @@ describe('addRemoteConnection reverse row', () => {
     // succeed, but product is: no purchased tunnel → cannot federate at all
     // (not "pair forward, skip reverse").
     installFetch({ localPeers: [], remotePeers: [], localSubdomain: '' })
-    await expect(addRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')).rejects.toThrow(
+    await expect(addRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')).rejects.toThrow(
       /no K2 Connect tunnel|purchased <subdomain>\.k2\.dev/i,
     )
   })
@@ -720,14 +720,14 @@ describe('addRemoteConnection reverse row', () => {
         { workspace_id: 'WS-AI2', workspace_name: 'ai-2', agent: 'ai', address: 'WS-AI2::ai' },
       ],
     })
-    const res = await addRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')
+    const res = await addRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')
     expect(res.reverseWarning).toMatch(/ambiguous/i)
     expect(reverseConns(rec)).toHaveLength(0)
   })
 
   it('skips the reverse (with a warning) when no peer workspace exposes the agent', async () => {
     const rec = installFetch({ localPeers: [], remotePeers: [], rosterAgents: [] })
-    const res = await addRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')
+    const res = await addRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')
     expect(res.reverseWarning).toMatch(/no workspace.*exposes agent/i)
     // The peer is named by its server.
     expect(res.reverseWarning).toContain('no workspace on rpm.k2.dev exposes agent "ai"')
@@ -736,7 +736,7 @@ describe('addRemoteConnection reverse row', () => {
 
   it('a reverse failure is non-fatal — resolves with a warning, forward recorded', async () => {
     const rec = installFetch({ localPeers: [], remotePeers: [], failRemoteProjects: true })
-    const res = await addRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')
+    const res = await addRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')
     expect(res.reverseWarning).toMatch(/reverse connection skipped/i)
     // Forward still recorded; no reverse connections add fired.
     expect(
@@ -754,7 +754,7 @@ describe('removeRemoteConnection reverse row', () => {
 
   it('best-effort removes the mirrored reverse row on the REMOTE base', async () => {
     const rec = installFetch({ localPeers: [], remotePeers: [] })
-    await removeRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')
+    await removeRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')
 
     const reverse = rec.filter(
       (r) => r.url.startsWith(REMOTE_BASE) && r.url.includes('/cli/connections'),
@@ -763,13 +763,13 @@ describe('removeRemoteConnection reverse row', () => {
     const ru = new URL(reverse[0].url)
     expect(ru.searchParams.get('project')).toBe('/srv/ai')
     expect(ru.searchParams.get('action')).toBe('remove')
-    expect(ru.searchParams.get('target')).toBe('cortana::mybox.k2.dev')
+    expect(ru.searchParams.get('target')).toBe('corvina::mybox.k2.dev')
   })
 
   it('does not reject when the reverse cleanup fails on the remote', async () => {
     installFetch({ localPeers: [], remotePeers: [], failRemoteProjects: true })
     await expect(
-      removeRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev'),
+      removeRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev'),
     ).resolves.toBeUndefined()
   })
 })
@@ -901,12 +901,12 @@ describe('roster slug matcher (D9 / D20)', () => {
       workspace_name: 'Sales Team',
       agent: 'sales-team',
       address: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa::sales-team',
-      aliases: ['sales team', 'cortana'],
+      aliases: ['sales team', 'corvina'],
     }
     expect(rosterAgentMatches('sales team', sales)).toBe(true)
     expect(rosterAgentMatches('Sales Team', sales)).toBe(true)
     expect(rosterAgentMatches('sales-team', sales)).toBe(true)
-    expect(rosterAgentMatches('cortana', sales)).toBe(true)
+    expect(rosterAgentMatches('corvina', sales)).toBe(true)
     expect(rosterAgentMatches('sales', sales)).toBe(false)
     const hits = matchRosterAgents('sales team', [sales])
     expect(hits).toHaveLength(1)
@@ -980,7 +980,7 @@ describe('re-pair helpers', () => {
   it('walks both owners through the CLI steps when the app is not signed in there', () => {
     const steps = repairStepsForPeer(
       { fingerprint: 'F', label: '', subdomain: 'box', trust: 'trusted', capabilities: [], pairing_version: 1 },
-      'rosson.k2.dev',
+      'rosita.k2.dev',
     )
     const text = steps.join('\n')
     expect(text).toMatch(/sign in to box\.k2\.dev/)

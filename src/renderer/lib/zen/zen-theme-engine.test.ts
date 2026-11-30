@@ -364,7 +364,7 @@ describe('chrome block parsing', () => {
     })
     const last = { corners: 'square' as const, stoplights: 'square' as const, offset: [2, 2] as [number, number] }
     expect(parseZenChrome({ corners: 12, stoplights: 'triangle', 'stoplight-offset': [30, 0] }, last)).toEqual(last)
-    // Rosson 2026-10-08 (the Diary): `hidden` is a value now.
+    // For the Diary: `hidden` is a value now.
     expect(parseZenChrome({ stoplights: 'hidden' }, last)).toEqual({ ...last, stoplights: 'hidden' })
     expect(parseZenChrome(null)).toEqual(ZEN_DEFAULT_CHROME)
   })

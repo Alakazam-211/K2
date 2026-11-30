@@ -1,7 +1,7 @@
-// Home and Agents each keep their own selected agent (Rosson 2026-10-16:
-// "The agent you had selected on the Agents page should be retained and not
-// match whatever agent was selected on Home (even if it was an agent on
-// this computer)").
+// Home and Agents each keep their own selected agent (the
+// agent selected on the Agents page is kept and does not
+// follow the agent selected on Home, even one on
+// this computer).
 //
 // Both pages are the same room shell: the room on screen is the window's
 // active workspace (`projects.activeProjectId`), and a Grok Bot chat

@@ -87,7 +87,7 @@ describe('k2.zen.window.v1.<label> (G1, G21, TG3.1)', () => {
     expect(kv.map.get(zenWindowKey('main'))).toBe('{"version":9}')
   })
 
-  it('remembers the nav rail’s view per window (Rosson 2026-10-04); an older or unknown view is My Home', () => {
+  it('remembers the nav rail’s view per window; an older or unknown view is My Home', () => {
     expect(parseZenWindowDoc(JSON.stringify({ version: 1, on: true, garden: 'g-1', view: 'tickets' }))).toEqual({
       version: 1,
       on: true,
@@ -302,7 +302,7 @@ describe('the bridge (Z33/Z34, G29, TG4.3)', () => {
     const controls = createZenBridge(h, { id: 'template-controls', caps: ['agents:add', 'gardens:manage'] })
     await expect(controls.gardens.create('Mornings')).resolves.toEqual({ id: 'g-c', name: 'Mornings', index: 3 })
     expect(h.created).toEqual(['Mornings'])
-    // Rosson 2026-10-04: + New Garden says what the Garden starts as.
+    // + New Garden says what the Garden starts as.
     await controls.gardens.create('Desk', 'texting')
     await controls.gardens.create('Ideas', 'blank', { ask: true })
     expect(h.made.slice(1)).toEqual([
@@ -684,8 +684,8 @@ describe('the stoplight safe area (Z23)', () => {
   it('matches the Styles spacer numbers at 100% and follows the zoom and Zen offset', () => {
     const a = macStoplightArea([0, 0], 1)
     // The top bar's first control starts at 12 (bar pad) + spacer (57 at
-    // 100%) + 14 (gap) = 83. Zen moves the lights 8 right and 8 down
-    // (Rosson 2026-10-04), so the page starts 8 further right and below.
+    // 100%) + 14 (gap) = 83. Zen moves the lights 8 right and 8 down,
+    // so the page starts 8 further right and below.
     expect(12 + TRAFFIC_LIGHT_SPACER_BASE_PX + 14 + ZEN_STOPLIGHT_INSET_PX).toBe(91)
     expect(a.vars['--zen-stoplight-safe-left']).toBe('91px')
     expect(a.rect.width).toBe(77)

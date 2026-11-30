@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 // Chat view deleted (0.46.5). The agent-pane Chat view (the agent's JSONL
 // transcript drawn over its PTY, LIVE 0.41.0) lost its UI in 0.46.4 and its
-// code in 0.46.5 (Rosson 2026-10-23: "we're sticking with threads";
-// 2026-10-27: "Green light on Chat View removal and code deletion. Anyone
-// using it as a default point them at threads."). See wiki
+// code in 0.46.5 (Threads instead; anyone
+// using it as a default is pointed at threads). See wiki
 // `Plan - Retirement ledger`.
 //
 // This ratchet proves the code is gone and stays gone:

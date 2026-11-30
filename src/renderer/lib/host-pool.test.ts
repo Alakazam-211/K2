@@ -108,7 +108,7 @@ function serve(url: string, init?: RequestInit): Response {
   }
   if (u.pathname === '/cli/auth/whoami') {
     if (!d.tokens.has(token)) return json(403, { error: 'Invalid or missing auth token' })
-    return json(200, { username: 'rosson', owner: false, role: d.role, mustChangePassword: d.mustChange })
+    return json(200, { username: 'rosita', owner: false, role: d.role, mustChangePassword: d.mustChange })
   }
   if (u.pathname === '/cli/presence/summary') {
     if (!d.tokens.has(token)) return json(403, { error: 'Invalid or missing auth token' })
@@ -134,7 +134,7 @@ function hostFor(base: string, over: Partial<ConnectHost> = {}): ConnectHost {
     hostname: u.hostname,
     port: 443,
     secure: true,
-    username: 'rosson',
+    username: 'rosita',
     token: 'tok-0',
     remember: true,
     lastConnectedAt: null,
@@ -718,13 +718,13 @@ describe('same server at two addresses (MS81, answer Q2(a))', () => {
     const boot = (id: string): Pick<HostEntry, 'boot'> => ({
       boot: { phase: 'ready', ready: true, version: '0.41.6', protocol: 1, instanceId: id, features: [], at: 1 },
     })
-    const pairs = sameServerPairs(['local', 'rosson.k2.dev', 'b.k2.dev', '192.168.1.20:38471'], {
+    const pairs = sameServerPairs(['local', 'rosita.k2.dev', 'b.k2.dev', '192.168.1.20:38471'], {
       local: boot('i-1'),
-      'rosson.k2.dev': boot('i-1'),
+      'rosita.k2.dev': boot('i-1'),
       'b.k2.dev': boot('i-2'),
       '192.168.1.20:38471': boot('i-1'),
     })
-    expect(pairs).toEqual({ 'rosson.k2.dev': 'local', '192.168.1.20:38471': 'local' })
+    expect(pairs).toEqual({ 'rosita.k2.dev': 'local', '192.168.1.20:38471': 'local' })
     expect(sameServerPairs(['a', 'b'], { a: boot('x'), b: { boot: null } })).toEqual({})
   })
 

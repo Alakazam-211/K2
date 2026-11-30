@@ -3,7 +3,7 @@
 // `useRenderWindow.ts` (phone-perf 5f6c158), opening at the newest (the
 // desktop chats all open at their end).
 //
-// Sizes (Rosson, 2026-10-18, as on the phone): a chat opens with
+// Sizes (2026-10-18, as on the phone): a chat opens with
 // WINDOW_ROWS (30) drawn; reading back, rows are drawn WINDOW_STEP (20) at
 // a time before the reader reaches a drawn edge, up to WINDOW_MAX_ROWS (50).
 // Past that, each step drops as many rows at the far end (the end the
@@ -153,8 +153,8 @@ export function useRenderWindow(o: RenderWindowOptions): RenderWindow {
    *  rows move up) read as the reader turning back; the window grew at the
    *  other end, the button came back, the opposite write read as another
    *  turn: a window change and a scroll write every frame, forever, and in
-   *  WebKit each programmatic scroll stops the reader's own (Rosson,
-   *  0.46.12: "it gets stuck and then I can't scroll down or up"). */
+   *  WebKit each programmatic scroll stops the reader's own (0.46.12:
+   *  it got stuck and would not scroll down or up). */
   function movedByWindow(el: HTMLElement): void {
     lastTop.current = el.scrollTop
   }

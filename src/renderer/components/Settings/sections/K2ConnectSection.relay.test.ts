@@ -14,9 +14,9 @@ import { bindConfigBody, manualConfigBody } from './K2ConnectSection'
 
 describe('K2 Connect relay address (0.46.6)', () => {
   it('a subdomain bind posts no serverAddr/serverPort (PRD test 22)', () => {
-    const body = bindConfigBody({ label: 'rosson', tunnel_token: 'k2c_tok' }, 'dev-1', 'MacIntel')
+    const body = bindConfigBody({ label: 'rosita', tunnel_token: 'k2c_tok' }, 'dev-1', 'MacIntel')
     expect(body).toEqual({
-      subdomain: 'rosson',
+      subdomain: 'rosita',
       token: 'k2c_tok',
       deviceId: 'dev-1',
       deviceLabel: 'MacIntel',
@@ -26,18 +26,18 @@ describe('K2 Connect relay address (0.46.6)', () => {
   })
 
   it('Save sends the relay only after an edit (PRD test 23)', () => {
-    const shown = { serverAddr: '178.156.232.105', serverPort: '7000', subdomain: ' rosson ', token: '' }
+    const shown = { serverAddr: '178.156.232.105', serverPort: '7000', subdomain: ' rosita ', token: '' }
     const untouched = manualConfigBody({ ...shown, relayEdited: false })
-    expect(untouched).toEqual({ ok: true, body: { subdomain: 'rosson' } })
+    expect(untouched).toEqual({ ok: true, body: { subdomain: 'rosita' } })
 
     const edited = manualConfigBody({ ...shown, serverAddr: ' relay.example.net ', relayEdited: true })
     expect(edited).toEqual({
       ok: true,
-      body: { subdomain: 'rosson', serverAddr: 'relay.example.net', serverPort: 7000 },
+      body: { subdomain: 'rosita', serverAddr: 'relay.example.net', serverPort: 7000 },
     })
 
     const withToken = manualConfigBody({ ...shown, token: ' k2c_new ', relayEdited: false })
-    expect(withToken).toEqual({ ok: true, body: { subdomain: 'rosson', token: 'k2c_new' } })
+    expect(withToken).toEqual({ ok: true, body: { subdomain: 'rosita', token: 'k2c_new' } })
   })
 
   it('an edited empty relay field sends nothing for it; a bad port is refused', () => {

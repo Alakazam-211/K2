@@ -1,4 +1,4 @@
-// The line rules the canvas checks before posting (Rosson 11-10: top to
+// The line rules the canvas checks before posting (top to
 // bottom or side to side, never top to top, no loops).
 import { describe, expect, it } from 'vitest'
 import { checkLine, TOP_TO_TOP_MESSAGE, wireKind } from './org-rules'

@@ -1,4 +1,4 @@
-// 0.45.2 polish (Rosson 2026-10-08) — Reload for a custom widget that fills
+// 0.45.2 polish — Reload for a custom widget that fills
 // a full-canvas Garden.
 //
 // A custom widget normally carries K2's own ⋯ (Reload) at its box's top

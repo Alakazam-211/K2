@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings → General → Start page (Rosson 2026-10-30): the page a window
+// Settings → General → Start page: the page a window
 // opens on, Agents (default) or Home, per client in localStorage. It applies
 // at launch and after a sign-in that switches the window, never over a page
 // already chosen (a pick or a deep link).

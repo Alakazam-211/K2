@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// K2 Companion `c29b6db` (Rosson 2026-10-18): the activity drawer's
+// K2 Companion `c29b6db`: the activity drawer's
 // expanded detail leads each bit with the same icon its collapsed counter
 // shows (read = file, search = magnifier, cmd = prompt, edit = pencil,
 // subagents = agent, background = cog), same size and baseline, the words

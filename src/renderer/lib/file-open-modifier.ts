@@ -1,7 +1,7 @@
 // Option-click (macOS) / Alt-click (Windows, Linux) on a file in a chat
-// surface opens it in the background (Rosson, 0.46.1 RC smoke 2026-10-18:
-// "If the user does an Option+click, open the tab but don't navigate to it
-// ... and show it as a tooltip on hover. For all files and paths.").
+// surface opens it in the background (0.46.1 RC smoke:
+// an Option+click opens the tab but does not go to it, and a tooltip
+// on hover says so; for all files and paths).
 //
 // One place for the gesture and its words, so every Thread file link and
 // file chip reads the same.

@@ -1,4 +1,4 @@
-// prd-zen-gardens-v1 item 17 (Rosson's smoke round 3, 2026-10-04) —
+// prd-zen-gardens-v1 item 17 (the smoke round 3, 2026-10-04) —
 // Settings → Gardens: manage this computer's Gardens outside Zen.
 //
 // Same rules as the rest of Zen: Gardens live in `~/.k2/zen`, owned by THIS
@@ -250,7 +250,7 @@ export function renameZenSettingsGarden(id: string, name: string): Promise<void>
 }
 
 /**
- * Settings' inline rename (Rosson 2026-10-13): paint the new name at once,
+ * Settings' inline rename: paint the new name at once,
  * then post `zen/garden/rename`. A refusal puts the old name back and
  * rethrows (the caller says why).
  */
@@ -287,7 +287,7 @@ export function zenGardensMoved(
 }
 
 /**
- * Drag-and-drop reorder (Rosson 2026-10-13): paint the new order at once,
+ * Drag-and-drop reorder: paint the new order at once,
  * then post the same `zen/garden/reorder {garden, to}` Move up/down used.
  * A refusal puts the old order back and rethrows (the caller says why).
  * The person can reorder a locked Garden; only agents are refused.

@@ -43,7 +43,7 @@ import { useOverlayThread } from './useOverlayThread'
 import { peekThreadView, resetThreadViewCacheForTests, saveThreadView } from './threadViewCache'
 import { prefetchThread, resetThreadReadsForTests } from './threadRead'
 
-function remoteScope(host = 'rosson.k2.dev'): ServerScope {
+function remoteScope(host = 'rosita.k2.dev'): ServerScope {
   return {
     id: `host:${host}`,
     isPrimary: false,
@@ -90,7 +90,7 @@ afterEach(() => cleanup())
 describe('remote Thread view cache in the hook', () => {
   it('paints the cached messages at once, then the server read replaces them; nothing is marked read from the cache', async () => {
     const scope = remoteScope()
-    saveThreadView('rosson.k2.dev', 'k2', 'conv-1', page(1, 3, 'old').items as never)
+    saveThreadView('rosita.k2.dev', 'k2', 'conv-1', page(1, 3, 'old').items as never)
     let answer!: (v: unknown) => void
     daemonCliGet.mockReturnValueOnce(new Promise((r) => (answer = r)))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -104,7 +104,7 @@ describe('remote Thread view cache in the hook', () => {
     await waitFor(() => expect(result.current.items.map((it) => it.doc.body)).toEqual(['new2', 'new3', 'new4']))
     expect(result.current.fromCache).toBe(false)
     // The server's read is what gets saved, and only it marks read.
-    await waitFor(() => expect(peekThreadView('rosson.k2.dev', 'k2')?.items.map((it) => it.id)).toEqual(['t2', 't3', 't4']))
+    await waitFor(() => expect(peekThreadView('rosita.k2.dev', 'k2')?.items.map((it) => it.id)).toEqual(['t2', 't3', 't4']))
     await waitFor(() => expect(markReadOnServer).toHaveBeenCalled())
     expect(markReadOnServer.mock.calls.every((c) => (c as unknown[])[3] === 4)).toBe(true)
     warn.mockRestore()
@@ -112,7 +112,7 @@ describe('remote Thread view cache in the hook', () => {
 
   it('a failed read keeps the cached view up, still not marked read', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    saveThreadView('rosson.k2.dev', 'k2', '', page(1, 2, 'old').items as never)
+    saveThreadView('rosita.k2.dev', 'k2', '', page(1, 2, 'old').items as never)
     daemonCliGet.mockRejectedValueOnce(new Error('tunnel down'))
     const scope = remoteScope()
     const { result } = renderHook(() =>

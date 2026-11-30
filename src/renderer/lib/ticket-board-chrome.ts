@@ -12,7 +12,7 @@ import { ICON_RAIL_WIDTH_PX } from '@/lib/icon-rail'
 
 export const TICKET_BOARD_KEY_PREFIX = 'k2.windowChrome.tickets.'
 
-/** Default list width (Rosson: 300 was too narrow; 100 px wider). A width
+/** Default list width (300 was too narrow; 100 px wider). A width
  *  the user dragged and saved for this window still wins. */
 export const TICKET_LIST_DEFAULT_WIDTH = 400
 export const TICKET_LIST_MIN_WIDTH = 220
@@ -21,7 +21,7 @@ export const TICKET_LIST_MAX_WIDTH = 560
 export type TicketBoardChrome = {
   listWidth: number
   collapsed: boolean
-  /** The "Chat with agent" rail. Open by default (Rosson). */
+  /** The "Chat with agent" rail. Open by default. */
   chatOpen: boolean
   /** The width the person dragged the discussion to; null = the width
    *  rules' own (about a third of what the list leaves). */

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Rosson 2026-11-23 (0.46.17): "the activity ear (the activity area that
-// sits above the message box for an agent), when it's open, is just jumping
-// up and down a lot more", and "if it jumps around in height, it makes it
-// hard to read the messages above."
+// 0.46.17: the activity ear (the activity area that
+// sits above the message box for an agent), when open, jumped
+// up and down a lot, and a height that jumps around makes it
+// hard to read the messages above.
 //
 // The open ear sized itself to its words on every frame: the step went from
 // one line ("Thinking…") to two or three (a long command) and away (once

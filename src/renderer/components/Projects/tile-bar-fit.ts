@@ -5,10 +5,10 @@
 // then the bell folds away (search stays: ⌘F is the tile's find), and only
 // then does the name truncate. Every step keeps one row (the owner's mockup).
 //
-// The ⌘N hint always shows (Rosson, 2026-11-17): its room is always kept,
+// The ⌘N hint always shows (2026-11-17): its room is always kept,
 // so the name truncates before it would.
 //
-// An asleep agent's mark is state, not a hint (Rosson, 2026-11-11): it is
+// An asleep agent's mark is state, not a hint (2026-11-11): it is
 // never dropped. The word "asleep" holds while the picker moves off centre;
 // then it shrinks to a moon (named "Asleep"), before the picker folds. The
 // name truncates before the moon would.

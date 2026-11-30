@@ -3,7 +3,7 @@ import { asNameMap, nameInitials, parsePersonNames, personDisplayName, personToo
 
 describe('person names (display only)', () => {
   it('realName: "First Last", either alone, trimmed; null when neither', () => {
-    expect(realName({ firstName: 'Rosson', lastName: 'Long' })).toBe('Rosson Long')
+    expect(realName({ firstName: 'Rosita', lastName: 'Long' })).toBe('Rosita Long')
     expect(realName({ firstName: ' Cher ', lastName: null })).toBe('Cher')
     expect(realName({ firstName: null, lastName: 'Long' })).toBe('Long')
     expect(realName({ firstName: '  ', lastName: '' })).toBeNull()
@@ -11,21 +11,21 @@ describe('person names (display only)', () => {
   })
 
   it('personDisplayName: the real name, else the daemon displayName, else the username ("Owner" for owner)', () => {
-    expect(personDisplayName('zoe', { firstName: 'Rosson', lastName: 'Long' })).toBe('Rosson Long')
+    expect(personDisplayName('zoe', { firstName: 'Rosita', lastName: 'Long' })).toBe('Rosita Long')
     expect(personDisplayName('zoe', { displayName: 'zoe' })).toBe('zoe')
     expect(personDisplayName('zoe')).toBe('zoe')
     expect(personDisplayName('owner')).toBe('Owner')
   })
 
   it('initials come from the first and last name', () => {
-    expect(nameInitials({ firstName: 'rosson', lastName: 'long' })).toBe('RL')
+    expect(nameInitials({ firstName: 'rosita', lastName: 'long' })).toBe('RL')
     expect(nameInitials({ firstName: 'Cher' })).toBe('C')
     expect(nameInitials({ lastName: 'Long' })).toBe('L')
     expect(nameInitials({})).toBeNull()
   })
 
   it('tooltip: "First Last (username) · role", else "username · role"', () => {
-    expect(personTooltip('zoe', 'admin', { firstName: 'Rosson', lastName: 'Long' })).toBe('Rosson Long (zoe) · admin')
+    expect(personTooltip('zoe', 'admin', { firstName: 'Rosita', lastName: 'Long' })).toBe('Rosita Long (zoe) · admin')
     expect(personTooltip('owner', 'owner', null)).toBe('Owner · owner')
     expect(personTooltip('anna', 'member', null, ' (you)')).toBe('anna (you) · member')
   })

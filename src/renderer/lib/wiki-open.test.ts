@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The top bar's Wiki tab (0.46.0, Rosson 2026-10-16): which wiki it opens.
+// The top bar's Wiki tab (0.46.0): which wiki it opens.
 // Agents: the room's workspace. Home: the selected agent's workspace when it
 // is on this window's server. Otherwise (Home on another server's agent,
 // nothing selected, other pages): the last wiki viewed in this window, else
@@ -23,7 +23,7 @@ import { useConnectHostStore } from '@/stores/connect-host'
 import { useFocusGroupsStore } from '@/stores/focus-groups'
 import { activeHomeHostKey } from '@/lib/home-address'
 
-const HERE = 'rosson.k2.dev'
+const HERE = 'rosita.k2.dev'
 
 const ws = (id: string, extra: Partial<WikiWorkspaceRef> = {}): WikiWorkspaceRef => ({
   id,
@@ -39,7 +39,7 @@ const ws = (id: string, extra: Partial<WikiWorkspaceRef> = {}): WikiWorkspaceRef
 const PROJECTS = [
   ws('alpha', { focusGroupId: 'g2' }),
   ws('bravo', { focusGroupId: 'g1' }),
-  ws('cortana', { pinned: 1, focusGroupId: 'g2' }),
+  ws('corvina', { pinned: 1, focusGroupId: 'g2' }),
   ws('delta', { workspaces: [{ worktreePath: '/w/delta/.worktrees/fix' }] }),
 ]
 
@@ -75,12 +75,12 @@ describe('defaultWikiPath', () => {
     const remote = input({ page: 'home', activeProjectId: 'bravo', homeRows, remoteRoomShown: true })
     expect(defaultWikiPath({ ...remote, lastWikiPath: '/w/alpha' })).toBe('/w/alpha')
     // No last wiki: Pinned first.
-    expect(defaultWikiPath(remote)).toBe('/w/cortana')
+    expect(defaultWikiPath(remote)).toBe('/w/corvina')
   })
 
   it('Home: the active workspace is not a row of this Home → treated as nothing selected', () => {
     const homeRows = [{ address: `alpha::${HERE}`, workspaceId: 'alpha' }]
-    expect(defaultWikiPath(input({ page: 'home', activeProjectId: 'bravo', homeRows }))).toBe('/w/cortana')
+    expect(defaultWikiPath(input({ page: 'home', activeProjectId: 'bravo', homeRows }))).toBe('/w/corvina')
   })
 
   it('Home: a row with the same handle on another server is not this server\'s', () => {
@@ -90,15 +90,15 @@ describe('defaultWikiPath', () => {
 
   it('nothing selected: last wiki (a worktree path counts), else first in nav order', () => {
     expect(defaultWikiPath(input({ lastWikiPath: '/w/delta/.worktrees/fix' }))).toBe('/w/delta/.worktrees/fix')
-    expect(defaultWikiPath(input())).toBe('/w/cortana')
+    expect(defaultWikiPath(input())).toBe('/w/corvina')
   })
 
   it('a last wiki from another server (not in this list) is skipped', () => {
-    expect(defaultWikiPath(input({ lastWikiPath: '/srv/elsewhere' }))).toBe('/w/cortana')
+    expect(defaultWikiPath(input({ lastWikiPath: '/srv/elsewhere' }))).toBe('/w/corvina')
   })
 
   it('Projects / Tickets pages: same fallback as nothing selected', () => {
-    expect(defaultWikiPath(input({ page: 'projects', activeProjectId: 'bravo' }))).toBe('/w/cortana')
+    expect(defaultWikiPath(input({ page: 'projects', activeProjectId: 'bravo' }))).toBe('/w/corvina')
     expect(defaultWikiPath(input({ page: 'feedback', activeProjectId: 'bravo', lastWikiPath: '/w/alpha' }))).toBe('/w/alpha')
   })
 
@@ -109,8 +109,8 @@ describe('defaultWikiPath', () => {
 
 describe('wikiNavOrder', () => {
   it('Pinned, then the focus group\'s list (ungrouped included), then the rest', () => {
-    expect(wikiNavOrder(PROJECTS, null).map((p) => p.id)).toEqual(['cortana', 'alpha', 'bravo', 'delta'])
-    expect(wikiNavOrder(PROJECTS, 'g1').map((p) => p.id)).toEqual(['cortana', 'bravo', 'delta', 'alpha'])
+    expect(wikiNavOrder(PROJECTS, null).map((p) => p.id)).toEqual(['corvina', 'alpha', 'bravo', 'delta'])
+    expect(wikiNavOrder(PROJECTS, 'g1').map((p) => p.id)).toEqual(['corvina', 'bravo', 'delta', 'alpha'])
   })
 })
 

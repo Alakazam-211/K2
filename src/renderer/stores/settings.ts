@@ -436,7 +436,7 @@ export type WorkspaceSwitchFocus = 'terminal' | 'composer' | 'off'
 export const LS_WORKSPACE_SWITCH_FOCUS = 'k2.workspaceSwitchFocus'
 
 /** The target when this install has never picked one: "Message agent"
- *  (Rosson 2026-11-07, for 0.46.10: new agents open in Split view with the
+ *  (0.46.10: new agents open in Split view with the
  *  Thread on the right, so a switch lands in its message box). It was
  *  `'terminal'` before 0.46.10. A stored pick, `'terminal'` included, keeps
  *  winning: only an unset (or unreadable) key reads as this default. */

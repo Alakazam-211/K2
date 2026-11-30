@@ -899,7 +899,7 @@ function GrantsBlock({
                   <div className="type-hint text-[var(--color-text-secondary)]">
                     Up to {Math.round(g.maxJobSecs / 60)} min a job · {g.maxDiskGb} GB disk · {g.maxParallel} at once · {g.maxQueued} waiting
                   </div>
-                  {/* Read-only: the switch lives on the Agent tab (Rosson 2026-10-11). */}
+                  {/* Read-only: the switch lives on the Agent tab. */}
                   <div className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-grant-switch">
                     {on === undefined ? 'Its Agent tab doesn’t say whether it may use compute' : on ? 'Its Agent tab allows compute' : 'Its Agent tab doesn’t allow compute yet'}
                   </div>
@@ -1308,7 +1308,7 @@ function ThisComputerPart({
   // A one-click pairing installs the node service first, which turns the
   // node "on" before pairing finishes: keep the sheet up until it's done.
   const [flowActive, setFlowActive] = useState(false)
-  // The remote-admin toggles under the main one (Rosson 2026-10-24): K2
+  // The remote-admin toggles under the main one: K2
   // keeps the node updated and healthy unless the owner says no; root
   // actions only when asked. Sent with the enable, in the same root step.
   const [keepUpdated, setKeepUpdated] = useState(true)

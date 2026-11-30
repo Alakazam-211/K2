@@ -1,11 +1,11 @@
 // Home — "Open other servers' agents in Home" (prd-home-multi-server-client
-// MS55; prd-home-seamless-0432 item 1: Z1, Z2, Z4; Rosson 2026-10-03 Q1, Q2;
-// graduated Rosson 2026-10-21).
+// MS55; prd-home-seamless-0432 item 1: Z1, Z2, Z4;
+// graduated in 0.46.3).
 //
 // On: a Home row on another server opens that server's room in Home's main
 // area without switching (M4/M5). Off: the row switches the window's server
 // (H15 / P1.1). On by default from 0.43.2 on macOS and Linux, and on every
-// OS (Windows included) from 0.45.5 (Rosson 2026-10-11). From 0.46.3 it is
+// OS (Windows included) from 0.45.5. From 0.46.3 it is
 // no longer experimental: the row moved from Settings → General →
 // Experimental to General → Workspaces ("Open other servers' agents in
 // Home"), and the Experimental tab is gone. It stays a toggle, so people
@@ -44,7 +44,7 @@
 // 0.43.2, and is not anyone's choice, so it is removed: that computer then
 // reads the platform default, like one that never touched the switch.
 //
-// The graduation (`graduateRemoteRoomsPreview`, 0.46.3, Rosson 2026-10-21;
+// The graduation (`graduateRemoteRoomsPreview`, 0.46.3;
 // runs once per computer, at load, after the migration). A `'0'` stored
 // while the switch sat under Experimental was an opt-out of an experiment,
 // not of the feature, so it is reset once:
@@ -75,9 +75,9 @@ export const LS_REMOTE_ROOMS_PREVIEW = 'k2.homeRemoteRooms.v1'
 export const LS_REMOTE_ROOMS_GRADUATED = 'k2.homeRemoteRooms.graduated.v1'
 
 /**
- * The default for people who never touched the switch, per OS. Q2 (Rosson
- * 2026-10-03) turned it on for macOS and Linux in 0.43.2; Rosson 2026-10-11
- * turned it on everywhere in 0.45.5 so people start to see these menus.
+ * The default for people who never touched the switch, per OS. It
+ * was turned on for macOS and Linux in 0.43.2, and
+ * everywhere in 0.45.5 so people start to see these menus.
  * An explicit `'0'` still wins on every OS.
  */
 export const REMOTE_ROOMS_DEFAULT_ON: Readonly<Record<DesktopOs, boolean>> = {

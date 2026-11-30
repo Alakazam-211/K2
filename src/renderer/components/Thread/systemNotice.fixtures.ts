@@ -9,7 +9,7 @@ import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 
 const P = PRODUCT_NAME
 
-const AGENT = 'k2-design'
+const AGENT = 'k2-dexter'
 
 /** K2's stamp on its own lines. */
 export const SYSTEM_AUTHOR = { kind: 'system', login: 'k2' } as const

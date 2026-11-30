@@ -1,5 +1,5 @@
 // The "message the agent" attach path, shared by the Agents page compose bar
-// and Zen's compose (prd-zen-mode-v1, Rosson's 2026-10-04 answer 6: Zen
+// and Zen's compose (prd-zen-mode-v1: Zen
 // reuses the existing image and file upload, local and cross-server).
 //
 // Files picked or dropped on THIS computer become text in the message: the

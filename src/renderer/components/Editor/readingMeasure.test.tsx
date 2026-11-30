@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The markdown editor reads at the Thread's text width (Rosson, 2026-11-15:
-// "the default text width is too narrow"): both read "Thread text width"
+// The markdown editor reads at the Thread's text width (the default
+// was too narrow): both read "Thread text width"
 // through useThreadTextCapPx, so changing it moves both. Full width is the
 // wider of that and 100 characters; code files don't take a measure.
 

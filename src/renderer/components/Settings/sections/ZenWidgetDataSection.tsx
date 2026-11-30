@@ -1,4 +1,4 @@
-// Settings → Gardens → Local Data (0.45.7, Rosson: Gardens get their own
+// Settings → Gardens → Local Data (0.45.7: Gardens get their own
 // section, like K2 Server and Logs). The page around `ZenWidgetData` (each
 // custom widget's data on this computer: grants, It's mine, export, delete),
 // which used to sit under the Gardens list. It shows the same thing it did
@@ -7,8 +7,8 @@
 // them up.
 //
 // External Data (the checks a K2 server runs for Garden cards and agents) is
-// the next page in the Gardens group from 0.45.7 (Rosson; before, under K2
-// Server). This page links to it. Rosson 2026-10-15: Widget data is Local
+// the next page in the Gardens group from 0.45.7 (before, under K2
+// Server). This page links to it. Widget data is Local
 // Data and Data Sources is External Data (ids unchanged).
 //
 // Like the Gardens page, Settings shows this only where the Zen toggle shows

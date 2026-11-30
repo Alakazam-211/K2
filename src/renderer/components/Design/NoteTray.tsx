@@ -1,7 +1,7 @@
 // The notes tray: a DOM strip ABOVE the dock (D-A12). It does not overlap
 // the page, so it never freezes it. Numbered like the in-page badges.
 //
-// Rosson 2026-10-16: each note is a tile (chamfered in K2's square Style,
+// Each note is a tile (chamfered in K2's square Style,
 // rounded in the others, `[data-design-tile]` in globals.css) with its
 // number and text on one row and an edit pencil, its own Send (just this
 // note) and a trash can. Tiles sit in a 3-wide by 3-high grid: at most

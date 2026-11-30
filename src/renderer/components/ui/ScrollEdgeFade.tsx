@@ -1,6 +1,6 @@
-// Soft scroll edges for a list between two bars (Rosson 2026-11-14, the Home
-// nav: "the top and bottom of the scrolling area should fade like the Thread
-// does, not cut off hard"). The list scrolls in a frame; a band at each end
+// Soft scroll edges for a list between two bars (the Home
+// nav: the top and bottom of the scrolling area fade like the Thread
+// does, not cut off hard). The list scrolls in a frame; a band at each end
 // blurs and tints the rows as they pass the bar, the Thread's treatment:
 //
 //   - Glass: the phone's header stack (the Thread's top band,

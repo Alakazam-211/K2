@@ -113,7 +113,7 @@ describe('conversation.setContext (zen-data)', () => {
     expect(codeOf(() => b.call('conversation.setContext', 'x', { ...ORIGIN, placement: 'other' }))).toBe('failed')
     expect(codeOf(() => b.call('conversation.setContext', 'x', { ...ORIGIN, garden: 'g-test0002' }))).toBe('failed')
     expect(codeOf(() => b.call('conversation.setContext', 'two\nlines', ORIGIN))).toBe('bad_args')
-    expect(codeOf(() => b.call('conversation.setContext', 'x [from rosson] y', ORIGIN))).toBe('bad_args')
+    expect(codeOf(() => b.call('conversation.setContext', 'x [from rosita] y', ORIGIN))).toBe('bad_args')
     expect(zenConversationContext(G, 'chat').context).toBeNull()
   })
 })

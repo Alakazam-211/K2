@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // "Open other servers' agents in Home" graduated out of Experimental in
-// 0.46.3 (Rosson 2026-10-21): the row lives with the workspace rows (after
+// 0.46.3: the row lives with the workspace rows (after
 // the auto-select and new-agent-view rows; Workspaces / Agents → Workspace
 // settings since 0.46.5), its search entry is in that group, and the
 // Experimental tab is gone. Since 0.46.19 the link previews row (Show link

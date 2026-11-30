@@ -1,7 +1,7 @@
 // The tab on screen first; the workspace's other tabs after it has painted
 // (switch speed, 0.46.18).
 //
-// Rosson's design: only the pinned Chat is kept warm across workspaces;
+// Only the pinned Chat is kept warm across workspaces;
 // once you are on an agent's page, the OTHER tabs of that workspace load
 // behind the scenes so they are ready when you click them. They used to
 // load in the same commit as the tab on screen: every hidden tab's tree

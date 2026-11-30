@@ -1,5 +1,5 @@
-// Zoom on a video tile (Rosson 2026-11-11: "participants can zoom in on the
-// video, when things being shared are really small"). Viewer-side only: it
+// Zoom on a video tile (participants can zoom in on the
+// video, when things being shared are really small). Viewer-side only: it
 // never changes what the sharer sends or what anyone else sees. Pure: the
 // tile (VideoTile's ZoomLayer) holds the view and draws it as one CSS
 // transform, `translate(x, y) scale(scale)` from the frame's top left.

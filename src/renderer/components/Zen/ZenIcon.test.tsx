@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-10-04: the Zen icon (`ZenIcon`; the pick, the ensō, is
+// The Zen icon (`ZenIcon`; the pick, the ensō, is
 // `lib/zen/zen-icon.ts`).
 //
 // Asserted (fail loudly):
@@ -62,7 +62,7 @@ function animatedParts(container: HTMLElement): Array<{ part: string; opacity: s
 }
 
 describe('the icon config (lib/zen/zen-icon.ts)', () => {
-  it('Rosson picked the ensō', () => {
+  it('Rosita picked the ensō', () => {
     expect(ZEN_ICON_CHOICE).toBe('enso')
   })
 })

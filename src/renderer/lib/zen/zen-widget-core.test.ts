@@ -1,4 +1,4 @@
-// The Board's Beta core (Rosson 2026-11-01): which built-in needs a core,
+// The Board's Beta core: which built-in needs a core,
 // and the placeholder's words.
 import { describe, expect, it } from 'vitest'
 import { zenCoreOffText, zenWidgetCore } from './zen-widget-core'

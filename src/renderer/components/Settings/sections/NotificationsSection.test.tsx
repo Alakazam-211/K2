@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Settings → Notifications (prd-thread-push-notifications-v1 §9, S5).
-// Rosson 2026-10-11: name-only pushes; Admins see people but can't change
+// Name-only pushes; Admins see people but can't change
 // them; the server bell silences ticket pushes too; desktop + phone = one
 // person. The page renders the daemon's truth from `/cli/notify/*`, hides
 // on a server without `thread-push-v1`, and refetches on
@@ -487,7 +487,7 @@ describe('Settings → Notifications: roles', () => {
   })
 })
 
-describe('Settings → Notifications: People accordion (Rosson 2026-10-18)', () => {
+describe('Settings → Notifications: People accordion', () => {
   function expanded(): string[] {
     return ['owner', 'gina', 'sam'].filter((p) => personHeader(p).getAttribute('aria-expanded') === 'true')
   }
@@ -625,10 +625,10 @@ describe('Settings → Notifications: owner hint (person key, Q6)', () => {
   })
 
   it('lists every linked login', async () => {
-    cli.prefs = prefs({ aliases: ['rosson', 'zoe'] })
+    cli.prefs = prefs({ aliases: ['rosita', 'zoe'] })
     render(<NotificationsSection />)
     await waitFor(() => expect(screen.getByTestId('notifications-owner-hint')).toBeTruthy())
-    expect(screen.getByTestId('notifications-owner-hint').textContent).toBe('Signing in as rosson or zoe counts as you here.')
+    expect(screen.getByTestId('notifications-owner-hint').textContent).toBe('Signing in as rosita or zoe counts as you here.')
   })
 
   it('a linked login (principal owner, not the owner token) sees the hint too', async () => {
@@ -647,7 +647,7 @@ describe('Settings → Notifications: owner hint (person key, Q6)', () => {
 
   it('no hint for a Connect login, even one with aliases', async () => {
     asAdmin()
-    cli.prefs = prefs({ principal: 'gina', aliases: ['rosson'] })
+    cli.prefs = prefs({ principal: 'gina', aliases: ['rosita'] })
     render(<NotificationsSection />)
     await waitFor(() => expect(screen.getByTestId('notifications-person-sam')).toBeTruthy())
     expect(screen.queryByTestId('notifications-owner-hint')).toBeNull()
@@ -656,7 +656,7 @@ describe('Settings → Notifications: owner hint (person key, Q6)', () => {
   it('with two or more Owner logins the hint says the owner token is separate', async () => {
     const a = admin()
     ;(a.people as Json[]).push(
-      { principal: 'rosson', role: 'owner', disabled: false, devices: 1, server: { enabled: true }, workspaces: [] },
+      { principal: 'rosita', role: 'owner', disabled: false, devices: 1, server: { enabled: true }, workspaces: [] },
       { principal: 'julie', role: 'owner', disabled: false, devices: 1, server: { enabled: true }, workspaces: [] },
     )
     cli.admin = a
@@ -666,10 +666,10 @@ describe('Settings → Notifications: owner hint (person key, Q6)', () => {
   })
 
   it('ownerHint is pure: aliases only when the viewer is the owner person', () => {
-    const p = parseNotifyPrefs(prefs({ aliases: ['rosson'] }))
-    expect(ownerHint({ role: 'owner', ownerToken: true }, p, null)).toEqual({ kind: 'aliases', logins: ['rosson'] })
-    expect(ownerHint({ role: 'admin', ownerToken: false }, p, null)).toEqual({ kind: 'aliases', logins: ['rosson'] })
-    const gina = parseNotifyPrefs(prefs({ principal: 'gina', aliases: ['rosson'] }))
+    const p = parseNotifyPrefs(prefs({ aliases: ['rosita'] }))
+    expect(ownerHint({ role: 'owner', ownerToken: true }, p, null)).toEqual({ kind: 'aliases', logins: ['rosita'] })
+    expect(ownerHint({ role: 'admin', ownerToken: false }, p, null)).toEqual({ kind: 'aliases', logins: ['rosita'] })
+    const gina = parseNotifyPrefs(prefs({ principal: 'gina', aliases: ['rosita'] }))
     expect(ownerHint({ role: 'admin', ownerToken: false }, gina, null)).toBeNull()
     expect(ownerHint({ role: 'owner', ownerToken: true }, parseNotifyPrefs(prefs()), null)).toBeNull()
   })

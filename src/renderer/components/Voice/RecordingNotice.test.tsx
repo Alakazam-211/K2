@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// K2's recording notice for its own rooms (0.46.11, Rosson 2026-11-10): who
+// K2's recording notice for its own rooms (0.46.11): who
 // started it, what is kept, the agents line when the switch is on; OK or
 // leave, no default, never dismissed into a yes (no Escape, no close button,
 // focus on the words); the minute it waits, counted down; and the badge.

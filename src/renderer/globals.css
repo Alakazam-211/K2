@@ -797,7 +797,7 @@ html[data-style="terminal"] [contenteditable="true"]:not([data-zen-root] *):not(
    tokens, tighter rhythm. Type matches the rest of K2 (`--font-ui` =
    MesloLGM Nerd Font). Code fences stay Meslo via .code-highlighted.
 
-   A chat body is NEVER a scroll container (0.46.1 RC, Rosson
+   A chat body is NEVER a scroll container (0.46.1 RC, Rosita
    2026-10-18: a message ending in a file path or a code block scrolled a
    few px up and down inside its bubble). `overflow-x: hidden` made it one:
    when one axis is not visible/clip, the other's `visible` computes to
@@ -1585,7 +1585,7 @@ html[data-style="terminal"] [data-k2-glyph-button]:focus-visible:not([data-zen-r
 
 /* Line-2 chips on agent rows (project tags, the Home machine chip) in K2's
    square Style: chamfered rectangles, like the presence chips and the
-   Thread (Rosson 2026-10-16). The cut follows the Thread's rule for a 14px
+   Thread. The cut follows the Thread's rule for a 14px
    control (`chamferCutFor(14)` = 3px). The element is clipped to the cut
    (so a hover fill is chamfered too) and `::before` draws the 1px edge as
    an even-odd ring (outer cut 3px; inner contour 1px in, cut 3 − 0.414).
@@ -1610,7 +1610,7 @@ html[data-style="terminal"] [data-nav-chip]::before {
 /* Line-2 chips on the SELECTED or HOVERED agent row (project tags, the Home
    machine chip), every Style: the chip goes black with light text and no
    outline at all, no accent border, no muted edge, no Terminal ring
-   (Rosson 2026-11-10). The shape stays: a pill in Glass, the cut in
+. The shape stays: a pill in Glass, the cut in
    Terminal. Dark schemes fill with the canvas (near-black, it reads black
    on the row), light schemes with the ink colour and the canvas as text.
    Hovering a chip keeps it black. Gardens keep their own look. */
@@ -1643,8 +1643,8 @@ html[data-scheme="light"] [data-agent-row]:not([aria-current="true"]):hover:not(
   background: var(--color-wash-1);
 }
 
-/* Row dividers beside the selected agent row, every Style (Rosson
-   2026-11-14). The Home and Agents navs drop the hairlines that touch the
+/* Row dividers beside the selected agent row, every Style.
+   The Home and Agents navs drop the hairlines that touch the
    selected row, as the tab strip drops the dividers beside its selected tab:
    - the line under it: the next one in its own box (a worktree row's line)
      or, when the row ends its box, the box's line;
@@ -1654,7 +1654,7 @@ html[data-scheme="light"] [data-agent-row]:not([aria-current="true"]):hover:not(
      is the selected one: that rule touches the row.
    Each list wraps a row and its line in a data-nav-row box (NavRowDivider).
    Home's captions carry no line, so a row beside one has none to lose.
-   A hovered row drops the same lines, as a hovered tab does (Rosson
+   A hovered row drops the same lines, as a hovered tab does (Rosita
    2026-11-15): the rule matches the selected row or the one under the
    pointer. Hidden, not removed, so no row moves. Gardens keep their own
    look. */
@@ -1678,7 +1678,7 @@ html[data-scheme="light"] [data-agent-row]:not([aria-current="true"]):hover:not(
    Settings' own list rows do it through SETTING_LIST_ROW_HOVER and
    SETTING_LIST_ROW_BAND. The Home and Agents navs' rows (data-nav-agent-row)
    take the step at rest too: a row's text never dims for being unselected,
-   hover and selection show only in its background (Rosson 2026-11-17).
+   hover and selection show only in its background.
    Gardens keep their own look. */
 [data-nav-agent-row]:not([data-zen-root] *, [data-k2-thread-zen] *),
 :is([data-agent-row],[role="option"], [role="treeitem"], :is([role="menu"], [role="listbox"], [data-context-menu], [data-setting-dropdown-menu]) :is(button, [role^="menuitem"], [role="option"])):is(:hover, :focus-visible, [data-highlighted], [data-selected]):not(:disabled, [aria-disabled="true"]):not([data-zen-root], [data-zen-root] *, [data-k2-thread-zen] *),
@@ -1686,7 +1686,7 @@ html[data-scheme="light"] [data-agent-row]:not([aria-current="true"]):hover:not(
   --color-text-muted: var(--color-text-secondary);
 }
 
-/* Menu rows inside the menu's shape (Rosson 2026-11-14). A lit row (hover,
+/* Menu rows inside the menu's shape. A lit row (hover,
    keyboard focus, data-highlighted, picked) never reaches the menu's edge:
    the rows sit --inset-menu in from it, and the row's corner runs parallel
    to the menu's.
@@ -1726,7 +1726,7 @@ html[data-style="terminal"] [data-k2-menu] [data-k2-menu-row][data-k2-focus]:foc
   --k2-ch-cut: var(--k2-menu-row-cut);
 }
 
-/* Design note tiles (NoteTray, Rosson 2026-10-16) in K2's square Style:
+/* Design note tiles (NoteTray) in K2's square Style:
    chamfered like the Thread's surfaces (CHAMFER_CUT.surface = 7px), the
    1px edge drawn by `::before` as an even-odd ring (inner cut 7 − 0.414).
    Rounded Styles keep `--radius-field`. */
@@ -2000,7 +2000,7 @@ html:not([data-style="terminal"]) .k2-radio:checked {
   --k2-ch-focus: var(--color-on-accent);
 }
 /* Terminal's shared cut rule beats a single class, so these need its weight.
-   Cuts set by eye with Rosson, 2026-11-09. */
+   Cuts set by eye. */
 html[data-style="terminal"] .k2-switch { --k2-ch-cut: var(--k2-sw-cut); }
 html[data-style="terminal"] .k2-switch-knob { --k2-ch-cut: var(--k2-sw-knob-cut, 2.828px); }
 /* Hover lifts the switch a step: brighter on a dark ground, darker on a
@@ -2790,7 +2790,7 @@ html[data-style="glass"] [data-thread-floats-host] .k2-header-blur:not([data-zen
 button[data-k2-float]:hover:not(:disabled) { background: var(--k2-float-fill-hover); }
 button[data-k2-float][aria-pressed="true"],
 button[data-k2-float][aria-expanded="true"] { background: var(--k2-float-fill-lit); }
-/* The bell is the same plain colour on or off; a cross-out marks it muted (Rosson, 2026-11-09). */
+/* The bell is the same plain colour on or off; a cross-out marks it muted (2026-11-09). */
 button[data-k2-float][role="switch"] { color: var(--color-text-primary); }
 button[data-k2-float]:disabled { opacity: 0.5; }
 html:is([data-style="glass"], [data-style="glass-classic"]) button[data-k2-float]:focus-visible { outline: 2px solid var(--color-accent-text); outline-offset: 1px; }
@@ -2817,8 +2817,8 @@ html[data-style="terminal"] [data-k2-float="capsule"] > [data-page-tab][data-k2-
 [data-page-tabs] > [data-page-tab]:focus-visible:not([data-zen-root] *) { outline: 2px solid var(--color-accent-text); outline-offset: -2px; }
 html:not([data-style="glass"]) [data-page-tabs][data-tab-mode="switch"] { gap: 0; border: 1px solid var(--color-border); }
 html:not([data-style="glass"]) [data-page-tabs][data-tab-mode="switch"] > [data-page-tab] + [data-page-tab] { border-left: 1px solid var(--color-border); }
-/* An agent tile's picker is a size smaller (ThreadDrawerSelector size="sm",
-   Rosson 2026-11-11): the cells, icons, Glass capsule padding and gap at
+/* An agent tile's picker is a size smaller (ThreadDrawerSelector size="sm"):
+   the cells, icons, Glass capsule padding and gap at
    90% of the page tabs'. Each theme keeps its shape (Glass pill, Terminal
    chamfer and hairline). A cell's hit area still reaches 24px tall. */
 [data-page-tabs][data-tab-mode="switch"][data-tab-size="sm"] { --k2-tab-scale: 0.9; }

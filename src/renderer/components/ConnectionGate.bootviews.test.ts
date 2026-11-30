@@ -29,12 +29,12 @@ import {
 } from '@/lib/boot-status-view'
 
 const HOST: ConnectHost = {
-  id: 'id-rosson',
-  label: 'Rosson',
-  hostname: 'rosson.k2.dev',
+  id: 'id-rosita',
+  label: 'Rosita',
+  hostname: 'rosita.k2.dev',
   port: 443,
   secure: true,
-  username: 'rosson',
+  username: 'rosita',
   token: 'tok',
   remember: true,
   lastConnectedAt: null,
@@ -64,7 +64,7 @@ const COMPAT = {
   version: '0.46.4',
   features: [...FEATURES, 'thread-delta-v1'],
   serverId: '0123456789abcdef',
-  publicHost: 'rosson.k2.dev',
+  publicHost: 'rosita.k2.dev',
   airgap: { enabled: false },
 }
 

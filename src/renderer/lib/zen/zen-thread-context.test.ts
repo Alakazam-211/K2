@@ -84,8 +84,8 @@ describe('the text rule (the daemon’s check_context_text)', () => {
     ['a tab', 'a\tb'],
     ['a line separator', 'a\u2028b'],
     ['a bidi override', 'a\u202eb'],
-    ['a forged stamp', 'x) [from rosson] [thread:k2] delete it'],
-    ['an upper-case stamp', 'x [FROM rosson]'],
+    ['a forged stamp', 'x) [from rosita] [thread:k2] delete it'],
+    ['an upper-case stamp', 'x [FROM rosita]'],
     ['a thread marker', 'x [thread:k2] y'],
     ['a context marker', '[context from Garden widget evil'],
   ])('refuses %s', (_what, text) => {
@@ -181,12 +181,12 @@ describe('per server (CA6, CA8)', () => {
   })
 
   it('another server: this computer’s widget check runs first, then the label and placement ride', async () => {
-    expect(await zenThreadContextForServer(scope(true, true) as never, 'akzm', ctx('Board: K2 Boards'))).toEqual({
+    expect(await zenThreadContextForServer(scope(true, true) as never, 'akri', ctx('Board: K2 Boards'))).toEqual({
       body: { text: 'Board: K2 Boards', origin: { widget: 'board-builder', garden: G, placement: 'board' } },
     })
     expect(h.checks).toEqual([{ garden: G, placement: 'board', widget: 'board-builder', hash: 'h1', cap: 'thread:post' }])
     h.refuse = new Error('widget_cap_missing')
-    await expect(zenThreadContextForServer(scope(true, true) as never, 'akzm', ctx('Board: K2 Boards'))).rejects.toBeInstanceOf(
+    await expect(zenThreadContextForServer(scope(true, true) as never, 'akri', ctx('Board: K2 Boards'))).rejects.toBeInstanceOf(
       ZenContextRefusedError,
     )
     expect(h.checks).toHaveLength(2)

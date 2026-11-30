@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Admin Access (0.46.8, Rosson 2026-10-31): a password you set for someone
+// Admin Access (0.46.8): a password you set for someone
 // else is TEMPORARY by default — at their first sign-in K2 asks them to
 // choose their own (the shared PasswordRotationStep). Add a person sends
 // mustChangePassword (on unless unticked) and its done step says what the

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Zen conversation scroll (Rosson 2026-10-04):
+// Zen conversation scroll:
 //   A. Typing while the agent works must keep the working dots in view.
 //   B. The growing message box pushes the list up while the person is at the
 //      bottom; scrolled up, nothing moves.
@@ -264,13 +264,13 @@ function item(seq: number, mine = false): OverlayThreadItem {
     collection: 'thread',
     seq,
     id,
-    doc: { id, kind: 'text', from: mine ? 'me' : 'cortana', body: `message ${seq}`, created_at: 1, ...(mine ? { via: 'compose' } : {}) },
+    doc: { id, kind: 'text', from: mine ? 'me' : 'corvina', body: `message ${seq}`, created_at: 1, ...(mine ? { via: 'compose' } : {}) },
   } as OverlayThreadItem
 }
 
 function view(items: OverlayThreadItem[], over: Partial<ZenThreadView> = {}): ZenThreadView {
   return {
-    address: 'cortana::local',
+    address: 'corvina::local',
     phase: 'ready',
     note: null,
     items,
@@ -284,8 +284,8 @@ function view(items: OverlayThreadItem[], over: Partial<ZenThreadView> = {}): Ze
 
 function row(working: boolean): ZenAgentRow {
   return {
-    address: 'cortana::local',
-    label: 'cortana',
+    address: 'corvina::local',
+    label: 'corvina',
     index: 0,
     hostKey: 'local',
     server: null,
@@ -437,8 +437,8 @@ describe('Zen conversation: stick to the bottom', () => {
   })
 })
 
-// prd-daemon-activity-and-thread-working-v1 TW14 (Q13), 0.46.5 (Rosson
-// 2026-10-27, "it should show what's actually going on"): a server that
+// prd-daemon-activity-and-thread-working-v1 TW14 (Q13), 0.46.5 (it
+// shows what is actually going on): a server that
 // reports Thread turns never gets the typing dots; the activity drawer says
 // what the turn holds. Only an older server keeps the row's rollup dots.
 describe('Zen conversation: the Thread turn shows as activity, not typing dots', () => {

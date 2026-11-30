@@ -2,8 +2,8 @@
 // 0464-v1 SS10). The daemon owns the decision (`/cli/folder-trust/*`).
 // Settings shows where things stand, holds the undo (Reset: back to
 // undecided, K2 asks again at the next start) and, while the folder waits
-// for a decision, the same three choices as the Thread card (Rosson
-// 2026-11-05): Trust it / Always trust this folder / Don't trust. They go
+// for a decision, the same three choices as the Thread card:
+// Trust it / Always trust this folder / Don't trust. They go
 // to the same daemon decision with the same rule on who decides (the
 // owner); whichever is used first, the card or this row, decides, the
 // other updates (the card closes showing the choice; this row re-reads the

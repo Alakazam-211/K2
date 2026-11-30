@@ -371,7 +371,7 @@ describe('ApiTokensSection hire scope', () => {
   })
 })
 
-// ── App access limit (0.45.6, Rosson 2026-10-14) ─────────────────────────
+// ── App access limit (0.45.6) ─────────────────────────
 
 const OPTIONS = {
   apps: [

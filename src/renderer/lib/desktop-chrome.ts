@@ -36,8 +36,8 @@ const NO_CHROME: DesktopChrome = {
  * 14×14, origins at 9 / 32 / 55, so the zoom frame ends at 69. The top bar's
  * px-3 (12) sits outside this spacer, so the spacer is 69 − 12. The flex gap
  * after the zoom light, and between the logo (not on macOS), page tabs, and
- * server switcher, is 14 (the 9px light gap plus the 5px Rosson asked to
- * add). On macOS the page tabs start at 69 + 14 = 83.
+ * server switcher, is 14 (the 9px light gap plus 5px
+ * added). On macOS the page tabs start at 69 + 14 = 83.
  */
 export const TRAFFIC_LIGHT_CLUSTER_RIGHT_PX = 69
 export const TRAFFIC_LIGHT_CLUSTER_GAP_PX = 14
@@ -51,7 +51,7 @@ export const TRAFFIC_LIGHT_SPACER_BASE_PX =
 /** Min width for the App "Menu" button cluster. */
 export const APP_MENU_BUTTON_MIN_WIDTH_PX = 52
 
-/** Approximate width of min · max · close (3 × 24px — Rosson preferred density). */
+/** Approximate width of min · max · close (3 × 24px, the preferred density). */
 export const WINDOW_CONTROLS_WIDTH_PX = 72
 
 type NavLike = { platform?: string; userAgent?: string }

@@ -6,7 +6,7 @@
 // Scheduler rows carry `null`. This is the renderer twin of
 // `k2_core::heartbeats::actor_phrase` — KEEP THE TWO IN LOCKSTEP.
 
-/** "the owner", "user rosson", "agent sales", "app user bob", "app token
+/** "the owner", "user rosita", "agent sales", "app user bob", "app token
  *  kiosk"; `null` for a scheduler row. Unknown shapes are shown as-is. */
 export function heartbeatActorPhrase(actor: string | null | undefined): string | null {
   const a = (actor ?? '').trim()
@@ -27,7 +27,7 @@ export function heartbeatActorPhrase(actor: string | null | undefined): string |
 /** One History line naming who did it, or `null` when there is nothing to
  *  add (a scheduler fire keeps its own reason line).
  *  - `changed` rows: "disabled by app user bob", "instructions edited by
- *    user rosson", "renamed from x by agent sales".
+ *    user rosita", "renamed from x by agent sales".
  *  - fire rows with an actor: "fired by agent sales". */
 export function heartbeatHistoryActorLine(f: {
   decision: string

@@ -498,7 +498,7 @@ export function projectZenActivityTurn(t: ThreadTurn): ZenWidgetActivityTurn {
     subagentsDone: whole(t.subagentsDone),
     background: whole(t.background),
     messages: whole(t.messages),
-    // Rosson 2026-10-21: "waiting on the owner", never which prompt.
+    // "waiting on the owner", never which prompt.
     waitingOn: t.waitingOn !== null ? 'owner' : null,
     end: t.end ? { reason: zenCoarseEndReason(t.end.reason) } : null,
     schema: ZEN_ACTIVITY_TURN_SCHEMA,

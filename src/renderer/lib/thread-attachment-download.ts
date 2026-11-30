@@ -1,5 +1,5 @@
-// Download a Thread file (0.46.3, Rosson 2026-10-22: "a download button on
-// the right hand side" of every file tile in a Thread).
+// Download a Thread file (0.46.3: a download button on
+// the right hand side of every file tile in a Thread).
 //
 // The daemon decides who may save (daemon-first): each attachment it sends
 // carries `canDownload` for this viewer (people: true; an App guest only

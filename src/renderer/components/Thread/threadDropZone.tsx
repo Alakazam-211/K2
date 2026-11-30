@@ -1,4 +1,4 @@
-// The whole Thread pane takes a dropped file (Rosson 2026-11-16): a file
+// The whole Thread pane takes a dropped file: a file
 // dropped on the messages, the header, the empty state or the message box
 // goes to the box's attachments, through the box's own drop handler (same
 // size limits, refusals and image previews as a drop on the box).

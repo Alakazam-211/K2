@@ -1,4 +1,4 @@
-// Where Settings → Gardens opens (0.46.3, Rosson 2026-10-23). Local Data
+// Where Settings → Gardens opens (0.46.3). Local Data
 // and External Data aren't Settings pages of their own any more on a
 // client with Gardens: each Garden's pane shows its own, and "Not in a
 // Garden" shows the rest. A deep link or a search result that used to land

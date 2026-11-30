@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// The Agent tab's "Allow compute nodes" (Rosson 2026-10-11): the single
+// The Agent tab's "Allow compute nodes": the single
 // per-agent compute control. One gesture = one daemon call; the daemon
 // grants every machine, and the row says which ones.
 

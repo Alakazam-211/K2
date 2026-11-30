@@ -214,7 +214,7 @@ describe('SearchableAgentList (T2.2)', () => {
 
 describe('SearchableAgentList: the Connections picker additions (0.46.1)', () => {
   it('tokenAndMatch needs every token somewhere, in any order, ignoring case', () => {
-    const r = row('cortana', 'pickable', { label: 'Cortana', keywords: ['cortana', 'RPM', 'rpm.k2.dev'] })
+    const r = row('corvina', 'pickable', { label: 'Corvina', keywords: ['corvina', 'RPM', 'rpm.k2.dev'] })
     expect(tokenAndMatch(r, '')).toBe(true)
     expect(tokenAndMatch(r, 'rpm cort')).toBe(true)
     expect(tokenAndMatch(r, '  CORT   rpm.K2 ')).toBe(true)

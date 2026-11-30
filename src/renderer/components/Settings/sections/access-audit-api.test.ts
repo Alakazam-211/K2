@@ -92,7 +92,7 @@ describe('parse / display helpers', () => {
         { notAnObject: true },
         null,
       ],
-      path: '/home/rosson/.k2/auth-audit.jsonl',
+      path: '/home/rosita/.k2/auth-audit.jsonl',
       tail: 200,
     })
     expect(parsed).toEqual([expect.objectContaining({ user: 'alice', outcome: 'ok', client: 'web' })])

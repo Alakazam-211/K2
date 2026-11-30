@@ -45,17 +45,17 @@ describe('addresses', () => {
 
 describe('the reader', () => {
   it('reads this computer through the local scope and a saved server through its own', async () => {
-    const f = fakeSources(['akzm.k2.dev'])
+    const f = fakeSources(['akri.k2.dev'])
     f.servers.get('local').views.set('fleet', fixtureView())
-    f.servers.get('akzm.k2.dev').views.set('deploys', fixtureView({ name: 'deploys', label: 'Deploys', fields: { list: ['a', 'b'] } }))
+    f.servers.get('akri.k2.dev').views.set('deploys', fixtureView({ name: 'deploys', label: 'Deploys', fields: { list: ['a', 'b'] } }))
     const r = createZenSourcesReader(f.deps)
     const local = await r.read('fleet')
     expect(local).toMatchObject({ address: 'fleet', reach: 'ok', serverNow: 1_760_423_520, phase: 'live' })
-    const remote = await r.read('deploys::AKZM.k2.dev')
-    expect(remote.address).toBe('deploys::akzm.k2.dev')
+    const remote = await r.read('deploys::AKRI.k2.dev')
+    expect(remote.address).toBe('deploys::akri.k2.dev')
     expect(remote.fields.list).toBe('["a","b"]')
     expect(f.servers.get('local').reads).toBe(1)
-    expect(f.servers.get('akzm.k2.dev').reads).toBe(1)
+    expect(f.servers.get('akri.k2.dev').reads).toBe(1)
   })
 
   it('an unsaved host is server_not_saved, never read', async () => {
@@ -80,22 +80,22 @@ describe('the reader', () => {
   })
 
   it('unreachable hands back the last view greyed (phase stale); removed likewise', async () => {
-    const f = fakeSources(['akzm.k2.dev'])
-    const s = f.servers.get('akzm.k2.dev')
+    const f = fakeSources(['akri.k2.dev'])
+    const s = f.servers.get('akri.k2.dev')
     s.views.set('fleet', fixtureView({ health: 'crit', display: 'crit' }))
     const r = createZenSourcesReader(f.deps)
-    await r.read('fleet::akzm.k2.dev')
+    await r.read('fleet::akri.k2.dev')
     s.down = true
-    const e = await refusal(r.read('fleet::akzm.k2.dev'))
+    const e = await refusal(r.read('fleet::akri.k2.dev'))
     expect(e.code).toBe('unreachable')
     expect(e.last).toMatchObject({ reach: 'unreachable', phase: 'stale', display: 'stale', health: 'crit' })
     s.down = false
     s.removed.add('fleet')
-    const gone = await refusal(r.read('fleet::akzm.k2.dev'))
+    const gone = await refusal(r.read('fleet::akri.k2.dev'))
     expect(gone.code).toBe('removed')
     expect(gone.last?.reach).toBe('removed')
     // Never read before: no last.
-    expect((await refusal(r.read('other::akzm.k2.dev'))).last).toBeUndefined()
+    expect((await refusal(r.read('other::akri.k2.dev'))).last).toBeUndefined()
   })
 
   it('a server behind what it last said (a restored backup) still pulls, and its whole list resets the rev', async () => {
@@ -116,16 +116,16 @@ describe('the reader', () => {
   })
 
   it('the window’s server rides its socket; others poll every 20 s only while visible', async () => {
-    const f = fakeSources(['akzm.k2.dev'], 'local')
+    const f = fakeSources(['akri.k2.dev'], 'local')
     const local = f.servers.get('local')
-    const remote = f.servers.get('akzm.k2.dev')
+    const remote = f.servers.get('akri.k2.dev')
     local.views.set('fleet', fixtureView())
     remote.views.set('fleet', fixtureView())
     const r = createZenSourcesReader(f.deps)
     const seenLocal: ZenSourceView[] = []
     const seenRemote: ZenSourceView[] = []
     const offL = r.subscribe('fleet', (v) => seenLocal.push(v), () => undefined, 'g-1')
-    const offR = r.subscribe('fleet::akzm.k2.dev', (v) => seenRemote.push(v), () => undefined, 'g-1')
+    const offR = r.subscribe('fleet::akri.k2.dev', (v) => seenRemote.push(v), () => undefined, 'g-1')
     await settle()
     expect(seenLocal).toHaveLength(1)
     expect(seenRemote).toHaveLength(1)
@@ -168,25 +168,25 @@ describe('the reader', () => {
   })
 
   it('a subscription to a source that never answered reports the error once', async () => {
-    const f = fakeSources(['akzm.k2.dev'])
-    f.servers.get('akzm.k2.dev').error = { code: 'cap_not_granted', role: 'admin' }
+    const f = fakeSources(['akri.k2.dev'])
+    f.servers.get('akri.k2.dev').error = { code: 'cap_not_granted', role: 'admin' }
     const r = createZenSourcesReader(f.deps)
     const errors: ZenSourceError[] = []
-    const off = r.subscribe('money::akzm.k2.dev', () => undefined, (e) => errors.push(e))
+    const off = r.subscribe('money::akri.k2.dev', () => undefined, (e) => errors.push(e))
     await settle()
     expect(errors.map((e) => [e.code, e.role])).toEqual([['cap_not_granted', 'admin']])
     off()
   })
 
   it('list gives each bound address a reach', async () => {
-    const f = fakeSources(['akzm.k2.dev'])
+    const f = fakeSources(['akri.k2.dev'])
     f.servers.get('local').views.set('fleet', fixtureView())
     const r = createZenSourcesReader(f.deps)
-    const rows = await r.list(['fleet', 'deploys::nope.k2.dev', 'money::akzm.k2.dev'])
+    const rows = await r.list(['fleet', 'deploys::nope.k2.dev', 'money::akri.k2.dev'])
     expect(rows).toEqual([
       { address: 'fleet', label: 'Fleet boxes', health: 'ok', phase: 'live', display: 'ok', reach: 'ok' },
       { address: 'deploys::nope.k2.dev', label: null, health: null, phase: null, display: null, reach: 'server_not_saved' },
-      { address: 'money::akzm.k2.dev', label: null, health: null, phase: null, display: null, reach: 'unreachable' },
+      { address: 'money::akri.k2.dev', label: null, health: null, phase: null, display: null, reach: 'unreachable' },
     ])
   })
 

@@ -2,7 +2,7 @@
 // Restart and Update rows. Pure: no React, no stores (node-testable); the
 // hook that runs it is `useActiveHostRole.ts`.
 //
-// Rosson 2026-11-05: "it often leaves the button greyed out and says you
+// "it often leaves the button greyed out and says you
 // need to be an owner or an admin, even though I am logged in as an owner
 // or an admin. It's a bit chronic." The rows read `auth/whoami` ONCE per
 // host id, at mount. Any failure of that one read — the request gate

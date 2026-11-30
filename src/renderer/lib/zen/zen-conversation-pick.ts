@@ -1,4 +1,4 @@
-// Fleet Ops 2 (Rosson 2026-10-24) — a Conversation widget with `pick`: a
+// Fleet Ops 2 — a Conversation widget with `pick`: a
 // short list of agents, and its header is the drop-down that switches
 // between them (one layer, no Agents widget above it).
 //
@@ -19,7 +19,7 @@
 // Storage can throw: reads and writes go through try/catch and fall back to
 // memory. A stored value that isn't ours is not overwritten until a pick.
 //
-// `pick = "all"` (the Kanban's Thread, Rosson 2026-10-24, for 0.46.4): any
+// `pick = "all"` (the Kanban's Thread, for 0.46.4): any
 // agent the Conversation can show, with a search field. The shown agent is
 // the view's selection (`conversation.open`), so a custom widget it follows
 // sees it as its `selected` row and can switch it; the saved pick here
@@ -34,7 +34,7 @@ export const ZEN_CONVERSATION_PICKS_KEY = 'k2.zen.conversationPicks.v1'
 export const ZEN_PICK_MIN = 2
 export const ZEN_PICK_MAX = 8
 
-/** `pick = "all"` (the Kanban's Thread, Rosson 2026-10-24, for 0.46.4). */
+/** `pick = "all"` (the Kanban's Thread, for 0.46.4). */
 export const ZEN_PICK_ALL = 'all'
 
 /** `pick = "all"`: the header switches between every agent the

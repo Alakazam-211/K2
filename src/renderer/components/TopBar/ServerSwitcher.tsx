@@ -49,7 +49,7 @@ import { useHomeServerNav } from '@/stores/nav-mode'
 import { useTip } from '@/lib/tip'
 
 /** Address shown under a saved host in the dropdown. Omit default
- *  https port 443 (`rosson.k2.dev`, not `rosson.k2.dev:443`). LAN /
+ *  https port 443 (`rosita.k2.dev`, not `rosita.k2.dev:443`). LAN /
  *  non-443 keep the port. Same rule as Connections tiles / RemoteSignIn. */
 export function hostDisplayAddress(
   h: Pick<ConnectHost, 'hostname' | 'port' | 'secure'>,
@@ -189,11 +189,11 @@ function retainServerSwitcherOutsideClick(): () => void {
 /** What the switcher calls this computer's daemon, everywhere (Z20). */
 export const THIS_COMPUTER_LABEL = LOCAL_SCOPE_LABEL
 
-/** 0.46.0 experiment (Rosson 2026-10-16): the trigger is one fixed width so
+/** 0.46.0 experiment: the trigger is one fixed width so
  *  the top bar never shifts when the server changes; a longer name ends in
- *  an ellipsis (the full name is in the tooltip). 140px (Rosson: two 10px
+ *  an ellipsis (the full name is in the tooltip). 140px (two 10px
  *  trims from the first 160) leaves ~90px for the name at 11px after
- *  the icon, chevron and border — `rosson.k2.dev`, `zoe.k2.dev` and
+ *  the icon, chevron and border — `rosita.k2.dev`, `zoe.k2.dev` and
  *  `This computer` fit whole. Exported for tests. */
 export const SERVER_SWITCHER_WIDTH_PX = 140
 export const SERVER_SWITCHER_WIDTH_CLASS = 'w-[140px] shrink-0'
@@ -201,8 +201,8 @@ export const SERVER_SWITCHER_WIDTH_CLASS = 'w-[140px] shrink-0'
  *  A3's one 16px top-bar icon size. */
 export const SERVER_ICON_PX = K2_ICON_PX
 
-/** The trigger's chip look (Rosson 2026-10-16: "give it a background … or
- *  a wrap-around border"): a soft theme wash with a 1px low-contrast border
+/** The trigger's chip look (a background or
+ *  a wrap-around border): a soft theme wash with a 1px low-contrast border
  *  all round and the theme's field radius (square in the default theme,
  *  rounded where the theme rounds fields). Hover and the open dropdown
  *  lift it a step. Tokens only, so every theme gets its own
@@ -222,8 +222,8 @@ export function serverChipClass({ open }: { open: boolean }): string {
 
 /**
  * `followRoom` (the Agents/Home bar only, Z36): while a remote Home room is
- * focused, the trigger still names and lights the WINDOW's server (Rosson
- * 2026-10-16; the centre breadcrumb names the room's server), and carries
+ * focused, the trigger still names and lights the WINDOW's server (the
+ * centre breadcrumb names the room's server), and carries
  * `data-follows-room`. The dropdown checks the window's own server and
  * starts with "Looking at {server} (Home room)". Picking a server still
  * switches the window; picking the room's own server promotes the room (Z7).
@@ -231,7 +231,7 @@ export function serverChipClass({ open }: { open: boolean }): string {
  * `triggerHidden` (Home): no trigger and no room taken in the bar. The menu
  * still opens from ⌘L and Switch Server; while it is open the trigger shows
  * in its usual spot, naming the current server, with the menu under it
- * (Rosson 2026-11-09). It floats there (absolute, fading in) so nothing in
+ *. It floats there (absolute, fading in) so nothing in
  * the bar moves, and goes again when the menu closes. The negative margin
  * cancels the bar's gap.
  */
@@ -473,7 +473,7 @@ function ServerSwitcherBody({
   // when sign-in is required (the only user-action state). Shown as the
   // server icon's LEDs; the words are in the tooltip and accessible name.
   const ind = hostIndicator(connectionStatus, recovery, activeHost !== 'local')
-  // Rosson 2026-10-16: the trigger always names the WINDOW's server, also
+  // The trigger always names the WINDOW's server, also
   // while Home shows a room on another server; the top bar's centre
   // breadcrumb (`TopBarTitle`) names the room's server instead.
   const shownServer = activeLabel

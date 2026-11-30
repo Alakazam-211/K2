@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — "+ New Garden → Start empty and ask my agent".
+// "+ New Garden → Start empty and ask my agent".
 //
 // The new Garden is made empty (`k2.blank@1`) and this window switches to
 // it; its empty-Garden widget then opens Ask my agent by itself, once. The

@@ -99,7 +99,7 @@ function host(over: Partial<ConnectHost>): ConnectHost {
   return {
     id: 'a',
     label: 'A',
-    hostname: 'rosson.k2.dev',
+    hostname: 'rosita.k2.dev',
     port: 443,
     secure: true,
     token: 'tok-a',
@@ -175,7 +175,7 @@ describe('app event bus per server', () => {
     await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
     expect(openAppBus(a).openSockets).toBe(1)
     expect(openAppBus(b).openSockets).toBe(1)
-    const wsA = socketFor('wss://rosson.k2.dev/cli/sessions/events?path=&token=tok-a')
+    const wsA = socketFor('wss://rosita.k2.dev/cli/sessions/events?path=&token=tok-a')
     const wsB = socketFor('wss://zoe.k2.dev/cli/sessions/events?path=&token=tok-b')
 
     push(wsA, { kind: 'fs_changed', workspacePath: SAME_PATH, paths: [`${SAME_PATH}/a.txt`] })
@@ -223,8 +223,8 @@ describe('app event bus per server', () => {
     const urls = FakeWebSocket.instances.map((w) => w.url).sort()
     expect(urls).toEqual(
       [
-        `wss://rosson.k2.dev${q}&token=tok-a`,
-        `wss://rosson.k2.dev${q}&token=tok-a`,
+        `wss://rosita.k2.dev${q}&token=tok-a`,
+        `wss://rosita.k2.dev${q}&token=tok-a`,
         `wss://zoe.k2.dev${q}&token=tok-b`,
         `wss://zoe.k2.dev${q}&token=tok-b`,
       ].sort(),
@@ -251,16 +251,16 @@ describe('grid dial queue per server', () => {
     const a = scopeForHost(A)
     const b = scopeForHost(B)
     const url = `/cli/sessions/grid?path=${encodeURIComponent(SAME_PATH)}&project=${SAME_PROJECT}`
-    const a1 = openQueuedGridWebSocket(a, `wss://rosson.k2.dev${url}`)
-    const a2 = openQueuedGridWebSocket(a, `wss://rosson.k2.dev${url}`)
-    const a3 = openQueuedGridWebSocket(a, `wss://rosson.k2.dev${url}`)
+    const a1 = openQueuedGridWebSocket(a, `wss://rosita.k2.dev${url}`)
+    const a2 = openQueuedGridWebSocket(a, `wss://rosita.k2.dev${url}`)
+    const a3 = openQueuedGridWebSocket(a, `wss://rosita.k2.dev${url}`)
     const b1 = openQueuedGridWebSocket(b, `wss://zoe.k2.dev${url}`)
     await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(3))
     expect(gridDialInflightForTests(a)).toBe(2)
     expect(gridDialInflightForTests(b)).toBe(1)
     expect(gridDialInflightForTests(null)).toBe(3)
     const dialed = FakeWebSocket.instances.map((w) => w.url)
-    expect(dialed.filter((u) => u.startsWith('wss://rosson.k2.dev/'))).toHaveLength(2)
+    expect(dialed.filter((u) => u.startsWith('wss://rosita.k2.dev/'))).toHaveLength(2)
     expect(dialed.filter((u) => u.startsWith('wss://zoe.k2.dev/'))).toHaveLength(1)
     // Opening B's socket frees B's slot only; A's third dial still waits for A.
     const wsB = socketFor('wss://zoe.k2.dev/')
@@ -276,7 +276,7 @@ describe('grid dial queue per server', () => {
     firstA.onopen!()
     await expect(a1).resolves.toBe(firstA)
     await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(4))
-    expect(FakeWebSocket.instances[3]!.url.startsWith('wss://rosson.k2.dev/')).toBe(true)
+    expect(FakeWebSocket.instances[3]!.url.startsWith('wss://rosita.k2.dev/')).toBe(true)
     for (const ws of FakeWebSocket.instances.slice(1)) {
       if (ws === wsB) continue
       ws.readyState = 1
@@ -291,13 +291,13 @@ describe('grid dial queue per server', () => {
     useConnectHostStore.getState().addHost(C)
     useConnectHostStore.getState().selectHost(A)
     const scopes = [scopeForHost(A), scopeForHost(B), scopeForHost(C)]
-    const hostsOf = ['wss://rosson.k2.dev/', 'wss://zoe.k2.dev/', 'wss://c.k2.dev/']
+    const hostsOf = ['wss://rosita.k2.dev/', 'wss://zoe.k2.dev/', 'wss://c.k2.dev/']
     const dials: Array<Promise<unknown>> = []
     for (let i = 0; i < 3; i++) {
       for (let n = 0; n < 3; n++) dials.push(openQueuedGridWebSocket(scopes[i]!, `${hostsOf[i]}grid?n=${n}`))
     }
     // The primary scope is the same server as A: it shares A's queue.
-    dials.push(openQueuedGridWebSocket(primaryScope(), 'wss://rosson.k2.dev/grid?n=primary'))
+    dials.push(openQueuedGridWebSocket(primaryScope(), 'wss://rosita.k2.dev/grid?n=primary'))
     const pending = (): FakeWebSocket[] => FakeWebSocket.instances.filter((w) => w.readyState === 0)
     const assertCaps = (): void => {
       const live = pending()
@@ -330,19 +330,19 @@ describe('grid dial queue per server', () => {
   it('MS70: an events / overlay socket holds its server slot until it opens', async () => {
     setGridDialMaxForTests(1)
     const a = scopeForHost(A)
-    const first = await openQueuedWebSocket(a, 'wss://rosson.k2.dev/cli/sessions/events?path=')
+    const first = await openQueuedWebSocket(a, 'wss://rosita.k2.dev/cli/sessions/events?path=')
     expect(FakeWebSocket.instances).toHaveLength(1)
     // A second socket for A waits for the first handshake; B is not held up.
-    const second = openQueuedWebSocket(a, 'wss://rosson.k2.dev/cli/overlay/events')
+    const second = openQueuedWebSocket(a, 'wss://rosita.k2.dev/cli/overlay/events')
     const onB = await openQueuedWebSocket(scopeForHost(B), 'wss://zoe.k2.dev/cli/sessions/events?path=')
     expect(FakeWebSocket.instances.map((w) => w.url)).toEqual([
-      'wss://rosson.k2.dev/cli/sessions/events?path=',
+      'wss://rosita.k2.dev/cli/sessions/events?path=',
       'wss://zoe.k2.dev/cli/sessions/events?path=',
     ])
     expect(gridDialInflightForTests(a)).toBe(1)
     ;(first as unknown as FakeWebSocket).fire('open')
     const ws2 = (await second) as unknown as FakeWebSocket
-    expect(ws2.url).toBe('wss://rosson.k2.dev/cli/overlay/events')
+    expect(ws2.url).toBe('wss://rosita.k2.dev/cli/overlay/events')
     expect(gridDialInflightForTests(a)).toBe(1)
     // A handshake that closes before it opens frees the slot too.
     ws2.fire('close')

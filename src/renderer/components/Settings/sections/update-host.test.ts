@@ -190,7 +190,7 @@ describe('updateSlowComebackCopy — honest past-deadline copy (0.40.48)', () =>
   })
 })
 
-describe('shouldResolveComeback — the Baden false-rollback rule', () => {
+describe('shouldResolveComeback — the Bixby false-rollback rule', () => {
   it('THE BUG: ready + old version + never seen down = the pre-update daemon still running — keep watching', () => {
     expect(
       shouldResolveComeback({
@@ -322,22 +322,22 @@ describe('newerNoArtifactCopy — B4 missing-platform-build state', () => {
 
 describe('updateHostConfirmCopy — unmistakable remote targeting (P4)', () => {
   it('NAMES the host + version in the title, message, and confirm button', () => {
-    const copy = updateHostConfirmCopy('Hetzner box', 'rosson.k2.dev', '0.39.33')
+    const copy = updateHostConfirmCopy('Hetzner box', 'rosita.k2.dev', '0.39.33')
     expect(copy.title).toContain('Hetzner box')
     expect(copy.title).toContain('0.39.33')
     expect(copy.confirmLabel).toContain('Hetzner box')
     expect(copy.message).toContain('Hetzner box')
     // The hostname is shown too, framed as the server you're connected to, not this computer.
-    expect(copy.message).toContain('rosson.k2.dev')
+    expect(copy.message).toContain('rosita.k2.dev')
     expect(copy.message).toContain("the server you're connected to")
     expect(copy.message).toContain('not this computer')
     expect(copy.message).toContain('0.39.33')
   })
 
   it('falls back to the hostname when used as the label (never blank copy)', () => {
-    const copy = updateHostConfirmCopy('rosson.k2.dev', 'rosson.k2.dev', '0.39.33')
-    expect(copy.title).toBe('Update rosson.k2.dev to 0.39.33?')
-    expect(copy.confirmLabel).toBe('Install & restart rosson.k2.dev')
+    const copy = updateHostConfirmCopy('rosita.k2.dev', 'rosita.k2.dev', '0.39.33')
+    expect(copy.title).toBe('Update rosita.k2.dev to 0.39.33?')
+    expect(copy.confirmLabel).toBe('Install & restart rosita.k2.dev')
   })
 })
 

@@ -25,8 +25,8 @@ const laptopMap: AddressMap = {
   fromWire: (a) => a.replace(new RegExp(`::${SID}$`), '::local'),
 }
 const phoneMap: AddressMap = {
-  toWire: (a) => a.replace(/::rosson\.k2\.dev$/, `::${SID}`),
-  fromWire: (a) => a.replace(new RegExp(`::${SID}$`), '::rosson.k2.dev'),
+  toWire: (a) => a.replace(/::rosita\.k2\.dev$/, `::${SID}`),
+  fromWire: (a) => a.replace(new RegExp(`::${SID}$`), '::rosita.k2.dev'),
 }
 
 let clock = 1_760_000_000_000
@@ -100,8 +100,8 @@ describe('Homes sync runner (desktop store ⇄ home server)', () => {
     const phone = device(server, 'phone', phoneMap, (d) => {
       const s = d.store.getState()
       // The phone's own "Home" has the same agent (by another host key) and one more.
-      s.addRow(s.homes[0].id, { address: 'atlas::rosson.k2.dev', workspaceId: null, label: 'Atlas' })
-      s.addRow(s.homes[0].id, { address: 'nova::rosson.k2.dev', workspaceId: null, label: 'Nova' })
+      s.addRow(s.homes[0].id, { address: 'atlas::rosita.k2.dev', workspaceId: null, label: 'Atlas' })
+      s.addRow(s.homes[0].id, { address: 'nova::rosita.k2.dev', workspaceId: null, label: 'Nova' })
       s.createHome('Errands')
       s.selectHome(s.homes[0].id)
     })
@@ -118,7 +118,7 @@ describe('Homes sync runner (desktop store ⇄ home server)', () => {
     expect(names(phone)).toEqual(['Group 1', 'Work', 'Errands'])
     expect(names(lap)).toEqual(['Group 1', 'Work', 'Errands'])
     expect(lap.store.getState().homes[0].rows.map((r) => r.address)).toEqual(['atlas::local', 'nova::local'])
-    expect(phone.store.getState().homes[0].rows.map((r) => r.address)).toEqual(['atlas::rosson.k2.dev', 'nova::rosson.k2.dev'])
+    expect(phone.store.getState().homes[0].rows.map((r) => r.address)).toEqual(['atlas::rosita.k2.dev', 'nova::rosita.k2.dev'])
     // The phone's old Home id redirects to the surviving one: its selection followed.
     const survivor = lap.store.getState().homes[0].id
     expect(phone.store.getState().redirects[phoneOldHome]).toBe(survivor)
@@ -152,7 +152,7 @@ describe('Homes sync runner (desktop store ⇄ home server)', () => {
     expect(names(lap)).toEqual(['Phone name'])
     expect(names(phone)).toEqual(['Phone name'])
     // A row added on the phone shows on the laptop under its own host key.
-    phone.store.getState().addRow(id, { address: 'atlas::rosson.k2.dev', workspaceId: null, label: 'Atlas' })
+    phone.store.getState().addRow(id, { address: 'atlas::rosita.k2.dev', workspaceId: null, label: 'Atlas' })
     await phone.runner.syncNow()
     lap.runner.onRemoteCursor(server.seq)
     await lap.runner.syncNow()
@@ -200,7 +200,7 @@ describe('Homes sync runner (desktop store ⇄ home server)', () => {
     })
     offlinePhone.start()
     phone.store.getState().createHome('Phone offline')
-    phone.store.getState().addRow(id, { address: 'nova::rosson.k2.dev', workspaceId: null, label: 'Nova' })
+    phone.store.getState().addRow(id, { address: 'nova::rosita.k2.dev', workspaceId: null, label: 'Nova' })
     await offlinePhone.syncNow()
     expect(phone.status().phase).toBe('offline')
     expect(phone.status().pending).toBe(2)
@@ -223,7 +223,7 @@ describe('Homes sync runner (desktop store ⇄ home server)', () => {
     expect([...names(lap)].sort()).toEqual(want)
     expect([...names(phone)].sort()).toEqual(want)
     expect(lap.store.getState().homes[0].rows.map((r) => r.address).sort()).toEqual(['atlas::local', 'nova::local'])
-    expect(phone.store.getState().homes[0].rows.map((r) => r.address).sort()).toEqual(['atlas::rosson.k2.dev', 'nova::rosson.k2.dev'])
+    expect(phone.store.getState().homes[0].rows.map((r) => r.address).sort()).toEqual(['atlas::rosita.k2.dev', 'nova::rosita.k2.dev'])
     // Same order on both devices.
     expect(names(lap)).toEqual(names(phone))
     offlinePhone.stop()

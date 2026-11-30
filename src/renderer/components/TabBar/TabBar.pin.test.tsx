@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Pinned tabs (Rosson 2026-10-16): no pin or Unpin on hover (hover shows
+// Pinned tabs: no pin or Unpin on hover (hover shows
 // only ×; a pinned tab rests with a static pin), right-click Pin Tab /
 // Unpin Tab, Close Other / Close All keeping pinned tabs, the system tabs
 // untouched, and the file viewer's pin toggling the same flag.
@@ -94,7 +94,7 @@ afterEach(() => {
   setTabs([])
 })
 
-describe('the tab pin (no pin on hover — Rosson 2026-10-16)', () => {
+describe('the tab pin (no pin on hover)', () => {
   it('hover tips off: the close slot has no title but keeps its name', () => {
     useHoverTipsStore.setState({ shown: false })
     try {

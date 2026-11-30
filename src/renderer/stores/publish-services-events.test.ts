@@ -107,7 +107,7 @@ describe('onPublishServicesChanged (app-level publish_services_changed dispatch)
     const seen: string[] = []
     cleanups.push(onPublishServicesChanged(primaryScope(), (e) => seen.push(e.projectId)))
 
-    pushFrame(ws, { kind: 'tunnel_subdomains_changed', primary: 'rosson', targets: {} })
+    pushFrame(ws, { kind: 'tunnel_subdomains_changed', primary: 'rosita', targets: {} })
     expect(seen).toEqual([])
   })
 })

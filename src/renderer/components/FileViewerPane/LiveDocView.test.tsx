@@ -351,7 +351,7 @@ describe('LiveDocView: the undo keys stay in the editor', () => {
     // jsdom says a document with nothing focused has no focus; a real window
     // still does.
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    // What Rosson sees: the caret drops out right after the undo's change.
+    // What the person sees: the caret drops out right after the undo's change.
     t.onUndoChange = () => content().blur()
     await cmdZ()
     await waitFor(() => expect(document.activeElement).toBe(content()))

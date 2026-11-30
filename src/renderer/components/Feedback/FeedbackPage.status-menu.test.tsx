@@ -137,7 +137,7 @@ describe('ticket status menu', () => {
   })
 })
 
-// Rosson 2026-10-24: on a ticket at the very bottom of the list, the status
+// On a ticket at the very bottom of the list, the status
 // menu opened downward past the window, so no status could be picked. It is
 // the app's anchored menu now: it flips upward when there isn't room below.
 describe('ticket status menu placement in the list', () => {

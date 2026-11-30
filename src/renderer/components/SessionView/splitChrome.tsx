@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from 'react'
 import type { SessionViewTab, SplitPaneView } from './sessionViewTab'
 
 // Split view: one solid bar across both columns at the top of the pane, and
-// the Thread's own objects in the Thread (Rosson, 2026-11-10).
+// the Thread's own objects in the Thread (2026-11-10).
 //
 // - The bar is the session's own header, drawn in place (AgentSessionChrome,
 //   ChatHeader): the view menu and the side choosers on the left; the

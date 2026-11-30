@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Agent drawer tab (0.46.0, Rosson 2026-10-16): profile image, color,
+// The Agent drawer tab (0.46.0): profile image, color,
 // agent name + handle, permission switches — live, through the same
 // controls and routes as Settings → Workspaces → Agent. Editable in the
 // window's own room; read-only for a room on another server; switches
@@ -30,7 +30,7 @@ vi.mock('@/lib/daemon-cli', async (orig) => {
   const answer = (route: string, host: string): unknown => {
     if (route === 'workspace/agent-display-name') return { display_name: cli.names[host] }
     if (route === 'workspace/handle') return { handle: cli.handles[host] }
-    if (route === 'workspace/set-handle') return { handle: 'cortana-prime' }
+    if (route === 'workspace/set-handle') return { handle: 'corvina-prime' }
     return { ok: true }
   }
   return {
@@ -69,7 +69,7 @@ vi.mock('@/components/Presence/PresenceKickButton', () => ({
 }))
 
 vi.mock('@/hooks/useTunnelUrls', () => ({
-  useTunnelUrls: () => ({ status: { running: true, public_url: 'https://rosson.k2.dev' } }),
+  useTunnelUrls: () => ({ status: { running: true, public_url: 'https://rosita.k2.dev' } }),
 }))
 
 import AgentPanel from './AgentPanel'
@@ -85,11 +85,11 @@ const PRIMARY_HOST = primaryScope().hostKey
 function project(over: Partial<ProjectWithWorkspaces> = {}): ProjectWithWorkspaces {
   return {
     id: 'p1',
-    name: 'cortana',
-    path: '/ws/cortana',
+    name: 'corvina',
+    path: '/ws/corvina',
     color: '#3b82f6',
     iconUrl: null,
-    handle: 'cortana',
+    handle: 'corvina',
     workspaces: [],
     agentsCanManageAgents: 0,
     agentsCanHireAgents: 0,
@@ -147,8 +147,8 @@ const ALL_SWITCHES = [
 ]
 
 beforeEach(() => {
-  cli.names = { [PRIMARY_HOST]: 'Cortana', 'b.k2.dev': 'Baden Bot' }
-  cli.handles = { [PRIMARY_HOST]: 'cortana', 'b.k2.dev': 'baden' }
+  cli.names = { [PRIMARY_HOST]: 'Corvina', 'b.k2.dev': 'Bixby Bot' }
+  cli.handles = { [PRIMARY_HOST]: 'corvina', 'b.k2.dev': 'bixby' }
   cli.gets = []
   cli.posts = []
   identity.handlers = []
@@ -161,14 +161,14 @@ afterEach(() => {
 })
 
 describe('Agent tab: a local agent (the window’s room)', () => {
-  it('shows the four sections in Rosson’s order, filled from the daemon', async () => {
+  it('shows the four sections in Rosita’s order, filled from the daemon', async () => {
     renderPrimary()
     const sections = Array.from(document.querySelectorAll('section')).map((s) => s.getAttribute('aria-label'))
     expect(sections).toEqual(['Profile image', 'Color', 'Agent name and handle', 'Permissions'])
 
-    await waitFor(() => expect((screen.getByLabelText('Agent Name') as HTMLInputElement).value).toBe('Cortana'))
-    await waitFor(() => expect((screen.getByLabelText('Handle') as HTMLInputElement).value).toBe('cortana'))
-    expect(screen.getByText('cortana::rosson.k2.dev')).toBeTruthy()
+    await waitFor(() => expect((screen.getByLabelText('Agent Name') as HTMLInputElement).value).toBe('Corvina'))
+    await waitFor(() => expect((screen.getByLabelText('Handle') as HTMLInputElement).value).toBe('corvina'))
+    expect(screen.getByText('corvina::rosita.k2.dev')).toBeTruthy()
     expect(screen.getByTestId('agent-picture-tile')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Detect' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy()
@@ -188,20 +188,20 @@ describe('Agent tab: a local agent (the window’s room)', () => {
   it('reads name and handle from the room’s server', async () => {
     renderPrimary()
     await waitFor(() => expect(cli.gets.map((g) => g.route)).toContain('workspace/handle'))
-    expect(cli.gets.every((g) => g.host === PRIMARY_HOST && g.body.project === '/ws/cortana')).toBe(true)
+    expect(cli.gets.every((g) => g.host === PRIMARY_HOST && g.body.project === '/ws/corvina')).toBe(true)
   })
 
   it('a rename saves through workspace/set-agent-display-name', async () => {
     renderPrimary()
     const input = screen.getByLabelText('Agent Name') as HTMLInputElement
-    await waitFor(() => expect(input.value).toBe('Cortana'))
-    fireEvent.change(input, { target: { value: 'Cortana Prime' } })
+    await waitFor(() => expect(input.value).toBe('Corvina'))
+    fireEvent.change(input, { target: { value: 'Corvina Prime' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(cli.posts).toContainEqual({
         host: PRIMARY_HOST,
         route: 'workspace/set-agent-display-name',
-        body: { project: '/ws/cortana', name: 'Cortana Prime' },
+        body: { project: '/ws/corvina', name: 'Corvina Prime' },
       }),
     )
   })
@@ -209,7 +209,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
   it('an invalid name shows the shared validation copy and sends nothing', async () => {
     renderPrimary()
     const input = screen.getByLabelText('Agent Name') as HTMLInputElement
-    await waitFor(() => expect(input.value).toBe('Cortana'))
+    await waitFor(() => expect(input.value).toBe('Corvina'))
     fireEvent.change(input, { target: { value: 'a/b' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText("Display name must not contain '/'.")).toBeTruthy()
@@ -221,14 +221,14 @@ describe('Agent tab: a local agent (the window’s room)', () => {
     useConfirmDialogStore.setState({ confirm })
     renderPrimary()
     const input = screen.getByLabelText('Handle') as HTMLInputElement
-    await waitFor(() => expect(input.value).toBe('cortana'))
-    fireEvent.change(input, { target: { value: 'cortana-prime' } })
+    await waitFor(() => expect(input.value).toBe('corvina'))
+    fireEvent.change(input, { target: { value: 'corvina-prime' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change…' }))
     await waitFor(() =>
       expect(cli.posts).toContainEqual({
         host: PRIMARY_HOST,
         route: 'workspace/set-handle',
-        body: { project: '/ws/cortana', handle: 'cortana-prime' },
+        body: { project: '/ws/corvina', handle: 'corvina-prime' },
       }),
     )
     expect(confirm).toHaveBeenCalledTimes(1)
@@ -239,7 +239,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
     useConfirmDialogStore.setState({ confirm: vi.fn(async () => false) })
     renderPrimary()
     const input = screen.getByLabelText('Handle') as HTMLInputElement
-    await waitFor(() => expect(input.value).toBe('cortana'))
+    await waitFor(() => expect(input.value).toBe('corvina'))
     fireEvent.change(input, { target: { value: 'other' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change…' }))
     await act(async () => {})
@@ -255,7 +255,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
     )
   })
 
-  // Rosson 2026-11-13: the drawer's picture and swatches were plain squares.
+  // The drawer's picture and swatches were plain squares.
   // They take the house shapes: the picture is an avatar (a circle in Glass,
   // Terminal's surface cut sized to the tile, as ProjectAvatar), the swatches
   // are the Settings swatch (a pill in Glass, Terminal's chip cut), with the
@@ -350,7 +350,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
       expect(cli.posts).toContainEqual({
         host: PRIMARY_HOST,
         route: 'agent-access/set',
-        body: { workspace: '/ws/cortana', toggle: 'agents_manage', value: true },
+        body: { workspace: '/ws/corvina', toggle: 'agents_manage', value: true },
       }),
     )
     // Hiring is its own switch (0.46.12): the sidecars one left it off.
@@ -362,7 +362,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
       expect(cli.posts).toContainEqual({
         host: PRIMARY_HOST,
         route: 'agent-access/set',
-        body: { workspace: '/ws/cortana', toggle: 'agents_hire', value: true },
+        body: { workspace: '/ws/corvina', toggle: 'agents_hire', value: true },
       }),
     )
     fireEvent.click(sw('projects.mail-manage-enabled'))
@@ -370,7 +370,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
       expect(cli.posts).toContainEqual({
         host: PRIMARY_HOST,
         route: 'mail-manage',
-        body: { project: '/ws/cortana', enable: 1 },
+        body: { project: '/ws/corvina', enable: 1 },
       }),
     )
     // "Build and run Apps" (switch 1, prd-agent-app-permissions-v1): the
@@ -381,7 +381,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
       expect(cli.posts).toContainEqual({
         host: PRIMARY_HOST,
         route: 'agent-access/set',
-        body: { workspace: '/ws/cortana', toggle: 'apps_build', value: true },
+        body: { workspace: '/ws/corvina', toggle: 'apps_build', value: true },
       }),
     )
   })
@@ -389,15 +389,15 @@ describe('Agent tab: a local agent (the window’s room)', () => {
   it('a rename from another client repaints the name (unsaved edits stay)', async () => {
     renderPrimary()
     const input = screen.getByLabelText('Agent Name') as HTMLInputElement
-    await waitFor(() => expect(input.value).toBe('Cortana'))
+    await waitFor(() => expect(input.value).toBe('Corvina'))
     const hs = identity.handlers.filter((h) => h.host === PRIMARY_HOST)
     expect(hs.length).toBeGreaterThan(0)
     act(() => {
       for (const h of hs) {
-        h.fn({ projectId: 'p1', workspacePath: '/ws/cortana', name: 'cortana', displayName: 'Cortana II', handle: 'cortana', fields: ['displayName'] })
+        h.fn({ projectId: 'p1', workspacePath: '/ws/corvina', name: 'corvina', displayName: 'Corvina II', handle: 'corvina', fields: ['displayName'] })
       }
     })
-    expect(input.value).toBe('Cortana II')
+    expect(input.value).toBe('Corvina II')
   })
 })
 
@@ -434,7 +434,7 @@ describe('Agent tab: a room on another server', () => {
       isPrimary: false,
       scope,
       localCommands: false,
-      projects: [project({ id: 'rp1', name: 'baden', path: '/home/k2/ai/baden', handle: 'baden', color: '#22c55e', agentsCanManageAgents: 1 })],
+      projects: [project({ id: 'rp1', name: 'bixby', path: '/home/k2/ai/bixby', handle: 'bixby', color: '#22c55e', agentsCanManageAgents: 1 })],
       activeProjectId: 'rp1',
     })
     renderInRoom(room, <AgentPanel />)
@@ -443,8 +443,8 @@ describe('Agent tab: a room on another server', () => {
   it('shows the agent read-only, read from that server, and writes nothing', async () => {
     renderRemote()
     expect(screen.getByTestId('agent-panel-readonly-note').textContent).toContain('b.k2.dev')
-    await waitFor(() => expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Baden Bot'))
-    expect(screen.getByTestId('agent-handle-readonly').textContent).toBe('baden')
+    await waitFor(() => expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Bixby Bot'))
+    expect(screen.getByTestId('agent-handle-readonly').textContent).toBe('bixby')
     expect(cli.gets.every((g) => g.host === 'b.k2.dev')).toBe(true)
     expect(screen.queryByLabelText('Agent Name')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()
@@ -465,13 +465,13 @@ describe('Agent tab: a room on another server', () => {
 
   it('follows a rename on that server live', async () => {
     renderRemote()
-    await waitFor(() => expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Baden Bot'))
+    await waitFor(() => expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Bixby Bot'))
     act(() => {
       for (const h of identity.handlers.filter((x) => x.host === 'b.k2.dev')) {
-        h.fn({ projectId: 'rp1', workspacePath: '/home/k2/ai/baden', name: 'baden', displayName: 'Baden', handle: 'baden2', fields: ['displayName', 'handle'] })
+        h.fn({ projectId: 'rp1', workspacePath: '/home/k2/ai/bixby', name: 'bixby', displayName: 'Bixby', handle: 'bixby2', fields: ['displayName', 'handle'] })
       }
     })
-    expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Baden')
-    expect(screen.getByTestId('agent-handle-readonly').textContent).toBe('baden2')
+    expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Bixby')
+    expect(screen.getByTestId('agent-handle-readonly').textContent).toBe('bixby2')
   })
 })

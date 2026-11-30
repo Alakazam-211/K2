@@ -26,7 +26,7 @@ export function showLaunchBarStorageKey(hostKey: string): string {
   return hostScopedKey(hostKey, SHOW_LAUNCH_BAR_STORAGE_PREFIX.slice(0, -1))
 }
 
-/** Rosson 2026-10-07 (0.45.0): the launch bar starts hidden. Only an
+/** 0.45.0: the launch bar starts hidden. Only an
  *  explicit "shown" choice (`1`) shows it; a missing key means hidden. */
 export function readShowLaunchBar(hostKey: string): boolean {
   try {

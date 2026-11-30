@@ -1,4 +1,4 @@
-// First and last name editing (0.46.0, Rosson 2026-10-17). Optional for
+// First and last name editing (0.46.0). Optional for
 // every person; the username stays the identity. Shared by the profile
 // modal (your own names; the owner key edits the linked account's) and
 // Admin Access (an Admin+ editing someone else's).

@@ -173,7 +173,7 @@ describe('mapMsgResponseToStatus', () => {
 })
 
 // ── Composer 1c (D4) — renderer-hide predicate ───────────────────────
-// Rosson 2026-10-16: people who log in can always message agents, so the
+// People who log in can always message agents, so the
 // composer shows for the owner and every login; the per-agent "Let agents on
 // other servers message this agent" switch is not an input. Only a view-only
 // room hides it.
@@ -688,7 +688,7 @@ describe('applyComposeTextareaAutosize', () => {
     expect(el.style.overflowY).toBe('hidden')
   })
 
-  // Rosson 2026-10-24: in a ticket's discussion every keystroke jumped the
+  // In a ticket's discussion every keystroke jumped the
   // list up to the top of the last message. Reading `scrollHeight` with the
   // field at 0 laid the page out with the box collapsed; the list above
   // grew, the browser clamped its scrollTop, and the box growing back left

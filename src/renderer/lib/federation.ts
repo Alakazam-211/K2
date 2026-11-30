@@ -812,7 +812,7 @@ function subdomainForHost(host: string, reported: string): string {
 }
 
 /**
- * Host used in `agent::host` for a peer pin. Connect labels (`rosson`) get
+ * Host used in `agent::host` for a peer pin. Connect labels (`rosita`) get
  * `.k2.dev`. LAN `IP:port` / dotted hosts / already-`*.k2.dev` stay as stored.
  * Never produces `10.2.40.28:38471.k2.dev`.
  */
@@ -1118,8 +1118,8 @@ async function tryAddReverseConnection(
       return 'Reverse connection skipped: this server has no advertised LAN/Connect base (the peer could not reach it back).'
     }
     // Always lowercase — federated handles are case-insensitive and stored
-    // as `agent::host` (canonical). Capitalized basenames like "Cortana"
-    // used to produce Cortana::zoe.k2.dev and break older remotes that
+    // as `agent::host` (canonical). Capitalized basenames like "Corvina"
+    // used to produce Corvina::zoe.k2.dev and break older remotes that
     // only treated `@` as remote, and mismatched gates that lowercased.
     const sourceAgent = workspaceBasename(sourceWorkspacePath)
     if (!sourceAgent) return 'Reverse connection skipped: could not derive this workspace’s agent name.'

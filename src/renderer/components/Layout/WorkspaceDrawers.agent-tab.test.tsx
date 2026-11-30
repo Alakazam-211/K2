@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 0.46.0 (Rosson 2026-10-16): the right drawer offers Chats and Agent; the
+// 0.46.0: the right drawer offers Chats and Agent; the
 // Changes tab is gone (its panel stays in the repo, not offered here).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'

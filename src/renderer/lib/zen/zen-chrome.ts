@@ -2,7 +2,7 @@
 // Zen owns the whole window (no K2 top bar).
 //
 // macOS: the system stoplights. Zen's `[chrome]` table picks their shape
-// (`round` / `square`) or hides them (`hidden`, Rosson 2026-10-08: the
+// (`round` / `square`) or hides them (`hidden`, for the
 // haunted Diary; ⌃⌘Z and the page's Zen toggle leave Zen, ⌘W / ⌘M and the
 // menu bar still close and minimize the window), nudges them
 // (`stoplight-offset = [x, y]`, 0–24 px) and picks the window corners
@@ -72,8 +72,8 @@ export interface ZenStoplightArea {
 /**
  * macOS stoplight area with Zen's `stoplight-offset` (points) at app zoom
  * `zoom`. Native buttons don't scale with CSS zoom; CSS px = points / zoom.
- * Zen moves the lights `ZEN_STOPLIGHT_INSET_PX` down and right first
- * (Rosson 2026-10-04), so at offset [0, 0] and 100% they end at 77 px, the
+ * Zen moves the lights `ZEN_STOPLIGHT_INSET_PX` down and right first,
+ * so at offset [0, 0] and 100% they end at 77 px, the
  * page may start at 91 px, and the band below them starts at 39 px.
  */
 export function macStoplightArea(

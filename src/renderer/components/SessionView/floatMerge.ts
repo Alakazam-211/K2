@@ -1,5 +1,5 @@
-// Thread view's floating objects, merged (Rosson 2026-11-14: the name's
-// bubble "grows, and intersects with the other glass bubbles", as on the
+// Thread view's floating objects, merged (the name's
+// bubble grows and intersects with the other glass bubbles, as on the
 // phone). The name's object (the plate) may grow under the objects beside it
 // (ThreadViewIdentity); where it comes within MERGE_K of one, the two become
 // one object:

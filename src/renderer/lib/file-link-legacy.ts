@@ -1,5 +1,5 @@
 // Thread file links against a server without `POST /cli/fs/resolve-links`
-// (any daemon before 0.46.1). 0.46.1 RC smoke (Rosson 2026-10-18): the RC
+// (any daemon before 0.46.1). 0.46.1 RC smoke: the RC
 // window showed this Mac's Threads (a 0.46.0 server) and every path in them
 // was dead text, because the resolve-links call failed and the resolver
 // gave up on the whole Thread.

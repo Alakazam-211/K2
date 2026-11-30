@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The call's wave button (Sew 0.10.2, Rosson): noise removal, on by default,
+// The call's wave button (Sew 0.10.2): noise removal, on by default,
 // one tap turns it off live; its look and its tooltip say which. It is the
 // voice prefs' `noiseRemoval` (Settings → Voice), passed in; a seat-only
 // call (no native engine) has none.

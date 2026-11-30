@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Home applies Settings → Workspaces / Agents → Workspace settings → "When moving between
-// workspaces, auto-select" (Rosson 2026-10-16): arriving on Home, picking
+// workspaces, auto-select": arriving on Home, picking
 // a row and Cmd+1–9 there land the caret like a switch on Agents — the
 // Thread's composer when the Thread is open, else the agent message box.
 // Never over an open dialog; "Nothing" moves nothing.
@@ -41,7 +41,7 @@ import { useConnectHostStore } from '@/stores/connect-host'
 import { useProjectsStore } from '@/stores/projects'
 import { useGrokBotsStore } from '@/stores/grokbots'
 
-const row: HomeRow = { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' }
+const row: HomeRow = { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' }
 
 let setActiveProject: ReturnType<typeof vi.fn>
 
@@ -105,7 +105,7 @@ beforeEach(() => {
   useGrokBotsStore.setState({ open: null } as never)
   useConnectHostStore.setState({ hosts: [], activeHost: 'local', connectionStatus: 'connected' } as never)
   useProjectsStore.setState({
-    projects: [{ id: 'pl', name: 'cortana', path: '/ws/cortana', handle: 'cortana', workspaces: [] }],
+    projects: [{ id: 'pl', name: 'corvina', path: '/ws/corvina', handle: 'corvina', workspaces: [] }],
     activeProjectId: 'pl',
     setActiveProject,
   } as never)

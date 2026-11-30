@@ -1,6 +1,6 @@
-// prd-garden-access-v1 G26a (rev 5, Rosson: "part of each garden's and
-// widget's audit list that isn't super in the way but can be opened up for
-// either in a modal window"). The two history modals, one component:
+// prd-garden-access-v1 G26a (rev 5: part of each garden's and
+// widget's audit list, out of the way but opened
+// in a modal window). The two history modals, one component:
 //
 //   - Garden history: from Settings → Gardens → <Garden> → History…. The
 //     Garden's events plus the events of the widgets placed in it.

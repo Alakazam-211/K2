@@ -48,7 +48,7 @@ describe('page-view switcher + feedback delegation', () => {
   })
 
   it('Home is a page: selecting it closes Feedback and clears a bound wiki path', () => {
-    usePageViewStore.getState().openWiki('/w/cortana')
+    usePageViewStore.getState().openWiki('/w/corvina')
     usePageViewStore.getState().setPage('home')
     expect(usePageViewStore.getState().page).toBe('home')
     expect(usePageViewStore.getState().wikiProjectPath).toBeNull()
@@ -60,7 +60,7 @@ describe('page-view switcher + feedback delegation', () => {
   it('wiki close returns to the page it was opened from (0.46.0)', () => {
     for (const from of ['home', 'agents', 'projects', 'feedback'] as const) {
       usePageViewStore.getState().setPage(from)
-      usePageViewStore.getState().openWiki('/w/cortana')
+      usePageViewStore.getState().openWiki('/w/corvina')
       expect([usePageViewStore.getState().page, usePageViewStore.getState().wikiReturnPage]).toEqual(['wiki', from])
       usePageViewStore.getState().closeWiki()
       expect([from, usePageViewStore.getState().page, usePageViewStore.getState().wikiProjectPath]).toEqual([from, from, null])

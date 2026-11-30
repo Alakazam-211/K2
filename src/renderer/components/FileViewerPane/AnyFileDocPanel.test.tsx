@@ -74,7 +74,7 @@ import { AnyFileDocPanel, POLL_MS, RENEW_MS, leftText, pidName } from './AnyFile
 const FILE = '/ws/art/poster.psd'
 
 function myLease(): Json {
-  return { pid: 'person:owner', name: 'Rosson', label: 'Rosson (person)', expiresMs: Date.now() + 300_000, auto: false, mine: true }
+  return { pid: 'person:owner', name: 'Rosita', label: 'Rosita (person)', expiresMs: Date.now() + 300_000, auto: false, mine: true }
 }
 function otherLease(name = 'Ada'): Json {
   return { pid: 'person:ada', name, label: `${name} (person)`, expiresMs: Date.now() + 240_000, auto: false, mine: false }
@@ -111,7 +111,7 @@ beforeEach(() => {
   d.lease = null
   d.rights = { read: true, edit: true, history: true }
   d.conflictCopies = []
-  d.roster = [{ pid: 'person:owner', name: 'Rosson', colour: '#88aaff', kind: 'person', region: null, away: false }]
+  d.roster = [{ pid: 'person:owner', name: 'Rosita', colour: '#88aaff', kind: 'person', region: null, away: false }]
   d.versions = [version(6), version(7, { current: true })]
   d.approvals = []
   d.mineApprovals = []
@@ -137,7 +137,7 @@ afterEach(() => {
 describe('what it shows', () => {
   it('renders who’s here, the holder, versions newest first, copies and approvals', async () => {
     d.roster = [
-      { pid: 'person:owner', name: 'Rosson', colour: '#88aaff', kind: 'person', region: null, away: false },
+      { pid: 'person:owner', name: 'Rosita', colour: '#88aaff', kind: 'person', region: null, away: false },
       { pid: 'agent:w1', name: 'Ledger', colour: '', kind: 'agent', region: 'layer 3', away: true },
     ]
     d.lease = otherLease()
@@ -146,7 +146,7 @@ describe('what it shows', () => {
     mount()
     await loaded()
     const who = screen.getByTestId('any-file-who').textContent ?? ''
-    expect(who).toContain('Rosson')
+    expect(who).toContain('Rosita')
     expect(who).toContain('Ledger')
     expect(who).toContain('agent')
     expect(who).toContain('layer 3')

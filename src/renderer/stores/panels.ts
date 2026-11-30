@@ -24,7 +24,7 @@ import {
   writeDrawerTabOrder,
 } from '@/lib/drawer-tab-order'
 
-// 0.46.0 (Rosson 2026-10-16): the right drawer's Changes tab is replaced by
+// 0.46.0: the right drawer's Changes tab is replaced by
 // Agent (the room's agent: picture, color, name, handle, permissions). The
 // Changes panel itself stays in the repo (`components/ChangesPanel`); saved
 // layouts that name 'changes' migrate to 'agent' (`migrateTab` below). To

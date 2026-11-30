@@ -33,7 +33,7 @@ function rec(n: number, text: string, at: number, by: string | null = 'desk', ex
     text,
     attachments: [],
     quotes: [],
-    source: { server_id: 'rosson.k2.dev', server_label: null, user: 'rosson', agent: null, agent_name: null },
+    source: { server_id: 'rosita.k2.dev', server_label: null, user: 'rosita', agent: null, agent_name: null },
     created_at: at,
     updated_at: at,
     ...(by ? { updated_by: by } : {}),
@@ -123,7 +123,7 @@ describe('the record keeps the sync fields', () => {
     const raw = {
       ...rec(1, 'x', T, 'phone'),
       pinned: true,
-      source: { server_id: 'local', server_label: '', user: 'rosson', agent: null, agent_name: null },
+      source: { server_id: 'local', server_label: '', user: 'rosita', agent: null, agent_name: null },
       attachments: [
         { id: 'a1', name: 'old.png', type: 'image/png', size: 1 },
         { id: 'a2', name: 'IMG.jpg', type: 'image/jpeg', size: 2, device_id: 'phone', path: null, later: 1 },
@@ -378,7 +378,7 @@ describe('the sync runner', () => {
 function deps(over: Partial<RestoreDeps> = {}): RestoreDeps {
   return {
     deviceId: 'd-desk',
-    deviceNames: async () => new Map([['d-mac', "Rosson's MacBook"], ['d-desk', 'Desk']]),
+    deviceNames: async () => new Map([['d-mac', "Rosita's MacBook"], ['d-desk', 'Desk']]),
     pathExists: async () => true,
     readBytes: async (a) => new File([new Uint8Array([1])], a.name),
     ...over,
@@ -394,13 +394,13 @@ function att(name: string, device_id: string | null | undefined, path: string | 
 
 describe('restoring a stash', () => {
   it("a file saved on another device stays there, named from the registry", async () => {
-    const names = vi.fn(async () => new Map([['d-mac', "Rosson's MacBook"]]))
+    const names = vi.fn(async () => new Map([['d-mac', "Rosita's MacBook"]]))
     const plan = await planStashRestore(
       { attachments: [att('shot.png', 'd-mac', '/Users/r/shot.png'), att('IMG.jpg', 'd-gone', null)] },
       deps({ deviceNames: names }),
     )
     expect(plan.files).toEqual([])
-    expect(plan.notes).toEqual(["shot.png wasn't restored: it's on Rosson's MacBook", "IMG.jpg wasn't restored: it's on another device"])
+    expect(plan.notes).toEqual(["shot.png wasn't restored: it's on Rosita's MacBook", "IMG.jpg wasn't restored: it's on another device"])
     expect(names).toHaveBeenCalledTimes(1)
   })
 

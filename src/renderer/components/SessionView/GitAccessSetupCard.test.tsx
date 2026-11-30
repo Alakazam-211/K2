@@ -38,7 +38,7 @@ const SETUP_VIEW = {
   why: { by: 'agent-x', text: 'Jobs need to clone acme/app.' },
   notes: [],
   askedFor: null,
-  approvers: { floor: 'admin', label: 'owner or admin', names: ['rosson'] },
+  approvers: { floor: 'admin', label: 'owner or admin', names: ['rosita'] },
   settingsPage: 'compute',
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Workspace settings → Tabs (Rosson 2026-10-29), fail loud: "Show the Mobile
+// Workspace settings → Tabs, fail loud: "Show the Mobile
 // tab" shows what the room does now (auto = on where the server can run a
 // phone), a flip stores 0 or 1 through /cli/workspace/set and mirrors it into
 // the window's projects list, and a server that can't run a phone shows it

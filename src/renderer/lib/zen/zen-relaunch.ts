@@ -1,6 +1,6 @@
-// Relaunch a Garden's widgets after a daemon restart (Rosson 2026-11-05:
-// "If K2 restarts while widgets are running in the Fleet Ops 2 Garden,
-// relaunch the widgets after the restart is done").
+// Relaunch a Garden's widgets after a daemon restart (if
+// K2 restarts while widgets are running in the Fleet Ops 2 Garden, the
+// widgets relaunch after the restart is done).
 //
 // Zen stays mounted while its daemon restarts (ZenHost sits outside the
 // ConnectionGate's keyed App, Z6), so nothing used to start the widgets

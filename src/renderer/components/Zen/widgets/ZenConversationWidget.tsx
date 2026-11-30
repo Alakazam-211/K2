@@ -12,15 +12,15 @@
 // to answer in the terminal). Older messages load on scroll. The message
 // box is `ZenCompose`.
 //
-// prd-zen-gardens-v1 G38 (Rosson's answer 5): it follows an Agents widget
+// prd-zen-gardens-v1 G38: it follows an Agents widget
 // (`agents` prop, else the page's first), or, with `agent` (and `home`),
 // is pinned to that one agent with no list needed. Display props:
 // `compose`, `attachments`, `load-older` (the daemon sends every prop).
 //
-// 0.45.6 (Rosson 2026-10-15, from K2 Companion): with `activity-drawer` (on
+// 0.45.6 (from K2 Companion): with `activity-drawer` (on
 // in Garden 1) the live Thread turn shows in `ZenActivityDrawer`, pulled
-// out of the message box's top edge, instead of the typing dots. 0.46.5
-// (Rosson 2026-10-27): always, on any server that reports Thread turns
+// out of the message box's top edge, instead of the typing dots. 0.46.5:
+// always, on any server that reports Thread turns
 // (with no message box, as a tile under the last message): the dots said
 // "typing" while the turn was held by a subagent or a background task.
 //
@@ -29,7 +29,7 @@
 // waiting", a click scrolls to the first) and, with `mute` (on in Garden
 // 1), has a bell to mute the Thread (`ZenThreadReadControls`).
 //
-// Fleet Ops 2 (Rosson 2026-10-24): with `pick` (2 to 8 agents) the header
+// Fleet Ops 2: with `pick` (2 to 8 agents) the header
 // is the drop-down, one layer: the shown agent plus a chevron and a badge
 // with the others' unread and waiting counts. A click (Enter, Space, ↓)
 // opens a panel over the Thread, from the header's top edge down, with one
@@ -38,7 +38,7 @@
 // closes. An agent nothing answers to is a disabled card. Which one shows
 // is per Garden and widget on this computer (`zen-conversation-pick.ts`).
 //
-// The Kanban's Thread (Rosson 2026-10-24, for 0.46.4): `pick = "all"` lists
+// The Kanban's Thread (for 0.46.4): `pick = "all"` lists
 // every agent the conversation can show (what it follows with `agents`, a
 // custom widget too, else the Garden's reach), with a search field on top
 // of the menu and no badge. The shown agent is the view's selection, so a
@@ -582,8 +582,8 @@ export function ZenConversation({
   const insets = useZenFloatInsets(floating, headerRef, slotRef)
   const items = view?.items ?? []
   const ready = view?.phase === 'ready'
-  // 0.46.5 (Rosson 2026-10-27: "the stuck typing bubble shouldn't be a
-  // bubble, it should show what's actually going on"): a server that
+  // 0.46.5 (no stuck typing bubble: it
+  // shows what is actually going on): a server that
   // reports Thread turns gets the activity drawer, never the typing dots:
   // the step, the subagents and background tasks by name, the clock. On
   // the message box when there is one, else as a tile under the last

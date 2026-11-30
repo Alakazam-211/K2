@@ -19,19 +19,19 @@
 // the theme on the root (`registerZenThemeEngine`).
 //
 // A Garden with a nav rail draws the view its rail picked in this window
-// (Rosson 2026-10-04: My Home, Agents, Projects, Tickets; `zen-rail-views`).
+// (My Home, Agents, Projects, Tickets; `zen-rail-views`).
 // The view changes the widgets only; the page's controls stay where they
 // are (a one-column view moves column-edge items to column 0, FC48), so a
 // view switch never fails the required-controls check. Arriving at My Home
 // or Agents (a rail switch, or entering Zen) puts the caret in the selected
-// agent's message box (Rosson 2026-10-04; `zen-compose-focus`).
+// agent's message box (`zen-compose-focus`).
 //
 // When the window is narrower than the columns' min widths, they scale
 // down so every column (and every control at its edge) stays on screen
 // (FC27, `zenColumnMinWidthCss`).
 //
 // Every column box is a shared Zen glass tile (`data-zen-glass`,
-// `lib/zen/zen-glass.ts`; Rosson 2026-10-04).
+// `lib/zen/zen-glass.ts`).
 //
 // prd-garden-column-collapse A1: a `collapsible` column has a chevron in its
 // top outer corner; folded, it is an edge tab (`ZenColumnEdgeTab`) and its
@@ -441,7 +441,7 @@ export function ZenPage({
               // K2 views that draw their own panels (Tickets' glass) get no box;
               // nor does anything on a full canvas (it draws its own surface).
               const bare = full || (boxed.length > 0 && boxed.every((w) => ZEN_UNBOXED_KINDS.has(w.kind)))
-              // 0.46.4 (Rosson 2026-10-23): widgets stacked in a column are
+              // 0.46.4: widgets stacked in a column are
               // separate glass tiles with the theme's gap between (`weight`
               // still shares the height); `joined = true` keeps one panel.
               // One widget, a bare column or a full canvas: as before.

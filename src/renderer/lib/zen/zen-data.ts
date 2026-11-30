@@ -1,5 +1,5 @@
-// prd-zen-mode-v1 S6 (Z34–Z43, vs-live Z52, Z54, Z65, Z67; Rosson's
-// 2026-10-04 answers 4–6, 9, 10) and prd-zen-gardens-v1 G26–G28, G32,
+// prd-zen-mode-v1 S6 (Z34–Z43, vs-live Z52, Z54, Z65, Z67)
+// and prd-zen-gardens-v1 G26–G28, G32,
 // G52–G54, G61 — what the data verbs do.
 //
 // Every Zen widget, the built-in Agents and Conversation included, reads and
@@ -7,7 +7,7 @@
 // side of the data verbs: `installZenDataVerbs()` registers them with
 // `registerZenVerb`. A widget never gets a scope, a token or `daemonCli*`.
 //
-// The Agents view (Rosson 2026-10-04, `source: "workspaces"`): an Agents
+// The Agents view (`source: "workspaces"`): an Agents
 // widget that lists THIS server's workspaces (the window's server) the way
 // the app's Agents page does — pinned first, then the active focus group's
 // workspaces plus ungrouped ones when focus groups are on (GH #26), else all
@@ -19,12 +19,12 @@
 // `seedHome`, else the window's selected Home at that moment (then kept as
 // its pick). Never the window's selected Home live: Zen never moves the
 // Home page. With an `agent` prop it shows that one agent, filtered from
-// its Home (Rosson's answer 5). A Conversation widget follows the first
+// its Home. A Conversation widget follows the first
 // Agents widget, or the one its `agents` prop names. The empty-Garden
 // widget's "Ask my agent" opens a conversation with an agent on this
 // computer that needn't be on any Home. Selection is per view:
-// `<gardenId>/<widgetId>`. A Conversation with `pick` (Fleet Ops 2, Rosson
-// 2026-10-24) shows exactly its listed agents, from the Garden's reach
+// `<gardenId>/<widgetId>`. A Conversation with `pick` (Fleet Ops 2)
+// shows exactly its listed agents, from the Garden's reach
 // (this computer and every Home, any server), in `pick` order
 // (`zen-conversation-pick.ts`); its header switches between them. With
 // `pick = "all"` (0.46.4) it shows what it follows (or, following nothing,
@@ -68,7 +68,7 @@
 // (`composeAttachPayload`: local paths, or an upload to the agent's own
 // server).
 //
-// 0.46.3 Thread parity (Rosson 2026-10-20): a server with
+// 0.46.3 Thread parity: a server with
 // `thread-attachments-v1` gets picked files as attachments that ride the
 // message (workspace-relative, uploaded into `.k2/downloads` when needed),
 // never as paths in the text; `thread.read` takes `afterSeq` (a delta), and
@@ -757,7 +757,7 @@ export function zenHomeForWidget(gardenId: string, widget: ZenWidgetDecl): strin
   return now
 }
 
-/** The single agent a widget is filtered to (Rosson's answer 5): its
+/** The single agent a widget is filtered to: its
  *  `agent` prop, unless `mode` says the whole Home. The daemon sends every
  *  prop, `mode` derived (`"agent"` when `agent` is set). */
 export function zenAgentFilter(props: Record<string, unknown>): string | null {

@@ -19,8 +19,8 @@
 // login may flip it.
 //
 // DEFAULT (derived ONCE from whoami, the PresenceKickButton cached
-// approach): every resolved role → claimer (0.46.11, Rosson: "everyone
-// should be pencil by default"). The daemon still decides what a login
+// approach): every resolved role → claimer (0.46.11: everyone
+// is pencil by default). The daemon still decides what a login
 // may do: a login without input rights gets `capable=false` in the mode
 // ACK and the pencil disables. Until whoami resolves the store stays
 // UNRESOLVED and nothing is suppressed or sent — the daemon's own

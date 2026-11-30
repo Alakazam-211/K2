@@ -70,11 +70,11 @@ const GROUP: ProjectGroup = {
   memberCount: 2,
   defaultView: 'thread',
 }
-const CORTANA: ProjectGroupMemberInfo = {
+const CORVINA: ProjectGroupMemberInfo = {
   workspaceId: 'w1',
-  name: 'cortana',
-  path: '/w/cortana',
-  agentName: 'Cortana',
+  name: 'corvina',
+  path: '/w/corvina',
+  agentName: 'Corvina',
   createdAt: 1,
   defaultView: 'thread',
   ownDefaultView: null,
@@ -90,7 +90,7 @@ const ADA: ProjectGroupMemberInfo = {
 }
 const SHOW: ProjectGroupShow = {
   ...GROUP,
-  members: [CORTANA, ADA],
+  members: [CORVINA, ADA],
   dashboards: [
     { id: 'd1', groupId: 'g1', name: 'Main', layoutJson: '{"version":1,"panes":[]}', revision: 1, position: 0, createdAt: 1, updatedAt: 1 },
   ],
@@ -152,15 +152,15 @@ afterEach(() => {
 describe('Opens in, per agent', () => {
   it("shows the agent's own view, or the project's marked as the default", async () => {
     await renderReady()
-    expect(opensIn('Cortana').textContent).toBe('Opens inThread (default)')
+    expect(opensIn('Corvina').textContent).toBe('Opens inThread (default)')
     expect(opensIn('Ada').textContent).toBe('Opens inTerminal')
     expect(opensIn('Ada').getAttribute('data-own-view')).toBe('terminal')
-    expect(opensIn('Cortana').getAttribute('data-own-view')).toBeNull()
+    expect(opensIn('Corvina').getAttribute('data-own-view')).toBeNull()
   })
 
   it('the menu lists the project default, then the three views, the current one checked', async () => {
     await renderReady()
-    fireEvent.click(opensIn('Cortana'))
+    fireEvent.click(opensIn('Corvina'))
     const radios = screen.getAllByRole('menuitemradio')
     expect(radios.map((r) => r.textContent?.replace('Follows the project’s view.', ''))).toEqual([
       'Project default (Thread)',
@@ -180,14 +180,14 @@ describe('Opens in, per agent', () => {
         }),
     )
     await renderReady()
-    pick('Cortana', 'Chatter')
+    pick('Corvina', 'Chatter')
     expect(setMemberView).toHaveBeenCalledWith(expect.anything(), 'g1', 'w1', 'chatter')
     // Optimistic: shown before the daemon answers.
-    expect(opensIn('Cortana').textContent).toBe('Opens inChatter')
+    expect(opensIn('Corvina').textContent).toBe('Opens inChatter')
     await act(async () => {
       resolve!()
     })
-    await waitFor(() => expect(within(agentRow('Cortana')).getByText('Opens in Chatter now')).toBeTruthy())
+    await waitFor(() => expect(within(agentRow('Corvina')).getByText('Opens in Chatter now')).toBeTruthy())
   })
 
   it('"Project default (Thread)" clears the agent\'s own view (view: null)', async () => {
@@ -210,7 +210,7 @@ describe('Opens in, per agent', () => {
     expect(el.tagName).toBe('SPAN')
     expect(el.hasAttribute('data-locked')).toBe(true)
     expect(el.getAttribute('title')).toBe('Opens in Terminal. Only the owner or an admin can change where an agent opens.')
-    expect(opensIn('Cortana').getAttribute('title')).toContain('Opens in Thread, the project default.')
+    expect(opensIn('Corvina').getAttribute('title')).toContain('Opens in Thread, the project default.')
     expect(within(agentRow('Ada')).queryByRole('button', { name: /change where Ada opens/ })).toBeNull()
   })
 
@@ -226,24 +226,24 @@ describe('Opens in, per agent', () => {
   it('a 403 rolls back and says so in one line, no Try again', async () => {
     setMemberView.mockRejectedValueOnce(new DaemonHttpError('only the owner…', 403, 'forbidden'))
     await renderReady()
-    pick('Cortana', 'Terminal')
-    const alert = await within(agentRow('Cortana')).findByRole('alert')
+    pick('Corvina', 'Terminal')
+    const alert = await within(agentRow('Corvina')).findByRole('alert')
     expect(alert.textContent).toBe('Couldn’t change it. Only the owner or an admin can.')
-    expect(within(agentRow('Cortana')).queryByRole('button', { name: 'Try again' })).toBeNull()
-    expect(opensIn('Cortana').textContent).toBe('Opens inThread (default)')
+    expect(within(agentRow('Corvina')).queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(opensIn('Corvina').textContent).toBe('Opens inThread (default)')
   })
 
   it('any other failure says what failed, the reason quietly, and Try again retries', async () => {
     setMemberView.mockRejectedValueOnce(new Error('database is locked'))
     await renderReady()
-    pick('Cortana', 'Terminal')
-    const alert = await within(agentRow('Cortana')).findByRole('alert')
-    expect(alert.textContent).toContain('Couldn’t change where Cortana opens. Nothing changed.')
+    pick('Corvina', 'Terminal')
+    const alert = await within(agentRow('Corvina')).findByRole('alert')
+    expect(alert.textContent).toContain('Couldn’t change where Corvina opens. Nothing changed.')
     expect(alert.textContent).toContain('The server said: database is locked.')
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(setMemberView).toHaveBeenCalledTimes(2))
     expect(setMemberView).toHaveBeenLastCalledWith(expect.anything(), 'g1', 'w1', 'terminal')
-    await waitFor(() => expect(within(agentRow('Cortana')).queryByRole('alert')).toBeNull())
-    expect(opensIn('Cortana').textContent).toBe('Opens inTerminal')
+    await waitFor(() => expect(within(agentRow('Corvina')).queryByRole('alert')).toBeNull())
+    expect(opensIn('Corvina').textContent).toBe('Opens inTerminal')
   })
 })

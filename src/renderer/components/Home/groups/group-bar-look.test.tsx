@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// Home groups: the bar's look rules (K2 Design's mock and Rosson's calls),
-// pinned so a later change has to mean it: the glyph-size token (14 px,
-// Rosson), the space between glyphs (the footer's own Add Agent | « gap),
+// Home groups: the bar's look rules (K2 Design's mock and the calls),
+// pinned so a later change has to mean it: the glyph-size token (14 px),
+// the space between glyphs (the footer's own Add Agent | « gap),
 // the hit targets (touching, never overlapping, never under 20 px), the
 // focus ring and the edge fades.
 
@@ -59,7 +59,7 @@ function props(over: Partial<HomeGroupBarProps> = {}): HomeGroupBarProps {
 afterEach(() => cleanup())
 
 describe('the glyph-size token', () => {
-  it('is one constant, 14 px (Rosson: 12 px, then 15% bigger), drawn at the app’s stroke; 8 px keeps a 1 px line', () => {
+  it('is one constant, 14 px (12 px, then 15% bigger), drawn at the app’s stroke; 8 px keeps a 1 px line', () => {
     expect(GROUP_BAR_ICON_PX).toBe(14)
     expect(groupGlyphStroke(14)).toBe(K2_ICON_STROKE)
     expect(groupGlyphStroke(12)).toBe(K2_ICON_STROKE)

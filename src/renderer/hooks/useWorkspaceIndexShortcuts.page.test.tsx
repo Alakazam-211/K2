@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// Page switch chords (0.46.0, Rosson 2026-10-16): ⌃⌘1 My Home · ⌃⌘2 Agents
+// Page switch chords (0.46.0): ⌃⌘1 My Home · ⌃⌘2 Agents
 // · ⌃⌘3 Projects · ⌃⌘4 Tickets on macOS, Ctrl+Alt+1–4 on Linux / Windows,
-// rebindable. 0.46.4 (Rosson 2026-10-24): ⌃⌘5 Wiki (the Wiki tab's open,
+// rebindable. 0.46.4: ⌃⌘5 Wiki (the Wiki tab's open,
 // leaving Zen) and ⌃⌘6 Settings (⌘,'s open, over Zen). ⌘1–9, ⌥⌘1–9 and
 // ⌥⌘0 keep doing what they did.
 

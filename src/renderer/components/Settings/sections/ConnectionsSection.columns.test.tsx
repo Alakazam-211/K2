@@ -25,7 +25,7 @@ vi.mock('@/lib/federation', async (orig) => ({
   ...(await orig<typeof import('@/lib/federation')>()),
   isTrustedPeerHost: vi.fn(async () => true),
   listAllRemoteConnections: vi.fn(async () => [
-    { remote: true, address: 'ai::rpm.k2.dev', host: 'rpm.k2.dev', agent: 'ai', gone: false, sourceWorkspace: 'Cortana', sourcePath: '/srv/cortana' },
+    { remote: true, address: 'ai::partner.k2.dev', host: 'partner.k2.dev', agent: 'ai', gone: false, sourceWorkspace: 'Corvina', sourcePath: '/srv/corvina' },
     { remote: true, address: 'old::rpm.k2.dev', host: 'rpm.k2.dev', agent: 'old', gone: true, sourceWorkspace: 'Atlas', sourcePath: '/srv/atlas' },
   ]),
 }))
@@ -63,7 +63,7 @@ const HOST: ConnectHost = {
   hostname: 'z3.k2.dev',
   port: 443,
   secure: true,
-  username: 'rosson',
+  username: 'rosita',
   token: 't',
   remember: true,
   lastConnectedAt: null,
@@ -151,7 +151,7 @@ describe('Connected Servers layout', () => {
     expect(okChip.textContent).toBe('Connected')
     expect(okChip.dataset.tone).toBe('ok')
     expect(ok.textContent).toContain('rpm.k2.dev')
-    expect(ok.textContent).toContain('Workspace Cortana')
+    expect(ok.textContent).toContain('Workspace Corvina')
     const gone = document.querySelector<HTMLElement>('[data-agent-row="old::rpm.k2.dev"]')!
     const goneChip = gone.querySelector<HTMLElement>('[data-server-status="health"]')!
     expect(goneChip.textContent).toBe('Gone')

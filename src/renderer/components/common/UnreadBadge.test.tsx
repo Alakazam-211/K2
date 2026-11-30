@@ -5,7 +5,7 @@
 //   - a row with unread shows the count ("99+" above 99), muted draws grey,
 //     waiting draws the amber (needs-you) marker;
 //   - the Thread view menu draws no unread count, dot or waiting marker
-//     (main nav only, Rosson 2026-10-21), and keeps a Mute / Unmute
+//     (main nav only), and keeps a Mute / Unmute
 //     Thread item that posts /cli/thread/mute;
 //   - useAutoMarkRead: visible + focused with a newer seq posts read ONCE
 //     with that seq; not focused / not visible (panel collapsed) posts
@@ -191,7 +191,7 @@ describe('Thread view menu', () => {
     return getByTestId('session-view-button')
   }
 
-  // Rosson 2026-10-21: the unread count and the amber "waiting on you"
+  // The unread count and the amber "waiting on you"
   // marker belong in the main nav (the sidebar agent row draws
   // WorkspaceThreadUnreadBadge), not on the view drop-down or its rows.
   it('unread Thread: the count is in the main nav, not on the view button or its rows', async () => {

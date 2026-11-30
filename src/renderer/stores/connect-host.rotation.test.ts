@@ -54,7 +54,7 @@ function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
     id: 'rpm',
     label: 'RPM box',
     hostname: 'rpm.k2.dev',
-    username: 'rosson',
+    username: 'rosita',
     port: 443,
     secure: true,
     token: '',
@@ -91,7 +91,7 @@ describe('loginToHost — login URL rule (D1)', () => {
     const host = makeHost()
     useConnectHostStore.getState().addHost(host)
     const fetchMock = vi.fn(async () =>
-      fakeRes(200, { token: 'tok', username: 'rosson', expiresAt: 'x', mustChangePassword: false }),
+      fakeRes(200, { token: 'tok', username: 'rosita', expiresAt: 'x', mustChangePassword: false }),
     )
     vi.stubGlobal('fetch', fetchMock)
     const r = await loginToHost(host, 'hunter2')
@@ -99,7 +99,7 @@ describe('loginToHost — login URL rule (D1)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://rpm.app.k2.dev/cli/auth/login')
-    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosson', password: 'hunter2', app: BRAND_ID })
+    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosita', password: 'hunter2', app: BRAND_ID })
     // The host's own base is untouched — only the login POST moved.
     expect(hostBaseUrl(host)).toBe('https://rpm.k2.dev')
   })
@@ -107,7 +107,7 @@ describe('loginToHost — login URL rule (D1)', () => {
   it('LAN / self-host keeps its own origin', async () => {
     const host = makeHost({ id: 'lan', hostname: '192.168.1.50', port: 60710, secure: false })
     useConnectHostStore.getState().addHost(host)
-    const fetchMock = vi.fn(async (_url: string) => fakeRes(200, { token: 'tok', username: 'rosson', expiresAt: 'x' }))
+    const fetchMock = vi.fn(async (_url: string) => fakeRes(200, { token: 'tok', username: 'rosita', expiresAt: 'x' }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(loginToHost(host, 'pw')).resolves.toEqual({ ok: true, token: 'tok', mustChangePassword: false })
     expect(fetchMock.mock.calls[0][0]).toBe('http://192.168.1.50:60710/cli/auth/login')
@@ -116,7 +116,7 @@ describe('loginToHost — login URL rule (D1)', () => {
   it('an older daemon body without mustChangePassword reads as no rotation', async () => {
     const host = makeHost()
     useConnectHostStore.getState().addHost(host)
-    vi.stubGlobal('fetch', vi.fn(async () => fakeRes(200, { token: 'tok', username: 'rosson', expiresAt: 'x' })))
+    vi.stubGlobal('fetch', vi.fn(async () => fakeRes(200, { token: 'tok', username: 'rosita', expiresAt: 'x' })))
     const r = await loginToHost(host, 'pw')
     expect(r.ok && r.mustChangePassword).toBe(false)
   })
@@ -154,7 +154,7 @@ describe('pickHost — switcher path with a remembered TEMPORARY password (W4)',
     useConnectHostStore.getState().addHost(host)
     fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'temp-pw')
     const fetchMock = vi.fn(async (_url: string) =>
-      fakeRes(200, { token: 'restricted', username: 'rosson', expiresAt: 'x', mustChangePassword: true }),
+      fakeRes(200, { token: 'restricted', username: 'rosita', expiresAt: 'x', mustChangePassword: true }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
@@ -176,7 +176,7 @@ describe('pickHost — switcher path with a remembered TEMPORARY password (W4)',
     fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'hunter2')
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => fakeRes(200, { token: 'tok', username: 'rosson', expiresAt: 'x', mustChangePassword: false })),
+      vi.fn(async () => fakeRes(200, { token: 'tok', username: 'rosita', expiresAt: 'x', mustChangePassword: false })),
     )
     useConnectHostStore.getState().pickHost(host)
     await vi.waitFor(() => {

@@ -1,4 +1,4 @@
-// "Recent agents first" in Gardens (Rosson 2026-10-15, ported from K2
+// "Recent agents first" in Gardens (ported from K2
 // Companion's `recentFirst.ts`, Zen Settings → Lists). A setting of the
 // Garden itself, reached from Garden 1's Agents header (its cog), never the
 // app's Settings window, and never sent to a server: it lives on this
@@ -32,7 +32,7 @@ export const ZEN_RECENT_FIRST_KEY = 'k2.zen.recentFirst'
 export const ZEN_RECENT_SENT_KEY = 'k2.zen.recentSent.v1'
 /** Rows remembered; the oldest sends drop off past this. */
 export const ZEN_RECENT_SENT_MAX = 200
-/** The setting before the person picks (Rosson 2026-10-15: off, like the
+/** The setting before the person picks (off, like the
  *  phone). One line to change. */
 export const ZEN_RECENT_FIRST_DEFAULT = false
 

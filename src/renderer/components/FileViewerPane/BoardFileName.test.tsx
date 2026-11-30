@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The board's name in its tab: renaming the file from inside the board (Rosson 2026-11-11).
+// The board's name in its tab: renaming the file from inside the board.
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'

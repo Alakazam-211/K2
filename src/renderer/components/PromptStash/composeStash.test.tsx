@@ -15,7 +15,7 @@ const h = vi.hoisted(() => {
   const daemonCliGet = vi.fn(async (_scope: unknown, route: string, _params?: Record<string, unknown>): Promise<unknown> => {
     if (route === 'terminal/compose-history') return { items: [] }
     // This computer's Connect host: its stable `server_id`.
-    if (route === 'tunnel/status') return { public_url: 'https://rosson.k2.dev' }
+    if (route === 'tunnel/status') return { public_url: 'https://rosita.k2.dev' }
     return []
   })
   const daemonCliPost = vi.fn(async () => ({ ok: true }))
@@ -161,7 +161,7 @@ describe('Cmd+S with text', () => {
     await waitFor(() => expect(box().value).toBe(''))
     expect(save.mock.calls[0][0]).toMatchObject({
       text: 'remember this prompt',
-      source: { server_id: 'rosson.k2.dev', server_label: 'rosson.k2.dev', agent: 'sales', agent_name: 'Sales', user: 'owner' },
+      source: { server_id: 'rosita.k2.dev', server_label: 'rosita.k2.dev', agent: 'sales', agent_name: 'Sales', user: 'owner' },
     })
     await reloadStore()
     expect(usePromptStashStore.getState().items.map((r) => r.text)).toEqual(['remember this prompt'])
@@ -322,7 +322,7 @@ describe('the button and the drawer', () => {
   it('Cmd+S on an empty box opens the drawer, newest first, with source, age and files', async () => {
     await realSave({ text: 'older', source: { server_id: 'local', server_label: 'This computer', user: 'owner', agent: 'sales', agent_name: 'Sales' } }, [], { now: Date.now() - 3 * 3600_000 })
     await realSave(
-      { text: 'newer', source: { server_id: 'box.k2.dev', server_label: 'Box', user: 'rosson', agent: 'ops', agent_name: 'Ops' } },
+      { text: 'newer', source: { server_id: 'box.k2.dev', server_label: 'Box', user: 'rosita', agent: 'ops', agent_name: 'Ops' } },
       [{ name: 'a.png', type: 'image/png', bytes: new Blob([new Uint8Array([1])]) }],
       { now: Date.now() - 5 * 60_000 },
     )
@@ -465,7 +465,7 @@ describe('closing the drawer', () => {
   })
 })
 
-describe('the drawer (Rosson 2026-10-30)', () => {
+describe('the drawer', () => {
   it('opens with a slide-in, closes with the reverse, then unmounts; reopening while it leaves keeps it', async () => {
     renderThreadBar()
     fireEvent.click(screen.getByTestId('stash-button'))
@@ -532,7 +532,7 @@ describe('restoring files (stash-sync-v1)', () => {
             { id: 'a-here', name: 'notes.txt', type: 'text/plain', size: 2, device_id: me, path: '/Users/r/notes.txt' },
           ],
           quotes: [],
-          source: { server_id: 'rosson.k2.dev', server_label: null, user: 'rosson', agent: null, agent_name: null },
+          source: { server_id: 'rosita.k2.dev', server_label: null, user: 'rosita', agent: null, agent_name: null },
           created_at: 1_000,
           updated_at: 1_000,
           updated_by: 'd-mac',
@@ -543,8 +543,8 @@ describe('restoring files (stash-sync-v1)', () => {
     const stat = vi.fn()
     h.daemonCliGet.mockImplementation(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
       if (route === 'terminal/compose-history') return { items: [] }
-      if (route === 'tunnel/status') return { public_url: 'https://rosson.k2.dev' }
-      if (route === 'me/homes/devices') return { ok: true, devices: [{ deviceId: 'd-mac', name: "Rosson's MacBook", platform: 'macos' }] }
+      if (route === 'tunnel/status') return { public_url: 'https://rosita.k2.dev' }
+      if (route === 'me/homes/devices') return { ok: true, devices: [{ deviceId: 'd-mac', name: "Rosita's MacBook", platform: 'macos' }] }
       if (route === 'fs/stat') {
         stat(params?.path)
         throw Object.assign(new Error('No such file'), { status: 400 })
@@ -561,7 +561,7 @@ describe('restoring files (stash-sync-v1)', () => {
       expect(box().value).toBe('synced stash')
       const notes = await screen.findByTestId('compose-stash-notes')
       expect(within(notes).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-        "shot.png wasn't restored: it's on Rosson's MacBook",
+        "shot.png wasn't restored: it's on Rosita's MacBook",
         "notes.txt wasn't restored: it's no longer at /Users/r/notes.txt",
       ])
       // The other device's file was never looked for here.
@@ -572,7 +572,7 @@ describe('restoring files (stash-sync-v1)', () => {
       h.daemonCliGet.mockReset()
       h.daemonCliGet.mockImplementation(async (_scope: unknown, route: string) => {
         if (route === 'terminal/compose-history') return { items: [] }
-        if (route === 'tunnel/status') return { public_url: 'https://rosson.k2.dev' }
+        if (route === 'tunnel/status') return { public_url: 'https://rosita.k2.dev' }
         return []
       })
     }

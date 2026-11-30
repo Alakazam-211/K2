@@ -1,10 +1,10 @@
 // stash-sync-v1 (0.46.7) — putting a stash's files back in a composer.
 //
-// Rosson (10-30): a stash only tracks which file was going to be sent and
+// A stash only tracks which file was going to be sent and
 // from which device (its path there), never the file itself. So a file
 // comes back only on the device that saved it, and only if it is still
 // there; otherwise the composer says why, per file:
-//   "shot.png wasn't restored: it's on Rosson's MacBook"
+//   "shot.png wasn't restored: it's on Rosita's MacBook"
 //   "shot.png wasn't restored: it's no longer at /Users/…/shot.png"
 //   "shot.png wasn't restored: it's gone from this device"
 // Device names come from the Homes device registry; an id it doesn't list

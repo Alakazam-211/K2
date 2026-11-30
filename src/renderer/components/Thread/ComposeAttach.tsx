@@ -1,5 +1,5 @@
-// The agent chat's attach, shared (Rosson 2026-11-23: "when you add the UI
-// with the + we just keep it identical to what we have elsewhere"). Every
+// The agent chat's attach, shared (the UI
+// with the + is identical everywhere). Every
 // compose bar that takes files draws these, never a lookalike:
 //   - `ComposeAttachButton`: the "+" (`ComposePlusGlyph` on a lightable
 //     `ThreadRoundButton`), opening the "+" menu (Attach a file or image,
@@ -34,7 +34,7 @@ export const COMPOSE_TOOL = {
   gap: 10,
   /** "+", "/" and Send are this tall (Send is this square): the one-line
    *  textarea's height, so the field is 26 + 2×6 padding + 2×1 border =
-   *  40px tall (Rosson 2026-10-16: 6px less than the 46px it was). */
+   *  40px tall (6px less than the 46px it was). */
   height: 26,
   /** Each button's side padding around its ink (the hit area). */
   pad: 5,

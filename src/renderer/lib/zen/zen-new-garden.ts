@@ -1,4 +1,4 @@
-// Rosson 2026-10-08 — New Garden is one modal: a name and a browsable list
+// New Garden is one modal: a name and a browsable list
 // of the catalog defaults (Diary first, then the plain starts). Pick one,
 // name it, Create. Nothing to allow: widgets in your own Gardens need no
 // permissions.

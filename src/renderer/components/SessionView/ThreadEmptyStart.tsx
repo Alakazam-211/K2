@@ -3,8 +3,8 @@ import { useRoom } from '@/components/Room/RoomContext'
 import { ThreadViewPicture } from './ThreadViewIdentity'
 import { useTip } from '@/lib/tip'
 
-// An empty Thread starts centred (Rosson, 2026-11-10: "place the message the
-// agent tile in the center along with the agents name and image"): the
+// An empty Thread starts centred (the message
+// box in the center, with the agent's name and image): the
 // agent's picture and name, and the message box right under them, as one
 // group in the middle of the Thread's column. On the first message (yours or
 // the agent's) the box drifts down to its place and the group fades

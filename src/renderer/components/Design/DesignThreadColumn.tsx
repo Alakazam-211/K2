@@ -1,5 +1,5 @@
 // The Design tab's left column: the agent's conversation in Thread view
-// (Rosson 2026-10-16).
+//.
 //
 // Its OWN Thread instance, bound to the workspace's address in the room's
 // scope: the overlay Thread list (daemon-backed over the overlay

@@ -304,12 +304,12 @@ describe('Settings → Access → Permission Cards', () => {
   it('recent requests show their state; a waiting one links to its card', async () => {
     daemon.permissionCards = true
     daemon.recent = [
-      { id: 'pr_1', agent: 'billing', workspace: 'p-billing', action: 'compute.use', setting: 'Allow compute nodes', state: 'approved', askedAt: 100, answeredBy: 'rosson', answeredAt: 150, addr: 'billing', card: 'tc_1' },
+      { id: 'pr_1', agent: 'billing', workspace: 'p-billing', action: 'compute.use', setting: 'Allow compute nodes', state: 'approved', askedAt: 100, answeredBy: 'rosita', answeredAt: 150, addr: 'billing', card: 'tc_1' },
     ]
     daemon.pending = [PENDING]
     render(<PermissionCardsSection />)
     await screen.findByTestId('permission-recent-pr_1')
-    expect(screen.getByTestId('permission-recent-pr_1').textContent).toContain('Allowed by rosson')
+    expect(screen.getByTestId('permission-recent-pr_1').textContent).toContain('Allowed by rosita')
     await screen.findByTestId('permission-pending-pr_7f3a2c')
     fireEvent.click(screen.getByRole('button', { name: 'Read why on its card' }))
     expect(h.openOnAgentsPage).toHaveBeenCalledWith('p-billing')

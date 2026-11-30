@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Rosson 2026-10-16: "As I type when I message the agent on the Thread, as
+// "As I type when I message the agent on the Thread, as
 // soon as I go to a second line, the dog ear's background changes to match
 // the text area. It should stay the same colour it was." Then, a later try:
 // the change came on the line where the box stacks instead.
@@ -8,7 +8,7 @@
 // the darker surface. The box grows upward and pushes the ear up, so a
 // pointer resting on the ear ended up on the field after a line or two (or
 // after the stacking jump): the ear lost the darker shade and took the
-// field's fill. Rosson chose the darker shade: the ear is always that shade
+// field's fill. The darker shade won: the ear is always that shade
 // (`--zen-surface`), with no hover change, on the box or as a free tile.
 //
 // The check: in every composer state (1 line, 2 lines, stacked, back to 1),

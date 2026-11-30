@@ -94,7 +94,7 @@ describe('downloadFile (hosted web)', () => {
   })
 
   it('hands a download link to the browser: no bytes through the page, no read-range, a busy card while it mints', async () => {
-    const link = { url: 'https://rosson.app.k2.dev/_k2/transfers/downloads/0123456789abcdef0123456789abcdef?token=k2dn_x.y', name: 'plans é.pdf', size: 80_000_000, mime: 'application/pdf' }
+    const link = { url: 'https://rosita.app.k2.dev/_k2/transfers/downloads/0123456789abcdef0123456789abcdef?token=k2dn_x.y', name: 'plans é.pdf', size: 80_000_000, mime: 'application/pdf' }
     mintFileLinkMock.mockReset()
     mintFileLinkMock.mockImplementation(async () => {
       // The card is up while the daemon mints.

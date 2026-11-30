@@ -55,7 +55,7 @@ export function CardStatusDropdown({
   const close = useCallback(() => setOpen(false), [])
   // The app's anchored menu: portalled and fixed to the chip, it opens
   // below and flips upward when there isn't room below (a ticket at the
-  // bottom of the list; Rosson 2026-10-24), kept inside the window.
+  // bottom of the list), kept inside the window.
   // Outside clicks close it.
   const menu = useAnchoredMenu<HTMLDivElement>({
     open,

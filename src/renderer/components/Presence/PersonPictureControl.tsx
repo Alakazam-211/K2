@@ -1,5 +1,5 @@
-// Set, replace or remove a person's profile picture (0.46.8, Rosson
-// 2026-11-04). One control, two places: the profile modal (your own) and
+// Set, replace or remove a person's profile picture (0.46.8).
+// One control, two places: the profile modal (your own) and
 // Settings → Admin Access (someone's, `person` given). The daemon decides
 // who may change whose (Admin Access's rule: yours always; the owner's
 // only by an Owner; anyone else's by an Admin+ who can act on their role)

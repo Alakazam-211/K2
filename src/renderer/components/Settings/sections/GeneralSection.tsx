@@ -133,7 +133,7 @@ const GENERAL_TABS: Array<{ id: GeneralSubTab; label: string }> = [
   { id: 'server', label: 'Advanced' },
   // 0.46.20 renamed the labels only: the ids stay, so links and search land.
   // The Experimental tab's one row graduated to Workspaces in 0.46.3.
-  // The Workspaces tab moved out in 0.46.5 (Rosson 2026-10-27): its rows and
+  // The Workspaces tab moved out in 0.46.5: its rows and
   // the Canonical Agent Flow guide are Settings → Workspaces / Agents →
   // Workspace settings (WorkspaceSettingsPage.tsx).
 ]
@@ -286,7 +286,7 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
       </SettingsGroup>
 
       {/* App font (0.45.7): the same setting as Editors / Fonts → Code,
-          below the app and CLI versions (Rosson 2026-10-16). It lives in the
+          below the app and CLI versions. It lives in the
           server's settings (a reset puts it back), so it has its own card
           rather than sitting under "This computer". */}
       <SettingsGroup title="Text" hint="Same setting as Editors / Fonts → Code, saved on the server." card>
@@ -294,7 +294,7 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
       </SettingsGroup>
 
       <SettingsGroup title="This computer" hint="These apply on this computer only." card>
-        {/* Hover copy icon beside chat links (Rosson 2026-11-04): next to
+        {/* Hover copy icon beside chat links: next to
             the font card, off by default, this computer only. */}
         <ChatLinkCopyRow />
         <HoverTipsRow />
@@ -309,8 +309,8 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
       </SettingsGroup>
 
       {/* You: your timezone (daemon-owned; what a reminder's "13:00" and a
-          mail check window mean), then your Connect account (0.46.0, Rosson
-          2026-10-17; it was the "This is me (owner)" checkbox on Admin
+          mail check window mean), then your Connect account (0.46.0;
+          it was the "This is me (owner)" checkbox on Admin
           Access). The timezone row is always there, so a Member, or a server
           without owner-linked accounts, still sees a card, never a bare
           heading. */}
@@ -1626,7 +1626,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
   // install, watch it come back and decide from what it REPORTS — its
   // /boot-status version + instanceId and the update job (which a 0.46.3
   // daemon keeps across the restart). A dropped connection on the way is
-  // the update working, never a failure by itself (Rosson 2026-10-19).
+  // the update working, never a failure by itself.
   const [watching, setWatching] = useState(false)
   const [comeback, setComeback] = useState<
     | null
@@ -1937,7 +1937,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
       applySentRef.current = false
       if (check) keepUpdateJob(hostId, { jobId, check, applySent: false })
       // On the row as well as a toast: the person must see why nothing
-      // happened (Rosson 2026-11-05).
+      // happened.
       setJobNote(line)
       addToast(line, 'error', 10000)
       setApplying(false)
@@ -2053,8 +2053,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
 
   const below: React.ReactNode[] = []
   // Why the buttons are off (a Member, an expired sign-in) or that the role
-  // couldn't be read yet — never "owner or admin" for an unread role
-  // (Rosson 2026-11-05).
+  // couldn't be read yet — never "owner or admin" for an unread role.
   if (gate.note) below.push(<p key="gate" className="type-hint text-[var(--color-text-secondary)]">{gate.note}</p>)
   // Update-available banner once a check reports one (pre-download).
   if (check?.available && idle) {

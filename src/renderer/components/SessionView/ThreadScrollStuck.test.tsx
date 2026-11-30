@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// Rosson (0.46.12): "sometimes when I scroll up really far and then I try to
-// scroll back down really quickly, it gets stuck and then I can't scroll
-// down or up" (until the window reloads).
+// The bug (0.46.12): after scrolling up really far and then back
+// down really quickly, the Thread got stuck and would not scroll
+// down or up (until the window reloads).
 //
 // The Thread overlay pane against a fake layout, frame by frame the way a
 // browser runs them: the scroll event (when the position moved), then

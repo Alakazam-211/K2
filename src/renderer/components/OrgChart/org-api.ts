@@ -10,7 +10,7 @@
 //   GET  organization/chart → OrgChart
 //   POST organization/create         {name, purpose?}
 //   POST organization/rename         {org, name}
-//   POST organization/purpose        {org, purpose}            purpose ≤ 400 chars (Rosson 11-10, answer 3)
+//   POST organization/purpose        {org, purpose}            purpose ≤ 400 chars
 //   POST organization/delete         {org}
 //   POST organization/member/add     {org, agent}
 //   POST organization/member/move    {agent, org}

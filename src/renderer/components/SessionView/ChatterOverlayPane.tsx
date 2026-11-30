@@ -36,8 +36,8 @@ import { threadZenScopeProps } from './ThreadOverlayPane'
 import { chatterFrom } from './threadPanels'
 import type { OverlayThreadItem } from './overlayThread'
 
-// The Chatter view (2026-11-10, Rosson: "update the chatter view to look nice
-// like the rest of our threads do now"): this agent's mailbox with other
+// The Chatter view (2026-11-10, made to look
+// like the rest of our threads): this agent's mailbox with other
 // agents, drawn as a Thread, from the Thread's own pieces (ThreadZenKit,
 // threadRuns, threadSenders, the render window, search). Nothing here is a
 // copy of the Thread's styles.

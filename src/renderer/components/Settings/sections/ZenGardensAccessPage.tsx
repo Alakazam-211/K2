@@ -1,5 +1,5 @@
 // Settings → Gardens with Garden access ON (prd-garden-access-v1 §6,
-// G25–G27; Rosson 2026-10-22: "auditable in one place"). Master-detail,
+// G25–G27: auditable in one place). Master-detail,
 // laid out like Settings → Workspaces / Agents: a list column on the left
 // (`w-72`) and the selected entry on the right (title, one line, then card
 // groups of rows at one content width).
@@ -14,7 +14,7 @@
 //                   Agents who can edit (Remove with an 8 s Undo, Add agent
 //                   through the A–Z picker); this Garden's settings (what it
 //                   sees, Lock, Get K2's design updates); Widgets (last
-//                   signer, History…); then (Rosson 2026-10-23) the Garden's
+//                   signer, History…); then the Garden's
 //                   Local Data and External Data.
 //   History lives only in modals (G26a, `ZenGardenHistoryModal`); "not
 //   signed" and Sign live only there too, never on this page.
@@ -27,7 +27,7 @@
 // Every failed read shows the shared load card: what failed in plain words,
 // the server's reason quietly, and Try again.
 //
-// Garden access is always on from 0.46.3 (Rosson 2026-10-23: no switch);
+// Garden access is always on from 0.46.3 (no switch);
 // `ZenGardensSection` shows this page once Gardens are set up.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -105,11 +105,11 @@ export const GARDEN_REORDER_HELP = 'Drag a Garden to reorder it, or press Alt+Up
 /** The page's lead line: what a Garden is, in the words of the app. */
 export const GARDENS_LEAD = 'The pages you see in Zen Mode, and who can change each one.'
 
-/** "Sees" (G26, Rosson Q1): a Garden sees everything the person sees. */
+/** "Sees" (G26): a Garden sees everything the person sees. */
 export const GARDEN_SEES_TEXT = 'Everything you can see'
 
 /** The last list entry: widget data and data sources no Garden uses
- *  (Rosson 2026-10-23: nothing may become unreachable). */
+ *  (nothing may become unreachable). */
 export const NOT_IN_A_GARDEN = 'Not in a Garden'
 
 // ── Selection ───────────────────────────────────────────────────────
@@ -217,7 +217,7 @@ function Sidebar({
       })
   }
 
-  // The whole Garden row drags (Rosson 2026-10-23: no handle). A plain click
+  // The whole Garden row drags (no handle). A plain click
   // selects; only a press that moves past DRAG_THRESHOLD_PX starts a drag,
   // and the click that follows that drag is swallowed. Same accent drop line
   // and one `garden/reorder` with the final spot, as the old grip.
@@ -447,7 +447,7 @@ function Sidebar({
   )
 }
 
-// ── A Garden's data (Rosson 2026-10-23) ─────────────────────────────
+// ── A Garden's data ─────────────────────────────
 
 /** Local Data and External Data for one list entry: a Garden (`garden`
  *  set: its widgets' data, the sources its cards read) or "Not in a Garden"

@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — one glass for every Zen tile (`zen-glass.ts`): WebKit
+// One glass for every Zen tile (`zen-glass.ts`): WebKit
 // terms, Zen tokens only, a solid fallback under reduced transparency, and
 // the built-in themes (basic / midnight / paper, light and dark) give it
 // every token it reads. The tiles themselves (and the Tickets / usage
@@ -32,10 +32,10 @@ describe('the shared Zen glass', () => {
     expect(GLASS_TOKENS.sort()).toEqual(
       ['--zen-glass', '--zen-glass-blur', '--zen-glass-edge', '--zen-glass-raised', '--zen-glass-shadow', '--zen-glass-sheen'].sort(),
     )
-    // Flat inside (Rosson 2026-10-04): the fill is the solid surface.
+    // Flat inside: the fill is the solid surface.
     expect(ZEN_GLASS_TOKENS_CSS).toContain('--zen-glass: var(--zen-surface);')
     expect(ZEN_GLASS_TOKENS_CSS).toContain('--zen-glass-raised: var(--zen-surface-raised);')
-    // No backdrop blur (stale WebKit layers after a theme switch, Rosson 2026-10-04).
+    // No backdrop blur (stale WebKit layers after a theme switch).
     expect(ZEN_GLASS_TOKENS_CSS).toContain('--zen-glass-blur: none;')
     expect(ZEN_GLASS_TOKENS_CSS).not.toMatch(/blur\(/)
     expect(ZEN_GLASS_TOKENS_CSS).toContain(

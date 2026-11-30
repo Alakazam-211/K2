@@ -1,11 +1,11 @@
 // Prompt stash UI (spec-prompt-stash-v1 "The stash button and drawer"):
 //   - `StashBookmark`: the bookmark the Thread box's stash button shows
-//     (left of Send, only while the box is empty; Rosson 2026-10-30, it
+//     (left of Send, only while the box is empty; it
 //     replaced the dog ear on the box's top edge), popping when a save lands;
 //   - `StashSquareButton`: the same button in the terminal compose bar's
 //     square look, beside Send (also only while the box is empty);
 //   - `composePlusMenuItems`: the composer "+" menu's rows, its attach
-//     choice then "Save to stash" (the phone's + menu; Rosson 2026-10-30);
+//     choice then "Save to stash" (the phone's + menu);
 //   - `StashDrawer`: the list, newest first; each row has a preview, its
 //     source, its age, an attachment badge and ✕. ↑/↓ move, Enter picks,
 //     Esc closes, Delete / ⌘⌫ remove the row; ✕ in its header is its one
@@ -148,7 +148,7 @@ export function StashBookmark({ count, ink = STASH_BOOKMARK_INK }: { count: numb
 }
 
 /** The bookmark's ink height (px): as tall as the message box's "/" (14),
- *  Rosson 2026-11-04 ("a little bit short and stubby" at the "+"'s 12). */
+ *  since the "+"'s 12 read short and stubby. */
 export const STASH_BOOKMARK_INK = 14
 /** Its line weight (px): the "+" and "/" bars are 2px. */
 export const STASH_BOOKMARK_WEIGHT = 2
@@ -169,7 +169,7 @@ export function stashBookmarkShape(ink: number = STASH_BOOKMARK_INK): {
   const w = Math.round(ink * (5 / 7))
   const t = STASH_BOOKMARK_WEIGHT
   const notch = Math.round(h * 0.3)
-  // Both top corners cut at 45° (Rosson 2026-11-01, option D: the square Style's chamfer):
+  // Both top corners cut at 45° (option D: the square Style's chamfer):
   // `cut` along each edge; the hole's corner lines are the same cuts moved t inward, so the
   // line stays t wide across them (t·(√2 − 1) further along each edge).
   const cut = Math.round(h / 6)
@@ -201,10 +201,10 @@ export function stashBookmarkShape(ink: number = STASH_BOOKMARK_INK): {
   return { w, h, outer, inner }
 }
 
-/** The bookmark drawn the way the box's "+" and "/" are (Rosson 2026-10-31:
- *  same weight and height): filled, in pixel units, a 2px line, its ink
+/** The bookmark drawn the way the box's "+" and "/" are
+ *  (same weight and height): filled, in pixel units, a 2px line, its ink
  *  exactly as tall as the "+"; both top corners chamfered (option D,
- *  Rosson 2026-11-01, .k2/mockups/stash-icon-options.html). */
+ *  .k2/mockups/stash-icon-options.html). */
 export function ComposeBookmarkGlyph({ ink = STASH_BOOKMARK_INK }: { ink?: number }): JSX.Element {
   const { w, h, outer, inner } = stashBookmarkShape(ink)
   const path = (pts: Array<[number, number]>): string =>
@@ -380,7 +380,7 @@ export function StashDrawer({
     >
       <style data-stash-styles="">{STASH_CSS}</style>
       {/* The header: its name, its count and ✕, the one close control
-          (Rosson 2026-10-30: no bookmark here). */}
+          (no bookmark here). */}
       <div className="flex items-center" style={{ gap: 8, padding: '6px 10px 4px 12px', fontSize: 12, color: muted }}>
         <span style={{ fontWeight: 600, color: zen ? 'var(--zen-text)' : 'var(--color-text-primary)' }}>Stash</span>
         <span className="tabular-nums">{items.length}</span>

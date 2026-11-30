@@ -1,4 +1,4 @@
-// Remote update across the restart (0.46.3, Rosson 2026-10-19): updating a
+// Remote update across the restart (0.46.3): updating a
 // remote server from Settings → General said "failed" although the server
 // updated. The apply ack was lost when the daemon cut its own tunnel, and
 // the row treated the dropped connection as the verdict. These tests lock
@@ -244,16 +244,16 @@ describe('watchUpdateComeback — the verdict comes from the host, not the dropp
 
 describe('comeback copy', () => {
   it('names the host in every state', () => {
-    expect(updateReconnectingCopy('akzm')).toBe('Updating akzm… reconnecting…')
-    expect(updateSucceededCopy('akzm', NEW)).toBe(`Updated akzm to v${NEW}.`)
-    expect(updateFailedCopy('akzm', `it came back on v${OLD}; the update to v${NEW} did not install`)).toBe(
-      `Update failed on akzm: it came back on v${OLD}; the update to v${NEW} did not install.`,
+    expect(updateReconnectingCopy('akri')).toBe('Updating akri… reconnecting…')
+    expect(updateSucceededCopy('akri', NEW)).toBe(`Updated akri to v${NEW}.`)
+    expect(updateFailedCopy('akri', `it came back on v${OLD}; the update to v${NEW} did not install`)).toBe(
+      `Update failed on akri: it came back on v${OLD}; the update to v${NEW} did not install.`,
     )
-    expect(updateFailedCopy('akzm', 'No update available for this app.')).toBe(
-      'Update failed on akzm: No update available for this app.',
+    expect(updateFailedCopy('akri', 'No update available for this app.')).toBe(
+      'Update failed on akri: No update available for this app.',
     )
-    expect(updateUnconfirmedCopy('akzm', 'it did not come back within 10 minutes')).toBe(
-      "Couldn't confirm the update on akzm: it did not come back within 10 minutes. Check for updates to see its version.",
+    expect(updateUnconfirmedCopy('akri', 'it did not come back within 10 minutes')).toBe(
+      "Couldn't confirm the update on akri: it did not come back within 10 minutes. Check for updates to see its version.",
     )
   })
 })

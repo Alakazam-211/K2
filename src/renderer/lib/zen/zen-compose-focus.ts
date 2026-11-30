@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — after the person PICKS an agent in Zen (a click on a
+// After the person PICKS an agent in Zen (a click on a
 // row in the Agents list, or adding one through Add agent), keyboard focus
 // goes to that conversation's message box, so they can type straight away.
 //
@@ -10,9 +10,9 @@
 // older than `ZEN_COMPOSE_FOCUS_TTL_MS`, when the page goes away, or when
 // the person is typing in another field by the time the box is ready.
 //
-// Arriving at a conversation files one too (Rosson 2026-10-04: "When
-// leaving My Home and coming back, it isn't auto-selecting the text
-// area"): the rail switching the view to My Home or Agents, and entering
+// Arriving at a conversation files one too (leaving
+// My Home and coming back once didn't select the text
+// area): the rail switching the view to My Home or Agents, and entering
 // Zen, file a request for the agent selected on that view's page (ZenPage,
 // `zenSelectedConversationAddress`). No agent selected: no request. A
 // Garden switch or a safe-mode reload is not an arrival.

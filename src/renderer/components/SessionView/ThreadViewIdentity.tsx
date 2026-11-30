@@ -14,7 +14,7 @@ const AgentAvatar = lazy(() =>
 // the working strip carries it. A room on another server adds that server's
 // name under the agent's.
 //
-// The name keeps its size (Rosson 2026-11-14, as on the phone): as the pane
+// The name keeps its size (as on the phone): as the pane
 // narrows, the name's object grows past the picture's column, under the
 // objects beside it (where it melts into them in Glass, or joins them in
 // Terminal: ThreadFloatMerge), out to the row's edges. Only then does it give

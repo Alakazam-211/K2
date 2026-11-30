@@ -1,4 +1,4 @@
-// Settings → Tickets (0.45.4, Rosson 2026-10-10). Two card groups:
+// Settings → Tickets (0.45.4). Two card groups:
 //
 //   - For everyone on this server (the daemon's, `settings.json` →
 //     `tickets`): require an HTML brief, require an assignee, the default

@@ -1,5 +1,5 @@
-// "Manage the org chart" for one agent (prd-org-chart-v1 §7; Rosson
-// 2026-11-10: off by default, the Owner turns it on). On: the agent makes and
+// "Manage the org chart" for one agent (prd-org-chart-v1 §7:
+// off by default, the Owner turns it on). On: the agent makes and
 // changes orgs, members, heads and lines with `k2 organization` (it never
 // moves cards, turns the Org Chart on or off, or writes another org's
 // bulletin). The Owner turns it on; the Owner or an Admin turns it off; a

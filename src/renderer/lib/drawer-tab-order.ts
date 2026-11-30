@@ -1,4 +1,4 @@
-// Drawer tab order (0.46.13, Rosson): a person drags a side drawer's tabs
+// Drawer tab order (0.46.13): a person drags a side drawer's tabs
 // (Files, Workspace, Chats, Agent) into the order they like. The order is
 // thin-client view state, not daemon SSOT: which drawer a tab sits in stays
 // in daemon settings (`leftPanelTabs` / `rightPanelTabs`, `stores/panels.ts`);

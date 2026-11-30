@@ -1,4 +1,4 @@
-// The Mobile tab's loading screen while a device starts (Rosson 2026-10-29).
+// The Mobile tab's loading screen while a device starts.
 // A first start on a Mac takes 20–60 s (the device is created, iOS boots for
 // the first time, K2 builds its Simulator screen helper once), so the pane
 // shows where it is instead of one line of text. It draws inside the phone

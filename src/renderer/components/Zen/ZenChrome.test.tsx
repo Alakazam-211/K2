@@ -202,7 +202,7 @@ const EXAMPLES: Record<string, Example> = {
     bands: { top: g([], [], ['more']), bottom: null },
     menus: { more: ['garden-switcher', 'theme-picker', 'zen-toggle'] },
   },
-  // The Diary's chrome (Rosson 2026-10-08, `diary-1.toml`): one small ⋯
+  // The Diary's chrome (`diary-1.toml`): one small ⋯
   // menu top right holding only the Garden switcher and the Zen toggle.
   diary: {
     widgets: [AGENTS, CONVERSATION, STRIP_RAIL],
@@ -525,7 +525,7 @@ describe('each guide example draws its layout from the page answer (FC34, S2)', 
   })
 })
 
-describe('the Diary’s chrome: one ⋯ menu with the switcher and the Zen toggle (Rosson 2026-10-08)', () => {
+describe('the Diary’s chrome: one ⋯ menu with the switcher and the Zen toggle', () => {
   it('the band is only the ⋯ menu; it holds the Gardens and Exit Zen Mode, and the required-controls check passes', async () => {
     await show('diary')
     expect(row('[data-zen-band-row="top"]')).toEqual(['drag', 'menu'])

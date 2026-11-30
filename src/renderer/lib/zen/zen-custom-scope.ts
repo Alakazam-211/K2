@@ -1,5 +1,5 @@
 // prd-zen-user-widgets-v2 UWB8, R7 — which agents a custom widget reaches:
-// the Garden's reach, resolved on THIS device (Rosson 2026-10-08: no
+// the Garden's reach, resolved on THIS device (no
 // permissions, no scope picker).
 //
 // A widget in your own Garden reaches:

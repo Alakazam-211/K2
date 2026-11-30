@@ -93,7 +93,7 @@ afterEach(() => {
 
 const strip = (): HTMLElement => document.querySelector('[data-group-swipe-strip]') as HTMLElement
 const side = (s: 'next' | 'prev'): HTMLElement | null => document.querySelector(`[data-group-swipe-side="${s}"]`)
-/** Rosson: no tile naming the group the swipe heads to. Nothing floats
+/** No tile naming the group the swipe heads to. Nothing floats
  *  over the strip: only the two lists' rows are on screen. */
 const expectNoTile = (rows: string): void => {
   expect(document.querySelector('[data-group-swipe-peek], [data-group-float], [data-k2-chamfer-float]')).toBeNull()
@@ -344,7 +344,7 @@ function BarNav(): React.JSX.Element {
   )
 }
 
-describe('the group bar’s colours follow the swipe (Rosson: no white, then a sudden blue)', () => {
+describe('the group bar’s colours follow the swipe (no white, then a sudden blue)', () => {
   const bar = (): HTMLElement => screen.getByRole('toolbar')
   const icon = (i: number): HTMLElement => bar().querySelectorAll<HTMLElement>('[data-group-id]')[i]
   const blend = (): string => bar().style.getPropertyValue('--group-swipe-progress')

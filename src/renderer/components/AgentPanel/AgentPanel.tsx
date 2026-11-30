@@ -1,4 +1,4 @@
-// The Agent drawer tab (0.46.0, Rosson 2026-10-16): the room's agent, live.
+// The Agent drawer tab (0.46.0): the room's agent, live.
 //
 //   1. Profile image   2. Color   3. Agent name + handle   4. Permissions
 //

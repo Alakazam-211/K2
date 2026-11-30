@@ -73,8 +73,8 @@ describe('desktop-wire: the Rust goldens', () => {
       '{"t":"hello","desktop":"console","display":"1","displays":[{"id":"1","name":"Built-in","widthPt":1512,"heightPt":982,"widthPx":3024,"heightPx":1964,"scale":2,"main":true}],"codec":"h264","window":3,"fps":60,"path":"lan","lane":"main","encoder":"hardware","mode":"view","controller":null,"os":"macos","localWins":true,"sameMachine":false}',
     ],
     [{ t: 'state', state: 'locked', message: 'This Mac is locked.' }, '{"t":"state","state":"locked","message":"This Mac is locked."}'],
-    [{ t: 'control', controller: 'rosson', you: true, localHold: false }, '{"t":"control","controller":"rosson","you":true,"localHold":false}'],
-    [{ t: 'viewers', viewers: [{ name: 'rosson', mode: 'control' }] }, '{"t":"viewers","viewers":[{"name":"rosson","mode":"control"}]}'],
+    [{ t: 'control', controller: 'rosita', you: true, localHold: false }, '{"t":"control","controller":"rosita","you":true,"localHold":false}'],
+    [{ t: 'viewers', viewers: [{ name: 'rosita', mode: 'control' }] }, '{"t":"viewers","viewers":[{"name":"rosita","mode":"control"}]}'],
     [{ t: 'cursor', id: 7, hotX: 1, hotY: 2, png: 'iVBO' }, '{"t":"cursor","id":7,"hotX":1,"hotY":2,"png":"iVBO"}'],
     [{ t: 'cursor-pos', x: 10.5, y: 20, visible: true }, '{"t":"cursor-pos","x":10.5,"y":20,"visible":true}'],
     [{ t: 'clipboard', text: 'hi' }, '{"t":"clipboard","text":"hi"}'],
@@ -384,13 +384,13 @@ describe('tabState', () => {
 
   it('open_desktop names this client by its identity on that server', () => {
     expect(openDesktopIsForMe('owner', false, undefined)).toBe(true)
-    expect(openDesktopIsForMe('rosson', false, undefined)).toBe(false)
-    expect(openDesktopIsForMe('rosson', true, 'rosson')).toBe(true)
-    expect(openDesktopIsForMe('owner', true, 'rosson')).toBe(false)
+    expect(openDesktopIsForMe('rosita', false, undefined)).toBe(false)
+    expect(openDesktopIsForMe('rosita', true, 'rosita')).toBe(true)
+    expect(openDesktopIsForMe('owner', true, 'rosita')).toBe(false)
     expect(openDesktopIsForMe('', true, '')).toBe(false)
     // The owner asked from a K2 shell tab: Owner logins watching it open too.
-    expect(openDesktopIsForMe('owner', true, 'rosson', ['rosson'])).toBe(true)
-    expect(openDesktopIsForMe('owner', true, 'mel', ['rosson'])).toBe(false)
-    expect(openDesktopIsForMe('ann', true, 'rosson', ['rosson'])).toBe(false)
+    expect(openDesktopIsForMe('owner', true, 'rosita', ['rosita'])).toBe(true)
+    expect(openDesktopIsForMe('owner', true, 'mel', ['rosita'])).toBe(false)
+    expect(openDesktopIsForMe('ann', true, 'rosita', ['rosita'])).toBe(false)
   })
 })

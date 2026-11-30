@@ -1,4 +1,4 @@
-// Garden 1's pin grid (Rosson 2026-10-15, ported from K2 Companion's
+// Garden 1's pin grid (ported from K2 Companion's
 // `ChatsList.tsx`): the Agents widget's pinned agents as pictures at the top
 // of the list, three across, more rows as you pin more (no paging). One or
 // two pins sit centred in the same cells; a partial last row is
@@ -15,7 +15,7 @@
 
 import { orderZenRecentFirst, zenRecentKey } from './zen-recent-first'
 
-/** Columns before a new row starts (Rosson 2026-10-15: three, like the
+/** Columns before a new row starts (three, like the
  *  phone). One line to change. */
 export const ZEN_PIN_COLUMNS = 3
 /** Gap between columns and rows (px): the phone's. */

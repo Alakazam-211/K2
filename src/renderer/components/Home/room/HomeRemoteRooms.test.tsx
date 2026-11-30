@@ -177,7 +177,7 @@ describe('remote rooms in Home (M4)', () => {
     hostPool.store.setState({ entries: { [KEY]: poolEntry({}) } })
     presence.setState({
       roster: [
-        { user: 'rosson', role: 'owner', workspaces: ['/srv/anna'] },
+        { user: 'rosita', role: 'owner', workspaces: ['/srv/anna'] },
         { user: 'anna', role: 'member', workspaces: ['/srv/anna/.worktrees/x'] },
       ] as never,
       supported: true,

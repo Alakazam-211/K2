@@ -29,7 +29,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup())
 
-describe('the App panel update setting (Rosson Q4 + Q16)', () => {
+describe('the App panel update setting', () => {
   it('defaults to "pause briefly and update" and the opt-out posts defer', async () => {
     daemonCliGet.mockResolvedValue(answer('pause'))
     daemonCliPost.mockResolvedValue(answer('defer'))

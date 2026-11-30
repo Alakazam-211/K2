@@ -319,7 +319,7 @@ describe('panels store — per-window chrome + tab persist gate', () => {
   })
 })
 
-// 0.46.0 (Rosson 2026-10-16): the right drawer's Changes tab became Agent. A
+// 0.46.0: the right drawer's Changes tab became Agent. A
 // saved layout that names 'changes' keeps its place as 'agent', so nobody
 // lands on a tab the drawers no longer render.
 describe('panels store — Changes tab becomes Agent', () => {

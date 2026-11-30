@@ -1,4 +1,4 @@
-// Home 0.43.2 (prd-home-seamless-0432 Z5, Z42; Rosson 2026-10-03 Q5) —
+// Home 0.43.2 (prd-home-seamless-0432 Z5, Z42) —
 // what a Home row on another server does, by THAT server's version.
 //
 // Decided per row from the server's own `/boot-status` in the pool, never

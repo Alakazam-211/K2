@@ -1,6 +1,6 @@
-// The agent each Home group last had on screen (Rosson 2026-11-24: "the
-// agent you had focused in a group should be focused when you come back
-// to that group"). Coming back to a group by click, swipe or ⌥⌘1–9
+// The agent each Home group last had on screen (the
+// agent you had focused in a group is focused when you come back
+// to that group). Coming back to a group by click, swipe or ⌥⌘1–9
 // opens its remembered agent instead of the top row (home-auto-select).
 //
 // Per-viewer view state, so it lives here and not in the daemon: one map

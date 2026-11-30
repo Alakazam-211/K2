@@ -22,8 +22,8 @@ class ResizeObserverStub {
   disconnect(): void {}
 }
 
-const PLAIN = 'https://docs.rosson.k2.dev/guide'
-const LINK = 'https://docs.rosson.k2.dev/_k2/site/open?code=abc'
+const PLAIN = 'https://docs.rosita.k2.dev/guide'
+const LINK = 'https://docs.rosita.k2.dev/_k2/site/open?code=abc'
 
 function renderTab(url: string): void {
   renderInPrimaryRoom(<BrowserPane itemId="b1" tabId="tab-1" paneGroupId="pg-1" url={url} standalone />)

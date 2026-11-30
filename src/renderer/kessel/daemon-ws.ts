@@ -49,8 +49,8 @@ export interface DaemonWsAvailable {
   /**
    * TLS (K2 Connect step #4). When true the URL helpers emit
    * `https://`/`wss://` and OMIT the port when it's 443 — so a hosted
-   * remote like `rosson.k2.dev` (port 443, secure) becomes
-   * `wss://rosson.k2.dev`, with Caddy terminating TLS at the tunnel edge.
+   * remote like `rosita.k2.dev` (port 443, secure) becomes
+   * `wss://rosita.k2.dev`, with Caddy terminating TLS at the tunnel edge.
    *
    * Local is ALWAYS `false` (the loopback daemon speaks plain HTTP), as
    * are non-secure / LAN direct-IP remotes — those stay `http://`/`ws://`,
@@ -235,8 +235,8 @@ async function readLocalDaemonCreds(): Promise<DaemonWsAvailable> {
 }
 
 /** Append `:<port>` UNLESS the scheme's default port is implied — i.e.
- *  a secure host on 443 is just `host` (so `rosson.k2.dev`, not
- *  `rosson.k2.dev:443`). Plain-HTTP hosts always carry their port (the
+ *  a secure host on 443 is just `host` (so `rosita.k2.dev`, not
+ *  `rosita.k2.dev:443`). Plain-HTTP hosts always carry their port (the
  *  local daemon binds an ephemeral high port; LAN remotes pick their
  *  own), preserving byte-identical local URLs. */
 function authority(creds: DaemonWsAvailable): string {

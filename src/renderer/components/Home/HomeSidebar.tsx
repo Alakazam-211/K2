@@ -663,7 +663,7 @@ export default function HomeSidebar(): React.JSX.Element {
       <HomesSyncNote />
 
       {/* Home roster. When it scrolls, its ends fade softly under the Home
-          picker and the group icons, as the Thread's do (Rosson 2026-11-14),
+          picker and the group icons, as the Thread's do,
           tinted with the nav's own fill. Its stage runs on under the icon
           row (home-nav-foot), so the bottom fade runs up from the icons'
           bottom edge (a little above the row, per Style), not all above it. The sideways swipe moves it as one strip with the

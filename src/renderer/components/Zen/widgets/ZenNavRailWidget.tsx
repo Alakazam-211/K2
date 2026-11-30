@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — Garden 1's thin left rail (`nav-rail` widget): four
+// Garden 1's thin left rail (`nav-rail` widget): four
 // icon buttons, top to bottom, with the top bar's page names as tooltips.
 // Each switches the Garden's view in this window, inside Zen (Zen stays
 // on; the page under Zen never changes):
@@ -16,7 +16,7 @@
 // kind at the left edge of its column, outside the column's box. About
 // 44px wide, icons only.
 //
-// Rosson 2026-10-06: a Garden file may put the rail in the top band
+// A Garden file may put the rail in the top band
 // (`[[widget]] slot = "top"`), right of the Garden switcher. There it draws
 // as a ROW (`orientation`, default `row` in a band, `column` in a column):
 // the same four icons side by side, sized for the band, with the same pill
@@ -24,18 +24,18 @@
 // (`app:navigate`: `app.open`, `app.current`, `app.subscribeCurrent`,
 // `app.badges`, `app.subscribe`).
 //
-// Rosson 2026-10-04, "Option A": the current item sits on one liquid glass
+// "Option A": the current item sits on one liquid glass
 // pill that springs from icon to icon when the view changes. The slide is
 // Motion's shared layout (`layoutId`, scoped per rail so two rails never
 // trade pills); the glass is plain CSS that WebKit draws (no SVG filters in
 // `backdrop-filter`): a low-alpha accent tint over the surface, backdrop
 // blur + saturate, a light rim, a top highlight, a soft shadow; the inside
-// is flat (no sheen gradient, Rosson 2026-10-04). The rail under it is a shared Zen glass tile, like every
+// is flat (no sheen gradient). The rail under it is a shared Zen glass tile, like every
 // other Zen tile. Colours are Zen tokens only. Reduced motion: no slide,
 // the pill just appears on the new item. Reduced transparency: a solid
 // tint, no blur, no sheen.
 //
-// Rosson 2026-10-16: the icons are K2's one set, style A3
+// The icons are K2's one set, style A3
 // (`components/icons/K2Icons.tsx`, the top bar's page tabs): My Home
 // `HomeIcon`, Agents `AgentsIcon`, Projects `ProjectsIcon`, Tickets
 // `TicketsIcon`; 16px, 1.75 stroke, squared Lucide (ISC, NOTICE.md).
@@ -93,7 +93,7 @@ export const ZEN_NAV_RAIL_CSS = `
   --zen-nav-pill-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px rgb(0 0 0 / 0.30);
 }
 [data-zen-root] [data-zen-nav-pill] {
-  background: var(--zen-nav-pill-tint); /* flat inside; no sheen gradient (Rosson 2026-10-04) */
+  background: var(--zen-nav-pill-tint); /* flat inside; no sheen gradient */
   -webkit-backdrop-filter: none; /* no blur: stale WebKit layers after a theme switch */
   backdrop-filter: none;
   border: 1px solid var(--zen-nav-pill-rim);

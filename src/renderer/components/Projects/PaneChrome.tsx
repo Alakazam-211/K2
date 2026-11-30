@@ -199,7 +199,7 @@ export function PaneChrome({
       {/* The tile's bar, 32px: it holds the picker's cells. */}
       {picker ? (
         // Three columns: name | picker | controls. While the name fits
-        // beside it, the picker is truly centred (Rosson, 2026-11-11: equal
+        // beside it, the picker is truly centred (equal
         // side columns); when it doesn't, the picker follows the name and
         // the controls keep the right end (`data-tile-fit`, globals.css).
         // Shorter still, it folds to one menu button (`data-tile-pick`).

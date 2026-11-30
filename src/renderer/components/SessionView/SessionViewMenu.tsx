@@ -7,7 +7,7 @@ import { muteMenuState, toggleMute } from '@/components/common/UnreadBadge'
 import { floatProps } from './threadFloats'
 
 // No Chat view: it was retired in 0.46.4 and its code deleted in 0.46.5
-// (Rosson 2026-10-23/27: Threads instead).
+// (Threads instead).
 const PANE_LABEL: Record<SplitPaneView, string> = {
   terminal: 'Terminal',
   thread: 'Thread',
@@ -25,7 +25,7 @@ const VIEW_LABEL: Record<SessionViewTab, string> = {
 const MUTE_THREAD_ID = 'mute-thread'
 
 /** No unread count, unread dot or waiting count on the button or its
- *  rows: those live in the main nav (Rosson 2026-10-21). The menu keeps
+ *  rows: those live in the main nav. The menu keeps
  *  only the Mute / Unmute Thread item. */
 export function viewMenuItems(
   thread?: { muted: boolean; canMute: boolean },

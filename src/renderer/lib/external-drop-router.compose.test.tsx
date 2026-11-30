@@ -3,8 +3,8 @@
 // the window's drop router (routeExternalDrop: the macOS path, where Tauri
 // hands the drop to the page as tauri://drag-drop + a point, never as an
 // HTML5 drop) into the real TerminalComposeBar, for a Thread on another
-// server (Rosson 2026-11-15: "I keep drag-and-dropping images into the
-// Thread … but the images don't append to my message"; the files had
+// server (images dropped into the
+// Thread did not join the message; the files had
 // reached the other server's .k2/downloads, and nothing said why).
 //
 //   1. The point lands on any part of the box, the reply bar (its words and
@@ -66,7 +66,7 @@ const UPLOADED = `${WS}/.k2/downloads/Screenshot 2026-11-15 at 9.15.08 PM.png`
 const CHIP = 'Screenshot 2026-11-15 at 9.15.08 PM.png'
 
 const scope = {
-  ...fakeScope('remote:rosson', { remote: true }),
+  ...fakeScope('remote:rosita', { remote: true }),
   serverSupports: (f: string) => f === 'thread-attachments-v1',
 } as ServerScope
 

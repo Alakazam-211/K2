@@ -1,6 +1,6 @@
-// The tab strip's pin (Rosson 2026-10-16): any tab can be pinned, from the
+// The tab strip's pin: any tab can be pinned, from the
 // tab's right-click menu (Pin Tab / Unpin Tab). Nothing about pinning shows
-// on hover (Rosson 2026-10-16, 0.46.0): hovering a tab only swaps its
+// on hover (0.46.0): hovering a tab only swaps its
 // status slot for × (– on a heartbeat / API tab), pinned or not. At rest a
 // pinned tab shows a small static pin where the live / reaped square would
 // be. See `lib/pinned-tabs.ts` for ordering.

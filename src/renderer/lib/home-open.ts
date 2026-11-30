@@ -1,4 +1,4 @@
-// Home P1 (vs-live H15, Rosson go 2026-09-30) — opening a Home row.
+// Home P1 (vs-live H15) — opening a Home row.
 //
 //   - Row on the connected server: select that workspace. The page stays
 //     Home — Home is the Agents shell, so the room opens right there.

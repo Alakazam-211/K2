@@ -1,4 +1,4 @@
-// The pinned Mobile tab (Rosson 2026-10-29) in the tabs store, fail loud:
+// The pinned Mobile tab in the tabs store, fail loud:
 //  - "Show the Mobile tab" (`ProjectPathEntry.mobileTab`: null = auto, true,
 //    false) decides it on a workspace restore: auto / on make it where the
 //    server can run a phone (`mobile-sim-v1`), off never does, and a server

@@ -64,15 +64,15 @@ export interface ThreadDrawerSelectorSwitchProps {
   view: TileView
   onView: (next: TileView) => void
   /** `sm`: about 90% of the capsule, its cells and icons (an agent tile's
-   *  bar, Rosson 2026-11-11). Default: the page tabs' size. */
+   *  bar). Default: the page tabs' size. */
   size?: 'md' | 'sm'
 }
 
 export type ThreadDrawerSelectorProps = ThreadDrawerSelectorDrawersProps | ThreadDrawerSelectorSwitchProps
 
 /** Thread view's drawers in one capsule, beside the view menu: the
- *  terminal, Chatter and Heartbeats (Rosson, 2026-11-10: "merge those three
- *  into the selector system"). The page tabs' pattern (`PageTab`): a Glass
+ *  terminal, Chatter and Heartbeats (merged
+ *  into the selector system). The page tabs' pattern (`PageTab`): a Glass
  *  capsule of 24px circles, square cells in Terminal. The open drawer's
  *  segment is selected; pressing it closes the drawer, pressing another
  *  switches (one drawer at a time, `useSessionViewTab`). One Tab stop; the

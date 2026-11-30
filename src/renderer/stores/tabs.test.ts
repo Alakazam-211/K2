@@ -171,10 +171,10 @@ describe('ensureSystemAgentTabs', () => {
   })
 
   it('heals a restored pinned tab carrying a stale workspace path', () => {
-    // Repro: HK47's saved layout has a pinned Chat tab whose agent item
+    // Repro: HK99's saved layout has a pinned Chat tab whose agent item
     // still points at the K2 workspace (projectPath baked in under the
     // wrong workspace and replayed verbatim by restoreLayout). Switching
-    // into HK47 calls ensureSystemAgentTabs with HK47's authoritative
+    // into HK99 calls ensureSystemAgentTabs with HK99's authoritative
     // path — the existing tab must be reconciled, not reused as-is.
     useTabsStore.setState({
       tabs: [{
@@ -203,7 +203,7 @@ describe('ensureSystemAgentTabs', () => {
       activeGroupIndex: 0,
     })
 
-    useTabsStore.getState().ensureSystemAgentTabs('hk47-manager', '/workspaces/HK47', 'Manager')
+    useTabsStore.getState().ensureSystemAgentTabs('hk99-manager', '/workspaces/HK99', 'Manager')
 
     const systemTabs = useTabsStore.getState().tabs.filter((t) => t.isSystemAgent)
     const chatTab = systemTabs.find((t) => t.title === 'Chat')!
@@ -212,9 +212,9 @@ describe('ensureSystemAgentTabs', () => {
       return it.type === 'agent' ? (it.data as AgentItemData) : null
     })()
 
-    // Reconciled to HK47, not left pointing at K2.
-    expect(chatData?.projectPath).toBe('/workspaces/HK47')
-    expect(chatData?.agentName).toBe('hk47-manager')
+    // Reconciled to HK99, not left pointing at K2.
+    expect(chatData?.projectPath).toBe('/workspaces/HK99')
+    expect(chatData?.agentName).toBe('hk99-manager')
     // The Claude session belonged to the old workspace — dropped.
     expect(chatData?.sessionId).toBeUndefined()
     // Tab identity is preserved (state continuity), only data changed.
@@ -267,7 +267,7 @@ describe('ensurePinnedAgentTabForMode active-workspace guard', () => {
   })
 
   it('does NOT stamp pinned tabs when the workspace changed during async resolution', async () => {
-    // Repro of the HK47 corruption: a workspace switch races the async
+    // Repro of the HK99 corruption: a workspace switch races the async
     // agent-name resolution. The call is FOR workspace A, but the user
     // switches to B before resolution finishes. The stale callback must
     // not write A's agent into B's (now-active) tab set.

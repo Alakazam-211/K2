@@ -1,4 +1,4 @@
-// Rosson 2026-10-04 — the nav rail's Tickets view in Garden 1: the app's
+// The nav rail's Tickets view in Garden 1: the app's
 // Tickets page layout (list + item view, `TicketsPageBoard`: the same
 // board, data, filters and HTML brief frame) inside Zen, in a liquid glass
 // look.
@@ -32,7 +32,7 @@ const PANELS = ['ticket-list', 'ticket-list-rail', 'ticket-detail', 'ticket-agen
  *  root's (`ZEN_GLASS_TOKENS_CSS`). */
 export const ZEN_TICKETS_GLASS_CSS = `
 [data-zen-root] [data-zen-tickets] {
-  background: transparent; /* Rosson 2026-10-04: no background gradient */
+  background: transparent; /* no background gradient */
   border-radius: var(--zen-radius);
 }
 [data-zen-root] [data-zen-tickets] [data-testid="ticket-board"] { gap: var(--zen-gap); padding: 0; background: transparent; }

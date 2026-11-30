@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// A ticket's discussion does not move while the person types (Rosson
-// 2026-10-24: "each time I type a new letter or return, the chat jumps up
-// … to the top of the most recent message"):
+// A ticket's discussion does not move while the person types (it used
+// to jump up to the top of the most recent message on each letter or
+// return):
 //   - typing never writes the list's scrollTop and never scrolls an element
 //     into view;
 //   - at the bottom, the list stays at its true bottom when the message box

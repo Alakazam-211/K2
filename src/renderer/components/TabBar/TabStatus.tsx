@@ -9,14 +9,14 @@
 //                                    the status (else live / reaped) is a
 //                                    small badge on the slot's bottom-left
 //
-// - No space is reserved for working (Rosson 2026-10-16, 0.46.0): working
+// - No space is reserved for working (0.46.0): working
 //   replaces the status slot's mark, the same way the pinned Chat's grid
 //   replaces its icon. The slot is a constant 14px, so toggling working
 //   never moves the title or changes the tab's width.
 // - Hovering anywhere on the tab swaps the status slot for × (– on a
 //   heartbeat / API tab).
 // - Tabs are not all one width: each is its own title's natural width plus
-//   the fixed slots, between TAB_MIN_PX and TAB_MAX_PX (Rosson 2026-10-16).
+//   the fixed slots, between TAB_MIN_PX and TAB_MAX_PX.
 // - Pinned Chat: the 3×3 grid replaces its icon while working, drawn at
 //   the icon's size (PINNED_WORKING_PX) rather than the 14px slot; the
 //   status (else live / reaped) is a 10px badge in its bottom-right corner.
@@ -56,7 +56,7 @@ export function terminalsStatus(
 export const TAB_SLOT_PX = 14
 /** A regular tab's default (max) width (px). A tab is as wide as its
  *  content (padding + icon + title + status slot) up to this, where the
- *  title truncates with an ellipsis (Rosson 2026-10-16). */
+ *  title truncates with an ellipsis. */
 export const TAB_MAX_PX = 200
 /** A regular tab's floor (px). Content is never squeezed (tabs don't
  *  shrink; the strip scrolls), so the status slot / × stay reachable; this

@@ -1,4 +1,4 @@
-// 0.46.3 Thread parity in Gardens (Rosson 2026-10-20): `thread.open` in Zen.
+// 0.46.3 Thread parity in Gardens: `thread.open` in Zen.
 // A Garden has no tab strip, so a message's attachment or a linked
 // workspace file opens here instead: a sheet over the Garden with the file
 // full size (an image as an <img> from a data: URL, text as plain text,

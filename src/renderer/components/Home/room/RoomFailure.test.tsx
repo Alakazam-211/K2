@@ -35,7 +35,7 @@ const DHARMA: ConnectHost = {
   hostname: 'dharma.k2.dev',
   port: 443,
   secure: true,
-  username: 'rosson',
+  username: 'rosita',
   token: '',
   remember: true,
   lastConnectedAt: null,

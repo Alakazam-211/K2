@@ -33,7 +33,7 @@ const POLL_MS = 15_000
 
 /** Off rests in the top-bar icon colour; on (any mode but Off, armed or
  *  holding) is the brighter active colour, like the active page tab
- *  (Rosson 2026-10-16). A problem stays in the error colour. */
+ *. A problem stays in the error colour. */
 export const TONE_CLASS: Record<KeepAwakeTone, string> = {
   off: TOP_BAR_ICON_REST_CLASS,
   armed: TOP_BAR_ICON_ACTIVE_CLASS,

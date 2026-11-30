@@ -2,7 +2,7 @@
 // history, Agent). One definition for every room shell — the Agents page,
 // Home (same shell, Home roster in the sidebar), and Focus windows.
 //
-// 0.46.0: Agent replaced the Changes tab (Rosson 2026-10-16). The Changes
+// 0.46.0: Agent replaced the Changes tab. The Changes
 // panel stays in the repo (`components/ChangesPanel/ChangesPanel`), just not
 // offered as a drawer tab. To bring it back: add 'changes' to `PanelTab`
 // (stores/panels.ts) and TabbedPanel's labels, render

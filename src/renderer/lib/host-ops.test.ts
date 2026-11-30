@@ -25,19 +25,19 @@ function fakeRes({ status = 200, body = '' }: { status?: number; body?: string }
   } as unknown as Response
 }
 
-const CREDS: HostCreds = { base: 'https://rosson.k2.dev', token: 'tok' }
+const CREDS: HostCreds = { base: 'https://rosita.k2.dev', token: 'tok' }
 
 describe('remoteCreds — per-host base/token resolution', () => {
   it('builds an https base and omits port 443 for a secure host', () => {
     expect(
-      remoteCreds({ hostname: 'rosson.k2.dev', port: 443, secure: true, token: 'tok' }),
-    ).toEqual({ base: 'https://rosson.k2.dev', token: 'tok' })
+      remoteCreds({ hostname: 'rosita.k2.dev', port: 443, secure: true, token: 'tok' }),
+    ).toEqual({ base: 'https://rosita.k2.dev', token: 'tok' })
   })
 
   it('keeps a non-443 port even when secure', () => {
     expect(
-      remoteCreds({ hostname: 'rosson.k2.dev', port: 8443, secure: true, token: 'tok' }),
-    ).toEqual({ base: 'https://rosson.k2.dev:8443', token: 'tok' })
+      remoteCreds({ hostname: 'rosita.k2.dev', port: 8443, secure: true, token: 'tok' }),
+    ).toEqual({ base: 'https://rosita.k2.dev:8443', token: 'tok' })
   })
 
   it('uses http + explicit port for a plain LAN host', () => {
@@ -269,7 +269,7 @@ describe('hostBootStatus — readiness handshake (top-level, host token when sig
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const url = fetchMock.mock.calls[0][0] as string
-    expect(url).toBe(`https://rosson.k2.dev/boot-status?token=${CREDS.token}`)
+    expect(url).toBe(`https://rosita.k2.dev/boot-status?token=${CREDS.token}`)
     expect(url).not.toContain('/cli/')
   })
 
@@ -286,7 +286,7 @@ describe('hostBootStatus — readiness handshake (top-level, host token when sig
       protocolMin: 1,
       instanceId: 'a',
     })
-    expect(fetchMock.mock.calls[0][0]).toBe('https://rosson.k2.dev/boot-status')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://rosita.k2.dev/boot-status')
   })
 
   it('a ≤0.46.2 daemon 403s a must-change-password session: retry once without the token', async () => {
@@ -298,8 +298,8 @@ describe('hostBootStatus — readiness handshake (top-level, host token when sig
 
     await expect(hostBootStatus(CREDS)).resolves.toEqual({ phase: 'ready', version: '0.46.2', protocol: 1 })
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
-      `https://rosson.k2.dev/boot-status?token=${CREDS.token}`,
-      'https://rosson.k2.dev/boot-status',
+      `https://rosita.k2.dev/boot-status?token=${CREDS.token}`,
+      'https://rosita.k2.dev/boot-status',
     ])
   })
 

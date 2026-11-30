@@ -1,11 +1,11 @@
-// Top bar "Admin profile" (Rosson 2026-10-16, 0.46.0): a person icon right
+// Top bar "Admin profile" (0.46.0): a person icon right
 // of the Zen toggle. A click opens a modal with who this window is signed
 // in as on its server. Values come from daemon routes
 // (`admin-profile-api.ts`).
 //
-// A place to EDIT, not a list of pointers (Rosson 2026-10-17: "just let
-// people update things from there rather than telling them where those
-// things exist"), laid out calm and simple:
+// A place to EDIT, not a list of pointers (people
+// update things from there, not told where those
+// things are), laid out calm and simple:
 //
 //   - a header: the chip in the person's colour, the name, the username,
 //     the role tag (and "Owner's account" on an owner-linked login), with
@@ -488,7 +488,7 @@ export function LoadedProfile({
               <PersonPictureControl scope={scope} login={pictureLogin} testId="profile-picture" />
             </SettingRow>
           ) : null}
-          {/* Colour first (Rosson): the header chip is its preview, so the
+          {/* Colour first: the header chip is its preview, so the
               row is just the picker. */}
           <SettingRow columns label="Colour" testId="admin-profile-color">
             <PersonColorPicker scope={scope} onView={setColorView} />

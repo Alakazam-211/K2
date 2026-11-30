@@ -25,7 +25,7 @@ describe('homeSwitchDigit', () => {
     expect(homeSwitchDigit({ ...none, ctrlKey: true, code: 'Digit1' })).toBeNull()
     // Home row / pinned: Cmd+N.
     expect(homeSwitchDigit({ ...none, metaKey: true, code: 'Digit1' })).toBeNull()
-    // Rosson's first ask, macOS screenshots: Cmd+Shift+N.
+    // The first ask, macOS screenshots: Cmd+Shift+N.
     expect(homeSwitchDigit({ ...none, metaKey: true, shiftKey: true, code: 'Digit3' })).toBeNull()
     expect(homeSwitchDigit({ ...none, metaKey: true, altKey: true, shiftKey: true, code: 'Digit1' })).toBeNull()
     expect(homeSwitchDigit({ ...none, metaKey: true, altKey: true, ctrlKey: true, code: 'Digit1' })).toBeNull()

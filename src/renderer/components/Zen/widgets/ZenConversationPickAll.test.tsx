@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Kanban's Thread (Rosson 2026-10-24, for 0.46.4) — a Conversation with
+// The Kanban's Thread (for 0.46.4) — a Conversation with
 // `pick = "all"`: the header is the drop-down over ANY agent, with a search
 // field, and it shares its pick with the custom widget it follows.
 //   - the prop: "all" (any case) is its own mode, never a one-name list;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 0.46.0 (Rosson 2026-10-16): the Workspace tab no longer shows the agent's
+// 0.46.0: the Workspace tab no longer shows the agent's
 // display name or handle (they live on the Agent tab). Its header puts View
 // Wiki on the left and, on the right, the Thread push phone toggle beside
 // the completion bell. A room on another server offers View Wiki too: it
@@ -51,11 +51,11 @@ import type { ServerScope } from '@/kessel/server-scope'
 
 const project = {
   id: 'p1',
-  name: 'cortana',
-  path: '/ws/cortana',
+  name: 'corvina',
+  path: '/ws/corvina',
   color: '#3b82f6',
   iconUrl: null,
-  handle: 'cortana-handle',
+  handle: 'corvina-handle',
   agentMode: 'custom',
   workspaces: [],
 } as unknown as ProjectWithWorkspaces
@@ -118,7 +118,7 @@ describe('Workspace tab header', () => {
     render(true)
     expect(screen.queryByText('Display Name')).toBeNull()
     expect(screen.queryByText('Handle')).toBeNull()
-    expect(screen.queryByText('cortana-handle')).toBeNull()
+    expect(screen.queryByText('corvina-handle')).toBeNull()
   })
 
   it('puts View Wiki on the left and the phone toggle beside the bell on the right', () => {
@@ -142,7 +142,7 @@ describe('Workspace tab header', () => {
     render(true)
     fireEvent.click(screen.getByText('View Wiki'))
     const s = usePageViewStore.getState()
-    expect([s.page, s.wikiProjectPath, s.wikiReturnPage]).toEqual(['wiki', '/ws/cortana', 'home'])
+    expect([s.page, s.wikiProjectPath, s.wikiReturnPage]).toEqual(['wiki', '/ws/corvina', 'home'])
     s.closeWiki()
     expect(usePageViewStore.getState().page).toBe('home')
     usePageViewStore.getState().setPage('agents')
@@ -175,7 +175,7 @@ describe('Workspace tab header', () => {
     // The window's own room lands on the same workspace (Home's switch path).
     expect(peekHostSelect()).toMatchObject({
       hostId: 'h-b',
-      row: { address: 'cortana-handle::b.k2.dev', workspaceId: 'p1' },
+      row: { address: 'corvina-handle::b.k2.dev', workspaceId: 'p1' },
     })
     // Not yet: connecting, then connected before B's list lands.
     expect(usePageViewStore.getState().page).toBe('home')
@@ -184,7 +184,7 @@ describe('Workspace tab header', () => {
     // B's list lands: the Wiki opens on that workspace (matched by id).
     useProjectsStore.setState({ projects: [project] })
     const s = usePageViewStore.getState()
-    expect([s.page, s.wikiProjectPath, s.wikiReturnPage]).toEqual(['wiki', '/ws/cortana', 'home'])
+    expect([s.page, s.wikiProjectPath, s.wikiReturnPage]).toEqual(['wiki', '/ws/corvina', 'home'])
   })
 
   it('a cancelled sign-in on the switch stays put and never opens the Wiki later', () => {
@@ -226,7 +226,7 @@ describe('Workspace tab header', () => {
   })
 })
 
-// Rosson 2026-11-15: the drawer's header glyphs are K2's own icons (style
+// The drawer's header glyphs are K2's own icons (style
 // A3: 24 grid, K2 stroke, square caps), not the old hand-drawn ones.
 describe('Workspace tab header icons', () => {
   it('View Wiki uses WikiIcon in the accent colour at the header-glyph size', () => {
@@ -255,7 +255,7 @@ describe('Workspace tab header icons', () => {
   })
 })
 
-// Rosson 2026-11-15: View Wiki and View Inbox sat at different insets (px-2
+// View Wiki and View Inbox sat at different insets (px-2
 // in a px-3 block; px-2 with -mx-1), off the section headers' chevrons. Both
 // now span the drawer (full-width hover) with the drawer's one left inset,
 // px-3, and the same icon-to-text gap, so their icons and text line up with

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
-// Icon style A3 (Rosson 2026-10-16, mock-up `mockup-icon-styles-v1.html`):
+// Icon style A3 (mock-up `mockup-icon-styles-v1.html`):
 // the top bar's Run and drawer toggles draw the shared `K2Icons` (squared
 // Lucide, 16px, 1.75 stroke). Buttons keep their size, hover, tooltip and
 // accessible name; the drawer icon still shows open (solid divider) vs
 // closed (dashed divider). The stopwatch (clock) and Help (was the K2
-// cheat sheet) draw theirs too (Rosson: "the clock, mug, and cheat sheet";
+// cheat sheet) draw theirs too (the clock, mug, and cheat sheet;
 // Help 2026-10-16). The page
 // tabs, Settings cog, server switcher, Admin profile and the Keep awake
 // mug's fill levels are covered in their own test files.
@@ -212,7 +212,7 @@ describe('K2Icons (A3)', () => {
 describe('TopBar Run draws its A3 icon; no drawer toggles', () => {
   it('Run: the squared play triangle, same button, tooltip and hover colour', async () => {
     const onRun = vi.fn()
-    render(<TopBar projectPath="/w/cortana" onRunCommand={onRun} />)
+    render(<TopBar projectPath="/w/corvina" onRunCommand={onRun} />)
     const run = await waitFor(() => screen.getByTitle('Run workspace command'))
     const svg = svgIn(run)
     expect([svg.getAttribute('data-k2-icon'), svg.getAttribute('width')]).toEqual(['run', '16'])

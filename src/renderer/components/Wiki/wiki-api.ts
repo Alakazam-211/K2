@@ -270,7 +270,7 @@ function buildUndirectedAdj(links: WikiLink[]): Map<string, Set<string>> {
 
 /**
  * Local mode shows the selected note's neighbourhood this many hops deep.
- * Fixed (Rosson 2026-10-16: the Depth 1|2 control is gone; almost nobody
+ * Fixed (the Depth 1|2 control is gone; almost nobody
  * used it). 2 = the old default.
  */
 export const WIKI_LOCAL_DEPTH = 2

@@ -1,4 +1,4 @@
-// Rosson 2026-10-08 — New Garden's catalog helpers: the cards' order, and
+// New Garden's catalog helpers: the cards' order, and
 // no permissions (a catalog Garden's row carries nothing to allow; an older
 // daemon's `needsGrant` is ignored).
 import { describe, expect, it, vi } from 'vitest'

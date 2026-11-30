@@ -1,4 +1,4 @@
-// The Garden's own settings (0.45.6, Rosson 2026-10-15; ported from K2
+// The Garden's own settings (0.45.6; ported from K2
 // Companion's in-Zen settings sheet, `ZenSettings.tsx`). Reached from
 // inside the Garden: the cog in Garden 1's Agents header (the Agents
 // widget's `settings` prop). Never in the app's Settings window, which stays
@@ -282,7 +282,7 @@ export function ZenGardenSettingsButton(props: ZenGardenSettingsProps): React.JS
         className="no-drag flex flex-shrink-0 items-center justify-center cursor-pointer"
         style={{ width: 24, height: 24, borderRadius: 999, color: 'var(--zen-text-muted)' }}
       >
-        {/* K2's one icon set, style A3 (Rosson 2026-10-16): Lucide `settings`, round caps. */}
+        {/* K2's one icon set, style A3: Lucide `settings`, round caps. */}
         <SettingsIcon />
       </button>
       {open && <ZenGardenSettings {...props} onClose={() => setOpen(false)} />}

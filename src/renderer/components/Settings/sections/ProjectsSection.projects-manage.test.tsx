@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// The Agent tab's "Manage K2 projects" (0162, Rosson 2026-10-14): projects
+// The Agent tab's "Manage K2 projects" (0162): projects
 // are open by default, with a per-agent switch. One gesture = one
 // agent-access write (toggle `projects_manage`, Owner/Admin route); the
 // store patches optimistically and rolls back on a refusal.

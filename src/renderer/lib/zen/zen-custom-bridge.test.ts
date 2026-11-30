@@ -308,7 +308,7 @@ describe('TUW3.3: caps, binding and refusals', () => {
   })
 })
 
-describe('No permissions, and the runaway guard (TUWB4, Rosson 2026-10-08)', () => {
+describe('No permissions, and the runaway guard (TUWB4)', () => {
   it('a new widget posts with zero clicks: no grant, no Sending switch', async () => {
     const h = harness()
     const layer = createZenCustomLayer(h.deps)
@@ -575,10 +575,10 @@ describe('TUW3.4 / TUWA7: the guest projection', () => {
       },
     })
     const answered = projectZenThreadItem(
-      card({ status: 'answered', answer: 'Go', answeredBy: { kind: 'owner', login: 'owner', name: 'Rosson' }, answeredAt: 40, expiresAt: 99 }),
+      card({ status: 'answered', answer: 'Go', answeredBy: { kind: 'owner', login: 'owner', name: 'Rosita' }, answeredAt: 40, expiresAt: 99 }),
     )
     expect(answered?.doc).toMatchObject({
-      choice: { status: 'answered', answer: 'Go', answeredBy: { kind: 'owner', login: 'owner', name: 'Rosson' }, expiresAt: 99 },
+      choice: { status: 'answered', answer: 'Go', answeredBy: { kind: 'owner', login: 'owner', name: 'Rosita' }, expiresAt: 99 },
     })
     // answeredAt is not part of the widget shape (closed: only catalog fields cross).
     const c = (answered?.doc as unknown as { choice: Record<string, unknown> }).choice
@@ -698,15 +698,15 @@ describe('0.45.3: the whole canvas through the layer', () => {
 
 // ── Garden v3 data sources (contract-sources-v1 §6, §12.3 "Verbs") ──────
 
-function sourcesHarness(bound: string[] = ['fleet', 'deploys::akzm.k2.dev']): {
+function sourcesHarness(bound: string[] = ['fleet', 'deploys::akri.k2.dev']): {
   h: Harness
   f: ReturnType<typeof fakeSources>
   asks: Array<[string, string | null]>
   errors: Array<{ sub: number; error: unknown }>
 } {
-  const f = fakeSources(['akzm.k2.dev'])
+  const f = fakeSources(['akri.k2.dev'])
   f.servers.get('local').views.set('fleet', fixtureView())
-  f.servers.get('akzm.k2.dev').views.set('deploys', fixtureView({ name: 'deploys', label: 'Deploys' }))
+  f.servers.get('akri.k2.dev').views.set('deploys', fixtureView({ name: 'deploys', label: 'Deploys' }))
   const reader = createZenSourcesReader(f.deps)
   const asks: Array<[string, string | null]> = []
   const errors: Array<{ sub: number; error: unknown }> = []
@@ -761,8 +761,8 @@ describe('Garden v3: sources.* verbs', () => {
     const layer = createZenCustomLayer(h.deps)
     const r = await call(layer, 'sources.read', 'fleet')
     expect(r).toMatchObject({ ok: true, value: { address: 'fleet', reach: 'ok', label: 'Fleet boxes', serverNow: 1_760_423_520 } })
-    const remote = await call(layer, 'sources.read', 'deploys::AKZM.k2.dev')
-    expect(remote).toMatchObject({ ok: true, value: { address: 'deploys::akzm.k2.dev' } })
+    const remote = await call(layer, 'sources.read', 'deploys::AKRI.k2.dev')
+    expect(remote).toMatchObject({ ok: true, value: { address: 'deploys::akri.k2.dev' } })
     const nb = await call(layer, 'sources.read', 'money')
     expect(nb).toMatchObject({ ok: false, error: { code: 'not_bound', room: 'money' } })
     expect(code(await call(layer, 'sources.read', 'Not An Address'))).toBe('failed')
@@ -778,11 +778,11 @@ describe('Garden v3: sources.* verbs', () => {
   })
 
   it('unreachable carries the last view greyed; server_not_saved; removed', async () => {
-    const { h, f } = sourcesHarness(['fleet', 'deploys::akzm.k2.dev', 'money::nope.k2.dev'])
+    const { h, f } = sourcesHarness(['fleet', 'deploys::akri.k2.dev', 'money::nope.k2.dev'])
     const layer = createZenCustomLayer(h.deps)
-    await call(layer, 'sources.read', 'deploys::akzm.k2.dev')
-    f.servers.get('akzm.k2.dev').down = true
-    const r = await call(layer, 'sources.read', 'deploys::akzm.k2.dev')
+    await call(layer, 'sources.read', 'deploys::akri.k2.dev')
+    f.servers.get('akri.k2.dev').down = true
+    const r = await call(layer, 'sources.read', 'deploys::akri.k2.dev')
     expect(r).toMatchObject({ ok: false, error: { code: 'unreachable', last: { phase: 'stale', reach: 'unreachable' } } })
     expect(code(await call(layer, 'sources.read', 'money::nope.k2.dev'))).toBe('server_not_saved')
     f.servers.get('local').removed.add('fleet')
@@ -806,7 +806,7 @@ describe('Garden v3: sources.* verbs', () => {
     f.servers.get('local').views.set('fleet', fixtureView({ keep: 'states', fields: {} }))
     const layer = createZenCustomLayer(h.deps)
     expect(code(await call(layer, 'sources.history', 'fleet', 'count'))).toBe('no_history')
-    const ok = await call(layer, 'sources.history', 'deploys::akzm.k2.dev', 'count', { fromAt: 10.7 })
+    const ok = await call(layer, 'sources.history', 'deploys::akri.k2.dev', 'count', { fromAt: 10.7 })
     expect(ok).toMatchObject({ ok: true, value: { res: 'raw', points: [{ t: 1, v: 2 }, { t: 2, v: null }] } })
     expect(code(await call(layer, 'sources.history', 'fleet'))).toBe('failed')
     expect(await call(layer, 'sources.refresh', 'fleet')).toMatchObject({ ok: true, value: { queued: true, nextAt: 1_760_423_521 } })
@@ -825,14 +825,14 @@ describe('Garden v3: sources.* verbs', () => {
   })
 
   it('sources.subscribe pushes the view, counts toward 16, and an async refusal ends it', async () => {
-    const { h, f, errors } = sourcesHarness(['fleet', 'money::akzm.k2.dev'])
-    f.servers.get('akzm.k2.dev').error = { code: 'cap_not_granted', role: 'admin' }
+    const { h, f, errors } = sourcesHarness(['fleet', 'money::akri.k2.dev'])
+    f.servers.get('akri.k2.dev').error = { code: 'cap_not_granted', role: 'admin' }
     const layer = createZenCustomLayer(h.deps)
     expect(await layer.handle({ sub: 1, verb: 'sources.subscribe', args: ['fleet'] })).toBeNull()
-    expect(await layer.handle({ sub: 2, verb: 'sources.subscribe', args: ['money::akzm.k2.dev'] })).toBeNull()
+    expect(await layer.handle({ sub: 2, verb: 'sources.subscribe', args: ['money::akri.k2.dev'] })).toBeNull()
     await settle()
     expect(h.pushes.find((p) => p.sub === 1)?.value).toMatchObject({ address: 'fleet', reach: 'ok' })
-    expect(errors).toEqual([{ sub: 2, error: expect.objectContaining({ code: 'cap_not_granted', room: 'money::akzm.k2.dev' }) }])
+    expect(errors).toEqual([{ sub: 2, error: expect.objectContaining({ code: 'cap_not_granted', room: 'money::akri.k2.dev' }) }])
     expect(layer.subscriptions).toBe(1)
     const nb = await layer.handle({ sub: 3, verb: 'sources.subscribe', args: ['deploys'] })
     expect(nb).toMatchObject({ sub: 3, error: { code: 'not_bound' } })
@@ -874,7 +874,7 @@ describe('Garden v3: sources.* verbs', () => {
     it('is held (no answer), then starts under its own id when the placement binds the address', async () => {
       const t = timed(['fleet'])
       t.h.widget.current = payload({ caps: ['sources:read'] as never, requested: ['sources:read'] as never, sourceAddresses: ['fleet'] })
-      expect(await t.layer.handle({ sub: 7, verb: 'sources.subscribe', args: ['deploys::akzm.k2.dev'] })).toBeNull()
+      expect(await t.layer.handle({ sub: 7, verb: 'sources.subscribe', args: ['deploys::akri.k2.dev'] })).toBeNull()
       expect(t.layer.held).toBe(1)
       expect(t.layer.subscriptions).toBe(1)
       expect(t.timers.size).toBe(1)
@@ -882,12 +882,12 @@ describe('Garden v3: sources.* verbs', () => {
       t.layer.boundChanged()
       expect(t.layer.held).toBe(1)
       // The approval lands: the placement now binds it.
-      t.bound.push('deploys::akzm.k2.dev')
+      t.bound.push('deploys::akri.k2.dev')
       t.layer.boundChanged()
       expect(t.layer.held).toBe(0)
       expect(t.timers.size).toBe(0)
       await settle()
-      expect(t.h.pushes.find((p) => p.sub === 7)?.value).toMatchObject({ address: 'deploys::akzm.k2.dev', reach: 'ok' })
+      expect(t.h.pushes.find((p) => p.sub === 7)?.value).toMatchObject({ address: 'deploys::akri.k2.dev', reach: 'ok' })
       expect(t.errors).toEqual([])
     })
 
@@ -923,7 +923,7 @@ describe('Garden v3: sources.* verbs', () => {
   })
 })
 
-// ── 0.46.3 Thread parity (Rosson 2026-10-20): the Garden bridge gets what
+// ── 0.46.3 Thread parity: the Garden bridge gets what
 // the desktop Thread has: attachments, thumbs, links, the picker, read
 // state and delta reads. Nothing a widget gets carries a host path.
 describe('Thread parity (catalog v16): the new verbs through the layer', () => {

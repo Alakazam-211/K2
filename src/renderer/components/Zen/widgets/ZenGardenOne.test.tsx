@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Garden 1 from K2 Companion (0.45.6, Rosson 2026-10-15), through the real
+// Garden 1 from K2 Companion (0.45.6), through the real
 // Agents and Conversation widgets with a fake bridge:
 //   - `pins`: pinned agents in a three-across grid at the top, every pin
 //     drawn (no paging), each agent once; off, the list is unchanged;
@@ -403,7 +403,7 @@ function liveTurn(): ThreadTurn {
 
 function threadView(over: Partial<ZenThreadView> = {}): ZenThreadView {
   return {
-    address: 'cortana::local',
+    address: 'corvina::local',
     phase: 'ready',
     note: null,
     items: [],
@@ -420,7 +420,7 @@ function threadView(over: Partial<ZenThreadView> = {}): ZenThreadView {
 describe('the activity drawer (`activity-drawer`)', () => {
   it('on: the live turn shows above the box instead of the dots; a click expands it', () => {
     const fb = fakeBridge([])
-    const r = row('cortana', { activity: 'working', working: true, selected: true })
+    const r = row('corvina', { activity: 'working', working: true, selected: true })
     render(<ZenConversation bridge={fb.bridge} row={r} options={{ compose: true, attachments: true, loadOlder: true, activityDrawer: true }} />)
     fb.pushThread(threadView())
     const drawer = el('[data-zen-compose] [data-zen-drawer]')
@@ -434,7 +434,7 @@ describe('the activity drawer (`activity-drawer`)', () => {
     ])
     expect(el('[data-zen-drawer-clock]').textContent).toBe('0:08')
     // Running subagents spin the app's narrow 2×3 cell grid in the working
-    // colour (plan-agent-status-unify-v1; Rosson: narrow spots get 2×3),
+    // colour (plan-agent-status-unify-v1; narrow spots get 2×3),
     // not the braille.
     const spinner = el('[data-zen-drawer-count="subagents"] [data-zen-drawer-spinner]')
     expect(spinner.style.color).toBe('var(--zen-working)')
@@ -472,11 +472,11 @@ describe('the activity drawer (`activity-drawer`)', () => {
     expect(localStorage.getItem('k2.zen.activityDrawerExpanded')).toBe('1')
   })
 
-  // 0.46.5 (Rosson 2026-10-27): "the stuck typing bubble shouldn't be a
+  // 0.46.5: "the stuck typing bubble shouldn't be a
   // bubble, it should show what's actually going on".
   it('off: the drawer still replaces the typing dots (0.46.5)', () => {
     const fb = fakeBridge([])
-    const r = row('cortana', { activity: 'working', working: true, selected: true })
+    const r = row('corvina', { activity: 'working', working: true, selected: true })
     render(<ZenConversation bridge={fb.bridge} row={r} options={{ compose: true, attachments: true, loadOlder: true }} />)
     fb.pushThread(threadView())
     expect(el('[data-zen-compose] [data-zen-drawer]').getAttribute('data-tone')).toBe('working')
@@ -485,7 +485,7 @@ describe('the activity drawer (`activity-drawer`)', () => {
 
   it('no message box: the drawer is a tile under the last message, with the subagent by name', () => {
     const fb = fakeBridge([])
-    const r = row('cortana', { activity: 'working', working: true, selected: true })
+    const r = row('corvina', { activity: 'working', working: true, selected: true })
     render(<ZenConversation bridge={fb.bridge} row={r} options={{ compose: false, attachments: false, loadOlder: true }} />)
     const now = Date.now()
     fb.pushThread(
@@ -510,7 +510,7 @@ describe('the activity drawer (`activity-drawer`)', () => {
 
   it('a send from the Garden’s box records the agent for Recent agents first', async () => {
     const fb = fakeBridge([])
-    const r = row('cortana', { selected: true })
+    const r = row('corvina', { selected: true })
     render(<ZenConversation bridge={fb.bridge} row={r} options={{ compose: true, attachments: true, loadOlder: true, activityDrawer: true }} />)
     fb.pushThread(threadView({ turn: null, liveTurn: null }))
     expect(useZenRecentFirstStore.getState().stored).toBeNull()
@@ -518,11 +518,11 @@ describe('the activity drawer (`activity-drawer`)', () => {
     act(() => void fireEvent.change(input, { target: { value: 'hello' } }))
     await act(async () => void fireEvent.keyDown(input, { key: 'Enter' }))
     expect(fb.posts).toEqual(['hello'])
-    expect(Object.keys(useZenRecentFirstStore.getState().sent)).toEqual(['cortana::local'])
+    expect(Object.keys(useZenRecentFirstStore.getState().sent)).toEqual(['corvina::local'])
   })
 })
 
-// 0.46.0 (Rosson 2026-10-16): the Garden's box stacks like the desktop
+// 0.46.0: the Garden's box stacks like the desktop
 // Thread's past 3 lines (the shared rule in ThreadZenKit), back at 2.
 describe('the stacked message box', () => {
   // 20px lines, 12px of padding: N lines = 12 + 20N. 300px wide.
@@ -537,7 +537,7 @@ describe('the stacked message box', () => {
     vi.spyOn(proto, 'scrollHeight', 'get').mockImplementation(() => height)
     vi.spyOn(proto, 'clientWidth', 'get').mockImplementation(() => 300)
     const fb = fakeBridge([])
-    render(<ZenCompose bridge={fb.bridge} address="cortana::local" label="cortana" disabled={false} {...opts} />)
+    render(<ZenCompose bridge={fb.bridge} address="corvina::local" label="corvina" disabled={false} {...opts} />)
     return { ta: el('[data-zen-compose-input]') as HTMLTextAreaElement, box: el('[data-zen-compose-box]') }
   }
   const type = (ta: HTMLTextAreaElement, lines: number, text: string): void => {

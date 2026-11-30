@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.46.0 experiment (Rosson 2026-10-16): the server switcher's trigger is one
+// 0.46.0 experiment: the server switcher's trigger is one
 // fixed width whatever the server is called. A long name truncates with an
 // ellipsis inside that width (full name in the tooltip) instead of growing
 // the control. The dropdown still opens below it at its own width.
@@ -80,7 +80,7 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
   })
 
   it('the trigger is a chip: theme wash, 1px border all round, field radius, same 24px height', () => {
-    const t = renderOn(host('rosson', 'rosson.k2.dev'))
+    const t = renderOn(host('rosita', 'rosita.k2.dev'))
     const cls = t.className.split(/\s+/)
     for (const c of [
       'border',
@@ -107,7 +107,7 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
   })
 
   it('open lifts the chip a step (stronger fill + border) and drops the rest wash', () => {
-    const t = renderOn(host('rosson', 'rosson.k2.dev'))
+    const t = renderOn(host('rosita', 'rosita.k2.dev'))
     fireEvent.click(t)
     const cls = screen.getByTestId('server-switcher-trigger').className.split(/\s+/)
     expect(cls).toContain('bg-[var(--color-bg-elevated)]')
@@ -127,7 +127,7 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
   })
 
   it('a short and a long name get the same fixed-width trigger', () => {
-    const short = renderOn(host('rosson', 'rosson.k2.dev'))
+    const short = renderOn(host('rosita', 'rosita.k2.dev'))
     const shortClass = short.className
     cleanup()
     const long = renderOn(host('long', LONG))
@@ -163,7 +163,7 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
   })
 
   it('the server icon sits at the left, before the name, at 16px (A3 server shape)', () => {
-    const t = renderOn(host('rosson', 'rosson.k2.dev'))
+    const t = renderOn(host('rosita', 'rosita.k2.dev'))
     const first = t.firstElementChild
     expect(first?.getAttribute('data-testid')).toBe('server-status-icon')
     expect(first?.getAttribute('data-k2-icon')).toBe('server')
@@ -203,25 +203,25 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
     ]
     for (const c of cases) {
       act(() => useConnectHostStore.setState({ connectionStatus: c.status, recovery: c.recovery }))
-      const t = renderOn(host('rosson', 'rosson.k2.dev'))
+      const t = renderOn(host('rosita', 'rosita.k2.dev'))
       const icon = screen.getByTestId('server-status-icon')
       expect(icon.getAttribute('data-led-color')).toBe(c.color)
       const leds = Array.from(icon.querySelectorAll('[data-led]'))
       expect(leds).toHaveLength(2)
-      // Bars 2x the old 3.5 square's width (Rosson 2026-10-16).
+      // Bars 2x the old 3.5 square's width.
       expect(leds.map((l) => [l.getAttribute('width'), l.getAttribute('height')])).toEqual([
         ['7', '3.5'],
         ['7', '3.5'],
       ])
       expect(leds.map((l) => l.getAttribute('fill'))).toEqual([c.color, c.color])
-      expect(t.getAttribute('aria-label')).toBe(`rosson.k2.dev — ${c.words}`)
-      expect(t.getAttribute('title')).toBe(`rosson.k2.dev — ${c.words} (⌘L)`)
+      expect(t.getAttribute('aria-label')).toBe(`rosita.k2.dev — ${c.words}`)
+      expect(t.getAttribute('title')).toBe(`rosita.k2.dev — ${c.words} (⌘L)`)
       cleanup()
     }
   })
 
   it('no separate status dot: the icon is the only status mark in the trigger', () => {
-    const t = renderOn(host('rosson', 'rosson.k2.dev'))
+    const t = renderOn(host('rosita', 'rosita.k2.dev'))
     const spans = Array.from(t.querySelectorAll('span'))
     expect(spans.map((s) => s.getAttribute('data-testid'))).toEqual(['server-switcher-label'])
     expect(t.querySelectorAll('[style*="background"]')).toHaveLength(0)
@@ -270,7 +270,7 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
   })
 
   it('other pages: the trigger is in the flow and never carries the Home reveal', () => {
-    const t = renderOn(host('rosson', 'rosson.k2.dev'))
+    const t = renderOn(host('rosita', 'rosita.k2.dev'))
     fireEvent.click(t)
     const shown = screen.getByTestId('server-switcher-trigger')
     expect(shown.hasAttribute('data-home-reveal')).toBe(false)

@@ -35,7 +35,7 @@ export function gardenSourceAddresses(page: unknown): string[] {
   return out
 }
 
-/** `fleet` → this computer; `fleet::akzm.k2.dev` → that server. */
+/** `fleet` → this computer; `fleet::akri.k2.dev` → that server. */
 export function splitAddress(address: string): { name: string; host: string } {
   const at = address.indexOf('::')
   return at < 0 ? { name: address, host: 'local' } : { name: address.slice(0, at), host: address.slice(at + 2) }

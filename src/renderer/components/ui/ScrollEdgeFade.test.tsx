@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Soft scroll edges (Rosson 2026-11-14, the Home nav: "the top and bottom of
-// the scrolling area should fade like the Thread does, not cut off hard";
+// Soft scroll edges (the Home nav: the top and bottom of
+// the scrolling area fade like the Thread does, not cut off hard;
 // only on an edge with more list beyond it).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

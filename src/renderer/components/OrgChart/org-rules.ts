@@ -1,5 +1,5 @@
 // The line rules the canvas checks before it posts (prd-org-chart-v1 §4,
-// Rosson 11-10: "top to bottom, or laterally. (never top to top)", no loops).
+// top to bottom or side to side, never top to top, no loops).
 // The daemon enforces the same rules and is the authority; checking here
 // lets a refused drag snap back with the daemon's sentence and no round trip.
 

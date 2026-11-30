@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Rosson 2026-10-16: people who log in can always message agents. A Member
+// People who log in can always message agents. A Member
 // on a REMOTE server gets the compose bar even with the agent's "Let agents
 // on other servers message this agent" switch off and the app master off —
 // that switch covers federated agents only. Fail loud — no skip.

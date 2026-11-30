@@ -6,7 +6,7 @@
 // daemon), the app socket, Tauri and the opener plugin.
 //
 // Asserted (fail loudly):
-//   - no switch anywhere (Rosson 2026-10-23): a 0.46.3+ daemon answers
+//   - no switch anywhere: a 0.46.3+ daemon answers
 //     gardenAccess:true and the page is the master-detail page; an older
 //     daemon (no key) gets today's page, with no switch row either;
 //   - the sidebar is Styles first, then each Garden (lock glyph, "N
@@ -394,7 +394,7 @@ async function openGarden(id: string): Promise<HTMLElement> {
   return pane
 }
 
-describe('no switch (Rosson 2026-10-23)', () => {
+describe('no switch', () => {
   it('a 0.46.3+ daemon: the master-detail page, no switch row anywhere, nothing posts settings/update', async () => {
     await mountPage()
     expect(document.querySelector('[data-garden-access-switch-row]')).toBeNull()
@@ -466,7 +466,7 @@ describe('the sidebar (G25)', () => {
   })
 })
 
-describe('the sidebar reorders by dragging the row, no handle (Rosson 2026-10-23)', () => {
+describe('the sidebar reorders by dragging the row, no handle', () => {
   const ROW_H = 40
 
   /** jsdom has no layout: give Garden row i the band [i*40, i*40+40). */
@@ -778,7 +778,7 @@ describe('Widget data (G28)', () => {
   })
 })
 
-describe('the nav (Rosson 2026-10-23: Gardens is one page)', () => {
+describe('the nav (Gardens is one page)', () => {
   const top = (zenGardens: boolean): string[] =>
     settingsNav({ zenGardens }).flatMap((b) => (b.kind === 'item' ? [b.id] : []))
   const leaves = (zenGardens: boolean): string[] =>
@@ -896,7 +896,7 @@ function space(widget: string): Record<string, unknown> {
   return { widget, bytes: 900, keys: 2, rev: 1, grants: 0, admins: [], orphanedAt: null, madeBy: { kind: 'owner' } }
 }
 
-describe('a Garden’s Local Data and External Data (Rosson 2026-10-23)', () => {
+describe('a Garden’s Local Data and External Data', () => {
   beforeEach(() => {
     // `board` is placed in both Gardens; `rollouts` only in Fleet Ops;
     // `drafty` nowhere. Source `fleet` is read by both Gardens, `deploys`
@@ -905,7 +905,7 @@ describe('a Garden’s Local Data and External Data (Rosson 2026-10-23)', () => 
       'g-1': [{ widget: 'board', sourceAddresses: ['fleet'] }],
       'g-2': [
         { widget: 'board', sourceAddresses: ['fleet'] },
-        { widget: 'rollouts', sourceAddresses: ['deploys', 'far::akzm.k2.dev'] },
+        { widget: 'rollouts', sourceAddresses: ['deploys', 'far::akri.k2.dev'] },
       ],
     }
     h.widgets = [
@@ -969,23 +969,23 @@ describe('a Garden’s Local Data and External Data (Rosson 2026-10-23)', () => 
   })
 
   it('membership is pure: pages → per-Garden widgets and this server’s source names', () => {
-    expect(gardenPageUses({ page: { widgets: [{ kind: 'custom', widget: 'a', sourceAddresses: ['x', 'y::akzm.k2.dev'] }, { kind: 'clock' }] } })).toEqual({
+    expect(gardenPageUses({ page: { widgets: [{ kind: 'custom', widget: 'a', sourceAddresses: ['x', 'y::akri.k2.dev'] }, { kind: 'clock' }] } })).toEqual({
       widgets: ['a'],
-      sources: ['x', 'y::akzm.k2.dev'],
+      sources: ['x', 'y::akri.k2.dev'],
     })
     expect(gardenPageUses({ widgets: [{ kind: 'custom', widget: 'b' }] })).toEqual({ widgets: ['b'], sources: [] })
     // A phone's config may bind more (rev 2 §A.3): the Garden uses them too.
     expect(gardenPageUses({ widgets: [{ kind: 'custom', widget: 'c', sourceAddresses: ['x'], phoneSourceAddresses: ['y', 'x'] }] })).toEqual({ widgets: ['c'], sources: ['x', 'y'] })
     expect(sourceNameOn('fleet', 'local')).toBe('fleet')
-    expect(sourceNameOn('fleet', 'akzm.k2.dev')).toBeNull()
-    expect(sourceNameOn('fleet::akzm.k2.dev', 'akzm.k2.dev')).toBe('fleet')
-    expect(sourceNameOn('fleet::AKZM.k2.dev:443', 'akzm.k2.dev')).toBe('fleet')
-    expect(sourceNameOn('fleet::other.k2.dev', 'akzm.k2.dev')).toBeNull()
+    expect(sourceNameOn('fleet', 'akri.k2.dev')).toBeNull()
+    expect(sourceNameOn('fleet::akri.k2.dev', 'akri.k2.dev')).toBe('fleet')
+    expect(sourceNameOn('fleet::AKRI.k2.dev:443', 'akri.k2.dev')).toBe('fleet')
+    expect(sourceNameOn('fleet::other.k2.dev', 'akri.k2.dev')).toBeNull()
     expect(sourceNameOn('fleet::not a host', 'local')).toBeNull()
     const m = buildGardenMembership(
       new Map([
         ['g-1', { widgets: ['board'], sources: ['fleet'] }],
-        ['g-2', { widgets: ['board', 'rollouts'], sources: ['fleet', 'far::akzm.k2.dev'] }],
+        ['g-2', { widgets: ['board', 'rollouts'], sources: ['fleet', 'far::akri.k2.dev'] }],
       ]),
       'local',
     )

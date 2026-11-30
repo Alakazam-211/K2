@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Drawer tab reorder (0.46.13, Rosson): drag a side drawer's tab to move it
+// Drawer tab reorder (0.46.13): drag a side drawer's tab to move it
 // within the drawer, or Alt+Left / Alt+Right on the focused tab. A plain
 // click still selects; Esc cancels a drag. The order is this client's view
 // state (`lib/drawer-tab-order`), kept in the panels store + localStorage.

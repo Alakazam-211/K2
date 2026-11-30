@@ -77,7 +77,7 @@ export const ZEN_TOKENS_IN_SETTINGS = {
 } as React.CSSProperties
 
 /**
- * Settings' New Garden: the same modal as Zen's (Rosson 2026-10-08): a
+ * Settings' New Garden: the same modal as Zen's: a
  * name and the catalog's cards, the Diary first. Creates through the local
  * daemon; there is nothing to allow.
  */

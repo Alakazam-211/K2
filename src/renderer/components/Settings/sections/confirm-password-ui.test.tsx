@@ -28,17 +28,17 @@ describe('the password confirm names the server and the login', () => {
   it('ConfirmStep: "Your sign-in password for <server> (login <name>)" and a username field for autofill', async () => {
     const onToken = vi.fn()
     h.post.mockImplementation(async (route: string) => {
-      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60, server: 'rosson.k2.dev', login: 'rosson' }
+      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60, server: 'rosita.k2.dev', login: 'rosita' }
       if (route === 'vault/confirm/finish') return { token: 'k2vc_ok', expiresIn: 60 }
       return {}
     })
     render(<ConfirmStep scope={PRIMARY} action="app-approve" secretId="w_1" label="App Approvals" onToken={onToken} onCancel={() => {}} />)
     const pw = (await screen.findByTestId('sources-confirm-password')) as HTMLInputElement
-    expect(screen.getByText('Your sign-in password for rosson.k2.dev (login rosson)')).toBeTruthy()
+    expect(screen.getByText('Your sign-in password for rosita.k2.dev (login rosita)')).toBeTruthy()
     expect(screen.queryByText(/K2 Connect password/)).toBeNull()
     expect(pw.getAttribute('autocomplete')).toBe('current-password')
     const user = screen.getByTestId('sources-confirm-username') as HTMLInputElement
-    expect([user.value, user.getAttribute('autocomplete'), user.type, user.hidden, user.form]).toEqual(['rosson', 'username', 'text', true, pw.form])
+    expect([user.value, user.getAttribute('autocomplete'), user.type, user.hidden, user.form]).toEqual(['rosita', 'username', 'text', true, pw.form])
     fireEvent.change(pw, { target: { value: 'right one' } })
     fireEvent.submit(pw.closest('form') as HTMLFormElement)
     await waitFor(() => expect(onToken).toHaveBeenCalledWith('k2vc_ok'))

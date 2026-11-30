@@ -1,5 +1,5 @@
-// Settings → Language Models → Subs / Tokens (was LLMs → Tokens; 0.45.7, Rosson: "Group the LLM details under
-// one section as well: LLMs · Tokens · Token Usage"). The page around
+// Settings → Language Models → Subs / Tokens (was LLMs → Tokens; 0.45.7: the LLM details in
+// one section, LLMs · Tokens · Token Usage). The page around
 // `AgentAccountsColumn`: this server's subscriptions and API tokens, the
 // server default per tool, switching, Use next token, Sign in again, each
 // token's usage and when it refreshes. Before 0.45.7 the same column was

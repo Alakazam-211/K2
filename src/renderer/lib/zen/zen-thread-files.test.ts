@@ -1,4 +1,4 @@
-// 0.46.3 Thread parity in Gardens (Rosson 2026-10-20): K2's own impls of
+// 0.46.3 Thread parity in Gardens: K2's own impls of
 // the catalog v16 widget Thread rows, against a faked daemon. Fixtures are
 // made up (example.test, /w/ada).
 import { beforeEach, describe, expect, it, vi } from 'vitest'

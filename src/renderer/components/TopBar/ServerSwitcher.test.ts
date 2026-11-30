@@ -18,8 +18,8 @@ const box = (id: string, label: string): ConnectHost =>
 describe('hostDisplayAddress', () => {
   it('omits :443 on https', () => {
     expect(
-      hostDisplayAddress({ hostname: 'rosson.k2.dev', port: 443, secure: true }),
-    ).toBe('rosson.k2.dev')
+      hostDisplayAddress({ hostname: 'rosita.k2.dev', port: 443, secure: true }),
+    ).toBe('rosita.k2.dev')
   })
 
   it('keeps a non-443 https port', () => {

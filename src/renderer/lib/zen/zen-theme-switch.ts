@@ -1,4 +1,4 @@
-// Omarchy additions 2 and 4 (prd-zen-mode-v1, Rosson 2026-10-04) — cycling
+// Omarchy additions 2 and 4 (prd-zen-mode-v1) — cycling
 // Zen themes and the Zen shortcut cheat sheet.
 //
 // The daemon owns the active theme (`k2 zen theme next|prev|set|list`); the

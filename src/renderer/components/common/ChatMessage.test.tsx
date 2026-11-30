@@ -116,7 +116,7 @@ describe('ChatMessageBody tables', () => {
   })
 })
 
-// 0.46.1 RC (Rosson 2026-10-18): a message ending in a file path or a code
+// 0.46.1 RC: a message ending in a file path or a code
 // block scrolled a few px up and down inside its bubble, on every chat
 // surface that draws message markdown (the Thread, ticket and project chat,
 // the Garden Thread widget): `.chat-markdown { overflow-x: hidden }` made

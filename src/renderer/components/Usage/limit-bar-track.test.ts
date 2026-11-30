@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Usage limit bars (Rosson 2026-10-16: "exceptionally thin"): 6px tall on
+// Usage limit bars ("exceptionally thin"): 6px tall on
 // the palette's control track; the track's ends are chamfered in K2's square
 // Style only (rounded Styles round by --radius-selector), and Zen's menu
 // keeps its own pill track.

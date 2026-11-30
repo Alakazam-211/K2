@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
-  const tunnel = { publicUrl: 'https://rosson.k2.dev' as string | null }
+  const tunnel = { publicUrl: 'https://rosita.k2.dev' as string | null }
   const daemonCliGet = vi.fn(async (_scope: unknown, route: string): Promise<unknown> => {
     if (route === 'terminal/compose-history') return { items: [] }
     if (route === 'tunnel/status') return tunnel.publicUrl ? { public_url: tunnel.publicUrl, running: true } : { running: false }
@@ -51,7 +51,7 @@ beforeEach(async () => {
   await closeStashDbForTests()
   ;(globalThis as { indexedDB: IDBFactory | undefined }).indexedDB = new IDBFactory()
   localStorage.clear()
-  h.tunnel.publicUrl = 'https://rosson.k2.dev'
+  h.tunnel.publicUrl = 'https://rosita.k2.dev'
   h.daemonCliPost.mockClear()
   resetStashServerIdsForTests()
   resetSavedOffersForTests()
@@ -73,8 +73,8 @@ describe('source.server_id is the server\'s host key, the same on every device',
 
   it('this computer: its Connect host, never `local`', async () => {
     const src = await stashSourceFor(primaryScope(), 'sales', 'Sales')
-    expect(src.server_id).toBe('rosson.k2.dev')
-    expect(src.server_label).toBe('rosson.k2.dev')
+    expect(src.server_id).toBe('rosita.k2.dev')
+    expect(src.server_label).toBe('rosita.k2.dev')
   })
 
   it('this computer with no tunnel: null, not `local` and not ""', async () => {
@@ -87,15 +87,15 @@ describe('source.server_id is the server\'s host key, the same on every device',
 
 describe('source.user is the login the server reports', () => {
   it('the owner: the linked username where known, else `owner`; a login: its username', () => {
-    expect(stashUserFor({ principal: 'owner', aliases: ['rosson'] })).toBe('rosson')
+    expect(stashUserFor({ principal: 'owner', aliases: ['rosita'] })).toBe('rosita')
     expect(stashUserFor({ principal: 'owner', aliases: [] })).toBe('owner')
     expect(stashUserFor({ principal: 'ana', aliases: [] })).toBe('ana')
     expect(stashUserFor(null)).toBeNull()
   })
 
   it('reads the viewer of that server', async () => {
-    setThreadViewerForTests(primaryScope(), { principal: 'owner', aliases: ['rosson'] })
-    expect((await stashSourceFor(primaryScope(), 'sales', null)).user).toBe('rosson')
+    setThreadViewerForTests(primaryScope(), { principal: 'owner', aliases: ['rosita'] })
+    expect((await stashSourceFor(primaryScope(), 'sales', null)).user).toBe('rosita')
   })
 })
 

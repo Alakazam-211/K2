@@ -25,7 +25,7 @@ import { DialogCloseButton, useDialogCancel } from '@/components/ui'
 export interface SourcesBatchArgs {
   /** Shown in the title: Review pending for Garden "Fleet". */
   gardenName?: string
-  /** Host key (`local`, `akzm.k2.dev`, …) → source names on that server. */
+  /** Host key (`local`, `akri.k2.dev`, …) → source names on that server. */
   byServer: Record<string, string[]>
 }
 

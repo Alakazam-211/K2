@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// prd-thread-message-menu-v1 (Rosson 2026-10-30): a Thread message's menu.
+// prd-thread-message-menu-v1: a Thread message's menu.
 //
 //   1. The reply format the agent reads: `↩ #N <name>:`, then a whole
 //      message (in full when short, its first 600 characters and "…" when
@@ -21,7 +21,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 const h = vi.hoisted(() => ({
   daemonCliGet: vi.fn(async (_scope: unknown, route: string) => {
     if (route === 'terminal/compose-history') return { items: [] }
-    if (route === 'tunnel/status') return { public_url: 'https://rosson.k2.dev' }
+    if (route === 'tunnel/status') return { public_url: 'https://rosita.k2.dev' }
     return []
   }),
   daemonCliPost: vi.fn(),

@@ -193,7 +193,7 @@ describe('macOS: Zen holds the native chrome, the Style comes back on leave', ()
   })
 
   it('Terminal at 125% + Zen round: one shape per state through fullscreen, zoom and resize; leaving restores Square exactly', async () => {
-    // Rosson 2026-10-04: square lights showed under Zen's round ones. The
+    // Square lights showed under Zen's round ones. The
     // renderer must never send both: while Zen holds the window every apply
     // is round (Rust then drops the square bitmap, traffic_lights.rs
     // `clear_square_bitmap`), and leaving sends Terminal's exact command.

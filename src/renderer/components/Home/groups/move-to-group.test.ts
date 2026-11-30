@@ -12,7 +12,7 @@ import { diffLocal, emptySyncState, type SyncState, type WireRow } from '@/lib/h
 import type { ContextMenuItemDef } from '@/stores/context-menu'
 import { MOVE_TO_GROUP_NEW_ID, moveToGroupItem, moveToGroupTargetId, runMoveToGroup } from './move-to-group'
 
-const agent: HomeRow = { address: 'cortana::local', workspaceId: 'pl', label: 'Cortana' }
+const agent: HomeRow = { address: 'corvina::local', workspaceId: 'pl', label: 'Corvina' }
 const person: HomeRow = { kind: 'person', address: 'k2:connect:a::local', workspaceId: null, label: 'Alex' }
 
 function group(id: string, name: string, rows: HomeRow[] = [], extra: Record<string, unknown> = {}): Home {
@@ -81,27 +81,27 @@ describe('Moving a row', () => {
     unsub()
     expect(commits).toBe(1)
     expect(home('g1').rows).toEqual([])
-    expect(home('g2').rows.map((r) => r.address)).toEqual(['cortana::local'])
+    expect(home('g2').rows.map((r) => r.address)).toEqual(['corvina::local'])
     // The window stays on the group it was on.
     expect(useHomesStore.getState().selectedId).toBe('g1')
 
     const { changes } = diffLocal(useHomesStore.getState().homes, before, { ...ctx, now: 2000 })
     const rows = changes.filter((c): c is WireRow => c.kind !== 'home')
-    expect(rows.find((r) => r.homeId === 'g1')).toMatchObject({ address: 'cortana::local', deleted: true })
-    expect(rows.find((r) => r.homeId === 'g2')).toMatchObject({ address: 'cortana::local' })
+    expect(rows.find((r) => r.homeId === 'g1')).toMatchObject({ address: 'corvina::local', deleted: true })
+    expect(rows.find((r) => r.homeId === 'g2')).toMatchObject({ address: 'corvina::local' })
     expect(rows.find((r) => r.homeId === 'g2')?.deleted).toBeUndefined()
   })
 
   it('keeps its last send but not its pin (pins belong to a group)', () => {
     seed([group('g1', 'Group 1', [{ ...agent, pinOrder: 'a0', lastMessagedAt: 55 }]), group('g2', 'Work')])
     expect(runMoveToGroup(moveToGroupTargetId('g2'), home('g1'), home('g1').rows[0])).toBe(true)
-    expect(home('g2').rows[0]).toEqual({ address: 'cortana::local', workspaceId: 'pl', label: 'Cortana', lastMessagedAt: 55 })
+    expect(home('g2').rows[0]).toEqual({ address: 'corvina::local', workspaceId: 'pl', label: 'Corvina', lastMessagedAt: 55 })
   })
 
   it('never moves into a group that already has it', () => {
-    expect(useHomesStore.getState().moveRowToHome('g1', 'g3', 'cortana::local')).toBe(false)
-    expect(home('g1').rows.map((r) => r.address)).toEqual(['cortana::local'])
-    expect(home('g3').rows.map((r) => r.address)).toEqual(['cortana::local'])
+    expect(useHomesStore.getState().moveRowToHome('g1', 'g3', 'corvina::local')).toBe(false)
+    expect(home('g1').rows.map((r) => r.address)).toEqual(['corvina::local'])
+    expect(home('g3').rows.map((r) => r.address)).toEqual(['corvina::local'])
   })
 
   it('a built-in People group is a target like any other', () => {
@@ -120,13 +120,13 @@ describe('Moving a row', () => {
     const homes = useHomesStore.getState().homes
     const made = homes[homes.length - 1]
     expect(made.name).toBe('Group 2')
-    expect(made.rows.map((r) => r.address)).toEqual(['cortana::local'])
+    expect(made.rows.map((r) => r.address)).toEqual(['corvina::local'])
     expect(home('g1').rows).toEqual([])
   })
 
   it('any other pick does nothing', () => {
     expect(runMoveToGroup(null, home('g1'), agent)).toBe(false)
     expect(runMoveToGroup('home-pin', home('g1'), agent)).toBe(false)
-    expect(home('g1').rows.map((r) => r.address)).toEqual(['cortana::local'])
+    expect(home('g1').rows.map((r) => r.address)).toEqual(['corvina::local'])
   })
 })

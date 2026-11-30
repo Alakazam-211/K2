@@ -3380,15 +3380,18 @@ exit: 0
     },
     {
       "name": "approve",
-      "usage": "k2 approve request --payload <file> [--to <login>] [--wait] [--out <file>] [--json] | k2 approve status [<id>] [--out <file>] [--json] | k2 approve cancel <id>",
-      "description": "Signed approvals: ask a person to approve the exact bytes a relying party wrote (K2-SIGNED-APPROVAL-1, a zero byte, strict JSON, at most 16 KB). They read it and approve on their own phone (Face ID or passcode); the phone signs the bytes and you get an approval record for the relying party, which checks the signature with keys it trusts. K2 only carries the bytes; you can never answer. Needs the approve.request permission (an Owner or Admin: k2 approve agents <workspace> on). Without --to you ask the person you work for; anyone else must allow you first. At most 3 waiting, 20 asks an hour; answer_by at most 60 minutes away. Exit 0 asked/approved, 1 declined/expired/cancelled, 2 bad request, 3 refused. POST /cli/approve/request.",
+      "usage": "k2 approve request --payload <file> [--to <login>] [--wait] [--out <file>] [--json] | k2 approve status [<id>] [--out <file>] [--json] | k2 approve cancel <id> | k2 approve keys enrol --login <you> [--device <id>] [--bundle <file>] [--json] | k2 approve keys list [--json] | k2 approve keys remove <key-id>",
+      "description": "Signed approvals: ask a person to approve the exact bytes a relying party wrote (K2-SIGNED-APPROVAL-1, a zero byte, strict JSON, at most 16 KB). They read it and approve on their own phone (Face ID or passcode); the phone signs the bytes and you get an approval record for the relying party, which checks the signature with keys it trusts. K2 only carries the bytes; you can never answer. Needs the approve.request permission (an Owner or Admin: k2 approve agents <workspace> on). Without --to you ask the person you work for; anyone else must allow you first. At most 3 waiting, 20 asks an hour; answer_by at most 60 minutes away. Exit 0 asked/approved, 1 declined/expired/cancelled, 2 bad request, 3 refused. POST /cli/approve/request. People: keys enrol imports your paired phone's approver keys at your own computer sign-in (Owner or Admin; never a phone, the owner token or an agent), so that phone can ask to turn an agent's permissions ON, approved with Face ID; keys list / remove your keys. POST /cli/approve/keys/challenge, /cli/approve/keys/add.",
       "args": [],
       "flags": [
         {"name": "--payload", "arg": "file", "description": "request: the payload file, sent byte for byte."},
         {"name": "--to", "arg": "login", "description": "request: the person to ask (default: the person you work for)."},
         {"name": "--wait", "arg": null, "description": "request: wait until approved, declined or expired."},
         {"name": "--out", "arg": "file", "description": "request --wait / status <id>: write the approval record there once approved."},
-        {"name": "--json", "arg": null, "description": "The request as JSON: {id, state, person, kind, rp, nonce, answerBy, device, record, card}."}
+        {"name": "--json", "arg": null, "description": "The request as JSON: {id, state, person, kind, rp, nonce, answerBy, device, record, card}."},
+        {"name": "--login", "arg": "login", "description": "keys enrol: your own sign-in (the password is asked, hidden)."},
+        {"name": "--device", "arg": "id", "description": "keys enrol: which paired phone (needed when you have more than one)."},
+        {"name": "--bundle", "arg": "file", "description": "keys enrol: the enrolment file the phone made (else asked)."}
       ]
     },
     {

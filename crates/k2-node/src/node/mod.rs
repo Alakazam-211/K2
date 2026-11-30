@@ -65,6 +65,7 @@ mod run;
 mod sim_glue;
 mod sync_src;
 pub mod tenant;
+pub mod warm;
 
 pub use run::mem_cap_detail;
 pub use run::disk_usage;
@@ -1511,6 +1512,8 @@ impl Node {
         let now = self.now();
         let git = Git::find(&self.layout().git_home(), &crate::util::base_path(&self.layout().home));
         for t in self.tenants() {
+            // 0.46.20: the folders named by a raw project key go once (`warm`).
+            self.drop_raw_key_folders(&t).await;
             let rows = t.ledger.lock().unwrap().all().unwrap_or_default();
             for r in rows {
                 let ended = match r.ended_at {
@@ -1530,7 +1533,7 @@ impl Node {
                     let _ = self.job_op(crate::admin::jobs::JobOp::Reclaim { path: dir.clone(), slot: t.slot }, vec![], Duration::from_secs(600)).await;
                 }
                 if let (Some(g), Some(src)) = (&git, r.plan.src.as_ref().filter(|s| k2_node_proto::frames::valid_project_key(&s.project_key))) {
-                    g.worktree_remove(&t.paths.mirror(&src.project_key), &dir.join("src")).await;
+                    g.worktree_remove(&t.paths.mirror(&t.folder_key(&r.plan.workspace_id, &src.project_key)), &dir.join("src")).await;
                 }
                 let _ = std::fs::remove_dir_all(&dir);
                 let _ = t.ledger.lock().unwrap().mark_cleaned(&r.job_id, r.generation);
@@ -1550,6 +1553,10 @@ impl Node {
         self.spawn_tenant_wall_watch(Duration::from_secs(60));
         let node = self.clone();
         tokio::spawn(async move {
+            // 0.46.20: right after start, not only at the first janitor pass.
+            for t in node.tenants() {
+                node.drop_raw_key_folders(&t).await;
+            }
             let mut n = 0u64;
             loop {
                 tokio::time::sleep(node.opts.config_poll).await;

@@ -469,22 +469,42 @@ pub fn forks_root(root: &Path) -> PathBuf {
 pub struct SetId {
     /// The server's job-facing root.
     pub root: PathBuf,
-    /// The project key (16 hex).
+    /// The project key (16 hex): what the lineage status reports.
     pub key: String,
+    /// The set's folder under `gens/`: the job's warm folder key
+    /// (`node::warm::folder_key`, 0.46.20), never the raw project key.
+    /// Empty in a fork record from before 0.46.20: the key is the folder.
+    #[serde(default)]
+    pub folder: String,
     /// `target`.
     pub name: String,
 }
 
+/// `gens/<folder>/.key`: the project key a folder-keyed set reports.
+pub const SET_KEY_FILE: &str = ".key";
+
 impl SetId {
-    pub fn target(root: &Path, project_key: &str) -> Result<Self, String> {
-        if !k2_node_proto::frames::valid_project_key(project_key) {
-            return Err(format!("{project_key:?} is not a project key"));
+    /// A set named by `folder` (a warm folder key) for `project_key`.
+    pub fn target(root: &Path, folder: &str, project_key: &str) -> Result<Self, String> {
+        for k in [folder, project_key] {
+            if !k2_node_proto::frames::valid_project_key(k) {
+                return Err(format!("{k:?} is not a project key"));
+            }
         }
-        Ok(Self { root: root.to_path_buf(), key: project_key.to_string(), name: TARGET_SET.to_string() })
+        Ok(Self { root: root.to_path_buf(), key: project_key.to_string(), folder: folder.to_string(), name: TARGET_SET.to_string() })
     }
 
     pub fn dir(&self) -> PathBuf {
-        gens_root(&self.root).join(&self.key).join(&self.name)
+        let folder = if self.folder.is_empty() { &self.key } else { &self.folder };
+        gens_root(&self.root).join(folder).join(&self.name)
+    }
+
+    /// Record the project key beside the set (the lineage status reports
+    /// it; the folder name is a hash).
+    pub fn remember_key(&self) -> Result<(), String> {
+        let d = gens_root(&self.root).join(&self.folder);
+        std::fs::create_dir_all(&d).map_err(|e| format!("create {}: {e}", d.display()))?;
+        crate::util::atomic_write(&d.join(SET_KEY_FILE), self.key.as_bytes(), 0o644)
     }
 
     /// A lineage's folder. Never a name the submitter picks: a scratch
@@ -1067,11 +1087,13 @@ pub fn lineages_in(root: &Path) -> Vec<LineageEntry> {
     let g = gens_root(root);
     let Ok(keys) = std::fs::read_dir(&g) else { return out };
     for k in keys.flatten() {
-        let key = k.file_name().to_string_lossy().into_owned();
-        if !k2_node_proto::frames::valid_project_key(&key) {
+        let folder = k.file_name().to_string_lossy().into_owned();
+        if !k2_node_proto::frames::valid_project_key(&folder) {
             continue;
         }
-        let Ok(set) = SetId::target(root, &key) else { continue };
+        // The project key it reports: its `.key`, else the folder's name.
+        let key = crate::util::read_regular_max(&k.path().join(SET_KEY_FILE), 256).ok().map(|s| s.trim().to_string()).unwrap_or_else(|| folder.clone());
+        let Ok(set) = SetId::target(root, &folder, &key) else { continue };
         let Ok(ls) = std::fs::read_dir(set.dir()) else { continue };
         for l in ls.flatten() {
             if l.file_name().to_string_lossy().starts_with('.') {
@@ -1273,7 +1295,7 @@ mod lineage_tests {
         std::fs::create_dir_all(forks_root(&root)).unwrap();
         let fs = probe(&g).unwrap();
         eprintln!("cache_fs here: {fs:?}");
-        let set = SetId::target(&root, "0123456789abcdef").unwrap();
+        let set = SetId::target(&root, "0123456789abcdef0123456789abcdef", "0123456789abcdef").unwrap();
         (root, Gens::new(fs), set)
     }
 

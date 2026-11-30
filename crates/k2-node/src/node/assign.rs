@@ -97,6 +97,15 @@ impl Node {
             t.hub.send(self.state_frame(&job, gen, JobState::Failed, Some("wrong_node"), Some("this plan names another node")));
             return None;
         }
+        // 0.46.20: a project key belongs to one (server, workspace) here;
+        // the server is this session's, never the plan's word (`warm`).
+        if let Some(src) = &a.plan.src {
+            if let Err(e) = self.bind_job_project_key(t, &a.plan.workspace_id, &src.project_key) {
+                crate::nlog!("assign refused: job {job}: {e}");
+                t.hub.send(self.state_frame(&job, gen, JobState::Failed, Some(super::warm::PROJECT_KEY_BOUND), Some(&e)));
+                return None;
+            }
+        }
         // No blind replay: a known fence (or a newer generation) only
         // reports its state.
         let known = {
@@ -426,15 +435,17 @@ impl Node {
         // checked again before it starts (security review C, L2): it ends
         // cancelled instead of reaching folder names.
         let refused = if !a.job_id_ok() {
-            Some(("bad_job_id", "a job id is 1-64 of A-Z a-z 0-9 _ -"))
+            Some(("bad_job_id", "a job id is 1-64 of A-Z a-z 0-9 _ -".to_string()))
         } else if !a.project_key_ok() {
-            Some(("bad_project_key", "a project key is 1-128 of A-Z a-z 0-9 _ -"))
+            Some(("bad_project_key", "a project key is 1-128 of A-Z a-z 0-9 _ -".to_string()))
+        } else if let Some(Err(e)) = a.plan.src.as_ref().map(|s| self.bind_job_project_key(t, &a.plan.workspace_id, &s.project_key)) {
+            Some((super::warm::PROJECT_KEY_BOUND, e))
         } else {
             None
         };
         if let Some((code, detail)) = refused {
             crate::nlog!("queued job refused at start: {code}");
-            self.cancel_queued_row(t, &r.job_id, r.generation, code, Some(detail));
+            self.cancel_queued_row(t, &r.job_id, r.generation, code, Some(&detail));
             return false;
         }
         match t.ledger.lock().unwrap().dequeue(&r.job_id, r.generation, self.opts.clock.as_ref()) {

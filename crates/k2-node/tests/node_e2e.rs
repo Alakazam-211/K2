@@ -19,6 +19,13 @@ use k2_node_proto::frames::{
 };
 use k2_node_proto::pairing::{self, EnrollString};
 
+/// The warm folder name of the test plan's workspace (`ws-1`) on this
+/// node's server for `pk` (0.46.20, `k2_node::node::warm::folder_key`).
+fn fk(n: &TestNode, pk: &str) -> String {
+    let fp = k2_node::identity::read_pin(&n.layout.pin()).unwrap().expect("the test node's pin").controller_fp;
+    k2_node::node::warm::folder_key(&fp, "ws-1", pk)
+}
+
 fn job_done_exit(frames: &[Frame], job: &str) -> (JobState, Option<i32>, Option<String>) {
     let s = states_of(frames, job).into_iter().last().expect("a state for the job");
     (s.state, s.exit.and_then(|e| e.code), s.reason)
@@ -629,7 +636,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], "two");
     assert_eq!(lines[1], n.layout.job_dir("s1", 1).join("src").display().to_string());
-    assert_eq!(lines[2], n.layout.project_cache("pk1").join("target-1").display().to_string());
+    assert_eq!(lines[2], n.layout.project_cache(&fk(&n, "pk1")).join("target-1").display().to_string());
     let running = states_of(&fr, "s1").into_iter().find(|s| s.src.is_some()).expect("a state with src");
     let src = running.src.unwrap();
     assert_eq!(src.commit, second);
@@ -653,7 +660,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     let fr = run_to_receipt(&mut c, "s3").await;
     let out = text(&logs_of(&fr, "s3"), LogStream::Out);
     let lines: Vec<&str> = out.lines().collect();
-    assert!(!lines[0].starts_with(&n.layout.project_cache("pk1").display().to_string()), "not the warm slot: {out}");
+    assert!(!lines[0].starts_with(&n.layout.project_cache(&fk(&n, "pk1")).display().to_string()), "not the warm slot: {out}");
     assert!(lines[0].starts_with(&n.layout.job_dir("s3", 1).display().to_string()) && lines[1].starts_with(&n.layout.job_dir("s3", 1).display().to_string()), "job-private: {out}");
     let src = states_of(&fr, "s3").into_iter().rev().find_map(|s| s.src).unwrap();
     assert_eq!((src.slot, src.warmth.as_deref()), (None, Some("private")));
@@ -789,7 +796,7 @@ async fn with_repos_are_laid_out_beside_the_main_one() {
     assert_eq!(lines[2], n.layout.job_dir("w1", 1).join("src/k2-multiplayer-markdown").display().to_string());
     assert_eq!(lines[3], base_head);
     assert_eq!(lines[4], "two", "and the main checkout, laid out under src/: {out}");
-    assert!(n.layout.mirror("pk-base").exists() && n.layout.mirror("pk-md").exists(), "each repo has its own mirror");
+    assert!(n.layout.mirror(&fk(&n, "pk-base")).exists() && n.layout.mirror(&fk(&n, "pk-md")).exists(), "each repo has its own mirror");
     // Overlapping or escaping layouts fail before anything syncs.
     let mut bad = plan("w2", &["/bin/true"]);
     bad.src = Some(Src { project_key: "pk-md".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1 });

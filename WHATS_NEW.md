@@ -11,6 +11,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - A card answered from a screen that showed an older version of it is refused, so the person sees the card as it is now and answers again.
 - An agent's chat refresh card now refuses a note that looks like it holds a secret (the card couldn't show it), and a sandboxed session can't ask for one.
 
+### Compute
+- Compute nodes keep each workspace's build cache in its own folder, and clear a server's slot when it's released.
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

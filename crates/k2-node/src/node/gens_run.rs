@@ -102,10 +102,15 @@ impl Node {
             return None;
         }
         let key = t.job_key(&a.fence.job_id, a.fence.generation);
-        let set = match crate::gens::SetId::target(&t.paths.root(), &src.project_key) {
+        // 0.46.20: the set's folder is this server's and this workspace's
+        // (`warm`); the project key is kept beside it for the status.
+        let set = match crate::gens::SetId::target(&t.paths.root(), &t.folder_key(&a.plan.workspace_id, &src.project_key), &src.project_key) {
             Ok(s) => s,
             Err(e) => return Some(Err(e)),
         };
+        if let Err(e) = set.remember_key() {
+            return Some(Err(e));
+        }
         let dst = if secret { job_root.join(crate::gens::SECRET_FORK_DIR) } else { crate::gens::forks_root(&t.paths.root()).join(&key) };
         let (cache_ref, now, rec) = (a.plan.cache_ref.clone(), self.now(), Self::fork_record(t, &key));
         let (slot, job, gen) = (t.slot, a.fence.job_id.clone(), a.fence.generation);
@@ -205,7 +210,7 @@ impl Node {
         };
         let receipt_digest = signed.map(|s| format!("sha256:{}", k2_node_proto::crypto::sha256_hex(s.body.as_bytes()))).unwrap_or_default();
         let commit = src.as_ref().map(|s| s.commit.clone()).unwrap_or_default();
-        let mirror = src.as_ref().map(|s| t.paths.mirror(&s.project_key));
+        let mirror = src.as_ref().map(|s| t.paths.mirror(&t.folder_key(&a.plan.workspace_id, &s.project_key)));
         let git = crate::sync::Git::find(&self.layout().git_home(), &crate::util::base_path(&self.layout().home));
         // Rule 5: the node fetched this repo's remote itself (its refs are
         // the remote's, not the controller's): the commit must be on

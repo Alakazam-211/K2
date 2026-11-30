@@ -127,7 +127,8 @@ impl Node {
         if !k2_node_proto::frames::valid_project_key(project_key) {
             return Err(fail("sync_failed", "project key is not a plain name".into()));
         }
-        let mirror = t.paths.mirror(project_key);
+        // 0.46.20: this server's and this workspace's mirror (`warm`).
+        let mirror = t.paths.mirror(&t.folder_key(&a.plan.workspace_id, project_key));
         let mut sys = |msg: String| {
             let _ = journal.append(k2_node_proto::frames::LogStream::Sys, format!("[k2-node] {msg}\n").as_bytes());
             t.ship.notify_one();

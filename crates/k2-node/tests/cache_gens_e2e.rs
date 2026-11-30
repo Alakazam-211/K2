@@ -115,7 +115,9 @@ async fn run(c: &mut Conn, n: &TestNode, repo: &std::path::Path, job: &str, comm
 }
 
 fn head_seq(n: &TestNode, lineage: &str) -> u64 {
-    let set = k2_node::gens::SetId::target(&n.layout.home, PK).unwrap();
+    // 0.46.20: the set's folder is the job's warm folder key (server, workspace, key).
+    let fp = k2_node::identity::read_pin(&n.layout.pin()).unwrap().expect("the test node's pin").controller_fp;
+    let set = k2_node::gens::SetId::target(&n.layout.home, &k2_node::node::warm::folder_key(&fp, "ws-1", PK), PK).unwrap();
     k2_node::gens::read_head(&set.lineage_dir(lineage).unwrap()).unwrap().map(|h| h.seq).unwrap_or(0)
 }
 

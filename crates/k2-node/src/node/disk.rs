@@ -412,7 +412,9 @@ impl Node {
     /// worktree through git). Linux wall: the job's trees come back to
     /// the node first (only real dirs: a link is removed as a link, never
     /// handed to root). Returns the entries removed.
-    pub(crate) async fn strip_job_dir(&self, t: &Tenant, root: &Path, project_key: Option<&str>, keep: &[&str]) -> usize {
+    /// `folder_key`: the job's warm folder name (`warm::folder_key`), whose
+    /// mirror holds its code worktree.
+    pub(crate) async fn strip_job_dir(&self, t: &Tenant, root: &Path, folder_key: Option<&str>, keep: &[&str]) -> usize {
         if !std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir()) {
             return 0;
         }
@@ -433,7 +435,7 @@ impl Node {
         let src = root.join("src");
         // A row's key from before arrival checks may not be a plain name
         // (review B F5): then no git on another folder, only the delete.
-        let project_key = project_key.filter(|k| k2_node_proto::frames::valid_project_key(k));
+        let project_key = folder_key.filter(|k| k2_node_proto::frames::valid_project_key(k));
         if let (Some(pk), true) = (project_key, entries.iter().any(|(p, dir)| *dir && *p == src)) {
             if let Some(g) = Git::find(&self.layout().git_home(), &crate::util::base_path(&self.layout().home)) {
                 g.worktree_remove(&t.paths.mirror(pk), &src).await;
@@ -786,7 +788,7 @@ impl Node {
                 continue;
             }
             let dir = t.paths.job_dir(&r.job_id, r.generation);
-            if self.strip_job_dir(t, &dir, r.plan.src.as_ref().map(|s| s.project_key.as_str()), PRESSURE_KEEP).await > 0 {
+            if self.strip_job_dir(t, &dir, r.plan.src.as_ref().map(|s| t.folder_key(&r.plan.workspace_id, &s.project_key)).as_deref(), PRESSURE_KEEP).await > 0 {
                 n += 1;
             }
         }
@@ -1869,7 +1871,8 @@ mod tests {
             a.fence.plan_digest = a.plan.digest().unwrap();
             assert_eq!(n.on_assign(&n.owner(), a), Some((id.to_string(), 1)));
         };
-        let pc = layout.project_cache("pk1");
+        // 0.46.20: the job's warm folder is named by (server, workspace, key).
+        let pc = layout.project_cache(&crate::node::warm::folder_key(&"c".repeat(64), "w", "pk1"));
         let slot = pc.join("target-1");
         let blob_is = |b: usize| {
             let p = slot.join("blob");

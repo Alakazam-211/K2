@@ -102,6 +102,9 @@ pub const MAX_RETRIES: u32 = 5;
 /// never retried, never held against a node.
 const JOB_FAILED_REASONS: &[&str] = &[
     "cwd_invalid",
+    // 0.46.20: the project key is another (server, workspace)'s on that
+    // node: the plan's doing, never the node's.
+    "project_key_bound",
     "env_refused",
     "tool_unsupported",
     "need_invalid",
@@ -252,6 +255,7 @@ mod tests {
         assert!(!is_infra(JobState::Failed, Some("mem_cap")));
         assert!(!is_infra(JobState::Failed, Some("tool_unsupported")));
         assert!(!is_infra(JobState::Failed, Some("queue_timeout")));
+        assert!(!is_infra(JobState::Failed, Some("project_key_bound")), "another workspace's key: the plan's doing");
         assert!(is_infra(JobState::Interrupted, Some("node_reboot")));
         assert!(is_infra(JobState::Interrupted, Some("node_lost")));
         assert!(is_infra(JobState::Unknown, Some("not_on_node")));

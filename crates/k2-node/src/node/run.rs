@@ -899,9 +899,11 @@ impl Node {
                 Ok((ran, main_dir)) => {
                     main_checkout = main_dir.clone();
                     cwd = main_dir;
-                    let pc = t.paths.project_cache(&src.project_key);
+                    // 0.46.20: the folder is this server's and this workspace's (`warm`).
+                    let fk = t.folder_key(&a.plan.workspace_id, &src.project_key);
+                    let pc = t.paths.project_cache(&fk);
                     let _ = std::fs::create_dir_all(&pc);
-                    let mut l = self.slots.lock().unwrap().lease(&pc, &src.project_key, src.slots, &src.commit, dirs.private_target.clone());
+                    let mut l = self.slots.lock().unwrap().lease(&pc, &fk, src.slots, &src.commit, dirs.private_target.clone());
                     // Never a slot over the warm cap (module `disk`, rule 1).
                     for line in self.fit_leased_slot(&t, &mut l, &job, gen, &a.plan.workspace_id).await {
                         sys(&mut journal, &line);
@@ -995,7 +997,7 @@ impl Node {
             // A secret job's (and a release build's) cargo home and sccache
             // dir are its own.
             Some(_) if private_build => dirs.private_cache(),
-            Some(s) => t.paths.project_cache(&s.project_key),
+            Some(s) => t.paths.project_cache(&t.folder_key(&a.plan.workspace_id, &s.project_key)),
             None => dirs.private_cache(),
         };
         let (sccache, cargo_home) = runner::cache_paths(&cache_dir);
@@ -2830,7 +2832,7 @@ impl Node {
         };
         let mut held = None;
         if let (Some(l), Some(s)) = (&lease, &a.plan.src) {
-            let pc = t.paths.project_cache(&s.project_key);
+            let pc = t.paths.project_cache(&t.folder_key(&a.plan.workspace_id, &s.project_key));
             held = l.slot.and_then(|_| self.unhold_slot(&l.dir));
             self.slots.lock().unwrap().release(&pc, l, Some(&s.commit));
         }
@@ -2949,7 +2951,7 @@ impl Node {
         // The big parts of the dir go now (module `disk`): before any
         // retry, since a full disk is the usual reason a write failed.
         if let Some(d) = dirs {
-            self.strip_job_dir(t, &d.root, a.plan.src.as_ref().map(|s| s.project_key.as_str()), super::disk::JOB_END_KEEP).await;
+            self.strip_job_dir(t, &d.root, a.plan.src.as_ref().map(|s| t.folder_key(&a.plan.workspace_id, &s.project_key)).as_deref(), super::disk::JOB_END_KEEP).await;
         }
         // A job never stays `running` because its finish didn't land (rig4,
         // 2026-10-21: a full disk). Its server hears the end from memory at

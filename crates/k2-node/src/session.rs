@@ -1101,6 +1101,9 @@ struct ServersLoop {
     /// The last `queue.toml` read error (logged once per change; the node
     /// then keeps the Priority words it had).
     queue_error: Option<String>,
+    /// Released lines (by [`line_mark`]) whose slot root is already
+    /// emptied (0.46.20, `node::warm`): emptied once, not every pass.
+    cleared: std::collections::HashSet<String>,
 }
 
 impl Drop for ServersLoop {
@@ -1315,7 +1318,19 @@ async fn servers_pass(node: &Arc<Node>, st: &mut ServersLoop) {
                 // old owner that left with `servers owner --old revoke`,
                 // review F10), never silently lost.
                 let revoked_idle = e.state == ShareState::Revoked && !revoked_slot_has_open_jobs(&layout, e, slot);
+                // 0.46.20: a released slot with nothing open is emptied now,
+                // so its server's files never wait for the next server.
+                if revoked_idle && !st.cleared.contains(&line_mark(e)) && node.clear_released_slot(slot).await {
+                    st.cleared.insert(line_mark(e));
+                }
                 if !pin_now.is_some_and(|(p, _)| crate::node::tenant::pin_serves(e, &p)) || revoked_idle {
+                    continue;
+                }
+                // 0.46.20: the slot's root holds this server's files only:
+                // another server's (or an unrecorded) root is emptied first.
+                let same_line = std::fs::read_to_string(layout.tenant(slot).state().join(LINE_MARK_FILE)).is_ok_and(|m| m == line_mark(e));
+                if let Err(err) = node.claim_slot_root(slot, pin.as_ref().map(|p| p.controller_fp.as_str()).unwrap_or_default(), same_line).await {
+                    crate::nlog!("server slot {slot}: its root isn't this server's yet: {err}");
                     continue;
                 }
                 // The slot's node-only state belongs to one line: another
@@ -1371,6 +1386,12 @@ async fn servers_pass(node: &Arc<Node>, st: &mut ServersLoop) {
         };
         if *t.serve.borrow() != want {
             t.serve.send_replace(want);
+        }
+        // 0.46.20: released (revoked, or past its end date) and nothing of
+        // it open: its slot root is emptied now (`node::warm`).
+        let released = e.state == ShareState::Revoked || t.status_at(now) == Some(ServerStatus::Expired);
+        if released && !open_jobs && !st.cleared.contains(&line_mark(e)) && node.clear_released_slot(slot).await {
+            st.cleared.insert(line_mark(e));
         }
     }
 

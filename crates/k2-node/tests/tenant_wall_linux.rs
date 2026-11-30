@@ -747,7 +747,9 @@ async fn w8_a_tenants_remote_is_https_public_or_bundles_only() {
     let o = run_src(&n, 0, src_plan("own-fetch", &repo.display().to_string(), &sha)).await;
     assert_eq!(o.state, JobState::Done, "{}", o.sys);
     assert!(o.out.contains("SECRET-owner-source"), "control: {}", o.out);
-    let owner_mirror = r.layout().tenant(0).mirror("pk");
+    // 0.46.20: the mirror is named by the warm folder key (server, workspace, key).
+    let owner_fp = k2_node::identity::read_pin(&r.layout().pin()).unwrap().expect("the owner's pin").controller_fp;
+    let owner_mirror = r.layout().tenant(0).mirror(&k2_node::node::warm::folder_key(&owner_fp, &src_plan("x", "", "").workspace_id, "pk"));
     assert!(owner_mirror.join("HEAD").exists());
     for (slot, url, says) in [
         (1u8, owner_mirror.display().to_string(), "only https"),
@@ -760,11 +762,19 @@ async fn w8_a_tenants_remote_is_https_public_or_bundles_only() {
         (2, "https://github.com/rust-lang/rust.git".to_string(), "bundles only"),
     ] {
         let job = format!("steal-{slot}-{}", k2_node_proto::crypto::random_id().unwrap().get(..6).unwrap().to_string());
-        let got = run_src(&n, slot, src_plan(&job, &url, &sha)).await;
+        // 0.46.20: the owner's own project key is another server's here, so
+        // it is refused outright; the URL rules are checked with this
+        // slot's own key.
+        let mut p = src_plan(&job, &url, &sha);
+        let own_key = format!("pk-t{slot}");
+        p.src.as_mut().unwrap().project_key = own_key.clone();
+        let ws = p.workspace_id.clone();
+        let got = run_src(&n, slot, p).await;
         assert_eq!((got.state, got.reason.as_deref()), (JobState::Failed, Some("sync_failed")), "W8 {url}: {}", got.sys);
         assert!(got.sys.contains(says), "W8 {url}: the log says why ({says}): {}", got.sys);
         assert!(!got.out.contains("SECRET-owner-source"), "W8 {url}: the owner's source reached slot {slot}");
-        let tm = r.layout().tenant(slot).mirror("pk");
+        let tfp = k2_node::identity::read_tenant_pin(&r.layout().tenant(slot).pin()).unwrap().expect("the slot's pin").0.controller_fp;
+        let tm = r.layout().tenant(slot).mirror(&k2_node::node::warm::folder_key(&tfp, &ws, &own_key));
         let has = std::process::Command::new("git").args(["--git-dir", &tm.display().to_string(), "cat-file", "-e", &format!("{sha}^{{commit}}")]).stderr(std::process::Stdio::null()).status().unwrap();
         assert!(!has.success(), "W8 {url}: slot {slot}'s mirror got the owner's commit");
     }

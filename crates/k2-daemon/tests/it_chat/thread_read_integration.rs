@@ -707,9 +707,9 @@ async fn pushes_carry_totals_skip_muted_people_and_never_the_author() {
         // Privacy (0.46.1): nothing this test sent through the relay names a
         // person: no `principal` key, no username, not the owner.
         let all: Vec<J> = gateway_calls().lock().expect("calls")[test_start..].iter().map(|c| c["payload"].clone()).collect();
-        // Five: on the shared push token a server has 5 Thread-bucket pushes
-        // an hour, and project chat pushes share that bucket since P6. The
-        // owner's switch off is its own test below (a fresh daemon).
+        // Five: 3 from the Thread bucket (5 an hour on the shared push
+        // token) and 2 project pushes from the Other bucket. The owner's
+        // switch off is its own test below (a fresh daemon).
         assert_eq!(all.len(), 5, "2 Thread + 1 muted-Thread + 2 project pushes");
         for p in &all {
             assert!(p["data"].get("principal").is_none(), "principal in {p}");
@@ -727,8 +727,7 @@ async fn pushes_carry_totals_skip_muted_people_and_never_the_author() {
 
 /// The owner's push_message_previews switch off (P6, 0.46.18): a project
 /// chat push still goes, content-free ("New message in <project>"), never
-/// with the line. Its own daemon: the shared push token's Thread bucket (5
-/// an hour) is the other test's.
+/// with the line. Its own daemon, with every push bucket empty.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_push_with_the_owners_previews_off_still_goes_content_free() {
     let _g = lock();

@@ -1179,6 +1179,26 @@ pub(crate) fn take_thread_budget(now: Instant, calls: usize) -> bool {
     }
 }
 
+/// Take `calls` gateway calls from the `Other` bucket (tickets and project
+/// chat), all or nothing: [`budget::OTHER_PER_HOUR`]. Project chat lines
+/// take it in the Thread coalescer (project-chat-thread-v1 P6), so a busy
+/// Thread never holds them back. Dormant/test: always granted (nothing
+/// leaves anyway).
+pub(crate) fn take_other_budget(now: Instant, calls: usize) -> bool {
+    #[cfg(test)]
+    {
+        let _ = (now, calls);
+        true
+    }
+    #[cfg(not(test))]
+    {
+        if current_cloud().is_none() {
+            return true;
+        }
+        budget::global().try_take_n(budget::BudgetClass::Other, budget::OTHER_PER_HOUR, now, calls)
+    }
+}
+
 /// Send one coalesced Thread push (one person's devices) — air-gap is
 /// checked again here, then a detached send. Test: the capture sink.
 /// `K2Cloud::dispatch` sends a preview only to devices with `previews` on

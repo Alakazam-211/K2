@@ -18,8 +18,10 @@
 //! - Backoff: when the person has not opened the Thread since their last
 //!   push, the next window is [`BACKOFF`] (5 min) instead of [`WINDOW`]
 //!   (45 s). A `viewing` frame resets it to 45 s.
-//! - Budget: each dispatch takes one token from the daemon's Thread bucket
-//!   (30/h, 5/h on the shared relay token) per gateway call it makes.
+//! - Budget: each dispatch takes one token per gateway call it makes. A
+//!   Thread's from the daemon's Thread bucket (30/h, 5/h on the shared relay
+//!   token); a project chat line's from the `Other` bucket (tickets and
+//!   project chat, 30/h), so a busy Thread never holds a project push back.
 //!   Over budget, the held count is kept and rides the next push.
 //!
 //! **Previews (0.46.1).** A push's body is a preview of the latest post
@@ -53,6 +55,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use k2_core::notify_prefs::{People, PrefsSnapshot, Recipient};
+use k2_core::push::budget::BudgetClass;
 use k2_core::push::{PushEvent, ThreadMsgKind, ThreadPush};
 
 /// The hold window after a push (Q9).
@@ -127,9 +130,10 @@ pub trait PushEnv {
     }
     /// Is `person` looking at `conversation_id` at `now`? (TP26, TP28)
     fn viewing(&self, person: &str, conversation_id: &str, now: Instant) -> bool;
-    /// Take `calls` gateway calls from the Thread budget at `now`, all or
-    /// nothing.
-    fn take_budget(&self, now: Instant, calls: usize) -> bool;
+    /// Take `calls` gateway calls from `class`'s budget at `now`, all or
+    /// nothing. The coalescer spends [`BudgetClass::Thread`] for a Thread
+    /// and [`BudgetClass::Other`] for a project chat line.
+    fn take_budget(&self, class: BudgetClass, now: Instant, calls: usize) -> bool;
     /// The owner's `pushMessagePreviews` switch.
     fn previews_allowed(&self) -> bool;
     /// How these logins' phones split on previews.
@@ -319,16 +323,19 @@ impl Coalescer {
                 calls = 2;
             }
         }
-        let mut granted = env.take_budget(now, calls + extra);
+        // A project chat line spends the ticket and project bucket, never
+        // the Thread one: a busy Thread never holds it back.
+        let class = if w.post.project.is_some() { BudgetClass::Other } else { BudgetClass::Thread };
+        let mut granted = env.take_budget(class, now, calls + extra);
         if !granted && calls == 2 && extra == 0 {
             // One token left: one generic call to every phone.
             preview.clear();
-            granted = env.take_budget(now, 1);
+            granted = env.take_budget(class, now, 1);
         }
         if !granted {
             // Over budget: keep the count for the next push and try again
-            // after another window (logged by the env, never queued).
-            crate::push_routes::note_budget_drop(k2_core::push::budget::BudgetClass::Thread);
+            // after another window.
+            crate::push_routes::note_budget_drop(class);
             w.open_until = Some(now + WINDOW);
             // The alert waits; a silent hint (its own budget) can go now.
             env.stale(person, conversation);
@@ -386,8 +393,8 @@ impl Coalescer {
 // ── The daemon's instance ─────────────────────────────────────────────
 
 /// The real environment: people + prefs + devices from the daemon's
-/// stores, the `thread_viewers` registry, the global Thread bucket, and
-/// `push_routes::deliver_thread`.
+/// stores, the `thread_viewers` registry, the global Thread and `Other`
+/// buckets, and `push_routes::deliver_thread`.
 pub struct DaemonEnv;
 
 impl PushEnv for DaemonEnv {
@@ -426,8 +433,12 @@ impl PushEnv for DaemonEnv {
         crate::thread_viewers::global().is_viewing(person, conversation_id, now)
     }
 
-    fn take_budget(&self, now: Instant, calls: usize) -> bool {
-        crate::push_routes::take_thread_budget(now, calls)
+    fn take_budget(&self, class: BudgetClass, now: Instant, calls: usize) -> bool {
+        match class {
+            BudgetClass::Other => crate::push_routes::take_other_budget(now, calls),
+            // The coalescer spends only Thread or Other.
+            _ => crate::push_routes::take_thread_budget(now, calls),
+        }
     }
 
     fn previews_allowed(&self) -> bool {
@@ -761,7 +772,10 @@ mod tests {
     struct Fake {
         people: Vec<(String, Vec<String>)>,
         viewers: RefCell<HashSet<(String, String)>>,
+        /// The Thread bucket (`None` = unlimited).
         budget: Cell<Option<u32>>,
+        /// The `Other` bucket (tickets and project chat; `None` = unlimited).
+        other_budget: Cell<Option<u32>>,
         sent: RefCell<Vec<ThreadPush>>,
         /// project-chat-thread-v1: project chat pushes, in order.
         sent_projects: RefCell<Vec<k2_core::push::ProjectPush>>,
@@ -774,6 +788,8 @@ mod tests {
         sealed_logins: RefCell<HashSet<String>>,
         /// Gateway calls taken from the budget, in order.
         calls_taken: RefCell<Vec<usize>>,
+        /// The bucket each granted take spent, in order.
+        classes_taken: RefCell<Vec<BudgetClass>>,
         /// (person, conversation) pairs that are muted.
         muted: RefCell<HashSet<(String, String)>>,
         /// (person, conversation) → how far they've read.
@@ -811,18 +827,24 @@ mod tests {
         fn viewing(&self, person: &str, conversation_id: &str, _now: Instant) -> bool {
             self.viewers.borrow().contains(&(person.to_string(), conversation_id.to_string()))
         }
-        fn take_budget(&self, _now: Instant, calls: usize) -> bool {
+        fn take_budget(&self, class: BudgetClass, _now: Instant, calls: usize) -> bool {
+            let bucket = match class {
+                BudgetClass::Thread => &self.budget,
+                BudgetClass::Other => &self.other_budget,
+                other => panic!("the coalescer spent the {other:?} bucket"),
+            };
             let calls32 = calls as u32;
-            let ok = match self.budget.get() {
+            let ok = match bucket.get() {
                 None => true,
                 Some(n) if n < calls32 => false,
                 Some(n) => {
-                    self.budget.set(Some(n - calls32));
+                    bucket.set(Some(n - calls32));
                     true
                 }
             };
             if ok {
                 self.calls_taken.borrow_mut().push(calls);
+                self.classes_taken.borrow_mut().push(class);
             }
             ok
         }
@@ -1030,6 +1052,7 @@ mod tests {
         assert_eq!(sent.len(), 2);
         assert_eq!((sent[1].seq, sent[1].count), (3, 2));
         assert_eq!(PushEvent::ProjectPost(sent[1].clone()).body(), "Launch: 2 new messages · bring the deck");
+        assert_eq!(*env.classes_taken.borrow(), [BudgetClass::Other, BudgetClass::Other], "the Other bucket, never the Thread one");
 
         // The owner's previews switch off: no text, the old body.
         let env = Fake::with(&[("owner", &["owner"])]);
@@ -1046,6 +1069,75 @@ mod tests {
         let mut c = Coalescer::new();
         c.post(&env, project_line(1, "hi"), t0);
         assert!(env.sent_projects.borrow().is_empty());
+    }
+
+    /// A busy Thread never holds back a project chat push: with the Thread
+    /// bucket spent (five Thread pushes, the shared token's hour), the next
+    /// Thread post waits but a project line goes out at once, from the
+    /// `Other` bucket.
+    #[test]
+    fn a_busy_thread_never_holds_back_a_project_push() {
+        let env = Fake::with(&[("owner", &["owner"])]);
+        env.budget.set(Some(5));
+        env.other_budget.set(Some(30));
+        let mut c = Coalescer::new();
+        let t0 = Instant::now();
+        for i in 0..5 {
+            c.post(&env, post(&format!("busy-{i}"), 1, ThreadMsgKind::Text), t0);
+        }
+        assert_eq!(env.sent().len(), 5, "five Thread pushes");
+        assert_eq!(env.budget.get(), Some(0), "the Thread bucket is spent");
+        c.post(&env, post("busy-5", 1, ThreadMsgKind::Text), t0);
+        assert_eq!(env.sent().len(), 5, "the sixth Thread post waits");
+        assert_eq!(c.state("busy-5", "owner").expect("window").0, 1, "and keeps its count");
+
+        c.post(&env, project_line(1, "kickoff at noon"), t0 + secs(1));
+        let sent = env.sent_projects.borrow().clone();
+        assert_eq!(sent.len(), 1, "the project push goes at once: {sent:?}");
+        assert_eq!((sent[0].group_id.as_str(), sent[0].seq, sent[0].count), ("g1", 1, 1));
+        assert_eq!(PushEvent::ProjectPost(sent[0].clone()).body(), "Launch: kickoff at noon");
+        assert_eq!(env.other_budget.get(), Some(29), "one call from the Other bucket");
+        assert_eq!(env.budget.get(), Some(0), "the Thread bucket is untouched");
+        let classes = env.classes_taken.borrow().clone();
+        assert_eq!(classes.last(), Some(&BudgetClass::Other), "{classes:?}");
+        assert_eq!(classes.iter().filter(|k| **k == BudgetClass::Thread).count(), 5, "{classes:?}");
+        assert!(!env.stale.borrow().contains(&("owner".to_string(), "project:g1".to_string())), "an alert went: never noted stale");
+    }
+
+    /// The `Other` bucket spent: a project line is held, not lost. Its count
+    /// is kept, the chat is noted stale, and once there is budget again the
+    /// held lines go out as ONE "N new messages" push. A Thread with budget
+    /// left never lends it.
+    #[test]
+    fn an_over_budget_project_line_is_held_and_goes_later_as_one_push() {
+        let pair = |p: &str, c: &str| (p.to_string(), c.to_string());
+        let env = Fake::with(&[("owner", &["owner"])]);
+        env.other_budget.set(Some(0));
+        let mut c = Coalescer::new();
+        let t0 = Instant::now();
+        c.post(&env, project_line(1, "kickoff at noon"), t0);
+        assert!(env.sent_projects.borrow().is_empty(), "over budget: nothing sent");
+        assert!(env.calls_taken.borrow().is_empty(), "nothing taken from the Thread bucket either");
+        assert_eq!(c.state("project:g1", "owner").expect("window"), (1, Some(t0 + WINDOW), false), "count kept, retried a window later");
+        assert_eq!(*env.stale.borrow(), vec![pair("owner", "project:g1")], "the phone's copy is stale");
+
+        c.post(&env, project_line(2, "agenda"), t0 + secs(5));
+        c.tick(&env, t0 + WINDOW);
+        assert!(env.sent_projects.borrow().is_empty(), "still over budget at the flush");
+        assert_eq!(c.state("project:g1", "owner").expect("window"), (2, Some(t0 + WINDOW + WINDOW), false));
+
+        env.other_budget.set(Some(30));
+        c.post(&env, project_line(3, "bring the deck"), t0 + WINDOW + secs(5));
+        assert!(env.sent_projects.borrow().is_empty(), "held until the window closes");
+        c.tick(&env, t0 + WINDOW + WINDOW);
+        let sent = env.sent_projects.borrow().clone();
+        assert_eq!(sent.len(), 1, "one push for all three: {sent:?}");
+        assert_eq!((sent[0].seq, sent[0].count), (3, 3));
+        assert_eq!(PushEvent::ProjectPost(sent[0].clone()).body(), "Launch: 3 new messages · bring the deck");
+        assert_eq!(*env.classes_taken.borrow(), [BudgetClass::Other]);
+        assert_eq!(env.other_budget.get(), Some(29));
+        assert!(env.sent().is_empty(), "never a Thread push");
+        assert_eq!(c.state("project:g1", "owner").expect("window").0, 0, "nothing held after the push");
     }
 
     /// thread-read-v1: each push carries ITS person's totals as strings

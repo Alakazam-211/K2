@@ -193,18 +193,33 @@ fn list_words(names: &[String]) -> String {
 /// there, "named", "--same-node-as …"). Carries `node`, `nodes` (what a
 /// person would add: the permission card's value) and `allowed`.
 pub(crate) fn not_allowed(ws: &Ws, node_name: &str, names: &[String], what: &str) -> crate::compute_routes::Refusal {
+    not_allowed_cards(ws, node_name, names, what, cards_on(&ws.id))
+}
+
+/// Are Permission cards (Beta) on for this workspace's agent (the server's
+/// switch and its own)? GH#94: a hint names `permission request` only
+/// then; with them off the CLI hides `k2 permission` ("Unknown command").
+fn cards_on(ws_id: &str) -> bool {
+    k2_core::permission::gate::enabled_for(ws_id)
+}
+
+/// [`not_allowed`] with the cards' state given (tests).
+fn not_allowed_cards(ws: &Ws, node_name: &str, names: &[String], what: &str, cards: bool) -> crate::compute_routes::Refusal {
+    let card = if cards {
+        format!(", or they approve the card {}'s agent asks with: {CLI_SLOT} permission request compute.allow-nodes nodes={node_name}", ws.handle)
+    } else {
+        String::new()
+    };
     named_no(
         NODE_NOT_ALLOWED,
         403,
         format!(
             "{what} '{node_name}' is not on workspace {}'s compute node list, so its jobs (and the source they sync) never go there. \
              Its list: {}. Name one of those, or no node ({PRODUCT_SLOT} picks one on the list). Only a person adds a node: \
-             {CLI_SLOT} compute allow-nodes --add {node_name} --workspace {} (the owner or an Admin, from a terminal outside {PRODUCT_SLOT}), \
-             or they approve the card {}'s agent asks with: {CLI_SLOT} permission request compute.allow-nodes nodes={node_name}",
+             {CLI_SLOT} compute allow-nodes --add {node_name} --workspace {} (the owner or an Admin, from a terminal outside {PRODUCT_SLOT}){card}",
             ws.handle,
             list_words(names),
             ws.handle,
-            ws.handle
         ),
     )
     .with("node", node_name)
@@ -474,14 +489,19 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<serde_json::Value> {
                 ws.handle, ws.handle
             )
         } else {
+            // GH#94: the card only while Permission cards are on here.
+            let card = if cards_on(&ws.id) {
+                format!(", or on the card this agent asks for ({CLI_SLOT} permission request compute.allow-nodes nodes={})", added.join(","))
+            } else {
+                String::new()
+            };
             format!(
                 "{words} workspace {}'s compute node list lets its jobs (and the source they sync) reach more machines, so a person decides: \
-                 the owner or an Admin, from a terminal outside {PRODUCT_SLOT} ({CLI_SLOT} compute allow-nodes --add {} --workspace {}), or on the card \
-                 this agent asks for ({CLI_SLOT} permission request compute.allow-nodes nodes={}). An agent may only narrow its list",
+                 the owner or an Admin, from a terminal outside {PRODUCT_SLOT} ({CLI_SLOT} compute allow-nodes --add {} --workspace {}){card}. \
+                 An agent may only narrow its list",
                 ws.handle,
                 added.join(","),
                 ws.handle,
-                added.join(",")
             )
         };
         let mut r = named_no(NEEDS_PERSON, 403, hint).with("workspace", ws.handle.clone());
@@ -611,18 +631,30 @@ fn other_workspace(who: &Who, requested: Option<&str>, r: crate::compute_routes:
             return for_needs_person(who, own, t, how, asked).unwrap_or_else(|r| r);
         }
     }
+    // GH#94: each card is named only where Permission cards are on: the
+    // target's own agent's on its workspace, the manager's on the caller's.
+    let target_cards = target.as_ref().is_some_and(|t| cards_on(&t.id));
     let handle = target.map(|w| w.handle).unwrap_or_else(|| req.to_string());
-    named_no(
-        "forbidden",
-        403,
-        format!(
-            "an agent changes only its own workspace's compute node list, never {handle}'s. {handle}'s own agent asks for a node on a card \
-             ({CLI_SLOT} permission request compute.allow-nodes nodes=<node>, from its terminal), an agent that manages {handle} (it hired it) \
-             asks on {CLI_SLOT} permission request compute.allow-nodes-for target={handle} add=<node>, or a person runs \
-             {CLI_SLOT} compute allow-nodes --add <node> --workspace {handle} from a terminal outside {PRODUCT_SLOT}"
-        ),
-    )
-    .with("workspace", handle)
+    named_no("forbidden", 403, other_workspace_text(&handle, target_cards, cards_on(own))).with("workspace", handle)
+}
+
+/// The `forbidden` text for another workspace's list: who can change it.
+/// `target_cards`, `own_cards`: Permission cards on for that workspace's
+/// agent, and for the caller's (GH#94).
+fn other_workspace_text(handle: &str, target_cards: bool, own_cards: bool) -> String {
+    let mut ways: Vec<String> = Vec::new();
+    if target_cards {
+        ways.push(format!("{handle}'s own agent asks for a node on a card ({CLI_SLOT} permission request compute.allow-nodes nodes=<node>, from its terminal)"));
+    } else {
+        ways.push(format!("{handle}'s own agent asks a person for it"));
+    }
+    if own_cards {
+        ways.push(format!("an agent that manages {handle} (it hired it) asks on {CLI_SLOT} permission request compute.allow-nodes-for target={handle} add=<node>"));
+    }
+    ways.push(format!("a person runs {CLI_SLOT} compute allow-nodes --add <node> --workspace {handle} from a terminal outside {PRODUCT_SLOT}"));
+    let last = ways.pop().unwrap_or_default();
+    let who = if ways.is_empty() { last } else { format!("{}, or {last}", ways.join(", ")) };
+    format!("an agent changes only its own workspace's compute node list, never {handle}'s. {who}")
 }
 
 /// The managing agent's refusal: the card's values, or why there is no
@@ -645,13 +677,17 @@ fn for_needs_person(
         }
         Ok(rows)
     };
+    // GH#94: the card only while Permission cards are on for the asker.
+    let cards = cards_on(own);
+    let on_card = if cards { format!("on the card {me} asks for, or ") } else { String::new() };
     let why = format!(
         "{me} manages {} ({}), but another workspace's compute node list decides which machines receive that workspace's code, so a person decides: \
-         the owner or an Admin, on the card {me} asks for, or from a terminal outside {PRODUCT_SLOT}",
+         the owner or an Admin, {on_card}from a terminal outside {PRODUCT_SLOT}",
         t.handle,
         how.words(&t.handle)
     );
     let ask = |what: &str| format!("{CLI_SLOT} permission request compute.allow-nodes-for target={} {what}", t.handle);
+    let card = |what: &str| if cards { format!(". The card: {}", ask(what)) } else { String::new() };
     let base = |hint: String| named_no(FOR_NEEDS_PERSON, 403, hint).with("workspace", t.handle.clone());
     if !asked.add.is_empty() {
         let rows = resolve(asked.add)?;
@@ -664,32 +700,25 @@ fn for_needs_person(
             return Err(not_granted(t, &ungranted));
         }
         let names = rows.iter().map(|n| n.name.clone()).collect::<Vec<_>>().join(",");
-        return Ok(base(format!(
-            "{why} ({CLI_SLOT} compute allow-nodes --add {names} --workspace {}). The card: {}",
-            t.handle,
-            ask(&format!("add={names}"))
-        ))
-        .with("add", names));
+        return Ok(base(format!("{why} ({CLI_SLOT} compute allow-nodes --add {names} --workspace {}){}", t.handle, card(&format!("add={names}")))).with("add", names));
     }
     if !asked.remove.is_empty() {
         let names = resolve(asked.remove)?.iter().map(|n| n.name.clone()).collect::<Vec<_>>().join(",");
-        return Ok(base(format!(
-            "{why} ({CLI_SLOT} compute allow-nodes --remove {names} --workspace {}). The card: {}",
-            t.handle,
-            ask(&format!("remove={names}"))
-        ))
-        .with("remove", names));
+        return Ok(base(format!("{why} ({CLI_SLOT} compute allow-nodes --remove {names} --workspace {}){}", t.handle, card(&format!("remove={names}")))).with("remove", names));
     }
     if asked.clear {
         return Ok(base(format!(
-            "{why} ({CLI_SLOT} compute allow-nodes --clear --workspace {}): clearing opens every node granted to {} at once. The card: {}",
+            "{why} ({CLI_SLOT} compute allow-nodes --clear --workspace {}): clearing opens every node granted to {} at once{}",
             t.handle,
             t.handle,
-            ask("clear=true")
+            card("clear=true")
         ))
         .with("clear", "true"));
     }
     // A whole list at once (`nodes`): the card takes one change.
+    if !cards {
+        return Ok(base(format!("{why} ({CLI_SLOT} compute allow-nodes <node>[,<node>…] --workspace {})", t.handle)));
+    }
     Ok(base(format!(
         "{why}. The card takes one change at a time: ask for the nodes to add ({}) or to take off ({}); a whole new list is a person's \
          ({CLI_SLOT} compute allow-nodes <node>[,<node>…] --workspace {})",
@@ -715,7 +744,7 @@ mod tests {
     #[test]
     fn not_allowed_carries_the_card_values_and_names_the_list() {
         let ws = Ws { id: "w".into(), path: "/w".into(), handle: "k2".into() };
-        let r = not_allowed(&ws, "rig2-mac", &["arch-box".to_string(), "rig9".to_string()], "node");
+        let r = not_allowed_cards(&ws, "rig2-mac", &["arch-box".to_string(), "rig9".to_string()], "node", true);
         assert_eq!((r.code, r.status), (NODE_NOT_ALLOWED, 403));
         assert!(r.hint.contains("Its list: arch-box, rig9.") && r.hint.contains("'rig2-mac'"), "{}", r.hint);
         let body: serde_json::Value = serde_json::from_str(&crate::compute_routes::refusal_response(&r).body).expect("json");
@@ -729,5 +758,37 @@ mod tests {
         assert!(t.contains("outside {product}") && !t.contains(&format!("{CLI_NAME} compute")) && !t.contains(&format!("{CLI_NAME} permission")), "{t}");
         assert_eq!(body["error"]["hint"].as_str(), Some(k2_core::brand::fill_names(t).as_str()));
         assert_eq!(r.hint, k2_core::brand::fill_names(t));
+    }
+
+    /// GH#94: with Permission cards off for the workspace (the CLI then
+    /// hides `k2 permission`: "Unknown command"), the hint names only the
+    /// person's terminal line, never `permission request`; the card's
+    /// values stay in the body.
+    #[test]
+    fn not_allowed_names_the_card_only_while_cards_are_on() {
+        let ws = Ws { id: "w".into(), path: "/w".into(), handle: "k2".into() };
+        let r = not_allowed_cards(&ws, "rig2-mac", &["rig9".to_string()], "node", false);
+        assert!(!r.hint.contains("permission"), "{}", r.hint);
+        assert!(r.hint.contains(&format!("{CLI_NAME} compute allow-nodes --add rig2-mac --workspace k2")), "{}", r.hint);
+        let body: serde_json::Value = serde_json::from_str(&crate::compute_routes::refusal_response(&r).body).expect("json");
+        assert_eq!(body["error"]["nodes"], "rig2-mac");
+        // No DB, no switch: what `not_allowed` itself decides.
+        let plain = not_allowed(&ws, "rig2-mac", &["rig9".to_string()], "node");
+        assert_eq!(plain.hint, r.hint, "cards off unless both switches say on");
+        assert!(!cards_on("w"));
+    }
+
+    /// GH#94: another workspace's list names each card only where it can
+    /// be asked: that workspace's own agent's, the manager's (the caller's).
+    #[test]
+    fn another_workspaces_list_names_only_the_cards_that_exist() {
+        let both = other_workspace_text("cores", true, true);
+        assert!(both.contains("cores's own agent asks for a node on a card ({cli} permission request compute.allow-nodes nodes=<node>"), "{both}");
+        assert!(both.contains("{cli} permission request compute.allow-nodes-for target=cores add=<node>"), "{both}");
+        let none = other_workspace_text("cores", false, false);
+        assert!(!none.contains("permission"), "{none}");
+        assert!(none.contains("never cores's") && none.contains("cores's own agent asks a person for it") && none.contains("--workspace cores"), "{none}");
+        let mgr = other_workspace_text("cores", false, true);
+        assert!(mgr.contains("compute.allow-nodes-for") && !mgr.contains("permission request compute.allow-nodes nodes="), "{mgr}");
     }
 }

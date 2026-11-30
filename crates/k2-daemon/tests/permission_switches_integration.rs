@@ -168,7 +168,7 @@ macro_rules! access_row {
             owner_only: $owner,
             settings: |w| access($toggle)(w),
             bound: |w| format!("{}:{}", w.id, $toggle),
-            desktop: matches!($toggle, "compute_manage" | "vault_manage"),
+            desktop: matches!($toggle, "compute_manage" | "compute_operate" | "vault_manage"),
             state: $state,
         }
     };

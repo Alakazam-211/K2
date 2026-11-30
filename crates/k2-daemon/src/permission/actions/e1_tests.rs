@@ -156,7 +156,7 @@ fn apply(action: &str, ws: &Ws, params: Value, who: &Answerer) -> Applied {
 
 /// The desktop-only set (agent_access::desktop_only): never from a card.
 fn desktop_only(w: Writer) -> bool {
-    matches!(w, Writer::Access("vault_manage") | Writer::Access("compute_manage"))
+    matches!(w, Writer::Access("vault_manage") | Writer::Access("compute_manage") | Writer::Access("compute_operate"))
 }
 
 /// The values each switch is asked with in these tests.

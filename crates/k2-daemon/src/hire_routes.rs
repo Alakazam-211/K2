@@ -719,7 +719,7 @@ fn hire_recipe(body: &[u8], idem_header: Option<&str>, ctx: PlanContext) -> CliR
         HireCaller::Owner | HireCaller::Login { .. } => crate::agent_access::hire_gate::strip_recipe_switches(&mut raw),
         _ => Vec::new(),
     };
-    let (r, left) = crate::agent_access::hire_gate::with_confirms(Default::default(), || hire_recipe_run(&raw, idem_header, ctx));
+    let (r, left) = crate::agent_access::hire_gate::with_switches_off(|| hire_recipe_run(&raw, idem_header, ctx));
     crate::agent_access::hire_gate::recipe_notice(r, &held, &left)
 }
 
@@ -1108,14 +1108,10 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
     if let Err(r) = agent_hire_gate(who, body) {
         return r;
     }
-    // Each switch the hire turns on takes its confirm (`confirmTokens`;
-    // `agent_access::hire_gate`): without it the switch stays off.
-    let parsed: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
-    let confirms = match crate::agent_access::hire_gate::tokens_of(&parsed) {
-        Ok(t) => t,
-        Err(r) => return r,
-    };
-    let (r, left) = crate::agent_access::hire_gate::with_confirms(confirms, || cli_converge_steps(who, body));
+    // A person's hire makes the agent's switches off
+    // (`agent_access::hire_gate`): the answer names them and the one
+    // confirm that turns them on.
+    let (r, left) = crate::agent_access::hire_gate::with_switches_off(|| cli_converge_steps(who, body));
     crate::agent_access::hire_gate::with_notice(r, &left)
 }
 
@@ -1443,11 +1439,12 @@ fn cli_template_hire(
                 if let Some(note) = hire_switch_note(who) {
                     v["hireSwitch"] = note;
                 }
-                // A person's hire: the confirm each switch it grants takes.
+                // A person's hire: the switches it makes off, to turn on
+                // after with one confirm (`agent_access::hire_gate`).
                 if matches!(who, Who::Owner | Who::Login { .. }) {
                     let granted: Vec<String> =
                         out.rows.iter().filter(|r| r.step == "permission" && r.status == "grant").map(|r| r.target.clone()).collect();
-                    v["confirms"] = crate::agent_access::hire_gate::dry_run_confirms(&out.handle, &granted);
+                    v["turnOnAfter"] = crate::agent_access::hire_gate::dry_run_off(&granted);
                 }
             }
             // Daemon-first hello (PRD §3, the Hello row): with `launch: true`,

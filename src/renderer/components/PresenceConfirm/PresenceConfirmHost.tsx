@@ -1,0 +1,94 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { floatMaterial } from '@/components/ui/float-material'
+import { DialogCloseButton, DialogScrim, useDialogCancel } from '@/components/ui'
+import { ConfirmStep } from '@/components/Settings/sections/DataSourceConfirm'
+import { AGENT_ACCESS_CONFIRM_ACTION, setPresenceHost, type PresenceAsk } from '@/lib/presence-confirm'
+import type { ServerScope } from '@/kessel/server-scope'
+
+// The confirm sheet for turning an agent's switches on (0.46.20). Every
+// write that turns one on (Settings, the Agent drawer, a hire's "turn them
+// on" step) is refused by the daemon until the person confirms it's them;
+// `daemonCliPost` then calls the host registered here, which shows the
+// server's own confirm step (Touch ID on that Mac, else the login password
+// or the vault password) and sends the write again with the token. Cancel
+// sends nothing.
+//
+// Mount <PresenceConfirmHost /> once at the app's top level. Before it
+// mounts, `daemonCliPost` falls back to Touch ID straight from the server.
+
+interface Pending {
+  scope: ServerScope
+  ask: PresenceAsk
+  resolve: (token: string | null) => void
+}
+
+function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (token: string | null) => void }): React.JSX.Element {
+  const cancel = useDialogCancel(() => onDone(null))
+  return (
+    <DialogScrim zIndex={70} className="flex items-center justify-center no-drag" style={{ backdropFilter: 'blur(4px)' }}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Confirm it's you"
+        data-testid="presence-confirm-sheet"
+        {...floatMaterial('dialog')}
+        className="w-[420px] max-w-[calc(var(--k2-vw)*0.92)] border border-[var(--color-border)] bg-[var(--color-bg-surface)] shadow-2xl"
+        {...cancel}
+      >
+        <div className="px-5 pt-5 pb-4 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="text-sm font-medium text-[var(--color-text-primary)]">Confirm it’s you</h2>
+            <DialogCloseButton className="-mt-3 -mr-3" onClick={() => onDone(null)} />
+          </div>
+          <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
+            Turning on an agent’s permissions needs you here. One confirm covers this change only.
+          </p>
+          <ConfirmStep
+            scope={pending.scope}
+            action={AGENT_ACCESS_CONFIRM_ACTION}
+            secretId={pending.ask.secretId}
+            label="an agent's permissions"
+            onToken={(t) => onDone(t)}
+            onCancel={() => onDone(null)}
+          />
+        </div>
+      </div>
+    </DialogScrim>
+  )
+}
+
+/** Top-level host: registers the confirm sheet and shows it on demand. */
+export function PresenceConfirmHost(): React.JSX.Element | null {
+  const [pending, setPending] = useState<Pending | null>(null)
+  const current = useRef<Pending | null>(null)
+
+  useEffect(() => {
+    setPresenceHost((scope, ask) => {
+      // One sheet at a time: a second ask while one is open cancels the
+      // first (its write is not sent).
+      current.current?.resolve(null)
+      return new Promise<string | null>((resolve) => {
+        const p = { scope, ask, resolve }
+        current.current = p
+        setPending(p)
+      })
+    })
+    return () => {
+      setPresenceHost(null)
+      current.current?.resolve(null)
+      current.current = null
+    }
+  }, [])
+
+  const done = useCallback((token: string | null) => {
+    const p = current.current
+    current.current = null
+    setPending(null)
+    p?.resolve(token)
+  }, [])
+
+  if (!pending) return null
+  return <PresenceConfirmSheet key={pending.ask.secretId} pending={pending} onDone={done} />
+}
+
+export default PresenceConfirmHost

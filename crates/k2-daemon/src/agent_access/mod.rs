@@ -23,16 +23,27 @@
 //! | [`answer`] | the phone's answer: verify, then one critical section that re-checks, burns the nonce and applies |
 //! | [`tcp`] | the dispatcher's arm for these routes |
 //!
+//! **Turning switches on at the desktop.** Every loosening takes the person
+//! present ([`presence`]); a hire or setup step never turns one on
+//! ([`hire_gate`]: the agent is made with its switches off and a notice),
+//! and one confirm may turn several of one agent's switches on together
+//! ([`batch`], `/set` with `toggles`). The desktop-only set
+//! ([`desktop_only`]: vault_manage, compute_manage and compute_operate ON,
+//! the fence OFF) is never turned on from a phone, a card or a batch.
+//!
 //! The key store and the requests are `k2_core::approver_keys` (0344); the
 //! carrier is `k2_core::approve_requests` and `/cli/approve/*`.
 
 pub(crate) mod answer;
+pub(crate) mod batch;
 pub(crate) mod hire_gate;
 pub(crate) mod keys;
 pub(crate) mod presence;
 pub(crate) mod request_on;
 pub(crate) mod tcp;
 
+#[cfg(test)]
+mod batch_tests;
 #[cfg(test)]
 mod presence_tests;
 #[cfg(test)]
@@ -106,10 +117,11 @@ pub(crate) fn label(toggle: &str, core: Option<&str>) -> Option<String> {
 }
 
 /// A change only the desktop makes, even for the owner (the Steward's
-/// ruling): vault_manage ON, compute_manage ON, the folder fence OFF. (The
-/// vault send allowlist is its own route, not a toggle here.)
+/// ruling): vault_manage ON, compute_manage ON, compute_operate ON, the
+/// folder fence OFF. (The vault send allowlist is its own route, not a
+/// toggle here.) Turning any of them OFF from a phone stays a tap.
 pub(crate) fn desktop_only(toggle: &str, on: bool) -> bool {
-    matches!((toggle, on), ("vault_manage", true) | ("compute_manage", true) | ("fence", false))
+    matches!((toggle, on), ("vault_manage", true) | ("compute_manage", true) | ("compute_operate", true) | ("fence", false))
 }
 
 /// Raises that only the owner makes (Settings' rules; the handlers enforce
@@ -191,6 +203,11 @@ pub(crate) fn answerer(caller: &Caller) -> Option<Answerer> {
 /// gate (`presence::require_for_loosening`) before any handler runs.
 pub(crate) fn set_route(caller: Caller, phone: Option<Phone>, body: &[u8], ingress: &str) -> CliResponse {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    // Several switches on with one confirm (`batch`).
+    if v.get("toggles").is_some() {
+        let from_phone = phone.is_some() && matches!(caller, Caller::Login { .. });
+        return batch::set_many(caller, phone, &v, if from_phone { "phone" } else { ingress });
+    }
     let toggle = v.get("toggle").and_then(Value::as_str).unwrap_or("").to_string();
     let from_phone = phone.is_some() && matches!(caller, Caller::Login { .. });
     let ingress = if from_phone { "phone" } else { ingress };
@@ -232,6 +249,7 @@ pub(crate) fn desktop_only_hint(toggle: &str) -> String {
     let what = match toggle {
         "vault_manage" => "turning on \"Let this agent manage server-wide secrets\"",
         "compute_manage" => "turning on \"Let this agent manage compute nodes\"",
+        "compute_operate" => "turning on \"Let this agent operate compute nodes (Beta)\"",
         "fence" => "turning an agent's folder fence off",
         _ => "this change",
     };

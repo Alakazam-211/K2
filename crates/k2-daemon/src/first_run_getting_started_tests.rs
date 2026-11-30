@@ -319,10 +319,12 @@ fn a_ticket_that_only_looks_like_an_ask_is_not_one() {
 
 /// Kessel made by the owner token: `(workspace id, path, handle)`.
 fn make_kessel() -> (String, String, String) {
-    let confirms = crate::first_run_grants::kessel_confirms("kessel", "owner");
-    let r = post(KESSEL_PATH, json!({ "tool": "codex", "confirmTokens": confirms }), &Actor::owner_token());
+    let r = post(KESSEL_PATH, json!({ "tool": "codex" }), &Actor::owner_token());
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let v = json_of(&r);
+    // Made with its switches off; the owner turns them on with one confirm.
+    let on = crate::agent_access::batch::turn_on_from_answer(&v, crate::sidecar_routes::Caller::Owner, "owner");
+    assert_eq!(on.status, "200 OK", "{}", on.body);
     (
         v["workspaceId"].as_str().expect("id").to_string(),
         v["path"].as_str().expect("path").to_string(),

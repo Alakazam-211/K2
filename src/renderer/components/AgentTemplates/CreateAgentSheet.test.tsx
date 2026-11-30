@@ -535,6 +535,23 @@ describe('CreateAgentSheet', () => {
     expect(h.daemonCliPostQuery.mock.calls[1][0]).toBe('workspace/msg')
   })
 
+  it('0.46.20: the hire made its switches off, so Create sends its one turn-on request (one confirm), then closes', async () => {
+    await toReview()
+    const turnOnRequest = { route: '/cli/agent-access/set', body: { workspace: 'max', toggles: ['agents_hire', 'compute'], value: true } }
+    h.daemonCliPost.mockImplementation(async (route: string, body: { dryRun: boolean }) => {
+      if (route === 'agents/hire') return { ...plan(body.dryRun), helloDelivered: true, ...(body.dryRun ? {} : { notice: 'These switches are off: …', turnOnRequest }) }
+      if (route === 'agent-access/set') return { ok: true, workspace: 'max', results: [{ toggle: 'agents_hire', ok: true }, { toggle: 'compute', ok: true }] }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('create-agent-create'))
+    })
+    const sets = h.daemonCliPost.mock.calls.filter((c) => c[0] === 'agent-access/set')
+    expect(sets).toEqual([['agent-access/set', { workspace: 'max', toggles: ['agents_hire', 'compute'], value: true }]])
+    expect(useAgentTemplatesStore.getState().createOpen).toBe(false)
+    expect(h.openWorkspaceThread).toHaveBeenCalledWith('ws-max')
+  })
+
   it('closing is held while the agent is being made', async () => {
     await toReview()
     let release: (v: unknown) => void = () => {}

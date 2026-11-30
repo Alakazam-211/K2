@@ -26,6 +26,7 @@ import OwnerAccountPrompt from './components/OwnerAccountPrompt/OwnerAccountProm
 import AppsReadyOffer from './components/AppsReadyOffer/AppsReadyOffer'
 import { AgentReportsHost } from './components/AgentReports/AgentReportsHost'
 import { UnsavedChangesModalHost } from './components/UnsavedChangesModal/UnsavedChangesModal'
+import { PresenceConfirmHost } from './components/PresenceConfirm/PresenceConfirmHost'
 import { askBeforeBoardFileLoss } from './lib/board-file/board-file-tabs'
 import MemoryWatcher from './components/MemoryWatcher/MemoryWatcher'
 import HeartbeatScheduleDialog from './components/HeartbeatScheduleDialog/HeartbeatScheduleDialog'
@@ -1210,6 +1211,7 @@ function AppRoot(): React.JSX.Element {
       <CreateAgentSheet />
       <MemoryWatcher />
       <UnsavedChangesModalHost />
+      <PresenceConfirmHost />
       <HeartbeatScheduleDialog />
       <MergeDialog />
       {/* A call's video: its stage, and full screen. */}

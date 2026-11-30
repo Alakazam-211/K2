@@ -12,6 +12,7 @@
 
 import { create } from 'zustand'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
+import { turnOnAfterHire, type HireTurnOn } from '@/lib/hire-turn-on'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { onActiveHostChange } from '@/stores/connect-host'
 import {
@@ -438,6 +439,9 @@ export const useFirstRunStore = create<FirstRunStore>((set, get) => ({
     void get().load(scope)
     const seat = parseKesselSeat(out)
     if (!seat) throw new Error(`The server didn't say where ${LEAD_AGENT_NAME} is.`)
+    // 0.46.20: the setup made Kessel's switches off; one confirm turns them
+    // on (a cancel leaves them off and the toast says where to turn them on).
+    if (out && typeof out === 'object') await turnOnAfterHire(scope, out as HireTurnOn)
     return seat
   },
   restart: async (opts = {}, scope = primaryScope()) => {

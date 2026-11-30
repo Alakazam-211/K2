@@ -416,6 +416,13 @@ fn cards_row(inp: &StepIn<'_>, ctx: &mut RowCtx<'_>, out: &mut StepOut) {
             ctx.agent_asks = true;
             record(inp, &Some(t.clone()), CARDS_ROW, "granted", None);
         }
+        // A person's hire makes it off (`agent_access::hire_gate`): the
+        // person turns it on after, so what the agent asks is kept for
+        // then (its cards are filed at a start once the switch is on).
+        Err(c) if matches!(h, Hirer::Person { .. }) && needs_presence(&c.code) => {
+            ctx.agent_asks = true;
+            refuse(out, c)
+        }
         Err(c) => refuse(out, c),
     }
 }
@@ -485,7 +492,7 @@ fn switch_row(inp: &StepIn<'_>, ctx: &RowCtx<'_>, action: &str, out: &mut StepOu
         }
         // The person is here: a switch left off for its confirm is turned on
         // in Settings (`notice`), never a card.
-        Err(c) if needs_presence(&c.code) => refuse(out, &c.code, format!("{}; turn it on in Settings", c.why)),
+        Err(c) if needs_presence(&c.code) => refuse(out, &c.code, HIRE_MAKES_OFF.into()),
         // Asked at an earlier hire (the daemon's record): never twice.
         Err(_) if ctx.asked.iter().any(|a| a == action) => {
             out.rows.push(Decision::new(action, "card", Some("asked on a card already".into()), None));
@@ -503,7 +510,7 @@ fn person_cards_on(who: &Answerer, t: &Target) -> Result<(), Cant> {
     let act = p::Loosening::new(&t.id, "permission_cards", None);
     let cred = p::Credential::of_answerer(who, p::answer_phone());
     if let Err(r) = p::require_for_loosening(&cred, &act, p::Proof::None) {
-        return Err(cant(&route_code(&r), "it needs you present"));
+        return Err(cant(&route_code(&r), HIRE_MAKES_OFF));
     }
     p::mark_proven(&act);
     let r = crate::sidecar_routes::access_entry(who, &json!({ "toggle": "permission_cards", "workspace": t.id, "value": true }));
@@ -514,6 +521,9 @@ fn person_cards_on(who: &Answerer, t: &Target) -> Result<(), Cant> {
         Err(cant(&route_code(&r), "the setting refused it"))
     }
 }
+
+/// Why a person's hire left a switch off (0.46.20).
+const HIRE_MAKES_OFF: &str = "a hire makes it off: turn it on in Settings (one confirm turns on every switch the hire made off)";
 
 /// A refusal that means a person must be present (or at the desktop).
 fn needs_presence(code: &str) -> bool {

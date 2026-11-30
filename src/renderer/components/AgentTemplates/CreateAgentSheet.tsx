@@ -77,6 +77,7 @@ import {
   type TemplateDetail,
   type TemplateSummary,
 } from '@/lib/agent-templates-api'
+import { turnOnAfterHire } from '@/lib/hire-turn-on'
 import { asArray } from '@/lib/as-array'
 import { slugifyAddressToken } from '@/lib/federation'
 import { openWorkspaceThread } from '@/lib/open-workspace-thread'
@@ -471,6 +472,8 @@ function CreateAgentBody(): React.JSX.Element {
     setFailed(null)
     try {
       const made = await hireFromTemplate(scope, { ...request(false), launch: true })
+      // 0.46.20: the hire made its switches off; one confirm turns them on.
+      await turnOnAfterHire(scope, made)
       close()
       void openWorkspaceThread(made.id || made.workspaceId)
       // Fallback for an older daemon only: a newer one has already said hello.

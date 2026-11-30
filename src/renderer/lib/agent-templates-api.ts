@@ -15,6 +15,7 @@
 import { daemonCliGet, daemonCliPost, daemonCliPostQuery } from '@/lib/daemon-cli'
 import { httpCodeOf, httpDetailsOf, httpStatusOf } from '@/lib/daemon-http-error'
 import type { ServerScope } from '@/kessel/server-scope'
+import type { HireTurnOn } from '@/lib/hire-turn-on'
 import { PRODUCT_NAME } from '@/lib/brand'
 
 // ── Types (the daemon's JSON; camelCase from serde) ──────────────────
@@ -142,6 +143,12 @@ export interface HireResult {
    *  an older daemon, which leaves the hello to the caller. */
   helloDelivered?: boolean
   questions: HireQuestionState[]
+  /** 0.46.20: a hire makes the switches it would turn on off; these say
+   *  which, and carry the one request that turns them on with one confirm
+   *  (`lib/hire-turn-on`). Absent when nothing was left off. */
+  notice?: HireTurnOn['notice']
+  turnOn?: HireTurnOn['turnOn']
+  turnOnRequest?: HireTurnOn['turnOnRequest']
 }
 
 export interface HireRequest {

@@ -23,7 +23,7 @@ import {
   type DaemonWsAvailable,
 } from '@/kessel/daemon-ws'
 import { isWebClient } from '@/lib/is-web'
-import { hasConfirmToken, presenceAskOf, presenceToken } from '@/lib/presence-confirm'
+import { hasConfirmToken, presenceAskOf, presenceHost, presenceToken, type PresenceAsk } from '@/lib/presence-confirm'
 import { assertScopeMayPost, type ServerScope } from '@/kessel/server-scope'
 import { assertServerScope } from '@/kessel/assert-scope'
 import type { ConnectHost } from '@/stores/connect-host'
@@ -609,6 +609,15 @@ export async function daemonCliGetText(
   return parseDaemonText(res, text)
 }
 
+/** The person's one confirm for a presence ask: the app's confirm sheet
+ *  when it mounted one (Touch ID or a password, as the server offers),
+ *  else Touch ID straight from the server. Null: none given. */
+async function confirmFor(scope: ServerScope, ask: PresenceAsk): Promise<string | null> {
+  const h = presenceHost()
+  if (h) return h(scope, ask)
+  return presenceToken((r, b) => daemonCliPostOnce(scope, r, b), ask)
+}
+
 /**
  * POST /cli/<route>[?token=<token>] with `body` JSON-encoded. `body`
  * fields go in the body, NOT the query string — passwords and large
@@ -636,7 +645,7 @@ export async function daemonCliPost<T = unknown>(
     // confirm (`lib/presence-confirm`), then the same write once more.
     const ask = hasConfirmToken(body) ? null : presenceAskOf(err)
     if (!ask) throw err
-    const token = await presenceToken((r, b) => daemonCliPostOnce(scope, r, b), ask)
+    const token = await confirmFor(scope, ask)
     if (!token) throw err
     const withToken = { ...(typeof body === 'object' && body !== null ? body : {}), confirmToken: token }
     return daemonCliPostOnce<T>(scope, route, withToken, opts)
@@ -737,7 +746,7 @@ export async function daemonCliPostQuery<T = unknown>(
     // 0.46.20: the same presence confirm as `daemonCliPost`, as a query param.
     const ask = params && 'confirmToken' in params ? null : presenceAskOf(err)
     if (!ask) throw err
-    const token = await presenceToken((r, b) => daemonCliPostOnce(scope, r, b), ask)
+    const token = await confirmFor(scope, ask)
     if (!token) throw err
     const again = await postQueryWithOldServerFallback(scope, route, { ...(params ?? {}), confirmToken: token })
     return parseDaemonResponse<T>(again.res, again.text)

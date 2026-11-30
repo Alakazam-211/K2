@@ -14,8 +14,10 @@
 //! phone or a permission card, only at the desktop with a confirm.
 //!
 //! A person's hire or setup step (a template hire, `/v1/w`, the first-run
-//! Kessel setup) turns each switch on with its own confirm from the request
-//! (`super::hire_gate`); without it the agent is made with the switch off.
+//! Kessel setup) never turns a switch on: the agent is made with each one
+//! off and the answer says which, and how to turn them on
+//! (`super::hire_gate`). One confirm may turn several of one agent's
+//! switches on together (`super::batch`, bound to exactly that list).
 //!
 //! The values are read once, typed ([`Value`]), before the gate: a value
 //! that is not exactly on or off for its switch is refused, so no other
@@ -59,8 +61,9 @@ pub const DOORS: &[&str] = &[
     "/cli/agents-manage-skin",
     "/cli/compute/agents/set",
     "/cli/db/create",
-    // A person's hire or setup step (`hire_gate`): without its confirms the
-    // agent is made with the switch off.
+    // A person's hire or setup step (`hire_gate`): the agent is always made
+    // with the switch off, and the answer says how to turn it on (one
+    // confirm for the lot, `batch`, through `super::SET` above).
     crate::hire_routes::CLI_HIRE,
     "/v1/w",
     "/cli/first-run/kessel",
@@ -266,9 +269,14 @@ pub(crate) fn writer_check(body: &Json) -> Result<(), CliResponse> {
 
 fn gate(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, CliResponse> {
     let from_card = matches!(proof, Proof::Card { .. });
-    // A person's hire or setup step: each switch takes its own confirm.
+    // A person's hire or setup step: every switch stays off.
     if let Some(r) = super::hire_gate::in_step(cred, act) {
         return r;
+    }
+    // One of a batch the person just confirmed (`super::batch`): only that
+    // person's own credential, only the switches the confirm named, once.
+    if !from_card && super::batch::take_proven(cred, act) {
+        return Ok("batch-confirm".into());
     }
     match cred {
         Credential::Other => Err(refuse(
@@ -602,7 +610,7 @@ pub fn confirm_reason(action: &str, bound: Option<&str>) -> Option<Result<String
         return None;
     }
     let b = bound.unwrap_or("").trim();
-    if let Some(r) = super::hire_gate::confirm_reason(b) {
+    if let Some(r) = super::batch::confirm_reason(b) {
         return Some(r);
     }
     if let Some(r) = crate::permission::store::get(b).ok().flatten().or_else(|| crate::permission::store::get_by_display_id(b).ok().flatten()) {

@@ -351,6 +351,7 @@ fn every_permission_card_that_loosens_takes_the_confirm_and_keeps_the_desktop_on
     let _home = crate::test_support::TempHome::new();
     let ws = seed("pcard");
     let mut n = 0;
+    let mut desktop_only_cards: Vec<&str> = Vec::new();
     // Every standing card that turns an agent switch on: the switches and
     // "Let this agent add connections".
     let cards = crate::permission::actions::switches::actions().into_iter().chain(crate::permission::actions::connections::actions());
@@ -368,8 +369,11 @@ fn every_permission_card_that_loosens_takes_the_confirm_and_keeps_the_desktop_on
             Applied::Refused { code, .. } => assert!(code == presence::CONFIRM_REQUIRED || code == super::DESKTOP_ONLY, "{}: {code}", r.spec.id),
             Applied::Done { .. } => panic!("{}: a card turned a switch on with nobody present", r.spec.id),
         }
-        // A card never loosens the desktop-only set, confirm or not.
-        if r.spec.id.contains("vault") && r.spec.id.contains("manage") {
+        // A card never loosens the desktop-only set, confirm or not
+        // (vault_manage, compute_manage, compute_operate).
+        let gate = crate::permission::actions::switches::gate_toggle_of(r.spec.id);
+        if gate.is_some_and(|t| super::desktop_only(t, true)) {
+            desktop_only_cards.push(r.spec.id);
             match (r.apply)(&ctx, &Answerer::OwnerToken, Some("any-token")) {
                 Applied::Refused { code, .. } => assert_eq!(code, super::DESKTOP_ONLY, "{}", r.spec.id),
                 Applied::Done { .. } => panic!("{}: applied", r.spec.id),
@@ -377,7 +381,10 @@ fn every_permission_card_that_loosens_takes_the_confirm_and_keeps_the_desktop_on
         }
     }
     assert!(n >= 21, "only {n} loosening cards");
+    desktop_only_cards.sort_unstable();
+    assert_eq!(desktop_only_cards, ["compute.manage", "compute.operate", "vault.manage"], "the desktop-only cards");
     assert_ne!(column(&ws, "agents_can_manage_vault"), json!(1));
+    assert_ne!(column(&ws, "agents_can_operate_compute"), json!(1));
     assert_ne!(column(&ws, "agents_can_create_connections"), json!(1));
 }
 

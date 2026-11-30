@@ -1009,11 +1009,6 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
         Ok(g) => g,
         Err(r) => return r,
     };
-    // The switches the person turns on for Kessel: each takes its confirm.
-    let confirms = match crate::agent_access::hire_gate::tokens_of(&v) {
-        Ok(t) => t,
-        Err(r) => return r,
-    };
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {
@@ -1089,7 +1084,9 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     let target = crate::first_run_grants::Target { id: report.workspace_id.clone(), path: report.path.clone(), handle: report.handle.clone() };
     let group = join_focus_group(&report, group.as_deref());
     after_make(&report);
-    let ((cards, granted), left) = crate::agent_access::hire_gate::with_confirms(confirms, || {
+    // Kessel's starter switches are made off (`agent_access::hire_gate`):
+    // the answer names them and the one confirm that turns them on.
+    let ((cards, granted), left) = crate::agent_access::hire_gate::with_switches_off(|| {
         let cards = crate::first_run_grants::cards_on(&target, &grantor);
         let set = crate::first_run_grants::with_extras(k2_core::hire::starter_permissions::KESSEL_STARTER_PERMISSIONS);
         (cards, crate::first_run_grants::grant_set(&set, &target, &grantor))

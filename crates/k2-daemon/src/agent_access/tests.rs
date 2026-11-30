@@ -353,6 +353,48 @@ fn on_from_a_phone_through_set_is_refused_and_off_follows_the_rules() {
     assert_eq!(hire_on(&s.ws), 0);
 }
 
+fn operate_on(ws: &Ws) -> i64 {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT agents_can_operate_compute FROM projects WHERE id = ?1", rusqlite::params![ws.id], |r| r.get(0)).expect("row")
+}
+
+/// "Let this agent operate compute nodes" ON is desktop-only (the
+/// Steward's 11-30 ruling). The phone build in TestFlight still offers ON
+/// for it, so POST /cli/agent-access/request-on itself answers
+/// `desktop_only` (the phone shows "Turn it on from the desktop."), as for
+/// compute_manage and vault_manage; `/set` from the phone the same. OFF
+/// from the phone stays a tap; the desktop turns it on with a confirm.
+#[test]
+fn compute_operate_on_is_desktop_only_and_off_from_a_phone_is_a_tap() {
+    let s = setup();
+    let caller = Caller::Login { username: s.owner.clone() };
+    let ask_body = json!({ "workspace": s.ws.handle, "toggle": "compute_operate" }).to_string();
+    let r = super::tcp::handle(super::REQUEST_ON, &Door::Phone(s.phone.clone()), true, ask_body.as_bytes());
+    assert_refused(&r, "403 Forbidden", super::DESKTOP_ONLY);
+    assert!(body(&r)["error"]["hint"].as_str().expect("hint").contains("operate compute nodes"), "{}", r.body);
+    let on = json!({ "toggle": "compute_operate", "workspace": s.ws.handle, "value": true }).to_string();
+    let r = super::set_route(caller.clone(), Some(s.phone.clone()), on.as_bytes(), "tunnel");
+    assert_refused(&r, "403 Forbidden", super::DESKTOP_ONLY);
+    // A confirm from the phone's login changes nothing either.
+    let tok = loosen_token(&s.ws, "compute_operate", &format!("connect:{}", s.owner));
+    let with_tok = json!({ "toggle": "compute_operate", "workspace": s.ws.handle, "value": true, "confirmToken": tok }).to_string();
+    let r = super::set_route(caller.clone(), Some(s.phone.clone()), with_tok.as_bytes(), "tunnel");
+    assert_refused(&r, "403 Forbidden", super::DESKTOP_ONLY);
+    assert_eq!(operate_on(&s.ws), 0);
+    // The desktop, with the person present, turns it on.
+    let tok = loosen_token(&s.ws, "compute_operate", &format!("connect:{}", s.owner));
+    let with_tok = json!({ "toggle": "compute_operate", "workspace": s.ws.handle, "value": true, "confirmToken": tok }).to_string();
+    let r = super::set_route(caller.clone(), None, with_tok.as_bytes(), "tunnel");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(operate_on(&s.ws), 1);
+    // OFF from the phone: a tap.
+    let off = json!({ "toggle": "compute_operate", "workspace": s.ws.handle, "value": false }).to_string();
+    let r = super::set_route(caller, Some(s.phone.clone()), off.as_bytes(), "tunnel");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(operate_on(&s.ws), 0);
+}
+
 #[test]
 fn off_from_a_phone_keeps_the_owner_rules() {
     let s = setup();
@@ -604,7 +646,7 @@ fn request_on_refusals() {
     let r = super::tcp::handle(super::REQUEST_ON, &Door::Phone(s.phone.clone()), false, b"");
     assert_eq!(r.status, "405 Method Not Allowed");
     // The desktop-only set.
-    for t in ["vault_manage", "compute_manage"] {
+    for t in ["vault_manage", "compute_manage", "compute_operate"] {
         assert_refused(&ask(&s.phone, &s.ws, t).expect_err(t), "403 Forbidden", super::DESKTOP_ONLY);
     }
     // Not an Agent-tab switch.

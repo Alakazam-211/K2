@@ -152,8 +152,8 @@ pub(crate) fn gate_name(switch: &str) -> &str {
 }
 
 /// One switch through the Settings route's entry, as the person, after
-/// the loosening gate: the setup request's confirm for it
-/// (`agent_access::hire_gate`), else it stays off.
+/// the loosening gate. In the setup step (`agent_access::hire_gate`) the
+/// gate leaves it off and the answer says how to turn it on.
 fn person_on(who: &Answerer, t: &Target, switch: &str) -> crate::cli_response::CliResponse {
     use crate::agent_access::presence as p;
     let act = p::Loosening::new(&t.id, gate_name(switch), None);
@@ -257,23 +257,6 @@ pub(crate) fn cards_on(t: &Target, by: &Grantor) -> Result<(), String> {
             Ok(())
         }
     }
-}
-
-/// Tests: the confirms a person sends with Kessel's setup, one per starter
-/// switch and its cards switch, bound to `hire:<handle>:<toggle>`
-/// (`agent_access::hire_gate`); `stamp` is the vault's (`owner`,
-/// `connect:<login>`).
-#[cfg(test)]
-pub(crate) fn kessel_confirms(handle: &str, stamp: &str) -> serde_json::Value {
-    let vault = crate::vault::ensure_test_vault();
-    let toggles = std::iter::once("permission_cards")
-        .chain(with_extras(k2_core::hire::starter_permissions::KESSEL_STARTER_PERMISSIONS).into_iter().filter_map(standing_switch).map(gate_name));
-    let mut m = serde_json::Map::new();
-    for t in toggles {
-        let bound = crate::agent_access::hire_gate::bound(handle, t);
-        m.insert(t.to_string(), json!(vault.confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&bound), stamp, "local-auth")));
-    }
-    serde_json::Value::Object(m)
 }
 
 #[cfg(test)]

@@ -89,6 +89,7 @@ import { __resetRemoteSessionForTests } from './remote-session'
 import { primaryScope } from '@/kessel/server-scope'
 import { DaemonHttpError, httpCodeOf, httpStatusOf } from './daemon-http-error'
 import { zenStoreErrorFrom } from './zen/zen-custom-store'
+import { setPresenceHost } from './presence-confirm'
 
 const LOCAL_CREDS = { port: 47800, token: 'local-tok', host: '127.0.0.1', secure: false }
 const SECURE_CREDS = { port: 443, token: 'remote-tok', host: 'rosson.k2.dev', secure: true }
@@ -233,6 +234,51 @@ describe('daemonCliPost — body in body, token in query', () => {
     expect(e.daemonCode).toBe('resync')
     expect(e.reapedRev).toBe(209)
     expect(e.wire.message).toBe('your cursor is older than kept history; list again')
+  })
+})
+
+describe('daemonCliPost — turning a switch on asks the app’s confirm sheet once (0.46.20)', () => {
+  beforeEach(() => {
+    mem.clear()
+    __resetConnectHostStoreForTests()
+    getDaemonWsMock.mockReset()
+    invalidateDaemonWsMock.mockReset()
+    setPresenceHost(null)
+  })
+
+  const ask = { code: 'vault_confirm_required', hint: 'needs you present', action: 'agent-access-on', secretId: 'w1:batch:agents_hire,compute' }
+
+  it('the sheet’s token goes with the same write, once', async () => {
+    getDaemonWsMock.mockResolvedValue(LOCAL_CREDS)
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(fakeRes({ status: 403, body: JSON.stringify({ ok: false, error: ask }) }))
+      .mockResolvedValueOnce(fakeRes({ body: JSON.stringify({ ok: true }) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const host = vi.fn(async () => 'tok_9')
+    setPresenceHost(host)
+    const body = { workspace: 'w1', toggles: ['agents_hire', 'compute'], value: true }
+    expect(await daemonCliPost(primaryScope(), 'agent-access/set', body)).toEqual({ ok: true })
+    expect(host).toHaveBeenCalledWith(primaryScope(), { action: 'agent-access-on', secretId: ask.secretId })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({ ...body, confirmToken: 'tok_9' })
+    setPresenceHost(null)
+  })
+
+  it('cancelled: nothing more is sent and the refusal stands', async () => {
+    getDaemonWsMock.mockResolvedValue(LOCAL_CREDS)
+    const fetchMock = vi.fn(async () => fakeRes({ status: 403, body: JSON.stringify({ ok: false, error: ask }) }))
+    vi.stubGlobal('fetch', fetchMock)
+    setPresenceHost(async () => null)
+    const err = await daemonCliPost(primaryScope(), 'agent-access/set', { workspace: 'w1', toggle: 'agents_hire', value: true }).then(
+      () => {
+        throw new Error('expected a refusal')
+      },
+      (e: unknown) => e,
+    )
+    expect(httpCodeOf(err)).toBe('vault_confirm_required')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    setPresenceHost(null)
   })
 })
 

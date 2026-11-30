@@ -8955,8 +8955,7 @@ async fn handle_one_request(
         }
         // Signed approvals (prd-signed-approvals-v1 S1): the whole arm is approve/tcp.rs.
         p if crate::approve::routes::is_route(p) => crate::approve::tcp::serve(&mut *stream, &mut buf, is_post, p, &path, &query, bearer_token.as_deref(), state.token.as_str()).await,
-        // The card answer record (prd-permission-card-tiers-v1 §7.5): people
-        // only, live whatever the admin switch says.
+        // The card answer record (prd-permission-card-tiers-v1 §7.5): people only, live whatever the admin switch says.
         p if crate::cards_routes::is_route(p) => crate::cards_routes::serve(&mut *stream, &mut buf, is_post, p, &path, &query, bearer_token.as_deref(), state.token.as_str()).await,
         // Permission cards (prd-agent-settings-cards-v1 rev 3.1 §2.4, lane
         // A1). Skipped while the server switch is off, so the family

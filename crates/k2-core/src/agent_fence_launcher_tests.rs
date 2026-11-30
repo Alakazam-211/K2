@@ -33,13 +33,13 @@ fn script(p: &Path, body: &str) {
 
 fn view_with(home: &Path, k2: &Path, ws: &Path, tmp: &Path, launchers: &[PathBuf]) -> FenceView {
     let env = BTreeMap::new();
-    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers };
+    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers, workspaces: None };
     default_view_in(&i, &[]).expect("the fenced view")
 }
 
 fn roots_for(home: &Path, k2: &Path, ws: &Path, tmp: &Path, launchers: &[PathBuf]) -> Vec<PathBuf> {
     let env = BTreeMap::new();
-    let base = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[] };
+    let base = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
     let v = default_view_in(&base, &[]).expect("the fenced view");
     launcher_roots(&ViewInputs { launchers, ..base }, &v, &[])
 }

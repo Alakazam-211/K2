@@ -11,7 +11,8 @@
 //!    reads `/proc/self/cgroup` back: anything else ends the spawn;
 //! 2. with a fence: sets no-new-privileges and applies one Landlock
 //!    ruleset (the [`FenceView`]): read-write for the workspace, its
-//!    private temp dir, its own harness login and the shared build caches;
+//!    private temp dir, its own harness login (of Claude Code's project
+//!    folders, only its own workspace's) and the shared build caches;
 //!    read-only for the system and the toolchains; nothing else. No rule
 //!    covers `/sys/fs/cgroup` for writing or `~/.k2` (only its CLI, the
 //!    daemon's port file and its own login slot), so the agent can't leave
@@ -108,6 +109,11 @@ pub struct ViewInputs<'a> {
     /// (Claude Code's `~/.local/bin/claude` → `~/.local/share/claude/versions/<v>`)
     /// gets that install read-only ([`launcher_roots`]). Empty: none.
     pub launchers: &'a [PathBuf],
+    /// Every workspace folder registered on this server
+    /// ([`registered_workspaces`]): a Claude Code project folder another
+    /// workspace's path also names is never opened ([`claude_project_dir`]).
+    /// `None`: not known, and no Claude Code project folder is opened.
+    pub workspaces: Option<&'a [PathBuf]>,
 }
 
 /// System paths an agent reads (and executes from).
@@ -134,6 +140,20 @@ pub const HOME_CACHES_RW: &[&str] = &[
     ".cargo/registry", ".cargo/git", ".npm", ".bun/install/cache", ".cache/pip", ".cache/uv", ".cache/go-build",
     "go/pkg/mod", ".cache/pnpm", ".local/share/pnpm/store", ".cache/yarn",
 ];
+
+/// Claude Code's config folder variable (a slot, or the tool's own home).
+const CLAUDE_VAR: &str = "CLAUDE_CONFIG_DIR";
+
+/// Folders Claude Code writes in its config folder on every run. A fenced
+/// session opens that folder's entries one by one (never the folder: it
+/// holds every workspace's `projects/<name>`), so it can't make a new entry
+/// there; [`prepare_claude_home`] makes these first.
+pub const CLAUDE_SESSION_DIRS: &[&str] =
+    &["todos", "shell-snapshots", "statsig", "session-env", "file-history", "plans", "debug", "ide", "paste-cache"];
+
+/// The longest project folder name Claude Code uses as is; a longer one
+/// gets a hash added, which K2 doesn't compute, so nothing is opened.
+pub const CLAUDE_PROJECT_NAME_MAX: usize = 200;
 
 /// The harness homes a session may run on: env var, default dir, default
 /// extra file.
@@ -699,29 +719,134 @@ pub fn fd_path(f: &std::fs::File) -> Option<PathBuf> {
     }
 }
 
+/// The home a session's harness variable names, when set: `(dir, slot)`.
+/// Only one login slot (`~/.k2/llm-accounts/<tool>/<id>`), the tool's own
+/// default home, or the home the daemon itself was started with for that
+/// tool (its owner's choice). Anything else refuses (review F2).
+fn pinned_home(i: &ViewInputs, slots: &Path, var: &str, tool_home: &Path) -> Result<Option<(PathBuf, bool)>, String> {
+    let Some(dir) = i.env.get(var).map(String::as_str).filter(|v| !v.trim().is_empty()) else { return Ok(None) };
+    let dir = PathBuf::from(dir);
+    let rel = dir.strip_prefix(slots).ok().map(|r| r.components().count());
+    let slot = rel == Some(2) && !dir.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    let daemon_own = std::env::var(var).ok().filter(|d| !d.trim().is_empty()).map(PathBuf::from);
+    let known = slot || canon(&dir) == canon(tool_home) || daemon_own.as_deref().is_some_and(|d| canon(d) == canon(&dir));
+    if !known {
+        return Err(format!("{var} points at {}, which is neither its login slot nor the tool's own home", dir.display()));
+    }
+    if under(&canon(&dir), &canon(i.k2_home)) && !slot {
+        return Err(format!("{var} points inside ~/.k2 but not at one login slot: {}", dir.display()));
+    }
+    Ok(Some((dir, slot)))
+}
+
+/// The Claude Code config folder this session runs on (its slot, or
+/// `~/.claude`), or why the view refuses it.
+fn claude_home(i: &ViewInputs) -> Result<PathBuf, String> {
+    let tool_home = i.home.join(".claude");
+    Ok(pinned_home(i, &i.k2_home.join("llm-accounts"), CLAUDE_VAR, &tool_home)?.map(|(d, _)| d).unwrap_or(tool_home))
+}
+
+/// This workspace's own project folder in the Claude Code config folder
+/// `dir`: `<dir>/projects/<name>`, where the name is the workspace's real
+/// path as Claude Code writes it ([`crate::chat_history::claude_project_hash`]:
+/// every character but a letter or digit becomes `-`). Refused when another
+/// registered workspace's path gives the same name (`/w/a-b` and `/w/a/b`
+/// both give `-w-a-b`), when the registered workspaces aren't known, when
+/// the name is longer than Claude Code uses as is, or when `projects` or
+/// the folder itself is a link (a link made before the fence went on would
+/// open its target).
+pub fn claude_project_dir(i: &ViewInputs, dir: &Path) -> Result<PathBuf, String> {
+    let ws = canon(i.workspace);
+    let name = crate::chat_history::claude_project_hash(&s(&ws));
+    if name.len() > CLAUDE_PROJECT_NAME_MAX {
+        return Err(format!("the workspace's Claude Code project name is longer than {CLAUDE_PROJECT_NAME_MAX} characters"));
+    }
+    let Some(others) = i.workspaces else { return Err("the server's registered workspaces aren't known".into()) };
+    if let Some(o) = others.iter().find(|o| canon(o) != ws && crate::chat_history::claude_project_hash(&s(o)) == name) {
+        return Err(format!("another workspace ({}) has the same Claude Code project name ({name})", o.display()));
+    }
+    let projects = canon(dir).join("projects");
+    let own = projects.join(&name);
+    for p in [&projects, &own] {
+        if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!("{} is a link", p.display()));
+        }
+    }
+    Ok(own)
+}
+
+/// The rules for a Claude Code config folder: each of its entries but
+/// `projects`, read-write as they are (a link is never a rule: a slot's
+/// links get theirs from [`slot_links`]), and of `projects` only this
+/// workspace's own folder ([`claude_project_dir`]). Never the folder
+/// itself: a rule there would reach every workspace's project folder.
+fn claude_home_rules(i: &ViewInputs, dir: &Path, v: &mut FenceView) {
+    if let Ok(rd) = std::fs::read_dir(canon(dir)) {
+        let mut kids: Vec<std::fs::DirEntry> = rd.flatten().collect();
+        kids.sort_by_key(|e| e.file_name());
+        for e in kids {
+            if e.file_name() == "projects" || e.file_type().map_or(true, |t| t.is_symlink()) {
+                continue;
+            }
+            v.rw.push(s(&e.path()));
+        }
+    }
+    match claude_project_dir(i, dir) {
+        Ok(p) => v.rw.push(s(&p)),
+        Err(why) => crate::log_debug!("[agents] fence view: no Claude Code project folder opened: {why}"),
+    }
+}
+
+/// Before a fenced session's view is built: make its Claude Code project
+/// folder and [`CLAUDE_SESSION_DIRS`] in the config folder it runs on, so
+/// the view names them (a fenced session can't make them itself). Nothing
+/// is made through a link, nor when the view would refuse the folder.
+pub fn prepare_claude_home(i: &ViewInputs) {
+    let Ok(dir) = claude_home(i) else { return };
+    if let Ok(own) = claude_project_dir(i, &dir) {
+        if let Err(e) = std::fs::create_dir_all(&own) {
+            crate::log_debug!("[agents] fence view: can't make {}: {e}", own.display());
+        }
+    }
+    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    for name in CLAUDE_SESSION_DIRS {
+        let p = dir.join(name);
+        if std::fs::symlink_metadata(&p).is_err() {
+            if let Err(e) = std::fs::create_dir(&p) {
+                crate::log_debug!("[agents] fence view: can't make {}: {e}", p.display());
+            }
+        }
+    }
+}
+
+/// The workspace folders registered on this server (`None`: no database,
+/// or it can't be read).
+pub fn registered_workspaces() -> Option<Vec<PathBuf>> {
+    let db = crate::db::try_shared()?;
+    db.read(|c| -> rusqlite::Result<Vec<PathBuf>> {
+        let mut st = c.prepare("SELECT path FROM projects WHERE path IS NOT NULL AND path != ''")?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| r.map(PathBuf::from)).collect()
+    })
+    .map_err(|e| crate::log_debug!("[agents] fence view: the registered workspaces can't be read: {e}"))
+    .ok()
+}
+
 /// The harness logins this session runs on: exactly its own slot when
 /// pinned (`~/.k2/llm-accounts/<tool>/<id>/`), else the tool's own home.
+/// A Claude Code home is opened entry by entry ([`claude_home_rules`]).
 fn harness_rules(i: &ViewInputs, slots: &Path, v: &mut FenceView) -> Result<(), String> {
     for (var, default_dir, default_file) in HARNESS_HOMES {
-        match i.env.get(*var).map(String::as_str).filter(|v| !v.trim().is_empty()) {
-            Some(dir) => {
-                let dir = PathBuf::from(dir);
-                let tool_home = i.home.join(default_dir);
-                // Only one login slot (`~/.k2/llm-accounts/<tool>/<id>`), the
-                // tool's own default home, or the home the daemon itself was
-                // started with for that tool (its owner's choice). Anything
-                // else gets no rule and the spawn refuses (review F2).
-                let rel = dir.strip_prefix(slots).ok().map(|r| r.components().count());
-                let slot = rel == Some(2) && !dir.components().any(|c| matches!(c, std::path::Component::ParentDir));
-                let daemon_own = std::env::var(var).ok().filter(|d| !d.trim().is_empty()).map(PathBuf::from);
-                let known = slot || canon(&dir) == canon(&tool_home) || daemon_own.as_deref().is_some_and(|d| canon(d) == canon(&dir));
-                if !known {
-                    return Err(format!("{var} points at {}, which is neither its login slot nor the tool's own home", dir.display()));
+        let tool_home = i.home.join(default_dir);
+        match pinned_home(i, slots, var, &tool_home)? {
+            Some((dir, slot)) => {
+                if *var == CLAUDE_VAR {
+                    claude_home_rules(i, &dir, v);
+                } else {
+                    v.rw.push(s(&dir));
                 }
-                if under(&canon(&dir), &canon(i.k2_home)) && !slot {
-                    return Err(format!("{var} points inside ~/.k2 but not at one login slot: {}", dir.display()));
-                }
-                v.rw.push(s(&dir));
                 // A slot's links into the tool's own home: only the ones K2's
                 // slot code makes, each to the same-named entry there.
                 if slot {
@@ -737,7 +862,11 @@ fn harness_rules(i: &ViewInputs, slots: &Path, v: &mut FenceView) -> Result<(), 
                 }
             }
             None => {
-                v.rw.push(s(&i.home.join(default_dir)));
+                if *var == CLAUDE_VAR {
+                    claude_home_rules(i, &tool_home, v);
+                } else {
+                    v.rw.push(s(&tool_home));
+                }
                 if let Some(f) = default_file {
                     v.rw.push(s(&i.home.join(f)));
                 }
@@ -1341,7 +1470,7 @@ mod tests {
         std::fs::write(home.join(".ssh/id_ed25519"), "KEY").unwrap();
         std::fs::write(k2.join("daemon.token"), "TOKEN").unwrap();
         let env = BTreeMap::new();
-        let view = |ws: &Path| default_view(&ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] });
+        let view = |ws: &Path| default_view(&ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None });
         // `.git` naming ~/.ssh.
         std::fs::write(ws.join(".git"), format!("gitdir: {}\n", home.join(".ssh").display())).unwrap();
         let r = AgentReach { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: Some(&tmp), fenced: true };
@@ -1396,7 +1525,7 @@ mod tests {
         // The view: the vault's folder is opened, read-only.
         let mut env = BTreeMap::new();
         env.insert(SECRETS_DIR_ENV.to_string(), other.display().to_string());
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&own), launchers: &[] };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&own), launchers: &[], workspaces: None };
         let v = default_view_in(&i, &[secrets.clone()]).unwrap();
         assert!(covers(&v.ro, &own) && !covers(&v.rw, &own), "the session's own folder is read only: {:?}", v.ro);
         for (name, rules) in [("ro", &v.ro), ("rw", &v.rw)] {
@@ -1404,15 +1533,15 @@ mod tests {
         }
         assert!(covers(&v.ro, &k2.join("hooks")), "the hooks are read and run: {:?}", v.ro);
         // No vault folder: nothing under the root opens, whatever the environment says.
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
         let v = default_view_in(&i, &[secrets.clone()]).unwrap();
         assert!(!covers(&v.ro, &other) && !covers(&v.rw, &other) && !covers(&v.ro, &own), "{:?}", v.ro);
         // A folder outside every root, named as the session's own: nothing is
         // opened for it, so the view is the one that names no folder. (Is it
         // open at all? That depends on where the temp folder sits: under a
         // system rule such as /tmp or /var, it is open like the rest there.)
-        let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] };
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other), launchers: &[] };
+        let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other), launchers: &[], workspaces: None };
         // Compared on this test's own folders: `root` sits under a system
         // rule (/tmp, /var), so each view also lists what sits beside `root`
         // and beside each folder above it, where other tests (in this
@@ -1556,7 +1685,7 @@ mod tests {
     }
 
     fn inputs<'a>(home: &'a Path, k2: &'a Path, ws: &'a Path, tmp: &'a Path, env: &'a BTreeMap<String, String>) -> ViewInputs<'a> {
-        ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None, launchers: &[] }
+        ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None, launchers: &[], workspaces: None }
     }
 
     #[test]
@@ -1585,8 +1714,14 @@ mod tests {
             }
         }
         assert!(!v.rw.iter().any(|p| p == "/sys" || p == "/sys/fs/cgroup"), "no write under /sys");
-        // The pool login's own homes when no slot is pinned.
-        assert!(v.rw.contains(&"/home/k2/.claude".to_string()) && v.rw.contains(&"/home/k2/.claude.json".to_string()));
+        // The pool login's own homes when no slot is pinned: Claude Code's
+        // config folder only entry by entry, never as a whole.
+        assert!(!v.rw.contains(&"/home/k2/.claude".to_string()) && v.rw.contains(&"/home/k2/.claude.json".to_string()), "{:?}", v.rw);
+        // With the registered workspaces known: its own project folder.
+        let none: Vec<PathBuf> = Vec::new();
+        let v = default_view(&ViewInputs { workspaces: Some(none.as_slice()), ..inputs(home, &k2, &ws, &tmp, &env) }).unwrap();
+        assert!(v.rw.contains(&"/home/k2/.claude/projects/-home-k2-DevProjects-A".to_string()), "{:?}", v.rw);
+        assert!(!v.rw.iter().chain(&v.ro).any(|p| p == "/home/k2/.claude" || p == "/home/k2/.claude/projects"), "{:?}", v.rw);
     }
 
     #[test]
@@ -1597,9 +1732,14 @@ mod tests {
         let tmp = PathBuf::from("/tmp/x");
         let mut env = BTreeMap::new();
         env.insert("CLAUDE_CONFIG_DIR".to_string(), "/home/k2/.k2/llm-accounts/claude/acct-1".to_string());
-        let v = default_view(&inputs(home, &k2, &ws, &tmp, &env)).unwrap();
-        assert!(v.rw.contains(&"/home/k2/.k2/llm-accounts/claude/acct-1".to_string()));
-        assert!(!v.rw.iter().any(|p| p == "/home/k2/.claude" || p == "/home/k2/.k2/llm-accounts" || p == "/home/k2/.k2/llm-accounts/claude"));
+        let none: Vec<PathBuf> = Vec::new();
+        let v = default_view(&ViewInputs { workspaces: Some(none.as_slice()), ..inputs(home, &k2, &ws, &tmp, &env) }).unwrap();
+        assert!(v.rw.contains(&"/home/k2/.k2/llm-accounts/claude/acct-1/projects/-home-k2-w-A".to_string()), "{:?}", v.rw);
+        assert!(!v.rw.iter().any(|p| p == "/home/k2/.claude"
+            || p == "/home/k2/.k2/llm-accounts"
+            || p == "/home/k2/.k2/llm-accounts/claude"
+            || p == "/home/k2/.k2/llm-accounts/claude/acct-1"
+            || p == "/home/k2/.k2/llm-accounts/claude/acct-1/projects"));
         // Not one slot: the wallet itself, or another part of ~/.k2.
         for bad in ["/home/k2/.k2/llm-accounts", "/home/k2/.k2/llm-accounts/claude", "/home/k2/.k2", "/home/k2/.k2/llm-accounts/claude/a/b"] {
             env.insert("CLAUDE_CONFIG_DIR".to_string(), bad.to_string());
@@ -1772,3 +1912,7 @@ mod device_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "agent_fence_terminal_tests.rs"]
 mod terminal_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_claude_tests.rs"]
+mod claude_tests;

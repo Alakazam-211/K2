@@ -604,7 +604,8 @@ pub fn wrap_with(
         // root puts it there, else the shared mode.
         let scoped = device_ok && iso.identity && crate::agent_scope::scope_placement() && iso.scope.is_some();
         spec.terminals = Some(crate::agent_terminals::TerminalsSpec::new(crate::agent_terminals::box_mode(scoped)));
-        let view = default_view(&ViewInputs {
+        let workspaces = crate::agent_fence::registered_workspaces();
+        let inputs = ViewInputs {
             home: &home,
             k2_home: &k2_home,
             workspace: ws,
@@ -612,7 +613,12 @@ pub fn wrap_with(
             env: &env,
             own_secrets: iso.secrets_dir.as_deref(),
             launchers: &launchers,
-        })?;
+            workspaces: workspaces.as_deref(),
+        };
+        // Its own Claude Code project folder (and the folders Claude Code
+        // writes each run) exist before the view names them.
+        crate::agent_fence::prepare_claude_home(&inputs);
+        let view = default_view(&inputs)?;
         spec.fence = Some(view);
         fence_env(&mut spec, &tmp);
         // M2: the Unix-socket block (enforce where supported, `K2_AGENT_SOCKBLOCK`).

@@ -1820,6 +1820,7 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
             env: &env,
             own_secrets: None,
             launchers: &[],
+            workspaces: None,
         })
         .map_err(|e| err("fence_unavailable", 409, e))?;
     }

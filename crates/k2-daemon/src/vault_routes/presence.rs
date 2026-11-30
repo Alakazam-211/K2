@@ -24,6 +24,8 @@
 //!   check, so their passwords are ones a person chose. On a server with no
 //!   owner login yet, the first one is made from a terminal outside K2
 //!   (`terminal`, the vault socket's person check), for that change only.
+//!   It refuses a background program; it is not a barrier against anyone
+//!   with root on the server.
 //! - **An owner Connect login** (any OS): that login's own password
 //!   (`connect-password`).
 //!
@@ -434,7 +436,11 @@ pub fn finish(
         OWNER_LOGIN_PASSWORD => owner_login_check(vault, action, username, password.unwrap_or("")),
         _ => {
             // TERMINAL: the first owner login of a server with no other
-            // check, from a terminal outside K2.
+            // check, from a terminal outside K2. What it is (Steward,
+            // 0.46.20): it refuses a background program (an agent's
+            // non-interactive run has no TTY); it is not a barrier against
+            // anyone with root on the server, who can open an interactive
+            // SSH TTY and pass it.
             if c.channel == Channel::Tty {
                 Ok(())
             } else {

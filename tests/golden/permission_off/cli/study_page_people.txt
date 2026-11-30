@@ -18,7 +18,10 @@ classic footgun. `k2 msg` talks to connected workspace AGENTS only.
    Local daemon accounts (owner / admin / member) who log into
    this server. Humans. Not agents. Never `k2 msg` those names.
    `k2 users` is people only (an agent passport exits 3); mutations
-   are owner-tier.
+   are owner-tier. A server's first owner login (Linux, no owner login
+   yet) is made from your own terminal or SSH login. That check refuses
+   a background program; it is not a barrier against anyone with root
+   on the server.
 
 3. APP GUESTS
    `k2 app user list` (leftover: `k2 skin user list`)

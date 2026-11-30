@@ -10,6 +10,8 @@
 //!   help, the unknown command and a retired verb.
 //! - `Cannot connect` (exit 1): an offline line (`-h`, `--help`, `help`)
 //!   whose family doesn't skip the connection gate.
+//! - `Cannot connect` on a page through the cards filter (`app user chat
+//!   -h`, `skin user chat -h`, `app --help`): the shell's, handed to it.
 //! - Both gates pass: `hostchat media --help`, which skips the connection
 //!   gate, prints its help here; `mail create --help` goes to the shell.
 //! - The same lines with the owner fallback on: the page, as before.
@@ -72,6 +74,39 @@ fn a_line_both_gates_pass() {
         compare: Compare::Shell,
         ..row("the shell's", &["create", "--help"], 0)
     });
+}
+
+/// A page through the cards filter (a C row of `src/help_captured.txt`)
+/// that the connection gate stops is the app family's line: the binary
+/// hands it to the shell, which prints the gate.
+#[test]
+fn a_cards_page_at_the_connection_gate_goes_to_the_shell() {
+    for (verb, args) in [
+        ("app", &["user", "chat", "-h"][..]),
+        ("skin", &["user", "chat", "-h"]),
+        ("skin", &["user", "chat", "--help"]),
+        ("app", &["user", "meta", "--help"]),
+        ("app", &["user", "import", "-h"]),
+        ("app", &["--help"]),
+    ] {
+        let words: Vec<&str> = std::iter::once(verb).chain(args.iter().copied()).collect();
+        let form = k5_cli::text::captured_form(&words).expect("a captured form");
+        assert!(
+            matches!(form.variant, Some(k5_cli::text::Variant::CardsOn(_))),
+            "{words:?} is no C row"
+        );
+        let c = Case {
+            compare: Compare::Shell,
+            ..row("the shell's", args, 1)
+        };
+        Rig::new(verb, "cards").check(&c);
+        let rig = Rig::new(verb, "cards-handed");
+        rig.binary(&c, false);
+        assert!(
+            k5_cli::fallthrough::cache_dir(&rig.k2home).exists(),
+            "{words:?}: the binary answered a line it hands to the shell"
+        );
+    }
 }
 
 #[test]

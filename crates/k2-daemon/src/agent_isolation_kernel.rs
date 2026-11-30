@@ -140,7 +140,7 @@ fn badge_call(args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String> {
 struct Heard {
     status: Option<Status>,
     /// The helper's own count of enrolments whose session rows (the
-    /// session's own terminal and hook) passed since the load
+    /// session's own terminal and its session-start rows) passed since the load
     /// (`sessionChecksPassed`); `None` from a helper that doesn't say.
     session_checks: Option<u64>,
     at: u64,
@@ -348,7 +348,7 @@ pub struct Facts {
     /// Live fenced sessions with the checks, and without them by reason.
     pub with: usize,
     pub without: BTreeMap<String, usize>,
-    /// The helper's count of enrolments whose own-terminal and hook rows
+    /// The helper's count of enrolments whose own-terminal and session-start rows
     /// passed since the load (`None`: the helper doesn't say).
     pub session_checks: Option<u64>,
 }
@@ -391,7 +391,7 @@ pub fn row(f: &Facts) -> Value {
         lines.push("0 fenced sessions run without them".to_string());
     }
     lines.push(match f.session_checks {
-        Some(k) => format!("load-time test passed at {}; own terminal and hook checks: {k} passed", at(st.test_passed_at)),
+        Some(k) => format!("load-time test passed at {}; own terminal and session-start checks: {k} passed", at(st.test_passed_at)),
         None => format!("load-time test passed at {}", at(st.test_passed_at)),
     });
     lines.push(format!("disagreements: {}", st.disagreements));

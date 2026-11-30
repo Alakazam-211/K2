@@ -381,7 +381,7 @@ fn the_row_names_exactly_the_state() {
     // The helper's own count of enrolments whose session rows passed
     // (`sessionChecksPassed`), when it says.
     let r = row(&Facts { setting_on: true, status: status_of(st(true, true, true)), terminals: "device", socket: "enforce", session_checks: Some(7), ..Facts::default() });
-    assert_eq!(r["lines"][2], "load-time test passed at 2027-01-15T08:00:00Z; own terminal and hook checks: 7 passed");
+    assert_eq!(r["lines"][2], "load-time test passed at 2027-01-15T08:00:00Z; own terminal and session-start checks: 7 passed");
 }
 
 /// The per-session count comes from the helper's own answer, never from

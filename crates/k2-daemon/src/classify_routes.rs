@@ -191,6 +191,11 @@ const PERMISSION_MARKERS: &[&str] = &[
     // in this folder?" / cursor's Workspace Trust gate). These matched
     // NOTHING before slice 5.
     "do you trust",
+    // claude 2.x — its folder trust dialog ("Quick safety check: Is this
+    // a project you created or one you trust?" / `❯ 1. Yes, I trust this
+    // folder` / `2. No, exit`), which says no "do you trust" (0.46.20).
+    "quick safety check",
+    "yes, i trust this folder",
     // grok — permission gate (title prefix `⚠ Action Required - `;
     // footer `1/3:select │ Ctrl+o:yolo │ Ctrl+c:cancel`; option row 3
     // `3 (○) No, reject (type to add feedback)`).
@@ -214,6 +219,63 @@ const PERMISSION_MARKERS: &[&str] = &[
 /// (`workspace_msg::wait_for_first_prompt`).
 pub(crate) fn screen_shows_menu(screen: &str) -> bool {
     fast_path_detect(screen).is_some()
+}
+
+// ─── CLI folder trust dialogs (0.46.20) ──────────────────────────────
+
+/// How many bottom screen rows [`screen_shows_cli_trust_dialog`] reads.
+const TRUST_DIALOG_SCAN_ROWS: usize = 30;
+
+/// The question lines of the CLIs' own folder trust dialogs, lowercased:
+/// Claude (old and 2.x wording), Codex, Gemini, cursor-agent.
+const TRUST_QUESTIONS: &[&str] = &[
+    "do you trust the files in this folder",
+    "do you trust the contents of this directory",
+    "do you trust this folder",
+    "quick safety check",
+    "is this a project you created or one you trust",
+    "workspace trust",
+];
+
+/// The answer rows of those dialogs (a row's text once its box edge,
+/// cursor glyph and number are taken off), lowercased.
+const TRUST_ANSWERS: &[&str] = &[
+    "yes, i trust this folder",
+    "yes, proceed",
+    "no, exit",
+    "yes, continue",
+    "no, quit",
+    "trust folder",
+    "trust parent folder",
+    "don't trust",
+    "trust workspace",
+];
+
+/// One screen row as an answer row's text: box edges, a cursor glyph and
+/// a leading `1.` / `2)` / grok-style radio taken off, lowercased.
+fn trust_row_text(row: &str) -> String {
+    let t = row.trim().trim_matches(|c: char| c == '│' || c == '|' || c == '┃').trim();
+    let t = strip_cursor_glyph(t).unwrap_or(t);
+    let t = numbered_option_label(t).unwrap_or(t);
+    t.trim().to_lowercase()
+}
+
+/// Pure: does the bottom of the screen show a CLI's own folder trust
+/// dialog (Claude's "Yes, I trust this folder / No, exit", Codex's, Gemini's,
+/// cursor-agent's)? Both its question and one of its answer rows must
+/// show, so a transcript that only quotes one never counts.
+///
+/// K2 never types into one: a raw digit or Enter answers it ("2" picks
+/// "No, exit" and the session closes), and whether to trust a folder is a
+/// person's call (`workspace_msg`'s inject chokepoint holds,
+/// `/cli/terminal/write` refuses). K2 pre-trusts its workspace folders in
+/// each CLI's store, so the dialog showing means that grant missed.
+pub(crate) fn screen_shows_cli_trust_dialog(rows: &[String]) -> bool {
+    let start = rows.len().saturating_sub(TRUST_DIALOG_SCAN_ROWS);
+    let tail = &rows[start..];
+    let lower: Vec<String> = tail.iter().map(|r| r.to_lowercase()).collect();
+    let asked = lower.iter().any(|r| TRUST_QUESTIONS.iter().any(|q| r.contains(q)));
+    asked && tail.iter().map(|r| trust_row_text(r)).any(|r| TRUST_ANSWERS.iter().any(|a| r.starts_with(a)))
 }
 
 /// Best-effort detector. Returns `Some(ClassifyResult)` (always
@@ -573,6 +635,75 @@ Waiting for approval...";
         let r = fast_path_detect(screen).expect("cursor approval must fire fast-path");
         assert_eq!(r.is_hitl, Some(true));
         assert_eq!(r.kind, "permission");
+    }
+
+    /// Claude Code 2.x's folder trust dialog (no "do you trust"), boxed.
+    const CLAUDE_TRUST_2X: &str = "\
+╭──────────────────────────────────────────────────────────────╮
+│ Accessing workspace:                                         │
+│                                                              │
+│ /home/k2/ai/Kessel                                           │
+│                                                              │
+│ Quick safety check: Is this a project you created or one you │
+│ trust? (Like your own code, a well-known open source project, │
+│ or work from your team). If not, take a moment to review     │
+│ what's in this folder first.                                 │
+│                                                              │
+│ ❯ 1. Yes, I trust this folder                                │
+│   2. No, exit                                                │
+╰──────────────────────────────────────────────────────────────╯
+   Enter to confirm · Esc to cancel";
+
+    /// The older wording.
+    const CLAUDE_TRUST_1X: &str = "\
+Do you trust the files in this folder?
+
+/home/k2/ai/Kessel
+
+Claude Code may read files in this folder.
+
+❯ 1. Yes, proceed
+  2. No, exit
+
+Enter to confirm · Esc to exit";
+
+    fn rows(s: &str) -> Vec<String> {
+        s.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn claude_trust_dialogs_fire_permission_and_are_trust_dialogs() {
+        for screen in [CLAUDE_TRUST_2X, CLAUDE_TRUST_1X] {
+            let r = fast_path_detect(screen).expect("claude's trust dialog must fire fast-path");
+            assert_eq!((r.is_hitl, r.kind.as_str()), (Some(true), "permission"), "{screen}");
+            assert!(screen_shows_cli_trust_dialog(&rows(screen)), "{screen}");
+        }
+    }
+
+    #[test]
+    fn codex_gemini_trust_dialogs_are_trust_dialogs() {
+        let codex = "Do you trust the contents of this directory?\n\n  /x\n\n  Yes, continue\n  No, quit\n\nPress enter to continue";
+        let gemini = "Do you trust the files in this folder?\n\n● 1. Trust folder\n  2. Trust parent folder\n  3. Don't trust";
+        assert!(screen_shows_cli_trust_dialog(&rows(codex)));
+        assert!(screen_shows_cli_trust_dialog(&rows(gemini)));
+    }
+
+    #[test]
+    fn a_transcript_that_quotes_one_half_is_not_a_trust_dialog() {
+        // The question alone (an agent's reply about the dialog), an answer
+        // alone, a plain prompt, a select menu that isn't about trust.
+        for screen in [
+            "> why did Claude ask \"Do you trust the files in this folder?\"\n\nIt asks once per folder.",
+            "> The card's options were Trust it, Always trust this folder and\n  2. No, exit is Claude's.",
+            "> \n? for shortcuts",
+            "What would you like to do?\n\n❯ 1. Refactor the module\n  2. Add tests\n\nEnter to select",
+        ] {
+            assert!(!screen_shows_cli_trust_dialog(&rows(screen)), "{screen}");
+        }
+        // Scrolled far above the bottom: not on screen any more.
+        let mut long = rows(CLAUDE_TRUST_2X);
+        long.extend((0..40).map(|i| format!("line {i}")));
+        assert!(!screen_shows_cli_trust_dialog(&long));
     }
 
     #[test]

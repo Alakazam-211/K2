@@ -1646,7 +1646,7 @@ const FIRST_PROMPT_MENU_POLL: Duration = Duration::from_millis(500);
 /// `/cli/terminal/classify` fast-path marker: a numbered menu, a trust
 /// dialog, `Enter to confirm`, …).
 pub(crate) fn screen_shows_startup_menu(rows: &[String]) -> bool {
-    if screen_shows_claude_bypass_menu(rows) || screen_shows_grok_gate(rows) {
+    if screen_shows_claude_bypass_menu(rows) || screen_shows_grok_gate(rows) || crate::classify_routes::screen_shows_cli_trust_dialog(rows) {
         return true;
     }
     let start = rows.len().saturating_sub(FIRST_PROMPT_MENU_SCAN_ROWS);
@@ -1950,9 +1950,21 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
     // 0.46.19: never into Claude's Bypass Permissions accept menu, whose
     // default is "No, exit": the submit CR would quit the agent. Held
     // until a person answers it in the terminal.
-    if screen_shows_claude_bypass_menu(&live.visible_text_rows()) {
+    let screen = live.visible_text_rows();
+    if screen_shows_claude_bypass_menu(&screen) {
         log_debug!(
             "[msg/inject] session={} Claude's Bypass Permissions menu is open — holding delivery (hitl_gate_open)",
+            live.session_id()
+        );
+        return InjectOutcome::GateHold;
+    }
+    // 0.46.20: never into a CLI's own folder trust dialog either. Typed
+    // text answers it (a raw "2", as in "K2", picks "No, exit" and the
+    // session closes; Enter picks the default), and trusting a folder is a
+    // person's call. Held until a person answers it in the terminal.
+    if crate::classify_routes::screen_shows_cli_trust_dialog(&screen) {
+        log_debug!(
+            "[msg/inject] session={} a folder trust dialog is open — holding delivery (hitl_gate_open); a person answers it in the terminal",
             live.session_id()
         );
         return InjectOutcome::GateHold;

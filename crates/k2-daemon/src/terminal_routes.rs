@@ -865,6 +865,25 @@ pub fn handle_sessions_resize(params: &HashMap<String, String>) -> CliResponse {
     CliResponse::ok_json(r#"{"success":true}"#.to_string())
 }
 
+/// `409 trust_prompt_person_only`: the session shows a CLI's folder trust
+/// dialog, which only a person answers (in the terminal).
+pub(crate) fn trust_dialog_refusal() -> CliResponse {
+    let body = serde_json::json!({
+        "ok": false,
+        "error": {
+            "code": "trust_prompt_person_only",
+            "hint": concat!(
+                "this session shows its CLI's folder trust prompt; a person answers it in the terminal (",
+                k2_core::product_name!(),
+                " never types into it). To have the folder trusted, a person runs ",
+                k2_core::cli_name!(),
+                " workspace trust <folder> --yes"
+            ),
+        },
+    });
+    CliResponse { status: "409 Conflict", content_type: "application/json", body: body.to_string() }
+}
+
 /// Handler for `POST /cli/terminal/write?id=<session>&message=<text>[&no_submit=true]`.
 ///
 /// Looks up the session in the daemon's `session_map` by session
@@ -904,6 +923,13 @@ pub fn handle_write(params: &HashMap<String, String>) -> CliResponse {
         }
     };
 
+    // 0.46.20: a CLI's own folder trust dialog is a person's to answer, in
+    // the terminal itself (keystrokes there come over the grid socket, not
+    // this route). Nothing here types into it: `k2 talk --answer 2` or
+    // `--respond n` from an agent picked "No, exit" and closed the session.
+    if crate::classify_routes::screen_shows_cli_trust_dialog(&session.visible_text_rows()) {
+        return trust_dialog_refusal();
+    }
     // DA26 / A15: a client's lone Esc / Ctrl-C feeds interrupt inference.
     crate::activity_store::note_client_input(&session_id.to_string(), message.as_bytes());
     if let Err(e) = session.write(message.as_bytes()) {

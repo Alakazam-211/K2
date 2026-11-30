@@ -399,7 +399,7 @@ fn sha_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn is_process_home(home: &Path) -> bool {
+pub(crate) fn is_process_home(home: &Path) -> bool {
     current_home()
         .and_then(|h| canonical_abs(&h))
         .is_some_and(|h| canonical_abs(home).as_deref() == Some(h.as_path()))

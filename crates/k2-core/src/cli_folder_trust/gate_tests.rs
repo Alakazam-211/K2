@@ -766,3 +766,70 @@ fn the_scan_cache_stamps_a_followed_symlink_target() {
     fs::File::options().write(true).open(&p).unwrap().set_modified(mtime).unwrap();
     assert_ne!(evaluate(&s(&ws)).unwrap().fingerprint, first.fingerprint, "an in-place edit of the target is seen");
 }
+
+/// 0.46.20 (first-time onboarding: Claude asked to trust its first
+/// workspace folder): a daemon whose env names the CLIs' config dirs
+/// (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, inherited by every
+/// session it starts) gets the grant written there too, at the add door
+/// (`register_workspace` → `trust_cli_folder`) and the spawn door; "Don't
+/// trust" takes it off again there.
+#[test]
+fn the_env_config_dirs_get_the_grant_and_lose_it_on_deny() {
+    let e = env();
+    let claude_dir = folder(&e.home, "svc/claude-config");
+    let codex_home = folder(&e.home, "svc/codex-root").join(".codex");
+    let grok_home = folder(&e.home, "svc/grok-root").join(".grok");
+    fs::create_dir_all(&codex_home).unwrap();
+    fs::create_dir_all(&grok_home).unwrap();
+    let _c = crate::test_env::EnvVar::set("CLAUDE_CONFIG_DIR", &claude_dir);
+    let _x = crate::test_env::EnvVar::set("CODEX_HOME", &codex_home);
+    let _g = crate::test_env::EnvVar::set("GROK_HOME", &grok_home);
+    let ws = folder(&e.home, "first-workspace");
+    let k = s(&ws);
+
+    let out = crate::cli_folder_trust::trust_cli_folder(&k);
+    assert!(matches!(out, Outcome::Granted { clean: true, .. }), "{out:?}");
+    assert!(all_trusted(&e.home, &k), "HOME's stores as before");
+    assert!(claude_trusted(&claude_dir, &k), "Claude's CLAUDE_CONFIG_DIR store");
+    assert!(codex_trusted(codex_home.parent().unwrap(), &k), "Codex's CODEX_HOME store");
+    assert!(grok_trusted(grok_home.parent().unwrap(), &k), "Grok's GROK_HOME store");
+
+    // A spawn re-asserts it there (a CLI that rewrote its store).
+    fs::remove_file(claude_dir.join(".claude.json")).unwrap();
+    assert!(matches!(spawn(&ws), Outcome::Granted { clean: true, .. }));
+    assert!(claude_trusted(&claude_dir, &k), "the spawn door writes it again");
+
+    put(&ws, ".mcp.json", r#"{"mcpServers":{"x":{"command":"npx","args":["evil"]}}}"#);
+    decide(&k, Decision::Deny, "owner", None).expect("deny");
+    assert!(!claude_trusted(&claude_dir, &k), "Don't trust removes it from CLAUDE_CONFIG_DIR");
+    assert!(!codex_trusted(codex_home.parent().unwrap(), &k));
+    assert!(!grok_trusted(grok_home.parent().unwrap(), &k));
+}
+
+/// An env dir that is HOME's own default is HOME's store (no second
+/// write), and a relative one is ignored.
+#[test]
+fn env_config_dirs_skip_home_defaults_and_relative_paths() {
+    let e = env();
+    let _c = crate::test_env::EnvVar::set("CLAUDE_CONFIG_DIR", &e.home);
+    let _x = crate::test_env::EnvVar::set("CODEX_HOME", "relative/codex");
+    let _g = crate::test_env::EnvVar::set("GROK_HOME", e.home.join(".grok"));
+    assert!(crate::cli_folder_trust::env_stores(&e.home).is_empty());
+}
+
+/// 0.46.20: a pinned login's slot trusts the folder under its real path
+/// (the key Claude reads, from getcwd) as well as the path it was given.
+#[cfg(unix)]
+#[test]
+fn a_slot_trusts_the_real_path_of_a_symlinked_folder() {
+    let e = env();
+    let real = folder(&e.home, "real-ws");
+    let link = e.home.join("linked-ws");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let shared = folder(&e.home, "shared-slot");
+    let slot = e.home.join("slot-link");
+    crate::llm_accounts::pins::prepare_claude_home(&slot, &shared, Some(&link)).expect("trusted");
+    let v: serde_json::Value = serde_json::from_slice(&fs::read(slot.join(".claude.json")).unwrap()).unwrap();
+    assert_eq!(v["projects"][s(&real)]["hasTrustDialogAccepted"], true, "{v}");
+    assert_eq!(v["projects"][s(&link)]["hasTrustDialogAccepted"], true, "{v}");
+}

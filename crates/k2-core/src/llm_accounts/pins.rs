@@ -600,20 +600,37 @@ pub fn prepare_claude_home(slot: &Path, shared: &Path, cwd: Option<&Path>) -> Re
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(|| serde_json::json!({}));
-        let key = cwd.to_string_lossy().to_string();
+        // 0.46.20: the keys K2 grants in HOME's store (the folder's real
+        // path, and its repo's main checkout), plus the path as given.
+        // Claude keys a folder by its real path (getcwd): a slot trusted
+        // under a symlinked spelling only still asked at first start.
+        let mut keys = slot_keys(cwd);
+        let given = cwd.to_string_lossy().to_string();
+        if !keys.contains(&given) {
+            keys.push(given);
+        }
         if !v.is_object() {
             v = serde_json::json!({});
         }
         let obj = v.as_object_mut().expect("object");
         let projects = obj.entry("projects").or_insert_with(|| serde_json::json!({}));
+        let mut changed = false;
         if let Some(p) = projects.as_object_mut() {
-            let entry = p.entry(key).or_insert_with(|| serde_json::json!({}));
-            if let Some(e) = entry.as_object_mut() {
-                if e.get("hasTrustDialogAccepted") == Some(&serde_json::Value::Bool(true)) {
-                    return Ok(());
+            for key in keys {
+                let entry = p.entry(key).or_insert_with(|| serde_json::json!({}));
+                if !entry.is_object() {
+                    *entry = serde_json::json!({});
                 }
-                e.insert("hasTrustDialogAccepted".into(), serde_json::Value::Bool(true));
+                if let Some(e) = entry.as_object_mut() {
+                    if e.get("hasTrustDialogAccepted") != Some(&serde_json::Value::Bool(true)) {
+                        e.insert("hasTrustDialogAccepted".into(), serde_json::Value::Bool(true));
+                        changed = true;
+                    }
+                }
             }
+        }
+        if !changed {
+            return Ok(());
         }
         let bytes = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
         store::write_private(&path, &bytes).map_err(|e| e.to_string())?;

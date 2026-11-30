@@ -941,13 +941,104 @@ impl GrantedKeys {
 /// Callers are the gate only (a clean folder, or a decision that covers
 /// the scan).
 pub(crate) fn write_grants(home: &Path, keys: &[String]) -> GrantedKeys {
-    GrantedKeys {
+    let granted = GrantedKeys {
         claude: grant_claude(home, keys),
         codex: grant_codex(home, keys),
         grok: grant_grok(home, keys),
         gemini: grant_gemini(home, keys),
         cursor: grant_cursor(home, keys),
+    };
+    if gate::is_process_home(home) {
+        write_env_grants(home, keys);
     }
+    granted
+}
+
+// ── The process env's CLI config dirs (0.46.20) ──────────────────────
+
+/// A CLI config dir this process's env names in place of HOME's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EnvStore {
+    /// `CLAUDE_CONFIG_DIR`: Claude reads `<dir>/.claude.json`, never
+    /// `~/.claude.json`.
+    Claude,
+    /// `CODEX_HOME`: `<dir>/config.toml`.
+    Codex,
+    /// `GROK_HOME`: `<dir>/trusted_folders.toml`.
+    Grok,
+}
+
+/// The CLI config dirs this process's env names (`CLAUDE_CONFIG_DIR`,
+/// `CODEX_HOME`, `GROK_HOME`), when set to an absolute dir that isn't
+/// HOME's own default. Every session K2 starts inherits the daemon's env,
+/// so a daemon started with one (a service unit, a partner box's profile)
+/// runs its CLIs there: trust written only under HOME never reached them,
+/// and the CLI asked again at its first start. A test build only uses a
+/// dir under the temp dir (as for HOME).
+pub(crate) fn env_stores(home: &Path) -> Vec<(EnvStore, PathBuf)> {
+    let mut out = Vec::new();
+    for (store, var, default) in [
+        (EnvStore::Claude, "CLAUDE_CONFIG_DIR", home.to_path_buf()),
+        (EnvStore::Codex, "CODEX_HOME", home.join(".codex")),
+        (EnvStore::Grok, "GROK_HOME", home.join(".grok")),
+    ] {
+        let Some(dir) = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()) else { continue };
+        let dir = canonical_abs(&dir).unwrap_or(dir);
+        if canonical_abs(&default).unwrap_or(default) == dir || skip_unisolated_home(&dir) {
+            continue;
+        }
+        out.push((store, dir));
+    }
+    out
+}
+
+/// The store file inside an env config dir.
+pub(crate) fn env_store_file(store: EnvStore, dir: &Path) -> PathBuf {
+    match store {
+        EnvStore::Claude => dir.join(".claude.json"),
+        EnvStore::Codex => dir.join("config.toml"),
+        EnvStore::Grok => dir.join("trusted_folders.toml"),
+    }
+}
+
+/// Write `keys`' grants into the env config dirs too ([`env_stores`]).
+/// A failure is logged per store, as for HOME's.
+fn write_env_grants(home: &Path, keys: &[String]) {
+    for (store, dir) in env_stores(home) {
+        let path = env_store_file(store, &dir);
+        let r = match store {
+            EnvStore::Claude => grant_claude_inner(&path, keys),
+            EnvStore::Codex => grant_codex_inner(&path, keys),
+            EnvStore::Grok => grant_grok_inner(&path, keys),
+        };
+        match r {
+            Ok(changed) if !changed.is_empty() => log_debug!("[cli-folder-trust] {} trusted in {}", changed.join(", "), path.display()),
+            Ok(_) => {}
+            Err(e) => log_debug!("[cli-folder-trust] {}: {e}", path.display()),
+        }
+    }
+}
+
+/// Remove `keys`' trust from the env config dirs ([`env_stores`]) on hold
+/// and deny, as from the slot homes. Returns the errors (never silent).
+fn revoke_env_stores(keys: &[String]) -> Vec<String> {
+    let Some(home) = current_home() else { return Vec::new() };
+    let mut errors = Vec::new();
+    for (store, dir) in env_stores(&home) {
+        let path = env_store_file(store, &dir);
+        if !path.exists() {
+            continue;
+        }
+        let r = match store {
+            EnvStore::Claude => crate::llm_accounts::pins::strip_claude_slot_trust(&dir, keys),
+            EnvStore::Codex => crate::llm_accounts::pins::strip_codex_slot_trust(&dir, keys),
+            EnvStore::Grok => grok_try_lock(&path).and_then(|_lock| revoke_toml_tables(&path, "folders", keys, None)),
+        };
+        if let Err(e) = r {
+            errors.push(format!("{}: {e}", path.display()));
+        }
+    }
+    errors
 }
 
 /// The entries for `keys` that are trusted in `home` right now AND look
@@ -995,7 +1086,8 @@ fn claude_entry_is_k2s(home: &Path, key: &str) -> bool {
 /// `.claude.json` and the Codex shadow `config.toml` (review item 14).
 /// Returns the errors (never silent).
 pub(crate) fn revoke_slot_homes(keys: &[String]) -> Vec<String> {
-    let mut errors = Vec::new();
+    // The env config dirs are the process user's too (0.46.20).
+    let mut errors = revoke_env_stores(keys);
     for tool in [crate::llm_accounts::Tool::Claude, crate::llm_accounts::Tool::Codex] {
         let Ok(rd) = fs::read_dir(crate::llm_accounts::store::tool_dir(tool)) else { continue };
         for e in rd.filter_map(|e| e.ok()) {

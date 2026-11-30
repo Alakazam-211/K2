@@ -216,3 +216,45 @@ fn derived_names_dedupe_bans_turn_the_grant_off_and_agents_stay_in_their_workspa
     let rerun = import(&r, &bad, agent).expect("and may rerun them");
     assert_eq!(rerun["unchanged"].as_u64(), Some(2), "{rerun}");
 }
+
+/// GitHub #68 on the import (Steward, 0.46.20): whoever imports, no new
+/// login takes a reserved word or a workspace's handle (live or former,
+/// any case). A name taken from the email gets a number, as a taken one
+/// does; a username the file names is a clash, and the apply writes
+/// nothing.
+#[test]
+fn an_import_never_names_a_login_after_a_reserved_word_or_a_workspace() {
+    let _home = crate::test_env::TempHome::new();
+    let _db = crate::db::scoped_for_test();
+    {
+        let h = crate::db::shared();
+        let conn = h.lock();
+        conn.execute("INSERT INTO projects (id, name, path, handle) VALUES ('ws-imp68', 'Sales', '/tmp/imp68', 'sales-imp68')", [])
+            .expect("project");
+        conn.execute("INSERT INTO project_handle_aliases (project_id, alias) VALUES ('ws-imp68', 'old-imp68')", []).expect("alias");
+    }
+    // Names from emails: numbered past the reserved ones.
+    let (r, bad) = rows(&[
+        json!({"id": "44444444-2222-4333-8444-555555555551", "email": "admin@example.com"}),
+        json!({"id": "44444444-2222-4333-8444-555555555552", "email": "Sales-Imp68@example.com"}),
+        json!({"id": "44444444-2222-4333-8444-555555555553", "email": "old-imp68@example.com"}),
+        json!({"id": "44444444-2222-4333-8444-555555555554", "email": "ada@example.com"}),
+    ]);
+    let rep = import(&r, &bad, opts(true)).expect("the owner's import");
+    let names: Vec<&str> = rep["derivedUsernames"].as_array().expect("derived").iter().map(|d| d["username"].as_str().expect("name")).collect();
+    assert_eq!(names, vec!["admin-2", "sales-imp68-2", "old-imp68-2", "ada"], "{rep}");
+    for n in ["admin", "sales-imp68", "old-imp68"] {
+        assert!(!skin::principal_exists(n).unwrap(), "{n} was never given");
+    }
+    // Usernames the file names: a clash each, and nothing is written.
+    let (r, bad) = rows(&[
+        json!({"id": "44444444-2222-4333-8444-555555555561", "email": "o@example.com", "username": "Owner"}),
+        json!({"id": "44444444-2222-4333-8444-555555555562", "email": "s@example.com", "username": "sales-imp68"}),
+        json!({"id": "44444444-2222-4333-8444-555555555563", "email": "f@example.com", "username": "fine-imp68"}),
+    ]);
+    let refused = import(&r, &bad, opts(true)).expect_err("reserved usernames clash");
+    let reasons: Vec<&str> = refused["clashes"].as_array().expect("clashes").iter().map(|c| c["reason"].as_str().expect("reason")).collect();
+    assert_eq!(reasons.len(), 2, "{refused}");
+    assert!(reasons.iter().all(|r| r.starts_with("login_name_reserved: a reserved word or a workspace's handle")), "{reasons:?}");
+    assert!(!skin::principal_exists("fine-imp68").unwrap(), "a refused apply writes nothing");
+}

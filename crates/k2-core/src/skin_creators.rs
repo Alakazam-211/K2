@@ -167,6 +167,31 @@ pub fn reserved_for_everyone(username: &str, own_login_of: Option<&str>) -> Opti
     ))
 }
 
+/// Every name [`reserved_for_everyone`] refuses (with no `own_login_of`),
+/// lower-cased and read at once, for a batch that checks many names while
+/// the skin store is locked (the Supabase user import): the words, and
+/// every live or former workspace handle. The same database rule as
+/// [`reserved_for_everyone`] (a test build reads its scoped database only).
+pub fn names_reserved_for_everyone() -> std::collections::HashSet<String> {
+    let mut out: std::collections::HashSet<String> = RESERVED_WORDS.iter().map(|w| w.to_string()).collect();
+    #[cfg(any(test, feature = "test-util"))]
+    let db = crate::db::scoped_handle_for_test();
+    #[cfg(not(any(test, feature = "test-util")))]
+    let db = crate::db::try_shared();
+    if let Some(db) = db {
+        db.read(|c| {
+            for sql in ["SELECT handle FROM projects WHERE handle IS NOT NULL", "SELECT alias FROM project_handle_aliases"] {
+                if let Ok(mut st) = c.prepare(sql) {
+                    if let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) {
+                        out.extend(rows.flatten().map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()));
+                    }
+                }
+            }
+        });
+    }
+    out
+}
+
 /// Stamp `principal_id` as added by the agent of `workspace_id`.
 pub fn stamp(principal_id: &str, workspace_id: &str) -> Result<(), String> {
     let (pid, ws) = (principal_id.trim().to_string(), workspace_id.trim().to_string());

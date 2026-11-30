@@ -348,6 +348,9 @@ pub fn import(rows: &[ImportRow], bad_lines: &[Clash], opts: Options<'_>) -> Res
     if app.is_empty() || app == HOST_APP_ID {
         return Err(json!({ "error": "import App users into a published App (not the box login)" }));
     }
+    // No login takes a reserved word or a workspace's handle, whoever
+    // imports (GitHub #68, as a plain add): read before the store is locked.
+    let everyone = super::creators::names_reserved_for_everyone();
     let result = with_conn(|conn| {
         ensure_metadata_columns(conn);
         let tx = conn.unchecked_transaction().map_err(|e| format!("skin import begin: {e}"))?;
@@ -399,14 +402,23 @@ pub fn import(rows: &[ImportRow], bad_lines: &[Clash], opts: Options<'_>) -> Res
                         Some(u) => (u.clone(), false),
                         None => (username_from_email(&r.email), true),
                     };
-                    let reserved = |n: &str| opts.agent_workspace.is_some() && opts.reserved.iter().any(|x| x.eq_ignore_ascii_case(n));
+                    let for_everyone = |n: &str| everyone.contains(&n.to_ascii_lowercase());
+                    let for_agents = |n: &str| opts.agent_workspace.is_some() && opts.reserved.iter().any(|x| x.eq_ignore_ascii_case(n));
                     let free = |n: &str, taken: &HashSet<String>| -> Result<bool, String> {
-                        Ok(!taken.contains(n) && !reserved(n) && id_of_username(&tx, n)?.is_none())
+                        Ok(!taken.contains(n) && !for_everyone(n) && !for_agents(n) && id_of_username(&tx, n)?.is_none())
                     };
+                    // A name taken from the email gets a number; a username
+                    // the file names is refused, as a plain add refuses it.
                     let name = if free(&base, &taken_names)? {
                         base
                     } else if !derived {
-                        clashes.push(clash(if reserved(&base) { "login_name_reserved: an agent can't give a login this name" } else { "username_taken: another login on this box has this username" }));
+                        clashes.push(clash(if for_everyone(&base) {
+                            "login_name_reserved: a reserved word or a workspace's handle; a login with it would read as the owner or an agent"
+                        } else if for_agents(&base) {
+                            "login_name_reserved: an agent can't give a login this name"
+                        } else {
+                            "username_taken: another login on this box has this username"
+                        }));
                         continue;
                     } else {
                         let mut n = 2;

@@ -211,7 +211,7 @@ fn reset(ctx: &Ctx, args: &[&str], stdin: impl Read, door: &dyn Door, now: u64, 
     };
     line["callerCgroup"] = json!(caller_cg);
     for cg in [&caller_cg, &own_cg] {
-        if let Err(why) = cgroup_outside_agents(cg, Some(&unit)) {
+        if let Err(why) = cgroup_outside_agents(cg, Some(unit.as_str())) {
             line["refused"] = json!("agents");
             return refuse(
                 exit::STATE,

@@ -1721,6 +1721,8 @@ mod tests {
                 "llm-account-for-v1",
                 "usage-refresh-async",
                 "companion-pairing-v1",
+                // 0.46.19: a phone paired without the check, and Keep.
+                "device-pair-check-v1",
                 "companion-password-ticket-v1",
                 "files-download-v1",
                 "transfers-v1",

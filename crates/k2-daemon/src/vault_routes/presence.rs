@@ -812,7 +812,9 @@ mod tests {
         assert_eq!(binding(BOX_MOVE_EXPORT, Some("export:ab12")).expect("fp"), Some("export:ab12".into()));
         assert_eq!(binding(BOX_MOVE_EXPORT, Some("export:a b")).expect_err("bad fp").code, "bad_secret_id");
         assert_eq!(binding(OWNER_LOGIN, Some("role:Eve")).expect("login"), Some("role:eve".into()));
-        assert_eq!(binding(OWNER_LOGIN, Some("admin:eve")).expect_err("kind").code, "bad_secret_id");
+        assert_eq!(binding(OWNER_LOGIN, Some("superuser:eve")).expect_err("kind").code, "bad_secret_id");
+        assert_eq!(binding(OWNER_LOGIN, Some("admin:Eve")).expect("admin"), Some("admin:eve".into()));
+        assert_eq!(binding(OWNER_LOGIN, Some("enable:Eve")).expect("enable"), Some("enable:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("principal:5E2C9A10-0000-4000-8000-00000000B007")).expect("workspace"), Some("principal:5e2c9a10-0000-4000-8000-00000000b007".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("pair:Eve")).expect("pair"), Some("pair:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("desktop:Console")).expect("desktop"), Some("desktop:console".into()));

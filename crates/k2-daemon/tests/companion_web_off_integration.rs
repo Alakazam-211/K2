@@ -1015,9 +1015,15 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
     assert_eq!(tickets.status, 200, "{}", tickets.body);
     assert_eq!(tickets.body.matches("Paired phones to review (3)").count(), 1, "{}", tickets.body);
-    for want in ["kept automatically after this update", "needs Keep", "up_boss", "up_mate", "up-boss-phone", "up-mate-phone", "last used about", "keep <id>"] {
+    for want in ["kept automatically after this update", "needs Keep", "**up_boss**", "**up_mate**", "last used about", "keep <id>"] {
         assert!(tickets.body.contains(want), "the notice says {want:?}: {}", tickets.body);
     }
+    // Phone names are escaped for Markdown (a name comes from the phone).
+    for name in [r"up\\-boss\\-phone", r"up\\-mate\\-phone", r"up\\-mate\\-old"] {
+        assert!(tickets.body.contains(name), "the notice names {name}: {}", tickets.body);
+    }
+    assert_eq!(tickets.body.matches("kept automatically after this update").count(), 1, "{}", tickets.body);
+    assert_eq!(tickets.body.matches("needs Keep").count(), 2, "{}", tickets.body);
 
     // Keep: never a login, never an agent passport, never without the check.
     let keep_body = serde_json::json!({ "id": mate_id }).to_string();

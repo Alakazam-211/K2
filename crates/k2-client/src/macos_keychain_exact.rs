@@ -26,7 +26,7 @@ use crate::macos_keychain::{self as mk, KeychainError, NoUi, Owned};
 
 type SecTrustedApplicationRef = *mut c_void;
 type SecRequirementRef = *mut c_void;
-type SecACLRef = *mut c_void;
+type SecACLRef = CFTypeRef;
 
 #[link(name = "Security", kind = "framework")]
 extern "C" {

@@ -269,7 +269,10 @@ export function SharedWithYou(): React.JSX.Element {
             }
           >
             <div className={SETTING_ROW_LABEL}>Share machines by offering them (Beta)</div>
-            <p className={SETTING_ROW_HINT}>Offer your machines to servers you&apos;re paired with, and take machines they offer you.</p>
+            <p className={SETTING_ROW_HINT}>
+              Offer your machines to servers you&apos;re paired with, and take machines they offer you. While this is on, CI seat requests from
+              other servers are off (you can turn them back on).
+            </p>
           </SettingSwitchRow>
           <SettingSwitchRow
             control={

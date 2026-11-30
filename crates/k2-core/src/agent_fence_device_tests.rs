@@ -486,6 +486,8 @@ fn terminal_devices_in_the_cgroup() {
         report.push_str(&format!("---- {variant}:\n{text}\n"));
         results.insert(variant.into(), v);
     }
+    // The socket block's decision log, read before everything is removed.
+    let block_decisions = std::fs::read_to_string(&block_log).unwrap_or_else(|e| panic!("{}: {e}", block_log.display()));
     drop(made);
     let _ = std::fs::remove_dir(&block_tmp);
     drop(sm);
@@ -524,10 +526,19 @@ fn terminal_devices_in_the_cgroup() {
         get("blocked", "scm_arrived")
     );
     assert_eq!(get("control", "scm_arrived"), "yes", "control: a passed fd arrives without the block (the test can see it)");
-    // The block's own refusal (EPERM or EACCES on the connect) or nothing
-    // passed; a dead listener (connect-111) or anything else fails.
+    // The block refuses a Unix connect as a missing listener would
+    // (ECONNREFUSED, `agent_sockblock::supervisor`); its decision log tells
+    // its refusal from a dead listener: a refused connect naming the
+    // outside listener's socket. Anything else fails.
     let scm = get("blocked", "scm_arrived");
-    assert!(matches!(scm.as_str(), "no" | "connect-1" | "connect-13"), "blocked: the socket block didn't refuse the outside listener (scm_arrived={scm})");
+    let sock_name = sock.to_string_lossy().into_owned();
+    let refused_by_block = block_decisions
+        .lines()
+        .any(|l| l.contains("\"call\":\"connect\"") && l.contains(&sock_name) && l.contains("\"applied\":\"refused\""));
+    assert!(
+        scm == "connect-111" && refused_by_block,
+        "blocked: the socket block didn't refuse the outside listener (scm_arrived={scm}; its log: {block_decisions})"
+    );
     for k in ["sib_read", "sib_write", "nested_by_name"] {
         assert_eq!(get("blocked", k), "errno-1", "blocked: {k}");
     }

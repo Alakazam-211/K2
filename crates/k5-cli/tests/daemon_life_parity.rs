@@ -619,7 +619,7 @@ fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
             "{}: {side:?} handed it to the shell",
             c.name
         );
-        let got: Seen = (
+        let mut got: Seen = (
             out.code,
             mask(*side, &out.stdout),
             mask(*side, &out.stderr),
@@ -627,6 +627,7 @@ fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
             service_calls(r, c.name, native),
             files_after(r),
         );
+        settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
     }
 }
@@ -2375,7 +2376,7 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
             "{}: {side:?} handed it to the shell",
             c.name
         );
-        let got: InstallSeen = (
+        let mut got: InstallSeen = (
             out.code,
             mask_tmp(r, &out.stdout),
             mask_tmp(r, &out.stderr),
@@ -2383,6 +2384,7 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
             install_calls(r, c.name),
             installed(r),
         );
+        settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
         assert_no_scratch(r, c.name);
     }

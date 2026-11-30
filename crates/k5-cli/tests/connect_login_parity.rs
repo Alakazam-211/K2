@@ -332,7 +332,7 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
         let (out, log) = r.binary(c, *nopy);
         let handed = k5_cli::fallthrough::cache_dir(&r.k2home).exists();
         assert_eq!(handed, !row.native, "{}: handed to the shell", c.name);
-        let got: Seen = (
+        let mut got: Seen = (
             out.code,
             out.stdout,
             out.stderr,
@@ -340,6 +340,7 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
             account_log(acct),
             session(r),
         );
+        settle_waited(&mut got.2, &bash.2);
         assert_eq!(
             got, bash,
             "{}: the binary (no python3: {nopy}) against bash",

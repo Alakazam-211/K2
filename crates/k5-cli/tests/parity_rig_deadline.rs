@@ -56,3 +56,24 @@ fn a_side_that_ends_in_time_gives_its_output() {
     assert_eq!(o.stdout, b"in\n");
     assert_eq!(o.stderr, b"err\n");
 }
+
+/// A no-answer line's seconds, counted on each side's own clock, may be one
+/// apart and still compare as the same text; two apart, or any other text,
+/// may not.
+#[test]
+fn waited_seconds_one_apart_compare_the_same_and_nothing_else_does() {
+    let k5 = "Error: K2's server gave an empty answer to /cli/tunnel/config after 0 s; run k2 daemon status\n";
+    let bash = "Error: K2's server gave an empty answer to /cli/tunnel/config after 1 s; run k2 daemon status\n";
+    assert!(waited_apart(k5, bash), "0 s against 1 s");
+    let mut got = k5.to_string();
+    settle_waited(&mut got, bash);
+    assert_eq!(got, bash, "settled to the other side's text");
+    let two = bash.replace("after 1 s", "after 2 s");
+    assert!(!waited_apart(k5, &two), "0 s against 2 s is a difference");
+    let mut got = k5.to_string();
+    settle_waited(&mut got, &two);
+    assert_eq!(got, k5, "left as it was, so the comparison shows it");
+    let other = bash.replace("tunnel/config", "tunnel/start");
+    assert!(!waited_apart(k5, &other), "another route is a difference");
+    assert!(!waited_apart("after 1 s\n", "after 1 s\nafter 1 s\n"), "a waited line more is a difference");
+}

@@ -908,7 +908,10 @@ impl Rig {
                 with.stderr
             );
         } else {
-            assert_eq!(out.stderr, with.stderr, "{name}: stderr with no python3");
+            // A no-answer line's seconds may tick apart on the two runs.
+            let mut got = out.stderr.clone();
+            settle_waited(&mut got, &with.stderr);
+            assert_eq!(got, with.stderr, "{name}: stderr with no python3");
         }
     }
 
@@ -1167,11 +1170,10 @@ impl Rig {
                 b.stderr
             );
         } else {
-            assert_eq!(
-                as_this_python(&r.stderr, &b.stderr),
-                b.stderr,
-                "{name}: stderr"
-            );
+            // A no-answer line's seconds may tick apart on the two sides.
+            let mut got = as_this_python(&r.stderr, &b.stderr);
+            settle_waited(&mut got, &b.stderr);
+            assert_eq!(got, b.stderr, "{name}: stderr");
         }
         (r.clone(), rl, handed, rt)
     }
@@ -1635,6 +1637,26 @@ impl Drop for Rig {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
         let _ = std::fs::remove_file(&self.dead_sock);
+    }
+}
+
+/// Whether `a` and `b` differ only in the seconds of their waited lines
+/// (`after <n> s`, `within <n> s`, `(<n> s`), each pair at most one apart.
+/// Each side counts whole seconds on its own clock (the binary's elapsed
+/// time, bash's `$SECONDS`), so a 0 here can be a 1 there
+/// ([`Compare::Waited`] compares a case that way on purpose).
+pub fn waited_apart(a: &str, b: &str) -> bool {
+    let (sa, na) = mask_waited(a);
+    let (sb, nb) = mask_waited(b);
+    sa == sb && na.len() == nb.len() && na.iter().zip(&nb).all(|(x, y)| x.abs_diff(*y) <= 1)
+}
+
+/// `got` set to `want` when the two differ only in waited seconds
+/// ([`waited_apart`]), so a comparison after it shows any other difference
+/// whole.
+pub fn settle_waited(got: &mut String, want: &str) {
+    if got.as_str() != want && waited_apart(got, want) {
+        *got = want.to_string();
     }
 }
 

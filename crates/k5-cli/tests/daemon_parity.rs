@@ -130,12 +130,13 @@ fn check_on_own_port(rig: &Rig, c: &Case) {
     for (side, without) in [(Side::Rust, false), (Side::NoPython3, true)] {
         let (out, log) = rig.binary(c, without);
         let log: Vec<String> = log.iter().map(|l| mask(side, l)).collect();
-        let got = (
+        let mut got = (
             out.code,
             mask(side, &out.stdout),
             mask(side, &out.stderr),
             log,
         );
+        settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
     }
 }

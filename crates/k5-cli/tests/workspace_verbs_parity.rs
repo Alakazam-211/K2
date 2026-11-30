@@ -1908,7 +1908,9 @@ fn check_at_vault(rig: &Rig, row: &AtVault) {
         c.name
     );
     for (side, got) in Side::ALL.iter().zip(&seen).skip(1) {
-        assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
+        let mut got = got.clone();
+        settle_waited(&mut got.2, &bash.2);
+        assert_eq!(&got, bash, "{}: {side:?} against bash", c.name);
     }
 }
 

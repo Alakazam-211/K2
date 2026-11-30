@@ -64,6 +64,7 @@ pub mod caller;
 pub mod cli;
 pub mod compliance;
 pub mod creds;
+pub mod agent_badge;
 pub mod agent_cgroup;
 pub mod agent_devices;
 pub mod agent_scope;

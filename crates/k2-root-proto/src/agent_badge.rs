@@ -1,0 +1,363 @@
+//! Agent Isolation kernel checks (experimental, off by default; root
+//! helper protocol 23, `namespaces.agentbadge`).
+//!
+//! When the owner turns them on (on a server where our provisioning placed
+//! [`MARKER`]), the root helper loads five small kernel programs
+//! ([`progs`]) that add two checks for agent sessions in enrolled fenced
+//! scopes, beside the terminal device rule ([`crate::agent_devices`]) and
+//! the Unix-socket block, which keep running:
+//!
+//! - terminals: a pty belongs to the agent that made it. Two tracing
+//!   programs tag each new host pty number with its maker's agent and
+//!   clear the tag when it is freed; a cgroup device program on each
+//!   enrolled scope lets a pty slave open by name only for that agent.
+//! - Unix sockets: a caller in an enrolled scope connects or sends only to
+//!   sockets made in its own scope or by its own agent, or listed for its
+//!   agent by (device, inode). Other callers are never refused.
+//!
+//! A scope is enrolled only when root places it with the `badge` flag
+//! while the programs are loaded and healthy. Turning the checks off
+//! (`agents badge disable`) detaches and unpins everything; any failure
+//! does the same. The `badge` flag never refuses a scope.
+
+pub mod asm;
+pub mod btf;
+#[cfg(test)]
+mod interp;
+pub mod objects;
+pub mod progs;
+pub mod verify;
+
+/// The first root-helper protocol with the kernel checks.
+pub const MIN_PROTOCOL: u32 = 23;
+/// The `namespaces` flag a protocol-23 helper answers for them.
+pub const NAMESPACE: &str = "agentbadge";
+/// Placed by our provisioning only (root, 0644, a regular file, in a
+/// root-only directory). No helper verb or installer flag writes it.
+pub const MARKER: &str = "/etc/k2-root-helper/kernel-checks-available";
+/// The helper's record: on or off, what is loaded, agent ids, what each
+/// session's `allow` wrote, the counter baseline. JSON, written by rename;
+/// unreadable means off.
+pub const STATE_FILE: &str = "/var/lib/k2-root-helper/agentbadge";
+/// Where the programs, links and maps are pinned (root, 0700).
+pub const BPFFS: &str = "/sys/fs/bpf";
+pub const PIN_DIR: &str = "/sys/fs/bpf/k2";
+/// `BPF_FS_MAGIC`.
+pub const BPFFS_MAGIC: i64 = 0xcafe_4a11;
+/// `CGROUP2_SUPER_MAGIC`.
+pub const CGROUP2_MAGIC: i64 = 0x6367_7270;
+/// The load-time test's scopes: `k2b-selftest-<id>.scope` (no agent scope
+/// name: the classifier never takes them).
+pub const SELFTEST_PREFIX: &str = "k2b-selftest-";
+/// The load-time test's two agents (below [`progs::FIRST_AGENT_ID`]).
+pub const SELFTEST_X: u32 = 1;
+pub const SELFTEST_Y: u32 = 2;
+/// How often the daemon asks for `agents badge check`.
+pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
+/// The largest tag array (pty numbers) the helper makes.
+pub const MAX_NUM_TAGS: u32 = 1 << 20;
+pub const SCOPE_AGENT_MAX: u32 = 65_536;
+pub const ALLOW_SOCK_MAX: u32 = 16_384;
+/// How many extra socket paths one `allow` takes.
+pub const ALLOW_PATHS_MAX: usize = 16;
+/// The kernel's license string for every program.
+pub const LICENSE: &str = "Dual MIT/GPL";
+/// Pin names under [`PIN_DIR`].
+pub const PIN_MAPS: [(asm::MapRef, &str); 4] =
+    [(asm::MapRef::ScopeAgent, "scope_agent"), (asm::MapRef::NumTags, "num_tags"), (asm::MapRef::AllowSock, "allow_sock"), (asm::MapRef::Health, "health")];
+pub const PIN_DEV_PROG: &str = "dev";
+pub const PIN_LINKS: [(&str, &str); 4] =
+    [("k2b_pty_new", "link_pty_new"), ("k2b_pty_kill", "link_pty_kill"), ("k2b_unix_conn", "link_unix_conn"), ("k2b_unix_send", "link_unix_send")];
+/// The tracing programs: (object, kernel function, its parameter count,
+/// `fmod_ret`).
+pub const TRACING: [(&str, &str, u32, bool); 4] = [
+    ("k2b_pty_new", "devpts_pty_new", 3, false),
+    ("k2b_pty_kill", "devpts_kill_index", 2, false),
+    ("k2b_unix_conn", "security_unix_stream_connect", 3, true),
+    ("k2b_unix_send", "security_unix_may_send", 2, true),
+];
+/// Filesystems an allowed socket path may live on (their `statfs`
+/// magic): ext4, xfs, tmpfs. Others (btrfs subvolumes, overlayfs) can
+/// report a device that isn't the superblock's.
+pub const ALLOW_FS: [(i64, &str); 3] = [(0xef53, "ext4"), (0x5846_5342, "xfs"), (0x0102_1994, "tmpfs")];
+
+/// `st_dev` (glibc's encoding) → the kernel's `dev_t` (`MKDEV`: major in
+/// the high 12 bits of 32, minor in the low 20).
+pub fn kernel_dev(st_dev: u64) -> Option<u32> {
+    let major = ((st_dev >> 8) & 0xfff) | ((st_dev >> 32) & 0xffff_f000);
+    let minor = (st_dev & 0xff) | ((st_dev >> 12) & 0xffff_ff00);
+    if major >= 1 << 12 || minor >= 1 << 20 {
+        return None;
+    }
+    Some(((major as u32) << 20) | minor as u32)
+}
+
+/// `ALLOW_SOCK`'s key: agent (u32), device (u32, the kernel's encoding),
+/// inode (u64); 16 bytes, no padding, as the program builds it on its stack.
+pub fn sock_key(agent: u32, dev: u32, ino: u64) -> [u8; 16] {
+    let mut k = [0u8; 16];
+    k[..4].copy_from_slice(&agent.to_le_bytes());
+    k[4..8].copy_from_slice(&dev.to_le_bytes());
+    k[8..].copy_from_slice(&ino.to_le_bytes());
+    k
+}
+
+/// A session id as the hook socket's file name uses it (`<sid>.sock`).
+pub fn session_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// An extra socket path for `allow`: absolute, no `.`/`..` or empty
+/// components, at most 4096 bytes.
+pub fn allow_path_ok(p: &str) -> bool {
+    p.starts_with('/') && p.len() <= 4096 && !p.contains('\0') && p[1..].split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+}
+
+/// `agents badge …` (protocol 23).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BadgeVerb {
+    /// Mark the checks on (needs the marker). Loads nothing.
+    Enable,
+    /// Unload everything, then mark off. Never refused.
+    Disable,
+    /// What is on, loaded, counted. Always answers.
+    Status,
+    /// Load, run the load-time test, pin (needs the marker and the state on).
+    Load,
+    /// The health checks; any fault unloads (needs the state on).
+    Check,
+    /// List the session's hook socket (`<cells>/<sid>.sock`) and any extra
+    /// socket paths for the workspace's agent by (device, inode), replacing
+    /// what an earlier `allow` for the session wrote.
+    Allow { ws: crate::agent_cgroup::AgentWs, sid: String, paths: Vec<String> },
+}
+
+impl BadgeVerb {
+    /// The argv after `agents badge`.
+    pub fn parse(rest: &[&str]) -> Option<Self> {
+        Some(match rest {
+            ["enable"] => BadgeVerb::Enable,
+            ["disable"] => BadgeVerb::Disable,
+            ["status"] => BadgeVerb::Status,
+            ["load"] => BadgeVerb::Load,
+            ["check"] => BadgeVerb::Check,
+            ["allow", ws, sid, paths @ ..] => {
+                if !session_ok(sid) || paths.len() > ALLOW_PATHS_MAX || !paths.iter().all(|p| allow_path_ok(p)) {
+                    return None;
+                }
+                BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string(), paths: paths.iter().map(|p| p.to_string()).collect() }
+            }
+            _ => return None,
+        })
+    }
+
+    /// The argv after `agents badge` (`parse(tail())` round-trips).
+    pub fn tail(&self) -> Vec<String> {
+        match self {
+            BadgeVerb::Enable => vec!["enable".into()],
+            BadgeVerb::Disable => vec!["disable".into()],
+            BadgeVerb::Status => vec!["status".into()],
+            BadgeVerb::Load => vec!["load".into()],
+            BadgeVerb::Check => vec!["check".into()],
+            BadgeVerb::Allow { ws, sid, paths } => {
+                let mut v = vec!["allow".to_string(), ws.as_str().to_string(), sid.clone()];
+                v.extend(paths.iter().cloned());
+                v
+            }
+        }
+    }
+
+    /// All the daemon's (the daemon unit's main process through sudo).
+    pub fn class(&self) -> crate::verbs::Class {
+        crate::verbs::Class::Daemon
+    }
+
+    /// `status` changes nothing.
+    pub fn reads_only(&self) -> bool {
+        matches!(self, BadgeVerb::Status)
+    }
+
+    /// One of each (tests, docs).
+    pub fn catalog() -> Vec<Self> {
+        let ws = crate::agent_cgroup::AgentWs::parse("ws-1").expect("ws");
+        vec![
+            BadgeVerb::Enable,
+            BadgeVerb::Disable,
+            BadgeVerb::Status,
+            BadgeVerb::Load,
+            BadgeVerb::Check,
+            BadgeVerb::Allow { ws: ws.clone(), sid: "0f0e0d0c-0b0a-4900-8000-000000000001".into(), paths: vec![] },
+            BadgeVerb::Allow { ws, sid: "s1".into(), paths: vec!["/srv/app/run/app.sock".into()] },
+        ]
+    }
+}
+
+/// The root-only unload entry (`k2-root-helper badge-unload`): accepted
+/// only from real uid 0, never the daemon's sudo rule. It only unloads.
+pub const ROOT_UNLOAD_ARG: &str = "badge-unload";
+
+/// Why the checks are not in use, as the helper answers it (`reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    NoMarker,
+    MarkerDirNotRootOnly,
+    MarkerRemoved,
+    ScopesOff,
+    UnprivilegedBpfAllowed,
+    NoBtf,
+    NoTrampolines,
+    AttachPointMissing,
+    AttachPointOnlyClone,
+    FieldMissing,
+    FmodRetRefused,
+    Lockdown,
+    CgroupNotV2,
+    BpffsMissing,
+    PtyMaxTooLarge,
+    HashMismatch,
+    PatchTable,
+    VerifierRefused,
+    AttachFailed,
+    LoadTimeTestFailed,
+    SessionCheckFailed,
+    TaggerFault,
+    RecursionMiss,
+    MapFull,
+    AllowFailed,
+    Unloaded,
+}
+
+impl Reason {
+    pub const ALL: [Reason; 26] = [
+        Reason::NoMarker,
+        Reason::MarkerDirNotRootOnly,
+        Reason::MarkerRemoved,
+        Reason::ScopesOff,
+        Reason::UnprivilegedBpfAllowed,
+        Reason::NoBtf,
+        Reason::NoTrampolines,
+        Reason::AttachPointMissing,
+        Reason::AttachPointOnlyClone,
+        Reason::FieldMissing,
+        Reason::FmodRetRefused,
+        Reason::Lockdown,
+        Reason::CgroupNotV2,
+        Reason::BpffsMissing,
+        Reason::PtyMaxTooLarge,
+        Reason::HashMismatch,
+        Reason::PatchTable,
+        Reason::VerifierRefused,
+        Reason::AttachFailed,
+        Reason::LoadTimeTestFailed,
+        Reason::SessionCheckFailed,
+        Reason::TaggerFault,
+        Reason::RecursionMiss,
+        Reason::MapFull,
+        Reason::AllowFailed,
+        Reason::Unloaded,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Reason::NoMarker => "no_marker",
+            Reason::MarkerDirNotRootOnly => "marker_dir_not_root_only",
+            Reason::MarkerRemoved => "marker_removed",
+            Reason::ScopesOff => "scopes_off",
+            Reason::UnprivilegedBpfAllowed => "unprivileged_bpf_allowed",
+            Reason::NoBtf => "no_btf",
+            Reason::NoTrampolines => "no_trampolines",
+            Reason::AttachPointMissing => "attach_point_missing",
+            Reason::AttachPointOnlyClone => "attach_point_only_clone",
+            Reason::FieldMissing => "field_missing",
+            Reason::FmodRetRefused => "fmod_ret_refused",
+            Reason::Lockdown => "lockdown",
+            Reason::CgroupNotV2 => "cgroup_not_v2",
+            Reason::BpffsMissing => "bpffs_missing",
+            Reason::PtyMaxTooLarge => "pty_max_too_large",
+            Reason::HashMismatch => "hash_mismatch",
+            Reason::PatchTable => "patch_table",
+            Reason::VerifierRefused => "verifier_refused",
+            Reason::AttachFailed => "attach_failed",
+            Reason::LoadTimeTestFailed => "load_time_test_failed",
+            Reason::SessionCheckFailed => "session_check_failed",
+            Reason::TaggerFault => "tagger_fault",
+            Reason::RecursionMiss => "recursion_miss",
+            Reason::MapFull => "map_full",
+            Reason::AllowFailed => "allow_failed",
+            Reason::Unloaded => "unloaded",
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Reason::NoMarker => "not available on this server",
+            Reason::MarkerDirNotRootOnly => "not available on this server (/etc/k2-root-helper is not root's alone)",
+            Reason::MarkerRemoved => "not available on this server (the availability marker was removed)",
+            Reason::ScopesOff => "agent scopes are off",
+            Reason::UnprivilegedBpfAllowed => "kernel.unprivileged_bpf_disabled is 0",
+            Reason::NoBtf => "this kernel has no BTF",
+            Reason::NoTrampolines => "this kernel can't attach tracing programs on this architecture",
+            Reason::AttachPointMissing => "a kernel function the checks attach to is missing",
+            Reason::AttachPointOnlyClone => "a kernel function the checks attach to exists only as a compiler copy",
+            Reason::FieldMissing => "a kernel struct member the checks read is missing or changed",
+            Reason::FmodRetRefused => "this kernel refuses return-replacing programs on the socket hooks",
+            Reason::Lockdown => "kernel lockdown refuses tracing programs",
+            Reason::CgroupNotV2 => "this box doesn't run cgroup v2 alone",
+            Reason::BpffsMissing => "/sys/fs/bpf is missing or not a BPF filesystem",
+            Reason::PtyMaxTooLarge => "kernel.pty.max is larger than the checks allow",
+            Reason::HashMismatch => "a program object doesn't match its pinned hash",
+            Reason::PatchTable => "a program's patch table doesn't match its bytes",
+            Reason::VerifierRefused => "the kernel's verifier refused a program",
+            Reason::AttachFailed => "a program could not be attached",
+            Reason::LoadTimeTestFailed => "a load-time test row failed",
+            Reason::SessionCheckFailed => "a session's own terminal or hook check failed",
+            Reason::TaggerFault => "the pty tagger is not attached as recorded",
+            Reason::RecursionMiss => "a program was skipped by the kernel's recursion guard",
+            Reason::MapFull => "a map is full",
+            Reason::AllowFailed => "a hook socket could not be listed",
+            Reason::Unloaded => "unloaded",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Self> {
+        Reason::ALL.iter().copied().find(|r| r.key() == k)
+    }
+}
+
+/// The answer to `agents badge status` (and the tail of every badge verb's
+/// answer): numbers and fixed words only, no paths, pids or names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    /// The marker is in place (and its directory root's alone).
+    pub available: bool,
+    /// The helper's state says on.
+    pub on: bool,
+    /// The programs are loaded and pinned.
+    pub loaded: bool,
+    /// Why not in use, when on and not loaded (a [`Reason`] key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Unix seconds of the last change of `loaded` or `reason`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+    /// Unix seconds the load-time test last passed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_passed_at: Option<u64>,
+    /// Enrolled scopes now.
+    pub enrolled: u64,
+    /// Counts since the baseline taken after the load-time test.
+    pub disagreements: u64,
+    pub inbound: u64,
+    pub past_end: u64,
+    /// `k2b_dev` copies found that this box never loaded (reported, not detached).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unknown_copies: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+#[cfg(test)]
+mod tests;

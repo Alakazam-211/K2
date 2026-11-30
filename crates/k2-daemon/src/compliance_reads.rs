@@ -41,7 +41,17 @@ use k2_vault::{Actor, Consumer, ConsumerKind, ListFilter, LocalVault, SecretStor
 use serde_json::{json, Value};
 
 /// The in-process daemon reads (R-10).
-pub struct LiveReads;
+pub struct LiveReads {
+    /// A test's own vault; `None` (the daemon) reads the daemon's vault.
+    vault: Option<Arc<LocalVault>>,
+}
+
+impl LiveReads {
+    /// The daemon's reads, on the daemon's vault.
+    pub fn daemon() -> Self {
+        Self { vault: None }
+    }
+}
 
 impl DaemonReads for LiveReads {
     fn boot_status(&self) -> Result<Value, CollectError> {
@@ -53,7 +63,7 @@ impl DaemonReads for LiveReads {
     }
 
     fn vault_doctor(&self) -> Result<Value, CollectError> {
-        let vault = open_vault()?;
+        let vault = open_vault(&self.vault)?;
         crate::vault_routes::doctor_for_compliance(&vault)
             .map_err(|_| CollectError::new(ErrorCode::ReadFailed, "the vault doctor couldn't run"))
     }
@@ -126,25 +136,44 @@ fn sudo_list(_req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
         .ok_or(CollectError::unavailable("no sudo output in this test"))
 }
 
-fn open_vault() -> Result<Arc<LocalVault>, CollectError> {
-    crate::vault::get().map_err(|_| CollectError::new(ErrorCode::VaultLocked, "the vault is locked"))
+/// A reader's own vault when it has one, else the daemon's
+/// (`crate::vault::get()`).
+fn vault_of(own: &Option<Arc<LocalVault>>) -> Result<Arc<LocalVault>, k2_vault::VaultError> {
+    match own {
+        Some(v) => Ok(Arc::clone(v)),
+        None => crate::vault::get(),
+    }
+}
+
+fn open_vault(own: &Option<Arc<LocalVault>>) -> Result<Arc<LocalVault>, CollectError> {
+    vault_of(own).map_err(|_| CollectError::new(ErrorCode::VaultLocked, "the vault is locked"))
 }
 
 // ── the vault [Steward] ─────────────────────────────────────────────────
 
 /// Vault status and grant metadata (R-1). Add metadata methods only.
-pub struct LiveVaultMeta;
+pub struct LiveVaultMeta {
+    /// A test's own vault; `None` (the daemon) reads the daemon's vault.
+    vault: Option<Arc<LocalVault>>,
+}
+
+impl LiveVaultMeta {
+    /// The daemon's reader, on the daemon's vault.
+    pub fn daemon() -> Self {
+        Self { vault: None }
+    }
+}
 
 impl VaultMetaReader for LiveVaultMeta {
     fn status(&self) -> Result<VaultStatusMeta, CollectError> {
-        Ok(match crate::vault::get() {
+        Ok(match vault_of(&self.vault) {
             Ok(v) => status_meta(&v.status()),
             Err(_) => VaultStatusMeta { key_home: None, tamper: None, locked: true },
         })
     }
 
     fn grants(&self) -> Result<Vec<GrantMeta>, CollectError> {
-        let vault = open_vault()?;
+        let vault = open_vault(&self.vault)?;
         grant_meta(&vault)
     }
 }
@@ -204,11 +233,21 @@ pub(crate) fn text_ts_ms(s: &str) -> Option<i64> {
 
 /// The vault audit chain check (§3.8): `k2-vault`'s snapshot verify. The
 /// key and the rows stay in `k2-vault`; this sees only the result.
-pub struct LiveVaultChain;
+pub struct LiveVaultChain {
+    /// A test's own vault; `None` (the daemon) reads the daemon's vault.
+    vault: Option<Arc<LocalVault>>,
+}
+
+impl LiveVaultChain {
+    /// The daemon's check, on the daemon's vault.
+    pub fn daemon() -> Self {
+        Self { vault: None }
+    }
+}
 
 impl VaultChainCheck for LiveVaultChain {
     fn verify_audit_chain_at(&self, deadline: Instant) -> ChainCheck {
-        let Ok(vault) = crate::vault::get() else { return ChainCheck::Unknown { why: ChainUnknown::Locked } };
+        let Ok(vault) = vault_of(&self.vault) else { return ChainCheck::Unknown { why: ChainUnknown::Locked } };
         let r = vault.verify_audit_chain_at(deadline);
         note_wal(vault.audit_wal_bytes(), k2_core::compliance::now_ms());
         chain_check(r)
@@ -217,7 +256,7 @@ impl VaultChainCheck for LiveVaultChain {
     /// S-1: the vault's own full check (open, the minute tick, a rekey).
     /// None while the vault is locked.
     fn last_full_check(&self) -> Option<VaultFullCheck> {
-        crate::vault::get().ok()?.last_full_audit_check().map(full_check)
+        vault_of(&self.vault).ok()?.last_full_audit_check().map(full_check)
     }
 }
 

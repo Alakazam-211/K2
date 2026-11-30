@@ -259,7 +259,7 @@ fn compliance_live_run_card_has_every_r0_check() {
         assert_eq!(card_check(&card, id)["status"], "unknown", "{id}");
     }
     // The live chain check itself, on the daemon's vault.
-    assert!(matches!(LiveVaultChain.verify_audit_chain_at(far()), ChainCheck::Ok { .. }));
+    assert!(matches!(LiveVaultChain::daemon().verify_audit_chain_at(far()), ChainCheck::Ok { .. }));
 
     // S-1: the vault's minute check runs after the walk; the follow-up
     // confirms the walk and the line passes.
@@ -280,10 +280,10 @@ fn compliance_live_run_card_has_every_r0_check() {
 fn compliance_vault_meta_is_metadata_in_unix_ms() {
     let f = Fixture::new();
     assert_eq!(
-        LiveVaultMeta.status().expect("status"),
+        LiveVaultMeta::daemon().status().expect("status"),
         VaultStatusMeta { key_home: Some("fake".into()), tamper: Some(false), locked: false }
     );
-    let gs = LiveVaultMeta.grants().expect("grants");
+    let gs = LiveVaultMeta::daemon().grants().expect("grants");
     let g = gs.iter().find(|g| g.consumer == WS).unwrap_or_else(|| panic!("the workspace's grant: {gs:?}"));
     assert_eq!(g.delivery, "fetch");
     assert!(!g.granted_by.is_empty() && !g.grant_id.is_empty() && !g.secret_id.is_empty(), "{g:?}");
@@ -434,10 +434,15 @@ fn compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq() {
 fn compliance_locked_vault_reads_unknown() {
     let f = Fixture::new();
     crate::vault::close_for_test();
-    assert_eq!(LiveVaultMeta.status().expect("status"), VaultStatusMeta { key_home: None, tamper: None, locked: true });
-    assert_eq!(LiveVaultMeta.grants().err().map(|e| e.code), Some(ErrorCode::VaultLocked));
-    assert_eq!(LiveVaultChain.verify_audit_chain_at(far()), ChainCheck::Unknown { why: ChainUnknown::Locked });
-    assert!(LiveReads.vault_doctor().is_err());
+    assert_eq!(LiveVaultMeta::daemon().status().expect("status"), VaultStatusMeta { key_home: None, tamper: None, locked: true });
+    assert_eq!(LiveVaultMeta::daemon().grants().err().map(|e| e.code), Some(ErrorCode::VaultLocked));
+    assert_eq!(LiveVaultChain::daemon().verify_audit_chain_at(far()), ChainCheck::Unknown { why: ChainUnknown::Locked });
+    assert!(LiveReads::daemon().vault_doctor().is_err());
+    // The daemon's wiring binds no vault: its readers read locked too.
+    let env = run_env();
+    assert_eq!(env.vault_meta.status().expect("status"), VaultStatusMeta { key_home: None, tamper: None, locked: true });
+    assert_eq!(env.vault_chain.verify_audit_chain_at(far()), ChainCheck::Unknown { why: ChainUnknown::Locked });
+    assert_eq!(env.vault_chain.last_full_check(), None);
 
     let engine = f.engine();
     let out = f.run(&engine);
@@ -449,6 +454,15 @@ fn compliance_locked_vault_reads_unknown() {
     let ev = evidence(&out, "logging.chains");
     assert_eq!(ev.facts["vault"]["chain"], json!({"result": "unknown", "why": "locked"}));
     crate::vault::ensure_test_vault();
+}
+
+/// The daemon's readers carry no vault of their own: they always read the
+/// daemon's vault. Only a test can bind one (`with_vault` is test-only).
+#[test]
+fn compliance_daemon_readers_bind_no_vault() {
+    assert!(LiveReads::daemon().vault.is_none());
+    assert!(LiveVaultMeta::daemon().vault.is_none());
+    assert!(LiveVaultChain::daemon().vault.is_none());
 }
 
 /// The last-run line's `-wal` warning: only over 256 MiB, only for the run
@@ -550,12 +564,12 @@ fn compliance_update_read_never_fetches() {
     let (url, hits) = counting_server();
     let _u = ["K5_DAEMON_MANIFEST_URL", "K2_DAEMON_MANIFEST_URL", "K2SO_DAEMON_MANIFEST_URL"].map(|k| EnvVar::set(k, &url));
 
-    let v = LiveReads.update_latest().expect("the cached check");
+    let v = LiveReads::daemon().update_latest().expect("the cached check");
     assert_eq!(v["latestKnown"]["version"], env!("CARGO_PKG_VERSION"));
     let engine = f.engine();
     f.run(&engine);
     std::fs::remove_file(f.k2.join("update").join("latest-known.json")).expect("remove the cache file");
-    let _ = LiveReads.update_latest();
+    let _ = LiveReads::daemon().update_latest();
     f.run(&engine);
     assert_eq!(hits.load(Ordering::SeqCst), 0, "the report card fetched the update manifest");
 
@@ -575,7 +589,7 @@ fn compliance_update_read_never_fetches() {
 fn compliance_b11_reads_match_the_routes_and_run_nothing() {
     let f = Fixture::new();
     crate::apps::custom_domain_flow::set_test_box_ips(Some(Vec::new()));
-    let v = LiveReads.firewall_view().expect("the firewall view");
+    let v = LiveReads::daemon().firewall_view().expect("the firewall view");
     assert_eq!(v["managedBy"], "owner", "{v}");
     assert_eq!(v["upstream"], Value::Null, "{v}");
     let port = crate::apps::box_service_routes::daemon_ports().first().copied().unwrap_or(0);
@@ -591,16 +605,16 @@ fn compliance_b11_reads_match_the_routes_and_run_nothing() {
         by: "login:owner-one".into(),
     });
     write(&f.k2.join("firewall.json"), &serde_json::to_string(&cfg).expect("json"));
-    let v = LiveReads.firewall_view().expect("the firewall view");
+    let v = LiveReads::daemon().firewall_view().expect("the firewall view");
     assert_eq!(v["managedBy"], "k2", "{v}");
     assert_eq!(
         v["upstream"],
         json!({"hash": "sha256:feed", "provider": "hetzner", "appliedAt": 1_790_000_000, "recordedAt": 1_790_000_060, "by": "login:owner-one"})
     );
 
-    assert!(matches!(LiveReads.nft_input_policy(), NftRead::NoHelper), "no helper is probed in a test");
+    assert!(matches!(LiveReads::daemon().nft_input_policy(), NftRead::NoHelper), "no helper is probed in a test");
     for cmd in k2_core::compliance::collectors::os_reads::ALL_OS_COMMANDS {
-        assert_eq!(LiveReads.os_command(cmd).err().map(|e| e.code), Some(ErrorCode::SourceMissing));
+        assert_eq!(LiveReads::daemon().os_command(cmd).err().map(|e| e.code), Some(ErrorCode::SourceMissing));
     }
-    assert_eq!(LiveReads.system_root(), PathBuf::from("/"));
+    assert_eq!(LiveReads::daemon().system_root(), PathBuf::from("/"));
 }

@@ -147,7 +147,7 @@ pub fn is_dispatched(path: &str) -> bool {
 /// daemon in-process through [`crate::compliance_reads::LiveReads`].
 /// Nothing else in the daemon names a collector.
 pub fn compliance_collectors() -> Vec<Arc<dyn Collector>> {
-    cc::r0_collectors(Arc::new(crate::compliance_reads::LiveReads))
+    cc::r0_collectors(Arc::new(crate::compliance_reads::LiveReads::daemon()))
 }
 
 static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
@@ -190,8 +190,8 @@ pub fn run_env() -> RunEnv {
     env.server_id = crate::boot_status::server_id().unwrap_or_default();
     env.owner_mode = owner_mode();
     env.daemon_started_at_ms = daemon_started_at_ms();
-    env.vault_meta = Arc::new(crate::compliance_reads::LiveVaultMeta);
-    env.vault_chain = Arc::new(crate::compliance_reads::LiveVaultChain);
+    env.vault_meta = Arc::new(crate::compliance_reads::LiveVaultMeta::daemon());
+    env.vault_chain = Arc::new(crate::compliance_reads::LiveVaultChain::daemon());
     // TODO: K2's per-session `FenceState` record. Until it lands
     // the fence source stays the framework's `NoFenceSource`: the fence
     // state reads unknown, never fenced.

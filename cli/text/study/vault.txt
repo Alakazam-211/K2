@@ -182,9 +182,9 @@ HONEST LIMITS
   Mac Keychain asks first; the root helper's needs admin rights. The
   vault keeps secrets out of chats, logs, git and copies, hands them over
   only by grant and logs every use, but it isn't a wall against such an
-  agent (agents are trusted like staff). With the folder fence on, the
-  home folder's key file is refused; the credentials directory is not
-  (the fence leaves /run readable). Agent delivery stops an ssh key being
+  agent (agents are trusted like staff). With the folder fence on, both
+  the home folder's key file and the daemon's credentials directory are
+  refused. Agent delivery stops an ssh key being
   copied out, but anything in the session (or a same-user process that
   finds the socket)
   can sign while it runs. The ssh -A refusal and audit host key are

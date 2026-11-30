@@ -601,41 +601,73 @@ pub(crate) fn settings_masters_door(cred: &Credential, body: &[u8], run: impl Fn
     if raising.len() > 1 {
         return refuse(400, "one_loosening_per_request", "turn one server-wide master on per request (each needs its own confirm)");
     }
-    let label = label_of(key, None);
-    if matches!(cred, Credential::Phone(_)) {
-        return refuse(
-            403,
-            super::DESKTOP_ONLY,
-            format!("turning on \"{label}\" gives it to every agent on this server: it is made at the desktop only (Settings, with your confirm)"),
-        );
-    }
-    match require_for_loosening(cred, &Loosening::new(SERVER, key, None), Proof::confirm(token.as_ref().and_then(Json::as_str))) {
-        Ok(_) => run(),
+    match master_gate(cred, key, token.as_ref().and_then(Json::as_str)) {
+        Ok(()) => run(),
         Err(r) => r,
     }
 }
 
+/// Raising server-wide master `key`: never from a paired phone (the desktop
+/// only), else the person present (bound to `server:<key>`).
+fn master_gate(cred: &Credential, key: &str, token: Option<&str>) -> Result<(), CliResponse> {
+    if matches!(cred, Credential::Phone(_)) {
+        let label = label_of(key, None);
+        return Err(refuse(
+            403,
+            super::DESKTOP_ONLY,
+            format!("turning on \"{label}\" gives it to every agent on this server: it is made at the desktop only (Settings, with your confirm)"),
+        ));
+    }
+    require_for_loosening(cred, &Loosening::new(SERVER, key, None), Proof::confirm(token)).map(|_| ())
+}
+
 /// `POST /cli/mail/config/set {workspace, agentSend, confirmToken?}`:
-/// `agentSend` other than "off" turns "Let this agent send email" on.
-/// Every other mail path, and this one without `agentSend`, runs as before.
+/// `agentSend` other than "off" turns "Let this agent send email" on, and
+/// `defaults.agentSend` raised above the server's default is the
+/// server-wide master `mailAgentSend` (the same door as
+/// `/cli/settings/update`, `settings_masters_door`). One per request.
+/// Every other mail path, and this one without either, runs as before.
 pub(crate) fn mail_config_door(cred: &Credential, path: &str, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
     if path != "/cli/mail/config/set" {
         return run();
     }
     let v: Json = serde_json::from_slice(body).unwrap_or(Json::Null);
-    let Some(mode) = v.get("agentSend") else { return run() };
-    match workspace_field_value("mail_agent_send", mode) {
-        Ok(Value::Off) => run(),
-        Err(r) => r,
-        Ok(Value::On) => {
-            let Some(ws) = v.get("workspace").and_then(Json::as_str).and_then(crate::sidecar_routes::workspace_by_token) else { return run() };
-            match require_for_loosening(cred, &Loosening::new(&ws.id, "mail_agent_send", None), Proof::confirm(v.get("confirmToken").and_then(Json::as_str))) {
-                Ok(_) => run(),
-                Err(r) => r,
-            }
+    let token = v.get("confirmToken").and_then(Json::as_str);
+    let default_raised = match v.get("defaults").and_then(|d| d.get("agentSend")) {
+        None => false,
+        Some(m) => match master_rank(MAIL_MASTER, m) {
+            Ok(rank) => rank > master_rank_now(MAIL_MASTER),
+            Err(r) => return r,
+        },
+    };
+    let agent: Option<Loosening> = match v.get("agentSend") {
+        None => None,
+        Some(mode) => match workspace_field_value("mail_agent_send", mode) {
+            Ok(Value::Off) => None,
+            Err(r) => return r,
+            Ok(Value::On) => v
+                .get("workspace")
+                .and_then(Json::as_str)
+                .and_then(crate::sidecar_routes::workspace_by_token)
+                .map(|ws| Loosening::new(&ws.id, "mail_agent_send", None)),
+        },
+    };
+    let gate = match (default_raised, agent) {
+        (true, Some(_)) => {
+            return refuse(400, "one_loosening_per_request", "turn the server's default and one agent's sending on in two requests (each needs its own confirm)")
         }
+        (true, None) => master_gate(cred, MAIL_MASTER, token),
+        (false, Some(act)) => require_for_loosening(cred, &act, Proof::confirm(token)).map(|_| ()),
+        (false, None) => Ok(()),
+    };
+    match gate {
+        Ok(()) => run(),
+        Err(r) => r,
     }
 }
+
+/// The server-wide default for agent email, as `/cli/settings/update` names it.
+const MAIL_MASTER: &str = "mailAgentSend";
 
 thread_local! {
     /// The paired phone answering a permission card, when it is one (the

@@ -510,3 +510,39 @@ fn a_server_wide_master_goes_on_only_with_the_person_present() {
     assert_eq!(words, "turn on \"Let agents manage DNS (every agent on this server)\" for every agent on this server");
     assert!(!now().dns_manage_enabled);
 }
+
+/// The server-wide default for agent email is also written by
+/// `/cli/mail/config/set {defaults: {agentSend}}`: raising it takes the
+/// same door as the master on `/cli/settings/update` (the person present,
+/// bound to `server:mailAgentSend`; a paired phone refused), lowering it
+/// needs nothing, and it never rides with one agent's raise.
+#[test]
+fn the_mail_default_takes_the_masters_door_on_the_mail_route_too() {
+    let _home = crate::test_support::TempHome::new();
+    let ws = seed("pmaild");
+    let ran = std::cell::Cell::new(0);
+    let call = |cred: &Credential, b: Value| {
+        presence::mail_config_door(cred, "/cli/mail/config/set", b.to_string().as_bytes(), || {
+            ran.set(ran.get() + 1);
+            CliResponse::ok_json("{}".into())
+        })
+    };
+    let mint = |method: &str| crate::vault::ensure_test_vault().confirm.mint(presence::CONFIRM_ACTION, Some("server:mailAgentSend"), "owner", method);
+    for mode in ["approval", "on"] {
+        let r = call(&Credential::OwnerToken, json!({ "defaults": { "agentSend": mode } }));
+        assert_refused(&r, "403 Forbidden", presence::CONFIRM_REQUIRED);
+        assert_eq!(body(&r)["error"]["secretId"], json!("server:mailAgentSend"));
+        let phone = super::Phone { username: "own".into(), session_id: "s".into(), device_id: "d".into() };
+        assert_refused(&call(&Credential::Phone(phone), json!({ "defaults": { "agentSend": mode }, "confirmToken": mint("vault-password") })), "403 Forbidden", super::DESKTOP_ONLY);
+        assert_refused(&call(&Credential::OwnerToken, json!({ "defaults": { "agentSend": mode }, "confirmToken": mint("phone") })), "403 Forbidden", super::PHONE_ON);
+    }
+    assert_eq!(ran.get(), 0, "nothing ran without the person present");
+    let r = call(&Credential::OwnerToken, json!({ "defaults": { "agentSend": "on" }, "confirmToken": mint("vault-password") }));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(call(&Credential::OwnerToken, json!({ "defaults": { "agentSend": "off", "quotaBytes": 0 } })).status, "200 OK");
+    assert_eq!(ran.get(), 2);
+    let both = json!({ "defaults": { "agentSend": "on" }, "workspace": ws.handle, "agentSend": "on" });
+    assert_refused(&call(&Credential::OwnerToken, both), "400 Bad Request", "one_loosening_per_request");
+    assert_refused(&call(&Credential::OwnerToken, json!({ "defaults": { "agentSend": "always" } })), "400 Bad Request", presence::BAD_VALUE);
+    assert_refused(&call(&Credential::Other, json!({ "defaults": { "agentSend": "on" } })), "403 Forbidden", presence::NOT_A_PERSON);
+}

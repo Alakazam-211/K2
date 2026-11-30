@@ -578,6 +578,14 @@ fn reuse_row(uid: u32, free_first: bool) -> String {
     let _ = std::fs::remove_file(&go);
     made.files.push(go.clone());
     let (m, s) = openpty().expect("the session's pty");
+    // openpty's fds aren't close-on-exec: without this, the session (and so
+    // its leftover) would inherit the master and the slave, and the number
+    // could never be freed while the leftover runs. The session gets its
+    // terminal only as its stdio copies below.
+    for fd in [m.as_raw_fd(), s.as_raw_fd()] {
+        // SAFETY: fcntl on our own fds.
+        assert_eq!(unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) }, 0, "close-on-exec on the session's pty");
+    }
     let name = name_of(s.as_raw_fd());
     {
         use k2_root_proto::agent_devices as ad;

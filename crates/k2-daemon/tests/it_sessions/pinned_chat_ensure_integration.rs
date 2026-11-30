@@ -1606,3 +1606,69 @@ async fn ensure_fresh_provider_does_not_resume_source_transcript() {
 
     v2_session_map::clear_for_tests();
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// 0.46.20: a person's restart (`k2 agent restart`: the HTTP door's
+// forceRespawn) is a need, so the Active reaper doesn't close the
+// restarted agent in a workspace that had aged out of the Active set.
+// ─────────────────────────────────────────────────────────────────────
+
+/// Age the workspace out of the Active set: no pin, last interaction
+/// eight days ago.
+fn age_out(workspace_id: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute(
+        "UPDATE projects SET manually_active = 0, last_interaction_at = unixepoch() - 8 * 24 * 3600 WHERE id = ?1",
+        rusqlite::params![workspace_id],
+    )
+    .unwrap();
+}
+
+/// The reaper's gate: is the workspace in the canonical Active set (the
+/// window or a pin) now? Outside it, a live canonical chat is armed and
+/// closed after the grace.
+fn in_active_set(workspace_id: &str) -> bool {
+    let window = k2_core::app_settings::load().active_window_hours;
+    assert!(window < 8 * 24, "the test ages a workspace out by 8 days; the window is {window} h");
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let rows = k2_core::projects_ops::active_project_rows().expect("active rows");
+    k2_core::active::is_in_active_set(now_ms, &rows, window, workspace_id)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_person_s_restart_in_an_aged_out_workspace_is_a_need() {
+    let _g = lock();
+    init_for_tests();
+    v2_session_map::clear_for_tests();
+    let _shim = install_claude_shim();
+
+    let workspace_id = "pinned-restart-need-ws";
+    let project = setup_project(workspace_id, "restart-need");
+    let project_path = project.to_string_lossy().into_owned();
+    ensure_pinned_chat(&project_path, false, false).expect("first ensure");
+
+    // Control: the respawn itself (the inner path, no door) leaves an
+    // aged-out workspace aged out, so the reaper would close it.
+    age_out(workspace_id);
+    assert!(!in_active_set(workspace_id), "aged out before the restart");
+    ensure_pinned_chat(&project_path, true, false).expect("inner force respawn");
+    assert!(!in_active_set(workspace_id), "the inner respawn records no need (the bug the door fixes)");
+
+    // A person's `k2 agent restart`: the HTTP door, forceRespawn.
+    age_out(workspace_id);
+    let body = serde_json::json!({ "project": project_path, "forceRespawn": true }).to_string();
+    let r = k2_daemon::pinned_chat::handle_ensure_pinned_chat_gated(body.as_bytes(), None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert!(in_active_set(workspace_id), "a person's restart is a need: back in the Active set, the reaper spares it");
+    assert!(v2_session_map::lookup_by_agent_name(workspace_id).is_some(), "the restarted chat is live");
+
+    // A plain ensure (no forceRespawn) is not a restart and records none.
+    age_out(workspace_id);
+    let plain = serde_json::json!({ "project": project_path }).to_string();
+    let r = k2_daemon::pinned_chat::handle_ensure_pinned_chat_gated(plain.as_bytes(), None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert!(!in_active_set(workspace_id), "a plain ensure is not a need");
+
+    v2_session_map::clear_for_tests();
+}

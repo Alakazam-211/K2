@@ -630,6 +630,17 @@ pub fn handle_ensure_pinned_chat_gated(
     match skin {
         Some(pass) => handle_skin_ensure_pinned_chat_find_only(body, &pass),
         None => {
+            // A person's explicit restart is a need (0.46.20): without one,
+            // `k2 agent restart` in a workspace that aged out of the
+            // Active set was closed by the reaper within a minute. This
+            // door admits only a person's credentials (the owner token or
+            // a login session; skin guests can't force a respawn and agent
+            // passports never reach it), as the ensure-canonical routes
+            // record theirs. Recorded before the spawn so no reaper pass
+            // sees the new PTY in an aged-out workspace.
+            if let Some(project_id) = person_restart_project(body) {
+                crate::active_reaper::note_workspace_need(&project_id);
+            }
             let r = handle_ensure_pinned_chat(body);
             crate::cli_response::CliResponse {
                 status: r.status,
@@ -638,6 +649,21 @@ pub fn handle_ensure_pinned_chat_gated(
             }
         }
     }
+}
+
+/// The workspace an ensure-pinned-chat body restarts on purpose: a
+/// registered `project` with `forceRespawn` (or a fresh continue,
+/// `freshProvider`, which respawns too). `None` for a plain ensure, an
+/// unparseable body or an unknown project.
+fn person_restart_project(body: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let force = v.get("forceRespawn").and_then(|x| x.as_bool()) == Some(true);
+    let fresh = v.get("freshProvider").and_then(|x| x.as_str()).is_some_and(|p| !p.trim().is_empty());
+    if !force && !fresh {
+        return None;
+    }
+    let project = v.get("project").and_then(|x| x.as_str()).filter(|p| !p.is_empty())?;
+    lookup_project_id(project)
 }
 
 fn handle_skin_ensure_pinned_chat_find_only(

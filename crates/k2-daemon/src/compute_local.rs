@@ -768,6 +768,29 @@ fn audit(by: &str, kind: &str, detail: serde_json::Value) {
 mod tests {
     use super::*;
 
+    /// G2: reading the local status never creates this server's key (its
+    /// TLS, federation and compute identity). With no key yet, a node here
+    /// is never called someone else's; once the key exists, it is.
+    #[test]
+    fn the_status_read_creates_no_key() {
+        let _env = k2_core::test_env::lock();
+        let _db = k2_core::db::scoped_for_test();
+        let home = k2_core::test_env::short_tmp(format!("k2g2{}", &uuid::Uuid::new_v4().simple().to_string()[..10]));
+        std::fs::create_dir_all(&home).unwrap();
+        let _k5 = k2_core::test_env::EnvVar::remove("K5_HOME_OVERRIDE");
+        let _k2 = k2_core::test_env::EnvVar::set("K2_HOME_OVERRIDE", &home);
+        let status = || serde_json::json!({"localState": "enrolled", "node": {"node_fp": "a".repeat(64), "controller_fp": "c".repeat(64), "controller": "other.example"}});
+        let key = k2_core::tunnel::tls::key_path();
+        assert!(key.starts_with(&home) && !key.exists());
+        let out = refined(status());
+        assert!(!key.exists(), "a status read made a key");
+        assert_eq!(out["localState"], "enrolled", "no key here: not called someone else's");
+        k2_core::compute::controller_key().unwrap();
+        assert!(key.exists());
+        assert_eq!(refined(status())["localState"], "enrolled_elsewhere");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     /// A compute node comes from the brand's downloads, this version, its
     /// own file name; `K2_NODE_RELEASE_BASE` moves only the base.
     #[test]

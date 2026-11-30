@@ -751,8 +751,9 @@ fn the_switch_off_stops_everything() {
     let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req3, "confirmToken": tok}))).unwrap_err();
     assert_eq!(e.1, scodes::SHARE_OFF);
     assert!(t.owner(|| offer_row(&a3)).statement.is_none(), "nothing signed");
-    // The tick and try_assign while off: nothing goes out.
+    // The tick, send_offer and try_assign while off: nothing goes out.
     t.owner(tick);
+    assert_eq!(t.owner(|| send_offer(&signed)).unwrap_err().code, scodes::SHARE_OFF);
     t.owner(|| try_assign(&accepted)).unwrap();
     assert!(test_seams::take_sent().is_empty(), "no offer, code request or notice left");
     for n in ["a1", "a2", "a3"] {
@@ -783,6 +784,7 @@ fn a_held_offer_is_never_node_commands() {
     let never = |_: &[u8]| -> Result<[u8; 64], String> { panic!("the approval key must never sign a share offer as commands") };
     let e = t.owner(|| crate::compute_admin::seal_request(&req, &node, &key, "owner", "local-auth", compute::now(), &never)).unwrap_err();
     assert_eq!(e.code, admin::codes::VERB_NOT_ALLOWED);
+    assert!(e.hint.contains("held share offer"), "refused by the share-offer guard itself: {}", e.hint);
     // (b) never sendable (pending, nor once approved).
     assert!(t.owner(|| admin::sendable(&k2_core::db::shared().lock(), &node.id)).is_empty());
     // (d) a deny ends the offer on the next tick.
@@ -809,7 +811,12 @@ fn every_non_owner_approve_is_refused() {
     let oid = r["offer"]["id"].as_str().unwrap().to_string();
     let tok = || admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
     let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
-    for (who, label) in [(agent(&ws), "agent"), (ana, "admin login"), (Who::Wrong, "app pass")] {
+    // An Admin login holding a valid confirm of its own: refused by the
+    // owner gate itself (not by a token mismatch).
+    let ana_tok = admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req), "connect:ana", "local-auth");
+    let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &ana, json!({"request": req, "confirmToken": ana_tok}))).unwrap_err();
+    assert_eq!((e.0, e.1.as_str()), (403, compute::codes::OWNER_ONLY), "admin login: {e:?}");
+    for (who, label) in [(agent(&ws), "agent"), (Who::Wrong, "app pass")] {
         let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &who, json!({"request": req, "confirmToken": tok()}))).unwrap_err();
         assert!(e.0 == 401 || e.0 == 403, "{label}: {e:?}");
     }

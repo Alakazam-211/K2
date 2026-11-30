@@ -334,3 +334,40 @@ fn the_cap_class_is_the_executors() {
     assert_eq!(r.exec.classify(pa::VERB_MAX, &json!({"max": null})).unwrap(), Class::Privileged);
     assert_eq!(r.exec.classify(pa::VERB_MAX, &json!({"max": 4})).unwrap(), Class::Privileged);
 }
+
+/// S2: a line promoted by any path spends its offer: here the promotion
+/// that `servers.add` runs before it adds (not the prune tick); the same
+/// offer is then refused, even from a fresh executor (a restart).
+#[test]
+fn every_promotion_spends_the_offer() {
+    let (r, partner) = rig("full");
+    let s = statement(&r, &partner, Trust::Own);
+    assert_eq!(send(&r, args_with(&s, &r.owner)).state, "done");
+    let layout = r.exec.paths.layout();
+    let slot = read_file(&layout.config).unwrap().unwrap().servers.iter().find(|e| e.label == "partner.k2.dev").unwrap().slot;
+    let pin = crate::identity::Pin {
+        controller_fp: partner.fingerprint(),
+        controller_public_key_pem: partner.spki_pem(),
+        routes: vec!["https://partner.k2.dev".into()],
+        node_id: "n1".into(),
+        name: "z13flow".into(),
+        enrolled_at: NOW + 1,
+        sas: "1".into(),
+        revoked: false,
+        revoked_reason: None,
+        labels: Default::default(),
+        confirmed: true,
+    };
+    crate::identity::write_tenant_pin(&layout.tenant(slot).pin(), &pin, &Default::default()).unwrap();
+    assert!(!read_assigned(&r.exec.paths.state_dir).unwrap().ids[&s.assign_id].spent);
+    let other = SigningKey::generate().unwrap();
+    let add = json!({"url": "https://other.k2.dev", "code_binding": "b", "fp_prefix": &other.fingerprint()[..16], "trust": "own"});
+    let res = r.run(&r.approve(r.cmd("servers.add", add)));
+    assert_eq!(res.state, "done", "{res:?}");
+    assert_eq!(read_file(&layout.config).unwrap().unwrap().entry(slot).unwrap().state, ShareState::Active, "promoted by the add");
+    assert!(read_assigned(&r.exec.paths.state_dir).unwrap().ids[&s.assign_id].spent, "the add's promotion spends the offer");
+    let again = super::exec::Executor::new(r.exec.paths.clone(), r.plat.clone());
+    let mut c = r.cmd(pa::VERB_ASSIGN, args_with(&s, &r.owner));
+    c.class = Class::Privileged;
+    assert_eq!(again.handle_command(&r.sign(&c)).code.as_deref(), Some(code::REPLAYED));
+}

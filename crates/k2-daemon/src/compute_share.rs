@@ -1322,12 +1322,23 @@ pub fn tick() {
         tell_people(&format!("expired:{}", o.id), &format!("Your offer of {name} to {} expired without an answer.", o.peer_host));
     }
     let _ = expired_in;
-    // M2: off, the sweeps above still run, and a leave still revokes (it
-    // only narrows); nothing else is sent: no offer, no assign, no notice.
-    if !by_assign_on() {
-        for id in leaving {
-            let _ = revoke_left(&id);
+    // Leaves only narrow: they run with the switch off too.
+    for id in leaving {
+        let _ = revoke_left(&id);
+    }
+    for r in inbox_notices {
+        if let Some(n) = r.notice.clone() {
+            if fed_send(&r.owner_peer_fp, KIND_LEAVE, n).is_ok() {
+                let db = k2_core::db::shared();
+                let conn = db.lock();
+                let _ = sa::set_inbox_notice(&conn, &r.id, None, now());
+            }
         }
+    }
+    // M2: off, the sweeps above still run; nothing else is sent: no offer,
+    // no assign, no notice (send_offer, try_assign and queue_notice each
+    // check again).
+    if !by_assign_on() {
         return;
     }
     for id in signed {
@@ -1341,18 +1352,6 @@ pub fn tick() {
     for o in notices {
         if let Some(n) = o.notice.clone() {
             queue_notice(&o, n);
-        }
-    }
-    for id in leaving {
-        let _ = revoke_left(&id);
-    }
-    for r in inbox_notices {
-        if let Some(n) = r.notice.clone() {
-            if fed_send(&r.owner_peer_fp, KIND_LEAVE, n).is_ok() {
-                let db = k2_core::db::shared();
-                let conn = db.lock();
-                let _ = sa::set_inbox_notice(&conn, &r.id, None, now());
-            }
         }
     }
 }

@@ -384,6 +384,10 @@ mod tests {
         assert_eq!(bad(&|v| v["code_prefix"] = "1111111111111111".into()), code::BAD_ARGS, "the code names another key");
         assert_eq!(bad(&|v| v["code_binding"] = "".into()), code::BAD_ARGS);
         assert_eq!(bad(&|v| v["statement"]["extra"] = 1.into()), code::BAD_ARGS, "unknown statement field");
+        // `limits` parses with a field it doesn't know (and the signature
+        // over the parsed form still holds): only the canonical check sees
+        // that the bytes sent are not the bytes signed.
+        assert_eq!(bad(&|v| v["statement"]["limits"]["extra"] = 1.into()), code::BAD_ARGS, "a second reading of the statement");
         assert_eq!(bad(&|v| v["extra"] = 1.into()), code::BAD_ARGS, "unknown arg");
         assert_eq!(bad(&|v| v["statement"]["forSecs"] = 60.into()), code::BAD_ARGS, "for too short");
         assert_eq!(bad(&|v| v["statement"]["validUntil"] = (1_000_000 + MAX_VALID_SECS + 1).into()), code::BAD_ARGS, "offer over 30 days");

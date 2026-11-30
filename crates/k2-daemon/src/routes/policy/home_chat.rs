@@ -2,7 +2,7 @@
 //! the `/cli/home-chat` routes, sorted by path.
 //! The floors and what a row means are documented in `route_policy.rs`.
 
-use super::Floor::VoiceChat;
+use super::Floor::{Admin, VoiceChat};
 use super::{get, post, Route};
 
 pub(super) const ROWS: &[Route] = &[
@@ -43,6 +43,9 @@ pub(super) const ROWS: &[Route] = &[
     // prd-home-call-recording-v1 §5: a recording card's transcript lines.
     get("/cli/home-chat/replies", VoiceChat),
     post("/cli/home-chat/send", VoiceChat),
+    // 0.46.20: the events sockets each login holds (Owner/Admin only; not
+    // on the Voice & Chat allowlist).
+    get("/cli/home-chat/sockets", Admin),
     get("/cli/home-chat/status", VoiceChat),
     get("/cli/home-chat/summary", VoiceChat),
     post("/cli/home-chat/typing", VoiceChat),

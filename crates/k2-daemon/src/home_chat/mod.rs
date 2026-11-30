@@ -50,6 +50,8 @@ pub(crate) mod tests;
 mod push_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod sockets_tests;
 
 /// A pass minter: `(external id, sid)` → a signed chat pass.
 pub type MintFn = dyn Fn(&str, &str) -> Result<String, String> + Send + Sync;
@@ -227,6 +229,14 @@ async fn answer(stream: &mut tokio::net::TcpStream, r: &crate::cli_response::Cli
     crate::routes::http::send_response(stream, r.status, r.content_type, &r.body).await;
 }
 
+/// A refusal body's `error.code` (for the upgrade's log line).
+fn refusal_code(r: &crate::cli_response::CliResponse) -> String {
+    serde_json::from_str::<serde_json::Value>(&r.body)
+        .ok()
+        .and_then(|v| v["error"]["code"].as_str().map(str::to_string))
+        .unwrap_or_else(|| "-".to_string())
+}
+
 fn refusal(status: u16, code: &str, hint: &str) -> crate::cli_response::CliResponse {
     crate::voice::routes::refuse(&crate::voice::bff::Refusal::new(status, code, hint))
 }
@@ -254,23 +264,44 @@ pub async fn serve(
     }
     if p == routes::EVENTS {
         // The upgrade reads the request itself: drain it only to refuse.
+        // Each upgrade is logged: opened, or refused with its code and the
+        // login's live socket count (0.46.20).
         let refused = match people::caller(query, bearer, owner_token) {
             Ok(c) if status().0 => match events_ws::take_slot(&c.login) {
                 Some(slot) => Ok((c, slot)),
-                None => Err(refusal(429, "too_many_sockets", "at most 3 Home chat event sockets per login")),
+                None => Err((Some(c.login), refusal(429, "too_many_sockets", "at most 3 Home chat event sockets per login"))),
             },
-            Ok(_) => Err(refusal(503, "chat_unavailable", "chat isn't available on this server")),
-            Err(e) => Err(crate::voice::routes::refuse(&e)),
+            Ok(c) => Err((Some(c.login), refusal(503, "chat_unavailable", "chat isn't available on this server"))),
+            Err(e) => Err((None, crate::voice::routes::refuse(&e))),
         };
-        let (c, _slot) = match refused {
+        let (c, slot) = match refused {
             Ok(x) => x,
-            Err(r) => {
+            Err((login, r)) => {
+                let live = login.as_deref().map(events_ws::live_count).unwrap_or(0);
+                k2_core::log_debug!(
+                    "[home-chat/events] refused {} {} login={} live={live}/{}",
+                    r.status,
+                    refusal_code(&r),
+                    login.as_deref().unwrap_or("-"),
+                    events_ws::MAX_PER_LOGIN
+                );
                 let _ = stream.read(buf).await;
                 return answer(stream, &r).await;
             }
         };
+        k2_core::log_debug!("[home-chat/events] opened login={} live={}/{}", c.login, events_ws::live_count(&c.login), events_ws::MAX_PER_LOGIN);
+        let login = c.login.clone();
         let token = crate::routes::http::extract_token(query).filter(|t| !t.is_empty()).or(bearer).unwrap_or("").to_string();
-        return events_ws::serve(stream, c.ext, token, owner_token.to_string()).await;
+        let end = events_ws::serve(stream, c.ext, token, owner_token.to_string()).await;
+        drop(slot);
+        k2_core::log_debug!("[home-chat/events] closed login={login} ({}) live={}/{}", end.as_str(), events_ws::live_count(&login), events_ws::MAX_PER_LOGIN);
+        return;
+    }
+    if p == routes::SOCKETS {
+        // Owner/Admin only: who holds event sockets now (0.46.20).
+        let _ = stream.read(buf).await;
+        let who = crate::compute_routes::who_from_tcp(query, bearer, owner_token);
+        return answer(stream, &routes::sockets_route(&who, is_post)).await;
     }
     if p == files::FILE {
         // A file's bytes, streamed (contract-home-chat-attachments-v1 §6).

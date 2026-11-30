@@ -27,6 +27,13 @@ use k2_core::cli_name;
 
 pub const EVENTS: &str = "/cli/home-chat/events";
 
+/// `GET /cli/home-chat/sockets` (0.46.20): the events sockets each login
+/// holds open now, against the per-login cap. The owner token, an Owner
+/// or an Admin login only (the Admin floor in `route_policy`, and
+/// [`sockets_route`] again): a Member or a Voice & Chat only login gets
+/// 403, an agent's passport too. Not on the Voice & Chat allowlist.
+pub const SOCKETS: &str = "/cli/home-chat/sockets";
+
 /// `GET /cli/home-chat/calls` (0.46.17): the DM calls ringing for the
 /// caller now, so a phone woken by a PushKit ring (no webview, no events
 /// socket) can answer from CallKit. GET only: a POST answers 405.
@@ -83,7 +90,50 @@ pub const POST_ROUTES: &[&str] = &[
 pub const MAX_BODY: usize = 64 * 1024;
 
 pub fn is_route(p: &str) -> bool {
-    p == EVENTS || GET_ROUTES.contains(&p) || POST_ROUTES.contains(&p)
+    p == EVENTS || p == SOCKETS || GET_ROUTES.contains(&p) || POST_ROUTES.contains(&p)
+}
+
+/// May `who` read [`SOCKETS`]? The owner token, or an Owner or Admin login.
+pub fn may_read_sockets(who: &crate::compute_routes::Who) -> bool {
+    use k2_core::connect_users::Role;
+    match who {
+        crate::compute_routes::Who::Owner => true,
+        crate::compute_routes::Who::Login { role, .. } => *role >= Role::Admin,
+        _ => false,
+    }
+}
+
+/// `GET /cli/home-chat/sockets`: `{ok, maxPerLogin, pingSecs,
+/// missedPongsDrop, total, logins: [{login, sockets}]}`, for the owner
+/// token, an Owner or an Admin ([`may_read_sockets`]). GET only.
+pub fn sockets_route(who: &crate::compute_routes::Who, is_post: bool) -> CliResponse {
+    use super::events_ws;
+    if is_post {
+        return refuse(&Refusal::new(405, "method_not_allowed", "this route takes GET"));
+    }
+    match who {
+        crate::compute_routes::Who::Invalid => {
+            return refuse(&Refusal::new(401, "unauthenticated", "that login session is unknown, expired or revoked"));
+        }
+        w if !may_read_sockets(w) => {
+            return refuse(&Refusal::new(403, "role_required", "only an Owner or an Admin reads the Home chat sockets"));
+        }
+        _ => {}
+    }
+    let live = events_ws::live_sockets();
+    let total: usize = live.iter().map(|(_, n)| n).sum();
+    let logins: Vec<Value> = live.into_iter().map(|(login, n)| json!({"login": login, "sockets": n})).collect();
+    CliResponse::ok_json(
+        json!({
+            "ok": true,
+            "maxPerLogin": events_ws::MAX_PER_LOGIN,
+            "pingSecs": events_ws::PING_EVERY.as_secs(),
+            "missedPongsDrop": events_ws::MISSED_PONGS_DROP,
+            "total": total,
+            "logins": logins,
+        })
+        .to_string(),
+    )
 }
 
 pub fn is_post_route(p: &str) -> bool {

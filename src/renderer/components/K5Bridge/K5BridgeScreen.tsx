@@ -9,7 +9,7 @@ import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import DesktopChromeLeft from '@/components/TopBar/DesktopChromeLeft'
 import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
-import { restoreAllowed, useK5BridgeScreenStore } from '@/stores/k5-bridge-screen'
+import { moveBackAllowed, restoreAllowed, useK5BridgeScreenStore } from '@/stores/k5-bridge-screen'
 import type { BridgeStatus } from '@/lib/k5-bridge/api'
 import { mb, W } from '@/lib/k5-bridge/words'
 import { BridgeMarks } from './BridgeMarks'
@@ -73,9 +73,10 @@ function restoreMuted(kind: AuthKind): string {
 }
 
 /** Linux: the login password, typed here, handed to Rust once and cleared
- *  after the call (never logged, never stored). */
-function PasswordAsk(): React.JSX.Element {
+ *  after the call (never logged, never stored). For Restore or Move back. */
+function PasswordAsk({ forAction }: { forAction: 'restore' | 'move-back' }): React.JSX.Element {
   const restore = useK5BridgeScreenStore((s) => s.restore)
+  const moveBack = useK5BridgeScreenStore((s) => s.moveBack)
   const askPassword = useK5BridgeScreenStore((s) => s.askPassword)
   const [value, setValue] = useState('')
   return (
@@ -86,7 +87,8 @@ function PasswordAsk(): React.JSX.Element {
         e.preventDefault()
         const typed = value
         setValue('')
-        if (typed) void restore(typed)
+        if (!typed) return
+        void (forAction === 'restore' ? restore(typed) : moveBack(typed))
       }}
     >
       <label className="type-hint text-left text-[var(--color-text-secondary)]" htmlFor="k5-restore-password">
@@ -94,14 +96,33 @@ function PasswordAsk(): React.JSX.Element {
       </label>
       <Input id="k5-restore-password" type="password" autoComplete="current-password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
       <div className="flex justify-end gap-2">
-        <Button variant="quiet" onClick={() => askPassword(false)}>
+        <Button variant="quiet" onClick={() => askPassword(null)}>
           {W.cancel}
         </Button>
-        <Button variant="accent" type="submit" disabled={!value} data-testid="k5-screen-restore-submit">
-          {W.restorePassword}
+        <Button variant="accent" type="submit" disabled={!value} data-testid="k5-screen-password-submit">
+          {forAction === 'restore' ? W.restorePassword : W.moveBack}
         </Button>
       </div>
     </form>
+  )
+}
+
+/** Restore's second confirm: K5 stopped while still bringing things over. */
+function SecondConfirm(): React.JSX.Element {
+  const confirmRestore = useK5BridgeScreenStore((s) => s.confirmRestore)
+  const cancelRestore = useK5BridgeScreenStore((s) => s.cancelRestore)
+  return (
+    <div className="flex max-w-md flex-col items-center gap-3" data-testid="k5-screen-second-confirm">
+      <p className="type-row text-[var(--color-text-primary)] [text-wrap:pretty]">{W.secondConfirm}</p>
+      <div className="flex items-center gap-2">
+        <Button variant="quiet" size="md" onClick={() => void cancelRestore()} data-testid="k5-screen-second-cancel">
+          {W.cancel}
+        </Button>
+        <Button variant="accent" size="md" onClick={() => void confirmRestore()} data-testid="k5-screen-second-restore">
+          {W.restore}
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -137,11 +158,13 @@ function Pending({ status }: { status: BridgeStatus }): React.JSX.Element {
   const open = useK5BridgeScreenStore((s) => s.open)
   const download = useK5BridgeScreenStore((s) => s.download)
   const restore = useK5BridgeScreenStore((s) => s.restore)
+  const moveBack = useK5BridgeScreenStore((s) => s.moveBack)
   const phase = useK5BridgeScreenStore((s) => s.phase)
   const fail = useK5BridgeScreenStore((s) => s.fail)
   const authKind = useK5BridgeScreenStore((s) => s.authKind)
-  const askingPassword = useK5BridgeScreenStore((s) => s.askingPassword)
-  const restoreNote = useK5BridgeScreenStore((s) => s.restoreNote)
+  const askingFor = useK5BridgeScreenStore((s) => s.askingFor)
+  const secondConfirm = useK5BridgeScreenStore((s) => s.secondConfirm)
+  const restoreError = useK5BridgeScreenStore((s) => s.restoreError)
   const p = status.pending
   if (p?.offer === 'k5-finishing') {
     return (
@@ -157,10 +180,13 @@ function Pending({ status }: { status: BridgeStatus }): React.JSX.Element {
   }
   const installed = p?.k5Installed ?? false
   const canRestore = restoreAllowed(status)
+  const canMoveBack = moveBackAllowed(status)
   return (
     <>
       <BridgeMarks size={64} between="warn" />
-      <h1 className="type-title text-[var(--color-text-primary)]">{W.interruptedTitle}</h1>
+      <h1 className="type-title text-[var(--color-text-primary)]" data-testid="k5-screen-title">
+        {p?.midSwitch ? W.midSwitchTitle : W.interruptedTitle}
+      </h1>
       <p className="max-w-md type-row text-[var(--color-text-secondary)] [text-wrap:pretty]">
         {installed ? W.interruptedBody : W.interruptedGoneBody}
       </p>
@@ -171,8 +197,10 @@ function Pending({ status }: { status: BridgeStatus }): React.JSX.Element {
           <Spinner className="h-3.5 w-3.5" />
           {W.restoring}
         </div>
-      ) : askingPassword ? (
-        <PasswordAsk />
+      ) : askingFor ? (
+        <PasswordAsk forAction={askingFor} />
+      ) : secondConfirm ? (
+        <SecondConfirm />
       ) : (
         <>
           <div className="flex items-center gap-2">
@@ -185,6 +213,11 @@ function Pending({ status }: { status: BridgeStatus }): React.JSX.Element {
                 {W.download}
               </Button>
             )}
+            {canMoveBack ? (
+              <Button variant="quiet" size="md" onClick={() => void moveBack()} data-testid="k5-screen-move-back">
+                {W.moveBack}
+              </Button>
+            ) : null}
             {canRestore ? (
               <Button variant="quiet" size="md" onClick={() => void restore()} data-testid="k5-screen-restore">
                 {restoreLabel(authKind)}
@@ -192,9 +225,9 @@ function Pending({ status }: { status: BridgeStatus }): React.JSX.Element {
             ) : null}
           </div>
           {canRestore ? <p className={MUTED}>{restoreMuted(authKind)}</p> : null}
-          {restoreNote ? (
+          {restoreError ? (
             <p className="type-hint text-[var(--color-status-warn-amber-soft)] [text-wrap:pretty]" data-testid="k5-screen-restore-note">
-              {W.restoreNotConfirmed}
+              {restoreError}
             </p>
           ) : null}
           {fail ? (

@@ -98,7 +98,7 @@ describe('5′ Restore on every system (Steward V3)', () => {
     Object.defineProperty(window.navigator, 'platform', { value: 'Linux x86_64', configurable: true })
     render(<K5BridgeScreen status={status} />)
     await vi.waitFor(() => expect(useK5BridgeScreenStore.getState().authKind).toBe('password'))
-    act(() => useK5BridgeScreenStore.setState({ askingPassword: true }))
+    act(() => useK5BridgeScreenStore.setState({ askingFor: 'restore' }))
     const field = (await screen.findByTestId('k5-screen-password')).querySelector('input')
     expect(field?.getAttribute('type')).toBe('password')
     expect(screen.queryByTestId('k5-screen-restore')).toBeNull()
@@ -107,8 +107,43 @@ describe('5′ Restore on every system (Steward V3)', () => {
   it('a failed check shows the not-changed line', async () => {
     render(<K5BridgeScreen status={status} />)
     await vi.waitFor(() => expect(useK5BridgeScreenStore.getState().authKind).toBe('touch-id'))
-    act(() => useK5BridgeScreenStore.setState({ restoreNote: 'not-confirmed' }))
+    act(() => useK5BridgeScreenStore.setState({ restoreError: W.restoreNotConfirmed }))
     expect((await screen.findByTestId('k5-screen-restore-note')).textContent).toBe(W.restoreNotConfirmed)
+  })
+})
+
+describe('5′ v2.4: mid-switch and Move back', () => {
+  const MID = {
+    mode: 'pending' as const,
+    pending: { offer: 'interrupted' as const, k5Installed: true, restore: true, midSwitch: true, moveBack: true },
+    moved: null,
+    cleanup: null,
+  }
+
+  it('midSwitch changes the heading only; Move back shows beside Open K5', async () => {
+    render(<K5BridgeScreen status={MID} />)
+    expect((await screen.findByTestId('k5-screen-title')).textContent).toBe(W.midSwitchTitle)
+    expect(screen.getByTestId('k5-screen-open')).toBeTruthy()
+    expect(screen.getByTestId('k5-screen-move-back').textContent).toBe(W.moveBack)
+  })
+
+  it('no Move back when the status doesn’t offer it, or while K5 is finishing', async () => {
+    render(<K5BridgeScreen status={{ ...MID, pending: { ...MID.pending, moveBack: false, midSwitch: false } }} />)
+    expect((await screen.findByTestId('k5-screen-title')).textContent).toBe(W.interruptedTitle)
+    expect(screen.queryByTestId('k5-screen-move-back')).toBeNull()
+    cleanup()
+    render(<K5BridgeScreen status={{ ...MID, pending: { ...MID.pending, offer: 'k5-finishing' } }} />)
+    expect(await screen.findByText(W.finishingTitle)).toBeTruthy()
+    expect(screen.queryByTestId('k5-screen-move-back')).toBeNull()
+  })
+
+  it('the second confirm view: the question, Cancel and Restore K2', async () => {
+    render(<K5BridgeScreen status={MID} />)
+    await screen.findByTestId('k5-screen-title')
+    act(() => useK5BridgeScreenStore.setState({ secondConfirm: true }))
+    expect((await screen.findByTestId('k5-screen-second-confirm')).textContent).toContain(W.secondConfirm)
+    expect(screen.getByTestId('k5-screen-second-cancel')).toBeTruthy()
+    expect(screen.getByTestId('k5-screen-second-restore').textContent).toBe(W.restore)
   })
 })
 

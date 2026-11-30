@@ -100,6 +100,10 @@ export const W = {
   restoreMutedLinux: `Restore ${OLD} cancels the switch. You’ll confirm with your login password.`,
   loginPassword: 'Your login password',
   restoreNotConfirmed: 'Not confirmed, so nothing was changed.',
+  // v2.4: a switch that stopped mid-way (provisional words).
+  midSwitchTitle: `${NEW} stopped mid-switch`,
+  secondConfirm: `${NEW} was still bringing things over when it stopped. Restore ${OLD} anyway?`,
+  moveBack: `Move back to ${OLD}`,
   restoring: `Restoring ${OLD}…`,
   restoredToast: `The switch to ${NEW} was cancelled. ${OLD} works as before.`,
   finishingTitle: `${NEW} is finishing the switch`,

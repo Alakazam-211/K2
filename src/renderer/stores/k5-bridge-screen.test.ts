@@ -10,6 +10,7 @@ vi.mock('@/lib/daemon-cli', () => ({ localDaemonCliPost: vi.fn(), localDaemonCli
 import { invoke } from '@tauri-apps/api/core'
 import { localDaemonCliGet, localDaemonCliPost } from '@/lib/daemon-cli'
 import type { BridgeStatus } from '@/lib/k5-bridge/api'
+import { W } from '@/lib/k5-bridge/words'
 import { __resetK5BridgeScreenForTests, setReloadForTests, SS_K5_RESTORED, useK5BridgeScreenStore } from './k5-bridge-screen'
 
 const INTERRUPTED_GONE: BridgeStatus = {
@@ -82,7 +83,7 @@ describe('5′ with K5 gone: Download K5 (T47b)', () => {
 })
 
 describe('Restore K2 (Steward V3: every refusing screen, every system)', () => {
-  const restored = (cmd: string): unknown => (cmd === 'k5_bridge_restore' ? null : INTERRUPTED_GONE)
+  const restored = (cmd: string): unknown => (cmd === 'k5_bridge_restore' ? 'done' : INTERRUPTED_GONE)
 
   it('macOS: Touch ID asked natively, no password sent; then K2 reloads and toasts once', async () => {
     onInvoke = restored
@@ -109,11 +110,11 @@ describe('Restore K2 (Steward V3: every refusing screen, every system)', () => {
     onInvoke = restored
     await useK5BridgeScreenStore.getState().load(INTERRUPTED_GONE)
     await useK5BridgeScreenStore.getState().restore()
-    expect(useK5BridgeScreenStore.getState().askingPassword).toBe(true)
+    expect(useK5BridgeScreenStore.getState().askingFor).toBe('restore')
     expect(restoreArgs()).toEqual([])
     await useK5BridgeScreenStore.getState().restore('hunter2-login')
     expect(restoreArgs()).toEqual([{ password: 'hunter2-login' }])
-    expect(useK5BridgeScreenStore.getState().askingPassword).toBe(false)
+    expect(useK5BridgeScreenStore.getState().askingFor).toBe(null)
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
@@ -139,7 +140,7 @@ describe('Restore K2 (Steward V3: every refusing screen, every system)', () => {
     await useK5BridgeScreenStore.getState().restore()
     expect(reload).not.toHaveBeenCalled()
     expect(useK5BridgeScreenStore.getState().phase).toBe('idle')
-    expect(useK5BridgeScreenStore.getState().restoreNote).toBe('not-confirmed')
+    expect(useK5BridgeScreenStore.getState().restoreError).toBe(W.restoreNotConfirmed)
     expect(useK5BridgeScreenStore.getState().status).toEqual(INTERRUPTED_GONE)
   })
 
@@ -156,7 +157,7 @@ describe('Restore K2 (Steward V3: every refusing screen, every system)', () => {
         await useK5BridgeScreenStore.getState().load(status)
         await useK5BridgeScreenStore.getState().restore('pw')
         expect(restoreArgs(), `${p} ${status.pending.offer}`).toEqual([])
-        expect(useK5BridgeScreenStore.getState().askingPassword).toBe(false)
+        expect(useK5BridgeScreenStore.getState().askingFor).toBe(null)
       }
     }
     expect(reload).not.toHaveBeenCalled()
@@ -167,5 +168,121 @@ describe('5: moved', () => {
   it('knows whether K5 moved this K2 to the Trash', async () => {
     await useK5BridgeScreenStore.getState().load({ mode: 'moved', pending: null, moved: { byVersion: '0.47.0' }, cleanup: { itemsLeft: true } })
     expect(useK5BridgeScreenStore.getState().inTrash).toBe(true)
+  })
+})
+
+describe('v2.4: a switch that stopped mid-way (second confirm) and Move back', () => {
+  const MID: BridgeStatus = {
+    mode: 'pending',
+    pending: { offer: 'interrupted', k5Installed: true, restore: true, midSwitch: true, moveBack: true },
+    moved: null,
+    cleanup: { itemsLeft: false },
+  }
+
+  it('Restore: second-confirm shows the confirm view; [Restore K2] sends secondConfirm only, then done reloads', async () => {
+    const calls: unknown[] = []
+    onInvoke = (cmd) => {
+      if (cmd === 'k5_bridge_restore') return calls.length === 1 ? 'second-confirm' : 'done'
+      return MID
+    }
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'k5_bridge_has_touch_id') return true
+      if (cmd === 'k5_bridge_restore') calls.push(args)
+      return onInvoke(cmd)
+    })
+    await useK5BridgeScreenStore.getState().load(MID)
+    await useK5BridgeScreenStore.getState().restore()
+    expect(useK5BridgeScreenStore.getState().secondConfirm).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
+    expect(calls).toEqual([{ password: null }])
+    await useK5BridgeScreenStore.getState().confirmRestore()
+    expect(calls).toEqual([{ password: null }, { secondConfirm: true }])
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('Restore: [Cancel] on the second confirm calls restore_cancel and changes nothing', async () => {
+    onInvoke = (cmd) => (cmd === 'k5_bridge_restore' ? 'second-confirm' : cmd === 'k5_bridge_restore_cancel' ? null : MID)
+    await useK5BridgeScreenStore.getState().load(MID)
+    await useK5BridgeScreenStore.getState().restore()
+    await useK5BridgeScreenStore.getState().cancelRestore()
+    expect(cmds()).toContain('k5_bridge_restore_cancel')
+    expect(cmds().filter((c) => c === 'k5_bridge_restore')).toHaveLength(1)
+    expect(useK5BridgeScreenStore.getState().secondConfirm).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('Restore: a confirm that timed out shows the command’s own words', async () => {
+    let n = 0
+    onInvoke = (cmd) => {
+      if (cmd === 'k5_bridge_restore') {
+        n += 1
+        if (n === 1) return 'second-confirm'
+        throw "Restore wasn't confirmed in time, so nothing was changed."
+      }
+      return MID
+    }
+    await useK5BridgeScreenStore.getState().load(MID)
+    await useK5BridgeScreenStore.getState().restore()
+    await useK5BridgeScreenStore.getState().confirmRestore()
+    expect(useK5BridgeScreenStore.getState().restoreError).toBe("Restore wasn't confirmed in time, so nothing was changed.")
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  function moveBackArgs(): unknown[] {
+    return vi.mocked(invoke).mock.calls.filter((c) => c[0] === 'k5_bridge_move_back').map((c) => c[1])
+  }
+
+  it('Move back on macOS and Windows: no password sent; afterwards the status decides (normal → the app)', async () => {
+    for (const p of ['MacIntel', 'Win32']) {
+      __resetK5BridgeScreenForTests()
+      vi.mocked(invoke).mockClear()
+      reload.mockClear()
+      platform(p)
+      onInvoke = (cmd) => (cmd === 'k5_bridge_move_back' ? 'moved-back' : cmd === 'k5_bridge_status' ? { mode: 'normal' } : MID)
+      await useK5BridgeScreenStore.getState().load(MID)
+      await useK5BridgeScreenStore.getState().moveBack('typed-anyway')
+      expect(moveBackArgs(), p).toEqual([{ password: null }])
+      expect(reload, p).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('Move back on Linux: the password field first, the password sent once, the field closed', async () => {
+    platform('Linux x86_64')
+    const after: BridgeStatus = { ...MID, pending: { ...MID.pending!, moveBack: false, midSwitch: false } }
+    onInvoke = (cmd) => (cmd === 'k5_bridge_move_back' ? 'resumed' : cmd === 'k5_bridge_status' ? after : MID)
+    await useK5BridgeScreenStore.getState().load(MID)
+    await useK5BridgeScreenStore.getState().moveBack()
+    expect(useK5BridgeScreenStore.getState().askingFor).toBe('move-back')
+    expect(moveBackArgs()).toEqual([])
+    await useK5BridgeScreenStore.getState().moveBack('linux-login')
+    expect(moveBackArgs()).toEqual([{ password: 'linux-login' }])
+    expect(useK5BridgeScreenStore.getState().askingFor).toBe(null)
+    // A flag remains: 5′ again, with what the status now says.
+    expect(reload).not.toHaveBeenCalled()
+    expect(useK5BridgeScreenStore.getState().status).toEqual(after)
+  })
+
+  it('Move back refused: its words show, nothing reloads', async () => {
+    onInvoke = (cmd) => {
+      if (cmd === 'k5_bridge_move_back') throw 'K5 is running on this computer. Open K5.'
+      return MID
+    }
+    await useK5BridgeScreenStore.getState().load(MID)
+    await useK5BridgeScreenStore.getState().moveBack()
+    expect(useK5BridgeScreenStore.getState().restoreError).toBe('K5 is running on this computer. Open K5.')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('Move back is never sent when the status doesn’t offer it, or while K5 is finishing', async () => {
+    onInvoke = (cmd) => (cmd === 'k5_bridge_move_back' ? 'moved-back' : MID)
+    for (const pending of [
+      { ...MID.pending!, moveBack: false },
+      { ...MID.pending!, offer: 'k5-finishing' as const, moveBack: true },
+    ]) {
+      __resetK5BridgeScreenForTests()
+      await useK5BridgeScreenStore.getState().load({ ...MID, pending })
+      await useK5BridgeScreenStore.getState().moveBack('pw')
+      expect(moveBackArgs()).toEqual([])
+    }
   })
 })

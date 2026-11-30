@@ -116,7 +116,15 @@ export function handoverStatus(): Promise<HandoverStatus> {
 /** `k5_bridge_status`: what the moved and interrupted screens show. */
 export interface BridgeStatus {
   mode: 'normal' | 'moved' | 'pending'
-  pending?: { offer: 'k5-finishing' | 'interrupted'; k5Installed: boolean; restore: boolean } | null
+  pending?: {
+    offer: 'k5-finishing' | 'interrupted'
+    k5Installed: boolean
+    restore: boolean
+    /** K5 stopped while still bringing things over (the words only). */
+    midSwitch?: boolean
+    /** [Move back to K2] is offered. */
+    moveBack?: boolean
+  } | null
   moved?: { byVersion?: string | null } | null
   cleanup?: { itemsLeft: boolean } | null
 }
@@ -133,12 +141,32 @@ export function launchDownloadedK5(): Promise<void> {
   return invoke<void>('k5_download_launch')
 }
 
-/** Restore K2 (5′). macOS and Windows ask the person natively (Touch ID
- *  or the password; Windows Hello): `password` null. Linux: the login
- *  password the screen's field holds, handed to Rust once and never kept
- *  in the page afterwards. */
-export function restoreK2(password: string | null): Promise<void> {
-  return invoke<void>('k5_bridge_restore', { password })
+/** Restore K2 (5′), the first call: the person's check. macOS and Windows
+ *  ask the person natively (Touch ID or the password; Windows Hello):
+ *  `password` null. Linux: the login password the screen's field holds,
+ *  handed to Rust once and never kept in the page afterwards. `done`, or
+ *  `second-confirm` when K5 stopped while still bringing things over (the
+ *  app then holds daemon.lock for up to 120 s for the answer). */
+export type RestoreResult = 'done' | 'second-confirm'
+export function restoreK2(password: string | null): Promise<RestoreResult> {
+  return invoke<RestoreResult>('k5_bridge_restore', { password })
+}
+
+/** The second confirm's [Restore K2]: no password, no second person check. */
+export function restoreK2Confirmed(): Promise<RestoreResult> {
+  return invoke<RestoreResult>('k5_bridge_restore', { secondConfirm: true })
+}
+
+/** The second confirm's [Cancel]: the held lock goes, nothing changes. */
+export function restoreK2Cancel(): Promise<void> {
+  return invoke<void>('k5_bridge_restore_cancel')
+}
+
+/** Move back to K2 (5′ after a move K5 began). Linux passes the login
+ *  password as Restore does; macOS and Windows pass null. */
+export type MoveBackResult = 'moved-back' | 'resumed' | 'cleaned'
+export function moveBackToK2(password: string | null): Promise<MoveBackResult> {
+  return invoke<MoveBackResult>('k5_bridge_move_back', { password })
 }
 
 export function cleanupK2Items(): Promise<unknown> {

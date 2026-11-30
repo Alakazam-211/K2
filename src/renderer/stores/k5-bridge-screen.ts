@@ -26,13 +26,18 @@ import {
   launchDownloadedK5,
   openK5,
   PROGRESS_EVENT,
+  moveBackToK2,
   restoreK2,
+  restoreK2Cancel,
+  restoreK2Confirmed,
+  type RestoreResult,
   type BridgeStatus,
   type K5Fail,
   type K5Progress,
 } from '@/lib/k5-bridge/api'
 import { desktopOsFromNavigator, isMacPlatform } from '@/lib/desktop-chrome'
 import { authKindFor, type AuthKind } from '@/stores/k5-bridge'
+import { W } from '@/lib/k5-bridge/words'
 
 /** sessionStorage: Restore K2 just ran; the app's first window toasts once. */
 export const SS_K5_RESTORED = 'k2.k5Bridge.restored'
@@ -47,10 +52,12 @@ interface ScreenState {
   inTrash: boolean
   /** The person's step on this computer (Restore's button words). */
   authKind: AuthKind
-  /** Linux: the login password field is open. */
-  askingPassword: boolean
-  /** A Restore whose person check failed or was cancelled. */
-  restoreNote: null | 'not-confirmed'
+  /** Linux: the login password field is open, for Restore or Move back. */
+  askingFor: null | 'restore' | 'move-back'
+  /** Restore's second confirm (K5 stopped while bringing things over). */
+  secondConfirm: boolean
+  /** Why the last Restore or Move back changed nothing (shown as is). */
+  restoreError: string | null
   load: (status: BridgeStatus) => Promise<void>
   open: () => Promise<void>
   download: () => Promise<void>
@@ -59,8 +66,14 @@ interface ScreenState {
    *  Windows ask natively. Never while K5 is finishing the switch, and only
    *  when the facts allow it (`pending.restore`). */
   restore: (password?: string) => Promise<void>
-  /** Linux: open or close the password field. */
-  askPassword: (open: boolean) => void
+  /** The second confirm's [Restore K2] (no password, no second check). */
+  confirmRestore: () => Promise<void>
+  /** The second confirm's [Cancel]. */
+  cancelRestore: () => Promise<void>
+  /** Move back to K2: Linux asks the login password first, as Restore. */
+  moveBack: (password?: string) => Promise<void>
+  /** Linux: open the password field for an action, or close it. */
+  askPassword: (forAction: null | 'restore' | 'move-back') => void
   cleanup: () => Promise<void>
 }
 
@@ -69,6 +82,23 @@ interface ScreenState {
 export function restoreAllowed(status: BridgeStatus | null): boolean {
   const p = status?.mode === 'pending' ? status.pending : null
   return !!p && p.offer !== 'k5-finishing' && p.restore === true
+}
+
+/** Move back is offered only when the status says so, and never while K5
+ *  is finishing the switch. */
+export function moveBackAllowed(status: BridgeStatus | null): boolean {
+  const p = status?.mode === 'pending' ? status.pending : null
+  return !!p && p.offer !== 'k5-finishing' && p.moveBack === true
+}
+
+function onLinux(): boolean {
+  return desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator) === 'linux'
+}
+
+/** What a refusal says: the command's own words, else not confirmed. */
+function refusal(e: unknown): string {
+  if (typeof e === 'string' && e.trim()) return e
+  return W.restoreNotConfirmed
 }
 
 let reload: () => void = () => window.location.reload()
@@ -84,8 +114,9 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
   fail: null,
   inTrash: false,
   authKind: 'password',
-  askingPassword: false,
-  restoreNote: null,
+  askingFor: null,
+  secondConfirm: false,
+  restoreError: null,
 
   load: async (status) => {
     set({ status })
@@ -145,36 +176,82 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
     await cancelK5Download()
   },
 
-  askPassword: (open) => set({ askingPassword: open, restoreNote: null }),
+  askPassword: (forAction) => set({ askingFor: forAction, restoreError: null }),
 
   restore: async (password) => {
     if (get().phase !== 'idle' || !restoreAllowed(get().status)) return
-    const linux = desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator) === 'linux'
+    const linux = onLinux()
     // Linux asks for the login password in the screen; nothing else sends one.
     if (linux && !password) {
-      set({ askingPassword: true, restoreNote: null })
+      set({ askingFor: 'restore', restoreError: null })
       return
     }
-    set({ phase: 'restoring', restoreNote: null, askingPassword: false })
+    set({ phase: 'restoring', restoreError: null, askingFor: null, secondConfirm: false })
+    let result: RestoreResult
     try {
-      await restoreK2(linux ? (password ?? null) : null)
-    } catch {
-      // The person's check failed or was cancelled, or a fact changed: 5′
-      // comes back, read afresh, with the not-confirmed line.
-      set({ phase: 'idle', restoreNote: 'not-confirmed' })
-      try {
-        await get().load(await bridgeStatus())
-      } catch {
-        /* keep what is shown */
-      }
+      result = await restoreK2(linux ? (password ?? null) : null)
+    } catch (e) {
+      await refused(e)
       return
     }
-    try {
-      sessionStorage.setItem(SS_K5_RESTORED, '1')
-    } catch {
-      /* the toast is a nicety */
+    if (result === 'second-confirm') {
+      set({ phase: 'idle', secondConfirm: true })
+      return
     }
-    reload()
+    restored()
+  },
+
+  confirmRestore: async () => {
+    if (!get().secondConfirm || get().phase !== 'idle') return
+    set({ phase: 'restoring', secondConfirm: false, restoreError: null })
+    try {
+      const result = await restoreK2Confirmed()
+      if (result !== 'done') throw W.restoreNotConfirmed
+    } catch (e) {
+      await refused(e)
+      return
+    }
+    restored()
+  },
+
+  cancelRestore: async () => {
+    if (!get().secondConfirm) return
+    set({ secondConfirm: false })
+    try {
+      await restoreK2Cancel()
+    } catch {
+      /* the held lock also ends on its own */
+    }
+  },
+
+  moveBack: async (password) => {
+    if (get().phase !== 'idle' || !moveBackAllowed(get().status)) return
+    const linux = onLinux()
+    if (linux && !password) {
+      set({ askingFor: 'move-back', restoreError: null })
+      return
+    }
+    set({ phase: 'restoring', restoreError: null, askingFor: null })
+    try {
+      await moveBackToK2(linux ? (password ?? null) : null)
+    } catch (e) {
+      await refused(e)
+      return
+    }
+    // Render what the facts say now: 5′ again (Restore when a flag
+    // remains), or the normal app.
+    let next: BridgeStatus | null = null
+    try {
+      next = await bridgeStatus()
+    } catch {
+      next = null
+    }
+    if (!next || next.mode === 'normal') {
+      reload()
+      return
+    }
+    set({ phase: 'idle' })
+    await get().load(next)
   },
 
   cleanup: async () => {
@@ -193,6 +270,27 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
   },
 }))
 
+/** A refused Restore or Move back: 5′ comes back, read afresh, with why. */
+async function refused(e: unknown): Promise<void> {
+  const { load } = useK5BridgeScreenStore.getState()
+  useK5BridgeScreenStore.setState({ phase: 'idle', restoreError: refusal(e), secondConfirm: false })
+  try {
+    await load(await bridgeStatus())
+  } catch {
+    /* keep what is shown */
+  }
+}
+
+/** Restore went through: reload into K2, which toasts once. */
+function restored(): void {
+  try {
+    sessionStorage.setItem(SS_K5_RESTORED, '1')
+  } catch {
+    /* the toast is a nicety */
+  }
+  reload()
+}
+
 export function __resetK5BridgeScreenForTests(): void {
   downloadTry = 0
   useK5BridgeScreenStore.setState({
@@ -202,7 +300,8 @@ export function __resetK5BridgeScreenForTests(): void {
     fail: null,
     inTrash: false,
     authKind: 'password',
-    askingPassword: false,
-    restoreNote: null,
+    askingFor: null,
+    secondConfirm: false,
+    restoreError: null,
   })
 }

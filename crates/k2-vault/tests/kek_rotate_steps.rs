@@ -14,6 +14,8 @@ use k2_vault::fsutil::TestDir;
 use k2_vault::hosts::Origin;
 use k2_vault::keystore::fake::FakeKeyStore;
 use k2_vault::keystore::file::FileKeyStore;
+use k2_vault::keystore::keeper::fake::FakeHelper;
+use k2_vault::keystore::keeper::KeeperKeyStore;
 use k2_vault::keystore::KeyStore;
 use k2_vault::vault::{RotateStep, ROTATION_SETTLED_NOTE};
 use k2_vault::*;
@@ -235,4 +237,47 @@ fn a_process_ended_at_each_step_leaves_one_live_key() {
             assert_not_live(t.path(), k);
         }
     }
+}
+
+/// The root helper keeps the key a commit replaced (`kek.prev`). It goes
+/// once the vault is on the new key with nothing pending: at the end of a
+/// rotation, or at the next open's settle when that step didn't land. A
+/// change still pending keeps it.
+#[test]
+fn a_finished_rotation_retires_the_old_key_and_a_pending_one_keeps_it() {
+    let t = TestDir::new("rot-keeper");
+    let helper: &'static FakeHelper = Box::leak(Box::new(FakeHelper::new(4)));
+    let ks: Arc<dyn KeyStore> = Arc::new(KeeperKeyStore::new(helper));
+    let v = open_with(t.path(), ks.clone()).expect("open");
+    put_secret(&v);
+    let k0 = (*helper.kek.lock()).expect("kek");
+
+    // A finished rotation: the retired key is gone.
+    v.kek_rotate(&Actor::Owner, &HumanProof::Confirmed { method: "t".into() }).expect("rotate");
+    assert_eq!(*helper.prev.lock(), None, "the retired key is dropped");
+    let k1 = (*helper.kek.lock()).expect("kek");
+    assert!(k1 != k0);
+
+    // The helper can't drop it this time: the rotation still finishes, the
+    // retired key stays and the vault says so.
+    *helper.fail_abort.lock() = true;
+    v.kek_rotate(&Actor::Owner, &HumanProof::Confirmed { method: "t".into() }).expect("rotate");
+    *helper.fail_abort.lock() = false;
+    assert_eq!(*helper.prev.lock(), Some(k1));
+    assert!(v.info_notes().iter().any(|n| n.contains("retired box key")), "{:?}", v.info_notes());
+    let k2 = (*helper.kek.lock()).expect("kek");
+
+    // A change pending (vault.db switched, the helper not committed yet)
+    // keeps it.
+    let _ = v.kek_rotate_steps("owner:test", &mut |s| s != RotateStep::Switched).expect_err("stopped");
+    assert!(helper.next.lock().is_some(), "pending");
+    assert_eq!(*helper.prev.lock(), Some(k1), "kept while a change is pending");
+    drop(v);
+
+    // The open finishes the change, then retires the replaced key.
+    let v = open_with(t.path(), ks.clone()).expect("open settles");
+    assert_eq!(*helper.next.lock(), None);
+    assert_eq!(*helper.prev.lock(), None, "retired once the vault is on the new key");
+    assert!((*helper.kek.lock()).expect("kek") != k2);
+    assert_secret_reads(&v);
 }

@@ -1615,6 +1615,31 @@ fn keep_commit_stopped_between_its_steps_keeps_a_kek() {
     assert_eq!(t.call(&["keep", "kek", "get"]).stdout, staged);
 }
 
+/// 0.46.20: `kek.prev` (the key a commit replaced) stays while a change is
+/// staged and goes with `kek abort` once nothing is staged (the daemon's
+/// retire step).
+#[test]
+fn keep_abort_with_nothing_staged_retires_kek_prev() {
+    let t = box_root();
+    let store = t.p("/var/lib/k2-root-helper/keep/k2");
+    ok(&t.call(&["keep", "kek", "init"]));
+    let k1 = t.call(&["keep", "kek", "get"]).stdout;
+    let s1 = t.call(&["keep", "kek", "stage"]).stdout;
+    ok(&t.call(&["keep", "kek", "commit"]));
+    assert_eq!(std::fs::read(store.join("kek.prev")).unwrap(), k1);
+    // Staged again: kek.prev is left alone.
+    let s2 = t.call(&["keep", "kek", "stage"]).stdout;
+    assert_eq!(std::fs::read(store.join("kek.prev")).unwrap(), k1, "kept while a change is staged");
+    ok(&t.call(&["keep", "kek", "commit"]));
+    assert_eq!(std::fs::read(store.join("kek.prev")).unwrap(), s1);
+    // Nothing staged: abort retires it; kek stays.
+    ok(&t.call(&["keep", "kek", "abort"]));
+    assert!(!store.join("kek.prev").exists(), "retired");
+    assert_eq!(t.call(&["keep", "kek", "get"]).stdout, s2);
+    ok(&t.call(&["keep", "kek", "abort"]));
+    assert_eq!(t.call(&["keep", "kek", "get"]).stdout, s2, "a second abort changes nothing");
+}
+
 /// A store an earlier helper left between its two commit renames (kek.prev
 /// and kek.next, no kek) is settled by the next keep verb: kek.next becomes
 /// kek, and nothing (init, abort) can replace or drop it.

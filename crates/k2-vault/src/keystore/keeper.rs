@@ -156,6 +156,17 @@ impl<T: KeeperTransport> KeyStore for KeeperKeyStore<T> {
         self.t.call(&["keep", "kek", "abort"]).map(|_| ())
     }
 
+    /// `kek abort` with nothing staged drops `kek.prev` (helper 0.46.20;
+    /// an older helper's abort only drops `kek.next`, so there it leaves
+    /// `kek.prev` as before). Never while a key is staged: that abort would
+    /// drop the staged key.
+    fn retire_prev(&self) -> Result<()> {
+        if self.rotation_pending()? {
+            return Ok(());
+        }
+        self.t.call(&["keep", "kek", "abort"]).map(|_| ())
+    }
+
     /// The helper prints the staged key only once, from `kek stage`.
     fn load_next(&self) -> Result<Option<Key32>> {
         if !self.rotation_pending()? {
@@ -183,6 +194,10 @@ pub mod fake {
         pub protocol: u32,
         pub kek: Mutex<Option<[u8; 32]>>,
         pub next: Mutex<Option<[u8; 32]>>,
+        /// The key the last commit retired (`kek.prev`).
+        pub prev: Mutex<Option<[u8; 32]>>,
+        /// Make `kek abort` fail (a helper that couldn't drop the files).
+        pub fail_abort: Mutex<bool>,
         pub gen: Mutex<u64>,
         pub calls: Mutex<Vec<String>>,
     }
@@ -193,6 +208,8 @@ pub mod fake {
                 protocol,
                 kek: Mutex::new(None),
                 next: Mutex::new(None),
+                prev: Mutex::new(None),
+                fail_abort: Mutex::new(false),
                 gen: Mutex::new(0),
                 calls: Mutex::new(vec![]),
             }
@@ -229,11 +246,16 @@ pub mod fake {
                 }
                 ["keep", "kek", "commit"] => {
                     let n = self.next.lock().take().ok_or_else(|| VaultError::internal("none staged"))?;
+                    *self.prev.lock() = *self.kek.lock();
                     *self.kek.lock() = Some(n);
                     Ok(vec![])
                 }
                 ["keep", "kek", "abort"] => {
+                    if *self.fail_abort.lock() {
+                        return Err(VaultError::internal("abort failed"));
+                    }
                     *self.next.lock() = None;
+                    *self.prev.lock() = None;
                     Ok(vec![])
                 }
                 // Same reply shape as the real helper: one JSON line.

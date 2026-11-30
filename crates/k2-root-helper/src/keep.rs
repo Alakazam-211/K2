@@ -270,24 +270,33 @@ pub fn kek_commit(ctx: &Ctx, user: &str) -> HResult<()> {
     d.fsync().map_err(|e| Fail::io_err("keep", e))
 }
 
-/// Drop `kek.next`. Settled first: a store an earlier commit left
-/// without `kek` keeps its staged key as `kek` instead of losing both.
+/// Drop `kek.next` and `kek.prev` (0.46.20: the daemon calls it with
+/// nothing staged to retire the key a finished rotation replaced; with a
+/// key staged it is the rollback). Settled first: a store an earlier commit
+/// left without `kek` keeps its staged key as `kek` instead of losing both.
+/// `kek.prev` is never the live key: a commit runs only after vault.db
+/// moved to the staged key.
 pub fn kek_abort(ctx: &Ctx, user: &str) -> HResult<()> {
     let Some(d) = settled_store(ctx, user, false)? else {
         return Ok(());
     };
-    match d
-        .kind(OsStr::new(NEXT))
-        .map_err(|e| Fail::io_err("stat", e))?
-    {
-        Kind::Missing => Ok(()),
-        Kind::File => d
-            .unlink(OsStr::new(NEXT))
-            .map_err(|e| Fail::io_err("keep", e)),
-        _ => Err(Fail::state(
-            "keep refused: store entry is not a regular file",
-        )),
+    for name in [NEXT, PREV] {
+        match d
+            .kind(OsStr::new(name))
+            .map_err(|e| Fail::io_err("stat", e))?
+        {
+            Kind::Missing => {}
+            Kind::File => d
+                .unlink(OsStr::new(name))
+                .map_err(|e| Fail::io_err("keep", e))?,
+            _ => {
+                return Err(Fail::state(
+                    "keep refused: store entry is not a regular file",
+                ))
+            }
+        }
     }
+    d.fsync().map_err(|e| Fail::io_err("keep", e))
 }
 
 pub fn gen_get(ctx: &Ctx, user: Option<&str>) -> HResult<serde_json::Value> {

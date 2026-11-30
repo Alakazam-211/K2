@@ -127,6 +127,14 @@ pub trait KeyStore: Send + Sync {
     /// `stage_next` returned, and the open settles by committing and
     /// checking the result.
     fn load_next(&self) -> Result<Option<Key32>>;
+
+    /// Drop the key a finished rotation retired, once vault.db is known to
+    /// open with the current key and no change is pending (the vault calls
+    /// it after a rotation and from the open's settle). Only the root
+    /// helper keeps one (`kek.prev`); every other store has none.
+    fn retire_prev(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// The error code a store gives when it keeps a staged KEK it can't hand

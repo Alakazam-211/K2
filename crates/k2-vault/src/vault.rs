@@ -3091,7 +3091,14 @@ impl LocalVault {
         }
         // vault.db is on the new key now: never abort past this point. A
         // failed commit stays pending and the next open finishes it.
-        self.ks.commit_next()
+        self.ks.commit_next()?;
+        // The switch committed (no side row) and the store made the new key
+        // current: the retired key goes. A failure leaves it for the next
+        // open's settle.
+        if let Err(e) = self.ks.retire_prev() {
+            self.info_once(format!("the retired box key wasn't dropped yet ({}); the next start drops it", e.code));
+        }
+        Ok(())
     }
 
     /// Step 2: the data key wrapped to `next`, beside the live wrap.
@@ -4788,9 +4795,14 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
         let cur = ks.load()?;
         if side_rows > 0 {
             clear_next_wrap(conn)?;
-            return Ok((cur, true));
         }
-        return Ok((cur, false));
+        // Nothing pending, no side row, and vault.db opens with the current
+        // key: a key an earlier rotation retired goes (best effort; the
+        // next open tries again).
+        if cur.as_ref().is_some_and(|k| header_opens_with(k, vid, h, mac)) {
+            let _ = ks.retire_prev();
+        }
+        return Ok((cur, side_rows > 0));
     }
     // While a change is pending the current item may be unreadable (a
     // commit that stopped while replacing it): the staged key decides.
@@ -4807,7 +4819,11 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
         Err(e) if e.code == crate::keystore::NEXT_UNREADABLE => {
             ks.commit_next()?;
             clear_next_wrap(conn)?;
-            return Ok((ks.load()?, true));
+            let now = ks.load()?;
+            if now.as_ref().is_some_and(|k| header_opens_with(k, vid, h, mac)) {
+                let _ = ks.retire_prev();
+            }
+            return Ok((now, true));
         }
         Err(e) => return Err(e),
     };
@@ -4825,6 +4841,7 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
             if now.as_ref() != Some(&n) {
                 return Err(VaultError::internal("the box key store didn't keep the new key current"));
             }
+            let _ = ks.retire_prev();
             Ok((Some(n), true))
         }
         _ => Ok((cur?, false)),

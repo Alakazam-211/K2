@@ -647,8 +647,8 @@ fn recording_view() -> Value {
 /// `POST /cli/voice/recording/settings {required?, startLevel?}` (Sew
 /// 0.9.0, R2): the K5 rooms' recording. `required` (record every call
 /// with two or more people) is the owner's, and refused
-/// `client_consent_missing` until K2's desktop can answer a consent prompt
-/// (Rosson's answer 6); `startLevel` (`none | moderator | member`; the K5
+/// `client_consent_missing` until K2's desktop can answer a consent prompt;
+/// `startLevel` (`none | moderator | member`; the K5
 /// Space has no admin level) is the owner's or an Admin's. `null` inherits
 /// the org's rule.
 fn recording_settings(c: &Caller, b: &Value) -> CliResponse {
@@ -1369,7 +1369,7 @@ mod role_name_tests {
         (r.status.to_string(), v["error"]["code"].as_str().unwrap_or("").to_string())
     }
 
-    /// PRD §8 K-c (Rosson's answer 6): the K5 rooms' `required` waited for
+    /// PRD §8 K-c: the K5 rooms' `required` waited for
     /// K2's desktop to answer a recording notice (K-g). K-g shipped in
     /// 0.46.11: with no test override the owner gets past it (here to Sew's
     /// flag), an Admin never, an agent never.

@@ -15,7 +15,7 @@
 //!   `source = import`). An unsigned version stays unsigned;
 //! - **carries even when the live manifest differs** from the one saved
 //!   with the signed version (`last-good.json`), and logs each difference
-//!   (Rosson 2026-10-26: "so nothing on his canvas breaks"): a row in
+//!   ("so nothing on his canvas breaks"): a row in
 //!   `zen_version_carry`, one Access Audit line, and one `k2 zen news`
 //!   notice;
 //! - **rewrites each old saved copy** (`last-good.json`, a frozen copy's

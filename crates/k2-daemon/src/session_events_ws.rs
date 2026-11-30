@@ -1067,7 +1067,7 @@ mod tests {
         // URLs & Ports — the nested-subdomain map is the daemon's one
         // tunnel's, same routing class as TunnelStatusChanged.
         let tunnel_subs = SessionEvent::TunnelSubdomainsChanged {
-            primary: "rosson".into(),
+            primary: "rosita".into(),
             targets: std::collections::HashMap::new(),
         };
         let agent = SessionEvent::AgentStatusChanged {
@@ -1406,7 +1406,7 @@ mod tests {
             person: person.into(),
             code_id: "pc_0123456789abcdef01234567".into(),
             state: "paired".into(),
-            user: "rosson".into(),
+            user: "rosita".into(),
             device_name: Some("iPhone".into()),
             session_id: Some("sess-1".into()),
         }
@@ -1425,7 +1425,7 @@ mod tests {
                 "kind": "pair_code_changed",
                 "codeId": "pc_0123456789abcdef01234567",
                 "state": "paired",
-                "user": "rosson",
+                "user": "rosita",
                 "deviceName": "iPhone",
                 "sessionId": "sess-1",
             })

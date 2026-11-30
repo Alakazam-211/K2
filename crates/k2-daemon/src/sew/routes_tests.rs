@@ -187,7 +187,7 @@ fn person_only_steps_refuse_every_passport_and_need_the_owner_and_a_confirm() {
     let (st, v) = t.call(&Who::Owner, "/cli/sew/server/recovery-key", json!({"confirmToken": good}));
     assert_eq!(st, "200 OK", "{v}");
     assert!(k2_root_proto::sew::master_key_text_ok(v["recoveryKey"].as_str().unwrap()));
-    // It is the vault's sew-launch-key (Rosson 2026-10-30; renamed 0.46.8).
+    // It is the vault's sew-launch-key (renamed 0.46.8).
     let in_vault = crate::sew::secrets::SewSecrets::recovery(t.env.secrets).unwrap();
     assert_eq!(v["recoveryKey"].as_str(), in_vault.as_deref(), "{v}");
     assert_eq!(v["vaultName"], "sew-launch-key");
@@ -216,7 +216,7 @@ fn purge_needs_the_confirm_and_the_hostname_and_then_removes_everything() {
     assert!(crate::sew::store::load().is_none());
 }
 
-/// Rosson's open question (2026-10-15), K2's lean: purge stays the
+/// The open question (2026-10-15), K2's lean: purge stays the
 /// owner's; an Admin login with its own confirm may drop the previous
 /// master key. The launch key is the owner's only since 0.46.8 (voice rooms
 /// PRD v1.9 §2.7): an admin is refused even with its own confirm, and the
@@ -438,7 +438,7 @@ fn voice_and_users_routes_sit_behind_manage_sew() {
         ("/cli/sew/meet/bind", json!({"app": "meetdemo"})),
         ("/cli/sew/meet/unbind", json!({})),
         ("/cli/sew/users/invite", json!({"user": "bob"})),
-        ("/cli/sew/users/owner", json!({"user": "rosson"})),
+        ("/cli/sew/users/owner", json!({"user": "rosita"})),
         ("/cli/sew/users/reset", json!({"user": "bob"})),
         ("/cli/sew/users/revoke", json!({"user": "bob"})),
         ("/cli/sew/users/reactivate", json!({"user": "bob"})),
@@ -691,7 +691,7 @@ fn accept_binary_is_the_owners_with_a_confirm_bound_to_that_sha() {
     assert_eq!(code(&up(&Who::Owner, Some(UNKNOWN_SHA), Some(tok)).1), "owner_confirm_required");
 }
 
-/// Rosson 2026-10-28: the emergency rollback across a schema change is the
+/// The emergency rollback across a schema change is the
 /// owner's, with a confirm bound to this install and the plan's bundle.
 /// An agent (or a K2 terminal) is refused with `rollback_needs_person`
 /// (the card's wall) and told where it would go; the plan is a read.

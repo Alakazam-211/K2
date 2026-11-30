@@ -68,7 +68,7 @@
 //! (`k2 app audit`): verb, status, code and the visitor; never the body.
 //!
 //! **Not here** (left for later, named so nobody guesses): enterprise SSO
-//! (OIDC/SAML through the system browser) is a Rosson decision; a second
+//! (OIDC/SAML through the system browser) is the owner's decision; a second
 //! kind of [`DoorVerb`] and a second code minter are its extension point.
 //! The box-host route for an App hosted elsewhere (S3), `k2 app validate`
 //! warnings (S6) and passkeys are later slices.

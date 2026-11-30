@@ -1,7 +1,7 @@
 //! front443 S5: Stalwart's HTTPS listener behind the daemon's :443 front
-//! (opt-in, `k2 front enable --mail`; Rosson 2026-10-17: "if it improves
+//! (opt-in, `k2 front enable --mail`: when it improves
 //! deliverability and usability without causing potential security
-//! issues").
+//! issues).
 //!
 //! On a `tls-alpn` box Stalwart binds `[::]:443` and gets its certificate
 //! by ACME TLS-ALPN-01. Behind the front its `https` listener moves to

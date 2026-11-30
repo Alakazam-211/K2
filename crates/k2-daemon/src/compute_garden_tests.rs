@@ -325,9 +325,9 @@ fn the_answer_is_the_catalogs_closed_shape() {
         totals: vec![],
     }));
     let b = facts(row("a-offline"), false, None);
-    let v = card(&[a, b], Some("rosson.k2.dev".into()), NOW);
+    let v = card(&[a, b], Some("rosita.k2.dev".into()), NOW);
     assert_eq!(v["nodes"][0]["name"], "a-offline", "by name");
-    assert_eq!(v["controller"], "rosson.k2.dev");
+    assert_eq!(v["controller"], "rosita.k2.dev");
     let row = k2_core::contract::catalog().verb(VERB).expect("the compute.nodes row");
     assert_eq!(row.cap.as_deref(), Some(CAP));
     assert_eq!(row.feature, FEATURE);

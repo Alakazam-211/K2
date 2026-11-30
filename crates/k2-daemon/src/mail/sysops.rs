@@ -160,7 +160,7 @@ impl RealSystemOps {
     /// `sudo -n` the root door: the root helper (`k2-root-helper`) only.
     /// The protocol-2 argv is mapped onto its named-target / render verbs
     /// and checked against the catalog first. The legacy `k2-mail-helper`
-    /// is retired at root-helper install (Rosson 2026-10-10) and this
+    /// is retired at root-helper install and this
     /// daemon never calls it: without a usable root helper every mail verb
     /// fails with the one-line root fix. Stdin is not copied into any error.
     fn run_mail_helper(args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {

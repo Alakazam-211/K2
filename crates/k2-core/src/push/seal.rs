@@ -558,7 +558,7 @@ mod tests {
     fn seal_open_round_trip_and_kind_binding() {
         let (sk, pk) = derive_keypair(&[1u8; 32]);
         let psk = [5u8; 32];
-        let json = br#"{"v":1,"title":"Cortana","body":"hi \xf0\x9f\x9a\x80"}"#;
+        let json = br#"{"v":1,"title":"Corvina","body":"hi \xf0\x9f\x9a\x80"}"#;
         let b = seal(SealKind::Alert, &pk, &psk, json).expect("seal");
         assert_eq!(open(SealKind::Alert, &sk, &psk, &b).expect("open"), json);
         // Two seals of the same plaintext differ (fresh ephemeral).

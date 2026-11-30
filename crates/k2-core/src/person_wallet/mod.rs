@@ -55,7 +55,7 @@ pub const CAP: &str = "wallet:self";
 
 /// Item ids start with this; the slot folder uses the same id.
 pub const ID_PREFIX: &str = "pw_";
-/// Dormant items are deleted after this long (Rosson #4).
+/// Dormant items are deleted after this long (#4).
 pub const DORMANT_KEEP_SECS: i64 = 30 * 24 * 3600;
 
 pub fn is_item_id(id: &str) -> bool {
@@ -722,7 +722,7 @@ pub fn add_api_key(
     get(conn, &item.id)?.ok_or(WalletError::NotFound(item.id))
 }
 
-/// Delete an item for good (Rosson #5: deleted, not Trash): the vault
+/// Delete an item for good (#5: deleted, not Trash): the vault
 /// secret, the slot folder, the person pins that named it, the row. The
 /// caller stops sessions running on it first.
 pub fn delete_item(conn: &Connection, sealer: &dyn Sealer, item: &Item) -> Result<(), WalletError> {

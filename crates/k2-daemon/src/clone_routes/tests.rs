@@ -819,7 +819,7 @@ fn threads_source(root: &TempDir, name: &str) -> (PathBuf, PathBuf, String, Stri
     let handle = k2_core::workspace_session_handles::workspace_address_name(&conn, &p.id).unwrap();
     k2_core::overlay::post_thread(&conn, &sid, &p.id, &handle, &handle, "first line", "thread").unwrap();
     k2_core::overlay::post_thread_with_origin(
-        &conn, &sid, &p.id, "Rosson", &handle, "owner line", "compose", None,
+        &conn, &sid, &p.id, "Rosita", &handle, "owner line", "compose", None,
         Some(k2_core::overlay::PostAuthor::owner()),
     )
     .unwrap();

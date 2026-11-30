@@ -519,7 +519,7 @@ mod tests {
         // person rows join both transports with the App rows they share:
         // thread.catchup / unread / mute, tickets.list/show/create/comment/
         // resolve, activity.snapshot and files.list/read/readBinary (12).
-        // No project chat row (Rosson 2026-10-20).
+        // No project chat row.
         let local = c.verbs_exposed_to(Exposure::GardenLocal);
         assert_eq!(
             local.len(),
@@ -606,7 +606,7 @@ mod tests {
             assert!(room_scope || box_card || board_needs || v.feature == crate::garden_data::FEATURE, "{}", v.verb);
         }
         assert!(c.verb("theme.changed").is_some_and(|v| v.kind == VerbKind::Event));
-        // Rosson 2026-10-20 (Thread parity, 0.46.3) replaces UW51: a widget
+        // Thread parity (0.46.3) replaces UW51: a widget
         // marks the person's own read cursor, as reading in K2 does.
         assert!(
             c.verb("thread.markRead").is_some_and(|v| v.exposure == [Exposure::Widget] && v.feature == "thread-read-v1"),

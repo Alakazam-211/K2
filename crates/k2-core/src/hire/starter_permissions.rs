@@ -2,9 +2,9 @@
 //! and the person's **Chief of Staff** (Kessel's first hire) when they are made
 //! (prd-setup-checklist-v1 §10.2; contract `kessel-first-run-contract.md`).
 //!
-//! **Rosson-accepted 11-10; changing either list needs his OK.** Each list is
+//! **Changing either list needs sign-off.** Each list is
 //! one line to change, and each is granted only to its own workspace.
-//! (0.46.12: Rosson split "Allow hiring and managing agents" into sidecars,
+//! (0.46.12 split "Allow hiring and managing agents" into sidecars,
 //! `agents.manage`, and hiring, `agents.hire`. Both lists held the old
 //! switch, so both hold the two halves, as migration 0299 does for every
 //! workspace that had it on.)
@@ -19,7 +19,7 @@
 //!   `sidecar.retire`, `connections.add`.
 //! - **`chat.refresh`** is one-time too, and its standing twin, the
 //!   `chat_refresh` toggle ("Can refresh its own pinned chat"), has no V1
-//!   action id. So it is not in either list: Rosson's sets include it, and
+//!   action id. So it is not in either list: the agreed sets include it, and
 //!   the first-run routes grant the toggle beside the list
 //!   ([`EXTRA_STANDING_TOGGLES`]), under the same rules.
 //! - **The creator's floor.** A creator grants only what they hold: an Admin
@@ -63,7 +63,7 @@ pub const CHIEF_OF_STAFF_STARTER_PERMISSIONS: &[&str] = &[
     "compute.use",
 ];
 
-/// Standing toggles in Rosson's sets that have no V1 action id, granted by
+/// Standing toggles in the agreed sets that have no V1 action id, granted by
 /// the routes beside the lists: `(V1 one-time action it stands for, toggle)`.
 /// Both Kessel and the Chief of Staff get it.
 pub const EXTRA_STANDING_TOGGLES: &[(&str, &str)] = &[("chat.refresh", "chat_refresh")];

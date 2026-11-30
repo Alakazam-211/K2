@@ -474,7 +474,7 @@ pub fn boot() {
 }
 
 /// Turn one core on as part of another step the person took (adding a
-/// Board Garden turns the Board core on: Rosson 2026-11-01). The same path
+/// Board Garden turns the Board core on). The same path
 /// as `POST /cli/settings/update {"multiplayerCores": {id: true}}`: the
 /// stored switch, then the mirror, audit and announcement. `by` is the
 /// actor's label (`owner-token`).

@@ -145,7 +145,7 @@ pub fn allowed_project_setting_fields() -> &'static [&'static str] {
         "force_model_on_resume",
         // 0179 — "Show the Design tab" (was Design mode,
         // prd-browser-design-mode-v1): the pinned Design tab only; + →
-        // Design is always there (Rosson 2026-10-29). Values: '0' | '1'
+        // Design is always there. Values: '0' | '1'
         // (default 1 / ON). See `get_design_mode_enabled`.
         "design_mode_enabled",
         // 0250 — "Show the Mobile tab": the pinned Mobile tab. Values:
@@ -190,7 +190,7 @@ pub const DB_ACCESS_ROLE_HINT: &str = "Only an Owner or Admin can change databas
 
 /// Default ACTIVE workspace-DB cap when `projects.db_active_cap` is NULL (D9).
 /// A workspace is an agent, so this is the per-agent cap. 25 since 0.46.10
-/// (Rosson 2026-11-07; was 1). Test databases (`--test`) don't count.
+/// (was 1). Test databases (`--test`) don't count.
 pub const DEFAULT_DB_ACTIVE_CAP: u32 = 25;
 
 /// A `db_active_cap` write that goes back to the default (stores NULL).
@@ -762,7 +762,7 @@ pub fn get_wiki_public_chat(project_path: &str) -> bool {
 /// old app-level (0.40.12) flag keep working — every workspace stays
 /// opted in — while the default (both OFF) denies, fail-closed.
 ///
-/// Since 2026-10-16 (Rosson) this gates FEDERATED agents only: the roster
+/// Since 2026-10-16 this gates FEDERATED agents only: the roster
 /// served to peers and federated inbound delivery. People who log in here
 /// (owner, Admins, Members) are not gated by it; `authorize_send_message`
 /// decides them by role. Fail-closed: an unknown/unregistered workspace +
@@ -1137,7 +1137,7 @@ impl MailAddressCap {
 }
 
 /// The EFFECTIVE address cap for `project_path` and its source (D6;
-/// 0.46.18, Rosson: an agent that manages email hosting end to end has no
+/// 0.46.18: an agent that manages email hosting end to end has no
 /// imposed inbox count):
 ///
 /// 1. A per-workspace cap the owner set on purpose wins (`0` = unlimited).
@@ -1543,7 +1543,7 @@ pub fn set_agents_can_manage_projects(project_id: &str, enable: bool) -> Result<
 }
 
 /// Sew on K2 (migration 0166) — the per-agent "Manage Sew" switch
-/// (`chat_manage`). DEFAULT OFF (Rosson 2026-10-15). On lets this
+/// (`chat_manage`). DEFAULT OFF. On lets this
 /// workspace's agent run `k2 hostchat` (the Sew server on this box) and the
 /// community-management verbs. Unknown workspace or a read error → `false`
 /// (fail closed).
@@ -1765,7 +1765,7 @@ pub fn agents_permission_switches() -> Vec<(String, bool)> {
 }
 
 /// "Let this agent manage its Apps' users" (`apps.manage-users`, toggle
-/// `app_users`, migration 0225; Rosson 2026-10-26). DEFAULT OFF. With it,
+/// `app_users`, migration 0225). DEFAULT OFF. With it,
 /// a local agent passport from the workspace manages the users of its own
 /// workspace's Apps (App users and test guests, their passwords, email,
 /// full name, unlock, roles and rooms inside its workspace, invites) and
@@ -3193,7 +3193,7 @@ mod tests {
         assert_eq!(mail_address_cap_for_path(&path), 9, "negative → global default");
     }
 
-    /// 0.46.18 (Rosson): a workspace whose agent manages email hosting has
+    /// 0.46.18: a workspace whose agent manages email hosting has
     /// no default address cap. A cap the owner sets on purpose still
     /// applies to it, and `none` clears that cap: unlimited again. An agent
     /// without the switch keeps the server default.

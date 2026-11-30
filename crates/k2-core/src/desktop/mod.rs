@@ -5,7 +5,7 @@
 //! - [`store`]: the switch and the hide-list, in this module's own table,
 //!   **not** `AppSettings` (S1: `/cli/settings/update` takes Admin writes;
 //!   this switch is the Owner's). Off until an Owner turns it on; on until
-//!   an Owner turns it off (no TTL, Rosson 2026-11-10).
+//!   an Owner turns it off (no TTL).
 //! - [`policy`]: who may open, drive and manage ([`policy::access`]).
 //!   Owners and Admins open (view and control); a Member only with a
 //!   grant, and a Member grant is view only; Voice & Chat only never.
@@ -19,7 +19,7 @@
 //! - [`wire`], [`input`], [`keymap`]: the stream's messages, input rules
 //!   and key table.
 //!
-//! **Threat model (v1, Rosson's ruling 2026-11-10).** Same-user code on
+//! **Threat model (v1).** Same-user code on
 //! this machine (agents, Member or Admin terminals, `k2rs_` shells) can
 //! reach the desktop: it can read the owner token, mint or forge a login,
 //! or edit this table. That is accepted for v1 ("agent inception") and is

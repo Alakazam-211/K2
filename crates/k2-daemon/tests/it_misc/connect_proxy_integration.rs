@@ -46,7 +46,7 @@ use serde_json::{json, Value};
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
 const OWNER_TOKEN: &str = "owner-token-connect-proxy-5c1e";
-const VAULT_TOKEN: &str = "k2c_rosson_vaulttoken9d8e7f6a5b4c";
+const VAULT_TOKEN: &str = "k2c_rosita_vaulttoken9d8e7f6a5b4c";
 
 // ── in-memory vault (installed once for this binary) ──────────────────
 
@@ -86,7 +86,7 @@ fn install_vault() {
 fn seed_vaulted_tunnel() {
     config::save(&TunnelConfig {
         token: VAULT_TOKEN.to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "rosita".to_string(),
         ..Default::default()
     })
     .expect("seed tunnel config");
@@ -286,7 +286,7 @@ async fn owner_and_admin_proxy_with_the_vault_token() {
     let d = futures_block(test_harness::start(OWNER_TOKEN));
 
     // GET /subdomains with the owner token.
-    let cp = FakeCp::start("200 OK", r#"{"subdomains":[{"label":"rosson","tier":"pro","connected":true}]}"#);
+    let cp = FakeCp::start("200 OK", r#"{"subdomains":[{"label":"rosita","tier":"pro","connected":true}]}"#);
     let _cp = EnvVar::set("K2_CONNECT_BASE", &cp.base);
     let r = proxy(d.port, OWNER_TOKEN, r#"{"method":"GET","endpoint":"/subdomains"}"#);
     assert_eq!(r.status, 200, "{}", r.body);
@@ -294,7 +294,7 @@ async fn owner_and_admin_proxy_with_the_vault_token() {
     assert_eq!(v["status"], json!(200), "{v}");
     assert_eq!(
         v["body"],
-        json!(r#"{"subdomains":[{"label":"rosson","tier":"pro","connected":true}]}"#),
+        json!(r#"{"subdomains":[{"label":"rosita","tier":"pro","connected":true}]}"#),
         "{v}"
     );
     let reqs = cp.requests();
@@ -309,7 +309,7 @@ async fn owner_and_admin_proxy_with_the_vault_token() {
 
     // POST /subdomains from an Admin login, body as a JSON object.
     let admin = login_as(d.port, "cp_admin", "admin");
-    let cp = FakeCp::start("201 Created", r#"{"host":"staging.rosson.k2.dev","status":"active"}"#);
+    let cp = FakeCp::start("201 Created", r#"{"host":"staging.rosita.k2.dev","status":"active"}"#);
     let _cp = EnvVar::set("K2_CONNECT_BASE", &cp.base);
     let r = proxy(
         d.port,
@@ -515,15 +515,15 @@ fn smart_cp() -> FakeCp {
             "200 OK",
             // `web` is there so `k2 publish run web` sees its nested label
             // land in the daemon's map after the create.
-            r#"{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","tier":"pro","primary":true,"connected":true},{"label":"web","host":"web.rosson.k2.dev","target":"127.0.0.1:1","tier":"pro"}]}"#,
+            r#"{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","tier":"pro","primary":true,"connected":true},{"label":"web","host":"web.rosita.k2.dev","target":"127.0.0.1:1","tier":"pro"}]}"#,
         ),
         "POST" => (
             "201 Created",
-            r#"{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3999","status":"active","effective":"live"}"#,
+            r#"{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3999","status":"active","effective":"live"}"#,
         ),
         "PUT" => (
             "200 OK",
-            r#"{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:4000","status":"active","effective":"live"}"#,
+            r#"{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:4000","status":"active","effective":"live"}"#,
         ),
         _ => ("200 OK", r#"{"removed":"staging"}"#),
     })
@@ -552,7 +552,7 @@ async fn agent_publishes_end_to_end_with_the_real_cli() {
         &["publish", "subdomain", "create", "staging", "--target", "localhost:3999"],
     );
     assert_eq!(rc, 0, "create: {out}");
-    assert!(out.contains("Created staging.rosson.k2.dev"), "create: {out}");
+    assert!(out.contains("Created staging.rosita.k2.dev"), "create: {out}");
     let w = writes(&cp);
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].starts_with("POST /subdomains "), "{}", w[0]);
@@ -568,7 +568,7 @@ async fn agent_publishes_end_to_end_with_the_real_cli() {
         &["publish", "subdomain", "target", "staging", "localhost:4000"],
     );
     assert_eq!(rc, 0, "target: {out}");
-    assert!(out.contains("Repointed staging.rosson.k2.dev -> localhost:4000"), "target: {out}");
+    assert!(out.contains("Repointed staging.rosita.k2.dev -> localhost:4000"), "target: {out}");
     let w = writes(&cp);
     assert_eq!(w.len(), 2, "{w:?}");
     assert!(w[1].starts_with("PUT /subdomains/staging "), "{}", w[1]);
@@ -576,10 +576,10 @@ async fn agent_publishes_end_to_end_with_the_real_cli() {
 
     let (rc, out) = agent_cli(d.port, home.path(), &ws_path, &passport, &["publish", "status"]);
     assert_eq!(rc, 0, "status: {out}");
-    assert!(out.contains("Connected: rosson.k2.dev") && out.contains("Pro"), "status: {out}");
+    assert!(out.contains("Connected: rosita.k2.dev") && out.contains("Pro"), "status: {out}");
     let (rc, out) = agent_cli(d.port, home.path(), &ws_path, &passport, &["publish", "subdomain", "list"]);
     assert_eq!(rc, 0, "list: {out}");
-    assert!(out.contains("rosson.k2.dev"), "list: {out}");
+    assert!(out.contains("rosita.k2.dev"), "list: {out}");
 
     let (rc, out) = agent_cli(
         d.port,
@@ -675,11 +675,11 @@ async fn agent_limits_own_labels_no_primary_no_reserved_rate_limited() {
     refused(r#"{"method":"DELETE","endpoint":"/subdomains/stray"}"#, 403, "label_not_claimed");
     // The primary subdomain.
     refused(
-        r#"{"method":"POST","endpoint":"/subdomains","body":{"label":"rosson","target":"localhost:1"}}"#,
+        r#"{"method":"POST","endpoint":"/subdomains","body":{"label":"rosita","target":"localhost:1"}}"#,
         403,
         "primary_label",
     );
-    refused(r#"{"method":"DELETE","endpoint":"/subdomains/rosson"}"#, 403, "primary_label");
+    refused(r#"{"method":"DELETE","endpoint":"/subdomains/rosita"}"#, 403, "primary_label");
     // Reserved labels.
     for l in ["skin", "meet", "chat", "mail"] {
         refused(

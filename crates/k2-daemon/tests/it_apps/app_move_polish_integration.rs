@@ -750,7 +750,7 @@ async fn refused_gateway_calls_carry_their_code_and_reach_the_apps_log() {
 /// B: test guests: one App's only, its own roles, a short life, at most
 /// 5, shown as test, audited; they sign in only through that App's link.
 /// The App's own agent makes them with "Let this agent manage its Apps'
-/// users" (0225, Rosson 2026-10-26); without it, one held request the
+/// users" (0225); without it, one held request the
 /// owner approves (the replay ties the guest, keeps no password). It
 /// never touches an owner-made test guest; another workspace's agent
 /// never sees the App.

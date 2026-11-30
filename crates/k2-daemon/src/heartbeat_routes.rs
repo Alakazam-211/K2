@@ -613,7 +613,7 @@ mod schedule_tz_route_tests {
         assert_eq!(listed_tz(&path, "close"), serde_json::Value::Null);
     }
 
-    /// 0.46.15 (Rosson 2026-11-17): an add without `tz` takes the owner's
+    /// 0.46.15: an add without `tz` takes the owner's
     /// timezone; `tz=server` picks the server's clock; list, show and the
     /// edit reply carry `zoneLabel` for both kinds.
     #[test]
@@ -1019,8 +1019,8 @@ pub fn dispatch_get(
             let instructions = params.get("instructions").cloned();
             // 0.46.15: `--tz <IANA zone>` reads the schedule's times in
             // that zone; `server`, `local` or empty follows the server's
-            // clock; absent takes the owner's timezone when one is set
-            // (Rosson 2026-11-17), else the server's clock.
+            // clock; absent takes the owner's timezone when one is set,
+            // else the server's clock.
             with_change(
                 project_path,
                 &name,

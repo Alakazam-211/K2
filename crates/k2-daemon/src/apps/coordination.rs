@@ -69,7 +69,7 @@ impl Maintainer {
         })
     }
 
-    /// Plain words: `maintained by Sales (sales::rosson.k2.dev)`.
+    /// Plain words: `maintained by Sales (sales::rosita.k2.dev)`.
     pub fn phrase(&self) -> String {
         match (self.kind, &self.agent, &self.address) {
             ("agent", Some(a), Some(addr)) => format!("maintained by {a} ({addr})"),

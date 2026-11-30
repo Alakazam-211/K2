@@ -13,7 +13,7 @@ const B: &str = "7a1b2c3d-0000-4000-8000-000000000002";
 fn setup(gw: &FakeGateway) -> (TempHome, FakeSandData) {
     let home = TempHome::new();
     let sand = FakeSandData::create(home.path(), gw.port);
-    sand.add_agent(A, "Cortana", "Chief of staff");
+    sand.add_agent(A, "Corvina", "Chief of staff");
     sand.add_agent(B, "Jarvis", "Ops");
     (home, sand)
 }
@@ -83,7 +83,7 @@ fn a_gateway_listening_on_every_address_is_dialled_on_loopback() {
 
 #[test]
 fn gateway_roster_carries_per_agent_status_and_hides_hidden_agents() {
-    let mut busy = fixture::list_item(A, "Cortana");
+    let mut busy = fixture::list_item(A, "Corvina");
     busy["isRunningTurn"] = json!(true);
     busy["awaitingUserResponse"] = json!({"kind": "question"});
     busy["unreadCount"] = json!(3);
@@ -93,7 +93,7 @@ fn gateway_roster_carries_per_agent_status_and_hides_hidden_agents() {
     let (_home, _sand) = setup(&gw);
     let list = GrokBot::for_current_user().list_agents().expect("list");
     let names: Vec<_> = list.iter().map(|a| a.name.as_str()).collect();
-    assert_eq!(names, vec!["Cortana", "Jarvis"]);
+    assert_eq!(names, vec!["Corvina", "Jarvis"]);
     let c = &list[0];
     assert_eq!(c.source, "gateway");
     assert!(c.working && c.needs_you);
@@ -132,7 +132,7 @@ fn gateway_down_falls_back_to_profiles_and_skips_empty_shells() {
     let g = GrokBot::for_current_user();
     let list = g.list_agents().expect("disk fallback");
     let names: Vec<_> = list.iter().map(|a| (a.name.as_str(), a.source)).collect();
-    assert_eq!(names, vec![("Cortana", "disk"), ("Jarvis", "disk")]);
+    assert_eq!(names, vec![("Corvina", "disk"), ("Jarvis", "disk")]);
     assert_eq!(list[0].title.as_deref(), Some("Chief of staff"));
     assert_eq!(list[0].color.as_deref(), Some("#7c3aed"));
     let st = g.status();
@@ -180,7 +180,7 @@ fn thread_maps_the_sampled_rows_and_skips_hidden_kinds() {
         got,
         vec![
             (Author::Human, "Can you check the build?", None),
-            (Author::Peer, "[from Cortana] [k2g] hi", None),
+            (Author::Peer, "[from Corvina] [k2g] hi", None),
             (Author::Agent, "Build is green.", None),
             (Author::Agent, "Pinging Jarvis…", None),
             (Author::Agent, "", Some("widget")),
@@ -191,7 +191,7 @@ fn thread_maps_the_sampled_rows_and_skips_hidden_kinds() {
             .from_agent
             .as_ref()
             .map(|a| a.name.as_str()),
-        Some("Cortana")
+        Some("Corvina")
     );
     assert_eq!(
         page.messages[3].to_agent.as_ref().map(|a| a.name.as_str()),
@@ -392,7 +392,7 @@ fn reads_stay_read_only_while_the_host_keeps_writing() {
 
 #[test]
 fn send_posts_prompt_agent_and_k2_nonce_with_bearer() {
-    let gw = FakeGateway::start(json!([fixture::list_item(A, "Cortana")]));
+    let gw = FakeGateway::start(json!([fixture::list_item(A, "Corvina")]));
     let (_home, _sand) = setup(&gw);
     let g = GrokBot::for_current_user();
     let r = g.send(A, "  hello there  ").expect("send");
@@ -418,7 +418,7 @@ fn send_posts_prompt_agent_and_k2_nonce_with_bearer() {
 
 #[test]
 fn send_refuses_unknown_agent_empty_text_and_reports_gateway_errors() {
-    let gw = FakeGateway::start(json!([fixture::list_item(A, "Cortana")]));
+    let gw = FakeGateway::start(json!([fixture::list_item(A, "Corvina")]));
     let (_home, _sand) = setup(&gw);
     let g = GrokBot::for_current_user();
     assert!(matches!(g.send(B, "hi"), Err(ExtError::UnknownAgent(_))));
@@ -442,7 +442,7 @@ fn send_refuses_unknown_agent_empty_text_and_reports_gateway_errors() {
 
 #[test]
 fn adapter_opens_only_gateway_profiles_and_stores() {
-    let gw = FakeGateway::start(json!([fixture::list_item(A, "Cortana")]));
+    let gw = FakeGateway::start(json!([fixture::list_item(A, "Corvina")]));
     let (_home, sand) = setup(&gw);
     sand.add_sample_chat(A);
     let g = GrokBot::for_current_user();
@@ -516,7 +516,7 @@ fn now() -> i64 {
 #[test]
 fn stale_rule_one_last_activity_ahead_of_local() {
     let t = now() - 30 * DAY_MS;
-    let mut ahead = fixture::list_item(A, "Cortana");
+    let mut ahead = fixture::list_item(A, "Corvina");
     ahead["lastActivityAt"] = json!(t + 61_000);
     ahead["localActivityAt"] = json!(t);
     ahead["lastMessagePreview"] = json!("  Deployed\nthe   site \u{1b}[31m ok ");
@@ -610,7 +610,7 @@ fn the_roster_summary_of_the_latest_entry_feeds_the_live_tail() {
 #[test]
 fn stale_rule_two_newest_entry_not_in_the_local_store() {
     let old = now() - 45 * DAY_MS;
-    let mut missing = fixture::list_item(A, "Cortana");
+    let mut missing = fixture::list_item(A, "Corvina");
     missing["lastActivityAt"] = json!(old);
     missing["localActivityAt"] = json!(old);
     missing["newestEntryId"] = json!("t115s656");

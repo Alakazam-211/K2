@@ -643,7 +643,7 @@ impl Engine {
             cleanup(&made);
             return Err((codes::IO, e));
         }
-        // Relaxed (open path, Rosson Q3): the code is copied at every start
+        // Relaxed (open path): the code is copied at every start
         // into this deployment's own writable folder, owned by the App's
         // ids; what must persist goes in /data.
         let base = slot_base(slot);

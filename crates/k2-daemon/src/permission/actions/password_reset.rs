@@ -1,4 +1,4 @@
-//! `apps.user-password-reset` (Rosson 2026-10-29, 0.46.6 phase 1;
+//! `apps.user-password-reset` (0.46.6 phase 1;
 //! `prd-password-reset-card-v1.md` + its vs-live PR-A1 to PR-A12): an
 //! App's own agent asks a person to reset an App user's password, and the
 //! person who allows it is the only one who ever sees the result.
@@ -10,12 +10,12 @@
 //!   switch: the approver decides.
 //! - **Who answers:** [`FLOOR`], the same floor as every route the card
 //!   calls (`/cli/skin/users/password`, `/unlock` and `/reset-link`; PR-A2).
-//!   Admins since Rosson's Q1 (2026-10-29), for App-only users: a person
+//!   Admins since Q1 (2026-10-29), for App-only users: a person
 //!   with a box login stays the owner's, so their request is stored with
 //!   the Owner floor ([`floor_for`]) and the routes' shared rule
 //!   (`skin_routes::owner_or_admin_for`) refuses an Admin at the click too.
 //!   An Admin's reset files the owner one Inbox line (that same rule).
-//! - **Modes** (`mode=`, default `password`, Rosson 2026-10-29):
+//! - **Modes** (`mode=`, default `password`):
 //!   - `password`: the route's own `generate: true` (one generator, in
 //!     k2-core, shared with Settings → User Access), then its unlock. Every
 //!     session ends; the tie stays (only a used owner reset drops a tie).
@@ -54,7 +54,7 @@ use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 pub(crate) const ACTION: &str = "apps.user-password-reset";
 
 /// Who answers: the floor of every route the card calls (PR-A2): the
-/// owner or an Admin (Rosson Q1, 2026-10-29), for App-only users; a box
+/// owner or an Admin (2026-10-29), for App-only users; a box
 /// login's request is Owner ([`floor_for`]). The walls map reads this.
 pub(crate) const FLOOR: Floor = Floor::Admin;
 
@@ -71,7 +71,7 @@ pub(crate) const REVEAL_SECS: i64 = 60;
 /// The modes, in the order `k2 permission list` shows them.
 pub(crate) const MODES: &[&str] = &["password", "link", "email"];
 
-/// The mode when the agent names none (Rosson 2026-10-29): K2 makes a
+/// The mode when the agent names none: K2 makes a
 /// password and shows it once.
 const DEFAULT_MODE: &str = "password";
 
@@ -279,7 +279,7 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
             format!("{who} is signed out everywhere and their sign-in lock is cleared. Their old password stops working at once. Tell or send {who} the new one yourself. The next time they sign in, {PRODUCT_NAME} asks them to choose a new password."),
         ),
     };
-    // Whether this reset ends an agent tie (Rosson 2026-11-03): it ends when the
+    // Whether this reset ends an agent tie: it ends when the
     // person chooses their own password, at next sign-in or with a link.
     let tied = user.is_some() && target(ctx).ok().is_some_and(|t| matches!(skin::ties::get(&t.person.id), Ok(Some(_))));
     let effects = match (tied, mode_of(ctx)) {
@@ -296,7 +296,7 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
 }
 
 /// The floor a request is stored with, where it isn't the catalog's: a
-/// person with a box login is the owner's alone (Rosson Q1). `None`: the
+/// person with a box login is the owner's alone. `None`: the
 /// catalog's floor.
 pub(crate) fn floor_for(action: &str, ctx: &Ctx) -> Option<Floor> {
     if action != ACTION {

@@ -1,8 +1,8 @@
 //! `mail.address-cap target=<workspace> cap=<n|none>` (0.46.18): an agent
 //! asks a person to set or clear a workspace's hosted mail address cap, the
 //! way `k2 hostmail config --workspace <ws> --address-cap <n>|none` does
-//! for the owner (Rosson: "that command … should also be possible via a
-//! card").
+//! for the owner (that command is also possible via a
+//! card).
 //!
 //! **Where the agent meets it.** Three refusals end with this card's line
 //! (with cards on):

@@ -96,7 +96,7 @@ fn principal(project: &str) -> HookPrincipal {
 /// CV-2: a row STORED `calendar-read` is read-only even when its scope
 /// string holds Google's write scope (incremental auth can hand one back):
 /// a draft-level caller gets 409 read_only_link with no provider call.
-/// A 0.46.1 `calendar` row keeps read and write (Rosson: existing links
+/// A 0.46.1 `calendar` row keeps read and write (existing links
 /// keep their access).
 #[test]
 fn the_stored_link_type_caps_the_grant_and_old_links_keep_write() {

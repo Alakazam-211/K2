@@ -407,7 +407,7 @@ pub fn in_wall_db_env(env: Vec<(String, String)>) -> (Vec<(String, String)>, Vec
 }
 
 /// The App's memory cap on the wire (MiB). `None` = no per-App cap (L1,
-/// Rosson 2026-10-10, confirmed in Q4 2026-10-17: the 512 MiB default is
+/// confirmed in Q4: the 512 MiB default is
 /// gone; the Apps slice's ceiling is the bound).
 pub fn memory_cap_mib(limit_bytes: Option<i64>) -> Option<u64> {
     match limit_bytes {

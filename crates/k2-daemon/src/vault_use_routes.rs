@@ -1127,8 +1127,8 @@ fn service_get(vault: &Arc<LocalVault>, c: &VaultCaller, params: &HashMap<String
         .collect();
     let mut out = json!({ "service": label, "id": id, "mode": se.mode, "envFile": se.env_file, "inheritedNames": se.inherited_names, "secrets": grants });
     if se.mode == "legacy" {
-        // The release the inherited environment ends in (null: none is set,
-        // Rosson 2026-10-26), and whether this daemon is it.
+        // The release the inherited environment ends in (null: none is
+        // set), and whether this daemon is it.
         out["envRemovedIn"] = json!(crate::vault::publish_env::LEGACY_ENV_REMOVED_IN);
         out["cutoverNow"] = json!(k2_core::app_grace::cutover_now());
     }
@@ -1161,7 +1161,7 @@ fn service_set(c: &VaultCaller, body: &[u8]) -> Result<Value, VaultError> {
 // ── carries and backups (§13, KV31, VS2, VS20) ─────────────────────
 
 /// Migrations: the owner, an Admin, or an IT agent ("Allow managing
-/// server-wide secrets") may run the carry (Rosson on VS2). The recovery
+/// server-wide secrets") may run the carry (VS2). The recovery
 /// key is never involved.
 fn may_carry(c: &VaultCaller) -> Result<(), VaultError> {
     match c.actor.agent() {

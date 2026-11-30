@@ -1,6 +1,5 @@
-//! An agent's own compute access as a permission card (0.46.9, Rosson
-//! 2026-11-05): "make it something they can request if they have
-//! permission requesting enabled."
+//! An agent's own compute access as a permission card (0.46.9): something
+//! an agent can request if it has permission requesting enabled.
 //!
 //! On a real in-process daemon, an agent passport on the TCP port:
 //! - **off** (the server's "Permission cards (Beta)" off, then on with the

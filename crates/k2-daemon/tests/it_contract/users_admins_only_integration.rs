@@ -1,4 +1,4 @@
-//! R1 (prd-agent-app-users-v1 S1, Rosson 2026-10-24): `/cli/users*` — the
+//! R1 (prd-agent-app-users-v1 S1): `/cli/users*` — the
 //! K2 server and admin portal logins — is for admins only. No agent
 //! credential reaches it, whatever switch is on. Through the REAL
 //! dispatcher on a temp `$HOME`:

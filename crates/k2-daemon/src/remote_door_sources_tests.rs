@@ -282,7 +282,7 @@ fn an_unsigned_version_is_needs_editor() {
     let d = crate::garden_data::call::door_tests::door(CAPS);
     login("rosphone", Role::Admin);
     link(&["rosphone"]);
-    let phone = pair("rosphone", "ios-rosson-1");
+    let phone = pair("rosphone", "ios-rosita-1");
     add(plain("fleet"));
     std::fs::write(d.f.path_of(&ZenFile::Garden(d.garden.clone())), page("source = \"fleet\"", "")).expect("page");
     k2_core::zen::garden_access::set_switch(true);

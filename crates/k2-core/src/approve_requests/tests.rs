@@ -120,17 +120,17 @@ fn approve_stores_the_record_as_posted_and_is_final() {
         &conn,
         &r.id,
         &Answer::Approve { record: record.into(), key_id: "k1".into(), alg: "ES256".into() },
-        &Answered { by: "rosson".into(), via: "phone".into(), device: Some("iPhone".into()) },
+        &Answered { by: "rosita".into(), via: "phone".into(), device: Some("iPhone".into()) },
         NOW + 10,
     )
     .unwrap();
     assert_eq!(a.state, State::Approved);
     assert_eq!(a.record.as_deref(), Some(record));
     assert_eq!(a.key_id.as_deref(), Some("k1"));
-    assert_eq!(a.answered_by.as_deref(), Some("rosson"));
+    assert_eq!(a.answered_by.as_deref(), Some("rosita"));
     assert_eq!(a.device.as_deref(), Some("iPhone"));
     // A second answer is refused: the first one stands.
-    let e = answer(&conn, &r.id, &Answer::Decline, &Answered { by: "rosson".into(), via: "phone".into(), device: None }, NOW + 11)
+    let e = answer(&conn, &r.id, &Answer::Decline, &Answered { by: "rosita".into(), via: "phone".into(), device: None }, NOW + 11)
         .unwrap_err();
     assert_eq!(e.code, codes::NOT_WAITING);
     assert_eq!(get(&conn, &r.id).unwrap().unwrap().state, State::Approved);
@@ -140,7 +140,7 @@ fn approve_stores_the_record_as_posted_and_is_final() {
 fn an_answer_after_answer_by_is_refused_and_the_request_expires() {
     let conn = db();
     let r = insert(&conn, &ask("ws-a", "u-1", &nonce(1)), NOW).unwrap();
-    let e = answer(&conn, &r.id, &Answer::Decline, &Answered { by: "rosson".into(), via: "phone".into(), device: None }, NOW + 900)
+    let e = answer(&conn, &r.id, &Answer::Decline, &Answered { by: "rosita".into(), via: "phone".into(), device: None }, NOW + 900)
         .unwrap_err();
     assert_eq!(e.code, codes::EXPIRED);
     assert_eq!(get(&conn, &r.id).unwrap().unwrap().state, State::Expired);

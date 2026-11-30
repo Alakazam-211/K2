@@ -1,5 +1,5 @@
 //! Tests for `widget_store` (prd-zen-user-widgets-v2 TUW1.3, TUW1.5,
-//! TUW2.1 core side; the Diary preinstall, Rosson 2026-10-08). Every Zen
+//! TUW2.1 core side; the Diary preinstall). Every Zen
 //! folder is under the temp dir; fixtures use made-up names only.
 
 use super::*;
@@ -31,7 +31,7 @@ fn write_garden(f: &ZenFiles, id: &str, text: &str) {
 
 const ARCADE_PAGE: &str = "schema = 1\n\n[layout]\nkind = \"columns\"\n[[layout.column]]\nsize = 60\nmin-width = 200\n[[layout.column]]\nsize = 40\nmin-width = 200\n\n[[widget]]\nid = \"arcade\"\nkind = \"custom\"\nwidget = \"agent-arcade\"\ncolumn = 0\n[widget.props]\nhome = \"Work\"\n\n[[widget]]\nid = \"talk\"\nkind = \"conversation\"\ncolumn = 1\n[widget.props]\nagents = \"arcade\"\n";
 
-/// Rosson 2026-10-08: the Diary is preinstalled on a new computer, once.
+/// The Diary is preinstalled on a new computer, once.
 #[test]
 fn setup_preinstalls_the_diary_once_and_a_deleted_one_never_returns() {
     let (_t, f) = set_up("diary");
@@ -321,8 +321,8 @@ fn catalog_templates_check_clean_and_carry_both_controls() {
     }
     let diary =
         crate::zen::garden_catalog::current_entries().into_iter().find(|e| e.meta.short == "diary").expect("diary");
-    assert!(diary.meta.new_users, "Rosson 2026-10-08: preinstalled");
-    // Rosson 2026-10-08: nothing on the Diary that isn't haunted. Its only
+    assert!(diary.meta.new_users, "preinstalled");
+    // Nothing on the Diary that isn't haunted. Its only
     // chrome is one ⋯ menu, at the top LEFT ("move the top right one to
     // the left"), holding the two required controls, so exactly one Garden
     // switcher; no usage chip, no theme control.
@@ -342,7 +342,7 @@ fn catalog_templates_check_clean_and_carry_both_controls() {
     assert_eq!(content, vec!["custom"], "the Diary page is the Diary alone: {page}");
 }
 
-/// 0.45.7 (Rosson 2026-10-15): New Garden → Kanban makes a full-canvas
+/// 0.45.7: New Garden → Kanban makes a full-canvas
 /// Garden whose one widget is the built-in board, working at once with
 /// its Garden data and Thread caps; its ⋯ menu holds the Garden switcher,
 /// the theme picker and the Zen toggle. Setup never adds it.
@@ -377,7 +377,7 @@ fn a_kanban_garden_from_the_catalog_is_the_board_with_its_caps() {
     assert!(!kinds.contains(&"usage"), "no usage chip, as the Diary");
 }
 
-/// 0.45.2 (Rosson 2026-10-08, "not haunted enough"): a Diary shows the
+/// 0.45.2 ("not haunted enough"): a Diary shows the
 /// creepier study, and the first image is still compiled in for a theme
 /// that names it (an own copy on an archived set keeps its look; the
 /// lookup is `background_json`'s).
@@ -674,7 +674,7 @@ fn list_from_refusals_each_at_their_line() {
     // list-from is its own mode: not home, not agent.
     let home_mode = LIST_PAGE.replace("[widget.props]\n", "[widget.props]\nmode = \"home\"\n");
     one_error(&page_errors(&f, &g, &home_mode), 23, "drop mode = \"home\"", "list-from with mode home");
-    let agent_mode = LIST_PAGE.replace("[widget.props]\n", "[widget.props]\nmode = \"agent\"\nagent = \"cortana\"\n");
+    let agent_mode = LIST_PAGE.replace("[widget.props]\n", "[widget.props]\nmode = \"agent\"\nagent = \"corvina\"\n");
     let errs = page_errors(&f, &g, &agent_mode);
     assert_eq!(errs.len(), 2, "mode and agent both clash with list-from: {errs:?}");
     assert!(errs.iter().any(|e| e["message"].as_str().is_some_and(|m| m.contains("drop mode = \"agent\""))), "{errs:?}");
@@ -711,7 +711,7 @@ fn an_agents_widget_without_list_from_carries_no_list_key() {
     }
 }
 
-/// Fleet Ops 2 (Rosson 2026-10-24): a Conversation whose header switches
+/// Fleet Ops 2: a Conversation whose header switches
 /// between a few agents (`pick`), with no Agents widget on the page.
 const PICK_PAGE: &str = "schema = 1\n\n[[widget]]\nid = \"talk\"\nkind = \"conversation\"\ncolumn = 0\n[widget.props]\npick = [\"k2-dev-web\", \" k2 \"]\nactivity-drawer = true\n";
 
@@ -782,7 +782,7 @@ fn pick_refusals_each_at_their_line() {
     }
 }
 
-/// The Kanban's Thread (Rosson 2026-10-24, for 0.46.4): `pick = "all"`, a
+/// The Kanban's Thread (for 0.46.4): `pick = "all"`, a
 /// header drop-down over any agent. On its own it needs no Agents widget;
 /// with `agents` it follows that widget (a custom one too) and shares its
 /// pick. Any case reads, and is stored as "all".

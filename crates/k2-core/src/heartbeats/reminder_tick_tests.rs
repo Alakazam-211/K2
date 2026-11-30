@@ -55,7 +55,7 @@ fn seed(label: &str, late_secs: i64) -> (String, String) {
             name: Some("r"),
             file: None,
             session: SessionChoice::Pinned,
-            created_by: "user:rosson",
+            created_by: "user:rosita",
         },
         now,
     )

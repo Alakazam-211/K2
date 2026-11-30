@@ -1,5 +1,5 @@
 //! Usage v2 limits (prd-usage-v2 §3): live feeds from running sessions
-//! (Rosson Q5) and the every-login limits document.
+//! and the every-login limits document.
 //!
 //! **Live feeds.** Running sessions already learn their own limits:
 //! - Claude pipes `rate_limits` to its statusLine on every turn; K2's

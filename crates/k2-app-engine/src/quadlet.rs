@@ -39,7 +39,7 @@
 //!
 //! The open path's **relaxed** container (§4.3, S13) keeps all of that
 //! except: a writable root, `/app` a writable copy of the code made at
-//! each start (Rosson Q3: `/data` is what persists), `/tmp` without
+//! each start (`/data` is what persists), `/tmp` without
 //! `noexec`, the App's own port inside (`$PORT`) behind K2's host port, and
 //! extra TCP ports on host loopback. Its egress is broad but still only
 //! through the App's proxy (the daemon's policy, K24).

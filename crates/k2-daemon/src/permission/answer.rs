@@ -5,7 +5,7 @@
 //! `apps.user-password-reset`: `reveal: 1` says this client can show it,
 //! `mode` picks one of the card's modes): the catalog floor,
 //! the locked apply with the current-state check (`already_done` /
-//! `stale`), single use (§4.1, §4.5, §6.1, §6.2; C12, Rosson Q1).
+//! `stale`), single use (§4.1, §4.5, §6.1, §6.2; C12).
 //!
 //! The order for every item (§6.2), never cut:
 //! 1. **compare-and-set** `pending|already_done → applying` in one SQL

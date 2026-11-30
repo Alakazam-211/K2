@@ -1089,7 +1089,7 @@ fn version_pin_refuses_to_manage_a_different_installed_version() {
     clean_row();
 }
 
-/// The akzm / customer-box failure: no helper on the box. Enable
+/// The akri / customer-box failure: no helper on the box. Enable
 /// stops before the row flips, before the download, before any
 /// extract or write — with the install command, not EACCES.
 #[test]
@@ -1170,7 +1170,7 @@ fn tls_reload_restart_uses_helper_then_plain_sudo_then_fails_loud() {
     assert_eq!(restart_to_reload_tls_with(&mut helper).expect("helper"), RestartPath::MailHelper);
     assert_eq!(helper.calls, vec!["helper?", "restart MailHelper"]);
 
-    // akzm: no helper, sudoers allows systemctl.
+    // akri: no helper, sudoers allows systemctl.
     let mut sudo = TlsDoors { helper: HelperState::Missing, sudo_ok: true, calls: vec![] };
     assert_eq!(restart_to_reload_tls_with(&mut sudo).expect("sudo"), RestartPath::PlainSudo);
     assert_eq!(sudo.calls, vec!["helper?", "sudo?", "restart PlainSudo"]);

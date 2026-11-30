@@ -1455,17 +1455,17 @@ mod tests {
     }
 
     #[test]
-    fn backfill_two_cortana_folders_skips_second_basename_alias() {
+    fn backfill_two_corvina_folders_skips_second_basename_alias() {
         // Own DB: backfill_workspace_handles sweeps EVERY project row
         // (and rewrites each one's AGENT.md), so on the shared DB it
         // races every other test's workspaces.
         let _scoped_db = crate::db::scoped_for_test();
         let suffix = uuid::Uuid::new_v4();
-        let dir_a = std::env::temp_dir().join(format!("Cortana-a-{}", suffix));
-        let dir_b = std::env::temp_dir().join(format!("Cortana-b-{}", suffix));
-        // Same basename via nested .../Cortana
-        let path_a = dir_a.join("Cortana");
-        let path_b = dir_b.join("Cortana");
+        let dir_a = std::env::temp_dir().join(format!("Corvina-a-{}", suffix));
+        let dir_b = std::env::temp_dir().join(format!("Corvina-b-{}", suffix));
+        // Same basename via nested .../Corvina
+        let path_a = dir_a.join("Corvina");
+        let path_b = dir_b.join("Corvina");
         std::fs::create_dir_all(&path_a).unwrap();
         std::fs::create_dir_all(&path_b).unwrap();
         let id_a = uuid::Uuid::new_v4().to_string();
@@ -1479,17 +1479,17 @@ mod tests {
             let conn = dbh.lock();
             backfill_workspace_handles(&conn);
         }
-        // Boot must succeed; exactly one workspace owns the cortana alias.
+        // Boot must succeed; exactly one workspace owns the corvina alias.
         let dbh = db::shared();
         let conn = dbh.lock();
         let n: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM project_handle_aliases WHERE alias = 'cortana' COLLATE NOCASE",
+                "SELECT COUNT(*) FROM project_handle_aliases WHERE alias = 'corvina' COLLATE NOCASE",
                 [],
                 |r| r.get(0),
             )
             .expect("count");
-        assert_eq!(n, 1, "second Cortana basename alias must be OR IGNORE skipped");
+        assert_eq!(n, 1, "second Corvina basename alias must be OR IGNORE skipped");
         std::fs::remove_dir_all(&dir_a).ok();
         std::fs::remove_dir_all(&dir_b).ok();
     }

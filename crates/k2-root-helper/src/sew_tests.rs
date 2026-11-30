@@ -1005,7 +1005,7 @@ fn rollback_purge_and_uninstall_argv_never_widen() {
     assert!(!argvs.concat().iter().any(|a| a.contains("accept-data-loss")));
 }
 
-/// The person-only emergency rollback (Rosson 2026-10-28): exactly
+/// The person-only emergency rollback: exactly
 /// `sew upgrade --rollback --accept-data-loss-since=<bundle>`, Sew's exit
 /// as data, the bundle and Sew's `upgrade-state.json` in the answer; a
 /// malformed bundle never runs; it is a daemon verb; the version says so.

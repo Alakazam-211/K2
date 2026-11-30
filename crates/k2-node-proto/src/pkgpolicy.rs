@@ -132,12 +132,12 @@ impl Default for ServerPolicy {
 }
 
 impl ServerPolicy {
-    /// The default at enrol for the node's own server (Rosson, Q1).
+    /// The default at enrol for the node's own server (Q1).
     pub fn own_default() -> Self {
         ServerPolicy { level: Level::Official, ..Default::default() }
     }
 
-    /// The default when another person's server is shared (Rosson, Q2):
+    /// The default when another person's server is shared (Q2):
     /// every K2 profile at its current version.
     pub fn team_default() -> Self {
         ServerPolicy {

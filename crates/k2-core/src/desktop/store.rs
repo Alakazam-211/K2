@@ -230,11 +230,11 @@ mod tests {
         assert!(!s.enabled, "off with no row");
         assert_eq!(s.hide_apps, DEFAULT_HIDE_APPS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
 
-        assert!(enable(CONSOLE, true, "login:rosson").expect("on"), "changed");
-        assert!(!enable(CONSOLE, true, "login:rosson").expect("on again"), "no change");
+        assert!(enable(CONSOLE, true, "login:rosita").expect("on"), "changed");
+        assert!(!enable(CONSOLE, true, "login:rosita").expect("on again"), "no change");
         let s = settings(CONSOLE).expect("read");
         assert!(s.enabled);
-        assert_eq!(s.updated_by, "login:rosson");
+        assert_eq!(s.updated_by, "login:rosita");
         assert!(s.updated_at > 0);
         assert_eq!(s.hide_apps.len(), DEFAULT_HIDE_APPS.len(), "turning it on keeps the default list");
 

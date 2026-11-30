@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(parse_vip("Jane@ACME.com").map_err(|r| r.body).expect("address").value, "jane@acme.com");
         let d = parse_vip("@*.acme.com").map_err(|r| r.body).expect("domain");
         assert_eq!((d.kind, d.value.as_str()), (VipKind::Domain, "*.acme.com"));
-        for bad in ["", "not an address", "@nodots", "person:rosson"] {
+        for bad in ["", "not an address", "@nodots", "person:rosita"] {
             assert!(parse_vip(bad).is_err(), "{bad}");
         }
     }

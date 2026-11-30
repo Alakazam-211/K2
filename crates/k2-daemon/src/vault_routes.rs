@@ -2605,8 +2605,8 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // item 12 (0.46.5): upgrading Sew FROM a binary K2 doesn't know,
     // accepted by its sha256 (`secretId` = `<install id>:<sha256>`).
     crate::sew::routes::CONFIRM_ACCEPT_BINARY,
-    // The emergency Sew rollback across a schema change (Rosson
-    // 2026-10-28): chat written since the upgrade leaves the live chat
+    // The emergency Sew rollback across a schema change:
+    // chat written since the upgrade leaves the live chat
     // (`secretId` = `<install id>:<bundle>`; the card binds its own to the
     // request id).
     crate::sew::supervisor::CONFIRM_ROLLBACK_DATA_LOSS,
@@ -2628,7 +2628,7 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // (`app` | `sew`) is the owner's or an Admin's, in person, never an
     // agent's "Manage Sew" (`secretId` = `<app>:<space>:<governance>`).
     crate::sew::governed::CONFIRM_GOVERNANCE,
-    // Sew owner handoff (S32 §11.1, Rosson 2026-10-15): minting a code
+    // Sew owner handoff (S32 §11.1): minting a code
     // that opens Sew as its install owner needs a person.
     "chat-owner-handoff",
     // Ending owner chat sessions a handoff opened (`k2 hostchat
@@ -2664,7 +2664,7 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // N10 (0.46.6): a workspace's agent email notices (`secretId` =
     // projectId|senderAddress).
     crate::email_notify::CONFIRM_AGENT_ON,
-    // LLM subscription auto-rotate (Rosson 2026-11-17): turning it on is a
+    // LLM subscription auto-rotate: turning it on is a
     // person's own decision (it may conflict with the provider's terms), so
     // never the owner token alone (`secretId` = the tool).
     k2_core::llm_accounts::auto_next::CONFIRM_ACTION,

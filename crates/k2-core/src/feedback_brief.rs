@@ -102,17 +102,17 @@ pub const DEFAULT_BRIEF_POLICY: BriefPolicy = DEFAULT_TICKET_RULE;
 /// Where the owner changes the rules, named in every hint.
 pub const TICKET_SETTINGS_WHERE: &str = "Settings → Tickets";
 
-/// Rosson default 2: an `fyi` ticket asks nothing of the human, so it
+/// An `fyi` ticket asks nothing of the human, so it
 /// never needs a brief (it may still carry one). Flip to `true` to make
 /// every agent kind need one (the PRD's H2 recommendation).
 pub const FYI_NEEDS_BRIEF: bool = false;
 
-/// Rosson default 5 / H16: the daemon never requires particular
+/// H16: the daemon never requires particular
 /// sections. When this is true, a brief without a `.k2-need` element
 /// gets a `brief_no_need` warning.
 pub const WARN_WITHOUT_NEED_SECTION: bool = true;
 
-/// Cap on the raw brief, in bytes (H7, Rosson default 4). The cleaned
+/// Cap on the raw brief, in bytes (H7). The cleaned
 /// HTML must fit under it too.
 pub const MAX_BRIEF_BYTES: usize = 1024 * 1024;
 

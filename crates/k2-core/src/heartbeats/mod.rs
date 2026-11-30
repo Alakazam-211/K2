@@ -190,7 +190,7 @@ pub fn k2_heartbeat_add_with_instructions(
 ///
 /// `None` (the creator named no zone: the CLI without `--tz`, Settings,
 /// an App, a hire or a template) takes the owner's timezone when one is
-/// set (Rosson 2026-11-17), else the server's clock. This is the one
+/// set, else the server's clock. This is the one
 /// writer every new schedule goes through; rows that already exist are
 /// never given a zone by it.
 pub fn k2_heartbeat_add_with_tz(

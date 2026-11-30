@@ -795,7 +795,7 @@ async fn one_click_tickets_and_declared_toolchains() {
     std::fs::write(crate::support::env::brand_home(&env.home).join("compute-ticket-keys.json"), json!({"keys": [{"kid": kid, "pub": pubk}]}).to_string()).unwrap();
 
     // Refusals: another server's ticket, another key's signature, another node's key.
-    let (_, other_sub) = k2_core::compute::ticket::mint_with_seed(&seed, kid, "akzm", &fp, "tk1", now + 600, "nonce-1").unwrap();
+    let (_, other_sub) = k2_core::compute::ticket::mint_with_seed(&seed, kid, "akri", &fp, "tk1", now + 600, "nonce-1").unwrap();
     assert!(first_answer(enroll_raw(other_sub, "tk1", &key)).await.1.contains("ticket_invalid"));
     let (_, forged) = k2_core::compute::ticket::mint_with_seed(&[3u8; 32], kid, "ctest", &fp, "tk1", now + 600, "nonce-2").unwrap();
     assert!(first_answer(enroll_raw(forged, "tk1", &key)).await.1.contains("ticket_invalid"));
@@ -989,7 +989,7 @@ fn switch_of(ws: &str) -> bool {
     k2_core::compute::store::agents_can_use_compute(&conn, ws)
 }
 
-/// Settings → Cores → Compute (Rosson 2026-10-11): an agent's toggle = the switch
+/// Settings → Cores → Compute: an agent's toggle = the switch
 /// plus a grant on every machine; a machine confirmed later is granted to
 /// every agent that's on; off revokes; switching a machine off drains it,
 /// then removes it once its jobs are done.
@@ -1096,7 +1096,7 @@ async fn settings_toggles_grant_every_machine_and_retire_drains() {
     drop(env);
 }
 
-/// The Agent tab's "Allow compute nodes" (Rosson 2026-10-11: the single
+/// The Agent tab's "Allow compute nodes" (the single
 /// control) rides `/cli/agent-access/set` toggle `compute` through the
 /// same writer: on = switch + a grant on every machine with default
 /// limits; a machine confirmed later is granted to it; off revokes all.
@@ -1673,7 +1673,7 @@ async fn job_tiers_on_a_solo_node() {
     assert_eq!((r.status, code(&r)), (403, "ci_not_allowed".to_string()), "{}", r.body);
     let r = post(port, "/cli/compute/run", &agent, body("client-tiers-bad-0000001", &["true"], Some("bulk"))).await;
     assert_eq!(r.status, 400, "no such tier: {}", r.body);
-    // Priority without --why: exit 2 (Rosson 10-28).
+    // Priority without --why: exit 2.
     let mut nowhy = body("client-tiers-nowhy-00001", &["true"], None);
     nowhy["tier"] = json!("priority");
     let r = post(port, "/cli/compute/run", &agent, nowhy).await;
@@ -1786,7 +1786,7 @@ async fn job_tiers_on_a_solo_node() {
     drop(env);
 }
 
-/// Job tiers v2 (0.46.6, prd-compute-job-tiers-v2 + Rosson 10-28) on a solo
+/// Job tiers v2 (0.46.6, prd-compute-job-tiers-v2) on a solo
 /// node with the real k2-node:
 /// - no `--mem`: the 4 GB default (or the node's cap, if smaller) in the
 ///   plan, a `mem_defaulted` note, `ctl.memDefaulted`;

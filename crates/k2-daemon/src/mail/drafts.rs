@@ -1,4 +1,4 @@
-//! Drafted replies K2 keeps track of (Rosson, 2026-11-10): an agent's draft
+//! Drafted replies K2 keeps track of (2026-11-10): an agent's draft
 //! reply shows at the top of its thread in the mail reader, plainly unsent,
 //! and a person edits it, sends it or discards it.
 //!

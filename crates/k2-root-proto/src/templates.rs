@@ -106,7 +106,7 @@ macro_rules! handoff_dropin_body {
 ///   `Restart=always` still restarts it. Applies on `daemon-reload`, no
 ///   restart needed.
 /// - `RuntimeDirectory=k2` + `RuntimeDirectoryMode=0700` +
-///   `RuntimeDirectoryPreserve=yes` (0.46.4, akzm 2026-10-24): the
+///   `RuntimeDirectoryPreserve=yes` (0.46.4, akri 2026-10-24): the
 ///   daemon's private runtime dir (frpc.toml, agents' secret files) is the
 ///   unit's own `/run/k2` (`$RUNTIME_DIRECTORY`), not `/run/user/<uid>` or
 ///   `/dev/shm`, which systemd-logind deletes when the user's last login
@@ -457,7 +457,7 @@ mod tests {
         assert!(d.ends_with('\n'));
     }
 
-    /// The runtime dir systemd-logind can't delete (akzm 2026-10-24): the
+    /// The runtime dir systemd-logind can't delete (akri 2026-10-24): the
     /// unit's own `/run/k2`, private, kept across restarts (frpc and
     /// k2-ptyd agents outlive a daemon stop under `KillMode=process`).
     #[test]

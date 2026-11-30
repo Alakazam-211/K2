@@ -140,10 +140,10 @@ fn public_needs_a_reason_and_records_it() {
     let e = set_public(&conn, "site", "   ", "owner").unwrap_err();
     assert!(e.starts_with("reason_required:"), "{e}");
     assert_eq!(effective_mode(&conn, "site").unwrap(), Mode::Private, "the refusal changed nothing");
-    let v = set_public(&conn, "site", "launch", "user:rosson").unwrap();
+    let v = set_public(&conn, "site", "launch", "user:rosita").unwrap();
     assert_eq!(v.mode, Mode::Public);
     assert_eq!(v.public_reason.as_deref(), Some("launch"));
-    assert_eq!(v.set_by, "user:rosson");
+    assert_eq!(v.set_by, "user:rosita");
     let v = set_private(&conn, "site", "owner").unwrap();
     assert_eq!(v.mode, Mode::Private);
     assert_eq!(v.public_reason, None);
@@ -235,7 +235,7 @@ fn going_public_ends_every_session() {
 #[test]
 fn sessions_are_bound_to_their_label_and_stored_hashed() {
     let conn = fresh();
-    let s = create_session(&conn, "one", SessionKind::Open, "rosson").unwrap();
+    let s = create_session(&conn, "one", SessionKind::Open, "rosita").unwrap();
     assert_eq!(s.max_age, OPEN_SESSION_SECS);
     assert!(live_session(&conn, "two", &s.token).unwrap().is_none(), "another label's cookie never works here");
     assert!(live_session(&conn, "one", "not-the-token").unwrap().is_none());
@@ -247,7 +247,7 @@ fn sessions_are_bound_to_their_label_and_stored_hashed() {
 #[test]
 fn an_expired_session_is_dead_and_swept() {
     let conn = fresh();
-    let s = create_session(&conn, "site", SessionKind::Open, "rosson").unwrap();
+    let s = create_session(&conn, "site", SessionKind::Open, "rosita").unwrap();
     conn.execute("UPDATE site_sessions SET expires_at = unixepoch() - 1", []).unwrap();
     assert!(live_session(&conn, "site", &s.token).unwrap().is_none());
     assert!(list_sessions(&conn, "site").unwrap().is_empty());
@@ -258,13 +258,13 @@ fn an_expired_session_is_dead_and_swept() {
 #[test]
 fn list_and_revoke_all() {
     let conn = fresh();
-    create_session(&conn, "site", SessionKind::Open, "rosson").unwrap();
+    create_session(&conn, "site", SessionKind::Open, "rosita").unwrap();
     set_pin(&conn, "site", &pin("hunter22"), None, "o").unwrap();
     create_session(&conn, "site", SessionKind::Pin, USER_PIN).unwrap();
-    create_session(&conn, "other", SessionKind::Open, "rosson").unwrap();
+    create_session(&conn, "other", SessionKind::Open, "rosita").unwrap();
     let l = list_sessions(&conn, "site").unwrap();
     assert_eq!(l.len(), 2);
-    assert!(l.iter().any(|s| s.kind == SessionKind::Open && s.user == "rosson"));
+    assert!(l.iter().any(|s| s.kind == SessionKind::Open && s.user == "rosita"));
     assert!(l.iter().any(|s| s.kind == SessionKind::Pin));
     assert_eq!(revoke_sessions(&conn, "site").unwrap(), 2);
     assert!(list_sessions(&conn, "site").unwrap().is_empty());
@@ -274,13 +274,13 @@ fn list_and_revoke_all() {
 #[test]
 fn a_code_is_single_use_label_bound_and_expires() {
     let conn = fresh();
-    let c = mint_open_code(&conn, "site", "/docs?x=1", "rosson").unwrap();
+    let c = mint_open_code(&conn, "site", "/docs?x=1", "rosita").unwrap();
     assert!(c.expires_at > 0);
     assert!(!format!("{c:?}").contains(&c.code), "Debug never prints the code");
 
     assert_eq!(redeem_open_code(&conn, "other", &c.code).unwrap(), None, "bound to its label");
     let r = redeem_open_code(&conn, "site", &c.code).unwrap().unwrap();
-    assert_eq!(r, Redeemed { user: "rosson".into(), path: "/docs?x=1".into(), via: None });
+    assert_eq!(r, Redeemed { user: "rosita".into(), path: "/docs?x=1".into(), via: None });
     assert_eq!(redeem_open_code(&conn, "site", &c.code).unwrap(), None, "a reused code fails");
 
     let c = mint_open_code(&conn, "site", "/", USER_OWNER_TOKEN).unwrap();

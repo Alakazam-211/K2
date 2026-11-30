@@ -236,7 +236,7 @@ pub fn handle_notes(params: &HashMap<String, String>, body: &[u8], caller: &Note
         return e;
     }
     // The details go to a file in the workspace; the Thread gets the
-    // person's notes and a pointer (Rosson 2026-10-16: no DOM blob in the
+    // person's notes and a pointer (no DOM blob in the
     // Thread or the PTY). A file that cannot be written fails the Send:
     // never a post pointing at nothing.
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();

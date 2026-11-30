@@ -686,7 +686,7 @@ fn open_exclusive(path: &Path) -> std::io::Result<fs::File> {
 
 // ── New "Untitled" files (Cmd+N, the tab + menu, the Board tab) ────────
 
-/// `Untitled.<ext>`, `Untitled-2.<ext>`, ... (Rosson's naming ruling). `i` 0
+/// `Untitled.<ext>`, `Untitled-2.<ext>`,... (the naming ruling). `i` 0
 /// is the bare name. No extension gives `Untitled`, `Untitled-2`.
 fn untitled_name(ext: Option<&str>, i: usize) -> String {
     let stem = if i == 0 { "Untitled".to_string() } else { format!("Untitled-{}", i + 1) };

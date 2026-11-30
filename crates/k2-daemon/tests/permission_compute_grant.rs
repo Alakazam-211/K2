@@ -1,5 +1,5 @@
 //! An agent's own compute grant limits as a permission card (0.46.17,
-//! Rosson 2026-11-19: "Is this not a card you can present?").
+//! "Is this not a card you can present?").
 //!
 //! On a real in-process daemon, with "Permission cards (Beta)" on for the
 //! agent, an agent passport on the TCP port:

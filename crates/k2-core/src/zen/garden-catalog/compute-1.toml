@@ -1,7 +1,7 @@
-# Garden catalog entry `k2.compute@1` (Rosson 2026-11-03: "an official,
-# built-in Garden that ships with K2 … a canvas that holds tiles the person
-# can show or hide, so K2 can keep shipping new tiles for it"; "We'll
-# include it in the list of available canvases").
+# Garden catalog entry `k2.compute@1` (an official,
+# built-in Garden that ships with K2: a canvas that holds tiles the person
+# can show or hide, so K2 can keep shipping new tiles for it; it is
+# in the list of available canvases).
 #
 # The Compute Garden: K2's canvas (`k2:canvas@1`), a page of tiles the
 # person shows or hides (the canvas's Tiles menu, or a tile's ×; kept in

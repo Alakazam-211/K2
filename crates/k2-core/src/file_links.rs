@@ -1,4 +1,4 @@
-//! Thread file links (Rosson 2026-10-18): which paths printed in a
+//! Thread file links: which paths printed in a
 //! Thread message lead to something inside the message's workspace.
 //!
 //! The renderer finds path-shaped text (`src/foo.ts:42`, an absolute

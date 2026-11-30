@@ -420,7 +420,7 @@ pub(crate) fn is_web_client_request(headers_blob: &str) -> bool {
         || host_is_web_app(headers_blob)
 }
 
-/// phone-web-off (Rosson 2026-10-24): while web access is OFF, a request
+/// phone-web-off: while web access is OFF, a request
 /// that presents a live Companion **device session** passes the wall even
 /// though it looks like the web client (the edge stamps `X-K2-Client: web`
 /// on everything it proxies, the phone's sign-in included).
@@ -1099,8 +1099,8 @@ pub(crate) fn api_key_manager_identity(query: &str, owner_token: &str) -> Option
     owner_role_identity(query, owner_token)
 }
 
-/// [`owner_role_identity`] that also admits an **Admin** login (0.46.6,
-/// Rosson 2026-10-29): the App users list and an App user's password
+/// [`owner_role_identity`] that also admits an **Admin** login (0.46.6):
+/// the App users list and an App user's password
 /// set, reset link and unlock. The handlers add the one rule this gate
 /// can't see: an Admin never touches a box login
 /// (`skin_routes::owner_or_admin_for`).
@@ -2094,7 +2094,7 @@ pub(crate) fn v1_principal(
 ///
 /// The per-agent "Let agents on other servers message this agent" switch
 /// (`projects.allow_remote_instruct` OR the app-level `allowRemoteInstruct`
-/// master) does NOT gate this route (Rosson 2026-10-16): people who log in
+/// master) does NOT gate this route: people who log in
 /// here are decided by their role, not that switch. The switch covers
 /// federated agents only (`federation_routes::handle_inbound` + the roster).
 ///
@@ -2858,7 +2858,7 @@ mod tests {
             ("GET", "/events", "Upgrade: websocket\r\n"),
         ] {
             let head = format!(
-                "{method} {path} HTTP/1.1\r\nHost: rosson.k2.dev\r\nX-Forwarded-Proto: https\r\n{foreign}{extra}"
+                "{method} {path} HTTP/1.1\r\nHost: rosita.k2.dev\r\nX-Forwarded-Proto: https\r\n{foreign}{extra}"
             );
             assert_eq!(origin_gate(true, &head), "403", "{method} {path}");
             // Bearer / ?token= callers never reach the gate.
@@ -2885,7 +2885,7 @@ mod tests {
     fn a_cookie_write_without_an_origin_is_refused() {
         for method in ["POST", "PUT", "PATCH", "DELETE", "post"] {
             for extra in ["", "Sec-Fetch-Site: same-origin\r\n", "X-K2-Client: web\r\n"] {
-                let head = format!("{method} /cli/thread/post HTTP/1.1\r\nHost: rosson.k2.dev\r\n{extra}");
+                let head = format!("{method} /cli/thread/post HTTP/1.1\r\nHost: rosita.k2.dev\r\n{extra}");
                 assert_eq!(origin_gate(true, &head), "403", "{method} {extra:?}");
                 assert_eq!(origin_gate(false, &head), "pass", "{method}: a token caller never reaches the gate");
             }
@@ -2893,7 +2893,7 @@ mod tests {
             assert_eq!(origin_gate(true, &own), "pass", "{method} with its own Origin");
         }
         for method in ["GET", "HEAD", "OPTIONS"] {
-            let head = format!("{method} /cli/projects/list HTTP/1.1\r\nHost: rosson.k2.dev\r\n");
+            let head = format!("{method} /cli/projects/list HTTP/1.1\r\nHost: rosita.k2.dev\r\n");
             assert_eq!(origin_gate(true, &head), "pass", "{method}");
         }
     }
@@ -2903,50 +2903,50 @@ mod tests {
     #[test]
     fn the_web_client_origin_counts_only_for_this_box_s_own_label() {
         let (zone, app) = (k2_core::hosts::ZONE, k2_core::hosts::APP_ZONE);
-        let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: https://rosson.{app}\r\n");
-        assert_eq!(origin_gate_for(true, &head, Some("rosson")), "pass");
+        let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosita.{zone}\r\nOrigin: https://rosita.{app}\r\n");
+        assert_eq!(origin_gate_for(true, &head, Some("rosita")), "pass");
         assert_eq!(origin_gate_for(true, &head, Some(" Rosson ")), "pass", "the label as tunnel config spells it");
         assert_eq!(origin_gate_for(true, &head, Some("mallory")), "403", "another box's label");
         assert_eq!(origin_gate_for(true, &head, None), "403", "a box with no tunnel label");
         // Same origin never needed the label.
-        let same = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: https://rosson.{zone}\r\n");
+        let same = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosita.{zone}\r\nOrigin: https://rosita.{zone}\r\n");
         assert_eq!(origin_gate_for(true, &same, None), "pass");
     }
 
     /// The hosted web client's origin follows the Host's own zone: Host
     /// `<label>.<zone>` takes Origin `https://<label>.app.<zone>` only (the
-    /// brand's `zones.app` for its box zone). Brand k2: rosson.k2.dev ↔
-    /// rosson.app.k2.dev, as before; brand k5: rosson.k5.dev ↔
-    /// rosson.app.k5.dev, and a box taken over from K2 that keeps its k2.dev
-    /// name: rosson.k2.dev ↔ rosson.app.k2.dev. Another zone's edge, or a
+    /// brand's `zones.app` for its box zone). Brand k2: rosita.k2.dev ↔
+    /// rosita.app.k2.dev, as before; brand k5: rosita.k5.dev ↔
+    /// rosita.app.k5.dev, and a box taken over from K2 that keeps its k2.dev
+    /// name: rosita.k2.dev ↔ rosita.app.k2.dev. Another zone's edge, or a
     /// another label's, is refused; a partner, its own zones.
     #[test]
     fn brand_rule_the_web_client_origin_is_the_brand_s_own_app_zone() {
         let (zone, app) = (k2_core::hosts::ZONE, k2_core::hosts::APP_ZONE);
         let cases: Vec<(String, String, &str)> = vec![
-            (format!("Host: rosson.{zone}\r\n"), format!("https://rosson.{app}"), "pass"),
-            (format!("Host: rosson.{zone}:443\r\n"), format!("https://rosson.{app}"), "pass"),
-            (format!("Host: rosson.{zone}\r\n"), format!("https://mallory.{app}"), "403"),
-            (format!("Host: rosson.{zone}\r\n"), format!("http://rosson.{app}"), "403"),
+            (format!("Host: rosita.{zone}\r\n"), format!("https://rosita.{app}"), "pass"),
+            (format!("Host: rosita.{zone}:443\r\n"), format!("https://rosita.{app}"), "pass"),
+            (format!("Host: rosita.{zone}\r\n"), format!("https://mallory.{app}"), "403"),
+            (format!("Host: rosita.{zone}\r\n"), format!("http://rosita.{app}"), "403"),
         ];
         for (host, origin, want) in &cases {
             let head = format!("POST /cli/thread/post HTTP/1.1\r\n{host}Origin: {origin}\r\n");
             assert_eq!(origin_gate(true, &head), *want, "Origin {origin:?} with {host:?}");
         }
         let k5: &[(&str, &str, &str)] = &[
-            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "pass"),
-            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k2.dev", "403"),
-            ("Host: rosson.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
-            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "pass"),
-            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k5.dev", "403"),
-            ("Host: rosson.k2.dev\r\n", "https://mallory.app.k2.dev", "403"),
+            ("Host: rosita.k5.dev\r\n", "https://rosita.app.k5.dev", "pass"),
+            ("Host: rosita.k5.dev\r\n", "https://rosita.app.k2.dev", "403"),
+            ("Host: rosita.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
+            ("Host: rosita.k2.dev\r\n", "https://rosita.app.k2.dev", "pass"),
+            ("Host: rosita.k2.dev\r\n", "https://rosita.app.k5.dev", "403"),
+            ("Host: rosita.k2.dev\r\n", "https://mallory.app.k2.dev", "403"),
         ];
         let k2: &[(&str, &str, &str)] = &[
-            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "pass"),
-            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k5.dev", "403"),
-            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "pass"),
-            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k2.dev", "403"),
-            ("Host: rosson.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
+            ("Host: rosita.k2.dev\r\n", "https://rosita.app.k2.dev", "pass"),
+            ("Host: rosita.k2.dev\r\n", "https://rosita.app.k5.dev", "403"),
+            ("Host: rosita.k5.dev\r\n", "https://rosita.app.k5.dev", "pass"),
+            ("Host: rosita.k5.dev\r\n", "https://rosita.app.k2.dev", "403"),
+            ("Host: rosita.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
         ];
         let pinned = match k2_core::brand::BRAND_ID {
             "k5" => k5,
@@ -3022,33 +3022,33 @@ mod tests {
         let cases: &[(&str, &str, &str)] = &[
             // (Host + extra headers, Origin, want)
             // Hosted web client through the edge Worker.
-            ("Host: rosson.k2.dev\r\nX-Forwarded-Proto: https\r\n", "https://rosson.app.k2.dev", "pass"),
-            ("Host: rosson.k2.dev:443\r\n", "https://rosson.app.k2.dev", "pass"),
+            ("Host: rosita.k2.dev\r\nX-Forwarded-Proto: https\r\n", "https://rosita.app.k2.dev", "pass"),
+            ("Host: rosita.k2.dev:443\r\n", "https://rosita.app.k2.dev", "pass"),
             // Another customer's app host is refused.
-            ("Host: rosson.k2.dev\r\n", "https://mallory.app.k2.dev", "403"),
-            ("Host: rosson.k2.dev\r\n", "https://evil.rosson.k2.dev", "403"),
+            ("Host: rosita.k2.dev\r\n", "https://mallory.app.k2.dev", "403"),
+            ("Host: rosita.k2.dev\r\n", "https://evil.rosita.k2.dev", "403"),
             // Same origin (front door, custom domain, Worker X-Forwarded-Host).
-            ("Host: skin.rosson.k2.dev\r\n", "https://skin.rosson.k2.dev", "pass"),
+            ("Host: skin.rosita.k2.dev\r\n", "https://skin.rosita.k2.dev", "pass"),
             ("Host: app.customer.com\r\n", "https://app.customer.com", "pass"),
             ("Host: app.customer.com:443\r\n", "https://app.customer.com", "pass"),
-            ("Host: rosson.k2.dev\r\nX-Forwarded-Host: rosson.app.k2.dev\r\n", "https://rosson.app.k2.dev", "pass"),
+            ("Host: rosita.k2.dev\r\nX-Forwarded-Host: rosita.app.k2.dev\r\n", "https://rosita.app.k2.dev", "pass"),
             // Loopback / LAN dev over plain http.
             ("Host: 127.0.0.1:38471\r\n", "http://127.0.0.1:38471", "pass"),
             ("Host: 127.0.0.1:38471\r\n", "http://127.0.0.1:5173", "403"),
             ("Host: 192.168.1.20:38471\r\n", "http://192.168.1.20:38471", "pass"),
             // http Origin on an https request, or on a k2.dev host.
             ("Host: app.customer.com\r\nX-Forwarded-Proto: https\r\n", "http://app.customer.com", "403"),
-            ("Host: rosson.k2.dev\r\n", "http://rosson.k2.dev", "403"),
+            ("Host: rosita.k2.dev\r\n", "http://rosita.k2.dev", "403"),
             // Trailing-dot Host does not match the dotless Origin.
-            ("Host: rosson.k2.dev.\r\n", "https://rosson.k2.dev", "403"),
+            ("Host: rosita.k2.dev.\r\n", "https://rosita.k2.dev", "403"),
             // Tauri desktop webview.
             ("Host: 127.0.0.1:45123\r\n", "tauri://localhost", "pass"),
             ("Host: 127.0.0.1:45123\r\n", "http://tauri.localhost", "pass"),
-            ("Host: rosson.k2.dev\r\n", "https://tauri.localhost", "pass"),
+            ("Host: rosita.k2.dev\r\n", "https://tauri.localhost", "pass"),
             // Malformed / opaque.
-            ("Host: rosson.k2.dev\r\n", "null", "403"),
-            ("Host: rosson.k2.dev\r\n", "https://rosson.k2.dev/path", "403"),
-            ("Host: rosson.k2.dev\r\n", "", "403"),
+            ("Host: rosita.k2.dev\r\n", "null", "403"),
+            ("Host: rosita.k2.dev\r\n", "https://rosita.k2.dev/path", "403"),
+            ("Host: rosita.k2.dev\r\n", "", "403"),
         ];
         for (host_lines, origin, want) in cases {
             let head = format!("POST /cli/thread/post HTTP/1.1\r\n{host_lines}Origin: {origin}\r\n");
@@ -3228,19 +3228,19 @@ mod tests {
 
     #[test]
     fn effective_auth_query_skin_host_folds_skin_cookie_not_connect() {
-        let skin = "GET /cli/thread HTTP/1.1\r\nHost: skin.rosson.k2.dev\r\nCookie: k2_skin_session=k2skn_abc; k2_session=connecttok\r\n";
+        let skin = "GET /cli/thread HTTP/1.1\r\nHost: skin.rosita.k2.dev\r\nCookie: k2_skin_session=k2skn_abc; k2_session=connecttok\r\n";
         let (q, cookie_only) = effective_auth_query("", skin, true);
         assert_eq!(q, "token=k2skn_abc");
         assert!(cookie_only);
 
         // Connect cookie alone on Skin Host is ignored (not a skin pass).
-        let connect_only = "GET /cli/thread HTTP/1.1\r\nHost: skin.rosson.k2.dev\r\nCookie: k2_session=connecttok\r\n";
+        let connect_only = "GET /cli/thread HTTP/1.1\r\nHost: skin.rosita.k2.dev\r\nCookie: k2_session=connecttok\r\n";
         let (q, cookie_only) = effective_auth_query("", connect_only, true);
         assert_eq!(q, "");
         assert!(!cookie_only);
 
         // Operator Host folds Connect, ignores skin cookie.
-        let op = "GET /cli/thread HTTP/1.1\r\nHost: rosson.k2.dev\r\nCookie: k2_skin_session=k2skn_abc; k2_session=connecttok\r\n";
+        let op = "GET /cli/thread HTTP/1.1\r\nHost: rosita.k2.dev\r\nCookie: k2_skin_session=k2skn_abc; k2_session=connecttok\r\n";
         let (q, cookie_only) = effective_auth_query("", op, true);
         assert_eq!(q, "token=connecttok");
         assert!(cookie_only);
@@ -3753,7 +3753,7 @@ mod tests {
 
     #[test]
     fn authorize_send_message_member_allowed_with_switch_off() {
-        // Rosson 2026-10-16: people who log in can always message agents —
+        // People who log in can always message agents —
         // the switch is off, the Member login is still allowed, and `from`
         // is THEIR username (D3 — never the body).
         with_temp_home(|| {
@@ -3926,16 +3926,16 @@ mod tests {
     #[test]
     fn host_is_skin_front_door_matches_skin_dot_prefix() {
         assert!(host_is_skin_front_door(
-            "GET /cli/thread HTTP/1.1\r\nHost: skin.rosson.k2.dev\r\n\r\n"
+            "GET /cli/thread HTTP/1.1\r\nHost: skin.rosita.k2.dev\r\n\r\n"
         ));
         assert!(host_is_skin_front_door(
-            "GET /cli/thread HTTP/1.1\r\nHost: Skin.RossOn.k2.dev:443\r\n\r\n"
+            "GET /cli/thread HTTP/1.1\r\nHost: Skin.RosiTa.k2.dev:443\r\n\r\n"
         ));
         assert!(!host_is_skin_front_door(
-            "GET /cli/thread HTTP/1.1\r\nHost: rosson.k2.dev\r\n\r\n"
+            "GET /cli/thread HTTP/1.1\r\nHost: rosita.k2.dev\r\n\r\n"
         ));
         assert!(!host_is_skin_front_door(
-            "GET /cli/thread HTTP/1.1\r\nHost: notskin.rosson.k2.dev\r\n\r\n"
+            "GET /cli/thread HTTP/1.1\r\nHost: notskin.rosita.k2.dev\r\n\r\n"
         ));
         assert!(!host_is_skin_front_door(
             "GET /cli/thread HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
@@ -4024,11 +4024,11 @@ mod tests {
 
     #[test]
     fn the_redeem_route_allows_the_edge_but_not_a_browser_page() {
-        let req = |extra: &str| format!("POST /cli/auth/device/pair HTTP/1.1\r\nHost: rosson.k2.dev\r\n{extra}\r\n");
+        let req = |extra: &str| format!("POST /cli/auth/device/pair HTTP/1.1\r\nHost: rosita.k2.dev\r\n{extra}\r\n");
         assert!(!pair_request_is_browser_shaped(&req("")), "native HTTP from the phone");
-        assert!(!pair_request_is_browser_shaped(&req("X-K2-Client: web\r\nX-Forwarded-Host: rosson.app.k2.dev\r\n")), "the edge");
+        assert!(!pair_request_is_browser_shaped(&req("X-K2-Client: web\r\nX-Forwarded-Host: rosita.app.k2.dev\r\n")), "the edge");
         assert!(!pair_request_is_browser_shaped(&req("Origin: tauri://localhost\r\nSec-Fetch-Site: cross-site\r\n")));
-        assert!(pair_request_is_browser_shaped(&req("Origin: https://rosson.app.k2.dev\r\n")));
+        assert!(pair_request_is_browser_shaped(&req("Origin: https://rosita.app.k2.dev\r\n")));
         assert!(pair_request_is_browser_shaped(&req("Origin: https://evil.example\r\nX-K2-Client: web\r\n")));
         assert!(pair_request_is_browser_shaped(&req("Sec-Fetch-Dest: empty\r\n")), "any Sec-Fetch-* without Origin");
         assert!(pair_request_is_browser_shaped(&req("Origin: tauri://localhost\r\nOrigin: null\r\n")));
@@ -4056,7 +4056,7 @@ mod tests {
         if k2_core::brand::BRAND_ID != "k2" {
             return;
         }
-        let req = |extra: &str| format!("POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosson.k2.dev\r\n{extra}\r\n");
+        let req = |extra: &str| format!("POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosita.k2.dev\r\n{extra}\r\n");
         // Not a browser: CLI / desktop / Companion native HTTP, Tauri webviews.
         assert!(!request_is_browser_shaped(&req("")));
         assert!(!request_is_browser_shaped(&req("Authorization: Bearer x\r\n")));
@@ -4070,19 +4070,19 @@ mod tests {
         assert!(request_is_browser_shaped(&req("X-K2-Client: web\r\n")), "the edge's marker");
         assert!(request_is_browser_shaped(&req("X-K2-CSRF: web\r\n")));
         assert!(request_is_browser_shaped(&req("Cookie: k2_session=abc\r\n")));
-        assert!(request_is_browser_shaped(&req("X-Forwarded-Host: rosson.app.k2.dev\r\n")));
-        assert!(request_is_browser_shaped(&req("Origin: https://rosson.app.k2.dev\r\n")));
+        assert!(request_is_browser_shaped(&req("X-Forwarded-Host: rosita.app.k2.dev\r\n")));
+        assert!(request_is_browser_shaped(&req("Origin: https://rosita.app.k2.dev\r\n")));
         assert!(request_is_browser_shaped(&req("Origin: https://evil.example\r\n")));
         assert!(request_is_browser_shaped(&req("Origin: null\r\n")));
         assert!(request_is_browser_shaped(&req("Origin: tauri://localhost\r\nOrigin: https://x\r\n")), "two Origins");
         assert!(request_is_browser_shaped(&req("Sec-Fetch-Site: same-origin\r\n")), "no Origin but Sec-Fetch");
         assert!(request_is_browser_shaped(&req("Sec-Fetch-Mode: cors\r\n")));
         assert!(request_is_browser_shaped(
-            "POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosson.app.k2.dev\r\n\r\n"
+            "POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosita.app.k2.dev\r\n\r\n"
         ));
         // A body line never counts as a header.
         assert!(!request_is_browser_shaped(
-            "POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosson.k2.dev\r\n\r\nOrigin: https://evil.example\r\n"
+            "POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosita.k2.dev\r\n\r\nOrigin: https://evil.example\r\n"
         ));
     }
 }

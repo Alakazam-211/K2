@@ -1,6 +1,6 @@
 //! Moving a public label from an agent's own legacy `--cmd` service to its
-//! own App (0.46.3, Rosson 2026-10-20: "he can migrate how his current app
-//! works into the runtime" himself).
+//! own App (0.46.3: an agent can move how its current app
+//! works into the runtime by itself).
 //!
 //! ```text
 //! POST /cli/app/label/take   {app, label}   the label's hostname now serves the App
@@ -13,7 +13,7 @@
 //!   workspace's: a label another workspace holds is refused (that is the
 //!   owner's hand-over, `k2 app handover` / `--transfer`), never moved here.
 //! - **An agent's label** ([`agent_scope`], audit-app-agent-access-0464
-//!   §4, Rosson 2026-10-26): a label counts as the workspace's when the
+//!   §4): a label counts as the workspace's when the
 //!   0074 row says so, or when no workspace holds it and the workspace's
 //!   own records name it (its `--cmd` service of that name for take, its
 //!   App's taken label for return). Then switch 1 moves it: once the

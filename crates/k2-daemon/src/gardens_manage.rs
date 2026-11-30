@@ -1,5 +1,5 @@
 //! "Manage Gardens and data sources" (`gardens_manage`, migration 0181;
-//! Rosson 2026-10-15/16: agents run Gardens end to end).
+//! agents run Gardens end to end).
 //!
 //! A per-agent switch on the Agent tab, written only by
 //! `POST /cli/agent-access/set {toggle: "gardens_manage"}` (Owner/Admin;

@@ -3,7 +3,7 @@
 //! in line, and is told when the lines are free; and every agent edit is
 //! guarded by the version that agent last read.
 //!
-//! **Rosson's rule.** When an agent's edit steps on another's claim, the
+//! **The rule.** When an agent's edit steps on another's claim, the
 //! bounce goes back into the agent's terminal (the CLI's stderr, exit 5)
 //! and lands in Chatter. K2 puts the agent in the claim's queue
 //! (`register_waiter`); when the claim ends (`ClaimEnded`) or its hand-off

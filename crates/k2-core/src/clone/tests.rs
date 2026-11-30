@@ -290,7 +290,7 @@ fn add_gitignored_agent_state(fx: &Fixture) {
     );
 }
 
-/// Rosson 2026-07-07: a gitignored `.k2/` dir must STILL travel — agent
+/// A gitignored `.k2/` dir must STILL travel — agent
 /// state is the whole point of a clone. Also proves the cross-pass dedupe:
 /// `.k2so/PROJECT.md` is reachable by both the main walk (not gitignored)
 /// and the force-include pass, and must appear exactly once.
@@ -345,7 +345,7 @@ fn gitignored_k2_dir_force_included() {
     );
 }
 
-/// Rosson 2026-07-07: a gitignored `.env.local` + carry_secrets=false must
+/// A gitignored `.env.local` + carry_secrets=false must
 /// be scrubbed AND listed in the re-supply report — previously `.gitignore`
 /// dropped it before the classifier ever saw it, so it silently vanished
 /// from both the bundle and the scrubbed list.
@@ -367,7 +367,7 @@ fn gitignored_env_local_scrubbed_and_listed() {
     );
 }
 
-/// Rosson 2026-07-07: the "Include secrets" toggle must truthfully control
+/// The "Include secrets" toggle must truthfully control
 /// `.env` travel — a gitignored `.env.local` + carry_secrets=true IS
 /// bundled (this was the silently-broken case).
 #[test]

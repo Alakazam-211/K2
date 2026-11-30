@@ -689,7 +689,7 @@ fn clear_marks<'a>(pid: &str, marks: impl Iterator<Item = &'a pw::PersonAgent>, 
     }
 }
 
-/// Lifecycle (Rosson #4/#5). Returns `(dormant, woke, deleted, stopped)`
+/// Lifecycle (#4/#5). Returns `(dormant, woke, deleted, stopped)`
 /// counts for tests and logs.
 /// - principal gone (or an agent login): delete every item now, drop
 ///   their personal-agent marks;

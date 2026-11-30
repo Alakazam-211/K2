@@ -96,8 +96,8 @@ pub struct AppSpec {
     pub argv: Vec<String>,
     /// Declared, non-secret variables (manifest `env`) plus K2's own.
     pub env: BTreeMap<String, String>,
-    /// `None` = no per-App memory limit (the user decides App memory,
-    /// Rosson 2026-10-10). Stored; enforced only by engines whose caps say
+    /// `None` = no per-App memory limit (the user decides App memory).
+    /// Stored; enforced only by engines whose caps say
     /// `memory_limit` (stage R sizes the protected reserve).
     pub memory_limit_bytes: Option<i64>,
     /// The App's drain window (manifest `host.drainSecs`, else the

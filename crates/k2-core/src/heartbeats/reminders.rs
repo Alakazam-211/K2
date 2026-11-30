@@ -688,15 +688,15 @@ mod tests {
         let now = at("2026-06-10T18:00:00Z");
         add(
             dir.to_str().expect("p"),
-            NewReminder { text: "call Jane back", when: WhenInput { in_: Some("1h"), tz: Some("America/Denver"), ..Default::default() }, name: Some("a"), file: None, session: SessionChoice::Pinned, created_by: "user:rosson" },
+            NewReminder { text: "call Jane back", when: WhenInput { in_: Some("1h"), tz: Some("America/Denver"), ..Default::default() }, name: Some("a"), file: None, session: SessionChoice::Pinned, created_by: "user:rosita" },
             now,
         )
         .expect("add");
         let hb = row(&pid, "a");
-        assert_eq!(fire_prompt(&hb, at("2026-06-10T19:00:00Z")), "[reminder:a · set by rosson 06-10 12:00] call Jane back");
+        assert_eq!(fire_prompt(&hb, at("2026-06-10T19:00:00Z")), "[reminder:a · set by rosita 06-10 12:00] call Jane back");
         assert_eq!(
             fire_prompt(&hb, at("2026-06-10T22:10:00Z")),
-            "[reminder:a · set by rosson 06-10 12:00 · late by 3h 10m] call Jane back"
+            "[reminder:a · set by rosita 06-10 12:00 · late by 3h 10m] call Jane back"
         );
     }
 
@@ -719,7 +719,7 @@ mod tests {
     #[test]
     fn set_by_a_person_tells_people_from_agents() {
         assert!(set_by_a_person("owner-token"));
-        assert!(set_by_a_person("user:rosson"));
+        assert!(set_by_a_person("user:rosita"));
         assert!(set_by_a_person(""));
         assert!(!set_by_a_person("agent:sales"));
     }

@@ -228,7 +228,7 @@ pub struct ServiceJson {
     pub frame_warning: Option<String>,
     /// Set while a service from before the vault still inherits the
     /// daemon's whole environment (`legacy` mode): that way of running
-    /// ends in 0.46.1 (Rosson 2026-10-10; moved from 0.46.0 by the
+    /// ends in 0.46.1 (moved from 0.46.0 by the
     /// 2026-10-14 cross-over plan). Null for every other service.
     #[serde(default)]
     pub env_deprecation: Option<String>,
@@ -238,7 +238,7 @@ pub struct ServiceJson {
     #[serde(default)]
     pub env_mode: Option<String>,
     /// The K2 version the `legacy` mode ends in. Null: no end is set
-    /// (`crate::app_grace::CUTOVER_RELEASE`, Rosson 2026-10-26); kept for
+    /// (`crate::app_grace::CUTOVER_RELEASE`); kept for
     /// compatibility. `env_deprecation` keeps the full notice.
     #[serde(default)]
     pub env_removed_in: Option<String>,

@@ -194,7 +194,7 @@ impl ExternalId {
 
     /// A box user: the owner (`k2:owner`) or a Connect login
     /// (`k2:connect:`). Never a member of an App-governed Space, never
-    /// synced (Rosson 2026-10-30, ruling 1).
+    /// synced (ruling 1).
     pub fn is_box_user(&self) -> bool {
         matches!(self, ExternalId::K2Owner | ExternalId::K2Connect(_))
     }
@@ -1625,7 +1625,7 @@ pub struct AppRecordingSettings {
 /// `POST /mgmt/v1/channels/{channel_id}/recording`: a voice room's own
 /// recording settings (Sew 0.9.0 `MgmtChannelRecordingRequest`; absent
 /// fields are kept). K2 sends `require_consent: true` for the K5 rooms
-/// (Rosson 2026-11-10: in K2's own rooms people are told, and declining
+/// (in K2's own rooms people are told, and declining
 /// means not joining). No `app_id` for the server-governed Space.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

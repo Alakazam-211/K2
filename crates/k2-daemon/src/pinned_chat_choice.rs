@@ -1,5 +1,4 @@
-//! The first pinned chat asks which LLM to start (0.46.11, Rosson
-//! 2026-11-10).
+//! The first pinned chat asks which LLM to start (0.46.11).
 //!
 //! A new agent is stamped with the global default agent, which is `claude`
 //! on a new install (`projects_ops::stamp_default_agent`), so the Chat tab's

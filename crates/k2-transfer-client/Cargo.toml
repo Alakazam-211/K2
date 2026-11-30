@@ -14,7 +14,7 @@ publish = false
 
 [dependencies]
 # rustls through reqwest with reqwest's own default provider (no crypto
-# swap, Rosson 2026-11-05). The same reqwest the rest of the workspace uses.
+# swap). The same reqwest the rest of the workspace uses.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["fs", "io-util", "time"] }
 sha2 = "0.10"

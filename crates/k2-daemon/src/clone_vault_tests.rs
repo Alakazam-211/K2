@@ -631,7 +631,7 @@ fn kept_cards_are_posted_when_an_imported_thread_settles() {
             from: "import:x".into(),
             pin: conv.clone(),
             clone_id: "ca-settle-1".into(),
-            source_host: "rosson.k2.dev".into(),
+            source_host: "rosita.k2.dev".into(),
             source_handle: s.label.clone(),
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

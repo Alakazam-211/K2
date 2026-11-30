@@ -147,7 +147,7 @@ mod tests {
     }
 
     fn card(status: &str) -> OverlayDoc {
-        let mut d = OverlayDoc::choice("it-2".into(), "cortana".into(), "owner".into(), "Ship?".into(), vec!["yes".into(), "no".into()], false);
+        let mut d = OverlayDoc::choice("it-2".into(), "corvina".into(), "owner".into(), "Ship?".into(), vec!["yes".into(), "no".into()], false);
         d.choice.as_mut().expect("a choice card has a body").status = status.into();
         d
     }
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn a_persons_post_or_a_closed_card_hints_an_agents_post_does_not() {
-        let post = job_of(&frame("thread", Some("c-1"), Some(text("cortana")))).expect("job");
+        let post = job_of(&frame("thread", Some("c-1"), Some(text("corvina")))).expect("job");
         assert!(needs_hint(&post, true), "a person's post");
         assert!(!needs_hint(&post, false), "an agent's post is the coalescer's");
         for status in ["answered", "voided", "expired"] {
@@ -183,8 +183,8 @@ mod tests {
     fn a_k2_notice_hints() {
         let notice = OverlayDoc::system_text(
             "it-3".into(),
-            "cortana".into(),
-            "K2: cortana didn't take a message".into(),
+            "corvina".into(),
+            "K2: corvina didn't take a message".into(),
             "thread",
             k2_core::overlay::SystemNotice::delivery("delivery.not_taken.never_read_in"),
         );

@@ -52,7 +52,7 @@ pub struct Core {
 pub const MARKDOWN: &str = "markdown";
 pub const TEXT: &str = "text";
 pub const ANY_FILE: &str = "any-file";
-/// The Board Garden (plan-board-garden-v1 §1.4, Rosson 2026-11-01): a Beta,
+/// The Board Garden (plan-board-garden-v1 §1.4): a Beta,
 /// off by default. Adding a Board Garden turns it on in the same step.
 pub const BOARD: &str = "board";
 /// `.pptx` decks as live keyed docs (K2 Cores' pptx pack, `PptxLive`), a Beta,

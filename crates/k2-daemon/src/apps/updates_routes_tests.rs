@@ -499,7 +499,7 @@ fn removing_the_app_forgets_its_feed_and_token() {
 // ── the real download host (run on purpose only) ─────────────────────
 
 /// ONE push against the live download host with K2 Web's test id
-/// `dev.k2.rosson.k2test` (box `rosson`, App `k2test`), its token in
+/// `dev.k2.rosita.k2test` (box `rosita`, App `k2test`), its token in
 /// `K2DL_TOKEN` (a compute job's `--secret`, never argv). Ignored in normal
 /// runs; run with `--run-ignored only -E 'test(real_download_host)'`. It
 /// fails loudly without the token. Prints what the real host answered.
@@ -513,8 +513,8 @@ fn real_download_host_push_download_manifest_pull() {
     let base = std::env::var("K2_REAL_DL_BASE").unwrap_or_else(|_| "https://dl.k2.dev".into());
     // An idle stand-in (never called): the fixture wants one.
     let idle = FakeHost::start(&[]);
-    let f = fx_on("real", "rosson", "k2test".into(), idle, &base);
-    let id = "dev.k2.rosson.k2test";
+    let f = fx_on("real", "rosita", "k2test".into(), idle, &base);
+    let id = "dev.k2.rosita.k2test";
     let (st, v) = call(KEY_SET, &agent(&f.ws), json!({ "app": f.app_id, "pubkey": test_key_line() }), &[]);
     assert_eq!(st, 200, "{v}");
     let (st, v) = call(TOKEN_SET, &agent(&f.ws), json!({ "app": f.app_id, "token": token }), &[]);

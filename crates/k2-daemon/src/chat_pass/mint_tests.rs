@@ -176,7 +176,7 @@ fn app_ceiling_narrows_role_chat_caps_a1() {
 
 #[test]
 fn owner_role_connect_is_its_own_admin_member_by_ruling() {
-    // The decided ruling (Rosson 2026-10-15) is pinned.
+    // The decided ruling is pinned.
     const { assert!(!identity::OWNER_CONNECT_GETS_K2_OWNER) };
     let uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
     let tok = "a".repeat(64);

@@ -5,7 +5,7 @@
 //! sub-command are thin proxies that hit the `/cli/heartbeat/launch`
 //! HTTP route which calls [`smart_launch`].
 //!
-//! Decision tree (matches Rosson's spec in the heartbeats PRD):
+//! Decision tree (matches the spec in the heartbeats PRD):
 //!
 //! 1. `agent_heartbeats.last_session_id` is None
 //!    → Fresh fire. Spawns an interactive PTY and delivers the wake

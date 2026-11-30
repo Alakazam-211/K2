@@ -214,7 +214,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn tmp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("k2-engine-stage-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("k2-enigma-stage-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

@@ -211,7 +211,7 @@ fn resolve_linked_password(
 /// `from=`. Mail list/wait treat `from` as an IMAP/JMAP From: substring
 /// filter. Under a scoped passport that became `FROM "<workspace-uuid>"`
 /// and always returned empty while folder list (no filter) still worked
-/// (#38 agent AKZM retest). Dispatcher restores client --from after stamp;
+/// (#38 agent AKRI retest). Dispatcher restores client --from after stamp;
 /// this belt also drops a remaining stamp when `principal_bound` is set
 /// and `from` equals the stamped `project_id` (common agent_address shape).
 fn mail_from_filter(params: &HashMap<String, String>) -> Option<String> {
@@ -2429,7 +2429,7 @@ mod tests {
         // A raw vault error carrying a filesystem path / keychain detail
         // must NOT reach the caller's hint (M3).
         let raw_leak = format!(
-            "keychain read denied: /Users/rosson/Library/Keychains/login.keychain-db \
+            "keychain read denied: /Users/rosita/Library/Keychains/login.keychain-db \
              (item mailext_{row_id})"
         );
         let resp = resolve_linked_password(

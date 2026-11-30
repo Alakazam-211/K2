@@ -212,7 +212,7 @@ fn linked_send_gate_off_blocks_on_and_approval_allow() {
         SendError::Gated(h) => {
             assert!(h.contains("disabled"), "{h}");
             // Names controls that exist on every OS — never the
-            // hosted-only Email page (Appa/Baden, macOS 0.45.4).
+            // hosted-only Email page (Appa/Bixby, macOS 0.45.4).
             assert!(h.contains(&format!("`{CLI_NAME} mail sending <workspace> on`")), "{h}");
             assert!(h.contains("Workspaces / Agents → <workspace> → Permissions → Email sending"), "{h}");
             assert!(!h.contains("Email Hosting → Domains → Sending"), "{h}");

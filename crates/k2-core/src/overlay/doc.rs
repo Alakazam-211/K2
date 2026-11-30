@@ -935,7 +935,7 @@ pub struct HandoffCardBody {
     pub delivery_id: String,
     /// The name it lands under.
     pub name: String,
-    /// The sender: `sales` (this server) or `sales::rosson.k2.dev`.
+    /// The sender: `sales` (this server) or `sales::rosita.k2.dev`.
     pub from: String,
     /// The sender's server, cross server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -988,7 +988,7 @@ pub struct HandoffCardBody {
 pub struct ImportedMeta {
     /// The clone (manifest `clone_id`) or export id this line came with.
     pub clone_id: String,
-    /// The server it was written on (`rosson.k2.dev`).
+    /// The server it was written on (`rosita.k2.dev`).
     pub source_host: String,
     /// The source workspace's handle (`sales`).
     pub source_handle: String,
@@ -1527,19 +1527,19 @@ mod tests {
     }
 
     /// The owner's display name rides an owner `answeredBy`, so viewers can
-    /// say "Rosson" instead of "owner"; the unset default carries none.
+    /// say "Rosita" instead of "owner"; the unset default carries none.
     #[test]
     fn owner_answered_by_carries_the_display_name() {
-        let a = PostAuthor::owner_named("  Rosson Long ");
-        assert_eq!((a.kind.as_str(), a.login.as_str(), a.name.as_deref()), ("owner", "owner", Some("Rosson Long")));
+        let a = PostAuthor::owner_named("  Rosita Long ");
+        assert_eq!((a.kind.as_str(), a.login.as_str(), a.name.as_deref()), ("owner", "owner", Some("Rosita Long")));
         assert_eq!(
             serde_json::to_value(&a).unwrap(),
-            serde_json::json!({"kind": "owner", "login": "owner", "name": "Rosson Long"})
+            serde_json::json!({"kind": "owner", "login": "owner", "name": "Rosita Long"})
         );
         assert_eq!(PostAuthor::owner_named("owner"), PostAuthor::owner(), "the unset default names nobody");
         assert_eq!(PostAuthor::owner_named("  "), PostAuthor::owner());
-        let back: PostAuthor = serde_json::from_str(r#"{"kind":"owner","login":"owner","name":"Rosson"}"#).unwrap();
-        assert_eq!(back.name.as_deref(), Some("Rosson"));
+        let back: PostAuthor = serde_json::from_str(r#"{"kind":"owner","login":"owner","name":"Rosita"}"#).unwrap();
+        assert_eq!(back.name.as_deref(), Some("Rosita"));
         let old: PostAuthor = serde_json::from_str(r#"{"kind":"owner","login":"owner"}"#).unwrap();
         assert_eq!(old, PostAuthor::owner(), "older cards still parse");
     }

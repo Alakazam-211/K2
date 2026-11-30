@@ -437,7 +437,7 @@ mod tests {
                 Workspace { name: "K2".into(), path: "/Users/alice/dev/K2".into(), handle: None },
             ],
             &["sales-portal".into()],
-            &["Cortana".into()],
+            &["Corvina".into()],
             &["bob-laptop".into()],
             &["alice".into()],
             Some("/Users/alice"),
@@ -537,7 +537,7 @@ mod tests {
         assert_eq!(s("cwd /Users/alice/Downloads"), "cwd ~/Downloads");
         assert_eq!(s("cwd /Users/alicebob/x"), "cwd /Users/alicebob/x", "a longer name is not the home");
         assert_eq!(s("woke payroll and Acme Payroll"), "woke <workspace-1> and <workspace-1>");
-        assert_eq!(s("app sales-portal crashed; agent Cortana; peer bob-laptop"), "app <app-1> crashed; agent <agent-1>; peer <peer-1>");
+        assert_eq!(s("app sales-portal crashed; agent Corvina; peer bob-laptop"), "app <app-1> crashed; agent <agent-1>; peer <peer-1>");
         assert_eq!(s("payrolls stays"), "payrolls stays", "whole words only");
         assert_eq!(s("own label alice stays"), "own label alice stays");
         assert_eq!(s("the K2 path /Users/alice/dev/K2/target"), "the K2 path <workspace-2>/target", "K2 is too short to be a name, its path still goes");

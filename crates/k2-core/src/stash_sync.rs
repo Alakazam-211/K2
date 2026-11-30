@@ -540,7 +540,7 @@ mod tests {
     fn rec(n: u32, text: &str, at: i64) -> Value {
         json!({
             "v": 1, "id": uid(n), "text": text, "attachments": [], "quotes": [],
-            "source": {"server_id": "rosson.k2.dev", "server_label": null, "user": "rosson", "agent": null, "agent_name": null},
+            "source": {"server_id": "rosita.k2.dev", "server_label": null, "user": "rosita", "agent": null, "agent_name": null},
             "created_at": at, "updated_at": at, "deleted_at": null
         })
     }
@@ -712,7 +712,7 @@ mod tests {
             ({ let mut v = rec(1, "x", NOW); v["attachments"] = Value::Array((0..11).map(|i| json!({"id": format!("a{i}"), "name": "n", "type": "", "size": 1})).collect()); v }, reason::TOO_MANY_ATTACHMENTS),
             ({ let mut v = rec(1, "x", NOW); v["quotes"] = json!([{"from": "x"}]); v }, reason::INVALID_QUOTE),
             ({ let mut v = rec(1, "x", NOW); v["quotes"] = Value::Array((0..21).map(|_| json!({"text": "q", "from": null})).collect()); v }, reason::TOO_MANY_QUOTES),
-            ({ let mut v = rec(1, "x", NOW); v["source"] = json!("rosson.k2.dev"); v }, reason::INVALID_SOURCE),
+            ({ let mut v = rec(1, "x", NOW); v["source"] = json!("rosita.k2.dev"); v }, reason::INVALID_SOURCE),
             ({ let mut v = rec(1, "x", NOW); v["created_at"] = json!(0); v }, reason::INVALID_CREATED_AT),
             ({ let mut v = rec(1, "x", NOW); v["updated_at"] = json!("soon"); v }, reason::INVALID_UPDATED_AT),
             (rec(1, "x", NOW + MAX_FUTURE_SKEW_MS + 1), reason::FUTURE_UPDATED_AT),
@@ -729,7 +729,7 @@ mod tests {
         // Field rules: "" → null, server_id "local" → null, old records
         // without device_id/path stay valid, unknown fields are kept.
         let mut v = rec(7, "hi", NOW);
-        v["source"] = json!({"server_id": "local", "server_label": "", "user": "rosson"});
+        v["source"] = json!({"server_id": "local", "server_label": "", "user": "rosita"});
         v["attachments"] = json!([
             {"id": "a1", "name": "old.png", "type": "image/png", "size": 3},
             {"id": "a2", "name": "new.png", "type": "", "size": 4, "device_id": "d-1", "path": "/tmp/new.png", "later": 1}
@@ -738,7 +738,7 @@ mod tests {
         let r = parse_change(&v, "d", NOW).expect("valid");
         let s = &r.body["source"];
         assert_eq!((s["server_id"].clone(), s["server_label"].clone(), s["agent"].clone()), (Value::Null, Value::Null, Value::Null));
-        assert_eq!(s["user"], "rosson");
+        assert_eq!(s["user"], "rosita");
         assert!(r.body["attachments"][0].get("device_id").is_none(), "absent stays absent");
         assert_eq!(r.body["attachments"][1]["path"], "/tmp/new.png");
         assert_eq!(r.body["attachments"][1]["later"], 1);
@@ -776,7 +776,7 @@ mod tests {
     fn devices_are_the_homes_registry() {
         let c = db();
         assert_eq!(device_state(&c, "owner", "phone").unwrap(), DeviceState::Unknown);
-        register_device(&c, "owner", "phone", "Rosson's phone", "ios", NOW).unwrap();
+        register_device(&c, "owner", "phone", "Rosita's phone", "ios", NOW).unwrap();
         push(&c, "owner", "phone", &[rec(1, "x", NOW)], NOW + 7).expect("push");
         let last: Option<i64> = c
             .query_row("SELECT last_sync_at FROM homes_devices WHERE device_id = 'phone'", [], |r| r.get(0))

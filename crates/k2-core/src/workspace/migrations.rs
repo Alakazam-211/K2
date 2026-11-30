@@ -2266,7 +2266,7 @@ mod heartbeat_canonical_repair_tests {
             &dir.join(".k2/agent/heartbeats/hb-b/WAKEUP.md"),
             "DIVERGED LEGACY EDITS",
         );
-        // Row pinned at the DEAD tree — the exact Cortana bug shape.
+        // Row pinned at the DEAD tree — the exact Corvina bug shape.
         insert_hb(&pid, "hb-b", ".k2/agent/heartbeats/hb-b/WAKEUP.md");
 
         repair_mismigrated_heartbeats(&path);

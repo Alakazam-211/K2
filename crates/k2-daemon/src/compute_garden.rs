@@ -1,6 +1,6 @@
 //! `compute.nodes` (catalog v49, feature `compute-nodes-v1`, cap
-//! `compute:nodes`): the Compute Garden's node load tile (Rosson
-//! 2026-11-03). Garden-local and read only, through `POST /cli/zen/call`.
+//! `compute:nodes`): the Compute Garden's node load tile.
+//! Garden-local and read only, through `POST /cli/zen/call`.
 //!
 //! The same facts `k2 compute status` and `k2 compute queue <node>` give
 //! the owner, shaped for a tile: per node its state, jobs running against

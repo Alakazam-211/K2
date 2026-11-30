@@ -1,4 +1,4 @@
-//! First run without git (0.46.4, Rosson 2026-10-26), headless.
+//! First run without git (0.46.4), headless.
 //!
 //! `K2_GIT_PROBE_PATH` points the daemon's git probe at stub folders, so
 //! this test fakes a machine with no usable git and never runs a real

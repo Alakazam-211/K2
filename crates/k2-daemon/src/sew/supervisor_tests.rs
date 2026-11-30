@@ -519,7 +519,7 @@ fn status_envelope_alarms_and_degraded_verdict() {
     let s = status(&t.env(), false);
     assert_eq!(s["ok"], true, "the envelope");
     // No off-box backups: alarmed (G18). The recovery key is in the vault
-    // from the enable, so it never alarms (Rosson 2026-10-30).
+    // from the enable, so it never alarms.
     let alarms: Vec<String> = serde_json::from_value(s["alarms"].clone()).unwrap();
     assert!(alarms.contains(&"k2_backup_offbox_none".to_string()), "{alarms:?}");
     assert!(!alarms.contains(&"k2_recovery_key_not_saved".to_string()), "{alarms:?}");
@@ -1212,7 +1212,7 @@ fn manual_rollback_never_passes_a_data_loss_flag_and_explains_a_schema_refusal()
     t.ops.queue("engine sew rollback", Ok(json!({"sewExit": 3, "sew": {"error": {"message": "schema changed since 0.0.1"}}})));
     let f = rollback(&t.env()).unwrap_err();
     assert_eq!(f.code, "rollback_refused");
-    // Rosson 2026-10-28: the refusal points at the person-only emergency
+    // The refusal points at the person-only emergency
     // rollback (and an agent's card), never at an invented verb.
     assert!(f.hint.contains(&format!("{CLI_NAME} hostchat rollback --accept-data-loss")) && f.hint.contains("sew.rollback-data-loss"), "{}", f.hint);
     assert!(f.hint.contains(&format!("in a terminal outside {PRODUCT_NAME}")), "{}", f.hint);
@@ -1238,7 +1238,7 @@ fn helper_with_rbloss(t: &T) {
     *t.ops.helper.lock().unwrap() = st;
 }
 
-/// Rosson 2026-10-28 (Sew's order): the upgrade records the rollback
+/// Sew's order: the upgrade records the rollback
 /// point; the emergency rollback backs up first, then rolls back to that
 /// bundle accepting the loss, then K2's checks; the point is spent.
 #[test]
@@ -1607,7 +1607,7 @@ fn the_launch_key_is_revealed_from_the_vault_to_the_owner_only() {
     assert_eq!(t.secrets.recovery().unwrap(), Some(t.master_key()));
 }
 
-/// Rosson 2026-10-30: enable keeps Sew's recovery key in the vault, so
+/// Enable keeps Sew's recovery key in the vault, so
 /// status never asks the owner to save it, and the key never leaves by
 /// argv (only `sew install`'s stdin carries it).
 #[test]
@@ -2234,7 +2234,7 @@ fn the_boot_check_stores_a_changed_install_id_for_person_confirms() {
     assert_eq!(t.row().install_id.as_deref(), Some("99931765147549702"));
 }
 
-/// Rosson's open question (a), K2's lean: purge types back Sew's public
+/// The open question (a), K2's lean: purge types back Sew's public
 /// host (the server.public_url K2 set), else the box hostname. A purge
 /// also forgets K2's records of Sew's config.
 #[test]

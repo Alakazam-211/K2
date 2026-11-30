@@ -323,8 +323,8 @@ mod tests {
     fn pair_request_creates_pending_only() {
         let mut store = PeerStore::default();
         let req = PairRequest {
-            label: "rosson@laptop".into(),
-            subdomain: "rosson".into(),
+            label: "rosita@laptop".into(),
+            subdomain: "rosita".into(),
             base_url: String::new(),
             public_key_pem: fresh_peer_pem(),
         };
@@ -552,13 +552,13 @@ mod tests {
         let mut store = PeerStore::default();
         let req = PairRequest {
             label: "p".into(),
-            subdomain: "rosson".into(),
+            subdomain: "rosita".into(),
             base_url: String::new(),
             public_key_pem: fresh_peer_pem(),
         };
         let out = apply_pair_request(&mut store, &req, "local-fp").expect("connect pair");
         let peer = store.get(&out.fingerprint).unwrap();
-        assert_eq!(peer.subdomain, "rosson");
+        assert_eq!(peer.subdomain, "rosita");
         assert!(peer.base_url.is_empty());
     }
 }

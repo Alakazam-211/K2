@@ -209,7 +209,7 @@ fn app_listeners_cross_in_messages_of_eight() {
     assert!(take_inherited_app("r19-never-sent", AppKind::Front).is_none());
 }
 
-// ── After the hand-off (Rosson 2026-11-05) ─────────────────────────────
+// ── After the hand-off ─────────────────────────────
 // A self-update hands off to the binary it just swapped in. A successor
 // that never says HELLO used to leave the old daemon serving with nothing
 // told: the update sat at `restarting`. `settle` runs the caller's

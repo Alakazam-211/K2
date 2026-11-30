@@ -1,4 +1,4 @@
-//! The Board (plan-board-garden-v1; Rosson 2026-11-01): the rules agents'
+//! The Board (plan-board-garden-v1): the rules agents'
 //! `k2 board` writes follow, in Rust. The Board Garden's widget
 //! (`k2:board@1`) keeps its boards in its Garden data (`data:k2:board`);
 //! this module is the pure part (no store, no daemon): the schema and its

@@ -786,7 +786,7 @@ fn frame(p: &Person, params: &HashMap<String, String>) -> CliResponse {
 
 /// `GET /cli/zen/remote/lib?id=&version=&file=` (or `?integrity=` for a
 /// CDN file) and `POST /cli/zen/remote/lib/fetch {id, version} | {url,
-/// integrity}` (GP-A6, Rosson Q5): every library a widget can load. Bundled
+/// integrity}` (GP-A6): every library a widget can load. Bundled
 /// ones come from the bytes K2's own release carries
 /// (`zen_lib_bundled`, checked against `src/shared/zen-lib.json` before they
 /// are served); download and CDN ones from the daemon's checked cache, the

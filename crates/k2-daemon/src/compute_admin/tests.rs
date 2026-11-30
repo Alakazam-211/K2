@@ -808,7 +808,7 @@ fn servers_listed() -> Value {
         expires_at: None,
         expires_in_secs: None,
         added_at: 1,
-        added_by: "local:rosson".into(),
+        added_by: "local:rosita".into(),
         running: 0,
         queued: 0,
         cpu_secs_today: 0,
@@ -822,7 +822,7 @@ fn servers_listed() -> Value {
         cap: None,
         solo: false,
         servers: vec![
-            entry(0, "rosson.k2.dev", pshare::ShareLimits::owner(2, 8, 16, 100, pshare::Network::On)),
+            entry(0, "rosita.k2.dev", pshare::ShareLimits::owner(2, 8, 16, 100, pshare::Network::On)),
             entry(1, "zoe.k2.dev", pshare::ShareLimits::new_server(pshare::Trust::Own, true)),
         ],
     })
@@ -926,7 +926,7 @@ fn servers_listed_for_owner(target_fp: &str, online: bool) -> Value {
     s[1]["online"] = online.into();
     let mut team = s[1].clone();
     team["slot"] = 2.into();
-    team["label"] = "baden.k2.dev".into();
+    team["label"] = "bixby.k2.dev".into();
     team["trust"] = "team".into();
     team["fp_prefix"] = "1123456789abcdef".into();
     team["fp"] = format!("1123456789abcdef{}", "0".repeat(48)).into();
@@ -970,7 +970,7 @@ fn an_owner_change_is_the_owners_held_and_names_the_key() {
 
     // A team target, then an offline one: refused before anything is filed.
     let responder = answer_servers(f.node.clone(), servers_listed_for_owner(&target_fp, true), "servers.list");
-    let e = call(SERVERS_OWNER, &Who::Owner, json!({"node": f.node_name, "server": "baden.k2.dev"})).unwrap_err();
+    let e = call(SERVERS_OWNER, &Who::Owner, json!({"node": f.node_name, "server": "bixby.k2.dev"})).unwrap_err();
     responder.join().unwrap();
     assert_eq!(e, (409, pshare::codes::OWNER_NEEDS_OWN_SERVER.to_string()));
     {
@@ -1061,7 +1061,7 @@ fn share_view(role: pshare::Role) -> pshare::ShareView {
         slot: if role == pshare::Role::Owner { 0 } else { 1 },
         shared: true,
         servers: 2,
-        owner_label: (role == pshare::Role::Tenant).then(|| "rosson.k2.dev".to_string()),
+        owner_label: (role == pshare::Role::Tenant).then(|| "rosita.k2.dev".to_string()),
         state: pshare::ServerStatus::Active,
         limits: pshare::ShareLimits::new_server(pshare::Trust::Own, false),
         running: 0,
@@ -1094,7 +1094,7 @@ fn a_tenant_node_is_taken_over_only_in_person_after_it_confirms() {
     let row = || store::node_by_id(&k2_core::db::shared().lock(), &f.node).unwrap();
     {
         let h = k2_core::db::shared();
-        store::set_tenant_of(&h.lock(), &f.node, "rosson.k2.dev").unwrap();
+        store::set_tenant_of(&h.lock(), &f.node, "rosita.k2.dev").unwrap();
     }
     let body = || json!({"node": f.node_name});
     let token = || test_seams::vault_handle().confirm.mint(cadmin::CONFIRM_ACTION, Some(&take_owner_subject(&f.node)), "owner", "local-auth");
@@ -1116,7 +1116,7 @@ fn a_tenant_node_is_taken_over_only_in_person_after_it_confirms() {
     // compute:<ws>/* grants that would reach it. Nothing changes.
     let p = call(TAKE_OWNER, &Who::Owner, json!({"node": f.node_name, "preview": true})).unwrap();
     assert_eq!(p["fingerprint"], fp_of(&f.node), "{p}");
-    assert_eq!((p["from"].as_str(), p["becomesAdmin"].as_bool(), p["grantsKnown"].as_bool()), (Some("rosson.k2.dev"), Some(true), Some(true)), "{p}");
+    assert_eq!((p["from"].as_str(), p["becomesAdmin"].as_bool(), p["grantsKnown"].as_bool()), (Some("rosita.k2.dev"), Some(true), Some(true)), "{p}");
     assert_eq!(p["secretGrants"], json!([]), "{p}");
     assert!(row().is_tenant(), "a preview changes nothing");
     // The owner gets the same in its note.
@@ -1131,7 +1131,7 @@ fn a_tenant_node_is_taken_over_only_in_person_after_it_confirms() {
         )
         .unwrap()
     };
-    for want in [fp_of(&f.node).as_str(), "rosson.k2.dev", "its admin", "compute:<workspace>/* secret grant", "none today", "type"] {
+    for want in [fp_of(&f.node).as_str(), "rosita.k2.dev", "its admin", "compute:<workspace>/* secret grant", "none today", "type"] {
         assert!(note.contains(want), "the note says {want:?}: {note}");
     }
     // An agent never takes a node over (nor previews it), even one under
@@ -1157,7 +1157,7 @@ fn a_tenant_node_is_taken_over_only_in_person_after_it_confirms() {
 
     // Confirmed by the node and approved in person: owned.
     let r = call(TAKE_OWNER, &Who::Owner, json!({"node": f.node_name, "confirmToken": token()})).unwrap();
-    assert_eq!((r["role"].as_str(), r["from"].as_str(), r["via"].as_str()), (Some("owner"), Some("rosson.k2.dev"), Some("local-auth")), "{r}");
+    assert_eq!((r["role"].as_str(), r["from"].as_str(), r["via"].as_str()), (Some("owner"), Some("rosita.k2.dev"), Some("local-auth")), "{r}");
     let n = row();
     assert!(!n.is_tenant() && n.owner_label.is_none() && n.owned_for_secrets());
     let events: Vec<String> = {
@@ -1217,7 +1217,7 @@ fn update_state_drain(node: &str, phase: wire::UpdatePhase, version: &str, drain
     );
 }
 
-/// §5.10 / T14 (Rosson Q3: all at once, pause on rollback): `update --all`
+/// §5.10 / T14 (all at once, pause on rollback): `update --all`
 /// offers this server's build to every node it owns at once; a k2-node too
 /// old for a remote update is skipped `node_needs_manual_install`; a node's
 /// own `healthy` settles it; the first `rolled_back` pauses the rollout and

@@ -3058,7 +3058,7 @@ mod tests {
             let must = in_k2_words(must);
             assert!(body.contains(&must), "the k2-permissions skill must teach: {must}");
         }
-        // No info cards (Rosson 2026-10-21): no "Done, try again" button and
+        // No info cards: no "Done, try again" button and
         // no "waiting on a step at the machine" outcome.
         for never in ["Done, try again", "waiting on a step at the machine", "Run again: k2"] {
             assert!(!body.contains(never), "the k2-permissions skill must not say: {never}");

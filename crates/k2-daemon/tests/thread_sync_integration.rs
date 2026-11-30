@@ -2,7 +2,7 @@
 //! view of that Thread over `WS /cli/overlay/events`, through the real
 //! dispatcher (`test_harness`).
 //!
-//! Rosson 2026-10-04: a message added from a Zen Garden did not show in
+//! A message added from a Zen Garden did not show in
 //! the Thread on the Agents page (and the other way round). The daemon is
 //! the one source of truth: each write route publishes one overlay frame,
 //! and a client that missed frames catches up with `GET /cli/thread
@@ -390,7 +390,7 @@ async fn every_thread_write_reaches_every_live_view() {
             }
 
             // 6. A human's compose prose (even the exact option label) leaves
-            //    a pending card open (Rosson 2026-10-13: people may discuss
+            //    a pending card open (people may discuss
             //    a card first). Only the prose is a frame; the later tap
             //    is the card's frame, on every window.
             let ask2 = post_as(port, OWNER_TOKEN, "/cli/thread/ask", serde_json::json!({

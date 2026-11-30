@@ -10,7 +10,7 @@
 //! a tool tally, and subagent / background counts. Nothing here is
 //! stored: no redb item, no Thread seq, no catalog row (TW5).
 //!
-//! - **Threads don't begin or end a turn (Rosson 2026-10-12).** A Thread
+//! - **Threads don't begin or end a turn.** A Thread
 //!   post, in either direction, is a message inside the agent's turn. The
 //!   strip's start and end come from the agent's own lifecycle (its
 //!   prompt / working evidence → Stop, done, idle, stale), never from the
@@ -43,7 +43,7 @@
 //!   that is not running (`superseded`, see below); no evidence for 2×
 //!   `STALE_AFTER` (`stale`, A24). A turn that ends leaves no trace (Q8):
 //!   its end frame, then nothing.
-//! - **One turn while the agent works (0.46.1, Rosson 2026-10-17).** A
+//! - **One turn while the agent works (0.46.1).** A
 //!   person's message delivered while the conversation's turn is
 //!   **running** (opened, on the lead's strip, the lead working or waiting)
 //!   joins that turn: same `turnId`, same `startedAt`, the tally and the
@@ -55,7 +55,7 @@
 //!   the lead idle, or a replied turn showing only its children) still
 //!   ends `superseded` and the message starts a fresh turn, as does a
 //!   message after a turn that ended (done / reply).
-//! - **Replies (Rosson 2026-10-12).** An agent's Thread post marks the
+//! - **Replies.** An agent's Thread post marks the
 //!   turn `replied` and sends no end frame: an agent posts while it is
 //!   still working ("on it", progress), and the post itself runs inside
 //!   an open tool call. The turn ends on the lead's own end. There is no
@@ -64,7 +64,7 @@
 //!   or absent ([`Lifecycle::Heuristic`] / [`Lifecycle::None`]): a reply
 //!   while the lead is not seen working (and no children run) ends the
 //!   turn `reply`, as before, so its strip never sticks.
-//! - **After a reply, children (Rosson 2026-10-07).** A reply never hides
+//! - **After a reply, children.** A reply never hides
 //!   live work: if a replied turn's lead goes idle (or, for a heuristic
 //!   session, is idle at the reply) while the session still has live
 //!   children (subagents, and background shells or monitors), the turn
@@ -85,8 +85,8 @@
 //!   with the last state always sent; an end goes out at once. No 1 Hz
 //!   ticks: clients count from `startedAt` / `phaseSince`, corrected by
 //!   `serverNow`.
-//! - **Children by name (0.46.5, Rosson 2026-10-27: "it should show
-//!   what's actually going on").** Owner frames carry `children`: the
+//! - **Children by name (0.46.5: it should show
+//!   what's actually going on).** Owner frames carry `children`: the
 //!   session's live subagents, background shells and monitors (what TW7
 //!   counts), each `{kind, state, label, since}`, oldest first, at most
 //!   eight. The label is short and never free text: a subagent's type, a
@@ -110,7 +110,7 @@
 //!   `GET /cli/thread/activity?addr=` returns [`current_turn`]: the live
 //!   turn's latest frame, or `null`.
 //!
-//! **App guests: the counts-only ear (0.46.3, Rosson 2026-10-21).** A
+//! **App guests: the counts-only ear (0.46.3).** A
 //! guest never sees the frame above. Each frame also gets a guest
 //! projection ([`guest_turn_body`]), built field by field from an allow
 //! list (never the owner body with fields removed): the turn id, `rev`,
@@ -211,7 +211,7 @@ pub struct RowSnap {
     pub owed_subagents: usize,
     /// TW7: running background shells and monitors.
     pub background: usize,
-    /// The same children by name (0.46.5, Rosson: show what's actually
+    /// The same children by name (0.46.5: show what's actually
     /// going on), oldest first: kind, state, short label, since.
     pub children: Vec<ThreadChild>,
     /// The live children by kind (`childCounts`).
@@ -727,7 +727,7 @@ pub fn guest_turn_body(owner: &Value) -> Value {
         "subagentsDone": count(owner.get("subagentsDone")),
         "background": count(owner.get("background")),
         "messages": count(owner.get("messages")),
-        // Rosson 2026-10-21: "waiting on the owner", never which prompt.
+        // "waiting on the owner", never which prompt.
         "waitingOn": if waiting { json!("owner") } else { Value::Null },
         "end": end,
     })
@@ -860,7 +860,7 @@ impl Tracker {
     }
 
     /// The agent posted into the conversation's Thread: a message inside
-    /// its turn, never its start or end (Rosson 2026-10-12). The turn is
+    /// its turn, never its start or end. The turn is
     /// marked `replied` and keeps following the lead.
     ///
     /// Fallback: when the session's lifecycle is only a heuristic or
@@ -1770,7 +1770,7 @@ mod tests {
         out
     }
 
-    /// Rosson 2026-10-12: an inbound Thread message to an idle agent opens
+    /// An inbound Thread message to an idle agent opens
     /// no turn until the agent's own start signal.
     #[test]
     fn a_message_to_an_idle_agent_opens_nothing_until_it_starts() {
@@ -1895,7 +1895,7 @@ mod tests {
         assert!(t.turns.contains_key(CONV), "no end either: still waiting for the agent");
     }
 
-    /// Ratchet (Rosson 2026-10-12, e7664f24a): for a session whose turns
+    /// Ratchet (e7664f24a): for a session whose turns
     /// follow the agent's own lifecycle, a Thread post never begins or
     /// ends a turn and never flips the strip's status, whatever the lead
     /// and row show. Every lead × display, with no turn, an unopened turn
@@ -2189,7 +2189,7 @@ mod tests {
         out
     }
 
-    /// T-S6f (0.46.1, Rosson 2026-10-17): a second compose while the turn
+    /// T-S6f (0.46.1): a second compose while the turn
     /// runs keeps one turn: same id, same start time, the tally kept,
     /// `messages` 2. An update frame goes out, never an end plus a start;
     /// the message's delivery reports under its own id; the turn ends on
@@ -2555,7 +2555,7 @@ mod tests {
         }
     }
 
-    /// Rosson 2026-10-07: a reply while subagents run is a message; when
+    /// A reply while subagents run is a message; when
     /// the lead's turn ends with them still running the strip stays on
     /// them (no end, no Stop), and it ends `reply` when they finish.
     #[test]

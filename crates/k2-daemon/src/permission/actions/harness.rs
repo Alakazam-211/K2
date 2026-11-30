@@ -1,4 +1,4 @@
-//! `agent.harness-switch harness=` (0.46.6, Rosson): move the asking
+//! `agent.harness-switch harness=` (0.46.6): move the asking
 //! workspace's pinned chat to another harness. An agent can't do it
 //! itself (it would restart its own session): `POST /cli/agent/harness`
 //! and the older `/cli/workspace/swap-canonical` refuse it with

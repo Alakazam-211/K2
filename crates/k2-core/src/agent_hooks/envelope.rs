@@ -115,7 +115,7 @@ pub struct TaskEntry {
     /// `memory import`, `MCP task`, `cloud session`).
     pub kind: String,
     pub status: String,
-    /// What the Thread strip names it by (0.46.5, Rosson: show what's
+    /// What the Thread strip names it by (0.46.5: show what's
     /// actually going on): a shell's redacted TW8 line (`Running `npm run
     /// dev``), a subagent's `agent_type` (`Explore`), else the raw type
     /// ([`super::tool_line::short_label`]). Never the description.

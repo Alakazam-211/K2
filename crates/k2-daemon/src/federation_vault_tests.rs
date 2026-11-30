@@ -92,7 +92,7 @@ fn sealed_envelope(
     value: &str,
     tweak: impl FnOnce(&mut HandoffPayload),
 ) -> Vec<u8> {
-    sealed_envelope_from("cortana", sender, receiver, peer_key, peer_fp, to_ws, delivery_id, it, value, tweak)
+    sealed_envelope_from("corvina", sender, receiver, peer_key, peer_fp, to_ws, delivery_id, it, value, tweak)
 }
 
 /// [`sealed_envelope`] signed with the sender name `from_name`.
@@ -110,7 +110,7 @@ fn sealed_envelope_from(
     tweak: impl FnOnce(&mut HandoffPayload),
 ) -> Vec<u8> {
     let me = federation::local_fingerprint().unwrap();
-    let from = Party { fingerprint: peer_fp.into(), host: "peer.k2.dev".into(), workspace_id: "src-ws".into(), handle: "cortana".into(), actor: "agent:src-ws/s1".into(), vault_id: String::new() };
+    let from = Party { fingerprint: peer_fp.into(), host: "peer.k2.dev".into(), workspace_id: "src-ws".into(), handle: "corvina".into(), actor: "agent:src-ws/s1".into(), vault_id: String::new() };
     let to = Party { fingerprint: me, host: String::new(), workspace_id: to_ws.into(), handle: "bob".into(), actor: String::new(), vault_id: receiver.vault_id().into() };
     let mut p = HandoffPayload::new(delivery_id, from, to, it, &SecretBytes::from_slice(value.as_bytes()), "for the refund job".into(), None);
     tweak(&mut p);
@@ -145,7 +145,7 @@ fn receiver_pends_without_opt_in_and_lands_only_with_accept_from_and_a_connectio
         let (_d, sender) = other_vault("fed-sender");
         let (ws, path) = receiving_workspace();
         let (key, peer) = pin_peer("peer");
-        let peer_addr = crate::federation_routes::federated_from_label("cortana", &crate::federation_routes::peer_host(&peer));
+        let peer_addr = crate::federation_routes::federated_from_label("corvina", &crate::federation_routes::peer_host(&peer));
         let secret = sentinel();
 
         // Opt-in off (R4): pending, no knock.
@@ -194,7 +194,7 @@ fn receiver_pends_without_opt_in_and_lands_only_with_accept_from_and_a_connectio
         assert_eq!(body(&r)["status"], "landed", "{}", r.body);
         let got = v.resolve(&Selector::user(Scope::workspace(&ws), "K_LAND"), Use::System, &Requester::System("t".into())).expect("landed");
         assert_eq!(got.value.expose(), secret.as_bytes());
-        assert!(got.meta.description.contains("cortana on"), "{}", got.meta.description);
+        assert!(got.meta.description.contains("corvina on"), "{}", got.meta.description);
 
         // Durable replay (H9): the same delivery id in a fresh envelope.
         let again = sealed_envelope(&sender, &v, &key, &peer.fingerprint, &ws, &id4, item("K_LAND"), "another-value-123", |_| {});
@@ -240,7 +240,7 @@ fn receiver_refuses_a_sealed_sender_that_isnt_the_signing_peer_and_bad_kinds() {
         assert_eq!(r.status, "404 Not Found", "{}", r.body);
         // A plain message posted here is refused.
         let msg = AgentSignal::new(
-            AgentAddress::Agent { workspace: WorkspaceId("src".into()), name: "cortana".into() },
+            AgentAddress::Agent { workspace: WorkspaceId("src".into()), name: "corvina".into() },
             AgentAddress::Agent { workspace: WorkspaceId(ws.clone()), name: "bob".into() },
             SignalKind::Msg { text: "hi".into() },
         );
@@ -540,7 +540,7 @@ async fn person_given_cross_server_needs_a_person_and_a_confirm_and_agents_need_
 // ── H5: a signed revoke ─────────────────────────────────────────────
 
 fn revoke_envelope(peer_key: &rcgen::KeyPair, to_ws: &str, delivery_id: &str) -> Vec<u8> {
-    revoke_envelope_from("cortana", peer_key, to_ws, delivery_id)
+    revoke_envelope_from("corvina", peer_key, to_ws, delivery_id)
 }
 
 fn revoke_envelope_from(from_name: &str, peer_key: &rcgen::KeyPair, to_ws: &str, delivery_id: &str) -> Vec<u8> {

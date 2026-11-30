@@ -205,9 +205,9 @@ fn a_regrant_replaces_rooms_and_reports_before() {
     let (b, a) = grant(&f.app, &[f.room_b.clone()], "owner").unwrap();
     assert!(b.is_none());
     assert_eq!(a.rooms, vec![f.room_b.clone()]);
-    let (b, a) = grant(&f.app, &[f.room_c.clone()], "owner:rosson").unwrap();
+    let (b, a) = grant(&f.app, &[f.room_c.clone()], "owner:rosita").unwrap();
     assert_eq!(b.unwrap().rooms, vec![f.room_b.clone()]);
-    assert_eq!((a.rooms, a.granted_by.as_str(), a.kind.as_str()), (vec![f.room_c.clone()], "owner:rosson", GRANT_KIND));
+    assert_eq!((a.rooms, a.granted_by.as_str(), a.kind.as_str()), (vec![f.room_c.clone()], "owner:rosita", GRANT_KIND));
 }
 
 // ── app.rooms / guests.list (prd-app-caps-0464-v1 AC1/AC2) ───────────

@@ -9,7 +9,7 @@
 //! seat statements, approves lanes and seats) and a **client** (it holds
 //! seats on another owner's nodes: it pins that owner's roster key, keeps
 //! the high-water roster `seq`, the secrets consent, and the revocations).
-//! K2's own release server is a client of `rosson.k2.dev` like any other
+//! K2's own release server is a client of `rosita.k2.dev` like any other
 //! (PRD §5).
 //!
 //! **People approve, agents ask.** Every roster change, lane template and

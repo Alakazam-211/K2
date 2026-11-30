@@ -1223,7 +1223,7 @@ mod tests {
         for ok in ["127.0.0.1", "127.0.0.1:8730", "localhost:38601", "LOCALHOST", "[::1]:8730"] {
             assert!(host_is_loopback(ok), "{ok}");
         }
-        for bad in ["evil.example", "127.0.0.1.evil.example", "rosson.k2.dev", "10.0.0.2:8730", "", "[::2]:1"] {
+        for bad in ["evil.example", "127.0.0.1.evil.example", "rosita.k2.dev", "10.0.0.2:8730", "", "[::2]:1"] {
             assert!(!host_is_loopback(bad), "{bad}");
         }
         assert!(route_allowed("GET", "/cli/thread", "", false));

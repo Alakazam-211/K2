@@ -27,7 +27,7 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 const OWNER_TOKEN: &str = "owner-token-edge-login-1";
-const SUB: &str = "rosson";
+const SUB: &str = "rosita";
 const KID: &str = "k2-edge-test";
 const LOGIN: &str = "/cli/auth/login";
 
@@ -194,7 +194,7 @@ fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
 }
 
-/// Seed: tunnel subdomain `rosson` (A4), an ephemeral trusted edge key
+/// Seed: tunnel subdomain `rosita` (A4), an ephemeral trusted edge key
 /// (A1 override file), and a Member user. Returns the signer.
 fn seed(username: &str, password: &str, role: Role) -> EdgeSigner {
     k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
@@ -262,7 +262,7 @@ fn assert_web_client_redirect(r: &Resp, what: &str) {
     );
     assert_eq!(
         r.header("Location").as_deref(),
-        Some(format!("https://{}/", k2_core::hosts::app_host("rosson")).as_str()),
+        Some(format!("https://{}/", k2_core::hosts::app_host("rosita")).as_str()),
         "{what} Location comes from the configured tunnel subdomain"
     );
     assert_eq!(r.header("Content-Length").as_deref(), Some("0"), "{what}");
@@ -782,7 +782,7 @@ async fn tunnel_options_preflight_on_login_matches_loopback_and_is_not_audited()
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 
         let preflight_headers = [
-            "Origin: https://rosson.app.k2.dev",
+            "Origin: https://rosita.app.k2.dev",
             "Access-Control-Request-Method: POST",
             "Access-Control-Request-Headers: content-type,x-k2-client",
         ];

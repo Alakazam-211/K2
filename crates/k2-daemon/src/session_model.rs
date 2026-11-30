@@ -1,5 +1,5 @@
 //! Switch one agent session's model, live, without changing anyone's
-//! default (0.46.13, Rosson).
+//! default (0.46.13).
 //!
 //! - `POST /cli/sessions/model` `{session_id, model, thread?}`: K2 types
 //!   `/model <id>` into that Claude session, the same locked inject the

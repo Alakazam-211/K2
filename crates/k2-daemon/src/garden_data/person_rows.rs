@@ -1,6 +1,6 @@
 //! The Garden bridge's person rows (garden-person-rows-v1, K2 0.46.3;
 //! research `research-app-mobile-surface-parity-v1` groups B and I;
-//! Rosson 2026-10-20: "the bridge in the Gardens would get all of those as
+//! "the bridge in the Gardens would get all of those as
 //! well", no Projects on the bridge).
 //!
 //! One catalog row, two transports (room-scope §0.2): the App rows

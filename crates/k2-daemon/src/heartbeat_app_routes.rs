@@ -1,5 +1,5 @@
 //! App heartbeats surface (`prd-app-heartbeats-surface-v1.md` AH1–AH25,
-//! vs-live AH26–AH34, Rosson R1–R3).
+//! vs-live AH26–AH34, R1–R3).
 //!
 //! An app pass (`k2skn_`) with `heartbeats:read` / `heartbeats:write` on a
 //! room reaches that room's heartbeats through these arms, which sit

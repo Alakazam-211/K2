@@ -2,8 +2,8 @@
 //! CLI when a verb falls through to it ([`fallthrough_env`]). The name is
 //! not among them: the shell reads no name, and prints the command's own.
 //!
-//! The name matters only for the aliases the brand file asks for (Rosson's
-//! rule 1): every line the command prints carries its own name, the
+//! The name matters only for the aliases the brand file asks for (rule
+//! 1): every line the command prints carries its own name, the
 //! brand's, whatever it was called by. So the one question is "is this
 //! name one of my aliases, and in which mode?", asked of a table of names
 //! ([`Names`]): the command's own and its aliases with their modes. The

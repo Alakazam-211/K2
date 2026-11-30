@@ -1,5 +1,5 @@
-//! App read state per person (app-read-state-v1, K2 0.46.3; Rosson
-//! 2026-10-20: "read state belongs to the signed-in person", shared across
+//! App read state per person (app-read-state-v1, K2 0.46.3; read
+//! state belongs to the signed-in person, shared across
 //! desktop, Companion, Garden and custom Apps; research groups B + R3),
 //! headless: the real dispatcher in process on a temp `$HOME`, over
 //! loopback, real sockets, and an App's gateway link.

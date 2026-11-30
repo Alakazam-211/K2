@@ -121,7 +121,7 @@ fn the_note_says_how_to_read_it() {
     assert!(body.contains("Every read is logged"), "{body}");
 }
 
-/// Rosson 2026-11-10: K2's own rooms are "declining means not joining"
+/// K2's own rooms are "declining means not joining"
 /// (no "join without being recorded", no "stop recording me"); the body is
 /// exactly Sew 0.9.0's `MgmtChannelRecordingRequest` field.
 #[test]

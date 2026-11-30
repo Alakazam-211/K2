@@ -1,6 +1,6 @@
 //! Dismissed and withdrawn cards (prd-popup-close-and-card-dismiss-v1 B1–B4,
-//! 0.46.11). Rosson: "cards should have some kind of 'dismiss' system
-//! because sometimes the question is no longer relevant."
+//! 0.46.11). Cards have a dismiss system
+//! because sometimes the question is no longer relevant.
 //!
 //! - A person dismisses a waiting card with an optional one-line reason:
 //!   the daemon stores `status: voided` + `closedAs: dismissed` +
@@ -116,8 +116,8 @@ fn a_stranger_cannot_dismiss_or_withdraw_someone_elses_card() {
     let _home = crate::test_support::TempHome::new();
     let (handle, project_id) = ws("ovlst");
     let (other_handle, other_id) = ws("ovlsx");
-    // The person's own card on this Thread (stamped "rosson").
-    let persons = ask_from(&HashMap::new(), &handle, "rosson");
+    // The person's own card on this Thread (stamped "rosita").
+    let persons = ask_from(&HashMap::new(), &handle, "rosita");
     let agents = ask_from(&passport_params(&project_id, &handle), &handle, &handle);
 
     // This workspace's agent didn't ask the person's card.

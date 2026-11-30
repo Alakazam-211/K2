@@ -14,7 +14,7 @@
 //! | `held.rs` | E2 | `apps.approve`, `mail.approve`, `garden.proposal.approve`, `sources.approve` |
 //! | `compute.rs` | E2 | `compute.admin-approve` (cut if late) |
 //! | `compute_node_remove.rs` | 0.46.20 | `compute.node.remove` (the owner removes a compute node for the agent that asked) |
-//! | `sew.rs` | Sew (Rosson 2026-10-28; 0.46.11 K-a) | `sew.owner-handoff`, `sew.rollback-data-loss`, `sew.recording-enable` |
+//! | `sew.rs` | Sew (0.46.11 K-a) | `sew.owner-handoff`, `sew.rollback-data-loss`, `sew.recording-enable` |
 //! | `harness.rs` | 0.46.6 | `agent.harness-switch` (move the pinned chat to another harness) |
 //! | `vault.rs` | 0.46.6 | `vault.delivery` (let the agent read one of its secrets as file or env), `vault.share-service` (give its own service or App one), `vault.use` (0.46.11: use a server's or another workspace's secret for a while) |
 //! | `heartbeats.rs` | 0.46.6 | `heartbeat.pause-other`, `heartbeat.resume-other` (another workspace's heartbeat) |
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn the_answerer_stamp_matches_the_confirm_broker() {
         assert_eq!(Answerer::OwnerToken.stamp(), "owner");
-        assert_eq!(Answerer::Login { user: "rosson".into(), role: "owner".into() }.stamp(), "connect:rosson");
+        assert_eq!(Answerer::Login { user: "rosita".into(), role: "owner".into() }.stamp(), "connect:rosita");
     }
 
     /// A check worded as a template: everything that reads it gets this

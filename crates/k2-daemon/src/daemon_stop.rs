@@ -1,4 +1,4 @@
-//! Stop vs restart (PRD prd-k2-ptyd-v1 §7.6; Rosson's L1–L3, L5).
+//! Stop vs restart (PRD prd-k2-ptyd-v1 §7.6; the L1–L3, L5).
 //!
 //! **Quitting the daemon ends agents. Restarting it (update, crash,
 //! `kickstart -k`, `systemctl restart`) keeps them.** At shutdown the

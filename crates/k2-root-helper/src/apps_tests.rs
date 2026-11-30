@@ -1966,7 +1966,7 @@ fn nft_app_box_ports_join_the_apps_rule_and_a_new_list_replaces_the_old() {
 /// prd-named-pg-clusters-v1 §9a (0.46.11, protocol 15): `--db` records the
 /// App's database ports; the per-App table (`k2app_v6`) has no band-wide
 /// accept, so an App reaches only its own clusters, never a hand-made one
-/// in the band (akzm's `17/k2db` on 5433).
+/// in the band (akri's `17/k2db` on 5433).
 #[test]
 fn per_app_table_admits_each_app_only_its_database_ports() {
     let t = box_root();

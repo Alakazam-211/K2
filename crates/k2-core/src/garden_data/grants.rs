@@ -3,7 +3,7 @@
 //!
 //! - Default: no agent access. A grant names one agent (a workspace) or a
 //!   K2 project (every member, resolved live, **convenience-level only**:
-//!   any agent may join a project, Rosson 2026-10-14).
+//!   any agent may join a project).
 //! - A delegation (`admin = 1`) lets one agent grant inside its prefix, up
 //!   to its level, never to itself, never re-delegating, revoking only what
 //!   it made (PRD §5.5.3). Revoking a delegation cascades.

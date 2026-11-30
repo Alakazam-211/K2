@@ -611,7 +611,7 @@ pub struct ThreadPush {
     /// server through K2's push relay and Apple (APNs) or Google (FCM).
     pub preview: String,
     /// The latest post itself, for the phone to show the message before it
-    /// fetches (prd-e2e-push-v1 follow-up, Rosson 2026-10-21). It rides
+    /// fetches (prd-e2e-push-v1 follow-up). It rides
     /// ONLY inside a sealed alert (`msg`), never a legacy, generic or nudge
     /// push, and it is independent of the previews switches, the phone's
     /// own AND the owner's `pushMessagePreviews` (decision 2026-10-21): it
@@ -2906,9 +2906,9 @@ mod tests {
 
     fn sample_event() -> PushEvent {
         PushEvent::AgentNeedsAttention {
-            agent: "cortana".to_string(),
+            agent: "corvina".to_string(),
             summary: "Weekly financial report drafted — ready for review".to_string(),
-            action_url: "k2so://agents/cortana".to_string(),
+            action_url: "k2so://agents/corvina".to_string(),
         }
     }
 
@@ -2931,17 +2931,17 @@ mod tests {
     fn ntfy_is_labeled_with_server_and_topic() {
         let target = NtfySh {
             server: "https://ntfy.sh".to_string(),
-            topic: "k2so-rosson".to_string(),
+            topic: "k2so-rosita".to_string(),
         };
-        assert_eq!(target.label(), "NtfySh(https://ntfy.sh/k2so-rosson)");
+        assert_eq!(target.label(), "NtfySh(https://ntfy.sh/k2so-rosita)");
     }
 
     #[test]
     fn push_event_renders_title_and_body() {
         let e = sample_event();
-        assert!(e.title().contains("cortana"));
+        assert!(e.title().contains("corvina"));
         assert!(e.body().contains("financial"));
-        assert_eq!(e.action_url(), "k2so://agents/cortana");
+        assert_eq!(e.action_url(), "k2so://agents/corvina");
     }
 
     #[test]
@@ -2978,12 +2978,12 @@ mod tests {
     #[test]
     fn c4_events_render_generic_title_and_deep_link_data() {
         let e = PushEvent::FeedbackCreated {
-            agent_name: "cortana".to_string(),
+            agent_name: "corvina".to_string(),
             feedback_id: "fb-123".to_string(),
             assignees: vec![],
         };
         assert_eq!(e.title(), "K2");
-        assert_eq!(e.body(), "cortana needs you on a ticket");
+        assert_eq!(e.body(), "corvina needs you on a ticket");
         assert_eq!(e.action_url(), "");
         assert_eq!(
             e.data(),
@@ -3113,7 +3113,7 @@ mod tests {
 
         cloud
             .send(&PushEvent::FeedbackCreated {
-                agent_name: "cortana".to_string(),
+                agent_name: "corvina".to_string(),
                 feedback_id: "fb-77".to_string(),
                 assignees: vec![],
             })
@@ -3137,7 +3137,7 @@ mod tests {
             "a ticket push carries exactly title/body/data/sound (no badge, TP27)"
         );
         assert_eq!(body["payload"]["title"], "K2");
-        assert_eq!(body["payload"]["body"], "cortana needs you on a ticket");
+        assert_eq!(body["payload"]["body"], "corvina needs you on a ticket");
         assert_eq!(body["payload"]["sound"], "default");
         assert_eq!(
             body["payload"]["data"],
@@ -3270,7 +3270,7 @@ mod tests {
 
     fn thread_event(kind: ThreadMsgKind, count: u32, cid: &str) -> PushEvent {
         PushEvent::ThreadPost(ThreadPush {
-            agent_name: "Cortana".into(),
+            agent_name: "Corvina".into(),
             conversation_id: cid.into(),
             addr: "k2/reviewer".into(),
             seq: 418,
@@ -3321,7 +3321,7 @@ mod tests {
     fn project_post_is_targeted_with_totals_and_no_text() {
         let e = project_post("gina");
         assert_eq!(e.target_usernames(), Some(&["gina".to_string()][..]));
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         let p = K2Cloud::payload(&e, &stamp, TEST_KEY);
         assert_eq!(
             p,
@@ -3336,7 +3336,7 @@ mod tests {
                     "unreadTotal": "7",
                     "waitingTotal": "2",
                     "badgeKey": TEST_KEY,
-                    "subdomain": "rosson",
+                    "subdomain": "rosita",
                     "instanceId": TEST_INSTANCE,
                 },
             })
@@ -3351,7 +3351,7 @@ mod tests {
     #[test]
     fn badge_push_is_silent_with_totals_and_an_opaque_key() {
         let e = badge_push("gina");
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         let p = K2Cloud::payload(&e, &stamp, TEST_KEY);
         assert_eq!(
             p,
@@ -3360,7 +3360,7 @@ mod tests {
                     "kind": "badge",
                     "unreadTotal": "3",
                     "waitingTotal": "1",
-                    "subdomain": "rosson",
+                    "subdomain": "rosita",
                     "instanceId": TEST_INSTANCE,
                     "badgeKey": TEST_KEY,
                 },
@@ -3402,7 +3402,7 @@ mod tests {
     /// opaque `badgeKey`; there is no `principal` key at all.
     #[test]
     fn no_push_data_of_any_kind_carries_a_username() {
-        for name in ["owner", "gina", "rosson.long@lumon.io"] {
+        for name in ["owner", "gina", "rosita.long@lumon.io"] {
             let key = badge_key("server-salt", name);
             let thread = match thread_event(ThreadMsgKind::Text, 1, "c-privacy") {
                 PushEvent::ThreadPost(t) => PushEvent::ThreadPost(ThreadPush {
@@ -3413,7 +3413,7 @@ mod tests {
                 _ => unreachable!(),
             };
             let events = vec![
-                PushEvent::FeedbackCreated { agent_name: "cortana".into(), feedback_id: "f".into(), assignees: vec![name.into()] },
+                PushEvent::FeedbackCreated { agent_name: "corvina".into(), feedback_id: "f".into(), assignees: vec![name.into()] },
                 PushEvent::FeedbackCommented { feedback_id: "f".into(), assignees: vec![name.into()] },
                 PushEvent::ProjectMessageCreated { project_name: "Apollo".into(), group_id: "g".into() },
                 project_post(name),
@@ -3447,7 +3447,7 @@ mod tests {
             thread_event(ThreadMsgKind::Text, 1, "c"),
             thread_event(ThreadMsgKind::Secret, 3, "c"),
         ];
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         for e in &events {
             let payload = K2Cloud::payload(e, &stamp, TEST_KEY);
             let data = payload["data"].as_object().expect("data object");
@@ -3461,25 +3461,25 @@ mod tests {
     fn thread_push_payload_is_name_only_with_grouping_and_collapse() {
         let cid = "0f8fad5b-d9cb-469f-a165-70867728950e";
         let e = thread_event(ThreadMsgKind::Text, 1, cid);
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         let p = K2Cloud::payload(&e, &stamp, TEST_KEY);
         assert_eq!(
             p,
             serde_json::json!({
-                "title": "Cortana",
+                "title": "Corvina",
                 "body": "New message in Thread",
                 "sound": "default",
                 "threadId": format!("thread:{cid}"),
                 "collapseId": format!("thread:{cid}"),
                 "data": {
                     "kind": "thread",
-                    "subdomain": "rosson",
+                    "subdomain": "rosita",
                     "instanceId": TEST_INSTANCE,
                     "addr": "k2/reviewer",
                     "conversationId": cid,
                     "seq": "418",
                     "projectId": "proj-1",
-                    "agentName": "Cortana",
+                    "agentName": "Corvina",
                     "msgKind": "text",
                     "count": "1",
                     "badgeKey": TEST_KEY,
@@ -3624,7 +3624,7 @@ mod tests {
                 _ => unreachable!(),
             }
         });
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         let p = K2Cloud::payload(&bare, &stamp, TEST_KEY);
         assert_eq!(p["data"]["avatarRev"], serde_json::json!(""), "no avatar = empty string, key kept");
         assert_eq!(p["data"]["agentColor"], serde_json::json!("#3b82f6"));
@@ -3654,7 +3654,7 @@ mod tests {
         assert_eq!(event.budget_class(), budget::BudgetClass::Permission);
         assert_eq!(event.thread_id().as_deref(), Some("thread:c-permission"));
         assert_eq!(event.target_usernames(), Some(&["owner".to_string()][..]));
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         let p = K2Cloud::payload(&event, &stamp, TEST_KEY);
         let plain = K2Cloud::payload(&PushEvent::ThreadPost(ThreadPush { agent_name: "billing".into(), ..base }), &stamp, TEST_KEY);
         let mut want = plain["data"].as_object().expect("data").clone();
@@ -3710,12 +3710,12 @@ mod tests {
 
     #[test]
     fn gateway_config_defaults_to_push_k2_dev_when_paired() {
-        let c = GatewayConfig::resolve(None, None, Some("tun".into()), Some(" Rosson ".into()))
+        let c = GatewayConfig::resolve(None, None, Some("tun".into()), Some(" Rosita ".into()))
             .expect("a paired tunnel is enough");
         assert_eq!(c.url, DEFAULT_GATEWAY_URL);
-        assert_eq!(c.tunnel, Some(("tun".to_string(), "rosson".to_string())));
+        assert_eq!(c.tunnel, Some(("tun".to_string(), "rosita".to_string())));
         assert_eq!(c.shared_token, None);
-        assert_eq!(c.subdomain, "rosson");
+        assert_eq!(c.subdomain, "rosita");
         // No tunnel and no shared token: dormant, even with a URL.
         assert!(GatewayConfig::resolve(Some("https://x".into()), None, None, Some("sub".into())).is_none());
         // A subdomain without a token is not a tunnel (TP25: dormant alone).
@@ -3738,9 +3738,9 @@ mod tests {
         // per-daemon path take turns.
         let _relay = relay_state_test_lock();
         set_instance_id(TEST_INSTANCE);
-        let both = GatewayConfig::resolve(None, Some("shared-gw".into()), Some("tun-tok".into()), Some("rosson".into()))
+        let both = GatewayConfig::resolve(None, Some("shared-gw".into()), Some("tun-tok".into()), Some("rosita".into()))
             .expect("config");
-        let tunnel_auth = GatewayAuth::Tunnel { token: "tun-tok".into(), subdomain: "rosson".into() };
+        let tunnel_auth = GatewayAuth::Tunnel { token: "tun-tok".into(), subdomain: "rosita".into() };
         let shared_auth = GatewayAuth::Shared { token: "shared-gw".into() };
         let ev = thread_event(ThreadMsgKind::Text, 1, "c-auth");
         let refused = |status: u16, s0: bool, code: &str| GatewayResponse { call_voip: false, call_aps: false,
@@ -3760,7 +3760,7 @@ mod tests {
         let calls = s.calls();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].1, tunnel_auth);
-        assert_eq!(calls[0].1.subdomain_header(), Some("rosson"));
+        assert_eq!(calls[0].1.subdomain_header(), Some("rosita"));
         assert_eq!(RelayPath::of(&both, now), RelayPath::PerDaemon);
         assert_eq!(RelayPath::of(&both, now).thread_per_hour(), budget::THREAD_PER_HOUR);
         assert_eq!(PushStatus::of(Some(&both), false, now), PushStatus::Ready);
@@ -3864,7 +3864,7 @@ mod tests {
         let secret = previewed(ThreadMsgKind::Secret, 1, "the token is hunter2");
         assert_eq!(secret.body(), "Asks for a secret");
         assert!(!secret.has_preview());
-        let stamp = PushStamp { subdomain: "rosson".into(), instance_id: TEST_INSTANCE.into() };
+        let stamp = PushStamp { subdomain: "rosita".into(), instance_id: TEST_INSTANCE.into() };
         assert!(
             !K2Cloud::payload(&secret, &stamp, TEST_KEY).to_string().contains("hunter2"),
             "a secret's text never rides a payload"

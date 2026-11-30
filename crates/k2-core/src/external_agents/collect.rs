@@ -10,7 +10,7 @@
 //!   time the daemon sees the bot with Show on): one system line, "K2
 //!   started collecting <name>'s messages here on <date>". K2 does NOT
 //!   import the older history in Grok Bot's `store.db` (for a bot whose
-//!   live chat moved elsewhere it stops months back, Rosson 2026-10-15). It
+//!   live chat moved elsewhere it stops months back). It
 //!   records `store.db`'s highest cursor at that moment as the start mark.
 //! - **Current bots** (chat on this computer): every new `store.db` row
 //!   after the mark (`seq > mark`), so nothing between two polls is lost.

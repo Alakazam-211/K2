@@ -292,10 +292,10 @@ mod tests {
             assert!(b.try_take(BudgetClass::Thread, THREAD_PER_HOUR, t0));
         }
         for i in 0..PERMISSION_PER_HOUR {
-            assert!(b.try_take_for(BudgetClass::Permission, "rosson", PERMISSION_PER_HOUR, t0, 1), "card push {i}");
+            assert!(b.try_take_for(BudgetClass::Permission, "rosita", PERMISSION_PER_HOUR, t0, 1), "card push {i}");
         }
-        assert!(!b.try_take_for(BudgetClass::Permission, "rosson", PERMISSION_PER_HOUR, t0, 1), "the 31st is dropped");
-        assert_eq!(b.used_for(BudgetClass::Permission, "rosson", t0), PERMISSION_PER_HOUR);
+        assert!(!b.try_take_for(BudgetClass::Permission, "rosita", PERMISSION_PER_HOUR, t0, 1), "the 31st is dropped");
+        assert_eq!(b.used_for(BudgetClass::Permission, "rosita", t0), PERMISSION_PER_HOUR);
         assert!(b.try_take_for(BudgetClass::Permission, "dana", PERMISSION_PER_HOUR, t0, 1), "another person's budget is untouched");
         assert_eq!(b.used(BudgetClass::Permission, t0), PERMISSION_PER_HOUR + 1, "used() sums every person");
         assert_eq!(b.used(BudgetClass::Thread, t0), THREAD_PER_HOUR, "the Thread bucket is its own");
@@ -303,12 +303,12 @@ mod tests {
         assert_eq!(b.used(BudgetClass::Badge, t0), 0);
         let fresh = Budgets::new();
         for _ in 0..PERMISSION_PER_HOUR {
-            assert!(fresh.try_take_for(BudgetClass::Permission, "rosson", PERMISSION_PER_HOUR, t0, 1));
+            assert!(fresh.try_take_for(BudgetClass::Permission, "rosita", PERMISSION_PER_HOUR, t0, 1));
         }
         assert!(fresh.try_take(BudgetClass::Thread, THREAD_PER_HOUR, t0), "a spent card budget never blocks a Thread push");
         // The window slides per person, and idle people are forgotten.
-        assert!(b.try_take_for(BudgetClass::Permission, "rosson", PERMISSION_PER_HOUR, t0 + WINDOW, 1));
-        assert_eq!(b.used_for(BudgetClass::Permission, "rosson", t0 + WINDOW), 1);
+        assert!(b.try_take_for(BudgetClass::Permission, "rosita", PERMISSION_PER_HOUR, t0 + WINDOW, 1));
+        assert_eq!(b.used_for(BudgetClass::Permission, "rosita", t0 + WINDOW), 1);
         assert_eq!(b.used_for(BudgetClass::Permission, "dana", t0 + WINDOW), 0);
     }
 

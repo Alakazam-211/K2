@@ -8,7 +8,7 @@
 //!
 //! All of this sits behind the `usageSingleRecord` setting. [`single_record_on`]
 //! is the one gate; off = today's behaviour (the shared file plus the
-//! per-token row). S7 retires the old path on Rosson's go.
+//! per-token row). S7 retires the old path once approved.
 //!
 //! **Lock rule (0.46.10 freeze):** [`accept`] holds the database for one
 //! read-merge-write and nothing else. No tool lock, no vendor call, and the

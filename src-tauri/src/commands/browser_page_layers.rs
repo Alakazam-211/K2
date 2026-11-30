@@ -28,7 +28,7 @@
 //! window back to the legacy path (`browser_underlay_clear`) and logs it.
 //! `browser_set_bounds` keeps working for the legacy path.
 //!
-//! Patch plan: k2-browser-lab wiki "Patch plan - Tauri underlay for K2's fork".
+//! Patch plan: the browser lab's wiki, "Patch plan - Tauri underlay for K2's fork".
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 

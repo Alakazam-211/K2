@@ -837,7 +837,7 @@ fn job_entry(viewer: Option<(&str, &str)>, r: &store::JobRow, decision: &schedul
     e
 }
 
-/// A Priority job's one-line `--why` and its submitter (Rosson 10-28):
+/// A Priority job's one-line `--why` and its submitter:
 /// shown in the queue and `k2 compute status` to everyone on this server,
 /// so builders see who holds the critical path and why.
 fn priority_who(r: &store::JobRow, e: &mut serde_json::Value) {

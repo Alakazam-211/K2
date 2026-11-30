@@ -1,5 +1,5 @@
 //! Arrivals into the People group (homes-people-group-v1, 0.46.16; spec
-//! `k2-design/.k2/prds/home-people-group-spec.md` §2).
+//! `k2-dexter/.k2/prds/home-people-group-spec.md` §2).
 //!
 //! A DM or a channel that **arrives** on its own lands in the person's
 //! People group, and the daemon adds the row (clients only pull it):

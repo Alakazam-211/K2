@@ -1,4 +1,4 @@
-//! An agent edits an open HTML page the old way (Rosson 2026-11-18): the
+//! An agent edits an open HTML page the old way: the
 //! page is open in a person's Live tab, and the agent's own write tool
 //! rewrites the file on disk, in place and as a temp file renamed over it.
 //! Then the tab closes and opens again.

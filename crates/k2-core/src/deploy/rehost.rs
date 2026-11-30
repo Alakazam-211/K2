@@ -1,6 +1,6 @@
 //! Re-host on a K2 update, the pure parts (prd-app-runtime-update-continuity-v1
 //! S2, 0.46.4): the runtime fingerprint and when an App is due (R10), the
-//! per-App policy and window (R14), "can't run two copies" (Rosson Q4 +
+//! per-App policy and window (R14), "can't run two copies" (Q4 +
 //! Q16: `pause` by default, `defer` per App), where sessions live (R31),
 //! and the measured memory headroom (R12, Q15). The daemon's
 //! `apps::rehost` drives the wave with these.
@@ -15,7 +15,7 @@ pub const POLICY_MANUAL: &str = "manual";
 pub const POLICY_OFF: &str = "off";
 pub const POLICIES: &[&str] = &[POLICY_AUTO, POLICY_HANDOVER, POLICY_WINDOW, POLICY_MANUAL, POLICY_OFF];
 
-/// `apps.rehost_when_no_overlap` (0221; Rosson 2026-10-24): an App that
+/// `apps.rehost_when_no_overlap` (0221): an App that
 /// can't run two copies at once (no room for both, extra ports, the
 /// process exception, `handover`) either pauses briefly and updates
 /// (`pause`, the default) or is skipped for the owner to update

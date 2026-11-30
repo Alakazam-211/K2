@@ -5,7 +5,7 @@
 //! browser carries it (URL fragment) to the BFF, and the BFF redeems it with
 //! `POST /cli/sew/pass {"handoff":"k2sho_…"}` for a `k2:owner` pass.
 //!
-//! **Person-proof (Rosson 2026-10-15):** minting a code needs a vault
+//! **Person-proof:** minting a code needs a vault
 //! confirm (`chat-owner-handoff`), never the owner token alone; agents
 //! never get install-owner. Install-owner is Sew server admin, not App
 //! Space membership.

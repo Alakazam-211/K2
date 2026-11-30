@@ -304,10 +304,10 @@ fn the_floors_are_the_codes() {
         assert_eq!((floor(id), floor(&format!("{id}-off"))), (Floor::Admin, Floor::Admin), "{id}");
     }
     assert_eq!(floor("garden.keep-mine"), Floor::GardenOwner);
-    // 0.46.11 (Rosson): only the Owner turns "Manage the org chart" on; an
+    // 0.46.11: only the Owner turns "Manage the org chart" on; an
     // Admin may turn it off.
     assert_eq!((floor("organization.manage"), floor("organization.manage-off")), (Floor::Owner, Floor::Admin));
-    // 0.46.11 (Rosson): only the Owner turns "Read call transcripts" on; an
+    // 0.46.11: only the Owner turns "Read call transcripts" on; an
     // Admin may turn it off.
     assert_eq!((floor("voice.transcripts-read"), floor("voice.transcripts-read-off")), (Floor::Owner, Floor::Admin));
 }
@@ -364,7 +364,7 @@ fn rows_outside_v1_say_it_cant_be_requested_or_name_their_cover() {
     let (s, v) = ask(&ws, "domain.apex.add", json!({}));
     assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("not_cardable")), "{v}");
     assert_eq!(v["permission"]["action"].as_str(), Some("dns.manage"), "{v}");
-    // Rosson (2026-10-21): agents can't ask for wider roles or clones.
+    // Agents can't ask for wider roles or clones.
     for id in ["app.role-caps", "clone.approve", "garden.lock", "garden.widget.resume", "sources.bind-secret"] {
         let (s, v) = ask(&ws, id, json!({}));
         assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("not_cardable")), "{id}: {v}");

@@ -2,7 +2,7 @@
 //! (prd-hostmail-external-forwarding-v1 "Ruling, 2026-11-02"; slice V of
 //! prd-email-notifications-part2-v1, purpose `forward`).
 //!
-//! **Opt-out, not opt-in** (Rosson 2026-11-02): a forward goes active at once.
+//! **Opt-out, not opt-in**: a forward goes active at once.
 //! An outside address gets one "you've been added" email ([`tell_destination`]),
 //! sent BEFORE the mailbox's Sieve is written, so it arrives ahead of the
 //! first forwarded message. An opt-out with no stop link isn't an opt-out, so
@@ -19,8 +19,8 @@
 //!
 //! **The mail.** K2's fixed text (`verify::compose_forward_notice`): which
 //! server, who set it, which mailbox, and a stop link. From the box's system
-//! sender; a box without one sends it **from the mailbox itself** (Rosson
-//! 2026-10-28, vs-live Q8), by delegation, with no stored copy. Never App or
+//! sender; a box without one sends it **from the mailbox itself**
+//! (vs-live Q8), by delegation, with no stored copy. Never App or
 //! agent text.
 //!
 //! **The owner hears at once** ([`tell_owner_changed`], [`tell_owner`]: their

@@ -301,7 +301,7 @@ fn client_receives_rosters_and_checks_lane_seals() {
     let fork = roster(2, revoked.clone(), Some(format!("sha256:{}", "2".repeat(64)))).sign(&o).unwrap();
     assert_eq!(receive_roster(&c, &fork, "peer", 7).unwrap_err().0, codes::ROSTER_FORKED);
     // An owner name the pin doesn't have: refused (M2).
-    let renamed = NodeRoster { owner_id: "rosson.k2.dev".into(), ..roster(3, revoked.clone(), Some(s1.digest())) }.sign(&o).unwrap();
+    let renamed = NodeRoster { owner_id: "rosita.k2.dev".into(), ..roster(3, revoked.clone(), Some(s1.digest())) }.sign(&o).unwrap();
     assert_eq!(receive_roster(&c, &renamed, "peer", 7).unwrap_err().0, codes::OWNER_NOT_TRUSTED);
     let s3 = roster(3, revoked, Some(s1.digest())).sign(&o).unwrap();
     let fx = receive_roster(&c, &s3, "peer", 7).unwrap();
@@ -402,7 +402,7 @@ fn rotated_entries_retire_the_old_key_and_keep_the_facts() {
 #[test]
 fn signers_and_statements() {
     let c = conn();
-    add_signer(&c, &"a".repeat(64), "spki", "mac-b", "owner", "local-auth", 5).unwrap();
+    add_signer(&c, &"a".repeat(64), "spki", "mac-q", "owner", "local-auth", 5).unwrap();
     assert!(add_signer(&c, "short", "spki", "x", "owner", "local-auth", 5).is_err());
     assert_eq!(signers(&c, false).len(), 1);
     assert!(remove_signer(&c, &"a".repeat(64), 6).unwrap());
@@ -518,7 +518,7 @@ fn a_pin_is_never_moved_or_doubled() {
     let b = ApprovalSigner::from_seed(&[22u8; 32]).unwrap().public();
     pin_owner(&c, &a, "o.k2.dev", &"1".repeat(64), "owner", "local-auth", false, 1).unwrap();
     pin_owner(&c, &a, "o.k2.dev", &"1".repeat(64), "owner", "local-auth", false, 2).expect("the same pin again");
-    assert!(pin_owner(&c, &a, "rosson.k2.dev", &"1".repeat(64), "owner", "local-auth", false, 3).is_err(), "no rename");
+    assert!(pin_owner(&c, &a, "rosita.k2.dev", &"1".repeat(64), "owner", "local-auth", false, 3).is_err(), "no rename");
     assert!(pin_owner(&c, &a, "o.k2.dev", &"2".repeat(64), "owner", "local-auth", false, 3).is_err(), "no move to another server");
     assert!(pin_owner(&c, &b, "o.k2.dev", &"3".repeat(64), "owner", "local-auth", false, 3).is_err(), "no second key under one name");
     assert!(pin_owner(&c, &b, "p.k2.dev", &"1".repeat(64), "owner", "local-auth", false, 3).is_err(), "no second key for one server");

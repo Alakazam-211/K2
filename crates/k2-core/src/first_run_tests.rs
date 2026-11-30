@@ -192,7 +192,7 @@ fn the_tunnel_counts_when_named_held_and_enabled_not_when_running() {
     use crate::tunnel::TunnelConfig;
     let mut cfg = TunnelConfig::default();
     assert!(!tunnel_configured(&cfg), "a fresh config");
-    cfg.subdomain = "rosson".into();
+    cfg.subdomain = "rosita".into();
     assert!(!tunnel_configured(&cfg), "no token");
     cfg.token = "tok".into();
     assert!(tunnel_configured(&cfg), "file token");

@@ -1,6 +1,6 @@
 //! `/cli/sew/approvals*` — the chat approval queue (S30 K18).
 //!
-//! **Who may approve** is a per-box admin policy (Rosson 2026-10-15),
+//! **Who may approve** is a per-box admin policy,
 //! `approvals.by`:
 //! - `people` (default): a person only — the owner token or an Owner/Admin
 //!   Connect login, each with a fresh vault confirm bound to the item
@@ -14,8 +14,8 @@
 //!
 //! Nobody approves their own post: an agent's own items are refused (it
 //! cancels them with `k2 chat outbox cancel`). A post an assistant makes
-//! on a person's behalf is still the agent's post (Rosson 2026-10-27,
-//! ticket 411eda53), so that person may approve it here like anyone else;
+//! on a person's behalf is still the agent's post, so that person may
+//! approve it here like anyone else;
 //! their own after-the-fact review of what was said for them is a separate
 //! record (`/cli/sew/on-behalf/review`). Deny needs a note;
 //! an agent with Manage Sew may deny other agents' items whatever the
@@ -113,8 +113,8 @@ fn policy_now() -> R<ApprovalsBy> {
 /// Can `d` approve `r` under `by`? `Err` carries the refusal.
 fn may_approve(d: &Decider, by: ApprovalsBy, r: &store::OutboxRow) -> R<()> {
     match d {
-        // An on-behalf post is the agent's own, not the person's (Rosson
-        // 2026-10-27): any person may approve it, including the one it
+        // An on-behalf post is the agent's own, not the person's:
+        // any person may approve it, including the one it
         // speaks for.
         Decider::Person { .. } => Ok(()),
         Decider::Agent { project_id, .. } => {

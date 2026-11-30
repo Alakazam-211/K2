@@ -6,7 +6,7 @@
 //! user, with
 //! two throwaway servers it makes itself under a temp dir:
 //!
-//! - **17/k2db** (port 5446): the stand-in for akzm's hand-made staging
+//! - **17/k2db** (port 5446): the stand-in for akri's hand-made staging
 //!   cluster. It gets a role, a database and a row, is stopped, and every
 //!   file of it is hashed. At the end every file is byte-identical and no
 //!   call ever named it.

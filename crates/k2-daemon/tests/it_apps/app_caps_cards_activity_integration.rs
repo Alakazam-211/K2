@@ -185,7 +185,7 @@ async fn a_guest_its_agent_added_cant_answer_that_agents_cards() {
     let r = post(port, "/cli/skin/users/password", &agent, json!({ "username": sock, "password": "s3cret-horse" })).await;
     assert_eq!(r.status, 200, "and sets its password: {}", r.body);
     // A tied login with a session: the password set directly, not chosen
-    // through a flow (that would release the tie, Rosson 2026-11-03). Thread
+    // through a flow (that would release the tie). Thread
     // rights come with the role on its App grant.
     k2_daemon::test_harness::guest_with_own_password(&sock, "socks-own-pw-1");
     let body = json!({ "username": sock, "password": "socks-own-pw-1", "app": app }).to_string();

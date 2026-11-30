@@ -206,7 +206,7 @@ pub struct ServerBulletin {
 // ── builders ────────────────────────────────────────────────────────
 
 /// The first line of an agent's Role section in its AGENTS.md (no role
-/// field: Rosson, answer 5). "" when it has none.
+/// field: answer 5). "" when it has none.
 pub fn role_line(project_path: &str) -> String {
     if project_path.is_empty() {
         return String::new();
@@ -459,7 +459,7 @@ fn table_exists(conn: &Connection, name: &str) -> bool {
         .is_ok()
 }
 
-/// Agents on other servers an agent here can talk to (Rosson, answer 6):
+/// Agents on other servers an agent here can talk to (answer 6):
 /// `(id, agent, host)`, by host then agent.
 fn remote_agents(conn: &Connection) -> Result<Vec<(String, String, String)>> {
     if !table_exists(conn, "workspace_remote_connections") {

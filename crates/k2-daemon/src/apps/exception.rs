@@ -23,8 +23,8 @@ use crate::compute_routes::Who;
 /// The vault confirm action (`vault_routes::CONFIRM_ACTIONS`); the token
 /// is bound to the App id.
 pub const CONFIRM_ACTION: &str = "app-process-exception";
-/// One confirm code for everything that needs the person's confirm (Rosson
-/// 2026-10-16): the vault's `vault_confirm_required`, hint unchanged.
+/// One confirm code for everything that needs the person's confirm:
+/// the vault's `vault_confirm_required`, hint unchanged.
 pub use super::egress_routes::codes::VAULT_CONFIRM_REQUIRED;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
@@ -221,7 +221,7 @@ mod tests {
             )
             .unwrap();
         }
-        for who in [Who::Owner, Who::Login { username: "rosson".into(), role: Role::Owner }] {
+        for who in [Who::Owner, Who::Login { username: "rosita".into(), role: Role::Owner }] {
             let r = route(&who, br#"{"app":"jobs","on":true}"#);
             if cfg!(target_os = "linux") {
                 let v = r.unwrap_or_else(|e| panic!("{who:?}: {} {}", e.code, e.hint));

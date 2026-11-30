@@ -1086,7 +1086,7 @@ pub fn projects_init_git_and_open_ex(
 pub(crate) fn init_and_first_commit(path: &str, branch_name: &str, unattended: bool) -> Result<(), String> {
     // Before the empty initial commit: if this machine has no git author,
     // seed global user.name / user.email from the OS account. Skips when
-    // already configured (Rosson 2026-08-11 — fresh Windows install pain).
+    // already configured (fresh Windows install pain).
     crate::git_identity::ensure_git_identity()?;
     let no_sign: &[&str] = if unattended { &["-c", "commit.gpgsign=false"] } else { &[] };
 
@@ -1906,13 +1906,13 @@ mod tests {
             }
             Err(e) => panic!("first add must succeed: {e}"),
         }
-        crate::workspace::display::set_agent_display_name(&path, "Cortana")
+        crate::workspace::display::set_agent_display_name(&path, "Corvina")
             .expect("pin display name");
         let err = match projects_add_from_path_ex(&path, false, false, false) {
             Err(e) => e,
             Ok(_) => panic!("second add must refuse"),
         };
-        assert_eq!(err, "workspace already exists Cortana");
+        assert_eq!(err, "workspace already exists Corvina");
         assert!(!err.contains("Failed to add workspace"));
         assert!(!err.contains("This folder is already added"));
         assert!(!err.contains(&path), "C2 must not use the raw path: {err}");
@@ -1932,10 +1932,10 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mkdir");
         let path = dir.to_string_lossy().into_owned();
         projects_add_without_git_ex(&path, false, false, false).expect("first add");
-        crate::workspace::display::set_agent_display_name(&path, "Cortana")
+        crate::workspace::display::set_agent_display_name(&path, "Corvina")
             .expect("pin display name");
         let err = projects_add_without_git_ex(&path, false, false, false).unwrap_err();
-        assert_eq!(err, "workspace already exists Cortana");
+        assert_eq!(err, "workspace already exists Corvina");
         assert!(!err.contains("UNIQUE constraint"));
         assert!(!err.contains("Failed to add workspace"));
         assert_eq!(count_projects_at(&path), 1, "still one projects row");
@@ -2025,7 +2025,7 @@ mod tests {
         assert_eq!(project_push_look("rev-data"), ("#112233".to_string(), want.clone()));
 
         // 2. A stored http(s) URL (hashed as text, never fetched).
-        let url = "https://cdn.example.com/agents/cortana.png";
+        let url = "https://cdn.example.com/agents/corvina.png";
         let d2 = icon_temp_dir("url");
         icon_project("rev-url", &d2.to_string_lossy(), Some(url), "#445566");
         let got = projects_get_icon(&d2.to_string_lossy(), Some("rev-url")).expect("get-icon");

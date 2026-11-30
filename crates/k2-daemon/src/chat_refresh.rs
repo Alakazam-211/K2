@@ -1,4 +1,4 @@
-//! `POST /cli/agent/refresh` (0.46.8, Rosson 2026-11-03): `k2 agent refresh`
+//! `POST /cli/agent/refresh` (0.46.8): `k2 agent refresh`
 //! starts a new pinned chat on the SAME harness, carrying on from the old one.
 //! A long chat goes stale; this is the routine way to start clean.
 //!

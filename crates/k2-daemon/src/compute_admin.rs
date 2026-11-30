@@ -2530,7 +2530,7 @@ fn servers_add(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let code = s(&v, "code").ok_or_else(|| no(acodes::BAD_ARGS, 400, concat!("--code is the CODE.FP the new server's `", cli_name!(), " compute node add` printed")))?;
     let (binding, fp_prefix) = share::split_add_code(code).map_err(|e| no(acodes::BAD_ARGS, 400, e))?;
     let for_secs = match crate::compute_routes::n(&v, "forSecs") {
-        // `--for none`: no end date (Rosson, Q8). The node reads 0 as none
+        // `--for none`: no end date (Q8). The node reads 0 as none
         // from protocol 7 (`host-facts`); an older one refuses 0, and a
         // missing `for` would give a team server 7 days, so say so here.
         Some(0) if !features(&node.id).iter().any(|f| f == k2_core::compute::proto::host::FEATURE_HOST_FACTS) => {
@@ -2656,7 +2656,7 @@ fn servers_limits(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     pshare::check_verb_args(pshare::VERB_LIMITS, &args).map_err(|e| no(acodes::BAD_ARGS, 400, e))?;
     let row = server_row(&node, &server)?;
     // 0.46.9: from → to, so Settings and the permission card name the
-    // exact change ("Raise rosson.k2.dev's share on rig1-mac: CPUs 7 → 10").
+    // exact change ("Raise rosita.k2.dev's share on rig1-mac: CPUs 7 → 10").
     let mut before = serde_json::to_value(&row.limits).unwrap_or_else(|_| json!({}));
     if let (Some(p), Some(m)) = (server_priority(&row), before.as_object_mut()) {
         m.insert("priority".into(), json!(p));

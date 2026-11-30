@@ -314,7 +314,7 @@ mod design_pick_tests {
         assert_eq!(parse_drain(&raw(body.clone()), 3, None), Drained::Nothing, "an older page load is void");
         let Drained::Events(p) = parse_drain(&raw(body), 2, Some("http://localhost/b")) else { panic!() };
         assert_eq!(p.events, vec![PickEvent::Key { key: "escape".into() }], "a pick from another URL is dropped");
-        // The S key is gone (Rosson 2026-10-16): an old page's toggle is ignored.
+        // The S key is gone: an old page's toggle is ignored.
         let s = json!({"nav": 1, "events": [{"type": "key", "key": "toggle-select"}]});
         assert_eq!(parse_drain(&raw(s), 1, None), Drained::Nothing);
     }

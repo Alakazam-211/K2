@@ -15,7 +15,7 @@
 //!
 //! The stricter rule from each lane holds:
 //! - **Approve**: the owner token, an Owner login or an Admin login
-//!   (Rosson 2026-11-15: any Owner or Admin enters the password for a card
+//!   (any Owner or Admin enters the password for a card
 //!   on a user's box), never a passport (a K2 shell tab included), with a
 //!   fresh vault confirm for `app-approve` bound to the request id and to
 //!   the person (Touch ID or a password; 60 s, single use). An Admin login
@@ -86,7 +86,7 @@ fn confirm_stamp(who: &Who) -> Option<String> {
 }
 
 /// The confirm stamp of a person who may approve a held App request: the
-/// owner ([`confirm_stamp`]) or an Admin login (Rosson 2026-11-15). Approve
+/// owner ([`confirm_stamp`]) or an Admin login. Approve
 /// only: revoking a standing approval stays on [`confirm_stamp`].
 fn approver_stamp(who: &Who) -> Option<String> {
     match who {

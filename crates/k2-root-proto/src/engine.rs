@@ -557,7 +557,7 @@ pub enum Wall {
     Guarded,
     /// The open path's relaxed container (§4.3, S13): everything in the
     /// floor except a writable root, a writable **copy** of the code at
-    /// `/app` made at each start (Rosson Q3, 2026-10-17: the persistent
+    /// `/app` made at each start (Q3: the persistent
     /// state is `/data`), extra TCP ports on host loopback, and egress
     /// broad but still only through the App's proxy (logged, K24).
     Relaxed,
@@ -576,8 +576,8 @@ impl Wall {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Resources {
-    /// The App's memory cap. `None` = no per-App cap (L1, Rosson
-    /// 2026-10-10, confirmed 2026-10-17): the Apps slice's ceiling is the
+    /// The App's memory cap. `None` = no per-App cap (L1):
+    /// the Apps slice's ceiling is the
     /// bound and an OOM there takes the biggest App, never the cores. A cap
     /// also sets Node's heap to half of it ([`Resources::node_heap_mib`]).
     pub memory_mib: Option<u64>,
@@ -838,7 +838,7 @@ pub struct StartSpec {
     pub app_port: Option<u16>,
     /// Relaxed only: more TCP ports the App listens on, published on host
     /// loopback under the same number (never public in 0.46.1; direct
-    /// public ports and UDP are 0.46.2, Rosson Q3).
+    /// public ports and UDP are 0.46.2, Q3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra_ports: Vec<u16>,
     pub argv: Vec<String>,

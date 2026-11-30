@@ -1,7 +1,7 @@
 //! Ensure git has `user.name` / `user.email` before operations that need
 //! an author (empty initial commits, etc.).
 //!
-//! Policy (Rosson 2026-08-11):
+//! Policy:
 //! - If both values are already set (global or system config git resolves),
 //!   **do nothing** — leave the user's existing setup alone.
 //! - If missing, set **only the missing fields** via `git config --global`.

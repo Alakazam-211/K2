@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(verify(&c).unwrap(), Ok(0));
         let h1 = append(&c, SUBJECT_APP, "jim", "deploy", "owner", None, &serde_json::json!({"to": "a", "b": 1})).unwrap();
         append(&c, SUBJECT_APP, "jim", "live", "system", None, &serde_json::json!({})).unwrap();
-        append(&c, SUBJECT_GARDEN_WIDGET, "arcade", "last_good", "system", Some("user:rosson"), &serde_json::json!({"hash": "x"})).unwrap();
+        append(&c, SUBJECT_GARDEN_WIDGET, "arcade", "last_good", "system", Some("user:rosita"), &serde_json::json!({"hash": "x"})).unwrap();
         assert_eq!(verify(&c).unwrap(), Ok(3));
         let first_prev: String = c.query_row("SELECT prev_hash FROM deploy_audit WHERE seq = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(first_prev, GENESIS);

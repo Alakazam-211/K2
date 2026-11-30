@@ -804,7 +804,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(dir.join(".k2so/agent")).unwrap();
-        let body = format!("---\nname: cortana\ntype: {}\n---\n# persona body\n", persona_type);
+        let body = format!("---\nname: corvina\ntype: {}\n---\n# persona body\n", persona_type);
         std::fs::write(dir.join(".k2so/agent/AGENT.md"), body).unwrap();
         dir
     }
@@ -814,20 +814,20 @@ mod tests {
         let dir = temp_workspace_with_unified_agent("custom");
         let path = dir.to_string_lossy().into_owned();
 
-        // Pre-fix this would error "Agent 'cortana' already exists"
+        // Pre-fix this would error "Agent 'corvina' already exists"
         // because agent_dir resolved to .k2so/agent/ which has
         // AGENT.md. Post-fix it should return Ok with the existing
         // info (read from the on-disk frontmatter).
         let result = create(
             path.clone(),
-            "cortana".to_string(),
+            "corvina".to_string(),
             "test role".to_string(),
             None,
             Some("custom".to_string()),
         );
         assert!(result.is_ok(), "create should short-circuit, got: {result:?}");
         let info = result.unwrap();
-        assert_eq!(info.name, "cortana");
+        assert_eq!(info.name, "corvina");
         assert_eq!(info.agent_type, "custom",
             "agent_type must come from the on-disk AGENT.md frontmatter");
         assert!(!info.is_manager, "custom-type primary is not a manager");

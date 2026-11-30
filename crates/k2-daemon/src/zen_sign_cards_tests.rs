@@ -1,4 +1,4 @@
-//! 0.46.5 S0 (Rosson's addition): K2's `zen.sign` card end to end. A
+//! 0.46.5 S0 (the addition): K2's `zen.sign` card end to end. A
 //! manifest change is a new version; an agent that can't sign it for every
 //! placing Garden is refused (403 `sign_needs_person`) and K2 puts the card
 //! on its Thread with the change in plain words; the person's Allow signs

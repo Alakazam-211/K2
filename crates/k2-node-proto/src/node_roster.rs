@@ -41,7 +41,7 @@ pub const MAX_SEAT_NODES: usize = 16;
 pub struct NodeRoster {
     /// [`NODE_ROSTER_V`].
     pub v: u32,
-    /// The owner server's host (`rosson.k2.dev`).
+    /// The owner server's host (`rosita.k2.dev`).
     pub owner_id: String,
     /// The owner server's tunnel-key fingerprint (what its nodes pin).
     pub owner_server_fp: String,

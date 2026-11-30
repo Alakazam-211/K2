@@ -265,7 +265,7 @@ async fn homes_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert_eq!((r.status, r.code().as_str()), (409, "device_not_registered"), "{}", r.body);
 
         // The desktop registers and pushes its Homes (rows named by serverId).
-        let reg = register(port, OWNER_TOKEN, "desk-1", "Rosson's MacBook", "macos");
+        let reg = register(port, OWNER_TOKEN, "desk-1", "Rosita's MacBook", "macos");
         assert_eq!(reg["device"]["deviceId"], "desk-1");
         assert_eq!(reg["device"]["current"], true);
         let t = now_ms();
@@ -281,7 +281,7 @@ async fn homes_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert_eq!((pr["cursor"].as_i64(), pr["applied"].as_i64(), pr["rejected"].as_array().map(Vec::len)), (Some(1), Some(3), Some(0)), "{pr}");
 
         // The linked phone (same person) registers and sees the same Homes.
-        register(port, &phone, "phone-1", "Rosson's iPhone", "ios");
+        register(port, &phone, "phone-1", "Rosita's iPhone", "ios");
         let v = pull(port, &phone, "phone-1", None).json();
         assert_eq!(v["person"], "owner", "a linked login is the owner person");
         assert_eq!((v["cursor"].as_i64(), v["device"]["syncing"].as_bool()), (Some(1), Some(true)), "{v}");
@@ -309,7 +309,7 @@ async fn homes_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         sorted.sort();
         assert_eq!(sorted, vec!["desk-1", "phone-1"], "{ol}");
         let desk = ol["devices"].as_array().unwrap().iter().find(|d| d["deviceId"] == "desk-1").unwrap();
-        assert_eq!((desk["current"].as_bool(), desk["platform"].as_str(), desk["name"].as_str()), (Some(true), Some("macos"), Some("Rosson's MacBook")));
+        assert_eq!((desk["current"].as_bool(), desk["platform"].as_str(), desk["name"].as_str()), (Some(true), Some("macos"), Some("Rosita's MacBook")));
         assert!(desk["lastSyncAt"].as_i64().is_some(), "{desk}");
 
         // Concurrent edits: the phone renames later than the desk; the desk's older rename loses.

@@ -37,7 +37,7 @@ fn a_link_login_naming_another_target_is_refused_by_the_handler() {
 fn agent_user_add_needs_the_gate_and_an_app() {
     assert!(actor_is_agent("agent:sales"));
     assert!(!actor_is_agent("owner-token"));
-    assert!(!actor_is_agent("user:rosson"));
+    assert!(!actor_is_agent("user:rosita"));
     for body in [&br#"{"username":"eve","app":"0f5e7c1a-3b2d-4e6f-8a9b-1c2d3e4f5a6b"}"#[..], br#"{"username":"eve"}"#] {
         let r = handle_users_post(body, "agent:sales");
         assert!(r.status.starts_with("403"), "{} {}", r.status, r.body);

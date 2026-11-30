@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(restarts, 0, "no restart");
     }
 
-    /// akzm shape: repaired by hand via registry create on 2026-10-05.
+    /// akri shape: repaired by hand via registry create on 2026-10-05.
     /// Field order differs, Stalwart echoes extra defaults, names could
     /// differ — protocol + bind + TLS mode is what counts.
     #[test]
@@ -931,7 +931,7 @@ mod tests {
         assert!(startup_gate(Some("running"), false).is_some(), "incomplete enable");
     }
 
-    /// akzm (2026-10-05, daemon 0.44.1): Stalwart already has 143 + 993,
+    /// akri (2026-10-05, daemon 0.44.1): Stalwart already has 143 + 993,
     /// the helper is not installed. The pass must read, log `nothing to
     /// do`, and never probe the helper. The old code checked the helper
     /// first and logged "skipped because mail helper not installed".
@@ -1152,22 +1152,22 @@ mod tests {
     }
 
     #[test]
-    fn integration_akzm_shape_both_present_reads_only() {
+    fn integration_akri_shape_both_present_reads_only() {
         use crate::mail::jmap::tests::{body_json, spawn_mock_server, NORMAL_SESSION_FIXTURE};
         let mut v: serde_json::Value = serde_json::from_str(&old_box_get_reply()).expect("json");
         let list = v["methodResponses"][0][1]["list"].as_array_mut().expect("list");
         // Hand-made rows: other field order, extra defaults echoed back.
         list.push(serde_json::json!({
-            "tlsImplicit": false, "protocol": "imap", "id": "akzm-143", "useTls": true,
+            "tlsImplicit": false, "protocol": "imap", "id": "akri-143", "useTls": true,
             "bind": { "[::]:143": true }, "name": "imap", "maxConnections": 8192,
         }));
         list.push(serde_json::json!({
-            "bind": { "[::]:993": true }, "useTls": true, "name": "imaps", "id": "akzm-993",
+            "bind": { "[::]:993": true }, "useTls": true, "name": "imaps", "id": "akri-993",
             "protocol": "imap", "tlsImplicit": true, "proxyProtocol": false,
         }));
         let (port, rx) = spawn_mock_server(vec![NORMAL_SESSION_FIXTURE.to_string(), v.to_string()]);
         let client = StalwartClient::new(format!("http://127.0.0.1:{port}"), "k2-test-key");
-        // akzm: helper not installed. Reading needs no helper.
+        // akri: helper not installed. Reading needs no helper.
         let mut doors = FakeDoors::new(HelperState::Missing, false);
         let lines = startup_pass(&client, &|_| false, &mut doors);
         assert_eq!(lines.len(), 1, "{lines:?}");

@@ -1,4 +1,4 @@
-//! Permission cards on by default (0.46.11, Rosson 2026-11-10): "Have the
+//! Permission cards on by default (0.46.11): "Have the
 //! permission cards system turned on by default at the start so that users
 //! can grant their agents easier access to permission cards from the
 //! workspace settings and not have to go hunting to turn on that toggle."

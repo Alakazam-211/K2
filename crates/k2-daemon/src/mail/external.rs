@@ -2795,7 +2795,7 @@ pub(crate) mod tests {
 
     #[test]
     fn linked_compose_draft_keeps_paragraphs_exactly() {
-        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let inbox = test_inbox("X1", "p1", "rosita@example.com");
         let body = draft_fidelity_body();
         let to = vec![MailAddr { name: None, email: "pat@dest.example".to_string() }];
         let raw = compose_new_draft_rfc822(
@@ -2818,7 +2818,7 @@ pub(crate) mod tests {
 
     #[test]
     fn linked_reply_draft_keeps_paragraphs_exactly() {
-        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let inbox = test_inbox("X1", "p1", "rosita@example.com");
         let src = draft_source_from_raw(RAW_FIXTURE).expect("source");
         let body = draft_fidelity_body();
         let raw = compose_draft_rfc822(&inbox, &src, &body, "Thu, 09 Jul 2026 08:00:00 +0000", &[], "b")
@@ -2866,7 +2866,7 @@ pub(crate) mod tests {
 
     #[test]
     fn linked_send_and_reply_keep_paragraphs_exactly() {
-        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let inbox = test_inbox("X1", "p1", "rosita@example.com");
         let body = fidelity_body();
         let to = vec![MailAddr { name: None, email: "pat@dest.example".to_string() }];
         // send
@@ -2891,7 +2891,7 @@ pub(crate) mod tests {
             id: id.to_string(),
             owner_project_id: project.to_string(),
             email_address: address.to_string(),
-            display_name: Some("Rosson".to_string()),
+            display_name: Some("Rosita".to_string()),
             kind: KIND_IMAP.to_string(),
             host: "imap.example.com".to_string(),
             port: 993,
@@ -2951,7 +2951,7 @@ Message-ID: <src-123@mailer.example>\r\n\
 References: <thread-1@mailer.example>\r\n\
 From: \"Pat Sender\" <pat@sender.example>\r\n\
 Reply-To: replies@sender.example\r\n\
-To: rosson@example.com\r\n\
+To: rosita@example.com\r\n\
 Cc: cc@sender.example\r\n\
 Subject: Quarterly numbers\r\n\
 Authentication-Results: mx.example.com; spf=pass; dkim=pass; dmarc=pass\r\n\
@@ -3025,7 +3025,7 @@ a,b\r\n1,2\r\n\
         assert_eq!(full.auth_results.len(), 1);
         assert!(full.auth_results[0].contains("spf=pass"), "{:?}", full.auth_results);
         // And the §8.1 shaping applies to it EXACTLY like local mail.
-        let v = crate::mail::messages::shape_full_json("rosson@example.com", &full, false, &crate::mail::messages::AuthAuthority::Provider);
+        let v = crate::mail::messages::shape_full_json("rosita@example.com", &full, false, &crate::mail::messages::AuthAuthority::Provider);
         let text = v["text"].as_str().unwrap();
         assert!(text.starts_with(crate::mail::messages::MARKER_BEGIN), "{text}");
         assert!(text.ends_with(crate::mail::messages::MARKER_END), "{text}");
@@ -3064,7 +3064,7 @@ a,b\r\n1,2\r\n\
 
     #[test]
     fn compose_draft_threads_correctly_and_never_contains_credentials() {
-        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let inbox = test_inbox("X1", "p1", "rosita@example.com");
         let src = draft_source_from_raw(RAW_FIXTURE).expect("source");
         let body = "Thanks — the café numbers look right. — R";
         let rfc822 = compose_draft_rfc822(
@@ -3077,7 +3077,7 @@ a,b\r\n1,2\r\n\
         )
         .expect("composes");
         let text = String::from_utf8(rfc822.clone()).expect("draft is pure ASCII on the wire");
-        assert!(text.contains("From: \"Rosson\" <rosson@example.com>\r\n"), "{text}");
+        assert!(text.contains("From: \"Rosita\" <rosita@example.com>\r\n"), "{text}");
         assert!(text.contains("To: <replies@sender.example>\r\n"), "{text}");
         assert!(text.contains("Subject: Re: Quarterly numbers\r\n"), "{text}");
         assert!(text.contains("In-Reply-To: <src-123@mailer.example>\r\n"), "{text}");
@@ -3117,7 +3117,7 @@ a,b\r\n1,2\r\n\
 
     #[test]
     fn non_ascii_headers_are_rfc2047_encoded() {
-        let mut inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let mut inbox = test_inbox("X1", "p1", "rosita@example.com");
         inbox.display_name = Some("Røsson Ålind".to_string());
         let src = DraftSource {
             message_id: Some("<m@x>".to_string()),
@@ -3178,8 +3178,8 @@ a,b\r\n1,2\r\n\
     #[test]
     fn validate_new_inbox_normalizes_and_teaches() {
         let spec = validate_new_inbox(
-            "  Rosson.AFS@Bücher.Example  ",
-            Some(" Rosson "),
+            "  Rosita.AFS@Bücher.Example  ",
+            Some(" Rosita "),
             None,
             " IMAP.Example.COM ",
             None,
@@ -3191,13 +3191,13 @@ a,b\r\n1,2\r\n\
             None,
         )
         .expect("valid");
-        assert_eq!(spec.email_address, "rosson.afs@xn--bcher-kva.example", "punycode domain");
+        assert_eq!(spec.email_address, "rosita.afs@xn--bcher-kva.example", "punycode domain");
         assert!(spec.smtp_host.is_none() && spec.smtp_port.is_none() && spec.smtp_tls.is_none());
         assert_eq!(spec.host, "imap.example.com");
         assert_eq!(spec.port, 993, "implicit-tls default port");
         assert_eq!(spec.tls, TLS_IMPLICIT);
         assert_eq!(spec.username, spec.email_address, "username defaults to the address");
-        assert_eq!(spec.display_name.as_deref(), Some("Rosson"));
+        assert_eq!(spec.display_name.as_deref(), Some("Rosita"));
 
         // starttls default port.
         let spec = validate_new_inbox(
@@ -3474,7 +3474,7 @@ a,b\r\n1,2\r\n\
         let addr = unique_addr("add");
         let ops = FakeOps { folders: vec![("Drafts".to_string(), true)], ..Default::default() };
         let vault = FakeVault::default();
-        let spec = validate_new_inbox(&addr, Some("Rosson"), None, "imap.example.com", None, None, None, None, None, None, None)
+        let spec = validate_new_inbox(&addr, Some("Rosita"), None, "imap.example.com", None, None, None, None, None, None, None)
             .expect("spec");
         let v = add_inbox(&ops, &vault, &project, &spec, "app-password").expect("adds");
         assert_eq!(v["ok"], true);
@@ -3629,7 +3629,7 @@ a,b\r\n1,2\r\n\
         assert_eq!(appended[0].0, "[Gmail]/Drafts");
         let text = String::from_utf8(appended[0].1.clone()).unwrap();
         assert!(text.contains("In-Reply-To: <src-123@mailer.example>"), "{text}");
-        assert!(text.contains(&format!("From: \"Rosson\" <{addr}>")), "{text}");
+        assert!(text.contains(&format!("From: \"Rosita\" <{addr}>")), "{text}");
         drop(appended);
 
         // Health stamped connected.
@@ -3713,7 +3713,7 @@ a,b\r\n1,2\r\n\
 
     #[test]
     fn fake_ops_selects_all_mail_validity_and_fails_loud_on_collision() {
-        let row = test_inbox("XB-sel", "pX", "rosson@example.com");
+        let row = test_inbox("XB-sel", "pX", "rosita@example.com");
         let mut ops = FakeOps::default();
         ops.folders_by_validity.insert(1, vec!["INBOX".to_string()]);
         ops.folders_by_validity
@@ -3756,7 +3756,7 @@ a,b\r\n1,2\r\n\
 
     #[test]
     fn compose_new_draft_and_reply_draft_attachments_are_multipart_without_message_id() {
-        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let inbox = test_inbox("X1", "p1", "rosita@example.com");
         let att = Rfc822Attachment {
             filename: "notes.txt".to_string(),
             content_type: "text/plain".to_string(),
@@ -3803,7 +3803,7 @@ a,b\r\n1,2\r\n\
 
     #[test]
     fn external_backend_serves_reads_through_the_s4_contract() {
-        let row = test_inbox("XB1", "pX", "rosson@example.com");
+        let row = test_inbox("XB1", "pX", "rosita@example.com");
         let mut ops = FakeOps::default();
         ops.raw_by_token.insert("uid:7:42".to_string(), raw_email());
         let backend = ExternalImapBackend::new(row, "pw".to_string(), std::sync::Arc::new(ops));
@@ -3827,7 +3827,7 @@ a,b\r\n1,2\r\n\
             .insert("uid:7:42".to_string(), raw_email());
         let ops2 = std::sync::Arc::new(ops2);
         let backend2 = ExternalImapBackend::new(
-            test_inbox("XB1", "pX", "rosson@example.com"),
+            test_inbox("XB1", "pX", "rosita@example.com"),
             "pw".to_string(),
             ops2.clone(),
         );
@@ -3920,7 +3920,7 @@ a,b\r\n1,2\r\n\
             ],
             ..Default::default()
         });
-        let inbox = test_inbox("XM1", "pX", "rosson@example.com");
+        let inbox = test_inbox("XM1", "pX", "rosita@example.com");
         let backend = ExternalImapBackend::new(inbox.clone(), "pw".to_string(), fake.clone());
         let tok = encode_uid_token(5, 42);
 

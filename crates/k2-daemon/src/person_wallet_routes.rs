@@ -5,7 +5,7 @@
 //! cap `wallet:self`): only an App user's own **login session pass**
 //! (`k2skn_`, `session=1`) reaches them, and every call keys on that
 //! session's principal (there is no username argument). Refused with
-//! `person_pass_required`: a Connect login (Rosson #9: wallets belong to
+//! `person_pass_required`: a Connect login (#9: wallets belong to
 //! App users), the owner token, an agent passport and an App's own pass.
 //! The session's App must have its wallet on (`wallet_off`).
 //!

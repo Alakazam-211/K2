@@ -252,7 +252,7 @@ fn a_stale_hash_and_a_missing_cap_are_refused() {
     assert_eq!(d.refuse("store.txBegin", json!([])), "cap_not_granted");
     assert_eq!(d.refuse("thread.post", json!(["a", "b"])), "not_exposed");
     assert_eq!(d.refuse("nope.nope", json!([])), "unknown_verb");
-    // 0.46.1 (Rosson 2026-10-17): a widget that reads data sources keeps
+    // 0.46.1: a widget that reads data sources keeps
     // store:write when its manifest asks for it...
     set_caps(&d.f, &["store:read", "store:write", "sources:read"]);
     d.stamp(MadeBy::Owner);

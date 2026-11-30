@@ -494,7 +494,7 @@ async fn a_paused_node_returns_assigns_to_the_queue() {
     let n = start_node(&fake, "e2e-paused", "", |_| {}).await;
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
-    k2_node::config::write_control(&n.layout.control(), frames::Control::Paused, "rosson", 5).unwrap();
+    k2_node::config::write_control(&n.layout.control(), frames::Control::Paused, "rosita", 5).unwrap();
     // The offer flips to paused within a poll.
     c.until(|f| matches!(f, Frame::Offer(o) if o.control == frames::Control::Paused)).await;
     c.send(Frame::Assign(assign(plan("p1", &["/bin/true"]), 1)));
@@ -503,11 +503,11 @@ async fn a_paused_node_returns_assigns_to_the_queue() {
     assert_eq!((s.state, s.reason.as_deref()), (JobState::Queued, Some("local_paused")));
     assert!(n.node.owner().ledger.lock().unwrap().get("p1", 1).unwrap().is_none(), "a refused assign is never recorded");
     // Stopped interrupts running work.
-    k2_node::config::write_control(&n.layout.control(), frames::Control::Active, "rosson", 6).unwrap();
+    k2_node::config::write_control(&n.layout.control(), frames::Control::Active, "rosita", 6).unwrap();
     c.until(|f| matches!(f, Frame::Offer(o) if o.control == frames::Control::Active)).await;
     c.send(Frame::Assign(assign(plan("p2", &["/bin/sh", "-c", "echo up; sleep 1000"]), 1)));
     c.until(|f| matches!(f, Frame::Log(l) if l.job_id == "p2" && l.stream != k2_node_proto::frames::LogStream::Sys)).await;
-    k2_node::config::write_control(&n.layout.control(), frames::Control::Stopped, "rosson", 7).unwrap();
+    k2_node::config::write_control(&n.layout.control(), frames::Control::Stopped, "rosita", 7).unwrap();
     let fr = run_to_receipt(&mut c, "p2").await;
     let s = states_of(&fr, "p2").pop().unwrap();
     assert_eq!((s.state, s.reason.as_deref()), (JobState::Interrupted, Some("local_stopped")));
@@ -569,7 +569,7 @@ async fn revoked_cancels_jobs_and_the_node_stops_dialing() {
     c.send(Frame::Assign(assign(plan("v1", &["/bin/sh", "-c", "echo up; sleep 1000"]), 1)));
     c.until(|f| matches!(f, Frame::Log(l) if l.job_id == "v1" && l.stream != k2_node_proto::frames::LogStream::Sys)).await;
     let before = fake.attaches.load(std::sync::atomic::Ordering::SeqCst);
-    c.send(Frame::Revoked(Revoked { reason: "removed by rosson".into() }));
+    c.send(Frame::Revoked(Revoked { reason: "removed by rosita".into() }));
     assert!(c.wait_closed(Duration::from_secs(5)).await);
     for _ in 0..100 {
         if n.node.owner().ledger.lock().unwrap().get("v1", 1).unwrap().unwrap().state.is_terminal() {

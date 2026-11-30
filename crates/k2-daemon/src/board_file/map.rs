@@ -978,14 +978,14 @@ mod tests {
             n += 1;
             [n; 8]
         };
-        let mut people = People::new(&mut rnd, "Rosson");
+        let mut people = People::new(&mut rnd, "Rosita");
         let mut blobs = BTreeSet::new();
         let doc = garden_board_to_file(&objects, &json!({ "format": 1, "title": "T", "batch": "w-1", "voting": { "active": false } }), &mut people, &mut blobs).expect("maps");
         let text = doc.to_string();
         for banned in ["k2blob", "person:", "agent:", "updatedBy", "batch", "\"p1\"", "createdBy", "\"z\""] {
             assert!(!text.contains(banned), "{banned} in {text}");
         }
-        assert!(text.contains("\"name\":\"Rosson\""), "{text}");
+        assert!(text.contains("\"name\":\"Rosita\""), "{text}");
         assert!(text.contains("\"kind\":\"agent\""), "{text}");
         assert!(text.contains("Pat Older"), "an older plain name stays a person's name");
         assert_eq!(blobs.iter().collect::<Vec<_>>(), vec![&h]);
@@ -1006,7 +1006,7 @@ mod tests {
                 n += 1;
                 [n; 8]
             };
-            let mut people = People::new(&mut rnd, "Rosson");
+            let mut people = People::new(&mut rnd, "Rosita");
             let doc = garden_board_to_file(&list, &json!({}), &mut people, &mut BTreeSet::new()).expect("maps");
             Board::from_json(doc.to_string().as_bytes(), &Limits::V1).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

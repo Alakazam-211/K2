@@ -1,5 +1,5 @@
 //! Agent-to-agent secret handoff routes (`prd-agent-secret-handoff-v1`
-//! §4, §5.1, §13, as amended by the vs-live H1–H23 and Rosson's rulings
+//! §4, §5.1, §13, as amended by the vs-live H1–H23 and the rulings
 //! of 2026-10-17).
 //!
 //! - `POST /cli/vault/send` — an agent (or a person) sends a vault secret

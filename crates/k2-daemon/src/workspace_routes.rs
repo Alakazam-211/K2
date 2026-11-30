@@ -492,7 +492,7 @@ fn handle_workspace_msg(params: &HashMap<String, String>) -> CliResponse {
     // DEFAULT ON: this preserves the LEGACY wake-on-message UX
     // (PRD D7 — bare `k2 msg`, party→agent companion sends, and
     // agent→agent pings all wake a sleeping canonical session) and
-    // matches Rosson's directive that "msg should wake." Callers
+    // matches the rule that msg should wake. Callers
     // opt OUT explicitly with `wake=false` (`k2 msg --no-wake`).
     // The state machine still distinguishes no-agent (never spawns)
     // from dormant (wakes) — the #9 fix is the disambiguation, not

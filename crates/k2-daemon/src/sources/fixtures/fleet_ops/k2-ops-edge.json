@@ -13,7 +13,7 @@
   },
   "fields": {
    "cp_sha_k2e01": "/deploys/cp/k2e-01",
-   "cp_sha_k2e02": "/deploys/cp/k2e-02",
+   "cp_sha_k2e02": "/deploys/cp/k2e-92",
    "deploys_ts": "/deploys/ts",
    "dns_ts": "/dns/ts",
    "failback": "/dns/failback",

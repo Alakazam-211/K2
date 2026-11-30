@@ -1,5 +1,4 @@
-//! Garden Lock (prd-garden-lock-and-sync-v1 §5, with Rosson's rulings of
-//! 2026-10-13).
+//! Garden Lock (prd-garden-lock-and-sync-v1 §5).
 //!
 //! A locked Garden can't be changed by agents. The person still can, in
 //! the app (rename, theme, reset, Start with the default, delete), and

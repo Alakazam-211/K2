@@ -60,14 +60,14 @@ fn unique_url(label: &str) -> String {
     format!("https://push-{label}-{}.k2.dev", uuid::Uuid::new_v4().simple())
 }
 
-/// A per-daemon (tunnel) cloud, `subdomain` = rosson.
+/// A per-daemon (tunnel) cloud, `subdomain` = rosita.
 fn tunnel_cloud(url: &str, relay: Arc<Relay>) -> K2Cloud {
     K2Cloud::with_config(
         GatewayConfig {
             url: url.into(),
-            tunnel: Some(("tunnel-tok".into(), "rosson".into())),
+            tunnel: Some(("tunnel-tok".into(), "rosita".into())),
             shared_token: Some("shared-tok".into()),
-            subdomain: "rosson".into(),
+            subdomain: "rosita".into(),
         },
         relay,
     )
@@ -100,7 +100,7 @@ const CANARIES: &[&str] = &[
     "fb-canary-42",
     "grp-canary-9",
     "proj-canary-1",
-    "rosson",
+    "rosita",
     "9f2c0a1b3d4e5f60",
     // A permission card's push (prd-agent-settings-cards-v1 rev 3.1 §17.7).
     "pr_c4a2f00d",
@@ -245,10 +245,10 @@ fn no_plaintext_field_ever_rides_a_sealed_or_generic_push() {
                 let wire = body.to_string();
                 if matches!(event, PushEvent::Badge(_)) {
                     // Today's payload, with no hints.
-                    assert_eq!(body["payload"], K2Cloud::payload(&event.without_hints(), &PushStamp { subdomain: "rosson".into(), instance_id: legacy_golden::GOLDEN_INSTANCE.into() }, "0123456789abcdef0123456789abcdef"));
+                    assert_eq!(body["payload"], K2Cloud::payload(&event.without_hints(), &PushStamp { subdomain: "rosita".into(), instance_id: legacy_golden::GOLDEN_INSTANCE.into() }, "0123456789abcdef0123456789abcdef"));
                     continue;
                 }
-                for c in CANARIES.iter().filter(|c| **c != "rosson" && **c != "9f2c0a1b3d4e5f60") {
+                for c in CANARIES.iter().filter(|c| **c != "rosita" && **c != "9f2c0a1b3d4e5f60") {
                     assert!(!wire.contains(c), "generic: canary {c:?}: {wire}");
                 }
                 assert_eq!(body["payload"]["title"], "K2");
@@ -296,9 +296,9 @@ fn dispatch_seals_per_device_and_the_phone_opens_it() {
     assert_eq!(on["v"], 1);
     assert_eq!(on["kind"], "thread");
     assert_eq!(on["kid"], k1.key_id);
-    assert_eq!(on["srv"], serde_json::json!({ "sub": "rosson", "iid": legacy_golden::GOLDEN_INSTANCE }));
+    assert_eq!(on["srv"], serde_json::json!({ "sub": "rosita", "iid": legacy_golden::GOLDEN_INSTANCE }));
     assert_eq!(on["bk"], "bk-test");
-    assert_eq!(on["title"], "Cortana");
+    assert_eq!(on["title"], "Corvina");
     assert_eq!(on["body"], "Deploy finished, 3 checks green 🚀");
     assert_eq!(off["body"], "New message in Thread", "previews off: today's generic line, inside the blob");
     assert_eq!(on["group"], "thread:c-77");
@@ -693,7 +693,7 @@ fn every_badge_and_alert_has_what_the_phone_matches_on() {
         assert_eq!(data["unreadTotal"], "3", "without it the phone ignores the push: {body}");
         assert_eq!(data["waitingTotal"], "1", "{body}");
         assert_eq!(data["badgeKey"], "bk-test", "{body}");
-        assert_eq!(data["subdomain"], "rosson", "{body}");
+        assert_eq!(data["subdomain"], "rosita", "{body}");
         assert_eq!(data["instanceId"], legacy_golden::GOLDEN_INSTANCE, "{body}");
         let wanted = if body["devices"][0]["platform"] == "apns" { serde_json::json!("t:c-1:42") } else { serde_json::Value::Null };
         assert_eq!(data["read"], wanted, "{body}");
@@ -724,7 +724,7 @@ fn every_badge_and_alert_has_what_the_phone_matches_on() {
     };
     let n = open_with(SealKind::Nudge, &relay.calls()[0].1);
     assert_eq!(n["bk"], "bk-test");
-    assert_eq!(n["srv"], serde_json::json!({ "sub": "rosson", "iid": legacy_golden::GOLDEN_INSTANCE }));
+    assert_eq!(n["srv"], serde_json::json!({ "sub": "rosita", "iid": legacy_golden::GOLDEN_INSTANCE }));
     assert_eq!(n["data"]["unreadTotal"], "3");
     assert_eq!(n["data"]["waitingTotal"], "1");
     assert_eq!(n["data"]["read"], "t:c-1:42");
@@ -785,7 +785,7 @@ fn the_nudge_fitter_trims_stale_first_then_read() {
     };
 
     // Short server name: everything fits, nothing is touched.
-    let out = fit(&badge(stale.clone(), read.clone()), "rosson").expect("fits");
+    let out = fit(&badge(stale.clone(), read.clone()), "rosita").expect("fits");
     assert_eq!(out["data"]["stale"].as_str().expect("stale").split(',').count(), 8);
     assert_eq!(out["data"]["read"].as_str().expect("read").split(',').count(), 8);
     assert!(out["data"].get("readMore").is_none());
@@ -805,7 +805,7 @@ fn the_nudge_fitter_trims_stale_first_then_read() {
     // Eight 128-byte ids alone don't fit: `stale` is gone, `read` shrinks from the end.
     let big: Vec<ReadEntry> =
         (0..8).map(|i| read_entry(ReadKind::Thread, &format!("{i}-{}", "x".repeat(READ_ID_MAX_BYTES - 2)), i as i64)).collect();
-    let out = fit(&badge(stale.clone(), big), "rosson").expect("fits");
+    let out = fit(&badge(stale.clone(), big), "rosita").expect("fits");
     assert!(out["data"].get("stale").is_none(), "stale goes first");
     assert_eq!(out["data"]["staleMore"], "1");
     assert_eq!(out["data"]["readMore"], "1");
@@ -815,7 +815,7 @@ fn the_nudge_fitter_trims_stale_first_then_read() {
     assert_eq!(out["data"]["unreadTotal"], "9");
 
     // Format 1 never gets there: no hint in its plaintext at all.
-    let v1 = e2e::nudge_plaintext_in(&badge(stale, read), &ctx("rosson".into()), seal::Format::V1);
+    let v1 = e2e::nudge_plaintext_in(&badge(stale, read), &ctx("rosita".into()), seal::Format::V1);
     assert_eq!(v1["data"], serde_json::json!({ "unreadTotal": "9", "waitingTotal": "2" }));
     e2e::fit_nudge(&v1).expect("totals fit format 1");
 
@@ -844,9 +844,9 @@ fn legacy_bodies_stay_byte_identical_with_keys_present() {
                 K2Cloud::with_config(
                     GatewayConfig {
                         url: url.clone(),
-                        tunnel: Some(("tunnel-tok".into(), "rosson".into())),
+                        tunnel: Some(("tunnel-tok".into(), "rosita".into())),
                         shared_token: Some("gw".into()),
-                        subdomain: "rosson".into(),
+                        subdomain: "rosita".into(),
                     },
                     sender,
                 )
@@ -895,7 +895,7 @@ fn switch_modes_and_overrides_follow_the_table() {
     assert_eq!(c.len(), 2);
     assert_eq!((c[0].0, tokens(&c[0].1)), (false, vec!["tok-sw-old".to_string()]));
     assert_eq!((c[1].0, tokens(&c[1].1)), (true, vec!["tok-sw-key".to_string()]));
-    assert_eq!(c[0].1["payload"]["body"], "Cortana needs you on a ticket", "old phone: today's push");
+    assert_eq!(c[0].1["payload"]["body"], "Corvina needs you on a ticket", "old phone: today's push");
     // sealed-only: generic for the old phone.
     let c = run(PushE2eMode::SealedOnly);
     assert_eq!(c.len(), 2);
@@ -969,7 +969,7 @@ fn sealed_waits_for_s1_and_never_falls_back() {
     e2e::note_relay_caps(&url2, true, false);
     let relay2 = Relay::new(true);
     K2Cloud::with_config(
-        GatewayConfig { url: url2.clone(), tunnel: None, shared_token: Some("gw".into()), subdomain: "rosson".into() },
+        GatewayConfig { url: url2.clone(), tunnel: None, shared_token: Some("gw".into()), subdomain: "rosita".into() },
         relay2.clone(),
     )
     .dispatch_in_mode(&event, "bk", &d, PushE2eMode::SealedWhenSupported)
@@ -1020,7 +1020,7 @@ fn restart_with_stored_s1_seals_the_first_push() {
     let calls = relay.calls();
     assert_eq!(calls.len(), 1);
     assert!(calls[0].2, "the first push after a restart is sealed");
-    assert!(!calls[0].1.to_string().contains("Cortana"), "no plaintext");
+    assert!(!calls[0].1.to_string().contains("Corvina"), "no plaintext");
 
     // A fresh install (nothing stored): today's path first.
     let fresh = unique_url("fresh");
@@ -1171,11 +1171,11 @@ fn alert_truncation_rule() {
     };
     let max = seal::max_json(SealKind::Alert);
     // Short: unchanged.
-    let v = e2e::alert_plaintext(&ev("hi", "Cortana"), &ctx).expect("v");
+    let v = e2e::alert_plaintext(&ev("hi", "Corvina"), &ctx).expect("v");
     assert_eq!(e2e::fit_alert(&v).expect("fit"), serde_json::to_vec(&v).expect("json"));
     // 140 chars of 4-byte emoji fits as is.
     let emoji = "🚀".repeat(140);
-    let v = e2e::alert_plaintext(&ev(&emoji, "Cortana"), &ctx).expect("v");
+    let v = e2e::alert_plaintext(&ev(&emoji, "Corvina"), &ctx).expect("v");
     let out: serde_json::Value = serde_json::from_slice(&e2e::fit_alert(&v).expect("fit")).expect("json");
     assert_eq!(out["body"].as_str().expect("b").chars().count(), 140);
     // A Thread preview is already capped at 140: a long one fits as is.
@@ -1303,7 +1303,7 @@ const MSG_CANARY: &str = "FULLTEXT-CANARY-31337";
 fn msg_thread(text: &str) -> PushEvent {
     let (_, e) = legacy_golden::golden_events().into_iter().find(|(n, _)| n == "thread-text-x1-preview").expect("e");
     let PushEvent::ThreadPost(mut t) = e else { unreachable!() };
-    t.msg = Some(ThreadMsg::new("item-9", t.seq, &t.conversation_id, "cortana", 1_760_960_000, ThreadMsgKind::Text, text));
+    t.msg = Some(ThreadMsg::new("item-9", t.seq, &t.conversation_id, "corvina", 1_760_960_000, ThreadMsgKind::Text, text));
     PushEvent::ThreadPost(t)
 }
 
@@ -1347,7 +1347,7 @@ fn msg_rides_only_inside_sealed_alerts() {
         assert_eq!(v["msg"]["id"], "item-9");
         assert_eq!(v["msg"]["seq"], 418);
         assert_eq!(v["msg"]["conversationId"], "c-77");
-        assert_eq!(v["msg"]["from"], "cortana");
+        assert_eq!(v["msg"]["from"], "corvina");
         assert_eq!(v["msg"]["at"], 1_760_960_000);
         assert_eq!(v["msg"]["kind"], "text");
     }
@@ -1371,7 +1371,7 @@ fn msg_rides_only_inside_sealed_alerts() {
         PushEvent::ThreadPost(t) => PushEvent::ThreadPost(ThreadPush { msg: None, ..t.clone() }),
         _ => unreachable!(),
     };
-    let stamp = PushStamp { subdomain: "rosson".into(), instance_id: "x".into() };
+    let stamp = PushStamp { subdomain: "rosita".into(), instance_id: "x".into() };
     assert_eq!(K2Cloud::payload(&event, &stamp, "bk"), K2Cloud::payload(&without, &stamp, "bk"));
     // Generic (sealed-only, unkeyed): no msg.
     relay.clear();
@@ -1393,7 +1393,7 @@ fn msg_text_is_cut_at_the_bucket_edge() {
         kid: "0011223344556677".into(),
         ctr: 1_760_960_000_123,
         ts: 1_760_960_000,
-        stamp: PushStamp { subdomain: "rosson".into(), instance_id: "9f2c0a1b3d4e5f60".into() },
+        stamp: PushStamp { subdomain: "rosita".into(), instance_id: "9f2c0a1b3d4e5f60".into() },
         badge_key: "0123456789abcdef0123456789abcdef".into(),
     };
     let max = seal::max_json(SealKind::Alert);
@@ -1734,7 +1734,7 @@ fn stale_badge() -> BadgePush {
 /// `plain` on the wire holds nothing but the server stamp: no name, id or
 /// preview (the stamp is what a phone with no key routes on).
 fn assert_no_content(plain: &str, what: &str) {
-    for c in CANARIES.iter().filter(|c| **c != "rosson" && **c != "9f2c0a1b3d4e5f60") {
+    for c in CANARIES.iter().filter(|c| **c != "rosita" && **c != "9f2c0a1b3d4e5f60") {
         assert!(!plain.contains(c), "{what}: {c:?} in the clear: {plain}");
     }
 }
@@ -1746,7 +1746,7 @@ fn assert_bare_badge(body: &serde_json::Value, what: &str) {
     assert!(!wire.contains("stale"), "{what}: {wire}");
     assert!(body["payload"]["data"].get("read").is_none() && body["payload"]["data"].get("readMore").is_none(), "{what}: {wire}");
     let bare = PushEvent::Badge(BadgePush { stale: StaleHint::default(), read: ReadHint::default(), ..stale_badge() });
-    let stamp = PushStamp { subdomain: "rosson".into(), instance_id: instance_id() };
+    let stamp = PushStamp { subdomain: "rosita".into(), instance_id: instance_id() };
     assert_eq!(body["payload"], K2Cloud::payload(&bare, &stamp, LEAK_BK), "{what}: today's badge, no hints");
     let data = body["payload"]["data"].as_object().expect("data");
     let mut keys: Vec<&str> = data.keys().map(String::as_str).collect();
@@ -1904,9 +1904,9 @@ fn a_sealed_send_that_cannot_connect_tries_nothing_else() {
         let cloud = K2Cloud::with_config(
             GatewayConfig {
                 url: url.clone(),
-                tunnel: Some(("tunnel-tok".into(), "rosson".into())),
+                tunnel: Some(("tunnel-tok".into(), "rosita".into())),
                 shared_token: Some("shared-tok".into()),
-                subdomain: "rosson".into(),
+                subdomain: "rosita".into(),
             },
             Arc::new(SealedSendsFail(relay.clone())),
         );
@@ -2180,9 +2180,9 @@ pub(super) fn loopback_cloud(url: &str) -> K2Cloud {
     K2Cloud::with_config(
         GatewayConfig {
             url: url.into(),
-            tunnel: Some(("tunnel-tok".into(), "rosson".into())),
+            tunnel: Some(("tunnel-tok".into(), "rosita".into())),
             shared_token: Some("shared-tok".into()),
-            subdomain: "rosson".into(),
+            subdomain: "rosita".into(),
         },
         Arc::new(HttpDispatchSender),
     )
@@ -2210,7 +2210,7 @@ fn over_a_real_socket_a_refused_sealed_alert_shows_nothing() {
     assert_eq!(seen[1].1["payload"], serde_json::json!({ "data": { "kind": "nudge", "v": "1" } }));
     for (head, body) in &seen {
         assert!(head.starts_with("POST /push/dispatch "), "{head}");
-        assert!(head.to_ascii_lowercase().contains("x-k2-subdomain: rosson"), "the per-daemon path: {head}");
+        assert!(head.to_ascii_lowercase().contains("x-k2-subdomain: rosita"), "the per-daemon path: {head}");
         assert!(!head.contains("shared-tok"), "{head}");
         assert_no_content(head, "headers");
         assert_no_canary(&body.to_string(), "429 body");
@@ -2558,7 +2558,7 @@ fn a_home_chat_push_to_a_keyless_or_e2e_off_phone_is_generic_byte_for_byte() {
     let (_, k) = phone_key(61);
     let devices = vec![register("hc-off-1", "apns", "tok-hc-off-1", true, None), register("hc-off-2", "fcm", "tok-hc-off-2", true, Some(&k))];
     let event = home_chat_event(HC_SECRET);
-    let stamp = PushStamp { subdomain: "rosson".into(), instance_id: legacy_golden::GOLDEN_INSTANCE.into() };
+    let stamp = PushStamp { subdomain: "rosita".into(), instance_id: legacy_golden::GOLDEN_INSTANCE.into() };
     for (mode, devs) in [(PushE2eMode::Off, &devices[..]), (PushE2eMode::SealedWhenSupported, &devices[..1]), (PushE2eMode::SealedOnly, &devices[..1])] {
         let url = unique_url("hc-generic");
         let relay = Relay::new(true);
@@ -2694,7 +2694,7 @@ fn home_read_hints_and_home_unread_on_the_nudge() {
         kid: "0123456789abcdef".into(),
         ctr: 1_800_000_000_000,
         ts: 1_800_000_000,
-        stamp: PushStamp { subdomain: "rosson-office".into(), instance_id: uuid::Uuid::new_v4().to_string() },
+        stamp: PushStamp { subdomain: "rosita-office".into(), instance_id: uuid::Uuid::new_v4().to_string() },
         badge_key: LEAK_BK.into(),
     };
     let v1: serde_json::Value = serde_json::from_slice(&e2e::fit_nudge_in(&e2e::nudge_plaintext(&b, &ctx), seal::Format::V1).expect("fits format 1")).expect("json");

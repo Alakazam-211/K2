@@ -76,7 +76,7 @@ fn a_code_typed_into_a_body_has_no_record() {
         assert_eq!(s, "404 Not Found", "{code}: {v}");
         assert!(v["error"]["hint"].as_str().unwrap().contains("proves nothing"), "{v}");
     }
-    let (s, _) = call(&Who::Owner, &[("code", "rosson")]);
+    let (s, _) = call(&Who::Owner, &[("code", "rosita")]);
     assert_eq!(s, "404 Not Found");
     let (s, _) = call(&Who::Owner, &[]);
     assert_eq!(s, "400 Bad Request");

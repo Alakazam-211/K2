@@ -1,6 +1,6 @@
 //! Who may do what (§8.2, §11.2, KV15, KV16, VS1-deferred).
 //!
-//! 0.45.2 rules (Rosson on the four must-fixes):
+//! 0.45.2 rules (the four must-fixes):
 //! - The raw owner token keeps owner rights for loosening and reveal
 //!   (VS1 is deferred). Every widening is audited. Reveal still needs an
 //!   owner confirm (KV4/KV7). A future person-proof (signed Mac app
@@ -123,7 +123,7 @@ pub struct Facts<'a> {
     pub human_given: bool,
     /// Does the actor's own workspace hold an explicit grant on it?
     pub own_ws_has_grant: bool,
-    /// Accepting is consent (Rosson 2026-10-30): set only when this secret
+    /// Accepting is consent: set only when this secret
     /// is a copy another agent handed to this workspace **and a person
     /// accepted it** here (`k2 vault incoming accept`, the Thread card,
     /// Settings → Vault → Incoming). It is the ceiling the accept card
@@ -203,8 +203,8 @@ pub fn can_see(actor: &Actor, f: &Facts<'_>, granted_to_actor: bool) -> bool {
     }
 }
 
-/// Accepting is consent (Rosson 2026-10-30, "The things you get in your
-/// vault shouldn't be limited in this way"): after a person accepted a
+/// Accepting is consent (the things you get in your
+/// vault shouldn't be limited in this way): after a person accepted a
 /// handed-off secret into a workspace, that workspace's own agents may take
 /// it at any delivery up to the ceiling the accept card showed, with no
 /// second owner confirm. Only:
@@ -373,8 +373,8 @@ pub fn can_grant(actor: &Actor, f: &Facts<'_>, consumer: &Consumer, delivery: De
 ///   encryption key, the copy of Sew's master key that moving off K2 (Sew's
 ///   export/import, SW-8) needs. Owner only: Admins, Members and agents are
 ///   refused.
-/// - `sew-recovery-key`: the same item's name before 0.46.8 (Rosson
-///   2026-10-30: "move that to the vault"). The daemon moves it to
+/// - `sew-recovery-key`: the same item's name before 0.46.8.
+///   The daemon moves it to
 ///   `sew-launch-key` at start; until it has, the old name follows the same
 ///   Owner-only rule, so an upgrade never widens who can read it.
 pub const PERSON_REVEALABLE_SYSTEM: &[(&str, &str)] = &[("sew", "sew-launch-key"), ("sew", "sew-recovery-key")];

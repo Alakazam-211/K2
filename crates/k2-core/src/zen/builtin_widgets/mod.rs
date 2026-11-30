@@ -23,35 +23,35 @@
 
 use std::fmt;
 
-/// The Diary widget (UWB21, UWB24; Rosson 2026-10-07), as first released.
+/// The Diary widget (UWB21, UWB24), as first released.
 pub const DIARY_WIDGET: &str = "k2:diary@1";
 
-/// The Diary every new Diary Garden uses (Rosson 2026-10-08, for 0.45.2):
+/// The Diary every new Diary Garden uses (for 0.45.2):
 /// @1 plus your sent words staying dark ink, markdown built as nodes, and a
 /// ghost teasing in the empty pen. `diary-2.toml` moves the template to it.
 pub const DIARY_WIDGET_LATEST: &str = "k2:diary@2";
 
-/// The Kanban board (Rosson 2026-10-15, for 0.45.7): columns and cards in
+/// The Kanban board (for 0.45.7): columns and cards in
 /// the widget's Garden data (`data:k2:kanban`), the catalog's
 /// `kanban-1.toml` fills the window with it.
 pub const KANBAN_WIDGET: &str = "k2:kanban@1";
 
-/// The Kanban every new Kanban Garden uses (Rosson 2026-10-18, for 0.46.1):
+/// The Kanban every new Kanban Garden uses (for 0.46.1):
 /// @1's board with the Thread panel in K2's Thread look (bubbles, "author ·
 /// time", round Send, the working ear) and K2 Companion's colours as its
 /// default. `kanban-2.toml` moved the template to it; an own copy keeps @1.
-/// @3 (Rosson 2026-10-20, for 0.46.3): @2 with K2's stick-to-bottom in the
+/// @3 (for 0.46.3): @2 with K2's stick-to-bottom in the
 /// Thread panel. A message arriving never moves a reader who scrolled up
 /// (WebKit reset @2's rebuilt list to the top); a "new messages" pill
 /// counts what came in below. `kanban-3.toml` moved the template; an own
 /// copy keeps the board it has.
-/// @4 (Rosson 2026-10-20, Thread parity for 0.46.3): @3 with the Thread's
+/// @4 (Thread parity for 0.46.3): @3 with the Thread's
 /// files and links: attachment chips (ok / changed / gone / hidden), images
 /// drawn from K2's thumbnails, workspace file links, picked files riding a
 /// post, mark-read, delta catch-up and paging back. `kanban-4.toml` moves
 /// the template; an own copy keeps the board it has.
-/// @5 (Rosson 2026-10-24, for 0.46.4: "the Kanban should get the same
-/// update"): the board alone. Its Thread is K2's own Conversation widget in
+/// @5 (0.46.4: the Kanban gets the same
+/// update): the board alone. Its Thread is K2's own Conversation widget in
 /// a collapsible "Thread" column beside it (`pick = "all"`, following the
 /// board), so nothing of the Thread is redrawn; the board's Thread button
 /// folds that column and Send board posts to the agent its header shows.
@@ -72,7 +72,7 @@ pub const BOX_DISK_WIDGET: &str = "k2:box-disk@1";
 pub const WORK_INBOX_WIDGET: &str = "k2:work-inbox@1";
 pub const REVIEW_WIDGET: &str = "k2:review@1";
 
-/// The Board (plan-board-garden-v1; Rosson 2026-11-01): a whiteboard for
+/// The Board (plan-board-garden-v1): a whiteboard for
 /// the person and their agents, its boards in its Garden data
 /// (`data:k2:board`), which agents change through `k2 board`. A Beta behind
 /// the Board core: `board-1.toml` places it beside K2's Conversation.
@@ -90,7 +90,7 @@ pub fn tab_only_refusal(widget: &str) -> Option<String> {
         .then(|| format!("'{widget}' runs only in a board file's tab; a Garden places Board as {BOARD_WIDGET}"))
 }
 
-/// The canvas (the Compute Garden, Rosson 2026-11-03): a page of tiles the
+/// The canvas (the Compute Garden): a page of tiles the
 /// person shows or hides, kept in their private saves. Its tiles: Compute
 /// load (`compute.nodes`) and Agents (every agent the Garden reaches, a
 /// pick opening in the Thread beside it). Later tiles drop in as new
@@ -201,7 +201,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("card.js", include_str!("money-alerts-1/card.js")),
         ],
     },
-    // The Kanban Garden's board (0.45.7): ported from Rosson's Roadmap
+    // The Kanban Garden's board (0.45.7): ported from a Roadmap
     // board widget, generic, its cards and columns in Garden data.
     BuiltinWidget {
         name: "kanban",
@@ -216,7 +216,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("dock.js", include_str!("kanban-1/dock.js")),
         ],
     },
-    // The Kanban's second version (0.46.1, Rosson 2026-10-18): the Thread
+    // The Kanban's second version (0.46.1): the Thread
     // panel wears K2's Thread look in K2 Companion's colours. Its board
     // code (md.js, kanban.js, picker.js) is @1's; dock.js, kanban.css and
     // index.html are new. `kanban-1/` stays as shipped.
@@ -233,7 +233,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("dock.js", include_str!("kanban-2/dock.js")),
         ],
     },
-    // The Kanban's third version (0.46.3, Rosson 2026-10-20): @2 with the
+    // The Kanban's third version (0.46.3): @2 with the
     // Thread panel patched in place instead of rebuilt, K2's stick-to-bottom
     // (hooks/useStickToBottom.ts) and a "new messages" pill. Only dock.js and
     // kanban.css are new; the rest is @2's file, byte for byte. `kanban-2/`
@@ -251,7 +251,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("dock.js", include_str!("kanban-3/dock.js")),
         ],
     },
-    // The Kanban's fourth version (0.46.3 Thread parity, Rosson 2026-10-20):
+    // The Kanban's fourth version (0.46.3 Thread parity):
     // @3 with the Thread panel's files (chips, pictures through <img> data:
     // URLs), workspace file links, K2's picker in the message box,
     // mark-read, delta catch-up and paging back, each behind `k2.can`. Only
@@ -270,7 +270,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("dock.js", include_str!("kanban-4/dock.js")),
         ],
     },
-    // The Kanban's fifth version (0.46.4, Rosson 2026-10-24): the board
+    // The Kanban's fifth version (0.46.4): the board
     // alone. The Thread is K2's built-in Conversation in its own column of
     // the Garden page (`kanban-5.toml`), so dock.js and picker.js are gone;
     // thread.js folds that column and sends the board to the agent it
@@ -347,8 +347,8 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("card.js", include_str!("money-alerts-2/card.js")),
         ],
     },
-    // The data-source cards' third version (0.46.4, Rosson 2026-10-23: "not
-    // useful"): @2 without "Ask an agent" on a tile, a row or the money
+    // The data-source cards' third version (0.46.4: "Ask
+    // an agent" was not useful): @2 without "Ask an agent" on a tile, a row or the money
     // banner (`sources-kit-3/`, and money-alerts' own button). Manifest,
     // page and style are @2's bytes; @1 and @2 stay as shipped (their button
     // now gets k2.sources.ask's `retired` answer).
@@ -417,8 +417,8 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("card.js", include_str!("box-disk-1/card.js")),
         ],
     },
-    // The Workbench (0.46.7, research-t3code-ui-as-garden-v1; Rosson
-    // 2026-10-29: "build the garden and I'll try it out"): the inbox of
+    // The Workbench (0.46.7, research-t3code-ui-as-garden-v1):
+    // the inbox of
     // worktree agents and the review beside K2's own Conversation widget
     // (`workbench-1.toml`). Both share `workbench-kit/`.
     BuiltinWidget {
@@ -443,7 +443,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("review.js", include_str!("review-1/review.js")),
         ],
     },
-    // The Board (plan-board-garden-v1, Rosson 2026-11-01): readable source
+    // The Board (plan-board-garden-v1): readable source
     // in the widget's load order (no minifier); only host.js and store.js
     // call `k2.*`. A Beta behind the Board core (`board-1.toml`).
     BuiltinWidget {
@@ -508,7 +508,7 @@ pub const BUILTIN_WIDGETS: &[BuiltinWidget] = &[
             ("ui.js", include_str!("board-file-2/ui.js")),
         ],
     },
-    // The canvas (the Compute Garden, Rosson 2026-11-03): the host and its
+    // The canvas (the Compute Garden): the host and its
     // registry (canvas.js), then one script and style per tile, then
     // start.js, in index.html's order.
     BuiltinWidget {
@@ -758,7 +758,7 @@ mod tests {
             })
             .collect();
         // @2 adds PixiJS (the paper under the words) and Tone.js (the room's
-        // music), Rosson 2026-10-08.
+        // music).
         let want: &[(&str, &str)] = if w.id() == DIARY_WIDGET {
             &[("perfect-freehand", "1"), ("font-caveat", "5")]
         } else {
@@ -793,7 +793,7 @@ mod tests {
         }
         let code: usize = w.files.iter().filter(|(f, _)| *f != "manifest.json").map(|(_, b)| b.len()).sum();
         assert!(code <= crate::zen::bundle::WARN_CODE_BYTES, "WS8: {} is {code} bytes of code", w.id());
-        // Rosson 2026-10-08: one page per agent on THIS computer. K2 binds
+        // One page per agent on THIS computer. K2 binds
         // the grant to `{server: "local"}`; the page list keeps only
         // `<handle>::local` rows as a second lock.
         assert!(js.contains("var LOCAL_HOST = 'local'") && js.contains(".filter(isLocal)"), "the Diary keeps local agents only");
@@ -811,7 +811,7 @@ mod tests {
         }
     }
 
-    /// k2:diary@2 (Rosson 2026-10-08): what you sent stays dark ink, words
+    /// k2:diary@2: what you sent stays dark ink, words
     /// read as markdown built as nodes, and the ghost in the empty pen only
     /// ever teases for fears, secrets, names and memories, never anything
     /// real and sensitive (its words go to an agent).
@@ -840,7 +840,7 @@ mod tests {
             assert!(js.contains(needle), "diary.js lost {needle}");
         }
         // No plain "write here" anywhere, and no buttons on the page but its
-        // corners (Rosson 2026-10-08: no seal, no whispers switch).
+        // corners (no seal, no whispers switch).
         assert!(!html.contains("placeholder=") && !js.contains(".placeholder = '") && !html.contains("id=\"hint\""), "a plain prompt is back");
         assert!(html.contains("aria-label=\"Write in the diary\""), "the pen keeps a name for screen readers");
         assert!(!html.contains("id=\"send\"") && !html.contains("id=\"whispers\"") && !js.contains("AudioContext"), "seal and whispers are gone");
@@ -854,7 +854,7 @@ mod tests {
         // them; an older K2's row shows nothing extra.
         assert!(js.contains("function counted(row)") && js.contains("if (!c || typeof c !== 'object') return null"), "counts are feature-detected");
         assert!(js.contains("clamp(q[0], SCRIBE_PAD, SCRIBE_W - SCRIBE_PAD)"), "scribble points stay inside the drawing");
-        // Ink, paper and sound (Rosson 2026-10-08). The working scribble is
+        // Ink, paper and sound. The working scribble is
         // the old wild stroked pen ("more scary/chaotic"); perfect-freehand
         // draws only the flourish, the blots and the speaker.
         for needle in ["function inkOutline(", "simulatePressure: o.pressure !== false", "function frustration()", "p.style.strokeDashoffset = String(len)"] {
@@ -909,7 +909,7 @@ mod tests {
         }
     }
 
-    /// k2:kanban@1 (Rosson 2026-10-15, for 0.45.7): a clean custom widget
+    /// k2:kanban@1 (for 0.45.7): a clean custom widget
     /// that keeps its board in Garden data, renders notes with the bundled
     /// marked + DOMPurify, drags with pointer events, and ships none of the
     /// Roadmap board's K2-internal cards or hints.
@@ -927,7 +927,7 @@ mod tests {
         }
     }
 
-    /// k2:kanban@2 (Rosson 2026-10-18, for 0.46.1): @1's board, clean the
+    /// k2:kanban@2 (for 0.46.1): @1's board, clean the
     /// same way, with the Thread panel in K2's Thread look (ThreadZenKit:
     /// bubbles yours right / the agent's left, "author · time" under each,
     /// markdown, a round Send, Enter sends and Shift+Enter is a new line, the
@@ -1006,7 +1006,7 @@ mod tests {
         assert!(!css.contains("clip-path") && !css.contains("chamfer"), "no chamfered corners");
     }
 
-    /// k2:kanban@3 (Rosson 2026-10-20, for 0.46.3): @2's widget with only
+    /// k2:kanban@3 (for 0.46.3): @2's widget with only
     /// the Thread panel's scrolling changed. A message arriving while the
     /// reader is scrolled up leaves them where they are (the list is patched,
     /// never rebuilt: WebKit put @2's rebuilt list back at the top) and a
@@ -1047,7 +1047,7 @@ mod tests {
         }
     }
 
-    /// k2:kanban@4 (Rosson 2026-10-20, Thread parity for 0.46.3): "app
+    /// k2:kanban@4 (Thread parity for 0.46.3): "app
     /// gateway and garden gateway both need the attachments and any other
     /// systems to match parity with the new thread features." @3's widget
     /// with the Thread panel's files and links: chips with their state (a
@@ -1112,8 +1112,8 @@ mod tests {
         }
     }
 
-    /// k2:kanban@5 (Rosson 2026-10-24, for 0.46.4: "the Kanban should get
-    /// the same update"): the board alone. The Thread is K2's built-in
+    /// k2:kanban@5 (0.46.4: the Kanban gets
+    /// the same update): the board alone. The Thread is K2's built-in
     /// Conversation in the page's "Thread" column, so no Thread is redrawn
     /// here: no dock.js, no picker.js, no bubbles, no message box, and no
     /// thread:read. thread.js folds that column (`k2.layout.toggle`) and
@@ -1248,7 +1248,7 @@ mod tests {
                 assert!(ok, "{name} calls k2.{call}, which isn't a widget helper");
             }
             // Generic: none of the Roadmap board's internal cards or hints.
-            for bad in ["Rosson", "Roadmap", "k2::local", "Parked", "Owned elsewhere", "ranking", "0.45.4", "0.46", "K2_ADDRESS"] {
+            for bad in ["Rosita", "Roadmap", "k2::local", "Parked", "Owned elsewhere", "ranking", "0.45.4", "0.46", "K2_ADDRESS"] {
                 assert!(!js.contains(bad), "{name} still has '{bad}'");
             }
         }
@@ -1315,7 +1315,7 @@ mod tests {
         }
     }
 
-    /// 0.46.4 (Rosson 2026-10-23: "not useful"): the @3 cards draw no "Ask an
+    /// 0.46.4 ("not useful"): the @3 cards draw no "Ask an
     /// agent" button and never call k2.sources.ask (it answers `retired`).
     /// Apart from that, @3 is @2: the same manifest, page, style and kit.
     #[test]
@@ -1356,8 +1356,8 @@ mod tests {
 
     /// Box usage's Garden card (0.46.4): a clean custom widget with no caps
     /// that reads only the garden-local `app.resources`, writes nothing,
-    /// posts nothing, and has no buttons at all (no Ask button: Rosson
-    /// 2026-10-23 retired them from K2's cards).
+    /// posts nothing, and has no buttons at all (no Ask button: they
+    /// were retired from K2's cards).
     #[test]
     fn the_box_disk_card_is_read_only() {
         let w = builtin_widget(&parse_widget_ref(BOX_DISK_WIDGET).expect("parses")).expect("k2:box-disk@1 ships");
@@ -1434,7 +1434,7 @@ mod tests {
         }
     }
 
-    /// The Board (plan-board-garden-v1 S6; Rosson 2026-11-01): a clean
+    /// The Board (plan-board-garden-v1 S6): a clean
     /// custom widget in readable source, loaded in its build order; only the
     /// prd-board-tab-v1 BT-17: the tab's Board is as clean as the Garden's. Only host.js and store.js call `k2.*`, only
     /// catalog verbs or runtime members; the frame never sees a file's bytes and never saves a whole board.

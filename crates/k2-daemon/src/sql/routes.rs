@@ -649,7 +649,7 @@ pub fn handle_dsn(params: &HashMap<String, String>) -> CliResponse {
     }
 }
 
-/// `k2 db dsn` answers (0.46.11, field report F1; Rosson's Q2 answered by
+/// `k2 db dsn` answers (0.46.11, field report F1; Q2 answered by
 /// the PRD's default): no password unless `reveal` (`--reveal`). `dsnHint`
 /// says how to get the full DSN, or how not to need it (`k2 db run`).
 pub(crate) fn dsn_answer(mut v: serde_json::Value, reveal: bool) -> serde_json::Value {

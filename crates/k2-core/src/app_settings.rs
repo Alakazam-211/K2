@@ -397,7 +397,7 @@ pub struct AppSettings {
     pub workspace_layouts: HashMap<String, serde_json::Value>,
     #[serde(default = "default_agent")]
     pub default_agent: String,
-    /// 0.46.13 (Rosson): the server's default model per harness, keyed by
+    /// 0.46.13: the server's default model per harness, keyed by
     /// the CLI's name (`claude`, `codex`, `grok`, `gemini`, `cursor-agent`,
     /// `pi`), e.g. `{"claude": "opus"}`. K2 passes it as the CLI's model
     /// flag on every fresh launch, under a workspace's own default
@@ -536,7 +536,7 @@ pub struct AppSettings {
     /// One record per token for the usage percent
     /// (prd-usage-single-source-v1). Owner-only. Off = today's behaviour
     /// (the shared file plus the per-token row). Default MUST stay OFF until
-    /// Rosson's smoke test says otherwise.
+    /// a smoke test says otherwise.
     #[serde(default)]
     pub usage_single_record: bool,
     /// "Show Antigravity limits" (research-antigravity-usage-v1 §4A):
@@ -557,7 +557,7 @@ pub struct AppSettings {
     /// Agent names in Activity Monitor
     /// ([`crate::terminal::agent_process_name`]): new Claude Code sessions
     /// run from a hard link named after their agent, so the process shows
-    /// as `cortana`, not `2.1.322`. Owner only. Off by default; off changes
+    /// as `corvina`, not `2.1.322`. Owner only. Off by default; off changes
     /// nothing about how agents launch. Mirrored into
     /// `agent_process_name::set_enabled`.
     #[serde(default)]
@@ -594,7 +594,7 @@ pub struct AppSettings {
     pub home_chat_push: bool,
     /// Message text in Home chat pushes (D6): the owner's server switch. It
     /// is the one switch behind Sew's `notifications.mgmt_preview`. Default
-    /// ON (Rosson 11-18): it only takes effect once `home_chat_push` is on,
+    /// ON: it only takes effect once `home_chat_push` is on,
     /// and the text is sealed to the person's own phone.
     #[serde(default = "default_true")]
     pub home_chat_push_previews: bool,
@@ -673,8 +673,8 @@ pub struct AppSettings {
     /// (prd-agent-settings-cards-v1 §2.1): the global switch. Persisted
     /// mirror of `K2_PERMISSION_CARDS` (force-on);
     /// `permission::gate::server_on()` is true when EITHER is set.
-    /// Owner-only to change. **Default ON** from 0.46.11 (Rosson
-    /// 2026-11-10: owners grant each agent from its workspace settings
+    /// Owner-only to change. **Default ON** from 0.46.11 (owners
+    /// grant each agent from its workspace settings
     /// without hunting for this switch first). It only lets an agent whose
     /// own "Let this agent ask for permission" is on ask; a person still
     /// allows every card. An existing server is moved over once by
@@ -734,8 +734,8 @@ pub struct AppSettings {
     pub card_for_preview: bool,
     /// Garden access lists, Settings → Gardens (prd-garden-access-v1 G0):
     /// one list per Garden of the agents who may edit it, and each Garden's
-    /// History. Wire `gardenAccess`. **Always true from 0.46.3** (Rosson
-    /// 2026-10-23: no on/off switch): [`load`] reports true whatever an
+    /// History. Wire `gardenAccess`. **Always true from 0.46.3** (no
+    /// on/off switch): [`load`] reports true whatever an
     /// older file stored, and [`update`] refuses `false`. Kept on the wire
     /// so a client can tell a 0.46.3+ daemon from an older one.
     #[serde(default = "default_true")]
@@ -744,8 +744,8 @@ pub struct AppSettings {
     /// (beta)" (wire `apps`; 0.46.2 and older wrote `appsPreview`, which
     /// [`normalize_legacy_apps`] maps). Persisted mirror of `K2_APPS`
     /// (force-on); `deploy::enabled()` is true when EITHER is set.
-    /// Owner-only to change. **Default ON** since 0.46.3 (Rosson
-    /// 2026-10-20): it opens the guarded container path, the owner-approved
+    /// Owner-only to change. **Default ON** since 0.46.3:
+    /// it opens the guarded container path, the owner-approved
     /// process exception and the read/setup routes. It never opens the
     /// unwalled process engine: that is [`Self::apps_process_engine`].
     #[serde(default = "default_true")]
@@ -793,7 +793,7 @@ pub struct AppSettings {
     /// daemon mirrors it in `crate::postal::set_enabled`.
     #[serde(default)]
     pub postal_enabled: bool,
-    /// Who accepts a Postal friend request (Rosson's 11-08 answer 2): the
+    /// Who accepts a Postal friend request: the
     /// Owner, and Admins too when the Owner turns this on. Default OFF.
     #[serde(default)]
     pub postal_admins_may_accept: bool,
@@ -816,8 +816,8 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub llm_accounts_storage: String,
     /// Settings → General → "Allow cloning agents to people's personal
-    /// computers" (prd-clone-carries-threads-and-vault-v1 §4.2, D2 as
-    /// decided by Rosson 2026-10-16: **defaults ON**, so today's behaviour
+    /// computers" (prd-clone-carries-threads-and-vault-v1 §4.2, D2:
+    /// **defaults ON**, so today's behaviour
     /// holds until the owner restricts it). When off, the clone doors that
     /// hand a bundle to a person's computer (`clone/pack`, and `clone/bundle`
     /// called by a login) refuse Admin/Member logins with
@@ -967,8 +967,8 @@ pub struct AppSettings {
     /// ([`de_push_e2e`]); [`update`] refuses one. Wire name `pushE2E`.
     #[serde(rename = "pushE2E", default = "default_push_e2e", deserialize_with = "de_push_e2e")]
     pub push_e2e: String,
-    /// Owner-linked accounts (prd-thread-push-notifications-v1, Rosson
-    /// 2026-10-11): Connect usernames that ARE the server owner, e.g. the
+    /// Owner-linked accounts (prd-thread-push-notifications-v1):
+    /// Connect usernames that ARE the server owner, e.g. the
     /// login the owner's phone uses. They resolve to the person key
     /// `owner` for notification prefs, coalescing and the push
     /// `principal` — IDENTITY only, never privilege (their role is
@@ -1762,7 +1762,7 @@ fn env_truthy(key: &str) -> bool {
 }
 
 /// The 0.46.3 one-time migration of the App runtime switch, on a stored
-/// settings object (Rosson 2026-10-20: Apps on for real).
+/// settings object (Apps on for real).
 ///
 /// A file without the `apps` key was written by 0.46.2 or older. Those
 /// always wrote `appsPreview` (false by default serialization), so a stored
@@ -1878,7 +1878,7 @@ pub enum PermissionCardsDefault {
 }
 
 /// The 0.46.11 one-time move to "permission cards on by default" for a
-/// server that already has a settings file (Rosson 2026-11-10). Called at
+/// server that already has a settings file. Called at
 /// daemon boot, before the setting is synced into the gate.
 ///
 /// Every save from 0.46.3 to 0.46.10 wrote the whole struct, so a stored
@@ -2074,7 +2074,7 @@ pub enum NewServerDefaults {
     TurnedOn,
 }
 
-/// 0.46.11 (Rosson, through K2): the Get started list (`setupChecklist`)
+/// 0.46.11 (through K2): the Get started list (`setupChecklist`)
 /// and Kessel at first run (`kesselFirstRun`) start on for a brand-new
 /// server only. Called once per daemon boot, right after the database
 /// opens. The serde defaults stay off, so a settings file that leaves the
@@ -2135,7 +2135,7 @@ pub struct OrgChartNight {
     #[serde(default = "default_org_last_call_at")]
     pub last_call_at: String,
     /// The read marker's new day starts (the bulletin pops up again). The
-    /// PRD's `editionAt` is read as this (Rosson, answer 7: no editions).
+    /// PRD's `editionAt` is read as this (answer 7: no editions).
     #[serde(default = "default_org_day_starts_at", alias = "editionAt")]
     pub day_starts_at: String,
 }
@@ -2294,7 +2294,7 @@ pub fn update(mut partial: serde_json::Value) -> Result<AppSettings, String> {
     if let Some(v) = partial.get_mut(PERMISSION_APPROVERS_KEY) {
         *v = serde_json::json!(check_permission_approvers(v)?);
     }
-    // 0.46.3 (Rosson 2026-10-23): Garden access has no off switch.
+    // 0.46.3: Garden access has no off switch.
     if let Some(v) = partial.get("gardenAccess") {
         if v != &serde_json::Value::Bool(true) {
             return Err(GARDEN_ACCESS_ALWAYS_ON.to_string());
@@ -2755,7 +2755,7 @@ mod tests {
         assert_eq!(loaded.terminal.font_size, 15);
     }
 
-    /// Garden access has no off switch (0.46.3, Rosson 2026-10-23): a new
+    /// Garden access has no off switch (0.46.3): a new
     /// install reads true, a file that stored the retired `false` reads
     /// true, and a write of `false` is refused with nothing written.
     #[test]
@@ -2981,9 +2981,9 @@ mod tests {
 
         // save → load preserves an explicit value.
         let mut s = AppSettings::default();
-        s.owner_display_name = Some("Rosson".to_string());
+        s.owner_display_name = Some("Rosita".to_string());
         save(&s).expect("save");
-        assert_eq!(load().owner_display_name.as_deref(), Some("Rosson"));
+        assert_eq!(load().owner_display_name.as_deref(), Some("Rosita"));
 
         // update() deep-merge ingests the camelCase key like any other
         // field (the generic /cli/settings/update path), no bespoke route.

@@ -1,4 +1,4 @@
-//! Person names (0.46.0, Rosson 2026-10-17). An optional first and last
+//! Person names (0.46.0). An optional first and last
 //! name for every person, daemon-owned so every client shows the same.
 //! Mirrors [`crate::person_color`].
 //!
@@ -140,7 +140,7 @@ impl<'a> Sender<'a> {
 
 /// The identity a sender is STAMPED with — `[from …]`, Thread `from`,
 /// ticket comment authors, review-note authors, delivery labels (0.46.0,
-/// Rosson 2026-10-17: identity = username everywhere it matters).
+/// Identity = username everywhere it matters).
 ///
 /// - the owner token → the owner's linked account's username
 ///   ([`owner_login`]), else `owner`;
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn normalize_trims_and_clears() {
-        assert_eq!(normalize("  Rosson ").expect("ok").as_deref(), Some("Rosson"));
+        assert_eq!(normalize("  Rosita ").expect("ok").as_deref(), Some("Rosita"));
         assert_eq!(normalize("").expect("ok"), None);
         assert_eq!(normalize("   ").expect("ok"), None);
         assert_eq!(normalize("Mary Ann").expect("ok").as_deref(), Some("Mary Ann"), "inner spaces stay");
@@ -374,12 +374,12 @@ mod tests {
 
     #[test]
     fn full_name_joins_either_or_both() {
-        assert_eq!(full_name(Some("Rosson"), Some("Long")).as_deref(), Some("Rosson Long"));
-        assert_eq!(full_name(Some("Rosson"), None).as_deref(), Some("Rosson"));
+        assert_eq!(full_name(Some("Rosita"), Some("Long")).as_deref(), Some("Rosita Long"));
+        assert_eq!(full_name(Some("Rosita"), None).as_deref(), Some("Rosita"));
         assert_eq!(full_name(None, Some("Long")).as_deref(), Some("Long"));
         assert_eq!(full_name(None, None), None);
         assert_eq!(full_name(Some(" "), Some("")), None);
-        assert_eq!(full_name(Some(" Rosson "), Some(" Long ")).as_deref(), Some("Rosson Long"));
+        assert_eq!(full_name(Some(" Rosita "), Some(" Long ")).as_deref(), Some("Rosita Long"));
     }
 
     #[test]
@@ -399,7 +399,7 @@ mod tests {
     fn sender_identity_table() {
         let linked = people(
             vec![
-                user("zoe", Role::Admin, Some("Rosson"), Some("Long")),
+                user("zoe", Role::Admin, Some("Rosita"), Some("Long")),
                 user("anna", Role::Member, Some("Anna"), None),
                 user("wes", Role::Owner, None, None),
             ],
@@ -420,7 +420,7 @@ mod tests {
             assert_eq!(sender_identity(*sender, p), *want, "{label}");
         }
         // Real names never become the stamp.
-        assert!(!sender_identity(Sender::OwnerToken, &linked).contains("Rosson"));
+        assert!(!sender_identity(Sender::OwnerToken, &linked).contains("Rosita"));
     }
 
     #[test]
@@ -447,14 +447,14 @@ mod tests {
     #[test]
     fn the_owner_shows_the_linked_accounts_names() {
         let p = people(
-            vec![user("zoe", Role::Admin, Some("Rosson"), Some("Long")), user("anna", Role::Member, None, None)],
+            vec![user("zoe", Role::Admin, Some("Rosita"), Some("Long")), user("anna", Role::Member, None, None)],
             &["zoe"],
         );
         let o = effective("owner", &p);
-        assert_eq!(o.first_name.as_deref(), Some("Rosson"));
+        assert_eq!(o.first_name.as_deref(), Some("Rosita"));
         assert_eq!(o.last_name.as_deref(), Some("Long"));
-        assert_eq!(o.display_name, "Rosson Long");
-        assert_eq!(effective("zoe", &p).display_name, "Rosson Long");
+        assert_eq!(o.display_name, "Rosita Long");
+        assert_eq!(effective("zoe", &p).display_name, "Rosita Long");
         assert_eq!(effective("anna", &p).display_name, "anna", "others are untouched");
         // A nameless linked account: the owner shows its username.
         let p = people(vec![user("zoe", Role::Admin, None, None)], &["zoe"]);
@@ -465,10 +465,10 @@ mod tests {
     #[test]
     fn a_second_linked_login_shows_the_primarys_names_else_its_own() {
         let p = people(
-            vec![user("amy", Role::Admin, Some("Rosson"), None), user("zed", Role::Admin, Some("Zed"), None)],
+            vec![user("amy", Role::Admin, Some("Rosita"), None), user("zed", Role::Admin, Some("Zed"), None)],
             &["amy", "zed"],
         );
-        assert_eq!(effective("zed", &p).display_name, "Rosson");
+        assert_eq!(effective("zed", &p).display_name, "Rosita");
         let p = people(
             vec![user("amy", Role::Admin, None, None), user("zed", Role::Admin, Some("Zed"), None)],
             &["amy", "zed"],
@@ -489,7 +489,7 @@ mod tests {
     fn name_map_covers_owner_and_every_login() {
         let p = people(
             vec![
-                user("zoe", Role::Admin, Some("Rosson"), Some("Long")),
+                user("zoe", Role::Admin, Some("Rosita"), Some("Long")),
                 user("anna", Role::Member, Some("Anna"), Some("Smith")),
                 user("bob", Role::Member, None, None),
             ],
@@ -497,8 +497,8 @@ mod tests {
         );
         let m = name_map(&p);
         let dn = |k: &str| m.get(k).map(|e| e.display_name.clone()).unwrap_or_else(|| panic!("no entry for {k}: {m:?}"));
-        assert_eq!(dn("owner"), "Rosson Long");
-        assert_eq!(dn("zoe"), "Rosson Long");
+        assert_eq!(dn("owner"), "Rosita Long");
+        assert_eq!(dn("zoe"), "Rosita Long");
         assert_eq!(dn("anna"), "Anna Smith");
         assert_eq!(dn("bob"), "bob", "every login has an entry");
         assert_eq!(m.get("bob").expect("bob").first_name, None);
@@ -507,8 +507,8 @@ mod tests {
 
     #[test]
     fn label_shows_the_name_beside_the_username() {
-        let named = NameEntry { first_name: Some("Rosson".into()), last_name: Some("Long".into()), display_name: "Rosson Long".into() };
-        assert_eq!(label("zoe", Some(&named)), "zoe — Rosson Long");
+        let named = NameEntry { first_name: Some("Rosita".into()), last_name: Some("Long".into()), display_name: "Rosita Long".into() };
+        assert_eq!(label("zoe", Some(&named)), "zoe — Rosita Long");
         let nameless = NameEntry { first_name: None, last_name: None, display_name: "zoe".into() };
         assert_eq!(label("zoe", Some(&nameless)), "zoe", "a fallback displayName is not a name");
         assert_eq!(label("zoe", None), "zoe");
@@ -523,10 +523,10 @@ mod tests {
 
     #[test]
     fn split_display_name_first_word_then_the_rest() {
-        assert_eq!(split_display_name("Rosson Long"), Some(("Rosson".into(), Some("Long".into()))));
+        assert_eq!(split_display_name("Rosita Long"), Some(("Rosita".into(), Some("Long".into()))));
         assert_eq!(split_display_name("Cher"), Some(("Cher".into(), None)));
         assert_eq!(split_display_name("Mary Ann Smith"), Some(("Mary".into(), Some("Ann Smith".into()))));
-        assert_eq!(split_display_name("  Rosson   Long  "), Some(("Rosson".into(), Some("Long".into()))));
+        assert_eq!(split_display_name("  Rosita   Long  "), Some(("Rosita".into(), Some("Long".into()))));
         assert_eq!(split_display_name(""), None);
         assert_eq!(split_display_name("   "), None);
     }
@@ -545,16 +545,16 @@ mod tests {
     #[test]
     fn carry_over_waits_for_a_linked_account_then_runs_once() {
         crate::tunnel::test_support::with_temp_home(|| {
-            set_display(Some("Rosson Long"));
+            set_display(Some("Rosita Long"));
             crate::connect_users::add_user("zoe", "password1").expect("add");
             assert_eq!(carry_over_owner_display_name().expect("carry"), CarryOver::NoLinkedAccount);
             assert!(!crate::app_settings::load().owner_display_name_carried, "flag stays false until linked");
             crate::app_settings::update(serde_json::json!({ "ownerAccounts": ["zoe"] })).expect("link");
             assert_eq!(carry_over_owner_display_name().expect("carry"), CarryOver::Carried { login: "zoe".into() });
-            assert_eq!(names_of("zoe"), (Some("Rosson".into()), Some("Long".into())));
+            assert_eq!(names_of("zoe"), (Some("Rosita".into()), Some("Long".into())));
             let s = crate::app_settings::load();
             assert!(s.owner_display_name_carried);
-            assert_eq!(s.owner_display_name.as_deref(), Some("Rosson Long"), "kept on disk for downgrades");
+            assert_eq!(s.owner_display_name.as_deref(), Some("Rosita Long"), "kept on disk for downgrades");
             // Never again, even after the names are cleared.
             crate::connect_users::set_names("zoe", Some(""), Some("")).expect("clear");
             assert_eq!(carry_over_owner_display_name().expect("carry"), CarryOver::AlreadyDone);

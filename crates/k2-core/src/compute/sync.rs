@@ -165,7 +165,7 @@ pub fn caller_checkout(ws_dir: &Path, ws_root: &Path, caller_dir: &Path) -> Resu
 
 /// `--repo <subdir>` (0.46.6): a git repo nested in the workspace folder
 /// that a job ships instead of the workspace's own (a multi-repo
-/// workspace whose root isn't a repo, e.g. `k2-cores/`).
+/// workspace whose root isn't a repo, e.g. `k2-coral/`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NestedRepo {
     /// The checkout `--repo` named (canonical): HEAD and `--dirty` come
@@ -932,7 +932,7 @@ mod tests {
     #[test]
     fn nested_repos_are_jailed_to_the_workspace() {
         let d = temp("nested");
-        let ws = d.join("k2-cores");
+        let ws = d.join("k2-coral");
         std::fs::create_dir_all(ws.join(".k2/notes")).unwrap();
         let base_head = nested(&ws.join("k2-multiplayer-base"), "base.rs");
         nested(&ws.join("k2-multiplayer-markdown"), "md.rs");
@@ -960,7 +960,7 @@ mod tests {
         assert_eq!(nested_repo_of_caller(&ws, &d).unwrap(), None, "outside the workspace");
 
         // Refused: escapes, odd names, .k2, a folder inside a repo, the root.
-        for bad in ["", "/etc", "../k2-cores/k2-multiplayer-base", "k2-multiplayer-base/../k2-multiplayer-markdown", "./k2-multiplayer-base", "a//b", ".k2", ".k2/notes", "k2-multiplayer-base/src", "nope"] {
+        for bad in ["", "/etc", "../k2-coral/k2-multiplayer-base", "k2-multiplayer-base/../k2-multiplayer-markdown", "./k2-multiplayer-base", "a//b", ".k2", ".k2/notes", "k2-multiplayer-base/src", "nope"] {
             assert!(nested_repo(&ws, bad).is_err(), "{bad:?}");
         }
         std::fs::create_dir_all(ws.join("k2-multiplayer-base/src")).unwrap();

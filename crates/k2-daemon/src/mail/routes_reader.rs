@@ -3,7 +3,7 @@
 //! slices OA1, OA2, OA3 and OA9).
 //!
 //! **Who.** The Owner and Admins open every inbox on the server: agents'
-//! and people's, hosted and linked (Rosson, 2026-11-10: no extra switch).
+//! and people's, hosted and linked (2026-11-10: no extra switch).
 //! Anyone else opens only their own person mailbox: a hosted address whose
 //! `person_principal` is them, or a linked inbox they linked
 //! (`linked_by_principal`, 0288). Agents are refused: an agent passport gets
@@ -17,7 +17,7 @@
 //! [`mailbox_guard::check_with`] under [`Rule::Reader`], which writes the
 //! `mail_reader_audit` row (0284) BEFORE the engine is dialled. No row, no
 //! access (503 `audit_unavailable`). The viewer's `reason`, when given,
-//! rides in the row. Nobody is notified (Rosson, 2026-11-10).
+//! rides in the row. Nobody is notified (2026-11-10).
 //!
 //! **Peek only.** Opening a message never marks it read: every read here is
 //! `fetch_full` (JMAP `Email/get`, IMAP `BODY.PEEK[]`, Graph GET), never
@@ -37,7 +37,7 @@
 //! reader adds no send path of its own; it decides who may ask (the reader
 //! rule above) and logs the ask like a read.
 //!
-//! **Drafted replies** (Rosson, 2026-11-10). A thread answers its unsent
+//! **Drafted replies** (2026-11-10). A thread answers its unsent
 //! drafts first (`draft: true`, who drafted it, when it was last edited), the
 //! drafts K2 tracks in `mail::drafts` (an agent's `k2 mail draft <id>`, or a
 //! person's reply draft saved here). `draft` opens one (logged), `drafts`

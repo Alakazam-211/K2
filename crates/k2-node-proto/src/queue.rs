@@ -4,7 +4,7 @@
 //! answer. Solo nodes never use it (the server's `scheduler::decide`
 //! places their jobs, as today).
 //!
-//! **Order** (the airport, prd-compute-job-tiers-v2 + Rosson 10-28; the
+//! **Order** (the airport, prd-compute-job-tiers-v2; the
 //! first rule that separates two candidates wins):
 //! 1. the line ([`crate::tiers::next_line`]): CI first (only where the
 //!    share allows `gate`); then Priority (only where Priority counts for
@@ -1375,7 +1375,7 @@ mod tests {
         }
     }
 
-    /// The airport (Rosson 10-28): CI first; then Priority and Standard
+    /// The airport: CI first; then Priority and Standard
     /// alternate starts while both have work, so Standard never starves;
     /// Batch only after both. Starts in one pass alternate too.
     #[test]

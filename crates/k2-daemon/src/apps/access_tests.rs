@@ -223,7 +223,7 @@ fn switch_matrix(tag: &str, caller: fn(&str) -> Who) {
         // Lowering a quota is narrowing.
         ("/cli/app/quota/set", true, json!({"app": "jobs", "rps": 10}), Held, Run, Run),
         // Budgets inside the default limits (limits.rs): switch 1 applies
-        // them (Rosson 2026-10-20: switch 1 = build and run within the
+        // them (switch 1 = build and run within the
         // default limits; switch 2 = manage caps and budgets).
         ("/cli/app/config", true, json!({"app": "plain", "memory": "1G"}), Held, Run, Run),
         // Raises: switch 2 makes them itself; switch 1 proposes (budgets
@@ -291,7 +291,7 @@ fn human_caller_matrix() {
     let callers: Vec<(&str, Who)> = vec![
         ("member", login("mo", Role::Member)),
         ("admin", login("ada", Role::Admin)),
-        ("owner-login", login("rosson", Role::Owner)),
+        ("owner-login", login("rosita", Role::Owner)),
         ("owner", Who::Owner),
     ];
     // (route, POST?, body, member, admin, owner login, owner token)
@@ -497,8 +497,8 @@ fn the_owner_raises_an_admin_lowers_and_agents_never_touch_their_switches() {
     let f = fx("writer");
     k2_core::connect_users::add_user("ada", "Correct-Horse-9-Battery").unwrap();
     k2_core::connect_users::set_role("ada", Role::Admin).unwrap();
-    k2_core::connect_users::add_user("rosson", "Correct-Horse-9-Battery").unwrap();
-    k2_core::connect_users::set_role("rosson", Role::Owner).unwrap();
+    k2_core::connect_users::add_user("rosita", "Correct-Horse-9-Battery").unwrap();
+    k2_core::connect_users::set_role("rosita", Role::Owner).unwrap();
     let admin = || Caller::Login { username: "ada".into() };
     let ws = f.ws_a.clone();
     let body = |toggle: &str, value: bool| json!({"workspace": ws, "toggle": toggle, "value": value});
@@ -523,7 +523,7 @@ fn the_owner_raises_an_admin_lowers_and_agents_never_touch_their_switches() {
     let (st, v) = access_set(Caller::Owner, body("apps_manage", true));
     assert_eq!((st, v["level"].as_str()), (200, Some("build")), "{v}");
     assert!(v["deprecated"].is_string(), "{v}");
-    let (st, v) = access_set(Caller::Login { username: "rosson".into() }, body("apps_manage_full", true));
+    let (st, v) = access_set(Caller::Login { username: "rosita".into() }, body("apps_manage_full", true));
     assert_eq!((st, v["level"].as_str(), v["agentsCanManageAppsFull"].as_bool()), (200, Some("full"), Some(true)), "{v}");
     {
         let msgs = MSGS.lock().unwrap();
@@ -531,7 +531,7 @@ fn the_owner_raises_an_admin_lowers_and_agents_never_touch_their_switches() {
         assert_eq!(mine.len(), 2, "one note per change: {msgs:?}");
         assert!(mine[1].starts_with("[note] Your App access changed"), "{}", mine[1]);
         assert!(mine[1].contains("Build and run Apps on, manage them end to end on"), "{}", mine[1]);
-        assert!(mine[1].contains("owner:rosson"), "{}", mine[1]);
+        assert!(mine[1].contains("owner:rosita"), "{}", mine[1]);
     }
     // An Admin lowers: switch 1 off takes switch 2 with it.
     let (st, v) = access_set(admin(), body("apps_build", false));
@@ -606,8 +606,8 @@ fn purge_needs_the_person_every_time() {
     let (st, v) = call("/cli/app/uninstall", &Who::Owner, json!({"app": "plain", "purge": true, "confirmToken": tok}));
     assert_eq!(st, 404, "gone (and a confirm works once): {v}");
     // An Owner login with its own stamp.
-    let tok = vault.confirm.mint(access::PURGE_CONFIRM, Some("hum"), "connect:rosson", "login-password");
-    let (st, v) = call("/cli/app/uninstall", &login("rosson", Role::Owner), json!({"app": "hum", "purge": true, "confirmToken": tok}));
+    let tok = vault.confirm.mint(access::PURGE_CONFIRM, Some("hum"), "connect:rosita", "login-password");
+    let (st, v) = call("/cli/app/uninstall", &login("rosita", Role::Owner), json!({"app": "hum", "purge": true, "confirmToken": tok}));
     assert_eq!((st, v["purged"].as_bool()), (200, Some(true)), "{v}");
     // N2: switch 1 uninstalls its own App without purge.
     set_level(&f.ws_a, Level::Build);
@@ -652,7 +652,7 @@ fn approve_as_owner(req: &str) -> Result<J, super::routes::Refusal> {
     super::approvals::handle("/cli/app/approve", &Who::Owner, json!({ "request": req, "confirmToken": tok }).to_string().as_bytes(), &HashMap::new())
 }
 
-/// Rosson 2026-10-20, the integrated shape of slices A and F: switch 1
+/// The integrated shape of slices A and F: switch 1
 /// builds and runs inside the default limits (a budget inside them
 /// applies; past them, or one they don't size, is held for the owner);
 /// switch 2 manages budgets itself, inside box admission; every memory

@@ -1176,12 +1176,12 @@ fn client_choice_stamps_and_issuing_client_refuses_a_swapped_byo_app() {
 #[test]
 fn account_check_reads_microsoft_id_token_claims_and_kind() {
     let work = tokens_with(Some(fake_id_token(serde_json::json!({
-        "preferred_username": "Rosson@Contoso.com",
+        "preferred_username": "Rosita@Contoso.com",
         "tid": "72f988bf-86f1-41af-91ab-2d7cd011db47",
     }))));
     let http = MockHttp::new(); // a match on claims dials nothing
     let info =
-        check_account(OauthProvider::Microsoft, &work, "rosson@contoso.com", &http).unwrap();
+        check_account(OauthProvider::Microsoft, &work, "rosita@contoso.com", &http).unwrap();
     assert_eq!(info.kind.as_deref(), Some("work"));
     assert_eq!(info.tenant.as_deref(), Some("72f988bf-86f1-41af-91ab-2d7cd011db47"));
     assert_eq!(http.calls(), 0);
@@ -1197,14 +1197,14 @@ fn account_check_reads_microsoft_id_token_claims_and_kind() {
 #[test]
 fn account_check_asks_graph_me_when_the_upn_is_not_the_mailbox() {
     let t = tokens_with(Some(fake_id_token(serde_json::json!({
-        "preferred_username": "rosson@contoso.onmicrosoft.com",
+        "preferred_username": "rosita@contoso.onmicrosoft.com",
         "tid": "11111111-2222-3333-4444-555555555555",
     }))));
     let http = MockHttp::new();
     http.push(
         200,
-        r#"{"mail":null,"userPrincipalName":"rosson@contoso.onmicrosoft.com",
-            "proxyAddresses":["SMTP:rosson@contoso.com","smtp:r@contoso.com"]}"#,
+        r#"{"mail":null,"userPrincipalName":"rosita@contoso.onmicrosoft.com",
+            "proxyAddresses":["SMTP:rosita@contoso.com","smtp:r@contoso.com"]}"#,
     );
     let info = check_account(OauthProvider::Microsoft, &t, "r@contoso.com", &http).unwrap();
     assert!(info.identities.contains(&"r@contoso.com".to_string()));

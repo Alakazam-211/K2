@@ -31,7 +31,7 @@
 //!   passports.
 //!
 //! A mailbox forward (the forwarding PRD) uses the same store with purpose
-//! `forward`, and is opt-out (Rosson 2026-11-02): K2 tells the address with
+//! `forward`, and is opt-out: K2 tells the address with
 //! one notice and a stop link, and asks nothing. That path is
 //! `mail::forward_verify`; a stop of a `forward` row calls its hook (after
 //! this module lets go of the db). A forward's confirm link from before

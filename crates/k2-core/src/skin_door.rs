@@ -1521,7 +1521,7 @@ mod tests {
         assert_no_daemon_loop_via_38472(&file);
         assert!(!file.contains(":38471"), "{file}");
         assert!(
-            !file.contains("skin.rosson.k2.dev"),
+            !file.contains("skin.rosita.k2.dev"),
             "no Connect nested on box: {file}"
         );
         let mut saw_skin_proxy = false;
@@ -1595,12 +1595,12 @@ mod tests {
     #[test]
     fn render_skips_connect_edge_hosts_on_box_caddy() {
         let file = render_caddyfile(&spec_hosts(
-            Some("https://skin.rosson.k2.dev"),
+            Some("https://skin.rosita.k2.dev"),
             Some("mail.k2.dev"),
             ":443",
             true,
         ));
-        assert!(!file.contains("skin.rosson.k2.dev"), "{file}");
+        assert!(!file.contains("skin.rosita.k2.dev"), "{file}");
         assert!(!file.contains("mail.k2.dev {\n"), "{file}");
         assert!(
             file.contains(&format!("http://127.0.0.1:{LOOPBACK_PORT}")),
@@ -1618,9 +1618,9 @@ mod tests {
             host_from_front_door_url("box.example.com"),
             Some("box.example.com".into())
         );
-        assert_eq!(host_from_front_door_url("https://skin.rosson.k2.dev"), None);
-        assert_eq!(host_from_front_door_url("https://skin.rosson.k5.dev"), None, "k5.dev is ours too");
-        assert_eq!(host_from_front_door_url("Skin.Rosson.K5.DEV"), None);
+        assert_eq!(host_from_front_door_url("https://skin.rosita.k2.dev"), None);
+        assert_eq!(host_from_front_door_url("https://skin.rosita.k5.dev"), None, "k5.dev is ours too");
+        assert_eq!(host_from_front_door_url("Skin.Rosita.K5.DEV"), None);
         assert_eq!(host_from_front_door_url("https://127.0.0.1"), None);
         assert_eq!(host_from_front_door_url(""), None);
     }

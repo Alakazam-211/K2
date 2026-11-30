@@ -1,4 +1,4 @@
-//! Sew decision 13 (Rosson 2026-10-28): the owner's home-client settings,
+//! Sew decision 13: the owner's home-client settings,
 //! K2's half. Sew 0.4.1 scopes each session by its pass's `app` claim; the
 //! install's **home client** (Hearth, usually) sees every Space a person
 //! is in, minus Apps the owner marked **App-only** (`hidden_from_home`).

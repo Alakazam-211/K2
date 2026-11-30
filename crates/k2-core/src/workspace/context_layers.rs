@@ -378,7 +378,7 @@ pub fn list_builtin_catalog() -> Vec<ContextCatalogEntry> {
             "User roster",
             USERS_ROSTER_SOURCE,
             "live",
-            concat!("Live list of humans on this ", product_name!(), " box (username with their real name when set, e.g. z3thon — Rosson Long; role; disabled). Regenerates whenever AGENTS.md is rewritten. Do not `", cli_name!(), " msg` these names."),
+            concat!("Live list of humans on this ", product_name!(), " box (username with their real name when set, e.g. rosita — Rosita Long; role; disabled). Regenerates whenever AGENTS.md is rewritten. Do not `", cli_name!(), " msg` these names."),
             None,
             false,
             &["live", "roster", "users"],

@@ -1,5 +1,5 @@
 //! Secret cards that say how a secret is sent (prd-secret-card-injection-v1,
-//! vs-live SC-A1–SC-A18; Rosson's 0.46.6 rulings: no presets, older clients
+//! vs-live SC-A1–SC-A18; the 0.46.6 rulings: no presets, older clients
 //! refuse with "Update K2 to answer this card", the existing-name fix).
 //!
 //! The route half: `thread/secret` takes `inject: {dst, fmt}` and seals it
@@ -618,16 +618,16 @@ fn a_refused_save_wakes_once_and_stamps_a_guest_as_a_guest() {
     );
     assert_eq!(posted.status, "200 OK", "{}", posted.body);
     let id = json_body(&posted)["id"].as_str().expect("id").to_string();
-    let first = guest_saves(&handle, &project_id, "rosson", &id);
+    let first = guest_saves(&handle, &project_id, "rosita", &id);
     assert_error_code(&first, "409 Conflict", "card_session_gone");
     for _ in 0..4 {
-        let again = guest_saves(&handle, &project_id, "rosson", &id);
+        let again = guest_saves(&handle, &project_id, "rosita", &id);
         assert_eq!((again.status, &again.body), (first.status, &first.body), "the same answer each time");
     }
     let lines: Vec<String> = recorded_injects().into_iter().filter(|l| l.contains(&format!("tried to save {name}"))).collect();
     assert_eq!(lines.len(), 1, "one wake a minute for one card: {lines:?}");
-    assert!(lines[0].starts_with("[guest rosson"), "{}", lines[0]);
-    assert!(!lines[0].contains("[from rosson]"), "{}", lines[0]);
+    assert!(lines[0].starts_with("[guest rosita"), "{}", lines[0]);
+    assert!(!lines[0].contains("[from rosita]"), "{}", lines[0]);
 }
 
 /// A wake can re-pin the chat: it moves the Thread with its cards to a new key

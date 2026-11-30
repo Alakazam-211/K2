@@ -123,7 +123,7 @@ mod tests {
     use super::*;
 
     fn claim() -> Claim {
-        Claim { desktop: "console".into(), username: "rosson".into(), session_token: "sess-token".into(), display: Some("1".into()) }
+        Claim { desktop: "console".into(), username: "rosita".into(), session_token: "sess-token".into(), display: Some("1".into()) }
     }
 
     #[test]

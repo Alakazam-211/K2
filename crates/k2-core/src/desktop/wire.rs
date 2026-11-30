@@ -347,12 +347,12 @@ mod tests {
             json!({"t": "state", "state": "locked", "message": "This Mac is locked."}),
         );
         round_trip_server(
-            ServerMsg::Control { controller: Some("rosson".into()), you: true, local_hold: false },
-            json!({"t": "control", "controller": "rosson", "you": true, "localHold": false}),
+            ServerMsg::Control { controller: Some("rosita".into()), you: true, local_hold: false },
+            json!({"t": "control", "controller": "rosita", "you": true, "localHold": false}),
         );
         round_trip_server(
-            ServerMsg::Viewers { viewers: vec![ViewerName { name: "rosson".into(), mode: Mode::Control }] },
-            json!({"t": "viewers", "viewers": [{"name": "rosson", "mode": "control"}]}),
+            ServerMsg::Viewers { viewers: vec![ViewerName { name: "rosita".into(), mode: Mode::Control }] },
+            json!({"t": "viewers", "viewers": [{"name": "rosita", "mode": "control"}]}),
         );
         round_trip_server(
             ServerMsg::Cursor { id: 7, hot_x: 1, hot_y: 2, png: "iVBO".into() },

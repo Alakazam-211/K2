@@ -4,8 +4,8 @@
 //!
 //! **Ordinary hygiene, not a boundary.** It keeps non-K2 programs from
 //! talking to deskd. Same-user code can still reach the screen (run a
-//! second signed daemon, mint a login, …); Rosson accepted that for v1
-//! ("agent inception", 2026-11-10), and isolation is the 0.49 arc.
+//! second signed daemon, mint a login, …); that is accepted for v1
+//! ("agent inception"), and isolation is the 0.49 arc.
 //!
 //! The audit token names the exact process (pid + pid version), so a pid
 //! reused after the peer exits can't pass as it.

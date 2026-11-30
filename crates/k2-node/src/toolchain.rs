@@ -118,8 +118,8 @@ pub struct Toolchains {
     pub arch: &'static str,
     /// The approved-packages file (root-owned; see [`crate::packages`]).
     pub packages_file: PathBuf,
-    /// Rust channels a running job uses now (update continuity, Rosson
-    /// 2026-11-04): a moving channel (`stable`, `beta`) is never moved to a
+    /// Rust channels a running job uses now (update continuity):
+    /// a moving channel (`stable`, `beta`) is never moved to a
     /// newer release under them; the next job after they end gets it.
     pub busy_channels: Vec<String>,
     /// The owner's package policy file (root-owned; protocol 7).
@@ -2402,7 +2402,7 @@ esac
         let tools = tc.installed_tools();
         assert_eq!(tools.get("mise:node").map(String::as_str), Some("22"));
         assert_eq!(tools.get("mise:python").map(String::as_str), Some("3.12"));
-        // cmake (Rosson 2026-10-13: K2's own build shells out to it).
+        // cmake (K2's own build shells out to it).
         let r3 = tc.resolve(&needs::parse_all(&["cmake@3"]).unwrap(), &[], None, &mut |_| {}).await.unwrap();
         assert_eq!(r3.path_prepend[0], data.join("cmake/3/bin"));
         assert!(is_executable(&data.join("cmake/3/bin/cmake")));
@@ -2423,7 +2423,7 @@ esac
         assert!(ok.notes.iter().any(|n| n.contains("warning") && n.contains(".tool-versions")), "{:?}", ok.notes);
     }
 
-    /// Rosson 2026-11-04: new jobs after a k2-node update get the newest
+    /// New jobs after a k2-node update get the newest
     /// `rust@stable`, while running jobs keep theirs. A fake rustup records
     /// each install: the first job installs; a job right after doesn't; a
     /// new k2-node build (another version in the mark) brings stable to its

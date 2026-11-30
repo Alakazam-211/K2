@@ -1,10 +1,10 @@
-//! The counts-only activity ear for App guests (0.46.3, Rosson
-//! 2026-10-21), end to end through the real dispatcher: the leak test on
+//! The counts-only activity ear for App guests (0.46.3),
+//! end to end through the real dispatcher: the leak test on
 //! all three guest routes (overlay WS, room stream, `GET
 //! /cli/thread/activity`), every gate (thread:read alone, activity:read
 //! alone, another room, a non-pinned conversation, a pass revoked
 //! mid-turn, an owner-typed terminal turn), and the room-wide counts
-//! staying on `activity:read` (one scope, Rosson 2026-10-21).
+//! staying on `activity:read` (one scope).
 //!
 //! ISOLATION: temp HOME, an `exec cat` shim as `claude` (no agent CLI ever
 //! starts), synthetic transcript lines and hook payloads only.
@@ -694,7 +694,7 @@ async fn the_counts_only_ear_reaches_gated_guests_on_every_route_and_never_a_too
     });
 }
 
-/// One scope (Rosson 2026-10-21): `activity:read` gives both the ear and
+/// One scope: `activity:read` gives both the ear and
 /// the room-wide counts (every session in the room), exactly as the
 /// room-wide counts were gated before 0.46.3. A pass without it gets
 /// neither: no snapshot, no `session_activity_changed`, no ear.

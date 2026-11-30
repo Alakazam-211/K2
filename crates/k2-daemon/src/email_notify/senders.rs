@@ -254,8 +254,8 @@ pub fn add(a: &AddArgs, actor: &str, now: i64) -> R<J> {
 /// The account, its Identity, the envelope MAIL FROM and the DKIM
 /// signature are `<local>@<via>`, a Verified hosted subdomain of the apex;
 /// K2 stamps the header From. DMARC passes on relaxed alignment only, so
-/// an apex with both `adkim=s` and `aspf=s` is refused (Rosson
-/// 2026-10-28). K2 never writes the apex's DMARC, MX or SPF.
+/// an apex with both `adkim=s` and `aspf=s` is refused.
+/// K2 never writes the apex's DMARC, MX or SPF.
 #[allow(clippy::too_many_arguments)]
 fn add_send_only(address: &str, local: &str, apex: &str, via: &str, name: &str, name_locked: bool, reply_to: &[String], actor: &str, now: i64) -> R<J> {
     let via = via.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -292,7 +292,7 @@ fn add_send_only(address: &str, local: &str, apex: &str, via: &str, name: &str, 
     let Some(stw_domain) = row.stalwart_domain_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return Err(fail(409, "domain_not_ready", format!("{via} has no mail-server id; remove and re-add it")));
     };
-    // Rosson's rule 4: a strict-on-both apex can't align: refuse before
+    // A strict-on-both apex can't align: refuse before
     // anything is created. No record yet is allowed (state needs_dmarc).
     super::dmarc::forget(apex);
     if let Ok(found) = super::dmarc::check(apex, now) {

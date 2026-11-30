@@ -1,6 +1,6 @@
-//! `vault.delivery secret= delivery=file|env` (0.46.6, Rosson 2026-10-28:
-//! "a person changing a setting gets a one-click card, not 'go run a
-//! command'").
+//! `vault.delivery secret= delivery=file|env` (0.46.6: a person
+//! changing a setting gets a one-click card, not 'go run a
+//! command').
 //!
 //! An agent that needs to READ one of its own workspace's secrets (a file
 //! or an environment variable) but may not widen it itself (a person gave
@@ -44,7 +44,7 @@
 //! - **Ends by itself:** an expired grant stops resolving and the minute pass
 //!   takes back its files.
 //!
-//! `vault.share-service secret= service= as=file|env` (Rosson 2026-10-30):
+//! `vault.share-service secret= service= as=file|env`:
 //! the same for a secret the agent wants to give its own published service
 //! or App. `k2 publish secret add` / `k2 vault grant --to service:`
 //! (`POST /cli/vault/grant`) refuse it with `vault_owner_confirm_required`

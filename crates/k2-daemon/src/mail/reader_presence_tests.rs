@@ -1,5 +1,5 @@
 //! `GET /cli/mail/reader/presence` end to end through the real dispatcher
-//! (Rosson, 2026-11-10: the Mail tab only when the server has a linked
+//! (the Mail tab only when the server has a linked
 //! inbox or hosted mail enabled). Local state only: these tests never
 //! start a fake mail engine for the presence calls themselves.
 

@@ -14,7 +14,7 @@
 //! | GET  /cli/mail/calendar/shares           | who a mailbox shares with    |
 //! | GET|POST /cli/mail/calendar/sharing      | the server's `maxShares`     |
 //!
-//! **Gate (Rosson, 0.45.0 rule):** every route is on the mail-manage
+//! **Gate (0.45.0 rule):** every route is on the mail-manage
 //! surface (`mail_routes::is_mail_manage_surface`, Admin floor): owner and
 //! admin always, an agent whose workspace has "manage hosted mail" too —
 //! as capable as the owner, EXCEPT a change that widens the CALLING

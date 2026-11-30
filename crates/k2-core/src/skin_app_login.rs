@@ -21,7 +21,7 @@
 //!   the person (`guests.devices`) and the owner (Settings → Apps → People).
 //!
 //! A login without `device` is unchanged: a 7-day pass, no refresh, no
-//! device row (Rosson's standing rule: the new path sits beside the old).
+//! device row (the standing rule: the new path sits beside the old).
 //!
 //! **Settings (E, F).** One row per App (`host` included): `listed`
 //! (discovery, `GET /cli/skin/app-info`, default off, R9) and
@@ -39,7 +39,7 @@ use super::{
 
 /// Refresh tokens start with this (never a pass: `k2skn_` / `k2sk_`).
 pub const REFRESH_PREFIX: &str = "k2skr_";
-/// "Stay signed in" when the owner never set it (Rosson 2026-10-20).
+/// "Stay signed in" when the owner never set it.
 pub const DEFAULT_STAY_DAYS: i64 = 30;
 /// The longest the owner may set.
 pub const MAX_STAY_DAYS: i64 = 90;

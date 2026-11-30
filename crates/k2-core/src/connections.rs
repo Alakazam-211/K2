@@ -2293,8 +2293,8 @@ mod tests {
     fn exists_matches_case_insensitively_for_preexisting_capital_row() {
         // Repro for the cross-server REPLY 403 ("not a connection"): the
         // reverse row was auto-created from the FOLDER BASENAME
-        // (`Cortana@host`, capital C) but the agent's real display name is
-        // `cortana` (lowercase), so the reply targets `cortana@host`. The
+        // (`Corvina@host`, capital C) but the agent's real display name is
+        // `corvina` (lowercase), so the reply targets `corvina@host`. The
         // gate must match regardless of case — AND without any migration of
         // the pre-existing capital row.
         let (src_path, src_id) = make_project("CaseGateSrc");
@@ -2306,9 +2306,9 @@ mod tests {
                 &conn,
                 &Uuid::new_v4().to_string(),
                 &src_id,
-                "Cortana@zoe.k2.dev",
+                "Corvina@zoe.k2.dev",
                 "zoe.k2.dev",
-                "Cortana",
+                "Corvina",
                 None,
             )
             .unwrap();
@@ -2316,22 +2316,22 @@ mod tests {
 
         // Lowercase @ lookup matches the capital stored row.
         assert!(
-            is_remote_connection(&src_path, "cortana@zoe.k2.dev"),
+            is_remote_connection(&src_path, "corvina@zoe.k2.dev"),
             "lowercase @ lookup must match a pre-existing capital row"
         );
         // Canonical :: lookup also matches old @ storage.
         assert!(
-            is_remote_connection(&src_path, "cortana::zoe.k2.dev"),
+            is_remote_connection(&src_path, "corvina::zoe.k2.dev"),
             "colon form must match a pre-existing @ row"
         );
         // Upper-case lookup also matches (fully case-insensitive).
         assert!(
-            is_remote_connection(&src_path, "CORTANA@ZOE.K2.DEV"),
+            is_remote_connection(&src_path, "CORVINA@ZOE.K2.DEV"),
             "upper-case lookup must match the stored row case-insensitively"
         );
         // Exact stored casing still matches.
         assert!(
-            is_remote_connection(&src_path, "Cortana@zoe.k2.dev"),
+            is_remote_connection(&src_path, "Corvina@zoe.k2.dev"),
             "exact-case lookup must still match"
         );
         // A genuinely different agent stays closed (no false positives).
@@ -2341,7 +2341,7 @@ mod tests {
         );
         // A different host stays closed.
         assert!(
-            !is_remote_connection(&src_path, "cortana@other.k2.dev"),
+            !is_remote_connection(&src_path, "corvina@other.k2.dev"),
             "a different host must NOT match"
         );
     }
@@ -2351,13 +2351,13 @@ mod tests {
         let (src_path, src_id) = make_project("CaseAddSrc");
 
         // Add with mixed case — stored canonical form must be lowercased.
-        let resp = connections(&src_path, "add", Some("Cortana@Zoe.K2.Dev"), None)
+        let resp = connections(&src_path, "add", Some("Corvina@Zoe.K2.Dev"), None)
             .expect("remote add ok");
         let parsed: serde_json::Value = serde_json::from_str(&resp).expect("valid JSON");
         assert_eq!(parsed["success"], serde_json::json!(true));
         assert_eq!(parsed["remote"], serde_json::json!(true));
         assert_eq!(
-            parsed["target"], serde_json::json!("cortana::zoe.k2.dev"),
+            parsed["target"], serde_json::json!("corvina::zoe.k2.dev"),
             "stored target must be normalized to lowercase agent::host"
         );
 
@@ -2366,20 +2366,20 @@ mod tests {
             let conn = db.lock();
             let rows = WorkspaceRemoteConnection::list_for_source(&conn, &src_id).unwrap();
             assert_eq!(rows.len(), 1, "exactly one row persisted");
-            assert_eq!(rows[0].remote_addr, "cortana::zoe.k2.dev");
-            assert_eq!(rows[0].agent, "cortana");
+            assert_eq!(rows[0].remote_addr, "corvina::zoe.k2.dev");
+            assert_eq!(rows[0].agent, "corvina");
             assert_eq!(rows[0].host, "zoe.k2.dev");
         }
 
         // Gate opens for any casing / separator of the same addr.
-        assert!(is_remote_connection(&src_path, "cortana@zoe.k2.dev"));
-        assert!(is_remote_connection(&src_path, "cortana::zoe.k2.dev"));
-        assert!(is_remote_connection(&src_path, "Cortana@Zoe.K2.Dev"));
-        assert!(is_remote_connection(&src_path, "CORTANA::ZOE.K2.DEV"));
+        assert!(is_remote_connection(&src_path, "corvina@zoe.k2.dev"));
+        assert!(is_remote_connection(&src_path, "corvina::zoe.k2.dev"));
+        assert!(is_remote_connection(&src_path, "Corvina@Zoe.K2.Dev"));
+        assert!(is_remote_connection(&src_path, "CORVINA::ZOE.K2.DEV"));
 
         // Re-adding a differently-cased form is an idempotent no-op (matches
         // the normalized row), so no duplicate is created.
-        let resp2 = connections(&src_path, "add", Some("CORTANA@zoe.k2.dev"), None)
+        let resp2 = connections(&src_path, "add", Some("CORVINA@zoe.k2.dev"), None)
             .expect("remote re-add ok");
         let parsed2: serde_json::Value = serde_json::from_str(&resp2).expect("valid JSON");
         assert_eq!(parsed2["noop"], serde_json::json!(true), "re-add must no-op");
@@ -2391,7 +2391,7 @@ mod tests {
         }
 
         // Remove with yet another casing / :: must delete the row.
-        let resp3 = connections(&src_path, "remove", Some("CoRtAnA::ZOE.k2.dev"), None)
+        let resp3 = connections(&src_path, "remove", Some("CoRvInA::ZOE.k2.dev"), None)
             .expect("remote remove ok");
         let parsed3: serde_json::Value = serde_json::from_str(&resp3).expect("valid JSON");
         assert_eq!(parsed3["success"], serde_json::json!(true));

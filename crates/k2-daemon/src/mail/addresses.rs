@@ -1756,7 +1756,7 @@ pub(crate) mod tests {
         cleanup_domain(&domain);
     }
 
-    /// 0.46.18 (Rosson): an agent that manages email hosting end to end
+    /// 0.46.18: an agent that manages email hosting end to end
     /// mints past the default cap of 5; one without the switch stops at 5;
     /// a cap the owner sets applies to the manager too, and clearing it
     /// (`none`) lifts it again. The cap is read the route's way

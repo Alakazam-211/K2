@@ -1,5 +1,5 @@
-//! Postal's cards end to end (prd-postal-in-k2-v1 S3, S0; Rosson
-//! 2026-11-18): turning Postal on, an agent's address, its invite and an
+//! Postal's cards end to end (prd-postal-in-k2-v1 S3, S0):
+//! turning Postal on, an agent's address, its invite and an
 //! incoming request each wait on a card on the agent's pinned Thread; only
 //! a person at the floor answers; Allow and Deny run the route's own rules
 //! as that person; deciding in the tab closes the card; incoming requests

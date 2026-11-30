@@ -1,4 +1,4 @@
-//! GH#72 (Rosson 2026-10-14): app guests can't write the agent's config
+//! GH#72: app guests can't write the agent's config
 //! folder (`.k2/`) by default. Through a real in-process daemon: a role
 //! with `files:write` is refused in `.k2/` with `agent_config_protected`,
 //! the owner-set `files:agentconfig` opt-in lifts it for that room, reads
@@ -340,7 +340,7 @@ async fn guests_cannot_write_agent_config_unless_the_owner_opts_in() {
         k2_core::workspace::settings::set_agents_can_manage_app_users(&a.id, true).expect("app users on");
         let r = post(port, &hook, "/cli/skin/users", serde_json::json!({"username": "agentguest", "app": app}));
         assert_eq!(r.status, 200, "agent adds an App user; {}", r.body);
-        // Rosson 2026-11-03: its App's people may hold it; the tie cuts it until
+        // Its App's people may hold it; the tie cuts it until
         // the person chooses their own password.
         let r = post(port, &hook, "/cli/skin/roles/assign", serde_json::json!({"username": "agentguest", "role": "r-gopt"}));
         assert_eq!(r.status, 200, "agent hands out a role in its own room; {}", r.body);

@@ -337,7 +337,7 @@ pub fn handle_dkim_retire(body: &[u8]) -> CliResponse {
         Ok(r) => r,
         Err(resp) => return resp,
     };
-    // Email Notifications (E4, Rosson R1): retiring a key on a domain that
+    // Email Notifications (E4): retiring a key on a domain that
     // carries a notification sender can stop K2's own resets; owner/admin.
     if let Err(resp) = crate::email_notify::fence::domain_gate(&row.domain, "retire a DKIM key") {
         return resp;

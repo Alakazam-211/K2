@@ -449,9 +449,9 @@ mod tests {
         let d = crate::util::temp_dir("control");
         let p = d.join("control.toml");
         assert_eq!(read_control(&p).unwrap().control, Control::Active);
-        write_control(&p, Control::Paused, "rosson", 7).unwrap();
+        write_control(&p, Control::Paused, "rosita", 7).unwrap();
         let c = read_control(&p).unwrap();
-        assert_eq!((c.control, c.by.as_deref(), c.at), (Control::Paused, Some("rosson"), Some(7)));
+        assert_eq!((c.control, c.by.as_deref(), c.at), (Control::Paused, Some("rosita"), Some(7)));
         std::fs::write(&p, "state = \"asleep\"").unwrap();
         assert!(read_control(&p).is_err());
     }

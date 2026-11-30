@@ -86,7 +86,7 @@ pub struct JobRow {
     pub step: String,
     pub state: String,
     pub wait_reason: Option<String>,
-    /// The open question a wait names (`Q13`), until Rosson answers it.
+    /// The open question a wait names (`Q13`), until it is answered.
     pub wait_question: Option<String>,
     pub wait_requests: Vec<String>,
     pub wait_hint: Option<String>,

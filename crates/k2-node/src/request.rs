@@ -217,12 +217,12 @@ mod tests {
     fn req() -> Request {
         Request {
             id: "req-0001-abcd".into(),
-            controller: "https://rosson.k2.dev".into(),
+            controller: "https://rosita.k2.dev".into(),
             enroll: Some("ABCDE-FGHJK.0123456789abcdef".into()),
             ticket: None,
             name: "mini-1".into(),
             labels: BTreeMap::new(),
-            requested_by: Some("rosson".into()),
+            requested_by: Some("rosita".into()),
             requested_at: Some(1),
         }
     }

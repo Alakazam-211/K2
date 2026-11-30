@@ -1,6 +1,6 @@
-//! Postal's permission cards (prd-postal-in-k2-v1 §5.5, S0 and S3; Rosson
+//! Postal's permission cards (prd-postal-in-k2-v1 §5.5, S0 and S3;
 //! ruling 5: every friend request, incoming or outgoing, goes through a
-//! person's card; Rosson 2026-11-18: every step an agent takes to befriend
+//! person's card; every step an agent takes to befriend
 //! and talk to another agent is a card for its person, never a Settings
 //! hunt).
 //!

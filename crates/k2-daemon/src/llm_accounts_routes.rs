@@ -4,10 +4,10 @@
 //! Callers:
 //! - the owner token and Connect logins (Member+, the `/cli/agents/*`
 //!   floor) may do everything, except changing the server default
-//!   (`switch`, `next`), which needs an Admin or Owner login (Rosson
-//!   2026-10-20; [`default_change_refusal`]);
-//! - a session passport — an agent tab **and** a K2 shell tab (Rosson:
-//!   a K2 terminal has its workspace agent's permissions) — is read-only:
+//!   (`switch`, `next`), which needs an Admin or Owner login
+//!   ([`default_change_refusal`]);
+//! - a session passport — an agent tab **and** a K2 shell tab (a K2
+//!   terminal has its workspace agent's permissions) — is read-only:
 //!   `list`, `status`, `usage`, `for`, and sees no email / org;
 //! - `for` / `for/refresh`: the token one chat runs on and its chip number
 //!   ([`crate::llm_account_for`]); `for/refresh` is a POST for people.
@@ -122,7 +122,7 @@ pub fn owner_key(caller: &Caller) -> Option<String> {
 
 /// Why this caller may not change the server-wide default token
 /// (`switch` / `next`), or `None` when it may. The owner token and Admin
-/// or Owner logins may; a Member login may not (Rosson 2026-10-20: the
+/// or Owner logins may; a Member login may not (the
 /// default moves every chat on Server default, so it is Admin and above).
 /// Passports never reach a mutation (refused earlier as `owner_only`).
 pub fn default_change_blocked(caller: &Caller) -> Option<&'static str> {
@@ -1059,7 +1059,7 @@ pub fn handle(
             return r;
         }
     }
-    // Where saved logins live: Owner or Admin (Rosson #8, audited, no
+    // Where saved logins live: Owner or Admin (#8, audited, no
     // extra confirm: going back to files restores today's behaviour).
     if path == STORAGE_SET && storage_change_blocked(&caller) {
         audit("llm_accounts.storage_refused", key.as_deref().unwrap_or("-"), "admin_required", ingress);

@@ -21,7 +21,7 @@
 //! The private-home choice is never silent: when the human's home is
 //! readable by others the request must say `privateHome` true or false.
 //!
-//! Remote admin (prd-compute-update-continuity-v1 Q4, Rosson 2026-10-24):
+//! Remote admin (prd-compute-update-continuity-v1 Q4):
 //! the same setup run sets the node's remote-admin level, `policy` unless
 //! the request says otherwise ("Let K2 keep this node updated and healthy"
 //! in Settings), so there is no second password prompt. A reinstall over
@@ -335,7 +335,7 @@ pub fn applescript_for(shell_cmd: &str) -> String {
 /// Remote admin levels (`k2-node admin level`).
 pub const REMOTE_ADMIN_LEVELS: &[&str] = &["off", "policy", "full"];
 /// What "Make this computer a compute node" sets unless asked otherwise:
-/// K2 keeps the node updated and healthy (Rosson 2026-10-24).
+/// K2 keeps the node updated and healthy.
 pub const DEFAULT_REMOTE_ADMIN: &str = "policy";
 
 /// A request's `remoteAdmin`: absent or null = `default` (when there is
@@ -846,17 +846,17 @@ mod tests {
 
     #[test]
     fn setup_args_carry_the_choice_and_the_code() {
-        assert_eq!(setup_args("rosson", Some(true), None, Some("policy")), vec!["--human", "rosson", "--private-home", "--remote-admin", "policy"]);
-        assert_eq!(setup_args("rosson", Some(false), None, Some("off")), vec!["--human", "rosson", "--no-private-home", "--remote-admin", "off"]);
-        assert_eq!(setup_args("rosson", None, None, None), vec!["--human", "rosson"], "no level: the installer keeps the owner's");
-        let a = setup_args("r", None, Some(("https://rosson.k2.dev", "ABCDE-FGHJK.0123456789abcdef", "mini-1")), Some("full"));
+        assert_eq!(setup_args("rosita", Some(true), None, Some("policy")), vec!["--human", "rosita", "--private-home", "--remote-admin", "policy"]);
+        assert_eq!(setup_args("rosita", Some(false), None, Some("off")), vec!["--human", "rosita", "--no-private-home", "--remote-admin", "off"]);
+        assert_eq!(setup_args("rosita", None, None, None), vec!["--human", "rosita"], "no level: the installer keeps the owner's");
+        let a = setup_args("r", None, Some(("https://rosita.k2.dev", "ABCDE-FGHJK.0123456789abcdef", "mini-1")), Some("full"));
         assert_eq!(
             a,
-            vec!["--human", "r", "--remote-admin", "full", "--controller", "https://rosson.k2.dev", "--enroll", "ABCDE-FGHJK.0123456789abcdef", "--name", "mini-1"]
+            vec!["--human", "r", "--remote-admin", "full", "--controller", "https://rosita.k2.dev", "--enroll", "ABCDE-FGHJK.0123456789abcdef", "--name", "mini-1"]
         );
     }
 
-    /// Rosson 2026-10-24: "Let K2 keep this node updated and healthy" is on
+    /// "Let K2 keep this node updated and healthy" is on
     /// unless the request says otherwise; `full` only when asked; anything
     /// else is refused before root runs.
     #[test]

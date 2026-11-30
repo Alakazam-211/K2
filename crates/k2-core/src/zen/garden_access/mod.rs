@@ -6,7 +6,7 @@
 //! (A2 routes and resolver, A3 data doors, A4 cards, A5 Settings, A6 copy).
 //! It owns no HTTP and no wording.
 //!
-//! - **Always on (Rosson 2026-10-23: "it shouldn't be an on/off thing").**
+//! - **Always on ("it shouldn't be an on/off thing").**
 //!   Garden access is how Gardens work from 0.46.3; no person, agent,
 //!   route or card can turn it off. The daemon calls [`set_switch`]`(true)`
 //!   at every boot and runs the G4 pass ([`pass::run`]) once per install
@@ -39,7 +39,7 @@
 //!   list and made rows to `.history/gardens/<id>.toml/access.json` and
 //!   removes them; [`restore_garden`] puts them back. Events stay.
 //!
-//! **No sight here.** Rev 4 (Rosson Q1): a Garden's widgets see what the
+//! **No sight here.** Rev 4: a Garden's widgets see what the
 //! person sees. Access is about *editing*; any agent can still be shown in,
 //! or talked to through, a Garden's widgets without being on its list.
 //!
@@ -87,7 +87,7 @@ pub const NOT_NOW_QUIET_SECS: i64 = 24 * 60 * 60;
 /// New Gardens an agent may make per day (§1.3; A2 enforces it).
 pub const MADE_PER_DAY: i64 = 5;
 
-/// History is kept this long (Rosson 2026-10-22: two years). The daemon's
+/// History is kept this long (two years). The daemon's
 /// daily sweep calls [`prune_events_older_than`] with `now - EVENTS_RETAIN_SECS`.
 pub const EVENTS_RETAIN_SECS: i64 = 2 * 365 * 24 * 60 * 60;
 

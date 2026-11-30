@@ -1,6 +1,6 @@
-# Garden catalog entry `k2.kanban@2` (Rosson 2026-10-15, for 0.45.7: "we'll
-# include the new kanban garden as a template (we'll offer a default that
-# can be manipulated after being added)").
+# Garden catalog entry `k2.kanban@2` (0.45.7: the new
+# kanban garden is a template, a default that
+# can be changed after being added).
 #
 # A Kanban board: columns of cards you add, edit, drag and delete, kept in
 # this Garden's data (k2.store), so agents you allow can add and move cards
@@ -12,7 +12,7 @@
 # Ctrl+Cmd+Z still leaves Zen. No usage chip (the catalog's norm, as the
 # Diary) and no theme of its own.
 #
-# @2 (Rosson 2026-10-18, for 0.46.1): the same page on k2:kanban@2, whose
+# @2 (for 0.46.1): the same page on k2:kanban@2, whose
 # Thread panel wears K2's Thread look (rounded bubbles, yours right and the
 # agent's left, "author · time" under each, markdown, a round Send, Enter
 # sends and Shift+Enter is a new line, the working ear with its counters and

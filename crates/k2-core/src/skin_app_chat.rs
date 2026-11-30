@@ -770,7 +770,7 @@ pub fn whois(app: &str, member_ids: &[String]) -> Result<Whois, Refusal> {
     Ok(Whois { ok: true, app: app.to_string(), members })
 }
 
-/// The App behind `service_id` was removed (Rosson 2026-10-28, Q12): a
+/// The App behind `service_id` was removed (Q12): a
 /// person whose only login was this App gets their chat grant switched off
 /// (their Sew member is deactivated, never deleted: the same member id
 /// comes back if chat is given again). People who also sign in to another

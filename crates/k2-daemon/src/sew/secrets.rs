@@ -11,7 +11,7 @@
 //! The key text is Sew's recovery form: 32 random bytes as 43 base64url
 //! characters without padding (S29 G9).
 //!
-//! The launch key (Rosson 2026-10-30: "move that to the vault"; renamed
+//! The launch key (moved to the vault; renamed
 //! from `sew-recovery-key` in 0.46.8, voice rooms PRD v1.9 §2.7): K2 keeps
 //! a copy of the current master key in the vault under the fixed name
 //! [`LAUNCH_NAME`] (`system`, scope `engine:sew`, delivered to nobody), so

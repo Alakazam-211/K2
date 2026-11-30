@@ -569,7 +569,7 @@ fn accept_keeps_a_failed_checks_token_time() {
 
 #[test]
 fn the_switch_is_off_by_default_and_the_pin_scopes_to_the_thread() {
-    assert!(!k2_core::app_settings::AppSettings::default().usage_single_record, "the default stays off until Rosson's go");
+    assert!(!k2_core::app_settings::AppSettings::default().usage_single_record, "the default stays off until the owner turns it on");
     {
         let _on = pin(true);
         assert!(single_record_on());

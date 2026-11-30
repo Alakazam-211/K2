@@ -32,7 +32,7 @@
 //! (Owner both ways) and the three Apps raises (`apps.build`,
 //! `apps.manage-full`, `apps.core`: the owner raises).
 //!
-//! Vault and DNS stay in (PRD §14 Q11, K2's recommendation; Rosson may
+//! Vault and DNS stay in (PRD §14 Q11, K2's recommendation; the owner may
 //! strike them): striking one is deleting its row here.
 
 use k2_core::connect_users::Role;
@@ -283,7 +283,7 @@ pub(crate) const fn off_spec(
 }
 
 /// `compute.use`'s walls: a run (or any compute verb) while the switch is
-/// off, and (0.46.9, Rosson 2026-11-05) the agent's own `k2 compute access
+/// off, and (0.46.9) the agent's own `k2 compute access
 /// on`, which the switch's route refuses to every passport (`forbidden`;
 /// the walls map teaches it only for the agent's own workspace, toggle
 /// `compute`, value on).
@@ -425,7 +425,7 @@ pub(crate) static SWITCHES: [Switch; 22] = [
         ),
         writer: Writer::Access("agents_manage"),
     },
-    // 0.46.12 (Rosson): hiring, split from the sidecars switch above
+    // 0.46.12: hiring, split from the sidecars switch above
     // (migration 0299 turned it on wherever that one was on).
     Switch {
         on: on_spec(
@@ -518,7 +518,7 @@ pub(crate) static SWITCHES: [Switch; 22] = [
         writer: Writer::Access("apps_manage_full"),
     },
     Switch {
-        // "Let this agent manage its Apps' users" (0225, Rosson 2026-10-26):
+        // "Let this agent manage its Apps' users" (0225):
         // the owner's both ways. Its wall is the skin-manage door's
         // `app_users_off`; a test guest or the guests-rooms grant without
         // it is a held request whose card offers "Always allow" (this).
@@ -792,7 +792,7 @@ pub(crate) static SWITCHES: [Switch; 22] = [
         ),
         writer: Writer::Access("desktop"),
     },
-    // The Org Chart (prd-org-chart-v1 §7, Rosson 2026-11-10): "Manage the
+    // The Org Chart (prd-org-chart-v1 §7): "Manage the
     // org chart". The Owner turns it on (it lets an agent make itself a
     // head, and so write to every agent once a day); the Owner or an Admin
     // turns it off.
@@ -818,7 +818,7 @@ pub(crate) static SWITCHES: [Switch; 22] = [
         ),
         writer: Writer::Access("org_chart_manage"),
     },
-    // 0.46.11 (Rosson 2026-11-10): "Read call transcripts", so agents
+    // 0.46.11: "Read call transcripts", so agents
     // review this server's own calls afterwards. Privacy: off by default;
     // the Owner turns it on (every person's recording notice then says
     // agents may read the transcript); the Owner or an Admin turns it off.
@@ -1065,7 +1065,7 @@ pub(crate) fn actions() -> Vec<Registered> {
 const IN_SETTINGS: &str = concat!("Settings, or a terminal outside ", product_name!());
 
 /// Rows near the switches that aren't v1 cards: the two "no" rows of A1,
-/// the rows a switch covers, and Rosson's rule that agents can't ask for
+/// the rows a switch covers, and the rule that agents can't ask for
 /// wider roles or clones (2026-10-21).
 pub(crate) static NOT_CARDABLE: [NotCardableSpec; 10] = [
     NotCardableSpec {
@@ -1086,7 +1086,7 @@ pub(crate) static NOT_CARDABLE: [NotCardableSpec; 10] = [
     NotCardableSpec { id: "vault.self-grant", area: Area::Vault, why: NotCardable::Dropped, r#where: "Settings → Vault" },
     NotCardableSpec { id: "mail.rules", area: Area::Mail, why: NotCardable::Dropped, r#where: "Settings → Workspaces / Agents → <agent> → Mail" },
     NotCardableSpec { id: "mail.inbox-access", area: Area::Mail, why: NotCardable::Dropped, r#where: "Settings → Workspaces / Agents → <agent> → Mail" },
-    // Rosson (2026-10-21): agents can't ask for wider roles or clones.
+    // Agents can't ask for wider roles or clones.
     NotCardableSpec {
         id: "app.role-caps",
         area: Area::Apps,

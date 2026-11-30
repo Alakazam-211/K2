@@ -1,7 +1,7 @@
 //! A Codex (or Hermes) Thread survives adoption — headless, real
 //! dispatcher (`test_harness`), temp `$HOME`, every harness a shim.
 //!
-//! Rosson 2026-10-07: "When opening a new chat, if you send a message in
+//! "When opening a new chat, if you send a message in
 //! the Thread for Codex, the response from Codex doesn't land in the
 //! Thread. You have to refresh, and then the first message you sent
 //! disappears, but the response the agent sent becomes visible. Claude and

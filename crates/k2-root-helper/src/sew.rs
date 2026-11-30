@@ -568,8 +568,8 @@ fn binary_sha(ctx: &Ctx, abs: &str) -> HResult<Option<String>> {
 /// Sew's kept previous binary (`sew upgrade --rollback` swaps it in).
 pub(crate) const SEW_PREV_BIN: &str = "/usr/local/lib/sew/sew.prev";
 
-/// The person-only emergency rollback across a schema change (Rosson
-/// 2026-10-28; Sew's order): `sew upgrade --rollback
+/// The person-only emergency rollback across a schema change
+/// (Sew's order): `sew upgrade --rollback
 /// --accept-data-loss-since=<bundle>`, where `bundle` is the pre-upgrade
 /// bundle the daemon recorded. The daemon took a fresh backup and a
 /// person's confirm first; the helper only runs it, over a release K2

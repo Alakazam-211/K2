@@ -1,5 +1,5 @@
 //! Secret cards that say how a secret is sent (prd-secret-card-injection-v1,
-//! vs-live SC-A1–SC-A18; Rosson's 0.46.6 rulings: no presets). Fakes only.
+//! vs-live SC-A1–SC-A18; 0.46.6 rulings: no presets). Fakes only.
 
 /// A daemon restart opens the vault again from disk. A card's saved session
 /// secret, the card's state and a destroy all come back as they were, the

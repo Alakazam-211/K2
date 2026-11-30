@@ -7,7 +7,7 @@
 //!   `db` → `migrations`; `stopping` carries no `since`. Any other reason is
 //!   plain not-ready (no strict enum here).
 //!
-//! What K2 does with it (S32 Q2, Sew's design; provisional until Rosson's
+//! What K2 does with it (S32 Q2, Sew's design; provisional until the
 //! answer, kept in these constants so it is easy to change):
 //! - **Waits** only on the reasons in [`WAIT_REASONS`] (`upgrading`): the
 //!   chat-pass and owner-handoff mints wait up to [`MINT_WAIT_MS`];
@@ -35,7 +35,7 @@ pub const WAIT_REASONS: &[&str] = &["upgrading"];
 pub const MINT_WAIT_MS: u64 = 10_000;
 /// Poll interval while waiting.
 pub const POLL_MS: u64 = 500;
-/// Gate switches per path (S32 Q2 is still open with Rosson): the owner
+/// Gate switches per path (S32 Q2 is still open): the owner
 /// handoff mint and the chat-pass mint both probe Sew first.
 pub const GATE_HANDOFF: bool = true;
 pub const GATE_PASS: bool = true;

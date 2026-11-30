@@ -280,7 +280,7 @@ mod tests {
             let my_pem = my_key.public_key_pem();
             let signal = sample_signal();
 
-            let bytes = seal(&signal, &my_key, "rosson", 8).expect("seal");
+            let bytes = seal(&signal, &my_key, "rosita", 8).expect("seal");
             let opened = open(&bytes, &my_pem).expect("open against pinned key");
             assert_eq!(opened, signal, "round-tripped signal must be identical");
         });
@@ -293,7 +293,7 @@ mod tests {
             let my_pem = my_key.public_key_pem();
             let signal = sample_signal();
 
-            let first = seal(&signal, &my_key, "rosson", 8).expect("seal");
+            let first = seal(&signal, &my_key, "rosita", 8).expect("seal");
             let old: FederationEnvelope = serde_json::from_slice(&first).unwrap();
 
             let second = reseal(&first, &my_key).expect("reseal");
@@ -318,8 +318,8 @@ mod tests {
             let my_pem = my_key.public_key_pem();
             let signal = sample_signal();
             let uuid = "0f8fad5b-d9cb-569f-a165-70867728950e";
-            let a = seal_with_msg_uuid(&signal, &my_key, "rosson", 8, Some(uuid)).expect("seal a");
-            let b = seal_with_msg_uuid(&signal, &my_key, "rosson", 8, Some(uuid)).expect("seal b");
+            let a = seal_with_msg_uuid(&signal, &my_key, "rosita", 8, Some(uuid)).expect("seal a");
+            let b = seal_with_msg_uuid(&signal, &my_key, "rosita", 8, Some(uuid)).expect("seal b");
             let (a, b): (FederationEnvelope, FederationEnvelope) =
                 (serde_json::from_slice(&a).unwrap(), serde_json::from_slice(&b).unwrap());
             assert_eq!(a.payload.msg_uuid, uuid);
@@ -327,7 +327,7 @@ mod tests {
             assert_ne!(a.payload.nonce, b.payload.nonce, "each seal still gets its own nonce");
             let opened = open(&serde_json::to_vec(&a).unwrap(), &my_pem).expect("opens");
             assert_eq!(opened, signal);
-            let fresh = seal_with_msg_uuid(&signal, &my_key, "rosson", 8, None).expect("seal fresh");
+            let fresh = seal_with_msg_uuid(&signal, &my_key, "rosita", 8, None).expect("seal fresh");
             let fresh: FederationEnvelope = serde_json::from_slice(&fresh).unwrap();
             assert_ne!(fresh.payload.msg_uuid, uuid, "None mints a new uuid");
         });
@@ -337,7 +337,7 @@ mod tests {
     fn reseal_rejects_foreign_envelope() {
         with_temp_home(|| {
             let my_key = load_or_create().expect("keypair");
-            let bytes = seal(&sample_signal(), &my_key, "rosson", 8).expect("seal");
+            let bytes = seal(&sample_signal(), &my_key, "rosita", 8).expect("seal");
             let other = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
                 .expect("other key");
             let err = reseal(&bytes, &other).expect_err("must not re-sign a foreign envelope");
@@ -353,7 +353,7 @@ mod tests {
         with_temp_home(|| {
             let my_key = load_or_create().expect("keypair");
             let my_pem = my_key.public_key_pem();
-            let bytes = seal(&sample_signal(), &my_key, "rosson", 8).expect("seal");
+            let bytes = seal(&sample_signal(), &my_key, "rosita", 8).expect("seal");
 
             // Mutate the payload (flip the message text) but keep the old sig.
             let mut env: FederationEnvelope = serde_json::from_slice(&bytes).unwrap();
@@ -371,7 +371,7 @@ mod tests {
     fn open_rejects_wrong_unpinned_key() {
         with_temp_home(|| {
             let my_key = load_or_create().expect("keypair");
-            let bytes = seal(&sample_signal(), &my_key, "rosson", 8).expect("seal");
+            let bytes = seal(&sample_signal(), &my_key, "rosita", 8).expect("seal");
 
             // A different key the envelope was NOT signed with. Its fingerprint
             // won't match the claimed sender → rejected before crypto even runs.
@@ -399,7 +399,7 @@ mod tests {
             // Seal with the real key, then rewrite from_fingerprint + trace to
             // claim the attacker's identity (sig now matches neither selector
             // re-serialization nor the attacker key).
-            let bytes = seal(&sample_signal(), &real_key, "rosson", 8).expect("seal");
+            let bytes = seal(&sample_signal(), &real_key, "rosita", 8).expect("seal");
             let mut env: FederationEnvelope = serde_json::from_slice(&bytes).unwrap();
             let attacker_fp =
                 super::super::peers::fingerprint_of_spki_pem(&attacker.public_key_pem()).unwrap();
@@ -422,7 +422,7 @@ mod tests {
     fn open_rejects_malformed_pinned_key() {
         with_temp_home(|| {
             let my_key = load_or_create().expect("keypair");
-            let bytes = seal(&sample_signal(), &my_key, "rosson", 8).expect("seal");
+            let bytes = seal(&sample_signal(), &my_key, "rosita", 8).expect("seal");
             let err = open(&bytes, "-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----")
                 .expect_err("empty pinned key must be rejected");
             assert!(matches!(err, FederationError::Key(_)), "got: {err}");

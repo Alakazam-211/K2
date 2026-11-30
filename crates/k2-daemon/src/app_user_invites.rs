@@ -1,5 +1,5 @@
 //! App user invites and set-password links (prd-agent-app-users-v1 §5.4,
-//! S4/S5, Rosson 2026-10-24).
+//! S4/S5).
 //!
 //! - `POST /cli/skin/users/invite` (owner, or an agent with "manage Apps"
 //!   for its own workspace's Apps): mail a person a one-time link to set
@@ -167,8 +167,8 @@ fn project_path(project_id: &str) -> Option<String> {
     conn.query_row("SELECT path FROM projects WHERE id = ?1", rusqlite::params![project_id], |r| r.get::<_, String>(0)).ok()
 }
 
-/// The ONE place that decides who an invite or reset comes from (Rosson
-/// 2026-10-24: the sender will most likely become the App's own domain on
+/// The ONE place that decides who an invite or reset comes from (the
+/// sender will most likely become the App's own domain on
 /// the box's mail; that design is a follow-up, and changes only here).
 ///
 /// Today: the box's hosted mail (Stalwart) only, never a linked inbox.
@@ -1714,10 +1714,10 @@ mod tests {
     /// https front door (or exact localhost) that no App answers on.
     #[test]
     fn the_owner_reset_page_needs_a_safe_front_door() {
-        let apps = vec!["shop.rosson.k2.dev".to_string(), "shop.example.com".to_string()];
-        assert_eq!(front_door_base("https://rosson.k2.dev/", &apps).unwrap(), "https://rosson.k2.dev");
+        let apps = vec!["shop.rosita.k2.dev".to_string(), "shop.example.com".to_string()];
+        assert_eq!(front_door_base("https://rosita.k2.dev/", &apps).unwrap(), "https://rosita.k2.dev");
         assert_eq!(front_door_base("http://localhost:7001", &apps).unwrap(), "http://localhost:7001");
-        for bad in ["http://rosson.k2.dev", "https://shop.rosson.k2.dev", "https://SHOP.example.com/", "http://localhost.evil.example", "ftp://x", "https://u@rosson.k2.dev"] {
+        for bad in ["http://rosita.k2.dev", "https://shop.rosita.k2.dev", "https://SHOP.example.com/", "http://localhost.evil.example", "ftp://x", "https://u@rosita.k2.dev"] {
             assert!(front_door_base(bad, &apps).is_err(), "{bad}");
         }
     }

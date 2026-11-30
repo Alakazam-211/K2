@@ -160,7 +160,7 @@ fn by_label(conn: &Connection, tool: Tool, label: &str) -> Entry {
     lookup(conn, Some(tool), label).unwrap_or_else(|e| panic!("no token {label:?}: {e}"))
 }
 
-/// Rosson 2026-10-27: an outside `/login` while A is the default. The
+/// An outside `/login` while A is the default. The
 /// switch to B saves the outside sign-in as its own token C and goes
 /// through; A's slot is never touched, so switching back needs no
 /// sign-in; adding works; the same account again updates C (no D); the
@@ -566,10 +566,10 @@ fn active_info_says_since_when_and_by_whom() {
     let conn = db();
     let (_a, b) = two_logins(&h, &conn);
     let t0 = now();
-    wallet::switch(&conn, Tool::Claude, &b.id, Some("login:rosson"), None).unwrap();
+    wallet::switch(&conn, Tool::Claude, &b.id, Some("login:rosita"), None).unwrap();
     let info = active_info(&conn, Tool::Claude).unwrap().unwrap();
     assert_eq!(info.account_id, b.id);
-    assert_eq!(info.switched_by.as_deref(), Some("login:rosson"));
+    assert_eq!(info.switched_by.as_deref(), Some("login:rosita"));
     assert!(info.switched_at >= t0);
     assert!(active_info(&conn, Tool::Grok).unwrap().is_none());
 }

@@ -249,7 +249,7 @@ default = ["browser-pane", "native-voice"]
 # Feature-less builds keep the inert stub: `cargo check -p k2 --no-default-features`.
 browser-pane = ["tauri/unstable"]
 # Native voice calls: Sew's Tauri plugin (engine, audio devices, E2EE) in this
-# process. ON by default since 0.46.9 (Rosson 11-05), so every release, dev
+# process. ON by default since 0.46.9, so every release, dev
 # and CI build of the app has it with no flag to pass: release.sh, build-app.sh,
 # dev-build.sh, `tauri dev`, the Linux app job and the Windows NSIS build.
 # Building it needs ALSA headers on Linux (libasound2-dev / alsa-lib) and about

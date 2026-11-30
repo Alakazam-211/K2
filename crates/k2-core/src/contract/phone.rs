@@ -149,7 +149,7 @@ mod tests {
         for v in ["guests.setRooms", "links.open", "downloads.save", "agents.list", "thread.post"] {
             assert_eq!(p(v), Phone::Later, "{v}");
         }
-        // Presence is dropped on phones (Rosson Q7).
+        // Presence is dropped on phones.
         for v in ["window.startDrag", "sources.ask", "presence.get", "presence.subscribe"] {
             assert_eq!(p(v), Phone::Never, "{v}");
         }

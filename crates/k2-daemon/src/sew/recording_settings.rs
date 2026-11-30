@@ -15,7 +15,7 @@
 //! | a Space's `startLevel` to `none`, `required` off or inherit | the owner, an Admin, or the bound App's own agent ("…and manage them end to end") |
 //! | a Space's `startLevel` above `none` | the owner or an Admin in person, with a confirm (`recording-space`, bound to `<app>:<space>`) |
 //! | a Space's `required` on | the owner in person, with that confirm |
-//! | the CUI/FCI lock, on or off | **the owner only**, in person, with a confirm (`recording-lock`, bound to the Space; Rosson's answer 7) |
+//! | the CUI/FCI lock, on or off | **the owner only**, in person, with a confirm (`recording-lock`, bound to the Space) |
 //! | org policies | the owner or an Admin in person, with a confirm (`recording-policy`, bound to this install); `recording.required` the owner only |
 //!
 //! A locked Space never goes above no recording: K2 sends `start_level:

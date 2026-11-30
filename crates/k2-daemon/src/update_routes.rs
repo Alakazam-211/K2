@@ -1552,7 +1552,7 @@ pub fn handle_apply(
             // A successor that never takes over leaves THIS (old) daemon
             // serving: put the old binary back and fail the job with the
             // reason, so the client says so instead of waiting for a restart
-            // that never comes (Rosson 2026-11-05).
+            // that never comes.
             let undo = plan.clone();
             let on_untouched: crate::handoff::OnUntouched =
                 Box::new(move |why| undo_swap_after_failed_handoff(&undo, &why));
@@ -1581,7 +1581,7 @@ pub fn handle_apply(
         // handler returned, so it cut the tunnel carrying THIS request: a
         // remote client never got the apply ack, saw a dropped connection,
         // and reported "failed" for an update that went on to succeed
-        // (Rosson 2026-10-19).
+        //.
     }
     #[cfg(not(target_os = "linux"))]
     if let Err(e) = spawn_swap_helper(&plan) {
@@ -1752,7 +1752,7 @@ fn install_staged_k5_cli(plan: &ApplyPlan) {
 /// The hand-off to the swapped-in binary failed before it took anything
 /// over (it never said HELLO: it crashed, couldn't load, or took longer than
 /// the hand-off waits), so THIS daemon — still the old version — keeps
-/// serving. Before (Rosson 2026-11-05) nothing else happened: the job sat at
+/// serving. Before nothing else happened: the job sat at
 /// `restarting`, the client waited ten minutes for a restart that never
 /// came, and the next restart (any time later) would quietly start the
 /// binary that had just failed to. Now: put the old binary back at the boot
@@ -3792,7 +3792,7 @@ mod tests {
         }
     }
 
-    // ── A hand-off that never took over (Rosson 2026-11-05) ─────────
+    // ── A hand-off that never took over ─────────
     // "Install & restart … doesn't actually perform the update": the
     // successor never said HELLO, the old daemon kept serving, and the job
     // sat at `restarting` with the new binary on disk. The undo puts the old

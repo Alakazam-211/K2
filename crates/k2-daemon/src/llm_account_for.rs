@@ -4,7 +4,7 @@
 //!
 //! The phone's chat header shows the highest usage percent next to the LLM
 //! icon, like the desktop top-bar chip, but for the token this chat's
-//! session actually uses (Companion, Rosson 2026-10-24).
+//! session actually uses (Companion).
 //!
 //! **Which chat.** `?addr=` takes what `k2 msg` takes: a workspace (name,
 //! handle, path or id: its pinned chat) or a sidecar address `ws/2` /

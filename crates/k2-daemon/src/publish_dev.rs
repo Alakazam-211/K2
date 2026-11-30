@@ -573,13 +573,13 @@ mod tests {
     /// DM-1: loopback always; the public address only when K2 knows it.
     #[test]
     fn the_dev_env_binds_loopback_and_names_the_public_address() {
-        let e = env_pairs(5173, Some("web.rosson.k2.dev"));
+        let e = env_pairs(5173, Some("web.rosita.k2.dev"));
         assert_eq!(
             e,
             vec![
                 ("HOST", "127.0.0.1".to_string()),
                 ("PORT", "5173".to_string()),
-                ("K2_DEV_PUBLIC_HOST", "web.rosson.k2.dev".to_string()),
+                ("K2_DEV_PUBLIC_HOST", "web.rosita.k2.dev".to_string()),
                 ("K2_DEV_PUBLIC_PORT", "443".to_string()),
                 ("K2_DEV_PUBLIC_PROTOCOL", "wss".to_string()),
             ]

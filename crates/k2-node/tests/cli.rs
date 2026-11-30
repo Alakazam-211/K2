@@ -97,10 +97,10 @@ fn pause_drain_resume_write_the_control_file() {
     let d = k2_node::util::temp_dir("cli-control");
     let cfg = d.to_str().unwrap();
     for (args, want) in [
-        (vec!["pause", "--by", "rosson"], Control::Paused),
-        (vec!["pause", "--now", "--by", "rosson"], Control::Stopped),
-        (vec!["drain", "--by", "rosson"], Control::Draining),
-        (vec!["resume", "--by", "rosson"], Control::Active),
+        (vec!["pause", "--by", "rosita"], Control::Paused),
+        (vec!["pause", "--now", "--by", "rosita"], Control::Stopped),
+        (vec!["drain", "--by", "rosita"], Control::Draining),
+        (vec!["resume", "--by", "rosita"], Control::Active),
     ] {
         let mut a = args.clone();
         a.extend(["--config-dir", cfg]);
@@ -108,7 +108,7 @@ fn pause_drain_resume_write_the_control_file() {
         assert!(ok, "{a:?}: {err}");
         assert!(out.contains(want.as_str()), "{out}");
         let c = k2_node::config::read_control(&d.join("control.toml")).unwrap();
-        assert_eq!((c.control, c.by.as_deref()), (want, Some("rosson")));
+        assert_eq!((c.control, c.by.as_deref()), (want, Some("rosita")));
     }
 }
 
@@ -191,7 +191,7 @@ fn enroll_force_on_a_shared_node_points_at_servers_owner() {
     let pin = k2_node::identity::Pin {
         controller_fp: k.fingerprint(),
         controller_public_key_pem: k.spki_pem(),
-        routes: vec!["https://rosson.k2.dev".into()],
+        routes: vec!["https://rosita.k2.dev".into()],
         node_id: "n0".into(),
         name: "mini-1".into(),
         enrolled_at: 1,
@@ -202,7 +202,7 @@ fn enroll_force_on_a_shared_node_points_at_servers_owner() {
         confirmed: true,
     };
     k2_node::identity::write_pin(&layout.pin(), &pin).unwrap();
-    let mut f = ServersFile::new(&k.fingerprint(), "rosson.k2.dev", ShareLimits::owner(1, 1, 1, 1, Network::On), 3, 1, "local:test");
+    let mut f = ServersFile::new(&k.fingerprint(), "rosita.k2.dev", ShareLimits::owner(1, 1, 1, 1, Network::On), 3, 1, "local:test");
     let mut b = f.servers[0].clone();
     b.slot = 1;
     b.label = "zoe.k2.dev".into();
@@ -300,7 +300,7 @@ fn no_install_path_ever_runs_dev() {
     assert!(!k2_node::node::dev_test_exemption(true, &cfg), "an installed node's config never takes the --dev exemption");
 }
 
-/// mac-b e2e fix 3: re-running the macOS installer with --binary pointing
+/// mac-q e2e fix 3: re-running the macOS installer with --binary pointing
 /// at the installed k2-node (an upgrade in place with nothing to copy) is a
 /// no-op copy, not `install`'s "are the same file" stopping the script
 /// under `set -e`. The script's own `install_binary` is run on its own.

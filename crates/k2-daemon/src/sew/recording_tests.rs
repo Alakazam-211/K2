@@ -289,7 +289,7 @@ fn enable_stages_installs_then_sets_the_org_policy_on() {
     assert!(!t.recording_calls().iter().any(|a| a.ends_with("stage") || a.ends_with("install")), "{:?}", t.recording_calls());
 }
 
-/// Rosson 2026-11-10: in K2's own rooms nobody stays in a recorded call
+/// In K2's own rooms nobody stays in a recorded call
 /// unrecorded. Enable sets Sew's `[recording] consent_prompt_timeout_ms` to
 /// 60 s through the helper's `engine sew config` (Sew drops a person still
 /// `pending` after it), once; status shows it; a second enable sends nothing.

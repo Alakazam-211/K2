@@ -7,8 +7,8 @@
 //! - [`grid`]: the owner's person × agent view of one App (Settings → Apps
 //!   → *App* → People, `k2 app access`), built from the same grant → role →
 //!   room line the doors read, so it can't drift from what a pass gets.
-//! - Suggested role templates ([`TEMPLATES`]; room-scope Q2 as changed by
-//!   Rosson 2026-10-20, "not every app will be the same"): never created on
+//! - Suggested role templates ([`TEMPLATES`]; room-scope Q2 as changed:
+//!   not every app will be the same): never created on
 //!   their own. The owner or the App's agent makes a real, editable role
 //!   from one ([`create_from_template`], `k2 app roles add --from <id>`).
 

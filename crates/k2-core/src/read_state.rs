@@ -1,5 +1,5 @@
-//! Unread counts for Threads and project chats (`thread-read-v1`, 0.46.1,
-//! Rosson 2026-10-17, ticket 8d8d3d37). Daemon-owned: the desktop and the
+//! Unread counts for Threads and project chats (`thread-read-v1`, 0.46.1).
+//! Daemon-owned: the desktop and the
 //! phone render this truth. Shaped like Sew's read model (S14); research
 //! `.k2/prds/research-unread-model-v1.md`.
 //!
@@ -389,7 +389,7 @@ pub fn project_exists(conn: &Connection, project_id: &str) -> Result<bool, ReadE
         .map_err(store_err)
 }
 
-/// Mark all as read (thread-read-all-v1, 0.46.5, Rosson 2026-10-26): move
+/// Mark all as read (thread-read-all-v1, 0.46.5): move
 /// `person`'s cursor to the head of EVERY Thread of one workspace: the
 /// pinned Chat, each sidecar's, and the Threads of earlier chats that no
 /// address reaches any more (a re-pinned Chat keeps its old conversation,
@@ -1562,7 +1562,7 @@ mod tests {
         assert_eq!(owner, badge_key_for(&conn, "owner").expect("again"), "stable");
         assert_eq!(owner.len(), 32);
         assert!(owner.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{owner}");
-        for name in ["gina", "rosson.long@lumon.io"] {
+        for name in ["gina", "rosita.long@lumon.io"] {
             let k = badge_key_for(&conn, name).expect("key");
             assert_ne!(k, owner, "a different person, a different key");
             assert!(!k.contains(name) && !k.contains("owner"), "{k}");
@@ -1641,8 +1641,8 @@ mod tests {
         );
     }
 
-    /// The Agent Acme report (Rosson 2026-10-26: "a message that says
-    /// unread but I can never read it"): an agent row's badge sums every
+    /// The Agent Acme report (a message that says
+    /// unread but can never be read): an agent row's badge sums every
     /// Thread of the workspace, but reading the agent marks only the
     /// conversation its address reaches now. An earlier chat's Thread keeps
     /// its unread for good. Mark all as read moves every one of them, for

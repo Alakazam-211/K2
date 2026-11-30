@@ -257,7 +257,7 @@ fn crossover_notice(name: &str, why: &str) -> serde_json::Value {
     })
 }
 
-/// §8.2 / §5.11.5, prd-agent-app-permissions-v1 N1 (Rosson 2026-10-20): a
+/// §8.2 / §5.11.5, prd-agent-app-permissions-v1 N1: a
 /// **new** `--cmd` service from an agent is an open-path App, and the open
 /// path loosens the wall: every new service waits for the owner's
 /// in-person confirm (one held request per service; the "…and publish
@@ -464,7 +464,7 @@ fn coded_refusal(status: &'static str, code: &str, message: String) -> CliRespon
     }
 }
 
-/// Retired (Rosson 2026-10-29): `--skin` makes no new sites. Sites already on
+/// Retired: `--skin` makes no new sites. Sites already on
 /// it keep working and keep re-running until each moves to an App.
 ///
 /// Tests of the old gateway still need new ones: `K2_PUBLISH_NEW_SKIN=allow`
@@ -1672,7 +1672,7 @@ mod tests {
         assert!(!new_skin_allowed(None, true));
     }
 
-    /// Rosson 2026-10-29: no new `--skin` sites. An existing one still
+    /// No new `--skin` sites. An existing one still
     /// re-runs. A `--cmd` service of that name is not a `--skin` site.
     #[test]
     fn skin_refuses_new_sites_and_keeps_existing_ones() {
@@ -1727,7 +1727,7 @@ mod tests {
         assert!(n["message"].as_str().unwrap().starts_with("shop ran unwalled, without the open-path gate"), "{n}");
     }
 
-    /// N1 (prd-agent-app-permissions-v1, Rosson 2026-10-20): an agent's
+    /// N1 (prd-agent-app-permissions-v1): an agent's
     /// new `--cmd` service waits for the person at every switch level (no
     /// standing approval); a re-run of an existing legacy service is free
     /// under switch 1 and gated without it.
@@ -1861,7 +1861,7 @@ mod tests {
             let row = |n: &str| rows.iter().find(|r| r["name"] == n).unwrap_or_else(|| panic!("{n} missing: {v}")).clone();
             let o = row("oldshop");
             assert_eq!(o["envMode"], "legacy", "{o}");
-            assert!(o["envRemovedIn"].is_null(), "no end is set (Rosson 2026-10-26): {o}");
+            assert!(o["envRemovedIn"].is_null(), "no end is set: {o}");
             assert!(o["envDeprecation"].as_str().expect("notice").contains(&format!("{} publish env oldshop clean", k2_core::brand::CLI_NAME)), "{o}");
             let n = row("newshop");
             assert_eq!(n["envMode"], "clean", "{n}");
@@ -2065,17 +2065,17 @@ mod tests {
     #[test]
     fn nested_public_url_matches_renderer_rules() {
         assert_eq!(
-            nested_public_url("staging", "rosson", Some("https://rosson.k2.dev")),
-            Some("https://staging.rosson.k2.dev".into())
+            nested_public_url("staging", "rosita", Some("https://rosita.k2.dev")),
+            Some("https://staging.rosita.k2.dev".into())
         );
         // No public URL: built under this build's box zone.
         assert_eq!(
-            nested_public_url("staging", "rosson", None),
-            Some(format!("https://{}", k2_core::hosts::box_host("staging.rosson")))
+            nested_public_url("staging", "rosita", None),
+            Some(format!("https://{}", k2_core::hosts::box_host("staging.rosita")))
         );
         assert_eq!(nested_public_url("staging", "", None), None);
         assert_eq!(
-            nested_public_url("", "rosson", Some("https://x.k2.dev")),
+            nested_public_url("", "rosita", Some("https://x.k2.dev")),
             None
         );
     }

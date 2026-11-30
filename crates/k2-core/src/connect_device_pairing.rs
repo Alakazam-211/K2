@@ -1,4 +1,4 @@
-//! Companion phone pairing codes (phone-web-off, Rosson 2026-10-24).
+//! Companion phone pairing codes (phone-web-off).
 //!
 //! A pairing code is the only way to mint a Companion **device session**
 //! ([`crate::connect_users::create_device_session`]), the credential that
@@ -557,7 +557,7 @@ mod tests {
 
     #[test]
     fn device_names_lose_invisible_characters_and_are_capped() {
-        assert_eq!(clean_device_name("  Rosson's\u{202E}  iPhone\n "), "Rosson's iPhone");
+        assert_eq!(clean_device_name("  Rosita's\u{202E}  iPhone\n "), "Rosita's iPhone");
         assert_eq!(clean_device_name("\u{200B}\u{0007}"), "Phone");
         assert_eq!(clean_device_name(&"x".repeat(200)).chars().count(), MAX_NAME_CHARS);
         assert_eq!(clean_device_name("<b>"), "<b>", "kept as text; display escapes it");
@@ -765,7 +765,7 @@ mod tests {
             let code = mint("pairer", "owner-token").expect("mint");
             assert!(code.code.starts_with("K2P-"), "{}", code.code);
             assert_eq!(code.username, "pairer");
-            let paired = redeem(&code.code, "ios-install-1", "Rosson's iPhone")
+            let paired = redeem(&code.code, "ios-install-1", "Rosita's iPhone")
                 .expect("store")
                 .expect("pairs");
             assert_eq!(paired.username, "pairer");
@@ -784,7 +784,7 @@ mod tests {
             let list = connect_users::device_sessions(Some("pairer")).expect("list");
             assert_eq!(list.len(), 1);
             assert_eq!(list[0].device_id, "ios-install-1");
-            assert_eq!(list[0].name, "Rosson's iPhone");
+            assert_eq!(list[0].name, "Rosita's iPhone");
             connect_users::add_user("other", "password123").expect("add other");
             assert_eq!(
                 connect_users::revoke_device_session(&list[0].id, Some("other")).expect("revoke"),

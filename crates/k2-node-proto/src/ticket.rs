@@ -105,7 +105,7 @@ mod tests {
         Ticket {
             v: 1,
             kid: "k2-compute-ticket-2026-10".into(),
-            controller_sub: "rosson".into(),
+            controller_sub: "rosita".into(),
             node_fp: "ab".repeat(32),
             node_name: "mini-1".into(),
             exp: 1_800_000_000,
@@ -120,7 +120,7 @@ mod tests {
         assert!(!s.contains('='), "no padding");
         assert_eq!(Ticket::decode(&s).unwrap(), t());
         let m = String::from_utf8(t().message().unwrap()).unwrap();
-        assert_eq!(m, format!("k2-compute-ticket-v1\nrosson\n{}\nmini-1\n1800000000\nn0nce", "ab".repeat(32)));
+        assert_eq!(m, format!("k2-compute-ticket-v1\nrosita\n{}\nmini-1\n1800000000\nn0nce", "ab".repeat(32)));
     }
 
     #[test]

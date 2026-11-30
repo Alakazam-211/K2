@@ -1,4 +1,4 @@
-//! `POST /cli/zen/data/board` (`k2 board`, Rosson 2026-11-01): agents work
+//! `POST /cli/zen/data/board` (`k2 board`): agents work
 //! on the Board Garden's boards through Board's own rules, not raw
 //! `k2 store` writes. One route, one `cmd` per verb; the body is
 //! `{cmd, board?, …}`.

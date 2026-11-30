@@ -1,4 +1,4 @@
-//! What a script *does*, for `k2 zen inspect` (Rosson 2026-10-11: importing
+//! What a script *does*, for `k2 zen inspect` (importing
 //! a Garden is an agent workflow; the agent reviews before it adds). Static
 //! only: the code is parsed, never run. Lists the K2 verbs it calls, the
 //! network and escape attempts the sealed frame would block (or that need a

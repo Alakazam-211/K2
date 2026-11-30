@@ -687,8 +687,8 @@ pub struct JobCtl {
     /// ever sees the commit and the project key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
-    /// `--priority --why "<reason>"` (prd-compute-job-tiers-v2, Rosson
-    /// 10-28): one line, shown in the queue and `k2 compute status`.
+    /// `--priority --why "<reason>"` (prd-compute-job-tiers-v2):
+    /// one line, shown in the queue and `k2 compute status`.
     /// Controller-only (never sent to a node).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -2422,7 +2422,7 @@ mod tests {
             slot: 1,
             shared: true,
             servers: 2,
-            owner_label: Some("rosson.k2.dev".into()),
+            owner_label: Some("rosita.k2.dev".into()),
             state: ServerStatus::Active,
             limits: ShareLimits::new_server(Trust::Team, false),
             running: 0,
@@ -2437,7 +2437,7 @@ mod tests {
         store_share(&c, "n1", Some(&v), 50);
         let n = node_by_id(&c, "n1").unwrap();
         assert!(n.is_tenant() && n.shared);
-        assert_eq!((n.owner_label.as_deref(), n.share.as_ref(), n.share_at), (Some("rosson.k2.dev"), Some(&v), Some(50)));
+        assert_eq!((n.owner_label.as_deref(), n.share.as_ref(), n.share_at), (Some("rosita.k2.dev"), Some(&v), Some(50)));
         store_share(&c, "n1", None, 60);
         let n = node_by_id(&c, "n1").unwrap();
         assert!(n.is_tenant(), "a tenant stays a tenant");
@@ -2460,7 +2460,7 @@ mod tests {
         let rows = vec![
             crate::compute::share::ServerRow {
                 slot: 0,
-                label: "rosson.k2.dev".into(),
+                label: "rosita.k2.dev".into(),
                 fp: Some("ab".repeat(32)),
                 state: "active".into(),
                 trust: "own".into(),
@@ -2468,7 +2468,7 @@ mod tests {
                 usage: None,
                 expires_at: None,
                 added_at: Some(1),
-                added_by: Some("local:rosson".into()),
+                added_by: Some("local:rosita".into()),
             },
             crate::compute::share::ServerRow {
                 slot: 1,
@@ -2505,7 +2505,7 @@ mod tests {
         let c = conn();
         insert_pending_node(&c, "n1", "mini-1", "fp1", "pem", &labels(), "owner", "1", 1).unwrap();
         confirm_node(&c, "n1", "owner", 2).unwrap();
-        set_tenant_of(&c, "n1", "rosson.k2.dev").unwrap();
+        set_tenant_of(&c, "n1", "rosita.k2.dev").unwrap();
         let view = |role: Role| ShareView {
             role,
             slot: 0,
@@ -2552,7 +2552,7 @@ mod tests {
             let n = node_by_id(&c, "n1").unwrap();
             assert!(n.is_tenant(), "the offer can't lift a tenant: {:?}", o.share);
             assert!(!n.owned_for_secrets());
-            assert_eq!(n.owner_label.as_deref(), Some("rosson.k2.dev"));
+            assert_eq!(n.owner_label.as_deref(), Some("rosita.k2.dev"));
             assert!(n.owner_claim(), "it's a claim, for the person to confirm");
         }
         // A plain tenant offer is no claim.

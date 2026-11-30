@@ -4,7 +4,7 @@
 //! call) plus, for display, each queued job's position and reason. Solo
 //! nodes only: a shared node keeps its own queue (`k2_node_proto::queue`).
 //!
-//! Order (the airport: prd-compute-job-tiers-v2 + Rosson 10-28;
+//! Order (the airport: prd-compute-job-tiers-v2;
 //! [`super::proto::tiers`]):
 //! - **CI** first, strictly by `created_at`;
 //! - then **Priority** and **Standard** alternate (the one that didn't get
@@ -1126,7 +1126,7 @@ mod tests {
         v.iter().map(|j| j.id.clone()).collect()
     }
 
-    /// The airport (Rosson 10-28) on a solo node: CI, then Priority and
+    /// The airport on a solo node: CI, then Priority and
     /// Standard alternating (after the line placed last), then Batch.
     #[test]
     fn priority_and_standard_alternate_on_a_solo_node() {

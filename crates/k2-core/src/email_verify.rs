@@ -19,7 +19,7 @@
 //!   with [`revoke`].
 //! - **Limits**: [`MAX_PENDING_PER_SUBJECT`] pending per (purpose, subject),
 //!   [`MAX_MAILS_PER_HOUR`] verify mails per box per hour.
-//! - **Mailbox forwards are opt-out** (Rosson 2026-11-02): no confirm. A
+//! - **Mailbox forwards are opt-out**: no confirm. A
 //!   `forward` row starts `verified` ([`open_for_notice`]; `verified_at` is
 //!   when K2 told the address) and exists to carry its stop links. A stop
 //!   lasts: [`is_stopped`] answers until someone chooses the address again,
@@ -620,7 +620,7 @@ mod tests {
         assert!(!valid_purpose("anything"));
     }
 
-    // ── mailbox forwards: opt-out (Rosson 2026-11-02) ────────────────
+    // ── mailbox forwards: opt-out ────────────────
 
     const MB: &str = "sales@brand.test";
     const DEST: &str = "me@outside.test";

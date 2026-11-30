@@ -320,7 +320,7 @@ async fn app_unlock_deletes_only_the_login_row() {
         assert_eq!(get.status, 405, "{}", get.body);
         assert_eq!(get.body.trim(), r#"{"error":"POST required"}"#);
 
-        // 0.46.6 (Rosson 2026-10-29): an Admin login unlocks App users, but
+        // 0.46.6: an Admin login unlocks App users, but
         // never a box login (`bixby` was added with the box login): 403
         // owner_only from the handlers' shared rule, and the row stays.
         connect_users::add_user("deputy", "password123").expect("add admin");

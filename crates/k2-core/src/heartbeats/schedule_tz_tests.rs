@@ -479,7 +479,7 @@ fn add_and_edit_set_and_clear_the_zone() {
 }
 
 // ── 0.46.15: a NEW schedule takes the owner's timezone ────────────────
-// (Rosson 2026-11-17.) Schedules that exist keep the zone they have.
+// Schedules that exist keep the zone they have.
 
 /// A temp home whose settings hold `owner_tz` (`None`: no owner zone set).
 /// Holds the env lock, so nothing else in this process reads the

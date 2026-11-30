@@ -256,7 +256,7 @@ fn switch_off_refuses_agent_mutations_but_not_owner_reads_or_chat() {
     ));
 }
 
-/// 0.46.2 (Rosson 2026-10-18): an agent reads and posts only in the
+/// 0.46.2: an agent reads and posts only in the
 /// chats of projects its workspace is a member of, and posts as its own
 /// workspace. The PoC is a member like any other. Owner, Connect login
 /// and shell tab are unchanged; API sessions are refused.
@@ -415,7 +415,7 @@ fn wrong_credentials_are_refused_and_non_admin_logins_cannot_change_appearance()
     assert!(r.body.contains("owner or an admin"), "{}", r.body);
 }
 
-/// Deleting a project (and its chat), Rosson 2026-10-18: a Member
+/// Deleting a project (and its chat): a Member
 /// login is refused and the project survives; an agent without 'Manage
 /// K2 projects' is refused; an agent with it, an admin login, a person
 /// in a shell tab and the owner token may delete. Renaming stays open

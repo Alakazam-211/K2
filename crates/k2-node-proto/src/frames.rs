@@ -322,7 +322,7 @@ pub struct EnrollRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
     /// Protocol 3: when this enrol adds a second server to a shared node,
-    /// the owner server's label (`rosson.k2.dev`), so the new server shows
+    /// the owner server's label (`rosita.k2.dev`), so the new server shows
     /// "shared by …". Absent otherwise; an old server ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_by: Option<String>,
@@ -698,7 +698,7 @@ impl Frame {
 pub struct Welcome {
     pub node_id: String,
     pub name: String,
-    /// The controller's own label (e.g. `rosson.k2.dev`).
+    /// The controller's own label (e.g. `rosita.k2.dev`).
     pub controller: String,
     /// Jobs the controller still tracks on this node and the last log
     /// sequence it stored for each: the node replays logs after it and

@@ -542,7 +542,7 @@ async fn assignee_policy_through_the_dispatcher() {
         connect_users::add_user("tb_gone", "password123").expect("add_user");
         connect_users::set_disabled("tb_gone", true).expect("disable");
         let mut settings = k2_core::app_settings::load();
-        settings.owner_display_name = Some("Rosson".to_string());
+        settings.owner_display_name = Some("Rosita".to_string());
         k2_core::app_settings::save(&settings).expect("save owner display name");
         let member = connect_users::create_session("tb_julie");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
@@ -596,7 +596,7 @@ async fn assignee_policy_through_the_dispatcher() {
 
         // 0.46.0 (identity = username): the old ownerDisplayName is no
         // longer a user here — the owner is `owner` or its linked login.
-        let r = create(OWNER_TOKEN, serde_json::json!({ "assignees": ["rosson"] }));
+        let r = create(OWNER_TOKEN, serde_json::json!({ "assignees": ["rosita"] }));
         assert_eq!(r.status, 200, "{}", r.body);
         assert_eq!(codes(&r), vec!["assignee_unknown"], "{}", r.body);
 

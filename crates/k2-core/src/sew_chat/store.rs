@@ -665,7 +665,7 @@ pub fn expire_due(conn: &Connection, now: i64) -> Result<Vec<OutboxRow>, String>
     Ok(out)
 }
 
-// ── on-behalf reviews (Rosson 2026-10-27, ticket 411eda53) ───────────
+// ── on-behalf reviews (ticket 411eda53) ───────────
 
 /// An assistant's write that speaks for a person, and that person's
 /// after-the-fact review. Metadata only: nothing waits on it.

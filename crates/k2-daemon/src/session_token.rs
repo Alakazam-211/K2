@@ -1380,7 +1380,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // 0.46.4: test guests of its own Apps. The list needs switch 1; add
         // and rm need "Let this agent manage its Apps' users" (add without
         // it is one held request with a card for the owner; rm also with
-        // switch 1, it narrows), Rosson 2026-10-26.
+        // switch 1, it narrows).
         "/cli/app/test-guest/add",
         "/cli/app/test-guest/rm",
         // Its own test guest's password: with the users switch, or once

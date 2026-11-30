@@ -1,4 +1,4 @@
-//! Drafted replies in the mail reader (Rosson, 2026-11-10): an agent's draft
+//! Drafted replies in the mail reader (2026-11-10): an agent's draft
 //! reply sits at the top of its thread, plainly unsent, and the person edits,
 //! sends or discards it. End to end through the real dispatcher, the fake
 //! mail engine and Connect logins (the OA0/OA1 fixture: one workspace with an
@@ -239,7 +239,7 @@ async fn d4_send_goes_through_governance_and_becomes_a_sent_message() {
             "id": id,
             "to": ["ada@example.com"],
             "subject": "Re: agent mail",
-            "body": "Rosson's final words",
+            "body": "Rosita's final words",
         });
         set_gate(&fx, "off");
         let off = rpost(&fx, OWNER, "draft-send", values.clone());
@@ -278,14 +278,14 @@ async fn d4_send_goes_through_governance_and_becomes_a_sent_message() {
         let sent = st.created.last().cloned().expect("the sent message");
         drop(st);
         assert_eq!(sent["header:In-Reply-To:asText"], "<ea1@outside.example>", "threaded onto the original: {sent}");
-        assert_eq!(sent["bodyValues"]["k2body"]["value"], "Rosson's final words", "{sent}");
+        assert_eq!(sent["bodyValues"]["k2body"]["value"], "Rosita's final words", "{sent}");
         assert!(sent["keywords"].get("$draft").is_none(), "what left is not a draft: {sent}");
         assert_eq!(destroyed(&fx.fake).len(), 1, "the draft left the Drafts folder: {:?}", destroyed(&fx.fake));
 
         let msgs = thread(&fx, OWNER);
         assert!(drafts_in(&msgs).is_empty(), "no draft on top any more: {msgs:?}");
         assert!(
-            msgs.iter().any(|m| m["draft"] == false && m["subject"] == "Re: agent mail" && m["text"] == "Rosson's final words"),
+            msgs.iter().any(|m| m["draft"] == false && m["subject"] == "Re: agent mail" && m["text"] == "Rosita's final words"),
             "the sent reply shows in the thread: {msgs:?}"
         );
         let gone = rget(&fx, OWNER, "draft-open", &[("id", &id)]);

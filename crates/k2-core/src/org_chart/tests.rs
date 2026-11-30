@@ -1,4 +1,4 @@
-//! prd-org-chart-v1 §8, core tests 1–11 (reworked for Rosson's answers:
+//! prd-org-chart-v1 §8, core tests 1–11 (reworked for the answers:
 //! no editions, a live bulletin with a once-a-day read marker), plus the
 //! night times, the reach trigger, the wake budget and the AGENTS.md block.
 
@@ -108,7 +108,7 @@ fn bulletin_only_head_or_admin() {
     assert_eq!(b.lines.len(), 2);
     let b = store::set_bulletin(&conn, &o.id, &person(true), &lines(3), NOW + 1).unwrap();
     assert_eq!(b.updated_by, "owner");
-    // Live at once (Rosson, answer 7).
+    // Live at once (answer 7).
     assert_eq!(store::bulletin(&conn, &o.id).unwrap().unwrap().lines, lines(3));
     // The head check comes before the text check.
     assert_eq!(store::set_bulletin(&conn, &o.id, &agent("mem"), &lines(9), NOW).unwrap_err().code, "not_org_head");
@@ -441,7 +441,7 @@ fn the_role_comes_from_agents_md() {
     assert_eq!(super::wire::role_line("/nonexistent/org-chart"), "");
 }
 
-// Night stagger (Rosson 2026-11-10): every org's head has its own stable
+// Night stagger: every org's head has its own stable
 // start between runAt and lastCallAt less the margin.
 #[test]
 fn the_night_run_spreads_over_the_whole_window_in_a_stable_order() {

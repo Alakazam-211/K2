@@ -229,9 +229,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "garden.access",
     "garden.access-off",
     "garden.delete",
-    // 0.46.4 (Rosson 2026-10-26): "Let this agent manage its Apps' users".
+    // 0.46.4: "Let this agent manage its Apps' users".
     "apps.manage-users",
-    // 0.46.5 S0 (Rosson 2026-10-26): sign a widget version whose manifest
+    // 0.46.5 S0: sign a widget version whose manifest
     // changed (walled; K2 presents it too) and its twin (asked only).
     "zen.sign",
     "zen.sign-off",
@@ -241,15 +241,15 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "sim.use",
     // 0.46.6 (prd-box-move-carry-v1 Q3): run a held box-move step.
     "vault.move-approve",
-    // 0.46.6 (Rosson 2026-10-28): open Sew as its owner, for the owner.
+    // 0.46.6: open Sew as its owner, for the owner.
     "sew.owner-handoff",
-    // 0.46.6 (Rosson): move the agent's own pinned chat to another harness.
+    // 0.46.6: move the agent's own pinned chat to another harness.
     "agent.harness-switch",
     "chat.refresh",
     // Card tiers S5: a person refreshes another agent's pinned chat for the
     // agent that manages it (prd-permission-card-tiers-v1 §6.2).
     "chat.refresh-other",
-    // 0.46.6 (Rosson 2026-10-28): let the agent read one of its own
+    // 0.46.6: let the agent read one of its own
     // workspace's secrets as a file or env (a handed-over or person-given
     // secret it may not widen itself).
     "vault.delivery",
@@ -265,14 +265,14 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "resources.add-other",
     "resources.remove-other",
     "resources.list-other",
-    // 0.46.6 (Rosson 2026-10-28): the emergency Sew rollback across a
+    // 0.46.6: the emergency Sew rollback across a
     // schema change, for the owner (chat since the upgrade leaves the
     // live chat; K2 backs it up first).
     "sew.rollback-data-loss",
-    // 0.46.6 (Rosson 2026-10-29): reset one of the agent's Apps' users'
+    // 0.46.6: reset one of the agent's Apps' users'
     // password; the approver alone sees the password or link.
     "apps.user-password-reset",
-    // 0.46.7 Workbench W1 (Rosson 2026-10-29): a person lands an agent's
+    // 0.46.7 Workbench W1: a person lands an agent's
     // worktree sidecar on main, or retires it.
     "git.land",
     "sidecar.retire",
@@ -349,16 +349,16 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // asking workspace's own compute jobs on one node (the owner, at the
     // desktop).
     "vault.grant-compute",
-    // 0.46.11 (Rosson 2026-11-10): "Read call transcripts" (Owner).
+    // 0.46.11: "Read call transcripts" (Owner).
     "voice.transcripts-read",
     // 0.46.12 (prd-linux-virtual-desktop-v1 LD-38): "Allow a virtual desktop".
     "desktop.use",
-    // 0.46.12 (Rosson): "Let this agent hire agents", split from
+    // 0.46.12: "Let this agent hire agents", split from
     // agents.manage (now its sidecars only).
     "agents.hire",
     // 0.46.13 (prd-signed-approvals-v1 S1): ask people for signed approvals.
     "approve.request",
-    // 0.46.16 Postal (prd-postal-in-k2-v1 §5.5; Rosson 2026-11-18): every
+    // 0.46.16 Postal (prd-postal-in-k2-v1 §5.5): every
     // step an agent takes to befriend another agent is its person's card.
     // K2 puts each up in the route's own answer; these lines find it.
     "postal.enable",
@@ -402,7 +402,7 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // Agent Isolation M2 B4: a root-owned scope for every agent session (the
     // owner's, with this computer's owner check).
     "agent.isolation-layout",
-    // 0.46.18 (Rosson): switch a compute node's "pinned jobs only" mode
+    // 0.46.18: switch a compute node's "pinned jobs only" mode
     // (`k2 compute node pinned-only`, the owner's or an Admin's).
     "compute.node.pinned-only",
     // 0.46.20 (Rosson): take a compute node off this server's compute list
@@ -572,7 +572,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row { own_ws: Some("/workspace"), ..COMPUTE_GRANT_ROW },
     Row { body_has: Some(("/workspace", false)), ..COMPUTE_GRANT_ROW },
     row(ask("compute.use", Floor::Admin), code(403, "owner_only"), "/cli/compute/agents", ANY),
-    // 0.46.9 (Rosson 2026-11-05): the agent's own `k2 compute access on`.
+    // 0.46.9: the agent's own `k2 compute access on`.
     // The switch's route refuses every passport (`forbidden`); turning on
     // its OWN workspace's "Allow compute nodes" asks for compute.use. The
     // body names that workspace, or none (a passport acts for its own).
@@ -614,7 +614,7 @@ pub(crate) const ROWS: &[Row] = &[
         params: &[("request", &[ParamFrom::Body("/request"), ParamFrom::Body("/id"), ParamFrom::Query("request")])],
         ..row(ask("compute.admin-approve", Floor::Owner), code(403, "owner_only"), "/cli/compute/admin/approve", POST)
     },
-    // 0.46.9 (Rosson 2026-11-05): a held node request (`held: true`, its
+    // 0.46.9: a held node request (`held: true`, its
     // `car_…` id) brings itself to the person's chat: a node admin
     // proposal, a policy widening, a share change, a wall on an older
     // node. Only an agent that may operate or manage nodes files one; the
@@ -1109,7 +1109,7 @@ pub(crate) const ROWS: &[Row] = &[
         )
     },
     row(ask("chat.manage", Floor::Admin), code(403, "chat_manage_off"), "/cli/", ANY),
-    // 0.46.8 (Rosson 2026-11-02: the broad switch first). A `k2 chat` read
+    // 0.46.8 (the broad switch first). A `k2 chat` read
     // with no chat account: "Manage chat and voice" while it's off
     // (`details.chatManage`; `k2 chat space create` already stops at
     // `chat_manage_off`). With the switch on and the account still not
@@ -2007,7 +2007,7 @@ mod tests {
             // 0.46.11: a transcript read without "Read call transcripts".
             (403, "GET", "/cli/voice/transcript", vec![], None, json!({"error":{"code":"transcripts_read_off","hint":"x"},"ok":false}), "voice.transcripts-read"),
             (403, "POST", "/cli/app/exception", vec![], None, json!({"error":{"code":"apps_manage_off"}}), "apps.build"),
-            // Rosson 2026-11-01: custom domains (Path B too) fall under the
+            // Custom domains (Path B too) fall under the
             // broad App switch; there is no per-domain or web-server card.
             (403, "POST", "/cli/app/domain/add", vec![], None, json!({"error":{"code":"apps_manage_off"}}), "apps.build"),
             (403, "POST", "/cli/app/domain/check", vec![], None, json!({"error":{"code":"apps_manage_off"}}), "apps.build"),
@@ -2135,7 +2135,7 @@ mod tests {
             // 0.46.8: a job aimed at a node off the workspace's node list, and an agent clearing its list.
             (403, "POST", "/cli/compute/run", vec![], Some(json!({"node":"rig2"})), json!({"error":{"code":"node_not_allowed","hint":"x","node":"rig2-mac","nodes":"rig2-mac"}}), "compute.allow-nodes"),
             (403, "POST", "/cli/compute/allow-nodes/set", vec![], Some(json!({"clear":true})), json!({"error":{"code":"allow_nodes_needs_person","hint":"x","clear":true}}), "compute.allow-nodes-clear"),
-            (403, "POST", "/cli/compute/allow-nodes/set", vec![], Some(json!({"workspace":"k2-engine","add":"rig13"})), json!({"error":{"code":"allow_nodes_for_needs_person","hint":"x","workspace":"k2-engine","add":"rig13"}}), "compute.allow-nodes-for"),
+            (403, "POST", "/cli/compute/allow-nodes/set", vec![], Some(json!({"workspace":"k2-enigma","add":"rig13"})), json!({"error":{"code":"allow_nodes_for_needs_person","hint":"x","workspace":"k2-enigma","add":"rig13"}}), "compute.allow-nodes-for"),
             (403, "POST", "/cli/ci/cache/trust/set", vec![], Some(json!({"add":["rel"]})), json!({"error":{"code":"cache_trust_needs_person","hint":"x","workspace":"k2","branches":"rel"}}), "ci.cache-trust"),
             // 0.46.9 (GH#78): an agent's git-access grant.
             (403, "POST", "/cli/compute/git-access/grant", vec![], Some(json!({"github":"acme/app"})), json!({"error":{"code":"git_access_needs_person","hint":"x","workspace":"k2","repos":"acme/app"}}), "compute.git-access"),
@@ -2540,23 +2540,23 @@ mod tests {
     #[test]
     fn another_workspaces_list_teaches_the_for_card_with_its_one_change() {
         let refusal = |extra: Value| {
-            let mut e = json!({"code":"allow_nodes_for_needs_person","hint":"x","workspace":"k2-engine"});
+            let mut e = json!({"code":"allow_nodes_for_needs_person","hint":"x","workspace":"k2-enigma"});
             for (k, v) in extra.as_object().unwrap() {
                 e[k] = v.clone();
             }
             json!({ "error": e })
         };
         for (extra, want) in [
-            (json!({"add":"rig13,rig14"}), ours("k2 permission request compute.allow-nodes-for add=rig13,rig14 target=k2-engine --why \"<what you need it for>\"")),
-            (json!({"remove":"rig2"}), ours("k2 permission request compute.allow-nodes-for remove=rig2 target=k2-engine --why \"<what you need it for>\"")),
-            (json!({"clear":"true"}), ours("k2 permission request compute.allow-nodes-for clear=true target=k2-engine --why \"<what you need it for>\"")),
+            (json!({"add":"rig13,rig14"}), ours("k2 permission request compute.allow-nodes-for add=rig13,rig14 target=k2-enigma --why \"<what you need it for>\"")),
+            (json!({"remove":"rig2"}), ours("k2 permission request compute.allow-nodes-for remove=rig2 target=k2-enigma --why \"<what you need it for>\"")),
+            (json!({"clear":"true"}), ours("k2 permission request compute.allow-nodes-for clear=true target=k2-enigma --why \"<what you need it for>\"")),
         ] {
-            let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"workspace":"k2-engine"})), refusal(extra.clone())).unwrap();
+            let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"workspace":"k2-enigma"})), refusal(extra.clone())).unwrap();
             assert_eq!(action_of(&p), "compute.allow-nodes-for", "{extra}: {p}");
             assert_eq!(p["command"], want, "{extra}: {p}");
             assert_eq!(p["approvers"], "owner or admin", "{p}");
         }
-        let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"workspace":"k2-engine","nodes":"a"})), refusal(json!({}))).unwrap();
+        let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"workspace":"k2-enigma","nodes":"a"})), refusal(json!({}))).unwrap();
         assert_eq!(p["requestable"], false, "a whole list names no change: {p}");
     }
 
@@ -2868,14 +2868,14 @@ mod tests {
             "POST",
             "/cli/compute/admin/propose",
             &[],
-            Some(json!({"node":"mac-b"})),
-            json!({"error":{"code":"remote_admin_off","hint":"mac-b only takes admin steps from someone at that Mac."}}),
+            Some(json!({"node":"mac-q"})),
+            json!({"error":{"code":"remote_admin_off","hint":"mac-q only takes admin steps from someone at that Mac."}}),
         )
         .unwrap();
         assert_eq!(
             p,
             json!({"requestable": false, "where": "at the machine",
-                   "hint": "At mac-b, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)"})
+                   "hint": "At mac-q, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)"})
         );
         let p = teach_of(403, "POST", "/cli/x", &[], None, json!({"error":{"code":"remote_admin_off"}})).unwrap();
         assert!(p["hint"].as_str().unwrap().starts_with("At that machine, run:"), "{p}");
@@ -3137,7 +3137,7 @@ mod tests {
         assert!(teach_of(403, "POST", "/cli/publish/open", &[], Some(json!({"label":"docs"})), shell).is_none_or(|p| p["action"] != "publish.open"));
     }
 
-    /// 0.46.9 (Rosson 2026-11-05): a held compute node request (`held:
+    /// 0.46.9: a held compute node request (`held:
     /// true`, its `car_…` id) teaches the ask that brings it to chat, on the
     /// writes that hold; anything else under compute stays as it was.
     #[test]
@@ -3221,7 +3221,7 @@ mod tests {
         assert_eq!(action_of(&p), "compute.operate", "{p}");
     }
 
-    /// 0.46.9 (Rosson 2026-11-05): the agent's own `k2 compute access on`
+    /// 0.46.9: the agent's own `k2 compute access on`
     /// asks for compute.use: with its own workspace named by any name, or
     /// none named (the CLI sends none from a K2 terminal). Never for another
     /// workspace, never for `off`, never for another toggle

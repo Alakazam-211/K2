@@ -1,6 +1,6 @@
 //! The in-use banner (S6), as ordinary UX like any screen-share indicator
-//! (Rosson 2026-11-10: not a security guarantee). A small floating panel
-//! at the top of the main screen: "Rosson is controlling this screen from
+//! (not a security guarantee). A small floating panel
+//! at the top of the main screen: "Rosita is controlling this screen from
 //! MacBook over K2 Connect" and a **Disconnect** button.
 //!
 //! - Non-activating, on every Space and over full-screen apps; it never
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn width_grows_with_the_text_and_stays_in_bounds() {
         assert_eq!(width_for(""), 360.0);
-        let long = "Rosson is controlling this screen from MacBook Pro over K2 Connect";
+        let long = "Rosita is controlling this screen from MacBook Pro over K2 Connect";
         assert!(width_for(long) > 360.0 && width_for(long) < 960.0);
         assert_eq!(width_for(&"x".repeat(500)), 960.0);
     }

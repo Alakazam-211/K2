@@ -1,5 +1,5 @@
 //! A compute node's "pinned jobs only" mode as a permission card (0.46.18,
-//! Rosson: an agent presents a one-tap card to turn it on or off).
+//! An agent presents a one-tap card to turn it on or off).
 //!
 //! On a real in-process daemon, with "Permission cards (Beta)" on for the
 //! agent, an agent passport on the TCP port:

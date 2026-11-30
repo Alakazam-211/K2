@@ -242,7 +242,7 @@ fn held_stays_out_until_the_grant_changes() {
     assert_eq!(s.adds, 1, "{s:?}");
 }
 
-/// Rosson 2026-10-27 (ticket 411eda53): K2 never re-adds someone Sew
+/// K2 never re-adds someone Sew
 /// reports as banned — not on a grant change, not after the grant goes and
 /// comes back — until `clear_banned` (the Sew 0.4.0 unban slot).
 #[test]
@@ -320,7 +320,7 @@ fn bind_rules_and_unbind_removes_what_k2_added() {
     let add = open_space_rows().remove(0);
     hook::record_done(&add.id, 200, &added_body(&pext(&ann.id))).unwrap();
     assert_eq!(hook::app_spaces().unwrap()[0].members, Counts { added: 1, held: 0, pending: 0 });
-    // S32 Q3 (Rosson 2026-10-27): unbinding keeps everyone by default (it
+    // S32 Q3: unbinding keeps everyone by default (it
     // is reversible); K2 just stops managing that Space.
     let (gone, s) = hook::app_space_unbind("hearth", SPACE, "owner-token", false).unwrap();
     assert!(gone);

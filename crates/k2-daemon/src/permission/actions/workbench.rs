@@ -1,8 +1,8 @@
 //! Workbench W1 (0.46.7): `git.land sidecar= tip=` and `sidecar.retire
 //! sidecar= discard=` — an agent asks a person to Land its worktree
 //! sidecar's commits on the workspace's main branch, or to Retire it
-//! (`research-t3code-ui-as-garden-v1-vs-live` §4.1 "Who"; Rosson
-//! 2026-10-29: Land only after a person confirms).
+//! (`research-t3code-ui-as-garden-v1-vs-live` §4.1 "Who":
+//! Land only after a person confirms).
 //!
 //! An agent is refused at the route (`403 land_needs_person` /
 //! `retire_needs_person`, naming the sidecar, the branch tip and the

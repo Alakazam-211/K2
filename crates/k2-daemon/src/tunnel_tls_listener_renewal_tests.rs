@@ -151,7 +151,7 @@ fn leaf_der(pem: &str) -> Vec<u8> {
         .to_vec()
 }
 
-/// Seed a connectable E2E config for `rosson` and point the broker at
+/// Seed a connectable E2E config for `rosita` and point the broker at
 /// `url` (spike hatch off, E2E default on, air-gap off).
 fn seed_e2e_config(url: &str) -> Vec<k2_core::test_env::EnvVar> {
     let guards = vec![
@@ -162,7 +162,7 @@ fn seed_e2e_config(url: &str) -> Vec<k2_core::test_env::EnvVar> {
     ];
     k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
         token: "tok".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "rosita".to_string(),
         ..Default::default()
     })
     .expect("seed tunnel.json");
@@ -200,8 +200,8 @@ fn renew_schedule_production_backs_off_to_hourly() {
 async fn valid_cert_in_window_starts_listener_and_renewal_retries() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _home = crate::test_support::TempHome::new();
-    let old = cert_signed_by_tunnel_key("rosson", 10);
-    let fresh = cert_signed_by_tunnel_key("rosson", 90);
+    let old = cert_signed_by_tunnel_key("rosita", 10);
+    let fresh = cert_signed_by_tunnel_key("rosita", 90);
     k2_core::tunnel::cert_broker::install_cert(&old).expect("install old cert");
     let broker = FakeBroker::start(vec![
         broker_issuance_failed(),
@@ -211,12 +211,12 @@ async fn valid_cert_in_window_starts_listener_and_renewal_retries() {
     let _env = seed_e2e_config(&broker.url);
     retire_any();
 
-    let port = spawn_listener_with(1, "rosson".to_string(), fast_schedule())
+    let port = spawn_listener_with(1, "rosita".to_string(), fast_schedule())
         .await
         .expect("a valid cert in the renewal window must start the listener");
     assert_eq!(
         live_renewer_subdomain().as_deref(),
-        Some("rosson"),
+        Some("rosita"),
         "the renewer must run even though the broker is failing"
     );
     // The renewer tries at once, fails twice, then the broker issues.
@@ -233,7 +233,7 @@ async fn valid_cert_in_window_starts_listener_and_renewal_retries() {
         assert!(tcp_ok, "the listener must stay up through the renewal");
         if tokio::time::timeout(
             Duration::from_secs(5),
-            served_leaf_or_none(&fresh, port, &k2_core::hosts::box_host("rosson")),
+            served_leaf_or_none(&fresh, port, &k2_core::hosts::box_host("rosita")),
         )
         .await
         .expect("handshake timeout")
@@ -254,22 +254,22 @@ async fn valid_cert_in_window_starts_listener_and_renewal_retries() {
 async fn old_cert_is_served_while_renewal_fails() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _home = crate::test_support::TempHome::new();
-    let old = cert_signed_by_tunnel_key("rosson", 10);
+    let old = cert_signed_by_tunnel_key("rosita", 10);
     k2_core::tunnel::cert_broker::install_cert(&old).expect("install old cert");
     let broker = FakeBroker::start(vec![broker_issuance_failed()]);
     let _env = seed_e2e_config(&broker.url);
     retire_any();
 
-    let port = spawn_listener_with(1, "rosson".to_string(), fast_schedule())
+    let port = spawn_listener_with(1, "rosita".to_string(), fast_schedule())
         .await
         .expect("listener starts on the old cert");
     wait_for("at least two renewal attempts (retry scheduled)", || broker.hits() >= 2).await;
     assert_eq!(
-        served_leaf(&old, port, &k2_core::hosts::box_host("rosson")).await,
+        served_leaf(&old, port, &k2_core::hosts::box_host("rosita")).await,
         leaf_der(&old),
         "the still-valid old cert must keep serving while renewal fails"
     );
-    assert_eq!(live_renewer_subdomain().as_deref(), Some("rosson"));
+    assert_eq!(live_renewer_subdomain().as_deref(), Some("rosita"));
     retire_any();
 }
 
@@ -323,8 +323,8 @@ async fn released_names_get_no_renewal() {
 async fn expired_cert_no_start_then_retry_starts_when_broker_recovers() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _home = crate::test_support::TempHome::new();
-    let expired = cert_signed_by_tunnel_key("rosson", -2);
-    let fresh = cert_signed_by_tunnel_key("rosson", 90);
+    let expired = cert_signed_by_tunnel_key("rosita", -2);
+    let fresh = cert_signed_by_tunnel_key("rosita", 90);
     k2_core::tunnel::cert_broker::install_cert(&expired).expect("install expired cert");
     let broker = FakeBroker::start(vec![
         broker_issuance_failed(),
@@ -355,9 +355,9 @@ async fn expired_cert_no_start_then_retry_starts_when_broker_recovers() {
     assert_eq!(attempts, 3, "two failed starts (no usable cert), then success");
     assert_eq!(broker.hits(), 3);
     let (port, sub) = live_listener().expect("listener recorded");
-    assert_eq!(sub, "rosson");
+    assert_eq!(sub, "rosita");
     assert_eq!(
-        served_leaf(&fresh, port, &k2_core::hosts::box_host("rosson")).await,
+        served_leaf(&fresh, port, &k2_core::hosts::box_host("rosita")).await,
         leaf_der(&fresh),
         "the listener must serve the newly issued cert"
     );
@@ -370,13 +370,13 @@ async fn expired_cert_no_start_then_retry_starts_when_broker_recovers() {
 async fn expired_cert_and_broker_failure_does_not_start() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _home = crate::test_support::TempHome::new();
-    let expired = cert_signed_by_tunnel_key("rosson", -2);
+    let expired = cert_signed_by_tunnel_key("rosita", -2);
     k2_core::tunnel::cert_broker::install_cert(&expired).expect("install expired cert");
     let broker = FakeBroker::start(vec![broker_issuance_failed()]);
     let _env = seed_e2e_config(&broker.url);
     retire_any();
 
-    let err = spawn_listener_with(1, "rosson".to_string(), fast_schedule())
+    let err = spawn_listener_with(1, "rosita".to_string(), fast_schedule())
         .await
         .expect_err("an expired cert must not be served");
     assert!(err.contains("issuance_failed"), "expected the broker error, got: {err}");

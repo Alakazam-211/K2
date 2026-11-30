@@ -816,7 +816,7 @@ pub(crate) fn has_box_login(principal_id: &str, grants: &[skin::SkinGrant]) -> b
         .any(|g| g.subject_kind == "principal" && g.subject_id == principal_id && g.kind == "app" && g.target_id == skin::HOST_APP_ID)
 }
 
-/// 0.46.6 (Rosson 2026-10-29): the one rule for who resets App users. The
+/// 0.46.6: the one rule for who resets App users. The
 /// owner (token or Owner login) resets anyone; an **Admin** login resets,
 /// sets and unlocks App-only users, never a box login (a person with a
 /// `host` grant stays the owner's), and the owner hears of each reset
@@ -884,7 +884,7 @@ pub(crate) fn agent_may_touch(ws: &str, path: &str, body: &[u8]) -> Result<(), C
             owners_role_path(&p.username)
         )));
     }
-    // Rosson's rule (review 0.46.4): never a box login. A guest whose box
+    // The rule (review 0.46.4): never a box login. A guest whose box
     // login reaches only the agent's room is still a box login.
     if has_box_login(&p.id, &grants) {
         return Err(box_login_refused(Some(ws), &p.username));
@@ -908,8 +908,8 @@ pub(crate) fn agent_may_touch(ws: &str, path: &str, body: &[u8]) -> Result<(), C
                 // The handler's own lookup (id first, then name), so a role
                 // named like another role's id is never the one checked.
                 if let Some(r) = skin::find_role(token).map_err(CliResponse::internal_error)? {
-                    // A guest's role goes on its App login (Rosson 2026-11-03:
-                    // the role in the App has the scopes), a role of that App or
+                    // A guest's role goes on its App login (the role in
+                    // the App has the scopes), a role of that App or
                     // a box-wide one; never another App's (`skin::assign_login_role`
                     // picks the login the role fits).
                     let own_apps: Vec<&str> = grants
@@ -1239,8 +1239,8 @@ pub(crate) fn principal_in_workspace(p: &skin::SkinPrincipal, roles: &[skin::Ski
 /// agent that passed the skin-manage gate may not reset its password,
 /// change its email, rooms or role, unlock it or remove it: otherwise it
 /// could sign in as that guest through the App's link and use its role.
-/// A test guest the App's own agent made (audit 0.46.4, Rosson 2026-10-26:
-/// "agents must be able to make test users") is that agent's: it is
+/// A test guest the App's own agent made (audit 0.46.4: agents
+/// must be able to make test users) is that agent's: it is
 /// stamped and tied to the workspace, so the agent sets its password
 /// (`k2 app user password <name> --password-stdin`) and the rest. `None` =
 /// go on.
@@ -1284,7 +1284,7 @@ fn agent_owns_test_guest(actor: &str, username: &str) -> bool {
         && actor == format!("agent:{}", crate::apps::routes::ws_handle(&t.workspace_id))
 }
 
-/// Must-change at next sign-in (0.46.6, Rosson 2026-10-29): does a
+/// Must-change at next sign-in (0.46.6): does a
 /// password `actor` sets for `username` on the users routes turn the
 /// person's flag on? These routes are always someone else choosing it (a
 /// person's own password goes through `password.change` or a link), so
@@ -1296,8 +1296,7 @@ pub(crate) fn password_sets_must_change(actor: &str, username: &str) -> bool {
 }
 
 /// GH#72: an agent may not mint [`skin::CAP_FILES_AGENT_CONFIG`] on a platform pass
-/// or widen a pass that holds it. A role of its own App may name it (Rosson
-/// 2026-11-03).
+/// or widen a pass that holds it. A role of its own App may name it.
 fn agent_config_refused() -> CliResponse {
     owner_only_with_hint(
         concat!("files:agentconfig on a platform pass or a box-wide role is the owner's: ask your human. A role of your own App may name it: ", cli_name!(), " app role room <role> <handle> --caps …,files:write,files:agentconfig"),
@@ -1466,7 +1465,7 @@ fn login_app_is_live(app: &str) -> bool {
 
 /// `POST /cli/skin/users` with the caller's workspace from the gate.
 ///
-/// agent-app-users S2 (Rosson 2026-10-24): an agent (`agent_ws` = its
+/// agent-app-users S2: an agent (`agent_ws` = its
 /// workspace) adds **App users only**: one App of its own workspace
 /// ([`agent_add_app`]), that App's grant and never a box login (`host`).
 /// The guest's creator stamp (`skin::creators`) is written in the same
@@ -3297,8 +3296,8 @@ pub fn owner_only_manage_response() -> CliResponse {
 /// THE gate on an agent managing its own Apps' people (`/cli/skin/users*`:
 /// add, remove, password, email, full name, rooms, unlock, invite; and
 /// giving them a role), given the agent's workspace path: "Let this agent
-/// manage its Apps' users" (`apps.manage-users`, migration 0225; Rosson
-/// 2026-10-26), its own switch, the owner's both ways. "Build and run
+/// manage its Apps' users" (`apps.manage-users`, migration 0225),
+/// its own switch, the owner's both ways. "Build and run
 /// Apps" (the skin-manage switch) keeps roles and App passes. Every agent
 /// App-user route reaches it through `owner_or_skin_manage_hook_scoped`
 /// ([`is_app_user_route`]); without it the answer is

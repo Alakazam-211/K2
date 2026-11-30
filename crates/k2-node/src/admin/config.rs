@@ -301,7 +301,7 @@ mod tests {
         assert!(is_system_account("_k2node", 299));
         assert!(is_system_account("_k2node", 601), "a `_` name is a role account");
         assert!(is_system_account("daemon", 1));
-        assert!(!is_system_account("rosson", 501), "a login account never");
+        assert!(!is_system_account("rosita", 501), "a login account never");
         assert!(!is_system_account("root", 0), "never root");
     }
 }

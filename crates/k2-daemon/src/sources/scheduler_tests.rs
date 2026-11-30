@@ -378,7 +378,7 @@ fn fleet_ops_fixture_through_the_scheduler() {
         move |_| {
             let t = *ts2.lock().unwrap();
             ok_body(json!({"ts": t, "target_version": "0.46.0", "boxes": [
-                {"name": "akzm", "version": "0.46.0"}, {"name": "ohlan", "version": "0.44.4"}, {"name": "larchbox", "version": "0.45.9"}]}))
+                {"name": "akri", "version": "0.46.0"}, {"name": "ohlan", "version": "0.44.4"}, {"name": "larchbox", "version": "0.45.9"}]}))
         },
         T0,
     );
@@ -386,7 +386,7 @@ fn fleet_ops_fixture_through_the_scheduler() {
     let (st, proj) = store::load_state(&conn, &row.id).unwrap().unwrap();
     assert_eq!(st.items["larchbox"].health, Health::Warn, "behind target warns on the first check");
     assert_eq!((st.items["ohlan"].health, st.items["ohlan"].soft_health), (Health::Warn, Some(Health::Crit)), "soft crit 1/3");
-    assert_eq!(st.items["akzm"].health, Health::Ok);
+    assert_eq!(st.items["akri"].health, Health::Ok);
     assert_eq!(proj.as_ref().unwrap().fields["behind"], json!(2));
     // The card view says so too.
     let row_now = store::get_by_id(&conn, &row.id).unwrap().unwrap();

@@ -1000,7 +1000,7 @@ fn a_select_star_query_is_refused_at_run_time() {
     assert!(engine.existing_store().expect("q").expect("store").blob_hashes().expect("list").is_empty());
 }
 
-// ── off by default (Rosson, 11-25) ───────────────────────────────────
+// ── off by default (11-25) ───────────────────────────────────
 
 /// Compliance is off by default: after a full init (engine, scheduler,
 /// settings applied, card read) no scheduler runs and no store folder

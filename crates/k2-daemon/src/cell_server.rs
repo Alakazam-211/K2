@@ -2159,7 +2159,7 @@ mod unix_impl {
             let token = "k2c_cell_test_token_51f0";
             std::fs::write(
                 k2_core::tunnel::config::config_path(),
-                format!(r#"{{"token":"{token}","subdomain":"rosson"}}"#),
+                format!(r#"{{"token":"{token}","subdomain":"rosita"}}"#),
             )
             .expect("seed tunnel.json");
 
@@ -2196,9 +2196,9 @@ mod unix_impl {
                     }
                     let text = String::from_utf8_lossy(&raw).into_owned();
                     let (status, body) = if text.starts_with("GET ") {
-                        ("200 OK", r#"{"subdomains":[{"label":"rosson","primary":true,"tier":"pro"}]}"#)
+                        ("200 OK", r#"{"subdomains":[{"label":"rosita","primary":true,"tier":"pro"}]}"#)
                     } else {
-                        ("201 Created", r#"{"host":"cellapp.rosson.k2.dev"}"#)
+                        ("201 Created", r#"{"host":"cellapp.rosita.k2.dev"}"#)
                     };
                     rec.lock().expect("seen").push(text);
                     let resp = format!(
@@ -2254,7 +2254,7 @@ mod unix_impl {
 
             // Agent rules hold on the cell socket too.
             let (status, _, out) =
-                call("POST", r#"{"method":"DELETE","endpoint":"/subdomains/rosson"}"#);
+                call("POST", r#"{"method":"DELETE","endpoint":"/subdomains/rosita"}"#);
             assert_eq!(status, "403 Forbidden", "primary: {out}");
             assert!(out.contains("primary_label"), "{out}");
             let (status, _, out) =

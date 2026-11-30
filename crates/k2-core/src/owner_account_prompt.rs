@@ -1,4 +1,4 @@
-//! "Your account" setup prompt (0.46.0, Rosson 2026-10-17).
+//! "Your account" setup prompt (0.46.0).
 //!
 //! An owner with no linked account sends as `[from owner]` (it used to be
 //! the old display name), so the desktop asks once which Admin Access login
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn no_admins_means_create_and_it_cannot_be_dismissed() {
         let p = people(vec![user("anna", Role::Member, None, None, false)], &[]);
-        let v = view(&p, &state(Some("0.46.0")), Some("Rosson Long"), None, "0.46.0");
+        let v = view(&p, &state(Some("0.46.0")), Some("Rosita Long"), None, "0.46.0");
         assert_eq!((v.show, v.mode, v.reason), (true, Mode::Create, Reason::CreateAccount));
         assert!(v.candidates.is_empty());
         assert_eq!(v.preselect, None);
@@ -271,18 +271,18 @@ mod tests {
     #[test]
     fn preselect_the_old_your_name_match_only_when_unique() {
         let users = vec![
-            user("zoe", Role::Admin, Some("Rosson"), Some("Long"), false),
+            user("zoe", Role::Admin, Some("Rosita"), Some("Long"), false),
             user("julie", Role::Owner, Some("Julie"), None, false),
         ];
         let p = people(users.clone(), &[]);
-        assert_eq!(view(&p, &state(None), Some("  rosson   LONG "), None, "0.46.0").preselect.as_deref(), Some("zoe"));
+        assert_eq!(view(&p, &state(None), Some("  rosita   LONG "), None, "0.46.0").preselect.as_deref(), Some("zoe"));
         assert_eq!(view(&p, &state(None), Some("Someone Else"), None, "0.46.0").preselect, None);
         assert_eq!(view(&p, &state(None), None, None, "0.46.0").preselect, None);
         assert_eq!(view(&p, &state(None), Some(""), None, "0.46.0").preselect, None);
         let mut twins = users;
-        twins.push(user("rosson2", Role::Admin, Some("Rosson"), Some("Long"), false));
+        twins.push(user("rosita2", Role::Admin, Some("Rosita"), Some("Long"), false));
         let p = people(twins, &[]);
-        assert_eq!(view(&p, &state(None), Some("Rosson Long"), None, "0.46.0").preselect, None, "two matches → nothing");
+        assert_eq!(view(&p, &state(None), Some("Rosita Long"), None, "0.46.0").preselect, None, "two matches → nothing");
     }
 
     #[test]

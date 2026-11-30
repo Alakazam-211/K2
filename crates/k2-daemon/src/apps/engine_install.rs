@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn the_installed_marker_is_read_from_the_file() {
-        let d = std::env::temp_dir().join(format!("k2-engine-marker-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("k2-enigma-marker-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("k2-app-engine");
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn from_must_be_an_absolute_folder_with_both_files() {
         assert!(obtain(Some("relative/dir"), "x86_64").unwrap_err().contains("absolute"));
-        let d = std::env::temp_dir().join(format!("k2-engine-from-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("k2-enigma-from-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert!(obtain(Some(d.to_str().unwrap()), "x86_64").is_err());

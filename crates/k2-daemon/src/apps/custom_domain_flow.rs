@@ -1096,7 +1096,7 @@ pub fn records_direct(d: &AppDomain) -> Vec<J> {
     out
 }
 
-/// The DNS records for Path B (PB-5; Rosson 2026-11-01): a CNAME to the
+/// The DNS records for Path B (PB-5): a CNAME to the
 /// App's own `<app>.<box>.k2.dev`, or at an apex (which can't hold a
 /// CNAME) an ALIAS / ANAME / flattened CNAME to it; and the TXT proof K2
 /// Connect gave, once it has accepted a claim (no TXT line before that:

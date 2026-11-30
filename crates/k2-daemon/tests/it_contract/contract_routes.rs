@@ -238,7 +238,7 @@ fn exposure_counts_are_pinned() {
     // Catalog v41 (0.46.7, Tauri core TC-24, built as v39): + push.viewing (app).
     // Catalog v42 (0.46.7, App-governed Spaces S4+S5): + chat.channels and
     // chat.setChannels (app).
-    // Catalog v43 (the Board Garden, Rosson 2026-11-01): + store.grantees
+    // Catalog v43 (the Board Garden): + store.grantees
     // (garden-local): the agents with a grant on the widget's data.
     // Catalog v44 (0.46.8, an App's server learns its own Space):
     // + chat.space (app).
@@ -246,7 +246,7 @@ fn exposure_counts_are_pinned() {
     // Catalog v46 (0.46.8, live-access-v1): + me.events (app).
     // Catalog v47 (Board files): + the six boardFile.* rows, K2's Board tab frame only.
     // Catalog v48 (the Boards Garden): + boardFile.files and boardFile.openTab.
-    // Catalog v49 (the Compute Garden, Rosson 2026-11-03): + compute.nodes
+    // Catalog v49 (the Compute Garden): + compute.nodes
     // (garden-local) and its cap compute:nodes.
     // Catalog v50: + thread.download (widget), agents.end and agents.archive
     // (garden-local).

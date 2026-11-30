@@ -663,7 +663,7 @@ mod tests {
         };
         let mut params = HashMap::new();
         params.insert("from".to_string(), "FORGED".to_string());
-        params.insert("workspace".to_string(), "Cortana".to_string());
+        params.insert("workspace".to_string(), "Corvina".to_string());
         stamp_principal(&mut params, &principal);
 
         assert_eq!(
@@ -678,7 +678,7 @@ mod tests {
         );
         assert_eq!(
             params.get("workspace").map(String::as_str),
-            Some("Cortana"),
+            Some("Corvina"),
             "recipient routing untouched"
         );
 

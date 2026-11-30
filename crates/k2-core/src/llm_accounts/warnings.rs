@@ -1,5 +1,5 @@
 //! Warn the server's owners before a Claude sign-in reaches its time
-//! limit, so they can sign in again in time (Rosson 2026-11-18).
+//! limit, so they can sign in again in time.
 //!
 //! Claude Code's sign-ins end after a fixed time (`refreshTokenExpiresAt`
 //! in newer files; K2 keeps it as `llm_accounts.sign_in_ends_at`). At 7

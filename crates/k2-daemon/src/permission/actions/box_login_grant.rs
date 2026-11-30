@@ -1,4 +1,4 @@
-//! `apps.user-grant-box user= app= role=` (Rosson 2026-11-02, 0.46.8): an
+//! `apps.user-grant-box user= app= role=` (0.46.8): an
 //! App's own agent asks the owner to give a **box login** access to its App.
 //!
 //! An agent never changes a box login's access (`skin_routes::has_box_login`

@@ -2053,7 +2053,7 @@ mod tests {
     fn plaintext_session(port: u16, password: &str) -> Result<ImapSession, String> {
         let client = connect_plaintext_for_test("127.0.0.1", port)?;
         client
-            .login("rosson@example.com", password)
+            .login("rosita@example.com", password)
             .map_err(|(e, _)| imap_err("login", e))
     }
 
@@ -2269,7 +2269,7 @@ mod tests {
         let mut inbox = crate::mail::external::tests::test_inbox(
             "X1",
             "p1",
-            "rosson@example.com",
+            "rosita@example.com",
         );
         inbox.drafts_folder = Some("Draftz".to_string());
         let err = resolve_drafts_folder(&mut session, &inbox).expect_err("typo refused");
@@ -2288,7 +2288,7 @@ mod tests {
     #[test]
     fn connect_has_no_plaintext_arm() {
         let mut inbox =
-            crate::mail::external::tests::test_inbox("X1", "p1", "rosson@example.com");
+            crate::mail::external::tests::test_inbox("X1", "p1", "rosita@example.com");
         inbox.tls = "plaintext".to_string();
         let err = connect(&inbox, None).expect_err("refused");
         assert!(err.contains("unsupported tls kind"), "{err}");
@@ -3303,13 +3303,13 @@ mod tests {
     fn xoauth2_authenticate_sends_exact_sasl_and_succeeds() {
         let (port, handle) = spawn_xoauth2_mock(false);
         let client = connect_plaintext_for_test("127.0.0.1", port).expect("connect");
-        let session = xoauth2_authenticate(client, "rosson@gmail.com", TEST_ACCESS_TOKEN)
+        let session = xoauth2_authenticate(client, "rosita@gmail.com", TEST_ACCESS_TOKEN)
             .expect("XOAUTH2 login");
         drop(session);
         let sasl = handle.join().expect("mock thread");
         assert_eq!(
             sasl,
-            format!("user=rosson@gmail.com\x01auth=Bearer {TEST_ACCESS_TOKEN}\x01\x01").into_bytes(),
+            format!("user=rosita@gmail.com\x01auth=Bearer {TEST_ACCESS_TOKEN}\x01\x01").into_bytes(),
             "the server must see the byte-exact XOAUTH2 SASL string"
         );
     }
@@ -3321,7 +3321,7 @@ mod tests {
     fn xoauth2_authenticate_classifies_token_rejection_without_leaking_token() {
         let (port, handle) = spawn_xoauth2_mock(true);
         let client = connect_plaintext_for_test("127.0.0.1", port).expect("connect");
-        let err = xoauth2_authenticate(client, "rosson@gmail.com", TEST_ACCESS_TOKEN)
+        let err = xoauth2_authenticate(client, "rosita@gmail.com", TEST_ACCESS_TOKEN)
             .expect_err("token must be rejected");
         assert!(err.contains("re-linked"), "must instruct a re-link: {err}");
         assert!(err.contains("400"), "surfaces the XOAUTH2 status: {err}");
@@ -3333,7 +3333,7 @@ mod tests {
         let sasl = handle.join().expect("mock thread");
         assert_eq!(
             sasl,
-            format!("user=rosson@gmail.com\x01auth=Bearer {TEST_ACCESS_TOKEN}\x01\x01").into_bytes()
+            format!("user=rosita@gmail.com\x01auth=Bearer {TEST_ACCESS_TOKEN}\x01\x01").into_bytes()
         );
     }
 
@@ -3418,8 +3418,8 @@ mod tests {
         assert_eq!(fresh.access_token, "FRESH-access");
         assert_eq!(*http.calls.lock().unwrap(), 1, "exactly one refresh call");
 
-        let sasl = sasl_xoauth2_init("rosson@gmail.com", &fresh.access_token);
-        assert_eq!(sasl, "user=rosson@gmail.com\x01auth=Bearer FRESH-access\x01\x01");
+        let sasl = sasl_xoauth2_init("rosita@gmail.com", &fresh.access_token);
+        assert_eq!(sasl, "user=rosita@gmail.com\x01auth=Bearer FRESH-access\x01\x01");
         assert!(!sasl.contains("STALE-access"), "the stale token must not ride the SASL");
     }
 }

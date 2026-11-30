@@ -53,22 +53,22 @@ fn line(slot: u8, label: &str, prefix: &str, trust: Trust, base: &ServerEntry) -
     e
 }
 
-/// A shared node: the owner (rosson, the rig's controller), the target
-/// (zoe, slot 1, own, online) and another server (baden, slot 2), each
+/// A shared node: the owner (rosita, the rig's controller), the target
+/// (zoe, slot 1, own, online) and another server (bixby, slot 2), each
 /// with a file in its trees.
 fn setup(level: &str) -> T {
     let r = Rig::new(level);
     let layout = r.exec.paths.layout();
     std::fs::write(layout.policy(), "max_parallel = 2\n").unwrap();
-    crate::identity::write_pin(&layout.pin(), &pin_of(&r.ctl, "https://rosson.k2.dev", 1)).unwrap();
+    crate::identity::write_pin(&layout.pin(), &pin_of(&r.ctl, "https://rosita.k2.dev", 1)).unwrap();
     let b = SigningKey::generate().unwrap();
     let c = SigningKey::generate().unwrap();
-    let mut f = ServersFile::new(&r.ctl.fingerprint(), "rosson.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 3, 50, "local:test");
+    let mut f = ServersFile::new(&r.ctl.fingerprint(), "rosita.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 3, 50, "local:test");
     let base = f.servers[0].clone();
     f.servers.push(line(1, "zoe.k2.dev", &b.fingerprint()[..16], Trust::Own, &base));
-    f.servers.push(line(2, "baden.k2.dev", &c.fingerprint()[..16], Trust::Own, &base));
+    f.servers.push(line(2, "bixby.k2.dev", &c.fingerprint()[..16], Trust::Own, &base));
     servers::write_file(&layout.config, &f).unwrap();
-    for (slot, k, url) in [(1, &b, "https://zoe.k2.dev"), (2, &c, "https://baden.k2.dev")] {
+    for (slot, k, url) in [(1, &b, "https://zoe.k2.dev"), (2, &c, "https://bixby.k2.dev")] {
         let t = layout.tenant(slot);
         t.ensure_state().unwrap();
         crate::identity::write_tenant_pin(&t.pin(), &pin_of(k, url, 200), &Default::default()).unwrap();
@@ -160,7 +160,7 @@ fn the_owner_moves_to_another_own_server() {
     let r = &t.r;
     let layout = r.exec.paths.layout();
     let before = file(r);
-    let baden_before = before.entry(2).cloned().unwrap();
+    let bixby_before = before.entry(2).cloned().unwrap();
     let res = owner_cmd(&t, json!({"server": "zoe.k2.dev", "fp": t.b.fingerprint()}));
     assert_eq!(res.state, "done", "{res:?}");
     assert_eq!(res.result["phase"], "draining", "always a settling drain first: {}", res.result);
@@ -176,11 +176,11 @@ fn the_owner_moves_to_another_own_server() {
     assert_eq!((o.label.as_str(), o.fp_prefix.as_str(), o.expires_at), ("zoe.k2.dev", t.b.fingerprint().as_str(), None));
     assert_eq!(o.limits(), before.entry(1).unwrap().limits(), "the target keeps its limits");
     let old = f.entry(1).unwrap();
-    assert_eq!((old.label.as_str(), old.fp_prefix.as_str(), old.trust, old.state), ("rosson.k2.dev", &r.ctl.fingerprint()[..16], Trust::Own, ShareState::Active));
+    assert_eq!((old.label.as_str(), old.fp_prefix.as_str(), old.trust, old.state), ("rosita.k2.dev", &r.ctl.fingerprint()[..16], Trust::Own, ShareState::Active));
     assert!(old.added_by.starts_with("owner-change:"), "{}", old.added_by);
     assert_eq!(old.limits(), ShareLimits::new_server(Trust::Own, cfg!(target_os = "macos")), "a new server's default share, not the owner's (F9)");
     assert_eq!(servers::recorded_key(&r.exec.paths.state_dir, 1, old.added_at).as_deref(), Some(r.ctl.fingerprint().as_str()), "root records the old owner's key");
-    assert_eq!(f.entry(2), Some(&baden_before), "another server's line is untouched (O7)");
+    assert_eq!(f.entry(2), Some(&bixby_before), "another server's line is untouched (O7)");
 
     // admin.toml (MT32).
     let cfg = crate::admin::config::read(&r.exec.paths.admin()).unwrap().unwrap();
@@ -188,7 +188,7 @@ fn the_owner_moves_to_another_own_server() {
     assert!(cfg.approval_keys.is_empty(), "the old owner's approval keys are gone; the new owner first-pins its own");
     assert_eq!(cfg.level, k2_node_proto::admin::Level::Full, "the level stays");
 
-    // The trees traded places (caches = move); baden's are untouched.
+    // The trees traded places (caches = move); bixby's are untouched.
     let t1 = layout.tenant(1);
     assert!(exists(layout.jobs().join("slot1-job")) && exists(layout.cache().join("slot1-cache")), "the new owner's trees are the home's now");
     assert!(exists(t1.root().join("jobs/owner-job")) && exists(t1.root().join("cache/owner-cache")), "the old owner's moved to slot 1");
@@ -317,7 +317,7 @@ fn the_old_owner_can_leave_and_caches_can_be_wiped() {
     let f = file(r);
     assert_eq!(f.owner, t.b.fingerprint());
     let old = f.entry(1).expect("the old owner's line stays until its 24 h wipe");
-    assert_eq!((old.label.as_str(), old.state), ("rosson.k2.dev", ShareState::Revoked));
+    assert_eq!((old.label.as_str(), old.state), ("rosita.k2.dev", ShareState::Revoked));
     let book = servers::read_book(&r.exec.paths.state_dir).unwrap();
     assert_eq!(book.revoked.get("1").map(|b| b.1), Some(false), "wiped by the prune later, not at once");
     assert!(f.entry(2).is_some());
@@ -379,7 +379,7 @@ fn a_crash_at_any_step_resumes_on_the_next_start() {
         assert!(out.is_ok(), "{phase:?}: {out:?}");
         let f = file(r);
         assert_eq!(f.owner, t.b.fingerprint(), "{phase:?}");
-        assert_eq!(f.entry(1).unwrap().label, "rosson.k2.dev", "{phase:?}");
+        assert_eq!(f.entry(1).unwrap().label, "rosita.k2.dev", "{phase:?}");
         assert_eq!(crate::admin::config::read(&r.exec.paths.admin()).unwrap().unwrap().controller.unwrap().fp, t.b.fingerprint(), "{phase:?}");
         assert!(exists(layout.jobs().join("slot1-job")) && exists(layout.tenant(1).root().join("jobs/owner-job")), "{phase:?}: the trees swapped exactly once");
         assert!(!exists(layout.jobs().join("owner-job")), "{phase:?}");
@@ -426,7 +426,7 @@ fn a_crash_at_any_step_resumes_on_the_next_start() {
         args: Some(OwnerArgs { server: "zoe.k2.dev".into(), fp: Some(t.b.fingerprint()), old: OldOwner::Keep, caches: Caches::Move, now: false }),
         resume: false,
         abort: false,
-        by: "rosson".into(),
+        by: "rosita".into(),
     };
     let crate::admin::exec::LocalResponse::Result(res) = r.exec.handle(&local, None) else { panic!("a result") };
     assert_eq!(res.code.as_deref(), Some(code::BUSY), "{res:?}");
@@ -445,7 +445,7 @@ fn the_machine_changes_the_owner_without_signatures() {
         args: Some(OwnerArgs { server: "zoe.k2.dev".into(), fp, old: OldOwner::Keep, caches: Caches::Move, now: false }),
         resume: false,
         abort: false,
-        by: "rosson".into(),
+        by: "rosita".into(),
     };
     let crate::admin::exec::LocalResponse::Result(res) = r.exec.handle(&req(None), None) else { panic!("a result") };
     assert_eq!(res.code.as_deref(), Some(code::BAD_ARGS), "{res:?}");
@@ -457,8 +457,8 @@ fn the_machine_changes_the_owner_without_signatures() {
     assert!(l.code.is_none(), "{l:?}");
     assert_eq!(file(r).owner, t.b.fingerprint());
     let audit = r.exec.audit().verify().unwrap();
-    assert!(audit.iter().any(|l| l.event == "local" && l.verb.as_deref() == Some(share::VERB_OWNER) && l.proposed_by.as_deref() == Some("local:rosson")));
-    let req = crate::admin::exec::LocalRequest::OwnerChange { args: None, resume: true, abort: false, by: "rosson".into() };
+    assert!(audit.iter().any(|l| l.event == "local" && l.verb.as_deref() == Some(share::VERB_OWNER) && l.proposed_by.as_deref() == Some("local:rosita")));
+    let req = crate::admin::exec::LocalRequest::OwnerChange { args: None, resume: true, abort: false, by: "rosita".into() };
     let crate::admin::exec::LocalResponse::Result(res) = r.exec.handle(&req, None) else { panic!("a result") };
     assert_eq!(res.result["resumed"], false, "{res:?}");
 }
@@ -634,7 +634,7 @@ fn nothing_acts_beside_an_unfinished_change() {
     refused("control.resume", json!({}));
     refused("control.pause", json!({}));
     refused("node.rollback", json!({}));
-    refused("servers.pause", json!({"server": "baden.k2.dev"}));
+    refused("servers.pause", json!({"server": "bixby.k2.dev"}));
     let res = r.run(&r.approve(r.cmd("unit.restart", json!({"unit": "k2-node"}))));
     assert_eq!(res.code.as_deref(), Some(IN_PROGRESS), "unit.restart: {res:?}");
     // Any drain from inside the executor (an update, a rollback, a restart).
@@ -644,7 +644,7 @@ fn nothing_acts_beside_an_unfinished_change() {
     let ctx = Ctx::for_executor(&r.exec, "local:test");
     let list = servers::run(&ctx, share::VERB_LIST, &json!({})).unwrap();
     assert_eq!(list["servers"].as_array().map(|s| s.len()), Some(3), "servers list still answers: {list}");
-    let e = servers::run(&ctx, share::VERB_PAUSE, &json!({"server": "baden.k2.dev"})).unwrap_err();
+    let e = servers::run(&ctx, share::VERB_PAUSE, &json!({"server": "bixby.k2.dev"})).unwrap_err();
     assert_eq!(e.code, IN_PROGRESS, "{e:?}");
     let e = servers::run(&ctx, share::VERB_REVOKE, &json!({"server": "zoe.k2.dev", "now": false, "wipe": false})).unwrap_err();
     assert_eq!(e.code, IN_PROGRESS, "{e:?}");
@@ -673,17 +673,17 @@ fn nothing_acts_beside_an_unfinished_change() {
         other => panic!("a job start during the change: {other:?}"),
     }
     assert!(r.plat.calls.lock().unwrap().is_empty(), "nothing restarted");
-    assert_eq!(file(r).entry(2).unwrap().state, ShareState::Active, "baden untouched");
+    assert_eq!(file(r).entry(2).unwrap().state, ShareState::Active, "bixby untouched");
     // Over (here: ended by hand): everything works again.
     end_step(&r.exec).unwrap();
     assert!(!change_in_progress(&cfg));
     let res = r.run(&r.sign(&r.cmd("control.resume", json!({}))));
     assert_eq!(res.state, "done", "{res:?}");
-    servers::run(&ctx, share::VERB_PAUSE, &json!({"server": "baden.k2.dev"})).unwrap();
+    servers::run(&ctx, share::VERB_PAUSE, &json!({"server": "bixby.k2.dev"})).unwrap();
 }
 
 /// Verification M2: the prune holds while a change is unfinished: a line
-/// due to go (here baden's, past its end) is neither dropped nor wiped
+/// due to go (here bixby's, past its end) is neither dropped nor wiped
 /// until the change is over; the leftover sweep alone runs.
 #[test]
 fn the_prune_holds_while_a_change_is_unfinished() {
@@ -691,10 +691,10 @@ fn the_prune_holds_while_a_change_is_unfinished() {
     let r = &t.r;
     let mut f = file(r);
     // A pending add past its 10 minutes and its end: the prune wipes it.
-    let baden = f.servers.iter_mut().find(|e| e.slot == 2).unwrap();
-    baden.state = ShareState::Pending;
-    baden.pending_until = 1;
-    baden.expires_at = Some(1);
+    let bixby = f.servers.iter_mut().find(|e| e.slot == 2).unwrap();
+    bixby.state = ShareState::Pending;
+    bixby.pending_until = 1;
+    bixby.expires_at = Some(1);
     servers::write_file(&r.exec.paths.config_dir, &f).unwrap();
     let path = servers::servers_path(&r.exec.paths.config_dir);
     let before = std::fs::read(&path).unwrap();
@@ -709,7 +709,7 @@ fn the_prune_holds_while_a_change_is_unfinished() {
         panic!("a result")
     };
     assert_eq!(res.result["held"], IN_PROGRESS, "the node's own prune holds too: {res:?}");
-    assert!(exists(r.exec.paths.layout().tenant(2).root().join("jobs/slot2-job")), "baden's files stay");
+    assert!(exists(r.exec.paths.layout().tenant(2).root().join("jobs/slot2-job")), "bixby's files stay");
     // Over: the prune does what's due.
     end_step(&r.exec).unwrap();
     let p = servers::prune(&ctx).unwrap();
@@ -841,7 +841,7 @@ fn abort_refuses_after_the_node_swapped() {
     write_step(&r.exec, &s).unwrap();
     assert_eq!(abort(&r.exec).unwrap_err().code, IN_PROGRESS);
     // At the machine: mixed flags are refused; then the resume finishes.
-    let req = crate::admin::exec::LocalRequest::OwnerChange { args: None, resume: true, abort: true, by: "rosson".into() };
+    let req = crate::admin::exec::LocalRequest::OwnerChange { args: None, resume: true, abort: true, by: "rosita".into() };
     let crate::admin::exec::LocalResponse::Result(res) = r.exec.handle(&req, None) else { panic!("a result") };
     assert_eq!(res.code.as_deref(), Some(code::BAD_ARGS), "{res:?}");
     let out = resume_past_busy(r).expect("a change to resume");
@@ -862,7 +862,7 @@ fn abort_refuses_after_the_node_swapped() {
     // Through the socket's local op (root only in production).
     let st = crate::status::Status { running: vec![], ..crate::status::read(&layout.status()).unwrap() };
     crate::status::write(&layout.status(), &st).unwrap();
-    let req = crate::admin::exec::LocalRequest::OwnerChange { args: None, resume: false, abort: true, by: "rosson".into() };
+    let req = crate::admin::exec::LocalRequest::OwnerChange { args: None, resume: false, abort: true, by: "rosita".into() };
     let crate::admin::exec::LocalResponse::Result(res) = r.exec.handle(&req, None) else { panic!("a result") };
     assert_eq!(res.state, "done", "{res:?}");
     assert_eq!(res.result["aborted"], true, "{res:?}");

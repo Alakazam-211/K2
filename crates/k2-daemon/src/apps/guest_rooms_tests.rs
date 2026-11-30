@@ -74,7 +74,7 @@ fn only_the_owner_grants_and_the_grant_lists() {
     assert_eq!((st, v["status"].clone()), (202, json!("held")), "{v}");
     assert_eq!(gr::get_grant(&f.jobs).unwrap(), None);
     k2_core::workspace::settings::set_agents_can_manage_app_users(&f.ws_a, true).unwrap();
-    // With the switch: at once, any room (Rosson 2026-11-03).
+    // With the switch: at once, any room.
     let (st, v) = post("/cli/app/grant", &agent(&f.ws_a), body.clone());
     assert_eq!(st, 200, "{v}");
     assert_eq!(gr::get_grant(&f.jobs).unwrap().expect("granted").rooms, vec![f.acme.clone()]);

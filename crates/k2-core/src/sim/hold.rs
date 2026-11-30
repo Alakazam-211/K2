@@ -184,12 +184,12 @@ mod tests {
         let t0 = Instant::now();
         let mut h = ControlHold::new();
         assert_eq!(h.agent_check(t0), Ok(()));
-        h.person_input("rosson", t0);
+        h.person_input("rosita", t0);
         match h.agent_check(t0 + Duration::from_millis(500)) {
             Err(AgentBlocked::Held { retry_after: Some(d), .. }) => assert_eq!(d, Duration::from_millis(2500)),
             other => panic!("expected held, got {other:?}"),
         }
-        h.person_input("rosson", t0 + Duration::from_secs(2));
+        h.person_input("rosita", t0 + Duration::from_secs(2));
         assert!(h.agent_check(t0 + Duration::from_millis(4500)).is_err(), "rolling window");
         assert_eq!(h.agent_check(t0 + Duration::from_secs(5)), Ok(()));
         assert_eq!(h.view(t0 + Duration::from_secs(6)), HoldView::Free);
@@ -199,24 +199,24 @@ mod tests {
     fn takeover_holds_until_hand_back_then_agent_must_read_tree() {
         let t0 = Instant::now();
         let mut h = ControlHold::new();
-        h.take_over("rosson", t0);
+        h.take_over("rosita", t0);
         let later = t0 + Duration::from_secs(60);
-        assert_eq!(h.agent_check(later), Err(AgentBlocked::Held { by: "rosson".into(), retry_after: None }));
-        assert!(h.hand_back("rosson", later));
+        assert_eq!(h.agent_check(later), Err(AgentBlocked::Held { by: "rosita".into(), retry_after: None }));
+        assert!(h.hand_back("rosita", later));
         assert_eq!(h.agent_check(later), Err(AgentBlocked::ReadTreeFirst));
         h.agent_read_tree();
         assert_eq!(h.agent_check(later), Ok(()));
-        assert!(!h.hand_back("rosson", later), "nothing to hand back");
+        assert!(!h.hand_back("rosita", later), "nothing to hand back");
     }
 
     #[test]
     fn takeover_expires_after_ten_idle_minutes() {
         let t0 = Instant::now();
         let mut h = ControlHold::new();
-        h.take_over("rosson", t0);
-        h.person_input("rosson", t0 + Duration::from_secs(300));
+        h.take_over("rosita", t0);
+        h.person_input("rosita", t0 + Duration::from_secs(300));
         assert_eq!(h.tick(t0 + Duration::from_secs(600)), None, "input refreshed the idle clock");
-        assert_eq!(h.tick(t0 + Duration::from_secs(900)), Some(HoldEvent::TakeoverExpired { by: "rosson".into() }));
+        assert_eq!(h.tick(t0 + Duration::from_secs(900)), Some(HoldEvent::TakeoverExpired { by: "rosita".into() }));
         assert_eq!(h.agent_check(t0 + Duration::from_secs(901)), Err(AgentBlocked::ReadTreeFirst));
     }
 }

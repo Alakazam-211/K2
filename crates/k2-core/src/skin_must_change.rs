@@ -1,5 +1,5 @@
-//! Must-change-password at next sign-in for App users (0.46.6, Rosson
-//! 2026-10-29; prd-password-reset-card-v1 §7).
+//! Must-change-password at next sign-in for App users (0.46.6;
+//! prd-password-reset-card-v1 §7).
 //!
 //! skin.db step 7 adds `principals.password_must_change` and the
 //! `password_change_tokens` table.

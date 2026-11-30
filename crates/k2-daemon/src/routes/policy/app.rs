@@ -13,7 +13,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/app/account-deletion/complete", Admin),
     // App runtime stage 1 (prd-k2-app-runtime-v1 §8.5). Passport rules
     // (own workspace + the two App switches, prd-agent-app-permissions-v1)
-    // in the handler. Q7 (Rosson 2026-10-20): Members are read-only, so
+    // in the handler. Q7: Members are read-only, so
     // every mutating `/cli/app/*` floor is Admin (suspend, deny, validate
     // and the shell included; a test below keeps it so). The handlers also
     // refuse a Member login with `member_read_only`.
@@ -21,7 +21,7 @@ pub(super) const ROWS: &[Route] = &[
     // passport); prepare runs root-helper verbs and is the owner's.
     // Held App requests (0.46.0 grace + S15 egress, one `app_widenings`
     // table): a passport lists its own workspace's; approve is an owner's or
-    // an admin's in person (0.46.13, Rosson 2026-11-15; handler: owner
+    // an admin's in person (0.46.13; handler: owner
     // token, Owner login or Admin login + that person's own vault confirm
     // bound to the request, never a passport).
     get("/cli/app/approvals", Member),
@@ -284,7 +284,7 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/app/rehost", Member),
     // Run one App's re-host now (restart-class: switch 1 for its own App,
     // A20) and its update settings (policy, window, "can't run two copies":
-    // switch 2; Rosson Q4 + Q16).
+    // switch 2; Q4 + Q16).
     post("/cli/app/rehost/policy", Admin),
     post("/cli/app/rehost/run", Admin),
     // Q8: one way out for every App of a workspace before its removal
@@ -355,7 +355,7 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/app/storage/ls", Admin),
     get("/cli/app/storage/status", Admin),
     post("/cli/app/storage/verify", Admin),
-    // S19: suspend narrows, for the owner and Admins (Rosson 0.46.8: never a
+    // S19: suspend narrows, for the owner and Admins (0.46.8: never a
     // Member). A passport: its own workspace's Apps, with no switch (handler).
     post("/cli/app/suspend", Admin),
     // 0.46.4: test guests scoped to one App. Guests are the owner's, as

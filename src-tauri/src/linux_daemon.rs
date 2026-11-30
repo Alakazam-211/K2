@@ -481,7 +481,7 @@ mod tests {
 
     const SHOW_PACKAGED: &str = "LoadState=loaded\nActiveState=active\nMainPID=4242\nExecStart={ path=/usr/bin/k2-daemon ; argv[]=/usr/bin/k2-daemon ; ignore_errors=no ; start_time=[Sat 2026-10-18 09:00:00 CDT] ; stop_time=[n/a] ; pid=4242 ; code=(null) ; status=0/0 }\nDropInPaths=\nFragmentPath=/usr/lib/systemd/user/k2-daemon.service\n";
 
-    const SHOW_DEV_HOP: &str = "LoadState=loaded\nActiveState=active\nMainPID=4242\nExecStart={ path=/home/rosson/dev/K2/target/release/k2-daemon ; argv[]=/home/rosson/dev/K2/target/release/k2-daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=4242 ; code=(null) ; status=0/0 }\nDropInPaths=/home/rosson/.config/systemd/user/k2-daemon.service.d/dev-hop.conf\nFragmentPath=/usr/lib/systemd/user/k2-daemon.service\n";
+    const SHOW_DEV_HOP: &str = "LoadState=loaded\nActiveState=active\nMainPID=4242\nExecStart={ path=/home/rosita/dev/K2/target/release/k2-daemon ; argv[]=/home/rosita/dev/K2/target/release/k2-daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=4242 ; code=(null) ; status=0/0 }\nDropInPaths=/home/rosita/.config/systemd/user/k2-daemon.service.d/dev-hop.conf\nFragmentPath=/usr/lib/systemd/user/k2-daemon.service\n";
 
     fn seen(version: &str) -> Observed {
         Observed {
@@ -606,7 +606,7 @@ mod tests {
             assert!(is_loopback_base(base), "{base}");
         }
         for base in [
-            "https://rosson.k2.dev",
+            "https://rosita.k2.dev",
             "http://localhost:58211",
             "http://192.168.1.20:58211",
             "https://127.0.0.1:58211",
@@ -618,7 +618,7 @@ mod tests {
         }
         let u = parse_show(SHOW_PACKAGED);
         let mut remote = seen("0.46.0");
-        remote.base = "https://rosson.k2.dev".into();
+        remote.base = "https://rosita.k2.dev".into();
         assert_eq!(plan_restart("0.46.1", &remote, &u, None, false), RestartPlan::NotLocal);
     }
 
@@ -665,10 +665,10 @@ mod tests {
     #[test]
     fn dev_hop_drop_in_is_named_with_the_fix() {
         let u = parse_show(SHOW_DEV_HOP);
-        assert_eq!(u.exec_paths, ["/home/rosson/dev/K2/target/release/k2-daemon"]);
+        assert_eq!(u.exec_paths, ["/home/rosita/dev/K2/target/release/k2-daemon"]);
         let m = diagnose_after_restart("0.46.1", Some("0.46.1-dev"), &u);
-        assert!(m.contains("starts /home/rosson/dev/K2/target/release/k2-daemon, not /usr/bin/k2-daemon"), "{m}");
-        assert!(m.contains("A drop-in overrides ExecStart: /home/rosson/.config/systemd/user/k2-daemon.service.d/dev-hop.conf"), "{m}");
+        assert!(m.contains("starts /home/rosita/dev/K2/target/release/k2-daemon, not /usr/bin/k2-daemon"), "{m}");
+        assert!(m.contains("A drop-in overrides ExecStart: /home/rosita/.config/systemd/user/k2-daemon.service.d/dev-hop.conf"), "{m}");
         assert!(m.contains("does not edit your systemd files"), "{m}");
         assert!(m.contains("systemctl --user daemon-reload && systemctl --user restart k2-daemon"), "{m}");
     }
@@ -677,9 +677,9 @@ mod tests {
     fn user_unit_file_override_is_named() {
         let mut u = parse_show(SHOW_DEV_HOP);
         u.drop_in_paths.clear();
-        u.fragment_path = Some("/home/rosson/.config/systemd/user/k2-daemon.service".into());
+        u.fragment_path = Some("/home/rosita/.config/systemd/user/k2-daemon.service".into());
         let m = diagnose_after_restart("0.46.1", None, &u);
-        assert!(m.contains("The unit file in use is /home/rosson/.config/systemd/user/k2-daemon.service"), "{m}");
+        assert!(m.contains("The unit file in use is /home/rosita/.config/systemd/user/k2-daemon.service"), "{m}");
     }
 
     #[test]

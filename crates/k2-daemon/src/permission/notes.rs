@@ -1,6 +1,6 @@
 //! A2 — `POST /cli/thread/permission-note {addr, id, text, item?}` (PRD rev
 //! 3.1 §4.3, §17.5): a person who can't answer the card leaves a note for
-//! the people who can. Rosson's rule: while a card waits, people keep
+//! the people who can. The rule: while a card waits, people keep
 //! working with the agent, and can leave a note for the owner or admin.
 //!
 //! - **Who:** people below the card's floor (a Member on an Admin card, an

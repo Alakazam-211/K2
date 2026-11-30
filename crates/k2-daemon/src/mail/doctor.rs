@@ -3037,7 +3037,7 @@ mod tests {
         )
     }
 
-    /// akzm today: autoconfig/autodiscover point here, present the mail
+    /// akri today: autoconfig/autodiscover point here, present the mail
     /// cert → warn naming exactly those, with the issue command.
     #[test]
     fn extra_name_certs_warns_on_names_here_without_their_own_cert() {

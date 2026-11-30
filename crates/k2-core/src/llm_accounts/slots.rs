@@ -2,7 +2,7 @@
 //! `~/.k2/llm-accounts/<tool>/<id>/` slots, [`store`]) or the K2 vault
 //! (prd-llm-logins-in-vault-v1).
 //!
-//! **0.46.6 (Rosson 2026-10-27): both, with a switch.** The switch
+//! **0.46.6: both, with a switch.** The switch
 //! ([`storage`]: `llmAccountsStorage` in the app settings, overridden by
 //! `K2_LLM_ACCOUNTS_STORAGE=files|vault`) picks which store is the source
 //! of truth. Default `files` everywhere; `vault` on mac-a, one Linux box
@@ -812,7 +812,7 @@ pub fn recovery_confirmed() -> Option<bool> {
 }
 
 /// The one-line nudge shown while the vault holds logins but its
-/// recovery key was never confirmed (Rosson #5: migrate anyway).
+/// recovery key was never confirmed (#5: migrate anyway).
 pub const RECOVERY_NUDGE: &str =
     concat!("Your saved LLM logins are in the ", product_name!(), " vault, but its recovery key was never confirmed. Confirm it in Settings → Vault so they can be restored if this Mac's key is lost.");
 

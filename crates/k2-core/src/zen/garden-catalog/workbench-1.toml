@@ -1,6 +1,6 @@
-# Garden catalog entry `k2.workbench@1` (0.46.7, Rosson 2026-10-29: "Green
-# light to build this as a garden experimentally first … just build the
-# garden and I'll try it out"; research-t3code-ui-as-garden-v1 + vs-live).
+# Garden catalog entry `k2.workbench@1` (0.46.7, built
+# as a garden experimentally first, to try it out;
+# research-t3code-ui-as-garden-v1 + vs-live).
 #
 # The Workbench: T3 Code's inbox of coding agents, re-planned with K2's
 # Threads instead of a headless agent. Three columns:

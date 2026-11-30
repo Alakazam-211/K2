@@ -328,14 +328,14 @@ mod badge_me_tests {
     #[test]
     fn my_assignee_names_mirrors_the_renderer() {
         let none = People::default();
-        assert_eq!(my_assignee_names(true, None, Some(" Rosson "), &none), vec!["owner", "rosson"]);
+        assert_eq!(my_assignee_names(true, None, Some(" Rosita "), &none), vec!["owner", "rosita"]);
         assert_eq!(my_assignee_names(true, None, Some("   "), &none), vec!["owner"]);
         assert_eq!(my_assignee_names(true, None, None, &none), vec!["owner"]);
         // Display name "Owner" folds into the wire literal: one entry.
         assert_eq!(my_assignee_names(true, None, Some("Owner"), &none), vec!["owner"]);
         // A Connect user is their username; the owner display name is not theirs.
-        assert_eq!(my_assignee_names(false, Some(" Julie "), Some("Rosson"), &none), vec!["julie"]);
-        assert!(my_assignee_names(false, None, Some("Rosson"), &none).is_empty());
+        assert_eq!(my_assignee_names(false, Some(" Julie "), Some("Rosita"), &none), vec!["julie"]);
+        assert!(my_assignee_names(false, None, Some("Rosita"), &none).is_empty());
         assert!(my_assignee_names(false, Some("  "), None, &none).is_empty());
     }
 
@@ -348,16 +348,16 @@ mod badge_me_tests {
             linked: vec![" Zoe ".to_string()],
         };
         assert_eq!(
-            my_assignee_names(true, None, Some("Rosson"), &people),
-            vec!["owner", "rosson", "zoe"]
+            my_assignee_names(true, None, Some("Rosita"), &people),
+            vec!["owner", "rosita", "zoe"]
         );
         // The linked login itself is the owner person: same set.
         assert_eq!(
-            my_assignee_names(false, Some("zoe"), Some("Rosson"), &people),
-            vec!["owner", "rosson", "zoe"]
+            my_assignee_names(false, Some("zoe"), Some("Rosita"), &people),
+            vec!["owner", "rosita", "zoe"]
         );
         // An unlinked user stays just themself.
-        assert_eq!(my_assignee_names(false, Some("julie"), Some("Rosson"), &people), vec!["julie"]);
+        assert_eq!(my_assignee_names(false, Some("julie"), Some("Rosita"), &people), vec!["julie"]);
         // Unlinked: the owner token is not zoe (zoe is an Admin, not the sole Owner).
         let unlinked = People { users: people.users.clone(), linked: Vec::new() };
         assert_eq!(my_assignee_names(true, None, None, &unlinked), vec!["owner"]);
@@ -2563,7 +2563,7 @@ mod tests {
         assert_eq!(item.comment_count, 3);
 
         // FREE TEXT on a WAITING approval → needs_discussion, NOT
-        // answered (it used to auto-answer; that is the bug Rosson saw:
+        // answered (it used to auto-answer; that was the bug:
         // needs_discussion never happened).
         let created =
             create_via_route(&path, "Ship it?", serde_json::json!({ "kind": "approval" }));
@@ -3423,7 +3423,7 @@ mod tests {
             assert_eq!(v["briefBytes"], TEST_BRIEF.len() as i64, "{}", r.body);
             assert!(warning_codes(&v).is_empty(), "{}", r.body);
 
-            // Rosson default 2: fyi is exempt even in Require.
+            // Fyi is exempt even in Require.
             let r = create_at(&path, CreateDoor::Owner, serde_json::json!({ "kind": "fyi" }));
             assert_eq!(r.status, "200 OK", "{}", r.body);
             assert!(warning_codes(&parse(&r)).is_empty(), "{}", r.body);

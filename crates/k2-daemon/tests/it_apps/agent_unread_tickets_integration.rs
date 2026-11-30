@@ -1,5 +1,5 @@
 //! Per-agent unread and ticket counts (agent-unread-tickets-v1, K2 0.46.4;
-//! Rosson 2026-10-24: "the unread and the ticket stuff should probably
+//! "the unread and the ticket stuff should probably
 //! even exist as a surface area that we make visible for people making
 //! other apps on top of the agents"), headless: the real dispatcher in
 //! process on a temp `$HOME`, over loopback.

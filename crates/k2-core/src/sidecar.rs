@@ -16,7 +16,7 @@
 //! - conversation discovery for harnesses that mint their own ids
 //!   (codex, hermes) and the adoption that binds the id to the tab row.
 //!
-//! ## Per-harness identity (Rosson 2026-10-07: Big 7 in v1)
+//! ## Per-harness identity (Big 7 in v1)
 //!
 //! | harness | new sidecar | stored conversation id | resume |
 //! |---|---|---|---|

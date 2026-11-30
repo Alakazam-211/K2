@@ -870,7 +870,7 @@ max_servers = 8
 
 [[server]]
 fp_prefix = "{owner}"
-label = "rosson.k2.dev"
+label = "rosita.k2.dev"
 state = "active"
 trust = "own"
 slot = 0
@@ -887,7 +887,7 @@ max_mem_gb = 16
 disk_gb = 100
 network = "on"
 added_at = 1761000000
-added_by = "local:rosson"
+added_by = "local:rosita"
 
 [[server]]
 fp_prefix = "0123456789abcdef"

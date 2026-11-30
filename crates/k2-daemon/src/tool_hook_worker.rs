@@ -1308,7 +1308,7 @@ async fn sweep_target(client: &MgmtClient, kind: &str) -> Result<(), String> {
         Ok(())
     })
     .await;
-    // Sew 0.9.0 (Rosson 2026-11-10): K2's own rooms are "declining means not
+    // Sew 0.9.0: K2's own rooms are "declining means not
     // joining", so nobody stays in a recorded call unrecorded. Logged, never
     // the sweep's failure.
     if swept.is_ok() && kind == hook::CHAT_KIND && recording && k2_core::voice_preview::enabled() {

@@ -82,7 +82,7 @@ pub const RECORD: &str = "recording";
 /// disk guard's reserve.
 pub const RECORDINGS_HEADROOM: u64 = 2 * sup::GIB;
 /// How long a person may leave a recording notice unanswered in one of K2's
-/// own rooms before Sew drops them (Rosson 2026-11-10: in K2's rooms people
+/// own rooms before Sew drops them (in K2's rooms people
 /// are told and can't stay in unrecorded; declining means not joining).
 /// Sew's `[recording] consent_prompt_timeout_ms`; Sew's default is 120000.
 /// Sew 0.11.3: the timer drops a person only where declining means not

@@ -3,7 +3,7 @@
 //!
 //! - A profile is a named, versioned bundle of canonical `sys:` names
 //!   ([`crate::pkgmap`]) plus tool needs. K2 writes and reviews them like
-//!   code, and they never hold a package that starts a service (Rosson, Q6;
+//!   code, and they never hold a package that starts a service (Q6;
 //!   a test checks every name against the deny list).
 //! - A job names one as a need: `--needs profile:tauri-linux` (the newest
 //!   version) or `profile:tauri-linux@1`. It counts as one need against the

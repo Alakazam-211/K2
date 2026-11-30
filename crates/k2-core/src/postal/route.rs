@@ -104,7 +104,7 @@ impl Rule {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
     }
 
-    /// Parse `terminal inbox+pointer thread:rosson`; `None` on an unknown word.
+    /// Parse `terminal inbox+pointer thread:rosita`; `None` on an unknown word.
     pub fn parse_targets(words: &[&str], wake: bool) -> Option<Self> {
         let mut targets = Vec::new();
         for w in words {
@@ -124,7 +124,7 @@ impl Rule {
         self.targets.iter().filter_map(|t| if let Target::Thread(p) = t { Some(p.as_str()) } else { None }).collect()
     }
 
-    /// Is `self` no louder than `before` (Rosson's 11-08 answer 6: an agent
+    /// Is `self` no louder than `before` (answer 6: an agent
     /// may only make its own routing quieter)? Never a louder target, never
     /// wake on where it was off, never a new person's Thread.
     pub fn is_quieter_than(&self, before: &Rule) -> bool {

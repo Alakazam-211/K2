@@ -1,5 +1,5 @@
 //! Days and nights in the owner's timezone (prd-org-chart-v1 §3, §5;
-//! Rosson 2026-11-10, answers 2 and 7).
+//! answers 2 and 7).
 //!
 //! - **The night** of date N runs from N 22:00 to the next day's start
 //!   (`dayStartsAt`, 06:00 by default). The three night times (`runAt`,
@@ -195,8 +195,8 @@ pub fn zone_name(zone: Zone) -> String {
     }
 }
 
-// ── the night run's spread (Rosson 2026-11-10: "stagger it so we don't
-// hit the computer with a ton of work all at the same time") ──────────
+// ── the night run's spread (stagger it so we don't
+// hit the computer with a ton of work all at the same time) ──────────
 //
 // Every org's head gets its own start time between `runAt` and
 // `lastCallAt` less a margin (01:00–04:00 by default). The time is a

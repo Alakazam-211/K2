@@ -11,7 +11,7 @@
 //!   an archive byte. Answers are a few KB, `Cache-Control: no-cache`.
 //! - Served from an in-memory snapshot of the records ([`refresh`] after
 //!   every change), never a k2.db read per request.
-//! - **Check-ins** (Rosson 10-29): each dynamic check counts once for its
+//! - **Check-ins**: each dynamic check counts once for its
 //!   day, channel, platform and version. An app that sends an anonymous
 //!   install id (`?install=<id>` on its endpoint URL, 8–64 of
 //!   `[A-Za-z0-9-]`) is also counted as one install per day; only a

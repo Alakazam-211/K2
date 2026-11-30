@@ -595,7 +595,7 @@ fn set_test_owner_display(name: &str) {
 #[test]
 fn render_users_roster_body_owner_member_viewer_disabled_no_secrets() {
     crate::tunnel::test_support::with_temp_home(|| {
-        set_test_owner_display("Rosson");
+        set_test_owner_display("Rosita");
         let empty = render_users_roster_body("/unused");
         assert!(
             empty.contains("| owner | owner | no |"),
@@ -650,7 +650,7 @@ fn render_users_roster_body_owner_member_viewer_disabled_no_secrets() {
 #[test]
 fn render_users_roster_body_shows_real_names_beside_usernames() {
     crate::tunnel::test_support::with_temp_home(|| {
-        set_test_owner_display("Rosson");
+        set_test_owner_display("Rosita");
         crate::connect_users::add_user("julie", "password1").expect("add julie");
         crate::connect_users::add_user("member1", "password1").expect("add member");
         let before = render_users_roster_body("/unused");
@@ -666,11 +666,11 @@ fn render_users_roster_body_shows_real_names_beside_usernames() {
         // Linked: the owner is that login, with its name.
         crate::connect_users::add_user("zoe", "password1").expect("add zoe");
         crate::connect_users::set_role("zoe", crate::connect_users::Role::Owner).expect("owner");
-        crate::connect_users::set_names("zoe", Some("Rosson"), Some("Long")).expect("names");
+        crate::connect_users::set_names("zoe", Some("Rosita"), Some("Long")).expect("names");
         crate::app_settings::update(serde_json::json!({ "ownerAccounts": ["zoe"] })).expect("link");
         let body = render_users_roster_body("/unused");
-        assert!(body.contains("| zoe — Rosson Long | owner | no |"), "body:\n{body}");
-        assert!(!body.contains("Rosson |"), "ownerDisplayName is not read; body:\n{body}");
+        assert!(body.contains("| zoe — Rosita Long | owner | no |"), "body:\n{body}");
+        assert!(!body.contains("Rosita |"), "ownerDisplayName is not read; body:\n{body}");
         assert!(body.contains("| member1 | member | no |"), "nameless rows unchanged; body:\n{body}");
         assert!(body.contains("use the username"), "teaches that names are context only; body:\n{body}");
     });
@@ -1211,7 +1211,7 @@ fn create_user_pack_does_not_insert_project_context_layers() {
 // ── 0.46.11: Browser and computer use, built in ──────────────────
 // Literals on purpose: these run red on a K2 without the built-in pack.
 
-/// sha256 of the pack text: as it shipped as a user pack on rosson.k2.dev
+/// sha256 of the pack text: as it shipped as a user pack on rosita.k2.dev
 /// (2406 bytes) plus, 0.46.12, the two lines on a Linux server's
 /// `k2 desktop env` (prd-linux-virtual-desktop-v1 L8), plus, 0.46.18, the
 /// two rules on Chrome's sandbox.

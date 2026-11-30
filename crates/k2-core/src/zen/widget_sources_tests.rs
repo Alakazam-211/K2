@@ -129,7 +129,7 @@ fn a_refusal_names_a_config_address_and_withholds_any_other() {
 }
 
 /// Manifest `sources`: needs the cap, takes "config" or names, and keeps
-/// thread:post with a reach note (0.46.1, Rosson 2026-10-17).
+/// thread:post with a reach note (0.46.1).
 #[test]
 fn manifest_sources_need_the_cap_and_keep_thread_post_with_a_note() {
     let (_t, f) = set_up("manifest");
@@ -159,7 +159,7 @@ fn manifest_sources_need_the_cap_and_keep_thread_post_with_a_note() {
     );
 
     for (bad, why) in [
-        ("[\"fleet::akzm.k2.dev\"]", "no ::host in a manifest"),
+        ("[\"fleet::akri.k2.dev\"]", "no ::host in a manifest"),
         ("[\"Fleet\"]", "bad name"),
         ("\"everything\"", "not config"),
         ("[1]", "not a string"),
@@ -184,12 +184,12 @@ fn placements_carry_source_addresses_and_bad_ones_are_findings() {
     write_garden(
         &f,
         &g,
-        &source_page("fleet-card", "source = \"fleet::akzm.k2.dev\"\nsources = \"deploys, money\"\nlatest = \"release\"\ntitle = \"Boxes\""),
+        &source_page("fleet-card", "source = \"fleet::akri.k2.dev\"\nsources = \"deploys, money\"\nlatest = \"release\"\ntitle = \"Boxes\""),
     );
     let page = f.resolve(Some(&g)).expect("resolve");
     let w = &page["page"]["widgets"][0];
     assert_eq!(w["sources"], "config", "{w}");
-    assert_eq!(w["sourceAddresses"], json!(["fleet::akzm.k2.dev", "deploys", "money", "release"]), "{w}");
+    assert_eq!(w["sourceAddresses"], json!(["fleet::akri.k2.dev", "deploys", "money", "release"]), "{w}");
     assert_eq!(w["caps"], json!(["thread:post", "sources:read"]), "0.46.1: a sources card keeps thread:post it asked for: {w}");
 
     write_garden(&f, &g, &source_page("fleet-card", "source = \"Fleet::https://x\""));
@@ -230,7 +230,7 @@ fn locked_gardens_report_the_sources_they_read() {
     let g = gid(&f, "Garden 2");
     let page = format!(
         "{}\n[[widget]]\nid = \"fixed\"\nkind = \"custom\"\nwidget = \"fixed\"\ncolumn = 0\n",
-        source_page("fleet-card", "sources = \"fleet, deploys::me.k2.dev, other::akzm.k2.dev\"")
+        source_page("fleet-card", "sources = \"fleet, deploys::me.k2.dev, other::akri.k2.dev\"")
     );
     write_garden(&f, &g, &page);
     assert!(f.locked_placement_sources_for(Some("me.k2.dev")).is_empty(), "nothing is locked yet");
@@ -249,13 +249,13 @@ fn widget_show_lists_caps_reach_and_sources() {
     let (_t, f) = set_up("show");
     source_widget(&f, "fleet-card", "[\"thread:post\", \"sources:read\"]", "\"config\"");
     let g = gid(&f, "Garden 2");
-    write_garden(&f, &g, &source_page("fleet-card", "source = \"fleet::akzm.k2.dev\""));
+    write_garden(&f, &g, &source_page("fleet-card", "source = \"fleet::akri.k2.dev\""));
     let s = f.widget_show("fleet-card", &WidgetPauses::empty()).expect("show");
     assert_eq!(s["caps"], json!(["thread:post", "sources:read"]), "{s}");
     assert_eq!(s["dropped"], json!([]), "{s}");
     assert!(s["reach"].as_str().is_some_and(|t| t.contains("post to the Thread")), "{s}");
     assert_eq!(s["sources"], "config");
-    assert_eq!(s["placements"][0]["sources"], json!(["fleet::akzm.k2.dev"]), "{s}");
+    assert_eq!(s["placements"][0]["sources"], json!(["fleet::akri.k2.dev"]), "{s}");
     assert_eq!(s["placements"][0]["locked"], false);
     assert!(matches!(f.widget_show("nope", &WidgetPauses::empty()), Err(ZenError::NotFound(_))));
 }

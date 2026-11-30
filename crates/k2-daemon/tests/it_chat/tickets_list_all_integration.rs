@@ -274,7 +274,7 @@ fn seed_linked_ticket(title: &str, status: &str, assignees: &[&str]) -> String {
 async fn waiting_count_counts_needs_discussion_and_me_scopes_to_the_login() {
     let _g = lock();
     with_temp_home(|| {
-        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosson Test" }))
+        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosita Test" }))
             .expect("set owner display name");
         connect_users::add_user("tlb_member", "password123").expect("add_user");
         let member = connect_users::create_session("tlb_member");
@@ -292,7 +292,7 @@ async fn waiting_count_counts_needs_discussion_and_me_scopes_to_the_login() {
         let member_before = read("me=1&", member.as_str(), "me");
 
         seed_linked_ticket("owner waiting", "waiting", &["owner"]);
-        seed_linked_ticket("owner by display name", "needs_discussion", &["ROSSON TEST"]);
+        seed_linked_ticket("owner by display name", "needs_discussion", &["ROSITA TEST"]);
         seed_linked_ticket("owner answered", "answered", &["owner"]);
         seed_linked_ticket("owner resolved", "resolved", &["owner"]);
         seed_linked_ticket("member talk", "needs_discussion", &["tlb_member"]);
@@ -305,8 +305,8 @@ async fn waiting_count_counts_needs_discussion_and_me_scopes_to_the_login() {
     });
 }
 
-/// 0.46.0 smoke (Rosson on mac-b): a ticket assigned to `zoe`, the
-/// Connect login he linked as "This is me (owner)", must be "Waiting on
+/// 0.46.0 smoke: a ticket assigned to `zoe`, the
+/// Connect login the owner linked as "This is me (owner)", must be "Waiting on
 /// me" for the owner token. Unlinked, the owner counts only `owner`
 /// assignments. Linked, the owner token AND the `zoe` session count it,
 /// and whoami's `ticketMe` (the board's "me") carries the same names.
@@ -322,7 +322,7 @@ async fn owner_linked_account_tickets_are_waiting_on_the_owner() {
         // TEST_LOCK; comments and briefs cascade) so the counts below are
         // exactly the tickets this test seeds.
         k2_core::db::shared().lock().execute("DELETE FROM feedback", []).expect("clear tickets");
-        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosson Link" }))
+        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosita Link" }))
             .expect("set owner display name");
         connect_users::add_user("tlbzoe", "password123").expect("add_user");
         // 0.46.20: only an Owner or Admin login counts as the owner's own.
@@ -344,14 +344,14 @@ async fn owner_linked_account_tickets_are_waiting_on_the_owner() {
         };
 
         // Unlinked: the owner is `owner` + display name; zoe is zoe.
-        assert_eq!(ticket_me(OWNER_TOKEN), serde_json::json!(["owner", "rosson link"]));
+        assert_eq!(ticket_me(OWNER_TOKEN), serde_json::json!(["owner", "rosita link"]));
         assert_eq!(ticket_me(linked.as_str()), serde_json::json!(["tlbzoe"]));
         let owner_before = read(OWNER_TOKEN);
         let linked_before = read(linked.as_str());
         seed_linked_ticket("assigned to the linked login", "waiting", &["TLBzoe "]);
         seed_linked_ticket("assigned to owner", "needs_discussion", &["owner"]);
         // A legacy ticket assigned by the old owner display name.
-        seed_linked_ticket("assigned by the old display name", "waiting", &["Rosson Link"]);
+        seed_linked_ticket("assigned by the old display name", "waiting", &["Rosita Link"]);
         assert_eq!(read(OWNER_TOKEN) - owner_before, 2, "unlinked owner: the `owner` + legacy display-name tickets");
         assert_eq!(read(linked.as_str()) - linked_before, 1, "unlinked zoe: only their own ticket");
 
@@ -364,7 +364,7 @@ async fn owner_linked_account_tickets_are_waiting_on_the_owner() {
         );
         assert_eq!(r.status, 200, "link owner account; body={}", r.body);
 
-        let both = serde_json::json!(["owner", "rosson link", "tlbzoe"]);
+        let both = serde_json::json!(["owner", "rosita link", "tlbzoe"]);
         assert_eq!(ticket_me(OWNER_TOKEN), both, "owner token: owner + display + linked");
         assert_eq!(ticket_me(linked.as_str()), both, "linked login: the same person");
         assert_eq!(read(OWNER_TOKEN) - owner_before, 3, "linked owner: all three tickets");

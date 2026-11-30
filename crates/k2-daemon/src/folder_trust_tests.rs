@@ -570,9 +570,9 @@ fn an_env_gated_shell_stays_gated_for_reuse_and_stop() {
 
 // ── The card on a Thread: who decides, what every view sees (2026-11-05) ──
 //
-// Field report: on a 0.46.7 server Baden (a login) chose "Always" on the
+// Field report: on a 0.46.7 server Bixby (a login) chose "Always" on the
 // card at 15:12:48; the decision was stored and the held session started.
-// Rosson later tapped the same card from a view that still showed it
+// The owner later tapped the same card from a view that still showed it
 // waiting, and "nothing happened": the daemon answered 409 card_not_pending
 // with no word on who decided what, logged nothing, and the client dropped
 // the refusal (console only). These pin the daemon half of the fix.
@@ -625,14 +625,14 @@ fn a_remote_owner_login_decides_on_the_card_and_every_later_tap_is_told() {
     let (_pid, addr, conv) = register_with_thread(&ws);
     let r = held(&ws);
     let card = r.card.clone().expect("a card on the folder's Thread");
-    login("rosson", k2_core::connect_users::Role::Owner);
-    login("baden", k2_core::connect_users::Role::Admin);
+    login("rosita", k2_core::connect_users::Role::Owner);
+    login("bixby", k2_core::connect_users::Role::Admin);
     // The session author a Connect session resolves to is its username.
-    let rosson = crate::session_author::for_token(Some(&k2_core::connect_users::create_session("rosson")), "agent");
-    assert_eq!(rosson, "rosson");
+    let rosita = crate::session_author::for_token(Some(&k2_core::connect_users::create_session("rosita")), "agent");
+    assert_eq!(rosita, "rosita");
 
     // An Admin is refused, in words, naming the owner; nothing changes.
-    let refused = tap(&addr, &card, ALWAYS, "baden");
+    let refused = tap(&addr, &card, ALWAYS, "bixby");
     assert_eq!(refused.status, "403 Forbidden", "{}", refused.body);
     let v = json_of(&refused);
     assert_eq!(v["error"]["code"], "action_card_person_only", "{v}");
@@ -641,11 +641,11 @@ fn a_remote_owner_login_decides_on_the_card_and_every_later_tap_is_told() {
     assert_eq!(gate::status(&s(&ws)).unwrap().decision, None, "an Admin's tap records nothing");
     let path = s(&ws);
     let fp = r.fingerprint.clone().unwrap();
-    let refused = dispatch(true, DECIDE_PATH, &params(&[("path", path.as_str()), ("decision", "always"), ("fingerprint", fp.as_str())]), b"", "baden");
+    let refused = dispatch(true, DECIDE_PATH, &params(&[("path", path.as_str()), ("decision", "always"), ("fingerprint", fp.as_str())]), b"", "bixby");
     assert_eq!(refused.status, "403 Forbidden", "the decide route has the same rule: {}", refused.body);
 
     // The owner's remote login decides.
-    let ok = tap(&addr, &card, ALWAYS, &rosson);
+    let ok = tap(&addr, &card, ALWAYS, &rosita);
     assert_eq!(ok.status, "200 OK", "{}", ok.body);
     let v = json_of(&ok);
     assert_eq!(v["status"], "answered", "{v}");
@@ -654,10 +654,10 @@ fn a_remote_owner_login_decides_on_the_card_and_every_later_tap_is_told() {
     let c = card_doc(&conv, &card);
     assert_eq!((c.status.as_str(), c.answer.as_deref()), ("answered", Some(ALWAYS)));
     let by = c.answered_by.clone().expect("answeredBy");
-    assert_eq!((by.kind.as_str(), by.login.as_str()), (k2_core::overlay::doc::AUTHOR_USER, "rosson"));
+    assert_eq!((by.kind.as_str(), by.login.as_str()), (k2_core::overlay::doc::AUTHOR_USER, "rosita"));
     assert!(c.answered_at.is_some());
     let st = gate::status(&path).unwrap();
-    assert_eq!((st.state.as_str(), st.decision, st.decided_by.as_deref()), ("always", Some(Decision::Always), Some("rosson")));
+    assert_eq!((st.state.as_str(), st.decision, st.decided_by.as_deref()), ("always", Some(Decision::Always), Some("rosita")));
 
     // Always survives a change the watcher sees under a live session: no
     // hold, no new card.
@@ -672,17 +672,17 @@ fn a_remote_owner_login_decides_on_the_card_and_every_later_tap_is_told() {
 
     // A late tap, from any person: told who decided what and when, with
     // the card as it is now; the decision stays.
-    for author in ["owner", "rosson"] {
+    for author in ["owner", "rosita"] {
         let late = tap(&addr, &card, TRUST_IT, author);
         assert_eq!(late.status, "409 Conflict", "{author}: {}", late.body);
         let v = json_of(&late);
         assert_eq!(v["error"]["code"], "card_not_pending", "{v}");
         let hint = v["error"]["hint"].as_str().unwrap();
-        assert!(hint.starts_with(&format!("Already answered: “{ALWAYS}” by rosson at ")), "{hint}");
+        assert!(hint.starts_with(&format!("Already answered: “{ALWAYS}” by rosita at ")), "{hint}");
         assert!(hint.contains(" UTC. Always trusted."), "{hint}");
         assert_eq!(v["doc"]["choice"]["status"], "answered", "{v}");
         assert_eq!(v["doc"]["choice"]["answer"], ALWAYS, "{v}");
-        assert_eq!(v["doc"]["choice"]["answeredBy"]["login"], "rosson", "{v}");
+        assert_eq!(v["doc"]["choice"]["answeredBy"]["login"], "rosita", "{v}");
         assert_eq!(v["id"], card.as_str());
         assert!(v["seq"].is_i64(), "{v}");
     }
@@ -755,18 +755,18 @@ fn a_card_left_waiting_after_a_decision_closes_on_tap_with_that_decision() {
     let r = held(&ws);
     let card = r.card.clone().expect("a card");
     // Straight into the store, the card untouched (what an old decide left).
-    gate::decide(&s(&ws), Decision::Always, "baden", None).expect("stored");
+    gate::decide(&s(&ws), Decision::Always, "bixby", None).expect("stored");
     assert_eq!(card_doc(&conv, &card).status, "pending", "the setup: a card still waiting");
 
     let tapped = tap(&addr, &card, DONT, "owner");
     assert_eq!(tapped.status, "409 Conflict", "{}", tapped.body);
     let v = json_of(&tapped);
     let hint = v["error"]["hint"].as_str().unwrap();
-    assert!(hint.starts_with(&format!("Already answered: “{ALWAYS}” by baden at ")), "{hint}");
-    assert!(hint.contains("Already decided: Always trusted by baden at "), "{hint}");
+    assert!(hint.starts_with(&format!("Already answered: “{ALWAYS}” by bixby at ")), "{hint}");
+    assert!(hint.contains("Already decided: Always trusted by bixby at "), "{hint}");
     let c = card_doc(&conv, &card);
     assert_eq!((c.status.as_str(), c.answer.as_deref()), ("answered", Some(ALWAYS)));
-    assert_eq!(c.answered_by.as_ref().map(|a| a.login.as_str()), Some("baden"));
+    assert_eq!(c.answered_by.as_ref().map(|a| a.login.as_str()), Some("bixby"));
     assert_eq!(gate::status(&s(&ws)).unwrap().decision, Some(Decision::Always), "the tap ran nothing");
 }
 

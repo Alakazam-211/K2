@@ -10,7 +10,7 @@
 //! **Who:** a person (the owner token, an Owner login, or a human in a K2
 //! shell tab; route floor Owner, like `/cli/skin/users`), or the App's
 //! own agent while "Let this agent manage its Apps' users" is on for its
-//! workspace (`apps.manage-users`, 0225, Rosson 2026-10-26;
+//! workspace (`apps.manage-users`, 0225;
 //! `super::agent_grants`). An agent without
 //! it files one held request the owner approves from a card on its
 //! Thread (the replay runs every rule below again; the password is never

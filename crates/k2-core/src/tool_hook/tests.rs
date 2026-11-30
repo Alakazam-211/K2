@@ -1141,7 +1141,7 @@ fn reconcile_never_deprovisions_meet_link_guests_k_m6() {
          "install_role":"link_guest","username":"g-ab3defgh","display_name":"Guest Ana",
          "deactivated":false,"created_at":"2026-10-17T00:00:00Z","meeting_id":"77"},
         {"member_id":"502","external_id":"k2:connect:2b0c8f1e-9a43-4d55-8f7e-1c2d3e4f5a6b","kind":"person",
-         "install_role":"member","username":"rosson","display_name":"Rosson",
+         "install_role":"member","username":"rosita","display_name":"Rosita",
          "deactivated":false,"created_at":"2026-10-17T00:00:00Z"},
         {"member_id":"503","external_id":"k2:principal:0f6a3c1d-5b2e-4c7a-9d8e-112233445566","kind":"person",
          "install_role":"member","username":"left","display_name":"Left",
@@ -1238,14 +1238,14 @@ fn username_suffix_is_deterministic_and_fits_64() {
 fn owner_username_is_the_login_normalised() {
     assert_eq!(chat::owner_username(Some("zoe")), "zoe");
     // Dots → `-`, other characters stripped, lowercased.
-    assert_eq!(chat::owner_username(Some("rosson.long")), "rosson-long");
+    assert_eq!(chat::owner_username(Some("rosita.long")), "rosita-long");
     assert_eq!(chat::owner_username(Some("Ro$s.On_2 ")), "ros-on_2");
     assert_eq!(chat::owner_username(Some("ünï.x9")), "n-x9");
     assert_eq!(chat::login_username(&"a".repeat(80)).unwrap().len(), 64);
     // Nothing usable left → `owner`.
     assert_eq!(chat::owner_username(Some("é")), "owner");
     assert_eq!(chat::owner_username(Some("a")), "owner");
-    for l in ["zoe", "rosson.long", "Ro$s.On_2", "ALL", "here"] {
+    for l in ["zoe", "rosita.long", "Ro$s.On_2", "ALL", "here"] {
         let u = chat::login_username(l).unwrap();
         chat::check_username(&u).unwrap_or_else(|e| panic!("{l} → {u}: {e}"));
     }
@@ -1285,7 +1285,7 @@ fn owner_desired(username: &str) -> Desired {
             agent_kind: None,
             assistant_of: None,
             guest: false,
-            profile: profile(username, "Rosson Long"),
+            profile: profile(username, "Rosita Long"),
         },
         grant: None,
         grant_rev: OWNER_GRANT_REV.into(),
@@ -1293,7 +1293,7 @@ fn owner_desired(username: &str) -> Desired {
 }
 
 fn owner_member(username: &str) -> MgmtPrincipal {
-    let mut m = member(ExternalId::K2Owner, MemberKind::Person, username, "Rosson Long");
+    let mut m = member(ExternalId::K2Owner, MemberKind::Person, username, "Rosita Long");
     m.install_role = InstallRole::Owner;
     m
 }
@@ -1311,7 +1311,7 @@ fn reconcile_renames_an_existing_owner_member_to_the_login() {
     // 0.46.0-era install: Sew holds the display-name slug.
     let (planned, s) = reconcile::plan(
         &[owner_desired("zoe")],
-        &[owner_member("rosson-long")],
+        &[owner_member("rosita-long")],
         &HashSet::new(),
         &HashMap::new(),
     );
@@ -1348,25 +1348,25 @@ fn owner_fallback_username_is_sticky_until_the_login_changes() {
 
     // The login changes: exactly one rename, then nothing.
     let (planned, _) = reconcile::plan(
-        &[owner_desired("rosson")],
+        &[owner_desired("rosita")],
         std::slice::from_ref(&sew),
         &HashSet::new(),
         &HashMap::new(),
     );
-    assert_eq!(username_updates(&planned), ["rosson"]);
+    assert_eq!(username_updates(&planned), ["rosita"]);
     assert_eq!(planned.len(), 1);
-    sew.username = "rosson".into();
+    sew.username = "rosita".into();
     let (planned, _) = reconcile::plan(
-        &[owner_desired("rosson")],
+        &[owner_desired("rosita")],
         std::slice::from_ref(&sew),
         &HashSet::new(),
         &HashMap::new(),
     );
     assert!(planned.is_empty(), "{planned:?}");
     // A different login's fallback is not "sticky" for the new login.
-    let mut req = owner_desired("rosson").request;
+    let mut req = owner_desired("rosita").request;
     assert!(!chat::fill_provision_from_member(&mut req, &owner_member(&fallback)));
-    assert_eq!(req.profile.username, "rosson");
+    assert_eq!(req.profile.username, "rosita");
 }
 
 // ── K4: apply_reconcile against skin.db ─────────────────────────────
@@ -1600,11 +1600,11 @@ fn kick_reconcile_fires_on_main_db_and_app_user_changes() {
     assert!(take_reconcile_request(), "App user change (host login off)");
     skin::remove_principal("ann").unwrap();
     assert!(take_reconcile_request(), "principal removal");
-    crate::connect_users::add_user("rosson", "password1").expect("add login");
+    crate::connect_users::add_user("rosita", "password1").expect("add login");
     let _ = take_reconcile_request();
-    crate::app_settings::update(serde_json::json!({ "ownerAccounts": ["rosson"] })).expect("link");
+    crate::app_settings::update(serde_json::json!({ "ownerAccounts": ["rosita"] })).expect("link");
     assert!(take_reconcile_request(), "owner account link");
-    crate::connect_users::set_names("rosson", Some("Rosson"), Some("Long")).expect("names");
+    crate::connect_users::set_names("rosita", Some("Rosita"), Some("Long")).expect("names");
     assert!(take_reconcile_request(), "owner name change (linked account First/Last)");
 }
 
@@ -1616,19 +1616,19 @@ fn kick_reconcile_fires_on_main_db_and_app_user_changes() {
 #[test]
 fn owner_profile_name_is_the_linked_accounts_first_last() {
     let _e = setup();
-    crate::connect_users::add_user_with_names("zoe", "password1", Some("Rosson"), Some("Long"))
+    crate::connect_users::add_user_with_names("zoe", "password1", Some("Rosita"), Some("Long"))
         .expect("add login");
     crate::app_settings::update(serde_json::json!({ "ownerAccounts": ["zoe"] })).expect("link");
     // The retired "Your name" setting is ignored even when set.
     crate::app_settings::update(serde_json::json!({ "ownerDisplayName": "Old Name" })).expect("legacy");
     let ctx = HookCtx::load("owner-token", &[]);
-    assert_eq!(ctx.owner_name.as_deref(), Some("Rosson Long"));
+    assert_eq!(ctx.owner_name.as_deref(), Some("Rosita Long"));
     assert_eq!(ctx.owner_login.as_deref(), Some("zoe"));
     let req = chat::owner_provision_request(&ctx);
     assert_eq!(req.external_id, ExternalId::K2Owner);
     assert_eq!(req.kind, MemberKind::Person);
     assert!(!req.guest);
-    assert_eq!(req.profile.display_name, "Rosson Long");
+    assert_eq!(req.profile.display_name, "Rosita Long");
     assert_eq!(req.profile.username, "zoe");
     assert_eq!(req.profile.email, None);
 }

@@ -211,7 +211,7 @@ pub const VERBS: &[VerbSpec] = &[
     VerbSpec { name: "homes.private", base: Class::Privileged, min_level: Level::Full, runs: Runs::Executor },
     // Linux: create the `k2job` user and turn the job wall on (what setup
     // does at the machine), for nodes updated remotely (0.46.3). Operate at
-    // `policy` since 0.46.4 (Rosson, Q5): it only walls jobs in further (a
+    // `policy` since 0.46.4 (Q5): it only walls jobs in further (a
     // fixed user, no argument but `restart`), so an operator turns it on
     // without a per-node approval. A 0.46.3 executor still classes it
     // privileged and answers `approval_required`; the controller holds it.
@@ -250,7 +250,7 @@ pub const VERBS: &[VerbSpec] = &[
     // 0.46.7 (CE-24, the `compute.package-allow` card): add one system
     // package to the node's approved list (`/etc/k2-node-packages.toml`),
     // so a job's `--needs sys:<name>` installs it. Operate at `policy`:
-    // the owner or an Admin taps the card (Rosson 2026-10-29: a click, not
+    // the owner or an Admin taps the card (a click, not
     // Touch ID). Linux only; argument `{package}` checked with
     // `needs::valid_package`. An older executor answers `verb_not_allowed`.
     VerbSpec { name: VERB_PACKAGES_ALLOW, base: Class::Operate, min_level: Level::Policy, runs: Runs::Executor },
@@ -874,7 +874,7 @@ mod tests {
         let mut c = cmd("n", &k.fingerprint(), "unit.restart", serde_json::json!({"label": "k2-node"}), 100);
         c.class = Class::Privileged;
         c.request_id = Some("car_1".into());
-        c.approved_by = Some("owner:rosson".into());
+        c.approved_by = Some("owner:rosita".into());
         let s = sign_controller(&k, &c).unwrap();
         let body = crypto::unb64(&s.body_b64).unwrap();
         // No sig_o.

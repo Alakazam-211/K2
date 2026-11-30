@@ -217,8 +217,8 @@ pub enum PersonFloor {
     /// since 0.46.8, voice rooms PRD v1.9 §2.7).
     Owner,
     /// The owner, or an Owner/Admin Connect login (`drop-prev`). K2's lean
-    /// on Rosson's open question (2026-10-15): "Connect owners/admins manage
-    /// the Sew install", and the confirm still proves a person; purge and
+    /// on the open question (2026-10-15): Connect owners/admins manage
+    /// the Sew install, and the confirm still proves a person; purge and
     /// the launch key stay the owner's.
     Admin,
 }
@@ -300,8 +300,8 @@ pub fn rollback_secret_id(bundle: &str) -> String {
     format!("{}:{bundle}", confirm_secret_id())
 }
 
-/// `POST /cli/sew/server/rollback {acceptDataLoss: true, …}` (Rosson
-/// 2026-10-28): the emergency rollback across a schema change.
+/// `POST /cli/sew/server/rollback {acceptDataLoss: true, …}`:
+/// the emergency rollback across a schema change.
 /// - `plan: true`: where it would go (`{from, to, bundle, since}`), for
 ///   whoever may roll back (Manage Sew); nothing changes.
 /// - an agent (or a K2 terminal): 403 [`ROLLBACK_NEEDS_PERSON`], whose

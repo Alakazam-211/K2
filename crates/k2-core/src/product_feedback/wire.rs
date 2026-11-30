@@ -6,7 +6,7 @@
 //!    the tunnel bearer and `X-K2-Subdomain` (push S0 auth: the label, or
 //!    the box's primary name with the names switch on), body
 //!    `{aud}`; answer `{token, expiresAt}`, a 5-minute ES256 JWT naming
-//!    this box's label. The tunnel token itself never goes to akzm.
+//!    this box's label. The tunnel token itself never goes to akri.
 //! 2. **Submission** (§7.1): `POST <intake>/v1/submissions` with
 //!    `Authorization: K2-Box <jwt>`, `Idempotency-Key: <clientId>` and the
 //!    JSON body from [`submission_body`]. Answers: `201 {id}`, `200 {id,

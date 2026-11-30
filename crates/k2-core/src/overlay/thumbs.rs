@@ -1,5 +1,5 @@
 //! Thread image thumbnails (thread-images-v1, 0.46.3; S3 of
-//! `.k2/prds/eval-thread-file-objects-v1.md`, widened by Rosson 2026-10-18
+//! `.k2/prds/eval-thread-file-objects-v1.md`, widened
 //! to every image type).
 //!
 //! - **Raster** (PNG, JPEG, GIF's first frame, WebP, BMP, TIFF, ICO): decoded

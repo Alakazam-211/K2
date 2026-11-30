@@ -148,7 +148,7 @@ fn lookup_project_name(project_path: &str) -> Option<String> {
 /// Validate a candidate display name. Returns `Ok(())` if the input
 /// is acceptable, `Err(reason)` otherwise.
 ///
-/// 0.40.24 S3 (Rosson, 2026-07-03): the old slug-shaped rule
+/// 0.40.24 S3 (2026-07-03): the old slug-shaped rule
 /// (lowercase + digits + hyphens only) is deliberately LOOSENED —
 /// display names are human labels, and operators want "QA Bot" or
 /// "K2 - Marketing Manager". The remaining limits are the ones that
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn set_display_name_writes_both_name_stores() {
-        // Rosson's 0.40.24 S3 decision: a rename must land in BOTH
+        // The 0.40.24 S3 decision: a rename must land in BOTH
         // stores — AGENT.md `display_name:` (the label) AND
         // `projects.name` (the addressing name resolve_workspace
         // matches). Uses the shared in-memory test DB + a real temp

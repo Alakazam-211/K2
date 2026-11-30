@@ -1,5 +1,5 @@
-//! The App-scoped key (vs-live 2 §6, S45; Rosson Q3: "yes; create too,
-//! only for its own App, never host").
+//! The App-scoped key (vs-live 2 §6, S45; Q3: create too,
+//! only for its own App, never host).
 //!
 //! A `k2sk_` row in `api_keys` with `app_service_id` set
 //! ([`crate::api_keys::create_app_key`]). It opens only

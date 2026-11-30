@@ -110,7 +110,7 @@ pub fn build_folder(conn: &Connection, folder: &Path, signer: &str, opts: &Optio
     Ok(Built { seed, reused: stored.reused, entries: stored.entries })
 }
 
-/// The open path's code (0.46.1, K5 + Rosson Q3): an agent's working
+/// The open path's code (0.46.1, K5 + Q3): an agent's working
 /// folder stored as a Seed **as it is** (a `k2 publish run --cmd` folder is
 /// not a K2 App: no manifest of its own, nothing validated, nothing written
 /// into it). The row carries `manifest` (synthesized by the caller), so the

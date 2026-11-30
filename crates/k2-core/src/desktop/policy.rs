@@ -1,5 +1,5 @@
 //! Who may open, drive and manage a desktop (`prd-remote-desktop-tab-v1`
-//! §4, with Rosson's answers of 2026-11-10).
+//! §4, with the answers of 2026-11-10).
 //!
 //! | Caller                         | View | Control | Manage |
 //! |--------------------------------|------|---------|--------|

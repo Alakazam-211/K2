@@ -57,7 +57,7 @@ pub const ATTACHMENTS_FEATURE: &str = "home-chat-attachments-v1";
 pub const READ_KIND: &str = "home";
 
 static PUSH_SETTING: AtomicBool = AtomicBool::new(false);
-/// `homeChatPushPreviews` (D6, Rosson 11-18: on when the owner turns
+/// `homeChatPushPreviews` (D6: on when the owner turns
 /// pushes on; the text is sealed to the person's own device).
 static PUSH_PREVIEWS: AtomicBool = AtomicBool::new(true);
 

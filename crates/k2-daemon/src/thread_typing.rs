@@ -1,4 +1,4 @@
-//! Who is typing in a Thread (thread-typing-v1, 0.46.15; Rosson via K2
+//! Who is typing in a Thread (thread-typing-v1, 0.46.15; via K2
 //! Design 2026-11-17). Sew's typing rules, which already work smoothly
 //! (sew-server `gateway/conn.rs` `typing`, sew-proto `TYPING_INTERVAL_MS`).
 //!

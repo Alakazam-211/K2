@@ -1,5 +1,5 @@
 //! The legacy push bodies, pinned byte for byte (prd-e2e-push-v1 rev 2
-//! §4, §8; Rosson 2026-10-20: "keep the current code we have").
+//! §4, §8: keep the current code).
 //!
 //! `tests/data/push_legacy_golden_r3.json` was generated ONCE from the
 //! unmodified 0.46.3-r3 code (`origin/integ/0.46.3-r3` @ `6fc93c301`) and
@@ -47,7 +47,7 @@ pub(crate) fn golden_cloud(sender: Arc<dyn DispatchSender>) -> K2Cloud {
             url: GOLDEN_URL.into(),
             tunnel: None,
             shared_token: Some("gw-golden".into()),
-            subdomain: "rosson".into(),
+            subdomain: "rosita".into(),
         },
         sender,
     )
@@ -71,7 +71,7 @@ pub(crate) fn golden_device(id: &str, platform: &str, token: &str, previews: boo
 pub(crate) fn golden_events() -> Vec<(String, PushEvent)> {
     let thread = |kind: ThreadMsgKind, count: u32, preview: &str| {
         PushEvent::ThreadPost(ThreadPush {
-            agent_name: "Cortana".into(),
+            agent_name: "Corvina".into(),
             conversation_id: "c-77".into(),
             addr: "k2/reviewer".into(),
             seq: 418,
@@ -93,9 +93,9 @@ pub(crate) fn golden_events() -> Vec<(String, PushEvent)> {
         (
             "agent-needs-attention".to_string(),
             PushEvent::AgentNeedsAttention {
-                agent: "cortana".into(),
+                agent: "corvina".into(),
                 summary: "Weekly report drafted".into(),
-                action_url: "k2so://agents/cortana".into(),
+                action_url: "k2so://agents/corvina".into(),
             },
         ),
         (
@@ -104,12 +104,12 @@ pub(crate) fn golden_events() -> Vec<(String, PushEvent)> {
         ),
         (
             "ticket-created".to_string(),
-            PushEvent::FeedbackCreated { agent_name: "Cortana".into(), feedback_id: "fb-42".into(), assignees: vec![] },
+            PushEvent::FeedbackCreated { agent_name: "Corvina".into(), feedback_id: "fb-42".into(), assignees: vec![] },
         ),
         (
             "ticket-created-assigned".to_string(),
             PushEvent::FeedbackCreated {
-                agent_name: "Cortana".into(),
+                agent_name: "Corvina".into(),
                 feedback_id: "fb-43".into(),
                 assignees: vec!["owner".into()],
             },

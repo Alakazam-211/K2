@@ -86,7 +86,7 @@ fn admin() -> Who {
 }
 
 fn owner_login() -> Who {
-    Who::Login { username: "rosson".into(), role: Role::Owner }
+    Who::Login { username: "rosita".into(), role: Role::Owner }
 }
 
 fn switch(ws: &str, on: bool) {
@@ -129,7 +129,7 @@ fn recorded(app: &str) -> Option<Vec<String>> {
     super::grants::recorded(&conn, app).unwrap()
 }
 
-/// Rosson (0.46.8): the owner, an Admin or the App's own agent suspend. A
+/// 0.46.8: the owner, an Admin or the App's own agent suspend. A
 /// Member never does (the route floor is `route_policy`'s test; this is the
 /// handler's door, which every door passes through).
 #[test]
@@ -305,7 +305,7 @@ fn quotas_lower_at_once_and_raises_are_the_owners() {
     assert_eq!((st, v["kind"].as_str()), (202, Some("quota")), "{v}");
     let id = v["request"]["id"].as_str().unwrap().to_string();
     assert_eq!(super::quotas::quotas_for("qapp").rps, 5, "held is not live");
-    let out = approve(&id, &owner_login(), "connect:rosson");
+    let out = approve(&id, &owner_login(), "connect:rosita");
     assert_eq!(out["status"], "approved", "{out}");
     assert_eq!(super::quotas::quotas_for("qapp").rps, 500);
     // The owner raises directly; nonsense is refused.
@@ -338,8 +338,8 @@ fn deploys_adding_caps_and_first_installs_are_held_for_every_caller() {
         &HashMap::new(),
     );
     assert_eq!(r.unwrap_err().code, "owner_only");
-    let out = approve(&id, &owner_login(), "connect:rosson");
-    assert_eq!(out["request"]["decidedBy"], "owner:rosson", "{out}");
+    let out = approve(&id, &owner_login(), "connect:rosita");
+    assert_eq!(out["request"]["decidedBy"], "owner:rosita", "{out}");
     assert_eq!(recorded("jobs"), Some(vec!["files:write".to_string(), "thread:read".to_string()]));
 
     let check = |app: &str, seed: &str| {

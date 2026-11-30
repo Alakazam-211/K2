@@ -135,14 +135,14 @@ async fn grokbots_routes_gate_consent_and_round_trip() {
     stale["lastEntry"] = json!({"kind": "send-message", "text": "The October report is out."});
     stale["lastMessagePreview"] = json!("The October report is out.");
     let gw = FakeGateway::start(json!([
-        fixture::list_item(A, "Cortana"),
+        fixture::list_item(A, "Corvina"),
         fixture::list_item(B, "Friday"),
         stale
     ]));
     let home = k2_core::test_env::TempHome::new();
     let _ = k2_core::db::init_for_tests();
     let sand = FakeSandData::create(home.path(), gw.port);
-    sand.add_agent(A, "Cortana", "Chief of staff");
+    sand.add_agent(A, "Corvina", "Chief of staff");
     sand.add_agent(B, "Friday", "Ops");
     sand.add_agent(C, "Grok", "Assistant");
     sand.add_sample_chat(A);
@@ -254,7 +254,7 @@ async fn grokbots_routes_gate_consent_and_round_trip() {
     let (s, b, raw) = call(port, "GET", &q("/cli/grokbots/list", &member), None);
     assert_eq!(s, 200, "{b}");
     assert_eq!(b["agents"][0]["kind"], json!("grokbot"));
-    assert_eq!(b["agents"][0]["name"], json!("Cortana"));
+    assert_eq!(b["agents"][0]["name"], json!("Corvina"));
     assert!(!raw.contains(FAKE_TOKEN));
     let (s, b, raw) = call(
         port,
@@ -273,13 +273,13 @@ async fn grokbots_routes_gate_consent_and_round_trip() {
     let (s, b, _) = call(
         port,
         "GET",
-        &format!("/cli/thread?addr=gb%3ACortana&token={member}"),
+        &format!("/cli/thread?addr=gb%3ACorvina&token={member}"),
         None,
     );
     assert_eq!(s, 200, "{b}");
     assert_eq!(
         (b["collection"].clone(), b["addr"].clone()),
-        (json!("thread"), json!("gb:Cortana")),
+        (json!("thread"), json!("gb:Corvina")),
         "{b}"
     );
     assert_eq!(b["items"][0]["doc"]["external"]["entryId"], json!("start"));
@@ -287,7 +287,7 @@ async fn grokbots_routes_gate_consent_and_round_trip() {
         let (s, b, _) = call(
             port,
             "GET",
-            &format!("/cli/thread?addr=gb%3ACortana&token={tok}"),
+            &format!("/cli/thread?addr=gb%3ACorvina&token={tok}"),
             None,
         );
         assert_eq!(s, 403, "{b}");
@@ -335,7 +335,7 @@ async fn grokbots_routes_gate_consent_and_round_trip() {
 
     // The owner token (0.46.0, identity = username): the owner's linked
     // account's username — never the old ownerDisplayName.
-    k2_core::app_settings::update(json!({"ownerDisplayName": "Rosson Test", "ownerAccounts": ["gbadmin"]}))
+    k2_core::app_settings::update(json!({"ownerDisplayName": "Rosita Test", "ownerAccounts": ["gbadmin"]}))
         .expect("owner display name + linked account");
     let (s, b, _) = call(
         port,

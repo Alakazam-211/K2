@@ -28,7 +28,7 @@
 //! may be carried as config — but it is handled EXACTLY like a token:
 //! vault/config only, NEVER a DB column, NEVER logged, redacted in
 //! `Debug`. Only a `client_id` (+ optional Google `client_secret`) is
-//! configured — placeholder consts now; Rosson registers the real
+//! configured — placeholder consts now; the owner registers the real
 //! Google/Azure apps, prd §15 Q1 — with BYO override seams for
 //! enterprises.
 //!
@@ -128,7 +128,7 @@ pub struct ProviderConfig {
     pub extra_auth_params: &'static [(&'static str, &'static str)],
     /// The default flow for this provider (prd §9).
     pub default_flow: FlowKind,
-    /// The PUBLIC-client id placeholder. Rosson swaps these for the real
+    /// The PUBLIC-client id placeholder. The owner swaps these for the real
     /// registered Google/Azure client ids (prd §15 Q1). A per-call
     /// override (BYO client_id, enterprise) wins over this.
     pub client_id_placeholder: &'static str,

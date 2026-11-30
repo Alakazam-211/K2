@@ -17,7 +17,7 @@ use tokio::net::{TcpListener, TcpStream};
 use super::dev::{DevHooks, DevWake};
 use super::*;
 
-const PRIMARY: &str = "rosson";
+const PRIMARY: &str = "rosita";
 
 fn db<T>(f: impl FnOnce(&rusqlite::Connection) -> T) -> T {
     let h = k2_core::db::shared();
@@ -707,7 +707,7 @@ async fn a_wrong_origin_is_refused_before_a_try_is_counted() {
     let (port, _seen) = spawn_site().await;
     let rig = Rig::new(&[("sg-origin", port)]).await;
     set_pin("sg-origin", "hunter22");
-    for origin in [Some("https://evil.example"), None, Some("http://sg-origin.rosson.k2.dev")] {
+    for origin in [Some("https://evil.example"), None, Some("http://sg-origin.rosita.k2.dev")] {
         let r = rig.post_pin("sg-origin", origin, "pin=hunter22").await;
         assert!(r.starts_with("HTTP/1.1 403"), "{origin:?}: {r}");
     }
@@ -808,7 +808,7 @@ async fn a_browser_sends_the_pin_pages_form_with_its_real_origin() {
 #[test]
 fn the_pin_reconnect_keeps_the_forms_origin() {
     let r = String::from_utf8(pages::reconnect("/_k2/site/pin", false)).unwrap();
-    let site = "https://a.rosson.k2.dev";
+    let site = "https://a.rosita.k2.dev";
     assert_eq!(browser_form_post_origin(&page_referrer_policy(&r), site, site), site, "{r}");
 }
 

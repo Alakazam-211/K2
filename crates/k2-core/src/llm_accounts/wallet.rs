@@ -46,7 +46,7 @@ pub trait Refresher {
     }
 }
 
-// ── Sign-ins made outside K2 (Rosson 2026-10-27) ────────────────────
+// ── Sign-ins made outside K2 ────────────────────
 //
 // "If someone logs into claude code in the terminal and it alters the
 // subscription that had already been stored in the Subs / Tokens it

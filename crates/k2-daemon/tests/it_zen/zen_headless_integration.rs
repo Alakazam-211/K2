@@ -232,7 +232,7 @@ fn login_as(port: u16, owner: &str, username: &str, role: &str) -> String {
 /// POST `setup` as the app does when Zen is first turned on. Returns the
 /// answer and Garden 1's id.
 ///
-/// Since Rosson 2026-10-08 setup also preinstalls the Diary (Garden
+/// Since 2026-10-08 setup also preinstalls the Diary (Garden
 /// catalog, `new_users`). These tests are about Gardens 1 and 2, so the
 /// helper checks the Diary is there and deletes it (before any event
 /// counter starts); the answer it returns lists the two Gardens left.
@@ -325,7 +325,7 @@ async fn tg1_1_headless_gardens_round_trip_and_one_event_each() {
     assert!(!zen_dir(&home.0).exists(), "nothing but setup creates ~/.k2/zen");
 
     // setup: folder, gardens.json with Garden 1 on k2.texting@1 and
-    // Garden 2 on k2.blank@1 (Rosson 2026-10-04).
+    // Garden 2 on k2.blank@1.
     let (v, default_id) = setup(port, &tok);
     assert_eq!(v["createdFolder"], true, "{v}");
     assert_eq!(v["createdDefault"], true, "{v}");
@@ -1015,7 +1015,7 @@ async fn omarchy_theme_switch_headless_cycle_unknown_and_bundle() {
     collector.abort();
 }
 
-/// Rosson 2026-10-04, "Start with the default", headless: POST
+/// "Start with the default", headless: POST
 /// `garden/template` turns Garden 2 into Garden 1's texting page with the
 /// same id, name and place, keeps the old file in `.history/`, emits ONE
 /// `zen_changed`, and is idempotent (no event the second time). GET is
@@ -1150,7 +1150,7 @@ async fn garden_template_route_starts_a_garden_with_the_default_headless() {
     collector.abort();
 }
 
-/// Rosson 2026-10-06: a Garden file puts the nav rail in the top band
+/// A Garden file puts the nav rail in the top band
 /// (`slot = "top"`) and the headless daemon's `GET /cli/zen/get` answers
 /// with it: `slot: "top"`, no column, a row, K2's caps, and the template's
 /// controls untouched. A kind that doesn't fit the band is an error at its
@@ -1214,7 +1214,7 @@ template = \"k2.texting@1\"\n\
     .expect("blocking body");
 }
 
-/// FC-T4 (prd-zen-freeform-chrome FC29, FC24, FC28): Rosson's `bottom-bar`
+/// FC-T4 (prd-zen-freeform-chrome FC29, FC24, FC28): the `bottom-bar`
 /// Garden through the REAL headless daemon. `GET /cli/zen/get` answers
 /// `page.chrome` from the Garden, no top band, the switcher at the start of
 /// the bottom band and theme + toggle at its end, no usage, `controls` with

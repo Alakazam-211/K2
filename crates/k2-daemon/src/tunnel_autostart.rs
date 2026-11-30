@@ -2,7 +2,7 @@
 //!
 //! Before 0.46.2 the boot auto-start tried `start_tunnel` once. When that
 //! failed (cert broker, network, frps) it logged "will retry" and nothing
-//! did: rosson.k2.dev stayed dark for 14 minutes on 2026-10-19 until the
+//! did: rosita.k2.dev stayed dark for 14 minutes on 2026-10-19 until the
 //! owner re-enabled the tunnel by hand. This module is the retry: after a
 //! failed start it waits on a capped backoff ([`AUTOSTART_BACKOFF`]) and
 //! tries again, whatever the cause, until the tunnel runs or the owner no
@@ -296,7 +296,7 @@ mod tests {
         let _air = k2_core::test_env::EnvVar::remove("K2_AIRGAP");
         k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "rosita".to_string(),
             server_addr: "relay.example".to_string(),
             auto_start: true,
             enabled: true,

@@ -87,7 +87,7 @@ pub fn schedule_zone(raw: &str) -> Result<Option<String>, String> {
     })
 }
 
-/// 0.46.15 (Rosson 2026-11-17) — the zone a NEW repeating heartbeat gets
+/// 0.46.15 — the zone a NEW repeating heartbeat gets
 /// when its creator names none: the owner's timezone (Settings → General,
 /// `ownerTimezone`), or `None` (the server's clock) when none is set or
 /// the stored one doesn't parse. Only creation reads this; a row that

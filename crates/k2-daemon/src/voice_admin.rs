@@ -45,7 +45,7 @@ pub fn hosting_of(view: &k2_core::tunnel::subdomains::TierView) -> Hosting {
     }
 }
 
-/// The Space's name (Rosson 11-02): the same on every box.
+/// The Space's name: the same on every box.
 fn space_name() -> String {
     "K5 Space".to_string()
 }

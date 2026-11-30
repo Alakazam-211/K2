@@ -53,10 +53,10 @@ pub const ACTIVE_FILE: &str = "active.json";
 pub const BACKGROUND_HISTORY: &str = "background";
 /// The record a deleted Garden leaves next to its snapshots.
 pub const DELETED_RECORD: &str = "deleted.json";
-/// The name of the first Garden on a new computer (Q5; Rosson 2026-10-04):
+/// The name of the first Garden on a new computer (Q5):
 /// the texting page (`k2.texting@1`).
 pub const DEFAULT_GARDEN_NAME: &str = "Garden 1";
-/// The second Garden setup makes (Rosson 2026-10-04): empty
+/// The second Garden setup makes: empty
 /// (`k2.blank@1`), for the user to ask their agents to build. Made once,
 /// with Garden 1; deleting it never brings it back.
 pub const SECOND_GARDEN_NAME: &str = "Garden 2";
@@ -717,8 +717,8 @@ impl ZenFiles {
                 self.write_stub_if_missing(&g)?;
                 list.push(g);
             }
-            // Catalog Gardens marked `new_users` (the Diary, Rosson
-            // 2026-10-08), after Gardens 1 and 2, in catalog order. Only
+            // Catalog Gardens marked `new_users` (the Diary),
+            // after Gardens 1 and 2, in catalog order. Only
             // here, on a new computer's first list: never appended to an
             // existing list, so a deleted one never comes back.
             for e in super::garden_catalog::current_entries().into_iter().filter(|e| e.meta.new_users) {
@@ -899,7 +899,7 @@ impl ZenFiles {
         Ok(keys)
     }
 
-    /// `garden/template` (Rosson 2026-10-04, "Start with the default"): turn
+    /// `garden/template` ("Start with the default"): turn
     /// one Garden into a built-in template, keeping its id, name and place.
     /// The Garden's file becomes that template's stub and its list entry
     /// names the template. The previous file is kept as a snapshot first
@@ -1989,7 +1989,7 @@ impl ZenFiles {
         }
         self.prune(f);
         if let ZenFile::Garden(id) = f {
-            // The person may reset a locked Garden (Rosson 2026-10-13): the
+            // The person may reset a locked Garden: the
             // lock now holds the new text.
             self.lock_follow_owner_write(id)?;
         }

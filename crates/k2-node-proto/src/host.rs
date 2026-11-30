@@ -11,7 +11,7 @@
 //! - Owner labels can't shadow these keys: a pin with such a label is
 //!   refused ([`shadows_host_label`]).
 //! - Kernel, libc and GPU go to every server on the node. A tenant's job
-//!   can run `uname` anyway, so nothing new leaks (Rosson, Q7).
+//!   can run `uname` anyway, so nothing new leaks (Q7).
 
 use std::collections::BTreeMap;
 

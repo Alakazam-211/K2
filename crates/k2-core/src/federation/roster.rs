@@ -83,8 +83,8 @@ pub struct LocalRoster {
 /// 2. The switch (internal name: remote-instruct) is on: the app master
 ///    **"Let agents on other servers message every agent"**
 ///    (`allowRemoteInstruct`) OR the per-agent flag
-///    (`projects.allow_remote_instruct`). Off → not listed (Rosson
-///    2026-10-16). "Allow agents to create connections" no longer lists an
+///    (`projects.allow_remote_instruct`). Off → not listed.
+///    "Allow agents to create connections" no longer lists an
 ///    agent on its own; see [`accepts_inbound`] for what a peer that asks
 ///    directly gets.
 ///
@@ -433,7 +433,7 @@ mod tests {
         });
     }
 
-    /// Rosson 2026-10-16: the roster a peer sees lists an agent only while
+    /// The roster a peer sees lists an agent only while
     /// its effective "Let agents on other servers message this agent"
     /// switch is on. "Allow agents to create connections" alone no longer
     /// lists it.

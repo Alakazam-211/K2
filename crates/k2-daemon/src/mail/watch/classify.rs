@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn local_mail_counts_only_with_no_agent_credential_on_the_sender() {
-        let from = [addr("rosson@lztek.io")];
+        let from = [addr("rosita@example.com")];
         let no_lines: Vec<String> = vec![];
         let facts = Facts {
             from: &from,
@@ -234,7 +234,7 @@ mod tests {
             sender_on_this_box: true,
             sender_has_agent_credential: false,
         };
-        let v = [vip("rosson@lztek.io")];
+        let v = [vip("rosita@example.com")];
         assert_eq!(classify(&facts, &v, Wake::All), Class::Vip { auth: "this server".to_string() });
         let agent_held = Facts { sender_has_agent_credential: true, ..facts };
         assert!(matches!(classify(&agent_held, &v, Wake::All), Class::Digest { flag: Some(_) }));

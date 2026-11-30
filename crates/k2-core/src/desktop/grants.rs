@@ -1,6 +1,6 @@
 //! Member grants (`desktop_grants`, migration 0281).
 //!
-//! Owners and Admins open the desktop without a grant (Rosson 2026-11-10).
+//! Owners and Admins open the desktop without a grant.
 //! A Member opens only with a grant, and a Member grant is `view` only.
 //! A Voice & Chat only login never opens it.
 //!
@@ -370,10 +370,10 @@ mod tests {
         let conn = conn.lock();
         let mel = member("u-mel", "mel");
         grant_with(&conn, CONSOLE, &mel, Mode::View, "owner").unwrap();
-        grant_with(&conn, CONSOLE, &mel, Mode::View, "login:rosson").unwrap();
+        grant_with(&conn, CONSOLE, &mel, Mode::View, "login:rosita").unwrap();
         let rows = read_all(&conn, CONSOLE).unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].granted_by, "login:rosson");
+        assert_eq!(rows[0].granted_by, "login:rosita");
         assert!(revoke_with(&conn, CONSOLE, "u-mel").unwrap());
         assert!(!revoke_with(&conn, CONSOLE, "u-mel").unwrap(), "idempotent");
         assert_eq!(live_grant_with(&conn, CONSOLE, &mel).unwrap(), None);

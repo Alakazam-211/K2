@@ -1,5 +1,5 @@
 //! front443 — the box's :443 as an SNI pass-through router inside the
-//! daemon (0.46.1; plan `plan-turn-443-front-v1`, Rosson 2026-10-17).
+//! daemon (0.46.1; plan `plan-turn-443-front-v1`).
 //!
 //! The daemon holds no capability. The root helper's `front install`
 //! (protocol 8) has systemd listen on `[::]:443` (`k2-front-443.socket`)

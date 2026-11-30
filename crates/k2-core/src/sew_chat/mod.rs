@@ -58,7 +58,7 @@ pub const CONFIRM_APPROVE: &str = "chat-approve";
 pub const CONFIRM_APPROVE_BATCH: &str = "chat-approve-batch";
 /// Vault confirm action for a person approving, after the fact, a post an
 /// assistant made on their behalf (`secretId` = the write's `act_…` id;
-/// Rosson 2026-10-27: on-behalf posts never wait, the person reviews them).
+/// On-behalf posts never wait, the person reviews them).
 pub const CONFIRM_BEHALF_APPROVE: &str = "chat-behalf-approve";
 
 /// What an agent may do in one Space. Derived `Ord`: read < reply < send <
@@ -124,8 +124,8 @@ impl ApprovalMode {
     }
 }
 
-/// Who may approve queued posts on this box (per-box admin policy, Rosson
-/// 2026-10-15). Default [`ApprovalsBy::People`].
+/// Who may approve queued posts on this box (per-box admin policy).
+/// Default [`ApprovalsBy::People`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalsBy {
     /// Only a person: the owner or an admin, with a vault confirm.
@@ -145,7 +145,7 @@ impl ApprovalsBy {
 
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim().to_ascii_lowercase().as_str() {
-            // `person_only` / `agents_allowed` are Rosson's words (2026-10-15).
+            // `person_only` / `agents_allowed` are accepted aliases.
             "people" | "person_only" => Ok(ApprovalsBy::People),
             "people+agents" | "agents_allowed" => Ok(ApprovalsBy::PeopleAndAgents),
             other => Err(format!("approvals.by must be people or people+agents (got '{other}')")),

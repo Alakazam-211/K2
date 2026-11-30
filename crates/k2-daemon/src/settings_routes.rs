@@ -1413,7 +1413,7 @@ mod tests {
         });
     }
 
-    /// Garden access has no off switch (0.46.3, Rosson 2026-10-23):
+    /// Garden access has no off switch (0.46.3):
     /// `/cli/settings/get` says `gardenAccess: true`; the Owner's write of
     /// `false` is a 400 with nothing half-applied and the flow still on; an
     /// Admin or Member sending the key at all is a 403; reset keeps it on;

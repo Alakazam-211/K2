@@ -257,7 +257,7 @@ pub struct Project {
     /// 0299 reads as off.
     #[serde(default)]
     pub agents_can_hire_agents: i64,
-    /// "Show the Mobile tab" (migration 0250, Rosson 2026-10-29). NULL
+    /// "Show the Mobile tab" (migration 0250). NULL
     /// (`None`) = auto: the room pins the Mobile tab while this server can
     /// run a phone (at least one usable sim lane, the `mobile-sim-v1`
     /// boot-status key). `Some(0)` = off, `Some(1)` = on. Written via
@@ -1389,7 +1389,7 @@ impl WorkspaceTabSession {
     /// (`conversation_key_for`). The handle row just moved to the provider
     /// id, so move the Thread with it, under the same DB lock: the address
     /// resolves to `session_id` from here on and must still show the
-    /// messages sent before the id was known (Rosson 2026-10-07: Codex's
+    /// messages sent before the id was known (a bug: Codex's
     /// reply never reached the Thread, and after a refresh the first
     /// message was gone). Also record the spawn's login under the id, so a
     /// resume keeps that account even after a later fresh spawn on the tab.
@@ -4953,8 +4953,8 @@ mod unit_tests {
         conn.execute(
             "INSERT INTO mail_external_inboxes (id, owner_project_id, email_address, \
              host, port, username, created_at) \
-             VALUES ('x1', 'p1', 'rosson@example.com', 'imap.example.com', 993, \
-             'rosson@example.com', 100)",
+             VALUES ('x1', 'p1', 'rosita@example.com', 'imap.example.com', 993, \
+             'rosita@example.com', 100)",
             [],
         )
         .expect("external inbox insert");
@@ -4972,7 +4972,7 @@ mod unit_tests {
             conn.execute(
                 "INSERT INTO mail_external_inboxes (id, owner_project_id, email_address, \
                  host, port, username, created_at) \
-                 VALUES ('x2', 'p2', 'rosson@example.com', 'imap.example.com', 993, 'u', 1)",
+                 VALUES ('x2', 'p2', 'rosita@example.com', 'imap.example.com', 993, 'u', 1)",
                 [],
             )
             .is_err(),
@@ -5835,10 +5835,10 @@ mod unit_tests {
         assert!(pre.active_terminal_id.is_none());
 
         // Stamp a terminal id.
-        let n = AgentHeartbeat::save_active_terminal_id(&conn, &pid, "daily", "wake-cortana-abc").unwrap();
+        let n = AgentHeartbeat::save_active_terminal_id(&conn, &pid, "daily", "wake-corvina-abc").unwrap();
         assert_eq!(n, 1);
         let mid = AgentHeartbeat::get_by_name(&conn, &pid, "daily").unwrap().unwrap();
-        assert_eq!(mid.active_terminal_id.as_deref(), Some("wake-cortana-abc"));
+        assert_eq!(mid.active_terminal_id.as_deref(), Some("wake-corvina-abc"));
 
         // Clear it (e.g., child-exit observer).
         let n = AgentHeartbeat::clear_active_terminal_id(&conn, &pid, "daily").unwrap();
@@ -6302,17 +6302,17 @@ mod unit_tests {
         );
         WorkspaceRemoteConnection::create(
             &conn,
-            "rc-cortana",
+            "rc-corvina",
             &src,
-            "cortana::peer.k2.dev",
+            "corvina::peer.k2.dev",
             "peer.k2.dev",
-            "cortana",
+            "corvina",
             None,
         )
         .unwrap();
         assert!(
-            WorkspaceRemoteConnection::exists(&conn, &src, "cortana::peer.k2.dev").unwrap(),
-            "folder-basename reverse row matches want cortana"
+            WorkspaceRemoteConnection::exists(&conn, &src, "corvina::peer.k2.dev").unwrap(),
+            "folder-basename reverse row matches want corvina"
         );
         WorkspaceRemoteConnection::create(
             &conn,

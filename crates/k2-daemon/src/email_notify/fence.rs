@@ -10,7 +10,7 @@
 //! - **E2** ([`reserved`]): mint, alias add, list create, group create and
 //!   catch-all set refuse a sender's address (live, or reserved for
 //!   30 days after removal) with `409 reserved`.
-//! - **E4** (Rosson R1, [`domain_gate`], [`server_gate`],
+//! - **E4** (R1, [`domain_gate`], [`server_gate`],
 //!   [`is_notification`]): on a domain carrying a sender, a mail-manage
 //!   agent can't change the send mode, retire or rotate a DKIM key,
 //!   redirect DMARC reports, or drop/retry a queued notification, and can't

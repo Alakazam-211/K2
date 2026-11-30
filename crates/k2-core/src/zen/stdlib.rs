@@ -1,5 +1,5 @@
 //! The widget standard library manifest (prd-zen-user-widgets-v2 §13.9,
-//! UWB12–UWB17; Rosson R2, R4, R8 2026-10-08).
+//! UWB12–UWB17; R2, R4, R8).
 //!
 //! **Day-0 interface (Zen v2, 2026-10-08). Owner: B3** (the manifest, the
 //! vendor script, the daemon download routes, the renderer loader). B2's
@@ -54,7 +54,7 @@ pub struct ZenLibManifest {
     /// Hosts a widget's `{url, integrity}` entry may name (R2).
     pub cdn_hosts: Vec<String>,
     pub libs: Vec<ZenLibEntry>,
-    /// Library lines K2 retired (0.46.5 WL6, vs-live L3, Rosson's call): a
+    /// Library lines K2 retired (0.46.5 WL6, vs-live L3): a
     /// retired line is never deleted; its row becomes `download` (fetched on
     /// first use, refused under air-gap) and a widget that asks for it gets
     /// a warning naming the line to move to.

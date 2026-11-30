@@ -598,7 +598,7 @@ impl SewChat for SewClientChat {
         let v: Value = self.post_plain(a, r::with_id(r::SPACE_MEMBERS_ADD, parse_id(space_id)?), to_json(&req)?)?;
         // Sew 0.4.0 (bans; HC2): a banned member comes back in `skipped`, not
         // added. Say so instead of reporting a silent success; K2 never
-        // retries it (Rosson 2026-10-27). Sew 0.3.x has no such field.
+        // retries it. Sew 0.3.x has no such field.
         if skipped_has(&v, member_id) {
             return Err(SewError::new(409, "banned_in_space", "that member is banned in this Space; unban them first"));
         }

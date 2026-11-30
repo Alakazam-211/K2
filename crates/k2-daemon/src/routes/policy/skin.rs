@@ -134,7 +134,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/skin/templates/lines/update", Owner),
     post("/cli/skin/templates/update", Owner),
     get("/cli/skin/usage", NoLogin),
-    // 0.46.6 (Rosson 2026-10-29): an Admin lists App users and resets,
+    // 0.46.6: an Admin lists App users and resets,
     // sets or unlocks App-only users' passwords; box logins stay the
     // owner's (`skin_routes::owner_or_admin_for`). Adding stays Owner.
     split("/cli/skin/users", Admin, Owner),
@@ -152,7 +152,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/skin/users/unlock", Admin),
     // App users' personal wallets (0.46.3): an App user's OWN session
     // pass only (`person_pass_required` for anything else); no Connect
-    // login (Rosson #9: Connect members have no wallet).
+    // login (#9: Connect members have no wallet).
     post("/cli/skin/wallet/add", NoLogin),
     get("/cli/skin/wallet/list", NoLogin),
     post("/cli/skin/wallet/login", NoLogin),

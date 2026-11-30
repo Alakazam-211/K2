@@ -143,8 +143,8 @@ pub fn collect_disk_errors<R>(f: impl FnOnce() -> R) -> (R, Vec<(DocKey, String)
 /// What one principal may do with one doc (K2's copy of the kit's `Rights`,
 /// with a wire shape). `owner` (break a tier-0 lease, purge, erase a
 /// participant) is never implied by the others. `comment` is the explicit
-/// comment grant of a read-only share: edit implies commenting (Rosson's
-/// ruling), so editors need nothing extra, and a read-only share comments
+/// comment grant of a read-only share: edit implies commenting
+/// (the ruling), so editors need nothing extra, and a read-only share comments
 /// only when it was granted (`k2 doc share --comment`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DocRights {

@@ -7,7 +7,7 @@
 //! `zen_local_only`. The policy rows are Member so the source-walk test
 //! passes and `role_gate` lets the request reach this check; the check
 //! itself lives here (Z59), after the dispatcher consumed the request.
-//! One widening (permission cards §5.2.1, Rosson Q2): the Garden's owner
+//! One widening (permission cards §5.2.1): the Garden's owner
 //! person from any signed-in surface, a login the owner linked too, may use
 //! Keep as mine (`widget/claim`), widget resume and proposal approve
 //! ([`GARDEN_OWNER_ROUTES`], [`garden_owner_may`]; GP-B1).
@@ -18,8 +18,8 @@
 //! payload-free `zen_changed` (G15): the fingerprint covers the list.
 //!
 //! Nothing reads or writes `grants.json` (Z19). Custom widgets need no
-//! grants (Rosson 2026-10-08: "If the widget exists, it should be able to
-//! interact with agents"): a widget in your own Garden runs with every
+//! grants (if the widget exists, it should be able to
+//! interact with agents): a widget in your own Garden runs with every
 //! Garden-safe cap it asks for (`k2_core::zen::widget_access`). The one
 //! state left is the runaway guard's pause, held here in memory:
 //! `widget/pause` (taking power away) is allowed to anything Zen accepts;
@@ -1002,7 +1002,7 @@ fn person_only(path: &str) -> bool {
 
 const OWNER_ONLY: &str = concat!("Only you can resume a paused widget, in the ", product_name!(), " app: click Resume on it. Agents, ", product_name!(), " terminals, Connect logins and app passes can't.");
 
-// ── GardenOwner (prd-agent-settings-cards-v1 rev 3.1 §5.2.1, Rosson Q2) ──
+// ── GardenOwner (prd-agent-settings-cards-v1 rev 3.1 §5.2.1) ──
 
 /// The routes the Garden's owner may use from any signed-in surface (a
 /// login the owner linked too, not only this computer's owner token): Keep as mine
@@ -1314,7 +1314,7 @@ struct TemplateGardenBody {
     force: bool,
 }
 
-/// POST `/cli/zen/garden/template` (Rosson 2026-10-04, "Start with the
+/// POST `/cli/zen/garden/template` ("Start with the
 /// default"): turn one Garden into `texting` (Garden 1's page) or `blank`,
 /// same id, name and place. The old file is kept in history first; a file
 /// with its own changes is 409 `garden_has_changes` unless `force`. A
@@ -1502,13 +1502,13 @@ pub fn handle(
         return crate::zen_access_routes::retired("Keep as mine (It's mine)");
     }
     if path == LOCK_ROUTE && !owner_token {
-        // §5.2: agents can neither lock nor unlock (Rosson ruling 6). The
+        // §5.2: agents can neither lock nor unlock. The
         // lock stays owner-token only (it isn't a GardenOwner row).
         audit("zen.garden.lock_refused", caller, format!("{path}: the person only"), ingress);
         return err(ZenError::OwnerOnly(LOCK_OWNER_ONLY.into()));
     }
     // The Garden's owner from any signed-in surface (permission cards
-    // §5.2.1, Rosson Q2): the owner token, or a login the owner linked (the
+    // §5.2.1, Q2): the owner token, or a login the owner linked (the
     // phone, the web, another server's K2; GP-B1). Keep as mine, widget resume and proposal
     // approve take it; the card's apply goes through the same check.
     let garden_owner = match caller {
@@ -1575,8 +1575,8 @@ pub fn handle(
     if path == WIDGET_CHECK_ROUTE {
         return handle_widget_check(body, caller, ingress);
     }
-    // A Garden template that needs a multiplayer core (the Board, Rosson
-    // 2026-11-01): adding it turns the core on for the person who confirmed
+    // A Garden template that needs a multiplayer core (the Board):
+    // adding it turns the core on for the person who confirmed
     // (`turnOnCore`), else `core_off` (`board_core::gate_template`).
     let gated_body;
     let body: &[u8] = if path == "/cli/zen/garden/new" || path == "/cli/zen/garden/template" {
@@ -1779,7 +1779,7 @@ mod reserved_owner_name_tests {
             assert!(is_reserved_login_name(name), "{name}");
             assert!(!login_is_owner_person(name), "{name} is never the owner person");
         }
-        assert!(!is_reserved_login_name("owner2") && !is_reserved_login_name("rosson"));
+        assert!(!is_reserved_login_name("owner2") && !is_reserved_login_name("rosita"));
         // The owner token itself still passes the resolver.
         assert!(garden_owner_may(&Caller::Owner, None));
     }

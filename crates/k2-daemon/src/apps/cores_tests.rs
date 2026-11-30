@@ -33,7 +33,7 @@ struct Fx {
 }
 
 fn ws_path(ws: &str) -> String {
-    format!("/tmp/k2-cores-test/{ws}")
+    format!("/tmp/k2-coral-test/{ws}")
 }
 
 fn fx(tag: &str) -> Fx {
@@ -53,7 +53,7 @@ fn fx(tag: &str) -> Fx {
                 ws,
                 app,
                 k2_core::published_services::CMD_APP_SENTINEL,
-                &format!("/tmp/k2-cores-test/apps/{app}"),
+                &format!("/tmp/k2-coral-test/apps/{app}"),
                 0,
                 k2_core::published_services::EXPOSE_LOCAL,
                 k2_core::published_services::DESIRED_STOPPED,
@@ -308,8 +308,8 @@ fn the_owner_ticks_an_admin_unticks_and_agents_never() {
     let f = fx("writer");
     k2_core::connect_users::add_user("ada", "Correct-Horse-9-Battery").unwrap();
     k2_core::connect_users::set_role("ada", Role::Admin).unwrap();
-    k2_core::connect_users::add_user("rosson", "Correct-Horse-9-Battery").unwrap();
-    k2_core::connect_users::set_role("rosson", Role::Owner).unwrap();
+    k2_core::connect_users::add_user("rosita", "Correct-Horse-9-Battery").unwrap();
+    k2_core::connect_users::set_role("rosita", Role::Owner).unwrap();
     let admin = || Caller::Login { username: "ada".into() };
     let ws = f.ws_a.clone();
     let one = |core: &str, value: bool| json!({"workspace": ws, "toggle": "app_core", "core": core, "value": value});
@@ -330,7 +330,7 @@ fn the_owner_ticks_an_admin_unticks_and_agents_never() {
 
     // The owner ticks several at once (one note).
     let (st, v) = access_set(
-        Caller::Login { username: "rosson".into() },
+        Caller::Login { username: "rosita".into() },
         json!({"workspace": ws, "toggle": "app_core", "cores": {"db": true, "files": "on", "mail": true}}),
     );
     assert_eq!((st, v["cores"].clone(), v["changed"].as_bool()), (200, json!(["db", "files", "mail"]), Some(true)), "{v}");
@@ -341,7 +341,7 @@ fn the_owner_ticks_an_admin_unticks_and_agents_never() {
         let (w, t) = &msgs[0];
         assert_eq!(w, &ws);
         assert!(t.starts_with("[note] Your App access changed"), "{t}");
-        assert!(t.contains("cores: Database, Files, Mail (by owner:rosson)"), "{t}");
+        assert!(t.contains("cores: Database, Files, Mail (by owner:rosita)"), "{t}");
         assert!(t.contains(" Mail takes effect when App mail lands."), "{t}");
         assert!(!t.contains("chat for Apps"), "chat and voice is enforced: {t}");
     }

@@ -18,7 +18,7 @@
 //! **State.** An App's push is on when the owner approved `push:send` for
 //! it (a held deploy, once) or ran `k2 app push on`, and the owner hasn't
 //! turned it off. `K2_APP_PUSH=off` in the daemon's environment turns every
-//! App off (Rosson's switch rule). Keys are separate: an App can be on with
+//! App off (the switch rule). Keys are separate: an App can be on with
 //! no keys yet, so a mobile developer can integrate before they exist.
 
 pub mod agent_reply;

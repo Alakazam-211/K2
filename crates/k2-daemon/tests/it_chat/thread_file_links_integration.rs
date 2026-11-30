@@ -1,4 +1,4 @@
-//! Thread file links (Rosson 2026-10-18), headless: `POST
+//! Thread file links, headless: `POST
 //! /cli/fs/resolve-links` on the real dispatcher in-process (temp `$HOME`).
 //! The daemon decides which printed paths are files or folders inside the
 //! Thread's workspace; inside answers kind + workspace-relative path + the
@@ -129,7 +129,7 @@ async fn resolve_links_answers_only_paths_inside_the_threads_workspace() {
     let r = post(port, "/cli/fs/resolve-links", "wrong-token", json!({ "workspace": ws.handle, "paths": ["src/a.ts"] })).await;
     assert_ne!(r.status, 200, "{}", r.body);
 
-    // 0.46.3 (Thread parity, Rosson 2026-10-20): an App verb now
+    // 0.46.3 (Thread parity): an App verb now
     // (`files.resolveLinks`), on both doors, but a guest's answer is cut to
     // its OWN file rights and never carries a host path (root, prefixes,
     // path). Nothing outside the workspace ever resolves, for anyone.

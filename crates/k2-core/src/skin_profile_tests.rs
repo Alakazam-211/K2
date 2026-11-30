@@ -391,7 +391,7 @@ fn the_owners_password_set_still_does_not_unlock() {
     let _f = fx("nolock");
     lock_out("dana");
     set_principal_password("dana", Some("owner-set-pw")).unwrap();
-    assert!(matches!(check_and_record_login("dana", "owner-set-pw"), SkinLoginOutcome::LockedOut { .. }), "Rosson 2026-09-29 split");
+    assert!(matches!(check_and_record_login("dana", "owner-set-pw"), SkinLoginOutcome::LockedOut { .. }), "the split");
 }
 
 #[test]

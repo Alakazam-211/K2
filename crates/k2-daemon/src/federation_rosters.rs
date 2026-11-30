@@ -478,7 +478,7 @@ mod tests {
         insert_project("billing", "billing");
         let rpm = answering_port(
             "200 OK",
-            roster(&[("cortana", "cortana"), ("Argus", "argus"), ("billing", "billing-b"), ("Billing", "billing-a")]),
+            roster(&[("corvina", "corvina"), ("Argus", "argus"), ("billing", "billing-b"), ("Billing", "billing-a")]),
         );
         let held_pending = ClosedPort::new();
         let pending = held_pending.port();
@@ -517,9 +517,9 @@ mod tests {
         let rpm_s = server(&v, "rpm");
         assert_eq!(rpm_s["status"], "ok", "{rpm_s}");
         // Same name: the handle breaks the tie.
-        assert_eq!(names(rpm_s), vec!["Argus", "Billing", "billing", "cortana"]);
+        assert_eq!(names(rpm_s), vec!["Argus", "Billing", "billing", "corvina"]);
         let handles: Vec<&str> = rpm_s["agents"].as_array().unwrap().iter().map(|a| a["agent"].as_str().unwrap()).collect();
-        assert_eq!(handles, vec!["argus", "billing-a", "billing-b", "cortana"]);
+        assert_eq!(handles, vec!["argus", "billing-a", "billing-b", "corvina"]);
         assert_eq!(server(&v, "Mike")["status"], "offline");
         assert!(server(&v, "Mike")["agents"].as_array().unwrap().is_empty());
         assert_eq!(v["timeout_secs"], 5);

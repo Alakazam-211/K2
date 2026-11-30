@@ -6,7 +6,7 @@
 //! GET /cli/desktop/stream?ticket=<k2dt_…>&codecs=h264,vp8,jpeg&win=3[&display=<id>][&fps=n][&view=1][&stats=1][&pw=<px>]
 //! ```
 //!
-//! **The gate, before the upgrade** ([`admit`], the §4 table with Rosson's
+//! **The gate, before the upgrade** ([`admit`], the §4 table with the
 //! answers of 2026-11-10). Only a single-use ticket opens it (vs-live R20:
 //! no session token in the URL); the ticket names a login and its session,
 //! and that session must still be live. Then `k2_core::desktop::policy`:
@@ -52,7 +52,7 @@
 //! skip-to-keyframe thresholds (max(2 × srtt, 250 ms) of unacked age, or a
 //! send over 100 ms), for every route on `serve`.
 //!
-//! **Consent at the screen** was dropped by Rosson (2026-11-10: no
+//! **Consent at the screen** was dropped (no
 //! per-session Allow click), so a viewer is never held waiting.
 
 use std::collections::HashMap;

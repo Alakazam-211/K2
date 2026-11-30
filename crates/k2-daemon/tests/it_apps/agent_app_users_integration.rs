@@ -355,7 +355,7 @@ async fn s3_a_tied_user_stays_at_the_agents_workspace_until_their_own_reset() {
     owner_post(port, "/cli/skin/users", json!({ "username": u2, "app": shop, "role": role, "password": temp })).await;
     assert!(tie_of(&u2).is_none(), "the owner's add ties nobody");
     // u1 stays tied with a password it didn't choose through a flow (that would
-    // release it, Rosson 2026-11-03); u2 chooses its own.
+    // release it); u2 chooses its own.
     k2_daemon::test_harness::guest_with_own_password(&u1, pw);
     person_changes(port, &u2, temp, &shop, pw).await;
     assert_eq!(tie_of(&u1).expect("still tied").reasons, vec!["created".to_string(), "password".to_string()]);
@@ -783,7 +783,7 @@ async fn s5_an_agent_invites_through_its_own_mail_under_its_governance() {
     let r = get(port, "/cli/mail/outbox", &agent, &format!("project={}", sales.id)).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(!r.body.contains("k2inv_"), "the outbox never shows the link: {}", r.body);
-    // Use it: the person chose their password, so the tie goes (Rosson 2026-11-03).
+    // Use it: the person chose their password, so the tie goes.
     let tok = token_in(&m.text_body);
     let r = reset_with(port, &tok, "my-own-pass-1").await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -842,7 +842,7 @@ async fn s5_an_agent_invites_through_its_own_mail_under_its_governance() {
     assert!(invite_rows(&theirs).is_empty());
     assert_eq!(outbound_rows(&from).len(), sent_before);
 
-    // TTL and template from the App's settings (Rosson 2026-10-24).
+    // TTL and template from the App's settings.
     let r = post(
         port,
         "/cli/skin/access/invites",
@@ -948,7 +948,7 @@ async fn s5_an_agent_invites_through_its_own_mail_under_its_governance() {
     assert!(tie_of(&lo).is_none(), "nobody is tied by the link going out");
     let r = reset_with(port, link.split('#').nth(1).unwrap(), "owner-made-pass-1").await;
     assert_eq!(r.status, 200, "{}", r.body);
-    assert!(tie_of(&lo).is_none(), "the person chose it: an App's page is fine (Rosson 2026-11-03)");
+    assert!(tie_of(&lo).is_none(), "the person chose it: an App's page is fine");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1247,7 +1247,7 @@ async fn s0_an_apps_forgot_is_uniform_and_its_link_ties_nobody() {
     assert!(tie_of(&g).is_none(), "nothing ties when the link goes out");
     let r = reset_with(port, &token_in(&m[0].text_body), "app-reset-pass-1").await;
     assert_eq!(r.status, 200, "{}", r.body);
-    assert!(tie_of(&g).is_none(), "the person chose it: an App's reset ties nobody (Rosson 2026-11-03)");
+    assert!(tie_of(&g).is_none(), "the person chose it: an App's reset ties nobody");
 }
 
 /// 0.46.8: an agent runs its App's users end to end. It starts a reset (K2 mails

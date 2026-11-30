@@ -48,7 +48,7 @@ use crate::{cli_name, product_name};
 /// excluded) per widget: over it is an error (UW8; 1 MB from 0.46.5, WS1).
 pub const MAX_CODE_BYTES: usize = 1024 * 1024;
 /// Code above this (strictly) gets one size warning, never an error
-/// (0.46.5 WS2, Rosson 2026-10-26).
+/// (0.46.5 WS2).
 pub const WARN_CODE_BYTES: usize = 512 * 1024;
 /// The bundled document, assets included (UW8; 3.5 MB from 0.46.5, WS6:
 /// the code cap rose by 0.5 MB, so the room for images stays as it was).

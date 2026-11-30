@@ -1,4 +1,4 @@
-//! K2's Podman 5 bundle (0.46.1 lane P, Rosson 2026-10-16): on a box
+//! K2's Podman 5 bundle (0.46.1 lane P): on a box
 //! whose distro ships Podman < 5 (Ubuntu 24.04: 4.9.3, Debian 12: 4.3.1),
 //! `k2 app box prepare --install-podman` installs a pinned, sha256-checked
 //! static Podman 5 into a K2-owned prefix through the signed root helper
@@ -40,12 +40,12 @@ use crate::words::{MARKS_WRITTEN, Words};
 /// by podman-static v5.8.8, released 2026-09-30). The 5.x line: the
 /// engine was proven on 5.4 (Debian 13); Podman 6 is not adopted yet.
 pub const BUNDLE_VERSION: &str = "5.8.8";
-/// K2's own download mirror (Rosson, 2026-10-17: "our own mirror from the
-/// start"): pinned, checksummed and signed copies of every third-party
+/// K2's own download mirror (our own mirror from the
+/// start): pinned, checksummed and signed copies of every third-party
 /// binary K2 installs, with the source tarballs for the GPL parts beside
 /// them. The **one** place the bases live; nothing downloads from
-/// upstream. Tried in order: the custom domain on akzm (independent of the
-/// tunnel; port 8443 is deliberate), then akzm's K2 name.
+/// upstream. Tried in order: the custom domain on akri (independent of the
+/// tunnel; port 8443 is deliberate), then akri's K2 name.
 ///
 /// The host is not the trust anchor: a box takes a tarball only when its
 /// sha256 equals the pin below (checked by the daemon and again by the
@@ -55,7 +55,7 @@ pub const BUNDLE_VERSION: &str = "5.8.8";
 /// boxes skip the mirror: `k2 app box prepare --podman-from <folder>`
 /// (the folder holds the tarball and its `.minisig`).
 ///
-/// A brand that isn't ours tries the custom domain alone: akzm's K2 name
+/// A brand that isn't ours tries the custom domain alone: akri's K2 name
 /// is under k2.dev, which a partner build never contacts. The pin and the
 /// signature checks are the same in every brand.
 pub const MIRROR_BASES: &[&str] = if k2_brand::IS_OURS { MIRROR_BASES_OURS } else { MIRROR_BASES_OURS.split_at(1).0 };
@@ -165,7 +165,7 @@ pub fn upstream_url(a: &PodmanArtifact) -> String {
 /// The trusted comment a mirror tarball's `.minisig` must carry, exactly:
 /// it names the file, the bundle version and the pinned sha256, so a
 /// signature can't be replayed onto another file or version. Signed on
-/// mac-b with `minisign -S -s <primary.key> -t "<this>" -m <asset>`.
+/// mac-q with `minisign -S -s <primary.key> -t "<this>" -m <asset>`.
 pub fn bundle_trusted_comment(a: &PodmanArtifact) -> String {
     format!("file:{} version:{BUNDLE_VERSION} sha256:{}", a.asset, a.sha256)
 }
@@ -595,7 +595,7 @@ mod tests {
             let a = artifact_for_arch(arch).expect("pinned");
             assert!(!checksum_is_placeholder(a), "{arch}");
             assert!(a.asset.starts_with(a.top), "{arch}");
-            // Rosson 2026-10-17: K2's own mirror, never upstream.
+            // K2's own mirror, never upstream.
             assert!(download_url(a).starts_with("https://mirror.alakazamlabs.com:8443/podman/v5.8.8/podman-linux-"), "{}", download_url(a));
             let all = download_urls(a);
             assert_eq!(all[0], download_url(a));

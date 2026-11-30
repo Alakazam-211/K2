@@ -509,7 +509,7 @@ mod tests {
             "INSERT INTO msg_deliveries (id, sender_workspace_id, sender_label, via, actor, on_behalf_of, \
              target_workspace_id, target, delivered, at) VALUES \
              ('m_OLD0000001', 'ws-a', 'a', 'passport', 'agent:a', NULL, 'ws-b', 'b', 1, 1700000000), \
-             ('m_OLD0000002', NULL, 'rosson', 'owner', 'owner-token', 'app', 'ws-b', 'b', 0, 1700000001)",
+             ('m_OLD0000002', NULL, 'rosita', 'owner', 'owner-token', 'app', 'ws-b', 'b', 0, 1700000001)",
             [],
         )
         .expect("0161 rows");
@@ -542,7 +542,7 @@ mod tests {
             id: new_id(),
             via: "federation".into(),
             target: "b".into(),
-            sender_address: Some("sales::rosson.example".into()),
+            sender_address: Some("sales::rosita.example".into()),
             sender_fingerprint: Some("fp".into()),
             body_sha256: Some(body_sha256("hello")),
             ..Default::default()

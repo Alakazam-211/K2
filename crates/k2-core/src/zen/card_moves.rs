@@ -1,7 +1,7 @@
 //! The one-time move of the data-source cards to `@3` (0.46.4).
 //!
 //! 0.46.4 shipped the five built-in data-source cards as `@3`, without the
-//! "Ask an agent" button (Rosson 2026-10-23: "not useful"), and
+//! "Ask an agent" button ("not useful"), and
 //! `k2.sources.ask` now answers `retired`. Built-ins are hash-pinned, so
 //! `@1` and `@2` can't change in place: a Garden that names them still
 //! draws a button that does nothing. This pass moves them, once.

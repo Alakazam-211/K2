@@ -544,7 +544,7 @@ Do you want to proceed?
 
     #[test]
     fn fastpath_ignores_plain_shell_prompt() {
-        let screen = "rosson@host ~/proj % ls\nCargo.toml  src  target\nrosson@host ~/proj % ";
+        let screen = "rosita@host ~/proj % ls\nCargo.toml  src  target\nrosita@host ~/proj % ";
         assert!(
             fast_path_detect(screen).is_none(),
             "a plain shell prompt must NOT fire the fast-path"
@@ -822,7 +822,7 @@ Enter to confirm · Esc to exit";
         let screen = "\
 Do you trust the contents of this directory?
 
-  /Users/rosson/scratch
+  /Users/rosita/scratch
 
   Yes, continue
   No, quit
@@ -912,7 +912,7 @@ Run Grok Build in a project directory?
     fn classify_screen_no_marker_is_unavailable_not_clear() {
         // No marker: the verdict is unknown (is_hitl=null), which `talk`
         // treats as "use manual behavior". It must never claim "clear".
-        let screen = "rosson@host ~/proj % ls\nCargo.toml  src  target\nrosson@host ~/proj % ";
+        let screen = "rosita@host ~/proj % ls\nCargo.toml  src  target\nrosita@host ~/proj % ";
         let r = classify_screen(screen);
         assert_eq!(r.source, ClassifySource::Unavailable);
         assert_eq!(r.is_hitl, None);

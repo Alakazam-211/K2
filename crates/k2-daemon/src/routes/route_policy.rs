@@ -1148,7 +1148,7 @@ mod tests {
 
     #[test]
     fn heartbeat_hard_delete_is_owner_only() {
-        // Rosson R1 (prd-app-heartbeats-surface-v1): archive stays open to any
+        // R1 (prd-app-heartbeats-surface-v1): archive stays open to any
         // login; hard delete is the Owner role only.
         let remove = lookup("/cli/heartbeat/remove").expect("heartbeat remove is classified");
         // 0.44.4: POST-only (was a GET-shaped verb).
@@ -1552,7 +1552,7 @@ mod tests {
 
     #[test]
     fn a_member_login_cannot_suspend_an_app_at_the_route_floor() {
-        // Rosson (0.46.8): the owner, an Admin or the App's own agent suspend.
+        // 0.46.8: the owner, an Admin or the App's own agent suspend.
         crate::test_support::with_temp_home(|| {
             let member = session("susp_member", Role::Member);
             let admin = session("susp_admin", Role::Admin);
@@ -1569,7 +1569,7 @@ mod tests {
         });
     }
 
-    /// 0.46.13 (Rosson 2026-11-15: any Owner or Admin enters the password
+    /// 0.46.13 (any Owner or Admin enters the password
     /// for a card on a user's box): approving a held App request is Admin
     /// at the gate (the handler then wants that person's own confirm);
     /// revoking a standing approval stays the owner's.
@@ -1610,7 +1610,7 @@ mod tests {
 
     #[test]
     fn llm_server_default_change_needs_admin_and_the_list_stays_member() {
-        // Rosson 2026-10-20 (#7): switch / next move every chat on Server
+        // #7: switch / next move every chat on Server
         // default, so they are Admin and above. Reading stays Member.
         for p in ["/cli/llm/accounts/switch", "/cli/llm/accounts/next"] {
             let row = lookup(p).expect("classified");
@@ -1679,7 +1679,7 @@ mod tests {
 
     #[test]
     fn wallets_are_for_app_users_never_a_connect_login() {
-        // Rosson #9 (0.46.3): Connect members have no wallet. Every person
+        // #9 (0.46.3): Connect members have no wallet. Every person
         // verb is NoLogin (an App user's own session pass); the owner's
         // side is Admin.
         crate::test_support::with_temp_home(|| {

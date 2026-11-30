@@ -385,8 +385,8 @@ impl ServerStatus {
 /// One tenant's settings on one node (§2 "Share", §7 defaults).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShareLimits {
-    /// Fair-share weight (1–100). Every server starts at 1, the owner too
-    /// (Rosson 2026-10-21); the node owner changes it per server
+    /// Fair-share weight (1–100). Every server starts at 1, the owner too;
+    /// the node owner changes it per server
     /// (`servers.limits`, a raise is a widening). `gate` jobs jump the line
     /// whatever the weights.
     pub weight: u32,
@@ -433,7 +433,7 @@ impl ShareLimits {
     }
 
     /// The owner entry the first `servers.add` writes (§11.1): `gate`,
-    /// weight 1 like every server (Rosson 2026-10-21). Its per-job and running limits come from the node's
+    /// weight 1 like every server. Its per-job and running limits come from the node's
     /// `policy.toml` (the caller passes them); the share adds no cap the
     /// owner didn't have before.
     pub fn owner(max_running: u32, max_cpus: u32, max_mem_gb: u32, disk_gb: u32, network: Network) -> Self {
@@ -1380,7 +1380,7 @@ mod tests {
     }
 
     fn file() -> ServersFile {
-        let mut f = ServersFile::new(&fp('a'), "rosson.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 8, 1000, "local:rosson");
+        let mut f = ServersFile::new(&fp('a'), "rosita.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 8, 1000, "local:rosita");
         let mut b = f.servers[0].clone();
         b.slot = 1;
         b.label = "bixby.k2.dev".into();
@@ -1477,7 +1477,7 @@ mod tests {
         assert!(f.shared(1999) && !f.shared(2000));
         assert_eq!(f.free_slot(), Some(2));
         assert_eq!(f.find("bixby.k2.dev").unwrap().slot, 1);
-        assert_eq!(f.find("slot:0").unwrap().label, "rosson.k2.dev");
+        assert_eq!(f.find("slot:0").unwrap().label, "rosita.k2.dev");
         assert!(b.matches_fp(&format!("0123456789abcdef{}", "0".repeat(48))));
         assert!(!b.matches_fp(&fp('a')));
     }
@@ -1568,7 +1568,7 @@ mod tests {
             expires_at: Some(9),
             expires_in_secs: Some(5),
             added_at: 1,
-            added_by: "local:rosson".into(),
+            added_by: "local:rosita".into(),
             running: 0,
             queued: 2,
             cpu_secs_today: 30,

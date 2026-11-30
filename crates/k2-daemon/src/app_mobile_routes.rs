@@ -11,7 +11,7 @@
 //!   stay signed in to this App.
 //! - `POST /cli/skin/devices/revoke {id}` (`guests.revokeDevice`).
 //!
-//! Discovery (F, Rosson 2026-10-20: per App, off by default, as discrete
+//! Discovery (F: per App, off by default, as discrete
 //! as possible):
 //! - `GET /cli/skin/app-info?app=<id>` (Public, `app.info`) answers only
 //!   for an App the owner (or the App's agent with "…manage them end to
@@ -27,7 +27,7 @@
 //!   with switch 2 on its own App; audited, with an inbox note);
 //! - `POST /cli/skin/access/devices/revoke {id}`.
 //!
-//! Suggested role templates (C, Rosson 2026-10-20): never created on their
+//! Suggested role templates (C): never created on their
 //! own. `GET /cli/skin/roles/suggest` lists them; `POST
 //! /cli/skin/roles/from-template {template, app, name?, rooms?}` makes one
 //! (`k2 app roles suggest`, `k2 app roles add --from <template>`).

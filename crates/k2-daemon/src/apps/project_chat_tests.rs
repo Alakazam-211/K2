@@ -433,7 +433,7 @@ fn dee_moves(rx: &mut tokio::sync::broadcast::Receiver<crate::read_live::GuestMo
     }
 }
 
-/// Rosson Q11: one guest is one person on every surface. The same
+/// One guest is one person on every surface. The same
 /// principal signed in to the box login (surface A) and to a published
 /// App on another session (surface B): a mark-read on A is B's state, the
 /// key is the one its Thread read state uses, and B's sockets hear it.

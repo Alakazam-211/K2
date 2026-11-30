@@ -1,4 +1,4 @@
-//! Sew decision 13 (Rosson 2026-10-28): Hearth as the home client. The
+//! Sew decision 13: Hearth as the home client. The
 //! K2 half: the owner's settings and each App's signalling origin,
 //! delivered to Sew over mgmt.
 //!

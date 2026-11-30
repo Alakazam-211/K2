@@ -1,4 +1,4 @@
-//! K2's Podman 5 bundle at box prep (0.46.1 lane P, Rosson 2026-10-16):
+//! K2's Podman 5 bundle at box prep (0.46.1 lane P):
 //! `k2 app box prepare` on a box whose distro ships Podman < 5 (Ubuntu
 //! 24.04, Debian 12) offers to install the pinned bundle through the root
 //! helper (`apps podman install`, protocol 8) and then re-checks.
@@ -118,7 +118,7 @@ pub fn bundle_json(arch: Option<&str>, k2app_uid: Option<u32>, userns_restricted
         "arch": arch,
         "asset": art.map(|a| a.asset),
         "url": art.map(pb::download_url),
-        // K2 downloads only from its own mirror (Rosson 2026-10-17); the
+        // K2 downloads only from its own mirror; the
         // mirror copied the bytes from here (the sha256 pin is the same).
         "mirror": pb::MIRROR_BASE,
         "mirrors": pb::MIRROR_BASES,

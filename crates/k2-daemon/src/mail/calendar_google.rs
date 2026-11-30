@@ -968,7 +968,7 @@ mod tests {
     use std::sync::Mutex;
     use k2_core::brand::CLI_NAME;
 
-    const ME: &str = "rosson@gmail.example";
+    const ME: &str = "rosita@gmail.example";
     const BASE: &str = "https://www.googleapis.com/calendar/v3";
 
     #[derive(Debug, Clone)]
@@ -1355,7 +1355,7 @@ mod tests {
 
     #[test]
     fn the_account_itself_as_attendee_or_organiser_is_not_an_outsider() {
-        let ev = stored("e4", json!([{ "email": "Rosson@Gmail.Example", "responseStatus": "accepted" }]), false, ME, "UTC");
+        let ev = stored("e4", json!([{ "email": "Rosita@Gmail.Example", "responseStatus": "accepted" }]), false, ME, "UTC");
         assert!(google_others(&ev, ME).is_empty());
         let m = Mock::new(vec![(200, ev), (204, Value::Null)]);
         let out = ok(&linked::delete_with(&gcal(&m), &inbox(Level::Draft), "e4/primary", "ev_tok"));
@@ -1448,7 +1448,7 @@ mod tests {
         // calendarList refused for scope → the primary calendar alone.
         let m = Mock::new(vec![
             (403, json!({ "error": { "code": 403, "message": "Request had insufficient authentication scopes.", "errors": [{ "reason": "insufficientPermissions" }] } })),
-            (200, json!({ "summary": "Rosson", "timeZone": "Europe/Berlin", "accessRole": "owner", "items": [] })),
+            (200, json!({ "summary": "Rosita", "timeZone": "Europe/Berlin", "accessRole": "owner", "items": [] })),
         ]);
         let out = ok(&linked::list_with(&gcal(&m), &inbox(Level::Draft)));
         assert_eq!(out["calendars"].as_array().unwrap().len(), 1);

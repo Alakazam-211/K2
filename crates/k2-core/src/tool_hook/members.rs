@@ -17,7 +17,7 @@
 //!   (their member is deactivated in Sew, history stays), so old messages
 //!   still resolve to "a deleted user". A person invited again is a new
 //!   principal (a new UUID: K2 never reuses one), so a new Sew member: the
-//!   old history stays with the tombstone (Rosson 2026-10-28, Q11);
+//!   old history stays with the tombstone (Q11);
 //! - a new Sew install (purge, reinstall) changes every `member_id`: the
 //!   table is cleared ([`forget_all`]) and refilled as K2 re-provisions.
 

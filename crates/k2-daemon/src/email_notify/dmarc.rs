@@ -23,7 +23,7 @@ pub struct Found {
     pub at: String,
     /// `none` | `quarantine` | `reject`.
     pub policy: String,
-    /// N7 (Rosson 2026-10-28): both `adkim=s` and `aspf=s`. A send-only
+    /// N7: both `adkim=s` and `aspf=s`. A send-only
     /// apex sender can't align then (DKIM and SPF sit on the bounce
     /// subdomain), so `sender add --via` refuses it (`dmarc_strict`).
     pub strict: bool,

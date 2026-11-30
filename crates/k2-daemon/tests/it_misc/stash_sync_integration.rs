@@ -211,7 +211,7 @@ fn uid(n: u32) -> String {
 fn rec(n: u32, text: &str, at: i64) -> J {
     json!({
         "v": 1, "id": uid(n), "text": text, "attachments": [], "quotes": [],
-        "source": { "server_id": "rosson.k2.dev", "server_label": null, "user": "rosson", "agent": null, "agent_name": null },
+        "source": { "server_id": "rosita.k2.dev", "server_label": null, "user": "rosita", "agent": null, "agent_name": null },
         "created_at": at, "updated_at": at, "deleted_at": null
     })
 }
@@ -255,7 +255,7 @@ async fn stash_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert_eq!((r.status, r.code().as_str()), (409, "device_not_registered"), "{}", r.body);
 
         // The desktop registers (Homes registry) and pushes a stash with a file it holds.
-        register(port, OWNER_TOKEN, "desk-1", "Rosson's MacBook", "macos");
+        register(port, OWNER_TOKEN, "desk-1", "Rosita's MacBook", "macos");
         let t = now_ms();
         let mut r1 = rec(1, "review the deploy log", t);
         r1["attachments"] = json!([{ "id": "a1", "name": "shot.png", "type": "image/png", "size": 48213, "device_id": "desk-1", "path": "/Users/r/Desktop/shot.png" }]);
@@ -264,7 +264,7 @@ async fn stash_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert_eq!(pr["rejected"], json!([]));
 
         // The linked phone sees the same stash: paths and devices, never bytes or names.
-        register(port, &phone, "phone-1", "Rosson's iPhone", "ios");
+        register(port, &phone, "phone-1", "Rosita's iPhone", "ios");
         let v = pull(port, &phone, "phone-1", None).json();
         assert_eq!((v["cursor"].as_i64(), v["full"].as_bool()), (Some(1), Some(true)), "{v}");
         assert_eq!(texts(&v), vec!["review the deploy log", "second"]);
@@ -274,7 +274,7 @@ async fn stash_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         // The device name comes from the registry join, not the stash.
         let devs = ok(port, "GET", &format!("/cli/me/homes/devices?token={}&deviceId=phone-1", phone), None);
         let desk = devs["devices"].as_array().unwrap().iter().find(|d| d["deviceId"] == "desk-1").expect("desk listed").clone();
-        assert_eq!(desk["name"], "Rosson's MacBook");
+        assert_eq!(desk["name"], "Rosita's MacBook");
 
         // Gina is her own person: nothing of the owner's, and her stash is hers.
         register(port, &gina, "gina-1", "Gina's phone", "android");

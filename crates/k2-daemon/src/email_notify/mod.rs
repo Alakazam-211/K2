@@ -66,7 +66,7 @@ use serde_json::{json, Value as J};
 use crate::cli_response::CliResponse;
 use k2_core::brand::PRODUCT_NAME;
 
-/// The box switch (Rosson's switch rule): `off`/`0`/`false`/`no` stops
+/// The box switch (the switch rule): `off`/`0`/`false`/`no` stops
 /// every notification send.
 pub const SWITCH_ENV: &str = "K2_EMAIL_NOTIFICATIONS";
 

@@ -3,7 +3,7 @@
 //! vocabulary, Windows → IANA zones, and description redaction. Google and
 //! Microsoft Graph shape their own fields, then call these.
 //!
-//! **No meeting-service calls (GC-25, Rosson 2026-11-18).** The join field
+//! **No meeting-service calls (GC-25).** The join field
 //! only *labels* a meeting link already written in the event (its
 //! conference data, location or description). Everything here is string
 //! work: no HTTP client, no DNS, no link is ever opened or resolved. The

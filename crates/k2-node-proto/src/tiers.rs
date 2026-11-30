@@ -1,5 +1,5 @@
 //! Compute job tiers: the "airport" model (prd-compute-job-tiers-v1, v2 and
-//! Rosson's 10-28 rules; protocol 5, `tiers2` under protocol 6).
+//! the 10-28 rules; protocol 5, `tiers2` under protocol 6).
 //!
 //! Tiers only order a queue. Nothing is reserved, and no tier ever stops,
 //! pauses or pre-empts a running job (R2, R3). A node starts a job only
@@ -67,7 +67,7 @@ pub const SUBMITTER_NAME_MAX: usize = 40;
 /// `--why`: at most this many characters (one line).
 pub const WHY_MAX: usize = 200;
 /// At most this many Priority jobs per workspace, queued or running, on
-/// this server (Rosson 10-28); more run Standard, with a notice.
+/// this server; more run Standard, with a notice.
 pub const PRIORITY_CAP: usize = 2;
 /// `--tier batch`: the default queue timeout (48 h covers any day).
 pub const BATCH_QUEUE_TIMEOUT_SECS: i64 = 48 * 3600;

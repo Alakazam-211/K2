@@ -303,9 +303,9 @@ fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
             "target_version": "0.46.0",
             "past_due": vec![json!({"id": "x"}); past_due],
             "boxes": [
-                {"name": "akzm", "version": "0.46.0", "last_seen": now - 30},
+                {"name": "akri", "version": "0.46.0", "last_seen": now - 30},
                 {"name": "ohlan", "version": ohlan, "last_seen": now - 30},
-                {"name": "larchbox", "version": "0.46.1", "last_seen": now - larkspur_seen_age}
+                {"name": "larchbox", "version": "0.46.1", "last_seen": now - larchbox_seen_age}
             ],
             "certs": [{"host": "k2.dev", "days_left": 60}, {"host": "app.k2.dev", "days_left": 12}]
         }))
@@ -314,7 +314,7 @@ fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
 
     // All current except a cert in 12 days (warn at once, not after failAfter).
     let ts = r.poll(vec![(None, body(next(&r), 10, "0.46.0", 30, 0))]);
-    assert_eq!(r.st.items["akzm"].health, Health::Ok);
+    assert_eq!(r.st.items["akri"].health, Health::Ok);
     assert_eq!(r.st.items["larchbox"].health, Health::Ok, "ahead of target is ok");
     assert_eq!(r.st.items["certs/app.k2.dev"].health, Health::Warn);
     assert_eq!(r.st.items["certs/k2.dev"].health, Health::Ok);

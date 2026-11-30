@@ -1,4 +1,4 @@
-//! Companion phone pairing (phone-web-off, Rosson 2026-10-24; security
+//! Companion phone pairing (phone-web-off, 2026-10-24; security
 //! review F1–F7 the same day).
 //!
 //! "Web access off" (`webClientEnabled=false`) blocks browsers. The
@@ -621,7 +621,7 @@ pub fn owner_linked_login() -> Result<String, LinkedMiss> {
         if connect_users::live_user_epoch(&n).is_none() {
             continue;
         }
-        // Review M1 (Rosson: "the admin account"): only an Owner- or
+        // Review M1 ("the admin account"): only an Owner- or
         // Admin-role linked login counts; a Member link is not the owner's
         // admin account.
         let rank = match connect_users::role_for_user(&n) {
@@ -1176,7 +1176,7 @@ mod tests {
     #[test]
     fn notice_names_are_escaped() {
         assert_eq!(notice_safe("[x](http://e)"), "\\[x\\]\\(http://e\\)");
-        assert_eq!(notice_safe("Rosson's iPhone"), "Rosson's iPhone");
+        assert_eq!(notice_safe("Rosita's iPhone"), "Rosita's iPhone");
         assert_eq!(notice_safe("<img>"), "\\<img\\>");
     }
 

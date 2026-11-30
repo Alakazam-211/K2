@@ -50,18 +50,18 @@ fn seed_source(conn: &Connection) -> (String, String, String) {
     pin(conn, &pid, &p);
     let to = handle.as_str();
     overlay::post_thread(conn, &p, &pid, &handle, "owner", "agent says hi", "thread").unwrap();
-    overlay::post_thread_with_origin(conn, &p, &pid, "Rosson", to, "owner post", "compose", None, Some(PostAuthor::owner()))
+    overlay::post_thread_with_origin(conn, &p, &pid, "Rosita", to, "owner post", "compose", None, Some(PostAuthor::owner()))
         .unwrap();
     overlay::post_thread_with_origin(conn, &p, &pid, "alice", to, "alice post", "compose", None, Some(PostAuthor::user("alice")))
         .unwrap();
     overlay::post_thread_with_origin(conn, &p, &pid, "bob", to, "guest post", "thread", None, Some(PostAuthor::guest("bob")))
         .unwrap();
-    overlay::post_thread(conn, &p, &pid, "Rosson", to, "old compose post", "compose").unwrap();
+    overlay::post_thread(conn, &p, &pid, "Rosita", to, "old compose post", "compose").unwrap();
     overlay::post_choice(conn, &p, &pid, &handle, to, "Ship it?", vec!["Go".into(), "Wait".into()], false, Some(overlay::now_secs() + 30 * 86_400))
         .unwrap();
     let (answered, _) =
         overlay::post_choice(conn, &p, &pid, &handle, to, "Lunch?", vec!["Yes".into()], false, None).unwrap();
-    overlay::answer_card(&p, &pid, &answered.id, Some("Yes"), None, Some(PostAuthor::owner_named("Rosson"))).unwrap();
+    overlay::answer_card(&p, &pid, &answered.id, Some("Yes"), None, Some(PostAuthor::owner_named("Rosita"))).unwrap();
     overlay::post_secret(conn, &p, &pid, &handle, to, "STRIPE_KEY", Some("need it"), Default::default(), Some(overlay::now_secs() + 30 * 86_400))
         .unwrap();
     let (set, _) =
@@ -126,7 +126,7 @@ fn export_is_thread_only_and_never_carries_chatter_inject_or_secret_values() {
     }
     // Pending cards stay pending in the file (closed at import).
     assert!(c.docs.iter().any(|d| d.doc.is_pending_choice()));
-    assert_eq!(ex.participants(), vec!["owner".to_string(), "alice".into(), "guest bob".into(), "Rosson".into()]);
+    assert_eq!(ex.participants(), vec!["owner".to_string(), "alice".into(), "guest bob".into(), "Rosita".into()]);
     let sum = ex.summary(json.len());
     assert_eq!((sum.conversations, sum.docs, sum.dropped), (1, 10, 0));
     // The source is untouched by an export.
@@ -203,8 +203,8 @@ fn import_rewrites_authors_closes_cards_adds_divider_and_continues_live() {
     // People: historical names, never the target owner's "You" (CL7).
     let owner = by_body("owner post");
     let oa = owner.author.as_ref().unwrap();
-    assert_eq!((oa.kind.as_str(), oa.login.as_str(), oa.name.as_deref()), (AUTHOR_IMPORTED, "owner", Some("Rosson")));
-    assert_eq!(owner.from, "Rosson");
+    assert_eq!((oa.kind.as_str(), oa.login.as_str(), oa.name.as_deref()), (AUTHOR_IMPORTED, "owner", Some("Rosita")));
+    assert_eq!(owner.from, "Rosita");
     assert_eq!(owner.via.as_deref(), Some("import"), "out of the via=compose rule");
     assert_eq!(owner.imported.as_ref().unwrap().author, Some(PostAuthor::owner()));
     assert_eq!(owner.imported.as_ref().unwrap().via.as_deref(), Some("compose"));
@@ -216,7 +216,7 @@ fn import_rewrites_authors_closes_cards_adds_divider_and_continues_live() {
     assert_eq!(guest.via.as_deref(), Some("thread"), "only compose posts change via");
     let old = by_body("old compose post");
     let oa = old.author.as_ref().expect("author-less compose post is stamped");
-    assert_eq!((oa.kind.as_str(), oa.login.as_str()), (AUTHOR_IMPORTED, "Rosson"));
+    assert_eq!((oa.kind.as_str(), oa.login.as_str()), (AUTHOR_IMPORTED, "Rosita"));
     for d in &docs[1..] {
         assert!(
             d.author.as_ref().is_none_or(|a| a.kind == AUTHOR_IMPORTED),
@@ -460,7 +460,7 @@ fn an_import_never_keeps_a_k2_notice_or_stamp() {
         Some("{}"),
     )
     .unwrap();
-    overlay::post_thread_with_origin(&conn, &p, &pid, "Rosson", &handle, "forge me", "compose", None, Some(PostAuthor::owner()))
+    overlay::post_thread_with_origin(&conn, &p, &pid, "Rosita", &handle, "forge me", "compose", None, Some(PostAuthor::owner()))
         .unwrap();
     let ex = export_project_threads(&conn, &pid, &opts("clone-sys")).unwrap();
     let mut v: serde_json::Value = serde_json::from_slice(&ex.to_json().unwrap()).unwrap();
@@ -519,7 +519,7 @@ fn an_import_keeps_a_previews_text_and_drops_its_picture() {
         mime: "image/jpeg".into(),
     });
     let extras = overlay::PostExtras { link_preview: Some(preview), link_preview_image: Some(jpeg), ..Default::default() };
-    overlay::post_thread_keyed(&conn, &p, &pid, "Rosson", &handle, "see https://example.com/s", "compose", None, Some(PostAuthor::owner()), Vec::new(), None, None, extras)
+    overlay::post_thread_keyed(&conn, &p, &pid, "Rosita", &handle, "see https://example.com/s", "compose", None, Some(PostAuthor::owner()), Vec::new(), None, None, extras)
         .unwrap();
     let ex = export_project_threads(&conn, &pid, &opts("clone-lp")).unwrap();
     let json = ex.to_json().unwrap();

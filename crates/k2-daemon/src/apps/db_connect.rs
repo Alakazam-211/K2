@@ -35,7 +35,7 @@
 //! check and disconnect is in the App's deploy audit and Access Audit.
 //!
 //! **Open questions answered by the PRD's recommendations** (defaults until
-//! Rosson answers, §9): an agent connects without a card only when every
+//! answered, §9): an agent connects without a card only when every
 //! switch is already on and the database is its own workspace's (Q3);
 //! `DATABASE_MIGRATE_URL` goes in only for databases the App's workspace
 //! owns (Q5); approving the card is the confirm for that App and database

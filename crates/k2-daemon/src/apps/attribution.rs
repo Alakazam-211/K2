@@ -66,7 +66,7 @@ fn live_cmd_sessions() -> HashMap<i32, String> {
 }
 
 /// Owner-token tracing on this box, for status and the CLI: `"on"` on
-/// Linux; elsewhere it says it isn't available (Rosson 2026-10-16: Linux
+/// Linux; elsewhere it says it isn't available (Linux
 /// only for now; never silence on a Mac).
 pub const fn availability() -> &'static str {
     if cfg!(target_os = "linux") {
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn tracing_is_linux_only_and_a_mac_says_so() {
-        // Rosson 2026-10-16: Linux only for now; never silence elsewhere.
+        // Linux only for now; never silence elsewhere.
         if cfg!(target_os = "linux") {
             assert_eq!(availability(), "on");
         } else if cfg!(target_os = "macos") {

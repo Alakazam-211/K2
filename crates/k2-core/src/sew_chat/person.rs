@@ -110,7 +110,7 @@ pub enum AutoAccount {
 }
 
 /// "Manage chat and voice" on means the agent has its own chat
-/// account (Rosson 2026-11-02: an agent with the switch manages end to
+/// account (an agent with the switch manages end to
 /// end, so no second ask). Makes the workspace's `coworker` grant when the
 /// switch is on, chat is on, and it has no grant at all. Never touches an
 /// existing grant: an assistant stays one, and a grant a person turned off
@@ -258,8 +258,8 @@ mod tests {
         assert_eq!(p, Person { external_id: format!("k2:principal:{P}"), username: "ada".into() });
         assert!(names(&p, "@Ada") && names(&p, "ada") && !names(&p, "bob") && !names(&p, "@"));
         grant(&c, "w-own", "assistant:owner", 1);
-        let o = assistant_of_in(&c, "w-own", Some("rosson.long")).unwrap().unwrap();
-        assert_eq!(o, Person { external_id: "k2:owner".into(), username: "rosson-long".into() });
+        let o = assistant_of_in(&c, "w-own", Some("rosita.long")).unwrap().unwrap();
+        assert_eq!(o, Person { external_id: "k2:owner".into(), username: "rosita-long".into() });
         assert_eq!(assistant_of_in(&c, "w-own", None).unwrap().unwrap().username, "owner");
         grant(&c, "w-off", "assistant:owner", 0);
         assert_eq!(assistant_of_in(&c, "w-off", None).unwrap(), None, "a disabled grant is no grant");
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn logins_map_to_people() {
-        assert_eq!(person_of_login("Rosson", true), "k2:owner");
+        assert_eq!(person_of_login("Rosita", true), "k2:owner");
         assert_eq!(person_of_login("Ada", false), "k2:connect:ada");
     }
 }

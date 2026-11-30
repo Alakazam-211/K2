@@ -323,7 +323,7 @@ pub fn handle(is_post: bool, path: &str, body: &[u8], actor: &Actor, params: &Ha
                 Err(r) => return r,
             };
             let Some(name) = body.get("name").and_then(Value::as_str).and_then(homes_sync::clean_device_name) else {
-                return error("400 Bad Request", "usage", "name is required (the device's own name, e.g. \"Rosson's iPhone\")");
+                return error("400 Bad Request", "usage", "name is required (the device's own name, e.g. \"Rosita's iPhone\")");
             };
             let Some(platform) = body.get("platform").and_then(Value::as_str).and_then(homes_sync::clean_platform) else {
                 return error("400 Bad Request", "usage", "platform is required: ios, android, macos, windows, linux, web, …");
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn peer_host_keys() {
-        assert_eq!(peer_host_key("rosson", ""), Some(format!("rosson.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)));
+        assert_eq!(peer_host_key("rosita", ""), Some(format!("rosita.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)));
         assert_eq!(peer_host_key("192.168.1.50:38471", ""), Some("192.168.1.50:38471".into()));
         assert_eq!(peer_host_key("", "https://box.example.com"), Some("box.example.com".into()));
         assert_eq!(peer_host_key("", "https://box.example.com:443/x"), Some("box.example.com".into()));

@@ -1,5 +1,5 @@
 //! Every row of K2 Design's "Schedule words (scheduleText …)" table
-//! (k2-design `jobs-beside-heartbeats/design.md`), one assertion each, plus
+//! (k2-dexter `jobs-beside-heartbeats/design.md`), one assertion each, plus
 //! the edges the rules name.
 
 use super::*;

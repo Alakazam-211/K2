@@ -10,7 +10,7 @@
 //! - **Who asks:** only for an App (a published service) of the asking
 //!   workspace; anything else is refused in the words used for a name that
 //!   doesn't exist. Turning things off is the agent's own to do (no card).
-//! - **Who answers:** **the owner only** (Rosson's answer 3): the owner token
+//! - **Who answers:** **the owner only**: the owner token
 //!   or an Owner login. An Admin's Allow is refused [`OWNER_IN_PERSON`] and
 //!   the card stays open for the owner. Presented on the Thread of the
 //!   workspace that maintains the App, as a Tickets item (B6).
@@ -192,7 +192,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     if let Err(refused) = route_floor(ROUTE, who) {
         return refused;
     }
-    // Rosson's answer 3: the owner only. An Admin's Allow leaves the card
+    // The owner only. An Admin's Allow leaves the card
     // open for the owner, before any confirm is spent.
     let owner = match who {
         Answerer::AdminAgent(_) => false,

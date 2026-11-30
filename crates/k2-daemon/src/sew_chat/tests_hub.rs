@@ -15,10 +15,10 @@ fn hub_store<T>(f: impl FnOnce(&rusqlite::Connection) -> T) -> T {
 fn unread_lists_only_usable_channels_and_mark_read_is_the_only_writer() {
     let e = env();
     hearth(WA, Level::Read, ApprovalMode::None);
-    e.fake.post(&e.rosson, "c-general", "hello", None, &[]);
-    e.fake.post(&e.rosson, "c-general", "@alpha look", None, &[&e.alpha]);
-    e.fake.post(&e.rosson, "c-eng", "no access here", None, &[&e.alpha]);
-    e.fake.post(&e.rosson, "c-dm-ar", "a dm", None, &[]);
+    e.fake.post(&e.rosita, "c-general", "hello", None, &[]);
+    e.fake.post(&e.rosita, "c-general", "@alpha look", None, &[&e.alpha]);
+    e.fake.post(&e.rosita, "c-eng", "no access here", None, &[&e.alpha]);
+    e.fake.post(&e.rosita, "c-dm-ar", "a dm", None, &[]);
     let (s, v) = get("/cli/sew/chat/unread", &agent(WA), &[]);
     assert_eq!(s, 200, "{v}");
     let addrs: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["addr"].as_str().unwrap()).collect();
@@ -74,8 +74,8 @@ fn follow_and_unfollow_channels_and_threads() {
     assert!(!e.fake.follows_channel(&e.alpha, "c-general"));
     assert!(hub_store(|c| core_hub::list_follows(c, WA).unwrap()).is_empty());
     // A thread: a reply's id follows its root.
-    let root = e.fake.post(&e.rosson, "c-general", "root", None, &[]);
-    let reply = e.fake.post(&e.rosson, "c-general", "reply", Some(&root), &[]);
+    let root = e.fake.post(&e.rosita, "c-general", "root", None, &[]);
+    let reply = e.fake.post(&e.rosita, "c-general", "reply", Some(&root), &[]);
     let (s, v) = post("/cli/sew/chat/follow", &agent(WA), json!({"to": format!("msg_{reply}")}));
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["thread"], format!("msg_{root}"));
@@ -186,7 +186,7 @@ fn delivery(reason: &str, body: &str, author: &str) -> Delivery {
     core_hub::decode_delivery(&json!({
         "seq": 1, "reason": reason,
         "message": {"id": "77", "channel_id": "c-general", "space_id": "sp-hearth", "author_id": author,
-                    "author_display_name": "R", "author_username": "rosson", "author_kind": "person",
+                    "author_display_name": "R", "author_username": "rosita", "author_kind": "person",
                     "addr": "hearth/#general", "place": "space_channel", "body": body,
                     "created_at": "2026-10-27T10:00:00.000Z"}
     }))
@@ -211,7 +211,7 @@ fn wait_without_an_address_takes_the_next_hub_delivery() {
     let e = env();
     grant(WC, "sp-hearth", "hearth", Level::Read, ApprovalMode::None);
     super::super::hub::test_seams::set_running(WC, true);
-    let t = offer_soon(delivery("mention", "ping @gamma", &e.rosson));
+    let t = offer_soon(delivery("mention", "ping @gamma", &e.rosita));
     let (s, v) = get("/cli/sew/chat/wait", &agent(WC), &[("timeout", "10")]);
     assert!(t.join().unwrap(), "the waiter took the delivery");
     assert_eq!(s, 200, "{v}");
@@ -221,7 +221,7 @@ fn wait_without_an_address_takes_the_next_hub_delivery() {
     assert_eq!(v["messages"][0]["addr"], "hearth/general");
     assert_eq!(v["messages"][0]["reason"], "mention");
     // --mention lets a follow push go by and times out.
-    let t = offer_soon(delivery("all_messages", "chatter", &e.rosson));
+    let t = offer_soon(delivery("all_messages", "chatter", &e.rosita));
     let (s, v) = get("/cli/sew/chat/wait", &agent(WC), &[("mention", "1"), ("timeout", "1")]);
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["timedOut"], true, "{v}");

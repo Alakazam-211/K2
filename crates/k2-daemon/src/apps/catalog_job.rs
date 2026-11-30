@@ -656,7 +656,7 @@ fn step_address(h: &dyn Hooks, j: &mut JobRow, who: &Who) -> Out {
             return Out::Next(Some(format!("{} already bound", j.address)));
         }
         // TODO(Q13): may the catalog job bind its own suite label (and run
-        // its closed Sew steps) without Manage Sew? Until Rosson answers, a
+        // its closed Sew steps) without Manage Sew? Until that is answered, a
         // caller without it waits here.
         if !h.may_manage_sew(who) {
             return Out::Wait { reason: jobs::WAIT_SEW_RIGHTS, requests: vec![], text: sew_rights_wait(&app_words(j), &j.workspace_id).0 };
@@ -773,7 +773,7 @@ fn step_sew_setup(h: &dyn Hooks, j: &mut JobRow, pin: &Pin, who: &Who) -> Out {
     }
     // TODO(Q13): may the catalog job run its closed Sew steps (meet init
     // for its own App, the Space record, meetings.enabled) without Manage
-    // Sew? Until Rosson answers, a caller without it waits here.
+    // Sew? Until that is answered, a caller without it waits here.
     if !h.may_manage_sew(who) {
         return Out::Wait { reason: jobs::WAIT_SEW_RIGHTS, requests: vec![], text: sew_rights_wait(&pin.name, &j.workspace_id).0 };
     }

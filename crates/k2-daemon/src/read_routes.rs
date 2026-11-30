@@ -30,7 +30,7 @@
 //! Each login sees and changes only its own person's state.
 //! A GET on a POST route is 405 (house rule), checked before auth.
 //!
-//! **App guests and App passes** (App parity, 0.46.3, Rosson 2026-10-20;
+//! **App guests and App passes** (App parity, 0.46.3;
 //! [`handle_guest`]): `POST /cli/thread/read`, `GET /cli/thread/unread`
 //! and (a guest only) `POST /cli/thread/mute`, on their own cursors, for
 //! the pinned Chats of rooms where they hold `thread:read` (R3: counts and
@@ -301,8 +301,8 @@ pub const GUEST_KEY_PREFIX: &str = "guest:";
 pub const APP_KEY_PREFIX: &str = "app:";
 
 /// Who reads on an App pass: the read-state key scheme (app-read-state-v1,
-/// 0.46.3; Rosson 2026-10-20: "read state belongs to the signed-in
-/// person", shared across desktop, Companion, Garden and custom Apps).
+/// 0.46.3; read state belongs to the signed-in
+/// person, shared across desktop, Companion, Garden and custom Apps).
 ///
 /// - **An App guest is a person**: `guest:<principalId>`. One key for
 ///   that person whatever surface they read on: any App they sign in to
@@ -614,7 +614,7 @@ pub fn handle_guest(is_post: bool, path: &str, params: &HashMap<String, String>,
 
 /// `thread.unread` for the person in a Garden (the Garden bridge,
 /// garden-person-rows-v1): the person's own Thread state in the App's
-/// shape (no project chats on the bridge, Rosson 2026-10-20). Rows:
+/// shape (no project chats on the bridge). Rows:
 /// Threads with something unread, a card waiting, or a mute; totals over
 /// Threads only.
 pub fn garden_unread(login: &str) -> Result<serde_json::Value, ReadError> {

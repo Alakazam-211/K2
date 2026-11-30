@@ -1,6 +1,6 @@
 //! The Org Chart: orgs of agents, their heads, the lines between cards and
-//! the daily bulletin (prd-org-chart-v1, with Rosson's answers of
-//! 2026-11-10, which win over the PRD body).
+//! the daily bulletin (prd-org-chart-v1, with the answers
+//! that win over the PRD body).
 //!
 //! The daemon owns all of it; clients draw and send gestures. This module
 //! is the store and every rule, so a headless box behaves exactly like one
@@ -15,7 +15,7 @@
 //! | the canvas ("self right") | [`layout`] |
 //! | the JSON the routes answer (one module, for the UI) | [`wire`] |
 //!
-//! **Rosson 2026-11-10 (binding):** a bulletin edit shows at once (no
+//! **Binding:** a bulletin edit shows at once (no
 //! frozen edition); an agent reads the bulletin once a day (the read marker
 //! is per agent per day, the day starting at `dayStartsAt`); there's no
 //! role field (an agent's role is its AGENTS.md's); agents on other servers
@@ -39,7 +39,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 use crate::cli_name;
 
-/// An agent is in at most this many orgs (Rosson, answer 4: one for now;
+/// An agent is in at most this many orgs (answer 4: one for now;
 /// the tables allow many).
 pub const MAX_ORGS_PER_AGENT: usize = 1;
 

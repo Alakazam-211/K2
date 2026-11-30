@@ -1,5 +1,5 @@
-//! "Allow managing compute nodes" (`compute_manage`, migration 0194;
-//! Rosson 2026-10-18) over real HTTP: the real dispatcher in-process (temp
+//! "Allow managing compute nodes" (`compute_manage`, migration 0194)
+//! over real HTTP: the real dispatcher in-process (temp
 //! `$HOME`, loopback listener + the harness's tunnel-ingress listener).
 //!
 //! - Switch off: every managed verb answers an agent passport `owner_only`,

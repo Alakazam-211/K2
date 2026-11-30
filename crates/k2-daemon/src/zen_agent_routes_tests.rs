@@ -696,7 +696,7 @@ fn card(conv: &str, id: &str) -> k2_core::overlay::ChoiceBody {
     k2_core::overlay::get_thread_doc(conv, id).expect("doc").expect("card on the Thread").choice.expect("a choice card")
 }
 
-/// Rosson 2026-10-20: with a Thread, the person gets a CARD there instead of
+/// With a Thread, the person gets a CARD there instead of
 /// the inbox note: "<agent> changed <widget> in <garden>. Keep this version
 /// as yours? It will then read and write its data with your access instead
 /// of <agent>'s." with Keep as mine / Leave it as <agent>'s. A newer change replaces the waiting card (one per widget). The

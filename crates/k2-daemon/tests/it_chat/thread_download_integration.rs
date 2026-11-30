@@ -1,4 +1,4 @@
-//! Thread file downloads (0.46.3, Rosson 2026-10-22): "if they have threads
+//! Thread file downloads (0.46.3): "if they have threads
 //! available that doesn't mean they can download files unless they have
 //! file downloads turned on." Headless: the real dispatcher in-process on a
 //! temp `$HOME`, over loopback.
@@ -272,7 +272,7 @@ async fn files_download_is_person_only_to_grant() {
     let r = post(port, "/cli/skin/roles/room", OWNER, json!({ "name": role, "handle": ws.handle, "caps": flagged })).await;
     assert_eq!(r.status, 200, "the owner grants files:download: {}", r.body);
     // Handing that role to a login of the agent's own App, inside its own
-    // room, is the agent's (Rosson 2026-11-03, af28bebf7: the agent that owns
+    // room, is the agent's (af28bebf7: the agent that owns
     // an App runs its roles, person-only caps included); it could write an App
     // role carrying files:download itself, so this spreads nothing.
     let app = {

@@ -1,6 +1,6 @@
-//! Project chat as an App surface (0.46.3, Rosson 2026-10-20; parity
+//! Project chat as an App surface (0.46.3; parity
 //! research G12 / group H). **App only**: no Garden bridge rows for
-//! projects (Rosson: no Projects on the bridge for now).
+//! projects (no Projects on the bridge for now).
 //!
 //! ```text
 //! App transport (a k2skn_ pass; catalog rows, generated app_surface.rs)
@@ -36,7 +36,7 @@
 //! with a guest's stamp (`[guest <login> on App <app>]`, later lines quoted) and
 //! pushes to every person.
 //!
-//! **Read state** is per person and shared across surfaces (Rosson Q11):
+//! **Read state** is per person and shared across surfaces:
 //! a guest is the person `guest:<principalId>` (`read_routes::PassReader`,
 //! the one key its Thread read state uses too), on every App, door, device
 //! and session. An App's own pass (`app:<serviceId>`, a bookmark, not a

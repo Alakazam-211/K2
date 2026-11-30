@@ -440,7 +440,7 @@ async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
         let handle = format!("c{}", &uuid::Uuid::new_v4().to_string()[..8]);
         let (id, path) = seed_ws(&handle);
         let pin = |v: &str| format!(r#"{{"project":"{path}","fields":{{"pinned":"{v}"}}}}"#);
-        let host = "rosson.k2.dev";
+        let host = "rosita.k2.dev";
         let xfp = "X-Forwarded-Proto: https";
 
         // a) The pre-0.44.4 header-only gate: still refused without the header.
@@ -491,7 +491,7 @@ async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
             "POST",
             "/cli/workspace/set",
             host,
-            &[&cookie, xfp, "X-K2-Client: web", "Origin: https://rosson.app.k2.dev"],
+            &[&cookie, xfp, "X-K2-Client: web", "Origin: https://rosita.app.k2.dev"],
             Some(&pin("1")),
         );
         assert_eq!(r.status, 200, "own app origin POST: {}", r.body);
@@ -554,7 +554,7 @@ async fn cookie_websocket_upgrades_must_come_from_the_servers_own_origin() {
         let member = provision(d.port, &format!("ws{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
         let evil = format!("Origin: {EVIL}");
-        let host = "rosson.k2.dev";
+        let host = "rosita.k2.dev";
 
         for path in ["/cli/sessions/events?path=", "/events", "/cli/awareness/subscribe", "/cli/ops/stream"] {
             let (status, raw) = ws_upgrade(d.port, path, host, &[&cookie, &evil]);
@@ -567,7 +567,7 @@ async fn cookie_websocket_upgrades_must_come_from_the_servers_own_origin() {
             d.port,
             "/cli/sessions/events?path=",
             host,
-            &[&cookie, "Origin: https://rosson.app.k2.dev", "X-Forwarded-Proto: https"],
+            &[&cookie, "Origin: https://rosita.app.k2.dev", "X-Forwarded-Proto: https"],
         );
         assert_eq!(status, 101, "own app origin WS: {raw}");
         let lo_host = format!("127.0.0.1:{}", d.port);
@@ -713,7 +713,7 @@ async fn activity_hook_routes_refuse_foreign_origin_cookies() {
         let admin = provision(d.port, &format!("ha{}", &uuid::Uuid::new_v4().to_string()[..6]), "admin");
         let cookie = format!("Cookie: k2_session={admin}");
         let evil = format!("Origin: {EVIL}");
-        let host = "rosson.k2.dev";
+        let host = "rosita.k2.dev";
         let remove = r#"{"remove":true}"#;
 
         for path in ["/hook/event", "/cli/hooks/install"] {
@@ -756,7 +756,7 @@ async fn activity_snapshot_get_refuses_foreign_origin_cookies() {
         let member = provision(d.port, &format!("sn{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
         let evil = format!("Origin: {EVIL}");
-        let host = "rosson.k2.dev";
+        let host = "rosita.k2.dev";
         let path = "/cli/activity/snapshot";
 
         for bad in [
@@ -780,7 +780,7 @@ async fn activity_snapshot_get_refuses_foreign_origin_cookies() {
             "GET",
             path,
             host,
-            &[&cookie, "Origin: https://rosson.app.k2.dev", "X-Forwarded-Proto: https"],
+            &[&cookie, "Origin: https://rosita.app.k2.dev", "X-Forwarded-Proto: https"],
             None,
         );
         is_snapshot(&r, "own app origin cookie");
@@ -807,7 +807,7 @@ async fn thread_activity_get_refuses_foreign_origin_cookies() {
         let member = provision(d.port, &format!("ta{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
         let evil = format!("Origin: {EVIL}");
-        let host = "rosson.k2.dev";
+        let host = "rosita.k2.dev";
 
         // A room with a pinned Chat conversation, so the read resolves.
         let handle = format!("ta{}", &uuid::Uuid::new_v4().to_string()[..8]);
@@ -860,7 +860,7 @@ async fn thread_activity_get_refuses_foreign_origin_cookies() {
             "GET",
             &path,
             host,
-            &[&cookie, "Origin: https://rosson.app.k2.dev", "X-Forwarded-Proto: https"],
+            &[&cookie, "Origin: https://rosita.app.k2.dev", "X-Forwarded-Proto: https"],
             None,
         );
         is_catch_up(&r, "own app origin cookie");

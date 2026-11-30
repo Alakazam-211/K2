@@ -1,5 +1,5 @@
 //! Phone pushes for Home chat (prd-home-chat-pushes-v1; vs-live HC-1 to
-//! HC-24). Rosson 11-18: DMs always push; per channel each person picks All
+//! HC-24). DMs always push; per channel each person picks All
 //! messages or @mentions only (two choices, no Off; mute stays Sew's), and a
 //! channel defaults to @mentions only; agents' posts don't push unless the
 //! person opts in; message text on the lock screen when the owner turns

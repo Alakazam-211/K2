@@ -89,7 +89,7 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
-    /// The App's extra TCP ports (UDP waits for 0.46.2, Rosson Q3).
+    /// The App's extra TCP ports (UDP waits for 0.46.2).
     pub fn tcp_ports(&self) -> Vec<u16> {
         self.ports.iter().filter(|p| p.proto == "tcp").map(|p| p.port).collect()
     }

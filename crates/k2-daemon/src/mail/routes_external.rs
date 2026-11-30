@@ -87,7 +87,7 @@ fn resolve_caller(project: &str) -> Result<(String, String), CliResponse> {
 // ── POST /cli/mail/external/add (owner) ─────────────────────────────────
 
 /// `k2 mail external add` body. `project` names the workspace the
-/// inbox binds to (exactly one, at add time — Rosson's contract).
+/// inbox binds to (exactly one, at add time — the contract).
 #[derive(Debug, serde::Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct AddBody {

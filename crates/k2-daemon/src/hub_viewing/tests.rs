@@ -6,7 +6,7 @@ fn frame(collection: &str, conv: &str, id: &str, activity: Option<Value>, rev: u
         seq: 3,
         id: id.into(),
         doc: (collection == "thread").then(|| {
-            k2_core::overlay::OverlayDoc::text(id.into(), "cortana".into(), "owner".into(), "hello".into(), "thread")
+            k2_core::overlay::OverlayDoc::text(id.into(), "corvina".into(), "owner".into(), "hello".into(), "thread")
         }),
         activity,
         conversation_id: Some(conv.into()),

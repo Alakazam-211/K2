@@ -2304,18 +2304,18 @@ mod tests {
             let v = json(&handle_whoami(None, true, connect_users::Role::Owner));
             assert_eq!(v["firstName"], serde_json::Value::Null);
             assert_eq!(v["displayName"], "who_z", "a nameless linked account: its username");
-            connect_users::set_names("who_z", Some("Rosson"), Some("Long")).expect("owner names");
+            connect_users::set_names("who_z", Some("Rosita"), Some("Long")).expect("owner names");
             let v = json(&handle_whoami(Some("who_a".into()), false, connect_users::Role::Member));
             assert_eq!(v["firstName"], "Anna");
             assert_eq!(v["lastName"], serde_json::Value::Null);
             assert_eq!(v["displayName"], "Anna");
             assert_eq!(v["username"], "who_a", "the username stays the identity");
             let v = json(&handle_whoami(None, true, connect_users::Role::Owner));
-            assert_eq!(v["firstName"], "Rosson");
+            assert_eq!(v["firstName"], "Rosita");
             assert_eq!(v["lastName"], "Long");
-            assert_eq!(v["displayName"], "Rosson Long");
+            assert_eq!(v["displayName"], "Rosita Long");
             let v = json(&handle_whoami(Some("who_z".into()), false, connect_users::Role::Admin));
-            assert_eq!(v["displayName"], "Rosson Long", "the linked login's own names are the owner's");
+            assert_eq!(v["displayName"], "Rosita Long", "the linked login's own names are the owner's");
             assert_eq!(v["username"], "who_z");
         });
     }

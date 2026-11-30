@@ -1,6 +1,6 @@
 //! LLM login wallet (`k2 llm accounts`, Settings → LLMs).
 //!
-//! Model (Rosson 2026-10-07, replaces PRD §19 on these points):
+//! Model (replaces PRD §19 on these points):
 //!
 //! - **One active login per tool per server.** The active login lives in
 //!   the tool's normal store (Claude's keychain item or

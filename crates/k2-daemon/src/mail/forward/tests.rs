@@ -817,7 +817,7 @@ fn new_outside_addresses_are_capped_per_box_per_day() {
     assert_eq!(st, 200, "{v}");
 }
 
-/// Rosson's number. A mailbox takes 100 (K2 writes every one, past the mail
+/// The set number. A mailbox takes 100 (K2 writes every one, past the mail
 /// server's old limit), the 101st is refused, set or add, with what to do.
 #[test]
 fn a_mailbox_forwards_to_100_addresses_and_the_101st_is_refused() {
@@ -1272,7 +1272,7 @@ fn with_no_system_sender_the_notice_comes_from_the_mailbox() {
     assert_eq!(mail.rcpt, vec![OUT.to_string()]);
 }
 
-/// Rosson 2026-11-02: only a domain's MX pointing elsewhere makes one of this
+/// Only a domain's MX pointing elsewhere makes one of this
 /// box's own addresses outside.
 #[test]
 fn a_hosted_domain_whose_mx_points_elsewhere_counts_as_outside() {
@@ -1544,7 +1544,7 @@ fn a_same_box_forward_is_active_at_once_without_a_guard() {
     assert_eq!(t.io.forward(ACC), None);
 }
 
-/// Rosson 2026-10-30: a mail-manage agent sets an outside forward end to
+/// A mail-manage agent sets an outside forward end to
 /// end (no owner card). It can't resume an automatic pause. The address's
 /// notice says an agent set it, and the owner hears.
 #[test]

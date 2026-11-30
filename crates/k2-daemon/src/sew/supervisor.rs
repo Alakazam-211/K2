@@ -1324,7 +1324,7 @@ pub fn note_reconfigure(env: &Env, e: &ReconfErr, from: &str, to: &str) {
 }
 
 /// `k2 hostchat restart` (S32 Q2, Sew's design; provisional until
-/// Rosson's answer): bring Sew back in order — clear systemd's start limit
+/// the answer): bring Sew back in order — clear systemd's start limit
 /// (protocol 11; skipped on an older helper), `sew-db`, then `sew`, then
 /// wait for readiness (through an upgrade), then voice if installed. A
 /// person or a Manage-Sew agent runs it; nothing calls it on its own.
@@ -1475,7 +1475,7 @@ pub fn reconcile(row: &str, db: &UnitInfo, sew: &UnitInfo, verdict: &str) -> Rec
 /// K2-side alarms (prefix `k2_`, S29 §12.3).
 pub fn k2_alarms(env: &Env, row: &Row, sew_status: Option<&Value>, now: i64) -> Vec<String> {
     let mut a = Vec::new();
-    // Rosson 2026-10-30: the recovery key lives in the vault; the alarm now
+    // The recovery key lives in the vault; the alarm now
     // means the vault's copy is missing or stale (K2 retries on its own).
     if row.master_key_ref.is_some() && !recovery_in_vault(env, row) {
         a.push("k2_recovery_key_not_saved".into());
@@ -1638,7 +1638,7 @@ fn sew_alarms(sew_status: Option<&Value>, which: &[&str]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What a purge must be confirmed with (K2's lean on Rosson's open
+/// What a purge must be confirmed with (K2's lean on the open
 /// question, 2026-10-15): Sew's public host — the S29 §18 chat host, else
 /// the host of the `server.public_url` K2 set (`k2 hostchat config`), the
 /// name people reach Sew by — else the box's hostname.
@@ -1773,7 +1773,7 @@ pub(super) fn status_body(env: &Env, with_health: bool) -> Value {
         "reconfigure": reconfigure,
         "alarms": alarms,
         "warnings": warnings,
-        // Rosson 2026-10-30: "saved" = the vault holds the current key
+        // "saved" = the vault holds the current key
         // (`sew-launch-key`); the owner no longer copies it by hand.
         "recoveryKeySaved": in_vault,
         "recoveryKeyInVault": in_vault,
@@ -2031,7 +2031,7 @@ pub fn spawn_background() {
         let env = live();
         let boot = boot_pass(&env);
         k2_core::log_debug!("[sew] at start: {boot}");
-        // Rosson 2026-10-30: an install from before the vault kept Sew's
+        // An install from before the vault kept Sew's
         // recovery key gets its `sew-launch-key` once, at start (retried
         // each tick until the vault is open and it succeeds).
         let mut recovery_done = backfill_recovery_at_start(&env);
@@ -2798,7 +2798,7 @@ pub fn upgrade_machine(env: &Env, req: &UpgradeRequest, from: &str) -> Value {
                 "refused"
             }
             Some(0) => {
-                // The rollback point (Rosson 2026-10-28): Sew's pre-upgrade
+                // The rollback point: Sew's pre-upgrade
                 // bundle, for a person's emergency rollback across a schema
                 // change (`rollback_plan`). Recorded before K2's own check.
                 let point = json!({
@@ -3136,8 +3136,8 @@ pub fn rollback_with(env: &Env, req: &RollbackRequest) -> R<Value> {
     Ok(after_rollback(env, row.previous_version.clone(), &v, media_to))
 }
 
-/// What a refused rollback across a schema change says next (Rosson
-/// 2026-10-28): the person-only emergency rollback.
+/// What a refused rollback across a schema change says next:
+/// the person-only emergency rollback.
 pub const ROLLBACK_ACROSS_SCHEMA_HINT: &str = concat!("Nothing changed. The upgrade changed how Sew stores chat, so a plain rollback \
      would lose everything written since the upgrade, and it refuses to go back past it. To go back anyway (that chat \
      leaves the live chat; ", product_name!(), " backs it up first), the owner runs ", cli_name!(), " hostchat rollback --accept-data-loss in a terminal \
@@ -3320,7 +3320,7 @@ fn with_sew_media(env: &Env, mut body: Value, v: &Value, m: &Value, want: &str) 
 
 // ── the person-only emergency rollback across a schema change ────────────
 //
-// Rosson 2026-10-28 (Sew's order): after an upgrade that changed Sew's
+// Sew's order: after an upgrade that changed Sew's
 // schema (0.3.1 → 0.5.0), `sew upgrade --rollback` refuses unless told it
 // may lose what was written since. A person may say so:
 // 1. `sew backup now` (the mgmt backup job): the new version's state is
@@ -3864,7 +3864,7 @@ pub const RECOVERY_WARNING: &str = concat!("This key (Sew's launch key) plus a b
      message. ", product_name!(), " keeps it in the vault (sew-launch-key, the owner only), so the vault's own recovery key and backups cover \
      it; keep any copy you make as safe.");
 
-// ── the recovery key in the vault (Rosson 2026-10-30) ────────────────────
+// ── the recovery key in the vault ────────────────────
 
 /// Write `key` (the current master key) as the vault's `sew-launch-key`.
 /// The same value again adds no version. Never logged.

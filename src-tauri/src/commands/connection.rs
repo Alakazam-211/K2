@@ -50,8 +50,8 @@ pub(crate) fn probe_client(url: &str) -> Result<reqwest::blocking::Client, Strin
 /// timeout) — a genuine-outage signal, NOT proof of a webview wedge.
 ///
 /// The authority mirrors the renderer's rule (kessel/daemon-ws.ts
-/// `authority()`): a secure host on 443 omits the port (`rosson.k2.dev`,
-/// not `rosson.k2.dev:443`); everything else carries it explicitly.
+/// `authority()`): a secure host on 443 omits the port (`rosita.k2.dev`,
+/// not `rosita.k2.dev:443`); everything else carries it explicitly.
 #[tauri::command]
 pub async fn remote_boot_probe(
     hostname: String,

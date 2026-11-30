@@ -42,8 +42,8 @@ pub fn ignore_sigpipe() {
 /// on a misconfigured shell.
 ///
 /// Why **`-ilc`** instead of just `-lc`: zsh sources `~/.zshrc` only
-/// for *interactive* shells, not login-only ones. Many users (Rosson
-/// included) set `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc`,
+/// for *interactive* shells, not login-only ones. Many users
+/// set `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc`,
 /// not in `~/.zprofile`. Without `-i`, `~/.local/bin` and tool-manager
 /// dirs (`~/.bun/bin`, `~/.cargo/bin`, npm globals, etc.) are missing
 /// from the captured PATH — exactly the bug 0.35.1 shipped. We use

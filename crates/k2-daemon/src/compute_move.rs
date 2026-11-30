@@ -1,4 +1,4 @@
-//! `k2 compute move` and `--avoid` (0.46.8, Rosson 11-03): a QUEUED job
+//! `k2 compute move` and `--avoid` (0.46.8): a QUEUED job
 //! goes to auto-placement or to a named node without a cancel and resubmit.
 //!
 //! - `--auto` releases a job: it gets the auto filter a no-node submit

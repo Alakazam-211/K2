@@ -1634,7 +1634,7 @@ async fn agent_permission_refusals() {
 
 // ── Hiring and sidecars: two switches (0.46.12) ──────────────────────
 
-/// Rosson (0.46.12): "Let this agent manage its sidecars" and "Let this
+/// 0.46.12: "Let this agent manage its sidecars" and "Let this
 /// agent hire agents" are two switches. With live sessions: each one alone
 /// opens only its own system and the other is refused (`hire_off` /
 /// `gated`, each naming its switch); a sidecar uses neither, both on.

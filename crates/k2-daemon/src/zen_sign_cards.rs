@@ -1,4 +1,4 @@
-//! K2's `zen.sign` card (0.46.5, S0 with Rosson's addition): "Sign
+//! K2's `zen.sign` card (0.46.5, S0 with the addition): "Sign
 //! <widget>'s current version". From 0.46.5 a widget's version covers its
 //! manifest (caps, reads, sources, libraries, CDN files), so a manifest
 //! change is a new version that runs without the person's data until

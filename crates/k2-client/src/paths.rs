@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn path_tokens_are_absolute_paths_only() {
         assert!(is_path_token("/Users/a/ws"));
-        for t in ["sales", "sales/reviewer", "rosson.k2.dev::sales", "", "ws\\x"] {
+        for t in ["sales", "sales/reviewer", "rosita.k2.dev::sales", "", "ws\\x"] {
             assert!(!is_path_token(t), "{t:?}");
         }
         assert_eq!(is_path_token(r"D:\ws"), cfg!(windows));

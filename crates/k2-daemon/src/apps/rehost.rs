@@ -1,6 +1,6 @@
 //! Re-host every App on a K2 update (prd-app-runtime-update-continuity-v1
-//! S2, 0.46.4; Rosson 2026-10-24: "re-host the app (like how Vercel does
-//! it) on the new version").
+//! S2, 0.46.4: re-host the app (like how Vercel does
+//! it) on the new version).
 //!
 //! After the engine heal reaches `ok`, one App at a time goes through the
 //! existing deploy pipeline with kind `rehost` and its **live Seed**: a
@@ -19,7 +19,7 @@
 //!   "can't run two copies" (extra ports, the process exception, policy or
 //!   manifest `handover`, or no measured memory headroom, R12/Q15) → the
 //!   App's toggle: `pause` (default: stop, then start) or `defer` (skip,
-//!   the owner updates it; Rosson Q4 + Q16).
+//!   the owner updates it; Q4 + Q16).
 //! - **Order (R11, Q7):** fewest active connections first; 10 s between
 //!   Apps; busy Apps are retried later.
 //! - **Breaker (R11, A13):** two failures in a row (a failed gate or an
@@ -682,7 +682,7 @@ pub fn no_overlap_shape_live(app: &AppRow) -> Option<String> {
     no_overlap_shape(app, live_manifest(app).and_then(|(m, _)| m.host.overlap))
 }
 
-/// Why an App can't run two copies by its shape (A12 + Rosson Q16): extra
+/// Why an App can't run two copies by its shape (A12 + Q16): extra
 /// ports, the process exception, a `handover` policy or manifest hint.
 pub fn no_overlap_shape(app: &AppRow, manifest_overlap: Option<k2_core::deploy::manifest::Overlap>) -> Option<String> {
     if app.is_process_exception() {
@@ -906,7 +906,7 @@ pub(crate) fn run_route(who: &Who, body: &[u8]) -> R<J> {
 }
 
 /// `POST /cli/app/rehost/policy {app, policy?, window?, whenNoOverlap?}`
-/// (R14, A20; Rosson Q4 + Q16): the owner, a human Admin, or an agent with
+/// (R14, A20): the owner, a human Admin, or an agent with
 /// switch 2 for its own App.
 pub(crate) fn policy_route(who: &Who, body: &[u8]) -> R<J> {
     need_build(who)?;

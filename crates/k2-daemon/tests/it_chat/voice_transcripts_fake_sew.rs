@@ -1,4 +1,4 @@
-//! K2 0.46.11, the headless check (Rosson 2026-11-10: agents review the
+//! K2 0.46.11, the headless check (agents review the
 //! transcripts of this server's own calls): a real daemon over HTTP against
 //! the fake Sew speaking Sew 0.9.0. The K5 rooms take `require_consent`; an
 //! agent without "Read call transcripts" is refused; only the owner turns it
@@ -178,7 +178,7 @@ async fn agents_review_the_k5_rooms_transcripts_on_their_switch() {
     let space = view.space.as_ref().and_then(|s| s.space_id.clone()).expect("the K5 Space");
     let ch = view.rooms[0].channel_id.clone().expect("room-1's channel");
 
-    // Rosson 2026-11-10: K2's own rooms are "declining means not joining".
+    // K2's own rooms are "declining means not joining".
     assert_eq!(env.sew.channel_recording(&ch), Some(json!({"require_consent": true})), "{}", env.sew.log());
 
     let d = k2_daemon::test_harness::start(OWNER).await;

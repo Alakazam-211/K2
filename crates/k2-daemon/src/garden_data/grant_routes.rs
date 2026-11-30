@@ -7,7 +7,7 @@
 //!   and revoke inside its delegation only: prefix inside its own, level at
 //!   most its own, never itself, never another admin, never a row it didn't
 //!   make, 30 changes a minute.
-//! - A project grant is convenience-level (Rosson 2026-10-14): any agent
+//! - A project grant is convenience-level: any agent
 //!   can join a K2 project, so the answer carries
 //!   `warning: "project_grant_convenience"`.
 //!

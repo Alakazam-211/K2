@@ -1,4 +1,4 @@
-//! App runtime update continuity R19/R37/R36 (0.46.4, Rosson Q8: the
+//! App runtime update continuity R19/R37/R36 (0.46.4, Q8: the
 //! listener hand-over ships in 0.46.4; T26's shape without a VM).
 //!
 //! The real daemon binary, headless, in a scratch HOME (no supervisor), with

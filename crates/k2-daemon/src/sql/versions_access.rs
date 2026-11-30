@@ -1,5 +1,5 @@
 //! "Allow this agent to manage Postgres versions" (`db_upgrade`, migration
-//! 0201; prd-pg17-and-db-upgrade-v1 rev 2 §12, Rosson 2026-10-20).
+//! 0201; prd-pg17-and-db-upgrade-v1 rev 2 §12).
 //!
 //! A per-agent switch on the Agent tab, stored in
 //! `projects.agents_can_upgrade_postgres`, written only by

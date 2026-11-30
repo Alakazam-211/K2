@@ -1,9 +1,9 @@
-# Zen theme "glass": K2 Companion's look on the desktop (Rosson
-# 2026-10-16): a black canvas, dark cards, iMessage blue, round corners.
+# Zen theme "glass": K2 Companion's look on the desktop:
+# a black canvas, dark cards, iMessage blue, round corners.
 # Built into K2 (read-only). It sits on top of "basic": anything not set
 # here comes from there. `k2 zen theme new glass` makes an override.
 #
-# Glass without blur (Rosson 2026-10-04: WebKit left stale blurred layers
+# Glass without blur (WebKit left stale blurred layers
 # behind): the cards are a light white wash over the black canvas with a
 # brighter rim, so they read as glass with no backdrop-filter. Pop-ups
 # (surface-raised) stay solid so nothing shows through them.

@@ -34,7 +34,7 @@ pub struct ServiceEnv {
     /// Names (never values) a legacy service inherited at its last start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inherited_names: Vec<String>,
-    /// 0.46.0 grace: how an App runs, opted into early (Rosson's
+    /// 0.46.0 grace: how an App runs, opted into early (the
     /// cross-over plan, 2026-10-14). Implies `clean`, plus: `PATH` is the
     /// system folders only, `HOME` is the service's own folder under
     /// `~/.k2/publish-homes/`, and an owner-token call the daemon traces
@@ -109,14 +109,14 @@ pub fn get(service_id: &str) -> ServiceEnv {
     m.services.get(service_id).cloned().unwrap_or(ServiceEnv { mode: default_mode.into(), ..Default::default() })
 }
 
-/// Rosson 2026-10-10: services from before 0.45.4 keep inheriting the
+/// Services from before 0.45.4 keep inheriting the
 /// daemon's environment, with this notice wherever the service shows
 /// (status, `k2 publish list`, the Published drawer, `k2 vault doctor`).
 /// New services start clean. The 2026-10-14 cross-over plan moved the end
-/// from 0.46.0 to 0.46.1, Rosson moved it to 0.46.2 (2026-10-18) and then to
-/// 0.46.4 (2026-10-20), and on 2026-10-26 Rosson set no end at all ("leave
-/// the --cmd services since we're still patching up issues with the
-/// runtime"): nothing removes it. `None`; the `envRemovedIn` JSON fields
+/// from 0.46.0 to 0.46.1, then it moved to 0.46.2 (2026-10-18) and then to
+/// 0.46.4 (2026-10-20), and on 2026-10-26 it was set to no end at all (the
+/// --cmd services stay while issues with the runtime are still being
+/// patched): nothing removes it. `None`; the `envRemovedIn` JSON fields
 /// stay, as null.
 pub const LEGACY_ENV_REMOVED_IN: Option<&str> = k2_core::app_grace::CUTOVER_RELEASE;
 
@@ -708,7 +708,7 @@ mod tests {
         assert_eq!(v, vec![("A".into(), "1".into()), ("STRIPE_KEY".into(), "k2v://ws/sales/STRIPE_KEY".into()), ("B".into(), "x y".into())]);
     }
 
-    /// Rosson 2026-10-10: only a service explicitly kept on the inherited
+    /// Only a service explicitly kept on the inherited
     /// environment carries the 0.46.0 deprecation notice; switching it to
     /// clean removes the notice, and a new service never has one.
     #[test]
@@ -723,7 +723,7 @@ mod tests {
             let n = legacy_env_notice("shop");
             let cmd = k2_core::brand::CLI_NAME;
             assert!(n.contains(&format!("{cmd} publish env shop clean")) && n.contains(&format!("{cmd} app clean-mode shop on")), "{n}");
-            // No end is set (Rosson 2026-10-26): the notice names no release.
+            // No end is set: the notice names no release.
             assert!(!n.contains("0.46.4") && n.contains("nothing ends that") && n.contains(&format!("{cmd} study app-move")), "{n}");
             set(&old, Some("clean"), None).expect("clean");
             assert!(!is_legacy(&old));

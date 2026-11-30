@@ -13,7 +13,7 @@
 //!   through the owner's `apps.recording` card), and that the App governs
 //!   the Space (it is bound to it; a participant App gets `409
 //!   app_not_governing`) before it calls Sew; Sew checks again. The feed and
-//!   the summaries need `server_read` too (Rosson's answer 2).
+//!   the summaries need `server_read` too.
 //! - **The App's own pass** (never a guest's session pass, the owner token
 //!   or a login), like `chat.member`.
 //! - Every read sends `Sew-Actor: app:<service id>` ([`MgmtClient::get_as`]),
@@ -32,7 +32,7 @@
 //!   (its `k2_mgmt_0.9.2.json` golden): a cursor past its head gets an empty
 //!   page. A socket that falls behind K2's own buffer gets `{kind:
 //!   "recordings_refetch"}` (the App calls `recordings.list` again). No
-//!   App-server stop in 0.9.0 (Rosson's answer 4).
+//!   App-server stop in 0.9.0.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};

@@ -1,5 +1,5 @@
 //! Adding a node to an agent's own compute node list as a permission card
-//! (0.46.15, Rosson 2026-11-16: "Add the permission card(s) for that").
+//! (0.46.15).
 //!
 //! On a real in-process daemon, with "Permission cards (Beta)" on for the
 //! agent, an agent passport on the TCP port:

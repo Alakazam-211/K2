@@ -1,5 +1,5 @@
 //! The bundled widget libraries' bytes, served by the daemon (Gardens on
-//! the phone, Rosson Q5, 0.46.6): K2 Companion carries no copy of K2's
+//! the phone, Q5, 0.46.6): K2 Companion carries no copy of K2's
 //! widget library, so the remote Garden door serves every library, bundled
 //! ones included, from these bytes (`zen_remote_routes`, `remote/lib`).
 //!

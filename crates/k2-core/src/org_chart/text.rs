@@ -16,7 +16,7 @@ pub const BULLETIN_MAX_LINES: usize = 5;
 pub const BULLETIN_MAX_CHARS: usize = 160;
 /// Org names: 1–40 characters.
 pub const NAME_MAX_CHARS: usize = 40;
-/// The purpose: a short paragraph (Rosson 2026-11-10: "cap it, e.g. 400").
+/// The purpose: a short paragraph ("cap it, e.g. 400").
 pub const PURPOSE_MAX_CHARS: usize = 400;
 /// A member's update to its head.
 pub const UPDATE_MAX_CHARS: usize = 500;

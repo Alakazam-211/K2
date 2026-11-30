@@ -1,5 +1,5 @@
 //! The Garden catalog: ready-made Gardens a person loads from New Garden
-//! (Rosson 2026-10-08, R5 as changed; prd-zen-user-widgets-v2 UWB21–UWB23,
+//! (R5 as changed; prd-zen-user-widgets-v2 UWB21–UWB23,
 //! UWB25).
 //!
 //! **Day-0 interface (Zen v2, 2026-10-08). Owner: B2** (loader, templates
@@ -37,7 +37,7 @@
 //!   it in New Garden (or Start with the default).
 //! - **New users.** Setup seeds Gardens 1 and 2, then every
 //!   entry with `new_users = true`, in `order`, once, on an empty list. The
-//!   Diary ships with `true` (Rosson 2026-10-08).
+//!   Diary ships with `true`.
 //! - **Immutable per version.** A released `<short>-<n>.toml` page never
 //!   changes; a better page is `<short>-<n+1>.toml`, and the catalog offers
 //!   the highest version of each `short` (a synced Garden shows it; an own
@@ -47,7 +47,7 @@
 //!   so `label`, `description`, `order` and `new_users` may change.
 //! - A Garden file may name any catalog template id (`template =
 //!   "k2.diary@1"`); `schema::is_template_id` accepts every catalog id.
-//! - **No grants (Rosson 2026-10-08).** A catalog Garden's widgets work the
+//! - **No grants.** A catalog Garden's widgets work the
 //!   moment it's created, like any widget in your own Garden
 //!   (`zen::widget_access`); the old `[catalog.grant]` table is gone and
 //!   refused as an unknown key.
@@ -68,13 +68,13 @@ pub const DIARY_TEMPLATE_ID: &str = "k2.diary@2";
 /// "Thread" column, 0.46.4).
 pub const KANBAN_TEMPLATE_ID: &str = "k2.kanban@5";
 
-/// The Board Garden (plan-board-garden-v1, Rosson 2026-11-01): the
+/// The Board Garden (plan-board-garden-v1): the
 /// `k2:board@1` whiteboard beside K2's Conversation in a folded "Chat"
 /// column. It needs the Board core (`core = "board"`, a Beta, off by
 /// default); adding it turns that core on in the same step.
 pub const BOARD_TEMPLATE_ID: &str = "k2.board@1";
 
-/// The Compute Garden (Rosson 2026-11-03): K2's canvas (`k2:canvas@1`), a
+/// The Compute Garden: K2's canvas (`k2:canvas@1`), a
 /// page of tiles the person shows or hides (Compute load, Agents), beside
 /// K2's Conversation in a folded "Thread" column. Offered, never seeded.
 pub const COMPUTE_TEMPLATE_ID: &str = "k2.compute@1";
@@ -92,12 +92,12 @@ pub struct CatalogMeta {
     #[serde(default)]
     pub new_users: bool,
     /// The built-in theme a Garden made from this template shows until the
-    /// person picks one for it (Rosson 2026-10-08: the Diary's haunted
+    /// person picks one for it (e.g. the Diary's haunted
     /// study). Metadata: not part of the page or its hash.
     #[serde(default)]
     pub theme: Option<String>,
-    /// The multiplayer core this Garden needs ("needs this core", Rosson
-    /// 2026-11-01): a `docs_cores` id whose view is `garden`. New Garden
+    /// The multiplayer core this Garden needs ("needs this core"):
+    /// a `docs_cores` id whose view is `garden`. New Garden
     /// shows the core's Beta label; adding the Garden turns the core on in
     /// the same step (one confirm). Metadata: not part of the page.
     #[serde(default)]
@@ -209,7 +209,7 @@ pub fn catalog_template(id: &str) -> Option<&'static str> {
     garden_catalog().iter().find(|e| e.template_id == id).map(|e| e.toml)
 }
 
-/// The texting start's card in New Garden (Rosson 2026-10-15).
+/// The texting start's card in New Garden.
 pub const GARDEN_ONE_LABEL: &str = "Garden 1";
 pub const GARDEN_ONE_DESCRIPTION: &str =
     concat!(product_name!(), "’s default: your agents beside a conversation, pinned agents on top, live activity above the box.");
@@ -261,7 +261,7 @@ pub fn template_list_with(core_on: impl Fn(&str) -> bool) -> Vec<TemplateInfo> {
         TemplateInfo {
             id: super::schema::TEMPLATE_ID.into(),
             short: "texting".into(),
-            // Rosson 2026-10-15: Garden 1 is offered by name next to the
+            // Garden 1 is offered by name next to the
             // Diary. It stays a start (k2.texting@1, not a catalog copy), so
             // a Garden made from it keeps getting Garden 1's improvements.
             label: GARDEN_ONE_LABEL.into(),
@@ -321,7 +321,7 @@ kind = "columns"
         }
         let list = template_list();
         assert_eq!(list[0].short, "texting");
-        assert_eq!(list[0].label, "Garden 1", "Garden 1 is offered by name (Rosson 2026-10-15)");
+        assert_eq!(list[0].label, "Garden 1", "Garden 1 is offered by name");
         assert_eq!(list[1].short, "blank");
         assert_eq!(list.len(), 2 + current_entries().len());
     }
@@ -342,7 +342,7 @@ kind = "columns"
         assert!(parse_entry("diary-01.toml", DIARY_FIXTURE).is_err());
         let extra: &'static str = Box::leak(DIARY_FIXTURE.replace("order = 10", "order = 10\nicon = \"x\"").into_boxed_str());
         assert!(parse_entry("diary-1.toml", extra).is_err(), "unknown [catalog] key");
-        // Rosson 2026-10-08: no grants. The old `[catalog.grant]` table
+        // No grants. The old `[catalog.grant]` table
         // is an unknown key now, so a stale entry can't come back.
         let granted: &'static str = Box::leak(
             DIARY_FIXTURE
@@ -352,7 +352,7 @@ kind = "columns"
         assert!(parse_entry("diary-1.toml", granted).is_err(), "[catalog.grant] is gone");
     }
 
-    /// Rosson 2026-10-08: a catalog Garden may name a built-in default theme
+    /// A catalog Garden may name a built-in default theme
     /// (the Diary's haunted study); anything else is refused.
     #[test]
     fn a_catalog_theme_is_a_built_in() {
@@ -374,7 +374,7 @@ kind = "columns"
         );
     }
 
-    /// Rosson 2026-10-08: the Diary works the moment it's created; New
+    /// The Diary works the moment it's created; New
     /// Garden asks nothing and the templates route carries no grant.
     #[test]
     fn the_shipped_diary_needs_no_grant() {
@@ -384,15 +384,15 @@ kind = "columns"
         assert_eq!(wire["section"], "catalog");
     }
 
-    /// Rosson 2026-10-15 (0.45.7): the Kanban Garden is new catalog data,
+    /// 0.45.7: the Kanban Garden is new catalog data,
     /// offered in New Garden after the Diary, never seeded on a new
-    /// computer. 0.46.1 (Rosson 2026-10-18): `kanban-2.toml` on
-    /// `k2:kanban@2` (the Thread look in K2 Companion's colours). 0.46.3
-    /// (Rosson 2026-10-20): `kanban-3.toml` on `k2:kanban@3` (the panel keeps
+    /// computer. 0.46.1: `kanban-2.toml` on
+    /// `k2:kanban@2` (the Thread look in K2 Companion's colours). 0.46.3:
+    /// `kanban-3.toml` on `k2:kanban@3` (the panel keeps
     /// a scrolled-up reader in place), then `kanban-4.toml` on `k2:kanban@4`
     /// (Thread parity: the Thread's files and links). @1–@4 are one page on
     /// four boards, and all still ship for own copies.
-    /// 0.46.4 (Rosson 2026-10-24, "the Kanban should get the same update"):
+    /// 0.46.4 ("the Kanban should get the same update"):
     /// `kanban-5.toml` is the newest: the board (`k2:kanban@5`) and, in a
     /// second collapsible "Thread" column that starts folded, K2's own
     /// Conversation following the board with `pick = "all"`. The Garden
@@ -497,7 +497,7 @@ kind = "columns"
         assert_eq!(v["control"], base["control"], "the same template controls");
     }
 
-    /// Rosson 2026-11-01: a catalog entry may say which multiplayer core it
+    /// A catalog entry may say which multiplayer core it
     /// needs; only a core that opens as a Garden, never a file core or an
     /// unknown one.
     #[test]
@@ -511,7 +511,7 @@ kind = "columns"
         assert_eq!(parse_entry("diary-1.toml", DIARY_FIXTURE).expect("parses").meta.core, None);
     }
 
-    /// The Board Garden (plan-board-garden-v1 S2, Rosson 2026-11-01):
+    /// The Board Garden (plan-board-garden-v1 S2):
     /// `board-1.toml` places `k2:board@1` beside K2's Conversation in a
     /// folded "Chat" column, needs the Board core, is offered (never
     /// seeded) and lists the core's state for New Garden's Beta label.
@@ -572,8 +572,8 @@ kind = "columns"
         assert_eq!(v["control"], kanban["control"], "the same template controls");
     }
 
-    /// The Compute Garden (Rosson 2026-11-03: "We'll include it in the list
-    /// of available canvases"): `compute-1.toml` is offered in New Garden
+    /// The Compute Garden (included in the list
+    /// of available canvases): `compute-1.toml` is offered in New Garden
     /// after the Workbench, never seeded, with a name and a description
     /// that say what it shows; its page is K2's canvas (Compute load, then
     /// Agents) beside K2's Conversation in a folded "Thread" column that

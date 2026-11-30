@@ -1,6 +1,6 @@
-//! Turning Remote desktop on at a Mac in one step (Rosson 2026-11-15: "When
-//! they click the toggle … we should make all of that happen
-//! automatically").
+//! Turning Remote desktop on at a Mac in one step (when
+//! they click the toggle, all of that happens
+//! automatically).
 //!
 //! K2 Screen (`k2-deskd`) holds Screen Recording and Accessibility; the
 //! daemon holds neither (§3.2). Switching Remote desktop on used to start K2

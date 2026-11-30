@@ -928,7 +928,7 @@ mod tests {
     fn no_sleep_while_a_viewer_is_present_then_sleep_ten_minutes_after() {
         let mut ds = map(vec![ready("virtual", 0)]);
         let mut q = Vec::new();
-        ds.get_mut("virtual").unwrap().viewer_joined("dv1", "rosson", true, 0);
+        ds.get_mut("virtual").unwrap().viewer_joined("dv1", "rosita", true, 0);
         // Present every 30 s for an hour: never sleeps.
         let mut t = 0;
         while t <= 3600 {
@@ -947,7 +947,7 @@ mod tests {
         let mut ds = map(vec![ready("virtual", 0)]);
         let mut q = Vec::new();
         let d = ds.get_mut("virtual").unwrap();
-        d.viewer_joined("dv1", "rosson", true, 0);
+        d.viewer_joined("dv1", "rosita", true, 0);
         d.viewer_hidden("dv1", true, 0);
         assert_eq!(tick(&mut ds, &mut q, SLEEP_AFTER), vec![Action::Sleep("virtual".into())]);
     }
@@ -956,7 +956,7 @@ mod tests {
     fn a_viewer_with_no_present_for_90_s_does_not_count() {
         let mut ds = map(vec![ready("virtual", 0)]);
         let mut q = Vec::new();
-        ds.get_mut("virtual").unwrap().viewer_joined("dv1", "rosson", true, 0);
+        ds.get_mut("virtual").unwrap().viewer_joined("dv1", "rosita", true, 0);
         assert!(tick(&mut ds, &mut q, 90).is_empty(), "90 s: still present");
         // Silent since 0 (a hung client): it stopped counting at 91 s, so
         // the 10 minutes run from the last tick that saw it present.
@@ -1001,7 +1001,7 @@ mod tests {
             }
         };
         held(&mut ds, &mut q, 0, 3 * 3600);
-        ds.get_mut("virtual:w1").unwrap().viewer_joined("dv1", "rosson", true, 3 * 3600 + 60);
+        ds.get_mut("virtual:w1").unwrap().viewer_joined("dv1", "rosita", true, 3 * 3600 + 60);
         assert!(tick(&mut ds, &mut q, 3 * 3600 + 60).is_empty());
         ds.get_mut("virtual:w1").unwrap().viewer_left("dv1");
         // The hold alone again, counted from here: past the old 4 h mark
@@ -1142,7 +1142,7 @@ mod tests {
             CloseReason::AsleepTooLong,
             CloseReason::LowMemory,
             CloseReason::Restarted,
-            CloseReason::ClosedBy { by: "rosson".into() },
+            CloseReason::ClosedBy { by: "rosita".into() },
             CloseReason::SwitchedOff,
             CloseReason::Crashed { detail: "Fatal server error".into() },
             CloseReason::NobodyViewing,
@@ -1153,7 +1153,7 @@ mod tests {
             assert_eq!(j["at"], 5);
             assert!(!r.message().is_empty());
         }
-        assert_eq!(CloseReason::ClosedBy { by: "rosson".into() }.message(), "The desktop was closed by rosson.");
+        assert_eq!(CloseReason::ClosedBy { by: "rosita".into() }.message(), "The desktop was closed by rosita.");
     }
 
     #[test]

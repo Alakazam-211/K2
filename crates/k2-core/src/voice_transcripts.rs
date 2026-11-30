@@ -1,6 +1,6 @@
 //! Agents review the transcripts of this server's own voice rooms (K2
-//! 0.46.11, Rosson 2026-11-10: "recordings that have saved transcripts that
-//! agents can review after our calls"). The store; the routes are
+//! 0.46.11: recordings that have saved transcripts that
+//! agents can review after calls). The store; the routes are
 //! `k2-daemon`'s `voice::transcripts`.
 //!
 //! - **The switch** "Read call transcripts" (`voice.transcripts-read`), per
@@ -283,7 +283,7 @@ pub fn set_cursor_in(conn: &Connection, space_id: &str, after: Option<&str>) -> 
     .map_err(|e| e.to_string())
 }
 
-// ── the K5 rooms' consent mode (Rosson 2026-11-10) ───────────────────
+// ── the K5 rooms' consent mode ───────────────────
 
 /// The K5 room channels K2 already set to "declining means not joining"
 /// (`require_consent: true` on Sew's channel recording settings).

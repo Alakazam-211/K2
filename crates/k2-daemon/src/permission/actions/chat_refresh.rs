@@ -1,4 +1,4 @@
-//! `chat.refresh notes= mode=` (0.46.8, Rosson 2026-11-03): an agent asks to
+//! `chat.refresh notes= mode=` (0.46.8): an agent asks to
 //! refresh its own pinned chat, and a person allows it, once or from now on.
 //! `k2 agent refresh` with "Can refresh its own pinned chat" off is refused
 //! with `chat_refresh_needs_person`, which this action's walls teach; that

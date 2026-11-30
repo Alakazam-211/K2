@@ -38,7 +38,7 @@ fn temp_root(tag: &str) -> (TempRoot, ZenFiles) {
 }
 
 /// Zen set up the way the app does it: `setup` makes Garden 1 (texting),
-/// Garden 2 (empty) and, since Rosson 2026-10-08, the Diary (catalog,
+/// Garden 2 (empty) and, since 2026-10-08, the Diary (catalog,
 /// `new_users`). These tests are about Gardens 1 and 2, so the helper then
 /// takes the Diary out of the list and its page off disk, leaving exactly
 /// what setup made before (no history, no record). The preinstall itself
@@ -162,7 +162,7 @@ fn builtin_theme_is_clean_and_resolves_every_token() {
 /// (G24: Garden switcher, not Home switcher) and only known caps.
 #[test]
 fn template_page_is_data_with_required_controls_and_known_caps() {
-    // Rosson 2026-10-04: exactly two required controls.
+    // Exactly two required controls.
     assert_eq!(zen::REQUIRED_CONTROLS, &["zen-toggle", "garden-switcher"]);
     assert!(zen::BRIDGE_CAPS.contains(&"gardens:manage"), "G29: gardens:manage is a bridge cap");
     let ids: Vec<&str> = zen::TEMPLATES.iter().map(|(id, _)| *id).collect();
@@ -199,7 +199,7 @@ fn template_page_is_data_with_required_controls_and_known_caps() {
     assert_eq!(cols[0]["widget"], "agents");
     assert_eq!(cols[1]["widget"], "conversation");
     assert_eq!(kinds_of(&page, "widgets"), vec!["agents", "conversation", "nav-rail"], "{page}");
-    // Rosson 2026-10-04: Garden 1's thin left rail, in column 0 beside the
+    // Garden 1's thin left rail, in column 0 beside the
     // Agents box, with the one cap that switches the Garden's rail view.
     let nav = &page["widgets"][2];
     assert_eq!((nav["id"].as_str(), nav["column"].as_u64()), (Some("nav"), Some(0)), "{nav}");
@@ -231,7 +231,7 @@ fn template_page_is_data_with_required_controls_and_known_caps() {
     let want: Vec<(String, String, Option<i64>)> = [
         ("garden-switcher", "top-left", None),
         ("drag-region", "top", None),
-        // Rosson 2026-10-04: the Zen toggle top right; Add agent is the
+        // The Zen toggle top right; Add agent is the
         // Agents widget's last row.
         ("zen-toggle", "top-right", None),
         ("add-agent", "widget-bottom-left", None),
@@ -246,7 +246,7 @@ fn template_page_is_data_with_required_controls_and_known_caps() {
     let blank = zen::template_page(zen::BLANK_TEMPLATE_ID).expect("blank");
     assert_eq!(blank["layout"]["split"], json!([100]), "{blank}");
     assert_eq!(kinds_of(&blank, "widgets"), vec!["garden-empty"], "{blank}");
-    // Rosson 2026-10-04: Start with the default turns THIS Garden into the
+    // Start with the default turns THIS Garden into the
     // texting page (`gardens.useTemplate`), the only write a widget gets.
     assert_eq!(blank["widgets"][0]["caps"], json!(["agents:read", "thread:read", "thread:post", "gardens:template"]), "{blank}");
     assert!(zen::BRIDGE_CAPS.contains(&"gardens:template"), "gardens:template is a bridge cap");
@@ -326,7 +326,7 @@ fn t1_5_page_tables_schema_2_errors_and_more() {
     assert_one_error(&c, 1, "missing `schema = 1`", "missing schema");
     let c = check_zen("schema = 1\n[theme]\nscheme = \"sepia\"\n");
     assert_one_error(&c, 3, "is not one of", "bad scheme");
-    // Rosson 2026-10-08 (the Diary): `hidden` is a stoplight choice now.
+    // The Diary: `hidden` is a stoplight choice now.
     let c = check_zen("schema = 1\n[chrome]\nstoplights = \"hidden\"\n");
     assert!(c.is_clean(), "hidden stoplights are allowed: {}", diag_list(&c));
     let c = check_zen("schema = 1\n[chrome]\nstoplights = \"triangle\"\n");
@@ -363,7 +363,7 @@ fn t1_5_page_tables_schema_2_errors_and_more() {
     assert_one_error(&check_zen(&big), 1, "under 64 KB", "size cap");
 }
 
-/// TG6.1 (G38, Rosson's answers 1 and 5): a Garden lays out K2's built-in
+/// TG6.1 (G38): a Garden lays out K2's built-in
 /// widgets; a widget shows a whole Home or one agent filtered from it; a
 /// page never names caps; controls stay the template's.
 #[test]
@@ -411,12 +411,12 @@ agents = \"agents\"\n";
     assert_eq!(kinds_of(&page, "controls"), vec!["garden-switcher", "drag-region", "zen-toggle"], "controls stay the template's");
 
     // One agent filtered from a Home: `agent` makes the widget single-agent.
-    let one = "schema = 1\n[[widget]]\nid = \"cortana\"\nkind = \"agents\"\ncolumn = 0\n[widget.props]\nhome = \"Work\"\nagent = \"cortana\"\n";
+    let one = "schema = 1\n[[widget]]\nid = \"corvina\"\nkind = \"agents\"\ncolumn = 0\n[widget.props]\nhome = \"Work\"\nagent = \"corvina\"\n";
     let c = check_blank(one);
     assert!(c.is_clean(), "{}", diag_list(&c));
     let page = zen::garden_page(&c.layer, zen::BLANK_TEMPLATE_ID);
     assert_eq!(page["widgets"][0]["props"]["mode"], "agent", "{page}");
-    assert_eq!(page["widgets"][0]["props"]["agent"], "cortana");
+    assert_eq!(page["widgets"][0]["props"]["agent"], "corvina");
     assert_eq!(page["layout"]["split"], json!([100]), "the blank template's one column stays: {page}");
     // A conversation pinned to one agent needs no Agents widget.
     let pinned = "schema = 1\n[[widget]]\nid = \"talk\"\nkind = \"conversation\"\ncolumn = 0\n[widget.props]\nagent = \"sales\"\nhome = \"Play\"\n";
@@ -482,7 +482,7 @@ agents = \"agents\"\n";
     assert_one_error(&c, 2, "one [[widget]] block per widget", "widgets plural");
 }
 
-/// Rosson 2026-10-06: a Garden file places a widget in the top band (right
+/// A Garden file places a widget in the top band (right
 /// of the Garden switcher) with `slot = "top"`, the way it places one in a
 /// column. Only `nav-rail` fits; it draws as a row there; a page with the
 /// rail up top draws no second rail; the controls stay the template's.
@@ -588,7 +588,7 @@ fn lines(ls: &[&str]) -> String {
     s
 }
 
-/// Rosson's ask, verbatim from the PRD (§1): switcher bottom left, theme
+/// The ask, verbatim from the PRD (§1): switcher bottom left, theme
 /// and toggle bottom right, usage not placed, no top band.
 const BOTTOM_BAR: &str = "schema = 1\n\
 \n\
@@ -843,7 +843,7 @@ fn fc_t2_content_and_chrome_replace_rules() {
 /// order in `bands`; a missing id defaults to the kind.
 #[test]
 fn fc_t1_chrome_grammar_clean_shapes() {
-    // Rosson's two examples.
+    // The two examples from the ask.
     let c = check_blank(MENU_BOTH);
     assert!(c.is_clean() && c.warnings.is_empty(), "{}", diag_list(&c));
     let page = zen::garden_page(&c.layer, zen::BLANK_TEMPLATE_ID);
@@ -1331,7 +1331,7 @@ fn t1_6_history_keeps_20_and_reset_snapshots_first_and_spares_gardens_json() {
 }
 
 /// TG1.1 (core half): setup makes Garden 1 on the texting template and
-/// Garden 2 on the empty one (Rosson 2026-10-04), once; a new
+/// Garden 2 on the empty one, once; a new
 /// Garden is `g-` + 8 hex on the blank template with the empty widget and a
 /// stub on disk; the daemon honours each page's template (G40).
 #[test]
@@ -1400,7 +1400,7 @@ fn setup_default_garden_new_garden_is_empty_and_template_is_honoured() {
     write(
         &f,
         &garden(&n.id),
-        "schema = 1\n[[widget]]\nid = \"cortana\"\nkind = \"agents\"\ncolumn = 0\n[widget.props]\nagent = \"cortana\"\nhome = \"Work\"\n",
+        "schema = 1\n[[widget]]\nid = \"corvina\"\nkind = \"agents\"\ncolumn = 0\n[widget.props]\nagent = \"corvina\"\nhome = \"Work\"\n",
     );
     let w = f.resolve(Some(&n.id)).expect("widgets");
     assert_eq!(w["page"]["widgets"][0]["props"]["mode"], "agent", "{w}");
@@ -1672,7 +1672,7 @@ fn no_route_level_name_reaches_daemon_owned_files_and_grants_are_ignored() {
 
 /// A folder left from before Gardens (no list) is not set up, and setup
 /// adds Garden 1 and Garden 2 without touching the old files (no
-/// migration, Rosson).
+/// migration).
 #[test]
 fn a_leftover_folder_without_gardens_is_not_set_up_and_setup_ignores_old_files() {
     let (_t, f) = temp_root("leftover");
@@ -1730,7 +1730,7 @@ fn t3_2_skill_documents_every_schema_token_and_the_grant_rule() {
     for must in ["k2 zen theme list", "k2 zen theme next", "k2 zen theme prev", "k2 zen theme set <name>", "k2 zen theme new <name>", "k2 zen reset --theme", "themes/<name>/theme.toml"] {
         assert!(body.contains(must), "skill must mention {must}");
     }
-    // Rosson 2026-10-08: no widget permissions; nothing to request or grant.
+    // No widget permissions; nothing to request or grant.
     assert!(lower.contains("need no permissions"), "widgets in your own Gardens need no permissions");
     assert!(!lower.contains("click review"), "nothing sends the human to a review");
     let mut want: Vec<String> = Vec::new();
@@ -1888,7 +1888,7 @@ const GUIDE_TOPICS: [&str; 13] = [
     "gardens", "files", "widgets", "bands", "required", "menus", "themes", "sync", "examples", "undo", "safe-mode", "api",
     "services",
 ];
-/// FC34's examples in Cortana's order (FC65).
+/// FC34's examples in Corvina's order (FC65).
 const GUIDE_EXAMPLES: [&str; 7] =
     ["rail-top", "quiet-top", "bottom-bar", "menu-both", "texting-chrome", "menu-bottom-right", "column-corner"];
 
@@ -2104,12 +2104,12 @@ fn png(extra: usize) -> Vec<u8> {
 
 #[test]
 fn every_builtin_theme_is_clean_complete_and_distinct() {
-    // Rosson 2026-10-04: K2's own theme is `basic` (it was `default`).
+    // K2's own theme is `basic` (it was `default`).
     assert_eq!(zen::DEFAULT_THEME, "basic");
     assert_eq!(zen::BUILTIN_THEMES[0].name, zen::DEFAULT_THEME, "basic comes first");
     let names: Vec<&str> = zen::BUILTIN_THEMES.iter().map(|t| t.name).collect();
     assert_eq!(names, vec!["basic", "paper", "midnight", "haunted", "glass"], "no built-in is called default any more");
-    // Rosson 2026-10-04: ids stay lower case; people see capitalized names.
+    // Ids stay lower case; people see capitalized names.
     let labels: Vec<&str> = zen::BUILTIN_THEMES.iter().map(|t| t.label).collect();
     assert_eq!(labels, vec!["Basic", "Paper", "Midnight", "Haunted", "Glass"]);
     assert_eq!(zen::theme_label("basic"), "Basic");
@@ -2149,7 +2149,7 @@ fn layering_builtin_then_override_then_zen_toml_then_garden_and_reset_clears_the
     let stub = std::fs::read_to_string(f.path_of(&ZenFile::Zen)).expect("zen.toml");
     assert_eq!(stub, zen::DEFAULT_ZEN_TOML);
     assert!(check_zen(&stub).layer.is_empty(), "the zen.toml stub sets nothing");
-    // 0.46.0 (Rosson 2026-10-16): Garden 1 opens on its own default, Glass;
+    // 0.46.0: Garden 1 opens on its own default, Glass;
     // a pick for the computer beats it.
     let first = f.resolve(Some(&g)).expect("first");
     assert_eq!((first["theme"]["name"].clone(), first["theme"]["scope"].clone()), (json!("glass"), json!("garden")), "{}", first["theme"]);
@@ -2309,7 +2309,7 @@ fn unknown_theme_names_are_refused_and_change_nothing() {
     assert_eq!(r["errors"], json!([]));
 }
 
-/// Rosson 2026-10-04: `default` is `basic` now. Zen never shipped, so
+/// `default` is `basic` now. Zen never shipped, so
 /// nothing is migrated, except that a saved pick of `default` in an
 /// existing `active.json` reads as `basic`, quietly (no warning), unless
 /// the person has a theme of their own called `default`.
@@ -2358,7 +2358,7 @@ fn a_saved_default_pick_reads_as_basic_quietly() {
     assert_eq!((r["theme"]["name"].as_str(), r["theme"]["builtin"].as_bool()), (Some("default"), Some(false)), "{r}");
 }
 
-/// Rosson 2026-10-04, "Start with the default": `garden/template` turns a
+/// "Start with the default": `garden/template` turns a
 /// Garden into Garden 1's texting page (or back to empty), keeping its id,
 /// name and place; the old file goes to history first; idempotent; a file
 /// with its own layout, widgets or theme tables needs `force`.
@@ -2570,7 +2570,7 @@ fn background_image_is_capped_typed_and_keeps_its_last_good_copy() {
     assert_eq!(std::fs::read(f.theme_dir("dusk").join("wall.png")).expect("copied"), ok);
 }
 
-/// Rosson 2026-10-08: the Diary uses the whole window. Its scene is the
+/// The Diary uses the whole window. Its scene is the
 /// built-in `haunted` theme (a full-window background, compiled in), which is
 /// the Diary template's default theme; its stoplights hide and its page is a
 /// full canvas. Other Gardens are untouched, a person's own pick for the
@@ -2589,7 +2589,7 @@ fn the_diary_garden_shows_the_haunted_study_full_bleed_and_others_stay_as_they_w
     assert_eq!(bg["opacity"], 1, "{bg}");
     assert!(bg["dataUrl"].as_str().is_some_and(|u| u.starts_with("data:image/webp;base64,")), "a data: URL");
     let bytes = bg["bytes"].as_u64().expect("bytes");
-    // 0.45.2 (Rosson 2026-10-08, "sharper"): the study is 3840x2400, about
+    // 0.45.2 ("sharper"): the study is 3840x2400, about
     // 0.8 MB, still well under the background cap.
     assert!(bytes > 4_000 && bytes < schema::MAX_BACKGROUND_BYTES / 2, "the study fits the cap with room: {bytes} bytes");
     assert_eq!(r["chrome"]["stoplights"], "hidden", "{}", r["chrome"]);

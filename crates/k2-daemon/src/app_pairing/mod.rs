@@ -23,7 +23,7 @@
 //! app id or Android package (or, 0.46.11, `desktopOnly`: no phone app, a
 //! desktop app pairs by a typed code) with a fresh confirm, and nobody
 //! turned it off. `K2_APP_PAIRING=off` in the daemon's environment turns every App
-//! off: start, check, redeem and the link files (Rosson's switch rule).
+//! off: start, check, redeem and the link files (the switch rule).
 //! v1 pairs on the App's own k2.dev labels only (R1): a custom domain works
 //! only when its owner fronts it to the label.
 

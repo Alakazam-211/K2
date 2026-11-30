@@ -45,7 +45,7 @@ fn prop_type(t: PropType) -> String {
 }
 
 /// The skill body (markdown, no frontmatter). Garden access is always on
-/// in a running daemon from 0.46.3 (Rosson 2026-10-23), so this is the
+/// in a running daemon from 0.46.3, so this is the
 /// editor-list text; the old text is reachable only from tests.
 pub fn generate_k2_zen_skill() -> String {
     generate_k2_zen_skill_for(super::garden_access::enabled())
@@ -1497,8 +1497,8 @@ mod tests {
         }
     }
 
-    /// v34: a widget's `k2.layout.*` fold is kept like the person's (0.46.4,
-    /// Rosson 2026-10-24), so the Kanban reopens with its Thread as left.
+    /// v34: a widget's `k2.layout.*` fold is kept like the person's (0.46.4),
+    /// so the Kanban reopens with its Thread as left.
     #[test]
     fn skill_documents_widget_folds_are_kept() {
         assert!(crate::skills::version::SKILL_VERSION_ZEN >= 34, "kept widget folds need a new skill version");
@@ -1559,7 +1559,7 @@ mod tests {
         }
     }
 
-    /// v20: the Kanban Garden (0.45.7, Rosson 2026-10-15): where its board
+    /// v20: the Kanban Garden (0.45.7): where its board
     /// lives and the shape an agent writes.
     #[test]
     fn skill_documents_the_kanban_garden() {
@@ -1578,7 +1578,7 @@ mod tests {
         }
     }
 
-    /// v46: the Board Garden (Rosson 2026-11-01): where its boards live, the
+    /// v46: the Board Garden: where its boards live, the
     /// grant line, and `k2 board` (never raw `k2 store` writes).
     #[test]
     fn skill_documents_the_board_garden() {
@@ -1619,8 +1619,8 @@ mod tests {
     }
 
     /// v26–v28 described the Kanban's own Thread panel (k2:kanban@2 to @4:
-    /// K2's Thread look, the scrolling, the files). v33 (0.46.4, Rosson
-    /// 2026-10-24): New Garden makes @5, whose Thread is K2's own
+    /// K2's Thread look, the scrolling, the files). v33 (0.46.4):
+    /// New Garden makes @5, whose Thread is K2's own
     /// Conversation in a folded "Thread" column (`pick = "all"`, following
     /// the board), and Send board posts to the agent it shows; the board
     /// keeps K2 Companion's colours and `look = "garden"`. The old panel's
@@ -1786,7 +1786,7 @@ mod tests {
         }
         assert!(!body.contains("nothing is grantable yet"), "the v2 placeholder line is gone");
         assert!(!body.contains("only the app writes it"), "grants live in the daemon now (UWB4)");
-        // Rosson 2026-10-08: no permissions. Nothing tells an agent to send
+        // No permissions. Nothing tells an agent to send
         // the human to a review, a grant or a sending switch.
         for gone in ["click Review", "click **Review**", "K2 draws its own review card", "zen-grant.key", "widget revoke", "Sending is on", "human grants"] {
             assert!(!body.contains(gone), "skill v12 must not say {gone:?}");

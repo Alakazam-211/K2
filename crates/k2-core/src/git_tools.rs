@@ -1,4 +1,4 @@
-//! First run without git (0.46.4, Rosson 2026-10-26).
+//! First run without git (0.46.4).
 //!
 //! On a fresh Mac `/usr/bin/git` is Apple's shim: until the Command Line
 //! Tools (CLT, about 1–2 GB; full Xcode is not needed) are installed,

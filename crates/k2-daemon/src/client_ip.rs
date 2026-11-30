@@ -1,4 +1,4 @@
-//! The real client address for tunnelled Apps (0.46.3; Rosson 2026-10-20).
+//! The real client address for tunnelled Apps (0.46.3).
 //!
 //! Before this, K2 Connect reached the box as raw bytes: HAProxy passthrough
 //! → frps → frpc → the E2E listener, which terminates TLS and splices to the

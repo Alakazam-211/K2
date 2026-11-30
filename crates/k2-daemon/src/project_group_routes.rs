@@ -25,7 +25,7 @@
 //! 0.46.2 (project-chat-paging-v1): `messages?before_seq=N` pages a chat
 //! back by seq for K2 Companion, through the same dispatcher auth arm and
 //! the same [`messages_view`] as the plain read.
-//! 0.46.2 (Rosson 2026-10-18): an agent passport reads and posts only in
+//! 0.46.2: an agent passport reads and posts only in
 //! the chats of projects its workspace is a member of, and posts as its
 //! own workspace ([`chat_read_refusal`], [`handle_msg_as`], one check in
 //! [`agent_chat_refusal`]). Owner, Connect logins and shell tabs are
@@ -303,7 +303,7 @@ pub(crate) fn messages_read(group_id: &str, params: &HashMap<String, String>) ->
 /// The project chat read path (`k2 project read`, the drawer, K2 Companion).
 pub const MESSAGES_PATH: &str = "/cli/project-group/messages";
 
-// ── Who may read and post in a project chat (Rosson 2026-10-18) ───────
+// ── Who may read and post in a project chat ───────
 //
 // An agent passport reads and posts only in the chats of projects its
 // workspace is a member of (the point of contact is always a member).
@@ -512,10 +512,10 @@ pub fn is_gated_mutation(path: &str) -> bool {
 
 /// Dashboards and project appearance (PRD §6.3 Q2, §6.7.7), a project's
 /// default view (prd-projects-threads-v1 §4.2: it changes what everyone's
-/// agent tiles open in), and deleting a project with its chat (Rosson
-/// 2026-10-18): owner or admin among logins. A Member login sees them but
+/// agent tiles open in), and deleting a project with its chat:
+/// owner or admin among logins. A Member login sees them but
 /// cannot change them. An agent follows its 'Manage K2 projects' switch
-/// (delete included, Rosson 2026-10-18).
+/// (delete included).
 pub(crate) fn is_admin_only(path: &str) -> bool {
     path.starts_with("/cli/project-group/dashboard/")
         || path == "/cli/project-group/set-icon"
@@ -758,7 +758,7 @@ pub fn dispatch_post_as(
         }
     }
     // An agent may delete a project when its 'Manage K2 projects' switch
-    // is on (checked above with every gated mutation; Rosson 2026-10-18).
+    // is on (checked above with every gated mutation).
     // Delete: the name is gone afterwards, so read it first.
     let pre_name = (path == "/cli/project-group/delete")
         .then(|| {
@@ -771,7 +771,7 @@ pub fn dispatch_post_as(
         })
         .flatten();
     // Project chat post: an agent posts as its own workspace, and only in
-    // a project that workspace is a member of (Rosson 2026-10-18).
+    // a project that workspace is a member of.
     let resp = match caller {
         Caller::Agent(a) if path == "/cli/project-group/msg" => {
             handle_msg_as(body, &session_author, Some(&a.project_id))

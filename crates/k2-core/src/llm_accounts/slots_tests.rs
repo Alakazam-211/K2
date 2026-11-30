@@ -1,5 +1,5 @@
-//! Saved logins in the vault (prd-llm-logins-in-vault-v1; Rosson
-//! 2026-10-27: 0.46.6 keeps both stores, the switch picks the source of
+//! Saved logins in the vault (prd-llm-logins-in-vault-v1;
+//! 0.46.6 keeps both stores, the switch picks the source of
 //! truth, nothing is wiped). Temp HOME under the one env lock, an
 //! in-memory fake vault, fake credentials carrying a marker. No CLI, no
 //! keychain (off under cfg(test)), no network.
@@ -385,7 +385,7 @@ fn switching_back_to_files_writes_missing_files_from_the_vault() {
     }
 }
 
-/// Rosson 2026-10-27: switch back and forth with no loss.
+/// Switch back and forth with no loss.
 #[test]
 fn switching_back_and_forth_loses_nothing() {
     let mut e = Env::new(Storage::Files);

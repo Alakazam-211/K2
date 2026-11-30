@@ -1,4 +1,4 @@
-//! First run without git (0.46.4, Rosson 2026-10-26): the daemon side of
+//! First run without git (0.46.4): the daemon side of
 //! `k2_core::git_tools`.
 //!
 //! - `GET /cli/git-tools`: is git usable, the state (`not_installed` /

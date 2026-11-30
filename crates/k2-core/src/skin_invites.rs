@@ -1,5 +1,5 @@
 //! App user invites and set-password links (prd-agent-app-users-v1 §5.4,
-//! S4/S5; Rosson 2026-10-24).
+//! S4/S5).
 //!
 //! One table, `app_user_invites` (skin.db step 6), holds every one-time
 //! set-password link K2 mails or hands the owner:
@@ -40,7 +40,7 @@ pub const PURPOSE_INVITE: &str = "invite";
 pub const PURPOSE_RESET: &str = "reset";
 pub const PURPOSE_OWNER_RESET: &str = "owner_reset";
 
-/// Default life of an invite link (Rosson 2026-10-24).
+/// Default life of an invite link.
 pub const DEFAULT_INVITE_TTL_SECS: i64 = 72 * 3600;
 /// Default life of a reset link (the App's forgot flow and owner resets).
 pub const DEFAULT_RESET_TTL_SECS: i64 = 24 * 3600;
@@ -850,7 +850,7 @@ pub fn consume(token: &str, password: &str) -> Result<Consume, String> {
         // nothing an App page may have seen outlives the owner's remedy).
         let which = if purpose == PURPOSE_OWNER_RESET { Void::All } else { Void::KeepOwnerReset };
         void_unused_conn(&tx, &principal_id, which, Some(&id))?;
-        // U7 (Q4, Rosson yes): the person proved their mailbox, so their
+        // U7 (Q4): the person proved their mailbox, so their
         // login lockout ends, in this transaction (no second lock).
         clear_lockouts_for_principal_conn(&tx, &principal_id)?;
         // Email Notifications E16: whoever used a link mailed to an

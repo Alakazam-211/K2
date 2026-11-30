@@ -1,4 +1,4 @@
-//! Grouped saves (kit v0.23.0, Rosson's decision for 0.46.17): the docs
+//! Grouped saves (kit v0.23.0, the decision for 0.46.17): the docs
 //! store waits for the disk once per group of changes, and K2 puts every
 //! change on disk at its barriers.
 //!

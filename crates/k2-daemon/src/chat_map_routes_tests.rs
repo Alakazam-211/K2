@@ -208,7 +208,7 @@ fn whois_masks_everyone_who_isnt_this_apps_user() {
     map(&format!("k2:workspace:{}", f.own_ws), "3", "agent", "jobs-whois", "active");
     let other_ws = uuid::Uuid::new_v4().to_string();
     map(&format!("k2:workspace:{other_ws}"), "4", "agent", "secret-agent", "active");
-    map("k2:owner", "5", "person", "rosson", "active");
+    map("k2:owner", "5", "person", "rosita", "active");
     map(&format!("k2:principal:{}", gone.id), "6", "person", "gus", "active");
     k2_core::tool_hook::tombstone_member_for_tests(&format!("k2:principal:{}", gone.id)).unwrap();
 
@@ -226,7 +226,7 @@ fn whois_masks_everyone_who_isnt_this_apps_user() {
     assert_eq!(m[5], json!({"memberId": "6", "kind": "person", "isThisAppUser": false, "deleted": true}), "a tombstone: {v}");
     assert_eq!(m[6]["kind"], json!("unknown"));
     let s = v.to_string();
-    assert!(!s.contains(&eli.id) && !s.contains("secret-agent") && !s.contains("rosson"), "no leak: {s}");
+    assert!(!s.contains(&eli.id) && !s.contains("secret-agent") && !s.contains("rosita"), "no leak: {s}");
 
     // Limits and shapes.
     let many: Vec<String> = (0..=ac::WHOIS_MAX).map(|i| i.to_string()).collect();

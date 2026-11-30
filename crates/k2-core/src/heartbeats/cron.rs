@@ -22,7 +22,7 @@
 //!   first scheduled slot — no fire-on-create). Heartbeat S2 (D4):
 //!   enable, schedule edit and unarchive stamp `schedule_anchor_at`, so
 //!   none of them fires a catch-up for slots missed while it was off.
-//! - **Misses catch up once, within 12 hours** (Rosson D7, 2026-10-01,
+//! - **Misses catch up once, within 12 hours** (D7,
 //!   replacing the 2026-07 "always catch up" rule): after sleep or a
 //!   daemon restart, the most recent missed occurrence fires ONE
 //!   coalesced catch-up when it is at most [`MISSED_RUN_GRACE_SECS`]
@@ -60,7 +60,7 @@ use std::str::FromStr;
 /// correctly reports a catch-up.
 pub const ON_TIME_GRACE_SECS: i64 = 15 * 60;
 
-/// Rosson D7 (2026-10-01): a missed occurrence still fires one catch-up
+/// D7: a missed occurrence still fires one catch-up
 /// when it is at most this late. Older misses are skipped and audited
 /// `skipped_missed`. 12 hours.
 pub const MISSED_RUN_GRACE_SECS: i64 = 12 * 60 * 60;

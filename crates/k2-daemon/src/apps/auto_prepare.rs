@@ -1,5 +1,5 @@
-//! Automatic App box prep (0.46.3, Rosson 2026-10-20: "I should be able to
-//! turn on a permissions toggle to let him use apps/runtimes"): a Linux box
+//! Automatic App box prep (0.46.3: a permissions toggle lets an agent
+//! use apps and runtimes): a Linux box
 //! with the owner's root helper gets ready for walled Apps by itself after
 //! an update — K2's Podman bundle where the distro's Podman is < 5, the
 //! k2app user and its sub-ids, delegation, linger, the nft table, the

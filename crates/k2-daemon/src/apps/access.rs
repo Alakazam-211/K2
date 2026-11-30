@@ -1,5 +1,5 @@
 //! Per-agent App permissions (`prd-agent-app-permissions-v1` rev 2,
-//! slices A, C and E; 0.46.3, Rosson's answers locked 2026-10-20).
+//! slices A, C and E; 0.46.3, answers locked 2026-10-20).
 //!
 //! **Two nested switches per agent workspace** (§2; migration 0197):
 //!
@@ -13,7 +13,7 @@
 //! | Narrowing (suspend, `*/rm`, `*/revoke`, clean mode on, lowering) | yes | yes | yes |
 //! | Loosening the wall (§2.2 + N3) | held for the person | held for the person | **held for the person** |
 //!
-//! Rosson's shape (2026-10-20): switch 1 builds and runs Apps inside the
+//! The shape: switch 1 builds and runs Apps inside the
 //! default limits; switch 2 manages caps and budgets. Every memory budget
 //! that grows meets box admission (`admission::check_memory`) from every
 //! caller, now and when a held request is approved later.
@@ -43,8 +43,8 @@
 //! which caps a switch-1 agent's Apps may use; the agents holding a core's
 //! *admin* switch (`db_agent_access`, `mail_manage`, `chat_manage`) are the
 //! ones that provision slices (a mailbox, a Sew space, a database) for
-//! App-building agents and approve reach-across requests (Rosson
-//! 2026-10-20; slice K).
+//! App-building agents and approve reach-across requests
+//! (slice K).
 //!
 //! **Members are read-only** (Q7, slice C): a Member login sees Apps and
 //! changes nothing (`member_read_only`); the route floors of every mutating
@@ -212,7 +212,7 @@ pub(crate) fn config_rule(who: &Who, op: &Op, class: Class, within_limits: bool)
     match class {
         // Humans (owner, Admin) apply budgets as before; an agent (or a
         // shell tab) with switch 2 applies its own; switch 1 applies a
-        // budget inside its default limits (Rosson 2026-10-20).
+        // budget inside its default limits.
         Class::Budget if agent_ws(who).is_none() || self_widens(who) || within_limits => Ok(()),
         Class::Budget => Err(WHY_RAISE),
         Class::Owner if owner_human(who) || self_widens(who) => Ok(()),

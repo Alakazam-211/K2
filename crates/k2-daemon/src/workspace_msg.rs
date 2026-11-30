@@ -633,7 +633,7 @@ pub fn format_message_user_with_command(
     }
 }
 
-/// The words K2's own stamps start with (prd-postal-in-k2-v1 §5.4, Rosson's
+/// The words K2's own stamps start with (prd-postal-in-k2-v1 §5.4,
 /// 11-08 answer 7). A line of a message's body that starts like one could
 /// pass for K2's label or another sender's.
 pub const STAMP_STARTS: [&str; 6] = ["[from ", "[postal ", "[guest ", "[thread:", "[project:", "[inbox:"];
@@ -918,7 +918,7 @@ pub fn owner_from_or_default(configured: Option<&str>) -> String {
 }
 
 /// D3 entrypoint for the `send-message` route: resolve the OWNER's
-/// attributed `from`. 0.46.0 (Rosson 2026-10-17, identity = username
+/// attributed `from`. 0.46.0 (identity = username
 /// everywhere it matters): the shared stamp rule
 /// `k2_core::person_name::sender_identity(Sender::OwnerToken)` — the
 /// owner's linked account's USERNAME (the primary of `ownerAccounts`),

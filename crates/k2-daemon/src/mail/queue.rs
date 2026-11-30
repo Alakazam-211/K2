@@ -34,7 +34,7 @@ fn require_id(body: &[u8]) -> Result<String, CliResponse> {
         })
 }
 
-/// Email Notifications (E4, Rosson R1): dropping or retrying a queued
+/// Email Notifications (E4): dropping or retrying a queued
 /// notification (a reset in flight) is the owner's or an Admin's. A
 /// mail-manage agent gets `owner_only`; an unreadable queue row refuses
 /// (fail-closed).

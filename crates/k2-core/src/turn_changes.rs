@@ -1,5 +1,5 @@
 //! What one agent turn changed, read from git (workbench-v1 B7, vs-live E8;
-//! Rosson 2026-10-23: "we're sticking with threads", so nothing here reads
+//! "we're sticking with threads", so nothing here reads
 //! the agent's transcript).
 //!
 //! [`mark`] takes a turn-start picture of a worktree: the HEAD commit and

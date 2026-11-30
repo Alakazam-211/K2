@@ -190,7 +190,7 @@ fn frame_version_moves_when_signing_changes_the_caps() {
     let d = door(&["store:read", "store:write", "thread:post"]);
     login("rosphone", Role::Admin);
     link(&["rosphone"]);
-    let phone = pair("rosphone", "ios-rosson-1");
+    let phone = pair("rosphone", "ios-rosita-1");
     k2_core::zen::garden_access::set_switch(true);
     let _on = SwitchOn;
     let g = d.garden.clone();
@@ -371,7 +371,7 @@ fn save_keys_lists_both_on_a_phone_and_only_its_own_on_the_desktop() {
 #[test]
 fn a_person_s_phones_share_their_saves() {
     let fx = fx(&["store:read", "store:write"]);
-    let second = pair("rosphone", "ios-rosson-2");
+    let second = pair("rosphone", "ios-rosita-2");
     phone_call(&fx, "save.set", json!(["camera", 9]));
     let v = ok_of(CALL, &second, &[], call_body(&fx, "save.get", json!(["camera"])));
     assert_eq!(v["result"], json!(9));
@@ -445,11 +445,11 @@ fn reads_are_thinned_and_writes_always_log() {
     // Another verb is its own line, and another device is too.
     ok_of(CALL, &fx.phone, &[], call_body(&fx, "widget.self", json!([])));
     assert_eq!(audit_lines("zen.remote.call", &line("widget.self")), 1);
-    let second = pair("rosphone", "ios-rosson-2");
+    let second = pair("rosphone", "ios-rosita-2");
     ok_of(CALL, &second, &[], call_body(&fx, "viewer.get", json!([])));
     assert_eq!(audit_lines("zen.remote.call", &line("viewer.get")), 2, "another device");
     let text = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit");
-    assert!(text.contains("device=ios-rosson-2"), "{text}");
+    assert!(text.contains("device=ios-rosita-2"), "{text}");
     // A refused read is thinned too, and says so; a widget can't flood it.
     for _ in 0..5 {
         refused(CALL, &fx.phone, &[], call_body(&fx, "thread.post", json!([])));
@@ -511,7 +511,7 @@ fn made_up_verbs_can_t_flood_the_audit_log() {
 fn a_refused_call_spends_the_device_s_budget() {
     use crate::garden_data::budget::{self, BudgetKey, Spend};
     let fx = fx(&["store:read", "store:write"]);
-    let key = BudgetKey::Device { login: "rosphone".into(), device: "ios-rosson-1".into() };
+    let key = BudgetKey::Device { login: "rosphone".into(), device: "ios-rosita-1".into() };
     let mut drained = false;
     for _ in 0..1000 {
         if budget::spend(&key, Spend::Read).is_err() {
@@ -525,7 +525,7 @@ fn a_refused_call_spends_the_device_s_budget() {
     let (s, v) = req(CALL, &fx.phone, &[], call_body(&fx, "thread.post", json!([])));
     assert_eq!((s, v["error"]["code"].as_str()), (429, Some("rate_limited")), "a refused known verb too: {v}");
     // Another phone has its own.
-    let second = pair("rosphone", "ios-rosson-2");
+    let second = pair("rosphone", "ios-rosita-2");
     let (s, v) = req(CALL, &second, &[], call_body(&fx, "no.such.verb", json!([])));
     assert_eq!((s, v["error"]["code"].as_str()), (400, Some("unknown_verb")), "{v}");
     // A call a placement pays for doesn't touch it.

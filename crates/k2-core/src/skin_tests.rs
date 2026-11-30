@@ -116,12 +116,12 @@ fn reserved_nested_label_mail_is_loud_and_grandfathered() {
 #[test]
 fn skin_url_from_public_nests_skin_label() {
     assert_eq!(
-        skin_url_from_public("https://rosson.k2.dev"),
-        Some("https://skin.rosson.k2.dev".into())
+        skin_url_from_public("https://rosita.k2.dev"),
+        Some("https://skin.rosita.k2.dev".into())
     );
     assert_eq!(
-        skin_url_from_public("https://skin.rosson.k2.dev/"),
-        Some("https://skin.rosson.k2.dev".into())
+        skin_url_from_public("https://skin.rosita.k2.dev/"),
+        Some("https://skin.rosita.k2.dev".into())
     );
     assert_eq!(skin_url_from_public(""), None);
 }
@@ -4570,7 +4570,7 @@ fn migrate_132_copies_caps_onto_each_room_and_resolve_reads_the_role_live() {
             Ok(())
         })
         .unwrap();
-        // 0.46.8 (Rosson 2026-11-02): a login's access is its grant's and
+        // 0.46.8: a login's access is its grant's and
         // role's at each request, so even a role row no writer rewrote
         // sessions for applies now, both ways.
         let live = resolve_skin_token(&raw).expect("still signed in");

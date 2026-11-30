@@ -392,11 +392,11 @@ mod tests {
     fn control_and_policy_round_trip_through_status() {
         with_dirs(|home, cfg| {
             std::fs::write(home.join("run/status.json"), r#"{"state":"online","name":"mini-1"}"#).unwrap();
-            set_control(Control::Paused, "rosson\"evil").unwrap();
+            set_control(Control::Paused, "rosita\"evil").unwrap();
             let c = std::fs::read_to_string(cfg.join("control.toml")).unwrap();
             let t: toml::Table = c.parse().unwrap();
             assert_eq!(t["state"].as_str(), Some("paused"));
-            assert_eq!(t["by"].as_str(), Some("rossonevil"), "quotes can't break the file");
+            assert_eq!(t["by"].as_str(), Some("rositaevil"), "quotes can't break the file");
             let p = set_policy(&[("cpu_cap_percent".into(), "60%".into()), ("availability".into(), "plugged-in".into())]).unwrap();
             assert_eq!(p["cpu_cap_percent"].as_integer(), Some(60));
             assert_eq!(p["availability"].as_str(), Some("plugged_in"));
@@ -438,14 +438,14 @@ mod tests {
         #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         with_dirs(|home, cfg| {
-            let id = write_enroll_request("https://rosson.k2.dev/", Some("ABCDE-FGHJK.0123456789abcdef"), None, "mini-1", "rosson").unwrap();
+            let id = write_enroll_request("https://rosita.k2.dev/", Some("ABCDE-FGHJK.0123456789abcdef"), None, "mini-1", "rosita").unwrap();
             let p = cfg.join("enroll-request.toml");
             // 0644 so the node user reads it: Unix file modes.
             #[cfg(unix)]
             assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o644);
             let t: toml::Table = std::fs::read_to_string(&p).unwrap().parse().unwrap();
             assert_eq!(t["id"].as_str(), Some(id.as_str()));
-            assert_eq!(t["controller"].as_str(), Some("https://rosson.k2.dev"));
+            assert_eq!(t["controller"].as_str(), Some("https://rosita.k2.dev"));
             assert_eq!(t["enroll"].as_str(), Some("ABCDE-FGHJK.0123456789abcdef"));
             assert!(t.get("ticket").is_none());
             assert_eq!(status()["enrollRequestPending"], true);

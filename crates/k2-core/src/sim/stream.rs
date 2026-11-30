@@ -958,10 +958,10 @@ mod tests {
         assert_eq!(m, ViewerMsg::Button { button: Button::Home });
         let m: ViewerMsg = serde_json::from_str(r#"{"t":"touch","phase":"down","x":1,"y":2}"#).expect("touch");
         assert_eq!(m, ViewerMsg::Touch { phase: TouchPhase::Down, x: 1.0, y: 2.0, x2: None, y2: None, vx: None, vy: None, id: None });
-        let s = serde_json::to_value(ServerMsg::Hold { hold: HoldView::Person { by: "rosson".into(), ms: 2000 } }).expect("json");
-        assert_eq!(s, serde_json::json!({"t":"hold","hold":{"kind":"person","by":"rosson","ms":2000}}));
-        let s = serde_json::to_value(ServerMsg::Hold { hold: HoldView::Takeover { by: "rosson".into(), idle_ms: 5 } }).expect("json");
-        assert_eq!(s, serde_json::json!({"t":"hold","hold":{"kind":"takeover","by":"rosson","idleMs":5}}));
+        let s = serde_json::to_value(ServerMsg::Hold { hold: HoldView::Person { by: "rosita".into(), ms: 2000 } }).expect("json");
+        assert_eq!(s, serde_json::json!({"t":"hold","hold":{"kind":"person","by":"rosita","ms":2000}}));
+        let s = serde_json::to_value(ServerMsg::Hold { hold: HoldView::Takeover { by: "rosita".into(), idle_ms: 5 } }).expect("json");
+        assert_eq!(s, serde_json::json!({"t":"hold","hold":{"kind":"takeover","by":"rosita","idleMs":5}}));
         let s = serde_json::to_value(ServerMsg::State { state: SimState::Running, message: None }).expect("json");
         assert_eq!(s, serde_json::json!({"t":"state","state":"running"}));
     }

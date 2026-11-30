@@ -24,7 +24,7 @@ pub fn load_or_create_key(path: &Path) -> Result<SigningKey, String> {
 pub struct Pin {
     pub controller_fp: String,
     pub controller_public_key_pem: String,
-    /// Base URLs in dial order (`https://rosson.k2.dev`, a LAN door, a tailnet URL).
+    /// Base URLs in dial order (`https://rosita.k2.dev`, a LAN door, a tailnet URL).
     pub routes: Vec<String>,
     pub node_id: String,
     pub name: String,
@@ -176,7 +176,7 @@ mod tests {
         let mut pin = Pin {
             controller_fp: k.fingerprint(),
             controller_public_key_pem: k.spki_pem(),
-            routes: vec!["https://rosson.k2.dev".into()],
+            routes: vec!["https://rosita.k2.dev".into()],
             node_id: "n".into(),
             name: "mini-1".into(),
             enrolled_at: 1,
@@ -187,7 +187,7 @@ mod tests {
             confirmed: false,
         };
         assert!(pin.controller_spki().is_ok());
-        assert_eq!(pin.controller_label(), "rosson.k2.dev");
+        assert_eq!(pin.controller_label(), "rosita.k2.dev");
         pin.controller_fp = "0".repeat(64);
         assert!(pin.controller_spki().is_err());
     }

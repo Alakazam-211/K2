@@ -45,15 +45,15 @@ fn fixture(public: bool) -> Box1 {
     let _ = k2_core::db::init_for_tests();
     std::fs::write(
         k2_core::paths::k2_home().join("tunnel.json"),
-        json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true }).to_string(),
+        json!({ "token": "tok_test", "subdomain": "rosita", "e2e": true }).to_string(),
     )
     .expect("tunnel.json");
     // The routing map is process-global and starts empty in a fresh process
-    // (nextest runs each test alone): this box's subdomain is `rosson`, as
+    // (nextest runs each test alone): this box's subdomain is `rosita`, as
     // tunnel.json says, so a one-time link has a public address. Stored under
     // the env lock the TempHome holds.
     k2_core::tunnel::subdomains::store(k2_core::tunnel::subdomains::SubdomainMap {
-        primary: "rosson".into(),
+        primary: "rosita".into(),
         ..Default::default()
     });
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -300,7 +300,7 @@ fn e2e_off_refuses_private_and_pin_and_says_so() {
     let b = fixture(false);
     std::fs::write(
         k2_core::paths::k2_home().join("tunnel.json"),
-        json!({ "token": "tok_test", "subdomain": "rosson", "e2e": false }).to_string(),
+        json!({ "token": "tok_test", "subdomain": "rosita", "e2e": false }).to_string(),
     )
     .expect("tunnel.json");
     for (mode, pin) in [("private", ""), ("pin", "12345678")] {
@@ -428,21 +428,21 @@ fn the_tab_swap_only_touches_this_servers_gated_sites() {
     let b = fixture(true);
     // Names under this build's box zone (k2.dev in brand k2, k5.dev in brand k5).
     let bz = |label: &str| k2_core::hosts::box_host(label);
-    let url = format!("https://{}/guide?x=1", bz(&format!("{}.rosson", b.label)));
+    let url = format!("https://{}/guide?x=1", bz(&format!("{}.rosita", b.label)));
     let swap = |who: &Who, url: &str| handle_open(&params(&[("url", url)]), who);
 
     assert_eq!(body(&swap(&Who::Owner, &url))["swap"], false, "public: the plain address");
     let others = [
         "https://example.com/".to_string(),
-        format!("https://{}/", bz("rosson")),
-        format!("http://{}/", bz("x.rosson")),
-        format!("https://{}/", bz("x.y.rosson")),
+        format!("https://{}/", bz("rosita")),
+        format!("http://{}/", bz("x.rosita")),
+        format!("https://{}/", bz("x.y.rosita")),
         format!("https://{}/", bz("x.someone")),
     ];
     for other in &others {
         assert_eq!(body(&swap(&Who::Owner, other))["swap"], false, "{other}");
     }
-    assert_eq!(body(&swap(&Who::Owner, &format!("https://{}/", bz("no-such-site.rosson"))))["swap"], false);
+    assert_eq!(body(&swap(&Who::Owner, &format!("https://{}/", bz("no-such-site.rosita"))))["swap"], false);
 
     {
         let db = k2_core::db::shared();

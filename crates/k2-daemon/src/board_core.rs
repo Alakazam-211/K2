@@ -1,4 +1,4 @@
-//! The Board core (plan-board-garden-v1 §1.4; Rosson 2026-11-01): a Beta,
+//! The Board core (plan-board-garden-v1 §1.4): a Beta,
 //! off by default, that opens as a Garden (`CoreView::Garden`).
 //!
 //! - **Data** (daemon-first): while the core is off, every Garden data call

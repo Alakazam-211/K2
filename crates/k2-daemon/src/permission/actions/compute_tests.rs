@@ -170,7 +170,7 @@ fn compute_admin_approve_is_off_while_compute_is_dark_and_follows_the_request() 
     assert_eq!((s.as_str(), &v["status"]), ("200 OK", &json!("already_done")), "{v}");
 }
 
-// ── held node requests in chat (0.46.9, Rosson 2026-11-05) ──────────
+// ── held node requests in chat (0.46.9) ──────────
 
 fn set_operate(ws: &Ws, on: bool) {
     let db = k2_core::db::shared();
@@ -384,7 +384,7 @@ fn hired(boss: &Ws, ws: &Ws) {
     k2_core::hire::ledger::add_member(&conn, &inst, &ws.id, "lead", &ws.handle, "/w", true).expect("member");
 }
 
-/// 0.46.18 (Rosson 2026-11-23): an agent that manages another workspace
+/// 0.46.18: an agent that manages another workspace
 /// (it hired it, or it may manage this server's compute nodes) asks for
 /// one change to that workspace's node list on a card a person answers.
 /// Refused at the ask: an agent that doesn't manage it (409

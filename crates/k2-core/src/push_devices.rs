@@ -755,11 +755,11 @@ mod tests {
         // Re-register with a rotated token, new platform and user:
         // same row (device_id key), created_at preserved.
         let t2 = tok("upsert-2");
-        let d2 = upsert_device(&id, "fcm", &t2, "rosson").expect("update");
+        let d2 = upsert_device(&id, "fcm", &t2, "rosita").expect("update");
         assert_eq!(d2.device_id, id);
         assert_eq!(d2.platform, "fcm");
         assert_eq!(d2.token, t2, "token rotation lands via the upsert");
-        assert_eq!(d2.username, "rosson");
+        assert_eq!(d2.username, "rosita");
         assert_eq!(d2.created_at, d.created_at, "created_at survives re-register");
         assert!(d2.last_seen_at >= d.last_seen_at);
 

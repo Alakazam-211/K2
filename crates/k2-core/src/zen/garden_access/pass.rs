@@ -1,5 +1,5 @@
 //! The G4 pass: what an off→on flip of `gardenAccess` adds to the tables
-//! (prd-garden-access-v1 rev 4 G4, Rosson's Q2 answer 2026-10-22).
+//! (prd-garden-access-v1 rev 4 G4).
 //!
 //! It is a daemon pass, not SQL, because Gardens are files. It is
 //! **add-only** and runs on **every** off→on flip, so Gardens changed while
@@ -41,7 +41,7 @@ use super::{
 use crate::garden_data::{authors, MadeBy};
 use crate::zen::{schema, ZenFile, ZenFiles};
 
-/// Rosson's Q2 (2026-10-22): grandfather every agent that built or edited
+/// Grandfather every agent that built or edited
 /// in an existing Garden. One constant, so the answer can change in one
 /// place: `false` lists nobody (every agent asks once) and keeps the rest.
 pub const GRANDFATHER: bool = true;

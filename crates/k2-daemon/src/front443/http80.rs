@@ -1,5 +1,5 @@
 //! The box's :80 front (0.46.8, `prd-custom-domains-path-b-0467-v1` PB-8;
-//! vs-live PB-A10, PB-A12; Rosson 2026-11-01: on by default once installed,
+//! vs-live PB-A10, PB-A12: on by default once installed,
 //! the owner can turn it off).
 //!
 //! The root helper's `front http install` (protocol 12) has systemd hold

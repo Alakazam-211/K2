@@ -416,7 +416,7 @@ fn as_it_agent<T>(f: &Fx, run: impl FnOnce() -> T) -> T {
 fn an_it_agent_cant_stop_k2s_own_mail() {
     let f = fx("n1integ");
     let s = add_hosted("noreply@notify.brand.test");
-    // E4 (Rosson R1): the owner passes; a mail-manage agent is refused on
+    // E4: the owner passes; a mail-manage agent is refused on
     // a domain carrying a sender (send mode, DKIM retire), and stopping the
     // mail server while a hosted sender exists.
     assert!(fence::domain_gate(DOMAIN, "change the send mode").is_ok(), "the owner");

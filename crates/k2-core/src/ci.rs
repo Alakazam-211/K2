@@ -971,7 +971,7 @@ mod tests {
         let w = Watch { remote: "origin".into(), branches: vec!["rel/*".into(), "trunk".into()], poll_secs: 60, tier: "ci".into(), max_inflight: 2 };
         set_watch(&c, "ws", &w, "agent:ws", 1).unwrap();
         assert_eq!(trusted(&c, "ws"), Trusted { branches: vec!["main".into()], default: true, by: None, at: None, remote: None }, "an agent's watch never widens");
-        set_watch(&c, "ws", &w, "login:rosson", 2).unwrap();
+        set_watch(&c, "ws", &w, "login:rosita", 2).unwrap();
         assert_eq!(trusted(&c, "ws").branches, vec!["trunk"], "a person's watch: its first plain branch");
         let set = set_trusted(&c, "ws", &["main".into(), "rel/1".into(), "main".into()], Some("github.com/acme/app"), "owner", 3).unwrap();
         assert_eq!(set, vec!["main", "rel/1"]);

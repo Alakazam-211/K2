@@ -35,7 +35,7 @@
 //! widgets an agent writes ([`widgets`], [`bundle`], [`widget_store`]);
 //! a Garden places one with `kind = "custom"`. A widget in your own Garden
 //! can use every Garden-safe cap it asks for, with no permissions to click
-//! through ([`widget_access`], Rosson 2026-10-08); `grants.json` is never
+//! through ([`widget_access`]); `grants.json` is never
 //! read or written.
 //! Ready-made Gardens (the Diary) are data in [`garden_catalog`], and every
 //! built-in default is read through [`Defaults`] (sync-defaults D0).
@@ -88,7 +88,7 @@ pub use store::{GardenEntry, ZenError, ZenFile, ZenFiles};
 pub const DEFAULT_ZEN_TOML: &str = include_str!("default-zen.toml");
 
 /// The theme every other theme starts from, and the one a new computer uses:
-/// K2's built-in `basic` (Rosson 2026-10-04: renamed from `default`).
+/// K2's built-in `basic` (renamed from `default`).
 pub const DEFAULT_THEME: &str = "basic";
 
 /// The built-in theme's name before it was `basic`. Zen never shipped, so
@@ -101,7 +101,7 @@ pub const DEFAULT_THEME_ALIAS: &str = "default";
 pub struct BuiltinTheme {
     /// The id (lower case): `k2 zen theme set <name>`, `active.json`, the folder.
     pub name: &'static str,
-    /// The name people see (Rosson 2026-10-04: capitalized, "Basic").
+    /// The name people see (capitalized, "Basic").
     pub label: &'static str,
     pub summary: &'static str,
     pub toml: &'static str,
@@ -148,7 +148,7 @@ pub const BUILTIN_THEMES: &[BuiltinTheme] = &[
         background: None,
         older_backgrounds: &[],
     },
-    // The Diary's scene (Rosson 2026-10-08): the Diary template's default
+    // The Diary's scene: the Diary template's default
     // theme, and anyone's to use. The image is drawn by
     // scripts/zen-themes/haunted-background-2.py (0.45.2; the first,
     // haunted-background.py, drew 0.45.1's).
@@ -166,7 +166,7 @@ pub const BUILTIN_THEMES: &[BuiltinTheme] = &[
             bytes: include_bytes!("themes/haunted-background.webp"),
         }],
     },
-    // K2 Companion's look (Rosson 2026-10-16, 0.46.0): Garden 1's default
+    // K2 Companion's look (0.46.0): Garden 1's default
     // theme (`theme` in `template-k2-texting-1.toml`), and anyone's to use.
     BuiltinTheme {
         name: "glass",
@@ -226,7 +226,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     (schema::BLANK_TEMPLATE_ID, BLANK_TEMPLATE_TOML),
 ];
 
-/// Required page controls (Z27, G24; Rosson 2026-10-04: exactly two, the
+/// Required page controls (Z27, G24: exactly two, the
 /// Zen toggle and the Garden switcher). Every template places both as
 /// chrome widgets and names both in `controls`. A Garden file that places
 /// any chrome must place both (prd-zen-freeform-chrome FC2, FC24), so a
@@ -272,7 +272,7 @@ pub const BRIDGE_CAPS: &[&str] = &[
 /// data sources its placement names; its verbs are frame-host verbs (the
 /// custom layer answers them), so it isn't one of [`BRIDGE_CAPS`]. Since
 /// 0.46.1 a widget that asks for it keeps `thread:post` and `store:write`
-/// when it asks for them too (Rosson 2026-10-17;
+/// when it asks for them too (see
 /// `widget_access::effective_caps`).
 ///
 /// `store:read` / `store:write` (Garden data, contract-garden-data-v1

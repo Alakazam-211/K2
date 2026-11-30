@@ -1,7 +1,7 @@
 //! What a custom Garden widget may do (prd-zen-user-widgets-v2, as changed
-//! by Rosson's 0.45.1 smoke, 2026-10-08: "If they make a widget, just let
-//! it send stuff. This is their personal garden, there's no need for
-//! permissions.").
+//! after the 0.45.1 smoke: a person's own widget may
+//! send stuff. It is their personal garden, so there's no need for
+//! permissions).
 //!
 //! **No permissions for your own widgets.** A widget that exists in your
 //! own Garden on this computer (a folder under `~/.k2/zen/widgets/` or a
@@ -67,11 +67,11 @@ impl WidgetOrigin {
 /// The caps a widget runs with: requested ∩ [`USER_WIDGET_CAPS`], in
 /// [`USER_WIDGET_CAPS`] order, for a [`WidgetOrigin::Local`] widget. Pure.
 ///
-/// **Sources widgets keep what they ask for (Rosson 2026-10-17, 0.46.1).**
+/// **Sources widgets keep what they ask for (0.46.1).**
 /// Garden v3 (GV48) dropped `thread:post` and `store:write` from a widget
 /// that asks for `sources:read`. That split Fleet Ops cards in two (the
 /// Decisions card couldn't read the k2-watch list and keep its Draft button
-/// and editable lists). Rosson's ruling: a widget that reads sources may
+/// and editable lists). The rule: a widget that reads sources may
 /// also post to the Thread and write its own store, **within the caps its
 /// manifest asks for**: the manifest is the per-widget cap list the owner
 /// approves by placing the widget in their own Garden. What stays:
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(effective_caps(WidgetOrigin::Local, &[]), Vec::<String>::new(), "asks for nothing, gets nothing");
     }
 
-    /// 0.46.1 (Rosson 2026-10-17): a sources reader keeps thread:post and
+    /// 0.46.1: a sources reader keeps thread:post and
     /// store:write when its manifest asks for them, and nothing it didn't ask for.
     #[test]
     fn sources_read_keeps_thread_post_and_store_write_it_asked_for() {

@@ -4,7 +4,7 @@
 //! hosted inbox, pat's hosted mailbox and a linked inbox; Member, Admin,
 //! Owner and pat logins.
 //!
-//! The PRD's T1–T9 (T11, the notice to the person, was dropped by Rosson's
+//! The PRD's T1–T9 (T11, the notice to the person, was dropped by the
 //! 2026-11-10 answer: log every access, notify nobody), plus the log route,
 //! the OA9 writes and the method guards.
 
@@ -314,7 +314,7 @@ async fn t4_a_member_opens_only_their_own_mailbox() {
     assert!(st.gets.iter().all(|g| g["accountId"] != "acc-agent"), "no Member read reached the agent's mail");
 }
 
-/// T5 (Rosson's answer 1): the Owner and Admins open anyone's mailbox, no
+/// T5: the Owner and Admins open anyone's mailbox, no
 /// switch and no reason needed, and see every inbox on the server.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t5_owner_and_admins_open_every_inbox_without_a_switch() {

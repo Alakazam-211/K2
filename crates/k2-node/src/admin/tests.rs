@@ -194,7 +194,7 @@ impl Rig {
     pub fn approve(&self, mut c: Command) -> SignedCommand {
         c.class = Class::Privileged;
         c.request_id = Some("car_1".into());
-        c.approved_by = Some("owner:rosson".into());
+        c.approved_by = Some("owner:rosita".into());
         c.approved_via = Some("local-auth".into());
         let s = self.sign(&c);
         let body = crypto::unb64(&s.body_b64).unwrap();

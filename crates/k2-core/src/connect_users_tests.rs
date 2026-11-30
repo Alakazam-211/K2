@@ -15,7 +15,7 @@ fn wrong_password_fails_verify() {
 
 #[test]
 fn normalize_username_lowercases_and_validates() {
-    assert_eq!(normalize_username("Rosson").unwrap(), "rosson");
+    assert_eq!(normalize_username("Rosita").unwrap(), "rosita");
     assert_eq!(normalize_username("  a_b-1 ").unwrap(), "a_b-1");
     assert!(normalize_username("a").is_err(), "too short");
     assert!(normalize_username("has space").is_err());
@@ -101,7 +101,7 @@ fn reserved_names_are_refused_and_old_ones_fail_closed() {
             assert!(e.contains("server's owner and its agents"), "{name}: {e}");
         }
         assert!(list_users().expect("list").is_empty(), "nothing was created");
-        assert!(is_reserved_username("Owner") && !is_reserved_username("owner2") && !is_reserved_username("rosson"));
+        assert!(is_reserved_username("Owner") && !is_reserved_username("owner2") && !is_reserved_username("rosita"));
         assert_eq!(reserved_name_doctor_line(&reserved_name_users().expect("users")), None);
         // One from before the rule.
         test_add_legacy_reserved_user("owner", "password").expect("legacy");
@@ -1215,9 +1215,9 @@ fn assert_people_row_keys_only(row: &PeopleRow) {
 #[test]
 fn list_people_for_agents_empty_store_still_has_owner() {
     with_temp_home(|| {
-        let rows = list_people_for_agents("Rosson").expect("people");
+        let rows = list_people_for_agents("Rosita").expect("people");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].username, "Rosson");
+        assert_eq!(rows[0].username, "Rosita");
         assert_eq!(rows[0].role, Role::Owner);
         assert!(!rows[0].disabled);
         assert_people_row_keys_only(&rows[0]);
@@ -1233,12 +1233,12 @@ fn list_people_for_agents_includes_member_admin_and_disabled() {
         add_user("viewy", "password1").expect("add");
         add_user("ghost", "password1").expect("add");
         set_disabled("ghost", true).expect("disable");
-        let rows = list_people_for_agents("Rosson").expect("people");
+        let rows = list_people_for_agents("Rosita").expect("people");
         let names: Vec<&str> = rows.iter().map(|r| r.username.as_str()).collect();
-        assert_eq!(names, vec!["Rosson", "ghost", "julie", "member1", "viewy"]);
+        assert_eq!(names, vec!["Rosita", "ghost", "julie", "member1", "viewy"]);
         let find = |n: &str| rows.iter().find(|r| r.username == n).expect(n);
-        assert_eq!(find("Rosson").role, Role::Owner);
-        assert!(!find("Rosson").disabled);
+        assert_eq!(find("Rosita").role, Role::Owner);
+        assert!(!find("Rosita").disabled);
         assert_eq!(find("julie").role, Role::Admin);
         assert_eq!(find("member1").role, Role::Member);
         assert_eq!(find("viewy").role, Role::Member);
@@ -1253,12 +1253,12 @@ fn list_people_for_agents_includes_member_admin_and_disabled() {
 #[test]
 fn list_people_for_agents_dedups_owner_case_insensitive_keeps_stored() {
     with_temp_home(|| {
-        add_user("rosson", "password1").expect("add");
-        set_role("rosson", Role::Admin).expect("promote");
-        set_disabled("rosson", true).expect("disable");
-        let rows = list_people_for_agents("Rosson").expect("people");
+        add_user("rosita", "password1").expect("add");
+        set_role("rosita", Role::Admin).expect("promote");
+        set_disabled("rosita", true).expect("disable");
+        let rows = list_people_for_agents("Rosita").expect("people");
         assert_eq!(rows.len(), 1, "owner display matching a connect-user is one row");
-        assert_eq!(rows[0].username, "rosson");
+        assert_eq!(rows[0].username, "rosita");
         assert_eq!(rows[0].role, Role::Admin);
         assert!(rows[0].disabled);
     });
@@ -1355,20 +1355,20 @@ fn clear_lockout_reports_entry_and_does_not_create_a_user() {
 #[test]
 fn set_password_still_clears_a_partial_lock_entry() {
     with_temp_home(|| {
-        add_user("baden", "oldpassword1").expect("add");
-        let tok = create_session("baden");
-        assert_eq!(check_and_record("baden", "nope"), LoginOutcome::BadCreds);
-        assert_eq!(lockout_failed_count("baden"), 1);
-        assert!(!is_locked("baden"));
+        add_user("bixby", "oldpassword1").expect("add");
+        let tok = create_session("bixby");
+        assert_eq!(check_and_record("bixby", "nope"), LoginOutcome::BadCreds);
+        assert_eq!(lockout_failed_count("bixby"), 1);
+        assert!(!is_locked("bixby"));
         let before = fs::read_to_string(store_path()).expect("users file");
-        set_password("baden", "newpassword1").expect("set");
-        assert_eq!(lockout_failed_count("baden"), 0, "set_password still clears");
-        let (_key, cleared) = clear_lockout("baden").expect("after set_password");
+        set_password("bixby", "newpassword1").expect("set");
+        assert_eq!(lockout_failed_count("bixby"), 0, "set_password still clears");
+        let (_key, cleared) = clear_lockout("bixby").expect("after set_password");
         assert!(!cleared, "entry already removed");
         assert_eq!(validate_session(&tok), None, "set_password still revokes");
         let after = fs::read_to_string(store_path()).expect("users file after");
         assert_ne!(before, after, "set_password still writes the credential");
-        assert!(verify("baden", "newpassword1"));
+        assert!(verify("bixby", "newpassword1"));
     });
 }
 

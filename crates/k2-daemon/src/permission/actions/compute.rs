@@ -43,7 +43,7 @@ pub(crate) static ADMIN_APPROVE: ActionSpec = ActionSpec {
     proof: Proof::Click,
     // The node admin request itself lives 24 h.
     expiry: Expiry { default_secs: cadmin::REQUEST_TTL_SECS, max_secs: MAX_EXPIRY_SECS },
-    // 0.46.9 (Rosson 2026-11-05): the card names the exact change (the
+    // 0.46.9: the card names the exact change (the
     // request's own summary, `{change}`) and the request's reason;
     // `with_computed` fills both from the stored request.
     words: Words {
@@ -107,7 +107,7 @@ pub(crate) mod test_seams {
 /// The asking workspace may still act on compute nodes: "Allow this agent
 /// to operate compute nodes" or "Allow managing compute nodes", the two
 /// switches that let an agent file a held node request at all (0.46.9,
-/// Rosson 2026-11-05: an agent with permission to manage compute brings
+/// An agent with permission to manage compute brings
 /// its approvals to chat). Without either it can't raise or keep one.
 fn may_act_on_nodes(workspace_id: &str) -> bool {
     let operate = {
@@ -538,7 +538,7 @@ const GRANT_PARAMS: &[ParamSpec] = &[
 /// `compute.grant node= [max-time=] [max-parallel=] [max-queued=]
 /// [max-disk=]`: change the limits of the asking workspace's own grant on
 /// one node, as `k2 compute grant <node> --workspace <its own>` would
-/// (Rosson 2026-11-19: "Is this not a card you can present?"). Always the
+/// ("Is this not a card you can present?"). Always the
 /// asker's own workspace (the request can't name one). Only a node it holds
 /// a grant on, or any active node while its "Let this agent use compute
 /// nodes" is on (that switch grants every active node). Never `--ci` or
@@ -754,7 +754,7 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-/// The card's words for `compute.grant`: `{change}` ("Let k2-engine run
+/// The card's words for `compute.grant`: `{change}` ("Let k2-enigma run
 /// jobs of up to 4 hours on node-2 (now 2 hours)"), `{effects}` (the limits
 /// that stay, a grant it doesn't have yet, the waiting jobs a new
 /// max-parallel re-sends) and `{node}`. "(now …)" shows only while it
@@ -875,7 +875,7 @@ const PINNED_ONLY_PARAMS: &[ParamSpec] = &[
     ParamSpec { key: "on", kind: ParamKind::Choice, required: true, list: false, choices: &PINNED_ONLY_ON },
 ];
 
-/// `compute.node.pinned-only node= on=true|false` (0.46.18, Rosson): turn
+/// `compute.node.pinned-only node= on=true|false` (0.46.18): turn
 /// a node's "pinned jobs only" mode on or off. On, automatic placement
 /// never chooses the node; only a job that names it runs there. The route
 /// is the owner's or an Admin's and refuses every agent (a compute manager
@@ -1209,8 +1209,8 @@ const ALLOW_FOR_WALL_PARAMS: &[(&str, ParamFrom)] = &[
     ("clear", ParamFrom::Response("/error/clear")),
 ];
 
-/// `compute.allow-nodes-for target= add=|remove=|clear=true` (Rosson
-/// 2026-11-23: "This should be a card you can present"): change ANOTHER
+/// `compute.allow-nodes-for target= add=|remove=|clear=true` (a card
+/// an agent can present): change ANOTHER
 /// workspace's compute node list, asked by an agent that manages it (it
 /// hired it, or it may manage this server's compute nodes:
 /// [`crate::compute_allow::manages`]). A new node joins lists by itself
@@ -1338,8 +1338,8 @@ fn names_words(names: &[String]) -> String {
 }
 
 /// The card's words for `compute.allow-nodes-for`, from the stored values:
-/// `{target}` ("k2-engine"), `{change}` ("Add rig13 and rig14 to
-/// k2-engine's compute node list"), `{effects}`.
+/// `{target}` ("k2-enigma"), `{change}` ("Add rig13 and rig14 to
+/// k2-enigma's compute node list"), `{effects}`.
 fn allow_for_computed(ctx: &Ctx) -> Ctx {
     let mut out = ctx.clone();
     let ws = &ctx.workspace_handle;

@@ -81,8 +81,8 @@ fn stale_item(id: &str, entry: &str, kind: &str, text: &str, seq: i64) -> Value 
 #[test]
 fn collection_starts_with_a_start_line_and_never_imports_older_history() {
     let id = fresh_id();
-    let e = env(json!([fixture::list_item(&id, "Cortana")]));
-    e.sand.add_agent(&id, "Cortana", "x");
+    let e = env(json!([fixture::list_item(&id, "Corvina")]));
+    e.sand.add_agent(&id, "Corvina", "x");
     e.sand.add_sample_chat(&id);
     assert!(!started(&id).expect("state"));
     let s = sync(&id, true);
@@ -95,7 +95,7 @@ fn collection_starts_with_a_start_line_and_never_imports_older_history() {
     assert_eq!((x.origin.as_str(), x.entry_id.as_str()), (ORIGIN_SYSTEM, START_ENTRY_ID));
     let body = it[0].doc.body.clone().expect("body");
     assert!(
-        body.starts_with(&format!("{} started collecting Cortana's messages here on ", crate::brand::PRODUCT_NAME)),
+        body.starts_with(&format!("{} started collecting Corvina's messages here on ", crate::brand::PRODUCT_NAME)),
         "{body}"
     );
     assert_eq!(message_json(&it[0])["system"], json!("start"));
@@ -107,8 +107,8 @@ fn collection_starts_with_a_start_line_and_never_imports_older_history() {
 #[test]
 fn new_store_rows_are_collected_once_in_order_and_follow_in_place_updates() {
     let id = fresh_id();
-    let e = env(json!([fixture::list_item(&id, "Cortana")]));
-    e.sand.add_agent(&id, "Cortana", "x");
+    let e = env(json!([fixture::list_item(&id, "Corvina")]));
+    e.sand.add_agent(&id, "Corvina", "x");
     e.sand.add_sample_chat(&id);
     sync(&id, true);
     e.sand.add_entry(&id, json!({"kind":"message","id":"n1","role":"user","content":"Ship it?","timestampMs":1_800_000_000_000_i64}));
@@ -148,8 +148,8 @@ fn new_store_rows_are_collected_once_in_order_and_follow_in_place_updates() {
 #[test]
 fn a_card_row_keeps_its_card_and_reads_with_a_label() {
     let id = fresh_id();
-    let e = env(json!([fixture::list_item(&id, "Cortana")]));
-    e.sand.add_agent(&id, "Cortana", "x");
+    let e = env(json!([fixture::list_item(&id, "Corvina")]));
+    e.sand.add_agent(&id, "Corvina", "x");
     sync(&id, true);
     e.sand.add_entry(&id, fixture::card_entries()[0].clone());
     sync(&id, true);
@@ -322,8 +322,8 @@ fn the_old_live_tail_moves_in_once_then_the_file_is_retired() {
 #[test]
 fn collected_lines_belong_to_no_workspace() {
     let id = fresh_id();
-    let e = env(json!([fixture::list_item(&id, "Cortana")]));
-    e.sand.add_agent(&id, "Cortana", "x");
+    let e = env(json!([fixture::list_item(&id, "Corvina")]));
+    e.sand.add_agent(&id, "Corvina", "x");
     sync(&id, true);
     e.sand.add_entry(&id, json!({"kind":"message","id":"q1","role":"user","content":"hi"}));
     sync(&id, true);

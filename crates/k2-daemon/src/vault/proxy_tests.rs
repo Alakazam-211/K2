@@ -748,7 +748,7 @@ async fn a_placeholder_in_a_query_or_path_is_refused_before_anything_leaves() {
     assert_eq!(up.conns(), 0, "not one byte went out");
 }
 
-/// Rosson's rule: an agent's conversation can hold its own placeholder, and
+/// An agent's conversation can hold its own placeholder, and
 /// every later LLM call resends it, so a body holding one must not break the
 /// session. It goes through byte for byte (never substituted), and the log
 /// says so without the placeholder.

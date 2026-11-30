@@ -82,7 +82,7 @@ fn value(v: &LocalVault, ws: &str, name: &str) -> Vec<u8> {
 
 fn sealed_between(a: &LocalVault, b: &LocalVault, tweak: impl FnOnce(&mut HandoffPayload)) -> (Vec<u8>, String) {
     let id = new_delivery_id();
-    let from = Party { fingerprint: PEER_FP.into(), host: "rosson.k2.dev".into(), workspace_id: "ws-sales".into(), handle: "sales".into(), actor: "agent:ws-sales/s".into(), vault_id: String::new() };
+    let from = Party { fingerprint: PEER_FP.into(), host: "rosita.k2.dev".into(), workspace_id: "ws-sales".into(), handle: "sales".into(), actor: "agent:ws-sales/s".into(), vault_id: String::new() };
     let to = Party { fingerprint: ME_FP.into(), host: "larchbox.k2.dev".into(), workspace_id: "ws-ops".into(), handle: "ops".into(), actor: String::new(), vault_id: b.vault_id().into() };
     let mut p = HandoffPayload::new(&id, from, to, item("STRIPE_KEY"), &SecretBytes::from_slice(SENTINEL.as_bytes()), "n".into(), None);
     tweak(&mut p);
@@ -316,7 +316,7 @@ fn a_cross_server_send_of_each_kind_lands_with_a_usable_delivery() {
             p.value_b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, val.as_bytes());
         });
         let p = b.v.handoff_open(&file, expect(&id)).unwrap_or_else(|e| panic!("{name}: opens: {e}"));
-        let mut inc = incoming("ws-ops", p.item.clone(), "sales::rosson.k2.dev", true);
+        let mut inc = incoming("ws-ops", p.item.clone(), "sales::rosita.k2.dev", true);
         inc.delivery_id = id.clone();
         let r = b.v.handoff_receive(inc, p.value().expect("value")).unwrap_or_else(|e| panic!("{name}: lands: {e}"));
         let m = r.meta.unwrap_or_else(|| panic!("{name}: landed {:?}", r.record.status));
@@ -369,7 +369,7 @@ fn replace_takes_the_incoming_delivery_and_widening_needs_an_owner_or_admin() {
     it.hosts.clear();
     it.delivery = "env".into();
     it.ceiling = "env".into();
-    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosson.k2.dev", true), SecretBytes::from_slice(b"k2test-new-code-2")).expect("pend");
+    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosita.k2.dev", true), SecretBytes::from_slice(b"k2test-new-code-2")).expect("pend");
     assert_eq!(p.record.reason.as_deref(), Some("clash"));
     let id = p.record.delivery_id.clone();
     let replace = Decision { action: "accept".into(), as_name: None, replace: true };
@@ -418,7 +418,7 @@ fn the_senders_ttl_is_carried_to_the_pending_card_and_the_copy() {
     let at = |s: &Option<String>| chrono::DateTime::parse_from_rfc3339(s.as_deref().expect("a time")).expect("rfc3339").timestamp();
     let mut it = item("SHORT_LIVED");
     it.ttl_secs = Some(3600);
-    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosson.k2.dev", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
+    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosita.k2.dev", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
     let created = at(&Some(p.record.created_at.clone()));
     assert_eq!(at(&p.record.expires_at) - created, 3600, "the card says 1 hour, not 7 days");
     let d = v.handoff_decide(&p.record.delivery_id, &Decision { action: "accept".into(), ..Default::default() }, &Actor::Owner).expect("accept");
@@ -427,14 +427,14 @@ fn the_senders_ttl_is_carried_to_the_pending_card_and_the_copy() {
     assert_eq!(d.record.expires_at, m.expires_at);
 
     // No --ttl: pending waits 7 days, the copy never expires.
-    let p = v.handoff_receive(incoming("ws-ops", item("FOREVER"), "sales::rosson.k2.dev", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
+    let p = v.handoff_receive(incoming("ws-ops", item("FOREVER"), "sales::rosita.k2.dev", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
     assert_eq!(at(&p.record.expires_at) - at(&Some(p.record.created_at.clone())), PENDING_DAYS * 86400);
     let d = v.handoff_decide(&p.record.delivery_id, &Decision { action: "accept".into(), ..Default::default() }, &Actor::Owner).expect("accept");
     assert_eq!(d.meta.expect("meta").expires_at, None);
     // A --ttl longer than the wait: pending 7 days, the copy keeps 30.
     let mut it = item("LONG_LIVED");
     it.ttl_secs = Some(30 * 86400);
-    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosson.k2.dev", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
+    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosita.k2.dev", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
     assert_eq!(at(&p.record.expires_at) - at(&Some(p.record.created_at.clone())), PENDING_DAYS * 86400);
 
     // Same sender, allow-listed: v1 lands (env); the owner narrows it to
@@ -510,7 +510,7 @@ fn wildcard_body_inject_person_given_and_remote_off_always_pend() {
         assert_eq!(r.record.status, "pending");
         assert_eq!(r.record.reason.as_deref(), Some(reason));
     }
-    let mut inc = incoming("ws-ops", item("REMOTE"), "sales::rosson.k2.dev", true);
+    let mut inc = incoming("ws-ops", item("REMOTE"), "sales::rosita.k2.dev", true);
     inc.remote_off = true;
     let r = v.handoff_receive(inc, SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
     assert_eq!(r.record.reason.as_deref(), Some("remote_instruction_off"));
@@ -596,13 +596,13 @@ fn passports_guests_and_system_cannot_decide_or_edit_accept_from() {
     assert_eq!(v.handoff_decide(&id, &Decision { action: "accept".into(), ..Default::default() }, &Actor::Owner).expect_err("twice").code, "not_pending");
 
     // People edit the list; entries are normalised; no wildcard.
-    let a = v.accept_from_add("ws-ops", "Sales::Rosson.K2.dev", &Actor::Owner).expect("add");
-    assert_eq!(a.sender, "sales::rosson.k2.dev");
-    assert!(v.accepts_from("ws-ops", &["sales::rosson.k2.dev".into()]));
-    assert!(!v.accepts_from("ws-other", &["sales::rosson.k2.dev".into()]));
+    let a = v.accept_from_add("ws-ops", "Sales::Rosita.K2.dev", &Actor::Owner).expect("add");
+    assert_eq!(a.sender, "sales::rosita.k2.dev");
+    assert!(v.accepts_from("ws-ops", &["sales::rosita.k2.dev".into()]));
+    assert!(!v.accepts_from("ws-other", &["sales::rosita.k2.dev".into()]));
     assert_eq!(v.accept_from_add("ws-ops", "*", &Actor::Owner).expect_err("star").code, "no_wildcard");
-    assert!(v.accept_from_remove("ws-ops", "sales@rosson.k2.dev", &Actor::Owner).expect("remove"));
-    assert!(!v.accepts_from("ws-ops", &["sales::rosson.k2.dev".into()]));
+    assert!(v.accept_from_remove("ws-ops", "sales@rosita.k2.dev", &Actor::Owner).expect("remove"));
+    assert!(!v.accepts_from("ws-ops", &["sales::rosita.k2.dev".into()]));
 }
 
 /// 0.46.11: a standing send grant is a person's (Owner or Admin), for one
@@ -785,13 +785,13 @@ fn an_open_ask_matches_only_its_peer_and_name_and_closes() {
 fn unsend_disables_the_copy_it_wrote_and_leaves_a_replacement_alone() {
     let t = open("ho-unsend");
     let v = &t.v;
-    let mut inc = incoming("ws-ops", item("K_UNSEND"), "sales::rosson.k2.dev", true);
+    let mut inc = incoming("ws-ops", item("K_UNSEND"), "sales::rosita.k2.dev", true);
     inc.peer_fp = Some("fp-sales".into());
     let r = v.handoff_receive(inc, SecretBytes::from_slice(SENTINEL.as_bytes())).expect("land");
     let id = r.record.delivery_id.clone();
     // Another server can't take it back.
     assert_eq!(v.handoff_unsend(&id, Some("fp-mallory"), "x").expect_err("peer").code, "not_yours");
-    let (row, disabled) = v.handoff_unsend(&id, Some("fp-sales"), "handoff:sales::rosson.k2.dev").expect("unsend");
+    let (row, disabled) = v.handoff_unsend(&id, Some("fp-sales"), "handoff:sales::rosita.k2.dev").expect("unsend");
     assert!(disabled);
     assert_eq!(row.status, "unsent");
     let m = v.meta(&Selector::user(Scope::workspace("ws-ops"), "K_UNSEND"), &Actor::Owner).expect("meta");
@@ -879,7 +879,7 @@ fn rekey_keeps_every_table_and_stops_on_a_tampered_row() {
     // A pending handoff (row + sealed value), an accept-from row, a peer vault.
     let pend = v.handoff_receive(incoming("ws-ops", item("PENDING_KEY"), "sales", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
     assert_eq!(pend.record.status, "pending");
-    v.accept_from_add("ws-ops", "Sales::Rosson.K2.dev", &owner).expect("accept-from");
+    v.accept_from_add("ws-ops", "Sales::Rosita.K2.dev", &owner).expect("accept-from");
     let other = open("ho-rekey-peer");
     let peer = PeerVault {
         peer_fp: "fp-rekey".into(),
@@ -988,7 +988,7 @@ fn fill_every_table(v: &LocalVault, other: &LocalVault) {
     )
     .expect("placement");
     v.handoff_receive(incoming("ws-ops", item("PENDING_KEY"), "sales", false), SecretBytes::from_slice(SENTINEL.as_bytes())).expect("pend");
-    v.accept_from_add("ws-ops", "Sales::Rosson.K2.dev", &owner).expect("accept-from");
+    v.accept_from_add("ws-ops", "Sales::Rosita.K2.dev", &owner).expect("accept-from");
     v.send_allow_add("ws-ops", &a.id, "Bob::Other.K2.dev", &owner).expect("send grant");
     v.peer_vault_put(&PeerVault {
         peer_fp: "fp-rekey".into(),
@@ -1044,7 +1044,7 @@ fn rekey_stops_on_a_tampered_row_in_every_macd_table() {
     }
 }
 
-// ── accepting is consent (Rosson 2026-10-30) ────────────────────────
+// ── accepting is consent ────────────────────────
 
 /// The incident's secret: a short-lived pairing code for a CLI, sent as
 /// the sender's default api_key (fetch, no sites, ceiling env).
@@ -1228,7 +1228,7 @@ fn a_sender_claiming_api_gets_env_at_most_after_an_accept() {
     it.delivery = "api".into();
     it.ceiling = "api".into();
     assert_eq!(it.landing_delivery(), (Delivery::Env, Delivery::Env), "what the card shows");
-    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosson.k2.dev", false), SecretBytes::from_slice(CODE)).expect("pend");
+    let p = v.handoff_receive(incoming("ws-ops", it, "sales::rosita.k2.dev", false), SecretBytes::from_slice(CODE)).expect("pend");
     let m = accept(v, &p.record.delivery_id, &Actor::Owner);
     assert_eq!((m.default_delivery, m.delivery_ceiling), (Delivery::Env, Delivery::Env));
     assert_eq!(v.handoff_accepted_ceiling(&m), Some(Delivery::Env));

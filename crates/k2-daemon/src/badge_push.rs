@@ -1,5 +1,4 @@
-//! Silent badge-correction pushes (thread-read-v1, 0.46.1; Rosson
-//! 2026-10-17 moved them into 0.46.1).
+//! Silent badge-correction pushes (thread-read-v1, 0.46.1).
 //!
 //! When a person's totals change because they read, muted or answered on
 //! one device, their phones get a SILENT push (`data.kind = "badge"`,
@@ -872,7 +871,7 @@ mod tests {
     #[test]
     fn only_that_persons_devices_and_never_when_blocked_or_without_devices() {
         let env = Fake::with("gina", &["gina", "gina-ipad"], 3, 1);
-        env.devices.borrow_mut().insert("owner".into(), vec!["owner".into(), "rosson".into()]);
+        env.devices.borrow_mut().insert("owner".into(), vec!["owner".into(), "rosita".into()]);
         env.set("owner", 9, 0);
         env.set("zed", 4, 0);
         let mut c = Coalescer::new();

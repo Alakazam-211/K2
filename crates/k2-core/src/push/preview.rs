@@ -1,4 +1,4 @@
-//! Message previews for Thread pushes (0.46.1, Rosson 2026-10-17).
+//! Message previews for Thread pushes (0.46.1).
 //!
 //! A Thread push used to say only "New message in Thread". It now shows
 //! the start of the agent's message: markdown stripped to plain text, the

@@ -15,7 +15,7 @@
 //! Linux, the same order as `k2_core::runtime_dir` ([`linux_secrets_candidates`]):
 //! `$K2_RUNTIME_DIR/secrets`, else the daemon unit's own dir
 //! (`RuntimeDirectory=k2` → `$RUNTIME_DIRECTORY/secrets`, `/run/k2/secrets`;
-//! systemd-logind never deletes it, akzm 2026-10-24), else
+//! systemd-logind never deletes it, akri 2026-10-24), else
 //! `$XDG_RUNTIME_DIR/k2/secrets`, `/run/k2/secrets`,
 //! `/dev/shm/k2-<uid>/secrets`. macOS: the per-user `$TMPDIR/k2-secrets`
 //! (private, 0700). No memory filesystem → file delivery is skipped

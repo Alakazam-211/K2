@@ -27,7 +27,7 @@ fn servers_list_pause_resume_and_root_only_verbs() {
     assert!(out.contains("Solo"), "{out}");
 
     // A shared node (as `servers add` would leave it once confirmed).
-    let mut f = ServersFile::new(&"a".repeat(64), "rosson.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 8, 1, "local:t");
+    let mut f = ServersFile::new(&"a".repeat(64), "rosita.k2.dev", ShareLimits::owner(2, 8, 16, 100, Network::On), 8, 1, "local:t");
     let mut b = f.servers[0].clone();
     b.slot = 1;
     b.label = "zoe.k2.dev".into();
@@ -40,7 +40,7 @@ fn servers_list_pause_resume_and_root_only_verbs() {
 
     let (ok, out, err) = run(&["servers", "list", "--home", h, "--config-dir", c]);
     assert!(ok, "{err}");
-    assert!(out.contains("rosson.k2.dev") && out.contains("zoe.k2.dev  active (own)"), "{out}");
+    assert!(out.contains("rosita.k2.dev") && out.contains("zoe.k2.dev  active (own)"), "{out}");
 
     let (ok, out, err) = run(&["servers", "pause", "zoe.k2.dev", "--home", h, "--config-dir", c]);
     assert!(ok, "{err}");

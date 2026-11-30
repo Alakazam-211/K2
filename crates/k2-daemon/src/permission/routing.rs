@@ -273,7 +273,7 @@ mod tests {
     fn people() -> People {
         People {
             users: vec![
-                user("rosson", Role::Owner, false),
+                user("rosita", Role::Owner, false),
                 user("ada", Role::Admin, false),
                 user("dana", Role::Member, false),
                 user("gone", Role::Admin, true),
@@ -291,7 +291,7 @@ mod tests {
     fn the_push_goes_to_eligible_people_with_phones_only() {
         let p = people();
         let devices = vec![
-            device("d1", "rosson"),
+            device("d1", "rosita"),
             device("d2", "ada"),
             device("d3", "dana"),
             device("d4", "gone"),
@@ -300,19 +300,19 @@ mod tests {
         ];
         let yes = |_: &str| true;
         let no = |_: &str| false;
-        // Admin floor: rosson + ada + gone (disabled) are the logins.
-        let admin = eligible_people(&p, &["rosson".into(), "ada".into(), "gone".into()]);
-        assert_eq!(admin.iter().map(String::as_str).collect::<Vec<_>>(), ["ada", "gone", "owner", "rosson"]);
+        // Admin floor: rosita + ada + gone (disabled) are the logins.
+        let admin = eligible_people(&p, &["rosita".into(), "ada".into(), "gone".into()]);
+        assert_eq!(admin.iter().map(String::as_str).collect::<Vec<_>>(), ["ada", "gone", "owner", "rosita"]);
         let got = recipients(&p, &devices, &admin, &yes, &no);
         let people_got: Vec<(&str, Vec<&str>)> =
             got.iter().map(|r| (r.person.as_str(), r.device_usernames.iter().map(String::as_str).collect())).collect();
         assert_eq!(
             people_got,
-            vec![("ada", vec!["ada"]), ("owner", vec!["owner", "phone-owner"]), ("rosson", vec!["rosson"])],
+            vec![("ada", vec!["ada"]), ("owner", vec!["owner", "phone-owner"]), ("rosita", vec!["rosita"])],
             "the owner person gets the owner-token and linked phones; dana (member) and gone (disabled) never"
         );
         // Owner floor: no Admin.
-        let owner = eligible_people(&p, &["rosson".into()]);
+        let owner = eligible_people(&p, &["rosita".into()]);
         let got = recipients(&p, &devices, &owner, &yes, &no);
         assert!(got.iter().all(|r| r.person != "ada"), "{got:?}");
         // Nobody eligible has a phone: nothing at all, never "everyone".

@@ -1,5 +1,5 @@
 //! `/cli/people/picture*` — profile pictures for K2's own people (0.46.8,
-//! Rosson 2026-11-04): the owner and every Connect login on this server.
+//! 2026-11-04): the owner and every Connect login on this server.
 //!
 //! | Method | Path | Who | Acts on |
 //! |---|---|---|---|
@@ -8,7 +8,7 @@
 //! | POST | `/cli/people/picture` `{image, person?}` | a person | set or replace |
 //! | POST | `/cli/people/picture/clear` `{person?}` | a person | remove |
 //!
-//! - **Per server** (Rosson 2026-11-04): this server's own picture for the
+//! - **Per server**: this server's own picture for the
 //!   person. Nothing syncs from K2 Connect or other servers.
 //! - **Who may change whose** is the person names' rule
 //!   (`notify_routes::people_name_write`, Admin Access): your own always;

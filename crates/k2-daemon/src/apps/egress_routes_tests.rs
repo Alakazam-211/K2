@@ -52,7 +52,7 @@ fn fx(tag: &str) -> Fx {
         }
     }
     super::super::alerts::set_sink(Some(Box::new(|ws: &str, text: &str| MSGS.lock().unwrap().push((ws.into(), text.into())))));
-    super::super::egress_proxy::set_own_names_for_test(Some(vec!["rosson.k2.dev".into()]));
+    super::super::egress_proxy::set_own_names_for_test(Some(vec!["rosita.k2.dev".into()]));
     Fx { _db: db, _home: home, ws_a, ws_b }
 }
 
@@ -69,7 +69,7 @@ fn admin() -> Who {
 }
 
 fn owner_login() -> Who {
-    Who::Login { username: "rosson".into(), role: Role::Owner }
+    Who::Login { username: "rosita".into(), role: Role::Owner }
 }
 
 fn call(path: &str, who: &Who, body: J) -> Result<J, (u16, &'static str, String)> {
@@ -205,8 +205,8 @@ fn bad_own_and_private_hosts_are_refused_at_the_door() {
         ("10.0.0.5:443", codes::EGRESS_HOST_INVALID),
         ("169.254.169.254:80", codes::EGRESS_HOST_INVALID),
         ("[::1]:443", codes::EGRESS_HOST_INVALID),
-        ("rosson.k2.dev", codes::EGRESS_SELF),
-        ("jobs.rosson.k2.dev", codes::EGRESS_SELF),
+        ("rosita.k2.dev", codes::EGRESS_SELF),
+        ("jobs.rosita.k2.dev", codes::EGRESS_SELF),
     ] {
         let e = call("/cli/app/egress/add", &a, json!({"app": "jobs", "host": host})).unwrap_err();
         assert_eq!(e.1, code, "{host}");

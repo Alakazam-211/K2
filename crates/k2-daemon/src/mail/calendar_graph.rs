@@ -1050,7 +1050,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
 
-    const ME: &str = "rosson@contoso.com";
+    const ME: &str = "rosita@contoso.com";
     const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 
     #[derive(Debug, Clone)]
@@ -1598,7 +1598,7 @@ mod tests {
     fn list_maps_rights_from_ownership_edit_and_grant_level() {
         let cals = json!({ "value": [
             { "id": "C1", "name": "Calendar", "canEdit": true, "isDefaultCalendar": true,
-              "owner": { "address": "Rosson@Contoso.com" } },
+              "owner": { "address": "Rosita@Contoso.com" } },
             { "id": "C2", "name": "Boss", "canEdit": true, "owner": { "address": "boss@contoso.com" } },
         ]});
         let m = Mock::new(vec![(200, cals.clone())]);

@@ -544,9 +544,9 @@ mod tests {
         RenameNotice {
             v: RENAME_NOTICE_VERSION,
             workspace_id: "ws-1".into(),
-            handle: "k5-gardener".into(),
+            handle: "k4-gardener".into(),
             display_name: "K5 Gardener".into(),
-            previous_handle: "k2-gardener".into(),
+            previous_handle: "k3-gardener".into(),
             previous_display_name: "K2 Gardener".into(),
             seq: 1_760_000_000_000,
         }
@@ -556,11 +556,11 @@ mod tests {
     fn first_observation_is_a_baseline_then_changes_are_issued_once() {
         with_temp_home(|| {
             let mut cur = BTreeMap::new();
-            cur.insert("ws-1".to_string(), names("k2-gardener", "K2 Gardener"));
+            cur.insert("ws-1".to_string(), names("k3-gardener", "K2 Gardener"));
             let out = observe(&cur, |_| panic!("a baseline issues nothing")).expect("observe");
             assert_eq!(out, ObserveOutcome::Baseline(1));
 
-            cur.insert("ws-1".to_string(), names("k5-gardener", "K5 Gardener"));
+            cur.insert("ws-1".to_string(), names("k4-gardener", "K5 Gardener"));
             let mut seen = Vec::new();
             let out = observe(&cur, |c| {
                 seen.push(c.clone());
@@ -570,8 +570,8 @@ mod tests {
             let ObserveOutcome::Observed { issued, failed } = out else { panic!("observed") };
             assert_eq!(issued.len(), 1);
             assert!(failed.is_empty());
-            assert_eq!(seen[0].previous_handle, "k2-gardener");
-            assert_eq!(seen[0].handle, "k5-gardener");
+            assert_eq!(seen[0].previous_handle, "k3-gardener");
+            assert_eq!(seen[0].handle, "k4-gardener");
             assert_eq!(seen[0].previous_display_name, "K2 Gardener");
             let first_seq = seen[0].seq;
             assert!(first_seq > 0);
@@ -584,7 +584,7 @@ mod tests {
             })
             .expect("observe");
             assert!(seen[1].seq > first_seq, "{seen:?}");
-            assert_eq!(seen[1].previous_handle, "k5-gardener");
+            assert_eq!(seen[1].previous_handle, "k4-gardener");
 
             // Nothing changed since: nothing issued.
             observe(&cur, |_| panic!("no change, no notice")).expect("observe");
@@ -620,7 +620,7 @@ mod tests {
 
         // The payload names another workspace than the signal's from/to.
         let mut s = n.signal();
-        s.from = AgentAddress::Agent { workspace: WorkspaceId("ws-2".into()), name: "k5-gardener".into() };
+        s.from = AgentAddress::Agent { workspace: WorkspaceId("ws-2".into()), name: "k4-gardener".into() };
         assert_eq!(check_notice(&s).expect_err("from").code(), "rename_mismatch");
         let mut s = n.signal();
         s.to = AgentAddress::Workspace { workspace: WorkspaceId("ws-2".into()) };

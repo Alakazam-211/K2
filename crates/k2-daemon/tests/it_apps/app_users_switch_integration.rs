@@ -1,5 +1,5 @@
 //! "Let this agent manage its Apps' users" (`apps.manage-users`, migration
-//! 0225; Rosson 2026-10-26), end to end through the REAL dispatcher with
+//! 0225), end to end through the REAL dispatcher with
 //! nothing but the agent's passport once the owner has turned it on:
 //!
 //! - E2E: the agent installs a fresh App, makes a test guest of it in its
@@ -151,7 +151,7 @@ async fn an_agent_sets_up_a_fresh_app_and_a_test_guest_that_signs_in_with_only_i
     .unwrap();
     assert_eq!(r.status, 401, "never the box login: {}", r.body);
 
-    // The App's own code may get any room from its agent (Rosson 2026-11-03).
+    // The App's own code may get any room from its agent.
     let r = post(d.port, "/cli/app/grant", &agent, json!({"app": "uswapp", "kind": "guests-rooms", "rooms": [ws.handle, other.handle]})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     // Never: a test guest in another room, a box login, another workspace's App.

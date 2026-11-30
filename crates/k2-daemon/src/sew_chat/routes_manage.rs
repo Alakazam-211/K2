@@ -201,7 +201,7 @@ struct MemberBody {
     member: String,
 }
 
-/// Sew 0.6.0 (Rosson's ruling 1): box users (the owner, Connect logins)
+/// Sew 0.6.0: box users (the owner, Connect logins)
 /// are never members of a Space K2 switched (or is switching) to App
 /// governance. Sew refuses it too; K2 refuses first.
 pub(crate) fn refuse_box_user_in_governed(space_id: &str, member_id: &str) -> R<()> {

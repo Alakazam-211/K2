@@ -605,7 +605,7 @@ fn ask(caller: &OrgCaller, m: &Map<String, Value>, now: chrono::DateTime<chrono:
         ));
     }
     // The fan-out goes one member at a time through the server's wake
-    // governor (Rosson 2026-11-10): the first now when there's a slot, the
+    // governor: the first now when there's a slot, the
     // rest about every two minutes from the night pass, each after the one
     // before is done.
     let mut targets = targets;

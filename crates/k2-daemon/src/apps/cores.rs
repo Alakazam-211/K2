@@ -1,5 +1,5 @@
 //! Pre-approved App cores, the **Use** layer (prd-agent-app-permissions-v1
-//! rev 2 §3, slice B; 0.46.3, Rosson 2026-10-20).
+//! rev 2 §3, slice B; 0.46.3).
 //!
 //! A checkbox per core on the agent's workspace card (`projects.app_cores`,
 //! migration 0197): **Database**, **Files/rooms**, **Thread**, **Mail**

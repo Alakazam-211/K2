@@ -771,7 +771,7 @@ fn a_carry_import_matches_the_workspace_by_id_never_by_name() {
     });
 }
 
-/// H21 follow-up (Rosson 2026-10-16): the switch is the gate. Without
+/// H21 follow-up: the switch is the gate. Without
 /// "Allow managing server-wide secrets" no agent or shell tab reaches any
 /// carry route (403 → `k2` exit 3), and nothing is sealed or written.
 #[test]
@@ -1597,7 +1597,7 @@ fn a_person_given_secret_reaches_a_service_only_through_a_person() {
         r.delivery_ceiling = Some(Delivery::Env);
         r.human_given_override = Some(true);
         r.origin = "thread:card-1".into();
-        t.v.put(r, SecretBytes::from_slice(b"4242"), &Actor::Login { username: "rosson".into(), role: Role::Owner }).expect("put");
+        t.v.put(r, SecretBytes::from_slice(b"4242"), &Actor::Login { username: "rosita".into(), role: Role::Owner }).expect("put");
         let sel = Selector::user(Scope::workspace(ws.id.clone()), "MPC_PROGRESS_PIN");
         let share = |c: &VaultCaller, scoped: bool| {
             let mut b = json!({ "name": "MPC_PROGRESS_PIN", "to": "service:mpc-progress", "as": "env", "envName": "MPC_PROGRESS_PIN" });

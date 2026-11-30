@@ -1,5 +1,5 @@
 //! The open path (`prd-k2-app-runtime-v1` §4.1, §4.3, §8.2; S13, K5;
-//! Rosson's Q3 ruling 2026-10-17): the **relaxed container**.
+//! the Q3 ruling 2026-10-17): the **relaxed container**.
 //!
 //! An open-path App runs in the same rootless container as a guarded one,
 //! through the same `k2-app-engine` (protocol 3, `wall: relaxed`), and
@@ -26,7 +26,7 @@
 //! re-run takes a fresh snapshot. An agent's new service is held for the
 //! owner's in-person approval, one request per service (`publish_routes`;
 //! prd-agent-app-permissions-v1 N1 retired the standing approval). Existing `--cmd` services are untouched in
-//! 0.46.1 (Rosson: their environment ends in 0.46.4; in 0.46.3 an agent moves its own into an App, `k2 study app-move`). On a
+//! 0.46.1 (their environment ends in 0.46.4; in 0.46.3 an agent moves its own into an App, `k2 study app-move`). On a
 //! box where the open path isn't ready (macOS, no root helper, no engine,
 //! the runtime off) `k2 publish run --cmd` keeps 0.46.0's behaviour and
 //! says why.

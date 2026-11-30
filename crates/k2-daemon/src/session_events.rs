@@ -2071,9 +2071,9 @@ mod tests {
             pane_id: "term-1".into(),
             tab_id: "tab-1".into(),
             status: "stop".into(),
-            workspace_path: Some("/home/k2/agents/Cortana".into()),
+            workspace_path: Some("/home/k2/agents/Corvina".into()),
         });
-        assert_eq!(json_path["workspacePath"], "/home/k2/agents/Cortana");
+        assert_eq!(json_path["workspacePath"], "/home/k2/agents/Corvina");
         assert_keys(
             &json_path,
             &["kind", "paneId", "tabId", "status", "workspacePath"],
@@ -2162,11 +2162,11 @@ mod tests {
     fn tunnel_status_changed_frozen_contract() {
         let json = as_json(&SessionEvent::TunnelStatusChanged {
             running: true,
-            public_url: Some("https://rosson.k2.dev".into()),
+            public_url: Some("https://rosita.k2.dev".into()),
         });
         assert_eq!(json["kind"], "tunnel_status_changed");
         assert_eq!(json["running"], true);
-        assert_eq!(json["publicUrl"], "https://rosson.k2.dev");
+        assert_eq!(json["publicUrl"], "https://rosita.k2.dev");
         assert_keys(&json, &["kind", "running", "publicUrl"]);
     }
 
@@ -2196,11 +2196,11 @@ mod tests {
             },
         );
         let json = as_json(&SessionEvent::TunnelSubdomainsChanged {
-            primary: "rosson".into(),
+            primary: "rosita".into(),
             targets,
         });
         assert_eq!(json["kind"], "tunnel_subdomains_changed");
-        assert_eq!(json["primary"], "rosson");
+        assert_eq!(json["primary"], "rosita");
         assert_eq!(json["targets"]["staging"]["target"], "localhost:3000");
         assert_eq!(json["targets"]["staging"]["projectId"], "proj-uuid");
         assert_eq!(json["targets"]["preview"]["target"], "127.0.0.1:8080");

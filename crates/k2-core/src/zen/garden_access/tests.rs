@@ -131,7 +131,7 @@ fn add_and_remove_write_rows_history_and_access_audit() {
     let c = Change::new(Via::Settings, &owner, T0).route("/cli/zen/garden/access");
     assert!(add(&conn, "g-fleet", "w-ana", &c).expect("add"));
     assert!(!add(&conn, "g-fleet", "w-ana", &c).expect("add again"), "a second add is a no-op");
-    let card = Actor::Login("rosson".into());
+    let card = Actor::Login("rosita".into());
     assert!(add(&conn, "g-fleet", "w-ops", &Change::new(Via::Card, &card, T0 + 5).card("card-1")).expect("card add"));
     assert!(add(&conn, "g-sales", "w-ana", &Change::new(Via::Migration, &Actor::Migration, T0 + 6)).expect("migration"));
 
@@ -166,8 +166,8 @@ fn add_and_remove_write_rows_history_and_access_audit() {
     assert_eq!(
         kinds,
         vec![
-            (EventKind::AccessRemoved, "login:rosson"),
-            (EventKind::AccessAdded, "login:rosson"),
+            (EventKind::AccessRemoved, "login:rosita"),
+            (EventKind::AccessAdded, "login:rosita"),
             (EventKind::AccessAdded, "owner"),
         ],
         "newest first, one line per real change: {h:?}"

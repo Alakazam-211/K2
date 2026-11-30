@@ -1,9 +1,9 @@
-//! Profile pictures for K2's own people (0.46.8, Rosson 2026-11-04): the
+//! Profile pictures for K2's own people (0.46.8): the
 //! owner and every Connect login on this server. App users have theirs in
 //! skin.db (`skin::profile`); agents have `k2 agent identity`.
 //!
 //! - **Per server.** Each server keeps its own picture for each person
-//!   (Rosson 2026-11-04). Nothing here syncs from K2 Connect or other
+//!. Nothing here syncs from K2 Connect or other
 //!   servers, or pushes to them.
 //! - **Keyed by the stable id.** The owner person is `owner` (the owner
 //!   token and every owner-linked login); a Connect login is

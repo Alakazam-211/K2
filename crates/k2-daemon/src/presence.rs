@@ -1111,7 +1111,7 @@ mod tests {
         assert_eq!(rows[1].color, k2_core::person_color::hash_color("anna"));
         let json = serde_json::to_value(&rows[0]).expect("json");
         assert_eq!(json["color"], "#4f46e5");
-        let out = summarize(&rows, &[wref("id-a", "A", "/w/a", "a")], "Rosson");
+        let out = summarize(&rows, &[wref("id-a", "A", "/w/a", "a")], "Rosita");
         assert_eq!(out[0].people[0].color, "#4f46e5");
         assert_eq!(out[0].people[1].color, k2_core::person_color::hash_color("anna"));
     }
@@ -1126,28 +1126,28 @@ mod tests {
         map.insert(
             "owner".to_string(),
             k2_core::person_name::NameEntry {
-                first_name: Some("Rosson".into()),
+                first_name: Some("Rosita".into()),
                 last_name: Some("Long".into()),
-                display_name: "Rosson Long".into(),
+                display_name: "Rosita Long".into(),
             },
         );
         paint_names(&mut rows, &map);
-        assert_eq!(rows[0].display_name, "Rosson Long");
+        assert_eq!(rows[0].display_name, "Rosita Long");
         assert_eq!(rows[1].display_name, "anna");
         assert_eq!(rows[1].first_name, None);
         let json = serde_json::to_value(&rows[0]).expect("json");
-        assert_eq!(json["firstName"], "Rosson");
+        assert_eq!(json["firstName"], "Rosita");
         assert_eq!(json["lastName"], "Long");
-        assert_eq!(json["displayName"], "Rosson Long");
+        assert_eq!(json["displayName"], "Rosita Long");
         assert_eq!(json["user"], "owner", "the roster key stays the identity");
         let json = serde_json::to_value(&rows[1]).expect("json");
         assert_eq!(json["firstName"], serde_json::Value::Null, "unset names are null on the wire");
         assert_eq!(json["lastName"], serde_json::Value::Null);
-        let out = summarize(&rows, &[wref("id-a", "A", "/w/a", "a")], "Rosson L");
+        let out = summarize(&rows, &[wref("id-a", "A", "/w/a", "a")], "Rosita L");
         let owner = &out[0].people[0];
-        assert_eq!(owner.name, "Rosson L", "`name` is still the owner display name");
-        assert_eq!(owner.display_name, "Rosson Long");
-        assert_eq!(owner.first_name.as_deref(), Some("Rosson"));
+        assert_eq!(owner.name, "Rosita L", "`name` is still the owner display name");
+        assert_eq!(owner.display_name, "Rosita Long");
+        assert_eq!(owner.first_name.as_deref(), Some("Rosita"));
         let json = serde_json::to_value(&out[0].people[1]).expect("json");
         assert_eq!(json["displayName"], "anna");
         assert_eq!(json["firstName"], serde_json::Value::Null);
@@ -1184,28 +1184,28 @@ mod tests {
     #[test]
     fn summarize_folds_paths_onto_owning_workspace() {
         let roster = vec![
-            ru("owner", "owner", &["/w/cortana", "/w/cortana/.worktrees/a"]),
-            ru("anna", "member", &["/w/cortana/sub", "/w/nested/inner"]),
+            ru("owner", "owner", &["/w/corvina", "/w/corvina/.worktrees/a"]),
+            ru("anna", "member", &["/w/corvina/sub", "/w/nested/inner"]),
             ru("idle", "admin", &[]),
             ru("stray", "member", &["/elsewhere"]),
         ];
         let refs = vec![
-            wref("id-c", "Cortana", "/w/cortana", "cortana"),
+            wref("id-c", "Corvina", "/w/corvina", "corvina"),
             wref("id-n", "Nested", "/w/nested", ""),
             wref("id-i", "Inner", "/w/nested/inner", "inner"),
         ];
-        let out = summarize(&roster, &refs, "Rosson");
+        let out = summarize(&roster, &refs, "Rosita");
         let paths: Vec<&str> = out.iter().map(|w| w.path.as_str()).collect();
-        assert_eq!(paths, vec!["/elsewhere", "/w/cortana", "/w/nested/inner"]);
+        assert_eq!(paths, vec!["/elsewhere", "/w/corvina", "/w/nested/inner"]);
 
         let c = &out[1];
         assert_eq!(c.workspace_id.as_deref(), Some("id-c"));
-        assert_eq!(c.handle.as_deref(), Some("cortana"));
+        assert_eq!(c.handle.as_deref(), Some("corvina"));
         assert_eq!(c.count, 2, "owner counted once despite two sockets: {c:?}");
         assert_eq!(
             c.people,
             vec![
-                SummaryPerson { user: "owner".into(), name: "Rosson".into(), role: "owner".into(), color: String::new(), first_name: None, last_name: None, display_name: String::new() },
+                SummaryPerson { user: "owner".into(), name: "Rosita".into(), role: "owner".into(), color: String::new(), first_name: None, last_name: None, display_name: String::new() },
                 SummaryPerson { user: "anna".into(), name: "anna".into(), role: "member".into(), color: String::new(), first_name: None, last_name: None, display_name: String::new() },
             ]
         );
@@ -1230,7 +1230,7 @@ mod tests {
 
     #[test]
     fn summarize_empty_roster_is_empty() {
-        let refs = vec![wref("id-c", "Cortana", "/w/cortana", "cortana")];
+        let refs = vec![wref("id-c", "Corvina", "/w/corvina", "corvina")];
         assert!(summarize(&[], &refs, "owner").is_empty());
     }
 

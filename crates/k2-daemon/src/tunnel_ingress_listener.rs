@@ -351,8 +351,8 @@ mod tests {
         let mut clear = TcpStream::connect(("127.0.0.1", port)).await.expect("connect clear");
         clear
             .write_all(
-                b"GET /ping HTTP/1.1\r\nHost: rosson.k2.dev\r\nX-Forwarded-Proto: https\r\n\
-                  Forwarded: proto=https;host=rosson.k2.dev\r\nX-Forwarded-Ssl: on\r\n\r\n",
+                b"GET /ping HTTP/1.1\r\nHost: rosita.k2.dev\r\nX-Forwarded-Proto: https\r\n\
+                  Forwarded: proto=https;host=rosita.k2.dev\r\nX-Forwarded-Ssl: on\r\n\r\n",
             )
             .await
             .expect("write");

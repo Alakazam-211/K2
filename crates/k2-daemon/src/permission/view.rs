@@ -16,7 +16,7 @@
 //! - the doc's `id` and `seq` never change;
 //! - the current Settings state is shown: `check` runs at render (A1's
 //!   `limits::cached_check`, 2 s per request), so a satisfied pending card
-//!   is drawn `already_done` with one option, `Close` (§4.2, Rosson Q1).
+//!   is drawn `already_done` with one option, `Close` (§4.2).
 //!
 //! **The stored view.** A1 writes the card's view (`choice.action.view`,
 //! a `PermissionView` / `BatchView`, `present::view_for` with a neutral

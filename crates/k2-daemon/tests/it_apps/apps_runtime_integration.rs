@@ -584,7 +584,7 @@ async fn s7_passport_rules_and_memory_setting() {
 
     // The memory setting: set and clear (the user decides; none = no limit).
     // A "Build and run Apps" agent sets up to 2 GiB itself; past its
-    // default limits the change is held for the owner (Rosson 2026-10-20).
+    // default limits the change is held for the owner.
     let r = post(d.port, "/cli/app/config", &pass, json!({"app": "s7mine-app", "memory": "2G"})).await;
     assert_eq!((r.status, r.json()["status"].as_str()), (200, None), "{}", r.body);
     assert_eq!(r.json()["app"]["memoryLimitBytes"], 2i64 << 30);

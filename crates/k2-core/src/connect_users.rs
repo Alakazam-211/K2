@@ -295,8 +295,8 @@ struct StoredConnectUser {
     fixed_password: bool,
 }
 
-/// Clone permissions (prd-clone-carries-threads-and-vault-v1 D2, Rosson
-/// 2026-10-16): "Can clone" defaults ON, so a row stored before 0.46.0 (no
+/// Clone permissions (prd-clone-carries-threads-and-vault-v1 D2):
+/// "Can clone" defaults ON, so a row stored before 0.46.0 (no
 /// field) keeps today's behaviour; the Owner turns it off per person.
 fn default_can_clone() -> bool {
     true
@@ -2881,7 +2881,7 @@ fn lookup_session(token: &str) -> Lookup {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// Companion device sign-in (phone-web-off, Rosson 2026-10-24)
+// Companion device sign-in (phone-web-off)
 // ─────────────────────────────────────────────────────────────────────
 //
 // "Web access off" (`webClientEnabled=false`) shuts the browser door, but

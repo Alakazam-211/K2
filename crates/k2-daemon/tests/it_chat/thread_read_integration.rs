@@ -778,7 +778,7 @@ async fn badge_key_is_one_per_person_across_logins_and_never_a_name() {
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(serde_json::json!({ "accounts": ["trkphone"] })));
         // Connect usernames are [a-z0-9_-] only; an email-like name is
         // covered by the k2-core privacy test.
-        let mail = login(port, "rosson_long-2");
+        let mail = login(port, "rosita_long-2");
         let key_of = |tok: &str| unread(port, tok)["badgeKey"].as_str().expect("badgeKey").to_string();
         let owner_key = key_of(OWNER_TOKEN);
         assert_eq!(owner_key.len(), 32);
@@ -786,7 +786,7 @@ async fn badge_key_is_one_per_person_across_logins_and_never_a_name() {
         assert_eq!(key_of(&phone), owner_key, "the owner token and a linked login are one person: one key");
         let mail_key = key_of(&mail);
         assert_ne!(mail_key, owner_key, "another person, another key");
-        assert!(!mail_key.contains("rosson") && !owner_key.contains("owner") && !owner_key.contains("trkphone"));
+        assert!(!mail_key.contains("rosita") && !owner_key.contains("owner") && !owner_key.contains("trkphone"));
 
         // Stable across a fresh session of the same login, and handed back
         // on register-device and GET /cli/push/device.

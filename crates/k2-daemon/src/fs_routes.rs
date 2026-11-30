@@ -889,7 +889,7 @@ fn handle_skin_write_file(body: &[u8], pass: &SkinPass) -> CliResponse {
         Ok(r) => r,
         Err(e) => return e,
     };
-    // Rosson R2: `.k2/heartbeats/**` is not files:write ground. Only each
+    // `.k2/heartbeats/**` is not files:write ground. Only each
     // heartbeat's WAKEUP.md, and only with heartbeats:write.
     if crate::heartbeat_app_routes::lexically_in_heartbeats(&rel) {
         return skin_write_heartbeat_wakeup(pass, &resolved, &rel, &content);
@@ -1183,7 +1183,7 @@ fn scope_write_target(
 
 // ── Agent config folder (GH#72) ────────────────────────────────────────
 //
-// Rosson 2026-10-14: an App guest's `files:write` stops at the room's
+// An App guest's `files:write` stops at the room's
 // `.k2/` folder (the agent's own config: its role, inbox, skills) unless
 // the guest's grant carries the opt-in `files:agentconfig` for that room.
 // Reads are unchanged. Every guest write door (write-file, upload-binary,

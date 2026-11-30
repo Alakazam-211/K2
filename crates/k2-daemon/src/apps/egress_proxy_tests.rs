@@ -23,7 +23,7 @@ fn seams() {
     set_recorder(Some(Arc::new(|app: &str, host: &str, port: u16, through: bool, _rule: Option<&HostSpec>, code: &str| {
         SEEN.lock().unwrap().push((app.into(), host.into(), port, through, code.into()));
     })));
-    set_own_names_for_test(Some(vec!["rosson.k2.dev".into(), "jobs.example.com".into()]));
+    set_own_names_for_test(Some(vec!["rosita.k2.dev".into(), "jobs.example.com".into()]));
 }
 
 fn seen(app: &str) -> Vec<(String, u16, bool, String)> {
@@ -226,8 +226,8 @@ fn policy_check_refuses_own_local_and_unlisted_names() {
     assert_eq!(check("chk", "api.example.com", 443).unwrap(), Verdict::Listed(pol::parse_spec("api.example.com").unwrap()));
     assert!(matches!(check("chk", "a.wild.example.test", 443).unwrap(), Verdict::Listed(_)));
     assert_eq!(check("chk", "api.example.com", 80).unwrap_err().code, codes::DENIED);
-    assert_eq!(check("chk", "rosson.k2.dev", 443).unwrap_err().code, codes::SELF);
-    assert_eq!(check("chk", "jobs.rosson.k2.dev", 443).unwrap_err().code, codes::SELF, "nested App names route here too");
+    assert_eq!(check("chk", "rosita.k2.dev", 443).unwrap_err().code, codes::SELF);
+    assert_eq!(check("chk", "jobs.rosita.k2.dev", 443).unwrap_err().code, codes::SELF, "nested App names route here too");
     assert_eq!(check("chk", "jobs.example.com", 443).unwrap_err().code, codes::SELF, "a bound custom name");
     assert!(check("chk", "x.jobs.example.com", 443).is_err(), "not listed (not own: only exact custom names)");
     assert_eq!(check("chk", "localhost", 443).unwrap_err().code, codes::DENIED);
@@ -237,7 +237,7 @@ fn policy_check_refuses_own_local_and_unlisted_names() {
     // Broad lets public names through, never own or local ones.
     set_policy("chk", Policy { broad: true, allowed: vec![] });
     assert_eq!(check("chk", "evil.example.com", 443).unwrap(), Verdict::Broad);
-    assert_eq!(check("chk", "rosson.k2.dev", 443).unwrap_err().code, codes::SELF);
+    assert_eq!(check("chk", "rosita.k2.dev", 443).unwrap_err().code, codes::SELF);
     // The key-proxy seam: same rules, vetted addresses back.
     set_policy("chk", allow(&["up.example.test:9443"]));
     assert_eq!(check_for_key_proxy("chk", "UP.example.test", 9443).unwrap(), vec![SocketAddr::from(([127, 0, 0, 1], 9443))]);
@@ -261,7 +261,7 @@ fn a_build_window_lets_only_the_registries_through_while_it_lasts() {
         assert!(matches!(check("bw", "files.pythonhosted.org", 443).unwrap(), Verdict::Listed(_)));
         assert_eq!(check("bw", "registry.npmjs.org", 80).unwrap_err().code, codes::DENIED, "HTTPS only");
         assert_eq!(check("bw", "evil.example.com", 443).unwrap_err().code, codes::DENIED, "registry-only egress");
-        assert_eq!(check("bw", "rosson.k2.dev", 443).unwrap_err().code, codes::SELF, "never this box");
+        assert_eq!(check("bw", "rosita.k2.dev", 443).unwrap_err().code, codes::SELF, "never this box");
         assert!(matches!(check("bw", "api.example.com", 443).unwrap(), Verdict::Listed(_)), "the App's own list still applies");
         assert_eq!(check("other", "registry.npmjs.org", 443).unwrap_err().code, codes::DENIED, "only the building App's slot");
         let inner = build_window("bw");
@@ -303,7 +303,7 @@ fn connect_tunnels_allowed_hosts_and_refuses_the_rest() {
     for (target, code) in [
         (format!("other.example.test:{up}"), codes::DENIED),
         ("up.example.test:1".to_string(), codes::DENIED),
-        ("rosson.k2.dev:443".to_string(), codes::SELF),
+        ("rosita.k2.dev:443".to_string(), codes::SELF),
         ("localhost:443".to_string(), codes::DENIED),
         ("169.254.169.254:80".to_string(), codes::DENIED),
         ("10.0.0.5:443".to_string(), codes::DENIED),
@@ -333,7 +333,7 @@ fn connect_tunnels_allowed_hosts_and_refuses_the_rest() {
     let s = seen(app);
     assert!(s.contains(&("up.example.test".into(), up, true, "ok".into())), "{s:?}");
     assert!(s.contains(&("other.example.test".into(), up, false, codes::DENIED.into())), "{s:?}");
-    assert!(s.contains(&("rosson.k2.dev".into(), 443, false, codes::SELF.into())), "{s:?}");
+    assert!(s.contains(&("rosita.k2.dev".into(), 443, false, codes::SELF.into())), "{s:?}");
     // The log has one line per connection, host and port only.
     let log = wait_log(app, "the ok tunnel", |l| l["result"] == "ok" && l["host"] == "up.example.test");
     assert!(log.iter().any(|l| l["result"] == "ok" && l["up"] == 5 && l["down"] == 10), "bytes both ways: {log:?}");

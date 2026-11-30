@@ -1,5 +1,5 @@
-//! Agents review the K5 rooms' transcripts after a call (K2 0.46.11; Rosson
-//! 2026-11-10). The store is `k2_core::voice_transcripts`.
+//! Agents review the K5 rooms' transcripts after a call (K2 0.46.11).
+//! The store is `k2_core::voice_transcripts`.
 //!
 //! ```text
 //! GET  /cli/voice/recordings[?room=&after=&limit=]   the K5 rooms' recordings (no text)
@@ -31,8 +31,8 @@
 //! and per agent). The notifier follows the K5 Space's recordings list
 //! while any subscription exists.
 //!
-//! **The K5 rooms' consent mode** ([`ensure_consent_mode`], Rosson
-//! 2026-11-10): in K2's own rooms people are told a recording is on and
+//! **The K5 rooms' consent mode** ([`ensure_consent_mode`]):
+//! in K2's own rooms people are told a recording is on and
 //! can't opt out: K2 sets each room's `require_consent` (declining means not
 //! joining), and Sew drops a person who doesn't answer in time
 //! (`recording.consent_prompt_timeout_ms`, set when recording is enabled).
@@ -801,7 +801,7 @@ pub async fn run_notifier() {
 // ── the K5 rooms' consent mode ───────────────────────────────────────
 
 /// The body K2 sends each K5 room: declining the notice means not joining
-/// (Rosson 2026-11-10: in K2's own rooms people are told, and can't stay in
+/// (in K2's own rooms people are told, and can't stay in
 /// unrecorded). Sew drops a person who doesn't answer within
 /// `recording.consent_prompt_timeout_ms`.
 pub fn consent_mode_body() -> Value {

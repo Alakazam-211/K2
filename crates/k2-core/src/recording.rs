@@ -9,7 +9,7 @@
 //! | Const | What it holds back |
 //! |---|---|
 //! | [`RECORDING_IN_APPS`] | `voice:record` in a manifest's caps and in role room lines ([`crate::skin::parse_caps`], `deploy::validate`), and with it Meet's `requires.k2 >= 0.46.11`, and the grandfather step of the cap rollout. **On** since the pin slice (Sew 0.9.0 pin day, S9, K2 0.46.11) |
-//! | [`CLIENT_CONSENT_SHEET`] | the K5 rooms' "require recording" switch (`POST /cli/voice/recording/settings` `required`): a required room holds every join for the notice, so it waited for K2's desktop to answer one (K-g, S7; Rosson's answer 6). **On** since K-g (K2 0.46.11) |
+//! | [`CLIENT_CONSENT_SHEET`] | the K5 rooms' "require recording" switch (`POST /cli/voice/recording/settings` `required`): a required room holds every join for the notice, so it waited for K2's desktop to answer one (K-g, S7). **On** since K-g (K2 0.46.11) |
 //!
 //! Tests flip them through [`set_for_tests`]; nothing else does.
 
@@ -22,8 +22,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const RECORDING_IN_APPS: bool = true;
 
 /// K2's desktop answers recording notices (K-g). On since K2 0.46.11: in
-/// K2's own rooms the notice is "OK" (the person's grant) or "Leave call"
-/// (Rosson 2026-11-10), so the K5 rooms' "require recording" switch is
+/// K2's own rooms the notice is "OK" (the person's grant) or "Leave call",
+/// so the K5 rooms' "require recording" switch is
 /// available to the owner.
 pub const CLIENT_CONSENT_SHEET: bool = true;
 

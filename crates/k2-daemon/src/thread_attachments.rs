@@ -20,7 +20,7 @@
 //!   SVG), made by `k2_core::overlay::thumbs` and cached. An SVG is never
 //!   served raw: thumb and preview both answer the allowlist rewrite
 //!   (`sanitized: true`).
-//! - **Downloads** (0.46.3, Rosson 2026-10-22): `mode=download` is the
+//! - **Downloads** (0.46.3): `mode=download` is the
 //!   explicit save, the same chunks as `range` plus `name` and `mime`. A
 //!   person (owner token, Connect logins) may save whatever they may open;
 //!   an App guest also needs `files:download` in the room (403
@@ -391,7 +391,7 @@ pub(crate) fn serve(
             }
             return cap_refused(crate::skin_routes::FILES_READ);
         }
-        // The explicit save is its own grant (Rosson 2026-10-22): a guest
+        // The explicit save is its own grant: a guest
         // who may open the file may save it only with files:download in
         // the room. Checked before the file is touched (no existence
         // oracle beyond what opening already shows).

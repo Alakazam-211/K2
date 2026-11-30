@@ -1,5 +1,5 @@
 //! Hosted mail forwards: the routes (prd-hostmail-external-forwarding-v1
-//! §3.3, §4.1; vs-live FW-A7–FW-A10, FW-A12; Rosson's rulings 2026-10-30 and
+//! §3.3, §4.1; vs-live FW-A7–FW-A10, FW-A12; the rulings 2026-10-30 and
 //! 2026-11-02).
 //!
 //! ```text
@@ -40,7 +40,7 @@
 //! (bounces pause them) and are listed for the owner
 //! (`forward_verify::note_cant_arrive`).
 //!
-//! **Opt-out** (Rosson 2026-11-02). Every forward goes active at once. An
+//! **Opt-out**. Every forward goes active at once. An
 //! outside address first gets one email saying so, with a stop link
 //! ([`tells_destination`] is the one place that decides;
 //! `forward_verify::tell_destination` sends it). A failed email is shown and
@@ -55,7 +55,7 @@
 //! waits its turn (`forward_verify`, "Pacing"). Outside forwards keep a local
 //! copy by default.
 //!
-//! **Who** (Rosson 2026-10-30): the owner, an Admin, the mailbox's person,
+//! **Who**: the owner, an Admin, the mailbox's person,
 //! and any agent with mail-manage on ("Allow agents to manage hosted mail
 //! on this host") can set, change and remove forwards, outside ones
 //! included, with no per-forward owner OK. What still applies: the stop
@@ -407,7 +407,7 @@ impl Dest {
 }
 
 /// The one place that decides what a new destination goes through before
-/// mail flows there. Today (Rosson 2026-11-02): an outside address is told,
+/// mail flows there. Today: an outside address is told,
 /// with a stop link; a same-box one isn't. Nothing asks for a confirm.
 pub fn tells_destination(dest: &Dest) -> bool {
     matches!(dest, Dest::External(_))

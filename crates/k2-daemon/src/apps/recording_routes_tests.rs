@@ -86,7 +86,7 @@ fn a_sew_without_app_recording_takes_nothing() {
     assert_eq!(v["recording"], json!({}), "nothing stored: {v}");
 }
 
-/// Rosson's answer 3, PRD §8 K-c: `required` and `server_read` go on for
+/// Answer 3, PRD §8 K-c: `required` and `server_read` go on for
 /// the owner only. An agent (its own App, both switches on) gets
 /// `owner_only` naming the card; an Admin login gets `owner_only`; nothing is
 /// stored for them. The owner turns them on with no confirm (0.47.0: the

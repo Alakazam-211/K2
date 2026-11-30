@@ -163,13 +163,13 @@ impl FakeSandData {
 }
 
 /// Sample entries (one of each observed kind). Visible chat: m1 (human),
-/// m2 (peer, from Cortana), s1 (agent text), m3 (agent → Jarvis), s2
+/// m2 (peer, from Corvina), s1 (agent text), m3 (agent → Jarvis), s2
 /// (widget → open in app). Hidden: e1, x1, f1, a tool-call and a branched
 /// row.
 pub fn sample_entries() -> Vec<Value> {
     vec![
         json!({"kind":"message","id":"m1","role":"user","content":"Can you check the build?","isStreaming":false,"clientNonce":"n1","timestampMs":1_791_990_000_000_i64}),
-        json!({"kind":"message","id":"m2","role":"user","content":"[from Cortana] [k2g] hi","isStreaming":false,"timestampMs":1_791_990_001_000_i64,"fromAgent":{"id":"0e5f5de8-0000-0000-0000-000000000000","name":"Cortana"}}),
+        json!({"kind":"message","id":"m2","role":"user","content":"[from Corvina] [k2g] hi","isStreaming":false,"timestampMs":1_791_990_001_000_i64,"fromAgent":{"id":"0e5f5de8-0000-0000-0000-000000000000","name":"Corvina"}}),
         json!({"kind":"tool-call","id":"t1","name":"Shell","timestampMs":1_791_990_002_000_i64}),
         json!({"kind":"send-message","id":"s1","message":{"type":"text","content":"Build is green."},"timestampMs":1_791_990_060_000_i64}),
         json!({"kind":"message","id":"m3","role":"assistant","content":"Pinging Jarvis…","isStreaming":false,"timestampMs":1_791_990_070_000_i64,"toAgent":{"id":"1a2b3c4d-0000-0000-0000-000000000000","name":"Jarvis","kind":"agent"}}),

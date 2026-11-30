@@ -7,7 +7,7 @@
 //! by naming the workspace the mailbox sits in. Nothing logged it, and a
 //! read marked the mail read.
 //!
-//! **The rule (Rosson, 2026-11-10).** A *person's mailbox* (a hosted
+//! **The rule (2026-11-10).** A *person's mailbox* (a hosted
 //! address with `person_mailbox = 1` or a `person_principal`, and every
 //! linked inbox, which is always someone's own account) may be used only
 //! by that person, an Admin or the Owner. Everyone else gets the same

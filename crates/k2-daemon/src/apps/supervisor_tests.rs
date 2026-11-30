@@ -1003,7 +1003,7 @@ fn a_failed_rehost_is_quiet_and_keeps_the_old_instance() {
     assert!(lines_for(id).iter().any(|l| l.contains(&format!("{id} rehost {dep} failed"))), "{:?}", lines_for(id));
 }
 
-/// Rosson Q4 + Q16 "pause briefly and update": the old instance stops
+/// Q4 + Q16 "pause briefly and update": the old instance stops
 /// first, then the new one starts; when the new one fails, the live Seed
 /// starts again by itself (the App never stays down).
 #[test]

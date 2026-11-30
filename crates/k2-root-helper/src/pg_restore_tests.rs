@@ -60,7 +60,7 @@ fn controldata_id(root: &Path) -> String {
 /// restore tools faked, the source answering a WAL switch and its
 /// archiver, and a restore promoting at once.
 fn archiving_box() -> (T, W) {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     ok(&t.call(&["pg", "ensure-cluster", "17-feedback", "5434", "--wal-archive"]));
     let root = t.root.clone();
     let mut b = w.borrow_mut();
@@ -169,7 +169,7 @@ fn basebackup_writes_its_info_and_keeps_seven() {
 
 #[test]
 fn basebackup_refuses_without_archiving_and_on_any_other_cluster() {
-    let (t, _w) = akzm_box();
+    let (t, _w) = akri_box();
     ok(&t.call(&["pg", "ensure-cluster", "17-feedback", "5434"]));
     assert!(err_of(&t.call(&["pg", "basebackup", "17-feedback"])).starts_with("no_archive"));
     assert!(err_of(&t.call(&["pg", "basebackup", "17-k2db"])).starts_with("not_k2_cluster"));

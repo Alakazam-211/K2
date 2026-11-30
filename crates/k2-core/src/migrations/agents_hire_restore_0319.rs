@@ -1,5 +1,5 @@
 //! `agents_hire_restore_0319` — hiring back for the workspaces that had it
-//! (Rosson, 0.46.16). The second half of migration 0319.
+//! (0.46.16). The second half of migration 0319.
 //!
 //! Before 0.46.12 nothing gated an agent's own `k2 agent hire`. Migration
 //! 0299 made "Let this agent hire agents" its own switch and turned it on

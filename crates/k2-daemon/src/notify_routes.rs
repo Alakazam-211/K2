@@ -20,7 +20,7 @@
 //! passports and app passes fail that arm's `token_ok` and get a 403.
 //! There are no `?user=` params: floors are per path (TP19).
 //!
-//! **Admins are read-only on other people (Rosson 2026-10-11):** an Admin
+//! **Admins are read-only on other people:** an Admin
 //! sees everyone on `GET /cli/notify/admin` and may set workspace
 //! defaults, but only the Owner (owner token or an Owner-role login) may
 //! change another person's switches.
@@ -1007,7 +1007,7 @@ mod tests {
     #[test]
     fn own_prefs_get_lists_every_workspace_with_sources() {
         let f = fixture();
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         let v = ok(get(PREFS_PATH, &Actor::owner_token()));
         assert_eq!(v["principal"], "owner");
         assert_eq!(v["aliases"], serde_json::json!([]), "an unlinked Owner-role login is not the owner (0.46.0)");
@@ -1021,13 +1021,13 @@ mod tests {
         assert_eq!(a["name"], "alpha");
         assert!(a.get("updatedBy").is_none(), "updatedBy only for source=user");
         // Unlinked, the Owner-role phone login is its own person (0.46.0)…
-        let phone = ok(get(PREFS_PATH, &Actor::login("rosson")));
-        assert_eq!(phone["principal"], "rosson");
+        let phone = ok(get(PREFS_PATH, &Actor::login("rosita")));
+        assert_eq!(phone["principal"], "rosita");
         // …and once linked it is the same person as the owner token.
-        ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["rosson"] }), &Actor::owner_token()));
-        let phone = ok(get(PREFS_PATH, &Actor::login("rosson")));
+        ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["rosita"] }), &Actor::owner_token()));
+        let phone = ok(get(PREFS_PATH, &Actor::login("rosita")));
         assert_eq!(phone["principal"], "owner");
-        assert_eq!(ok(get(PREFS_PATH, &Actor::owner_token()))["aliases"], serde_json::json!(["rosson"]));
+        assert_eq!(ok(get(PREFS_PATH, &Actor::owner_token()))["aliases"], serde_json::json!(["rosita"]));
     }
 
     #[test]
@@ -1105,10 +1105,10 @@ mod tests {
         let f = fixture();
         add("gina", Role::Admin);
         add("mo", Role::Member);
-        add("rosson", Role::Owner);
-        // rosson is the owner's phone: linked (0.46.0 — only linked logins
+        add("rosita", Role::Owner);
+        // rosita is the owner's phone: linked (0.46.0 — only linked logins
         // fold into the owner person).
-        ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["rosson"] }), &Actor::owner_token()));
+        ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["rosita"] }), &Actor::owner_token()));
         // Member: role_required on both admin paths.
         for r in [get(ADMIN_PATH, &Actor::login("mo")), post(ADMIN_SET_PATH, serde_json::json!({}), &Actor::login("mo"))] {
             assert_eq!(r.status, "403 Forbidden", "{}", r.body);
@@ -1119,7 +1119,7 @@ mod tests {
         let v = ok(get(ADMIN_PATH, &gina));
         let people: Vec<&str> = v["people"].as_array().expect("people").iter().map(|p| p["principal"].as_str().expect("p")).collect();
         assert_eq!(people, vec!["owner", "gina", "mo"]);
-        assert_eq!(v["people"][0]["logins"], serde_json::json!(["owner", "rosson"]));
+        assert_eq!(v["people"][0]["logins"], serde_json::json!(["owner", "rosita"]));
         // …and may set a workspace default…
         let v = ok(post(ADMIN_SET_PATH, serde_json::json!({ "default": { "projectId": f.alpha, "threadPush": false } }), &gina));
         let d = v["defaults"].as_array().expect("defaults").iter().find(|d| d["projectId"] == f.alpha.as_str()).expect("alpha");
@@ -1128,7 +1128,7 @@ mod tests {
         // …but may NOT change another person's switches — not a Member's,
         // not the owner's, not another Admin's.
         let mut rx = crate::session_events::subscribe();
-        for target in ["mo", "owner", "rosson"] {
+        for target in ["mo", "owner", "rosita"] {
             let r = post(ADMIN_SET_PATH, serde_json::json!({ "principal": target, "server": { "enabled": false } }), &gina);
             assert_eq!(r.status, "403 Forbidden", "{target}: {}", r.body);
             assert!(r.body.contains("owner_only"), "{}", r.body);
@@ -1144,7 +1144,7 @@ mod tests {
     fn the_owner_sets_other_peoples_rows_and_they_see_who() {
         let f = fixture();
         add("gina", Role::Admin);
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         let mut rx = crate::session_events::subscribe();
         // Owner token sets an Admin's workspace switch.
         ok(post(
@@ -1154,11 +1154,11 @@ mod tests {
         ));
         // An Owner-role login has the Owner's power too, but unlinked it is
         // its own person (0.46.0), so it signs as itself.
-        ok(post(ADMIN_SET_PATH, serde_json::json!({ "principal": "gina", "server": { "enabled": false } }), &Actor::login("rosson")));
+        ok(post(ADMIN_SET_PATH, serde_json::json!({ "principal": "gina", "server": { "enabled": false } }), &Actor::login("rosita")));
         assert_eq!(drain_notify_events(&mut rx), 2);
         let g = ok(get(PREFS_PATH, &Actor::login("gina")));
         assert_eq!(ws(&g, &f.alpha)["updatedBy"], "owner", "gina sees who set it");
-        assert_eq!(g["server"]["updatedBy"], "rosson");
+        assert_eq!(g["server"]["updatedBy"], "rosita");
         // gina can Reset her row herself.
         let g = ok(post(PREFS_PATH, serde_json::json!({ "workspace": { "projectId": f.alpha, "threadPush": null } }), &Actor::login("gina")));
         assert_eq!(ws(&g, &f.alpha)["source"], "fallback");
@@ -1198,7 +1198,7 @@ mod tests {
         );
     }
 
-    /// Owner-linked accounts (Rosson 2026-10-11): a linked Admin login and
+    /// Owner-linked accounts: a linked Admin login and
     /// the owner token share ONE prefs row; an unlinked Admin is separate;
     /// the link grants no owner power; only the owner token sets links.
     #[test]
@@ -1207,13 +1207,13 @@ mod tests {
         add("zoe", Role::Admin);
         add("gina", Role::Admin);
         add("wes", Role::Owner);
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         let z = Actor::login("zoe");
         // Before linking: zoe is its own person.
         assert_eq!(ok(get(PREFS_PATH, &z))["principal"], "zoe");
         // Only the owner token may link: not an Owner-role login, not the
         // Admin itself.
-        for who in [Actor::login("rosson"), z.clone()] {
+        for who in [Actor::login("rosita"), z.clone()] {
             let r = post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["zoe"] }), &who);
             assert_eq!(r.status, "403 Forbidden", "{who:?}: {}", r.body);
             assert!(r.body.contains("owner_token_required"), "{}", r.body);
@@ -1356,7 +1356,7 @@ mod tests {
         let _f = fixture();
         add("zoe", Role::Admin);
         add("gina", Role::Admin);
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         add("wes", Role::Owner);
         ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["zoe"] }), &Actor::owner_token()));
         // The owner token sets the owner's colour …
@@ -1377,9 +1377,9 @@ mod tests {
         assert_eq!(z_row.color, None, "the linked login's own row is untouched");
         // 0.46.0: the old ownerDisplayName is no longer a colour key (the
         // owner's identity key is the linked username, already above).
-        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosson L" })).expect("name");
+        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosita L" })).expect("name");
         let v = ok(get(PEOPLE_COLOR_PATH, &Actor::login("gina")));
-        assert!(v["colors"].get("Rosson L").is_none(), "{v}");
+        assert!(v["colors"].get("Rosita L").is_none(), "{v}");
     }
 
     #[test]
@@ -1389,7 +1389,7 @@ mod tests {
         add("bob", Role::Member);
         add("gina", Role::Admin);
         add("hal", Role::Admin);
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         add("wes", Role::Owner);
         // A Member sets only their own.
         let r = post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#64748b", "user": "bob" }), &Actor::login("anna"));
@@ -1409,7 +1409,7 @@ mod tests {
         assert_eq!(k2_core::app_settings::load().owner_color, None);
         // The owner token (and an Owner-role login) may change anyone's.
         ok(post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#2563eb", "user": "wes" }), &Actor::owner_token()));
-        ok(post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#7c3aed", "user": "owner" }), &Actor::login("rosson")));
+        ok(post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#7c3aed", "user": "owner" }), &Actor::login("rosita")));
         assert_eq!(k2_core::app_settings::load().owner_color.as_deref(), Some("#7c3aed"));
         let r = post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#7c3aed", "user": "ghost" }), &Actor::owner_token());
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
@@ -1519,46 +1519,46 @@ mod tests {
         let _f = fixture();
         add("zoe", Role::Admin);
         add("gina", Role::Admin);
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         add("wes", Role::Owner);
         // Nothing linked: no names, displayName "Owner"; a write is a 409.
-        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosson L" })).expect("display");
+        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosita L" })).expect("display");
         let v = ok(get(PEOPLE_NAME_PATH, &Actor::owner_token()));
         assert_eq!(v["person"], "owner");
         assert_eq!(v["firstName"], serde_json::Value::Null);
         assert_eq!(v["lastName"], serde_json::Value::Null);
         assert_eq!(v["displayName"], "Owner", "ownerDisplayName is not read for display");
-        let r = post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosson" }), &Actor::owner_token());
+        let r = post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosita" }), &Actor::owner_token());
         assert_eq!(r.status, "409 Conflict", "{}", r.body);
         assert!(r.body.contains("no_owner_account") && r.body.contains("pick your account first"), "{}", r.body);
-        let r = post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosson", "person": "owner" }), &Actor::login("rosson"));
+        let r = post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosita", "person": "owner" }), &Actor::login("rosita"));
         assert_eq!(r.status, "409 Conflict", "{}", r.body);
 
         // Linking zoe (no names yet) carries the old display name over once.
         ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["zoe"] }), &Actor::owner_token()));
         let settings = k2_core::app_settings::load();
         assert!(settings.owner_display_name_carried);
-        assert_eq!(settings.owner_display_name.as_deref(), Some("Rosson L"), "kept on disk");
+        assert_eq!(settings.owner_display_name.as_deref(), Some("Rosita L"), "kept on disk");
         let v = ok(get(PEOPLE_NAME_PATH, &Actor::owner_token()));
-        assert_eq!(v["firstName"], "Rosson");
+        assert_eq!(v["firstName"], "Rosita");
         assert_eq!(v["lastName"], "L");
-        assert_eq!(v["displayName"], "Rosson L");
+        assert_eq!(v["displayName"], "Rosita L");
 
         // The owner token writes the linked account's row …
-        let v = ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosson", "lastName": "Long" }), &Actor::owner_token()));
+        let v = ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosita", "lastName": "Long" }), &Actor::owner_token()));
         assert_eq!(v["person"], "owner");
-        assert_eq!(v["displayName"], "Rosson Long");
+        assert_eq!(v["displayName"], "Rosita Long");
         let z = connect_users::list_users().expect("users").into_iter().find(|u| u.username == "zoe").expect("zoe");
-        assert_eq!((z.first_name.as_deref(), z.last_name.as_deref()), (Some("Rosson"), Some("Long")), "on the linked row");
-        assert_eq!(display_of(&v, "owner"), "Rosson Long");
-        assert_eq!(display_of(&v, "zoe"), "Rosson Long");
-        assert!(v["names"].get("Rosson L").is_none(), "no display-name key: {v}");
+        assert_eq!((z.first_name.as_deref(), z.last_name.as_deref()), (Some("Rosita"), Some("Long")), "on the linked row");
+        assert_eq!(display_of(&v, "owner"), "Rosita Long");
+        assert_eq!(display_of(&v, "zoe"), "Rosita Long");
+        assert!(v["names"].get("Rosita L").is_none(), "no display-name key: {v}");
         assert_eq!(display_of(&v, "gina"), "gina");
         // … and the linked login editing itself edits its own row (the owner's names).
         let v = ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "lastName": "L." }), &Actor::login("zoe")));
         assert_eq!(v["person"], "owner");
-        assert_eq!(v["displayName"], "Rosson L.");
-        assert_eq!(ok(get(PEOPLE_NAME_PATH, &Actor::owner_token()))["displayName"], "Rosson L.");
+        assert_eq!(v["displayName"], "Rosita L.");
+        assert_eq!(ok(get(PEOPLE_NAME_PATH, &Actor::owner_token()))["displayName"], "Rosita L.");
         // Cleared: the owner shows the linked username.
         let v = ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": null, "lastName": null }), &Actor::owner_token()));
         assert_eq!(v["firstName"], serde_json::Value::Null);
@@ -1578,7 +1578,7 @@ mod tests {
         add("bob", Role::Member);
         add("gina", Role::Admin);
         add("hal", Role::Admin);
-        add("rosson", Role::Owner);
+        add("rosita", Role::Owner);
         add("wes", Role::Owner);
         add("zoe", Role::Admin);
         ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["zoe"] }), &Actor::owner_token()));
@@ -1601,9 +1601,9 @@ mod tests {
         assert_eq!(z.first_name, None, "nothing written on a 403");
         // The owner token (and an Owner-role login) may change anyone's.
         ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Wes", "person": "wes" }), &Actor::owner_token()));
-        ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosson", "person": "owner" }), &Actor::login("rosson")));
+        ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosita", "person": "owner" }), &Actor::login("rosita")));
         let z = connect_users::list_users().expect("users").into_iter().find(|u| u.username == "zoe").expect("zoe");
-        assert_eq!(z.first_name.as_deref(), Some("Rosson"), "the owner person's names live on the linked row");
+        assert_eq!(z.first_name.as_deref(), Some("Rosita"), "the owner person's names live on the linked row");
         let r = post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Ghost", "person": "ghost" }), &Actor::owner_token());
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
         let v = ok(get(PEOPLE_NAME_PATH, &Actor::login("anna")));
@@ -1611,7 +1611,7 @@ mod tests {
         assert_eq!(display_of(&v, "bob"), "Bob");
         assert_eq!(display_of(&v, "hal"), "Hal");
         assert_eq!(display_of(&v, "wes"), "Wes");
-        assert_eq!(display_of(&v, "owner"), "Rosson");
+        assert_eq!(display_of(&v, "owner"), "Rosita");
         // The GET chain (no identity) refuses.
         assert_eq!(dispatch(PEOPLE_NAME_PATH, &HashMap::new()).expect("claimed").status, "403 Forbidden");
     }
@@ -1631,7 +1631,7 @@ mod tests {
         ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Julie", "lastName": "Ray" }), &julie));
         ok(post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#aa3355" }), &julie));
         ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["zoe"] }), &owner));
-        ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosson", "lastName": "Long" }), &owner));
+        ok(post(PEOPLE_NAME_PATH, serde_json::json!({ "firstName": "Rosita", "lastName": "Long" }), &owner));
         ok(post(PEOPLE_COLOR_PATH, serde_json::json!({ "color": "#12ab9f" }), &owner));
 
         // julie: her own person, name and colour.
@@ -1645,8 +1645,8 @@ mod tests {
         // zoe (linked): the owner's settings.
         assert_eq!(c["colors"]["zoe"], "#12ab9f");
         assert_eq!(c["colors"]["owner"], "#12ab9f");
-        assert_eq!(v["names"]["zoe"]["displayName"], "Rosson Long");
-        assert_eq!(v["names"]["owner"]["displayName"], "Rosson Long");
+        assert_eq!(v["names"]["zoe"]["displayName"], "Rosita Long");
+        assert_eq!(v["names"]["owner"]["displayName"], "Rosita Long");
         let z = ok(get(PEOPLE_COLOR_PATH, &Actor::login("zoe")));
         assert_eq!((z["person"].clone(), z["color"].clone()), ("owner".into(), "#12ab9f".into()));
 

@@ -106,7 +106,7 @@ impl Deskd for ManagedDeskd {
     fn enable(&self) -> Result<(), String> {
         // Whatever it settles on (needs_permission, …) shows as the state.
         self.inner.m.enable(ENABLE_WAIT);
-        // One action (Rosson 2026-11-15): K2 Screen asks macOS now, and a
+        // One action: K2 Screen asks macOS now, and a
         // grant that comes through restarts it.
         if let Some(w) = &self.permission {
             w.turned_on();

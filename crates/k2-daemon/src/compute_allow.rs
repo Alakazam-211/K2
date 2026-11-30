@@ -94,7 +94,7 @@ pub(crate) enum Manages {
 }
 
 impl Manages {
-    /// "it hired k2-engine" / "it may manage this server's compute nodes".
+    /// "it hired k2-enigma" / "it may manage this server's compute nodes".
     pub(crate) fn words(self, target: &str) -> String {
         match self {
             Manages::Hired => format!("it hired {target}"),

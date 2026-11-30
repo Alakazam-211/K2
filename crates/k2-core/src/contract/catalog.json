@@ -1793,7 +1793,7 @@
         "additionalProperties": false
       },
       "errors": ["cap_not_granted", "not_bound", "verb_unavailable", "failed"],
-      "doc": "Mark the person's own read cursor in a conversation (forward only), as reading it in K2 does (Rosson 2026-10-20, replaces UW51).",
+      "doc": "Mark the person's own read cursor in a conversation (forward only), as reading it in K2 does (replaces UW51).",
       "example": "await k2.thread.markRead(row.address, {seq: last.seq})",
       "exposure": ["widget"],
       "phone": "later"
@@ -27257,7 +27257,7 @@
       },
       "errors": ["usage", "rate_limited"],
       "doc": "An agent asks for one named change: K2 puts a permission card on its Thread for a person at the Settings floor (agents only; while both switches are on). Errors {ok:false, error:{code, hint}}: bad_action, bad_params, bad_why, not_cardable (+permission), recently_denied (+denied), ask_limit, too_many_requests.",
-      "example": "k2 permission request compute.use --why 'Run the suite on k2n2-m1'"
+      "example": "k2 permission request compute.use --why 'Run the suite on rig2-m1'"
     },
     {
       "verb": "permission.update",

@@ -750,8 +750,8 @@ fn partition_descriptions_parse_from_hex_plists_and_plain_lists() {
     // Hex that isn't a {Partitions} plist is refused, not guessed at.
     assert_eq!(parse_partition_description(&hex(b"<plist><string>x</string></plist>")), None);
     assert_eq!(
-        repair_command("Claude Code-credentials", "rosson", &["teamid:36B8R93HXV".into()], None),
-        "security set-generic-password-partition-list -s 'Claude Code-credentials' -a 'rosson' -S 'apple-tool:,apple:,teamid:36B8R93HXV'"
+        repair_command("Claude Code-credentials", "rosita", &["teamid:36B8R93HXV".into()], None),
+        "security set-generic-password-partition-list -s 'Claude Code-credentials' -a 'rosita' -S 'apple-tool:,apple:,teamid:36B8R93HXV'"
     );
     assert_eq!(
         repair_command("it's", "a", &["apple:".into()], Some(Path::new("/k c"))),

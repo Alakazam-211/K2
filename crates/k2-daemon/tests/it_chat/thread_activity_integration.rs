@@ -5,13 +5,13 @@
 //!   `delivering` frame) → bound through the transcript `queued_command`
 //!   (A22) → `tool` ("Running `cargo test`") → `thinking` 1.5 s after the
 //!   tool result → subagent counts → the agent's Thread reply is only a
-//!   message → its Stop ends it `done` (Rosson 2026-10-12: threads don't
+//!   message → its Stop ends it `done` (threads don't
 //!   begin or end a turn). Nothing but the two messages is written to the
 //!   Thread store.
 //! - T-S6b: a nested `claude -p` (a foreign pid) stamped prompt never binds.
 //! - T-S6d: the catch-up route returns the live turn mid-turn, `null`
 //!   after; POST 405.
-//! - T-S6e, as changed in 0.46.3 (Rosson 2026-10-21): an app guest with
+//! - T-S6e, as changed in 0.46.3: an app guest with
 //!   `thread:read` + `activity:read` on the same conversation gets only
 //!   the counts-only guest projection (never a line), on the socket and
 //!   the catch-up. The full leak and gate tests are
@@ -26,7 +26,7 @@
 //!   trace.
 //! - T-S6j: 1,500 activity frames on one conversation close no Thread
 //!   subscriber.
-//! - After a reply, children (Rosson 2026-10-07): when a replied turn's
+//! - After a reply, children: when a replied turn's
 //!   lead stops with subagents running the strip stays on them (phase
 //!   `children`, no end), the catch-up returns it, and it ends `reply`
 //!   when they are done; only a background task left reads `monitoring`;
@@ -469,7 +469,7 @@ async fn a_compose_turn_streams_its_steps_and_ends_on_the_reply() {
             assert_eq!(done["subagents"], 0, "{done}");
 
             // The agent answers in Thread while its turn runs: a message
-            // inside the turn, not its end (Rosson 2026-10-12).
+            // inside the turn, not its end.
             let reply = post_ok(port, &agent_passport(&room), "/cli/thread/post", serde_json::json!({
                 "addr": room.handle, "text": "Fixed 2 failing tests.", "from": room.handle
             }));

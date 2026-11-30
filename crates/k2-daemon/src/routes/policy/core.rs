@@ -836,8 +836,8 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/link-preview/fetch", Member),
     // LLM login wallet (Settings → LLMs, `k2 llm accounts`): the
     // `/cli/agents/*` floor. Passports are read-only in the handler.
-    // Changing the server default (switch / next) is Admin and above
-    // (Rosson 2026-10-20); the list stays readable for Members.
+    // Changing the server default (switch / next) is Admin and above;
+    // the list stays readable for Members.
     post("/cli/llm/accounts/add", Member),
     post("/cli/llm/accounts/add-key", Member),
     // Auto-rotate presses Next by itself: Admin and above, like Next;
@@ -1090,7 +1090,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/project-group/dashboard/save-layout", Admin),
     // Deleting a project removes its chat: owner or admin among logins; an
     // agent passes to the handler, which follows its 'Manage K2 projects'
-    // switch (Rosson 2026-10-18).
+    // switch.
     post("/cli/project-group/delete", Admin),
     get("/cli/project-group/html-docs", Member),
     get("/cli/project-group/icon", Member),
@@ -1276,7 +1276,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/sidecar/stop", Admin),
     // Mobile dev (prd-mobile-dev-v1 §8, 0.46.6): Members drive devices for
     // workspaces they can open (remote Members watch only applies to the
-    // stream's input, Rosson 2026-10-27); the owner's licence setup is
+    // stream's input); the owner's licence setup is
     // Owner; the device limits are Admin to write.
     post("/cli/sim/act", Member),
     post("/cli/sim/boot", Member),
@@ -1466,7 +1466,7 @@ pub(super) const ROWS: &[Route] = &[
     // Multi-zone A3: a zone certificate's CSR and import (owner only).
     post("/cli/tunnel/zone-cert/csr", NoLogin),
     post("/cli/tunnel/zone-cert/import", NoLogin),
-    // Usage v2 (Rosson Q3, 2026-10-16): Owner and Admin, not Members. A
+    // Usage v2 (2026-10-16): Owner and Admin, not Members. A
     // passport reaches the reads through is_agent_verb (own workspace).
     // Antigravity usage: the status is an Admin read; the switches are the
     // Owner's (the handler refuses an Admin and every passport, `owner_only`,

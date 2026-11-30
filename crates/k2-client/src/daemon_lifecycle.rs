@@ -484,7 +484,7 @@ mod tests {
     #[test]
     fn transient_false_for_home_dir() {
         assert!(!is_transient_exe_location(Path::new(
-            "/Users/rosson/Applications/K2SO.app/Contents/MacOS/k2so-daemon"
+            "/Users/rosita/Applications/K2SO.app/Contents/MacOS/k2so-daemon"
         )));
     }
 
@@ -492,7 +492,7 @@ mod tests {
     fn transient_false_for_dev_target_release() {
         // Dev-box build path must be treated as STABLE.
         assert!(!is_transient_exe_location(Path::new(
-            "/Users/rosson/DevProjects/K2SO/target/release/k2so-daemon"
+            "/Users/rosita/DevProjects/K2SO/target/release/k2so-daemon"
         )));
     }
 
@@ -538,7 +538,7 @@ mod tests {
         // Dev-box: plist legitimately points at …/target/release; the
         // desktop app must NOT fight it on every launch.
         assert!(!should_rewrite_plist(
-            Path::new("/Users/rosson/DevProjects/K2SO/target/release/k2so-daemon"),
+            Path::new("/Users/rosita/DevProjects/K2SO/target/release/k2so-daemon"),
             Path::new(APPLE_DAEMON),
             /* recorded_exists */ true,
             /* current_is_transient */ false,

@@ -2269,7 +2269,7 @@ mod tests {
         {
             let db = crate::db::shared();
             let conn = db.lock();
-            crate::overlay::post_thread(&conn, &k2_id, &project_id, "rosson", "ws", "board saved", "compose")
+            crate::overlay::post_thread(&conn, &k2_id, &project_id, "rosita", "ws", "board saved", "compose")
                 .expect("seed custom Thread");
         }
 
@@ -2299,7 +2299,7 @@ mod tests {
         {
             let db = crate::db::shared();
             let conn = db.lock();
-            crate::overlay::post_thread(&conn, &k2_id, &project_id, "rosson", "ws", "keep me", "compose")
+            crate::overlay::post_thread(&conn, &k2_id, &project_id, "rosita", "ws", "keep me", "compose")
                 .expect("seed custom Thread");
         }
         let out = resolve_resume_chat_args_ex(&path, false).expect("resolve");

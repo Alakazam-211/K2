@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_line_has_only_the_fixed_fields() {
-        let l = AuditLine::new(Event::Connect, "console", "login:rosson")
+        let l = AuditLine::new(Event::Connect, "console", "login:rosita")
             .role("owner")
             .ingress("tunnel")
             .ip("203.0.113.9")

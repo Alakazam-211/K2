@@ -9,7 +9,7 @@
 # declares any of it.
 id = "k2.texting@1"
 schema = 1
-# 0.46.0 (Rosson 2026-10-16, from K2 Companion): the theme a Garden on this
+# 0.46.0 (from K2 Companion): the theme a Garden on this
 # template shows while its theme syncs with K2's default and nobody picked
 # one (for this Garden or for the computer). Own copies keep theirs.
 theme = "glass"
@@ -44,16 +44,16 @@ order = "home"
 server-tag = true
 preview = true
 status = ["working", "idle", "needs-you"]
-# 0.45.6 (Rosson 2026-10-15, from K2 Companion): pinned agents as a
+# 0.45.6 (from K2 Companion): pinned agents as a
 # three-across grid of pictures at the top of the list.
 pins = true
-# 0.46.0 (Rosson 2026-10-16): the grid holds nine, three rows of three;
+# 0.46.0: the grid holds nine, three rows of three;
 # pinned agents past nine head the list.
 pin-limit = 9
 # The cog in the header: this Garden's own settings on this computer (its
 # theme, the pin grid, Recent agents first).
 settings = true
-# 0.46.0 (Rosson 2026-10-16): the agent you last messaged sits at the top,
+# 0.46.0: the agent you last messaged sits at the top,
 # below the pins, until you turn it off in the Garden's settings.
 recent-first = true
 
@@ -67,7 +67,7 @@ caps = ["agents:read", "presence:read", "thread:read", "thread:post"]
 compose = true
 attachments = true
 load-older = true
-# 0.45.6 (Rosson 2026-10-15, from K2 Companion): the live activity
+# 0.45.6 (from K2 Companion): the live activity
 # drawer above the message box while the agent works on your message.
 activity-drawer = true
 # 0.46.1 (thread-read-v1): the bell that mutes this agent's Thread. The
@@ -76,7 +76,7 @@ activity-drawer = true
 # (`unread`, on by default).
 mute = true
 
-# The thin left rail (Rosson 2026-10-04): My Home (current), Agents,
+# The thin left rail: My Home (current), Agents,
 # Projects, Tickets. Drawn at the left edge of column 0, outside the Agents
 # box; Agents, Projects and Tickets switch this Garden's view, inside Zen.
 # Blank Gardens don't get it.

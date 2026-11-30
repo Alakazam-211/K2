@@ -71,7 +71,7 @@ fn service_id(app: &str) -> String {
 
 /// Where a running instance reads its seal key: `$K2_SECRETS_DIR/K2_APP_SEAL_KEY`
 /// (`port` = the instance's own port, not the front). Since the vault's
-/// Linux secrets root follows `K2_RUNTIME_DIR` (b9d0d87d3, akzm 2026-10-24)
+/// Linux secrets root follows `K2_RUNTIME_DIR` (b9d0d87d3, akri 2026-10-24)
 /// and the test home points that at `<home>/run`, the delivered file sits
 /// under the temp `$HOME` the leak scan walks; it is the one place the key
 /// belongs. It must be under the vault's secrets root (the memory-backed

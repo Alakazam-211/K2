@@ -1,4 +1,4 @@
-//! The first pinned chat on a brand-new server (Rosson, 2026-11-10): "When
+//! The first pinned chat on a brand-new server (2026-11-10): "When
 //! you have no sessions (ever) and you make your first agent, the pinned
 //! chat tab doesn't ask you what LLM you want to try and launch a session
 //! for."

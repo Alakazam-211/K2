@@ -13,7 +13,7 @@
 //!   instanceId only.
 //!
 //! Plus the `/ping` ghost banner, the headers on every view, the setting
-//! (Owner/Admin), status keys (S2) and — Rosson's condition for 0.46.3 —
+//! (Owner/Admin), status keys (S2) and — the condition for 0.46.3 —
 //! the Settings → General update handshake across a REAL daemon restart
 //! (a spawned `k2-daemon` in a temp HOME is killed and respawned; the
 //! running production daemon is never touched).
@@ -193,7 +193,7 @@ async fn compat_is_the_default_and_keeps_every_field_old_clients_read() {
     with_temp_home(|| {
         k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "rosita".to_string(),
             ..Default::default()
         })
         .expect("seed tunnel config");
@@ -204,7 +204,7 @@ async fn compat_is_the_default_and_keeps_every_field_old_clients_read() {
         let full_v = full.json();
         assert_eq!(full_v["view"], "full");
         assert_eq!(full_v["protocolMin"], 1);
-        assert_eq!(full_v["publicHost"], k2_core::hosts::box_host("rosson"), "seeded tunnel host");
+        assert_eq!(full_v["publicHost"], k2_core::hosts::box_host("rosita"), "seeded tunnel host");
         let features: Vec<&str> =
             full_v["features"].as_array().expect("features").iter().map(|f| f.as_str().unwrap()).collect();
         assert_eq!(features.last(), Some(&"boot-status-views-v1"), "{features:?}");

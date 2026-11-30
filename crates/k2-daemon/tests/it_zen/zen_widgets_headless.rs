@@ -6,8 +6,8 @@
 //!    in `get`, one `zen_changed` per widget save, the templates list with
 //!    the Diary, 405 on GET of every POST row, Connect logins refused.
 //! 2. The in-process dispatcher (`test_harness`) under a temp HOME, so the
-//!    test can mint an agent passport: widgets need no permissions (Rosson
-//!    2026-10-08), so a new widget and a new Diary run with every
+//!    test can mint an agent passport: widgets need no permissions,
+//!    so a new widget and a new Diary run with every
 //!    Garden-safe cap at once; the old grant routes are gone; the runaway
 //!    pause shows on the widget and only a person's Resume clears it.
 //!
@@ -116,7 +116,7 @@ const PAGE: &str = "schema = 1\n\n[layout]\nkind = \"columns\"\n[[layout.column]
 
 const POST_ROWS: &[&str] = &["/cli/zen/widget/new", "/cli/zen/widget/pause", "/cli/zen/widget/resume"];
 
-/// The grant routes of the first Zen v2 build: gone (Rosson 2026-10-08).
+/// The grant routes of the first Zen v2 build: gone.
 /// A POST to a path with no policy row is 405 at the method guard; a GET is
 /// 404 (no route).
 const GONE_ROUTES: &[(&str, &str, u16)] = &[
@@ -345,7 +345,7 @@ async fn tuw1_widgets_round_trip_on_the_real_daemon() {
     // Connect logins (every role) never reach Zen's other routes
     // (zen_local_only). Resume (a person's click) takes the Garden's owner
     // from any signed-in surface since permission cards (PRD rev 3.1
-    // §5.2.1, §2.4 named exception 3, Rosson Q2): the owner PERSON (GP-B1),
+    // §5.2.1, §2.4 named exception 3, Q2): the owner PERSON (GP-B1),
     // so a login of any role the owner didn't link gets owner_only, an
     // Owner-role one too; a linked Admin or Owner login is past the gate
     // (this empty body is then refused as a bad request). Since 0.46.20 a
@@ -431,7 +431,7 @@ fn login(username: &str) -> String {
     connect_users::create_session(username)
 }
 
-/// Rosson 2026-10-08: no permissions. A new widget and a new Diary run with
+/// No permissions. A new widget and a new Diary run with
 /// every Garden-safe cap at once; the grant routes are gone and no key is
 /// made; the runaway pause shows on the widget, anything Zen accepts may
 /// set it, and only a person's Resume (the owner token) clears it.

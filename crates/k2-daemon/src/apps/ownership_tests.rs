@@ -745,6 +745,7 @@ fn handover_needs_the_owner() {
         let (st, v) = call("/cli/app/handover", &who, json!({ "app": f.a1, "to": f.b, "confirmToken": confirm(&f.a1, "owner") }));
         assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
     }
+
     assert_eq!(snapshot(&f.a1).0, f.a, "nothing moved yet");
 
     // The owner token, no confirm (bite: put the token check back in
@@ -753,8 +754,8 @@ fn handover_needs_the_owner() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(snapshot(&f.a1), (f.b.clone(), store::STATE_STOPPED.to_string(), f.b.clone(), Some(f.b.clone())));
     // An Owner login hands it back, no confirm either.
-    let rosson = Who::Login { username: "rosson".into(), role: Role::Owner };
-    let (st, v) = call("/cli/app/handover", &rosson, json!({ "app": f.a1, "to": f.a }));
+    let rosita = Who::Login { username: "rosita".into(), role: Role::Owner };
+    let (st, v) = call("/cli/app/handover", &rosita, json!({ "app": f.a1, "to": f.a }));
     assert_eq!(st, 200, "{v}");
     assert_eq!(row(&f.a1).owner_workspace, f.a);
 }

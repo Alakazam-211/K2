@@ -306,7 +306,7 @@ async fn note_undo_and_waiting_on_you_by_switch_state_and_caller() {
     }
     let r = tcp(port, "POST", "/cli/settings/update", OWNER, Some(r#"{"permissionCards":false}"#)).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    // Garden access is always on from 0.46.3 (Rosson 2026-10-23; a real
+    // Garden access is always on from 0.46.3 (a real
     // daemon turns it on at boot, this in-process one at its first settings
     // write). K2's own Garden cards take the note and "Turn off again", so
     // with the Beta switch off the note route still answers for itself.

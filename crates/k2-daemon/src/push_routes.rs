@@ -1486,11 +1486,11 @@ mod tests {
         let v2 = ok_json(post_json(
             "/cli/push/register-device",
             serde_json::json!({ "deviceId": id, "platform": "fcm", "token": t2 }),
-            "rosson",
+            "rosita",
         ));
         assert_eq!(v2["platform"], "fcm");
         assert_eq!(push_devices::get_device(&id).expect("get").expect("row").token, t2, "token rotation lands via the upsert");
-        assert_eq!(v2["username"], "rosson");
+        assert_eq!(v2["username"], "rosita");
         assert_eq!(v2["createdAt"].as_i64(), Some(created), "created_at survives");
 
         let mine: Vec<_> = push_devices::list_devices()
@@ -1780,7 +1780,7 @@ mod tests {
         k2_core::project_groups::ProjectGroupMessage {
             id: uuid::Uuid::new_v4().to_string(),
             group_id: group_id.to_string(),
-            author: "cortana".into(),
+            author: "corvina".into(),
             body: body.into(),
             created_at: 1,
             seq,
@@ -1802,7 +1802,7 @@ mod tests {
         let fid = format!("fb-notify-{}", uuid::Uuid::new_v4());
         let gid = k2_core::project_groups::create_group(&format!("notify-{}", uuid::Uuid::new_v4())).expect("group").id;
         let mark = test_push_capture::mark();
-        notify_feedback_created("cortana", &fid, &[]);
+        notify_feedback_created("corvina", &fid, &[]);
         notify_project_message_created("Apollo", &gid, &line(&gid, 12, ""), None);
         let events = test_push_capture::since(mark);
         let mine: Vec<_> = events
@@ -1815,7 +1815,7 @@ mod tests {
             .collect();
         assert_eq!(mine.len(), 2, "both notifies captured: {events:?}");
         assert_eq!(mine[0].title(), "K2");
-        assert_eq!(mine[0].body(), "cortana needs you on a ticket");
+        assert_eq!(mine[0].body(), "corvina needs you on a ticket");
         assert_eq!(
             mine[0].data(),
             serde_json::json!({ "kind": "ticket", "feedbackId": fid })
@@ -1840,7 +1840,7 @@ mod tests {
             push_devices::upsert_device(id, "apns", &format!("tok-{id}"), user).expect("device");
         }
         let gid = k2_core::project_groups::create_group(&format!("alertnote-{}", uuid::Uuid::new_v4())).expect("group").id;
-        let m = k2_core::project_groups::post_message_as(&gid, "cortana", "agent", "hi").expect("post");
+        let m = k2_core::project_groups::post_message_as(&gid, "corvina", "agent", "hi").expect("post");
         notify_project_message_created("Apollo", &gid, &m, None);
         let mut notes = crate::badge_push::test_read_capture::alerts_for(&gid);
         notes.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1849,7 +1849,7 @@ mod tests {
         };
         assert_eq!(notes, vec![want("owner", 1), want("prjnote", 1)]);
         // A ticket push carries no totals to note.
-        notify_feedback_created("cortana", &format!("fb-note-{gid}"), &[]);
+        notify_feedback_created("corvina", &format!("fb-note-{gid}"), &[]);
         assert_eq!(crate::badge_push::test_read_capture::alerts_for(&format!("fb-note-{gid}")), Vec::new());
     }
 
@@ -1890,7 +1890,7 @@ mod tests {
         // project-chat-thread-v1: lines coalesce per (project, person), so
         // the mute is shown on a second project's first line.
         let gid2 = k2_core::project_groups::create_group(&format!("selfpush2-{}", uuid::Uuid::new_v4())).expect("group 2").id;
-        let m2 = k2_core::project_groups::post_message_as(&gid2, "cortana", "agent", "status").expect("post 2");
+        let m2 = k2_core::project_groups::post_message_as(&gid2, "corvina", "agent", "status").expect("post 2");
         {
             let db = k2_core::db::shared();
             let conn = db.lock();

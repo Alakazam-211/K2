@@ -39,7 +39,7 @@ use crate::product_name;
 
 pub const MODE_REQUEST: &str = "request";
 pub const MODE_IMMEDIATE: &str = "immediate";
-/// The default mode (Rosson to confirm).
+/// The default mode (to be confirmed).
 pub const DEFAULT_MODE: &str = MODE_REQUEST;
 /// Days a request waits before K2 completes it on its own.
 pub const DEFAULT_GRACE_DAYS: i64 = 30;

@@ -8,7 +8,7 @@
 //!   row MAC, so an agent that can edit `k2so.db` still can't add itself).
 //! - `peer_vault`: peers' vault recipients from signed statements (H3).
 //!
-//! The land-or-pend rule (§6.1, Rosson's rulings 2026-10-17): pending by
+//! The land-or-pend rule (§6.1): pending by
 //! default; straight in only when the daemon says `auto_land` (accept-from
 //! or a reply to the receiver's own ask), never over another secret, and
 //! never for a person-given secret, a wildcard/body-inject item (H11) or a
@@ -186,7 +186,7 @@ impl LocalVault {
         self.handoff_load(&conn, &keys, id, dir)?.ok_or_else(|| VaultError::not_found("no such delivery"))
     }
 
-    /// Accepting is consent (Rosson 2026-10-30): the ceiling a person
+    /// Accepting is consent: the ceiling a person
     /// accepted `m` at, when `m` is a handed-off copy a person accepted into
     /// the workspace it lives in. Read from the MAC'd `in` row the copy's
     /// `origin` names, never from a request:

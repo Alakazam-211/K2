@@ -205,7 +205,7 @@ fn grant_switch(by: &Grantor, t: &Target, switch: &str) -> Result<(), String> {
     }
 }
 
-/// A starter list plus the standing toggles Rosson's sets name that have
+/// A starter list plus the standing toggles the owner's sets name that have
 /// no V1 action id (`EXTRA_STANDING_TOGGLES`: `chat.refresh`'s twin,
 /// "Can refresh its own pinned chat"). They are granted beside the list,
 /// under the same rules, so the lists stay V1 standing ids only.

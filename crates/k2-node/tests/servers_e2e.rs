@@ -229,7 +229,7 @@ async fn the_owner_gets_its_view_whenever_servers_toml_exists() {
     let n = start_node(&a, "srv-own-solo", "", walled(Wall::Seatbelt)).await;
     let mut ca = a.next_conn().await;
     ready(&mut ca).await;
-    let f = ServersFile::new(&a.key.fingerprint(), "rosson.k2.dev", ShareLimits::owner(1, 1, 1, 1, Network::On), 3, 1, "local:test");
+    let f = ServersFile::new(&a.key.fingerprint(), "rosita.k2.dev", ShareLimits::owner(1, 1, 1, 1, Network::On), 3, 1, "local:test");
     servers::write_file(&n.layout.config, &f).unwrap();
     let o = offer_of(&ca.until(|f| matches!(f, Frame::Offer(o) if o.share.is_some())).await);
     let s = o.share.unwrap();
@@ -707,7 +707,7 @@ async fn a_wiped_slot_is_reused_fresh() {
     assert!(n.node.tenant(1).unwrap().ledger.lock().unwrap().get("w1", 1).unwrap().is_none());
 }
 
-/// mac-b e2e fix 1: a server that still has this node's old row (after a
+/// mac-q e2e fix 1: a server that still has this node's old row (after a
 /// revoke) refuses the enrol `already_enrolled`. `k2-node servers` says so
 /// with the fix (remove the old entry on that server), and the node keeps
 /// retrying with backoff: once the row is gone it enrols on its own.
@@ -743,7 +743,7 @@ async fn an_enrol_refused_already_enrolled_says_why_and_retries() {
     assert!(!fresh.last_error.as_deref().unwrap_or("").contains("already_enrolled"), "the old refusal is gone: {fresh:?}");
 }
 
-/// mac-b e2e fix 4: an owner enrolled over loopback (its line labelled
+/// mac-q e2e fix 4: an owner enrolled over loopback (its line labelled
 /// `127.0.0.1-60710`) is shown to other servers by its own name, as its
 /// `Welcome` gives it.
 #[tokio::test(flavor = "multi_thread")]

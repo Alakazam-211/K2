@@ -1445,7 +1445,7 @@ async fn a_node_list_is_set_shown_and_cleared_and_an_agent_only_narrows_it() {
     assert_eq!(r.status, 405, "a mutating route answers GET with 405: {}", r.body);
 }
 
-/// 0.46.18 (Rosson 2026-11-23): a node confirmed on this server joins every
+/// 0.46.18: a node confirmed on this server joins every
 /// node list that follows new nodes (the default, so lists made before
 /// 0.46.18 too), never a fixed one and never a workspace with no list;
 /// each join is one `allow_nodes` event. `--fixed on|off` is a person's,

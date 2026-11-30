@@ -746,7 +746,7 @@ async fn explicit_selection_of_on_disk_session_resumes_it_no_converge() {
     v2_session_map::clear_for_tests();
 }
 
-// Rosson: dropdown pick of older B must survive deferred adopt (~5s) AND
+// Dropdown pick of older B must survive deferred adopt (~5s) AND
 // a subsequent refresh ensure (force, not explicit). Simulate the deferred
 // adopt thread synchronously — no sleep.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,6 +1,6 @@
 //! Workbench W1 (0.46.7): the git half of worktree sidecars
 //! (`.k2/prds/research-t3code-ui-as-garden-v1-vs-live.md` §2 E1/E5/E6/E9,
-//! §4.1; Rosson 2026-10-29).
+//! §4.1).
 //!
 //! A worktree sidecar is a `k2 sidecar` that runs in its own git worktree:
 //! folder `.worktrees/k2-<name>` (gitignored by [`crate::git::create_worktree`]),

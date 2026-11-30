@@ -584,12 +584,12 @@ fn updates_for(env: &Env, ext: &str) -> Vec<fake_sew::Call> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn owner_username_is_the_linked_login_not_the_display_name() {
     let env = setup().await;
-    link_owner("zoe", Some("Rosson"), Some("Long"));
+    link_owner("zoe", Some("Rosita"), Some("Long"));
     enable(&env);
     drain(&env).await;
     let m = env.sew.member("k2:owner").expect("owner provisioned");
     assert_eq!(m.username, "zoe");
-    assert_eq!(m.display_name, "Rosson Long");
+    assert_eq!(m.display_name, "Rosita Long");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -602,12 +602,12 @@ async fn owner_no_linked_account_is_owner_then_a_reconcile_renames_it_to_the_log
     let member_id = m.member_id;
 
     // An existing install: linking an account renames the same member.
-    link_owner("zoe", Some("Rosson"), Some("Long"));
+    link_owner("zoe", Some("Rosita"), Some("Long"));
     worker::reconcile_once().await.unwrap();
     drain(&env).await;
     let m = env.sew.member("k2:owner").unwrap();
     assert_eq!(m.member_id, member_id, "renamed in place, same member");
-    assert_eq!((m.username.as_str(), m.display_name.as_str()), ("zoe", "Rosson Long"));
+    assert_eq!((m.username.as_str(), m.display_name.as_str()), ("zoe", "Rosita Long"));
     let ups = updates_for(&env, "k2:owner");
     assert_eq!(ups.len(), 1, "exactly one rename: {}", env.sew.log());
     assert_eq!(ups[0].body["profile"]["username"], "zoe");
@@ -644,15 +644,15 @@ async fn owner_username_taken_falls_back_to_suffix_and_sticks_until_the_login_ch
     assert_eq!(env.sew.member("k2:owner").unwrap().username, fallback);
 
     // The K2 login changes: exactly one rename, to the new login.
-    link_owner("rosson", None, None);
+    link_owner("rosita", None, None);
     worker::reconcile_once().await.unwrap();
     drain(&env).await;
     worker::reconcile_once().await.unwrap();
     drain(&env).await;
     let ups = updates_for(&env, "k2:owner");
     assert_eq!(ups.len(), 1, "exactly one rename: {}", env.sew.log());
-    assert_eq!(ups[0].body["profile"]["username"], "rosson");
-    assert_eq!(env.sew.member("k2:owner").unwrap().username, "rosson");
+    assert_eq!(ups[0].body["profile"]["username"], "rosita");
+    assert_eq!(env.sew.member("k2:owner").unwrap().username, "rosita");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -930,7 +930,7 @@ async fn owner_linked_connect_login_never_gets_its_own_member() {
     let env = setup().await;
     enable(&env);
     drain(&env).await;
-    let z = connect_login("zoe", Some("Rosson"), Some("Long"));
+    let z = connect_login("zoe", Some("Rosita"), Some("Long"));
     link_owner_to("zoe");
 
     // A connect grant for it is refused, by login or by id.
@@ -954,13 +954,13 @@ async fn owner_linked_connect_login_never_gets_its_own_member() {
 
     // A stray k2:connect member for it (e.g. from before the link) is
     // deprovisioned by reconcile; k2:owner stays.
-    env.sew.seed(&cext(&z), MemberKind::Person, "zoe-old", "Rosson Long", false);
+    env.sew.seed(&cext(&z), MemberKind::Person, "zoe-old", "Rosita Long", false);
     worker::reconcile_once().await.unwrap();
     drain(&env).await;
     assert!(env.sew.member(&cext(&z)).unwrap().deactivated, "{}", env.sew.log());
     let owner = env.sew.member("k2:owner").expect("owner member");
     assert!(!owner.deactivated);
-    assert_eq!((owner.username.as_str(), owner.display_name.as_str()), ("zoe", "Rosson Long"));
+    assert_eq!((owner.username.as_str(), owner.display_name.as_str()), ("zoe", "Rosita Long"));
     assert!(
         rows().iter().all(|r| r.subject_key != cext(&z) || r.op == "deprovision"),
         "never a provision for the owner-linked login: {:?}",

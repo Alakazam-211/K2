@@ -16,7 +16,7 @@
 //!   Every named verb checks the pair is in that list and matches what
 //!   runs (data dir, port; `ensure-cluster` and `clusters` also the
 //!   cluster's `system_identifier`). A cluster made by hand (`17/k2db` on
-//!   akzm) can never enter it, so no verb ever touches one.
+//!   akri) can never enter it, so no verb ever touches one.
 //! - `<M>` alone keeps meaning `<M>/main` on every existing verb.
 
 use serde::{Deserialize, Serialize};

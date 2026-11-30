@@ -105,7 +105,7 @@ fn a1_keys_reach_the_layout_only_when_set() {
     assert!(both["columns"][0].get("collapsed").is_none(), "{both}");
 }
 
-/// 0.46.4 (Rosson 2026-10-23): stacked widgets are separate tiles; a column
+/// 0.46.4: stacked widgets are separate tiles; a column
 /// that wants one panel says `joined = true`. Sent only when set, a boolean.
 #[test]
 fn joined_reaches_the_layout_only_when_set() {

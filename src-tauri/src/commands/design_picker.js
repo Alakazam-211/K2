@@ -529,7 +529,7 @@
       setArmed(false);
       enqueue({ type: 'key', key: 'escape' });
     }
-    // No S hotkey (Rosson 2026-10-16): the palette button in the chrome bar
+    // No S hotkey: the palette button in the chrome bar
     // toggles Select. Every other key belongs to the page.
   }
 

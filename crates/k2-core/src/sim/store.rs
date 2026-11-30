@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn switch_defaults_off_and_toggles() {
         let conn = db();
-        assert!(!agents_can_use_sim(&conn, "p1"), "off by default (Rosson 2026-10-27)");
+        assert!(!agents_can_use_sim(&conn, "p1"), "off by default");
         set_agents_can_use_sim(&conn, "p1", true).expect("set");
         assert!(agents_can_use_sim(&conn, "p1"));
         assert!(!agents_can_use_sim(&conn, "p2"));

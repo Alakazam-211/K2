@@ -147,9 +147,9 @@ mod tests {
     fn one_controller_at_a_time() {
         let t = Instant::now();
         let mut l = Lease::new();
-        assert_eq!(l.take("v1", "rosson", t), Ok(Some(LeaseChange::Taken { viewer: "v1".into() })));
-        assert_eq!(l.take("v1", "rosson", t), Ok(None), "already ours");
-        assert_eq!(l.take("v2", "ann", t), Err(TakeRefused::HeldBy("rosson".into())));
+        assert_eq!(l.take("v1", "rosita", t), Ok(Some(LeaseChange::Taken { viewer: "v1".into() })));
+        assert_eq!(l.take("v1", "rosita", t), Ok(None), "already ours");
+        assert_eq!(l.take("v2", "ann", t), Err(TakeRefused::HeldBy("rosita".into())));
         assert!(l.admit_input("v1", t));
         assert!(!l.admit_input("v2", t), "a watcher never injects");
         assert_eq!(l.hand_back("v2"), None, "not v2's to hand back");
@@ -163,7 +163,7 @@ mod tests {
     fn local_input_wins_for_three_seconds_and_input_is_dropped_not_queued() {
         let t = Instant::now();
         let mut l = Lease::new();
-        l.take("v1", "rosson", t).unwrap();
+        l.take("v1", "rosita", t).unwrap();
         assert!(l.local_input(t), "a hold starts");
         assert!(!l.local_input(t + Duration::from_secs(1)), "extends, doesn't restart");
         assert!(!l.admit_input("v1", t + Duration::from_millis(3500)), "inside the extended hold");
@@ -176,14 +176,14 @@ mod tests {
     fn an_idle_controller_drops_to_watching_after_ten_minutes() {
         let t = Instant::now();
         let mut l = Lease::new();
-        l.take("v1", "rosson", t).unwrap();
+        l.take("v1", "rosita", t).unwrap();
         assert_eq!(l.tick(t + TAKEOVER_IDLE - Duration::from_secs(1)), None);
         assert!(l.take("v2", "ann", t + TAKEOVER_IDLE - Duration::from_secs(1)).is_err());
         assert_eq!(l.tick(t + TAKEOVER_IDLE), Some(LeaseChange::TimedOut { viewer: "v1".into() }));
         assert_eq!(l.controller(), None);
         // A take after the holder's idle window succeeds even without a tick.
         let mut l = Lease::new();
-        l.take("v1", "rosson", t).unwrap();
+        l.take("v1", "rosita", t).unwrap();
         assert!(l.take("v2", "ann", t + TAKEOVER_IDLE).is_ok());
         assert_eq!(TAKEOVER_IDLE, Duration::from_secs(600));
     }

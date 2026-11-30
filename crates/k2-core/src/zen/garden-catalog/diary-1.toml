@@ -1,13 +1,13 @@
 # Garden catalog entry `k2.diary@1` (prd-zen-user-widgets-v2 UWB21–UWB25,
-# §15.4; Rosson 2026-10-07 and 2026-10-08).
+# §15.4).
 #
 # The Diary: a haunted journal with one page per agent on THIS computer.
 # Grab a page's corner and turn it to write to another agent; what you
 # write sinks into the paper, and the reply bleeds back in handwriting.
 # One custom widget, the built-in `k2:diary@1`, fills the page. Nothing on
 # the page that isn't haunted: K2's two required controls (the Garden
-# switcher and the Zen toggle) sit in one small ⋯ menu at the top right
-# (Rosson 2026-10-08), and Ctrl+Cmd+Z still leaves Zen.
+# switcher and the Zen toggle) sit in one small ⋯ menu at the top right,
+# and Ctrl+Cmd+Z still leaves Zen.
 #
 # Released files never change (a better page is diary-2.toml). The
 # [catalog] table is metadata, not part of the page.
@@ -19,15 +19,15 @@ short = "diary"
 label = "Diary"
 description = "A haunted journal. Turn the page to write to another agent on this computer; the ink writes back."
 order = 10
-# Rosson 2026-10-08: preinstalled for new users (setup seeds it once, after
+# Preinstalled for new users (setup seeds it once, after
 # Gardens 1 and 2; never appended to an existing user's Gardens).
 new_users = true
-# The scene lives in the theme, never in the widget (Rosson 2026-10-08): a
+# The scene lives in the theme, never in the widget: a
 # Diary Garden shows the built-in `haunted` study until the person picks
 # another theme for it.
 theme = "haunted"
 
-# No permissions (Rosson 2026-10-08): the Diary talks to the agents on
+# No permissions: the Diary talks to the agents on
 # this computer the moment it's created.
 
 # The whole window is the page: the ⋯ menu floats over the book, no frame

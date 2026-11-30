@@ -445,7 +445,7 @@ mod tests {
         assert!(is_already_registered(
             "Workspace already registered: /tmp/x"
         ));
-        assert!(is_already_registered("workspace already exists Cortana"));
+        assert!(is_already_registered("workspace already exists Corvina"));
         assert!(!is_already_registered("Directory not found: /tmp/x"));
         assert!(!is_already_registered("Failed to add workspace"));
         assert!(!is_already_registered("Directory already exists: /tmp/x"));
@@ -461,10 +461,10 @@ mod tests {
         let dir = unique_dir("already-exists");
         let path = dir.to_string_lossy().into_owned();
         register_workspace_ex(&path, false, false, false).expect("first register");
-        crate::workspace::display::set_agent_display_name(&path, "Cortana")
+        crate::workspace::display::set_agent_display_name(&path, "Corvina")
             .expect("pin display name");
         let err = register_workspace_ex(&path, false, false, false).unwrap_err();
-        assert_eq!(err, "workspace already exists Cortana");
+        assert_eq!(err, "workspace already exists Corvina");
         assert!(!err.contains("Failed to add workspace"));
         assert!(!err.contains(&path), "C2 must not use the raw path: {err}");
         assert_eq!(count_projects(&path), 1, "still one projects row");
@@ -553,10 +553,10 @@ mod tests {
         let dir = unique_dir("open-twice");
         let path = dir.to_string_lossy().into_owned();
         open_workspace_ex(&path, false, false, false).expect("first open");
-        crate::workspace::display::set_agent_display_name(&path, "Cortana")
+        crate::workspace::display::set_agent_display_name(&path, "Corvina")
             .expect("pin display name");
         let err = open_workspace_ex(&path, false, false, false).unwrap_err();
-        assert_eq!(err, "workspace already exists Cortana");
+        assert_eq!(err, "workspace already exists Corvina");
         assert_eq!(count_projects(&path), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1,7 +1,7 @@
 //! Sew for Apps A3 (0.46.6): the person's picture, from K2 to Sew.
 //!
-//! **K2 is the only source of the profile and the picture** (Rosson
-//! 2026-10-28). A person's 0.46.5 profile picture (K2's own JPEG
+//! **K2 is the only source of the profile and the picture**.
+//! A person's 0.46.5 profile picture (K2's own JPEG
 //! re-encode, ≤ 64 KiB) reaches their Sew member through two outbox ops on
 //! the S27 worker, on the member's own subject queue (so after its
 //! provision):

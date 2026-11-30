@@ -61,7 +61,7 @@ pub struct SeatView {
     /// `SeatStatement.seat_id` (a frozen name).
     pub seat_id: String,
     /// The node owner's server host (`NodeRoster.owner_id`, e.g.
-    /// `rosson.k2.dev`): what consent is given for.
+    /// `rosita.k2.dev`): what consent is given for.
     pub owner_id: String,
     /// The fingerprint of the owner's roster key a person pinned here
     /// (`compute_owner_trust.key_fp`): consent is bound to it.

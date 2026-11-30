@@ -1,7 +1,7 @@
-//! Delete message (thread-message-delete-v1, 0.46.11). Rosson: "If a user
-//! enters something sensitive into the threads, we need to give them a way
+//! Delete message (thread-message-delete-v1, 0.46.11). If a user
+//! enters something sensitive into the threads, they need a way
 //! to delete the sensitive message. If they delete a sensitive message, we
-//! can tell the agent about it as well."
+//! can tell the agent about it as well.
 //!
 //! - The sender deletes: no store doc holds the text, the read and every
 //!   open view get the tombstone (one frame), the preview says "Message
@@ -266,8 +266,8 @@ fn the_note_names_people_and_a_time_never_the_text() {
         "ada deleted a message they sent at 1970-01-01 00:00 UTC. Don't repeat, store or act on what it said."
     );
     assert_eq!(
-        message_delete::agent_note("Rosson", Some("ada"), 60),
-        "Rosson deleted a message ada sent at 1970-01-01 00:01 UTC. Don't repeat, store or act on what it said."
+        message_delete::agent_note("Rosita", Some("ada"), 60),
+        "Rosita deleted a message ada sent at 1970-01-01 00:01 UTC. Don't repeat, store or act on what it said."
     );
     assert!(message_delete::is_uploaded_copy(".k2/downloads/a.png"));
     assert!(message_delete::is_uploaded_copy(".k2so/downloads/a.png"));

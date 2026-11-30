@@ -783,7 +783,7 @@ pub type OnUntouched = Box<dyn FnOnce(String) + Send + 'static>;
 /// that never says HELLO (it crashed, couldn't load, or was slower than
 /// `HELLO_TIMEOUT`) left the OLD daemon serving, the new binary on disk and
 /// the update job at `restarting` with nothing to finish it — "Install &
-/// restart doesn't actually perform the update" (Rosson 2026-11-05).
+/// restart doesn't actually perform the update".
 pub fn start_with(
     exe: PathBuf,
     shutdown_tx: Option<tokio::sync::broadcast::Sender<()>>,

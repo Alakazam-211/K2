@@ -1,7 +1,7 @@
 //! Homes sync between a person's devices (homes-sync-v1, 0.46.1).
 //!
-//! Research: `.k2/prds/research-homes-sync-v1.md`. Rosson's rulings
-//! (ticket 4f537560): one home server per person, local-first; the phone
+//! Research: `.k2/prds/research-homes-sync-v1.md`. The rules:
+//! one home server per person, local-first; the phone
 //! picks its server and that server lists the devices syncing from it;
 //! the first sync combines both lists; no "personal device" labels.
 //!
@@ -67,7 +67,7 @@
 //! `device_removed` until it registers again.
 //!
 //! **The People group** (homes-people-group-v1, 0.46.16; spec
-//! `k2-design/.k2/prds/home-people-group-spec.md`). Every person has one
+//! `k2-dexter/.k2/prds/home-people-group-spec.md`). Every person has one
 //! built-in group with the fixed id [`PEOPLE_ID`]; the wire marks it
 //! `builtin: "people"` (derived from the id, so a rename keeps it).
 //! - **Seed** ([`ensure_people_group`]): on a pull, a person with at least one
@@ -1619,7 +1619,7 @@ mod tests {
     fn devices_register_list_remove_and_re_register() {
         let c = db();
         assert_eq!(device_state(&c, "owner", "phone").unwrap(), DeviceState::Unknown);
-        register_device(&c, "owner", "phone", "Rosson's phone", "ios", NOW).expect("reg phone");
+        register_device(&c, "owner", "phone", "Rosita's phone", "ios", NOW).expect("reg phone");
         register_device(&c, "owner", "desk", "Desk", "macos", NOW + 1).expect("reg desk");
         pull(&c, "owner", None, Some("phone"), NOW + 5).expect("phone pulls");
         let l = list_devices(&c, "owner").expect("list");
@@ -2363,7 +2363,7 @@ mod tests {
         let sid = "0123456789abcdef";
         let dm = |ext: &str| format!("{ext}::{sid}");
         // Nobody syncs Homes for gina: nothing lands, nothing is written.
-        assert_eq!(land_arrival(&c, "gina", Kind::Person, &dm("k2:owner"), "Rosson", NOW).expect("no groups"), Landing::NoGroups);
+        assert_eq!(land_arrival(&c, "gina", Kind::Person, &dm("k2:owner"), "Rosita", NOW).expect("no groups"), Landing::NoGroups);
         assert!(stored(&c, "gina").is_empty());
         // The owner's groups, an agent row, a DM row placed on purpose in
         // Work, and a channel row the person removed.

@@ -1,5 +1,5 @@
 //! S5 — creation traps (`.k2/prds/prd-heartbeat-firing-v1.md` HB32–HB35,
-//! Rosson decisions D4 and D6), through the daemon's real route
+//! decisions D4 and D6), through the daemon's real route
 //! dispatch and scheduler-fire handler.
 //!
 //! - `/cli/heartbeat/add` writes `instructions` on the daemon's disk

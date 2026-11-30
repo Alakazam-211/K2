@@ -644,7 +644,7 @@ pub fn find_thread_item(conversation_id: &str, id: &str) -> Result<Option<Overla
     Ok(store::read_thread(conversation_id, 0)?.into_iter().find(|i| i.id == id))
 }
 
-/// How long a choice card stays open by default (Rosson 2026-10-13: a
+/// How long a choice card stays open by default (a
 /// card is not an open gate forever). Same as a vault secret request.
 pub const DEFAULT_CARD_EXPIRY_SECS: i64 = 7 * 24 * 60 * 60;
 
@@ -1536,9 +1536,9 @@ pub fn find_thread_message(conversation_id: &str, which: &MessageRef) -> Result<
     }))
 }
 
-/// thread-message-delete-v1 (0.46.11, Rosson: "If a user enters something
-/// sensitive into the threads, we need to give them a way to delete the
-/// sensitive message."): replace a person's post with a tombstone
+/// thread-message-delete-v1 (0.46.11: a user who enters something
+/// sensitive into a Thread needs a way to delete the
+/// sensitive message): replace a person's post with a tombstone
 /// ([`OverlayDoc::tombstone`]) in one write that also notes the change for
 /// delta readers. The one `docs/{id}` body is what every collection points
 /// at, so a Chatter or ChatterLog pointer to it reads the tombstone too.
@@ -2216,7 +2216,7 @@ mod tests {
         assert!(!vault::exists(&project_id, "FINAL_TOKEN"), "nothing written to the old folder");
     }
 
-    /// Rosson 2026-10-13: a card can carry a time frame. The sweep turns a
+    /// A card can carry a time frame. The sweep turns a
     /// due pending card `expired` (index only, never a docs scan), leaves
     /// a card with time left or no time frame open, refuses answers after
     /// its time, and follows a conversation move.
@@ -2405,7 +2405,7 @@ mod tests {
         let to = uuid::Uuid::new_v4().to_string();
         let dbh = conn();
         let c = dbh.lock();
-        post_thread(&c, &from, &project_id, "rosson", "ovl-move/1", "first", "compose").expect("post");
+        post_thread(&c, &from, &project_id, "rosita", "ovl-move/1", "first", "compose").expect("post");
         let rid = format!("pr_{}", uuid::Uuid::new_v4().simple());
         c.execute(
             "INSERT INTO permission_requests (id, workspace_id, conversation_id, card_id, action, params_hash, text_hash, why, floor, created_at, expires_at) \
@@ -2430,9 +2430,9 @@ mod tests {
         let dbh = conn();
         let c = dbh.lock();
 
-        let (first, _) = post_thread(&c, &pane, &project_id, "rosson", "ovl-move/1", "first", "compose")
+        let (first, _) = post_thread(&c, &pane, &project_id, "rosita", "ovl-move/1", "first", "compose")
             .expect("first");
-        let (second, _) = post_thread(&c, &pane, &project_id, "rosson", "ovl-move/1", "second", "compose")
+        let (second, _) = post_thread(&c, &pane, &project_id, "rosita", "ovl-move/1", "second", "compose")
             .expect("second");
         record_chatter(&c, &pane, &project_id, None, "sales", "ovl-move/1", "ping", "msg", "accepted", None)
             .expect("chatter");
@@ -2488,7 +2488,7 @@ mod tests {
         assert_eq!(last_thread, 4, "last seq = the merged count (above the old 3)");
         assert_eq!(last_chatter, 1);
 
-        let (next, _) = post_thread(&c, &provider, &project_id, "rosson", "ovl-move/1", "next", "compose")
+        let (next, _) = post_thread(&c, &provider, &project_id, "rosita", "ovl-move/1", "next", "compose")
             .expect("next");
         assert_eq!(next.seq, 5, "the next post lands after the moved rows");
         assert_eq!(
@@ -2528,7 +2528,7 @@ mod tests {
             pane,
             "before discovery the Thread key is the pane"
         );
-        post_thread(&c, &pane, &project_id, "rosson", "ovl-stamp/1", "hello codex", "compose")
+        post_thread(&c, &pane, &project_id, "rosita", "ovl-stamp/1", "hello codex", "compose")
             .expect("first message");
         c.execute(
             "INSERT INTO llm_session_logins (session_key, tool, conversation_id, account_id, home, recorded_at) \
@@ -2582,7 +2582,7 @@ mod tests {
             &c, &project_id, &cagent, Some("claude"), Some(&claude_id), &cpane,
         )
         .expect("claude handle");
-        post_thread(&c, &claude_id, &project_id, "rosson", "ovl-stamp/2", "to claude", "compose")
+        post_thread(&c, &claude_id, &project_id, "rosita", "ovl-stamp/2", "to claude", "compose")
             .expect("claude post");
         crate::db::schema::WorkspaceTabSession::stamp_session_id(&c, &project_id, &cpane, &claude_id)
             .expect("claude stamp");

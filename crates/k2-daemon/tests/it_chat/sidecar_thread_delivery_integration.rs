@@ -2,13 +2,13 @@
 //! sidecar's PTY, never in another workspace's live session that holds the
 //! same provider conversation id.
 //!
-//! Field case (0.45.0 smoke, mac-b, 2026-10-07): a Cortana tab continued
+//! Field case (0.45.0 smoke, mac-q, 2026-10-07): a Corvina tab continued
 //! the nested ProposalWriter workspace's pinned Chat
 //! (`claude --fork-session --resume <id>`). Registration stamped the source
-//! id on the Cortana tab row, so its handle `cortanax/1` keys on the
+//! id on the Corvina tab row, so its handle `corvinax/1` keys on the
 //! ProposalWriter conversation. The project-blind live lookup then sent the
 //! Thread message to ProposalWriter's pinned Chat (it answered "you sent it
-//! on the cortanax thread"), not the Cortana sidecar in split view.
+//! on the corvinax thread"), not the Corvina sidecar in split view.
 //!
 //! Headless: in-memory DB, temp `$HOME`, `claude` is a `cat` shim under
 //! `K2_TEST_AGENT_SHIM_DIR`; no real CLI and no real `~/.claude`.
@@ -180,9 +180,9 @@ fn wait_grid(key: &str, marker: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sidecar_address_delivers_to_its_own_pty_not_another_workspaces_chat() {
     let env = setup();
-    let parent = seed_ws(env.home.join("cortanax"), "cortanax");
-    // Nested workspace (ProposalWriter under Cortana): its own project.
-    let nested = seed_ws(env.home.join("cortanax").join("writer"), "writer");
+    let parent = seed_ws(env.home.join("corvinax"), "corvinax");
+    // Nested workspace (ProposalWriter under Corvina): its own project.
+    let nested = seed_ws(env.home.join("corvinax").join("writer"), "writer");
     let conv = uuid::Uuid::new_v4().to_string();
 
     let chat_sid = pin_and_spawn_chat(&nested, &conv);
@@ -194,7 +194,7 @@ async fn sidecar_address_delivers_to_its_own_pty_not_another_workspaces_chat() {
     let tab_key = format!("tab-{pane}");
     let own_sid = spawn(&parent, &tab_key, &[]);
     let handle = stamp_sidecar(&parent, &pane, &conv);
-    let addr = format!("cortanax/{handle}");
+    let addr = format!("corvinax/{handle}");
 
     let r = workspace_msg::deliver_live_with_via(
         &addr,
@@ -254,8 +254,8 @@ async fn sidecar_address_delivers_to_its_own_pty_not_another_workspaces_chat() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dormant_sidecar_wake_uses_its_own_workspaces_tab_row() {
     let env = setup();
-    let parent = seed_ws(env.home.join("cortanay"), "cortanay");
-    let nested = seed_ws(env.home.join("cortanay").join("writer2"), "writer2");
+    let parent = seed_ws(env.home.join("corvinay"), "corvinay");
+    let nested = seed_ws(env.home.join("corvinay").join("writer2"), "writer2");
     let conv = uuid::Uuid::new_v4().to_string();
 
     // The nested workspace also has a (newer) tab row on `conv`, dormant.
@@ -269,7 +269,7 @@ async fn dormant_sidecar_wake_uses_its_own_workspaces_tab_row() {
     std::thread::sleep(Duration::from_millis(1100));
     spawn(&nested, &nested_key, &["--resume", &conv]);
     stop(&nested_key);
-    let addr = format!("cortanay/{handle}");
+    let addr = format!("corvinay/{handle}");
 
     let r = workspace_msg::deliver_live_with_via(
         &addr,

@@ -4,7 +4,7 @@
 //! connection: never [`crate::db::init_database`] and never the main-DB
 //! migrations. Its schema version is `PRAGMA user_version`
 //! ([`LEDGER_VERSION`]); opening an older ledger wipes it once and the next
-//! scan refills it (Rosson Q6, 2026-10-16).
+//! scan refills it (2026-10-16).
 //!
 //! Claude, Codex and Grok transcripts are read **incrementally**: per file
 //! the ledger keeps the byte offset after the last complete line, the

@@ -1,5 +1,5 @@
 //! `/cli/zen/lib/*`: the Zen widget library's first-use downloads and CDN
-//! cache (prd-zen-user-widgets-v2 UWB15; Rosson R2, R8 2026-10-08).
+//! cache (prd-zen-user-widgets-v2 UWB15, R8 2026-10-08).
 //!
 //! The sealed widget frame never touches the network (UW14, Boundary rule
 //! UWB18). When a widget's `requires.libs` names a library K2 doesn't ship

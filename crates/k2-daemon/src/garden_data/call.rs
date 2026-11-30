@@ -299,7 +299,7 @@ fn run(b: &CallBody, device: Device) -> Result<J, DataError> {
             Ok(viewer())
         }
         // Room-scope surfaces (0.46.1): one catalog row, two transports.
-        // The Garden acts as the owner (Rosson 2026-10-11): every name in
+        // The Garden acts as the owner: every name in
         // room.members, any App on this computer for app.self/app.usage.
         "room.members" | "app.self" | "app.usage" => {
             budget::spend(&key, Spend::Read)?;
@@ -759,7 +759,7 @@ fn store_verb(
                 _ => crate::garden_data::history_routes::snapshot(space, &caller, o, verb),
             }
         }
-        // Catalog v43 (the Board Garden, Rosson 2026-11-01): the agents with
+        // Catalog v43 (the Board Garden): the agents with
         // a grant on this widget's data and the prefixes they reach, so the
         // Board lists who can work on a board (it can't read grants).
         "store.grantees" => {

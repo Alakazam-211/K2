@@ -63,7 +63,7 @@
 //! Connect login, plus a vault confirm for action `chat-owner-handoff`
 //! (Touch ID / the Mac login sheet, the vault password, or the Connect
 //! password) — never the owner token alone, so an agent can't open Sew as
-//! its install owner (Rosson 2026-10-15). Loopback/LAN only; 10 mints per
+//! its install owner. Loopback/LAN only; 10 mints per
 //! 60 s per daemon; ≤ 5 outstanding codes. Response `{ok, code,
 //! expiresInMs: 60000}`; the audit names the code by its first 8 hex of
 //! SHA-256, never the code.
@@ -326,7 +326,7 @@ pub fn app_claim(ident: &PassIdentity) -> Option<String> {
     }
 }
 
-/// Sew decision 13 (Rosson 2026-10-28): Sew scopes a session to its App's
+/// Sew decision 13: Sew scopes a session to its App's
 /// Spaces by the `app` claim, so an App session's pass ALWAYS carries it. A
 /// service id outside Sew's grammar (never one K2 mints) is refused, never
 /// minted without the claim (no claim = an unscoped session in Sew).

@@ -448,7 +448,7 @@ fn all_access(c: &Caller) -> R<Vec<store::Access>> {
 pub(crate) fn need_any_access(c: &Caller) -> R<Vec<store::Access>> {
     let all = all_access(c)?;
     if all.is_empty() {
-        // No chat account at all (0.46.8, Rosson 2026-11-02): the broad
+        // No chat account at all (0.46.8): the broad
         // switch first, which brings the account and lets the agent make
         // its own Spaces; the `chat.account` card when the switch is on and
         // the account still isn't there.
@@ -726,8 +726,8 @@ pub(crate) fn message_json(m: &Message, ch: &Channel, me: &str) -> Value {
     });
     if let Some(o) = &m.on_behalf_of {
         v["onBehalfOf"] = o.clone().into();
-        // K2's metadata for a post an assistant made on someone's behalf
-        // (Rosson 2026-10-27): whether that person has reviewed it yet.
+        // K2's metadata for a post an assistant made on someone's behalf:
+        // whether that person has reviewed it yet.
         // Sew doesn't carry it; a K2 read joins it from K2's record.
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1052,7 +1052,7 @@ struct WriteBody {
     #[serde(default)]
     key: Option<String>,
     /// `--for <user>`: the person an assistant speaks for. The post is
-    /// still the agent's own (Rosson 2026-10-27).
+    /// still the agent's own.
     #[serde(default)]
     on_behalf_of: Option<String>,
     #[serde(default)]
@@ -1141,7 +1141,7 @@ fn write_route(c: &Caller, action: Action, body: &[u8]) -> R<Value> {
     // 2b. Whom the agent speaks for. Sew stamps every post of an assistant
     // as on behalf of its person, so `--for` must name exactly that person,
     // a coworker can't use it, and an assistant must say it. The post stays
-    // the agent's own; it never waits for that person (Rosson 2026-10-27).
+    // the agent's own; it never waits for that person.
     let on_behalf: Option<Person> = match (as_given, assistant_of(&c.project_id)?) {
         (Some(given), Some(p)) if person::names(&p, given) => Some(p),
         (Some(_), Some(p)) => {
@@ -1254,7 +1254,7 @@ fn write_route(c: &Caller, action: Action, body: &[u8]) -> R<Value> {
 
     // 7. Queue (content writes only) when the Space's mode says so. A post
     // that speaks for a person never queues for that person: it carries an
-    // after-the-fact review instead (Rosson 2026-10-27, ticket 411eda53).
+    // after-the-fact review instead (ticket 411eda53).
     if action.is_content() && acc.approval == ApprovalMode::Required {
         let q = Queued { reason: "approval_required", person: on_behalf.clone() };
         return enqueue(c, base, &t, text.expect("content write has text"), b.broadcast, &key, b.kind, b.wake, now0, q);
@@ -1445,7 +1445,7 @@ pub(crate) fn behalf_row(row: &store::ActionRow, p: &Person, outbox_id: Option<S
     }
 }
 
-/// The on-behalf metadata a post carries (Rosson 2026-10-27): the person,
+/// The on-behalf metadata a post carries: the person,
 /// and whether they have reviewed it yet (who and when). UIs may use it or
 /// ignore it.
 pub(crate) fn behalf_json(b: &store::Behalf) -> Value {

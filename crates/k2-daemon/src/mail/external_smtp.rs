@@ -709,7 +709,7 @@ mod tests {
     use std::net::TcpListener;
 
     fn inbox_with(host: &str, smtp_host: Option<&str>, smtp_port: Option<i64>, smtp_tls: Option<&str>) -> MailExternalInbox {
-        let mut ib = external::tests::test_inbox("X1", "p1", "rosson@example.com");
+        let mut ib = external::tests::test_inbox("X1", "p1", "rosita@example.com");
         ib.host = host.to_string();
         ib.smtp_host = smtp_host.map(str::to_string);
         ib.smtp_port = smtp_port;
@@ -962,9 +962,9 @@ mod tests {
         submit_plaintext(
             "127.0.0.1",
             port,
-            "rosson@example.com",
+            "rosita@example.com",
             &SmtpAuth::Password("app-password".to_string()),
-            "rosson@example.com",
+            "rosita@example.com",
             &["pat@dest.example".to_string()],
             &rfc822,
         )
@@ -979,7 +979,7 @@ mod tests {
         assert!(seen.iter().any(|l| l.starts_with("DATA")), "{seen:?}");
         // The DATA payload is the composed message.
         let body = String::from_utf8_lossy(&data);
-        assert!(body.contains("From: \"Rosson\" <rosson@example.com>"), "{body}");
+        assert!(body.contains("From: \"Rosita\" <rosita@example.com>"), "{body}");
         assert!(body.contains("To: \"Pat\" <pat@dest.example>"), "{body}");
         assert!(body.contains("Subject: Hello there"), "{body}");
         // The password rides ONLY the AUTH line, base64-wrapped — it
@@ -1020,9 +1020,9 @@ mod tests {
         submit_plaintext(
             "127.0.0.1",
             port,
-            "rosson@gmail.com",
+            "rosita@gmail.com",
             &SmtpAuth::Xoauth2 { access_token: TEST_ACCESS_TOKEN.to_string() },
-            "rosson@gmail.com",
+            "rosita@gmail.com",
             &["pat@dest.example".to_string()],
             &rfc822,
         )
@@ -1042,7 +1042,7 @@ mod tests {
         let decoded = String::from_utf8(B64.decode(b64).expect("base64 sasl")).expect("utf8");
         assert_eq!(
             decoded,
-            format!("user=rosson@gmail.com\x01auth=Bearer {TEST_ACCESS_TOKEN}\x01\x01"),
+            format!("user=rosita@gmail.com\x01auth=Bearer {TEST_ACCESS_TOKEN}\x01\x01"),
             "the server must see the byte-exact XOAUTH2 SASL string with our token"
         );
         // No app-password rides an oauth send.
@@ -1279,9 +1279,9 @@ mod tests {
         submit_plaintext(
             "127.0.0.1",
             port,
-            "rosson@example.com",
+            "rosita@example.com",
             &SmtpAuth::Password("app-password".to_string()),
-            "rosson@example.com",
+            "rosita@example.com",
             &["pat@dest.example".to_string()],
             &rfc822,
         )

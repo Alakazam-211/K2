@@ -126,7 +126,7 @@ async fn an_app_sets_its_own_guests_rooms_without_the_owner_token() {
     gateway::close(&format!("jobs{tag}"), None, true);
 
     // An agent, end to end over the CLI routes: with "Let this agent manage its
-    // Apps' users" (without it, refused) any room, no grant (Rosson 2026-11-03).
+    // Apps' users" (without it, refused) any room, no grant.
     let r = post(port, "/cli/app/guest/rooms", &agent, json!({ "app": svc, "username": dana, "rooms": [acme.handle] })).await;
     assert_eq!((r.status, r.code()), (403, "app_users_off".to_string()), "{}", r.body);
     k2_core::workspace::settings::set_agents_can_manage_app_users(&own.id, true).unwrap();

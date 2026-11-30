@@ -265,7 +265,7 @@ fn the_carry_moves_signatures_once_and_logs_manifest_differences() {
         .expect("carried row");
     assert_eq!((signed_at, source.as_str()), (100, "import"), "same signing time, source import");
     // Notes: carried although its live manifest differs, and the difference is logged.
-    assert_eq!(authors::maker_of(&conn, "notes", &nb2.hash).expect("maker"), MadeBy::Owner, "carried anyway (Rosson's default)");
+    assert_eq!(authors::maker_of(&conn, "notes", &nb2.hash).expect("maker"), MadeBy::Owner, "carried anyway (the default)");
     let differs = r.differing();
     assert_eq!(differs.len(), 1, "{:?}", r.versions);
     assert_eq!(differs[0].widget, "notes");
@@ -463,7 +463,7 @@ fn a_late_carry_without_the_old_copy_carries_nothing_live() {
 
 /// Security review finding 6: a frozen copy whose saved manifest differs
 /// from the one in the code history with the same document is logged at
-/// the carry (carried, as Rosson's default, but never silently).
+/// the carry (carried, as the default, but never silently).
 #[test]
 fn the_carry_logs_a_frozen_copy_whose_manifest_differs_from_its_history() {
     let (_t, f) = set_up("frozen-diff");

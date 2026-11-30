@@ -5,7 +5,7 @@
 //! live: the agentSend mode, the always-BCC list, the 10-recipient cap and
 //! the outbox record. An IMAP/SMTP secret skips every one of them
 //! (Stalwart submission on :465 knows nothing about K2). The rule
-//! (Rosson, 0.45.0):
+//! (0.45.0):
 //!
 //! - **Owner** (owner daemon token, or an owner/admin login — no scoped
 //!   passport): everything.
@@ -173,8 +173,8 @@ pub fn refuse_self_elevation(what: &str) -> CliResponse {
 /// 403 `owner_only`: an IT agent widening its OWN access (calendars S4:
 /// sharing a calendar with an inbox its workspace can read through
 /// `k2 mail access`, or putting such an inbox into a group that has
-/// calendar shares). Same rule as [`refuse_self_elevation`] (Rosson,
-/// 0.45.0: an IT agent is as capable as the owner, except loosening its
+/// calendar shares). Same rule as [`refuse_self_elevation`]
+/// (0.45.0: an IT agent is as capable as the owner, except loosening its
 /// own access), worded for access instead of sends.
 pub fn refuse_self_widening(what: &str) -> CliResponse {
     err_json(

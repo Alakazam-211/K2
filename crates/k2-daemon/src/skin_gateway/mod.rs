@@ -1887,7 +1887,7 @@ mod tests {
 
     /// vs-live TA-3 (0.46.7): moving the MIME table into `static_files`
     /// doesn't change what the `--skin` helper serves; `k2 publish` keeps
-    /// its own model (Rosson 2026-10-29). This pins its path list.
+    /// its own model. This pins its path list.
     #[test]
     fn the_helper_static_path_list_is_pinned() {
         for p in ["/", "/index.html", "/login", "/reset", "/assets/app.js", "/assets", "/login?next=/", SET_PASSWORD_PATH] {

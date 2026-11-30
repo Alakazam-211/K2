@@ -322,7 +322,7 @@ fn a_pending_sew_pin_is_a_newer_pin_than_the_installed_sew() {
     assert_eq!(pin_pending_for(None, "0.3.1"), None, "no Sew on this box");
 }
 
-/// T6 + Rosson Q4/Q16: an App that can't run two copies (no measured room,
+/// T6 + Q4/Q16: an App that can't run two copies (no measured room,
 /// extra ports, the process exception, handover) pauses briefly and updates
 /// by default; with "skip and let me update it myself" it is deferred with
 /// a card; `--pause` forces it.
@@ -404,7 +404,7 @@ fn the_breaker_counts_failures_not_deferrals() {
     assert!(matches!(run_wave(&g)[0].1, Turn::Deferred(defer::REHOST_FAILED, _)));
 }
 
-/// R14/R15/R16 + Rosson Q4/Q16, the routes: the App's block reads `pause`
+/// R14/R15/R16 + Q4/Q16, the routes: the App's block reads `pause`
 /// by default; the owner sets `defer`, a policy and a window; bad values
 /// and a window policy without a window are refused; a Member login reads
 /// and changes nothing.

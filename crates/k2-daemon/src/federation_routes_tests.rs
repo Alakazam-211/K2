@@ -252,13 +252,13 @@ fn pin_trusted_peer(subdomain: &str) -> rcgen::KeyPair {
     key
 }
 
-/// Seal `text` from `cortana` (peer-attributed at inbound as
-/// `cortana::<host>`) addressed to agent `bob` in `ws_id`.
+/// Seal `text` from `corvina` (peer-attributed at inbound as
+/// `corvina::<host>`) addressed to agent `bob` in `ws_id`.
 fn seal_msg_to(ws_id: &str, key: &rcgen::KeyPair, subdomain: &str, text: &str) -> Vec<u8> {
     let signal = AgentSignal::new(
         AgentAddress::Agent {
-            workspace: WorkspaceId("/src/cortana".into()),
-            name: "cortana".into(),
+            workspace: WorkspaceId("/src/corvina".into()),
+            name: "corvina".into(),
         },
         AgentAddress::Agent {
             workspace: WorkspaceId(ws_id.into()),
@@ -445,7 +445,7 @@ fn inbound_refuses_vault_kinds_with_wrong_route() {
         let key = pin_trusted_peer("peer");
         for kind in ["vault-handoff/1", "vault-recipient/1", "vault-anything"] {
             let signal = AgentSignal::new(
-                AgentAddress::Agent { workspace: WorkspaceId("src".into()), name: "cortana".into() },
+                AgentAddress::Agent { workspace: WorkspaceId("src".into()), name: "corvina".into() },
                 AgentAddress::Agent { workspace: WorkspaceId(ws_id.clone()), name: "bob".into() },
                 SignalKind::Custom {
                     kind: kind.to_string(),
@@ -473,8 +473,8 @@ fn seal_tray_to(
 ) -> Vec<u8> {
     let signal = AgentSignal::new(
         AgentAddress::Agent {
-            workspace: WorkspaceId("/src/cortana".into()),
-            name: "cortana".into(),
+            workspace: WorkspaceId("/src/corvina".into()),
+            name: "corvina".into(),
         },
         AgentAddress::Agent {
             workspace: WorkspaceId(ws_id.into()),
@@ -802,8 +802,8 @@ fn register_agent_ws(name: &str, handle: &str, exposure: Exposure) -> (String, S
 fn seal_msg_named(ws_id: &str, to_name: &str, key: &rcgen::KeyPair, text: &str) -> Vec<u8> {
     let signal = AgentSignal::new(
         AgentAddress::Agent {
-            workspace: WorkspaceId("/src/cortana".into()),
-            name: "cortana".into(),
+            workspace: WorkspaceId("/src/corvina".into()),
+            name: "corvina".into(),
         },
         AgentAddress::Agent {
             workspace: WorkspaceId(ws_id.into()),
@@ -818,8 +818,8 @@ fn seal_msg_named(ws_id: &str, to_name: &str, key: &rcgen::KeyPair, text: &str) 
 fn seal_tray_named(ws_id: &str, to_name: &str, key: &rcgen::KeyPair) -> Vec<u8> {
     let signal = AgentSignal::new(
         AgentAddress::Agent {
-            workspace: WorkspaceId("/src/cortana".into()),
-            name: "cortana".into(),
+            workspace: WorkspaceId("/src/corvina".into()),
+            name: "corvina".into(),
         },
         AgentAddress::Agent {
             workspace: WorkspaceId(ws_id.into()),
@@ -1101,7 +1101,7 @@ fn inbound_refusal_is_not_recorded_as_delivered() {
 
 #[test]
 fn only_a_handle_counts_as_a_sender_name() {
-    for good in ["assistant", "k2-gardener", "owner", "a", "ops2", "a1-b2-c3", &"a".repeat(64)] {
+    for good in ["assistant", "k3-gardener", "owner", "a", "ops2", "a1-b2-c3", &"a".repeat(64)] {
         assert!(is_handle(good), "{good:?} is a handle");
     }
     for bad in [
@@ -1129,7 +1129,7 @@ fn only_a_handle_counts_as_a_sender_name() {
 #[test]
 fn a_sender_name_is_trimmed_and_lowercased_before_the_handle_check() {
     assert_eq!(sender_handle("Assistant").as_deref(), Some("assistant"));
-    assert_eq!(sender_handle("  K2-Gardener ").as_deref(), Some("k2-gardener"));
+    assert_eq!(sender_handle("  K3-Gardener ").as_deref(), Some("k3-gardener"));
     assert_eq!(sender_handle("assistant").as_deref(), Some("assistant"));
     // Only surrounding spaces are trimmed: a break inside still fails.
     assert_eq!(sender_handle("assistant\n").as_deref(), Some("assistant"));
@@ -1926,10 +1926,10 @@ async fn send_sets_from_agent_identity_from_source_basename() {
     let (port, rx) = spawn_inbound_stub().await;
     let base = format!("http://127.0.0.1:{port}");
 
-    // Source workspace whose folder basename is the agent name `cortana`.
+    // Source workspace whose folder basename is the agent name `corvina`.
     let src_path = std::env::temp_dir()
         .join(format!("k2-src-{}-{}", std::process::id(), uuid::Uuid::new_v4()))
-        .join("cortana")
+        .join("corvina")
         .to_string_lossy()
         .into_owned();
     {
@@ -1937,7 +1937,7 @@ async fn send_sets_from_agent_identity_from_source_basename() {
         let conn = db.lock();
         conn.execute(
             "INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)",
-            rusqlite::params![uuid::Uuid::new_v4().to_string(), "cortana", src_path],
+            rusqlite::params![uuid::Uuid::new_v4().to_string(), "corvina", src_path],
         )
         .unwrap();
     }
@@ -1980,7 +1980,7 @@ async fn send_sets_from_agent_identity_from_source_basename() {
     let signal = federation::open(&received, &local_pem).expect("envelope opens against sender key");
     match signal.from {
         AgentAddress::Agent { name, .. } => {
-            assert_eq!(name, "cortana", "from.name must be the source workspace basename");
+            assert_eq!(name, "corvina", "from.name must be the source workspace basename");
         }
         other => panic!("from must carry the sender agent identity, got {other:?}"),
     }
@@ -2083,14 +2083,14 @@ async fn send_sets_from_agent_identity_from_resolved_name_not_basename() {
 #[test]
 fn federated_from_label_uses_double_colon_never_at() {
     assert_eq!(
-        federated_from_label("Cortana", "Zoe.k2.dev"),
-        "cortana::zoe.k2.dev"
+        federated_from_label("Corvina", "Zoe.k2.dev"),
+        "corvina::zoe.k2.dev"
     );
     assert_eq!(
         federated_from_label("  argus  ", "  Peer.K2.DEV  "),
         "argus::peer.k2.dev"
     );
-    assert_eq!(federated_from_label("cortana", ""), "cortana");
+    assert_eq!(federated_from_label("corvina", ""), "corvina");
     assert_eq!(federated_from_label("", "host.k2.dev"), "peer::host.k2.dev");
     // Regression: the old `@` form must never reappear.
     assert!(!federated_from_label("a", "b.k2.dev").contains('@'));

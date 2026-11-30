@@ -448,7 +448,7 @@ mod tests {
         let walled = security_fact_with(&Wall::JobUser { user: "k2job".into() }, "k2node", vec![], false);
         assert_eq!((walled.wall.as_str(), walled.job_user.as_deref(), walled.network_none), ("job_user", Some("k2job"), true));
         assert!(walled.notes.is_empty(), "{:?}", walled.notes);
-        let sb = security_fact_with(&Wall::Seatbelt, "_k2node", vec!["/Users/rosson (755)".into()], false);
+        let sb = security_fact_with(&Wall::Seatbelt, "_k2node", vec!["/Users/rosita (755)".into()], false);
         assert!(sb.notes.iter().any(|n| n.contains("the wall keeps jobs out")), "{:?}", sb.notes);
     }
 

@@ -108,7 +108,7 @@ pub fn handle_roles_paths(body: &[u8], actor: &str) -> CliResponse {
         Some(PathsBody { download_sent, sent_download, folders_sent, read, write, upload_dir, upload })
     };
     // Adding or widening a download entry: the agent that owns the App, with the
-    // App-users switch on (Rosson 2026-11-03). Any other agent only narrows.
+    // App-users switch on. Any other agent only narrows.
     let role_app = skin::find_role(id_or_name).ok().flatten().and_then(|r| r.app_id);
     let may_widen = !actor_is_agent(actor)
         || role_app

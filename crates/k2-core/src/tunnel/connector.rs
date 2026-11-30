@@ -207,7 +207,7 @@ pub(crate) fn frpc_config_path() -> PathBuf {
 #[cfg(all(unix, not(test)))]
 const RUNTIME_DIR_FILES: &[&str] = &["frpc.toml", "frpc.pid", "frpc-voice.toml", "frpc-voice.pid"];
 
-/// 0.46.4 move onto the daemon unit's `RuntimeDirectory=` (akzm,
+/// 0.46.4 move onto the daemon unit's `RuntimeDirectory=` (akri,
 /// 2026-10-24): an frpc the previous daemon left running from an older
 /// runtime dir (`/run/user/<uid>/k2`, `/dev/shm/k2-<uid>`) still holds the
 /// `k2so-<sub>` proxy, so it is reaped before the fresh spawn (else frps

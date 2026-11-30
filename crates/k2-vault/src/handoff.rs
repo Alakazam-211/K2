@@ -241,7 +241,7 @@ impl HandoffItem {
         }
     }
 
-    /// The sender says what the secret is (Rosson 2026-10-30): `--delivery`
+    /// The sender says what the secret is: `--delivery`
     /// and `--kind` on `k2 vault send`. Rides on the item's existing fields
     /// (`kind`, `delivery`, `hosts`, `inject`), so a receiver that predates
     /// this lands it the same way and nothing new crosses the wire.
@@ -598,7 +598,7 @@ pub struct HandoffRecord {
     pub status: String,
     /// The receiving workspace (`in`) or the sending one (`out`).
     pub local_workspace_id: String,
-    /// The other end: `sales` (same server) or `sales::rosson.k2.dev`.
+    /// The other end: `sales` (same server) or `sales::rosita.k2.dev`.
     pub peer_addr: String,
     pub peer_fp: Option<String>,
     pub sender_actor: String,
@@ -643,7 +643,7 @@ pub struct Incoming {
     /// Cross server with the receiver's remote-instruct opt-in off (R4):
     /// always pending.
     pub remote_off: bool,
-    /// Shown in the landed copy's description: `sales on rosson.k2.dev`.
+    /// Shown in the landed copy's description: `sales on rosita.k2.dev`.
     pub sender_label: String,
 }
 

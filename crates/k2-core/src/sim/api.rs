@@ -125,7 +125,7 @@ pub struct StatusResp {
     pub agents_allowed: bool,
     /// May THIS caller send input / take over (B's ask, after the stub)?
     /// The owner token, a shell tab and Owner/Admin logins: yes; Member
-    /// logins watch only (Rosson 2026-10-27); agents use `k2 sim` verbs,
+    /// logins watch only; agents use `k2 sim` verbs,
     /// not the tab, so false.
     #[serde(default)]
     pub can_control: bool,

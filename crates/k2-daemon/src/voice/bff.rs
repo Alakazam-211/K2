@@ -20,7 +20,7 @@
 //! **Whose session.** Only a person's own login on this server: a Connect
 //! login (`k2:connect:<uuid>`), or the owner's linked login (`k2:owner`).
 //! The bare owner token never joins or moderates (agents can read it on
-//! shared-user boxes; Rosson 11-01), agents never join
+//! shared-user boxes), agents never join
 //! (`agents_not_in_voice`), App users are never in the K2 Admin Space.
 //!
 //! **Moderation** (V20) goes through the moderator's OWN Sew session, so

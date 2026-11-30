@@ -123,7 +123,7 @@ fn setup() -> (k2_core::test_env::SerialGuard, k2_core::test_env::TempHome) {
 fn seed_tunnel() {
     k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
         token: "tok".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "rosita".to_string(),
         ..Default::default()
     })
     .expect("seed tunnel config");

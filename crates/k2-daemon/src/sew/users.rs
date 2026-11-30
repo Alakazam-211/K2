@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn handles_from_names_and_emails() {
         assert_eq!(handle_from("bob").as_deref(), Some("bob"));
-        assert_eq!(handle_from("Rosson Long").as_deref(), Some("rosson-long"));
+        assert_eq!(handle_from("Rosita Long").as_deref(), Some("rosita-long"));
         assert_eq!(handle_from("ana.maria@acme.dev").as_deref(), Some("ana-maria"));
         assert_eq!(handle_from("  __xy__  ").as_deref(), Some("xy"));
         assert_eq!(handle_from("  __x__  "), None, "one character is not a Sew handle");

@@ -1,6 +1,6 @@
 //! An agent moves its own legacy `k2 publish run --cmd` service to an App
-//! by itself (0.46.3, Rosson 2026-10-20: "he can migrate how his current
-//! app works into the runtime"), end to end through the REAL dispatcher on
+//! by itself (0.46.3: an agent can move how its current
+//! app works into the runtime), end to end through the REAL dispatcher on
 //! real legacy services (a python HTTP server per test):
 //!
 //! - `k2 app label take|return`: the hostname moves from the legacy
@@ -12,7 +12,7 @@
 //!   outside the workspace is refused; a switch-off agent is held;
 //! - new Apps default to a container even where the owner opted into the
 //!   process engine;
-//! - no cut-over is set and nothing enforces one (Rosson 2026-10-26).
+//! - no cut-over is set and nothing enforces one.
 //!
 //! ISOLATION: a temp `$HOME`, the in-memory test DB, a fake control plane
 //! on loopback (`K2_CONNECT_BASE`), no real agent CLI (alerts to a sink).
@@ -538,7 +538,7 @@ async fn new_apps_default_to_a_container_even_where_the_process_engine_is_on() {
     k2_daemon::apps::alerts::set_sink(None);
 }
 
-/// No cut-over is set (Rosson 2026-10-26) and nothing enforces one: a
+/// No cut-over is set and nothing enforces one: a
 /// legacy service keeps the daemon's environment, its owner-token calls
 /// work, it runs unwalled, and it shows the legacy label (publish list, app
 /// list, doctor) pointing at k2 study app-move, with no release named.

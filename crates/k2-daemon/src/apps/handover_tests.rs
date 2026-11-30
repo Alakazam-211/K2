@@ -816,7 +816,7 @@ fn a_guest_a_set_up_is_retied_and_its_password_retired() {
     assert!(k2_core::skin::verify_principal_password("bea-t31", "new-from-b-2"));
 }
 
-/// 0.46.8 (Rosson 2026-11-02): the guests-rooms grant is the App's, so the
+/// 0.46.8: the guests-rooms grant is the App's, so the
 /// rooms the owner approved carry to the new agent. The card says so, and
 /// `k2 app handover status --detail`'s row names the list and the card for
 /// A, B and the owner.

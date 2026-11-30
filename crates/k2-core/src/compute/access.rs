@@ -1,5 +1,5 @@
-//! The grant automation behind the two compute toggles (Rosson
-//! 2026-10-11): the Agent tab's "Allow compute nodes" (Settings →
+//! The grant automation behind the two compute toggles:
+//! the Agent tab's "Allow compute nodes" (Settings →
 //! Workspaces → <agent> → Agent) and Settings → Cores → Compute "Machines you can
 //! use".
 //!

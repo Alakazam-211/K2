@@ -197,7 +197,7 @@ pub fn newer(a: &str, b: &str) -> bool {
     }
 }
 
-// ── the download id (reverse DNS, Rosson 10-29) ──────────────────────
+// ── the download id (reverse DNS) ──────────────────────
 
 fn dns_part(p: &str) -> bool {
     let b = p.as_bytes();

@@ -293,7 +293,7 @@ fn is_owner_login(username: &str) -> bool {
 }
 
 /// May this person send input / take over? Owner token and Owner/Admin
-/// logins; Member logins watch only (Rosson 2026-10-27, Q13). Agents (and
+/// logins; Member logins watch only (Q13). Agents (and
 /// a K2 shell tab, its workspace's agent) drive through the verbs, not the
 /// tab (false here).
 pub fn can_control(c: &Caller) -> bool {

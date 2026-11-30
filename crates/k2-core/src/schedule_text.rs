@@ -1,6 +1,6 @@
 //! `scheduleText`: a schedule in words, the ONE describer for heartbeats and
 //! jobs (prd-heartbeat-when-v1 §14, K2 Design's "Schedule words" table in
-//! k2-design `jobs-beside-heartbeats/design.md`). The daemon adds it to every
+//! k2-dexter `jobs-beside-heartbeats/design.md`). The daemon adds it to every
 //! heartbeat and job reply, so the drawer, Settings, the projects table and
 //! the CLI all say the same thing. The raw form (spec or cron) stays beside
 //! it for tooltips and the sheet's facts.

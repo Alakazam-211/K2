@@ -225,7 +225,7 @@ fn after_write() {
 // (contract-garden-data-v1 §4): when an agent changes a widget whose live
 // version was the person's, the new version is nobody's (or the agent's)
 // until the person keeps it, and the widget quietly loses its data. The
-// rule stays (only the person claims). Rosson 2026-10-20: the person gets a
+// rule stays (only the person claims). The person gets a
 // CARD on their Thread with that agent, "Keep as mine" / "Leave it as
 // <agent>'s", one tap ([`crate::action_cards::KEEP_WIDGET`]); the answer route
 // refuses the agent's own passport. Only where there is no Thread to put it
@@ -902,7 +902,7 @@ fn decided_by(caller: &Caller) -> String {
 }
 
 /// Proposal approve takes the Garden's owner from any signed-in surface
-/// (permission cards §5.2.1, Rosson Q2): a login the owner linked approves
+/// (permission cards §5.2.1): a login the owner linked approves
 /// as the person, through the same `zen_routes::garden_owner_may` the card
 /// uses (GP-B1). Any other login never gets here (`zen_routes::handle` answers
 /// it `zen_local_only`), and a passport keeps its own role.

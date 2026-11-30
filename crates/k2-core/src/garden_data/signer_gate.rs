@@ -4,7 +4,7 @@
 //! `zen::garden_access::enabled`); the switch survives only for unit tests
 //! of the retired path.
 //!
-//! A Garden sees everything the person sees (Rosson rev 4), so the one
+//! A Garden sees everything the person sees (rev 4), so the one
 //! thing that decides whether a placement's code runs with the person's
 //! rights is **who signed its live version**:
 //!

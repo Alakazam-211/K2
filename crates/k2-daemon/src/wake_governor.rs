@@ -1,6 +1,5 @@
-//! The wake governor (0.46.11; Rosson 2026-11-10: "How can we stagger it
-//! so that we don't just blast the server out of nowhere by waking up
-//! potentially hundreds of agents at the same time?").
+//! The wake governor (0.46.11): stagger wakes so the server is not hit
+//! by potentially hundreds of agents waking up at the same time.
 //!
 //! One server-wide queue for scheduled LLM wakes. A wake that would start
 //! an agent's turn on a schedule first claims a slot here; it delivers only

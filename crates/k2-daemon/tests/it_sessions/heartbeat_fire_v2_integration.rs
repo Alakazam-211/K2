@@ -316,7 +316,7 @@ async fn wake_headless_v2_idempotent_under_canonical_key() {
     // Same canonical key → second call should return the same
     // terminal_id (reuse via spawn_agent_session_v2_blocking's
     // idempotency check). This is the cross-instance "agents launch
-    // is idempotent" behavior Baden's webhook flow depends on.
+    // is idempotent" behavior Bixby's webhook flow depends on.
     assert_eq!(
         first, second,
         "two spawns under the same canonical key must return the SAME terminal_id (idempotency)"

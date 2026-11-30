@@ -1,5 +1,5 @@
 //! The 0.46.0 App grace release, end to end through the REAL dispatcher
-//! (Rosson's cross-over plan, 2026-10-14: 0.46.0 adds the new ways and
+//! (the cross-over plan, 2026-10-14: 0.46.0 adds the new ways and
 //! removes nothing; no cut-over is set, k2_core::app_grace::CUTOVER_RELEASE).
 //!
 //! - warnings per published `--cmd` service (env reads, K2 files, PATH);
@@ -111,7 +111,7 @@ async fn warnings_name_what_breaks_and_clean_mode_narrows_now_widens_later() {
         !v["warnings"].as_array().unwrap().iter().any(|w| w["message"].as_str().unwrap().contains(" PORT,")),
         "PORT is provided in clean mode: no warning"
     );
-    // Owner-token tracing is Linux only; a Mac says so (Rosson 2026-10-16).
+    // Owner-token tracing is Linux only; a Mac says so.
     let want_tracing = if cfg!(target_os = "linux") { "on" } else if cfg!(target_os = "macos") { "not available on macOS" } else { "not available on this OS (Linux only)" };
     assert_eq!(v["ownerTokenAttribution"], want_tracing, "{v}");
     assert_eq!(v.get("ownerTokenAttributionNote").is_some(), !cfg!(target_os = "linux"), "{v}");

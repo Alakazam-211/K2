@@ -29,7 +29,7 @@ struct Env {
     fake: Arc<FakeSew>,
     /// Sew member ids.
     alpha: String,
-    rosson: String,
+    rosita: String,
 }
 
 impl Drop for Env {
@@ -63,12 +63,12 @@ fn env() -> Env {
     let alpha = fake.add_agent(WA, "alpha");
     let beta = fake.add_agent(WB, "beta");
     fake.add_agent(WC, "gamma");
-    let rosson = fake.add_person("rosson");
+    let rosita = fake.add_person("rosita");
     fake.add_channel("sp-hearth", "c-general", "general", None, true);
-    fake.add_channel("sp-hearth", "c-secret", "secret", Some(&[rosson.as_str()]), true);
+    fake.add_channel("sp-hearth", "c-secret", "secret", Some(&[rosita.as_str()]), true);
     fake.add_channel("sp-hearth", "c-announce", "announce", None, false);
     fake.add_channel("sp-eng", "c-eng", "builds", None, true);
-    fake.add_dm("c-dm-ar", &[alpha.as_str(), rosson.as_str()]);
+    fake.add_dm("c-dm-ar", &[alpha.as_str(), rosita.as_str()]);
     let _ = beta;
     // K2's member mirror: alpha and beta have their own chat accounts
     // (gamma has none: `chat_account_needed`, fix A).
@@ -79,7 +79,7 @@ fn env() -> Env {
     test_seam::set(Some(fake.clone()));
     approval_seams::set_vault(Some(crate::compute_admin::test_seams::vault_handle()));
     let _ = test_hooks::take();
-    Env { _db: db, _home: home, fake, alpha, rosson }
+    Env { _db: db, _home: home, fake, alpha, rosita }
 }
 
 fn agent(p: &str) -> Who {
@@ -282,7 +282,7 @@ fn sew_off_is_503_and_no_access_is_not_granted() {
 fn read_level_reads_but_every_write_is_level_denied() {
     let e = env();
     hearth(WA, Level::Read, ApprovalMode::None);
-    let top = e.fake.post(&e.rosson, "c-general", "deploy done", None, &[&e.alpha]);
+    let top = e.fake.post(&e.rosita, "c-general", "deploy done", None, &[&e.alpha]);
     let mine = e.fake.post(&e.alpha, "c-general", "old post of mine", None, &[]);
     let (s, v) = get("/cli/sew/chat/messages", &agent(WA), &[("in", "hearth/general")]);
     assert_eq!(s, 200, "{v}");
@@ -291,7 +291,7 @@ fn read_level_reads_but_every_write_is_level_denied() {
     let attempts: Vec<(&str, Value)> = vec![
         ("/cli/sew/chat/send", json!({"to": "hearth/general", "text": "x"})),
         ("/cli/sew/chat/reply", json!({"to": format!("msg_{top}"), "text": "x"})),
-        ("/cli/sew/chat/dm", json!({"to": "rosson", "text": "x"})),
+        ("/cli/sew/chat/dm", json!({"to": "rosita", "text": "x"})),
         ("/cli/sew/chat/edit", json!({"id": format!("msg_{mine}"), "text": "x"})),
         ("/cli/sew/chat/delete", json!({"id": format!("msg_{mine}")})),
     ];
@@ -309,11 +309,11 @@ fn read_level_reads_but_every_write_is_level_denied() {
 fn reply_level_replies_but_cannot_post_top_level_or_dm() {
     let e = env();
     hearth(WA, Level::Reply, ApprovalMode::None);
-    let top = e.fake.post(&e.rosson, "c-general", "can someone check?", None, &[&e.alpha]);
+    let top = e.fake.post(&e.rosita, "c-general", "can someone check?", None, &[&e.alpha]);
     let (s, v) = send(&agent(WA), "hearth/general", "top level");
     assert_eq!((s, code(&v)), (403, "level_denied"), "{v}");
     assert_eq!(v["error"]["details"]["needs"], "send");
-    let (s, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "@rosson", "text": "hi"}));
+    let (s, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "@rosita", "text": "hi"}));
     assert_eq!((s, code(&v)), (403, "level_denied"), "{v}");
     let (s, v) = post("/cli/sew/chat/reply", &agent(WA), json!({"to": format!("msg_{top}"), "text": "on it"}));
     assert_eq!(s, 200, "{v}");
@@ -327,12 +327,12 @@ fn reply_level_replies_but_cannot_post_top_level_or_dm() {
     assert_eq!(a.addressed, Some(true));
     // Following a thread also counts (A3); a thread that doesn't address
     // the agent is still answerable at reply level, recorded as not addressed.
-    let followed = e.fake.post(&e.rosson, "c-general", "status?", None, &[]);
+    let followed = e.fake.post(&e.rosita, "c-general", "status?", None, &[]);
     e.fake.follow(&e.alpha, &followed);
     let (s, v) = post("/cli/sew/chat/reply", &agent(WA), json!({"to": format!("msg_{followed}"), "text": "green"}));
     assert_eq!(s, 200, "{v}");
     assert_eq!(actions(WA)[0].addressed, Some(true), "following");
-    let cold = e.fake.post(&e.rosson, "c-general", "anyone?", None, &[]);
+    let cold = e.fake.post(&e.rosita, "c-general", "anyone?", None, &[]);
     let (s, v) = post("/cli/sew/chat/reply", &agent(WA), json!({"to": format!("msg_{cold}"), "text": "me"}));
     assert_eq!(s, 200, "{v}");
     assert_eq!(actions(WA)[0].addressed, Some(false), "not addressed, still allowed at reply");
@@ -362,9 +362,9 @@ fn send_and_manage_levels_post_reply_and_dm() {
         assert!(v["id"].as_str().unwrap().starts_with("msg_"));
         assert_eq!(v["status"], "posted");
         // A DM outside every Space is governed by the default Space (hearth).
-        let (s, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "rosson", "text": "psst"}));
+        let (s, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "rosita", "text": "psst"}));
         assert_eq!(s, 200, "{level:?}: {v}");
-        assert_eq!(v["addr"], "dm/alpha+rosson");
+        assert_eq!(v["addr"], "dm/alpha+rosita");
     }
     // Access is per Space: none in eng.
     let (s, v) = send(&agent(WA), "eng/builds", "x");
@@ -379,7 +379,7 @@ fn a_hidden_target_is_sews_masked_404_before_any_level_check() {
     let (s, v) = send(&agent(WA), "hearth/secret", "x");
     assert_eq!((s, code(&v)), (404, "not_found"), "never level_denied for a hidden channel: {v}");
     assert_eq!(v["error"]["hint"], "channel not found", "Sew's hint unchanged");
-    let hidden = e.fake.post(&e.rosson, "c-secret", "private", None, &[]);
+    let hidden = e.fake.post(&e.rosita, "c-secret", "private", None, &[]);
     let (s, v) = get("/cli/sew/chat/read", &agent(WA), &[("id", &format!("msg_{hidden}"))]);
     assert_eq!((s, code(&v)), (404, "not_found"));
     let (s, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "nobody", "text": "x"}));
@@ -424,7 +424,7 @@ fn reads_round_trip_through_the_fake() {
     let (s, v) = get("/cli/sew/chat/access", &agent(WA), &[]);
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["access"][0]["approval"], "none");
-    let id = e.fake.post(&e.rosson, "c-general", "hello <@x>", None, &[]);
+    let id = e.fake.post(&e.rosita, "c-general", "hello <@x>", None, &[]);
     let (s, v) = get("/cli/sew/chat/read", &agent(WA), &[("id", &format!("msg_{id}"))]);
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["message"]["body"], "hello <@x>");
@@ -453,9 +453,9 @@ fn km1_fields_are_tolerated_but_not_required() {
 fn wait_returns_the_first_foreign_message_or_times_out() {
     let e = env();
     hearth(WA, Level::Send, ApprovalMode::None);
-    let first = e.fake.post(&e.rosson, "c-general", "older", None, &[]);
+    let first = e.fake.post(&e.rosita, "c-general", "older", None, &[]);
     e.fake.post(&e.alpha, "c-general", "my own", None, &[]);
-    e.fake.post(&e.rosson, "c-general", "ping @alpha", None, &[&e.alpha]);
+    e.fake.post(&e.rosita, "c-general", "ping @alpha", None, &[&e.alpha]);
     let (s, v) = get("/cli/sew/chat/wait", &agent(WA), &[("in", "hearth/general"), ("after", &format!("msg_{first}")), ("timeout", "5")]);
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["timedOut"], false);
@@ -530,10 +530,10 @@ fn approval_required_queues_with_an_out_id_and_notifies_without_the_body() {
     assert!(id.starts_with("out_"), "{id}");
     assert!(e.fake.writes().is_empty(), "nothing posted while queued");
     // Reply and DM queue too; delete does not.
-    let top = e.fake.post(&e.rosson, "c-general", "q?", None, &[]);
+    let top = e.fake.post(&e.rosita, "c-general", "q?", None, &[]);
     let (_, v) = post("/cli/sew/chat/reply", &agent(WA), json!({"to": format!("msg_{top}"), "text": "a"}));
     assert_eq!(v["status"], "queued", "{v}");
-    let (_, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "rosson", "text": "b"}));
+    let (_, v) = post("/cli/sew/chat/dm", &agent(WA), json!({"to": "rosita", "text": "b"}));
     assert_eq!(v["status"], "queued", "{v}");
     let mine = e.fake.post(&e.alpha, "c-general", "mine", None, &[]);
     let (_, v) = post("/cli/sew/chat/delete", &agent(WA), json!({"id": format!("msg_{mine}")}));
@@ -723,7 +723,7 @@ fn only_a_person_changes_who_may_approve() {
     let (s, v) = post("/cli/sew/approvals/policy/set", &agent(WA), json!({"approvalsBy": "people+agents"}));
     assert_eq!((s, code(&v)), (403, "owner_only"), "an agent never widens who approves");
     let (s, v) = post("/cli/sew/approvals/policy/set", &agent(WA), json!({"approvalsBy": "agents_allowed"}));
-    assert_eq!((s, code(&v)), (403, "owner_only"), "Rosson's word for it is refused too");
+    assert_eq!((s, code(&v)), (403, "owner_only"), "Rosita's word for it is refused too");
     let (s, v) = get("/cli/sew/approvals/policy", &agent(WA), &[]);
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["approvalsBy"].clone(), v["canChange"].clone()), (json!("people"), json!(false)));
@@ -789,10 +789,10 @@ fn the_manage_sew_switch_defaults_off_and_only_owner_or_admin_sets_it() {
     assert!(k2_core::workspace::settings::agents_can_manage_chat(WA));
 }
 
-// ── on behalf of a person (Rosson 2026-10-27, ticket 411eda53) ───────
+// ── on behalf of a person (ticket 411eda53) ───────
 
 fn owner_person() -> k2_core::sew_chat::person::Person {
-    k2_core::sew_chat::person::Person { external_id: "k2:owner".into(), username: "rosson".into() }
+    k2_core::sew_chat::person::Person { external_id: "k2:owner".into(), username: "rosita".into() }
 }
 
 fn send_for(who: &Who, text: &str, person: &str) -> (u16, Value) {
@@ -803,7 +803,7 @@ fn send_for(who: &Who, text: &str, person: &str) -> (u16, Value) {
 fn on_behalf_must_name_the_person_the_agent_assists() {
     let e = env();
     hearth(WA, Level::Send, ApprovalMode::None);
-    let (s, v) = send_for(&agent(WA), "hi", "rosson");
+    let (s, v) = send_for(&agent(WA), "hi", "rosita");
     assert_eq!((s, code(&v)), (403, "not_assistant"), "a coworker never speaks for someone: {v}");
     routes::test_assist::set(WA, Some(owner_person()));
     let (s, v) = send(&agent(WA), "hearth/general", "hi");
@@ -812,14 +812,14 @@ fn on_behalf_must_name_the_person_the_agent_assists() {
     assert_eq!((s, code(&v)), (403, "not_assistant"), "only the person it assists: {v}");
     assert!(e.fake.writes().is_empty(), "nothing reached Sew");
     // The old "post as the person" field is gone (an unknown field is a 400).
-    let (s, v) = post("/cli/sew/chat/send", &agent(WA), json!({"to": "hearth/general", "text": "x", "as": "rosson"}));
+    let (s, v) = post("/cli/sew/chat/send", &agent(WA), json!({"to": "hearth/general", "text": "x", "as": "rosita"}));
     assert_eq!(s, 400, "{v}");
     // A delete says nothing, so it needs no on-behalf.
     let mine = e.fake.post(&e.alpha, "c-general", "old", None, &[]);
     let (s, v) = post("/cli/sew/chat/delete", &agent(WA), json!({"id": format!("msg_{mine}")}));
     assert_eq!((s, v["status"].as_str()), (200, Some("deleted")), "{v}");
     let (_, v) = get("/cli/sew/chat/whoami", &agent(WA), &[]);
-    assert_eq!(v["assistantOf"], "rosson");
+    assert_eq!(v["assistantOf"], "rosita");
 }
 
 #[test]
@@ -829,17 +829,17 @@ fn on_behalf_posts_go_out_at_once_and_the_person_reviews_them_later() {
     routes::test_assist::set(WA, Some(owner_person()));
     // 1. It posts at once (never queued for its person), authored by the
     // agent, and carries a pending review.
-    let (s, v) = send_for(&agent(WA), "on behalf", "@Rosson");
+    let (s, v) = send_for(&agent(WA), "on behalf", "@Rosita");
     assert_eq!((s, v["status"].as_str()), (200, Some("posted")), "{v}");
     assert_eq!(
         (v["onBehalf"]["onBehalfOf"].as_str(), v["onBehalf"]["state"].as_str(), v["onBehalf"]["decidedBy"].clone()),
-        (Some("rosson"), Some("pending"), Value::Null),
+        (Some("rosita"), Some("pending"), Value::Null),
         "{v}"
     );
     let msg = v["id"].as_str().unwrap().to_string();
     let w = e.fake.writes();
     assert_eq!(w.len(), 1);
-    assert_eq!(w[0].on_behalf_of.as_deref(), Some("rosson"), "K2 records whom it speaks for");
+    assert_eq!(w[0].on_behalf_of.as_deref(), Some("rosita"), "K2 records whom it speaks for");
     // A read shows the review next to Sew's on_behalf_of.
     let (_, v) = get("/cli/sew/chat/read", &agent(WA), &[("id", msg.as_str())]);
     assert_eq!(v["message"]["onBehalfReview"]["state"], "pending", "{v}");
@@ -870,11 +870,11 @@ fn on_behalf_posts_go_out_at_once_and_the_person_reviews_them_later() {
     // 3. A Space that holds every post still holds this one (and anyone,
     // the person included, may approve it: it is the agent's post).
     hearth(WA, Level::Send, ApprovalMode::Required);
-    let (_, v) = send_for(&agent(WA), "space says wait", "rosson");
+    let (_, v) = send_for(&agent(WA), "space says wait", "rosita");
     assert_eq!((v["status"].as_str(), v["queueReason"].as_str()), (Some("queued"), Some("approval_required")), "{v}");
     let id = v["id"].as_str().unwrap().to_string();
     let r = outbox_row(&id);
-    assert_eq!((r.on_behalf_of.as_deref(), r.on_behalf_person.as_deref()), (Some("rosson"), Some("k2:owner")));
+    assert_eq!((r.on_behalf_of.as_deref(), r.on_behalf_person.as_deref()), (Some("rosita"), Some("k2:owner")));
     let (s, v) = post("/cli/sew/on-behalf/review", &Who::Owner, json!({"id": r.action_id, "decision": "decline"}));
     assert_eq!((s, code(&v)), (409, "not_posted"), "reviewed once it posts: {v}");
     let (s, v) = post("/cli/sew/approvals/approve", &Who::Owner, json!({"id": id}));
@@ -882,7 +882,7 @@ fn on_behalf_posts_go_out_at_once_and_the_person_reviews_them_later() {
     let (_, v) = get("/cli/sew/on-behalf", &Who::Owner, &[("state", "pending")]);
     assert_eq!(v["items"].as_array().unwrap().len(), 1, "it now waits for their review: {v}");
     // A denied one never posted: no review is left behind.
-    let (_, v) = send_for(&agent(WA), "never mind", "rosson");
+    let (_, v) = send_for(&agent(WA), "never mind", "rosita");
     let id2 = v["id"].as_str().unwrap().to_string();
     let (s, _) = post("/cli/sew/approvals/deny", &Who::Owner, json!({"id": id2, "note": "no"}));
     assert_eq!(s, 200);
@@ -1064,7 +1064,7 @@ fn an_agent_with_manage_sew_may_only_tighten_who_approves() {
     let (s, v) = post("/cli/sew/approvals/policy/set", &agent(WA), json!({"approvalsBy": "person_only"}));
     assert_eq!((s, v["approvalsBy"].as_str()), (200, Some("people")), "{v}");
     let (s, v) = post("/cli/sew/approvals/policy/set", &Who::Owner, json!({"approvalsBy": "agents_allowed"}));
-    assert_eq!((s, v["approvalsBy"].as_str()), (200, Some("people+agents")), "Rosson's words are aliases: {v}");
+    assert_eq!((s, v["approvalsBy"].as_str()), (200, Some("people+agents")), "Rosita's words are aliases: {v}");
     let (_, v) = get("/cli/sew/admin/log", &Who::Owner, &[]);
     let by: Vec<&str> = v["entries"].as_array().unwrap().iter().filter(|r| r["op"] == "approvals.by").map(|r| r["actorKind"].as_str().unwrap()).collect();
     assert_eq!(by, vec!["owner_token", "agent"], "newest first, each labelled: {v}");
@@ -1111,14 +1111,14 @@ fn members_roles_perms_bans_and_timeouts_go_through_sew_as_the_agent() {
     e.fake.make_manager("sp-hearth", &e.alpha);
     let (s, v) = get("/cli/sew/chat/manage/space/members", &agent(WA), &[("space", "hearth")]);
     assert_eq!(s, 200, "{v}");
-    assert!(v["members"].as_array().unwrap().iter().any(|m| m["username"] == "rosson"), "{v}");
+    assert!(v["members"].as_array().unwrap().iter().any(|m| m["username"] == "rosita"), "{v}");
     // Members by @user and by workspace name.
-    let (s, v) = manage("space/members/remove", json!({"space": "hearth", "member": "@rosson"}));
+    let (s, v) = manage("space/members/remove", json!({"space": "hearth", "member": "@rosita"}));
     assert_eq!(s, 200, "{v}");
-    assert!(!e.fake.is_space_member("sp-hearth", &e.rosson));
-    let (s, v) = manage("space/members/add", json!({"space": "hearth", "member": "rosson"}));
+    assert!(!e.fake.is_space_member("sp-hearth", &e.rosita));
+    let (s, v) = manage("space/members/add", json!({"space": "hearth", "member": "rosita"}));
     assert_eq!(s, 200, "{v}");
-    assert!(e.fake.is_space_member("sp-hearth", &e.rosson));
+    assert!(e.fake.is_space_member("sp-hearth", &e.rosita));
     let (s, v) = manage("space/members/remove", json!({"space": "hearth", "member": "gamma"}));
     assert_eq!((s, v["member"]["kind"].as_str()), (200, Some("agent")), "a workspace name is its agent: {v}");
     assert!(!e.fake.is_space_member("sp-hearth", "mem-gamma"));
@@ -1139,19 +1139,19 @@ fn members_roles_perms_bans_and_timeouts_go_through_sew_as_the_agent() {
     let role_id = v["role"]["id"].as_str().unwrap().to_string();
     let (s, v) = manage("role/create", json!({"space": "hearth", "role": "everyone"}));
     assert_eq!((s, code(&v)), (400, "usage"), "{v}");
-    let (s, v) = manage("role/add", json!({"space": "hearth", "role": "ENG", "member": "@rosson"}));
+    let (s, v) = manage("role/add", json!({"space": "hearth", "role": "ENG", "member": "@rosita"}));
     assert_eq!(s, 200, "{v}");
-    assert_eq!(e.fake.role_holders(&role_id), vec![e.rosson.clone()]);
+    assert_eq!(e.fake.role_holders(&role_id), vec![e.rosita.clone()]);
     let (s, v) = manage("role/add", json!({"space": "hearth", "role": "eng", "member": "alpha"}));
     assert_eq!((s, code(&v)), (403, "self_loosening"), "{v}");
-    let (s, v) = manage("role/remove", json!({"space": "hearth", "role": "eng", "member": "@rosson"}));
+    let (s, v) = manage("role/remove", json!({"space": "hearth", "role": "eng", "member": "@rosita"}));
     assert_eq!(s, 200, "{v}");
     assert!(e.fake.role_holders(&role_id).is_empty());
-    let (s, v) = manage("role/add", json!({"space": "hearth", "role": "nope", "member": "@rosson"}));
+    let (s, v) = manage("role/add", json!({"space": "hearth", "role": "nope", "member": "@rosita"}));
     assert_eq!((s, code(&v)), (404, "not_found"), "{v}");
     // Never to someone who ranks as high (another manager): the ladder again.
-    e.fake.make_manager("sp-hearth", &e.rosson);
-    let (s, v) = manage("role/add", json!({"space": "hearth", "role": "eng", "member": "@rosson"}));
+    e.fake.make_manager("sp-hearth", &e.rosita);
+    let (s, v) = manage("role/add", json!({"space": "hearth", "role": "eng", "member": "@rosita"}));
     assert_eq!((s, code(&v)), (403, "role_ladder"), "{v}");
     assert!(v["error"]["hint"].as_str().unwrap().contains("not below your top role"), "{v}");
     assert!(e.fake.role_holders(&role_id).is_empty());
@@ -1178,12 +1178,12 @@ fn members_roles_perms_bans_and_timeouts_go_through_sew_as_the_agent() {
     let (s, v) = manage("channel/set", json!({"to": "hearth/secret", "private": false}));
     assert_eq!((s, code(&v)), (404, "not_found"), "a channel it can't see stays hidden: {v}");
     // Bans and timeouts.
-    let (s, v) = manage("ban", json!({"space": "hearth", "member": "@rosson", "reason": "spam"}));
+    let (s, v) = manage("ban", json!({"space": "hearth", "member": "@rosita", "reason": "spam"}));
     assert_eq!(s, 200, "{v}");
-    assert!(e.fake.is_banned("sp-hearth", &e.rosson));
-    let (s, v) = manage("space/members/add", json!({"space": "hearth", "member": "@rosson"}));
+    assert!(e.fake.is_banned("sp-hearth", &e.rosita));
+    let (s, v) = manage("space/members/add", json!({"space": "hearth", "member": "@rosita"}));
     assert_eq!((s, code(&v)), (422, "invalid_state"), "Sew keeps a banned member out: {v}");
-    let (s, v) = manage("unban", json!({"space": "hearth", "member": "@rosson"}));
+    let (s, v) = manage("unban", json!({"space": "hearth", "member": "@rosita"}));
     assert_eq!(s, 200, "{v}");
     let (s, v) = manage("timeout", json!({"space": "hearth", "member": "@beta", "for": "2h"}));
     assert_eq!(s, 200, "{v}");
@@ -1201,7 +1201,7 @@ fn members_roles_perms_bans_and_timeouts_go_through_sew_as_the_agent() {
 #[test]
 fn deleting_someone_elses_message_is_moderation_with_both_gates() {
     let e = env();
-    let theirs = e.fake.post(&e.rosson, "c-general", "spam spam", None, &[]);
+    let theirs = e.fake.post(&e.rosita, "c-general", "spam spam", None, &[]);
     let del = || post("/cli/sew/chat/delete", &agent(WA), json!({"id": format!("msg_{theirs}")}));
     hearth(WA, Level::Send, ApprovalMode::None);
     let (s, v) = del();
@@ -1220,7 +1220,7 @@ fn deleting_someone_elses_message_is_moderation_with_both_gates() {
     let (s, v) = del();
     assert_eq!((s, v["status"].as_str()), (200, Some("deleted")), "{v}");
     // Editing someone else's message is never moderation.
-    let other = e.fake.post(&e.rosson, "c-general", "mine", None, &[]);
+    let other = e.fake.post(&e.rosita, "c-general", "mine", None, &[]);
     let (s, v) = post("/cli/sew/chat/edit", &agent(WA), json!({"id": format!("msg_{other}"), "text": "x"}));
     assert_eq!((s, code(&v)), (403, "not_author"), "{v}");
 }
@@ -1332,7 +1332,7 @@ fn chat_grant_of(p: &str) -> Option<k2_core::skin::SkinGrant> {
         .find(|g| g.kind == k2_core::tool_hook::CHAT_KIND && g.subject_kind == "workspace" && g.subject_id.eq_ignore_ascii_case(p))
 }
 
-/// Rosson 2026-11-02: the switch brings the account. With it on and chat
+/// The switch brings the account. With it on and chat
 /// on, create makes the grant itself and answers "wait", still with no Sew
 /// call; whoami then says how to get a Space.
 #[test]

@@ -6,7 +6,7 @@
 //! save space (`save:<widget>`). Widgets reach it through `/cli/zen/call`
 //! with their maker's rights; agents reach the same data through
 //! `/cli/zen/data/*` (`k2 store --widget`) under grants a person sets per
-//! agent, per K2 project (convenience-level only, Rosson 2026-10-14) and
+//! agent, per K2 project (convenience-level only) and
 //! per key prefix, or that a grant admin the person named sets inside its
 //! delegation.
 //!
@@ -112,7 +112,7 @@ pub const MAX_EXPORT_PAGE_BYTES: usize = 8 * 1024 * 1024;
 /// The `/boot-status` feature key and catalog `feature` for these verbs.
 pub const FEATURE: &str = "garden-data-v1";
 
-/// The response warning on every project grant (Rosson 2026-10-14).
+/// The response warning on every project grant.
 pub const PROJECT_GRANT_WARNING: &str = "project_grant_convenience";
 
 // ── spaces ───────────────────────────────────────────────────────────

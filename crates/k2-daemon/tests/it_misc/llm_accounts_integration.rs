@@ -481,7 +481,7 @@ async fn wallet_routes_end_to_end() {
     let refreshed = format!(r#"{{"claudeAiOauth":{{"accessToken":"{MARKER}-at-1b","refreshToken":"{MARKER}-rt-1b","expiresAt":4000000000000}}}}"#);
     std::fs::write(&live, &refreshed).unwrap();
 
-    // Rosson #7 (0.46.3): a Member can't change the server default; the
+    // #7 (0.46.3): a Member can't change the server default; the
     // live login is untouched.
     let r = post(port, "/cli/llm/accounts/switch", &member, json!({"id": work_id}));
     assert_eq!(r.status, 403, "a Member's switch is refused: {}", r.body);
@@ -597,7 +597,7 @@ fn outside_notices() -> i64 {
     conn.query_row("SELECT COUNT(*) FROM feedback WHERE agent_name = 'k2-llm'", [], |r| r.get(0)).expect("count notices")
 }
 
-/// Rosson 2026-10-27: a `/login` typed into a terminal outside K2 left
+/// A `/login` typed into a terminal outside K2 left
 /// another account live while K2 recorded "Default". Adding tokens,
 /// switching and switching back must all keep working: the outside
 /// sign-in is saved as its own token, Default's slot is never touched.

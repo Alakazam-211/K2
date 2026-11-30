@@ -2,7 +2,7 @@
 //! id (`ConnectUser.id`, SA-12), never by its name. Agents, App guests,
 //! Garden widgets and K2 terminal cells are never asked.
 //!
-//! "The person the agent works for" (Rosson's question 3) is this server's
+//! "The person the agent works for" is this server's
 //! owner: the logins the owner linked (`ownerAccounts`). With no `--to`,
 //! an agent asks the owner's primary linked login.
 

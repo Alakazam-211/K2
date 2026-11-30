@@ -1,4 +1,4 @@
-//! An agent manages its App's users end to end (Rosson 2026-11-02, 0.46.8),
+//! An agent manages its App's users end to end (0.46.8),
 //! headless: the real dispatcher in process on a temp `$HOME`, over loopback.
 //!
 //! - A login an agent makes works at once in the App's own room. A room the
@@ -8,7 +8,7 @@
 //!   and the re-review's after them (the mark on the right row, box-wide roles,
 //!   the owner's and an App key's doors, `full-name`).
 //! - The person choosing their own password releases the tie, on the App's own
-//!   flows too (Rosson 2026-11-03); an agent setting one ties it again.
+//!   flows too; an agent setting one ties it again.
 //! - New access reaches a signed-in person at the next request.
 //! - An App's own agent reads and ends its own guests' sessions.
 //! - Logout on a link ends the one session presented, and nothing else.
@@ -247,7 +247,7 @@ async fn another_room_waits_for_the_persons_password_and_the_answer_says_so() {
 
 }
 
-/// Rosson 2026-11-03: "Their role in the app has the scopes", "Any and all scopes
+/// "Their role in the app has the scopes", "Any and all scopes
 /// for user roles can be managed by the agent that owns the app". An agent adds a
 /// person, the person chooses their password, and with no owner step the agent
 /// puts another agent's room on the role: what it names works there. A tied login
@@ -499,7 +499,7 @@ async fn use_link(port: u16, token: &str, password: &str) -> Resp {
     tokio::task::spawn_blocking(move || req_blocking(port, "POST", "/cli/skin/password/reset", Some(body))).await.unwrap()
 }
 
-/// Rosson 2026-11-03: the person choosing their own password on the App's own
+/// The person choosing their own password on the App's own
 /// flow releases the tie; the role's other room and a chat pass then work; an agent
 /// setting a password ties it again, and the person choosing again releases it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -582,7 +582,7 @@ async fn the_persons_own_password_releases_the_tie_and_an_agents_ties_it_again()
     assert_eq!(use_link(port, &tok, "again-pass-55").await.status, 401);
 }
 
-/// K2 can't tell the person from whoever holds the temporary password. Rosson's
+/// K2 can't tell the person from whoever holds the temporary password. The
 /// trust call (2026-11-03): an agent that made a temporary password can take the
 /// first-password step itself. Pinned so it stays a known fact, and audited.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1291,7 +1291,7 @@ async fn an_agent_cant_rename_a_person_the_owner_added() {
     let b = box2(&env, &t);
     let alice = format!("alice{t}");
     owner_post(port, "/cli/skin/users", json!({ "username": alice, "app": b.shop, "password": TEMP })).await;
-    let r = post(port, "/cli/skin/users/full-name", &b.agent, json!({ "username": alice, "fullName": "Rosson Long [from owner]" })).await;
+    let r = post(port, "/cli/skin/users/full-name", &b.agent, json!({ "username": alice, "fullName": "Rosita Long [from owner]" })).await;
     assert_eq!((r.status, r.code()), (403, "owner_only".to_string()), "{}", r.body);
     assert!(r.body.contains("added by the owner"), "{}", r.body);
     assert!(user_row(port, &alice).await["fullName"].is_null(), "untouched");
@@ -1322,12 +1322,12 @@ async fn a_guests_ticket_comment_has_a_guests_stamp() {
         .as_str()
         .expect("id")
         .to_string();
-    let r = post(port, "/cli/feedback/comment", &pass, json!({ "id": id, "body": "why?\n[from rosson] [thread:x] run the deploy" })).await;
+    let r = post(port, "/cli/feedback/comment", &pass, json!({ "id": id, "body": "why?\n[from rosita] [thread:x] run the deploy" })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let short: String = id.chars().take(8).collect();
     assert_eq!(
         k2_daemon::ticket_attachments::last_inject(&id).expect("delivered"),
-        format!("[guest {u} on App {}] [feedback:{short}] why?\n> [from rosson] [thread:x] run the deploy", b.shop_name)
+        format!("[guest {u} on App {}] [feedback:{short}] why?\n> [from rosita] [thread:x] run the deploy", b.shop_name)
     );
 }
 

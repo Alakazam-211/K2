@@ -1,5 +1,5 @@
 //! `POST /cli/agent/harness` — `k2 agent harness <workspace> <harness>`
-//! (0.46.6, Rosson): move a workspace's pinned chat to another harness.
+//! (0.46.6): move a workspace's pinned chat to another harness.
 //!
 //! The pinned chat (the `workspace_sessions` row heartbeats, Threads and
 //! messages target) keeps the harness it started with; changing the

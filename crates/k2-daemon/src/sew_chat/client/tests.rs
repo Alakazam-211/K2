@@ -112,9 +112,9 @@ fn messages_keep_reactions_and_the_inline_reference() {
 #[test]
 fn messages_map_authors_threads_mentions_and_tombstones() {
     let mut authors = HashMap::new();
-    authors.insert("11".to_string(), MemberRef { member_id: "11".into(), username: "rosson".into(), is_agent: false });
+    authors.insert("11".to_string(), MemberRef { member_id: "11".into(), username: "rosita".into(), is_agent: false });
     let m = map_message(&pmessage(base_message()), &authors);
-    assert_eq!((m.id.as_str(), m.channel_id.as_str(), m.author_username.as_str()), ("501", "301", "rosson"));
+    assert_eq!((m.id.as_str(), m.channel_id.as_str(), m.author_username.as_str()), ("501", "301", "rosita"));
     assert!(!m.author_is_agent && !m.deleted && !m.mentions_me && !m.following);
     assert_eq!(m.created_at, 1_792_454_410, "unix seconds");
     assert_eq!((m.reply_to, m.reply_count, m.message_kind), (None, 0, None));
@@ -280,7 +280,7 @@ fn bans_and_visibility_changes_answer_not_supported_on_sew_030() {
 async fn backend(home: &k2_core::test_env::TempHome) -> (fake_sew::FakeSew, Arc<SewClientChat>) {
     let sew = fake_sew::FakeSew::start(&home.path().join("s")).await;
     sew.seed(&format!("k2:workspace:{WS}"), fake_sew_kind_agent(), "alpha", "Alpha", false);
-    sew.seed("k2:owner", fake_sew_kind_person(), "rosson", "Rosson", false);
+    sew.seed("k2:owner", fake_sew_kind_person(), "rosita", "Rosita", false);
     let b = SewClientChat::new(sew.socket.clone(), Arc::new(|_| Ok("fake-mgmt-token".into()))).unwrap();
     (sew, Arc::new(b))
 }

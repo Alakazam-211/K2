@@ -1930,7 +1930,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
         let Some(root) = crate::thread_attachments::project_root(&resolved.project_id) else {
             return not_found("this Thread's workspace folder is not registered");
         };
-        // App parity (0.46.3, Rosson 2026-10-20): an App guest or App pass
+        // App parity (0.46.3): an App guest or App pass
         // attaches only files its OWN file rights cover (files:read in the
         // room and its folder scope), named room-relative. Checked before
         // the files are touched, with the uniform missing-cap refusal, so a
@@ -2046,7 +2046,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
                 // A widget's posts never fill the person's compose history
                 // (UWB12a: a busy widget would flood the last 50). Each
                 // one writes an audit line instead: widgets need no
-                // permission (Rosson 2026-10-08), so the log is the record.
+                // permission, so the log is the record.
                 if let Some(o) = &origin {
                     audit_widget_post(o, &from, &resolved.addr, &text);
                 } else {
@@ -3525,7 +3525,7 @@ fn secret_card_human_only() -> CliResponse {
 
 // ── Action cards (0.46.3): agents present settings cards ────────────────
 //
-// Rosson 2026-10-20: "agents should be able to present cards to the user so
+// "agents should be able to present cards to the user so
 // that they don't have to go hunting around in the settings to make those
 // changes." K2 posts a choice card carrying an action (id + params) on the
 // person's Thread with an agent; one tap by the PERSON runs it
@@ -4377,8 +4377,8 @@ fn note_card_reader(params: &HashMap<String, String>, session_author: &str, cb: 
 }
 
 /// `--expires 2h|3d|90m|3600` (from now), `--no-expiry` / `expires=never`
-/// (open until answered or voided), else the 7-day default (Rosson
-/// 2026-10-13: a card is not an open gate forever).
+/// (open until answered or voided), else the 7-day default (a card
+/// is not an open gate forever).
 fn choice_card_expiry(params: &HashMap<String, String>, now: i64) -> Result<Option<i64>, CliResponse> {
     if bool_param(params, "no_expiry") || bool_param(params, "no-expiry") {
         return Ok(None);

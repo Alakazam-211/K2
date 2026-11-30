@@ -155,7 +155,7 @@ fn holders(role: &skin::SkinRole) -> usize {
 }
 
 /// One room line on a **box-wide** role, asked by an agent (0.46.18,
-/// Rosson: an Owner-only card, never a "run as me" path). The answer's
+/// An Owner-only card, never a "run as me" path). The answer's
 /// hint names the App role first: that is the agent's own to make.
 fn hold_box_wide(who: &Who, ws: &str, role: &skin::SkinRole, room: &str, caps: Option<Vec<String>>, reason: Option<&str>) -> R<J> {
     let room_h = ws_handle(room);

@@ -667,7 +667,7 @@ pub fn untouched_steps(step: &str, was_running: bool) -> Vec<String> {
 
 /// The manual systemctl spelling: the absolute path, as the mail helper
 /// and the plain-sudo door run it. sudoers lines name `/usr/bin/systemctl`
-/// (akzm's is `/usr/bin/systemctl restart stalwart`), and an owner's
+/// (akri's is `/usr/bin/systemctl restart stalwart`), and an owner's
 /// secure_path is not assumed.
 pub const SUDO_SYSTEMCTL: &str = "sudo /usr/bin/systemctl";
 
@@ -2846,7 +2846,7 @@ mod tests {
         clean_row();
     }
 
-    /// Manual steps spell systemctl as `/usr/bin/systemctl` (akzm's
+    /// Manual steps spell systemctl as `/usr/bin/systemctl` (akri's
     /// sudoers line), never a bare `sudo systemctl`.
     #[test]
     fn manual_steps_use_the_absolute_systemctl_path() {

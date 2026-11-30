@@ -51,7 +51,7 @@
 //! Hooks are off only for K2's own calls. Agents' own `git` in their
 //! terminal is unchanged.
 //!
-//! **Which git** (0.46.4, Rosson 2026-10-26). Before building a command,
+//! **Which git** (0.46.4). Before building a command,
 //! [`availability`] checks that a git really runs here. On macOS
 //! `/usr/bin/git` is only Apple's shim: until the Command Line Tools are
 //! installed every call fails AND opens Apple's install dialog. So K2

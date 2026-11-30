@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn https_becomes_wss() {
-        assert_eq!(ws_url("https://rosson.k2.dev/", "/cli/compute/attach").unwrap(), "wss://rosson.k2.dev/cli/compute/attach");
+        assert_eq!(ws_url("https://rosita.k2.dev/", "/cli/compute/attach").unwrap(), "wss://rosita.k2.dev/cli/compute/attach");
         assert_eq!(ws_url("wss://a.b:8443", "/x").unwrap(), "wss://a.b:8443/x");
     }
 
@@ -112,7 +112,7 @@ mod tests {
         for ok in ["http://127.0.0.1:4000", "http://localhost:1", "ws://192.168.1.20:9", "http://10.0.0.1", "http://100.100.1.1:3", "http://[::1]:5", "http://[fd00::1]:5", "http://169.254.2.2"] {
             assert!(ws_url(ok, "/p").unwrap().starts_with("ws://"), "{ok}");
         }
-        for bad in ["http://rosson.k2.dev", "http://8.8.8.8", "http://100.200.0.1", "http://[2001:db8::1]", "ftp://x", "rosson.k2.dev", "http://user@10.0.0.1"] {
+        for bad in ["http://rosita.k2.dev", "http://8.8.8.8", "http://100.200.0.1", "http://[2001:db8::1]", "ftp://x", "rosita.k2.dev", "http://user@10.0.0.1"] {
             assert!(ws_url(bad, "/p").is_err(), "{bad}");
         }
     }

@@ -190,10 +190,10 @@ impl MfDecoder {
                 &mut area as *mut MFVideoArea as *mut u8,
                 std::mem::size_of::<MFVideoArea>(),
             );
-            let aperture = [MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_GEOMETRIC_APERTURE]
+            let has_area = [MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_GEOMETRIC_APERTURE]
                 .iter()
                 .any(|k| t.GetBlob(k, bytes, None).is_ok());
-            let (x, y, w, h) = if aperture
+            let (x, y, w, h) = if has_area
                 && area.Area.cx > 0
                 && area.Area.cy > 0
                 && area.OffsetX.value >= 0

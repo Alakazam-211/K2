@@ -1,5 +1,5 @@
 //! The `model` key of a Claude Code user settings file, and putting it back
-//! after K2 switches one session's model (0.46.13, Rosson).
+//! after K2 switches one session's model (0.46.13).
 //!
 //! Claude Code's `/model <id>` switches the running session AND saves the
 //! pick as the default for every new session: it writes `"model"` into the

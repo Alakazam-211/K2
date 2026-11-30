@@ -1,6 +1,6 @@
 //! Work-completion-aware reaper for API host-sessions / sandbox cells.
 //!
-//! ## Model (product lock 2026-08-03 — Scout / Julie / Rosson;
+//! ## Model (product lock 2026-08-03 — Scout / Julie;
 //! completion lifecycle 2026-08 — `k2 done` / `mark_complete`)
 //!
 //! Persistent-interview cells must survive user think-time and long mid-write

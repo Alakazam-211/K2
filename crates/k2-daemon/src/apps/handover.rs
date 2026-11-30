@@ -1,6 +1,6 @@
 //! App handover: one App's maintenance moves from one workspace (agent)
-//! to another on the same box (prd-app-handoff-v1 rev 2; Rosson
-//! 2026-10-26: one verb, `k2 app handover`, improved).
+//! to another on the same box (prd-app-handoff-v1 rev 2: one verb,
+//! `k2 app handover`, improved).
 //!
 //! ```text
 //! GET  /cli/app/handover/plan  ?app=&to=[&db=share&collisions=keep|use_b]   what would move (read only; --dry-run)

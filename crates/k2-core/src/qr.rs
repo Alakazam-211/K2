@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn a_pairing_link_encodes_to_a_square_with_finders_and_timing() {
-        let link = "https://rosson.k2.dev/pair#K2P-01234-56789-ABCDE-FGHJK";
+        let link = "https://rosita.k2.dev/pair#K2P-01234-56789-ABCDE-FGHJK";
         let rows = encode(link).expect("fits");
         let n = rows.len();
         assert_eq!(n, 4 * 4 + 17, "version 4 holds {} bytes at level M", link.len());

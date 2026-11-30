@@ -2080,7 +2080,7 @@ mod leaked_tab_prune_tests {
 
     #[test]
     fn prune_second_pass_cleans_a_row_the_old_cap_rule_already_healed() {
-        // The live regression shape (dev-box Cortana row): the first
+        // The live regression shape (dev-box Corvina row): the first
         // version of this heal pruned 488 → 35 by keeping the newest
         // K2_V2_BARE_TAB_CAP (32) bare tabs — which still fired 32
         // doomed spawn POSTs on every workspace entry (the 3-4s

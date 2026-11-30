@@ -27,7 +27,7 @@
 //! complaints over 0.1% pause an App's (or agent's) sender: its sends
 //! answer `423 email_paused` until the owner resumes it with a fresh
 //! confirm (`email-resume`, bound to the sender address). **The system
-//! sender is never paused** (Rosson 2026-10-28: pausing it would stop every
+//! sender is never paused** (pausing it would stop every
 //! password reset); it gets a warning notice instead. While an App's sender
 //! is paused, K2's own fixed mail for that App rides the system sender
 //! (EN-A13); App-written text never does.

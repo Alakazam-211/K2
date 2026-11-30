@@ -173,7 +173,7 @@ pub const SKILL_VERSION_CANONICAL_AGENT: u32 = 3;
 /// (`validate --dir`, `widget preview --dir`, `widget put --dir`, a staged
 /// Garden page with `validate --garden --from`); validate signs only with
 /// `--sign` and "pending" exits 0 (`--strict` keeps 2).
-/// v22 = Garden polish (0.46.1, Rosson 2026-10-17): a sources card keeps
+/// v22 = Garden polish (0.46.1): a sources card keeps
 /// `thread:post` / `store:write` it asks for (validate notes the reach),
 /// manifest `reads` + `{from}` for a neighbour's data, a maker agent with
 /// the Gardens switch reaches its own widget's data, 10 custom widgets per
@@ -206,20 +206,20 @@ pub const SKILL_VERSION_CANONICAL_AGENT: u32 = 3;
 /// `[[layout.column]]` `collapsible` / `collapsed` / `label`, the Agents
 /// widget's `list-from` (mode `list`) with `k2.agents.show`, `k2.layout.*`
 /// and the visible context chip (`k2.conversation.setContext`).
-/// v31 = Garden access is how Gardens work (0.46.3 r11, Rosson 2026-10-23:
+/// v31 = Garden access is how Gardens work (0.46.3 r11:
 /// no switch): the retired verbs answer with a notice until 0.47.0 and
 /// `k2 study garden-changes` says what to update; a widget's data lives
 /// under its Garden in Settings → Gardens.
-/// v32 = the Conversation's `pick` (Fleet Ops 2, Rosson 2026-10-24): 2 to 8
+/// v32 = the Conversation's `pick` (Fleet Ops 2): 2 to 8
 /// agents, and the header is the drop-down that switches between them.
 /// v33 = `pick = "all"` (any agent, a search field; beside a custom widget
 /// they share one pick) and the Kanban on `k2:kanban@5`: K2's own
 /// Conversation in a folded "Thread" column, Send board to the agent it
-/// shows (Rosson 2026-10-24, for 0.46.4).
+/// shows (for 0.46.4).
 /// v34 = a widget's `k2.layout.*` fold (still only just after the person's
 /// click in it) is kept per Garden on this computer like the person's own,
-/// so the Kanban reopens with its Thread as the person left it (Rosson
-/// 2026-10-24, for 0.46.4).
+/// so the Kanban reopens with its Thread as the person left it
+/// (0.46.4).
 /// v35 = a custom widget's code may be 512 KB raw (was 256 KB; the bundle
 /// stays 3 MB) (Bixby's Board via Appa 2026-10-23, for 0.46.4).
 /// v36 = `k2.store.patch` / `k2 store patch --widget`: a field-level merge
@@ -230,9 +230,9 @@ pub const SKILL_VERSION_CANONICAL_AGENT: u32 = 3;
 /// site in each Garden; `k2 zen links` (Bixby's Board via Appa 2026-10-23,
 /// for 0.46.4).
 /// v38 = widgets stacked in a column are separate tiles; `joined = true` on
-/// a `[[layout.column]]` keeps one panel (Rosson 2026-10-23, for 0.46.4).
+/// a `[[layout.column]]` keeps one panel (for 0.46.4).
 /// v39 = the data-source cards are `@3` (no "Ask an agent") and
-/// `k2.sources.ask` answers `retired` until 0.47.0 (Rosson 2026-10-23, for
+/// `k2.sources.ask` answers `retired` until 0.47.0 (from
 /// 0.46.4).
 /// v40 = the Agents widget's order and pins: the person drags and pins per
 /// Garden on this computer (`agents-order.json`); agents read them with
@@ -260,14 +260,14 @@ pub const SKILL_VERSION_CANONICAL_AGENT: u32 = 3;
 /// snapshot`, the restore echo rule, `restoreSkips`, and the agent's
 /// `k2 store history|snapshot|restore --widget` (always a prefix).
 /// (Integrator: renumber if another held branch took 45.)
-/// v46 = the Board Garden (Rosson 2026-11-01): `k2:board@1` behind the Board
+/// v46 = the Board Garden: `k2:board@1` behind the Board
 /// core (Beta, off by default; adding the Garden turns it on), its boards in
 /// `data:k2:board`, and agents work on them with `k2 board` (never raw
 /// `k2 store` writes): the grant line, the cascade, typed refusals, people
 /// by stable key. `k2.store.grantees()` (catalog v43).
 /// (Integrator: renumber if another held branch took 46.)
 /// Bumped to 47 (0.46.8): a context line can't hold `[guest` either.
-/// v48 = the Compute Garden (Rosson 2026-11-03): `k2:canvas@1`, its Tiles,
+/// v48 = the Compute Garden: `k2:canvas@1`, its Tiles,
 /// and the garden-local `compute.nodes` (cap `compute:nodes`, catalog v49).
 /// (Integrator: renumber if another held branch took 48.)
 /// v49 = catalog v50 (0.46.9): secret cards in a Garden open K2's own sheet

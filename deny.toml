@@ -122,37 +122,37 @@ confidence-threshold = 0.93
 # doesn't use is expected, not a finding.
 unused-allowed-license = "allow"
 
-# Rosson 11-03, Tauri's five; unmodified, source on crates.io
+# Tauri's five; unmodified, source on crates.io
 [[licenses.exceptions]]
 crate = "cssparser"
 allow = ["MPL-2.0"]
 
-# Rosson 11-03, Tauri's five; unmodified, source on crates.io
+# Tauri's five; unmodified, source on crates.io
 [[licenses.exceptions]]
 crate = "cssparser-macros"
 allow = ["MPL-2.0"]
 
-# Rosson 11-03, Tauri's five; unmodified, source on crates.io
+# Tauri's five; unmodified, source on crates.io
 [[licenses.exceptions]]
 crate = "selectors"
 allow = ["MPL-2.0"]
 
-# Rosson 11-03, Tauri's five; unmodified, source on crates.io
+# Tauri's five; unmodified, source on crates.io
 [[licenses.exceptions]]
 crate = "dtoa-short"
 allow = ["MPL-2.0"]
 
-# Rosson 11-03, Tauri's five; unmodified, source on crates.io
+# Tauri's five; unmodified, source on crates.io
 [[licenses.exceptions]]
 crate = "option-ext"
 allow = ["MPL-2.0"]
 
-# Rosson 11-08, card 70d82c46
+# card 70d82c46
 [[licenses.exceptions]]
 crate = "notify"
 allow = ["CC0-1.0"]
 
-# Rosson 11-08, card 70d82c46
+# card 70d82c46
 [[licenses.exceptions]]
 crate = "tiny-keccak"
 allow = ["CC0-1.0"]

@@ -1993,7 +1993,7 @@ mod drain_tests {
         let r = Rig::new("full");
         share_node(&r, 2);
         running(&r, &["j1", "t1-0123456789abcdef"]);
-        crate::config::write_control(&r.exec.paths.layout().control(), Control::Paused, "rosson", r.exec.now()).unwrap();
+        crate::config::write_control(&r.exec.paths.layout().control(), Control::Paused, "rosita", r.exec.now()).unwrap();
         let res = r.run(&r.approve(r.cmd("unit.restart", json!({"unit": "k2-node"}))));
         assert_eq!(res.result["phase"], "draining", "{res:?}");
         assert_eq!(control(&r), Control::Draining);
@@ -2004,7 +2004,7 @@ mod drain_tests {
         let next = Executor::new(r.exec.paths.clone(), r.plat.clone());
         recover_drain(&next);
         let c = crate::config::read_control(&r.exec.paths.layout().control()).unwrap();
-        assert_eq!((c.control, c.by.as_deref()), (Control::Paused, Some("rosson")), "the owner's pause is back");
+        assert_eq!((c.control, c.by.as_deref()), (Control::Paused, Some("rosita")), "the owner's pause is back");
         assert!(!r.exec.paths.state_dir.join(DRAIN_FILE).exists());
         assert!(next.audit().verify().unwrap().iter().any(|l| l.code.as_deref() == Some("drain_abandoned")));
         // A second start finds nothing to do.

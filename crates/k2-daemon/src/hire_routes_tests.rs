@@ -487,7 +487,7 @@ fn code_of(r: &crate::cli_response::CliResponse) -> String {
     v["error"]["code"].as_str().unwrap_or_else(|| panic!("no error code: {}", r.body)).to_string()
 }
 
-/// 0.46.12 (Rosson): hiring and sidecars are two switches. An agent hires
+/// 0.46.12: hiring and sidecars are two switches. An agent hires
 /// only with "Let this agent hire agents" on (the sidecars switch doesn't
 /// open it), only from its main session (a sidecar can't, switch or not),
 /// and a template dry run needs only the main session. A shell tab is a

@@ -1,4 +1,4 @@
-//! Agent ties (prd-agent-app-users-v1 §4–§5.2, R2, Rosson 2026-10-24).
+//! Agent ties (prd-agent-app-users-v1 §4–§5.2, R2).
 //!
 //! A **tie** says "an agent of `workspace_id` could know or control this
 //! App user's credentials": an agent created them, set their password or
@@ -16,7 +16,7 @@
 //! The owner may widen a tied user at any time; what reaches past the
 //! ceiling just waits (**pending reset**) until the tie is **released**.
 //!
-//! **Release (Rosson 2026-11-03).** The tie drops when the person chooses
+//! **Release.** The tie drops when the person chooses
 //! their own password, on any of these ([`release_by_person_conn`]):
 //! `password.reset` with an invite or reset link, the first-password step with
 //! the change token, or the owner's reset link. An App may white-label all of
@@ -44,7 +44,7 @@
 //!
 //! **Until then, every other room waits.** With a login whose password the agent
 //! set, the agent could sign in alone: [`TIED_REACHES_APPROVED_ROOMS`]. Once
-//! released, the role in the App has the scopes (Rosson 2026-11-03): whatever
+//! released, the role in the App has the scopes: whatever
 //! rooms and caps it names, person-only caps included.
 //!
 //! skin.db step 6 adds the table (and `app_user_invites`, used by the
@@ -611,7 +611,7 @@ pub fn app_rooms(app: &str) -> Result<Vec<String>, String> {
 
 /// THE rule on a tied login and its App's `guests-rooms` rooms: `false`, it
 /// reaches only its App's own room, and those rooms wait until the tie is
-/// released (Rosson 2026-11-03). `true` would let them through, each cut to
+/// released. `true` would let them through, each cut to
 /// [`CAPS_ELSEWHERE`] by [`clamp`].
 pub const TIED_REACHES_APPROVED_ROOMS: bool = false;
 

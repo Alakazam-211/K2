@@ -1,4 +1,4 @@
-//! The call's own window (Rosson 2026-11-10, "pop out"): a voice room's video
+//! The call's own window ("pop out"): a voice room's video
 //! and controls move out of the room into one OS window, as a Focus window
 //! does for one agent. OS integration only: the call itself lives in the
 //! sew-voice plugin (this process, not a webview), so the new window just

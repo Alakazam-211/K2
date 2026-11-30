@@ -1,6 +1,6 @@
 //! `/cli/sew/admin/*` — the agent management plane for Sew chat (S30 K19)
 //! — and `/cli/sew/on-behalf*` (a person's after-the-fact review of what
-//! an assistant said for them, Rosson 2026-10-27).
+//! an assistant said for them).
 //!
 //! **Who may manage (the CM gate):** the owner token, an Owner/Admin
 //! Connect login, or an agent (or K2 shell-tab) passport whose workspace

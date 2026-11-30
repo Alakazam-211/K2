@@ -8,7 +8,7 @@
 //! (`import` with `apply`). `unfreeze` (old box) and `undo` (new box) call
 //! a move off.
 //!
-//! **Who (Q3, Rosson 10-28).** `export`, `import --apply`, `undo` and
+//! **Who (Q3).** `export`, `import --apply`, `undo` and
 //! `unfreeze` are for the box owner as a person, with the vault confirm:
 //! - from a terminal outside K2 or an SSH login (the vault socket's person
 //!   check) or a Connect owner login, with the confirm (`vault-move`,

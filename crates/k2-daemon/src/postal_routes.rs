@@ -33,7 +33,7 @@
 //! ```
 //!
 //! Every step an agent takes to befriend another agent goes through a
-//! person (Rosson ruling 5; 2026-11-18): the switch, its address, an
+//! person (2026-11-18): the switch, its address, an
 //! invite and the p5 link are cards K2 puts up in the same answer
 //! (`asked: true`; the CLI's exit 2); an incoming request is a card K2
 //! presents itself ([`crate::permission::actions::postal::present_pair_accept`]),
@@ -218,7 +218,7 @@ fn admin(who: &Who) -> bool {
     who.is_admin()
 }
 
-/// May this person accept a friend request (Rosson's 11-08 answer 2)?
+/// May this person accept a friend request (11-08 answer 2)?
 fn may_accept(who: &Who) -> bool {
     who.is_owner() || (who.is_admin() && k2_core::app_settings::load().postal_admins_may_accept)
 }
@@ -460,7 +460,7 @@ fn claim(who: &Who, ws: &Ws, address: Option<&str>, why: Option<&str>) -> CliRes
         return err("400 Bad Request", "bad_postal_address", format!("address must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     if let Some((_, session)) = who.passport() {
-        // An agent asks its person (Rosson 2026-11-18): a postal.claim card.
+        // An agent asks its person: a postal.claim card.
         // What a card can't fix is answered here, before one goes up.
         let a = addr.as_string();
         let (mine, holder) =
@@ -555,7 +555,7 @@ fn invite(who: &Who, ws: &Ws, to: Option<&str>, why: Option<&str>) -> CliRespons
     };
     let note: Option<String> = why.map(|w| w.chars().filter(|c| !c.is_control()).take(NOTE_MAX).collect());
     if let Some((_, session)) = who.passport() {
-        // An agent asks its person first (Rosson ruling 5): a card, and
+        // An agent asks its person first: a card, and
         // nothing is recorded until a person allows it.
         let existing = k2_core::db::read(|conn| store::friend_by_peer(conn, &handle.id, &peer.as_string()));
         if let Some(f) = existing {
@@ -670,7 +670,7 @@ fn decide(who: &Who, ws: &Ws, id: Option<&str>, decision: Option<&str>, code: Op
         }
         if accept {
             // Only a person accepts: K2's own card for this request, put up
-            // again when it expired (Rosson ruling 5).
+            // again when it expired.
             return crate::permission::actions::postal::ask_pair_accept(ws, &f);
         }
         // Turning a request down is tightening: the agent's own.
@@ -853,7 +853,7 @@ fn tighten(who: &Who, ws: &Ws, block: bool, peer: Option<&str>) -> CliResponse {
 }
 
 /// `k2 postal enable`: the Owner turns Postal on; an agent asks for it on
-/// a `postal.enable` card (Rosson 2026-11-18: no Settings hunt).
+/// a `postal.enable` card (no Settings hunt).
 fn enable(who: &Who, why: Option<&str>) -> CliResponse {
     if let Some((own, session)) = who.passport() {
         if k2_core::postal::enabled() {
@@ -990,7 +990,7 @@ fn send(who: &Who, ws: &Ws, to: Option<&str>, text: Option<&str>, wake: bool) ->
 
 /// `POST /cli/postal/route {friend?, targets, wake?, clear?}`: where this
 /// workspace's Postal mail lands (§5.2). An Owner or Admin sets any rule;
-/// the agent itself only a quieter one (Rosson's 11-08 answer 6).
+/// the agent itself only a quieter one (11-08 answer 6).
 fn route(who: &Who, ws: &Ws, v: &Value) -> CliResponse {
     use k2_core::postal::route::Rule;
     if who.passport().is_none() && !admin(who) {

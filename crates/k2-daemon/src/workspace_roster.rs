@@ -134,8 +134,8 @@ pub fn state_for_display(display: Option<&str>) -> &'static str {
 
 /// The brief's first non-empty line, at most 80 characters.
 /// A sidecar's title with its own address under a name its workspace had
-/// before a rename (`k2-gardener/scientist`) shown as the address it has now
-/// (`k5-gardener/scientist`), 0.46.19. A harness titles its terminal from
+/// before a rename (`k3-gardener/scientist`) shown as the address it has now
+/// (`k4-gardener/scientist`), 0.46.19. A harness titles its terminal from
 /// the first message K2 typed (`[k2 sidecar] You are <address>, ...`), so
 /// the old address stays in that title after a rename. Only the exact
 /// `<old name>/<this sidecar's handle>` token is replaced, never other
@@ -600,18 +600,18 @@ mod tests {
 
     #[test]
     fn a_sidecars_old_address_in_its_title_reads_as_the_new_one() {
-        let aliases = vec!["k2-gardener".to_string(), "gardener".to_string()];
-        let f = |t: &str| fresh_sidecar_address(t, &aliases, "k5-gardener", "scientist");
-        assert_eq!(f("Sidecar setup (k2-gardener/scientist"), "Sidecar setup (k5-gardener/scientist");
-        assert_eq!(f("[k2 sidecar] You are k2-gardener/scientist, a sidecar"), "[k2 sidecar] You are k5-gardener/scientist, a sidecar");
-        assert_eq!(f("K2-Gardener/scientist"), "k5-gardener/scientist", "any case");
-        assert_eq!(f("gardener/scientist and k2-gardener/scientist"), "k5-gardener/scientist and k5-gardener/scientist");
+        let aliases = vec!["k3-gardener".to_string(), "gardener".to_string()];
+        let f = |t: &str| fresh_sidecar_address(t, &aliases, "k4-gardener", "scientist");
+        assert_eq!(f("Sidecar setup (k3-gardener/scientist"), "Sidecar setup (k4-gardener/scientist");
+        assert_eq!(f("[k2 sidecar] You are k3-gardener/scientist, a sidecar"), "[k2 sidecar] You are k4-gardener/scientist, a sidecar");
+        assert_eq!(f("K3-Gardener/scientist"), "k4-gardener/scientist", "any case");
+        assert_eq!(f("gardener/scientist and k3-gardener/scientist"), "k4-gardener/scientist and k4-gardener/scientist");
         // Only the exact token: another sidecar, a longer name, a path.
-        assert_eq!(f("k2-gardener/scientist-2"), "k2-gardener/scientist-2");
-        assert_eq!(f("my-k2-gardener/scientist"), "my-k2-gardener/scientist");
-        assert_eq!(f("k2-gardener/reviewer"), "k2-gardener/reviewer");
+        assert_eq!(f("k3-gardener/scientist-2"), "k3-gardener/scientist-2");
+        assert_eq!(f("my-k3-gardener/scientist"), "my-k3-gardener/scientist");
+        assert_eq!(f("k3-gardener/reviewer"), "k3-gardener/reviewer");
         assert_eq!(f("no address here"), "no address here");
-        assert_eq!(f("k5-gardener/scientist"), "k5-gardener/scientist");
+        assert_eq!(f("k4-gardener/scientist"), "k4-gardener/scientist");
     }
 
     #[test]

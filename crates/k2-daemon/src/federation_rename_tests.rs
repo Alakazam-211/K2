@@ -152,8 +152,8 @@ fn audit_lines(server: &Server) -> Vec<serde_json::Value> {
 }
 
 /// The two-server fixture of the live report: A has the workspace
-/// `k2-gardener` ("K2 Gardener"); B's workspace `watcher` has a connection
-/// `k2-gardener::rosson.k2.dev` bound to it.
+/// `k3-gardener` ("K2 Gardener"); B's workspace `watcher` has a connection
+/// `k3-gardener::rosita.k2.dev` bound to it.
 struct Pair {
     _lock: TempHome,
     // Both servers came from K2: they hold k2.dev names (a K5 build too).
@@ -182,23 +182,23 @@ fn pair() -> Pair {
     let fp_a = a.fingerprint();
     let fp_b = b.fingerprint();
     assert_ne!(fp_a, fp_b);
-    assert_eq!(pin(&b, &pem_a, "rosson"), fp_a);
+    assert_eq!(pin(&b, &pem_a, "rosita"), fp_a);
     assert_eq!(pin(&a, &pem_b, "bbox"), fp_b);
-    let (a_ws, a_path) = register_listed_ws(&a, "k2-gardener", "K2 Gardener");
+    let (a_ws, a_path) = register_listed_ws(&a, "k3-gardener", "K2 Gardener");
     let (b_ws, b_path) = register_listed_ws(&b, "watcher", "Watcher");
-    bound_row(&b, &b_ws, "k2-gardener", "rosson.k2.dev", &fp_a, &a_ws, "K2 Gardener");
+    bound_row(&b, &b_ws, "k3-gardener", "rosita.k2.dev", &fp_a, &a_ws, "K2 Gardener");
     Pair { _lock: lock, _k2: k2, _no_base: no_base, _no_airgap: no_airgap, a, b, fp_a, fp_b, a_ws, a_path, b_ws, b_path }
 }
 
 /// On A: the first pass (a baseline), then the owner's rename to
-/// `k5-gardener` / "K5 Gardener" through the same writes the routes use,
+/// `k4-gardener` / "K5 Gardener" through the same writes the routes use,
 /// then a pass that queues the notices. Returns the queued pairs.
 fn rename_on_a(p: &Pair) -> Vec<(String, String)> {
     p.a.run(|| {
         let first = sweep_once().expect("pass").expect("ran");
         assert!(matches!(first.outcome, ObserveOutcome::Baseline(_)), "{first:?}");
         assert!(first.queued.is_empty(), "a baseline sends nothing: {first:?}");
-        crate::workspace_routes::apply_workspace_handle(&p.a_path, "k5-gardener").expect("set handle");
+        crate::workspace_routes::apply_workspace_handle(&p.a_path, "k4-gardener").expect("set handle");
         crate::workspace_routes::apply_agent_display_name(&p.a_path, "K5 Gardener").expect("set name");
         let second = sweep_once().expect("pass").expect("ran");
         second.queued
@@ -221,7 +221,7 @@ fn b_messages_a(p: &Pair, name: &str) -> CliResponse {
             AgentAddress::Agent { workspace: WorkspaceId(p.a_ws.clone()), name: name.into() },
             SignalKind::Msg { text: format!("hello {name}") },
         );
-        federation::seal(&signal, &key, "rosson", 8).expect("seal")
+        federation::seal(&signal, &key, "rosita", 8).expect("seal")
     });
     p.a.run(|| handle_inbound(&bytes))
 }
@@ -241,9 +241,9 @@ fn a_rename_on_one_server_reaches_the_peers_connection_list_and_both_names_still
     // B's `k2 connections list` shows the new handle and name, and only them.
     let listed = listed_remotes(&p.b, &p.b_path);
     assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(listed[0]["address"], "k5-gardener::rosson.k2.dev", "{listed:?}");
-    assert_eq!(listed[0]["agent"], "k5-gardener", "{listed:?}");
-    assert_eq!(listed[0]["handle"], "k5-gardener", "{listed:?}");
+    assert_eq!(listed[0]["address"], "k4-gardener::rosita.k2.dev", "{listed:?}");
+    assert_eq!(listed[0]["agent"], "k4-gardener", "{listed:?}");
+    assert_eq!(listed[0]["handle"], "k4-gardener", "{listed:?}");
     assert_eq!(listed[0]["displayName"], "K5 Gardener", "{listed:?}");
     assert_eq!(listed[0]["remoteWorkspaceId"], p.a_ws.as_str(), "{listed:?}");
     assert_eq!(listed[0]["remoteWorkspaceGone"], false, "{listed:?}");
@@ -253,23 +253,23 @@ fn a_rename_on_one_server_reaches_the_peers_connection_list_and_both_names_still
     p.b.run(|| {
         let store = PeerStore::load().expect("B store");
         let peer_a = store.get(&p.fp_a).expect("A pinned at B");
-        for name in ["k5-gardener", "k2-gardener"] {
+        for name in ["k4-gardener", "k3-gardener"] {
             assert!(
                 crate::federation_routes::remote_send_gate_check(&p.b_path, peer_a, &p.a_ws, name).is_ok(),
-                "B may send to {name}::rosson.k2.dev"
+                "B may send to {name}::rosita.k2.dev"
             );
         }
     });
 
     // The old handle still resolves: A's roster lists it as an alias of the
-    // same workspace, which is how a sender resolves `k2-gardener::host`.
+    // same workspace, which is how a sender resolves `k3-gardener::host`.
     let roster = p.a.run(federation::build_local_roster);
     let entry = roster.agents.iter().find(|e| e.workspace_id == p.a_ws).expect("A lists the workspace");
-    assert_eq!(entry.agent, "k5-gardener");
+    assert_eq!(entry.agent, "k4-gardener");
     assert_eq!(entry.workspace_name, "K5 Gardener");
-    assert!(entry.aliases.iter().any(|a| a == "k2-gardener"), "{entry:?}");
+    assert!(entry.aliases.iter().any(|a| a == "k3-gardener"), "{entry:?}");
     let body = serde_json::json!({ "roster": roster }).to_string();
-    for name in ["k5-gardener", "k2-gardener"] {
+    for name in ["k4-gardener", "k3-gardener"] {
         assert_eq!(
             crate::federation_routes::workspace_id_from_roster_body(&body, name).as_deref(),
             Ok(p.a_ws.as_str()),
@@ -278,7 +278,7 @@ fn a_rename_on_one_server_reaches_the_peers_connection_list_and_both_names_still
     }
 
     // And A takes a message from B under either name.
-    for name in ["k5-gardener", "k2-gardener"] {
+    for name in ["k4-gardener", "k3-gardener"] {
         let r = b_messages_a(&p, name);
         assert_eq!(r.status, "200 OK", "{name}: {}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
@@ -288,7 +288,7 @@ fn a_rename_on_one_server_reaches_the_peers_connection_list_and_both_names_still
     // B audited the accepted rename.
     let audit = audit_lines(&p.b);
     assert!(
-        audit.iter().any(|l| l["outcome"].as_str().is_some_and(|o| o.starts_with("ok:") && o.contains("k2-gardener->k5-gardener"))),
+        audit.iter().any(|l| l["outcome"].as_str().is_some_and(|o| o.starts_with("ok:") && o.contains("k3-gardener->k4-gardener"))),
         "{audit:?}"
     );
 }
@@ -306,7 +306,7 @@ fn a_peer_that_is_offline_gets_the_notice_when_it_is_back() {
     assert_eq!(p.a.run(|| outbox::list_for_peer(&p.fp_b).len()), 1, "still queued");
     assert_eq!(
         b_row_names(&p),
-        ("k2-gardener::rosson.k2.dev".to_string(), Some("k2-gardener".to_string()), Some("K2 Gardener".to_string()))
+        ("k3-gardener::rosita.k2.dev".to_string(), Some("k3-gardener".to_string()), Some("K2 Gardener".to_string()))
     );
 
     // A later pass of A's names queues nothing new (the change is recorded).
@@ -318,7 +318,7 @@ fn a_peer_that_is_offline_gets_the_notice_when_it_is_back() {
     assert_eq!(outcome, DrainOutcome::Drained { delivered: 1, dead_lettered: 0 });
     assert_eq!(
         b_row_names(&p),
-        ("k5-gardener::rosson.k2.dev".to_string(), Some("k5-gardener".to_string()), Some("K5 Gardener".to_string()))
+        ("k4-gardener::rosita.k2.dev".to_string(), Some("k4-gardener".to_string()), Some("K5 Gardener".to_string()))
     );
 }
 
@@ -333,7 +333,7 @@ fn notice_for(ws: &str) -> RenameNotice {
         workspace_id: ws.to_string(),
         handle: "evil".into(),
         display_name: "Evil".into(),
-        previous_handle: "k2-gardener".into(),
+        previous_handle: "k3-gardener".into(),
         previous_display_name: "K2 Gardener".into(),
         seq: u64::MAX / 2,
     }
@@ -348,7 +348,7 @@ fn error_code(r: &CliResponse) -> String {
 fn a_forged_or_mismatched_notice_is_refused_audited_and_changes_nothing() {
     let p = pair();
     let unchanged =
-        ("k2-gardener::rosson.k2.dev".to_string(), Some("k2-gardener".to_string()), Some("K2 Gardener".to_string()));
+        ("k3-gardener::rosita.k2.dev".to_string(), Some("k3-gardener".to_string()), Some("K2 Gardener".to_string()));
 
     // C: another server B has paired (Trusted, inbound), which claims A's
     // workspace id. B binds that id only under A, so C may not rename it.
@@ -402,7 +402,7 @@ fn a_forged_or_mismatched_notice_is_refused_audited_and_changes_nothing() {
     rename_on_a(&p);
     let outcome = p.a.run(|| crate::federation_drain::drain_peer_with(&p.fp_b, deliver_to(&p.b)));
     assert_eq!(outcome, DrainOutcome::Drained { delivered: 1, dead_lettered: 0 });
-    assert_eq!(b_row_names(&p).1.as_deref(), Some("k5-gardener"));
+    assert_eq!(b_row_names(&p).1.as_deref(), Some("k4-gardener"));
 }
 
 #[test]
@@ -412,7 +412,7 @@ fn a_notice_never_touches_a_row_of_another_peer_or_an_unbound_row_by_name() {
     // and an unbound row to A under the old name.
     let d_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("D key");
     let fp_d = pin(&p.b, &d_key.public_key_pem(), "dbox");
-    bound_row(&p.b, &p.b_ws, "k2-gardener", "dbox.k2.dev", &fp_d, "d-workspace", "K2 Gardener");
+    bound_row(&p.b, &p.b_ws, "k3-gardener", "dbox.k2.dev", &fp_d, "d-workspace", "K2 Gardener");
     let (other_ws, _) = register_listed_ws(&p.b, "other", "Other");
     p.b.run(|| {
         let db = k2_core::db::shared();
@@ -421,9 +421,9 @@ fn a_notice_never_touches_a_row_of_another_peer_or_an_unbound_row_by_name() {
             &conn,
             &uuid::Uuid::new_v4().to_string(),
             &other_ws,
-            "k2-gardener::rosson.k2.dev",
-            "rosson.k2.dev",
-            "k2-gardener",
+            "k3-gardener::rosita.k2.dev",
+            "rosita.k2.dev",
+            "k3-gardener",
             Some(&p.fp_a),
         )
         .expect("unbound row");
@@ -434,13 +434,13 @@ fn a_notice_never_touches_a_row_of_another_peer_or_an_unbound_row_by_name() {
     assert_eq!(outcome, DrainOutcome::Drained { delivered: 1, dead_lettered: 0 });
 
     let watcher = rows(&p.b, &p.b_ws);
-    let to_a = watcher.iter().find(|r| r.host == "rosson.k2.dev").expect("row to A");
-    assert_eq!(to_a.remote_addr, "k5-gardener::rosson.k2.dev");
+    let to_a = watcher.iter().find(|r| r.host == "rosita.k2.dev").expect("row to A");
+    assert_eq!(to_a.remote_addr, "k4-gardener::rosita.k2.dev");
     let to_d = watcher.iter().find(|r| r.host == "dbox.k2.dev").expect("row to D");
-    assert_eq!(to_d.remote_addr, "k2-gardener::dbox.k2.dev", "D's row is D's");
-    assert_eq!(to_d.remote_handle.as_deref(), Some("k2-gardener"));
+    assert_eq!(to_d.remote_addr, "k3-gardener::dbox.k2.dev", "D's row is D's");
+    assert_eq!(to_d.remote_handle.as_deref(), Some("k3-gardener"));
     let unbound = rows(&p.b, &other_ws);
-    assert_eq!(unbound[0].remote_addr, "k2-gardener::rosson.k2.dev", "an unbound row is never renamed by name");
+    assert_eq!(unbound[0].remote_addr, "k3-gardener::rosita.k2.dev", "an unbound row is never renamed by name");
     assert!(unbound[0].remote_workspace_id.is_none());
 }
 
@@ -458,7 +458,7 @@ fn a_hidden_workspace_is_announced_to_no_one() {
 #[test]
 fn renames_delivered_out_of_order_end_at_the_newest() {
     let p = pair();
-    // A: k2-gardener -> k5-gardener, then -> k6-gardener, each pass queueing
+    // A: k3-gardener -> k4-gardener, then -> k6-gardener, each pass queueing
     // its own notice.
     rename_on_a(&p);
     p.a.run(|| {
@@ -480,7 +480,7 @@ fn renames_delivered_out_of_order_end_at_the_newest() {
     // The row ends at the newest names.
     assert_eq!(
         b_row_names(&p),
-        ("k6-gardener::rosson.k2.dev".to_string(), Some("k6-gardener".to_string()), Some("K6 Gardener".to_string()))
+        ("k6-gardener::rosita.k2.dev".to_string(), Some("k6-gardener".to_string()), Some("K6 Gardener".to_string()))
     );
     let v: serde_json::Value = serde_json::from_str(&older.body).expect("json");
     assert_eq!(v["stale"], true, "{v}");
@@ -516,7 +516,7 @@ fn a_burst_of_unverified_notices_writes_a_bounded_number_of_audit_rows() {
         "a burst of 60 wrote {} rows: {rows:?}",
         rows.len()
     );
-    assert_eq!(b_row_names(&p).1.as_deref(), Some("k2-gardener"), "nothing changed");
+    assert_eq!(b_row_names(&p).1.as_deref(), Some("k3-gardener"), "nothing changed");
 }
 
 #[test]

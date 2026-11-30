@@ -7,7 +7,7 @@
 //! manager of a Space it creates (`k2 chat space create … --app`): Sew
 //! names only a person or an agent with its own account a manager.
 //!
-//! **The broad switch comes first (Rosson 2026-11-02).** An agent with
+//! **The broad switch comes first.** An agent with
 //! "Manage chat and voice" on gets this account by itself
 //! (`k2_core::sew_chat::person::ensure_chat_manage_account`), so this card
 //! is for an agent without the switch that only takes part in chat, and

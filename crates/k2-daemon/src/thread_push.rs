@@ -1160,7 +1160,7 @@ mod tests {
         }
     }
 
-    /// thread-read-v1 (Rosson: mute stops its pushes): a person who muted
+    /// thread-read-v1 (mute stops its pushes): a person who muted
     /// the Thread gets no push, even one already held in a window; others
     /// still do.
     #[test]
@@ -1292,7 +1292,7 @@ mod tests {
         let by: HashMap<_, _> = sent.iter().map(|t| (t.principal.clone(), t.clone())).collect();
         assert_eq!(by["owner"].device_usernames, vec!["owner".to_string(), "zoe".to_string()]);
         assert_eq!(by["gina"].device_usernames, vec!["gina".to_string()]);
-        let stamp = k2_core::push::PushStamp { subdomain: "rosson".into(), instance_id: "i".into() };
+        let stamp = k2_core::push::PushStamp { subdomain: "rosita".into(), instance_id: "i".into() };
         for t in &sent {
             let key = k2_core::push::badge_key("salt", &t.principal);
             let payload = k2_core::push::K2Cloud::payload(&PushEvent::ThreadPost(t.clone()), &stamp, &key);

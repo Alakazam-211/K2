@@ -1,5 +1,5 @@
 //! `POST /cli/skin/grants/role` (`k2 app grant role <grant-id> --role <r>`)
-//! by an App's own agent (0.46.16, Rosson 2026-11-18).
+//! by an App's own agent (0.46.16).
 //!
 //! An agent with "Let this agent manage its Apps' users" moves one login of
 //! its OWN App onto another role in place, as `k2 app user role` gives a guest

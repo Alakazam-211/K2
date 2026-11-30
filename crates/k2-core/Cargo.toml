@@ -317,7 +317,7 @@ sha1 = "=0.10.6"   # MIT OR Apache-2.0
 # reports the early errors a browser throws as SyntaxError. MIT. Pinned
 # exactly, all in lockstep, behind `crate::jscheck` only, because its API
 # churns. 0.139 is the newest line whose MSRV (1.94) builds on every
-# release machine (mac-b is on 1.94; 0.140+ need 1.95–1.97).
+# release machine (mac-q is on 1.94; 0.140+ need 1.95–1.97).
 oxc_allocator = "=0.139.0"
 oxc_ast = "=0.139.0"
 oxc_ast_visit = "=0.139.0"

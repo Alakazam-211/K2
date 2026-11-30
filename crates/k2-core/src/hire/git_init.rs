@@ -1,4 +1,4 @@
-//! The hire's `git-init` step (0.46.19, Rosson 11-25): a NEW agent's
+//! The hire's `git-init` step (0.46.19): a NEW agent's
 //! folder becomes a git repository on `main`, with a starting `.gitignore`
 //! that keeps K2's private files out of its history. No commit is made.
 //!

@@ -269,7 +269,7 @@ pub fn active_quarantine<'a>(cfg: &'a CiConfig, check: &str, today: &str) -> Vec
 pub struct ReleaseConfig {
     /// The signer project (`k2`): the bundle's `project`.
     pub project: String,
-    /// The node owner whose seat runs it (`rosson.k2.dev`).
+    /// The node owner whose seat runs it (`rosita.k2.dev`).
     pub owner: String,
     /// The lane on that seat (`ci-standard`).
     pub lane: String,
@@ -611,7 +611,7 @@ mod tests {
         assert!(CiConfig::parse("version = 1\nextra = 1\n").is_err());
         assert!(CiConfig::parse("version = 1\n[statuses]\ntoken_secret = \"T\"\nenv_name = \"K2_CI_STATUSES_TOKEN\"\n").is_err());
         assert!(CiConfig::parse("version = 1\n[watch]\nremote = \"origin\"\nbranches = [\"*\"]\n").is_err());
-        let rel = "version = 1\n[release]\nproject = \"k2\"\nowner = \"rosson.k2.dev\"\nlane = \"ci-standard\"\n[release.builds.a]\nargv = [\"x\"]\nneeds = []\nartifacts = [\"dist/*\"]\nlabel = \"L1\"\nverify_label = \"V1\"\n";
+        let rel = "version = 1\n[release]\nproject = \"k2\"\nowner = \"rosita.k2.dev\"\nlane = \"ci-standard\"\n[release.builds.a]\nargv = [\"x\"]\nneeds = []\nartifacts = [\"dist/*\"]\nlabel = \"L1\"\nverify_label = \"V1\"\n";
         CiConfig::parse(rel).unwrap();
         assert!(CiConfig::parse(&rel.replace("\"V1\"", "\"L1\"")).is_err(), "label twice");
         assert!(CiConfig::parse(&rel.replace("\"V1\"", "\"v1\"")).is_err());
@@ -672,7 +672,7 @@ until = "2026-12-01"
 
 [release]
 project = "k2"
-owner = "rosson.k2.dev"
+owner = "rosita.k2.dev"
 lane = "ci-standard"
 
 [release.builds.linux-x86_64]

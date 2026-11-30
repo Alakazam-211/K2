@@ -11,8 +11,8 @@ fn msg(extra: Value) -> Value {
         "channel_id": "71",
         "space_id": "9",
         "author_id": "33",
-        "author_display_name": "Rosson",
-        "author_username": "rosson",
+        "author_display_name": "Rosita",
+        "author_username": "rosita",
         "author_kind": "person",
         "addr": "hearth/#general",
         "reply_addr": "hearth/#general/501",
@@ -41,9 +41,9 @@ fn place_is_the_primary_signal_and_inference_is_the_fallback() {
     let d = decode_delivery(&entry(2, "mention", msg(json!({})))).unwrap();
     assert_eq!(d.place_wire, None);
     assert_eq!(d.place(), Place::SpaceChannel);
-    let d = decode_delivery(&entry(3, "dm", msg(json!({"space_id": null, "addr": "dm/@rosson"})))).unwrap();
+    let d = decode_delivery(&entry(3, "dm", msg(json!({"space_id": null, "addr": "dm/@rosita"})))).unwrap();
     assert_eq!(d.place(), Place::Dm);
-    assert_eq!(d.addr, "dm/@rosson");
+    assert_eq!(d.addr, "dm/@rosita");
     // A place this build doesn't know falls back to inference too.
     let d = decode_delivery(&entry(4, "mention", msg(json!({"place": "town_square"})))).unwrap();
     assert_eq!(d.place(), Place::SpaceChannel);
@@ -120,7 +120,7 @@ fn addresses_take_k2s_form() {
     assert_eq!(k2_addr("hearth/#general"), "hearth/general");
     assert_eq!(k2_addr("hearth/#general/501"), "hearth/general");
     assert_eq!(k2_addr("id:9/#id:71"), "id:9/id:71");
-    assert_eq!(k2_addr("dm/@rosson/77"), "dm/@rosson");
+    assert_eq!(k2_addr("dm/@rosita/77"), "dm/@rosita");
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn the_store_keeps_cursors_prefs_and_follows_and_no_chat_text() {
     assert_eq!(all.len(), 2, "{all:?}");
     for row in &all {
         assert!(row.starts_with("hub.cursor/w1=") || row.starts_with("hub.follow/w1/72="), "{row}");
-        assert!(!row.contains("body") && !row.contains("rosson"), "{row}");
+        assert!(!row.contains("body") && !row.contains("rosita"), "{row}");
     }
     assert_eq!(clear_cursor(&c, "w1").unwrap(), 1);
 }

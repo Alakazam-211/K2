@@ -389,7 +389,7 @@ fn a_new_cookie_each_start() {
     let r = Rig::new(true, true);
     r.m.start("virtual", Asker::Person, None).unwrap();
     let first = std::fs::read(k2_core::paths::k2_home_in(&r.home).join("desktop/virtual/Xauthority")).unwrap();
-    r.m.close_with("virtual", CloseReason::ClosedBy { by: "rosson".into() });
+    r.m.close_with("virtual", CloseReason::ClosedBy { by: "rosita".into() });
     assert!(!k2_core::paths::k2_home_in(&r.home).join("desktop/virtual/Xauthority").exists(), "a closed desktop's cookie goes");
     r.m.start("virtual", Asker::Person, None).unwrap();
     let second = std::fs::read(k2_core::paths::k2_home_in(&r.home).join("desktop/virtual/Xauthority")).unwrap();
@@ -506,14 +506,14 @@ fn sleep_releases_keys_then_closes_the_link_then_freezes() {
 fn a_present_viewer_keeps_it_awake_and_a_hidden_one_does_not() {
     let r = Rig::new(true, true);
     r.m.start("virtual", Asker::Person, None).unwrap();
-    r.m.viewer_joined("virtual", "dv1", "rosson", true);
+    r.m.viewer_joined("virtual", "dv1", "rosita", true);
     for _ in 0..40 {
         r.advance(30);
         r.m.viewer_present("virtual", "dv1");
         r.m.tick();
     }
     assert_eq!(r.m.state("virtual"), State::Ready, "20 minutes in view");
-    assert_eq!(r.m.status("virtual").present, vec![("dv1".to_string(), "rosson".to_string())]);
+    assert_eq!(r.m.status("virtual").present, vec![("dv1".to_string(), "rosita".to_string())]);
     r.m.viewer_hidden("virtual", "dv1", true);
     r.advance(vd::SLEEP_AFTER);
     r.m.tick();
@@ -658,7 +658,7 @@ fn adopt_takes_back_an_awake_and_an_asleep_desktop() {
     let r = Rig::new(true, true);
     r.m.start("virtual", Asker::Person, None).unwrap();
     r.m.start("virtual:w1", Asker::Agent, None).unwrap();
-    r.m.viewer_joined("virtual", "dv1", "rosson", true);
+    r.m.viewer_joined("virtual", "dv1", "rosita", true);
     r.advance(vd::SLEEP_AFTER);
     r.m.viewer_present("virtual", "dv1");
     r.m.tick();
@@ -739,7 +739,7 @@ fn a_reboot_closes_with_its_reason() {
 fn xvfb_dying_is_reported_and_cleaned_up() {
     let r = Rig::new(true, true);
     r.m.start("virtual", Asker::Person, None).unwrap();
-    r.m.viewer_joined("virtual", "dv1", "rosson", true);
+    r.m.viewer_joined("virtual", "dv1", "rosita", true);
     r.host.dead.lock().unwrap().insert("k2-desktop-virtual-x.service".into());
     r.host.clear();
     r.advance(15);
@@ -771,7 +771,7 @@ fn an_awake_desktop_is_never_closed_for_memory() {
     let r = Rig::new(true, true);
     r.m.start("virtual", Asker::Person, None).unwrap();
     r.m.start("virtual:w1", Asker::Agent, None).unwrap();
-    r.m.viewer_joined("virtual", "dv1", "rosson", true);
+    r.m.viewer_joined("virtual", "dv1", "rosita", true);
     r.advance(vd::SLEEP_AFTER);
     r.m.viewer_present("virtual", "dv1");
     r.m.tick();
@@ -835,9 +835,9 @@ fn with_no_user_manager_the_programs_run_detached_and_close_on_stop() {
     assert!(spawns[1].contains("DISPLAY=:100") && spawns[1].contains("icewm-session"));
     let rec = r.record("virtual");
     assert_eq!((rec.mode, rec.pids.len()), (RunMode::Detached, 2));
-    assert!(r.m.close_with("virtual", CloseReason::ClosedBy { by: "rosson".into() }));
+    assert!(r.m.close_with("virtual", CloseReason::ClosedBy { by: "rosita".into() }));
     assert_eq!(r.runs("kill").len(), 2);
-    assert_eq!(r.m.status("virtual").message(), "The desktop was closed by rosson.");
+    assert_eq!(r.m.status("virtual").message(), "The desktop was closed by rosita.");
 }
 
 #[test]

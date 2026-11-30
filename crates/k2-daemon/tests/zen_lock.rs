@@ -1,4 +1,4 @@
-//! Garden Lock (prd-garden-lock-and-sync-v1, with Rosson's rulings of
+//! Garden Lock (prd-garden-lock-and-sync-v1, with the rulings of
 //! 2026-10-13).
 //!
 //! Drives `k2_core::zen` on temp folders, the REAL `k2-daemon` binary

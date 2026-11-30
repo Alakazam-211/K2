@@ -94,7 +94,7 @@ fn record_change_writes_actor_and_open_episode_ignores_it_ah18() {
         assert!(episode.is_none(), "changed rows must not open a wait episode");
     }
     assert_eq!(actor_phrase(Some("app:bob")), "app user bob");
-    assert_eq!(actor_phrase(Some("user:rosson")), "user rosson");
+    assert_eq!(actor_phrase(Some("user:rosita")), "user rosita");
     assert_eq!(actor_phrase(Some("agent:sales")), "agent sales");
     assert_eq!(actor_phrase(Some("app-token:kiosk")), "app token kiosk");
     assert_eq!(actor_phrase(Some("owner-token")), "the owner");

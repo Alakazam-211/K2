@@ -6,7 +6,7 @@
 //! they hold an enabled `kind=app` grant for that App AND an enabled
 //! `chat` grant with scope `member` (their Sew account, S27). Nothing else
 //! adds anyone:
-//! - **No Connect-role auto-provision** (narrows K5, Rosson 2026-10-15):
+//! - **No Connect-role auto-provision** (narrows K5):
 //!   a Connect Owner or Admin is server control (`k2 hostchat`), never an
 //!   App Space member by role. Connect logins can't hold `kind=app` grants
 //!   (`skin::create_plain_grant` refuses `subjectKind connect`), and the
@@ -37,7 +37,7 @@
 //! changes. `not_provisioned` is retried with backoff (the person's
 //! provision is still queued).
 //!
-//! **Banned (Rosson 2026-10-27, ticket 411eda53).** A member Sew lists in
+//! **Banned (ticket 411eda53).** A member Sew lists in
 //! `skipped` is banned in that Space. K2 never re-adds them on its own: not
 //! when their grant changes, and not after their grant goes and comes back
 //! (the held row outlives the grant). Only [`clear_banned`] lets K2 add them
@@ -46,7 +46,7 @@
 //!
 //! **Sew's side of an unbind (Sew 0.5.0, flag `space_unbind`).** "Unbind"
 //! means one thing everywhere (K2 2026-10-28): an App removed from the box
-//! (its bindings forgotten, members kept, Rosson's unbind default) and an
+//! (its bindings forgotten, members kept, the unbind default) and an
 //! explicit `k2 hostchat app-space unbind` both ask Sew to unbind the Space
 //! too (`POST /mgmt/v1/spaces/unbind {space_id, app_id}` → `{space_id,
 //! app_id?, orphaned_from?, changed}`): the Space becomes an orphan of that
@@ -81,8 +81,8 @@ pub const HELD: &str = "held";
 /// The `why` of a held row that Sew skipped as banned. Sticky: see the
 /// module note.
 pub const BANNED_WHY: &str = "skipped: banned in this Space";
-/// Sew 0.4.0 slot: bans and private Spaces land there (Rosson green-lit
-/// Sew building them, 2026-10-27). When K2 pins 0.4.0, the unban event (or
+/// Sew 0.4.0 slot: bans and private Spaces land there (Sew is
+/// building them). When K2 pins 0.4.0, the unban event (or
 /// a members listing that no longer shows the ban) calls [`clear_banned`].
 pub const SEW_040_UNBAN_SLOT: &str = "sew-0.4.0: unban → clear_banned";
 
@@ -274,7 +274,7 @@ pub fn bind(
 }
 
 /// Forget a binding. `Ok(false)` = there was none.
-/// Forget `app` ↔ `space` (S32 Q3, Rosson 2026-10-27: a choice at unbind
+/// Forget `app` ↔ `space` (S32 Q3: a choice at unbind
 /// time). `remove_members = false` (the default; reversible) leaves every
 /// member where they are and K2 stops managing that Space. `true` removes
 /// the members K2 added automatically — only those: K2's ledger never holds

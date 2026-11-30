@@ -1,4 +1,4 @@
-//! 0.46.0 "grace" routes for existing Apps (Rosson's cross-over plan,
+//! 0.46.0 "grace" routes for existing Apps (the cross-over plan,
 //! 2026-10-14: 0.46.0 adds the new ways and removes nothing; no release is
 //! the cut-over, `k2_core::app_grace::CUTOVER_RELEASE`). They serve every
 //! published `--cmd` service (a client's Jobs BFF, Hearth) and every runtime App, and are **not** behind the runtime

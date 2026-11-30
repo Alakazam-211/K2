@@ -5,8 +5,8 @@
 //! post's credential (`overlay_routes::handle_post`). Clients used to
 //! decide "mine" on their own by comparing that stamp with a viewer they
 //! looked up separately (`GET /cli/notify/prefs`, then `auth/whoami`, then
-//! the saved login). When that lookup missed on a remote server (Rosson
-//! 2026-11-04, a desktop on another Mac signed in as the owner's linked
+//! the saved login). When that lookup missed on a remote server
+//! (2026-11-04, a desktop on another Mac signed in as the owner's linked
 //! login), every own post drew as someone else's: the pending bubble was
 //! blue, the server's copy grey.
 //!
@@ -189,7 +189,7 @@ mod tests {
         let me = viewer_person(&p, &login("zoe")).expect("a person");
         assert!(!is_mine(&p, &me, &json!({"kind": "user", "login": "alice"})));
         assert!(!is_mine(&p, &me, &json!({"kind": "guest", "login": "zoe"})));
-        assert!(!is_mine(&p, &me, &json!({"kind": "imported", "login": "owner", "name": "Rosson"})));
+        assert!(!is_mine(&p, &me, &json!({"kind": "imported", "login": "owner", "name": "Rosita"})));
         assert!(!is_mine(&p, &me, &json!({"kind": "user", "login": "owner"})), "a reserved-name login is nobody");
         assert!(!is_mine(&p, &me, &json!({"kind": "user", "login": ""})));
         assert_eq!(viewer_person(&p, &login("owner")), None, "a reserved-name login owns nothing");

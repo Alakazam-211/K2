@@ -2553,7 +2553,7 @@ pub fn artifact_cache_path(job_id: &str, generation: i64, sha256: &str) -> std::
 /// `over_relay` is the caller saying "yes, through the relay": then the
 /// node's own collection cap ([`results::MAX_FILE_BYTES`]) is the limit,
 /// as on the LAN. Release builds need it: the Linux AppImage is over
-/// 100 MB and the release nodes reach mac-b only through the relay.
+/// 100 MB and the release nodes reach mac-q only through the relay.
 pub fn artifact_pull_cap(route: Option<&str>, over_relay: bool) -> u64 {
     if route == Some("relay") && !over_relay {
         results::RELAY_MAX_FILE_BYTES

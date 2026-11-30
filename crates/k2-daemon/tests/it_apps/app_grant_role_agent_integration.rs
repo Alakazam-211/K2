@@ -1,5 +1,5 @@
 //! `k2 app grant role <grant-id> --role <role>` by an App's own agent
-//! (0.46.16, Rosson 2026-11-18), headless: the real dispatcher in process on
+//! (0.46.16), headless: the real dispatcher in process on
 //! a temp `$HOME`, over loopback.
 //!
 //! - with "Let this agent manage its Apps' users" it moves a login of its OWN

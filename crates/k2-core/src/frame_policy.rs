@@ -523,7 +523,7 @@ mod tests {
             ("http://localhost:5173", "http://localhost:5173"),
             ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
             ("http://localhost:80", "http://localhost"),
-            ("https://other.rosson.k2.dev", "https://other.rosson.k2.dev"),
+            ("https://other.rosita.k2.dev", "https://other.rosita.k2.dev"),
             ("https://xn--bcher-kva.example", "https://xn--bcher-kva.example"),
         ];
         for (input, want) in ok {

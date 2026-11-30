@@ -54,12 +54,12 @@ impl Web {
         let ts = self.now - self.ts_age;
         match part {
             "boxes" => json!({"boxes": {"ts": ts, "error": null, "target_version": "0.46.1", "items": [
-                {"label": "akzm", "customer": false, "needs_go": null, "online": true, "version": "0.46.1", "phase": "ready",
+                {"label": "akri", "customer": false, "needs_go": null, "online": true, "version": "0.46.1", "phase": "ready",
                  "last_ok": ts, "down_since": null, "tier": "pro", "stripe_status": "active"},
-                {"label": "ohlan", "customer": true, "needs_go": "rosson", "online": true, "version": self.ohlan, "phase": "ready",
+                {"label": "ohlan", "customer": true, "needs_go": "rosita", "online": true, "version": self.ohlan, "phase": "ready",
                  "last_ok": ts, "down_since": null, "tier": "pro", "stripe_status": "active"},
-                {"label": "larchbox", "customer": true, "needs_go": "rosson", "online": self.larkspur_online, "version": "0.46.0",
-                 "phase": "ready", "last_ok": ts, "down_since": if self.larkspur_online { Value::Null } else { json!(ts - 60) },
+                {"label": "larchbox", "customer": true, "needs_go": "rosita", "online": self.larchbox_online, "version": "0.46.0",
+                 "phase": "ready", "last_ok": ts, "down_since": if self.larchbox_online { Value::Null } else { json!(ts - 60) },
                  "tier": "ded-s", "stripe_status": "active"}
             ]}}),
             "billing" => json!({"billing": {"ts": ts, "error": null,
@@ -74,14 +74,14 @@ impl Web {
                 "relays": {"ts": ts, "items": [
                     {"name": "k2e-01", "role": "primary", "tunnels": 46, "cp": "active", "frps": "active", "caddy": "active",
                      "haproxy": "active", "pdns": "active", "cp_sha": "fa7baeacddd3306a", "ts": self.now - 20},
-                    {"name": "k2e-02", "role": "standby", "tunnels": 0, "cp": "active", "frps": "active", "caddy": "active",
+                    {"name": "k2e-92", "role": "standby", "tunnels": 0, "cp": "active", "frps": "active", "caddy": "active",
                      "haproxy": "active", "pdns": "active", "cp_sha": "fa7baeacddd3306a", "ts": self.now - self.k2e02_push_age}]},
                 "dns": {"ts": ts, "wildcard_a": "primary", "failover_armed": true, "failback": "manual"},
-                "deploys": {"ts": ts, "web": {"sha": "a174d7a"}, "cp": {"k2e-01": "fa7baeacddd3306a", "k2e-02": "fa7baeacddd3306a"}}
+                "deploys": {"ts": ts, "web": {"sha": "a174d7a"}, "cp": {"k2e-01": "fa7baeacddd3306a", "k2e-92": "fa7baeacddd3306a"}}
             }),
             "certs" => json!({"certs": {"ts": ts, "error": null, "items": [
-                {"name": "k2.dev", "days": 78}, {"name": "connect.k2.dev on k2e-02", "days": self.cert_days}]}}),
-            "backups" => json!({"backups": {"ts": ts, "error": null, "items": [{"name": "k2e-01", "age_h": 20.8}, {"name": "k2e-02", "age_h": 20.5}]}}),
+                {"name": "k2.dev", "days": 78}, {"name": "connect.k2.dev on k2e-92", "days": self.cert_days}]}}),
+            "backups" => json!({"backups": {"ts": ts, "error": null, "items": [{"name": "k2e-01", "age_h": 20.8}, {"name": "k2e-92", "age_h": 20.5}]}}),
             "watch" => json!({"watch": {"ts": ts, "error": null, "ok": 32, "total": 32, "muted": false, "failing": []}}),
             other => panic!("no K2 Web part {other}"),
         }
@@ -188,7 +188,7 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     assert_eq!(boxes["phase"], "live");
     assert_eq!(boxes["fields"]["target_version"], "0.46.1");
     assert_eq!((boxes["fields"]["behind"].clone(), boxes["fields"]["far_behind"].clone()), (json!(2), json!(1)));
-    assert_eq!(item(&boxes, "ohlan")["fields"]["needs_go"], "rosson");
+    assert_eq!(item(&boxes, "ohlan")["fields"]["needs_go"], "rosita");
     assert_eq!(item(&boxes, "ohlan")["fields"]["customer"], true);
     // ohlan is a minor behind: warn after 3 checks (warnAfter 3), so it
     // waits; a box never rated yet reads unknown meanwhile (as before 0.46.1).
@@ -218,7 +218,7 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
 
     // Certs isn't opted in: a 10-day cert waits failAfter (3) as before.
     let certs = read("k2-ops-certs");
-    let cert = item(&certs, "connect.k2.dev on k2e-02");
+    let cert = item(&certs, "connect.k2.dev on k2e-92");
     assert_eq!((cert["health"].clone(), cert["soft"]["count"].clone(), cert["soft"]["of"].clone()), (json!("unknown"), json!(1), json!(3)), "never rated yet: unknown while it waits");
 
     // Status-only: connect's 401 is healthy, the site's 200 too.
@@ -230,10 +230,10 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
 
     check(&mut h, "k2-ops-boxes"); // check 2
     assert_eq!(item(&read("k2-ops-boxes"), "ohlan")["soft"]["count"], 2);
-    // Check 3: larchbox goes offline, k2e-02 stops pushing.
+    // Check 3: larchbox goes offline, k2e-92 stops pushing.
     {
         let mut w = web.lock().unwrap();
-        w.larkspur_online = false;
+        w.larchbox_online = false;
         w.k2e02_push_age = 1000;
     }
     check(&mut h, "k2-ops-boxes");
@@ -242,18 +242,18 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     assert_eq!(item(&boxes, "larchbox")["health"], "warn", "offline warns at once…");
     assert_eq!(item(&boxes, "larchbox")["soft"], json!({"count": 1, "of": 3, "level": "crit"}));
     // A relay 1000 s quiet: warn, then crit on its 2nd check (critAfter 2).
-    let k2e02 = |n: &str| item(&read("k2-ops-edge"), "k2e-02")[n].clone();
+    let k2e92 = |n: &str| item(&read("k2-ops-edge"), "k2e-92")[n].clone();
     for _ in 0..3 {
-        if k2e02("health") != json!("ok") {
+        if k2e92("health") != json!("ok") {
             break;
         }
         check(&mut h, "k2-ops-edge");
     }
-    assert_eq!(k2e02("health"), "warn");
+    assert_eq!(k2e92("health"), "warn");
     check(&mut h, "k2-ops-edge");
-    assert_eq!(k2e02("health"), "crit");
+    assert_eq!(k2e92("health"), "crit");
     // Certs isn't opted in: its waiting warn turns hard on the 3rd check.
-    let cert = || item(&read("k2-ops-certs"), "connect.k2.dev on k2e-02")["health"].clone();
+    let cert = || item(&read("k2-ops-certs"), "connect.k2.dev on k2e-92")["health"].clone();
     for _ in 0..3 {
         if cert() == json!("warn") {
             break;

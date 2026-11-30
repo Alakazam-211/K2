@@ -468,7 +468,7 @@ mod tests {
             &p,
             &[
                 chunk(b"tEXt", b"Comment\0secret window title"),
-                chunk(b"iTXt", b"Author\0\0\0en\0\0Rosson"),
+                chunk(b"iTXt", b"Author\0\0\0en\0\0Rosita"),
                 chunk(b"zTXt", b"Note\0\0x\x9c\x03\0\0\0\0\x01"),
                 chunk(b"eXIf", b"MM\0*\0\0\0\x08\0\0"),
                 chunk(b"tIME", &[0x07, 0xEA, 11, 10, 12, 0, 0]),

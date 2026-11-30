@@ -775,7 +775,7 @@ async fn async_main() {
     crate::hire_routes::install_template_action_check();
     crate::hire_permissions::install();
     // Garden access lists (prd-garden-access-v1; always on from 0.46.3,
-    // Rosson 2026-10-23: no switch). On in this process from here; the
+    // No switch). On in this process from here; the
     // one-time upgrade pass runs after the database is up (below).
     k2_core::zen::garden_access::set_switch(true);
     // Garden History: the daily 2-year sweep (G29a), headless.
@@ -1799,7 +1799,7 @@ async fn async_main() {
     run_enable_fanout_for_enabled_agents_migration();
     boot_clock.phase("fan-out migration");
 
-    // 0.46.16 (Rosson): "Let this agent hire agents" back on for the
+    // 0.46.16: "Let this agent hire agents" back on for the
     // workspaces from before 0299 that a person hasn't set since (migration
     // 0319's candidates against the Access Audit). Once per DB.
     run_agents_hire_restore_migration();
@@ -2231,7 +2231,7 @@ async fn async_main() {
     // Background, never blocks boot; K2_HANDOFF_DROPIN=off opts out.
     crate::handoff_setup::ensure_on_boot();
 
-    // akzm 2026-10-24: a runtime dir under /run/user/<uid> or /dev/shm
+    // akri 2026-10-24: a runtime dir under /run/user/<uid> or /dev/shm
     // with no linger is deleted by systemd-logind when the user's last
     // login session ends (frpc.toml, agents' secret files). One WARN with
     // the fix; the unit's RuntimeDirectory=k2 (above drop-in) avoids it
@@ -2911,7 +2911,7 @@ fn maybe_autostart_tunnel(daemon_port: u16) {
         // uses the saved subdomain from tunnel.json. 0.46.2: a failed start
         // (cert broker, network, frps) is retried on a capped backoff until
         // the tunnel runs or the owner disables it — before, "will retry"
-        // was logged and nothing retried (rosson.k2.dev, 2026-10-19).
+        // was logged and nothing retried (rosita.k2.dev, 2026-10-19).
         crate::tunnel_autostart::start_with_retry(daemon_port).await;
     });
 }
@@ -3264,7 +3264,7 @@ fn run_enable_fanout_for_enabled_agents_migration() {
     );
 }
 
-/// 0.46.16 (Rosson) — daemon-side runner for migration 0319's second half,
+/// 0.46.16 — daemon-side runner for migration 0319's second half,
 /// [`k2_core::migrations::agents_hire_restore_0319`]: "Let this agent hire
 /// agents" back on for the workspaces from before 0299 that a person
 /// hasn't set since. The Access Audit (where a person's

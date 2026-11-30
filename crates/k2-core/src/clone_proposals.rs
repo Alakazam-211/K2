@@ -1,7 +1,7 @@
 //! Agent-proposed clones, held for a person (`clone_proposals`, 0181;
 //! prd-clone-carries-threads-and-vault-v1 §4.4, §5.2, CL21).
 //!
-//! Agents never start a clone (Rosson R7: clone stays a person action).
+//! Agents never start a clone (clone stays a person action).
 //! An agent prepares one for its **own** workspace; a person approves it
 //! (Owner/Admin, fresh vault confirm `clone-approve` bound to the id) and
 //! runs it under their own credential and clone gate, or denies it. The

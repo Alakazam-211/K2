@@ -1,4 +1,4 @@
-//! `app.login-grant op=add|remove|role user= app= role=` (Rosson 2026-10-30):
+//! `app.login-grant op=add|remove|role user= app= role=`:
 //! an App's own agent asks to give one of the box's App users a login on its
 //! App, with a role, or to take one away; or (0.46.16) to move a login it
 //! already has onto another role in place (`op=role`), which keeps their

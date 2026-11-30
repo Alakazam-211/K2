@@ -1,5 +1,5 @@
 //! "Allow managing compute nodes" (`compute_manage`, migration 0194;
-//! Rosson 2026-10-18: a toggle the owner grants is real end-to-end
+//! A toggle the owner grants is real end-to-end
 //! authority for agents).
 //!
 //! A per-agent switch on the Agent tab, written only by

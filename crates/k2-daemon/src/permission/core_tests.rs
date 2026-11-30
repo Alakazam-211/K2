@@ -201,7 +201,7 @@ fn two_allows_at_once_apply_once_with_one_audit_line() {
     assert_eq!(row(&id).state, RequestState::Approved);
 }
 
-// ── the current state (Rosson Q1) ───────────────────────────────────
+// ── the current state ───────────────────────────────────
 
 #[test]
 fn already_on_at_the_ask_stores_nothing() {

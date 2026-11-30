@@ -1600,9 +1600,9 @@ fn version_announces_pgdual_on_protocol_10() {
 
 // ── named clusters (protocol 15, prd-named-pg-clusters-v1) ──────────────
 
-/// akzm's shape: 16/main on 5432, a hand-made PG17 `17/k2db` on 5433 (its
+/// akri's shape: 16/main on 5432, a hand-made PG17 `17/k2db` on 5433 (its
 /// own conf, hba and data), 17's binaries installed.
-fn akzm_box() -> (T, W) {
+fn akri_box() -> (T, W) {
     let (t, w) = pg_box();
     bins(&t.root, 17);
     mkdirs(&t.root, &["/etc/postgresql/17/k2db/conf.d", "/var/lib/postgresql/17/k2db/global", "/var/lib/postgresql/17/k2db/base/1"]);
@@ -1674,7 +1674,7 @@ fn k2db_untouched(t: &T, w: &W, before: &(Tree, Tree)) {
 
 #[test]
 fn foreign_named_cluster_is_never_touched() {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     let before = k2db_trees(&t);
     // The name is taken (on any major): never taken over.
     for args in [&["pg", "ensure-cluster", "17-k2db"][..], &["pg", "ensure-cluster", "16-k2db"], &["pg", "ensure-cluster", "18-k2db", "--wal-archive"]] {
@@ -1733,7 +1733,7 @@ fn foreign_named_cluster_is_never_touched() {
 /// edited) never makes a cluster K2's: its system identifier differs.
 #[test]
 fn a_forged_record_never_makes_a_cluster_k2s() {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     let before = k2db_trees(&t);
     mkdirs(&t.root, &["/var/lib/k2-root-helper"]);
     std::fs::write(
@@ -1756,7 +1756,7 @@ fn a_forged_record_never_makes_a_cluster_k2s() {
 
 #[test]
 fn ensure_named_writes_k2_conf_slice_archive_and_its_record() {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     let v = json(&t.call(&["pg", "ensure-cluster", "17-feedback", "5434", "--wal-archive"]));
     for (k, want) in [
         ("major", json!(17)),
@@ -1814,7 +1814,7 @@ fn ensure_named_writes_k2_conf_slice_archive_and_its_record() {
 
 #[test]
 fn named_verbs_are_the_daemons() {
-    let (t, _w) = akzm_box();
+    let (t, _w) = akri_box();
     ok(&t.call(&["pg", "ensure-cluster", "17-feedback"]));
     t.as_agent();
     for args in [
@@ -1870,7 +1870,7 @@ fn version_announces_pgarchive_on_protocol_18() {
 /// running cluster restarts, and off never removes the spool or its WAL.
 #[test]
 fn wal_archive_turns_on_and_off_on_an_existing_named_cluster() {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     let before = k2db_trees(&t);
     let v = json(&t.call(&["pg", "ensure-cluster", "17-feedback", "5434"]));
     assert_eq!((v["created"].clone(), v["walArchive"].clone()), (json!(true), json!(false)), "{v}");
@@ -1942,7 +1942,7 @@ fn wal_archive_turns_on_and_off_on_an_existing_named_cluster() {
 /// Bites on the validation: only a cluster the helper made, on|off only.
 #[test]
 fn wal_archive_refuses_any_other_cluster_and_any_other_value() {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     let before = k2db_trees(&t);
     ok(&t.call(&["pg", "ensure-cluster", "17-feedback"]));
     // Unknown: never recorded.
@@ -2002,7 +2002,7 @@ fn wal_archive_refuses_any_other_cluster_and_any_other_value() {
 /// takes the setting at its next start).
 #[test]
 fn wal_archive_on_a_stopped_cluster_writes_without_starting_it() {
-    let (t, w) = akzm_box();
+    let (t, w) = akri_box();
     ok(&t.call(&["pg", "ensure-cluster", "17-feedback"]));
     ok(&t.call(&["pg", "systemctl", "stop", "17-feedback"]));
     let n = t.non_query_calls().len();
@@ -2024,7 +2024,7 @@ fn wal_archive_as_root() {
     // SAFETY: no preconditions.
     assert_eq!(unsafe { libc::geteuid() }, 0, "this test runs as root only");
     use std::os::unix::fs::MetadataExt;
-    let (mut t, _w) = akzm_box();
+    let (mut t, _w) = akri_box();
     t.ctx.real_owners = true;
     ok(&t.call(&["pg", "ensure-cluster", "17-feedback"]));
     let v = json(&t.call(&["pg", "wal-archive", "17-feedback", "on"]));
@@ -2140,7 +2140,7 @@ fn a_k2_words_logical_conf_is_neither_rewritten_nor_reloaded() {
 #[test]
 fn a_k2_words_wal_archive_conf_is_current_and_restarts_nothing() {
     use k2_root_proto::words::Words;
-    let (t, _w) = akzm_box();
+    let (t, _w) = akri_box();
     let v = json(&t.call(&["pg", "ensure-cluster", "17-feedback", "5434", "--wal-archive"]));
     assert_eq!(v["walArchive"], true, "{v}");
     let old = k2_root_proto::pg_named::wal_archive_conf_in(Words::K2, 17, "feedback");

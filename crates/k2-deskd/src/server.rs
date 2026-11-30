@@ -594,13 +594,13 @@ mod tests {
     fn a_dropped_link_releases_held_keys_and_hides_the_banner() {
         let (d, rec) = deskd();
         let (mut s, h) = link(&d);
-        call(&mut s, json!({"id": 1, "op": "banner", "text": "Rosson is controlling this screen"}));
+        call(&mut s, json!({"id": 1, "op": "banner", "text": "Rosita is controlling this screen"}));
         call(&mut s, json!({"id": 2, "op": "inject", "ev": {"t": "key", "code": "MetaLeft", "down": true}}));
         rec.take();
         drop(s);
         h.join().unwrap().unwrap();
         assert_eq!(rec.take(), vec!["key MetaLeft up mods=[]"]);
-        assert_eq!(*d.host.banner.lock().unwrap(), vec![Some("Rosson is controlling this screen".to_string()), None]);
+        assert_eq!(*d.host.banner.lock().unwrap(), vec![Some("Rosita is controlling this screen".to_string()), None]);
         assert!(!d.out.attached());
     }
 

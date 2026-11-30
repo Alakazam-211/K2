@@ -322,7 +322,7 @@ pub fn seed_hashes(conn: &Connection) -> rusqlite::Result<std::collections::BTre
 }
 
 /// What the sweep keeps a Seed for (prd-app-resources-disk-guard-v1 §9.1;
-/// 0.46.8, Rosson: was 30 days and 10): a Seed goes once it is past the
+/// 0.46.8: was 30 days and 10): a Seed goes once it is past the
 /// last 5 that went live on its App and 3 days past its last use, the later
 /// of its `last_used_at` and when it last stopped serving ([`replaced_at`]).
 pub const SWEEP_MAX_AGE_SECS: i64 = 3 * 86_400;
@@ -463,7 +463,7 @@ pub struct AppRow {
     pub live_deployment: Option<String>,
     pub preview_seed: Option<String>,
     pub isolation: String,
-    /// `None` = no per-App memory limit (the default; Rosson 2026-10-10).
+    /// `None` = no per-App memory limit (the default).
     pub memory_limit_bytes: Option<i64>,
     pub front_port: Option<i64>,
     pub state: String,
@@ -484,7 +484,7 @@ pub struct AppRow {
     pub rehost_policy: String,
     /// 0221: `HH:MM-HH:MM` box time, for policy `window`.
     pub rehost_window: Option<String>,
-    /// 0221 (Rosson Q4 + Q16): `pause` (default) | `defer`.
+    /// 0221: `pause` (default) | `defer`.
     pub rehost_when_no_overlap: String,
     /// 0221 (R20, S3): the warm instance kept for rollback and its deadline.
     pub warm_deployment: Option<String>,
@@ -1089,7 +1089,7 @@ pub(crate) mod tests {
         d
     }
 
-    /// 0.46.8 (Rosson: "retain the most recent 5 seeds"): the box that
+    /// 0.46.8 ("retain the most recent 5 seeds"): the box that
     /// reached 255 Seeds. Previews and soak deploys of one manifest id on
     /// ONE App row come down to its last 5, tree and row; the sweep never
     /// looks at the manifest id. `preview_seed` keeps only the Seed it

@@ -1,9 +1,9 @@
 //! `k2 study live`: the live surfaces an App or a Garden widget can show,
 //! generated from the verb catalog (0.46.5 activity SDK,
-//! review-thread-activity-surface-v1 §4). Rosson 2026-10-27: "so that
+//! review-thread-activity-surface-v1 §4), so that
 //! agents are more aware of what surfaces and counts are available and how
 //! they can be applied in a useful way to the apps other people might
-//! build around the software".
+//! build around the software.
 //!
 //! A catalog row joins a surface with its optional `live` field
 //! ([`super::LiveRow`]: `topic`, `role`, `pairs`, `counts`, `uses`,

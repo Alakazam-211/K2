@@ -632,7 +632,7 @@ pub fn bulletin(conn: &Connection, org_id: &str) -> Result<Option<Bulletin>> {
 }
 
 /// May `actor` write this org's bulletin? Its head (an agent, no switch
-/// needed), or an Owner/Admin person (Rosson, answer 8). Anyone else gets
+/// needed), or an Owner/Admin person (answer 8). Anyone else gets
 /// `not_org_head`.
 pub fn check_bulletin_writer(conn: &Connection, org: &Org, actor: &Actor) -> Result<()> {
     match actor {

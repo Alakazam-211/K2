@@ -1,5 +1,5 @@
 //! `/cli/chat/transcript` (the Chat view's transcript socket, LIVE 0.41.0)
-//! was deleted in 0.46.5 with the Chat view (Rosson 2026-10-27, wiki
+//! was deleted in 0.46.5 with the Chat view (wiki
 //! `Plan - Retirement ledger`). It must answer exactly like a `/cli` route
 //! that never existed: every method, with and without a token, with an App
 //! pass, and as a WebSocket upgrade. Never a `101 Switching Protocols`.

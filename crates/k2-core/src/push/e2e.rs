@@ -1,7 +1,7 @@
 //! End-to-end encrypted pushes: who gets what (prd-e2e-push-v1 rev 2 §4,
 //! §4a, §5) and the sealed plaintexts.
 //!
-//! **Additive by rule (Rosson 2026-10-20):** today's push path is kept,
+//! **Additive by rule:** today's push path is kept,
 //! byte for byte, for every device without a registered key and for every
 //! device when the switch is `off`. The sealed path runs BESIDE it, only for
 //! a device that has an active key, and only on a relay that advertised the

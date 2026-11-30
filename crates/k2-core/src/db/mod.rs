@@ -1646,7 +1646,7 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
             include_str!("../../drizzle_sql/0178_git_review_notes.sql"),
         ),
         // 0179 — Design mode per-workspace switch (prd-browser-design-mode-v1
-        // late decision, Rosson 2026-10-16): `projects.design_mode_enabled`,
+        // late decision): `projects.design_mode_enabled`,
         // DEFAULT 1. Took 0179 at integration (0178 is the Changes notes).
         // Additive only: renumber freely on a slip (and edit the two
         // migration-order tests below).
@@ -1694,7 +1694,7 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // floor), `homes_devices`. New tables only. 0188–0192 belong to the
         // other 0.46.1 lanes (0190 = unread); renumber freely on a slip.
         ("0193_homes_sync", include_str!("../../drizzle_sql/0193_homes_sync.sql")),
-        // 0194 — agents manage compute nodes (0.46.1, Rosson 2026-10-18):
+        // 0194 — agents manage compute nodes (0.46.1):
         // the per-agent "Allow managing compute nodes" switch
         // (projects.agents_can_manage_compute, DEFAULT 0). Additive only:
         // 0182–0193 are held by other 0.46.1 lanes; renumber freely on a
@@ -1795,8 +1795,8 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // `dual`). Empty until the owner starts a `k2 db upgrade --live`.
         // After 0217. The store is `k2-daemon` `sql::pgmove::dual`.
         ("0222_pg_dual_runs", include_str!("../../drizzle_sql/0222_pg_dual_runs.sql")),
-        // 0225 — "Let this agent manage its Apps' users" (`apps.manage-users`,
-        // Rosson 2026-10-26): `projects.agents_can_manage_app_users`, DEFAULT
+        // 0225 — "Let this agent manage its Apps' users" (`apps.manage-users`):
+        // `projects.agents_can_manage_app_users`, DEFAULT
         // 0. Additive. 0224 is reserved for compute rollouts.
         ("0225_app_users_switch", include_str!("../../drizzle_sql/0225_app_users_switch.sql")),
         // 0226 — App handover (prd-app-handoff-v1 rev 2; 0.46.5): one
@@ -1901,7 +1901,7 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // New table only; renumber freely on a slip (and edit the
         // migration-order tests).
         ("0248_email_notify_queue", include_str!("../../drizzle_sql/0248_email_notify_queue.sql")),
-        // 0250 — the pinned Mobile tab switch (Rosson 2026-10-29, 0.46.7):
+        // 0250 — the pinned Mobile tab switch (0.46.7):
         // `projects.mobile_tab_enabled`, nullable (NULL = auto). ADD COLUMN
         // only; renumber freely on a slip (and edit the migration-order tests).
         ("0250_workspace_mobile_tab", include_str!("../../drizzle_sql/0250_workspace_mobile_tab.sql")),
@@ -1964,7 +1964,7 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // The store is `crate::domains` (`AppDomain`).
         ("0259_custom_domain_relay", include_str!("../../drizzle_sql/0259_custom_domain_relay.sql")),
         // 0260 — several destinations per hosted mailbox, and opt-out outside
-        // forwards (Rosson 2026-11-02; 0.46.8): one live `mail_forwards` row
+        // forwards (0.46.8): one live `mail_forwards` row
         // per (mailbox, destination), plus `notice_state`, `notice_at`. New
         // index + ADD COLUMN only; renumber freely on a slip (and edit the
         // migration-order tests). The store is `crate::mail_forward`.
@@ -1973,8 +1973,8 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // 0.46.8). ADD COLUMN only; renumber freely on a slip (and edit the
         // migration-order tests).
         ("0261_mail_outbound_reply_to", include_str!("../../drizzle_sql/0261_mail_outbound_reply_to.sql")),
-        // 0262 — how much one mailbox may forward, the owner's numbers (Rosson
-        // 2026-11-03; 0.46.8): `mail_server.forward_copies_per_day`,
+        // 0262 — how much one mailbox may forward, the owner's numbers
+        // (0.46.8): `mail_server.forward_copies_per_day`,
         // `forward_copies_per_hour`. ADD COLUMN only; renumber freely on a slip
         // (and edit the migration-order tests).
         ("0262_mail_forward_volume", include_str!("../../drizzle_sql/0262_mail_forward_volume.sql")),
@@ -2157,7 +2157,7 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // checks, long queue waits, newly flaky tests). B2's trusted branches
         // moved to 0300. Renumber freely on a slip. The store: `crate::ci_monitors`.
         ("0297_ci_monitors", include_str!("../../drizzle_sql/0297_ci_monitors.sql")),
-        // 0299 — hiring and sidecars become two switches (0.46.12, Rosson):
+        // 0299 — hiring and sidecars become two switches (0.46.12):
         // `projects.agents_can_hire_agents` ("Let this agent hire agents"),
         // on wherever 0132's `agents_can_manage_agents` was on. That column
         // now means only "Let this agent manage its sidecars". 0295–0298
@@ -2219,7 +2219,7 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // store: `crate::postal::store`.
         ("0311_postal_friends", include_str!("../../drizzle_sql/0311_postal_friends.sql")),
         // 0319 — hiring back for the workspaces that had it before 0299
-        // (Rosson, 0.46.16): the candidates; the daemon's one-time boot
+        // (0.46.16): the candidates; the daemon's one-time boot
         // step `crate::migrations::agents_hire_restore_0319` decides each.
         ("0319_agents_hire_restore", include_str!("../../drizzle_sql/0319_agents_hire_restore.sql")),
         // 0316 — read-only calendar links (calendar S1): the calendars a
@@ -3953,7 +3953,7 @@ mod tests {
         assert_eq!((err.as_str(), code, fp, ready), ("engine_unavailable: protocol 2 vs 3", None, None, None));
         let bad = conn.execute("UPDATE apps SET rehost_policy = 'sometimes' WHERE app_id = 'hearth'", []);
         assert!(bad.is_err(), "the policy CHECK refuses an unknown value");
-        // Rosson Q4 + Q16: an App that can't run two copies pauses briefly
+        // An App that can't run two copies pauses briefly
         // and updates by default; `defer` is the per-App opt-out.
         let no_overlap: String =
             conn.query_row("SELECT rehost_when_no_overlap FROM apps WHERE app_id = 'hearth'", [], |r| r.get(0)).unwrap();
@@ -4919,7 +4919,7 @@ mod tests {
         }
         assert!(
             outbox("o-ob", "queued", None, "on_behalf").is_err(),
-            "an on-behalf post never queues for its person (Rosson 2026-10-27)"
+            "an on-behalf post never queues for its person"
         );
         assert!(outbox("o-x1", "expired", None, "approval_required").is_err(), "expiry is a denial, not a fifth state");
         assert!(outbox("o-x2", "approved", Some("robot"), "approval_required").is_err());
@@ -4938,7 +4938,7 @@ mod tests {
         let behalf = |id: &str, state: &str, kind: Option<&str>, at: Option<i64>| {
             conn.execute(
                 "INSERT INTO sew_chat_behalf (action_id, person, person_name, project_id, action, state, decided_kind, created_at, decided_at)
-                 VALUES (?1, 'k2:owner', 'rosson', 'w-sew', 'send', ?2, ?3, 1, ?4)",
+                 VALUES (?1, 'k2:owner', 'rosita', 'w-sew', 'send', ?2, ?3, 1, ?4)",
                 params![id, state, kind, at],
             )
         };
@@ -5717,7 +5717,7 @@ mod tests {
         assert_eq!((ip.as_str(), at), ("203.0.113.7", 5), "re-running 0139 keeps the values");
     }
 
-    /// 0299 (0.46.12, Rosson): hiring and sidecars become two switches. On
+    /// 0299 (0.46.12): hiring and sidecars become two switches. On
     /// a database from before 0299, a workspace whose old "hire and manage
     /// agents" switch is on has both on after the upgrade; one with it off
     /// has both off. A workspace made after the upgrade starts with both off.

@@ -983,7 +983,7 @@ async fn skin_front_door_persists_connect_url_from_tunnel() {
     let _g = lock();
     with_temp_home(|| {
         let mut cfg = k2_core::tunnel::config::TunnelConfig::default();
-        cfg.subdomain = "rosson".into();
+        cfg.subdomain = "rosita".into();
         k2_core::tunnel::config::save(&cfg).expect("save tunnel.json");
 
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
@@ -1119,7 +1119,7 @@ async fn skin_host_belt_403s_grid_login_v1_not_thread() {
         seed_thread_addr(&handle);
         add_user(port, "guest");
         let (_id, tok) = mint(port, "guest", &["thread:read"], &[&handle]);
-        let skin_host = "skin.rosson.k2.dev";
+        let skin_host = "skin.rosita.k2.dev";
 
         let grid = http_host(
             port,
@@ -1859,7 +1859,7 @@ async fn skin_login_session_cookie_logout_and_host_fold() {
         let thread = cookie_get(
             port,
             &format!("/cli/thread?addr={handle}"),
-            "skin.rosson.k2.dev",
+            "skin.rosita.k2.dev",
             &format!("k2_skin_session={token}"),
         );
         assert_eq!(thread.status, 200, "skin.* cookie fold; {}", thread.body);
@@ -1893,7 +1893,7 @@ async fn skin_login_session_cookie_logout_and_host_fold() {
         let grid = cookie_get(
             port,
             "/cli/sessions/grid?session=nope",
-            "skin.rosson.k2.dev",
+            "skin.rosita.k2.dev",
             &format!("k2_skin_session={token}"),
         );
         assert_eq!(grid.status, 403, "grid; {}", grid.body);
@@ -1913,7 +1913,7 @@ async fn skin_login_session_cookie_logout_and_host_fold() {
             "POST",
             "/cli/skin/logout",
             Some("{}"),
-            "skin.rosson.k2.dev",
+            "skin.rosita.k2.dev",
             &format!("Cookie: k2_skin_session={token}"),
         );
         assert_eq!(no_origin.status, 403, "{}", no_origin.body);
@@ -2038,7 +2038,7 @@ async fn skin_login_empty_rooms_thread_403_connect_cookie_not_a_pass() {
         let connect_on_skin = cookie_get(
             port,
             &format!("/cli/thread?addr={handle}"),
-            "skin.rosson.k2.dev",
+            "skin.rosita.k2.dev",
             &format!("k2_session={connect_tok}"),
         );
         assert_ne!(

@@ -108,7 +108,7 @@ impl Caller {
 /// Human form of a stored `created_by` label. The handle in an `agent:` /
 /// `shell:` label is the one the opener had then; it is shown as that
 /// workspace's handle NOW (0.46.19: a renamed workspace's sidecars read
-/// `k5-gardener (agent)`, not the old name). A name no workspace has any
+/// `k4-gardener (agent)`, not the old name). A name no workspace has any
 /// more (a deleted workspace) is shown as stored.
 pub fn created_by_display(raw: &str) -> String {
     if let Some(ws) = raw.strip_prefix("agent:") {
@@ -1966,8 +1966,8 @@ fn handle_access(
         return handle_app_core(caller, &v, toggle, owner_like);
     }
     if toggle == "app_users" && !owner_like {
-        // "Let this agent manage its Apps' users" (0225, Rosson
-        // 2026-10-26): the owner flips it, both ways (an Admin login
+        // "Let this agent manage its Apps' users" (0225):
+        // the owner flips it, both ways (an Admin login
         // can't, a passport never reaches here).
         return Err(err(
             "owner_only",
@@ -1997,7 +1997,7 @@ fn handle_access(
         return set_fence(caller, &ws, value);
     }
     if toggle == "voice_transcripts" {
-        // "Read call transcripts" (0.46.11, Rosson 2026-11-10: off by
+        // "Read call transcripts" (0.46.11: off by
         // default, the Owner turns it on). The owner raises; the owner or an
         // Admin lowers. A passport never reaches here (`/cli/agent-access/set`
         // is not an agent verb). Off also drops the agent's room notes.
@@ -2024,8 +2024,8 @@ fn handle_access(
         ));
     }
     if toggle == "org_chart_manage" {
-        // "Manage the org chart" (0283, prd-org-chart-v1 §7; Rosson
-        // 2026-11-10: off by default, the Owner turns it on). The owner
+        // "Manage the org chart" (0283, prd-org-chart-v1 §7:
+        // off by default, the Owner turns it on). The owner
         // raises; the owner or an Admin lowers. A passport never reaches
         // here (`/cli/agent-access/set` is not an agent verb).
         if value && !owner_like {
@@ -2083,7 +2083,7 @@ fn handle_access(
     }
     if toggle == "sim" {
         // Mobile dev (prd-mobile-dev-v1 §8, M-A11, 0233): "Allow mobile
-        // devices". Off by default (Rosson 2026-10-27); Owner/Admin flip
+        // devices". Off by default; Owner/Admin flip
         // it (route floor Admin); a passport never reaches here.
         {
             let db = k2_core::db::shared();
@@ -2106,7 +2106,7 @@ fn handle_access(
         ));
     }
     if toggle == "compute" {
-        // K2 compute nodes (CN20; Rosson 2026-10-11): the Agent tab's
+        // K2 compute nodes (CN20): the Agent tab's
         // "Allow compute nodes" is the single control. Written only here
         // (Owner/Admin), never through workspace/set. On also grants every
         // active machine with default limits, and machines added later are
@@ -2123,7 +2123,7 @@ fn handle_access(
     }
     if toggle == "db_upgrade" {
         // "Allow this agent to manage Postgres versions" (0201, prd-pg17-
-        // and-db-upgrade-v1 §12, Rosson 2026-10-20). Default OFF. The
+        // and-db-upgrade-v1 §12). Default OFF. The
         // owner raises; the owner or an Admin lowers (the Apps-switch
         // floor). `/cli/agent-access/set` is not an agent verb, so an agent
         // never sets it. `versions_access::set_switch` is the one writer
@@ -2240,7 +2240,7 @@ fn handle_access(
         ));
     }
     if toggle == "projects_manage" {
-        // K2 projects (0162, Rosson 2026-10-14): "Manage K2 projects".
+        // K2 projects (0162): "Manage K2 projects".
         // Default ON. Off refuses this workspace's agent sessions on every
         // project mutation (`project_group_routes::agent_gate`); reads and
         // its project chat stay open. Same single writer, same Admin floor.
@@ -2256,7 +2256,7 @@ fn handle_access(
         ));
     }
     if toggle == "apps_open" {
-        // N1 (prd-agent-app-permissions-v1, Rosson 2026-10-20): the
+        // N1 (prd-agent-app-permissions-v1): the
         // "…and publish open Apps" standing approval is retired. Every
         // open-path move (a new agent `k2 publish run --cmd` service,
         // `path=open`, extra ports, broad egress) is a held request the
@@ -2303,7 +2303,7 @@ fn handle_access(
         return Ok((out, format!("ok {} {toggle}={value} apps {}→{after}", ws.handle, before.as_str())));
     }
     if toggle == "chat_manage" {
-        // Sew on K2 (0166, Rosson 2026-10-15): "Manage Sew" — this
+        // Sew on K2 (0166): "Manage Sew" — this
         // workspace's agent may run `k2 hostchat` (the server on this box)
         // and the community-management verbs. Off by default. Same single
         // writer, same Owner/Admin floor: an agent never turns it on for
@@ -2317,8 +2317,8 @@ fn handle_access(
         // S30 K21: the chat teaching follows the switch (AGENTS.md line,
         // `k2-chat` skill, `k2 hostchat` shown or hidden).
         crate::sew_chat::routes_admin::teach_refresh(&ws.path);
-        // The switch brings the agent's own chat account (Rosson
-        // 2026-11-02). It never fails the switch: with chat off or a bad
+        // The switch brings the agent's own chat account.
+        // It never fails the switch: with chat off or a bad
         // handle, the worker's sweep tries again and `k2 chat` says why.
         // Turning it off keeps the account.
         let mut chat_account = false;
@@ -2334,7 +2334,7 @@ fn handle_access(
         ));
     }
     if toggle == "compute_manage" {
-        // Agents manage compute nodes (0194, Rosson 2026-10-18): "Allow
+        // Agents manage compute nodes (0194): "Allow
         // managing compute nodes". Default OFF. Owner only (checked above).
         // `/cli/agent-access/set` is not an agent verb, so an agent can
         // never turn it on, for itself or anyone. The caller writes the
@@ -2376,7 +2376,7 @@ fn handle_access(
         ));
     }
     if toggle == "gardens_manage" {
-        // Agents run Gardens end to end (0181, Rosson 2026-10-16): "Manage
+        // Agents run Gardens end to end (0181): "Manage
         // Gardens and data sources". Default OFF. Same single writer, same
         // Owner/Admin floor: `/cli/agent-access/set` is not an agent verb,
         // so an agent can never turn it on, for itself or anyone. The

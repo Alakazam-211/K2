@@ -3588,7 +3588,7 @@ mod subdomain_attribution_route_tests {
 
             // A config with a subdomain but NO token is still unconfigured.
             let cfg = k2_core::tunnel::TunnelConfig {
-                subdomain: "rosson".to_string(),
+                subdomain: "rosita".to_string(),
                 ..Default::default()
             };
             k2_core::tunnel::config::save(&cfg).expect("save sandboxed config");
@@ -3782,7 +3782,7 @@ mod connections_list_users_tests {
             connect_users::add_user("member1", "password1").expect("add");
             connect_users::add_user("zoe", "password1").expect("add");
             connect_users::set_names("julie", Some("Julie"), Some("Park")).expect("names");
-            connect_users::set_names("zoe", Some("Rosson"), Some("Long")).expect("names");
+            connect_users::set_names("zoe", Some("Rosita"), Some("Long")).expect("names");
             k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["zoe"] })).expect("link");
             let resp = dispatch(
                 "/cli/connections",
@@ -3809,7 +3809,7 @@ mod connections_list_users_tests {
             // The owner is its linked account's row (identity = username).
             assert!(users.iter().all(|u| u["username"] != "owner"), "no separate owner row: {users:?}");
             let z = row("zoe");
-            assert_eq!(z["displayName"], "Rosson Long");
+            assert_eq!(z["displayName"], "Rosita Long");
         });
     }
 }

@@ -1,6 +1,5 @@
 //! A managing agent asks to change ANOTHER workspace's compute node list
-//! on a card (0.46.18, Rosson 2026-11-23: "This should be a card you can
-//! present. Go ahead and build it.").
+//! on a card (0.46.18: a card the agent can present).
 //!
 //! On a real in-process daemon, with "Permission cards (Beta)" on, an
 //! agent passport on the TCP port:

@@ -458,7 +458,7 @@ fn broadcast_signal_writes_audit_but_no_direct_delivery() {
 // G0 — audit-always-fires: unknown workspace falls back to `_orphan`
 // ─────────────────────────────────────────────────────────────────────
 //
-// Regression guard for the real-world bug surfaced by Rosson's
+// Regression guard for the real-world bug surfaced by a
 // manual three-terminal smoke test on 2026-04-20: the CLI sent a
 // filesystem path as the signal's workspace, which didn't match any
 // `projects.id` UUID, so the `activity_feed` FK insert failed and

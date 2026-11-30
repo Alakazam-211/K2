@@ -1,6 +1,6 @@
-//! Thread parity (K2 0.46.3, ticket 611f8b81; Rosson 2026-10-20: "app
-//! gateway and garden gateway both need the attachments and any other
-//! systems to match parity with the new thread features"), headless: the
+//! Thread parity (K2 0.46.3, ticket 611f8b81: the app
+//! gateway and garden gateway both match the attachments and other
+//! systems of the new thread features), headless: the
 //! real dispatcher in-process on a temp `$HOME`, over loopback and over an
 //! App's gateway link.
 //!

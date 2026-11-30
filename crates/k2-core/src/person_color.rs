@@ -1,11 +1,11 @@
-//! Person colours (0.46.0, Rosson 2026-10-17). Daemon-owned so every client
+//! Person colours (0.46.0). Daemon-owned so every client
 //! paints a person the same colour.
 //!
 //! - **Palette.** The eight hues of the renderer's `PERSON_COLORS`
 //!   (`src/renderer/components/Presence/PresenceChip.tsx`), same order —
 //!   the AUTOMATIC (hash) palette.
-//! - **Any colour.** A chosen colour is any `#RRGGBB` (Rosson
-//!   2026-10-17), stored lowercase; not limited to the palette.
+//! - **Any colour.** A chosen colour is any `#RRGGBB`,
+//!   stored lowercase; not limited to the palette.
 //! - **Chosen.** The owner's lives in the `ownerColor` app setting; a
 //!   Connect login's on its `connect-users.json` row (`color`). Both are
 //!   written only by `POST /cli/people/color`.
@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 
 use crate::notify_prefs::{People, OWNER};
 
-/// The eight Automatic person hues, in `PERSON_COLORS` order (Rosson
-/// 2026-10-17). The renderer carries the same list so the hash matches.
+/// The eight Automatic person hues, in `PERSON_COLORS` order.
+/// The renderer carries the same list so the hash matches.
 pub const PALETTE: [&str; 8] = [
     "#3a9e96", "#3a87a8", "#6a6fc8", "#8c62c4", "#b25cb0", "#c45a86", "#9b7a95", "#64778f",
 ];

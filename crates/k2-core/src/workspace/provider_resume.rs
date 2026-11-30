@@ -1532,7 +1532,7 @@ mod tests {
 
     #[test]
     fn adopt_discovered_session_keeps_live_ssot_over_newer_on_disk() {
-        // Rosson: SSOT is older session B; newer A is also on disk.
+        // SSOT is older session B; newer A is also on disk.
         // adopt must NOT replace B with A.
         let guard = HomeGuard::new("adopt-keep-ssot");
         crate::db::init_for_tests();

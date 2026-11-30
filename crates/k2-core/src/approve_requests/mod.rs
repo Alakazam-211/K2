@@ -11,7 +11,7 @@
 //!   agent cancels or `answer_by` passes.
 //! - the `approve.request` permission ([`agent_may_request`]): off until an
 //!   Owner or Admin turns it on for a workspace.
-//! - who an agent may ask ([`may_ask`], Rosson's question 3): by default
+//! - who an agent may ask ([`may_ask`]): by default
 //!   only the person it works for; anyone else allows it for themselves,
 //!   and anyone can block an agent from asking them.
 //! - limits ([`limits`]): a few waiting requests per person and per agent,

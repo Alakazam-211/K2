@@ -6,8 +6,8 @@ use super::*;
 use k2_core::permission::card::Viewer;
 use serde_json::json;
 
-fn rosson() -> Viewer {
-    Viewer::Login { user: "rosson".into(), role: "owner".into() }
+fn rosita() -> Viewer {
+    Viewer::Login { user: "rosita".into(), role: "owner".into() }
 }
 fn maya_admin() -> Viewer {
     Viewer::Login { user: "maya".into(), role: "admin".into() }
@@ -30,7 +30,7 @@ fn wire(d: &OverlayDoc) -> Value {
     serde_json::to_value(d).expect("serializes")
 }
 
-/// §17.11.1, exactly: the approver's pending card (stored with rosson's
+/// §17.11.1, exactly: the approver's pending card (stored with rosita's
 /// viewer, as A1 may write it).
 fn approver_pending() -> Value {
     serde_json::from_str(r#"{"id":"tc_7f3a2c90","kind":"choice","from":"billing","to":"billing","created_at":1761060000,"via":"permission",
@@ -38,7 +38,7 @@ fn approver_pending() -> Value {
       "options":[{"label":"Allow"},{"label":"Deny"}],"allow_custom":false,"status":"pending","expiresAt":1761319200,
       "action":{"id":"permission","params":{"request":"pr_7f3a2c"},"dedupe":"compute.use:9b1e40d2",
        "view":{"v":1,"kind":"permission","requestId":"pr_7f3a2c","state":"pending",
-        "viewer":{"login":"rosson","role":"owner","via":"login","mode":"approve","canAnswer":true,"isAsker":false},
+        "viewer":{"login":"rosita","role":"owner","via":"login","mode":"approve","canAnswer":true,"isAsker":false},
         "action":"compute.use","setting":"Allow compute nodes",
         "whatChanges":"Let billing run jobs on this server's compute nodes.",
         "direction":"loosen","grant":"standing","scope":"billing","duration":"until someone turns it off",
@@ -47,7 +47,7 @@ fn approver_pending() -> Value {
         "why":{"by":"billing","text":"Run the test suite on rig2-mac; it takes 40 min here"},
         "notes":[{"by":"dana","role":"member","text":"I need this for the payroll run","at":1761060300}],
         "askedFor":"dana","askers":null,
-        "approvers":{"floor":"admin","label":"owner or admin","names":["rosson","maya"]},
+        "approvers":{"floor":"admin","label":"owner or admin","names":["rosita","maya"]},
         "proof":{"kind":"click"},"expiresAt":1761319200,"settingsPage":"workspaces/billing/agent",
         "noteBox":{"allowed":false,"max":500,"mine":null},"answer":null,"undo":null}}}}"#).expect("sample JSON")
 }
@@ -57,11 +57,11 @@ fn approver_approved() -> Value {
     serde_json::from_str(r#"{"id":"tc_7f3a2c90","kind":"choice","from":"billing","to":"billing","created_at":1761060000,"via":"permission",
      "choice":{"prompt":"billing asks: Let billing run jobs on this server's compute nodes (Allow compute nodes).",
       "options":[{"label":"Allow"},{"label":"Deny"}],"allow_custom":false,"status":"answered","answer":"Allow",
-      "answeredBy":{"kind":"user","login":"rosson"},"answeredAt":1761061200,"expiresAt":1761319200,
+      "answeredBy":{"kind":"user","login":"rosita"},"answeredAt":1761061200,"expiresAt":1761319200,
       "action":{"id":"permission","params":{"request":"pr_7f3a2c"},"dedupe":"compute.use:9b1e40d2",
        "result":{"message":"Allowed. Turn it off again in Settings → Workspaces → billing → Agent.","outcome":"approved"},
        "view":{"v":1,"kind":"permission","requestId":"pr_7f3a2c","state":"approved",
-        "viewer":{"login":"rosson","role":"owner","via":"login","mode":"approve","canAnswer":true,"isAsker":false},
+        "viewer":{"login":"rosita","role":"owner","via":"login","mode":"approve","canAnswer":true,"isAsker":false},
         "action":"compute.use","setting":"Allow compute nodes",
         "whatChanges":"Let billing run jobs on this server's compute nodes.",
         "direction":"loosen","grant":"standing","scope":"billing","duration":"until someone turns it off",
@@ -70,10 +70,10 @@ fn approver_approved() -> Value {
         "why":{"by":"billing","text":"Run the test suite on rig2-mac; it takes 40 min here"},
         "notes":[{"by":"dana","role":"member","text":"I need this for the payroll run","at":1761060300}],
         "askedFor":"dana","askers":null,
-        "approvers":{"floor":"admin","label":"owner or admin","names":["rosson","maya"]},
+        "approvers":{"floor":"admin","label":"owner or admin","names":["rosita","maya"]},
         "proof":{"kind":"click"},"expiresAt":1761319200,"settingsPage":"workspaces/billing/agent",
         "noteBox":{"allowed":false,"max":500,"mine":null},
-        "answer":{"decision":"allow","by":"rosson","via":"phone","at":1761061200,"reason":null},
+        "answer":{"decision":"allow","by":"rosita","via":"phone","at":1761061200,"reason":null},
         "undo":{"label":"Turn off again","until":1761666000}}}}}"#).expect("sample JSON")
 }
 
@@ -96,7 +96,7 @@ fn every_other_doc_is_the_identity() {
           "action":{"id":"zen.widget.keep","params":{"widget":"kanban"},"dedupe":"kanban"}}}));
     for d in [&text, &keep] {
         assert!(!is_permission_card(d));
-        for v in [rosson(), dana(), billing_passport(), Viewer::OwnerToken, Viewer::Guest { app: None }] {
+        for v in [rosita(), dana(), billing_passport(), Viewer::OwnerToken, Viewer::Guest { app: None }] {
             for cards in [0, 2] {
                 assert_eq!(wire(&project(d, &v, cards)), wire(d), "identity for {} ({v:?}, cards={cards})", d.id);
                 assert!(matches!(Seen::new(v.clone(), cards).doc(d), Cow::Borrowed(_)), "never copied");
@@ -109,10 +109,10 @@ fn every_other_doc_is_the_identity() {
 fn the_approver_gets_the_contract_view() {
     let _db = k2_core::db::scoped_for_test();
     let stored = doc(approver_pending());
-    assert_eq!(wire(&project(&stored, &rosson(), 2)), approver_pending(), "§17.11.1");
-    // Stored for another viewer: rosson still gets exactly his own view.
+    assert_eq!(wire(&project(&stored, &rosita(), 2)), approver_pending(), "§17.11.1");
+    // Stored for another viewer: rosita still gets exactly his own view.
     let for_dana = doc(asker_pending());
-    assert_eq!(wire(&project(&for_dana, &rosson(), 2)), approver_pending(), "the viewer is always recomputed");
+    assert_eq!(wire(&project(&for_dana, &rosita(), 2)), approver_pending(), "the viewer is always recomputed");
     // An Admin meets an admin floor.
     let maya = wire(&project(&stored, &maya_admin(), 2));
     assert_eq!(maya["choice"]["action"]["view"]["viewer"],
@@ -136,7 +136,7 @@ fn the_asker_and_other_members_wait_with_a_note_box() {
     assert_eq!(wire(&project(&stored, &lee(), 2)), lee_want, "§17.11.7");
     // An Admin on an owner-floor card waits too.
     let mut owner_floor = approver_pending();
-    owner_floor["choice"]["action"]["view"]["approvers"] = json!({"floor":"owner","label":"owner","names":["rosson"]});
+    owner_floor["choice"]["action"]["view"]["approvers"] = json!({"floor":"owner","label":"owner","names":["rosita"]});
     let maya = wire(&project(&doc(owner_floor), &maya_admin(), 2));
     assert_eq!(maya["choice"]["action"]["view"]["viewer"]["mode"], "wait");
     assert_eq!(maya["choice"]["options"], json!([]));
@@ -146,10 +146,10 @@ fn the_asker_and_other_members_wait_with_a_note_box() {
 fn approved_asker_sees_who_allowed_it_and_no_undo() {
     let _db = k2_core::db::scoped_for_test();
     let stored = doc(approver_approved());
-    assert_eq!(wire(&project(&stored, &rosson(), 2)), approver_approved(), "§17.11.2");
+    assert_eq!(wire(&project(&stored, &rosita(), 2)), approver_approved(), "§17.11.2");
     let mut want = approver_approved();
     want["choice"]["options"] = json!([]);
-    want["choice"]["action"]["result"] = json!({"message":"Allowed by rosson.","outcome":"approved"});
+    want["choice"]["action"]["result"] = json!({"message":"Allowed by rosita.","outcome":"approved"});
     want["choice"]["action"]["view"]["viewer"] =
         json!({"login":"dana","role":"member","via":"login","mode":"wait","canAnswer":false,"isAsker":true});
     want["choice"]["action"]["view"]["noteBox"] = json!({"allowed":false,"max":500,"mine":"I need this for the payroll run"});
@@ -175,7 +175,7 @@ fn passports_and_old_clients_get_the_fallback() {
     );
     // The approver on an old build: a plain choice card, K2's line plus the
     // agent's words and the notes, `action` reduced to {id, params}.
-    let a = wire(&project(&stored, &rosson(), 0));
+    let a = wire(&project(&stored, &rosita(), 0));
     assert_eq!(a["kind"], "choice");
     assert_eq!(a["choice"]["options"], json!([{"label":"Allow"},{"label":"Deny"}]));
     assert_eq!(a["choice"]["action"], json!({"id":"permission","params":{"request":"pr_7f3a2c"}}), "{a}");
@@ -188,13 +188,13 @@ fn passports_and_old_clients_get_the_fallback() {
     // A confirm action is text on an old build.
     let mut confirm = approver_pending();
     confirm["choice"]["action"]["view"]["proof"] = json!({"kind":"confirm","action":"app-approve","secretId":"ar_22"});
-    let c = wire(&project(&doc(confirm), &rosson(), 0));
+    let c = wire(&project(&doc(confirm), &rosita(), 0));
     assert_eq!(c["kind"], "text");
     assert!(c.get("choice").is_none(), "{c}");
     assert!(c["body"].as_str().unwrap().ends_with("Approve on your desktop, or update K2 Companion."), "{c}");
     // Closed states are one text line.
     let ap = wire(&project(&doc(approver_approved()), &dana(), 0));
-    assert_eq!(ap["body"], "Allowed by rosson: Let billing run jobs on this server's compute nodes.");
+    assert_eq!(ap["body"], "Allowed by rosita: Let billing run jobs on this server's compute nodes.");
 }
 
 /// An answered card of either direction: `on` = the §17.11.2 compute card
@@ -221,7 +221,7 @@ fn answered(off: bool, deny: Option<Option<&str>>) -> Value {
         v["choice"]["action"]["result"] = json!({"message":"Denied.","outcome":"denied"});
         let view = &mut v["choice"]["action"]["view"];
         view["state"] = json!("denied");
-        view["answer"] = json!({"decision":"deny","by":"rosson","via":"phone","at":1761061200,"reason":reason});
+        view["answer"] = json!({"decision":"deny","by":"rosita","via":"phone","at":1761061200,"reason":reason});
         view["undo"] = Value::Null;
     }
     v
@@ -236,21 +236,21 @@ fn answered(off: bool, deny: Option<Option<&str>>) -> Value {
 fn done_line_names_the_action_for_on_and_off_cards() {
     let _db = k2_core::db::scoped_for_test();
     let cases: [(bool, Option<Option<&str>>, &str); 6] = [
-        (false, None, "Allowed by rosson: Let billing run jobs on this server's compute nodes."),
-        (false, Some(None), "Denied by rosson: Let billing run jobs on this server's compute nodes."),
+        (false, None, "Allowed by rosita: Let billing run jobs on this server's compute nodes."),
+        (false, Some(None), "Denied by rosita: Let billing run jobs on this server's compute nodes."),
         (
             false,
             Some(Some("Not this week")),
-            "Denied by rosson: Let billing run jobs on this server's compute nodes. Reason: Not this week",
+            "Denied by rosita: Let billing run jobs on this server's compute nodes. Reason: Not this week",
         ),
-        (true, None, "Allowed by rosson: Stop k2 creating new databases."),
-        (true, Some(None), "Denied by rosson: Stop k2 creating new databases."),
-        (true, Some(Some("Keep it on")), "Denied by rosson: Stop k2 creating new databases. Reason: Keep it on"),
+        (true, None, "Allowed by rosita: Stop k2 creating new databases."),
+        (true, Some(None), "Denied by rosita: Stop k2 creating new databases."),
+        (true, Some(Some("Keep it on")), "Denied by rosita: Stop k2 creating new databases. Reason: Keep it on"),
     ];
     for (off, deny, want) in cases {
         let stored = doc(answered(off, deny));
         let passport = if off { Viewer::Passport { workspace_id: "ws-k2".into() } } else { billing_passport() };
-        for (who, viewer) in [("old build", dana()), ("old build approver", rosson()), ("passport", passport)] {
+        for (who, viewer) in [("old build", dana()), ("old build approver", rosita()), ("passport", passport)] {
             let got = wire(&project(&stored, &viewer, 0));
             assert_eq!(got["kind"], "text", "off={off} deny={deny:?} {who}: {got}");
             assert_eq!(got["body"], want, "off={off} deny={deny:?} {who}");
@@ -270,7 +270,7 @@ fn done_line_falls_back_to_the_setting_without_a_sentence() {
     let mut v = approver_approved();
     v["choice"]["action"]["view"]["whatChanges"] = json!("  ");
     let got = wire(&project(&doc(v), &dana(), 0));
-    assert_eq!(got["body"], "Allowed by rosson: Allow compute nodes for billing.");
+    assert_eq!(got["body"], "Allowed by rosita: Allow compute nodes for billing.");
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn id_seq_and_guest_safety() {
     let _db = k2_core::db::scoped_for_test();
     let stored = doc(approver_pending());
     let item = OverlayItem { collection: "thread".into(), seq: 41, id: stored.id.clone(), doc: stored.clone(), conversation_id: Some("c".into()) };
-    for v in [rosson(), dana(), billing_passport()] {
+    for v in [rosita(), dana(), billing_passport()] {
         for cards in [0, 2] {
             let it = Seen::new(v.clone(), cards).item(&item).into_owned();
             assert_eq!((it.seq, it.id.as_str(), it.doc.id.as_str()), (41, "tc_7f3a2c90", "tc_7f3a2c90"));
@@ -298,8 +298,8 @@ fn id_seq_and_guest_safety() {
     // cards=2 is for people only.
     assert_eq!(Seen::new(billing_passport(), 2).cards, 0);
     assert_eq!(Seen::new(Viewer::Guest { app: None }, 2).cards, 0);
-    assert_eq!(Seen::new(rosson(), 2).cards, 2);
-    assert_eq!(Seen::new(rosson(), 1).cards, 0);
+    assert_eq!(Seen::new(rosita(), 2).cards, 2);
+    assert_eq!(Seen::new(rosita(), 1).cards, 0);
 }
 
 #[test]
@@ -310,13 +310,13 @@ fn after_close_the_card_stays_already_done_and_closed_cards_never_show_buttons()
     v["choice"]["answer"] = json!("Close");
     v["choice"]["action"]["view"]["state"] = json!("already_done");
     v["choice"]["action"]["result"] = json!({"message":"Already on. Nothing was applied.","outcome":"already_done"});
-    let a = wire(&project(&doc(v), &rosson(), 2));
+    let a = wire(&project(&doc(v), &rosita(), 2));
     assert_eq!(a["choice"]["options"], json!([{"label":"Close"}]));
     assert_eq!(a["choice"]["action"]["view"]["state"], "already_done");
     // A card that expired before its view was rewritten.
     let mut e = approver_pending();
     e["choice"]["status"] = json!("expired");
-    let x = wire(&project(&doc(e.clone()), &rosson(), 2));
+    let x = wire(&project(&doc(e.clone()), &rosita(), 2));
     assert_eq!(x["choice"]["action"]["view"]["state"], "expired");
     assert_eq!(wire(&project(&doc(e), &dana(), 0))["body"], "Expired unanswered: Allow compute nodes for billing.");
 }
@@ -338,7 +338,7 @@ fn batch_doc(confirm_item: bool) -> OverlayDoc {
             ("duration", json!("until someone turns it off")), ("consequences", json!("c")),
             ("values", json!([])), ("why", json!({"by":"billing","text":"need it"})), ("notes", json!([])),
             ("askedFor", Value::Null), ("askers", Value::Null),
-            ("approvers", json!({"floor":"owner","label":"owner","names":["rosson"]})), ("expiresAt", json!(1761319200)),
+            ("approvers", json!({"floor":"owner","label":"owner","names":["rosita"]})), ("expiresAt", json!(1761319200)),
             ("settingsPage", json!("workspaces/billing/agent")), ("noteBox", json!({"allowed":false,"max":500,"mine":null})),
             ("answer", Value::Null), ("undo", Value::Null),
         ] {
@@ -351,28 +351,28 @@ fn batch_doc(confirm_item: bool) -> OverlayDoc {
       "action":{"id":"permission.batch","params":{"requests":["pr_a1","pr_a2","ar_23"]},"dedupe":"batch:sess_9:owner",
        "view":{"v":1,"kind":"batch","state":"pending",
         "viewer":{"login":"x","role":"member","via":"login","mode":"wait","canAnswer":false,"canAnswerAll":false,"isAsker":false},
-        "approvers":{"floor":"owner","label":"owner","names":["rosson"]},"expiresAt":1761319200,"items":items}}}}))
+        "approvers":{"floor":"owner","label":"owner","names":["rosita"]},"expiresAt":1761319200,"items":items}}}}))
 }
 
 #[test]
 fn batches_answer_all_only_without_confirms() {
     let _db = k2_core::db::scoped_for_test();
-    let b = wire(&project(&batch_doc(true), &rosson(), 2));
+    let b = wire(&project(&batch_doc(true), &rosita(), 2));
     assert_eq!(b["choice"]["action"]["view"]["viewer"],
-        json!({"login":"rosson","role":"owner","via":"login","mode":"approve","canAnswer":true,"canAnswerAll":false,"isAsker":false}), "§17.11.12");
+        json!({"login":"rosita","role":"owner","via":"login","mode":"approve","canAnswer":true,"canAnswerAll":false,"isAsker":false}), "§17.11.12");
     assert_eq!(b["choice"]["options"], json!([{"label":"Allow all"},{"label":"Deny all"}]));
     assert_eq!(b["choice"]["action"]["view"]["state"], "pending");
-    let b = wire(&project(&batch_doc(false), &rosson(), 2));
+    let b = wire(&project(&batch_doc(false), &rosita(), 2));
     assert_eq!(b["choice"]["action"]["view"]["viewer"]["canAnswerAll"], true);
     // A member waits on a batch.
     let m = wire(&project(&batch_doc(false), &dana(), 2));
     assert_eq!((m["choice"]["action"]["view"]["viewer"]["mode"].clone(), m["choice"]["options"].clone()), (json!("wait"), json!([])));
     assert_eq!(m["choice"]["action"]["view"]["items"][0]["noteBox"]["allowed"], true);
     // Old approver: Allow all only when no item needs a confirm.
-    let old = wire(&project(&batch_doc(false), &rosson(), 0));
+    let old = wire(&project(&batch_doc(false), &rosita(), 0));
     assert_eq!(old["kind"], "choice");
     assert_eq!(old["choice"]["action"], json!({"id":"permission.batch","params":{"requests":["pr_a1","pr_a2","ar_23"]}}));
-    let old = wire(&project(&batch_doc(true), &rosson(), 0));
+    let old = wire(&project(&batch_doc(true), &rosita(), 0));
     assert_eq!(old["kind"], "text");
     assert!(old["body"].as_str().unwrap().contains("- App Approvals: waiting"), "{old}");
     let agent = wire(&project(&batch_doc(true), &billing_passport(), 2));
@@ -439,7 +439,7 @@ fn stored(ws: &Ws, card: &str) -> OverlayDoc {
     k2_core::overlay::get_thread_doc(&ws.conv, card).expect("read").expect("the card")
 }
 
-/// Rosson Q1 at render: a pending card whose Settings switch is already on
+/// Q1 at render: a pending card whose Settings switch is already on
 /// is drawn "Already on" with `Close` for approvers, nothing for others,
 /// and "Already on: …" on old clients and for the agent.
 #[test]
@@ -449,7 +449,7 @@ fn a_satisfied_pending_card_draws_already_on_with_close() {
     let (_, card) = ask(&ws);
     testkit::set_on(&ws.id, "test.switch", true);
     let d = stored(&ws, &card);
-    let a = wire(&project(&d, &rosson(), 2));
+    let a = wire(&project(&d, &rosita(), 2));
     assert_eq!(a["choice"]["action"]["view"]["state"], "already_done", "{a}");
     assert_eq!(a["choice"]["options"], json!([{"label":"Close"}]), "§17.11.9");
     assert_eq!(a["choice"]["status"], "pending");
@@ -458,7 +458,7 @@ fn a_satisfied_pending_card_draws_already_on_with_close() {
     assert_eq!((m["choice"]["action"]["view"]["state"].clone(), m["choice"]["options"].clone()), (json!("already_done"), json!([])));
     assert_eq!(m["choice"]["action"]["view"]["noteBox"]["allowed"], false, "notes only while pending");
     let line = format!("Already on: Allow test things for {}.", ws.handle);
-    for viewer in [rosson(), dana(), Viewer::Passport { workspace_id: ws.id.clone() }] {
+    for viewer in [rosita(), dana(), Viewer::Passport { workspace_id: ws.id.clone() }] {
         assert_eq!(wire(&project(&d, &viewer, 0))["body"], line.as_str());
     }
     // The stored doc is untouched (the projection never writes).

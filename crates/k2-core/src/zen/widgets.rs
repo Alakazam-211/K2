@@ -631,7 +631,7 @@ pub fn parse_manifest(file: &str, src: &str, folder: &str) -> (Option<Manifest>,
         let (l, c) = at("sources");
         errors.push(d(l, c, format!("sources_needs_cap: a widget that names sources must ask for \"{sources_cap}\" in caps")));
     }
-    // 0.46.1 (Rosson 2026-10-17): a sources reader keeps thread:post and
+    // 0.46.1: a sources reader keeps thread:post and
     // store:write when it asks for them. Validate says so plainly, as a
     // note (a warning, never an error), so the person sees the reach.
     if caps.iter().any(|c| c == sources_cap) && caps.iter().any(|c| c == super::widget_access::THREAD_POST) {

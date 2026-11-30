@@ -844,7 +844,7 @@ mod tests {
             "Workspace already registered: /tmp/x"
         ));
         assert!(k2_core::workspace::lifecycle::is_already_registered(
-            "workspace already exists Cortana"
+            "workspace already exists Corvina"
         ));
         assert!(!k2_core::workspace::lifecycle::is_already_registered(
             "Failed to add workspace"

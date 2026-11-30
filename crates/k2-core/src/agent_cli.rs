@@ -371,8 +371,8 @@ mod tests {
             // The command renamed, the workspace named the same kept: an owner
             // who copies the hint grants that workspace, not another.
             (
-                format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {n} compute grant k2n12-vin --workspace {n} --userns"),
-                format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {NEXT} compute grant k2n12-vin --workspace {n} --userns"),
+                format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {n} compute grant rig12-box --workspace {n} --userns"),
+                format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {NEXT} compute grant rig12-box --workspace {n} --userns"),
             ),
             (format!("- {n} msg <ws>"), format!("- {NEXT} msg <ws>")),
             // A named value kept, the command after it renamed.

@@ -1244,7 +1244,7 @@ async fn serve_one(
         // listener) every 10 s (`probe_local_desync`), and `ensure` checks
         // the recorded port the same way. Each used to log "TLS handshake
         // failed: closed before the first byte" (163 MB of
-        // daemon.stderr.log on mac-b). Nothing to serve, nothing to log.
+        // daemon.stderr.log on mac-q). Nothing to serve, nothing to log.
         Err(e) if e == crate::client_ip::CLOSED_BEFORE_FIRST_BYTE => return Ok(()),
         Err(e) => return Err(format!("TLS handshake failed: {e}")),
     };
@@ -1624,7 +1624,7 @@ mod tests {
 
         // Sandbox $HOME FIRST (the env lock): it serializes this test with
         // every other user of the process-wide tunnel-ingress listener, and
-        // the self-signed leaf is minted fresh for "rosson" into a throwaway
+        // the self-signed leaf is minted fresh for "rosita" into a throwaway
         // `.k2/` rather than reusing a real cert in this box's `~/.k2`.
         let _home = crate::test_support::TempHome::new();
 
@@ -1643,7 +1643,7 @@ mod tests {
         //    the explicit dev/spike self-signed escape hatch
         //    (`K2_E2E_SELF_SIGNED=1`) — the default path is broker-issued.
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
-        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosson")
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosita")
             .expect("provision self-signed cert");
         let server_config =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
@@ -1666,7 +1666,7 @@ mod tests {
         // 4) Connect a rustls CLIENT that trusts our self-signed cert and
         //    send GET /ping; assert we get the 200/pong back through the
         //    whole TLS→splice→stub-dispatcher path.
-        let body = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/ping").await;
+        let body = tls_client_get(&cert_pem, https_port, &box_host("rosita"), "/ping").await;
         assert!(
             body.contains("200 OK") && body.contains(crate::BANNER),
             "expected the real dispatcher's /ping banner over TLS via the tunnel-ingress \
@@ -1678,14 +1678,14 @@ mod tests {
         // listener would have served the HTML.
         k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "rosita".to_string(),
             ..Default::default()
         })
         .expect("seed tunnel config");
-        let page = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/account").await;
+        let page = tls_client_get(&cert_pem, https_port, &box_host("rosita"), "/account").await;
         assert!(
             page.starts_with("HTTP/1.1 302 Found\r\n")
-                && page.contains(&format!("\r\nLocation: https://{}/\r\n", k2_core::hosts::app_host("rosson")))
+                && page.contains(&format!("\r\nLocation: https://{}/\r\n", k2_core::hosts::app_host("rosita")))
                 && !page.contains("<html"),
             "tunnel ingress must 302 the account page to the web client, got:\n{page}"
         );
@@ -1705,7 +1705,7 @@ mod tests {
         let http_port = install_test_ingress_state();
         crate::boot_status::set_ready();
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
-        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosson")
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosita")
             .expect("provision self-signed cert");
         let server_config =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
@@ -1720,7 +1720,7 @@ mod tests {
         }
 
         // E2E: TLS ended here, spliced to the tunnel-ingress listener.
-        let body = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/ping").await;
+        let body = tls_client_get(&cert_pem, https_port, &box_host("rosita"), "/ping").await;
         assert!(body.contains("200 OK") && body.contains(crate::BANNER), "E2E /ping:\n{body}");
         let ingress_port = crate::tunnel_ingress_listener::recorded_port()
             .expect("the E2E splice brought the tunnel-ingress listener up");
@@ -1733,7 +1733,7 @@ mod tests {
         // hosted web client), with every header that claims TLS or the
         // E2E name: still Upstream.
         let mut c = TcpStream::connect(("127.0.0.1", ingress_port)).await.expect("connect ingress");
-        let name = box_host("rosson");
+        let name = box_host("rosita");
         let forged = format!(
             "GET /ping HTTP/1.1\r\nHost: {name}\r\nX-Forwarded-Proto: https\r\n\
              Forwarded: for=198.51.100.7;proto=https;host={name}\r\n\
@@ -1894,21 +1894,21 @@ mod tests {
         let daemon_port = install_test_ingress_state();
         let internal_port = spawn_tagged_stub("INTERNAL").await;
 
-        // Seed the global routing map: primary `rosson`, nested
+        // Seed the global routing map: primary `rosita`, nested
         // `staging → internal endpoint`. (`ghost` is intentionally absent.)
         let mut targets = std::collections::HashMap::new();
         targets.insert("staging".to_string(), format!("127.0.0.1:{internal_port}"));
         mark_public(&["staging"]);
         subdomains::store(SubdomainMap {
-            primary: "rosson".to_string(),
+            primary: "rosita".to_string(),
             targets,
         });
 
-        // Self-signed cert covering rosson.k2.dev + *.rosson.k2.dev (the
+        // Self-signed cert covering rosita.k2.dev + *.rosita.k2.dev (the
         // per-user wildcard), so every SNI below presents a trusted name.
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         let (cert_pem, key_pem) =
-            k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+            k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let server_config =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
         let shared = Arc::new(ArcSwap::from_pointee(server_config));
@@ -1924,21 +1924,21 @@ mod tests {
         }
 
         // Primary → the daemon (real dispatcher via tunnel-ingress).
-        let primary = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/ping").await;
+        let primary = tls_client_get(&cert_pem, https_port, &box_host("rosita"), "/ping").await;
         assert!(
             primary.contains("200 OK") && primary.contains(crate::BANNER),
             "primary host must reach the daemon, got:\n{primary}"
         );
 
         // Configured nested → internal endpoint.
-        let nested = tls_client_get(&cert_pem, https_port, &box_host("staging.rosson"), "/x").await;
+        let nested = tls_client_get(&cert_pem, https_port, &box_host("staging.rosita"), "/x").await;
         assert!(
             nested.contains("200 OK") && nested.contains("INTERNAL"),
             "configured nested label must reach its internal endpoint, got:\n{nested}"
         );
 
         // Unknown nested → 404 from the listener itself (NOT the daemon).
-        let unknown = tls_client_get(&cert_pem, https_port, &box_host("ghost.rosson"), "/ping").await;
+        let unknown = tls_client_get(&cert_pem, https_port, &box_host("ghost.rosita"), "/ping").await;
         assert!(
             unknown.contains("404 Not Found") && !unknown.contains(crate::BANNER),
             "unknown nested label must be rejected 404, not routed to the daemon, got:\n{unknown}"
@@ -1958,9 +1958,9 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let _home = crate::test_support::TempHome::new();
         let daemon_port = install_test_ingress_state();
-        subdomains::store(SubdomainMap { primary: "rosson".to_string(), targets: Default::default() });
+        subdomains::store(SubdomainMap { primary: "rosita".to_string(), targets: Default::default() });
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
-        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         // 0.46.8 (PB-A2): the listener's real config: the handshake itself
         // fails for these names (no certificate), and the `outside_k2_dev`
         // close behind it stays as the belt.
@@ -2021,11 +2021,11 @@ mod tests {
             assert!(got.is_empty(), "{sni}: must be closed without a byte, got:\n{got}");
         }
         // The primary still reaches the daemon.
-        let primary = tls_client_get(&cert_pem, port, &box_host("rosson"), "/ping").await;
+        let primary = tls_client_get(&cert_pem, port, &box_host("rosita"), "/ping").await;
         assert!(primary.contains(crate::BANNER), "primary unchanged, got:\n{primary}");
         assert!(outside_k2_dev("evil.example") && outside_k2_dev("k2.dev.evil.example"));
         let zone_loud = format!("{}.", k2_core::hosts::ZONE.to_ascii_uppercase());
-        assert!(!outside_k2_dev("") && !outside_k2_dev(&zone_loud) && !outside_k2_dev(&box_host("x.rosson")));
+        assert!(!outside_k2_dev("") && !outside_k2_dev(&zone_loud) && !outside_k2_dev(&box_host("x.rosita")));
         subdomains::store(SubdomainMap::default());
     }
 
@@ -2112,7 +2112,7 @@ mod tests {
         tokio::spawn(async move { accept_loop(Arc::new(l), shared, daemon_port).await });
         // A3: the partner name is dark until its zone's certificate is served.
         crate::tunnel_zone_certs::reset_for_test();
-        assert!(any_cert_get(port, "rosson.partner.example").await.is_empty(), "no zone cert yet: dark");
+        assert!(any_cert_get(port, "rosita.partner.example").await.is_empty(), "no zone cert yet: dark");
         crate::tunnel_zone_certs::tests::serve_listed_for_test("partner.example");
 
         for own in ["zoe.partner.example".to_string(), box_host("zoe")] {
@@ -2528,7 +2528,7 @@ mod tests {
     ) -> (tokio_rustls::client::TlsStream<TcpStream>, Vec<(&'static str, OwnSocket)>) {
         use crate::front443::proxy_v2;
         let header = proxy_v2::header("203.0.113.9:5555".parse().unwrap(), "127.0.0.1:443".parse().unwrap());
-        let name = box_host("rosson");
+        let name = box_host("rosita");
         let mut tls = frpc_session(cert_pem, https_port, &name, Some(header))
             .await
             .expect("frpc-style TLS session");
@@ -2586,7 +2586,7 @@ mod tests {
         let http_port = install_test_ingress_state();
         crate::boot_status::set_ready();
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
-        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let shared = Arc::new(ArcSwap::from_pointee(
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config"),
         ));
@@ -3335,10 +3335,10 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         // Sandbox $HOME (crate-wide serialized) so the self-signed leaf is
-        // minted fresh for "rosson" rather than reusing this box's real cert.
+        // minted fresh for "rosita" rather than reusing this box's real cert.
         let _home = crate::test_support::TempHome::new();
         let (cert_pem, key_pem) =
-            k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+            k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let server_config =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
         let acceptor = TlsAcceptor::from(Arc::new(server_config));
@@ -3390,7 +3390,7 @@ mod tests {
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         let _home = crate::test_support::TempHome::new();
         let (cert_pem, key_pem) =
-            k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+            k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let server_config =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
         let acceptor = TlsAcceptor::from(Arc::new(server_config));
@@ -3506,7 +3506,7 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         let _home = crate::test_support::TempHome::new();
-        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let cfg = e2e_server_config(&cert_pem, &key_pem).expect("server config");
         assert_eq!(cfg.alpn_protocols, vec![b"http/1.1".to_vec(), crate::apps::tls_door::ACME_TLS_ALPN.to_vec()]);
     }
@@ -3522,10 +3522,10 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         // Sandbox $HOME (crate-wide serialized) so the self-signed leaf is
-        // minted fresh for "rosson" rather than reusing this box's real cert.
+        // minted fresh for "rosita" rather than reusing this box's real cert.
         let _home = crate::test_support::TempHome::new();
         let (cert_pem, key_pem) =
-            k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+            k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let cfg =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
         assert_eq!(
@@ -3551,7 +3551,7 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         // Redirect $HOME to a fresh tempdir so the self-signed cert is minted
-        // for OUR chosen name ("rosson") rather than reusing whatever leaf is
+        // for OUR chosen name ("rosita") rather than reusing whatever leaf is
         // persisted in the real ~/.k2 on this box (which may be for another
         // subdomain). `load_or_provision_cert` honors $HOME via `k2_dir()`.
         // Serialized on the ONE shared env lock so concurrent
@@ -3561,7 +3561,7 @@ mod tests {
         // No nested subdomains → everything routes to the daemon arm.
         use k2_core::tunnel::subdomains::{self, SubdomainMap};
         subdomains::store(SubdomainMap {
-            primary: "rosson".to_string(),
+            primary: "rosita".to_string(),
             targets: std::collections::HashMap::new(),
         });
 
@@ -3570,7 +3570,7 @@ mod tests {
         let backend_port = install_test_ingress_state();
 
         let (cert_pem, key_pem) =
-            k2_core::tunnel::tls::load_or_provision_cert("rosson").expect("cert");
+            k2_core::tunnel::tls::load_or_provision_cert("rosita").expect("cert");
         let server_config =
             k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
         let shared = Arc::new(ArcSwap::from_pointee(server_config));
@@ -3598,7 +3598,7 @@ mod tests {
         let tcp = TcpStream::connect(("127.0.0.1", https_port))
             .await
             .expect("connect");
-        let name = box_host("rosson");
+        let name = box_host("rosita");
         let sni = rustls::pki_types::ServerName::try_from(name.clone())
             .expect("sni");
         let mut tls = connector.connect(sni, tcp).await.expect("client handshake");

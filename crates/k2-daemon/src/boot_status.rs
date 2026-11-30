@@ -978,7 +978,7 @@ pub const FEATURE_THREAD_ATTACHMENTS: &str = crate::thread_attachments::FEATURE;
 /// show image attachments as images only with this key.
 pub const FEATURE_THREAD_IMAGES: &str = crate::thread_attachments::FEATURE_IMAGES;
 
-/// App gateway Thread parity (0.46.3, Rosson 2026-10-20): App guests and
+/// App gateway Thread parity (0.46.3): App guests and
 /// App passes get `GET /cli/thread/attachment`, `POST /cli/thread/catchup`,
 /// their own read cursors (`POST /cli/thread/read`, `GET
 /// /cli/thread/unread`), `POST /cli/fs/resolve-links` under their file
@@ -986,7 +986,7 @@ pub const FEATURE_THREAD_IMAGES: &str = crate::thread_attachments::FEATURE_IMAGE
 /// file rights cover. Catalog v16 rows.
 pub const FEATURE_APP_THREAD_PARITY: &str = "app-thread-parity-v1";
 
-/// App read state per person (0.46.3; Rosson 2026-10-20: read state
+/// App read state per person (0.46.3; read state
 /// belongs to the signed-in person): an App guest's read state is keyed by
 /// the person, `guest:<principalId>`, on every App, door, device and
 /// session (`read_routes::PassReader`); `GET /cli/thread/unread` for a
@@ -1141,8 +1141,8 @@ pub const FEATURE_COMPANION_PASSWORD_TICKET: &str = "companion-password-ticket-v
 /// migration.
 pub const FEATURE_THREAD_STREAM: &str = "thread-stream-v1";
 
-/// The counts-only activity ear for App guests (0.46.3, Rosson
-/// 2026-10-21): with `thread:read` AND `activity:read` in a room, the
+/// The counts-only activity ear for App guests (0.46.3):
+/// with `thread:read` AND `activity:read` in a room, the
 /// pinned-Chat Thread turn's guest projection on `WS /cli/overlay/events`
 /// (`collection: "activity"`) and `WS /cli/thread/stream` (`kind:
 /// "thread_activity"`), both opted in with `?ear=1`, and `GET
@@ -1214,7 +1214,7 @@ pub const FEATURE_BOARD_FILE: &str = "board-file-v1";
 /// sandbox" only then (0.46.17); everywhere else a sandbox request is 409.
 pub const FEATURE_SANDBOX_MICROVM: &str = "sandbox-microvm-v1";
 
-/// Per-agent unread and ticket counts (0.46.4, Rosson 2026-10-24):
+/// Per-agent unread and ticket counts (0.46.4):
 /// `presence/summary` `agentActivity` entries carry the caller's `unread`,
 /// `waiting`, `muted` on that agent's Threads and the agent's
 /// `ticketsWaiting` / `ticketsWaitingMe` (workspaces with any of these
@@ -1226,7 +1226,7 @@ pub const FEATURE_SANDBOX_MICROVM: &str = "sandbox-microvm-v1";
 /// client without the key shows no remote row badges (never guesses).
 pub const FEATURE_AGENT_UNREAD_TICKETS: &str = "agent-unread-tickets-v1";
 
-/// Mark all as read (0.46.5, Rosson 2026-10-26): `POST /cli/thread/read-all
+/// Mark all as read (0.46.5): `POST /cli/thread/read-all
 /// {agent | addr | projectId}` reads every Thread of one agent for the
 /// caller's person (an agent row's badge sums them all, earlier chats'
 /// Threads included); an App pass marks its room's Thread

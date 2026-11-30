@@ -379,7 +379,7 @@ fn compute_node_alerts() {
     }
 }
 
-const LABELS: &str = r#"{"nodes":[{"node":"mini","id":"n1","labels":["gpu","release"]},{"node":"k2n2-m1","id":"n2","labels":[]}],"note":"these labels are this server's own: the node and other servers that use it never see them"}"#;
+const LABELS: &str = r#"{"nodes":[{"node":"mini","id":"n1","labels":["gpu","release"]},{"node":"rig2-m1","id":"n2","labels":[]}],"note":"these labels are this server's own: the node and other servers that use it never see them"}"#;
 const LABEL_SET: &str = r#"{"ok":true,"node":"mini","labels":["gpu","release"],"changed":true,"note":"this server's own labels: only its jobs (--label WORD) see them; jobs already queued or running are not moved"}"#;
 
 #[test]
@@ -495,7 +495,7 @@ fn compute_node_labels() {
         ),
         words("an unknown flag", &["node", "labels", "--all"], 2),
         words("a dash alone", &["node", "labels", "-"], 2),
-        words("two nodes", &["node", "labels", "mini", "k2n2-m1"], 2),
+        words("two nodes", &["node", "labels", "mini", "rig2-m1"], 2),
         words(
             "--json, then two nodes",
             &["node", "labels", "--json", "a", "b"],

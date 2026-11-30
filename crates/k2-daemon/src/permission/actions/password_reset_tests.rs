@@ -117,7 +117,7 @@ fn the_card_is_registered_with_the_routes_floor_a_click_and_one_time() {
     assert!(matches!(r.spec.undo, Undo::None));
     assert_eq!((r.spec.expiry.default_secs, r.spec.expiry.max_secs), (24 * 3600, 3 * 24 * 3600));
     assert_eq!(r.spec.params.iter().find(|p| p.key == "mode").expect("mode").choices, MODES);
-    assert_eq!(DEFAULT_MODE, "password", "Rosson 2026-10-29");
+    assert_eq!(DEFAULT_MODE, "password", "password is the default");
     // Parity (PR-A2): the card's floor is every route's floor it calls.
     for route in [ROUTE_PASSWORD, ROUTE_UNLOCK, ROUTE_RESET_LINK] {
         let floor = crate::routes::route_policy::lookup(route).and_then(|x| x.post).unwrap_or_else(|| panic!("{route} has a POST row"));
@@ -135,7 +135,7 @@ fn only_an_agent_of_the_apps_workspace_asks_for_its_own_apps_users() {
     let (u, _) = person(&e.app, "ann", Some("ann@x.test"));
     // No passport (the owner, a login): refused, no card.
     let body = json!({ "action": ACTION, "params": { "user": u }, "why": "locked out" }).to_string();
-    for who in [Who::Owner, Who::Login { username: "rosson".into(), role: Role::Owner }] {
+    for who in [Who::Owner, Who::Login { username: "rosita".into(), role: Role::Owner }] {
         let r = routes::handle_gated(routes::REQUEST, &who, true, body.as_bytes(), &HashMap::new());
         assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     }
@@ -166,7 +166,7 @@ fn only_an_agent_of_the_apps_workspace_asks_for_its_own_apps_users() {
     let _ = &e.f;
 }
 
-/// Rosson 2026-11-03: the card says when the limit ends: when the person chooses
+/// The card says when the limit ends: when the person chooses
 /// their own password, at sign-in or with the link. An untied person's
 /// card says nothing about it.
 #[test]
@@ -381,7 +381,7 @@ fn the_list_finds_the_card_by_password() {
     assert_eq!(found["command"].as_str(), Some(format!("{} {tail}", k2_core::brand::CLI_NAME).as_str()), "{found}");
 }
 
-/// Rosson Q1 (2026-10-29): an Admin resets App-only users from the card,
+/// An Admin resets App-only users from the card,
 /// and the owner gets one Inbox line saying so (never the password). A
 /// person with a box login is the owner's alone: their card asks the owner,
 /// and an Admin can't answer it.

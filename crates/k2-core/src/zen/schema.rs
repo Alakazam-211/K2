@@ -150,7 +150,7 @@ pub const BACKGROUND_TYPES: &[(&str, &str)] = &[
 pub const MAX_BACKGROUND_BYTES: u64 = 2 * 1024 * 1024;
 /// `[chrome] corners` (Z51: only the two values K2 has ever sent).
 pub const CORNERS: &[&str] = &["system", "square"];
-/// `[layout] canvas` (Rosson 2026-10-08, the Diary): `framed` (the default)
+/// `[layout] canvas` (the Diary): `framed` (the default)
 /// draws the top band as its own row and each column in its glass box;
 /// `full` gives the page the whole window: the top band floats over the
 /// columns at the top edge (still a drag area), the columns lose their
@@ -160,7 +160,7 @@ pub const CANVASES: &[&str] = &["framed", "full"];
 /// The `[layout] canvas` a page gets when it names none.
 pub const DEFAULT_CANVAS: &str = "framed";
 
-/// `[chrome] stoplights`. `hidden` (Rosson 2026-10-08, the Diary): the
+/// `[chrome] stoplights`. `hidden` (the Diary): the
 /// window's own buttons hide while that theme shows in Zen (macOS through
 /// AppKit, Linux/Windows K2's drawn ones); ⌃⌘Z or the Zen toggle leaves Zen,
 /// and the OS still closes and minimizes the window (⌘W / ⌘M, the menu
@@ -266,10 +266,10 @@ pub const MAX_WIDGETS: usize = 12;
 pub const MAX_CHROME_WIDGETS: usize = 10;
 /// Longest text prop (a Home or agent name).
 pub const MAX_PROP_TEXT: usize = 200;
-/// A Conversation's `pick` (Fleet Ops 2, Rosson 2026-10-24): 2 to 8 agents.
+/// A Conversation's `pick` (Fleet Ops 2): 2 to 8 agents.
 pub const PICK_MIN: usize = 2;
 pub const PICK_MAX: usize = 8;
-/// `pick = "all"` (the Kanban's Thread, Rosson 2026-10-24, for 0.46.4): the
+/// `pick = "all"` (the Kanban's Thread, for 0.46.4): the
 /// header switches between every agent the Conversation can show (the
 /// widget it follows with `agents`, else the Garden's reach), with a search
 /// field on top of the menu.
@@ -437,7 +437,7 @@ pub const TEMPLATE_WIDGET_KINDS: &[(&str, &str)] = &[(
 
 /// The Agents widget's live statuses (decision 9: no unread tracking).
 pub const AGENT_STATUSES: &[&str] = &["working", "idle", "needs-you"];
-/// The Agents widget's modes (Rosson 2026-10-04, answer 5); `list` shows
+/// The Agents widget's modes (answer 5); `list` shows
 /// the agents a custom widget chose (`list-from`, 0.46.3 r10,
 /// prd-garden-column-collapse-and-agent-list-v1 A2).
 pub const AGENTS_MODES: &[&str] = &["home", "agent", "list"];
@@ -558,7 +558,7 @@ pub const WIDGET_PROPS: &[WidgetProp] = &[
         name: "pin-limit",
         ty: PropType::Int { min: 1, max: 99 },
         default: None,
-        doc: "with `pins`: the most pictures the grid holds; pinned agents past it head the list below. Unset: no limit. Garden 1 sets 9 (three rows of three, Rosson 2026-10-16)",
+        doc: "with `pins`: the most pictures the grid holds; pinned agents past it head the list below. Unset: no limit. Garden 1 sets 9 (three rows of three)",
     },
     WidgetProp {
         kind: "agents",
@@ -1507,7 +1507,7 @@ fn table_pos(ctx: &Ctx, t: &dyn TableLike, fallback: (usize, usize)) -> (usize, 
 /// every column starting collapsed. What the column holds is checked with
 /// the whole page ([`check_collapsible`]).
 ///
-/// 0.46.4 (Rosson 2026-10-23): widgets stacked in a column are separate
+/// 0.46.4: widgets stacked in a column are separate
 /// glass tiles with the theme's gap between; `joined = true` keeps one panel
 /// for the column, as before. Sent only when set (like `collapsible`).
 fn check_layout(ctx: &mut Ctx, item: &Item, at: (usize, usize)) {
@@ -2233,7 +2233,7 @@ fn check_widgets(ctx: &mut Ctx, item: &Item, at: (usize, usize)) {
             ok = false;
         }
         let Some(kind) = kind else { continue };
-        // Rosson 2026-10-04 (answer 5): one agent filtered from a Home, or the
+        // Answer 5: one agent filtered from a Home, or the
         // whole Home.
         let prop_at = |ctx: &Ctx, name: &str| ctx.pos.get(&format!("page.widget.{i}.props.{name}")).copied().unwrap_or(tpos);
         if kind == "agents" {
@@ -2479,7 +2479,7 @@ fn check_widgets(ctx: &mut Ctx, item: &Item, at: (usize, usize)) {
             ok = false;
         }
     }
-    // One nav rail per page once a rail is in a band (Rosson 2026-10-06).
+    // One nav rail per page once a rail is in a band.
     if let Some(band_idx) = placed.iter().position(|p| p.kind == "nav-rail" && BAND_SLOTS.contains(&p.slot)) {
         let band_id = placed[band_idx].id.clone();
         let band = placed[band_idx].slot;

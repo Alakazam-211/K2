@@ -195,8 +195,8 @@ pub const SEW_CLIENT_PORT: u16 = 8470;
 /// (TCP 7881, UDP 7882, TURN-TLS TCP 5349). TURN on :443 goes through
 /// K2's front443 SNI router (0.46.1, `passthrough` tier: sew-media on
 /// 127.0.0.1:5349, PROXY v2 first); Stalwart may sit behind the same front
-/// (opt-in; Rosson 2026-10-17 reversed the 2026-10-15 "never on a box where
-/// Stalwart holds :443" ruling for the front).
+/// (opt-in; this reversed the earlier "never on a box where
+/// Stalwart holds :443" rule for the front).
 pub const SEW_MEDIA_LOOPBACK_PORT: u16 = 7880;
 pub const SEW_MEDIA_TCP_PORT: u16 = 7881;
 pub const SEW_MEDIA_UDP_PORT: u16 = 7882;
@@ -323,11 +323,11 @@ pub use units::{units_change, units_change_in, SEW_UNITS_CHANGED};
 ///   Printed by `scripts/sew-pins-from-release.sh` from the final bytes
 ///   (SHA256SUMS sha256 `9db09d0a…fa43`, release.json `644404fc…a8f7`),
 ///   which checked every tarball and binary member; the GitHub release is
-///   published after Rosson's yes (bytes final, unchanged). Schema max
+///   published after the owner's yes (bytes final, unchanged). Schema max
 ///   930003. Sew tested 0.2.1 → 0.3.0 and 0.1.2 → 0.3.0 real-tarball
 ///   upgrade + rollback on systemd.
 /// - 0.3.1: `Alakazam-211/sew-releases` v0.3.1 (tag `f4575953…19f0`),
-///   pinned 2026-10-27 for K2 0.46.6 after Rosson's yes and Sew's publish
+///   pinned 2026-10-27 for K2 0.46.6 after the owner's yes and Sew's publish
 ///   check. Printed by `scripts/sew-pins-from-release.sh` from the
 ///   published assets (SHA256SUMS sha256 `c7e82dc1…2bba`, release.json
 ///   `8789dc47…582f`), which checked every tarball and binary member; the
@@ -340,7 +340,7 @@ pub use units::{units_change, units_change_in, SEW_UNITS_CHANGED};
 /// - 0.5.0: "Sew for Apps" + the App kit. `Alakazam-211/sew-releases`
 ///   v0.5.0 (a normal release, not a pre-release; Sew tag v0.5.0 = core
 ///   `e8bedc517934b9a19b2f60a1e7e959bfe1510a0c`), pinned 2026-10-28 for K2
-///   0.46.6 (Rosson: ships once Sew's cut passes its smoke run). Printed by
+///   0.46.6 (ships once Sew's cut passes its smoke run). Printed by
 ///   `scripts/sew-pins-from-release.sh` from the published assets
 ///   (SHA256SUMS sha256 `1fc29f14…e276`, release.json `b4afa995…3ac9`),
 ///   which checked every tarball and binary member and the App kit

@@ -119,7 +119,7 @@ impl People {
     /// else a Connect username).
     pub fn person_key(&self, login: &str) -> String {
         let login = login.trim();
-        // 0.46.0 (Rosson 2026-10-17): only the owner token and the accounts
+        // 0.46.0: only the owner token and the accounts
         // the owner LINKED are the owner person. The old "sole Owner-role
         // login counts as the owner" guess is gone: an unlinked Owner-role
         // login is just itself (its own names, colour, prefs).
@@ -689,32 +689,32 @@ mod tests {
     fn person_key_maps_only_linked_logins_to_owner() {
         let one = People {
             linked: vec![],
-            users: vec![user("rosson", Role::Owner, false), user("gina", Role::Admin, false)],
+            users: vec![user("rosita", Role::Owner, false), user("gina", Role::Admin, false)],
         };
         assert_eq!(one.person_key("owner"), OWNER, "owner token");
         // 0.46.0: the sole Owner-role login is NOT the owner unless linked.
-        assert_eq!(one.person_key("rosson"), "rosson", "an unlinked Owner-role login is itself");
+        assert_eq!(one.person_key("rosita"), "rosita", "an unlinked Owner-role login is itself");
         assert_eq!(one.person_key("gina"), "gina");
-        assert_eq!(one.device_person("rosson").as_deref(), Some("rosson"));
+        assert_eq!(one.device_person("rosita").as_deref(), Some("rosita"));
         assert!(one.owner_aliases().is_empty());
-        let linked = People { linked: vec!["rosson".into()], ..one };
-        assert_eq!(linked.person_key("rosson"), OWNER, "linked → the owner person");
+        let linked = People { linked: vec!["rosita".into()], ..one };
+        assert_eq!(linked.person_key("rosita"), OWNER, "linked → the owner person");
 
         // Two Owner-role users: neither maps.
         let two = People {
             linked: vec![],
-            users: vec![user("rosson", Role::Owner, false), user("wes", Role::Owner, false)],
+            users: vec![user("rosita", Role::Owner, false), user("wes", Role::Owner, false)],
         };
-        assert_eq!(two.person_key("rosson"), "rosson");
+        assert_eq!(two.person_key("rosita"), "rosita");
         assert_eq!(two.person_key("wes"), "wes");
         assert_eq!(two.person_key("owner"), OWNER);
 
         // A role change takes effect on the next read (nothing stored).
         let demoted = People {
             linked: vec![],
-            users: vec![user("rosson", Role::Admin, false), user("gina", Role::Admin, false)],
+            users: vec![user("rosita", Role::Admin, false), user("gina", Role::Admin, false)],
         };
-        assert_eq!(demoted.person_key("rosson"), "rosson");
+        assert_eq!(demoted.person_key("rosita"), "rosita");
         assert_eq!(demoted.role_of(OWNER), Some(Role::Owner));
         assert_eq!(demoted.role_of("gina"), Some(Role::Admin));
         assert_eq!(demoted.role_of("ghost"), None);
@@ -759,13 +759,13 @@ mod tests {
             users: vec![
                 user("zoe", Role::Admin, false),
                 user("gina", Role::Admin, false),
-                user("rosson", Role::Owner, false),
+                user("rosita", Role::Owner, false),
                 user("wes", Role::Owner, false),
             ],
         };
         assert_eq!(p.person_key("zoe"), OWNER, "linked Admin login → owner person");
         assert_eq!(p.person_key("gina"), "gina", "an unlinked Admin is a separate person");
-        assert_eq!(p.person_key("rosson"), "rosson", "two Owner-role users: no automatic mapping");
+        assert_eq!(p.person_key("rosita"), "rosita", "two Owner-role users: no automatic mapping");
         assert_eq!(p.device_person("zoe").as_deref(), Some(OWNER));
         assert_eq!(p.owner_aliases(), vec!["zoe".to_string()]);
         assert_eq!(p.roster()[0].logins, vec!["owner".to_string(), "zoe".to_string()]);
@@ -783,14 +783,14 @@ mod tests {
             linked: vec!["gina".into()],
             users: vec![
                 user("zed", Role::Member, true),
-                user("rosson", Role::Owner, false),
+                user("rosita", Role::Owner, false),
                 user("gina", Role::Admin, false),
             ],
         };
         let r = p.roster();
         let names: Vec<&str> = r.iter().map(|x| x.principal.as_str()).collect();
-        // rosson (Owner role, not linked) is its own person; gina is linked.
-        assert_eq!(names, vec!["owner", "rosson", "zed"]);
+        // rosita (Owner role, not linked) is its own person; gina is linked.
+        assert_eq!(names, vec!["owner", "rosita", "zed"]);
         assert_eq!(r[0].logins, vec!["owner".to_string(), "gina".to_string()]);
         assert!(r[2].disabled, "disabled people are listed and marked");
     }
@@ -802,9 +802,9 @@ mod tests {
         let conn = h.lock();
         let people = People {
             // 0.46.0: the phone login is the owner because it is LINKED.
-            linked: vec!["rosson".into()],
+            linked: vec!["rosita".into()],
             users: vec![
-                user("rosson", Role::Owner, false),
+                user("rosita", Role::Owner, false),
                 user("gina", Role::Admin, false),
                 user("mo", Role::Member, false),
                 user("dis", Role::Member, true),
@@ -815,7 +815,7 @@ mod tests {
         };
         let devices = vec![
             device("d1", "owner"),
-            device("d2", "rosson"),
+            device("d2", "rosita"),
             device("d3", "gina"),
             device("d4", "mo"),
             device("d5", "dis"),
@@ -833,7 +833,7 @@ mod tests {
                 Recipient { person: "gina".into(), device_usernames: vec!["gina".into()] },
                 Recipient {
                     person: OWNER.into(),
-                    device_usernames: vec!["owner".into(), "rosson".into()],
+                    device_usernames: vec!["owner".into(), "rosita".into()],
                 },
             ],
             "owner's desktop + phone are one person; disabled, removed, bell-off, pref-off and viewers drop"
@@ -874,12 +874,12 @@ mod tests {
     #[test]
     fn human_from_matches_owner_display_and_connect_users() {
         let p = People { linked: vec![], users: vec![user("gina", Role::Member, false)] };
-        assert!(p.is_human_from("owner", "Rosson"));
-        assert!(p.is_human_from("rosson", "Rosson"));
+        assert!(p.is_human_from("owner", "Rosita"));
+        assert!(p.is_human_from("rosita", "Rosita"));
         assert!(p.is_human_from("GINA", ""));
-        assert!(!p.is_human_from("k2", "Rosson"), "a room handle is an agent");
-        assert!(!p.is_human_from("k2/reviewer", "Rosson"));
-        assert!(!p.is_human_from("", "Rosson"));
+        assert!(!p.is_human_from("k2", "Rosita"), "a room handle is an agent");
+        assert!(!p.is_human_from("k2/reviewer", "Rosita"));
+        assert!(!p.is_human_from("", "Rosita"));
     }
 
     #[test]

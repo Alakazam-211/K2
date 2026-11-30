@@ -1,6 +1,6 @@
 //! `POST /cli/thread/message/delete` (thread-message-delete-v1, 0.46.11).
 //!
-//! Rosson: "If a user enters something sensitive into the threads, we need
+//! "If a user enters something sensitive into the threads, we need
 //! to give them a way to delete the sensitive message. If they delete a
 //! sensitive message, we can tell the agent about it as well and send a
 //! message into the terminal that the user decided to delete that message."

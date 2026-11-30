@@ -112,7 +112,7 @@ struct AppRt {
     /// The next instance to go live replaces the live one outright (no
     /// warm copy, no rollback to it).
     retire_on_live: bool,
-    /// S2 (Rosson Q4 + Q16, `pause`): the next pipeline stops the running
+    /// S2 (`pause`): the next pipeline stops the running
     /// instance before it starts the new one (it can't run two copies).
     stop_first: bool,
     /// The running pipeline stopped the old instance first: if it fails,
@@ -1180,7 +1180,7 @@ fn pipeline(app_id: &str, dep: &str, seed: &str, kind: &str) {
     // stops before the new one starts (no zero-downtime switch for an App
     // with extra ports; its front port answers 503 in between).
     //
-    // S2 (Rosson Q4 + Q16): a re-host of an App that can't run two copies
+    // S2: a re-host of an App that can't run two copies
     // (no room for both, `handover`) with "pause briefly and update" does
     // the same: a short pause, then the new instance.
     // A static instance holds no extra ports and two copies always fit.

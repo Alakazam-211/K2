@@ -1,4 +1,4 @@
-//! The Board's rules (plan-board-garden-v1; Rosson 2026-11-01): the
+//! The Board's rules (plan-board-garden-v1): the
 //! cascades, templates, `apply` id mapping, typed refusals (never a cut
 //! value or a skipped op), the lock rule, people by stable key, and the
 //! export envelope.

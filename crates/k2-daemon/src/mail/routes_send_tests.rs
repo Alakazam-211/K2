@@ -1311,7 +1311,7 @@ fn linked_reply_refuses_from_name() {
     cleanup_linked(&project_id);
 }
 
-/// Appa/Baden (macOS, 0.45.4): `k2 mail reply` from a LINKED inbox
+/// Appa/Bixby (macOS, 0.45.4): `k2 mail reply` from a LINKED inbox
 /// follows the agent-send mode the owner sets through
 /// `/cli/mail/config/set` (`k2 mail sending`) — on EVERY OS. Before
 /// the fix the hosted-only D3 gate refused the write off-Linux, so a
@@ -3130,15 +3130,15 @@ fn the_rate_limit_comes_before_any_file_is_read() {
 fn the_approver_sees_what_leaves() {
     let (path, project_id, domain) = seed_files_sender("seeall", "approval");
     let secret = "k2inv_ThisIsTheDataTheAgentWantsToHide";
-    let resp = handle_send(&send_body(&path, serde_json::json!({ "body": secret, "fromName": "Rosson" })));
+    let resp = handle_send(&send_body(&path, serde_json::json!({ "body": secret, "fromName": "Rosita" })));
     let id = body_json(&resp)["id"].as_str().expect("id").to_string();
     let list = body_json(&handle_approvals_list(&HashMap::new()));
     let ours = list["pending"].as_array().unwrap().iter().find(|p| p["id"] == id.as_str()).expect("queued").clone();
     assert_eq!(ours["bodyPreview"], secret, "{ours}");
-    assert_eq!(ours["fromName"], "Rosson", "{ours}");
+    assert_eq!(ours["fromName"], "Rosita", "{ours}");
     let shown = body_json(&handle_approvals_show(&params(&[("id", &id)])));
     assert_eq!(shown["message"]["text"], secret, "{shown}");
-    assert_eq!(shown["message"]["fromName"], "Rosson", "{shown}");
+    assert_eq!(shown["message"]["fromName"], "Rosita", "{shown}");
 
     let store = DbOutboundStore::default();
     let stored = store.load_message(&id).unwrap();
@@ -3177,7 +3177,7 @@ fn who_decided_is_recorded_as_who_they_are() {
     let it = MailCaller::ItAgent { workspace_uuid: project_id.clone() };
     assert_eq!(decided_by_for(&it, Some("owner")), format!("agent:{name}"), "an agent can't claim to be the owner");
     assert_eq!(decided_by_for(&it, None), format!("agent:{name}"));
-    assert_eq!(decided_by_for(&MailCaller::Owner, Some("rosson")), "rosson");
+    assert_eq!(decided_by_for(&MailCaller::Owner, Some("rosita")), "rosita");
     assert_eq!(decided_by_for(&MailCaller::Owner, None), "owner");
     cleanup(&project_id, None);
 }

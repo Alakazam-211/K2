@@ -203,12 +203,12 @@ mod tests {
 
     #[test]
     fn get_editor_context_returns_identity_and_paths_for_existing_agent() {
-        let dir = scratch_workspace_with_primary("cortana", "custom", "test pilot");
+        let dir = scratch_workspace_with_primary("corvina", "custom", "test pilot");
         let path = dir.to_string_lossy().into_owned();
 
         let ctx =
-            k2_agents_get_editor_context(path, "cortana".to_string()).expect("editor context");
-        assert_eq!(ctx["agentName"], "cortana");
+            k2_agents_get_editor_context(path, "corvina".to_string()).expect("editor context");
+        assert_eq!(ctx["agentName"], "corvina");
         assert_eq!(ctx["role"], "test pilot", "role pulled from frontmatter");
         // type=custom: not a manager, normalized agentType
         assert_eq!(ctx["agentType"], "custom");

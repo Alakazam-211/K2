@@ -1,4 +1,4 @@
-//! File objects on Thread messages (0.46.1, Rosson 2026-10-18; eval
+//! File objects on Thread messages (0.46.1; eval
 //! `.k2/prds/eval-thread-file-objects-v1.md`, slices S1 + S2). Feature key
 //! `thread-attachments-v1`.
 //!

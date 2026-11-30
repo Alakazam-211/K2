@@ -42,7 +42,7 @@ pub fn mark_switch(on: bool) {
     }
 }
 
-/// Daemon boot (0.46.3, Rosson 2026-10-23: no on/off switch). Garden access
+/// Daemon boot (0.46.3, no on/off switch). Garden access
 /// is on in this process, always. The first boot of an install that hasn't
 /// run the upgrade pass yet (no [`SWITCH_MARK`]: a 0.46.2 install, a fresh
 /// one, or one whose switch was off in an earlier 0.46.3 build) runs it
@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(SWEEP_EVERY, Duration::from_secs(86_400), "daily");
     }
 
-    /// Upgrade from 0.46.2 (Rosson 2026-10-23: Garden access is always on,
+    /// Upgrade from 0.46.2 (Garden access is always on,
     /// no switch). A 0.46.2-shaped install: a settings file with no
     /// `gardenAccess`, a database whose Garden access tables are empty (0219
     /// just ran), a Garden placing a widget an agent built, and an Access

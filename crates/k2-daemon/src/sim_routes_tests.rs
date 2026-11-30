@@ -483,7 +483,7 @@ fn a_failed_setup_is_reported_and_retry_runs_it_again() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-/// Rosson 2026-11-02: from the moment the owner's answer is recorded, status
+/// From the moment the owner's answer is recorded, status
 /// says accepted and installing, with progress and no "must accept" (on the
 /// card and on POST setup alike), and a `sim_state` event says so at once.
 /// A failed install then says that, with the licences still accepted, and

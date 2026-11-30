@@ -1,6 +1,6 @@
 //! A reply to one Thread message or card (thread-reply-to-v1, 0.46.18).
 //!
-//! Rosson: "K2 Engine wanted me to review a card, but he had no way to
+//! "K2 Engine wanted me to review a card, but he had no way to
 //! reference it. ... let agents REPLY to specific messages in the Thread."
 //!
 //! `POST /cli/thread/post` takes `replyTo`: the target's seq in the same

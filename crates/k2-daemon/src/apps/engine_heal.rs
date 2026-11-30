@@ -602,7 +602,7 @@ mod tests {
     }
 
     fn plan(tag: &str) -> Plan {
-        let d = std::env::temp_dir().join(format!("k2-engine-heal-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("k2-enigma-heal-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         Plan { want: "0.46.4".into(), arch: "x86_64".into(), base_url: "https://rel".into(), staged: d }
     }

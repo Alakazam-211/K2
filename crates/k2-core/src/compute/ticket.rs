@@ -387,7 +387,7 @@ mod tests {
             (mint(&k, "k2-edge-app-2026-09", "alice", &fp, "mini-1", now + 600, "n2"), TicketRefusal::UnknownKid),
             (mint(&k, FIRST_KID, "alice", &fp, "mini-1", now - 1, "n3"), TicketRefusal::Expired),
             (mint(&k, FIRST_KID, "alice", &fp, "mini-1", now + 3600, "n4"), TicketRefusal::TooLong),
-            (mint(&k, FIRST_KID, "akzm", &fp, "mini-1", now + 600, "n5"), TicketRefusal::WrongController),
+            (mint(&k, FIRST_KID, "akri", &fp, "mini-1", now + 600, "n5"), TicketRefusal::WrongController),
             (mint(&k, FIRST_KID, "alice", &"cd".repeat(32), "mini-1", now + 600, "n6"), TicketRefusal::WrongNode),
             (mint(&k, FIRST_KID, "alice", &fp, "mini-2", now + 600, "n7"), TicketRefusal::WrongNode),
         ];
@@ -505,7 +505,7 @@ mod tests {
     /// seed 32×0x07, these fields → this exact public key and signature.
     #[test]
     fn reference_vector_for_the_control_plane_spec() {
-        let (pubk, tk) = mint_with_seed(&[7u8; 32], FIRST_KID, "rosson", &"ab".repeat(32), "mini-1", 1_800_000_600, "AAAAAAAAAAAAAAAAAAAAAA").unwrap();
+        let (pubk, tk) = mint_with_seed(&[7u8; 32], FIRST_KID, "rosita", &"ab".repeat(32), "mini-1", 1_800_000_600, "AAAAAAAAAAAAAAAAAAAAAA").unwrap();
         let t = Ticket::decode(&tk).unwrap();
         assert_eq!(pubk, "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=");
         // Cross-checked with Python `cryptography` (Ed25519, same message).
@@ -513,7 +513,7 @@ mod tests {
         let mut keys = HashMap::new();
         keys.insert(FIRST_KID.to_string(), decode_pub(&pubk).unwrap());
         let home = Home::new();
-        assert!(verify_with_store(&keys, &mut home.store(), &tk, "rosson", &"ab".repeat(32), "mini-1", 1_800_000_000).is_ok());
+        assert!(verify_with_store(&keys, &mut home.store(), &tk, "rosita", &"ab".repeat(32), "mini-1", 1_800_000_000).is_ok());
     }
 
     #[test]

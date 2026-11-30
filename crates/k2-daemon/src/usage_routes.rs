@@ -11,7 +11,7 @@
 //!   (either or both): the Owner's alone; an agent asks with a card
 //!   (`usage.antigravity-*`).
 //!
-//! **Who (Rosson Q3, 2026-10-16):** the owner token and Owner / Admin
+//! **Who (2026-10-16):** the owner token and Owner / Admin
 //! logins see everything; Members are refused (route floor `admin` plus
 //! this handler). An agent passport (harness session or K2 shell tab, TCP
 //! or the cell socket) reads its **own workspace's** tokens and turns and

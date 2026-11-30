@@ -69,7 +69,7 @@ pub enum PeerTrust {
 pub struct FederationPeer {
     /// SHA-256(SPKI) lowercase hex — the **authoritative** peer id.
     pub fingerprint: String,
-    /// Cosmetic label (e.g. `"rosson@laptop"`). Never trusted for routing/auth.
+    /// Cosmetic label (e.g. `"rosita@laptop"`). Never trusted for routing/auth.
     pub label: String,
     /// Routing hint. Connect: bare subdomain (`rpm` → `https://rpm.k2.dev`).
     /// LAN/Tailscale: saved host:port (`192.168.1.50:38471`). Identity is the key.
@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn pin_derives_fingerprint_from_key() {
         let pem = fresh_peer_pem();
-        let peer = FederationPeer::pin("rosson@laptop", "rosson", pem.clone()).expect("pin");
+        let peer = FederationPeer::pin("rosita@laptop", "rosita", pem.clone()).expect("pin");
         assert_eq!(peer.fingerprint, fingerprint_of_spki_pem(&pem).unwrap());
         assert_eq!(peer.trust, PeerTrust::Pending, "new peers start Pending");
         assert!(peer.capabilities.is_empty(), "new peers have no caps");
@@ -566,7 +566,7 @@ mod tests {
             let pem = fresh_peer_pem();
             let mut store = PeerStore::default();
             let fp =
-                store.upsert(FederationPeer::pin("rosson@laptop", "rosson", pem).expect("pin"));
+                store.upsert(FederationPeer::pin("rosita@laptop", "rosita", pem).expect("pin"));
             store.set_trust(&fp, PeerTrust::Trusted);
             store.grant(&fp, "inbound");
             store.grant(&fp, "roster");

@@ -2016,7 +2016,7 @@ pub fn app_space_bind(
 }
 
 /// Forget `app` ↔ `space`. Members stay unless `remove_members` (then only
-/// the members K2 added automatically leave; S32 Q3, Rosson 2026-10-27).
+/// the members K2 added automatically leave; S32 Q3).
 /// Sew 0.5.0 (`space_unbind`): the Space is unbound in Sew too (a
 /// read-only orphan), after any member removes this queues.
 pub fn app_space_unbind(
@@ -2143,7 +2143,7 @@ pub fn space_governance(space_id: &str) -> Result<(Option<String>, Option<String
 
 /// K2 refuses to add a box user (`k2:owner`, `k2:connect:`) to a Space it
 /// switched (or is switching) to `app`: box users are never members of an
-/// App-governed Space (Rosson's ruling 1).
+/// App-governed Space.
 pub fn governed_refuses_box_user(space_id: &str, ext: &sew_wire::ExternalId) -> Result<bool, String> {
     if !ext.is_box_user() || !skin_store_exists() {
         return Ok(false);

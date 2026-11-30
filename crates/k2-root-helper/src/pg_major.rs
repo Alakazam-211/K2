@@ -1233,7 +1233,7 @@ pub fn drop_db(ctx: &Ctx, m: PgMajor, db: &DbName) -> HResult<J> {
 // clusters IT created (`pg_named::NAMED_STATE`, root-owned, written only
 // right after its own `pg_createcluster`); every named verb answers only for
 // a pair in that list that matches what runs. A cluster made by hand
-// (akzm's `17/k2db`) can never enter the list: create refuses any name in
+// (akri's `17/k2db`) can never enter the list: create refuses any name in
 // use on any major.
 
 use k2_root_proto::pg_named::{self as named, ClusterName, NamedRec, NamedState};
@@ -1453,7 +1453,7 @@ pub(crate) fn create_named_layout(ctx: &Ctx, m: PgMajor, name: &ClusterName, por
         return Err(Fail::state("named_full: this box already has the most named clusters the root helper makes"));
     }
     let rows = lsclusters(ctx)?;
-    // §2: one name space per box. akzm's `17/k2db` lands here.
+    // §2: one name space per box. akri's `17/k2db` lands here.
     if name_in_use(ctx, &rows, n)? {
         return Err(Fail::state(format!(
             "name_taken: a cluster or a data/config dir named {n} already exists on this box (any major); the root helper never takes one over; nothing changed"

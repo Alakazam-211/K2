@@ -142,9 +142,9 @@ fn every_other_desktop_route_still_refuses_an_agent() {
 #[test]
 fn people_and_other_credentials_are_refused_and_get_is_405() {
     let _e = env();
-    connect_users::add_user("rosson", "password123").unwrap();
-    connect_users::set_role("rosson", Role::Owner).unwrap();
-    for who in [Who::Owner, Who::Login { username: "rosson".into(), role: Role::Owner }, Who::Shell { project_id: "w1".into(), session_id: "s-shell".into() }] {
+    connect_users::add_user("rosita", "password123").unwrap();
+    connect_users::set_role("rosita", Role::Owner).unwrap();
+    for who in [Who::Owner, Who::Login { username: "rosita".into(), role: Role::Owner }, Who::Shell { project_id: "w1".into(), session_id: "s-shell".into() }] {
         let (s, r) = env_call(&who, json!({}));
         assert_eq!((s, code(&r)), (403, "desktop_env_agents_only"), "{who:?}: {r}");
     }

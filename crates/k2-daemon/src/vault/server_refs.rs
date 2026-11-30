@@ -12,7 +12,7 @@
 //! reference in a service's current `.env.k2` that the old rule resolved
 //! and the new rule refuses, it grants **that one service** (`service:<id>`,
 //! env, the `.env.k2` key as the variable) **for [`UPGRADE_GRANT_DAYS`]
-//! days** (Rosson's default, review round 1), only with evidence that this
+//! days** (review round 1), only with evidence that this
 //! very service received it:
 //!
 //! - **Live env** (strong): the service is running and its process

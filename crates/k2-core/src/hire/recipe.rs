@@ -145,7 +145,7 @@ pub struct MemberRecipe {
     /// `off` | `read` | `write` (capped by the key's DB door).
     #[serde(default)]
     pub db_access: Option<String>,
-    /// "Manage Sew" (`chat_manage`, Sew S30 K19; Rosson 2026-10-15 Q2):
+    /// "Manage Sew" (`chat_manage`, Sew S30 K19):
     /// set at creation by an external app setting agents up for a person.
     /// Off when absent. An agent caller never turns it on.
     #[serde(default)]

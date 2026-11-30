@@ -731,7 +731,7 @@ fn apply_mirror(env: &Env, kind: &str, path: Option<&str>) -> R<bool> {
 
 // ── the keyring mirror tied to the ship folder (0.46.8, SW-8) ────────────
 //
-// Voice rooms PRD v1.9 §6.6 2.3 (SW-8, Rosson 11-01) and vs-live V18:
+// Voice rooms PRD v1.9 §6.6 2.3 (SW-8) and vs-live V18:
 // picking a backup (ship) folder also points Sew's keyring mirror at
 // `<ship_path>/sew-keyring-<install_id>`, so a backup bundle plus that
 // folder plus the owner's `sew-launch-key` is everything moving off K2
@@ -1011,7 +1011,7 @@ fn app_space_unbind(who: &Who, v: &Value) -> R<Value> {
     if app.is_empty() || space.is_empty() {
         return Err(no("bad_request", 400, "name the App and the Space (app, spaceId)"));
     }
-    // S32 Q3 (Rosson 2026-10-27): a choice at unbind time, default keep
+    // S32 Q3: a choice at unbind time, default keep
     // (reversible). Removing only ever touches the members K2 added.
     let remove = match v.get("removeAppMembers") {
         None | Some(Value::Null) => false,

@@ -126,7 +126,7 @@ fn the_owner_allows_and_the_link_goes_to_them_never_to_the_agent() {
     assert!(crate::chat_pass::handoff::CODES.redeem(&code, now).is_err(), "single use");
 }
 
-// ── sew.rollback-data-loss (Rosson 2026-10-28) ───────────────────────
+// ── sew.rollback-data-loss ───────────────────────
 
 use super::test_seams::{PLAN, RAN};
 
@@ -230,7 +230,7 @@ fn the_recording_card_is_registered_admin_floor_as_a_click() {
     let _db = k2_core::db::scoped_for_test();
     let r = super::super::find("sew.recording-enable").expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(r.spec.floor, Floor::Admin, "an Owner or an Admin answers (Rosson Q5)");
+    assert_eq!(r.spec.floor, Floor::Admin, "an Owner or an Admin answers");
     assert_eq!(r.spec.proof, Proof::Click, "0.47.0: the Allow is the decision (Rosson 12-05)");
     assert_eq!(r.spec.walls[0].route_prefix, crate::sew::recording::ENABLE_ROUTE);
     assert!(matches!(r.spec.walls[0].matches, WallMatch::Code { status: 403, code: "person_only" }));

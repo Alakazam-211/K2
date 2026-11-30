@@ -22,7 +22,7 @@
 //! strip traffic must never force a Thread resync. App guests never see
 //! them ([`skin_may_see_frame`] passes only `thread`).
 //!
-//! App guests' ear (0.46.3, Rosson 2026-10-21): the tracker also publishes
+//! App guests' ear (0.46.3): the tracker also publishes
 //! each frame's counts-only guest projection on a THIRD bus
 //! ([`publish_guest_activity`]); an owner frame never goes to a guest. A
 //! guest socket sends it as the same `{collection:"activity", seq:0, id,
@@ -1525,7 +1525,7 @@ mod tests {
         );
     }
 
-    /// TW5 / AP1, as changed in 0.46.3 (Rosson 2026-10-21): the OWNER
+    /// TW5 / AP1, as changed in 0.46.3: the OWNER
     /// strip frame (tool lines, thinking) never reaches an app guest;
     /// owners on the same conversation get it, owners elsewhere don't. A
     /// guest's ear is only the guest bus ([`guest_activity_wire`], gated

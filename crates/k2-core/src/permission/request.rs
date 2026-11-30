@@ -56,8 +56,8 @@ impl std::fmt::Display for RequestId {
 #[serde(rename_all = "snake_case")]
 pub enum RequestState {
     Pending,
-    /// Pending, but the current Settings state already matches (Rosson
-    /// Q1): drawn "Already on" with one option, `Close` (a no-op).
+    /// Pending, but the current Settings state already matches
+    /// (Q1): drawn "Already on" with one option, `Close` (a no-op).
     AlreadyDone,
     /// Won the compare-and-set; the apply is running.
     Applying,
@@ -481,10 +481,10 @@ mod tests {
         assert!(matches!(&old, PermissionRefusal::Requestable { tail, .. } if tail.is_empty()), "{old:?}");
         let n = PermissionRefusal::not_requestable(WHERE_AT_MACHINE);
         assert_eq!(serde_json::to_value(&n).unwrap(), json!({"requestable": false, "where": "at the machine"}));
-        let m = PermissionRefusal::at_the_machine("At mac-b, run: sudo k2-node admin level policy");
+        let m = PermissionRefusal::at_the_machine("At mac-q, run: sudo k2-node admin level policy");
         assert_eq!(
             serde_json::to_value(&m).unwrap(),
-            json!({"requestable": false, "where": "at the machine", "hint": "At mac-b, run: sudo k2-node admin level policy"})
+            json!({"requestable": false, "where": "at the machine", "hint": "At mac-q, run: sudo k2-node admin level policy"})
         );
     }
 }

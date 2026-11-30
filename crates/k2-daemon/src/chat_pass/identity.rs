@@ -1,4 +1,4 @@
-//! Who a chat pass names (S28 §5 as amended by rev 134, Rosson's 10-15
+//! Who a chat pass names (S28 §5 as amended by rev 134, the 10-15
 //! rulings; K2 work item K7).
 //!
 //! The route reads exactly one credential, `Authorization: Bearer`, and
@@ -36,13 +36,13 @@
 //! never a person), platform app passes (`session=0`), agent passports,
 //! `k2sk_` API keys (403 `credential_not_allowed`); anything unknown (401).
 //!
-//! **Owner-role Connect users ([`OWNER_CONNECT_GETS_K2_OWNER`]).** Rosson
-//! (2026-10-15): K2 Connect owners and admins control the Sew install and
+//! **Owner-role Connect users ([`OWNER_CONNECT_GETS_K2_OWNER`]).**
+//! K2 Connect owners and admins control the Sew install and
 //! its management on the runtime; inside Sew the top level is delegated
 //! through the App's own user roles. So an Owner-role Connect login gets
 //! its OWN member identity (`k2:connect:<uuid>`), never `k2:owner`, and
 //! its `sewRole` is `member` like every Connect login: K2 Connect Owner is
-//! server control only, not Sew install admin (pending Rosson; the field
+//! server control only, not Sew install admin (pending a ruling; the field
 //! must not suggest admin). `k2:owner` comes only from the
 //! box owner token (provenance `owner-token`, never person proof), a
 //! person-confirmed owner handoff, or the owner's linked Connect login
@@ -55,8 +55,8 @@ use sha2::{Digest, Sha256};
 
 use k2_core::connect_users::Role;
 
-/// The single switch for the Owner-role Connect ruling. `false` (decided,
-/// Rosson 2026-10-15): own member identity, `sewRole` member. `true` would
+/// The single switch for the Owner-role Connect ruling. `false` (decided):
+/// own member identity, `sewRole` member. `true` would
 /// mint `k2:owner` (with the same `cu_` sid) for an Owner-role Connect
 /// login.
 pub const OWNER_CONNECT_GETS_K2_OWNER: bool = false;

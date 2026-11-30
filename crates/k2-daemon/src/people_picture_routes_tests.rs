@@ -217,21 +217,21 @@ fn owner_linked_logins_share_the_owners_picture() {
     let _f = fixture();
     // 0.46.20: linking a login to the owner asks for this computer's check.
     let _check = crate::vault_routes::presence::fake::approving();
-    add("rosson", Role::Owner);
+    add("rosita", Role::Owner);
     ok(crate::notify_routes::handle(
         true,
         crate::notify_routes::OWNER_ACCOUNTS_PATH,
-        json!({ "accounts": ["rosson"] }).to_string().as_bytes(),
+        json!({ "accounts": ["rosita"] }).to_string().as_bytes(),
         &Actor::owner_token(),
     ));
     // The linked login sets its own picture: that IS the owner's.
-    let v = ok(post(PICTURE_PATH, json!({ "image": png(8, 8, 13) }), &person("rosson")));
+    let v = ok(post(PICTURE_PATH, json!({ "image": png(8, 8, 13) }), &person("rosita")));
     assert_eq!(v["person"], OWNER);
     assert_eq!(hash_of(&person(OWNER), OWNER), v["imageHash"]);
-    assert_eq!(hash_of(&person(OWNER), "rosson"), v["imageHash"]);
+    assert_eq!(hash_of(&person(OWNER), "rosita"), v["imageHash"]);
     assert_eq!(
         ok(get(&Caller::Agent, None))["people"],
-        json!([{ "person": "owner", "logins": ["owner", "rosson"], "imageHash": v["imageHash"] }])
+        json!([{ "person": "owner", "logins": ["owner", "rosita"], "imageHash": v["imageHash"] }])
     );
     ok(post(PICTURE_CLEAR_PATH, json!({}), &person(OWNER)));
 }

@@ -1,5 +1,5 @@
 //! A person's own push choices for Home chat (prd-home-chat-pushes-v1 §7;
-//! vs-live HC-14, HC-18). Rosson 11-18: every human role (Owner, Admin,
+//! vs-live HC-14, HC-18). Every human role (Owner, Admin,
 //! Member, Voice & Chat only) picks, per channel, All messages or @mentions
 //! only; there is no Off (mute stays Sew's, and isn't touched here); DMs
 //! always notify.

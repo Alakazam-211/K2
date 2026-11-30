@@ -467,7 +467,7 @@ async fn project_messages_before_seq_pages_back_with_the_plain_reads_view() {
     }
 }
 
-// ── project chat for member agents only (0.46.2, Rosson 2026-10-18) ──
+// ── project chat for member agents only (0.46.2) ──
 
 /// 6. Through the real dispatcher: an agent passport reads (plain,
 ///    `after_seq`, `before_seq`) and posts only in the chat of a project

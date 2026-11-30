@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `startLevel` lower, `audioMaxDays` lower, `required` / `serverRead` off | the owner, an Admin, or the App's own agent ("…and manage them end to end") |
 //! | `startLevel` higher, `audioMaxDays` higher (or back to the org's) | the owner or an Admin in person, with a fresh confirm (`app-recording`, bound to the App) |
-//! | `required` on, `serverRead` on | **the owner only**, in person, with a fresh confirm (`app-recording-owner`, bound to the App): the `apps.recording` card's Allow runs exactly this (Rosson's answer 3) |
+//! | `required` on, `serverRead` on | **the owner only**, in person, with a fresh confirm (`app-recording-owner`, bound to the App): the `apps.recording` card's Allow runs exactly this |
 //!
 //! An agent asking for `required` or `serverRead` on gets `owner_only`; with
 //! permission cards on for its workspace the refusal names the App and what

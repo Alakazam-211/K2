@@ -1,6 +1,6 @@
 //! The in-use banner on Linux (S6): one persistent desktop notification
 //! through `org.freedesktop.Notifications`, with a **Disconnect** action.
-//! Ordinary UX (Rosson 2026-11-10). A notification server without action
+//! Ordinary UX. A notification server without action
 //! support shows the text with no button; dismissing it is allowed.
 //!
 //! zbus on its blocking API (Steward R27).

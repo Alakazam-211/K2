@@ -108,7 +108,7 @@ fn the_floor_is_in_every_unit() {
     assert!(!render(&r).contains(":/run/k2:ro"), "no pass, no mount");
 }
 
-/// L1 (Rosson, Q4): no memory cap unless the owner set one; then no
+/// L1 (Q4): no memory cap unless the owner set one; then no
 /// `--memory` at all (the Apps slice is the bound), swap still off.
 #[test]
 fn no_memory_cap_means_no_memory_flag() {

@@ -1,8 +1,8 @@
 //! DM and channel pushes for an App's users in the App's own Sew Space
 //! (prd-home-chat-pushes-v1, vs-live HC-25 = slice P4, with Sew's 11-18
-//! answer to S-8). Rosson 11-18: "Apps that use DMs or Channels can also get
+//! answer to S-8). Apps that use DMs or Channels can also get
 //! push notifications just like they can get push notifications for
-//! threads."
+//! threads.
 //!
 //! **The path.** These pushes go the way every App push goes: to the App's
 //! own phone app, on the guest devices registered with `push.register`, sent

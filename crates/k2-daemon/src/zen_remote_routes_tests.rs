@@ -79,7 +79,7 @@ fn fx(caps: &[&str]) -> Fx {
     login("memberx", Role::Member);
     link(&["rosphone"]);
     Fx {
-        phone: pair("rosphone", "ios-rosson-1"),
+        phone: pair("rosphone", "ios-rosita-1"),
         password: cu::create_session("rosphone"),
         other_owner_phone: pair("otherowner", "ios-other-1"),
         admin_phone: pair("adminx", "android-admin-1"),
@@ -152,7 +152,7 @@ fn all_routes() -> Vec<&'static str> {
 fn the_door_tells_every_credential_apart() {
     let fx = fx(&["store:read", "store:write"]);
     assert_eq!(who_of(OWNER_TOKEN, OWNER_TOKEN), RemoteWho::Owner);
-    assert_eq!(who_of(&fx.phone, OWNER_TOKEN), RemoteWho::Phone { login: "rosphone".into(), device: "ios-rosson-1".into() });
+    assert_eq!(who_of(&fx.phone, OWNER_TOKEN), RemoteWho::Phone { login: "rosphone".into(), device: "ios-rosita-1".into() });
     assert_eq!(who_of(&fx.password, OWNER_TOKEN), RemoteWho::Login { login: "rosphone".into() });
     assert_eq!(who_of("k2skn_notreal", OWNER_TOKEN), RemoteWho::Other { kind: "app-pass" });
     assert_eq!(who_of("k2sk_notreal", OWNER_TOKEN), RemoteWho::Other { kind: "api-key" });
@@ -195,7 +195,7 @@ fn only_the_owner_persons_paired_phone_gets_in_on_every_route() {
     // Every refusal is audited, without args.
     let audit = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit log");
     assert!(audit.contains("zen.remote.refused"), "{audit}");
-    assert!(audit.contains("client=phone device=ios-rosson-1"), "{audit}");
+    assert!(audit.contains("client=phone device=ios-rosita-1"), "{audit}");
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn unlinking_the_login_or_ending_the_device_session_shuts_the_door() {
     assert_eq!(refused(GARDENS, &fx.phone, &[], J::Null), (403, "garden_person_only".into()), "unlinked: not the owner person now");
     link(&["rosphone"]);
     ok_of(GARDENS, &fx.phone, &[], J::Null);
-    let session = cu::device_sessions(Some("rosphone")).expect("devices").into_iter().find(|s| s.device_id == "ios-rosson-1").expect("the phone");
+    let session = cu::device_sessions(Some("rosphone")).expect("devices").into_iter().find(|s| s.device_id == "ios-rosita-1").expect("the phone");
     cu::revoke_device_session(&session.id, None).expect("revoke");
     // The dispatcher answers 403 device_session_ended first (routes/http.rs);
     // the door itself never takes an ended session.

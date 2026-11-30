@@ -570,7 +570,7 @@ fn walk_boards(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 }
 
 /// `GET list`: every `.k5board` the caller may read, across the workspaces on
-/// this server (Rosson 11-03), by name only. Each file is checked with the same
+/// this server, by name only. Each file is checked with the same
 /// rights as `read`, so the listing never shows what a read would refuse: an
 /// agent sees its own workspace's boards and those another workspace connected
 /// and shared with it, nothing more.
@@ -608,7 +608,7 @@ fn list(caller: &DocCaller) -> Result<CliResponse, CliResponse> {
     Ok(ok(json!({ "boards": boards, "truncated": truncated })))
 }
 
-/// What every file answer says about itself (Rosson 11-03).
+/// What every file answer says about itself.
 fn named(path: &Path, hash: &str) -> Value {
     json!({ "kind": "file", "path": path.to_string_lossy(), "version": hash, "mode": "single-player" })
 }

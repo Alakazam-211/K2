@@ -25,7 +25,7 @@
 //! - Only `thread` frames reach a guest (no chatter, chatterlog, owner
 //!   activity, moved or address frames); the doc is `wire_json_for` with
 //!   the guest's room, so attachments outside its folders are `hidden`.
-//! - The counts-only ear (0.46.3, Rosson 2026-10-21), only on a socket
+//! - The counts-only ear (0.46.3), only on a socket
 //!   opened with `?ear=1` (`overlay_ws::EAR_PARAM`; without it every
 //!   viewer gets exactly the r5 frames): a
 //!   `{"kind":"thread_activity", room, conversation_id, conversation, id,

@@ -315,7 +315,7 @@ mod tests {
         st.updated_at = Some(10_920); // 03:02
         st.items.insert("ohlan".into(), item("ohlan", Health::Crit, Some(Reason::Timeout)));
         st.items.insert("larchbox".into(), item("larchbox", Health::Crit, None));
-        st.items.insert("akzm".into(), item("akzm", Health::Ok, None));
+        st.items.insert("akri".into(), item("akri", Health::Ok, None));
         let proj = Projection {
             fields: BTreeMap::new(),
             items: vec![ProjectedItem {
@@ -336,10 +336,10 @@ mod tests {
         let t = crit(Some("ohlan"));
         let note = build(&NoteInput {
             events: vec![NoteEvent { source: &r, transition: &t, state: &st, projection: Some(&proj), at: 11_520, owner_note: Some("check the relay first") }],
-            host: "akzm.k2.dev",
+            host: "akri.k2.dev",
         });
         let lines: Vec<&str> = note.lines().collect();
-        assert_eq!(lines[0], "[source:fleet] ohlan went red at 03:12 UTC (hard after 3 checks). Runs on akzm.k2.dev.");
+        assert_eq!(lines[0], "[source:fleet] ohlan went red at 03:12 UTC (hard after 3 checks). Runs on akri.k2.dev.");
         assert_eq!(lines[1], "Red: ohlan (timeout since 03:04), larchbox (url https://larchbox.k2.dev/x, version 0.44.4 since 03:04).");
         assert_eq!(lines[2], "Last good: 03:02 UTC. Reason: timeout.");
         assert_eq!(lines[3], "Link: https://k2.dev/admin/fleet");
@@ -358,7 +358,7 @@ mod tests {
             let t = crit(Some("larchbox"));
             let note = build(&NoteInput {
                 events: vec![NoteEvent { source: &r, transition: &t, state: &st, projection: Some(&proj), at: 11_520, owner_note: None }],
-                host: "akzm.k2.dev",
+                host: "akri.k2.dev",
             });
             assert!(!note.contains("0.44.4"), "{aa:?}/{keep:?}: {note}");
             assert!(!note.contains("version"), "{note}");
@@ -377,7 +377,7 @@ mod tests {
         let t = crit(None);
         let note = build(&NoteInput {
             events: vec![NoteEvent { source: &r, transition: &t, state: &st, projection: None, at: 11_520, owner_note: Some(&"n".repeat(500)) }],
-            host: "akzm.k2.dev",
+            host: "akri.k2.dev",
         });
         assert!(note.len() <= crate::sources::NOTE_MAX_BYTES, "{} bytes", note.len());
         assert!(note.contains(&format!("more; run `{CLI_NAME} sources show fleet`")), "{note}");
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn test_wakes_are_marked() {
         let r = row();
-        let n = build_test(&r, "akzm.k2.dev", Some("hi"));
+        let n = build_test(&r, "akri.k2.dev", Some("hi"));
         assert!(n.starts_with("[TEST] [source:fleet] This is a test from Settings; nothing is wrong."));
         assert!(n.contains("Owner's note: hi"));
         assert_eq!(title("fleet", "went red"), "source:fleet went red");

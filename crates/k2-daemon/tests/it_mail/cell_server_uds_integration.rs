@@ -929,7 +929,7 @@ fn urlencode(s: &str) -> String {
     out
 }
 
-/// 0.46.2 (Rosson 2026-10-18): over the cell socket too, an agent reads
+/// 0.46.2: over the cell socket too, an agent reads
 /// (plain, `after_seq`, `before_seq`) and posts only in the chat of a
 /// project its workspace is a member of, and posts as its own workspace.
 /// Another workspace's agent gets 403 `not_a_member` with no message text.

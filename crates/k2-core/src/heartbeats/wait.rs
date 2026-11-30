@@ -1,5 +1,5 @@
 //! S5 — creation traps (`.k2/prds/prd-heartbeat-firing-v1.md` HB33,
-//! HB35, Rosson decision D4).
+//! HB35, decision D4).
 //!
 //! - **Empty is not missing (HB33).** A WAKEUP.md that exists with an
 //!   empty body (the Settings/CLI scaffold before anyone writes

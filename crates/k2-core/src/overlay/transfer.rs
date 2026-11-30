@@ -6,7 +6,7 @@
 //! (`k2-threads-export/1`). Thread collection only: Chatter, ChatterLog and
 //! collected `gb:` conversations never travel. `inject` is dropped, text is
 //! re-run through the redactor (a belt), card expiry rows stay behind.
-//! Other people's posts travel too (Rosson R2) and become historical names.
+//! Other people's posts travel too and become historical names.
 //!
 //! **Import** (destination daemon, after the clone's identity is applied):
 //! each conversation lands under the clone's pin (`canonical`), its own
@@ -15,7 +15,7 @@
 //! a pin; `detached` read-only history otherwise). Every line gets a new id
 //! and seq, an [`ImportedMeta`] with the originals, and an imported author
 //! so nobody here sees the source owner's posts as "You". Open cards are
-//! closed. A divider line ("Imported from `sales` on rosson.k2.dev, …")
+//! closed. A divider line ("Imported from `sales` on rosita.k2.dev, …")
 //! sits above each imported history; the Thread continues live below it.
 //! Re-runs are no-ops (redb `import_ids`, keyed per line). Nothing here
 //! wakes an agent, injects into a PTY, pushes or federates.
@@ -268,7 +268,7 @@ impl ExportOptions {
 }
 
 /// This server as an import divider names it: its K2 Connect host
-/// (`rosson.k2.dev`), else the machine's host name, else "this computer".
+/// (`rosita.k2.dev`), else the machine's host name, else "this computer".
 pub fn default_source_host() -> String {
     let sub = crate::federation::address_notice::local_address().subdomain;
     // The zone strip waits for stored full names (A10); the name is the seam's.
@@ -896,7 +896,7 @@ impl Rewrite<'_> {
         r.to_string()
     }
 
-    /// "Imported from `sales` on rosson.k2.dev, 2026-10-16 (412 messages)",
+    /// "Imported from `sales` on rosita.k2.dev, 2026-10-16 (412 messages)",
     /// first above this conversation's imported lines (CL8: a plain text
     /// line from K2 on older viewers).
     fn divider(&self, conv: &ExportedConversation, project_id: &str) -> Option<(String, OverlayDoc)> {

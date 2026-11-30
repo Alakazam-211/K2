@@ -1,4 +1,4 @@
-//! Agents present settings cards (0.46.3, Rosson 2026-10-20): "agents
+//! Agents present settings cards (0.46.3): "agents
 //! should be able to present cards to the user so that they don't have to
 //! go hunting around in the settings to make those changes."
 //!

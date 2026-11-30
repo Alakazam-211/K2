@@ -376,12 +376,12 @@ fn a_tray_whose_roster_failed_names_every_part_that_did_not_land() {
         })
         .to_string(),
     };
-    let resp = tray_not_delivered("bob", "rosson.k2.dev", &two_file_spec(), roster);
+    let resp = tray_not_delivered("bob", "rosita.k2.dev", &two_file_spec(), roster);
     assert_eq!(resp.status, "502 Bad Gateway");
     let v = json(&resp);
     assert_eq!(
         v["error"],
-        "not delivered to bob::rosson.k2.dev (2 files: a.md, b.pdf): the roster step failed after 3 attempts \
+        "not delivered to bob::rosita.k2.dev (2 files: a.md, b.pdf): the roster step failed after 3 attempts \
          (last error: x). Nothing was delivered; send again."
     );
     assert_eq!(v["attempts"], 3, "the other fields stay");
@@ -390,11 +390,11 @@ fn a_tray_whose_roster_failed_names_every_part_that_did_not_land() {
         serde_json::json!({ "status": "queued", "reason": "the send step got no delivery after 3 attempts (last error: y)" })
             .to_string(),
     );
-    let v = json(&tray_queued_hint("bob", "rosson.k2.dev", &two_file_spec(), queued));
+    let v = json(&tray_queued_hint("bob", "rosita.k2.dev", &two_file_spec(), queued));
     assert_eq!(
         v["hint"],
         format!(
-            "2 files: a.md, b.pdf for bob::rosson.k2.dev is not delivered yet: the send step got no delivery after \
+            "2 files: a.md, b.pdf for bob::rosita.k2.dev is not delivered yet: the send step got no delivery after \
              3 attempts (last error: y). {} retries it from this server's outbox (next try in about 30 s); don't send it again.",
             k2_core::brand::PRODUCT_NAME
         )
@@ -562,11 +562,11 @@ fn a_tray_whose_send_is_unknown_says_so() {
         })
         .to_string(),
     );
-    let v = json(&tray_queued_hint("bob", "rosson.k2.dev", &two_file_spec(), unknown));
+    let v = json(&tray_queued_hint("bob", "rosita.k2.dev", &two_file_spec(), unknown));
     assert_eq!(
         v["hint"],
         format!(
-            "2 files: a.md, b.pdf for bob::rosson.k2.dev may or may not have been delivered: the other server didn't \
+            "2 files: a.md, b.pdf for bob::rosita.k2.dev may or may not have been delivered: the other server didn't \
              answer in time on the send step after 1 attempt (last error: y). {} retries it from this server's outbox \
              (next try in about 30 s); check with them before sending it again.",
             k2_core::brand::PRODUCT_NAME

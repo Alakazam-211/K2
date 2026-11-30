@@ -680,9 +680,9 @@ fn default_major_is_owner_only() {
 
 const FEEDBACK: &str = r#"{"major":17,"name":"feedback","port":5434,"dataDir":"/var/lib/postgresql/17/feedback","running":true,"startConf":"auto","k2Named":true,"walArchive":true,"systemId":"7354340000000000000","created":true}"#;
 
-/// akzm: 16/main on 5432 (K2's), the hand-made `17/k2db` on 5433, and a
+/// akri: 16/main on 5432 (K2's), the hand-made `17/k2db` on 5433, and a
 /// helper on protocol 15 that made `17/feedback` when asked.
-fn akzm_ops() -> FakeSystemOps {
+fn akri_ops() -> FakeSystemOps {
     let mut ops = FakeSystemOps::baked();
     ops.query_answers.insert("helper pgnamed".into(), String::new());
     ops.query_answers.insert("helper ensure-cluster 17-feedback --wal-archive".into(), FEEDBACK.into());
@@ -732,7 +732,7 @@ fn named_cluster_never_adopts_a_foreign_one() {
     bogus[1].k2_named = Some(true);
     assert_eq!(fold(&bogus).iter().find(|c| c.name == "k2db").unwrap().role, "foreign");
 
-    let ops = akzm_ops();
+    let ops = akri_ops();
     // It can't be (re)made, created into, restarted or reached by name.
     let e = ensure_named_cluster(&ops, 17, "k2db", None, false, &pid).unwrap_err();
     assert_eq!(e.code(), "cluster_refused", "{e:?}");
@@ -836,7 +836,7 @@ fn named_clusters_need_helper_15_and_send_nothing_before() {
     assert!(old.recorded().iter().all(|l| !l.contains("ensure-cluster")), "{:?}", old.recorded());
     // A cluster recorded while the helper was 15, then the helper rolled
     // back: databases in it refuse before any psql.
-    let new = akzm_ops();
+    let new = akri_ops();
     ensure_named_cluster(&new, 17, "feedback", None, true, &pid).unwrap();
     let secrets = MemSecretStore::default();
     match ops::create_database_in_cluster(&old, &secrets, &pid, 5, None, Some("feedback"), None, "feedback") {
@@ -879,7 +879,7 @@ fn named_cluster_route_gate() {
     reset(Some(16));
     record(16, 5432, "k2");
     let (pid, path) = insert_project("fb-route");
-    let ops = akzm_ops();
+    let ops = akri_ops();
     // The path as a JSON string (a Windows path's backslashes escaped).
     let project = serde_json::to_string(&path).expect("path as JSON");
     let body = |op: &str, extra: &str| format!(r#"{{"op":"{op}","project":{project}{extra}}}"#).into_bytes();
@@ -906,7 +906,7 @@ fn named_cluster_route_gate() {
     assert!(r.status.starts_with("200"), "{}", r.body);
     assert_eq!(lines_with(&ops, "helper systemctl restart 17-feedback").len(), 1, "{:?}", ops.recorded());
     // GET lists both, 17/k2db foreign; the owner sees health for K2's.
-    let mut ops2 = akzm_ops();
+    let mut ops2 = akri_ops();
     ops2.query_answers.insert(
         "helper clusters".into(),
         r#"{"clusters":[{"major":16,"name":"main","port":5432,"dataDir":"/var/lib/postgresql/16/main","running":true,"startConf":"auto"},
@@ -946,9 +946,9 @@ fn archive_answer(on: bool, changed: bool) -> String {
     v.to_string()
 }
 
-/// akzm with 17/feedback made (archiving on) by `pid`, and a helper on 18.
+/// akri with 17/feedback made (archiving on) by `pid`, and a helper on 18.
 fn archive_ops(pid: &str) -> FakeSystemOps {
-    let mut ops = akzm_ops();
+    let mut ops = akri_ops();
     ensure_named_cluster(&ops, 17, "feedback", None, true, pid).unwrap();
     ops.query_answers.insert("helper pgarchive".into(), String::new());
     ops.query_answers.insert("helper wal-archive 17-feedback off".into(), archive_answer(false, true));
@@ -1063,7 +1063,7 @@ fn cluster_archive_needs_helper_18_and_checks_the_answer() {
     reset(Some(16));
     record(16, 5432, "k2");
     let (pid, _) = insert_project("fb-archive-old");
-    let mut ops = akzm_ops();
+    let mut ops = akri_ops();
     let c = ensure_named_cluster(&ops, 17, "feedback", None, true, &pid).unwrap();
     // Helper 17: helper_needed, nothing sent.
     let e = archive_named(&ops, &c, false).unwrap_err();
@@ -1116,7 +1116,7 @@ fn health_carries_the_current_lsn() {
     reset(Some(16));
     record(16, 5432, "k2");
     let (pid, _) = insert_project("fb-health");
-    let mut ops = akzm_ops();
+    let mut ops = akri_ops();
     let mut c = ensure_named_cluster(&ops, 17, "feedback", None, true, &pid).unwrap();
     assert!(
         HEALTH_SQL.contains(
@@ -1161,7 +1161,7 @@ fn health_keeps_the_four_fields_backups_ship_reads() {
     reset(Some(16));
     record(16, 5432, "k2");
     let (pid, _) = insert_project("fb-ship");
-    let mut ops = akzm_ops();
+    let mut ops = akri_ops();
     let c = ensure_named_cluster(&ops, 17, "feedback", None, true, &pid).unwrap();
     ops.query_answers.insert(
         "helper clusters".into(),

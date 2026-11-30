@@ -694,7 +694,7 @@ impl DeskdManager {
         self.call(Op::ReleaseAll { reason }, CALL_TIMEOUT).map(|v| v.get("released").and_then(J::as_u64).unwrap_or(0))
     }
 
-    /// Shows ("Rosson is viewing this screen from MacBook over K2
+    /// Shows ("Rosita is viewing this screen from MacBook over K2
     /// Connect") or hides (`None`) the in-use banner.
     pub fn banner(&self, text: Option<String>) -> Result<(), DeskdError> {
         self.call(Op::Banner { text }, CALL_TIMEOUT).map(|_| ())

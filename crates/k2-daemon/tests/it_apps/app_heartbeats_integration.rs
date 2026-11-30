@@ -1,5 +1,5 @@
 //! App heartbeats surface (`.k2/prds/prd-app-heartbeats-surface-v1.md`
-//! AH1–AH25, vs-live AH26–AH34, Rosson R1–R3) through a real in-process
+//! AH1–AH25, vs-live AH26–AH34, R1–R3) through a real in-process
 //! daemon: dispatcher arms, route policy, caps, room jail, projection,
 //! rate limits, the fire-now lease, R2 WAKEUP.md file access, and the
 //! actor-stamped history (AH18) for owner, Connect user, agent and app.

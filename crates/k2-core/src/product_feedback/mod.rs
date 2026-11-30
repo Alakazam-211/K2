@@ -249,13 +249,13 @@ mod tests {
     }
 
     #[test]
-    fn endpoint_default_is_the_akzm_intake() {
+    fn endpoint_default_is_the_akri_intake() {
         let _env = crate::test_env::lock();
         let _g = crate::test_env::EnvVar::remove(ENDPOINT_ENV);
         assert_eq!(endpoint().as_deref(), DEFAULT_ENDPOINT);
         assert_eq!(has_service(), DEFAULT_ENDPOINT.is_some());
         if crate::brand::BRAND_ID == "k2" {
-            assert_eq!(endpoint().as_deref(), Some("https://feedback.akzm.k2.dev"));
+            assert_eq!(endpoint().as_deref(), Some("https://feedback.akri.k2.dev"));
         }
         let _h = crate::test_env::EnvVar::set(ENDPOINT_ENV, "http://127.0.0.1:9/ ");
         assert_eq!(endpoint().as_deref(), Some("http://127.0.0.1:9"));

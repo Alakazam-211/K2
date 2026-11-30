@@ -253,10 +253,10 @@ mod tests {
     fn tick_primes_then_reports_chat_and_status_changes() {
         let a = fresh();
         let a = a.as_str();
-        let gw = FakeGateway::start(json!([fixture::list_item(a, "Cortana")]));
+        let gw = FakeGateway::start(json!([fixture::list_item(a, "Corvina")]));
         let home = crate::test_support::TempHome::new();
         let sand = FakeSandData::create(home.path(), gw.port);
-        sand.add_agent(a, "Cortana", "x");
+        sand.add_agent(a, "Corvina", "x");
         // The entry the gateway will name as newest is in store.db (else
         // the agent would turn stale, a roster change).
         sand.add_entry(a, json!({"kind":"message","id":"e1","role":"user","content":"hi"}));
@@ -340,10 +340,10 @@ mod tests {
     #[test]
     fn tick_collects_every_new_store_row_of_a_current_agent_headless() {
         let id = uuid::Uuid::new_v4().to_string();
-        let gw = FakeGateway::start(json!([fixture::list_item(&id, "Cortana")]));
+        let gw = FakeGateway::start(json!([fixture::list_item(&id, "Corvina")]));
         let home = crate::test_support::TempHome::new();
         let sand = FakeSandData::create(home.path(), gw.port);
-        sand.add_agent(&id, "Cortana", "x");
+        sand.add_agent(&id, "Corvina", "x");
         sand.add_sample_chat(&id);
         let p = GrokBot::for_current_user();
         let mut seen = Seen::default();
@@ -368,7 +368,7 @@ mod tests {
         let closed = k2_core::test_env::ClosedPort::new();
         let port = closed.port();
         let sand = FakeSandData::create(home.path(), port);
-        sand.add_agent(a, "Cortana", "x");
+        sand.add_agent(a, "Corvina", "x");
         let p = GrokBot::for_current_user();
         let mut seen = Seen::default();
         let _ = tick(&p, &mut seen);

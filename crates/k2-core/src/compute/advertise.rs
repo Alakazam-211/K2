@@ -1,4 +1,4 @@
-//! "Machines you can use" (Rosson 2026-10-11), the node machine's half:
+//! "Machines you can use", the node machine's half:
 //! while "Make this computer a node" is on, this server tells the K2
 //! Connect control plane that it offers compute (node key, CPU, RAM, disk,
 //! enrollment state), so the owner's other servers can list it and switch
@@ -91,7 +91,7 @@ pub fn probe(node_home: &Path) -> Hardware {
     }
 }
 
-/// Host of a controller URL (`https://rosson.k2.dev/` → `rosson.k2.dev`).
+/// Host of a controller URL (`https://rosita.k2.dev/` → `rosita.k2.dev`).
 pub fn host_of(url: &str) -> String {
     let s = url.trim().to_ascii_lowercase();
     let s = s.split_once("://").map(|(_, r)| r.to_string()).unwrap_or(s);
@@ -354,9 +354,9 @@ mod tests {
 
     #[test]
     fn hosts_and_names() {
-        assert_eq!(host_of("https://Rosson.k2.dev/"), "rosson.k2.dev");
+        assert_eq!(host_of("https://Rosita.k2.dev/"), "rosita.k2.dev");
         assert_eq!(host_of("http://10.0.0.5:38471/x"), "10.0.0.5");
-        assert_eq!(host_of("rosson.k2.dev"), "rosson.k2.dev");
+        assert_eq!(host_of("rosita.k2.dev"), "rosita.k2.dev");
         assert_eq!(name_from_label("Mini_1"), "mini-1");
         assert_eq!(name_from_label("--"), "node");
         assert_eq!(name_from_label(&"a".repeat(40)).len(), 32);
@@ -370,16 +370,16 @@ mod tests {
         assert!(payload(&json!({"installed": true, "node": {"node_fp": "short"}}), "z13", &hw, &[], "1").is_none());
 
         let acks = vec![Ack { id: "o1".into(), ok: true, code: None }];
-        let p = payload(&status("online", Some("https://rosson.k2.dev")), "z13", &hw, &acks, "0.45.4").unwrap();
+        let p = payload(&status("online", Some("https://rosita.k2.dev")), "z13", &hw, &acks, "0.45.4").unwrap();
         assert_eq!(p["enabled"], true);
         assert_eq!(p["node_fp"], FP);
-        assert_eq!(p["controller"], "rosson.k2.dev");
+        assert_eq!(p["controller"], "rosita.k2.dev");
         assert_eq!(p["cpu_cores"], 8);
         assert_eq!(p["sas"], serde_json::Value::Null, "the code is only sent while pending");
         assert_eq!(p["acks"][0]["id"], "o1");
         assert!(p["acks"][0].get("code").is_none());
 
-        let p = payload(&status("pending", Some("https://rosson.k2.dev")), "z13", &hw, &[], "0.45.4").unwrap();
+        let p = payload(&status("pending", Some("https://rosita.k2.dev")), "z13", &hw, &[], "0.45.4").unwrap();
         assert_eq!(p["sas"], "123456");
 
         let mut s = status("unenrolled", Some("https://old.k2.dev"));
@@ -394,7 +394,7 @@ mod tests {
     fn controller_is_sent_only_when_connect_accepts_the_host() {
         let hw = Hardware::default();
         for (url, want) in [
-            ("https://rosson.k2.dev", json!("rosson.k2.dev")),
+            ("https://rosita.k2.dev", json!("rosita.k2.dev")),
             ("http://10.0.0.5:38471", json!("10.0.0.5")),
             ("http://[::1]:38471", serde_json::Value::Null),
             ("https://under_score.k2.dev", serde_json::Value::Null),
@@ -402,40 +402,40 @@ mod tests {
             let p = payload(&status("online", Some(url)), "z13", &hw, &[], "1").unwrap();
             assert_eq!(p["controller"], want, "{url}");
         }
-        assert!(valid_controller_host("rosson.k2.dev"));
+        assert!(valid_controller_host("rosita.k2.dev"));
         assert!(!valid_controller_host(""));
         assert!(!valid_controller_host(&"a".repeat(254)));
-        assert!(!valid_controller_host("Rosson.k2.dev"));
+        assert!(!valid_controller_host("Rosita.k2.dev"));
     }
 
     #[test]
     fn offers_apply_only_to_an_unenrolled_node_with_its_own_key() {
         let now = 1_800_000_000;
-        let good = offer("rosson", ticket("rosson", FP, "z13", now + 600));
+        let good = offer("rosita", ticket("rosita", FP, "z13", now + 600));
         match decide(&good, &status("unenrolled", None), now) {
             Decision::Apply { controller_url, name, .. } => {
                 // A bare label: this build's zone (k2.dev in brand k2).
-                assert_eq!(controller_url, format!("https://rosson.{}", crate::hosts::ZONE));
+                assert_eq!(controller_url, format!("https://rosita.{}", crate::hosts::ZONE));
                 assert_eq!(name, "z13");
             }
             d => panic!("expected apply, got {d:?}"),
         }
         // A fresh box of this build: its controller is under this build's zone.
         let at = |label: &str| format!("https://{label}.{}", crate::hosts::ZONE);
-        assert!(matches!(decide(&good, &status("revoked", Some(&at("rosson"))), now), Decision::Apply { .. }));
-        assert_eq!(decide(&good, &status("online", Some(&at("rosson"))), now), Decision::Skip { ok: true, code: "already_enrolled" });
+        assert!(matches!(decide(&good, &status("revoked", Some(&at("rosita"))), now), Decision::Apply { .. }));
+        assert_eq!(decide(&good, &status("online", Some(&at("rosita"))), now), Decision::Skip { ok: true, code: "already_enrolled" });
         assert_eq!(decide(&good, &status("offline", Some(&at("other"))), now), Decision::Skip { ok: false, code: "enrolled_elsewhere" });
         let mut busy = status("unenrolled", None);
         busy["enrollRequestPending"] = json!(true);
         assert_eq!(decide(&good, &busy, now), Decision::Skip { ok: false, code: "busy" });
 
-        let expired = offer("rosson", ticket("rosson", FP, "z13", now - 1));
+        let expired = offer("rosita", ticket("rosita", FP, "z13", now - 1));
         assert_eq!(decide(&expired, &status("unenrolled", None), now), Decision::Skip { ok: false, code: "offer_expired" });
-        let other_key = offer("rosson", ticket("rosson", &"cd".repeat(32), "z13", now + 600));
+        let other_key = offer("rosita", ticket("rosita", &"cd".repeat(32), "z13", now + 600));
         assert_eq!(decide(&other_key, &status("unenrolled", None), now), Decision::Skip { ok: false, code: "wrong_node" });
-        let mislabelled = offer("evil", ticket("rosson", FP, "z13", now + 600));
+        let mislabelled = offer("evil", ticket("rosita", FP, "z13", now + 600));
         assert_eq!(decide(&mislabelled, &status("unenrolled", None), now), Decision::Skip { ok: false, code: "bad_offer" });
-        let garbage = Offer { id: "x".into(), controller_sub: "rosson".into(), ticket: "!!".into(), exp: 0 };
+        let garbage = Offer { id: "x".into(), controller_sub: "rosita".into(), ticket: "!!".into(), exp: 0 };
         assert_eq!(decide(&garbage, &status("unenrolled", None), now), Decision::Skip { ok: false, code: "bad_offer" });
     }
 
@@ -450,20 +450,20 @@ mod tests {
             Decision::Apply { controller_url, .. } => Some(controller_url),
             _ => None,
         };
-        assert_eq!(apply("rosson"), Some(format!("https://rosson.{}", crate::hosts::ZONE)), "a bare label: this build's zone");
+        assert_eq!(apply("rosita"), Some(format!("https://rosita.{}", crate::hosts::ZONE)), "a bare label: this build's zone");
         for z in crate::hosts::BOX_NAME_ZONES {
-            assert_eq!(apply(&format!("rosson.{z}")), Some(format!("https://rosson.{z}")), "{z}");
-            assert_eq!(apply(&format!("rosson.{z}.{z}")), None, "{z} doubled");
+            assert_eq!(apply(&format!("rosita.{z}")), Some(format!("https://rosita.{z}")), "{z}");
+            assert_eq!(apply(&format!("rosita.{z}.{z}")), None, "{z} doubled");
             assert_eq!(apply(&format!("a.b.{z}")), None, "two labels under {z}");
         }
-        for bad in ["rosson.example.com", "rosson.partner.example", ".k2.dev", "under_score.k2.dev"] {
+        for bad in ["rosita.example.com", "rosita.partner.example", ".k2.dev", "under_score.k2.dev"] {
             assert_eq!(apply(bad), None, "{bad}");
         }
         match crate::brand::BRAND_ID {
-            "k5" => assert_eq!(apply("rosson.k2.dev").as_deref(), Some("https://rosson.k2.dev"), "a k2.dev controller, from a K5 node"),
+            "k5" => assert_eq!(apply("rosita.k2.dev").as_deref(), Some("https://rosita.k2.dev"), "a k2.dev controller, from a K5 node"),
             "k2" => {
-                assert_eq!(apply("rosson").as_deref(), Some("https://rosson.k2.dev"), "as before");
-                assert_eq!(apply("rosson.k5.dev").as_deref(), Some("https://rosson.k5.dev"));
+                assert_eq!(apply("rosita").as_deref(), Some("https://rosita.k2.dev"), "as before");
+                assert_eq!(apply("rosita.k5.dev").as_deref(), Some("https://rosita.k5.dev"));
             }
             _ => {}
         }
@@ -484,9 +484,9 @@ mod tests {
     fn answers_parse_with_and_without_offers() {
         let a: Answer = serde_json::from_str(r#"{"ok":true}"#).unwrap();
         assert!(a.offers.is_empty());
-        let a: Answer = serde_json::from_str(r#"{"ok":true,"next_poll_secs":30,"offers":[{"id":"o","controller_sub":"rosson","ticket":"t","exp":5}]}"#).unwrap();
+        let a: Answer = serde_json::from_str(r#"{"ok":true,"next_poll_secs":30,"offers":[{"id":"o","controller_sub":"rosita","ticket":"t","exp":5}]}"#).unwrap();
         assert_eq!(a.next_poll_secs, Some(30));
-        assert_eq!(a.offers[0].controller_sub, "rosson");
+        assert_eq!(a.offers[0].controller_sub, "rosita");
     }
 
     #[test]

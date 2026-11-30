@@ -238,35 +238,35 @@ fn guide(args: &[&str]) -> String {
 /// default after the freeze (GS45): edit the data, update this table, add
 /// one WHATS_NEW line ("Gardens that sync with K2's default get X").
 const FROZEN: &[(&str, &str)] = &[
-    // 0.46.4 (GS45, Rosson 2026-10-23): `[columns] stack = "tiles"`: widgets
+    // 0.46.4 (GS45): `[columns] stack = "tiles"`: widgets
     // stacked in a column are separate glass tiles (a column's `joined =
     // true` keeps one panel). WHATS_NEW: "Stacked Garden cards are separate
     // tiles".
     ("frame", "d09075560b416cf4"),
     ("template:k2.blank@1", "3243f8b8edef13c3"),
-    // 0.45.6 (GS45, Rosson 2026-10-15): Garden 1 gets K2 Companion's pin
+    // 0.45.6 (GS45): Garden 1 gets K2 Companion's pin
     // grid, settings cog and activity drawer (`pins`, `settings`,
     // `activity-drawer`; off by default in widget-props).
-    // 0.46.0 (GS45, Rosson 2026-10-16): Garden 1 takes K2 Companion's look:
+    // 0.46.0 (GS45): Garden 1 takes K2 Companion's look:
     // the Glass theme (`theme`), nine pins (`pin-limit`) and Recent agents
     // first (`recent-first`; both props unset by default in widget-props).
     // 0.46.1 (GS45, thread-read-v1 Zen defaults): Garden 1's mute bell
     // (`mute = true`; off by default in widget-props).
     ("template:k2.texting@1", "dcf00349d9e1314f"),
-    // 0.46.0 (GS45, plan-agent-status-unify-v1, Rosson 2026-10-16): working
+    // 0.46.0 (GS45, plan-agent-status-unify-v1): working
     // is the theme accent in basic, midnight and paper, and the bone text
     // colour in haunted (its accent sits too near the needs-you orange).
     // 0.46.1 (GS45, polish lane): an `ok` colour for finished work in
     // basic, glass and haunted (paper and midnight take basic's).
     ("theme:basic", "11c438f504e8ae19"),
-    // 0.46.0 (GS45, Rosson 2026-10-16): K2 Companion's look, Garden 1's
+    // 0.46.0 (GS45): K2 Companion's look, Garden 1's
     // default theme; working is its accent (#0a84ff) like the others.
-    // 0.46.11 (GS45, Rosson 2026-11-10): the activity drawer takes K2
+    // 0.46.11 (GS45): the activity drawer takes K2
     // Companion's proportions (`[shape] drawer-radius = 17`). WHATS_NEW:
     // "Gardens that sync with K2's default get the phone's activity drawer".
     ("theme:glass", "9c8839d688923df6"),
-    // The Diary's study (Rosson 2026-10-08), new in 0.45.1; 0.45.2 draws
-    // a creepier one (haunted-background-2.webp; GS45, Rosson 2026-10-08).
+    // The Diary's study, new in 0.45.1; 0.45.2 draws
+    // a creepier one (haunted-background-2.webp; GS45).
     ("theme:haunted", "8f38cf1f22b2735f"),
     ("theme:midnight", "f0ecc58c374f1766"),
     ("theme:paper", "a9f7198592fa9474"),
@@ -274,7 +274,7 @@ const FROZEN: &[(&str, &str)] = &[
     // 0.46.3 r10 (GS45, prd-garden-column-collapse-and-agent-list-v1 A2):
     // `agents.list-from`, with no default (null), and `list` among the
     // modes: a synced Garden's page doesn't change.
-    // Fleet Ops 2 (GS45, Rosson 2026-10-24): `conversation.pick`, with no
+    // Fleet Ops 2 (GS45): `conversation.pick`, with no
     // default (null): a synced Garden's page doesn't change.
     ("widget-props", "d8fa4b0a0b4f2653"),
 ];
@@ -841,10 +841,10 @@ fn gs51_news_catalog_updates_and_seen() {
     let f = ZenFiles::with_defaults(&z, fake_set(|s| with_diary(s, 1)));
     let news = f.news().expect("news");
     let ids: Vec<&str> = news["items"].as_array().expect("items").iter().filter_map(|i| i["id"].as_str()).collect();
-    // The Kanban is new catalog data in 0.45.7 (Rosson 2026-10-15), the
-    // Workbench in 0.46.7 (workbench-v1, Rosson 2026-10-29), the Board and
-    // the Compute Garden in 0.46.8 (plan-board-garden-v1, Rosson 2026-11-01;
-    // Rosson 2026-11-03). By catalog order.
+    // The Kanban is new catalog data in 0.45.7, the
+    // Workbench in 0.46.7 (workbench-v1), the Board and
+    // the Compute Garden in 0.46.8 (plan-board-garden-v1).
+    // By catalog order.
     assert_eq!(
         ids,
         vec!["catalog:diary", "catalog:kanban", "catalog:board", "catalog:workbench", "catalog:compute"],
@@ -943,7 +943,7 @@ fn release_0466() -> Defaults {
     })
 }
 
-/// 0.45.7 (Rosson 2026-10-15): a computer that already saw the Diary
+/// 0.45.7: a computer that already saw the Diary
 /// (every 0.45.x one) gets the Kanban as one "New in the Garden catalog"
 /// item; making a Kanban Garden, or Seen, clears it. A fresh computer sees
 /// it as the catalog, not as new (GS38). The upgrade lands on a catalog of
@@ -984,7 +984,7 @@ fn gs51_the_kanban_is_new_in_the_catalog() {
     assert!(fresh.find_garden("Kanban").is_none(), "never preinstalled");
 }
 
-/// 0.46.7 (workbench-v1, Rosson 2026-10-29): a computer on 0.46.6, which
+/// 0.46.7 (workbench-v1): a computer on 0.46.6, which
 /// already saw the Diary and the Kanban, gets the Workbench as one "New in
 /// the Garden catalog" item and no update item (a new catalog Garden moves
 /// none of yours); making a Workbench Garden, or Seen, clears it. A fresh
@@ -1035,7 +1035,7 @@ fn the_workbench_is_new_in_the_catalog_after_0466() {
     assert!(fresh.find_garden("Workbench").is_none(), "never preinstalled");
 }
 
-/// 0.46.8 (plan-board-garden-v1, Rosson 2026-11-01): a computer on 0.46.7,
+/// 0.46.8 (plan-board-garden-v1): a computer on 0.46.7,
 /// which already saw the rest of the catalog, gets the Board as one "New in
 /// the Garden catalog" item, whose description says it's a Beta that adding
 /// turns on. Making a Board Garden, or Seen, clears it. A fresh computer sees
@@ -1085,8 +1085,8 @@ fn the_board_is_new_in_the_catalog_after_0467() {
     assert!(fresh.find_garden("Board").is_none(), "never preinstalled");
 }
 
-/// 0.46.8 (Rosson 2026-11-03: "We'll include it in the list of available
-/// canvases"): a computer that saw the rest of the catalog gets the Compute
+/// 0.46.8 (it is in the list of available
+/// canvases): a computer that saw the rest of the catalog gets the Compute
 /// Garden as one "New in the Garden catalog" item (never a Garden of its
 /// own), named Compute and saying what it shows; one on 0.46.7 gets the
 /// Board and it, in catalog order. Making a Compute Garden, or Seen, clears
@@ -1140,12 +1140,12 @@ fn the_compute_garden_is_new_in_the_catalog() {
     assert!(fresh.find_garden("Compute").is_none(), "never preinstalled");
 }
 
-/// 0.46.1 (Rosson 2026-10-18; GS21, GS45, never-revert): K2's default
+/// 0.46.1 (GS21, GS45, never-revert): K2's default
 /// Kanban moved to `k2:kanban@2` (the Thread panel in K2's Thread look,
-/// K2 Companion's colours); 0.46.3 (Rosson 2026-10-20) moved it to
+/// K2 Companion's colours); 0.46.3 moved it to
 /// `k2:kanban@3` (the panel never moves a reader who scrolled up), then to
-/// `k2:kanban@4` (Thread parity). 0.46.4 (Rosson 2026-10-24, "the Kanban
-/// should get the same update") moves it to `kanban-5.toml`: the board
+/// `k2:kanban@4` (Thread parity). 0.46.4 (the Kanban
+/// gets the same update) moves it to `kanban-5.toml`: the board
 /// `k2:kanban@5` beside K2's own Conversation (`pick = "all"`, following
 /// the board) in a folded "Thread" column. A Kanban Garden that syncs with
 /// K2's default (made from `k2.kanban@1` to `@4`) draws that page now and
@@ -1222,7 +1222,7 @@ fn release_0460() -> Defaults {
     fake_set(strip_0461)
 }
 
-/// Take 0.46.0's Garden 1 look out of a set (Rosson 2026-10-16): the Glass
+/// Take 0.46.0's Garden 1 look out of a set: the Glass
 /// theme, Garden 1's `theme = "glass"`, `pin-limit = 9`, `recent-first =
 /// true` and those two props. Also takes out everything newer (0.46.1).
 fn strip_0460(s: &mut DefaultsSet) {
@@ -1260,7 +1260,7 @@ fn release_0455() -> Defaults {
     })
 }
 
-/// Rosson 2026-10-15 (0.45.6): upgrading from 0.45.5 puts Garden 1's K2
+/// 0.45.6: upgrading from 0.45.5 puts Garden 1's K2
 /// Companion port on the What's new side card (the dog ear): one update
 /// item for the synced Garden 1, none for Garden 2, and the copies line
 /// for an own copy of Garden 1's page, whose look doesn't move.
@@ -1276,7 +1276,7 @@ fn gs51_garden1_companion_port_is_news_after_0455() {
     write_garden(&f, &g2, CONTENT_ONLY.as_bytes());
     let mine = new_garden(&f, "mine", "texting", Some(LAYOUT_ONLY));
     // Synced Gardens whose look K2's 0.45.6 change doesn't touch: Diaries
-    // (k2.diary@1, as on Rosson's box, and today's k2.diary@2) and a blank one.
+    // (k2.diary@1, as on the box, and today's k2.diary@2) and a blank one.
     let diary1 = new_garden(&f, "Diary 2", "k2.diary@1", None);
     let diary2 = new_garden(&f, "Diary now", "diary", None);
     let blank = new_garden(&f, "blank", "blank", None);
@@ -1400,7 +1400,7 @@ fn gs54_garden1_thread_read_is_news_after_0460() {
     assert_eq!(f.news().expect("news")["items"], json!([]), "the card shows it once");
 }
 
-/// Rosson 2026-10-16 (0.46.0): Garden 1 takes K2 Companion's look: the
+/// 0.46.0: Garden 1 takes K2 Companion's look: the
 /// Glass theme, a pin grid of nine (`pin-limit = 9`) and Recent agents
 /// first on (`recent-first = true`). Upgrading from 0.45.7: the synced
 /// Garden 1 gets all of it and one update item on the What's new card; a
@@ -1494,7 +1494,7 @@ fn gs53_garden1_glass_look_is_news_after_0457() {
     assert_eq!((t["name"].clone(), t["scope"].clone()), (json!("paper"), json!("garden")), "{t}");
 }
 
-/// Rosson 2026-10-16: `pin-limit` is a whole number from 1 to 99; anything
+/// `pin-limit` is a whole number from 1 to 99; anything
 /// else is refused with the range.
 #[test]
 fn gs53_pin_limit_is_a_whole_number_in_range() {

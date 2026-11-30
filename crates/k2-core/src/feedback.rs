@@ -503,7 +503,7 @@ fn sentinel_sql_list() -> String {
 
 /// The statuses the Tickets badge counts: a ticket still waiting for an
 /// answer and one marked Needs discussion. Same set as the board's
-/// "Waiting on me" filter (`isWaitingOnSomeone`, Rosson 2026-10-16).
+/// "Waiting on me" filter (`isWaitingOnSomeone`).
 const BADGE_STATUSES_SQL: &str = "('waiting','needs_discussion')";
 
 /// Host-wide Tickets badge count: tickets that are `waiting` or
@@ -1145,15 +1145,15 @@ mod tests {
         )
         .expect("create with files");
         assert_eq!(item.file_count, 2);
-        let c = add_comment_with_files(&item.id, "rosson", "", &[file("shot.png")]).expect("file-only comment");
+        let c = add_comment_with_files(&item.id, "rosita", "", &[file("shot.png")]).expect("file-only comment");
         assert_eq!((c.body.as_str(), c.attachments.len()), ("", 1));
-        assert!(add_comment_with_files(&item.id, "rosson", "  ", &[]).is_err(), "no text and no files");
-        let (answered, ac) = set_answer_with_files(&item.id, "rosson", "B", &[file("why.md")]).expect("answer with files");
+        assert!(add_comment_with_files(&item.id, "rosita", "  ", &[]).is_err(), "no text and no files");
+        let (answered, ac) = set_answer_with_files(&item.id, "rosita", "B", &[file("why.md")]).expect("answer with files");
         assert_eq!(answered.status, "answered");
         assert_eq!(ac.attachments[0].path, "why.md");
-        assert!(set_answer_with_files(&item.id, "rosson", " ", &[file("x.md")]).is_err(), "an answer needs its text");
+        assert!(set_answer_with_files(&item.id, "rosita", " ", &[file("x.md")]).is_err(), "an answer needs its text");
         let eleven: Vec<_> = (0..11).map(|i| file(&format!("f{i}.md"))).collect();
-        assert!(add_comment_with_files(&item.id, "rosson", "x", &eleven).is_err(), "at most 10 per message");
+        assert!(add_comment_with_files(&item.id, "rosita", "x", &eleven).is_err(), "at most 10 per message");
 
         let (item, comments) = get_with_comments(&item.id).expect("show");
         assert_eq!(item.file_count, 4);
@@ -1491,7 +1491,7 @@ mod tests {
         assign(&mine_waiting, "owner");
         let mine_talk = insert_ticket(&conn, "proj-p", "needs_discussion", "mine, talk", 101);
         // Display-name match is case-insensitive and ignores spaces.
-        assign(&mine_talk, " Rosson ");
+        assign(&mine_talk, " Rosita ");
         // Assigned to me twice (owner + display name) still counts once.
         assign(&mine_talk, "owner");
         let mine_answered = insert_ticket(&conn, "proj-p", "answered", "mine, answered", 102);
@@ -1502,7 +1502,7 @@ mod tests {
         assign(&alices, "alice");
         insert_ticket(&conn, "proj-p", "needs_discussion", "unassigned", 105);
 
-        let me = vec!["owner".to_string(), "rosson".to_string()];
+        let me = vec!["owner".to_string(), "rosita".to_string()];
         assert_eq!(count_waiting_for_with(&conn, &me).expect("count"), 2);
         assert_eq!(count_waiting_for_with(&conn, &["ALICE".to_string()]).expect("count"), 1);
         assert_eq!(count_waiting_for_with(&conn, &[]).expect("count"), 0);
@@ -1528,7 +1528,7 @@ mod tests {
         };
         let a1 = insert_ticket(&conn, "proj-a", "waiting", "a1", 100);
         assign(&a1, "owner");
-        assign(&a1, "Rosson");
+        assign(&a1, "Rosita");
         let a2 = insert_ticket(&conn, "proj-a", "needs_discussion", "a2", 101);
         assign(&a2, "alice");
         insert_ticket(&conn, "proj-a", "answered", "a3 closed-ish", 102);
@@ -1537,7 +1537,7 @@ mod tests {
         insert_ticket(&conn, "_orphan", "waiting", "sentinel", 105);
         insert_ticket(&conn, "gone-workspace", "waiting", "removed", 106);
 
-        let me = vec!["owner".to_string(), " rosson ".to_string()];
+        let me = vec!["owner".to_string(), " rosita ".to_string()];
         let by = count_waiting_by_project_with(&conn, &me).expect("by project");
         assert_eq!(
             by.into_iter().collect::<Vec<_>>(),

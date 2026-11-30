@@ -680,7 +680,7 @@ fn signer_pairing_is_a_persons_and_the_sas_stays_here() {
     let ws = operating_ws("sig");
     let signer = SigningKey::generate().unwrap();
     let t0 = compute::now();
-    let (code, hello, mut pending) = sp::signer_begin(&signer, "mac-b", t0).unwrap();
+    let (code, hello, mut pending) = sp::signer_begin(&signer, "mac-q", t0).unwrap();
     let prefix = code.split('.').nth(1).unwrap().to_string();
     let body = |tok: Option<String>| json!({"code": code, "hello": hello, "confirmToken": tok});
     assert_eq!(call(SIGNER_ADD, &agent(&ws), body(Some(token(trust::CONFIRM_SIGNER, &format!("add:{prefix}"), "owner")))).unwrap_err().1, tcodes::PERSON_ONLY);
@@ -1537,7 +1537,7 @@ fn names_come_from_the_pairing_never_the_peer() {
     let k = roster.encode();
     test_seams::set_fed(Some(Box::new(move |_to: &str, kind: &str, _p: &Value| {
         assert_eq!(kind, KIND_OWNER_KEY);
-        Ok(json!({"ownerId": "rosson.k2.dev", "rosterKey": k, "keyFp": "x", "ownerServerFp": "e".repeat(64)}))
+        Ok(json!({"ownerId": "rosita.k2.dev", "rosterKey": k, "keyFp": "x", "ownerServerFp": "e".repeat(64)}))
     })));
     let ws = operating_ws("m2");
     let e = call(SEATS_REQUEST, &agent(&ws), json!({"owner": OWNER, "lane": "ci-standard"})).unwrap_err();
@@ -1549,7 +1549,7 @@ fn names_come_from_the_pairing_never_the_peer() {
     test_seams::set_owner_id(Some(OWNER));
     let client_fp = "c".repeat(64);
     let code = pairing::EnrollString::new(&pairing::new_code().unwrap(), &client_fp).unwrap().render();
-    let ask = |url: &str| json!({"seat": "s-1", "controllerFp": client_fp, "controllerUrl": url, "label": "rosson.k2.dev (your own server)", "lane": "ci-standard", "code": code});
+    let ask = |url: &str| json!({"seat": "s-1", "controllerFp": client_fp, "controllerUrl": url, "label": "rosita.k2.dev (your own server)", "lane": "ci-standard", "code": code});
     let e = receive(&"d".repeat(64), CLIENT, KIND_SEAT_REQUEST, &ask("https://evil.example")).unwrap_err();
     assert_eq!(e.code, tcodes::BAD_ARGS, "{}", e.hint);
     let out = receive(&"d".repeat(64), CLIENT, KIND_SEAT_REQUEST, &ask(&format!("https://{CLIENT}"))).unwrap();

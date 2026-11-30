@@ -20,7 +20,7 @@
 //! the owner or an Admin in person any way; an agent only narrows its own
 //! workspace's ([`change`] says which a request is).
 //!
-//! **New nodes join (0.46.18, Rosson 2026-11-23).** A list follows new
+//! **New nodes join (0.46.18).** A list follows new
 //! nodes by default: a node newly added to this server joins every list
 //! that exists ([`follow_new_node`]), so a new machine never waits on a
 //! person per list. A person may fix a list (`k2 compute allow-nodes

@@ -3,7 +3,7 @@
 //! wire shape, `{screens: [{label?, canvas?, widgets: [{id, height?,
 //! config?}]}]}`; what needs the page's widgets is [`cross_check_phone`].
 //!
-//! One Garden, two versions (Rosson 2026-11-03): this table never decides
+//! One Garden, two versions: this table never decides
 //! whether a Garden shows on a phone. It is the layout inside the Garden.
 //!
 //! Against the file's own `[[widget]]` blocks every finding is an error.

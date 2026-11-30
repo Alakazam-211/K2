@@ -1,6 +1,6 @@
 //! Hosted mail forwards: the k2.db store (migrations 0256, 0260,
 //! prd-hostmail-external-forwarding-v1 §3.2, §3.6, §3.7; vs-live FW-A5,
-//! FW-A6, FW-A8; Rosson 2026-11-02: several destinations, opt-out).
+//! FW-A6, FW-A8: several destinations, opt-out).
 //!
 //! One row per (mailbox, destination); at most one live (not `removed`) row
 //! per pair and [`MAX_DESTINATIONS`] per mailbox. The daemon writes the

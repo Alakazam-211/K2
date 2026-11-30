@@ -81,11 +81,11 @@ fn an_agent_voids_only_its_own_cards_and_never_a_secret_card() {
     pin(&project_id, &conv);
     let agent = passport_params(&project_id, &handle);
 
-    // A card someone else posted (the owner token, as "rosson"): the agent
+    // A card someone else posted (the owner token, as "rosita"): the agent
     // can't dismiss it. (An owner-token ask with no `from`, or `k2`, is
     // stamped with the room handle, the agent's own name, so the card's
     // `from` is what tells them apart.)
-    let persons = ask_as(&HashMap::new(), &handle, "rosson");
+    let persons = ask_as(&HashMap::new(), &handle, "rosita");
     assert_error_code(&void(&agent, &handle, &persons), "403 Forbidden", "card_not_yours");
     assert_eq!(choice_of(&conv, &persons).status, "pending");
     // Its own card: as before.

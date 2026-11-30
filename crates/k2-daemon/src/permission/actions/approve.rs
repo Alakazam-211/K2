@@ -4,7 +4,7 @@
 //! An agent without the permission is refused `approve_request_off` by
 //! `POST /cli/approve/request`; with cards on, that refusal ends with
 //! "Ask with: k2 permission request approve.request". Who it may then ask
-//! is a separate rule (Rosson's question 3): by default only the person it
+//! is a separate rule: by default only the person it
 //! works for; anyone else allows it for themselves.
 //!
 //! - **Who answers:** an Owner or Admin (the `/cli/approve/agents` floor),

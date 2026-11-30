@@ -18,7 +18,7 @@
 //! **Transport.** macOS: deskd is a LaunchAgent and listens on
 //! `~/.k2/run/deskd.sock` (0600 in a 0700 folder), one connection at a time,
 //! with a code-signature check of the peer (ordinary hygiene, not a
-//! boundary: same-user code is accepted for v1, Rosson 2026-11-10). Right
+//! boundary: same-user code is accepted for v1). Right
 //! after `hello`, deskd sends one byte carrying the frames pipe's read end.
 //! Linux: the daemon spawns deskd as a child; requests on stdin, replies and
 //! events on stdout, frames on fd 3 (the k2-simhelper way).

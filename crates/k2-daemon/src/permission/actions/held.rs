@@ -23,7 +23,7 @@
 //! approves both"). The asked-for values must be the asking workspace's
 //! own: another workspace's held item reads as "no such item of yours".
 //!
-//! **Current state (§6.2, Rosson Q1).** Approved elsewhere (in Settings,
+//! **Current state (§6.2).** Approved elsewhere (in Settings,
 //! on the CLI) is `AlreadyDone`; denied, withdrawn, expired, failed or
 //! changed since the ask is `Moved` (`bad_params` at the ask, `stale` at
 //! the click).
@@ -151,7 +151,7 @@ pub(crate) static APPS_APPROVE: ActionSpec = ActionSpec {
     area: Area::Held,
     params: &[one("request", ParamKind::HeldRequest)],
     // An Owner or Admin login approves, each confirming with their own login
-    // password (Rosson 2026-11-15); the route checks it again at the click.
+    // password; the route checks it again at the click.
     // Open cards stored at `owner` move in place
     // (`apps::held_cards::open_cards_to_admins`).
     floor: Floor::Admin,

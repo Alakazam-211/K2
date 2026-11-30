@@ -2798,7 +2798,7 @@ mod tests {
     fn wiki_site_host_guard() {
         use k2_core::tunnel::subdomains::SubdomainMap;
         let mut map = SubdomainMap::default();
-        map.primary = "rosson".into();
+        map.primary = "rosita".into();
         map.targets.insert("brain".into(), "127.0.0.1:7420".into());
         map.targets.insert("other".into(), "127.0.0.1:9999".into());
         map.targets.insert("lh".into(), "http://localhost:7420/".into());
@@ -2809,22 +2809,22 @@ mod tests {
         assert!(ok("localhost:7420"));
         assert!(ok("LOCALHOST:7420"));
         assert!(ok("[::1]:7420"));
-        assert!(ok(&bz("brain.rosson")), "the published label");
-        assert!(ok(&format!("{}:443", bz("brain.rosson"))));
-        assert!(ok(&bz("lh.rosson")));
+        assert!(ok(&bz("brain.rosita")), "the published label");
+        assert!(ok(&format!("{}:443", bz("brain.rosita"))));
+        assert!(ok(&bz("lh.rosita")));
         assert!(!ok("127.0.0.1:7421"), "another port");
         assert!(!ok("127.0.0.1"), "no port");
         assert!(!ok("evil.example:7420"), "rebinding name");
         assert!(!ok("evil.example"));
-        assert!(!ok(&bz("other.rosson")), "label for a different listener");
-        assert!(!ok(&bz("rosson")), "primary routes to the daemon");
-        assert!(!ok(&bz("nope.rosson")), "unknown label");
+        assert!(!ok(&bz("other.rosita")), "label for a different listener");
+        assert!(!ok(&bz("rosita")), "primary routes to the daemon");
+        assert!(!ok(&bz("nope.rosita")), "unknown label");
         assert!(!site_host_allowed(None, 7420, &map));
         assert!(!site_host_allowed(Some(" "), 7420, &map));
 
         assert!(site_origin_allowed(None, "127.0.0.1:7420"));
         assert!(site_origin_allowed(Some("http://127.0.0.1:7420"), "127.0.0.1:7420"));
-        assert!(site_origin_allowed(Some("https://brain.rosson.k2.dev"), "brain.rosson.k2.dev"));
+        assert!(site_origin_allowed(Some("https://brain.rosita.k2.dev"), "brain.rosita.k2.dev"));
         assert!(!site_origin_allowed(Some("http://evil.example"), "127.0.0.1:7420"));
         assert!(!site_origin_allowed(Some("null"), "127.0.0.1:7420"));
         assert!(!site_origin_allowed(Some("http://127.0.0.1:7421"), "127.0.0.1:7420"));

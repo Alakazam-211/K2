@@ -1,4 +1,4 @@
-//! `sew.owner-handoff` (Rosson 2026-10-28): a "Manage Sew" agent asks
+//! `sew.owner-handoff`: a "Manage Sew" agent asks
 //! for Sew's web app to be opened as its install owner, and the owner
 //! answers on a permission card.
 //!
@@ -76,7 +76,7 @@ pub(crate) static OWNER_HANDOFF: ActionSpec = ActionSpec {
 /// The card's route wall: an agent's call to the emergency rollback.
 pub(crate) const ROLLBACK_ROUTE: &str = "/cli/sew/server/rollback";
 
-/// `sew.rollback-data-loss` (Rosson 2026-10-28): a "Manage Sew" agent asks
+/// `sew.rollback-data-loss`: a "Manage Sew" agent asks
 /// for Sew to be rolled back across a schema change (after an upgrade that
 /// changed Sew's data, e.g. 0.3.1 → 0.5.0). Only the Owner answers, with a
 /// confirm bound to this request. On Allow K2 runs the same steps as

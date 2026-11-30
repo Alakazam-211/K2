@@ -1,5 +1,5 @@
 //! `k2 zen inspect <bundle-or-folder>`: a static report an agent reads
-//! before it adds a Garden it received (Rosson 2026-10-11: importing a
+//! before it adds a Garden it received (importing a
 //! Garden is an agent workflow, never a button click; a received
 //! `.k2garden` is distrusted by default).
 //!

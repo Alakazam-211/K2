@@ -323,7 +323,7 @@ fn apply_delete(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     applied(&r, concat!("Deleted. ", product_name!(), " keeps a copy in history."))
 }
 
-// ── zen.sign, its twin (0.46.5 S0, Rosson's addition) ───────────────
+// ── zen.sign, its twin (0.46.5 S0, the addition) ───────────────
 
 /// Where the person signs by hand: the widget's History.
 const WIDGET_HISTORY: SettingsRef =

@@ -1,5 +1,5 @@
 //! An agent's grants on its OWN workspace's Apps (audit-app-agent-access-0464
-//! §4, Rosson 2026-10-26: "agents must be able to make test users").
+//! §4: agents must be able to make test users).
 //!
 //! | step | with "Let this agent manage its Apps' users" (`apps.manage-users`, 0225) | without |
 //! |---|---|---|

@@ -926,7 +926,7 @@ pub fn summarize(node: &str, verb: &str, args: &Value) -> String {
 }
 
 /// `servers.limits` in plain words, with the share it changes from
-/// (0.46.9, Rosson 2026-11-05: "Raise rosson.k2.dev's share on rig1-mac:
+/// (0.46.9, e.g. "Raise rosita.k2.dev's share on rig1-mac:
 /// CPUs 7 → 10, memory 8 → 14 GB"). `server` is the server's label;
 /// `before` its current share (`ShareLimits` as JSON, plus `priority` when
 /// known). A value `before` lacks shows only the new one. What the owner
@@ -1397,8 +1397,8 @@ mod tests {
             "network": "no-lan", "priority": false});
         let raise = json!({"server": "slot:2", "set": {"max_mem_gb": 14, "max_cpus": 10}});
         assert_eq!(
-            summarize_limits_change("rig1-mac", "rosson.k2.dev", &raise, &before),
-            "Raise rosson.k2.dev's share on rig1-mac: CPUs 7 → 10, memory 8 GB → 14 GB"
+            summarize_limits_change("rig1-mac", "rosita.k2.dev", &raise, &before),
+            "Raise rosita.k2.dev's share on rig1-mac: CPUs 7 → 10, memory 8 GB → 14 GB"
         );
         let mixed = json!({"server": "x", "set": {"max_cpus": 4, "gate": true, "max_job_secs": 14400}, "for_secs": 0, "priority": true});
         assert_eq!(
@@ -1484,7 +1484,7 @@ mod tests {
         assert_eq!(validate_step("policy.set", &json!({"network": "none", "mem_cap_gb": 4})).unwrap(), Class::Privileged);
         assert_eq!(validate_step("policy.set", &json!({"network": "full"})).unwrap(), Class::Privileged);
         assert_eq!(validate_step("homes.private", &json!({})).unwrap(), Class::Privileged, "root on people's files: always the owner");
-        assert_eq!(validate_step("homes.private", &json!({"homes": ["/Users/rosson"]})).unwrap(), Class::Privileged);
+        assert_eq!(validate_step("homes.private", &json!({"homes": ["/Users/rosita"]})).unwrap(), Class::Privileged);
         for bad in [json!({"homes": []}), json!({"homes": ["rel"]}), json!({"homes": "/Users/x"}), json!({"evil": 1})] {
             assert_eq!(validate_step("homes.private", &bad).unwrap_err().0, codes::BAD_ARGS, "{bad}");
         }

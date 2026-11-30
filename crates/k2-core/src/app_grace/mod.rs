@@ -1,9 +1,9 @@
-//! The 0.46.0 App "grace" release (Rosson's cross-over plan, 2026-10-14).
+//! The 0.46.0 App "grace" release (the cross-over plan, 2026-10-14).
 //!
 //! 0.46.0 adds the new ways for existing Apps (`k2 publish run --cmd`
 //! services such as a customer's Jobs BFF) and removes nothing. The
-//! cut-over for EXISTING services is not set (Rosson 2026-10-26: "leave the
-//! --cmd services since we're still patching up issues with the runtime";
+//! cut-over for EXISTING services is not set (the
+//! --cmd services stay while the runtime is still being patched;
 //! it was planned for 0.46.4, 0.46.2 and 0.46.1 before that): they keep
 //! running, and each service's agent moves it to an App itself when ready,
 //! with "Build and run Apps" on. Nothing enforces a cut-over: 0.46.1+
@@ -27,9 +27,9 @@ pub mod scan;
 pub mod token_uses;
 
 /// No release removes the old ways for existing `--cmd` services
-/// (inherited environment, owner token, unwalled). Rosson 2026-10-26:
-/// "leave the --cmd services since we're still patching up issues with the
-/// runtime". Nothing ever enforced a cut-over (0.46.1+ gates only NEW
+/// (inherited environment, owner token, unwalled). The
+/// --cmd services stay while the
+/// runtime is still being patched. Nothing ever enforced a cut-over (0.46.1+ gates only NEW
 /// agent `--cmd` services), so no text names one: a legacy service keeps
 /// running and its agent moves it to an App when ready.
 ///
@@ -72,7 +72,7 @@ pub const LEGACY_HINT: &str = concat!(cli_name!(), " study app-move");
 mod tests {
     #[test]
     fn no_cutover_is_set_and_the_label_says_it_keeps_running() {
-        // Rosson 2026-10-26: no release removes --cmd services; no text
+        // No release removes --cmd services; no text
         // names one.
         assert_eq!(super::CUTOVER_RELEASE, None);
         assert!(!super::cutover_now());

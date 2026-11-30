@@ -21,7 +21,7 @@ fn write(p: &std::path::Path, b: &[u8]) {
 
 /// R25/R28: the file compiled into this K2 parses, passes the check, and
 /// names Hearth (chat family) and Meet (meet family, one per box), each
-/// under the licence Rosson ruled (2026-11-04).
+/// under its agreed licence.
 #[test]
 fn the_compiled_catalog_is_well_formed() {
     let c = catalog().expect("the compiled-in catalog loads");

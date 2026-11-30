@@ -90,7 +90,7 @@ pub(super) fn ensure_schema(conn: &Connection) -> Result<(), String> {
 //
 // A role of an App an agent last wrote: that makes it the agent's to edit
 // (`role_is_agents`), when it names a room outside the agent's workspace. It
-// limits nobody: the role has the scopes (Rosson 2026-11-03). The mark is written
+// limits nobody: the role has the scopes. The mark is written
 // by the write itself, on the row it wrote, in its transaction ([`note_role_conn`]):
 // never from a field of a request, and a mark that can't be written undoes the
 // change. A box-wide role is never marked. The owner's write clears it.

@@ -4,7 +4,7 @@
 //! after a retention window (~30 days by default). K2's SQLite rows
 //! (`workspace_sessions.session_id` etc.) outlive them, leaving sessions
 //! that can never be resumed — the file behind the id is simply gone.
-//! Verified on Rosson's machine 2026-07-08: 10 of 30 DB-tracked sessions
+//! Verified on a real machine 2026-07-08: 10 of 30 DB-tracked sessions
 //! had no `.jsonl` anywhere.
 //!
 //! Defense: a daily sweep COPIES (never moves — moving breaks
@@ -18,8 +18,7 @@
 //! Copies are incremental: a file is re-copied only when the source is
 //! newer than the archived copy. `memory/` subtrees are skipped (not a
 //! reap target). Restore (copying an archive back so a session resumes
-//! again) and DB reference-map reconciliation are planned follow-ups —
-//! see Rosson 2026-07-08.
+//! again) and DB reference-map reconciliation are planned follow-ups.
 //!
 //! Naming: `session-archive` (dash) per house convention
 //! (connect-hosts.json, heartbeat-projects.txt, claude-auth-refresh.*).

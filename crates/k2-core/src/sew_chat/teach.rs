@@ -1,6 +1,6 @@
 //! What an agent is taught about `k2 chat` and `k2 hostchat` (S30 K21).
 //!
-//! Rosson (2026-10-15): hide the verbs an agent can't use. Three gates, read
+//! Hide the verbs an agent can't use. Three gates, read
 //! per workspace ([`gates_for_path`]):
 //! - **Sew on** — a `sew_server` row whose status isn't `removed`/`disabled`.
 //! - **Has access** — at least one `sew_chat_access` row for the workspace.

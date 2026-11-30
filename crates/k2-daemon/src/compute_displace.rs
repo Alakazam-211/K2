@@ -1,5 +1,5 @@
 //! Displacement (0.46.18, research-compute-release-transitions-v1 rev 2,
-//! as Rosson trimmed it): a CI-tier job that can't start may end one of
+//! as trimmed): a CI-tier job that can't start may end one of
 //! this server's own running Standard jobs on the node it needs. The
 //! displaced run comes back as a new generation of the SAME job (same id,
 //! no retry used, `wait --follow` and `fetch` carry on to its final run).

@@ -1,5 +1,5 @@
 //! `focus-groups.create name=`, `focus-groups.rename group= to=` and
-//! `focus-groups.assign target= group=` (0.46.17, Rosson): a manager agent
+//! `focus-groups.assign target= group=` (0.46.17): a manager agent
 //! asks a person to create or rename a focus group, or to put a workspace in
 //! one (`group=none` takes it out). The agent can't do it itself:
 //! `POST /cli/focus-groups/create|update|assign` refuse its passport with

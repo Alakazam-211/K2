@@ -15,7 +15,7 @@
 //!
 //! `None` when none is usable.
 //!
-//! **Why the unit's own dir (akzm, 2026-10-24).** A system unit running as
+//! **Why the unit's own dir (akri, 2026-10-24).** A system unit running as
 //! a normal user is not a logind session. With no linger and logind's
 //! default `RemoveIPC=yes`, systemd-logind deletes `/run/user/<uid>` and
 //! every `/dev/shm` file the user owns when that user's last login session
@@ -402,7 +402,7 @@ pub fn darwin_user_temp_dir() -> Option<PathBuf> {
     (!s.is_empty()).then(|| PathBuf::from(s))
 }
 
-// ── logind check (akzm, 2026-10-24) ──────────────────────────────────
+// ── logind check (akri, 2026-10-24) ──────────────────────────────────
 
 /// K2 dirs systemd-logind may delete under a running daemon, found by
 /// [`logind_risk`] (the vault doctor and the boot WARN).
@@ -895,7 +895,7 @@ mod tests {
     fn logind_risk_needs_no_linger_and_a_logind_owned_dir() {
         let dirs = |v: &[&str]| v.iter().map(|s| p(s)).collect::<Vec<_>>();
         let r = fake_root(&[], &[]);
-        // The akzm case: both dirs, no linger, default RemoveIPC.
+        // The akri case: both dirs, no linger, default RemoveIPC.
         let risk = logind_risk_at(&r, &dirs(&["/run/user/1001/k2", "/dev/shm/k2-1001/secrets"]), 1001, "k2", true)
             .expect("at risk");
         assert_eq!(risk.dirs, dirs(&["/run/user/1001/k2", "/dev/shm/k2-1001/secrets"]));

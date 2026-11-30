@@ -1246,7 +1246,7 @@ fn grant_revoke(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::
 
 /// Every workspace with its "Allow compute nodes" switch and grants, plus
 /// the default limits a toggle applies. Owner/admin. (Settings → Cores → Compute
-/// no longer lists agents, Rosson 2026-10-11; kept for the CLI/scripts.)
+/// no longer lists agents; kept for the CLI/scripts.)
 fn agents_list(who: &Who) -> R<serde_json::Value> {
     need_admin(who)?;
     let db = k2_core::db::shared();
@@ -1297,7 +1297,7 @@ fn agents_list(who: &Who) -> R<serde_json::Value> {
 
 /// The one writer behind an agent's compute toggle — Settings →
 /// Workspaces → <agent> → Agent → "Allow compute nodes"
-/// (`/cli/agent-access/set` toggle `compute`, Rosson 2026-10-11) and the
+/// (`/cli/agent-access/set` toggle `compute`) and the
 /// older `/cli/compute/agents/set`. On: the workspace switch plus a grant
 /// on every active node (default limits, or the ones sent); nodes added
 /// later are granted on confirm ([`compute::access::grant_new_node`]).
@@ -1838,7 +1838,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
         None => None,
     };
     let mem_bytes = mem_bytes.or(mem_auto.as_ref().map(|(b, _)| *b));
-    // `--mem` is required (Rosson 10-28): without it the job reserves the
+    // `--mem` is required: without it the job reserves the
     // default (clamped to a smaller node below) and a notice says to set
     // it. The node stops a job that goes over (`failed/mem_cap`), and only
     // starts one when its slots and memory both fit.
@@ -2380,7 +2380,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
         ));
         Tier::Normal
     } else if tier_ask == Tier::Priority && priority_open(&ws.id, None) >= tiers::PRIORITY_CAP {
-        // The per-workspace Priority cap (Rosson 10-28): more run Standard.
+        // The per-workspace Priority cap: more run Standard.
         notices.push(notice(
             tiers::codes::PRIORITY_CAP_REACHED,
             format!(
@@ -2917,7 +2917,7 @@ fn tier_from(v: &serde_json::Value) -> R<Tier> {
     }
 }
 
-/// `--why "<reason>"`: required with Priority (Rosson 10-28), one line,
+/// `--why "<reason>"`: required with Priority, one line,
 /// shown in the queue and `k2 compute status`. Exit 2 without it.
 fn why_from(v: &serde_json::Value, tier: Tier) -> R<Option<String>> {
     let why = s(v, "why").map(str::trim).filter(|w| !w.is_empty());
@@ -4368,8 +4368,8 @@ fn local_status(who: &Who) -> R<serde_json::Value> {
     Ok(crate::compute_local::status())
 }
 
-/// The machine owner's word: owner only, never a passport (Rosson
-/// 2026-10-08: agents never pause or resume a node).
+/// The machine owner's word: owner only, never a passport (agents
+/// never pause or resume a node).
 fn local_control(who: &Who, body: &[u8], action: &str) -> R<serde_json::Value> {
     need_owner(who)?;
     let v = json_body(body)?;
@@ -4495,7 +4495,7 @@ mod tests {
 
     #[test]
     fn route_urls_private_only_for_plaintext() {
-        assert!(route_ok("https://rosson.k2.dev"));
+        assert!(route_ok("https://rosita.k2.dev"));
         assert!(route_ok("http://192.168.1.5:38471"));
         assert!(route_ok("http://100.101.2.3:1"));
         assert!(route_ok("ws://127.0.0.1:9"));
@@ -4673,13 +4673,13 @@ mod tests {
     }
 
     /// `--repo` (0.46.6): a multi-repo workspace whose root isn't a repo
-    /// (k2-cores) ships one nested repo at its own HEAD (or a worktree's),
+    /// (k2-coral) ships one nested repo at its own HEAD (or a worktree's),
     /// under its own project key; the caller's folder in another repo
     /// isn't the job's cwd; escapes and `.k2/` are refused.
     #[test]
     fn a_nested_repo_ships_on_its_own() {
         let d = std::env::temp_dir().join(format!("k2-compute-src-nested-{}-{}", std::process::id(), compute::now()));
-        let ws_dir = d.join("k2-cores");
+        let ws_dir = d.join("k2-coral");
         let init = |at: &Path, file: &str| -> String {
             std::fs::create_dir_all(at).expect("mkdir");
             git(at, &["init", "-q"]);
@@ -4698,7 +4698,7 @@ mod tests {
         std::fs::write(wt.join("base.rs"), "y\n").expect("write");
         git(&wt, &["commit", "-q", "-am", "x"]);
         let wt_head = git(&wt, &["rev-parse", "HEAD"]);
-        let ws = Ws { id: "ws-cores".into(), path: ws_dir.to_str().expect("utf8").into(), handle: "k2-cores".into() };
+        let ws = Ws { id: "ws-cores".into(), path: ws_dir.to_str().expect("utf8").into(), handle: "k2-coral".into() };
         let go = |v: serde_json::Value| -> (R<(Src, SourceInfo)>, Vec<String>) {
             let mut w = vec![];
             let r = source_for(&ws, &v, &d.join("blob.dirty.tar"), &mut w);
@@ -4742,7 +4742,7 @@ mod tests {
         assert_eq!(e.code, codes::NOT_A_REPO);
         assert!(e.hint.contains("--repo"), "{}", e.hint);
         // The jail.
-        for bad in ["../k2-cores/k2-multiplayer-base", ".k2", "/etc", "k2-multiplayer-base/..", "nope"] {
+        for bad in ["../k2-coral/k2-multiplayer-base", ".k2", "/etc", "k2-multiplayer-base/..", "nope"] {
             let (r, _) = go(serde_json::json!({"repo": bad}));
             assert_eq!(r.err().map(|e| e.code), Some(REPO_INVALID), "{bad}");
         }

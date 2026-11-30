@@ -764,7 +764,7 @@ pub fn is_mail_manage_surface(path: &str) -> bool {
             // the offsite destination are not here (owner-only, later slices).
             | "/cli/mail/backup/plan"
             | "/cli/mail/backup/set"
-            // Calendars S4 (Rosson's 0.45.0 rule): groups and calendar
+            // Calendars S4 (the 0.45.0 rule): groups and calendar
             // sharing — an IT agent may change any calendar permission;
             // the handlers refuse only a change that widens the calling
             // agent's own access (agent_creds::refuse_self_widening).
@@ -1317,7 +1317,7 @@ mod tests {
         assert!(k2_core::app_settings::load().linked_calendars);
     }
 
-    /// Calendars S4 (Rosson's 0.45.0 rule): groups and calendar sharing
+    /// Calendars S4 (the 0.45.0 rule): groups and calendar sharing
     /// are on the mail-manage surface — owner/admin always, an IT agent
     /// (mail-manage on) too, any other agent refused — and never on the
     /// owner-only classifier. POST-only paths answer 405 on GET.

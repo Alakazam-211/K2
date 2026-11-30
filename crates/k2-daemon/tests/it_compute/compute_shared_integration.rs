@@ -210,7 +210,7 @@ fn view(role: Role, running: u32, queued: u32) -> ShareView {
         slot: if role == Role::Owner { 0 } else { 1 },
         shared: true,
         servers: 2,
-        owner_label: (role == Role::Tenant).then(|| "rosson.k2.dev".to_string()),
+        owner_label: (role == Role::Tenant).then(|| "rosita.k2.dev".to_string()),
         state: ServerStatus::Active,
         limits: ShareLimits::new_server(Trust::Own, false),
         running,
@@ -355,12 +355,12 @@ async fn a_named_run_goes_into_a_shared_nodes_queue() {
         let db = k2_core::db::shared();
         let n = store::node_by_id(&db.lock(), "shr-1").unwrap();
         assert!(n.is_tenant() && n.shared, "the offer's share is mirrored");
-        assert_eq!(n.owner_label.as_deref(), Some("rosson.k2.dev"));
+        assert_eq!(n.owner_label.as_deref(), Some("rosita.k2.dev"));
     }
     let r = get(d.port, "/cli/compute/nodes", OWNER, "").await;
     let n = j(&r)["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "rig2-mac").cloned().unwrap();
     assert_eq!(n["share"]["role"], "tenant");
-    assert_eq!(n["share"]["ownerLabel"], "rosson.k2.dev");
+    assert_eq!(n["share"]["ownerLabel"], "rosita.k2.dev");
     assert_eq!(n["share"]["servers"], 2);
     assert!(n["share"]["line"].as_str().unwrap().starts_with("running 0/1 · queued 0/10"), "{}", n["share"]);
 
@@ -377,7 +377,7 @@ async fn a_named_run_goes_into_a_shared_nodes_queue() {
     let r = post(d.port, "/cli/compute/run", OWNER, json!({"node": "rig2-mac", "workspace": ws.id, "argv": ["true"], "noSource": true, "plan": true})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let p = j(&r);
-    assert_eq!((p["shared"].as_bool(), p["owner"].as_str(), p["class"].as_str()), (Some(true), Some("rosson.k2.dev"), Some("interactive")));
+    assert_eq!((p["shared"].as_bool(), p["owner"].as_str(), p["class"].as_str()), (Some(true), Some("rosita.k2.dev"), Some("interactive")));
     assert_eq!(p["yourShare"]["role"], "tenant");
     assert_eq!(p["quote"]["startsNow"], true, "running 0/1, nothing queued, no quote yet");
 
@@ -973,7 +973,7 @@ async fn a_tenant_node_gets_no_node_admin() {
     assert_eq!((r.status, code(&r).as_str()), (403, "not_node_owner"), "{}", r.body);
     let r = get(d.port, "/cli/compute/nodes/servers", OWNER, "node=ten-1").await;
     assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!((j(&r)["role"].as_str(), j(&r)["owner"].as_str()), (Some("tenant"), Some("rosson.k2.dev")));
+    assert_eq!((j(&r)["role"].as_str(), j(&r)["owner"].as_str()), (Some("tenant"), Some("rosita.k2.dev")));
     let h = k2_core::compute::proto::health::Health::default();
     compute_ws::test_frame("ten-1", Frame::Health(h));
     let db = k2_core::db::shared();
@@ -1075,7 +1075,7 @@ async fn servers_add_is_held_one_at_a_time_and_hides_the_binding() {
     let _old = compute_ws::test_attach("own-old", offer(&["admin", "job-wall"], 0, None));
     let _mac = compute_ws::test_attach("own-mac", offer(&["admin", "job-wall", FEATURE_SERVERS], 0, None));
     let code_fp = "ABCDE-FGHJK.0123456789abcdef";
-    let add = |node: &str, trust: &str| json!({"node": node, "url": "https://baden.k2.dev", "code": code_fp, "trust": trust});
+    let add = |node: &str, trust: &str| json!({"node": node, "url": "https://bixby.k2.dev", "code": code_fp, "trust": trust});
     let r = post(d.port, "/cli/compute/nodes/servers/add", OWNER, add("own-old", "own")).await;
     assert_eq!((r.status, code(&r).as_str()), (409, "node_too_old"), "{}", r.body);
     let r = post(d.port, "/cli/compute/nodes/servers/add", OWNER, add("own-mac", "team")).await;
@@ -1104,7 +1104,7 @@ async fn servers_add_is_held_one_at_a_time_and_hides_the_binding() {
     let r = get(d.port, "/cli/compute/admin/requests", OWNER, "state=open").await;
     assert!(!r.body.contains(&k2_core::compute::proto::pairing::code_binding("ABCDEFGHJK")), "listings hide it too");
     // Revoke: the owner only, never a passport.
-    let r = post(d.port, "/cli/compute/nodes/servers/revoke", &passport(&ws), json!({"node": "own-1", "server": "baden.k2.dev"})).await;
+    let r = post(d.port, "/cli/compute/nodes/servers/revoke", &passport(&ws), json!({"node": "own-1", "server": "bixby.k2.dev"})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "owner_only"), "{}", r.body);
 
     // The mirror: `servers` asks the node (servers.list) and keeps the list.
@@ -1145,7 +1145,7 @@ async fn servers_add_is_held_one_at_a_time_and_hides_the_binding() {
                     expires_at: None,
                     expires_in_secs: None,
                     added_at: 1,
-                    added_by: "local:rosson".into(),
+                    added_by: "local:rosita".into(),
                     running: 0,
                     queued: 0,
                     cpu_secs_today: 0,
@@ -1159,8 +1159,8 @@ async fn servers_add_is_held_one_at_a_time_and_hides_the_binding() {
                     cap: Some(3),
                     solo: false,
                     servers: vec![
-                        entry(0, "rosson.k2.dev", ServerStatus::Active, Trust::Own, ShareLimits::owner(2, 8, 16, 100, k2_core::compute::proto::share::Network::On)),
-                        entry(1, "baden.k2.dev", ServerStatus::Pending, Trust::Team, ShareLimits::new_server(Trust::Team, false)),
+                        entry(0, "rosita.k2.dev", ServerStatus::Active, Trust::Own, ShareLimits::owner(2, 8, 16, 100, k2_core::compute::proto::share::Network::On)),
+                        entry(1, "bixby.k2.dev", ServerStatus::Pending, Trust::Team, ShareLimits::new_server(Trust::Team, false)),
                         entry(2, "old.k2.dev", ServerStatus::Refused, Trust::Own, ShareLimits::new_server(Trust::Own, false)),
                     ],
                 })

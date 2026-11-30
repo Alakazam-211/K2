@@ -233,7 +233,7 @@ fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
 fn seed_tunnel() {
     k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
         token: "tun-tok-feedback".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "rosita".to_string(),
         ..Default::default()
     })
     .expect("seed tunnel config");
@@ -364,7 +364,7 @@ async fn a_send_waits_for_the_service_then_goes_with_the_box_token() {
     let r = e.relay.requests().last().cloned().expect("relay call");
     assert_eq!((r.method.as_str(), r.path.as_str()), ("POST", "/api/identity/assert"));
     assert_eq!(r.header("Authorization"), Some("Bearer tun-tok-feedback"));
-    assert_eq!(r.header("X-K2-Subdomain"), Some("rosson"));
+    assert_eq!(r.header("X-K2-Subdomain"), Some("rosita"));
     assert_eq!(r.json(), json!({ "aud": e.intake.base }));
     let sub = e.intake.requests().last().cloned().expect("intake call");
     assert_eq!((sub.method.as_str(), sub.path.as_str()), ("POST", "/v1/submissions"));

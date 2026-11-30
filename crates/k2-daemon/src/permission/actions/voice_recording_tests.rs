@@ -82,7 +82,7 @@ fn only_a_plain_start_level_change_is_the_cards() {
     assert_ne!(ask_as(&Caller::Invalid, json!({ "startLevel": "member" })), mine, "a bad token gets its own refusal first");
 }
 
-/// Rosson's card: a Member's Allow is refused and a Deny changes nothing;
+/// The card: a Member's Allow is refused and a Deny changes nothing;
 /// an Admin's Allow (a confirm bound to the request) sets the level as
 /// them; then `access_changed` goes to each login whose right to start a
 /// recording changed, and to no one else.

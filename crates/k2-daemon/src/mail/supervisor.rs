@@ -429,7 +429,7 @@ pub fn stalwart_unit_state() -> String {
 /// the fallback when `ReloadTlsCertificates` failed after a cert plant.
 /// Rides the one restart chain ([`super::imap_listeners::restart_once`]):
 /// the mail helper when it is installed, else `sudo -n
-/// /usr/bin/systemctl restart stalwart` (boxes such as akzm have no
+/// /usr/bin/systemctl restart stalwart` (boxes such as akri have no
 /// helper, but their sudoers allows systemctl). No open door is a loud
 /// error. Not `hostmail disable`.
 pub fn restart_stalwart_to_reload_tls() -> Result<(), String> {

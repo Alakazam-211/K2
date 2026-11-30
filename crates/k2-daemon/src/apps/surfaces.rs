@@ -1,5 +1,5 @@
 //! Room-scope surfaces for 0.46.1 (`prd-room-scope-surfaces-v1` §3.2,
-//! Rosson's two-per-release rule): **R9 `room.members`** and **R16
+//! the two-per-release rule): **R9 `room.members`** and **R16
 //! `app.self` / `app.usage`** (+ the Garden's `widget.self`, G2). One
 //! reveal = both surfaces: each is one catalog row with the App transport
 //! (the gateway) and the Garden transport (`/cli/zen/call`, this
@@ -381,7 +381,7 @@ fn garden_app(verb: &str, o: &serde_json::Map<String, J>) -> Result<AppRow, Data
 }
 
 /// `room.members`, `app.self`, `app.usage` for a Garden widget. A Garden
-/// acts as the owner (Rosson 2026-10-11): every name, any local App.
+/// acts as the owner: every name, any local App.
 pub fn garden_call(verb: &str, args: &[J]) -> Result<J, DataError> {
     match verb {
         "room.members" => {

@@ -1,4 +1,4 @@
-//! Permission cards on by default (0.46.11, Rosson 2026-11-10), end to end
+//! Permission cards on by default (0.46.11), end to end
 //! on a real in-process daemon with a temp `$HOME`:
 //!
 //! 1. **A fresh server** (no settings file): the boot pass leaves it alone,

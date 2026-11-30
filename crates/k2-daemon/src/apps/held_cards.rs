@@ -355,7 +355,7 @@ pub(crate) fn close_decided(r: &reqs::AppRequest) -> usize {
 }
 
 /// Cards raised before 0.46.13 were stored for the owner alone (floor
-/// `owner`); now an Owner or Admin login approves (Rosson 2026-11-15). Each
+/// `owner`); now an Owner or Admin login approves. Each
 /// open `apps.approve` request still at `owner` takes the catalog's floor
 /// and the hash of today's words (the consequences line changed with it),
 /// and its card's view is rewritten in place: the same card, same id, now

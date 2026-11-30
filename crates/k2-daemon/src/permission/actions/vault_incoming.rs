@@ -1,7 +1,7 @@
-//! `vault.incoming.accept id= [as=] [replace=yes]` (0.46.10, Rosson
-//! 2026-11-07: "when a person must act, the agent presents a one-tap card on
+//! `vault.incoming.accept id= [as=] [replace=yes]` (0.46.10:
+//! when a person must act, the agent presents a one-tap card on
 //! the normal permission-card path, desktop Thread and phone, never 'go type
-//! a command' or 'go find it in Settings'").
+//! a command' or 'go find it in Settings').
 //!
 //! Another agent sent this workspace a secret (`k2 vault send NAME --to
 //! <agent>`, delivery `hd_…`) and it waits for a person here
@@ -32,7 +32,7 @@
 //!   id=hd_… as=OTHER --why "…"` (Beta on).
 //! - **Who answers:** the owner token, an Owner or an Admin login. The
 //!   decide route also lets a Member keep a secret for a workspace; the
-//!   card is narrower on purpose (Rosson 2026-11-07: owner or Admin).
+//!   card is narrower on purpose (owner or Admin).
 //! - **Who asks:** K2 itself, or the receiving agent for its OWN pending
 //!   deliveries only. Anything else is refused at request time in the same
 //!   words as an id that doesn't exist.
@@ -145,7 +145,7 @@ fn has_secret(vault: &k2_vault::LocalVault, workspace_id: &str, name: &str) -> b
         .is_ok()
 }
 
-/// The sender, in words: `sales (on this server)` or `sales on rosson.k2.dev`.
+/// The sender, in words: `sales (on this server)` or `sales on rosita.k2.dev`.
 fn from_words(peer: &str) -> String {
     match peer.split_once("::") {
         Some((agent, host)) => format!("{agent} on {host}"),

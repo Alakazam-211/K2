@@ -3,7 +3,7 @@
 //!
 //! Before 0.46.0 every clone door admitted any Connect login (`token_ok`,
 //! Member floor). The gate narrows that with two owner-set switches, both
-//! **on by default** (Rosson's D2, 2026-10-16), so nothing changes until
+//! **on by default** (the D2, 2026-10-16), so nothing changes until
 //! the owner restricts it:
 //!
 //! - Settings → General → "Allow cloning agents to people's personal

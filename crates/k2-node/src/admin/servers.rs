@@ -746,7 +746,7 @@ fn write_line(ctx: &Ctx, f: &mut ServersFile, slot: Slot, label: &str, n: &NewLi
         }
         write_file(&ctx.config_dir, f).map_err(failed)?;
     }
-    // Protocol 7 (§3.4, Rosson Q1/Q2): the new server's package policy, set
+    // Protocol 7 (§3.4, Q1/Q2): the new server's package policy, set
     // once at share time when the owner hasn't written one: K2's profiles
     // for other people's servers, official repos for the owner's own.
     // Best effort: a failure leaves it at `list` (today's rule), said so.
@@ -1364,7 +1364,7 @@ mod tests {
         let pin = crate::identity::Pin {
             controller_fp: owner.fingerprint(),
             controller_public_key_pem: owner.spki_pem(),
-            routes: vec!["https://rosson.k2.dev".into()],
+            routes: vec!["https://rosita.k2.dev".into()],
             node_id: "n0".into(),
             name: "mini-1".into(),
             enrolled_at: 1,
@@ -1406,7 +1406,7 @@ mod tests {
         assert_eq!(f.owner, t.owner.fingerprint());
         assert_eq!(f.max_servers, share::MAX_SLOTS, "no cap by default (0.46.20): every slot");
         let o = f.entry(0).unwrap();
-        assert_eq!((o.label.as_str(), o.weight, o.gate, o.max_running), ("rosson.k2.dev", 1, true, 3));
+        assert_eq!((o.label.as_str(), o.weight, o.gate, o.max_running), ("rosita.k2.dev", 1, true, 3));
         let b = f.entry(1).unwrap();
         assert_eq!((b.label.as_str(), b.state, b.trust, b.expires_at), ("zoe.k2.dev", ShareState::Pending, Trust::Own, None));
         assert_eq!(b.pending_until, t.ctx.now + PENDING_SECS);
@@ -1678,7 +1678,7 @@ mod tests {
         let pin = crate::identity::Pin {
             controller_fp: r.ctl.fingerprint(),
             controller_public_key_pem: r.ctl.spki_pem(),
-            routes: vec!["https://rosson.k2.dev".into()],
+            routes: vec!["https://rosita.k2.dev".into()],
             node_id: "n0".into(),
             name: "mini-1".into(),
             enrolled_at: 1,

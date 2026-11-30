@@ -537,7 +537,7 @@ fn the_chart_lists_every_agent_and_the_dotted_layer() {
     assert_eq!(billing["placedBy"], "auto");
 }
 
-// ── the night stagger and the wake governor (Rosson 2026-11-10) ──────
+// ── the night stagger and the wake governor ──────
 
 /// Each head's run lines, by head.
 fn runs_by_head(w: &Fake) -> BTreeMap<String, Vec<DateTime<Utc>>> {

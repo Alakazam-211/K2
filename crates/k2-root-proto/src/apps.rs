@@ -271,7 +271,7 @@ pub const CONMON: &[&str] = &[
 /// Podman ≥ 5: Quadlet `Notify=healthy` and pasta by default (stage W §2.2).
 pub const PODMAN_MIN_MAJOR: u32 = 5;
 
-/// The distro packages box prep installs (Rosson 2026-10-14: Podman + crun
+/// The distro packages box prep installs (Podman + crun
 /// from the distro by default; youki is opt-in).
 /// skopeo: the daemon (not k2app, which has no network) fetches the pinned
 /// base image by digest into an OCI archive (slice 3).
@@ -333,8 +333,8 @@ pub fn gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
 }
 /// AppArmor's userspace (`apparmor_parser`), added to box prep's install
-/// when the kernel has AppArmor on and the parser is missing (Rosson
-/// 2026-10-16). Debian/Ubuntu and Arch name it `apparmor` (the parser is in
+/// when the kernel has AppArmor on and the parser is missing.
+/// Debian/Ubuntu and Arch name it `apparmor` (the parser is in
 /// it; `apparmor-utils` isn't needed). dnf distros run SELinux, so K2 has
 /// no fixed name there and says so instead.
 pub const APT_APPARMOR_PACKAGES: &[&str] = &["apparmor"];
@@ -2260,7 +2260,7 @@ mod tests {
 
     /// prd-named-pg-clusters-v1 §9a (0.46.11): the per-App table has no
     /// band-wide Postgres accept; each App reaches only its rule's database
-    /// ports, so a hand-made staging cluster in the band (akzm's `17/k2db`
+    /// ports, so a hand-made staging cluster in the band (akri's `17/k2db`
     /// on 5433) is out of every App's reach.
     #[test]
     fn per_app_table_admits_only_each_apps_database_ports() {

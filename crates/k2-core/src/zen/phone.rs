@@ -1,6 +1,6 @@
 //! A Garden's mobile layout: `page.phone` (contract-gardens-phone rev 2 §A).
 //!
-//! **One Garden, two versions (Rosson 2026-11-03):** every device shows the
+//! **One Garden, two versions:** every device shows the
 //! same list of Gardens. A Garden is never left off a phone's list; one with
 //! no mobile version uses the default layout. A widget may be left out of
 //! `page.phone`, which is a layout choice inside the Garden. There is no

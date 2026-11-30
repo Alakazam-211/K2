@@ -905,7 +905,7 @@ mod custom_tests {
         assert!(!crate::apps::routes::is_post_route("/cli/app/domains"));
     }
 
-    /// Rosson 2026-11-01: for an agent without "Build and run Apps", every
+    /// For an agent without "Build and run Apps", every
     /// custom-domain verb (Path B's too) is the one broad refusal,
     /// `apps_manage_off`, which teaches `k2 permission request apps.build`:
     /// never a per-domain or web-server card.

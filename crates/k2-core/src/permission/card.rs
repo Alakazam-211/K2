@@ -278,7 +278,7 @@ mod tests {
             notes: vec![Note { by: "dana".into(), role: "member".into(), text: "payroll run".into(), at: 1_761_060_000 }],
             asked_for: Some("dana".into()),
             askers: None,
-            approvers: Approvers { floor: "admin".into(), label: "owner or admin".into(), names: vec!["rosson".into()] },
+            approvers: Approvers { floor: "admin".into(), label: "owner or admin".into(), names: vec!["rosita".into()] },
             proof: ViewProof::Click,
             expires_at: 1_761_300_000,
             settings_page: "workspaces/billing/agent".into(),
@@ -292,7 +292,7 @@ mod tests {
 
     fn viewer() -> ViewerView {
         ViewerView {
-            login: "rosson".into(),
+            login: "rosita".into(),
             role: "owner".into(),
             via: "login".into(),
             mode: Mode::Approve,
@@ -315,7 +315,7 @@ mod tests {
         ];
         want.sort_unstable();
         assert_eq!(keys, want, "PRD §17.2.1");
-        assert_eq!(w["viewer"], json!({"login": "rosson", "role": "owner", "via": "login", "mode": "approve",
+        assert_eq!(w["viewer"], json!({"login": "rosita", "role": "owner", "via": "login", "mode": "approve",
                                         "canAnswer": true, "isAsker": false}));
         assert_eq!(w["direction"], json!("loosen"));
         assert_eq!(w["grant"], json!("standing"));

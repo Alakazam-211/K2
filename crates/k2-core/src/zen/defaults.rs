@@ -351,7 +351,7 @@ mod tests {
         assert!(d.frame()["glass"].is_object(), "the frame is frame.toml");
     }
 
-    /// Rosson 2026-10-16 (0.46.0): Garden 1 names the Glass theme; the empty
+    /// 0.46.0: Garden 1 names the Glass theme; the empty
     /// start and the catalog name none here (the Diary's is `[catalog]`).
     /// Every default theme a template names is a built-in of the same set.
     #[test]

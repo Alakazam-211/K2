@@ -1,6 +1,6 @@
 //! `GET /cli/mail/reader/presence` — does this server have mail at all?
-//! (Rosson, 2026-11-10: "The mail icon should only pop up when/if there is
-//! a linked inbox or if there is mail hosting enabled.")
+//! The mail icon shows only when there is
+//! a linked inbox or mail hosting is enabled.
 //!
 //! The client's Mail tab shows for an Owner, Admin or Member login only
 //! when this answers `hosting` or `linkedInboxes`. Local state only: one

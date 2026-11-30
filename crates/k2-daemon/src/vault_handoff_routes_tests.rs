@@ -441,12 +441,12 @@ fn decline_clash_and_accept_from_lists() {
         assert_eq!(j["delivery"]["decidedBy"], "connect:lee");
         assert_eq!(value_of(&v, &ops, "DUP"), b"ops-own-value-123", "never overwritten");
         // Lists: agents read their own allow-list; people add and remove.
-        let (_, j, _) = call(&v, ACCEPT_FROM, &owner(), json!({ "workspace": ops.name, "sender": "sales::rosson.k2.dev", "action": "add" }));
-        assert_eq!(j["entries"][0]["sender"], "sales::rosson.k2.dev");
+        let (_, j, _) = call(&v, ACCEPT_FROM, &owner(), json!({ "workspace": ops.name, "sender": "sales::rosita.k2.dev", "action": "add" }));
+        assert_eq!(j["entries"][0]["sender"], "sales::rosita.k2.dev");
         let (st, j, _) = call_p(&v, ACCEPT_FROM, &agent(&ops), Value::Null, HashMap::new());
         assert_eq!(st, 200);
         assert_eq!(j["entries"].as_array().expect("entries").len(), 1);
-        let (_, j, _) = call(&v, ACCEPT_FROM, &owner(), json!({ "workspace": ops.name, "sender": "sales::rosson.k2.dev", "action": "remove" }));
+        let (_, j, _) = call(&v, ACCEPT_FROM, &owner(), json!({ "workspace": ops.name, "sender": "sales::rosita.k2.dev", "action": "remove" }));
         assert!(j["entries"].as_array().expect("entries").is_empty());
         // The decisions are in the Settings logs data source.
         let lines: Vec<String> = k2_core::auth_audit::tail(1000)
@@ -457,7 +457,7 @@ fn decline_clash_and_accept_from_lists() {
             .collect();
         assert!(lines.iter().any(|l| l.starts_with("ok decline DUP") && l.contains(&id)), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("deny accept DUP") && l.ends_with("name_taken")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.starts_with("ok accept-from add sales::rosson.k2.dev")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("ok accept-from add sales::rosita.k2.dev")), "{lines:?}");
     });
 }
 
@@ -892,8 +892,8 @@ fn a_widget_origin_never_answers_a_persons_card() {
     });
 }
 
-/// The 2026-10-30 incident, end to end on one server (Rosson: "The things
-/// you get in your vault shouldn't be limited in this way"): a pairing
+/// The 2026-10-30 incident, end to end on one server (what you get in
+/// your vault shouldn't be limited in this way): a pairing
 /// code for a CLI, sent as a file (B), accepted by a person, is then usable
 /// by the receiving agent without a second owner confirm (A), every
 /// surface says how to use it (C), and every refusal names what works (D).

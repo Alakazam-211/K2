@@ -1,6 +1,6 @@
-//! Mark all as read (thread-read-all-v1, K2 0.46.5; Rosson 2026-10-26:
-//! "In Agent Acme I have a message that says unread but I can never read
-//! it, so the marker always shows 1"), headless: the real dispatcher in
+//! Mark all as read (thread-read-all-v1, K2 0.46.5: a message that says
+//! unread but can never be read must not leave the marker stuck at 1),
+//! headless: the real dispatcher in
 //! process on a temp `$HOME`, over loopback.
 //!
 //! - **The stuck badge, reproduced.** An agent row's badge (`presence/

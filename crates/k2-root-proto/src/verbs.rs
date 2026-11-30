@@ -330,7 +330,7 @@ pub enum SewVerb {
     /// `sew upgrade --rollback` (never `--accept-data-loss-since`).
     Rollback,
     /// `engine sew rollback accept-data-loss <bundle-id>` (protocol 11,
-    /// `namespaces.sewrbloss`, Rosson 2026-10-28): the person-only emergency
+    /// `namespaces.sewrbloss`): the person-only emergency
     /// rollback across a schema change, `sew upgrade --rollback
     /// --accept-data-loss-since=<bundle-id>` (the pre-upgrade bundle the
     /// daemon recorded). The daemon takes a fresh backup first and asks a

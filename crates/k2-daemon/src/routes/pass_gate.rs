@@ -26,7 +26,7 @@
 //!   catalog rows, so it is fenced by construction; the tests pin it.
 //! - The dispatcher walk test (below) fails for any pass-touching arm whose
 //!   route has no catalog row (or that isn't a known refusing arm).
-//! - Switch (Rosson's standing rule): `K2_APP_PASS_GATE=off` in the
+//! - Switch (the standing rule): `K2_APP_PASS_GATE=off` in the
 //!   daemon's environment is today's behaviour (no fence). On by default.
 
 use std::cell::{Cell, RefCell};

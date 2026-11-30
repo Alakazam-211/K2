@@ -257,7 +257,7 @@ pub const CAP_ACTIVITY_READ: &str = "activity:read";
 pub const CAP_HEARTBEATS_READ: &str = "heartbeats:read";
 /// Room heartbeats write (`POST /cli/heartbeat/add|edit|enable|rename|
 /// archive|fire`) and exactly each heartbeat's WAKEUP.md through
-/// `/cli/fs/write-file` (Rosson R2). Does not imply read.
+/// `/cli/fs/write-file`. Does not imply read.
 pub const CAP_HEARTBEATS_WRITE: &str = "heartbeats:write";
 /// The room agent's name, color and picture (`GET|POST /cli/agent/identity`).
 /// Not the handle: an address change breaks links, so it is its own cap.
@@ -265,14 +265,14 @@ pub const CAP_AGENT_IDENTITY: &str = "agent:identity";
 /// The room agent's handle, its address (`POST /cli/agent/handle`). Does not
 /// imply `agent:identity`, and `agent:identity` does not imply it.
 pub const CAP_AGENT_HANDLE: &str = "agent:handle";
-/// Opt-in modifier of `files:write` (GH#72, Rosson 2026-10-14): also let
+/// Opt-in modifier of `files:write` (GH#72): also let
 /// that room's `files:write` reach the agent's own config folder `.k2/`.
 /// Off by default — without it every guest write route refuses a target
 /// in `.k2/` with 403 `agent_config_protected`. Means nothing without
 /// `files:write` in the same room ([`parse_caps`] refuses it alone), never
 /// opens `.k2/heartbeats/` (heartbeats:write rules stay), and reads are
 /// unaffected. The owner's on box-wide roles and platform passes; the agent
-/// that owns an App may put it on that App's roles (Rosson 2026-11-03), held back
+/// that owns an App may put it on that App's roles, held back
 /// by the tie until the person chooses their own password.
 pub const CAP_FILES_AGENT_CONFIG: &str = "files:agentconfig";
 /// The room access list (room-scope R9, 0.46.1): `GET /cli/skin/members`
@@ -288,9 +288,9 @@ pub const CAP_ROOM_MEMBERS: &str = "room:members";
 /// defaults; owner/role-granted. In no App core (the person approves it)
 /// until a Projects core exists.
 pub const CAP_PROJECT_WRITE: &str = "project:write";
-/// Save a Thread attachment as a download (0.46.3, Rosson 2026-10-22: "if
-/// they have threads available that doesn't mean they can download files
-/// unless they have file downloads turned on"). Held per room. It gates
+/// Save a Thread attachment as a download (0.46.3: having
+/// Threads does not mean being able to download files
+/// without file downloads turned on). Held per room. It gates
 /// only the explicit save, `GET /cli/thread/attachment?mode=download`, and
 /// the `canDownload` flag each attachment carries for the viewer; opening a
 /// file (meta, preview, thumb, range) stays `thread:read` plus the guest's
@@ -332,10 +332,10 @@ pub const CAP_CHAT_READ: &str = "chat:read";
 pub const CAP_CHAT_POST: &str = "chat:post";
 /// Answer cards (reserved in Sew).
 pub const CAP_CHAT_RESPOND: &str = "chat:respond";
-/// Join voice channels and DM calls (Rosson 2026-10-28: App users may use
+/// Join voice channels and DM calls (App users may use
 /// voice and calls). K2 never mints a media token; Sew does.
 pub const CAP_VOICE_JOIN: &str = "voice:join";
-/// Camera and screen-share leases in a call (A12, Rosson yes 2026-10-28).
+/// Camera and screen-share leases in a call (A12).
 /// Means nothing without [`CAP_VOICE_JOIN`] ([`parse_caps`] refuses it
 /// alone). A Sew older than 0.4.1 ignores it (an unknown, well-formed cap
 /// grants nothing there), so its roles alone decide video.
@@ -372,7 +372,7 @@ pub const CAP_CHAT_CHANNELS: &str = "chat:channels";
 /// ([`link::link_caps`]).
 pub const APP_ONLY_CAPS: &[&str] = &[CAP_PUSH_SEND, CAP_EMAIL_SEND, CAP_CHAT_CHANNELS];
 /// Caps a tied login never holds ([`ties::clamp`]) and an agent never puts on a
-/// platform pass. A role of an agent's own App may name them (Rosson 2026-11-03).
+/// platform pass. A role of an agent's own App may name them.
 pub const PERSON_ONLY_CAPS: &[&str] = &[CAP_FILES_AGENT_CONFIG, CAP_FILES_DOWNLOAD];
 
 const KEY_BODY_LEN: usize = 43;
@@ -3639,7 +3639,7 @@ pub fn login_principal_username(presented: &str) -> Result<Option<String>, Strin
 /// and its email row, which is every key a login for it counts on), on
 /// the caller's connection: a used reset or invite link (vs-live U7, Q4:
 /// the person proved their mailbox). The owner's password set never
-/// calls this (Rosson 2026-09-29: set and unlock stay apart).
+/// calls this (set and unlock stay apart).
 pub(crate) fn clear_lockouts_for_principal_conn(conn: &Connection, principal_id: &str) -> Result<usize, String> {
     let row: Option<(String, Option<String>)> = conn
         .query_row("SELECT username, email FROM principals WHERE id = ?1", params![principal_id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -6437,7 +6437,7 @@ fn resolve_token_by(key: TokenKey, used: bool) -> Result<Option<SkinPass>, Strin
         // 0.46.17: the rooms an owner opened to a test login on its card.
         let tie = tie.map(|t| ties::with_opened_rooms(conn, t)).transpose()?;
         if pass.session {
-            // 0.46.8 (Rosson 2026-11-02): new access at the next request, no
+            // 0.46.8: new access at the next request, no
             // sign-out. A login's rooms and caps are its grant's, now, like
             // its folders (R3); the stored copy only says what it was when
             // last written. A role that can't be read fails closed.

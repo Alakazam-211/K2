@@ -304,12 +304,12 @@ pub enum ConfirmAction {
     /// the held id.
     #[serde(rename = "vault-move")]
     VaultMove,
-    /// Opening Sew's web app as its install owner (Rosson 2026-10-28, the
+    /// Opening Sew's web app as its install owner (the
     /// card `sew.owner-handoff`); bound to the request id.
     #[serde(rename = "chat-owner-handoff")]
     ChatOwnerHandoff,
-    /// The emergency Sew rollback across a schema change (Rosson
-    /// 2026-10-28, the card `sew.rollback-data-loss`); bound to the request
+    /// The emergency Sew rollback across a schema change
+    /// (the card `sew.rollback-data-loss`); bound to the request
     /// id.
     #[serde(rename = "sew-rollback-data-loss")]
     SewRollbackDataLoss,
@@ -609,7 +609,7 @@ pub enum NotCardable {
     Never { reason: NeverReason },
     /// Card-able in a later release.
     Later,
-    /// Dropped from v1 (Rosson Q4).
+    /// Dropped from v1.
     Dropped,
     /// Covered by another action: the refusal says `Ask with: … <action>`.
     Covered { by: &'static str },

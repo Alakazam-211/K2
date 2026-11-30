@@ -241,8 +241,8 @@ mod tests {
                 params![source],
             )
             .expect("A's Chats name");
-            overlay::post_thread(&c, &source, &a, "rosson", &a_ws, "a-1", "compose").expect("a-1");
-            overlay::post_thread(&c, &source, &b, "rosson", &b_addr, "b-1", "compose").expect("b-1");
+            overlay::post_thread(&c, &source, &a, "rosita", &a_ws, "a-1", "compose").expect("a-1");
+            overlay::post_thread(&c, &source, &b, "rosita", &b_addr, "b-1", "compose").expect("b-1");
             overlay::post_thread(&c, &source, &a, &a_ws, &a_ws, "a-2", "thread").expect("a-2");
             overlay::post_thread(&c, &source, &b, &b_addr, &b_addr, "b-2", "thread").expect("b-2");
         }

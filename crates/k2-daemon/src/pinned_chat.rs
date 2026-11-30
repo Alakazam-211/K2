@@ -394,7 +394,7 @@ fn ensure_pinned_chat_inner(
     //    has `workspace_sessions.session_id` correct (dropdown pick or
     //    prior SSOT). Running newest_on_disk adoption here clobbers
     //    intentional older picks ~5s later so refresh reloads the
-    //    previous newest session (Rosson bug).
+    //    previous newest session (a reported bug).
     //
     //    On a reused PTY we also skip: identity is already correct and
     //    no new session file is being created. Unknown providers no-op
@@ -797,7 +797,7 @@ pub const SWAP_CANONICAL_MAX_BODY: usize = 256 * 1024;
 ///   route floor), or a passport from a plain shell tab (a human typing
 ///   in K2) may swap any workspace;
 /// - an agent passport never moves a chat to another harness (0.46.6,
-///   Rosson): it would restart its own session. Its own workspace gets
+///   the rule): it would restart its own session. Its own workspace gets
 ///   `harness_needs_person` (a permission card, `agent.harness-switch`, when
 ///   cards are on); another workspace gets `other_workspace`. Nothing is
 ///   written either way. On the SAME harness its own main session may, when

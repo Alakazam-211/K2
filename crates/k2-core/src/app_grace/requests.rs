@@ -309,7 +309,7 @@ pub fn approved_same(
 }
 
 /// How long an approved run stands for identical re-runs (client papercut
-/// 13, Rosson's rule via K2 2026-10-27): 30 days from the decision.
+/// 13): 30 days from the decision.
 pub const STANDING_RUN_SECS: i64 = 30 * 86_400;
 
 /// `{by, at}` when the owner revoked this approval's standing for

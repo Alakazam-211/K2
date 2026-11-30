@@ -10,7 +10,7 @@ external assets, no network), seeded, so the output is the same every run:
 
 The middle of the frame stays calm: the Diary's book sits there. The theme
 shows it full-bleed (`fit = "cover"`), so it reads at any window size.
-Rosson 2026-10-08: the scene lives in the theme, never in the widget.
+The scene lives in the theme, never in the widget.
 """
 
 import math

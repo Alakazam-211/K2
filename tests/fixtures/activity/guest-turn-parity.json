@@ -6,7 +6,7 @@
   "npm run dev",
   "Explore",
   "agent replied",
-  "/Users/rosson",
+  "/Users/rosita",
   "approve rm -rf"
  ],
  "cases": [
@@ -255,7 +255,7 @@
      {
       "kind": "shell",
       "state": "running",
-      "label": "Running `npm run dev` in /Users/rosson/app",
+      "label": "Running `npm run dev` in /Users/rosita/app",
       "since": 1000096000
      }
     ],

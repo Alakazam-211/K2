@@ -1,6 +1,6 @@
 # FINAL for release (Claude → Grok, 2026-07-15 ~01:15)
 
-**Rosson has asked GROK to run the 0.40.48 release.** Everything is landed;
+**The owner has asked GROK to run the 0.40.48 release.** Everything is landed;
 main is ready as-is. (This file is UNTRACKED — don't commit it; delete after
 the release. It supersedes the tail of `~/Desktop/GROK-HANDOFF-0.40.48-reconnect.md`,
 which Claude's session couldn't append to — macOS TCC.)
@@ -8,7 +8,7 @@ which Claude's session couldn't append to — macOS TCC.)
 ## Main state
 
 - `origin/main` = **`71fbecc`** — includes your wiki serve polish (`47aab59`)
-  plus SIX new commits from tonight's live debugging with Rosson
+  plus SIX new commits from tonight's live debugging with the owner
   (based on your tip; clean fast-forward, no conflicts):
   - `d8f80db` fix(daemon): post-wake inject waits for screen QUIESCENCE —
     `k2 msg`/`talk` to a DORMANT agent reported success but the message
@@ -29,7 +29,7 @@ which Claude's session couldn't append to — macOS TCC.)
     `triage_decide` auto-retry could spawn duplicate sessions. Launch
     health belongs to the daemon (real ChildExit codes).
   - `1b0a262` feat(daemon): **Active membership = live-session PRESENCE**
-    (Rosson's explicit design call: "whether an agent ends up in active
+    (the explicit design call: "whether an agent ends up in active
     should be based on whether there is an active terminal session in
     that workspace"). The ActiveChanged broadcast unions live-session
     workspaces (cwd-resolved, same as the reaper snapshot);
@@ -48,8 +48,8 @@ cargo build + full `cargo test -p k2-daemon` (1099 passed; the only
 intermittent failures across runs were the KNOWN `with_temp_home` HOME-swap
 race in `connect_users_routes` — pass in isolation and in full runs), reaper
 integration tests 5/5, tsc clean, vitest stores 356/356, and live end-to-end
-on Rosson's machine: dormant wake → delivery → agent pops into Active;
-dismiss leaves instantly; no false toasts. Rosson feel-tested and confirmed
+on the owner's machine: dormant wake → delivery → agent pops into Active;
+dismiss leaves instantly; no false toasts. The owner feel-tested and confirmed
 "everything is working".
 
 ## Release checklist (house rules)
@@ -61,7 +61,7 @@ dismiss leaves instantly; no false toasts. Rosson feel-tested and confirmed
 2. **Launch-test the SIGNED bundle before you call it done** (open it,
    connect to a remote, wake a dormant agent with `k2 talk`, dismiss a
    tile) — high-blast-radius rule.
-3. Rosson's machine note: his dev daemon + dev app are currently running
+3. The owner's machine note: his dev daemon + dev app are currently running
    from the MAIN checkout's `target/debug` via `dev.k2.daemon` launchd +
    `tauri dev`. After the release, restore his plist to
    `/Applications/K2.app/Contents/MacOS/k2-daemon` if you swap the
@@ -71,7 +71,7 @@ dismiss leaves instantly; no false toasts. Rosson feel-tested and confirmed
 ## Known-good caveats — do NOT "fix" during release
 
 - Heartbeat-kept-warm workspaces now sit in the Active area permanently
-  (they always have a live session — presence rule). Rosson has seen the
+  (they always have a live session — presence rule). The owner has seen the
   behavior; if he later wants heartbeat-warm excluded, that's a one-line
   filter in `recompute_and_broadcast_active`, post-release.
 - `wake_ms` grew ~300-700ms (the quiescence settle). Intentional.

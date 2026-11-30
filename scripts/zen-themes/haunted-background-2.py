@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draw the second `haunted` Zen background (Rosson 2026-10-08: "not
-haunted enough", then "sharper, higher resolution").
+"""Draw the second `haunted` Zen background (more haunted than the
+first, sharper and at a higher resolution).
 
 A candlelit study at night, at 3840x2400 so it stays sharp on a Retina
 screen: cracked, water-stained plaster over wood-panelled wainscot; a

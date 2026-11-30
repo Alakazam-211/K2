@@ -155,7 +155,7 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
     def do_GET(self):
-        rows = [{"label": "rosson", "primary": True, "connected": True, "tier": "pro"}]
+        rows = [{"label": "rosita", "primary": True, "connected": True, "tier": "pro"}]
         rows += [{"label": k, "target": v} for k, v in labels.items()]
         self._send(200, {"subdomains": rows})
     def do_POST(self):
@@ -185,11 +185,11 @@ mkdir -p "$SB/.k2" "$SB/shim" "$SB/tmp" "$SB/run"
 # session socket) for the identity-session rows below.
 printf '#!/bin/sh\nenv > "%s/shim/claude.env"\nexec /bin/cat\n' "$SB" > "$SB/shim/claude"
 chmod +x "$SB/shim/claude"
-printf '{"token":"tok_test","subdomain":"rosson","e2e":true}' > "$SB/.k2/tunnel.json"
+printf '{"token":"tok_test","subdomain":"rosita","e2e":true}' > "$SB/.k2/tunnel.json"
 chmod 600 "$SB/.k2/tunnel.json"
 # The frpc stand-in: the tunnel "connects" and the refresh loop starts.
 mkdir -p "$SB/bin"
-printf '#!/bin/sh\necho "[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success"\nwhile :; do sleep 5; done\n' > "$SB/bin/frpc"
+printf '#!/bin/sh\necho "[I] [proxy_wrapper.go:204] [x] [k2so-rosita] start proxy success"\nwhile :; do sleep 5; done\n' > "$SB/bin/frpc"
 chmod +x "$SB/bin/frpc"
 TMPDIR="$SB/tmp" XDG_RUNTIME_DIR="$SB/run" K2_RUNTIME_DIR= \
     HOME="$SB" K2_TEST_AGENT_SHIM_DIR="$SB/shim" K2SO_WATCHDOG_DISABLED=1 \
@@ -285,7 +285,7 @@ rc=0; out="$(real publish run web --cmd "python3 server.py" --port "$DEV_PORT" -
 assert_eq "run --dev exit 0" "$rc" "0"
 assert_contains "run --dev warns" "$out" "source maps"
 assert_contains "run --dev says the lane" "$out" "live folder, not walled"
-assert_contains "run --dev URL" "$out" "https://web.rosson.k2.dev"
+assert_contains "run --dev URL" "$out" "https://web.rosita.k2.dev"
 env_seen=""
 for _ in $(seq 1 50); do
     [ -s "$WSP/seen-env.txt" ] && env_seen="$(cat "$WSP/seen-env.txt")" && break
@@ -293,7 +293,7 @@ for _ in $(seq 1 50); do
 done
 assert_contains "dev env: HOST" "$env_seen" "HOST=127.0.0.1"
 assert_contains "dev env: PORT" "$env_seen" "PORT=$DEV_PORT"
-assert_contains "dev env: public host" "$env_seen" "K2_DEV_PUBLIC_HOST=web.rosson.k2.dev"
+assert_contains "dev env: public host" "$env_seen" "K2_DEV_PUBLIC_HOST=web.rosita.k2.dev"
 assert_contains "dev env: public protocol" "$env_seen" "K2_DEV_PUBLIC_PROTOCOL=wss"
 
 ps_out="$(real publish ps)"
@@ -394,7 +394,7 @@ assert_eq "public dev → private exit 0 (no parser warning for a dev site)" "$r
 
 # ── through the real gate ────────────────────────────────────────────
 E2E="$(cat "$SB/.k2/tunnel-https.port")"
-SITE="web.rosson.k2.dev"
+SITE="web.rosita.k2.dev"
 visit() { # <path> [curl args...]: the whole answer, head first
     local path="$1"; shift
     curl -sS -k -i --max-time 30 --resolve "$SITE:$E2E:127.0.0.1" -H 'Accept: text/html' "$@" "https://$SITE:$E2E$path" | tr -d '\r'

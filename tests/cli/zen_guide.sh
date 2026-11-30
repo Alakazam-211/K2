@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # k2 zen guide (prd-zen-freeform-chrome S4: FC33–FC35, FC-T15, FC-T16,
-# FC-T18; Cortana's FC59–FC67) against a REAL headless daemon.
+# FC-T18; Corvina's FC59–FC67) against a REAL headless daemon.
 #
 #   - No daemon (empty HOME, no PORT/TOKEN): the index, every topic, --json,
 #     every example (--toml too), k2 zen / help / --help and k2 study zen
 #     exit 0; an unknown topic or example exits 2; every page is at most 80
 #     lines (the generated api page: k2-core GUIDE_MAX_LINES); the examples
-#     come in Cortana's order (FC65).
+#     come in Corvina's order (FC65).
 #   - Then the worktree's k2-daemon boots under a temp HOME (never the real
 #     ~/.k2, never a production daemon). Zen is set up over curl, and a
 #     SCRATCH Garden is made in that temp folder (FC67). Every example from
@@ -67,7 +67,7 @@ cleanup() {
 trap cleanup EXIT
 
 TOPICS="gardens files widgets bands required menus phone themes sync examples undo safe-mode api services libs"
-# FC34's names in Cortana's order (FC65), menu-bottom-right before the
+# FC34's names in Corvina's order (FC65), menu-bottom-right before the
 # later column-corner.
 WANT_EXAMPLES="rail-top quiet-top bottom-bar menu-both texting-chrome menu-bottom-right column-corner"
 MAX_LINES=80

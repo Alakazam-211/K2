@@ -1,5 +1,5 @@
 // The Zen widget standard library: what scripts/vendor-zen-lib.sh writes
-// (prd-zen-user-widgets-v2 §13.9, UWB12–UWB17; Rosson R2, R4, R8).
+// (prd-zen-user-widgets-v2 §13.9, UWB12–UWB17, R4, R8).
 //
 // One entry per library version. The vendor script turns this list into
 // `src/renderer/zen-lib/<id>@<version>/` (bundled) and the rows of

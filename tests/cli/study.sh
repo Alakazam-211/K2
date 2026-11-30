@@ -627,7 +627,7 @@ all="$all$json_catalog"
 for id in $TOPICS; do
     all="$all$("$K2" study "$id")"
 done
-assert_absent "no rosson.k2.dev" "$all" "rosson.k2.dev"
+assert_absent "no rosita.k2.dev" "$all" "rosita.k2.dev"
 assert_absent "no z3mbp" "$all" "z3mbp"
 if <<<"$all" grep -Eq 'k2skn_[A-Za-z0-9]{8,}'; then
     echo "  FAIL: raw k2skn_ secret material" >&2

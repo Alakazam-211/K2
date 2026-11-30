@@ -412,7 +412,7 @@ class H(BaseHTTPRequestHandler):
         if name == "nope":
             self._send(403, json.dumps({"error": "Invalid or missing auth token"}))
             return
-        cleared = name == "baden"
+        cleared = name == "bixby"
         self._send(200, json.dumps({"ok": True, "username": name, "cleared": cleared}))
 
     def log_message(self, *_args):
@@ -433,7 +433,7 @@ for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 
 set +e
-app_cleared="$(run_k2 app user unlock baden 2>"$SANDBOX/unlock-err")"
+app_cleared="$(run_k2 app user unlock bixby 2>"$SANDBOX/unlock-err")"
 app_cleared_rc=$?
 app_none="$(run_k2 app user unlock other 2>>"$SANDBOX/unlock-err")"
 app_none_rc=$?
@@ -445,7 +445,7 @@ app_bad="$(run_k2 app user unlock nope --json 2>"$SANDBOX/unlock-err")"
 app_bad_rc=$?
 set -e
 assert_eq "app unlock cleared exit 0" "$app_cleared_rc" "0"
-assert_eq "app unlock cleared line" "$app_cleared" "Lock cleared for baden"
+assert_eq "app unlock cleared line" "$app_cleared" "Lock cleared for bixby"
 assert_eq "app unlock missing lock exit 0" "$app_none_rc" "0"
 assert_eq "app unlock missing lock line" "$app_none" "No lock for other"
 assert_eq "skin unlock shares app path exit 0" "$skin_none_rc" "0"

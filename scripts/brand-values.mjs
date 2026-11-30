@@ -77,7 +77,7 @@
 // of crates/k2-brand/src/ours.rs). A copy of brand/k2 in another folder is
 // not ours.
 //
-// Two names, never made from each other (Rosson's rule): the product's
+// Two names, never made from each other: the product's
 // ([names] product, for prose and screens) and the command's ([cli] name,
 // for anything typed or copied). The app's shown name is the product's.
 //

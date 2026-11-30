@@ -7,7 +7,7 @@ commit status. The GitHub workflows stay as the fallback.
 ## One Rust version
 
 `rust-toolchain.toml` pins the compiler for every machine that builds K2:
-the Macs, the mac-b release, the Linux nodes, the Windows box and
+the Macs, the mac-q release, the Linux nodes, the Windows box and
 GitHub. rustup reads the file; Homebrew's cargo does not, so a build Mac
 needs rustup. `release.sh` Step 0.4 installs the pinned toolchain if it's
 missing and stops if `rustc -V` names another version
@@ -46,7 +46,7 @@ a node.
 
 ```
 push to main / integ/*
-  └─ mac-b: k2 job k2-ci-poll (cron every 2 min, workspace k2-ci)
+  └─ mac-q: k2 job k2-ci-poll (cron every 2 min, workspace k2-ci)
        scripts/ci/k2-ci-poll.sh --once            (never waits for a job)
          1. reap: run-checks.sh --reap <sha> for every run in flight
               all jobs ended → final statuses; past the deadline → error
@@ -148,7 +148,7 @@ vault in the first place, the owner fills a secret card
 (`k2 thread secret <addr> --name K2_CI_STATUSES_TOKEN --for api.github.com`);
 the value never passes through a chat or a file.
 
-### Setting it up on mac-b (owner steps)
+### Setting it up on mac-q (owner steps)
 
 1. **A CI checkout** (not the release checkout):
    `git clone git@github.com:Alakazam-211/K2.git ~/k2-ci/K2`, then add it
@@ -156,7 +156,7 @@ the value never passes through a chat or a file.
    `k2 agent hire ~/k2-ci/K2 --name k2-ci --mode off --no-wiki --no-agents-md`
 2. **Grants**, exactly these four nodes:
    `k2 compute grant <node> --workspace k2-ci --ci --max-time 2h --max-parallel 2 --max-queued 20`
-   for rig7-vps, rig8-vps, rig9-vps and rig10-vps. mac-b's K2 must be a
+   for rig7-vps, rig8-vps, rig9-vps and rig10-vps. mac-q's K2 must be a
    server on each of them: `k2 compute nodes` there lists the nodes it
    can use.
 3. **Seed, then try it.** `--dry-run` really runs the jobs; it only
@@ -174,9 +174,9 @@ the value never passes through a chat or a file.
    `k2 vault grant K2_CI_STATUSES_TOKEN --to job:k2-ci-poll --as env --env-name CI_STATUSES_TOKEN`
    Watch it with `k2 job logs k2-ci-poll`.
 5. **Later:** branch protection on `k2-compute/*` is a separate decision
-   (Rosson's). `checks.yml` already runs only by hand.
+. `checks.yml` already runs only by hand.
 
-The full, in-order list for mac-b is in "Ops checklist" at the end.
+The full, in-order list for mac-q is in "Ops checklist" at the end.
 
 A Mac without `k2 job` can run the same poller from the LaunchAgent in
 `scripts/ci/dev.k2.ci-poll.plist` (its header says how to install it).
@@ -225,7 +225,7 @@ checks that, or that the variable already has the right value).
 
 | `K2_LINUX_BUILDS` | Repo variable `LINUX_BUILDS` (set by release.sh) | What happens |
 |---|---|---|
-| `compute` (default since 0.46.12) | `compute-all` | The compute-built x86_64 AND aarch64 files are the release. release.sh publishes them and signs both daemons on mac-b at Step 10.5. On the tag, `daemon-binaries.yml` builds nothing (only the installer job runs) and `app-linux.yml` skips. No release step waits on GitHub; Arch still builds on arch-box and isn't waited for. Needs a signer that accepts compute builds (see "Signing" below). |
+| `compute` (default since 0.46.12) | `compute-all` | The compute-built x86_64 AND aarch64 files are the release. release.sh publishes them and signs both daemons on mac-q at Step 10.5. On the tag, `daemon-binaries.yml` builds nothing (only the installer job runs) and `app-linux.yml` skips. No release step waits on GitHub; Arch still builds on arch-box and isn't waited for. Needs a signer that accepts compute builds (see "Signing" below). |
 | `compute`, aarch64 fell back (or `K2_COMPUTE_ARM=github`) | `compute` | x86_64 from compute; GitHub builds only aarch64, and Step 10.5 waits for it. |
 | `github` | `github` | Pushing the tag starts `daemon-binaries.yml` and `app-linux.yml`. |
 | `shadow` | `github` | As `github`, plus release.sh builds the Linux set on K2 Compute before the tag, checks it, and compares it with what GitHub built (Step 10.7). Publishes nothing from compute; a compute problem only warns. |
@@ -296,7 +296,7 @@ boxes, and the daemon is the file the signing user signs from compute
 - the release checkout's workspace on <build Mac> (`$WS`, `<your-workspace>`:
   its own handle, read as in the ops checklist's A.0) needs grants
   with `--ci` on every release node (`K2_COMPUTE_RELEASE_NODES`; `--ci` also allows
-  `--exclusive`; on a node mac-b shares, its share needs `exclusive`);
+  `--exclusive`; on a node mac-q shares, its share needs `exclusive`);
 - each release node has `kernel.yama.ptrace_scope >= 1`;
 - the OAuth vault grants below exist (L1, V1, L2 and V2's nodes);
 - the release Mac's `gh` is a repo admin (release.sh sets `LINUX_BUILDS`);
@@ -455,7 +455,7 @@ tag.
    `rustc`/`GCC` lines.
 3. **0.46.10: compute mode,** once S3b is installed on the signing Mac
    and its sitting is done (`docs/release/updater-key-ceremony.md`, "K2
-   Compute builds (S3b)": install.sh, the pins, the rehearsal), mac-b's
+   Compute builds (S3b)": install.sh, the pins, the rehearsal), mac-q's
    running K2 has the S3b receipt route (the rehearsal checks it), and the
    0.46.9 report is clean: `gh variable set LINUX_BUILDS -b compute`, then
    `K2_LINUX_BUILDS=compute ./scripts/release.sh 0.46.10`. Fallback as
@@ -464,10 +464,10 @@ tag.
 A dry run of the shadow builds for any commit, with no bump, tag, signing
 or publishing: `bash scripts/lib/compute-release.sh --shadow-only <sha>`.
 
-## Ops checklist (mac-b, for 0.46.9 and 0.46.10)
+## Ops checklist (mac-q, for 0.46.9 and 0.46.10)
 
-Run in this order. "Owner" steps need Rosson (a person) in a K2 terminal
-or GUI shell on mac-b. Nothing here needs a GitHub runner.
+Run in this order. "Owner" steps need the owner (a person) in a K2 terminal
+or GUI shell on mac-q. Nothing here needs a GitHub runner.
 
 **A. Rust and the release checkout**
 0. The release checkout's workspace handle, for every command below that
@@ -521,7 +521,7 @@ or GUI shell on mac-b. Nothing here needs a GitHub runner.
    `integ/ci-smoke` branch, then `bash scripts/ci/k2-ci-poll.sh --once --dry-run`
    every few minutes until it prints `→ pass` or `→ fail`.
 5. The job, then at once its token. The vault item lives in workspace
-   `cortanax`; if a grant across workspaces is refused, first
+   `corvinax`; if a grant across workspaces is refused, first
    `k2 vault send K2_CI_STATUSES_TOKEN --to k2-ci`.
    `k2 job add k2-ci-poll --cron '*/2 * * * *' --timeout 10m --workspace k2-ci -- bash scripts/ci/k2-ci-poll.sh --once`
    `k2 vault grant K2_CI_STATUSES_TOKEN --to job:k2-ci-poll --as env --env-name CI_STATUSES_TOKEN`
@@ -554,7 +554,7 @@ or GUI shell on mac-b. Nothing here needs a GitHub runner.
   through the relay, up to the 500 MB the node will collect.
 - **CI tier:** `--tier ci` (the same as `--gate`) runs first in every
   queue. The node policy `gate_reserved_slots` exists but isn't used
-  (Rosson 2026-10-29).
+.
 - **Disk guard:** a CI-tier job is stopped for `disk_low` only when no
   other job is left to stop.
 - **Cache generations** (prd-compute-blacksmith-class-v1, slices B1/B2;

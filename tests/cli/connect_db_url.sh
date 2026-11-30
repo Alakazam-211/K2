@@ -64,7 +64,7 @@ ANON_PREFIX="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIs"
 login() {
     # --token: no password prompt; the first account call lists subdomains.
     set +e
-    OUT="$("$CLI" connect login --token test-access-token --subdomain rosson 2>&1)"
+    OUT="$("$CLI" connect login --token test-access-token --subdomain rosita 2>&1)"
     RC=$?
     set -e
     case "$OUT" in *"$ANON_PREFIX"*) fail "the anon key appeared in output: $OUT" ;; esac

@@ -8,7 +8,7 @@
 # ($RUNTIME_DIRECTORY = /run/k2 for a system unit). Without it the daemon
 # falls back to /run/user/<uid>/k2 or /dev/shm/k2-<uid>, which
 # systemd-logind deletes when the user's last login session ends (no
-# linger, RemoveIPC=yes): akzm, 2026-10-24. Preserve=yes because frpc and
+# linger, RemoveIPC=yes): akri, 2026-10-24. Preserve=yes because frpc and
 # k2-ptyd agents outlive a daemon stop under KillMode=process.
 #
 # Static, like daemon_unit_oompolicy.sh: for each writer, the unit text

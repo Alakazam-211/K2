@@ -52,7 +52,7 @@ def scan(name, text, page):
             bad.append("%s: \"Audit\" as a name" % where)
         if re.search(r"(?<![\w$])K[25](?!\w)", line):
             bad.append("%s: the product's name spelled out (use the brand's)" % where)
-        if re.search(r"akzm|rosson", line, re.I):
+        if re.search(r"akri|rosita", line, re.I):
             bad.append("%s: a real server or person in an example" % where)
         if page:
             if re.search(r"(?<![\w.])[0-9]+\.[0-9]+(\.[0-9]+)?(?![\w.])", line):

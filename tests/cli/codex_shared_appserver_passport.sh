@@ -103,13 +103,13 @@ matches() {
     if printf '%s\n' "$2" | _cli_ancestry_has_shared_codex_server "$1"; then echo yes; else echo no; fi
 }
 
-# mac-b, Codex 0.161: pid-update-loop parent, unix listener child.
+# mac-q, Codex 0.161: pid-update-loop parent, unix listener child.
 Z3="$(cat <<'EOF'
     1     0 /sbin/launchd
   200     1 /Users/u/.codex/packages/app-server-daemon/releases/0.161.0-x/bin/codex app-server daemon pid-update-loop
   300   200 /Users/u/.codex/packages/app-server-daemon/releases/0.161.0-x/bin/codex app-server --listen unix://
-  400   300 /bin/zsh -lc k2 thread k2/cortana hi
-  500   400 /bin/bash /usr/local/bin/k2 thread k2/cortana hi
+  400   300 /bin/zsh -lc k2 thread k2/corvina hi
+  500   400 /bin/bash /usr/local/bin/k2 thread k2/corvina hi
 EOF
 )"
 assert_eq "0.161 shared server matches" "$(matches 500 "$Z3")" "yes"
@@ -129,8 +129,8 @@ ND="$(cat <<'EOF'
     1     0 /sbin/launchd
   100     1 /Applications/K2.app/Contents/MacOS/k2-daemon
   250   100 codex --no-daemon --yolo resume 0199
-  400   250 /bin/zsh -lc k2 thread k2/cortana hi
-  500   400 /bin/bash /usr/local/bin/k2 thread k2/cortana hi
+  400   250 /bin/zsh -lc k2 thread k2/corvina hi
+  500   400 /bin/bash /usr/local/bin/k2 thread k2/corvina hi
 EOF
 )"
 assert_eq "--no-daemon TUI does not match" "$(matches 500 "$ND")" "no"
@@ -271,7 +271,7 @@ chmod +x "$WORK/psbin/ps"
 : >"$WORK/requests.log"
 set +e
 cell K2_HOOK_SOCK="$GONE_SOCK" CODEX_THREAD_ID="thread-1" K2_CODEX_PASSPORT_BIND=0 PATH="$WORK/psbin:$PATH" \
-    "$K2_CLI" thread k2/cortana hello >"$WORK/out" 2>"$WORK/err"
+    "$K2_CLI" thread k2/corvina hello >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
 assert_eq "shared server: exit 3" "$rc" "3"
@@ -285,7 +285,7 @@ assert_absent "shared server: no bare token error" "$(cat "$WORK/err")" "Invalid
 : >"$WORK/requests.log"
 set +e
 cell K2_HOOK_SOCK="$GONE_SOCK" CODEX_THREAD_ID="thread-1" K2_CODEX_TAB_ISOLATED="sess42" PATH="$WORK/psbin:$PATH" \
-    "$K2_CLI" thread k2/cortana hello >"$WORK/out" 2>"$WORK/err"
+    "$K2_CLI" thread k2/corvina hello >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
 assert_eq "shared server, switch on: exit 3" "$rc" "3"
@@ -299,7 +299,7 @@ assert_eq "shared server, switch on: nothing reached the daemon" "$(requests)" "
 : >"$WORK/requests.log"
 set +e
 cell K2_HOOK_SOCK="$GONE_SOCK" CODEX_THREAD_ID="thread-1" K2_CODEX_TAB_ISOLATED="sess42" K2="$K2_CLI" \
-    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" thread k2/cortana hello; exit \$?"' \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" thread k2/corvina hello; exit \$?"' \
     >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
@@ -311,7 +311,7 @@ assert_eq "real tree, switch on: nothing reached the daemon" "$(requests)" ""
 : >"$WORK/requests.log"
 set +e
 cell K2_HOOK_SOCK="$GONE_SOCK" K2="$K2_CLI" \
-    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" thread k2/cortana hello; exit \$?"' \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" thread k2/corvina hello; exit \$?"' \
     >"$WORK/out" 2>"$WORK/err"
 set -e
 assert_absent "no CODEX_* env: no shared-server refusal" "$(cat "$WORK/err")" "shared Codex app-server started by another session"
@@ -321,7 +321,7 @@ echo "== dead session passport =="
 : >"$WORK/requests.log"
 touch "$WORK/reject"
 set +e
-cell K2_HOOK_SOCK="$GONE_SOCK" "$K2_CLI" thread k2/cortana hello >"$WORK/out" 2>"$WORK/err"
+cell K2_HOOK_SOCK="$GONE_SOCK" "$K2_CLI" thread k2/corvina hello >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
 assert_eq "dead session: exit 3" "$rc" "3"
@@ -337,7 +337,7 @@ assert_absent "dead session: owner token never sent" "$(requests)" "$OWNER"
 # ID verb from mail too (locked tool) → same refusal.
 : >"$WORK/requests.log"
 set +e
-cell K2_HOOK_SOCK="$GONE_SOCK" "$K2_CLI" msg cortana hello >/dev/null 2>"$WORK/err"
+cell K2_HOOK_SOCK="$GONE_SOCK" "$K2_CLI" msg corvina hello >/dev/null 2>"$WORK/err"
 rc=$?
 set -e
 assert_eq "dead session msg: exit 3" "$rc" "3"
@@ -348,7 +348,7 @@ echo "== socket missing, token valid =="
 rm -f "$WORK/reject"
 : >"$WORK/requests.log"
 set +e
-cell K2_HOOK_SOCK="$GONE_SOCK" "$K2_CLI" thread k2/cortana hello >"$WORK/out" 2>"$WORK/err"
+cell K2_HOOK_SOCK="$GONE_SOCK" "$K2_CLI" thread k2/corvina hello >"$WORK/out" 2>"$WORK/err"
 set -e
 assert_absent "valid token: no stale refusal" "$(cat "$WORK/err")" "credentials are stale"
 n_req="$(grep -c . "$WORK/requests.log" || true)"
@@ -376,7 +376,7 @@ assert_absent "open verb: no whoami probe" "$(requests)" '"/cli/whoami"'
 set +e
 env -u K2_HOOK_SOCK -u K2SO_HOOK_SOCK -u K2_HOOK_TOKEN -u K2SO_HOOK_TOKEN -u K2SO_PORT \
     K2_HOST=127.0.0.1 K2_PORT="$STUB_PORT" K2_PROJECT_PATH="$WORK/proj" \
-    "$K2_CLI" thread k2/cortana hello >/dev/null 2>"$WORK/err"
+    "$K2_CLI" thread k2/corvina hello >/dev/null 2>"$WORK/err"
 set -e
 assert_absent "external shell: no stale refusal" "$(cat "$WORK/err")" "credentials are stale"
 assert_absent "external shell: no whoami probe" "$(requests)" '"/cli/whoami"'
@@ -486,7 +486,7 @@ assert_headers_on() {
 }
 
 # A confirmed tab, id verb over the cell socket: its passport, the headers.
-run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED="$MARK" -- msg cortana hello
+run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED="$MARK" -- msg corvina hello
 assert_absent "confirmed tab, socket: no refusal" "$(cat "$WORK/err")" "reopen it from K2"
 assert_contains "confirmed tab, socket: sent over the cell socket" "$(requests)" '"via": "sock"'
 assert_contains "confirmed tab, socket: sends its passport" "$(requests)" "Bearer $SCOPED"
@@ -545,7 +545,7 @@ run_codex K2_PANE_ID="pane-7" -- activity
 assert_refused "pane id and passport, no socket, no marker"
 
 # Hand-typed codex in a K2 shell tab: the tab's passport, no marker.
-run_codex K2_HOOK_SOCK="$LIVE_SOCK" -- thread k2/cortana hello
+run_codex K2_HOOK_SOCK="$LIVE_SOCK" -- thread k2/corvina hello
 assert_refused "hand-typed codex in a K2 shell tab"
 
 # A tab K2 opened before this update: no marker, open and id verbs alike.
@@ -553,11 +553,11 @@ run_codex K2_HOOK_SOCK="$LIVE_SOCK" -- activity
 assert_refused "tab from before the update, open verb"
 run_codex K2_HOOK_SOCK="$GONE_SOCK" -- activity
 assert_refused "tab from before the update, open verb over TCP"
-run_codex K2_HOOK_SOCK="$LIVE_SOCK" -- msg cortana hello
+run_codex K2_HOOK_SOCK="$LIVE_SOCK" -- msg corvina hello
 assert_refused "tab from before the update, id verb"
 
 # A Codex K2 could not probe for --no-daemon: the spawner left the marker blank.
-run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED= -- thread k2/cortana hello
+run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED= -- thread k2/corvina hello
 assert_refused "unprobed Codex (blank marker)"
 
 # A shared Codex app-server above the call, even with a matching marker.
@@ -568,7 +568,7 @@ assert_contains "shared ancestor: names the shared server" "$(cat "$WORK/err")" 
 # A marker from another tab (another passport's session).
 run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED="sess99" -- activity
 assert_refused "marker from another tab, open verb"
-run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED="sess99" -- msg cortana hello
+run_codex K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_TAB_ISOLATED="sess99" -- msg corvina hello
 assert_refused "marker from another tab, id verb"
 
 # ── 7. K2_CODEX_PASSPORT_BIND=0: today's behaviour ───────────────────
@@ -590,7 +590,7 @@ assert_eq "k2 help msg: exit 0" "$rc" "0"
 assert_eq "k2 help msg: nothing sent" "$(requests)" ""
 want_msg="$(cat "$WORK/out")"
 [ -n "$want_msg" ] || { echo "  FAIL: k2 help msg printed nothing" >&2; fail=$((fail + 1)); }
-for form in "msg --help" "msg cortana hello -h" "msg -h"; do
+for form in "msg --help" "msg corvina hello -h" "msg -h"; do
     # shellcheck disable=SC2086
     run_codex K2_HOOK_SOCK="$LIVE_SOCK" -- $form
     assert_eq "k2 $form: exit 0" "$rc" "0"
@@ -708,18 +708,18 @@ assert_refused "ps refused, python walk, shared server above"
 assert_contains "ps refused, python walk: finds the shared server" "$(cat "$WORK/err")" "It runs under a shared Codex app-server"
 
 # ps refused, the walk from python3 works, no shared server: sent.
-run_codex "${CONFIRMED[@]}" PATH="$WORK/psdeny:$WORK/bin:$PATH" -- msg cortana hello
+run_codex "${CONFIRMED[@]}" PATH="$WORK/psdeny:$WORK/bin:$PATH" -- msg corvina hello
 assert_absent "ps refused, python walk, clear: no refusal" "$(cat "$WORK/err")" "reopen it from K2"
 assert_eq "ps refused, python walk, clear: no marker-only note" "$(note_lines)" "0"
 assert_contains "ps refused, python walk, clear: sent with its passport" "$(requests)" "Bearer $SCOPED"
 
 # ps garbage, the walk from python3 works: the walk decides (sent).
-run_codex "${CONFIRMED[@]}" PATH="$WORK/psjunk:$WORK/bin:$PATH" -- msg cortana hello
+run_codex "${CONFIRMED[@]}" PATH="$WORK/psjunk:$WORK/bin:$PATH" -- msg corvina hello
 assert_absent "ps garbage, python walk: no refusal" "$(cat "$WORK/err")" "reopen it from K2"
 assert_contains "ps garbage, python walk: sent" "$(requests)" "Bearer $SCOPED"
 
 # Every way refused: the marker alone, one note on stderr, then sent.
-run_codex "${CONFIRMED[@]}" PATH="$WORK/psdeny:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=denied -- msg cortana hello
+run_codex "${CONFIRMED[@]}" PATH="$WORK/psdeny:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=denied -- msg corvina hello
 assert_absent "all refused: no refusal" "$(cat "$WORK/err")" "reopen it from K2"
 assert_eq "all refused: one marker-only note" "$(note_lines)" "1"
 assert_contains "all refused: sent with its passport" "$(requests)" "Bearer $SCOPED"
@@ -736,7 +736,7 @@ assert_contains "ps garbage, walk refused: says it can't rule it out" "$(cat "$W
 assert_eq "ps garbage, walk refused: no marker-only note" "$(note_lines)" "0"
 
 # ps refused and the walk partial: shared.
-run_codex "${CONFIRMED[@]}" PATH="$WORK/psdeny:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=broken -- msg cortana hello
+run_codex "${CONFIRMED[@]}" PATH="$WORK/psdeny:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=broken -- msg corvina hello
 assert_refused "ps refused, walk partial"
 assert_contains "ps refused, walk partial: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this call"
 
@@ -775,7 +775,7 @@ assert_eq "passports off, shared server: exit as with the switch off" "$rc" "$of
 assert_eq "passports off, shared server: today's credential" "$(auths)" "$off_auth_po"
 [ -n "$off_auth_po" ] || { echo "  FAIL: passports off: no request was sent" >&2; fail=$((fail + 1)); }
 assert_headers_on "passports off, shared server"
-run_passports_off -- msg cortana hello
+run_passports_off -- msg corvina hello
 assert_absent "passports off, id verb: no Codex tab refusal" "$(cat "$WORK/err")" "reopen it from K2"
 
 # Windows (a stand-in uname, and a ps that rejects -axo as Git Bash's
@@ -792,7 +792,7 @@ echo "ps: unknown option -- a" >&2
 exit 1
 EOF
 chmod +x "$WORK/winbin/uname" "$WORK/winbin/ps"
-run_codex "${CONFIRMED[@]}" PATH="$WORK/winbin:$WORK/bin:$PATH" -- msg cortana hello
+run_codex "${CONFIRMED[@]}" PATH="$WORK/winbin:$WORK/bin:$PATH" -- msg corvina hello
 assert_absent "Windows, own marker: no refusal" "$(cat "$WORK/err")" "reopen it from K2"
 assert_eq "Windows, own marker: one marker-only note" "$(note_lines)" "1"
 assert_contains "Windows, own marker: sent with its passport" "$(requests)" "Bearer $SCOPED"
@@ -811,7 +811,7 @@ OFFCALL=(K2_HOOK_SOCK="$LIVE_SOCK" K2_CODEX_PASSPORT_BIND=0)
 reset_logs
 set +e
 cell "${CODEX_ENV[@]}" "${OFFCALL[@]}" PATH="$WORK/psdeny:$WORK/bin:$PATH" K2="$K2_CLI" \
-    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg cortana hello; exit \$?"' \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg corvina hello; exit \$?"' \
     >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
@@ -819,7 +819,7 @@ assert_eq "switch off, ps refused, walk sees a shared server: exit 3" "$rc" "3"
 assert_contains "switch off, ps refused, walk sees a shared server: the shared-server error" "$(cat "$WORK/err")" "shared Codex app-server started by another session"
 assert_eq "switch off, ps refused, walk sees a shared server: nothing sent" "$(requests)" ""
 # Every way refused: fails closed.
-run_codex "${OFFCALL[@]}" PATH="$WORK/psdeny:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=denied -- msg cortana hello
+run_codex "${OFFCALL[@]}" PATH="$WORK/psdeny:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=denied -- msg corvina hello
 assert_eq "switch off, every way refused: exit 3" "$rc" "3"
 assert_contains "switch off, every way refused: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this Codex call"
 assert_eq "switch off, every way refused: nothing sent" "$(requests)" ""
@@ -828,16 +828,16 @@ cat >"$WORK/psjunk/ps" <<'EOF'
 #!/bin/sh
 echo "ps: this is not a process table"
 EOF
-run_codex "${OFFCALL[@]}" PATH="$WORK/psjunk:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=broken -- msg cortana hello
+run_codex "${OFFCALL[@]}" PATH="$WORK/psjunk:$WORK/pybin:$WORK/bin:$PATH" K2T_ANCESTRY=broken -- msg corvina hello
 assert_eq "switch off, unreadable walk: exit 3" "$rc" "3"
 assert_eq "switch off, unreadable walk: nothing sent" "$(requests)" ""
 # A plain shell (ps refused, the walk clear): allowed.
-run_codex "${OFFCALL[@]}" PATH="$WORK/psdeny:$WORK/bin:$PATH" -- msg cortana hello
+run_codex "${OFFCALL[@]}" PATH="$WORK/psdeny:$WORK/bin:$PATH" -- msg corvina hello
 assert_absent "switch off, plain shell: no shared-server refusal" "$(cat "$WORK/err")" "shared Codex app-server"
 assert_absent "switch off, plain shell: no unchecked refusal" "$(cat "$WORK/err")" "couldn't read the processes"
 assert_contains "switch off, plain shell: sent with its passport" "$(requests)" "Bearer $SCOPED"
 # A plain shell read by the real ps (or the walk where ps can't run): allowed.
-run_codex "${OFFCALL[@]}" -- msg cortana hello
+run_codex "${OFFCALL[@]}" -- msg corvina hello
 assert_absent "switch off, plain shell, real tree: no shared-server refusal" "$(cat "$WORK/err")" "shared Codex app-server"
 assert_absent "switch off, plain shell, real tree: no unchecked refusal" "$(cat "$WORK/err")" "couldn't read the processes"
 assert_contains "switch off, plain shell, real tree: sent" "$(requests)" "Bearer $SCOPED"
@@ -865,14 +865,14 @@ assert_contains "no awk: python3 is there" "$(PATH="$NOAWK_PATH" command -v pyth
 reset_logs
 set +e
 cell "${CODEX_ENV[@]}" "${CONFIRMED[@]}" PATH="$NOAWK_PATH" K2="$K2_CLI" \
-    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg cortana hello; exit \$?"' \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg corvina hello; exit \$?"' \
     >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
 assert_refused "no awk, shared server above"
 assert_contains "no awk, shared server above: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this call"
 # A clean chain: still refused as broken.
-run_codex "${CONFIRMED[@]}" PATH="$NOAWK_PATH" -- msg cortana hello
+run_codex "${CONFIRMED[@]}" PATH="$NOAWK_PATH" -- msg corvina hello
 assert_refused "no awk, clean chain"
 assert_contains "no awk, clean chain: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this call"
 assert_eq "no awk, clean chain: no marker-only note" "$(note_lines)" "0"
@@ -880,14 +880,14 @@ assert_eq "no awk, clean chain: no marker-only note" "$(note_lines)" "0"
 reset_logs
 set +e
 cell "${CODEX_ENV[@]}" "${OFFCALL[@]}" PATH="$NOAWK_PATH" K2="$K2_CLI" \
-    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg cortana hello; exit \$?"' \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg corvina hello; exit \$?"' \
     >"$WORK/out" 2>"$WORK/err"
 rc=$?
 set -e
 assert_eq "switch off, no awk, shared server above: exit 3" "$rc" "3"
 assert_contains "switch off, no awk, shared server above: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this Codex call"
 assert_eq "switch off, no awk, shared server above: nothing sent" "$(requests)" ""
-run_codex "${OFFCALL[@]}" PATH="$NOAWK_PATH" -- msg cortana hello
+run_codex "${OFFCALL[@]}" PATH="$NOAWK_PATH" -- msg corvina hello
 assert_eq "switch off, no awk, clean chain: exit 3" "$rc" "3"
 assert_contains "switch off, no awk, clean chain: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this Codex call"
 assert_eq "switch off, no awk, clean chain: nothing sent" "$(requests)" ""

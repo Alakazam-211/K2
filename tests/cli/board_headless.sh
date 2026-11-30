@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Board Garden end to end (Rosson 2026-11-01) against a foreground
+# The Board Garden end to end against a foreground
 # sandbox daemon built from THIS worktree (temp HOME, no client attached):
 # the Board core is off on a fresh box (k2 board and raw k2 store answer
 # core_off, exit 3); adding a Board Garden without the confirm is 409, with

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # k2 desktop ask, and the Mac permission steps in status and enable
-# (Rosson 2026-11-15: Remote desktop on a Mac in one step). A stub daemon
+# (Remote desktop on a Mac in one step). A stub daemon
 # answers with the route's shapes and logs each request (path, body).
 # Hermetic: HOME is a temp dir; no real daemon, no ~/.k2.
 

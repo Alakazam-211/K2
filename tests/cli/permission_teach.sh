@@ -87,7 +87,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(405, {"error": "method not allowed for this route"})
         if path == "/cli/permission/request":
             return self.reply(200, {"id": "pr_7f3a2c", "status": "pending", "expiresAt": 4102444800,
-                                    "routedTo": [{"login": "rosson", "role": "owner"}, {"login": "maya", "role": "admin"}],
+                                    "routedTo": [{"login": "rosita", "role": "owner"}, {"login": "maya", "role": "admin"}],
                                     "text": "Let billing run jobs on this server's compute nodes."})
         if path == "/cli/thread/post":
             # A success whose body still carries a `permission` object (what a
@@ -117,7 +117,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/cli/agent-access/set":
             # The switch's route refuses every passport (`forbidden`); the
             # daemon teaches compute.use only for the agent's own
-            # `k2 compute access on` (0.46.9, Rosson 2026-11-05).
+            # `k2 compute access on` (0.46.9).
             err = {"error": {"code": "forbidden", "hint": "only the owner or an admin login may change agent access"}}
             if on:
                 b = json.loads(body or "{}")
@@ -154,9 +154,9 @@ class H(BaseHTTPRequestHandler):
         err = {"error": {"code": "owner_only", "hint": "only the server's owner may do this"}}
         if on:
             if path == "/cli/connections" and "action=remove" in self.path:
-                err = {"error": {"code": "remote_admin_off", "hint": "mac-b only takes admin steps from someone at that Mac."},
+                err = {"error": {"code": "remote_admin_off", "hint": "mac-q only takes admin steps from someone at that Mac."},
                        "permission": {"requestable": False, "where": "at the machine",
-                                      "hint": "At mac-b, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)"}}
+                                      "hint": "At mac-q, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)"}}
             elif path == "/cli/connections":
                 err = {"error": {"code": "agents_create_connections_disabled", "hint": "connections are off"}, "ok": False,
                        "permission": ask("connections.add", " to=billing")}
@@ -164,9 +164,9 @@ class H(BaseHTTPRequestHandler):
                 err = {"error": {"code": "agent_permission_off", "hint": "projects off"}, "ok": False,
                        "permission": ask("projects.manage")}
             elif path == "/cli/compute/admin/propose":
-                err = {"error": {"code": "remote_admin_off", "hint": "mac-b only takes admin steps from someone at that Mac."},
+                err = {"error": {"code": "remote_admin_off", "hint": "mac-q only takes admin steps from someone at that Mac."},
                        "permission": {"requestable": False, "where": "at the machine",
-                                      "hint": "At mac-b, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)"}}
+                                      "hint": "At mac-q, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)"}}
             else:
                 err["permission"] = {"requestable": False, "where": "a person does this, in Settings or from a terminal outside K2"}
         self.reply(403, err)
@@ -287,7 +287,7 @@ run agent app install heldapp
 # A machine-only refusal: the plain-text hint, then "It can't be requested."
 run agent connections remove billing
 tail2="$(printf '%s\n' "$ERR" | sed -e '/^$/d' | tail -2)"
-[ "$tail2" = "At mac-b, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)
+[ "$tail2" = "At mac-q, run: sudo k2-node admin level policy   (switch back after: sudo k2-node admin level off)
 It can't be requested." ] && ok || bad "machine hint: stderr ends with '$tail2'"
 
 # cli_print_or_fail: a teaching refusal exits 3 …
@@ -359,7 +359,7 @@ grep -q '^POST /cli/mail/access/grant ' "$LOG" && ok || bad "mail access grant: 
 # `k2 permission request` reaches the daemon and prints the ask.
 run agent permission request compute.use --why "Run the test suite on rig2-mac"
 [ "$RC" = 0 ] && ok || bad "permission request: exit $RC ($ERR)"
-<<<"$OUT" grep -q '^Asked: pr_7f3a2c (pending; expires in .*). Shown to: rosson (owner), maya (admin).$' && ok \
+<<<"$OUT" grep -q '^Asked: pr_7f3a2c (pending; expires in .*). Shown to: rosita (owner), maya (admin).$' && ok \
     || bad "permission request: '$OUT'"
 grep -q '^POST /cli/permission/request {"action": "compute.use", "params": {}, "why": "Run the test suite on rig2-mac"}$' "$LOG" && ok \
     || bad "permission request: wrong request: $(cat "$LOG")"

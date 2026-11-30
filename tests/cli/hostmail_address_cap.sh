@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The address cap (0.46.18, Rosson: an agent that manages email hosting end
+# The address cap (0.46.18: an agent that manages email hosting end
 # to end has no imposed inbox count; the owner can still set a cap): the CLI
 # half of `k2 hostmail config --workspace <ws> --address-cap <n>|none`.
 #

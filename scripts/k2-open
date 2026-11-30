@@ -2,7 +2,7 @@
 # k2-open — K2 browser-open shim (staged by the K2 daemon; do not edit).
 # K2_OPEN_SHIM_VERSION: 5
 #
-# 0.40.34 (Rosson): when a process inside a K2 terminal session runs
+# 0.40.34: when a process inside a K2 terminal session runs
 # `xdg-open <url>` / honors $BROWSER, the URL must surface in the
 # CONNECTED K2 app as an event (the app opens it in a browser tab)
 # instead of launching a browser on the daemon's machine — which on a

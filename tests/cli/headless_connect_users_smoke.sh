@@ -205,7 +205,7 @@ class H(BaseHTTPRequestHandler):
         if name == "nope":
             self._send(403, json.dumps({"error": "invalid or missing token"}))
             return
-        cleared = name == "baden"
+        cleared = name == "bixby"
         self._send(200, json.dumps({"ok": True, "username": name, "cleared": cleared}))
 
     def log_message(self, *_args):
@@ -233,7 +233,7 @@ run_users() {
 set +e
 none_out="$(run_users unlock other 2>/tmp/k2-hc-err.$$)"
 none_rc=$?
-cleared_out="$(run_users unlock baden 2>>/tmp/k2-hc-err.$$)"
+cleared_out="$(run_users unlock bixby 2>>/tmp/k2-hc-err.$$)"
 cleared_rc=$?
 json_out="$(run_users unlock other --json 2>>/tmp/k2-hc-err.$$)"
 json_rc=$?
@@ -243,7 +243,7 @@ set -e
 assert_eq "cleared false exit 0" "$none_rc" "0"
 assert_eq "no lock line" "$none_out" "No lock for other"
 assert_eq "cleared true exit 0" "$cleared_rc" "0"
-assert_eq "lock cleared line" "$cleared_out" "Lock cleared for baden"
+assert_eq "lock cleared line" "$cleared_out" "Lock cleared for bixby"
 assert_eq "json cleared false exit 0" "$json_rc" "0"
 assert_contains "json body" "$json_out" '"cleared": false'
 assert_contains "json ok" "$json_out" '"ok": true'

@@ -135,7 +135,7 @@ async function connectPhone(k2, pass, el, askPassword) {
 - The start's answer holds the code: send it with `Cache-Control: no-store`
   (K2 does) and never log it.
 - A device name proves nothing on its own: anyone can call their phone
-  "Rosson's iPhone". The signal is that the person's own phone fails when
+  "Rosita's iPhone". The signal is that the person's own phone fails when
   someone else got there first. Always offer "Not you? End it".
 
 ## 3. In the phone app

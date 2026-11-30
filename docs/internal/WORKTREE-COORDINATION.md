@@ -45,7 +45,7 @@ claim or finish a file.** Resolve collisions in favor of whoever claimed first.
 ## Ground rules
 - `cargo check -p k2-daemon` before any commit; commit small and often with
   clear messages so cherry-pick order is reconstructible.
-- No version bumps, no WHATS_NEW edits (release.sh owns those; Rosson's go).
+- No version bumps, no WHATS_NEW edits (release.sh owns those).
 - Integration = cherry-pick onto main; never merge the branch.
 
 ### Session B — client agent CLAIMED renderer+Tauri slice (in progress NOW, 2026-07-14 ~13:4x)

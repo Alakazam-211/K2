@@ -17,7 +17,7 @@ The phone already draws this shape for `apps.approve` and `garden.access`, and t
 
 ## Worth checking
 
-- **`consequences` matters on this card.** `whatChanges` says what, from whom and under what name, for example "Accept STRIPE_KEY (api_key) from sales on rosson.k2.dev into ops's vault as STRIPE_KEY_2". The sender's note, a name clash, how long the copy is kept and when the delivery expires are all in `consequences`. If the phone truncates `consequences`, give it a "more" toggle.
+- **`consequences` matters on this card.** `whatChanges` says what, from whom and under what name, for example "Accept STRIPE_KEY (api_key) from sales on rosita.k2.dev into ops's vault as STRIPE_KEY_2". The sender's note, a name clash, how long the copy is kept and when the delivery expires are all in `consequences`. If the phone truncates `consequences`, give it a "more" toggle.
 - **`values`** are `workspace`, `id` (the `hd_…` delivery), and, when set, `as` (the name it lands under on a clash) or `replace` (`yes`: a new version of one the same sender sent before). Show them like any other card's values.
 - **Old `handoff` cards.** A delivery that was already waiting when a server updated keeps its old `handoff` card. Within a minute the daemon also posts the permission card for it, and deciding either one closes both. The phone can keep ignoring `kind: "handoff"`. It has nothing to answer there.
 - **Closed by someone else.** If the delivery is decided in Settings or the CLI, expires, or the sender takes it back, the card closes on its own (answered, expired or withdrawn), with the same id and seq. That is the usual card-frame update.

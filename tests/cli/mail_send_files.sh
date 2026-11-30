@@ -84,7 +84,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "message": {
                 "id": "out_fake00000001", "from": "bot@x.example", "to": ["a@b.example"], "cc": ["c@b.example"],
                 "subject": "Subject", "files": FILES + [{"n": 2, "name": "note.txt", "size": 5, "contentType": "text/plain", "scanned": True}],
-                "fromName": "Rosson", "sourceDmarc": "pass", "text": "line one\nline\u001b[31m two"}})
+                "fromName": "Rosita", "sourceDmarc": "pass", "text": "line one\nline\u001b[31m two"}})
         self._send(200, {"ok": True})
 httpd = HTTPServer(("127.0.0.1", 0), H)
 with open(os.path.join(root, "port"), "w") as f:
@@ -145,7 +145,7 @@ assert_has "a file the check couldn't read says so" "$out" "not scanned"
 out="$("${K2[@]}" "$K2_CLI" hostmail approvals show out_fake00000001 2>&1)"
 assert_has "show prints the whole text" "$out" "line one"
 assert_has "show names the file" "$out" "2.0 MiB"
-assert_has "show gives the display name" "$out" 'shown as "Rosson"'
+assert_has "show gives the display name" "$out" 'shown as "Rosita"'
 assert_has "show gives the verdict" "$out" "DMARC pass"
 if grep -F "note.txt" <<<"$out" | grep -Fq "not scanned"; then bad "a scanned file says not scanned"; else ok "a scanned file doesn't say not scanned"; fi
 assert_has "show says how to save one" "$out" "k2 hostmail approvals save out_fake00000001 --file <n> --out <path>"

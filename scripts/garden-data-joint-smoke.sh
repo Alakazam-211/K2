@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Garden data joint smoke (contract-garden-data-v1 §12.4): Baden's Board flow
+# Garden data joint smoke (contract-garden-data-v1 §12.4): Bixby's Board flow
 # end to end, run by the integrator on a dev build of the integration branch
 # (and steps 3, 5, 7 again on the signed build).
 #

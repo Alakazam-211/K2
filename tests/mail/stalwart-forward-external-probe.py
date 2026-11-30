@@ -38,7 +38,7 @@ loopback SMTP sink this script runs: an `x:MtaRoute` relay sends every
       receiver sends none), which is what K2 classifies user vs policy
       refusals on. Also recorded (INFO): whether `delivery.rcpt-to-rejected`
       carries it (Stalwart 0.16.25: only the basic code and the text)
-  X11 several destinations (Rosson 2026-11-02), K2's golden with three outside
+  X11 several destinations, K2's golden with three outside
       redirects: on Stalwart's default limit (maxRedirects 1) only the first
       goes and the rest are silently skipped, which is why K2 raises it first;
       after x:SieveUserInterpreter/set + ReloadSettings all three go, each its

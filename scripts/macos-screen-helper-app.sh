@@ -15,7 +15,7 @@
 # The Rust side resolves the same path: launch_agent::screen_exe_for (beside
 # K2 Daemon.app, both under Contents/Helpers).
 #
-# Signing (the normal setup for a signed helper, vs-live R4 as Rosson kept
+# Signing (the normal setup for a signed helper, vs-live R4 kept
 # it): hardened runtime, identifier dev.k2.app.screen, NO entitlements (it
 # is Rust plus system frameworks, so library validation stays on). When
 # Apple grants com.apple.developer.persistent-content-capture (§11), add

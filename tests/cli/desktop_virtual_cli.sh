@@ -35,7 +35,7 @@ STATUS = {
     "you": {"role": "owner", "mayView": True, "mayControl": True, "mayManage": True, "sameMachine": False, "mayStart": True},
     "virtual": {
         "size": {"width": 1600, "height": 900}, "display": ":100", "memoryBytes": 73400320,
-        "present": [{"viewer": "dv_1", "user": "rosson"}],
+        "present": [{"viewer": "dv_1", "user": "rosita"}],
         "hold": {"by": "k2/scientist", "until": 1731301800},
         "nextSleepAt": None, "nextCloseAt": None, "canSleep": True, "screen": "ready", "waiting": None,
         "label": "Separate, not private",
@@ -88,7 +88,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/cli/desktop/start":
             return self._reply(200, STATUS)
         if path == "/cli/desktop/stop":
-            return self._reply(200, {"ok": True, "desktop": "virtual:ws1", "closed": True, "state": "closed", "message": "The desktop was closed by rosson."})
+            return self._reply(200, {"ok": True, "desktop": "virtual:ws1", "closed": True, "state": "closed", "message": "The desktop was closed by rosita."})
         if path == "/cli/desktop/setup" and os.path.exists(os.path.join(work, "setup_async")):
             open(os.path.join(work, "setup_polls"), "w").write("2")
             return self._reply(200, {"ok": True, "state": "setting_up", "message": "Installing the desktop packages\u2026"})
@@ -139,7 +139,7 @@ last_req() { tail -1 "$WORK/requests.log"; }
 out="$(k2 status --desktop virtual:ws1)"
 # Percent-escapes differ in case between encoders: compare lower case.
 case "$(last_req | tr 'A-Z' 'a-z')" in "get /cli/desktop/status?desktop=virtual%3aws1 ") pass "status sends ?desktop=" ;; *) bad "status request: $(last_req)" ;; esac
-for want in "desktop        : virtual:ws1 (scientist, an agent)" "size           : 1600x900" "viewing now    : rosson" \
+for want in "desktop        : virtual:ws1 (scientist, an agent)" "size           : 1600x900" "viewing now    : rosita" \
     "agent hold     : k2/scientist until" "limits         : 2/4 desktops, 1/2 awake, 2048 MB for all (2048 MB each), 2 cores" \
     "note           : Separate, not private" "you may start and close it"; do
     case "$out" in *"$want"*) pass "status: $want" ;; *) bad "status lacks '$want': $out" ;; esac
@@ -161,7 +161,7 @@ out="$(k2 list)"
 case "$out" in *"virtual:ws1"*"scientist"*"Separate, not private"*) pass "list" ;; *) bad "list: $out" ;; esac
 
 out="$(k2 stop --desktop virtual:ws1)"
-case "$out" in *"Closed. The desktop was closed by rosson."*) pass "stop" ;; *) bad "stop: $out" ;; esac
+case "$out" in *"Closed. The desktop was closed by rosita."*) pass "stop" ;; *) bad "stop: $out" ;; esac
 case "$(last_req)" in *'"desktop": "virtual:ws1"'*) pass "stop sends the desktop" ;; *) bad "stop request: $(last_req)" ;; esac
 
 set +e

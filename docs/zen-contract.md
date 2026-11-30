@@ -3,7 +3,7 @@
 This page records exactly what the daemon serves for Zen and what the
 renderer sends, so the two halves can be built in parallel and checked
 against each other. Source of truth: `.k2/prds/prd-zen-gardens-v1.md`
-(G1–G39, Rosson's answers of 2026-10-04) with its vs-live amendments
+(G1–G39, the answers of 2026-10-04) with its vs-live amendments
 G40–G66, over `.k2/prds/prd-zen-mode-v1.md` (Z9–Z16, Z58–Z62). Daemon side:
 `crates/k2-daemon/src/zen_routes.rs` and `crates/k2-core/src/zen/`. Renderer
 side: `src/renderer/lib/zen/`.
@@ -44,12 +44,12 @@ talking to a daemon without it builds the template's chrome itself (FC32).
   ⌘⌥1 is Garden 1).
 - **Templates:** `k2.texting@1` (Garden 1: Agents beside Conversation)
   and `k2.blank@1` (Garden 2 and every new Garden: the empty-Garden widget).
-- **First Gardens** (Rosson, 2026-10-04): `setup` on an empty list makes
+- **First Gardens** (2026-10-04): `setup` on an empty list makes
   **Garden 1** (`k2.texting@1`) and **Garden 2** (`k2.blank@1`, nothing in
   it but the empty-Garden widget: ask your agents to build it). Only an
   empty list seeds, so running `setup` again makes nothing, and a deleted
   Garden 2 never comes back.
-- **No migration.** Per-Home Zen never shipped (Rosson, 2026-10-04). A folder
+- **No migration.** Per-Home Zen never shipped (2026-10-04). A folder
   left from that era (`pages/`, `homes.json`) is ignored, and it counts as not
   set up until `setup` adds Garden 1 and Garden 2.
 
@@ -170,7 +170,7 @@ the window into safe mode.
 | controls | `garden-switcher`, `drag-region`, `zen-toggle`, `add-agent` | `garden-switcher`, `drag-region`, `zen-toggle` |
 | chrome (FC30) | top band: `garden-switcher` (start); `usage`, `theme-picker`, `zen-toggle` (end) | the same |
 
-**Required controls** (G24; Rosson, 2026-10-04: exactly two):
+**Required controls** (G24, 2026-10-04: exactly two):
 `zen-toggle`, `garden-switcher`. Every template places both as chrome and
 declares both in `controls`, plus `drag-region`, which K2 binds for window
 drag but never checks. A Garden file that places any chrome must place
@@ -204,7 +204,7 @@ Caps by kind: `agents` → `agents:read, agents:add, presence:read`;
 `garden-empty` → `agents:read, thread:read, thread:post`;
 `nav-rail` → `app:navigate`.
 
-Props (Rosson, answer 5: a widget shows **a whole Home group** or **one agent
+Props (answer 5: a widget shows **a whole Home group** or **one agent
 filtered from a Home group**):
 
 | kind | prop | type | default | meaning |
@@ -226,7 +226,7 @@ filtered from a Home group**):
 
 `nav-rail` has one prop, `orientation` (`"row"` | `"column"`, always sent):
 `"row"` when the rail is in the top band (the only orientation allowed
-there), else `"column"` unless the file sets `"row"` (Rosson, 2026-10-06).
+there), else `"column"` unless the file sets `"row"` (2026-10-06).
 In a column it is a thin (44px), icon-only rail drawn at the **left edge of
 its column, outside the column's box**; it takes no share of the box (a
 `"row"` rail in a column runs across the top of the column instead). With
@@ -235,8 +235,8 @@ right of the Garden switcher**, 36px high with 30px buttons; the glass pill
 slides sideways, and the current view and Tickets badge work the same. Top to bottom: **My Home** (current: the Garden
 itself), **Agents**, **Projects**, **Tickets** (with the top bar's waiting
 badge), each with the top bar's page name as its tooltip. Each switches the
-Garden's **view** in this window, inside Zen (`app.open`; Rosson,
-2026-10-04): Zen stays on and the app page under Zen never changes. The view
+Garden's **view** in this window, inside Zen (`app.open`):
+Zen stays on and the app page under Zen never changes. The view
 shown is the rail's current item, and it is remembered per window in
 `k2.zen.window.v1.<label>` (`view`: `home`, `agents`, `projects` or
 `tickets`; missing means `home`). The views are drawn by the renderer from
@@ -292,8 +292,7 @@ widget in a column's body takes it; a band widget, a menu item, a Zen
 control or a row at a column edge with `weight` is an error. A column whose
 widgets set no weight draws exactly as before.
 
-A widget may sit in the **top band** instead of a column (Rosson,
-2026-10-06):
+A widget may sit in the **top band** instead of a column:
 
 ```toml
 [[widget]]
@@ -413,7 +412,7 @@ follow. Theme tables restyle that Garden only.
 ```jsonc
 "theme": {
   "name": "basic",              // the active theme for this Garden (its id, lower case)
-  "label": "Basic",             // what people see (Rosson, 2026-10-04): a built-in's label, else the id with a capital
+  "label": "Basic",             // what people see (2026-10-04): a built-in's label, else the id with a capital
   "builtin": true,              // shipped inside K2 (read-only)
   "user": false,                // ~/.k2/zen/themes/<name>/theme.toml exists (for a built-in: an override)
   "scope": "global",            // "garden" when the Garden has its own pick
@@ -466,8 +465,8 @@ follow. Theme tables restyle that Garden only.
   4. `zen.toml`;
   5. `gardens/<id>.toml`.
 
-  The built-ins are `basic`, `paper` and `midnight` (Rosson, 2026-10-04:
-  `basic` was called `default`; a saved pick of `default` in an existing
+  The built-ins are `basic`, `paper` and `midnight`
+  (`basic` was called `default`; a saved pick of `default` in an existing
   `active.json` reads as `basic`, quietly, unless the person has a theme of
   their own called `default`). They are embedded in
   the daemon and read-only. `~/.k2/zen` holds only the user's changes, and
@@ -596,7 +595,7 @@ whichever server the window is on.
 ## Custom widgets (zen-widgets-v1)
 
 Source of truth: `.k2/prds/prd-zen-user-widgets-v2.md` (UW1–UW72, UWA1–UWA15,
-UWB1–UWB30, Rosson's answers in §12–§14.5, the day-0 interfaces in §15).
+UWB1–UWB30, the answers in §12–§14.5, the day-0 interfaces in §15).
 A custom widget is the agent's own HTML, CSS and JS in
 `~/.k2/zen/widgets/<name>/`, placed with `[[widget]] kind = "custom"`, and run
 in a sealed frame. `/boot-status` `features` carries **`zen-widgets-v1`** when
@@ -641,7 +640,7 @@ the catalog's `bannedFields` (`path`, `sessionId`, `conversation_id`,
   (`k2.diary@1`, widget `k2:diary@1`) is the first. Catalog Gardens are only
   added when the person picks one in New Garden; never appended to an
   existing list (R5 as changed).
-- **The Diary** (Rosson 2026-10-08) is a haunted journal: one page per
+- **The Diary** is a haunted journal: one page per
   agent on this computer (`<handle>::local` rows only), turned by dragging
   or clicking a page corner or with ←/→ and PageUp/PageDown. Writing on a
   page posts to that agent's Thread; the reply bleeds back in handwriting.
@@ -649,7 +648,7 @@ the catalog's `bannedFields` (`path`, `sessionId`, `conversation_id`,
   switcher and the Zen toggle, so the required-controls check reads the
   menu's button (FC25); ⌃⌘Z still leaves Zen. The widget is the journal
   only; the room is the theme (below).
-- **The whole window** (Rosson 2026-10-08). `k2.diary@1`'s `[layout]` says
+- **The whole window**. `k2.diary@1`'s `[layout]` says
   `canvas = "full"`: the top band (the ⋯ menu) floats over the page at the
   window's top edge (still a drag area), the column has no margin and no
   glass box, and the widget's frame is transparent with the book centred
@@ -681,12 +680,11 @@ A custom placement is a content widget in `page.widgets`
   "origin": "local", "paused": null }
 ```
 
-- **No permissions** (Rosson's 0.45.1 smoke, 2026-10-08: "If the widget
-  exists, it should be able to interact with agents"). `caps` = requested ∩
+- **No permissions** (a widget that exists can interact with agents). `caps` = requested ∩
   widget caps: a widget in your own Garden gets every Garden-safe cap it
   asks for, with no review card, grant, scope picker or Sending switch. The
   renderer intersects again and forces `source: "user"`.
-- **Sources widgets (0.46.1, Rosson 2026-10-17).** A widget that asks for
+- **Sources widgets (0.46.1).** A widget that asks for
   `sources:read` keeps `thread:post` and `store:write` when it asks for them
   too (Garden v3's GV48 dropped them). `k2 zen validate` notes the reach
   (`sources_reach_thread`, `sources_reach_store`) and `k2 zen widget show`
@@ -1140,7 +1138,7 @@ fingerprint or `zen_changed`). Agents may read it and never set it.
 
 ## Garden Lock (zen-garden-lock-v1)
 
-prd-garden-lock-and-sync-v1 with Rosson's rulings of 2026-10-13. A locked
+prd-garden-lock-and-sync-v1 with its rulings. A locked
 Garden can't be changed by agents. The person still renames, rethemes,
 resets, starts over and deletes it in the app, and K2's template updates
 still reach it while it keeps in sync.
@@ -1302,7 +1300,7 @@ additions, decided here:
 2. Each `Garden` carries `theme` (its own pick or `null`), for the CLI's
    `*` and a switcher that wants it.
 3. `setup` also answers `createdDefault`, `path` and `changed`; `migrated`
-   is always `null` (no migration, Rosson).
+   is always `null` (no migration).
 4. `garden/new` also answers `file`, `path`, `changed`; `garden/delete` also
    answers `name`, `gardens`, `changed`; `garden/rename` answers
    `{ok, garden, changed}`; `garden/reorder` answers `{ok, gardens, changed}`.
@@ -1329,7 +1327,7 @@ this contract, where it reads more loosely or decides something:
    Keep that 404 for unknown Zen GET routes.
 2. **Setup.** After `POST /cli/zen/setup` the renderer re-reads
    `GET /cli/zen/gardens` instead of using `setup`'s `gardens`.
-3. **New Garden** (Rosson, 2026-10-04; one modal since 2026-10-08). "+ New
+3. **New Garden** (2026-10-04; one modal since 2026-10-08). "+ New
    Garden" in the switcher (or a `menu` holding it) closes the menu and
    opens the New Garden modal (`ZenNewGardenModal`): a name field and the
    templates as cards with a small sketch, the catalog first (the Diary
@@ -1345,7 +1343,7 @@ this contract, where it reads more loosely or decides something:
    stays in the modal with "You already have a Garden called “<name>”.".
    Your settings (the avatar → Settings…) → Gardens' "+ New Garden" and its
    Garden catalog cards open the same modal.
-3a. **Start with the default** (Rosson, 2026-10-04). The empty-Garden widget
+3a. **Start with the default**. The empty-Garden widget
    shows it next to Ask my agent only while the Garden is empty (the blank
    template with only its `garden-empty` widget). It sends
    `garden/template {garden: <this Garden>, template: "texting"}` with no
@@ -1379,7 +1377,7 @@ this contract, where it reads more loosely or decides something:
    `app.subscribeCurrent(fn)` / `app.badges()` / `app.subscribe(fn)`
    (`app:navigate`: `page` is `home`, `agents`, `projects` or `tickets`,
    the rail's view in this window); `homes.select` is gone.
-9. **Placement** (Rosson, 2026-10-04; prd-zen-freeform-chrome). The
+9. **Placement** (2026-10-04; prd-zen-freeform-chrome). The
    template's chrome (and safe mode's) is one top band: the Garden switcher
    top left, the drag strip, then the top-right cluster — K2's usage tool
    (the top bar's subscription usage chip and menu), then its theme
@@ -1438,13 +1436,13 @@ this contract, where it reads more loosely or decides something:
     `undeclared`, `missing`, `not-wired`, `invisible`, `no-keyboard`; the
     cause names the menu ("The Zen toggle’s menu (More) isn’t visible.").
     An open K2 menu is a K2 overlay, never "covering" a control.
-11. **Focus after a pick** (Rosson, 2026-10-04). A click on an Agents row,
+11. **Focus after a pick** (2026-10-04). A click on an Agents row,
     or adding an agent through Add agent (which closes the picker and opens
     that agent), puts the caret in the conversation's "Message <agent>" box
     once it can be typed in. Nothing else moves focus (first render, a
     remote update, ⌘1–9, a Garden switch); a pick waits at most 15 s and
     never takes focus from another field the person started typing in.
-12. **macOS stoplights in Zen** (Rosson, 2026-10-04) sit 8px further right
+12. **macOS stoplights in Zen** (2026-10-04) sit 8px further right
     and 8px further down than the Style's (before the theme's
     `stoplight-offset`); `--zen-stoplight-safe-*` include it, so the Garden
     switcher starts at 91px and the top band (at least 52px) stays below

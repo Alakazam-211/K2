@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Outside forwards (prd-hostmail-external-forwarding-v1 §4.1, FW4; opt-out and
-# several destinations, Rosson 2026-11-02): the CLI half. k2 hostmail forward
+# several destinations): the CLI half. k2 hostmail forward
 # set|add|rm|show|unset|pause|resume|list, k2 hostmail person link, k2 mail
 # forward (person routes).
 #

@@ -360,10 +360,10 @@ printf 'schema = 1\n[[widget]]\nid = "work"\nkind = "agents"\ncolumn = 0\n[widge
 capture zen validate --garden Notes
 assert_eq "--garden Notes validate exits 1" "$rc" "1"
 assert_contains "page error names the Garden file" "$out" "gardens/$NOTES_ID.toml:7:1: unknown key 'hom'"
-printf 'schema = 1\n[[widget]]\nid = "work"\nkind = "agents"\ncolumn = 0\n[widget.props]\nhome = "Work"\nagent = "cortana"\n' >"$ZEN/gardens/$NOTES_ID.toml"
+printf 'schema = 1\n[[widget]]\nid = "work"\nkind = "agents"\ncolumn = 0\n[widget.props]\nhome = "Work"\nagent = "corvina"\n' >"$ZEN/gardens/$NOTES_ID.toml"
 capture zen validate --garden "$NOTES_ID"
 assert_eq "a one-agent widget validates" "$rc" "0"
-# Rosson 2026-10-06: the nav rail in the top band (slot = "top"); only
+# The nav rail in the top band (slot = "top"); only
 # nav-rail fits there, and a page with the rail up top draws no second rail.
 printf 'schema = 1\n[[widget]]\nkind = "nav-rail"\nslot = "top"\n' >"$ZEN/gardens/$NOTES_ID.toml"
 capture zen validate --garden Notes
@@ -383,7 +383,7 @@ assert_eq "an unknown widget key exits 1" "$rc" "1"
 assert_contains "the unknown-key error lists the keys" "$out" "unknown key 'place' in [[widget]]; allowed: id, kind, slot, column, edge, align, menu, props"
 
 echo "== Zen controls are widgets (prd-zen-freeform-chrome S1) =="
-# Rosson's ask: switcher bottom left, theme + toggle bottom right, no usage.
+# Switcher bottom left, theme + toggle bottom right, no usage.
 printf 'schema = 1\n\n[[widget]]\nkind = "garden-switcher"\nslot = "bottom"\n\n[[widget]]\nkind = "theme-picker"\nslot = "bottom"\nalign = "end"\n\n[[widget]]\nkind = "zen-toggle"\nslot = "bottom"\nalign = "end"\n' >"$ZEN/gardens/$NOTES_ID.toml"
 capture zen validate --garden Notes
 assert_eq "bottom-bar validates" "$rc" "0"
@@ -474,7 +474,7 @@ assert_eq "the last Garden exits 1" "$rc" "1"
 assert_eq "the last Garden says so" "$out" "That's your last Garden."
 
 echo "== themes =="
-# Rosson's test machine saved the old name: it reads as basic, quietly.
+# A test machine saved the old name: it reads as basic, quietly.
 printf '{"version":2,"theme":"default","gardens":{}}\n' >"$ZEN/active.json"
 capture zen theme list
 assert_eq "theme list exit" "$rc" "0"
@@ -491,7 +491,7 @@ assert_eq "next goes to midnight" "$out" "theme midnight for this computer"
 capture zen theme next
 assert_eq "next goes to haunted (the Diary's study)" "$out" "theme haunted for this computer"
 # Glass is built in since 0.46.0 (Garden 1's default theme, K2 Companion's
-# look; Rosson 2026-10-16, kept 2026-10-18), last in the cycle.
+# look), last in the cycle.
 capture zen theme next
 assert_eq "next goes to glass (Garden 1's look)" "$out" "theme glass for this computer"
 capture zen theme next

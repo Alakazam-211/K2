@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rosson's 0.46.0 runtime decisions (2026-10-16), CLI side, against a tiny
+# The 0.46.0 runtime decisions, CLI side, against a tiny
 # stub daemon on loopback (python3 http.server) plus a stub vault.sock. No
 # real daemon, vault, keychain or ~/.k2: HOME is a throwaway dir.
 #

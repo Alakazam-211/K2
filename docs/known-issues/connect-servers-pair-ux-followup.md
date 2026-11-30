@@ -2,7 +2,7 @@
 
 **Status:** deferred — product-accepted for now; **review soon**  
 **Date:** 2026-07-28  
-**Raised by:** Rosson  
+**Raised by:** the owner  
 
 Also mirrored under workspace notes (gitignored): `.k2/notes/connect-servers-pair-ux-followup.md`
 

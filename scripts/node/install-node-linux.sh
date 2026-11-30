@@ -234,7 +234,7 @@ install -m 0644 -o root -g root "$tmp/k2-node.service" "$UNIT"
 # The job user enters the node home (traverse only, an ACL; the home stays
 # 0750 to everyone else) and jobs.toml turns the wall on. The executor
 # checks systemd (≥ 245) itself; without it jobs run as $NODE_USER.
-# On by default (Rosson 2026-10-24, Q5): setfacl comes from the acl
+# On by default (Q5): setfacl comes from the acl
 # package, installed here when missing; --no-job-wall is the explicit way out.
 install_acl() {
     if command -v apt-get >/dev/null; then
@@ -368,8 +368,8 @@ if [ -z "$REMOTE_ADMIN" ] && [ -z "$CURRENT_ADMIN" ]; then
             esac
         done
     else
-        # Not a terminal, no flag, a first install: policy (Rosson
-        # 2026-10-24). --remote-admin off opts out.
+        # Not a terminal, no flag, a first install: policy.
+        # --remote-admin off opts out.
         REMOTE_ADMIN="policy"
     fi
 fi

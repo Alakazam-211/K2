@@ -48,9 +48,9 @@ The two unknowns TA-24 raised are answered:
 - Trust evaluation (trustd and the system roots) works from inside the wall.
 
 What is left is one run with our own Developer ID, ASC key and updater key
-on a mini acting as "an owner's Mac" (criteria 2–5). That run needs Rosson's
+on a mini acting as "an owner's Mac" (criteria 2–5). That run needs the owner's
 go, because it uses our real signing identity (the release keys stay on
-mac-b otherwise):
+mac-q otherwise):
 
 ```
 k2 compute run rig2-mac --sha <sha> --needs node@22 \

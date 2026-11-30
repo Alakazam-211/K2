@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End to end: a real k2-daemon, a real (throwaway) Stalwart, no real mail.
 
-The headless check for hosted mail forwards (Rosson 2026-11-02): several
+The headless check for hosted mail forwards: several
 destinations, opt-out, stop, the refusals and the owner's daily cap, through
 the daemon's own HTTP routes and K2's own StalwartClient, against a loopback
 Stalwart started by tests/mail/stalwart-sandbox-forward-gap.sh. Every

@@ -168,7 +168,7 @@ ok "fake relay $RELAY, fake intake $INTAKE"
 echo "== daemon =="
 # Paired with K2 Connect, but never dialing: no auto start, a dead frps.
 cat >"$SB/.k2/tunnel.json" <<'JSON'
-{"server_addr": "127.0.0.1", "server_port": 1, "token": "tun-tok-headless", "subdomain": "rosson", "auto_start": false}
+{"server_addr": "127.0.0.1", "server_port": 1, "token": "tun-tok-headless", "subdomain": "rosita", "auto_start": false}
 JSON
 DAEMON_BIN=""
 for root in "${CARGO_TARGET_DIR:-}" "$PROJECT_ROOT/target"; do
@@ -252,7 +252,7 @@ import json, sys
 rec = [json.loads(l) for l in open(sys.argv[1]) if json.loads(l)["path"] == "/api/identity/assert"][-1]
 h = {k.lower(): v for k, v in rec["headers"].items()}
 assert h["authorization"] == "Bearer tun-tok-headless", h
-assert h["x-k2-subdomain"] == "rosson", h
+assert h["x-k2-subdomain"] == "rosita", h
 PY
 ok "the relay saw the tunnel bearer and the label"
 cli send-feedback list

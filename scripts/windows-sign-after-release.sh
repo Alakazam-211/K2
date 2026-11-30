@@ -13,7 +13,7 @@
 # same approval app (Touch ID or the login password). The macOS and Linux
 # files were signed under the first session and are not touched.
 #
-# Where: z3mbpZ, in Rosson's GUI session (the approval sheet), from the
+# Where: z3mbpZ, in the owner's GUI session (the approval sheet), from the
 # main checkout, after scripts/windows-nsis-build.sh <version> brought the
 # setup back. The setup is the exact bytes that are signed and uploaded.
 #

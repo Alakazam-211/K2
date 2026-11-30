@@ -52,7 +52,7 @@ record = open(os.path.join(work, "record.txt")).read()
 polls = {"n": 0}
 
 def view(state):
-    v = {"ok": True, "id": "ap_0123456789abcdef", "state": state, "person": "rosson", "kind": "com.example.refund",
+    v = {"ok": True, "id": "ap_0123456789abcdef", "state": state, "person": "rosita", "kind": "com.example.refund",
          "rp": "shop@test", "nonce": "00112233445566778899aabbccddeeff", "answerBy": 1790510400, "device": None,
          "record": None, "recordText": None, "card": None}
     if state == "approved":

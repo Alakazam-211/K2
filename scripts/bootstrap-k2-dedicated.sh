@@ -8,7 +8,7 @@
 # Runbooks transcribed: .k2/notes/runbook-self-host-sandbox-server.md,
 # .k2/notes/p2b-onbox-bootstrap.md, .k2/notes/sandbox-passt/RUNBOOK-v2.md.
 #
-# ── LICENSE CONSENT GATE (Rosson, GPLv2 opt-in) ──────────────────────
+# ── LICENSE CONSENT GATE (GPLv2 opt-in) ──────────────────────
 # libkrunfw BUNDLES A LINUX KERNEL (GPLv2). Installing the sandbox stack is
 # therefore an EXPLICIT operator opt-in: this script REFUSES to install it
 # unless K2_SANDBOX_CONSENT=1 is set in the environment. Without consent it

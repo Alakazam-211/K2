@@ -232,8 +232,8 @@ if nxt:
     if have != ["aarch64", "x86_64"]:
         errors.append(f"--next: core artifacts for {have}, want aarch64 and x86_64")
 
-# A pre-release (Sew's canary) pins like any release (Rosson 2026-10-28:
-# K2 0.46.6 ships with Sew 0.5.0 once Sew's cut passes its smoke run).
+# A pre-release (Sew's canary) pins like any release
+# (K2 0.46.6 ships with Sew 0.5.0 once Sew's cut passes its smoke run).
 prerelease = rel.get("prerelease") is True or rel.get("channel") not in (None, "stable")
 
 if errors:

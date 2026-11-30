@@ -3,7 +3,7 @@
 # already installed — a SYSTEM k2-daemon.service from provisioning, or a
 # user unit — the binary THAT unit runs is replaced in place and that unit
 # is restarted (plain restart). No second unit, no second binary, and no
-# K2SO names (akzm 2026-10-23: the old installer wrote
+# K2SO names (akri 2026-10-23: the old installer wrote
 # ~/.local/bin/k2so-daemon and a user k2so-daemon.service beside the system
 # unit). With no unit installed it writes ~/.local/bin/k2-daemon and the
 # user unit k2-daemon.service, as before.

@@ -23,7 +23,7 @@
 #   5. the plain `engine sew rollback` (never `--accept-data-loss-since`) is
 #      refused across the schema change (exit 3) and 0.5.0 stays healthy;
 #   6. an agent writes a message on 0.5.0 (act-as on the mgmt socket);
-#   7. the emergency rollback, in K2's order (Rosson 2026-10-28): a mgmt
+#   7. the emergency rollback, in K2's order: a mgmt
 #      backup of 0.5.0 first, then `engine sew rollback accept-data-loss
 #      <the pre-upgrade bundle Sew named at upgrade>`, then 0.3.1 healthy,
 #      doctor 0 fail, the pre-upgrade data back, what was written on 0.5.0

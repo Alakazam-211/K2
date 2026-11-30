@@ -23,7 +23,7 @@ const ROOT = resolve(import.meta.dir, '../..')
 export const V045_APP_CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' asset: data: blob:; media-src 'self' asset: data: blob:; connect-src 'self' ipc://localhost http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:* http://*:* ws://*:* https://github.com https://objects.githubusercontent.com https://*.github.com https://*.supabase.co https://*.k2.dev wss://*.k2.dev; font-src 'self' data:"
 
-/** R3 as approved (Rosson 2026-10-08): + 'wasm-unsafe-eval' in script-src, + worker-src 'self' blob:. */
+/** R3 as approved: + 'wasm-unsafe-eval' in script-src, + worker-src 'self' blob:. */
 export const R3_APP_CSP = V045_APP_CSP.replace(
   "script-src 'self' 'unsafe-inline';",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:;",

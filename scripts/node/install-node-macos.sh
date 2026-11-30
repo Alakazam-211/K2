@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Turn this Mac into a K2 compute node (prd-k2-compute-nodes-v1 §8.3, CN27).
 #
-#   sudo k2-node setup (--private-home | --no-private-home) [--human rosson] [--tools "rust@stable cargo-nextest"]
-#        [--controller https://rosson.k2.dev --enroll - --name mini-1 < code-file]
+#   sudo k2-node setup (--private-home | --no-private-home) [--human rosita] [--tools "rust@stable cargo-nextest"]
+#        [--controller https://rosita.k2.dev --enroll - --name mini-1 < code-file]
 #        (--enroll - reads the code from stdin; K2_NODE_ENROLL_CODE works too)
 #   (or: sudo scripts/node/install-node-macos.sh --binary ./k2-node …)
 #
@@ -319,8 +319,8 @@ if [ -z "$REMOTE_ADMIN" ] && [ -z "$CURRENT_ADMIN" ]; then
             esac
         done
     else
-        # Not a terminal, no flag, a first install: policy (Rosson
-        # 2026-10-24). --remote-admin off opts out.
+        # Not a terminal, no flag, a first install: policy.
+        # --remote-admin off opts out.
         REMOTE_ADMIN="policy"
     fi
 fi

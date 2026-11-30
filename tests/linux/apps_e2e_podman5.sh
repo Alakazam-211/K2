@@ -206,7 +206,7 @@ else
 fi
 
 echo "== engine install =="
-ED=/opt/k2-engine-it
+ED=/opt/k2-enigma-it
 install -d -m 0755 "$ED"
 install -m 0644 "$IT/bin/k2-app-engine" "$ED/k2-app-engine-linux-$ARCH"
 EPROTO="$("$IT/bin/k2-app-engine" version | python3 -c 'import json,sys; print(json.load(sys.stdin)["protocol"])')"

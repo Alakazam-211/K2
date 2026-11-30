@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# k2 board (Rosson 2026-11-01): what the CLI sends and how it answers,
+# k2 board: what the CLI sends and how it answers,
 # against a tiny fake daemon on a free port (never a real daemon, never the
 # real ~/.k2). The commands are the ones a blind agent wrote from
 # `k2 board --help` and `k2 study board` alone (add, read back, connect,

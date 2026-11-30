@@ -64,13 +64,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 USERS = {"users": [
     {"username": "zoe", "createdAt": "2026-10-01T00:00:00+00:00", "disabled": False, "role": "owner",
-     "wasViewer": False, "canClone": True, "firstName": "Rosson", "lastName": "Long", "displayName": "Rosson Long"},
+     "wasViewer": False, "canClone": True, "firstName": "Rosita", "lastName": "Long", "displayName": "Rosita Long"},
     {"username": "anna", "createdAt": "2026-10-02T00:00:00+00:00", "disabled": False, "role": "member",
      "wasViewer": False, "canClone": True, "firstName": None, "lastName": None, "displayName": "anna",
      "mustChangePassword": True},
 ]}
 CONNS = {"workspace": {"name": "k2", "path": "/w/k2", "id": "ws-1"}, "connections": [], "users": [
-    {"username": "zoe", "role": "owner", "disabled": False, "firstName": "Rosson", "lastName": "Long", "displayName": "Rosson Long"},
+    {"username": "zoe", "role": "owner", "disabled": False, "firstName": "Rosita", "lastName": "Long", "displayName": "Rosita Long"},
     {"username": "anna", "role": "member", "disabled": False, "firstName": None, "lastName": None, "displayName": "anna"},
 ]}
 
@@ -120,7 +120,7 @@ done
 echo "== k2 users list (human) =="
 out="$("$K2_CLI" users list)"
 assert_line_matches "header has a NAME column" "$out" '^USERNAME +NAME +ROLE +DISABLED +PASSWORD +CREATED$'
-assert_line_matches "zoe row shows the real name" "$out" '^zoe +Rosson Long +owner +no +- '
+assert_line_matches "zoe row shows the real name" "$out" '^zoe +Rosita Long +owner +no +- '
 assert_line_matches "nameless row shows -" "$out" '^anna +- +member +no '
 # 0.46.8: a temporary password is marked.
 assert_line_matches "temporary password is marked" "$out" '^anna +- +member +no +temporary +2026-'
@@ -129,7 +129,7 @@ echo "== k2 users list --json =="
 json_out="$("$K2_CLI" users list --json)"
 assert_eq "--json passes names through" \
     "$(printf '%s' "$json_out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["ok"], [(u["username"], u["firstName"], u["lastName"], u["displayName"]) for u in d["users"]])')" \
-    "True [('zoe', 'Rosson', 'Long', 'Rosson Long'), ('anna', None, None, 'anna')]"
+    "True [('zoe', 'Rosita', 'Long', 'Rosita Long'), ('anna', None, None, 'anna')]"
 assert_eq "--json carries mustChangePassword" \
     "$(printf '%s' "$json_out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print([(u["username"], u["mustChangePassword"]) for u in d["users"]])')" \
     "[('zoe', False), ('anna', True)]"
@@ -145,12 +145,12 @@ assert_contains "usage mentions --json" "$(cat "$SANDBOX/err")" "k2 users list [
 echo "== k2 connections list --users =="
 out="$("$K2_CLI" connections list --users)"
 assert_line_matches "people header has NAME" "$out" '^USERNAME +NAME +ROLE +DISABLED$'
-assert_line_matches "zoe person row has the name" "$out" '^zoe +Rosson Long +owner +no$'
+assert_line_matches "zoe person row has the name" "$out" '^zoe +Rosita Long +owner +no$'
 assert_line_matches "anna person row has -" "$out" '^anna +- +member +no$'
 json_out="$("$K2_CLI" connections list --users --json)"
 assert_eq "connections --json users carry names" \
     "$(printf '%s' "$json_out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print([(u["username"], u["firstName"], u["lastName"], u["displayName"]) for u in d["users"]])')" \
-    "[('zoe', 'Rosson', 'Long', 'Rosson Long'), ('anna', None, None, 'anna')]"
+    "[('zoe', 'Rosita', 'Long', 'Rosita Long'), ('anna', None, None, 'anna')]"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

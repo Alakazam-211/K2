@@ -9,7 +9,7 @@
 #   - after setup: widget new w --from hello prints the folder; list --json
 #     parses with w in it; validate/history --widget w work; new w again
 #     exits 1; widget grant / revoke only say there are no permissions
-#     (Rosson 2026-10-08) and reach no route;
+#     and reach no route;
 #   - nothing the CLI does writes a grant.
 # The parts that need no daemon are tests/cli/zen_widget_offline.sh.
 # Build first: cargo build -p k2-daemon (CARGO_TARGET_DIR honoured).
@@ -129,7 +129,7 @@ assert_eq "history --widget w exits 0" "$rc" "0"
 capture zen validate --widget nope
 [ "$rc" -ne 0 ] && ok "validate --widget on a missing folder fails" || bad "validate --widget nope exited 0"
 
-echo "== no permissions (Rosson 2026-10-08) =="
+echo "== no permissions =="
 for verb in "widget grant" "widget revoke --widget w" "widget allow w"; do
     # shellcheck disable=SC2086
     capture zen $verb

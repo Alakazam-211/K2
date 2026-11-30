@@ -80,11 +80,11 @@ struct State {
 impl State {
     fn new() -> State {
         let cfg = json!({
-            "msAccount": "rosson@contoso.example",
+            "msAccount": "rosita@contoso.example",
             "msTid": "11111111-2222-3333-4444-555555555555",
             "msTokenError": "",
             "pendingPolls": 1,
-            "googleAccount": "rosson@gmail.example",
+            "googleAccount": "rosita@gmail.example",
             "googleHd": "",
             "getScheduleRefused": false,
             "googleScope": "",
@@ -102,8 +102,8 @@ impl State {
                 "hasAttachments": false,
                 "conversationId": "conv-1",
                 "from": {"emailAddress": {"name": "Alice", "address": "alice@example.com"}},
-                "toRecipients": [{"emailAddress": {"address": "rosson@contoso.example"}}],
-                "body": {"contentType": "text", "content": "Hi Rosson, lunch Friday?"},
+                "toRecipients": [{"emailAddress": {"address": "rosita@contoso.example"}}],
+                "body": {"contentType": "text", "content": "Hi Rosita, lunch Friday?"},
                 "internetMessageHeaders": [],
             }),
         );
@@ -117,8 +117,8 @@ impl State {
             drafts: HashMap::new(),
             messages,
             revoked: Vec::new(),
-            cal: calendar::Calendar::seeded("rosson@contoso.example"),
-            gcal: google_calendar::GoogleCalendar::seeded("rosson@gmail.example"),
+            cal: calendar::Calendar::seeded("rosita@contoso.example"),
+            gcal: google_calendar::GoogleCalendar::seeded("rosita@gmail.example"),
         }
     }
 

@@ -172,7 +172,7 @@ assert_absent "the owner token never was" "$(requests)" "$OWNER"
 # A k2 this run starts inherits it.
 reset "$NEW"
 printf '%s\n' "$NEW" >"$PASSPORT"
-run cell "$OLD" thread k2/cortana hello
+run cell "$OLD" thread k2/corvina hello
 assert_eq "a thread post succeeds" "$rc" "0"
 assert_absent "the thread post never sent the dead passport" "$(requests)" "$OLD"
 
@@ -218,7 +218,7 @@ assert_contains "another session's file doesn't help, and it says so" "$(cat "$W
 echo "== a good passport on a route agents can't use =="
 reset "$OLD"
 touch "$WORK/agents-only"
-run cell "$OLD" thread k2/cortana hello
+run cell "$OLD" thread k2/corvina hello
 assert_absent "no restart line: the passport is fine" "$(cat "$WORK/err")" "$HINT"
 assert_contains "whoami was asked" "$(requests)" '"/cli/whoami"'
 

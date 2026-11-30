@@ -3,7 +3,7 @@
 # (prd-zen-user-widgets-v2 UW41, TUW5.1, TUWA11). Hermetic: temp HOME, a
 # dead port, no real ~/.k2.
 #   - `k2 zen widget grant` / `revoke` exit 0 with the one sentence (widgets
-#     need no permissions, Rosson 2026-10-08) and never reach a daemon;
+#     need no permissions) and never reach a daemon;
 #   - usage errors exit 2 before any request;
 #   - help and the --schema manifest list the widget family and --widget;
 #   - `k2 zen guide api` is generated, at most GUIDE_MAX_LINES lines (read from

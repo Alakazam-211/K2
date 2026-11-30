@@ -225,7 +225,7 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cli/mail/oauth-config/set?
 ok "oauth-config/set is POST-only (405)"
 
 echo "== MCS1: Microsoft link by device code =="
-MS="rosson@contoso.example"
+MS="rosita@contoso.example"
 run owner mail link add "$MS" --provider microsoft --workspace "$REPO"
 want_rc 0 "link add (Microsoft)"
 has "$OUT" "connected $MS" "link connected"
@@ -253,8 +253,8 @@ jok "$OUT" 'any(m["cap"] == "calendar.read" and m["reason"] == "scope_not_grante
 ok "owner: source microsoft, work account, calendar → upgrade fix"
 run agent mail capabilities --json
 want_rc 0 "agent capabilities"
-jok "$OUT" 'any(r["address"] == "rosson@contoso.example" and r["yourLevel"] == "draft" for r in j["inboxes"])' "agent sees its primary inbox at draft"
-jok "$OUT" 'all(r["capabilities"]["mail"]["send"] is False for r in j["inboxes"] if r["address"] == "rosson@contoso.example")' "draft level can't send"
+jok "$OUT" 'any(r["address"] == "rosita@contoso.example" and r["yourLevel"] == "draft" for r in j["inboxes"])' "agent sees its primary inbox at draft"
+jok "$OUT" 'all(r["capabilities"]["mail"]["send"] is False for r in j["inboxes"] if r["address"] == "rosita@contoso.example")' "draft level can't send"
 run agent mail capabilities nobody@elsewhere.example
 want_rc 1 "an inbox the agent can't see"
 has "$ERR" "not_found" "masked not_found"
@@ -276,7 +276,7 @@ want_rc 1 "a tenant that needs admin consent"
 has "$ERR" "admin_consent_required" "code admin_consent_required"
 has "$ERR" "/organizations/adminconsent?client_id=fake-ms-client" "the admin-consent URL"
 [ "$(sql "SELECT COUNT(*) FROM mail_external_inboxes WHERE email_address='third@contoso.example'")" = "0" ] || fail "nothing stored"
-fake_cfg '{"msAccount": "rosson@contoso.example", "msTokenError": ""}'
+fake_cfg '{"msAccount": "rosita@contoso.example", "msTokenError": ""}'
 ok "admin_consent_required carries the admin URL, stores nothing"
 
 echo "== MCS1: link upgrade (in place) =="
@@ -428,7 +428,7 @@ want_rc 0 "owner restores draft"
 fake_cfg '{"msAccount": "mailonly@contoso.example"}'
 run owner mail link add mailonly@contoso.example --provider microsoft --workspace "$REPO"
 want_rc 0 "a mail-only Microsoft link"
-fake_cfg '{"msAccount": "rosson@contoso.example"}'
+fake_cfg '{"msAccount": "rosita@contoso.example"}'
 run agent calendar events mailonly@contoso.example
 want_rc 3 "mail-only link exits 3"
 jok "$ERR" 'j["error"]["code"] == "capability_missing" and j["error"]["reason"] == "scope_not_granted" and j["error"]["cap"] == "calendar.read" and j["error"]["fix"] == "k2 mail link upgrade mailonly@contoso.example --features calendar-read (owner)"' "scope_not_granted with the upgrade fix"
@@ -448,10 +448,10 @@ echo "== MCS1: Google link (client capture) + revoke on unlink =="
 run_stdin "fake-google-secret" mail oauth-config set --provider gmail --client-id fake-g.apps.googleusercontent.com --secret-stdin
 want_rc 0 "owner sets a Gmail app (secret on stdin)"
 [[ "$OUT" != *"fake-google-secret"* ]] || fail "the secret was echoed"
-G="rosson@gmail.example"
+G="rosita@gmail.example"
 start="$(curl -s -X POST "$BASE/cli/mail/link/oauth/start?token=$DTOKEN" -H 'Content-Type: application/json' \
     --data-raw "{\"address\":\"$G\",\"provider\":\"gmail\",\"workspace\":\"$REPO\",\"clientCapture\":true,\"redirectUri\":\"http://127.0.0.1:9/cb\"}")"
-jok "$start" '"login_hint=rosson%40gmail.example" in j["authorizationUrl"] and j["features"] == "mail"' "consent URL has the login hint"
+jok "$start" '"login_hint=rosita%40gmail.example" in j["authorizationUrl"] and j["features"] == "mail"' "consent URL has the login hint"
 LINK_ID="$(printf %s "$start" | python3 -c 'import json,sys; print(json.load(sys.stdin)["linkId"])')"
 STATE="$(printf %s "$start" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')"
 done_="$(curl -s -X POST "$BASE/cli/mail/link/oauth/complete?token=$DTOKEN" -H 'Content-Type: application/json' \
@@ -485,7 +485,7 @@ glink() {
         --data-raw "{\"linkId\":\"$lid\",\"code\":\"fake-code\",\"state\":\"$st\"}" >/dev/null
     LDONE="$(curl -s "$BASE/cli/mail/link/oauth/status?token=$DTOKEN&linkId=$lid")"
 }
-GC="rosson@gmail.example"
+GC="rosita@gmail.example"
 glink "$GC" '"mail,calendar"'
 jok "$LSTART" 'all(s in j["authorizationUrl"] for s in ("calendar.events", "calendar.calendarlist.readonly", "calendar.freebusy", "mail.google.com")) and j["features"] == "mail,calendar"' "consent URL asks mail + the three calendar scopes"
 jok "$LDONE" 'j["state"] == "connected"' "the mail + calendar Google link connects"
@@ -499,7 +499,7 @@ ok "Google link with calendar consent; capabilities: read/write on, free/busy se
 echo "== MCS4: Google calendars over the Calendar API (agent passport at draft) =="
 run agent calendar list "$GC" --json
 want_rc 0 "agent lists the Google calendars"
-jok "$OUT" 'j["source"] == "google" and [c["id"] for c in j["calendars"]] == ["rosson@gmail.example", "team@group.calendar.google.com", "boss@example.com"]' "calendar list ids"
+jok "$OUT" 'j["source"] == "google" and [c["id"] for c in j["calendars"]] == ["rosita@gmail.example", "team@group.calendar.google.com", "boss@example.com"]' "calendar list ids"
 jok "$OUT" 'j["calendars"][0]["isDefault"] and j["calendars"][0]["rights"]["write"] and j["calendars"][1]["rights"]["write"] and j["calendars"][2]["shared"] and j["calendars"][2]["rights"]["write"] is False' "own calendars writable, the shared one read-only"
 ok "list: the account's calendar list with rights"
 
@@ -575,7 +575,7 @@ jok "$OUT" 'j["source"] == "events" and [b["status"] for b in j["busy"]] == ["bu
 fake_cfg '{"googleFreeBusyRefused": false, "googleCalendarListRefused": true}'
 run agent calendar list "$GC" --json
 want_rc 0 "list without the calendar-list scope"
-jok "$OUT" '[c["id"] for c in j["calendars"]] == ["rosson@gmail.example"] and j["calendars"][0]["rights"]["write"]' "the primary calendar alone"
+jok "$OUT" '[c["id"] for c in j["calendars"]] == ["rosita@gmail.example"] and j["calendars"][0]["rights"]["write"]' "the primary calendar alone"
 fake_cfg '{"googleCalendarListRefused": false}'
 ok "free/busy: freeBusy, events fallback; list: primary-only fallback"
 
@@ -763,7 +763,7 @@ want_rc 3 "no deletes on a read-only link"
 jok "$ERR" 'j["error"]["reason"] == "read_only_link"' "read_only_link"
 run owner mail link remove "$MRO"
 want_rc 0 "unlink the Microsoft read-only link"
-fake_cfg '{"msAccount": "rosson@contoso.example"}'
+fake_cfg '{"msAccount": "rosita@contoso.example"}'
 ok "Microsoft: calendar-only read-only link, needsAction, Teams join, IANA zones, writes refused"
 
 echo "== MCS4: Google unlinks =="
@@ -771,7 +771,7 @@ for a in "$GC" "$CO" "$MO"; do
     run owner mail link remove "$a"
     want_rc 0 "unlink $a"
 done
-fake_cfg '{"googleAccount": "rosson@gmail.example", "googleScope": ""}'
+fake_cfg '{"googleAccount": "rosita@gmail.example", "googleScope": ""}'
 jok "$(fake_log)" 'j["sent"] == []' "nothing was sent or added for anyone during MCS4"
 ok "Google links removed; nobody was emailed"
 

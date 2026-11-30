@@ -93,14 +93,14 @@ jq_ 'st={c["id"]:c for c in v["checks"]}; assert st["engine"]["status"]=="warn",
 ok "box prepared (doctor ready); engine not installed yet; skopeo present"
 
 echo "== engine install (S11) =="
-ED=/opt/k2-engine-it
+ED=/opt/k2-enigma-it
 install -d -m 0755 "$ED"
 install -m 0644 "$IT/bin/k2-app-engine" "$ED/k2-app-engine-linux-$ARCH"
 # The protocol the engine build speaks (2 in 0.46.0), from the binary itself.
 EPROTO="$("$IT/bin/k2-app-engine" version | python3 -c 'import json,sys; print(json.load(sys.stdin)["protocol"])')"
 "$IT/bin/testsign" engine-sig "$ED/k2-app-engine-linux-$ARCH" "$VER" "$EPROTO" "$ARCH" >"$ED/k2-app-engine-linux-$ARCH.sig"
 # A tampered copy is refused before any root call.
-TD=/opt/k2-engine-bad
+TD=/opt/k2-enigma-bad
 install -d -m 0755 "$TD"
 cp "$ED"/* "$TD/"
 printf 'x' >>"$TD/k2-app-engine-linux-$ARCH"

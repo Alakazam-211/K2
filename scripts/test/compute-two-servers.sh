@@ -417,8 +417,8 @@ s_both() {
   pass "both: jobs from both servers ran; views are redacted"
 }
 
-# Fair share on CPU time. Every server starts at weight 1 (the owner too,
-# Rosson 2026-10-21); the node owner sets A to 2 (a raise is a widening, so
+# Fair share on CPU time. Every server starts at weight 1 (the owner too);
+# the node owner sets A to 2 (a raise is a widening, so
 # it's approved), and the CPU then converges to 2:1 within 10 %.
 s_fair() {
   local n=30 secs=15 ids_a=() ids_b=() i t0

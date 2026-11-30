@@ -917,8 +917,8 @@ fi
 log "first owner: none made here; the k2.dev dashboard makes the owner and website-management logins (claim-first-owner; self-hosted: k2 users add <you> --role owner --keep-password, from your own SSH login)"
 
 # ── 9c. Sew (chat + voice) + Home chat + voice rooms ───────────────
-# Every server gets Sew by default (Rosson, 2026-11-17: "Sew should be set
-# up by default for every server"). Runs after the daemon is ready (8),
+# Every server gets Sew by default (Sew is set
+# up by default for every server). Runs after the daemon is ready (8),
 # the root helper is checked (7a; the Sew/voice install goes through it)
 # and the owner exists (9), and before the callback (10) flips the server
 # online, so a failure here is a provisioning failure, not a half-set box.

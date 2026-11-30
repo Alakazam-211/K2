@@ -25,7 +25,7 @@ app-catalog	one-click suite Apps (prd-one-click-suite-apps-v1)
 +	App egress (runtime S15) and held widenings
 app-db	k2 app db (0.46.11, prd-app-database-integrations-v1 S2)
 app-box	App box services (0.46.0)
-app-grace	0.46.0 App grace (Rosson's cross-over plan, 2026-10-14)
+app-grace	0.46.0 App grace (the cross-over plan, 2026-10-14)
 app-sdk	k2 app sdk (0.46.6): @k2/server (and Sew's App kit) into an App
 app-updates	k2 app updates (0.46.7): an App's update feed (Tauri's updater)
 app-init	k2 app init (0.46.7, prd-tauri-core-0467-v1 TC-13)
@@ -150,7 +150,7 @@ domains-certs	Custom domains / certs (prd-custom-domains-and-certs-v1)
 preset	W6 (0.40.30): `k2 preset` — agent-preset management
 db-store	k2 db / k2 store (workspace data sidecar)
 garden-data	Garden data — k2 store --widget / k2 zen data (contract-garden-data-v1 §8)
-board	k2 board (Rosson 2026-11-01): the Board Garden's boards, by Board's rules
+board	k2 board: the Board Garden's boards, by Board's rules
 zen	Zen Mode — k2 zen (prd-zen-mode-v1 Z17; prd-zen-gardens-v1 G35)
 zen-guide	k2 zen guide (prd-zen-freeform-chrome FC33, FC34, FC59–FC66)
 zen-guide-data	Garden data in the guide (contract-garden-data-v1 §11.4, B3)

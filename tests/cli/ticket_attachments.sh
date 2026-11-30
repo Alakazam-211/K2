@@ -108,7 +108,7 @@ class H(BaseHTTPRequestHandler):
                 "comments": [
                     {"id": "c-0", "author": "scout", "body": "Which logo?", "at": 1,
                      "attachments": [f("out/a.png"), f("out/b.png", "changed")]},
-                    {"id": "c-1", "author": "rosson", "body": "B", "at": 2,
+                    {"id": "c-1", "author": "rosita", "body": "B", "at": 2,
                      "attachments": [f("docs/shot.png", "gone")]},
                 ],
             })

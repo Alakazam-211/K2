@@ -16,7 +16,7 @@
 #       the ones this workspace is granted (never arch-box: an Arch node has
 #       no Debian sys: packages), --tier ci, the pinned Rust
 #       (rust-toolchain.toml at HEAD). Needs a grant with --ci on the Linux
-#       nodes for the workspace of the checkout you run from (mac-b's
+#       nodes for the workspace of the checkout you run from (mac-q's
 #       release checkout: pod-leader). K2_LINUX_GATE_WORKSPACE sends
 #       --workspace; K2_LINUX_GATE_TIER=standard for a workspace without a
 #       --ci grant; K2_LINUX_GATE_MAX_WAIT (default 90m).

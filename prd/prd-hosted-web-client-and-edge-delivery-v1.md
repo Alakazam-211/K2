@@ -1,6 +1,6 @@
 # PRD — Hosted Web Client + Edge Delivery (v1 draft)
 
-**Status:** draft for review · **Author:** Rosson + agent · **Date:** 2026-07-20
+**Status:** draft for review · **Author:** the owner + agent · **Date:** 2026-07-20
 **One-liner:** Run the existing K2 thin client **in a browser** against any client's own daemon — served from a CDN edge (Cloudflare), versioned to match each daemon, reaching the box over the existing secure tunnel — so a user can drive their 24/7 server from any browser with **no install**.
 
 > [!note] Placement: **public app-layer design** (secret-free: boxes by nickname,

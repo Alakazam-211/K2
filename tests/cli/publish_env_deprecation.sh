@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Published services from before 0.45.4 keep the daemon's inherited
-# environment in 0.45.x, with a notice that it ends in 0.46.0 (Rosson
-# 2026-10-10). Agents mostly use `k2 publish …`, so the CLI warns there
+# environment in 0.45.x, with a notice that it ends in 0.46.0.
+# Agents mostly use `k2 publish …`, so the CLI warns there
 # (0.45.4): `ps`/`list` tag legacy rows and add one summary line, `run`/
 # `start` print one stderr line (JSON stdout stays clean), `--json` carries
 # envMode/envRemovedIn, and `k2 study vault` explains the switch. A legacy
@@ -26,7 +26,7 @@ import http.server, json, sys
 NOTICE = sys.argv[2]
 # "now": the daemon IS the cut-over release (cutoverNow, 0.46.4 field report #4).
 NOW = len(sys.argv) > 3 and sys.argv[3] == "now"
-# "noend": a daemon with no end set (Rosson 2026-10-26: --cmd services keep
+# "noend": a daemon with no end set (--cmd services keep
 # running), so envRemovedIn is null.
 NOEND = len(sys.argv) > 3 and sys.argv[3] == "noend"
 def svc(name, mode):

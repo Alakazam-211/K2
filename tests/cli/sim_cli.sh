@@ -56,7 +56,7 @@ PROFILE = {"id": "pixel_9", "name": "Pixel 9", "widthPt": 412, "heightPt": 915, 
            "os": "android-35 google_apis x86_64", "default": True}
 SIM = {"sim": "s1", "workspace": "p-docs", "workspaceHandle": "docs", "lane": "android",
        "state": "running", "profile": PROFILE, "appId": "com.acme.app", "lastUsedAt": 1,
-       "hold": {"kind": "person", "by": "rosson", "ms": 2000}, "viewers": 1}
+       "hold": {"kind": "person", "by": "rosita", "ms": 2000}, "viewers": 1}
 TREE = ("sim s1 · android · Pixel 9 · com.acme.app · snapshot t7 · 412x915 dp\n"
         "e1  toolbar \"Settings\"\ne5  button \"Save\"\n(2 of 48 elements; --all for the rest)\n")
 
@@ -235,7 +235,7 @@ grep -qF 'lane android   needs a step' <<<"$out" \
     && grep -qF '  the owner must accept the Android SDK licence [android-sdk-license] (a card; never you)' <<<"$out" \
     && grep -qF 'lane ios       not available (not a Mac)' <<<"$out" \
     && grep -qF 'device: sim s1 · android · Pixel 9 · running · 412x915 pt · com.acme.app' <<<"$out" \
-    && grep -qF 'held: rosson is using the device' <<<"$out" \
+    && grep -qF 'held: rosita is using the device' <<<"$out" \
     && grep -qF 'agents: allowed (Allow mobile devices is on)' <<<"$out" && ok "3: status" || bad "3: status: $out"
 # The owner answered: accepted and installing, with progress, no "must accept".
 echo setup-running > "$WORK/mode"

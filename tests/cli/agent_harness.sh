@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 0.46.6 (Rosson): `k2 agent harness <workspace> <harness>` moves a pinned
-# chat to another harness; plus two CLI bugs from Appa on baden:
+# 0.46.6: `k2 agent harness <workspace> <harness>` moves a pinned
+# chat to another harness; plus two CLI bugs from Appa on bixby:
 # `k2 sessions live <path>` crashed on a refusal body, and
 # `k2 heartbeat show <name> --workspace <ws>` ignored --workspace.
 #
@@ -157,7 +157,7 @@ k2 permission agent "$A" on >/dev/null || fail "agent switch on"
 run as_agent agent harness "$A" grok
 [ "$rc" = 3 ] || fail "agent harness (cards on) exit $rc: $out"
 has "$out" "Ask with: k2 permission request agent.harness-switch harness=grok"
-run as_agent permission request agent.harness-switch harness=grok --why "Baden wants this agent on grok" --json
+run as_agent permission request agent.harness-switch harness=grok --why "Bixby wants this agent on grok" --json
 [ "$rc" = 0 ] || fail "request exit $rc: $out"
 rid="$(jq -r .id <<<"$out")"
 [ -n "$rid" ] && [ "$rid" != null ] || fail "request id: $out"

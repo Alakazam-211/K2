@@ -73,7 +73,7 @@ Notes:
 - **Terminal panes / Kessel with a live PTY** — needs a real daemon+PTY;
   output would be inherently nondeterministic. Terminal *chrome* gets its
   parity gate at Checkpoint B (P2, per-directory conversion) and via
-  Rosson's daily-driving half of Checkpoint A.
+  The owner's daily-driving half of Checkpoint A.
 - **Populated Projects dashboard / tiling grid** — mock workspaces would
   spawn terminal panes (see above). Empty states + Settings still exercise
   the overwhelming majority of tokens: globals.css variables, borders,

@@ -24,13 +24,13 @@ Authorization: Bearer <owner token>        (or an Owner/Admin K2 Connect login)
 {
   "ok": true,
   "schema": 1,
-  "box": "rosson",
+  "box": "rosita",
   "from": "2026-09-30",
   "to": "2026-10-29",
   "apps": [
     {
       "app": "jobs",
-      "dlId": "dev.k2.rosson.jobs",
+      "dlId": "dev.k2.rosita.jobs",
       "channels": [{ "channel": "beta", "version": "1.5.0" }, { "channel": "stable", "version": "1.4.2" }],
       "releases": 6,
       "releasesByState": { "live": 5, "uploading": 0, "failed": 1, "pulled": 0 },

@@ -81,7 +81,7 @@ assert_contains "help: restart" "$out" "k2 hostchat restart [--json]"
 assert_contains "help: reconfigure" "$out" "k2 hostchat reconfigure [--json]"
 assert_contains "help: agents alias" "$out" "alias of k2 chat access"
 assert_contains "help: home client is the owner's" "$out" "never an admin or an agent, even with \"Manage chat and voice\""
-# Rosson 2026-10-30: the recovery key lives in the vault; nobody copies it.
+# The recovery key lives in the vault; nobody copies it.
 # 0.46.8 (voice rooms PRD v1.9 §2.7): renamed to sew-launch-key.
 assert_contains "help: launch key in the vault" "$out" "sew-launch-key, so you don't need to copy it"
 assert_contains "help: no copy needed" "$out" "you don't need to copy it"
@@ -239,7 +239,7 @@ class H(BaseHTTPRequestHandler):
         elif p == "/cli/sew/approvals/policy/set":
             out = {"ok": True, "approvalsBy": b.get("approvalsBy")}
         elif p == "/cli/sew/users":
-            out = {"ok": True, "users": [{"username": "rosson", "installRole": "owner", "kind": "person", "displayName": "Rosson"},
+            out = {"ok": True, "users": [{"username": "rosita", "installRole": "owner", "kind": "person", "displayName": "Rosita"},
                                          {"username": "bob", "installRole": "member", "kind": "person", "deactivated": True}]}
         elif p == "/cli/sew/recording":
             ready = os.path.exists(os.path.join(work, "rec_ready"))
@@ -501,9 +501,9 @@ run owner hostchat config set link_previews off
 assert_eq "config set: unknown key → exit 2" "$rc" "2"
 
 echo "== users =="
-run owner hostchat users owner rosson --display-name "Rosson Long"
+run owner hostchat users owner rosita --display-name "Rosita Long"
 assert_eq "users owner exit 0" "$rc" "0"
-assert_eq "owner body" "$(req_where /cli/sew/users/owner body)" '{"displayName": "Rosson Long", "user": "rosson"}'
+assert_eq "owner body" "$(req_where /cli/sew/users/owner body)" '{"displayName": "Rosita Long", "user": "rosita"}'
 assert_contains "the setup link prints to stdout" "$out" "$LINK"
 assert_absent "the setup link never reaches stderr" "$err" "sewpw_"
 run owner hostchat users invite ana@acme.example.test --admin
@@ -531,7 +531,7 @@ run owner hostchat users invite
 assert_eq "invite without a name → exit 2" "$rc" "2"
 assert_eq "usage errors send nothing" "$(nreq)" "$before"
 run owner hostchat users list
-assert_contains "list shows users" "$out" "rosson"
+assert_contains "list shows users" "$out" "rosita"
 assert_contains "list marks deactivated" "$out" "(deactivated)"
 
 echo "== K2 terminal (agent) =="

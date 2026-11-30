@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Loud harness for `k2 mail sending <ws> [off|approval|on]` (Appa/Baden,
+# Loud harness for `k2 mail sending <ws> [off|approval|on]` (Appa/Bixby,
 # macOS 0.45.4: the owner had no working way to turn agent-send on for a
 # linked inbox). The daemon decides; these check the CLI:
 # - show = GET /cli/mail/config?workspace=<ws>, prints the effective mode;
@@ -103,9 +103,9 @@ class H(BaseHTTPRequestHandler):
             view = open(os.path.join(root, "VIEW")).read().strip()
             st = state() or "off"
             send_state = {"on": "on", "approval": "blocked_approval"}.get(st, "blocked_off")
-            linked = {"address": "baden@gmail.com", "source": "linked", "status": "active",
+            linked = {"address": "bixby@gmail.com", "source": "linked", "status": "active",
                       "host": "imap.gmail.com", "tls": True, "maxLevel": "send",
-                      "primary": {"projectId": "p-baden", "workspace": "baden", "level": "send",
+                      "primary": {"projectId": "p-bixby", "workspace": "bixby", "level": "send",
                                   "agentSend": "on", "sendState": "on"},
                       "grants": [{"projectId": "p-appa", "workspace": "appa", "level": "send",
                                   "agentSend": st, "sendState": send_state}]}
@@ -122,7 +122,7 @@ class H(BaseHTTPRequestHandler):
                 "hint": "no agent/workspace named 'nope'."}})
         st = state()
         self._send(200, {"ok": True, "supported": False, "agentSend": {"default": "off"},
-                         "workspace": {"project": "/Users/baden/appa", "agentSend": {
+                         "workspace": {"project": "/Users/bixby/appa", "agentSend": {
                              "effective": st or "off", "override": st or None,
                              "default": "off", "modes": ["off", "approval", "on"]}}})
 
@@ -240,7 +240,7 @@ set -e
 assert_exit "hostmail config --agent-send" 0 "$rc"
 assert_json "hostmail config body" "$(cat "$WORKDIR/post.json")" "d == {'workspace': 'appa', 'agentSend': 'on'}"
 
-echo "== k2 mail inboxes shows the EFFECTIVE send state (Baden: level send, gate off) =="
+echo "== k2 mail inboxes shows the EFFECTIVE send state (Bixby: level send, gate off) =="
 echo off > "$WORKDIR/STATE"
 echo agent > "$WORKDIR/VIEW"
 set +e
@@ -249,7 +249,7 @@ rc=$?
 set -e
 assert_exit "mail inboxes (agent, gate off)" 0 "$rc"
 assert_contains "agent table has a SEND column" "$out" "SEND"
-printf '%s\n' "$out" | grep -E '^baden@gmail\.com +linked +send +BLOCKED ' >/dev/null \
+printf '%s\n' "$out" | grep -E '^bixby@gmail\.com +linked +send +BLOCKED ' >/dev/null \
     && ok "row shows level send + SEND BLOCKED" || bad "row missing BLOCKED: $out"
 assert_contains "note explains the gate" "$out" "SEND BLOCKED: this workspace's agent sending is off"
 assert_contains "note names the fix" "$out" "k2 mail sending <this workspace> on"
@@ -264,7 +264,7 @@ echo on > "$WORKDIR/STATE"
 set +e
 out="$("${K2[@]}" "$K2_CLI" mail inboxes 2>&1)"
 set -e
-printf '%s\n' "$out" | grep -E '^baden@gmail\.com +linked +send +yes ' >/dev/null \
+printf '%s\n' "$out" | grep -E '^bixby@gmail\.com +linked +send +yes ' >/dev/null \
     && ok "gate on → SEND yes" || bad "gate on row: $out"
 if <<<"$out" grep -q "BLOCKED"; then bad "no BLOCKED when the gate is on: $out"; else ok "no BLOCKED note when on"; fi
 

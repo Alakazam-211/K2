@@ -11,8 +11,10 @@
 # marker a debug k2-deskd carries, crates/k2-deskd-proto) is refused.
 # A partner build (--brand other than k2 or k5; default: the id in
 # $K2_BRAND_DIR/brand.toml, else k2): also k5-handover, takeover-pending,
-# --retire-k2-vault-keys and --retire-k2-app-items, the switch's words a
-# partner build compiles out.
+# --retire-k2-vault-keys and --retire-k2-app-items (the handover's), and
+# takeover.json, k5-home-takeover, takeover-pending.json and "This
+# computer runs K5 now" (the takeover marker's reader, its stop and the
+# shell's guard): the switch's words a partner build compiles out.
 #
 # A folder is read as the files in it that start like a program (Mach-O,
 # ELF or PE), so a whole K2.app can be named. The bytes are searched as
@@ -24,7 +26,8 @@ set -euo pipefail
 export LC_ALL=C
 
 EVERY=(K2_TAKEOVER_RIG_SUCCESSOR dev.k2.rig. K2_DESKD_DEV_PEER_REQUIREMENT)
-PARTNER=(k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items K2_TAKEOVER_RIG_SUCCESSOR)
+PARTNER=(k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items K2_TAKEOVER_RIG_SUCCESSOR
+    takeover.json k5-home-takeover takeover-pending.json "This computer runs K5 now")
 
 usage() { echo "usage: $0 [--brand ID] <file or folder>... | --self-test" >&2; exit 2; }
 
@@ -124,6 +127,7 @@ PY
     mk deskd-debug cffaedfe "anchor apple generic" "K2_DESKD_DEV_PEER_REQUIREMENT"
     mk serve 7f454c46 "k5-handover.sock" "takeover-pending.json" "--retire-k2-vault-keys" "--retire-k2-app-items"
     mk glued 7f454c46 "xxk5-handover-servedxx"
+    mk marker 7f454c46 "takeover.json" "k5-home-takeover" "This computer runs K5 now: its home is K5's"
     printf 'not a program\n' > "$t/notes.txt"
 
     run --brand k2 "$t/clean-elf" "$t/clean-macho"
@@ -144,8 +148,16 @@ PY
     run --brand k5 "$t/serve"
     [ "$rc" = 0 ] || die "the serve words in brand k5: $rc $out"; ok
     run --brand xy "$t/serve"
-    [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 4 finding(s) in 1 file(s), brand xy"* ]] || die "the serve words in brand xy: $rc $out"; ok
-    for n in k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items; do
+    [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 5 finding(s) in 1 file(s), brand xy"* ]] || die "the serve words in brand xy: $rc $out"; ok
+    for n in k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items takeover-pending.json; do
+        [[ "$out" == *"holds '$n'"* ]] || die "brand xy names $n: $out"; ok
+    done
+    # The takeover marker's reader and the shell's guard: ours, never a partner's.
+    run --brand k2 "$t/marker"
+    [ "$rc" = 0 ] || die "the marker words in brand k2: $rc $out"; ok
+    run --brand xy "$t/marker"
+    [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 3 finding(s) in 1 file(s), brand xy"* ]] || die "the marker words in brand xy: $rc $out"; ok
+    for n in takeover.json k5-home-takeover "This computer runs K5 now"; do
         [[ "$out" == *"holds '$n'"* ]] || die "brand xy names $n: $out"; ok
     done
     run --brand xy "$t/glued"

@@ -95,7 +95,9 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   Claude Code's settings, hooks and plugins can't be changed, and of its
   project folders only the agent's own opens. Coding tools keep some
   history and state in your home that every workspace shares; the fence
-  doesn't separate those.
+  doesn't separate those. Inside the fence, Claude Code's automatic memory
+  works only when the workspace is its own git repository (as every
+  workspace made since 0.46.19 is).
 
   A fenced session's first program runs under a supervisor that blocks its
   Unix-socket connects (on by default where the kernel supports it: 5.19

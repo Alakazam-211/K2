@@ -300,8 +300,10 @@ async fn member_copies_and_moves_only_inside_a_workspace() {
         let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws/bundle") }));
         assert_outside(&r, "k2_home", "duplicate a folder holding a link out");
     }
+    // The workspace folder itself: refused (it holds links that lead out,
+    // and a copy would land beside it; `compress` pins the landing check).
     let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws") }));
-    assert_outside(&r, "k2_home", "duplicate the workspace folder lands beside it");
+    assert_outside(&r, "outside_workspace", "duplicate the workspace folder");
     let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws/inside.txt") }));
     assert_eq!(r.status, 200, "duplicate inside: {}", r.body);
     let r = post(port, "/cli/fs/rename", m, &serde_json::json!({ "old_path": rig.p("ws/sub/s.txt"), "new_name": "t.txt" }));
@@ -458,8 +460,9 @@ fn ws_status(port: u16, tok: &str, workspace: &str) -> u16 {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn events_socket_opens_only_for_a_workspace() {
     let rig = Rig::new("events");
-    assert_eq!(ws_status(rig.port, &rig.member, &rig.p("ws")), 101, "a Member watches a workspace");
-    for path in [rig.p(".k2"), rig.p(""), rig.p("other"), rig.p("ws/sub/../..")] {
+    // `workspace=` names a registered workspace by handle or id, never a path.
+    assert_eq!(ws_status(rig.port, &rig.member, "fsws-events"), 101, "a Member watches a workspace");
+    for path in [rig.p(".k2"), rig.p(""), rig.p("other"), rig.p("ws/sub/../.."), rig.p("ws")] {
         let st = ws_status(rig.port, &rig.member, &path);
         assert_ne!(st, 101, "{path}: no socket outside a workspace");
         assert_eq!(st, 400, "{path}: the handler's unknown workspace");
@@ -481,8 +484,16 @@ async fn a_refusal_writes_one_audit_line_without_a_path() {
     let lines: Vec<J> = k2_core::auth_audit::read_all().expect("audit").into_iter().skip(before).collect();
     let fs: Vec<&J> = lines.iter().filter(|l| l["event"] == "fs_refused").collect();
     assert_eq!(fs.len(), 2, "one line per route within a minute: {lines:?}");
+    // Every line names the login (id and role) and the path's category.
+    for l in &fs {
+        assert_eq!(l["user"], "m-audit", "the login id: {l}");
+        assert_eq!(l["detail"]["login"], "m-audit", "the login id: {l}");
+        assert_eq!(l["detail"]["role"], "member", "the login's role: {l}");
+        let cat = l["detail"]["category"].as_str().unwrap_or_else(|| panic!("no category: {l}"));
+        assert!(["k2_home", "credentials", "outside_workspace", "open_external"].contains(&cat), "{l}");
+        assert_eq!(l["outcome"], cat, "{l}");
+    }
     let read = fs.iter().find(|l| l["detail"]["route"] == "/cli/fs/read-file").expect("read line");
-    assert_eq!(read["user"], "m-audit", "{read}");
     assert_eq!(read["outcome"], "k2_home", "{read}");
     assert_eq!(read["detail"]["category"], "k2_home", "{read}");
     assert_eq!(read["detail"]["role"], "member", "{read}");

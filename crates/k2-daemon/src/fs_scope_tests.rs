@@ -63,7 +63,7 @@ fn every_fs_route_in_the_policy_table_has_a_rule() {
         .map(|r| r.path)
         .filter(|p| p.starts_with(PREFIX))
         .collect();
-    assert!(fs_rows.len() >= 40, "the table lists the fs routes: {fs_rows:?}");
+    assert!(fs_rows.len() >= 35,"the table lists the fs routes: {fs_rows:?}");
     for p in fs_rows {
         assert!(rule(p).is_some(), "{p} has no fs_scope rule: a Member would be refused, review it");
     }

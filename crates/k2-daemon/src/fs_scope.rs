@@ -533,6 +533,7 @@ pub fn audit(who: &Scoped, route: &str, category: Category) {
     let ev = k2_core::auth_audit::AuditEvent::new("fs_refused", &who.username, category.as_str(), "-", "-", "api");
     let detail = serde_json::json!({
         "route": route,
+        "login": k2_core::auth_audit::clean_user(&who.username),
         "role": who.role.as_wire(),
         "category": category.as_str(),
         "heldBack": held_back,

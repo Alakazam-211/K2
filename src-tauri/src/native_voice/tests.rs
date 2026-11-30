@@ -655,9 +655,10 @@ async fn the_local_target_and_unknown_hosts_never_send_anything() {
 
 #[tokio::test]
 async fn a_server_that_is_down_answers_unavailable() {
-    let l = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let base = format!("http://{}", l.local_addr().expect("addr"));
-    drop(l);
+    // Reserved and refused while the guard lives (docs/testing.md rule 8):
+    // held to the end of the test.
+    let closed = k2_core::test_env::ClosedPort::new();
+    let base = format!("http://127.0.0.1:{}", closed.port());
     assert_eq!(provider_for(&base).join(request(None)).await.err(), Some(ProviderError::Unavailable { retry_after_ms: None }));
 }
 

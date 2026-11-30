@@ -501,7 +501,7 @@ pub fn pump(node_id: &str) {
 /// signs the canonical `Plan` (`owner_plan_message`) and every step
 /// carries that signature with `plan_b64` (wire §2).
 #[allow(clippy::too_many_arguments)]
-fn seal_request(
+pub(crate) fn seal_request(
     req: &RequestRow,
     node: &store::NodeRow,
     key: &crypto::SigningKey,
@@ -510,6 +510,13 @@ fn seal_request(
     now: i64,
     owner_sign: &dyn Fn(&[u8]) -> Result<[u8; 64], String>,
 ) -> R<(Vec<SignedCommand>, Vec<String>)> {
+    // A held share offer never becomes node commands: only its own approve
+    // path signs it (`compute_share::approve_share`). Any other way to
+    // approve a request (a future one too, such as a phone approver) that
+    // reaches here fails closed (the Steward's G3).
+    if admin::is_share_offer(req) {
+        return Err(no(acodes::VERB_NOT_ALLOWED, 409, "a held share offer is approved only by signing its offer; it never becomes node commands"));
+    }
     let steps = req.steps().map_err(|e| no(acodes::BAD_ARGS, 400, e))?;
     let fp = key.fingerprint();
     let label = Class::parse_label(&req.class);

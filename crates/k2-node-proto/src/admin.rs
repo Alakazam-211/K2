@@ -235,7 +235,9 @@ pub const VERBS: &[VerbSpec] = &[
     // always the owner's approval and `full` (at `policy`: at the machine).
     VerbSpec { name: "servers.owner", base: Class::Privileged, min_level: Level::Full, runs: Runs::Executor },
     // Share by assigning (prd-compute-share-by-assign-v1 §5.9, Q1): the one
-    // Privileged verb allowed at `policy`. Its approval is not a per-command
+    // verb whose BASE class is Privileged at `policy` (a widening
+    // `servers.limits` / `servers.max` is re-classed Privileged at `policy`
+    // too, with the owner's per-command signature, like `policy.set`). Its approval is not a per-command
     // `sig_o` but the owner's in-person signature on the offer statement
     // (`crate::assign`, domain `k2-node-assign-v1`), checked by the
     // executor against the pinned approval keys with the node, owner,
@@ -1024,8 +1026,10 @@ mod tests {
             if v.base == Class::Read {
                 assert_eq!(v.runs, Runs::Node, "{}: read verbs never reach root", v.name);
             }
-            // Every Privileged verb needs `full`, except `servers.assign`,
-            // whose approval is the owner's signed offer (Q1, vs-live V3).
+            // Every verb whose base class is Privileged needs `full`, except
+            // `servers.assign`, whose approval is the owner's signed offer
+            // (Q1, vs-live V3). (Widenings re-classed by the executor are
+            // the owner's per-command approval at their own level.)
             if v.base == Class::Privileged && v.name != crate::assign::VERB_ASSIGN {
                 assert_eq!(v.min_level, Level::Full, "{}", v.name);
             }

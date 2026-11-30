@@ -29,6 +29,11 @@ pub const SETTING_SEAT_REQUESTS_IN: &str = "seat_requests_in";
 
 /// Open offers one peer may have here at once (`too_many_offers`).
 pub const MAX_OPEN_OFFERS_PER_PEER: i64 = 5;
+/// New offers one peer may make here in any 24 hours, whatever became of
+/// them (withdrawn, declined, expired count too): a stored cap, so an
+/// offer-then-withdraw loop can't keep putting cards in front of people
+/// (M3). `too_many_offers`.
+pub const MAX_NEW_OFFERS_PER_DAY: i64 = 5;
 /// How many times the owner server asks for a fresh code and sends the
 /// assign before it gives up on an accepted offer.
 pub const MAX_TRIES: i64 = 6;
@@ -197,26 +202,67 @@ fn amounts(l: &ShareLimits) -> String {
     format!("{} CPUs, {} GB of memory and {} GB of disk", l.max_cpus, l.max_mem_gb, l.disk_gb)
 }
 
-/// The owner's approval card (§5.6): title and body.
-pub fn approval_card(node: &str, host: &str, trust: Trust, l: &ShareLimits, for_secs: i64, priority: bool, now: i64) -> (String, String) {
+/// What a share lets the server do beyond a new server's defaults
+/// (`ShareLimits::new_server(trust, macos)`), each in words: weight, the
+/// job class, CI, exclusive jobs, job length, queue size and CPU-hours. The
+/// card names every one, so nothing the owner signs is left off it (M1).
+pub fn beyond_defaults(trust: Trust, macos: bool, l: &ShareLimits) -> Vec<String> {
+    let d = ShareLimits::new_server(trust, macos);
+    let mut out = Vec::new();
+    if l.weight != d.weight {
+        out.push(format!("a fair-share weight of {} (every server starts at {})", l.weight, d.weight));
+    }
+    if l.top_class != d.top_class && !(l.gate && l.top_class == super::proto::share::JobClass::Gate) {
+        out.push(format!("jobs up to the {} class", l.top_class.as_str()));
+    }
+    if l.gate != d.gate {
+        out.push(if l.gate { "CI jobs that go ahead of every queue here".to_string() } else { "no CI jobs".to_string() });
+    }
+    if l.exclusive != d.exclusive {
+        out.push(if l.exclusive { "exclusive jobs that hold the whole machine".to_string() } else { "no exclusive jobs".to_string() });
+    }
+    if l.max_job_secs != d.max_job_secs {
+        out.push(format!("jobs up to {} each", length_words(l.max_job_secs)));
+    }
+    if l.max_queued != d.max_queued {
+        out.push(format!("up to {} queued jobs", l.max_queued));
+    }
+    if l.cpu_hours_day != d.cpu_hours_day {
+        out.push(format!("{} CPU-hours a day", l.cpu_hours_day));
+    }
+    out
+}
+
+/// "2h", "30m", "7 days".
+fn length_words(secs: u64) -> String {
+    super::share::length_words(secs)
+}
+
+/// The owner's approval card (§5.6): title and body. `macos`: the node is
+/// a Mac (its defaults, and what keeps the server's jobs apart there).
+#[allow(clippy::too_many_arguments)]
+pub fn approval_card(node: &str, host: &str, trust: Trust, macos: bool, l: &ShareLimits, for_secs: i64, priority: bool, now: i64) -> (String, String) {
     let title = format!("Share {node} with {host}?");
     let first = format!(
-        "{host} gets its own user and folders on {node} and can run {}, with {}, {}{}.",
+        "{host} gets its own folders on {node} and can run {}, with {}, {}{}.",
         jobs_words(l.max_running),
         amounts(l),
         network_words(l.network, "your"),
         until_words(for_secs, now)
     );
-    let wall = match trust {
-        Trust::Own => format!("{host} is one of your servers."),
-        Trust::Team => "Its jobs can't read your files or other servers' jobs.".to_string(),
+    let extra = beyond_defaults(trust, macos, l);
+    let extra = if extra.is_empty() { String::new() } else { format!("\nIt also gets {}.", extra.join(", ")) };
+    let wall = match (trust, macos) {
+        (Trust::Team, _) => "Its jobs run as their own user and can't read your files or other servers' jobs.".to_string(),
+        (Trust::Own, false) => format!("{host} is one of your servers. Its jobs run as their own user."),
+        (Trust::Own, true) => format!("{host} is one of your servers. On this Mac its jobs run as the same user as yours, kept apart only by their folders."),
     };
     let queue = if priority || l.gate {
         "Its Priority jobs count here: they can go ahead of your Normal jobs."
     } else {
         "Its Priority and CI jobs don't jump your queue."
     };
-    let body = format!("{first}\n{wall} They share the machine's CPU and disk with yours. {queue}\nYou can narrow, pause or stop this at any time.");
+    let body = format!("{first}{extra}\n{wall} They share the machine's CPU and disk with yours. {queue}\nYou can narrow, pause or stop this at any time.");
     (title, body)
 }
 
@@ -463,7 +509,8 @@ pub fn open_offers_to(conn: &Connection, peer_fp: &str) -> Vec<OfferRow> {
 
 /// Offers sent but not answered by their expiry: `expired`. Returns them.
 pub fn expire_offers(conn: &Connection, now: i64) -> Vec<OfferRow> {
-    let sql = format!("SELECT {OFFER_COLS} FROM compute_share_offers WHERE state IN ('waiting_approval', 'sent', 'accepted') AND expires_at <= ?1");
+    // S5: `signed` too (an offer that never reached its server).
+    let sql = format!("SELECT {OFFER_COLS} FROM compute_share_offers WHERE state IN ('waiting_approval', 'signed', 'sent', 'accepted') AND expires_at <= ?1");
     let due: Vec<OfferRow> = conn
         .prepare(&sql)
         .and_then(|mut st| st.query_map(params![now], offer_from).map(|it| it.filter_map(Result::ok).collect()))
@@ -587,6 +634,16 @@ pub fn inbox_list(conn: &Connection) -> Vec<InboxRow> {
     let sql = format!("SELECT {INBOX_COLS} FROM compute_share_inbox ORDER BY created_at DESC LIMIT 500");
     let Ok(mut st) = conn.prepare(&sql) else { return Vec::new() };
     st.query_map([], inbox_from).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
+}
+
+/// Offers `owner_peer_fp` made here since `since` (every state).
+pub fn new_offers_since(conn: &Connection, owner_peer_fp: &str, since: i64) -> i64 {
+    conn.query_row(
+        "SELECT COUNT(*) FROM compute_share_inbox WHERE owner_peer_fp = ?1 AND created_at > ?2",
+        params![owner_peer_fp, since],
+        |r| r.get(0),
+    )
+    .unwrap_or(i64::MAX)
 }
 
 /// Offers from `owner_peer_fp` still waiting for an answer here.
@@ -728,12 +785,44 @@ mod tests {
     #[test]
     fn the_approval_card_says_what_the_prd_says() {
         let now = 1_796_083_200; // 2026-12-01 (UTC)
-        let (t, b) = approval_card("z13flow", "partner.k2.dev", Trust::Team, &two_jobs(), 5 * 86400, false, now);
+        let (t, b) = approval_card("z13flow", "partner.k2.dev", Trust::Team, false, &two_jobs(), 5 * 86400, false, now);
         assert_eq!(t, "Share z13flow with partner.k2.dev?");
-        assert!(b.starts_with("partner.k2.dev gets its own user and folders on z13flow and can run up to 2 jobs at once, with 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not your local network, until Dec 6."), "{b}");
-        assert!(b.contains("Its jobs can't read your files or other servers' jobs.") && b.contains("don't jump your queue") && b.ends_with("You can narrow, pause or stop this at any time."), "{b}");
-        let (_, own) = approval_card("z13flow", "partner.k2.dev", Trust::Own, &two_jobs(), 0, false, now);
+        assert!(b.starts_with("partner.k2.dev gets its own folders on z13flow and can run up to 2 jobs at once, with 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not your local network, until Dec 6."), "{b}");
+        assert!(b.contains("can't read your files or other servers' jobs.") && b.contains("don't jump your queue") && b.ends_with("You can narrow, pause or stop this at any time."), "{b}");
+        assert!(!b.contains("It also gets"), "the defaults add no line: {b}");
+        let (_, own) = approval_card("z13flow", "partner.k2.dev", Trust::Own, false, &two_jobs(), 0, false, now);
         assert!(own.contains("with no end date") && own.contains("partner.k2.dev is one of your servers.") && !own.contains("0s"), "{own}");
+        let (_, mac) = approval_card("mini-1", "partner.k2.dev", Trust::Own, true, &ShareLimits::new_server(Trust::Own, true), 0, false, now);
+        assert!(mac.contains("same user as yours"), "S9: on a Mac, say the jobs aren't walled by a user: {mac}");
+    }
+
+    /// M1: every field the owner signs that differs from a new server's
+    /// defaults is on the card. Each change alone changes the card.
+    #[test]
+    fn the_card_names_every_power_beyond_the_defaults() {
+        let now = 1_796_083_200;
+        let base = ShareLimits::new_server(Trust::Team, false);
+        let (_, plain) = approval_card("n", "p.example", Trust::Team, false, &base, 0, false, now);
+        type Change = (&'static str, Box<dyn Fn(&mut ShareLimits)>);
+        let changes: Vec<Change> = vec![
+            ("fair-share weight of 100", Box::new(|l| l.weight = 100)),
+            ("exclusive jobs that hold the whole machine", Box::new(|l| l.exclusive = true)),
+            ("jobs up to the batch class", Box::new(|l| l.top_class = super::super::proto::share::JobClass::Batch)),
+            ("CI jobs that go ahead of every queue", Box::new(|l| {
+                l.gate = true;
+                l.top_class = super::super::proto::share::JobClass::Gate;
+            })),
+            ("jobs up to 7 days each", Box::new(|l| l.max_job_secs = 7 * 86400)),
+            ("up to 1000 queued jobs", Box::new(|l| l.max_queued = 1000)),
+            ("48 CPU-hours a day", Box::new(|l| l.cpu_hours_day = 48)),
+        ];
+        for (words, change) in changes {
+            let mut l = base.clone();
+            change(&mut l);
+            let (_, card) = approval_card("n", "p.example", Trust::Team, false, &l, 0, false, now);
+            assert_ne!(card, plain, "{words}: the card must change");
+            assert!(card.contains(words), "{words} missing: {card}");
+        }
     }
 
     #[test]

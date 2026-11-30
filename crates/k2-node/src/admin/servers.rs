@@ -406,6 +406,13 @@ pub fn assign_id_of(e: &ServerEntry) -> Option<&str> {
     e.added_by.strip_prefix(ASSIGN_BY_PREFIX)
 }
 
+/// Spend the offer ids of the lines `prune_file` just promoted (every
+/// promotion, wherever it runs: S2).
+fn spend_promoted(ctx: &Ctx, f: &ServersFile, changed: &[String]) -> Result<(), AdminRefusal> {
+    let promoted: Vec<&ServerEntry> = f.servers.iter().filter(|e| changed.contains(&format!("promoted:{}", e.slot))).collect();
+    spend_ids(&ctx.state_dir, &promoted, ctx.now).map_err(failed)
+}
+
 /// Mark the offer ids of `lines` spent.
 fn spend_ids(state_dir: &Path, lines: &[&ServerEntry], now: i64) -> Result<(), String> {
     let ids: Vec<&str> = lines.iter().filter_map(|e| assign_id_of(e)).collect();
@@ -651,6 +658,8 @@ fn file_for_add(ctx: &Ctx) -> Result<(ServersFile, Option<u8>), AdminRefusal> {
     let mut pruned = Vec::new();
     prune_file(ctx, &mut f, &mut pruned);
     wipe_failed_now(ctx, &pruned)?;
+    // S2: a line promoted here spends its offer id too, as in prune.
+    spend_promoted(ctx, &f, &pruned)?;
     let q = crate::queue_file::read(&ctx.config_dir).map_err(|e| refuse(code::NOT_CONFIGURED, e))?;
     let cap = q.cap(f.max_servers);
     Ok((f, cap))
@@ -825,7 +834,9 @@ pub fn assign(ctx: &Ctx, a: &k2_node_proto::assign::AssignArgs) -> Result<Value,
         limits: st.limits.clone(),
         expires_at: (st.for_secs != 0).then(|| ctx.now + st.for_secs),
         added_by: id_line,
-        priority: st.priority.then_some(true),
+        // S3: the word the owner signed, false included (an older
+        // `queue.toml` entry for the same key prefix must not count).
+        priority: Some(st.priority),
     };
     let mut out = write_line(ctx, &mut f, slot, &label, &n)?;
     out["assign_id"] = st.assign_id.clone().into();
@@ -1101,8 +1112,7 @@ pub(crate) fn prune_locked(ctx: &Ctx) -> Result<Value, AdminRefusal> {
     prune_file(ctx, &mut f, &mut changed);
     wipe_failed_now(ctx, &changed)?;
     // An assigned line that became active spends its offer for good.
-    let promoted: Vec<&ServerEntry> = f.servers.iter().filter(|e| changed.contains(&format!("promoted:{}", e.slot))).collect();
-    spend_ids(&ctx.state_dir, &promoted, ctx.now).map_err(failed)?;
+    spend_promoted(ctx, &f, &changed)?;
     let mut b = read_book(&ctx.state_dir).map_err(failed)?;
     let mut wiped = Vec::new();
     let mut wipe_failed = Vec::new();

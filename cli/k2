@@ -35674,7 +35674,7 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
                    server accepts or declines on a card. No code, no SAS,
                    nobody at the machine; works at remote admin `policy`
   k2 compute node shares [<node>] [--json]   your offers and their state
-  k2 compute node share withdraw <offer>     before it's accepted
+  k2 compute node share withdraw <offer>     until the node has the server
   k2 compute shared [--json]   offers to this server, and nodes shared with it
   k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]
   k2 compute shared decline <offer>    k2 compute shared leave <node>
@@ -79683,7 +79683,7 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
     disk, 7 days, internet but not your local network; its Priority and
     CI don't jump your queue (--priority / --gate: yours to give).
     k2 compute node shares [<node>] [--json]   your offers and their state
-    k2 compute node share withdraw <offer>     before it's accepted
+    k2 compute node share withdraw <offer>     until the node has the server
   The server that gets the offer:
     k2 compute shared [--json]                offers to this server, and
                                               nodes shared with it
@@ -79693,16 +79693,20 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
     The owner, an Admin, or an agent with "Allow managing compute nodes"
     (its own workspace only; all is a person's: needs_person) decides.
     k2 compute share settings --offers-in off   nobody here is asked
-  Other servers can't ask you for a node: your server takes only answers
-  to offers you sent. Seat requests from other servers are off while this
-  is on (k2 compute share settings --seat-requests on to take them).
-  Nothing secret travels in an offer. Limits, pause, resume, revoke and
-  end dates work as above, and the other server is told. The join-code
-  way (servers add) stays for servers and nodes on an older K2.
+  Nothing another server sends puts a card in front of you: your server
+  takes only answers to offers you sent. Seat requests from other servers
+  are off while this is on (k2 compute share settings --seat-requests on
+  to take them). Nothing secret travels in an offer. The signed offer is
+  canonical JSON (keys in byte order, no spaces, whole numbers) under the
+  domain k2-node-assign-v1; the node refuses any other form. Limits,
+  pause, resume, revoke and end dates work as above, and the other server
+  is told. The join-code way (servers add) stays for servers and nodes on
+  an older K2.
   Codes: not_paired, peer_too_old (that server needs 0.46.20), share_off,
-  offers_off, too_many_offers (5 open per server), no_open_offer,
-  key_changed (that server's key changed: share again), needs_person,
-  remote_admin_off (the node is at `off`), node_too_old (update k2-node).
+  offers_off, too_many_offers (5 open, 5 new a day, per server),
+  no_open_offer, key_changed (that server's key changed: share again),
+  needs_person, remote_admin_off (the node is at `off`), node_too_old
+  (update k2-node).
 
 CHANGING THE NODE'S OWNER (0.46.4)
   k2 compute node servers <node> owner <server> [--old keep|revoke]

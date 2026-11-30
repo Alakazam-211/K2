@@ -393,6 +393,59 @@ mod tests {
         assert_eq!(bad(&|v| v["statement"]["limits"]["max_running"] = 0.into()), code::BAD_ARGS, "limits validate");
     }
 
+    /// S4: the signed form, pinned byte for byte (canonical JSON: keys in
+    /// byte order, no whitespace, integers and ASCII strings only), and its
+    /// Ed25519 signature for a fixed seed. A serde or struct change that
+    /// moves the form fails here first. (Bytes and signature made outside
+    /// Rust, with Python's json and OpenSSL.)
+    #[test]
+    fn golden_statement_bytes_and_signature() {
+        const GOLDEN: &str = r#"{"approvedAt":1000000,"assignId":"0123456789abcdef0123456789abcdef","domain":"k2-node-assign-v1","forSecs":604800,"limits":{"cpu_hours_day":8,"disk_gb":40,"exclusive":false,"gate":false,"max_cpus":4,"max_job_secs":7200,"max_mem_gb":8,"max_queued":10,"max_running":1,"network":"no-lan","top_class":"interactive","weight":1},"nodeFp":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ownerFp":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","priority":false,"server":{"controllerFp":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","host":"partner.k2.dev"},"trust":"team","v":1,"validUntil":1604800}"#;
+        const SIG: &str = "UxC1AxXtWFgqnct2oEWF6znpUsqeGg1DKQEMlbzgWpCdnzOoBCJcoGEKqSUcxtgx56L3SqKwWu91n8L+WeRvDA==";
+        let s = statement();
+        assert_eq!(String::from_utf8(s.canonical().unwrap()).unwrap(), GOLDEN);
+        let k = ApprovalSigner::from_seed(&[7u8; 32]).unwrap();
+        let sig = k.sign(&s.message().unwrap());
+        assert_eq!(crate::crypto::b64(&sig), SIG);
+        assert!(k.public().verify(&message_of(GOLDEN.as_bytes()), &sig));
+    }
+
+    /// A statement can't reach the executor in a second reading: the
+    /// command body that carries it must be canonical bytes (keys out of
+    /// order or extra whitespace: refused before anything is parsed).
+    #[test]
+    fn a_non_canonical_statement_never_reaches_the_executor() {
+        let ctl = crate::crypto::SigningKey::generate().unwrap();
+        let k = ApprovalSigner::generate().unwrap();
+        let args = serde_json::to_value(args(&statement(), &k)).unwrap();
+        let cmd = crate::admin::Command {
+            v: crate::admin::ADMIN_V,
+            cmd_id: "c1".into(),
+            node_fp: fp('a'),
+            controller_fp: ctl.fingerprint(),
+            class: crate::admin::Class::Privileged,
+            verb: VERB_ASSIGN.into(),
+            args,
+            plan: None,
+            proposed_by: "t".into(),
+            approved_by: None,
+            approved_via: None,
+            request_id: None,
+            iat: 1,
+            exp: 2,
+            nonce: crate::admin::new_nonce().unwrap(),
+        };
+        let good = crate::admin::sign_controller(&ctl, &cmd).unwrap();
+        assert!(crate::admin::open(good.to_json().unwrap().as_bytes(), ctl.spki_der()).is_ok());
+        let canon = String::from_utf8(cmd.canonical().unwrap()).unwrap();
+        for bad in [canon.replacen("{", "{ ", 1), canon.replace(r#""assignId":"0123456789abcdef0123456789abcdef","domain":"k2-node-assign-v1""#, r#""domain":"k2-node-assign-v1","assignId":"0123456789abcdef0123456789abcdef""#)] {
+            assert_ne!(bad, canon);
+            let sig_c = ctl.sign_domain(crate::admin::DOMAIN_CMD_CONTROLLER, &[bad.as_bytes()]).unwrap();
+            let env = crate::admin::SignedCommand { body_b64: crate::crypto::b64(bad.as_bytes()), sig_c, sig_o: None, plan_b64: None };
+            assert_eq!(crate::admin::open(env.to_json().unwrap().as_bytes(), ctl.spki_der()).unwrap_err().code, code::MALFORMED, "{bad}");
+        }
+    }
+
     #[test]
     fn caps() {
         assert_eq!(effective_cap(None, 3), None, "the old default reads as no cap");

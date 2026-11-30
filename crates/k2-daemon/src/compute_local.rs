@@ -459,7 +459,9 @@ pub fn refined(mut v: serde_json::Value) -> serde_json::Value {
             v["enrolledName"] = n.name.into();
         }
         None => {
-            let mine = k2_core::compute::controller_key().map(|k| k.fingerprint()).unwrap_or_default();
+            // Load only (G2): a status read never creates this server's key;
+            // with no key yet, nothing here can say "elsewhere".
+            let Some(mine) = k2_core::compute::controller_fp_if_exists() else { return v };
             if v["node"]["controller_fp"].as_str().is_some_and(|c| !c.is_empty() && c != mine) {
                 v["localState"] = "enrolled_elsewhere".into();
                 v["enrolledWith"] = v["node"]["controller"].clone();

@@ -199,6 +199,17 @@ pub fn controller_key() -> Result<proto::crypto::SigningKey, String> {
     proto::crypto::SigningKey::from_pkcs8_der(&kp.serialize_der())
 }
 
+/// The controller key's fingerprint when the key already exists; `None`
+/// when it doesn't. Never creates one: a read (`/cli/compute/local/status`)
+/// must not mint this server's TLS, federation and compute identity (the
+/// Steward's G2).
+pub fn controller_fp_if_exists() -> Option<String> {
+    let path = crate::tunnel::tls::key_path();
+    let pem = std::fs::read_to_string(&path).ok()?;
+    let kp = rcgen::KeyPair::from_pem(&pem).ok()?;
+    proto::crypto::SigningKey::from_pkcs8_der(&kp.serialize_der()).ok().map(|k| k.fingerprint())
+}
+
 /// `~/.k2/compute/`.
 pub fn compute_dir() -> std::path::PathBuf {
     crate::paths::k2_home().join("compute")

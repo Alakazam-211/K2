@@ -25,10 +25,13 @@
 //! an accepted offer only; the node that enrols with it is confirmed only
 //! when its key is the offered one (no SAS).
 //!
-//! **No inbound requests** (§7.1): the owner side receives only `accept`,
-//! `decline` and `leave`, and only for an offer it sent to that same peer
-//! (else `404 no_open_offer`); an inbound message never creates a card, an
-//! inbox note, a notification or an offer row there. At most 10 messages a
+//! **Nothing another server sends puts a card in front of the owner**
+//! (§7.1): the owner side takes only `accept`, `decline`, `code` and
+//! `leave`, and only for an offer it sent to that same peer (else `404
+//! no_open_offer`); such a message never creates a card, an inbox note, a
+//! notification or an offer row there. The one message that does reach
+//! people is an offer to a partner, and only when that server turned
+//! offers on: capped open and per day, its card built from fields. At most 10 messages a
 //! minute per peer. Secrets never cross: no message carries a vault
 //! secret, token or key; the enrol code is single-use and bound to the
 //! partner's key.
@@ -374,7 +377,7 @@ fn share_file(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     }
     let id = crypto::random_id().map_err(db_err)?;
     let t = now();
-    let (title, card) = sa::approval_card(&node.name, &host, trust, &limits, for_secs, priority, t);
+    let (title, card) = sa::approval_card(&node.name, &host, trust, macos, &limits, for_secs, priority, t);
     let body_v = json!({
         "offer": id, "node": node.name, "nodeFp": node.fingerprint, "host": host, "peerFp": peer.fingerprint,
         "partnerControllerFp": partner_fp, "trust": trust.as_str(), "limits": limits, "forSecs": for_secs,
@@ -462,10 +465,12 @@ fn share_withdraw(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
         sa::offer(&conn, &id)
     }
     .ok_or_else(|| no(scodes::OFFER_NOT_FOUND, 404, format!("no offer {id}")))?;
-    if !matches!(o.state.as_str(), "waiting_approval" | "signed" | "sent") {
-        return Err(no(admin::codes::NOT_PENDING, 409, format!("the offer is {} (withdraw works before it's accepted; then revoke the server)", o.state)));
+    // S1: an accepted offer can still be stopped before it lands (the assign
+    // checks the state again just before it is sent).
+    if !matches!(o.state.as_str(), "waiting_approval" | "signed" | "sent" | "accepted") {
+        return Err(no(admin::codes::NOT_PENDING, 409, format!("the offer is {} (withdraw works until the node has the server; then revoke it)", o.state)));
     }
-    let sent = matches!(o.state.as_str(), "signed" | "sent");
+    let sent = matches!(o.state.as_str(), "signed" | "sent" | "accepted");
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -520,6 +525,10 @@ fn servers_max(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 pub(crate) type OwnerSign<'a> = &'a dyn Fn(&[u8]) -> Result<[u8; 64], String>;
 
 pub(crate) fn approve_share(req: &admin::RequestRow, approved_by: &str, via: &str, owner_sign: OwnerSign<'_>) -> R<Value> {
+    // M2: the switch is a kill switch: off, nothing is signed.
+    if !by_assign_on() {
+        return Err(share_off());
+    }
     let b = req.body.get("args").cloned().unwrap_or(Value::Null);
     let b = &b;
     let id = s(b, "offer").unwrap_or("").to_string();
@@ -581,6 +590,10 @@ pub(crate) fn approve_share(req: &admin::RequestRow, approved_by: &str, via: &st
 
 /// Send (or resend) a signed offer.
 fn send_offer(id: &str) -> R<()> {
+    // M2: off, no offer leaves (it waits, and expires on its own).
+    if !by_assign_on() {
+        return Err(share_off());
+    }
     let (o, node) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -734,8 +747,16 @@ fn receive_offer(peer_fp: &str, peer_host: &str, p: &Value) -> R<Value> {
         if !sa::offers_in_on(&conn) {
             return Err(no(scodes::OFFERS_OFF, 409, "this server doesn't take offered machines"));
         }
+        // The same offer again (a resend): already here, nothing new.
+        if s(p, "offerId").and_then(|id| sa::inbox_from_owner(&conn, id, peer_fp)).is_some() {
+            return Ok(json!({"ok": true}));
+        }
         if sa::open_inbox_count(&conn, peer_fp) >= sa::MAX_OPEN_OFFERS_PER_PEER {
             return Err(no(scodes::TOO_MANY_OFFERS, 429, "too many open offers from that server"));
+        }
+        // M3: a stored daily cap on new offers, whatever became of them.
+        if sa::new_offers_since(&conn, peer_fp, now() - 86_400) >= sa::MAX_NEW_OFFERS_PER_DAY {
+            return Err(no(scodes::TOO_MANY_OFFERS, 429, "that server made too many offers today"));
         }
     }
     let bad = |m: &str| no(admin::codes::BAD_ARGS, 400, m.to_string());
@@ -831,7 +852,11 @@ fn receive_withdraw(peer_fp: &str, p: &Value) -> R<Value> {
         let conn = db.lock();
         sa::set_inbox_state(&conn, &row.id, "withdrawn", now()).map_err(db_err)?;
     }
-    tell_people(&format!("withdrawn:{}", row.id), &format!("{} withdrew this offer ({}).", row.owner_host, row.node.name));
+    // M3: an offer nobody here answered closes quietly (its card goes);
+    // only an accepted one tells people.
+    if row.state == "accepted" {
+        tell_people(&format!("withdrawn:{}", row.id), &format!("{} withdrew this offer ({}).", row.owner_host, row.node.name));
+    }
     Ok(json!({"ok": true}))
 }
 
@@ -1007,6 +1032,10 @@ pub(crate) fn try_assign(id: &str) -> R<()> {
         }
     }
     let _release = Release(id);
+    // M2: off, no node gets a new server line from here.
+    if !by_assign_on() {
+        return Ok(());
+    }
     let (o, node) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1064,6 +1093,16 @@ pub(crate) fn try_assign(id: &str) -> R<()> {
     let args_v = serde_json::to_value(&args).map_err(db_err)?;
     // Both ends check the same: never send what the node would refuse.
     pa::check_args(&args_v).map_err(|r| no(admin::codes::BAD_ARGS, 400, r.message))?;
+    // The offer may have been withdrawn, or the switch turned off, while we
+    // fetched the code: look again just before the node is told (S1, M2).
+    let still = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        sa::offer(&conn, &o.id).is_some_and(|x| x.state == "accepted") && sa::by_assign_on(&conn)
+    };
+    if !still {
+        return Ok(());
+    }
     let cmd_id = crate::compute_admin::send_assign(&format!("share:{}", o.id), &node, &args_v)?;
     ASSIGNS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(cmd_id.clone(), o.id.clone());
     {
@@ -1232,7 +1271,8 @@ pub(crate) fn notify_change(node: &store::NodeRow, server_label: &str, what: &st
 }
 
 fn queue_notice(o: &OfferRow, notice: Value) {
-    let delivered = fed_send(&o.peer_fp, KIND_CHANGE, notice.clone()).is_ok();
+    // M2: off, the notice is kept (sent when sharing is back on).
+    let delivered = by_assign_on() && fed_send(&o.peer_fp, KIND_CHANGE, notice.clone()).is_ok();
     let db = k2_core::db::shared();
     let conn = db.lock();
     let _ = sa::set_offer_notice(&conn, &o.id, if delivered { None } else { Some(&notice) }, now());
@@ -1282,6 +1322,14 @@ pub fn tick() {
         tell_people(&format!("expired:{}", o.id), &format!("Your offer of {name} to {} expired without an answer.", o.peer_host));
     }
     let _ = expired_in;
+    // M2: off, the sweeps above still run, and a leave still revokes (it
+    // only narrows); nothing else is sent: no offer, no assign, no notice.
+    if !by_assign_on() {
+        for id in leaving {
+            let _ = revoke_left(&id);
+        }
+        return;
+    }
     for id in signed {
         let _ = send_offer(&id);
     }

@@ -617,7 +617,7 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
                    server accepts or declines on a card. No code, no SAS,
                    nobody at the machine; works at remote admin `policy`
   k2 compute node shares [<node>] [--json]   your offers and their state
-  k2 compute node share withdraw <offer>     before it's accepted
+  k2 compute node share withdraw <offer>     until the node has the server
   k2 compute shared [--json]   offers to this server, and nodes shared with it
   k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]
   k2 compute shared decline <offer>    k2 compute shared leave <node>

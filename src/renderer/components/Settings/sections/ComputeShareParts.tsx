@@ -193,7 +193,7 @@ export function OffersList({ offers, onWithdraw }: { offers: ShareOfferBrief[]; 
           <span className="flex-1">
             {o.host} · {offerWords(o)}
           </span>
-          {['waiting_approval', 'signed', 'sent'].includes(o.state) ? (
+          {['waiting_approval', 'signed', 'sent', 'accepted'].includes(o.state) ? (
             <Button variant="ghost" onClick={() => onWithdraw(o.id)}>
               Withdraw
             </Button>

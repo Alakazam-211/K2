@@ -93,6 +93,13 @@ fn two() -> Two {
             k2_core::compute::admin::set_setting(&c, sa::SETTING_BY_ASSIGN, Some("on"), "test", 1).unwrap();
         });
     }
+    // Offers to a server are off until its people turn them on (M3): the
+    // partner here has.
+    on(&pdb, &partner_fp, || {
+        let h = k2_core::db::shared();
+        let c = h.lock();
+        k2_core::compute::admin::set_setting(&c, sa::SETTING_OFFERS_IN, Some("on"), "test", 1).unwrap();
+    });
     Two { odb, pdb, owner_peer, partner_peer, owner_fp, partner_fp, _g: (pg, og) }
 }
 
@@ -573,6 +580,9 @@ fn changes_and_leaving() {
     t.owner(|| on_mirror(&node, &[row("active")]));
     assert_eq!(t.owner(|| offer_row(&oid)).state, "active");
     // The partner joined (its node row).
+    // Placement only ever looks at nodes a workspace holds a grant on
+    // (compute_place: "only nodes this workspace holds a grant on"), so no
+    // grant means no workspace's job lands there.
     let nid = format!("n-{}", crypto::random_id().unwrap());
     t.partner(|| {
         let h = k2_core::db::shared();
@@ -611,6 +621,9 @@ fn a_leave_waits_for_the_owner() {
     let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
     t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
     t.owner(|| try_assign(&oid)).unwrap();
+    // Placement only ever looks at nodes a workspace holds a grant on
+    // (compute_place: "only nodes this workspace holds a grant on"), so no
+    // grant means no workspace's job lands there.
     let nid = format!("n-{}", crypto::random_id().unwrap());
     t.partner(|| {
         let h = k2_core::db::shared();
@@ -630,4 +643,220 @@ fn a_leave_waits_for_the_owner() {
     test_seams::set_fed(Some(Box::new(|_: &str, _: &str, _: &Value| Ok(json!({"ok": true})))));
     t.partner(tick);
     assert!(t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &oid).unwrap()).notice.is_none(), "sent on the tick");
+}
+
+
+/// A valid offer from the owner (for the partner's side), id `n`.
+fn offer_payload(t: &Two, n: u32) -> Value {
+    let id = format!("{n:032x}");
+    let limits = pshare::ShareLimits::new_server(pshare::Trust::Team, false);
+    let st = pa::AssignStatement {
+        domain: pa::DOMAIN_ASSIGN.into(),
+        v: pa::ASSIGN_V,
+        assign_id: id.clone(),
+        node_fp: "a".repeat(64),
+        owner_fp: t.owner_fp.clone(),
+        server: pa::AssignServer { host: PARTNER.into(), controller_fp: t.partner_fp.clone() },
+        trust: pshare::Trust::Team,
+        limits: limits.clone(),
+        for_secs: 7 * 86400,
+        priority: false,
+        valid_until: compute::now() + 86400,
+        approved_at: compute::now(),
+    };
+    json!({"offerId": id, "node": {"name": "z13flow", "fp": "a".repeat(64), "os": "linux", "arch": "x86_64", "cpus": 16, "memGb": 64},
+        "trust": "team", "limits": limits, "forSecs": 7 * 86400, "offerExpiresAt": compute::now() + 86400, "statement": st, "sig": "x"})
+}
+
+fn notes_with(prefix: &str) -> i64 {
+    k2_core::db::shared()
+        .lock()
+        .query_row(
+            "SELECT COUNT(*) FROM compute_events WHERE kind = 'share_assign_note' AND json_extract(detail_json, '$.key') LIKE ?1",
+            rusqlite::params![format!("{prefix}%")],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// M3: offer-then-withdraw can't keep putting cards in front of people. A
+/// withdrawn offer nobody answered closes with no note, and new offers are
+/// capped per day whatever became of them (a stored count).
+#[test]
+fn offers_are_capped_per_day_and_quiet_withdraws() {
+    let _c = compute_on();
+    let t = two();
+    for n in 1..=sa::MAX_NEW_OFFERS_PER_DAY as u32 {
+        test_seams::reset_rate();
+        t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_OFFER, &offer_payload(&t, n))).unwrap();
+        test_seams::reset_rate();
+        t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_WITHDRAW, &json!({"offerId": format!("{n:032x}")}))).unwrap();
+    }
+    assert_eq!(t.partner(|| notes_with("withdrawn:")), 0, "no note for an offer nobody acted on");
+    assert_eq!(t.partner(|| sa::open_inbox_count(&k2_core::db::shared().lock(), &t.owner_peer.fingerprint)), 0, "none open");
+    let rows = t.partner(|| count("compute_share_inbox"));
+    let notes = t.partner(|| notes_with(""));
+    test_seams::reset_rate();
+    let e = t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_OFFER, &offer_payload(&t, 99))).unwrap_err();
+    assert_eq!(e.code, scodes::TOO_MANY_OFFERS);
+    assert_eq!((t.partner(|| count("compute_share_inbox")), t.partner(|| notes_with(""))), (rows, notes), "nothing written");
+    // The cap is stored: a day later, offers come in again.
+    t.partner(|| k2_core::db::shared().lock().execute("UPDATE compute_share_inbox SET created_at = created_at - 86400", []).unwrap());
+    test_seams::reset_rate();
+    t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_OFFER, &offer_payload(&t, 100))).unwrap();
+    // An accepted offer that is withdrawn does tell people.
+    t.partner(|| k2_core::db::shared().lock().execute("UPDATE compute_share_inbox SET state = 'accepted' WHERE id = ?1", rusqlite::params![format!("{:032x}", 100)]).unwrap());
+    test_seams::reset_rate();
+    t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_WITHDRAW, &json!({"offerId": format!("{:032x}", 100)}))).unwrap();
+    assert_eq!(t.partner(|| notes_with("withdrawn:")), 1, "an accepted offer's withdraw tells people");
+}
+
+/// M2: the switch stops everything. With one offer signed (not yet sent)
+/// and one accepted, turning sharing off means: no approve signs, the tick
+/// sends no offer and no assign, and try_assign sends nothing either.
+#[test]
+fn the_switch_off_stops_everything() {
+    let _c = compute_on();
+    let t = two();
+    t.owner(|| {
+        owned_node("a1", "policy", FEATURES);
+        owned_node("a2", "policy", FEATURES);
+        owned_node("a3", "policy", FEATURES);
+    });
+    let signed = t.owner(|| file_and_approve("a1", &Who::Owner, json!({})));
+    let accepted = t.owner(|| file_and_approve("a2", &Who::Owner, json!({})));
+    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": accepted, "workspaces": "none"}), None)).unwrap();
+    // A third, still waiting for the owner's approval.
+    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "a3", "with": PARTNER}), None)).unwrap();
+    let req3 = r["request"]["id"].as_str().unwrap().to_string();
+    let a3 = r["offer"]["id"].as_str().unwrap().to_string();
+    t.owner(|| {
+        k2_core::db::shared().lock().execute("UPDATE compute_share_offers SET state = 'signed', next_try_at = NULL WHERE id = ?1", rusqlite::params![signed]).unwrap();
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": false}), None).unwrap();
+    });
+    test_seams::take_sent();
+    for n in ["a1", "a2", "a3"] {
+        let id = t.owner(|| store::live_node_by_name(&k2_core::db::shared().lock(), n).unwrap().id);
+        admin_cmds(&id);
+    }
+    // Approve while off: refused, nothing signed.
+    let tok = admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req3), "owner", "local-auth");
+    let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req3, "confirmToken": tok}))).unwrap_err();
+    assert_eq!(e.1, scodes::SHARE_OFF);
+    assert!(t.owner(|| offer_row(&a3)).statement.is_none(), "nothing signed");
+    // The tick and try_assign while off: nothing goes out.
+    t.owner(tick);
+    t.owner(|| try_assign(&accepted)).unwrap();
+    assert!(test_seams::take_sent().is_empty(), "no offer, code request or notice left");
+    for n in ["a1", "a2", "a3"] {
+        let id = t.owner(|| store::live_node_by_name(&k2_core::db::shared().lock(), n).unwrap().id);
+        assert!(admin_cmds(&id).is_empty(), "{n}: no servers.assign");
+    }
+    assert_eq!((t.owner(|| offer_row(&signed)).state, t.owner(|| offer_row(&accepted)).state), ("signed".to_string(), "accepted".to_string()));
+}
+
+/// G3: a held share offer is never anything but a share offer: a generic
+/// proposal can't name its verb, it is never sendable, seal_request fails
+/// closed on it (any other approve path), and a deny ends the offer.
+#[test]
+fn a_held_offer_is_never_node_commands() {
+    let _c = compute_on();
+    let t = two();
+    let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    // (a) nobody proposes it by hand.
+    let e = t.owner(|| admin_call(crate::compute_admin::PROPOSE, &Who::Owner, json!({"node": "z13flow", "kind": "command", "verb": admin::SHARE_OFFER_VERB, "args": {}}))).unwrap_err();
+    assert_eq!(e.1, admin::codes::VERB_NOT_ALLOWED);
+    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "z13flow", "with": PARTNER}), None)).unwrap();
+    let req_id = r["request"]["id"].as_str().unwrap().to_string();
+    let oid = r["offer"]["id"].as_str().unwrap().to_string();
+    let req = t.owner(|| admin::request_by_id(&k2_core::db::shared().lock(), &req_id).unwrap());
+    assert!(admin::is_share_offer(&req));
+    // (c) sealing it fails closed.
+    let key = SigningKey::from_pkcs8_pem(&admin_seams::key_pem()).unwrap();
+    let never = |_: &[u8]| -> Result<[u8; 64], String> { panic!("the approval key must never sign a share offer as commands") };
+    let e = t.owner(|| crate::compute_admin::seal_request(&req, &node, &key, "owner", "local-auth", compute::now(), &never)).unwrap_err();
+    assert_eq!(e.code, admin::codes::VERB_NOT_ALLOWED);
+    // (b) never sendable (pending, nor once approved).
+    assert!(t.owner(|| admin::sendable(&k2_core::db::shared().lock(), &node.id)).is_empty());
+    // (d) a deny ends the offer on the next tick.
+    t.owner(|| admin_call(crate::compute_admin::DENY, &Who::Owner, json!({"request": req_id}))).unwrap();
+    t.owner(tick);
+    assert_eq!(t.owner(|| offer_row(&oid)).state, "denied");
+    // Approved through its own path: still never sendable.
+    let oid2 = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    assert_eq!(t.owner(|| offer_row(&oid2)).state, "sent");
+    assert!(t.owner(|| admin::sendable(&k2_core::db::shared().lock(), &node.id)).is_empty());
+}
+
+/// Only the owner approves, in person: an agent, an Admin login, an app
+/// pass, the owner without a confirm, and a confirm for another request
+/// are all refused, and nothing is signed.
+#[test]
+fn every_non_owner_approve_is_refused() {
+    let _c = compute_on();
+    let t = two();
+    t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let ws = t.owner(|| workspace("op", true, true));
+    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "z13flow", "with": PARTNER}), None)).unwrap();
+    let req = r["request"]["id"].as_str().unwrap().to_string();
+    let oid = r["offer"]["id"].as_str().unwrap().to_string();
+    let tok = || admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
+    let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
+    for (who, label) in [(agent(&ws), "agent"), (ana, "admin login"), (Who::Wrong, "app pass")] {
+        let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &who, json!({"request": req, "confirmToken": tok()}))).unwrap_err();
+        assert!(e.0 == 401 || e.0 == 403, "{label}: {e:?}");
+    }
+    let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req}))).unwrap_err();
+    assert_eq!((e.0, e.1.as_str()), (403, admin::codes::VAULT_CONFIRM_REQUIRED));
+    let other = admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some("car_other"), "owner", "local-auth");
+    let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req, "confirmToken": other}))).unwrap_err();
+    assert_eq!((e.0, e.1.as_str()), (403, admin::codes::VAULT_CONFIRM_REQUIRED));
+    let o = t.owner(|| offer_row(&oid));
+    assert!(o.statement.is_none() && o.state == "waiting_approval", "nothing signed");
+}
+
+/// S1: an accepted offer can still be withdrawn before it lands: the
+/// partner hears of it and the node is never told.
+#[test]
+fn an_accepted_offer_can_be_withdrawn_before_it_lands() {
+    let _c = compute_on();
+    let t = two();
+    let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.owner(|| call(SHARE_WITHDRAW, &Who::Owner, json!({"offer": oid}), None)).unwrap();
+    assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
+    assert_eq!(t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &oid).unwrap()).state, "withdrawn");
+    admin_cmds(&node.id);
+    t.owner(|| try_assign(&oid)).unwrap();
+    t.owner(tick);
+    assert!(admin_cmds(&node.id).is_empty(), "the node is never told");
+}
+
+/// S7: "Decide later" gives no workspace any use of the node.
+#[test]
+fn decide_later_gives_no_workspace_the_node() {
+    let _c = compute_on();
+    let t = two();
+    let (_, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.partner(|| {
+        workspace("a", false, false);
+        workspace("b", false, true);
+    });
+    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.owner(|| try_assign(&oid)).unwrap();
+    // Placement only ever looks at nodes a workspace holds a grant on
+    // (compute_place: "only nodes this workspace holds a grant on"), so no
+    // grant means no workspace's job lands there.
+    let nid = format!("n-{}", crypto::random_id().unwrap());
+    t.partner(|| {
+        let h = k2_core::db::shared();
+        let binding = sa::inbox(&h.lock(), &oid).unwrap().code_binding.unwrap();
+        let (r, e) = share_enrol(&binding, &node_key.fingerprint()).unwrap();
+        store::insert_pending_node(&h.lock(), &nid, &e.name, &node_key.fingerprint(), &node_key.spki_pem(), &BTreeMap::new(), "share", "000000", 5).unwrap();
+        share_enrolled(&nid, &r);
+        let grants: i64 = h.lock().query_row("SELECT COUNT(*) FROM compute_node_grants WHERE node_id = ?1", rusqlite::params![nid], |r| r.get(0)).unwrap();
+        assert_eq!(grants, 0, "decide later: no grant, so no workspace's job goes there");
+    });
 }

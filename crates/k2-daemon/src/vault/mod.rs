@@ -14,7 +14,8 @@
 pub mod actor;
 pub mod adopt;
 pub mod human;
-#[cfg(target_os = "macos")]
+/// The Keychain key store: logic on every platform (tested with the
+/// fake), the real Keychain on macOS only.
 pub mod keychain;
 pub mod keeper_client;
 #[cfg(target_os = "macos")]

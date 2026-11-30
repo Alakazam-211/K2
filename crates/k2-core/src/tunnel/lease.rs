@@ -58,7 +58,7 @@ pub use k2_client::account_session::{
 };
 #[cfg(target_os = "macos")]
 pub use k2_client::account_session::{
-    item_write_options, purge_legacy_session_items, read_keychain_item, ACCOUNT_EMAIL_KEY,
+    connect_trusted_paths, purge_legacy_session_items, read_keychain_item, ACCOUNT_EMAIL_KEY,
     ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_REFRESH_KEY, ACCOUNT_SESSION_BLOB_KEY,
     LEGACY_ACCOUNT_KEYCHAIN_SERVICE,
 };
@@ -203,15 +203,9 @@ impl LeaseTarget {
 /// + best-effort: a no-op when there's no legacy item, or the new item is
 /// already present. macOS-only.
 ///
-/// 0.40.7 — this boot pass ALSO upgrades the trusted-application ACL on the
-/// current-service item when it already exists. The renderer creates the
-/// item via `keyring`, whose default ACL trusts only the app binary, so
-/// every daemon `security` read prompts. Re-stamping the ACL once at boot
-/// (with the same token value, see [`write_token_with_acl`]) converts an
-/// every-read prompt into — at most — a single boot prompt that "Always
-/// Allow" then satisfies; once stamped, subsequent boots are prompt-free
-/// because the daemon is already on the ACL. The boot probe read below is
-/// the read that may prompt the one time; everything after is silent.
+/// 0.46.20 — the boot read of the current-service item re-creates it with
+/// the K2-only access list when an older K2 wrote it (see
+/// `k2_client::account_session::read_keychain_item`); no second write.
 /// 0.40.30 (K2 Cloud P1-C) — this boot pass ALSO migrates the LEGACY
 /// two-item layout (`session-refresh-token` [+ `session-email`]) forward
 /// into the current single-blob layout, mirroring the renderer's
@@ -225,22 +219,14 @@ pub fn migrate_account_keychain() -> bool {
     if env_disables_lease(std::env::var(LEASE_ENV_VAR).ok().as_deref()) {
         return false;
     }
-    // Current-layout blob already present → no migration needed, but
-    // UPGRADE its ACL once so the renewal loop's reads stop prompting.
-    // Re-writing the SAME value (re)installs our ACL; idempotent — once the
-    // daemon is on the ACL, this re-write needs no prompt.
-    if let Some(raw) = read_keychain_item(ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY) {
-        if let Some(sess) = resolve_account_session(Some(&raw), None) {
-            crate::log_debug!(
-                "[tunnel/lease] boot ACL upgrade on {ACCOUNT_KEYCHAIN_SERVICE}/{ACCOUNT_SESSION_BLOB_KEY} (re-stamp trusted-app list)"
-            );
-            write_account_session(&sess);
-        }
+    // Current-layout blob already present → no migration needed. The read
+    // itself moves an older item to the K2-only access list.
+    if read_keychain_item(ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY).is_some() {
         return false;
     }
-    // Blob under the pre-rename service → copy forward. The legacy-SERVICE
-    // copy is deliberately left in place (renderer parity: "an un-updated
-    // daemon may still read it").
+    // Blob under the pre-rename service → copy forward, then drop the old
+    // copy (it names `/usr/bin/security` on its list) once the new one is
+    // written and checked.
     if let Some(raw) =
         read_keychain_item(LEGACY_ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY)
     {
@@ -248,7 +234,9 @@ pub fn migrate_account_keychain() -> bool {
             crate::log_debug!(
                 "[tunnel/lease] boot keychain migration {LEGACY_ACCOUNT_KEYCHAIN_SERVICE} → {ACCOUNT_KEYCHAIN_SERVICE} (session blob)"
             );
-            write_account_session(&sess);
+            if try_write_account_session(&sess) {
+                purge_legacy_session_items();
+            }
             return true;
         }
     }
@@ -264,11 +252,12 @@ pub fn migrate_account_keychain() -> bool {
             crate::log_debug!(
                 "[tunnel/lease] boot keychain migration {service}/{ACCOUNT_REFRESH_KEY} → {ACCOUNT_KEYCHAIN_SERVICE}/{ACCOUNT_SESSION_BLOB_KEY}"
             );
-            write_account_session(&AccountSession {
+            if try_write_account_session(&AccountSession {
                 refresh_token: token,
                 email,
-            });
-            purge_legacy_session_items();
+            }) {
+                purge_legacy_session_items();
+            }
             return true;
         }
     }

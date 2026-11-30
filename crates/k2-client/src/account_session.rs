@@ -124,107 +124,44 @@ pub fn session_blob_json(sess: &AccountSession) -> String {
 
 // ── Keychain (account refresh token) ────────────────────────────────────
 //
-// The renderer persists the refresh token via the `keyring` crate
-// (apple-native on macOS), which writes a standard generic-password
-// item. The daemon reads it back with the `security` CLI — the same
-// mechanism `companion::keychain` already relies on for cross-process
-// access to a keyring-written secret.
+// 0.46.20: the sign-in item trusts ONLY K2's own signed binaries, each by
+// its designated requirement: the app `k2` and the bundled `k2-daemon`
+// (both read it, both write it: the app at sign-in, the daemon when the
+// refresh token rotates). Never `/usr/bin/security`, a script, an
+// interpreter or "any application": each would let every program of the
+// user read the sign-in. The item is written IN PROCESS through
+// [`crate::keychain_exact`] (delete, add with that list, read the list and
+// the data back, refuse a mismatch), so it carries K2's own partition and
+// is read in process with keychain dialogs off.
 //
-// ## Why this item prompts, and the ACL fix (0.40.7)
+// Before 0.46.20 the item was written by `/usr/bin/security` with a `-T`
+// list that named `/usr/bin/security` (the daemon read it through that
+// tool). The first read after the update re-creates it with the narrow
+// list without a new sign-in ([`crate::keychain_exact::move_to_exact`]):
+// the old item is read the way it was read before, a probe item proves the
+// narrow write works on this Mac, then the item is written anew and
+// checked. When the probe fails the old item stays and is used as before.
 //
-// On macOS the `keyring` crate (and the `security` CLI) operate on the
-// LEGACY file-based **login keychain** via `SecKeychainAddGenericPassword`
-// / `find_generic_password`. Access to an item in that keychain is gated by
-// the item's **ACL** — a per-item list of *trusted applications* — NOT by
-// the modern `keychain-access-groups` entitlement (that entitlement only
-// governs the iOS-style data-protection keychain, which neither keyring nor
-// the `security` CLI use on macOS). So the entitlement added in 0.40.6
-// makes "Always Allow" survive relaunches for the *creating app's* own
-// signature, but it does nothing for a DIFFERENT binary touching the item.
-//
-// When the renderer (`keyring`) creates the item, its default ACL trusts
-// only the creating app (`K2.app/Contents/MacOS/k2`). Every OTHER process
-// that touches it then provokes the login-keychain password prompt:
-//
-//   * the daemon READ shells `/usr/bin/security find-generic-password`, so
-//     the keychain sees `/usr/bin/security` as the requester — not on the
-//     ACL → prompt, and "Always Allow" can't persist a grant for a tool
-//     that re-launches as a fresh process each time;
-//   * even reading via the Security framework from the daemon would make
-//     `k2-daemon` the requester — still a different app than the writer
-//     (`k2`), still not on the ACL → still a prompt — and the `keyring`
-//     crate exposes NO API to add trusted apps to an item's ACL.
-//
-// The only lever on the login keychain is the `security` CLI's `-T <path>`
-// flag (set the item's trusted-application list at write time). So we keep
-// the `security` CLI and, whenever the daemon (re)writes the item, we stamp
-// it with an explicit ACL that trusts every binary that legitimately reads
-// it. See [`acl_trusted_apps`] for the exact `-T` set and the per-entry
-// rationale tied to which process performs each access.
-//
-// `-U` updates the VALUE of an existing item but does NOT reset its ACL, so
-// to (re)apply the ACL we DELETE + re-ADD (a plain add — no `-U` — installs
-// a fresh ACL). The token value is preserved across the delete/re-add. This
-// also self-heals a legacy item the renderer created without our ACL: the
-// first daemon write after updating to 0.40.7 upgrades it in place.
+// Nothing else reads this item: the bash CLI has no account-session path
+// (it reads the separate per-host token items). The renderer reads it only
+// through the app's `k2_account_session_get`, which calls
+// [`read_account_session`] in the app process.
 
-/// The `-T` trusted-application set stamped onto the account keychain item
-/// so every binary that reads it does so WITHOUT a login-keychain prompt.
-///
-/// Returns absolute paths to pass as `-T <path>`. Each entry is justified by
-/// the process that actually performs a keychain access against this item:
-///
-/// 1. `/usr/bin/security` — the daemon's READ path
-///    ([`read_keychain_item`]) shells `security find-generic-password`, so
-///    the keychain sees `/usr/bin/security` as the requesting application on
-///    every daemon read. This is the load-bearing entry.
-/// 2. the running daemon executable (`std::env::current_exe()`, i.e.
-///    `K2.app/Contents/Helpers/K2 Daemon.app/Contents/MacOS/k2-daemon`) — covers any future direct
-///    Security-framework read from the daemon and the daemon's own
-///    rotation/migration re-writes, so they never re-prompt.
-/// 3. BOTH bundle peers ([`bundle_peer_binaries`]) — the app/renderer `k2`
-///    (created the item via `keyring`, reads it back through `k2_secret_get`)
-///    and the `k2-daemon` (reads via the `security` CLI and any future direct
-///    Security-framework read, plus its own rotation/migration re-writes).
-///    A plain ADD REPLACES the item's ACL wholesale, so whichever process
-///    performs the write must stamp BOTH siblings or it would lock the other
-///    one out and re-introduce a prompt. Since 0.40.31 the app writes the
-///    account session with this ACL at sign-in ([`write_account_session`]
-///    via the renderer command), so `current_exe` may be EITHER binary — we
-///    therefore add both siblings unconditionally rather than deriving "the
-///    other one" from whichever process happens to be running. Paths are the
-///    resolved from the host app's `Contents/MacOS`, so they stay correct across versions and install
-///    locations without hard-coding `/Applications`.
-///
-/// The CLI (`@alakazamlabs/k2`, an npm-installed bash script) does NOT read
-/// this item — it has no account-session code path — so it is intentionally
-/// omitted; adding a `-T` for a binary that never touches the item would be
-/// dead ACL surface.
+/// The applications the sign-in item trusts: the running executable and
+/// its bundle peers (app `k2`, bundled `k2-daemon`) that exist on disk.
 #[cfg(target_os = "macos")]
-fn acl_trusted_apps() -> Vec<String> {
-    let mut apps = vec!["/usr/bin/security".to_string()];
-    if let Ok(exe) = std::env::current_exe() {
-        // Resolve symlinks so the ACL records the real bundle path (launchd
-        // may exec the daemon through a symlink).
-        let exe = dunce::canonicalize(&exe).unwrap_or(exe);
-        // (2) the current executable — whichever process is writing (the
-        // daemon on rotation/boot, or the app `k2` on sign-in).
-        apps.push(exe.to_string_lossy().to_string());
-        // (3) BOTH bundle siblings, so the ACL is identical no matter which
-        // process wrote it. Only add a sibling that exists on disk (a bare
-        // dev/CI build has no bundle siblings; a phantom path is inert) and
-        // never duplicate `current_exe`.
-        for p in bundle_peer_binaries(&exe) {
-            if p != exe && p.exists() {
-                apps.push(p.to_string_lossy().to_string());
-            }
-        }
-    }
-    apps
+pub fn connect_trusted_paths() -> Vec<std::path::PathBuf> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    // Resolve symlinks so the list names the real bundle binary.
+    let exe = dunce::canonicalize(&exe).unwrap_or(exe);
+    let peers: Vec<std::path::PathBuf> = bundle_peer_binaries(&exe).into_iter().filter(|p| p.exists()).collect();
+    crate::keychain_exact::connect_trusted_paths(&exe, &peers)
 }
 
-/// The app binary `k2` and the bundled `k2-daemon` that share a keychain
-/// ACL with the process at `exe`, as pure paths (no FS check).
+/// The app binary `k2` and the bundled `k2-daemon` that share the sign-in
+/// item with the process at `exe`, as pure paths (no FS check).
 ///
 /// macOS 0.43.2+: `k2` is in `K2.app/Contents/MacOS/` and the daemon is in
 /// `K2.app/Contents/Helpers/K2 Daemon.app/Contents/MacOS/`, so they are no
@@ -244,8 +181,8 @@ pub fn bundle_peer_binaries(exe: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// Read the account session the renderer stored at sign-in. Order mirrors
-/// the renderer's `readAccountSession`: the single-item JSON blob first
+/// Read the account session stored at sign-in. Order mirrors the
+/// renderer's `readAccountSession`: the single-item JSON blob first
 /// (current service, then the pre-rename service), then the LEGACY bare
 /// refresh-token entry (same service order). Returns `None` when absent
 /// (never signed in / signed out) so the caller can skip renewal cleanly
@@ -269,38 +206,78 @@ pub fn read_account_session() -> Option<AccountSession> {
     resolve_account_session(None, legacy.as_deref())
 }
 
+/// Read a pre-0.46.20 item the way it was read before: through
+/// `/usr/bin/security` (it is on that item's list), or in process when an
+/// earlier K2 left it with K2's own partition. Never rewrites it.
+#[cfg(target_os = "macos")]
+fn read_old_item(service: &str, account: &str) -> Result<Option<Vec<u8>>, crate::keychain_exact::ExactError> {
+    use crate::macos_keychain as mk;
+    match mk::read(service, account, None) {
+        Ok(v) => Ok(v),
+        Err(mk::KeychainError::NeedsRepair(_)) => {
+            mk::read_in_process(service, account, None).map_err(|e| crate::keychain_exact::ExactError::Verify(e.to_string()))
+        }
+        Err(e) => Err(crate::keychain_exact::ExactError::Verify(e.to_string())),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn trimmed(bytes: Vec<u8>) -> Option<String> {
+    let s = String::from_utf8(bytes).ok()?;
+    let t = s.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Log a keychain problem once per process (the 60 s renewal retries; it
+/// never prompts).
+#[cfg(target_os = "macos")]
+fn warn_once(service: &str, account: &str, what: &str) {
+    static WARNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let key = format!("{service}\u{0}{account}");
+    let mut w = WARNED.lock().unwrap_or_else(|p| p.into_inner());
+    if !w.contains(&key) {
+        w.push(key);
+        crate::log_debug!("[tunnel/lease] WARN: keychain item {service}/{account}: {what}");
+    }
+}
+
+/// The current sign-in item is read in process and moved to the narrow
+/// list on the way; the legacy items (pre-rename service, two-item layout)
+/// are read the old way only so the boot migration can copy them forward,
+/// after which they are deleted.
 #[cfg(target_os = "macos")]
 pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
-    // Through `macos_keychain`: never a dialog. 0.45.1/0.45.2 wrote this
-    // item from the daemon process, which left it with K2's partition only,
-    // so every `security` read (every 60 s renewal) prompted "security
-    // wants to access key 'K2 Connect sign-in'". Such an item is read in
-    // process (the daemon is on its ACL and partition) and rewritten by
-    // `security`: repaired on the first read after the update.
     // Test builds never touch the developer's real login keychain.
     if cfg!(any(test, feature = "test-util")) {
         return None;
     }
-    crate::macos_keychain::read_k2_owned_text(service, account, &item_write_options(), "tunnel/lease")
-}
-
-/// How the daemon writes (and repairs) the Connect sign-in items: the
-/// friendly label, our trusted-app ACL, delete-then-add so the ACL is
-/// fresh, and K2-owned (never argv).
-#[cfg(target_os = "macos")]
-pub fn item_write_options() -> crate::macos_keychain::WriteOptions {
-    crate::macos_keychain::WriteOptions {
-        keychain: None,
-        // Friendly label shown in the macOS keychain access dialog instead
-        // of the bare service id.
-        label: Some(ACCOUNT_KEYCHAIN_LABEL.to_string()),
-        // One `-T <path>` per trusted binary (see acl_trusted_apps for the
-        // rationale tied to which process performs each access).
-        trusted_apps: acl_trusted_apps(),
-        // Delete first so a fresh item carries our ACL (`-U` keeps a
-        // legacy creator-only ACL).
-        replace_acl: true,
-        cli_owned: false,
+    if service != ACCOUNT_KEYCHAIN_SERVICE || account != ACCOUNT_SESSION_BLOB_KEY {
+        return match read_old_item(service, account) {
+            Ok(v) => v.and_then(trimmed),
+            Err(e) => {
+                warn_once(service, account, &format!("not read (no prompt): {e}"));
+                None
+            }
+        };
+    }
+    use crate::keychain_exact::{move_to_exact, Moved};
+    let items = crate::macos_keychain_exact::MacItems::default();
+    let paths = connect_trusted_paths();
+    match move_to_exact(&items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), &paths, &|| read_old_item(service, account)) {
+        Ok(Moved::Missing) => None,
+        Ok(Moved::AlreadyExact(b)) => trimmed(b),
+        Ok(Moved::Moved(b)) => {
+            crate::log_debug!("[tunnel/lease] {service}/{account} re-created with the K2-only access list (no new sign-in)");
+            trimmed(b)
+        }
+        Ok(Moved::NotMoved(b, why)) => {
+            warn_once(service, account, &format!("not re-created with the K2-only list ({why}); read as before"));
+            trimmed(b)
+        }
+        Err(e) => {
+            warn_once(service, account, &format!("not read (no prompt): {e}"));
+            None
+        }
     }
 }
 
@@ -313,48 +290,41 @@ pub fn item_write_options() -> crate::macos_keychain::WriteOptions {
 /// anywhere else would strand the renderer on the spent token. Best-effort
 /// — a keychain write failure is logged and swallowed (the in-memory token
 /// is still good for this run).
-///
-/// Every write goes through [`write_token_with_acl`], which stamps the
-/// trusted-application ACL ([`acl_trusted_apps`]) so `security` CLI reads
-/// never provoke a login-keychain prompt. A write also UPGRADES the ACL on
-/// an item the renderer created without one (delete + re-add installs the
-/// fresh ACL).
-///
-/// ⚠ The `-T` ACL satisfies CLI reads ONLY. An item created by the
-/// `security` tool carries an `apple-tool:` partition list, and macOS
-/// checks the partition list BEFORE the ACL for in-process
-/// Security-framework reads — so a keyring-crate read from the signed app
-/// still raises a password prompt, and because this writer deletes +
-/// re-adds on every rotation, a user-granted "Always Allow" is wiped each
-/// time. The renderer must therefore read this item through
-/// [`read_account_session`] (via its tauri bridge), never through the
-/// keyring crate. That asymmetry caused the 0.40.31 settings-page
-/// prompt-on-every-visit regression.
 #[cfg(target_os = "macos")]
 pub fn write_account_session(sess: &AccountSession) {
     let _ = try_write_account_session(sess);
 }
 
 /// [`write_account_session`] that says whether the write landed (the
-/// keychain write reads the item back). The daemon's lease loop uses it to
-/// know when a rotated refresh token is only in memory, so it never
-/// presents the spent one still in the keychain (0.46.6 refresh-loop fix).
+/// keychain write reads the item and its access list back). The daemon's
+/// lease loop uses it to know when a rotated refresh token is only in
+/// memory, so it never presents the spent one still in the keychain
+/// (0.46.6 refresh-loop fix).
 #[cfg(target_os = "macos")]
 pub fn try_write_account_session(sess: &AccountSession) -> bool {
-    write_token_with_acl(
+    let items = crate::macos_keychain_exact::MacItems::default();
+    match crate::keychain_exact::write_exact(
+        &items,
         ACCOUNT_KEYCHAIN_SERVICE,
         ACCOUNT_SESSION_BLOB_KEY,
-        &session_blob_json(sess),
-    )
+        Some(ACCOUNT_KEYCHAIN_LABEL),
+        session_blob_json(sess).as_bytes(),
+        &connect_trusted_paths(),
+    ) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::log_debug!("[tunnel/lease] WARN: failed to persist the refresh token (service={ACCOUNT_KEYCHAIN_SERVICE}): {e}");
+            false
+        }
+    }
 }
 
 /// Remove the persisted account session entirely (sign-out): the current
 /// single-item blob AND every legacy layout, under BOTH service names —
 /// leaving any copy behind would silently re-sign-in via a fallback read.
-/// Deletes go through the `security` CLI for the same partition-list
-/// reason reads do (see [`write_account_session`]); a keyring-crate delete
-/// from the app could prompt on a CLI-created item. Best-effort and
-/// idempotent: "not found" is the expected common case.
+/// Deletes run in process with dialogs off (deleting isn't gated by the
+/// item's partition). Best-effort and idempotent: "not found" is the
+/// expected common case.
 #[cfg(target_os = "macos")]
 pub fn clear_account_session() {
     for service in [ACCOUNT_KEYCHAIN_SERVICE, LEGACY_ACCOUNT_KEYCHAIN_SERVICE] {
@@ -362,57 +332,27 @@ pub fn clear_account_session() {
             ACCOUNT_SESSION_BLOB_KEY,
             ACCOUNT_REFRESH_KEY,
             ACCOUNT_EMAIL_KEY,
+            crate::keychain_exact::PROBE_ACCOUNT,
         ] {
-            let _ = crate::bg_proc::command("security")
-                .args(["delete-generic-password", "-s", service, "-a", account])
-                .output();
+            let _ = crate::macos_keychain::delete(service, account, None);
         }
     }
 }
 
-/// Best-effort removal of the superseded LEGACY two-item layout under BOTH
-/// service names, mirroring the renderer's `saveAccountSession` cleanup —
-/// leaving a copy behind would let a later fallback read resurrect a spent
-/// refresh token. Called on migration only (not on every rotation write:
-/// the read path prefers the blob, so already-purged is the steady state).
+/// Best-effort removal of the superseded LEGACY layouts under BOTH service
+/// names (two-item layout) and the pre-rename service's blob, once their
+/// session was copied forward into the current item. Leaving a copy
+/// behind would let a later fallback read resurrect a spent refresh token,
+/// and those older items name `/usr/bin/security` on their list.
 #[cfg(target_os = "macos")]
 pub fn purge_legacy_session_items() {
     for service in [ACCOUNT_KEYCHAIN_SERVICE, LEGACY_ACCOUNT_KEYCHAIN_SERVICE] {
         for account in [ACCOUNT_REFRESH_KEY, ACCOUNT_EMAIL_KEY] {
-            // Ignore the status: "not found" is the expected common case.
-            let _ = crate::bg_proc::command("security")
-                .args(["delete-generic-password", "-s", service, "-a", account])
-                .output();
+            let _ = crate::macos_keychain::delete(service, account, None);
         }
     }
-}
-
-/// Write `token` under `(service, account)` with our trusted-application
-/// ACL applied, idempotently and migration-safely.
-///
-/// `security`'s `-U` updates an existing item's VALUE but does NOT reset its
-/// ACL, so we cannot rely on `-U` to upgrade a legacy item that the renderer
-/// created with a default (creator-only) ACL. Instead we DELETE any existing
-/// item first, then a plain ADD (no `-U`) installs a fresh item carrying the
-/// `-T` ACL. Deleting then adding the SAME value preserves the token across
-/// the operation; the only observable change is the (now correct) ACL.
-///
-/// The token never goes on argv (`security add-generic-password -w <token>`
-/// showed it in `ps`) and is never set in process: `security` creates the item
-/// with the `-l` label and the `-T` list and the token on its stdin, and
-/// it is read back ([`crate::macos_keychain::write`]).
-///
-/// Best-effort throughout: a delete of a missing item is fine, and a write
-/// failure is logged + swallowed (the in-memory token is still good for
-/// this run).
-#[cfg(target_os = "macos")]
-fn write_token_with_acl(service: &str, account: &str, token: &str) -> bool {
-    match crate::macos_keychain::write(service, account, token.as_bytes(), &item_write_options()) {
-        Ok(()) => true,
-        Err(e) => {
-            crate::log_debug!("[tunnel/lease] WARN: failed to persist refresh token with ACL (service={service}): {e}");
-            false
-        }
+    if LEGACY_ACCOUNT_KEYCHAIN_SERVICE != ACCOUNT_KEYCHAIN_SERVICE {
+        let _ = crate::macos_keychain::delete(LEGACY_ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY, None);
     }
 }
 

@@ -73,8 +73,11 @@ pub mod login_path;
 /// for tests everywhere so its reply parser is tested on Linux too.
 #[cfg(any(target_os = "macos", test))]
 pub mod mac_proc;
+pub mod keychain_exact;
 #[cfg(target_os = "macos")]
 pub mod macos_keychain;
+#[cfg(target_os = "macos")]
+pub mod macos_keychain_exact;
 /// K5's home move (debut row I3): `~/.k2` to `~/.k5` plus a link, dark
 /// (the k5 brand only).
 pub mod home_move;

@@ -99,23 +99,14 @@ pub fn k2_secret_delete(service: String, account: String) -> Result<(), String> 
 }
 
 /// Persist the K2 Connect sign-in session (`dev.k2.connect.account` /
-/// `session`) with the trusted-application ACL applied UP FRONT.
+/// `session`) through the shared writer the daemon also uses.
 ///
-/// The generic [`k2_secret_set`] goes through the `keyring` crate, whose
-/// macOS backend gives the item a default ACL trusting only the creating app
-/// (`k2`). The daemon then reads that item via the `security` CLI on its next
-/// boot — not on the ACL — which raises exactly one login-keychain prompt
-/// before it can re-stamp the ACL (see `k2_core::tunnel::lease`). Routing the
-/// sign-in write through the SAME `-T` ACL writer the daemon uses means the
-/// item is BORN trusting `/usr/bin/security` + both bundle binaries, so the
-/// daemon's first read is already covered and that one prompt never appears —
-/// and it stays prompt-free across future app re-signings.
-///
-/// macOS-only ACL path; other platforms fall back to the plain keyring blob
-/// write (same bytes, same `(service, account)`), since the `-T` mechanism is
-/// a login-keychain / `security` CLI feature with no cross-platform analogue.
-/// The stored bytes are identical to what the renderer wrote before, so
-/// `readAccountSession` / the daemon read path are unaffected.
+/// macOS (0.46.20): the item is created in process with an access list that
+/// names only K2's own signed app and its bundled daemon (by designated
+/// requirement), and the list is read back before the write counts
+/// (`k2_client::keychain_exact`). Never `/usr/bin/security` or "any
+/// application". Other platforms keep the plain keyring blob write (same
+/// bytes, same `(service, account)`).
 #[tauri::command]
 pub fn k2_account_session_set(refresh_token: String, email: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -126,7 +117,7 @@ pub fn k2_account_session_set(refresh_token: String, email: String) -> Result<()
             refresh_token,
             email: Some(email),
         });
-        log_debug!("[secrets] stored K2 Connect account session with trusted-app ACL");
+        log_debug!("[secrets] stored K2 Connect account session (K2-only access list)");
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
@@ -149,17 +140,10 @@ pub fn k2_account_session_set(refresh_token: String, email: String) -> Result<()
 /// Read the persisted K2 Connect session back for the renderer, WITHOUT
 /// touching the keyring crate on macOS.
 ///
-/// Counterpart of [`k2_account_session_set`] and the reason it exists:
-/// since 0.40.31 the session item is CREATED by the `security` CLI, which
-/// gives it an `apple-tool:` partition list. macOS checks the partition
-/// list before the `-T` ACL for in-process Security-framework reads, so a
-/// keyring-crate read from the signed app raises a login-keychain password
-/// prompt — and the rotation writer's delete + re-add wipes any
-/// user-granted allowance, re-prompting on every Settings visit (the
-/// 0.40.31 regression). Reading through the daemon's `security`-CLI reader
-/// (`/usr/bin/security` is both in the ACL and in the apple-tool
-/// partition) is silent, and it already probes every layout: current blob
-/// → legacy-service blob → legacy bare keys.
+/// macOS: read in this process by the shared reader (dialogs off), which
+/// probes every layout (current blob, legacy-service blob, legacy bare
+/// keys) and re-creates an item an older K2 wrote with the K2-only list on
+/// the way, without a new sign-in.
 ///
 /// Returns the same JSON blob shape the renderer stores
 /// (`{"refreshToken","email"}`), or `None` when signed out. The value is
@@ -193,10 +177,9 @@ pub fn k2_account_session_get() -> Result<Option<String>, String> {
 }
 
 /// Sign-out: remove the persisted session — current blob AND every legacy
-/// layout under both service names. macOS deletes through the `security`
-/// CLI (same partition-list reason as [`k2_account_session_get`]); other
-/// platforms delete the keyring entries directly. Idempotent: missing
-/// items are success.
+/// layout under both service names. macOS deletes in process with dialogs
+/// off; other platforms delete the keyring entries directly. Idempotent:
+/// missing items are success.
 #[tauri::command]
 pub fn k2_account_session_clear() -> Result<(), String> {
     #[cfg(target_os = "macos")]

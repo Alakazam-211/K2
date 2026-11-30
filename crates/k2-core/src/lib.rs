@@ -466,6 +466,11 @@ pub mod sealed_slots;
 /// Connect session, companion).
 #[cfg(target_os = "macos")]
 pub use k2_client::macos_keychain;
+/// Keychain items whose access list K2 sets and then checks (the vault's
+/// box key, the Connect sign-in).
+pub use k2_client::keychain_exact;
+#[cfg(target_os = "macos")]
+pub use k2_client::macos_keychain_exact;
 // The keychain tests stay here: they walk k2-core's sources and use the
 // companion / llm_accounts / Connect item options.
 #[cfg(all(test, target_os = "macos"))]

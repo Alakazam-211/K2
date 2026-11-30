@@ -29,6 +29,20 @@ const ACCT: &str = "k2-test-user";
 
 static N: AtomicUsize = AtomicUsize::new(0);
 
+/// A K2-owned item written through `/usr/bin/security` (the pre-0.46.20
+/// Connect sign-in shape; still how `macos_keychain::write` makes K2-owned
+/// items). The Connect sign-in itself now goes through `keychain_exact`.
+fn security_tool_item_options() -> WriteOptions {
+    let exe = dunce::canonicalize(&std::env::current_exe().unwrap()).unwrap();
+    WriteOptions {
+        keychain: None,
+        label: Some("K2 Connect sign-in".into()),
+        trusted_apps: vec![SECURITY.into(), exe.to_string_lossy().to_string()],
+        replace_acl: true,
+        cli_owned: false,
+    }
+}
+
 // SPI (exported by Security.framework; used by `security` itself).
 #[link(name = "Security", kind = "framework")]
 extern "C" {
@@ -248,7 +262,7 @@ fn claude_with_mcp(n: usize) -> Vec<u8> {
 fn k2_owned_items_never_go_on_argv_and_claudes_big_logins_do_as_one_hex_argument() {
     // K2-owned: the Connect sign-in, with the exact options its writer uses.
     for (what, opts) in [
-        ("Connect sign-in", crate::tunnel::lease::item_write_options()),
+        ("K2-owned item", security_tool_item_options()),
     ] {
         assert!(!opts.cli_owned, "{what} is K2-owned");
         assert!(opts.replace_acl && opts.trusted_apps.iter().any(|a| a == "/usr/bin/security"), "{what}: {opts:?}");
@@ -324,24 +338,26 @@ const IN_PROCESS_WRITES: &[&str] = &[
     "set_generic_password(",
 ];
 
-/// The ONE in-process write K2 makes on purpose (Rosson 2026-10-18, option
-/// b): the vault's box key, decision KV5. Only the signed daemon may read
-/// that item; writing it through `/usr/bin/security` would put `security`
-/// on the item's ACL, so any process of the same user could read the key
-/// with it. The exemption is pinned to this one file, this one call and
-/// the brand's vault service the file declares (`dev.k2.vault` in
-/// brand/k2, `k2_core::brand::ids::KEYCHAIN_VAULT`); any other in-process
-/// write there, or anywhere else, still fails the scan.
-const VAULT_KEY_WRITE: (&str, &str, &str) = (
-    "crates/k2-daemon/src/vault/keychain.rs",
-    "set_generic_password(SERVICE, ",
-    "pub const SERVICE: &str = k2_core::brand::ids::KEYCHAIN_VAULT;",
+/// The ONE in-process write K2 makes on purpose: `keychain_exact`'s add
+/// (0.46.20, Kessel Steward), which creates the K2-only items (the vault's
+/// box key, decision KV5, and the Connect sign-in) with an access list
+/// naming only K2's own signed binaries and reads that list back. Writing
+/// them through `/usr/bin/security` would put `security` on the list, so
+/// any process of the same user could read them with it. Pinned to this
+/// one file, this one call (its `extern` declaration plus one use) and the
+/// file's `MacItems`; any other in-process write there, or anywhere else,
+/// still fails the scan.
+const EXACT_WRITE: (&str, &str, &str, usize) = (
+    "crates/k2-client/src/macos_keychain_exact.rs",
+    "SecKeychainItemCreateFromContent(",
+    "pub struct MacItems",
+    2,
 );
 
 /// Every in-process Keychain data write under `root`'s `dirs`, as
-/// `"<path>: <call>"`, after the single vault-key exemption.
+/// `"<path>: <call>"`, after the single exemption.
 fn in_process_write_hits(root: &Path, dirs: &[&str]) -> Vec<String> {
-    let (exempt_file, exempt_call, exempt_service) = VAULT_KEY_WRITE;
+    let (exempt_file, exempt_call, exempt_marker, exempt_count) = EXACT_WRITE;
     let mut hits = Vec::new();
     for dir in dirs {
         let mut stack = vec![root.join(dir)];
@@ -359,14 +375,8 @@ fn in_process_write_hits(root: &Path, dirs: &[&str]) -> Vec<String> {
                 let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
                 for b in IN_PROCESS_WRITES {
                     let mut n = text.matches(b).count();
-                    // The vault key: exactly one call, on the dev.k2.vault
-                    // service, in exactly that file.
-                    if rel == exempt_file
-                        && *b == "set_generic_password("
-                        && text.contains(exempt_service)
-                        && text.matches(exempt_call).count() == 1
-                    {
-                        n -= 1;
+                    if rel == exempt_file && *b == exempt_call && text.contains(exempt_marker) && n == exempt_count {
+                        n -= exempt_count;
                     }
                     for _ in 0..n {
                         hits.push(format!("{rel}: {b}"));
@@ -383,42 +393,40 @@ fn no_source_file_writes_keychain_item_data_in_process() {
     // The ratchet behind the 0.45.2 fix: changing an item's data from a
     // K2 process replaces its partition list with K2's, and every
     // `security` read (Claude Code's) then prompts. Only this module's
-    // tests may call these, plus the vault's own key (KV5, above).
+    // tests may call these, plus the K2-only writer (above).
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let root = dunce::canonicalize(&root).unwrap_or(root);
     let hits = in_process_write_hits(&root, &["crates/k2-core/src", "crates/k2-client/src", "crates/k2-daemon/src"]);
     assert!(hits.is_empty(), "in-process keychain data writes: {hits:#?}");
-    // The exemption is live: the vault key write is still where it was.
-    let vault = std::fs::read_to_string(root.join(VAULT_KEY_WRITE.0)).expect("the vault keychain file");
-    assert!(vault.contains(VAULT_KEY_WRITE.1) && vault.contains(VAULT_KEY_WRITE.2), "the KV5 write moved: update VAULT_KEY_WRITE");
+    // The exemption is live: the K2-only write is still where it was.
+    let exact = std::fs::read_to_string(root.join(EXACT_WRITE.0)).expect("the exact writer");
+    assert!(exact.contains(EXACT_WRITE.2) && exact.matches(EXACT_WRITE.1).count() == EXACT_WRITE.3, "the K2-only write moved: update EXACT_WRITE");
 }
 
 #[test]
-fn the_vault_key_exemption_covers_exactly_one_call_in_one_file() {
+fn the_exact_writer_exemption_covers_exactly_one_call_in_one_file() {
     let root = std::env::temp_dir().join(format!("k2-kc-scan-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
-    let vault_dir = root.join("crates/k2-daemon/src/vault");
-    std::fs::create_dir_all(&vault_dir).unwrap();
-    let svc = VAULT_KEY_WRITE.2;
+    let dir = root.join("crates/k2-client/src");
+    std::fs::create_dir_all(&dir).unwrap();
     let write = |rel: &str, body: &str| std::fs::write(root.join(rel), body).unwrap();
-    let scan = || in_process_write_hits(&root, &["crates/k2-daemon/src"]);
-    let file = VAULT_KEY_WRITE.0;
+    let scan = || in_process_write_hits(&root, &["crates/k2-client/src"]);
+    let file = EXACT_WRITE.0;
+    let marker = EXACT_WRITE.2;
+    let decl = "extern \"C\" { fn SecKeychainItemCreateFromContent(a: u32); }";
 
-    // The real shape: one call on dev.k2.vault. Exempt.
-    write(file, &format!("{svc}\nfn w() {{ set_generic_password(SERVICE, account, bytes) }}\n"));
+    // The real shape: the declaration and one call, in MacItems' file. Exempt.
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1) }}\n"));
     assert!(scan().is_empty(), "{:?}", scan());
-    // A second write in the same file fails.
-    write(file, &format!("{svc}\nfn w() {{ set_generic_password(SERVICE, a, b); set_generic_password(SERVICE, c, d) }}\n"));
-    assert!(!scan().is_empty(), "two writes in the vault file must fail");
-    // Another service in the same file fails.
-    write(file, "pub const SERVICE: &str = \"Claude Code-credentials\";\nfn w() { set_generic_password(SERVICE, a, b) }\n");
-    assert!(!scan().is_empty(), "another service must fail");
-    // Another call there fails (any other in-process write).
-    write(file, &format!("{svc}\nfn w() {{ set_generic_password(SERVICE, a, b); SecItemAdd(q, r) }}\n"));
+    // A second call in the same file fails.
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1); SecKeychainItemCreateFromContent(2) }}\n"));
+    assert!(!scan().is_empty(), "two writes in the file must fail");
+    // Another in-process write there fails.
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1); SecItemAdd(q, r) }}\n"));
     assert_eq!(scan(), [format!("{file}: SecItemAdd(")]);
     // The same call in any other file fails.
-    write(file, &format!("{svc}\nfn w() {{ set_generic_password(SERVICE, a, b) }}\n"));
-    write("crates/k2-daemon/src/vault/other.rs", &format!("{svc}\nfn w() {{ set_generic_password(SERVICE, a, b) }}\n"));
-    assert_eq!(scan(), ["crates/k2-daemon/src/vault/other.rs: set_generic_password("]);
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1) }}\n"));
+    write("crates/k2-client/src/other.rs", &format!("{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1) }}\n"));
+    assert_eq!(scan().len(), 2, "{:?}", scan());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -523,7 +531,7 @@ fn k2_owned_round_trip_and_repair(label: &str, opts: WriteOptions, value: &[u8])
 
 #[test]
 fn the_connect_sign_in_item_keeps_apple_tool_and_a_broken_one_repairs_itself_on_read() {
-    let mut opts = crate::tunnel::lease::item_write_options();
+    let mut opts = security_tool_item_options();
     assert_eq!(opts.label.as_deref(), Some("K2 Connect sign-in"));
     opts.label = Some("K2 Connect sign-in (test)".into());
     let blob = br#"{"refreshToken":"K2TEST_KEYCHAIN_SECRET-v1-refresh-0123456789abcdef","email":"person@example.test"}"#;
@@ -539,7 +547,7 @@ fn a_k2_owned_item_k2_is_not_trusted_on_is_reported_never_prompted() {
     let svc = "k2-test-untrusted";
     kc.claude_style_add(svc, b"{\"refreshToken\":\"x\"}"); // trusts security only
     kc.in_process_data_write(svc, b"{\"refreshToken\":\"y\"}");
-    let opts = WriteOptions { keychain: Some(kc.path.clone()), ..crate::tunnel::lease::item_write_options() };
+    let opts = WriteOptions { keychain: Some(kc.path.clone()), ..security_tool_item_options() };
     match read_k2_owned(svc, ACCT, &opts) {
         Err(KeychainError::NeedsRepair(r)) => assert!(r.command.contains("set-generic-password-partition-list"), "{r:?}"),
         other => panic!("expected NeedsRepair, got {other:?}"),
@@ -794,4 +802,64 @@ fn g_password_lines_parse_unambiguously() {
     assert_eq!(parse_g_password(b"keychain: x\npassword: \"{\"a\":\"b\"}\"\n").unwrap(), b"{\"a\":\"b\"}");
     assert_eq!(parse_g_password(b"password: \n").unwrap(), b"");
     assert!(parse_g_password(b"nothing here\n").is_none());
+}
+
+// ── K2-only items (keychain_exact on the real Security.framework) ──────
+// 0.46.20: pending a Mac run when written (no macOS node was free for the
+// embargoed work). Throwaway keychains only, as above.
+
+fn this_binary() -> PathBuf {
+    dunce::canonicalize(&std::env::current_exe().unwrap()).unwrap()
+}
+
+#[test]
+fn a_k2_only_item_trusts_only_the_set_binary_and_security_cannot_read_it_silently() {
+    use k2_client::keychain_exact::{self as kx, ExactItems};
+    let kc = TempKeychain::new("exact");
+    let items = k2_client::macos_keychain_exact::MacItems { keychain: Some(kc.path.clone()) };
+    let svc = "k2-test-exact";
+    let value = format!("{MARKER}-exact-0123456789");
+    kx::write_exact(&items, svc, ACCT, Some("K2 test"), value.as_bytes(), &[this_binary()]).unwrap();
+    let entries = items.access(svc, ACCT).unwrap().expect("item");
+    let trusted = items.trusted(&[this_binary()]).unwrap();
+    kx::check_exact(&entries, &trusted).unwrap_or_else(|e| panic!("{e}: {entries:#?}"));
+    assert!(!kc.acl(svc).contains(SECURITY), "security is not on the list: {}", kc.acl(svc));
+    assert!(matches!(check_item(svc, ACCT, Some(kc.p())).unwrap(), ItemAccess::NeedsRepair(_)), "security can't read it without a dialog");
+    assert_eq!(items.read(svc, ACCT).unwrap().expect("read in process"), value.as_bytes());
+    // A second write replaces it (delete, add), never two items.
+    kx::write_exact(&items, svc, ACCT, Some("K2 test"), b"second", &[this_binary()]).unwrap();
+    assert_eq!(kc.count(svc), 1);
+    // Tools are refused before anything is written.
+    assert!(kx::write_exact(&items, "k2-test-exact-tool", ACCT, None, b"x", &[PathBuf::from(SECURITY)]).is_err());
+    assert_eq!(kc.count("k2-test-exact-tool"), 0);
+}
+
+#[test]
+fn an_open_item_at_the_name_is_replaced_and_an_older_item_moves_without_a_new_sign_in() {
+    use k2_client::keychain_exact::{self as kx, ExactItems};
+    let kc = TempKeychain::new("exact-move");
+    let items = k2_client::macos_keychain_exact::MacItems { keychain: Some(kc.path.clone()) };
+    let trusted = items.trusted(&[this_binary()]).unwrap();
+    // Any application may read this one (`-A`).
+    let out = sec(&["add-generic-password", "-A", "-a", ACCT, "-s", "k2-test-open", "-w", "open", kc.s()]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(kx::check_exact(&items.access("k2-test-open", ACCT).unwrap().expect("item"), &trusted).is_err(), "an open list never passes");
+    kx::write_exact(&items, "k2-test-open", ACCT, None, b"new-value", &[this_binary()]).unwrap();
+    kx::check_exact(&items.access("k2-test-open", ACCT).unwrap().expect("item"), &trusted).unwrap();
+    assert_eq!(kc.count("k2-test-open"), 1);
+
+    // The pre-0.46.20 Connect shape: written by security, security on the list.
+    let svc = "k2-test-move";
+    let blob = br#"{"refreshToken":"K2TEST_KEYCHAIN_SECRET-move-0123","email":"person@example.test"}"#;
+    let opts = WriteOptions { keychain: Some(kc.path.clone()), ..security_tool_item_options() };
+    write(svc, ACCT, blob, &opts).unwrap();
+    let read_old = || read(svc, ACCT, Some(kc.p())).map_err(|e| kx::ExactError::Verify(e.to_string()));
+    let m = kx::move_to_exact(&items, svc, ACCT, Some("K2 Connect sign-in (test)"), &[this_binary()], &read_old).unwrap();
+    assert_eq!(m, kx::Moved::Moved(blob.to_vec()));
+    kx::check_exact(&items.access(svc, ACCT).unwrap().expect("item"), &trusted).unwrap();
+    assert!(!kc.acl(svc).contains(SECURITY));
+    assert_eq!(kc.count(svc), 1);
+    assert!(items.access(svc, kx::PROBE_ACCOUNT).unwrap().is_none(), "the probe is gone");
+    let again = kx::move_to_exact(&items, svc, ACCT, None, &[this_binary()], &|| panic!("not read the old way again")).unwrap();
+    assert_eq!(again, kx::Moved::AlreadyExact(blob.to_vec()));
 }

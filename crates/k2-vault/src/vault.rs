@@ -4777,22 +4777,30 @@ fn header_opens_with(k: &Key32, vid: &[u8; 16], h: &Header, mac: &[u8]) -> bool 
 ///   Finish: the store makes it current; checked by reading it back.
 /// - A store that can't hand the staged key back: commit, then the
 ///   caller's header check decides.
+/// - A store that refuses the commit (its current item can't be
+///   replaced): open with the staged key, the only one that opens
+///   vault.db; the change stays pending and the next open finishes it.
 /// - Neither key verifies: nothing changes; the caller reports
 ///   `vault_substituted`.
 fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8], vid: &[u8; 16]) -> Result<(Option<Key32>, bool)> {
-    let cur = ks.load()?;
     let side_rows: i64 = conn.query_row("SELECT COUNT(*) FROM kek_next_wrap", [], |r| r.get(0))?;
     if !ks.rotation_pending()? {
+        let cur = ks.load()?;
         if side_rows > 0 {
             clear_next_wrap(conn)?;
             return Ok((cur, true));
         }
         return Ok((cur, false));
     }
-    if cur.as_ref().is_some_and(|k| header_opens_with(k, vid, h, mac)) {
-        clear_next_wrap(conn)?;
-        ks.abort_next()?;
-        return Ok((cur, true));
+    // While a change is pending the current item may be unreadable (a
+    // commit that stopped while replacing it): the staged key decides.
+    let cur = ks.load();
+    if let Ok(Some(k)) = &cur {
+        if header_opens_with(k, vid, h, mac) {
+            clear_next_wrap(conn)?;
+            ks.abort_next()?;
+            return Ok((cur?, true));
+        }
     }
     let next = match ks.load_next() {
         Ok(n) => n,
@@ -4805,7 +4813,10 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
     };
     match next {
         Some(n) if header_opens_with(&n, vid, h, mac) => {
-            ks.commit_next()?;
+            clear_next_wrap(conn)?;
+            if ks.commit_next().is_err() {
+                return Ok((Some(n), true));
+            }
             if ks.rotation_pending()? {
                 // A two-write store that kept the staged copy: same key.
                 ks.abort_next()?;
@@ -4814,10 +4825,9 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
             if now.as_ref() != Some(&n) {
                 return Err(VaultError::internal("the box key store didn't keep the new key current"));
             }
-            clear_next_wrap(conn)?;
             Ok((Some(n), true))
         }
-        _ => Ok((cur, false)),
+        _ => Ok((cur?, false)),
     }
 }
 

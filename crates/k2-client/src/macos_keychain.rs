@@ -762,7 +762,7 @@ fn run_add(service: &str, account: &str, secret: &[u8], opts: &WriteOptions) -> 
 /// only when this binary is on the item's ACL AND its partition list,
 /// which is the case for a K2-owned item (trusted apps include the K2
 /// binaries) that 0.45.1/0.45.2 re-stamped with K2's team partition.
-fn read_in_process(service: &str, account: &str, keychain: Option<&Path>) -> Result<Option<Vec<u8>>, KeychainError> {
+pub(crate) fn read_in_process(service: &str, account: &str, keychain: Option<&Path>) -> Result<Option<Vec<u8>>, KeychainError> {
     let _ui = NoUi::enter();
     let kc = keychain.map(open_keychain).transpose()?;
     let arr;

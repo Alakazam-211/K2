@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# 0.46.20 files gate (crates/k2-daemon/src/fs_scope.rs): the bites. Each one
+# breaks one rule in the source, runs the test that pins it, and expects it
+# to FAIL; then the file is put back. Run on a compute node from a clean
+# checkout of the branch:
+#   bash scripts/test/fs-member-scope-bites.sh            # every bite
+#   BITES_SET=lib bash scripts/test/fs-member-scope-bites.sh   # unit-test bites
+#   BITES_SET=it  bash scripts/test/fs-member-scope-bites.sh   # end-to-end bites
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+pass=0; fail=0
+IT=fs_member_scope_integration
+
+# bite <set> <name> <crate> <test target: lib | integration name> <file> <old> <new> <test filter>
+bite() {
+    local set="$1" name="$2" crate="$3" target="$4" file="$5" old="$6" new="$7" filter="$8"
+    case "${BITES_SET:-all}" in all|"$set") ;; *) return ;; esac
+    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    cp "$file" "/tmp/bite.bak"
+    if ! python3 - "$file" "$old" "$new" <<'PY'
+import sys
+p, old, new = sys.argv[1:4]
+s = open(p).read()
+if old not in s:
+    sys.exit(1)
+open(p, "w").write(s.replace(old, new, 1))
+PY
+    then
+        echo "BITE $name: the line to break wasn't found (stale bite)"; fail=$((fail + 1)); cp /tmp/bite.bak "$file"; return
+    fi
+    local which=(--lib)
+    [ "$target" = lib ] || which=(--test "$target")
+    # A filter that names no test runs none and passes: "NOT caught", loud.
+    if cargo test -p "$crate" "${which[@]}" "$filter" >/tmp/bite.log 2>&1; then
+        echo "BITE $name: NOT caught (the test still passes)"; fail=$((fail + 1))
+    elif grep -q "error\[E" /tmp/bite.log; then
+        echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" /tmp/bite.log | head -20; fail=$((fail + 1))
+    else
+        echo "BITE $name: caught"; pass=$((pass + 1))
+    fi
+    cp /tmp/bite.bak "$file"
+}
+
+G=crates/k2-daemon/src/fs_scope.rs
+
+# ── the path checks (unit tests) ──────────────────────────────────────
+bite lib "K2's own folder isn't refused" k2-daemon lib "$G" \
+    "        if in_k2(real) {" "        if false && in_k2(real) {" \
+    "fs_scope::tests::k2_home_and_credentials_are_refused_even_inside_a_workspace"
+bite lib "credential folders aren't refused" k2-daemon lib "$G" \
+    "        if k2_core::agent_fence::resolved_refusal(&fence, real, real).is_some() {" "        if false {" \
+    "fs_scope::tests::k2_home_and_credentials_are_refused_even_inside_a_workspace"
+bite lib "links aren't followed" k2-daemon lib "$G" \
+    "    let mut real = dunce::canonicalize(existing).ok()?;" "    let mut real = existing.to_path_buf();" \
+    "fs_scope::tests::a_link_inside_a_workspace_that_leads_out_is_refused"
+bite lib "a .. past what exists is let through" k2-daemon lib "$G" \
+    "        let name = existing.file_name()?;" "        let Some(name) = existing.file_name() else { existing = existing.parent()?; continue };" \
+    "fs_scope::tests::resolve_follows_what_exists_and_appends_the_rest"
+bite lib "a copied folder's links aren't walked" k2-daemon lib "$G" \
+    "                    if let Some(c) = self.refusal_for(&target) {
+                        return Err(c);
+                    }" "" \
+    "fs_scope::tests::a_copied_folder_with_a_link_out_is_refused"
+bite lib "an output beside the workspace folder is let through" k2-daemon lib "$G" \
+    "                    if let Some(c) = reach.refusal_for(folder) {
+                        return Err(c);
+                    }" "" \
+    "fs_scope::tests::outputs_next_to_the_workspace_folder_are_refused"
+bite lib "an unknown files route passes" k2-daemon lib "$G" \
+    "        None => Head::Refuse(Category::UnreviewedRoute)," "        None => Head::Pass," \
+    "fs_scope::tests::unknown_fs_route_is_refused_for_a_member_and_passes_for_others"
+bite lib "a git repo's root isn't checked" k2-daemon lib "$G" \
+    "                    if let Some((_, root)) = k2_core::git_changes::repo_key_and_root(&raw) {" \
+    "                    if let Some((_, root)) = None::<(String, String)> {" \
+    "fs_scope::tests::a_git_route_needs_its_folder_and_the_repo_root_in_reach"
+bite lib "a git route with no folder passes" k2-daemon lib "$G" \
+    "                if named.is_empty() || named.iter().any(|v| v.trim().is_empty()) {" "                if false {" \
+    "fs_scope::tests::a_git_route_needs_its_folder_and_the_repo_root_in_reach"
+bite lib "the audit line isn't rate-limited" k2-daemon lib "$G" \
+    "            if now.duration_since(*last) < AUDIT_WINDOW {" "            if false {" \
+    "fs_scope::tests::audit_limiter_writes_one_line_a_minute_per_login_and_route_and_counts_the_rest"
+
+# ── archives (k2-core) ────────────────────────────────────────────────
+X=crates/k2-core/src/fs_extract.rs
+bite lib "a link out is found only halfway through the extraction" k2-core lib "$X" \
+    "        if entry.is_symlink() {
+            let target = read_link_target(&mut entry, &raw_name)?;" "        if false {
+            let target = read_link_target(&mut entry, &raw_name)?;" \
+    "fs_extract::tests::extract_refuses_whole_archive_with_link_out_then_file_through_it"
+bite lib "an entry's final path isn't checked" k2-core lib "$X" \
+    "    if real.starts_with(dest_real) {" "    if true {" \
+    "fs_extract::tests::entry_final_path_is_checked_with_links_followed"
+
+# ── end to end, one per route group ───────────────────────────────────
+bite it "read: a Member reads anywhere" k2-daemon "$IT" "$G" \
+    "        | \"/cli/fs/stat\" | \"/cli/fs/zip-list\" => Rule::Names(&[Path(\"path\")])," \
+    "        | \"/cli/fs/stat\" | \"/cli/fs/zip-list\" => Rule::Open," \
+    "member_reads_only_inside_a_workspace"
+bite it "write: a Member writes anywhere" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/write-file\" | \"/cli/fs/create\" => Rule::Names(&[Path(\"path\")])," \
+    "        \"/cli/fs/write-file\" | \"/cli/fs/create\" => Rule::Open," \
+    "member_writes_only_inside_a_workspace"
+bite it "move/copy: sources aren't checked" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/copy\" | \"/cli/fs/move\" => Rule::Names(&[Tree(\"sources\"), Path(\"destination\")])," \
+    "        \"/cli/fs/copy\" | \"/cli/fs/move\" => Rule::Names(&[Path(\"destination\")])," \
+    "member_copies_and_moves_only_inside_a_workspace"
+bite it "delete: a Member deletes anywhere" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/delete\" => Rule::Names(&[Path(\"paths\")])," "        \"/cli/fs/delete\" => Rule::Open," \
+    "member_deletes_only_inside_a_workspace"
+bite it "archive: a zip may land beside the workspace" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/compress\" | \"/cli/fs/extract\" => Rule::Names(&[Path(\"path\"), FolderOf(\"path\")])," \
+    "        \"/cli/fs/compress\" | \"/cli/fs/extract\" => Rule::Names(&[Path(\"path\")])," \
+    "member_archives_only_inside_a_workspace"
+bite it "open-*: a Member opens programs" k2-daemon "$IT" "$G" \
+    "        Some(Rule::NeedsAdmin) => Head::Refuse(Category::OpenExternal)," "        Some(Rule::NeedsAdmin) => Head::Pass," \
+    "open_routes_need_an_admin_login"
+bite it "git: a Member uses any repository" k2-daemon "$IT" "$G" \
+    "        | \"/cli/git/notes/send\" => Rule::Names(&[Repo(\"path\")])," "        | \"/cli/git/notes/send\" => Rule::Open," \
+    "member_uses_git_only_on_a_repository_inside_a_workspace"
+bite it "the home folder as a workspace gives reach" k2-daemon "$IT" "$G" \
+    "        reach.roots.retain(|root| !wide.iter().any(|w| w.starts_with(root)));" "        let _ = &wide;" \
+    "the_home_folder_as_a_workspace_gives_a_member_no_reach"
+bite it "audit: an open-* refusal writes no line" k2-daemon "$IT" "$G" \
+    "            if let Some(who) = &who {
+                audit(who, path, c);
+            }" "" \
+    "a_refusal_writes_one_audit_line_without_a_path"
+bite it "audit: a path refusal writes no line" k2-daemon "$IT" "$G" \
+    "        Err(c) => {
+            audit(&who, path, c);" "        Err(c) => {
+            let _ = &who;" \
+    "a_refusal_writes_one_audit_line_without_a_path"
+bite it "the gate never runs" k2-daemon "$IT" crates/k2-daemon/src/routes/dispatcher.rs \
+    "    if crate::fs_scope::gate_tcp(" "    if false && crate::fs_scope::gate_tcp(" \
+    "member_reads_only_inside_a_workspace"
+
+echo ""
+echo "bites: $pass caught, $fail not"
+[ "$fail" -eq 0 ]

@@ -2030,6 +2030,11 @@ pub(crate) async fn read_post_body(stream: &mut TcpStream, buf: &mut [u8]) -> Ve
 }
 
 async fn read_post_body_raw(stream: &mut TcpStream, buf: &mut [u8]) -> Vec<u8> {
+    // The files gate (`fs_scope`) already read and checked this request's
+    // body: hand that over, the socket holds no more of this request.
+    if let Some(body) = crate::fs_scope::take_body() {
+        return body;
+    }
     // Phase 4.5: the old single-read version worked with curl (which
     // batches headers + body into one TCP send) but broke with
     // browser fetch, which sends headers in one packet and body in
@@ -2191,6 +2196,13 @@ async fn read_post_body_capped_raw<R>(
 where
     R: tokio::io::AsyncRead + Unpin,
 {
+    // The files gate (`fs_scope`) read it already, under the same cap.
+    if let Some(body) = crate::fs_scope::take_body() {
+        if body.len() > max {
+            return Err(BodyTooLarge { declared: Some(body.len()), read: body.len(), remaining: Some(0) });
+        }
+        return Ok(body);
+    }
     let mut accumulated: Vec<u8> = Vec::new();
     let mut header_end: Option<usize> = None;
     let mut content_length: Option<usize> = None;

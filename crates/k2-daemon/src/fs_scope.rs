@@ -1,0 +1,681 @@
+//! Where a Member's files reach (0.46.20): the one gate every `/cli/fs/*`
+//! and `/cli/git/*` request from a Member or Voice & Chat login passes
+//! before its arm runs.
+//!
+//! **Who it holds.** A live Connect login whose role is below Admin. The
+//! owner token, Owner and Admin logins, agent passports (the folder fence
+//! governs them), App passes and every other credential pass through
+//! untouched: their arms decide, exactly as before.
+//!
+//! **What it allows.** Every path the request names (query and JSON body:
+//! `path`, `paths`, `sources`, `destination`, `dir`, `root`, `old_path`
+//! plus `new_name`, a download token's `path`, and where a duplicate, a
+//! zip or an extracted folder lands) must, once links and `..` are
+//! resolved, sit inside a registered workspace folder (`projects.path`).
+//! K2's own folder and the credential folders stay refused even inside
+//! one ([`k2_core::agent_fence::resolved_refusal`], the same list the
+//! agent fence uses). A git route's repository folder is required, and
+//! the root of the repository git finds from it must be in reach too (a
+//! workspace inside a bigger repository is refused). A path that doesn't
+//! exist yet is checked at its
+//! deepest existing folder; a dangling link, or a `..` past what exists,
+//! is refused. A folder a copy, move or duplicate would follow links in
+//! is walked: a link inside it that leads out is refused too.
+//!
+//! **Fail closed.** A `/cli/fs/*` route the gate has no rule for is
+//! refused for these logins. `open-external`, `open-finder` (they start a
+//! program on the server) and `clipboard-paths` (the server's clipboard)
+//! need an Admin login.
+//!
+//! **The refusal** is a 403 `fs_outside_workspace` or `fs_needs_admin`
+//! with a message and a hint, and one `fs_refused` line in the auth audit
+//! log (route, login, role, category; never a path or a name), at most one
+//! per login and route a minute, with a count of the ones held back.
+//!
+//! **Bodies.** A POST route's body is read here once, checked, and handed
+//! to the arm: `routes::http::read_post_body*` returns it from this
+//! request's stash ([`take_body`]) instead of reading the socket again.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use k2_core::connect_users::Role;
+
+use crate::cli_response::CliResponse;
+
+/// The routes this gate covers: the files routes and the Changes (git)
+/// routes.
+pub const PREFIX: &str = "/cli/fs/";
+pub const GIT_PREFIX: &str = "/cli/git/";
+
+/// Is `path` a route this gate covers?
+pub fn covers(path: &str) -> bool {
+    path.starts_with(PREFIX) || path.starts_with(GIT_PREFIX)
+}
+
+/// Most entries a copy, move or duplicate source is walked for links
+/// before the gate gives up and refuses (a Member asks an Admin).
+pub const TREE_WALK_MAX: usize = 250_000;
+
+// ── who the gate holds ────────────────────────────────────────────────
+
+/// A login the gate holds to workspaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scoped {
+    pub username: String,
+    pub role: Role,
+}
+
+/// The request's login when it is a Member or Voice & Chat login; `None`
+/// for anything else (no token, the owner token, an Admin or Owner login,
+/// a passport, a pass, a dead token).
+pub fn scoped_login(query: &str, owner_token: &str) -> Option<Scoped> {
+    let tok = crate::routes::http::extract_token(query)?;
+    if tok.is_empty() || crate::routes::http::ct_eq_token(tok, owner_token) {
+        return None;
+    }
+    let (username, role) = k2_core::connect_users::validate_session_role(tok)?;
+    (role < Role::Admin).then_some(Scoped { username, role })
+}
+
+// ── what each route names ─────────────────────────────────────────────
+
+/// One field a route reads a path from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    /// A path (a string; in a body, also each string of an array).
+    Path(&'static str),
+    /// A path whose folder a copy follows links in (walked for links).
+    Tree(&'static str),
+    /// Where an output lands next to this path: its folder, lexically and
+    /// as resolved (a duplicate, a zip, an extracted folder).
+    FolderOf(&'static str),
+    /// `<dir field>/<name field>` (an upload's or a new file's name).
+    Joined(&'static str, &'static str),
+    /// `<folder of path field>/<name field>` (a rename's new path).
+    Sibling(&'static str, &'static str),
+    /// A git repository's folder (required): it, and the root of the repo
+    /// git finds from it (which may sit above it), must be in reach.
+    Repo(&'static str),
+}
+
+/// What a route needs from a scoped login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    /// No path from the caller reaches the disk: a job id, a registered
+    /// workspace the handler resolves itself, or a guest-only door (a login
+    /// gets the handler's usage 400).
+    Open,
+    /// Starts a program or reads the server's own clipboard: Admin login.
+    NeedsAdmin,
+    /// Every listed field must name a path inside a workspace.
+    Names(&'static [Want]),
+}
+
+/// The rule for a `/cli/fs/*` route; `None`: not reviewed (refused).
+pub fn rule(path: &str) -> Option<Rule> {
+    use Want::*;
+    Some(match path {
+        // Reads by absolute path.
+        "/cli/fs/read-dir" | "/cli/fs/read-file" | "/cli/fs/read-binary" | "/cli/fs/read-range"
+        | "/cli/fs/stat" | "/cli/fs/zip-list" => Rule::Names(&[Path("path")]),
+        "/cli/fs/search-tree" => Rule::Names(&[Path("root")]),
+        // The web client's Download: a token for a file at its absolute path.
+        "/cli/fs/download/token" => Rule::Names(&[Path("path")]),
+        // Writes.
+        "/cli/fs/write-file" | "/cli/fs/create" => Rule::Names(&[Path("path")]),
+        "/cli/fs/untitled-name" => Rule::Names(&[Path("dir")]),
+        "/cli/fs/create-untitled" => Rule::Names(&[Path("dir"), Joined("dir", "prefer")]),
+        "/cli/fs/upload-binary" | "/cli/fs/upload-chunk" => Rule::Names(&[Path("dir"), Joined("dir", "filename")]),
+        "/cli/fs/copy" | "/cli/fs/move" => Rule::Names(&[Tree("sources"), Path("destination")]),
+        "/cli/fs/duplicate" => Rule::Names(&[Tree("path"), FolderOf("path")]),
+        "/cli/fs/rename" => Rule::Names(&[Path("old_path"), Sibling("old_path", "new_name")]),
+        "/cli/fs/delete" => Rule::Names(&[Path("paths")]),
+        "/cli/fs/compress" | "/cli/fs/extract" => Rule::Names(&[Path("path"), FolderOf("path")]),
+        // A job id only.
+        "/cli/fs/compress-cancel" | "/cli/fs/compress-status" | "/cli/fs/extract-cancel"
+        | "/cli/fs/extract-status" => Rule::Open,
+        // The host's home and separator; no input.
+        "/cli/fs/info" => Rule::Open,
+        // `workspace=` resolves to a registered workspace in the handler,
+        // and links answer only inside it.
+        "/cli/fs/events" | "/cli/fs/resolve-links" => Rule::Open,
+        // An App guest's doors: a login gets the handler's usage 400.
+        "/cli/fs/download" | "/cli/fs/downloads" | "/cli/fs/upload/abort" | "/cli/fs/upload/complete"
+        | "/cli/fs/upload/create" | "/cli/fs/upload/status" | "/cli/fs/upload/token" => Rule::Open,
+        "/cli/fs/open-external" | "/cli/fs/open-finder" | "/cli/fs/clipboard-paths" => Rule::NeedsAdmin,
+        // Changes (git): the repository folder, by `path` …
+        "/cli/git/info" | "/cli/git/branches" | "/cli/git/worktrees" | "/cli/git/changes"
+        | "/cli/git/diff-summary" | "/cli/git/merge-status" | "/cli/git/snapshot" | "/cli/git/diff-between"
+        | "/cli/git/diff-file" | "/cli/git/file-at-ref" | "/cli/git/notes" | "/cli/git/init"
+        | "/cli/git/stage" | "/cli/git/unstage" | "/cli/git/discard" | "/cli/git/stage-all"
+        | "/cli/git/commit" | "/cli/git/merge-branch" | "/cli/git/abort-merge" | "/cli/git/resolve"
+        | "/cli/git/delete-branch" | "/cli/git/open-changes" | "/cli/git/notes/add"
+        | "/cli/git/notes/send" => Rule::Names(&[Repo("path")]),
+        // … or by `projectPath` (the worktree routes).
+        "/cli/git/create-worktree" | "/cli/git/prune-worktrees" => Rule::Names(&[Repo("projectPath")]),
+        "/cli/git/remove-worktree" | "/cli/git/reopen-worktree" => {
+            Rule::Names(&[Repo("projectPath"), Path("worktreePath")])
+        }
+        // A review note by its id.
+        "/cli/git/notes/update" | "/cli/git/notes/resolve" | "/cli/git/notes/delete" => Rule::Open,
+        _ => return None,
+    })
+}
+
+/// The cap the route's own arm reads its body with (so the gate reads it
+/// the same way): `None` = uncapped.
+fn body_cap(path: &str) -> Option<usize> {
+    match path {
+        "/cli/fs/upload-chunk" => Some(k2_core::fs_guest_upload::MAX_UPLOAD_CHUNK_BODY),
+        "/cli/fs/download/token" => Some(TRANSFER_BODY_MAX),
+        _ => None,
+    }
+}
+
+/// `transfer_routes`' body cap (the dispatcher arm's `TRANSFER_BODY_MAX`).
+const TRANSFER_BODY_MAX: usize = 64 * 1024;
+
+// ── why a path is refused ─────────────────────────────────────────────
+
+/// Why the gate refused (the audit line's category; never a path).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    K2Home,
+    Credentials,
+    OutsideWorkspace,
+    OpenExternal,
+    NeedsAdmin,
+    UnreviewedRoute,
+}
+
+impl Category {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Category::K2Home => "k2_home",
+            Category::Credentials => "credentials",
+            Category::OutsideWorkspace => "outside_workspace",
+            Category::OpenExternal => "open_external",
+            Category::NeedsAdmin => "needs_admin",
+            Category::UnreviewedRoute => "unreviewed_route",
+        }
+    }
+
+    fn code(self) -> &'static str {
+        match self {
+            Category::OpenExternal | Category::NeedsAdmin => "fs_needs_admin",
+            _ => "fs_outside_workspace",
+        }
+    }
+}
+
+/// The 403 for a refused request.
+pub fn refusal(category: Category) -> CliResponse {
+    let product = k2_core::brand::PRODUCT_NAME;
+    let (message, hint) = match category {
+        Category::OpenExternal => (
+            format!("Opening a file or link in a program on this server needs an Admin login on {product}."),
+            "Ask an Admin or the owner to open it. It can't be requested.".to_string(),
+        ),
+        Category::NeedsAdmin => (
+            format!("Reading this server's clipboard needs an Admin login on {product}."),
+            "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::UnreviewedRoute => (
+            "This file route isn't open to Member logins yet.".to_string(),
+            "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::K2Home => (
+            format!("Your login can open and change files only inside a workspace, never {product}'s own folder."),
+            "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::Credentials => (
+            "Your login can open and change files only inside a workspace, never a credential folder.".to_string(),
+            "Secrets go through the vault. It can't be requested.".to_string(),
+        ),
+        Category::OutsideWorkspace => (
+            "Your login can open and change files only inside a workspace on this server, and this path is outside every workspace.".to_string(),
+            "Ask an Admin or the owner to move what you need into a workspace. It can't be requested.".to_string(),
+        ),
+    };
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "error": category.code(),
+            "code": category.code(),
+            "category": category.as_str(),
+            "message": message,
+            "hint": hint,
+        })
+        .to_string(),
+    }
+}
+
+// ── where a path really is ────────────────────────────────────────────
+
+/// `raw` made absolute (against the daemon's working folder, as the OS
+/// would) and resolved: links and `..` followed in the part that exists,
+/// the rest appended by name. `None` when it can't be resolved safely: a
+/// dangling or looping link, or a `..` past what exists.
+pub fn resolve(raw: &str) -> Option<PathBuf> {
+    if raw.is_empty() || raw.contains('\0') {
+        return None;
+    }
+    let p = Path::new(raw);
+    let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().ok()?.join(p) };
+    let mut existing: &Path = &abs;
+    let mut rest = Vec::new();
+    while std::fs::symlink_metadata(existing).is_err() {
+        // `file_name` is `None` for a path ending in `..`: refused.
+        let name = existing.file_name()?;
+        rest.push(name.to_os_string());
+        existing = existing.parent()?;
+    }
+    let mut real = dunce::canonicalize(existing).ok()?;
+    for name in rest.into_iter().rev() {
+        real.push(name);
+    }
+    Some(real)
+}
+
+/// What a scoped login may reach: the registered workspace folders, minus
+/// K2's own folder and the credential folders.
+pub struct Reach {
+    home: PathBuf,
+    k2_home: PathBuf,
+    /// Every other name K2's home has had under the user home.
+    old_homes: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
+}
+
+impl Reach {
+    /// Read now: the registered workspaces (a store that can't be read
+    /// leaves none, so everything is refused). A workspace folder that
+    /// holds the user home or K2's own folder (`/`, `~`) gives a Member no
+    /// reach at all: it would cover the whole home.
+    pub fn now() -> Reach {
+        let roots = k2_core::projects_ops::projects_list()
+            .unwrap_or_default()
+            .iter()
+            .filter(|p| !p.path.trim().is_empty())
+            .filter_map(|p| dunce::canonicalize(Path::new(&p.path)).ok())
+            .collect();
+        let mut reach = Reach::with_roots(roots);
+        let wide: Vec<PathBuf> = [reach.home.clone(), reach.k2_home.clone()]
+            .into_iter()
+            .flat_map(|p| [dunce::canonicalize(&p).unwrap_or_else(|_| p.clone()), p])
+            .collect();
+        reach.roots.retain(|root| !wide.iter().any(|w| w.starts_with(root)));
+        reach
+    }
+
+    /// [`Reach::now`] with the workspace folders given (tests).
+    pub fn with_roots(roots: Vec<PathBuf>) -> Reach {
+        let home = k2_core::paths::home_dir().unwrap_or_else(|| PathBuf::from("/nonexistent-k2-home"));
+        let k2_home = k2_core::paths::k2_home();
+        let old_homes = [".k2", ".k5", ".k2so"].iter().map(|n| home.join(n)).collect();
+        Reach { home, k2_home, old_homes, roots }
+    }
+
+    /// Why `real` (already resolved) is out of reach; `None`: in reach.
+    pub fn refusal_for(&self, real: &Path) -> Option<Category> {
+        let fence = k2_core::agent_fence::AgentReach {
+            home: &self.home,
+            k2_home: &self.k2_home,
+            workspace: real,
+            tmp_dir: None,
+            fenced: false,
+        };
+        let k2_spots: Vec<PathBuf> = std::iter::once(self.k2_home.clone())
+            .chain(self.old_homes.iter().cloned())
+            .flat_map(|p| [dunce::canonicalize(&p).unwrap_or_else(|_| p.clone()), p])
+            .collect();
+        let in_k2 = |r: &Path| k2_spots.iter().any(|k| r.starts_with(k) || k.starts_with(r));
+        if in_k2(real) {
+            return Some(Category::K2Home);
+        }
+        if k2_core::agent_fence::resolved_refusal(&fence, real, real).is_some() {
+            return Some(Category::Credentials);
+        }
+        if !self.roots.iter().any(|root| real.starts_with(root)) {
+            return Some(Category::OutsideWorkspace);
+        }
+        None
+    }
+
+    /// Resolve `raw` and check it.
+    pub fn check(&self, raw: &str) -> Result<PathBuf, Category> {
+        let real = resolve(raw).ok_or(Category::OutsideWorkspace)?;
+        match self.refusal_for(&real) {
+            Some(c) => Err(c),
+            None => Ok(real),
+        }
+    }
+
+    /// A folder a copy follows links in: every link under it (and under a
+    /// folder a link leads to) must resolve in reach. Never follows a link
+    /// it hasn't checked; a link loop is walked once.
+    pub fn check_tree(&self, real: &Path) -> Result<(), Category> {
+        if !real.is_dir() {
+            return Ok(());
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![real.to_path_buf()];
+        let mut walked = 0usize;
+        while let Some(dir) = stack.pop() {
+            if !seen.insert(dir.clone()) {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                walked += 1;
+                if walked > TREE_WALK_MAX {
+                    return Err(Category::OutsideWorkspace);
+                }
+                let Ok(ft) = entry.file_type() else { continue };
+                let child = entry.path();
+                if ft.is_symlink() {
+                    // A dangling link copies nothing (the copy fails on it).
+                    let Ok(target) = dunce::canonicalize(&child) else { continue };
+                    if let Some(c) = self.refusal_for(&target) {
+                        return Err(c);
+                    }
+                    if target.is_dir() {
+                        stack.push(target);
+                    }
+                } else if ft.is_dir() {
+                    stack.push(child);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The strings a field names: a string, or each string of an array.
+fn strings(v: Option<&serde_json::Value>) -> Vec<String> {
+    match v {
+        Some(serde_json::Value::String(s)) => vec![s.clone()],
+        Some(serde_json::Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Every value of `field` in the query and the body.
+fn values(field: &str, query: &HashMap<String, String>, body: Option<&serde_json::Value>) -> Vec<String> {
+    let mut out: Vec<String> = query.get(field).cloned().into_iter().collect();
+    out.extend(strings(body.and_then(|b| b.get(field))));
+    out
+}
+
+/// Check every path `wants` names in the query and the body. A field that
+/// isn't there names nothing (the handler refuses a missing field).
+pub fn check_wants(
+    reach: &Reach,
+    wants: &[Want],
+    query: &HashMap<String, String>,
+    body: Option<&serde_json::Value>,
+) -> Result<(), Category> {
+    for want in wants {
+        match *want {
+            Want::Path(f) => {
+                for raw in values(f, query, body) {
+                    reach.check(&raw)?;
+                }
+            }
+            Want::Tree(f) => {
+                for raw in values(f, query, body) {
+                    let real = reach.check(&raw)?;
+                    reach.check_tree(&real)?;
+                }
+            }
+            Want::FolderOf(f) => {
+                for raw in values(f, query, body) {
+                    let lexical = Path::new(&raw).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                    reach.check(&lexical)?;
+                    let real = resolve(&raw).ok_or(Category::OutsideWorkspace)?;
+                    let folder = real.parent().ok_or(Category::OutsideWorkspace)?;
+                    if let Some(c) = reach.refusal_for(folder) {
+                        return Err(c);
+                    }
+                }
+            }
+            Want::Joined(dir, name) => {
+                for d in values(dir, query, body) {
+                    for n in values(name, query, body) {
+                        reach.check(&Path::new(&d).join(&n).to_string_lossy())?;
+                    }
+                }
+            }
+            Want::Repo(f) => {
+                let named = values(f, query, body);
+                // Required: an empty folder would make git look from the
+                // daemon's own working folder.
+                if named.is_empty() || named.iter().any(|v| v.trim().is_empty()) {
+                    return Err(Category::OutsideWorkspace);
+                }
+                for raw in named {
+                    reach.check(&raw)?;
+                    if let Some((_, root)) = k2_core::git_changes::repo_key_and_root(&raw) {
+                        let root = dunce::canonicalize(&root).map_err(|_| Category::OutsideWorkspace)?;
+                        if let Some(c) = reach.refusal_for(&root) {
+                            return Err(c);
+                        }
+                    }
+                }
+            }
+            Want::Sibling(path, name) => {
+                for p in values(path, query, body) {
+                    let folder = Path::new(&p).parent().map(Path::to_path_buf).unwrap_or_default();
+                    for n in values(name, query, body) {
+                        reach.check(&folder.join(&n).to_string_lossy())?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ── the audit line ────────────────────────────────────────────────────
+
+/// One audit line per login and route per this long.
+pub const AUDIT_WINDOW: Duration = Duration::from_secs(60);
+/// Most (login, route) pairs the limiter remembers.
+const AUDIT_KEYS_MAX: usize = 4096;
+
+#[derive(Debug, Default)]
+pub(crate) struct Limiter {
+    slots: HashMap<(String, String), (Instant, u64)>,
+}
+
+impl Limiter {
+    /// `Some(held back since the last line)` when a line is due now.
+    pub(crate) fn note(&mut self, user: &str, route: &str, now: Instant) -> Option<u64> {
+        let key = (user.to_string(), route.to_string());
+        if let Some((last, held)) = self.slots.get_mut(&key) {
+            if now.duration_since(*last) < AUDIT_WINDOW {
+                *held += 1;
+                return None;
+            }
+            let n = *held;
+            *last = now;
+            *held = 0;
+            return Some(n);
+        }
+        if self.slots.len() >= AUDIT_KEYS_MAX {
+            self.slots.retain(|_, (last, _)| now.duration_since(*last) < AUDIT_WINDOW);
+            if self.slots.len() >= AUDIT_KEYS_MAX {
+                // Every slot is live: count it against the oldest instead
+                // of growing (a flood can't widen the map).
+                return None;
+            }
+        }
+        self.slots.insert(key, (now, 0));
+        Some(0)
+    }
+}
+
+fn limiter() -> &'static Mutex<Limiter> {
+    static L: OnceLock<Mutex<Limiter>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(Limiter::default()))
+}
+
+/// Write the `fs_refused` line (rate-limited). Never a path or a name.
+pub fn audit(who: &Scoped, route: &str, category: Category) {
+    let due = limiter().lock().unwrap_or_else(|e| e.into_inner()).note(&who.username, route, Instant::now());
+    let Some(held_back) = due else { return };
+    let ev = k2_core::auth_audit::AuditEvent::new("fs_refused", &who.username, category.as_str(), "-", "-", "api");
+    let detail = serde_json::json!({
+        "route": route,
+        "role": who.role.as_wire(),
+        "category": category.as_str(),
+        "heldBack": held_back,
+    });
+    if let Err(e) = k2_core::auth_audit::try_record_detail(&ev, detail) {
+        k2_core::log_debug!("[fs_scope] WARN could not write the fs_refused audit line: {e}");
+    }
+}
+
+// ── the request's body, read once ─────────────────────────────────────
+
+tokio::task_local! {
+    static STASH: RefCell<Option<Vec<u8>>>;
+}
+
+/// Run one connection with its body stash (the dispatcher's loop).
+pub async fn scope<F: std::future::Future>(f: F) -> F::Output {
+    STASH.scope(RefCell::new(None), f).await
+}
+
+/// Forget any stashed body (the top of every request).
+pub fn reset() {
+    let _ = STASH.try_with(|s| s.borrow_mut().take());
+}
+
+/// The body this gate already read for the current request, once.
+pub(crate) fn take_body() -> Option<Vec<u8>> {
+    STASH.try_with(|s| s.borrow_mut().take()).ok().flatten()
+}
+
+fn stash(body: Vec<u8>) {
+    let _ = STASH.try_with(|s| *s.borrow_mut() = Some(body));
+}
+
+// ── the dispatcher's one call ─────────────────────────────────────────
+
+/// What the gate decided before any socket work.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Head {
+    /// Not ours to hold: the route's own gates decide.
+    Pass,
+    /// Refused without looking at paths.
+    Refuse(Category),
+    /// Check these fields (POST: in the body too).
+    Check(&'static [Want]),
+}
+
+/// The decision from the method-free facts: the route and the login.
+pub fn head(path: &str, who: Option<&Scoped>) -> Head {
+    if !covers(path) || who.is_none() {
+        return Head::Pass;
+    }
+    match rule(path) {
+        Some(Rule::Open) => Head::Pass,
+        Some(Rule::NeedsAdmin) if path == "/cli/fs/clipboard-paths" => Head::Refuse(Category::NeedsAdmin),
+        Some(Rule::NeedsAdmin) => Head::Refuse(Category::OpenExternal),
+        Some(Rule::Names(w)) => Head::Check(w),
+        None => Head::Refuse(Category::UnreviewedRoute),
+    }
+}
+
+/// The gate, once per request, after the role gate and before the route
+/// match. `true`: it answered (the dispatcher closes the connection).
+pub(crate) async fn gate_tcp(
+    stream: &mut tokio::net::TcpStream,
+    buf: &mut [u8],
+    path: &str,
+    query: &str,
+    owner_token: &str,
+    is_post: bool,
+) -> bool {
+    use tokio::io::AsyncReadExt;
+    reset();
+    if !covers(path) {
+        return false;
+    }
+    let who = scoped_login(query, owner_token);
+    let wants = match head(path, who.as_ref()) {
+        Head::Pass => return false,
+        Head::Check(w) => w,
+        Head::Refuse(c) => {
+            if let Some(who) = &who {
+                audit(who, path, c);
+            }
+            let r = refusal(c);
+            if is_post {
+                let unread = crate::routes::http::BodyTooLarge { declared: None, read: 0, remaining: None };
+                crate::routes::http::refuse_body_too_large(stream, &unread, r.status, r.content_type, &r.body).await;
+            } else {
+                let _ = stream.read(buf).await;
+                crate::routes::http::send_response(stream, r.status, r.content_type, &r.body).await;
+            }
+            return true;
+        }
+    };
+    let Some(who) = who else { return false };
+    let body = if is_post {
+        let read = match body_cap(path) {
+            Some(max) => crate::routes::http::read_post_body_capped(stream, buf, max).await,
+            None => Ok(crate::routes::http::read_post_body(stream, buf).await),
+        };
+        match read {
+            Ok(b) => Some(b),
+            Err(refused) => {
+                let msg = serde_json::json!({ "error": "too_large", "message": "the request body is larger than this route takes" }).to_string();
+                crate::routes::http::refuse_body_too_large(stream, &refused, "413 Payload Too Large", "application/json", &msg).await;
+                return true;
+            }
+        }
+    } else {
+        None
+    };
+    let params = {
+        let mut p = crate::routes::http::parse_params(path, query);
+        p.remove("token");
+        p
+    };
+    let parsed: Option<serde_json::Value> = body
+        .as_deref()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+        .filter(serde_json::Value::is_object);
+    let verdict = tokio::task::spawn_blocking(move || check_wants(&Reach::now(), wants, &params, parsed.as_ref()))
+        .await
+        .unwrap_or(Err(Category::OutsideWorkspace));
+    match verdict {
+        Ok(()) => {
+            if let Some(b) = body {
+                stash(b);
+            }
+            false
+        }
+        Err(c) => {
+            audit(&who, path, c);
+            let r = refusal(c);
+            if !is_post {
+                let _ = stream.read(buf).await;
+            }
+            crate::routes::http::send_response(stream, r.status, r.content_type, &r.body).await;
+            true
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "fs_scope_tests.rs"]
+mod tests;

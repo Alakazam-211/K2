@@ -226,6 +226,43 @@ fn symlink_target_is_safe(target: &str) -> bool {
     true
 }
 
+/// A link entry's target (its bytes), at most a path's length.
+fn read_link_target<R: Read>(entry: &mut R, raw_name: &str) -> Result<String, String> {
+    const MAX_TARGET: u64 = 4096;
+    let mut target = String::new();
+    entry
+        .take(MAX_TARGET + 1)
+        .read_to_string(&mut target)
+        .map_err(|e| format!("Failed to read symlink {raw_name}: {e}"))?;
+    if target.len() as u64 > MAX_TARGET {
+        return Err(format!("Zip-slip rejected: symlink target too long in {raw_name}"));
+    }
+    Ok(target)
+}
+
+/// 0.46.20: `out`'s final path, with the links already on disk followed
+/// (its deepest existing folder resolved, the rest appended by name), is
+/// inside `dest_real`. A path that can't be resolved, or a `..` past what
+/// exists, is refused.
+fn lands_under(dest_real: &Path, out: &Path, raw_name: &str) -> Result<(), String> {
+    let refused = || format!("Zip-slip rejected: {raw_name} would land outside the destination");
+    let mut existing: &Path = out;
+    let mut rest = Vec::new();
+    while fs::symlink_metadata(existing).is_err() {
+        rest.push(existing.file_name().ok_or_else(refused)?.to_os_string());
+        existing = existing.parent().ok_or_else(refused)?;
+    }
+    let mut real = dunce::canonicalize(existing).map_err(|_| refused())?;
+    for name in rest.into_iter().rev() {
+        real.push(name);
+    }
+    if real.starts_with(dest_real) {
+        Ok(())
+    } else {
+        Err(refused())
+    }
+}
+
 #[cfg(unix)]
 fn set_unix_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
@@ -282,7 +319,7 @@ pub fn extract_from_zip(
         if cancel.load(Ordering::Relaxed) {
             return Err("Extraction cancelled".to_string());
         }
-        let entry = archive
+        let mut entry = archive
             .by_index(i)
             .map_err(|e| format!("Failed to read zip entry {i}: {e}"))?;
         let raw_name = entry
@@ -296,6 +333,15 @@ pub fn extract_from_zip(
         }
         if !member_name_is_safe(&raw_name) || entry.enclosed_name().is_none() {
             return Err(format!("Zip-slip rejected: unsafe member path {raw_name}"));
+        }
+        // 0.46.20: a link's target is checked here too, so an archive
+        // holding a link that leads out is refused whole, before any
+        // folder is made (not halfway through the extraction).
+        if entry.is_symlink() {
+            let target = read_link_target(&mut entry, &raw_name)?;
+            if !symlink_target_is_safe(&target) {
+                return Err(format!("Zip-slip rejected: unsafe symlink target in {raw_name}: {target}"));
+            }
         }
         declared_uncompressed = declared_uncompressed.saturating_add(entry.size());
         if declared_uncompressed > MAX_EXTRACT_UNCOMPRESSED {
@@ -332,6 +378,9 @@ fn extract_entries(
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     let mut written: u64 = 0;
+    // Every entry's final path, links followed, must land in here.
+    let dest_real = dunce::canonicalize(dest)
+        .map_err(|e| format!("Failed to resolve extract destination {}: {e}", dest.display()))?;
     for i in 0..archive.len() {
         if cancel.load(Ordering::Relaxed) {
             return Err("Extraction cancelled".to_string());
@@ -347,20 +396,21 @@ fn extract_entries(
             .enclosed_name()
             .ok_or_else(|| format!("Zip-slip rejected: unsafe member path {raw_name}"))?;
         let out = resolve_under_dest(dest, &rel)?;
+        lands_under(&dest_real, &out, &raw_name)?;
 
         if entry.is_dir() {
             fs::create_dir_all(&out)
                 .map_err(|e| format!("Failed to create directory {}: {e}", out.display()))?;
         } else if entry.is_symlink() {
-            let mut target = String::new();
-            entry
-                .read_to_string(&mut target)
-                .map_err(|e| format!("Failed to read symlink {raw_name}: {e}"))?;
+            let target = read_link_target(&mut entry, &raw_name)?;
             if !symlink_target_is_safe(&target) {
                 return Err(format!(
                     "Zip-slip rejected: unsafe symlink target in {raw_name}: {target}"
                 ));
             }
+            // Where the link leads, from its own folder, resolved.
+            let link_folder = out.parent().unwrap_or(dest);
+            lands_under(&dest_real, &link_folder.join(&target), &raw_name)?;
             if let Some(parent) = out.parent() {
                 fs::create_dir_all(parent).map_err(|e| {
                     format!("Failed to create parent for {}: {e}", out.display())
@@ -575,6 +625,89 @@ mod tests {
             err.to_lowercase().contains("zip-slip") || err.contains("unsafe"),
             "got: {err}"
         );
+    }
+
+    /// A zip with a link entry `link -> target` and then a file written
+    /// through it (`link/through.txt`).
+    fn write_link_then_file_through(zip_path: &Path, target: &str) {
+        let f = fs::File::create(zip_path).unwrap();
+        let mut zip = zip::ZipWriter::new(f);
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("ok.txt", opts).unwrap();
+        zip.write_all(b"fine").unwrap();
+        zip.add_symlink("link", target, opts).unwrap();
+        zip.start_file("link/through.txt", opts).unwrap();
+        zip.write_all(b"landed").unwrap();
+        zip.finish().unwrap();
+    }
+
+    /// 0.46.20 (archive entries' final paths): a link that leads out of
+    /// the destination, then a file written through it, refuses the whole
+    /// extraction before anything is made; nothing lands outside.
+    #[cfg(unix)]
+    #[test]
+    fn extract_refuses_whole_archive_with_link_out_then_file_through_it() {
+        let tmp = TempDir::new("link-out");
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let up_one = Path::new("..").join("outside");
+        let up_two = Path::new("..").join("..").join("outside");
+        let targets = [up_one.to_str().unwrap(), up_two.to_str().unwrap(), outside.to_str().unwrap()];
+        for (i, target) in targets.iter().enumerate() {
+            let zip_path = tmp.path().join(format!("pack{i}.zip"));
+            write_link_then_file_through(&zip_path, target);
+            let extracted = std::sync::atomic::AtomicU64::new(0);
+            let progress = |_: u64, _: u64| {
+                extracted.fetch_add(1, Ordering::Relaxed);
+            };
+            let err = extract_from_zip(zip_path.to_str().unwrap(), &progress, &AtomicBool::new(false))
+                .expect_err("a link leading out refuses the extraction");
+            assert!(err.contains("Zip-slip rejected"), "target {target}: {err}");
+            assert_eq!(extracted.load(Ordering::Relaxed), 0, "target {target}: refused before any entry is written");
+            assert!(!tmp.path().join(format!("pack{i}")).exists(), "target {target}: no destination folder is made");
+            assert!(!outside.join("through.txt").exists(), "target {target}: nothing lands outside");
+            assert!(!tmp.path().join("through.txt").exists(), "target {target}: nothing lands next to the zip");
+        }
+    }
+
+    /// The final-path check alone: a destination already holding a link
+    /// that leads out refuses an entry under it, and an entry beside it
+    /// is fine.
+    #[cfg(unix)]
+    #[test]
+    fn entry_final_path_is_checked_with_links_followed() {
+        let tmp = TempDir::new("final-path");
+        let dest = tmp_canon(&tmp).join("dest");
+        let outside = tmp_canon(&tmp).join("outside");
+        fs::create_dir_all(&dest).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, dest.join("link")).unwrap();
+        let err = lands_under(&dest, &dest.join("link").join("x.txt"), "link/x.txt").expect_err("through a link out");
+        assert!(err.contains("outside the destination"), "{err}");
+        lands_under(&dest, &dest.join("sub").join("y.txt"), "sub/y.txt").expect("a new folder inside");
+        lands_under(&dest, &dest.join("link2"), "link2").expect("a new name inside");
+        let err = lands_under(&dest, &dest.join("nope").join("..").join("..").join("z"), "z").expect_err("a .. past what exists");
+        assert!(err.contains("outside the destination"), "{err}");
+    }
+
+    /// A link whose target stays inside the destination still extracts.
+    #[cfg(unix)]
+    #[test]
+    fn extract_keeps_a_link_that_stays_inside() {
+        let tmp = TempDir::new("link-in");
+        let zip_path = tmp.path().join("inside.zip");
+        {
+            let f = fs::File::create(&zip_path).unwrap();
+            let mut zip = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            zip.add_directory("sub/", opts).unwrap();
+            zip.start_file("sub/a.txt", opts).unwrap();
+            zip.write_all(b"alpha").unwrap();
+            zip.add_symlink("link", "sub", opts).unwrap();
+            zip.finish().unwrap();
+        }
+        let dest = extract_from_zip(zip_path.to_str().unwrap(), &no_progress(), &AtomicBool::new(false)).expect("extracts");
+        assert_eq!(fs::read_to_string(dest.join("link").join("a.txt")).unwrap(), "alpha");
     }
 
     #[test]

@@ -91,6 +91,9 @@ pub mod federation_rosters;
 pub mod federation_routes;
 pub mod federation_vault;
 pub mod fs_routes;
+/// Where a Member's files reach (0.46.20): the `/cli/fs/*` gate for
+/// Member and Voice & Chat logins.
+pub mod fs_scope;
 /// Live docs (Markdown multiplayer v1): the vendored multiplayer kit's
 /// sessions, K2 as its host, `/cli/docs/*`.
 pub mod docs;

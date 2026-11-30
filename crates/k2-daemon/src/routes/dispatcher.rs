@@ -1047,7 +1047,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
     };
     // A′: each request's pass fence lives in this connection's scope; the
     // unread-request probe ([`super::answer_probe`]) lives in it too.
-    super::pass_gate::scope(crate::slow_request::scope(crate::response_wire::scope(super::answer_probe::scope(async move {
+    super::pass_gate::scope(crate::fs_scope::scope(crate::slow_request::scope(crate::response_wire::scope(super::answer_probe::scope(async move {
         let mut requests_served: u32 = 0;
         loop {
             // Idle keep-alive wait: not request time (slow_request).
@@ -1055,6 +1055,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
                 return;
             }
             super::pass_gate::set_fenced(false);
+            crate::fs_scope::reset();
             crate::response_wire::reset();
             super::answer_probe::start(&[]);
             let mut answered_head = Vec::new();
@@ -1091,7 +1092,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
                 }
             }
         }
-    }))))
+    })))))
     .await
 }
 
@@ -1664,6 +1665,14 @@ async fn handle_one_request(
     // can act on it, while every answer keeps today's bytes. The link has
     // its own gate above. `K2_APP_PASS_GATE=off` = no fence.
     super::pass_gate::set_fenced(super::pass_gate::fences(ingress == Ingress::App, &method, &path, &query));
+
+    // Files gate (0.46.20, `crate::fs_scope`): a Member or Voice & Chat
+    // login's `/cli/fs/*` and `/cli/git/*` requests name only paths inside
+    // a registered workspace; open-external/open-finder need an Admin
+    // login. Reads a POST body once and hands it to the arm.
+    if crate::fs_scope::gate_tcp(&mut *stream, &mut buf, &path, &query, state.token.as_str(), is_post).await {
+        return DispatchOutcome::Done;
+    }
 
     // Skin Host belt (slice 3): nested `skin.*` forwarded by Caddy is
     // Thread-only. Dual filter with the Caddy path-allow list — even a

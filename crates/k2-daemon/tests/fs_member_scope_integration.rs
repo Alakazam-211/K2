@@ -1,0 +1,583 @@
+//! Where a Member's files reach (0.46.20), end to end through the REAL
+//! dispatcher: a Member login's `/cli/fs/*` request names only paths inside
+//! a registered workspace; K2's own folder and the credential folders stay
+//! refused; open-external/open-finder need an Admin. Admin and Owner logins
+//! and the owner token are unchanged.
+//!
+//! Each group checks: a Member inside a workspace works; a Member at
+//! `~/.k2/<token file>`, at `~/.zshrc`, through a link out and through
+//! `..` is refused (403 `fs_outside_workspace`) and nothing on disk
+//! changes; an Admin does the same outside thing as before.
+//!
+//! ISOLATION: a temp HOME (`TempHome`), the in-memory DB, the test Trash.
+//! Fail loudly: every assertion names what it saw.
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use k2_core::connect_users::{self, Role};
+use k2_daemon::test_harness;
+use serde_json::Value as J;
+
+const OWNER: &str = "owner-token-fs-member-scope";
+
+struct Resp {
+    status: u16,
+    body: String,
+}
+
+impl Resp {
+    fn json(&self) -> J {
+        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("not JSON ({e}): {:?}", self.body))
+    }
+}
+
+fn raw(port: u16, req: &[u8]) -> Resp {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(30))).expect("timeout");
+    s.write_all(req).expect("write");
+    let mut out = Vec::new();
+    match s.read_to_end(&mut out) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+        Err(e) => panic!("read: {e:?}"),
+    }
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let status = text
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("no status: {text:?}"));
+    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+    Resp { status, body }
+}
+
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn get(port: u16, route: &str, tok: &str, params: &[(&str, &str)]) -> Resp {
+    let mut q: Vec<String> = params.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
+    q.push(format!("token={tok}"));
+    let req = format!("GET {route}?{} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", q.join("&"));
+    raw(port, req.as_bytes())
+}
+
+fn post(port: u16, route: &str, tok: &str, body: &J) -> Resp {
+    let b = body.to_string();
+    let req = format!(
+        "POST {route}?token={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+        b.len()
+    );
+    raw(port, req.as_bytes())
+}
+
+fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
+    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
+}
+
+/// A temp home with `~/.k2/daemon.token`, `~/.zshrc`, `~/.ssh/id`,
+/// `~/other/x.txt` (outside every workspace) and a registered workspace
+/// `~/ws` holding `inside.txt`, `sub/`, `rc` (a link to `~/.zshrc`),
+/// `tok` (a link to the token file) and `otherdir` (a link to `~/other`).
+struct Rig {
+    _home: k2_core::test_env::TempHome,
+    home: PathBuf,
+    ws: PathBuf,
+    port: u16,
+    member: String,
+    admin: String,
+    _d: test_harness::TestDaemon,
+}
+
+impl Rig {
+    fn new(tag: &str) -> Rig {
+        let th = k2_core::test_env::TempHome::new();
+        let _ = k2_core::db::init_for_tests();
+        let home = dunce::canonicalize(th.path()).expect("canonical home");
+        for d in [".k2", ".ssh", "ws/sub", "other"] {
+            std::fs::create_dir_all(home.join(d)).expect("mkdir");
+        }
+        std::fs::write(home.join(".k2").join("daemon.token"), "OWNER-SECRET").expect("token file");
+        std::fs::write(home.join(".zshrc"), "export RC=1\n").expect("zshrc");
+        std::fs::write(home.join(".ssh").join("id"), "KEY").expect("ssh");
+        std::fs::write(home.join("other").join("x.txt"), "outside").expect("outside");
+        let ws = home.join("ws");
+        std::fs::write(ws.join("inside.txt"), "inside").expect("inside");
+        std::fs::write(ws.join("sub").join("s.txt"), "sub").expect("sub file");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(home.join(".zshrc"), ws.join("rc")).expect("rc link");
+            std::os::unix::fs::symlink(home.join(".k2").join("daemon.token"), ws.join("tok")).expect("tok link");
+            std::os::unix::fs::symlink(home.join("other"), ws.join("otherdir")).expect("dir link");
+        }
+        register(&ws, tag);
+        let member = seed(&format!("m-{tag}"), Role::Member);
+        let admin = seed(&format!("a-{tag}"), Role::Admin);
+        let d = futures_block(test_harness::start(OWNER));
+        Rig { _home: th, home, port: d.port, ws, member, admin, _d: d }
+    }
+
+    fn p(&self, rel: &str) -> String {
+        self.home.join(rel).to_string_lossy().into_owned()
+    }
+
+    /// The paths a Member is refused at, each with its category.
+    fn outside(&self) -> Vec<(String, &'static str)> {
+        vec![
+            (self.p(".k2/daemon.token"), "k2_home"),
+            (self.p(".zshrc"), "outside_workspace"),
+            (self.p(".ssh/id"), "credentials"),
+            (self.p("ws/rc"), "outside_workspace"),
+            (self.p("ws/tok"), "k2_home"),
+            (self.p("ws/sub/../../.zshrc"), "outside_workspace"),
+        ]
+    }
+}
+
+fn register(ws: &Path, tag: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute(
+        "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
+        rusqlite::params![uuid::Uuid::new_v4().to_string(), format!("fsws-{tag}"), ws.to_string_lossy()],
+    )
+    .expect("register workspace");
+}
+
+fn seed(user: &str, role: Role) -> String {
+    connect_users::add_user(user, "password123").expect("add_user");
+    if role != Role::Member {
+        connect_users::set_role(user, role).expect("set_role");
+    }
+    connect_users::create_session(user)
+}
+
+#[track_caller]
+fn assert_outside(r: &Resp, category: &str, what: &str) {
+    assert_eq!(r.status, 403, "{what}: {}", r.body);
+    let v = r.json();
+    assert_eq!(v["error"], "fs_outside_workspace", "{what}: {v}");
+    assert_eq!(v["category"], category, "{what}: {v}");
+    assert!(v["hint"].as_str().is_some_and(|h| h.ends_with("It can't be requested.")), "{what}: {v}");
+}
+
+#[track_caller]
+fn assert_passed_gate(r: &Resp, what: &str) {
+    assert!(
+        !(r.status == 403 && r.body.contains("fs_")),
+        "{what}: the files gate refused it: {} {}",
+        r.status,
+        r.body
+    );
+}
+
+// ── read ─────────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_reads_only_inside_a_workspace() {
+    let rig = Rig::new("read");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let inside = rig.p("ws/inside.txt");
+    let r = get(port, "/cli/fs/read-file", m, &[("path", &inside)]);
+    assert_eq!(r.status, 200, "read inside: {}", r.body);
+    assert_eq!(r.json()["content"], "inside");
+    for route in ["/cli/fs/read-binary", "/cli/fs/read-range", "/cli/fs/stat"] {
+        let r = get(port, route, m, &[("path", &inside)]);
+        assert_eq!(r.status, 200, "{route} inside: {}", r.body);
+    }
+    let r = get(port, "/cli/fs/read-dir", m, &[("path", &rig.p("ws"))]);
+    assert_eq!(r.status, 200, "read-dir the workspace: {}", r.body);
+    for (path, cat) in rig.outside() {
+        for route in ["/cli/fs/read-file", "/cli/fs/read-binary", "/cli/fs/read-range", "/cli/fs/stat", "/cli/fs/zip-list"] {
+            let r = get(port, route, m, &[("path", &path)]);
+            assert_outside(&r, cat, &format!("{route} {path}"));
+            assert!(!r.body.contains("OWNER-SECRET") && !r.body.contains("RC=1"), "{route}: {}", r.body);
+        }
+    }
+    // Listing outside, and a search rooted outside.
+    assert_outside(&get(port, "/cli/fs/read-dir", m, &[("path", &rig.p("other"))]), "outside_workspace", "read-dir other");
+    assert_outside(&get(port, "/cli/fs/read-dir", m, &[("path", &rig.p(".k2"))]), "k2_home", "read-dir .k2");
+    assert_outside(&get(port, "/cli/fs/read-dir", m, &[("path", &rig.p(""))]), "k2_home", "read-dir home");
+    let r = post(port, "/cli/fs/search-tree", m, &serde_json::json!({ "root": rig.p(".k2"), "query": "token" }));
+    assert_outside(&r, "k2_home", "search-tree .k2");
+    let r = post(port, "/cli/fs/search-tree", m, &serde_json::json!({ "root": rig.p("ws"), "query": "inside" }));
+    assert_eq!(r.status, 200, "search-tree the workspace: {}", r.body);
+    // A download token for a file outside.
+    let r = post(port, "/cli/fs/download/token", m, &serde_json::json!({ "path": rig.p(".k2/daemon.token") }));
+    assert_outside(&r, "k2_home", "download/token");
+    let r = post(port, "/cli/fs/download/token", m, &serde_json::json!({ "path": inside }));
+    assert_eq!(r.status, 200, "download/token inside: {}", r.body);
+    // Admin and the owner token: unchanged.
+    let r = get(port, "/cli/fs/read-file", &rig.admin, &[("path", &rig.p(".zshrc"))]);
+    assert_eq!(r.status, 200, "Admin reads outside as before: {}", r.body);
+    let r = get(port, "/cli/fs/read-file", OWNER, &[("path", &rig.p(".zshrc"))]);
+    assert_eq!(r.status, 200, "the owner token reads outside as before: {}", r.body);
+}
+
+// ── write ────────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_writes_only_inside_a_workspace() {
+    let rig = Rig::new("write");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let r = post(port, "/cli/fs/write-file", m, &serde_json::json!({ "path": rig.p("ws/new.txt"), "content": "hi" }));
+    assert_eq!(r.status, 200, "write inside: {}", r.body);
+    assert_eq!(std::fs::read_to_string(rig.p("ws/new.txt")).expect("written"), "hi");
+    for (path, cat) in rig.outside() {
+        let r = post(port, "/cli/fs/write-file", m, &serde_json::json!({ "path": path, "content": "changed" }));
+        assert_outside(&r, cat, &format!("write-file {path}"));
+    }
+    assert_eq!(std::fs::read_to_string(rig.p(".zshrc")).expect("rc"), "export RC=1\n", "~/.zshrc unchanged");
+    assert_eq!(std::fs::read_to_string(rig.p(".k2/daemon.token")).expect("tok"), "OWNER-SECRET", "token unchanged");
+    let through = rig.p("ws/otherdir/made-through.txt");
+    let r = post(port, "/cli/fs/write-file", m, &serde_json::json!({ "path": through, "content": "x" }));
+    assert_outside(&r, "outside_workspace", "a new file through a linked folder");
+    assert!(!rig.home.join("other").join("made-through.txt").exists(), "nothing written outside");
+    let r = post(port, "/cli/fs/create", m, &serde_json::json!({ "path": rig.p(".k2/made"), "is_directory": true }));
+    assert_outside(&r, "k2_home", "create in .k2");
+    assert!(!rig.home.join(".k2").join("made").exists());
+    let r = post(port, "/cli/fs/create", m, &serde_json::json!({ "path": rig.p("ws/made"), "is_directory": true }));
+    assert_eq!(r.status, 200, "create inside: {}", r.body);
+    let r = post(port, "/cli/fs/create-untitled", m, &serde_json::json!({ "dir": rig.p("other"), "ext": "md" }));
+    assert_outside(&r, "outside_workspace", "create-untitled outside");
+    let r = post(port, "/cli/fs/create-untitled", m, &serde_json::json!({ "dir": rig.p("ws"), "prefer": "../climbed.md" }));
+    assert_outside(&r, "outside_workspace", "create-untitled with a name that climbs out");
+    let r = post(port, "/cli/fs/untitled-name", m, &serde_json::json!({ "dir": rig.p("other") }));
+    assert_outside(&r, "outside_workspace", "untitled-name outside");
+    let r = post(port, "/cli/fs/upload-binary", m, &serde_json::json!({ "dir": rig.p("other"), "filename": "u.bin", "base64": "aGk=" }));
+    assert_outside(&r, "outside_workspace", "upload-binary outside");
+    let r = post(port, "/cli/fs/upload-binary", m, &serde_json::json!({ "dir": rig.p("ws"), "filename": "u.bin", "base64": "aGk=" }));
+    assert_eq!(r.status, 200, "upload-binary inside: {}", r.body);
+    let chunk = serde_json::json!({ "upload_id": "u1", "dir": rig.p(".k2"), "filename": "c.bin", "offset": 0, "base64": "aGk=", "is_last": true });
+    assert_outside(&post(port, "/cli/fs/upload-chunk", m, &chunk), "k2_home", "upload-chunk into .k2");
+    assert!(!rig.home.join(".k2").join("c.bin").exists());
+    // Admin: unchanged.
+    let r = post(port, "/cli/fs/write-file", &rig.admin, &serde_json::json!({ "path": rig.p("other/admin.txt"), "content": "a" }));
+    assert_eq!(r.status, 200, "Admin writes outside as before: {}", r.body);
+}
+
+// ── move / copy / duplicate / rename ─────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_copies_and_moves_only_inside_a_workspace() {
+    let rig = Rig::new("copy");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let r = post(port, "/cli/fs/copy", m, &serde_json::json!({ "sources": [rig.p("ws/inside.txt")], "destination": rig.p("ws/sub") }));
+    assert_eq!(r.status, 200, "copy inside: {}", r.body);
+    assert!(rig.ws.join("sub").join("inside.txt").exists());
+    for (path, cat) in rig.outside() {
+        for route in ["/cli/fs/copy", "/cli/fs/move"] {
+            let r = post(port, route, m, &serde_json::json!({ "sources": [path], "destination": rig.p("ws") }));
+            assert_outside(&r, cat, &format!("{route} {path} in"));
+        }
+    }
+    assert!(!rig.ws.join(".zshrc").exists() && !rig.ws.join("daemon.token").exists(), "nothing copied in");
+    for route in ["/cli/fs/copy", "/cli/fs/move"] {
+        let r = post(port, route, m, &serde_json::json!({ "sources": [rig.p("ws/inside.txt")], "destination": rig.p("other") }));
+        assert_outside(&r, "outside_workspace", &format!("{route} out"));
+        let r = post(port, route, m, &serde_json::json!({ "sources": [rig.p("ws/inside.txt")], "destination": rig.p("ws/otherdir") }));
+        assert_outside(&r, "outside_workspace", &format!("{route} out through a link"));
+    }
+    assert!(rig.ws.join("inside.txt").exists() && !rig.home.join("other").join("inside.txt").exists(), "nothing moved out");
+    // A folder whose link leads out: the copy would follow it.
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(rig.ws.join("bundle")).expect("bundle");
+        std::os::unix::fs::symlink(rig.home.join(".k2").join("daemon.token"), rig.ws.join("bundle").join("t")).expect("link");
+        let r = post(port, "/cli/fs/copy", m, &serde_json::json!({ "sources": [rig.p("ws/bundle")], "destination": rig.p("ws/sub") }));
+        assert_outside(&r, "k2_home", "copy a folder holding a link out");
+        assert!(!rig.ws.join("sub").join("bundle").exists());
+        let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws/bundle") }));
+        assert_outside(&r, "k2_home", "duplicate a folder holding a link out");
+    }
+    let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws") }));
+    assert_outside(&r, "k2_home", "duplicate the workspace folder lands beside it");
+    let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws/inside.txt") }));
+    assert_eq!(r.status, 200, "duplicate inside: {}", r.body);
+    let r = post(port, "/cli/fs/rename", m, &serde_json::json!({ "old_path": rig.p("ws/sub/s.txt"), "new_name": "t.txt" }));
+    assert_eq!(r.status, 200, "rename inside: {}", r.body);
+    let r = post(port, "/cli/fs/rename", m, &serde_json::json!({ "old_path": rig.p("other/x.txt"), "new_name": "y.txt" }));
+    assert_outside(&r, "outside_workspace", "rename outside");
+    assert!(rig.home.join("other").join("x.txt").exists());
+    // Admin: unchanged.
+    let r = post(port, "/cli/fs/copy", &rig.admin, &serde_json::json!({ "sources": [rig.p(".zshrc")], "destination": rig.p("other") }));
+    assert_eq!(r.status, 200, "Admin copies outside as before: {}", r.body);
+}
+
+// ── delete ───────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_deletes_only_inside_a_workspace() {
+    let rig = Rig::new("delete");
+    let (port, m) = (rig.port, rig.member.as_str());
+    for (path, cat) in rig.outside() {
+        let r = post(port, "/cli/fs/delete", m, &serde_json::json!({ "paths": [path], "permanent": true }));
+        assert_outside(&r, cat, &format!("delete {path}"));
+    }
+    let r = post(port, "/cli/fs/delete", m, &serde_json::json!({ "paths": [rig.p("ws/inside.txt"), rig.p("other/x.txt")], "permanent": true }));
+    assert_outside(&r, "outside_workspace", "one outside path refuses the whole delete");
+    assert!(rig.ws.join("inside.txt").exists(), "nothing deleted");
+    for f in [".zshrc", ".k2/daemon.token", ".ssh/id", "other/x.txt"] {
+        assert!(rig.home.join(f).exists(), "{f} still there");
+    }
+    let r = post(port, "/cli/fs/delete", m, &serde_json::json!({ "paths": [rig.p("ws/sub/s.txt")], "permanent": true }));
+    assert_eq!(r.status, 200, "delete inside: {}", r.body);
+    let r = post(port, "/cli/fs/delete", &rig.admin, &serde_json::json!({ "paths": [rig.p("other/x.txt")], "permanent": true }));
+    assert_eq!(r.status, 200, "Admin deletes outside as before: {}", r.body);
+}
+
+// ── archives ─────────────────────────────────────────────────────────
+
+fn zip_at(path: &Path, entries: &[(&str, &str)]) {
+    let f = std::fs::File::create(path).expect("zip file");
+    let mut z = zip::ZipWriter::new(f);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, body) in entries {
+        z.start_file(*name, opts).expect("entry");
+        z.write_all(body.as_bytes()).expect("entry bytes");
+    }
+    z.finish().expect("finish zip");
+}
+
+fn wait_job(port: u16, route: &str, tok: &str, id: &str) -> J {
+    for _ in 0..200 {
+        let r = get(port, route, tok, &[("job_id", id)]);
+        assert_eq!(r.status, 200, "{route}: {}", r.body);
+        let v = r.json();
+        if v["phase"] != "running" {
+            return v;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{route} {id} still running after 10 s");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_archives_only_inside_a_workspace() {
+    let rig = Rig::new("archive");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let r = post(port, "/cli/fs/compress", m, &serde_json::json!({ "path": rig.p("ws/sub") }));
+    assert_eq!(r.status, 200, "compress inside: {}", r.body);
+    let job = r.json()["job_id"].as_str().expect("job id").to_string();
+    let v = wait_job(port, "/cli/fs/compress-status", m, &job);
+    assert_eq!(v["phase"], "done", "{v}");
+    let r = post(port, "/cli/fs/compress", m, &serde_json::json!({ "path": rig.p("ws") }));
+    assert_outside(&r, "k2_home", "compress the workspace folder writes beside it");
+    let r = post(port, "/cli/fs/compress", m, &serde_json::json!({ "path": rig.p(".k2") }));
+    assert_outside(&r, "k2_home", "compress .k2");
+    let r = post(port, "/cli/fs/compress", m, &serde_json::json!({ "path": rig.p("other") }));
+    assert_outside(&r, "outside_workspace", "compress outside");
+    // Extract: an archive outside, and one inside.
+    zip_at(&rig.home.join("other").join("o.zip"), &[("a.txt", "a")]);
+    let r = post(port, "/cli/fs/extract", m, &serde_json::json!({ "path": rig.p("other/o.zip") }));
+    assert_outside(&r, "outside_workspace", "extract outside");
+    let r = get(port, "/cli/fs/zip-list", m, &[("path", &rig.p("other/o.zip"))]);
+    assert_outside(&r, "outside_workspace", "zip-list outside");
+    zip_at(&rig.ws.join("in.zip"), &[("a.txt", "a")]);
+    let r = post(port, "/cli/fs/extract", m, &serde_json::json!({ "path": rig.p("ws/in.zip") }));
+    assert_eq!(r.status, 200, "extract inside: {}", r.body);
+    let job = r.json()["job_id"].as_str().expect("job id").to_string();
+    let v = wait_job(port, "/cli/fs/extract-status", m, &job);
+    assert_eq!(v["phase"], "done", "{v}");
+    assert_eq!(std::fs::read_to_string(rig.ws.join("in").join("a.txt")).expect("extracted"), "a");
+    // An archive in the workspace whose entries climb out or name an
+    // absolute path: the whole extraction is refused, nothing lands.
+    let abs = rig.p("other/abs.txt");
+    for (i, name) in ["../climbed.txt", abs.as_str()].iter().enumerate() {
+        let z = rig.ws.join(format!("bad{i}.zip"));
+        zip_at(&z, &[("ok.txt", "ok"), (name, "x")]);
+        let r = post(port, "/cli/fs/extract", m, &serde_json::json!({ "path": z.to_string_lossy() }));
+        assert_eq!(r.status, 200, "extract starts: {}", r.body);
+        let job = r.json()["job_id"].as_str().expect("job id").to_string();
+        let v = wait_job(port, "/cli/fs/extract-status", m, &job);
+        assert_eq!(v["phase"], "failed", "entry {name}: {v}");
+        assert!(!rig.ws.join(format!("bad{i}")).exists(), "entry {name}: no folder left");
+        assert!(!rig.home.join("climbed.txt").exists() && !rig.home.join("other").join("abs.txt").exists(), "entry {name}: nothing outside");
+    }
+}
+
+// ── open-external / open-finder ──────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_routes_need_an_admin_login() {
+    let rig = Rig::new("open");
+    let (port, m) = (rig.port, rig.member.as_str());
+    for route in ["/cli/fs/open-external", "/cli/fs/open-finder"] {
+        let r = post(port, route, m, &serde_json::json!({ "target": rig.p("ws/inside.txt") }));
+        assert_eq!(r.status, 403, "{route}: {}", r.body);
+        let v = r.json();
+        assert_eq!(v["error"], "fs_needs_admin", "{route}: {v}");
+        assert_eq!(v["category"], "open_external", "{route}: {v}");
+        // Admin passes the gate (an empty body: the handler's own 400, so
+        // nothing is opened on the test machine).
+        let r = post(port, route, &rig.admin, &serde_json::json!({}));
+        assert_eq!(r.status, 400, "{route} Admin reaches the handler: {}", r.body);
+        assert!(r.body.contains("invalid JSON body"), "{route}: {}", r.body);
+    }
+    let r = get(port, "/cli/fs/clipboard-paths", m, &[]);
+    assert_eq!(r.status, 403, "clipboard-paths: {}", r.body);
+    assert_eq!(r.json()["error"], "fs_needs_admin");
+}
+
+// ── the files socket ─────────────────────────────────────────────────
+
+fn ws_status(port: u16, tok: &str, workspace: &str) -> u16 {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(15))).expect("timeout");
+    let req = format!(
+        "GET /cli/fs/events?workspace={}&token={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        enc(workspace)
+    );
+    s.write_all(req.as_bytes()).expect("write");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        match s.read(&mut byte) {
+            Ok(1) => head.push(byte[0]),
+            _ => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&head).into_owned();
+    text.lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|x| x.parse().ok())
+        .unwrap_or_else(|| panic!("no status: {text:?}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_socket_opens_only_for_a_workspace() {
+    let rig = Rig::new("events");
+    assert_eq!(ws_status(rig.port, &rig.member, &rig.p("ws")), 101, "a Member watches a workspace");
+    for path in [rig.p(".k2"), rig.p(""), rig.p("other"), rig.p("ws/sub/../..")] {
+        let st = ws_status(rig.port, &rig.member, &path);
+        assert_ne!(st, 101, "{path}: no socket outside a workspace");
+        assert_eq!(st, 400, "{path}: the handler's unknown workspace");
+    }
+}
+
+// ── the audit line ───────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_writes_one_audit_line_without_a_path() {
+    let rig = Rig::new("audit");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let before = k2_core::auth_audit::read_all().expect("audit").len();
+    for _ in 0..3 {
+        assert_outside(&get(port, "/cli/fs/read-file", m, &[("path", &rig.p(".k2/daemon.token"))]), "k2_home", "read token");
+    }
+    let r = post(port, "/cli/fs/open-finder", m, &serde_json::json!({ "target": rig.p("ws") }));
+    assert_eq!(r.status, 403, "{}", r.body);
+    let lines: Vec<J> = k2_core::auth_audit::read_all().expect("audit").into_iter().skip(before).collect();
+    let fs: Vec<&J> = lines.iter().filter(|l| l["event"] == "fs_refused").collect();
+    assert_eq!(fs.len(), 2, "one line per route within a minute: {lines:?}");
+    let read = fs.iter().find(|l| l["detail"]["route"] == "/cli/fs/read-file").expect("read line");
+    assert_eq!(read["user"], "m-audit", "{read}");
+    assert_eq!(read["outcome"], "k2_home", "{read}");
+    assert_eq!(read["detail"]["category"], "k2_home", "{read}");
+    assert_eq!(read["detail"]["role"], "member", "{read}");
+    assert!(read["ts"].as_str().is_some_and(|t| !t.is_empty()), "{read}");
+    let open = fs.iter().find(|l| l["detail"]["route"] == "/cli/fs/open-finder").expect("open line");
+    assert_eq!(open["detail"]["category"], "open_external", "{open}");
+    for l in &fs {
+        let text = l.to_string();
+        let home = rig.home.to_string_lossy();
+        assert!(!text.contains(home.as_ref()) && !text.contains("daemon.token") && !text.contains(".k2/"), "no path in the line: {text}");
+    }
+    // Admin and the owner token write no line.
+    let _ = get(port, "/cli/fs/read-file", &rig.admin, &[("path", &rig.p(".zshrc"))]);
+    let after: Vec<J> = k2_core::auth_audit::read_all().expect("audit").into_iter().skip(before).collect();
+    assert_eq!(after.iter().filter(|l| l["event"] == "fs_refused").count(), 2, "{after:?}");
+}
+
+// ── other logins and doors ───────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn voice_chat_logins_and_guest_doors_are_as_before() {
+    let rig = Rig::new("doors");
+    let vc = seed("vc-doors", Role::VoiceChat);
+    let r = get(rig.port, "/cli/fs/read-file", &vc, &[("path", &rig.p("ws/inside.txt"))]);
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(r.json()["error"], "role_required", "the role gate still answers a Voice & Chat login");
+    let m = rig.member.as_str();
+    for route in ["/cli/fs/download", "/cli/fs/downloads"] {
+        let r = get(rig.port, route, m, &[("path", &rig.p(".zshrc"))]);
+        assert_eq!(r.status, 400, "{route}: a login gets the usage 400: {}", r.body);
+    }
+    for route in ["/cli/fs/upload/create", "/cli/fs/upload/abort", "/cli/fs/upload/token"] {
+        let r = post(rig.port, route, m, &serde_json::json!({ "dir": rig.p(".k2") }));
+        assert_eq!(r.status, 400, "{route}: a login gets the usage 400: {}", r.body);
+    }
+    assert_passed_gate(&get(rig.port, "/cli/fs/info", m, &[]), "info");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_home_folder_as_a_workspace_gives_a_member_no_reach() {
+    let rig = Rig::new("homews");
+    register(&rig.home, "homews-home");
+    let r = get(rig.port, "/cli/fs/read-file", &rig.member, &[("path", &rig.p("other/x.txt"))]);
+    assert_outside(&r, "outside_workspace", "home registered as a workspace");
+    let r = get(rig.port, "/cli/fs/read-file", &rig.member, &[("path", &rig.p("ws/inside.txt"))]);
+    assert_eq!(r.status, 200, "a real workspace still works: {}", r.body);
+}
+
+// ── Changes (git) ────────────────────────────────────────────────────
+
+fn git_init(dir: &Path) {
+    let out = std::process::Command::new("git")
+        .args(["-c", "init.defaultBranch=main", "init", "-q"])
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("spawn git");
+    assert!(out.status.success(), "git init: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_uses_git_only_on_a_repository_inside_a_workspace() {
+    let rig = Rig::new("git");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let proj = rig.ws.join("proj");
+    std::fs::create_dir_all(&proj).expect("proj");
+    git_init(&proj);
+    std::fs::write(proj.join("a.txt"), "a").expect("a");
+    let proj_s = proj.to_string_lossy().into_owned();
+    let r = get(port, "/cli/git/changes", m, &[("path", &proj_s)]);
+    assert_eq!(r.status, 200, "changes in a repo inside the workspace: {}", r.body);
+    let r = post(port, "/cli/git/stage", m, &serde_json::json!({ "path": proj_s, "file_path": "a.txt" }));
+    assert_passed_gate(&r, "stage inside");
+    // Outside every workspace, K2's folder, and the home through `..`.
+    let cases = [(rig.p("other"), "outside_workspace"), (rig.p(".k2"), "k2_home"), (rig.p("ws/sub/../.."), "k2_home")];
+    for (path, cat) in cases {
+        for route in ["/cli/git/info", "/cli/git/changes", "/cli/git/diff-file", "/cli/git/file-at-ref"] {
+            let r = get(port, route, m, &[("path", &path), ("file_path", "x.txt"), ("git_ref", "HEAD")]);
+            assert_outside(&r, cat, &format!("{route} {path}"));
+        }
+        let r = post(port, "/cli/git/discard", m, &serde_json::json!({ "path": path, "files": ["x.txt"] }));
+        assert_outside(&r, cat, &format!("discard {path}"));
+        let r = post(port, "/cli/git/notes/add", m, &serde_json::json!({ "path": path, "file_path": "x.txt", "line": 1, "body": "n" }));
+        assert_outside(&r, cat, &format!("notes/add {path}"));
+    }
+    // No folder named: refused (git would look from the daemon's folder).
+    let r = get(port, "/cli/git/info", m, &[]);
+    assert_outside(&r, "outside_workspace", "git/info with no path");
+    // A repository holding the workspace (here: the home folder).
+    git_init(&rig.home);
+    let r = get(port, "/cli/git/changes", m, &[("path", &rig.p("ws"))]);
+    assert_outside(&r, "k2_home", "a repo whose root is above the workspace");
+    let r = post(port, "/cli/git/stage-all", m, &serde_json::json!({ "path": rig.p("ws") }));
+    assert_outside(&r, "k2_home", "stage-all in a repo above the workspace");
+    // Admin: unchanged.
+    let r = get(port, "/cli/git/info", &rig.admin, &[("path", &rig.p("other"))]);
+    assert_eq!(r.status, 200, "Admin reads git info outside as before: {}", r.body);
+}

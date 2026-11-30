@@ -498,6 +498,9 @@ mail-builder = { version = "1.0", default-features = false }
 # Docs test (kit v0.9.5 rollback): writes a newer kit's table into a temp
 # docs store, as that kit would. The redb k2-core and the kit already link.
 redb = "2"
+# Files gate tests (0.46.20): archives with entries that climb out. The
+# version and features k2-core pins (already in the lock tree).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # The compat doors' real-Postgres tests: k2-rest's throwaway server.
 k2-rest = { path = "../k2-rest", features = ["testkit"] }
 

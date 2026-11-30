@@ -349,7 +349,7 @@ pub fn handle_peer_rosters(peer_selector: Option<&str>) -> CliResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::dead_port;
+    use k2_core::test_env::ClosedPort;
     use std::io::{Read, Write};
 
     /// 0.46.18 papercut 6: the picker tells two workspaces with the same
@@ -480,9 +480,12 @@ mod tests {
             "200 OK",
             roster(&[("cortana", "cortana"), ("Argus", "argus"), ("billing", "billing-b"), ("Billing", "billing-a")]),
         );
-        let (_held_pending, pending) = dead_port();
-        let (_held_mike, mike) = dead_port();
-        let (_held_alpha, alpha) = dead_port();
+        let held_pending = ClosedPort::new();
+        let pending = held_pending.port();
+        let held_mike = ClosedPort::new();
+        let mike = held_mike.port();
+        let held_alpha = ClosedPort::new();
+        let alpha = held_alpha.port();
         // Paired out of order, mixed case; one pending pin that must not show.
         let mut store = PeerStore::default();
         for (p, trust) in [
@@ -536,7 +539,8 @@ mod tests {
         let refuses = answering_port("403 Forbidden", r#"{"error":"roster denied"}"#.into());
         let off = answering_port("404 Not Found", r#"{"error":"not found"}"#.into());
         let junk = answering_port("200 OK", "not json".into());
-        let (_held_old, old_port) = dead_port();
+        let held_old = ClosedPort::new();
+        let old_port = held_old.port();
         let mut old = pin("old", "old", &format!("http://127.0.0.1:{old_port}"));
         old.pairing_version = 1;
         save_trusted(vec![
@@ -643,7 +647,8 @@ mod tests {
         k2_core::db::init_for_tests();
         let _base = k2_core::test_env::EnvVar::remove("K2_FEDERATION_INBOUND_BASE");
         let ok = answering_port("200 OK", roster(&[("ops", "ops")]));
-        let (_held_two, two) = dead_port();
+        let held_two = ClosedPort::new();
+        let two = held_two.port();
         let fps = save_trusted(vec![
             pin("one", "one", &format!("http://127.0.0.1:{ok}")),
             pin("two", "two", &format!("http://127.0.0.1:{two}")),

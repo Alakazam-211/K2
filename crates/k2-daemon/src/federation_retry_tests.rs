@@ -200,7 +200,8 @@ fn a_roster_that_never_answers_ends_with_one_line_after_three_tries() {
         assert_eq!(peer.roster_hits(), 3, "three tries, never a fourth");
 
         // A peer that never answers at all reads the same, with the cause.
-        let (_held, dead) = crate::test_support::dead_port();
+        let held = k2_core::test_env::ClosedPort::new();
+        let dead = held.port();
         let gone = Peer { base: format!("http://127.0.0.1:{dead}"), seen: Arc::default() };
         let fp = pin(&gone);
         let resp = handle_peer_roster(&fp);
@@ -513,7 +514,8 @@ fn a_send_that_never_reached_the_peer_is_not_delivered() {
     with_temp_home(|| {
         k2_core::db::init_for_tests();
         // Nothing listens: every try fails to connect.
-        let (_held, dead) = crate::test_support::dead_port();
+        let held = k2_core::test_env::ClosedPort::new();
+        let dead = held.port();
         let gone = Peer { base: format!("http://127.0.0.1:{dead}"), seen: Arc::default() };
         let fp = pin(&gone);
         let v = json(&send_to(&fp));

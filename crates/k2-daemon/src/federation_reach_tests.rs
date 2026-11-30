@@ -15,7 +15,7 @@ use k2_core::awareness::{AgentAddress, AgentSignal, SignalKind, WorkspaceId};
 use k2_core::federation::{self, FederationPeer, PeerStore, PeerTrust};
 
 use super::*;
-use crate::test_support::{dead_port, with_temp_home};
+use crate::test_support::with_temp_home;
 
 /// A workspace this server lists to peers: persona `bob`, "agents may
 /// create connections" on, no agent mode (delivery never spawns a CLI).
@@ -132,7 +132,8 @@ fn a_failed_dial_says_why() {
     // reqwest's own text stops at "error sending request for url (…)"; the
     // owner needs the cause under it. The port stays held for the whole
     // dial, retries included.
-    let (_held, dead) = dead_port();
+    let held = k2_core::test_env::ClosedPort::new();
+    let dead = held.port();
     let err = post_inbound(&format!("http://127.0.0.1:{dead}"), b"{}").expect_err("dead port");
     assert!(
         err.to_ascii_lowercase().contains("refused"),

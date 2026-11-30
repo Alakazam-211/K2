@@ -246,31 +246,31 @@ async fn app_unlock_deletes_only_the_login_row() {
             port,
             "POST",
             &format!("/cli/skin/users?token={OWNER_TOKEN}"),
-            Some(r#"{"username":"baden"}"#),
+            Some(r#"{"username":"bixby"}"#),
         );
         assert_eq!(added.status, 200, "add principal; {}", added.body);
         let pw = http(
             port,
             "POST",
             &format!("/cli/skin/users/password?token={OWNER_TOKEN}"),
-            Some(r#"{"username":"baden","password":"s3cret-horse"}"#),
+            Some(r#"{"username":"bixby","password":"s3cret-horse"}"#),
         );
         assert_eq!(pw.status, 200, "set password; {}", pw.body);
         // 0.46.6: an owner-typed password asks for a new one; the person keeps it.
-        test_harness::guest_with_own_password("baden", "s3cret-horse");
+        test_harness::guest_with_own_password("bixby", "s3cret-horse");
         let login = http(
             port,
             "POST",
             "/cli/skin/login",
-            Some(r#"{"username":"baden","password":"s3cret-horse"}"#),
+            Some(r#"{"username":"bixby","password":"s3cret-horse"}"#),
         );
         assert_eq!(login.status, 200, "login; {}", login.body);
         let session = json(&login.body)["token"]
             .as_str()
             .unwrap_or_else(|| panic!("login token; {}", login.body))
             .to_string();
-        let hash_before = password_hash("baden");
-        let sessions_before = live_sessions("baden");
+        let hash_before = password_hash("bixby");
+        let sessions_before = live_sessions("bixby");
         assert!(sessions_before >= 1, "login must leave a session");
         assert!(
             k2_core::skin::resolve_skin_token(&session).is_some(),
@@ -278,27 +278,27 @@ async fn app_unlock_deletes_only_the_login_row() {
         );
 
         for _ in 0..3 {
-            bad_skin_login(port, "baden");
+            bad_skin_login(port, "bixby");
         }
-        let live = lock_row("baden").unwrap_or_else(|| panic!("live lock row missing"));
+        let live = lock_row("bixby").unwrap_or_else(|| panic!("live lock row missing"));
         assert_eq!(live.0, 0, "three failures zero the count");
         let until = live.1.unwrap_or_else(|| panic!("live lock must set locked_until"));
         assert!(until > 0, "locked_until must be set");
 
-        let cleared = post_unlock_skin(port, OWNER_TOKEN, "baden");
+        let cleared = post_unlock_skin(port, OWNER_TOKEN, "bixby");
         assert_eq!(cleared.status, 200, "{}", cleared.body);
-        assert_unlock_body(&cleared.body, "baden", true);
-        assert!(lock_row("baden").is_none(), "live row must be deleted");
-        assert_eq!(password_hash("baden"), hash_before, "hash must stay");
-        assert_eq!(live_sessions("baden"), sessions_before, "sessions must stay");
+        assert_unlock_body(&cleared.body, "bixby", true);
+        assert!(lock_row("bixby").is_none(), "live row must be deleted");
+        assert_eq!(password_hash("bixby"), hash_before, "hash must stay");
+        assert_eq!(live_sessions("bixby"), sessions_before, "sessions must stay");
         assert!(
             k2_core::skin::resolve_skin_token(&session).is_some(),
             "session must still resolve"
         );
 
-        let again = post_unlock_skin(port, OWNER_TOKEN, "baden");
+        let again = post_unlock_skin(port, OWNER_TOKEN, "bixby");
         assert_eq!(again.status, 200, "{}", again.body);
-        assert_unlock_body(&again.body, "baden", false);
+        assert_unlock_body(&again.body, "bixby", false);
 
         let get = http(
             port,
@@ -310,20 +310,20 @@ async fn app_unlock_deletes_only_the_login_row() {
         assert_eq!(get.body.trim(), r#"{"error":"POST required"}"#);
 
         // 0.46.6 (Rosson 2026-10-29): an Admin login unlocks App users, but
-        // never a box login (`baden` was added with the box login): 403
+        // never a box login (`bixby` was added with the box login): 403
         // owner_only from the handlers' shared rule, and the row stays.
         connect_users::add_user("deputy", "password123").expect("add admin");
         connect_users::set_role("deputy", Role::Admin).expect("admin role");
         let deputy = connect_users::create_session("deputy");
-        bad_skin_login(port, "baden");
-        assert!(lock_row("baden").is_some(), "baden row before the admin's try");
-        let refused = post_unlock_skin(port, &deputy, "baden");
+        bad_skin_login(port, "bixby");
+        assert!(lock_row("bixby").is_some(), "bixby row before the admin's try");
+        let refused = post_unlock_skin(port, &deputy, "bixby");
         assert_eq!(refused.status, 403, "{}", refused.body);
         let v: serde_json::Value = serde_json::from_str(&refused.body).expect("json body");
         assert_eq!(v["error"]["code"], "owner_only", "{}", refused.body);
         assert!(refused.body.contains("box login"), "{}", refused.body);
-        assert!(lock_row("baden").is_some(), "403 must leave the row");
-        let cleared = post_unlock_skin(port, OWNER_TOKEN, "baden");
+        assert!(lock_row("bixby").is_some(), "403 must leave the row");
+        let cleared = post_unlock_skin(port, OWNER_TOKEN, "bixby");
         assert_eq!(cleared.status, 200, "{}", cleared.body);
         // A lock on a name that is no box login: the Admin clears it.
         bad_skin_login(port, "held");
@@ -385,21 +385,21 @@ async fn app_unlock_deletes_only_the_login_row() {
         assert!(lock_row("partial").is_none());
         assert!(!principal_exists("partial"));
 
-        bad_skin_login(port, "baden");
-        assert!(lock_row("baden").is_some(), "lock before password set");
-        let hash_mid = password_hash("baden");
+        bad_skin_login(port, "bixby");
+        assert!(lock_row("bixby").is_some(), "lock before password set");
+        let hash_mid = password_hash("bixby");
         let reset = http(
             port,
             "POST",
             &format!("/cli/skin/users/password?token={OWNER_TOKEN}"),
-            Some(r#"{"username":"baden","password":"other-password-1"}"#),
+            Some(r#"{"username":"bixby","password":"other-password-1"}"#),
         );
         assert_eq!(reset.status, 200, "password set; {}", reset.body);
         assert!(
-            lock_row("baden").is_some(),
+            lock_row("bixby").is_some(),
             "set_principal_password must leave the lock row"
         );
-        assert_ne!(password_hash("baden"), hash_mid, "password set still writes the hash");
+        assert_ne!(password_hash("bixby"), hash_mid, "password set still writes the hash");
     });
 }
 
@@ -526,45 +526,45 @@ fn session_records() -> serde_json::Value {
 async fn box_unlock_deletes_only_the_lock_entry() {
     let _g = lock();
     with_temp_home(|| {
-        connect_users::add_user("baden", "password123").expect("add baden");
-        let session = connect_users::create_session("baden");
+        connect_users::add_user("bixby", "password123").expect("add bixby");
+        let session = connect_users::create_session("bixby");
         assert_eq!(
             connect_users::validate_session(&session).as_deref(),
-            Some("baden")
+            Some("bixby")
         );
         for _ in 0..3 {
             assert_eq!(
-                connect_users::check_and_record("baden", "nope"),
+                connect_users::check_and_record("bixby", "nope"),
                 connect_users::LoginOutcome::BadCreds
             );
         }
-        assert!(connect_users::is_locked("baden"));
+        assert!(connect_users::is_locked("bixby"));
         let users_before = users_file();
-        let hash_before = user_field("baden", "password_hash");
-        let epoch_before = user_field("baden", "token_epoch");
+        let hash_before = user_field("bixby", "password_hash");
+        let epoch_before = user_field("bixby", "token_epoch");
         let sessions_before = session_records();
 
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
         let port = daemon.port;
-        let cleared = post_unlock_box(port, OWNER_TOKEN, "Baden");
+        let cleared = post_unlock_box(port, OWNER_TOKEN, "Bixby");
         assert_eq!(cleared.status, 200, "{}", cleared.body);
-        assert_unlock_body(&cleared.body, "baden", true);
-        assert!(!connect_users::is_locked("baden"), "lock entry gone");
+        assert_unlock_body(&cleared.body, "bixby", true);
+        assert!(!connect_users::is_locked("bixby"), "lock entry gone");
         assert_eq!(users_file(), users_before, "users file must not be rewritten");
-        assert_eq!(user_field("baden", "password_hash"), hash_before);
-        assert_eq!(user_field("baden", "token_epoch"), epoch_before);
-        assert_eq!(user_field("baden", "disabled"), false);
-        assert_eq!(user_field("baden", "must_change_password"), false);
+        assert_eq!(user_field("bixby", "password_hash"), hash_before);
+        assert_eq!(user_field("bixby", "token_epoch"), epoch_before);
+        assert_eq!(user_field("bixby", "disabled"), false);
+        assert_eq!(user_field("bixby", "must_change_password"), false);
         assert_eq!(session_records(), sessions_before, "session records must stay");
         assert_eq!(
             connect_users::validate_session(&session).as_deref(),
-            Some("baden"),
+            Some("bixby"),
             "unlock must not revoke the session"
         );
 
-        let again = post_unlock_box(port, OWNER_TOKEN, "baden");
+        let again = post_unlock_box(port, OWNER_TOKEN, "bixby");
         assert_eq!(again.status, 200, "{}", again.body);
-        assert_unlock_body(&again.body, "baden", false);
+        assert_unlock_body(&again.body, "bixby", false);
         assert_eq!(users_file(), users_before);
 
         let get = http(

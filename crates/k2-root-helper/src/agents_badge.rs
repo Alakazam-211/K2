@@ -679,6 +679,23 @@ pub fn root_unload(ctx: &Ctx) -> crate::Outcome {
     crate::Outcome { code: if written.is_ok() { 0 } else { k2_root_proto::verbs::exit::IO }, stdout: format!("{j}\n").into_bytes(), stderr: String::new() }
 }
 
+/// `helper self-rollback`: unload before the previous helper takes over
+/// (it may be one without the checks). Never stops the rollback: the
+/// answer says what happened, and the audit line has the details.
+pub fn unload_for_rollback(ctx: &Ctx) -> &'static str {
+    let mut s = read_state(ctx);
+    if s.loaded.is_none() && !ctx.badge.pinned(ctx) {
+        return "none";
+    }
+    let u = unload_as_off(ctx, &mut s, Some(&Off::new(Reason::Unloaded, "helper rollback")));
+    let written = write_state(ctx, &s).is_ok();
+    if u.errors.is_empty() && u.left == 0 && written {
+        "unloaded"
+    } else {
+        "unloaded_with_errors"
+    }
+}
+
 /// For `helper version`: nothing about the state, only that the verbs exist.
 pub fn announces() -> bool {
     true

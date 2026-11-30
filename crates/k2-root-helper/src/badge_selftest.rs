@@ -41,6 +41,8 @@ pub enum Step {
     Open(String),
     /// Make a pty through /dev/ptmx and keep it; answers its number.
     MakePty,
+    /// Close the last descriptor kept (a pty made last frees its number).
+    FreeLast,
     Exit,
 }
 
@@ -53,6 +55,7 @@ impl Step {
             Step::ReachWithReceived(k, p) => format!("reachrecv {k} {p}\n"),
             Step::Open(p) => format!("open {p}\n"),
             Step::MakePty => "mkpty\n".into(),
+            Step::FreeLast => "freelast\n".into(),
             Step::Exit => "exit\n".into(),
         }
     }
@@ -67,6 +70,7 @@ impl Step {
             ["reachrecv", k, p] => Step::ReachWithReceived(kind(k)?, p.to_string()),
             ["open", p] => Step::Open(p.to_string()),
             ["mkpty"] => Step::MakePty,
+            ["freelast"] => Step::FreeLast,
             ["exit"] => Step::Exit,
             _ => return None,
         })
@@ -119,7 +123,7 @@ fn reach_on(fd: RawFd, k: char, path: &str) -> Result<u32, i32> {
     }
 }
 
-fn new_socket(k: char) -> Result<OwnedFd, i32> {
+pub(crate) fn new_socket(k: char) -> Result<OwnedFd, i32> {
     // SAFETY: plain socket(2).
     let fd = unsafe { libc::socket(libc::AF_UNIX, sock_type(k) | libc::SOCK_CLOEXEC, 0) };
     if fd < 0 {
@@ -157,7 +161,7 @@ fn recv_fd(ctl: RawFd) -> Result<OwnedFd, i32> {
 }
 
 /// Send one descriptor by SCM_RIGHTS on `ctl`.
-fn send_fd(ctl: RawFd, fd: RawFd) -> Result<(), i32> {
+pub(crate) fn send_fd(ctl: RawFd, fd: RawFd) -> Result<(), i32> {
     let mut byte = [b'f'];
     let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
     // SAFETY: CMSG_SPACE is a pure size computation.
@@ -249,13 +253,17 @@ pub fn exec(h: &mut Held, s: &Step) -> Result<u32, i32> {
             h.fds.push(fd);
             Ok(n)
         }
+        Step::FreeLast => {
+            h.fds.pop().ok_or(libc::EBADF)?;
+            Ok(0)
+        }
         Step::Exit => Ok(0),
     }
 }
 
 /// A forked copy of the helper inside a test scope.
-struct Actor {
-    pid: libc::pid_t,
+pub(crate) struct Actor {
+    pub(crate) pid: libc::pid_t,
     cmd: OwnedFd,
     res: OwnedFd,
     ctl: OwnedFd,
@@ -331,7 +339,7 @@ fn child(procs: RawFd, cmd: RawFd, res: RawFd, ctl: RawFd) -> ! {
 }
 
 impl Actor {
-    fn spawn(procs: &OwnedFd) -> Result<Actor, String> {
+    pub(crate) fn spawn(procs: &OwnedFd) -> Result<Actor, String> {
         let (cmd_r, cmd_w) = pipe()?;
         let (res_r, res_w) = pipe()?;
         let mut sp = [0 as RawFd; 2];
@@ -358,7 +366,7 @@ impl Actor {
         }
     }
 
-    fn step(&self, s: &Step) -> Result<u32, i32> {
+    pub(crate) fn step(&self, s: &Step) -> Result<u32, i32> {
         if !write_all(self.cmd.as_raw_fd(), s.line().as_bytes()) {
             return Err(-1);
         }
@@ -370,7 +378,7 @@ impl Actor {
         }
     }
 
-    fn end(self) {
+    pub(crate) fn end(self) {
         let _ = write_all(self.cmd.as_raw_fd(), Step::Exit.line().as_bytes());
         for i in 0..50 {
             let mut st = 0;

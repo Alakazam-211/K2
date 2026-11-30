@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Agent Isolation kernel checks (root helper protocol 23, experimental and
+# off by default): the bites. Each one breaks one piece of wiring, runs the
+# tests that pin it, and expects them to FAIL; then the file is put back.
+# Run on a Linux compute node from a clean checkout:
+#   bash scripts/test/agent-kernel-checks-bites.sh
+# BITES=<word> runs only the bites whose name holds it (proto, root).
+# A bite's <old> may hold several edits, separated by a line "|||" in both
+# <old> and <new>, applied in order (each must be found exactly once).
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+pass=0; fail=0
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/kernel-checks-bites.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+# bite <name> <file> <old> <new> <test filter regex> <package>
+bite() {
+    local name="$1" file="$2" old="$3" new="$4" filter="$5" pkg="$6"
+    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    cp "$file" "$TMP/bite.bak"
+    if ! python3 - "$file" "$old" "$new" <<'PY'
+import sys
+p, old, new = sys.argv[1:4]
+s = open(p).read()
+olds, news = old.split("\n|||\n"), new.split("\n|||\n")
+if len(olds) != len(news):
+    sys.exit(1)
+for o, n in zip(olds, news):
+    if s.count(o) != 1:
+        sys.exit(1)
+    s = s.replace(o, n, 1)
+open(p, "w").write(s)
+PY
+    then
+        echo "BITE $name: the line to break wasn't found once (stale bite)"; fail=$((fail + 1)); cp "$TMP/bite.bak" "$file"; return
+    fi
+    if cargo nextest run -p "$pkg" --lib --no-fail-fast -E "test(/$filter/)" >"$TMP/bite.log" 2>&1; then
+        echo "BITE $name: NOT caught (the tests still pass)"; fail=$((fail + 1))
+    elif grep -q "error\[E" "$TMP/bite.log"; then
+        echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" "$TMP/bite.log" | head -20; fail=$((fail + 1))
+    else
+        echo "BITE $name: caught"; grep -E "^\s+FAIL " "$TMP/bite.log" | sed 's/^/    /'; pass=$((pass + 1))
+    fi
+    cp "$TMP/bite.bak" "$file"
+}
+
+P=crates/k2-root-proto/src/agent_badge/progs.rs
+O=crates/k2-root-proto/src/agent_badge/objects.rs
+M=crates/k2-root-proto/src/agent_badge.rs
+H=crates/k2-root-helper/src/agents_badge.rs
+S=crates/k2-root-helper/src/agents_scope.rs
+
+bite "proto B-K7: the outside path refuses" "$P" \
+    '    a.mark(outside_done);
+    a.mov_k(R0, 0, "r0 = 0");' \
+    '    a.mark(outside_done);
+    a.mov_k(R0, ECONNREFUSED_NEG, "r0 = 0");' \
+    "the_outside_path_returns_0_on_every_exit|an_outside_caller_is_never_refused" k2-root-proto
+bite "proto M1 (T-K12): any caller in a scope judged, not only enrolled ones" "$P" \
+    '    a.jmp_k(JEQ_K, R0, 0, outside, OUTSIDE_COMMENT);
+    a.ldx_w(R7, R0, 0, "r7 = the caller'"'"'s agent id");' \
+    '    a.jmp_k(JEQ_K, R9, 0, outside, OUTSIDE_COMMENT);
+    a.mov_k(R7, 99, "r7 = the caller'"'"'s agent id");' \
+    "an_outside_caller_is_never_refused" k2-root-proto
+bite "proto B1 (T-C3): the pty number read as 8 bits" "$P" \
+    '    a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty'"'"'s whole number)");' \
+    '    a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty'"'"'s whole number)");
+    a.and32_k(R7, 0xff, "low 8 bits");' \
+    "dev_matches_the_whole_pty_number_past_256_and_1024" k2-root-proto
+bite "proto B2 (T-C3): the pty number read as 10 bits" "$P" \
+    '    a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty'"'"'s whole number)");' \
+    '    a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty'"'"'s whole number)");
+    a.and32_k(R7, 0x3ff, "low 10 bits");' \
+    "dev_matches_the_whole_pty_number_past_256_and_1024" k2-root-proto
+bite "proto T-C13: k2b_dev's compares accept 0" "$P" \
+    '    a.jmp_k(JEQ_K, R8, 0, deny, "tag 0 (nobody'"'"'s): refuse");
+|||
+    a.jmp_k(JEQ_K, R1, 0, deny, "agent id 0: refuse");' \
+    '
+|||
+' \
+    "dev_never_matches_tag_0_or_an_unenrolled_scope" k2-root-proto
+bite "proto T-C13: k2b_unix takes agent 0 as enrolled" "$P" \
+    '    a.jmp_k(JEQ_K, R7, 0, outside, "agent id 0: count only");' \
+    '' \
+    "unix_never_matches_agent_0" k2-root-proto
+bite "proto T-C14: the caller's own cgroup instead of its scope" "$P" \
+    '    a.call(HELPER_CURRENT_ANCESTOR_CGROUP_ID, "r0 = the caller'"'"'s cgroup at the scope level (0 above it)");' \
+    '    a.call(80, "r0 = the caller'"'"'s own cgroup");' \
+    "a_child_cgroup_of_a_scope_tags_for_the_scopes_agent|dev_opens_a_pty_only_for_the_agent_that_made_it|unix_allows_own_scope" k2-root-proto
+bite "proto T-C11: pty_new without the host devpts check" "$P" \
+    '"r7 = index, the new pty'"'"'s number (2nd argument)");
+    host_devpts(&mut a, out);' \
+    '"r7 = index, the new pty'"'"'s number (2nd argument)");' \
+    "a_private_devpts_never_tags_or_clears_host_numbers" k2-root-proto
+bite "proto T-C11: pty_kill without the host devpts check" "$P" \
+    '"r7 = idx, the freed pty'"'"'s number (2nd argument)");
+    host_devpts(&mut a, out);' \
+    '"r7 = idx, the freed pty'"'"'s number (2nd argument)");' \
+    "a_private_devpts_never_tags_or_clears_host_numbers" k2-root-proto
+bite "proto T-K13: no disagreement counted" "$P" \
+    '    count(&mut a, -36, COUNT_DISAGREE, refused, "a disagreement");' \
+    '' \
+    "unix_allows_own_scope_own_agent_and_listed_inodes_and_refuses_the_rest" k2-root-proto
+bite "proto T-S17: the load-time test's agents counted" "$P" \
+    '    a.jmp_k(JLT_K, R7, FIRST_AGENT_ID as i32, refused, "a load-time test agent: not counted");' \
+    '' \
+    "a_load_time_test_agents_refusals_are_not_counted" k2-root-proto
+bite "proto T-S18: the patch sites unchecked" "$O" \
+    '        if i.code != s.code {
+            return Err(bad("the opcode differs from the table"));
+        }
+|||
+                if i.code != ADD64_K || i.src() != 0 || i.off != 0 {' \
+    '
+|||
+                if false {' \
+    "every_site_is_checked_before_anything_is_written" k2-root-proto
+bite "proto T-K15: st_dev used as the kernel's dev_t" "$M" \
+    '    Some(((major as u32) << 20) | minor as u32)' \
+    '    Some(st_dev as u32)' \
+    "st_dev_converts_to_the_kernels_encoding" k2-root-proto
+
+bite "root B-S3: load without the off check" "$H" \
+    'fn load(ctx: &Ctx, mut s: State) -> HResult<J> {
+    if !s.on {
+        return Err(badge_off());
+    }' \
+    'fn load(ctx: &Ctx, mut s: State) -> HResult<J> {' \
+    "off_means_nothing_loads_and_the_verbs_answer_badge_off" k2-root-helper
+bite "root B-S13a: enable without the marker check" "$H" \
+    'fn enable(ctx: &Ctx, mut s: State) -> HResult<J> {
+    marker(ctx).map_err(not_available)?;' \
+    'fn enable(ctx: &Ctx, mut s: State) -> HResult<J> {' \
+    "without_the_marker_it_is_not_available_and_disable_still_works" k2-root-helper
+bite "root B-S13b: the marker's folder unchecked" "$H" \
+    '    if crate::creds::root_only(ctx, &d, "x").is_err() {
+        return Err(Reason::MarkerDirNotRootOnly);
+    }' \
+    '' \
+    "without_the_marker_it_is_not_available_and_disable_still_works" k2-root-helper
+bite "root B-S13c: disable gated on the marker" "$H" \
+    'fn disable(ctx: &Ctx, mut s: State) -> HResult<J> {' \
+    'fn disable(ctx: &Ctx, mut s: State) -> HResult<J> {
+    marker(ctx).map_err(not_available)?;' \
+    "without_the_marker_it_is_not_available_and_disable_still_works" k2-root-helper
+bite "root B-S11: the badge flag refuses the scope" "$S" \
+    '        out["badge"] = answer.into();' \
+    '        if answer.starts_with("off") {
+            return Err(Fail::state("badge_off"));
+        }
+        out["badge"] = answer.into();' \
+    "the_badge_flag_never_refuses_a_scope" k2-root-helper
+bite "root T-P1: placement opens before it stats" "$H" \
+    '    let Some(st) = ctx.badge.fd0(ctx, pid) else { return off("no terminal") };' \
+    '    let _early = ctx.badge.open_fd0(ctx, pid);
+    let Some(st) = ctx.badge.fd0(ctx, pid) else { return off("no terminal") };' \
+    "placement_stats_first_and_opens_only_a_host_pty" k2-root-helper
+bite "root T-C11: placement without the host devpts check" "$H" \
+    '    if !st.is_char || major != 136 || host != Some(st.dev) {' \
+    '    if !st.is_char || major != 136 || host.is_none() {' \
+    "placement_stats_first_and_opens_only_a_host_pty" k2-root-helper
+bite "root T-S19: the socket hooks dropped from the tick" "$H" \
+    '    for (name, at_load) in &l.misses {' \
+    '    for (name, at_load) in l.misses.iter().filter(|(n, _)| n.starts_with("k2b_pty")) {' \
+    "health_faults_unload_and_disagreements_only_count" k2-root-helper
+bite "root V2-M3: a disagreement unloads" "$H" \
+    '    if h.counters.0 > l.baseline.0 {' \
+    '    if h.counters.1 > l.baseline.1 {
+        return Some(Off::new(Reason::TaggerFault, "a disagreement"));
+    }
+    if h.counters.0 > l.baseline.0 {' \
+    "health_faults_unload_and_disagreements_only_count" k2-root-helper
+bite "root T-K11: allow keeps the old entry" "$H" \
+    '    let remove: Vec<[u8; 16]> = old.iter().filter(|k| !keys.contains(k)).copied().collect();' \
+    '    let remove: Vec<[u8; 16]> = Vec::new();' \
+    "allow_lists_the_hook_socket_and_a_rebind_replaces_the_old_entry" k2-root-helper
+bite "root T-S16: badge-unload without the uid check" "$H" \
+    '    if ctx.euid != 0 || who.uid != Some(ctx.root_uid) {' \
+    '    if ctx.euid != 0 {' \
+    "badge_unload_runs_only_from_a_root_shell_and_only_unloads" k2-root-helper
+bite "root T-S12: a rollback without the unload" crates/k2-root-helper/src/core.rs \
+    '    let kernel_checks = crate::agents_badge::unload_for_rollback(ctx);' \
+    '    let kernel_checks = "none";' \
+    "a_rollback_unloads_the_checks_first_and_proceeds" k2-root-helper
+bite "root: helper version without namespaces.agentbadge" crates/k2-root-helper/src/core.rs \
+    ', "agentbadge": crate::agents_badge::announces()});' \
+    '});' \
+    "version_announces_agentbadge_at_protocol_23" k2-root-helper
+
+echo "kernel checks bites: $pass caught, $fail not"
+[ "$fail" -eq 0 ]

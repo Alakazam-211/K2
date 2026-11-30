@@ -259,6 +259,10 @@ pub fn run(prog: &[Insn], w: &mut World) -> i64 {
                         w.lookup(r[1] as i64, &key)
                     }
                     HELPER_CURRENT_ANCESTOR_CGROUP_ID => w.ancestors.get(r[1] as usize).copied().unwrap_or(0),
+                    // bpf_get_current_cgroup_id: the caller's own (deepest) cgroup.
+                    // The programs never call it; a bite that swaps it in must
+                    // fail on what it does, not on the interpreter.
+                    80 => w.ancestors.last().copied().unwrap_or(0),
                     HELPER_PROBE_READ_KERNEL => {
                         let (dst, size, src) = (r[1], r[2] as usize, r[3]);
                         let got: Option<Vec<u8>> = (0..size).map(|n| w.kmem.get(&(src + n as u64)).copied()).collect();

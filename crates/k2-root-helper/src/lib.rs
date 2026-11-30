@@ -54,6 +54,10 @@ pub mod sys;
 #[cfg(test)]
 mod tests;
 
+// The kernel checks on a real kernel: root only, `#[ignore]`, for the isolation box.
+#[cfg(all(test, target_os = "linux"))]
+mod badge_root_tests;
+
 use std::io::Read;
 
 use k2_root_proto::verbs::{exit, Class, Verb};

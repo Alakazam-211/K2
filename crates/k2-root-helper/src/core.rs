@@ -284,6 +284,11 @@ pub fn self_rollback(ctx: &Ctx) -> HResult<serde_json::Value> {
             "refused: installed helper is not a regular file",
         ));
     }
+    // The kernel checks (protocol 23): the previous helper may not know
+    // them, so unload first. The rollback goes ahead whatever the unload
+    // says (logged); the owner's setting stays, and a helper that knows the
+    // checks loads them again.
+    let kernel_checks = crate::agents_badge::unload_for_rollback(ctx);
     // Record first: a crash after the swap must not let the bad build back.
     let mut state = load_state(ctx)?;
     if !state.refused.iter().any(|v| v == VERSION) {
@@ -301,7 +306,7 @@ pub fn self_rollback(ctx: &Ctx) -> HResult<serde_json::Value> {
         d.fsync()
     })();
     swap.map_err(|e| Fail::io_err("rollback", e))?;
-    Ok(serde_json::json!({"result": "rolled_back", "from": VERSION, "refused": state.refused}))
+    Ok(serde_json::json!({"result": "rolled_back", "from": VERSION, "refused": state.refused, "kernelChecks": kernel_checks}))
 }
 
 /// Remove the fixed legacy files, then `visudo -c`.

@@ -461,6 +461,25 @@ fn badge_unload_runs_only_from_a_root_shell_and_only_unloads() {
     }
 }
 
+/// T-S12 (the helper's half): a rollback unloads first and goes ahead.
+#[test]
+fn a_rollback_unloads_the_checks_first_and_proceeds() {
+    let t = loaded_box();
+    std::fs::write(t.p("/usr/local/libexec/k2-root-helper.prev"), b"previous helper").unwrap();
+    let o = t.call(&["helper", "self-rollback"]);
+    ok(&o);
+    assert_eq!(json_of(&o)["kernelChecks"], "unloaded");
+    assert!(calls(&t).iter().any(|c| c.starts_with("unload")));
+    let s = read_state(&t.ctx);
+    assert!(s.on && s.loaded.is_none(), "the owner's setting stays on; nothing loaded");
+    // Nothing loaded: nothing to do, and the rollback still runs.
+    let t = box_root();
+    std::fs::write(t.p("/usr/local/libexec/k2-root-helper.prev"), b"previous helper").unwrap();
+    let o = t.call(&["helper", "self-rollback"]);
+    ok(&o);
+    assert_eq!(json_of(&o)["kernelChecks"], "none");
+}
+
 #[test]
 fn version_announces_agentbadge_at_protocol_23() {
     let t = box_root();

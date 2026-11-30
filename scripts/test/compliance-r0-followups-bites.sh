@@ -5,7 +5,7 @@
 #   bash scripts/test/compliance-r0-followups-bites.sh
 # BITES=<word> runs only the bites whose name holds it
 # (pathlist stuckrun stuckread marker fresh seen norecord logins ownertoken
-# allgone unreadable nonote unknownpass).
+# allgone unreadable folder nonote unknownpass).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -107,6 +107,10 @@ bite "unreadable: an unreadable store reads self-hosted" "$D" \
     "        ClaimRead::StoreUnreadable => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE))," \
     "        ClaimRead::StoreUnreadable => split(OwnerMode::SelfHosted, false, None)," \
     "compliance_split_an_unreadable_store" k2-daemon
+bite "folder: a folder in the store's place reads as a missing store" crates/k2-core/src/connect_users.rs \
+    "    !matches!(std::fs::symlink_metadata(store_path()), Err(e) if e.kind() == std::io::ErrorKind::NotFound)" \
+    "    std::fs::symlink_metadata(store_path()).is_ok_and(|m| m.is_file())" \
+    "compliance_split_a_folder_in_the_stores_place" k2-daemon
 bite "nonote: the card stops saying why" "$D" \
     "        \"ownerSplitNote\": split.note," \
     "        \"ownerSplitNote\": Option::<&str>::None," \

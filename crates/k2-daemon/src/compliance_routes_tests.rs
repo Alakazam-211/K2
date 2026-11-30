@@ -1181,6 +1181,17 @@ fn compliance_split_an_unreadable_store_reads_hosted() {
     assert_eq!(split_card(&Engine::new(run_env(), Vec::new()))["ownerSplit"], "hosted");
 }
 
+/// Case: a folder in the store's place is not a missing store: it can't be
+/// read, so hosted, never "no logins yet".
+#[test]
+fn compliance_split_a_folder_in_the_stores_place_reads_hosted() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    std::fs::create_dir_all(k2_core::connect_users::store_path()).expect("a folder in the store's place");
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE)));
+}
+
 /// M1: a claimed rented server whose marker was removed after the claim
 /// reads hosted, and `k2cloud` as its only Owner reads unknown (no named
 /// person), never "Owner: k2cloud." and a pass. Before the claim it was

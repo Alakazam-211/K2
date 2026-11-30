@@ -728,12 +728,14 @@ struct Store {
     first_owner_marker_kept: Option<String>,
 }
 
-/// Whether the user store file is on this server at all. A missing file
+/// Whether the user store is on this server at all. A missing file
 /// reads as an empty store everywhere else (a fresh box), so the claim
 /// record reads as never made: callers that must fail closed on a removed
-/// store (the report card's owner split) check this first.
+/// store (the report card's owner split) check this first. Only "not
+/// found" is missing: a folder, link or anything else in its place is
+/// present, and then fails to read (so it fails closed, never "no logins").
 pub fn store_present() -> bool {
-    std::fs::symlink_metadata(store_path()).is_ok_and(|m| m.is_file())
+    !matches!(std::fs::symlink_metadata(store_path()), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// The hosted first-owner claim's record ([`Store::first_owner_claimed`]):

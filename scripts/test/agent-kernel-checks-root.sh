@@ -24,6 +24,18 @@
 # sudo, and the agent slices must be set up (agents setup). Exit status = the
 # tests'.
 #
+# --expect-fail: for a bite. Build from a throwaway commit with one line
+# broken (never on the branch), run the row it pins with --test, and the run
+# passes only when that row FAILS. The unload rows' bite: in badge_sys.rs
+# dev_copies, `if info.name == "k2b_dev" {` -> `if true {` (off would then
+# detach C1's program too); row badge_root_after_an_unload_the_device_rule_still_decides.
+#
+# Box checks with the 0.46.20 head installed (daemon, ptyd, root helper 23)
+# are run by hand in the same window and recorded in the run log; among
+# them, with a live enrolled fenced session: an unload (off, or a fault)
+# leaves the socket block in force (an outside connect is still refused, by
+# the block, with its log line) and C1's device rule (other ptys refused).
+#
 # Inside the compute job this same script runs with --build-job.
 set -euo pipefail
 
@@ -60,11 +72,13 @@ shift
 SHA="HEAD"
 NAME="badge_root"
 OUT="./kernel-checks-artifacts"
+EXPECT_FAIL=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --sha) SHA="${2:?}"; shift 2 ;;
         --test) NAME="${2:?}"; shift 2 ;;
         --out) OUT="${2:?}"; shift 2 ;;
+        --expect-fail) EXPECT_FAIL=1; shift ;;
         *) echo "usage: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -107,4 +121,8 @@ mkdir -p "$OUT"
 ssh "$HOST" "sudo tar -C $REMOTE -cf - artifacts" | tar -C "$OUT" -xf -
 cp "$tmp/run.log" "$OUT/run.log"
 echo "== artifacts in $OUT"
+if [ "$EXPECT_FAIL" = 1 ]; then
+    if [ "$status" = 0 ]; then echo "BITE: NOT caught (the row still passes)" >&2; exit 1; fi
+    echo "BITE: caught (the row fails)"; exit 0
+fi
 exit "$status"

@@ -255,6 +255,43 @@ fn badge_root_both_device_programs_on_one_scope_each_refuse() {
     maps.unenrol(s2.id).unwrap();
 }
 
+/// An unload under a live enrolled session (a fault or off): the session's
+/// terminals fall back to C1's fixed rule, never to nothing. Its own pty
+/// still opens, another pty tagged for its agent is now refused by C1, and
+/// a pty made outside stays refused. (The socket side, the supervisor's
+/// block, is a box check with the installed daemon.)
+#[test]
+#[ignore]
+fn badge_root_after_an_unload_the_device_rule_still_decides() {
+    let l = Loaded1::new();
+    let maps = l.maps();
+    let mut out = Held::default();
+    let own = exec(&mut out, &Step::MakePty).unwrap();
+    let other = exec(&mut out, &Step::MakePty).unwrap();
+    let s = Scope::new(&l.ctx, "live");
+    let c1 = k2_root_proto::agent_devices::load(&k2_root_proto::agent_devices::program(Some((136, own)))).unwrap();
+    k2_root_proto::agent_devices::attach(s.dir.fd(), &c1).unwrap();
+    prog_attach(s.dir.raw(), &badge_sys::dev_prog(&l.ctx).unwrap()).unwrap();
+    maps.enrol(s.id, A).unwrap();
+    maps.set_tag(own, A).unwrap();
+    maps.set_tag(other, A).unwrap();
+    let x = s.actor();
+    assert_eq!(x.step(&Step::Open(pts(own))), Ok(0), "enrolled: own pty");
+    drop(maps);
+    // The unload, with the session still running in its scope.
+    let u = RealBadge.unload(&l.ctx, std::slice::from_ref(&l.rec.dev_tag));
+    assert!(u.errors.is_empty() && u.left == 0, "{u:?}");
+    let names: Vec<String> = prog_query(s.dir.raw()).unwrap().into_iter().map(|id| badge_sys::prog_info(&badge_sys::prog_by_id(id).unwrap(), false).unwrap().name).collect();
+    assert_eq!(names, vec![k2_root_proto::agent_devices::PROG_NAME.to_string()], "C1's rule is what's left on the live scope");
+    assert_eq!(x.step(&Step::Open(pts(own))), Ok(0), "after the unload: own pty (C1)");
+    assert_eq!(x.step(&Step::Open(pts(other))), Err(EPERM), "after the unload: another pty, even one the pack had tagged for this agent (C1)");
+    let outside = exec(&mut out, &Step::MakePty).unwrap();
+    assert_eq!(x.step(&Step::Open(pts(outside))), Err(EPERM), "after the unload: a pty made outside (C1)");
+    x.end();
+    drop((s, c1, out));
+    std::mem::forget(l); // already unloaded
+}
+
 /// T-C3: more than 1,024 ptys; own, another agent's and the owner's at
 /// N ≥ 256 and N ≥ 1,024; churn with the tag moving; a number past the
 /// tags (pty.max raised after the load) refused and counted, and the next

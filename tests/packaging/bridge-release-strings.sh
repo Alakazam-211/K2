@@ -3,7 +3,7 @@
 # T23): no test-rig or debug path in a release build, and none of the
 # handover's words in a partner build.
 #
-#   tests/packaging/bridge-release-strings.sh [--brand ID] <file or folder>...
+#   tests/packaging/bridge-release-strings.sh [--brand ID] [--also WORD]... <file or folder>...
 #   tests/packaging/bridge-release-strings.sh --self-test
 #
 # Every build: a file holding K2_TAKEOVER_RIG_SUCCESSOR, dev.k2.rig. (the
@@ -15,6 +15,9 @@
 # takeover.json, k5-home-takeover, takeover-pending.json and "This
 # computer runs K5 now" (the takeover marker's reader, its stop and the
 # shell's guard): the switch's words a partner build compiles out.
+# --also WORD refuses WORD too, in any brand, for a check of one program
+# (the k5 binary of brand k5 carries no shell guard: --also
+# k5-home-takeover, though K5's daemon writes that marker).
 #
 # A folder is read as the files in it that start like a program (Mach-O,
 # ELF or PE), so a whole K2.app can be named. The bytes are searched as
@@ -29,7 +32,7 @@ EVERY=(K2_TAKEOVER_RIG_SUCCESSOR dev.k2.rig. K2_DESKD_DEV_PEER_REQUIREMENT)
 PARTNER=(k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items K2_TAKEOVER_RIG_SUCCESSOR
     takeover.json k5-home-takeover takeover-pending.json "This computer runs K5 now")
 
-usage() { echo "usage: $0 [--brand ID] <file or folder>... | --self-test" >&2; exit 2; }
+usage() { echo "usage: $0 [--brand ID] [--also WORD]... <file or folder>... | --self-test" >&2; exit 2; }
 
 # is_program <file>: it starts like a Mach-O (thin or universal), ELF or PE file.
 is_program() {
@@ -41,11 +44,40 @@ is_program() {
     return 1
 }
 
+# scan <file> <word>...: each word the file holds, once, as 'word' (in
+# its bytes) or 'word' (in a gzip member at byte N): the k5 program
+# carries the shell CLI as one gzip member, which plain strings can't read.
+scan() {
+    python3 -I - "$@" <<'PY'
+import sys, zlib
+path, words = sys.argv[1], list(dict.fromkeys(sys.argv[2:]))
+data = open(path, "rb").read()
+parts = [("", data)]
+at = data.find(b"\x1f\x8b\x08")
+while at != -1 and len(parts) < 64:
+    d = zlib.decompressobj(31)
+    try:
+        out = d.decompress(data[at:], 256 * 1024 * 1024)
+    except zlib.error:
+        out = b""
+    if out:
+        parts.append((" (in a gzip member at byte %d)" % at, out))
+    at = data.find(b"\x1f\x8b\x08", at + 1)
+for w in words:
+    b = w.encode()
+    for where, blob in parts:
+        if b in blob:
+            print("'%s'%s" % (w, where))
+            break
+PY
+}
+
 check() {
-    local brand="" files=() f
+    local brand="" files=() also=() f
     while [ $# -gt 0 ]; do
         case "$1" in
             --brand) [ $# -ge 2 ] || usage; brand="$2"; shift 2 ;;
+            --also) [ $# -ge 2 ] && [ -n "$2" ] || usage; also+=("$2"); shift 2 ;;
             --*) usage ;;
             *) files+=("$1"); shift ;;
         esac
@@ -64,6 +96,7 @@ check() {
         partner=1
         needles+=("${PARTNER[@]}")
     fi
+    needles+=(${also[@]+"${also[@]}"})
     local list=()
     for f in "${files[@]}"; do
         if [ -d "$f" ]; then
@@ -78,20 +111,16 @@ check() {
         fi
     done
     [ ${#list[@]} -gt 0 ] || { echo "bridge-release-strings: no program in ${files[*]}" >&2; exit 2; }
-    local found=0 n seen
+    local found=0 line
     for f in "${list[@]}"; do
-        seen=" "
-        for n in "${needles[@]}"; do
-            case "$seen" in *" $n "*) continue ;; esac
-            seen="$seen$n "
-            if grep -a -q -F -e "$n" -- "$f"; then
-                echo "bridge-release-strings: $f holds '$n'" >&2
-                found=$((found + 1))
-            fi
-        done
+        while IFS= read -r line; do
+            echo "bridge-release-strings: $f holds $line" >&2
+            found=$((found + 1))
+        done < <(scan "$f" "${needles[@]}")
     done
     local what="the rig and debug markers"
     [ "$partner" = 1 ] && what="$what and the switch's words (partner build)"
+    [ ${#also[@]} -gt 0 ] && what="$what and ${#also[@]} more word(s)"
     if [ "$found" -gt 0 ]; then
         echo "bridge-release-strings: REFUSED: $found finding(s) in ${#list[@]} file(s), brand $brand" >&2
         exit 1
@@ -128,6 +157,13 @@ PY
     mk serve 7f454c46 "k5-handover.sock" "takeover-pending.json" "--retire-k2-vault-keys" "--retire-k2-app-items"
     mk glued 7f454c46 "xxk5-handover-servedxx"
     mk marker 7f454c46 "takeover.json" "k5-home-takeover" "This computer runs K5 now: its home is K5's"
+    # A program carrying a shell script as a gzip member (as k5 does).
+    python3 - "$t/gz" <<'PY'
+import gzip, os, sys
+body = gzip.compress(b"#!/usr/bin/env bash\n# marker k5-home-takeover\necho 'This computer runs K5 now'\n")
+with open(sys.argv[1], "wb") as f:
+    f.write(bytes.fromhex("7f454c46") + os.urandom(32).replace(b"k", b"x") + b"\0" + body + b"\0tail")
+PY
     printf 'not a program\n' > "$t/notes.txt"
 
     run --brand k2 "$t/clean-elf" "$t/clean-macho"
@@ -162,6 +198,21 @@ PY
     done
     run --brand xy "$t/glued"
     [ "$rc" = 1 ] || die "a word inside a longer run is still found: $rc $out"; ok
+    # --also: one more word, in any brand (the k5 binary of brand k5 and
+    # the shell guard's marker).
+    run --brand k5 "$t/marker"
+    [ "$rc" = 0 ] || die "the marker words in brand k5, no --also: $rc $out"; ok
+    run --brand k5 --also k5-home-takeover --also "This computer runs K5 now" "$t/marker"
+    [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 2 finding(s) in 1 file(s), brand k5"* ]] || die "--also in brand k5: $rc $out"; ok
+    run --brand k5 --also k5-home-takeover "$t/clean-elf"
+    [ "$rc" = 0 ] && [[ "$out" == *"and 1 more word(s)"* ]] || die "--also on a clean file: $rc $out"; ok
+    run --brand k5 --also k5-home-takeover --also "This computer runs K5 now" "$t/gz"
+    [ "$rc" = 1 ] && [[ "$out" == *"holds 'k5-home-takeover' (in a gzip member at byte 37)"* ]] \
+        && [[ "$out" == *"REFUSED: 2 finding(s)"* ]] || die "a word inside a gzip member: $rc $out"; ok
+    run --brand xy "$t/gz"
+    [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 2 finding(s)"* ]] || die "partner words inside a gzip member: $rc $out"; ok
+    run --brand k5 --also "" "$t/clean-elf"
+    [ "$rc" = 2 ] || die "--also with no word: $rc $out"; ok
     # The rig's name counts once in a partner build, though both lists hold it.
     run --brand xy "$t/rig"
     [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 1 finding(s)"* ]] || die "the rig once: $out"; ok

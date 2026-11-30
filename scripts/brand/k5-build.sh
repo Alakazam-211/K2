@@ -21,6 +21,9 @@
 #    (scripts/brand/shipped-bins-linux.txt), the marked ones carrying the k5
 #    brand mark (scripts/brand/check-brand-mark.py), and k5's update family
 #    naming dl.k5.dev, never GitHub (scripts/brand/check-update-output.sh).
+#    No program holds a test-rig or debug marker, and k5's shell carries no
+#    K2 guard against K5's home (cli/src/prelude.sh's k5-bridge section is
+#    brand k2's; tests/packaging/bridge-release-strings.sh --also).
 #
 # A build meant to ship carries no placeholder key
 # (scripts/brand/check-no-placeholder-key.sh, at the start and again before
@@ -109,6 +112,10 @@ for b in $SHIPPED; do
 done
 step "the marked programs carry the k5 brand mark, and only it ($(echo $MARKED))"
 python3 scripts/brand/check-brand-mark.py --brand k5 $(for b in $MARKED; do printf '%s ' "$K5_TARGET/debug/$b"; done)
+
+step "no rig or debug marker in any program, and no K2 home guard in k5's shell (PRD bridge 6.4, 18)"
+bash tests/packaging/bridge-release-strings.sh --brand k5 $(for b in $SHIPPED; do printf '%s ' "$K5_TARGET/debug/$b"; done)
+bash tests/packaging/bridge-release-strings.sh --brand k5 --also k5-home-takeover --also "This computer runs K5 now" "$K5_TARGET/debug/k5-cli"
 
 step "k5's update family names dl.k5.dev, never GitHub"
 bash scripts/brand/check-update-output.sh "$K5_TARGET/debug/k5-cli" brand/k5

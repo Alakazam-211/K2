@@ -177,9 +177,7 @@ impl Ingress {
             let Some((name, _)) = line.split_once(':') else {
                 return false;
             };
-            let name = name.trim().to_ascii_lowercase();
-            matches!(name.as_str(), "x-forwarded-for" | "forwarded" | "x-real-ip")
-                || name.starts_with("tailscale-user-")
+            super::forwarded::names_a_proxy_hop(&name.trim().to_ascii_lowercase())
         });
         if proxied {
             Ingress::Lan
@@ -742,41 +740,8 @@ impl ThrottleKey {
     }
 }
 
-/// Parse one forwarded hop: a bare IP, `v4:port`, `[v6]` or `[v6]:port`,
-/// optionally quoted. IPv4-mapped IPv6 collapses to IPv4. Garbage → `None`.
-fn parse_hop_ip(hop: &str) -> Option<std::net::IpAddr> {
-    let s = hop.trim().trim_matches('"');
-    if s.is_empty() {
-        return None;
-    }
-    let ip = s
-        .parse::<std::net::IpAddr>()
-        .ok()
-        .or_else(|| s.parse::<std::net::SocketAddr>().ok().map(|a| a.ip()))
-        .or_else(|| {
-            s.strip_prefix('[')
-                .and_then(|r| r.strip_suffix(']'))
-                .and_then(|r| r.parse::<std::net::IpAddr>().ok())
-        })?;
-    Some(ip.to_canonical())
-}
-
-/// The right-most `X-Forwarded-For` hop (last header line, last entry) —
-/// the hop the nearest proxy appended. Never `CF-Connecting-IP`.
-fn rightmost_forwarded_ip(headers_blob: &str) -> Option<std::net::IpAddr> {
-    let mut last: Option<&str> = None;
-    for line in headers_blob.lines() {
-        let Some(colon) = line.find(':') else { continue };
-        let (name, rest) = line.split_at(colon);
-        if name.trim().eq_ignore_ascii_case("x-forwarded-for") {
-            let v = rest[1..].trim();
-            if !v.is_empty() {
-                last = Some(v);
-            }
-        }
-    }
-    parse_hop_ip(last?.rsplit(',').next()?)
-}
+// One reader for forwarded headers (0.46.20): `super::forwarded`.
+use super::forwarded::{parse_hop_ip, rightmost_forwarded_ip};
 
 /// `K2_LOGIN_TRUSTED_PROXIES`, parsed. Unparsable entries are skipped.
 fn trusted_proxies_from_env() -> Vec<std::net::IpAddr> {
@@ -823,16 +788,10 @@ fn proxied_client(
     headers_blob: &str,
     trusted: &[std::net::IpAddr],
 ) -> Option<std::net::IpAddr> {
-    let peer_trusted = match ingress {
-        Ingress::Loopback => peer.is_some_and(|p| p.is_loopback()),
-        // LM4: a loopback peer on `Lan` is a reclassified local proxy.
-        Ingress::Lan => peer.is_some_and(|p| p.is_loopback() || trusted.contains(&p)),
-        Ingress::Tunnel { .. } | Ingress::App => false,
-    };
-    if !peer_trusted {
-        return None;
-    }
-    rightmost_forwarded_ip(headers_blob).filter(|ip| !ip.is_loopback())
+    // `super::forwarded::Facts::voucher`: a loopback peer on `Loopback`, a
+    // loopback (LM4 local proxy) or listed peer on `Lan`; never the tunnel
+    // without a verified edge signature, never an App link.
+    super::forwarded::Facts::new(ingress, peer, trusted).client_ip(headers_blob)
 }
 
 /// T2/LM1/LM2 — Connect `/cli/auth/login` bucket.
@@ -854,7 +813,11 @@ fn login_throttle_key(
 ) -> ThrottleKey {
     match ingress {
         Ingress::Loopback => ThrottleKey::Uncapped,
-        Ingress::Tunnel { .. } => match attested_ip.and_then(parse_hop_ip).or(relay) {
+        Ingress::Tunnel { .. } => match super::forwarded::Facts::new(ingress, peer, trusted)
+            .edge_ip(attested_ip)
+            .client_ip(headers_blob)
+            .or(relay)
+        {
             Some(ip) => ThrottleKey::Client(ip.to_string()),
             None => ThrottleKey::TunnelShared,
         },
@@ -885,7 +848,8 @@ fn skin_login_throttle_key(
     relay: Option<std::net::IpAddr>,
 ) -> ThrottleKey {
     match ingress {
-        Ingress::Tunnel { .. } => match relay {
+        // No edge signs an app login: `Facts` names no client here.
+        Ingress::Tunnel { .. } => match super::forwarded::Facts::new(ingress, peer, trusted).client_ip(headers_blob).or(relay) {
             Some(ip) => ThrottleKey::Client(ip.to_string()),
             None => ThrottleKey::Uncapped,
         },
@@ -968,7 +932,11 @@ fn login_client_trust(
 ) -> ClientTrust {
     match ingress {
         Ingress::Loopback => ClientTrust::Local,
-        Ingress::Tunnel { .. } => match attested_ip.and_then(parse_hop_ip).or(relay) {
+        Ingress::Tunnel { .. } => match super::forwarded::Facts::new(ingress, peer, trusted)
+            .edge_ip(attested_ip)
+            .client_ip(headers_blob)
+            .or(relay)
+        {
             Some(_) => ClientTrust::Vouched,
             None => ClientTrust::Anonymous,
         },
@@ -1436,7 +1404,13 @@ async fn handle_one_request(
 
     // Hosted web cookie auth (PRD §2.3): Secure flag decision + web-client
     // header detection must run while the request head is still borrowed.
-    let request_secure = super::http::request_is_secure(&req);
+    // 0.46.20: one reader for forwarded headers (`super::forwarded`). A
+    // proxy's https claim counts only from a proxy this daemon trusts; on
+    // the tunnel that is a verified edge signature, so this first answer
+    // is the unsigned one and a signed sign-in re-asks below.
+    let trusted_proxies = trusted_proxies_from_env();
+    let forwarded = super::forwarded::Facts::new(ingress, peer_ip(stream), &trusted_proxies);
+    let request_secure = forwarded.secure(&req);
     let web_client_header = super::http::has_web_client_header(&req);
     // prd-e2e-push-v1 §7.1: a push key must not arrive through the Worker.
     let push_via_web = super::http::push_key_via_web_path(&req);
@@ -1788,7 +1762,7 @@ async fn handle_one_request(
     // not a public suffix, so SameSite does not stop a sibling `*.k2.dev`
     // page, and `X-K2-Client` is forged by the edge Worker. Refused BEFORE
     // any upgrade or handler.
-    if let Some(r) = super::http::cookie_origin_gate(cookie_gated, &headers_blob) {
+    if let Some(r) = super::http::cookie_origin_gate(cookie_gated, &headers_blob, &forwarded) {
         let _ = stream.read(&mut buf).await;
         super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         return DispatchOutcome::Done;
@@ -2076,6 +2050,10 @@ async fn handle_one_request(
             }
         }
     }
+
+    // 0.46.20: a sign-in whose edge signature verified above may carry the
+    // edge's https claim; nothing else on the tunnel does.
+    let request_secure = request_secure || forwarded.attested(attested.as_ref()).secure(&headers_blob);
 
     match path.as_str() {
         p if !ingress.is_tunnel() && crate::passport_routes::takes(p, is_post, &query, bearer_token.as_deref(), state.token.as_str()) => if !crate::passport_routes::serve_tcp(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },

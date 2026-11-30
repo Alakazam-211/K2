@@ -291,7 +291,7 @@ fn has_session_cookie(headers_blob: &str) -> bool {
 
 /// Hostname without a trailing `:port` (IPv4 / DNS). Skin Host matching
 /// does not need IPv6 — `skin.*` is always a DNS label.
-fn host_no_port(host: &str) -> &str {
+pub(crate) fn host_no_port(host: &str) -> &str {
     if let Some(stripped) = host.strip_prefix('[') {
         return stripped.split(']').next().unwrap_or(host);
     }
@@ -316,10 +316,11 @@ pub(crate) fn host_is_web_app(headers_blob: &str) -> bool {
 /// A belt only: the Worker sends `Host: <label>.k2.dev`, so the real
 /// guarantee is the phone's (it never sends `e2e` to an `.app.k2.dev` URL).
 pub(crate) fn push_key_via_web_path(headers_blob: &str) -> bool {
+    // A refusal marker only: an unvouched `X-Forwarded-Host` can only get
+    // this request refused (`super::forwarded`).
     has_web_client_header(headers_blob)
         || host_is_web_app(headers_blob)
-        || extract_header(headers_blob, "X-Forwarded-Host")
-            .is_some_and(|h| host_no_port(h).to_ascii_lowercase().contains(WEB_APP_HOST_MARKER))
+        || super::forwarded::marks_web_app_host(headers_blob, WEB_APP_HOST_MARKER)
 }
 
 /// Caddy front door: reserved `skin.*` **or** a nested Connect label
@@ -564,46 +565,15 @@ fn header_value_eq(headers_blob: &str, want_name: &str, want_value: &str) -> boo
     false
 }
 
-/// True when the request arrived over HTTPS as seen by the daemon —
-/// either `X-Forwarded-Proto: https` (Caddy / Cloudflare / relay) or a
-/// direct `Forwarded: proto=https` token. The daemon itself is plain
-/// HTTP behind the proxy, so there is no TLS socket to inspect.
-///
-/// **Dev / laptop Caddy:** when this returns false (local `http://127.0.0.1`),
-/// [`session_cookie_header`] omits the `Secure` attribute so the browser
-/// will store the cookie over plain HTTP. Production `<sub>.app.k2.dev`
-/// always terminates TLS and sets the header → Secure is on.
-pub(crate) fn request_is_secure(headers_blob: &str) -> bool {
-    for line in headers_blob.lines() {
-        let Some(colon) = line.find(':') else { continue };
-        let (name, rest) = line.split_at(colon);
-        let value = rest[1..].trim();
-        if name.eq_ignore_ascii_case("x-forwarded-proto") {
-            // May be a comma-separated chain; leftmost is the client proto.
-            let first = value.split(',').next().unwrap_or(value).trim();
-            if first.eq_ignore_ascii_case("https") {
-                return true;
-            }
-        }
-        if name.eq_ignore_ascii_case("forwarded") {
-            // RFC 7239: Forwarded: for=…;proto=https;…
-            for directive in value.split(';') {
-                let d = directive.trim();
-                if let Some(proto) = d.strip_prefix("proto=") {
-                    let proto = proto.trim().trim_matches('"');
-                    if proto.eq_ignore_ascii_case("https") {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
+// Whether a request arrived over https is `super::forwarded::Facts::secure`:
+// the connection's own TLS, or an https claim from a proxy this daemon
+// trusts (a verified edge signature on the tunnel). Local
+// `http://127.0.0.1` dev gets no `Secure` cookie; `<sub>.app.k2.dev`
+// through the signed edge, or the E2E splice, does.
 
 /// Build the `Set-Cookie` header **value** (no `Set-Cookie:` prefix) for a
 /// successful web login. `token` is the connect-user session token.
-/// `secure` should be [`request_is_secure`]; when false, `Secure` is
+/// `secure` should be `forwarded::Facts::secure`; when false, `Secure` is
 /// omitted for loopback HTTP dev. Max-Age aligns with the connect-users
 /// session TTL so the cookie and server record expire together.
 pub(crate) fn session_cookie_set_value(token: &str, secure: bool, max_age_secs: i64) -> String {
@@ -777,10 +747,11 @@ pub(crate) fn cookie_csrf_gate(
 //    label / Direct `front_door.url`, custom domains, loopback, LAN
 //    air-gap). Default ports fold (`https://x` == Host `x:443`). Host is
 //    set by the browser to the target, so a foreign page cannot make it
-//    match. `X-Forwarded-Host` (first value) counts the same way: a proxy
-//    (Caddy, the edge Worker) sets it, and a browser cannot attach it to
-//    a credentialed cross-origin request (the preflight fails) or to a WS
-//    handshake.
+//    match. `X-Forwarded-Host` (first value) counts the same way, but only
+//    when a proxy this daemon trusts set it (0.46.20): a local reverse
+//    proxy, a listed LAN proxy, or on the tunnel a request whose edge
+//    signature verified (`super::forwarded`). Unsigned on the tunnel, it
+//    is ignored and the request is judged by its own Host.
 // 2. Hosted web client: `https://<label>.app.k2.dev` when Host is
 //    `<label>.k2.dev` (one DNS label). The edge Worker proxies
 //    `<label>.app.k2.dev` → `<label>.k2.dev` and forwards Origin as-is.
@@ -847,7 +818,9 @@ fn fold_default_port(scheme: &str, authority: &str) -> String {
 
 /// Whether `origin` is one of the daemon's own origins for this request
 /// (same origin as Host, the hosted web client for this Host, or Tauri).
-pub(crate) fn origin_allowed(origin: &str, headers_blob: &str) -> bool {
+/// `facts`: the request's connection, which decides whether a proxy's
+/// `X-Forwarded-Host` / `X-Forwarded-Proto` count (`super::forwarded`).
+pub(crate) fn origin_allowed(origin: &str, headers_blob: &str, facts: &super::forwarded::Facts) -> bool {
     let o = origin.trim().to_ascii_lowercase();
     if TAURI_ORIGINS.contains(&o.as_str()) {
         return true;
@@ -858,18 +831,19 @@ pub(crate) fn origin_allowed(origin: &str, headers_blob: &str) -> bool {
     if scheme != "http" && scheme != "https" {
         return false;
     }
-    // A request that reached us over TLS (proxy says https) only accepts
-    // an https Origin; so does any `*.k2.dev` host (HSTS-preloaded `.dev`).
-    let https_only = request_is_secure(headers_blob);
+    // A request that reached us over TLS only accepts an https Origin; so
+    // does any `*.k2.dev` host (HSTS-preloaded `.dev`). An https claim
+    // nobody vouches for still narrows this (it can only refuse).
+    let https_only = facts.secure(headers_blob) || super::forwarded::claims_https(headers_blob);
     let origin_authority = fold_default_port(&scheme, &authority);
     // The daemon's own host names for this request: Host, plus the first
-    // `X-Forwarded-Host` value a proxy set (see the block comment above).
+    // `X-Forwarded-Host` value when a proxy this daemon trusts set it (a
+    // verified edge signature on the tunnel; see the block comment above).
     let mut hosts: Vec<String> = Vec::with_capacity(2);
     if let Some(h) = extract_host(headers_blob) {
         hosts.push(h.trim().to_ascii_lowercase());
     }
-    if let Some(h) = extract_header(headers_blob, "x-forwarded-host") {
-        let first = h.split(',').next().unwrap_or("").trim().to_ascii_lowercase();
+    if let Some(first) = facts.forwarded_host(headers_blob) {
         hosts.push(first);
     }
     for host in &hosts {
@@ -910,6 +884,7 @@ pub(crate) fn origin_allowed(origin: &str, headers_blob: &str) -> bool {
 pub(crate) fn cookie_origin_gate(
     cookie_only: bool,
     headers_blob: &str,
+    facts: &super::forwarded::Facts,
 ) -> Option<crate::cli_response::CliResponse> {
     if !cookie_only {
         return None;
@@ -933,7 +908,7 @@ pub(crate) fn cookie_origin_gate(
     match origins.as_slice() {
         [] => {}
         [one] => {
-            return if origin_allowed(one, headers_blob) { None } else { Some(refused()) };
+            return if origin_allowed(one, headers_blob, facts) { None } else { Some(refused()) };
         }
         _ => return Some(refused()),
     }
@@ -2620,8 +2595,13 @@ mod tests {
 
     // ── 0.44.4 cookie Origin gate ────────────────────────────────────
 
+    /// The gate as a loopback caller (a local proxy) sees it: forwarded
+    /// headers count there, as before 0.46.20. The tunnel's rule is in
+    /// `routes::forwarded_tests`.
     fn origin_gate(cookie_only: bool, head: &str) -> &'static str {
-        match cookie_origin_gate(cookie_only, head) {
+        let lo = Some(std::net::IpAddr::from([127, 0, 0, 1]));
+        let facts = crate::routes::forwarded::Facts::new(crate::routes::dispatcher::Ingress::Loopback, lo, &[]);
+        match cookie_origin_gate(cookie_only, head, &facts) {
             None => "pass",
             Some(r) => {
                 assert_eq!(r.status, "403 Forbidden");
@@ -2754,20 +2734,6 @@ mod tests {
         // And a body Origin does not turn a header-less request into a refusal.
         let body_only = "POST /x HTTP/1.1\r\nHost: a.k2.dev\r\n\r\nOrigin: https://evil.k2.dev\r\n";
         assert_eq!(origin_gate(true, body_only), "pass");
-    }
-
-    #[test]
-    fn request_is_secure_reads_x_forwarded_proto() {
-        assert!(request_is_secure(
-            "GET / HTTP/1.1\r\nX-Forwarded-Proto: https\r\nHost: x\r\n"
-        ));
-        assert!(request_is_secure(
-            "GET / HTTP/1.1\r\nX-Forwarded-Proto: https, http\r\n"
-        ));
-        assert!(!request_is_secure(
-            "GET / HTTP/1.1\r\nX-Forwarded-Proto: http\r\n"
-        ));
-        assert!(!request_is_secure("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n"));
     }
 
     #[test]

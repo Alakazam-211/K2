@@ -20,6 +20,9 @@ pub(crate) mod answer_probe;
 mod answer_probe_tests;
 pub mod dispatcher;
 pub mod http;
+pub(crate) mod forwarded;
+#[cfg(test)]
+mod forwarded_tests;
 pub mod route_policy;
 pub mod pass_gate;
 mod pass_read;

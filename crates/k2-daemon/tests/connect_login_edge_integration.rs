@@ -2014,6 +2014,96 @@ async fn anonymous_app_spray_closes_only_anonymous_app_logins() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// 0.46.20: a forwarded host or scheme counts on the tunnel only with a
+// verified edge signature (`routes::forwarded`). End to end, through the
+// real dispatcher: the sign-in cookie's Secure and the cookie Origin gate.
+// ─────────────────────────────────────────────────────────────────────
+
+fn login_cookie(r: &Resp, what: &str) -> String {
+    assert_eq!(r.status, 200, "{what}: login must succeed; body={}", r.body);
+    r.header("Set-Cookie").unwrap_or_else(|| panic!("{what}: a web login sets the session cookie; headers={}", r.headers))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed() {
+    let _g = lock();
+    with_temp_home(|| {
+        let signer = seed("fwduser", "password123", Role::Member);
+        // `any`: an unsigned (or wrongly signed) tunnel sign-in still runs.
+        set_ingress_mode("any");
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        let body = r#"{"username":"fwduser","password":"password123"}"#;
+        let web = ["X-K2-Client: web", "X-Forwarded-Proto: https", "Forwarded: proto=https"];
+        let host = format!("Host: {SUB}{}", k2_core::hosts::ZONE_SUFFIX);
+
+        // Unsigned: answered as its own (plain http) connection.
+        let mut headers: Vec<&str> = web.to_vec();
+        headers.push(&host);
+        let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &headers), "unsigned");
+        assert!(!cookie.contains("Secure"), "an unsigned https claim on the tunnel: {cookie}");
+
+        // Signed by a kid this server doesn't trust: unsigned.
+        let other = EdgeSigner::generate("k2-edge-not-ours").expect("other key");
+        let sig = format!("X-K2-Edge-Sig: {}", other.header("POST", LOGIN, SUB, now(), &random_nonce(), "203.0.113.9", body.as_bytes()));
+        let mut headers: Vec<&str> = web.to_vec();
+        headers.push(&host);
+        headers.push(&sig);
+        let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &headers), "unknown kid");
+        assert!(!cookie.contains("Secure"), "an unknown kid's signature is no signature: {cookie}");
+
+        // Validly signed: the edge's https claim counts.
+        let r = attested_login(&d, &signer, body, now(), &random_nonce(), "203.0.113.9", SUB, &web);
+        let cookie = login_cookie(&r, "signed");
+        assert!(cookie.contains("Secure"), "a signed https claim: {cookie}");
+
+        // Loopback (a local reverse proxy) is as before.
+        let cookie = login_cookie(&http(d.port, "POST", LOGIN, Some(body), &web), "loopback");
+        assert!(cookie.contains("Secure"), "a local proxy's https claim: {cookie}");
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_forwarded_host_counts_at_the_origin_gate_only_when_signed() {
+    let _g = lock();
+    with_temp_home(|| {
+        let _signer = seed("fwdorigin", "password123", Role::Member);
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        let r = http(d.port, "POST", LOGIN, Some(r#"{"username":"fwdorigin","password":"password123"}"#), &[]);
+        assert_eq!(r.status, 200, "loopback login; body={}", r.body);
+        let json: serde_json::Value = serde_json::from_str(&r.body).expect("login JSON");
+        let token = json["token"].as_str().expect("a session token").to_string();
+        let cookie = format!("Cookie: k2_session={token}");
+        let host = format!("Host: {SUB}{}", k2_core::hosts::ZONE_SUFFIX);
+        let whoami = |port: u16, extra: &[&str]| {
+            let mut headers: Vec<&str> = vec![&cookie];
+            headers.extend_from_slice(extra);
+            http(port, "GET", "/cli/auth/whoami", None, &headers)
+        };
+        let refused = |r: &Resp, what: &str| {
+            assert_eq!(r.status, 403, "{what} must be refused; body={}", r.body);
+            assert!(r.body.contains("origin_refused"), "{what}: {}", r.body);
+        };
+
+        // Unsigned on the tunnel: a made-up forwarded host is ignored and
+        // the request is judged by its real Host.
+        let fake = ["X-Forwarded-Host: evil.example", "X-Forwarded-Proto: https", "Origin: https://evil.example"];
+        let mut headers: Vec<&str> = vec![&host];
+        headers.extend_from_slice(&fake);
+        refused(&whoami(d.tunnel_port, &headers), "unsigned forwarded host on the tunnel");
+
+        // The hosted web client needs no forwarded host: its origin
+        // follows from the real Host.
+        let web_origin = format!("Origin: https://{}", k2_core::hosts::app_host(SUB));
+        let r = whoami(d.tunnel_port, &[&host, &web_origin, "X-K2-Client: web"]);
+        assert_eq!(r.status, 200, "the hosted web client through the edge; body={}", r.body);
+
+        // Loopback (a local reverse proxy): as before.
+        let r = whoami(d.port, &fake);
+        assert_eq!(r.status, 200, "a local proxy's forwarded host; body={}", r.body);
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // 0.46.18: a server's first owner login, claimed from the k2.dev
 // dashboard (`first_owner_claim`).
 // ─────────────────────────────────────────────────────────────────────

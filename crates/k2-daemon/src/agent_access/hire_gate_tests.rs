@@ -120,3 +120,34 @@ fn a_persons_dry_run_lists_what_the_hire_makes_off() {
     let hire_on = after.iter().find(|c| c["permission"] == "agents.hire").unwrap_or_else(|| panic!("{v}"));
     assert_eq!((hire_on["toggle"].as_str(), hire_on["setting"].as_str()), (Some("agents_hire"), Some("Let this agent hire agents")));
 }
+
+/// A step that makes several agents (a recipe) keeps each agent's switches
+/// apart: the same switch on two agents is listed for each, and each agent
+/// gets its own turn-on request, never merged under the first.
+#[test]
+fn a_step_with_several_agents_builds_one_request_per_agent() {
+    let _home = crate::test_support::TempHome::new();
+    let (a, b) = (super::tests::seed("rcpa"), super::tests::seed("rcpb"));
+    let ((), left) = hire_gate::with_switches_off(|| {
+        for (ws, t) in [(&a, "agents_hire"), (&b, "agents_hire"), (&b, "agents_manage")] {
+            let r = super::presence::require_for_loosening(&super::presence::Credential::OwnerToken, &super::presence::Loosening::new(&ws.id, t, None), super::presence::Proof::None);
+            assert!(r.is_err(), "a step never turns a switch on");
+        }
+    });
+    assert_eq!(left.len(), 3, "{left:?}");
+    let mut v = json!({ "ok": true });
+    hire_gate::add_notice(&mut v, &left);
+    assert!(v.get("turnOnRequest").is_none(), "two agents: no single request: {v}");
+    assert_eq!(
+        v["turnOnRequests"],
+        json!([
+            { "route": super::SET, "body": { "workspace": a.handle, "toggles": ["agents_hire"], "value": true } },
+            { "route": super::SET, "body": { "workspace": b.handle, "toggles": ["agents_hire", "agents_manage"], "value": true } },
+        ]),
+        "{v}"
+    );
+    assert_eq!(v["turnOn"][0]["workspace"], json!(a.handle));
+    let n = v["notice"].as_str().expect("notice");
+    assert!(n.contains(&format!("For {}: These switches are off: Let this agent hire agents.", a.handle)), "{n}");
+    assert!(n.contains(&format!("Settings → Agents → {} → Permissions", b.handle)), "{n}");
+}

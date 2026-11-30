@@ -612,6 +612,10 @@ export async function daemonCliGetText(
 /** The person's one confirm for a presence ask: the app's confirm sheet
  *  when it mounted one (Touch ID or a password, as the server offers),
  *  else Touch ID straight from the server. Null: none given. */
+export async function presenceConfirm(scope: ServerScope, ask: PresenceAsk): Promise<string | null> {
+  return confirmFor(scope, ask)
+}
+
 async function confirmFor(scope: ServerScope, ask: PresenceAsk): Promise<string | null> {
   const h = presenceHost()
   if (h) return h(scope, ask)

@@ -25,6 +25,8 @@ import { CLI_CONNECTED_RETRY_DELAYS_MS, withRemoteRetry } from '@/lib/remote-ret
 import type { AppSettingsResponse } from '@shared/types'
 import { withCliTokenQuery, withDaemonFetch } from '@/web/session-token'
 import { primaryScope } from '@/kessel/server-scope'
+import { DaemonHttpError } from '@/lib/daemon-http-error'
+import { hasConfirmToken, presenceAskOf } from '@/lib/presence-confirm'
 
 async function daemonUrl(path: string): Promise<string> {
   const creds = await getDaemonWs(primaryScope())
@@ -71,10 +73,31 @@ export async function settingsUpdate(
     )
     if (!res.ok) {
       const body = await res.text().catch(() => '')
+      // 0.46.20: raising a server-wide master (DNS, connections, remote
+      // messages, agent email) takes the person present: one confirm, then
+      // the same write once more (as daemonCliPost does for switches).
+      const ask = hasConfirmToken(updates) ? null : presenceAskOf(refusalOf(res.status, body))
+      if (ask) {
+        const { presenceConfirm } = await import('@/lib/daemon-cli')
+        const token = await presenceConfirm(primaryScope(), ask)
+        if (token) return settingsUpdate({ ...updates, confirmToken: token })
+      }
       throw new Error(`settings_update ${res.status}: ${body}`)
     }
     return (await res.json()) as AppSettingsResponse
   })
+}
+
+/** A refusal body as the daemon-cli helpers read it (`{error: {code, …}}`). */
+function refusalOf(status: number, body: string): DaemonHttpError | null {
+  try {
+    const e = (JSON.parse(body) as { error?: unknown }).error
+    if (!e || typeof e !== 'object') return null
+    const details = e as Record<string, unknown>
+    return new DaemonHttpError(String(details.hint ?? ''), status, typeof details.code === 'string' ? details.code : null, details)
+  } catch {
+    return null
+  }
 }
 
 /** POST `/cli/settings/reset` — restores defaults, deletes the Keychain

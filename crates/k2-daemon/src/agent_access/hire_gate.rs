@@ -93,7 +93,7 @@ pub(super) fn in_step(_cred: &Credential, act: &Loosening) -> Option<Result<Stri
     let code = if desktop { super::DESKTOP_ONLY } else { super::presence::CONFIRM_REQUIRED };
     STEP.with(|s| {
         if let Some(left) = s.borrow_mut().as_mut() {
-            if !left.iter().any(|l| l.toggle == toggle) {
+            if !left.iter().any(|l| l.toggle == toggle && l.handle == handle) {
                 left.push(Left { toggle, label, handle, code: code.to_string() });
             }
         }
@@ -101,34 +101,52 @@ pub(super) fn in_step(_cred: &Credential, act: &Loosening) -> Option<Result<Stri
     Some(Err(r))
 }
 
-/// The words that say which switches stayed off and how to turn them on.
-pub(crate) fn notice_text(left: &[Left], held: &[String]) -> Option<String> {
-    let handle = left.first().map(|l| l.handle.as_str()).unwrap_or("the agent");
-    let mut together: Vec<String> = held.to_vec();
-    together.extend(left.iter().filter(|l| !l.desktop_only()).map(|l| l.label.clone()));
-    together.dedup();
-    let alone: Vec<&str> = left.iter().filter(|l| l.desktop_only()).map(|l| l.label.as_str()).collect();
-    if together.is_empty() && alone.is_empty() {
-        return None;
-    }
-    let mut out = String::new();
-    if !together.is_empty() {
-        out.push_str(&format!(
-            "These switches are off: {}. Turn them on in Settings → Agents → {handle} → Permissions; one confirm (Touch ID or your password) turns them all on.",
-            together.join(", ")
-        ));
-    }
-    if !alone.is_empty() {
-        if !out.is_empty() {
-            out.push(' ');
+/// The agents a step left switches off on, in the order it met them (a
+/// recipe makes several).
+fn handles(left: &[Left]) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for l in left {
+        if !out.contains(&l.handle.as_str()) {
+            out.push(l.handle.as_str());
         }
-        out.push_str(&format!("Turn each of these on by itself at the desktop: {}.", alone.join(", ")));
     }
-    Some(out)
+    out
 }
 
-/// Add what stayed off to a hire's answer: `notice`, `turnOn` and
-/// `turnOnRequest` (the batch for all but the desktop-only set).
+/// The words that say which switches stayed off and how to turn them on,
+/// one agent at a time. `held`: what a recipe held off for every member.
+pub(crate) fn notice_text(left: &[Left], held: &[String]) -> Option<String> {
+    let agents = handles(left);
+    let single = agents.len() <= 1;
+    let mut parts: Vec<String> = Vec::new();
+    if !held.is_empty() && !single {
+        parts.push(format!("Held off for every member: {}.", held.join(", ")));
+    }
+    let groups: Vec<&str> = if agents.is_empty() { vec!["the agent"] } else { agents };
+    for handle in groups {
+        let mine = |l: &&Left| l.handle == handle;
+        let mut together: Vec<String> = if single { held.to_vec() } else { Vec::new() };
+        together.extend(left.iter().filter(mine).filter(|l| !l.desktop_only()).map(|l| l.label.clone()));
+        together.dedup();
+        let alone: Vec<&str> = left.iter().filter(mine).filter(|l| l.desktop_only()).map(|l| l.label.as_str()).collect();
+        let who = if single { String::new() } else { format!("For {handle}: ") };
+        if !together.is_empty() {
+            parts.push(format!(
+                "{who}These switches are off: {}. Turn them on in Settings → Agents → {handle} → Permissions; one confirm (Touch ID or your password) turns them all on.",
+                together.join(", ")
+            ));
+        }
+        if !alone.is_empty() {
+            parts.push(format!("{who}Turn each of these on by itself at the desktop: {}.", alone.join(", ")));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// Add what stayed off to a hire's answer: `notice`, `turnOn` (each switch
+/// with its agent) and the requests that turn them on, one per agent and
+/// never merged (`turnOnRequests`; `turnOnRequest` when there is one agent).
+/// The desktop-only set is in neither request.
 pub(crate) fn add_notice(v: &mut Value, left: &[Left]) {
     if left.is_empty() || !v.is_object() {
         return;
@@ -140,12 +158,21 @@ pub(crate) fn add_notice(v: &mut Value, left: &[Left]) {
         .iter()
         .map(|l| {
             let (toggle, core) = l.toggle.split_once(':').map_or((l.toggle.as_str(), None), |(t, c)| (t, Some(c)));
-            json!({ "toggle": toggle, "core": core, "setting": l.label, "desktopOnly": l.desktop_only() })
+            json!({ "workspace": l.handle, "toggle": toggle, "core": core, "setting": l.label, "desktopOnly": l.desktop_only() })
         })
         .collect();
-    let batch: Vec<&str> = left.iter().filter(|l| !l.desktop_only()).map(|l| l.toggle.as_str()).collect();
-    if let (false, Some(first)) = (batch.is_empty(), left.first()) {
-        v["turnOnRequest"] = json!({ "route": super::SET, "body": { "workspace": first.handle, "toggles": batch, "value": true } });
+    let requests: Vec<Value> = handles(left)
+        .into_iter()
+        .filter_map(|handle| {
+            let batch: Vec<&str> = left.iter().filter(|l| l.handle == handle && !l.desktop_only()).map(|l| l.toggle.as_str()).collect();
+            (!batch.is_empty()).then(|| json!({ "route": super::SET, "body": { "workspace": handle, "toggles": batch, "value": true } }))
+        })
+        .collect();
+    if requests.len() == 1 {
+        v["turnOnRequest"] = requests[0].clone();
+    }
+    if !requests.is_empty() {
+        v["turnOnRequests"] = json!(requests);
     }
 }
 

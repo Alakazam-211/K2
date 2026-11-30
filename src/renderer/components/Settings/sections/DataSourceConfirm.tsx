@@ -59,6 +59,9 @@ export interface ConfirmStepProps {
 export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel }: ConfirmStepProps): React.JSX.Element {
   const [state, setState] = useState<Step>({ step: 'starting' })
   const [hasPw, setHasPw] = useState(false)
+  /** The daemon's own words for what this confirm approves (`confirmText`:
+   *  an agent's switches and the agent, a plan), shown before any check. */
+  const [approves, setApproves] = useState<string | null>(null)
   const pwRef = useRef<HTMLInputElement>(null)
   const started = useRef(false)
 
@@ -78,8 +81,9 @@ export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel 
     started.current = true
     void (async () => {
       try {
-        const res = await daemonCliPost<{ methods: string[] }>(scope, 'vault/confirm/start', { action, secretId })
+        const res = await daemonCliPost<{ methods: string[]; confirmText?: unknown }>(scope, 'vault/confirm/start', { action, secretId })
         const { methods } = res
+        if (typeof res.confirmText === 'string' && res.confirmText.trim() !== '') setApproves(res.confirmText.trim())
         if (methods.includes('local-auth')) {
           setState({ step: 'mac' })
           await finish('local-auth')
@@ -116,6 +120,11 @@ export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel 
 
   return (
     <div className="space-y-1.5" data-testid="sources-confirm">
+      {approves && (
+        <p className="type-hint" data-testid="sources-confirm-approves">
+          You approve: {approves}
+        </p>
+      )}
       {state.step === 'starting' && <p className={`type-hint ${muted}`}>Asking the vault…</p>}
       {state.step === 'mac' && <p className={`type-hint ${muted}`}>Confirm on your Mac.</p>}
       {state.step === 'password' && (

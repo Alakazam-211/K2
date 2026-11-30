@@ -43,11 +43,11 @@ fn t47_restore_when_the_facts_hold_even_with_an_unreadable_flag() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn t47_no_restore_after_the_home_move_or_with_a_marker() {
     let kc = MemKeychain::new();
     // ~/.k2 a link: the home move began.
-    #[cfg(unix)]
     {
         let home = tmp();
         std::fs::create_dir_all(home.join(".k5")).unwrap();
@@ -145,6 +145,7 @@ fn restore_removes_both_flags() {
 // only; a K5 vault item refuses Restore whatever the file or K2's serve
 // record says.
 
+#[cfg(unix)]
 const SHA: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
 #[cfg(unix)]
@@ -158,11 +159,13 @@ fn write_handoff(home: &Path, state: &str) {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
+#[cfg(unix)]
 fn write_serve_record(home: &Path) {
     let rec = crate::k5_bridge::records::ServeRecord { v: 1, frozen_session_sha256: Some(SHA.into()), served_at: Some(1), ..Default::default() };
     crate::k5_bridge::records::write_serve_record(&home.join(".k2"), &rec).unwrap();
 }
 
+#[cfg(unix)]
 fn k5_item() -> MemKeychain {
     let kc = MemKeychain::new();
     kc.put_foreign(K5_VAULT_SERVICE, "kek", b"x");

@@ -235,6 +235,20 @@ BITES = [
     ("B70 the stored-row count finds nothing", "crates/k2-core/src/home_rewrite/count.rs",
      "    Ok(sqlite::plan(&conn, store, items, rule)?.len())", "    Ok(sqlite::plan(&conn, store, items, rule)?.len() * 0)",
      ["cargo", "test", "--locked", "-p", "k2-core", "--lib", "home_rewrite::tests::q19_rows_under_the_moved_home_are_counted_and_the_rollback_clears_them"]),
+    # v2.4, the Steward's Windows folder ruling (the rules run on every system).
+    ("B71 an elevated-made folder (owner Administrators) refused", C + "win_acl.rs",
+     "    trusted(owner, t)\n", "    owner == t.user.as_slice()\n",
+     ["cargo", "test", "--locked", "-p", "k2-client", "--lib", "k5_bridge::win_acl::tests::an_elevated_made_folder_is_accepted_by_a_normal_run"]),
+    ("B72 only the open groups refused (another user's write accepted)", C + "win_acl.rs",
+     "        return Err(format!(\"{dir} can be written by another user or group\"));",
+     "        if [&[1u8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0][..], &[1u8, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x21, 0x02, 0, 0][..], &[1u8, 1, 0, 0, 0, 0, 0, 5, 11, 0, 0, 0][..]].contains(&a.sid.as_slice()) {\n            return Err(format!(\"{dir} can be written by another user or group\"));\n        }",
+     ["cargo", "test", "--locked", "-p", "k2-client", "--lib", "k5_bridge::win_acl::tests::another_local_users_write_is_refused"]),
+    ("B73 WRITE_DAC not counted as a write (a custom group's accepted)", C + "win_acl.rs",
+     "    | 0x0004_0000 // WRITE_DAC\n", "",
+     ["cargo", "test", "--locked", "-p", "k2-client", "--lib", "k5_bridge::win_acl::tests::a_custom_groups_write_is_refused"]),
+    ("B74 any owner accepted", C + "win_acl.rs",
+     "    if !owner.is_some_and(|o| owner_accepted(o, t)) {", "    if owner.is_none() {",
+     ["cargo", "test", "--locked", "-p", "k2-client", "--lib", "k5_bridge::win_acl::tests::a_folder_owned_by_another_user_is_refused"]),
 ]
 
 caught, missed = [], []

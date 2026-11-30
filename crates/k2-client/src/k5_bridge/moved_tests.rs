@@ -4,7 +4,11 @@
 use super::*;
 use crate::takeover_marker::{write_marker, MarkerRecord};
 
+#[cfg(not(windows))]
 const K5D: &str = "/Applications/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k5-daemon";
+/// An absolute path on Windows (the marker's owner must be one).
+#[cfg(windows)]
+const K5D: &str = r"C:\Program Files\K5\k5-daemon.exe";
 
 /// Passes only K5D (a stand-in for the signature check).
 struct Code;

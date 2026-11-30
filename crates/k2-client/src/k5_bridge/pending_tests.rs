@@ -13,7 +13,9 @@ impl CodeCheck for NoCode {
 }
 
 /// Every program passes.
+#[cfg(unix)]
 struct AnyCode;
+#[cfg(unix)]
 impl CodeCheck for AnyCode {
     fn satisfies(&self, _: &Path, _: &str) -> Result<bool, String> {
         Ok(true)

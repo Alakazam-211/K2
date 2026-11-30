@@ -3,15 +3,20 @@
 
 use super::*;
 use crate::k5_bridge::keychain::MemKeychain;
+#[cfg(unix)]
 use crate::k5_bridge::pending::PENDING_FILE;
 use crate::k5_bridge::{APP_STATE_DIR, IMPORT_RECORD};
 
+#[cfg(unix)]
 const K5_DAEMON: &str = "/Applications/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k5-daemon";
+#[cfg(unix)]
 const VAULT_ID: &str = "2f6a3c1e-0000-4000-8000-000000000001";
 const SECRET: [u8; 32] = [42u8; 32];
 
 /// Satisfies the K5 daemon requirement only at [`K5_DAEMON`].
+#[cfg(unix)]
 struct Code;
+#[cfg(unix)]
 impl CodeCheck for Code {
     fn satisfies(&self, path: &Path, requirement: &str) -> Result<bool, String> {
         assert_eq!(requirement, developer_id_requirement(K5_DAEMON_ID));
@@ -20,7 +25,9 @@ impl CodeCheck for Code {
 }
 
 /// A vault header to hand back.
+#[cfg(unix)]
 struct Probe(VaultHeader);
+#[cfg(unix)]
 impl VaultProbe for Probe {
     fn header(&self, vault_dir: &Path, keys: &[&[u8]]) -> Result<VaultHeader, String> {
         assert!(vault_dir.ends_with("vault"));
@@ -29,10 +36,12 @@ impl VaultProbe for Probe {
     }
 }
 
+#[cfg(unix)]
 fn rewrapped() -> Probe {
     Probe(VaultHeader { vault_id: VAULT_ID.into(), gen: 6, a_k2_key_opens_it: false })
 }
 
+#[cfg(unix)]
 fn tmp() -> PathBuf {
     let d = std::env::temp_dir().join(format!("k5-retire-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&d).unwrap();
@@ -41,6 +50,7 @@ fn tmp() -> PathBuf {
 
 /// A home after a committed switch: ~/.k2 a link to ~/.k5, K5's marker,
 /// K5's import record `stored`.
+#[cfg(unix)]
 fn switched_home() -> PathBuf {
     let home = tmp();
     let k5 = home.join(".k5");
@@ -57,6 +67,7 @@ fn switched_home() -> PathBuf {
     home
 }
 
+#[cfg(unix)]
 fn k2_keychain() -> MemKeychain {
     let kc = MemKeychain::new();
     let v = vault_service();
@@ -73,6 +84,7 @@ fn k2_keychain() -> MemKeychain {
     kc
 }
 
+#[cfg(unix)]
 fn ctx<'a>(kc: &'a MemKeychain, home: &Path) -> Ctx<'a> {
     Ctx { keychain: kc, code: &Code, real_home: Some(home.to_path_buf()) }
 }

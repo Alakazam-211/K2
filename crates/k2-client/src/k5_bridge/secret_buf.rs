@@ -36,6 +36,8 @@ impl SecretBuf {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "more secret bytes than a handover holds"));
         }
         let buf = vec![0u8; capacity.max(1)].into_boxed_slice();
+        // Only Unix locks the pages (and so changes `locked` below).
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut out = SecretBuf { buf, len: 0, locked: false };
         #[cfg(unix)]
         {

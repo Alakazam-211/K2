@@ -668,7 +668,7 @@ describe('Thread overlay choice chips + secret field', () => {
         },
       },
     }
-    const row = (): void =>
+    const row = (): void => {
       renderInRoom(overlayRoom,
         <ThreadItemRow
           item={item}
@@ -681,6 +681,7 @@ describe('Thread overlay choice chips + secret field', () => {
           cardContext={{ workspace: 'grok', server: 'This computer' }}
         />,
       )
+    }
     row()
     const field = screen.getByTestId('thread-secret-field') as HTMLInputElement
     expect(field.type).toBe('password')

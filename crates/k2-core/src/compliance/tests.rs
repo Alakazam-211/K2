@@ -1096,3 +1096,128 @@ async fn turning_compliance_on_starts_the_scheduler() {
 
 #[path = "tests_blob_sweep.rs"]
 mod blob_sweep;
+
+// ── the owner split while it is unknown ─────────────────────────────────
+
+/// A collector whose checks depend on the owner split, passing every line.
+struct SplitDependent;
+
+static SPLIT_CHECKS: [CheckDef; 1] = [CheckDef {
+    id: "test.split",
+    area: Area::Access,
+    group: None,
+    title: "Depends on the owner split",
+    criteria: &[],
+    owner_self: OwnerLabel::Platform,
+    owner_hosted: OwnerLabel::Client,
+    fix: "Fix it.",
+}];
+
+impl Collector for SplitDependent {
+    fn id(&self) -> &'static str {
+        "test.split"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn area(&self) -> Area {
+        Area::Access
+    }
+    fn checks(&self) -> &'static [CheckDef] {
+        &SPLIT_CHECKS
+    }
+    fn collect(&self, _ctx: &CollectCtx) -> Result<Collected, CollectError> {
+        let facts = json!({"n": 1});
+        Ok(Collected {
+            raw: facts.to_string().into_bytes(),
+            media_type: "application/json",
+            query: "constant".into(),
+            source_kind: SourceKind::Constant,
+            source_ref: "test".into(),
+            facts,
+            redactions: Vec::new(),
+            window: None,
+        })
+    }
+    fn evaluate(&self, _facts: &Value, _ctx: &EvalCtx) -> Vec<CheckResult> {
+        vec![
+            CheckResult::server("test.split", Status::Pass, "Rule holds."),
+            CheckResult::item("test.split", Subject::new(SubjectKind::Login, "u_1", "alex", None), Status::Pass, "Named."),
+        ]
+    }
+    fn depends_on_owner_split(&self) -> bool {
+        true
+    }
+}
+
+/// While the owner split is unknown, a check that depends on it never
+/// shows a pass, on the check or an item; once the split is known again it
+/// does. Bite `unknownpass` (no hold on the card read) fails it.
+#[test]
+fn an_unknown_owner_split_never_shows_a_pass() {
+    use super::runner::OwnerSplit;
+    let rig = Rig::new(true);
+    let unknown = Arc::new(AtomicBool::new(false));
+    let mut env = rig.env();
+    let flag = Arc::clone(&unknown);
+    env.owner_split_now = Some(Arc::new(move || OwnerSplit {
+        mode: OwnerMode::Hosted,
+        unknown: flag.load(Ordering::SeqCst),
+        note: None,
+        store_seen: Some(false),
+        claim_seen: Some(false),
+    }));
+    let engine = Arc::new(Engine::new(env, vec![Arc::new(SplitDependent) as Arc<dyn Collector>]));
+    engine.run_now(RunRequest::manual("daemon", RunScope::All)).expect("run");
+    let card = engine.read_card().expect("card");
+    assert_eq!(card[0].status, Status::Pass, "known split: the check passes");
+    unknown.store(true, Ordering::SeqCst);
+    let card = engine.read_card().expect("card");
+    assert_eq!(card[0].status, Status::Unknown, "unknown split: never a pass");
+    assert_eq!(card[0].reason, super::view::SPLIT_UNKNOWN_REASON);
+    assert!(card[0].items.iter().all(|i| i.status != Status::Pass), "{:?}", card[0].items);
+    assert!(card.iter().all(|c| c.status != Status::Pass));
+}
+
+/// The store's v2 records what each run saw of the login store; a v1 file
+/// is upgraded once, and its old runs read as neither seen nor unseen.
+#[test]
+fn runs_record_what_they_saw_of_the_login_store() {
+    let rig = Rig::new(true);
+    assert_eq!(super::store::runs_saw_login_store(&rig.root), None, "no compliance.db");
+    let store = Store::open(&rig.root).expect("open");
+    store
+        .insert_run(&super::store::RunRow {
+            run_id: "cr_seen".into(),
+            trigger: Trigger::Manual,
+            triggered_by: "daemon".into(),
+            scope: "all".into(),
+            started_at: T0,
+            finished_at: None,
+            state: RunState::Running,
+            collectors_ok: 0,
+            collectors_failed: 0,
+            k2_version: "t".into(),
+            server_id: "s".into(),
+            note: None,
+        })
+        .expect("run");
+    assert_eq!(super::store::runs_saw_login_store(&rig.root), Some(false));
+    store.record_run_seen("cr_seen", Some(true), Some(false)).expect("seen");
+    assert_eq!(super::store::runs_saw_login_store(&rig.root), Some(true));
+    drop(store);
+    // A v1 file (from before 0.46.20) is upgraded in place.
+    let dir = TempDir::new("compliance-v1");
+    let root = dir.0.join("compliance");
+    std::fs::create_dir_all(&root).expect("root");
+    let conn = rusqlite::Connection::open(root.join(super::store::DB_FILE)).expect("db");
+    conn.execute_batch(super::store::SCHEMA_V1_FOR_TESTS).expect("v1");
+    conn.execute_batch("PRAGMA user_version = 1").expect("v1");
+    drop(conn);
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(false), "a v1 file has nothing seen");
+    drop(Store::open(&root).expect("upgrade"));
+    let conn = rusqlite::Connection::open(root.join(super::store::DB_FILE)).expect("db");
+    let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).expect("v");
+    assert_eq!(v, super::store::SCHEMA_VERSION);
+    conn.prepare("SELECT store_seen, claim_seen FROM compliance_runs").expect("the v2 columns");
+}

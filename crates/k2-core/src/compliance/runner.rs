@@ -113,13 +113,40 @@ impl RunEnv {
     }
 }
 
-/// The owner split as read now: the mode, and why a server reads hosted
-/// when the reason is a fault the card should name (a claim store that is
-/// missing or can't be read).
+/// The owner split as read now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnerSplit {
+    /// The mode the owner labels and the checks use. `Hosted` when the
+    /// split is unknown: no claim that needs "self-hosted" is made.
     pub mode: OwnerMode,
+    /// Whether this server is rented can't be told (the login store is
+    /// missing and logins were used here). The card shows `unknown`, and no
+    /// check whose result depends on the split shows a pass
+    /// ([`super::view::hold_split_passes`]).
+    pub unknown: bool,
+    /// Why, when the reason is one the card should name (the login store
+    /// missing or unreadable, or no logins yet).
     pub note: Option<&'static str>,
+    /// What this read saw, recorded on each run (`store_seen`,
+    /// `claim_seen`); None when the daemon didn't read it (tests).
+    pub store_seen: Option<bool>,
+    pub claim_seen: Option<bool>,
+}
+
+impl OwnerSplit {
+    /// A split from a fixed mode (no live read).
+    pub fn fixed(mode: OwnerMode) -> Self {
+        Self { mode, unknown: false, note: None, store_seen: None, claim_seen: None }
+    }
+
+    /// The card's `ownerSplit`: `self`, `hosted` or `unknown`.
+    pub fn wire(&self) -> &'static str {
+        if self.unknown {
+            "unknown"
+        } else {
+            self.mode.as_str()
+        }
+    }
 }
 
 impl RunEnv {
@@ -127,7 +154,7 @@ impl RunEnv {
     pub fn owner_split(&self) -> OwnerSplit {
         match &self.owner_split_now {
             Some(f) => f(),
-            None => OwnerSplit { mode: self.owner_mode, note: None },
+            None => OwnerSplit::fixed(self.owner_mode),
         }
     }
 }
@@ -426,7 +453,12 @@ impl Engine {
             Some(s) => s.latest_results()?,
             None => Vec::new(),
         };
-        Ok(build_card(&self.collectors, &rows, (self.env.now)(), self.env.owner_split().mode))
+        let split = self.env.owner_split();
+        let mut card = build_card(&self.collectors, &rows, (self.env.now)(), split.mode);
+        if split.unknown {
+            super::view::hold_split_passes(&mut card, &self.collectors);
+        }
+        Ok(card)
     }
 
     /// Start a run in the background; returns its id at once. A second
@@ -518,6 +550,7 @@ impl Engine {
             // row still `running` is one whose final write failed (or a
             // stopped daemon's), and it is marked failed before this run.
             s.mark_interrupted(started)?;
+            let split = self.env.owner_split();
             s.insert_run(&RunRow {
                 run_id: run_id.to_string(),
                 trigger: req.trigger,
@@ -532,6 +565,9 @@ impl Engine {
                 server_id: self.env.server_id.clone(),
                 note: None,
             })?;
+            // What the login store looked like at this run, so a later
+            // missing store isn't taken for a box that never had logins.
+            s.record_run_seen(run_id, split.store_seen, split.claim_seen)?;
         }
         let mut out = RunOutcome {
             run_id: run_id.to_string(),

@@ -4,7 +4,8 @@
 # back. Run on a compute node from a clean checkout:
 #   bash scripts/test/compliance-r0-followups-bites.sh
 # BITES=<word> runs only the bites whose name holds it
-# (pathlist stuckrun stuckread missingself nonote).
+# (pathlist stuckrun stuckread marker fresh seen norecord logins ownertoken
+# allgone unreadable nonote unknownpass).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -70,22 +71,52 @@ bite "stuckread: a read after a restart leaves a stuck row running" crates/k2-co
     "" \
     "compliance::tests::blob_sweep::a_run_left_running_by_a_failed_final_write"
 
-# (c) A missing claim store reads as never claimed (self-hosted), or the
-# card stops saying why it reads hosted.
-bite "missingself: a missing claim store reads as never claimed" crates/k2-daemon/src/compliance_routes.rs \
-    "    if !k2_core::connect_users::store_present() {
-        return ClaimRead::StoreMissing;
-    }" \
-    "" \
-    "compliance_a_missing_claim_store|compliance_owner_mode_is_the_marker" k2-daemon
-bite "missingrule: the rule lets a missing store through as self-hosted" crates/k2-daemon/src/compliance_routes.rs \
-    "    if !marker && claim == ClaimRead::Unclaimed {" \
-    "    if !marker && matches!(claim, ClaimRead::Unclaimed | ClaimRead::StoreMissing) {" \
-    "compliance_a_missing_claim_store|compliance_owner_mode_is_the_marker" k2-daemon
-bite "nonote: the card stops saying the claim store is missing" crates/k2-daemon/src/compliance_routes.rs \
+# (c) The owner split (the Steward's rule): one bite per case, and the
+# record each run keeps, and the hold that keeps an unknown split from
+# showing a pass.
+D=crates/k2-daemon/src/compliance_routes.rs
+bite "marker: the hosted marker no longer reads hosted" "$D" \
+    "    if f.marker || f.claim == ClaimRead::Claimed {" \
+    "    if f.claim == ClaimRead::Claimed {" \
+    "compliance_owner_split_rule_cases" k2-daemon
+bite "fresh: a fresh box reads hosted, not no logins yet" "$D" \
+    "        ClaimRead::StoreMissing => split(OwnerMode::SelfHosted, false, Some(NO_LOGINS_YET))," \
+    "        ClaimRead::StoreMissing => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING))," \
+    "compliance_split_a_fresh_box" k2-daemon
+bite "seen: a run that saw the store is ignored" "$D" \
+    "        ClaimRead::StoreMissing if f.seen_before =>" \
+    "        ClaimRead::StoreMissing if false && f.seen_before =>" \
+    "compliance_split_a_store_deleted_after_a_run" k2-daemon
+bite "norecord: runs stop recording what they saw" crates/k2-core/src/compliance/runner.rs \
+    "            s.record_run_seen(run_id, split.store_seen, split.claim_seen)?;" \
+    "            let _ = &split;" \
+    "compliance_split_a_store_deleted_after_a_run" k2-daemon
+bite "logins: logins in the sign-in log are ignored" "$D" \
+    "        ClaimRead::StoreMissing if f.logins_used =>" \
+    "        ClaimRead::StoreMissing if false && f.logins_used =>" \
+    "compliance_split_store_and_compliance_db_gone_with_logins" k2-daemon
+bite "ownertoken: the owner token's own lines count as a login" crates/k2-core/src/auth_audit.rs \
+    '&& user != "owner-token"' \
+    '&& !user.is_empty()' \
+    "compliance_split_failed_signins_and_the_owner_token" k2-daemon
+bite "allgone: the card stops naming the gap" "$D" \
+    "        \"notCovered\": [OWNER_SPLIT_NOT_COVERED]," \
+    "        \"notCovered\": Vec::<&str>::new()," \
+    "compliance_split_store_db_and_log_all_gone" k2-daemon
+bite "unreadable: an unreadable store reads self-hosted" "$D" \
+    "        ClaimRead::StoreUnreadable => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE))," \
+    "        ClaimRead::StoreUnreadable => split(OwnerMode::SelfHosted, false, None)," \
+    "compliance_split_an_unreadable_store" k2-daemon
+bite "nonote: the card stops saying why" "$D" \
     "        \"ownerSplitNote\": split.note," \
     "        \"ownerSplitNote\": Option::<&str>::None," \
-    "compliance_a_missing_claim_store" k2-daemon
+    "compliance_split_a_fresh_box" k2-daemon
+bite "unknownpass: an unknown split shows a pass" crates/k2-core/src/compliance/runner.rs \
+    "        if split.unknown {
+            super::view::hold_split_passes(&mut card, &self.collectors);
+        }" \
+    "        let _ = split.unknown;" \
+    "compliance::tests::an_unknown_owner_split_never_shows_a_pass"
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

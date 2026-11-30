@@ -174,12 +174,23 @@ pub(crate) enum ClaimRead {
     StoreUnreadable,
 }
 
-/// The card's note when the claim store is missing.
+/// The card's note: the login store is missing, and an earlier run saw it
+/// (or its claim record) on this server.
 pub const CLAIM_STORE_MISSING: &str =
-    "The login store (connect-users.json) is missing, so this server can't show it was never rented. It is treated as run by a hosting provider until the store is back.";
+    "The login store (connect-users.json) is missing, but an earlier check saw it on this server. It is treated as run by a hosting provider until the store is back.";
+/// The card's note: the login store is missing, no run saw it, and the
+/// sign-in log shows logins were used here.
+pub const CLAIM_STORE_MISSING_LOGINS: &str =
+    "The login store (connect-users.json) is missing, and the sign-in log shows logins were used here. Whether a hosting provider runs this server can't be told, so checks that depend on it can't pass until the store is back.";
+/// The card's note: a box with no login store and no sign of a login.
+pub const NO_LOGINS_YET: &str =
+    "No logins yet: this server has no login store (connect-users.json), and nothing shows a login was ever used here.";
 /// The card's note when the claim store can't be read.
 pub const CLAIM_STORE_UNREADABLE: &str =
     "The login store (connect-users.json) can't be read, so this server can't show it was never rented. It is treated as run by a hosting provider until the store reads again.";
+/// What the owner split can't tell apart (the card's `notCovered`).
+pub const OWNER_SPLIT_NOT_COVERED: &str =
+    "A server whose login store, compliance store and sign-in log were all deleted together reads as having no logins yet.";
 
 fn claim_read() -> ClaimRead {
     if !k2_core::connect_users::store_present() {
@@ -192,28 +203,57 @@ fn claim_read() -> ClaimRead {
     }
 }
 
+/// What the split is decided from. `seen_before` and `logins_used` are read
+/// only when the login store is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SplitFacts {
+    /// The trusted hosted-claim marker.
+    pub marker: bool,
+    pub claim: ClaimRead,
+    /// A kept compliance run saw the login store or its claim record.
+    pub seen_before: bool,
+    /// The sign-in log shows a login (not the owner token) was used here.
+    pub logins_used: bool,
+}
+
 /// [`owner_mode`] with the card's note: read now, every time.
 pub fn owner_split() -> OwnerSplit {
     let (path, uid) = crate::first_owner_claim::marker_location();
     let marker = crate::first_owner_claim::marker_ok(&path, uid).is_ok();
     let claim = claim_read();
-    let note = match claim {
-        ClaimRead::StoreMissing => Some(CLAIM_STORE_MISSING),
-        ClaimRead::StoreUnreadable => Some(CLAIM_STORE_UNREADABLE),
-        _ => None,
+    let (seen_before, logins_used) = if claim == ClaimRead::StoreMissing {
+        let root = k2_core::compliance::default_root();
+        (cc::store::runs_saw_login_store(&root).unwrap_or(false), k2_core::auth_audit::shows_a_login())
+    } else {
+        (false, false)
     };
-    OwnerSplit { mode: owner_mode_from(marker, claim), note }
+    split_from(SplitFacts { marker, claim, seen_before, logins_used })
 }
 
-/// [`owner_mode`]'s rule: hosted when the marker is trusted or the claim
-/// record exists, and (fail closed) when the claim store is missing or
-/// unreadable. Self-hosted only with no marker and a store that reads as
-/// never claimed.
-pub(crate) fn owner_mode_from(marker: bool, claim: ClaimRead) -> OwnerMode {
-    if !marker && claim == ClaimRead::Unclaimed {
-        OwnerMode::SelfHosted
-    } else {
-        OwnerMode::Hosted
+/// The owner split rule (§3.7, 0.46.20):
+/// - the marker or the claim record: hosted;
+/// - a login store that can't be read: hosted;
+/// - a missing login store that a kept run saw: hosted, with a note;
+/// - a missing store no run saw, with logins used here (the sign-in log):
+///   unknown. No claim that needs "self-hosted" is made (the labels read
+///   hosted) and no split-dependent check shows a pass;
+/// - a missing store and no sign of a login: no logins yet (self-hosted,
+///   unclaimed), with a note;
+/// - a store that reads as never claimed: self-hosted.
+pub(crate) fn split_from(f: SplitFacts) -> OwnerSplit {
+    let store_seen = Some(matches!(f.claim, ClaimRead::Claimed | ClaimRead::Unclaimed | ClaimRead::StoreUnreadable));
+    let claim_seen = Some(f.claim == ClaimRead::Claimed);
+    let split = |mode, unknown, note| OwnerSplit { mode, unknown, note, store_seen, claim_seen };
+    if f.marker || f.claim == ClaimRead::Claimed {
+        return split(OwnerMode::Hosted, false, None);
+    }
+    match f.claim {
+        ClaimRead::Unclaimed => split(OwnerMode::SelfHosted, false, None),
+        ClaimRead::StoreUnreadable => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE)),
+        ClaimRead::StoreMissing if f.seen_before => split(OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)),
+        ClaimRead::StoreMissing if f.logins_used => split(OwnerMode::Hosted, true, Some(CLAIM_STORE_MISSING_LOGINS)),
+        ClaimRead::StoreMissing => split(OwnerMode::SelfHosted, false, Some(NO_LOGINS_YET)),
+        ClaimRead::Claimed => split(OwnerMode::Hosted, false, None),
     }
 }
 
@@ -750,8 +790,9 @@ pub fn card_json(engine: &Engine, scope: &Scope, checks: &[CheckView], last_run:
         "banner": BANNER,
         "enabled": engine.enabled(),
         "viewer": { "role": scope.role().as_str(), "scope": seen },
-        "ownerSplit": split.mode.as_str(),
+        "ownerSplit": split.wire(),
         "ownerSplitNote": split.note,
+        "notCovered": [OWNER_SPLIT_NOT_COVERED],
         "lastRun": last_run,
         "summary": counts(checks.iter().map(|c| c.status)),
         "areas": areas_json(checks),
@@ -1070,7 +1111,11 @@ fn run(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8]) -> CliResponse {
     match ctx.engine.run_now(RunRequest::ephemeral(by, scope)) {
         Ok(out) => {
             let finished = (ctx.engine.env().now)();
-            let checks = out.card(ctx.engine.collectors(), finished, ctx.engine.env().owner_split().mode);
+            let split = ctx.engine.env().owner_split();
+            let mut checks = out.card(ctx.engine.collectors(), finished, split.mode);
+            if split.unknown {
+                cc::view::hold_split_passes(&mut checks, ctx.engine.collectors());
+            }
             let (scope, seen) = match filter_for(viewer, checks) {
                 Ok(x) => x,
                 Err(r) => return r,

@@ -150,6 +150,10 @@ impl Collector for Users {
     fn checks(&self) -> &'static [CheckDef] {
         &USERS_CHECKS
     }
+    /// A rented server's operations login reads as the provider's.
+    fn depends_on_owner_split(&self) -> bool {
+        true
+    }
 
     fn collect(&self, ctx: &CollectCtx) -> Result<Collected, CollectError> {
         let src = read_users_file(&ctx.k2_home)?;

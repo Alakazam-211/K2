@@ -224,6 +224,13 @@ pub trait Collector: Send + Sync {
     fn follow_up_after(&self, _facts: &Value) -> Option<Duration> {
         None
     }
+    /// Whether this collector's results depend on the owner split (a
+    /// rented server reads its operations login differently). While the
+    /// split is unknown, none of its checks shows a pass.
+    fn depends_on_owner_split(&self) -> bool {
+        false
+    }
+
     /// An item whose owner label differs from its check's, e.g. the
     /// `k2cloud` login on a hosted server (§4.1: labelled `alakazam` while
     /// `access.named_logins` is `client`). Derived from the binary's rules

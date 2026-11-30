@@ -235,6 +235,34 @@ pub fn read_all() -> Result<Vec<serde_json::Value>, String> {
     Ok(out)
 }
 
+/// Whether the log (either generation) shows a login was ever used here:
+/// a line with outcome `ok` naming a user other than the owner token
+/// (`login`, `add-user`, `set-password`, `change-password`, `logout`, …).
+/// A failed attempt never counts (its name is whatever was typed). Reads
+/// line by line and stops at the first; no lock is taken (a torn line is
+/// skipped). A log that can't be read counts as showing one (the caller
+/// fails closed). Reads only the `event`, `user` and `outcome` fields.
+pub fn shows_a_login() -> bool {
+    use std::io::BufRead;
+    for file in [rotated_path(), path()] {
+        let f = match std::fs::File::open(&file) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return true,
+        };
+        for line in std::io::BufReader::new(f).lines() {
+            let Ok(line) = line else { return true };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            let s = |k: &str| v.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+            let user = s("user").trim();
+            if s("outcome") == "ok" && !s("event").is_empty() && !user.is_empty() && user != "owner-token" && user != "-" {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

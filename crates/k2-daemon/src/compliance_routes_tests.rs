@@ -1039,49 +1039,146 @@ fn compliance_fresh_box_is_off_and_collects_nothing() {
     assert_eq!(any_db(&home), None, "no compliance.db (or -wal, -shm) under HOME");
 }
 
-/// M1: hosted is the trusted marker OR the claim record; and, failing
-/// closed, a claim store that is missing or can't be read.
+/// The owner split rule, every case through [`split_from`].
 #[test]
-fn compliance_owner_mode_is_the_marker_or_the_claim_record() {
+fn compliance_owner_split_rule_cases() {
     use ClaimRead::*;
-    assert_eq!(owner_mode_from(false, Unclaimed), OwnerMode::SelfHosted);
-    assert_eq!(owner_mode_from(true, Unclaimed), OwnerMode::Hosted, "an open claim");
-    assert_eq!(owner_mode_from(false, Claimed), OwnerMode::Hosted, "claimed, marker removed");
-    assert_eq!(owner_mode_from(true, Claimed), OwnerMode::Hosted);
-    assert_eq!(owner_mode_from(false, StoreMissing), OwnerMode::Hosted, "a removed claim store");
-    assert_eq!(owner_mode_from(false, StoreUnreadable), OwnerMode::Hosted, "an unreadable claim store");
+    let f = |marker, claim, seen_before, logins_used| split_from(SplitFacts { marker, claim, seen_before, logins_used });
+    // A store that reads as never claimed: self-hosted.
+    let s = f(false, Unclaimed, false, false);
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::SelfHosted, false, None));
+    // The marker, or the claim record: hosted, whatever else.
+    for claim in [Unclaimed, Claimed, StoreMissing, StoreUnreadable] {
+        let s = f(true, claim, false, true);
+        assert_eq!((s.mode, s.unknown), (OwnerMode::Hosted, false), "the marker with {claim:?}");
+    }
+    assert_eq!(f(false, Claimed, false, false).mode, OwnerMode::Hosted, "claimed, marker removed");
+    // Unreadable: hosted, with its note.
+    let s = f(false, StoreUnreadable, false, false);
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE)));
+    // Missing and seen by a run: hosted.
+    let s = f(false, StoreMissing, true, true);
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)));
+    // Missing, unseen, logins used: unknown, read as hosted for every claim.
+    let s = f(false, StoreMissing, false, true);
+    assert_eq!((s.mode, s.unknown, s.note, s.wire()), (OwnerMode::Hosted, true, Some(CLAIM_STORE_MISSING_LOGINS), "unknown"));
+    // Missing, unseen, no sign: no logins yet.
+    let s = f(false, StoreMissing, false, false);
+    assert_eq!((s.mode, s.unknown, s.note, s.wire()), (OwnerMode::SelfHosted, false, Some(NO_LOGINS_YET), "self"));
+    // What each run records.
+    assert_eq!((f(false, Claimed, false, false).store_seen, f(false, Claimed, false, false).claim_seen), (Some(true), Some(true)));
+    assert_eq!((f(false, Unclaimed, false, false).store_seen, f(false, Unclaimed, false, false).claim_seen), (Some(true), Some(false)));
+    assert_eq!(f(false, StoreMissing, false, false).store_seen, Some(false));
 }
 
-/// A fresh test home's login store: there, and never claimed.
+/// A test home's login store: there, and never claimed.
 fn empty_user_store() {
     std::fs::write(k2_core::connect_users::store_path(), "{}").expect("the login store");
 }
 
-/// The claim store removed: the server reads hosted (fail closed, never
-/// self-hosted), the card says why in `ownerSplitNote`, and the split is
-/// read live, so the engine made before the removal sees it too.
+/// A sign-in by a login, in the sign-in log.
+fn a_login_in_the_audit_log() {
+    k2_core::auth_audit::try_record(&k2_core::auth_audit::AuditEvent::new("login", "alice", "ok", "loopback", "127.0.0.1", "web")).expect("an audit line");
+}
+
+fn split_card(e: &Engine) -> Value {
+    card_json(e, &Scope::Server { role: ViewerRole::Owner }, &[], Value::Null, k2_core::compliance::now_ms())
+}
+
+/// Case: a fresh box (no login store, no compliance store, no sign-in
+/// log): no logins yet, self-hosted with the note, and the gap named in
+/// `notCovered`.
 #[test]
-fn compliance_a_missing_claim_store_reads_hosted_and_the_card_says_so() {
+fn compliance_split_a_fresh_box_reads_no_logins_yet() {
     let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
-    let (marker, _) = crate::first_owner_claim::marker_location();
-    assert!(!marker.exists(), "no marker");
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::SelfHosted, false, Some(NO_LOGINS_YET)));
+    let v = split_card(&Engine::new(run_env(), Vec::new()));
+    assert_eq!(v["ownerSplit"], "self");
+    assert_eq!(v["ownerSplitNote"], NO_LOGINS_YET);
+    assert_eq!(v["notCovered"], json!([OWNER_SPLIT_NOT_COVERED]));
+}
+
+/// Case: the store deleted after a run that saw it: hosted. The run
+/// recorded `store_seen` itself (through the daemon's live split), and the
+/// engine made before the deletion reads it now.
+#[test]
+fn compliance_split_a_store_deleted_after_a_run_that_saw_it_reads_hosted() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    k2_core::app_settings::update(json!({ "compliance": { "enabled": true } })).expect("on");
     empty_user_store();
     let engine = Engine::new(run_env(), Vec::new());
-    let card = |e: &Engine| card_json(e, &Scope::Server { role: ViewerRole::Owner }, &[], Value::Null, k2_core::compliance::now_ms());
-    assert_eq!(owner_mode(), OwnerMode::SelfHosted, "a store that reads as never claimed");
-    let v = card(&engine);
-    assert_eq!(v["ownerSplit"], "self");
-    assert_eq!(v["ownerSplitNote"], Value::Null);
-    std::fs::remove_file(k2_core::connect_users::store_path()).expect("remove the login store");
-    assert_eq!(owner_split(), OwnerSplit { mode: OwnerMode::Hosted, note: Some(CLAIM_STORE_MISSING) });
-    let v = card(&engine);
-    assert_eq!(v["ownerSplit"], "hosted", "the engine made earlier reads it now");
+    engine.run_now(RunRequest::manual("daemon", RunScope::All)).expect("a run");
+    assert_eq!(cc::store::runs_saw_login_store(&k2_core::compliance::default_root()), Some(true), "the run recorded it");
+    std::fs::remove_file(k2_core::connect_users::store_path()).expect("delete the store");
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_MISSING)));
+    let v = split_card(&engine);
+    assert_eq!(v["ownerSplit"], "hosted");
     assert_eq!(v["ownerSplitNote"], CLAIM_STORE_MISSING);
-    std::fs::write(k2_core::connect_users::store_path(), "not json").expect("a broken store");
-    assert_eq!(owner_split(), OwnerSplit { mode: OwnerMode::Hosted, note: Some(CLAIM_STORE_UNREADABLE) });
+}
+
+/// Case: the store and compliance.db deleted, with login lines in the
+/// sign-in log: unknown. No claim needs "self-hosted" (the split's mode is
+/// hosted), and the card says unknown.
+#[test]
+fn compliance_split_store_and_compliance_db_gone_with_logins_in_the_log_reads_unknown() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    a_login_in_the_audit_log();
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, true, Some(CLAIM_STORE_MISSING_LOGINS)));
+    let v = split_card(&Engine::new(run_env(), Vec::new()));
+    assert_eq!(v["ownerSplit"], "unknown");
+    assert_eq!(v["ownerSplitNote"], CLAIM_STORE_MISSING_LOGINS);
+}
+
+/// A failed sign-in (whatever name was typed) and the owner token's own
+/// lines are no sign that a login was used.
+#[test]
+fn compliance_split_failed_signins_and_the_owner_token_are_no_sign_of_a_login() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    k2_core::auth_audit::try_record(&k2_core::auth_audit::AuditEvent::new("login", "mallory", "bad_creds", "lan", "10.0.0.9", "web")).expect("line");
+    k2_core::auth_audit::try_record(&k2_core::auth_audit::AuditEvent::new("rotate-token", "owner-token", "ok", "loopback", "-", "api")).expect("line");
+    let s = owner_split();
+    assert_eq!((s.unknown, s.note), (false, Some(NO_LOGINS_YET)), "no login was used");
+}
+
+/// Case: the store, compliance.db and the sign-in log all gone (after all
+/// three were there): no logins yet. This is the gap `notCovered` names.
+#[test]
+fn compliance_split_store_db_and_log_all_gone_reads_no_logins_yet_with_the_gap_named() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    k2_core::app_settings::update(json!({ "compliance": { "enabled": true } })).expect("on");
     empty_user_store();
-    assert_eq!(card(&engine)["ownerSplit"], "self", "back once the store is back");
+    let engine = Engine::new(run_env(), Vec::new());
+    engine.run_now(RunRequest::manual("daemon", RunScope::All)).expect("a run");
+    a_login_in_the_audit_log();
+    std::fs::remove_file(k2_core::connect_users::store_path()).expect("store");
+    std::fs::remove_dir_all(k2_core::compliance::default_root()).expect("compliance store");
+    for f in [k2_core::auth_audit::path(), k2_core::auth_audit::rotated_path()] {
+        let _ = std::fs::remove_file(f);
+    }
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::SelfHosted, false, Some(NO_LOGINS_YET)));
+    let v = split_card(&engine);
+    assert_eq!(v["ownerSplit"], "self");
+    assert_eq!(v["notCovered"], json!([OWNER_SPLIT_NOT_COVERED]));
+}
+
+/// Case: an unreadable store: hosted, whatever the log says.
+#[test]
+fn compliance_split_an_unreadable_store_reads_hosted() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    std::fs::write(k2_core::connect_users::store_path(), "not json").expect("a broken store");
+    let s = owner_split();
+    assert_eq!((s.mode, s.unknown, s.note), (OwnerMode::Hosted, false, Some(CLAIM_STORE_UNREADABLE)));
+    assert_eq!(split_card(&Engine::new(run_env(), Vec::new()))["ownerSplit"], "hosted");
 }
 
 /// M1: a claimed rented server whose marker was removed after the claim

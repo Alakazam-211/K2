@@ -210,6 +210,31 @@ pub fn build_card(
     out
 }
 
+/// While the owner split is unknown (the login store is missing and logins
+/// were used here), no check whose collector depends on the split shows a
+/// pass: a pass, on the check or an item, reads unknown with the reason.
+pub const SPLIT_UNKNOWN_REASON: &str =
+    "Whether a hosting provider runs this server can't be told while its login store (connect-users.json) is missing, so this check can't pass.";
+
+pub fn hold_split_passes(card: &mut [CheckView], collectors: &[std::sync::Arc<dyn Collector>]) {
+    for v in card.iter_mut() {
+        let dependent = collectors.iter().any(|c| c.depends_on_owner_split() && c.checks().iter().any(|d| d.id == v.id));
+        if !dependent {
+            continue;
+        }
+        if v.status == Status::Pass {
+            v.status = Status::Unknown;
+            v.reason = SPLIT_UNKNOWN_REASON.to_string();
+        }
+        for item in &mut v.items {
+            if item.status == Status::Pass {
+                item.status = Status::Unknown;
+                item.reason = SPLIT_UNKNOWN_REASON.to_string();
+            }
+        }
+    }
+}
+
 /// An area's status: the worst of its checks.
 pub fn area_status(checks: &[CheckView], area: Area) -> Status {
     rollup(checks.iter().filter(|c| c.area == area).map(|c| c.status))

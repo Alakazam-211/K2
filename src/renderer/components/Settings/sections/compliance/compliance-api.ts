@@ -143,7 +143,12 @@ export interface ComplianceCard {
    *  default. Absent from an older body = on. */
   enabled?: boolean
   viewer: ComplianceViewer
-  ownerSplit: 'self' | 'hosted'
+  /** `unknown`: the login store is missing and logins were used here; the
+   *  card makes no claim that needs "self-hosted". */
+  ownerSplit: 'self' | 'hosted' | 'unknown'
+  /** What the owner split can't tell apart (the server's own words). Absent
+   *  from an older body. */
+  notCovered?: string[]
   /** Why the server reads hosted when the reason is a fault (the login
    *  store missing or unreadable); the server's own words. Absent from an
    *  older body. */

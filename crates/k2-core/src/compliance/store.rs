@@ -32,7 +32,7 @@ use super::{Area, Outcome, RunState, SourceKind, Status, SubjectKind, Trigger};
 use crate::brand::PRODUCT_NAME;
 
 /// `PRAGMA user_version` of a current file.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 /// The database file inside the store folder.
 pub const DB_FILE: &str = "compliance.db";
 /// Evidence is kept at least this many days, whatever the setting (§2.6).
@@ -130,6 +130,17 @@ CREATE TABLE IF NOT EXISTS compliance_purges (
   done_at INTEGER,
   run_id TEXT
 );
+"#;
+
+/// Tests: the v1 schema, to build a file from before 0.46.20.
+#[cfg(test)]
+pub(crate) const SCHEMA_V1_FOR_TESTS: &str = SCHEMA_V1;
+
+/// v2 (0.46.20): what each run saw of the login store. NULL on runs from
+/// before v2 (and when the daemon didn't read it): neither seen nor unseen.
+const SCHEMA_V2: &str = r#"
+ALTER TABLE compliance_runs ADD COLUMN store_seen INTEGER;
+ALTER TABLE compliance_runs ADD COLUMN claim_seen INTEGER;
 "#;
 
 /// A store error. Its text names no evidence content.
@@ -645,7 +656,48 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         conn.execute_batch(SCHEMA_V1)?;
         conn.execute_batch("PRAGMA user_version = 1")?;
     }
+    if v < 2 {
+        // Under the write lock, with the version read again inside it: two
+        // opens at once upgrade the file once.
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        let upgraded = (|| -> Result<()> {
+            let now: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if now < 2 {
+                conn.execute_batch(SCHEMA_V2)?;
+                conn.execute_batch("PRAGMA user_version = 2")?;
+            }
+            Ok(())
+        })();
+        match upgraded {
+            Ok(()) => conn.execute_batch("COMMIT")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(e);
+            }
+        }
+    }
     Ok(())
+}
+
+/// Whether a run kept in the store at `root` saw the login store or its
+/// claim record. `None`: no compliance.db there. A file that can't be read
+/// counts as having seen it (fail closed). Read only: nothing is created,
+/// upgraded or swept.
+pub fn runs_saw_login_store(root: &Path) -> Option<bool> {
+    let db = root.join(DB_FILE);
+    if !db.is_file() {
+        return None;
+    }
+    let read = || -> rusqlite::Result<bool> {
+        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v < 2 {
+            return Ok(false);
+        }
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM compliance_runs WHERE store_seen = 1 OR claim_seen = 1)", [], |r| r.get(0))
+    };
+    Some(read().unwrap_or(true))
 }
 
 impl Store {
@@ -831,6 +883,15 @@ impl Store {
                 run_from_row,
             )
             .optional()?)
+    }
+
+    /// What a run saw of the login store (NULL: not read).
+    pub fn record_run_seen(&self, run_id: &str, store_seen: Option<bool>, claim_seen: Option<bool>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE compliance_runs SET store_seen = ?2, claim_seen = ?3 WHERE run_id = ?1",
+            params![run_id, store_seen, claim_seen],
+        )?;
+        Ok(())
     }
 
     /// Runs left `running` by a daemon that stopped mid-run become `failed`.

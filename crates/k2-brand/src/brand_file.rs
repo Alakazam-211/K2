@@ -172,6 +172,12 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
 /// brand's build ships our signed root helper.
 const ROOT_HELPER_REFUSED: &str = "the root helper runs as root and is signed only by K5's release keys; partner builds ship ours (a new owner decision is needed if a partner runs its own servers)";
 
+/// The one brand whose file may turn `install.takeover` on (PRD bridge
+/// 18): K5, from its own folder in this repo. Every other brand, ours or
+/// not, builds with it off.
+pub const TAKEOVER_BRAND: &str = "k5";
+const TAKEOVER_REFUSED: &str = "install.takeover = true is only for brand k5 from this repo: no other build takes K2's place on first launch (leave it out or set it false)";
+
 /// A table or key about the root helper's keys: `root_helper`, `root_helper_keys`, ...
 fn names_root_helper(key: &str) -> bool {
     key.starts_with("root_helper")
@@ -359,7 +365,8 @@ pub struct Fields {
     /// helper and the macOS power helper. Default on.
     pub system_helpers: bool,
     /// `install.takeover`: the build may take another app's place on first
-    /// launch and move the home (C3, I3). Default on.
+    /// launch and move the home (C3, I3). Default off; only brand k5 from
+    /// this repo may set it on ([`TAKEOVER_BRAND`]).
     pub takeover: bool,
     /// `install.path_links`: the app puts the command on PATH (the links in
     /// `~/.local/bin` and `/usr/local/bin`, and the PATH block). Default
@@ -668,6 +675,9 @@ fn parse(
     agent_file::neutral_for_partner(&doc, ours, base.is_some(), &mut fields.agent);
     check_ours_hold_none(ours, &fields)?;
     check_ours_label(ours, &fields)?;
+    if fields.takeover && !(ours && id == TAKEOVER_BRAND) {
+        return Err(TAKEOVER_REFUSED.into());
+    }
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
     // are also the trust root of the Sew pins a build carries). Here they
@@ -1001,7 +1011,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
     }
     let agent_hooks = get_bool(doc, "install", "agent_hooks")?.unwrap_or(true);
     let system_helpers = get_bool(doc, "install", "system_helpers")?.unwrap_or(true);
-    let takeover = get_bool(doc, "install", "takeover")?.unwrap_or(true);
+    let takeover = get_bool(doc, "install", "takeover")?.unwrap_or(false);
     let path_links = get_bool(doc, "install", "path_links")?.unwrap_or(true);
     let icons = get_str(doc, "look", "icons", check_rel_path)?;
     let accent = get_str(doc, "look", "accent", check_colour)?;
@@ -3252,7 +3262,8 @@ call_name = "Hub Calls"
 
     /// The left-out settings have their fixed defaults, which are what the
     /// code does today: no URL scheme, no port offset, the bash hand-off
-    /// on, every install switch on.
+    /// on, every install switch on but the takeover (off unless brand k5
+    /// sets it).
     #[test]
     fn the_left_out_settings_are_todays() {
         for f in [
@@ -3264,7 +3275,8 @@ call_name = "Hub Calls"
             assert_eq!(f.url_scheme, None);
             assert_eq!(f.port_offset, 0);
             assert_eq!(f.env_prefix, None);
-            assert!(f.agent_hooks && f.system_helpers && f.takeover && f.path_links);
+            assert!(f.agent_hooks && f.system_helpers && f.path_links);
+            assert!(!f.takeover, "install.takeover left out is off");
         }
         for (i, (from, to, want)) in [
             ("no_bash = true", "no_bash = 1", "cli.no_bash must be true or false"),
@@ -3357,7 +3369,7 @@ call_name = "Hub Calls"
             "    pub const AUTO_UPDATE: bool = true;\n",
             "    pub const AGENT_HOOKS: bool = true;\n",
             "    pub const SYSTEM_HELPERS: bool = true;\n",
-            "    pub const TAKEOVER: bool = true;\n",
+            "    pub const TAKEOVER: bool = false;\n",
             "    pub const PATH_LINKS: bool = true;\n",
             "    pub const HOME_DIR_NAME: &str = \".k2\";\n",
             "    pub const BINARY_PREFIX: &str = \"k2\";\n",
@@ -3472,6 +3484,38 @@ call_name = "Hub Calls"
         assert_ne!(b.cli_name, "k2");
         assert_ne!(b.cli_name, "k5");
         assert_ne!(f.home, k2.home);
+    }
+
+    /// `install.takeover` (PRD bridge 18, T24): off in every brand this
+    /// repo holds but k5, which spells it on; a file of any other brand
+    /// that turns it on is refused, ours (brand k2) and not ours alike,
+    /// and so is a brand that only takes k5's id.
+    #[test]
+    fn the_takeover_is_k5s_alone() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
+        let read = |id: &str| load(&root.join(id).join("brand.toml"), &default_file()).unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert!(read("k5").fields.takeover, "brand/k5 sets install.takeover on");
+        assert!(!read("k2").fields.takeover, "brand/k2: off");
+        assert!(!read("xy").fields.takeover, "brand/xy, the partner stand-in: off");
+        assert!(!read("k5-preview").fields.takeover, "brand/k5-preview: off");
+        let k5_text = std::fs::read_to_string(root.join("k5/brand.toml")).expect("read brand/k5");
+        assert!(k5_text.contains("\n[install]\ntakeover = true\n"), "brand/k5 spells it, not a default");
+        // A partner-style brand (GOOD is one) with it on, and with it off.
+        let on = format!("{GOOD}[install]\ntakeover = true\n");
+        refused("takeover-partner", &on, TAKEOVER_REFUSED);
+        let off = format!("{GOOD}[install]\ntakeover = false\n");
+        let t = TempBrand::new("takeover-partner-off", Some(&off));
+        assert!(!load(&t.file(), &default_file()).expect("off loads").fields.takeover);
+        // Only k5's id, from a folder that is not brand/k5: refused.
+        refused("takeover-k5-id", &on.replacen("id = \"ab\"", "id = \"k5\"", 1), TAKEOVER_REFUSED);
+        // Our default brand may not turn it on either.
+        let k2_on = format!("{}\n[install]\ntakeover = true\n", std::fs::read_to_string(default_file()).expect("read brand/k2"));
+        assert_eq!(parse(&k2_on, None, &|_| true).expect_err("brand k2 with the takeover on"), TAKEOVER_REFUSED);
+        // brand/k5 read as ours loads with it on; the same text as not ours
+        // is refused (for what it leaves out first, or for the takeover).
+        let base = load(&default_file(), &default_file()).expect("the default brand");
+        assert!(parse(&k5_text, Some(&base), &|id| id == "k5").expect("brand/k5 as ours").fields.takeover);
+        assert!(parse(&k5_text, Some(&base), &|_| false).is_err(), "brand/k5's text, not ours");
     }
 
     #[test]

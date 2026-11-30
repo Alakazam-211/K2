@@ -89,6 +89,14 @@ daemon = "https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json"
 downloads = "https://dl.k5.dev/k5/releases/download"
 app_updates = "https://dl.k5.dev"
 
+# What the app may do to this computer on install. takeover: K5 takes K2's
+# place on first launch (the handover, the home move). Left out, it is off;
+# k5 is the only brand whose file may turn it on (brand lint and
+# crates/k2-brand refuse it in any other). The other switches stay on, as
+# their defaults are.
+[install]
+takeover = true
+
 # The names ops scripts find on a box: the home folder, what the programs'
 # file names start with (k2-daemon), and what the systemd units' names
 # start with (k2-daemon.service). Every brand has these for now.

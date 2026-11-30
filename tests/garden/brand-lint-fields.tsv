@@ -15,7 +15,8 @@
 # claim key that is ours or a sign-in edge key) or ours for
 # control.account_db (one of the default brand's account databases other
 # than our shared one under k5.dev) and control.account_db_anon_key (the
-# default brand's own anon key). The scratch brand sets
+# default brand's own anon key), takeover (install.takeover on in a brand
+# other than k5 from this repo). The scratch brand sets
 # a whole [control] table; a [control] row sets the one key in it, and -
 # leaves that key out. The reader in crates/k2-brand refuses the same
 # shapes; the lint is stricter only on .. in look.icons. file: the file
@@ -161,7 +162,8 @@ machine.env_prefix	"k5p"	shape
 machine.env_prefix	"K2"	shape
 install.agent_hooks	false	ok
 install.system_helpers	false	ok
-install.takeover	true	ok
+install.takeover	false	ok
+install.takeover	true	takeover
 install.takeover	"no"	shape
 install.path_links	false	ok
 install.path_links	"no"	shape

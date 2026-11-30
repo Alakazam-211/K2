@@ -530,6 +530,11 @@ HOSTED_NOT_OURS = (
 # file names no root-helper key.
 ROOT_HELPER_REFUSED = ("the root helper runs as root and is signed only by K5's release keys; partner "
                        "builds ship ours (a new owner decision is needed if a partner runs its own servers)")
+# install.takeover is on only in brand k5 from this repo (crates/k2-brand
+# TAKEOVER_BRAND and TAKEOVER_REFUSED: the same rule and words).
+TAKEOVER_BRAND = "k5"
+TAKEOVER_REFUSED = ("install.takeover = true is only for brand k5 from this repo: no other build takes K2's place "
+                    "on first launch (leave it out or set it false)")
 # A brand that is not ours builds no shell CLI into its programs.
 NO_BASH_REFUSED = ("must not be false: a partner's daemon and k5 carry and run no shell CLI (cli/k2), no "
                    "copy and no fallback; the k5 program is the command (leave it out or set it true)")
@@ -1350,6 +1355,9 @@ def field_findings_all(doc, ours, hosted, default, folder):
             if v != want and own_app is not None and prefix(own_app) == prefix(our_app):
                 out.append((field, "machine", f"is its own ({v!r}) but [package] bundle_id makes the default brand's ids: "
                             "two homes would share launchd labels and keychain items"))
+    _, takeover = field_value(doc, "install.takeover")
+    if takeover is True and not (ours and doc.get("id") == TAKEOVER_BRAND):
+        out.append(("install.takeover", "takeover", TAKEOVER_REFUSED))
     out += icon_findings(doc, folder or os.path.realpath("."))
     out += anon_role_findings(doc)
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))

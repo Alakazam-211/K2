@@ -39,6 +39,21 @@ for b in k2 k5 xy; do
     [ "$rc" = 0 ] || die "brand/$b: $out"; ok
 done
 case "$out" in *"brand lint: xy: command xy, product 'Globex Desk': ok"*) ok ;; *) die "brand/xy: $out" ;; esac
+# install.takeover (PRD bridge 18, T24): brand/k5 spells it on; no other
+# brand we hold turns it on (left out, it is off).
+python3 - "$HERE/brand" <<'PY' || die "install.takeover: on in brand/k5 only"
+import os, sys, tomllib
+top = sys.argv[1]
+for d in sorted(os.listdir(top)):
+    f = os.path.join(top, d, "brand.toml")
+    if not os.path.isfile(f):
+        continue
+    with open(f, "rb") as fh:
+        on = tomllib.load(fh).get("install", {}).get("takeover", False)
+    if on is not (d == "k5"):
+        sys.exit(f"brand/{d}: install.takeover is {on}")
+PY
+ok
 
 # The text rule reads a string escape in our text (JSON goldens, the catalog,
 # printf strings) as a separator: "\n2. step" is the step "2.", not the word
@@ -248,6 +263,12 @@ while IFS=$'\t' read -r field value want; do
     fi
 done < "$HERE/tests/garden/brand-lint-fields.tsv"
 [ "$rows" -ge 60 ] || die "the fields table has only $rows rows"; ok
+# The takeover refusal says why, in crates/k2-brand's words.
+brand tk q8 q8 "Initech Hub"
+set_field "$T/tk/brand.toml" install takeover true
+lint "$T/tk"
+want_tk="$(python3 -c 'import re,sys; print(re.search(r"const TAKEOVER_REFUSED: &str = \"([^\"]+)\";", open(sys.argv[1]).read()).group(1))' "$HERE/crates/k2-brand/src/brand_file.rs")"
+[ "$rc" = 1 ] && [[ "$out" == *"field install.takeover: takeover: $want_tk"* ]] || die "takeover on in a partner brand: $out"; ok
 
 # ── the logo and the tab icons: [look] mark and favicons ─────────────
 # icon <folder> <file> <kind> [<size> [<pad>]]: a file the lint reads as

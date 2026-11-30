@@ -72692,11 +72692,17 @@ NO K2 ON THE BOX
 
 HONEST LIMITS
   Fetch can't stop a harmful call to the allowed site (use restricted
-  keys). On boxes where agents have admin rights, an agent that goes
-  looking for the vault's key can find it; the vault keeps secrets out of
-  chats, logs, git and copies, sends them only where they belong, and
-  logs every use. Agent delivery stops an ssh key being copied out, but
-  anything in the session (or a same-user process that finds the socket)
+  keys). Where the vault's key lives (k2 vault status): a file in the
+  home folder, or a systemd credential (the daemon's credentials
+  directory), can be found by an agent running as the daemon's user; the
+  Mac Keychain asks first; the root helper's needs admin rights. The
+  vault keeps secrets out of chats, logs, git and copies, hands them over
+  only by grant and logs every use, but it isn't a wall against such an
+  agent (agents are trusted like staff). With the folder fence on, the
+  home folder's key file is refused; the credentials directory is not
+  (the fence leaves /run readable). Agent delivery stops an ssh key being
+  copied out, but anything in the session (or a same-user process that
+  finds the socket)
   can sign while it runs. The ssh -A refusal and audit host key are
   advisory: they trust what the ssh client says (k2 vault agent-limit).
 

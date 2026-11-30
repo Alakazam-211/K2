@@ -567,6 +567,10 @@ impl Ptyd {
     pub fn for_home(home: &Path) -> Ptyd {
         Ptyd {
             paths: Paths::from_home(home),
+            // K5's home move never runs in a K2 build (dark): nothing to try.
+            #[cfg(k2_bridge_serve)]
+            previous: Vec::new(),
+            #[cfg(not(k2_bridge_serve))]
             previous: crate::home_move::previous_homes(home),
             owner: Mutex::new(None),
             swept: AtomicBool::new(false),

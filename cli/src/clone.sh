@@ -1988,6 +1988,14 @@ else:
             shift || true
             _users_unpair_phone "$@"
             ;;
+        reset-owner-password)
+            shift || true
+            _users_reset_owner_password "$@"
+            ;;
+        reset-link)
+            shift || true
+            _users_reset_link "$@"
+            ;;
         *)
             echo "Unknown 'k2 users' subcommand: $sub" >&2
             _users_usage

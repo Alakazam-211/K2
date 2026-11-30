@@ -81,6 +81,24 @@ USAGE
                                 computer's own check first (Touch ID or
                                 the Mac's password; on a Linux server an
                                 owner login's password).
+  k2 users reset-link <username> [--json]
+                                A one-time link (30 minutes) the person
+                                opens to set their own password, on this
+                                server's sign-in address; shown once. An
+                                Owner makes one for an Admin, Member or
+                                voice_chat login; an Admin for a Member or
+                                voice_chat login; never for an Owner. It
+                                takes your own check (this computer's, or
+                                your password again). A new link cancels
+                                the older one. Using it signs them out
+                                everywhere.
+  sudo k2 users reset-owner-password <login> --password-stdin
+                                When no Owner can sign in (Linux server):
+                                root sets a new temporary password for an
+                                Owner login through the root helper, from
+                                your own root shell (never from an agent).
+                                The password on stdin only. Signs them out
+                                everywhere; they get a notice.
   k2 users audit [--tail N] [--json]
                                 Last N auth-audit records (login,
                                 change-password, logout, set-password,

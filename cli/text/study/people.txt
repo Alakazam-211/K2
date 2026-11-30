@@ -38,6 +38,19 @@ RULE
   Optional context packs: `users:roster`, `apps:roster` (leftover
   `skin:roster`), `connections:roster` — still do not msg humans.
 
+PASSWORD RESETS (people only; agents never do these)
+  `k2 users set-password <login>`: an Owner sets someone's password
+  (temporary). `k2 users reset-link <login>`: an Owner or Admin makes a
+  one-time link (30 minutes, the server's own sign-in address) the person
+  opens to choose their own; never for an Owner login, and an Admin not
+  for another Admin. When no Owner can sign in:
+  `sudo k2 users reset-owner-password <login> --password-stdin`, root on
+  the server through the root helper. Agents with root on a server (such
+  as a hosting operator's) can do it only by running outside the agents'
+  slice: staff acting on the owner's request, from their own shell. A
+  root process an agent started is refused. Each reset signs the login
+  out everywhere, is in `k2 users audit`, and leaves the login a notice.
+
 PROJECT NAMES
   A Project is a group of workspaces, not a person and not a
   workspace handle. `[project:<name>]` → `k2 project msg`. Msg'ing

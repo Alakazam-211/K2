@@ -33,8 +33,8 @@
     },
     {
       "name": "users",
-      "usage": "k2 users [list|add|set-role|share|set-password|audit|set-can-clone|unlock|pair-phone|phones|unpair-phone] ...",
-      "description": "Local daemon connect-user accounts (GET/POST /cli/users*). list is default; add creates with interactive password or --password-stdin (temporary unless --keep-password) at member or voice_chat (Voice & Chat only), or owner/admin by a set-role after; set-role changes a role; share sets what a voice_chat login may use; set-password resets someone's password (owner only, temporary unless --keep-password); audit prints the last N auth-audit records (GET /cli/users/audit?tail=N, owner only); unlock clears a box login lock without changing the password.",
+      "usage": "k2 users [list|add|set-role|share|set-password|reset-link|reset-owner-password|audit|set-can-clone|unlock|pair-phone|phones|unpair-phone] ...",
+      "description": "Local daemon connect-user accounts (GET/POST /cli/users*). list is default; add creates with interactive password or --password-stdin (temporary unless --keep-password) at member or voice_chat (Voice & Chat only), or owner/admin by a set-role after; set-role changes a role; share sets what a voice_chat login may use; set-password resets someone's password (owner only, temporary unless --keep-password); audit prints the last N auth-audit records (GET /cli/users/audit?tail=N, owner only); unlock clears a box login lock without changing the password; reset-link makes a one-time reset link (Owner or Admin); reset-owner-password is root's reset of an Owner login when no Owner can sign in.",
       "args": [],
       "flags": [
         {"name": "--tail", "arg": "N", "description": "audit: how many records (1..1000, default 50)."},
@@ -135,6 +135,24 @@
       "args": [{"name": "id", "required": true}],
       "flags": [
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,revoked,username}."}
+      ]
+    },
+    {
+      "name": "users reset-owner-password",
+      "usage": "sudo k2 users reset-owner-password <login> --password-stdin",
+      "description": "When no Owner can sign in (a Linux server): root sets a new temporary password for an Owner login through the root helper (protocol 24, namespaces.ownerreset; older helpers: update it). Only from a root shell outside the agents (an agent's root process is refused). The password comes on stdin only, never argv or the environment. Signs that login out everywhere, audits it and leaves the owner a notice. Exit 0 ok, 2 bad usage, 3 refused.",
+      "args": [{"name": "login", "required": true}],
+      "flags": [
+        {"name": "--password-stdin", "arg": null, "description": "Required: the new password on stdin (a terminal asks twice, hidden)."}
+      ]
+    },
+    {
+      "name": "users reset-link",
+      "usage": "k2 users reset-link <username> [--json]",
+      "description": "A one-time password reset link (POST /cli/users/reset-link), 30 minutes, on the server's own sign-in address, shown once. An Owner makes one for an Admin, Member or Voice & Chat only login; an Admin for a Member or Voice & Chat only login; never for an Owner. Takes the maker's own check (this computer's, or the login's password again). Agents can't. A new link cancels the older one. Exit 0 ok, 2 bad usage, 3 refused.",
+      "args": [{"name": "username", "required": true}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "Print the daemon body {ok,username,link,expiresAt,cancelled,minutes}."}
       ]
     },
     {

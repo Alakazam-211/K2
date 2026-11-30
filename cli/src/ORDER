@@ -71,6 +71,7 @@ usage.sh
 connect.sh
 clone.sh
 users-phones.sh
+users-resets.sh
 connect-account.sh
 wiki.sh
 schema-head.sh

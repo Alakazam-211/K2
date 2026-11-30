@@ -155,9 +155,10 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   pip, uv) work. Installing software (brew, apt, cargo install, npm -g) and
   ssh with your keys don't: ask your person.
 
-  Terminals: a fenced session can't open another session's terminal or
-  yours, by name or through /proc; it opens its own and the ones it makes
-  itself (tmux, script). With agent scopes on (root helper protocol 22)
+  Terminals: a fenced agent can't open another session's terminal while
+  K2's server and k2-ptyd are running (see below), nor yours, by name or
+  through /proc; it opens its own and the ones it makes itself (tmux,
+  script). With agent scopes on (root helper protocol 22)
   that is a device rule on the session's scope, and a terminal the session
   made can't be reopened by its /dev/pts name (expect, tmux inside tmux).
   Without scopes, or where the kernel refuses the rule, it opens only the
@@ -169,8 +170,10 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   running in the background (nohup, disown) is ended with the session. A
   fenced session running inside the server itself, or on an older k2-ptyd,
   gets the yellow mode instead. On kernels before Linux 6.12 (Landlock ABI
-  below 6) a fenced session can still send signals to the server and
-  k2-ptyd: the rule holds only while both keep running, and layout status
-  says so.
+  below 6), a fenced session can itself send signals to the server and
+  k2-ptyd; on newer kernels it can't. If k2-ptyd ends first, the session's terminal number is kept out
+  of use until its leftovers end. That number is free from the server's
+  exit to its next start, which ends them first, and likewise when k2-ptyd
+  is stopped while the server is down too (a user-services stop).
   Inside a fenced session, the agent's own harness program is reachable; a
   different CLI typed by hand in a plain fenced shell may not be.

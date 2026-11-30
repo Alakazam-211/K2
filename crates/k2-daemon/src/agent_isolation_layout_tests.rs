@@ -529,7 +529,7 @@ fn status_has_a_terminals_row() {
     let (s, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["terminals"]["state"].as_str(), v["terminals"]["level"].as_str()), (Some("device"), Some("ok")), "{v}");
-    assert_eq!(v["terminals"]["message"], "a fenced session can't open another session's terminal; terminals it makes itself work");
+    assert_eq!(v["terminals"]["message"], "a fenced agent can't open another session's terminal while K2's server and k2-ptyd are running; terminals it makes itself work");
     let host = Stub::new(&[("layout", layout)]);
     let (_, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
     assert_eq!((v["terminals"]["state"].as_str(), v["terminals"]["level"].as_str()), (Some("shared"), Some("warn")), "{v}");
@@ -603,8 +603,8 @@ fn the_terminals_row_says_new_terminals_are_refused_while_a_number_is_not_kept()
     assert!(v.to_string().contains("2 of those scope(s) have no terminal number kept out of use: new terminals are refused until they are confirmed empty"), "{v}");
 }
 
-/// MUST 5: below Landlock ABI 6 (no scoped signals) the row says the rule
-/// holds only while the daemon and k2-ptyd keep running.
+/// MUST 5: below Landlock ABI 6 (no scoped signals) the row says a fenced
+/// session can itself send signals to the server and k2-ptyd.
 #[test]
 fn below_landlock_abi_6_the_row_says_the_rule_needs_the_daemon_and_ptyd_running() {
     use crate::agent_isolation::{terminals_status, TerminalsFacts};
@@ -612,7 +612,7 @@ fn below_landlock_abi_6_the_row_says_the_rule_needs_the_daemon_and_ptyd_running(
         let v = terminals_status(&TerminalsFacts { device: true, landlock_abi: abi, ..Default::default() });
         assert_eq!((v["level"].as_str(), v["signalScoped"].as_bool()), (Some("warn"), Some(false)), "{abi:?}: {v}");
         let n = v["notes"][0].as_str().expect("note");
-        assert!(n.contains("can still send signals to the daemon and k2-ptyd") && n.contains("holds only while they keep running") && n.contains("Linux 6.12"), "{n}");
+        assert!(n.contains("On kernels before Linux 6.12 (Landlock ABI below 6), a fenced session can itself send signals to the server and k2-ptyd; on newer kernels it can't"), "{n}");
     }
 }
 

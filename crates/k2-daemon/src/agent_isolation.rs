@@ -832,7 +832,7 @@ pub fn terminals_status(f: &TerminalsFacts) -> serde_json::Value {
         serde_json::json!({
             "state": "device",
             "level": "ok",
-            "message": "a fenced session can't open another session's terminal; terminals it makes itself work",
+            "message": "a fenced agent can't open another session's terminal while K2's server and k2-ptyd are running; terminals it makes itself work",
         })
     } else if let Some(e) = &f.probe_error {
         serde_json::json!({
@@ -868,7 +868,7 @@ pub fn terminals_status(f: &TerminalsFacts) -> serde_json::Value {
         if f.landlock_abi.is_none_or(|a| a < SIGNAL_SCOPE_ABI) {
             v["signalScoped"] = false.into();
             notes.push(format!(
-                "on this kernel (Landlock ABI {}; signals are scoped from ABI {SIGNAL_SCOPE_ABI}, Linux 6.12) a fenced session can still send signals to the daemon and k2-ptyd, so this holds only while they keep running: if one of them ends, a fenced session's terminal can be freed before its leftover processes are",
+                "this kernel's Landlock ABI is {}. On kernels before Linux 6.12 (Landlock ABI below {SIGNAL_SCOPE_ABI}), a fenced session can itself send signals to the server and k2-ptyd; on newer kernels it can't",
                 f.landlock_abi.map_or("none".to_string(), |a| a.to_string())
             ));
         } else {

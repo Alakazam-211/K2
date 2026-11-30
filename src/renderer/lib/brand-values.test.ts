@@ -955,6 +955,15 @@ describe('the Help explorer catalog and the widget kit manifest a brand\'s build
     expect(mod.brandLiveSampleJson('{"form":"visible range (K2 Design ask 1)","_note":"x"}', { product: 'Globex Desk' })).toBe('{\n "form": "visible range"\n}\n')
   })
 
+  it('the Styles\' descriptions name the brand\'s product (Settings → Theme)', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const text = readFileSync(mod.STYLES_SOURCE, 'utf8')
+    expect(mod.brandModuleStrings(text, { product: 'K2' })).toBe(text)
+    const out = mod.brandModuleStrings(text, { product: 'Globex Desk' })
+    expect(out).toContain('Rounded and calm, like the Globex Desk phone app.')
+    expect(out).not.toMatch(/(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/)
+  })
+
   it('the widget capabilities\' words name the brand\'s product, in strings only', async () => {
     const mod = await import(/* @vite-ignore */ SCRIPT)
     const text = readFileSync(mod.CAPS_SOURCE, 'utf8')

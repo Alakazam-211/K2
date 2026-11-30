@@ -24,6 +24,7 @@ import {
 import { AccessSheet, FailedNote } from './AccessDialogs'
 import type { SettingEntry } from '../searchManifest'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { PREVIEW_CODE } from '../preview-code'
 
 export const CODE_EDITOR_MANIFEST: SettingEntry[] = [
   // Appearance
@@ -203,99 +204,6 @@ function DeleteThemeDialog({
   )
 }
 
-// Sample code for the live preview — K2 coding in a galaxy far, far away
-const PREVIEW_CODE = `import { useState, useEffect, useCallback } from 'react'
-
-// K2 Security Droid — Imperial Data Vault Access Module
-// "I find that answer vague and unconvincing." — K2
-
-interface SecurityProtocol {
-  clearanceLevel: 'rebel' | 'imperial' | 'classified'
-  accessCode: string
-  probabilityOfSuccess: number
-  isStealthMode?: boolean
-}
-
-type MissionStatus = 'infiltrating' | 'compromised' | 'success' | 'told-you-so'
-
-/**
- * Calculates the survival odds for a given mission.
- * Spoiler: they're never good enough for K2's standards.
- */
-export function calculateSurvivalOdds(
-  crew: string[],
-  hasForceSensitive: boolean,
-  imperialPresence: number
-): { odds: number; commentary: string } {
-  const baseOdds = 100 - (imperialPresence * 12.7)
-  const crewBonus = crew.length * 3.2
-  const forceMultiplier = hasForceSensitive ? 1.47 : 0.89
-
-  const finalOdds = Math.min(
-    97.6,
-    Math.max(0, (baseOdds + crewBonus) * forceMultiplier)
-  )
-
-  // K2 always has something to say about the odds
-  const commentary =
-    finalOdds > 80 ? "Acceptable. I still don't like it." :
-    finalOdds > 50 ? "I have a bad feeling about this." :
-    finalOdds > 20 ? "Would you like to know the probability of failure?" :
-    "I'm not very optimistic about our chances."
-
-  return { odds: Math.round(finalOdds * 100) / 100, commentary }
-}
-
-export function useImperialVault(protocol: SecurityProtocol) {
-  const [status, setStatus] = useState<MissionStatus>('infiltrating')
-  const [dataStolen, setDataStolen] = useState<string[]>([])
-  const [alarmTriggered, setAlarmTriggered] = useState(false)
-
-  // Attempt to slice into the Imperial network
-  const sliceTerminal = useCallback(async (terminalId: string) => {
-    if (protocol.probabilityOfSuccess < 32.5) {
-      setStatus('told-you-so')
-      return { success: false, message: "I told you this would happen." }
-    }
-
-    try {
-      const deathStarPlans = await fetchClassifiedData(terminalId)
-      setDataStolen((prev) => [...prev, ...deathStarPlans])
-      setStatus('success')
-      return { success: true, message: "The plans are in the droid." }
-    } catch {
-      setAlarmTriggered(true)
-      setStatus('compromised')
-      return { success: false, message: "There are a lot of them." }
-    }
-  }, [protocol.probabilityOfSuccess])
-
-  // Monitor for Stormtroopers (they never check behind crates)
-  useEffect(() => {
-    if (!protocol.isStealthMode) return
-
-    const patrol = setInterval(() => {
-      const detected = Math.random() > 0.85
-      if (detected && !alarmTriggered) {
-        setAlarmTriggered(true)
-        setStatus('compromised')
-        console.warn('[${PRODUCT_NAME}] Congratulations. You are being rescued.')
-      }
-    }, 5000)
-
-    return () => clearInterval(patrol)
-  }, [protocol.isStealthMode, alarmTriggered])
-
-  return { status, dataStolen, alarmTriggered, sliceTerminal }
-}
-
-async function fetchClassifiedData(id: string): Promise<string[]> {
-  // "Quiet! And there is a fresh one if you mouth off again."
-  const response = await fetch(\`/api/imperial/\${id}/plans\`)
-  if (!response.ok) throw new Error('Access denied. Probably.')
-  return response.json()
-}
-`
 
 
 const DEMO_CHANGES: Map<number, 'added' | 'modified' | 'deleted'> = new Map([

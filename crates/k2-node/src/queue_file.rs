@@ -102,10 +102,14 @@ pub fn read(config_dir: &Path) -> Result<QueueFile, String> {
 pub fn render(f: &QueueFile) -> Result<String, String> {
     f.validate()?;
     let body = toml::to_string(f).map_err(|e| format!("encode queue.toml: {e}"))?;
-    Ok(format!(
-        "# {PRODUCT_NAME} node queue settings (prd-compute-job-tiers-v1): the node owner's decisions only.\n\
-         # Change them with `k2 compute node servers <node> limits <server> priority=true|false` from the owner server.\n{body}"
-    ))
+    let head = k2_brand::brand_text::this_build(
+        &format!(
+            "# {PRODUCT_NAME} node queue settings (prd-compute-job-tiers-v1): the node owner's decisions only.\n\
+             # Change them with `k2 compute node servers <node> limits <server> priority=true|false` from the owner server.\n"
+        ),
+        &["compute"],
+    );
+    Ok(format!("{head}{body}"))
 }
 
 #[cfg(test)]

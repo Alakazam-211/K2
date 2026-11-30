@@ -49,7 +49,7 @@ asserts a sentence has to change with the sentence.
 proves the rewrite leaves a script that still parses. It needs --root, so
 it can never run on the tree it lives in by accident; it rewrites `text`
 and `comment` uses to k5 (or to --to NAME, a command name such as a CI
-brand's) and leaves `kept` and `unsure` alone. crates/k5-cli/src/brand_text.rs
+brand's) and leaves `kept` and `unsure` alone. crates/k2-brand/src/brand_text.rs
 is this rule for printed text, in Rust; its test compares the two.
 """
 import os

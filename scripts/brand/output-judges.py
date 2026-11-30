@@ -49,7 +49,7 @@ as text, line by line. Five judges, each on its own:
      github.com/Alakazam-211), and our home folder ~/.k2 when the brand
      file names its own ([machine] home). A word after `non-` counts
      (non-K2 is prose). Its own eyes, apart from the build's
-     rename (crates/k5-cli/src/brand_text.rs, rename_prose). A host the
+     rename (crates/k2-brand/src/brand_text.rs, rename_prose). A host the
      brand file itself names (a brand that isn't ours may use our shared
      services under k5.dev: [control], [zones] nameservers) is the
      brand's own and passes. A line passes when the reviewed patterns of
@@ -261,7 +261,7 @@ def corpus_files(corpus):
 
 
 # The slots a template carries (k2_core::brand::CLI_SLOT, PRODUCT_SLOT), and
-# the brand slots of the CLI's pages (crates/k5-cli/src/brand_text.rs).
+# the brand slots of the CLI's pages (crates/k2-brand/src/brand_text.rs).
 SLOTS = ("{cli}", "{product}", "{company}", "{login}", "{contact_email}", "{repo}")
 COMMAND_LEAD = re.compile(r"(^\s*|(Usage:|usage:|\brun|\bRun|\btry|\bTry|\$)\s+)[`'\"]?$")
 FLAG_AFTER = re.compile(r" (--?[a-z]|<|\[|…|\.\.\.)")

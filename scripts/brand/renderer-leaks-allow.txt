@@ -7,6 +7,8 @@
 # notice: licence and attribution texts, word for word.
 notice	K2	# Shiki grammars and themes the code viewer must not bundle	scripts/notices/shiki-excluded.txt: why each left-out grammar's licence keeps it out (the notices pipeline's own list)
 notice	K2	is built on K2, which is MIT-licensed	the attribution line a brand's own CLI prints on its pages (the MIT notice for K2), shown as printed in its Help explorer
+notice	K2	K2's patched wry	an upstream credit the brand's own CLI keeps in every brand (crates/k2-brand/src/brand_text.rs CREDITS): the Tauri patches are K2's and live in K2's public repo, facts the same for every brand
+notice	K2	It is in K2's	the same (CREDITS)
 #
 # code: strings only a program reads.
 code	K2	// Sealed-frame guard: removes browser features	src/shared/sealed-frame-guard.js: the script put into every sandboxed frame; its comments are never shown
@@ -14,8 +16,5 @@ code	K2	.lv-tl {	src/renderer/components/LiveView/timeline/timelineCss.ts: the t
 code	K2	.lv-tl-mon-row {	src/renderer/components/LiveView/timeline/monitorCss.ts: the monitor's style sheet; its comments are never shown
 code	K2	.pdf-tab .pdf-head-ctrls	src/renderer/components/Pdf/pdfCss.ts: the PDF tab's style sheet; its comments are never shown
 #
-# debt: text a person can read that still names us. Each is a leak to fix.
-debt	K2	file:assets/HelpExplorer-	the brand's own CLI catalog as its k5 and k2-node print it (scripts/brand/partner-web-build.sh). k2-node's help (crates/k2-node/src/main_unix.rs USAGE) is not branded: "K2 compute node runtime", "More than one K2 server", K2 Connect, `k2 compute`. Also here, on purpose and in every brand: the upstream credits crates/k5-cli/src/brand_text.rs keeps (K2's patched wry, K2's public repo, the MIT line)
-debt	k2.dev	file:assets/HelpExplorer-	the same k2-node help: its example hosts are under k2.dev (you.k2.dev, node-1.k2.dev, acme.k2.dev)
-debt	K2	K2 Security Droid	the code sample in the theme creator and code editor settings (a K-2SO joke in its comments)
-debt	K2	Rounded and calm, like the K2 phone app.	styles/glass/style.json description, shown under Settings → Theme (styles.generated.ts is built once, for every brand)
+# debt: text a person can read that still names us, each a leak to fix:
+# none today.

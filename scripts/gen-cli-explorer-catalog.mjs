@@ -101,7 +101,12 @@ function parseStudySummaries(text) {
   return out
 }
 
-/** k2-node's USAGE: one row per `k2-node …` line, continuation lines folded in. */
+/** k2-node's USAGE: one row per `k2-node …` line, continuation lines folded in.
+ *  The literal in main_unix.rs is our brand's text byte for byte: k2-node
+ *  prints it through k2_brand::brand_text::this_build, which leaves the
+ *  default brand's text as it is. A brand that isn't ours prints its own
+ *  (the product, the command, the hosts), read with --node from what its
+ *  k2-node prints for --help (parseNodeUsageText). */
 export function parseNodeUsage(src) {
   const m = /const USAGE: &str = r#"([\s\S]*?)"#;/.exec(src)
   if (!m) throw new Error(`no USAGE in ${NODE_MAIN}`)

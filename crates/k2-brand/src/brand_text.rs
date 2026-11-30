@@ -33,7 +33,10 @@
 //! touched. `scripts/brand/output-judges.py` judge f checks the result with
 //! its own eyes.
 //!
-//! Used by `build.rs` (by path) and by the tests; nothing at run time.
+//! Shared through k2-brand (`k2_brand::brand_text`): k5-cli's `build.rs`
+//! renames its pages and manifest with it when building, and k2-node its
+//! own help and messages at run time ([`this_build`]), so a brand's
+//! programs spell its names one way.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -478,6 +481,26 @@ pub struct Prose {
     pub cli: String,
     /// `machine.home`, for the home folder `~/.k2`.
     pub home: String,
+}
+
+/// A program's own text in this build's names, at run time (k2-node's
+/// help and messages): the command where it reads as one (followed by one
+/// of `verbs`, [`rewrite`]), then our names in its prose
+/// ([`rename_prose`]). In the default brand the text itself.
+pub fn this_build(text: &str, verbs: &[&str]) -> String {
+    let cli = k2_brand::CLI_NAME;
+    let text = if cli == SOURCE_NAME {
+        text.to_string()
+    } else {
+        let known: BTreeSet<String> = verbs.iter().map(|v| v.to_string()).collect();
+        rewrite(text, SOURCE_NAME, cli, &known)
+    };
+    let prose = Prose::of_this_build();
+    if prose.is_source() {
+        text
+    } else {
+        rename_prose(&text, &prose)
+    }
 }
 
 /// The host of a URL (`https://host/...` or a bare host), lowercase as
@@ -942,6 +965,17 @@ mod tests {
         contact_email: "hello@acme.example",
         repo: "https://acme.example/source",
     };
+
+    /// A program's run-time text (k2-node's): in our default brand the text
+    /// itself, byte for byte.
+    #[test]
+    fn this_build_is_the_text_itself_in_the_default_brand() {
+        if !(k2_brand::IS_OURS && k2_brand::CLI_NAME == SOURCE_NAME) {
+            return;
+        }
+        let text = "k2-node — K2 compute node runtime\n  run `k2 compute node add`; own K2, also over K2 Connect; acme.k2.dev\n";
+        assert_eq!(this_build(text, &["compute"]), text);
+    }
 
     #[test]
     fn the_slots_are_filled_and_nothing_else_moves() {

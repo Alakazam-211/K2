@@ -1119,6 +1119,10 @@ export function brandLiveSampleJson(text, brand) {
  *  widget permission sheets). */
 export const CAPS_SOURCE = join(ROOT, 'src/renderer/lib/k2-caps.generated.ts')
 
+/** The Styles' names and descriptions (scripts/build-styles.mjs's output,
+ *  shown under Settings → Theme). */
+export const STYLES_SOURCE = join(ROOT, 'src/renderer/styles.generated.ts')
+
 /** A module's text with our product's name as a word in its string
  *  literals ('...' and "...", comment lines left alone) as the brand's,
  *  as brandWebText does for a page's scripts; names a program reads
@@ -1140,7 +1144,8 @@ export function brandModuleStrings(text, brand) {
  *  the Help explorer's catalog import points at this build's catalog
  *  (catalogFor), the widget kit manifest's prose names the brand's
  *  product (brandZenLibJson), and so do the widget capabilities' words
- *  (brandModuleStrings on k2-caps.generated.ts); the live views' sample
+ *  (brandModuleStrings on k2-caps.generated.ts) and the Styles'
+ *  descriptions (styles.generated.ts); the live views' sample
  *  files lose their spec notes (brandLiveSampleJson). vite.config.ts and vite.config.web.ts use it
  *  beside viteBrandValues. */
 export function viteBrandCatalog() {
@@ -1164,7 +1169,7 @@ export function viteBrandCatalog() {
       const liveSample = file.endsWith('.json') && file.startsWith(`${LIVE_VIEW_SAMPLES}/`)
       const out = file === ZEN_LIB_SOURCE
         ? brandZenLibJson(code, brand)
-        : file === CAPS_SOURCE
+        : file === CAPS_SOURCE || file === STYLES_SOURCE
           ? brandModuleStrings(code, brand)
           : liveSample
             ? brandLiveSampleJson(code, brand)

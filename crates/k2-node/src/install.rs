@@ -14,10 +14,12 @@ pub struct InstallParams<'a> {
 
 /// systemd system unit `k2-node.service`.
 pub fn render_unit(p: &InstallParams<'_>) -> String {
+    // The unit's description in this build's names (systemctl shows it).
+    let description = k2_brand::brand_text::this_build("K2 compute node", &[]);
     format!(
         "# {PRODUCT_NAME} compute node. Installed by scripts/node/install-node-linux.sh.\n\
 [Unit]\n\
-Description=K2 compute node (runs jobs from your {PRODUCT_NAME} server as {user})\n\
+Description={description} (runs jobs from your {PRODUCT_NAME} server as {user})\n\
 After=network-online.target\n\
 Wants=network-online.target\n\
 \n\

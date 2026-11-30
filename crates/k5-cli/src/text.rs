@@ -319,8 +319,7 @@ pub fn render(text: &str) -> String {
 /// path there too): the tests below hold the embedded pages to it, and it
 /// to the flip's rule.
 #[cfg(test)]
-#[path = "brand_text.rs"]
-mod brand_text;
+use k2_brand::brand_text;
 
 #[cfg(test)]
 mod tests {

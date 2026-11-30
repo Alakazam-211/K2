@@ -90,6 +90,17 @@ include!(concat!(env!("OUT_DIR"), "/brand.rs"));
 /// The brand mark a binary carries (static data; a release reads it).
 pub mod mark;
 
+// `k2_brand::...` paths in a module this crate shares with build scripts
+// (brand_text, which names this build's values the same way from inside
+// and outside the crate).
+extern crate self as k2_brand;
+
+/// The CLI's printed text in this build's names: the command where it
+/// reads as one, and our names in its prose (`brand_text.rs`). k5-cli's
+/// build script renames its pages with it; k2-node renames its own help
+/// and messages with it at run time ([`brand_text::this_build`]).
+pub mod brand_text;
+
 /// The reserved-label rule (`reserved.rs`), shared with the brand file's
 /// reader.
 mod reserved;

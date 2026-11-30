@@ -38,7 +38,7 @@
 //! `$OUT_DIR/schema.rs` (read by `src/families/schema.rs`).
 //!
 //! The pages and the manifest spell the command as the default brand does
-//! (`src/brand_text.rs`, `SOURCE_NAME`). In a build of a brand with
+//! (`k2_brand::brand_text`, `SOURCE_NAME`). In a build of a brand with
 //! another command (`K2_BRAND_DIR`, read through the `k2-brand` build
 //! dependency) each page and the manifest are rewritten to that name by
 //! the CLI name rule (`brand_text::rewrite`), and our names in their prose
@@ -66,8 +66,7 @@ use std::path::{Path, PathBuf};
 #[path = "src/families/schema/join.rs"]
 mod schema_join;
 
-#[path = "src/brand_text.rs"]
-mod brand_text;
+use k2_brand::brand_text;
 
 #[path = "src/version_line.rs"]
 mod version_line;

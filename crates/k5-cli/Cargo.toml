@@ -67,7 +67,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 # build.rs packs cli/k2 into the binary: gzip, and its BLAKE3 (a brand
 # with no shell CLI, cli.no_bash, packs nothing). k2-brand gives it the
 # command's name of this build (K2_BRAND_DIR), so a brand's build embeds
-# its pages with its own name (src/brand_text.rs), and cli.no_bash. k2-brand
+# its pages with its own name (k2-brand's brand_text.rs), and cli.no_bash. k2-brand
 # is in the workspace already, so Cargo.lock gains no crate.
 [build-dependencies]
 blake3 = "1"
@@ -78,6 +78,6 @@ k2-brand = { path = "../k2-brand" }
 # no key is committed. ring, as the client; the version k2-core uses.
 [dev-dependencies]
 # The page tests build the same names in prose build.rs does
-# (src/brand_text.rs, Prose::of_this_build); already a build dependency.
+# (k2-brand's brand_text.rs, Prose::of_this_build); already a build dependency.
 k2-brand = { path = "../k2-brand" }
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }

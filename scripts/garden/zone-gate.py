@@ -80,7 +80,7 @@ AREA_RULES = {
         # the CLI's page rename (k5-cli's brand_text.rs) names them as the
         # sources spell them, to put the brand's own in their place.
         "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-client/src/brand.rs",
-                    "crates/k2-brand/src/brand_file_hosts.rs", "crates/k5-cli/src/brand_text.rs"),
+                    "crates/k2-brand/src/brand_file_hosts.rs", "crates/k2-brand/src/brand_text.rs"),
         "ceilings": "zone-ceilings.txt",
         "use": "k2_core::hosts",
         "comment": ("//",),

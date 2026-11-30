@@ -136,6 +136,24 @@ default (0.46.4); a node without it: sudo k2-node setup, or from K2
 
 Agents never run this: they use `k2 compute` on their K2 server."#;
 
+/// The verbs after the command (`k2 compute …`) in k2-node's own text: where
+/// the command's name is rewritten to this build's.
+const NODE_VERBS: &[&str] = &["compute"];
+
+/// [`USAGE`] in this build's names (the command, the product, the sign-in
+/// service, the example hosts): `k2_brand::brand_text::this_build`, the
+/// rename k5's pages get. In our brand the text itself.
+/// scripts/gen-cli-explorer-catalog.mjs reads USAGE as written for our
+/// brand's catalog, and what this prints for a brand's own.
+fn usage() -> String {
+    k2_brand::brand_text::this_build(USAGE, NODE_VERBS)
+}
+
+/// One of k2-node's own messages in this build's names, as [`usage`].
+fn branded(text: &str) -> String {
+    k2_brand::brand_text::this_build(text, NODE_VERBS)
+}
+
 struct Args {
     flags: BTreeMap<String, Vec<String>>,
     switches: Vec<String>,
@@ -445,7 +463,7 @@ async fn cmd_enroll(a: &Args) -> Result<(), String> {
     let done = k2_node::enroll::enroll_on(&mut ws, &key, controller, &cred, name, &labels, k2_node::util::now()).await?;
     k2_node::identity::write_pin(&layout.pin(), &done.pin)?;
     println!("Enrolled as {} (pending). Code: {}", done.pin.name, done.sas);
-    println!("Confirm it on the controller: k2 compute node confirm {} {}", done.pin.name, done.sas.replace(' ', ""));
+    println!("{}", branded(&format!("Confirm it on the controller: k2 compute node confirm {} {}", done.pin.name, done.sas.replace(' ', ""))));
     Ok(())
 }
 
@@ -522,7 +540,7 @@ fn no_lan_line(fact: Option<&str>, proxies: u32) -> Option<String> {
 fn server_line(l: &k2_node::status::ServerLine) -> String {
     let mut s = format!("server slot {}: {}  {} ({}) · {}", l.slot, l.label, l.state, l.trust, l.link);
     if let Some(sas) = &l.sas {
-        s.push_str(&format!(" · SAS {sas} (read it to {}'s owner: k2 compute node confirm <node> {})", l.label, sas.replace(' ', "")));
+        s.push_str(&branded(&format!(" · SAS {sas} (read it to {}'s owner: k2 compute node confirm <node> {})", l.label, sas.replace(' ', ""))));
     }
     if l.running > 0 {
         s.push_str(&format!(" · running {}", l.running));
@@ -1472,12 +1490,12 @@ async fn main_async(raw: Vec<String>) -> ExitCode {
     let a = match parse(&raw) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("k2-node: {e}\n\n{USAGE}");
+            eprintln!("k2-node: {}\n\n{}", branded(&e), usage());
             return ExitCode::from(2);
         }
     };
     if a.has("-h") || a.has("--help") {
-        println!("{USAGE}");
+        println!("{}", usage());
         return ExitCode::SUCCESS;
     }
     let r = match a.positional.first().map(|s| s.as_str()) {
@@ -1535,14 +1553,14 @@ async fn main_async(raw: Vec<String>) -> ExitCode {
             Ok(())
         }
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", usage());
             return ExitCode::from(2);
         }
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("k2-node: {e}");
+            eprintln!("k2-node: {}", branded(&e));
             ExitCode::from(1)
         }
     }
@@ -1552,6 +1570,28 @@ async fn main_async(raw: Vec<String>) -> ExitCode {
 mod tests {
     use super::*;
     use k2_node::ledger::Clock;
+
+    /// k2-node's help and messages follow the brand (white-label 0.46.20):
+    /// in our default brand they are the text as written, byte for byte
+    /// (scripts/gen-cli-explorer-catalog.mjs reads USAGE as written); in a
+    /// brand that isn't ours the product, the command and the example
+    /// hosts are its own.
+    #[test]
+    fn the_help_and_messages_are_this_brands() {
+        let msg = "Confirm it on the controller: k2 compute node confirm n1 ABCD (own K2, e.g. node-1.k2.dev)";
+        if k2_brand::IS_OURS && k2_brand::CLI_NAME == "k2" {
+            assert_eq!(usage(), USAGE);
+            assert_eq!(branded(msg), msg);
+            return;
+        }
+        let u = usage();
+        assert!(u.starts_with(&format!("k2-node — {} compute node runtime", k2_brand::PRODUCT_NAME)), "{u}");
+        assert!(u.contains(&format!("`{} compute`", k2_brand::CLI_NAME)), "{u}");
+        assert!(!u.contains("k2.dev"), "{u}");
+        let m = branded(msg);
+        assert!(m.contains(&format!("{} compute node confirm", k2_brand::CLI_NAME)), "{m}");
+        assert!(!m.contains("k2.dev"), "{m}");
+    }
 
     /// 2026-10-28: the enroll code from stdin (`-`), the flag, or the env.
     #[test]

@@ -32,6 +32,10 @@ const SEED_CAPS: &str = "2222222222222222222222222222222222222222222222222222222
 
 struct Fx {
     disk: fake::FakeGuard,
+    /// The walled Apps' tree (`/var/lib/k2app`) at a fixed OK reading, so a
+    /// node whose real tree exists and is full never adds a warning
+    /// (k2n18 at 85.9%, 0.46.19). No mode of its own.
+    _app_home: fake::FakeGuard,
     ws_a: String,
     ws_a_path: PathBuf,
     ws_b: String,
@@ -95,7 +99,8 @@ fn fx(tag: &str) -> Fx {
     MSGS.lock().unwrap().clear();
     super::alerts::set_sink(Some(Box::new(|ws: &str, text: &str| MSGS.lock().unwrap().push((ws.into(), text.into())))));
     let disk = fake::install(&root, "9:9", "/", RawStat::sized(TOTAL, OK_FREE), Some(Mode::On));
-    Fx { disk, ws_a, ws_a_path, ws_b, _db: db, _home: home }
+    let app_home = fake::install(std::path::Path::new(k2_root_proto::apps::APP_HOME), "9:10", k2_root_proto::apps::APP_HOME, RawStat::sized(TOTAL, OK_FREE), None);
+    Fx { disk, _app_home: app_home, ws_a, ws_a_path, ws_b, _db: db, _home: home }
 }
 
 fn agent(ws: &str) -> Who {
@@ -433,6 +438,10 @@ fn at_critical_every_override_waits_and_peoples_requests_replay_as_the_owner() {
 fn mode_off_and_ok_disks_add_nothing_warn_adds_a_warning() {
     let f = fx("modes");
     let folder = app_folder(&f, "quiet");
+    // A build checks the walled tree too (app_paths(true)) when the node
+    // has one: its reading is the fixture's, never the node's real disk.
+    let app_home = std::path::Path::new(k2_root_proto::apps::APP_HOME);
+    assert_eq!(dg::probe(app_home).map(|d| d.id), Some("9:10".to_string()), "the walled tree reads the fake");
     // ok: nothing added.
     let (st, v) = call("/cli/app/build", &Who::Owner, json!({ "folder": folder }));
     assert_eq!(st, 200, "{v}");

@@ -1537,6 +1537,11 @@ k2_k5_cli_verify_signed "target/release/bundle/macos/K2.app" || exit 1
 # AMFI exec check (it matters most once a provisioning profile rides in it).
 k2_screen_helper_verify "target/release/bundle/macos/K2.app"
 k2_screen_helper_verify_signed "target/release/bundle/macos/K2.app"
+# The bridge's strings check (PRD bridge 6.4, T2c): no program in the signed
+# bundle holds the handover's test-rig successor or a debug k2-deskd's
+# marker; in a partner build (K2_BRAND_DIR), none of the switch's words
+# either (T23). Reads only. The DMG is made from this same bundle (Step 6).
+k2_bridge_strings_check "target/release/bundle/macos/K2.app" || exit 1
 
 # ── Step 3.5: Launch smoke-test — catch AMFI exec rejections (0.40.6 regression) ──
 k2dry_step 3.5 "Launch smoke-test (AMFI)"

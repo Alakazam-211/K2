@@ -332,3 +332,12 @@ k2_build_mac_binaries() {
     echo ""; echo "  Checking $app for build paths..."
     k2_assert_no_build_paths "$app" || return 1
 }
+
+# The bridge's strings check on a built, signed app (PRD bridge 6.4 and 18,
+# T2c/T23): none of its programs holds the handover's test-rig successor or
+# a debug k2-deskd's marker, and a partner build holds none of the switch's
+# words. Reads only; release.sh calls it at Step 3. The checker and its
+# self-test: tests/packaging/bridge-release-strings.sh.
+k2_bridge_strings_check() {
+    bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/packaging/bridge-release-strings.sh" "$@"
+}

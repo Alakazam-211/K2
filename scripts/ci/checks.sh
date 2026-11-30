@@ -101,6 +101,7 @@ part_web() {
     step "licence gate on fixture lockfiles";      bash tests/garden/licence-gate.sh
     step "the brand mark is static data (only its reader reads it)"; bash scripts/brand/mark-static-gate.sh
     step "release brand-mark check on made-up binaries"; bash tests/garden/brand-mark.sh
+    step "bridge release strings check on made-up binaries"; bash tests/packaging/bridge-release-strings.sh --self-test
     step "no-bash check on made-up files";         bash tests/garden/no-bash-check.sh
     step "no-MPL-touch check: its list is current, and on made-up trees"; bash tests/garden/no-mpl-touch.sh
     step "brand name policy (brand.sh lint), offline"; bash tests/garden/brand-lint.sh

@@ -469,3 +469,24 @@ fn the_cost_line_says_the_measured_cost() {
         "Every process on this server runs a short kernel check on each Unix connect, datagram send and terminal creation while this is on (about +0.07 µs per stream connect and +0.24 µs per datagram send, measured on 6.8)."
     );
 }
+
+/// A daemon restart forgets its placement answers; the helper's record
+/// still counts the enrolled scopes, so they read as "have them".
+#[test]
+fn after_a_restart_the_helpers_count_says_who_has_them() {
+    use std::collections::BTreeMap;
+    let not_asked = "started before the checks loaded, or not in the device mode with the block enforcing";
+    let mut without = BTreeMap::new();
+    without.insert(not_asked.to_string(), 3);
+    let (with, without) = crate::agent_isolation_kernel::with_helper_count(0, without, 3, 1);
+    assert_eq!(with, 1);
+    assert_eq!(without.get(not_asked), Some(&2));
+    // Never more than the live sessions, and other reasons stay as they are.
+    let mut w2 = BTreeMap::new();
+    w2.insert("no terminal".to_string(), 1);
+    w2.insert(not_asked.to_string(), 1);
+    let (with, w2) = crate::agent_isolation_kernel::with_helper_count(1, w2, 3, 9);
+    assert_eq!(with, 2);
+    assert_eq!(w2.get("no terminal"), Some(&1));
+    assert!(w2.get(not_asked).is_none());
+}

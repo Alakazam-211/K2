@@ -417,6 +417,9 @@ fn socket_now() -> &'static str {
     }
 }
 
+/// The reason for live fenced sessions this daemon has no placement answer for.
+const NOT_ASKED: &str = "started before the checks loaded, or not in the device mode with the block enforcing";
+
 /// Live fenced sessions without the checks, by reason. `live`: the fenced
 /// scopes in `agents layout` (`<ws>:<id>`).
 fn counts(live: &[String]) -> (usize, BTreeMap<String, usize>) {
@@ -424,9 +427,28 @@ fn counts(live: &[String]) -> (usize, BTreeMap<String, usize>) {
     let asked: usize = why.values().sum();
     let never = live.len().saturating_sub(with + asked);
     if never > 0 {
-        why.insert("started before the checks loaded, or not in the device mode with the block enforcing".into(), never);
+        why.insert(NOT_ASKED.into(), never);
     }
     (with, why)
+}
+
+/// Pure: the helper's own count of enrolled scopes (its record outlives a
+/// daemon restart, this daemon's placement answers don't) moves sessions
+/// this daemon has no answer for into "have them", up to the live count.
+pub fn with_helper_count(with: usize, mut without: BTreeMap<String, usize>, live: usize, helper_enrolled: u64) -> (usize, BTreeMap<String, usize>) {
+    let helper = (helper_enrolled as usize).min(live);
+    let mut with = with;
+    if helper > with {
+        if let Some(n) = without.get_mut(NOT_ASKED) {
+            let take = (helper - with).min(*n);
+            *n -= take;
+            with += take;
+            if *n == 0 {
+                without.remove(NOT_ASKED);
+            }
+        }
+    }
+    (with, without)
 }
 
 /// The row now (`layout`: `agents layout`'s answer, when read).
@@ -442,6 +464,10 @@ pub fn row_now(layout: Option<&Value>) -> Value {
         .unwrap_or_default();
     let (with, without) = counts(&live);
     let (status, session_checks) = heard();
+    let (with, without) = match status.as_ref().filter(|s| s.loaded) {
+        Some(s) => with_helper_count(with, without, live.len(), s.enrolled),
+        None => (with, without),
+    };
     row(&Facts {
         setting_on: kc::owner_on(),
         helper_why: helper_why(&crate::root_helper::state()),

@@ -662,8 +662,14 @@ fn enable_checked(
     }
     let passport = client.passport().is_some();
     let mut closing = prelude::Closing::default();
-    let mut c = crate::confirm::Confirm { client: &mut *client, sock: &sock, closing: &mut closing, passport };
-    let Some(tok) = crate::confirm::confirm_token(&mut c, super::users::OWNER_LOGIN, &sid, "") else {
+    let mut c = crate::confirm::Confirm {
+        client: &mut *client,
+        sock: &sock,
+        closing: &mut closing,
+        passport,
+    };
+    let Some(tok) = crate::confirm::confirm_token(&mut c, super::users::OWNER_LOGIN, &sid, "")
+    else {
         return Err(Exit::Refused);
     };
     let Some(again) = crate::confirm::with_confirm_token(payload, &tok, None) else {

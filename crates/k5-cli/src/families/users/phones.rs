@@ -616,7 +616,10 @@ pub fn list_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
     }
     if !review.is_empty() {
         o.out("");
-        o.out(&format!("{} phone(s) paired from the owner token before this update, to review:", review.len()));
+        o.out(&format!(
+            "{} phone(s) paired from the owner token before this update, to review:",
+            review.len()
+        ));
         let first10 = |t: String| t.chars().take(10).collect::<String>();
         for x in &review {
             let at = |k: &str| py_get(x, k, 29);

@@ -137,6 +137,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 static HELD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+/// The keys of the holds a sweep has taken out of [`HELD`] while it asks
+/// (set and cleared under `HELD`'s lock), so a ptyd lost during a sweep
+/// still finds them ([`ptyd_gone`]).
+static SWEEPING: Mutex<Vec<HoldKey>> = Mutex::new(Vec::new());
 static EMPTY: Mutex<Option<EmptyFn>> = Mutex::new(None);
 static SWEEPER: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
 
@@ -174,8 +178,13 @@ fn kick() {
 /// One sweep of the global list; how long until the next one is due.
 fn sweep_now() -> Duration {
     let Some(empty) = *lock(&EMPTY) else { return Duration::from_secs(5) };
-    // The asks run outside the list's lock (each is a root helper call).
-    let mut mine = std::mem::take(&mut *lock(&HELD));
+    // The asks run outside the list's lock (each is a root helper call);
+    // their keys stay visible in SWEEPING meanwhile.
+    let mut mine = {
+        let mut g = lock(&HELD);
+        *lock(&SWEEPING) = g.iter().map(|h| h.key.clone()).collect();
+        std::mem::take(&mut *g)
+    };
     let out = sweep(&mut mine, &|k| empty(k), Instant::now());
     for (k, o) in out {
         if matches!(o, Outcome::Released(_)) {
@@ -193,10 +202,14 @@ fn sweep_now() -> Duration {
             ),
         }
     }
-    let mut g = lock(&HELD);
-    g.extend(mine);
-    let now = Instant::now();
-    g.iter().filter(|h| !h.gave_up).map(|h| h.next_at.saturating_duration_since(now)).min().unwrap_or(Duration::from_secs(60)).max(Duration::from_millis(50))
+    let next = {
+        let mut g = lock(&HELD);
+        g.extend(mine);
+        lock(&SWEEPING).clear();
+        let now = Instant::now();
+        g.iter().filter(|h| !h.gave_up).map(|h| h.next_at.saturating_duration_since(now)).min().unwrap_or(Duration::from_secs(60))
+    };
+    next.max(Duration::from_millis(50))
 }
 
 /// Before a k2-ptyd shutdown, which closes every terminal it holds: every
@@ -463,7 +476,12 @@ pub fn ptyd_lost(sid: &str) {
 /// for their scope to empty (with the sweeper) alike.
 pub fn ptyd_gone() {
     let mut keys: Vec<HoldKey> = lock(&PTYD).as_ref().into_iter().flat_map(|m| m.values().cloned()).collect();
-    keys.extend(lock(&HELD).iter().map(|h| h.key.clone()));
+    {
+        // With the sweeper's list, the holds a sweep has out right now.
+        let g = lock(&HELD);
+        keys.extend(g.iter().map(|h| h.key.clone()));
+        keys.extend(lock(&SWEEPING).iter().cloned());
+    }
     for k in keys {
         mark_unsettled(k);
     }
@@ -885,6 +903,26 @@ mod tests {
         assert_eq!(unsettled(), 0, "emptied before the next terminal");
         ptyd_lost("never-held");
         assert_eq!(unsettled(), 0);
+    }
+
+    /// NEW-2: k2-ptyd lost while a sweep has the holds out of the list (it
+    /// is asking `agents empty`): those scopes are unsettled all the same.
+    #[test]
+    fn a_ptyd_lost_during_a_sweep_unsettles_the_scopes_the_sweep_has_out() {
+        let _home = crate::test_env::TempHome::new();
+        fn lost_while_asked(k: &HoldKey) -> Result<bool, String> {
+            assert_eq!(k, &key());
+            ptyd_gone();
+            Ok(false)
+        }
+        // No sweeper thread here: this test runs the one sweep.
+        *lock(&EMPTY) = Some(lost_while_asked);
+        lock(&HELD).push(Held::new(key(), "s".into(), Box::new(|| Ok(())), Instant::now()));
+        assert_eq!(unsettled(), 0);
+        sweep_now();
+        assert_eq!(unsettled(), 1, "the scope the sweep had out is unsettled");
+        assert_eq!(status(), (1, 0), "and its hold is back with the sweeper");
+        assert!(lock(&SWEEPING).is_empty(), "cleared after the sweep");
     }
 
     /// N2: when `agents empty` can't confirm an unsettled scope and its

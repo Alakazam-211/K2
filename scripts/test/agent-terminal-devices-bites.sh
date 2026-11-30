@@ -218,6 +218,12 @@ bite "daemon NEW-1: the boot sweep reads only running sessions" "$D" \
     "    let claimed = claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &k2_core::terminal::ptyd::adopt::exited(), &k2_core::agent_scope::scope_of_pid);" \
     "    let claimed = claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &[], &k2_core::agent_scope::scope_of_pid);" \
     "the_terminal_scope_sweep_runs_after_adoption_and_before_ready" k2-daemon
+bite "core NEW-2: a lost ptyd misses the holds a sweep has out" "$C" \
+    "        keys.extend(lock(&SWEEPING).iter().cloned());" "" \
+    "a_ptyd_lost_during_a_sweep_unsettles_the_scopes_the_sweep_has_out" k2-core
+bite "core NEW-2: a sweep keeps no note of the holds it has out" "$C" \
+    "        *lock(&SWEEPING) = g.iter().map(|h| h.key.clone()).collect();" "" \
+    "a_ptyd_lost_during_a_sweep_unsettles_the_scopes_the_sweep_has_out" k2-core
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

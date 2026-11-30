@@ -26,7 +26,7 @@ use serde_json::json;
 
 use crate::cli_response::CliResponse;
 use k2_core::k5_bridge::records::{read_serve_record, write_serve_record, ServeRecord};
-use k2_core::k5_bridge::{ARM_SECONDS, AUDIT_REFUSED};
+use k2_core::k5_bridge::AUDIT_REFUSED;
 
 /// The person check's words (K2 Design: macOS shows "<app> is trying to
 /// <reason>", so it starts with a verb).
@@ -297,7 +297,7 @@ fn start_serving(k5_app: &Path) -> Result<u64, String> {
     let k2_home = k2_core::paths::k2_home();
     let (listener, sock_path) = run_dir::bind_socket(&k2_home.join(RUN_DIR), SOCKET_NAME, uid)?;
     let old_core = core_dumps_off();
-    let expires_at = now_secs() + ARM_SECONDS;
+    let expires_at = now_secs() + k2_core::k5_bridge::ARM_SECONDS;
     let stop = Arc::new(AtomicBool::new(false));
     *LIVE.lock().unwrap_or_else(|p| p.into_inner()) = Some(Live { expires_at, stop: stop.clone() });
     let k5_app = k5_app.to_path_buf();
@@ -333,7 +333,7 @@ fn start_serving(k5_app: &Path) -> Result<u64, String> {
                 record: &record,
             };
             let mut arm = Arm::new();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(ARM_SECONDS);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(k2_core::k5_bridge::ARM_SECONDS);
             let end = serve_until(&listener, &deps, &mut arm, deadline, &stop);
             eprintln!("[k5-handover] the arm ended: {end:?}");
             drop(listener);

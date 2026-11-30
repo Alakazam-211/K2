@@ -283,8 +283,9 @@ pub mod mem_source {
     pub const MEMORY_PEAK: &str = "memory.peak";
     /// The highest `memory.current` the node sampled (older kernels).
     pub const CGROUP_SAMPLED: &str = "cgroup-sampled";
-    /// The highest summed RSS of the job's process group the node sampled
-    /// (macOS, or Linux without a cgroup): a floor, not exact.
+    /// The highest summed memory of the job's process tree the node sampled
+    /// (macOS: each process's phys_footprint since 0.46.20; Linux without a
+    /// cgroup: RSS): a floor, not exact.
     pub const RSS_SAMPLED: &str = "rss-sampled";
     pub const NONE: &str = "none";
 }

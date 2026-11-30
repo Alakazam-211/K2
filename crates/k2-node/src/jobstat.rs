@@ -2,7 +2,8 @@
 //!
 //! - **CE-14** peak memory and CPU time of the whole job: a cgroup's
 //!   `memory.peak` / `memory.current` and `cpu.stat` (a Linux leaf or job
-//!   unit), else the job's process group from `ps` (macOS).
+//!   unit), else the job's whole process tree ([`tree_pids`]: macOS libproc with
+//!   each process's phys_footprint, or Linux `/proc` without a cgroup).
 //! - **CE-10** (D4) the stall rule: a job is stalled only when it printed
 //!   nothing **and** used under 1% of one CPU for the whole stall window.
 //!   The same "silent and idle" rule the health stuck watch uses
@@ -174,30 +175,92 @@ pub fn parse_proc_pid_stat(text: &str) -> Option<(i32, u64, u64)> {
     Some((pgrp, ticks, num(24)?))
 }
 
-/// A job's group from `/proc` (Linux; blocking): 10 ms CPU resolution,
-/// where procps' `time` has whole seconds.
+/// A job's tree from `/proc` (Linux without a cgroup; blocking): its
+/// group, its session and their descendants ([`tree_pids`], GH#98), with
+/// 10 ms CPU resolution, where procps' `time` has whole seconds. A
+/// process whose `stat` is gone by the time it's read ended: not counted.
 fn proc_group(pgid: i32) -> Option<Vec<ProcUse>> {
     let tck = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     if tck <= 0 || page <= 0 {
         return None;
     }
-    let mut out = Vec::new();
+    let mut rows = Vec::new();
+    let mut used: HashMap<i32, ProcUse> = HashMap::new();
     for e in std::fs::read_dir("/proc").ok()?.flatten() {
         let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
         let Ok(text) = std::fs::read_to_string(e.path().join("stat")) else { continue };
-        if let Some((g, ticks, pages)) = parse_proc_pid_stat(&text) {
-            if g == pgid {
-                out.push(ProcUse { pid, rss_bytes: pages * page as u64, cpu_ms: ticks * 1000 / tck as u64 });
-            }
+        let (Some((_, ticks, pages)), Some((ppid, g, sid, _))) = (parse_proc_pid_stat(&text), crate::jobtree::parse_linux_stat(&text)) else { continue };
+        rows.push(TreeRow { pid, ppid, pgid: g, sid });
+        used.insert(pid, ProcUse { pid, rss_bytes: pages * page as u64, cpu_ms: ticks * 1000 / tck as u64 });
+    }
+    tree_usage(&tree_pids(&rows, pgid), |pid| used.get(&pid).copied().map_or(TreeRead::Gone, TreeRead::Use))
+}
+
+/// One process for the job-tree rule ([`tree_pids`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TreeRow {
+    pub pid: i32,
+    pub ppid: i32,
+    pub pgid: i32,
+    pub sid: i32,
+}
+
+/// The pids of a job's whole tree (GH#98, 0.46.20): its process group, its
+/// session (a `setpgid` escape stays in it), and every descendant of those
+/// (a `setsid` escape while its parent lives). A daemon that double-forked
+/// to launchd (an `sccache` server) is not the job's and isn't counted.
+/// The job's own rule ([`crate::jobtree`]) for the samples, without the
+/// env and folder reads the end-of-job sweep makes.
+pub fn tree_pids(rows: &[TreeRow], pgid: i32) -> Vec<i32> {
+    if pgid <= 1 {
+        return Vec::new();
+    }
+    let mut members: std::collections::BTreeSet<i32> = rows.iter().filter(|r| r.pid > 1 && (r.pgid == pgid || r.sid == pgid)).map(|r| r.pid).collect();
+    loop {
+        let more: Vec<i32> = rows.iter().filter(|r| r.pid > 1 && !members.contains(&r.pid) && members.contains(&r.ppid)).map(|r| r.pid).collect();
+        if more.is_empty() {
+            break;
+        }
+        members.extend(more);
+    }
+    members.into_iter().collect()
+}
+
+/// What one process of the tree reads as: its use, gone (it ended since the
+/// table was read: not counted), or unreadable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeRead {
+    Use(ProcUse),
+    Gone,
+    Unreadable,
+}
+
+/// The tree's processes, each read with `read`. **Never a partial list**
+/// (GH#98): a process of the job that can't be read (another user's, when
+/// the node user may not read it) makes the whole reading `None`, so the
+/// caller falls back instead of reporting the few it could read (a 12 GB
+/// build once read as ~0.1 GB that way).
+pub fn tree_usage(pids: &[i32], read: impl Fn(i32) -> TreeRead) -> Option<Vec<ProcUse>> {
+    let mut out = Vec::with_capacity(pids.len());
+    for pid in pids {
+        match read(*pid) {
+            TreeRead::Use(p) => out.push(p),
+            TreeRead::Gone => {}
+            TreeRead::Unreadable => return None,
         }
     }
     Some(out)
 }
 
-/// A job's group from libproc (macOS): no `ps` spawn every second, and
-/// CPU in nanoseconds. The task times are Mach absolute time (ticks on
-/// Apple silicon), converted with the timebase.
+/// A job's tree from libproc (macOS, GH#98): every process of its group,
+/// its session and their descendants ([`tree_pids`]), each with its
+/// `phys_footprint` (`proc_pid_rusage`: what macOS's memory pressure and
+/// jetsam count, compressed memory included; resident size only where that
+/// can't be read) and CPU in nanoseconds. No `ps` spawn every second. The
+/// task times are Mach absolute time (ticks on Apple silicon), converted
+/// with the timebase. `None` (the caller falls back) when the table can't
+/// be read or any process of the tree can't ([`tree_usage`]).
 #[cfg(target_os = "macos")]
 #[allow(deprecated)] // libc's mach timebase items point at the mach2 crate; the call is the same
 pub(crate) fn libproc_group(pgid: i32) -> Option<Vec<ProcUse>> {
@@ -205,24 +268,76 @@ pub(crate) fn libproc_group(pgid: i32) -> Option<Vec<ProcUse>> {
     if unsafe { libc::mach_timebase_info(&mut tb) } != 0 || tb.denom == 0 {
         return None;
     }
-    let mut pids: Vec<libc::pid_t> = vec![0; 4096];
-    let bytes = (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int;
-    if unsafe { libc::proc_listpgrppids(pgid, pids.as_mut_ptr() as *mut libc::c_void, bytes) } < 0 {
-        return None;
+    let rows = mac::tree_rows()?;
+    tree_usage(&tree_pids(&rows, pgid), |pid| mac::read(pid, (tb.numer, tb.denom)))
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::{ProcUse, TreeRead, TreeRow};
+
+    /// `SZOMB` (sys/proc.h): a zombie has no task left to read.
+    const SZOMB: u32 = 5;
+
+    fn bsd(pid: i32) -> Result<libc::proc_bsdinfo, i32> {
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        // SAFETY: a zeroed out-struct of the size we pass.
+        let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, &mut info as *mut _ as *mut libc::c_void, size) };
+        if n == size {
+            Ok(info)
+        } else {
+            Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
+        }
     }
-    let mut out = Vec::new();
-    // The buffer was zeroed: every pid it holds is > 0.
-    for pid in pids.into_iter().filter(|p| *p > 0) {
+
+    /// Every live process (zombies left out): pid, parent, group, session.
+    pub(super) fn tree_rows() -> Option<Vec<TreeRow>> {
+        let mut pids: Vec<libc::c_int> = vec![0; 16384];
+        let bytes = (pids.len() * std::mem::size_of::<libc::c_int>()) as libc::c_int;
+        // SAFETY: a buffer of `bytes` bytes.
+        let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut libc::c_void, bytes) };
+        if n <= 0 {
+            return None;
+        }
+        pids.truncate(n as usize);
+        let mut rows = Vec::with_capacity(pids.len());
+        for pid in pids.into_iter().filter(|p| *p > 0) {
+            // A process that ended since the list: not in the table.
+            let Ok(info) = bsd(pid) else { continue };
+            if info.pbi_status == SZOMB {
+                continue;
+            }
+            // SAFETY: a plain query; -1 when the pid is gone.
+            let sid = unsafe { libc::getsid(pid) };
+            rows.push(TreeRow { pid, ppid: info.pbi_ppid as i32, pgid: info.pbi_pgid as i32, sid });
+        }
+        Some(rows)
+    }
+
+    /// One process: footprint and CPU, gone (ended or a zombie now), or
+    /// unreadable (any other refusal, e.g. EPERM).
+    pub(super) fn read(pid: i32, (numer, denom): (u32, u32)) -> TreeRead {
+        let gone_or_unreadable = |errno: i32| match bsd(pid) {
+            Err(e) if e == libc::ESRCH => TreeRead::Gone,
+            Ok(i) if i.pbi_status == SZOMB => TreeRead::Gone,
+            _ if errno == libc::ESRCH => TreeRead::Gone,
+            _ => TreeRead::Unreadable,
+        };
         let mut ti: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        // SAFETY: a zeroed out-struct of the size we pass.
         let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTASKINFO, 0, &mut ti as *mut _ as *mut libc::c_void, size) };
         if n != size {
-            continue;
+            return gone_or_unreadable(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
         }
-        let ns = (ti.pti_total_user + ti.pti_total_system) as u128 * tb.numer as u128 / tb.denom as u128;
-        out.push(ProcUse { pid, rss_bytes: ti.pti_resident_size, cpu_ms: (ns / 1_000_000) as u64 });
+        let mut ru: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+        // SAFETY: a zeroed rusage_info_v2, the flavor that fills exactly it.
+        let rc = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, &mut ru as *mut libc::rusage_info_v2 as *mut libc::rusage_info_t) };
+        let mem = if rc == 0 && ru.ri_phys_footprint > 0 { ru.ri_phys_footprint } else { ti.pti_resident_size };
+        let ns = (ti.pti_total_user + ti.pti_total_system) as u128 * numer as u128 / u128::from(denom.max(1));
+        TreeRead::Use(ProcUse { pid, rss_bytes: mem, cpu_ms: (ns / 1_000_000) as u64 })
     }
-    Some(out)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -763,6 +878,94 @@ mod tests {
         assert_eq!(parse_proc_pid_stat(stat), Some((4240, 200, 256)));
         assert_eq!(parse_proc_pid_stat("garbage"), None);
         assert_eq!(parse_cpu_stat("nothing\n"), None);
+    }
+
+    /// GH#98: the job's tree is its group, its session (a `setpgid`
+    /// escape) and their descendants (a `setsid` escape under a member),
+    /// never a process that double-forked to init/launchd or anyone else's.
+    #[test]
+    fn the_job_tree_is_its_group_its_session_and_their_descendants() {
+        let r = |pid, ppid, pgid, sid| TreeRow { pid, ppid, pgid, sid };
+        let rows = [
+            r(1, 0, 1, 1),        // init / launchd
+            r(500, 1, 500, 500),  // the node
+            r(100, 500, 100, 100), // the job's leader (its own session and group)
+            r(101, 100, 100, 100), // cargo
+            r(102, 101, 102, 100), // setpgid: left the group, still in the session
+            r(103, 102, 103, 103), // setsid under 102: left both, still a descendant
+            r(104, 103, 104, 104), // its child
+            r(105, 1, 105, 105),   // a daemon that double-forked to launchd (sccache)
+            r(200, 500, 200, 200), // another job
+            r(201, 200, 200, 200),
+        ];
+        assert_eq!(tree_pids(&rows, 100), vec![100, 101, 102, 103, 104]);
+        assert_eq!(tree_pids(&rows, 200), vec![200, 201]);
+        assert_eq!(tree_pids(&rows, 1), Vec::<i32>::new(), "never init's group");
+        assert_eq!(tree_pids(&rows, 0), Vec::<i32>::new());
+        // The leader gone: the rest of its group and session still count.
+        let orphaned: Vec<TreeRow> = rows.iter().copied().filter(|x| x.pid != 100).collect();
+        assert_eq!(tree_pids(&orphaned, 100), vec![101, 102, 103, 104]);
+    }
+
+    /// GH#98: one process of the tree that can't be read makes the whole
+    /// reading `None` (the caller falls back), never a partial sum; one
+    /// that ended since the table was read is left out.
+    #[test]
+    fn a_tree_reading_is_never_partial() {
+        let u = |pid| ProcUse { pid, rss_bytes: 1 << 30, cpu_ms: 10 };
+        let all = tree_usage(&[1, 2, 3], |pid| TreeRead::Use(u(pid))).expect("all read");
+        assert_eq!(all.iter().map(|p| p.rss_bytes).sum::<u64>(), 3 << 30);
+        let gone = tree_usage(&[1, 2, 3], |pid| if pid == 2 { TreeRead::Gone } else { TreeRead::Use(u(pid)) }).expect("one ended");
+        assert_eq!(gone.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![1, 3]);
+        assert_eq!(tree_usage(&[1, 2, 3], |pid| if pid == 3 { TreeRead::Unreadable } else { TreeRead::Use(u(pid)) }), None, "no partial list");
+        assert_eq!(tree_usage(&[], |_| TreeRead::Unreadable), Some(vec![]));
+    }
+
+    /// The live job for [`a_live_job_tree_is_summed_across_its_escapes`]
+    /// (perl is on every macOS and in Debian/Ubuntu's essential set): a
+    /// child that leaves the group (`setpgid`, still in the session) and
+    /// holds 300 MB, while the leader holds 200 MB; both wait 60 s at most.
+    const TREE_JOB: &str = "if (fork() == 0) { setpgrp(0, 0); my $y = 'b' x (300 << 20); sleep 60; exit 0 } my $x = 'a' x (200 << 20); sleep 60;";
+
+    /// GH#98, live: a job (its own session and group) of 200 MB with a
+    /// child of 300 MB that left the group (`setpgid`) reads as at least
+    /// ~450 MB through the node's sampler: the whole tree, not the leader's
+    /// group alone. Linux reads `/proc`; macOS libproc's phys_footprint.
+    #[test]
+    fn a_live_job_tree_is_summed_across_its_escapes() {
+        use std::os::unix::process::CommandExt;
+        let mut leader = std::process::Command::new("perl");
+        leader.args(["-e", TREE_JOB]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        // SAFETY: setsid between fork and exec (async-signal-safe).
+        unsafe {
+            leader.pre_exec(|| if libc::setsid() < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+        }
+        let mut leader = leader.spawn().expect("spawn the job leader");
+        let pgid = leader.id() as i32;
+        let want: u64 = 450 << 20;
+        let t0 = std::time::Instant::now();
+        let (mut best, mut seen) = (0u64, Vec::new());
+        while t0.elapsed() < Duration::from_secs(30) {
+            if let Some(ps) = ps_group(pgid) {
+                let sum: u64 = ps.iter().map(|p| p.rss_bytes).sum();
+                if sum > best {
+                    best = sum;
+                    seen = ps.iter().map(|p| p.pid).collect();
+                }
+                if sum >= want && ps.len() >= 2 {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // Both helpers go, the escaped one by its pid (its own group).
+        for pid in &seen {
+            unsafe { libc::kill(*pid, libc::SIGKILL) };
+        }
+        let _ = leader.kill();
+        let _ = leader.wait();
+        assert!(seen.len() >= 2, "the escaped child is in the tree: pids {seen:?}");
+        assert!(best >= want, "the tree read {} MB, want at least {} MB (pids {seen:?})", best >> 20, want >> 20);
     }
 
     fn cg(at_cpu_usec: u64, mem: u64, peak: Option<u64>) -> Reading {

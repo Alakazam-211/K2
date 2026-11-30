@@ -41,11 +41,6 @@ pub enum HomeMigration {
     /// BOTH a real `~/.k2` and a real `~/.k2so` directory exist —
     /// ambiguous; nothing was touched. Carries both paths for the log.
     Conflict(PathBuf, PathBuf),
-    /// `~/.k2` had no entry and `~/.k5` holds the home (K5 moved it and its
-    /// `~/.k2` link is missing): the link was made (Unix) instead of a
-    /// fresh, empty `~/.k2`. On Windows nothing is made and
-    /// [`crate::paths::k2_home`] reads `~/.k5`.
-    K5Home,
 }
 
 /// Run the one-time migration against the real `$HOME`. See module docs.
@@ -81,24 +76,6 @@ pub fn migrate_home_dir_at_for(home: &Path, legacy: bool) -> Result<HomeMigratio
         return Ok(HomeMigration::FreshInit);
     }
     let old = home.join(".k2so");
-
-    // The bridge (K5 plan, link defeaters): when `~/.k2` has no entry at
-    // all and `~/.k5` is a folder, the home was moved to K5's name (a move
-    // that stopped before its link, or a link removed by hand). Never make
-    // a fresh, empty `~/.k2` beside it: that looks like data loss and
-    // starts a second home. Make the link the move would have made
-    // (`~/.k2` -> `.k5`), which is all a missing link needs. This runs only
-    // when the K5 marker check found no marker: a home K5 owns stops the
-    // daemon and the app before this call.
-    if new.symlink_metadata().is_err() && crate::paths::k5_home_in(home).is_dir() {
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(crate::paths::K5_HOME_DIR_NAME, &new)
-                .map_err(|e| format!("link ~/.k2 → ~/.k5: {e}"))?;
-            crate::log_debug!("[migration/k5] {} had no entry and {} is the home: linked it", new.display(), crate::paths::k5_home_in(home).display());
-        }
-        return Ok(HomeMigration::K5Home);
-    }
 
     let old_is_symlink = old.symlink_metadata()
         .map(|m| m.file_type().is_symlink())
@@ -329,45 +306,6 @@ mod tests {
         // And it must resolve to ~/.k2 (writing through it lands in ~/.k2).
         std::fs::write(link.join("probe"), b"x").unwrap();
         assert!(crate::paths::k2_home_in(&home).join("probe").exists());
-        std::fs::remove_dir_all(&home).unwrap();
-    }
-
-    /// The bridge's link-defeater rule: `~/.k2` missing and `~/.k5` a
-    /// folder makes the link to it (Unix), never a fresh real `~/.k2`, and
-    /// leaves `~/.k5` untouched; a second run finds the link and is done.
-    #[test]
-    fn a_missing_k2_beside_a_k5_home_is_linked_never_made_fresh() {
-        let home = tmp_home("k5home");
-        let k5 = home.join(".k5");
-        std::fs::create_dir_all(&k5).unwrap();
-        std::fs::write(k5.join("k2.db"), b"moved").unwrap();
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::K5Home);
-        let k2 = crate::paths::k2_home_in(&home);
-        #[cfg(unix)]
-        {
-            assert!(k2.symlink_metadata().unwrap().file_type().is_symlink(), "~/.k2 is a link");
-            assert_eq!(std::fs::read_link(&k2).unwrap(), PathBuf::from(".k5"));
-            assert_eq!(std::fs::read(k2.join("k2.db")).unwrap(), b"moved");
-            assert!(home.join(".k2so").symlink_metadata().is_err(), "no .k2so is made");
-            // The next boot: the link exists, so the usual rules run (and
-            // they leave the link and the data alone).
-            assert_ne!(migrate_home_dir_at(&home).unwrap(), HomeMigration::FreshInit);
-            assert!(k2.symlink_metadata().unwrap().file_type().is_symlink());
-        }
-        #[cfg(windows)]
-        assert!(k2.symlink_metadata().is_err(), "no fresh ~/.k2 on Windows either");
-        assert_eq!(std::fs::read(k5.join("k2.db")).unwrap(), b"moved");
-        std::fs::remove_dir_all(&home).unwrap();
-    }
-
-    /// With no `~/.k5`, nothing changes: a fresh machine is still FreshInit.
-    #[test]
-    fn without_a_k5_home_a_fresh_machine_is_as_before() {
-        let home = tmp_home("nok5");
-        std::fs::write(home.join(".k5"), b"a file, not a home").unwrap();
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::FreshInit);
-        assert!(crate::paths::k2_home_in(&home).is_dir());
-        assert!(!crate::paths::k2_home_in(&home).symlink_metadata().unwrap().file_type().is_symlink());
         std::fs::remove_dir_all(&home).unwrap();
     }
 

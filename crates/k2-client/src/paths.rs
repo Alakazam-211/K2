@@ -115,7 +115,7 @@ pub fn k2_home_from(
 ) -> Result<Option<PathBuf>, crate::env_names::Malformed> {
     Ok(match home_override_from(read)? {
         Some(over) => Some(over),
-        None => user_home().map(k2_home_under),
+        None => user_home().map(k2_home_in),
     })
 }
 
@@ -124,33 +124,6 @@ pub fn k2_home_from(
 /// override, because the caller chose the home.
 pub fn k2_home_in(home: impl AsRef<std::path::Path>) -> PathBuf {
     home.as_ref().join(HOME_DIR_NAME)
-}
-
-/// The name K5 gives the home folder (`~/.k5`), whatever the brand: the
-/// bridge reads it (the marker check, a home moved by K5), it never makes
-/// one.
-pub const K5_HOME_DIR_NAME: &str = ".k5";
-
-/// `<home>/.k5`, K5's home inside the user home `home`.
-pub fn k5_home_in(home: impl AsRef<std::path::Path>) -> PathBuf {
-    home.as_ref().join(K5_HOME_DIR_NAME)
-}
-
-/// The home under the user home `home` when there is no override:
-/// `<home>/.k2`, unless `<home>/.k2` has no entry at all and `<home>/.k5`
-/// is a folder (K5 moved the home and no `.k2` link is there: Windows, or a
-/// link removed), then `<home>/.k5`, so nothing makes a fresh, empty `.k2`
-/// beside the moved home. Without a `.k5` this is exactly [`k2_home_in`].
-pub fn k2_home_under(home: impl AsRef<std::path::Path>) -> PathBuf {
-    let home = home.as_ref();
-    let k2 = k2_home_in(home);
-    if k2.symlink_metadata().is_err() {
-        let k5 = k5_home_in(home);
-        if k5.is_dir() {
-            return k5;
-        }
-    }
-    k2
 }
 
 /// The home override: the K2 home folder itself (what `~/.k2` is
@@ -202,37 +175,6 @@ mod tests {
         let home = PathBuf::from("/Users/someone");
         assert_eq!(k2_home_in(&home), PathBuf::from("/Users/someone/.k2"));
         assert_eq!(HOME_DIR_NAME, ".k2");
-    }
-
-    /// `~/.k2` with no entry and `~/.k5` a folder: the home is `~/.k5`;
-    /// any `~/.k2` entry (a folder, a link, even a dangling one) wins, and
-    /// without a `~/.k5` folder the answer is `~/.k2` as always.
-    #[test]
-    fn the_home_is_k5_only_when_k2_is_missing_and_k5_is_there() {
-        let base = std::env::temp_dir().join(format!("k2-home-under-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        std::fs::create_dir_all(&base).unwrap();
-        assert_eq!(k2_home_under(&base), base.join(".k2"), "neither");
-        std::fs::write(base.join(".k5"), b"file").unwrap();
-        assert_eq!(k2_home_under(&base), base.join(".k2"), "a .k5 file is not a home");
-        std::fs::remove_file(base.join(".k5")).unwrap();
-        std::fs::create_dir_all(base.join(".k5")).unwrap();
-        assert_eq!(k2_home_under(&base), base.join(".k5"), "only .k5");
-        assert_eq!(k2_home_from(None, || Some(base.clone())), Ok(Some(base.join(".k5"))));
-        std::fs::create_dir_all(base.join(".k2")).unwrap();
-        assert_eq!(k2_home_under(&base), base.join(".k2"), "both: .k2");
-        std::fs::remove_dir_all(base.join(".k2")).unwrap();
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(".k5", base.join(".k2")).unwrap();
-            assert_eq!(k2_home_under(&base), base.join(".k2"), "the link");
-            std::fs::remove_file(base.join(".k2")).unwrap();
-            std::os::unix::fs::symlink("nowhere", base.join(".k2")).unwrap();
-            assert_eq!(k2_home_under(&base), base.join(".k2"), "a dangling link is still an entry");
-        }
-        // An override is the home, whatever is under the user home.
-        let abs = if cfg!(windows) { r"D:\rig\k2-home" } else { "/rig/k2-home" };
-        assert_eq!(k2_home_from(Some(("K2_HOME_OVERRIDE", abs.into())), || Some(base.clone())), Ok(Some(PathBuf::from(abs))));
-        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

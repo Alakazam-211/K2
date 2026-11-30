@@ -151,6 +151,10 @@ pub struct Incoming {
 }
 
 fn update_state(node: &Node, o: &UpdateOffer, phase: UpdatePhase, code_s: Option<&str>, message: Option<String>) -> Frame {
+    update_state_at(node.now(), o, phase, code_s, message)
+}
+
+fn update_state_at(at: i64, o: &UpdateOffer, phase: UpdatePhase, code_s: Option<&str>, message: Option<String>) -> Frame {
     Frame::UpdateState(UpdateState {
         transfer_id: Some(o.transfer_id.clone()),
         cmd_id: None,
@@ -159,7 +163,7 @@ fn update_state(node: &Node, o: &UpdateOffer, phase: UpdatePhase, code_s: Option
         from: Some(crate::PRODUCT_VERSION.into()),
         code: code_s.map(str::to_string),
         message,
-        at: node.now(),
+        at,
         steps: Vec::new(),
         drain: None,
     })
@@ -192,34 +196,59 @@ fn about(secs: i64) -> String {
     }
 }
 
+/// Send an update report to the server, waiting for room in the outbound
+/// queue (0.46.20). These used to go with `try_send`, so a refusal,
+/// failure or `staged` report was dropped silently whenever the queue was
+/// full, and the server's update stayed `offered` for good. Only a closed
+/// session (the server gone) loses one.
+async fn report(tx: &mpsc::Sender<Frame>, f: Frame) {
+    let _ = tx.send(f).await;
+}
+
 /// `update_offer`: start receiving a build for this machine.
-pub fn update_offer(node: &Arc<Node>, tx: &mpsc::Sender<Frame>, o: UpdateOffer) {
-    let refuse = |c: &str, m: &str| {
-        let _ = tx.try_send(update_state(node, &o, UpdatePhase::Refused, Some(c), Some(m.into())));
+pub async fn update_offer(node: &Arc<Node>, tx: &mpsc::Sender<Frame>, o: UpdateOffer) {
+    offer_step(&node.admin_updates, node.now(), tx, o).await
+}
+
+/// [`update_offer`] on the transfers table and the time.
+async fn offer_step(updates: &IncomingUpdates, now: i64, tx: &mpsc::Sender<Frame>, o: UpdateOffer) {
+    let refusal = if o.size == 0 || o.size > super::server::MAX_UPDATE_BYTES {
+        Some((code::TOO_LARGE, "build size out of range"))
+    } else if o.os != crate::sysinfo::os_label() || o.arch != std::env::consts::ARCH {
+        Some((code::BAD_BUILD, "build is for another os/arch"))
+    } else {
+        None
     };
-    if o.size == 0 || o.size > super::server::MAX_UPDATE_BYTES {
-        return refuse(code::TOO_LARGE, "build size out of range");
+    if let Some((c, m)) = refusal {
+        return report(tx, update_state_at(now, &o, UpdatePhase::Refused, Some(c), Some(m.into()))).await;
     }
-    if o.os != crate::sysinfo::os_label() || o.arch != std::env::consts::ARCH {
-        return refuse(code::BAD_BUILD, "build is for another os/arch");
-    }
-    let mut m = node.admin_updates.0.lock().unwrap();
+    let mut m = updates.0.lock().unwrap();
     m.clear(); // one transfer at a time; a new offer replaces a stalled one
     m.insert(o.transfer_id.clone(), Incoming { buf: Vec::with_capacity(o.size as usize), next_seq: 0, offer: o });
 }
 
-/// `update_chunk`: append; on the last one hand the build to the executor.
-pub fn update_chunk(node: &Arc<Node>, tx: &mpsc::Sender<Frame>, c: UpdateChunk) {
-    let mut m = node.admin_updates.0.lock().unwrap();
-    let Some(inc) = m.get_mut(&c.transfer_id) else { return };
-    let fail = |inc: &Incoming, code_s: &str, msg: &str| update_state(node, &inc.offer, UpdatePhase::Failed, Some(code_s), Some(msg.into()));
+/// What one chunk did.
+enum ChunkStep {
+    /// Not the last chunk (or not a transfer we know): nothing to say.
+    Wait,
+    /// The transfer ended badly: this report, and the transfer is gone.
+    Report(Box<Frame>),
+    /// The whole build arrived and matches the offer.
+    Received(Box<Incoming>),
+}
+
+/// One chunk against the transfers table (no I/O; the lock is never held
+/// across a send).
+fn chunk_step(updates: &IncomingUpdates, now: i64, c: UpdateChunk) -> ChunkStep {
+    let mut m = updates.0.lock().unwrap();
+    let Some(inc) = m.get_mut(&c.transfer_id) else { return ChunkStep::Wait };
+    let fail = |inc: &Incoming, code_s: &str, msg: &str| update_state_at(now, &inc.offer, UpdatePhase::Failed, Some(code_s), Some(msg.into()));
     let data = match k2_node_proto::crypto::unb64(&c.data) {
         Ok(d) if c.seq == inc.next_seq && d.len() <= k2_node_proto::frames::TRANSFER_CHUNK => d,
         _ => {
             let f = fail(inc, code::MALFORMED, "chunk out of order or unreadable");
             m.remove(&c.transfer_id);
-            let _ = tx.try_send(f);
-            return;
+            return ChunkStep::Report(Box::new(f));
         }
     };
     inc.buf.extend_from_slice(&data);
@@ -227,20 +256,28 @@ pub fn update_chunk(node: &Arc<Node>, tx: &mpsc::Sender<Frame>, c: UpdateChunk) 
     if inc.buf.len() as u64 > inc.offer.size {
         let f = fail(inc, code::TOO_LARGE, "more bytes than offered");
         m.remove(&c.transfer_id);
-        let _ = tx.try_send(f);
-        return;
+        return ChunkStep::Report(Box::new(f));
     }
     if !c.last {
-        return;
+        return ChunkStep::Wait;
     }
-    let Some(inc) = m.remove(&c.transfer_id) else { return };
+    let Some(inc) = m.remove(&c.transfer_id) else { return ChunkStep::Wait };
     drop(m);
     let sha = k2_node_proto::crypto::sha256_hex(&inc.buf);
     if inc.buf.len() as u64 != inc.offer.size || !k2_node_proto::crypto::ct_eq(sha.as_bytes(), inc.offer.sha256.as_bytes()) {
-        let _ = tx.try_send(fail(&inc, code::BAD_BUILD, "received bytes don't match the offer"));
-        return;
+        return ChunkStep::Report(Box::new(fail(&inc, code::BAD_BUILD, "received bytes don't match the offer")));
     }
-    let _ = tx.try_send(update_state(node, &inc.offer, UpdatePhase::Staged, None, None));
+    ChunkStep::Received(Box::new(inc))
+}
+
+/// `update_chunk`: append; on the last one hand the build to the executor.
+pub async fn update_chunk(node: &Arc<Node>, tx: &mpsc::Sender<Frame>, c: UpdateChunk) {
+    let inc = match chunk_step(&node.admin_updates, node.now(), c) {
+        ChunkStep::Wait => return,
+        ChunkStep::Report(f) => return report(tx, *f).await,
+        ChunkStep::Received(inc) => *inc,
+    };
+    report(tx, update_state(node, &inc.offer, UpdatePhase::Staged, None, None)).await;
     let (n, t) = (node.clone(), tx.clone());
     tokio::spawn(async move {
         let req = LocalRequest::Update { cmd: inc.offer.cmd.clone(), sig: inc.offer.sig.clone(), size: inc.buf.len() as u64 };
@@ -312,6 +349,84 @@ pub fn last_update_frame(v: &serde_json::Value) -> Option<Frame> {
         steps,
         drain: None,
     }))
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+    use k2_node_proto::admin::SignedCommand;
+
+    fn offer(size: u64, os: &str) -> UpdateOffer {
+        UpdateOffer {
+            transfer_id: "t1".into(),
+            version: "9.9.9".into(),
+            protocol: 1,
+            os: os.into(),
+            arch: std::env::consts::ARCH.into(),
+            sha256: "0".repeat(64),
+            size,
+            sig: String::new(),
+            cmd: SignedCommand { body_b64: String::new(), sig_c: String::new(), sig_o: None, plan_b64: None },
+        }
+    }
+
+    /// A frame already in the one-slot queue, so the next send must wait.
+    fn full_queue() -> (mpsc::Sender<Frame>, mpsc::Receiver<Frame>, Frame) {
+        let (tx, rx) = mpsc::channel(1);
+        let filler = update_state_at(1, &offer(1, "x"), UpdatePhase::Staged, None, Some("filler".into()));
+        tx.try_send(filler.clone()).expect("the queue has one slot");
+        (tx, rx, filler)
+    }
+
+    fn phase_and_code(f: &Frame) -> (UpdatePhase, Option<String>) {
+        match f {
+            Frame::UpdateState(u) => (u.phase, u.code.clone()),
+            other => panic!("not an update_state: {other:?}"),
+        }
+    }
+
+    /// 0.46.20: an early refusal waits for room in a full outbound queue
+    /// instead of being dropped (try_send), so the server learns the
+    /// update was refused and never shows it `offered` for good.
+    #[tokio::test]
+    async fn an_early_refusal_waits_for_a_full_queue_and_arrives() {
+        for (o, want) in [(offer(0, crate::sysinfo::os_label()), code::TOO_LARGE), (offer(10, "plan9"), code::BAD_BUILD)] {
+            let (tx, mut rx, filler) = full_queue();
+            let updates = IncomingUpdates::default();
+            let mut send = tokio::spawn(async move { offer_step(&updates, 7, &tx, o).await });
+            still_waiting(&mut send).await;
+            assert_eq!(rx.recv().await, Some(filler));
+            let got = rx.recv().await.expect("the refusal arrives after the queue drains");
+            assert_eq!(phase_and_code(&got), (UpdatePhase::Refused, Some(want.to_string())));
+            send.await.expect("the offer step ends");
+        }
+    }
+
+    /// The send runs while the queue is still full and is still waiting for
+    /// room (a try_send would have dropped the report and ended at once).
+    async fn still_waiting(send: &mut tokio::task::JoinHandle<()>) {
+        let r = tokio::time::timeout(Duration::from_millis(200), &mut *send).await;
+        assert!(r.is_err(), "the report must wait for room in the full queue, not end (dropped): {r:?}");
+    }
+
+    /// A chunk that ends the transfer badly reports Failed the same way.
+    #[tokio::test]
+    async fn a_failed_chunk_waits_for_a_full_queue_and_arrives() {
+        let updates = std::sync::Arc::new(IncomingUpdates::default());
+        let (tx, mut rx, filler) = full_queue();
+        offer_step(&updates, 7, &tx, offer(10, crate::sysinfo::os_label())).await;
+        assert_eq!(updates.transfer_ids(), vec!["t1".to_string()], "a good offer is held, nothing sent");
+        // seq 5 when 0 is next: out of order.
+        let chunk = UpdateChunk { transfer_id: "t1".into(), seq: 5, data: k2_node_proto::crypto::b64(b"abc"), last: false };
+        let ChunkStep::Report(f) = chunk_step(&updates, 7, chunk) else { panic!("an out-of-order chunk ends the transfer") };
+        assert!(updates.transfer_ids().is_empty(), "the transfer is gone");
+        let mut send = tokio::spawn(async move { report(&tx, *f).await });
+        still_waiting(&mut send).await;
+        assert_eq!(rx.recv().await, Some(filler));
+        let got = rx.recv().await.expect("the failure arrives after the queue drains");
+        assert_eq!(phase_and_code(&got), (UpdatePhase::Failed, Some(code::MALFORMED.to_string())));
+        send.await.expect("the report ends");
+    }
 }
 
 #[cfg(test)]

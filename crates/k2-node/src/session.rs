@@ -792,8 +792,8 @@ where
                     });
                 }
             }
-            Frame::UpdateOffer(o) => crate::admin::courier::update_offer(&node, &tx, o),
-            Frame::UpdateChunk(c) => crate::admin::courier::update_chunk(&node, &tx, c),
+            Frame::UpdateOffer(o) => crate::admin::courier::update_offer(&node, &tx, o).await,
+            Frame::UpdateChunk(c) => crate::admin::courier::update_chunk(&node, &tx, c).await,
             Frame::QueueGet(g) => {
                 // Only a protocol-3 session asks (older parsers don't know it).
                 if tenant.speaks_shared() {

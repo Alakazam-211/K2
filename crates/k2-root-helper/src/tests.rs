@@ -1587,6 +1587,68 @@ fn keep_lifecycle_modes_and_refusals() {
     assert!(t.audit.0.borrow().iter().all(|l| !l.contains(&hex)));
 }
 
+/// 0.46.20: a commit stopped at any point leaves exactly one `kek` that
+/// is the old key or the new one, never none.
+#[test]
+fn keep_commit_stopped_between_its_steps_keeps_a_kek() {
+    let t = box_root();
+    let store = t.p("/var/lib/k2-root-helper/keep/k2");
+    ok(&t.call(&["keep", "kek", "init"]));
+    let old = t.call(&["keep", "kek", "get"]).stdout;
+    let staged = t.call(&["keep", "kek", "stage"]).stdout;
+
+    // Stop after the copy to kek.prev, before the rename: old key in place.
+    crate::keep::COMMIT_STOP.with(|c| c.set(Some("prev-written")));
+    assert_ne!(t.call(&["keep", "kek", "commit"]).code, exit::OK);
+    crate::keep::COMMIT_STOP.with(|c| c.set(None));
+    assert_eq!(std::fs::read(store.join("kek")).unwrap(), old, "kek untouched on disk");
+    assert_eq!(std::fs::read(store.join("kek.next")).unwrap(), staged, "still staged");
+    assert_eq!(t.call(&["keep", "kek", "get"]).stdout, old);
+
+    // Commit again; stop right after the rename: new key in place.
+    crate::keep::COMMIT_STOP.with(|c| c.set(Some("renamed")));
+    assert_ne!(t.call(&["keep", "kek", "commit"]).code, exit::OK);
+    crate::keep::COMMIT_STOP.with(|c| c.set(None));
+    assert_eq!(std::fs::read(store.join("kek")).unwrap(), staged);
+    assert!(!store.join("kek.next").exists());
+    assert_eq!(std::fs::read(store.join("kek.prev")).unwrap(), old);
+    assert_eq!(t.call(&["keep", "kek", "get"]).stdout, staged);
+}
+
+/// A store an earlier helper left between its two commit renames (kek.prev
+/// and kek.next, no kek) is settled by the next keep verb: kek.next becomes
+/// kek, and nothing (init, abort) can replace or drop it.
+#[test]
+fn keep_settles_a_commit_an_earlier_helper_left_halfway() {
+    let t = box_root();
+    let store = t.p("/var/lib/k2-root-helper/keep/k2");
+    let half = |t: &T| -> (Vec<u8>, Vec<u8>) {
+        ok(&t.call(&["keep", "kek", "init"]));
+        let old = t.call(&["keep", "kek", "get"]).stdout;
+        let staged = t.call(&["keep", "kek", "stage"]).stdout;
+        // The old commit's first rename, then the stop.
+        std::fs::rename(store.join("kek"), store.join("kek.prev")).unwrap();
+        (old, staged)
+    };
+    let (old, staged) = half(&t);
+    let st: serde_json::Value = serde_json::from_slice(&t.call(&["keep", "status"]).stdout).unwrap();
+    assert_eq!((st["kek"].as_str(), st["next"].as_str()), (Some("present"), Some("absent")));
+    assert_eq!(t.call(&["keep", "kek", "get"]).stdout, staged);
+    assert_eq!(std::fs::read(store.join("kek.prev")).unwrap(), old);
+
+    // Abort and init on the half state keep the staged key too.
+    for verb in [["keep", "kek", "abort"], ["keep", "kek", "init"]] {
+        let t = box_root();
+        let store = t.p("/var/lib/k2-root-helper/keep/k2");
+        ok(&t.call(&["keep", "kek", "init"]));
+        let staged = t.call(&["keep", "kek", "stage"]).stdout;
+        std::fs::rename(store.join("kek"), store.join("kek.prev")).unwrap();
+        let _ = t.call(&verb);
+        assert_eq!(std::fs::read(store.join("kek")).unwrap(), staged, "{verb:?}");
+        assert!(!store.join("kek.next").exists(), "{verb:?}");
+    }
+}
+
 #[test]
 fn keep_store_is_keyed_by_the_caller_walk_user() {
     let t = box_root();

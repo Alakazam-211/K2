@@ -5,8 +5,18 @@
 //! user comes from the caller check, never from argv or env.
 //!
 //! Rotation is two-phase (RH20): `kek stage` makes and prints `kek.next`;
-//! the daemon re-wraps and verifies the VDK; then `kek commit` (kek →
-//! kek.prev, kek.next → kek) or `kek abort`.
+//! the daemon re-wraps and verifies the VDK; then `kek commit` or `kek
+//! abort`.
+//!
+//! `kek commit` never leaves the store without a `kek` (0.46.20): it first
+//! writes a copy of the current key to `kek.prev` (temp + fsync + rename),
+//! then renames `kek.next` over `kek` in one atomic step. A stop between
+//! the two leaves `kek` as it was and `kek.next` still staged. Helpers
+//! before 0.46.20 committed with two renames (kek → kek.prev, then
+//! kek.next → kek); a stop between those left `kek.prev` and `kek.next`
+//! with no `kek`. Every keep verb that reads the key store first settles
+//! that state ([`settle`]): `kek.next` becomes `kek`, as that commit
+//! intended.
 
 use std::ffi::OsStr;
 
@@ -150,6 +160,45 @@ fn new_kek(ctx: &Ctx) -> HResult<Vec<u8>> {
     Ok(k)
 }
 
+/// Test seam: where `kek commit` stops as if the process ended there.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static COMMIT_STOP: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn stop_here(at: &'static str) -> bool {
+    COMMIT_STOP.with(|c| c.get() == Some(at))
+}
+
+#[cfg(not(test))]
+fn stop_here(_at: &'static str) -> bool {
+    false
+}
+
+/// Finish a commit an earlier helper left between its two renames:
+/// `kek.prev` and `kek.next` present, no `kek`. Only that commit makes this
+/// state (`kek stage` needs a `kek`), so `kek.next` becomes `kek`.
+fn settle(d: &Dir) -> HResult<()> {
+    let kind = |n: &str| d.kind(OsStr::new(n)).map_err(|e| Fail::io_err("stat", e));
+    if kind(KEK)? == Kind::Missing && kind(NEXT)? == Kind::File && kind(PREV)? == Kind::File {
+        read_kek(d, NEXT).map_err(|_| Fail::state("keep: staged kek corrupt"))?;
+        d.rename(OsStr::new(NEXT), OsStr::new(KEK))
+            .map_err(|e| Fail::io_err("keep", e))?;
+        d.fsync().map_err(|e| Fail::io_err("keep", e))?;
+    }
+    Ok(())
+}
+
+/// The user's store, settled (see [`settle`]).
+fn settled_store(ctx: &Ctx, user: &str, create: bool) -> HResult<Option<Dir>> {
+    let d = store(ctx, user, create)?;
+    if let Some(d) = &d {
+        settle(d)?;
+    }
+    Ok(d)
+}
+
 fn write(ctx: &Ctx, d: &Dir, name: &str, bytes: &[u8]) -> HResult<()> {
     d.write_atomic(OsStr::new(name), bytes, 0o600, ctx.root_owner())
         .map_err(|e| Fail::io_err("keep write", e))
@@ -157,7 +206,7 @@ fn write(ctx: &Ctx, d: &Dir, name: &str, bytes: &[u8]) -> HResult<()> {
 
 pub fn status(ctx: &Ctx, user: Option<&str>) -> HResult<serde_json::Value> {
     let d = match user {
-        Some(u) => store(ctx, u, false)?,
+        Some(u) => settled_store(ctx, u, false)?,
         None => None,
     };
     let word = |b: bool| if b { "present" } else { "absent" };
@@ -172,7 +221,9 @@ pub fn status(ctx: &Ctx, user: Option<&str>) -> HResult<serde_json::Value> {
 
 /// Generate the KEK; refuse when one exists. Prints nothing.
 pub fn kek_init(ctx: &Ctx, user: &str) -> HResult<()> {
-    let d = store(ctx, user, true)?.ok_or_else(|| Fail::io("keep: store not created"))?;
+    // Settled first: a store an earlier commit left without `kek` gets its
+    // staged key back, never a fresh one.
+    let d = settled_store(ctx, user, true)?.ok_or_else(|| Fail::io("keep: store not created"))?;
     if d.kind(OsStr::new(KEK))
         .map_err(|e| Fail::io_err("stat", e))?
         != Kind::Missing
@@ -185,7 +236,7 @@ pub fn kek_init(ctx: &Ctx, user: &str) -> HResult<()> {
 
 /// The 32-byte KEK on stdout.
 pub fn kek_get(ctx: &Ctx, user: &str) -> HResult<()> {
-    let d = store(ctx, user, false)?.ok_or_else(|| Fail::state("keep: no kek"))?;
+    let d = settled_store(ctx, user, false)?.ok_or_else(|| Fail::state("keep: no kek"))?;
     let k = read_kek(&d, KEK)?;
     ctx.print(&k);
     Ok(())
@@ -193,7 +244,7 @@ pub fn kek_get(ctx: &Ctx, user: &str) -> HResult<()> {
 
 /// Rotation phase 1: make `kek.next` (replacing an abandoned one) and print it.
 pub fn kek_stage(ctx: &Ctx, user: &str) -> HResult<()> {
-    let d = store(ctx, user, false)?.ok_or_else(|| Fail::state("keep: no kek"))?;
+    let d = settled_store(ctx, user, false)?.ok_or_else(|| Fail::state("keep: no kek"))?;
     read_kek(&d, KEK)?;
     let k = new_kek(ctx)?;
     write(ctx, &d, NEXT, &k)?;
@@ -201,28 +252,28 @@ pub fn kek_stage(ctx: &Ctx, user: &str) -> HResult<()> {
     Ok(())
 }
 
-/// Rotation phase 2: kek → kek.prev, kek.next → kek.
+/// Rotation phase 2: a copy of `kek` goes to `kek.prev`, then `kek.next`
+/// is renamed over `kek` (one atomic step). `kek` exists throughout.
 pub fn kek_commit(ctx: &Ctx, user: &str) -> HResult<()> {
-    let d = store(ctx, user, false)?.ok_or_else(|| Fail::state("keep: no kek"))?;
-    read_kek(&d, KEK)?;
+    let d = settled_store(ctx, user, false)?.ok_or_else(|| Fail::state("keep: no kek"))?;
+    let cur = read_kek(&d, KEK)?;
     read_kek(&d, NEXT).map_err(|_| Fail::state("keep: nothing staged"))?;
-    if d.kind(OsStr::new(PREV))
-        .map_err(|e| Fail::io_err("stat", e))?
-        == Kind::File
-    {
-        d.unlink(OsStr::new(PREV))
-            .map_err(|e| Fail::io_err("keep", e))?;
+    write(ctx, &d, PREV, &cur)?;
+    if stop_here("prev-written") {
+        return Err(Fail::io("keep: stopped (test)"));
     }
-    d.rename(OsStr::new(KEK), OsStr::new(PREV))
-        .map_err(|e| Fail::io_err("keep", e))?;
     d.rename(OsStr::new(NEXT), OsStr::new(KEK))
         .map_err(|e| Fail::io_err("keep", e))?;
+    if stop_here("renamed") {
+        return Err(Fail::io("keep: stopped (test)"));
+    }
     d.fsync().map_err(|e| Fail::io_err("keep", e))
 }
 
-/// Drop `kek.next`.
+/// Drop `kek.next`. Settled first: a store an earlier commit left
+/// without `kek` keeps its staged key as `kek` instead of losing both.
 pub fn kek_abort(ctx: &Ctx, user: &str) -> HResult<()> {
-    let Some(d) = store(ctx, user, false)? else {
+    let Some(d) = settled_store(ctx, user, false)? else {
         return Ok(());
     };
     match d

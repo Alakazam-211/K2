@@ -37,6 +37,7 @@ const NO_CLAIM_NEEDED: Record<string, string> = {
   // Page-level shells: they replace the room, they do not float over it.
   'App.tsx': 'the app root frame itself',
   'components/RemoteSignIn.tsx': 'sign-in screen replaces the window before a room exists',
+  'components/K5Bridge/K5BridgeScreen.tsx': 'the K5 bridge’s moved and interrupted screens render instead of the app (no room, no Browser)',
   // Hosted web only: the web client has no native Browser pane to cover.
   'web/WebBundleBar.tsx': 'hosted-web version bar; the web client has no native Browser pane',
   // A listbox, not a layer: it only renders inside GroupEditModal's DialogFrame, which claims.

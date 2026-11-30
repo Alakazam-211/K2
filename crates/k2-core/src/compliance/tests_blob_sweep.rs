@@ -264,7 +264,9 @@ fn a_run_left_running_by_a_failed_final_write_is_failed_at_the_next_start() {
     assert_eq!(old.state, RunState::Failed, "marked failed at the next run");
     assert!(old.finished_at.is_some());
     assert_eq!(store.run(&next.run_id).expect("q").expect("row").state, RunState::Ok);
-    assert_eq!(store.last_full_run().expect("q").expect("last").run_id, next.run_id);
+    let runs = store.runs(10).expect("runs");
+    assert_eq!(runs[0].run_id, next.run_id, "the newest run is the new one");
+    assert!(runs.iter().all(|r| r.state != RunState::Running), "no run left running: {runs:?}");
 
     // A restart: the first read marks it, before any run.
     let rig = Rig::new(true);

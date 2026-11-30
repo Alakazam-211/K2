@@ -1422,6 +1422,34 @@ mod tests {
         }
         assert_eq!(up.seen().iter().filter(|x| x.head.contains("X-Ovh-Signature") || x.head.contains("x-ovh-signature")).count(), 8);
     }
+
+    /// `k2 vault fetch --help` says what the reply masks (K2 Web B10):
+    /// every value the vault holds at the redactor's floor or longer, the
+    /// named secret included, and nothing the vault doesn't hold. The help
+    /// and the engine are checked together, so neither drifts alone.
+    #[test]
+    fn help_says_what_the_reply_masks_and_the_engine_does_that() {
+        let _a = AirgapEnv::set(false);
+        let help = include_str!("../../../cli/text/help/vault/fetch.txt").split_whitespace().collect::<Vec<_>>().join(" ");
+        let floor = format!("{} characters or longer, yours or not", k2_vault::redact::SURFACE_MIN_LEN);
+        for claim in [
+            "every value in this server's vault replaced by [k2v:NAME]",
+            "the secret you named",
+            floor.as_str(),
+            "a reply that returns a stored secret itself shows [k2v:NAME], never the value",
+            "a value the vault doesn't hold",
+            "comes back as is",
+        ] {
+            assert!(help.contains(claim), "fetch help lost {claim:?}: {help}");
+        }
+        const NEW: &str = "k2test_newly_minted_key_not_in_vault";
+        let body = format!("named={KEY}\nheld=hunter2-other-value\nnew={NEW}\n");
+        let up = Upstream::start(move |_| ok(&body));
+        let held = Redactor::new([("OTHER", b"hunter2-other-value".as_slice())]);
+        let r = run(spec(&format!("{}/", up.base())), vec![bearer(vec![up.pattern()])], &held).expect("fetch");
+        let text = String::from_utf8(r.body).expect("utf8");
+        assert_eq!(text, format!("named=[k2v:STRIPE_KEY]\nheld=[k2v:OTHER]\nnew={NEW}\n"));
+    }
 }
 
 #[cfg(test)]

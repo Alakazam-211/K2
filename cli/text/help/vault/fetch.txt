@@ -3,7 +3,14 @@ k2 vault fetch --secret NAME [--scope session|server|ws:<name>] [-X METHOD] [-H 
 
 K2 makes the call and adds the secret (header and format fixed by whoever
 created it); only to the secret's sites. Bodies over 64 KiB and -o output
-are files inside your workspace. Echoes of the value come back as [k2v:NAME].
+are files inside your workspace.
+
+What's masked: the reply's headers and body come back with every value in
+this server's vault replaced by [k2v:NAME]: the secret you named (as sent,
+encoded too), and any other secret or sign-in token K2 holds, 8 characters
+or longer, yours or not. So a reply that returns a stored secret itself
+shows [k2v:NAME], never the value; a value the vault doesn't hold (a new
+key an API just made) comes back as is.
 
 fetch adds the secret as-is, in one place: a header, a query parameter,
 basic auth or the body (k2 vault set --help: --inject-dst).

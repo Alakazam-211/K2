@@ -33,7 +33,7 @@ HOW YOU GET A SECRET (delivery)
           k2 vault fetch --secret STRIPE_KEY https://api.stripe.com/v1/charges
           Only to the secret's sites. Where the key goes in the request
           (header and format) was fixed by whoever created the secret —
-          you just name it. Echoes of the key come back as [k2v:NAME].
+          you just name it. Replies mask every vault value as [k2v:NAME].
           Some secrets are signers: K2 signs the request (OVH, HMAC, HMAC
           with a timestamp). Same command.
   file    $K2_SECRETS_DIR/<NAME>, memory-backed, removed at session end.

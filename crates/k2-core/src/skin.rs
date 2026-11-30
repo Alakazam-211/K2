@@ -184,7 +184,7 @@ pub mod account_deletion;
 pub use paths::{RoomPathScope, RoomPaths};
 use crate::brand::{CLI_NAME, PRODUCT_NAME};
 mod types;
-pub use types::{SkinAgent, SkinPrincipal, SkinRole, SkinRoomAccess, SkinTokenMeta};
+pub use types::{AddedBy, SkinAgent, SkinPrincipal, SkinRole, SkinRoomAccess, SkinTokenMeta};
 mod names;
 use names::presented_looks_like_email;
 pub use names::{
@@ -5875,24 +5875,6 @@ pub fn add_principal_for_app(
     created_by: &str,
 ) -> Result<SkinPrincipal, String> {
     add_principal_for_app_by(username, email, app, role, created_by, AddedBy::default())
-}
-
-/// Who, beyond the actor label, made an App guest (agent-app-users S2).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct AddedBy<'a> {
-    /// The workspace whose agent added the guest: its creator stamp
-    /// ([`creators`]) is written in the same transaction as the principal
-    /// and its grant, so there is never a moment when the guest exists
-    /// unstamped (read as the owner's). It is also tied to that workspace
-    /// (`created`, [`ties`]) in the same transaction.
-    pub agent_workspace: Option<&'a str>,
-    /// The workspace of the App whose App key made the guest: tied to it
-    /// (`app_key`, Q3), no creator stamp.
-    pub app_key_workspace: Option<&'a str>,
-    /// The workspace whose agent this login is (a hire's App login, named
-    /// after that agent's handle by default): that workspace's handle is
-    /// allowed as the name ([`creators::reserved_for_everyone`]).
-    pub own_login_of: Option<&'a str>,
 }
 
 /// Test-only failpoint: an error after the principal, grant and stamp

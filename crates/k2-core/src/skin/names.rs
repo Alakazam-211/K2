@@ -192,3 +192,58 @@ pub fn skin_url_from_public(public_url: &str) -> Option<String> {
     }
     Some(format!("https://skin.{host}"))
 }
+
+/// Why no new login may take this name, whoever makes it (the owner
+/// too; GitHub #68), as the refusal's text; `None` when it is free. A
+/// guest's name is most of what a Thread or a terminal shows of who spoke,
+/// so it may not be one of [`super::creators::RESERVED_WORDS`] or the
+/// handle (or a former handle) of a workspace on this box: a guest named
+/// after an agent reads as that agent. Case and spaces don't matter (`Sales `, `sales`).
+/// `own_login_of`: the workspace (`projects.id`) whose agent this login is
+/// (a hire's App login, named after the agent's handle and marked as that
+/// agent's), whose handle it may take. With no main database (a tool, not
+/// the daemon; in a test build, no scoped test database) only the words
+/// are checked.
+pub fn reserved_for_everyone(username: &str, own_login_of: Option<&str>) -> Option<String> {
+    let u = username.trim().to_ascii_lowercase();
+    if super::creators::RESERVED_WORDS.contains(&u.as_str()) {
+        return Some(format!("{}: '{u}' is a reserved name ({}): pick another", super::creators::NAME_RESERVED, super::creators::RESERVED_WORDS.join(", ")));
+    }
+    // Test builds read only a test's own scoped database: the binary-wide
+    // test database holds every other test's workspaces, so a guest name
+    // could collide with one by test order.
+    #[cfg(any(test, feature = "test-util"))]
+    let db = crate::db::scoped_handle_for_test();
+    #[cfg(not(any(test, feature = "test-util")))]
+    let db = crate::db::try_shared();
+    let workspace = db?.read(|c| crate::workspace::handle::handle_collision_owner(c, &u, own_login_of))?;
+    Some(format!(
+        "{}: '{u}' is the handle of the workspace '{workspace}', so a login named that would read as its agent: pick another",
+        super::creators::NAME_RESERVED
+    ))
+}
+
+/// Every name [`reserved_for_everyone`] refuses (with no `own_login_of`),
+/// lower-cased and read at once, for a batch that checks many names while
+/// the skin store is locked (the Supabase user import): the words, and
+/// every live or former workspace handle. The same database rule as
+/// [`reserved_for_everyone`] (a test build reads its scoped database only).
+pub fn names_reserved_for_everyone() -> std::collections::HashSet<String> {
+    let mut out: std::collections::HashSet<String> = super::creators::RESERVED_WORDS.iter().map(|w| w.to_string()).collect();
+    #[cfg(any(test, feature = "test-util"))]
+    let db = crate::db::scoped_handle_for_test();
+    #[cfg(not(any(test, feature = "test-util")))]
+    let db = crate::db::try_shared();
+    if let Some(db) = db {
+        db.read(|c| {
+            for sql in ["SELECT handle FROM projects WHERE handle IS NOT NULL", "SELECT alias FROM project_handle_aliases"] {
+                if let Ok(mut st) = c.prepare(sql) {
+                    if let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) {
+                        out.extend(rows.flatten().map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()));
+                    }
+                }
+            }
+        });
+    }
+    out
+}

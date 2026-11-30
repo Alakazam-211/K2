@@ -19,12 +19,13 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { useFirstRunStore, watchFirstRun } from '@/stores/first-run'
 import { openKesselSheet } from '@/stores/kessel-sheet'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 /** The contract's copy (purpose only). */
 export const KESSEL_OFFER_COPY = {
-  title: `Meet Kessel, ${PRODUCT_NAME}’s own agent`,
-  line: `Kessel helps you set up ${PRODUCT_NAME}, change its settings and look after your agents. First, it helps you hire your Chief of Staff, the lead agent for your own work.`,
-  meet: 'Meet Kessel',
+  title: `Meet ${LEAD_AGENT_NAME}, ${PRODUCT_NAME}’s own agent`,
+  line: `${LEAD_AGENT_NAME} helps you set up ${PRODUCT_NAME}, change its settings and look after your agents. First, it helps you hire your Chief of Staff, the lead agent for your own work.`,
+  meet: `Meet ${LEAD_AGENT_NAME}`,
   notNow: 'Not now',
 } as const
 

@@ -370,7 +370,7 @@ export function PasswordResetDialog({
           {done.temporary
             ? `Password reset for ${who}. ${MUST_CHANGE_NOTE}`
             : own
-              ? `Password reset for ${who}. It’s yours to keep: K2 won’t ask you to change it.`
+              ? `Password reset for ${who}. It’s yours to keep: ${PRODUCT_NAME} won’t ask you to change it.`
               : `Password reset for ${who}.`}
         </p>
         {done.password ? (

@@ -21,7 +21,7 @@
 
 import { daemonCliPost, daemonCliPostQuery } from '@/lib/daemon-cli'
 import type { ServerScope } from '@/kessel/server-scope'
-import { DASHBOARD_URL, ZONE } from '@/lib/hosts'
+import { DASHBOARD_URL, ZONE, ZONE_SUFFIX } from '@/lib/hosts'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 
 /** The daemon route that performs Connect control-plane calls with the
@@ -36,9 +36,9 @@ export const SUBDOMAIN_HOST = ZONE
  *  `_refuse_reserved_nested_label`. */
 export const RESERVED_NESTED_LABELS: Record<string, string> = {
   skin: "'skin' is reserved for your Apps' front door. Pick another label.",
-  meet: `'meet' is reserved for ${PRODUCT_NAME} Meet (meet.<box>.k2.dev). Pick another label.`,
-  chat: `'chat' is reserved for ${PRODUCT_NAME} chat (chat.<box>.k2.dev). Pick another label.`,
-  mail: `'mail' is reserved for ${PRODUCT_NAME} webmail (mail.<box>.k2.dev). Pick another label.`,
+  meet: `'meet' is reserved for ${PRODUCT_NAME} Meet (meet.<box>${ZONE_SUFFIX}). Pick another label.`,
+  chat: `'chat' is reserved for ${PRODUCT_NAME} chat (chat.<box>${ZONE_SUFFIX}). Pick another label.`,
+  mail: `'mail' is reserved for ${PRODUCT_NAME} webmail (mail.<box>${ZONE_SUFFIX}). Pick another label.`,
 }
 
 /** Labels the control plane itself refuses (`NESTED_RESERVED`). */
@@ -164,7 +164,7 @@ export function controlPlaneErrorMessage(status: number, body: unknown): string 
   const err = obj ? str(obj.error) : ''
   const detail = obj ? str(obj.detail) : ''
   if (err === 'pro_required') {
-    return `${detail || 'This subdomain'} needs the Pro plan to create nested subdomains. Upgrade your plan on the dashboard: ${PLAN_DASHBOARD_URL}`
+    return `${detail || 'This subdomain'} needs the Pro plan to create nested subdomains. ${PLAN_DASHBOARD_URL ? `Upgrade your plan on the dashboard: ${PLAN_DASHBOARD_URL}` : 'Upgrade your plan.'}`
   }
   const known = CONTROL_PLANE_MESSAGES[err]
   if (known) return detail ? `${known} (${detail})` : known

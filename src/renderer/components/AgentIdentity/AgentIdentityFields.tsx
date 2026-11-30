@@ -37,6 +37,7 @@ import { Button, Input, cx } from '@/components/ui'
 import { GROUP_AVATAR_COLORS } from '@/components/Projects/ProjectGroupAvatar'
 import { normalizeHexColor } from '@/components/Projects/projects-api'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 /** Plan B cross-window sync: re-emit `sync:projects` after a host-aware
  *  write so other windows re-fetch (the old Tauri shims did this). */
@@ -583,7 +584,7 @@ export function federatedHostFromTunnel(status: {
     }
   }
   const sub = status.subdomain?.trim()
-  if (sub) return sub.includes('.') ? sub : `${sub}.k2.dev`
+  if (sub) return sub.includes('.') ? sub : `${sub}${ZONE_SUFFIX}`
   return null
 }
 

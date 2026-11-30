@@ -68,8 +68,9 @@ import { primaryScope } from '@/kessel/server-scope'
 import { onTunnelIdentityChanged } from '@/stores/session-events'
 import { addressManagedByProvider, MANAGED_BY_PROVIDER_HINT, runTunnelSwitch, type TunnelSwitchProgress } from '../lib/tunnel-switch'
 import { isAirgap } from '@/lib/airgap'
-import { boxHost } from '@/lib/hosts'
+import { APP_ZONE, boxHost, ZONE } from '@/lib/hosts'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ACCOUNT_NAME, ACCOUNT_SITE, ACCOUNT_SITE_URL } from '@/lib/brand-copy'
 
 /** POST /cli/tunnel/config body for a subdomain bind (account flow). No
  *  relay address: like `k2 connect login`, a bind never pins one, so the
@@ -170,10 +171,10 @@ function getDeviceId(): string {
 export const K2_CONNECT_MANIFEST: SettingEntry[] = [
   { id: 'k2-connect.start-stop', section: 'k2-connect', label: 'Tunnel status', description: 'Whether this server can be reached from the internet, at which address; turn the tunnel on or off', keywords: ['start', 'stop', 'turn on', 'turn off', 'tunnel', 'expose', 'connect', 'reachable', 'status'] },
   { id: 'k2-connect.auto-start', section: 'k2-connect', label: 'Turn on again after a restart', description: `The tunnel comes back on by itself when ${PRODUCT_NAME} or this computer restarts`, keywords: ['auto', 'autostart', 'restart', 'reconnect', 'boot', 'relaunch'] },
-  { id: 'k2-connect.account-login', section: 'k2-connect', label: 'k2.dev account', description: 'Sign in to choose the address this server uses', keywords: ['login', 'sign in', 'account', 'k2.dev', 'email', 'password'] },
-  { id: 'k2-connect.subdomain-list', section: 'k2-connect', label: 'Address', description: 'The k2.dev address this server uses on the internet', keywords: ['subdomain', 'address', 'purchased', 'list', 'bind', 'select', 'switch'] },
+  { id: 'k2-connect.account-login', section: 'k2-connect', label: `${ACCOUNT_NAME} account`, description: 'Sign in to choose the address this server uses', keywords: ['login', 'sign in', 'account', ACCOUNT_NAME, 'email', 'password'] },
+  { id: 'k2-connect.subdomain-list', section: 'k2-connect', label: 'Address', description: `The ${ZONE} address this server uses on the internet`, keywords: ['subdomain', 'address', 'purchased', 'list', 'bind', 'select', 'switch'] },
   { id: 'k2-connect.urls', section: 'k2-connect', label: 'Addresses', description: "This server's address and the sites it publishes under it", keywords: ['urls', 'nested', 'subdomains', 'sites', 'routing', 'targets', 'ports', 'workspace', 'publish'] },
-  { id: 'k2-connect.subdomain', section: 'k2-connect', label: 'Set up by hand', description: 'Enter an address, token and relay yourself instead of signing in', keywords: ['subdomain', 'manual', 'advanced', 'tunnel', 'k2.dev', 'host'] },
+  { id: 'k2-connect.subdomain', section: 'k2-connect', label: 'Set up by hand', description: 'Enter an address, token and relay yourself instead of signing in', keywords: ['subdomain', 'manual', 'advanced', 'tunnel', ZONE, 'host'] },
   { id: 'k2-connect.token', section: 'k2-connect', label: 'Tunnel token', description: 'The token for setting the tunnel up by hand', keywords: ['token', 'tunnel', 'frpc', 'auth', 'manual'] },
   { id: 'k2-connect.server-addr', section: 'k2-connect', label: 'Relay and port', description: 'The relay the tunnel connects to, when set up by hand', keywords: ['server', 'frps', 'relay', 'address', 'port', 'endpoint'] },
   { id: 'k2-connect.release-device', section: 'k2-connect', label: 'Release or forget the tunnel', description: 'Remove the tunnel from this computer', keywords: ['release', 'forget', 'unpair', 'remove', 'delete', 'tunnel'] },
@@ -182,7 +183,7 @@ export const K2_CONNECT_MANIFEST: SettingEntry[] = [
   { id: 'k2-connect.federation', section: 'k2-connect', label: 'Connect agents across servers', description: 'Agents here can message agents on the servers you add under Connected Servers', keywords: ['federation', 'cross-server', 'peers', 'agents', 'connect', 'mesh'] },
   { id: 'k2-connect.allow-remote-instruct', section: 'k2-connect', label: 'Let agents on other servers message every agent', description: 'List every agent to connected servers and let their agents message it. People who log in here can always message agents.', keywords: ['remote', 'instruct', 'message', 'agents', 'other servers', 'consent', 'federation', 'inbound', 'roster', 'allow'] },
   { id: 'k2-connect.public-api', section: 'k2-connect', label: 'Public API', description: 'Apps with a key from API Keys can use this server. Takes effect right away.', keywords: ['api', 'v1', 'public api', 'rest', 'http', 'external', 'surface', 'K2_API', 'api keys', 'host sessions'] },
-  { id: 'k2-connect.login-ingress', section: 'k2-connect', label: 'Password sign-in from the internet', description: 'Only at its k2.dev address (recommended), from any app, or off', keywords: ['login', 'sign in', 'password', 'tunnel', 'edge', 'ingress', 'scanner', 'brute force', 'connect users', 'app.k2.dev'] },
+  { id: 'k2-connect.login-ingress', section: 'k2-connect', label: 'Password sign-in from the internet', description: `Only at its ${ZONE} address (recommended), from any app, or off`, keywords: ['login', 'sign in', 'password', 'tunnel', 'edge', 'ingress', 'scanner', 'brute force', 'connect users', APP_ZONE] },
   { id: 'k2-connect.boot-status-public', section: 'k2-connect', label: "Hide this server's details from the internet", description: 'Visitors who are not signed in see only that the server is up, not its version or features', keywords: ['boot-status', 'ghost', 'hide', 'version', 'fingerprint', 'scanner', 'privacy', 'stealth', 'ping'] },
 ]
 
@@ -780,7 +781,7 @@ export function K2ConnectSection({
             title: 'Forget the tunnel on this computer?',
             message:
               `This computer stops using ${label} and deletes its tunnel settings. ` +
-              `Nothing is sent to k2.dev, so another computer using ${label} keeps it. ` +
+              `Nothing is sent to ${ACCOUNT_NAME}, so another computer using ${label} keeps it. ` +
               `Use this for settings copied from another computer.`,
             confirmLabel: 'Forget',
             destructive: true,
@@ -790,8 +791,8 @@ export function K2ConnectSection({
             message:
               `${label} stops reaching this computer, and these tunnel settings can't be used again. ` +
               (running
-                ? `k2.dev is told this computer let go of it. `
-                : `The tunnel is off, so nothing is sent to k2.dev. `) +
+                ? `${ACCOUNT_NAME} is told this computer let go of it. `
+                : `The tunnel is off, so nothing is sent to ${ACCOUNT_NAME}. `) +
               `Your account keeps the address for another computer. To pause instead, turn the tunnel off.`,
             confirmLabel: 'Release',
             destructive: true,
@@ -812,7 +813,7 @@ export function K2ConnectSection({
         mode === 'forget'
           ? 'Forgot the tunnel settings on this computer.'
           : report.upstreamReported
-            ? `Released ${label}. k2.dev knows this computer let go of it.`
+            ? `Released ${label}. ${ACCOUNT_NAME} knows this computer let go of it.`
             : (report.note ?? `Released ${label} on this computer.`),
       )
       // Lease: only the holder had one; free it (best-effort).
@@ -1245,7 +1246,7 @@ export function K2ConnectSection({
 
         {/* ── k2.dev account: sign in, then choose this server's address ── */}
         <SettingsGroup
-          title="k2.dev account"
+          title={`${ACCOUNT_NAME} account`}
           badge={<BetaTag />}
           hint={
             session
@@ -1258,7 +1259,7 @@ export function K2ConnectSection({
           {!session ? (
             <form
               data-settings-id="k2-connect.account-login"
-              aria-label="Sign in to k2.dev"
+              aria-label={`Sign in to ${ACCOUNT_NAME}`}
               className="divide-y divide-[var(--color-border)]"
               onSubmit={(e) => {
                 e.preventDefault()
@@ -1291,8 +1292,8 @@ export function K2ConnectSection({
                 hint={
                   <>
                     No account yet? Create one at{' '}
-                    <a href="https://k2.dev" target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
-                      k2.dev
+                    <a href={ACCOUNT_SITE_URL} target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
+                      {ACCOUNT_SITE}
                     </a>
                     .
                   </>
@@ -1339,8 +1340,8 @@ export function K2ConnectSection({
                   ) : subdomains.length === 0 ? (
                     <>
                       Your account has no addresses yet. Buy one at{' '}
-                      <a href="https://k2.dev" target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
-                        k2.dev
+                      <a href={ACCOUNT_SITE_URL} target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
+                        {ACCOUNT_SITE}
                       </a>
                       , then come back.
                     </>

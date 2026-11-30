@@ -9,7 +9,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { markZenNewsSeen } from '@/lib/zen/zen-sync'
 import { ZenGardenNewsCard } from './ZenGardenNewsCard'
 import { isEditableTarget } from '@/lib/editable-target'
-import { PRODUCT_NAME, RELEASE_REPO, RELEASE_REPO_URL } from '@/lib/brand'
+import { PRODUCT_NAME, RELEASE_REPO, RELEASE_REPO_URL, OFFERS_RELEASE_REPO } from '@/lib/brand'
 
 const GITHUB_REPO_URL = RELEASE_REPO_URL
 
@@ -232,7 +232,8 @@ export default function WhatsNewModal({
   const isFirst = pageIdx === 0
   const isLast = pageIdx === totalPages - 1
   // Air-gap builds do not phone GitHub; hide the star CTA there.
-  const showStarDrawer = !isAirgap()
+  // A star for the release repo on GitHub: only our builds ask for one.
+  const showStarDrawer = OFFERS_RELEASE_REPO && !isAirgap()
 
   return (
     <>

@@ -11,6 +11,7 @@
 
 import { AIRGAP_TEACHING, isAirgap } from '@/lib/airgap'
 import { ACCOUNT_DB, ACCOUNT_DB_ANON_KEY, PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 /** The built-in account server: the brand file's first account database,
  *  the same value as `k2_core::connect_db::DEFAULT_URL` (ours: the Supabase
@@ -344,7 +345,7 @@ export async function claimSubdomain(
   refuseAirgap()
   if (!isApexTunnelLabel(label)) {
     throw new Error(
-      'Only apex subdomains can be claimed as tunnels (e.g. rosson → rosson.k2.dev). Nested names are not tunnel roots.',
+      `Only apex subdomains can be claimed as tunnels (e.g. rosson → rosson${ZONE_SUFFIX}). Nested names are not tunnel roots.`,
     )
   }
   const base = await accountDbBase()

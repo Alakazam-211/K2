@@ -32,6 +32,8 @@ import { getAccountAccessToken } from './K2ConnectSection'
 import { listComputeMachines, ONE_CLICK_NEEDS_UPDATE, requestEnrollOffer, type ComputeMachine } from '../lib/compute-account'
 import { controllerSub, mergeMachines, nodeNameFor, sasAgrees, type MachineRow } from '../lib/compute-machines'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
+import { ACCOUNT_NAME } from '@/lib/brand-copy'
 
 /** Re-read the account's machines this often while the page is open. */
 const ACCOUNT_POLL_MS = 30_000
@@ -236,12 +238,12 @@ export function MachinesPart({
           <div className="min-w-0">
             {account.kind === 'signed_out' ? (
               <>
-                <p className={SETTING_ROW_LABEL}>Sign in to your k2.dev account to see all your machines</p>
+                <p className={SETTING_ROW_LABEL}>Sign in to your {ACCOUNT_NAME} account to see all your machines</p>
                 <p className={SETTING_ROW_HINT}>Machines paired with a pairing code show here either way.</p>
               </>
             ) : account.kind === 'error' ? (
               <>
-                <p className={SETTING_ROW_LABEL}>Couldn’t list the machines on your k2.dev account</p>
+                <p className={SETTING_ROW_LABEL}>Couldn’t list the machines on your {ACCOUNT_NAME} account</p>
                 <p className={SETTING_ROW_HINT}>Machines paired with a pairing code still show. {PRODUCT_NAME} tries again every 30 seconds.</p>
                 <p className={SETTING_SERVER_REASON}>The server said: {account.message.replace(/[.\s]+$/, '')}.</p>
               </>
@@ -251,7 +253,7 @@ export function MachinesPart({
                 <p className={SETTING_ROW_HINT} data-testid="compute-oneclick-missing">
                   {account.kind === 'unavailable' && account.message !== ONE_CLICK_NEEDS_UPDATE
                     ? account.message
-                    : 'Your k2.dev account needs an update for it. Until then, pair a machine with a pairing code below.'}
+                    : `Your ${ACCOUNT_NAME} account needs an update for it. Until then, pair a machine with a pairing code below.`}
                 </p>
               </>
             )}
@@ -333,7 +335,7 @@ function MachineLine({
           : 'Finishing its jobs'
         : STATUS_TEXT[row.status]
   const tone: HealthTone = row.status === 'on' && pause ? 'warn' : STATUS_TONE[row.status]
-  const desc = [osLine(row.os, row.arch), row.sub && row.sub !== row.name ? `${row.sub}.k2.dev` : null].filter(Boolean).join(' · ')
+  const desc = [osLine(row.os, row.arch), row.sub && row.sub !== row.name ? `${row.sub}${ZONE_SUFFIX}` : null].filter(Boolean).join(' · ')
   return (
     <div className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid={`compute-machine-${row.name}`}>
       <div className="flex items-start justify-between gap-6">

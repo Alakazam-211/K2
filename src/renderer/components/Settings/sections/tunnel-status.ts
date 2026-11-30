@@ -6,6 +6,7 @@
 import type { HealthTone } from './ConnectionsParts'
 import { boxHost } from '@/lib/hosts'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ACCOUNT_NAME, ACCOUNT_SITE } from '@/lib/brand-copy'
 
 export type TunnelState =
   | 'loading'
@@ -143,10 +144,10 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
       tone: 'neutral',
       word: 'Not set up',
       hint: !f.signedIn
-        ? "Not reachable from the internet yet. Sign in to your k2.dev account below to choose this server's address."
+        ? `Not reachable from the internet yet. Sign in to your ${ACCOUNT_NAME} account below to choose this server's address.`
         : f.hasAddresses
           ? "Not reachable from the internet yet. Choose this server's address below, then turn it on."
-          : 'Not reachable from the internet yet. Your k2.dev account has no addresses; get one at k2.dev.',
+          : `Not reachable from the internet yet. Your ${ACCOUNT_NAME} account has no addresses; get one at ${ACCOUNT_SITE}.`,
       action: null,
     }
   }

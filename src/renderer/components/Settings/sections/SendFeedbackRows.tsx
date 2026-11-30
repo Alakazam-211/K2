@@ -199,7 +199,7 @@ export function SendFeedbackRows(): React.JSX.Element | null {
       {s && s.canEdit ? (
         <Row
           id="enabled"
-          label="Allow sending feedback to K2"
+          label={`Allow sending feedback to ${PRODUCT_NAME}`}
           hint="Off: the button only offers Copy as text. Air-gap always turns it off."
           checked={s.enabled}
           onChange={(v) => void save({ enabled: v })}

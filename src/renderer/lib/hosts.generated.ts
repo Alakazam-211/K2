@@ -12,3 +12,12 @@ export const APP_ZONE: string = 'app.k2.dev'
 /** Whether the brand is ours (k2, k5): only ours sign in through the
  *  sign-in edge (lib/login-url.ts). */
 export const BRAND_IS_OURS: boolean = true
+
+/** Where a person manages their plan (links.dashboard). "": none. */
+export const DASHBOARD_URL: string = 'https://k2.dev/dashboard'
+
+/** The default relay a tunnel dials (control.relay). */
+export const RELAY_HOST: string = 'relay.k2.dev'
+
+/** The Connect control plane (control.connect). */
+export const CONNECT_BASE: string = 'https://connect.k2.dev'

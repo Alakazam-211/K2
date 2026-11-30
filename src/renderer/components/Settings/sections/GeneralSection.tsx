@@ -94,7 +94,7 @@ import {
 import { HealthWord, StatusDot, type HealthTone } from './ConnectionsParts'
 import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SendFeedbackRows } from './SendFeedbackRows'
-import { CLI_NAME, PRODUCT_NAME, RELEASES_URL_PREFIX } from '@/lib/brand'
+import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'General', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
@@ -501,9 +501,11 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
           )}
           <div className="flex items-center gap-2">
             <Button onClick={() => void handleCheckUpdate()}>Try again</Button>
-            <Button variant="quiet" onClick={openReleasePage}>
-              Open release page
-            </Button>
+            {OFFERS_RELEASE_REPO && (
+              <Button variant="quiet" onClick={openReleasePage}>
+                Open release page
+              </Button>
+            )}
           </div>
         </Callout>
       )

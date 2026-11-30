@@ -162,6 +162,8 @@ part_web() {
     step "vite build hosted web";                  bun run vite:build:web
     step "the web build carries the third-party notices"
     bash scripts/check-third-party-notices.sh --web-out "out/web/app/$(node -p 'require("./package.json").version')"
+    step "a partner brand's web bundle names that brand only (builds over out/web, so last)"
+    bash tests/garden/renderer-partner-leaks.sh
 }
 
 part_rust_check() {

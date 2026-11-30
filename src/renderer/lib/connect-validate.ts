@@ -10,6 +10,7 @@
 
 import type { ConnectHost } from '@/stores/connect-host'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 /** The fields needed to reach a daemon — a subset of ConnectHost plus
  *  the token under trial (which may not be the stored one yet). */
@@ -130,7 +131,7 @@ export function isRfc1918OrLinkLocalIpv4(hostname: string): boolean {
 const LAN_PORT_REQUIRED =
   'LAN server URL needs an explicit port (the daemon sticky port, e.g. http://192.168.1.50:60710).'
 const LAN_HTTPS_TEACHING =
-  `LAN ${PRODUCT_NAME} servers speak HTTP, not HTTPS (the cert is *.k2.dev). Use http://<ip>:<port>.`
+  `LAN ${PRODUCT_NAME} servers speak HTTP, not HTTPS (the cert is *${ZONE_SUFFIX}). Use http://<ip>:<port>.`
 
 export function parseServerUrl(raw: string): ParsedServerUrl {
   const trimmed = raw.trim()

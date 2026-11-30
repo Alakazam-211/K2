@@ -99,6 +99,8 @@ import { touchIdOrPassword } from '@/lib/desktop-words'
 import { ActionError, CopyBox, NodeStatus, SettingsLink, failureFor, hardwareLine, osLine, tierWord, tierWords, type ActionFailure } from './ComputeBits'
 import { CI_PREVIEW_ENTRY, CiPreviewRow } from './CiPreviewRow'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
+import { ACCOUNT_NAME } from '@/lib/brand-copy'
 
 export const COMPUTE_MANIFEST: SettingEntry[] = [
   { id: 'compute.preview', section: 'compute', label: 'Let agents use your machines', description: 'Let this server run jobs on your other machines', keywords: ['compute', 'node', 'nodes', 'preview', `${CLI_NAME} compute`, 'offload', 'build'] },
@@ -1579,7 +1581,7 @@ function EnableSheet({
       const c = controller.trim()
       const e = enroll.trim()
       const n = name.trim()
-      if (!/^https?:\/\//.test(c)) throw new Error('The server address starts with https://, like https://alex.k2.dev')
+      if (!/^https?:\/\//.test(c)) throw new Error(`The server address starts with https://, like https://alex${ZONE_SUFFIX}`)
       if (!e) throw new Error('Paste the pairing code from the server’s Compute page (Add a machine)')
       if (!validNodeName(n)) throw new Error(NAME_RULE)
       return enableLocalNode({ controller: c, enroll: e, name: n, privateHome, remoteAdmin })
@@ -1609,7 +1611,7 @@ function EnableSheet({
 
   const fallBackToCode = useCallback((sub: string, message: string): void => {
     setMode('code')
-    setController(`https://${sub}.k2.dev`)
+    setController(`https://${sub}${ZONE_SUFFIX}`)
     setNotice(message)
     setPhase({ kind: 'idle' })
   }, [])
@@ -1630,13 +1632,13 @@ function EnableSheet({
         if (!ticket.ok) {
           if (ticket.unavailable) fallBackToCode(sub, ticket.message)
           else {
-            fail({ what: `Couldn’t pair with ${sub}.k2.dev.`, next: 'Try again, or use a pairing code.', reason: ticket.message })
+            fail({ what: `Couldn’t pair with ${sub}${ZONE_SUFFIX}.`, next: 'Try again, or use a pairing code.', reason: ticket.message })
             setPhase({ kind: 'list', servers: [sub] })
           }
           return
         }
         const out = await run(JOIN_FAILED, 'pair it', () =>
-          enableLocalNode({ controller: `https://${sub}.k2.dev`, ticket: ticket.ticket, name: n, privateHome, remoteAdmin }),
+          enableLocalNode({ controller: `https://${sub}${ZONE_SUFFIX}`, ticket: ticket.ticket, name: n, privateHome, remoteAdmin }),
         )
         if (out) onResult(out)
         setPhase({ kind: 'idle' })
@@ -1693,13 +1695,13 @@ function EnableSheet({
       <SettingRow
         stack
         label="Which server may use it?"
-        hint={mode === 'code' ? 'Paste the server’s address and the pairing code from its Compute page (Add a machine).' : 'Pick one of the servers on your k2.dev account.'}
+        hint={mode === 'code' ? 'Paste the server’s address and the pairing code from its Compute page (Add a machine).' : `Pick one of the servers on your ${ACCOUNT_NAME} account.`}
         below={
           <div className="space-y-2">
             {notice ? <p className="type-hint text-[var(--color-text-secondary)]">{notice}</p> : null}
             {mode === 'code' ? (
               <div className="flex flex-col gap-2">
-                <Input value={controller} onChange={(e) => setController(e.target.value)} placeholder="https://alex.k2.dev" aria-label="Server address" className="w-80 max-w-full" />
+                <Input value={controller} onChange={(e) => setController(e.target.value)} placeholder={`https://alex${ZONE_SUFFIX}`} aria-label="Server address" className="w-80 max-w-full" />
                 <Input value={enroll} onChange={(e) => setEnroll(e.target.value)} placeholder="Pairing code" aria-label="Pairing code" className="w-80 max-w-full" />
               </div>
             ) : (
@@ -1707,7 +1709,7 @@ function EnableSheet({
                 {phase.kind === 'loading' ? <p className="type-hint text-[var(--color-text-secondary)]">Reading your servers…</p> : null}
                 {phase.kind === 'signed_out' ? (
                   <p className="type-hint text-[var(--color-text-secondary)]">
-                    Sign in to your k2.dev account first, or use a pairing code. <SettingsLink to="k2-connect">Open Tunnel</SettingsLink>
+                    Sign in to your {ACCOUNT_NAME} account first, or use a pairing code. <SettingsLink to="k2-connect">Open Tunnel</SettingsLink>
                   </p>
                 ) : null}
                 {phase.kind === 'list' ? (
@@ -1717,16 +1719,16 @@ function EnableSheet({
                     <div className="flex flex-wrap gap-2">
                       {phase.servers.map((sub) => (
                         <Button key={sub} disabled={busy} onClick={() => void pickServer(sub)}>
-                          {sub}.k2.dev
+                          {sub}{ZONE_SUFFIX}
                         </Button>
                       ))}
                     </div>
                   )
                 ) : null}
                 {phase.kind === 'installing' ? (
-                  <p className="type-hint text-[var(--color-text-secondary)]" role="status">Installing the job runner, then pairing with {phase.sub}.k2.dev…</p>
+                  <p className="type-hint text-[var(--color-text-secondary)]" role="status">Installing the job runner, then pairing with {phase.sub}{ZONE_SUFFIX}…</p>
                 ) : null}
-                {phase.kind === 'working' ? <p className="type-hint text-[var(--color-text-secondary)]" role="status">Pairing with {phase.sub}.k2.dev…</p> : null}
+                {phase.kind === 'working' ? <p className="type-hint text-[var(--color-text-secondary)]" role="status">Pairing with {phase.sub}{ZONE_SUFFIX}…</p> : null}
               </div>
             )}
           </div>

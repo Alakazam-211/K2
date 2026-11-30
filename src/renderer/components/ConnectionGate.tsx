@@ -1899,7 +1899,7 @@ function ConnectingOverlay({
     ? 'The app interface could not be loaded.'
     : updateCopy ? updateCopy.subline
     : localBusy
-      ? 'This computer’s K2 server is busy. Waiting for it to answer…'
+      ? `This computer’s ${PRODUCT_NAME} server is busy. Waiting for it to answer…`
     : migrating
       ? (decision.detail && decision.detail.length > 0 ? decision.detail : 'Applying updates…')
       : null

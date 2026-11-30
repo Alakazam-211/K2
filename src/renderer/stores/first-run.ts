@@ -23,6 +23,7 @@ import {
   onTunnelIdentityChanged,
   onTunnelStatusChanged,
 } from '@/stores/session-events'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 export const FIRST_RUN_STATUS_PATH = 'first-run/status'
 export const FIRST_RUN_HIDE_PATH = 'first-run/hide'
@@ -157,7 +158,7 @@ function parseKesselSeat(raw: unknown): KesselSeat | null {
   const o = raw as Record<string, unknown>
   const workspaceId = str(o.workspaceId)
   if (!workspaceId) return null
-  return { workspaceId, name: str(o.name) ?? 'Kessel', path: str(o.path) ?? '' }
+  return { workspaceId, name: str(o.name) ?? `${LEAD_AGENT_NAME}`, path: str(o.path) ?? '' }
 }
 
 function parseKesselSeatInfo(raw: unknown): KesselSeatInfo | null {
@@ -436,7 +437,7 @@ export const useFirstRunStore = create<FirstRunStore>((set, get) => ({
     const out = await daemonCliPost<unknown>(scope, FIRST_RUN_KESSEL_PATH, body)
     void get().load(scope)
     const seat = parseKesselSeat(out)
-    if (!seat) throw new Error("The server didn't say where Kessel is.")
+    if (!seat) throw new Error(`The server didn't say where ${LEAD_AGENT_NAME} is.`)
     return seat
   },
   restart: async (opts = {}, scope = primaryScope()) => {
@@ -459,7 +460,7 @@ export const useFirstRunStore = create<FirstRunStore>((set, get) => ({
     const out = await daemonCliPost<unknown>(scope, FIRST_RUN_COS_START_PATH, {})
     void get().load(scope)
     const id = out && typeof out === 'object' ? str((out as Record<string, unknown>).workspaceId) : null
-    if (!id) throw new Error("The server didn't say where Kessel is.")
+    if (!id) throw new Error(`The server didn't say where ${LEAD_AGENT_NAME} is.`)
     return id
   },
 }))

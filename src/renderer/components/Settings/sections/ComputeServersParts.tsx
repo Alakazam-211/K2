@@ -40,6 +40,7 @@ import {
   type ShareLimitsJson,
 } from './compute-api'
 import { CLI_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 const muted = 'text-[var(--color-text-muted)]'
 const secondary = 'text-[var(--color-text-secondary)]'
@@ -631,7 +632,7 @@ function AddServerForm({
     <div className="space-y-1 border border-[var(--color-border)] p-2" data-testid="compute-add-server">
       <label className={`type-hint ${secondary} flex items-center gap-2`}>
         <span className="w-24">Address</span>
-        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://baden.k2.dev" aria-label="New server address" className="flex-1" />
+        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={`https://baden${ZONE_SUFFIX}`} aria-label="New server address" className="flex-1" />
       </label>
       <label className={`type-hint ${secondary} flex items-center gap-2`}>
         <span className="w-24">Code</span>

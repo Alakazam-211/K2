@@ -41,3 +41,14 @@ export const ACCOUNT_DB_ANON_KEY: string | null = 'eyJhbGciOiJIUzI1NiIsInR5cCI6I
 
 /** The brand's logo ([look] mark) as a data URL. null: the app's own. */
 export const BRAND_MARK: string | null = null
+
+/** The server's own agent's default name (agent.server_name): the lead
+ *  agent a server sets up first. */
+export const SERVER_AGENT_NAME: string = 'Kessel'
+
+/** The public source repo's page (links.repo). */
+export const REPO_URL: string = 'https://github.com/Alakazam-211/K2'
+
+/** The terminal engine's name in its own messages: Kessel (our crate
+ *  family's name) in our brands, plain Terminal otherwise. */
+export const TERMINAL_ENGINE_NAME: string = 'Kessel'

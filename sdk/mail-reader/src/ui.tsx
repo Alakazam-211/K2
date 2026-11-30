@@ -89,6 +89,9 @@ export interface MailReaderUi {
   Icon: ComponentType<MailIconProps> | null
   /** Attributes the host's CSS styles by (spread onto the element). */
   shape: (kind: MailShape) => Record<string, string>
+  /** The host app's name, where a view names it ("<app> can’t show this
+   *  draft’s text"). */
+  appName: string
 }
 
 const PLAIN_BUTTON: Record<MailButtonVariant, string> = {
@@ -149,6 +152,7 @@ export const DEFAULT_MAIL_UI: MailReaderUi = {
   Card: PlainCard,
   Icon: null,
   shape: () => ({}),
+  appName: 'This app',
 }
 
 const MailUiContext = createContext<MailReaderUi>(DEFAULT_MAIL_UI)

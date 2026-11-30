@@ -530,7 +530,35 @@ export function readBrand(dir) {
   // out, the renderer shows its own).
   const mark = markField(file, dir, doc)
   const favicons = faviconsField(file, dir, doc)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons }
+  const { dashboard, connect, relay, serverAgentName } = rendererHostFields(file, doc, base, ours)
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, dashboard, connect, relay, serverAgentName }
+}
+
+/** What a brand that isn't ours calls the server's own agent when its file
+ *  leaves agent.server_name out (crates/k2-brand brand_file_agent.rs
+ *  NEUTRAL_SERVER_AGENT): never ours (Kessel). */
+export const NEUTRAL_SERVER_AGENT = 'Server Assistant'
+
+/** The renderer's other host and name fields, each the file's own or the
+ *  default brand's: links.dashboard ("" none), control.connect and
+ *  control.relay ([control] is all six or none: crates/k2-brand and the
+ *  lint hold that), and agent.server_name (a brand that
+ *  isn't ours and leaves it out gets NEUTRAL_SERVER_AGENT). */
+function rendererHostFields(file, doc, base, ours) {
+  const links = doc.tables.links ?? {}
+  let dashboard = null
+  if ('dashboard' in links) {
+    dashboard = links.dashboard
+    if (typeof dashboard !== 'string') fail(file, 'links.dashboard must be a string ("" for none)')
+    if (dashboard) checkHttps(file, 'links.dashboard', dashboard)
+  }
+  dashboard = inherit(file, dashboard, base, 'dashboard', 'links.dashboard')
+  const connect = inherit(file, own(file, doc, 'control', 'connect', checkHttps), base, 'connect', 'control.connect')
+  const relay = inherit(file, own(file, doc, 'control', 'relay', checkDomain), base, 'relay', 'control.relay')
+  let serverAgentName = own(file, doc, 'agent', 'server_name', checkName)
+  if (serverAgentName === null && base) serverAgentName = ours ? base.serverAgentName : NEUTRAL_SERVER_AGENT
+  if (serverAgentName === null) fail(file, 'agent.server_name is missing; the default brand file spells every field')
+  return { dashboard, connect, relay, serverAgentName }
 }
 
 /** control.account_db_anon_key: the account server's public anon key, or
@@ -731,6 +759,17 @@ export function rendererModule(brand) {
     '/** The brand\'s logo ([look] mark) as a data URL. null: the app\'s own. */',
     `export const BRAND_MARK: string | null = ${brand.mark === null ? 'null' : q(`data:${brand.mark.mime};base64,${brand.mark.data.toString('base64')}`)}`,
     '',
+    '/** The server\'s own agent\'s default name (agent.server_name): the lead',
+    ' *  agent a server sets up first. */',
+    `export const SERVER_AGENT_NAME: string = ${q(brand.serverAgentName)}`,
+    '',
+    '/** The public source repo\'s page (links.repo). */',
+    `export const REPO_URL: string = ${q(brand.repo)}`,
+    '',
+    '/** The terminal engine\'s name in its own messages: Kessel (our crate',
+    ' *  family\'s name) in our brands, plain Terminal otherwise. */',
+    `export const TERMINAL_ENGINE_NAME: string = ${q(brand.ours ? 'Kessel' : 'Terminal')}`,
+    '',
   ].join('\n')
 }
 
@@ -754,6 +793,15 @@ export function hostsModule(brand) {
     '/** Whether the brand is ours (k2, k5): only ours sign in through the',
     ' *  sign-in edge (lib/login-url.ts). */',
     `export const BRAND_IS_OURS: boolean = ${brand.ours ? 'true' : 'false'}`,
+    '',
+    '/** Where a person manages their plan (links.dashboard). "": none. */',
+    `export const DASHBOARD_URL: string = ${q(brand.dashboard)}`,
+    '',
+    '/** The default relay a tunnel dials (control.relay). */',
+    `export const RELAY_HOST: string = ${q(brand.relay)}`,
+    '',
+    '/** The Connect control plane (control.connect). */',
+    `export const CONNECT_BASE: string = ${q(brand.connect)}`,
     '',
   ].join('\n')
 }

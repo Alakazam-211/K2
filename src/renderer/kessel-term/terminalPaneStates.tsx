@@ -1,3 +1,4 @@
+import { TERMINAL_ENGINE_NAME } from '@/lib/brand-copy'
 /**
  * TerminalPane's two non-grid states, kept out of the pane's own file.
  *
@@ -44,7 +45,7 @@ export function TerminalErrorBox({ message }: { message: string }): React.JSX.El
         whiteSpace: 'pre-wrap',
       }}
     >
-      Kessel: {message}
+      {TERMINAL_ENGINE_NAME}: {message}
     </div>
   )
 }

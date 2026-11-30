@@ -721,9 +721,9 @@ describe('the brand\'s logo and tab icons ([look] mark and favicons)', () => {
     return dir
   }
 
-  it('brand/k2 has none: its module says null, appended after the base exports', () => {
+  it('brand/k2 has none: its module says null', () => {
     const k2 = run(['renderer', '--print'])
-    expect(k2.endsWith('export const BRAND_MARK: string | null = null\n')).toBe(true)
+    expect(k2.split('\n')).toContain('export const BRAND_MARK: string | null = null')
   })
 
   it('a brand\'s mark is in its module as a data URL of the file, byte for byte', () => {
@@ -825,5 +825,45 @@ describe('the brand\'s logo and tab icons ([look] mark and favicons)', () => {
     const html = readFileSync(join(out, 'index.html'), 'utf8')
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />')
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />')
+  })
+})
+
+describe('the hosts and names a partner build shows: its own, never ours', () => {
+  /** `export const NAME: <type> = <value>` from a printed module. */
+  const exported = (text: string, name: string): string => {
+    const m = text.match(new RegExp(`^export const ${name}: [^=]+ = (.*)$`, 'm'))
+    if (!m) throw new Error(`no export ${name} in:\n${text}`)
+    return m[1]
+  }
+
+  it('brand/k2: the values the renderer spelled before, appended after the base exports', () => {
+    const brand = run(['renderer', '--print'])
+    expect(exported(brand, 'SERVER_AGENT_NAME')).toBe("'Kessel'")
+    expect(exported(brand, 'TERMINAL_ENGINE_NAME')).toBe("'Kessel'")
+    expect(exported(brand, 'REPO_URL')).toBe("'https://github.com/Alakazam-211/K2'")
+    const hosts = readFileSync(join(ROOT, 'src/renderer/lib/hosts.generated.ts'), 'utf8')
+    expect(exported(hosts, 'DASHBOARD_URL')).toBe("'https://k2.dev/dashboard'")
+    expect(exported(hosts, 'RELAY_HOST')).toBe("'relay.k2.dev'")
+    expect(exported(hosts, 'CONNECT_BASE')).toBe("'https://connect.k2.dev'")
+  })
+
+  it('brand/xy: its own control hosts, no dashboard, a neutral lead agent and a plain terminal name', () => {
+    const brand = run(['renderer', '--print', '--brand', 'brand/xy'])
+    expect(exported(brand, 'SERVER_AGENT_NAME')).toBe("'Server Assistant'")
+    expect(exported(brand, 'TERMINAL_ENGINE_NAME')).toBe("'Terminal'")
+    expect(exported(brand, 'REPO_URL')).toBe("'https://desk.example.invalid/source'")
+    const hosts = run(['hosts', '--print', '--brand', 'brand/xy'])
+    expect(exported(hosts, 'DASHBOARD_URL')).toBe("''")
+    expect(exported(hosts, 'RELAY_HOST')).toBe("'relay.k5.dev'")
+    expect(exported(hosts, 'CONNECT_BASE')).toBe("'https://connect.k5.dev'")
+    // The values (not the comments, which minifying drops) name none of ours.
+    for (const line of [brand, hosts].join('\n').split('\n').filter((l) => l.startsWith('export const '))) {
+      expect(line).not.toMatch(/k2\.dev|Kessel/)
+    }
+  })
+
+  it('a partner brand names its own lead agent when its file does', () => {
+    const dir = brandFolder('agent-named', `${GOOD}[agent]\nserver_name = "Acme Guide"\n`)
+    expect(exported(run(['renderer', '--print', '--brand', dir]), 'SERVER_AGENT_NAME')).toBe("'Acme Guide'")
   })
 })

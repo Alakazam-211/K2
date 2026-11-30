@@ -100,6 +100,7 @@ import {
 import { CommandLine, CopyButton, OnceSecret, SewFailed, StatusDot, SewStatusChip, TypeToConfirm, typedMatches, useAsk, usePersonConfirm } from './sew-ui'
 import { RecordingPanel } from './SewRecordingPanel'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 export const SEW_MANIFEST: SettingEntry[] = [
   { id: 'sew.status', section: 'sew', label: 'Chat / Voice', description: 'The chat and voice server on this box: status and alarms', keywords: ['sew', 'chat', 'voice', 'slack', 'sidecar', 'core', 'hosting', 'hostchat', 'status'] },
@@ -521,7 +522,7 @@ function SetupGroup({ status, sample, canMutate, reload }: PanelProps): React.JS
         <SettingRow label="Voice calls" hint="Also set up calls. Leave off for chat only; you can add voice later." below={
           voiceOn ? (
             <div className="space-y-3 max-w-md">
-              {field(ids.voice, 'Voice address', voiceUrl, setVoiceUrl, 'wss://voice.example.k2.dev (leave empty for the default)')}
+              {field(ids.voice, 'Voice address', voiceUrl, setVoiceUrl, `wss://voice.example${ZONE_SUFFIX} (leave empty for the default)`)}
               {field(ids.ip, 'Server IP address (optional)', nodeIp, setNodeIp, '203.0.113.10')}
               {field(ids.media, 'Voice download file (only without internet)', mediaTarball, setMediaTarball, '/path/to/sew-media.tar.gz')}
             </div>
@@ -821,7 +822,7 @@ function WebAppGroup({ status, sample, canMutate, reload }: PanelProps): React.J
           hint="Where people reach chat. Setup links use it."
           value={status.publicUrl ?? null}
           ariaLabel="Chat web address"
-          placeholder="https://chat.example.k2.dev"
+          placeholder={`https://chat.example${ZONE_SUFFIX}`}
           canMutate={canMutate}
           requireHttps
           allowClear={false}
@@ -836,7 +837,7 @@ function WebAppGroup({ status, sample, canMutate, reload }: PanelProps): React.J
           hint="Open as owner signs you in here."
           value={appUrl}
           ariaLabel="Owner sign-in address"
-          placeholder="https://chat.example.k2.dev"
+          placeholder={`https://chat.example${ZONE_SUFFIX}`}
           canMutate={canMutate}
           requireHttps={false}
           allowClear

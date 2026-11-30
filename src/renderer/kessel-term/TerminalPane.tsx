@@ -181,6 +181,7 @@ import {
   probeCellMetrics,
 } from './measurePaneFit'
 import { usePinnedSizeStore, type PinnedSize } from '@/stores/pinned-size'
+import { TERMINAL_ENGINE_NAME } from '@/lib/brand-copy'
 
 /**
  * Focus the terminal shadow input only when safe — never steal from the
@@ -5848,7 +5849,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
             borderRadius: '3px',
           }}
         >
-          <strong style={{ color: '#fff' }}>Kessel</strong>
+          <strong style={{ color: '#fff' }}>{TERMINAL_ENGINE_NAME}</strong>
           {painterKind === 'webgl' && (
             <span style={{ color: painterFatal ? '#f66' : '#6f6' }}>
               {' '}

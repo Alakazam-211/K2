@@ -23,6 +23,7 @@ import { listSubdomains, supabaseRestGet, type K2Subdomain } from './k2-account'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { CONNECT_BASE } from '@/lib/hosts'
 import { connectUrls, controlHostFallbackOn } from '@/lib/control-hosts'
+import { ACCOUNT_NAME } from '@/lib/brand-copy'
 
 /** Connect control plane route that mints compute enroll tickets. */
 export const COMPUTE_ENROLL_TICKET_PATH = '/compute/enroll-ticket'
@@ -65,13 +66,13 @@ function oneClickMissing(status: number): boolean {
 /** Plain sentences for K2 Connect's compute error codes. Connect answers
  *  `{"error":"<code>","detail":"…"}`; owners never see the bare code. */
 const CONNECT_ERROR_SENTENCES: Record<string, string> = {
-  not_owner: "That server isn't on your k2.dev account",
+  not_owner: `That server isn't on your ${ACCOUNT_NAME} account`,
   unknown: "Connect doesn't know that server",
   machine_not_advertised:
     `That machine hasn't checked in with ${PRODUCT_NAME} Connect in the last 10 minutes. Make sure it's on and \"Let a server run jobs on this computer\" is on (Compute → This computer, on that machine), then try again`,
   rate_limited: 'Too many one-click requests. Wait a minute and try again',
-  invalid_token: 'Your k2.dev sign-in has expired. Sign in again and retry',
-  unauthorized: 'Your k2.dev sign-in has expired. Sign in again and retry',
+  invalid_token: `Your ${ACCOUNT_NAME} sign-in has expired. Sign in again and retry`,
+  unauthorized: `Your ${ACCOUNT_NAME} sign-in has expired. Sign in again and retry`,
   bad_request: "Connect couldn't read the request",
   bad_version: `${PRODUCT_NAME} Connect expects a different request version. Update ${PRODUCT_NAME}`,
   service_unavailable: `${PRODUCT_NAME} Connect is busy or being updated. Try again in a few minutes`,

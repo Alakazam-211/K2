@@ -22,8 +22,8 @@
  * `hostedZones()` answers with that, or with the constant here when the
  * daemon is older and did not say.
  */
-import { ZONE } from './hosts'
-import { PRODUCT_NAME } from './brand.generated'
+import { BRAND_IS_OURS, ZONE } from './hosts'
+import { PRODUCT_NAME, REPO_URL } from './brand.generated'
 
 export {
   ACCOUNT_DB,
@@ -37,6 +37,8 @@ export {
   PRODUCT_LOCKUP,
   PRODUCT_NAME,
   PUBLIC_SITE,
+  REPO_URL,
+  SERVER_AGENT_NAME,
   SUPPORT_EMAIL,
 } from './brand.generated'
 
@@ -62,11 +64,20 @@ export const RELEASE_REPO = 'Alakazam-211/K2'
  *  these, never any other; a URL is built from {@link RELEASE_REPO}. */
 export const RELEASE_REPO_NAMES: readonly string[] = ['Alakazam-211/K2', 'AlakazamLabs/K5']
 
-/** The repo's page. */
-export const RELEASE_REPO_URL = `https://github.com/${RELEASE_REPO}`
+/** The public source repo's page: the brand file's links.repo (in our
+ *  brands the release repo's page, `https://github.com/${RELEASE_REPO}`;
+ *  brand.test.ts holds that). */
+export const RELEASE_REPO_URL: string = REPO_URL
 
-/** The prefix every release page and release file URL starts with. */
-export const RELEASES_URL_PREFIX = `${RELEASE_REPO_URL}/releases/`
+/** The prefix every release page and release file URL starts with: the
+ *  release repo's GitHub releases, in our brands. "" in a brand that isn't
+ *  ours (its releases are its own feeds'), and nothing offers a release
+ *  page or a star there ({@link OFFERS_RELEASE_REPO}). */
+export const RELEASES_URL_PREFIX: string = BRAND_IS_OURS ? `https://github.com/${RELEASE_REPO}/releases/` : ''
+
+/** Whether this build points people at the release repo on GitHub (its
+ *  release pages, a star): ours only. */
+export const OFFERS_RELEASE_REPO: boolean = BRAND_IS_OURS
 
 /** `url` is a release page or a release file of the release repo, under
  *  either of its names. */

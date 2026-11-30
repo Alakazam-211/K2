@@ -311,7 +311,7 @@ describe('DraftCard', () => {
       />,
     )
     expect(screen.getByTestId('mr-draft-readonly').textContent).toContain('K2 couldn’t read this draft just now.')
-    expect(screen.getByTestId('mr-draft-body').textContent).toBe('K2 can’t show this draft’s text.')
+    expect(screen.getByTestId('mr-draft-body').textContent).toBe('This app can’t show this draft’s text.')
     const link = screen.getByTestId('mr-draft-open')
     expect(link.textContent).toBe('Open in Outlook')
     fireEvent.click(link)

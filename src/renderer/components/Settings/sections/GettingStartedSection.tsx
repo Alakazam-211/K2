@@ -24,6 +24,7 @@ import { rowsLeft, useFirstRunStore, watchFirstRun, type FirstRunDoc } from '@/s
 import { openKesselSheet } from '@/stores/kessel-sheet'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingEntry } from '../searchManifest'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 export const GETTING_STARTED_MANIFEST: SettingEntry[] = [
   {
@@ -36,8 +37,8 @@ export const GETTING_STARTED_MANIFEST: SettingEntry[] = [
   {
     id: 'getting-started.kessel',
     section: 'getting-started',
-    label: 'Kessel',
-    description: 'Set up Kessel, open it, or start its welcome again',
+    label: `${LEAD_AGENT_NAME}`,
+    description: `Set up ${LEAD_AGENT_NAME}, open it, or start its welcome again`,
     keywords: ['kessel', 'welcome', 'hello', 'orchestrator', 'chief of staff'],
   },
 ]
@@ -50,12 +51,12 @@ export const GETTING_STARTED_COPY = {
   startAgain: 'Start setup again',
   asked: 'The owner was asked on a ticket. Your setup starts again here when they say yes.',
   askedAlready: 'You asked already. Your setup starts again here when the owner or an admin says yes.',
-  kesselHeading: 'Kessel',
-  setUpKessel: 'Set up Kessel',
-  openKessel: 'Open Kessel',
-  welcomeAgain: 'Start Kessel’s welcome again',
-  welcomeConfirm: 'Kessel greets you again and asks its first questions. Its notes, chats and permissions stay.',
-  welcomeSent: 'Kessel is starting its welcome again in its Thread.',
+  kesselHeading: `${LEAD_AGENT_NAME}`,
+  setUpKessel: `Set up ${LEAD_AGENT_NAME}`,
+  openKessel: `Open ${LEAD_AGENT_NAME}`,
+  welcomeAgain: `Start ${LEAD_AGENT_NAME}’s welcome again`,
+  welcomeConfirm: `${LEAD_AGENT_NAME} greets you again and asks its first questions. Its notes, chats and permissions stay.`,
+  welcomeSent: `${LEAD_AGENT_NAME} is starting its welcome again in its Thread.`,
 } as const
 
 /** The setup list's state line: "Finished", "{n} steps left", or "Off on
@@ -72,7 +73,7 @@ export function setupStateLine(doc: FirstRunDoc | null | undefined): string {
 export function kesselLine(name: string | null): string {
   return name
     ? `${name} runs ${PRODUCT_NAME} for you.`
-    : `Kessel runs ${PRODUCT_NAME} for you: setup, settings and hiring your agents.`
+    : `${LEAD_AGENT_NAME} runs ${PRODUCT_NAME} for you: setup, settings and hiring your agents.`
 }
 
 /** The owner token, an Owner or an Admin, from `auth/whoami`. */
@@ -209,7 +210,7 @@ export function GettingStartedSection(): React.JSX.Element {
       {manages ? (
         <div data-settings-group="getting-started-kessel">
           <h3 className="type-section uppercase tracking-wider text-[var(--color-text-muted)] m-0 mb-1">{GETTING_STARTED_COPY.kesselHeading}</h3>
-          <Row id="getting-started.kessel" label={GETTING_STARTED_COPY.kesselHeading} hint={kesselLine(kesselId ? seat?.name ?? 'Kessel' : null)}>
+          <Row id="getting-started.kessel" label={GETTING_STARTED_COPY.kesselHeading} hint={kesselLine(kesselId ? seat?.name ?? `${LEAD_AGENT_NAME}` : null)}>
             {kesselId ? (
               <>
                 <ActionButton testId="getting-started-open-kessel" onClick={openKessel} disabled={busy}>

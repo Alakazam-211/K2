@@ -13,6 +13,7 @@ import { SETTING_ROW_HINT, SettingRow, SettingsGroup, SettingsLoadState } from '
 import { HealthWord, StatusDot } from './ConnectionsParts'
 import { usePhonePairingFocus, usePhonePairingFocusStore } from '@/stores/phone-pairing-focus'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE } from '@/lib/hosts'
 
 // K2 Companion (task #615) — the mobile app and the Tunnel share ONE
 // tunnel (the frpc reverse tunnel at <sub>.k2.dev). The phone pairs to the
@@ -63,7 +64,7 @@ async function tunnelStatus(): Promise<TunnelStatus> {
 }
 
 export const COMPANION_MANIFEST: SettingEntry[] = [
-  { id: 'companion.status', section: 'companion', label: 'Reachable from your phone', description: 'Whether your phone can reach this server, and its address', keywords: ['status', 'tunnel', 'connect', 'reachable', 'subdomain', 'k2.dev', 'pair', 'address'] },
+  { id: 'companion.status', section: 'companion', label: 'Reachable from your phone', description: 'Whether your phone can reach this server, and its address', keywords: ['status', 'tunnel', 'connect', 'reachable', 'subdomain', ZONE, 'pair', 'address'] },
   { id: 'companion.get-app', section: 'companion', label: `Get the ${PRODUCT_NAME} mobile app`, description: `Install the ${PRODUCT_NAME} Companion app on iPhone or Android`, keywords: ['mobile', 'companion', 'app', 'download', 'install', 'iphone', 'ios', 'app store', 'android', 'google play', 'qr'] },
   { id: 'companion.pair', section: 'companion', label: 'Pair a phone', description: `A one-time code and QR that sign the ${PRODUCT_NAME} phone app in`, keywords: ['pair', 'phone', 'qr', 'code', 'companion', 'mobile', 'device', 'iphone', 'android', 'web access'] },
   { id: 'companion.phones', section: 'companion', label: 'Paired phones', description: 'Every phone paired with this server, with Remove', keywords: ['paired', 'phones', 'devices', 'remove', 'revoke', 'sign out', 'iphone', 'android'] },

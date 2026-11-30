@@ -30,6 +30,7 @@ import {
   TrashIcon,
   type K2IconProps,
 } from '@/components/icons/K2Icons'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 /** Every name the reader draws, to its K2 icon. */
 export const MAIL_ICONS: Record<MailIconName, (p: K2IconProps) => React.JSX.Element> = {
@@ -90,4 +91,5 @@ export const K2_MAIL_UI: MailReaderUi = {
   Card: ({ raised, ...rest }) => <Surface chamfer material={raised ? 'raised' : 'tile'} role2={raised ? 'elevated' : 'surface'} {...rest} />,
   Icon: MailGlyph,
   shape: (kind) => SHAPE[kind],
+  appName: PRODUCT_NAME,
 }

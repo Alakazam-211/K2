@@ -411,7 +411,7 @@ describe('drafted replies at the top of the thread', () => {
     await openFirstThread(f)
     await screen.findByTestId('mr-draft-card')
     expect(screen.queryByTestId('mr-draft-headers-toggle')).toBeNull()
-    expect(screen.getByTestId('mr-draft-body').textContent).toBe('K2 can’t show this draft’s text.')
+    expect(screen.getByTestId('mr-draft-body').textContent).toBe('This app can’t show this draft’s text.')
   })
 
   it('without the daemon’s words, a read-only draft names its provider’s app', async () => {

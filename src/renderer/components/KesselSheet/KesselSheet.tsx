@@ -44,48 +44,49 @@ import { requestLlmSignIn } from '@/stores/llm-sign-in-request'
 import { usePresetsStore } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 /** The contract's copy (purpose only). */
 export const KESSEL_SHEET_COPY = {
   step1: 'Name and folder',
-  step2: 'Choose Kessel’s tool',
-  adminCreator: 'Kessel will ask an Owner before changing your Org Chart, which sets who leads which agents.',
-  create: 'Create Kessel',
+  step2: `Choose ${LEAD_AGENT_NAME}’s tool`,
+  adminCreator: `${LEAD_AGENT_NAME} will ask an Owner before changing your Org Chart, which sets who leads which agents.`,
+  create: `Create ${LEAD_AGENT_NAME}`,
 } as const
 
 /** The line under each step's title, and the sheet's other words. */
 export const KESSEL_STEP_INTRO = {
-  step1: `Kessel is ${PRODUCT_NAME}’s own agent. It works in its own folder on this server.`,
-  step2: 'Kessel uses one of the tools signed in on this server.',
+  step1: `${LEAD_AGENT_NAME} is ${PRODUCT_NAME}’s own agent. It works in its own folder on this server.`,
+  step2: `${LEAD_AGENT_NAME} uses one of the tools signed in on this server.`,
 } as const
 
 /** The title while there's no step to show (loading, switched off). */
-export const KESSEL_SHEET_TITLE = 'Meet Kessel'
+export const KESSEL_SHEET_TITLE = `Meet ${LEAD_AGENT_NAME}`
 
 /** The tools Kessel can use, in the checklist's order. */
 export const KESSEL_TOOLS = ['claude', 'codex', 'grok'] as const
 
-export const KESSEL_NO_TOOL_TEXT = 'None is signed in yet. Sign in to Claude, Codex or Grok, then come back to make Kessel.'
-export const KESSEL_EXISTS_TEXT = 'Kessel is already on this server.'
+export const KESSEL_NO_TOOL_TEXT = `None is signed in yet. Sign in to Claude, Codex or Grok, then come back to make ${LEAD_AGENT_NAME}.`
+export const KESSEL_EXISTS_TEXT = `${LEAD_AGENT_NAME} is already on this server.`
 /** The already-there view: its title and line. */
-export const KESSEL_EXISTS_TITLE = 'Kessel is already on this server'
-export const KESSEL_EXISTS_INTRO = 'Open Kessel to talk with it in its Thread.'
-export const KESSEL_OFF_TEXT = 'Kessel isn’t turned on for this server.'
+export const KESSEL_EXISTS_TITLE = `${LEAD_AGENT_NAME} is already on this server`
+export const KESSEL_EXISTS_INTRO = `Open ${LEAD_AGENT_NAME} to talk with it in its Thread.`
+export const KESSEL_OFF_TEXT = `${LEAD_AGENT_NAME} isn’t turned on for this server.`
 /** Kessel was made by someone else while this person was on step 2. */
 export const KESSEL_MADE_ELSEWHERE = {
-  title: 'Someone else just made Kessel',
-  intro: 'This one wasn’t made, since a server has one Kessel. Open it to talk with it in its Thread.',
+  title: `Someone else just made ${LEAD_AGENT_NAME}`,
+  intro: `This one wasn’t made, since a server has one ${LEAD_AGENT_NAME}. Open it to talk with it in its Thread.`,
   /** Until the status shows that Kessel (an older or slow server). */
-  line: 'Someone else just made Kessel, so this one wasn’t made.',
+  line: `Someone else just made ${LEAD_AGENT_NAME}, so this one wasn’t made.`,
 } as const
 /** Said beside the buttons while Kessel is being made. */
-export const KESSEL_BUSY_TEXT = 'Making Kessel’s folder and starting it…'
+export const KESSEL_BUSY_TEXT = `Making ${LEAD_AGENT_NAME}’s folder and starting it…`
 /** The held ×’s tooltip while Kessel is being made. */
-export const KESSEL_CLOSE_HELD = 'Can’t close while Kessel is being made'
+export const KESSEL_CLOSE_HELD = `Can’t close while ${LEAD_AGENT_NAME} is being made`
 /** The main button after a failed create. */
 export const KESSEL_TRY_AGAIN = 'Try again'
 export const KESSEL_CREATE_FAILED = {
-  what: `${PRODUCT_NAME} couldn’t create Kessel.`,
+  what: `${PRODUCT_NAME} couldn’t create ${LEAD_AGENT_NAME}.`,
   next: 'Nothing was made. Fix what the server says, then try again.',
   /** The server couldn't write Kessel's folder. */
   permission: `Nothing was made. ${PRODUCT_NAME} can’t write to that folder. Choose another folder name, or ask whoever runs this server to check its permissions.`,
@@ -154,14 +155,14 @@ export function isAdminCreator(who: unknown): boolean {
 /** A handle the daemon can name a folder with: no slashes, not `.`/`..`. */
 export function handleProblem(handle: string): string | null {
   const h = handle.trim()
-  if (!h) return 'Give Kessel a folder name.'
+  if (!h) return `Give ${LEAD_AGENT_NAME} a folder name.`
   if (/[/\\]/.test(h) || h === '.' || h === '..') return 'The folder name can’t have slashes.'
   return null
 }
 
 /** A name to show: anything but blank. */
 export function nameProblem(name: string): string | null {
-  return name.trim() ? null : 'Give Kessel a name.'
+  return name.trim() ? null : `Give ${LEAD_AGENT_NAME} a name.`
 }
 
 /** A refusal as the sheet says it: Kessel already there and the switch being
@@ -596,7 +597,7 @@ function KesselSheetBody(): React.JSX.Element {
             </Button>
           ) : (
             <Button type="submit" variant="accent" size="md" disabled={busy || !tool || accountsLoading} data-testid="kessel-create">
-              {busy ? 'Creating Kessel…' : failed ? KESSEL_TRY_AGAIN : KESSEL_SHEET_COPY.create}
+              {busy ? `Creating ${LEAD_AGENT_NAME}…` : failed ? KESSEL_TRY_AGAIN : KESSEL_SHEET_COPY.create}
             </Button>
           )}
         </>

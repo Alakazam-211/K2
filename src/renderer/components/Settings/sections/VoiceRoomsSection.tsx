@@ -40,6 +40,7 @@ import {
 import { ActionNote, readFailure, useActionNote } from './ActionNote'
 import type { SettingEntry } from '../searchManifest'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { DASHBOARD_URL } from '@/lib/hosts'
 
 export const VOICE_ROOMS_MANIFEST: SettingEntry[] = [
   {
@@ -309,8 +310,8 @@ export function VoiceRoomsSection(): React.JSX.Element {
             title={why.line}
             detail={hosting.detail}
             action={
-              why.link === 'plans' ? (
-                <Button onClick={() => void openUrl('https://k2.dev/dashboard').catch(() => roomsNote.failed('Couldn’t open the plans page.', null))}>
+              why.link === 'plans' && DASHBOARD_URL ? (
+                <Button onClick={() => void openUrl(DASHBOARD_URL).catch(() => roomsNote.failed('Couldn’t open the plans page.', null))}>
                   See plans
                 </Button>
               ) : why.link === 'chat' ? (

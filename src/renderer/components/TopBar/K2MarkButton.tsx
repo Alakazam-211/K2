@@ -44,6 +44,16 @@ function K2Mark({ os }: { os: DesktopOs }): React.JSX.Element {
     }
   }, [open, opensMenu])
 
+  // A brand with no dashboard (links.dashboard "") on hosted web: the logo
+  // alone, linking nowhere.
+  if (!opensMenu && !DASHBOARD_URL) {
+    return (
+      <div className="relative flex h-4 w-4 flex-shrink-0 items-center justify-center no-drag" title={PRODUCT_NAME}>
+        <img src={APP_LOGO} alt={PRODUCT_NAME} className="h-4 w-4" />
+      </div>
+    )
+  }
+
   return (
     <div ref={rootRef} className="relative flex-shrink-0 no-drag">
       <button

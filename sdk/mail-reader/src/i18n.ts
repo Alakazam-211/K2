@@ -139,12 +139,12 @@ const EN = {
   draft_hide_headers: 'Hide recipients',
   draft_needs_to: 'Add a recipient to send.',
   draft_needs_subject: 'Add a subject to send.',
-  // draft card: a draft K2 can show but not change
+  // draft card: a draft the host can show but not change
   draft_readonly_in: 'This draft can only be edited in {app}.',
   draft_readonly_elsewhere: 'This draft can only be edited in its mailbox’s own mail app.',
   draft_open_in: 'Open in {app}',
   draft_open_elsewhere: 'Open in its mail app',
-  draft_no_text: 'K2 can’t show this draft’s text.',
+  draft_no_text: '{app} can’t show this draft’s text.',
   app_microsoft: 'Outlook',
   app_gmail: 'Gmail',
 } as const

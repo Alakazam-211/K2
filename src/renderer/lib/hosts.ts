@@ -10,6 +10,7 @@
  * name before the daemon has answered, and to tidy what a person typed.
  */
 import { APP_ZONE as BRAND_APP_ZONE, BOX_ZONE, BRAND_IS_OURS as IS_OURS } from './hosts.generated'
+import { CONNECT_BASE as BRAND_CONNECT, DASHBOARD_URL as BRAND_DASHBOARD, RELAY_HOST as BRAND_RELAY } from './hosts.generated'
 
 /** The zone itself: the brand's box zone (k2.dev in brand k2, k5.dev in
  *  brand k5). */
@@ -26,19 +27,22 @@ export const APP_ZONE: string = BRAND_APP_ZONE
  *  the sign-in edge. */
 export const BRAND_IS_OURS: boolean = IS_OURS
 
-/** Where a person manages their plan. */
-export const DASHBOARD_URL = 'https://k2.dev/dashboard'
+/** Where a person manages their plan (links.dashboard). "": the brand
+ *  has none, and nothing links to one. */
+export const DASHBOARD_URL: string = BRAND_DASHBOARD
 
-/** The default relay a tunnel dials (the daemon's `hosts::RELAY_HOST`). */
-export const RELAY_HOST = 'relay.k2.dev'
+/** The default relay a tunnel dials (the daemon's `hosts::RELAY_HOST`,
+ *  control.relay). */
+export const RELAY_HOST: string = BRAND_RELAY
 
-/** K2 Connect's control plane (the daemon's `hosts::CONNECT_BASE`). */
-export const CONNECT_BASE = 'https://connect.k2.dev'
+/** The Connect control plane (the daemon's `hosts::CONNECT_BASE`,
+ *  control.connect). */
+export const CONNECT_BASE: string = BRAND_CONNECT
 
 /** Its k5 twin (`hosts::CONNECT_FALLBACKS`): the same service, tried only
  *  after CONNECT_BASE fails to connect, with the control-host fallback
- *  switch on (lib/control-hosts). */
-export const CONNECT_FALLBACKS: readonly string[] = ['https://connect.k5.dev']
+ *  switch on (lib/control-hosts). Ours only, as in the Rust side. */
+export const CONNECT_FALLBACKS: readonly string[] = IS_OURS ? ['https://connect.k5.dev'] : []
 
 /** `<label>.<zone>`. The label is used as given, as a template string
  *  would use it. */

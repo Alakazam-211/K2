@@ -2,6 +2,7 @@ import React, { useCallback } from 'react'
 import { useSettingsStore, normalizeConnectLoginIngress } from '@/stores/settings'
 import type { ConnectLoginIngress } from '@shared/types'
 import { SettingDropdown, SettingRow } from '../controls/SettingControls'
+import { ZONE } from '@/lib/hosts'
 
 // ── S1 (PRD connect-login-edge-only) — "Password sign-in over the tunnel" ──
 // Where the daemon answers `POST /cli/auth/login` on TUNNEL ingress:
@@ -25,9 +26,9 @@ export const CONNECT_LOGIN_INGRESS_OPTIONS: ReadonlyArray<{
 }> = [
   {
     value: 'edge',
-    label: 'Only at its k2.dev address',
+    label: `Only at its ${ZONE} address`,
     detail:
-      'Recommended. People can sign in with a password only through this server’s k2.dev web address. Other attempts are refused.',
+      `Recommended. People can sign in with a password only through this server’s ${ZONE} web address. Other attempts are refused.`,
   },
   {
     value: 'any',

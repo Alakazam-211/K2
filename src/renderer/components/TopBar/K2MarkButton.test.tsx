@@ -83,6 +83,25 @@ describe('K2MarkButton logo by brand', () => {
     expect(await logoSrc(MARK)).toBe(MARK)
   })
 
+  it('a brand with no dashboard shows the logo on hosted web, linking nowhere', async () => {
+    vi.resetModules()
+    vi.doMock('@/lib/hosts', async (orig) => ({ ...(await orig<typeof import('@/lib/hosts')>()), DASHBOARD_URL: '' }))
+    vi.doMock('@/lib/brand', async (orig) => ({ ...(await orig<typeof import('@/lib/brand')>()), BRAND_MARK: MARK, PRODUCT_NAME: 'Globex Desk' }))
+    try {
+      const { default: Button } = await import('./K2MarkButton')
+      h.web = true
+      asOs('mac')
+      const { container, queryByRole } = render(<Button />)
+      expect(queryByRole('button')).toBeNull()
+      const img = container.querySelector('img')
+      expect(img?.getAttribute('src')).toBe(MARK)
+      expect(img?.getAttribute('alt')).toBe('Globex Desk')
+    } finally {
+      vi.doUnmock('@/lib/hosts')
+      vi.doUnmock('@/lib/brand')
+    }
+  })
+
   it('shows K2\'s own logo when the brand gives none', async () => {
     const { default: k2Logo } = await import('../../assets/k2-logo.png')
     const src = await logoSrc(null)

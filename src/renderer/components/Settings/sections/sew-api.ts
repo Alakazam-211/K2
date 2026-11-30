@@ -13,6 +13,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { primaryScope } from '@/kessel/server-scope'
 import { readConfirmIdentity, type ConfirmIdentity } from './confirm-password-ui'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 /** Every CLI hint names the noun through this (one-line rename). */
 export const SEW_CLI = `${CLI_NAME} hostchat`
@@ -955,11 +956,11 @@ export const SAMPLE_STATUS: SewStatus = {
   },
   drill: { lastOkAt: '2026-10-15T04:00:00Z', lastOk: true },
   mirror: { kind: 'none', path: null },
-  appUrl: 'https://hearth.example.k2.dev',
-  publicUrl: 'https://hearth.example.k2.dev',
+  appUrl: `https://hearth.example${ZONE_SUFFIX}`,
+  publicUrl: `https://hearth.example${ZONE_SUFFIX}`,
   owner: 'set',
   target: { enabled: true },
-  purgeConfirmHostname: 'hearth.example.k2.dev',
+  purgeConfirmHostname: `hearth.example${ZONE_SUFFIX}`,
   you: NO_YOU,
 }
 

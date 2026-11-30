@@ -7,6 +7,7 @@
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 /** One optional context layer (DB row + disk meta). */
 export interface ContextLayer {
@@ -362,7 +363,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: true,
     description: 'Workspace wiki map — links and structure for .k2/wiki/.',
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['wiki', 'knowledge'],
   },
   {
@@ -374,7 +375,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: false,
     description: 'Wiki landing page for this workspace.',
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['wiki', 'knowledge'],
   },
   {
@@ -387,7 +388,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     description:
       'Standing orders for keeping .k2/wiki/ healthy — link, index, no orphans; don’t dump the vault into AGENTS.md.',
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['wiki', 'knowledge', 'hygiene'],
   },
   {
@@ -400,7 +401,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     description:
       'Standing order: do heavy work in subagent worktrees; review and cherry-pick onto main.',
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['workflow', 'subagents', 'context'],
   },
   {
@@ -414,7 +415,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     description:
       'agent-browser (web) and agent-desktop (desktop apps): open-source CLIs, where to get them, how to start, and the safety rules.',
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['browser', 'computer-use', 'tools'],
   },
   {
@@ -427,7 +428,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     description:
       'Lean always-on standing orders for coordinating connected workspaces. Full playbook stays a loadable skill.',
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['role', 'manager'],
   },
   {
@@ -435,14 +436,14 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     // daemon resolves the old id to this one.
     id: 'kessel:pack',
     path: '.k2/context/catalog/kessel.md',
-    label: `Kessel: ${PRODUCT_NAME}'s own agent`,
+    label: `${LEAD_AGENT_NAME}: ${PRODUCT_NAME}'s own agent`,
     source: 'catalog:kessel',
     kind: 'static',
     recommended: false,
     description:
-      `Lean always-on orders for Kessel, the agent that runs ${PRODUCT_NAME} for its person: setup, settings and agent management.`,
+      `Lean always-on orders for ${LEAD_AGENT_NAME}, the agent that runs ${PRODUCT_NAME} for its person: setup, settings and agent management.`,
     version: '1.0.0',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['role', 'kessel'],
   },
   {
@@ -454,7 +455,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: true,
     description:
       'Live list of connected workspace-agents (local + remote). Regenerates whenever AGENTS.md is rewritten and when connections change.',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['live', 'roster', 'connections'],
   },
   {
@@ -466,7 +467,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: true,
     description:
       'Live catalog of scheduled heartbeats (name, frequency, WAKEUP path). Regenerates on AGENTS.md rewrite — not full WAKEUP bodies.',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['live', 'roster', 'heartbeats'],
   },
   {
@@ -478,7 +479,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: false,
     description:
       'Live catalog of .k2/skills/ profiles to load on demand. Regenerates on AGENTS.md rewrite — not full skill dumps.',
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['live', 'roster', 'skills'],
   },
   {
@@ -490,7 +491,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: false,
     description:
       `Live list of humans on this ${PRODUCT_NAME} box (username with their real name when set, e.g. z3thon — Rosson Long; role; disabled). Regenerates whenever AGENTS.md is rewritten. Do not \`${CLI_NAME} msg\` these names.`,
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['live', 'roster', 'users'],
   },
   {
@@ -502,7 +503,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: false,
     description:
       `Live list of app guests (username, live keys, scopes). Not Connect / Server Access. Regenerates whenever AGENTS.md is rewritten. Do not \`${CLI_NAME} msg\` these names. Leftover catalog id: skin:roster.`,
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['live', 'roster', 'app', 'skin'],
   },
   {
@@ -514,7 +515,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     recommended: false,
     description:
       "Live list of the Apps this agent maintains (hostnames, state, live Seed), with the previous agent's notes for 72 hours after a handover. Regenerates whenever AGENTS.md is rewritten.",
-    author: 'K2',
+    author: PRODUCT_NAME,
     tags: ['live', 'apps'],
   },
 ]

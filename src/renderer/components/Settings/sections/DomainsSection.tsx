@@ -42,6 +42,7 @@ import {
   type FirewallStatus,
 } from './domains-parse'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ACCOUNT_NAME, ACCOUNT_SITE } from '@/lib/brand-copy'
 
 export type { AppNameStatus, DomainRow, FirewallPort, FirewallStatus } from './domains-parse'
 
@@ -75,7 +76,7 @@ async function cliCall(path: string, payload?: unknown): Promise<unknown> {
 }
 
 /** Copy for a 409 `zone_owned_elsewhere` attach. */
-export const OWNED_ELSEWHERE_COPY = 'This domain belongs to another k2.dev account.'
+export const OWNED_ELSEWHERE_COPY = `This domain belongs to another ${ACCOUNT_NAME} account.`
 
 /** The server's reason for a failed call, in its own words (shown quietly). */
 export function domainErrorText(e: unknown): string {
@@ -143,7 +144,7 @@ export function isPendingNs(d: Pick<DomainRow, 'status'>): boolean {
 
 /** Copy for a zone missing from k2.dev's list for this server (DN12d). */
 export const ZONE_MISSING_COPY =
-  'k2.dev no longer lists this domain for this server. It may have been removed or moved to another account. Check again, or remove it and add it again.'
+  `${ACCOUNT_NAME} no longer lists this domain for this server. It may have been removed or moved to another account. Check again, or remove it and add it again.`
 
 /** A domain's status chip and the one line under its name. */
 export function domainStatus(d: DomainRow): { tone: TagTone; label: string; hint: string } {
@@ -155,7 +156,7 @@ export function domainStatus(d: DomainRow): { tone: TagTone; label: string; hint
     return {
       tone: 'warn',
       label: 'On hold',
-      hint: `Its records still work, but your k2.dev plan is ${d.status ?? 'on hold'}, so they can’t change. Check your plan on k2.dev.`,
+      hint: `Its records still work, but your ${ACCOUNT_NAME} plan is ${d.status ?? 'on hold'}, so they can’t change. Check your plan on ${ACCOUNT_SITE}.`,
     }
   }
   if (d.dnsWrite) return { tone: 'ok', label: 'Working', hint: `${PRODUCT_NAME} hosts its DNS, so ${PRODUCT_NAME} adds the records each name needs.` }
@@ -387,9 +388,9 @@ function DomainsGroup({
   }
 
   const checkAgain = (apex: string): void =>
-    void run(`${PRODUCT_NAME} couldn’t check ${apex} with k2.dev.`, async () => {
+    void run(`${PRODUCT_NAME} couldn’t check ${apex} with ${ACCOUNT_NAME}.`, async () => {
       const body = (await cliCall('/cli/domains/refresh', { apex })) as { checked?: boolean; hint?: string } | null
-      if (body?.checked === false) throw new DomainApiError(body.hint || 'k2.dev didn’t answer', null)
+      if (body?.checked === false) throw new DomainApiError(body.hint || `${ACCOUNT_NAME} didn’t answer`, null)
     })
 
   const remove = async (d: DomainRow): Promise<void> => {
@@ -634,7 +635,7 @@ function DomainItem({
             label={`More actions for ${d.apex}`}
             items={[
               ...(onK2 && !d.zoneMissing && !pending
-                ? [{ id: 'check', label: 'Check with k2.dev', onSelect: onCheckAgain, disabled: busy }]
+                ? [{ id: 'check', label: `Check with ${ACCOUNT_NAME}`, onSelect: onCheckAgain, disabled: busy }]
                 : []),
               { id: 'remove', label: 'Remove…', onSelect: onRemove, danger: true, group: onK2 && !d.zoneMissing && !pending, disabled: busy },
             ]}
@@ -668,7 +669,7 @@ export function PendingNameservers({ domain }: { domain: DomainRow }): React.JSX
         Changes can take a few hours to reach everyone.
       </p>
       {ns.length === 0 ? (
-        <p className={SETTING_ROW_HINT}>k2.dev didn’t list the nameservers. They’re on your k2.dev dashboard.</p>
+        <p className={SETTING_ROW_HINT}>{ACCOUNT_NAME} didn’t list the nameservers. They’re on your {ACCOUNT_NAME} dashboard.</p>
       ) : (
         <ul className="space-y-1">
           {ns.map((n) => (
@@ -679,7 +680,7 @@ export function PendingNameservers({ domain }: { domain: DomainRow }): React.JSX
           ))}
         </ul>
       )}
-      {domain.created && <p className={SETTING_ROW_HINT}>{PRODUCT_NAME} also added {domain.apex} to your k2.dev account.</p>}
+      {domain.created && <p className={SETTING_ROW_HINT}>{PRODUCT_NAME} also added {domain.apex} to your {ACCOUNT_NAME} account.</p>}
     </Surface>
   )
 }

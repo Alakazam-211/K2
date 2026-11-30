@@ -16,6 +16,7 @@ import {
 } from '@/components/WorkspacePanel/urls-ports'
 import { SettingRow } from '../controls/SettingControls'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE_SUFFIX } from '@/lib/hosts'
 
 // Addresses — the SERVER-WIDE tunnel view inside Settings → Tunnel, as rows
 // of the Addresses card: this server's address (with its local port and
@@ -116,7 +117,7 @@ export function TunnelUrlsPanel({
           label="Sites"
           hint={
             manage
-              ? 'No sites yet. A site shares a port on this computer at its own address, like docs.' + (primary || 'you') + '.k2.dev.'
+              ? 'No sites yet. A site shares a port on this computer at its own address, like docs.' + (primary || 'you') + ZONE_SUFFIX + '.'
               : 'No sites published yet.'
           }
         >

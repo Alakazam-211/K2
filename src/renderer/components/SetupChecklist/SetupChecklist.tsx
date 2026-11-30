@@ -75,13 +75,14 @@ import {
   type FirstRunRowId,
   type FirstRunRowState,
 } from '@/stores/first-run'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 /** The contract's copy: what each step is for, never where or how it looks. */
 export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: string }> = {
   dev_tools: { label: 'Install developer tools', line: 'Apple’s tools include git, which workspaces need.' },
   llm_sign_in: { label: 'Sign in to an AI tool', line: 'Claude, Codex or Grok. Your agents think with it.' },
   agent_reports: { label: 'Agent reports', line: 'Not answered yet. Agents do not send reports until you choose.' },
-  chief_of_staff: { label: 'Hire your Chief of Staff', line: 'Your lead agent. Kessel hires it with you.' },
+  chief_of_staff: { label: 'Hire your Chief of Staff', line: `Your lead agent. ${LEAD_AGENT_NAME} hires it with you.` },
   first_agent: { label: 'Make your first agent', line: 'Each workspace is an agent with its own folder.' },
   tunnel: {
     label: 'Link your subdomain',
@@ -92,7 +93,7 @@ export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: 
 }
 
 export const NEEDS_TUNNEL_NOTE = 'Away from home, your phone needs your subdomain first.'
-export const NEEDS_KESSEL_NOTE = 'You’ll meet Kessel first.'
+export const NEEDS_KESSEL_NOTE = `You’ll meet ${LEAD_AGENT_NAME} first.`
 export const INSTALLING_NOTE = `Waiting for the Apple installer. ${APPLE_INSTALLER_BEHIND_HINT} This step finishes by itself.`
 /** `dev_tools` on Linux (no installer to open; the note is the command). */
 export const DEV_TOOLS_LINUX_LINE = 'Workspaces need git.'

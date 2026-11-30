@@ -16,13 +16,14 @@ import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { AccessAuditLink } from '../shared/AccessAuditLink'
 import { SETTING_ROW_HINT } from '../controls/SettingControls'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { ZONE } from '@/lib/hosts'
 
 type ConnectTab = 'tunnel' | 'people' | 'servers'
 
 const PAGE: Record<ConnectTab, { title: string; blurb: string }> = {
   tunnel: {
     title: 'Tunnel',
-    blurb: 'Reach this server from your phone and other computers over the internet, at its own k2.dev address.',
+    blurb: `Reach this server from your phone and other computers over the internet, at its own ${ZONE} address.`,
   },
   people: {
     title: 'Admin Access',

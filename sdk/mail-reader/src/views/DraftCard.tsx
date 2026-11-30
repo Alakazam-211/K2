@@ -390,7 +390,7 @@ export function DraftCard({
           </div>
         ) : (
           <p data-testid="mr-draft-body" className="type-hint text-[var(--color-text-muted)]">
-            {t('draft_no_text')}
+            {t('draft_no_text', { app: ui.appName })}
           </p>
         )
       ) : (

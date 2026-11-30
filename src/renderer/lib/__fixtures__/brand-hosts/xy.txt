@@ -5,16 +5,16 @@ brand.HOSTED_ZONES	box.desk.example.invalid
 hosts.ZONE	box.desk.example.invalid
 hosts.ZONE_SUFFIX	.box.desk.example.invalid
 hosts.boxHost(alex)	alex.box.desk.example.invalid
-hosts.DASHBOARD_URL	https://k2.dev/dashboard
-hosts.RELAY_HOST	relay.k2.dev
-hosts.CONNECT_BASE	https://connect.k2.dev
-hosts.CONNECT_FALLBACKS	https://connect.k5.dev
+hosts.DASHBOARD_URL	
+hosts.RELAY_HOST	relay.k5.dev
+hosts.CONNECT_BASE	https://connect.k5.dev
+hosts.CONNECT_FALLBACKS	(empty)
 published-subdomains.SUBDOMAIN_HOST	box.desk.example.invalid
-published-subdomains.PLAN_DASHBOARD_URL	https://k2.dev/dashboard
+published-subdomains.PLAN_DASHBOARD_URL	
 published-subdomains.previewHost(web, alex, null)	web.alex.box.desk.example.invalid
 urls-ports.SUBDOMAIN_HOST	box.desk.example.invalid
 urls-ports.nestedPublicUrl(web, alex, null)	https://web.alex.box.desk.example.invalid
-compute-account.COMPUTE_ENROLL_TICKET_URL	https://connect.k2.dev/compute/enroll-ticket
+compute-account.COMPUTE_ENROLL_TICKET_URL	https://connect.k5.dev/compute/enroll-ticket
 compute-machines.controllerSub(https://alex.k2.dev)	alex
 compute-machines.controllerSub(https://alex.k5.dev)	(none)
 k2-account.DEFAULT_ACCOUNT_DB_URL	(none)

@@ -26,6 +26,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { ZONE, ZONE_SUFFIX, boxHost } from '@/lib/hosts'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { ACCOUNT_SITE } from '@/lib/brand-copy'
 
 /** Trust state of a pinned peer (mirrors `federation::PeerTrust`). */
 export type PeerTrust = 'pending' | 'trusted' | 'blocked'
@@ -950,8 +951,8 @@ export async function autoPairWithHost(
   if (!localSub && !remoteIsLan && !localLanUrl) {
     throw new Error(
       `Can't pair with "${host}": this server has no ${PRODUCT_NAME} Connect tunnel.\n\n` +
-        `Each paired server needs its own purchased <subdomain>.k2.dev so the other can reach it. ` +
-        `Buy a subdomain at k2.dev, bind it under Settings → Tunnel, ` +
+        `Each paired server needs its own purchased <subdomain>${ZONE_SUFFIX} so the other can reach it. ` +
+        `Buy a subdomain at ${ACCOUNT_SITE}, bind it under Settings → Tunnel, ` +
         `then try Pair again.`,
     )
   }

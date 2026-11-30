@@ -44,6 +44,14 @@ use k2_client::brand::CLI_NAME;
 use k2_client::product_name;
 use std::time::Duration;
 
+/// The errno Python's urlopen names for a zero timeout ("Operation now in
+/// progress"): the platform's own. On Windows, Python reports the Winsock
+/// code.
+#[cfg(unix)]
+const EINPROGRESS: i32 = libc::EINPROGRESS;
+#[cfg(not(unix))]
+const EINPROGRESS: i32 = 10036; // WSAEINPROGRESS
+
 /// `M_VERB` for the reader's Python.
 pub const VERB: &str = "mail_reader";
 
@@ -365,7 +373,7 @@ fn timeout() -> Result<Result<Duration, String>, ()> {
     if f == 0.0 {
         return Ok(Err(format!(
             "<urlopen error [Errno {}] Operation now in progress>",
-            libc::EINPROGRESS
+            EINPROGRESS
         )));
     }
     // Python 3.12's seconds to nanoseconds: `d * 1e9` must be below

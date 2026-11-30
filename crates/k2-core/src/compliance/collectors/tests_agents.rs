@@ -861,13 +861,37 @@ fn elevated_switch_events_resolve_handles() {
     assert_eq!(item(&rig.run(), id, key).reason, CHANGED_HANDS, "retired by another workspace");
 }
 
-fn ca(c: &Connection, row: &str, event: &str, action: &str, ws: &str, kind: &str, id: &str, role: Option<&str>, decision: &str, at_s: i64) {
-    c.execute(
-        "INSERT INTO card_answers (row_id, event, at, action, asked_by_workspace_id, approver_kind, approver_id, approver_name, approver_role, decision) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
-        rusqlite::params![row, event, at_s, action, ws, kind, id, role, decision],
-    )
-    .expect("card answer");
+/// A card answer row as the table's own defaults fill it, seeded through
+/// the record's append API (the only writer of `card_answers`).
+pub(super) fn ca_row(event: &str, action: &str, ws: &str, kind: &str, id: &str, role: Option<&str>, decision: &str, at_s: i64) -> crate::card_answers::NewRow {
+    crate::card_answers::NewRow {
+        event: event.into(),
+        at: at_s,
+        tier: "admin".into(),
+        kind: "permission".into(),
+        action: Some(action.into()),
+        asked_by_kind: "agent".into(),
+        asked_by_workspace_id: Some(ws.into()),
+        on_behalf_of_source: "none".into(),
+        approver_kind: kind.into(),
+        approver_id: id.into(),
+        approver_name: Some(id.into()),
+        approver_role: role.map(str::to_string),
+        auth_method: "password".into(),
+        proof: "click".into(),
+        surface: "desktop".into(),
+        surface_source: "claimed".into(),
+        place: "thread".into(),
+        decision: decision.into(),
+        scope_kind: "workspace".into(),
+        grant: "until_revoked".into(),
+        outcome: "applied".into(),
+        ..Default::default()
+    }
+}
+
+fn ca(c: &Connection, _row: &str, event: &str, action: &str, ws: &str, kind: &str, id: &str, role: Option<&str>, decision: &str, at_s: i64) {
+    crate::card_answers::append(c, &ca_row(event, action, ws, kind, id, role, decision, at_s)).expect("card answer");
 }
 
 /// B3 prefers K2's `card_answers` record when the table is there

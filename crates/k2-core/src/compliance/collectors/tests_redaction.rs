@@ -169,12 +169,11 @@ fn planted_canaries_never_reach_the_compliance_store() {
         rusqlite::params![c, now_s - 60],
     )
     .expect("request");
-    adb.execute(
-        "INSERT INTO card_answers (row_id, event, at, action, asked_by_workspace_id, approver_kind, approver_id, approver_name, approver_role, decision, answer_sha256, shown_sha256) \
-         VALUES ('ca_1', 'answered', ?2, 'vault.manage', 'ws_sales', 'login', 'u_1', 'alex', 'owner', 'approved', ?1, ?1)",
-        rusqlite::params![c, now_s - 30],
-    )
-    .expect("card answer");
+    let mut answer = super::tests_agents::ca_row("answered", "vault.manage", "ws_sales", "login", "u_1", Some("owner"), "approved", now_s - 30);
+    answer.approver_name = Some("alex".into());
+    answer.answer_sha256 = Some(c.clone());
+    answer.shown_sha256 = c.clone();
+    crate::card_answers::append(&adb, &answer).expect("card answer");
     adb.execute(
         "INSERT INTO apps (app_id, service_id, owner_workspace, created_by, live_deployment, config_json) VALUES ('app-1', 'svc-1', 'ws_sales', 'agent:sales/s1', 'dep-1', ?1)",
         [c.as_str()],

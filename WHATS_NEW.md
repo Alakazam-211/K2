@@ -58,6 +58,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - A new agent's main chat is always shown when it opens, so its cards and setup steps can be reached; before, a new agent on a slow connection could open with only a side chat.
 - `k2 agent context` says what its size warning means (the composed context's size, over the 64 KiB soft limit, and how to turn a layer off) instead of a bare "warning: True".
 - `k2 done --blocked --help` (and `-h` after any of its flags) prints the help; it used to mark the task blocked with the reason "--help". A new test runs `--help` on every command and checks that none of them changes anything.
+- **A new agent starts with its permission switches off.** Creating an agent from a template, hiring one through the API or setting up Kessel makes the agent with every switch off, and says which ones the hire asked for. Turn them on together in Settings → Agents → (agent) → Permissions: one confirm turns them all on. In the app, Create an agent and Kessel's setup ask for that confirm right after the hire. "Manage server-wide secrets", "Manage compute nodes" and "Operate compute nodes" are each turned on by themselves.
 
 ### Phones
 - Some phones paired from the server's owner token for another person's login need a step before they can use chat, calls and remote desktop again: the owner keeps each one (Settings → Network → Companion → Paired phones → Keep this phone, or `k2 users phones keep <id>`), or the person pairs it again from their own sign-in. After the update the owner gets one notice listing the phones to review, the Remote desktop grants made from the owner token or a terminal tab (they keep working; revoke any you didn't mean) and the logins linked to the owner; the owner's own phones keep working.
@@ -96,6 +97,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Mail
 - `k2 mail messages --since 30d` on a linked IMAP inbox is accepted at every hour again (it was sometimes refused as longer than 30 days), and so is the date 30 days ago.
+
+### Desktop app
+- **Turning on one of an agent's permissions asks you to confirm it's you**: Touch ID on the server's own Mac, otherwise your sign-in password or the vault password, in the app and in the web client. One confirm covers that change only. Turning a permission off needs no confirm.
 
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 

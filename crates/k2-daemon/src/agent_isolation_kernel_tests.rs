@@ -402,6 +402,26 @@ fn nothing_skips_the_device_rule_or_the_block_for_the_checks() {
     }
     let pty = include_str!("../../k2-core/src/terminal/daemon_pty.rs");
     let at = pty.find("agent_kernel_checks::wants_badge_now").expect("the flag is set in the spawn");
-    let around = &pty[at.saturating_sub(800)..at + 400];
-    assert!(around.contains("p.devices = true;"), "the device rule is asked for whatever the checks say");
+    let devices = pty[at..].find("p.devices = true;").expect("the device rule is still asked for");
+    assert!(devices < 400, "the device rule is asked for right beside the flag, whatever the checks say");
+}
+
+/// M8 / T-K11 (the daemon's wiring): every place the daemon binds or
+/// rebinds a session's hook socket lists it for the checks, and the daemon's
+/// own bind lists it before `listen()`.
+#[test]
+fn every_hook_socket_bind_lists_it_for_the_checks() {
+    let _serial = serial();
+    let cell = include_str!("cell_uds.rs");
+    let own = cell.find("let fd = bound_socket(&path)?;").expect("the daemon binds without listening");
+    let allow = cell[own..].find("allow_session_hook(").expect("then lists it");
+    let listen = cell[own..].find("listen_on(fd)").expect("then listens");
+    assert!(allow < listen, "listed before listen()");
+    let held = cell.find("owner.hold_unix_listener(").expect("the ptyd hold");
+    let held_tail = &cell[held..];
+    let ok_arm = held_tail.find("Ok(listener) =>").expect("the hold's answer");
+    assert!(held_tail[ok_arm..].find("allow_session_hook(&sid)").is_some_and(|n| n < 300), "the held listener is listed");
+    let job = include_str!("agent_isolation.rs");
+    let bind = job.find("UnixListener::bind(&sock)").expect("the job's socket");
+    assert!(job[bind..].find("allow_hook_for(ws, run_sid)").is_some_and(|n| n < 600), "a job's socket is listed");
 }

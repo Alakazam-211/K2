@@ -25930,7 +25930,11 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   toolchains (Landlock). Not a sibling's folder, not ~/.k2 (owner token,
   vault), not ~/.ssh; no sudo; no writes to their cgroup files. A terminal
   that can't be fenced doesn't start (it says why); never silently
-  unfenced. An agent can't turn its own fence off.
+  unfenced. An agent can't turn its own fence off. Inside the fence,
+  Claude Code's settings, hooks and plugins can't be changed, and of its
+  project folders only the agent's own opens. Coding tools keep some
+  history and state in your home that every workspace shares; the fence
+  doesn't separate those.
 
   A fenced session's first program runs under a supervisor that blocks its
   Unix-socket connects (on by default where the kernel supports it: 5.19
@@ -72724,7 +72728,9 @@ HONEST LIMITS
   only by grant and logs every use, but it isn't a wall against such an
   agent (agents are trusted like staff). With the folder fence on, both
   the home folder's key file and the daemon's credentials directory are
-  refused. Agent delivery stops an ssh key being
+  refused. Coding tools keep some history and state in your home that
+  every workspace shares; the fence doesn't separate those. Agent delivery
+  stops an ssh key being
   copied out, but anything in the session (or a same-user process that
   finds the socket)
   can sign while it runs. The ssh -A refusal and audit host key are

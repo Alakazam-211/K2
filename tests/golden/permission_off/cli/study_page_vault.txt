@@ -187,7 +187,9 @@ HONEST LIMITS
   only by grant and logs every use, but it isn't a wall against such an
   agent (agents are trusted like staff). With the folder fence on, both
   the home folder's key file and the daemon's credentials directory are
-  refused. Agent delivery stops an ssh key being
+  refused. Coding tools keep some history and state in your home that
+  every workspace shares; the fence doesn't separate those. Agent delivery
+  stops an ssh key being
   copied out, but anything in the session (or a same-user process that
   finds the socket)
   can sign while it runs. The ssh -A refusal and audit host key are

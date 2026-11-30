@@ -303,22 +303,42 @@ fn status() -> BridgeStatus {
 /// The words of Restore's person check (K2 Design).
 pub const RESTORE_REASON: &str = "cancel the switch to K5 and start K2 again on this computer";
 
-/// Restore K2 (5′): only when the facts still allow it, after the person
-/// confirms; then the pending flag goes and K2's daemon is installed
-/// afresh and started.
+/// Restore K2, from every screen where K2 refuses to start (pending, an
+/// unconfirmed move, interrupted), on every system (the Steward's V3 mark):
+/// only when the facts still allow it, after the person confirms (Touch ID
+/// or the password on a Mac, Windows Hello on Windows, the login password
+/// on Linux, which the screen asks for and passes here); then the pending
+/// flag goes and K2's daemon is installed afresh and started. Never while
+/// something holds daemon.lock (a takeover running).
 #[tauri::command]
-pub async fn k5_bridge_restore() -> Result<(), String> {
-    tokio::task::spawn_blocking(restore_now).await.map_err(|e| e.to_string())?
+pub async fn k5_bridge_restore(password: Option<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let mut password = password.map(String::into_bytes);
+        let r = restore_now(password.as_deref());
+        if let Some(p) = password.as_mut() {
+            zeroize_bytes(p);
+        }
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn restore_now() -> Result<(), String> {
+fn zeroize_bytes(b: &mut [u8]) {
+    for x in b.iter_mut() {
+        // SAFETY: a valid, aligned byte of the slice.
+        unsafe { std::ptr::write_volatile(x, 0) };
+    }
+}
+
+fn restore_now(password: Option<&[u8]>) -> Result<(), String> {
     let home = real_user_home().ok_or("this user has no home in the user record")?;
     let kc = keychain();
     let allowed = |f: &restore::Facts| matches!(restore::offer(f, true), Offer::Interrupted { restore: true, .. });
     if !allowed(&restore::facts(&home, &kc)) {
         return Err("K2 can't be restored now: something of K5's is in place. Open K5 to finish or undo the switch.".into());
     }
-    person_confirm(RESTORE_REASON)?;
+    person_confirm("restore", password)?;
     // Again, right before acting.
     if !allowed(&restore::facts(&home, &kc)) {
         return Err("K2 can't be restored now: something of K5's is in place.".into());
@@ -327,14 +347,38 @@ fn restore_now() -> Result<(), String> {
     crate::commands::daemon::daemon_install_blocking().map(|_| ())
 }
 
+/// The person's step for `id` (`restore`, `cleanup`), with its fixed words.
 #[cfg(target_os = "macos")]
-fn person_confirm(reason: &str) -> Result<(), String> {
-    k2_client::k5_bridge::mac::person::confirm(reason)
+fn person_confirm(id: &str, _password: Option<&[u8]>) -> Result<(), String> {
+    let words = k2_client::k5_bridge::person::reason(id).ok_or("unknown person check")?;
+    k2_client::k5_bridge::mac::person::confirm(words)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn person_confirm(_reason: &str) -> Result<(), String> {
-    Err("Restore needs a person's check on this computer, which K2 has only on a Mac".into())
+/// Windows: K2's daemon binary from this app's own install asks (Windows
+/// Hello, else the credential prompt) with the fixed words for `id`.
+#[cfg(windows)]
+fn person_confirm(id: &str, _password: Option<&[u8]>) -> Result<(), String> {
+    use k2_client::k5_bridge::person::{PERSON_CHECK_ARG, PERSON_OK};
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
+    let status = std::process::Command::new(daemon).args([PERSON_CHECK_ARG, id]).status().map_err(|e| format!("couldn't ask ({e})"))?;
+    if status.code() == Some(PERSON_OK) {
+        Ok(())
+    } else {
+        Err("Not confirmed, so nothing was changed.".into())
+    }
+}
+
+/// Linux: the person's login password, checked by the system.
+#[cfg(target_os = "linux")]
+fn person_confirm(_id: &str, password: Option<&[u8]>) -> Result<(), String> {
+    let password = password.ok_or("your login password is needed")?;
+    k2_client::k5_bridge::person::check_login_password(password).map_err(|_| "Not confirmed, so nothing was changed.".to_string())
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+fn person_confirm(_id: &str, _password: Option<&[u8]>) -> Result<(), String> {
+    Err("no person check on this system".into())
 }
 
 /// What the state-5 cleanup did.
@@ -357,7 +401,7 @@ pub async fn k5_bridge_cleanup() -> Result<CleanupDone, String> {
 #[cfg(target_os = "macos")]
 fn cleanup_now() -> Result<CleanupDone, String> {
     use k2_client::k5_bridge::mac::{code::MacCode, keychain::MacKeychain};
-    person_confirm(retire::STATE5_REASON)?;
+    person_confirm("cleanup", None)?;
     let ctx = retire::Ctx { keychain: &MacKeychain, code: &MacCode, real_home: real_user_home() };
     let app = retire::run_app(&ctx, &retire::Proof::PersonConfirmed);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

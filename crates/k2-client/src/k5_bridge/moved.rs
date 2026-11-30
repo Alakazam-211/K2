@@ -120,7 +120,8 @@ pub fn decide(real_home: &Path, code: &dyn CodeCheck, uid: u32) -> Home {
 }
 
 /// Where code signatures aren't checked (Linux, Windows): the owner must be
-/// a regular, executable file carrying the k5 brand mark.
+/// a regular, executable file carrying the k5 brand mark; on Linux also
+/// root's, and writable by nobody else.
 pub struct BrandMarkCheck;
 
 impl CodeCheck for BrandMarkCheck {
@@ -133,6 +134,15 @@ impl CodeCheck for BrandMarkCheck {
         {
             use std::os::unix::fs::PermissionsExt;
             if m.permissions().mode() & 0o111 == 0 {
+                return Ok(false);
+            }
+        }
+        // Linux: K5's packages install its daemon as root's; a program this
+        // user could have written doesn't count (the Steward's SHOULD).
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if m.uid() != 0 || m.mode() & 0o022 != 0 {
                 return Ok(false);
             }
         }

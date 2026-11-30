@@ -240,3 +240,5 @@
 1 K2 crates/k2-client/src/k5_bridge/serve.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 1 K2 crates/k2-client/src/k5_bridge/moved.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 3 K5 crates/k2-client/src/k5_bridge/moved.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
+1 K2 crates/k2-client/src/k5_bridge/person.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
+1 K5 crates/k2-client/src/k5_bridge/person.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's

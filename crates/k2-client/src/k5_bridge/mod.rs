@@ -33,6 +33,8 @@ pub mod moved;
 #[cfg(k2_bridge_serve)]
 pub mod pending;
 #[cfg(k2_bridge_serve)]
+pub mod person;
+#[cfg(k2_bridge_serve)]
 pub mod restore;
 #[cfg(k2_bridge_serve)]
 pub mod retire;

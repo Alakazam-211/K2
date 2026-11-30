@@ -149,6 +149,11 @@ fn the_brand_mark_check_wants_an_executable_k5_program() {
     std::fs::write(&p, mark).unwrap();
     assert!(!BrandMarkCheck.satisfies(&p, "").unwrap(), "not executable");
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // On Linux a program this user owns never counts (only root's); a test
+    // can't make a root-owned file, so the true case is checked elsewhere.
+    #[cfg(target_os = "linux")]
+    assert!(!BrandMarkCheck.satisfies(&p, "").unwrap() || unsafe { libc::geteuid() } == 0, "a user-owned program counted");
+    #[cfg(not(target_os = "linux"))]
     assert!(BrandMarkCheck.satisfies(&p, "").unwrap());
     let k2 = d.join("k2-daemon");
     mark[14..16].copy_from_slice(b"k2");

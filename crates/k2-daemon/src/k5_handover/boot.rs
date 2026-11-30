@@ -48,9 +48,44 @@ pub fn decide(real_home: Option<&std::path::Path>, raw_args: &[OsString]) -> Boo
     Boot::Go
 }
 
+/// `k2-daemon --k5-person-check <restore|cleanup>`: the person's step for
+/// K2's app on Windows (Windows Hello, else the credential prompt), with
+/// the fixed words for that id. It starts nothing and reads nothing of the
+/// home, so it may run while a switch is pending (that is when Restore
+/// needs it). Exit 0 approved, 3 declined, 4 nobody can answer, 2 usage.
+/// Elsewhere it answers 4: the app asks the person itself.
+fn person_check(raw_args: &[OsString]) -> Option<i32> {
+    use k2_core::k5_bridge::person::{reason, PERSON_CHECK_ARG, PERSON_UNAVAILABLE};
+    if raw_args.get(1).is_none_or(|a| a != PERSON_CHECK_ARG) {
+        return None;
+    }
+    let id = match raw_args.get(2..) {
+        Some([id]) => id.to_str().unwrap_or(""),
+        _ => return Some(2),
+    };
+    let Some(words) = reason(id) else { return Some(2) };
+    #[cfg(windows)]
+    {
+        use k2_core::k5_bridge::person::{PERSON_DECLINED, PERSON_OK};
+        return Some(match crate::vault::windows_presence::confirm(words) {
+            crate::vault::windows_presence::Answer::Approved => PERSON_OK,
+            crate::vault::windows_presence::Answer::Declined(_) => PERSON_DECLINED,
+            crate::vault::windows_presence::Answer::Unavailable(_) => PERSON_UNAVAILABLE,
+        });
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = words;
+        Some(PERSON_UNAVAILABLE)
+    }
+}
+
 /// Run the first check for this process; returns only when the daemon may
 /// go on.
 pub fn first(raw_args: &[OsString]) {
+    if let Some(code) = person_check(raw_args) {
+        std::process::exit(code);
+    }
     match decide(real_user_home().as_deref(), raw_args) {
         Boot::StopPending(line) => {
             eprintln!("[daemon/boot] {line}");
@@ -90,6 +125,18 @@ mod tests {
 
     fn argv(v: &[&str]) -> Vec<OsString> {
         v.iter().map(OsString::from).collect()
+    }
+
+    /// The person-check helper takes only the fixed reason ids, never
+    /// words from its caller.
+    #[test]
+    fn the_person_check_takes_only_fixed_reasons() {
+        assert_eq!(person_check(&argv(&["k2-daemon"])), None);
+        assert_eq!(person_check(&argv(&["k2-daemon", "--k5-person-check"])), Some(2));
+        assert_eq!(person_check(&argv(&["k2-daemon", "--k5-person-check", "approve paying 500 dollars"])), Some(2));
+        assert_eq!(person_check(&argv(&["k2-daemon", "--k5-person-check", "restore", "extra"])), Some(2));
+        #[cfg(not(windows))]
+        assert_eq!(person_check(&argv(&["k2-daemon", "--k5-person-check", "restore"])), Some(4), "only Windows asks through the daemon");
     }
 
     /// T44 (the rule): with a pending flag the daemon stops, whatever the

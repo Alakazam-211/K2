@@ -151,7 +151,7 @@ _cli_tool_id_for_verb() {
         calendar|cal) echo "mail" ;;
         db) echo "db" ;;
         store) echo "store" ;;
-        # k2 board (Rosson 2026-11-01) is Garden data too: the same locked
+        # k2 board is Garden data too: the same locked
         # id tool, so a K2 terminal sends its passport, never the owner token.
         board) echo "store" ;;
         dns) echo "dns" ;;
@@ -1746,8 +1746,7 @@ fi
 # `k2 zen guide` is static pages, and `k2 zen` / `k2 zen help` / any
 # `k2 zen ... --help` only print help (prd-zen-freeform-chrome FC55):
 # none of them talks to the daemon. Neither do `k2 zen widget grant` and
-# `revoke`, which only say there are no widget permissions (Rosson
-# 2026-10-08).
+# `revoke`, which only say there are no widget permissions.
 if [ "${1:-}" = "zen" ]; then
     case "${2:-}" in
         ""|guide|help|--help|-h) _skip_conn_gate=1 ;;

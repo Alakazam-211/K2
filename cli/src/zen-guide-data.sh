@@ -235,7 +235,7 @@ _zen_guide_page() {
     esac
 }
 
-# The examples, in Cortana's order (FC65). Each is a whole Garden file.
+# The examples, in Corvina's order (FC65). Each is a whole Garden file.
 _zen_example_toml() {
     case "$1" in
         rail-top)
@@ -979,8 +979,8 @@ elif verb == "widget-list":
 }
 
 # k2 zen widget <new|list> (prd-zen-user-widgets-v2 UW41). Custom widgets
-# are folders under ~/.k2/zen/widgets/. They need no permissions (Rosson
-# 2026-10-08): `grant` and `revoke` only say so.
+# are folders under ~/.k2/zen/widgets/. They need no permissions:
+# `grant` and `revoke` only say so.
 # `k2 zen widget errors <name> [--since <seq>] [--follow] [--json]` — the
 # runtime errors a widget hit in Zen windows (decision-k2-runtime-v1 stage 0
 # (d)). Each has a suggestion; `current` marks errors of the version on disk.

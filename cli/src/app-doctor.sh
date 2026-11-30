@@ -1607,7 +1607,7 @@ if isinstance(e, dict) and e.get("code") == "vault_confirm_required" and e.get("
 }
 
 # k2 app handover — one App's maintenance from one agent to another
-# (prd-app-handoff-v1; Rosson 2026-10-26: one verb, improved).
+# (prd-app-handoff-v1; one verb, improved).
 #   k2 app handover <app> --to <ws> [--brief FILE] [--db share|wait]
 #        [--collisions keep|use_b] [--reset-shared] [--copy-source]
 #        [--reason T] [--dry-run] [--json]

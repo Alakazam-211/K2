@@ -133,7 +133,7 @@ if v.get("command"):
 '
             ;;
         disable)
-            # Q2 (Rosson 2026-10-24): an owner stop stops the jobs running
+            # Q2: an owner stop stops the jobs running
             # here; name them first, and ask (or need --yes) when any run.
             local yes=0
             [ "${1:-}" = "--yes" ] && yes=1

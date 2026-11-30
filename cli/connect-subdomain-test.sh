@@ -26,7 +26,7 @@ bad() { FAIL=$((FAIL+1)); echo "  FAIL - $1"; }
 TEST_HOME="$(mktemp -d)"
 mkdir -p "${TEST_HOME}/.k2"
 cat > "${TEST_HOME}/.k2/tunnel.json" <<'JSON'
-{ "token": "tok_test_123", "subdomain": "rosson" }
+{ "token": "tok_test_123", "subdomain": "rosita" }
 JSON
 REQ_FILE="$(mktemp)"
 
@@ -185,13 +185,13 @@ echo "$out" | grep -qi "Cannot connect to K2" && [ $rc -ne 0 ] \
     || bad "create no-daemon hit CP: $(req_line)"
 
 # ── create ───────────────────────────────────────────────────────────────
-set_resp 200 '{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3000","status":"active","cert_status":"covered","primary":false,"effective":"live"}'
+set_resp 200 '{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3000","status":"active","cert_status":"covered","primary":false,"effective":"live"}'
 out="$(run_d create staging --target localhost:3000)"; rc=$?
 [ "$(req_line)" = "POST /subdomains" ] && ok "create -> POST /subdomains" || bad "create method/path: $(req_line)"
 echo "$(req_body)" | grep -q '"label": "staging"' && ok "create body has label" || bad "create body label: $(req_body)"
 echo "$(req_body)" | grep -q '"target": "localhost:3000"' && ok "create body has target" || bad "create body target: $(req_body)"
 [ "$(req_auth)" = "AUTH:Bearer tok_test_123" ] && ok "create sends bearer token" || bad "create auth: $(req_auth)"
-echo "$out" | grep -q "staging.rosson.k2.dev" || bad "create output missing host: $out (rc=$rc)"
+echo "$out" | grep -q "staging.rosita.k2.dev" || bad "create output missing host: $out (rc=$rc)"
 # Connect success + stamp fail (fake daemon) → non-zero.
 echo "$out" | grep -qi "workspace attribution was not recorded" && [ $rc -ne 0 ] \
     && ok "create CP success + stamp fail is non-zero" \
@@ -199,11 +199,11 @@ echo "$out" | grep -qi "workspace attribution was not recorded" && [ $rc -ne 0 ]
 
 # create — 403 pro_required -> FRIENDLY upsell (not a raw 403), points at
 # the dashboard. Server may name the gated subdomain in `detail`.
-set_resp 403 '{"error":"pro_required","detail":"staging.rosson.k2.dev"}'
+set_resp 403 '{"error":"pro_required","detail":"staging.rosita.k2.dev"}'
 out="$(run_d create staging --target localhost:3000)"; rc=$?
 echo "$out" | grep -qi "needs the Pro plan" && [ $rc -ne 0 ] && ok "403 pro_required -> friendly upsell (rc!=0)" || bad "pro_required upsell: $out (rc=$rc)"
 echo "$out" | grep -q "k2.dev/dashboard" && ok "pro_required upsell names the dashboard" || bad "pro_required missing dashboard hint: $out"
-echo "$out" | grep -q "staging.rosson.k2.dev" && ok "pro_required upsell names the subdomain (from detail)" || bad "pro_required missing subdomain: $out"
+echo "$out" | grep -q "staging.rosita.k2.dev" && ok "pro_required upsell names the subdomain (from detail)" || bad "pro_required missing subdomain: $out"
 
 # create — 409 label_taken
 set_resp 409 '{"error":"label_taken"}'
@@ -218,15 +218,15 @@ echo "$out" | grep -qi "Invalid label" && [ $rc -ne 0 ] && ok "400 bad_label map
 # ── list ─────────────────────────────────────────────────────────────────
 # Rows carry the per-row `tier` field (free|single|pro) the billing agent adds
 # to GET /subdomains; list renders it as a PLAN column.
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","target":"daemon","status":"active","primary":true,"effective":"live","tier":"pro"},{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3000","status":"active","primary":false,"effective":"live","tier":"single"}]}'
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","target":"daemon","status":"active","primary":true,"effective":"live","tier":"pro"},{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3000","status":"active","primary":false,"effective":"live","tier":"single"}]}'
 out="$(run list)"; rc=$?
 [ "$(req_line)" = "GET /subdomains" ] && ok "list -> GET /subdomains" || bad "list method/path: $(req_line)"
-echo "$out" | grep -q "rosson.k2.dev" && echo "$out" | grep -q "staging.rosson.k2.dev" && ok "list renders both hosts" || bad "list output: $out"
+echo "$out" | grep -q "rosita.k2.dev" && echo "$out" | grep -q "staging.rosita.k2.dev" && ok "list renders both hosts" || bad "list output: $out"
 echo "$out" | grep -q "primary" && ok "list flags primary" || bad "list primary flag missing: $out"
 echo "$out" | grep -q "PLAN" && ok "list has a PLAN column header" || bad "list missing PLAN header: $out"
 echo "$out" | grep -q "Pro" && echo "$out" | grep -q "Single" && ok "list shows per-row tier (Pro/Single)" || bad "list tiers: $out"
-# tunnel.json subdomain is "rosson" -> that row flagged connected
-echo "$out" | grep "rosson.k2.dev" | grep -q "connected" && ok "list flags the connected row (tunnel.json subdomain)" || bad "list connected flag: $out"
+# tunnel.json subdomain is "rosita" -> that row flagged connected
+echo "$out" | grep "rosita.k2.dev" | grep -q "connected" && ok "list flags the connected row (tunnel.json subdomain)" || bad "list connected flag: $out"
 
 # list — empty
 set_resp 200 '{"subdomains":[]}'
@@ -234,7 +234,7 @@ out="$(run list)"; rc=$?
 echo "$out" | grep -qi "No subdomains" && ok "list empty -> 'No subdomains'" || bad "list empty: $out"
 
 # ── point ────────────────────────────────────────────────────────────────
-set_resp 200 '{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:8080","status":"active","effective":"live"}'
+set_resp 200 '{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:8080","status":"active","effective":"live"}'
 out="$(run_d point staging --target localhost:8080)"; rc=$?
 [ "$(req_line)" = "PUT /subdomains/staging" ] && ok "point -> PUT /subdomains/{label}" || bad "point method/path: $(req_line)"
 echo "$(req_body)" | grep -q '"target": "localhost:8080"' && ok "point body has target" || bad "point body: $(req_body)"
@@ -261,7 +261,7 @@ echo "$out" | grep -qi "workspace attribution was not removed" && [ $rc -ne 0 ] 
 # The daemon's read-only ownership check refuses → create/point/rm never
 # reach the control plane, exit non-zero, and print the code + hint.
 echo foreign > "$DAEMON_FILE"
-set_resp 200 '{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3000"}'
+set_resp 200 '{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3000"}'
 for verb in "create staging --target localhost:3000" "point staging --target localhost:3000" "rm staging"; do
     echo "SENTINEL" > "$REQ_FILE"
     # shellcheck disable=SC2086
@@ -277,7 +277,7 @@ done
 echo ok > "$DAEMON_FILE"
 # --transfer rides the ownership check and the stamp.
 : > "$DREQ_FILE"
-set_resp 200 '{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3000"}'
+set_resp 200 '{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3000"}'
 out="$(run_d point staging --target localhost:3000 --transfer)"; rc=$?
 grep -q "check=1.*transfer=1\|transfer=1.*check=1" "$DREQ_FILE" \
     && ok "point --transfer sends transfer=1 on the check" || bad "point --transfer check: $(cat "$DREQ_FILE")"
@@ -304,7 +304,7 @@ echo "$out" | grep -qi "Usage: k2 publish subdomain claim" && [ $rc -ne 0 ] \
 
 # rm — 403 primary_undeletable
 set_resp 403 '{"error":"primary_undeletable"}'
-out="$(run_d rm rosson)"; rc=$?
+out="$(run_d rm rosita)"; rc=$?
 echo "$out" | grep -qi "primary subdomain cannot be removed" && [ $rc -ne 0 ] && ok "403 primary_undeletable mapped" || bad "primary_undeletable map: $out"
 
 # any — 401 / invalid_token
@@ -321,26 +321,26 @@ echo "$out" | grep -qi "Usage: k2 publish subdomain create" && [ $rc -ne 0 ] && 
 runc() { HOME="$TEST_HOME" K2_PORT= K2SO_PORT= K2_HOOK_TOKEN= K2SO_HOOK_TOKEN= K2_HOOK_SOCK= K2SO_HOOK_SOCK= "$K2_BIN" publish "$@" 2>&1; }
 runc_d() { HOME="$TEST_HOME" K2_PORT="$PORT" K2_HOOK_TOKEN=fake K2SO_PORT= K2SO_HOOK_TOKEN= K2_HOOK_SOCK= K2SO_HOOK_SOCK= "$K2_BIN" publish "$@" 2>&1; }
 
-# Pro plan on the connected (tunnel.json: rosson) subdomain.
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","tier":"pro","primary":true},{"label":"zoe","host":"zoe.k2.dev","tier":"free"}]}'
+# Pro plan on the connected (tunnel.json: rosita) subdomain.
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","tier":"pro","primary":true},{"label":"zoe","host":"zoe.k2.dev","tier":"free"}]}'
 out="$(runc status)"; rc=$?
 [ "$(req_line)" = "GET /subdomains" ] && ok "status -> GET /subdomains" || bad "status method/path: $(req_line)"
-echo "$out" | grep -q "Connected: rosson.k2.dev" && ok "status names the connected host" || bad "status host: $out"
+echo "$out" | grep -q "Connected: rosita.k2.dev" && ok "status names the connected host" || bad "status host: $out"
 echo "$out" | grep -qi "Plan: Pro" && echo "$out" | grep -qi "nested subdomains enabled" && [ $rc -eq 0 ] && ok "status shows Pro plan" || bad "status pro: $out (rc=$rc)"
 
 # Single plan -> upsell line.
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","tier":"single","primary":true}]}'
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","tier":"single","primary":true}]}'
 out="$(runc status)"; rc=$?
 echo "$out" | grep -qi "Plan: Single" && echo "$out" | grep -qi "upgrade to Pro" && ok "status shows Single + upgrade prompt" || bad "status single: $out"
 echo "$out" | grep -q "k2.dev/dashboard" && ok "status single names the dashboard" || bad "status single dashboard hint: $out"
 
 # Free plan.
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","tier":"free","primary":true}]}'
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","tier":"free","primary":true}]}'
 out="$(runc status)"; rc=$?
 echo "$out" | grep -qi "Plan: Free" && ok "status shows Free plan" || bad "status free: $out"
 
 # Server-marked connected row wins over local label match.
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","tier":"free"},{"label":"other","host":"other.k2.dev","tier":"pro","connected":true}]}'
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","tier":"free"},{"label":"other","host":"other.k2.dev","tier":"pro","connected":true}]}'
 out="$(runc status)"; rc=$?
 echo "$out" | grep -q "Connected: other.k2.dev" && echo "$out" | grep -qi "Plan: Pro" && ok "status honours server 'connected' flag" || bad "status connected-flag: $out"
 
@@ -349,29 +349,29 @@ echo "$out" | grep -q "Connected: other.k2.dev" && echo "$out" | grep -qi "Plan:
 # daemon makes the control-plane call (POST /cli/connect/proxy) with the
 # token it holds; the CLI never reads one.
 cat > "${TEST_HOME}/.k2/tunnel.json" <<'JSON'
-{ "token": "", "subdomain": "rosson" }
+{ "token": "", "subdomain": "rosita" }
 JSON
 echo ok > "$DAEMON_FILE"
 : > "$DREQ_FILE"
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","tier":"pro","primary":true}]}'
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","tier":"pro","primary":true}]}'
 out="$(runc_d status)"; rc=$?
-echo "$out" | grep -q "Connected: rosson.k2.dev" && echo "$out" | grep -qi "Plan: Pro" && [ $rc -eq 0 ] \
+echo "$out" | grep -q "Connected: rosita.k2.dev" && echo "$out" | grep -qi "Plan: Pro" && [ $rc -eq 0 ] \
     && ok "vault desktop: status works through the daemon" || bad "vault status: $out (rc=$rc)"
 grep -q "^POST /cli/connect/proxy" "$DREQ_FILE" && ok "vault desktop: status asks the daemon" \
     || bad "vault status daemon request: $(cat "$DREQ_FILE")"
 [ "$(req_line)" = "GET /subdomains" ] && [ "$(req_auth)" = "AUTH:Bearer tok_test_123" ] \
     && ok "vault desktop: the control plane sees the daemon's token" || bad "vault status cp: $(req_line) $(req_auth)"
 out="$(runc_d status --json)"; rc=$?
-echo "$out" | grep -q '"host":"rosson.k2.dev"' && [ $rc -eq 0 ] \
+echo "$out" | grep -q '"host":"rosita.k2.dev"' && [ $rc -eq 0 ] \
     && ok "vault desktop: status --json" || bad "vault status --json: $out (rc=$rc)"
-set_resp 200 '{"subdomains":[{"label":"rosson","host":"rosson.k2.dev","primary":true,"tier":"pro"},{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3000","tier":"pro"}]}'
+set_resp 200 '{"subdomains":[{"label":"rosita","host":"rosita.k2.dev","primary":true,"tier":"pro"},{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3000","tier":"pro"}]}'
 out="$(run_d list)"; rc=$?
-echo "$out" | grep -q "staging.rosson.k2.dev" && [ $rc -eq 0 ] \
+echo "$out" | grep -q "staging.rosita.k2.dev" && [ $rc -eq 0 ] \
     && ok "vault desktop: subdomain list" || bad "vault list: $out (rc=$rc)"
-set_resp 200 '{"label":"staging","host":"staging.rosson.k2.dev","target":"localhost:3000","status":"active","effective":"live"}'
+set_resp 200 '{"label":"staging","host":"staging.rosita.k2.dev","target":"localhost:3000","status":"active","effective":"live"}'
 out="$(run_d create staging --target localhost:3000)"; rc=$?
 [ "$(req_line)" = "POST /subdomains" ] && echo "$(req_body)" | grep -q '"label": "staging"' \
-    && echo "$out" | grep -q "Created staging.rosson.k2.dev" \
+    && echo "$out" | grep -q "Created staging.rosita.k2.dev" \
     && ok "vault desktop: subdomain create reaches the control plane with its body" \
     || bad "vault create: $(req_line) $(req_body) / $out"
 set_resp 200 '{"removed":"staging"}'
@@ -415,7 +415,7 @@ echo "$out" | grep -qi "could not reach the K2 daemon" && [ $rc -ne 0 ] && [ "$(
     && ok "no daemon + no file token: clear error, nothing sent" || bad "no daemon no token: $out (rc=$rc)"
 # A pre-0.45.7 daemon and a file token (headless box): falls back to it.
 cat > "${TEST_HOME}/.k2/tunnel.json" <<'JSON'
-{ "token": "tok_file_only", "subdomain": "rosson" }
+{ "token": "tok_file_only", "subdomain": "rosita" }
 JSON
 set_resp 200 '{"subdomains":[]}'
 out="$(run_d list)"; rc=$?
@@ -423,7 +423,7 @@ out="$(run_d list)"; rc=$?
     && ok "old daemon + file token: falls back to the file token" || bad "old daemon fallback: $(req_auth) $out (rc=$rc)"
 echo ok > "$DAEMON_FILE"
 cat > "${TEST_HOME}/.k2/tunnel.json" <<'JSON'
-{ "token": "tok_test_123", "subdomain": "rosson" }
+{ "token": "tok_test_123", "subdomain": "rosita" }
 JSON
 
 # `k2 publish upgrade` is dead (dashboard-only). Do not re-add.

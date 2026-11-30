@@ -488,7 +488,7 @@ def env_legacy(s):
     return bool(s.get("envDeprecation"))
 
 # The release the inherited environment ends in, from the daemon. Null: no
-# end is set (Rosson 2026-10-26: --cmd services keep running), so no text
+# end is set (--cmd services keep running), so no text
 # names one. An older daemon still sends one.
 def env_ends(s):
     v = s.get("envRemovedIn") if isinstance(s, dict) else None
@@ -718,7 +718,7 @@ if mode == "list":
               % (len(legacy), "" if len(legacy) == 1 else "s", "s" if len(legacy) == 1 else "",
                  ", ".join(legacy), ("; this ends %s" % ends) if ends else ""))
     if unwalled:
-        # No cut-over is set (Rosson 2026-10-26): they keep running.
+        # No cut-over is set: they keep running.
         print("legacy (--cmd): %s run%s unwalled and keep%s running; move %s to an App when ready (%s)."
               % (", ".join(unwalled), "s" if len(unwalled) == 1 else "", "s" if len(unwalled) == 1 else "",
                  "it" if len(unwalled) == 1 else "them", hint))

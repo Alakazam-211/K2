@@ -298,7 +298,7 @@ print("Compute placement: %s on this server (%s)" % (p, what))'
             case "$action" in
                 on|off)
                     # The Agent tab's "Allow compute nodes" (the single
-                    # control, Rosson 2026-10-11): on also grants every
+                    # control): on also grants every
                     # machine switched on (and ones added later); off removes
                     # the workspace's grants. --all-machines is accepted for
                     # old scripts; it's what plain on/off does now.

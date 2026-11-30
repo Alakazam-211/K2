@@ -1,4 +1,4 @@
-# ── k2 board (Rosson 2026-11-01): the Board Garden's boards, by Board's rules ──
+# ── k2 board: the Board Garden's boards, by Board's rules ──
 # POST /cli/zen/data/board {cmd, board?, …}: the daemon checks every write
 # against the Board schema (typed refusals, never a cut value), applies the
 # lock rule and the delete cascade, maps apply's labels to fresh ids, stamps
@@ -512,7 +512,7 @@ print(json.dumps({"body": b, "out": out if isinstance(out, str) else None}))
     [ "$status" = "$raw" ] && resp=""
     [ -n "$status" ] || status="000"
     [ "$status" = "200" ] || _board_fail "$status" "$resp"
-    # The single-board shortcut stays for one release, and says so (Rosson 11-03).
+    # The single-board shortcut stays for one release, and says so.
     if [ "${_BOARD_NAMED:-0}" = 0 ]; then
         printf '%s' "$resp" | python3 -c '
 import json, sys

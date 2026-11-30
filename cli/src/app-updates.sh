@@ -1232,7 +1232,7 @@ for r in reports:
     mode = a.get("envMode") or "-"
     if a.get("cleanMode"):
         mode = "clean mode"
-    # `cutover` is null: no release is set (Rosson 2026-10-26).
+    # `cutover` is null: no release is set.
     if r.get("readyForCutover"):
         status = "ready to move to an App"
     else:
@@ -1247,7 +1247,7 @@ for r in reports:
     if sc.get("truncated"):
         print("  (the code scan stopped early: %s files)" % sc.get("filesScanned"))
 if tracing and tracing != "on":
-    # Linux only for now (Rosson 2026-10-16): say so, never stay silent.
+    # Linux only for now: say so, never stay silent.
     print("owner-token tracing: %s (Linux only for now; the code scan still names reads of ~/.k2/daemon.token)" % tracing)
 '
 }

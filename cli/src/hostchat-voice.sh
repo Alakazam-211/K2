@@ -743,7 +743,7 @@ _hostchat_install_id() {
     printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("installId") or "none")'
 }
 
-# k2 hostchat rollback --accept-data-loss (Rosson 2026-10-28): the
+# k2 hostchat rollback --accept-data-loss: the
 # emergency rollback across a schema change. In a K2 terminal (an agent),
 # the daemon refuses with rollback_needs_person and its Ask-with line (the
 # owner answers on a card). Outside K2: the plan, the words, the owner's

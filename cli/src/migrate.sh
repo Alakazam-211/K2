@@ -923,7 +923,7 @@ if v.get("mode") == "legacy":
         when = ("with this release (K2 %s)" if v.get("cutoverNow") else "in K2 %s") % ends
         print("  deprecated: inheriting the daemon environment ends %s — switch with: k2 publish env %s clean" % (when, v.get("service")))
     else:
-        # No end is set (Rosson 2026-10-26).
+        # No end is set.
         print("  inherits the daemon environment (it keeps it as a --cmd service) — start it clean with: k2 publish env %s clean" % v.get("service"))
 if v.get("restart"): print(v["restart"])'
             ;;

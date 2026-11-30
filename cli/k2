@@ -819,7 +819,7 @@ _cli_tool_id_for_verb() {
         calendar|cal) echo "mail" ;;
         db) echo "db" ;;
         store) echo "store" ;;
-        # k2 board (Rosson 2026-11-01) is Garden data too: the same locked
+        # k2 board is Garden data too: the same locked
         # id tool, so a K2 terminal sends its passport, never the owner token.
         board) echo "store" ;;
         dns) echo "dns" ;;
@@ -2414,8 +2414,7 @@ fi
 # `k2 zen guide` is static pages, and `k2 zen` / `k2 zen help` / any
 # `k2 zen ... --help` only print help (prd-zen-freeform-chrome FC55):
 # none of them talks to the daemon. Neither do `k2 zen widget grant` and
-# `revoke`, which only say there are no widget permissions (Rosson
-# 2026-10-08).
+# `revoke`, which only say there are no widget permissions.
 if [ "${1:-}" = "zen" ]; then
     case "${2:-}" in
         ""|guide|help|--help|-h) _skip_conn_gate=1 ;;
@@ -13269,7 +13268,7 @@ if isinstance(ap, dict) and linux:
 # 0.46.3: --cmd services no wall runs (not part of "ready").
 legacy = v.get("legacyServices") or []
 if legacy:
-    # No cut-over is set (Rosson 2026-10-26): they keep running.
+    # No cut-over is set: they keep running.
     print("Legacy --cmd services (unwalled; they keep running, move each to an App when ready):")
     for l in legacy:
         print("  %-20s %-14s %s  -> %s" % (l.get("name"), l.get("workspaceHandle") or "", l.get("label", ""), l.get("hint", "")))
@@ -15022,7 +15021,7 @@ if isinstance(e, dict) and e.get("code") == "vault_confirm_required" and e.get("
 }
 
 # k2 app handover — one App's maintenance from one agent to another
-# (prd-app-handoff-v1; Rosson 2026-10-26: one verb, improved).
+# (prd-app-handoff-v1; one verb, improved).
 #   k2 app handover <app> --to <ws> [--brief FILE] [--db share|wait]
 #        [--collisions keep|use_b] [--reset-shared] [--copy-source]
 #        [--reason T] [--dry-run] [--json]
@@ -19283,8 +19282,8 @@ print(("revoked %s (shut at once)" % v["name"]) if v.get("revoked") else v.get("
 
 # Canonical family. Token is nested here; leftover mint is top-level k2 skin-token.
 # k2 app update is unknown (usage), not the desktop updater (k2 update --app).
-# ── 0.46.0 App grace (Rosson's cross-over plan, 2026-10-14) ─────────────
-# Nothing removes existing services: no cut-over is set (Rosson 2026-10-26);
+# ── 0.46.0 App grace (the cross-over plan, 2026-10-14) ─────────────
+# Nothing removes existing services: no cut-over is set;
 # each agent moves its service to an App when ready (k2 study app-move).
 # These verbs are not behind the Apps (beta) switch: they serve every
 # published --cmd service (and every runtime App).
@@ -21645,7 +21644,7 @@ for r in reports:
     mode = a.get("envMode") or "-"
     if a.get("cleanMode"):
         mode = "clean mode"
-    # `cutover` is null: no release is set (Rosson 2026-10-26).
+    # `cutover` is null: no release is set.
     if r.get("readyForCutover"):
         status = "ready to move to an App"
     else:
@@ -21660,7 +21659,7 @@ for r in reports:
     if sc.get("truncated"):
         print("  (the code scan stopped early: %s files)" % sc.get("filesScanned"))
 if tracing and tracing != "on":
-    # Linux only for now (Rosson 2026-10-16): say so, never stay silent.
+    # Linux only for now: say so, never stay silent.
     print("owner-token tracing: %s (Linux only for now; the code scan still names reads of ~/.k2/daemon.token)" % tracing)
 '
 }
@@ -41102,7 +41101,7 @@ if v.get("command"):
 '
             ;;
         disable)
-            # Q2 (Rosson 2026-10-24): an owner stop stops the jobs running
+            # Q2: an owner stop stops the jobs running
             # here; name them first, and ask (or need --yes) when any run.
             local yes=0
             [ "${1:-}" = "--yes" ] && yes=1
@@ -41790,7 +41789,7 @@ print("Compute placement: %s on this server (%s)" % (p, what))'
             case "$action" in
                 on|off)
                     # The Agent tab's "Allow compute nodes" (the single
-                    # control, Rosson 2026-10-11): on also grants every
+                    # control): on also grants every
                     # machine switched on (and ones added later); off removes
                     # the workspace's grants. --all-machines is accepted for
                     # old scripts; it's what plain on/off does now.
@@ -49749,7 +49748,7 @@ if v.get("mode") == "legacy":
         when = ("with this release (K2 %s)" if v.get("cutoverNow") else "in K2 %s") % ends
         print("  deprecated: inheriting the daemon environment ends %s — switch with: k2 publish env %s clean" % (when, v.get("service")))
     else:
-        # No end is set (Rosson 2026-10-26).
+        # No end is set.
         print("  inherits the daemon environment (it keeps it as a --cmd service) — start it clean with: k2 publish env %s clean" % v.get("service"))
 if v.get("restart"): print(v["restart"])'
             ;;
@@ -52338,7 +52337,7 @@ def env_legacy(s):
     return bool(s.get("envDeprecation"))
 
 # The release the inherited environment ends in, from the daemon. Null: no
-# end is set (Rosson 2026-10-26: --cmd services keep running), so no text
+# end is set (--cmd services keep running), so no text
 # names one. An older daemon still sends one.
 def env_ends(s):
     v = s.get("envRemovedIn") if isinstance(s, dict) else None
@@ -52568,7 +52567,7 @@ if mode == "list":
               % (len(legacy), "" if len(legacy) == 1 else "s", "s" if len(legacy) == 1 else "",
                  ", ".join(legacy), ("; this ends %s" % ends) if ends else ""))
     if unwalled:
-        # No cut-over is set (Rosson 2026-10-26): they keep running.
+        # No cut-over is set: they keep running.
         print("legacy (--cmd): %s run%s unwalled and keep%s running; move %s to an App when ready (%s)."
               % (", ".join(unwalled), "s" if len(unwalled) == 1 else "", "s" if len(unwalled) == 1 else "",
                  "it" if len(unwalled) == 1 else "them", hint))
@@ -100007,7 +100006,7 @@ _hostchat_install_id() {
     printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("installId") or "none")'
 }
 
-# k2 hostchat rollback --accept-data-loss (Rosson 2026-10-28): the
+# k2 hostchat rollback --accept-data-loss: the
 # emergency rollback across a schema change. In a K2 terminal (an agent),
 # the daemon refuses with rollback_needs_person and its Ask-with line (the
 # owner answers on a card). Outside K2: the plan, the words, the owner's
@@ -114665,7 +114664,7 @@ print("Imported %d key(s) into %s at rev %d; %d deleted. A snapshot was taken fi
 }
 # END_ZEN_DATA_B3
 
-# ── k2 board (Rosson 2026-11-01): the Board Garden's boards, by Board's rules ──
+# ── k2 board: the Board Garden's boards, by Board's rules ──
 # POST /cli/zen/data/board {cmd, board?, …}: the daemon checks every write
 # against the Board schema (typed refusals, never a cut value), applies the
 # lock rule and the delete cascade, maps apply's labels to fresh ids, stamps
@@ -115345,7 +115344,7 @@ print(json.dumps({"body": b, "out": out if isinstance(out, str) else None}))
     [ "$status" = "$raw" ] && resp=""
     [ -n "$status" ] || status="000"
     [ "$status" = "200" ] || _board_fail "$status" "$resp"
-    # The single-board shortcut stays for one release, and says so (Rosson 11-03).
+    # The single-board shortcut stays for one release, and says so.
     if [ "${_BOARD_NAMED:-0}" = 0 ]; then
         printf '%s' "$resp" | python3 -c '
 import json, sys
@@ -115706,7 +115705,7 @@ cmd_store() {
 # `~/.k2/zen/` belongs to THIS computer's K2. Every verb talks to the
 # local daemon's /cli/zen/* routes, which answer only this computer's own
 # owner token. There is no `grant` verb: widgets in your own Gardens need no
-# permissions (Rosson 2026-10-08). The `k2-zen` skill
+# permissions. The `k2-zen` skill
 # documents Gardens, the page grammar, tokens, motion and bridge verbs.
 
 cmd_help_zen() {
@@ -117191,7 +117190,7 @@ _zen_guide_page() {
     esac
 }
 
-# The examples, in Cortana's order (FC65). Each is a whole Garden file.
+# The examples, in Corvina's order (FC65). Each is a whole Garden file.
 _zen_example_toml() {
     case "$1" in
         rail-top)
@@ -117935,8 +117934,8 @@ elif verb == "widget-list":
 }
 
 # k2 zen widget <new|list> (prd-zen-user-widgets-v2 UW41). Custom widgets
-# are folders under ~/.k2/zen/widgets/. They need no permissions (Rosson
-# 2026-10-08): `grant` and `revoke` only say so.
+# are folders under ~/.k2/zen/widgets/. They need no permissions:
+# `grant` and `revoke` only say so.
 # `k2 zen widget errors <name> [--since <seq>] [--follow] [--json]` — the
 # runtime errors a widget hit in Zen windows (decision-k2-runtime-v1 stage 0
 # (d)). Each has a suggestion; `current` marks errors of the version on disk.
@@ -119219,7 +119218,7 @@ else:
 }
 
 # `k2 zen inspect <bundle-or-folder> [--json]` — a static review of a Garden
-# you received, before anything is added (Rosson 2026-10-11: importing a
+# you received, before anything is added (importing a
 # Garden is an agent workflow, never a button click). Never runs the code.
 cmd_zen_inspect() {
     local target="" as_json=false

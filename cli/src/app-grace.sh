@@ -1,5 +1,5 @@
-# ── 0.46.0 App grace (Rosson's cross-over plan, 2026-10-14) ─────────────
-# Nothing removes existing services: no cut-over is set (Rosson 2026-10-26);
+# ── 0.46.0 App grace (the cross-over plan, 2026-10-14) ─────────────
+# Nothing removes existing services: no cut-over is set;
 # each agent moves its service to an App when ready (k2 study app-move).
 # These verbs are not behind the Apps (beta) switch: they serve every
 # published --cmd service (and every runtime App).

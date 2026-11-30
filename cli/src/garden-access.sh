@@ -757,7 +757,7 @@ else:
 }
 
 # `k2 zen inspect <bundle-or-folder> [--json]` — a static review of a Garden
-# you received, before anything is added (Rosson 2026-10-11: importing a
+# you received, before anything is added (importing a
 # Garden is an agent workflow, never a button click). Never runs the code.
 cmd_zen_inspect() {
     local target="" as_json=false

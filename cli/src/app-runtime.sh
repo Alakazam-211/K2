@@ -42,7 +42,7 @@ if isinstance(ap, dict) and linux:
 # 0.46.3: --cmd services no wall runs (not part of "ready").
 legacy = v.get("legacyServices") or []
 if legacy:
-    # No cut-over is set (Rosson 2026-10-26): they keep running.
+    # No cut-over is set: they keep running.
     print("Legacy --cmd services (unwalled; they keep running, move each to an App when ready):")
     for l in legacy:
         print("  %-20s %-14s %s  -> %s" % (l.get("name"), l.get("workspaceHandle") or "", l.get("label", ""), l.get("hint", "")))

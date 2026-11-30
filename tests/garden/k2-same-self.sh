@@ -2,11 +2,16 @@
 # A self-test for scripts/brand/k2-same.sh: it builds the head fresh.
 #
 # 1. k2-same against HEAD, with one kept target folder: 0 forms differ.
-# 2. A byte planted in k2-brand's build script (the product's name in the
-#    file it writes gets a "~" in front), with the file's time set long
-#    before the first run's builds, so cargo would take a kept build for
-#    fresh. k2-same against HEAD again, the same target folder, the base
-#    from the cache: it must exit 1 and count forms that differ.
+# 2. A byte planted in k2-brand's build script (the contact email in the
+#    file it writes gets a "~" in front; the CLI's send-feedback pages
+#    print it), with the file's time set long before the first run's
+#    builds, so cargo would take a kept build for fresh. k2-same against
+#    HEAD again, the same target folder, the base from the cache: it must
+#    exit 1 and count forms that differ. Not a name the CLI's prose spells
+#    (the product, the zones, the command...): for the default brand
+#    k5-cli refuses those unless they are the sources' own
+#    (brand_text.rs, Prose::of_this_build), so a plant there stops the
+#    build before k2-same can compare anything.
 # 3. The build script is put back and compared with HEAD's.
 #
 # The tree is read-only to git in a compute job, so the build script is
@@ -53,7 +58,7 @@ import sys
 p, out = sys.argv[1], sys.argv[2]
 s = open(p).read()
 old = "brand_file::render(&brand)"
-new = 'brand_file::render(&brand).replacen("macro_rules! product_name {\\n    () => {\\n        \\"", "macro_rules! product_name {\\n    () => {\\n        \\"~", 1)'
+new = 'brand_file::render(&brand).replacen("pub const CONTACT_EMAIL: &str = \\"", "pub const CONTACT_EMAIL: &str = \\"~", 1)'
 if s.count(old) != 1:
     sys.exit("k2-same-self: the plant's anchor is not in build.rs once")
 open(out, "w").write(s.replace(old, new))

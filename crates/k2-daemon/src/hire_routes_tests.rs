@@ -737,8 +737,15 @@ fn a_member_s_hire_never_sets_database_access() {
     assert_eq!(r.status, "200 OK", "a Member's hire with off is as before: {}", r.body);
     for (who, label) in [(login("hire-olive", Role::Owner), "owner"), (login("hire-ada", Role::Admin), "admin")] {
         let path = ensure_test_root().join(uniq(label)).to_string_lossy().into_owned();
+        // 0.46.20: the hire makes it off (a hire is no presence); the
+        // person's one confirm after it turns it on.
         let r = hire(&who, json!({ "path": path, "dbAccess": "write" }));
         assert_eq!(r.status, "200 OK", "{label}: {}", r.body);
+        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{label}");
+        let v: Value = serde_json::from_str(&r.body).unwrap();
+        let Who::Login { username, .. } = &who else { unreachable!() };
+        let on = crate::agent_access::batch::turn_on_from_answer(&v, crate::sidecar_routes::Caller::Login { username: username.clone() }, &format!("connect:{username}"));
+        assert_eq!(on.status, "200 OK", "{label}: {}", on.body);
         assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write", "{label}");
     }
 }

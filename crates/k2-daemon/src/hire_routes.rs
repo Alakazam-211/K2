@@ -1131,6 +1131,11 @@ fn cli_converge_steps(who: &Who, body: &[u8]) -> CliResponse {
     // A person's `dbAccess` is set after the agent is made, through the
     // gate; a passport's stays on the request (converge refuses a raise).
     let cred = crate::agent_access::hire_gate::credential_of(who);
+    // The request's own checks first (a Member's read or write is refused
+    // before anything is written, 0.46.19), then it comes off the request.
+    if let Err(e) = k2_core::hire::converge::check_db_access(&caller, req.db_access.as_deref(), None) {
+        return hire_error_response(&e);
+    }
     let db_access = match who {
         Who::Owner | Who::Login { .. } => crate::agent_access::hire_gate::take_db_access(&mut req.db_access),
         _ => None,

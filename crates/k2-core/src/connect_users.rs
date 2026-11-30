@@ -1302,6 +1302,50 @@ pub fn set_password(username: &str, password: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A password reset someone else vouches for (0.46.20): the root owner
+/// reset (`temporary`: the person chooses their own at the next sign-in;
+/// a fixed password stops being fixed) and a reset link (the person chose
+/// it, so it is kept). `role_ok` is checked against the login's stored
+/// role inside the same store write as the new hash, so a role change in
+/// between can't slip past it (`Err(refused)` when it fails). Checks the
+/// password policy, bumps the token epoch (every session and paired phone
+/// minted before is dead), clears a lockout, and ends the login's live
+/// and device sessions. `Ok`: how many sessions it ended.
+pub fn reset_password_vouched(
+    username: &str,
+    password: &str,
+    temporary: bool,
+    role_ok: impl FnOnce(Role) -> bool,
+    refused: &str,
+) -> Result<usize, String> {
+    let username = normalize_username(username)?;
+    if password.is_empty() {
+        return Err("password must not be empty".to_string());
+    }
+    let hash = hash_password(password)?;
+    update_store(|store| {
+        validate_password(password, &store.policy)?;
+        let user = store
+            .users
+            .iter_mut()
+            .find(|u| u.username == username)
+            .ok_or_else(|| format!("user '{username}' not found"))?;
+        if !role_ok(user.role) {
+            return Err(refused.to_string());
+        }
+        user.password_hash = hash;
+        user.token_epoch = user.token_epoch.wrapping_add(1);
+        user.must_change_password = temporary;
+        if temporary {
+            user.fixed_password = false;
+        }
+        Ok(())
+    })?;
+    let ended = revoke_user_sessions(&username) + revoke_user_device_sessions(&username);
+    let _ = clear_lockout(&username);
+    Ok(ended)
+}
+
 /// Enable/disable an account. Disabling revokes live sessions so a
 /// disabled user is immediately locked out, not just blocked at next
 /// login. No last-Owner rule (tests and internal setup); the route uses

@@ -71,7 +71,7 @@ bite "root: helper version without namespaces.agentttys" crates/k2-root-helper/s
     "\"compliance\": true, \"agentttys\": true}" "\"compliance\": true}" \
     "version_announces_agentttys_at_protocol_22" k2-root-helper
 bite "root: the helper answers 21" crates/k2-root-proto/src/version.rs \
-    "pub const PROTOCOL: u32 = 22;" "pub const PROTOCOL: u32 = 21;" \
+    "pub const PROTOCOL: u32 = 24;" "pub const PROTOCOL: u32 = 21;" \
     "version_announces_agentttys_at_protocol_22|compliance_rides_protocol_21_never_20" k2-root-helper
 
 D=crates/k2-daemon/src/agent_isolation.rs

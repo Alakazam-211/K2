@@ -147,6 +147,10 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/approve/status", NoLogin),
     get("/cli/approve/wait", NoLogin),
     post("/cli/auth/change-password", VoiceChat),
+    // 0.46.20 reset links: the page a link opens and its one use (the link
+    // is the credential; the reset door's budget applies).
+    get("/cli/auth/password/link", Public),
+    post("/cli/auth/password/link/use", Public),
     // phone-web-off (2026-10-24): Companion pairing. The pair redeem is
     // Public (the one-time code is the credential); minting a code, the
     // paired-phone list and revoke take a login (the owner sees and ends
@@ -1425,6 +1429,9 @@ pub(super) const ROWS: &[Route] = &[
     // (`first_owner_claim`).
     post("/cli/users/claim-first-owner", Public),
     split("/cli/users/policy", VoiceChat, NoLogin),
+    // 0.46.20 reset links (`login_reset_routes`): an Owner or Admin login
+    // (the handler applies who may make one for whom), or the owner token.
+    post("/cli/users/reset-link", Admin),
     post("/cli/users/remove", Owner),
     post("/cli/users/set-can-clone", Owner),
     post("/cli/users/set-disabled", Admin),

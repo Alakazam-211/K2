@@ -66,6 +66,11 @@ pub mod clone_proposal_routes;
 pub mod thread_transfer_routes;
 pub mod companion_routes;
 pub mod connect_users_routes;
+/// The root owner reset's socket (0.46.20, root helper protocol 24).
+#[cfg(unix)]
+pub mod owner_reset_door;
+/// Password reset links for logins (0.46.20).
+pub mod login_reset_routes;
 // phone-web-off (2026-10-24): Companion pairing codes + device sessions.
 pub mod connect_device_routes;
 // phone-web-off: the /pair landing page + the iOS app-site-association file.

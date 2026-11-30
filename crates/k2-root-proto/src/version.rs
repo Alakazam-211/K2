@@ -266,6 +266,19 @@
 //!   sessions get the shared mode. Gated on its own flag, never the number
 //!   alone. Never 23 before 22 ships.
 //!
+//! - 24 = 0.46.20: the root owner reset
+//!   ([`crate::owner_reset`]), `reset-owner-password <login>`. Not a
+//!   catalog verb: a root-only entry the helper checks before the verb
+//!   catalog (the daemon's sudo rule can't reach it), run by a person as
+//!   `sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>`
+//!   from a shell outside K2's agents. It reads the new password on stdin
+//!   (or asks on the terminal) and hands it to the daemon's own socket.
+//!   Under `namespaces.ownerreset`, [`OWNER_RESET_MIN_PROTOCOL`]: the CLI
+//!   checks the flag before it prints the command, and the daemon before
+//!   it takes a reset; without it both say
+//!   [`crate::owner_reset::HELPER_TOO_OLD`]. Gated on its own flag, never
+//!   the number alone, so it works whether or not 23 ships with it.
+//!
 //! The first `k2-root-helper` build ships 3 and 4 together and answers 4.
 //! Protocols are additive: a newer helper serves an older daemon.
 
@@ -273,7 +286,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 /// What this build of the helper speaks.
-pub const PROTOCOL: u32 = 22;
+pub const PROTOCOL: u32 = 24;
 
 /// `k2 hostmail upgrade` through the root helper. 4, not 2: the daemon's
 /// table moves from 0.16.20 OR 0.16.10 (pin 0.16.25), so `install-bin`
@@ -366,6 +379,9 @@ pub const SEW_UNITS_RECONF_MIN_PROTOCOL: u32 = 20;
 /// daemon never calls the op and `encryption.firewall` reads unknown
 /// ("older than this check").
 pub const COMPLIANCE_MIN_PROTOCOL: u32 = 21;
+/// The root owner reset's root-only entry (protocol 24, 0.46.20). Gated on
+/// this AND `namespaces.ownerreset == true` ([`crate::owner_reset`]).
+pub const OWNER_RESET_MIN_PROTOCOL: u32 = 24;
 /// Sew's recorder install (`engine sew recording …`, 0.46.11 K-a). Gated on
 /// this AND `namespaces.sewrecording == true`: a 14 helper refuses the argv.
 pub const SEW_RECORDING_MIN_PROTOCOL: u32 = 15;
@@ -555,7 +571,7 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 22, "protocol 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(PROTOCOL, 24, "protocol 24 = 0.46.20's root owner reset (on top of 22; 23 is another 0.46.20 lane); 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
         assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),

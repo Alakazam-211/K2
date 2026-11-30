@@ -4542,6 +4542,7 @@ async fn handle_one_request(
         // policy stay OWNER-ONLY for now (require_owner). set-role is
         // Owner-only (can_change_roles). POST-gated per
         // feedback_post_only_route_guards.
+        p if crate::login_reset_routes::is_route(p) => if crate::login_reset_routes::serve_tcp(&{ let (pip, rip, hb) = (peer_ip(stream), relay_client_ip(ingress, stream), &headers_blob); move || reset_door_admit(&state.login_limiter, ingress, pip, hb, &trusted_proxies_from_env(), rip, None) }, &|| state.login_limiter.record_global_failure(crate::login_throttle::Door::Reset, state.login_limiter.now()), &mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str(), ingress.as_str()).await { return DispatchOutcome::Done; },
         "/cli/users/add" => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
             // Owner OR a managing (Admin|Owner) session. Member/unknown → 403.
@@ -4601,8 +4602,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            // Gate above guarantees the actor is Owner; pass it through
-            // (handle_remove's can_act_on is a no-op for an Owner actor).
+            // Gate above guarantees the actor is Owner; pass it through (handle_remove's can_act_on is a no-op for an Owner actor).
             let r = crate::connect_users_routes::handle_remove(
                 actor_role.unwrap_or(k2_core::connect_users::Role::Owner),
                 &body_bytes,

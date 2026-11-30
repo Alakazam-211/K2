@@ -64,7 +64,8 @@ pub const BACKUP_KEY_ADD: &str = "backup-key-add";
 /// With the owner token: making a login an owner (`role:<username>`),
 /// setting a login's password (`password:<username>`), setting the person
 /// an agent acts for (`principal:<workspace id>`; SOC 2 report card B-7,
-/// `agent_principal`), changing the compliance settings
+/// `agent_principal`), making a password reset link for a login
+/// (`reset-link:<username>`, 0.46.20), changing the compliance settings
 /// (`compliance-setting:<key=value,...>`, the canonical change: see
 /// [`compliance_setting_pairs`]; SOC 2 report card B-4), pairing a phone for
 /// the owner's own linked login (`pair:<username>`, 0.46.20), or turning
@@ -76,7 +77,7 @@ pub const COMPLIANCE_SETTING: &str = "compliance-setting";
 pub const COMPLIANCE_SETTING_KEYS: &[&str] = &["enabled", "osPatchDays", "retentionDays"];
 /// The `secretId` kinds of an [`OWNER_LOGIN`] step besides
 /// [`COMPLIANCE_SETTING`] (read on its own: see [`binding`]).
-pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "admin", "enable", "password", "principal", "pair", "desktop", "grant", "link", "keep", "remove"];
+pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "admin", "enable", "password", "reset-link", "principal", "pair", "desktop", "grant", "link", "keep", "remove"];
 /// The desktops a `desktop:` step names (`k2_core::desktop` switch ids).
 pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desktop::virtual_desktop::VIRTUAL];
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
@@ -142,6 +143,8 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
                 format!("treat login {u} as you, the owner")
             } else if let Some(u) = s.strip_prefix("password:") {
                 format!("set a new password for login {u}")
+            } else if let Some(u) = s.strip_prefix("reset-link:") {
+                format!("make a password reset link for login {u}")
             } else if let Some(ws) = s.strip_prefix("principal:") {
                 format!("set the person agent {ws} acts for")
             } else if let Some(change) = s.strip_prefix("compliance-setting:") {
@@ -407,7 +410,7 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, grant:<username>, link:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
+            const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, reset-link:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, grant:<username>, link:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
             if kind == COMPLIANCE_SETTING {
                 let change = compliance_setting_pairs(user).map_err(bad)?;
@@ -913,6 +916,7 @@ mod tests {
             (BACKUP_KEY_ADD, Some(format!("add:{}", r.encode())), format!("add a {pn} vault backup key ({})", r.fingerprint())),
             (OWNER_LOGIN, Some("role:eve".to_string()), "make login eve an owner of this server".to_string()),
             (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for login eve".to_string()),
+            (OWNER_LOGIN, Some("reset-link:mia".to_string()), "make a password reset link for login mia".to_string()),
             (OWNER_LOGIN, Some("principal:5e2c9a10-0000-4000-8000-00000000b007".to_string()), "set the person agent 5e2c9a10-0000-4000-8000-00000000b007 acts for".to_string()),
             (OWNER_LOGIN, Some("compliance-setting:enabled=false,retentionDays=365".to_string()), "change the compliance settings: enabled=false,retentionDays=365".to_string()),
             (OWNER_LOGIN, Some("admin:eve".to_string()), "make login eve an admin of this server".to_string()),
@@ -941,6 +945,7 @@ mod tests {
         assert_eq!(binding(BOX_MOVE_EXPORT, Some("export:a b")).expect_err("bad fp").code, "bad_secret_id");
         assert_eq!(binding(OWNER_LOGIN, Some("role:Eve")).expect("login"), Some("role:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("superuser:eve")).expect_err("kind").code, "bad_secret_id");
+        assert_eq!(binding(OWNER_LOGIN, Some("reset-link:Mia")).expect("reset link"), Some("reset-link:mia".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("admin:Eve")).expect("admin"), Some("admin:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("enable:Eve")).expect("enable"), Some("enable:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("principal:5E2C9A10-0000-4000-8000-00000000B007")).expect("workspace"), Some("principal:5e2c9a10-0000-4000-8000-00000000b007".into()));

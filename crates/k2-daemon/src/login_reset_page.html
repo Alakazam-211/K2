@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Set a new password</title>
+  <style>
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6f6f4; color: #1d1d1b; }
+    main { max-width: 22rem; margin: 12vh auto; padding: 1.5rem; background: #fff; border: 1px solid #ddd; }
+    h1 { font-size: 1.1rem; margin: 0 0 .75rem; }
+    label { display: block; margin: .75rem 0; }
+    input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; border: 1px solid #bbb; }
+    button { padding: .5rem 1rem; font: inherit; background: #1d1d1b; color: #fff; border: 0; cursor: pointer; }
+    .err { color: #a4262c; }
+    .fine { font-size: .8rem; color: #666; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #161615; color: #ecece8; }
+      main { background: #1f1f1d; border-color: #3a3a37; }
+      input { background: #161615; color: #ecece8; border-color: #4a4a46; }
+      button { background: #ecece8; color: #161615; }
+      .err { color: #ff8a8a; }
+      .fine { color: #9a9a94; }
+    }
+  </style>
+</head>
+<body>
+  <!-- A server login's password reset link (0.46.20): served by the server
+       itself from bundled bytes. The link's token rides the #fragment. -->
+  <main>
+    <h1>Set a new password</h1>
+    <form id="f">
+      <label>New password <input name="password" type="password" autocomplete="new-password" required></label>
+      <label>New password again <input name="again" type="password" autocomplete="new-password" required></label>
+      <p id="err" class="err" hidden></p>
+      <p id="ok" hidden>Your password is set, and you were signed out everywhere. Sign in with it now.</p>
+      <button id="go" type="submit">Set password</button>
+    </form>
+    <p class="fine">This link works once, for 30 minutes. If you didn't ask for it, close this page.</p>
+  </main>
+  <script>
+    const err = document.getElementById("err");
+    const ok = document.getElementById("ok");
+    const fromHash = (h) => decodeURIComponent((h || "").replace(/^#/, ""));
+    const KEY = "server-login-reset-token";
+    const keep = {
+      get() { try { return sessionStorage.getItem(KEY) || ""; } catch (_) { return ""; } },
+      set(v) { try { sessionStorage.setItem(KEY, v); } catch (_) {} },
+      clear() { try { sessionStorage.removeItem(KEY); } catch (_) {} },
+    };
+    const fresh = fromHash(location.hash);
+    if (fresh) keep.set(fresh);
+    const token = fresh || keep.get();
+    if (location.hash) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    const show = (t) => { err.textContent = t; err.hidden = false; };
+    document.getElementById("f").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      ok.hidden = true;
+      if (!token) { show("This page needs the link you were given."); return; }
+      const fd = new FormData(e.target);
+      if (fd.get("password") !== fd.get("again")) { show("The two passwords are not the same."); return; }
+      let r;
+      try {
+        r = await fetch("/cli/auth/password/link/use", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token, password: fd.get("password") }),
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        });
+      } catch (_) { show("The server can't be reached. Try again."); return; }
+      if (!r.ok) {
+        let hint = "";
+        try { hint = ((await r.json()).error || {}).hint || ""; } catch (_) { hint = ""; }
+        show(r.status === 429 ? "Too many tries. Wait a few minutes and try again."
+          : r.status === 401 ? "This link was already used, was replaced by a newer one, or has expired. Ask for a new one."
+          : hint || "The password wasn't set.");
+        if (r.status === 401) keep.clear();
+        return;
+      }
+      keep.clear();
+      document.getElementById("go").disabled = true;
+      ok.hidden = false;
+    });
+  </script>
+</body>
+</html>

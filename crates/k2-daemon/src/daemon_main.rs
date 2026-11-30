@@ -876,6 +876,8 @@ async fn async_main() {
     // A vault that can't open leaves the daemon running; status says why.
     crate::vault::boot(&k2_dir);
     crate::vault::human::serve(&k2_dir);
+    #[cfg(target_os = "linux")]
+    crate::owner_reset_door::serve(&k2_dir);
     // Clone slice A × B (CL18): a pending imported Thread settling onto
     // the clone's pin posts the clone's deferred "Leave blank" cards.
     crate::clone_vault::install_settle_listener();

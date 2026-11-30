@@ -154,6 +154,8 @@ pub mod contract;
 // + in-memory login sessions. The auth boundary for the PUBLIC K2 Connect
 // tunnel surface. See module docs.
 pub mod connect_users;
+/// Password reset links for this server's logins (0.46.20).
+pub mod login_reset_links;
 // phone-web-off (2026-10-24): one-time codes that pair a Companion phone
 // to a Connect login (a device session that passes the web-access wall).
 pub mod connect_device_pairing;

@@ -36,6 +36,7 @@ pub mod hosted_claim;
 pub mod keep;
 pub mod mail;
 pub mod mail_data;
+pub mod owner_reset;
 pub mod pg;
 pub mod pg_major;
 pub mod pg_dual;
@@ -60,14 +61,14 @@ use ctx::{Ctx, Fail, HResult};
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=22 arch=x86_64;"
+    " proto=24 arch=x86_64;"
 );
 #[cfg(target_arch = "aarch64")]
 #[used]
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=22 arch=aarch64;"
+    " proto=24 arch=aarch64;"
 );
 
 /// Present only in a `test-keys` build; release signing refuses it.
@@ -453,6 +454,11 @@ pub fn run(ctx: &Ctx, args: &[&str], stdin: impl Read) -> Outcome {
         stdout: Vec::new(),
         stderr: f.msg,
     };
+    // The root owner reset (protocol 24): never a catalog verb, so the
+    // daemon's sudo rule has no class that reaches it; it reads stdin itself.
+    if k2_root_proto::owner_reset::is_root_entry(args) {
+        return owner_reset::run(ctx, args, stdin);
+    }
     let verb = match Verb::parse(args) {
         Ok(v) => v,
         Err(e) => {

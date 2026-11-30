@@ -51,7 +51,7 @@ bite "proto: the protocol crate puts the op at 20" crates/k2-root-proto/src/vers
     "pub const COMPLIANCE_MIN_PROTOCOL: u32 = 21;" "pub const COMPLIANCE_MIN_PROTOCOL: u32 = 20;" \
     "protocol_numbers_follow_ar38" k2-root-proto
 bite "helper: the helper serves the op while it answers protocol 20" crates/k2-root-proto/src/version.rs \
-    "pub const PROTOCOL: u32 = 22;" "pub const PROTOCOL: u32 = 20;" \
+    "pub const PROTOCOL: u32 = 24;" "pub const PROTOCOL: u32 = 20;" \
     "compliance_rides_protocol_21_never_20|version_announces_the_compliance_namespace" k2-root-helper
 
 bite "hosted: owner_mode ignores the claim record (M1)" crates/k2-daemon/src/compliance_routes.rs \

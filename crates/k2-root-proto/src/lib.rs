@@ -54,6 +54,9 @@
 //! - [`compliance`]: the SOC 2 report card's one root read (protocol 21,
 //!   `namespaces.compliance`): `compliance nft-input-policy`'s fixed argv,
 //!   caps and the input-chain parser the helper runs.
+//! - [`owner_reset`]: the root owner reset (protocol 24,
+//!   `namespaces.ownerreset`): the root-only entry's argv, the attestation
+//!   and the wire to the daemon's socket, and the agents-slice rule.
 
 pub mod apps;
 pub mod box_backup;
@@ -73,6 +76,8 @@ pub mod k2_auth;
 pub mod k2_db;
 pub mod keys;
 pub mod node_build;
+/// The root owner reset (protocol 24, `namespaces.ownerreset`).
+pub mod owner_reset;
 pub mod paths;
 pub mod pg_major;
 pub mod pg_named;

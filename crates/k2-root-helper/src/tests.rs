@@ -2598,3 +2598,7 @@ mod hosted_claim_tests;
 // The `compliance` namespace (protocol 21, the report card's nft read), same fakes.
 #[path = "compliance_tests.rs"]
 mod compliance_tests;
+
+#[cfg(test)]
+#[path = "owner_reset_tests.rs"]
+mod owner_reset_tests;

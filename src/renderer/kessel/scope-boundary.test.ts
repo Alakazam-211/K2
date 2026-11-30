@@ -257,6 +257,10 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   // 0.46.3 Settings → Access → Permission Cards (Beta): the window's
   // server's switches, agents and requests waiting on you.
   'components/Settings/sections/permission-cards-api.ts',
+  // 0.46.20 card tiers (S4): Settings shows the window's server's general
+  // cards switch, its agents' card settings and its answers record, and
+  // reads that server's /boot-status for `card-tiers-v1`.
+  'components/Settings/sections/card-tiers-api.ts',
   // S32 K27 Settings → Chat Hosting: the window's server's Sew install, and
   // its `sew_changed` refetch event.
   'components/Settings/sections/sew-api.ts',

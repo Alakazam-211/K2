@@ -743,6 +743,13 @@ impl LocalVault {
         })
     }
 
+    /// A count that moves on every committed vault change (each write goes
+    /// through `mutate_inner`, and a rekey): a cached view of secrets or
+    /// grants (the ssh agent's listing) is stale once it differs.
+    pub fn change_generation(&self) -> u64 {
+        self.redactor_gen.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// The keys `who`'s agent socket lists: its `agent` items (highest
     /// delivery wins, as at spawn), each as its public key. Values are
     /// decrypted only for (secret, version) pairs not seen before, and

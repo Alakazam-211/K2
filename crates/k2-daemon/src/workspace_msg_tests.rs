@@ -2047,12 +2047,32 @@ fn first_prompt_never_goes_into_a_startup_menu() {
     assert_eq!(first_prompt_step(false, &idle_claude_rows(), true, long, long, None), FirstPrompt::Died);
 }
 
+/// Writes `rows` to a `cat` terminal and waits until the screen shows
+/// them: the last row is drawn and, for the menu, the product's own
+/// check sees the menu. Fails with the screen if that never happens.
 #[cfg(unix)]
 fn show_on_cat(live: &session_lookup::LiveSession, rows: &[String]) {
     let mut text = rows.join("\r\n");
     text.push_str("\r\n");
     live.write(text.as_bytes()).expect("prime the screen");
-    std::thread::sleep(Duration::from_millis(400));
+    let last = rows.iter().rev().map(|r| r.trim()).find(|r| !r.is_empty()).expect("rows to show");
+    let mark = last.trim_matches(|c: char| !c.is_ascii()).trim();
+    assert!(!mark.is_empty(), "the last row needs plain text to wait for: {last:?}");
+    let menu = screen_shows_claude_bypass_menu(rows);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = live.visible_text_rows();
+        let drawn = screen.iter().any(|r| r.contains(mark));
+        if drawn && (!menu || screen_shows_claude_bypass_menu(&screen)) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the screen never showed the rows (last row {mark:?}, menu {menu}):\n{}",
+            screen.join("\n")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[cfg(unix)]

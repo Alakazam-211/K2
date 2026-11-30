@@ -311,3 +311,13 @@ fn global_ceiling_applies_only_to_anonymous_logins() {
     assert!(!ClientTrust::Vouched.under_global_ceiling());
     assert!(!ClientTrust::Local.under_global_ceiling());
 }
+
+/// `K2_LOGIN_TRUSTED_PROXIES` takes exact addresses; a range or a name is
+/// skipped (not trusted) and named, so the log can say which.
+#[test]
+fn trusted_proxies_take_addresses_and_name_what_they_skip() {
+    let (ips, skipped) = parse_trusted_proxies(" 10.0.0.5, 10.0.0.0/24 proxy.lan,[2001:db8::1]  ::ffff:192.0.2.9 ");
+    assert_eq!(ips, vec![ip("10.0.0.5"), ip("2001:db8::1"), ip("192.0.2.9")]);
+    assert_eq!(skipped, vec!["10.0.0.0/24".to_string(), "proxy.lan".to_string()]);
+    assert_eq!(parse_trusted_proxies(""), (vec![], vec![]));
+}

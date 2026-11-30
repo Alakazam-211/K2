@@ -743,15 +743,38 @@ impl ThrottleKey {
 // One reader for forwarded headers (0.46.20): `super::forwarded`.
 use super::forwarded::{parse_hop_ip, rightmost_forwarded_ip};
 
-/// `K2_LOGIN_TRUSTED_PROXIES`, parsed. Unparsable entries are skipped.
+/// `K2_LOGIN_TRUSTED_PROXIES`, parsed. Exact IP addresses only: a range
+/// (`10.0.0.0/24`) or a name is skipped (fails closed), and the log says
+/// so once per value ([`parse_trusted_proxies`]).
 fn trusted_proxies_from_env() -> Vec<std::net::IpAddr> {
-    std::env::var(TRUSTED_PROXIES_ENV)
-        .map(|v| {
-            v.split(|c: char| c == ',' || c.is_whitespace())
-                .filter_map(parse_hop_ip)
-                .collect()
-        })
-        .unwrap_or_default()
+    let raw = std::env::var(TRUSTED_PROXIES_ENV).unwrap_or_default();
+    let (ips, skipped) = parse_trusted_proxies(&raw);
+    if !skipped.is_empty() {
+        static WARNED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let mut last = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_deref() != Some(raw.as_str()) {
+            k2_core::log_debug!(
+                "[login] WARN {TRUSTED_PROXIES_ENV}: skipped {} (exact IP addresses only, not ranges or names; a skipped proxy is not trusted)",
+                skipped.join(", ")
+            );
+            *last = Some(raw.clone());
+        }
+    }
+    ips
+}
+
+/// `K2_LOGIN_TRUSTED_PROXIES`'s value (comma- or space-separated): the IP
+/// addresses it lists, and every entry that isn't one.
+fn parse_trusted_proxies(raw: &str) -> (Vec<std::net::IpAddr>, Vec<String>) {
+    let mut ips = Vec::new();
+    let mut skipped = Vec::new();
+    for entry in raw.split(|c: char| c == ',' || c.is_whitespace()).filter(|e| !e.is_empty()) {
+        match parse_hop_ip(entry) {
+            Some(ip) => ips.push(ip),
+            None => skipped.push(entry.to_string()),
+        }
+    }
+    (ips, skipped)
 }
 
 fn peer_ip(stream: &tokio::net::TcpStream) -> Option<std::net::IpAddr> {
@@ -1404,10 +1427,10 @@ async fn handle_one_request(
 
     // Hosted web cookie auth (PRD §2.3): Secure flag decision + web-client
     // header detection must run while the request head is still borrowed.
-    // 0.46.20: one reader for forwarded headers (`super::forwarded`). A
-    // proxy's https claim counts only from a proxy this daemon trusts; on
-    // the tunnel that is a verified edge signature, so this first answer
-    // is the unsigned one and a signed sign-in re-asks below.
+    // 0.46.20: one reader for forwarded headers (`super::forwarded`): a
+    // forwarded host or client address counts only from a proxy this daemon
+    // trusts (on the tunnel, a verified edge signature); an https claim can
+    // only make the cookie stricter and always counts.
     let trusted_proxies = trusted_proxies_from_env();
     let forwarded = super::forwarded::Facts::new(ingress, peer_ip(stream), &trusted_proxies);
     let request_secure = forwarded.secure(&req);
@@ -2050,10 +2073,6 @@ async fn handle_one_request(
             }
         }
     }
-
-    // 0.46.20: a sign-in whose edge signature verified above may carry the
-    // edge's https claim; nothing else on the tunnel does.
-    let request_secure = request_secure || forwarded.attested(attested.as_ref()).secure(&headers_blob);
 
     match path.as_str() {
         p if !ingress.is_tunnel() && crate::passport_routes::takes(p, is_post, &query, bearer_token.as_deref(), state.token.as_str()) => if !crate::passport_routes::serve_tcp(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },

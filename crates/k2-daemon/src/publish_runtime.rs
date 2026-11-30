@@ -767,7 +767,7 @@ pub(crate) fn is_skin_helper_target(target: &str) -> bool {
     match ps::list_all(&conn) {
         Ok(rows) => rows.iter().any(|r| r.kind == KIND_SKIN && r.port == i64::from(port)),
         Err(e) => {
-            log_debug!("[publish] skin helper lookup for {target}: {e} (treated as not a helper)");
+            log_debug!("[publish] WARN skin helper lookup for {target}: {e} (treated as not a helper: raw splice)");
             false
         }
     }

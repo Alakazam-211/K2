@@ -2014,9 +2014,10 @@ async fn anonymous_app_spray_closes_only_anonymous_app_logins() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// 0.46.20: a forwarded host or scheme counts on the tunnel only with a
-// verified edge signature (`routes::forwarded`). End to end, through the
-// real dispatcher: the sign-in cookie's Secure and the cookie Origin gate.
+// 0.46.20: a forwarded host counts on the tunnel only with a verified edge
+// signature (`routes::forwarded`); an https claim always counts for the
+// sign-in cookie's Secure (it can only make the cookie stricter). End to
+// end, through the real dispatcher.
 // ─────────────────────────────────────────────────────────────────────
 
 fn login_cookie(r: &Resp, what: &str) -> String {
@@ -2025,7 +2026,7 @@ fn login_cookie(r: &Resp, what: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed() {
+async fn an_https_claim_marks_the_sign_in_cookie_secure_signed_or_not() {
     let _g = lock();
     with_temp_home(|| {
         let signer = seed("fwduser", "password123", Role::Member);
@@ -2036,11 +2037,15 @@ async fn a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed() {
         let web = ["X-K2-Client: web", "X-Forwarded-Proto: https", "Forwarded: proto=https"];
         let host = format!("Host: {SUB}{}", k2_core::hosts::ZONE_SUFFIX);
 
-        // Unsigned: answered as its own (plain http) connection.
+        // No claim: plain http, no Secure.
+        let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &["X-K2-Client: web", &host]), "no claim");
+        assert!(!cookie.contains("Secure"), "plain http on the tunnel: {cookie}");
+
+        // Unsigned: the claim can only make the cookie stricter, so it counts.
         let mut headers: Vec<&str> = web.to_vec();
         headers.push(&host);
         let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &headers), "unsigned");
-        assert!(!cookie.contains("Secure"), "an unsigned https claim on the tunnel: {cookie}");
+        assert!(cookie.contains("Secure"), "an unsigned https claim on the tunnel: {cookie}");
 
         // Signed by a kid this server doesn't trust: unsigned.
         let other = EdgeSigner::generate("k2-edge-not-ours").expect("other key");
@@ -2049,7 +2054,7 @@ async fn a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed() {
         headers.push(&host);
         headers.push(&sig);
         let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &headers), "unknown kid");
-        assert!(!cookie.contains("Secure"), "an unknown kid's signature is no signature: {cookie}");
+        assert!(cookie.contains("Secure"), "an unknown kid's signature, with an https claim: {cookie}");
 
         // Validly signed: the edge's https claim counts.
         let r = attested_login(&d, &signer, body, now(), &random_nonce(), "203.0.113.9", SUB, &web);
@@ -2062,8 +2067,10 @@ async fn a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed() {
     });
 }
 
+/// The gate runs before any sign-in's signature is checked, so on the
+/// tunnel it always judges a cookie request by its real Host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_forwarded_host_counts_at_the_origin_gate_only_when_signed() {
+async fn the_origin_gate_on_the_tunnel_judges_by_the_real_host() {
     let _g = lock();
     with_temp_home(|| {
         let _signer = seed("fwdorigin", "password123", Role::Member);

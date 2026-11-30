@@ -565,11 +565,11 @@ fn header_value_eq(headers_blob: &str, want_name: &str, want_value: &str) -> boo
     false
 }
 
-// Whether a request arrived over https is `super::forwarded::Facts::secure`:
-// the connection's own TLS, or an https claim from a proxy this daemon
-// trusts (a verified edge signature on the tunnel). Local
-// `http://127.0.0.1` dev gets no `Secure` cookie; `<sub>.app.k2.dev`
-// through the signed edge, or the E2E splice, does.
+// Whether a request is https is `super::forwarded::Facts::secure`: the
+// connection's own TLS, or an https claim (`X-Forwarded-Proto` /
+// `Forwarded: proto=`), which can only make the cookie stricter. Local
+// `http://127.0.0.1` dev gets no `Secure` cookie; the E2E splice and
+// anything behind a proxy that says https does.
 
 /// Build the `Set-Cookie` header **value** (no `Set-Cookie:` prefix) for a
 /// successful web login. `token` is the connect-user session token.
@@ -831,10 +831,10 @@ pub(crate) fn origin_allowed(origin: &str, headers_blob: &str, facts: &super::fo
     if scheme != "http" && scheme != "https" {
         return false;
     }
-    // A request that reached us over TLS only accepts an https Origin; so
-    // does any `*.k2.dev` host (HSTS-preloaded `.dev`). An https claim
-    // nobody vouches for still narrows this (it can only refuse).
-    let https_only = facts.secure(headers_blob) || super::forwarded::claims_https(headers_blob);
+    // A request that reached us over TLS, or claims it did (a claim can
+    // only refuse here), accepts only an https Origin; so does any
+    // `*.k2.dev` host (HSTS-preloaded `.dev`).
+    let https_only = facts.secure(headers_blob);
     let origin_authority = fold_default_port(&scheme, &authority);
     // The daemon's own host names for this request: Host, plus the first
     // `X-Forwarded-Host` value when a proxy this daemon trusts set it (a

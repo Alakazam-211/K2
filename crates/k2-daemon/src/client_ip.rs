@@ -125,6 +125,13 @@ pub const OWNED: &[&str] = &[
     "x-original-forwarded-for",
 ];
 
+/// What a client may say about the scheme, host and path it used, which
+/// K2 also owns where it ended the TLS itself ([`Rule::Https`]: the App TLS
+/// door, a `--skin` site's helper behind the tunnel). Every client copy is
+/// dropped; K2 sets `X-Forwarded-Proto: https` (0.46.20: also the host,
+/// SSL, port and prefix claims).
+const DOOR_OWNED: &[&str] = &["x-forwarded-proto", "x-forwarded-host", "x-forwarded-ssl", "x-forwarded-port", "x-forwarded-prefix"];
+
 /// Longest request / response head we buffer: 128 KiB (0.46.7, the same
 /// as Sew's engine, so an App on the door takes any head Sew takes; it was
 /// 64 KiB). Longer is a 431.
@@ -299,8 +306,9 @@ pub enum Mode {
 enum Rule {
     /// Drop every [`OWNED`] header; add K2's when `Some`.
     Set(Option<IpAddr>),
-    /// [`Rule::Set`] plus `X-Forwarded-Proto`: dropped from the client,
-    /// `https` added by K2 (the App TLS door).
+    /// [`Rule::Set`] plus [`DOOR_OWNED`]: dropped from the client,
+    /// `X-Forwarded-Proto: https` added by K2 (the App TLS door, a skin
+    /// helper behind the tunnel).
     Https(Option<IpAddr>),
     /// Drop `X-K2-Client-IP` only.
     StripK2,
@@ -310,7 +318,7 @@ impl Rule {
     fn drops(self, norm: &str) -> bool {
         match self {
             Rule::Set(_) => is_owned(norm),
-            Rule::Https(_) => is_owned(norm) || norm == "x-forwarded-proto",
+            Rule::Https(_) => is_owned(norm) || DOOR_OWNED.contains(&norm),
             Rule::StripK2 => norm == "x-k2-client-ip",
         }
     }

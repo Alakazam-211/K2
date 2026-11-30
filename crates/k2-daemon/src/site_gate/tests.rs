@@ -1005,8 +1005,9 @@ fn head_values(head: &str, name: &str) -> Vec<String> {
 
 /// 0.46.20: a `--skin` site's browser helper is reached only through the
 /// tunnel, which ended the visitor's TLS, so K2 owns `X-Forwarded-Proto`:
-/// the helper sees exactly `https`, whatever the visitor sent, on the
-/// public splice and through the gate alike. Any other nested site keeps
+/// the helper sees exactly `https`, whatever the visitor sent, and none of
+/// the visitor's host, SSL, port, prefix or address claims, on the public
+/// splice and through the gate alike. Any other nested site keeps
 /// today's bytes (its raw splice passes the visitor's header as sent).
 #[tokio::test]
 async fn a_skin_sites_helper_sees_k2s_own_forwarded_proto() {
@@ -1024,14 +1025,23 @@ async fn a_skin_sites_helper_sees_k2s_own_forwarded_proto() {
         sv::set_public(c, "sg-skin", "launch", "o").unwrap();
         sv::set_public(c, "sg-plain", "launch", "o").unwrap();
     });
-    let sent = "X-Forwarded-Proto: http\r\nForwarded: for=6.6.6.6;proto=http\r\nX-Forwarded-For: 6.6.6.6\r\n";
+    let sent = "X-Forwarded-Proto: http\r\nForwarded: for=6.6.6.6;proto=http\r\nX-Forwarded-For: 6.6.6.6\r\n\
+                X-Forwarded-Host: evil.example\r\nX-Forwarded-Ssl: off\r\nX-Forwarded-Port: 80\r\nX-Forwarded-Prefix: /evil\r\n";
+    // None of the visitor's claims about its address, host, SSL, port or
+    // path reach the helper (K2 adds only its own scheme and address).
+    let none_of_the_visitors = |head: &str| {
+        for h in ["forwarded", "x-forwarded-host", "x-forwarded-ssl", "x-forwarded-port", "x-forwarded-prefix"] {
+            assert!(head_values(head, h).is_empty(), "{h} reached the helper: {head}");
+        }
+        assert!(!head.contains("6.6.6.6") && !head.contains("evil"), "{head}");
+    };
 
     // Public: the helper sees K2's https and none of the visitor's copies.
     let r = rig.ask("sg-skin", sent, "GET /skin").await;
     assert!(r.starts_with("HTTP/1.1 200 OK"), "{r}");
     let head = skin_seen.requests.lock().unwrap().last().cloned().expect("the helper got the request");
     assert_eq!(head_values(&head, "x-forwarded-proto"), vec!["https".to_string()], "{head}");
-    assert!(head_values(&head, "forwarded").is_empty() && !head.contains("6.6.6.6"), "{head}");
+    none_of_the_visitors(&head);
 
     // Through the gate (a private site, signed in): the same.
     let cookie = rig.sign_in("sg-skin-private", sv::USER_OWNER_TOKEN).await;
@@ -1039,6 +1049,7 @@ async fn a_skin_sites_helper_sees_k2s_own_forwarded_proto() {
     assert!(r.starts_with("HTTP/1.1 200 OK"), "{r}");
     let head = private_seen.requests.lock().unwrap().last().cloned().expect("the helper got the request");
     assert_eq!(head_values(&head, "x-forwarded-proto"), vec!["https".to_string()], "{head}");
+    none_of_the_visitors(&head);
 
     // Any other public nested site: today's raw splice, bytes as sent.
     let r = rig.ask("sg-plain", sent, "GET /plain").await;

@@ -5,10 +5,16 @@
 //! Sign-in cookies, the cookie Origin gate and the login throttle all key
 //! off these, so every reader in the dispatcher asks [`Facts`]; none reads
 //! the headers itself. The rule (Kessel Steward, go-live MUST, every
-//! brand, k2.dev boxes included): a forwarded value counts only when
-//! someone this daemon trusts put it there. Otherwise the request is
-//! answered as what its own connection says: its own `Host` header, its
-//! own scheme, its own peer.
+//! brand, k2.dev boxes included): a forwarded value that can widen what a
+//! request may do (its host, its client address) counts only when someone
+//! this daemon trusts put it there. Otherwise the request is answered as
+//! what its own connection says: its own `Host` header, its own peer.
+//!
+//! An https claim is the exception, because it can only make an answer
+//! stricter: it marks the sign-in cookie `Secure` ([`Facts::secure`]) and
+//! narrows which Origin the cookie gate accepts. A browser never adds
+//! `X-Forwarded-Proto`, so a false claim on plain http only costs the
+//! claimant their own cookie. It counts whoever sent it.
 //!
 //! Who counts ([`Facts::voucher`]):
 //!
@@ -27,17 +33,16 @@
 //!   LAN peer is the client itself and its forwarded headers are ignored.
 //! - **App link**: never.
 //!
-//! The connection's own scheme is `https` only when this daemon ended the
-//! TLS itself (the E2E splice, [`TlsOrigin::Daemon`]); every other
-//! listener is plain HTTP.
+//! The connection's own scheme is `https` when this daemon ended the TLS
+//! itself (the E2E splice, [`TlsOrigin::Daemon`]); every other listener is
+//! plain HTTP, and an https claim (above) can add `Secure`.
 //!
-//! Some readers stay on the raw headers on purpose, because there they can
-//! only make the daemon stricter, never looser: the hosted web markers a
-//! phone-credential route refuses ([`marks_web_app_host`]), the LM4 rule
-//! that a loopback caller naming a proxy hop is not "local"
-//! ([`names_a_proxy_hop`]), and the https claim that narrows which Origin
-//! the cookie gate accepts (`http::origin_allowed`). A header a visitor
-//! adds there only gets their own request refused.
+//! Other readers stay on the raw headers on purpose, because there too they
+//! can only make the daemon stricter, never looser: the hosted web markers
+//! a phone-credential route refuses ([`marks_web_app_host`]) and the LM4
+//! rule that a loopback caller naming a proxy hop is not "local"
+//! ([`names_a_proxy_hop`]). A header a visitor adds there only gets their
+//! own request refused.
 
 use std::net::IpAddr;
 
@@ -77,7 +82,9 @@ impl<'a> Facts<'a> {
     }
 
     /// The same request, carrying `att` when its edge attestation verified
-    /// (`None`: unsigned, or the signature didn't verify).
+    /// (`None`: unsigned, or the signature didn't verify). The dispatcher
+    /// hands over only the signed `ip=` ([`Self::edge_ip`]).
+    #[cfg(test)]
     pub(crate) fn attested(self, att: Option<&'a k2_core::edge_attest::Attestation>) -> Self {
         self.edge_ip(att.map(|a| a.ip.as_str()))
     }
@@ -111,11 +118,12 @@ impl<'a> Facts<'a> {
         self.ingress == Ingress::Tunnel { tls: TlsOrigin::Daemon }
     }
 
-    /// Whether the browser reached us over https: the connection's own
-    /// TLS, or a vouched-for proxy's https claim. Drives the cookie's
-    /// `Secure` attribute.
+    /// Whether to treat the request as https: the connection's own TLS, or
+    /// an https claim from anyone (it can only make the answer stricter;
+    /// module doc). Drives the cookie's `Secure` attribute (and so its
+    /// `__Host-` name) and narrows the cookie gate's Origins.
     pub(crate) fn secure(&self, headers_blob: &str) -> bool {
-        self.own_tls() || (self.vouched() && claims_https(headers_blob))
+        self.own_tls() || claims_https(headers_blob)
     }
 
     /// The first `X-Forwarded-Host` value (lowercase), only when vouched
@@ -148,8 +156,7 @@ fn head(headers_blob: &str) -> &str {
 }
 
 /// Whether the headers CLAIM https (`X-Forwarded-Proto: https`, leftmost
-/// value, or `Forwarded: proto=https`). A claim only; read it through
-/// [`Facts::secure`] unless it can only narrow what passes.
+/// value, or `Forwarded: proto=https`). Read it through [`Facts::secure`].
 pub(crate) fn claims_https(headers_blob: &str) -> bool {
     for line in head(headers_blob).lines() {
         let Some(colon) = line.find(':') else { continue };

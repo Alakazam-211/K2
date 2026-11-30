@@ -49,15 +49,17 @@ EDGE=test:connect_login_edge_integration
 # ── the root: the tunnel trusts forwarded headers without a signature ──
 bite "root: an unsigned tunnel request is vouched for" "$R/forwarded.rs" \
     "                None => Voucher::Nobody," "                None => Voucher::Proxy," \
-    lib "only_a_verified_signature_vouches_on_the_tunnel|cookie_secure_takes_the_https_claim|origin_gate_takes_a_forwarded_host|throttle_client_is_the_signed_ip"
+    lib "only_a_verified_signature_vouches_on_the_tunnel|origin_gate_on_the_tunnel_ignores_a_forwarded_host|throttle_client_is_the_signed_ip"
 
 # ── family 1: the sign-in cookie's Secure (X-Forwarded-Proto) ──
-bite "cookie: any https claim marks the cookie Secure" "$R/forwarded.rs" \
-    "self.own_tls() || (self.vouched() && claims_https(headers_blob))" "self.own_tls() || claims_https(headers_blob)" \
-    lib "cookie_secure_takes_the_https_claim_only_with_a_signature"
-bite "cookie: the dispatcher reads the https claim raw" "$R/dispatcher.rs" \
-    "let request_secure = forwarded.secure(&req);" "let request_secure = super::forwarded::claims_https(&req);" \
-    "$EDGE" "a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed"
+# M1 (Kessel Steward): an https claim only makes the cookie stricter, so it
+# counts signed or not. The bites take Secure away where a claim was made.
+bite "cookie: an https claim needs a voucher" "$R/forwarded.rs" \
+    "self.own_tls() || claims_https(headers_blob)" "self.own_tls() || (self.vouched() && claims_https(headers_blob))" \
+    lib "cookie_secure_takes_any_https_claim_signed_or_not"
+bite "cookie: the dispatcher ignores the https claim" "$R/dispatcher.rs" \
+    "let request_secure = forwarded.secure(&req);" "let request_secure = forwarded.own_tls();" \
+    "$EDGE" "an_https_claim_marks_the_sign_in_cookie_secure_signed_or_not"
 
 # ── family 2: the cookie Origin gate (X-Forwarded-Host) ──
 bite "origin: any forwarded host counts" "$R/forwarded.rs" \
@@ -65,15 +67,15 @@ bite "origin: any forwarded host counts" "$R/forwarded.rs" \
             return None;
         }
         first_forwarded_host(headers_blob)" "        first_forwarded_host(headers_blob)" \
-    lib "origin_gate_takes_a_forwarded_host_only_with_a_signature"
+    lib "origin_gate_on_the_tunnel_ignores_a_forwarded_host"
 bite "origin: the gate reads X-Forwarded-Host raw" "$R/http.rs" \
     "if let Some(first) = facts.forwarded_host(headers_blob) {" \
     "if let Some(first) = extract_header(headers_blob, \"x-forwarded-host\").map(str::to_ascii_lowercase) {" \
-    lib "origin_gate_takes_a_forwarded_host_only_with_a_signature|every_forwarded_header_read_goes_through_the_one_reader"
+    lib "origin_gate_on_the_tunnel_ignores_a_forwarded_host|every_forwarded_header_read_goes_through_the_one_reader"
 bite "origin: the dispatcher's gate runs as a local caller" "$R/dispatcher.rs" \
     "super::http::cookie_origin_gate(cookie_gated, &headers_blob, &forwarded)" \
     "super::http::cookie_origin_gate(cookie_gated, &headers_blob, &super::forwarded::Facts::new(Ingress::Loopback, Some(std::net::IpAddr::from([127, 0, 0, 1])), &[]))" \
-    "$EDGE" "a_forwarded_host_counts_at_the_origin_gate_only_when_signed"
+    "$EDGE" "the_origin_gate_on_the_tunnel_judges_by_the_real_host"
 
 # ── family 3: the login throttle's client address (X-Forwarded-For) ──
 bite "throttle: an unvouched X-Forwarded-For names the client" "$R/forwarded.rs" \
@@ -99,6 +101,10 @@ bite "skin: the helper's splice passes the visitor's X-Forwarded-Proto" crates/k
 bite "skin: the gate's splice into the helper passes it too" crates/k2-daemon/src/site_gate/mod.rs \
     "let mode = crate::tunnel_tls_listener::nested_rewrite(&g.upstream, true, ip).await.unwrap_or(client_ip::Mode::Tunnel(ip));" \
     "let mode = client_ip::Mode::Tunnel(ip);" \
+    lib "a_skin_sites_helper_sees_k2s_own_forwarded_proto"
+bite "skin: the visitor's host, SSL, port and prefix claims reach the helper" crates/k2-daemon/src/client_ip.rs \
+    "Rule::Https(_) => is_owned(norm) || DOOR_OWNED.contains(&norm)," \
+    "Rule::Https(_) => is_owned(norm) || norm == \"x-forwarded-proto\"," \
     lib "a_skin_sites_helper_sees_k2s_own_forwarded_proto"
 
 rm -f "$bak" "$log"

@@ -1,10 +1,12 @@
-//! `routes::forwarded`: a forwarded host, scheme or client address counts
-//! on the tunnel only with a verified edge signature (0.46.20). Per family
-//! of reader: the sign-in cookie (`Secure`), the cookie Origin gate, the
-//! login throttle's client address, and the Host-only App routing. Each
-//! asks the same three things: an unsigned request with a made-up
-//! forwarded value is answered as its real Host; a validly signed one
-//! still works; a signature by a kid the key set doesn't hold is unsigned.
+//! `routes::forwarded`: a forwarded host or client address counts on the
+//! tunnel only with a verified edge signature (0.46.20). Per family of
+//! reader: the cookie Origin gate, the login throttle's client address and
+//! the Host-only App routing each ask the same three things: an unsigned
+//! request with a made-up forwarded value is answered as its real Host; a
+//! validly signed one still works; a signature by a kid the key set
+//! doesn't hold is unsigned. The sign-in cookie's `Secure` is the
+//! exception: an https claim can only make it stricter, so it counts
+//! signed or not (Kessel Steward M1).
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -91,17 +93,23 @@ fn only_a_verified_signature_vouches_on_the_tunnel() {
 
 // ── Family 1: the sign-in cookie's Secure (X-Forwarded-Proto) ───────
 
+/// An https claim only ever adds `Secure` (and with it the `__Host-`
+/// name), so it counts from anyone: unsigned, signed, an unknown kid, an
+/// unlisted LAN proxy, an App link. A false claim on plain http costs only
+/// the claimant their own cookie.
 #[test]
-fn cookie_secure_takes_the_https_claim_only_with_a_signature() {
+fn cookie_secure_takes_any_https_claim_signed_or_not() {
     let none: &[IpAddr] = &[];
     for claim in ["X-Forwarded-Proto: https\r\n", "Forwarded: for=198.51.100.7;proto=https\r\n"] {
-        let r = req(&format!("Host: rosson.k2.dev\r\n{claim}"));
+        let r = req(&format!("Host: shop.customer.example\r\n{claim}"));
         assert!(claims_https(&r), "{claim:?}");
-        assert!(!Facts::new(TUNNEL, lo(), none).secure(&r), "unsigned tunnel {claim:?}: its own scheme, http");
+        assert!(Facts::new(TUNNEL, lo(), none).secure(&r), "unsigned tunnel {claim:?}");
         let att = signed("203.0.113.9");
         assert!(Facts::new(TUNNEL, lo(), none).attested(Some(&att)).secure(&r), "signed {claim:?}");
         let other = unknown_kid("203.0.113.9");
-        assert!(!Facts::new(TUNNEL, lo(), none).attested(other.as_ref()).secure(&r), "unknown kid {claim:?}");
+        assert!(Facts::new(TUNNEL, lo(), none).attested(other.as_ref()).secure(&r), "unknown kid {claim:?}");
+        assert!(Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&r), "unlisted LAN proxy {claim:?}");
+        assert!(Facts::new(Ingress::App, lo(), none).secure(&r), "App link {claim:?}");
     }
 }
 
@@ -114,13 +122,9 @@ fn cookie_secure_follows_the_connections_own_scheme() {
     assert!(Facts::new(Ingress::TUNNEL_DAEMON_TLS, lo(), none).secure(&plain));
     assert!(Facts::new(Ingress::TUNNEL_DAEMON_TLS, lo(), none).secure(&says_http));
     assert!(!Facts::new(TUNNEL, lo(), none).secure(&plain));
-    // Loopback stays as it was: a local proxy's claim counts.
-    let https = req("Host: 127.0.0.1\r\nX-Forwarded-Proto: https\r\n");
-    assert!(Facts::new(Ingress::Loopback, lo(), none).secure(&https));
+    // No TLS here and no claim: plain http, on every listener.
     assert!(!Facts::new(Ingress::Loopback, lo(), none).secure(&plain));
-    // LAN: only a listed proxy's claim.
-    assert!(!Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&https));
-    assert!(Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), &[ip("10.0.0.7")]).secure(&https));
+    assert!(!Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&says_http));
     // A claim in the body is not a header.
     let in_body = "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nX-Forwarded-Proto: https\r\n";
     assert!(!claims_https(in_body));
@@ -148,24 +152,30 @@ fn unknown_or_unsigned_host(facts: &Facts, head: &str) -> String {
         .expect("a host")
 }
 
+/// On the tunnel the dispatcher's gate always judges by the real Host: it
+/// runs before any sign-in's signature is checked, so the `Facts` it gets
+/// there are unsigned, whatever the request carries. The signed and
+/// unknown-kid cases below are the reader's own rule (what `Facts` says
+/// once a signature verified), for any later reader; the gate never sees a
+/// signed `Facts` on the tunnel.
 #[test]
-fn origin_gate_takes_a_forwarded_host_only_with_a_signature() {
+fn origin_gate_on_the_tunnel_ignores_a_forwarded_host() {
     let none: &[IpAddr] = &[];
     let head = req("Host: rosson.k2.dev\r\nX-Forwarded-Host: evil.example\r\nX-Forwarded-Proto: https\r\nOrigin: https://evil.example\r\n");
     let unsigned = Facts::new(TUNNEL, lo(), none);
-    assert_eq!(gate(&head, &unsigned), "403", "unsigned: judged by its real Host");
+    assert_eq!(gate(&head, &unsigned), "403", "the gate's Facts on the tunnel: judged by its real Host");
     assert!(!origin_allowed("https://evil.example", &head, &unsigned));
     assert_eq!(unsigned.forwarded_host(&head), None);
     assert_eq!(unknown_or_unsigned_host(&unsigned, &head), "rosson.k2.dev");
 
+    // The reader's rule after a verified signature (not the gate's case).
     let att = signed("203.0.113.9");
     let edge = Facts::new(TUNNEL, lo(), none).attested(Some(&att));
-    assert_eq!(gate(&head, &edge), "pass", "signed: the edge named the browser's host");
     assert_eq!(edge.forwarded_host(&head).as_deref(), Some("evil.example"));
 
     let other = unknown_kid("203.0.113.9");
     let unknown = Facts::new(TUNNEL, lo(), none).attested(other.as_ref());
-    assert_eq!(gate(&head, &unknown), "403", "unknown kid: unsigned");
+    assert_eq!(unknown.forwarded_host(&head), None, "unknown kid: unsigned");
     assert_eq!(unknown_or_unsigned_host(&unknown, &head), "rosson.k2.dev");
 }
 
@@ -182,7 +192,7 @@ fn origin_gate_unsigned_still_takes_the_real_host_and_the_web_client() {
     let web = format!("https://{}", k2_core::hosts::app_host(SUB));
     let head = req(&format!("Host: {host}\r\nX-Forwarded-Host: {}\r\nOrigin: {web}\r\n", k2_core::hosts::app_host(SUB)));
     assert_eq!(gate(&head, &unsigned), "pass", "{head}");
-    // An https claim nobody vouches for still narrows (only refuses).
+    // An https claim, vouched for or not, narrows (it only refuses).
     let head = req("Host: app.customer.com\r\nX-Forwarded-Proto: https\r\nOrigin: http://app.customer.com\r\n");
     assert_eq!(gate(&head, &unsigned), "403");
     // The E2E splice ended TLS here: an http Origin is not this server's.
@@ -230,32 +240,197 @@ fn host_routing_reads_the_real_host_only() {
     assert!(host_is_web_app(&req(&format!("Host: {app}\r\n"))));
 }
 
-// ── One reader: no forwarded header is read anywhere else ───────────
+// ── One reader: no forwarded header is named anywhere else ──────────
+//
+// A source scan over every crate in the workspace (`crates/*/src`): a
+// string literal that IS a forwarded header's name (any case, `_` read as
+// `-`) is how code reads one, whether it is passed straight to a header
+// call, kept in a constant, split across lines or matched by prefix. Only
+// the files below may hold one. A literal that merely contains a name
+// (`"X-Forwarded-For: {ip}\r\n"`, a writer) is not a read.
 
-/// Header names whose value says where a request came from.
+/// Header names whose value says where a request came from or how it got
+/// here (`-` form, lowercase), and the bare prefix a `starts_with` uses.
 const FORWARDED_NAMES: &[&str] = &[
     "x-forwarded-host",
     "x-forwarded-proto",
     "x-forwarded-for",
     "x-forwarded-ssl",
     "x-forwarded-port",
-    "x-real-ip",
+    "x-forwarded-prefix",
+    "x-forwarded-server",
+    "x-forwarded",
+    "x-forwarded-",
     "forwarded",
+    "x-real-ip",
+    "cf-connecting-ip",
+    "true-client-ip",
+    "x-client-ip",
+    "x-cluster-client-ip",
+    "fastly-client-ip",
+    "x-original-host",
+    "x-original-forwarded-for",
+    "front-end-https",
 ];
 
-/// Calls that read one header by name.
-const HEADER_READS: &[&str] = &["extract_header(", "header_value(", "header_values(", "eq_ignore_ascii_case("];
+/// Files (under `crates/`) that may name one, and why. `*`: any name.
+const ALLOWED: &[(&str, &str, &str)] = &[
+    ("k2-daemon/src/routes/forwarded.rs", "*", "the one reader"),
+    ("k2-daemon/src/client_ip.rs", "*", "the rewrite into Apps and helpers: the names it drops and sets"),
+    ("k2-daemon/src/skin_gateway/mod.rs", "x-forwarded-proto", "the skin helper (its own loopback process); the tunnel's rewrite sets this header for it"),
+    ("k2-core/src/sources/lint.rs", "*", "the deny list a fetch source may not set"),
+    ("k2-daemon/src/vault/ssh_agent.rs", "forwarded", "a refusal reason (agent forwarding), not a header"),
+    ("k2-daemon/src/mail/forward.rs", "forwarded", "a mail count's JSON key, not a header"),
+    ("k2-daemon/src/apps/box_service_routes.rs", "forwarded", "a JSON key, not a header"),
+    ("k5-cli/src/families/app/walls.rs", "forwarded", "a JSON key, not a header"),
+    ("k5-cli/src/families/mail/forward.rs", "forwarded", "a mail count's JSON key, not a header"),
+];
 
-/// Files allowed to read them by name: the one reader, and the app
-/// sign-in helper (`k2-daemon --skin-gateway`, its own loopback-only
-/// process: no tunnel listener and no edge signature reach it).
-const ALLOWED: &[&str] = &["routes/forwarded.rs", "skin_gateway/mod.rs"];
-
-/// Production lines under `root` (test modules and test files left out)
-/// that read a forwarded header by name: `(file, line number, line)`.
-fn raw_forwarded_reads(root: &std::path::Path) -> Vec<(String, usize, String)> {
+/// Line ranges (1-based, inclusive) of `#[cfg(test)] mod … { … }` blocks.
+fn test_mod_lines(lines: &[&str]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
+    let mut i = 0;
+    while i < lines.len() {
+        let test_mod = lines[i].trim() == "#[cfg(test)]"
+            && lines.get(i + 1).is_some_and(|l| {
+                let t = l.trim_start();
+                (t.starts_with("mod ") || t.starts_with("pub mod ") || t.starts_with("pub(crate) mod ")) && t.ends_with('{')
+            });
+        if !test_mod {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut depth = 0i64;
+        i += 1;
+        while i < lines.len() {
+            depth += lines[i].matches('{').count() as i64 - lines[i].matches('}').count() as i64;
+            i += 1;
+            if depth <= 0 {
+                break;
+            }
+        }
+        out.push((start, i));
+    }
+    out
+}
+
+/// Whether `b[i]` starts a token (or follows a `b` that does: `br"…"`).
+fn starts_token(b: &[char], i: usize) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    match i.checked_sub(1).map(|j| b[j]) {
+        None => true,
+        Some('b') => i < 2 || !word(b[i - 2]),
+        Some(c) => !word(c),
+    }
+}
+
+/// Every string literal in Rust source `text` outside comments: `(line,
+/// contents)`. Char literals, lifetimes, raw strings and block comments
+/// are understood well enough for this scan.
+fn string_literals(text: &str) -> Vec<(usize, String)> {
+    let b: Vec<char> = text.chars().collect();
+    let (mut out, mut i, mut line) = (Vec::new(), 0usize, 1usize);
+    while i < b.len() {
+        let c = b[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+        } else if c == '/' && b.get(i + 1) == Some(&'/') {
+            while i < b.len() && b[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && b.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i < b.len() && !(b[i] == '*' && b.get(i + 1) == Some(&'/')) {
+                if b[i] == '\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            i += 2;
+        } else if c == '\'' {
+            // A char literal ('"', '\'', '\u{..}') or a lifetime.
+            if b.get(i + 1) == Some(&'\\') {
+                i += 2;
+                while i < b.len() && b[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+            } else if b.get(i + 2) == Some(&'\'') {
+                i += 3;
+            } else {
+                i += 1;
+            }
+        } else if c == 'r' && starts_token(&b, i) && matches!(b.get(i + 1), Some('"') | Some('#')) {
+            // A raw string r"…", r#"…"#.
+            let mut j = i + 1;
+            let mut hashes = 0;
+            while b.get(j) == Some(&'#') {
+                hashes += 1;
+                j += 1;
+            }
+            if b.get(j) != Some(&'"') {
+                i += 1;
+                continue;
+            }
+            let (start_line, mut s) = (line, String::new());
+            j += 1;
+            loop {
+                match b.get(j) {
+                    None => break,
+                    Some('"') if (0..hashes).all(|k| b.get(j + 1 + k) == Some(&'#')) => {
+                        j += 1 + hashes;
+                        break;
+                    }
+                    Some(&ch) => {
+                        if ch == '\n' {
+                            line += 1;
+                        }
+                        s.push(ch);
+                        j += 1;
+                    }
+                }
+            }
+            out.push((start_line, s));
+            i = j;
+        } else if c == '"' {
+            let (start_line, mut s) = (line, String::new());
+            i += 1;
+            while i < b.len() && b[i] != '"' {
+                if b[i] == '\\' && i + 1 < b.len() {
+                    s.push(b[i]);
+                    s.push(b[i + 1]);
+                    if b[i + 1] == '\n' {
+                        line += 1;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if b[i] == '\n' {
+                    line += 1;
+                }
+                s.push(b[i]);
+                i += 1;
+            }
+            out.push((start_line, s));
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Production string literals under `crates_dir/*/src` that name a
+/// forwarded header, outside [`ALLOWED`]: `(file, line, name)`.
+fn raw_forwarded_names(crates_dir: &std::path::Path) -> Vec<(String, usize, String)> {
+    let mut out = Vec::new();
+    let mut stack: Vec<std::path::PathBuf> = std::fs::read_dir(crates_dir)
+        .expect("read crates dir")
+        .map(|e| e.expect("dir entry").path().join("src"))
+        .filter(|p| p.is_dir())
+        .collect();
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("read src dir") {
             let path = entry.expect("dir entry").path();
@@ -263,43 +438,26 @@ fn raw_forwarded_reads(root: &std::path::Path) -> Vec<(String, usize, String)> {
                 stack.push(path);
                 continue;
             }
-            let rel = path.strip_prefix(root).expect("under src").to_string_lossy().replace('\\', "/");
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "tests.rs" || ALLOWED.contains(&rel.as_str()) {
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "tests.rs" {
                 continue;
             }
+            let rel = path.strip_prefix(crates_dir).expect("under crates").to_string_lossy().replace('\\', "/");
             let text = std::fs::read_to_string(&path).expect("read source");
             let lines: Vec<&str> = text.lines().collect();
-            let mut i = 0;
-            while i < lines.len() {
-                // A `#[cfg(test)] mod … {` block is test code: skip to its end.
-                let test_mod = lines[i].trim() == "#[cfg(test)]"
-                    && lines.get(i + 1).is_some_and(|l| {
-                        let t = l.trim_start();
-                        (t.starts_with("mod ") || t.starts_with("pub mod ") || t.starts_with("pub(crate) mod ")) && t.ends_with('{')
-                    });
-                if test_mod {
-                    let mut depth = 0i64;
-                    i += 1;
-                    while i < lines.len() {
-                        depth += lines[i].matches('{').count() as i64 - lines[i].matches('}').count() as i64;
-                        i += 1;
-                        if depth <= 0 {
-                            break;
-                        }
-                    }
+            let skip = test_mod_lines(&lines);
+            for (line, lit) in string_literals(&text) {
+                if skip.iter().any(|(a, z)| (*a..=*z).contains(&line)) {
                     continue;
                 }
-                let lower = lines[i].to_ascii_lowercase();
-                let code = lower.split("//").next().unwrap_or("");
-                for h in FORWARDED_NAMES {
-                    if let Some(at) = code.find(&format!("\"{h}\")")) {
-                        if HEADER_READS.iter().any(|r| code[..at].contains(r)) {
-                            out.push((rel.clone(), i + 1, lines[i].trim().to_string()));
-                        }
-                    }
+                let norm = lit.trim().to_ascii_lowercase().replace('_', "-");
+                if !FORWARDED_NAMES.contains(&norm.as_str()) {
+                    continue;
                 }
-                i += 1;
+                if ALLOWED.iter().any(|(f, n, _)| *f == rel && (*n == "*" || *n == norm)) {
+                    continue;
+                }
+                out.push((rel.clone(), line, norm));
             }
         }
     }
@@ -309,28 +467,59 @@ fn raw_forwarded_reads(root: &std::path::Path) -> Vec<(String, usize, String)> {
 
 #[test]
 fn every_forwarded_header_read_goes_through_the_one_reader() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let found = raw_forwarded_reads(&src);
+    let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates/").to_path_buf();
+    let found = raw_forwarded_names(&crates_dir);
     assert!(
         found.is_empty(),
-        "read forwarded headers through routes::forwarded::Facts (a value counts only from a proxy this daemon trusts; on the tunnel, a verified edge signature):\n{}",
-        found.iter().map(|(f, n, l)| format!("  {f}:{n}: {l}")).collect::<Vec<_>>().join("\n")
+        "read forwarded headers through k2-daemon's routes::forwarded::Facts (a host or client address counts only from a proxy this daemon trusts; on the tunnel, a verified edge signature), or add the file to ALLOWED with the reason:\n{}",
+        found.iter().map(|(f, n, h)| format!("  {f}:{n}: {h:?}")).collect::<Vec<_>>().join("\n")
     );
 }
 
-/// The scan itself finds a raw read (so an empty answer means something).
+/// The scan finds each shape of read (so an empty answer means something):
+/// a direct call, a constant, a call split over lines, a prefix match, an
+/// underscore spelling, a name off the first list, another crate; and it
+/// leaves out test modules, writers, comments and the allowed files.
 #[test]
-fn the_one_reader_scan_finds_a_raw_read() {
+fn the_one_reader_scan_finds_every_shape_of_read() {
     let dir = std::env::temp_dir().join(format!("k2-fwd-scan-{}", random_nonce()));
-    std::fs::create_dir_all(dir.join("routes")).expect("mkdir");
-    std::fs::write(
-        dir.join("routes/new_door.rs"),
-        "fn host(h: &str) -> Option<&str> {\n    extract_header(h, \"X-Forwarded-Host\")\n}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = header_value(h, \"x-forwarded-proto\"); }\n}\n",
+    for d in ["k2-daemon/src/routes", "k2-core/src", "k2-daemon/tests"] {
+        std::fs::create_dir_all(dir.join(d)).expect("mkdir");
+    }
+    let door = r##"const HOST_HEADER: &str = "X-Forwarded-Host";
+fn host(h: &str) -> Option<&str> { extract_header(h, HOST_HEADER) }
+fn proto(h: &str) -> Option<&str> {
+    header_value(
+        h,
+        "x-forwarded-proto",
     )
-    .expect("write");
-    std::fs::write(dir.join("routes/forwarded.rs"), "fn f() { extract_header(h, \"x-forwarded-host\") }\n").expect("write");
-    let found = raw_forwarded_reads(&dir);
+}
+fn any(n: &str) -> bool { n.starts_with("x-forwarded-") || n == "X_Real_IP" || n == r"Front-End-Https" }
+fn write(ip: &str) -> String { format!("X-Forwarded-For: {ip}\r\n") }
+fn quote(c: char) -> bool { c == '"' }
+// extract_header(h, "x-forwarded-host") in a comment
+#[cfg(test)]
+mod tests {
+    fn t() { let _ = header_value(h, "x-forwarded-proto"); }
+}
+"##;
+    std::fs::write(dir.join("k2-daemon/src/routes/new_door.rs"), door).expect("write");
+    std::fs::write(dir.join("k2-core/src/proxy.rs"), "pub const CLIENT: &str = \"cf-connecting-ip\";\n").expect("write");
+    std::fs::write(dir.join("k2-daemon/src/routes/forwarded.rs"), "fn f() { extract_header(h, \"x-forwarded-host\") }\n").expect("write");
+    std::fs::write(dir.join("k2-daemon/src/routes/new_door_tests.rs"), "fn t() { extract_header(h, \"forwarded\") }\n").expect("write");
+    std::fs::write(dir.join("k2-daemon/tests/it.rs"), "fn t() { extract_header(h, \"forwarded\") }\n").expect("write");
+    let found = raw_forwarded_names(&dir);
     std::fs::remove_dir_all(&dir).expect("clean up");
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!((found[0].0.as_str(), found[0].1), ("routes/new_door.rs", 2), "{found:?}");
+    let got: Vec<(&str, usize, &str)> = found.iter().map(|(f, n, h)| (f.as_str(), *n, h.as_str())).collect();
+    assert_eq!(
+        got,
+        vec![
+            ("k2-core/src/proxy.rs", 1, "cf-connecting-ip"),
+            ("k2-daemon/src/routes/new_door.rs", 1, "x-forwarded-host"),
+            ("k2-daemon/src/routes/new_door.rs", 6, "x-forwarded-proto"),
+            ("k2-daemon/src/routes/new_door.rs", 9, "front-end-https"),
+            ("k2-daemon/src/routes/new_door.rs", 9, "x-forwarded-"),
+            ("k2-daemon/src/routes/new_door.rs", 9, "x-real-ip"),
+        ]
+    );
 }

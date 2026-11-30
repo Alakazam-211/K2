@@ -1530,7 +1530,7 @@ pub(crate) async fn nested_rewrite(target: &str, opted_in: bool, client_ip: Opti
     let helper = tokio::task::spawn_blocking(move || crate::publish_runtime::is_skin_helper_target(&t))
         .await
         .unwrap_or_else(|e| {
-            log_debug!("[daemon/e2e] skin helper lookup for {target}: {e}");
+            log_debug!("[daemon/e2e] WARN skin helper lookup for {target}: {e} (raw splice)");
             false
         });
     if helper {

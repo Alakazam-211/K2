@@ -257,6 +257,7 @@ fn a_run_left_running_by_a_failed_final_write_is_failed_at_the_next_start() {
     let rig = Rig::new(true);
     let engine = rig.engine(collectors());
     let id = stuck_run(&rig, &engine);
+    rig.clock.fetch_add(60_000, Ordering::SeqCst);
     let next = engine.run_now(RunRequest::manual("daemon", RunScope::All)).expect("the next run");
     let store = engine.existing_store().expect("q").expect("store");
     let old = store.run(&id).expect("q").expect("row");

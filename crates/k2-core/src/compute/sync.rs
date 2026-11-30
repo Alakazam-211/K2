@@ -440,6 +440,46 @@ fn tags_into(root: &Path, commit: &str) -> Vec<(String, String)> {
 /// has is left out by git (the node has it from the bundle that brought
 /// that commit). Returns the bundle size.
 pub fn create_bundle(root: &Path, commit: &str, have: &[String], job_id: &str, out: &Path) -> Result<u64, String> {
+    create_bundle_waiting(root, commit, have, job_id, out, COMMIT_RETRY_WAIT)
+}
+
+/// How long [`create_bundle`] waits before it looks for a commit it didn't
+/// find once more (GH#95).
+const COMMIT_RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Name `commit` as `r` in the throwaway bundle repo, after checking that
+/// the workspace's objects (its alternate) have it. GH#95: back-to-back
+/// `--dirty` jobs from one working tree now and then failed `update_ref
+/// ... nonexistent object` within a second of placement, and the same job
+/// ran on a resubmit: git working in the workspace repo at that moment (a
+/// repack or gc moving the commit between loose objects and packs) can
+/// make it briefly unreadable here. One more look after `wait`; then a
+/// plain error that says to resubmit.
+fn name_commit(gd: &dyn Fn(&[&str]) -> Command, r: &str, commit: &str, wait: std::time::Duration) -> Result<(), String> {
+    let has = || {
+        let mut probe = gd(&["cat-file", "-e", &format!("{commit}^{{commit}}")]);
+        probe.stdout(Stdio::null()).stderr(Stdio::null());
+        probe.status().is_ok_and(|s| s.success())
+    };
+    let named = || run(gd(&["update-ref", r, commit]), "name the commit");
+    if has() {
+        match named() {
+            Ok(_) => return Ok(()),
+            Err(e) if !e.contains("nonexistent object") => return Err(e),
+            Err(_) => {}
+        }
+    }
+    std::thread::sleep(wait);
+    if has() && named().is_ok() {
+        return Ok(());
+    }
+    Err(format!(
+        "name the commit: commit {commit} isn't readable in the workspace's repository right now (looked twice, {} ms apart; git may have been repacking it). Nothing ran: submit the job again",
+        wait.as_millis()
+    ))
+}
+
+fn create_bundle_waiting(root: &Path, commit: &str, have: &[String], job_id: &str, out: &Path, retry_wait: std::time::Duration) -> Result<u64, String> {
     if !is_hex40(commit) || !job_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err("bad bundle request".to_string());
     }
@@ -461,7 +501,7 @@ pub fn create_bundle(root: &Path, commit: &str, have: &[String], job_id: &str, o
             c
         };
         let r = bundle_ref(job_id);
-        run(gd(&["update-ref", &r, commit]), "name the commit")?;
+        name_commit(&gd, &r, commit, retry_wait)?;
         let mut args: Vec<String> = vec!["bundle".into(), "create".into(), "-q".into(), out.display().to_string(), r.clone()];
         // The tags, named in the throwaway repo in one go (never in the
         // workspace's); if that fails the bundle goes without them.
@@ -646,6 +686,60 @@ mod tests {
         }
         // Same id, another remote: another cache.
         assert_ne!(project_key("w", Some("https://github.com/a/b")), project_key("w", Some("https://github.com/a/c")));
+    }
+
+    /// git with `input` on stdin (the same isolated config as [`g`]).
+    fn g_in(dir: &Path, args: &[&str], input: &str) -> String {
+        use std::io::Write;
+        let mut c = Command::new("git");
+        c.arg("-C").arg(dir).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+        let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("run git");
+        child.stdin.take().expect("stdin").write_all(input.as_bytes()).expect("write stdin");
+        let out = child.wait_with_output().expect("git output");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// GH#95: a commit the workspace's objects don't show at the first look
+    /// (git repacking it in that repo at that moment) is looked for once
+    /// more, and the bundle is made when it's there by then. Modelled with
+    /// a commit object written into the repo 200 ms after the first look.
+    #[test]
+    fn a_commit_that_appears_by_the_second_look_is_bundled() {
+        let d = temp("bundle-late");
+        let r = repo(&d);
+        let tree = g(&r, &["rev-parse", "HEAD^{tree}"]);
+        let parent = g(&r, &["rev-parse", "HEAD"]);
+        let body = format!("tree {tree}\nparent {parent}\nauthor t <t@t> 1700000000 +0000\ncommitter t <t@t> 1700000000 +0000\n\nlate\n");
+        let late = g_in(&r, &["hash-object", "-t", "commit", "--stdin"], &body);
+        assert!(resolve_commit(&r, &late).is_err(), "not in the repo yet");
+        let (r2, body2) = (r.clone(), body.clone());
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            g_in(&r2, &["hash-object", "-w", "-t", "commit", "--stdin"], &body2)
+        });
+        let out = d.join("late.bundle");
+        let n = create_bundle_waiting(&r, &late, &[], "job-late", &out, std::time::Duration::from_millis(1500)).expect("bundled on the second look");
+        assert_eq!(writer.join().expect("writer"), late);
+        assert!(n > 0);
+        let heads = g(&r, &["bundle", "list-heads", out.to_str().unwrap()]);
+        assert!(heads.contains(&format!("{late} refs/k2-compute/job-late")), "{heads}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// GH#95: still not there on the second look: a plain error that says
+    /// nothing ran and to submit again, never git's bare `update_ref failed`.
+    #[test]
+    fn a_commit_missing_twice_says_to_submit_again() {
+        let d = temp("bundle-missing");
+        let r = repo(&d);
+        let out = d.join("missing.bundle");
+        let t0 = std::time::Instant::now();
+        let e = create_bundle_waiting(&r, &"e".repeat(40), &[], "job-missing", &out, std::time::Duration::from_millis(100)).expect_err("no such commit");
+        assert!(t0.elapsed() >= std::time::Duration::from_millis(100), "it waited before the second look");
+        assert!(e.starts_with("name the commit: commit eeee") && e.contains("isn't readable") && e.contains("Nothing ran: submit the job again"), "{e}");
+        assert!(!out.exists(), "no bundle");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

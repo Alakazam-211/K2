@@ -81,7 +81,14 @@ fn a_snapshot_end_waits_for_its_log() {
     release_held_ends(Instant::now() + HELD_END_MAX / 2);
     assert_eq!(state_of(&b.id), ("running".to_string(), None), "still within the limit");
     release_held_ends(Instant::now() + HELD_END_MAX + Duration::from_secs(1));
-    assert_eq!(state_of(&b.id), ("done".to_string(), Some(0)), "applied at the limit");
+    // GH#91: applied at the limit, but never as a clean pass: its log
+    // never came, so it ends failed/log_incomplete (the node's exit kept).
+    assert_eq!(state_of(&b.id), ("failed".to_string(), Some(0)), "applied at the limit, not as done");
+    let row = store::job_by_id(&db.lock(), &b.id).expect("row");
+    assert_eq!(row.reason.as_deref(), Some(k2_core::compute::retry::LOG_INCOMPLETE), "{row:?}");
+    let detail = row.detail.clone().unwrap_or_default();
+    assert!(detail.contains("reported exit 0") && detail.contains("not reported as a pass"), "{detail}");
+    assert!(!compute::result::ok(&row, None), "never ok");
     assert!(held_ends(|m| !m.contains_key(&(b.id.clone(), b.generation as u32))));
 }
 

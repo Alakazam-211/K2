@@ -2276,11 +2276,11 @@ fn held_ends<T>(f: impl FnOnce(&mut HashMap<(String, u32), HeldEnd>) -> T) -> T 
     f(g.get_or_insert_with(HashMap::new))
 }
 
-fn apply_ledger_row(node_id: &str, j: &frames::LedgerJob) {
+fn apply_ledger_row(node_id: &str, j: &frames::LedgerJob, detail: Option<&str>) {
     // The node's ledger times (CE-5): a job that ended while this server
     // slept is heard here, with its real end.
     let at = if j.state.is_terminal() { j.ended_at } else { j.started_at };
-    apply_observation(node_id, &j.job_id, j.generation, j.state, j.reason.as_deref(), None, j.exit.as_ref(), None, None, NodeTimes { at, started_at: j.started_at });
+    apply_observation(node_id, &j.job_id, j.generation, j.state, j.reason.as_deref(), detail, j.exit.as_ref(), None, None, NodeTimes { at, started_at: j.started_at });
 }
 
 /// Does this snapshot end wait for its log? Only an attempt this server
@@ -2296,7 +2296,8 @@ fn end_waits_for_log(node_id: &str, j: &frames::LedgerJob) -> bool {
 }
 
 /// Apply the held snapshot ends whose log never came within
-/// [`HELD_END_MAX`] (the ticker; `now` is a parameter for tests).
+/// [`HELD_END_MAX`] (the ticker; `now` is a parameter for tests). A `done`
+/// among them ends `failed/log_incomplete`, never a clean pass (GH#91).
 pub fn release_held_ends(now: Instant) {
     let due: Vec<HeldEnd> = held_ends(|m| {
         let keys: Vec<(String, u32)> = m.iter().filter(|(_, h)| now.duration_since(h.since) >= HELD_END_MAX).map(|(k, _)| k.clone()).collect();
@@ -2304,7 +2305,8 @@ pub fn release_held_ends(now: Instant) {
     });
     for h in due {
         log_debug!("[compute] job {} gen {}: its log didn't arrive within {} s of its end; ending it with what's stored", h.job.job_id, h.job.generation, HELD_END_MAX.as_secs());
-        apply_ledger_row(&h.node_id, &h.job);
+        let (end, detail) = crate::compute_ws_ends::without_its_log(&h.job, HELD_END_MAX.as_secs());
+        apply_ledger_row(&h.node_id, &end, detail.as_deref());
     }
 }
 
@@ -2318,7 +2320,7 @@ fn on_snapshot(node_id: &str, s: JobsSnapshot, seen: &mut HashSet<String>) {
             held_ends(|m| m.insert((j.job_id.clone(), j.generation), HeldEnd { node_id: node_id.to_string(), job: j.clone(), since: Instant::now() }));
             continue;
         }
-        apply_ledger_row(node_id, j);
+        apply_ledger_row(node_id, j, None);
     }
     if !s.last {
         return;
@@ -2372,9 +2374,10 @@ pub fn send_cancel_if_not_started(node_id: &str, job_id: &str, generation: i64, 
 
 /// A node still has an attempt this controller already ended or moved on
 /// from (it was `node_lost`, a newer attempt replaced it, or its ask went
-/// unanswered and K2 settled it): tell it to stop, so a lost node never
-/// keeps a slot busy for nothing and a job never runs twice. On a
-/// reattach's snapshot and on every live state.
+/// unanswered and K2 settled it), or one it has no record of (GH#91,
+/// [`crate::compute_ws_ends::attempt_is_stale`]): tell it to stop, so a
+/// lost node never keeps a slot busy for nothing and a job never runs
+/// twice. On a reattach's snapshot and on every live state.
 fn stop_stale(node_id: &str, job_id: &str, generation: u32, state: JobState) {
     if state.is_terminal() {
         return;
@@ -2382,9 +2385,7 @@ fn stop_stale(node_id: &str, job_id: &str, generation: u32, state: JobState) {
     let stale = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        store::job_by_id(&conn, job_id).is_some_and(|row| {
-            (row.generation as u32) > generation || (row.node_id != node_id) || (row.generation as u32 == generation && row.is_terminal())
-        })
+        crate::compute_ws_ends::attempt_is_stale(store::job_by_id(&conn, job_id).as_ref(), node_id, generation)
     };
     if stale {
         send_superseded(node_id, job_id, generation);

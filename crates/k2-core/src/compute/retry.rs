@@ -163,9 +163,17 @@ pub fn retry_elsewhere_only(reason: Option<&str>) -> bool {
 /// release: infrastructure, retried, never the node's fault.
 const NO_STRIKE_REASONS: &[&str] = &[
     super::proto::share::codes::NODE_UPDATE,
+    // GH#91: the end's log never reached this server (the link's fault).
+    LOG_INCOMPLETE,
     super::proto::secret::codes::UNAVAILABLE,
     super::proto::secret::codes::VAULT_LOCKED,
 ];
+
+/// `failed/log_incomplete` (GH#91, 0.46.20): a node reported the job done,
+/// but its log never reached this server within the held end's wait, so
+/// the stored log stops short. Never a clean pass: infrastructure (retried
+/// when the job allows it), never a strike against the node.
+pub const LOG_INCOMPLETE: &str = "log_incomplete";
 
 /// Does this end count against the node (quarantine)?
 pub fn counts_against_node(state: JobState, reason: Option<&str>) -> bool {

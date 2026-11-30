@@ -528,6 +528,7 @@ pub mod compute_sim {
 }
 pub mod compute_tenant_guard;
 pub mod compute_ws;
+pub mod compute_ws_ends;
 // K2 vault (prd-k2-vault-v1): daemon glue + `/cli/vault/*`.
 pub mod vault;
 pub mod vault_handoff_routes;

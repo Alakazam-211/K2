@@ -2858,7 +2858,7 @@ mod tests {
         );
         assert!(line[actor_lock..role].contains("'pass-a'"), "{line}");
         assert!(!rec.contains(&dentist_b), "{rec}");
-        assert!(!rec.contains("set_config("), "no GUC stamp: {rec}");
+        assert!(!rec.replace("pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true)", "").contains("set_config("), "no GUC stamp (the wrapper only pins its own search_path): {rec}");
 
         let got = ops::dump_get_row(&ops, &secrets, &pid, "example", "a", Some(&actor_b))
             .expect("guest get");
@@ -2999,7 +2999,7 @@ mod tests {
                 rec.contains("INSERT INTO pg_temp.k2_principal_lock") && rec.contains(pid),
                 "session gated dump GET locks this principal: {rec}"
             );
-            assert!(!rec.contains("set_config("), "{rec}");
+            assert!(!rec.replace("pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true)", "").contains("set_config("), "{rec}");
 
             let sales = routes::handle_dump_rows_gated(
                 &store_ws_params(&sales_h, &[("table", "example"), ("id", "a")]),
@@ -3894,7 +3894,7 @@ mod tests {
                 .expect("statement_timeout");
             let user = line.find("SELECT $1::text").expect("user sql");
             let exec = line.find("SELECT * FROM pg_temp.k2_guest()").expect("definer wrapper call");
-            let values = line.find("ARRAY['''alice''']::text[]").expect("values in the wrapper's USING list");
+            let values = line.find("ARRAY['''alice''']::pg_catalog.text[]").expect("values in the wrapper's USING list");
             assert!(
                 lock < user && user < values && values < role && role < timeout && timeout < exec,
                 "lock, user sql (PREPARE, parse only), the wrapper with its values, SET ROLE, timeout, then the wrapper call: {line}"

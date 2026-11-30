@@ -831,7 +831,7 @@ RESET ROLE;"#
             let r = q(&b, sql, params);
             results.push((label, want(r.status != "200 OK" && r.body.contains("wrong number of parameters"), format!("{} {}", r.status, r.body))));
         }
-        let quoted = su(&db, &format!("CREATE SCHEMA \"a,b\"; GRANT USAGE ON SCHEMA \"a,b\" TO PUBLIC; ALTER ROLE \"{db}_migrator\" IN DATABASE \"{db}\" SET search_path = '\"a,b\"', public;"));
+        let quoted = su(&db, &format!("CREATE SCHEMA \"a,b\"; GRANT USAGE ON SCHEMA \"a,b\" TO PUBLIC; ALTER ROLE \"{db}_migrator\" IN DATABASE \"{db}\" SET search_path = 'a,b', public;"));
         let sp = q(&b, "SELECT current_setting('search_path') AS sp", serde_json::json!([]));
         let _ = su(&db, &format!("ALTER ROLE \"{db}_migrator\" IN DATABASE \"{db}\" RESET search_path; DROP SCHEMA \"a,b\";"));
         results.push((

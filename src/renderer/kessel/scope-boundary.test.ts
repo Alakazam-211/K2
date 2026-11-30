@@ -82,8 +82,7 @@ const RAW_TRANSPORT_ALLOWLIST: Record<string, string> = {
   'components/Settings/lib/account-db-daemon.ts': 'raw /cli/tunnel/config fetch via getLocalDaemonWs() (the account session is this machine\'s, like the Tunnel panel)',
   // 0.45.4 compute: the K2 account's enroll-ticket endpoint (k2.dev), not a daemon.
   'components/Settings/lib/compute-account.ts': 'K2 account enroll-ticket API, not a daemon',
-  'components/Settings/CustomThemeCreator.tsx': 'example code inside a prompt string',
-  'components/Settings/sections/CodeEditorSettingsSection.tsx': 'example code inside a prompt string',
+  'components/Settings/preview-code.ts': 'example code inside a prompt string',
   'hooks/useGit.ts': 'a local function named fetch (git refresh)',
   'dev/room-frame-probe.ts': 'dev-only P1.5 probe, not shipped',
   'lib/zen/zen-lib-loader.ts':

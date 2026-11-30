@@ -7,7 +7,6 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { BRAND_ID, CLI_ALIASES, CLI_NAME, COMPANY_NAME, CONTACT_EMAIL, PRODUCT_LOCKUP, PRODUCT_NAME, PUBLIC_SITE, RELEASE_REPO, SUPPORT_EMAIL } from './brand'
 
@@ -677,7 +676,7 @@ describe('the web loader and the bundle page take the brand product name', () =>
   })
 
   it('brands the bundle page the same way (viteBrandValues transformIndexHtml)', async () => {
-    const mod = await import(pathToFileURL(SCRIPT).href)
+    const mod = await import(/* @vite-ignore */ SCRIPT)
     const page = readFileSync(join(ROOT, 'src/renderer/index.html'), 'utf8')
     const out = mod.brandWebText(page, { product: 'Globex Desk' })
     expect(out).toContain('<title>Globex Desk</title>')

@@ -53,15 +53,19 @@ fn a_fenced_view_reads_only_the_resolver_folders_of_run() {
 fn a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel() {
     const VIEW: &str = "K2_TEST_RUN_FENCE_VIEW";
     const OPS: &str = "K2_TEST_RUN_FENCE_OPS";
+    const OUT: &str = "K2_TEST_RUN_FENCE_OUT";
     let read = |p: &Path| std::fs::read(p).map(|_| ()).map_err(|e| format!("{:?}", e.kind()));
     let list = |p: &Path| std::fs::read_dir(p).map(|_| ()).map_err(|e| format!("{:?}", e.kind()));
-    if let (Ok(view), Ok(ops)) = (std::env::var(VIEW), std::env::var(OPS)) {
+    if let (Ok(view), Ok(ops), Ok(out)) = (std::env::var(VIEW), std::env::var(OPS), std::env::var(OUT)) {
+        use std::io::Write;
         let view: FenceView = serde_json::from_str(&view).expect("the view");
         let ops: Vec<(String, PathBuf)> = serde_json::from_str(&ops).expect("the ops");
+        // The results file is opened before the fence (it is outside it).
+        let mut f = std::fs::File::create(&out).expect("the results file");
         apply_fence(&view).expect("the fence applies");
         for (kind, p) in ops {
             let r = if kind == "list" { list(&p) } else { read(&p) };
-            println!("K2FENCE {kind} {} {}", p.display(), r.err().unwrap_or_else(|| "ok".into()));
+            writeln!(f, "{kind} {} {}", p.display(), r.err().unwrap_or_else(|| "ok".into())).expect("a result line");
         }
         std::process::exit(0);
     }
@@ -90,12 +94,15 @@ fn a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel() {
         .args(["--exact", "agent_fence::run_tests::a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
         .env(VIEW, serde_json::to_string(&view).unwrap())
         .env(OPS, serde_json::to_string(&ops).unwrap())
+        .env(OUT, root.join("results"))
         .output()
         .expect("the child runs");
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(out.status.success(), "the child failed: {stdout}{}", String::from_utf8_lossy(&out.stderr));
-    let got: Vec<&str> = stdout.lines().filter_map(|l| l.strip_prefix("K2FENCE ")).map(|l| l.rsplit(' ').next().unwrap()).collect();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "the child failed: {said}");
+    let stdout = std::fs::read_to_string(root.join("results")).unwrap_or_else(|e| panic!("the child wrote no results ({e}): {said}"));
+    let got: Vec<&str> = stdout.lines().map(|l| l.rsplit(' ').next().unwrap()).collect();
     assert_eq!(got.len(), ops.len(), "one line per op: {stdout}");
+    eprintln!("fenced child:\n{stdout}");
     assert_eq!(got[0], "ok", "/etc/resolv.conf (-> {}) reads fenced: {stdout}", real.display());
     assert_eq!(got[1], "ok", "{} reads fenced: {stdout}", real.display());
     assert_ne!(got[2], "ok", "{} under /run is refused fenced: {stdout}", file.display());

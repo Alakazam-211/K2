@@ -189,16 +189,20 @@ fn op(kind: &str, p: &Path) -> Result<(), String> {
 fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel() {
     const VIEW: &str = "K2_TEST_CLAUDE_FENCE_VIEW";
     const OPS: &str = "K2_TEST_CLAUDE_FENCE_OPS";
-    if let (Ok(view), Ok(ops)) = (std::env::var(VIEW), std::env::var(OPS)) {
+    const OUT: &str = "K2_TEST_CLAUDE_FENCE_OUT";
+    if let (Ok(view), Ok(ops), Ok(out)) = (std::env::var(VIEW), std::env::var(OPS), std::env::var(OUT)) {
+        use std::io::Write;
         let view: FenceView = serde_json::from_str(&view).expect("the view");
         let ops: Vec<(String, PathBuf)> = serde_json::from_str(&ops).expect("the ops");
+        // The results file is opened before the fence (it is outside it).
+        let mut f = std::fs::File::create(&out).expect("the results file");
         apply_fence(&view).expect("the fence applies");
         for (kind, p) in ops {
             let got = match op(&kind, &p) {
                 Ok(()) => "ok".to_string(),
                 Err(e) => e,
             };
-            println!("K2FENCE {kind} {} {got}", p.display());
+            writeln!(f, "{kind} {} {got}", p.display()).expect("a result line");
         }
         std::process::exit(0);
     }
@@ -219,16 +223,20 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
         prepare_claude_home(&i);
         let view = default_view_in(&i, &[]).expect("the fenced view");
         let ops_json: Vec<(String, PathBuf)> = ops.iter().map(|(k, p)| (k.to_string(), p.clone())).collect();
+        let results = root.join(format!("results-{}", uuid::Uuid::new_v4().simple()));
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "agent_fence::claude_tests::a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
             .env(VIEW, serde_json::to_string(&view).unwrap())
             .env(OPS, serde_json::to_string(&ops_json).unwrap())
+            .env(OUT, &results)
             .output()
             .expect("the child runs");
-        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-        assert!(out.status.success(), "the child failed: {stdout}{}", String::from_utf8_lossy(&out.stderr));
-        let got: Vec<String> = stdout.lines().filter_map(|l| l.strip_prefix("K2FENCE ")).map(|l| l.rsplit(' ').next().unwrap().to_string()).collect();
-        assert_eq!(got.len(), ops.len(), "one line per op: {stdout}");
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "the child failed: {said}");
+        let text = std::fs::read_to_string(&results).unwrap_or_else(|e| panic!("the child wrote no results ({e}): {said}"));
+        let got: Vec<String> = text.lines().map(|l| l.rsplit(' ').next().unwrap().to_string()).collect();
+        assert_eq!(got.len(), ops.len(), "one line per op: {text}");
+        eprintln!("fenced child ({}):\n{text}", ws.display());
         got
     };
     for (what, cfg, env) in [

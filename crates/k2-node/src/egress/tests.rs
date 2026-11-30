@@ -478,11 +478,13 @@ async fn stopping_closes_open_tunnels_with_their_bytes() {
 
 #[tokio::test]
 async fn upstream_failures_say_so() {
-    // A port nothing listens on, admitted as public.
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    // A port nothing listens on, admitted as public. Reserved and refused
+    // while the guard lives: held to the end.
+    let closed = crate::util::ClosedPort::new();
+    let dead = closed.addr();
     let (r, _) = scripted(BTreeMap::new());
-    let p = proxy(Policy::new(r, no_lan()).with_test_public(vec![free])).await;
-    let (_, head) = connect(&p, &free.to_string()).await;
+    let p = proxy(Policy::new(r, no_lan()).with_test_public(vec![dead])).await;
+    let (_, head) = connect(&p, &dead.to_string()).await;
     assert!(head.starts_with("HTTP/1.1 502") && head.contains("connect_failed"), "{head}");
     let (_, head) = connect(&p, "nosuch.example.com:443").await;
     assert!(head.starts_with("HTTP/1.1 502") && head.contains("dns_failed"), "{head}");

@@ -360,6 +360,102 @@ pub fn walk_files(dir: &std::path::Path, f: &mut dyn FnMut(&std::path::Path)) {
     }
 }
 
+/// Test helper: a `127.0.0.1` TCP port that is reserved but not listening.
+/// A connect to it is refused at once, and no other test can take it while
+/// the guard lives. Never bind a listener and drop it for this: a parallel
+/// test can be handed that port before the connect (docs/testing.md rule 8).
+///
+/// The mechanism of `k2_core::test_env::ClosedPort` (this crate never links
+/// k2-core), IPv4 only: the port is the local end of a loopback connection
+/// the guard owns. A connected socket matches only its own peer, so a SYN
+/// from anyone else finds no socket and every kernel answers with a reset.
+/// The port comes from [`CLOSED_PORTS`], so no bind to port 0 is handed it.
+#[cfg(test)]
+pub(crate) struct ClosedPort {
+    addr: std::net::SocketAddr,
+    _fd: std::os::fd::OwnedFd,
+    _peer: std::net::TcpStream,
+}
+
+/// Where [`ClosedPort`] takes its ports: below every default ephemeral
+/// range (macOS 49152+, Linux 32768+) and above the job port pool
+/// (`JOB_PORT_FIRST` 20000, 120 blocks of 100) and the egress pool.
+#[cfg(test)]
+const CLOSED_PORTS: std::ops::Range<u16> = 32000..32768;
+
+#[cfg(test)]
+impl ClosedPort {
+    /// Reserve a closed `127.0.0.1` port.
+    pub(crate) fn new() -> Self {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let span = u32::from(CLOSED_PORTS.end - CLOSED_PORTS.start);
+        // Spread parallel test binaries over the range (pid), then walk it.
+        let base = std::process::id().wrapping_mul(2654435761) % span;
+        let mut last = None;
+        for _ in 0..span {
+            let port = CLOSED_PORTS.start + ((base + NEXT.fetch_add(1, Ordering::Relaxed)) % span) as u16;
+            match closed_port_at(port) {
+                Ok((fd, peer)) => {
+                    return Self { addr: (std::net::Ipv4Addr::LOCALHOST, port).into(), _fd: fd, _peer: peer };
+                }
+                Err(e) if e.raw_os_error() == Some(libc::EADDRINUSE) => last = Some(e),
+                Err(e) => panic!("reserve 127.0.0.1:{port}: {e}"),
+            }
+        }
+        panic!("no free port in {CLOSED_PORTS:?}: {last:?}");
+    }
+
+    /// The reserved address, `127.0.0.1:<port>`.
+    pub(crate) fn addr(&self) -> std::net::SocketAddr {
+        self.addr
+    }
+}
+
+/// A TCP socket bound to `127.0.0.1:port` and connected to a private
+/// loopback listener, plus that connection's accepted end.
+#[cfg(test)]
+fn closed_port_at(port: u16) -> std::io::Result<(std::os::fd::OwnedFd, std::net::TcpStream)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // The private peer: bound first so its own port is never `port`.
+    let peer_listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let peer_port = peer_listener.local_addr()?.port();
+    let sockaddr = |p: u16| {
+        // SAFETY: all zeroes is a valid sockaddr_in.
+        let mut a: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+        {
+            a.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+        }
+        a.sin_family = libc::AF_INET as libc::sa_family_t;
+        a.sin_port = p.to_be();
+        a.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+        a
+    };
+    let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+    let local = sockaddr(port);
+    let peer = sockaddr(peer_port);
+    // SAFETY: plain socket syscalls on a fresh fd this function owns; each
+    // pointer is to a sockaddr_in that lives across the call, of length `len`.
+    let fd = unsafe {
+        let raw = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+        if raw < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let fd = OwnedFd::from_raw_fd(raw);
+        libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
+        if libc::bind(fd.as_raw_fd(), &local as *const libc::sockaddr_in as *const libc::sockaddr, len) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if libc::connect(fd.as_raw_fd(), &peer as *const libc::sockaddr_in as *const libc::sockaddr, len) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        fd
+    };
+    let (accepted, _) = peer_listener.accept()?;
+    Ok((fd, accepted))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

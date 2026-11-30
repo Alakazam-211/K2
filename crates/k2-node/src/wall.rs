@@ -1690,9 +1690,9 @@ mod tests {
     /// The check's own refusal for a connect that fails (not dropped).
     #[test]
     fn a_refused_loopback_connect_is_named() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = l.local_addr().unwrap();
-        drop(l);
+        // Reserved and refused while the guard lives: held to the end.
+        let closed = crate::util::ClosedPort::new();
+        let addr = closed.addr();
         let e = super::loopback_connect(addr, std::time::Duration::from_secs(2)).expect_err("nothing listens there");
         assert!(e.contains(&format!("a connect to {addr}")) && e.contains("failed"), "{e}");
     }

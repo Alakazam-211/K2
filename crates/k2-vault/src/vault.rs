@@ -3223,6 +3223,13 @@ impl LocalVault {
 
     // ── redactor (KV33) ─────────────────────────────────────────────
 
+    /// A count that moves on every committed vault change (each write goes
+    /// through `mutate_inner`, and a rekey): a cached view of secrets or
+    /// grants (the ssh agent's listing) is stale once it differs.
+    pub fn change_generation(&self) -> u64 {
+        self.redactor_gen.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Exact-value matcher over every active `user` value (≥ 8 bytes).
     pub fn redactor(&self) -> Arc<Redactor> {
         if let Some(r) = self.redactor.lock().as_ref() {

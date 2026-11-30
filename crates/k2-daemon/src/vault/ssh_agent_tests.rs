@@ -531,9 +531,11 @@ fn stalled_and_idle_connections_are_closed() {
     stop_dir(&dir);
 }
 
-/// Round 2 (5): listings and refused signs are throttled per session
-/// before any vault work; a session that keeps getting refused is refused
-/// even a good signature until its window passes.
+/// Round 2 (5), with K2 Web A1: listings cost the vault at most one read a
+/// second per socket (a burst is answered from that read, never refused);
+/// refused signs are throttled per session before any vault work, and a
+/// session that keeps getting refused is refused even a good signature
+/// until its window passes, each refusal in the audit.
 #[test]
 fn listings_and_refusals_are_throttled_per_session() {
     let _env = k2_core::test_env::lock();
@@ -544,16 +546,24 @@ fn listings_and_refusals_are_throttled_per_session() {
     let sid = uuid::Uuid::new_v4().to_string();
     let dir = session_dir(&t, &sid);
     let sock = start(&v, sess(&w, &sid), &sid, &dir).expect("start");
+    let reads = LIST_READS.load(std::sync::atomic::Ordering::SeqCst);
+    let gen = v.change_generation();
+    let t0 = Instant::now();
     let mut c = Client::connect(&sock);
     let blob = blob_of(&c.identities(), "TH_KEY");
-    let mut failed = 0;
-    for _ in 0..30 {
+    for i in 0..30 {
         let r = c.call(&client::identities()).expect("answer");
-        if r == vec![proto::FAILURE] {
-            failed += 1;
-        }
+        assert_eq!(r.first(), Some(&proto::IDENTITIES_ANSWER), "listing {i} of a burst is answered");
     }
-    assert!(failed >= 10, "listings past {IDS_PER_SECOND}/s are refused ({failed} of 30)");
+    let read = LIST_READS.load(std::sync::atomic::Ordering::SeqCst) - reads;
+    let windows = t0.elapsed().as_millis() / LIST_FRESH.as_millis() + 1;
+    // Other tests may write to the shared test vault meanwhile; each change
+    // allows one more read.
+    let changes = v.change_generation() - gen;
+    assert!(read as u128 <= windows + changes as u128, "31 listings in {:?} read the vault {read} times ({changes} vault changes)", t0.elapsed());
+    // A vault change lists at once, inside the fresh second: a new key shows up.
+    put_key(&v, &w, "TH_KEY2", &testkeys::ed25519(), Delivery::Agent);
+    blob_of(&Client::connect(&sock).identities(), "TH_KEY2");
     // Ten refused signs (an unknown key), then a good one is refused too.
     let t0 = Instant::now();
     for i in 0..REFUSALS_PER_SECOND {
@@ -561,8 +571,130 @@ fn listings_and_refusals_are_throttled_per_session() {
     }
     assert_eq!(c.sign(&blob, b"good", 0), None, "refusal budget spent");
     assert!(t0.elapsed() < Duration::from_millis(900), "too slow to mean anything");
+    v.flush_rollups();
+    let me = sess(&w, &sid).label();
+    let outcomes: Vec<String> = v
+        .audit(&AuditQuery { limit: Some(5000), ..Default::default() }, &Actor::Owner)
+        .expect("audit")
+        .into_iter()
+        .filter(|r| r.action == "sign" && r.actor == me)
+        .map(|r| r.outcome)
+        .collect();
+    assert!(outcomes.iter().any(|o| o == "deny:not_granted"), "{outcomes:?}");
+    assert!(outcomes.iter().any(|o| o == "deny:refused_too_often"), "the budget refusal is audited: {outcomes:?}");
     std::thread::sleep(Duration::from_millis(1100));
     let mut c2 = Client::connect(&sock);
     assert!(c2.sign(&blob, b"good", 0).is_some(), "the next second it signs again");
+    stop_dir(&dir);
+}
+
+/// K2 Web A1: a connection over MAX_CONNS, a stalled frame and a bad
+/// length are each closed with an audit entry; a normal end (EOF) isn't.
+#[test]
+fn every_abnormal_close_is_audited() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let t = k2_vault::fsutil::TestDir::new("agent-closes");
+    let w = ws();
+    put_key(&v, &w, "CL_KEY", &testkeys::ed25519(), Delivery::Agent);
+    let sid = uuid::Uuid::new_v4().to_string();
+    let dir = session_dir(&t, &sid);
+    let d = Deadlines { frame: Duration::from_millis(400), idle: Duration::from_secs(30) };
+    let sock = start_with(&v, sess(&w, &sid), &sid, &dir, d).expect("start");
+    // MAX_CONNS held open (each proven served), then one more: closed.
+    let mut held: Vec<Client> = (0..MAX_CONNS).map(|_| Client::connect(&sock)).collect();
+    for c in &mut held {
+        assert_eq!(c.identities().len(), 1);
+    }
+    let mut over = Client::connect(&sock);
+    assert!(over.closed(), "the connection past MAX_CONNS is closed");
+    drop(held);
+    // Their serving threads see the EOF and give the slots back.
+    std::thread::sleep(Duration::from_millis(500));
+    // A stalled frame, and a zero length.
+    let mut stalled = Client::connect(&sock);
+    stalled.s.write_all(&[0, 0]).expect("write");
+    assert!(stalled.closed());
+    let mut zero = Client::connect(&sock);
+    zero.s.write_all(&[0, 0, 0, 0]).expect("write");
+    assert!(zero.closed());
+    // A normal end writes nothing.
+    drop(Client::connect(&sock));
+    std::thread::sleep(Duration::from_millis(200));
+    v.flush_rollups();
+    let me = sess(&w, &sid).label();
+    let mut outcomes: Vec<String> = v
+        .audit(&AuditQuery { limit: Some(5000), ..Default::default() }, &Actor::Owner)
+        .expect("audit")
+        .into_iter()
+        .filter(|r| r.action == "sign" && r.actor == me)
+        .map(|r| r.outcome)
+        .collect();
+    outcomes.sort();
+    assert_eq!(outcomes, vec!["closed:bad_length", "closed:frame_deadline", "deny:too_many_connections"]);
+    stop_dir(&dir);
+}
+
+/// One ssh login as `ssh -o BatchMode=yes` drives the agent: its own
+/// connection, a listing, then one signature with the listed key. `Err`
+/// names the step that failed (the login would close preauth).
+fn ssh_login(sock: &Path, name: &str, n: usize) -> Result<(), String> {
+    let mut c = Client::connect(sock);
+    let listed = c.call(&client::identities()).ok_or("closed at the listing")?;
+    if listed.first() != Some(&proto::IDENTITIES_ANSWER) {
+        return Err(format!("listing answered {:?}", listed.first()));
+    }
+    let ids = client::parse_identities(&listed).map_err(|e| format!("listing: {e:?}"))?;
+    let blob = ids.iter().find(|(_, n)| n == name).ok_or("the key wasn't listed")?.0.clone();
+    match c.sign(&blob, format!("login {n}").as_bytes(), 0) {
+        Some(_) => Ok(()),
+        None => Err("the signature was refused".into()),
+    }
+}
+
+/// `logins` logins through `sock`, `parallel` at a time; the failures.
+fn parallel_logins(sock: &Path, name: &str, logins: usize, parallel: usize) -> Vec<String> {
+    let next = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let workers: Vec<_> = (0..parallel)
+        .map(|_| {
+            let (next, sock, name) = (next.clone(), sock.to_path_buf(), name.to_string());
+            std::thread::spawn(move || {
+                let mut failed = vec![];
+                loop {
+                    let n = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if n >= logins {
+                        return failed;
+                    }
+                    if let Err(e) = ssh_login(&sock, &name, n) {
+                        failed.push(format!("login {n}: {e}"));
+                    }
+                }
+            })
+        })
+        .collect();
+    workers.into_iter().flat_map(|w| w.join().expect("login worker")).collect()
+}
+
+/// K2 Web A1 (two reports, 11-26): 25 ssh logins through one session's
+/// agent at 8 or more in parallel lost about 4 signatures, with nothing in
+/// the vault audit (the workaround was 6 at a time plus a retry). Every
+/// login gets its signature at 8, 16 and 25 in parallel.
+#[test]
+fn parallel_ssh_logins_through_one_agent_all_sign() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let t = k2_vault::fsutil::TestDir::new("agent-parallel");
+    let w = ws();
+    put_key(&v, &w, "PAR_KEY", &testkeys::ed25519(), Delivery::Agent);
+    let sid = uuid::Uuid::new_v4().to_string();
+    let dir = session_dir(&t, &sid);
+    let sock = start(&v, sess(&w, &sid), &sid, &dir).expect("start");
+    for parallel in [8, 16, 25] {
+        let failed = parallel_logins(&sock, "PAR_KEY", 25, parallel);
+        assert!(failed.is_empty(), "{} of 25 logins failed at {parallel} in parallel: {failed:#?}", failed.len());
+        // A new second, so the next round is judged on its own (the
+        // signature burst is 60 a second per session and key).
+        std::thread::sleep(Duration::from_millis(1100));
+    }
     stop_dir(&dir);
 }

@@ -34,6 +34,16 @@
 //!   60/s, 240/min). Listings and refused signs are throttled per session
 //!   before any vault work. One rolled-up `sign` audit entry per signature
 //!   or refusal.
+//! - **Listings** are answered from the socket's last vault read while it
+//!   is under [`LIST_FRESH`] old and the vault hasn't changed since (a
+//!   grant, revoke or disable lists at once); one read refreshes it for
+//!   every connection waiting on it (K2 Web A1: 25 parallel ssh logins lost
+//!   about 4 signatures, because the 21st listing in a second was answered
+//!   `FAILURE` by the throttle, so ssh had no key to offer and sshd closed
+//!   the login preauth, with nothing in the audit).
+//! - **Every refusal and every abnormal close** writes a rolled-up `sign`
+//!   audit entry (`deny:<code>`, `closed:<why>`), connections over
+//!   [`MAX_CONNS`] included; a normal end (EOF, idle, stop) writes none.
 //!
 //! Honest line: anything in the session, or any same-user process that
 //! finds the socket, can sign while the session runs. The forwarding
@@ -76,6 +86,13 @@ const IDS_PER_MINUTE: usize = 600;
 /// touching the vault.
 const REFUSALS_PER_SECOND: usize = 10;
 const REFUSALS_PER_MINUTE: usize = 120;
+/// How long a listing read from the vault answers further listings on the
+/// same socket (K2 Web A1). Signatures never use it: each re-checks.
+pub const LIST_FRESH: Duration = Duration::from_secs(1);
+
+/// Listings that read the vault (tests count them).
+#[cfg(test)]
+static LIST_READS: AtomicUsize = AtomicUsize::new(0);
 
 /// Read deadlines of one socket (tests shorten them).
 #[derive(Debug, Clone, Copy)]
@@ -100,6 +117,23 @@ struct Ctx {
     /// The last limits read per secret, so the rate check runs before the
     /// policy read (the fresh policy then decides).
     limits: Mutex<HashMap<String, (usize, usize)>>,
+    /// The last listing read from the vault, when, and the vault's change
+    /// generation then ([`LIST_FRESH`]). The
+    /// lock is held across a refresh, so a burst of connections waits for
+    /// one read instead of each reading (and spending the throttle).
+    listing: Mutex<Option<(Instant, u64, Vec<u8>)>>,
+}
+
+impl Ctx {
+    /// One rolled-up `sign` audit entry for a refusal or an abnormal close
+    /// (`outcome`: `deny:<code>` / `closed:<why>`), and a log line. With no
+    /// vault to write to, the log line only.
+    fn note(&self, secret: Option<&str>, outcome: &str, host: Option<&str>) {
+        k2_core::log_debug!("[vault] ssh-agent for {}: {outcome}", self.who.label());
+        if let Ok(v) = super::get() {
+            v.agent_note(secret, None, &self.who, outcome, host);
+        }
+    }
 }
 
 struct Server {
@@ -509,6 +543,7 @@ fn run(l: UnixListener, who: Requester, tag: &str, dir: &Path, sock: &Path, fall
         conns: AtomicUsize::new(0),
         deadlines,
         limits: Mutex::new(HashMap::new()),
+        listing: Mutex::new(None),
     });
     SERVERS.lock().push(Server { dir: dir.to_path_buf(), sock: sock.to_path_buf(), fallback, ctx: ctx.clone() });
     let c2 = ctx.clone();
@@ -680,6 +715,7 @@ fn accept_loop(l: UnixListener, ctx: Arc<Ctx>) {
         }
         if ctx.conns.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
             ctx.conns.fetch_sub(1, Ordering::SeqCst);
+            ctx.note(None, "deny:too_many_connections", None);
             continue;
         }
         // macOS: an accepted socket inherits the listener's O_NONBLOCK.
@@ -721,41 +757,68 @@ fn peer_uid(s: &UnixStream) -> Option<u32> {
     (rc == 0).then_some(uid)
 }
 
-/// Read exactly `buf.len()` bytes before `deadline`; `false` on EOF,
-/// error, stop or the deadline.
-fn read_full(s: &mut UnixStream, buf: &mut [u8], stop: &AtomicBool, deadline: Instant) -> bool {
-    let mut got = 0;
-    while got < buf.len() {
-        if stop.load(Ordering::SeqCst) || Instant::now() >= deadline {
-            return false;
-        }
-        match s.read(&mut buf[got..]) {
-            Ok(0) => return false,
-            Ok(n) => got += n,
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => {}
-            Err(_) => return false,
-        }
-    }
-    true
+/// Why a connection ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Closed {
+    /// The peer closed (or the socket failed): a normal end.
+    Eof,
+    /// The socket is stopping: a normal end.
+    Stopped,
+    /// No request within the idle deadline: a normal end.
+    Idle,
+    /// A frame started and didn't finish within its deadline.
+    FrameDeadline,
+    /// A zero or oversized length.
+    BadLength,
 }
 
-/// One frame's payload; `None` closes the connection (EOF, stop, idle or
+impl Closed {
+    /// The audit outcome of an abnormal close; `None` for a normal end.
+    fn outcome(self) -> Option<&'static str> {
+        match self {
+            Closed::Eof | Closed::Stopped | Closed::Idle => None,
+            Closed::FrameDeadline => Some("closed:frame_deadline"),
+            Closed::BadLength => Some("closed:bad_length"),
+        }
+    }
+}
+
+/// Read exactly `buf.len()` bytes before `deadline` (`Err(Idle)` when it
+/// passes: the caller says which deadline it was).
+fn read_full(s: &mut UnixStream, buf: &mut [u8], stop: &AtomicBool, deadline: Instant) -> Result<(), Closed> {
+    let mut got = 0;
+    while got < buf.len() {
+        if stop.load(Ordering::SeqCst) {
+            return Err(Closed::Stopped);
+        }
+        if Instant::now() >= deadline {
+            return Err(Closed::Idle);
+        }
+        match s.read(&mut buf[got..]) {
+            Ok(0) => return Err(Closed::Eof),
+            Ok(n) => got += n,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => {}
+            Err(_) => return Err(Closed::Eof),
+        }
+    }
+    Ok(())
+}
+
+/// One frame's payload; `Err` closes the connection (EOF, stop, idle or
 /// frame deadline, a zero or oversized length).
-fn read_frame(s: &mut UnixStream, ctx: &Ctx) -> Option<Vec<u8>> {
+fn read_frame(s: &mut UnixStream, ctx: &Ctx) -> Result<Vec<u8>, Closed> {
     let mut len = [0u8; 4];
-    if !read_full(s, &mut len[..1], &ctx.stop, Instant::now() + ctx.deadlines.idle) {
-        return None;
-    }
+    read_full(s, &mut len[..1], &ctx.stop, Instant::now() + ctx.deadlines.idle)?;
+    let started = |e: Closed| if e == Closed::Idle { Closed::FrameDeadline } else { e };
     let deadline = Instant::now() + ctx.deadlines.frame;
-    if !read_full(s, &mut len[1..], &ctx.stop, deadline) {
-        return None;
-    }
+    read_full(s, &mut len[1..], &ctx.stop, deadline).map_err(started)?;
     let n = u32::from_be_bytes(len) as usize;
     if n == 0 || n > proto::MAX_FRAME {
-        return None;
+        return Err(Closed::BadLength);
     }
     let mut buf = vec![0u8; n];
-    read_full(s, &mut buf, &ctx.stop, deadline).then_some(buf)
+    read_full(s, &mut buf, &ctx.stop, deadline).map_err(started)?;
+    Ok(buf)
 }
 
 /// Per-connection state from session binds.
@@ -770,16 +833,79 @@ struct Conn {
 
 fn serve_conn(mut s: UnixStream, ctx: &Ctx) {
     let mut conn = Conn::default();
-    while let Some(payload) = read_frame(&mut s, ctx) {
+    loop {
+        let payload = match read_frame(&mut s, ctx) {
+            Ok(p) => p,
+            Err(why) => {
+                if let Some(outcome) = why.outcome() {
+                    ctx.note(None, outcome, conn.host_fp.as_deref());
+                }
+                return;
+            }
+        };
         let reply = match proto::parse_request(&payload) {
-            Err(_) => return,
+            Err(_) => {
+                ctx.note(None, "closed:bad_frame", conn.host_fp.as_deref());
+                return;
+            }
             Ok(req) => match answer(ctx, &mut conn, req) {
                 Some(r) => r,
                 None => return,
             },
         };
-        if ctx.stop.load(Ordering::SeqCst) || s.write_all(&proto::frame(&reply)).is_err() {
+        if ctx.stop.load(Ordering::SeqCst) {
             return;
+        }
+        if s.write_all(&proto::frame(&reply)).is_err() {
+            ctx.note(None, "closed:reply_not_delivered", conn.host_fp.as_deref());
+            return;
+        }
+    }
+}
+
+/// A listing ([`LIST_FRESH`], K2 Web A1): the socket's last vault read
+/// while it is fresh and the vault hasn't changed since (a grant, revoke
+/// or disable lists at once), else one new read (connections arriving
+/// meanwhile wait for it). Past the throttle the last read answers, since
+/// every signature re-checks anyway; with none, the refusal is audited.
+fn identities(ctx: &Ctx, conn: &Conn) -> Vec<u8> {
+    let host = conn.host_fp.as_deref();
+    let v = match super::get() {
+        Ok(v) => v,
+        Err(e) => {
+            ctx.note(None, &format!("deny:{}", e.code), host);
+            return vec![proto::FAILURE];
+        }
+    };
+    let mut listing = ctx.listing.lock();
+    let now = Instant::now();
+    // Read before the vault read, so a change during it isn't missed.
+    let gen = v.change_generation();
+    if let Some((at, seen, answer)) = listing.as_ref() {
+        if *seen == gen && now.saturating_duration_since(*at) < LIST_FRESH {
+            return answer.clone();
+        }
+    }
+    // Throttled before any vault work (a refresh is at most one a second
+    // per socket unless the vault keeps changing).
+    if !limiter().allow_at(&format!("ids:{}", ctx.tag), IDS_PER_SECOND, IDS_PER_MINUTE, now) {
+        if let Some((_, _, answer)) = listing.as_ref() {
+            return answer.clone();
+        }
+        ctx.note(None, "deny:listing_rate_limited", host);
+        return vec![proto::FAILURE];
+    }
+    #[cfg(test)]
+    LIST_READS.fetch_add(1, Ordering::SeqCst);
+    match v.agent_identities(&ctx.who) {
+        Ok(ids) => {
+            let answer = proto::identities_answer(&ids.into_iter().map(|i| (i.public_blob, i.name)).collect::<Vec<_>>());
+            *listing = Some((now, gen, answer.clone()));
+            answer
+        }
+        Err(e) => {
+            ctx.note(None, &format!("deny:{}", e.code), host);
+            vec![proto::FAILURE]
         }
     }
 }
@@ -788,21 +914,12 @@ fn serve_conn(mut s: UnixStream, ctx: &Ctx) {
 fn answer(ctx: &Ctx, conn: &mut Conn, req: Request) -> Option<Vec<u8>> {
     let failure = || Some(vec![proto::FAILURE]);
     match req {
-        Request::Identities => {
-            // Throttled before any vault work.
-            if !limiter().allow_at(&format!("ids:{}", ctx.tag), IDS_PER_SECOND, IDS_PER_MINUTE, Instant::now()) {
-                return failure();
-            }
-            let Ok(v) = super::get() else { return failure() };
-            match v.agent_identities(&ctx.who) {
-                Ok(ids) => Some(proto::identities_answer(&ids.into_iter().map(|i| (i.public_blob, i.name)).collect::<Vec<_>>())),
-                Err(_) => failure(),
-            }
-        }
+        Request::Identities => Some(identities(ctx, conn)),
         Request::Sign { key_blob, data, flags } => Some(sign(ctx, conn, &key_blob, &data, flags)),
         Request::SessionBind(b) => {
             conn.binds += 1;
             if conn.binds > MAX_BINDS {
+                ctx.note(None, "closed:too_many_binds", conn.host_fp.as_deref());
                 return None;
             }
             match b.check() {
@@ -819,7 +936,10 @@ fn answer(ctx: &Ctx, conn: &mut Conn, req: Request) -> Option<Vec<u8>> {
                     conn.host_fp = Some(format!("{fp}?"));
                     failure()
                 }
-                BindCheck::Bad => None,
+                BindCheck::Bad => {
+                    ctx.note(None, "closed:bad_bind", conn.host_fp.as_deref());
+                    None
+                }
             }
         }
         Request::Extension(_) | Request::Refused(_) => failure(),
@@ -836,12 +956,20 @@ fn sign(ctx: &Ctx, conn: &Conn, key_blob: &[u8], data: &[u8], flags: u32) -> Vec
     let failure = vec![proto::FAILURE];
     let now = Instant::now();
     let refused_key = format!("refused:{}", ctx.tag);
-    // A session that keeps getting refused is refused without vault work.
+    let host = conn.host_fp.as_deref();
+    // A session that keeps getting refused is refused without vault work
+    // (the audit entry is a rolled-up count in memory).
     if !limiter().peek_at(&refused_key, REFUSALS_PER_SECOND, REFUSALS_PER_MINUTE, now) {
+        ctx.note(None, "deny:refused_too_often", host);
         return failure;
     }
-    let Ok(v) = super::get() else { return failure };
-    let host = conn.host_fp.as_deref();
+    let v = match super::get() {
+        Ok(v) => v,
+        Err(e) => {
+            ctx.note(None, &format!("deny:{}", e.code), host);
+            return failure;
+        }
+    };
     let refuse = |secret: Option<&str>, code: &str| {
         limiter().allow_at(&refused_key, REFUSALS_PER_SECOND, REFUSALS_PER_MINUTE, Instant::now());
         v.agent_note(secret, None, &ctx.who, &format!("deny:{code}"), host);
@@ -849,7 +977,10 @@ fn sign(ctx: &Ctx, conn: &Conn, key_blob: &[u8], data: &[u8], flags: u32) -> Vec
     };
     let ids = match v.agent_identities(&ctx.who) {
         Ok(i) => i,
-        Err(_) => return failure,
+        Err(e) => {
+            ctx.note(None, &format!("deny:{}", e.code), host);
+            return failure;
+        }
     };
     let Some(id) = ids.into_iter().find(|i| i.public_blob == key_blob) else {
         return refuse(None, "not_granted");
@@ -865,7 +996,13 @@ fn sign(ctx: &Ctx, conn: &Conn, key_blob: &[u8], data: &[u8], flags: u32) -> Vec
     if !limiter().peek_at(&key, b0, m0, now) {
         return refuse(Some(&id.secret_id), "rate_limited");
     }
-    let Ok(policy) = v.agent_policy(&id.secret_id) else { return failure };
+    let policy = match v.agent_policy(&id.secret_id) {
+        Ok(p) => p,
+        Err(e) => {
+            ctx.note(Some(&id.secret_id), &format!("deny:{}", e.code), host);
+            return failure;
+        }
+    };
     let (burst, per_minute) = (policy.burst as usize, policy.per_minute as usize);
     ctx.limits.lock().insert(id.secret_id.clone(), (burst, per_minute));
     if conn.forwarded && !policy.allow_forwarded {

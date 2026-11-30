@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# 0.46.20 one reader for forwarded headers: the bites. Each one gives back
+# the old unconditional trust in one family of reader (the sign-in cookie's
+# Secure, the cookie Origin gate, the login throttle's client address, the
+# one-reader scan), runs the test that pins it, and expects it to FAIL; then
+# the file is put back. Run on a compute node from a clean checkout of the
+# branch: bash scripts/test/forwarded-host-bites.sh   (BITES=<words>: only
+# the bites whose name holds them.)
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+pass=0; fail=0
+bak="$(mktemp)"; log="$(mktemp)"
+
+# bite <name> <file> <old> <new> <nextest target: lib | test:NAME> <nextest filter>
+bite() {
+    local name="$1" file="$2" old="$3" new="$4" target="$5" filter="$6"
+    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    cp "$file" "$bak"
+    if ! python3 - "$file" "$old" "$new" <<'PY'
+import sys
+p, old, new = sys.argv[1:4]
+s = open(p).read()
+if s.count(old) != 1:
+    sys.exit(1)
+open(p, "w").write(s.replace(old, new, 1))
+PY
+    then
+        echo "BITE $name: the line to break wasn't found once (stale bite)"; fail=$((fail + 1)); cp "$bak" "$file"; return
+    fi
+    local sel=(--lib)
+    case "$target" in test:*) sel=(--test "${target#test:}") ;; esac
+    if cargo nextest run --locked --profile ci -p k2-daemon "${sel[@]}" -E "test(/$filter/)" >"$log" 2>&1; then
+        echo "BITE $name: NOT caught (the test still passes)"; fail=$((fail + 1))
+    elif grep -q "error\[E" "$log"; then
+        echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" "$log" | head -20; fail=$((fail + 1))
+    elif ! grep -qE "FAIL \[" "$log"; then
+        echo "BITE $name: no test ran or failed (filter?)"; tail -15 "$log"; fail=$((fail + 1))
+    else
+        echo "BITE $name: caught ($(grep -cE 'FAIL \[' "$log") failing)"; pass=$((pass + 1))
+    fi
+    cp "$bak" "$file"
+}
+
+R=crates/k2-daemon/src/routes
+EDGE=test:connect_login_edge_integration
+
+# ── the root: the tunnel trusts forwarded headers without a signature ──
+bite "root: an unsigned tunnel request is vouched for" "$R/forwarded.rs" \
+    "                None => Voucher::Nobody," "                None => Voucher::Proxy," \
+    lib "only_a_verified_signature_vouches_on_the_tunnel|cookie_secure_takes_the_https_claim|origin_gate_takes_a_forwarded_host|throttle_client_is_the_signed_ip"
+
+# ── family 1: the sign-in cookie's Secure (X-Forwarded-Proto) ──
+bite "cookie: any https claim marks the cookie Secure" "$R/forwarded.rs" \
+    "self.own_tls() || (self.vouched() && claims_https(headers_blob))" "self.own_tls() || claims_https(headers_blob)" \
+    lib "cookie_secure_takes_the_https_claim_only_with_a_signature"
+bite "cookie: the dispatcher reads the https claim raw" "$R/dispatcher.rs" \
+    "let request_secure = forwarded.secure(&req);" "let request_secure = super::forwarded::claims_https(&req);" \
+    "$EDGE" "a_forwarded_https_claim_marks_the_cookie_secure_only_when_signed"
+
+# ── family 2: the cookie Origin gate (X-Forwarded-Host) ──
+bite "origin: any forwarded host counts" "$R/forwarded.rs" \
+    "        if !self.vouched() {
+            return None;
+        }
+        first_forwarded_host(headers_blob)" "        first_forwarded_host(headers_blob)" \
+    lib "origin_gate_takes_a_forwarded_host_only_with_a_signature"
+bite "origin: the gate reads X-Forwarded-Host raw" "$R/http.rs" \
+    "if let Some(first) = facts.forwarded_host(headers_blob) {" \
+    "if let Some(first) = extract_header(headers_blob, \"x-forwarded-host\").map(str::to_ascii_lowercase) {" \
+    lib "origin_gate_takes_a_forwarded_host_only_with_a_signature|every_forwarded_header_read_goes_through_the_one_reader"
+bite "origin: the dispatcher's gate runs as a local caller" "$R/dispatcher.rs" \
+    "super::http::cookie_origin_gate(cookie_gated, &headers_blob, &forwarded)" \
+    "super::http::cookie_origin_gate(cookie_gated, &headers_blob, &super::forwarded::Facts::new(Ingress::Loopback, Some(std::net::IpAddr::from([127, 0, 0, 1])), &[]))" \
+    "$EDGE" "a_forwarded_host_counts_at_the_origin_gate_only_when_signed"
+
+# ── family 3: the login throttle's client address (X-Forwarded-For) ──
+bite "throttle: an unvouched X-Forwarded-For names the client" "$R/forwarded.rs" \
+    "            Voucher::Nobody => None," "            Voucher::Nobody => rightmost_forwarded_ip(headers_blob)," \
+    lib "throttle_client_is_the_signed_ip_never_a_forwarded_one|tunnel_connect_uses_attested_ip_not_headers"
+bite "throttle: a tunnel login keys on X-Forwarded-For" "$R/dispatcher.rs" \
+    "            .or(relay)
+        {
+            Some(ip) => ThrottleKey::Client(ip.to_string()),
+            None => ThrottleKey::TunnelShared," "            .or(rightmost_forwarded_ip(headers_blob))
+            .or(relay)
+        {
+            Some(ip) => ThrottleKey::Client(ip.to_string()),
+            None => ThrottleKey::TunnelShared," \
+    lib "tunnel_connect_uses_attested_ip_not_headers"
+
+rm -f "$bak" "$log"
+echo "bites: $pass caught, $fail not"
+[ "$fail" -eq 0 ]

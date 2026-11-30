@@ -247,8 +247,8 @@ RUST_TOKEN_OK=(
     # tokens in the query; the door logs the path, never the query.
     "crates/k2-daemon/src/apps/compat/auth_admin.rs|1|Supabase-compatible protocol: the token travels in the query (/auth/v1/verify links)"
     "crates/k2-daemon/src/apps/compat/storage_door.rs|3|Supabase-compatible protocol: the token travels in the query (storage signed URLs)"
-    "crates/k2-daemon/src/apps/compat/storage_oracle.rs|1|test-only: the storage test oracle (#[cfg(test)])"
-    "crates/k2-daemon/src/apps/compat/storage_real_pg.rs|1|test-only: the storage real-PG drill (#[cfg(test)])"
+    "crates/k2-daemon/src/apps/compat/storage_oracle.rs|2|test-only: the storage test oracle (#[cfg(test)] in compat/mod.rs): its signed download and signed render steps send a bad ?token=, the way storage-api's signed URLs carry it"
+    "crates/k2-daemon/src/apps/compat/storage_real_pg.rs|4|test-only: the storage real-PG drill (#[cfg(test)] in compat/mod.rs): it checks the signed and render links' ?token= and requests them with it, the way storage-api's signed URLs carry it"
 )
 # Clients on RUST_OUTSIDE that guard a sign-in (they decide whether a password
 # or token may go to a host) keep TLS as the system has it: no

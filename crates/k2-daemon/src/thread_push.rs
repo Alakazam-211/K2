@@ -335,7 +335,7 @@ impl Coalescer {
         if !granted {
             // Over budget: keep the count for the next push and try again
             // after another window.
-            crate::push_routes::note_budget_drop(class);
+            crate::push_routes::note_budget_held(class);
             w.open_until = Some(now + WINDOW);
             // The alert waits; a silent hint (its own budget) can go now.
             env.stale(person, conversation);

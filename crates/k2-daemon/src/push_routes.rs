@@ -1061,9 +1061,22 @@ pub(crate) fn note_airgap_drop() {
     }
 }
 
-/// Log a budget drop at most once a minute (§6.3).
+/// Log a budget drop at most once a minute (§6.3): the push is dropped,
+/// never queued (tickets, calls, Home chat, cards, badges).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn note_budget_drop(class: k2_core::push::budget::BudgetClass) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if last.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)) {
+        *last = Some(Instant::now());
+        k2_core::log_debug!("[push] local {class:?} budget spent; dropping pushes (not queued)");
+    }
+}
+
+/// Log a coalescer push held over budget at most once a minute (§6.3):
+/// its count is kept and rides the person's next push (Thread and project
+/// chat lines).
+pub(crate) fn note_budget_held(class: k2_core::push::budget::BudgetClass) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
     if last.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)) {

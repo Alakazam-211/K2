@@ -228,6 +228,7 @@ RUST_OUTSIDE=(
     "crates/k2-daemon/src/sew/ops.rs|1|the voice control plane"
     "crates/k2-daemon/src/subscription_usage.rs|1|the Claude usage API"
     "crates/k2-daemon/src/token_usage_scan.rs|1|the model price list"
+    "crates/k2-daemon/src/tunnel_public_probe.rs|1|the box's own public name, as the nodes reach it (GitHub #91)"
     "crates/k2-daemon/src/update_routes.rs|1|the daemon release download"
     "crates/k2-daemon/src/zen_lib_routes.rs|1|the Zen library CDN"
     "src-tauri/src/commands/linux_pkg_update.rs|1|the Linux package release download"

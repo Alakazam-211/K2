@@ -154,6 +154,116 @@ impl Default for DisconnectTracker {
     }
 }
 
+// ---- end-to-end probe (GitHub #91) ------------------------------------
+//
+// The log watchdog above only sees what frpc says. In the field (#91) frpc
+// said nothing: after a network change its control connection to frps
+// stayed ESTABLISHED and frps still listed our proxy, but nothing proxied
+// to the public name reached the daemon (curl timed out), so every compute
+// node looked offline until frpc was killed by hand. The daemon fetches its
+// own public `/boot-status` through the relay on [`E2E_PROBE_EVERY`]; this
+// is the pure policy that turns those answers into a restart of frpc.
+
+/// How often the daemon fetches its own public name while frps has its
+/// proxy registered. The first fetch is one interval after registration
+/// is seen, so a fresh frpc is never judged before it can carry traffic.
+pub const E2E_PROBE_EVERY: Duration = Duration::from_secs(60);
+
+/// Unanswered fetches in a row that restart frpc (two minutes of no
+/// traffic, never one lost request).
+pub const E2E_MISSES_TO_RESTART: u32 = 2;
+
+/// The least time since the previous probe restart before another may run,
+/// by how many restarts in a row have not brought the name back: the first
+/// at once, then 5 m, 15 m, 30 m, then every hour. A cause frpc can't fix
+/// (DNS, the relay itself) costs a few seconds' blip an hour, not a loop.
+pub const E2E_RESTART_BACKOFF: [Duration; 5] = [
+    Duration::ZERO,
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(15 * 60),
+    Duration::from_secs(30 * 60),
+    Duration::from_secs(60 * 60),
+];
+
+/// What one probe answer means ([`EndToEndProbe::observe`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeVerdict {
+    /// The public name answered as this daemon: all streaks reset.
+    Healthy,
+    /// Not answered, `misses` in a row; not yet a restart.
+    Miss { misses: u32 },
+    /// Restart frpc now (`restarts`: probe restarts in a row, this one
+    /// included, that have not brought the name back).
+    Restart { restarts: u32 },
+    /// A restart is due but the backoff holds it for `wait` more.
+    HeldBack { wait: Duration },
+}
+
+/// Pure end-to-end probe policy. Time is injected, as in
+/// [`DisconnectTracker`].
+#[derive(Debug, Default)]
+pub struct EndToEndProbe {
+    /// When the last probe ran, or when probing was (re)armed.
+    last_probe: Option<Instant>,
+    misses: u32,
+    /// Probe restarts in a row with no healthy answer since.
+    restarts: u32,
+    last_restart: Option<Instant>,
+}
+
+impl EndToEndProbe {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether a probe should run at `now`. The first call after
+    /// [`Self::pause`] (or ever) arms the timer and says no.
+    pub fn due(&mut self, now: Instant) -> bool {
+        match self.last_probe {
+            None => {
+                self.last_probe = Some(now);
+                false
+            }
+            Some(t) => now.saturating_duration_since(t) >= E2E_PROBE_EVERY,
+        }
+    }
+
+    /// No probing right now (the tunnel is stopped, or frps doesn't list
+    /// the proxy: frpc is reconnecting, which the supervisor handles). The
+    /// miss streak is forgotten; the restart backoff is kept, so a tunnel
+    /// that flaps can't buy itself a restart every cycle.
+    pub fn pause(&mut self) {
+        self.last_probe = None;
+        self.misses = 0;
+    }
+
+    /// Record one probe at `now`: `answered` is true when the public name
+    /// answered as this daemon.
+    pub fn observe(&mut self, answered: bool, now: Instant) -> ProbeVerdict {
+        self.last_probe = Some(now);
+        if answered {
+            self.misses = 0;
+            self.restarts = 0;
+            return ProbeVerdict::Healthy;
+        }
+        self.misses = self.misses.saturating_add(1);
+        if self.misses < E2E_MISSES_TO_RESTART {
+            return ProbeVerdict::Miss { misses: self.misses };
+        }
+        let need = E2E_RESTART_BACKOFF[(self.restarts as usize).min(E2E_RESTART_BACKOFF.len() - 1)];
+        if let Some(t) = self.last_restart {
+            let since = now.saturating_duration_since(t);
+            if since < need {
+                return ProbeVerdict::HeldBack { wait: need - since };
+            }
+        }
+        self.last_restart = Some(now);
+        self.restarts = self.restarts.saturating_add(1);
+        self.misses = 0;
+        ProbeVerdict::Restart { restarts: self.restarts }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,6 +443,77 @@ mod tests {
             t.observe(ERR, t0 + Duration::from_secs(4)),
             "3 errors in window declare dead despite interleaved noise"
         );
+    }
+
+    // ---- EndToEndProbe policy (GitHub #91) ----
+
+    #[test]
+    fn e2e_probe_waits_one_interval_then_restarts_after_two_misses() {
+        let mut p = EndToEndProbe::new();
+        let t0 = Instant::now();
+        assert!(!p.due(t0), "the first look only arms the timer");
+        assert!(!p.due(t0 + E2E_PROBE_EVERY - Duration::from_secs(1)));
+        assert!(p.due(t0 + E2E_PROBE_EVERY));
+        assert_eq!(p.observe(false, t0 + E2E_PROBE_EVERY), ProbeVerdict::Miss { misses: 1 });
+        assert!(!p.due(t0 + E2E_PROBE_EVERY + Duration::from_secs(30)), "one probe per interval");
+        assert_eq!(p.observe(false, t0 + 2 * E2E_PROBE_EVERY), ProbeVerdict::Restart { restarts: 1 });
+    }
+
+    #[test]
+    fn e2e_probe_one_lost_answer_between_good_ones_never_restarts() {
+        let mut p = EndToEndProbe::new();
+        let t0 = Instant::now();
+        for i in 0..10u32 {
+            let now = t0 + E2E_PROBE_EVERY * (2 * i + 1);
+            assert_eq!(p.observe(false, now), ProbeVerdict::Miss { misses: 1 }, "probe {i}");
+            assert_eq!(p.observe(true, now + E2E_PROBE_EVERY), ProbeVerdict::Healthy);
+        }
+    }
+
+    #[test]
+    fn e2e_probe_restarts_that_do_not_heal_back_off_and_a_good_answer_resets() {
+        let mut p = EndToEndProbe::new();
+        let t0 = Instant::now();
+        let min = |m: u64| t0 + Duration::from_secs(m * 60);
+        assert_eq!(p.observe(false, min(1)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(2)), ProbeVerdict::Restart { restarts: 1 });
+        // Still dead after the restart: two misses again, then held 5 m.
+        assert_eq!(p.observe(false, min(3)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(4)), ProbeVerdict::HeldBack { wait: Duration::from_secs(3 * 60) });
+        assert_eq!(p.observe(false, min(6)), ProbeVerdict::HeldBack { wait: Duration::from_secs(60) });
+        assert_eq!(p.observe(false, min(7)), ProbeVerdict::Restart { restarts: 2 });
+        // The next waits 15 m from that one.
+        assert_eq!(p.observe(false, min(8)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(21)), ProbeVerdict::HeldBack { wait: Duration::from_secs(60) });
+        assert_eq!(p.observe(false, min(22)), ProbeVerdict::Restart { restarts: 3 });
+        // The cap: every hour from the fifth on.
+        assert_eq!(p.observe(false, min(53)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(54)), ProbeVerdict::Restart { restarts: 4 });
+        assert_eq!(p.observe(false, min(55)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(113)), ProbeVerdict::HeldBack { wait: Duration::from_secs(60) });
+        assert_eq!(p.observe(false, min(114)), ProbeVerdict::Restart { restarts: 5 });
+        assert_eq!(p.observe(false, min(115)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(173)), ProbeVerdict::HeldBack { wait: Duration::from_secs(60) });
+        // The name answers: everything resets, the next restart is at once.
+        assert_eq!(p.observe(true, min(174)), ProbeVerdict::Healthy);
+        assert_eq!(p.observe(false, min(175)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(176)), ProbeVerdict::Restart { restarts: 1 });
+    }
+
+    #[test]
+    fn e2e_probe_pause_forgets_misses_and_rearms_but_keeps_the_backoff() {
+        let mut p = EndToEndProbe::new();
+        let t0 = Instant::now();
+        let min = |m: u64| t0 + Duration::from_secs(m * 60);
+        assert_eq!(p.observe(false, min(1)), ProbeVerdict::Miss { misses: 1 });
+        p.pause();
+        assert!(!p.due(min(2)), "re-armed: one interval from now");
+        assert!(p.due(min(3)));
+        assert_eq!(p.observe(false, min(3)), ProbeVerdict::Miss { misses: 1 }, "the miss before the pause is gone");
+        assert_eq!(p.observe(false, min(4)), ProbeVerdict::Restart { restarts: 1 });
+        p.pause();
+        assert_eq!(p.observe(false, min(5)), ProbeVerdict::Miss { misses: 1 });
+        assert_eq!(p.observe(false, min(6)), ProbeVerdict::HeldBack { wait: Duration::from_secs(3 * 60) }, "a pause buys no restart");
     }
 
     #[test]

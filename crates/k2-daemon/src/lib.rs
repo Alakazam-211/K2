@@ -616,6 +616,8 @@ pub mod relay_addrs;
 // 0.46.7: the gate in front of a published site (private, PIN, public).
 pub mod site_gate;
 pub mod tunnel_autostart;
+// GitHub #91: fetch the box's own public name; restart frpc when it's silent.
+pub mod tunnel_public_probe;
 pub mod tunnel_ingress_listener;
 // Runtime stage H: front-door hand-off (no-downtime upgrades).
 pub mod front443;

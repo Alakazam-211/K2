@@ -320,6 +320,10 @@ pub(crate) struct ProxyRegistration {
     /// Count `login to server success` in [`FRPC_LOGINS`]: the main frpc
     /// only (the voice lane's login is not the box's, 0.46.8).
     counts_logins: bool,
+    /// The run the end-to-end probe asked to restart (0 = none; GitHub
+    /// #91). The supervisor of that run takes it ([`Self::take_restart`]);
+    /// a request for an earlier run is never acted on.
+    restart_run: AtomicU64,
 }
 
 impl ProxyRegistration {
@@ -327,13 +331,19 @@ impl ProxyRegistration {
     /// renders (the server-confirmed label, 0.46.8).
     pub(crate) fn new(cfg: &TunnelConfig) -> Self {
         let proxy_name = super::render::main_proxy_name(cfg);
-        Self { proxy_name, run: AtomicU64::new(0), registered_run: AtomicU64::new(0), counts_logins: true }
+        Self { proxy_name, run: AtomicU64::new(0), registered_run: AtomicU64::new(0), counts_logins: true, restart_run: AtomicU64::new(0) }
     }
 
     /// A tracker for another frpc's one proxy, by its exact name (the voice
     /// lane's `k2voice-<label>`, 0.46.8). Its logins are not counted.
     pub(crate) fn named(proxy_name: String) -> Self {
-        Self { proxy_name: Some(proxy_name), run: AtomicU64::new(0), registered_run: AtomicU64::new(0), counts_logins: false }
+        Self {
+            proxy_name: Some(proxy_name),
+            run: AtomicU64::new(0),
+            registered_run: AtomicU64::new(0),
+            counts_logins: false,
+            restart_run: AtomicU64::new(0),
+        }
     }
 
     /// The current run no longer holds its proxy (its frpc exited).
@@ -358,6 +368,23 @@ impl ProxyRegistration {
     /// it spawned or adopted that child; nothing else begins runs).
     pub(crate) fn current_run(&self) -> u64 {
         self.run.load(Ordering::SeqCst)
+    }
+
+    /// Ask the supervisor to restart the current run (GitHub #91). Returns
+    /// the run asked of, or `None` when no child has been spawned.
+    pub(crate) fn request_restart(&self) -> Option<u64> {
+        let run = self.current_run();
+        if run == 0 {
+            return None;
+        }
+        self.restart_run.store(run, Ordering::SeqCst);
+        Some(run)
+    }
+
+    /// The supervisor of `run`: whether a restart was asked of it (taking
+    /// the request). A request for another run is left alone.
+    pub(crate) fn take_restart(&self, run: u64) -> bool {
+        run != 0 && self.restart_run.compare_exchange(run, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
 
     /// One frpc log line from the child of `run`.
@@ -1871,6 +1898,36 @@ pub fn proxy_registered() -> bool {
     registered_config().is_some()
 }
 
+/// frpc restarts the end-to-end probe asked for and the supervisor did, in
+/// this process (GitHub #91; the tests read it).
+pub static PROBE_RESTARTS: AtomicU64 = AtomicU64::new(0);
+
+/// The URL the end-to-end probe fetches (GitHub #91): the public name's
+/// `/boot-status`, only while the tunnel runs and frps lists this run's
+/// proxy. `None` otherwise: a stopped or reconnecting frpc is the
+/// supervisor's to handle, not the probe's.
+pub fn probe_url() -> Option<String> {
+    let url = registered_config()?.public_url()?;
+    Some(format!("{}/boot-status", url.trim_end_matches('/')))
+}
+
+/// The end-to-end probe found the public name silent (GitHub #91): ask the
+/// supervisor to restart frpc. `true` when a running tunnel took the
+/// request; `false` when nothing runs (nothing to restart).
+pub fn restart_unanswered(reason: &str) -> bool {
+    let guard = state().lock().unwrap_or_else(|p| p.into_inner());
+    let Some(st) = guard.as_ref().filter(|st| st.running.load(Ordering::SeqCst)) else {
+        return false;
+    };
+    match st.proxy.request_restart() {
+        Some(run) => {
+            crate::log_debug!("[tunnel] end-to-end probe: {reason} — asking the supervisor to restart frpc run {run}");
+            true
+        }
+        None => false,
+    }
+}
+
 /// Current connector status.
 pub fn status() -> TunnelStatus {
     let guard = state().lock().unwrap_or_else(|p| p.into_inner());
@@ -2182,6 +2239,11 @@ enum ChildOutcome {
     /// child so the respawn renders the new list. A few seconds' blip, no
     /// failure counted, no backoff. Hitless reload is a follow-up.
     CustomNamesChanged,
+    /// GitHub #91: frps listed our proxy but the box's own public name
+    /// stopped answering (the end-to-end probe, [`restart_unanswered`]);
+    /// WE killed the child. Respawn at once, no relay failure counted (the
+    /// relay answered frpc; the session through it carried nothing).
+    PublicNameUnanswered,
 }
 
 /// Shared per-child-run state for the MID-SESSION relay-death watchdog.
@@ -2326,6 +2388,17 @@ fn wait_for_exit(
             // so the kill is ours to do. The caller returns right after.
             child.kill_and_wait();
             return ChildOutcome::Exited(None);
+        }
+        // GitHub #91: the end-to-end probe found the public name silent
+        // while frps lists this run's proxy, the stale session no log line
+        // shows. Solo or not: a fresh frpc is the repair.
+        if run.proxy.take_restart(run.run_id) {
+            crate::log_debug!(
+                "[tunnel] the public name stopped answering while frps lists the proxy \
+                 — restarting frpc (end-to-end probe)"
+            );
+            child.kill_and_wait();
+            return ChildOutcome::PublicNameUnanswered;
         }
         if selector.is_solo() {
             // Solo dead session: reconnect only when the list changed.
@@ -2808,6 +2881,12 @@ fn spawn_supervised(
                     }
                     ChildOutcome::CustomNamesChanged => {
                         // The respawn below renders the current list.
+                        backoff = initial_backoff;
+                    }
+                    ChildOutcome::PublicNameUnanswered => {
+                        // GitHub #91: a fresh frpc on the same relay, at
+                        // once. The probe's own backoff limits how often.
+                        PROBE_RESTARTS.fetch_add(1, Ordering::SeqCst);
                         backoff = initial_backoff;
                     }
                     ChildOutcome::ListMove(sw) => {

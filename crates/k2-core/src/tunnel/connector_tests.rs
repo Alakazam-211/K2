@@ -1570,6 +1570,68 @@ fn a_respawn_clears_the_proxy_registration() {
     });
 }
 
+/// GitHub #91: a restart the end-to-end probe asks for is taken once, and
+/// only by the run it was asked of.
+#[test]
+fn a_probe_restart_is_taken_once_by_its_own_run() {
+    let reg = ProxyRegistration::new(&TunnelConfig { subdomain: "myserver".to_string(), ..Default::default() });
+    assert_eq!(reg.request_restart(), None, "nothing spawned, nothing to restart");
+    let r1 = reg.begin_run();
+    assert_eq!(reg.request_restart(), Some(r1));
+    let r2 = reg.begin_run();
+    assert!(!reg.take_restart(r2), "a request for run 1 never restarts run 2");
+    assert!(reg.take_restart(r1));
+    assert!(!reg.take_restart(r1), "taken once");
+    assert!(!reg.take_restart(0));
+}
+
+/// GitHub #91 end to end through the REAL supervisor: frps lists the proxy
+/// (the fake frpc logs its success line and stays up, as the stale frpc in
+/// the report did), the probe URL is the public name's `/boot-status`, and
+/// a probe restart respawns frpc at once, which registers again.
+#[test]
+fn a_probe_restart_respawns_a_registered_frpc() {
+    with_temp_home(|| {
+        let dir = stub_dir("fake-frpc");
+        std::fs::create_dir_all(&dir).expect("mk fake-frpc dir");
+        let counter = dir.join("runs");
+        let script = dir.join("frpc");
+        write_stub(
+            &script,
+            &format!(
+                "#!/bin/sh\n\
+                     n=$(cat '{c}' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{c}'\n\
+                     echo '[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success'\n\
+                     exec sleep 60\n",
+                c = counter.display()
+            ),
+        );
+        config::save(&TunnelConfig { token: "tok".to_string(), subdomain: "myserver".to_string(), e2e: false, ..Default::default() })
+            .expect("seed config");
+        let _hook = super::super::ingress::TestIngressHook::install(Box::new(|| Ok(46125)));
+        let _lease = crate::test_env::EnvVar::set(super::super::lease::LEASE_ENV_VAR, "off");
+        assert_eq!(probe_url(), None, "no tunnel, no probe");
+        assert!(!restart_unanswered("test"), "no tunnel, nothing to restart");
+        start(None, 57840, &FrpcBinary::Explicit(script.clone())).expect("start");
+        wait_until("run 1 registers", 10, proxy_registered);
+        let url = probe_url().expect("registered: a probe URL");
+        assert!(url.starts_with("https://myserver.") && url.ends_with("/boot-status"), "{url}");
+
+        let before = PROBE_RESTARTS.load(Ordering::SeqCst);
+        assert!(restart_unanswered("test"), "a running tunnel takes the request");
+        wait_until("the probe restart respawns frpc", 10, || std::fs::read_to_string(&counter).unwrap_or_default().trim() == "2");
+        wait_until("run 2 registers", 10, proxy_registered);
+        assert!(PROBE_RESTARTS.load(Ordering::SeqCst) > before, "counted as a probe restart");
+        assert!(status().running);
+        assert_eq!(status().frpc_healthy, Some(true), "a probe restart is not a frpc failure");
+
+        stop("test").expect("stop");
+        assert_eq!(probe_url(), None, "stopped: no probe");
+        super::super::ingress::clear_ensure_tunnel_ingress();
+        let _ = std::fs::remove_dir_all(&dir);
+    });
+}
+
 fn wait_until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(secs);
     while !ok() {

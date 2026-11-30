@@ -366,6 +366,11 @@ pub struct Status {
     /// agent slices (never touched; reported).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub outside_copies: u64,
+    /// Enrolments since the load whose checks passed in the helper (the
+    /// session-start rows, and the session's own pty opened by name from
+    /// inside its scope). Reset at an unload.
+    #[serde(default)]
+    pub session_checks_passed: u64,
 }
 
 fn is_zero(n: &u64) -> bool {

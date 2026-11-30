@@ -175,6 +175,9 @@ pub trait Badge {
     /// The session-start rows (round 4's caller-keyed rows) in throwaway
     /// scopes; `Err` names the rows not as wanted.
     fn session_check(&self, ctx: &Ctx) -> Result<(), Off>;
+    /// From inside the scope (a forked probe root moves into it), open pty
+    /// `pty` by name: the session's own terminal must open once it is tagged.
+    fn own_terminal_check(&self, ctx: &Ctx, cgroup: &Dir, pty: u32) -> Result<(), Off>;
 }
 
 /// What preflight found on this kernel (passed to the load).
@@ -217,6 +220,9 @@ pub struct State {
     pub unknown_copies: u64,
     #[serde(default)]
     pub outside_copies: u64,
+    /// Enrolments since the load whose checks passed.
+    #[serde(default)]
+    pub session_checks_passed: u64,
 }
 
 fn now() -> u64 {
@@ -307,6 +313,7 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         enrolled: s.scopes.len() as u64,
         unknown_copies: s.unknown_copies,
         outside_copies: s.outside_copies,
+        session_checks_passed: s.session_checks_passed,
         ..Status::default()
     };
     if let (Some(l), Ok(h)) = (&s.loaded, ctx.badge.health(ctx)) {
@@ -342,6 +349,7 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
     s.scopes.clear();
     s.unknown_copies = u.unknown;
     s.outside_copies = u.outside;
+    s.session_checks_passed = 0;
     s.reason = why.map(|o| o.reason.key().to_string()).or(Some(Reason::Unloaded.key().to_string()));
     s.at = Some(now());
     let line = json!({
@@ -673,6 +681,13 @@ pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: 
         return fail(&mut s, Off::new(r, why));
     }
     drop(tty);
+    // The session's own terminal, opened by name from inside its scope:
+    // the tag landed and the device rules allow it. Failing: off.
+    if let Err(o) = ctx.badge.own_terminal_check(ctx, cgroup, minor) {
+        ctx.badge.unenrol(ctx, scope, Some(minor));
+        return fail(&mut s, o);
+    }
+    s.session_checks_passed += 1;
     s.scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), (scope, minor));
     if write_state(ctx, &s).is_err() {
         ctx.badge.unenrol(ctx, scope, Some(minor));
@@ -778,6 +793,9 @@ impl Badge for NoBadge {
         None
     }
     fn session_check(&self, _: &Ctx) -> Result<(), Off> {
+        Err(Off::new(Reason::SessionCheckFailed, "Linux only"))
+    }
+    fn own_terminal_check(&self, _: &Ctx, _: &Dir, _: u32) -> Result<(), Off> {
         Err(Off::new(Reason::SessionCheckFailed, "Linux only"))
     }
 }

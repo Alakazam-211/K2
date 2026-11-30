@@ -171,6 +171,13 @@ bite "root round 4: no session-start rows at enrolment" "$H" \
     }' \
     '' \
     "the_badge_flag_never_refuses_a_scope" k2-root-helper
+bite "root M3: no own-terminal check at enrolment" "$H" \
+    '    if let Err(o) = ctx.badge.own_terminal_check(ctx, cgroup, minor) {
+        ctx.badge.unenrol(ctx, scope, Some(minor));
+        return fail(&mut s, o);
+    }' \
+    '' \
+    "the_badge_flag_never_refuses_a_scope" k2-root-helper
 bite "root T-C11: placement without the host devpts check" "$H" \
     '    if !st.is_char || major != 136 || host != Some(st.dev) {' \
     '    if !st.is_char || major != 136 || host.is_none() {' \

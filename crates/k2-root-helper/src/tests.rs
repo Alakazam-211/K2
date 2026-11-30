@@ -280,6 +280,8 @@ struct BadgeLog {
     fs_magic: Option<i64>,
     /// `Some`: the session-start rows fail with it.
     session_fail: Option<crate::agents_badge::Off>,
+    /// `Some`: the own-terminal open from inside the scope fails with it.
+    own_fail: Option<crate::agents_badge::Off>,
 }
 
 #[derive(Clone)]
@@ -382,6 +384,11 @@ impl crate::agents_badge::Badge for FakeBadge {
     }
     fn fs_magic(&self, _: &crate::fsx::Dir) -> Option<i64> {
         self.0.borrow().fs_magic
+    }
+    fn own_terminal_check(&self, _: &Ctx, _: &crate::fsx::Dir, pty: u32) -> Result<(), crate::agents_badge::Off> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push(format!("own terminal {pty}"));
+        l.own_fail.clone().map_or(Ok(()), Err)
     }
     fn session_check(&self, _: &Ctx) -> Result<(), crate::agents_badge::Off> {
         let mut l = self.0.borrow_mut();

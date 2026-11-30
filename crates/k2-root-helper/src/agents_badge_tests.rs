@@ -399,6 +399,19 @@ fn the_badge_flag_never_refuses_a_scope() {
     assert_eq!(place_badge(&t)["badge"], format!("off: {}", Reason::SessionCheckFailed.text()));
     assert!(badge(&t).scope_agent.is_empty() && !badge(&t).pinned);
     assert_eq!(read_state(&t.ctx).reason.as_deref(), Some(Reason::SessionCheckFailed.key()));
+    // Loaded, and the session's own terminal doesn't open from inside its
+    // scope: off, nothing left enrolled.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    badge(&t).own_fail = Some(Off::new(Reason::SessionCheckFailed, "the session's own terminal: refused"));
+    assert_eq!(place_badge(&t)["badge"], format!("off: {}", Reason::SessionCheckFailed.text()));
+    assert!(badge(&t).scope_agent.is_empty() && !badge(&t).pinned);
+    // Passing: counted in status as sessionChecksPassed.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "added");
+    assert!(calls(&t).iter().any(|c| c == "own terminal 7"));
+    assert_eq!(json_of(&call_v(&t, &badge_argv(&["status"])))["sessionChecksPassed"], 1);
     // Loaded and healthy: enrolled.
     let t = loaded_box();
     tty(&t, 136, 7, HOST_PTS);

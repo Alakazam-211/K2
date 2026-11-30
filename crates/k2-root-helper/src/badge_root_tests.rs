@@ -237,8 +237,10 @@ fn badge_root_both_device_programs_on_one_scope_each_refuse() {
     // T-A1: the own pty, untagged: the device rule allows it, k2b_dev refuses.
     maps.set_tag(own, 0).unwrap();
     assert_eq!(x.step(&Step::Open(pts(own))), Err(EPERM), "T-A1");
+    assert!(crate::badge_selftest::open_from_inside(&s.dir, &pts(own)).is_err(), "the placement's own-terminal check sees it refused while untagged");
     maps.set_tag(own, A).unwrap();
     assert_eq!(x.step(&Step::Open(pts(own))), Ok(0), "T-A1 control: the same pty, tagged, opens");
+    crate::badge_selftest::open_from_inside(&s.dir, &pts(own)).expect("the placement's own-terminal check, tagged");
     // T-A2: another pty tagged for the same agent: k2b_dev allows, the device rule refuses.
     maps.set_tag(other, A).unwrap();
     assert_eq!(x.step(&Step::Open(pts(other))), Err(EPERM), "T-A2");

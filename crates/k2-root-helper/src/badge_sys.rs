@@ -752,6 +752,10 @@ impl Badge for RealBadge {
         Some(unsafe { std::ffi::CStr::from_ptr(pw.pw_dir) }.to_string_lossy().into_owned())
     }
 
+    fn own_terminal_check(&self, _ctx: &Ctx, cgroup: &Dir, pty: u32) -> Result<(), Off> {
+        crate::badge_selftest::open_from_inside(cgroup, &format!("/dev/pts/{pty}")).map_err(|e| Off::new(Reason::SessionCheckFailed, format!("the session's own terminal: {e}")))
+    }
+
     fn session_check(&self, ctx: &Ctx) -> Result<(), Off> {
         let maps = Maps::open(ctx).map_err(|e| Off::new(Reason::SessionCheckFailed, e))?;
         crate::badge_selftest::session(ctx, &maps).map_err(|e| Off::new(Reason::SessionCheckFailed, e))

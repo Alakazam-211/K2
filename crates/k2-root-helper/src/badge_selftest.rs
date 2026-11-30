@@ -703,6 +703,58 @@ fn caller_keyed(r: &mut Run, session_only: bool, procs: &[OwnedFd], tag: &str) {
     }
 }
 
+/// A forked probe moves into the cgroup open at `cgroup` and opens `path`
+/// (read and write, no controlling terminal, non-blocking), then leaves.
+/// `Ok` when the open worked.
+pub fn open_from_inside(cgroup: &Dir, path: &str) -> Result<(), String> {
+    let c = CString::new("cgroup.procs").expect("fixed");
+    // SAFETY: opening a file beneath an open directory, no link followed.
+    let fd = unsafe { libc::openat(cgroup.raw(), c.as_ptr(), libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(format!("the scope's cgroup.procs: {}", std::io::Error::last_os_error()));
+    }
+    // SAFETY: a fresh descriptor.
+    let procs = unsafe { OwnedFd::from_raw_fd(fd) };
+    let target = CString::new(path).map_err(|_| "a path with a NUL".to_string())?;
+    let (said_r, said_w) = pipe()?;
+    // SAFETY: single-threaded; the child makes raw calls only and leaves by _exit.
+    let pid = unsafe { libc::fork() };
+    if pid < 0 {
+        return Err(format!("fork: {}", std::io::Error::last_os_error()));
+    }
+    if pid == 0 {
+        // SAFETY: raw calls on prepared data; never returns.
+        unsafe {
+            let mut r = 0i32;
+            if libc::write(procs.as_raw_fd(), b"0".as_ptr().cast(), 1) != 1 {
+                r = -1;
+            } else {
+                let t = libc::open(target.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC);
+                if t < 0 {
+                    r = *libc::__errno_location();
+                } else {
+                    libc::close(t);
+                }
+            }
+            libc::write(said_w.as_raw_fd(), (&r as *const i32).cast(), 4);
+            libc::_exit(0);
+        }
+    }
+    drop(said_w);
+    let got = said(said_r.as_raw_fd());
+    // SAFETY: our own child; reaped here.
+    unsafe {
+        libc::kill(pid, libc::SIGKILL);
+        let mut st = 0;
+        libc::waitpid(pid, &mut st, 0);
+    }
+    match got? {
+        0 => Ok(()),
+        -1 => Err("the probe didn't move into the scope".into()),
+        e => Err(format!("refused (errno {e})")),
+    }
+}
+
 /// The session-start check (round 4's session rows): in two throwaway
 /// scopes (X enrolled, one not), the own row, the outside row and both
 /// caller-keyed rows, stream and datagram. A few milliseconds; any row not

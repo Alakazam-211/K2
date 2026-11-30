@@ -2188,7 +2188,9 @@ static SERVERS_REFRESHING: Mutex<Option<std::collections::HashSet<String>>> = Mu
 /// whichever refresh landed last: the route's own, or the ticker's that
 /// raced it (macOS r8: the ticker's answer landed and the route's timed
 /// out, so the reply had no `maxServers`/`solo` though its rows were new).
-static SERVERS_META: Mutex<Option<HashMap<String, (u8, bool, Option<u8>)>>> = Mutex::new(None);
+/// `(max_servers, solo, the owner's cap)` per node id.
+type ServersMeta = HashMap<String, (u8, bool, Option<u8>)>;
+static SERVERS_META: Mutex<Option<ServersMeta>> = Mutex::new(None);
 
 fn servers_meta(node_id: &str) -> Option<(u8, bool, Option<u8>)> {
     SERVERS_META.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(node_id).copied())

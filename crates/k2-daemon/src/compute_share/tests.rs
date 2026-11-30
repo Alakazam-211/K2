@@ -265,7 +265,7 @@ fn share_accept_assign_enrol() {
     assert_eq!(opened.cmd.verb, pa::VERB_ASSIGN);
     assert!(cmds[0].sig_o.is_none(), "no per-command owner signature: the statement is the approval");
     let args = pa::check_args(&opened.cmd.args).unwrap();
-    pa::check_assign(&args, &[approval.clone()], &ctl.fingerprint(), &node.fingerprint, compute::now()).unwrap();
+    pa::check_assign(&args, std::slice::from_ref(&approval), &ctl.fingerprint(), &node.fingerprint, compute::now()).unwrap();
     assert_eq!(args.url, format!("https://{PARTNER}"));
 
     // The partner: only that code, only the offered key.

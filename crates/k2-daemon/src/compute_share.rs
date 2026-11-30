@@ -515,7 +515,11 @@ fn servers_max(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 /// the owner's in-person confirm for this request id. Build the statement
 /// from the request body (what the owner saw), sign it with the approval
 /// key, check the signature, store it and send `offer/1`.
-pub(crate) fn approve_share(req: &admin::RequestRow, approved_by: &str, via: &str, owner_sign: &dyn Fn(&[u8]) -> Result<[u8; 64], String>) -> R<Value> {
+/// Signs bytes with the node-admin approval key (only `approve` makes one,
+/// after the owner's in-person confirm).
+pub(crate) type OwnerSign<'a> = &'a dyn Fn(&[u8]) -> Result<[u8; 64], String>;
+
+pub(crate) fn approve_share(req: &admin::RequestRow, approved_by: &str, via: &str, owner_sign: OwnerSign<'_>) -> R<Value> {
     let b = req.body.get("args").cloned().unwrap_or(Value::Null);
     let b = &b;
     let id = s(b, "offer").unwrap_or("").to_string();
@@ -1521,6 +1525,7 @@ pub(crate) mod test_seams {
     }
 
     /// Route sends through `f` (the other server, in process).
+    #[allow(clippy::type_complexity)]
     pub fn set_fed(f: Option<Box<dyn FnMut(&str, &str, &Value) -> R<Value>>>) {
         FED.with(|x| *x.borrow_mut() = f);
     }

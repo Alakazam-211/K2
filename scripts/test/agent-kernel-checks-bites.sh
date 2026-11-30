@@ -210,5 +210,47 @@ bite "root: helper version without namespaces.agentbadge" crates/k2-root-helper/
     '});' \
     "version_announces_agentbadge_at_protocol_23" k2-root-helper
 
+K=crates/k2-daemon/src/agent_isolation_kernel.rs
+bite "daemon T-S5: off without the person check" "$K" \
+    '    if let Err(r) = owner_check(who, token, ingress) {' \
+    '    if let Err(r) = if mode == Mode::On { owner_check(who, token, ingress) } else { Ok(()) } {' \
+    "on_and_off_both_need_the_check" k2-daemon
+bite "daemon T-S5: an admin turns it on or off" "$K" \
+    '        Who::Owner | Who::OwnerLogin(_) => {}' \
+    '        Who::Owner | Who::OwnerLogin(_) | Who::Admin(_) => {}' \
+    "admins_and_passports_are_refused" k2-daemon
+bite "daemon T-S13: on without the marker" "$K" \
+    '    if st["available"].as_bool() != Some(true) {' \
+    '    if false && st["available"].as_bool() != Some(true) {' \
+    "without_the_marker_or_a_23_helper" k2-daemon
+bite "daemon T-S6: the number alone, without namespaces.agentbadge" "$K" \
+    '    if st.usable(k2_root_proto::agent_badge::MIN_PROTOCOL) && ns {' \
+    '    if st.usable(k2_root_proto::agent_badge::MIN_PROTOCOL) && (ns || true) {' \
+    "the_helper_must_be_23_with_its_flag" k2-daemon
+bite "daemon T-S14: no reconcile at boot" "$K" \
+    '        if helper_on {' \
+    '        if false && helper_on {' \
+    "boot_makes_the_helper_follow_the_setting" k2-daemon
+bite "daemon T-K13: no log line for a disagreement" "$K" \
+    '(grew > 0).then(|| format!(' \
+    '(grew > 999_999).then(|| format!(' \
+    "a_disagreement_is_one_log_line" k2-daemon
+bite "daemon T-S7: a fixed sentence" "$K" \
+    '"message": format!("{ROW}: on; adds checks."), "lines": lines })' \
+    '"message": format!("{ROW}: on; adds checks."), "lines": ["the checks run for every fenced session"] })' \
+    "the_row_names_exactly_the_state" k2-daemon
+bite "daemon T-K11 (M8): a hook socket bind not listed" crates/k2-daemon/src/cell_uds.rs \
+    '        crate::agent_isolation_kernel::allow_session_hook(&session_id.to_string());' \
+    '' \
+    "every_hook_socket_bind_lists_it_for_the_checks" k2-daemon
+bite "core T-S9: the flag skips the device rule" crates/k2-core/src/terminal/daemon_pty.rs \
+    '                p.devices = true;' \
+    '                p.devices = !badge;' \
+    "nothing_skips_the_device_rule_or_the_block" k2-daemon
+bite "core M6: the flag without the enforcing block" crates/k2-core/src/agent_kernel_checks.rs \
+    '    spec["terminals"]["mode"] == device && spec["sockblock"]["mode"] == enforce' \
+    '    spec["terminals"]["mode"] == device' \
+    "the_flag_needs_the_device_mode_and_the_enforcing_block" k2-core
+
 echo "kernel checks bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

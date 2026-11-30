@@ -77,7 +77,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useRoom } from '@/components/Room/RoomContext'
 import { scopeMayWrite } from '@/kessel/server-scope'
 import { planRoomSpawn } from '@/lib/room-spawn'
-import { duplicateConversationMessage, folderTrustMessage } from './folderTrustMessage'
+import { duplicateConversationMessage, folderTrustMessage, shellTabNeedsAdminMessage } from './folderTrustMessage'
 import { openTerminalUrl } from '@/lib/terminal-link-open'
 import { paneRoomMode } from '@/stores/room'
 import { LEGACY_SCREEN_ROWS } from '@/stores/activity-legacy'
@@ -1416,7 +1416,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
             // tab) says so the same way.
             const trustMessage =
               folderTrustMessage(spawnRes.status, body) ??
-              duplicateConversationMessage(spawnRes.status, body)
+              duplicateConversationMessage(spawnRes.status, body) ?? shellTabNeedsAdminMessage(spawnRes.status, body)
             if (trustMessage) {
               if (!cancelled) setPhase({ kind: 'error', message: trustMessage })
               return

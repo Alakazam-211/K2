@@ -28,8 +28,8 @@ pub const VIA_TERMINAL: &str = "terminal";
 /// A resolved caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocCaller {
-    /// The owner token, a login (by its person key: `owner` for the owner
-    /// and the logins the owner linked), or a shell tab's passport.
+    /// The owner token or a login (by its person key: `owner` for the owner
+    /// and the logins the owner linked).
     Person { key: String, via: &'static str },
     /// An agent, by its workspace's project id. `session`: the passport's
     /// session (its activity row's key), for the host turn
@@ -154,9 +154,21 @@ pub fn refusal(status: &'static str, code: &str, hint: impl Into<String>) -> Cli
 /// An agent passport's session (cell socket, or Loopback TCP checked by
 /// the dispatcher first).
 pub fn from_passport(session_id: &str, principal: &HookPrincipal) -> Result<DocCaller, CliResponse> {
+    classify(crate::sidecar_routes::caller_from_session(session_id, principal), session_id)
+}
+
+/// [`from_passport`]'s rule for a classified passport. A K2 shell tab is
+/// its workspace's agent (0.46.20), never the owner.
+pub(crate) fn classify(caller: crate::sidecar_routes::Caller, session_id: &str) -> Result<DocCaller, CliResponse> {
     use crate::sidecar_routes::Caller;
-    match crate::sidecar_routes::caller_from_session(session_id, principal) {
-        Caller::Shell { .. } => Ok(DocCaller::Person { key: k2_core::notify_prefs::OWNER.to_string(), via: VIA_TERMINAL }),
+    match caller {
+        // A K2 shell tab is its workspace's agent (0.46.20), never the owner.
+        Caller::Shell { project_id } if project_id.trim().is_empty() => Err(refusal(
+            "403 Forbidden",
+            "forbidden",
+            "scoped session principal has no resolvable workspace",
+        )),
+        Caller::Shell { project_id } => Ok(DocCaller::Agent { project_id, session: Some(session_id.to_string()) }),
         Caller::Agent(a) if a.sandboxed => Err(refusal(
             "403 Forbidden",
             "sandboxed_agent",
@@ -192,6 +204,15 @@ mod tests {
         assert_eq!(DocCaller::Agent { project_id: "p1".into(), session: None }.pid(), "agent:p1");
         assert_eq!(DocCaller::Agent { project_id: "p1".into(), session: None }.default_workspace(), Some("p1"));
         assert_eq!(owner().default_workspace(), None);
+    }
+
+    /// 0.46.20: a K2 shell tab's passport is its workspace's agent on live
+    /// docs, never the owner.
+    #[test]
+    fn shell_tab_is_its_workspaces_agent_on_docs() {
+        let c = classify(crate::sidecar_routes::Caller::Shell { project_id: "w-1".into() }, "s-1").unwrap_or_else(|r| panic!("{}", r.body));
+        assert_eq!(c, DocCaller::Agent { project_id: "w-1".into(), session: Some("s-1".into()) });
+        assert!(classify(crate::sidecar_routes::Caller::Shell { project_id: " ".into() }, "s-1").is_err(), "no workspace");
     }
 
     #[test]

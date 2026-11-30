@@ -599,6 +599,24 @@ fn trust_dialog_holds_input(identity: &ConnIdentity, rows: &[String]) -> bool {
     matches!(identity, ConnIdentity::StreamToken) && crate::classify_routes::screen_shows_cli_trust_dialog(rows)
 }
 
+/// 0.46.20: [`connection_claimer_capable`] for THIS session. A login
+/// below Admin (Member, Voice & Chat) never types into a shell it didn't
+/// open (an Admin's shell tab included): only into its own sessions and
+/// agent CLI sessions (its Chat). See `session_origin::member_may_type`.
+fn connection_may_type(identity: &ConnIdentity, session: &DaemonPtySession) -> bool {
+    if !connection_claimer_capable(identity) {
+        return false;
+    }
+    match identity {
+        ConnIdentity::ConnectUser { username }
+            if !k2_core::connect_users::role_for_user(username).is_some_and(k2_core::connect_users::can_manage_users) =>
+        {
+            crate::session_origin::member_may_type(username, &session.session_id, session.program.as_deref())
+        }
+        _ => true,
+    }
+}
+
 /// The state transition a `SetActive` frame implies, given the
 /// session's current `active_subscriber` value and the requesting
 /// subscriber's id. Extracted as a pure function so the idempotence
@@ -1072,7 +1090,7 @@ pub async fn serve_session_grid_connection(
         &mut write,
         &Outbound::Mode {
             mode: if mode_claimer { "claimer" } else { "viewer" },
-            capable: connection_claimer_capable(&identity),
+            capable: connection_may_type(&identity, &session),
         },
     )
     .await
@@ -1682,7 +1700,7 @@ pub async fn serve_session_grid_connection(
                                 // Capability is recomputed per frame so a
                                 // grant/revoke bites this live connection.
                                 if !(mode_claimer
-                                    && connection_claimer_capable(&identity))
+                                    && connection_may_type(&identity, &session))
                                 {
                                     if !input_denied_sent {
                                         input_denied_sent = true;
@@ -1808,7 +1826,7 @@ pub async fn serve_session_grid_connection(
                                 // non-claimer's resize is ignored — viewer mode
                                 // means no input AND no resize (PRD §4).
                                 if !(mode_claimer
-                                    && connection_claimer_capable(&identity))
+                                    && connection_may_type(&identity, &session))
                                 {
                                     log_debug!(
                                         "[v2-perf] side=daemon stage=resize_ignored \
@@ -1896,7 +1914,7 @@ pub async fn serve_session_grid_connection(
                                 // must still be able to let go.
                                 if active
                                     && !(mode_claimer
-                                        && connection_claimer_capable(&identity))
+                                        && connection_may_type(&identity, &session))
                                 {
                                     if let (Some(c), Some(r)) = (cols, rows) {
                                         session.note_viewport(subscriber_id, c, r);
@@ -1988,7 +2006,7 @@ pub async fn serve_session_grid_connection(
                                 // Capability recomputed per frame so a
                                 // grant/revoke bites this live socket.
                                 if !(mode_claimer
-                                    && connection_claimer_capable(&identity))
+                                    && connection_may_type(&identity, &session))
                                 {
                                     log_debug!(
                                         "[daemon/sessions_grid_ws] claim_pin \

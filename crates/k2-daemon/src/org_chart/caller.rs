@@ -2,8 +2,9 @@
 //! identity", §7). Identity is never taken from the request: an agent is
 //! the workspace (and session address) its passport was minted for.
 //!
-//! - the owner token, a K2 shell tab (a person typing in K2, noun tiers
-//!   NT5) → the owner, a person;
+//! - the owner token → the owner, a person;
+//! - a K2 shell tab → its workspace's agent (anything started in it carries
+//!   the tab's passport; 0.46.20);
 //! - a Connect login → that person, Admin powers when Owner or Admin (its
 //!   role already cleared the route floor in `route_policy::role_gate`);
 //! - an agent passport, on Loopback TCP or its own cell socket → the agent;
@@ -69,9 +70,14 @@ fn handle(project_id: &str) -> String {
 
 /// A passport's session, classified (cell socket, or Loopback TCP).
 pub fn from_passport(session_id: &str, principal: &HookPrincipal) -> Result<OrgCaller, CliResponse> {
-    match crate::compute_routes::who_from_cell(session_id, principal) {
-        Who::Shell { .. } => Ok(OrgCaller::Person { label: "owner".into(), admin: true }),
-        Who::Agent { project_id, session_id } if !project_id.trim().is_empty() => {
+    classify(crate::compute_routes::who_from_cell(session_id, principal), principal)
+}
+
+/// [`from_passport`]'s rule for a classified passport. A K2 shell tab is
+/// its workspace's agent (0.46.20), never the owner.
+pub(crate) fn classify(who: Who, principal: &HookPrincipal) -> Result<OrgCaller, CliResponse> {
+    match who {
+        Who::Agent { project_id, session_id } | Who::Shell { project_id, session_id } if !project_id.trim().is_empty() => {
             let label = format!("agent:{}", handle(&project_id));
             Ok(OrgCaller::Agent { project_id, session_id, agent_address: principal.agent_address.clone(), label })
         }

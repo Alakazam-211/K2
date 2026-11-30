@@ -397,6 +397,7 @@ async fn host_session_codex_execs_with_no_daemon() {
         env_refs_are_data: false,
         audit_via: None,
         opened_by_person: false,
+        opened_by_member: false,
     });
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let call = wait_call(&stub, 1);

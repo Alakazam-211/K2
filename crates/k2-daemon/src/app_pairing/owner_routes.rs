@@ -32,7 +32,7 @@ use serde_json::{json, Value as J};
 
 use crate::app_push::owner_routes::{admin_human, app_agent_at, fresh_confirm, owner_in_person};
 use crate::apps::grace::{target, Target};
-use crate::apps::routes::{actor, json_body, need_credential, no, respond, s, Refusal, Who, R};
+use crate::apps::routes::{actor, for_caller, json_body, need_credential, no, respond, s, Refusal, Who, R};
 use crate::cli_response::CliResponse;
 use k2_core::brand::PRODUCT_NAME;
 use k2_core::{cli_name, login_name, product_name};
@@ -88,7 +88,7 @@ fn now() -> i64 {
 fn status(who: &Who, params: &HashMap<String, String>) -> R<J> {
     let t = pairing_target(who, params.get("app").map(String::as_str))?;
     if !admin_human(who) && !app_agent_at(who, &t, crate::apps::access::Level::Build) {
-        return Err(no("forbidden", 403, "pairing status is the owner's, Admins' and this App's own agent's (\"Build and run Apps\" on)"));
+        return Err(no("forbidden", 403, for_caller(who, "pairing status is the owner's, Admins' and this App's own agent's (\"Build and run Apps\" on)")));
     }
     status_json(&t)
 }
@@ -231,7 +231,7 @@ fn off(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = pairing_target(who, s(&v, "app"))?;
     if !admin_human(who) && !app_agent_at(who, &t, crate::apps::access::Level::Build) {
-        return Err(no("forbidden", 403, "turning phone pairing off is for the owner, Admins and this App's own agent"));
+        return Err(no("forbidden", 403, for_caller(who, "turning phone pairing off is for the owner, Admins and this App's own agent")));
     }
     let by = actor(who);
     let was = store::set_off(&t.service_id, &by).map_err(store_err)?;
@@ -266,8 +266,8 @@ pub(crate) fn set_fetcher_for_tests(f: Option<Box<dyn super::links::Fetcher + Se
 fn check(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = pairing_target(who, s(&v, "app"))?;
-    if !owner_in_person(who) && !matches!(who, Who::Shell { .. }) {
-        return Err(no("owner_only", 403, concat!("checking an App's phone link files fetches them over the internet: the owner runs ", cli_name!(), " app pairing check")));
+    if !owner_in_person(who) {
+        return Err(no("owner_only", 403, for_caller(who, concat!("checking an App's phone link files fetches them over the internet: the owner runs ", cli_name!(), " app pairing check"))));
     }
     if crate::push_routes::airgap_blocks() {
         return Err(no("airgap", 503, "air-gap is on: nothing leaves this server"));
@@ -298,9 +298,10 @@ fn check(who: &Who, body: &[u8]) -> R<J> {
 /// May the App's agent read the pairing log? Its App-user switch (R5,
 /// V23): the log names people and their phones.
 fn agent_reads_log(who: &Who, t: &Target) -> bool {
-    match who {
-        Who::Agent { project_id, .. } if *project_id == t.project_id => crate::workspace_msg::resolve_workspace(project_id)
-            .is_some_and(|p| crate::skin_routes::agent_may_manage_app_users(&p)),
+    match crate::apps::routes::agent_ws(who) {
+        Some(ws) if ws == t.project_id => {
+            crate::workspace_msg::resolve_workspace(ws).is_some_and(|p| crate::skin_routes::agent_may_manage_app_users(&p))
+        }
         _ => false,
     }
 }
@@ -314,7 +315,10 @@ fn log(who: &Who, params: &HashMap<String, String>) -> R<J> {
         return Err(no(
             "forbidden",
             403,
-            "the pairing log names people and their phones: the owner's, Admins', and this App's own agent's when it may manage the App's users",
+            for_caller(
+                who,
+                "the pairing log names people and their phones: the owner's, Admins', and this App's own agent's when it may manage the App's users",
+            ),
         ));
     }
     let limit = params.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(100).clamp(1, 500);

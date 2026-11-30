@@ -151,10 +151,8 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed
     let principal = crate::session_token::HookPrincipal { workspace_uuid: workspace_id.to_string(), agent_address: String::new() };
     let main = filed_by_daemon || (!session_id.is_empty() && match crate::sidecar_routes::caller_from_session(session_id, &principal) {
         crate::sidecar_routes::Caller::Agent(a) => crate::chat_refresh::is_main_session(&a, workspace_id),
-        // A plain shell's passport is a person typing in a K2 tab, and the
-        // route takes it as one (`chat_refresh::handle`'s last caller arm),
-        // so the card asks for what the route would do for it.
-        crate::sidecar_routes::Caller::Shell { .. } => true,
+        // A K2 shell tab is its workspace's agent and never its main
+        // session: the route refuses it, so it can't ask either.
         _ => false,
     });
     if !main {

@@ -41,8 +41,9 @@ fn run(who: &Who, body: &[u8]) -> R<Result<J, J>> {
     need_credential(who)?;
     let v = json_body(body)?;
     let agent_ws = match who {
-        Who::Owner | Who::Shell { .. } | Who::Login { role: k2_core::connect_users::Role::Owner, .. } => None,
-        Who::Agent { project_id, .. } => {
+        Who::Owner | Who::Login { role: k2_core::connect_users::Role::Owner, .. } => None,
+        // A K2 shell tab is its workspace's agent: its users switch, as an agent.
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
             let ws = super::routes::ws_by_id(project_id).ok_or_else(|| no(codes::FORBIDDEN, 403, "your workspace isn't on this box"))?;
             if !crate::skin_routes::agent_may_manage_app_users(&ws.path) {
                 return Err(no(

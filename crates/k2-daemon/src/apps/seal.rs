@@ -210,9 +210,9 @@ fn show(who: &Who, params: &HashMap<String, String>) -> R<J> {
     Ok(json!({ "ok": true, "app": app.app_id, "seal": status(&app.app_id, &app.service_id) }))
 }
 
-/// POST `/cli/app/seal/rotate {app, yes}`: the owner (or a human in a K2
-/// shell tab), or an agent with switch 2 for its own App. Without `yes`:
-/// 409 with the sign-out warning; nothing changes.
+/// POST `/cli/app/seal/rotate {app, yes}`: the owner, or an agent (a K2
+/// shell tab is its workspace's agent) with switch 2 for its own App.
+/// Without `yes`: 409 with the sign-out warning; nothing changes.
 fn rotate_route(who: &Who, body: &[u8]) -> R<J> {
     need_credential(who)?;
     let v = json_body(body)?;
@@ -221,10 +221,13 @@ fn rotate_route(who: &Who, body: &[u8]) -> R<J> {
         return Err(no(
             codes::OWNER_ONLY,
             403,
-            format!(
-                "rotating an App's seal key signs everyone out, so only the owner (or an agent whose workspace has \
-                 \"…and manage them end to end\") may: {CLI_NAME} app seal rotate {} --yes",
-                app.app_id
+            super::routes::for_caller(
+                who,
+                format!(
+                    "rotating an App's seal key signs everyone out, so only the owner (or an agent whose workspace has \
+                     \"…and manage them end to end\") may: {CLI_NAME} app seal rotate {} --yes",
+                    app.app_id
+                ),
             ),
         ));
     }

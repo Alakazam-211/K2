@@ -749,6 +749,16 @@ fn the_caller_round_trips_without_a_token() {
     assert!(matches!(who_from(&json!({ "kind": "login", "role": "viewer" })), Who::Invalid));
 }
 
+/// 0.46.20: a K2 shell tab is its workspace's agent, never a person (the
+/// Meetings Space rebind is a person's call); the owner and logins are.
+#[test]
+fn shell_tab_is_not_a_person() {
+    assert!(!is_person(&Who::Shell { project_id: WS.into(), session_id: "s".into() }));
+    assert!(!is_person(&agent()));
+    assert!(is_person(&Who::Owner));
+    assert!(is_person(&Who::Login { username: "ana".into(), role: Role::Admin }));
+}
+
 // ── the download itself ──────────────────────────────────────────────
 
 /// Sew 2026-11-04: the Seeds ship in their own release, tagged

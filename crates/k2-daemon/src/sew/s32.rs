@@ -650,14 +650,14 @@ fn set_ship(env: &Env, who: &Who, v: &Value) -> R<Value> {
     Ok(out)
 }
 
-/// `ship box-backup`: the owner (the owner token, an Owner login or a K2
-/// shell tab, as for the home client), on top of Manage Sew. An Admin
-/// login and every agent are refused.
+/// `ship box-backup`: the owner (the owner token or an Owner login), on top
+/// of Manage Sew. An Admin login and every agent are refused, a K2 shell
+/// tab too (it is its workspace's agent).
 fn need_owner_for_box_backup(who: &Who) -> R<()> {
     use k2_core::connect_users::Role;
     match who {
-        Who::Owner | Who::Login { role: Role::Owner, .. } | Who::Shell { .. } => Ok(()),
-        Who::Agent { .. } => Err(no(
+        Who::Owner | Who::Login { role: Role::Owner, .. } => Ok(()),
+        Who::Agent { .. } | Who::Shell { .. } => Err(no(
             "owner_only",
             403,
             concat!("only the server's owner says the box backup carries Sew's bundles; an agent can't, even with \"Manage chat and voice\" (ask the owner to run ", cli_name!(), " hostchat ship box-backup)"),

@@ -392,23 +392,25 @@ fn workspace_path(project_id: &str) -> Option<String> {
     conn.query_row("SELECT path FROM projects WHERE id = ?1", rusqlite::params![project_id], |r| r.get::<_, String>(0)).ok()
 }
 
-/// Who may read: the owner, a K2 shell tab, any login, the App's own agent.
+/// Who may read: the owner, any login, the App's own agent (a K2 shell tab
+/// is its workspace's agent).
 fn reader(who: &Who, app: &str) -> Result<(), CliResponse> {
     match who {
-        Who::Owner | Who::Shell { .. } | Who::Login { .. } => Ok(()),
-        Who::Agent { project_id, .. } if app_of_workspace(app, project_id) => Ok(()),
-        Who::Agent { .. } => Err(refusal("403 Forbidden", "outside_workspace", "an agent reads this only for its own workspace's Apps")),
+        Who::Owner | Who::Login { .. } => Ok(()),
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } if app_of_workspace(app, project_id) => Ok(()),
+        Who::Agent { .. } | Who::Shell { .. } => Err(refusal("403 Forbidden", "outside_workspace", "an agent reads this only for its own workspace's Apps")),
         Who::Wrong | Who::Invalid => Err(refusal("401 Unauthorized", "unauthorized", "invalid or missing auth token")),
     }
 }
 
-/// Who may change: the owner, an Admin, a K2 shell tab, or the App's own
-/// agent with "Let this agent manage its Apps' users" on.
+/// Who may change: the owner, an Admin, or the App's own agent with "Let
+/// this agent manage its Apps' users" on (a K2 shell tab is its
+/// workspace's agent).
 fn writer(who: &Who, app: &str) -> Result<(), CliResponse> {
     use k2_core::connect_users::Role;
     match who {
-        Who::Owner | Who::Shell { .. } | Who::Login { role: Role::Owner | Role::Admin, .. } => Ok(()),
-        Who::Agent { project_id, .. } => {
+        Who::Owner | Who::Login { role: Role::Owner | Role::Admin, .. } => Ok(()),
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
             if !app_of_workspace(app, project_id) {
                 return Err(refusal("403 Forbidden", "outside_workspace", "an agent manages this only for its own workspace's Apps"));
             }
@@ -560,4 +562,68 @@ pub fn handle_owner(path: &str, who: &Who, is_post: bool, body: &[u8], params: &
         (CANCEL, true) => cancel_route(who, body),
         _ => return CliResponse::method_not_allowed(),
     })
+}
+
+#[cfg(test)]
+mod shell_tab_tests {
+    //! 0.46.20: a K2 shell tab is its workspace's agent.
+    use super::*;
+    use k2_core::connect_users::Role;
+
+    /// Two workspaces; `own` has a published App. Returns (home, db, own, other, app).
+    fn fx(tag: &str) -> (crate::test_support::TempHome, k2_core::db::TestDbGuard, String, String, String) {
+        let home = crate::test_support::TempHome::new();
+        let db = k2_core::db::scoped_for_test();
+        let (own, other) = (format!("own-{tag}"), format!("oth-{tag}"));
+        let app = {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            for w in [&own, &other] {
+                let path = home.path().join(w.as_str());
+                std::fs::create_dir_all(&path).expect("dir");
+                conn.execute(
+                    "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)",
+                    rusqlite::params![w, path.to_string_lossy()],
+                )
+                .expect("project");
+            }
+            k2_core::published_services::insert(&conn, &own, "jobs", "node s.js", "/tmp", 4790, "local", "running", "cmd", "").expect("svc").id
+        };
+        (home, db, own, other, app)
+    }
+
+    fn shell(ws: &str) -> Who {
+        Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+    }
+
+    fn login(role: k2_core::connect_users::Role) -> Who {
+        Who::Login { username: "ada".into(), role }
+    }
+
+    fn users_switch(ws: &str) {
+        k2_core::workspace::settings::set_agents_can_manage_app_users(ws, true).expect("users switch");
+    }
+
+    /// Reads: a shell tab only for its own workspace's Apps (as the agent);
+    /// any login reads.
+    #[test]
+    fn shell_tab_account_deletion_read_is_its_agents() {
+        let (_h, _db, own, other, app) = fx("adr");
+        assert!(reader(&shell(&own), &app).is_ok(), "its own App");
+        let r = reader(&shell(&other), &app).expect_err("another workspace's App");
+        assert!(r.status.starts_with("403") && r.body.contains("outside_workspace"), "{}", r.body);
+        assert!(reader(&login(Role::Member), &app).is_ok(), "a login reads");
+    }
+
+    /// Changes: a shell tab needs the App-user switch (as the agent); an
+    /// Admin's login changes.
+    #[test]
+    fn shell_tab_account_deletion_change_is_refused() {
+        let (_h, _db, own, _other, app) = fx("adw");
+        let r = writer(&shell(&own), &app).expect_err("no users switch");
+        assert!(r.status.starts_with("403"), "{}", r.body);
+        assert!(writer(&login(Role::Admin), &app).is_ok(), "an Admin's login");
+        users_switch(&own);
+        assert!(writer(&shell(&own), &app).is_ok(), "with the switch, as the agent");
+    }
 }

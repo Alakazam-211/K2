@@ -744,16 +744,16 @@ fn app_of_workspace(app: &str, ws: &str) -> bool {
     matches!(k2_core::published_services::get_by_id(&conn, app), Ok(Some(svc)) if svc.project_id == ws)
 }
 
-/// Who may write: `Ok(true)` = an agent (lower only), `Ok(false)` = a
-/// person (owner, Admin, a K2 shell tab), `Err` = refused. U16: an agent
-/// only for an App of its own workspace, never `host`, and only with the
-/// App-user switch on.
+/// Who may write: `Ok(true)` = an agent (lower only; a K2 shell tab is
+/// its workspace's agent), `Ok(false)` = a person (owner, Admin), `Err` =
+/// refused. U16: an agent only for an App of its own workspace, never
+/// `host`, and only with the App-user switch on.
 fn settings_writer(who: &crate::compute_routes::Who, app: &str) -> Result<bool, CliResponse> {
     use crate::compute_routes::Who;
     use k2_core::connect_users::Role;
     match who {
-        Who::Owner | Who::Shell { .. } | Who::Login { role: Role::Owner | Role::Admin, .. } => Ok(false),
-        Who::Agent { project_id, .. } => {
+        Who::Owner | Who::Login { role: Role::Owner | Role::Admin, .. } => Ok(false),
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
             if app == skin::HOST_APP_ID || !app_of_workspace(app, project_id) {
                 return Err(refusal("403 Forbidden", "outside_workspace", "an agent sets profile settings only for its own workspace's Apps (never the box login)"));
             }
@@ -851,5 +851,61 @@ mod tests {
         assert_eq!(a, session_handle("tok-1"));
         assert_ne!(a, session_handle("tok-2"));
         assert!(!a.contains("tok-1"));
+    }
+}
+
+#[cfg(test)]
+mod shell_tab_tests {
+    //! 0.46.20: a K2 shell tab is its workspace's agent.
+    use super::*;
+    use crate::compute_routes::Who;
+    use k2_core::connect_users::Role;
+
+    /// Two workspaces; `own` has a published App. Returns (home, db, own, other, app).
+    fn fx(tag: &str) -> (crate::test_support::TempHome, k2_core::db::TestDbGuard, String, String, String) {
+        let home = crate::test_support::TempHome::new();
+        let db = k2_core::db::scoped_for_test();
+        let (own, other) = (format!("own-{tag}"), format!("oth-{tag}"));
+        let app = {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            for w in [&own, &other] {
+                let path = home.path().join(w.as_str());
+                std::fs::create_dir_all(&path).expect("dir");
+                conn.execute(
+                    "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)",
+                    rusqlite::params![w, path.to_string_lossy()],
+                )
+                .expect("project");
+            }
+            k2_core::published_services::insert(&conn, &own, "jobs", "node s.js", "/tmp", 4790, "local", "running", "cmd", "").expect("svc").id
+        };
+        (home, db, own, other, app)
+    }
+
+    fn shell(ws: &str) -> Who {
+        Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+    }
+
+    fn login(role: k2_core::connect_users::Role) -> Who {
+        Who::Login { username: "ada".into(), role }
+    }
+
+    fn users_switch(ws: &str) {
+        k2_core::workspace::settings::set_agents_can_manage_app_users(ws, true).expect("users switch");
+    }
+
+    /// Profile settings: a shell tab writes as the agent (lower only, the
+    /// App-user switch), never as a person; an Admin's login writes as one.
+    #[test]
+    fn shell_tab_profile_settings_are_the_agents() {
+        let (_h, _db, own, other, app) = fx("prof");
+        let r = settings_writer(&shell(&own), &app).expect_err("no users switch");
+        assert!(r.status.starts_with("403"), "{}", r.body);
+        assert!(settings_writer(&shell(&other), &app).is_err(), "another workspace's App");
+        let allowed = |r: Result<bool, CliResponse>| r.unwrap_or_else(|e| panic!("refused: {} {}", e.status, e.body));
+        assert!(!allowed(settings_writer(&login(Role::Admin), &app)), "an Admin's login: a person");
+        users_switch(&own);
+        assert!(allowed(settings_writer(&shell(&own), &app)), "with the switch, an agent: lower only");
     }
 }

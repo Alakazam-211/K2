@@ -50,8 +50,9 @@
 //!   passports this daemon did not mint, and passports that arrive from off
 //!   this machine (LAN, tunnel, App link, a local proxy) are refused (403
 //!   `remote_passport`; the cell socket is local by nature). A K2 shell tab's
-//!   passport is a person (noun tiers NT5): owner rules, actor
-//!   `shell:<workspace>/<session>`.
+//!   passport is its workspace's agent (every process in the tab carries
+//!   it): agent rules, actor `agent:<workspace>/<session>`. A person renames
+//!   from their own login.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
@@ -93,11 +94,10 @@ pub enum Caller {
     /// An App pass (`k2skn_`): jailed to its rooms, caps per room.
     App(SkinPass),
     /// The owner token or a Connect login (any role at or above the route
-    /// floor), or a K2 shell tab's passport. `actor` is the audit name;
-    /// `home` is the shell tab's workspace, used when none is named.
-    Owner { actor: String, home: Option<String> },
-    /// An agent's own session passport: its own workspace, color and
-    /// picture only (see the module docs).
+    /// floor). `actor` is the audit name.
+    Owner { actor: String },
+    /// An agent's own session passport, or a K2 shell tab's: its own
+    /// workspace, color and picture only (see the module docs).
     Agent { project_id: String, session_id: String },
 }
 
@@ -194,11 +194,9 @@ fn classify_passport(c: crate::sidecar_routes::Caller, session_id: &str) -> Resu
             project_id: a.project_id,
             session_id: session_id.to_string(),
         }),
-        // A K2 shell tab is a person typing in K2 (NT5).
-        S::Shell { project_id } => Ok(Caller::Owner {
-            actor: format!("shell:{}/{session_id}", workspace_label(&project_id)),
-            home: Some(project_id),
-        }),
+        // A K2 shell tab is its workspace's agent: every process started in
+        // the tab carries the tab's passport.
+        S::Shell { project_id } => Ok(Caller::Agent { project_id, session_id: session_id.to_string() }),
         S::Owner | S::Login { .. } | S::WrongCredential | S::Invalid => Err(forbidden(
             "wrong_credential",
             "this credential can't change an agent's look",
@@ -319,15 +317,6 @@ fn resolve(caller: &Caller, token: &str) -> Result<SkinWorkspace, CliResponse> {
         };
     }
     if token.is_empty() {
-        // A K2 shell tab with no agent named: its own workspace.
-        if let Caller::Owner { home: Some(home), .. } = caller {
-            return workspace_by_id(home).ok_or_else(|| {
-                json_response(
-                    "404 Not Found",
-                    json!({ "error": "workspace_not_found", "message": "this tab's workspace is gone" }),
-                )
-            });
-        }
         return Err(bad("usage", "missing workspace (the agent's handle)"));
     }
     match caller {
@@ -824,13 +813,13 @@ mod tests {
             let r = refused(classify_passport(c, "sid-1"));
             assert!(r.status.starts_with("403") && r.body.contains("wrong_credential"), "{}", r.body);
         }
-        match classify_passport(S::Shell { project_id: "no-such-ws".into() }, "sid-9") {
-            Ok(Caller::Owner { actor, home }) => {
-                assert_eq!(actor, "shell:no-such-ws/sid-9");
-                assert_eq!(home.as_deref(), Some("no-such-ws"));
+        // A K2 shell tab is its workspace's agent, never the owner.
+        match classify_passport(S::Shell { project_id: "ws-2".into() }, "sid-9") {
+            Ok(Caller::Agent { project_id, session_id }) => {
+                assert_eq!((project_id.as_str(), session_id.as_str()), ("ws-2", "sid-9"));
             }
-            Ok(c) => panic!("a shell tab is a person: {c:?}"),
-            Err(r) => panic!("a shell tab is a person: {}", r.body),
+            Ok(c) => panic!("a shell tab is its workspace's agent: {c:?}"),
+            Err(r) => panic!("a shell tab is its workspace's agent: {}", r.body),
         }
     }
 

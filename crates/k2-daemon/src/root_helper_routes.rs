@@ -72,15 +72,16 @@ fn human(caller: &Caller) -> Option<String> {
     }
 }
 
-/// Admin or above: the owner token, a K2 shell tab (the owner, NT5), or a
-/// Connect login whose role is Admin or Owner. Never an agent.
+/// Admin or above: the owner token, or a Connect login whose role is Admin
+/// or Owner. Never an agent, and never a K2 shell tab (its passport is its
+/// workspace's agent's).
 pub fn admin_floor(caller: &Caller) -> bool {
     match caller {
-        Caller::Owner | Caller::Shell { .. } => true,
+        Caller::Owner => true,
         Caller::Login { username } => {
             k2_core::connect_users::role_for_user(username).is_some_and(|r| r >= k2_core::connect_users::Role::Admin)
         }
-        Caller::Agent(_) | Caller::WrongCredential | Caller::Invalid => false,
+        Caller::Shell { .. } | Caller::Agent(_) | Caller::WrongCredential | Caller::Invalid => false,
     }
 }
 
@@ -356,7 +357,7 @@ mod hosted_claim_read_tests {
         let params = HashMap::new();
         for (label, caller, want) in [
             ("the owner token", Caller::Owner, true),
-            ("a shell tab", Caller::Shell { project_id: "p1".into() }, true),
+            ("a shell tab", Caller::Shell { project_id: "p1".into() }, false),
             ("an Admin login", login("ada"), true),
             ("an Owner login", login("olga"), true),
             ("a Member login", login("mo"), false),

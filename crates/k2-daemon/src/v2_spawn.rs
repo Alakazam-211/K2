@@ -239,6 +239,35 @@ pub struct SpawnRequest {
     /// wire.
     #[serde(skip)]
     pub opened_by_person: bool,
+    /// 0.46.20: that person is a Member login. A Member never opens a new
+    /// shell tab ([`SHELL_TAB_NEEDS_ADMIN`]): a shell tab is the daemon's OS
+    /// user. Their LLM tabs and their existing shell tabs (reattach, adopt)
+    /// are unchanged. `#[serde(skip)]`: never off the wire.
+    #[serde(skip)]
+    pub opened_by_member: bool,
+}
+
+/// A Member login asked for a new plain shell tab (0.46.20).
+pub const SHELL_TAB_NEEDS_ADMIN: &str = "shell_tab_needs_admin";
+
+/// The words of [`SHELL_TAB_NEEDS_ADMIN`]: what to do instead.
+pub const SHELL_TAB_NEEDS_ADMIN_WORDS: &str = "opening a shell tab, or typing into a session you didn't open, needs an Admin or Owner login on this \
+     server (a shell runs as the server's own user). Ask an Admin or the owner to do it for you, or to raise your role. Your Chat \
+     and LLM tabs work as before.";
+
+fn shell_tab_needs_admin_body() -> String {
+    serde_json::json!({ "error": SHELL_TAB_NEEDS_ADMIN_WORDS, "code": SHELL_TAB_NEEDS_ADMIN }).to_string()
+}
+
+/// The refusal a Member gets for a new shell (any session door) or for
+/// typing into a session it didn't open.
+pub(crate) fn shell_tab_needs_admin() -> HandlerResult {
+    HandlerResult { status: "403 Forbidden", body: shell_tab_needs_admin_body() }
+}
+
+/// [`shell_tab_needs_admin`] for the routes that answer a `CliResponse`.
+pub(crate) fn shell_tab_needs_admin_response() -> crate::cli_response::CliResponse {
+    crate::cli_response::CliResponse { status: "403 Forbidden", content_type: "application/json", body: shell_tab_needs_admin_body() }
 }
 
 /// Default session cwd when the client omits one.
@@ -656,17 +685,19 @@ pub fn handle_v2_spawn(body: &[u8]) -> HandlerResult {
 /// prd-env-to-vault-v1). A Member login may spawn, but a reference in its
 /// env never resolves as the owner's choice.
 pub fn handle_v2_spawn_as(body: &[u8], owner_set_env: bool) -> HandlerResult {
-    spawn_from_body(body, owner_set_env, false)
+    spawn_from_body(body, owner_set_env, false, false)
 }
 
 /// The `/cli/sessions/v2/spawn` route: [`handle_v2_spawn_as`] for a
 /// person's K2 client (the owner token or a Connect login), so a plain
 /// shell tab it opens is that person's shell tab ([`crate::session_origin`]).
-pub fn handle_v2_spawn_person(body: &[u8], owner_set_env: bool) -> HandlerResult {
-    spawn_from_body(body, owner_set_env, true)
+/// `admin_or_owner`: the owner token or an Owner or Admin login; anyone
+/// else (a Member) opens no new shell tab ([`shell_tab_needs_admin`]).
+pub fn handle_v2_spawn_person(body: &[u8], owner_set_env: bool, admin_or_owner: bool) -> HandlerResult {
+    spawn_from_body(body, owner_set_env, true, !admin_or_owner)
 }
 
-fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool) -> HandlerResult {
+fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool, opened_by_member: bool) -> HandlerResult {
     let mut req: SpawnRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => {
@@ -683,6 +714,7 @@ fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool) -> 
         req.owner_env = req.env.clone().unwrap_or_default();
     }
     req.opened_by_person = opened_by_person;
+    req.opened_by_member = opened_by_person && opened_by_member;
     spawn_session(req)
 }
 
@@ -1326,6 +1358,20 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         ptyd_meta: None,
         isolation: None,
     };
+    // 0.46.20 (Rosson): a new shell needs an Admin or Owner login; a Member
+    // or Voice & Chat login opens only agent tabs: a known agent CLI by its
+    // bare name (or exactly where K2's own path finds it). Checked before a
+    // passport is minted or the vault writes a secret; its live sessions
+    // were found and reused above and keep running. Its own env never
+    // reaches the child (PATH included): the agent CLI is found on K2's
+    // path, and only the agent's launch block adds env.
+    if req.opened_by_member {
+        if !crate::session_origin::member_may_start(cfg.program.as_deref(), false) {
+            log_debug!("[v2-spawn] refused agent={}: a Member login opens only agent tabs", req.agent_name);
+            return shell_tab_needs_admin();
+        }
+        cfg.env = canonical_resolved.as_ref().and_then(|r| r.env.clone()).map(|m| m.into_iter().collect()).unwrap_or_default();
+    }
     let session_id_for_response = cfg.session_id;
     // The env the caller and the agent's launch block set, before K2's own
     // injections: what the folder-trust gate judges (review round 2 H2).
@@ -2278,6 +2324,7 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
         env_refs_are_data: false,
         audit_via: None,
         opened_by_person: false,
+        opened_by_member: false,
     })
 }
 

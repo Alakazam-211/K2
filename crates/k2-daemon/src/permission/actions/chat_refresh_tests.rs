@@ -417,40 +417,44 @@ fn the_main_session_rule_reads_the_map_key_and_the_sandbox() {
     assert!(!crate::chat_refresh::is_main_session(&agent(None, false), "p-1"), "gone");
 }
 
-/// A person typing in a K2 shell tab is a person to the route: its
-/// passport is `Caller::Shell` (`sidecar_routes::caller_from_session`: a
-/// session whose recorded origin is a person's own shell tab, 0.46.18), and
-/// `chat_refresh::handle` refuses only an agent that isn't the main session
-/// and a wrong credential; a shell takes the caller match's last arm, as
-/// the owner (see the module doc's "Who"). So its ask isn't refused either:
-/// the card asks for what the route would do for it.
+/// A K2 shell tab is its workspace's agent: its passport is
+/// `Caller::Shell` (`sidecar_routes::caller_from_session`: a session whose
+/// recorded origin is a person's own shell tab, 0.46.18), and every process
+/// started in the tab carries it. It is never the main session, so the
+/// route refuses it (even a dry run) and its ask is refused too. A person
+/// refreshes from their own login.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_shell_tab_is_a_person_at_the_route_so_its_ask_is_not_refused() {
+async fn a_shell_tab_is_refused_at_the_route_and_its_ask_is_refused() {
     let _db = k2_core::db::scoped_for_test();
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let _shim = shims(&home);
     let (ws, path) = seed_dir(&home, "crp");
-    // The route, as the shell tab's passport: a person, so a dry run runs.
+    // The route, as the shell tab's passport: refused, with what to do.
     let shell = Caller::Shell { project_id: ws.id.clone() };
     let r = crate::chat_refresh::handle(json!({ "workspace": ws.handle, "dryRun": true }).to_string().as_bytes(), &shell, "test");
-    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     let v: Value = serde_json::from_str(&r.body).expect("json");
-    assert_eq!(v["dryRun"], true, "{}", r.body);
-    assert!(v.get("freshSpawn").is_none() && v.get("claudeSessionId").is_none(), "a dry run spawns nothing: {}", r.body);
+    assert_eq!(v["error"]["code"], crate::chat_refresh::MAIN_ONLY, "{}", r.body);
+    let hint = v["error"]["hint"].as_str().expect("hint");
+    assert!(hint.contains("shell tab counts as its workspace's agent") && hint.contains("their own login"), "{hint}");
     assert_eq!(pin_of(&ws), ws.conv, "the chat is unchanged");
+    // A person's own login still refreshes (a dry run here).
+    let r = crate::chat_refresh::handle(json!({ "workspace": ws.handle, "dryRun": true }).to_string().as_bytes(), &Caller::Owner, "test");
+    assert_eq!(r.status, "200 OK", "the owner: {}", r.body);
     // The card, from a person's own shell tab (a person's client opened a
-    // plain `tab-*` shell through the spawn door): not refused.
+    // plain `tab-*` shell through the spawn door): refused, no card filed.
     let key = format!("tab-crp{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-    let spawned = crate::v2_spawn::handle_v2_spawn_person(json!({ "agent_name": key, "cwd": path }).to_string().as_bytes(), true);
+    let spawned = crate::v2_spawn::handle_v2_spawn_person(json!({ "agent_name": key, "cwd": path }).to_string().as_bytes(), true, true);
     assert_eq!(spawned.status, "200 OK", "{}", spawned.body);
     let sid = serde_json::from_str::<Value>(&spawned.body).expect("json")["sessionId"].as_str().expect("its session id").to_owned();
     let live = crate::v2_session_map::lookup_by_agent_name(&key).map(|s| (s.session_id.to_string(), s.program.clone(), s.is_child_alive()));
     let c = caller_of(&ws, &sid);
     assert!(matches!(c, Caller::Shell { .. }), "a plain shell's passport: {c:?}; live under its key: {live:?}");
     let (s, v) = ask_from(&ws, &sid, json!({ "notes": "a short note" }));
-    assert_eq!(s, "200 OK", "{v}");
-    assert_eq!(v["status"], "pending", "{v}");
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!(crate::chat_refresh::MAIN_ONLY)), "{v}");
+    let open = crate::permission::store::open(Some(&ws.id)).expect("read");
+    assert!(open.iter().all(|r| r.action != ACTION), "no card was filed");
     end(&key);
 }
 

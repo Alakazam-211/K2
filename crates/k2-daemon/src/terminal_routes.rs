@@ -351,6 +351,13 @@ impl Screen {
 }
 
 /// Resolve the session a read's params name (see [`resolve_screen_lines`]).
+/// The session a screen read (`terminal/read`, `classify`) resolves to,
+/// for the person floor (`session_origin::terminal_gate`). `None`: no live
+/// session there.
+pub(crate) fn screen_session_id(params: &HashMap<String, String>) -> Option<String> {
+    resolve_screen(params).ok().map(|s| s.id().to_string())
+}
+
 fn resolve_screen(params: &HashMap<String, String>) -> Result<Screen, CliResponse> {
     // 0.39.x: workspace-name addressed read — the `k2so read <workspace>`
     // surface. Resolves a workspace NAME (or path / id) the same way

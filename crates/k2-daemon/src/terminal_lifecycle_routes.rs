@@ -250,6 +250,8 @@ pub fn handle_kill(body_bytes: &[u8]) -> CliResponse {
             // COMPAT-58: revoke any scoped passport minted for this terminal
             // id + drop its UDS. No-op when flag off / never minted.
             if let Some(sid) = k2_core::session::SessionId::parse(&body.id) {
+                // 0.46.20: its origin and opener records go with it.
+                crate::session_origin::forget(&sid);
                 // K2 vault: its secrets dir goes now (the minute sweep
                 // would take it too, now that a live legacy terminal
                 // counts as live: `session_liveness`).

@@ -121,16 +121,17 @@ pub fn level(project_id: &str) -> Level {
     }
 }
 
-/// The caller's level when it is an agent passport (`None` for humans:
-/// the owner token, logins, a plain K2 shell tab).
+/// The caller's level when it is a passport, an agent's or a K2 shell
+/// tab's (`None` for humans: the owner token, logins).
 pub(crate) fn agent_level(who: &Who) -> Option<Level> {
     agent_ws(who).map(level)
 }
 
-/// The server's owner in person or a human in a plain K2 shell tab (NT5):
-/// applies an owner-only widening that doesn't loosen the wall.
+/// The server's owner in person (the owner token or an Owner login):
+/// applies an owner-only widening that doesn't loosen the wall. Never a
+/// K2 shell tab: it is its workspace's agent ([`super::routes::agent_ws`]).
 pub(crate) fn owner_human(who: &Who) -> bool {
-    matches!(who, Who::Owner | Who::Shell { .. } | Who::Login { role: Role::Owner, .. })
+    matches!(who, Who::Owner | Who::Login { role: Role::Owner, .. })
 }
 
 /// An agent that applies non-loosening widenings itself: switch 2 on, or
@@ -169,8 +170,11 @@ pub(crate) fn need_build(who: &Who) -> R<()> {
         return Err(no(
             codes::APPS_MANAGE_OFF,
             403,
-            concat!("\"Build and run Apps\" is off for this agent: ask your owner to turn it on (Settings → Workspaces / Agents → <agent> → Permissions → Apps, \
-             or ", cli_name!(), " app access <workspace> --build on from a terminal outside ", product_name!(), ")"),
+            super::routes::for_caller(
+                who,
+                concat!("\"Build and run Apps\" is off for this agent: ask your owner to turn it on (Settings → Workspaces / Agents → <agent> → Permissions → Apps, \
+                 or ", cli_name!(), " app access <workspace> --build on from a terminal outside ", product_name!(), ")"),
+            ),
         ));
     }
     Ok(())
@@ -206,9 +210,9 @@ pub(crate) fn config_rule(who: &Who, op: &Op, class: Class, within_limits: bool)
         return Err(WHY_LOOSEN);
     }
     match class {
-        // Humans (owner, Admin, shell tab) apply budgets as before; an
-        // agent with switch 2 applies its own; switch 1 applies a budget
-        // inside its default limits (Rosson 2026-10-20).
+        // Humans (owner, Admin) apply budgets as before; an agent (or a
+        // shell tab) with switch 2 applies its own; switch 1 applies a
+        // budget inside its default limits (Rosson 2026-10-20).
         Class::Budget if agent_ws(who).is_none() || self_widens(who) || within_limits => Ok(()),
         Class::Budget => Err(WHY_RAISE),
         Class::Owner if owner_human(who) || self_widens(who) => Ok(()),

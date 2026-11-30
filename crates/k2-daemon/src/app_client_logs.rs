@@ -210,6 +210,19 @@ fn app_of_workspace(app: &str, ws: &str) -> bool {
     matches!(k2_core::published_services::get_by_id(&conn, app), Ok(Some(svc)) if svc.project_id == ws)
 }
 
+/// Who may read an App's client logs: the owner, any login, the App's own
+/// agent (a K2 shell tab is its workspace's agent).
+fn reader(who: &Who, app: &str) -> Result<(), CliResponse> {
+    match who {
+        Who::Owner | Who::Login { .. } => Ok(()),
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } if app_of_workspace(app, project_id) => Ok(()),
+        Who::Agent { .. } | Who::Shell { .. } => {
+            Err(refusal("403 Forbidden", "outside_workspace", "an agent reads client logs only for its own workspace's Apps"))
+        }
+        Who::Wrong | Who::Invalid => Err(refusal("401 Unauthorized", "unauthorized", "invalid or missing auth token")),
+    }
+}
+
 fn when(secs: i64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0).map(|t| t.format("%Y-%m-%d %H:%M:%S UTC").to_string()).unwrap_or_else(|| secs.to_string())
 }
@@ -244,12 +257,7 @@ fn render(bundles: &[store::Bundle]) -> String {
 fn list(who: &Who, params: &HashMap<String, String>) -> Result<Value, CliResponse> {
     let raw = params.get("app").map(|s| s.trim()).filter(|s| !s.is_empty()).ok_or_else(|| usage("name the App (app)"))?;
     let app = crate::skin_routes::resolve_app_target(raw).map_err(|e| usage(&e))?;
-    match who {
-        Who::Owner | Who::Shell { .. } | Who::Login { .. } => {}
-        Who::Agent { project_id, .. } if app_of_workspace(&app, project_id) => {}
-        Who::Agent { .. } => return Err(refusal("403 Forbidden", "outside_workspace", "an agent reads client logs only for its own workspace's Apps")),
-        Who::Wrong | Who::Invalid => return Err(refusal("401 Unauthorized", "unauthorized", "invalid or missing auth token")),
-    }
+    reader(who, &app)?;
     let kind = params.get("kind").map(|s| s.trim()).filter(|s| !s.is_empty());
     if let Some(k) = kind {
         if k != store::KIND_CRASH && k != store::KIND_LOG {
@@ -298,5 +306,53 @@ pub fn sweep() {
         Ok(n) if n > 0 => k2_core::log_debug!("[client-logs] {n} bundle(s) past retention went"),
         Ok(_) => {}
         Err(e) => k2_core::log_debug!("[client-logs] WARN sweep: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod shell_tab_tests {
+    //! 0.46.20: a K2 shell tab is its workspace's agent.
+    use super::*;
+    use k2_core::connect_users::Role;
+
+    /// Two workspaces; `own` has a published App. Returns (home, db, own, other, app).
+    fn fx(tag: &str) -> (crate::test_support::TempHome, k2_core::db::TestDbGuard, String, String, String) {
+        let home = crate::test_support::TempHome::new();
+        let db = k2_core::db::scoped_for_test();
+        let (own, other) = (format!("own-{tag}"), format!("oth-{tag}"));
+        let app = {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            for w in [&own, &other] {
+                let path = home.path().join(w.as_str());
+                std::fs::create_dir_all(&path).expect("dir");
+                conn.execute(
+                    "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)",
+                    rusqlite::params![w, path.to_string_lossy()],
+                )
+                .expect("project");
+            }
+            k2_core::published_services::insert(&conn, &own, "jobs", "node s.js", "/tmp", 4790, "local", "running", "cmd", "").expect("svc").id
+        };
+        (home, db, own, other, app)
+    }
+
+    fn shell(ws: &str) -> Who {
+        Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+    }
+
+    fn login(role: k2_core::connect_users::Role) -> Who {
+        Who::Login { username: "ada".into(), role }
+    }
+
+    /// Client logs: a shell tab reads only its own workspace's Apps (as the
+    /// agent); a login reads any.
+    #[test]
+    fn shell_tab_client_logs_are_its_agents() {
+        let (_h, _db, own, other, app) = fx("logs");
+        assert!(reader(&shell(&own), &app).is_ok(), "its own App");
+        let r = reader(&shell(&other), &app).expect_err("another workspace's App");
+        assert!(r.status.starts_with("403") && r.body.contains("outside_workspace"), "{}", r.body);
+        assert!(reader(&login(Role::Admin), &app).is_ok());
     }
 }

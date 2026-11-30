@@ -1661,3 +1661,37 @@ fn spawn_with_a_command_is_not_refused_and_clears_the_closed_entry() {
     assert!(closed_tab_gate(&empty).is_none(), "after clearing, an empty spawn proceeds too");
     let _ = std::fs::remove_dir_all(&cwd);
 }
+
+/// 0.46.20 (Rosson): a new shell tab needs an Admin or Owner login. A
+/// Member's is refused with what to do and nothing starts; an Admin's
+/// opens; a live shell tab a Member reattaches keeps running (reused).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shell_tab_needs_an_admin_and_a_live_one_keeps_running() {
+    let _ = k2_core::db::init_for_tests();
+    let (_home, ws) = clean_spawn_dir();
+    let key = format!("tab-floor{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let body = serde_json::json!({ "agent_name": key, "cwd": ws }).to_string().into_bytes();
+
+    let r = handle_v2_spawn_person(&body, false, false);
+    assert_eq!(r.status, "403 Forbidden", "a Member's new shell tab: {}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["code"], SHELL_TAB_NEEDS_ADMIN, "{v}");
+    let words = v["error"].as_str().expect("error text");
+    assert!(words.contains("Admin or Owner") && words.contains("Ask an Admin or the owner"), "{words}");
+    assert!(crate::v2_session_map::lookup_by_agent_name(&key).is_none(), "nothing started");
+
+    let r = handle_v2_spawn_person(&body, true, true);
+    assert_eq!(r.status, "200 OK", "an Admin's shell tab: {}", r.body);
+    let sid = session_id_of(&r.body);
+    let live = crate::v2_session_map::lookup_by_agent_name(&key).expect("registered");
+    assert_eq!(crate::session_origin::of(&live.session_id), Some(crate::session_origin::SessionOrigin::PersonShellTab));
+
+    let r = handle_v2_spawn_person(&body, false, false);
+    assert_eq!(r.status, "200 OK", "a Member reattaches the live tab: {}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!((v["reused"].as_bool(), v["sessionId"].as_str()), (Some(true), Some(sid.as_str())), "{v}");
+    assert!(live.is_child_alive(), "it keeps running");
+
+    crate::v2_session_map::unregister(&key);
+    live.kill();
+}

@@ -168,7 +168,19 @@ fn run_row(path: &str, post: bool, who: &Who, body: &J) -> (u16, J) {
 /// refused. Person-present items are held in every state.
 #[test]
 fn agent_switch_matrix_off_build_full() {
-    let f = fx("matrix");
+    switch_matrix("matrix", agent);
+}
+
+/// 0.46.20: a K2 shell tab is its workspace's agent (every process started
+/// in the tab carries its passport): the same matrix, row for row. It
+/// never acts as the owner or an Admin.
+#[test]
+fn shell_tab_switch_matrix_is_the_agents() {
+    switch_matrix("shmatrix", shell);
+}
+
+fn switch_matrix(tag: &str, caller: fn(&str) -> Who) {
+    let f = fx(tag);
     // Box admission never decides a row here (it has its own test).
     let _pool = super::admission::pool_for_test(64 << 30);
     // jobs sits behind the vm wall, so lowering it to container is the
@@ -242,14 +254,14 @@ fn agent_switch_matrix_off_build_full() {
         ("/cli/app/resume", true, json!({"app": "jobs"}), Refused, Refused, Refused),
         ("/cli/app/remote-pass/rotate", true, json!({"app": "jobs"}), Refused, Refused, Refused),
     ];
-    let a = agent(&f.ws_a);
+    let a = caller(&f.ws_a);
     for (state, l) in [Level::Off, Level::Build, Level::Full].into_iter().enumerate() {
         set_level(&f.ws_a, l);
         assert_eq!(access::level(&f.ws_a), l);
         for (path, post, body, o0, o1, o2) in &rows {
             let (st, v) = run_row(path, *post, &a, body);
             let want = [*o0, *o1, *o2][state];
-            assert_eq!(outcome(st, &v), want, "{l:?}: {path} {body} → {st} {v}");
+            assert_eq!(outcome(st, &v), want, "{a:?} {l:?}: {path} {body} → {st} {v}");
         }
     }
     // The raises applied in the last state (switch 2), and nothing that
@@ -269,38 +281,38 @@ fn agent_switch_matrix_off_build_full() {
     let _ = &f.ws_b;
 }
 
-/// §11 matrix for humans: the owner (token, login, shell tab) and an
-/// Admin act; a Member reads only (Q7); loosening and purge wait for the
-/// person from everyone, the owner token included.
+/// §11 matrix for humans: the owner (token, login) and an Admin act; a
+/// Member reads only (Q7); loosening and purge wait for the person from
+/// everyone, the owner token included. A K2 shell tab is its workspace's
+/// agent (`shell_tab_switch_matrix_is_the_agents`).
 #[test]
 fn human_caller_matrix() {
-    let f = fx("humans");
+    let _f = fx("humans");
     let callers: Vec<(&str, Who)> = vec![
         ("member", login("mo", Role::Member)),
         ("admin", login("ada", Role::Admin)),
-        ("shell", shell(&f.ws_b)),
         ("owner-login", login("rosson", Role::Owner)),
         ("owner", Who::Owner),
     ];
-    // (route, POST?, body, member, admin, shell, owner login, owner token)
-    let rows: Vec<(&str, bool, J, [O; 5])> = vec![
-        ("/cli/app/list", false, json!({}), [Run, Run, Run, Run, Run]),
-        ("/cli/app/inspect", false, json!({"app": "hum"}), [Run, Run, Run, Run, Run]),
-        ("/cli/app/install", true, json!({}), [Refused, Run, Run, Run, Run]),
-        ("/cli/app/stop", true, json!({"app": "ghost-app"}), [Refused, Run, Run, Run, Run]),
-        ("/cli/app/suspend", true, json!({"app": "ghost-app"}), [Refused, Run, Run, Run, Run]),
-        ("/cli/app/exec", true, json!({"app": "ghost-app"}), [Refused, Run, Run, Run, Run]),
-        ("/cli/app/egress/add", true, json!({"app": "hum", "host": "api.example.com"}), [Refused, Held, Held, Held, Held]),
-        ("/cli/app/config", true, json!({"app": "hum", "memory": "2G"}), [Refused, Run, Run, Run, Run]),
+    // (route, POST?, body, member, admin, owner login, owner token)
+    let rows: Vec<(&str, bool, J, [O; 4])> = vec![
+        ("/cli/app/list", false, json!({}), [Run, Run, Run, Run]),
+        ("/cli/app/inspect", false, json!({"app": "hum"}), [Run, Run, Run, Run]),
+        ("/cli/app/install", true, json!({}), [Refused, Run, Run, Run]),
+        ("/cli/app/stop", true, json!({"app": "ghost-app"}), [Refused, Run, Run, Run]),
+        ("/cli/app/suspend", true, json!({"app": "ghost-app"}), [Refused, Run, Run, Run]),
+        ("/cli/app/exec", true, json!({"app": "ghost-app"}), [Refused, Run, Run, Run]),
+        ("/cli/app/egress/add", true, json!({"app": "hum", "host": "api.example.com"}), [Refused, Held, Held, Held]),
+        ("/cli/app/config", true, json!({"app": "hum", "memory": "2G"}), [Refused, Run, Run, Run]),
         // Owner-only (non-loosening): the owner; an Admin proposes.
-        ("/cli/app/config", true, json!({"app": "hum", "dbPrivate": "on"}), [Refused, Held, Run, Run, Run]),
-        ("/cli/app/quota/set", true, json!({"app": "hum", "rps": 700}), [Refused, Held, Run, Run, Run]),
+        ("/cli/app/config", true, json!({"app": "hum", "dbPrivate": "on"}), [Refused, Held, Run, Run]),
+        ("/cli/app/quota/set", true, json!({"app": "hum", "rps": 700}), [Refused, Held, Run, Run]),
         // Loosening: held for the person from every caller.
-        ("/cli/app/config", true, json!({"app": "other", "path": "open"}), [Refused, Held, Held, Held, Held]),
-        ("/cli/app/config", true, json!({"app": "hum", "dbRaw": "on"}), [Refused, Held, Held, Held, Held]),
-        ("/cli/app/config", true, json!({"app": "hum", "portAdd": "7000"}), [Refused, Held, Held, Held, Held]),
+        ("/cli/app/config", true, json!({"app": "other", "path": "open"}), [Refused, Held, Held, Held]),
+        ("/cli/app/config", true, json!({"app": "hum", "dbRaw": "on"}), [Refused, Held, Held, Held]),
+        ("/cli/app/config", true, json!({"app": "hum", "portAdd": "7000"}), [Refused, Held, Held, Held]),
         // Purge: the owner in person only (no confirm here → refused).
-        ("/cli/app/uninstall", true, json!({"app": "hum", "purge": true}), [Refused, Refused, Refused, Refused, Refused]),
+        ("/cli/app/uninstall", true, json!({"app": "hum", "purge": true}), [Refused, Refused, Refused, Refused]),
     ];
     for (path, post, body, want) in &rows {
         for (i, (name, who)) in callers.iter().enumerate() {
@@ -776,4 +788,91 @@ fn a_default_on_app_is_walled_and_a_switch_off_agent_is_held() {
     assert!(store::get_app(&conn, "fresh2").unwrap().is_none(), "nothing installed");
     let row = store::get_app(&conn, "fresh").unwrap().unwrap();
     assert_eq!((row.isolation.as_str(), row.path.as_str(), row.memory_limit_bytes), ("container", "guarded", Some(512 << 20)));
+}
+
+// ── a K2 shell tab is its workspace's agent (0.46.20) ────────────────
+
+fn says_ask_a_person(v: &J) {
+    let hint = v["error"]["hint"].as_str().unwrap_or_else(|| panic!("no hint: {v}"));
+    assert!(hint.contains("shell tab counts as its workspace's agent") && hint.contains("their own login"), "{hint}");
+}
+
+/// Without "Build and run Apps" a shell tab can't change its Apps at once
+/// (it proposes, as the agent does); an Admin's login runs it.
+#[test]
+fn shell_tab_build_needs_its_switch() {
+    let f = fx("shbuild");
+    let (st, v) = call("/cli/app/stop", &shell(&f.ws_a), json!({"app": "ghost-app"}));
+    assert_eq!(outcome(st, &v), Held, "{st} {v}");
+    let (st, v) = call("/cli/app/stop", &login("ada", Role::Admin), json!({"app": "ghost-app"}));
+    assert_eq!(outcome(st, &v), Run, "an Admin's login: {st} {v}");
+    // Exec into an App, the same: a shell tab needs switch 1.
+    assert_eq!(super::exec::may_exec(&shell(&f.ws_a)).unwrap_err().code, k2_core::deploy::codes::APPS_MANAGE_OFF);
+    assert!(super::exec::may_exec(&login("ada", Role::Admin)).is_ok());
+    set_level(&f.ws_a, Level::Build);
+    assert!(super::exec::may_exec(&shell(&f.ws_a)).is_ok(), "at switch 1, as the agent");
+}
+
+/// An owner-class raise (a quota past the defaults): held for a shell tab
+/// at switch 1, as for the agent; the owner applies it.
+#[test]
+fn shell_tab_owner_class_raise_is_held() {
+    let f = fx("shraise");
+    set_level(&f.ws_a, Level::Build);
+    let (st, v) = call("/cli/app/quota/set", &shell(&f.ws_a), json!({"app": "jobs", "rps": 900}));
+    assert_eq!(outcome(st, &v), Held, "{st} {v}");
+    {
+        let h = k2_core::db::shared();
+        let conn = h.lock();
+        assert_ne!(super::quotas::load_override(&conn, "jobs").unwrap().rps, Some(900), "not applied");
+    }
+    let (st, v) = call("/cli/app/quota/set", &Who::Owner, json!({"app": "jobs", "rps": 900}));
+    assert_eq!(outcome(st, &v), Run, "the owner: {st} {v}");
+    let h = k2_core::db::shared();
+    let conn = h.lock();
+    assert_eq!(super::quotas::load_override(&conn, "jobs").unwrap().rps, Some(900));
+}
+
+/// Clean mode off widens: held for a shell tab at switch 1, as for the
+/// agent; the owner turns it off.
+#[test]
+fn shell_tab_clean_mode_off_is_held() {
+    let f = fx("shclean");
+    let svc = {
+        let h = k2_core::db::shared();
+        let conn = h.lock();
+        k2_core::published_services::insert(
+            &conn,
+            &f.ws_a,
+            "bff",
+            "npm start",
+            "/tmp",
+            3000,
+            k2_core::published_services::EXPOSE_LOCAL,
+            k2_core::published_services::DESIRED_STOPPED,
+            k2_core::published_services::KIND_CMD,
+            "",
+        )
+        .unwrap()
+        .id
+    };
+    crate::vault::publish_env::set_clean_mode(&svc, true).unwrap();
+    set_level(&f.ws_a, Level::Build);
+    let (st, v) = grace("/cli/app/clean-mode", &shell(&f.ws_a), json!({"app": "bff", "on": false}));
+    assert_eq!((st, v["status"].as_str()), (202, Some("held")), "{v}");
+    let (st, v) = grace("/cli/app/clean-mode", &Who::Owner, json!({"app": "bff", "on": false}));
+    assert_eq!((st, v["cleanMode"].as_bool()), (200, Some(false)), "the owner: {v}");
+}
+
+/// Rotating an App's seal key signs everyone out: refused for a shell tab
+/// at switch 1, as for the agent; the owner gets the sign-out warning.
+#[test]
+fn shell_tab_seal_rotate_is_refused() {
+    let f = fx("shseal");
+    set_level(&f.ws_a, Level::Build);
+    let (st, v) = call("/cli/app/seal/rotate", &shell(&f.ws_a), json!({"app": "plain"}));
+    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v) = call("/cli/app/seal/rotate", &Who::Owner, json!({"app": "plain"}));
+    assert_eq!((st, code(&v)), (409, "signout_confirm_required"), "the owner is past the caller check: {v}");
 }

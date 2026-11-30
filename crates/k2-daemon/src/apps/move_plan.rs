@@ -140,21 +140,21 @@ fn users_hash(users: &[String]) -> String {
 /// Never a Member login (security review, 0.46.4).
 fn may_run_box_checks(who: &Who) -> bool {
     match who {
-        Who::Owner | Who::Shell { .. } | Who::Agent { .. } => true,
+        Who::Owner | Who::Agent { .. } | Who::Shell { .. } => true,
         Who::Login { role, .. } => matches!(role, k2_core::connect_users::Role::Owner | k2_core::connect_users::Role::Admin),
         _ => false,
     }
 }
 
-/// May this caller see box-login usernames? The owner, a shell tab, an
-/// Owner or Admin login, or an agent that already manages its Apps' users
-/// (switch 1); never a Member login (security review, 0.46.4: the plan's
-/// GET is open to Members).
+/// May this caller see box-login usernames? The owner, an Owner or Admin
+/// login, or an agent (or a K2 shell tab, its workspace's agent) that
+/// already manages its Apps' users (switch 1); never a Member login
+/// (security review, 0.46.4: the plan's GET is open to Members).
 fn may_see_users(who: &Who) -> bool {
     match who {
-        Who::Owner | Who::Shell { .. } => true,
+        Who::Owner => true,
         Who::Login { role, .. } => matches!(role, k2_core::connect_users::Role::Owner | k2_core::connect_users::Role::Admin),
-        Who::Agent { project_id, .. } => super::access::level(project_id) >= super::access::Level::Build,
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => super::access::level(project_id) >= super::access::Level::Build,
         _ => false,
     }
 }
@@ -822,5 +822,28 @@ mod box_check_tests {
         assert!(!may_run_box_checks(&Who::Login { username: "me".into(), role: Role::Member }), "never a Member");
         assert!(!may_run_box_checks(&Who::Wrong));
         assert!(!may_run_box_checks(&Who::Invalid));
+    }
+
+    /// 0.46.20: a K2 shell tab sees box-login usernames only as its
+    /// workspace's agent (switch 1); an Admin's login sees them.
+    #[test]
+    fn shell_tab_sees_box_login_names_only_as_its_agent() {
+        let _home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
+        {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            conn.execute("INSERT INTO projects (id, name, path, handle) VALUES ('ws-mp', 'ws-mp', '/tmp/ws-mp', 'ws-mp')", []).expect("project");
+        }
+        let shell = Who::Shell { project_id: "ws-mp".into(), session_id: "tab-1".into() };
+        assert!(!may_see_users(&shell), "switch 1 off");
+        assert!(may_see_users(&Who::Login { username: "ad".into(), role: Role::Admin }));
+        assert!(may_see_users(&Who::Owner));
+        {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            conn.execute("UPDATE projects SET agents_can_manage_skin = 1 WHERE id = 'ws-mp'", []).expect("switch");
+        }
+        assert!(may_see_users(&shell), "at switch 1, as the agent");
     }
 }

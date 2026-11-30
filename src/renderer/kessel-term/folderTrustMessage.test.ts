@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicateConversationMessage, folderTrustMessage } from './folderTrustMessage'
+import { duplicateConversationMessage, folderTrustMessage, shellTabNeedsAdminMessage } from './folderTrustMessage'
 
 describe('folderTrustMessage', () => {
   it('shows the refusal sentence for a held folder', () => {
@@ -54,5 +54,21 @@ describe('duplicateConversationMessage', () => {
     expect(duplicateConversationMessage(409, JSON.stringify({ error: 'folder_trust_pending', message: 'x' }))).toBeNull()
     expect(duplicateConversationMessage(409, 'not json')).toBeNull()
     expect(duplicateConversationMessage(400, JSON.stringify({ error: 'conversation_is_canonical', message: 'x' }))).toBeNull()
+  })
+})
+
+describe('shellTabNeedsAdminMessage', () => {
+  it('shows the daemon sentence for shell_tab_needs_admin', () => {
+    const body = JSON.stringify({ code: 'shell_tab_needs_admin', error: 'opening a shell tab needs an Admin or Owner login on this server.' })
+    expect(shellTabNeedsAdminMessage(403, body)).toBe('opening a shell tab needs an Admin or Owner login on this server.')
+    expect(shellTabNeedsAdminMessage(403, JSON.stringify({ code: 'shell_tab_needs_admin' }))).toBe(
+      'Opening a shell tab needs an Admin or Owner login on this server.',
+    )
+  })
+
+  it('leaves every other body alone', () => {
+    expect(shellTabNeedsAdminMessage(403, JSON.stringify({ error: 'invalid or missing token' }))).toBeNull()
+    expect(shellTabNeedsAdminMessage(409, JSON.stringify({ code: 'shell_tab_needs_admin', error: 'x' }))).toBeNull()
+    expect(shellTabNeedsAdminMessage(403, 'not json')).toBeNull()
   })
 })

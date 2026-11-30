@@ -346,16 +346,17 @@ pub fn chat_read_refusal(
         return None;
     }
     match caller {
-        Caller::Owner | Caller::Login { .. } | Caller::Shell { .. } => None,
+        Caller::Owner | Caller::Login { .. } => None,
         // An API session's passport: the read arm's plain refusal.
         Caller::WrongCredential | Caller::Invalid => Some(CliResponse::forbidden()),
-        Caller::Agent(a) => {
+        // A K2 shell tab is its workspace's agent (0.46.20).
+        Caller::Agent(crate::sidecar_routes::AgentCaller { project_id, .. }) | Caller::Shell { project_id } => {
             let selector = str_param(params, "group");
             if selector.is_empty() {
                 return None;
             }
             let group_id = project_groups::resolve_group(&selector).ok()?;
-            agent_chat_refusal(&a.project_id, &group_id)
+            agent_chat_refusal(project_id, &group_id)
         }
     }
 }
@@ -650,8 +651,10 @@ fn outcome_of(resp: &CliResponse) -> String {
 /// credential (`sidecar_routes::caller_from_tcp` /
 /// `caller_from_session`):
 ///
-/// - Owner token, Connect login, a K2 shell-tab passport (a person): as
-///   before. Dashboards and appearance still need owner or admin.
+/// - Owner token, Connect login (a person): as before. Dashboards and
+///   appearance still need owner or admin.
+/// - A K2 shell-tab passport is its workspace's agent (0.46.20): the agent
+///   rules below.
 /// - An agent passport: every mutation except `msg` needs its
 ///   workspace's "Manage K2 projects" switch (0162, DEFAULT ON) → else
 ///   403 `agent_permission_off`. With the switch on it may do what the
@@ -670,6 +673,21 @@ pub fn dispatch_post_as(
     ingress: &str,
 ) -> CliResponse {
     use crate::sidecar_routes::Caller;
+    // A K2 shell tab is its workspace's agent (0.46.20): anything started
+    // in it carries the tab's passport.
+    let as_agent;
+    let caller = match caller {
+        Caller::Shell { project_id } => {
+            as_agent = Caller::Agent(crate::sidecar_routes::AgentCaller {
+                project_id: project_id.clone(),
+                map_key: None,
+                args: Vec::new(),
+                sandboxed: false,
+            });
+            &as_agent
+        }
+        c => c,
+    };
     let session_author = match caller {
         Caller::WrongCredential => {
             return error_response(

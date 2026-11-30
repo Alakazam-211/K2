@@ -78,6 +78,10 @@ impl TerminalEventSink for DaemonTerminalEventSink {
     }
 
     fn on_exit(&self, terminal_id: &str, exit_code: i32) {
+        // 0.46.20: a legacy terminal that ended keeps no opener record.
+        if let Some(sid) = k2_core::session::SessionId::parse(terminal_id) {
+            crate::session_origin::forget(&sid);
+        }
         let _ = self.tx.send(WireEvent {
             event: format!("terminal:exit:{}", terminal_id),
             payload: serde_json::json!({ "exitCode": exit_code }),

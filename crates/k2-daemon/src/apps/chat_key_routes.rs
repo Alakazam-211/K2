@@ -249,7 +249,7 @@ fn with_card_fields(r: Refusal, who: &Who, t: &Target, v: &J) -> Refusal {
 /// GET `/cli/app/chat-key?app=`.
 pub(crate) fn read(who: &Who, params: &HashMap<String, String>) -> R<J> {
     let t = key_target(who, params.get("app").map(String::as_str))?;
-    if !admin_human(who) && !matches!(who, Who::Agent { .. }) {
+    if !admin_human(who) && super::routes::agent_ws(who).is_none() {
         return Err(no("forbidden", 403, "an App's chat key is the owner's, Admins' and this App's own agent's to see"));
     }
     let k = ck::get(&t.service_id).map_err(store)?;
@@ -267,8 +267,9 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<J> {
     // Who may ask at all, before anything about the values (an agent's
     // refusal is today's plain `owner_only`).
     if !admin_human(who) && !app_agent_at(who, &t, super::access::Level::Build) {
+        let r = owner_only(concat!("gives an App a chat key (", cli_name!(), " app grant <app> --kind chat-key); an agent may only narrow or revoke its own App's key"));
         return Err(with_card_fields(
-            owner_only(concat!("gives an App a chat key (", cli_name!(), " app grant <app> --kind chat-key); an agent may only narrow or revoke its own App's key")),
+            Refusal { hint: super::routes::for_caller(who, r.hint.clone()), ..r },
             who,
             &t,
             &v,
@@ -357,15 +358,16 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<J> {
 
 /// POST `/cli/app/chat-key/revoke {app}`: off at once (no more passes
 /// through it) and, on a Sew with `app_governed_spaces`, every Sew session
-/// of this App ends (I8). Narrows: the owner, an Admin, a shell tab, or
-/// the App's own agent ("Build and run Apps").
+/// of this App ends (I8). Narrows: the owner, an Admin, or the App's own
+/// agent ("Build and run Apps"; a K2 shell tab is its workspace's agent).
 pub(crate) fn revoke(who: &Who, body: &[u8]) -> R<J> {
     need_credential(who)?;
     crate::apps::access::member_read_only(who)?;
     let v = json_body(body)?;
     let t = key_target(who, s(&v, "app"))?;
     if !admin_human(who) && !app_agent_at(who, &t, super::access::Level::Build) {
-        return Err(owner_only("revokes an App's chat key over that credential"));
+        let r = owner_only("revokes an App's chat key over that credential");
+        return Err(Refusal { hint: super::routes::for_caller(who, r.hint.clone()), ..r });
     }
     let r = ck::revoke(&t.service_id, &actor(who)).map_err(store)?;
     let was_on = r.before.as_ref().is_some_and(|b| b.enabled);

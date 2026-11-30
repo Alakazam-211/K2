@@ -764,3 +764,15 @@ fn ask_fan_out_goes_one_member_at_a_time_a_couple_of_minutes_apart() {
     every_minute(&w3, t1 + chrono::Duration::minutes(8), t1 + chrono::Duration::minutes(10), |_, _| {});
     assert_eq!(w3.to("n2").len(), 1, "n1 went idle: n2's turn");
 }
+
+/// 0.46.20: a K2 shell tab's passport is its workspace's agent on the Org
+/// Chart, never the owner with Admin powers.
+#[test]
+fn shell_tab_is_its_workspaces_agent_on_the_org_chart() {
+    let _db = k2_core::db::scoped_for_test();
+    let p = crate::session_token::HookPrincipal { workspace_uuid: "w-org".into(), agent_address: "w-org".into() };
+    let c = super::caller::classify(crate::compute_routes::Who::Shell { project_id: "w-org".into(), session_id: "s-1".into() }, &p)
+        .unwrap_or_else(|r| panic!("{}", r.body));
+    assert!(!c.is_admin(), "{c:?}");
+    assert_eq!(c.agent_id(), Some("w-org"), "{c:?}");
+}

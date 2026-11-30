@@ -123,9 +123,10 @@ pub fn handle(path: &str, who: &Who, is_post: bool, body: &[u8], params: &HashMa
     super::routes::respond(r)
 }
 
-/// The owner in person, or a human in a plain K2 shell tab (NT5).
+/// The owner in person (the owner token or an Owner login). A K2 shell tab
+/// is its workspace's agent ([`super::routes::agent_ws`]).
 fn owner_rights(who: &Who) -> bool {
-    matches!(who, Who::Owner | Who::Login { role: Role::Owner, .. } | Who::Shell { .. })
+    matches!(who, Who::Owner | Who::Login { role: Role::Owner, .. })
 }
 
 fn owner_only(what: &str) -> Refusal {
@@ -261,8 +262,13 @@ fn ceiling_for(who: &Who, t: &Target) -> R<Ceiling> {
     match who {
         // `target` already kept a passport to its own workspace's Apps. With the
         // switch on, the role in the App has the scopes: any room, no grant.
-        Who::Agent { project_id, .. } if k2_core::workspace::settings::agents_can_manage_app_users(project_id) => Ok(Ceiling::AnyRoom),
-        Who::Agent { .. } => match gr::app_ceiling(&t.service_id).map_err(store)? {
+        // A K2 shell tab is its workspace's agent.
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. }
+            if k2_core::workspace::settings::agents_can_manage_app_users(project_id) =>
+        {
+            Ok(Ceiling::AnyRoom)
+        }
+        Who::Agent { .. } | Who::Shell { .. } => match gr::app_ceiling(&t.service_id).map_err(store)? {
             Some(rooms) => Ok(Ceiling::Rooms(rooms)),
             None => Err(no(
                 "grant_required",
@@ -324,7 +330,7 @@ fn guest_read(who: &Who, params: &HashMap<String, String>) -> R<J> {
 fn guest_ceiling(who: &Who, params: &HashMap<String, String>) -> R<J> {
     need_credential(who)?;
     let t = target(who, params.get("app").map(String::as_str))?;
-    if !owner_rights(who) && !matches!(who, Who::Agent { .. }) {
+    if !owner_rights(who) && super::routes::agent_ws(who).is_none() {
         return Err(owner_only("reads an App's guest ceiling over a login"));
     }
     let v = gr::app_rooms(&t.service_id).map_err(store)?;
@@ -449,7 +455,8 @@ fn chat_caller(who: &Who, app: Option<&str>, write: bool) -> R<(ac::Caller, Opti
         return Ok((ac::Caller::Owner, t));
     }
     match who {
-        Who::Agent { .. } => {
+        // A K2 shell tab is its workspace's agent.
+        Who::Agent { .. } | Who::Shell { .. } => {
             let Some(a) = app else {
                 return Err(no(codes::BAD_REQUEST, 400, "an agent names its own App (--app <app>)"));
             };

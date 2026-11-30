@@ -420,11 +420,11 @@ fn at_critical_every_override_waits_and_peoples_requests_replay_as_the_owner() {
     let out = approve(v["request"]["id"].as_str().unwrap());
     assert_eq!((out["status"].as_str(), out["result"]["applied"].as_str()), (Some("approved"), Some("/cli/app/deploy")), "{out}");
 
-    // A K2 shell tab: held, never applied at once; its install replays as
-    // the owner with the tab's workspace.
+    // A K2 shell tab is its workspace's agent: held, never applied at
+    // once, filed for the tab's workspace.
     let (st, v) = call("/cli/app/install", &shell(&f.ws_a), json!({ "app": "tabapp", "diskOverride": "from a tab" }));
     assert_eq!((st, v["kind"].as_str()), (202, Some("manage")), "{v}");
-    assert_eq!(v["request"]["body"]["body"]["workspace"], f.ws_a.as_str(), "{v}");
+    assert_eq!(v["request"]["requesterWorkspace"], f.ws_a.as_str(), "{v}");
     {
         let h = k2_core::db::shared();
         let conn = h.lock();

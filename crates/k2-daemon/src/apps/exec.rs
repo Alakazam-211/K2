@@ -58,8 +58,9 @@ pub(crate) fn may_exec(who: &Who) -> R<()> {
     match who {
         // Q7: a Member login sees Apps and never execs into one.
         Who::Login { role: k2_core::connect_users::Role::Member, .. } => super::access::member_read_only(who),
-        Who::Owner | Who::Login { .. } | Who::Shell { .. } => Ok(()),
-        Who::Agent { .. } => need_build(who),
+        Who::Owner | Who::Login { .. } => Ok(()),
+        // A K2 shell tab is its workspace's agent: switch 1, as an agent.
+        Who::Agent { .. } | Who::Shell { .. } => need_build(who),
         Who::Wrong => Err(no(
             codes::WRONG_CREDENTIAL,
             403,
@@ -850,7 +851,8 @@ mod tests {
         // Q7: Members are read-only for Apps.
         let e = may_exec(&Who::Login { username: "ann".into(), role: Role::Member }).unwrap_err();
         assert_eq!((e.code, e.status), (super::super::access::MEMBER_READ_ONLY, 403));
-        assert!(may_exec(&Who::Shell { project_id: "w".into(), session_id: "s".into() }).is_ok());
+        // A K2 shell tab is its workspace's agent: switch 1, as an agent
+        // (`access_tests::shell_tab_build_needs_its_switch`).
         let e = may_exec(&Who::Wrong).unwrap_err();
         assert_eq!((e.code, e.status), (codes::WRONG_CREDENTIAL, 403));
         let e = may_exec(&Who::Invalid).unwrap_err();

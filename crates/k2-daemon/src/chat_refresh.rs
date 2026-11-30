@@ -3,7 +3,9 @@
 //! A long chat goes stale; this is the routine way to start clean.
 //!
 //! **Who.** A person at the Admin floor (the owner token, an Owner or Admin
-//! login, a person in a K2 shell tab) any time. An agent only for its own
+//! login) any time. A K2 shell tab is its workspace's agent (every process
+//! in the tab carries its passport) and never the main session, so it is
+//! refused ([`MAIN_ONLY`]) and can't ask either. An agent only for its own
 //! workspace's main session: with "Can refresh its own pinned chat" on it
 //! just runs; off, it gets [`NEEDS_PERSON`], which the walls teach as the
 //! `chat.refresh` card (`permission::actions::chat_refresh`). A sidecar has
@@ -61,6 +63,20 @@ pub const CARD_ACTION: &str = "chat.refresh";
 pub const NEEDS_PERSON: &str = "chat_refresh_needs_person";
 /// A sidecar, or a sandboxed session.
 pub const MAIN_ONLY: &str = "chat_refresh_main_only";
+
+/// A K2 shell tab's refusal: what to do instead.
+pub(crate) const SHELL_TAB_REFUSED: &str = concat!(
+    "a ",
+    product_name!(),
+    " shell tab counts as its workspace's agent (anything started in it carries the tab's passport), and only the workspace's main session \
+     refreshes its chat: ask your person, or a person refreshes it from their own login (the Chat's menu in ",
+    product_name!(),
+    ", or ",
+    cli_name!(),
+    " agent refresh from a terminal outside ",
+    product_name!(),
+    ")"
+);
 /// The last refresh's new chat has no id yet.
 pub const SETTLING: &str = "chat_refresh_settling";
 /// Another workspace's chat, for an agent that can't ask for it.
@@ -299,6 +315,10 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
             )
         }
         Caller::Invalid => return refused("403 Forbidden", "invalid_token", "invalid or missing token"),
+        Caller::Shell { .. } => {
+            audit(caller, "refused:shell_tab", ingress);
+            return refused("403 Forbidden", MAIN_ONLY, SHELL_TAB_REFUSED);
+        }
         _ => {}
     }
     let req: Req = match serde_json::from_slice(body) {

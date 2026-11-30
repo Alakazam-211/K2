@@ -138,11 +138,12 @@ fn a_member_or_a_wrong_credential_is_refused() {
     let (st, v) = post("/cli/app/sdk/add", &Who::Wrong, json!({"folder": s(&app)}));
     assert_eq!((st, code(&v)), (403, "wrong_credential"), "{v}");
     assert!(!app.join("vendor").exists());
-    // An Admin login and a shell tab may (a human; folders anywhere).
+    // An Admin login may (a person; folders anywhere). A K2 shell tab is
+    // its workspace's agent: never another workspace's folder.
     let admin = Who::Login { username: "ada".into(), role: Role::Admin };
     assert_eq!(post("/cli/app/sdk/add", &admin, json!({"folder": s(&app)})).0, 200);
     let shell = Who::Shell { project_id: f.ws.clone(), session_id: "sh".into() };
-    assert_eq!(post("/cli/app/sdk/add", &shell, json!({"folder": s(&f.other_path.join("app"))})).0, 200);
+    assert_eq!(post("/cli/app/sdk/add", &shell, json!({"folder": s(&f.other_path.join("app"))})).0, 403);
 }
 
 #[test]

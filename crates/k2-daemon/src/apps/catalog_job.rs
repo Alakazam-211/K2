@@ -139,9 +139,10 @@ pub(crate) fn who_from(v: &J) -> Who {
     }
 }
 
-/// A person (not an agent passport): the owner token, a login or a shell tab.
+/// A person (not a passport): the owner token or a login. A K2 shell tab
+/// is its workspace's agent.
 pub(crate) fn is_person(w: &Who) -> bool {
-    matches!(w, Who::Owner | Who::Login { .. } | Who::Shell { .. })
+    matches!(w, Who::Owner | Who::Login { .. })
 }
 
 // ── the live hooks ───────────────────────────────────────────────────

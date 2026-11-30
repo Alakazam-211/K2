@@ -112,7 +112,7 @@ fn person_admin(who: &Who) -> bool {
 /// GET `/cli/app/recording?app=`: the owner, Admins, and the App's own agent.
 pub(crate) fn read(who: &Who, params: &HashMap<String, String>) -> R<J> {
     let t = rec_target(who, params.get("app").map(String::as_str))?;
-    if !admin_human(who) && !matches!(who, Who::Agent { .. }) {
+    if !admin_human(who) && super::routes::agent_ws(who).is_none() {
         return Err(no("forbidden", 403, "an App's recording settings are the owner's, Admins' and this App's own agent's to see"));
     }
     let mut v = k2_core::tool_hook::recording_app_view(&t.service_id).map_err(store)?;
@@ -253,7 +253,10 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<J> {
         return Err(no(
             k2_core::deploy::codes::OWNER_ONLY,
             403,
-            "only the server's owner, an admin, or this App's own agent (\"…and manage them end to end\") changes its recording settings",
+            super::routes::for_caller(
+                who,
+                "only the server's owner, an admin, or this App's own agent (\"…and manage them end to end\") changes its recording settings",
+            ),
         ));
     }
     let f = flags()?;

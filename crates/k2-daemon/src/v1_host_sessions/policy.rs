@@ -553,6 +553,7 @@ pub(crate) fn resolve_host_spawn(
         env_refs_are_data: true,
         audit_via: Some(format!("v1:{}", sanitize_id(&principal.display_id()))),
         opened_by_person: false,
+        opened_by_member: false,
     };
     (spawn, plan, model_decision)
 }

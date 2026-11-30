@@ -2471,7 +2471,7 @@ async fn handle_one_request(
             } else if super::http::token_ok(&query, state.token.as_str()) {
                 let actor = super::http::actor_label(&query, state.token.as_str(), bearer_token.as_deref())
                     .unwrap_or_else(|| "owner".to_string());
-                Ok(crate::agent_identity_routes::Caller::Owner { actor, home: None })
+                Ok(crate::agent_identity_routes::Caller::Owner { actor })
             } else if let Some(v) = passport.and_then(|t| crate::session_token::require_hook(t, &path)) {
                 // An agent's session lives on this machine: its passport
                 // arriving over the LAN, the tunnel or an App link is not
@@ -2605,6 +2605,15 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let params = super::http::parse_params(&path, &query);
+            // 0.46.20: a login below Admin watches only a session it may use.
+            if let Some(r) = crate::session_origin::stream_gate(
+                super::http::extract_token(&query),
+                params.get("session").map(String::as_str).unwrap_or(""),
+            ) {
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             crate::sessions_bytes_ws::serve_session_bytes_connection(
                 stream,
                 params,
@@ -2692,6 +2701,15 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let params = super::http::parse_params(&path, &query);
+            // 0.46.20: a login below Admin watches only a session it may use.
+            if let Some(r) = crate::session_origin::stream_gate(
+                super::http::extract_token(&query),
+                params.get("session").map(String::as_str).unwrap_or(""),
+            ) {
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             crate::sessions_grid_ws::serve_session_grid_connection(
                 stream,
                 params,
@@ -3139,9 +3157,14 @@ async fn handle_one_request(
                     .and_then(k2_core::connect_users::validate_session)
                     .map(|user| format!("{user}'s {} tab", k2_core::brand::PRODUCT_NAME))
             };
+            let opener = crate::session_origin::opener_of(super::http::extract_token(&query), state.token.as_str());
             let result = crate::folder_trust::with_person(person, || {
-                crate::v2_spawn::handle_v2_spawn_person(&body_bytes, owner_set_env)
+                // 0.46.20: a new shell is the owner's and Admins' (a
+                // Member starts only an agent CLI; the same role test).
+                crate::v2_spawn::handle_v2_spawn_person(&body_bytes, owner_set_env, owner_set_env)
             });
+            // A v2 spawn says `reused` when it reattached; anything else is new.
+            crate::session_origin::note_person_spawn(result.status, &result.body, opener.as_deref(), crate::session_origin::Door::V2Spawn, true);
             super::http::send_response(&mut *stream, result.status, "application/json", &result.body)
                 .await;
         }
@@ -3160,6 +3183,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/sessions/v2/close", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let result = crate::v2_spawn::handle_v2_close(&body_bytes);
             super::http::send_response(&mut *stream, result.status, "application/json", &result.body)
                 .await;
@@ -3180,6 +3208,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/sessions/v2/refresh", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let result = crate::v2_spawn::handle_v2_refresh(&body_bytes);
             super::http::send_response(&mut *stream, result.status, "application/json", &result.body)
                 .await;
@@ -6081,10 +6114,25 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin starts only an agent CLI here.
+            if let Some(r) = crate::session_origin::create_gate(super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
+            let opener = crate::session_origin::opener_of(super::http::extract_token(&query), state.token.as_str());
             // F5: posix_spawn + alacritty Term::new can block; run
             // off the accept-loop thread pool.
             let r = tokio::task::spawn_blocking(move || {
-                crate::terminal_lifecycle_routes::handle_create(&body_bytes)
+                // `create` answers 200 for an id already live (it reattaches):
+                // only an id that wasn't live is this call's own session.
+                let id = serde_json::from_slice::<serde_json::Value>(&body_bytes)
+                    .ok()
+                    .and_then(|v| v.get("id").and_then(serde_json::Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
+                let created = !crate::session_origin::id_is_live(&id);
+                let r = crate::terminal_lifecycle_routes::handle_create(&body_bytes);
+                crate::session_origin::note_person_spawn(r.status, &r.body, opener.as_deref(), crate::session_origin::Door::Create, created);
+                r
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {
@@ -6109,6 +6157,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/terminal/kill", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             // Kill can block briefly waiting on child reap; F5.
             let r = tokio::task::spawn_blocking(move || {
                 crate::terminal_lifecycle_routes::handle_kill(&body_bytes)
@@ -6136,6 +6189,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/terminal/resize", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let r = crate::terminal_lifecycle_routes::handle_resize(&body_bytes);
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
@@ -6153,6 +6211,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/terminal/kill-foreground", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let r = crate::terminal_lifecycle_routes::handle_kill_foreground(&body_bytes);
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
@@ -6170,6 +6233,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/terminal/scroll", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let r = crate::terminal_lifecycle_routes::handle_scroll(&body_bytes);
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
@@ -6210,6 +6278,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin writes only into its own terminals.
+            if let Some(r) = crate::session_origin::lifecycle_write_gate(super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let r = crate::terminal_lifecycle_routes::handle_lifecycle_write(&body_bytes);
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
@@ -6227,6 +6300,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/terminal/set-focus", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let r = crate::terminal_lifecycle_routes::handle_set_focus(&body_bytes);
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
@@ -6263,6 +6341,11 @@ async fn handle_one_request(
                     .unwrap_or_else(|| "user".to_string())
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin acts only on a session it may use.
+            if let Some(r) = crate::session_origin::body_session_gate("/cli/terminal/pin-size", super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let r = tokio::task::spawn_blocking(move || {
                 crate::terminal_routes::handle_pin_size(&body_bytes, &set_by)
             })
@@ -11525,6 +11608,12 @@ async fn handle_one_request(
                     return DispatchOutcome::Done;
                 }
             };
+            // 0.46.20: a login below Admin sends only into its own sessions
+            // and agent Chats, never a shell someone else opened.
+            if let Some(r) = crate::session_origin::send_message_gate(super::http::extract_token(&query), &session_id) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             // Composer allowlist BEFORE spawn_blocking inject. Empty is
             // fine (plain send). Unknown (`/exit`, `/loop`, `/compact now`)
             // → 400, do not inject.
@@ -11622,6 +11711,11 @@ async fn handle_one_request(
                 | super::http::SendMessageAuth::ConnectUser { .. } => {}
             }
             let body = crate::workspace_msg::compose_history_response(&project_id, &workspace_path);
+            // 0.46.20: a login below Admin sees only the lines it sent itself.
+            let body = match crate::session_origin::below_admin_login(super::http::extract_token(&query)) {
+                Some(user) => crate::session_origin::filter_compose_history(body, &user),
+                None => body,
+            };
             super::http::send_response(&mut *stream, "200 OK", "application/json", &body).await;
         }
         // ── P3a (sandbox / K2-as-a-server) — API-key auth-tier MANAGEMENT.
@@ -15371,6 +15465,13 @@ async fn handle_one_request(
                     params.insert("project_path".to_string(), t);
                 }
             }
+            // 0.46.20: a login below Admin reads only a session it may use.
+            if p == "/cli/terminal/read" {
+                if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {
+                    super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                    return DispatchOutcome::Done;
+                }
+            }
             let p_owned = p.to_string();
             // thread-read-v1: a person's `thread/latest` rows carry their
             // own unread state (never an agent's or an app guest's).
@@ -15407,6 +15508,11 @@ async fn handle_one_request(
                 .is_some_and(k2_core::remote_sessions::is_grant_token);
             if !is_grant && !super::http::token_ok(&query, state.token.as_str()) {
                 let r = crate::cli::CliResponse::forbidden();
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
+            // 0.46.20: a login below Admin types only into its own sessions.
+            if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
@@ -16046,10 +16152,23 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
+            // 0.46.20: the person floor for shells (`session_origin`): a login
+            // below Admin starts only an agent CLI through the spawn doors,
+            // and reads, describes and lists only sessions it may use.
+            if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
+            let opener = matches!(p, "/cli/terminal/spawn" | "/cli/terminal/spawn-background")
+                .then(|| crate::session_origin::opener_of(super::http::extract_token(&query), state.token.as_str()))
+                .flatten();
             // Off the async worker (speed pass P1): a handler waiting on the
             // database lock must not park every worker and stall the accept
             // loop and every socket.
             let resp = crate::rt::blocking(|| crate::cli::dispatch(p, &params));
+            // A terminal spawn always starts a new session (its own slot key).
+            crate::session_origin::note_person_spawn(resp.status, &resp.body, opener.as_deref(), crate::session_origin::Door::TerminalSpawn, true);
+            let resp = crate::session_origin::filter_listing(p, super::http::extract_token(&query), resp);
             super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body).await;
         }
         "/events" => {

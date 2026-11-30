@@ -131,6 +131,11 @@ fn sim_routes_end_to_end_on_a_fake_lane() {
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     let r = get(TREE, agent(&mine), &[("workspace", &other)]);
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+    // 0.46.20: a K2 shell tab is its workspace's agent: never another
+    // workspace's device, and it never takes the tab's controls.
+    let r = get(TREE, Caller::Shell { project_id: mine.clone() }, &[("workspace", &other)]);
+    assert_eq!(r.status, "403 Forbidden", "a shell tab, as its agent: {}", r.body);
+    assert!(!crate::sim_routes::can_control(&Caller::Shell { project_id: mine.clone() }));
 
     // People-only routes refuse agents.
     for (p, b) in [(HOLD, json!({ "action": "take-over" })), (SETUP, json!({ "lane": "android" })), (SETTINGS, json!({}))] {
@@ -138,10 +143,9 @@ fn sim_routes_end_to_end_on_a_fake_lane() {
         assert_eq!(r.status, "403 Forbidden", "{p}: {}", r.body);
     }
 
-    // Owner-only licence setup: an Admin-less caller gets owner_only (exit 3).
+    // A K2 shell tab is its workspace's agent (0.46.20): people-only too.
     let r = post(SETUP, Caller::Shell { project_id: mine.clone() }, json!({ "lane": "android" }));
-    assert_eq!(code(&r), "owner_only", "{}", r.body);
-    assert_eq!(body(&r)["exit"], json!(3));
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
 
     // Boot → tree → act → stop, as the agent on its own workspace.
     let r = post(BOOT, agent(&mine), json!({ "noTab": true }));
@@ -572,7 +576,7 @@ fn only_the_box_owner_accepts_licences_and_status_says_who_can() {
     let r = post(SETUP, agent(&ws), both.clone());
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     let r = post(SETUP, Caller::Shell { project_id: ws.clone() }, both.clone());
-    assert_eq!(code(&r), "owner_only", "{}", r.body);
+    assert_eq!(r.status, "403 Forbidden", "a shell tab, as its agent: {}", r.body);
     let params = json!({ "lane": "android", "licences": [{ "id": "fake-license", "sha1": a }, { "id": "fake-arm-license", "sha1": b }] });
     assert!(run_card(&params, CARD_ACCEPT, "agent:one").is_err());
     assert!(run_card(&json!({ "lane": "android", "licence": "fake-license", "sha1": a }), CARD_ACCEPT, "nobody").is_err());

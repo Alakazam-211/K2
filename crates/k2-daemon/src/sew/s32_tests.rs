@@ -405,6 +405,8 @@ fn ship_box_backup_is_the_owners_only() {
         (login(Role::Admin), "owner_only"),
         (login(Role::Member), "owner_only"),
         (shell("w-plain"), "chat_manage_off"),
+        // 0.46.20: a K2 shell tab is its workspace's agent.
+        (shell("w-it"), "owner_only"),
     ] {
         let (st, v) = t.call(&who, SHIP, json!({"kind": "box-backup"}));
         assert_eq!(st, "403 Forbidden", "{who:?}: {v}");
@@ -412,7 +414,7 @@ fn ship_box_backup_is_the_owners_only() {
         assert_eq!(crate::sew::store::load().unwrap().ship_kind, "none", "{who:?} changed nothing");
     }
     assert!(take_emitted().is_empty());
-    for who in [login(Role::Owner), shell("w-it"), Who::Owner] {
+    for who in [login(Role::Owner), Who::Owner] {
         let (st, v) = t.call(&who, SHIP, json!({"kind": "box-backup"}));
         assert_eq!(st, "200 OK", "{who:?}: {v}");
         assert_eq!(crate::sew::store::load().unwrap().ship_kind, "box-backup");

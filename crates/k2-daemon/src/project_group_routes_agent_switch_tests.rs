@@ -232,8 +232,9 @@ fn switch_off_refuses_agent_mutations_but_not_owner_reads_or_chat() {
         serde_json::json!({ "group": gid, "body": "still here", "author": a_name }),
         &me,
     ));
-    // A person in a K2 shell tab of that workspace is not the agent.
-    ok(post(
+    // A K2 shell tab of that workspace is its agent (0.46.20): the same
+    // refusal.
+    refused_off(&post(
         "/cli/project-group/pin",
         serde_json::json!({ "group": gid, "pinned": false }),
         &Caller::Shell { project_id: a_id.clone() },
@@ -289,8 +290,9 @@ fn project_chat_is_for_member_agents_only() {
 
     // Readers the gate lets through, on every read form.
     let login = Caller::Login { username: "gina".to_string() };
-    let shell = Caller::Shell { project_id: out_id.clone() };
-    for (who, c) in [("owner", &owner), ("login", &login), ("shell", &shell), ("poc agent", &agent(&poc_id)), ("member agent", &agent(&mem_id))] {
+    // A K2 shell tab is its workspace's agent (0.46.20): a member's reads.
+    let shell = Caller::Shell { project_id: mem_id.clone() };
+    for (who, c) in [("owner", &owner), ("login", &login), ("member shell", &shell), ("poc agent", &agent(&poc_id)), ("member agent", &agent(&mem_id))] {
         for extra in reads {
             assert!(chat_read_refusal(MESSAGES_PATH, &read_params(extra), c).is_none(), "{who} {extra:?} reads");
         }
@@ -312,6 +314,11 @@ fn project_chat_is_for_member_agents_only() {
         bodies.push(r.body);
     }
     assert!(bodies.windows(2).all(|w| w[0] == w[1]), "one refusal for every read form: {bodies:?}");
+    // 0.46.20: an outsider workspace's K2 shell tab is that workspace's
+    // agent: the same refusal.
+    let outsider_shell = Caller::Shell { project_id: out_id.clone() };
+    let r = chat_read_refusal(MESSAGES_PATH, &read_params(&[]), &outsider_shell).expect("an outsider's shell tab is refused");
+    assert_eq!(r.body, bodies[0], "the outsider's refusal");
     // Only the chat read is gated; an unknown project is the read's own 404.
     assert!(chat_read_refusal("/cli/project-group/show", &read_params(&[]), &outsider).is_none());
     let mut unknown = read_params(&[]);
@@ -358,9 +365,12 @@ fn project_chat_is_for_member_agents_only() {
         assert_eq!(v["error"]["code"], "not_a_member", "{v}");
         assert_eq!(r.body, bodies[0], "the read's refusal");
     }
+    let r = post("/cli/project-group/msg", serde_json::json!({ "group": gid, "body": "from a tab" }), &outsider_shell);
+    assert_eq!(r.status, "403 Forbidden", "an outsider's shell tab, as its agent: {}", r.body);
     assert_eq!(project_groups::list_messages(&gid, None, Some(500)).expect("list").messages.len(), before, "refused posts never store");
 
-    // People are unchanged: the owner, a login and a shell tab post as before.
+    // People are unchanged: the owner and a login post as before; a
+    // member's shell tab posts as its workspace.
     assert_eq!(ok(post("/cli/project-group/msg", serde_json::json!({ "group": gid, "body": "o" }), &owner))["author"], "owner");
     assert_eq!(ok(post("/cli/project-group/msg", serde_json::json!({ "group": gid, "body": "g" }), &login))["author"], "gina");
     ok(post("/cli/project-group/msg", serde_json::json!({ "group": gid, "body": "s" }), &shell));

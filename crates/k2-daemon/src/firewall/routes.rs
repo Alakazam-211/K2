@@ -100,7 +100,8 @@ pub fn too_large() -> CliResponse {
     refuse(413, "too_large", format!("request bodies here are at most {} KiB", MAX_BODY / 1024))
 }
 
-/// A person (owner, Admin login, shell tab) or an agent.
+/// A person (owner, Admin login) or an agent (a K2 shell tab is its
+/// workspace's agent: anything started in it carries the tab's passport).
 enum Caller {
     Person { actor: String, owner: bool },
     Agent,
@@ -109,7 +110,6 @@ enum Caller {
 fn caller(who: &Who) -> Result<Caller, CliResponse> {
     match who {
         Who::Owner => Ok(Caller::Person { actor: "owner".into(), owner: true }),
-        Who::Shell { project_id, .. } => Ok(Caller::Person { actor: format!("shell:{}", crate::apps::routes::ws_handle(project_id)), owner: true }),
         Who::Login { username, role } if *role >= Role::Admin => {
             Ok(Caller::Person { actor: format!("user:{username}"), owner: *role >= Role::Owner })
         }
@@ -118,7 +118,7 @@ fn caller(who: &Who) -> Result<Caller, CliResponse> {
             "role_required",
             format!("the firewall is for an owner or admin login; you are signed in as {}", role.as_wire()),
         )),
-        Who::Agent { .. } => Ok(Caller::Agent),
+        Who::Agent { .. } | Who::Shell { .. } => Ok(Caller::Agent),
         Who::Wrong => Err(refuse(403, "wrong_credential", "App passes, API keys and API sessions can't use the firewall")),
         Who::Invalid => Err(refuse(403, "forbidden", "invalid or missing token")),
     }
@@ -150,8 +150,8 @@ pub fn front_caller(who: &Who, path: &str) -> Result<String, CliResponse> {
                 403,
                 "owner_only",
                 format!(
-                    "{PRODUCT_NAME}'s front on the box's :443 is the owner's: no agent reads or changes it (box-level). The owner runs: {cmd} \
-                     (over SSH, or in a {PRODUCT_NAME} shell tab)"
+                    "{PRODUCT_NAME}'s front on the box's :443 is the owner's: no agent reads or changes it (box-level; a {PRODUCT_NAME} shell tab \
+                     counts as its workspace's agent). The owner runs: {cmd} (over SSH, or from a terminal outside {PRODUCT_NAME})"
                 ),
             ))
         }

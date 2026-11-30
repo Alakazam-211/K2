@@ -247,3 +247,114 @@ fn chat_pushes_are_off_by_default_and_admins_or_the_apps_agent_set_them() {
     assert!(!store::config(&f.other_app).expect("cfg").chat_pushes, "per App");
     assert!(!store::config(&f.app).expect("cfg").agent_replies, "chatPushes leaves agentReplies alone");
 }
+
+// ── a K2 shell tab is its workspace's agent (0.46.20) ────────────────
+
+pub(super) fn shell(ws: &str) -> Who {
+    Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+}
+
+/// The refusal a shell tab gets says what to do instead.
+pub(super) fn says_ask_a_person(v: &J) {
+    let hint = v["error"]["hint"].as_str().unwrap_or_else(|| panic!("no hint: {v}"));
+    assert!(hint.contains("shell tab counts as its workspace's agent") && hint.contains("their own login"), "{hint}");
+}
+
+/// Push devices are the owner's and Admins': a shell tab is refused (even
+/// at switch 2, as the App's agent is), a person's login still sees and
+/// removes them.
+#[test]
+fn shell_tab_push_devices_are_refused() {
+    let f = fx("shdev");
+    let d = register_dana(&f, "iphone-1");
+    switches(&f.ws, true, true);
+    let (st, v, _) = get(DEVICES, &shell(&f.ws), &[("app", &f.app)]);
+    assert_eq!((st, code(&v)), (403, "admin_only"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v, _) = post(DEVICES_REMOVE, &shell(&f.ws), json!({"app": f.app, "id": d.id}));
+    assert_eq!((st, code(&v)), (403, "admin_only"), "{v}");
+    says_ask_a_person(&v);
+    assert_eq!(store::devices_for_app(&f.app, None).expect("list").len(), 1, "nothing removed");
+    let (st, v, _) = get(DEVICES, &login(Role::Admin), &[("app", &f.app)]);
+    assert_eq!((st, v["count"].clone()), (200, json!(1)), "{v}");
+    let (st, v, _) = post(DEVICES_REMOVE, &login(Role::Admin), json!({"app": f.app, "id": d.id}));
+    assert_eq!((st, v.clone()), (200, json!({"ok": true, "removed": true})), "{v}");
+}
+
+/// Status and the send log: a shell tab reads them only with its
+/// workspace's "Build and run Apps", as the App's agent does.
+#[test]
+fn shell_tab_push_status_and_log_need_its_switch() {
+    let f = fx("shst");
+    for path in [STATUS, LOG] {
+        let (st, v, _) = get(path, &shell(&f.ws), &[("app", &f.app)]);
+        assert_eq!((st, code(&v)), (403, "forbidden"), "{path}: {v}");
+        says_ask_a_person(&v);
+        let (st, v, _) = get(path, &login(Role::Admin), &[("app", &f.app)]);
+        assert_eq!(st, 200, "{path} as an Admin: {v}");
+    }
+    switches(&f.ws, true, false);
+    for path in [STATUS, LOG] {
+        let (st, v, _) = get(path, &shell(&f.ws), &[("app", &f.app)]);
+        assert_eq!(st, 200, "{path} at switch 1, as the App's agent: {v}");
+    }
+    let (st, v, _) = get(STATUS, &shell(&f.other_ws), &[("app", &f.app)]);
+    assert_eq!(st, 404, "another workspace's shell tab can't see the App: {v}");
+}
+
+/// Settings: off, the ceiling and the push switches. A shell tab with its
+/// switches off is refused each; a person's login sets them.
+#[test]
+fn shell_tab_push_set_is_refused() {
+    let f = fx("shset");
+    let before = store::config(&f.app).expect("cfg");
+    for body in [
+        json!({"app": f.app, "maxDevices": 1}),
+        json!({"app": f.app, "enabled": false}),
+        json!({"app": f.app, "previews": true}),
+        json!({"app": f.app, "serverOnly": true}),
+        json!({"app": f.app, "agentReplies": true}),
+    ] {
+        let (st, v, _) = post(SET, &shell(&f.ws), body.clone());
+        assert_eq!((st, code(&v)), (403, "forbidden"), "{body}: {v}");
+        says_ask_a_person(&v);
+    }
+    let after = store::config(&f.app).expect("cfg");
+    assert_eq!(
+        (after.previews, after.server_only, after.agent_replies, after.max_devices),
+        (before.previews, before.server_only, before.agent_replies, before.max_devices),
+        "nothing changed"
+    );
+    let (st, v, _) = post(SET, &login(Role::Admin), json!({"app": f.app, "previews": true, "serverOnly": true}));
+    assert_eq!((st, v["previews"].clone()), (200, json!(true)), "an Admin's login: {v}");
+    let (st, v, _) = post(SET, &login(Role::Admin), json!({"app": f.app, "maxDevices": 1}));
+    assert_eq!((st, v["maxDevices"].clone()), (200, json!(1)), "an Admin lowers the ceiling: {v}");
+}
+
+/// Sending (and the test send): a shell tab below switch 2 is refused; a
+/// person's login gets past the caller check (to the body's own checks).
+#[test]
+fn shell_tab_push_send_is_refused() {
+    let f = fx("shsend");
+    switches(&f.ws, true, false);
+    let body = json!({"app": f.app, "to": {"guest": "dana"}, "title": "Hi", "body": "Hello"});
+    for path in [SEND, TEST] {
+        let (st, v, _) = post(path, &shell(&f.ws), body.clone());
+        assert_eq!((st, code(&v)), (403, "forbidden"), "{path}: {v}");
+        says_ask_a_person(&v);
+        let (st, v, _) = post(path, &login(Role::Admin), json!({"app": f.app}));
+        assert_eq!(st, 400, "{path} as an Admin is past the caller check: {v}");
+    }
+}
+
+/// The key check calls Apple and Google: the owner in person only.
+#[test]
+fn shell_tab_push_check_is_refused() {
+    let f = fx("shchk");
+    switches(&f.ws, true, true);
+    let (st, v, _) = post(CHECK, &shell(&f.ws), json!({"app": f.app}));
+    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v, _) = post(CHECK, &Who::Owner, json!({"app": f.app}));
+    assert_ne!(st, 403, "the owner is past the caller check: {v}");
+}

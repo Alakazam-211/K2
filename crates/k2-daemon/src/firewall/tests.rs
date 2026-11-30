@@ -414,8 +414,8 @@ fn a_foreign_443_holder_is_named_never_fought() {
     assert!(m.contains("(caddy)") && m.contains("127.0.0.1:9443") && m.contains("k2 front passthrough add"), "{m}");
 }
 
-/// `k2 front status|enable|disable` (0.46.6 papercut): a shell tab is a
-/// person at the box, as for the firewall; an agent is `403 owner_only`
+/// `k2 front status|enable|disable` (0.46.6 papercut): an agent (and a
+/// K2 shell tab, its workspace's agent since 0.46.20) is `403 owner_only`
 /// with the owner's command (the CLI exits 3), never "invalid or missing
 /// token"; a Member login and an App pass are refused.
 #[test]
@@ -424,8 +424,8 @@ fn front_takes_the_firewalls_people() {
     let shell = Who::Shell { project_id: "ws-1".into(), session_id: "s-1".into() };
     for path in ["/cli/front/status", "/cli/front/enable", "/cli/front/disable"] {
         assert_eq!(routes::front_caller(&Who::Owner, path).unwrap_or_else(|r| panic!("{path}: owner refused: {}", r.body)), "owner");
-        let actor = routes::front_caller(&shell, path).unwrap_or_else(|r| panic!("{path}: shell refused: {}", r.body));
-        assert!(actor.starts_with("shell:"), "{path}: {actor}");
+        let r = routes::front_caller(&shell, path).expect_err("a shell tab is its workspace's agent");
+        assert!(r.status.starts_with("403") && r.body.contains("owner_only"), "{path}: {}", r.body);
         let admin = Who::Login { username: "a".into(), role: k2_core::connect_users::Role::Admin };
         assert_eq!(routes::front_caller(&admin, path).unwrap_or_else(|r| panic!("{path}: admin refused: {}", r.body)), "user:a");
 

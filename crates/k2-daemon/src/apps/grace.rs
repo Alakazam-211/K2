@@ -125,10 +125,11 @@ fn is_owner(who: &Who) -> bool {
     matches!(who, Who::Owner | Who::Login { role: Role::Owner, .. })
 }
 
-/// Applies widenings at once (owners widen): the owner, or a human in a
-/// plain K2 shell tab (NT5).
+/// Applies widenings at once (owners widen): the owner in person. A K2
+/// shell tab is its workspace's agent: it widens only with "…and manage
+/// them end to end" ([`super::access::self_widens`]), else it proposes.
 fn widens(who: &Who) -> bool {
-    is_owner(who) || matches!(who, Who::Shell { .. })
+    is_owner(who)
 }
 
 fn confirm_stamp(who: &Who) -> Option<String> {

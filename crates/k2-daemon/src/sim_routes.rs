@@ -292,12 +292,13 @@ fn is_owner_login(username: &str) -> bool {
     k2_core::connect_users::role_for_user(username).is_some_and(|r| r >= k2_core::connect_users::Role::Owner)
 }
 
-/// May this person send input / take over? Owner token, shell tab, and
-/// Owner/Admin logins; Member logins watch only (Rosson 2026-10-27, Q13).
-/// Agents drive through the verbs, not the tab (false here).
+/// May this person send input / take over? Owner token and Owner/Admin
+/// logins; Member logins watch only (Rosson 2026-10-27, Q13). Agents (and
+/// a K2 shell tab, its workspace's agent) drive through the verbs, not the
+/// tab (false here).
 pub fn can_control(c: &Caller) -> bool {
     match c {
-        Caller::Owner | Caller::Shell { .. } => true,
+        Caller::Owner => true,
         Caller::Login { username } => {
             k2_core::connect_users::role_for_user(username).is_some_and(k2_core::connect_users::can_manage_users)
         }
@@ -344,6 +345,14 @@ pub fn handle(path: &str, caller: Caller, is_post: bool, body: &[u8], params: &H
     if READ_ROUTES.contains(&path) && is_post {
         return CliResponse::method_not_allowed();
     }
+    // A K2 shell tab is its workspace's agent (0.46.20): anything started
+    // in it carries the tab's passport, so it gets the agent's rules here.
+    let caller = match caller {
+        Caller::Shell { project_id } => {
+            Caller::Agent(crate::sidecar_routes::AgentCaller { project_id, map_key: None, args: Vec::new(), sandboxed: false })
+        }
+        c => c,
+    };
     match route(path, &caller, is_post, body, params) {
         Ok(r) => r,
         Err(e) => err(&e),

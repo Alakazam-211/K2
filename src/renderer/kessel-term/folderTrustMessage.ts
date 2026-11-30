@@ -46,3 +46,23 @@ export function duplicateConversationMessage(status: number, body: string): stri
   const message = typeof r.message === 'string' && r.message.trim() ? r.message.trim() : null
   return message ?? "This is the agent's own conversation, so open it from the agent's Chat tab instead of a new tab."
 }
+
+/**
+ * 0.46.20: a new shell tab (or typing into a session the login didn't open)
+ * needs an Admin or Owner login. `shell_tab_needs_admin` shows the daemon's
+ * sentence in the pane, never the raw JSON. `null` for any other body.
+ */
+export function shellTabNeedsAdminMessage(status: number, body: string): string | null {
+  if (status !== 403) return null
+  let v: unknown
+  try {
+    v = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (!v || typeof v !== 'object') return null
+  const r = v as { error?: unknown; code?: unknown }
+  if (r.code !== 'shell_tab_needs_admin') return null
+  const message = typeof r.error === 'string' && r.error.trim() ? r.error.trim() : null
+  return message ?? 'Opening a shell tab needs an Admin or Owner login on this server.'
+}

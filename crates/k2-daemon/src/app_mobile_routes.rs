@@ -306,13 +306,14 @@ fn record_audit(event: &str, actor: &str, line: &str) {
 }
 
 /// May `who` list or unlist `app` for discovery? The owner in person
-/// (owner token, Owner login, a K2 shell tab), or the agent of the App's
-/// own workspace with switch 2 ("…manage them end to end").
+/// (owner token, Owner login), or the agent of the App's own workspace
+/// with switch 2 ("…manage them end to end"); a K2 shell tab is that
+/// workspace's agent.
 pub fn may_set_listed(who: &crate::compute_routes::Who, app_workspace: &str) -> bool {
     use crate::compute_routes::Who;
     match who {
-        Who::Owner | Who::Login { role: k2_core::connect_users::Role::Owner, .. } | Who::Shell { .. } => true,
-        Who::Agent { project_id, .. } => {
+        Who::Owner | Who::Login { role: k2_core::connect_users::Role::Owner, .. } => true,
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
             project_id == app_workspace && crate::apps::access::level(project_id) == crate::apps::access::Level::Full
         }
         _ => false,
@@ -429,5 +430,61 @@ pub fn handle_roles_from_template(body: &[u8], actor: &str) -> CliResponse {
             CliResponse::ok_json(json!({ "ok": true, "template": template, "role": role }).to_string())
         }
         Err(e) => usage(&e),
+    }
+}
+
+#[cfg(test)]
+mod shell_tab_tests {
+    //! 0.46.20: a K2 shell tab is its workspace's agent.
+    use crate::compute_routes::Who;
+    use k2_core::connect_users::Role;
+
+    /// Two workspaces; `own` has a published App. Returns (home, db, own, other, app).
+    fn fx(tag: &str) -> (crate::test_support::TempHome, k2_core::db::TestDbGuard, String, String, String) {
+        let home = crate::test_support::TempHome::new();
+        let db = k2_core::db::scoped_for_test();
+        let (own, other) = (format!("own-{tag}"), format!("oth-{tag}"));
+        let app = {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            for w in [&own, &other] {
+                let path = home.path().join(w.as_str());
+                std::fs::create_dir_all(&path).expect("dir");
+                conn.execute(
+                    "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)",
+                    rusqlite::params![w, path.to_string_lossy()],
+                )
+                .expect("project");
+            }
+            k2_core::published_services::insert(&conn, &own, "jobs", "node s.js", "/tmp", 4790, "local", "running", "cmd", "").expect("svc").id
+        };
+        (home, db, own, other, app)
+    }
+
+    fn shell(ws: &str) -> Who {
+        Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+    }
+
+    fn login(role: k2_core::connect_users::Role) -> Who {
+        Who::Login { username: "ada".into(), role }
+    }
+
+    fn full(ws: &str) {
+        let h = k2_core::db::shared();
+        let conn = h.lock();
+        conn.execute("UPDATE projects SET agents_can_manage_skin = 1, agents_can_manage_apps_full = 1 WHERE id = ?1", rusqlite::params![ws]).expect("switches");
+    }
+
+    /// Listing an App for discovery: a shell tab only as its workspace's
+    /// agent with "…and manage them end to end"; the owner always.
+    #[test]
+    fn shell_tab_discovery_listing_is_refused() {
+        let (_h, _db, own, other, _app) = fx("list");
+        assert!(!super::may_set_listed(&shell(&own), &own), "switches off");
+        assert!(super::may_set_listed(&Who::Owner, &own));
+        assert!(super::may_set_listed(&login(Role::Owner), &own));
+        full(&own);
+        assert!(super::may_set_listed(&shell(&own), &own), "at switch 2, as the agent");
+        assert!(!super::may_set_listed(&shell(&other), &own), "never another workspace's App");
     }
 }

@@ -159,3 +159,38 @@ fn shipped_paths_are_frozen_and_only_the_apps_agent_with_the_switch_changes_them
     assert_eq!(refused(call(CHECK, &agent(&f.ws), json!({"app": f.app}))), (403, "owner_only"));
     assert_eq!(refused(call(SET, &Who::Owner, json!({"app": f.app, "paths": ["/x"]}))).1, "usage", "a phone app is needed");
 }
+
+// ── a K2 shell tab is its workspace's agent (0.46.20) ────────────────
+
+fn shell(ws: &str) -> Who {
+    Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+}
+
+fn says_ask_a_person(e: &Refusal) {
+    assert!(e.hint.contains("shell tab counts as its workspace's agent") && e.hint.contains("their own login"), "{}", e.hint);
+}
+
+/// Changing an App's link files: a shell tab without "Build and run Apps"
+/// is refused (set and off); an Admin's login changes them.
+#[test]
+fn shell_tab_links_set_is_refused() {
+    let f = fx("lksh");
+    for (path, body) in [(SET, set_body(&f.app, json!(["/a/*"]), json!([]))), (OFF, json!({"app": f.app}))] {
+        let e = call(path, &shell(&f.ws), body).expect_err("refused");
+        assert_eq!((e.status, e.code), (403, "forbidden"), "{path}: {}", e.hint);
+        says_ask_a_person(&e);
+    }
+    let admin = Who::Login { username: "ada".into(), role: k2_core::connect_users::Role::Admin };
+    call(SET, &admin, set_body(&f.app, json!(["/a/*"]), json!([]))).expect("an Admin's login sets");
+}
+
+/// The internet check: the owner in person only (the owner's own run is
+/// `the_owners_check_compares_both_files_on_each_host`).
+#[test]
+fn shell_tab_links_check_is_refused() {
+    let f = fx("lkshc");
+    build_switch(&f.ws, true);
+    let e = call(CHECK, &shell(&f.ws), json!({"app": f.app})).expect_err("refused");
+    assert_eq!((e.status, e.code), (403, "owner_only"), "{}", e.hint);
+    says_ask_a_person(&e);
+}

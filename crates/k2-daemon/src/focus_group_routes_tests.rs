@@ -50,7 +50,7 @@ fn post(path: &str, b: Value, caller: &Caller) -> CliResponse {
 fn a_person_creates_renames_and_assigns() {
     let _db = k2_core::db::scoped_for_test();
     let (ws, _) = seed_workspace("fgp");
-    for caller in [Caller::Owner, Caller::Login { username: "gina".into() }, Caller::Shell { project_id: ws.clone() }] {
+    for caller in [Caller::Owner, Caller::Login { username: "gina".into() }] {
         let name = format!("Grp-{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
         let r = post(CREATE, json!({ "name": name }), &caller);
         assert_eq!(r.status, "200 OK", "{caller:?}: {}", r.body);
@@ -69,6 +69,20 @@ fn a_person_creates_renames_and_assigns() {
         assert_eq!(r.status, "200 OK", "{caller:?}: {}", r.body);
         assert_eq!(group_of(&ws), None, "{caller:?}: out of every group");
     }
+}
+
+/// 0.46.20: a K2 shell tab is its workspace's agent: it never changes a
+/// group itself (`focus_group_needs_person`), and nothing changes.
+#[test]
+fn shell_tab_focus_group_change_is_refused() {
+    let _db = k2_core::db::scoped_for_test();
+    let (ws, _) = seed_workspace("fgsh");
+    let before = groups();
+    let shell = Caller::Shell { project_id: ws.clone() };
+    let r = post(CREATE, json!({ "name": "From-a-tab" }), &shell);
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+    assert_eq!(body(&r)["error"]["code"], NEEDS_PERSON, "{}", r.body);
+    assert_eq!(groups(), before, "nothing changed");
 }
 
 #[test]

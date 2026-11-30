@@ -74,7 +74,7 @@ fn may_change(who: &Who, t: &Target) -> R<()> {
         Err(no(
             "forbidden",
             403,
-            "an App's link files are the owner's, Admins' and this App's own agent's to change (\"Build and run Apps\" on)",
+            super::routes::for_caller(who, "an App's link files are the owner's, Admins' and this App's own agent's to change (\"Build and run Apps\" on)"),
         ))
     }
 }
@@ -254,8 +254,12 @@ fn set_fetcher_for_tests(f: Option<Box<dyn links::Fetcher + Send>>) {
 fn check(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = links_target(who, s(&v, "app"))?;
-    if !owner_in_person(who) && !matches!(who, Who::Shell { .. }) {
-        return Err(no("owner_only", 403, concat!("checking an App's link files fetches them over the internet: the owner runs ", cli_name!(), " app links check")));
+    if !owner_in_person(who) {
+        return Err(no(
+            "owner_only",
+            403,
+            super::routes::for_caller(who, concat!("checking an App's link files fetches them over the internet: the owner runs ", cli_name!(), " app links check")),
+        ));
     }
     if crate::push_routes::airgap_blocks() {
         return Err(no("airgap", 503, "air-gap is on: nothing leaves this server"));

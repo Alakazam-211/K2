@@ -320,12 +320,40 @@ pub(crate) fn need_credential(who: &Who) -> R<()> {
     }
 }
 
-/// The agent's workspace when the caller is an agent passport (a shell
-/// tab is a human and counts as the owner, NT5).
+/// The agent's workspace when the caller is a passport: an agent's, or a
+/// K2 shell tab's. A shell tab is agent-level, the vault's rule (KV15):
+/// every process started in the tab (an LLM CLI included) carries the
+/// tab's passport, so it gets what that workspace's agent gets, never the
+/// owner's or an Admin's rights. A person uses their own login for those.
 pub(crate) fn agent_ws(who: &Who) -> Option<&str> {
     match who {
-        Who::Agent { project_id, .. } => Some(project_id.as_str()),
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => Some(project_id.as_str()),
         _ => None,
+    }
+}
+
+/// Appended to a refusal a shell tab can get on a person's App action:
+/// what to do instead.
+pub(crate) const SHELL_TAB_NOTE: &str = concat!(
+    "A ",
+    k2_core::product_name!(),
+    " shell tab counts as its workspace's agent (anything started in it carries the tab's passport): ask your person, \
+     or a person does it from their own login (",
+    k2_core::product_name!(),
+    " Settings, or ",
+    k2_core::cli_name!(),
+    " from a terminal outside ",
+    k2_core::product_name!(),
+    ")"
+);
+
+/// A refusal's hint, plus [`SHELL_TAB_NOTE`] when the caller is a shell tab.
+pub(crate) fn for_caller(who: &Who, hint: impl Into<String>) -> String {
+    let hint = hint.into();
+    if matches!(who, Who::Shell { .. }) {
+        format!("{hint}. {SHELL_TAB_NOTE}")
+    } else {
+        hint
     }
 }
 

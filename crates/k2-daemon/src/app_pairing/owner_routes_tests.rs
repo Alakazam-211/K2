@@ -309,3 +309,67 @@ fn removing_the_app_takes_its_pairing_config_and_link_files() {
     assert!(store::config(&f.app).expect("read").is_none());
     assert!(super::super::links::get(&f.app_id).is_none());
 }
+
+// ── a K2 shell tab is its workspace's agent (0.46.20) ────────────────
+
+fn shell(ws: &str) -> Who {
+    Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+}
+
+fn says_ask_a_person(v: &J) {
+    let hint = v["error"]["hint"].as_str().unwrap_or_else(|| panic!("no hint: {v}"));
+    assert!(hint.contains("shell tab counts as its workspace's agent") && hint.contains("their own login"), "{hint}");
+}
+
+/// Pairing status: a shell tab without "Build and run Apps" is refused,
+/// with it it reads as the App's agent; an Admin's login reads it.
+#[test]
+fn shell_tab_pairing_status_is_refused() {
+    let f = fx("shps");
+    let (st, v) = get(STATUS, &shell(&f.ws), &[("app", &f.app)]);
+    assert_eq!((st, code(&v)), (403, "forbidden"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v) = get(STATUS, &login(Role::Admin), &[("app", &f.app)]);
+    assert_eq!(st, 200, "an Admin's login: {v}");
+    switches(&f.ws, true, false);
+    let (st, v) = get(STATUS, &shell(&f.ws), &[("app", &f.app)]);
+    assert_eq!(st, 200, "at switch 1, as the App's agent: {v}");
+}
+
+/// Turning pairing off: refused for a shell tab without its switch; an
+/// Admin's login turns it off.
+#[test]
+fn shell_tab_pairing_off_is_refused() {
+    let f = fx("shpo");
+    let (st, v) = post(OFF, &shell(&f.ws), json!({"app": f.app}));
+    assert_eq!((st, code(&v)), (403, "forbidden"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v) = get(STATUS, &Who::Owner, &[("app", &f.app)]);
+    assert_eq!((st, v["state"].as_str()), (200, Some("on")), "still on: {v}");
+    let (st, v) = post(OFF, &login(Role::Admin), json!({"app": f.app}));
+    assert_eq!((st, v["state"].as_str()), (200, Some("off")), "an Admin's login: {v}");
+}
+
+/// The pairing log names people and their phones: a shell tab needs the
+/// App-user switch, as the App's agent does; an Admin's login reads it.
+#[test]
+fn shell_tab_pairing_log_is_refused() {
+    let f = fx("shpl");
+    switches(&f.ws, true, true);
+    let (st, v) = get(LOG, &shell(&f.ws), &[("app", &f.app)]);
+    assert_eq!((st, code(&v)), (403, "forbidden"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v) = get(LOG, &login(Role::Admin), &[("app", &f.app)]);
+    assert_eq!(st, 200, "an Admin's login: {v}");
+}
+
+/// The link check fetches over the internet: the owner in person only (the
+/// owner's own run is `check_maps_what_the_internet_answers`).
+#[test]
+fn shell_tab_pairing_check_is_refused() {
+    let f = fx("shpc");
+    switches(&f.ws, true, true);
+    let (st, v) = post(CHECK, &shell(&f.ws), json!({"app": f.app}));
+    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    says_ask_a_person(&v);
+}

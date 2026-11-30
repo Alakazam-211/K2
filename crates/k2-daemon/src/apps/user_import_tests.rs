@@ -86,3 +86,17 @@ fn people_other_than_the_owner_and_agents_without_the_switch_are_refused() {
     let (st, v) = call(IMPORT, &Who::Owner, json!({ "app": f.app }));
     assert_eq!(st, 400, "no lines: {v}");
 }
+
+/// 0.46.20: a K2 shell tab is its workspace's agent: without "Let this
+/// agent manage its Apps' users" its import is refused, as the agent's is;
+/// the owner imports.
+#[test]
+fn shell_tab_user_import_is_refused() {
+    let f = fx("uimpsh");
+    let shell = Who::Shell { project_id: f.a.clone(), session_id: "tab-1".into() };
+    let body = json!({ "app": f.app, "lines": lines(&[user("aaaaaaaa-1111-4222-8333-444444444445", "s@example.com", "s-pw-1")]) });
+    let (st, v) = call(IMPORT, &shell, body.clone());
+    assert_eq!((st, code(&v)), (403, crate::skin_routes::APP_USERS_OFF), "{v}");
+    let (st, v) = call(IMPORT, &Who::Owner, body);
+    assert_eq!(st, 200, "the owner: {v}");
+}

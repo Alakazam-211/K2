@@ -252,3 +252,34 @@ fn the_confirm_sheet_names_the_app_from_its_record() {
     let r = confirm_reason(CONFIRM_ACTION, Some(&f.app)).expect("ours").expect("an App");
     assert!(r.contains("App jobs") && r.contains(&f.app) && r.contains("chat key"), "{r}");
 }
+
+// ── a K2 shell tab is its workspace's agent (0.46.20) ────────────────
+
+fn shell(ws: &str) -> Who {
+    Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+}
+
+fn says_ask_a_person(v: &J) {
+    let hint = v["error"]["hint"].as_str().unwrap_or_else(|| panic!("no hint: {v}"));
+    assert!(hint.contains("shell tab counts as its workspace's agent") && hint.contains("their own login"), "{hint}");
+}
+
+/// Narrowing and revoking a chat key: a shell tab without "Build and run
+/// Apps" is refused both, as the App's agent is; an Admin's login does both.
+#[test]
+fn shell_tab_chat_key_narrow_and_revoke_are_refused() {
+    let f = fx("shnarrow", true);
+    let w = ck::Want { caps: vec!["chat:read".into(), "voice:join".into()], max_level: ck::Level::Admin, uploads: true, max_members: 100 };
+    ck::set(&f.app, &w, "owner").unwrap();
+    let (st, v) = set(&shell(&f.ws), json!({ "app": f.app, "maxLevel": "member" }));
+    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    says_ask_a_person(&v);
+    let (st, v) = call(REVOKE, &shell(&f.ws), true, json!({ "app": f.app }), &[]);
+    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    says_ask_a_person(&v);
+    assert!(ck::enabled(&f.app).unwrap().is_some(), "still on");
+    let (st, v) = set(&login(Role::Admin), json!({ "app": f.app, "maxMembers": 5 }));
+    assert_eq!((st, v["key"]["maxMembers"].as_u64()), (200, Some(5)), "an Admin's login narrows: {v}");
+    let (st, v) = call(REVOKE, &login(Role::Admin), true, json!({ "app": f.app }), &[]);
+    assert_eq!((st, v["revoked"].clone()), (200, json!(true)), "an Admin's login revokes: {v}");
+}

@@ -160,3 +160,20 @@ fn classify_reads_widening_from_the_settings_in_force() {
     assert!(classify(&ten, &c(json!({"audioMaxDays": null})), Some(30)).widens, "back to the org's 30 from 10");
     assert!(Change::parse(&json!({"app": "x"})).is_err(), "a change must be named");
 }
+
+/// 0.46.20: a K2 shell tab is its workspace's agent. Without "…and manage
+/// them end to end" it can't even narrow; an Admin's login narrows.
+#[test]
+fn shell_tab_recording_set_is_refused() {
+    let f = fx("shnarrow", &ALL);
+    let shell = Who::Shell { project_id: f.ws.clone(), session_id: "tab-1".into() };
+    let body = json!({ "app": f.app, "startLevel": "none", "required": false, "serverRead": false });
+    let (s, v) = call(SET, &shell, true, body.clone(), &[]);
+    assert_eq!((s, code(&v)), (403, "owner_only"), "{v}");
+    let hint = v["error"]["hint"].as_str().expect("hint");
+    assert!(hint.contains("shell tab counts as its workspace's agent") && hint.contains("their own login"), "{hint}");
+    let (_, v) = call(READ, &Who::Owner, false, json!({}), &[("app", &f.app)]);
+    assert_eq!(v["recording"], json!({}), "nothing stored: {v}");
+    let (s, v) = call(SET, &Who::Login { username: "ada".into(), role: Role::Admin }, true, body, &[]);
+    assert_eq!(s, 200, "an Admin's login narrows: {v}");
+}

@@ -92,7 +92,11 @@ fn may_change(who: &Who, t: &Target) -> R<()> {
     if admin_human(who) || app_agent_at(who, t, super::access::Level::Build) {
         Ok(())
     } else {
-        Err(no("forbidden", 403, "an App's sign-in door is the owner's, Admins' and this App's own agent's to change (\"Build and run Apps\" on)"))
+        Err(no(
+            "forbidden",
+            403,
+            super::routes::for_caller(who, "an App's sign-in door is the owner's, Admins' and this App's own agent's to change (\"Build and run Apps\" on)"),
+        ))
     }
 }
 
@@ -115,7 +119,7 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
     let Some(raw) = app else {
         // The box switch: the owner only.
         let Some(on) = door else { return Err(no("usage", 400, "send door: \"on\" or \"off\" (and app to change one App)")) };
-        if !(owner_in_person(who) || matches!(who, Who::Shell { .. })) {
+        if !owner_in_person(who) {
             return Err(no("owner_only", 403, box_switch_refusal(who)));
         }
         if v.get("origins").is_some() {
@@ -180,14 +184,14 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
 /// gets the form that changes its own App's door, with its Apps' names.
 fn box_switch_refusal(who: &Who) -> String {
     let base = concat!("the server's sign-in door (", cli_name!(), " app auth door on|off with no App) covers every App on this server, so it is the owner's alone: they run ", cli_name!(), " app auth door on");
-    let Who::Agent { project_id, .. } = who else { return base.to_string() };
+    let Some(project_id) = super::routes::agent_ws(who) else { return base.to_string() };
     let names: Vec<String> = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        k2_core::published_services::list_all(&conn).unwrap_or_default().into_iter().filter(|r| &r.project_id == project_id).map(|r| r.name).collect()
+        k2_core::published_services::list_all(&conn).unwrap_or_default().into_iter().filter(|r| r.project_id == project_id).map(|r| r.name).collect()
     };
     let yours = if names.is_empty() { "<app>".to_string() } else { names.join(" | ") };
-    format!("{base}. Your own App's door is yours to change (\"Build and run Apps\"): {CLI_NAME} app auth door on {yours}")
+    super::routes::for_caller(who, format!("{base}. Your own App's door is yours to change (\"Build and run Apps\"): {CLI_NAME} app auth door on {yours}"))
 }
 
 /// Dispatch one call (blocking).
@@ -258,5 +262,42 @@ mod tests {
         build_switch(ws, false);
         let e = set_as(&agent, json!({ "app": app, "door": "off" })).unwrap_err();
         assert_eq!((e.code, e.status), ("forbidden", 403), "{}", e.hint);
+    }
+
+    fn shell(ws: &str) -> Who {
+        Who::Shell { project_id: ws.into(), session_id: format!("tab-{ws}") }
+    }
+
+    fn says_ask_a_person(e: &Refusal) {
+        assert!(e.hint.contains("shell tab counts as its workspace's agent") && e.hint.contains("their own login"), "{}", e.hint);
+    }
+
+    /// 0.46.20: a K2 shell tab is its workspace's agent. Without "Build and
+    /// run Apps" it can't change its App's door; an Admin's login can.
+    #[test]
+    fn shell_tab_app_door_is_refused() {
+        let ws = "ws-auth-shell";
+        let (_home, _db, app) = fx(ws);
+        let e = set_as(&shell(ws), json!({ "app": app, "door": "off" })).unwrap_err();
+        assert_eq!((e.code, e.status), ("forbidden", 403), "{}", e.hint);
+        says_ask_a_person(&e);
+        let admin = Who::Login { username: "ada".into(), role: Role::Admin };
+        let v = set_as(&admin, json!({ "app": app, "door": "off" })).expect("an Admin's login");
+        assert_eq!(v["app"]["appOff"], true, "{v}");
+    }
+
+    /// The server's door is the owner's alone: a shell tab is refused even
+    /// at switch 2 (and told its own App's form); the owner sets it.
+    #[test]
+    fn shell_tab_box_door_is_refused() {
+        let ws = "ws-auth-shbox";
+        let (_home, _db, _app) = fx(ws);
+        build_switch(ws, true);
+        let e = set_as(&shell(ws), json!({ "door": "on" })).unwrap_err();
+        assert_eq!((e.code, e.status), ("owner_only", 403), "{}", e.hint);
+        assert!(e.hint.contains("k2 app auth door on jobs"), "{}", e.hint);
+        says_ask_a_person(&e);
+        let v = set_as(&Who::Owner, json!({ "door": "on" })).expect("the owner");
+        assert_eq!(v["box"]["stored"], true, "{v}");
     }
 }

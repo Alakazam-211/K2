@@ -209,3 +209,21 @@ fn ceiling_and_list_for_the_owner_and_the_apps_own_agent() {
     let (st, v) = get(GUEST_LIST, &Who::Owner, &[("app", f.jobs.as_str()), ("limit", "x")]);
     assert_eq!(st, 400, "{v}");
 }
+
+/// 0.46.20: a K2 shell tab is its workspace's agent. Its guests:rooms
+/// grant waits for the owner (held) without the App-user switch, and it
+/// lists guests only with a grant, as the App's agent; the owner grants.
+#[test]
+fn shell_tab_guest_grant_is_held() {
+    let f = fx("shgrant");
+    let shell = Who::Shell { project_id: f.ws_a.clone(), session_id: "tab-1".into() };
+    let body = json!({ "app": f.jobs, "kind": "guests-rooms", "rooms": [f.acme] });
+    let (st, v) = post("/cli/app/grant", &shell, body.clone());
+    assert_eq!((st, v["status"].clone()), (202, json!("held")), "{v}");
+    assert_eq!(gr::get_grant(&f.jobs).unwrap(), None, "nothing granted");
+    let (st, v) = get(GUEST_LIST, &shell, &[("app", f.jobs.as_str())]);
+    assert_eq!((st, code(&v)), (403, "grant_required"), "{v}");
+    let (st, v) = post("/cli/app/grant", &Who::Owner, body);
+    assert_eq!(st, 200, "the owner: {v}");
+    assert_eq!(gr::get_grant(&f.jobs).unwrap().expect("granted").rooms, vec![f.acme.clone()]);
+}

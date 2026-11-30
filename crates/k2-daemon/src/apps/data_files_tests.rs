@@ -197,16 +197,18 @@ fn the_apps_agent_reads_lists_moves_and_removes_its_data() {
     assert!(ev[4].2["to"].as_str().unwrap().ends_with("done/2026-10/answers.json"), "{:?}", ev[4]);
 }
 
-/// Who may: the owner, an Admin login, a shell tab, the App's agent with
-/// switch 1. Who may not: another workspace's agent (even with switch 2),
-/// a Member, an App pass / API key, no token. Without switch 1 the App's
-/// agent can't read (refused) and its rm/mv wait for the owner (held,
-/// nothing changed).
+/// Who may: the owner, an Admin login, the App's agent with switch 1 (a
+/// K2 shell tab is its workspace's agent). Who may not: another
+/// workspace's agent (even with switch 2), a Member, an App pass / API
+/// key, no token. Without switch 1 the App's agent can't read (refused)
+/// and its rm/mv wait for the owner (held, nothing changed).
 #[test]
 fn who_may_read_and_tidy_an_apps_data() {
     let f = fx("who");
     let shell = Who::Shell { project_id: f.ws_a.clone(), session_id: "shell-1".into() };
-    for who in [Who::Owner, Who::Login { username: "ada".into(), role: Role::Admin }, shell] {
+    let (st, v) = get("/cli/app/data/get", &shell, &[("app", "plain"), ("path", "var/files/sub/note.txt")]);
+    assert_eq!((st, code(&v)), (403, "apps_manage_off"), "a shell tab without switch 1, as the agent: {v}");
+    for who in [Who::Owner, Who::Login { username: "ada".into(), role: Role::Admin }] {
         let (st, v) = get("/cli/app/data/get", &who, &[("app", "plain"), ("path", "var/files/sub/note.txt")]);
         assert_eq!((st, b64(&v)), (200, b"n".to_vec()), "{who:?}: {v}");
         let (st, v) = get("/cli/app/data/ls", &who, &[("app", "plain"), ("path", "var")]);

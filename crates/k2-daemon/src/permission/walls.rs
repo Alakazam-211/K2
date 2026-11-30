@@ -166,7 +166,7 @@ const DESKTOP_WHERE: &str =
     concat!("remote desktop is for people only: the owner turns it on and lets logins watch, in Settings → Remote Desktop or with ", cli_name!(), " desktop from a terminal outside ", product_name!());
 
 /// K2's front on :443 (`k2 front`): the owner, an Admin or a shell tab.
-const FRONT_WHERE: &str = concat!("the owner or an admin does this, with ", cli_name!(), " front over SSH or in a ", product_name!(), " shell tab");
+const FRONT_WHERE: &str = concat!("the owner or an admin does this, with ", cli_name!(), " front over SSH or from a terminal outside ", product_name!());
 
 /// The box's daily cap on new outside forward addresses: the owner's alone.
 /// An agent must not be able to loosen its own limit, so mail.manage (the
@@ -177,9 +177,9 @@ const FORWARD_COPIES_HOUR_WHERE: &str = concat!("the owner does this, with ", cl
 
 /// Sew's home client (AG-21): the owner's alone, never an agent's; an
 /// App's App-only mark off: the owner or an admin.
-const HOME_CLIENT_WHERE: &str = concat!("the server's owner does this, with ", cli_name!(), " hostchat home client from a terminal outside ", product_name!(), " or in a ", product_name!(), " shell tab");
+const HOME_CLIENT_WHERE: &str = concat!("the server's owner does this, with ", cli_name!(), " hostchat home client from a terminal outside ", product_name!());
 const HOME_APP_WHERE: &str =
-    concat!("the owner or an admin turns App-only off, with ", cli_name!(), " hostchat home app from a terminal outside ", product_name!(), " or in a ", product_name!(), " shell tab");
+    concat!("the owner or an admin turns App-only off, with ", cli_name!(), " hostchat home app from a terminal outside ", product_name!());
 
 /// The recording policies other than `recording.dm_enabled`: a body that
 /// sets any of them is not the `voice.recording-dm` card's.

@@ -33,7 +33,7 @@ use k2_core::skin::app_push as store;
 use serde_json::{json, Value as J};
 
 use crate::apps::grace::{target, Target};
-use crate::apps::routes::{actor, json_body, need_credential, no, respond, s, Refusal, Who, R};
+use crate::apps::routes::{actor, for_caller, json_body, need_credential, no, respond, s, Refusal, Who, R};
 use crate::cli_response::CliResponse;
 use k2_core::brand::CLI_NAME;
 use k2_core::{cli_name, product_name};
@@ -70,10 +70,11 @@ pub fn too_large() -> CliResponse {
 
 // ── callers ──────────────────────────────────────────────────────────
 
-/// The owner token, an Owner or Admin login, or a human in a plain K2
-/// shell tab.
+/// The owner token or an Owner or Admin login. Never a K2 shell tab: every
+/// process in the tab carries its passport, so it is its workspace's agent
+/// ([`app_agent_at`]), the vault's rule (KV15).
 pub(crate) fn admin_human(who: &Who) -> bool {
-    matches!(who, Who::Owner | Who::Shell { .. } | Who::Login { role: Role::Owner | Role::Admin, .. })
+    matches!(who, Who::Owner | Who::Login { role: Role::Owner | Role::Admin, .. })
 }
 
 /// The owner in person (can pass a vault confirm).
@@ -81,8 +82,15 @@ pub(crate) fn owner_in_person(who: &Who) -> bool {
     matches!(who, Who::Owner | Who::Login { role: Role::Owner, .. })
 }
 
-fn admin_only(_t: &Target) -> Refusal {
-    no("admin_only", 403, concat!("push devices are the owner's and Admins' to see (an agent reads counts with ", cli_name!(), " app push status)"))
+fn admin_only(who: &Who) -> Refusal {
+    no(
+        "admin_only",
+        403,
+        crate::apps::routes::for_caller(
+            who,
+            concat!("push devices are the owner's and Admins' to see (an agent reads counts with ", cli_name!(), " app push status)"),
+        ),
+    )
 }
 
 /// The App a call names, checked against the caller (a passport sees only
@@ -120,7 +128,7 @@ fn principal_of(username: &str) -> R<Option<String>> {
 fn devices(who: &Who, params: &HashMap<String, String>) -> R<J> {
     let t = push_target(who, params.get("app").map(String::as_str))?;
     if !admin_human(who) {
-        return Err(admin_only(&t));
+        return Err(admin_only(who));
     }
     let list = match params.get("guest").or_else(|| params.get("user")).map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(u) => match principal_of(u)? {
@@ -138,7 +146,7 @@ fn devices_remove(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = push_target(who, s(&v, "app"))?;
     if !admin_human(who) {
-        return Err(admin_only(&t));
+        return Err(admin_only(who));
     }
     let id = s(&v, "id").ok_or_else(|| no("usage", 400, concat!("send {app, id} (an apd_… id from ", cli_name!(), " app push devices)")))?;
     let removed = store::remove_by_owner(&t.service_id, id).map_err(|e| no("store", 500, e))?;
@@ -149,16 +157,17 @@ fn devices_remove(who: &Who, body: &[u8]) -> R<J> {
     Ok(json!({ "ok": true, "removed": true }))
 }
 
-/// The App's own agent (its workspace's passport) at switch 1 or above.
+/// The App's own agent (its workspace's passport, an agent's or a K2 shell
+/// tab's) at switch 1 or above.
 pub(crate) fn app_agent_at(who: &Who, t: &Target, at: crate::apps::access::Level) -> bool {
-    matches!(who, Who::Agent { project_id, .. } if *project_id == t.project_id && crate::apps::access::level(project_id) >= at)
+    crate::apps::routes::agent_ws(who).is_some_and(|ws| ws == t.project_id && crate::apps::access::level(ws) >= at)
 }
 
 /// GET `/cli/app/push?app=`: state, key metadata (never a key), counts.
 fn status(who: &Who, params: &HashMap<String, String>) -> R<J> {
     let t = push_target(who, params.get("app").map(String::as_str))?;
     if !admin_human(who) && !app_agent_at(who, &t, crate::apps::access::Level::Build) {
-        return Err(no("forbidden", 403, "push status is the owner's, Admins' and this App's own agent's (\"Build and run Apps\" on)"));
+        return Err(no("forbidden", 403, for_caller(who, "push status is the owner's, Admins' and this App's own agent's (\"Build and run Apps\" on)")));
     }
     status_json(&t)
 }
@@ -332,8 +341,8 @@ fn credentials_remove(who: &Who, body: &[u8]) -> R<J> {
 fn check(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = push_target(who, s(&v, "app"))?;
-    if !owner_in_person(who) && !matches!(who, Who::Shell { .. }) {
-        return Err(no("owner_only", 403, concat!("checking an App's push keys calls Apple and Google: the owner runs ", cli_name!(), " app push check")));
+    if !owner_in_person(who) {
+        return Err(no("owner_only", 403, for_caller(who, concat!("checking an App's push keys calls Apple and Google: the owner runs ", cli_name!(), " app push check"))));
     }
     if crate::push_routes::airgap_blocks() {
         return Err(no("airgap", 503, "air-gap is on: nothing leaves this server"));
@@ -408,16 +417,19 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
             "confirm again: a confirm works once, for this App's notifications, within 60 seconds",
         )?;
     } else if max_devices.is_some() && !admin_human(who) {
-        return Err(no("forbidden", 403, "lowering an App's device ceiling is for the owner and Admins"));
+        return Err(no("forbidden", 403, for_caller(who, "lowering an App's device ceiling is for the owner and Admins")));
     }
     if enabled == Some(false) && !admin_human(who) && !app_agent_at(who, &t, Level::Build) {
-        return Err(no("forbidden", 403, "turning notifications off is for the owner, Admins and this App's own agent"));
+        return Err(no("forbidden", 403, for_caller(who, "turning notifications off is for the owner, Admins and this App's own agent")));
     }
     if (agent_replies.is_some() || chat_pushes.is_some() || previews.is_some() || server_only.is_some()) && !admin_human(who) && !app_agent_at(who, &t, Level::Full) {
         return Err(no(
             "forbidden",
             403,
-            "agent replies, chat pushes, previews and who may register are set by the owner, Admins, or this App's own agent with \"…and manage them end to end\" on",
+            for_caller(
+                who,
+                "agent replies, chat pushes, previews and who may register are set by the owner, Admins, or this App's own agent with \"…and manage them end to end\" on",
+            ),
         ));
     }
     let by = actor(who);
@@ -467,7 +479,7 @@ fn may_send(who: &Who, t: &Target) -> R<()> {
     Err(no(
         "forbidden",
         403,
-        "sending is for the owner, Admins, or this App's own agent with \"…and manage them end to end\" on",
+        for_caller(who, "sending is for the owner, Admins, or this App's own agent with \"…and manage them end to end\" on"),
     ))
 }
 
@@ -508,7 +520,7 @@ fn test(who: &Who, body: &[u8]) -> R<J> {
 fn log(who: &Who, params: &HashMap<String, String>) -> R<J> {
     let t = push_target(who, params.get("app").map(String::as_str))?;
     if !admin_human(who) && !app_agent_at(who, &t, crate::apps::access::Level::Build) {
-        return Err(no("forbidden", 403, "the send log is the owner's, Admins' and this App's own agent's"));
+        return Err(no("forbidden", 403, for_caller(who, "the send log is the owner's, Admins' and this App's own agent's")));
     }
     let sends: Vec<J> = super::sendlog::list(&t.service_id).iter().map(super::send::record_json).collect();
     Ok(json!({ "ok": true, "app": t.service_id, "name": t.name, "pending": super::worker::pending(&t.service_id), "sends": sends }))

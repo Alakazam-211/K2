@@ -495,17 +495,17 @@ pub(crate) fn target_workspace(caller: &Caller, requested: Option<&str>) -> Resu
             if let Some(req) = requested {
                 let other = workspace_by_token(req);
                 let same = other.as_ref().is_some_and(|o| o.id == ws.id);
-                if !same && matches!(caller, Caller::Agent(_)) {
+                // A K2 shell tab is its workspace's agent (0.46.20):
+                // another workspace is a person's, from their own login.
+                if !same && matches!(caller, Caller::Shell { .. }) {
+                    return Err(err("forbidden", 403, format!("an agent may act only on its own workspace. {}", crate::apps::routes::SHELL_TAB_NOTE)));
+                }
+                if !same {
                     return Err(err(
                         "forbidden",
                         403,
                         "an agent may act only on its own workspace",
                     ));
-                }
-                if !same {
-                    return other.ok_or_else(|| {
-                        err("workspace_not_found", 404, format!("no workspace '{req}'"))
-                    });
                 }
             }
             Ok(ws)
@@ -2679,6 +2679,28 @@ mod tests {
     /// `sidecar new --worktree` from a fenced agent's passport is refused
     /// (`fenced_agent_git`, 403); an unfenced agent and a person go on (the
     /// bite: the fence is what refuses it).
+    /// 0.46.20: a K2 shell tab is its workspace's agent: it acts only on
+    /// its own workspace (another is a person's, from their own login).
+    #[test]
+    fn shell_tab_acts_only_on_its_own_workspace() {
+        let _db = k2_core::db::scoped_for_test();
+        let (a, b) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            for id in [&a, &b] {
+                conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?1, ?2)", rusqlite::params![id, format!("/fixture/{id}")]).unwrap();
+            }
+        }
+        let shell = Caller::Shell { project_id: a.clone() };
+        let e = target_workspace(&shell, Some(&b)).expect_err("another workspace");
+        assert_eq!((e.code, e.status), ("forbidden", 403));
+        assert!(e.hint.contains("shell tab counts as its workspace's agent"), "{}", e.hint);
+        assert_eq!(target_workspace(&shell, Some(&a)).expect("its own").id, a);
+        assert_eq!(target_workspace(&shell, None).expect("its own, unnamed").id, a);
+        assert_eq!(target_workspace(&Caller::Owner, Some(&b)).expect("the owner names any").id, b);
+    }
+
     #[test]
     fn a_fenced_agents_worktree_sidecar_is_refused() {
         let _db = k2_core::db::scoped_for_test();

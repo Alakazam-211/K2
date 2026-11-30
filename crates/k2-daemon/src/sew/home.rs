@@ -109,7 +109,7 @@ fn app(id: &str) -> R<(String, String)> {
 }
 
 /// Where a person does what an agent is refused here.
-const PERSON_WHERE: &str = concat!("Settings → Cores → Chat / Voice, or ", cli_name!(), " hostchat home from a terminal outside ", product_name!(), " or a ", product_name!(), " shell tab");
+const PERSON_WHERE: &str = concat!("Settings → Cores → Chat / Voice, or ", cli_name!(), " hostchat home from a terminal outside ", product_name!());
 
 /// Audit event of every home-client change and refusal.
 pub const AUDIT_HOME_CLIENT: &str = "sew-home-client";
@@ -130,28 +130,29 @@ fn bad_credential(who: &Who) -> Option<super::supervisor::Fail> {
     }
 }
 
-/// The home-client gate: the owner (the owner token, an Owner login or a
-/// K2 shell tab). An Admin login and every agent passport are refused.
+/// The home-client gate: the owner (the owner token or an Owner login). An
+/// Admin login and every passport (an agent's, or a K2 shell tab's: it is
+/// its workspace's agent) are refused.
 fn need_owner_person(who: &Who) -> R<()> {
     if let Some(f) = bad_credential(who) {
         return Err(f);
     }
     match who {
-        Who::Owner | Who::Login { role: Role::Owner, .. } | Who::Shell { .. } => Ok(()),
-        Who::Agent { .. } => Err(agent_refusal("the home client")),
+        Who::Owner | Who::Login { role: Role::Owner, .. } => Ok(()),
+        Who::Agent { .. } | Who::Shell { .. } => Err(agent_refusal("the home client")),
         _ => Err(no("owner_only", 403, "only the server's owner sets or clears the home client")),
     }
 }
 
-/// Turning an App's "App-only" mark off: a person (the owner token, an
-/// Owner/Admin login or a K2 shell tab), never an agent.
+/// Turning an App's "App-only" mark off: a person (the owner token or an
+/// Owner/Admin login), never an agent or a K2 shell tab.
 fn need_admin_person(who: &Who) -> R<()> {
     if let Some(f) = bad_credential(who) {
         return Err(f);
     }
     match who {
-        Who::Owner | Who::Login { role: Role::Owner | Role::Admin, .. } | Who::Shell { .. } => Ok(()),
-        Who::Agent { .. } => Err(agent_refusal("turning an App's App-only mark off")),
+        Who::Owner | Who::Login { role: Role::Owner | Role::Admin, .. } => Ok(()),
+        Who::Agent { .. } | Who::Shell { .. } => Err(agent_refusal("turning an App's App-only mark off")),
         _ => Err(no("owner_only", 403, "only the server's owner or an admin turns an App's App-only mark off")),
     }
 }

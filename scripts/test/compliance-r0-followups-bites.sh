@@ -12,10 +12,17 @@ pass=0; fail=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/compliance-followup-bites.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
+# BITES="<word> <word>": only the bites whose name holds one of the words.
+wanted() {
+    [ -z "${BITES:-}" ] && return 0
+    for w in $BITES; do case "$1" in *"$w"*) return 0 ;; esac; done
+    return 1
+}
+
 # bite <name> <file> <python replace: old> <new> <nextest filter regex> [package]
 bite() {
     local name="$1" file="$2" old="$3" new="$4" filter="$5" pkg="${6:-k2-core}"
-    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    wanted "$name" || return 0
     cp "$file" "$TMP/bite.bak"
     if ! python3 - "$file" "$old" "$new" <<'PY'
 import sys
@@ -30,8 +37,12 @@ PY
     fi
     if cargo nextest run -p "$pkg" --lib --no-fail-fast -E "test(/$filter/)" >"$TMP/bite.log" 2>&1; then
         echo "BITE $name: NOT caught (the tests still pass)"; fail=$((fail + 1))
-    elif grep -q "error\[E" "$TMP/bite.log"; then
-        echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" "$TMP/bite.log" | head -20; fail=$((fail + 1))
+    elif ! grep -qE "^[[:space:]]+FAIL \[" "$TMP/bite.log"; then
+        # Caught only by a named test that ran and failed: a build that
+        # didn't compile (any error, not only error[E...]) or a filter that
+        # ran nothing never counts.
+        echo "BITE $name: NOT caught (no test failed: it didn't compile, or the filter ran nothing)"
+        grep -E -A6 "^error" "$TMP/bite.log" | head -20; fail=$((fail + 1))
     else
         echo "BITE $name: caught"; grep -E "^\s+FAIL " "$TMP/bite.log" | sed 's/^/    /'
         pass=$((pass + 1))

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import k2Logo from '../../assets/k2-logo.png'
 import { desktopOsFromNavigator, logoOpensAppMenu, showsK2Mark, type DesktopOs } from '@/lib/desktop-chrome'
 import { isWebClient } from '@/lib/is-web'
 import AppMenuPanel from './AppMenuPanel'
 import { DASHBOARD_URL } from '@/lib/hosts'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { APP_LOGO } from '@/lib/app-logo'
 
 /**
- * 16×16 K2 mark. Hosted web opens the dashboard.
+ * 16×16 app mark (the brand's logo, else K2's: lib/app-logo). Hosted web opens the dashboard.
  * Windows and Linux open the app menu from this icon (the relative
  * parent), not from a separate Menu button in the left slot.
  * macOS desktop draws nothing: the system menu bar has the app menu, and
@@ -62,7 +62,7 @@ function K2Mark({ os }: { os: DesktopOs }): React.JSX.Element {
         title={opensMenu ? 'Menu' : `${PRODUCT_NAME} dashboard`}
         aria-label={opensMenu ? 'Menu' : `Open the ${PRODUCT_NAME} dashboard`}
       >
-        <img src={k2Logo} alt="" className="h-4 w-4" />
+        <img src={APP_LOGO} alt="" className="h-4 w-4" />
       </button>
       {opensMenu && open && <AppMenuPanel onClose={() => setOpen(false)} />}
     </div>

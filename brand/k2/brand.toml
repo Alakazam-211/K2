@@ -108,6 +108,11 @@ unit_prefix = "k2"
 
 # Icons and colours. icons: a folder from the brand folder; left out, the
 # app's own (src-tauri/icons). accent: #RRGGBB; left out, the style's own.
+# mark: the logo the renderer draws (the top-left menu button), an .svg or
+# .png file from the brand folder; favicons: the folder of the browser-tab
+# icons (scripts/brand/favicons.py makes it; scripts/brand/lint.py says
+# what it holds). Both the brand's own, never inherited; left out, the
+# app's own, as here.
 [look]
 
 # Where people are sent.

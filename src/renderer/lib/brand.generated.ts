@@ -38,3 +38,6 @@ export const ACCOUNT_DB: readonly string[] = ['https://ttgcalfrzzgkxnfepkiu.supa
 
 /** Their public anon key, sent as apikey. null: no apikey is sent. */
 export const ACCOUNT_DB_ANON_KEY: string | null = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8'
+
+/** The brand's logo ([look] mark) as a data URL. null: the app's own. */
+export const BRAND_MARK: string | null = null

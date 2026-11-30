@@ -36,7 +36,9 @@
 //       write the web loader (web/loader/index.html and loader.js) to DIR
 //       with the brand's product name in its title and messages
 //       (brandWebText; the web bundle's index.html gets the same through
-//       viteBrandValues). For brand/k2 the files as they are.
+//       viteBrandValues). A brand with [look] favicons: their files beside
+//       it and its icon links naming them (brandFavicons). For brand/k2 the
+//       files as they are.
 //   node scripts/brand-values.mjs shell
 //       print the values as shell assignments (BRAND_ID, BRAND_PRODUCT,
 //       BRAND_CLI, BRAND_CLI_ALIASES, BRAND_COMPANY, BRAND_LOCKUP,
@@ -80,7 +82,7 @@
 // and refuses anything else, naming the file and the field, the way
 // k2-brand does.
 
-import { existsSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -292,6 +294,124 @@ function hostFields(file, doc, base) {
   return { labelZone, appZone, nameservers, edgeKeys, appUpdates }
 }
 
+/** The web renderer's logo and browser-tab icons ([look] mark and
+ *  favicons): the same rules as scripts/brand/lint.py (MARK_MAX,
+ *  FAVICON_MAX, FAVICON_FILES, SVG_REFUSED). */
+export const BRAND_ICON_RULES = {
+  markMax: 64 * 1024,
+  faviconMax: 128 * 1024,
+  /** Each favicon file: [kind, PNG size or null, required]. */
+  favicons: {
+    'favicon.ico': ['ico', null, true],
+    'favicon-16.png': ['png', 16, true],
+    'favicon-32.png': ['png', 32, true],
+    'apple-touch-icon.png': ['png', 180, true],
+    'icon-192.png': ['png', 192, true],
+    'icon-512.png': ['png', 512, true],
+    'favicon.svg': ['svg', null, false],
+  },
+}
+const SVG_REFUSED = [
+  [/<script/i, 'a <script>'],
+  [/<foreignObject/i, 'a <foreignObject>'],
+  [/\son[a-z]+\s*=/i, 'an event handler (on...=)'],
+  [/href\s*=\s*["'](?!#)/i, 'a link out of itself (href not #...)'],
+  [/url\(\s*["']?(?!#)/i, 'a url() out of itself'],
+  [/<!ENTITY|<!DOCTYPE/i, 'a DOCTYPE or ENTITY'],
+]
+
+/** Why `data` (a Buffer) is not a `kind` image (png, svg, ico) of `size`,
+ *  or null. */
+export function imageProblem(data, kind, size = null) {
+  if (kind === 'png') {
+    const magic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    if (data.length < 24 || !data.subarray(0, 8).equals(magic) || data.subarray(12, 16).toString('latin1') !== 'IHDR') return 'is not a PNG'
+    const w = data.readUInt32BE(16)
+    const h = data.readUInt32BE(20)
+    if (size !== null && (w !== size || h !== size)) return `is ${w}x${h}, not ${size}x${size}`
+    return null
+  }
+  if (kind === 'ico') {
+    if (data.length < 6 || data.readUInt32BE(0) !== 0x00000100 || data.readUInt16LE(4) === 0) return 'is not an ICO file'
+    return null
+  }
+  if (kind === 'svg') {
+    let text
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    } catch {
+      return 'is not UTF-8 text'
+    }
+    if (!text.includes('<svg')) return 'is not an SVG (no <svg>)'
+    for (const [rx, what] of SVG_REFUSED) if (rx.test(text)) return `holds ${what}`
+    return null
+  }
+  throw new Error(`imageProblem: ${kind}`)
+}
+
+/** A path inside the brand folder: relative, parts split by /, no . or ..
+ *  part. */
+function checkInside(file, field, v) {
+  const parts = v.split('/')
+  const ok = !v.startsWith('/') && !v.includes('\\') && parts.every(Boolean) && !/[\u0000-\u001f]/.test(v)
+  if (!ok || parts.includes('.') || parts.includes('..')) fail(file, `${field} "${v}" must be a path inside the brand folder: relative, parts split by /, no . or ..`)
+}
+
+/** A regular file (not a link) at `path`, or false. */
+function isPlainFile(path) {
+  try {
+    return lstatSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** [look] mark: { path, mime, data } or null. */
+function markField(file, dir, doc) {
+  const v = own(file, doc, 'look', 'mark', checkInside)
+  if (v === null) return null
+  if (!v.endsWith('.svg') && !v.endsWith('.png')) fail(file, `look.mark "${v}" must be an .svg or a .png file`)
+  const path = join(dir, v)
+  if (!isPlainFile(path)) fail(file, `look.mark "${v}" is not a file in the brand folder`)
+  const data = readFileSync(path)
+  if (data.length > BRAND_ICON_RULES.markMax) fail(file, `look.mark "${v}" is ${data.length} bytes, more than ${BRAND_ICON_RULES.markMax}`)
+  const kind = v.endsWith('.svg') ? 'svg' : 'png'
+  const why = imageProblem(data, kind)
+  if (why) fail(file, `look.mark "${v}" ${why}`)
+  return { path: v, mime: kind === 'svg' ? 'image/svg+xml' : 'image/png', data }
+}
+
+/** [look] favicons: { path, files: { name: Buffer } } or null. */
+function faviconsField(file, dir, doc) {
+  const v = own(file, doc, 'look', 'favicons', checkInside)
+  if (v === null) return null
+  const folder = join(dir, v)
+  let names
+  try {
+    if (!lstatSync(folder).isDirectory()) throw new Error('not a folder')
+    names = readdirSync(folder).sort()
+  } catch {
+    fail(file, `look.favicons "${v}" is not a folder in the brand folder`)
+  }
+  const known = BRAND_ICON_RULES.favicons
+  const extra = names.filter((n) => !(n in known))
+  if (extra.length) fail(file, `look.favicons "${v}" holds ${extra.join(', ')}, which it does not know (it knows ${Object.keys(known).join(', ')})`)
+  const missing = Object.entries(known).filter(([n, [, , req]]) => req && !names.includes(n)).map(([n]) => n)
+  if (missing.length) fail(file, `look.favicons "${v}" has no ${missing.join(', ')}`)
+  const files = {}
+  for (const n of names) {
+    const [kind, size] = known[n]
+    const path = join(folder, n)
+    if (!isPlainFile(path)) fail(file, `look.favicons ${v}/${n} is not a file`)
+    const data = readFileSync(path)
+    if (data.length > BRAND_ICON_RULES.faviconMax) fail(file, `look.favicons ${v}/${n} is ${data.length} bytes, more than ${BRAND_ICON_RULES.faviconMax}`)
+    const why = imageProblem(data, kind, size)
+    if (why) fail(file, `look.favicons ${v}/${n} ${why}`)
+    files[n] = data
+  }
+  return { path: v, files }
+}
+
 function checkEmail(file, field, v) {
   if (!/^[A-Za-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]+$/.test(v)) fail(file, `${field} "${v}" must be an email address: <name>@<domain>`)
 }
@@ -406,7 +526,11 @@ export function readBrand(dir) {
   const { labelZone, appZone, nameservers, edgeKeys, appUpdates } = hostFields(file, doc, base)
   const accountDb = accountDbField(file, doc, base, ours)
   const accountDbAnonKey = anonKeyField(file, doc, base, ours)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey }
+  // The logo and the tab icons are the brand's own: never inherited (left
+  // out, the renderer shows its own).
+  const mark = markField(file, dir, doc)
+  const favicons = faviconsField(file, dir, doc)
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons }
 }
 
 /** control.account_db_anon_key: the account server's public anon key, or
@@ -604,6 +728,9 @@ export function rendererModule(brand) {
     '/** Their public anon key, sent as apikey. null: no apikey is sent. */',
     `export const ACCOUNT_DB_ANON_KEY: string | null = ${brand.accountDbAnonKey === null ? 'null' : q(brand.accountDbAnonKey)}`,
     '',
+    '/** The brand\'s logo ([look] mark) as a data URL. null: the app\'s own. */',
+    `export const BRAND_MARK: string | null = ${brand.mark === null ? 'null' : q(`data:${brand.mark.mime};base64,${brand.mark.data.toString('base64')}`)}`,
+    '',
   ].join('\n')
 }
 
@@ -792,9 +919,45 @@ export function brandWebText(text, brand) {
     .replace(/<title>([^<]*)<\/title>/g, (_, t) => `<title>${t.replace(word, () => inHtml)}</title>`)
 }
 
+/** Where a build puts the brand's tab icons, under the bundle's base. */
+export const BRAND_ICONS_DIR = 'brand-icons'
+
+/** The <link> lines for a brand's tab icons ([look] favicons), each file at
+ *  `prefix` + its name; [] when the brand has none. */
+export function faviconLinks(brand, prefix) {
+  if (!brand.favicons) return []
+  const has = (n) => n in brand.favicons.files
+  return [
+    `<link rel="icon" href="${prefix}favicon.ico" sizes="any" />`,
+    ...(has('favicon.svg') ? [`<link rel="icon" type="image/svg+xml" href="${prefix}favicon.svg" />`] : []),
+    `<link rel="icon" type="image/png" href="${prefix}favicon-32.png" sizes="32x32" />`,
+    `<link rel="icon" type="image/png" href="${prefix}favicon-16.png" sizes="16x16" />`,
+    `<link rel="apple-touch-icon" href="${prefix}apple-touch-icon.png" sizes="180x180" />`,
+  ]
+}
+
+/** A page's text with its tab icon links (the run of <link rel="icon">
+ *  lines, and the comment line just above them, if any) as the brand's:
+ *  faviconLinks at `prefix`. A brand with no favicons: the text itself. A
+ *  page without exactly one such run is refused (a brand's icons are never
+ *  dropped quietly). */
+export function brandFavicons(text, brand, prefix) {
+  if (!brand.favicons) return text
+  const run = /^([ \t]*)(?:<!--[^\n]*-->\n[ \t]*)?<link rel="icon"[^\n]*\n(?:[ \t]*<link rel="icon"[^\n]*\n)*/gm
+  const found = text.match(run) ?? []
+  if (found.length !== 1) throw new Error(`brand-values: the page has ${found.length} runs of <link rel="icon"> lines, not one; the brand's tab icons have nowhere to go`)
+  return text.replace(run, (_, indent) => faviconLinks(brand, prefix).map((l) => `${indent}${l}\n`).join(''))
+}
+
 export function viteBrandValues() {
+  let base = '/'
+  let building = false
   return {
     name: 'k2-brand-values',
+    configResolved(config) {
+      base = config.base || '/'
+      building = config.command === 'build'
+    },
     buildStart() {
       const brand = readBrand(brandDir(''))
       if (writeRendererModule(brand)) {
@@ -804,9 +967,23 @@ export function viteBrandValues() {
         console.log(`brand-values: wrote ${relative(ROOT, HOSTS_OUT)} for ${brand.id}`)
       }
     },
-    // The bundle's index.html: its title and its pre-boot tab title.
+    // The bundle's index.html: its title and its pre-boot tab title, and a
+    // brand's tab icons, from the bundle itself (a dev server keeps the
+    // page's own links: it serves no brand icons).
     transformIndexHtml(html) {
-      return brandWebText(html, readBrand(brandDir('')))
+      const brand = readBrand(brandDir(''))
+      const text = brandWebText(html, brand)
+      if (!building) return text
+      const prefix = `${base.endsWith('/') ? base : `${base}/`}${BRAND_ICONS_DIR}/`
+      return brandFavicons(text, brand, prefix)
+    },
+    // A brand's tab icons, into the bundle under BRAND_ICONS_DIR.
+    generateBundle() {
+      const brand = readBrand(brandDir(''))
+      if (!brand.favicons) return
+      for (const [name, source] of Object.entries(brand.favicons.files)) {
+        this.emitFile({ type: 'asset', fileName: `${BRAND_ICONS_DIR}/${name}`, source })
+      }
     },
   }
 }
@@ -887,8 +1064,12 @@ function main(argv) {
     mkdirSync(dir, { recursive: true })
     for (const name of WEB_LOADER_FILES) {
       const text = readFileSync(join(ROOT, 'web/loader', name), 'utf8')
-      writeFileSync(join(dir, name), brandWebText(text, brand))
+      const branded = brandWebText(text, brand)
+      // A brand's tab icons sit beside the loader at the origin's root,
+      // where the edge serves the loader's files.
+      writeFileSync(join(dir, name), name.endsWith('.html') ? brandFavicons(branded, brand, '/') : branded)
     }
+    for (const [name, data] of Object.entries(brand.favicons?.files ?? {})) writeFileSync(join(dir, name), data)
     console.log(`brand-values: wrote the web loader to ${shown(dir)} for ${brand.id}`)
     return
   }

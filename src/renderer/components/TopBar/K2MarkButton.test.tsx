@@ -56,3 +56,37 @@ describe('K2MarkButton by platform', () => {
     expect(getByRole('button', { name: 'Open the K2 dashboard' })).toBeTruthy()
   })
 })
+
+// The owner (2026-11-29): a partner brand's web app showed K2's logo in the
+// top-left menu button. The button shows the brand's logo ([look] mark,
+// BRAND_MARK) when the brand has one, else K2's own, unchanged.
+describe('K2MarkButton logo by brand', () => {
+  const MARK = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4='
+
+  async function logoSrc(mark: string | null): Promise<string> {
+    vi.resetModules()
+    vi.doMock('@/lib/brand', async (orig) => ({ ...(await orig<typeof import('@/lib/brand')>()), BRAND_MARK: mark }))
+    try {
+      const { default: Button } = await import('./K2MarkButton')
+      h.web = true
+      asOs('linux')
+      const { getByRole } = render(<Button />)
+      const img = getByRole('button').querySelector('img')
+      expect(img).not.toBeNull()
+      return img!.getAttribute('src') ?? ''
+    } finally {
+      vi.doUnmock('@/lib/brand')
+    }
+  }
+
+  it('shows the brand\'s logo when the brand file gives one', async () => {
+    expect(await logoSrc(MARK)).toBe(MARK)
+  })
+
+  it('shows K2\'s own logo when the brand gives none', async () => {
+    const { default: k2Logo } = await import('../../assets/k2-logo.png')
+    const src = await logoSrc(null)
+    expect(src).toBe(k2Logo)
+    expect(src).not.toBe(MARK)
+  })
+})

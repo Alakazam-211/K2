@@ -18,7 +18,9 @@
 # default brand's own anon key). The scratch brand sets
 # a whole [control] table; a [control] row sets the one key in it, and -
 # leaves that key out. The reader in crates/k2-brand refuses the same
-# shapes; the lint is stricter only on .. in look.icons.
+# shapes; the lint is stricter only on .. in look.icons. file: the file
+# look.mark or look.favicons names is missing or not right (the scratch
+# brand holds no icon files; tests/garden/brand-lint.sh checks real ones).
 field	value	answer
 names.short	"Hub"	ok
 names.short	" Hub"	shape
@@ -172,6 +174,13 @@ look.accent	"#3A6FF7"	ok
 look.accent	"#3a6ff7"	ok
 look.accent	"blue"	shape
 look.accent	"#3A6FF"	shape
+look.mark	"../mark.svg"	shape
+look.mark	"/mark.svg"	shape
+look.mark	"icons/./mark.svg"	shape
+look.mark	"icons/mark.gif"	shape
+look.mark	"icons/mark.svg"	file
+look.favicons	"icons/.."	shape
+look.favicons	"icons/favicons"	file
 links.site	"https://example.invalid"	ok
 links.site	""	shape
 links.support_email	"help@example.invalid"	ok

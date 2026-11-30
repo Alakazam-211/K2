@@ -4,7 +4,7 @@ import { daemonCliGet, daemonCliPostQuery } from '@/lib/daemon-cli'
 import { isAirgap } from '@/lib/airgap'
 import { DialogCloseButton, DialogScrim, Surface, useDialogCancel } from '@/components/ui'
 import Markdown from '../Markdown/Markdown'
-import k2Logo from '../../assets/k2-logo.png'
+import { APP_LOGO } from '@/lib/app-logo'
 import { primaryScope } from '@/kessel/server-scope'
 import { markZenNewsSeen } from '@/lib/zen/zen-sync'
 import { ZenGardenNewsCard } from './ZenGardenNewsCard'
@@ -540,7 +540,7 @@ function GithubStarDrawer(): React.JSX.Element {
       }}
     >
       <img
-        src={k2Logo}
+        src={APP_LOGO}
         alt=""
         width={28}
         height={28}

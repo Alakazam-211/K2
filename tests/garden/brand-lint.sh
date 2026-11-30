@@ -249,6 +249,71 @@ while IFS=$'\t' read -r field value want; do
 done < "$HERE/tests/garden/brand-lint-fields.tsv"
 [ "$rows" -ge 60 ] || die "the fields table has only $rows rows"; ok
 
+# ── the logo and the tab icons: [look] mark and favicons ─────────────
+# icon <folder> <file> <kind> [<size> [<pad>]]: a file the lint reads as
+# kind (png: signature and IHDR of size, padded; ico: a header; svg: text).
+icon() {
+    python3 - "$@" <<'PY'
+import struct, sys
+path, kind = sys.argv[1], sys.argv[2]
+size = int(sys.argv[3]) if len(sys.argv) > 3 else 16
+pad = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+if kind == "png":
+    data = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", size, size) + b"\0" * (9 + pad)
+elif kind == "ico":
+    data = bytes([0, 0, 1, 0, 1, 0]) + b"\0" * 16
+else:
+    data = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32"/></svg>\n' + b" " * pad
+open(path, "wb").write(data)
+PY
+}
+icons() { # icons <folder>: a brand with a good mark and favicons
+    brand "$1" q8 q8 "Initech Hub"
+    local d="$T/$1"
+    mkdir -p "$d/icons/favicons"
+    icon "$d/icons/mark.svg" svg
+    icon "$d/icons/favicons/favicon.ico" ico
+    for s in 16 32; do icon "$d/icons/favicons/favicon-$s.png" png "$s"; done
+    icon "$d/icons/favicons/apple-touch-icon.png" png 180
+    for s in 192 512; do icon "$d/icons/favicons/icon-$s.png" png "$s"; done
+    set_field "$d/brand.toml" look mark '"icons/mark.svg"'
+    set_field "$d/brand.toml" look favicons '"icons/favicons"'
+    # brand-values reads [package] whole.
+    set_field "$d/brand.toml" package desktop_id '"q8"'
+    set_field "$d/brand.toml" package gui_binary '"q8-gui"'
+}
+icons i-good
+lint "$T/i-good"; [ "$rc" = 0 ] || die "a good mark and favicons: $out"; ok
+icon "$T/i-good/icons/favicons/favicon.svg" svg
+lint "$T/i-good"; [ "$rc" = 0 ] || die "favicons with the optional favicon.svg: $out"; ok
+icons i-png; icon "$T/i-png/icons/mark.png" png 64; set_field "$T/i-png/brand.toml" look mark '"icons/mark.png"'
+lint "$T/i-png"; [ "$rc" = 0 ] || die "a PNG mark: $out"; ok
+icons i-gone; rm "$T/i-gone/icons/mark.svg"
+lint "$T/i-gone"; [ "$rc" = 1 ] && [[ "$out" == *"look.mark: file: 'icons/mark.svg' is not a file in the brand folder"* ]] || die "a missing mark: $out"; ok
+icons i-big; icon "$T/i-big/icons/mark.svg" svg 16 65536
+lint "$T/i-big"; [ "$rc" = 1 ] && [[ "$out" == *"look.mark: file: 'icons/mark.svg' is "*" bytes, more than 65536"* ]] || die "an oversized mark: $out"; ok
+icons i-script; printf '<svg><script>alert(1)</script></svg>' > "$T/i-script/icons/mark.svg"
+lint "$T/i-script"; [ "$rc" = 1 ] && [[ "$out" == *"look.mark: file: 'icons/mark.svg' holds a <script>"* ]] || die "a mark with a script: $out"; ok
+icons i-link; printf '<svg><image href="https://x.example/a.png"/></svg>' > "$T/i-link/icons/mark.svg"
+lint "$T/i-link"; [ "$rc" = 1 ] && [[ "$out" == *"holds a link out of itself"* ]] || die "a mark that links out: $out"; ok
+icons i-fake; printf '<svg/>' > "$T/i-fake/icons/mark.png"; set_field "$T/i-fake/brand.toml" look mark '"icons/mark.png"'
+lint "$T/i-fake"; [ "$rc" = 1 ] && [[ "$out" == *"'icons/mark.png' is not a PNG"* ]] || die "a .png that is not one: $out"; ok
+icons i-nofav; rm "$T/i-nofav/icons/favicons/apple-touch-icon.png"
+lint "$T/i-nofav"; [ "$rc" = 1 ] && [[ "$out" == *"look.favicons: file: 'icons/favicons' has no apple-touch-icon.png"* ]] || die "a favicon missing: $out"; ok
+icons i-size; icon "$T/i-size/icons/favicons/favicon-32.png" png 31
+lint "$T/i-size"; [ "$rc" = 1 ] && [[ "$out" == *"icons/favicons/favicon-32.png is 31x31, not 32x32"* ]] || die "a favicon of the wrong size: $out"; ok
+icons i-favbig; icon "$T/i-favbig/icons/favicons/icon-512.png" png 512 131072
+lint "$T/i-favbig"; [ "$rc" = 1 ] && [[ "$out" == *"icons/favicons/icon-512.png is "*" bytes, more than 131072"* ]] || die "an oversized favicon: $out"; ok
+icons i-extra; printf 'x' > "$T/i-extra/icons/favicons/notes.txt"
+lint "$T/i-extra"; [ "$rc" = 1 ] && [[ "$out" == *"holds notes.txt, which it does not know"* ]] || die "a file the favicons folder does not know: $out"; ok
+icons i-ico; icon "$T/i-ico/icons/favicons/favicon.ico" png 32
+lint "$T/i-ico"; [ "$rc" = 1 ] && [[ "$out" == *"favicon.ico is not an ICO file"* ]] || die "an .ico that is not one: $out"; ok
+# The renderer's reader takes and refuses the same files.
+node "$HERE/scripts/brand-values.mjs" renderer --print --brand "$T/i-good" | grep -q "^export const BRAND_MARK: string | null = 'data:image/svg+xml;base64," \
+    || die "brand-values reads the good mark"; ok
+rc=0; out="$(node "$HERE/scripts/brand-values.mjs" renderer --print --brand "$T/i-big" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"more than 65536"* ]] || die "brand-values refuses the oversized mark: $out"; ok
+
 # ── the anon key's role: made-up tokens, built here (no real key) ─────
 tok() {
     python3 -c 'import base64, sys

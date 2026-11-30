@@ -139,6 +139,17 @@ its own or none, never the default brand's (ours). In every brand its JWT
 payload must carry the role anon, never service_role (anonrole). One
 finding per field: the first rule it breaks.
 
+[look] mark (optional) is the logo of the web renderer's top-left menu
+button, and [look] favicons (optional) the folder of its browser-tab icons:
+both inside the brand folder (shape). The files themselves (file): the mark
+an .svg or a .png of at most 64 KiB; the folder holds favicon.ico,
+favicon-16.png, favicon-32.png, apple-touch-icon.png (180), icon-192.png and
+icon-512.png, each PNG of its size, and may hold favicon.svg, nothing else,
+each at most 128 KiB. An SVG has no script, no event handler and no link out
+of itself. scripts/brand-values.mjs reads them by the same rules
+(BRAND_ICON_RULES), and scripts/brand/favicons.py makes the folder from a
+brand's own SVG and PNG. Left out, the renderer shows K2's own.
+
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
 none are not "", none of them is the default brand's own value (ours), and
@@ -397,7 +408,7 @@ TABLES = {
     "feeds": ("daemon", "downloads", "app_updates"),
     "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
     "install": ("agent_hooks", "system_helpers", "takeover", "path_links"),
-    "look": ("icons", "accent"),
+    "look": ("icons", "accent", "mark", "favicons"),
     "links": ("site", "support_email", "contact_email", "repo", "support_url", "terms", "privacy",
               "dashboard", "feedback"),
     "mail": ("system_from", "system_from_name", "postal"),
@@ -420,7 +431,7 @@ FIELD_SHAPES = {
     "machine.port_offset": "offset", "machine.env_prefix": "envprefix",
     "install.agent_hooks": "bool", "install.system_helpers": "bool", "install.takeover": "bool",
     "install.path_links": "bool",
-    "look.icons": "path", "look.accent": "colour",
+    "look.icons": "path", "look.accent": "colour", "look.mark": "markfile", "look.favicons": "inside",
     "links.site": "url", "links.support_email": "email", "links.contact_email": "email",
     "links.repo": "url", "links.support_url": "url?",
     "links.terms": "url?", "links.privacy": "url?", "links.dashboard": "url?", "links.feedback": "url?",
@@ -696,6 +707,14 @@ def shape_problem(shape, v, ours):
         return None if ok else "an email address: <name>@{server} or <name>@<domain>"
     if shape == "colour":
         return None if re.fullmatch(r"#[0-9A-Fa-f]{6}", v) else "a colour in hex: #RRGGBB"
+    if shape in ("markfile", "inside"):
+        parts = v.split("/")
+        ok = not v.startswith("/") and "\\" not in v and all(parts) and not any(ord(c) < 32 for c in v)
+        if not ok or "." in parts or ".." in parts:
+            return "a path inside the brand folder: relative, parts split by /, no . or .."
+        if shape == "markfile" and not v.endswith((".svg", ".png")):
+            return "an .svg or a .png file"
+        return None
     if shape == "path":
         parts = v.split("/")
         ok = not v.startswith("/") and "\\" not in v and all(parts) and not any(ord(c) < 32 for c in v)
@@ -711,6 +730,109 @@ def shape_problem(shape, v, ours):
     if shape == "prefix":
         return None if SHAPE.fullmatch(v) else "^[a-z][a-z0-9]{1,11}$"
     raise AssertionError(shape)
+
+
+# The web renderer's logo and browser-tab icons ([look] mark and favicons):
+# the same rules as scripts/brand-values.mjs BRAND_ICON_RULES.
+MARK_MAX = 64 * 1024
+FAVICON_MAX = 128 * 1024
+# Each favicon file: (kind, PNG size or None, required).
+FAVICON_FILES = {
+    "favicon.ico": ("ico", None, True),
+    "favicon-16.png": ("png", 16, True),
+    "favicon-32.png": ("png", 32, True),
+    "apple-touch-icon.png": ("png", 180, True),
+    "icon-192.png": ("png", 192, True),
+    "icon-512.png": ("png", 512, True),
+    "favicon.svg": ("svg", None, False),
+}
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+SVG_REFUSED = (
+    (re.compile(rb"<script", re.I), "a <script>"),
+    (re.compile(rb"<foreignObject", re.I), "a <foreignObject>"),
+    (re.compile(rb"\son[a-z]+\s*=", re.I), "an event handler (on...=)"),
+    (re.compile(rb"href\s*=\s*[\"'](?!#)", re.I), "a link out of itself (href not #...)"),
+    (re.compile(rb"url\(\s*[\"']?(?!#)", re.I), "a url() out of itself"),
+    (re.compile(rb"<!ENTITY|<!DOCTYPE", re.I), "a DOCTYPE or ENTITY"),
+)
+
+
+def image_problem(data, kind, size=None):
+    """Why `data` is not a `kind` image (png, svg, ico) of `size`, or None."""
+    if kind == "png":
+        if not data.startswith(PNG_MAGIC) or data[12:16] != b"IHDR" or len(data) < 24:
+            return "is not a PNG"
+        w, h = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        if size is not None and (w, h) != (size, size):
+            return f"is {w}x{h}, not {size}x{size}"
+        return None
+    if kind == "ico":
+        if len(data) < 6 or data[:4] != b"\x00\x00\x01\x00" or int.from_bytes(data[4:6], "little") == 0:
+            return "is not an ICO file"
+        return None
+    if kind == "svg":
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return "is not UTF-8 text"
+        if "<svg" not in text:
+            return "is not an SVG (no <svg>)"
+        for rx, what in SVG_REFUSED:
+            if rx.search(data):
+                return f"holds {what}"
+        return None
+    raise AssertionError(kind)
+
+
+def icon_findings(doc, folder):
+    """(field, rule, why) for the files [look] mark and favicons name, when
+    their paths are of their shape."""
+    out = []
+    look = doc.get("look") if isinstance(doc.get("look"), dict) else {}
+    mark = look.get("mark")
+    if isinstance(mark, str) and shape_problem("markfile", mark, False) is None:
+        path = os.path.join(folder, mark)
+        why = None
+        if not os.path.isfile(path) or os.path.islink(path):
+            why = "is not a file in the brand folder"
+        elif os.path.getsize(path) > MARK_MAX:
+            why = f"is {os.path.getsize(path)} bytes, more than {MARK_MAX}"
+        else:
+            with open(path, "rb") as f:
+                why = image_problem(f.read(), "svg" if mark.endswith(".svg") else "png")
+        if why:
+            out.append(("look.mark", "file", f"{mark!r} {why}"))
+    fav = look.get("favicons")
+    if isinstance(fav, str) and shape_problem("inside", fav, False) is None:
+        d = os.path.join(folder, fav)
+        if not os.path.isdir(d) or os.path.islink(d):
+            out.append(("look.favicons", "file", f"{fav!r} is not a folder in the brand folder"))
+            return out
+        names = sorted(os.listdir(d))
+        extra = [n for n in names if n not in FAVICON_FILES]
+        missing = [n for n, (_, _, req) in FAVICON_FILES.items() if req and n not in names]
+        if extra:
+            out.append(("look.favicons", "file", f"{fav!r} holds {', '.join(extra)}, which it does not know "
+                                                 f"(it knows {', '.join(FAVICON_FILES)})"))
+            return out
+        if missing:
+            out.append(("look.favicons", "file", f"{fav!r} has no {', '.join(missing)}"))
+            return out
+        for n in names:
+            kind, size, _ = FAVICON_FILES[n]
+            path = os.path.join(d, n)
+            why = None
+            if not os.path.isfile(path) or os.path.islink(path):
+                why = "is not a file"
+            elif os.path.getsize(path) > FAVICON_MAX:
+                why = f"is {os.path.getsize(path)} bytes, more than {FAVICON_MAX}"
+            else:
+                with open(path, "rb") as f:
+                    why = image_problem(f.read(), kind, size)
+            if why:
+                out.append(("look.favicons", "file", f"{fav}/{n} {why}"))
+                return out
+    return out
 
 
 def read_doc(folder):
@@ -1217,6 +1339,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
             if v != want and own_app is not None and prefix(own_app) == prefix(our_app):
                 out.append((field, "machine", f"is its own ({v!r}) but [package] bundle_id makes the default brand's ids: "
                             "two homes would share launchd labels and keychain items"))
+    out += icon_findings(doc, folder or os.path.realpath("."))
     out += anon_role_findings(doc)
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))
     # The sign-in edge's zone is its own, in every brand.

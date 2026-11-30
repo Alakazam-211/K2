@@ -687,3 +687,143 @@ describe('the web loader and the bundle page take the brand product name', () =>
     expect(typeof mod.viteBrandValues().transformIndexHtml).toBe('function')
   })
 })
+
+describe('the brand\'s logo and tab icons ([look] mark and favicons)', () => {
+  /** A file the readers take: a PNG's signature and IHDR of `size`, an ICO
+   *  header, or a plain SVG. */
+  const png = (size: number, pad = 0): Buffer => {
+    const b = Buffer.alloc(33 + pad)
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0)
+    b.writeUInt32BE(13, 8)
+    b.write('IHDR', 12, 'latin1')
+    b.writeUInt32BE(size, 16)
+    b.writeUInt32BE(size, 20)
+    return b
+  }
+  const ICO = Buffer.from([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0])
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="5" fill="#1F4FD8"/></svg>\n'
+  const FAVICONS: Record<string, Buffer> = {
+    'favicon.ico': ICO,
+    'favicon-16.png': png(16),
+    'favicon-32.png': png(32),
+    'apple-touch-icon.png': png(180),
+    'icon-192.png': png(192),
+    'icon-512.png': png(512),
+    'favicon.svg': Buffer.from(SVG),
+  }
+  /** GOOD with a mark and a favicons folder; `change` edits the files. */
+  function iconBrand(name: string, change: (dir: string) => void = () => {}, look = 'mark = "icons/mark.svg"\nfavicons = "icons/favicons"'): string {
+    const dir = brandFolder(name, `${GOOD}[look]\n${look}\n`)
+    mkdirSync(join(dir, 'icons/favicons'), { recursive: true })
+    writeFileSync(join(dir, 'icons/mark.svg'), SVG)
+    for (const [n, data] of Object.entries(FAVICONS)) writeFileSync(join(dir, 'icons/favicons', n), data)
+    change(dir)
+    return dir
+  }
+
+  it('brand/k2 has none: its module says null, appended after the base exports', () => {
+    const k2 = run(['renderer', '--print'])
+    expect(k2.endsWith('export const BRAND_MARK: string | null = null\n')).toBe(true)
+  })
+
+  it('a brand\'s mark is in its module as a data URL of the file, byte for byte', () => {
+    const out = run(['renderer', '--print', '--brand', iconBrand('icons-good')])
+    const m = out.match(/^export const BRAND_MARK: string \| null = '(data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+)'$/m)
+    expect(m, out).not.toBeNull()
+    expect(Buffer.from(m![1].split(',')[1], 'base64').toString('utf8')).toBe(SVG)
+  })
+
+  it('a PNG mark is taken as image/png', () => {
+    const dir = iconBrand('icons-png', (d) => writeFileSync(join(d, 'icons/mark.png'), png(64)), 'mark = "icons/mark.png"')
+    expect(run(['renderer', '--print', '--brand', dir])).toContain("BRAND_MARK: string | null = 'data:image/png;base64,")
+  })
+
+  it('refuses a missing, oversized or unsafe mark, and a path out of the brand folder', () => {
+    const cases: [string, (d: string) => void, string, string][] = [
+      ['missing', (d) => rmSync(join(d, 'icons/mark.svg')), 'mark = "icons/mark.svg"', 'look.mark "icons/mark.svg" is not a file in the brand folder'],
+      ['big', (d) => writeFileSync(join(d, 'icons/mark.svg'), SVG + ' '.repeat(64 * 1024)), 'mark = "icons/mark.svg"', 'more than 65536'],
+      ['script', (d) => writeFileSync(join(d, 'icons/mark.svg'), '<svg><script>alert(1)</script></svg>'), 'mark = "icons/mark.svg"', 'holds a <script>'],
+      ['href', (d) => writeFileSync(join(d, 'icons/mark.svg'), '<svg><image href="https://x.example/a.png"/></svg>'), 'mark = "icons/mark.svg"', 'holds a link out of itself'],
+      ['notpng', (d) => writeFileSync(join(d, 'icons/mark.png'), SVG), 'mark = "icons/mark.png"', 'look.mark "icons/mark.png" is not a PNG'],
+      ['gif', () => {}, 'mark = "icons/mark.gif"', 'must be an .svg or a .png file'],
+      ['dotdot', () => {}, 'mark = "../mark.svg"', 'must be a path inside the brand folder'],
+    ]
+    for (const [name, change, look, want] of cases) {
+      expect(refused(['renderer', '--print', '--brand', iconBrand(`icons-bad-${name}`, change, look)]), name).toContain(want)
+    }
+  })
+
+  it('refuses a favicons folder with a file missing, of the wrong size, too big, or one it does not know', () => {
+    const fav = 'favicons = "icons/favicons"'
+    const cases: [string, (d: string) => void, string][] = [
+      ['missing', (d) => rmSync(join(d, 'icons/favicons/apple-touch-icon.png')), 'has no apple-touch-icon.png'],
+      ['size', (d) => writeFileSync(join(d, 'icons/favicons/favicon-32.png'), png(31)), 'favicon-32.png is 31x31, not 32x32'],
+      ['big', (d) => writeFileSync(join(d, 'icons/favicons/icon-512.png'), png(512, 128 * 1024)), 'more than 131072'],
+      ['extra', (d) => writeFileSync(join(d, 'icons/favicons/notes.txt'), 'x'), 'holds notes.txt, which it does not know'],
+      ['ico', (d) => writeFileSync(join(d, 'icons/favicons/favicon.ico'), png(32)), 'favicon.ico is not an ICO file'],
+      ['nofolder', (d) => rmSync(join(d, 'icons/favicons'), { recursive: true }), 'is not a folder in the brand folder'],
+    ]
+    for (const [name, change, want] of cases) {
+      expect(refused(['renderer', '--print', '--brand', iconBrand(`fav-bad-${name}`, change, fav)]), name).toContain(want)
+    }
+    // favicon.svg is optional.
+    run(['renderer', '--print', '--brand', iconBrand('fav-nosvg', (d) => rmSync(join(d, 'icons/favicons/favicon.svg')), fav)])
+  })
+
+  it('the bundle page links the brand\'s icons from the bundle, and brand/k2\'s page is as it is', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const page = readFileSync(join(ROOT, 'src/renderer/index.html'), 'utf8')
+    const k2 = mod.readBrand(join(ROOT, 'brand/k2'))
+    expect(k2.mark).toBeNull()
+    expect(k2.favicons).toBeNull()
+    expect(mod.brandFavicons(page, k2, '/app/1.0.0/brand-icons/')).toBe(page)
+    const brand = mod.readBrand(iconBrand('icons-page'))
+    const out = mod.brandFavicons(page, brand, '/app/1.0.0/brand-icons/')
+    expect(out).not.toContain('href="/favicon.ico"')
+    expect(out).not.toContain('Absolute origin path')
+    for (const link of [
+      '<link rel="icon" href="/app/1.0.0/brand-icons/favicon.ico" sizes="any" />',
+      '<link rel="icon" type="image/svg+xml" href="/app/1.0.0/brand-icons/favicon.svg" />',
+      '<link rel="icon" type="image/png" href="/app/1.0.0/brand-icons/favicon-32.png" sizes="32x32" />',
+      '<link rel="icon" type="image/png" href="/app/1.0.0/brand-icons/favicon-16.png" sizes="16x16" />',
+      '<link rel="apple-touch-icon" href="/app/1.0.0/brand-icons/apple-touch-icon.png" sizes="180x180" />',
+    ]) {
+      expect(out).toContain(`    ${link}\n`)
+    }
+    expect(() => mod.brandFavicons('<html></html>', brand, '/')).toThrow(/0 runs of <link rel="icon">/)
+  })
+
+  it('the Vite hook puts the icons in the bundle under brand-icons/ and links them under its base', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const dir = iconBrand('icons-vite')
+    const page = readFileSync(join(ROOT, 'src/renderer/index.html'), 'utf8')
+    const saved = process.env.K2_BRAND_DIR
+    process.env.K2_BRAND_DIR = dir
+    try {
+      const plugin = mod.viteBrandValues()
+      plugin.configResolved({ base: '/app/9.9.9/', command: 'build' })
+      expect(plugin.transformIndexHtml(page)).toContain('href="/app/9.9.9/brand-icons/favicon-32.png"')
+      const emitted: { fileName: string; source: Buffer }[] = []
+      plugin.generateBundle.call({ emitFile: (f: { fileName: string; source: Buffer }) => emitted.push(f) })
+      expect(emitted.map((f) => f.fileName).sort()).toEqual(Object.keys(FAVICONS).map((n) => `brand-icons/${n}`).sort())
+      for (const f of emitted) expect(Buffer.compare(f.source, FAVICONS[f.fileName.slice('brand-icons/'.length)])).toBe(0)
+      // A dev server keeps the page's own links.
+      const dev = mod.viteBrandValues()
+      dev.configResolved({ base: '/', command: 'serve' })
+      expect(dev.transformIndexHtml(page)).toContain('href="/favicon.ico"')
+    } finally {
+      if (saved === undefined) delete process.env.K2_BRAND_DIR
+      else process.env.K2_BRAND_DIR = saved
+    }
+  })
+
+  it('the web loader carries the brand\'s icons beside it, linked from the origin\'s root', () => {
+    const out = mkdtempSync(join(scratch, 'web-loader-icons-'))
+    run(['web-loader', '--brand', iconBrand('icons-loader'), '--out', out])
+    expect(readdirSync(out).sort()).toEqual([...Object.keys(FAVICONS), 'index.html', 'loader.js'].sort())
+    for (const [n, data] of Object.entries(FAVICONS)) expect(Buffer.compare(readFileSync(join(out, n)), data), n).toBe(0)
+    const html = readFileSync(join(out, 'index.html'), 'utf8')
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />')
+    expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />')
+  })
+})

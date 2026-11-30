@@ -246,9 +246,15 @@ else:
 out_path.parent.mkdir(parents=True, exist_ok=True)
 out_path.write_text(html, encoding="utf-8")
 print(f"  prepared {out_path} ({out_path.stat().st_size} bytes, JS inlined)")
-# Edge statics: favicon (real ICO from app icon) + optional PNG
+# Edge statics: a brand's tab icons ([look] favicons), which web-loader
+# wrote beside the loader and its links name; else ours: favicon (real ICO
+# from app icon) + optional PNG.
+brand_icons = sorted(p for p in branded.iterdir() if p.name not in ("index.html", "loader.js"))
+for src in brand_icons:
+    shutil.copy2(src, out_dir / src.name)
+    print(f"  prepared {out_dir / src.name} ({(out_dir / src.name).stat().st_size} bytes, the brand's)")
 src_loader = root / "web/loader"
-for name in ("favicon.ico", "favicon-32.png"):
+for name in () if brand_icons else ("favicon.ico", "favicon-32.png"):
     src = src_loader / name
     if src.is_file():
         shutil.copy2(src, out_dir / name)

@@ -27,7 +27,7 @@
 
 import { lazy, Suspense, useCallback, useId, useState, type CSSProperties, type JSX } from 'react'
 import { CheckIcon, TriangleAlertIcon } from 'lucide-react'
-import k2Logo from '@/assets/k2-logo.png'
+import { APP_LOGO } from '@/lib/app-logo'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { ChatMessageBody } from '@/components/common/ChatMessage'
 import { useSessionViewChrome } from '@/components/SessionView/sessionViewChrome'
@@ -394,7 +394,7 @@ export function ThreadSystemNoticeRow({
       <div data-notice-head="">
         <span data-notice-rule="" aria-hidden="true" />
         <span data-notice-label="" id={labelId}>
-          <img data-notice-mark="" src={k2Logo} alt="" draggable={false} />
+          <img data-notice-mark="" src={APP_LOGO} alt="" draggable={false} />
           {SYSTEM_NOTICE_LABEL}
         </span>
         <span data-notice-rule="" aria-hidden="true" />

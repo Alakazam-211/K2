@@ -456,19 +456,26 @@ pub fn run(ctx: &Ctx, maps: &Maps, dev: &OwnedFd) -> Result<(), String> {
     let slice = ctx.dir(&slice_abs).map_err(|e| format!("the fenced slice: {e}"))?;
     let run_dir = ctx.dir("/run").map_err(|e| format!("/run: {e}"))?;
     let work_name = OsString::from(format!("{SELFTEST_PREFIX}{id}"));
-    let names = [OsString::from(format!("{SELFTEST_PREFIX}{id}x.scope")), OsString::from(format!("{SELFTEST_PREFIX}{id}y.scope"))];
+    // X and Y (enrolled, k2b_dev only) and one scope not enrolled.
+    let names = [
+        OsString::from(format!("{SELFTEST_PREFIX}{id}x.scope")),
+        OsString::from(format!("{SELFTEST_PREFIX}{id}y.scope")),
+        OsString::from(format!("{SELFTEST_PREFIX}{id}o.scope")),
+    ];
     let mut scope_ids: Vec<u64> = Vec::new();
     let res = (|| -> Result<(), String> {
         run_dir.mkdir(&work_name, 0o700).map_err(|e| format!("the test folder: {e}"))?;
         let work = ctx.p(&format!("/run/{}", work_name.to_string_lossy())).to_string_lossy().into_owned();
         let mut procs = Vec::new();
-        for (n, agent) in names.iter().zip([SELFTEST_X, SELFTEST_Y]) {
+        for (n, agent) in names.iter().zip([Some(SELFTEST_X), Some(SELFTEST_Y), None]) {
             slice.mkdir(n, 0o755).map_err(|e| format!("a test scope: {e}"))?;
             let d = slice.sub(n).map_err(|e| format!("a test scope: {e}"))?;
-            let sid = d.stat_self().map_err(|e| format!("a test scope: {e}"))?.st_ino as u64;
-            scope_ids.push(sid);
-            maps.enrol(sid, agent).map_err(|e| format!("enrolling a test scope: {e}"))?;
-            prog_attach(d.raw(), dev).map_err(|e| format!("attaching k2b_dev to a test scope: {e}"))?;
+            if let Some(agent) = agent {
+                let sid = d.stat_self().map_err(|e| format!("a test scope: {e}"))?.st_ino as u64;
+                scope_ids.push(sid);
+                maps.enrol(sid, agent).map_err(|e| format!("enrolling a test scope: {e}"))?;
+                prog_attach(d.raw(), dev).map_err(|e| format!("attaching k2b_dev to a test scope: {e}"))?;
+            }
             let c = CString::new("cgroup.procs").expect("fixed");
             // SAFETY: opening a file beneath an open directory, no link followed.
             let fd = unsafe { libc::openat(d.raw(), c.as_ptr(), libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
@@ -501,10 +508,266 @@ pub fn run(ctx: &Ctx, maps: &Maps, dev: &OwnedFd) -> Result<(), String> {
     }
 }
 
+// ── round 4's caller-keyed rows ────────────────────────────────────────
+
+/// Where a mover child is when it makes the peer socket, makes its own,
+/// and calls: agent X's scope, agent Y's, or a scope not enrolled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    X,
+    Y,
+    Out,
+}
+
+impl At {
+    /// Its `cgroup.procs` in the list the test opened: X, Y, then the
+    /// unenrolled scope.
+    fn index(self) -> usize {
+        match self {
+            At::X => 0,
+            At::Y => 1,
+            At::Out => 2,
+        }
+    }
+}
+
+/// How the peer socket is named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Name {
+    /// An abstract name (no path, no inode).
+    Abstract,
+    /// Bound with no name: the kernel picks an abstract one.
+    Autobind,
+}
+
+pub struct Row {
+    pub what: &'static str,
+    pub peer: At,
+    pub make: At,
+    pub call: At,
+    pub name: Name,
+    pub refused: bool,
+    /// Also run at each session start.
+    pub session: bool,
+}
+
+/// Run for stream and for datagram each. One forked child per row makes
+/// the peer socket in `peer`, its own socket in `make`, and calls from
+/// `call` (root moves it between them), so "who calls" and "where the
+/// calling socket was made" are pulled apart.
+pub const ROWS: &[Row] = &[
+    Row { what: "own: peer, socket and call in X", peer: At::X, make: At::X, call: At::X, name: Name::Abstract, refused: false, session: true },
+    Row { what: "X calls a peer made outside", peer: At::Out, make: At::X, call: At::X, name: Name::Abstract, refused: true, session: true },
+    Row { what: "caller-keyed: socket made outside, moved into X, calls outside", peer: At::Out, make: At::Out, call: At::X, name: Name::Abstract, refused: true, session: true },
+    Row { what: "caller-keyed: socket made in X, moved outside, calls outside", peer: At::Out, make: At::X, call: At::Out, name: Name::Abstract, refused: false, session: true },
+    Row { what: "X calls a peer Y made", peer: At::Y, make: At::X, call: At::X, name: Name::Abstract, refused: true, session: false },
+    Row { what: "control: all outside", peer: At::Out, make: At::Out, call: At::Out, name: Name::Abstract, refused: false, session: false },
+    Row { what: "X calls an autobound peer made outside", peer: At::Out, make: At::X, call: At::X, name: Name::Autobind, refused: true, session: false },
+    Row { what: "own: an autobound peer in X", peer: At::X, make: At::X, call: At::X, name: Name::Autobind, refused: false, session: false },
+];
+
+fn move_to(procs: &OwnedFd, pid: libc::pid_t) -> Result<(), String> {
+    let s = pid.to_string();
+    // SAFETY: writing a pid into a cgroup's cgroup.procs (root).
+    if unsafe { libc::pwrite(procs.as_raw_fd(), s.as_ptr().cast(), s.len(), 0) } != s.len() as isize {
+        return Err(format!("moving the test child: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+/// The mover child: three steps, each after a byte from the parent, each
+/// answered with 0 or an errno. Raw calls only; never returns.
+fn mover(kind: char, name: Name, abstract_name: &[u8], go: RawFd, said: RawFd) -> ! {
+    // SAFETY: raw calls on local data; leaves by _exit.
+    unsafe {
+        let wait = || {
+            let mut b = [0u8; 1];
+            libc::read(go, b.as_mut_ptr().cast(), 1) == 1
+        };
+        let say = |v: i32| {
+            libc::write(said, (&v as *const i32).cast(), 4);
+        };
+        let ty = sock_type(kind) | libc::SOCK_CLOEXEC;
+        let mut a: libc::sockaddr_un = std::mem::zeroed();
+        a.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        let mut len = std::mem::size_of::<libc::sa_family_t>() as libc::socklen_t;
+        if name == Name::Abstract {
+            for (i, c) in abstract_name.iter().enumerate() {
+                a.sun_path[i + 1] = *c as libc::c_char;
+            }
+            len += 1 + abstract_name.len() as libc::socklen_t;
+        }
+        let sa = (&mut a as *mut libc::sockaddr_un).cast::<libc::sockaddr>();
+        // 1. The peer socket.
+        if !wait() {
+            libc::_exit(1);
+        }
+        let peer = libc::socket(libc::AF_UNIX, ty, 0);
+        let mut r = if peer < 0 || libc::bind(peer, sa, len) < 0 { *libc::__errno_location() } else { 0 };
+        if r == 0 && name == Name::Autobind {
+            len = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+            if libc::getsockname(peer, sa, &mut len) < 0 {
+                r = *libc::__errno_location();
+            }
+        }
+        if r == 0 && kind != 'd' && libc::listen(peer, 4) < 0 {
+            r = *libc::__errno_location();
+        }
+        say(r);
+        // 2. Its own socket.
+        if !wait() {
+            libc::_exit(1);
+        }
+        let own = libc::socket(libc::AF_UNIX, ty, 0);
+        say(if own < 0 { *libc::__errno_location() } else { 0 });
+        // 3. The call.
+        if !wait() {
+            libc::_exit(1);
+        }
+        let r = if kind == 'd' { libc::sendto(own, b"x".as_ptr().cast(), 1, 0, sa, len) as i32 } else { libc::connect(own, sa, len) };
+        say(if r < 0 { *libc::__errno_location() } else { 0 });
+        libc::_exit(0);
+    }
+}
+
+fn said(fd: RawFd) -> Result<i32, String> {
+    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    // SAFETY: poll on one descriptor.
+    if unsafe { libc::poll(&mut p, 1, 5000) } != 1 {
+        return Err("the test child said nothing for 5 s".into());
+    }
+    let mut b = [0u8; 4];
+    // SAFETY: reading into a local buffer.
+    if unsafe { libc::read(fd, b.as_mut_ptr().cast(), 4) } != 4 {
+        return Err("the test child closed its pipe".into());
+    }
+    Ok(i32::from_ne_bytes(b))
+}
+
+/// One row, one kind: `Ok(errno of the call, 0 = it went ahead)`.
+fn mover_row(row: &Row, kind: char, procs: &[OwnedFd], tag: &str) -> Result<i32, String> {
+    let name = format!("k2b-selftest-{tag}");
+    let (go_r, go_w) = pipe()?;
+    let (said_r, said_w) = pipe()?;
+    // SAFETY: single-threaded; the child runs `mover` (raw calls) only.
+    let pid = unsafe { libc::fork() };
+    if pid < 0 {
+        return Err(format!("fork: {}", std::io::Error::last_os_error()));
+    }
+    if pid == 0 {
+        mover(kind, row.name, name.as_bytes(), go_r.as_raw_fd(), said_w.as_raw_fd());
+    }
+    drop((go_r, said_w));
+    let res = (|| {
+        let mut out = 0;
+        for (n, at) in [row.peer, row.make, row.call].into_iter().enumerate() {
+            move_to(&procs[at.index()], pid)?;
+            if !write_all(go_w.as_raw_fd(), b"g") {
+                return Err("the test child is gone".to_string());
+            }
+            let r = said(said_r.as_raw_fd())?;
+            if n < 2 && r != 0 {
+                return Err(format!("setting up: errno {r}"));
+            }
+            out = r;
+        }
+        Ok(out)
+    })();
+    // SAFETY: our own child; reaped here.
+    unsafe {
+        libc::kill(pid, libc::SIGKILL);
+        let mut st = 0;
+        libc::waitpid(pid, &mut st, 0);
+    }
+    res
+}
+
+/// Round 4's rows (all at load, the `session` ones at a session start).
+/// `cg` gives the `cgroup.procs` of X's scope, Y's and the unenrolled one.
+fn caller_keyed(r: &mut Run, session_only: bool, procs: &[OwnedFd], tag: &str) {
+    for row in ROWS.iter().filter(|w| w.session || !session_only) {
+        for k in ['s', 'd'] {
+            let got = mover_row(row, k, procs, &format!("{tag}-{k}-{}", r.rows));
+            let want = if row.refused { Want::Refused(ECONNREFUSED) } else { Want::Works };
+            let got = match got {
+                Ok(0) => Ok(0),
+                Ok(e) => Err(e),
+                Err(e) => {
+                    r.rows += 1;
+                    r.failures.push(format!("unix {k}: {}: could not run: {e}", row.what));
+                    continue;
+                }
+            };
+            r.check(&format!("unix {k}: {}", row.what), want, got);
+        }
+    }
+}
+
+/// The session-start check (round 4's session rows): in two throwaway
+/// scopes (X enrolled, one not), the own row, the outside row and both
+/// caller-keyed rows, stream and datagram. A few milliseconds; any row not
+/// as wanted, or any row that can't run, is a failure.
+pub fn session(ctx: &Ctx, maps: &Maps) -> Result<(), String> {
+    let mut idb = [0u8; 6];
+    ctx.rand.fill(&mut idb).map_err(|e| format!("random: {e}"))?;
+    let id: String = idb.iter().map(|b| format!("{b:02x}")).collect();
+    let slice_abs = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Fenced));
+    let slice = ctx.dir(&slice_abs).map_err(|e| format!("the fenced slice: {e}"))?;
+    let names = [OsString::from(format!("{SELFTEST_PREFIX}{id}sx.scope")), OsString::from(format!("{SELFTEST_PREFIX}{id}so.scope"))];
+    let mut sid = None;
+    let res = (|| -> Result<(), String> {
+        let mut procs = Vec::new();
+        for (n, enrol) in names.iter().zip([true, false]) {
+            slice.mkdir(n, 0o755).map_err(|e| format!("a test scope: {e}"))?;
+            let d = slice.sub(n).map_err(|e| format!("a test scope: {e}"))?;
+            if enrol {
+                let id = d.stat_self().map_err(|e| format!("a test scope: {e}"))?.st_ino as u64;
+                sid = Some(id);
+                maps.enrol(id, SELFTEST_X).map_err(|e| format!("enrolling a test scope: {e}"))?;
+            }
+            let c = CString::new("cgroup.procs").expect("fixed");
+            // SAFETY: opening a file beneath an open directory, no link followed.
+            let fd = unsafe { libc::openat(d.raw(), c.as_ptr(), libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+            if fd < 0 {
+                return Err(format!("a test scope's cgroup.procs: {}", std::io::Error::last_os_error()));
+            }
+            // SAFETY: a fresh descriptor.
+            procs.push(unsafe { OwnedFd::from_raw_fd(fd) });
+        }
+        // The session rows have no Y: X's descriptor stands in its slot.
+        let x2 = procs[0].try_clone().map_err(|e| format!("dup: {e}"))?;
+        procs.insert(1, x2);
+        let mut r = Run { failures: Vec::new(), rows: 0 };
+        caller_keyed(&mut r, true, &procs, &format!("s{id}"));
+        if r.failures.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{} of {} session rows wrong: {}", r.failures.len(), r.rows, r.failures.join("; ")))
+        }
+    })();
+    let mut left = Vec::new();
+    for n in &names {
+        if let Err(e) = remove_scope(ctx, &slice, n) {
+            left.push(e);
+        }
+    }
+    if let Some(id) = sid {
+        let _ = maps.unenrol(id);
+    }
+    match (res, left.is_empty()) {
+        (Ok(()), true) => Ok(()),
+        (Ok(()), false) => Err(left.join("; ")),
+        (Err(e), true) => Err(e),
+        (Err(e), false) => Err(format!("{e}; and {}", left.join("; "))),
+    }
+}
+
 fn rows(maps: &Maps, work: &str, procs: &[OwnedFd]) -> Result<(), String> {
     let p = |n: &str| format!("{work}/{n}");
     let mut out = Held::default();
     let mut r = Run { failures: Vec::new(), rows: 0 };
+    // Round 4's caller-keyed rows, stream and datagram.
+    caller_keyed(&mut r, false, procs, "load");
     // Made outside before X exists: inherited by X at the fork.
     let inherited_s = new_socket('s').map_err(|e| format!("socket: {e}"))?;
     let inherited_d = new_socket('d').map_err(|e| format!("socket: {e}"))?;
@@ -567,20 +830,29 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd]) -> Result<(), String> {
             last = exec(&mut out, &Step::MakePty).map_err(|e| format!("the outside can't make pty {fillers}: errno {e}"))?;
             fillers += 1;
         }
-        let mut high = None;
-        for _ in 0..3 {
-            match x.step(&Step::MakePty) {
-                Ok(m) if m >= 256 => {
-                    high = Some(m);
-                    break;
-                }
-                Ok(_) => continue,
-                Err(e) => return Err(format!("X can't make a high-numbered pty: errno {e}")),
-            }
-        }
-        let h = high.ok_or("the high-number row can't run: X got no pty numbered past 255")?;
+        // One try: a row that can't run is a failure, never rerun.
+        let h = match x.step(&Step::MakePty) {
+            Ok(m) if m >= 256 => m,
+            Ok(m) => return Err(format!("the high-number row can't run: X's pty is {m}, not past 255")),
+            Err(e) => return Err(format!("X can't make a high-numbered pty: errno {e}")),
+        };
         r.check("X opens its own pty numbered past 255 by name", Want::Works, x.step(&Step::Open(pts(h))));
         r.check("Y opens X's pty numbered past 255", eperm, y.step(&Step::Open(pts(h))));
+        // Listed by (device, inode) for X: the bound path's inode and its
+        // superblock read on this kernel (the allow-list fields).
+        let listed = p("listed.sock");
+        exec(&mut out, &Step::Listen('s', listed.clone())).map_err(|e| format!("the outside can't listen: errno {e}"))?;
+        r.check("X to an outside socket not listed", refused, x.step(&Step::Reach('s', listed.clone())));
+        let key = {
+            use std::os::unix::fs::MetadataExt;
+            let m = std::fs::symlink_metadata(&listed).map_err(|e| format!("the listed socket: {e}"))?;
+            let dev = k2_root_proto::agent_badge::kernel_dev(m.dev()).ok_or("the listed socket's device number")?;
+            k2_root_proto::agent_badge::sock_key(SELFTEST_X, dev, m.ino())
+        };
+        maps.allow(&key).map_err(|e| format!("listing a socket: {e}"))?;
+        r.check("X to that socket, listed for X by inode", Want::Works, x.step(&Step::Reach('s', listed.clone())));
+        r.check("Y to that socket (listed for X only)", refused, y.step(&Step::Reach('s', listed.clone())));
+        let _ = maps.unallow(&key);
         // Outside the test scopes: untouched.
         r.check("outside: a stream connect", Want::Works, exec(&mut out, &Step::Reach('s', os.clone())));
         r.check("outside: opening its own pty by name", Want::Works, exec(&mut out, &Step::Open(pts(n))));

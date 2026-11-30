@@ -243,23 +243,40 @@ fn badge_root_high_pty_numbers_and_churn() {
         highest = m;
     }
     // Churn: the same high numbers freed and made again by X, Y and the outside.
+    // Each round both agents and the outside make several ptys, then free
+    // them in turn, so many numbers change hands between makers.
     let mut wrong = 0;
+    let mut moved = std::collections::BTreeMap::<u32, std::collections::BTreeSet<&str>>::new();
     for round in 0..300 {
-        let (maker, other) = if round % 2 == 0 { (&x, &y) } else { (&y, &x) };
-        let n = maker.step(&Step::MakePty).unwrap();
-        if maker.step(&Step::Open(pts(n))) != Ok(0) || other.step(&Step::Open(pts(n))) != Err(EPERM) {
-            wrong += 1;
+        let (maker, other, who) = if round % 2 == 0 { (&x, &y, "x") } else { (&y, &x, "y") };
+        let mut made = Vec::new();
+        for _ in 0..4 {
+            made.push(maker.step(&Step::MakePty).unwrap());
         }
-        maker.step(&Step::FreeLast).unwrap();
-        if round % 3 == 0 {
-            let o = exec(&mut owner, &Step::MakePty).unwrap();
-            if x.step(&Step::Open(pts(o))) != Err(EPERM) {
+        for n in &made {
+            moved.entry(*n).or_default().insert(who);
+            if maker.step(&Step::Open(pts(*n))) != Ok(0) || other.step(&Step::Open(pts(*n))) != Err(EPERM) {
                 wrong += 1;
             }
+        }
+        for _ in &made {
+            maker.step(&Step::FreeLast).unwrap();
+        }
+        if round % 3 == 0 {
+            for _ in 0..2 {
+                let o = exec(&mut owner, &Step::MakePty).unwrap();
+                moved.entry(o).or_default().insert("outside");
+                if x.step(&Step::Open(pts(o))) != Err(EPERM) || y.step(&Step::Open(pts(o))) != Err(EPERM) {
+                    wrong += 1;
+                }
+            }
+            exec(&mut owner, &Step::FreeLast).unwrap();
             exec(&mut owner, &Step::FreeLast).unwrap();
         }
     }
     assert_eq!(wrong, 0, "churn: every own open works and every other open is refused");
+    let changed_hands = moved.values().filter(|w| w.len() > 1).count();
+    assert!(changed_hands > 2, "churn moved {changed_hands} numbers between makers: more than 2 must (a row that can't show it fails)");
     // Past the tags: raise pty.max and make more ptys than the array holds.
     let max_path = "/proc/sys/kernel/pty/max";
     let old_max = std::fs::read_to_string(max_path).unwrap();
@@ -432,6 +449,93 @@ fn badge_root_a_private_devpts_never_tags_host_numbers() {
         assert_eq!(maps.tag(n).unwrap(), 99, "host number {n}: not tagged or cleared by a private instance");
         maps.set_tag(n, 0).unwrap();
     }
+}
+
+/// Scientist 13 (T-C11, placement): a session whose fd 0 is a pty of a
+/// private devpts reads as no host pty, so root never tags it.
+#[test]
+#[ignore]
+fn badge_root_placement_sees_a_private_devpts_pty_as_no_terminal() {
+    let ctx = root_ctx();
+    let (go_r, go_w) = {
+        let mut p = [0; 2];
+        // SAFETY: a pipe into a two-int array.
+        assert_eq!(unsafe { libc::pipe(p.as_mut_ptr()) }, 0);
+        (p[0], p[1])
+    };
+    // SAFETY: fork; the child mounts a private devpts, puts one of its
+    // ptys on fd 0, says so and waits to be killed.
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        // SAFETY: raw calls only, then _exit.
+        unsafe {
+            if libc::unshare(libc::CLONE_NEWNS) != 0 {
+                libc::_exit(2);
+            }
+            let root = CString::new("/").unwrap();
+            libc::mount(std::ptr::null(), root.as_ptr(), std::ptr::null(), libc::MS_REC | libc::MS_PRIVATE, std::ptr::null());
+            let dir = CString::new(format!("/run/k2b-roottest-devpts-{}", libc::getpid())).unwrap();
+            libc::mkdir(dir.as_ptr(), 0o700);
+            let ty = CString::new("devpts").unwrap();
+            let opts = CString::new("newinstance,ptmxmode=0666").unwrap();
+            if libc::mount(ty.as_ptr(), dir.as_ptr(), ty.as_ptr(), 0, opts.as_ptr().cast()) != 0 {
+                libc::_exit(3);
+            }
+            let ptmx = CString::new(format!("/run/k2b-roottest-devpts-{}/ptmx", libc::getpid())).unwrap();
+            let m = libc::open(ptmx.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+            let mut unlock: libc::c_int = 0;
+            libc::ioctl(m, libc::TIOCSPTLCK, &mut unlock as *mut libc::c_int);
+            let s = libc::ioctl(m, libc::TIOCGPTPEER, libc::O_RDWR | libc::O_NOCTTY);
+            if m < 0 || s < 0 || libc::dup2(s, 0) < 0 {
+                libc::_exit(4);
+            }
+            libc::write(go_w, b"r".as_ptr().cast(), 1);
+            libc::pause();
+            libc::_exit(0);
+        }
+    }
+    let mut b = [0u8; 1];
+    // SAFETY: reading one byte from our pipe.
+    assert_eq!(unsafe { libc::read(go_r, b.as_mut_ptr().cast(), 1) }, 1, "the child set up its private pty");
+    let fd0 = RealBadge.fd0(&ctx, pid as u32).expect("the child's fd 0");
+    let host = RealBadge.host_pts_dev(&ctx).expect("the host devpts");
+    // SAFETY: our child.
+    unsafe {
+        libc::kill(pid, libc::SIGKILL);
+        let mut st = 0;
+        libc::waitpid(pid, &mut st, 0);
+        libc::close(go_r);
+        libc::close(go_w);
+    }
+    let _ = std::fs::remove_dir(format!("/run/k2b-roottest-devpts-{pid}"));
+    let (major, _) = crate::agents_scope::dev_numbers(fd0.rdev);
+    assert!(fd0.is_char && major == 136, "a pty slave");
+    assert_ne!(fd0.dev, host, "of another devpts instance: placement answers no terminal and opens nothing");
+}
+
+/// Scientist 14: the socket hook's recursion misses after 2,000,000 calls
+/// (expected 0; any other number is logged and fails).
+#[test]
+#[ignore]
+fn badge_root_no_recursion_misses_after_two_million_calls() {
+    let l = Loaded1::new();
+    let mut out = Held::default();
+    let os = tmp_sock("rec");
+    exec(&mut out, &Step::Listen('d', os.clone())).unwrap();
+    let fd = new_socket('d').unwrap();
+    // Non-blocking: once the receiver's queue is full each send fails at
+    // once (the hook still runs first).
+    // SAFETY: fcntl on our own descriptor.
+    assert_eq!(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) }, 0);
+    for _ in 0..2_000_000u32 {
+        let _ = crate::badge_selftest::exec(&mut Held::default(), &Step::ReachWithFd('d', fd.as_raw_fd(), os.clone()));
+    }
+    let h = RealBadge.health(&l.ctx).unwrap();
+    let line = format!("recursion misses after 2,000,000 datagram sends: {:?}\n", h.misses);
+    std::fs::write(artifacts().join("recursion-misses.txt"), &line).unwrap();
+    eprint!("{line}");
+    assert!(h.misses.values().all(|n| *n == 0), "{line}");
+    let _ = std::fs::remove_file(os);
 }
 
 /// T-S4: a load that fails part-way leaves nothing: no pin, no program.

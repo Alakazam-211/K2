@@ -63,6 +63,14 @@ bite "proto M1 (T-K12): any caller in a scope judged, not only enrolled ones" "$
     '    a.jmp_k(JEQ_K, R9, 0, outside, OUTSIDE_COMMENT);
     a.mov_k(R7, 99, "r7 = the caller'"'"'s agent id");' \
     "an_outside_caller_is_never_refused" k2-root-proto
+bite "proto round 4: the caller judged by where its socket was made" "$P" \
+    '    caller_scope(&mut a);
+    a.mov_x(R9, R0, "r9 = the caller'"'"'s scope id");' \
+    '    let own_done = a.label();
+    a.ldx_dw(R9, R1, 0, "the caller'"'"'s own socket (1st argument)");
+    sock_scope_id(&mut a, R9, R9, R7, own_done);
+    a.mark(own_done);' \
+    "the_caller_is_judged_by_its_task_not_where_its_socket_was_made" k2-root-proto
 bite "proto B1 (T-C3): the pty number read as 8 bits" "$P" \
     '    a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty'"'"'s whole number)");' \
     '    a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty'"'"'s whole number)");
@@ -157,6 +165,12 @@ bite "root T-P1: placement opens before it stats" "$H" \
     '    let _early = ctx.badge.open_fd0(ctx, pid);
     let Some(st) = ctx.badge.fd0(ctx, pid) else { return off("no terminal") };' \
     "placement_stats_first_and_opens_only_a_host_pty" k2-root-helper
+bite "root round 4: no session-start rows at enrolment" "$H" \
+    '    if let Err(o) = ctx.badge.session_check(ctx) {
+        return fail(&mut s, o);
+    }' \
+    '' \
+    "the_badge_flag_never_refuses_a_scope" k2-root-helper
 bite "root T-C11: placement without the host devpts check" "$H" \
     '    if !st.is_char || major != 136 || host != Some(st.dev) {' \
     '    if !st.is_char || major != 136 || host.is_none() {' \

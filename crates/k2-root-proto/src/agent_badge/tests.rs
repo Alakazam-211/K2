@@ -483,6 +483,29 @@ fn unix_allows_own_scope_own_agent_and_listed_inodes_and_refuses_the_rest() {
     }
 }
 
+/// Round 4's caller-keyed rows (unit): the calling task is judged, never
+/// the cgroup its own socket was made in. A socket made outside and used
+/// from A's scope is refused to an outside peer; a socket made in A and
+/// used from outside goes ahead.
+#[test]
+fn the_caller_is_judged_by_its_task_not_where_its_socket_was_made() {
+    let p = patched(&progs::unix(UnixHook::StreamConnect));
+    let mut w = world(4);
+    let made_outside = peer(&mut w, 0, &[1, 0x77], None);
+    let made_in_a = peer(&mut w, 1, &[1, SLICE1, SLICE2, SCOPE_A1], None);
+    let outside_peer = peer(&mut w, 2, &[1, 0x77], None);
+    let call = |w: &mut World, own: &Peer| {
+        w.ctx = [own.sk.to_le_bytes(), outside_peer.sk.to_le_bytes(), 0u64.to_le_bytes(), 0u64.to_le_bytes()].concat();
+        run(&p, w)
+    };
+    caller(&mut w, SCOPE_A1, &[]);
+    assert_eq!(call(&mut w, &made_outside), ECONNREFUSED_NEG as i64, "made outside, called from A");
+    assert_eq!(call(&mut w, &made_in_a), ECONNREFUSED_NEG as i64, "made in A, called from A");
+    caller(&mut w, SCOPE_OUT, &[]);
+    assert_eq!(call(&mut w, &made_in_a), 0, "made in A, called from outside");
+    assert_eq!(call(&mut w, &made_outside), 0, "all outside");
+}
+
 /// T-S17 (unit): the load-time test's agents (ids below 16) are refused
 /// like any other but never counted.
 #[test]

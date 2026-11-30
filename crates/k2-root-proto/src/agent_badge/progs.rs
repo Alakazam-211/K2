@@ -197,6 +197,33 @@ pub fn dev() -> Program {
     a.finish()
 }
 
+/// The scope id (at the scope level) of the cgroup a socket was made in:
+/// `sk->sk_cgrp_data.cgroup->ancestors[level]->kn->id` into `dst`; 0 when
+/// `sk` is 0, a read fails or the cgroup sits above the scope level. Uses
+/// r1-r3 and `tmp`; `sk` may be `dst`.
+fn sock_scope_id(a: &mut Asm, sk: Reg, dst: Reg, tmp: Reg, done: Label) {
+    a.mov_x(R3, sk, "r3 = the socket");
+    a.mov_k(dst, 0, "0 until the socket's scope is read");
+    a.jmp_k(JEQ_K, R3, 0, done, "no socket");
+    a.add_offset(R3, Field::SockCgrpData, "r3 = &sk->sk_cgrp_data");
+    a.add_offset(R3, Field::SockCgroupDataCgroup, "r3 = &sk->sk_cgrp_data.cgroup");
+    read(a, tmp, 8, done, "the socket's cgroup");
+    a.jmp_k(JEQ_K, tmp, 0, done, "no cgroup");
+    a.mov_x(R3, tmp, "r3 = the cgroup");
+    a.add_offset(R3, Field::CgroupLevel, "r3 = &cgroup->level");
+    read(a, R1, 4, done, "cgroup->level");
+    a.jmp_value(JLT_K, R1, Const::ScopeLevel, done, "above the scope level: no scope");
+    a.mov_x(R3, tmp, "r3 = the cgroup");
+    a.add_offset(R3, Field::CgroupAncestorAtScopeLevel, "r3 = &cgroup->ancestors[scope level]");
+    read(a, R3, 8, done, "the ancestor at the scope level");
+    a.jmp_k(JEQ_K, R3, 0, done, "no ancestor");
+    a.add_offset(R3, Field::CgroupKn, "r3 = &ancestor->kn");
+    read(a, R3, 8, done, "ancestor->kn");
+    a.jmp_k(JEQ_K, R3, 0, done, "no kernfs node");
+    a.add_offset(R3, Field::KernfsNodeId, "r3 = &kn->id");
+    read(a, dst, 8, done, "the socket's scope id");
+}
+
 /// Which hook a Unix program is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnixHook {
@@ -254,26 +281,7 @@ pub fn unix(hook: UnixHook) -> Program {
 
     // The peer's scope id in r8: the cgroup its socket was made in, at the
     // scope level (0 when unknown or above that level).
-    a.mov_k(R8, 0, "r8 = 0 until the peer's scope is read");
-    a.jmp_k(JEQ_K, R6, 0, peer_done, "no peer socket");
-    a.mov_x(R3, R6, "r3 = the peer socket");
-    a.add_offset(R3, Field::SockCgrpData, "r3 = &sk->sk_cgrp_data");
-    a.add_offset(R3, Field::SockCgroupDataCgroup, "r3 = &sk->sk_cgrp_data.cgroup");
-    read(&mut a, R7, 8, peer_done, "the peer socket's cgroup");
-    a.jmp_k(JEQ_K, R7, 0, peer_done, "no cgroup");
-    a.mov_x(R3, R7, "r3 = the cgroup");
-    a.add_offset(R3, Field::CgroupLevel, "r3 = &cgroup->level");
-    read(&mut a, R1, 4, peer_done, "cgroup->level");
-    a.jmp_value(JLT_K, R1, Const::ScopeLevel, peer_done, "above the scope level: no scope");
-    a.mov_x(R3, R7, "r3 = the cgroup");
-    a.add_offset(R3, Field::CgroupAncestorAtScopeLevel, "r3 = &cgroup->ancestors[scope level]");
-    read(&mut a, R3, 8, peer_done, "the ancestor at the scope level");
-    a.jmp_k(JEQ_K, R3, 0, peer_done, "no ancestor");
-    a.add_offset(R3, Field::CgroupKn, "r3 = &ancestor->kn");
-    read(&mut a, R3, 8, peer_done, "ancestor->kn");
-    a.jmp_k(JEQ_K, R3, 0, peer_done, "no kernfs node");
-    a.add_offset(R3, Field::KernfsNodeId, "r3 = &kn->id");
-    read(&mut a, R8, 8, peer_done, "the peer's scope id");
+    sock_scope_id(&mut a, R6, R8, R7, peer_done);
     a.mark(peer_done);
 
     // Is the caller in an enrolled scope?

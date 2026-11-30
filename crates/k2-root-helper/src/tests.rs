@@ -278,6 +278,8 @@ struct BadgeLog {
     enrol_fail: Option<String>,
     home: Option<String>,
     fs_magic: Option<i64>,
+    /// `Some`: the session-start rows fail with it.
+    session_fail: Option<crate::agents_badge::Off>,
 }
 
 #[derive(Clone)]
@@ -380,6 +382,11 @@ impl crate::agents_badge::Badge for FakeBadge {
     }
     fn fs_magic(&self, _: &crate::fsx::Dir) -> Option<i64> {
         self.0.borrow().fs_magic
+    }
+    fn session_check(&self, _: &Ctx) -> Result<(), crate::agents_badge::Off> {
+        let mut l = self.0.borrow_mut();
+        l.calls.push("session rows".into());
+        l.session_fail.clone().map_or(Ok(()), Err)
     }
 }
 

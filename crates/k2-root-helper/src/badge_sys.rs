@@ -366,6 +366,14 @@ impl Maps {
     pub fn unenrol(&self, scope: u64) -> Result<(), std::io::Error> {
         map_delete(&self.scope_agent, &scope.to_le_bytes())
     }
+
+    pub fn allow(&self, key: &[u8; 16]) -> Result<(), std::io::Error> {
+        map_update(&self.allow_sock, key, &1u32.to_le_bytes())
+    }
+
+    pub fn unallow(&self, key: &[u8; 16]) -> Result<(), std::io::Error> {
+        map_delete(&self.allow_sock, key)
+    }
 }
 
 /// The pinned `k2b_dev` program.
@@ -729,6 +737,11 @@ impl Badge for RealBadge {
         }
         // SAFETY: pw_dir points into `buf`, NUL-terminated.
         Some(unsafe { std::ffi::CStr::from_ptr(pw.pw_dir) }.to_string_lossy().into_owned())
+    }
+
+    fn session_check(&self, ctx: &Ctx) -> Result<(), Off> {
+        let maps = Maps::open(ctx).map_err(|e| Off::new(Reason::SessionCheckFailed, e))?;
+        crate::badge_selftest::session(ctx, &maps).map_err(|e| Off::new(Reason::SessionCheckFailed, e))
     }
 
     fn fs_magic(&self, dir: &Dir) -> Option<i64> {

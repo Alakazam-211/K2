@@ -179,7 +179,7 @@ fn a_good_load_records_and_status_counts_from_the_baseline() {
 /// and keeps the owner's on.
 #[test]
 fn a_failed_load_unloads_and_records_why() {
-    for (stage, r) in [("preflight", Reason::NoBtf), ("preflight", Reason::AttachPointOnlyClone), ("load", Reason::LoadTimeTestFailed), ("load", Reason::PatchTable), ("load", Reason::HashMismatch)] {
+    for (stage, r) in [("preflight", Reason::NoBtf), ("preflight", Reason::Lockdown), ("preflight", Reason::AttachPointOnlyClone), ("load", Reason::LoadTimeTestFailed), ("load", Reason::PatchTable), ("load", Reason::HashMismatch)] {
         let t = scope_box(true);
         marker_on(&t);
         ok(&call_v(&t, &badge_argv(&["enable"])));
@@ -391,6 +391,14 @@ fn the_badge_flag_never_refuses_a_scope() {
     assert_eq!(place_badge(&t)["badge"], format!("off: {}", Reason::AttachFailed.text()));
     assert!(calls(&t).iter().any(|c| c.starts_with("unload")));
     assert!(systemctl_calls(&t).is_empty(), "nothing stopped");
+    // Loaded, and the session-start rows fail (round 4's tier 2): off, the
+    // scope runs with the device rule.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    badge(&t).session_fail = Some(Off::new(Reason::SessionCheckFailed, "caller-keyed row"));
+    assert_eq!(place_badge(&t)["badge"], format!("off: {}", Reason::SessionCheckFailed.text()));
+    assert!(badge(&t).scope_agent.is_empty() && !badge(&t).pinned);
+    assert_eq!(read_state(&t.ctx).reason.as_deref(), Some(Reason::SessionCheckFailed.key()));
     // Loaded and healthy: enrolled.
     let t = loaded_box();
     tty(&t, 136, 7, HOST_PTS);

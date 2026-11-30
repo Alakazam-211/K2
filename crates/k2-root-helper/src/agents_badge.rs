@@ -151,6 +151,9 @@ pub trait Badge {
     fn home_of(&self, user: &str) -> Option<String>;
     /// `statfs` magic of the filesystem a directory is on.
     fn fs_magic(&self, dir: &Dir) -> Option<i64>;
+    /// The session-start rows (round 4's caller-keyed rows) in throwaway
+    /// scopes; `Err` names the rows not as wanted.
+    fn session_check(&self, ctx: &Ctx) -> Result<(), Off>;
 }
 
 /// What preflight found on this kernel (passed to the load).
@@ -611,6 +614,11 @@ pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: 
         }
         Err(o) => return fail(&mut s, o),
     }
+    // The session-start rows: the socket hooks still judge the calling
+    // task on this kernel, as loaded. Any row not as wanted: off.
+    if let Err(o) = ctx.badge.session_check(ctx) {
+        return fail(&mut s, o);
+    }
     // Stat first, then open, then compare (no open of anything but a host pty).
     let Some(st) = ctx.badge.fd0(ctx, pid) else { return off("no terminal") };
     let (major, minor) = crate::agents_scope::dev_numbers(st.rdev);
@@ -741,5 +749,8 @@ impl Badge for NoBadge {
     }
     fn fs_magic(&self, _: &Dir) -> Option<i64> {
         None
+    }
+    fn session_check(&self, _: &Ctx) -> Result<(), Off> {
+        Err(Off::new(Reason::SessionCheckFailed, "Linux only"))
     }
 }

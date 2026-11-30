@@ -3722,6 +3722,9 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body)
                 .await;
         }
+        // The handover to K5 (brand k2): the owner token, then the person at this computer.
+        #[cfg(k2_bridge_serve)]
+        p if crate::k5_handover::arm::is_route(p) => crate::k5_handover::arm::serve_http(&mut *stream, &mut buf, &query, state.token.as_str(), is_post, p).await,
         // POST /cli/tunnel/switch — 0.45.2: move this device to another
         // subdomain in one step (Settings picker, `k2 tunnel switch`). JSON
         // body `{subdomain, token?, deviceId?, deviceLabel?, start?}`. Binds

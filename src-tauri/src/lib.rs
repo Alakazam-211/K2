@@ -935,6 +935,11 @@ fn k5_owns_home_notice(marker: &k2_client::takeover_marker::Marker) {
     let _ = marker;
 }
 
+/// The switch to K5: the app binary's headless retire mode, for `main`.
+pub fn k5_bridge_headless(args: &[String]) -> Option<i32> {
+    commands::k5_bridge::headless_mode(args)
+}
+
 pub fn run() {
     // Before any window exists: a caught ObjC exception or panic in tao's
     // `sendEvent:` writes one line to ~/.k2/client-event-faults.log.
@@ -1761,6 +1766,12 @@ pub fn run() {
             // remote-host tokens (macOS/Linux/Windows via `keyring`).
             commands::secrets::k2_secret_set,
             commands::secrets::k2_secret_get,
+            commands::k5_bridge::k5_handover_send_app_set,
+            commands::k5_bridge::k5_bridge_status,
+            commands::k5_bridge::k5_bridge_restore,
+            commands::k5_bridge::k5_bridge_cleanup,
+            commands::k5_bridge::k5_bridge_open_k5,
+            commands::k5_bridge::k5_bridge_has_touch_id,
             commands::secrets::k2_secret_delete,
             commands::secrets::k2_account_session_set,
             commands::secrets::k2_account_session_get,

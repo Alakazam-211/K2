@@ -132,7 +132,7 @@ pub async fn daemon_install() -> Result<String, String> {
     off_main(daemon_install_blocking).await
 }
 
-fn daemon_install_blocking() -> Result<String, String> {
+pub(crate) fn daemon_install_blocking() -> Result<String, String> {
     let daemon_bin = locate_bundled_daemon()?;
     let plist = k2_client::wake::DaemonPlist::canonical(daemon_bin);
     let path = k2_client::wake::install(&plist)?;

@@ -15,6 +15,12 @@ pub mod settings;
 // the rest of Unit 6's batch. The renderer hits `/cli/chat/*` on
 // k2-daemon directly.
 pub mod updater;
+/// The handover to K5 (brand k2); the same command names, empty, elsewhere.
+#[cfg(k2_bridge_serve)]
+pub mod k5_bridge;
+#[cfg(not(k2_bridge_serve))]
+#[path = "k5_bridge_off.rs"]
+pub mod k5_bridge;
 // Linux deb/rpm/Arch: in-app download + SHA256SUMS verify + pkexec install
 // + local daemon restart + relaunch (OS integration; SUMS logic in k2-core).
 pub mod linux_pkg_update;

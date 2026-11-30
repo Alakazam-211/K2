@@ -592,6 +592,16 @@ fn http_client() -> Result<reqwest::blocking::Client, String> {
 pub fn renew_once(target: &LeaseTarget) -> Result<bool, String> {
     let sess = read_account_session()
         .ok_or_else(|| "no account session in keychain (signed out?)".to_string())?;
+    // The switch to K5 (PRD 6.5, S2): a session handed to K5 is never
+    // renewed here again (the account server revokes a refresh token
+    // family on reuse, which would sign K5 out). The freeze is in the serve
+    // record, so it holds across daemon restarts. Only a Mac serves.
+    #[cfg(all(k2_bridge_serve, target_os = "macos"))]
+    if let Some(raw) = read_keychain_item(ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY) {
+        if crate::k5_bridge::records::freeze_holds(&crate::paths::k2_home(), &crate::k5_bridge::records::session_sha256(raw.as_bytes())) {
+            return Err("this K2 Connect session was handed to K5; K2 doesn't renew it".to_string());
+        }
+    }
     let base = guarded_base()?;
     let access = keeper().access_token(
         &sess.refresh_token,

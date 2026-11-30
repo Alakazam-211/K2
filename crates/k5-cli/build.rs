@@ -171,6 +171,8 @@ fn main() {
     );
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=build.rs");
+    // The switch to K5: the K2 side (the daemon verbs' refusal) for brand k2.
+    k2_brand::bridge::print_cargo_cfgs();
 
     let rs = if k2_brand::CLI_NO_BASH {
         no_script(&manifest)

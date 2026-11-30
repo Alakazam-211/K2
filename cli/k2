@@ -277,12 +277,12 @@ fi
 # version guard). Anything else, and no python3, is "start". Never writes.
 # tests/cli/k5_home_marker.sh runs it over the same table as the Rust reader.
 _k5_home_owner() {
-    local home="$1" self="$2" ver="$3" k2="$1/.k2" dir=""
-    if [ -L "$k2" ]; then
-        dir="$(cd "$k2" 2>/dev/null && pwd -P)" || dir=""
-    elif [ -d "$k2" ]; then
-        dir="$k2"
-    elif [ ! -e "$k2" ] && [ -d "$home/.k5" ]; then
+    local home="$1" self="$2" ver="$3" oldhome="$1/.k2" dir=""
+    if [ -L "$oldhome" ]; then
+        dir="$(cd "$oldhome" 2>/dev/null && pwd -P)" || dir=""
+    elif [ -d "$oldhome" ]; then
+        dir="$oldhome"
+    elif [ ! -e "$oldhome" ] && [ -d "$home/.k5" ]; then
         dir="$(cd "$home/.k5" 2>/dev/null && pwd -P)" || dir=""
     fi
     if [ -z "$dir" ] || [ ! -f "$dir/takeover.json" ] || ! command -v python3 >/dev/null 2>&1; then
@@ -343,17 +343,53 @@ _k5_daemon_program() {
     command -v k2-daemon 2>/dev/null || echo /usr/bin/k2-daemon
 }
 
-# Before `k2 daemon start|restart|install` on this computer: when K5 owns
-# this home, start nothing (exit 77, the daemon's own code for it).
+# The user's home from the system's user record, never from $HOME or any
+# other variable (the switch to K5, PRD 11.2): dscl on macOS, getent
+# elsewhere. Empty when there is no record.
+_k5_real_home() {
+    local h=""
+    if [ "$(uname -s)" = Darwin ]; then
+        h="$(/usr/bin/dscl . -read "/Users/$(/usr/bin/id -un)" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p' | /usr/bin/head -n 1)"
+    elif command -v getent >/dev/null 2>&1; then
+        h="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"
+    fi
+    case "$h" in /*) printf '%s\n' "$h" ;; *) ;; esac
+}
+
+# A switch to K5 is pending when anything is at takeover-pending.json in
+# the real home's ~/.k2 or ~/.k5 (fail closed: a link, a folder, a file
+# that doesn't parse all count). The shell twin of
+# k2_client::k5_bridge::pending.
+_k5_pending_in() {
+    local h="$1" f
+    for f in "$h/.k2/takeover-pending.json" "$h/.k5/takeover-pending.json"; do
+        if [ -e "$f" ] || [ -L "$f" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Before `k2 daemon start|restart|install` on this computer: while a
+# switch to K5 is pending, or once K5 owns this home, start nothing (exit
+# 77, the daemon's own code for it). The home is the user record's; a
+# different $HOME can add a stop, never remove one.
 _k5_home_guard() {
-    local verdict
-    verdict="$(_k5_home_owner "$HOME" "$(_k5_daemon_program)" "$K2_CLI_VERSION")"
-    case "$verdict" in
-        stop*)
-            echo "This computer runs K5 now: its home is K5's, so K2 starts no server here. Use k5 instead." >&2
-            exit 77
-            ;;
-    esac
+    local verdict real
+    real="$(_k5_real_home)"
+    if [ -n "$real" ] && _k5_pending_in "$real"; then
+        echo "A switch to K5 is under way on this computer, so K2 starts no server. Open K5 to finish or undo it." >&2
+        exit 77
+    fi
+    for h in ${real:+"$real"} "$HOME"; do
+        verdict="$(_k5_home_owner "$h" "$(_k5_daemon_program)" "$K2_CLI_VERSION")"
+        case "$verdict" in
+            stop*)
+                echo "This computer runs K5 now: its home is K5's, so K2 starts no server here. Use k5 instead." >&2
+                exit 77
+                ;;
+        esac
+    done
     return 0
 }
 

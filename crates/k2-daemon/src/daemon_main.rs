@@ -81,6 +81,11 @@ pub fn run() {
     // its `--` is another program's arguments, which may be "--skin-gateway"
     // or "--version", or not UTF-8 (`std::env::args` panics on that).
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    // The switch to K5 (K2 0.46.20, PRD 11.2): before anything else, a
+    // pending switch stops this daemon (77), whatever the arguments or the
+    // environment say; then the vault retire mode; then K5's marker.
+    #[cfg(k2_bridge_serve)]
+    crate::k5_handover::boot::first(&raw_args);
     if raw_args.get(1).is_some_and(|a| a == crate::vault::run::ARG) {
         std::process::exit(crate::vault::run::run_from_args(&raw_args));
     }

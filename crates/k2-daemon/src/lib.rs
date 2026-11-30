@@ -38,6 +38,9 @@ pub mod daemon_stop;
 pub mod keep_alive;
 /// The K5 bridge's stop at boot: this computer runs K5 now.
 pub mod k5_home;
+/// The K2 side of the handover to K5 (arm, serve, retire, the first check).
+#[cfg(k2_bridge_serve)]
+pub mod k5_handover;
 pub mod session_liveness;
 pub mod browser_routes;
 pub mod canonical_session;

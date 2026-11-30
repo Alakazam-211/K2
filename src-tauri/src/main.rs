@@ -2,6 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // The switch to K5 (K2 0.46.20): `--retire-k2-app-items`, run headless
+    // by K5 after its commit, before anything else starts. (A pending
+    // switch makes it refuse; the window's own first check is in `run`.)
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    if let Some(code) = k2_lib::k5_bridge_headless(&args) {
+        std::process::exit(code);
+    }
+
     // `k2 --version`: print and exit before anything starts. dev-build.sh /
     // release.sh exec an uninstalled bundle this way (AMFI check); a full
     // app start from there kickstarted the user's running daemon.

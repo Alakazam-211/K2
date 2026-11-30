@@ -69,6 +69,19 @@ fn ask(words: &[&str]) -> Option<Ask> {
     })
 }
 
+/// Whether `ask` starts a daemon on this computer: `start`, `install`, and
+/// `restart` without `--host` (the verbs the shell's `_k5_home_guard`
+/// stands before).
+#[cfg(k2_bridge_serve)]
+fn starts_a_daemon_here(ask: &Ask) -> bool {
+    match ask {
+        Ask::Install(_) => true,
+        Ask::Life(life::Life::Start) => true,
+        Ask::Life(life::Life::Restart(r)) => r.host.is_empty(),
+        _ => false,
+    }
+}
+
 /// `daemon`'s tool in the shell's policy.
 pub const TOOL: &str = "daemon-admin";
 
@@ -88,6 +101,14 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         return None;
     }
     let ask = ask(&words)?;
+    // The switch to K5 (K2 0.46.20): while a switch is pending, or once K5
+    // owns this home, a verb that starts a daemon here goes to the shell,
+    // whose guard refuses it with 77 (the same rule, the user record's
+    // home, every variable ignored).
+    #[cfg(k2_bridge_serve)]
+    if starts_a_daemon_here(&ask) && k2_client::k5_bridge::pending::first_check(env!("CARGO_PKG_VERSION")).stops() {
+        return None;
+    }
     if !python::family_native(python::here()) {
         return None;
     }

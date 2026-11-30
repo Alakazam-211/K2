@@ -1,0 +1,126 @@
+//! The first thing K2's daemon does (PRD 11.2, v2.1 V2).
+//!
+//! Called at the very top of `daemon_main::run`, before the vault and fence
+//! helpers, the keep-alive supervisor, the hand-off receive
+//! (`K2_HANDOFF_FD`), the singleton lock and anything that reads an
+//! environment override:
+//! 1. a pending switch to K5 (the flag in the user record's home, fail
+//!    closed) stops the daemon with exit 77. Nothing skips this: not
+//!    `K2_ALLOW_MULTI_DAEMON`, not `K2_HANDOFF_FD`, not `K2_HOME` or `HOME`;
+//! 2. `--retire-k2-vault-keys` runs (it refuses on its own while pending,
+//!    and is meant for after K5's commit, when the marker is there);
+//! 3. K5's marker in the real home (and, as before, under a home override)
+//!    stops it: one log line, out of its supervisor, exit 77.
+
+use std::ffi::OsString;
+
+use k2_core::k5_bridge::pending::{first_check, pending_in, FirstCheck};
+use k2_core::k5_bridge::real_home::real_user_home;
+use k2_core::k5_bridge::retire::VAULT_MODE_ARG;
+use k2_core::k5_bridge::EXIT_STOPPED_FOR_K5;
+
+/// What the first check decided, for a given home and argv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Boot {
+    /// Go on with the normal start.
+    Go,
+    /// Stop with exit 77 (a pending switch); the line to log.
+    StopPending(String),
+    /// Run the vault retire mode.
+    Retire,
+}
+
+/// The decision before the marker step, over explicit inputs (tests).
+pub fn decide(real_home: Option<&std::path::Path>, raw_args: &[OsString]) -> Boot {
+    if let Some(home) = real_home {
+        let p = pending_in(home);
+        if p.is_pending() {
+            let line = FirstCheck::Pending(p).line().unwrap_or_default();
+            return Boot::StopPending(line);
+        }
+    }
+    if raw_args.get(1).is_some_and(|a| a == VAULT_MODE_ARG) {
+        return Boot::Retire;
+    }
+    Boot::Go
+}
+
+/// Run the first check for this process; returns only when the daemon may
+/// go on.
+pub fn first(raw_args: &[OsString]) {
+    match decide(real_user_home().as_deref(), raw_args) {
+        Boot::StopPending(line) => {
+            eprintln!("[daemon/boot] {line}");
+            std::process::exit(EXIT_STOPPED_FOR_K5);
+        }
+        Boot::Retire => {
+            let args: Vec<String> = raw_args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+            std::process::exit(super::retire_mode::run(&args));
+        }
+        Boot::Go => {}
+    }
+    if let FirstCheck::MovedToK5(owner) = first_check(env!("CARGO_PKG_VERSION")) {
+        if let Some(line) = owner.log_line() {
+            eprintln!("[daemon/boot] {line}");
+        }
+        std::process::exit(crate::k5_home::stop_for_good());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use k2_core::k5_bridge::pending::PENDING_FILE;
+
+    fn home() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("k5-boot-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join(".k2")).unwrap();
+        d
+    }
+
+    fn argv(v: &[&str]) -> Vec<OsString> {
+        v.iter().map(OsString::from).collect()
+    }
+
+    /// T44 (the rule): with a pending flag the daemon stops, whatever the
+    /// arguments ask for, the retire mode included.
+    #[test]
+    fn t44_pending_stops_first_for_every_argv() {
+        let h = home();
+        std::fs::write(h.join(".k2").join(PENDING_FILE), b"{}").unwrap();
+        for a in [vec!["k2-daemon"], vec!["k2-daemon", VAULT_MODE_ARG], vec!["k2-daemon", "--keep-alive"], vec!["k2-daemon", "--skin-gateway"]] {
+            assert!(matches!(decide(Some(&h), &argv(&a)), Boot::StopPending(_)), "{a:?}");
+        }
+        std::fs::remove_file(h.join(".k2").join(PENDING_FILE)).unwrap();
+        assert_eq!(decide(Some(&h), &argv(&["k2-daemon"])), Boot::Go);
+        assert_eq!(decide(Some(&h), &argv(&["k2-daemon", VAULT_MODE_ARG])), Boot::Retire);
+    }
+
+    /// T44's order, as a property of `run`'s source: the first check is the
+    /// first statement after argv is read, before the hand-off receive, the
+    /// singleton lock, and every read of K2_ALLOW_MULTI_DAEMON / K2_HANDOFF_FD.
+    #[test]
+    fn t44_the_check_runs_before_the_handoff_and_the_lock() {
+        let src = include_str!("../daemon_main.rs");
+        let run = src.find("pub fn run()").expect("run()");
+        let body = &src[run..];
+        let first = body.find("crate::k5_handover::boot::first(&raw_args)").expect("the first check is in run()");
+        let raw = body.find("let raw_args").expect("argv");
+        assert!(raw < first);
+        // Nothing but comments and attributes between argv and the check.
+        for line in body[raw..first].lines().skip(1) {
+            let t = line.trim();
+            assert!(t.is_empty() || t.starts_with("//") || t.starts_with("#["), "code before the first check: {t}");
+        }
+        for later in ["successor_receive()", "acquire_daemon_singleton(&k2_dir", "vault::run::ARG", "agent_fence::ARG", "keep_alive::run()"] {
+            let at = body.find(later).unwrap_or_else(|| panic!("{later} in run's file"));
+            assert!(first < at, "{later} runs before the first check");
+        }
+        // The environment escapes are read only after it.
+        for var in ["K2_ALLOW_MULTI_DAEMON", "K2_HANDOFF_FD"] {
+            if let Some(at) = src.find(&format!("var_os(\"{var}\")")) {
+                assert!(at > run + first || at < run, "{var} read in run() before the first check");
+            }
+        }
+    }
+}

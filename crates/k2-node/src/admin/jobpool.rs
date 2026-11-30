@@ -707,10 +707,47 @@ mod tests {
         assert_ne!(pool_user_name(1, 0), jobs::tenant_user_name(1));
     }
 
-    /// The slot group a test pretends `jobs/` belongs to (`nogroup`): any
-    /// group works, the test user owns the files so it may name one.
+    /// The slot group a test pretends `jobs/` belongs to: `nogroup` (65534)
+    /// where this process's user namespace maps it, as on a plain host. A
+    /// compute job's namespace maps only a few gids, and the kernel refuses
+    /// an ACL entry naming an unmapped one (EINVAL); there the test takes a
+    /// mapped gid other than its own group (on a node the slot group is
+    /// never the files' owning group), or its own group when nothing else
+    /// is mapped. Any mapped group works: the test user owns the files, so
+    /// it may name one.
     #[cfg(target_os = "linux")]
-    const SLOT_GID: u32 = 65534;
+    fn slot_gid() -> u32 {
+        static GID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *GID.get_or_init(|| {
+            let map = std::fs::read_to_string("/proc/self/gid_map").expect("read /proc/self/gid_map");
+            // Each line: the first gid inside, the first outside, how many.
+            let ranges: Vec<(u64, u64)> = map
+                .lines()
+                .map(|l| {
+                    let f: Vec<u64> = l.split_whitespace().map(|x| x.parse().expect("a number in gid_map")).collect();
+                    assert_eq!(f.len(), 3, "a gid_map line: {l:?}");
+                    (f[0], f[2])
+                })
+                .collect();
+            assert!(!ranges.is_empty(), "an empty gid_map: {map:?}");
+            let mapped = |g: u64| ranges.iter().any(|&(start, count)| g >= start && g - start < count);
+            if mapped(65534) {
+                return 65534;
+            }
+            // SAFETY: getegid has no preconditions.
+            let own = u64::from(unsafe { libc::getegid() });
+            let other = ranges.iter().find_map(|&(start, count)| {
+                if start != own {
+                    Some(start)
+                } else if count > 1 {
+                    Some(start + 1)
+                } else {
+                    None
+                }
+            });
+            u32::try_from(other.unwrap_or(own)).expect("a gid fits in u32")
+        })
+    }
 
     /// A slot's `jobs/` as `tenant.prepare` sets it (tenants.rs): the slot
     /// group may write, and every dir made under it inherits that.
@@ -719,7 +756,7 @@ mod tests {
         let setfacl = jobs::find_program_in_sbin("setfacl").expect("setfacl (the acl package) must be installed: this test never skips");
         let d = crate::util::temp_dir(tag).join("jobs");
         std::fs::create_dir_all(&d).unwrap();
-        let g = SLOT_GID;
+        let g = slot_gid();
         let acl = format!("g:{g}:rwx,d:g:{g}:rwx,d:u::rwx,d:g::---,d:o::---,d:m::rwx");
         super::super::exec::run_fixed(&setfacl.display().to_string(), &["-P", "-m", &acl, &d.display().to_string()]).unwrap();
         d
@@ -744,13 +781,13 @@ mod tests {
         let jobs_dir = slot_jobs_dir("pool-made-closed");
         let control = jobs_dir.join("plain");
         crate::runner::JobDirs::new(control.clone()).create_for(true).unwrap();
-        assert!(acls(&control).contains(&format!("group:{SLOT_GID}:")), "control: a plain job's root inherits the slot group");
+        assert!(acls(&control).contains(&format!("group:{}:", slot_gid())), "control: a plain job's root inherits the slot group");
         let root = jobs_dir.join("secret");
         let dirs = crate::runner::JobDirs::new(root.clone());
         dirs.create_secret(true).unwrap();
         std::fs::create_dir_all(dirs.src.join("crate")).unwrap();
         let all = acls(&root);
-        assert!(!all.contains(&format!("group:{SLOT_GID}:")), "a secret job's dirs name no slot group:\n{all}");
+        assert!(!all.contains(&format!("group:{}:", slot_gid())), "a secret job's dirs name no slot group:\n{all}");
     }
 
     /// H3: closing the tree for the per-job uid strips every inherited
@@ -769,11 +806,11 @@ mod tests {
         let deep = root.join("src/crate/target/release");
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::write(deep.join("out.bin"), "built with a secret").unwrap();
-        assert!(acls(&deep).contains(&format!("group:{SLOT_GID}:")), "control: the deep dir inherited the slot group");
+        assert!(acls(&deep).contains(&format!("group:{}:", slot_gid())), "control: the deep dir inherited the slot group");
         let m = std::fs::metadata(&root).unwrap();
         close_job_tree(&setfacl, &root, m.uid(), m.gid(), &m.uid().to_string()).unwrap();
         let all = acls(&root);
-        assert!(!all.contains(&format!("group:{SLOT_GID}:")), "no slot group left anywhere in the tree:\n{all}");
+        assert!(!all.contains(&format!("group:{}:", slot_gid())), "no slot group left anywhere in the tree:\n{all}");
         // The root is still the node user's to write and delete.
         std::fs::write(root.join("log"), "x").unwrap();
     }

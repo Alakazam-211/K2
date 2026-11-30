@@ -71,6 +71,17 @@ fn in_pipe(c: Case) -> Case {
     }
 }
 
+/// A request the stub server never answers: the error line's `after <n> s`
+/// counts whole seconds on each side's own clock (the binary's elapsed
+/// time, bash's `$SECONDS`), so one can say 0 where the other says 1.
+/// Compared as [`Compare::Waited`].
+fn no_answer(c: Case) -> Case {
+    Case {
+        compare: Compare::Waited,
+        ..c
+    }
+}
+
 const LINKS: &str = r#"{"ok":true,"workspace":{"handle":"ops","id":"w1"},"team":{"name":"Acme crew","instance":"hi_1","members":[{"handle":"lead-a","lead":true,"role":"lead"},{"handle":"dev-b","role":"dev"},{"handle":"qa-c"}]},"servedBy":[{"id":"l1","kind":"serves","teamName":"Globex","teamLeadHandle":"gx-lead","scope":{"rooms":["a"]}},{"id":"l2","kind":"helper_of","teamLeadHandle":"solo"}],"serves":[{"id":"l3","kind":"serves","consumerHandle":"front","scope":null},{"id":"l4","kind":"helper_of"}]}"#;
 
 const INSTANCES: &str = r#"{"ok":true,"instances":[{"id":"hi_1","status":"live","teamName":"Acme crew","members":[{"handle":"lead-a"},{"handle":"dev-b"}],"apiKeyId":"key_0123456789","onBehalfOf":"ana@acme.test"},{"id":"hi_2","status":"retired","members":[],"actor":"owner"},{"id":"hi_3","status":"live","apiKeyId":"","actor":null}]}"#;
@@ -876,7 +887,7 @@ fn writes() {
             1,
             0,
         ),
-        case(
+        no_answer(case(
             "hire, no answer: the reader's line",
             &["instances", "hire", "recipe.json"],
             &[],
@@ -884,7 +895,7 @@ fn writes() {
             recipe,
             1,
             1,
-        ),
+        )),
         case(
             "hire-root set",
             &["hire-root", "set", "/srv/new root", "--json"],
@@ -968,7 +979,7 @@ fn update_complete_profile() {
             3,
             1,
         ),
-        case(
+        no_answer(case(
             "update, no answer",
             &["update", "qa", "--field", "role", "--value", "v"],
             &[],
@@ -976,7 +987,7 @@ fn update_complete_profile() {
             owner_and_port,
             1,
             1,
-        ),
+        )),
         with(
             with_passport(&[("K2_HOOK_SOCK", "{sock}")]),
             case(
@@ -1010,7 +1021,7 @@ fn update_complete_profile() {
             0,
             1,
         ),
-        case(
+        no_answer(case(
             "complete, no answer",
             &["complete", "--agent", "qa", "--file", "f.md"],
             &[],
@@ -1018,7 +1029,7 @@ fn update_complete_profile() {
             owner_and_port,
             1,
             1,
-        ),
+        )),
         Case {
             compare: Compare::OwnerTokenWithPassport,
             ..with(

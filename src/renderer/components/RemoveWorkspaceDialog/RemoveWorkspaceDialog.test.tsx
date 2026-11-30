@@ -162,7 +162,7 @@ describe('Remove Workspace teardown modes', () => {
 
   for (const [mode, title, button] of [
     ['keep_current', 'Keep current context', 'Freeze context & remove'],
-    ['restore_original', 'Restore pre-K2 state', 'Restore originals & remove'],
+    ['restore_original', 'Restore files from before K2', 'Restore originals & remove'],
   ] as const) {
     it(`${mode}: tears down the folder in that mode, removes, then shows what K2 did until Done`, async () => {
       h.teardown = [{ action: 'restored', path: '/ws/sales/CLAUDE.md', note: 'from .k2so/migration' }]

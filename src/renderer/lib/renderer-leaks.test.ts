@@ -39,7 +39,8 @@ describe('the words', () => {
     expect(wordsIn('Meet Kessel')).toEqual(['Kessel'])
     expect(wordsIn('This computer’s K2 server is busy')).toEqual(['K2'])
     expect(wordsIn("K2's own")).toEqual(['K2'])
-    for (const s of ['K2_PORT', 'K2Loader', 'KesselSheet', '.k2', 'k2-daemon', '/K2/', '@k2/server', 'k2.devices', 'mk2.dev']) {
+    expect(wordsIn('Restore pre-K2 state')).toEqual(['K2'])
+    for (const s of ['K2_PORT', 'K2Loader', 'KesselSheet', '.k2', 'k2-daemon', '/K2/', '@k2/server', 'k2.devices', 'mk2.dev', 'X-K2-Client-IP', 'K2-Upload-Size: 5', 'the K2:MANAGED block']) {
       expect(wordsIn(s), s).toEqual([])
     }
   })

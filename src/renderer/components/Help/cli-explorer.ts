@@ -58,6 +58,10 @@ export interface ExplorerGroup {
 
 export type ToolId = 'k2' | 'k2-node'
 
+/** A typed command's own name at the start of a query or a verb (this
+ *  build's command, or k2-node), with an optional sudo. */
+const COMMAND_PREFIX = new RegExp(`^(sudo )?(?:${CLI_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|k2-node) `)
+
 export interface ExplorerTool {
   id: ToolId
   name: string
@@ -107,7 +111,7 @@ export function buildExplorerModel(catalog: CliCatalog): ExplorerModel {
     nouns: g.items.map((item) => {
       const heads = [item.noun, ...(item.also ?? [])]
       const verbs = heads.flatMap((h) =>
-        (byHead.get(h) ?? []).map((c) => ({ name: `k2 ${c.name}`, usage: c.usage, description: c.description })),
+        (byHead.get(h) ?? []).map((c) => ({ name: `${CLI_NAME} ${c.name}`, usage: c.usage, description: c.description })),
       )
       return {
         key: `k2:${item.noun}`,
@@ -235,7 +239,7 @@ export function searchExplorer(
   if (!q) return []
   const words = q.split(/\s+/)
   // `k2 msg` searches as `msg` for nouns and verbs.
-  const bare = q.replace(/^(sudo )?k2(-node)? /, '')
+  const bare = q.replace(COMMAND_PREFIX, '')
   const out: SearchResult[] = []
   for (const tool of model.tools) {
     const s = scoreText(q, words, tool.name, tool.intro)
@@ -259,7 +263,7 @@ export function searchExplorer(
           })
         }
         for (const v of n.verbs) {
-          const vName = v.name.replace(/^(sudo )?k2(-node)? /, '')
+          const vName = v.name.replace(COMMAND_PREFIX, '')
           const s3 = Math.max(scoreText(bare, words, vName, v.usage, v.description), scoreText(q, words, v.name))
           if (s3) {
             out.push({

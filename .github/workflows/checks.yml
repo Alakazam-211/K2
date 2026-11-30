@@ -297,12 +297,6 @@ jobs:
       - name: The web build carries the third-party notices
         run: bash scripts/check-third-party-notices.sh --web-out "out/web/app/$(node -p 'require("./package.json").version')"
 
-      # A partner brand's web bundle (brand/xy) holds none of k2.dev, Kessel
-      # or a bare K2 where a person reads it, beyond the reviewed rows of
-      # scripts/brand/renderer-leaks-allow.txt. Builds over out/web, so last.
-      - name: A partner brand's web bundle names that brand only
-        run: bash tests/garden/renderer-partner-leaks.sh
-
   rust:
     name: cargo check -D warnings (k2-core, k2-daemon)
     runs-on: ubuntu-latest

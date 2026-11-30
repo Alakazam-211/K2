@@ -12,7 +12,7 @@ import { readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 // The brand's names for the renderer (src/renderer/lib/brand.generated.ts),
 // written from the brand file before the build.
-import { viteBrandValues } from './scripts/brand-values.mjs'
+import { viteBrandCatalog, viteBrandValues } from './scripts/brand-values.mjs'
 import { shikiLeftOutPlugin } from './src/renderer/lib/shiki-vite-plugin'
 // Licence notices (the kept shiki grammars' texts and THIRD-PARTY-NOTICES.md)
 // into out/web/app/<version>/notices/ (scripts/notices/web-notices-plugin.mjs).
@@ -30,7 +30,7 @@ const shim = (name: string) => resolve(__dirname, `src/renderer/shims/${name}`)
 export default defineConfig({
   // The code viewer's shiki grammars and themes: left-out ones never reach a
   // chunk (src/renderer/lib/shiki-vite-plugin.ts).
-  plugins: [viteBrandValues(), react(), tailwindcss(), shikiLeftOutPlugin(__dirname), webNoticesPlugin(__dirname)],
+  plugins: [viteBrandValues(), viteBrandCatalog(), react(), tailwindcss(), shikiLeftOutPlugin(__dirname), webNoticesPlugin(__dirname)],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src/renderer'),

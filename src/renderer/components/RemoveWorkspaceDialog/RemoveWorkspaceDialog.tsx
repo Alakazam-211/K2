@@ -30,11 +30,11 @@ const MODE_OPTIONS: ModeOption[] = [
     id: 'keep_current',
     title: 'Keep current context',
     description:
-      'Freeze the current canonical SKILL.md body into each harness file as a real file. Every CLI LLM keeps working with your K2-evolved context — frozen at this moment in time.',
+      `Freeze the current canonical SKILL.md body into each harness file as a real file. Every CLI LLM keeps working with the context this workspace built up in ${PRODUCT_NAME} — frozen at this moment in time.`,
   },
   {
     id: 'restore_original',
-    title: 'Restore pre-K2 state',
+    title: `Restore files from before ${PRODUCT_NAME}`,
     description:
       `Replace each file ${PRODUCT_NAME} took over with its archive from .k2/migration/. Files ${PRODUCT_NAME} created fresh are removed. Your PROJECT.md / AGENT.md / archives in .k2/ stay — reconnect later and ${PRODUCT_NAME} picks up where it left off.`,
   },

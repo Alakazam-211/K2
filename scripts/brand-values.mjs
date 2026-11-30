@@ -1036,6 +1036,104 @@ export function viteBrandValues() {
   }
 }
 
+/** The Help explorer's CLI catalog our brands use (committed). */
+export const CATALOG_SOURCE = join(ROOT, 'src/shared/cli-catalog.generated.json')
+
+/** The catalog file this build's Help explorer reads: K2_CLI_CATALOG when
+ *  set (a brand's own, from scripts/gen-cli-explorer-catalog.mjs --cli),
+ *  else null (the committed one) in our brands. A brand that isn't ours
+ *  with none is refused: its explorer shows its own CLI's pages, never
+ *  ours. */
+export function catalogFor(brand, env = process.env) {
+  const own = env.K2_CLI_CATALOG
+  if (own) {
+    const file = isAbsolute(own) ? own : join(ROOT, own)
+    if (!existsSync(file)) throw new Error(`brand-values: K2_CLI_CATALOG ${own} is not a file`)
+    return file
+  }
+  if (brand.ours) return null
+  throw new Error(
+    `brand-values: brand ${brand.id} isn't ours, so its Help explorer needs its own CLI catalog. Build its k5 and k2-node ` +
+      `(K2_BRAND_DIR=${shown(dirname(brand.file))} cargo build -p k5-cli -p k2-node), run ` +
+      '`node scripts/gen-cli-explorer-catalog.mjs --cli <k5-cli> --node <k2-node> --out FILE` and build with K2_CLI_CATALOG=FILE ' +
+      '(scripts/brand/partner-web-build.sh does all of it)',
+  )
+}
+
+/** The widget kit's library manifest (src/shared/zen-lib.json). */
+export const ZEN_LIB_SOURCE = join(ROOT, 'src/shared/zen-lib.json')
+
+/** The manifest's fields a person reads in the widget kit's library list. */
+export const ZEN_LIB_PROSE_FIELDS = ['title', 'notes']
+
+/** The widget kit manifest's text for a brand: in each library's title and
+ *  notes, our product's name as a word (K2, K2's) is the brand's product;
+ *  names a program reads (K2Diff, K2Help, k2.asset) stay, and so does every
+ *  other field (ids, globals, licences, files). For brand/k2 the text
+ *  itself. */
+export function brandZenLibJson(text, brand) {
+  if (brand.product === SOURCE_PRODUCT) return text
+  const doc = JSON.parse(text)
+  const word = /(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/g
+  for (const lib of doc.libs ?? []) {
+    for (const f of ZEN_LIB_PROSE_FIELDS) {
+      if (typeof lib[f] === 'string') lib[f] = lib[f].replace(word, () => brand.product)
+    }
+  }
+  return `${JSON.stringify(doc, null, 2)}\n`
+}
+
+/** The widget capabilities' words (contract-gen's output, read by the
+ *  widget permission sheets). */
+export const CAPS_SOURCE = join(ROOT, 'src/renderer/lib/k2-caps.generated.ts')
+
+/** A module's text with our product's name as a word in its string
+ *  literals ('...' and "...", comment lines left alone) as the brand's,
+ *  as brandWebText does for a page's scripts; names a program reads
+ *  (K2CapInfo, K2_CAPS) are not in a string and stay. For brand/k2 the
+ *  text itself. */
+export function brandModuleStrings(text, brand) {
+  if (brand.product === SOURCE_PRODUCT) return text
+  const word = /(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/g
+  const literal = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g
+  const escaped = (q) => brand.product.replace(/\\/g, '\\\\').split(q).join(`\\${q}`)
+  return text
+    .split('\n')
+    .map((line) => (/^\s*(\/\/|\*|\/\*)/.test(line) ? line : line.replace(literal, (s) => s.replace(word, () => escaped(s[0])))))
+    .join('\n')
+}
+
+/** The Vite hook for the sources a brand's build reads in its own form,
+ *  run before Vite's resolver and its JSON plugin (enforce: 'pre'):
+ *  the Help explorer's catalog import points at this build's catalog
+ *  (catalogFor), the widget kit manifest's prose names the brand's
+ *  product (brandZenLibJson), and so do the widget capabilities' words
+ *  (brandModuleStrings on k2-caps.generated.ts). vite.config.ts and vite.config.web.ts use it
+ *  beside viteBrandValues. */
+export function viteBrandCatalog() {
+  let catalog = null
+  let brand = null
+  return {
+    name: 'k2-brand-catalog',
+    enforce: 'pre',
+    configResolved() {
+      brand = readBrand(brandDir(''))
+      catalog = catalogFor(brand)
+    },
+    resolveId(id) {
+      if (!catalog) return null
+      if (id === '@shared/cli-catalog.generated.json' || resolve(id) === CATALOG_SOURCE) return catalog
+      return null
+    },
+    transform(code, id) {
+      if (!brand) return null
+      const file = resolve(id.split('?')[0])
+      const out = file === ZEN_LIB_SOURCE ? brandZenLibJson(code, brand) : file === CAPS_SOURCE ? brandModuleStrings(code, brand) : code
+      return out === code ? null : { code: out, map: null }
+    },
+  }
+}
+
 function main(argv) {
   const args = argv.slice(2)
   const cmd = args.shift()

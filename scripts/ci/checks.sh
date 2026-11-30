@@ -18,8 +18,10 @@
 #               the root deny.toml against every shipped crate
 #   brand-xy    the CI brand (brand/xy): the licence gate's report (never
 #               a refusal here), cargo check with K2_BRAND_DIR,
-#               the k5 binary built for it, and the output judges on what
-#               it prints (scripts/brand/xy-build.sh: in a folder of its
+#               the k5 binary built for it, the output judges on what
+#               it prints, and its web bundle with its own Help explorer
+#               catalog, scanned for our names
+#               (tests/garden/renderer-partner-leaks.sh) (scripts/brand/xy-build.sh: in a folder of its
 #               own under $TMPDIR, after a free-disk check, removed on
 #               every way out)
 #   all         the five, in that order
@@ -162,8 +164,6 @@ part_web() {
     step "vite build hosted web";                  bun run vite:build:web
     step "the web build carries the third-party notices"
     bash scripts/check-third-party-notices.sh --web-out "out/web/app/$(node -p 'require("./package.json").version')"
-    step "a partner brand's web bundle names that brand only (builds over out/web, so last)"
-    bash tests/garden/renderer-partner-leaks.sh
 }
 
 part_rust_check() {
@@ -283,6 +283,9 @@ part_brand_xy() {
     bash scripts/brand/licence-gate.sh --brand xy --report
     step "the xy brand: name policy, check, build, brand mark, output judges"
     bash scripts/brand/xy-build.sh
+    step "the xy brand: its web bundle and Help explorer name it only"
+    [ -d node_modules ] || bun install --frozen-lockfile
+    bash tests/garden/renderer-partner-leaks.sh
 }
 
 case "${1:-}" in

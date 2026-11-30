@@ -16,8 +16,11 @@
 // KesselSheet are not hits):
 //   k2.dev   in any case, or a name under it
 //   Kessel   our server agent's name and our crate family's
-//   K2       the product's name, bare (not after . $ / @ - or a letter or
-//            digit, not before a letter, digit or _)
+//   K2       the product's name, bare (not after . $ / @ or a letter or
+//            digit, not before a letter, digit or _; after a dash it is a
+//            word glued to another, pre-K2, which a person still reads;
+//            not a header or marker name a program reads: X-K2-…,
+//            K2-Upload-…, K2:MANAGED)
 //
 // The allow file (default scripts/brand/renderer-leaks-allow.txt) holds
 // one row per reviewed string:
@@ -49,7 +52,7 @@ export const DEFAULT_ALLOW = join(ROOT, 'scripts/brand/renderer-leaks-allow.txt'
 export const WORDS = {
   'k2.dev': /(?<![a-z0-9-])k2\.dev(?![a-z0-9-])/gi,
   Kessel: /(?<![A-Za-z0-9_$])Kessel(?![A-Za-z0-9_$])/g,
-  K2: /(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/g,
+  K2: /(?<![A-Za-z0-9_.$/@])(?<!X-)K2(?![A-Za-z0-9_]|-[A-Z]|:[A-Z])/g,
 }
 
 /** The words `text` holds. */

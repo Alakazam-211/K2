@@ -867,3 +867,71 @@ describe('the hosts and names a partner build shows: its own, never ours', () =>
     expect(exported(run(['renderer', '--print', '--brand', dir]), 'SERVER_AGENT_NAME')).toBe("'Acme Guide'")
   })
 })
+
+describe('the Help explorer catalog and the widget kit manifest a brand\'s build reads', () => {
+  it('our brands read the committed catalog; a brand that isn\'t ours needs its own, and gets it', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const k2 = mod.readBrand(join(ROOT, 'brand/k2'))
+    const xy = mod.readBrand(join(ROOT, 'brand/xy'))
+    expect(mod.catalogFor(k2, {})).toBeNull()
+    expect(() => mod.catalogFor(xy, {})).toThrow(/brand xy isn't ours, so its Help explorer needs its own CLI catalog/)
+    const own = join(scratch, 'xy-catalog.json')
+    writeFileSync(own, '{}\n')
+    expect(mod.catalogFor(xy, { K2_CLI_CATALOG: own })).toBe(own)
+    expect(() => mod.catalogFor(xy, { K2_CLI_CATALOG: join(scratch, 'nope.json') })).toThrow(/is not a file/)
+    const saved = process.env.K2_BRAND_DIR
+    const savedCat = process.env.K2_CLI_CATALOG
+    process.env.K2_BRAND_DIR = 'brand/xy'
+    process.env.K2_CLI_CATALOG = own
+    try {
+      const plugin = mod.viteBrandCatalog()
+      expect(plugin.enforce).toBe('pre')
+      plugin.configResolved()
+      expect(plugin.resolveId('@shared/cli-catalog.generated.json')).toBe(own)
+      expect(plugin.resolveId(mod.CATALOG_SOURCE)).toBe(own)
+      expect(plugin.resolveId(join(ROOT, 'src/shared/zen-lib.json'))).toBeNull()
+    } finally {
+      if (saved === undefined) delete process.env.K2_BRAND_DIR
+      else process.env.K2_BRAND_DIR = saved
+      if (savedCat === undefined) delete process.env.K2_CLI_CATALOG
+      else process.env.K2_CLI_CATALOG = savedCat
+    }
+  })
+
+  it('the widget kit\'s titles and notes name the brand\'s product; names a program reads and other fields stay', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const text = readFileSync(join(ROOT, 'src/shared/zen-lib.json'), 'utf8')
+    expect(mod.brandZenLibJson(text, { product: 'K2' })).toBe(text)
+    const before = JSON.parse(text)
+    const after = JSON.parse(mod.brandZenLibJson(text, { product: 'Globex Desk' }))
+    expect(after.libs.length).toBe(before.libs.length)
+    let renamed = 0
+    before.libs.forEach((lib: Record<string, unknown>, i: number) => {
+      const got = after.libs[i] as Record<string, unknown>
+      for (const [k, v] of Object.entries(lib)) {
+        if (k === 'title' || k === 'notes') {
+          const want = (v as string).replace(/(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/g, 'Globex Desk')
+          expect(got[k], `${lib.id}.${k}`).toBe(want)
+          if (want !== v) renamed++
+          expect(got[k] as string).not.toMatch(/(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/)
+        } else {
+          expect(got[k], `${lib.id}.${k}`).toEqual(v)
+        }
+      }
+    })
+    expect(renamed).toBeGreaterThan(5)
+    expect(JSON.stringify(after)).toContain('K2Diff.render(')
+  })
+
+  it('the widget capabilities\' words name the brand\'s product, in strings only', async () => {
+    const mod = await import(/* @vite-ignore */ SCRIPT)
+    const text = readFileSync(mod.CAPS_SOURCE, 'utf8')
+    expect(mod.brandModuleStrings(text, { product: 'K2' })).toBe(text)
+    const out = mod.brandModuleStrings(text, { product: 'Globex Desk' })
+    expect(out).toContain("Globex Desk's own sheet outside the widget")
+    expect(out).toContain('export interface K2CapInfo')
+    expect(out).toContain('export const K2_CAPS = {')
+    expect(out.split('\n').filter((l: string) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')).not.toMatch(/['"][^'"\n]*(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])[^'"\n]*['"]/)
+    expect(mod.brandModuleStrings(`x = 'K2\\'s own' + "say \\"K2\\"" // K2`, { product: "A'B\"C" })).toBe(`x = 'A\\'B"C\\'s own' + "say \\"A'B\\"C\\"" // K2`)
+  })
+})

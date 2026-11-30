@@ -3,9 +3,13 @@
 // decision (c)), the 5′ screen's offers (decision (d)), the auto-open rule,
 // and the web client getting none of it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async (cmd: string) => (cmd === 'k5_bridge_has_touch_id' ? true : null)) }))
+// The window's own buttons (Windows, Linux) need a real Tauri window; the
+// screens' words are what these tests read.
+vi.mock('@/components/TopBar/DesktopChromeLeft', () => ({ default: () => null }))
+vi.mock('@/components/TopBar/DesktopChromeRight', () => ({ default: () => null }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
 vi.mock('@/lib/daemon-cli', () => ({ localDaemonCliPost: vi.fn(), localDaemonCliGet: vi.fn() }))
 
@@ -13,7 +17,7 @@ import K5BridgeSheet from './K5BridgeSheet'
 import K5BridgeScreen from './K5BridgeScreen'
 import { mayAutoOpen, typingNow } from './K5BridgeHost'
 import { __resetK5BridgeForTests, useK5BridgeStore } from '@/stores/k5-bridge'
-import { __resetK5BridgeScreenForTests } from '@/stores/k5-bridge-screen'
+import { __resetK5BridgeScreenForTests, useK5BridgeScreenStore } from '@/stores/k5-bridge-screen'
 import { W } from '@/lib/k5-bridge/words'
 
 beforeEach(() => {
@@ -72,6 +76,39 @@ describe('5′', () => {
     render(<K5BridgeScreen status={{ mode: 'pending', pending: { offer: 'interrupted', k5Installed: true, restore: false }, moved: null, cleanup: null }} />)
     expect(screen.getByTestId('k5-screen-open')).toBeTruthy()
     expect(screen.queryByTestId('k5-screen-restore')).toBeNull()
+  })
+})
+
+describe('5′ Restore on every system (Steward V3)', () => {
+  const status = { mode: 'pending' as const, pending: { offer: 'interrupted' as const, k5Installed: true, restore: true }, moved: null, cleanup: null }
+  for (const [platform, kind, label] of [
+    ['MacIntel', 'touch-id', W.restoreTouchId],
+    ['Win32', 'windows-hello', W.restoreWindowsHello],
+    ['Linux x86_64', 'password', W.restorePassword],
+  ] as const) {
+    it(`shows Restore on ${platform}`, async () => {
+      Object.defineProperty(window.navigator, 'platform', { value: platform, configurable: true })
+      render(<K5BridgeScreen status={status} />)
+      await vi.waitFor(() => expect(useK5BridgeScreenStore.getState().authKind).toBe(kind))
+      expect((await screen.findByTestId('k5-screen-restore')).textContent).toBe(label)
+    })
+  }
+
+  it('Linux: the password field is a password field, and the screen shows it instead of the buttons', async () => {
+    Object.defineProperty(window.navigator, 'platform', { value: 'Linux x86_64', configurable: true })
+    render(<K5BridgeScreen status={status} />)
+    await vi.waitFor(() => expect(useK5BridgeScreenStore.getState().authKind).toBe('password'))
+    act(() => useK5BridgeScreenStore.setState({ askingPassword: true }))
+    const field = (await screen.findByTestId('k5-screen-password')).querySelector('input')
+    expect(field?.getAttribute('type')).toBe('password')
+    expect(screen.queryByTestId('k5-screen-restore')).toBeNull()
+  })
+
+  it('a failed check shows the not-changed line', async () => {
+    render(<K5BridgeScreen status={status} />)
+    await vi.waitFor(() => expect(useK5BridgeScreenStore.getState().authKind).toBe('touch-id'))
+    act(() => useK5BridgeScreenStore.setState({ restoreNote: 'not-confirmed' }))
+    expect((await screen.findByTestId('k5-screen-restore-note')).textContent).toBe(W.restoreNotConfirmed)
   })
 })
 

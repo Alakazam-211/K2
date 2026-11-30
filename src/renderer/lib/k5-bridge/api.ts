@@ -133,8 +133,12 @@ export function launchDownloadedK5(): Promise<void> {
   return invoke<void>('k5_download_launch')
 }
 
-export function restoreK2(): Promise<void> {
-  return invoke<void>('k5_bridge_restore')
+/** Restore K2 (5′). macOS and Windows ask the person natively (Touch ID
+ *  or the password; Windows Hello): `password` null. Linux: the login
+ *  password the screen's field holds, handed to Rust once and never kept
+ *  in the page afterwards. */
+export function restoreK2(password: string | null): Promise<void> {
+  return invoke<void>('k5_bridge_restore', { password })
 }
 
 export function cleanupK2Items(): Promise<unknown> {

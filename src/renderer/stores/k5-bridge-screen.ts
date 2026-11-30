@@ -21,6 +21,7 @@ import {
   cancelK5Download,
   cleanupK2Items,
   downloadK5,
+  hasTouchId,
   k2InTrash,
   launchDownloadedK5,
   openK5,
@@ -30,7 +31,8 @@ import {
   type K5Fail,
   type K5Progress,
 } from '@/lib/k5-bridge/api'
-import { isMacPlatform } from '@/lib/desktop-chrome'
+import { desktopOsFromNavigator, isMacPlatform } from '@/lib/desktop-chrome'
+import { authKindFor, type AuthKind } from '@/stores/k5-bridge'
 
 /** sessionStorage: Restore K2 just ran; the app's first window toasts once. */
 export const SS_K5_RESTORED = 'k2.k5Bridge.restored'
@@ -43,12 +45,30 @@ interface ScreenState {
   progress: K5Progress | null
   fail: K5Fail | null
   inTrash: boolean
+  /** The person's step on this computer (Restore's button words). */
+  authKind: AuthKind
+  /** Linux: the login password field is open. */
+  askingPassword: boolean
+  /** A Restore whose person check failed or was cancelled. */
+  restoreNote: null | 'not-confirmed'
   load: (status: BridgeStatus) => Promise<void>
   open: () => Promise<void>
   download: () => Promise<void>
   cancelDownload: () => Promise<void>
-  restore: () => Promise<void>
+  /** Restore K2. Linux needs `password` (the field's value); macOS and
+   *  Windows ask natively. Never while K5 is finishing the switch, and only
+   *  when the facts allow it (`pending.restore`). */
+  restore: (password?: string) => Promise<void>
+  /** Linux: open or close the password field. */
+  askPassword: (open: boolean) => void
   cleanup: () => Promise<void>
+}
+
+/** Restore runs only on a 5′ the facts allow it on, and never while K5 is
+ *  finishing the switch. */
+export function restoreAllowed(status: BridgeStatus | null): boolean {
+  const p = status?.mode === 'pending' ? status.pending : null
+  return !!p && p.offer !== 'k5-finishing' && p.restore === true
 }
 
 let reload: () => void = () => window.location.reload()
@@ -63,9 +83,22 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
   progress: null,
   fail: null,
   inTrash: false,
+  authKind: 'password',
+  askingPassword: false,
+  restoreNote: null,
 
   load: async (status) => {
     set({ status })
+    const os = desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator)
+    let touchId = false
+    if (os === 'mac') {
+      try {
+        touchId = await hasTouchId()
+      } catch {
+        touchId = false
+      }
+    }
+    set({ authKind: authKindFor(os, touchId) })
     if (status.mode === 'moved') {
       try {
         set({ inTrash: await k2InTrash() })
@@ -112,15 +145,23 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
     await cancelK5Download()
   },
 
-  restore: async () => {
-    if (get().phase !== 'idle') return
-    set({ phase: 'restoring' })
+  askPassword: (open) => set({ askingPassword: open, restoreNote: null }),
+
+  restore: async (password) => {
+    if (get().phase !== 'idle' || !restoreAllowed(get().status)) return
+    const linux = desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator) === 'linux'
+    // Linux asks for the login password in the screen; nothing else sends one.
+    if (linux && !password) {
+      set({ askingPassword: true, restoreNote: null })
+      return
+    }
+    set({ phase: 'restoring', restoreNote: null, askingPassword: false })
     try {
-      await restoreK2()
+      await restoreK2(linux ? (password ?? null) : null)
     } catch {
-      // The person's sheet cancelled or a fact changed: 5′ comes back as it
-      // was, read afresh.
-      set({ phase: 'idle' })
+      // The person's check failed or was cancelled, or a fact changed: 5′
+      // comes back, read afresh, with the not-confirmed line.
+      set({ phase: 'idle', restoreNote: 'not-confirmed' })
       try {
         await get().load(await bridgeStatus())
       } catch {
@@ -154,5 +195,14 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
 
 export function __resetK5BridgeScreenForTests(): void {
   downloadTry = 0
-  useK5BridgeScreenStore.setState({ status: null, phase: 'idle', progress: null, fail: null, inTrash: false })
+  useK5BridgeScreenStore.setState({
+    status: null,
+    phase: 'idle',
+    progress: null,
+    fail: null,
+    inTrash: false,
+    authKind: 'password',
+    askingPassword: false,
+    restoreNote: null,
+  })
 }

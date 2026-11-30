@@ -243,23 +243,23 @@ fn badge_root_high_pty_numbers_and_churn() {
         highest = m;
     }
     // Churn: the same high numbers freed and made again by X, Y and the outside.
-    let mut holes = 0;
+    let mut wrong = 0;
     for round in 0..300 {
         let (maker, other) = if round % 2 == 0 { (&x, &y) } else { (&y, &x) };
         let n = maker.step(&Step::MakePty).unwrap();
         if maker.step(&Step::Open(pts(n))) != Ok(0) || other.step(&Step::Open(pts(n))) != Err(EPERM) {
-            holes += 1;
+            wrong += 1;
         }
         maker.step(&Step::FreeLast).unwrap();
         if round % 3 == 0 {
             let o = exec(&mut owner, &Step::MakePty).unwrap();
             if x.step(&Step::Open(pts(o))) != Err(EPERM) {
-                holes += 1;
+                wrong += 1;
             }
             exec(&mut owner, &Step::FreeLast).unwrap();
         }
     }
-    assert_eq!(holes, 0, "churn holes");
+    assert_eq!(wrong, 0, "churn: every own open works and every other open is refused");
     // Past the tags: raise pty.max and make more ptys than the array holds.
     let max_path = "/proc/sys/kernel/pty/max";
     let old_max = std::fs::read_to_string(max_path).unwrap();

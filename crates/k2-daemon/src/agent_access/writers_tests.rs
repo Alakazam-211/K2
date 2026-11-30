@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// `(file under src/, calls, how the gate covers it)`.
 const REVIEWED: &[(&str, usize, &str)] = &[
-    ("sidecar_routes.rs", 17, "/cli/agent-access/set's writers: set_route's gate, then writer_check on the in-process entry"),
+    ("sidecar_routes.rs", 18, "/cli/agent-access/set's writers: set_route's gate, then writer_check on the in-process entry"),
     ("compute_routes.rs", 1, "/cli/compute/agents/set: the gate when turning compute on"),
     ("skin_routes.rs", 1, "/cli/agents-manage-skin: presence::skin_build_door"),
     ("misc_routes.rs", 1, "/cli/remote-instruct: presence::query_door"),

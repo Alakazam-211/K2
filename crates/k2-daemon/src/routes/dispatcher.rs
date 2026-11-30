@@ -5993,36 +5993,9 @@ async fn handle_one_request(
                 .await;
                 return DispatchOutcome::Done;
             }
-            // LM5: owner-only keys need the Owner; remote-access keys
-            // need Owner or Admin (both enforced key-aware in the handler).
-            let actor = crate::settings_routes::SettingsActor::from_query(
-                &query,
-                state.token.as_str(),
-            );
-            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            // MC-9: the audit names the person (`owner-token`, `user:anna`).
-            let by = super::http::actor_label(&query, state.token.as_str(), bearer_token.as_deref())
-                .unwrap_or_else(|| actor_audit_fallback(actor).to_string());
-            // Off the async runtime: turning a multiplayer core off writes
-            // its live docs back to disk before the answer.
-            // 0.46.20: raising a server-wide master takes the person present
-            // (`agent_access::presence::settings_masters_door`).
-            let cred = crate::agent_access::presence::credential_from_tcp("/cli/settings/update", &query, bearer_token.as_deref(), state.token.as_str());
-            let updated = tokio::task::spawn_blocking(move || {
-                crate::agent_access::presence::settings_masters_door(&cred, &body_bytes, |b| {
-                    crate::settings_routes::handle_settings_update_as(b, actor, &by)
-                })
-            })
-            .await
-            .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
-            // TP4: the merged settings echo hides credentials from every
-            // caller but the owner daemon token.
-            let result = crate::settings_routes::redact_settings_response(
-                updated,
-                super::http::token_is_owner(&query, state.token.as_str()),
-            );
-            super::http::send_response(&mut *stream, result.status, "application/json", &result.body)
-                .await;
+            // The write (roles, the masters' door, the redacted echo): agent_access::tcp.
+            let fallback = actor_audit_fallback(crate::settings_routes::SettingsActor::from_query(&query, state.token.as_str()));
+            crate::agent_access::tcp::serve_settings_update(&mut *stream, &mut buf, &query, bearer_token.as_deref(), state.token.as_str(), fallback).await;
         }
         // POST /cli/settings/reset — Phase 2 Unit 7a.
         // Restores `AppSettings::default()` and deletes the old Companion
@@ -6865,26 +6838,8 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, result.status, result.content_type, &result.body)
                 .await;
         }
-        // 0.46.20: the switch routes that take ?project=&enable= go
-        // through the loosening gate (agent_access::presence).
-        p if is_post && post_allowed && crate::agent_access::presence::is_query_door(p) => {
-            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            if !super::http::token_ok(&query, state.token.as_str()) {
-                let r = crate::cli_response::CliResponse::forbidden();
-                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
-                return DispatchOutcome::Done;
-            }
-            // The query and a JSON body, merged once: the gate and the
-            // handler read the same values.
-            let mut params = super::http::parse_params(&path, &query);
-            super::http::merge_json_object_params(&mut params, &body_bytes);
-            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::agent_access::presence::query_door(&cred, &p_owned, &params))
-                .await
-                .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
-            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
-        }
+        // 0.46.20: the ?project=&enable= switch routes, through the loosening gate.
+        p if is_post && post_allowed && crate::agent_access::presence::is_query_door(p) => crate::agent_access::tcp::serve_query_door(&mut *stream, &mut buf, p, &path, &query, bearer_token.as_deref(), state.token.as_str()).await,
         p if is_post && post_allowed && p == "/cli/workspace/set" => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await {
                 return DispatchOutcome::Done;
@@ -10602,14 +10557,8 @@ async fn handle_one_request(
             let manages = super::http::token_is_owner_or_admin(&query, state.token.as_str());
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let result = tokio::task::spawn_blocking(move || {
-                let run = || crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages);
-                // A database create's access raise takes the person's
-                // confirm first (`agent_access::presence`).
-                if p_owned == "/cli/db/create" {
-                    crate::agent_access::presence::db_create_door(&cred, &body_bytes, run)
-                } else {
-                    run()
-                }
+                // A database create's access raise takes the person's confirm first.
+                crate::agent_access::presence::sql_post_door(&cred, &p_owned, &body_bytes, || crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {

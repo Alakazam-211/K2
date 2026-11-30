@@ -2353,6 +2353,12 @@ permission beta on	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
 permission beta off	-	permission beta on	cli/src/permission.sh:_permission_cmd	-	-	parsed
 permission beta status	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
 permission approvers	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
+permission general	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
+permission answers	-	permission general	cli/src/permission.sh:_permission_cmd	-	-	parsed
+permission general on	-	-	cli/src/permission.sh:_permission_general	-	-	parsed
+permission general off	-	permission general on	cli/src/permission.sh:_permission_general	-	-	parsed
+permission general status	-	-	cli/src/permission.sh:_permission_general	-	-	parsed
+permission general verify	-	-	cli/src/permission.sh:_permission_answers	-	-	parsed
 permission agent	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
 help	-	-	cli/src/router.sh:	help	-	parsed
 --help	-	help	cli/src/router.sh:	-	-	parsed

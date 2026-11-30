@@ -523,6 +523,44 @@ pub(crate) fn db_access_raise(cred: &Credential, workspace_path: &str, access: O
     require_for_loosening(cred, &Loosening::new(&ws.id, "db_agent_create", None), Proof::confirm(token)).map(|_| ())
 }
 
+/// `/cli/compute/agents/set` turning an agent's compute on: the gate, its
+/// refusal in the compute routes' own shape.
+pub(crate) fn compute_agents_gate(who: &crate::compute_routes::Who, workspace_id: &str, token: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
+    let cred = super::hire_gate::credential_of(who);
+    require_for_loosening(&cred, &Loosening::new(workspace_id, "compute", None), Proof::confirm(token)).map(|_| ()).map_err(compute_refusal)
+}
+
+/// The loosening gate's refusal as the compute routes' `Refusal`.
+fn compute_refusal(r: CliResponse) -> crate::compute_routes::Refusal {
+    let v: Json = serde_json::from_str(&r.body).unwrap_or_default();
+    let code: &'static str = match v["error"]["code"].as_str().unwrap_or_default() {
+        c if c == CONFIRM_REQUIRED => CONFIRM_REQUIRED,
+        c if c == NOT_A_PERSON => NOT_A_PERSON,
+        c if c == BAD_VALUE => BAD_VALUE,
+        c if c == super::PHONE_ON => super::PHONE_ON,
+        c if c == super::DESKTOP_ONLY => super::DESKTOP_ONLY,
+        _ => "refused",
+    };
+    let status = r.status.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(403);
+    let mut extra = serde_json::Map::new();
+    for k in ["action", "secretId"] {
+        if let Some(x) = v["error"].get(k) {
+            extra.insert(k.to_string(), x.clone());
+        }
+    }
+    crate::compute_routes::Refusal { code, status, hint: v["error"]["hint"].as_str().unwrap_or_default().to_string(), extra: (!extra.is_empty()).then_some(extra) }
+}
+
+/// The `/cli/db/*` POST door: `/cli/db/create` through [`db_create_door`],
+/// every other path straight to `run`.
+pub(crate) fn sql_post_door(cred: &Credential, path: &str, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
+    if path == "/cli/db/create" {
+        db_create_door(cred, body, run)
+    } else {
+        run()
+    }
+}
+
 /// `POST /cli/db/create {project, access?, confirmToken?}`: an `access`
 /// raise goes through [`db_access_raise`] before the create runs.
 pub(crate) fn db_create_door(cred: &Credential, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
@@ -780,6 +818,8 @@ fn known_switch(toggle: &str) -> Option<&'static str> {
         "gardens_manage" => "Manage Gardens and data sources",
         "db_upgrade" => "Let this agent manage Postgres versions",
         "permission_cards" => "Can ask for permission cards",
+        // Card tiers (0339): the agent's general-tier switch.
+        "general_cards" => "Can ask its person",
         "sim" => "Allow mobile devices",
         "desktop" => "Allow a virtual desktop",
         "org_chart_manage" => "Manage the org chart",

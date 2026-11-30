@@ -83,3 +83,46 @@ pub(crate) async fn serve(stream: &mut TcpStream, buf: &mut [u8], is_post: bool,
         .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
     http::send_response(stream, r.status, r.content_type, &r.body).await;
 }
+
+/// The dispatcher's arm for the switch routes that take `?project=&enable=`
+/// (`presence::is_query_door`): the query and a JSON body merged once (the
+/// gate and the handler read the same values), then the loosening gate.
+pub(crate) async fn serve_query_door(stream: &mut TcpStream, buf: &mut [u8], p: &str, path: &str, query: &str, bearer: Option<&str>, owner_token: &str) {
+    let body = http::read_post_body(&mut *stream, buf).await;
+    if !http::token_ok(query, owner_token) {
+        let r = CliResponse::forbidden();
+        http::send_response(stream, r.status, r.content_type, &r.body).await;
+        return;
+    }
+    let mut params = http::parse_params(path, query);
+    http::merge_json_object_params(&mut params, &body);
+    let cred = super::presence::credential_from_tcp(p, query, bearer, owner_token);
+    let p = p.to_string();
+    let r = tokio::task::spawn_blocking(move || super::presence::query_door(&cred, &p, &params))
+        .await
+        .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
+    http::send_response(stream, r.status, r.content_type, &r.body).await;
+}
+
+/// `POST /cli/settings/update` after the dispatcher's method and token
+/// checks. LM5: owner-only keys need the Owner; remote-access keys need
+/// Owner or Admin (both enforced key-aware in the handler). 0.46.20:
+/// raising a server-wide master takes the person present
+/// (`presence::settings_masters_door`). MC-9: the audit names the person
+/// (`fallback` when the request names none). Off the async runtime:
+/// turning a multiplayer core off writes its live docs back to disk before
+/// the answer. TP4: the merged settings echo hides credentials from every
+/// caller but the owner daemon token.
+pub(crate) async fn serve_settings_update(stream: &mut TcpStream, buf: &mut [u8], query: &str, bearer: Option<&str>, owner_token: &str, fallback: &str) {
+    let actor = crate::settings_routes::SettingsActor::from_query(query, owner_token);
+    let body = http::read_post_body(&mut *stream, buf).await;
+    let by = http::actor_label(query, owner_token, bearer).unwrap_or_else(|| fallback.to_string());
+    let cred = super::presence::credential_from_tcp("/cli/settings/update", query, bearer, owner_token);
+    let updated = tokio::task::spawn_blocking(move || {
+        super::presence::settings_masters_door(&cred, &body, |b| crate::settings_routes::handle_settings_update_as(b, actor, &by))
+    })
+    .await
+    .unwrap_or_else(|e| CliResponse::internal_error(e));
+    let result = crate::settings_routes::redact_settings_response(updated, http::token_is_owner(query, owner_token));
+    http::send_response(stream, result.status, "application/json", &result.body).await;
+}

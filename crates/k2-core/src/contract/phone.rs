@@ -162,7 +162,7 @@ mod tests {
         let c = catalog();
         let desk = crate::zen::widget_shot::FRAME_FEATURES;
         let f = phone_features(c, desk);
-        for keep in ["zen-v1", "zen-gardens-v1", "zen-widgets-v1", "sources-v1", "garden-data-v1", "garden-blobs-v1", "guests-rooms-v1"] {
+        for keep in ["zen-v1", "zen-gardens-v1", "zen-widgets-v1", "sources-v1", "garden-data-v1", "garden-blobs-v1", "guests-rooms-v1", "inbox-catchup-v1"] {
             assert!(f.contains(&keep), "{keep} stays: {f:?}");
         }
         for drop in ["thread-read-v1", "thread-attachments-v1", "thread-images-v1", "widget-activity-v1", "zen-files-v1"] {

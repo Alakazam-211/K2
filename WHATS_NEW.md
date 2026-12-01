@@ -27,6 +27,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### For operators
 - **A reverse proxy on another machine in your network needs to be listed.** If your server listens on your network (`K2_LISTEN=lan`) behind a reverse proxy that runs on a different machine, set `K2_LOGIN_TRUSTED_PROXIES` to that proxy's IP address (exact addresses, separated by commas; ranges and names are skipped, and K2's log says which). Until then K2 answers that proxy's requests by their own Host and address, so browser sign-ins through it can be refused. A proxy on the same machine as the server needs nothing.
 
+### Gardens
+- A widget that may read Threads now gets a yes from `k2.can('thread.catchup')`, on the desktop and on a phone. Before, the call worked but `k2.can` said no.
+
 ### Projects
 - Project chat notifications no longer wait behind busy Thread notifications.
 

@@ -29,6 +29,21 @@ fn the_daemon_frame_is_the_renderer_frame() {
     assert_eq!(features, FRAME_FEATURES, "FRAME_FEATURES must be ZEN_FRAME_FEATURES");
 }
 
+/// 0.46.20 (Garden developer field report): a widget granted thread:read
+/// can call thread.catchup through the person door, so the hello must name
+/// its feature or k2.can('thread.catchup') says no while the call works. The
+/// phone's hello (the same list, filtered by the phone column) keeps it too.
+#[test]
+fn the_hello_names_the_thread_catchup_feature() {
+    let c = crate::contract::catalog();
+    let row = c.verb("thread.catchup").expect("thread.catchup row");
+    assert_eq!(row.feature, "inbox-catchup-v1");
+    assert_eq!(row.cap.as_deref(), Some("thread:read"), "advertising it grants nothing: the call still needs thread:read");
+    assert!(FRAME_FEATURES.contains(&row.feature.as_str()), "FRAME_FEATURES lacks {}: {FRAME_FEATURES:?}", row.feature);
+    let phone = crate::contract::phone::phone_features(c, FRAME_FEATURES);
+    assert!(phone.contains(&"inbox-catchup-v1"), "the phone hello drops it: {phone:?}");
+}
+
 /// Gardens on the phone (prd-gardens-on-phone-v1 §9 "Frame document"): the
 /// phone's document is the same golden shape, with `__K2_LIB_<n>__` slots
 /// where the libraries go; filling them as the contract says (the text,

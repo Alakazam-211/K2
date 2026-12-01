@@ -6,6 +6,7 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads'
 import { afterEach, describe, expect, it } from 'vitest'
 import { K2_FRAME_MAX_BYTES, k2FrameScript, zenFramePrelude, zenScriptText } from './zen-custom-prelude'
 import { ZEN_CUSTOM_VERBS } from './zen-verbs.generated'
+import { ZEN_FRAME_FEATURES, zenFrameFeatures } from '@/components/Zen/widgets/ZenCustomFrame'
 import { SEALED_FRAME_GUARD } from '../sealed-frame-guard'
 
 type Listener = (e: unknown) => void
@@ -247,6 +248,17 @@ describe('TUWA6: the frame runtime', () => {
     connect(both, { caps: ['agents:read', 'thread:read', 'activity:read'], ...feature })
     expect(both.k2.can('thread.onActivity')).toBe(true)
     expect(typeof both.k2.thread.onActivity).toBe('function')
+  })
+
+  it('k2.can(thread.catchup): true in a frame whose hello is ZEN_FRAME_FEATURES and holds thread:read (0.46.20)', () => {
+    const granted = realm()
+    connect(granted, { caps: ['thread:read'], features: zenFrameFeatures(false) })
+    expect(granted.k2.can('thread.catchup')).toBe(true)
+    // The feature alone grants nothing: without thread:read it still says no.
+    const ungranted = realm()
+    connect(ungranted, { caps: ['agents:read'], features: zenFrameFeatures(false) })
+    expect(ungranted.k2.can('thread.catchup')).toBe(false)
+    expect(ZEN_FRAME_FEATURES).toContain('inbox-catchup-v1')
   })
 
   it('k2.connected: pending until the hello (which comes after the widget script), then resolves with it; can/config/motion follow', async () => {

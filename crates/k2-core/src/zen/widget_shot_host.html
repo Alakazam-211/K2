@@ -152,6 +152,8 @@
       case 'store.history':
       case 'store.restore':
       case 'store.snapshot':
+      // 0.46.20: no person's Threads to catch up on in a preview.
+      case 'thread.catchup':
         throw refusal('verb_unavailable', verb + ' isn’t available in a widget preview')
       default: return null
     }

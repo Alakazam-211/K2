@@ -138,6 +138,10 @@ export const ZEN_FRAME_FEATURES: readonly string[] = [
   // The Compute Garden (catalog v49): compute.nodes, this server’s compute
   // nodes and their load (the daemon answers it).
   'compute-nodes-v1',
+  // 0.46.20: `thread.catchup` (garden-person-rows-v1): the daemon answers it
+  // through `/cli/zen/call` after the widget manifest thread:read check, so
+  // k2.can names it as the call works.
+  'inbox-catchup-v1',
 ]
 
 /** Does this placement list board files? K2's own Board widget, while this computer's daemon says `board-file-v1`

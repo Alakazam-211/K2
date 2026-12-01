@@ -78,6 +78,10 @@ pub const FRAME_FEATURES: &[&str] = &[
     // The Compute Garden (catalog v49): compute.nodes (the preview has no
     // compute nodes: verb_unavailable).
     "compute-nodes-v1",
+    // 0.46.20: thread.catchup (garden-person-rows-v1; the daemon answers it
+    // after the widget's thread:read check; the preview answers
+    // verb_unavailable).
+    "inbox-catchup-v1",
 ];
 
 /// The shot's size limits (CSS pixels).

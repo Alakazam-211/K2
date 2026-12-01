@@ -58,15 +58,34 @@ fn memory_past_the_cap_is_too_large_through_the_allocator_and_around_it() {
 
 /// Sixteen spinning threads use up the CPU time long before the wall
 /// deadline: RLIMIT_CPU (SIGXCPU) on unix, the Job Object's CPU time on
-/// Windows.
+/// Windows. The memory cap is roomy here, so this test proves the CPU cap
+/// alone: at the short cap the address space can refuse some of the
+/// threads first (each thread's stack and its malloc arena count), and
+/// that limit has its own test below.
 #[test]
 fn a_spin_on_many_threads_runs_out_of_cpu_time() {
-    let l = Limits { wall: Duration::from_secs(60), ..short() };
+    let l = Limits { wall: Duration::from_secs(60), memory_bytes: 4 << 30, ..short() };
     let started = Instant::now();
     let f = hostile("spin_threads", &l);
     assert_eq!(f.code, FailureCode::Timeout, "{}", f.detail);
     assert!(f.detail.contains("CPU limit"), "the CPU cap, not the wall: {}", f.detail);
     assert!(started.elapsed() < Duration::from_secs(50), "before the wall deadline: {:?}", started.elapsed());
+}
+
+/// At the short cap, thread stacks past the address space are refused
+/// (RLIMIT_AS) and the worker ends on the refusal: an error result well
+/// before the wall deadline, never a hang, and the host renders on after.
+#[cfg(target_os = "linux")]
+#[test]
+fn threads_past_the_address_space_cap_are_refused_and_the_worker_ends() {
+    let l = Limits { wall: Duration::from_secs(30), ..short() };
+    let started = Instant::now();
+    let f = hostile("spawn_many", &l);
+    assert_eq!(f.code, FailureCode::RendererError, "{}", f.detail);
+    assert!(f.stderr.contains("failed to spawn thread"), "the spawn was refused: {} | {}", f.detail, f.stderr);
+    assert!(started.elapsed() < Duration::from_secs(10), "it ended on the refusal, not at the wall: {:?}", started.elapsed());
+    // The host is fine: the next hostile run ends as its own limit says.
+    assert_eq!(hostile("sleep", &short()).code, FailureCode::Timeout);
 }
 
 /// Windows only: the Job Object allows the worker no child process (unix

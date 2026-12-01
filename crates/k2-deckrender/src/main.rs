@@ -381,6 +381,20 @@ fn hostile(out: &mut impl Write, what: &str, sandbox: &str) -> i32 {
             std::thread::sleep(std::time::Duration::from_secs(3600));
             0
         }
+        // Asks for far more thread stacks than the address-space cap holds
+        // (1,024 threads of 8 MiB: 8 GiB under a cap of a few hundred MiB),
+        // so a spawn is refused (Linux: RLIMIT_AS) and the worker ends on
+        // that refusal, as any of its threads would.
+        "spawn_many" => {
+            for _ in 0..1024 {
+                std::thread::Builder::new()
+                    .stack_size(8 << 20)
+                    .spawn(|| std::thread::sleep(std::time::Duration::from_secs(3600)))
+                    .expect("failed to spawn thread");
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            0
+        }
         // Starts a child process (an absolute path: the environment is empty).
         "child" => {
             #[cfg(windows)]

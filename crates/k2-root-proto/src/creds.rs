@@ -237,6 +237,11 @@ pub const K2_UNIT_FAMILIES: &[(&str, Option<&str>)] = &[
     // `units`): Xvfb and the window manager for the shared desktop and each
     // agent's own one, run as K2's user.
     ("k2-desktop-", None),
+    // The folder fence's credential test units (k2-fence-cred-<id>,
+    // crates/k2-core/src/agent_fence_run_tests.rs): a root test starts one
+    // with systemd-run and its own test credential, to check a fenced
+    // process can't read it; the helper never binds a credential to one.
+    ("k2-fence-cred-", None),
 ];
 
 /// Core system units, by exact name or `prefix*`. The allow list is the

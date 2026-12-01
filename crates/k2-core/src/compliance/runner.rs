@@ -468,6 +468,13 @@ impl Engine {
     /// The stored card (staleness applied). With no store, every check reads
     /// "haven't run yet"; nothing is created.
     pub fn read_card(&self) -> Result<Vec<CheckView>, EngineError> {
+        self.read_card_and_split().map(|(card, _)| card)
+    }
+
+    /// [`Self::read_card`] and the owner split it was built with, read once,
+    /// so the card's labels and notes can't disagree with its checks (a
+    /// store deleted between two reads; Steward SHOULD, 0.46.20).
+    pub fn read_card_and_split(&self) -> Result<(Vec<CheckView>, OwnerSplit), EngineError> {
         let rows = match self.existing_store()? {
             Some(s) => s.latest_results()?,
             None => Vec::new(),
@@ -477,7 +484,7 @@ impl Engine {
         if split.unknown {
             super::view::hold_split_passes(&mut card, &self.collectors);
         }
-        Ok(card)
+        Ok((card, split))
     }
 
     /// Start a run in the background; returns its id at once. A second

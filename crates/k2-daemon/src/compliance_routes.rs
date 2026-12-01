@@ -792,10 +792,10 @@ fn areas_json(checks: &[CheckView]) -> Vec<Value> {
     out
 }
 
-/// The card body (`ComplianceCard`).
-pub fn card_json(engine: &Engine, scope: &Scope, checks: &[CheckView], last_run: Value, now_ms: i64) -> Value {
+/// The card body (`ComplianceCard`). `split` is the one the checks were
+/// built with (read once per card or run), never read again here.
+pub fn card_json(engine: &Engine, scope: &Scope, checks: &[CheckView], split: &OwnerSplit, last_run: Value, now_ms: i64) -> Value {
     let env = engine.env();
-    let split = env.owner_split();
     let seen = if scope.is_server() { "server" } else { "own" };
     json!({
         "server": server_name(),
@@ -877,11 +877,12 @@ fn last_run_json(engine: &Engine, store: Option<&Store>, server: bool) -> Result
     Ok(v)
 }
 
-/// The stored card (staleness applied), the store and the clock.
-fn stored_card(engine: &Engine) -> Result<(Vec<CheckView>, Option<Store>, i64), CliResponse> {
-    let checks = engine.read_card().map_err(|e| engine_error(&e))?;
+/// The stored card (staleness applied), the split it was built with, the
+/// store and the clock.
+fn stored_card(engine: &Engine) -> Result<(Vec<CheckView>, OwnerSplit, Option<Store>, i64), CliResponse> {
+    let (checks, split) = engine.read_card_and_split().map_err(|e| engine_error(&e))?;
     let store = engine.existing_store().map_err(|e| engine_error(&e))?;
-    Ok((checks, store, (engine.env().now)()))
+    Ok((checks, split, store, (engine.env().now)()))
 }
 
 /// `GET /cli/compliance/card[?area=&status=]`.
@@ -903,7 +904,7 @@ fn card(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> CliResp
         },
         None => None,
     };
-    let (checks, store, now) = match stored_card(ctx.engine) {
+    let (checks, split, store, now) = match stored_card(ctx.engine) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -916,7 +917,7 @@ fn card(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> CliResp
         Ok(v) => v,
         Err(r) => return r,
     };
-    answer(200, card_json(ctx.engine, &scope, &seen, last, now))
+    answer(200, card_json(ctx.engine, &scope, &seen, &split, last, now))
 }
 
 /// `GET /cli/compliance/check?id=`.
@@ -927,7 +928,7 @@ fn check(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> CliRes
     let Some(id) = params.get("id").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
         return refuse(400, "bad_request", "name the check: ?id=<check id>");
     };
-    let (checks, _, _) = match stored_card(ctx.engine) {
+    let (checks, _, _, _) = match stored_card(ctx.engine) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -993,7 +994,7 @@ fn evidence(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> Cli
         return refuse(400, "bad_request", "name the evidence: ?id=<evidence id>");
     };
     let want_raw = params.get("raw").is_some_and(|r| matches!(r.trim(), "1" | "true" | "yes"));
-    let (checks, store, _) = match stored_card(ctx.engine) {
+    let (checks, _, store, _) = match stored_card(ctx.engine) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1131,7 +1132,7 @@ fn run(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8]) -> CliResponse {
                 Ok(x) => x,
                 Err(r) => return r,
             };
-            let card = card_json(ctx.engine, &scope, &seen, ephemeral_run_json(&out, started, finished), finished);
+            let card = card_json(ctx.engine, &scope, &seen, &out.split, ephemeral_run_json(&out, started, finished), finished);
             answer(200, json!({ "runId": out.run_id, "state": out.state.as_str(), "scope": scope_wire, "persisted": false, "card": card }))
         }
         Err(EngineError::AlreadyRunning(id)) => {

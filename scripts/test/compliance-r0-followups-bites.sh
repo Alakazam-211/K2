@@ -6,7 +6,7 @@
 # BITES=<word> runs only the bites whose name holds it
 # (pathlist stuckrun stuckread marker fresh seen norecord logins ownertoken
 # allgone unreadable folder notafile emptydb corruptread corruptsplit recordnote oldstore
-# nofollow runhold splitonce racefail nonote unknownpass).
+# nofollow runhold splitonce racefail cardsplit nonote unknownpass).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -160,6 +160,11 @@ bite "racefail: the first read after a start fails a live run" crates/k2-core/sr
     "                s.mark_interrupted_before((self.env.now)(), self.born_ms)?;" \
     "                s.mark_interrupted((self.env.now)())?;" \
     "the_first_read_after_a_start_never_fails_a_run_of_this_process"
+bite "cardsplit: the card reads the owner split again for its labels" "$D" \
+    "    let (checks, split) = engine.read_card_and_split().map_err(|e| engine_error(&e))?;" \
+    "    let (checks, _) = engine.read_card_and_split().map_err(|e| engine_error(&e))?;
+    let split = engine.env().owner_split();" \
+    "compliance_the_card_reads_the_owner_split_once" k2-daemon
 bite "nonote: the card stops saying why" "$D" \
     "        \"ownerSplitNote\": split.note," \
     "        \"ownerSplitNote\": Option::<&str>::None," \

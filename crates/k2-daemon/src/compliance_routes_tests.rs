@@ -1088,7 +1088,35 @@ fn a_login_in_the_audit_log() {
 }
 
 fn split_card(e: &Engine) -> Value {
-    card_json(e, &Scope::Server { role: ViewerRole::Owner }, &[], Value::Null, k2_core::compliance::now_ms())
+    card_json(e, &Scope::Server { role: ViewerRole::Owner }, &[], &e.env().owner_split(), Value::Null, k2_core::compliance::now_ms())
+}
+
+/// The card route reads the owner split once (Steward SHOULD, 0.46.20):
+/// the card's checks, its `ownerSplit` and its note all come from that one
+/// read. The split here changes between reads, as when the login store is
+/// deleted mid-request: a second read would label the card "hosted" while
+/// its checks were built "unknown". Bite `cardsplit` fails it.
+#[test]
+fn compliance_the_card_reads_the_owner_split_once() {
+    use std::sync::atomic::AtomicUsize;
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let mut env = run_env();
+    let count = Arc::clone(&reads);
+    env.owner_split_now = Some(Arc::new(move || {
+        let n = count.fetch_add(1, Ordering::SeqCst);
+        let unknown = n == 0;
+        OwnerSplit { mode: OwnerMode::Hosted, unknown, note: unknown.then_some(CLAIM_STORE_MISSING_LOGINS), store_seen: Some(false), claim_seen: Some(false) }
+    }));
+    let engine = Arc::new(Engine::new(env, compliance_collectors()));
+    let ctx = Ctx { engine: &engine, scheduler: None, vault: None };
+    let r = get(&ctx, ROUTE_CARD, admin(), &[]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(reads.load(Ordering::SeqCst), 1, "one read of the owner split per card");
+    let v = json_of(&r);
+    assert_eq!(v["ownerSplit"], "unknown", "the label is the read the checks used");
+    assert_eq!(v["ownerSplitNote"], CLAIM_STORE_MISSING_LOGINS);
 }
 
 /// Case: a fresh box (no login store, no compliance store, no sign-in

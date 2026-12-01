@@ -15,8 +15,9 @@
 //! 2. Init git on Add workspace adds the workspace anyway, marked
 //!    `gitWaiting`; a branch git would refuse is refused up front;
 //!    nothing ran Apple's shim; nothing wrote ~/.gitconfig.
-//! 3. Install: macOS runs `xcode-select --install` (the stub) and shows
-//!    `installing`; a quick refusal is a 409 with its words; owner token
+//! 3. Install: on macOS a quick refusal is a 409 with its words; then
+//!    `xcode-select --install` (the stub) runs and shows `installing`, and
+//!    a second click runs nothing again (`already_installing`); owner token
 //!    only, POST only. Linux refuses with how to.
 //! 4. A spawn while git is missing gets `~/.k2/bin/git-wait` first on PATH.
 //! 5. git arrives (a real git linked into the probe path): the next spawn
@@ -293,14 +294,11 @@ fn first_run_without_git_adds_the_workspace_and_finishes_git_later() {
     // 3. Install.
     assert_eq!(http(port, "GET", &format!("/cli/git-tools/install?token={OWNER}"), None).status, 405, "POST only");
     assert_eq!(http(port, "POST", "/cli/git-tools/install", Some("{}")).status, 403, "owner only");
-    let r = http(port, "POST", &format!("/cli/git-tools/install?token={OWNER}"), Some("{}"));
     if mac {
-        assert_eq!(r.status, 200, "{}", r.raw);
-        assert_eq!(r.body["started"], "started", "{}", r.raw);
-        assert_eq!(r.body["state"], "installing", "{}", r.raw);
-        assert_eq!(std::fs::read_to_string(&install_log).expect("the stub xcode-select --install ran").trim(), "--install");
         // A quick refusal ("already installed") is a 409 with its words,
-        // within the ~2 s watch.
+        // within the ~2 s watch, and nothing counts as installing. Asked
+        // before the install starts: once it has, a click within the grace
+        // runs nothing again (below), so the stub would never refuse.
         std::fs::write(&refuse_install, "").expect("arm refusal");
         let t0 = Instant::now();
         let r = http(port, "POST", &format!("/cli/git-tools/install?token={OWNER}"), Some("{}"));
@@ -309,7 +307,22 @@ fn first_run_without_git_adds_the_workspace_and_finishes_git_later() {
         assert!(r.body["error"].as_str().is_some_and(|e| e.contains("already installed")), "{}", r.raw);
         assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
         std::fs::remove_file(&refuse_install).expect("disarm refusal");
+        let st = http(port, "GET", &format!("/cli/git-tools?token={OWNER}"), None);
+        assert_eq!(st.body["state"], "not_installed", "a refused install isn't installing: {}", st.raw);
+        // The install starts.
+        let r = http(port, "POST", &format!("/cli/git-tools/install?token={OWNER}"), Some("{}"));
+        assert_eq!(r.status, 200, "{}", r.raw);
+        assert_eq!(r.body["started"], "started", "{}", r.raw);
+        assert_eq!(r.body["state"], "installing", "{}", r.raw);
+        assert_eq!(std::fs::read_to_string(&install_log).expect("the stub xcode-select --install ran").trim(), "--install");
+        // A second click while it is under way runs nothing again.
+        let r = http(port, "POST", &format!("/cli/git-tools/install?token={OWNER}"), Some("{}"));
+        assert_eq!(r.status, 200, "{}", r.raw);
+        assert_eq!(r.body["started"], "already_installing", "{}", r.raw);
+        assert_eq!(r.body["state"], "installing", "{}", r.raw);
+        assert_eq!(std::fs::read_to_string(&install_log).expect("the install log").trim(), "--install", "xcode-select --install ran once");
     } else {
+        let r = http(port, "POST", &format!("/cli/git-tools/install?token={OWNER}"), Some("{}"));
         assert_eq!(r.status, 409, "{}", r.raw);
         assert_eq!(r.body["code"], "not_macos", "{}", r.raw);
         assert!(r.body["howTo"].as_array().is_some_and(|a| !a.is_empty()), "{}", r.raw);

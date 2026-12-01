@@ -32,6 +32,7 @@
 // full-screen sign-in.
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCrossBrandLine } from '@/lib/use-cross-brand-line'
 import {
   useConnectHostStore,
   saveRememberedPassword,
@@ -39,6 +40,7 @@ import {
   forgetToken,
   duplicateSavedHost,
   duplicateSavedHostMessage,
+  hostBaseUrl,
   type ConnectHost,
   type ConnectionStatus,
 } from '@/stores/connect-host'
@@ -779,6 +781,12 @@ function ServerFormDialog({
   const parsed = parseServerUrl(draft.url)
   const address = parsed.ok ? shownAddress(parsed) : draft.url.trim()
   const name = draft.label.trim() || (parsed.ok ? parsed.hostname : draft.url.trim())
+  // 0.46.20: a server of another brand is named with its brand on the
+  // sign-in step, so nobody types one brand's password into another's form.
+  const brandLine = useCrossBrandLine(
+    step === 'sign-in' && parsed.ok ? hostBaseUrl(parsed) : null,
+    parsed.ok ? parsed.hostname : '',
+  )
   // A field's own problem (no next step to offer) shows under the field;
   // anything else is a note above the buttons.
   const inline = problem !== null && problem.field !== undefined && !problem.next && !problem.anyway
@@ -807,7 +815,7 @@ function ServerFormDialog({
       : step === 'address'
         ? 'Step 1 of 2. Where the server is. You’ll sign in to it next.'
         : step === 'sign-in'
-          ? `Step 2 of 2. Sign in with your account on ${name}.`
+          ? `Step 2 of 2. ${brandLine ? `${brandLine}. ` : ''}Sign in with your account on ${name}.`
           : step === 'edit'
             ? `Change how ${PRODUCT_NAME} finds and signs in to this server.`
             : undefined

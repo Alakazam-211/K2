@@ -136,7 +136,11 @@ describe('Add a person as an Admin or Owner', () => {
     await within(dialog).findByText(new RegExp(REFUSED_CHECK))
     expect(dialog.textContent).toContain('Nothing was added.')
     expect(screen.queryByTestId('person-added-dialog')).toBeNull()
-    expect(posts()).toEqual(['/cli/users/add'])
+    // Only the add (the transport sends a 403 once more, for stale
+    // credentials; each is refused whole): never a Member add, never set-role.
+    expect(posts().length).toBeGreaterThan(0)
+    expect(posts().every((p) => p === '/cli/users/add')).toBe(true)
+    expect(cli.fetches.filter((f) => f.path === '/cli/users/add').every((f) => f.body?.role === 'owner')).toBe(true)
     expect(cli.users.map((u) => u.username)).toEqual(['zoe'])
   })
 

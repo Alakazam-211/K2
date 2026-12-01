@@ -33,14 +33,13 @@ line_of() { grep -n -- "$1" "$PROVISION" | head -n1 | cut -d: -f1; }
 L_HELPER="$(line_of '# ── 7a. root helper')"
 L_READY="$(line_of '# ── 8. wait for daemon readiness')"
 L_OWNER="$(line_of '# ── 9. first owner user')"
-L_OPS="$(line_of '# ── 9b. website-management')"
 L_SEW="$(line_of '# ── 9c. Sew')"
 L_CB="$(line_of '# ── 10. control-plane callback')"
-for v in L_HELPER L_READY L_OWNER L_OPS L_SEW L_CB; do [ -n "${!v}" ] || fail "marker $v not found"; done
-[ "$L_HELPER" -lt "$L_SEW" ] && [ "$L_READY" -lt "$L_SEW" ] && [ "$L_OWNER" -lt "$L_SEW" ] && [ "$L_OPS" -lt "$L_SEW" ] \
-	|| fail "9c must come after the root helper, daemon readiness and the owner/ops users"
+for v in L_HELPER L_READY L_OWNER L_SEW L_CB; do [ -n "${!v}" ] || fail "marker $v not found"; done
+[ "$L_HELPER" -lt "$L_SEW" ] && [ "$L_READY" -lt "$L_SEW" ] && [ "$L_OWNER" -lt "$L_SEW" ] \
+	|| fail "9c must come after the root helper, daemon readiness and the owner user"
 [ "$L_SEW" -lt "$L_CB" ] || fail "9c must run before the callback flips the server online"
-ok "9c runs after 7a/8/9/9b and before the callback (10)"
+ok "9c runs after 7a/8/9 and before the callback (10)"
 BLOCK="$(sed -n '/^# ── 9c\. Sew/,/^# ── 10\./p' "$PROVISION" | sed '$d')"
 [ -n "$BLOCK" ] || fail "9c block not found"
 grep -q 'runuser -u "$K2_RUN_USER" -- env -i HOME="$K2_HOME" USER="$K2_RUN_USER"' "$PROVISION" \

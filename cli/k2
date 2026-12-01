@@ -38932,6 +38932,11 @@ print(json.dumps({"code": v["enroll"], "expiresAt": v["expiresAt"], "name": v["n
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("%s is active. %s" % (v["node"], v["next"]))'
             ;;
         remove|rm)
+            # The owner's alone: the daemon refuses an agent, a managing one
+            # too. With permission cards on, that refusal ends with the
+            # daemon's Ask with: line (k2 permission request
+            # compute.node.remove node=<n>, 0.46.20), printed by
+            # _compute_split like every other.
             [ $# -ge 1 ] || { echo "usage: k2 compute node remove <name>" >&2; exit 2; }
             body="$(_compute_json K2_CJ_node="$1")"
             _compute_call POST /cli/compute/nodes/remove "$body" tcp
@@ -112870,6 +112875,14 @@ A pinned-only node runs only jobs that name it: automatic placement never choose
     k2 permission request compute.node.pinned-only node=<node> on=true --why "<what you need it for>"
 
 (`on=false` turns it off.) Run it as printed. The owner or an admin sees the node, the change and your reason, and taps Allow: K2 switches it as them, for every workspace's jobs on that node. Jobs already queued or running there are not moved.
+
+## Removing a compute node
+
+Taking a node off this server's compute list is the owner's alone, even with "Let this agent manage compute nodes" on: `k2 compute node remove <node>` is refused with `owner_only` (exit 3) and ends with:
+
+    k2 permission request compute.node.remove node=<node> --why "<what you need it for>"
+
+Run it as printed. The owner sees the node, what it is doing now (taking jobs, paused or draining; how many jobs run there and wait for it) and your reason, and taps Allow: K2 removes it as them. No more jobs are placed on it, and the jobs waiting for it or running on it are cancelled. If the node was removed already, or removed and added again since you asked, the card is stale and nothing is removed: ask again if the new one should go too.
 
 ## GitHub access for compute jobs
 

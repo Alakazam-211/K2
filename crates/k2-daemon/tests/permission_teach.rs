@@ -276,7 +276,8 @@ async fn refusals_teach_only_while_both_switches_are_on() {
     assert_eq!(hv["permission"]["approvers"], "owner or admin", "an Owner or Admin approves (0.46.13): {hv}");
 
     // Any other passport refusal: not requestable.
-    let n = tcp(port, "POST", "/cli/compute/nodes/remove", Some(&passport), Some(r#"{"node":"x"}"#)).await;
+    // (Node remove is a card since 0.46.20: this Mac as a node stays not.)
+    let n = tcp(port, "POST", "/cli/compute/local/enable", Some(&passport), Some("{}")).await;
     assert_eq!(n.status, 403, "{}", n.body);
     assert_eq!(n.json()["permission"]["requestable"], false, "{}", n.body);
     assert!(n.json()["permission"].get("command").is_none(), "{}", n.body);

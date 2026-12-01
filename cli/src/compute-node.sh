@@ -32,6 +32,11 @@ print(json.dumps({"code": v["enroll"], "expiresAt": v["expiresAt"], "name": v["n
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("%s is active. %s" % (v["node"], v["next"]))'
             ;;
         remove|rm)
+            # The owner's alone: the daemon refuses an agent, a managing one
+            # too. With permission cards on, that refusal ends with the
+            # daemon's Ask with: line (k2 permission request
+            # compute.node.remove node=<n>, 0.46.20), printed by
+            # _compute_split like every other.
             [ $# -ge 1 ] || { echo "usage: k2 compute node remove <name>" >&2; exit 2; }
             body="$(_compute_json K2_CJ_node="$1")"
             _compute_call POST /cli/compute/nodes/remove "$body" tcp

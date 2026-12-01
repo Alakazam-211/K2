@@ -86,7 +86,7 @@ fn compute_admin_approve_is_registered_and_the_other_compute_rows_arent_cards() 
     assert_eq!(r.spec.machine_hints.iter().map(|h| h.code).collect::<Vec<_>>(), ["remote_admin_off"]);
 
     let ws = seed("e2cn");
-    not_requestable(&ws, &["compute.node.remove", "compute.node.retire", "compute.local", "compute.node.remote-admin", "compute.admin-deny"]);
+    not_requestable(&ws, &["compute.node.retire", "compute.local", "compute.node.remote-admin", "compute.admin-deny"]);
     let (s, v) = ask(&ws, "compute.agents", json!({}));
     assert_eq!(s, "403 Forbidden", "{v}");
     assert_eq!(v["permission"]["action"], "compute.use", "covered by compute.use: {v}");

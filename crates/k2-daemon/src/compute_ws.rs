@@ -3975,4 +3975,4 @@ mod held_end_tests;
 
 #[cfg(test)]
 #[path = "compute_ws_tests.rs"]
-mod tests;
+pub(crate) mod tests;

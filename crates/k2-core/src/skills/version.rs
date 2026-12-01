@@ -448,7 +448,8 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 70;
 /// v28 = 0.46.18: "A compute node's pinned jobs only mode"
 /// (`compute.node.pinned-only`).
 /// v29 = card tiers S5: "Refreshing another agent's chat" (`chat.refresh-other`).
-pub const SKILL_VERSION_PERMISSIONS: u32 = 29;
+/// v30 = 0.46.20: "Removing a compute node" (`compute.node.remove`).
+pub const SKILL_VERSION_PERMISSIONS: u32 = 30;
 
 // ── Content checksumming ─────────────────────────────────────────────
 

@@ -87,7 +87,7 @@ pub(crate) static ADMIN_APPROVE: ActionSpec = ActionSpec {
 };
 
 /// Compute is on for this server (the preview switch or `K2_COMPUTE`).
-fn compute_on() -> bool {
+pub(crate) fn compute_on() -> bool {
     #[cfg(test)]
     if let Some(on) = test_seams::COMPUTE_ON.with(std::cell::Cell::get) {
         return on;
@@ -1473,7 +1473,7 @@ pub(crate) fn card_values(action: &str, ctx: &Ctx) -> Vec<k2_core::permission::c
 
 /// "linux x86_64 · 8 CPUs · 32 GB · owned by this server" (parts it
 /// doesn't know are left out; no offer yet says so).
-fn node_facts(n: &k2_core::compute::store::NodeRow) -> String {
+pub(crate) fn node_facts(n: &k2_core::compute::store::NodeRow) -> String {
     let mut parts: Vec<String> = Vec::new();
     let platform = [n.os.as_deref(), n.arch.as_deref()].into_iter().flatten().filter(|x| !x.trim().is_empty()).collect::<Vec<_>>().join(" ");
     if !platform.is_empty() {
@@ -2267,10 +2267,11 @@ pub(crate) fn actions() -> Vec<Registered> {
 
 // ── Appendix A4: compute rows that aren't card-able in v1 ───────────
 
-// `compute.node.pause` is E1's; `compute.grant` is a card since 0.46.17.
+// `compute.node.pause` is E1's; `compute.grant` is a card since 0.46.17;
+// `compute.node.remove` since 0.46.20 (`compute_node_remove`).
 const IN_SETTINGS: &str = "Settings → Cores → Compute";
 
-static NOT_CARDABLE: [NotCardableSpec; 9] = [
+static NOT_CARDABLE: [NotCardableSpec; 8] = [
     NotCardableSpec { id: "compute.agents", area: Area::Compute, why: NotCardable::Covered { by: "compute.use" }, r#where: IN_SETTINGS },
     NotCardableSpec { id: "compute.node.rename", area: Area::Compute, why: NotCardable::Later, r#where: IN_SETTINGS },
     NotCardableSpec { id: "compute.node.routes", area: Area::Compute, why: NotCardable::Later, r#where: IN_SETTINGS },
@@ -2279,12 +2280,6 @@ static NOT_CARDABLE: [NotCardableSpec; 9] = [
         area: Area::Compute,
         why: NotCardable::Never { reason: NeverReason::BoxLevel },
         r#where: "Settings → Cores → Compute (the owner, with the node in hand)",
-    },
-    NotCardableSpec {
-        id: "compute.node.remove",
-        area: Area::Compute,
-        why: NotCardable::Never { reason: NeverReason::Irreversible },
-        r#where: "Settings → Cores → Compute (the owner)",
     },
     NotCardableSpec {
         id: "compute.node.retire",

@@ -709,8 +709,9 @@ const WALLS: &[Wall] = &[
     Wall { id: "a2_clone_approve", action: "clone.approve proposal=", method: "POST", path_q: "/cli/clone-proposal/approve", body: None },
     // A3 · Apps
     Wall { id: "a3_app_role_caps", action: "app.role-caps", method: "POST", path_q: "/cli/skin/roles/room", body: Some("{}") },
-    // A4 · compute
-    Wall { id: "a4_compute_node_remove", action: "(never: compute node remove)", method: "POST", path_q: "/cli/compute/nodes/remove", body: Some("{}") },
+    // A4 · compute (0.46.20: remove is a card now, `compute.node.remove`;
+    // its refusal with cards off is unchanged, byte for byte)
+    Wall { id: "a4_compute_node_remove", action: "compute.node.remove node=", method: "POST", path_q: "/cli/compute/nodes/remove", body: Some("{}") },
     // A5 · vault
     Wall { id: "a5_vault_reveal", action: "(never: vault reveal)", method: "POST", path_q: "/cli/vault/reveal", body: None },
     // A6 · Sew

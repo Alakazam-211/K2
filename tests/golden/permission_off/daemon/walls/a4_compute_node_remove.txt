@@ -1,4 +1,4 @@
-# a4_compute_node_remove — stands for catalog row `(never: compute node remove)`
+# a4_compute_node_remove — stands for catalog row `compute.node.remove node=`
 ## tcp (agent passport)
 > POST /cli/compute/nodes/remove
 > body: {}

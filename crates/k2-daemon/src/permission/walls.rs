@@ -381,6 +381,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.18 (Rosson): switch a compute node's "pinned jobs only" mode
     // (`k2 compute node pinned-only`, the owner's or an Admin's).
     "compute.node.pinned-only",
+    // 0.46.20 (Rosson): take a compute node off this server's compute list
+    // (`k2 compute node remove`, the owner's alone).
+    "compute.node.remove",
 ];
 
 /// `git.land`: the sidecar and its branch tip the refusal names.
@@ -468,6 +471,13 @@ const PINNED_ONLY_ROW: Row = Row {
 /// A body with no `on`: the node, and `on=<on>` for the agent to fill in.
 const PINNED_ONLY_UNSAID: &[(&str, &[ParamFrom])] = &[("node", &[ParamFrom::Body("/node")]), ("on", &[ParamFrom::Body("/on")])];
 
+/// The `compute.node.remove` wall (0.46.20): the node the refused body
+/// named.
+const NODE_REMOVE_ROW: Row = Row {
+    params: &[("node", &[ParamFrom::Body("/node")])],
+    ..row(ask("compute.node.remove", Floor::Owner), code(403, "owner_only"), super::actions::compute_node_remove::REMOVE_ROUTE, POST)
+};
+
 /// `k2 settings set ciPreview true`'s body (0.46.17), and its route.
 const CI_PREVIEW_ON: &[(&str, &str)] = &[("/ciPreview", "true")];
 const CI_SETTINGS_ROUTE: &str = super::actions::ci_preview::SETTINGS_ROUTE;
@@ -546,8 +556,11 @@ pub(crate) const ROWS: &[Row] = &[
     // `owner_or_manager` routes: "Allow managing compute nodes" lets the
     // agent through. Owner both on and off.
     row(ask("compute.manage", Floor::Owner), code(403, "owner_only"), "/cli/compute/", ANY),
-    // `need_owner` only: no switch admits an agent.
-    row(Target::Cannot { r#where: IN_SETTINGS }, code(403, "owner_only"), "/cli/compute/nodes/remove", ANY),
+    // `need_owner` only: no switch admits an agent, so compute.manage (the
+    // row above) is no answer. 0.46.20 (Rosson): it asks the owner for its
+    // own card with the node it named (it said "It can't be requested."
+    // before).
+    NODE_REMOVE_ROW,
     // 0.46.18: `k2 compute node pinned-only <node> on|off` refuses every
     // agent, a compute manager too, so compute.manage (the row above) was
     // no answer ("already on", and still refused). It asks for its own
@@ -1843,6 +1856,8 @@ mod tests {
             // 0.46.18: an agent's `k2 compute node pinned-only <node> on|off`.
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":true})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":false})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
+            // 0.46.20: an agent's `k2 compute node remove <node>`.
+            (403, "POST", "/cli/compute/nodes/remove", vec![], Some(json!({"node":"rig4"})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.remove"),
             (403, "POST", "/cli/sidecar/new", vec![], None, json!({"error":{"code":"gated"}}), "agents.manage"),
             (403, "POST", "/cli/sessions/open", vec![], None, json!({"error":{"code":"gated"}}), "agents.manage"),
             // 0.46.12: hiring is its own switch.
@@ -2349,6 +2364,28 @@ mod tests {
         assert_eq!(p["command"], "k2 permission request compute.allow-nodes-clear --why \"<what you need it for>\"");
     }
 
+    /// 0.46.20: an agent's `k2 compute node remove <node>` ends with this
+    /// card's exact line (the node it sent), for the owner alone; it said
+    /// "It can't be requested." before.
+    #[test]
+    fn node_remove_teaches_its_own_card_for_the_owner_with_the_node() {
+        let refused = json!({"error":{"code":"owner_only","hint":"x"}});
+        let p = teach_of(403, "POST", "/cli/compute/nodes/remove", &[], Some(json!({"node":"k2n4"})), refused.clone()).unwrap();
+        assert_eq!(action_of(&p), "compute.node.remove", "{p}");
+        assert_eq!(p["approvers"], "owner", "the owner alone, as the route: {p}");
+        assert_eq!(p["params"], json!({"node":"k2n4"}), "{p}");
+        assert_eq!(p["command"], "k2 permission request compute.node.remove node=k2n4 --why \"<what you need it for>\"", "{p}");
+        // No node in the body: still this card, the node left to fill in.
+        let p = teach_of(403, "POST", "/cli/compute/nodes/remove", &[], Some(json!({})), refused.clone()).unwrap();
+        assert_eq!(p["command"], "k2 permission request compute.node.remove node=<node> --why \"<what you need it for>\"", "{p}");
+        // Retire and the other owner_only node routes keep theirs.
+        let p = teach_of(403, "POST", "/cli/compute/nodes/retire", &[], Some(json!({"node":"k2n4"})), refused.clone()).unwrap();
+        assert_eq!(action_of(&p), "compute.manage", "{p}");
+        // Another code on the route is not this card.
+        let p = teach_of(403, "POST", "/cli/compute/nodes/remove", &[], Some(json!({"node":"k2n4"})), json!({"error":{"code":"compute_off"}})).unwrap();
+        assert_ne!(p["action"], "compute.node.remove", "{p}");
+    }
+
     /// 0.46.18: an agent's `k2 compute node pinned-only <node> on|off` ends
     /// with this card's exact line (the node and the mode it sent), never
     /// compute.manage's; the other `owner_only` node routes keep theirs.
@@ -2554,7 +2591,6 @@ mod tests {
     #[test]
     fn walls_no_switch_opens_say_it_cant_be_requested() {
         for (path, resp) in [
-            ("/cli/compute/nodes/remove", json!({"error":{"code":"owner_only"}})),
             ("/cli/compute/local/enable", json!({"error":{"code":"owner_only"}})),
             ("/cli/domains", json!({"error":{"code":"owner_only"},"ok":false})),
             // mail's owner-level mutations carry no `error.workspace`.
@@ -2643,7 +2679,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 93);
+        assert_eq!(V1_ACTIONS.len(), 94);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

@@ -394,10 +394,13 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
         return err(400, code::BAD_ACTION, format!("no action {action_id}; {CLI_NAME} permission list shows what can be asked"));
     };
     let spec = registered.spec;
-    let values = match check_params(spec, body.get("params")) {
+    let mut values = match check_params(spec, body.get("params")) {
         Ok(v) => v,
         Err(r) => return r,
     };
+    // `compute.node.remove` (0.46.20): the asked node's id, pinned beside
+    // its name, so a node removed and added again since is stale.
+    super::actions::compute_node_remove::pin(spec.id, &mut values);
     let why = match check_why(str_field(body, "why")) {
         Ok(w) => w,
         Err(r) => return r,

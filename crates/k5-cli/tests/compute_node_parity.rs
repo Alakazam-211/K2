@@ -180,6 +180,8 @@ fn compute_node_one_post_verbs() {
             1,
         )),
         words("remove with no name", &["node", "remove"], 2),
+        // 0.46.20: an agent's remove is refused with its own card to ask with.
+        remove_card(),
         // covers: compute node retire
         one(
             "retired at once",
@@ -639,6 +641,39 @@ fn compute_node_help_never_acts() {
             ..case("help", args, &[], vec![], owner_and_port, 0, 0)
         });
     }
+}
+
+/// The daemon's refusal of an agent's `compute node remove` with cards on
+/// (0.46.20): `owner_only` and the `compute.node.remove` card.
+const REMOVE_CARD: &str = r#"{"error":{"code":"owner_only","hint":"only the server's owner can do this"},"permission":{"action":"compute.node.remove","params":{"node":"mini"},"approvers":"owner","command":"k2 permission request compute.node.remove node=mini --why \"<what you need it for>\""}}"#;
+
+fn remove_card() -> Case {
+    case(
+        "remove refused, its card to ask with",
+        &["node", "remove", "mini"],
+        &[],
+        vec![Reply::Answer(403, REMOVE_CARD.into())],
+        owner_and_port,
+        3,
+        1,
+    )
+}
+
+/// The binary on its own: an agent's refused remove ends with the card's
+/// Ask with: line (exit 3), never "It can't be requested.".
+#[test]
+fn compute_node_remove_refusal_ends_with_its_card() {
+    let rig = Rig::new(VERB, "noderemovecard");
+    let c = remove_card();
+    rig.prepare(Side::Rust, &c);
+    let out = rig.run(false, &c);
+    assert_eq!(out.code, Some(3), "{out:?}");
+    assert_eq!(
+        out.stderr.lines().last(),
+        Some("Ask with: k2 permission request compute.node.remove node=mini --why \"<what you need it for>\""),
+        "{out:?}"
+    );
+    assert!(!out.stderr.contains("It can't be requested."), "{out:?}");
 }
 
 const HELD: &str = r#"{"held":true,"request":{"id":"0f3c2a10-1111-2222-3333-444455556666","summary":"wall.enable on mini"}}"#;

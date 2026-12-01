@@ -4,7 +4,7 @@
 use super::*;
 use k2_core::compute::proto::frames::{JobLimits, Plan};
 
-pub(super) fn job_on(conn: &rusqlite::Connection, id: &str, node: &str) -> store::JobRow {
+pub(crate) fn job_on(conn: &rusqlite::Connection, id: &str, node: &str) -> store::JobRow {
     let plan = Plan {
         class: None,
         session_id: None,

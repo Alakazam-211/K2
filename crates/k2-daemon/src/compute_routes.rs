@@ -706,7 +706,7 @@ pub fn handle_from(path: &str, who: Who, body: &[u8], params: &HashMap<String, S
         "/cli/compute/nodes/enroll-code" => enroll_code(&who, body, mgr),
         "/cli/compute/nodes/confirm" => node_confirm(&who, body, mgr),
         // Hard delete: the owner's, switch or not.
-        "/cli/compute/nodes/remove" => node_remove(&who, body),
+        "/cli/compute/nodes/remove" => crate::compute_node_remove::node_remove(&who, body),
         "/cli/compute/nodes/retire" => node_retire(&who, body, mgr),
         "/cli/compute/nodes/rename" => node_rename(&who, body, mgr),
         "/cli/compute/nodes/pause" => crate::compute_node_flags::node_pause(&who, body, mgr),
@@ -887,14 +887,6 @@ fn node_confirm(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::
         format!("granted to every workspace with compute on ({}); {CLI_NAME} compute grant {} --workspace <ws> for others", handles.join(", "), n.name)
     };
     Ok(serde_json::json!({"ok": true, "node": n.name, "state": "active", "autoGranted": handles, "joinedLists": joined_lists, "next": next}))
-}
-
-fn node_remove(who: &Who, body: &[u8]) -> R<serde_json::Value> {
-    need_owner(who)?;
-    let v = json_body(body)?;
-    let n = node_or_404(s(&v, "node"))?;
-    let ended = remove_now(&who.label(), &n)?;
-    Ok(serde_json::json!({"ok": true, "node": n.name, "state": "revoked", "jobsCancelled": ended}))
 }
 
 /// Revoke a node now: cancel its queued and running jobs, tell it, forget

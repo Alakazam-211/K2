@@ -1587,6 +1587,21 @@ A pinned-only node runs only jobs that name it: automatic placement never choose
     r#" switches it as them, for every workspace's jobs on that node. Jobs already queued or running there are not moved.
 
 "#,
+    r#"## Removing a compute node
+
+Taking a node off this server's compute list is the owner's alone, even with "Let this agent manage compute nodes" on: `"#,
+    cli_name!(),
+    r#" compute node remove <node>` is refused with `owner_only` (exit 3) and ends with:
+
+    "#,
+    cli_name!(),
+    r#" permission request compute.node.remove node=<node> --why "<what you need it for>"
+
+Run it as printed. The owner sees the node, what it is doing now (taking jobs, paused or draining; how many jobs run there and wait for it) and your reason, and taps Allow: "#,
+    product_name!(),
+    r#" removes it as them. No more jobs are placed on it, and the jobs waiting for it or running on it are cancelled. If the node was removed already, or removed and added again since you asked, the card is stale and nothing is removed: ask again if the new one should go too.
+
+"#,
     r#"## GitHub access for compute jobs
 
 A job reads a private GitHub repo only with a grant, and every grant needs this server's GitHub credential. With none set yet, `"#, cli_name!(), r#" compute git-access grant --github <owner>/<repo>` is refused with `git_access_needs_setup` (exit 3) and ends with:
@@ -2962,6 +2977,8 @@ mod tests {
             "k2 permission request compute.grant node=<node> max-time=4h",
             // 0.46.18: a node's pinned jobs only mode.
             "k2 permission request compute.node.pinned-only node=<node> on=true",
+            // 0.46.20: removing a compute node, the owner's on a card.
+            "k2 permission request compute.node.remove node=<node>",
             // Card tiers S5: another agent's chat, for the agent that manages it.
             "k2 permission request chat.refresh-other target=<workspace> notes=<hash>",
             "there is no \"from now on\" for another agent's chat",

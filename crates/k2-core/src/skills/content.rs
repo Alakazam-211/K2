@@ -462,7 +462,7 @@ Your server can host real email (Linux daemons; your human turns it on in Settin
 
 ### Activity feed
 ```
-"#, cli_name!(), r#" activity [--limit N] [--workspace <path>]
+"#, cli_name!(), r#" activity [--limit N] [--agent <name>]
 ```
 
 ### Commit + merge
@@ -850,7 +850,7 @@ Your server can host real email (Linux daemons; your human turns it on in Settin
 ## Activity feed + reviews
 
 ```
-"#, cli_name!(), r#" activity [--limit N] [--workspace <path>]   # recent audit log
+"#, cli_name!(), r#" activity [--limit N] [--agent <name>]       # recent audit log
 "#, cli_name!(), r#" reviews                                     # pending merge reviews
 "#, cli_name!(), r#" review approve|reject|feedback <branch>     # act on a review
 ```

@@ -774,7 +774,7 @@ An attachment is a pointer to the workspace's copy, not a copy: it shows "change
 
 ## View activity
 ```
-"#, cli_name!(), r#" activity [--limit N] [--workspace <path>]
+"#, cli_name!(), r#" activity [--limit N] [--agent <name>]
 ```
 
 ## View connections

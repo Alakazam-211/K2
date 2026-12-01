@@ -67,7 +67,7 @@ REVIEW IN-FLIGHT WORK
                                         Act on a pending review
 
 ACTIVITY
-  activity [--limit N] [--workspace <p>]
+  activity [--limit N] [--agent <name>]
                                         Audit log of workspace events
   commit [-m "..."] [--merge]           AI-assisted commit (--merge to also merge)
 

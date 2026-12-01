@@ -67,6 +67,7 @@ import {
   K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE,
   type ConnectHost,
 } from '@/stores/connect-host'
+import { BRAND_ID } from '@/lib/brand'
 
 function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
   return {
@@ -190,7 +191,7 @@ describe('reviveRemoteSession — dead session + remembered password', () => {
     const whoamiCall = fetchMock.mock.calls.find(([u]) => (u as string).includes('/cli/auth/whoami'))!
     expect(whoamiCall[0]).toBe('https://rpm.k2.dev/cli/auth/whoami?token=stale-tok')
     const init = loginCall[1] as RequestInit
-    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosson', password: 'hunter2' })
+    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosson', password: 'hunter2', app: BRAND_ID })
   })
 
   it('whoami alive → still-valid, no login attempt, token untouched', async () => {

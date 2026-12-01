@@ -8,8 +8,17 @@ fn uid() -> u32 {
     crate::k5_bridge::moved::own_uid()
 }
 
+/// A fresh folder for one test. On Unix the handoff folder made inside it
+/// is set to 0700 below; on Windows nothing makes the system temp folder
+/// private (a runner may share TEMP), so the folder is made in this user's
+/// Local AppData, whose access list is this user's, SYSTEM and
+/// Administrators.
 fn tmp() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("k5-handoff-{}", uuid::Uuid::new_v4()));
+    #[cfg(windows)]
+    let base = dirs::data_local_dir().expect("Local AppData");
+    #[cfg(not(windows))]
+    let base = std::env::temp_dir();
+    let d = base.join(format!("k5-handoff-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }

@@ -2,9 +2,11 @@
 //! every check holds, and nothing a same-user program can fake is enough.
 
 use super::*;
+#[cfg(unix)]
 use crate::k5_bridge::keychain::MemKeychain;
 #[cfg(unix)]
 use crate::k5_bridge::pending::PENDING_FILE;
+#[cfg(unix)]
 use crate::k5_bridge::{APP_STATE_DIR, IMPORT_RECORD};
 
 #[cfg(unix)]

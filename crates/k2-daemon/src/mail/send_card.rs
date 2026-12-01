@@ -117,7 +117,7 @@ fn flat(s: &str) -> String {
 }
 
 fn list(v: &[String]) -> String {
-    v.iter().map(|s| flat(s)).collect::<Vec<_>>().join(", ")
+    v.iter().map(String::as_str).map(flat).collect::<Vec<_>>().join(", ")
 }
 
 /// The draft's header lines, as Settings shows them.

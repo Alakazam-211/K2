@@ -10,14 +10,18 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The fence of workspace `ws` (its writable, read-only and required
-/// paths), each path under `root` spelled `<ROOT>`, sorted.
+/// paths), each path under `root` spelled `<ROOT>`, sorted. The fence
+/// resolves every rule that exists (on macOS a temp home under /var comes
+/// back as /private/var), so `root` is spelled `<ROOT>` both resolved and
+/// as given, the resolved form first since it holds the other.
 fn fence_rebased(home: &Path, k2: &Path, tmp: &Path, ws: &Path, root: &Path) -> [Vec<String>; 3] {
     let env = BTreeMap::new();
     let inputs = crate::agent_fence::ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
     let v = crate::agent_fence::default_view_in(&inputs, &[]).expect("the fence of an agent under the hire root");
-    let r = root.to_string_lossy().into_owned();
+    let real = std::fs::canonicalize(root).expect("the hire root resolves").to_string_lossy().into_owned();
+    let given = root.to_string_lossy().into_owned();
     let rebase = |xs: Vec<String>| {
-        let mut out: Vec<String> = xs.into_iter().map(|x| x.replace(&r, "<ROOT>")).collect();
+        let mut out: Vec<String> = xs.into_iter().map(|x| x.replace(&real, "<ROOT>").replace(&given, "<ROOT>")).collect();
         out.sort();
         out
     };

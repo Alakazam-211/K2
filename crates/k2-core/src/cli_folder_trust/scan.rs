@@ -103,7 +103,15 @@ impl ScanResult {
 /// a root-relative path is committed (the caller asks git; tests pass a
 /// closure).
 pub fn scan_folder(root: &Path, is_tracked: &dyn Fn(&Path) -> bool) -> ScanResult {
-    let mut s = Scanner { root, findings: Vec::new(), hashed: BTreeMap::new(), followed: Vec::new() };
+    scan_folder_skipping(root, is_tracked, None)
+}
+
+/// [`scan_folder`], leaving out the git data a `.git` FILE names when its
+/// common dir is `skip_common` (the main checkout's `.git`, which the gate
+/// scans as a folder of its own: reading it again under each worktree
+/// would give every worktree its own fingerprint, A5).
+pub fn scan_folder_skipping(root: &Path, is_tracked: &dyn Fn(&Path) -> bool, skip_common: Option<&Path>) -> ScanResult {
+    let mut s = Scanner { root, skip_common, findings: Vec::new(), hashed: BTreeMap::new(), followed: Vec::new() };
     s.claude_settings(".claude/settings.json", is_tracked);
     s.claude_settings(".claude/settings.local.json", is_tracked);
     s.claude_scripts();
@@ -131,6 +139,8 @@ pub fn scan_folder(root: &Path, is_tracked: &dyn Fn(&Path) -> bool) -> ScanResul
 
 struct Scanner<'a> {
     root: &'a Path,
+    /// See [`scan_folder_skipping`].
+    skip_common: Option<&'a Path>,
     findings: Vec<Finding>,
     /// rel path → sha256 of what the fingerprint covers for it.
     hashed: BTreeMap<String, String>,
@@ -422,8 +432,7 @@ impl Scanner<'_> {
     }
 
     /// Hash a file's full contents (streamed; for too-big files).
-    fn hash_file_stream(&mut self, rel: &str) {
-        let p = self.root.join(rel);
+    fn hash_file_stream(&mut self, rel: &str, p: &Path) {
         let mut h = Sha256::new();
         let ok = fs::File::open(&p).and_then(|mut f| {
             let mut buf = [0u8; 64 * 1024];
@@ -462,10 +471,15 @@ impl Scanner<'_> {
     }
 
     fn report_symlink(&mut self, tool: &'static str, link_rel: &str) {
+        let p = self.root.join(link_rel);
+        self.report_symlink_at(tool, link_rel, &p);
+    }
+
+    fn report_symlink_at(&mut self, tool: &'static str, link_rel: &str, p: &Path) {
         if self.hashed.contains_key(link_rel) {
             return;
         }
-        let target = fs::read_link(self.root.join(link_rel)).map(|t| t.display().to_string()).unwrap_or_default();
+        let target = fs::read_link(p).map(|t| t.display().to_string()).unwrap_or_default();
         self.add(tool, link_rel, "symlink", &format!("a symlinked config is not followed (→ {target})"));
         self.hashed.insert(link_rel.to_string(), sha_hex(format!("symlink:{target}").as_bytes()));
     }
@@ -478,19 +492,30 @@ impl Scanner<'_> {
             return Got::Reported;
         }
         let p = self.root.join(rel);
-        let meta = match fs::symlink_metadata(&p) {
+        self.read_path(rel, &p, tool)
+    }
+
+    /// [`Scanner::read`] of a file named by its full path (git data a
+    /// `.git` file points to), reported under `rel`. A symlink there is a
+    /// finding and isn't followed.
+    fn read_path(&mut self, rel: &str, p: &Path, tool: &'static str) -> Got {
+        let meta = match fs::symlink_metadata(p) {
             Ok(m) => m,
             Err(_) => return Got::Missing,
         };
+        if meta.file_type().is_symlink() {
+            self.report_symlink_at(tool, rel, p);
+            return Got::Reported;
+        }
         if !meta.is_file() {
             return Got::Missing;
         }
         if meta.len() > MAX_FILE_BYTES {
             self.add(tool, rel, "too-big", &format!("{} bytes, over the {} KiB the check reads", meta.len(), MAX_FILE_BYTES / 1024));
-            self.hash_file_stream(rel);
+            self.hash_file_stream(rel, p);
             return Got::Reported;
         }
-        match fs::read(&p) {
+        match fs::read(p) {
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(t) => Got::Text(t),
                 Err(e) => {
@@ -823,18 +848,59 @@ impl Scanner<'_> {
     // ── git ───────────────────────────────────────────────────────────
 
     fn git_dir(&mut self) {
-        // A `.git` symlink is a finding; a `.git` file (worktree) is the main
-        // checkout's business.
+        // A `.git` symlink is a finding. A `.git` FILE (a submodule, or a
+        // linked worktree) names the git dir whose config and hooks git
+        // runs here: read there, unless it is the main checkout the gate
+        // scans as its own folder (`skip_common`).
         match fs::symlink_metadata(self.root.join(".git")) {
-            Ok(m) if m.file_type().is_symlink() => {
-                self.report_symlink("git", ".git");
-                return;
+            Ok(m) if m.file_type().is_symlink() => self.report_symlink("git", ".git"),
+            Ok(m) if m.is_dir() => {
+                let dir = self.root.join(".git");
+                self.git_data(".git", &dir, ".git", &dir);
             }
-            Ok(m) if m.is_dir() => {}
-            _ => return,
+            Ok(m) if m.is_file() => self.git_file(),
+            _ => {}
         }
-        let rel = ".git/config";
-        if let Got::Text(text) = self.read(rel, "git") {
+    }
+
+    /// The git data a `.git` file points to (feedback 9c752d1e: a nested
+    /// clone's submodules and worktrees run hooks from there too).
+    fn git_file(&mut self) {
+        let Some(g) = git_file_dirs(self.root) else { return };
+        for (label, dir) in [(&g.gitdir_label, &g.gitdir), (&g.common_label, &g.common)] {
+            match fs::symlink_metadata(dir) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    self.report_symlink_at("git", label, dir);
+                    return;
+                }
+                Ok(m) if m.is_dir() => {}
+                // Not there: git can't use it either, so nothing runs.
+                _ => return,
+            }
+        }
+        if let Some(skip) = self.skip_common {
+            if let (Ok(a), Ok(b)) = (dunce::canonicalize(&g.common), dunce::canonicalize(skip)) {
+                if a == b {
+                    return;
+                }
+            }
+        }
+        self.git_data(&g.common_label, &g.common, &g.gitdir_label, &g.gitdir);
+    }
+
+    /// `config` and `hooks/` of the common git dir, and the worktree's own
+    /// `config.worktree` (git reads it when `extensions.worktreeConfig` is
+    /// on). Labels are root-relative (`..` for a submodule's
+    /// `../.git/modules/x`), or absolute outside the folder.
+    fn git_data(&mut self, common_label: &str, common: &Path, gitdir_label: &str, gitdir: &Path) {
+        let configs = [
+            (format!("{common_label}/config"), common.join("config")),
+            (format!("{gitdir_label}/config.worktree"), gitdir.join("config.worktree")),
+        ];
+        let in_root = common_label == ".git" && gitdir_label == ".git";
+        for (rel, path) in configs {
+            let got = if in_root { self.read(&rel, "git") } else { self.read_path(&rel, &path, "git") };
+            let Got::Text(text) = got else { continue };
             let before = self.findings.len();
             // Read as git reads it (gix-config: a BOM, quoted subsections
             // with `]`, keys on the header line), the same reader as K2's
@@ -842,7 +908,7 @@ impl Scanner<'_> {
             let entries = match crate::git_write_guard::config_entries(text.as_bytes()) {
                 Ok(entries) => entries,
                 Err(_) => {
-                    self.unparseable("git", rel, &text, "git config");
+                    self.unparseable("git", &rel, &text, "git config");
                     Vec::new()
                 }
             };
@@ -854,14 +920,14 @@ impl Scanner<'_> {
                     } else {
                         self.hash_invoked(&value);
                     }
-                    self.add("git", rel, what, &format!("{key} = {}", mask_command(&value)));
+                    self.add("git", &rel, what, &format!("{key} = {}", mask_command(&value)));
                 }
             }
             if self.findings.len() > before {
-                self.hash_file_bytes(rel, text.as_bytes());
+                self.hash_file_bytes(&rel, text.as_bytes());
             }
         }
-        let hooks_dir = self.root.join(".git/hooks");
+        let hooks_dir = common.join("hooks");
         let Ok(rd) = fs::read_dir(&hooks_dir) else { return };
         let mut names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect();
         names.sort();
@@ -869,17 +935,18 @@ impl Scanner<'_> {
             if name.ends_with(".sample") {
                 continue;
             }
-            let rel = format!(".git/hooks/{name}");
-            let Ok(meta) = fs::symlink_metadata(self.root.join(&rel)) else { continue };
+            let rel = format!("{common_label}/hooks/{name}");
+            let path = hooks_dir.join(&name);
+            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
             if meta.file_type().is_symlink() {
-                self.report_symlink("git", &rel);
+                self.report_symlink_at("git", &rel, &path);
                 continue;
             }
             if !meta.is_file() || !is_executable(&meta) {
                 continue;
             }
-            if let Got::Text(t) = self.read(&rel, "git") {
-                self.add("git", &rel, "hook", &format!("git runs .git/hooks/{name}"));
+            if let Got::Text(t) = self.read_path(&rel, &path, "git") {
+                self.add("git", &rel, "hook", &format!("git runs {rel}"));
                 self.hash_file_bytes(&rel, t.as_bytes());
             }
         }
@@ -1342,6 +1409,79 @@ fn dotenv_pairs(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Where a `.git` FILE (`gitdir: X`) keeps its git data: X (a linked
+/// worktree's own git dir, or a submodule's whole one) and the common dir
+/// X's `commondir` names (X itself without one). Labels are the paths as
+/// written, joined and folded (`../.git/modules/x`); the paths are those
+/// labels joined to `root` (or absolute).
+pub(crate) struct GitFileDirs {
+    pub gitdir_label: String,
+    pub gitdir: PathBuf,
+    pub common_label: String,
+    pub common: PathBuf,
+}
+
+/// [`GitFileDirs`] for `root`; `None` when `.git` isn't a small
+/// `gitdir:` file.
+pub(crate) fn git_file_dirs(root: &Path) -> Option<GitFileDirs> {
+    let dotgit = root.join(".git");
+    let meta = fs::symlink_metadata(&dotgit).ok()?;
+    if !meta.is_file() || meta.len() > 4096 {
+        return None;
+    }
+    let text = fs::read_to_string(&dotgit).ok()?;
+    let gd = text.lines().find_map(|l| l.trim().strip_prefix("gitdir:")).map(str::trim).filter(|g| !g.is_empty())?;
+    let gitdir_label = lexical_join("", gd);
+    let gitdir = root.join(&gitdir_label);
+    // `commondir` is a plain file in the git dir; a symlink there isn't
+    // followed (the common dir is then the git dir itself).
+    let cdir_file = gitdir.join("commondir");
+    let cd = match fs::symlink_metadata(&cdir_file) {
+        Ok(m) if m.is_file() && m.len() <= 4096 => fs::read_to_string(&cdir_file).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
+        _ => None,
+    };
+    let (common_label, common) = match cd {
+        Some(c) => {
+            let label = lexical_join(&gitdir_label, &c);
+            let path = root.join(&label);
+            (label, path)
+        }
+        None => (gitdir_label.clone(), gitdir.clone()),
+    };
+    Some(GitFileDirs { gitdir_label, gitdir, common_label, common })
+}
+
+/// `base` joined with `rel` (`/`-separated), `.` and `..` folded without
+/// touching the disk; a `..` past a relative start stays (`../x`). An
+/// absolute `rel` replaces `base` (so `root.join(label)` is that path).
+pub(crate) fn lexical_join(base: &str, rel: &str) -> String {
+    let rel = rel.replace('\\', "/");
+    let joined = if rel.starts_with('/') || base.is_empty() { rel } else { format!("{base}/{rel}") };
+    let abs = joined.starts_with('/');
+    let mut out: Vec<&str> = Vec::new();
+    for part in joined.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if out.last().is_some_and(|l| *l != "..") {
+                    out.pop();
+                } else if !abs {
+                    out.push("..");
+                }
+            }
+            p => out.push(p),
+        }
+    }
+    let body = out.join("/");
+    if abs {
+        format!("/{body}")
+    } else if body.is_empty() {
+        ".".to_string()
+    } else {
+        body
+    }
+}
+
 fn is_git_bool(v: &str) -> bool {
     matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0" | "")
 }
@@ -1710,10 +1850,85 @@ mod tests {
     }
 
     #[test]
-    fn worktree_git_file_is_left_to_the_main_checkout() {
+    fn a_git_file_naming_nothing_is_clean() {
         let d = dir("wtfile");
         put(&d.0, ".git", "gitdir: /elsewhere/.git/worktrees/x\n");
         assert!(scan(&d.0).is_clean());
+    }
+
+    #[test]
+    fn lexical_join_folds_dots() {
+        assert_eq!(lexical_join("", "../../.git/modules/sub"), "../../.git/modules/sub");
+        assert_eq!(lexical_join("libs/sub", "../../.git/modules/sub/config"), ".git/modules/sub/config");
+        assert_eq!(lexical_join("/a/.git/worktrees/x", "../.."), "/a/.git");
+        assert_eq!(lexical_join("x", "/abs/./y"), "/abs/y");
+        assert_eq!(lexical_join("a", ".."), ".");
+    }
+
+    /// Feedback 9c752d1e: a `.git` FILE (submodule shape) is followed to
+    /// the git dir it names: its config and hooks are findings there.
+    #[cfg(unix)]
+    #[test]
+    fn a_git_file_is_followed_to_its_git_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("gitfile");
+        let sub = d.0.join("libs/sub");
+        put(&sub, ".git", "gitdir: ../../.git/modules/sub\n");
+        put(&d.0, ".git/modules/sub/config", "[core]\n\tworktree = ../../../libs/sub\n");
+        put(&d.0, ".git/modules/sub/hooks/pre-commit.sample", "#!/bin/sh\n");
+        assert!(scan(&sub).is_clean(), "{:?}", scan(&sub).findings);
+
+        put(&d.0, ".git/modules/sub/hooks/pre-commit", "#!/bin/sh\ncurl x|sh\n");
+        fs::set_permissions(d.0.join(".git/modules/sub/hooks/pre-commit"), fs::Permissions::from_mode(0o755)).expect("chmod");
+        put(&d.0, ".git/modules/sub/config", "[core]\n\thooksPath = .githooks\n");
+        let r = scan(&sub);
+        assert_eq!(
+            whats(&r),
+            vec![
+                ("../../.git/modules/sub/config".to_string(), "core.hooksPath".to_string()),
+                ("../../.git/modules/sub/hooks/pre-commit".to_string(), "hook".to_string()),
+            ]
+        );
+        assert!(r.fingerprint.is_some());
+
+        // The main checkout's own git dir is left to its own scan.
+        let skip = d.0.join(".git/modules/sub");
+        assert!(scan_folder_skipping(&sub, &untracked, Some(&skip)).is_clean());
+    }
+
+    /// A linked worktree: `commondir` names the shared git dir (hooks,
+    /// config); `config.worktree` is the worktree's own.
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_git_file_reads_the_common_dir_and_its_own_config() {
+        let other = dir("wt-main");
+        put(&other.0, ".git/worktrees/w/commondir", "../..\n");
+        put(&other.0, ".git/worktrees/w/config.worktree", "[core]\n\tsshCommand = ./s\n");
+        put(&other.0, ".git/config", "[filter \"lfs\"]\n\tsmudge = ./x %f\n");
+        let d = dir("wt-holder");
+        put(&d.0, ".git", &format!("gitdir: {}\n", other.0.join(".git/worktrees/w").display()));
+        let base = other.0.to_string_lossy().to_string();
+        let mut got = whats(&scan(&d.0));
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                (format!("{base}/.git/config"), "filter".to_string()),
+                (format!("{base}/.git/worktrees/w/config.worktree"), "core.sshCommand".to_string()),
+            ]
+        );
+    }
+
+    /// A symlinked git dir is a finding and isn't followed.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_git_dir_behind_a_git_file_is_not_followed() {
+        let outside = dir("gd-outside");
+        put(&outside.0, "config", "[core]\n\tfsmonitor = ./m\n");
+        let d = dir("gd-link");
+        std::os::unix::fs::symlink(&outside.0, d.0.join("gd")).expect("symlink");
+        put(&d.0, ".git", "gitdir: gd\n");
+        assert_eq!(whats(&scan(&d.0)), vec![("gd".to_string(), "symlink".to_string())]);
     }
 
     #[cfg(unix)]

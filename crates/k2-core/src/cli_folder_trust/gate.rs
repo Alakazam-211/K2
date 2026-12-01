@@ -35,7 +35,10 @@
 //! finding): Gemini and Cursor let a nested clone inherit the parent's
 //! trust, so K2 trusting the parent trusts them too. Nested findings are kept for the CLIs that
 //! inherit (Gemini, Cursor, and Claude's settings files, which Cursor
-//! also runs). A clone made later is seen at the next scan; the daemon's
+//! also runs), and git's own (hooks, fsmonitor, filters…: an agent's
+//! `git commit` in a nested clone runs them, feedback 9c752d1e). A nested
+//! submodule's or worktree's `.git` file is followed to the git dir it
+//! names, wherever that is. A clone made later is seen at the next scan; the daemon's
 //! watcher re-scans folders with live sessions.
 //!
 //! **Re-scan on change (U0 finding 1).** Claude reloads `hooks` and
@@ -84,8 +87,10 @@ const NESTED_SKIP: &[&str] = &[".git", "node_modules", "target", "__pycache__", 
 /// Folders between the cwd and its work tree top that are scanned.
 const MAX_BETWEEN: usize = 8;
 /// Tools whose settings a nested clone inherits through the parent's
-/// trust (U0 Q4: Gemini and Cursor; Cursor also runs `.claude` hooks).
-const NESTED_TOOLS: &[&str] = &["gemini", "cursor", "claude"];
+/// trust (U0 Q4: Gemini and Cursor; Cursor also runs `.claude` hooks), and
+/// git, whose hooks and config run for any CLI's `git` in the nested
+/// clone, as they do at the top (feedback 9c752d1e).
+const NESTED_TOOLS: &[&str] = &["gemini", "cursor", "claude", "git"];
 /// The marker a refusal leaves in an error string (see [`Refusal::to_error_string`]).
 const TOKEN_OPEN: &str = "[k2ft:";
 /// The one skip a gated spawn may pass: a test build whose HOME isn't a
@@ -634,14 +639,30 @@ fn scan_signature(root: &Path, inputs: &[String]) -> Option<Vec<Stamp>> {
     }
     top.sort();
     out.extend(top.iter().map(|p| stamp_of(p)));
-    for rel in [".git/config", ".git/index"] {
+    for rel in [".git/config", ".git/config.worktree", ".git/index"] {
         out.push(stamp_of(&root.join(rel)));
     }
-    // A worktree's index lives in its gitdir.
-    if let Ok(text) = std::fs::read_to_string(root.join(".git")) {
-        if let Some(g) = text.lines().find_map(|l| l.trim().strip_prefix("gitdir:")).map(str::trim) {
-            let g = if Path::new(g).is_absolute() { PathBuf::from(g) } else { root.join(g) };
-            out.push(stamp_of(&g.join("index")));
+    // A `.git` file's git data (a worktree's index; a submodule's or
+    // another repo's config and hooks, which the scan reads there).
+    if let Some(g) = scan::git_file_dirs(root) {
+        for p in [
+            g.gitdir.clone(),
+            g.gitdir.join("index"),
+            g.gitdir.join("commondir"),
+            g.gitdir.join("config.worktree"),
+            g.common.clone(),
+            g.common.join("config"),
+            g.common.join("hooks"),
+        ] {
+            out.push(stamp_of(&p));
+        }
+        if let Ok(rd) = std::fs::read_dir(g.common.join("hooks")) {
+            let mut hooks: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+            if hooks.len() > SIG_MAX {
+                return None;
+            }
+            hooks.sort();
+            out.extend(hooks.iter().map(|p| stamp_of(p)));
         }
     }
     for d in SIG_DIRS {
@@ -702,7 +723,7 @@ fn settled(sig: &[Stamp], started: i64) -> bool {
     sig.iter().all(|s| s.4 < started - RACY_SECS)
 }
 
-type ScanCache = Mutex<HashMap<PathBuf, (Vec<Stamp>, scan::ScanResult)>>;
+type ScanCache = Mutex<HashMap<(PathBuf, Option<PathBuf>), (Vec<Stamp>, scan::ScanResult)>>;
 type NestedCache = Mutex<HashMap<(PathBuf, Option<PathBuf>), (Vec<Stamp>, NestedWalk)>>;
 
 fn scan_cache() -> &'static ScanCache {
@@ -723,10 +744,12 @@ pub(crate) fn cache_hits() -> usize {
     CACHE_HITS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// [`scan::scan_folder`] with git's tracked check, from the cache when
-/// nothing it read has changed.
-fn scan_cached(root: &Path) -> scan::ScanResult {
-    let cached = scan_cache().lock().unwrap_or_else(|e| e.into_inner()).get(root).cloned();
+/// [`scan::scan_folder_skipping`] with git's tracked check, from the cache
+/// when nothing it read has changed. `skip_common`: the verified main
+/// checkout's `.git` (scanned as a folder of its own).
+fn scan_cached(root: &Path, skip_common: Option<&Path>) -> scan::ScanResult {
+    let key = (root.to_path_buf(), skip_common.map(Path::to_path_buf));
+    let cached = scan_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
     if let Some((sig, result)) = cached {
         if scan_signature(root, &result.inputs).as_ref() == Some(&sig) {
             CACHE_HITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -735,14 +758,14 @@ fn scan_cached(root: &Path) -> scan::ScanResult {
     }
     let started = now_secs();
     let tracked = |rel: &Path| git_tracked(root, rel);
-    let result = scan::scan_folder(root, &tracked);
+    let result = scan::scan_folder_skipping(root, &tracked, skip_common);
     if let Some(sig) = scan_signature(root, &result.inputs) {
         if settled(&sig, started) {
             let mut g = scan_cache().lock().unwrap_or_else(|e| e.into_inner());
             if g.len() >= CACHE_MAX {
                 g.clear();
             }
-            g.insert(root.to_path_buf(), (sig, result.clone()));
+            g.insert(key, (sig, result.clone()));
         }
     }
     result
@@ -769,6 +792,19 @@ fn nested_cached(root: &Path, main: Option<&Path>) -> NestedWalk {
         g.insert(key, (sig, walk.clone()));
     }
     walk
+}
+
+/// A finding's file under its tree's label: `..` folded (a submodule's
+/// `sub/../.git/modules/sub/config` is `.git/modules/sub/config`), an
+/// absolute path (git data outside the folder) as it is.
+fn labelled(label: &str, file: &str) -> String {
+    if file.starts_with('/') || label.is_empty() {
+        return file.to_string();
+    }
+    if file.split('/').any(|p| p == "..") {
+        return scan::lexical_join(label.trim_end_matches('/'), file);
+    }
+    format!("{label}{file}")
 }
 
 fn label_for(root: &Path, cwd: &Path) -> String {
@@ -836,14 +872,17 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
     // fingerprint, so one "Trust it" covers both (A5). Nested repos keep
     // their position (an inherited clone is a different thing).
     let mut prints: BTreeSet<String> = BTreeSet::new();
+    // A `.git` file that is a verified worktree of the main checkout
+    // leaves its git data to the main checkout's own scan.
+    let skip_common = common.as_ref().map(|c| c.join(".git"));
     for root in &uniq {
-        let r = scan_cached(root);
+        let r = scan_cached(root, skip_common.as_deref());
         let label = label_for(root, &cwd);
         if let Some(fp) = &r.fingerprint {
             prints.insert(fp.clone());
         }
         for mut f in r.findings {
-            f.file = format!("{label}{}", f.file);
+            f.file = labelled(&label, &f.file);
             findings.push(f);
         }
     }
@@ -869,7 +908,7 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
                 continue;
             }
             seen_nested.push(repo.clone());
-            let r = scan_cached(&repo);
+            let r = scan_cached(&repo, skip_common.as_deref());
             let nested_fp = r.fingerprint.clone().unwrap_or_default();
             let kept: Vec<Finding> = r.findings.into_iter().filter(|f| NESTED_TOOLS.contains(&f.tool)).collect();
             if kept.is_empty() {
@@ -880,7 +919,7 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
             // risky files), at its position: a change there asks again.
             prints.insert(format!("nested:{label}:{nested_fp}"));
             for mut f in kept {
-                f.file = format!("{label}{}", f.file);
+                f.file = labelled(&label, &f.file);
                 f.detail = super::scan::clip_detail(&format!("nested repo: {}", f.detail));
                 findings.push(f);
             }

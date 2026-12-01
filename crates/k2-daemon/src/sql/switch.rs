@@ -234,7 +234,7 @@ impl Drop for DbBusy {
 /// it changes nothing and answers the moment and what would be lost.
 pub fn switch(ops: &dyn SystemOps, secrets: &dyn SecretStore, db: &str, to_spec: &str, confirm: bool, by: &str) -> Result<Value, EnsureError> {
     if !db_name_ok(db) {
-        return Err(EnsureError::Usage(format!("{db:?} is not a K2 database name")));
+        return Err(EnsureError::Usage(format!("{db:?} is not a {} database name", k2_core::brand::PRODUCT_NAME)));
     }
     let (id, project) = active_row(db)?;
     let from = cluster::for_db(db).map_err(EnsureError::NotFound)?;
@@ -275,9 +275,10 @@ pub fn switch(ops: &dyn SystemOps, secrets: &dyn SecretStore, db: &str, to_spec:
         Direction::Restore { moment } => (
             *moment,
             format!(
-                "{db} goes back to {} UTC: every write to it on {} after that moment is left behind there (the cluster is kept, closed, for a rollback); logins and passwords go back to that moment too, so K2 sets each App's again",
+                "{db} goes back to {} UTC: every write to it on {} after that moment is left behind there (the cluster is kept, closed, for a rollback); logins and passwords go back to that moment too, so {} sets each App's again",
                 token(*moment),
-                from.label()
+                from.label(),
+                k2_core::brand::PRODUCT_NAME
             ),
         ),
         Direction::Rollback { since } => (

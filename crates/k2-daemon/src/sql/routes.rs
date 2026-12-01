@@ -17,7 +17,7 @@ use super::sysops::{RealSystemOps, SystemOps};
 #[cfg(test)]
 use super::sysops::FakeSystemOps;
 use k2_core::brand::CLI_NAME;
-use k2_core::cli_name;
+use k2_core::{cli_name, product_name};
 
 pub(crate) fn err_json(status: &'static str, code: &str, hint: impl Into<String>) -> CliResponse {
     CliResponse {
@@ -582,7 +582,7 @@ pub fn handle_dsn(params: &HashMap<String, String>) -> CliResponse {
     let reveal = truthy_param(params, "reveal");
     let as_name = params.get("as").map(|s| s.trim()).filter(|s| !s.is_empty());
     if as_name.is_some() && !truthy_param(params, "ref") {
-        return err_json("400 Bad Request", "usage", "--as names the reference --ref keeps: k2 db dsn --ref --db <name> --as NAME");
+        return err_json("400 Bad Request", "usage", concat!("--as names the reference --ref keeps: ", cli_name!(), " db dsn --ref --db <name> --as NAME"));
     }
     if let Some(spec) = params.get("db").map(|s| s.trim()).filter(|s| !s.is_empty()) {
         if test || migrator {
@@ -649,11 +649,11 @@ pub(crate) fn dsn_answer(mut v: serde_json::Value, reveal: bool) -> serde_json::
         }
     }
     v["dsnHasPassword"] = serde_json::json!(false);
-    v["dsnHint"] = serde_json::json!(
-        "no password shown: run a command with it (k2 db run [--db <name>] -- <cmd> gives it DATABASE_URL), keep it in the vault \
-         (k2 db dsn --ref [--db <name>]), give it to an App (k2 app db connect <app> --db <name>), or print it on purpose \
-         (k2 db dsn --reveal)"
-    );
+    v["dsnHint"] = serde_json::json!(concat!(
+        "no password shown: run a command with it (", cli_name!(), " db run [--db <name>] -- <cmd> gives it DATABASE_URL), keep it in the vault (",
+        cli_name!(), " db dsn --ref [--db <name>]), give it to an App (", cli_name!(), " app db connect <app> --db <name>), or print it on purpose (",
+        cli_name!(), " db dsn --reveal)"
+    ));
     v
 }
 
@@ -685,7 +685,7 @@ fn dsn_ref_named(project_id: &str, v: &serde_json::Value, name: &str) -> CliResp
     r.default_delivery = Some(k2_vault::Delivery::Env);
     r.delivery_ceiling = Some(k2_vault::Delivery::Env);
     r.origin = "system:db".into();
-    r.description = "this workspace's database (k2 db dsn --ref)".into();
+    r.description = concat!("this workspace's database (", cli_name!(), " db dsn --ref)").into();
     r.mode = k2_vault::PutMode::Upsert;
     r.idempotent = true;
     r.human_given_override = Some(false);
@@ -709,7 +709,7 @@ fn dsn_ref_named(project_id: &str, v: &serde_json::Value, name: &str) -> CliResp
 /// default needs the versions switch (PA8). Answers `{name, major, ref}`.
 pub(crate) fn create_for_app_install(project_id: &str, path: &str, major: u32, agent: bool) -> Result<serde_json::Value, (u16, &'static str, String)> {
     if !sql_supported() {
-        return Err((409, "requires_unmet", "the App needs a Postgres database, and K2 runs Postgres on Linux boxes only".into()));
+        return Err((409, "requires_unmet", concat!("the App needs a Postgres database, and ", product_name!(), " runs Postgres on Linux boxes only").into()));
     }
     if agent {
         let mode = k2_core::workspace::settings::db_agent_access_for_path(path);
@@ -741,7 +741,7 @@ pub(crate) fn create_for_app_install(project_id: &str, path: &str, major: u32, a
         return Err((
             500,
             "vault",
-            format!("database {name} was created on Postgres {major}, but its DATABASE_URL reference wasn't kept: {} — run k2 db dsn --ref", body["hint"].as_str().unwrap_or(&r.body)),
+            format!("database {name} was created on Postgres {major}, but its DATABASE_URL reference wasn't kept: {} — run {} db dsn --ref", body["hint"].as_str().unwrap_or(&r.body), CLI_NAME),
         ));
     }
     Ok(serde_json::json!({ "name": name, "major": v["major"], "ref": body["ref"], "created": true }))
@@ -761,7 +761,7 @@ pub(crate) fn create_for_app_connect(
     name: Option<&str>,
 ) -> Result<String, (u16, &'static str, String)> {
     if !sql_supported() && !cfg!(test) {
-        return Err((409, "app_db_no_postgres", "K2 runs Postgres on Linux boxes only".into()));
+        return Err((409, "app_db_no_postgres", concat!(product_name!(), " runs Postgres on Linux boxes only").into()));
     }
     let path = {
         let db = k2_core::db::shared();
@@ -948,7 +948,7 @@ pub fn handle_drop(body: &[u8]) -> CliResponse {
         return err_json(
             "400 Bad Request",
             "usage",
-            "drop requires {\"yes\": true} (CLI: k2 db drop --yes)",
+            concat!("drop requires {\"yes\": true} (CLI: ", cli_name!(), " db drop --yes)"),
         );
     }
     let (_path, project_id) = match resolve_caller(&b.project) {
@@ -957,7 +957,7 @@ pub fn handle_drop(body: &[u8]) -> CliResponse {
     };
     if b.test {
         if b.db().is_some() {
-            return err_json("400 Bad Request", "usage", "k2 db drop --test does not take --db (one test database per workspace)");
+            return err_json("400 Bad Request", "usage", concat!(cli_name!(), " db drop --test does not take --db (one test database per workspace)"));
         }
         if grant_path_blocks_test(&project_id) {
             return test_db_forbidden();
@@ -1683,7 +1683,7 @@ pub fn handle_grant(body: &[u8]) -> CliResponse {
         return err_json(
             "400 Bad Request",
             "usage",
-            "missing 'db' — database id or name ('k2 db list')",
+            concat!("missing 'db' — database id or name ('", cli_name!(), " db list')"),
         );
     }
     if b.level.trim().is_empty() {
@@ -1749,7 +1749,7 @@ pub fn handle_revoke(body: &[u8]) -> CliResponse {
         return err_json(
             "400 Bad Request",
             "usage",
-            "missing 'db' — database id or name ('k2 db list')",
+            concat!("missing 'db' — database id or name ('", cli_name!(), " db list')"),
         );
     }
     let grantee = match resolve_grantee(&b.project) {
@@ -1794,7 +1794,7 @@ pub fn handle_bind(body: &[u8]) -> CliResponse {
         return err_json(
             "400 Bad Request",
             "usage",
-            "missing 'role' — k2 db bind --role <pg_role>",
+            concat!("missing 'role' — ", cli_name!(), " db bind --role <pg_role>"),
         );
     }
     let project_id = if b.project.trim().is_empty() {

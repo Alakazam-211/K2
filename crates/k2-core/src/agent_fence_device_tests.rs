@@ -60,8 +60,8 @@ fn blocked_entry() -> ! {
         sockblock: Some(BlockSpec { mode: BlockMode::Enforce, hook_sock: None, k2_uid: uid, tmp_dir: std::env::var(BLOCK_TMP).unwrap(), log: std::env::var(BLOCK_LOG).unwrap(), allow: vec![] }),
         terminals: None,
     };
-    std::env::set_var(ENV_SPEC, spec_json(&spec).expect("the spec"));
-    std::env::set_var(CHILD, "blocked-inner");
+    let _spec = crate::test_env::EnvVar::set(ENV_SPEC, spec_json(&spec).expect("the spec"));
+    let _child = crate::test_env::EnvVar::set(CHILD, "blocked-inner");
     let exe = std::env::current_exe().unwrap().into_os_string();
     let args: Vec<std::ffi::OsString> =
         [exe.clone(), ARG.into(), "--".into(), exe, "--exact".into(), NAME.into(), "--ignored".into(), "--nocapture".into(), "--test-threads=1".into()].into();
@@ -471,8 +471,8 @@ fn terminal_devices_in_the_cgroup() {
     std::fs::set_permissions(&block_tmp, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     made.files.push(block_log.clone());
     made.files.push(block_tmp.join("tmux"));
-    std::env::set_var(BLOCK_TMP, &block_tmp);
-    std::env::set_var(BLOCK_LOG, &block_log);
+    let _block_tmp_env = crate::test_env::EnvVar::set(BLOCK_TMP, &block_tmp);
+    let _block_log_env = crate::test_env::EnvVar::set(BLOCK_LOG, &block_log);
     // Each session in a fresh cgroup, with and without the program.
     let mut report = String::new();
     let mut results: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();

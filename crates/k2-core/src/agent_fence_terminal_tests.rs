@@ -138,8 +138,8 @@ fn child_entry() {
     if let Ok(argv) = std::env::var(HELPER_ENV) {
         let mut args: Vec<std::ffi::OsString> = vec!["k2-test-helper".into(), ARG.into(), "--".into()];
         args.extend(argv.split(SEP).map(std::ffi::OsString::from));
-        // SAFETY: the variable is ours; the helper reads its spec from ENV_SPEC.
-        unsafe { std::env::remove_var(HELPER_ENV) };
+        // The variable is ours; the helper reads its spec from ENV_SPEC.
+        let _helper = crate::test_env::EnvVar::remove(HELPER_ENV);
         std::process::exit(run_from_args(&args));
     }
     if std::env::var(PROGRAM_ENV).as_deref() == Ok("checks") {

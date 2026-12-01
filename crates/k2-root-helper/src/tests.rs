@@ -732,6 +732,7 @@ fn user_scope_units_are_asked_through_the_user_manager() {
             "-p",
             "MainPID",
             "--value",
+            "--",
             "k2-daemon.service"
         ]
     );
@@ -763,6 +764,7 @@ fn user_scope_falls_back_to_the_private_socket_without_a_user_bus() {
             "-p",
             "MainPID",
             "--value",
+            "--",
             "k2-daemon.service"
         ]
     );

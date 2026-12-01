@@ -217,7 +217,7 @@ fn a_fenced_build_uses_its_own_caches_on_a_real_kernel() {
     }
     let proj = ws.join("proj");
     std::fs::create_dir_all(proj.join("src")).unwrap();
-    std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"1\"\n").unwrap();
+    std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n# Its own workspace (the scratch sits inside another checkout).\n[workspace]\n\n[dependencies]\nitoa = \"1\"\n").unwrap();
     std::fs::write(proj.join("src/main.rs"), "fn main() { println!(\"built {}\", itoa::Buffer::new().format(42)); }\n").unwrap();
     let env = BTreeMap::from([("PATH".to_string(), std::env::var("PATH").unwrap())]);
     let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };

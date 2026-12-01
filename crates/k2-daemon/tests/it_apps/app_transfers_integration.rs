@@ -506,6 +506,11 @@ async fn a_thread_video_streams_from_the_door_with_the_saves_rights() {
     assert_eq!(first.h("Content-Type"), Some("video/webm"));
     assert_eq!(first.h("Accept-Ranges"), Some("bytes"));
     assert_eq!(first.body.as_slice(), &clip[..2]);
+    // Hardened: no sniffing, nothing runs if opened as a page, and the
+    // query's token never leaves in a Referer.
+    assert_eq!(first.h("X-Content-Type-Options"), Some("nosniff"));
+    assert_eq!(first.h("Referrer-Policy"), Some("no-referrer"));
+    assert!(first.headers.values().any(|v| v == "sandbox"), "CSP sandbox: {:?}", first.headers);
     let seek = door(port, "GET", &link, None, &[("Range", "bytes=250000-".into())], b"").await;
     assert_eq!(seek.status, 206);
     assert_eq!(seek.h("Content-Range"), Some("bytes 250000-299999/300000"));

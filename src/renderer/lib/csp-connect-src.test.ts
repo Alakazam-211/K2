@@ -113,17 +113,20 @@ describe('shipped Tauri media-src', () => {
     return dir.slice('media-src '.length).split(/\s+/).filter(Boolean)
   }
 
-  it('lets a player stream the transfer door on the local daemon, a LAN host and Connect', () => {
+  it('lets a player stream the transfer door on the local daemon and over Connect, nowhere else', () => {
     const sources = mediaSrc(shippedCsp()).filter((s) => s !== "'self'")
     for (const url of [
       'http://127.0.0.1:47291/_k2/transfers/downloads/abc?token=k2dn_x',
       'http://localhost:47291/_k2/transfers/downloads/abc?token=k2dn_x',
-      'http://192.168.1.20:47291/_k2/transfers/downloads/abc?token=k2dn_x',
       'https://rosson.k2.dev/_k2/transfers/downloads/abc?token=k2dn_x',
       'https://acme.k5.dev/_k2/transfers/downloads/abc?token=k2dn_x',
     ]) {
       expect(connectSrcAllows(sources, url), url).toBe(true)
     }
+    // No wildcard host: a plain-HTTP LAN server's video opens in a tab.
+    expect(sources).not.toContain('*')
+    expect(sources).not.toContain('http://*:*')
+    expect(connectSrcAllows(sources, 'http://192.168.1.20:47291/_k2/transfers/downloads/abc')).toBe(false)
     expect(connectSrcAllows(sources, 'https://evil.example.com/a.mp4')).toBe(false)
     // Blob and data URLs still play (the file tab's media viewer).
     expect(sources).toEqual(expect.arrayContaining(['blob:', 'data:', 'asset:']))

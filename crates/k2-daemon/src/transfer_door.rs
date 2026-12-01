@@ -144,6 +144,14 @@ impl Drop for Slot {
 
 // ── answers ──────────────────────────────────────────────────────────
 
+/// On every door answer (0.46.20, Thread media): the declared type is the
+/// type (no sniffing into script), a file opened as a page runs nothing and
+/// reaches nothing (a sandboxed, unique origin), and the token in a link's
+/// query never leaves in a Referer.
+const HARDEN: &str = "X-Content-Type-Options: nosniff\r\n\
+Content-Security-Policy: sandbox\r\n\
+Referrer-Policy: no-referrer\r\n";
+
 /// CORS for a bundled page (`tauri://localhost`) calling an App's address:
 /// the token is a bearer, never a cookie, so any origin may send it.
 const CORS: &str = "Access-Control-Allow-Origin: *\r\n\
@@ -186,7 +194,7 @@ fn head_text(a: &Answer, body_len: u64) -> String {
             out.push_str(&format!("{k}: {v}\r\n"));
         }
     }
-    out.push_str(&format!("Content-Length: {body_len}\r\nCache-Control: no-store\r\n{CORS}Connection: close\r\n\r\n"));
+    out.push_str(&format!("Content-Length: {body_len}\r\nCache-Control: no-store\r\n{HARDEN}{CORS}Connection: close\r\n\r\n"));
     out
 }
 
@@ -614,5 +622,18 @@ mod tests {
         let h = head_text(&a, 2);
         assert!(!h.contains("Set-Cookie"), "{h}");
         assert!(h.contains("Connection: close\r\n\r\n"));
+    }
+
+    #[test]
+    fn every_door_answer_is_hardened() {
+        for a in [
+            Answer { status: "206 Partial Content", headers: Vec::new(), body: Vec::new() }.header("Content-Type", "video/mp4"),
+            Answer::refusal("416 Range Not Satisfiable", "bad_range", "x", None),
+        ] {
+            let h = head_text(&a, 2);
+            assert!(h.contains("\r\nX-Content-Type-Options: nosniff\r\n"), "{h}");
+            assert!(h.contains("\r\nContent-Security-Policy: sandbox\r\n"), "{h}");
+            assert!(h.contains("\r\nReferrer-Policy: no-referrer\r\n"), "{h}");
+        }
     }
 }

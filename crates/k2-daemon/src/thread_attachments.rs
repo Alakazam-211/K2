@@ -473,9 +473,38 @@ pub(crate) fn serve(
     }
 }
 
+/// The types an untyped attachment may be served as by its name: passive
+/// media only (raster pictures, video, sound). Never a type a browser runs
+/// or renders as a document (HTML, SVG, XML, JSON, script, PDF): an old or
+/// crafted untyped `page.html` stays `application/octet-stream`.
+pub(crate) const PASSIVE_BY_NAME: &[&str] = &[
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "image/x-icon",
+    "image/bmp",
+    "image/heic",
+    "image/heif",
+    "image/tiff",
+    "video/mp4",
+    "video/quicktime",
+    "video/webm",
+    "video/ogg",
+    "audio/ogg",
+    "audio/mpeg",
+    "audio/mp4",
+    "audio/aac",
+    "audio/wav",
+    "audio/flac",
+];
+
 /// The content type to serve `a` as when its stored one is unknown (empty
-/// or `application/octet-stream`) and its name says better (0.46.20: the
-/// media types joined the table). `None` = serve the stored type.
+/// or `application/octet-stream`) and its name names passive media
+/// ([`PASSIVE_BY_NAME`]; 0.46.20: the media types joined the table).
+/// `None` = serve the stored type (an empty one as
+/// `application/octet-stream`, [`door_mime`]).
 pub(crate) fn served_mime(a: &ThreadAttachment) -> Option<String> {
     let stored = a.mime.trim();
     if !stored.is_empty() && stored != "application/octet-stream" {
@@ -483,7 +512,15 @@ pub(crate) fn served_mime(a: &ThreadAttachment) -> Option<String> {
     }
     let name = if a.name.trim().is_empty() { a.path.as_str() } else { a.name.as_str() };
     let by_name = att::mime_for_name(name);
-    (by_name != "application/octet-stream" && by_name != stored).then(|| by_name.to_string())
+    PASSIVE_BY_NAME.contains(&by_name).then(|| by_name.to_string()) // passive-only upgrade
+}
+
+/// The type the transfer door serves `a` as: its (served) type, and an
+/// empty one as `application/octet-stream`, never a type guessed from the
+/// name (`serve` already upgraded passive media).
+pub(crate) fn door_mime(a: &ThreadAttachment) -> String {
+    let m = a.mime.trim();
+    if m.is_empty() { "application/octet-stream".to_string() } else { m.to_string() }
 }
 
 /// Mint the download grant for an attachment that passed `serve`'s checks.
@@ -521,7 +558,7 @@ fn token(
     } else {
         a.name.clone()
     };
-    let mime = if a.mime.trim().is_empty() { k2_core::fs_commands::mime_for_name(&name).to_string() } else { a.mime.clone() };
+    let mime = door_mime(a);
     match ft::mint_download(&ft::downloads_dir(), holder, canon, name, mime, recheck, ttl, ft::now_secs()) {
         Ok((g, tok)) => {
             audit("thread.attachment.token", who.unwrap_or("owner"), format!("project={project_id} rel={:?} id={}", a.path, g.id));
@@ -812,6 +849,27 @@ mod tests {
         assert_eq!(served_mime(&attachment("clip.mp4", "video/mp4")), None);
         // An unknown name stays unknown.
         assert_eq!(served_mime(&attachment("blob.xyz", "application/octet-stream")), None);
+    }
+
+    #[test]
+    fn an_untyped_active_or_document_type_stays_octet_stream() {
+        // An old or crafted untyped file named as a page, a picture that is
+        // markup, data or a document is never served as that type.
+        for name in ["page.html", "page.htm", "x.svg", "feed.xml", "data.json", "run.js", "doc.pdf"] {
+            for stored in ["application/octet-stream", ""] {
+                let a = attachment(name, stored);
+                assert_eq!(served_mime(&a), None, "{name} stored {stored:?}");
+                let served = ThreadAttachment { mime: served_mime(&a).unwrap_or_else(|| a.mime.clone()), ..a.clone() };
+                assert_eq!(door_mime(&served), "application/octet-stream", "{name} stored {stored:?}");
+            }
+        }
+        // Every type the by-name upgrade may give is passive media.
+        for m in PASSIVE_BY_NAME {
+            assert!(m.starts_with("image/") || m.starts_with("video/") || m.starts_with("audio/"), "{m}");
+            assert!(!m.contains("svg") && !m.contains("xml"), "{m}");
+        }
+        // A typed attachment keeps its type at the door.
+        assert_eq!(door_mime(&attachment("clip.webm", "video/webm")), "video/webm");
     }
 
     #[test]

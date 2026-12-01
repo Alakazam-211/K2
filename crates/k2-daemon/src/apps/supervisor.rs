@@ -48,6 +48,7 @@ use serde_json::json;
 use super::process_engine::ProcessEngine;
 use super::router;
 use super::runtime_notes::{self as notes, Attempt, Next};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::product_name;
 
 /// Health failures in a row that count as "unhealthy" (watch and after).
@@ -543,11 +544,11 @@ pub(crate) fn serve_static_at_boot(booted_at: i64, only: Option<&[String]>) -> V
 fn mark_interrupted() {
     if let Ok(rows) = db(store::unfinished_deployments) {
         for d in rows.into_iter().filter(|d| in_scope(&d.app_id, None)) {
-            let _ = db(|c| store::set_result(c, &d.id, store::RESULT_STALLED, Some("the K2 daemon restarted during this deploy")));
+            let _ = db(|c| store::set_result(c, &d.id, store::RESULT_STALLED, Some(concat!("the ", product_name!(), " daemon restarted during this deploy"))));
             // A13: a re-host is K2's own move; `rehost.rs` owns its notices
             // (a handover's re-key: `handover.rs`).
             if !store::is_k2_move(&d.kind) {
-                stall_alert(&d, "the K2 daemon restarted during it");
+                stall_alert(&d, concat!("the ", product_name!(), " daemon restarted during it"));
             }
         }
     }
@@ -872,7 +873,7 @@ pub fn begin(app: &AppRow, seed: &str, kind: &str, actor: &str, reason: Option<&
             true
         }
     }) {
-        return Err(fail(codes::DEPLOY_IN_PROGRESS, 409, format!("{} has a deploy in progress; wait for it (k2 app history {})", app.app_id, app.app_id)));
+        return Err(fail(codes::DEPLOY_IN_PROGRESS, 409, format!("{} has a deploy in progress; wait for it ({CLI_NAME} app history {})", app.app_id, app.app_id)));
     }
     let release = || with_rt(&app.app_id, |rt| rt.busy = false);
     let seed_row = match db(|c| store::get_seed(c, seed)) {
@@ -1104,7 +1105,7 @@ fn free_port(hold: bool) -> Result<u16, Fail> {
             return Ok(p);
         }
     }
-    Err(fail(codes::ENGINE_UNAVAILABLE, 503, "no free port outside K2's reserved range"))
+    Err(fail(codes::ENGINE_UNAVAILABLE, 503, concat!("no free port outside ", product_name!(), "'s reserved range")))
 }
 
 fn pipeline(app_id: &str, dep: &str, seed: &str, kind: &str) {
@@ -1616,8 +1617,8 @@ fn auto_rollback(app_id: &str, w: &Watch, bad: Instance, prev: Instance, why: &s
         super::alerts::notify(
             &app.owner_workspace,
             &format!(
-                "[k2 apps] App {app_id}: the new deploy {why} inside its watch window, so K2 rolled it back to the previous Seed. \
-                 Read why: k2 app errors {app_id} ; history: k2 app history {app_id}"
+                "[k2 apps] App {app_id}: the new deploy {why} inside its watch window, so {PRODUCT_NAME} rolled it back to the previous Seed. \
+                 Read why: {CLI_NAME} app errors {app_id} ; history: {CLI_NAME} app history {app_id}"
             ),
         );
     }
@@ -1871,7 +1872,7 @@ fn restart_outcome(app_id: &str, dep: &str) {
             rt.restart_why = Some(WHY_WAITING_ENGINE);
             rt.waiting_engine = true;
         });
-        let why = format!("waiting for K2's App engine ({code}); it starts when the engine answers");
+        let why = format!("waiting for {PRODUCT_NAME}'s App engine ({code}); it starts when the engine answers");
         let _ = db(|c| store::set_state(c, app_id, store::STATE_WAITING_ENGINE, Some(&why)));
         super::state_events::app_changed(app_id);
         audit(app_id, "waiting_engine", "system", json!({ "deployment": dep, "code": code, "retryInSecs": retry }));
@@ -1894,7 +1895,7 @@ fn restart_outcome(app_id: &str, dep: &str) {
             Decision::Restart { after_secs } => Some(after_secs),
             Decision::Breaker => None,
         },
-        what: Some("failed the health gate when K2 restarted it"),
+        what: Some(concat!("failed the health gate when ", product_name!(), " restarted it")),
         ..Default::default()
     });
     attempt(
@@ -1922,7 +1923,7 @@ fn restart_outcome(app_id: &str, dep: &str) {
 }
 
 fn breaker(app_id: &str, why: &str) {
-    let msg = format!("{why}; restarted 6 times within an hour, so K2 stopped restarting it. Why: k2 app errors {app_id} --kind crash");
+    let msg = format!("{why}; restarted 6 times within an hour, so {PRODUCT_NAME} stopped restarting it. Why: {CLI_NAME} app errors {app_id} --kind crash");
     let _ = db(|c| store::set_state(c, app_id, store::STATE_CRASHLOOPING, Some(&msg)));
     super::state_events::app_changed(app_id);
     audit(app_id, "crashlooping", "system", json!({ "why": why }));
@@ -1930,8 +1931,8 @@ fn breaker(app_id: &str, why: &str) {
         super::alerts::notify(
             &app.owner_workspace,
             &format!(
-                "[k2 apps] App {app_id} is crash-looping ({why}) and K2 stopped restarting it. \
-                 Read why: k2 app errors {app_id} --kind crash ; fix and deploy, or k2 app start {app_id}"
+                "[k2 apps] App {app_id} is crash-looping ({why}) and {PRODUCT_NAME} stopped restarting it. \
+                 Read why: {CLI_NAME} app errors {app_id} --kind crash ; fix and deploy, or {CLI_NAME} app start {app_id}"
             ),
         );
     }
@@ -1944,7 +1945,7 @@ fn stall_alert(d: &DeploymentRow, why: &str) {
             &app.owner_workspace,
             &format!(
                 "[k2 apps] App {}: deploy {} by {} (commit {}) stalled: {why}. It is not live. \
-                 Check: k2 app history {} ; logs: k2 app logs {} --deployment {}",
+                 Check: {CLI_NAME} app history {} ; logs: {CLI_NAME} app logs {} --deployment {}",
                 d.app_id,
                 d.id,
                 d.actor,
@@ -2013,14 +2014,14 @@ fn seed_gone_or_unknown(app: &AppRow, token: &str) -> Result<Fail, Fail> {
     })?;
     let usable: Vec<String> = targets.iter().filter(|t| t.usable()).map(|t| format!("{} ({})", short_seed(&t.seed), day(t.started_at))).collect();
     let reach = if !usable.is_empty() {
-        format!("You can go back to {}: k2 app rollback {id} --to <seed>.", usable.join(", "))
+        format!("You can go back to {}: {CLI_NAME} app rollback {id} --to <seed>.", usable.join(", "))
     } else if targets.iter().any(|t| t.kept && t.crosses_migration) {
-        format!("{id} has nothing to go back to: the Seeds K2 keeps are across a data migration.")
+        format!("{id} has nothing to go back to: the Seeds {PRODUCT_NAME} keeps are across a data migration.")
     } else {
         format!("{id} has nothing older than its live Seed to go back to.")
     };
     let Some(d) = ran else {
-        return Ok(fail(codes::SEED_NOT_FOUND, 404, format!("no Seed '{token}' on this server. {reach} Every one: k2 app history {id}")));
+        return Ok(fail(codes::SEED_NOT_FOUND, 404, format!("no Seed '{token}' on this server. {reach} Every one: {CLI_NAME} app history {id}")));
     };
     let seed = d.to_seed.as_deref().unwrap_or(token);
     let source = match d.commit_ref.as_deref().filter(|c| Some(*c) != d.to_seed.as_deref()) {
@@ -2031,8 +2032,8 @@ fn seed_gone_or_unknown(app: &AppRow, token: &str) -> Result<Fail, Fail> {
         codes::ROLLBACK_SEED_GONE,
         409,
         format!(
-            "{} last ran on {id} on {} and its Seed has been freed: K2 keeps the Seeds of an App's last {} deployments and frees \
-             older ones {} days after they last ran. {reach} Every one: k2 app history {id}. To run it again, deploy {source}: k2 app deploy {id} <folder>",
+            "{} last ran on {id} on {} and its Seed has been freed: {PRODUCT_NAME} keeps the Seeds of an App's last {} deployments and frees \
+             older ones {} days after they last ran. {reach} Every one: {CLI_NAME} app history {id}. To run it again, deploy {source}: {CLI_NAME} app deploy {id} <folder>",
             short_seed(seed),
             day(d.started_at),
             store::SWEEP_KEEP_DEPLOYMENTS,

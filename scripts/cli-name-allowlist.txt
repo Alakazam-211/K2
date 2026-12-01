@@ -291,7 +291,6 @@
 11 cli crates/k2-core/src/app_templates/store.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 11 cli crates/k2-core/src/contract/app.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 23 cli crates/k2-core/src/skills/writer.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
-8 cli crates/k2-daemon/src/apps/supervisor.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 3 cli crates/k2-daemon/src/daemon_main.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/dns/proxy.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 3 cli crates/k2-daemon/src/feedback_routes.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()

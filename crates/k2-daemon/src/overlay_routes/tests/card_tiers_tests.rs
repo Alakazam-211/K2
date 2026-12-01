@@ -421,6 +421,27 @@ fn a_card_for_one_person_is_answered_by_them_only() {
     let d = rows_for(&room)[0].data.clone();
     assert_eq!((d.asked_for_kind.as_deref(), d.asked_for_id.as_deref()), (Some("room"), Some(project_id.as_str())));
 
+    // R2 (the Steward): dismissing a card for one person. Another App user
+    // and a Member are refused (bite: drop `dismiss_reason` from the void
+    // route); the person it is for dismisses it as any card; the owner
+    // closes it as housekeeping, and the close says so.
+    let mine = json_body(&ask_for("app:shop:p-guest-1"))["id"].as_str().expect("id").to_string();
+    let void = |id: &str| serde_json::json!({ "addr": handle, "id": id }).to_string();
+    let status_of = |id: &str| overlay::get_thread_doc(&conv, id).expect("doc").expect("card").choice.expect("choice").status;
+    let r = with_request_skin(Some(me.clone()), || dispatch_post("/cli/thread/void", &HashMap::new(), void(&other).as_bytes()));
+    assert_error_code(&r, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    k2_core::connect_users::add_user("tierfor-dm-member", "correct-horse-battery-staple-1").expect("add");
+    let r = dispatch_post_as("/cli/thread/void", &HashMap::new(), void(&other).as_bytes(), "tierfor-dm-member");
+    assert_error_code(&r, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    assert_eq!(status_of(&other), "pending", "a refused dismiss leaves it waiting");
+    let r = with_request_skin(Some(me.clone()), || dispatch_post("/cli/thread/void", &HashMap::new(), void(&mine).as_bytes()));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(json_body(&r)["reason"], serde_json::Value::Null, "{}", r.body);
+    let r = dispatch_post_as("/cli/thread/void", &HashMap::new(), void(&other).as_bytes(), "owner");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v = json_body(&r);
+    assert_eq!((v["closedAs"].as_str(), v["reason"].as_str()), (Some("dismissed"), Some(crate::card_for::HOUSEKEEPING)), "{v}");
+
     // A Member login that never allowed this agent: refused at the ask.
     k2_core::connect_users::add_user("tierfor-member", "correct-horse-battery-staple-1").expect("add");
     let r = ask_for("tierfor-member");

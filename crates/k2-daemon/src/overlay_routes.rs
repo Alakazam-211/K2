@@ -4126,6 +4126,14 @@ fn handle_void(params: &HashMap<String, String>, session_author: &str) -> CliRes
         }
         None => overlay::CLOSED_DISMISSED,
     };
+    // A card for one person is theirs to dismiss (the Steward's R2).
+    let reason = match principal.is_none() {
+        true => match crate::card_for::dismiss_reason(&resolved.conversation_id, &resolved.project_id, &card_id, request_skin().as_ref(), session_author, reason) {
+            Ok(r) => r,
+            Err(e) => return e,
+        },
+        false => reason,
+    };
     if let Some(r) = refuse_if_expired(&resolved, &card_id) {
         return r;
     }

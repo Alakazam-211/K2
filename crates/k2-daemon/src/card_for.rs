@@ -126,6 +126,47 @@ pub(crate) fn preview_off() -> CliResponse {
     )
 }
 
+/// The words a housekeeping close carries (the Steward's R2): the owner or
+/// an Admin closed a card that was for someone else.
+pub(crate) const HOUSEKEEPING: &str = "Closed by an owner or admin as housekeeping: this card was for someone else";
+
+/// Who may dismiss a card for one person (`POST /cli/thread/void` by a
+/// person; the Steward's R2): the person it is for, as any card; the owner
+/// token or an Owner/Admin login as housekeeping, the close's reason then
+/// saying so; anyone else (another App user, a Member) is refused 403
+/// `card_not_for_you`. A card with no `for`, or one that can't be read
+/// (the close itself then fails), keeps `reason` as given. Returns the
+/// reason the close carries.
+pub(crate) fn dismiss_reason(
+    conversation_id: &str,
+    room: &str,
+    card_id: &str,
+    skin: Option<&k2_core::skin::SkinPass>,
+    session_author: &str,
+    reason: Option<String>,
+) -> Result<Option<String>, CliResponse> {
+    let Some(doc) = k2_core::overlay::get_thread_doc(conversation_id, card_id).ok().flatten() else { return Ok(reason) };
+    let cf = doc.choice.as_ref().and_then(|c| c.card_for.as_ref()).or_else(|| doc.secret.as_ref().and_then(|s| s.card_for.as_ref()));
+    let Some(cf) = cf else { return Ok(reason) };
+    let viewer = crate::permission::view::viewer_of_login(if crate::session_author::is_owner_token(session_author) { "owner" } else { session_author });
+    let looker = match skin {
+        Some(p) => crate::card_view::Looker::Guest { pass: p, room },
+        None => crate::card_view::Looker::Person(&viewer),
+    };
+    if matches(cf, looker) {
+        return Ok(reason);
+    }
+    let housekeeper = skin.is_none() && (matches!(viewer, Viewer::OwnerToken) || matches!(&viewer, Viewer::Login { role, .. } if role == "owner" || role == "admin"));
+    if !housekeeper {
+        return Err(not_for_you());
+    }
+    let label = match reason {
+        Some(r) => format!("{HOUSEKEEPING}: {r}"),
+        None => HOUSEKEEPING.to_string(),
+    };
+    Ok(Some(label.chars().take(k2_core::overlay::CLOSE_REASON_MAX_CHARS).collect()))
+}
+
 /// 403 `card_not_for_you`.
 pub(crate) fn not_for_you() -> CliResponse {
     refuse("403 Forbidden", CODE_NOT_FOR_YOU, "this card is for someone else; only they answer it")

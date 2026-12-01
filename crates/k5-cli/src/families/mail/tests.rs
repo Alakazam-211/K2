@@ -1057,7 +1057,7 @@ fn the_lines_that_raise_are_the_shell_s() {
         ),
         (
             super::reads::line::READ_CALL,
-            "d = call(\"GET\", \"/cli/mail/read\", params=params)",
+            "d = call(\"GET\", \"/cli/mail/read\", params=params, timeout=120",
         ),
         (
             super::reads::line::READ_RAW,

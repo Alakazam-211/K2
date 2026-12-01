@@ -64,7 +64,8 @@ fn audit(app: &str, event: &str, who: &Who, payload: J) {
     let h = k2_core::db::shared();
     let c = h.lock();
     if let Err(e) = k2_core::deploy::audit::append(&c, k2_core::deploy::audit::SUBJECT_APP, app, event, &by(who), None, &payload) {
-        k2_core::log_debug!("[compat] audit {app} {event}: {e}");
+        // A lost audit row must show (never the payload).
+        k2_core::log_debug!("[compat] WARN audit {app} {event}: {e}");
     }
 }
 

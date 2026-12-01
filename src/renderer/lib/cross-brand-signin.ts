@@ -132,10 +132,13 @@ export const PRODUCT_NAME_MAX = 40
  */
 export function cleanProductName(raw: string): string {
   const stripped = raw
+    // Whitespace (tabs and new lines too) becomes one space first, so the
+    // control strip below doesn't glue words together.
+    .replace(/\s+/g, ' ')
     // C0/C1 controls, and the bidi marks: LRM, RLM, ALM, LRE…RLO, LRI…PDI.
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '')
-    .replace(/\s+/g, ' ')
+    .replace(/ {2,}/g, ' ')
     .trim()
   const chars = Array.from(stripped)
   return chars.length > PRODUCT_NAME_MAX ? `${chars.slice(0, PRODUCT_NAME_MAX - 1).join('').trimEnd()}\u2026` : stripped

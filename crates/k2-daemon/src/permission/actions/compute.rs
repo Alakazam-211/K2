@@ -29,8 +29,8 @@ use serde_json::json;
 
 use super::held::{text_param, who_of};
 use super::{Answerer, Applied, Check, Ctx, Registered};
-use k2_core::brand::CLI_NAME;
-use k2_core::cli_name;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+use k2_core::{cli_name, product_name};
 
 pub(crate) static ADMIN_APPROVE: ActionSpec = ActionSpec {
     id: "compute.admin-approve",
@@ -1010,7 +1010,7 @@ fn apply_pinned_only(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Appli
 // ── compute.allow-nodes (0.46.8, `crate::compute_allow`) ────────────
 
 const ALLOW_SETTING: &str = "Compute node list";
-const ALLOW_SETTINGS: SettingsRef = SettingsRef { page: "compute", path: concat!(cli_name!(), " compute allow-nodes (a terminal outside K2)") };
+const ALLOW_SETTINGS: SettingsRef = SettingsRef { page: "compute", path: concat!(cli_name!(), " compute allow-nodes (a terminal outside ", product_name!(), ")") };
 const ALLOW_PARAMS: &[ParamSpec] = &[ParamSpec { key: "nodes", kind: ParamKind::Node, required: true, list: true, choices: &[] }];
 
 /// `compute.allow-nodes nodes=`: add nodes to the asking workspace's
@@ -1240,7 +1240,7 @@ pub(crate) static ALLOW_NODES_FOR: ActionSpec = ActionSpec {
         retry: "",
     },
     undo: Undo::None,
-    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " compute allow-nodes --workspace {target} (a terminal outside K2)") },
+    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " compute allow-nodes --workspace {target} (a terminal outside ", product_name!(), ")") },
     walls: &[Wall {
         matches: WallMatch::Code { status: 403, code: crate::compute_allow::FOR_NEEDS_PERSON },
         route_prefix: crate::compute_allow::SET,
@@ -1304,7 +1304,7 @@ pub(crate) fn for_ask(ctx: &Ctx) -> Result<ForAsk, (Option<&'static str>, String
             Some(crate::compute_allow::NOT_MANAGER),
             format!(
                 "{} doesn't manage {}: only an agent that hired it, or one that may manage this server's compute nodes, asks for its node list. \
-                 {}'s own agent asks for its own list, or a person runs {CLI_NAME} compute allow-nodes --workspace {} from a terminal outside K2",
+                 {}'s own agent asks for its own list, or a person runs {CLI_NAME} compute allow-nodes --workspace {} from a terminal outside {PRODUCT_NAME}",
                 ctx.workspace_handle, target.handle, target.handle, target.handle
             ),
         ));
@@ -1538,7 +1538,7 @@ pub(crate) static CI_CACHE_TRUST: ActionSpec = ActionSpec {
         retry: "run your command again",
     },
     undo: Undo::None,
-    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " ci cache trust (a terminal outside K2)") },
+    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " ci cache trust (a terminal outside ", product_name!(), ")") },
     walls: &[Wall {
         matches: WallMatch::Code { status: 403, code: k2_core::ci::CACHE_TRUST_NEEDS_PERSON },
         route_prefix: crate::ci_routes::CACHE_TRUST_SET,
@@ -2059,7 +2059,7 @@ pub(crate) static GIT_ACCESS: ActionSpec = ActionSpec {
         retry: "run your command again",
     },
     undo: Undo::None,
-    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " compute git-access (a terminal outside K2)") },
+    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " compute git-access (a terminal outside ", product_name!(), ")") },
     walls: &[Wall {
         matches: WallMatch::Code { status: 403, code: crate::compute_git::NEEDS_PERSON },
         route_prefix: crate::compute_git::GRANT,
@@ -2178,7 +2178,7 @@ pub(crate) static GIT_SETUP: ActionSpec = ActionSpec {
         retry: "run your command again: the grant is a second card",
     },
     undo: Undo::None,
-    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " compute git-access setup (a terminal outside K2)") },
+    settings: SettingsRef { page: "compute", path: concat!(cli_name!(), " compute git-access setup (a terminal outside ", product_name!(), ")") },
     walls: &[
         // The agent's grant while there's no credential.
         Wall {
@@ -2220,8 +2220,10 @@ fn apply_git_setup(_ctx: &Ctx, _who: &Answerer, _token: Option<&str>) -> Applied
 }
 
 pub(crate) fn git_setup_form_words() -> String {
-    concat!("Set it up first, in K2's own form on this card (K2 on your computer or the web), or from a terminal outside K2: \
-     ", cli_name!(), " compute git-access setup --github-app <app id> --key-file <app.pem> (or --github-token-file <file>)")
+    concat!(
+        "Set it up first, in ", product_name!(), "'s own form on this card (", product_name!(),
+        " on your computer or the web), or from a terminal outside ", product_name!(), ": ",
+        cli_name!(), " compute git-access setup --github-app <app id> --key-file <app.pem> (or --github-token-file <file>)")
         .to_string()
 }
 

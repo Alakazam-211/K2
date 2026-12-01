@@ -65,11 +65,27 @@ lacks "old_tests.rs" --list
 lacks "tests_more.rs" --list
 # A `#[cfg(test)] mod name;` only declares a test file: the code after it
 # still counts, for the product's names and the command's. A later inline
-# test module still ends the count.
+# test module is left out, to its own closing brace.
 printf '#[cfg(test)]\nmod decl_tests;\nfn d() -> &str { "Restart K2, then k2 msg <addr>" }\n#[cfg(test)]\nmod tests {\n    fn t() { let h = "K2"; }\n}\n' > "$T/crates/a/src/decl.rs"
 run 0 "K2 crates/a/src/decl.rs:3: fn d()" --list
 lacks "decl.rs:6" --list
 rm "$T/crates/a/src/decl.rs"
+
+# An inline test module is left out only to its own closing brace: the code
+# after it counts again (an early test module used to end the count for the
+# rest of the file). Nested modules too; a module whose closing brace isn't
+# at its `mod` line's indent stops the gate.
+printf 'fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let h = "Restart K2"; }\n}\nfn late() -> &str { "Restart K2" }\n' > "$T/crates/a/src/early.rs"
+run 1 "crates/a/src/early.rs:6 spells out K2 and has no K2 row"
+lacks "early.rs:4" --list
+rm "$T/crates/a/src/early.rs"
+printf 'mod outer {\n    fn a() {}\n    #[cfg(test)]\n    mod tests {\n        fn t() { let h = "Restart K2"; }\n    }\n    fn late() -> &str { "Update K2" }\n}\n' > "$T/crates/a/src/nested.rs"
+run 1 "crates/a/src/nested.rs:7 spells out K2 and has no K2 row"
+lacks "nested.rs:5" --list
+rm "$T/crates/a/src/nested.rs"
+printf '#[cfg(test)]\nmod tests {\n    fn t() {}\n  }\nfn x() {}\n' > "$T/crates/a/src/broken.rs"
+run 1 "no closing '}' at the indent of this test module's"
+rm "$T/crates/a/src/broken.rs"
 
 # One more K2 line in a listed file fails and names the file and both counts.
 cp "$T/crates/a/src/old.rs" "$T/keep.rs"

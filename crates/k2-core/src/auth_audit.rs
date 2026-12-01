@@ -338,6 +338,8 @@ mod tests {
             for u in ["alice", "bob"] {
                 crate::connect_users::add_user(u, "password123").expect("a real login");
             }
+            // add_user may write its own audit lines: start the log from ours.
+            let _ = std::fs::remove_file(path());
             try_record(&ev("alice", "ok")).expect("append 1");
             try_record(&ev("bob", "bad_creds")).expect("append 2");
             try_record(&AuditEvent::new(
@@ -413,6 +415,8 @@ mod tests {
             for u in ["first", "second"] {
                 crate::connect_users::add_user(u, "password123").expect("a real login");
             }
+            // add_user may write its own audit lines: start the log from ours.
+            let _ = std::fs::remove_file(path());
             try_record(&ev("first", "ok")).expect("append");
             // Inflate the live file past the cap, then append: the live
             // file must rotate to `.1` and the new line lands in a fresh file.

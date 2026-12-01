@@ -75,3 +75,41 @@ fn a_link_reset_counts_the_named_visitor_before_the_app() {
     let skin_key = crate::login_throttle::skin_ip_key("203.0.113.7");
     assert_eq!(l.check_and_record(&skin_key, l.now()), crate::login_throttle::Verdict::Allow);
 }
+
+/// 0.46.20: a server login's reset links have their own door
+/// (`Door::LoginLink`), apart from App password resets (`Door::Reset`): a
+/// flood of bad link uses, per client or anonymous, never holds up an App
+/// user's reset, and the other way round.
+#[test]
+fn reset_links_and_app_resets_have_separate_doors() {
+    use crate::login_throttle::{Door, LoginLimiter, GLOBAL_FAIL_LIMIT, RESET_LIMIT};
+    let peer: Option<std::net::IpAddr> = Some("192.0.2.9".parse().expect("ip"));
+    let link = |l: &LoginLimiter, ingress: Ingress, p: Option<std::net::IpAddr>| door_admit(Door::LoginLink, l, ingress, p, "", &[], None, None);
+    let app = |l: &LoginLimiter, ingress: Ingress, p: Option<std::net::IpAddr>| reset_door_admit(l, ingress, p, "", &[], None, None);
+    // One client's budget.
+    let l = LoginLimiter::new();
+    for i in 0..RESET_LIMIT {
+        assert!(link(&l, Ingress::Lan, peer).is_some(), "link use {i}");
+    }
+    assert!(link(&l, Ingress::Lan, peer).is_none(), "the link door's budget is spent");
+    assert!(app(&l, Ingress::Lan, peer).is_some(), "App resets from the same address still go");
+    let l = LoginLimiter::new();
+    for i in 0..RESET_LIMIT {
+        assert!(app(&l, Ingress::Lan, peer).is_some(), "App reset {i}");
+    }
+    assert!(app(&l, Ingress::Lan, peer).is_none(), "the App reset budget is spent");
+    assert!(link(&l, Ingress::Lan, peer).is_some(), "link uses from the same address still go");
+    // The anonymous ceilings.
+    let l = LoginLimiter::new();
+    for _ in 0..GLOBAL_FAIL_LIMIT {
+        l.record_global_failure(Door::LoginLink, l.now());
+    }
+    assert!(link(&l, Ingress::TUNNEL_UPSTREAM, None).is_none(), "the link door's ceiling");
+    assert!(app(&l, Ingress::TUNNEL_UPSTREAM, None).is_some(), "App resets keep their own ceiling");
+    let l = LoginLimiter::new();
+    for _ in 0..GLOBAL_FAIL_LIMIT {
+        l.record_global_failure(Door::Reset, l.now());
+    }
+    assert!(app(&l, Ingress::TUNNEL_UPSTREAM, None).is_none(), "the App reset ceiling");
+    assert!(link(&l, Ingress::TUNNEL_UPSTREAM, None).is_some(), "link uses keep their own ceiling");
+}

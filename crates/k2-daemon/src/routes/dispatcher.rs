@@ -941,6 +941,26 @@ fn reset_door_admit(
     relay: Option<std::net::IpAddr>,
     link_app: Option<&str>,
 ) -> Option<bool> {
+    door_admit(crate::login_throttle::Door::Reset, limiter, ingress, peer, headers_blob, trusted, relay, link_app)
+}
+
+/// [`reset_door_admit`] on `door`: App password resets ([`Door::Reset`])
+/// and server logins' reset links ([`Door::LoginLink`], 0.46.20) each have
+/// their own per-client table and anonymous ceiling.
+///
+/// [`Door::Reset`]: crate::login_throttle::Door::Reset
+/// [`Door::LoginLink`]: crate::login_throttle::Door::LoginLink
+#[allow(clippy::too_many_arguments)]
+fn door_admit(
+    door: crate::login_throttle::Door,
+    limiter: &crate::login_throttle::LoginLimiter,
+    ingress: Ingress,
+    peer: Option<std::net::IpAddr>,
+    headers_blob: &str,
+    trusted: &[std::net::IpAddr],
+    relay: Option<std::net::IpAddr>,
+    link_app: Option<&str>,
+) -> Option<bool> {
     let now = limiter.now();
     if let (Ingress::App, Some(app)) = (ingress, link_app) {
         if let Some(visitor) = crate::apps::gateway::link_visitor(headers_blob) {
@@ -954,7 +974,7 @@ fn reset_door_admit(
         (Ingress::App, Some(app)) => Some((crate::login_throttle::reset_link_key(app), crate::login_throttle::RESET_LINK_LIMIT)),
         (Ingress::App, None) => None,
         _ => match skin_login_throttle_key(ingress, peer, headers_blob, trusted, relay) {
-            ThrottleKey::Client(ip) => Some((crate::login_throttle::reset_ip_key(&ip), crate::login_throttle::RESET_LIMIT)),
+            ThrottleKey::Client(ip) => Some((crate::login_throttle::door_ip_key(door, &ip), crate::login_throttle::RESET_LIMIT)),
             ThrottleKey::TunnelShared | ThrottleKey::Uncapped => None,
         },
     };
@@ -964,7 +984,7 @@ fn reset_door_admit(
         }
     }
     let anonymous = skin_login_client_trust(ingress, peer, headers_blob, trusted, relay).under_global_ceiling();
-    if anonymous && limiter.global_ceiling_reached(crate::login_throttle::Door::Reset, now) {
+    if anonymous && limiter.global_ceiling_reached(door, now) {
         return None;
     }
     Some(anonymous)
@@ -4542,7 +4562,7 @@ async fn handle_one_request(
         // policy stay OWNER-ONLY for now (require_owner). set-role is
         // Owner-only (can_change_roles). POST-gated per
         // feedback_post_only_route_guards.
-        p if crate::login_reset_routes::is_route(p) => if crate::login_reset_routes::serve_tcp(&{ let (pip, rip, hb) = (peer_ip(stream), relay_client_ip(ingress, stream), &headers_blob); move || reset_door_admit(&state.login_limiter, ingress, pip, hb, &trusted_proxies_from_env(), rip, None) }, &|| state.login_limiter.record_global_failure(crate::login_throttle::Door::Reset, state.login_limiter.now()), &mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str(), ingress.as_str()).await { return DispatchOutcome::Done; },
+        p if crate::login_reset_routes::is_route(p) => if crate::login_reset_routes::serve_tcp(&{ let (pip, rip, hb) = (peer_ip(stream), relay_client_ip(ingress, stream), &headers_blob); move || door_admit(crate::login_throttle::Door::LoginLink, &state.login_limiter, ingress, pip, hb, &trusted_proxies_from_env(), rip, None) }, &|| state.login_limiter.record_global_failure(crate::login_throttle::Door::LoginLink, state.login_limiter.now()), &mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str(), ingress.as_str()).await { return DispatchOutcome::Done; },
         "/cli/users/add" => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
             // Owner OR a managing (Admin|Owner) session. Member/unknown → 403.

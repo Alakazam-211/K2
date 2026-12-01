@@ -51,6 +51,11 @@ pub const RESET_LIMIT: usize = 10;
 /// Reset POSTs through one App's link per [`WINDOW_SECS`] (the link
 /// carries no client address: one bucket per App).
 pub const RESET_LINK_LIMIT: usize = 30;
+/// Reset links of the server's own logins (0.46.20, `login_reset_routes`):
+/// their own table and ceiling, apart from App password resets
+/// ([`RESET_KEY_PREFIX`]), so a flood of bad link uses never holds up an
+/// App user's reset, and the other way round.
+pub const LOGIN_LINK_KEY_PREFIX: &str = "loginlink:";
 /// App phone pairing's prefix (0.46.5, R4): its own table, so a flood of
 /// bad codes never evicts or fills an App-login or Connect bucket.
 pub const PAIR_KEY_PREFIX: &str = "apppair:";
@@ -82,6 +87,9 @@ pub enum Door {
     /// App phone pairing's check and redeem (0.46.5, R4): bad codes never
     /// lock out App logins.
     AppPair,
+    /// A server login's reset link used (0.46.20): its own budget, apart
+    /// from App password resets ([`Door::Reset`]).
+    LoginLink,
 }
 
 /// Whether this attempt may proceed to argon2.
@@ -166,12 +174,14 @@ struct Store {
     skin: Table,
     reset: Table,
     pair: Table,
+    login_link: Table,
     /// LM4 — timestamps of recent anonymous failures per door (oldest
     /// first), capped at [`GLOBAL_FAIL_LIMIT`] entries.
     connect_fails: VecDeque<i64>,
     skin_fails: VecDeque<i64>,
     reset_fails: VecDeque<i64>,
     pair_fails: VecDeque<i64>,
+    login_link_fails: VecDeque<i64>,
 }
 
 impl Store {
@@ -181,6 +191,7 @@ impl Store {
             Door::Skin => &mut self.skin_fails,
             Door::Reset => &mut self.reset_fails,
             Door::AppPair => &mut self.pair_fails,
+            Door::LoginLink => &mut self.login_link_fails,
         }
     }
 
@@ -192,6 +203,8 @@ impl Store {
             &mut self.reset
         } else if key.starts_with(PAIR_KEY_PREFIX) {
             &mut self.pair
+        } else if key.starts_with(LOGIN_LINK_KEY_PREFIX) {
+            &mut self.login_link
         } else {
             &mut self.connect
         }
@@ -318,10 +331,12 @@ impl LoginLimiter {
         g.skin.hits.clear();
         g.reset.hits.clear();
         g.pair.hits.clear();
+        g.login_link.hits.clear();
         g.connect_fails.clear();
         g.skin_fails.clear();
         g.reset_fails.clear();
         g.pair_fails.clear();
+        g.login_link_fails.clear();
     }
 }
 
@@ -329,6 +344,16 @@ impl LoginLimiter {
 pub fn reset_ip_key(ip: &str) -> String {
     let ip = if ip.is_empty() { "-" } else { ip };
     format!("{RESET_KEY_PREFIX}{ip}")
+}
+
+/// A per-client key on `door`'s table: [`Door::LoginLink`]
+/// `"loginlink:" + ip`, any other door the reset door's
+/// ([`reset_ip_key`]).
+pub fn door_ip_key(door: Door, ip: &str) -> String {
+    match door {
+        Door::LoginLink => format!("{LOGIN_LINK_KEY_PREFIX}{}", if ip.is_empty() { "-" } else { ip }),
+        _ => reset_ip_key(ip),
+    }
 }
 
 /// Reset-door key for one App's link: `"reset:app:" + service id`.

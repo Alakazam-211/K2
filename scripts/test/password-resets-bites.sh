@@ -170,5 +170,13 @@ bite "links maker: a link outlives its maker's demotion or removal" "$R" \
     Some(Role::Admin)" \
     k2-daemon login_reset_routes::tests::a_maker_demoted_or_removed_after_making_the_link_kills_it
 
+# The link door: its own per-client table and anonymous ceiling.
+bite "throttle bucket: link uses share the App reset table" crates/k2-daemon/src/login_throttle.rs \
+    '        Door::LoginLink => format!("{LOGIN_LINK_KEY_PREFIX}{}", if ip.is_empty() { "-" } else { ip }),' '        Door::LoginLink => reset_ip_key(ip),' \
+    k2-daemon routes::dispatcher::reset_door_tests::reset_links_and_app_resets_have_separate_doors
+bite "throttle ceiling: link uses share the App reset ceiling" crates/k2-daemon/src/login_throttle.rs \
+    "            Door::LoginLink => &mut self.login_link_fails," "            Door::LoginLink => &mut self.reset_fails," \
+    k2-daemon routes::dispatcher::reset_door_tests::reset_links_and_app_resets_have_separate_doors
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

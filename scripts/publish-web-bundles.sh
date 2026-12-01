@@ -187,17 +187,39 @@ echo "            loader=${LOADER_CACHE_CONTROL}"
 echo "═══════════════════════════════════════════════════"
 
 # ── build if missing ──────────────────────────────────────────────────────
+# Cross-brand sign-in (0.46.20): the web client this publishes is a release
+# app, so it needs the partner zone list (VITE_K2_SERVED_ZONES, from the
+# release Mac's .env; scripts/require-served-zones-build-env.sh, which never
+# prints it). A build made with another list (or none) is built again: its
+# list's sha256 sits beside it, outside the uploaded folder.
+# shellcheck source=scripts/require-served-zones-build-env.sh
+source "$ROOT/scripts/require-served-zones-build-env.sh"
+ZONES_STAMP="$ROOT/out/web/served-zones-${VERSION}.sha256"
 ensure_build() {
-  if [ -f "${LOCAL_DIR}/index.html" ]; then
-    echo "  Found ${LOCAL_DIR}/index.html"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    if [ -f "${LOCAL_DIR}/index.html" ]; then
+      echo "  Found ${LOCAL_DIR}/index.html"
+    else
+      echo "  [dry-run] would run: bun run vite:build:web"
+    fi
     return 0
+  fi
+  require_served_zones_build_env
+  local want
+  want="$(served_zones_sha256)"
+  if [ -f "${LOCAL_DIR}/index.html" ]; then
+    if [ "$(cat "$ZONES_STAMP" 2>/dev/null || true)" = "$want" ]; then
+      echo "  Found ${LOCAL_DIR}/index.html (built with this partner zone list)"
+      return 0
+    fi
+    echo "  ${LOCAL_DIR}/index.html was built with another partner zone list (or none): building again"
+    rm -rf "${LOCAL_DIR}"
   fi
   echo "  ${LOCAL_DIR}/index.html missing — running bun run vite:build:web ..."
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "  [dry-run] would run: bun run vite:build:web"
-    return 0
-  fi
+  rm -f "$ZONES_STAMP"
   bun run vite:build:web
+  mkdir -p "$(dirname "$ZONES_STAMP")"
+  printf '%s' "$want" > "$ZONES_STAMP"
   if [ ! -f "${LOCAL_DIR}/index.html" ]; then
     echo "ERROR: build finished but ${LOCAL_DIR}/index.html still missing." >&2
     echo "  Check vite.config.web.ts outDir / package.json version match (${VERSION})." >&2

@@ -516,9 +516,14 @@ fn the_badge_flag_never_refuses_a_scope() {
     assert_eq!(badge(&t).scope_agent.values().copied().collect::<Vec<_>>(), vec![16]);
     assert_eq!(badge(&t).tags.get(&7), Some(&16), "the session's own pty is tagged for its agent");
     assert_eq!(attached(&t).len(), 1, "the device rule too");
-    // The scope's stop: the entry goes once the scope is gone (the check).
+    // The scope's stop: kept while stopping; the entry goes once the scope
+    // is gone (the check).
     systemd_stops(&t);
     ok(&call_v(&t, &sv(&["agents", "stop", WS, SID])));
+    let scope_dir = t.p(&format!("{FENCED_DIR}/{SCOPE}"));
+    if scope_dir.exists() {
+        std::fs::remove_dir_all(&scope_dir).unwrap();
+    }
     ok(&call_v(&t, &badge_argv(&["check"])));
     assert!(badge(&t).scope_agent.is_empty());
     assert!(read_state(&t.ctx).scopes.is_empty());

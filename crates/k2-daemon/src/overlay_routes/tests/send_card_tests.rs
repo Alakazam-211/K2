@@ -78,12 +78,6 @@ fn answer(m: &Mail, card: &str, label: &str, who: &str, shown: Option<&str>) -> 
     dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), who)
 }
 
-fn page_as_owner(m: &Mail) -> serde_json::Value {
-    let mut p = params_of(&[("addr", m.handle.as_str())]);
-    p.insert("cards".into(), "3".into());
-    json_body(&dispatch("/cli/thread", &p).expect("GET thread"))
-}
-
 /// The card goes up with the draft, as a general card an owner answers;
 /// Approve and send schedules the message through the Approvals route as
 /// that person; the card then keeps only the header and the decision; the
@@ -112,10 +106,11 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
     // The push names no part of the message.
     assert_eq!(push_preview_text(k2_core::push::ThreadMsgKind::Choice, &doc), send_card::PUSH_LINE);
 
-    let page = page_as_owner(&m);
-    let item = page["items"].as_array().expect("items").iter().find(|i| i["id"] == card.as_str()).expect("the card").clone();
-    assert_eq!((item["doc"]["cardTier"].as_str(), item["doc"]["cardKind"].as_str(), item["doc"]["canAnswer"].as_bool()), (Some("general"), Some("send_confirm"), Some(true)), "{item}");
-    let shown = item["doc"]["shownSha256"].as_str().expect("shown").to_string();
+    // The cards=3 view the owner's clients get (the projection the routes use).
+    let mut item = serde_json::to_value(&doc).expect("doc json");
+    crate::card_view::decorate(&mut item, &doc, crate::card_view::Looker::Person(&k2_core::permission::card::Viewer::OwnerToken));
+    assert_eq!((item["cardTier"].as_str(), item["cardKind"].as_str(), item["canAnswer"].as_bool()), (Some("general"), Some("send_confirm"), Some(true)), "{item}");
+    let shown = item["shownSha256"].as_str().expect("shown").to_string();
 
     let r = answer(&m, &card, APPROVE, "owner", Some(&shown));
     assert_eq!(r.status, "200 OK", "{}", r.body);

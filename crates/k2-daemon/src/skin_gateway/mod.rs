@@ -530,10 +530,31 @@ async fn serve_listener(listener: TcpListener, gw: Arc<Gateway>) -> Result<(), S
 
 async fn handle_conn(gw: Arc<Gateway>, mut stream: TcpStream) -> Result<(), ()> {
     let mut buf = vec![0u8; 64 * 1024];
-    let n = match stream.read(&mut buf).await {
+    let mut n = match stream.read(&mut buf).await {
         Ok(0) | Err(_) => return Ok(()),
         Ok(n) => n,
     };
+    // The head may arrive in more than one read (a long head split across
+    // TCP segments or TLS records on the way here, feedback 39aecf94): read
+    // on to its blank line, as the daemon's dispatcher does (GH #35/#37).
+    // Never route on half a head: its cookie, Origin or Content-Length may
+    // be in the half still to come. A head that doesn't end within the
+    // buffer or 5 s is refused.
+    let head_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+        let more = if n < buf.len() {
+            tokio::time::timeout_at(head_deadline, stream.read(&mut buf[n..])).await
+        } else {
+            Ok(Ok(0))
+        };
+        match more {
+            Ok(Ok(m)) if m > 0 => n += m,
+            _ => {
+                write_json(&gw, &mut stream, "400 Bad Request", r#"{"error":"incomplete request head"}"#).await;
+                return Ok(());
+            }
+        }
+    }
     let raw = &buf[..n];
     let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
     let (header_bytes, early_body) = match header_end {

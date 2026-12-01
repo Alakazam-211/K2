@@ -1017,3 +1017,19 @@ fn a_signed_offer_expires() {
     });
     assert_eq!(t.owner(|| offer_row(&oid)).state, "expired");
 }
+
+/// F-2: only the peer's own "no such route" makes it too old. A relay's
+/// 404 while the server is down, or a 5xx, is "unreachable": the offer
+/// waits and is sent again; the peer's own refusals are final.
+#[test]
+fn an_unreachable_peer_is_not_too_old() {
+    assert_eq!(peer_answer(404, "", r#"{"error":"route not found"}"#), PeerAnswer::TooOld);
+    assert_eq!(peer_answer(404, "not_found", r#"{"error":{"code":"not_found"}}"#), PeerAnswer::TooOld);
+    assert_eq!(peer_answer(404, "", "<html>no tunnel for this host</html>"), PeerAnswer::Unreachable, "a relay's 404 while the server is down");
+    assert_eq!(peer_answer(404, "", ""), PeerAnswer::Unreachable);
+    assert_eq!(peer_answer(502, "", "bad gateway"), PeerAnswer::Unreachable);
+    assert_eq!(peer_answer(503, "booting", ""), PeerAnswer::Unreachable);
+    assert_eq!(peer_answer(404, scodes::NO_OPEN_OFFER, ""), PeerAnswer::Refused);
+    assert_eq!(peer_answer(409, scodes::OFFERS_OFF, ""), PeerAnswer::Refused);
+    assert_eq!(peer_answer(429, scodes::TOO_MANY_OFFERS, ""), PeerAnswer::Refused);
+}

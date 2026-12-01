@@ -219,15 +219,47 @@ pub(crate) fn fed_send(peer: &str, kind: &str, payload: Value) -> R<Value> {
     }
     let code = v.pointer("/error/code").and_then(Value::as_str).unwrap_or("");
     let hint = v.pointer("/error/hint").and_then(Value::as_str).unwrap_or("").to_string();
-    if status == 404 && code != scodes::NO_OPEN_OFFER {
+    match peer_answer(status, code, &text) {
+        PeerAnswer::Refused => {}
+        PeerAnswer::Unreachable => {
+            // The server didn't answer (it is down, or its tunnel is): the
+            // offer waits and is sent again (drill finding F-2).
+            return Err(no("peer_unreachable", 502, format!("{} didn't answer ({status}); it is tried again", peer.label)));
+        }
+        PeerAnswer::TooOld => {
         let host = crate::compute_trust::verified_host(&peer);
         return Err(no(
             scodes::PEER_TOO_OLD,
             502,
             format!("{host} runs an older {}. It needs 0.46.20 to accept shared machines. Until then, use the join-code way ({CLI_NAME} study compute-shared)", k2_core::brand::PRODUCT_NAME),
         ));
+        }
     }
     Err(no("peer_refused", 502, format!("{} answered {status} {code}: {hint}", peer.label)))
+}
+
+/// What a peer's non-200 answer means. `TooOld`: the peer's own daemon
+/// said it has no such route (an older server). `Unreachable`: anything
+/// that isn't the peer's daemon answering (a relay or tunnel 404 while the
+/// server is down, any 5xx): the message is sent again later. `Refused`:
+/// the peer's daemon refused it (final).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PeerAnswer {
+    TooOld,
+    Unreachable,
+    Refused,
+}
+
+pub(crate) fn peer_answer(status: u16, code: &str, body: &str) -> PeerAnswer {
+    if status >= 500 {
+        return PeerAnswer::Unreachable;
+    }
+    if status == 404 && code != scodes::NO_OPEN_OFFER {
+        // The daemon's own answer for a route it doesn't have.
+        let daemon_no_route = code == "not_found" || body.contains("route not found");
+        return if daemon_no_route { PeerAnswer::TooOld } else { PeerAnswer::Unreachable };
+    }
+    PeerAnswer::Refused
 }
 
 fn my_compute_fp() -> R<String> {

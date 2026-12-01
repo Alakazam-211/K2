@@ -637,6 +637,22 @@ fn real_pg_guest_doors_smoke() {
             let ok = mk2.is_ok() && n.as_deref().map(str::trim) == Ok("0");
             (label, want(ok, format!("{} {} leaked={n:?} {mk2:?}", r.status, r.body)))
         };
+        // A deferred trigger that runs inside the wrapper: the wrapper's
+        // SET CONSTRAINTS ALL IMMEDIATE fires it there, so its role change is
+        // refused by the definer function itself, before the closing check
+        // (which would refuse the statement anyway while a user-defined
+        // deferrable constraint trigger exists). Without IMMEDIATE the
+        // closing check answers instead, and this fails.
+        let inside = |label: &'static str, tag: &str, sql: &str| {
+            let r = q(&b, sql, serde_json::json!([]));
+            let n = leaked(tag);
+            let ok = mk2.is_ok()
+                && n.as_deref().map(str::trim) == Ok("0")
+                && r.status != "200 OK"
+                && r.body.contains("within security-definer function")
+                && !r.body.contains("deferrable constraint trigger");
+            (label, want(ok, format!("{} {} leaked={n:?} {mk2:?}", r.status, r.body)))
+        };
         results.push(late(
             "the definer wrapper: a WITH HOLD cursor opened by an App function is refused",
             "cursor",
@@ -659,7 +675,7 @@ fn real_pg_guest_doors_smoke() {
             "the definer wrapper: a deferrable foreign key still checks at the end (one row in, one refused)",
             want(ok_fk.status == "200 OK" && body_json(&ok_fk)["rowCount"] == 1 && bad_fk.status != "200 OK" && bad_fk.body.contains("foreign key"), format!("{} {} | {} {}", ok_fk.status, ok_fk.body, bad_fk.status, bad_fk.body)),
         ));
-        results.push(late(
+        results.push(inside(
             "the definer wrapper: a deferred trigger a guest sets up on a temp table runs inside it",
             "zz",
             "SELECT public.f_exec('CREATE TEMP TABLE zz (r text)') AS a, \
@@ -698,7 +714,7 @@ fn real_pg_guest_doors_smoke() {
             ),
         );
         results.push(("the definer wrapper: the App's deferrable trigger tables are made", want(mk3.is_ok(), format!("{mk3:?}"))));
-        results.push(late("the definer wrapper: an App's deferred constraint trigger runs inside it, not at COMMIT", "trig_d", "INSERT INTO public.trig_d (r) VALUES ('none')"));
+        results.push(inside("the definer wrapper: an App's deferred constraint trigger runs inside it, not at COMMIT", "trig_d", "INSERT INTO public.trig_d (r) VALUES ('none')"));
         results.push(late("the definer wrapper: an App trigger that defers again (ALL) is refused", "trig_d", "INSERT INTO public.trig_r (r) VALUES ('none')"));
         results.push(late("the definer wrapper: an INITIALLY IMMEDIATE trigger deferred by name at run time is refused", "trig_i", "INSERT INTO public.trig_ri (r) VALUES ('none')"));
         let plain = q(&b, "SELECT 1 AS x", serde_json::json!([]));

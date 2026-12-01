@@ -42,23 +42,40 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_REL="kernel-checks-test"
 
-build_job() {
-    cd "$ROOT"
-    export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
-    local exe
-    exe="$(cargo test --locked -p k2-root-helper --lib --no-run --message-format=json \
+# Box rows outside the root helper: tests of other crates whose real-kernel
+# branch only runs with no job sandbox's seccomp filter in front of them
+# (on compute the socket block's record row takes its outer-filter branch;
+# here it must log io_uring_setup). Run as the ssh user, after the root
+# rows. "<binary> <exact test name>".
+BOX_ROWS=(
+    "k2-core-tests agent_sockblock::run_tests::a_session_under_the_block_recorded"
+)
+
+lib_test_exe() { # lib_test_exe <package> <lib target name>
+    cargo test --locked -p "$1" --lib --no-run --message-format=json \
         | python3 -c 'import json,sys
+want = sys.argv[1]
 for l in sys.stdin:
     try: m = json.loads(l)
     except ValueError: continue
-    if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == "k2_root_helper" and m.get("profile", {}).get("test") and m.get("executable"):
-        print(m["executable"])')"
+    if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == want and m.get("profile", {}).get("test") and m.get("executable"):
+        print(m["executable"])' "$2"
+}
+
+build_job() {
+    cd "$ROOT"
+    export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+    local exe core
+    exe="$(lib_test_exe k2-root-helper k2_root_helper)"
     [ -n "$exe" ] && [ -x "$exe" ] || { echo "FATAL: no k2-root-helper test binary" >&2; exit 1; }
+    core="$(lib_test_exe k2-core k2_core)"
+    [ -n "$core" ] && [ -x "$core" ] || { echo "FATAL: no k2-core test binary" >&2; exit 1; }
     rm -rf "$OUT_REL"
     mkdir -p "$OUT_REL"
     cp "$exe" "$OUT_REL/k2-root-helper-tests"
-    if command -v strip >/dev/null; then strip --strip-debug "$OUT_REL/k2-root-helper-tests"; fi
-    (cd "$OUT_REL" && sha256sum k2-root-helper-tests)
+    cp "$core" "$OUT_REL/k2-core-tests"
+    if command -v strip >/dev/null; then strip --strip-debug "$OUT_REL/k2-root-helper-tests" "$OUT_REL/k2-core-tests"; fi
+    (cd "$OUT_REL" && sha256sum k2-root-helper-tests k2-core-tests)
 }
 
 if [ "${1:-}" = "--build-job" ]; then
@@ -100,12 +117,14 @@ mkdir -p "$tmp/bin"
 k2 compute fetch "$job" --out "$tmp/bin" --over-relay
 bin="$(find "$tmp/bin" -name k2-root-helper-tests -type f | head -1)"
 [ -f "$bin" ] || { echo "FATAL: the fetched artifacts lack k2-root-helper-tests" >&2; exit 1; }
+core_bin="$(find "$tmp/bin" -name k2-core-tests -type f | head -1)"
+[ -f "$core_bin" ] || { echo "FATAL: the fetched artifacts lack k2-core-tests" >&2; exit 1; }
 
 REMOTE=/tmp/k2-kernel-checks
 echo "== copy to $HOST:$REMOTE"
 ssh "$HOST" "sudo rm -rf $REMOTE && mkdir -p $REMOTE/artifacts && chmod 0755 $REMOTE"
-scp -q "$bin" "$HOST:$REMOTE/"
-ssh "$HOST" "chmod 0755 $REMOTE/k2-root-helper-tests && $REMOTE/k2-root-helper-tests --list >/dev/null" \
+scp -q "$bin" "$core_bin" "$HOST:$REMOTE/"
+ssh "$HOST" "chmod 0755 $REMOTE/k2-root-helper-tests $REMOTE/k2-core-tests && $REMOTE/k2-root-helper-tests --list >/dev/null" \
     || { echo "FATAL: the test binary doesn't run on $HOST (glibc?)" >&2; exit 1; }
 ssh "$HOST" "test ! -e /sys/fs/bpf/k2" || { echo "FATAL: /sys/fs/bpf/k2 is there: run sudo k2-root-helper badge-unload on $HOST first" >&2; exit 1; }
 
@@ -113,6 +132,15 @@ echo "== run on $HOST (root)"
 status=0
 # shellcheck disable=SC2029 # expanded here on purpose
 ssh "$HOST" "cd / && uname -r && cat /sys/kernel/security/lsm; echo; cat /sys/kernel/security/lockdown; sudo env K2B_ARTIFACTS=$REMOTE/artifacts $REMOTE/k2-root-helper-tests --ignored $NAME --test-threads=1 --nocapture" 2>&1 | tee "$tmp/run.log" || status=$?
+# The box rows of other crates, with a full run only (not --test NAME).
+if [ "$NAME" = badge_root ]; then
+    for row in "${BOX_ROWS[@]}"; do
+        read -r rbin rtest <<< "$row"
+        echo "== box row: $rtest"
+        # shellcheck disable=SC2029 # expanded here on purpose
+        ssh "$HOST" "cd /tmp && $REMOTE/$rbin --exact $rtest --test-threads=1 --nocapture" 2>&1 | tee -a "$tmp/run.log" || status=$?
+    done
+fi
 echo "== after: nothing of ours left"
 ssh "$HOST" "test ! -e /sys/fs/bpf/k2 && ! sudo bpftool prog show 2>/dev/null | grep -q k2b_ && ! ls /sys/fs/cgroup/k2agents.slice/k2agents-fenced.slice | grep -q -E '^k2b-(selftest|roottest)-'" \
     || { echo "FATAL: something of the checks is left on $HOST" >&2; status=1; }

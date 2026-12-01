@@ -29,6 +29,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
 use super::http::presented_bearer;
+use k2_core::{cli_name, product_name};
 
 /// Where a connection came from (PRD `prd-connect-login-edge-only-v1.md`
 /// §2 — ingress provenance). Decided by the LISTENER that accepted the
@@ -2607,7 +2608,7 @@ async fn handle_one_request(
                     &mut *stream,
                     "403 Forbidden",
                     "application/json",
-                    r#"{"error":{"code":"forbidden","hint":"the device stream is for people (the owner or a login); agents use k2 sim tree and screenshot"},"code":"forbidden"}"#,
+                    concat!(r#"{"error":{"code":"forbidden","hint":"the device stream is for people (the owner or a login); agents use "#, cli_name!(), r#" sim tree and screenshot"},"code":"forbidden"}"#),
                 )
                 .await;
                 return DispatchOutcome::Done;
@@ -3114,11 +3115,11 @@ async fn handle_one_request(
             // Folder trust: a card this spawn raises names the person who
             // opened the tab, not the folder's agent (review round 2 Low).
             let person = if super::http::token_is_owner(&query, state.token.as_str()) {
-                Some("A K2 tab you opened".to_string())
+                Some(concat!("A ", product_name!(), " tab you opened").to_string())
             } else {
                 super::http::extract_token(&query)
                     .and_then(k2_core::connect_users::validate_session)
-                    .map(|user| format!("{user}'s K2 tab"))
+                    .map(|user| format!("{user}'s {} tab", k2_core::brand::PRODUCT_NAME))
             };
             let result = crate::folder_trust::with_person(person, || {
                 crate::v2_spawn::handle_v2_spawn_person(&body_bytes, owner_set_env)
@@ -3646,9 +3647,13 @@ async fn handle_one_request(
             );
             let resp = if !confirmed {
                 crate::cli::CliResponse::bad_request(
-                    "release is destructive and permanent for this device — \
-                     pass confirm=1 (CLI: `k2 tunnel release --confirm`)"
-                        .to_string(),
+                    concat!(
+                        "release is destructive and permanent for this device — \
+                     pass confirm=1 (CLI: `",
+                        cli_name!(),
+                        " tunnel release --confirm`)"
+                    )
+                    .to_string(),
                 )
             } else {
                 // 0.45.2: `mode=forget` forgets locally (nothing upstream);
@@ -10170,7 +10175,7 @@ async fn handle_one_request(
                     &mut *stream,
                     "403 Forbidden",
                     "application/json",
-                    r#"{"ok":false,"error":{"code":"person_only","hint":"this is a person's own mailbox route (Settings, or k2 mail forward as a box login); agents use k2 hostmail forward with mail-manage on"}}"#,
+                    concat!(r#"{"ok":false,"error":{"code":"person_only","hint":"this is a person's own mailbox route (Settings, or "#, cli_name!(), r#" mail forward as a box login); agents use "#, cli_name!(), r#" hostmail forward with mail-manage on"}}"#),
                 )
                 .await;
                 return DispatchOutcome::Done;
@@ -16574,7 +16579,7 @@ fn auth_scope_failure(
                     "ok": false,
                     "error": {
                         "code": "owner_only",
-                        "hint": "requires owner/admin — ask your human (OS schedule install, fleet-wide heartbeat list, set-show-sessions, and hard delete are owner surfaces; use k2 heartbeat schedule/list/fire for workspace schedules, and k2 heartbeat archive instead of remove)",
+                        "hint": concat!("requires owner/admin — ask your human (OS schedule install, fleet-wide heartbeat list, set-show-sessions, and hard delete are owner surfaces; use ", cli_name!(), " heartbeat schedule/list/fire for workspace schedules, and ", cli_name!(), " heartbeat archive instead of remove)"),
                     },
                 })
                 .to_string(),
@@ -16588,7 +16593,7 @@ fn auth_scope_failure(
                     "ok": false,
                     "error": {
                         "code": "owner_only",
-                        "hint": "requires owner/admin — agents cannot attach or remove an apex (k2 domain add/remove). Hostname add/remove is k2 domain name (dns_manage). Use k2 domain list and k2 dns on attached zones.",
+                        "hint": concat!("requires owner/admin — agents cannot attach or remove an apex (", cli_name!(), " domain add/remove). Hostname add/remove is ", cli_name!(), " domain name (dns_manage). Use ", cli_name!(), " domain list and ", cli_name!(), " dns on attached zones."),
                     },
                 })
                 .to_string(),

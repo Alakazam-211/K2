@@ -1209,4 +1209,25 @@ mod tests {
             }
         }
     }
+
+    /// The one mint path (`mint_response_for` → `pairing::mint_from`): a
+    /// route's code is made after the person's own check, so the phone it
+    /// pairs keeps `with_presence`; one minted from another brand's app's
+    /// session is marked with that brand too (cross-brand sign-in), and both
+    /// facts ride the same code.
+    #[test]
+    fn a_route_code_pairs_with_the_persons_check_and_keeps_the_other_brand_mark() {
+        crate::test_support::with_temp_home(|| {
+            connect_users::add_user("rpair", "password1").expect("add");
+            for (other, device) in [(None, "dev-rp-1"), (Some("xy"), "dev-rp-2")] {
+                let r = mint_response_for("rpair", "user:rpair", None, other);
+                assert_eq!(r.status, "200 OK", "{}", r.body);
+                let v: Value = serde_json::from_str(&r.body).expect("json");
+                let code = v["code"].as_str().expect("code").to_string();
+                let paired = pairing::redeem(&code, device, "Phone").expect("store").expect("paired");
+                assert!(paired.with_presence, "{other:?}: a route's code is made with the person's own check");
+                assert_eq!(connect_users::session_other_app(&paired.token).as_deref(), other, "{other:?}");
+            }
+        });
+    }
 }

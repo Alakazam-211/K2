@@ -965,6 +965,11 @@ pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, 
             outcome: "reserved_name",
         };
     }
+    // 0.46.20: the other-brand gate first, before any password check. Its
+    // refusal is no wrong try (the lockout's counters don't move, and a
+    // locked-out device gets this answer, which says nothing about the
+    // lock); the dispatcher's per-address throttle already counted the
+    // attempt. A login it lets through meets the lockout like any other.
     let gate = crate::cross_brand_clients::login_gate(
         req.app.as_deref(),
         via_edge,

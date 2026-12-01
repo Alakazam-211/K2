@@ -291,24 +291,24 @@ fn another_brands_app_through_the_edge_is_refused_while_off_and_marked_while_on(
 
         // Off: refused before the password is looked at (no lockout count),
         // whatever the password.
-        let r = crate_login(&login_body("cbalice", "wrong-one", Some(other)), None, true);
+        let r = crate_login(&login_body("cbalice", "wrong-one", Some(other)), None, None, true);
         assert_eq!(r.response.status, "403 Forbidden", "{}", r.response.body);
         assert!(r.response.body.contains(OTHER_APPS_OFF), "{}", r.response.body);
         assert_eq!(r.outcome, "other_app_off");
         assert_eq!(connect_users::lockout_failed_count("cbalice"), 0, "no password was checked");
 
         // Off, not through the edge (LAN, loopback): today's behaviour.
-        let lan = token_of(&crate_login(&login_body("cbalice", "password1", Some(other)), None, false));
+        let lan = token_of(&crate_login(&login_body("cbalice", "password1", Some(other)), None, None, false));
         assert_eq!(connect_users::session_other_app(&lan), None, "a LAN login isn't marked");
 
         // The server's own app and older clients through the edge: as today.
-        let own = token_of(&crate_login(&login_body("cbalice", "password1", Some(k2_core::brand::BRAND_ID)), None, true));
-        let old = token_of(&crate_login(&login_body("cbalice", "password1", None), None, true));
+        let own = token_of(&crate_login(&login_body("cbalice", "password1", Some(k2_core::brand::BRAND_ID)), None, None, true));
+        let old = token_of(&crate_login(&login_body("cbalice", "password1", None), None, None, true));
 
         turn_on();
-        let bad = crate_login(&login_body("cbalice", "wrong-one", Some(other)), None, true);
+        let bad = crate_login(&login_body("cbalice", "wrong-one", Some(other)), None, None, true);
         assert_eq!(bad.response.status, "401 Unauthorized", "the server's accounts still decide: {}", bad.response.body);
-        let marked = token_of(&crate_login(&login_body("cbalice", "password1", Some(other)), None, true));
+        let marked = token_of(&crate_login(&login_body("cbalice", "password1", Some(other)), None, None, true));
         assert_eq!(connect_users::session_other_app(&marked).as_deref(), Some(other));
         assert_eq!(connect_users::validate_session(&marked).as_deref(), Some("cbalice"));
         assert_eq!(connect_users::role_for_session(&marked), connect_users::role_for_session(&own), "no extra rights");
@@ -332,6 +332,7 @@ fn a_settings_reset_turns_it_off_and_ends_other_brands_sessions() {
         turn_on();
         let marked = token_of(&crate::connect_users_routes::handle_login_via(
             &login_body("cbreset", "password1", Some(another_brand())),
+            None,
             None,
             true,
         ));
@@ -364,5 +365,54 @@ fn a_session_from_elsewhere_is_no_credential_here() {
             let view = crate::boot_status::view_for(tunnel, Some(&elsewhere), "ownertok", k2_core::app_settings::BootStatusPublic::Compat);
             assert_eq!(view, View::Compat, "on={on}: a stranger's view");
         }
+    });
+}
+
+/// One login path for the other-brand gate and the sign-in lockout: the
+/// gate answers first, before any password check, and its refusal is never
+/// a wrong try (the lockout's counters don't move, and a locked-out device
+/// gets the gate's own answer, which says nothing about the lock). While
+/// the switch is on, another brand's login meets the lockout exactly as any
+/// other: the lock's 423 with its wait, and no session.
+#[test]
+fn the_other_brand_gate_and_the_signin_lockout_share_one_path() {
+    with_temp_home(|| {
+        connect_users::add_user("cblock", "password1").expect("add");
+        let other = another_brand();
+        let ip = Some("203.0.113.77");
+        let login = |pw: &str, app: Option<&str>| {
+            crate::connect_users_routes::handle_login_via(&login_body("cblock", pw, app), ip, None, true)
+        };
+        let limit = k2_core::signin_guard::PAIR_LIMIT;
+        for _ in 0..limit - 1 {
+            assert_eq!(login("wrong-one", None).response.status, "401 Unauthorized");
+        }
+        let before = connect_users::lockout_failed_count("cblock");
+        assert_eq!(before as usize, limit - 1, "one try below the lock");
+        for _ in 0..3 {
+            let r = login("wrong-one", Some(other));
+            assert_eq!(r.response.status, "403 Forbidden", "{}", r.response.body);
+            assert!(r.response.body.contains(OTHER_APPS_OFF), "{}", r.response.body);
+            assert_eq!(r.outcome, "other_app_off");
+        }
+        assert_eq!(connect_users::lockout_failed_count("cblock"), before, "the gate's refusals are not wrong tries");
+        token_of(&login("password1", None));
+
+        for _ in 0..limit {
+            let _ = login("wrong-one", None);
+        }
+        let locked = login("password1", None);
+        assert_eq!(locked.response.status, "423 Locked", "{}", locked.response.body);
+        let r = login("password1", Some(other));
+        assert_eq!(r.response.status, "403 Forbidden", "a locked-out device, switch off: the gate's answer: {}", r.response.body);
+        assert!(r.response.body.contains(OTHER_APPS_OFF), "{}", r.response.body);
+        assert!(!r.response.body.contains("retryAfter"), "nothing about the lock: {}", r.response.body);
+
+        turn_on();
+        let r = login("password1", Some(other));
+        assert_eq!(r.response.status, "423 Locked", "switch on: the lockout answers another brand's login too: {}", r.response.body);
+        assert!(crate::signin_lock::reply_retry_after(&r.response).is_some_and(|s| s > 0), "with its wait: {}", r.response.body);
+        assert_eq!(r.outcome, "locked");
+        assert!(!r.response.body.contains("token"), "no session: {}", r.response.body);
     });
 }

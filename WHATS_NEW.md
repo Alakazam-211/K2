@@ -63,7 +63,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Postal addresses can carry a partner's brand code (handle::name.code.postal.bot); every card shows the full address.
 
 ### Access
-- A Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.
+- On the Files and Changes routes, a Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.
 
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 

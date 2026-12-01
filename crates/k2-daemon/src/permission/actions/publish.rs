@@ -148,6 +148,113 @@ pub(crate) static PUBLISH_TRANSFER: ActionSpec = ActionSpec {
     machine_hints: &[],
 };
 
+/// `publish.open`'s id, and the route its grant is spent on (0.46.20).
+pub(crate) const OPEN: &str = "publish.open";
+pub(crate) const OPEN_ROUTE: &str = "/cli/publish/open";
+
+/// `publish.open` (0.46.20, Rosson): an agent's `publish open <site>` on one
+/// of its own private (or PIN) sites. The person's Allow records a one-shot
+/// grant for THAT agent session and site, good 10 minutes; the agent's next
+/// `publish open` spends it and gets the one-time link, which signs it in as
+/// the person who allowed it for an hour. A shell tab never gets this card.
+pub(crate) static PUBLISH_OPEN: ActionSpec = ActionSpec {
+    id: OPEN,
+    area: Area::Domains,
+    params: LABEL_ONLY,
+    floor: Floor::Admin,
+    direction: Direction::Loosen,
+    grant: Grant::OneTime,
+    proof: Proof::Click,
+    // A card for one quick look: it lapses in an hour.
+    expiry: Expiry { default_secs: 3600, max_secs: 3600 },
+    words: Words {
+        setting: "Let {ws} open {label} once",
+        what_changes: "Let {ws} open {label} once. It gets a one-time link that signs it in to that site as you for up to 1 hour",
+        consequences: "While signed in, {ws} sees and does on {label} what you could. Its next open within 10 minutes uses this yes; after that it asks again.",
+        scope: "{ws}, once, for the site {label}",
+        duration: "once",
+        retry: "run your command again",
+    },
+    undo: Undo::None,
+    settings: SETTINGS,
+    walls: &[Wall {
+        matches: WallMatch::Code { status: 403, code: crate::publish_site_routes::AGENT_OPEN_NEEDS_PERSON },
+        route_prefix: OPEN_ROUTE,
+        method: WallMethod::Post,
+        params: &[("label", ParamFrom::Response("/label"))],
+    }],
+    coverage: WallCoverage::Code,
+    form: None,
+    machine_hints: &[],
+};
+
+/// Still worth asking: one of the agent's own sites, and not public.
+fn check_open(ctx: &Ctx) -> Check {
+    match current(ctx) {
+        Ok(v) if v.mode == Mode::Public => Check::Moved(format!("{} is public: open it at its address, no card needed", v.label)),
+        Ok(_) => Check::Needed,
+        Err(why) => Check::Moved(why),
+    }
+}
+
+/// Allow: a one-shot grant for the asking session, as the person who
+/// clicked (the route's own Admin floor, checked again here), audited with
+/// the agent and the approver. The link itself is minted when the agent
+/// runs its command again, and only then.
+fn apply_open(ctx: &Ctx, who: &Answerer, _token: Option<&str>) -> Applied {
+    let refused = |code: &str, message: String| Applied::Refused { code: code.into(), message };
+    if let Err(r) = super::held::route_floor(OPEN_ROUTE, who) {
+        return r;
+    }
+    if crate::caller_workspace::request_principal().is_some() {
+        return refused("person_only", "a person answers this card, never an agent's session".into());
+    }
+    let v = match current(ctx) {
+        Ok(v) => v,
+        Err(why) => return refused("stale", why),
+    };
+    let Some(request) = super::super::answer::current_request() else {
+        return refused("failed", "no request is being answered".into());
+    };
+    let session = match super::super::store::get_by_display_id(&request) {
+        Ok(Some(r)) => r.session_id.filter(|s| !s.is_empty()),
+        Ok(None) => None,
+        Err(e) => return refused("failed", e),
+    };
+    let Some(session) = session else {
+        return refused("no_session", format!("this card came from no agent session, so {PRODUCT_NAME} can't tell which session may open it: ask again from the agent's chat"));
+    };
+    let approver = match who {
+        Answerer::OwnerToken => sv::USER_OWNER_TOKEN.to_string(),
+        Answerer::Login { user, .. } => user.clone(),
+    };
+    let granted = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        sv::grant_agent_open(&conn, &request, &v.label, &ctx.workspace_id, &session, &approver, &who.stamp())
+    };
+    if let Err(e) = granted {
+        return refused("failed", e);
+    }
+    k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+        "site-open-grant",
+        &who.stamp(),
+        format!("kind=site label={} agent={} via={} request={request} secs={}", v.label, ctx.workspace_handle, sv::via_agent(&ctx.workspace_id), sv::AGENT_GRANT_SECS),
+        "-",
+        "-",
+        "cli",
+    ));
+    Applied::Done {
+        message: format!(
+            "{} may open {} once, within 10 minutes: run your command again ({} publish open {}). The link signs it in as you for up to 1 hour.",
+            ctx.workspace_handle,
+            v.label,
+            k2_core::brand::CLI_NAME,
+            v.label
+        ),
+    }
+}
+
 /// The label the card names, lowercased, checked to be a DNS label.
 fn transfer_label(ctx: &Ctx) -> Result<String, String> {
     let Some(label) = text_param(ctx, "label") else { return Err("name the site: label=<name>".into()) };
@@ -348,6 +455,7 @@ pub(crate) fn actions() -> Vec<Registered> {
         Registered { spec: &PUBLISH_PUBLIC, check: check_public, apply: apply_public },
         Registered { spec: &PUBLISH_PIN, check: check_pin, apply: apply_pin },
         Registered { spec: &PUBLISH_TRANSFER, check: check_transfer, apply: apply_transfer },
+        Registered { spec: &PUBLISH_OPEN, check: check_open, apply: apply_open },
     ]
 }
 
@@ -358,6 +466,10 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
 #[cfg(test)]
 #[path = "publish_transfer_tests.rs"]
 mod transfer_tests;
+
+#[cfg(test)]
+#[path = "publish_open_tests.rs"]
+mod open_tests;
 
 #[cfg(test)]
 mod tests {

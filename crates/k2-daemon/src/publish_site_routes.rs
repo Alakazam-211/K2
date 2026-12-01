@@ -404,14 +404,13 @@ fn label_of_url(url: &str) -> Option<(String, String)> {
 /// anything that isn't one of this server's private or PIN sites it answers
 /// `{swap: false}`, and the client just navigates.
 pub(crate) fn handle_open(params: &HashMap<String, String>, who: &Who) -> CliResponse {
+    // 0.46.20: an agent's `{label}` ask opens with a person's one-time yes
+    // (`publish.open`); its Browser tab's `{url}` swap and a shell tab never.
+    if let (Who::Agent { project_id, session_id }, None) = (who, opt_param(params, "url")) {
+        return open_for_agent(params, who, project_id, session_id);
+    }
     if matches!(who, Who::Agent { .. } | Who::Shell { .. }) {
-        return refusal(
-            "403 Forbidden",
-            "person_only",
-            format!(
-                "an agent doesn't open a private site through its address: test it on the server at its local port (http://127.0.0.1:<port>; `{CLI_NAME} publish run` prints it), or ask your person to open it for you"
-            ),
-        );
+        return refusal("403 Forbidden", "person_only", agent_open_words());
     }
     if !is_manager(who) {
         return refusal("403 Forbidden", "owner_or_admin", "only the owner or an admin can open a private site");
@@ -471,6 +470,92 @@ pub(crate) fn handle_open(params: &HashMap<String, String>, who: &Who) -> CliRes
             "swap": true,
             "expiresAt": code.expires_at,
             "expiresInSecs": sv::OPEN_CODE_SECS,
+        })
+        .to_string(),
+    )
+}
+
+/// The refusal's code when an agent asks for a private site's link with no
+/// person's yes for it: the walls map turns it into `publish.open`'s
+/// `Ask with:` line (0.46.20). A shell tab keeps `person_only`, no card.
+pub(crate) const AGENT_OPEN_NEEDS_PERSON: &str = "agent_open_needs_person";
+
+/// What an agent does instead of opening a private site through its address.
+fn agent_open_words() -> String {
+    format!(
+        "an agent doesn't open a private site through its address: test it on the server at its local port (http://127.0.0.1:<port>; `{CLI_NAME} publish run` prints it), or ask your person to open it for you"
+    )
+}
+
+/// An agent's `publish open <label>` (0.46.20): with a live grant from a
+/// person's Allow on `publish.open` for THIS workspace AND session and this
+/// site, one one-time link that signs in as that person, for an hour; the
+/// grant is spent. The person must still be the owner or an Admin. Without
+/// one: [`AGENT_OPEN_NEEDS_PERSON`]. Only the agent's own workspace's sites.
+fn open_for_agent(params: &HashMap<String, String>, who: &Who, project_id: &str, session_id: &str) -> CliResponse {
+    let raw = str_param(params, "label");
+    if raw.trim().is_empty() {
+        return refusal("400 Bad Request", "usage", "Missing label");
+    }
+    let label = match usable_label(&raw, Some(project_id)) {
+        Ok(l) => l,
+        Err(r) => return r,
+    };
+    let Some(path) = sv::safe_path(&opt_param(params, "path").unwrap_or_default()) else {
+        return refusal("400 Bad Request", "bad_path", "--path must start with / and stay on the site");
+    };
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let grant = match sv::take_agent_open_grant(&conn, &label, project_id, session_id) {
+        Ok(Some(g)) => g,
+        Ok(None) => {
+            drop(conn);
+            return CliResponse {
+                status: "403 Forbidden",
+                content_type: "application/json",
+                body: json!({ "error": agent_open_words(), "code": AGENT_OPEN_NEEDS_PERSON, "label": label }).to_string(),
+            };
+        }
+        Err(e) => return store_refusal(e),
+    };
+    let approver_may = grant.approver == sv::USER_OWNER_TOKEN || k2_core::connect_users::is_active_owner_or_admin(&grant.approver);
+    if !approver_may {
+        drop(conn);
+        audit("site-open-link", who, &label, &format!("refused via={} approver={} request={} reason=approver_not_admin", sv::via_agent(project_id), grant.approver_stamp, grant.request_id));
+        return refusal(
+            "403 Forbidden",
+            "approver_lost_access",
+            "the person who allowed this can no longer open private sites, so the yes is spent: ask again",
+        );
+    }
+    let mode = match sv::effective_mode(&conn, &label) {
+        Ok(m) => m,
+        Err(e) => return store_refusal(e),
+    };
+    if mode == Mode::Public {
+        drop(conn);
+        let url = site_url(&label).map(|u| format!("{u}{}", if path == "/" { "" } else { path.as_str() }));
+        return CliResponse::ok_json(json!({ "label": label, "mode": "public", "url": url, "oneTime": false }).to_string());
+    }
+    let via = sv::via_agent(project_id);
+    let code = match sv::mint_open_code_via(&conn, &label, &path, &grant.approver, Some(&via)) {
+        Ok(c) => c,
+        Err(e) => return store_refusal(e),
+    };
+    drop(conn);
+    let Some(url) = sv::open_url(&label, &code.code) else {
+        return refusal("409 Conflict", "no_public_address", concat!("this server has no public address yet (", cli_name!(), " publish status)"));
+    };
+    audit("site-open-link", who, &label, &format!("minted via={via} approver={} request={}", grant.approver_stamp, grant.request_id));
+    CliResponse::ok_json(
+        json!({
+            "label": label,
+            "mode": mode.as_str(),
+            "url": url,
+            "oneTime": true,
+            "expiresAt": code.expires_at,
+            "expiresInSecs": sv::OPEN_CODE_SECS,
+            "sessionSecs": sv::AGENT_SESSION_SECS,
         })
         .to_string(),
     )

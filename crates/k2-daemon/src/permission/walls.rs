@@ -278,6 +278,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.18: move a site's name another workspace on this server holds (a
     // server swap leaves the old workspace's) to the asking one (walled).
     "publish.transfer",
+    // 0.46.20: open one of its own private sites once (walled): a one-shot
+    // grant for that agent session, spent by its next `publish open`.
+    "publish.open",
     // 0.46.7 App-governed Spaces: turn on or widen the agent's own App's
     // chat key, and switch who governs one of that App's Spaces.
     "apps.chat-key",
@@ -501,6 +504,13 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         params: &[("label", &[ParamFrom::Response("/label"), ParamFrom::Query("label")])],
         ..row(ask("publish.transfer", Floor::Admin), code(403, crate::label_owner::TRANSFER_CODE), "/cli/publish/", POST)
+    },
+    // 0.46.20: an agent's `publish open <site>` with no person's yes yet: ask
+    // to open it once. Only the agent's own code: a shell tab's `person_only`
+    // stays "It can't be requested."
+    Row {
+        params: &[("label", &[ParamFrom::Response("/label"), ParamFrom::Body("/label")])],
+        ..row(ask("publish.open", Floor::Admin), code(403, crate::publish_site_routes::AGENT_OPEN_NEEDS_PERSON), "/cli/publish/open", POST)
     },
     // ── compute ────────────────────────────────────────────────────────
     row(ask("compute.use", Floor::Admin), code(403, "compute_off"), "/cli/", ANY),
@@ -1888,6 +1898,8 @@ mod tests {
             (403, "POST", "/cli/publish/visibility", vec![], Some(json!({"label":"docs","mode":"public","reason":"launch"})), json!({"status":"held","code":"public_needs_person","label":"docs"}), "publish.public"),
             // 0.46.18: `dropped_label_transfer`'s body (an agent's --transfer).
             (403, "POST", "/cli/publish/subdomain/claim", vec![("label","pogshop"),("transfer","1")], None, json!({"code":"transfer_owner_only","error":"transfer_owner_only: only the server owner or an admin can transfer 'pogshop'.","hint":"Pick another name, or ask the server owner to transfer this one.","label":"pogshop"}), "publish.transfer"),
+            // 0.46.20: an agent's `publish open <site>` with no person's yes.
+            (403, "POST", "/cli/publish/open", vec![], Some(json!({"label":"docs","project":"w"})), json!({"code":"agent_open_needs_person","error":"x","label":"docs"}), "publish.open"),
             (403, "POST", "/cli/zen/widget/sign", vec![], Some(json!({"widget":"board"})), json!({"ok":false,"error":"sign_needs_person","widget":"board","version":"ab".repeat(32),"card":null}), "zen.sign"),
             // Job tiers (prd-compute-job-tiers-v1 T13).
             (403, "POST", "/cli/compute/run", vec![], Some(json!({"node":"rig4","tier":"ci"})), json!({"error":{"code":"ci_not_allowed","hint":"x"}}), "compute.ci"),
@@ -2622,7 +2634,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 92);
+        assert_eq!(V1_ACTIONS.len(), 93);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");
@@ -2842,6 +2854,20 @@ mod tests {
         assert!(teach_of(409, "POST", "/cli/app/domain/add", &[], None, owned.clone()).is_none_or(|p| p["action"] != "publish.transfer"));
         let other = json!({"code":"label_needs_owner","error":"label_needs_owner: x","label":"shop"});
         assert!(teach_of(409, "POST", "/cli/publish/subdomain/claim", &[], None, other).is_none_or(|p| p["action"] != "publish.transfer"));
+    }
+
+    /// 0.46.20: an agent's `publish open <site>` with no person's yes ends
+    /// with the publish.open line for that site; a shell tab's (and a
+    /// Browser tab swap's) `person_only` never offers it.
+    #[test]
+    fn an_agents_publish_open_teaches_the_open_card_and_a_shell_tabs_does_not() {
+        let want = "k2 permission request publish.open label=docs --why \"<what you need it for>\"";
+        let refused = json!({"code":"agent_open_needs_person","error":"x","label":"docs"});
+        let p = teach_of(403, "POST", "/cli/publish/open", &[], Some(json!({"label":"docs","project":"w"})), refused).expect("taught");
+        assert_eq!(p["command"], want, "{p}");
+        assert_eq!(p["approvers"], "owner or admin", "{p}");
+        let shell = json!({"code":"person_only","error":"x"});
+        assert!(teach_of(403, "POST", "/cli/publish/open", &[], Some(json!({"label":"docs"})), shell).is_none_or(|p| p["action"] != "publish.open"));
     }
 
     /// 0.46.9 (Rosson 2026-11-05): a held compute node request (`held:

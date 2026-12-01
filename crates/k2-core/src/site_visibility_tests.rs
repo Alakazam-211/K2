@@ -280,13 +280,61 @@ fn a_code_is_single_use_label_bound_and_expires() {
 
     assert_eq!(redeem_open_code(&conn, "other", &c.code).unwrap(), None, "bound to its label");
     let r = redeem_open_code(&conn, "site", &c.code).unwrap().unwrap();
-    assert_eq!(r, Redeemed { user: "rosson".into(), path: "/docs?x=1".into() });
+    assert_eq!(r, Redeemed { user: "rosson".into(), path: "/docs?x=1".into(), via: None });
     assert_eq!(redeem_open_code(&conn, "site", &c.code).unwrap(), None, "a reused code fails");
 
     let c = mint_open_code(&conn, "site", "/", USER_OWNER_TOKEN).unwrap();
     conn.execute("UPDATE site_open_codes SET expires_at = unixepoch() - 1", []).unwrap();
     assert_eq!(redeem_open_code(&conn, "site", &c.code).unwrap(), None, "an expired code fails");
     assert_eq!(sweep_expired(&conn).unwrap(), 1);
+}
+
+/// 0346: an Allow on `publish.open` lets ONE session of ONE workspace mint
+/// ONE link to ONE site, within 10 minutes; spent atomically.
+#[test]
+fn an_agent_grant_is_one_session_one_site_once_and_expires() {
+    let conn = fresh();
+    let g = grant_agent_open(&conn, "pr_1", "site", "ws-a", "sess-a", "ada", "connect:ada").unwrap();
+    assert!((g.expires_at - now_unix() - AGENT_GRANT_SECS).abs() <= 1, "{g:?}");
+    // Another session of the same workspace, another workspace, another site: nothing.
+    assert_eq!(take_agent_open_grant(&conn, "site", "ws-a", "sess-b").unwrap(), None);
+    assert_eq!(take_agent_open_grant(&conn, "site", "ws-b", "sess-a").unwrap(), None);
+    assert_eq!(take_agent_open_grant(&conn, "other", "ws-a", "sess-a").unwrap(), None);
+    // The asking session: once.
+    let t = take_agent_open_grant(&conn, "site", "ws-a", "sess-a").unwrap().expect("its grant");
+    assert_eq!((t.request_id.as_str(), t.approver.as_str(), t.approver_stamp.as_str()), ("pr_1", "ada", "connect:ada"));
+    assert_eq!(take_agent_open_grant(&conn, "site", "ws-a", "sess-a").unwrap(), None, "spent");
+    // Expired: nothing, and the sweep drops it.
+    grant_agent_open(&conn, "pr_2", "site", "ws-a", "sess-a", "ada", "connect:ada").unwrap();
+    conn.execute("UPDATE site_open_grants SET expires_at = unixepoch() - 1", []).unwrap();
+    assert_eq!(take_agent_open_grant(&conn, "site", "ws-a", "sess-a").unwrap(), None, "an expired grant opens nothing");
+    assert_eq!(sweep_expired(&conn).unwrap(), 1);
+    // A reserved label or an empty session can't be granted.
+    assert!(grant_agent_open(&conn, "pr_3", "skin", "ws-a", "sess-a", "ada", "x").unwrap_err().starts_with("reserved_label:"));
+    assert!(grant_agent_open(&conn, "pr_4", "site", "ws-a", "", "ada", "x").unwrap_err().starts_with("bad_grant:"));
+    // A forgotten label takes its grants with it.
+    grant_agent_open(&conn, "pr_5", "site", "ws-a", "sess-a", "ada", "x").unwrap();
+    forget_label(&conn, "site").unwrap();
+    assert_eq!(take_agent_open_grant(&conn, "site", "ws-a", "sess-a").unwrap(), None);
+}
+
+/// 0346: a link an agent's grant minted carries `via`, and its session
+/// lasts an hour, not twelve; a person's is as before.
+#[test]
+fn an_agent_minted_link_opens_a_one_hour_session_marked_via() {
+    let conn = fresh();
+    let via = via_agent("ws-a");
+    assert_eq!(via, "agent:ws-a");
+    let c = mint_open_code_via(&conn, "site", "/", "ada", Some(&via)).unwrap();
+    let r = redeem_open_code(&conn, "site", &c.code).unwrap().unwrap();
+    assert_eq!(r, Redeemed { user: "ada".into(), path: "/".into(), via: Some(via.clone()) });
+    let s = create_session_via(&conn, "site", SessionKind::Open, &r.user, r.via.as_deref()).unwrap();
+    assert_eq!(s.max_age, AGENT_SESSION_SECS);
+    assert_eq!(AGENT_SESSION_SECS, 3600);
+    let stored: Option<String> = conn.query_row("SELECT via FROM site_sessions WHERE label = 'site'", [], |r| r.get(0)).unwrap();
+    assert_eq!(stored.as_deref(), Some("agent:ws-a"));
+    let person = create_session(&conn, "site", SessionKind::Open, "ada").unwrap();
+    assert_eq!(person.max_age, OPEN_SESSION_SECS, "a person's session is unchanged");
 }
 
 #[test]

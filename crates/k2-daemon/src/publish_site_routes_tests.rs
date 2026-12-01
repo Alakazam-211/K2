@@ -375,7 +375,10 @@ fn open_gives_a_person_a_one_time_link_and_refuses_everyone_else() {
         handle_open(&p, who)
     };
     let r = open(&agent(&b.ws), &[]);
-    assert_eq!((r.status, body(&r)["code"].as_str().map(str::to_string)), ("403 Forbidden", Some("person_only".to_string())), "{}", r.body);
+    // 0.46.20: with no person's yes, the agent's own code (the walls map
+    // turns it into publish.open's Ask with: line) and the site's label.
+    assert_eq!((r.status, body(&r)["code"].as_str().map(str::to_string)), ("403 Forbidden", Some(AGENT_OPEN_NEEDS_PERSON.to_string())), "{}", r.body);
+    assert_eq!(body(&r)["label"], json!(b.label), "{}", r.body);
     assert!(r.body.contains("local port"), "says what to do instead: {}", r.body);
     // 0.46.20: both of an agent's ways, never "public".
     let msg = body(&r)["error"].as_str().expect("message").to_string();

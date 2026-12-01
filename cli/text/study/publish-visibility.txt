@@ -31,8 +31,12 @@ OPEN A PRIVATE SITE
   within 60 seconds. Sign-in lasts 12 hours and ends within a minute if your role
   changes. There is no password form on the site, on purpose. Anyone else who
   opens a private site sees K2's "This site is private" page and nothing of it.
-  Agents: test on the local port (http://127.0.0.1:<port>). k2 publish open
-  refuses an agent (person_only).
+  Agents: test on the local port (http://127.0.0.1:<port>). To open one of
+  your own private sites at its address, k2 publish open <name> asks your
+  person on a card (Ask with: k2 permission request publish.open
+  label=<name>). Their Allow lets this session run k2 publish open <name> once
+  within 10 minutes; the link signs you in as them for up to 1 hour. A K2
+  shell tab can't ask (person_only).
 
 SHARE WITH A PIN
   Send the address and the PIN separately. PIN: 6 to 64 characters. Under 8, K2

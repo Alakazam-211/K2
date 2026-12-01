@@ -403,6 +403,7 @@ pub fn forget_label(conn: &Connection, label: &str) -> R<()> {
     conn.execute("DELETE FROM site_visibility WHERE label = ?1", params![label]).map_err(db)?;
     conn.execute("DELETE FROM site_sessions WHERE label = ?1", params![label]).map_err(db)?;
     conn.execute("DELETE FROM site_open_codes WHERE label = ?1", params![label]).map_err(db)?;
+    conn.execute("DELETE FROM site_open_grants WHERE label = ?1", params![label]).map_err(db)?;
     clear_pin_limits(conn, &label)?;
     changed();
     Ok(())
@@ -479,17 +480,104 @@ impl std::fmt::Debug for OpenCode {
 /// `user` is the login, or [`USER_OWNER_TOKEN`]. The route decides who may
 /// ask (`person_only`); this doesn't check.
 pub fn mint_open_code(conn: &Connection, label: &str, path: &str, user: &str) -> R<OpenCode> {
+    mint_open_code_via(conn, label, path, user, None)
+}
+
+/// [`mint_open_code`], minted for an agent on a person's card (0346): `via`
+/// is `agent:<workspace id>` ([`via_agent`]); the session it opens lasts
+/// [`AGENT_SESSION_SECS`]. `user` is still the person who allowed it.
+pub fn mint_open_code_via(conn: &Connection, label: &str, path: &str, user: &str, via: Option<&str>) -> R<OpenCode> {
     let label = norm(label)?;
     refuse_reserved(&label)?;
     let path = safe_path(path).ok_or("bad_path: the path must be on this site, like / or /some/page.")?;
     let code = random_token();
     let expires_at = now_unix() + OPEN_CODE_SECS;
     conn.execute(
-        "INSERT INTO site_open_codes (code_hash, label, user, path, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![token_hash(&code), label, user, path, expires_at],
+        "INSERT INTO site_open_codes (code_hash, label, user, path, expires_at, via) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![token_hash(&code), label, user, path, expires_at, via],
     )
     .map_err(db)?;
     Ok(OpenCode { code, expires_at })
+}
+
+/// A session an agent opened on a person's card lasts this long (0.46.20).
+pub const AGENT_SESSION_SECS: i64 = 3600;
+/// An agent's grant to open a site once is good this long after the Allow.
+pub const AGENT_GRANT_SECS: i64 = 600;
+
+/// The `via` stamp of a link or session an agent's grant minted.
+pub fn via_agent(workspace_id: &str) -> String {
+    format!("agent:{workspace_id}")
+}
+
+/// One Allow on a `publish.open` card (0346): ONE session of ONE workspace
+/// may mint ONE link to ONE site, signed in as `approver`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentOpenGrant {
+    pub request_id: String,
+    pub label: String,
+    pub workspace_id: String,
+    pub session_id: String,
+    /// The site user the link signs in as: a login, or [`USER_OWNER_TOKEN`].
+    pub approver: String,
+    /// Who clicked (`owner`, `connect:<user>`), for the audit.
+    pub approver_stamp: String,
+    pub expires_at: i64,
+}
+
+/// Record the grant an Allow gives (good for [`AGENT_GRANT_SECS`]). The same
+/// request twice keeps one row.
+pub fn grant_agent_open(conn: &Connection, request_id: &str, label: &str, workspace_id: &str, session_id: &str, approver: &str, approver_stamp: &str) -> R<AgentOpenGrant> {
+    let label = norm(label)?;
+    refuse_reserved(&label)?;
+    if workspace_id.is_empty() || session_id.is_empty() || approver.is_empty() {
+        return Err("bad_grant: a grant names the workspace, its session and who allowed it".into());
+    }
+    let now = now_unix();
+    let expires_at = now + AGENT_GRANT_SECS;
+    conn.execute(
+        "INSERT OR REPLACE INTO site_open_grants (request_id, label, workspace_id, session_id, approver, approver_stamp, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![request_id, label, workspace_id, session_id, approver, approver_stamp, now, expires_at],
+    )
+    .map_err(db)?;
+    Ok(AgentOpenGrant {
+        request_id: request_id.to_string(),
+        label,
+        workspace_id: workspace_id.to_string(),
+        session_id: session_id.to_string(),
+        approver: approver.to_string(),
+        approver_stamp: approver_stamp.to_string(),
+        expires_at,
+    })
+}
+
+/// Spend this session's grant for `label`, if it has a live one: atomic (of
+/// two tries at once, one wins), and only for that workspace AND session.
+pub fn take_agent_open_grant(conn: &Connection, label: &str, workspace_id: &str, session_id: &str) -> R<Option<AgentOpenGrant>> {
+    let label = norm(label)?;
+    let now = now_unix();
+    conn.query_row(
+        "DELETE FROM site_open_grants WHERE request_id = (
+             SELECT request_id FROM site_open_grants
+             WHERE label = ?1 AND workspace_id = ?2 AND session_id = ?3 AND expires_at > ?4
+             ORDER BY created_at LIMIT 1)
+         RETURNING request_id, label, workspace_id, session_id, approver, approver_stamp, expires_at",
+        params![label, workspace_id, session_id, now],
+        |r| {
+            Ok(AgentOpenGrant {
+                request_id: r.get(0)?,
+                label: r.get(1)?,
+                workspace_id: r.get(2)?,
+                session_id: r.get(3)?,
+                approver: r.get(4)?,
+                approver_stamp: r.get(5)?,
+                expires_at: r.get(6)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(db)
 }
 
 /// The address of the one-time link for `code`, `None` while the box has no
@@ -506,6 +594,8 @@ pub fn open_url(label: &str, code: &str) -> Option<String> {
 pub struct Redeemed {
     pub user: String,
     pub path: String,
+    /// `agent:<workspace id>` when an agent's grant minted it, else `None`.
+    pub via: Option<String>,
 }
 
 /// Spend a code on `label`. `None` = unknown, already used, expired, or another
@@ -514,9 +604,9 @@ pub struct Redeemed {
 pub fn redeem_open_code(conn: &Connection, label: &str, code: &str) -> R<Option<Redeemed>> {
     let now = now_unix();
     conn.query_row(
-        "DELETE FROM site_open_codes WHERE code_hash = ?1 AND label = ?2 AND expires_at > ?3 RETURNING user, path",
+        "DELETE FROM site_open_codes WHERE code_hash = ?1 AND label = ?2 AND expires_at > ?3 RETURNING user, path, via",
         params![token_hash(code), label, now],
-        |r| Ok(Redeemed { user: r.get(0)?, path: r.get(1)? }),
+        |r| Ok(Redeemed { user: r.get(0)?, path: r.get(1)?, via: r.get(2)? }),
     )
     .optional()
     .map_err(db)
@@ -556,16 +646,24 @@ impl std::fmt::Debug for NewSession {
 /// Start a session on `label`. A PIN session's life is the row's `pin_days`
 /// and it is tied to the row's PIN generation.
 pub fn create_session(conn: &Connection, label: &str, kind: SessionKind, user: &str) -> R<NewSession> {
+    create_session_via(conn, label, kind, user, None)
+}
+
+/// [`create_session`] for a link an agent's grant minted (`via` set): an
+/// open session then lasts [`AGENT_SESSION_SECS`], not [`OPEN_SESSION_SECS`],
+/// and the row keeps `via` for the audit and `publish sessions`.
+pub fn create_session_via(conn: &Connection, label: &str, kind: SessionKind, user: &str, via: Option<&str>) -> R<NewSession> {
     let vis = effective(conn, label)?;
-    let max_age = match kind {
-        SessionKind::Open => OPEN_SESSION_SECS,
-        SessionKind::Pin => vis.pin_days * 86_400,
+    let max_age = match (kind, via) {
+        (SessionKind::Open, Some(_)) => AGENT_SESSION_SECS,
+        (SessionKind::Open, None) => OPEN_SESSION_SECS,
+        (SessionKind::Pin, _) => vis.pin_days * 86_400,
     };
     let token = random_token();
     let now = now_unix();
     conn.execute(
-        "INSERT INTO site_sessions (id_hash, label, kind, user, pin_generation, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![token_hash(&token), vis.label, kind.as_str(), user, vis.pin_generation, now, now + max_age],
+        "INSERT INTO site_sessions (id_hash, label, kind, user, pin_generation, created_at, expires_at, via) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![token_hash(&token), vis.label, kind.as_str(), user, vis.pin_generation, now, now + max_age, via],
     )
     .map_err(db)?;
     Ok(NewSession { token, max_age })
@@ -663,6 +761,7 @@ pub fn sweep_expired(conn: &Connection) -> R<usize> {
     let now = now_unix();
     let mut n = conn.execute("DELETE FROM site_sessions WHERE expires_at <= ?1", params![now]).map_err(db)?;
     n += conn.execute("DELETE FROM site_open_codes WHERE expires_at <= ?1", params![now]).map_err(db)?;
+    n += conn.execute("DELETE FROM site_open_grants WHERE expires_at <= ?1", params![now]).map_err(db)?;
     n += conn
         .execute(
             "DELETE FROM site_pin_limits WHERE locked_until <= ?1 AND window_start <= ?2",

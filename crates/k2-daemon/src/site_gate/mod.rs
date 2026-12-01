@@ -431,16 +431,22 @@ impl Conn {
             let Some(r) = sv::redeem_open_code(conn, &label, &code)? else {
                 return Ok(None);
             };
+            // The person who minted it (for an agent's link: who allowed
+            // the card) must still be the owner or an Admin now.
             if !user_may(&r.user) {
                 return Ok(None);
             }
-            let s = sv::create_session(conn, &label, SessionKind::Open, &r.user)?;
+            let s = sv::create_session_via(conn, &label, SessionKind::Open, &r.user, r.via.as_deref())?;
             Ok(Some((r, s)))
         })
         .await;
         match spent {
             Ok(Some((r, s))) => {
-                audit("site-open", &self.label, "ok", req.client_ip);
+                match &r.via {
+                    // An agent's visit on a person's card: who it is and for whom.
+                    Some(via) => audit("site-open", &self.label, &format!("ok via={via} as={} secs={}", r.user, s.max_age), req.client_ip),
+                    None => audit("site-open", &self.label, "ok", req.client_ip),
+                }
                 pages::redirect(&r.path, Some((sv::COOKIE_SITE, &s.token, s.max_age)), dev)
             }
             Ok(None) => {

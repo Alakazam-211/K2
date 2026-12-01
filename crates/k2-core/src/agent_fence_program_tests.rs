@@ -87,6 +87,18 @@ fn a_cargo_config_holding_a_secret_is_never_opened() {
         std::fs::write(&f, body).unwrap();
         assert_eq!(cargo_config_is_plain(&f), plain, "{body}");
     }
+    // The log line names the file, why it's closed and the way out.
+    for (body, why) in [
+        ("[registries.corp]\ntoken = \"t\"\n", "it has a registry token"),
+        ("[env]\nAPI_KEY = \"k\"\n", "it has an [env] table"),
+        ("[http]\nproxy = \"http://user:pass@proxy:3128\"\n", "its http.proxy carries a login"),
+        ("[registry]\nglobal-credential-providers = [\"cargo:token\"]\n", "it names a registry credential provider"),
+    ] {
+        std::fs::write(&f, body).unwrap();
+        assert_eq!(cargo_config_secret(&f), Some(why), "{body}");
+        let note = cargo_config_closed_note(&f, why);
+        assert!(note.contains(&s(&f)) && note.contains(why) && note.contains("credentials.toml"), "{note}");
+    }
     // In the view: the home's plain config, read-only; one above the
     // workspace with a token, and credentials.toml, never.
     std::fs::create_dir_all(home.join(".cargo")).unwrap();

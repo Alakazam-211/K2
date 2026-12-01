@@ -418,12 +418,11 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     v.rw.push(s(&fence_cache_dir(i.tmp_dir)));
     // Cargo reads the config file of every folder above the one it builds
     // in, and the home's: those, read-only, when they hold no secret
-    // (cargo_config_is_plain). Never credentials.toml.
+    // (cargo_config_secret). Never credentials.toml.
     for p in cargo_configs(ws, &canon(i.home)) {
-        if cargo_config_is_plain(&p) {
-            v.ro.push(s(&p));
-        } else {
-            crate::log_debug!("[agents] fence view: {} holds a token, [env] or a proxy login, left out (a fenced cargo stops there)", p.display());
+        match cargo_config_secret(&p) {
+            None => v.ro.push(s(&p)),
+            Some(why) => crate::log_debug!("{}", cargo_config_closed_note(&p, why)),
         }
     }
     // The CLI and the daemon's port (never the token files), and K2's own
@@ -500,22 +499,44 @@ pub fn cargo_configs(ws: &Path, home: &Path) -> Vec<PathBuf> {
 /// (`user:pass@`). Cargo keeps tokens in `credentials.toml`, which the
 /// fence never opens.
 pub fn cargo_config_is_plain(p: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(p) else { return false };
-    let Ok(v) = text.parse::<toml::Table>() else { return false };
-    let has_secret_key = |t: &toml::Value| {
-        t.as_table().is_some_and(|t| t.keys().any(|k| k == "token" || k.starts_with("credential-provider") || k == "global-credential-providers" || k == "secret-key"))
+    cargo_config_secret(p).is_none()
+}
+
+/// Why a Cargo config stays closed to a fenced session (`None`: it holds no
+/// secret and opens read-only): the words name what it holds.
+pub fn cargo_config_secret(p: &Path) -> Option<&'static str> {
+    let Ok(text) = std::fs::read_to_string(p) else { return Some("it can't be read") };
+    let Ok(v) = text.parse::<toml::Table>() else { return Some("it can't be parsed, so it may hold anything") };
+    let secret_key = |t: &toml::Value| -> Option<&'static str> {
+        let t = t.as_table()?;
+        if t.contains_key("token") || t.contains_key("secret-key") {
+            return Some("it has a registry token");
+        }
+        t.keys().any(|k| k.starts_with("credential-provider") || k == "global-credential-providers").then_some("it names a registry credential provider")
     };
-    if v.get("registry").is_some_and(has_secret_key) {
-        return false;
+    if let Some(why) = v.get("registry").and_then(secret_key) {
+        return Some(why);
     }
-    if v.get("registries").and_then(|r| r.as_table()).is_some_and(|r| r.values().any(has_secret_key)) {
-        return false;
+    if let Some(why) = v.get("registries").and_then(|r| r.as_table()).and_then(|r| r.values().find_map(secret_key)) {
+        return Some(why);
     }
-    if v.contains_key("env") || v.contains_key("credential-alias") {
-        return false;
+    if v.contains_key("env") {
+        return Some("it has an [env] table");
+    }
+    if v.contains_key("credential-alias") {
+        return Some("it has a [credential-alias] table");
     }
     let proxy = v.get("http").and_then(|h| h.get("proxy")).and_then(|p| p.as_str()).unwrap_or("");
-    !proxy.contains('@')
+    proxy.contains('@').then_some("its http.proxy carries a login")
+}
+
+/// The line the daemon logs for a Cargo config kept closed to a fenced
+/// session: the file, why, and the way out (a fenced cargo stops at it).
+pub fn cargo_config_closed_note(p: &Path, why: &str) -> String {
+    format!(
+        "[agents] fence view: {} stays closed to fenced sessions because {why}, so a fenced cargo stops there; move tokens to ~/.cargo/credentials.toml (the fence never opens it) or keep secrets out of that file",
+        p.display()
+    )
 }
 
 /// The program folders under `$HOME` for this session, resolved, those that

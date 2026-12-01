@@ -621,18 +621,17 @@ fn strings(v: Option<&serde_json::Value>) -> Vec<String> {
 fn values(field: &str, query: &HashMap<String, String>, body: Option<&serde_json::Value>) -> Vec<String> {
     let mut out: Vec<String> = query.get(field).cloned().into_iter().collect();
     out.extend(strings(body.and_then(|b| b.get(field))));
-    // A field some routes take as a JSON array in a string (`paths`):
-    // each element is named too.
+    // A field some routes take as a JSON array in a string (`paths`): its
+    // elements are what it names (a string that isn't such a list stays
+    // one path).
     let mut listed = Vec::new();
-    for v in &out {
-        if v.trim_start().starts_with('[') {
-            if let Ok(list) = serde_json::from_str::<Vec<String>>(v) {
-                listed.extend(list);
-            }
+    for v in out {
+        match serde_json::from_str::<Vec<String>>(&v) {
+            Ok(list) if v.trim_start().starts_with('[') => listed.extend(list),
+            _ => listed.push(v),
         }
     }
-    out.extend(listed);
-    out
+    listed
 }
 
 /// Check every path `wants` names in the query and the body. A field that

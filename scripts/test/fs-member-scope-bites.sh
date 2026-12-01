@@ -159,7 +159,7 @@ bite lib3 "a relative folder climbs out" k2-daemon lib "$G" \
     "                    } else if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {" "                    } else if false {" \
     "fs_scope::tests::relative_folders_lists_in_strings_and_command_lines"
 bite lib3 "a JSON list in a string isn't read" k2-daemon lib "$G" \
-    "    out.extend(listed);" "    let _ = listed;" \
+    "            Ok(list) if v.trim_start().starts_with('[') => listed.extend(list)," "            Ok(list) if false => listed.extend(list)," \
     "fs_scope::tests::relative_folders_lists_in_strings_and_command_lines"
 bite it3 "a body too deep for the gate passes unchecked" k2-daemon "$IT" "$G" \
     "            Ok(v @ serde_json::Value::Object(_)) => Ok(Some(v)),

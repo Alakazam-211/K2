@@ -420,7 +420,7 @@ pub fn refusal(category: Category) -> CliResponse {
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::AdminOnly => (
-            format!("This needs an Admin or Owner login on {product}."),
+            format!("This needs an Admin or Owner login on {product_name}."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::RunCommand => (

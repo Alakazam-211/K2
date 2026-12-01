@@ -24,6 +24,9 @@ import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { LimitBar } from '@/components/Usage/LimitBar'
 import { openSettingsPage } from '@/lib/open-settings-page'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useHomeServerNav } from '@/stores/nav-mode'
+import { useNavServerName } from '@/components/TopBar/nav-server-name'
+import { openSubsTokensOn, subsTokensLinkLabel } from './usage-subs-link'
 
 /** How often the chip re-draws its countdowns and "updated X ago". */
 const CHIP_CLOCK_MS = 30_000
@@ -150,6 +153,10 @@ export default function UsageButton(): React.JSX.Element {
   }, [open, inZen])
 
   const roomLabel = target.label
+  // The Home | Server bar (switch off by default) names the server in the
+  // tooltip and offers its Subs / Tokens page at the foot of the menu.
+  const homeServerNav = useHomeServerNav()
+  const serverName = useNavServerName(roomLabel)
   // The daemon is in air-gap mode: it never checks usage, so say so calmly.
   const airgap = serverState === 'ok' && isAirgapped(doc)
   const chips = serverState === 'ok' ? buttonChips(doc, now) : []
@@ -186,7 +193,7 @@ export default function UsageButton(): React.JSX.Element {
             return !was
           })
         }}
-        title={chipTitle(rows, now, roomLabel, readFailed)}
+        title={chipTitle(rows, now, serverName, readFailed)}
       >
         {/* Rosson 2026-10-16: no server name here any more; the top bar's
             centre breadcrumb names a remote room's server. The tooltip and
@@ -299,6 +306,21 @@ export default function UsageButton(): React.JSX.Element {
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
+          {homeServerNav && serverName !== null && (
+            <div className="-mx-3 mt-2 border-t border-[var(--color-border)] pt-1">
+              <button
+                type="button"
+                data-testid="subscription-usage-open-subs"
+                className="w-full cursor-pointer px-3 py-1.5 text-left text-[11px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)]"
+                onClick={() => {
+                  setOpen(false)
+                  openSubsTokensOn(target)
+                }}
+              >
+                {subsTokensLinkLabel(serverName)}
+              </button>
+            </div>
+          )}
         </div>,
       )}
     </div>

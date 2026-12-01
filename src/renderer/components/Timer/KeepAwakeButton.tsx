@@ -24,6 +24,7 @@ import {
   type MugFill,
 } from '@/components/icons/K2Icons'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useNavServerName } from '@/components/TopBar/nav-server-name'
 
 /** While Keep awake is on, re-read the daemon's truth this often (agents
  *  start and stop, the power source changes). Off: no polling. */
@@ -75,6 +76,8 @@ function lidClosedNote(s: KeepAwakeStatus, needsSetup: boolean): string {
 export default function KeepAwakeButton(): React.JSX.Element | null {
   const target = useTopBarScope()
   const roomLabel = target.label
+  // The Home | Server bar (switch off by default) always names the server.
+  const serverName = useNavServerName(roomLabel)
   const roomStatus = usePoolHostStatus(target.room ? target.key : null)
   const serverState = target.room ? roomServerState(roomStatus) : 'ok'
   const entry = useKeepAwakeStore((s) => s.entries[target.key])
@@ -209,7 +212,7 @@ export default function KeepAwakeButton(): React.JSX.Element | null {
         : `Only an Admin or Owner of ${roomLabel} can change this from here.`
 
   const tone = keepAwakeTone(status)
-  const title = roomLabel ? `Keep awake on ${roomLabel}: ${status.label}` : `Keep awake: ${status.label}`
+  const title = serverName ? `Keep awake on ${serverName}: ${status.label}` : `Keep awake: ${status.label}`
   const fill = MUG_FILL[status.mode]
   const lidNeedsSetup = status.lidClosed && status.lidSetup === 'needs_setup'
   const lidNote = lidClosedNote(status, lidNeedsSetup)

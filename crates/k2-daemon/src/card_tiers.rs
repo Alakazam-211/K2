@@ -55,6 +55,9 @@ pub const NOTICE_BODY: &str = concat!(
 /// The Access Audit line the pass writes when it turns the tiers on.
 pub const AUDIT_DEFAULT_ON: &str = "cardTiers on (on by default from 0.46.20)";
 
+/// Who the pass writes as (Access Audit `user`, the notice's agent name).
+const BY: &str = "k2";
+
 /// True when the Access Audit's last `cardTiers` line (`card-tiers-switch`,
 /// written by [`sync`] on every flip a settings write or reset makes) says
 /// a person turned the tiers off. No line, or an unreadable audit, is
@@ -90,7 +93,7 @@ pub fn boot() -> TiersBoot {
         }
     };
     if default_pass == CardTiersDefault::TurnedOn {
-        audit("k2", AUDIT_DEFAULT_ON);
+        audit(BY, AUDIT_DEFAULT_ON);
     }
     let s = k2_core::app_settings::load();
     gate::set_tiers_switch(s.card_tiers);
@@ -105,7 +108,7 @@ pub fn notify(outcome: CardTiersDefault) -> bool {
     if outcome != CardTiersDefault::TurnedOn {
         return false;
     }
-    match crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2", NOTICE_TITLE, NOTICE_BODY) {
+    match crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], BY, NOTICE_TITLE, NOTICE_BODY) {
         Ok(_) => true,
         Err(e) => {
             k2_core::log_debug!("ERROR [card-tiers] the two-kinds notice: {e}");

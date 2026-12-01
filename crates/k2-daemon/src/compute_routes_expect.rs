@@ -36,8 +36,21 @@ pub(super) fn status_line(code: u16) -> &'static str {
         409 => "409 Conflict",
         410 => "410 Gone",
         413 => "413 Payload Too Large",
+        429 => "429 Too Many Requests",
         502 => "502 Bad Gateway",
         503 => "503 Service Unavailable",
         _ => "500 Internal Server Error",
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    /// A refusal's status goes out as itself: a 429 (too many offers,
+    /// a rate limit) is never reported as a 500 (drill finding F-3).
+    #[test]
+    fn a_429_is_a_429() {
+        assert_eq!(super::status_line(429), "429 Too Many Requests");
+        assert_eq!(super::status_line(409), "409 Conflict");
+        assert_eq!(super::status_line(599), "500 Internal Server Error");
     }
 }

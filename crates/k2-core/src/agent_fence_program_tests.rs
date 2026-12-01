@@ -27,6 +27,10 @@ fn programs_home(home: &Path) -> BTreeMap<String, String> {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     std::fs::write(home.join(".cargo/config.toml"), "[net]\noffline = false\n").unwrap();
+    // Cargo's credentials, and a config above the workspace holding a token.
+    std::fs::write(home.join(".cargo/credentials.toml"), "[registry]\ntoken = \"t\"\n").unwrap();
+    std::fs::create_dir_all(home.join("ws/.cargo")).unwrap();
+    std::fs::write(home.join("ws/.cargo/config.toml"), "[registries.corp]\ntoken = \"t\"\n").unwrap();
     std::fs::write(home.join(".local/bin/claude"), "#!/bin/sh\n").unwrap();
     let path = format!("{}:{}:{}:/usr/bin:/bin", home.join(".local/bin").display(), home.join(".npm/bin").display(), home.join("tools/bin").display());
     BTreeMap::from([("PATH".to_string(), path)])
@@ -58,6 +62,44 @@ fn a_fenced_session_builds_into_its_own_caches() {
         assert_eq!(spec.set.get(*var), Some(&s(&cache.join(sub))), "{var}");
     }
     assert_eq!(canon(&cache.join("cargo/config.toml")), canon(&home.join(".cargo/config.toml")), "its CARGO_HOME keeps the owner's cargo config");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Which Cargo configs a fenced session may read: plain settings yes; a
+/// registry token, a credential provider, `[env]`, `[credential-alias]` or a
+/// proxy login no (nor one that can't be parsed).
+#[test]
+fn a_cargo_config_holding_a_secret_is_never_opened() {
+    let (root, home, k2, ws, tmp) = scratch_in(&std::env::temp_dir(), "cargocfg");
+    let f = root.join("cfg.toml");
+    for (body, plain) in [
+        ("[net]\noffline = true\n[source.crates-io]\nreplace-with = \"mirror\"\n", true),
+        ("[http]\nproxy = \"http://proxy:3128\"\n", true),
+        ("[registry]\ntoken = \"t\"\n", false),
+        ("[registries.corp]\nindex = \"sparse+https://x\"\ntoken = \"t\"\n", false),
+        ("[registries.corp]\ncredential-provider = [\"cargo:token-from-stdout\", \"pass\"]\n", false),
+        ("[registry]\nglobal-credential-providers = [\"cargo:token\"]\n", false),
+        ("[env]\nAPI_KEY = \"k\"\n", false),
+        ("[credential-alias]\nmy = \"x\"\n", false),
+        ("[http]\nproxy = \"http://user:pass@proxy:3128\"\n", false),
+        ("not = [toml", false),
+    ] {
+        std::fs::write(&f, body).unwrap();
+        assert_eq!(cargo_config_is_plain(&f), plain, "{body}");
+    }
+    // In the view: the home's plain config, read-only; one above the
+    // workspace with a token, and credentials.toml, never.
+    std::fs::create_dir_all(home.join(".cargo")).unwrap();
+    std::fs::write(home.join(".cargo/config.toml"), "[net]\noffline = true\n").unwrap();
+    std::fs::write(home.join(".cargo/credentials.toml"), "[registry]\ntoken = \"t\"\n").unwrap();
+    std::fs::create_dir_all(home.join("ws/.cargo")).unwrap();
+    std::fs::write(home.join("ws/.cargo/config.toml"), "[registries.corp]\ntoken = \"t\"\n").unwrap();
+    let env = BTreeMap::new();
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let v = default_view_in(&i, &[]).expect("the view");
+    assert!(opens(&v, &home.join(".cargo/config.toml")) && !writes(&v, &home.join(".cargo/config.toml")), "the plain home config: {:?}", v.ro);
+    assert!(!opens(&v, &home.join(".cargo/credentials.toml")), "credentials.toml: {:?}", v.ro);
+    assert!(!opens(&v, &home.join("ws/.cargo/config.toml")), "a config holding a token: {:?}", v.ro);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -125,6 +167,12 @@ fn a_fenced_process_cant_change_program_folders_on_a_real_kernel() {
     let mut ops: Vec<(&str, PathBuf, bool)> = SHARED_CACHES.iter().map(|d| ("create", home.join(d).join("entry"), false)).collect();
     ops.push(("create", cache.join("cargo/entry"), true));
     ops.push(("read", cache.join("cargo/config.toml"), true));
+    // Cargo's settings are read; its credentials, and a config holding a
+    // token, never.
+    ops.push(("read", home.join(".cargo/config.toml"), true));
+    ops.push(("append", home.join(".cargo/config.toml"), false));
+    ops.push(("read", home.join(".cargo/credentials.toml"), false));
+    ops.push(("read", home.join("ws/.cargo/config.toml"), false));
     ops.extend(vec![
         ("read", home.join(".local/bin/claude"), true),
         ("append", home.join(".local/bin/claude"), false),
@@ -208,7 +256,10 @@ fn a_fenced_build_uses_its_own_caches_on_a_real_kernel() {
     let real_home = PathBuf::from(std::env::var("HOME").expect("HOME"));
     let rustup = std::env::var("RUSTUP_HOME").map(PathBuf::from).unwrap_or_else(|_| real_home.join(".rustup"));
     let cargo = on_path("cargo");
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-build-fence-tests");
+    // Outside this checkout: cargo reads the config of every folder above
+    // the project, and this checkout's holds an [env] table, which the fence
+    // never opens (a fenced cargo would stop there, as it should).
+    let base = PathBuf::from(std::env::var("K2_TEST_BUILD_BASE").unwrap_or_else(|_| "/var/tmp/k2-build-fence-tests".into()));
     let (root, home, k2, ws, tmp) = scratch_in(&base, "build");
     let shared = [home.join(".cargo/registry"), home.join(".cargo/git"), home.join(".cache/pip")];
     for d in &shared {
@@ -217,7 +268,7 @@ fn a_fenced_build_uses_its_own_caches_on_a_real_kernel() {
     }
     let proj = ws.join("proj");
     std::fs::create_dir_all(proj.join("src")).unwrap();
-    std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n# Its own workspace (the scratch sits inside another checkout).\n[workspace]\n\n[dependencies]\nitoa = \"1\"\n").unwrap();
+    std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n# Its own workspace root.\n[workspace]\n\n[dependencies]\nitoa = \"1\"\n").unwrap();
     std::fs::write(proj.join("src/main.rs"), "fn main() { println!(\"built {}\", itoa::Buffer::new().format(42)); }\n").unwrap();
     let env = BTreeMap::from([("PATH".to_string(), std::env::var("PATH").unwrap())]);
     let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };

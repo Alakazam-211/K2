@@ -139,7 +139,7 @@ pub const DEVICES_RW: &[&str] = &[
 
 /// Toolchains and non-secret dotfiles under `$HOME`, read-only.
 pub const HOME_RO: &[&str] = &[
-    ".rustup", ".cargo/bin", ".cargo/env", ".cargo/config", ".cargo/config.toml", ".nvm", ".bun/bin", ".deno/bin",
+    ".rustup", ".cargo/bin", ".cargo/env", ".nvm", ".bun/bin", ".deno/bin",
     ".local/bin", ".local/share/pnpm", ".pyenv", ".volta", ".gitconfig", ".config/git", ".bashrc", ".bash_profile",
     ".profile", ".zshrc", ".zshenv", ".zprofile", ".inputrc", ".tmux.conf", ".vimrc", ".config/nvim", ".editorconfig",
     ".npmrc.k2-allowed",
@@ -417,14 +417,13 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     // Its own build and package caches (FENCE_CACHE_ENV).
     v.rw.push(s(&fence_cache_dir(i.tmp_dir)));
     // Cargo reads the config file of every folder above the one it builds
-    // in, and stops at one it sees but can't read: those above the
-    // workspace, read-only (settings, never credentials).
-    for up in ws.ancestors().skip(1) {
-        for f in [".cargo/config.toml", ".cargo/config"] {
-            let p = up.join(f);
-            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
-                v.ro.push(s(&p));
-            }
+    // in, and the home's: those, read-only, when they hold no secret
+    // (cargo_config_is_plain). Never credentials.toml.
+    for p in cargo_configs(ws, &canon(i.home)) {
+        if cargo_config_is_plain(&p) {
+            v.ro.push(s(&p));
+        } else {
+            crate::log_debug!("[agents] fence view: {} holds a token, [env] or a proxy login, left out (a fenced cargo stops there)", p.display());
         }
     }
     // The CLI and the daemon's port (never the token files), and K2's own
@@ -476,6 +475,47 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
 
 fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The Cargo config files a build in `ws` reads that exist: `.cargo/config.toml`
+/// and `.cargo/config` in every folder above the workspace, and the home's
+/// (`~/.cargo`, when the home isn't above it). Plain files only, no links.
+pub fn cargo_configs(ws: &Path, home: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for up in ws.ancestors().skip(1).chain(std::iter::once(home)) {
+        for f in [".cargo/config.toml", ".cargo/config"] {
+            let p = up.join(f);
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// Does this Cargo config hold no secret, so a fenced session may read it?
+/// Refused (`false`) when it can't be read or parsed, or holds a registry
+/// token or credential provider (`[registry]`, `[registries.*]`), an
+/// `[env]` table, `[credential-alias]`, or an `http.proxy` with a login
+/// (`user:pass@`). Cargo keeps tokens in `credentials.toml`, which the
+/// fence never opens.
+pub fn cargo_config_is_plain(p: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(p) else { return false };
+    let Ok(v) = text.parse::<toml::Table>() else { return false };
+    let has_secret_key = |t: &toml::Value| {
+        t.as_table().is_some_and(|t| t.keys().any(|k| k == "token" || k.starts_with("credential-provider") || k == "global-credential-providers" || k == "secret-key"))
+    };
+    if v.get("registry").is_some_and(has_secret_key) {
+        return false;
+    }
+    if v.get("registries").and_then(|r| r.as_table()).is_some_and(|r| r.values().any(has_secret_key)) {
+        return false;
+    }
+    if v.contains_key("env") || v.contains_key("credential-alias") {
+        return false;
+    }
+    let proxy = v.get("http").and_then(|h| h.get("proxy")).and_then(|p| p.as_str()).unwrap_or("");
+    !proxy.contains('@')
 }
 
 /// The program folders under `$HOME` for this session, resolved, those that
@@ -1044,8 +1084,9 @@ pub fn prepare_harness_homes(i: &ViewInputs) {
 
 /// The agent's own cache folder ([`fence_cache_dir`], owner-only) with its
 /// `CARGO_HOME` (`cargo/`), whose `config.toml` links to the owner's
-/// (`~/.cargo/config.toml`, read-only inside the fence) when there is one,
-/// so the agent's cargo keeps the owner's settings. Nothing through a link.
+/// (`~/.cargo/config.toml`, read-only inside the fence) when there is one
+/// that holds no secret ([`cargo_config_is_plain`]), so the agent's cargo
+/// keeps the owner's settings. Nothing through a link.
 fn prepare_cache_dir(i: &ViewInputs) {
     let cache = fence_cache_dir(i.tmp_dir);
     let cargo = cache.join("cargo");
@@ -1067,7 +1108,7 @@ fn prepare_cache_dir(i: &ViewInputs) {
         }
         let owners = i.home.join(".cargo/config.toml");
         let link = cargo.join("config.toml");
-        if owners.is_file() && std::fs::symlink_metadata(&link).is_err() {
+        if owners.is_file() && cargo_config_is_plain(&owners) && std::fs::symlink_metadata(&link).is_err() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(&owners, &link)?;
         }

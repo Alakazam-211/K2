@@ -408,6 +408,13 @@ fn a_card_for_one_person_is_answered_by_them_only() {
 
     let refused = with_request_skin(Some(me.clone()), || post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": other, "answer": "Yes" })));
     assert_error_code(&refused, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    // R6: with a stale echo too, never the echo's 409 with the card in it
+    // (bite: check the echo before the card's `for`).
+    let stale = with_request_skin(Some(me.clone()), || {
+        post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": other, "answer": "Yes", "shownSha256": "0".repeat(64) }))
+    });
+    assert_error_code(&stale, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    assert!(json_body(&stale).get("card").is_none(), "the card never goes back to someone it isn't for: {}", stale.body);
     assert!(rows_for(&other).is_empty(), "a refused answer writes no row");
     let ok = with_request_skin(Some(me.clone()), || post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": room, "answer": "Yes" })));
     assert_eq!(ok.status, "200 OK", "{}", ok.body);
@@ -611,6 +618,13 @@ fn a_secret_card_for_one_app_user_is_theirs_only() {
     let refused = answer(&y, "planted-by-y");
     assert_error_code(&refused, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
     assert!(rows_for(&id).is_empty(), "a refused answer writes no row");
+    // R6: a stale echo from someone it isn't for is not_for_you, never the
+    // echo's 409 with the card in it (bite: check the echo first).
+    let stale = with_request_skin(Some(y.clone()), || {
+        post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": id, "secret": "planted-by-y", "shownSha256": "0".repeat(64) }))
+    });
+    assert_error_code(&stale, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    assert!(json_body(&stale).get("card").is_none(), "the card never goes back to someone it isn't for: {}", stale.body);
     let still = overlay::get_thread_doc(&conv, &id).expect("doc").expect("card");
     assert_eq!(still.secret.as_ref().map(|s| s.status.as_str()), Some("pending"), "and saves nothing");
     let ok = answer(&x, "x-value-123");

@@ -3318,12 +3318,9 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
     // what the card showed, and the client's echo of it (a mismatch
     // decides nothing and writes no row).
     let before = overlay::get_thread_doc(&resolved.conversation_id, &card_id).ok().flatten();
-    let shown = before.as_ref().and_then(crate::card_audit::shown_of_doc).unwrap_or_default();
-    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, before.as_ref()) {
-        Ok(c) => c,
-        Err(r) => return r,
-    };
-    // `--for` (§5): a card for one person is answered by them only.
+    // `--for` (§5): a card for one person is answered by them only. Checked
+    // before the echo (the Steward's R6): a stale echo's 409 carries the
+    // card, and someone it isn't for never gets it back.
     if let Some(cf) = before.as_ref().and_then(|d| d.choice.as_ref()).and_then(|c| c.card_for.as_ref()) {
         let skin = request_skin();
         let viewer = crate::permission::view::viewer_of_login(if crate::session_author::is_owner_token(session_author) { "owner" } else { session_author });
@@ -3335,6 +3332,11 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
             return crate::card_for::not_for_you();
         }
     }
+    let shown = before.as_ref().and_then(crate::card_audit::shown_of_doc).unwrap_or_default();
+    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, before.as_ref()) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     match overlay::answer_card(
         &resolved.conversation_id,
         &resolved.project_id,

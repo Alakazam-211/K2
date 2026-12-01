@@ -20,12 +20,8 @@ pub(super) fn answer_secret_card(params: &HashMap<String, String>, resolved: &Re
     };
     // The card answer record: the shown hash and the client's echo.
     let before = overlay::get_thread_doc(&resolved.conversation_id, card_id).ok().flatten();
-    let shown = before.as_ref().and_then(crate::card_audit::shown_of_doc).unwrap_or_default();
-    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, before.as_ref()) {
-        Ok(c) => c,
-        Err(r) => return r,
-    };
-    // A secret card for one person is answered by them only.
+    // A secret card for one person is answered by them only, checked before
+    // the echo (the Steward's R6: the echo's 409 carries the card).
     if let Some(cf) = before.as_ref().and_then(|d| d.secret.as_ref()).and_then(|s| s.card_for.as_ref()) {
         let skin = request_skin();
         let viewer = crate::permission::view::viewer_of_login(if crate::session_author::is_owner_token(session_author) { "owner" } else { session_author });
@@ -37,6 +33,11 @@ pub(super) fn answer_secret_card(params: &HashMap<String, String>, resolved: &Re
             return crate::card_for::not_for_you();
         }
     }
+    let shown = before.as_ref().and_then(crate::card_audit::shown_of_doc).unwrap_or_default();
+    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, before.as_ref()) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     // The Thread moved with its cards (a provider picked its own id) when the
     // card is in this Thread under another key: it is this chat's card.
     let in_this_thread = req.conversation == resolved.conversation_id || overlay::card_is_secret(&resolved.conversation_id, card_id).unwrap_or(false);

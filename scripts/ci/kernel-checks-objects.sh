@@ -20,5 +20,8 @@ if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"
 echo "== the pins in objects.rs:"
 grep -E '^\s+\("k2b_[a-z_]+", "[0-9a-f]{64}"\),' crates/k2-root-proto/src/agent_badge/objects.rs
 echo "== rebuild and compare:"
-cargo test -p k2-root-proto --lib agent_badge::tests::the_committed_objects_are_the_builders_output_and_match_their_pins -- --exact 2>&1 | tail -5
+out="$(cargo test -p k2-root-proto --lib agent_badge::tests::the_committed_objects_are_the_builders_output_and_match_their_pins -- --exact 2>&1)" || { printf '%s\n' "$out" | tail -20; echo "== FAIL: the rebuild and compare test failed"; exit 1; }
+printf '%s\n' "$out" | tail -5
+# The test must have run (a filter that matches nothing passes with 0).
+printf '%s\n' "$out" | grep -q '^test result: ok\. 1 passed; 0 failed' || { echo "== FAIL: the rebuild and compare test didn't run (expected 1 passed)"; exit 1; }
 echo "== OK: the rebuilt objects match the committed bytes, listings and pins"

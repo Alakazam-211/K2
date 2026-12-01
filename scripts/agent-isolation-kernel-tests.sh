@@ -41,6 +41,27 @@ path="/usr/local/bin:/usr/bin:/bin"
 [ -n "$tc" ] && path="$tc/.cargo/bin:$path"
 echo "box: $(hostname) · $(. /etc/os-release && echo "$PRETTY_NAME") · kernel $(uname -r) · $(systemctl --version | head -1)"
 echo "LSMs: $(cat /sys/kernel/security/lsm)"
+# What the kernel checks have loaded on this box (the experimental pack,
+# protocol 23): printed before and after the run, so a log shows whether
+# the run had them. From the kernel (bpftool, when installed) and the pins;
+# the helper's own record says which programs it loaded.
+kernel_checks_line() {
+    local when="$1" pins progs="" devs="" rec
+    pins="$(sudo ls /sys/fs/bpf/k2 2>/dev/null | tr '\n' ' ')"
+    if command -v bpftool >/dev/null; then
+        progs="$(sudo bpftool prog show 2>/dev/null | grep -oE 'name k2b_[a-z_]+' | sed 's/^name //' | sort | tr '\n' ' ')"
+        devs="$(sudo bpftool cgroup tree /sys/fs/cgroup/k2agents.slice 2>/dev/null | grep -c 'k2b_dev' || true)"
+    fi
+    rec="$(sudo cat /var/lib/k2-root-helper/agentbadge 2>/dev/null | python3 -c 'import json,sys
+try:
+    s = json.load(sys.stdin)
+except Exception:
+    print("no record"); sys.exit()
+l = s.get("loaded") or {}
+print("on" if s.get("on") else "off", "· loaded:", " ".join(sorted(l.get("links", {}))) + (" k2b_dev" if l.get("dev_tag") else "") if l else "none", "· enrolled scopes:", len(s.get("scopes") or {}))' 2>/dev/null || echo "no record")"
+    echo "kernel checks ($when): pins: ${pins:-none} · programs in the kernel: ${progs:-${pins:+(no bpftool)}${pins:-none} } · k2b_dev on cgroups under k2agents.slice: ${devs:-n/a} · helper record: $rec"
+}
+kernel_checks_line "before the run"
 # The M1b test runs against the persistent unit (agent-isolation-m1b-kernel-tests.sh);
 # the B4 pre-rows test runs from agent-isolation-b4-prerows.sh.
 args=(--ignored --test-threads=1 --nocapture --skip root_owned_agent_cgroups_refuse_a_sibling --skip b4_prerows_from_a_fenced_session --skip a2_fenced_regression_rows)
@@ -88,6 +109,7 @@ sudo systemd-run --uid="$(id -u)" --gid="$(id -g)" \
 rc="${PIPESTATUS[0]}"
 set -e
 range_after="$(cat /proc/sys/net/ipv4/ip_local_port_range)"
+kernel_checks_line "after the run"
 if [ "$range_after" != "$range_before" ]; then
     echo "FAIL: the ephemeral port range changed: $range_before -> $range_after (putting it back)" >&2
     sudo sysctl -q -w "net.ipv4.ip_local_port_range=$range_before"

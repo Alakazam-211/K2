@@ -5,11 +5,16 @@
 # Run on a Linux compute node from a clean checkout:
 #   bash scripts/test/agent-kernel-checks-bites.sh
 # BITES=<word> runs only the bites whose name holds it (proto, root).
+# The log's first and last lines name the commit (git, or K2_BITES_COMMIT
+# where the checkout has no .git).
 # A bite's <old> may hold several edits, separated by a line "|||" in both
 # <old> and <new>, applied in order (each must be found exactly once).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+commit="$(git rev-parse HEAD 2>/dev/null || true)"
+[ -n "$commit" ] || commit="${K2_BITES_COMMIT:-unknown: no git checkout and no K2_BITES_COMMIT}"
+echo "kernel checks bites at commit $commit${BITES:+ (only: $BITES)}"
 pass=0; fail=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/kernel-checks-bites.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
@@ -209,6 +214,27 @@ bite "root: helper version without namespaces.agentbadge" crates/k2-root-helper/
     ', "agentbadge": crate::agents_badge::announces()});' \
     '});' \
     "version_announces_agentbadge_at_protocol_23" k2-root-helper
+bite "root MUST-1a: a failed state write after enrolment only unenrols" "$H" \
+    "        return fail(&mut s, Off::new(Reason::Unloaded, \"the helper's state can't be written\"));" \
+    "        ctx.badge.unenrol(ctx, scope, Some(minor));
+        return off(\"the helper's state can't be written\");" \
+    "a_state_write_failing_after_enrolment_unloads" k2-root-helper
+bite "root MUST-1b: a listing that isn't whole drops live scopes" "$H" \
+    '    let listed = match live_scope_ids(ctx) {' \
+    '    let listed = match Some(live_scope_ids(ctx).unwrap_or_default()) {' \
+    "a_check_drops_only_scopes_confirmed_gone" k2-root-helper
+bite "root S1: badge-unload without the lock" "$H" \
+    '    let lock = crate::take_lock(ctx, "agents");' \
+    '    let lock: Result<(), ()> = Ok(());' \
+    "badge_unload_takes_the_agents_lock" k2-root-helper
+bite "root S2: status loaded from the record alone" "$H" \
+    '    let loaded = s.loaded.is_some() && ctx.badge.pinned(ctx);' \
+    '    let loaded = s.loaded.is_some();' \
+    "status_says_loaded_only_while_pinned" k2-root-helper
+bite "root S4: ended sessions keep their listed sockets" "$H" \
+    '    let ended = drop_ended_sessions(ctx, &mut s);' \
+    '    let ended = 0u64;' \
+    "a_check_drops_the_listed_sockets_of_ended_sessions" k2-root-helper
 
 K=crates/k2-daemon/src/agent_isolation_kernel.rs
 bite "daemon T-S5: off without the person check" "$K" \
@@ -251,6 +277,10 @@ bite "core M6: the flag without the enforcing block" crates/k2-core/src/agent_ke
     '    spec["terminals"]["mode"] == device && spec["sockblock"]["mode"] == enforce' \
     '    spec["terminals"]["mode"] == device' \
     "the_flag_needs_the_device_mode_and_the_enforcing_block" k2-core
+bite "daemon S3: an unconfirmed off isn't asked again" "$K" \
+    '        if off_pending() && host.helper_ok().is_ok() {' \
+    '        if false && off_pending() && host.helper_ok().is_ok() {' \
+    "an_unconfirmed_off_is_asked_again_by_the_tick" k2-daemon
 
-echo "kernel checks bites: $pass caught, $fail not"
+echo "kernel checks bites: $pass caught, $fail not (commit $commit)"
 [ "$fail" -eq 0 ]

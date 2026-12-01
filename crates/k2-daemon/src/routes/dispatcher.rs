@@ -1738,7 +1738,9 @@ async fn handle_one_request(
     //
     // - G1: `GET /` and `GET /account` (HEAD is handled above the 405
     //   guard) per `connectLoginIngress`:
-    //     edge (default) → `302` to `https://<sub>.app.k2.dev/`, `<sub>` =
+    //     edge (default) → `302` to `https://<sub>.<zones.app>/`
+    //       (`sign_in_root`: app.k2.dev in brand k2, app.k5.dev in brand
+    //       k5; a brand that isn't ours, its own edge or page), `<sub>` =
     //       the CONFIGURED tunnel label (never the Host header — no open
     //       redirect). Unusable label / config load error → plain 404.
     //     any → fall through to the normal account-page arm (self-hosters).

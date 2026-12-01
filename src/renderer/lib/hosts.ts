@@ -21,7 +21,7 @@ export const ZONE: string = BOX_ZONE
 export const ZONE_SUFFIX: string = `.${ZONE}`
 
 /** The sign-in edge's zone (`<label>.<APP_ZONE>`, where a password is
- *  typed): app.k2.dev in brand k2 and in brand k5. */
+ *  typed): app.k2.dev in brand k2, app.k5.dev in brand k5. */
 export const APP_ZONE: string = BRAND_APP_ZONE
 
 /** Whether this build's brand is ours (k2, k5): only ours sign in through

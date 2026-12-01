@@ -3,6 +3,9 @@
 # for brand/xy (feed host updates.example.invalid):
 # - one that names the feed's host in each error line passes;
 # - the bite: one that says "couldn't reach GitHub" fails, naming GitHub;
+# - the bite for no curl: one that answers the other forms but, with no
+#   curl on PATH, does what a hand-off to brand k5's shell CLI would (asks
+#   GitHub) fails;
 # - one that hands every form to a shell CLI (exit 70) fails;
 # - an ours brand is refused (exit 2).
 # Runs stand-in programs only: no CLI build, no cargo. Needs GNU timeout.
@@ -14,10 +17,15 @@ trap 'rm -rf "$T"' EXIT
 pass=0
 die() { echo "FAIL: $*" >&2; exit 1; }
 
-# fake <file> <what it calls the host>: a stand-in update family.
+# fake <file> <what it calls the host> [<what it calls it with no curl>]:
+# a stand-in update family.
 fake() {
     cat > "$1" <<EOF
 #!/bin/sh
+if ! command -v curl > /dev/null 2>&1; then
+    echo "Error: couldn't ask ${3:-$2}: curl isn't on PATH" >&2
+    exit 1
+fi
 if ! mktemp -d "\${TMPDIR:-/tmp}/k2-update.XXXXXX" > /dev/null 2>&1; then
     echo "Error: couldn't make a temp file to ask $2" >&2
     exit 1
@@ -31,7 +39,7 @@ EOF
 
 fake "$T/good" updates.example.invalid
 out="$(bash "$CHECK" "$T/good" "$HERE/brand/xy" 2>&1)" || die "the host-naming stand-in failed: $out"
-case "$out" in *"ok: 3 forms, each naming updates.example.invalid, none naming GitHub"*) ;; *) die "no ok line: $out" ;; esac
+case "$out" in *"ok: 5 forms, each naming updates.example.invalid, none naming GitHub"*) ;; *) die "no ok line: $out" ;; esac
 pass=$((pass + 1))
 
 fake "$T/github" GitHub
@@ -39,6 +47,15 @@ rc=0
 out="$(bash "$CHECK" "$T/github" "$HERE/brand/xy" 2>&1)" || rc=$?
 [ "$rc" = 1 ] || die "the GitHub stand-in exited $rc, not 1: $out"
 case "$out" in *"update names GitHub"*) ;; *) die "the GitHub stand-in's failure does not say it names GitHub: $out" ;; esac
+pass=$((pass + 1))
+
+fake "$T/nocurl-github" updates.example.invalid GitHub
+rc=0
+out="$(bash "$CHECK" "$T/nocurl-github" "$HERE/brand/xy" 2>&1)" || rc=$?
+[ "$rc" = 1 ] || die "the no-curl GitHub stand-in exited $rc, not 1: $out"
+case "$out" in *"update names GitHub"*) ;; *) die "the no-curl GitHub stand-in's failure does not say it names GitHub: $out" ;; esac
+case "$out" in *"update --list names GitHub"*) ;; *) die "the no-curl list form is not caught: $out" ;; esac
+case "$out" in *"check-update-output: app (exit 1): Error: couldn't reach updates.example.invalid"*) ;; *) die "the forms with curl should pass: $out" ;; esac
 pass=$((pass + 1))
 
 printf '#!/bin/sh\necho "no shell CLI in this build" >&2\nexit 70\n' > "$T/fell"

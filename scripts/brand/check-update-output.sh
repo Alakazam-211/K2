@@ -10,6 +10,9 @@
 #   update, update --list   a stand-in curl that can't resolve the host
 #                           (curl's own line on stderr, exit 6)
 #   update (mktemp fails)   a stand-in mktemp that fails
+#   update, update --list   no curl on PATH at all: answered here, never
+#     (no curl)             handed to a shell CLI (brand k5 carries one,
+#                           whose update asks K2's GitHub releases)
 # Each form must answer with its own error line, naming the feed's host
 # (so the binary answered it: nothing fell through to a shell CLI), and no
 # form's output may contain "GitHub". One line per form, then a summary;
@@ -46,7 +49,7 @@ host="$(printf '%s\n' "$values" | sed -n 3p)"
 
 S="$(mktemp -d)"
 trap 'rm -rf "$S"' EXIT
-mkdir -p "$S/home/$khome" "$S/tmp" "$S/bin" "$S/bin-nomktemp"
+mkdir -p "$S/home/$khome" "$S/tmp" "$S/bin" "$S/bin-nomktemp" "$S/bin-nocurl"
 for b in "$S/bin" "$S/bin-nomktemp"; do
     ln -s "$BIN" "$b/$name"
     for tool in cat dirname sed python3; do
@@ -59,6 +62,13 @@ done
 ln -s "$(command -v mktemp)" "$S/bin/mktemp"
 printf '#!/bin/sh\necho "mktemp: failed to create directory via template" >&2\nexit 1\n' > "$S/bin-nomktemp/mktemp"
 chmod +x "$S/bin-nomktemp/mktemp"
+# No curl: the brand's link, mktemp and the same few tools, and a bash so a
+# hand-off to the shell CLI would run (and be caught naming GitHub).
+ln -s "$BIN" "$S/bin-nocurl/$name"
+for tool in cat dirname sed python3 mktemp bash; do
+    at="$(command -v "$tool")" || { echo "check-update-output: needs $tool on PATH" >&2; exit 2; }
+    ln -s "$at" "$S/bin-nocurl/$tool"
+done
 
 fail=0
 # run <label> <path folder> <want on stderr> <words...>
@@ -86,8 +96,10 @@ unreach="Error: couldn't reach $host (curl exit 6: Could not resolve host: $host
 run app "$S/bin" "$unreach" update
 run list "$S/bin" "$unreach" update --list
 run mktemp "$S/bin-nomktemp" "Error: couldn't make a temp file to ask $host" update
+run nocurl "$S/bin-nocurl" "Error: couldn't ask $host: curl isn't on PATH" update
+run nocurl-list "$S/bin-nocurl" "Error: couldn't ask $host: curl isn't on PATH" update --list
 if [ "$fail" = 0 ]; then
-    echo "check-update-output: ok: 3 forms, each naming $host, none naming GitHub"
+    echo "check-update-output: ok: 5 forms, each naming $host, none naming GitHub"
 else
     echo "check-update-output: FAILED" >&2
 fi

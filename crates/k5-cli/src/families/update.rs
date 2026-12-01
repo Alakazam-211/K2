@@ -71,7 +71,13 @@
 //! redirects followed only to its own release hosts
 //! ([`k2_client::brand::release_hosts`]), and never name the release repo
 //! ([`OURS`]). So does brand k5, whose releases are on its own download
-//! host (dl.k5.dev), not GitHub.
+//! host (dl.k5.dev), not GitHub. In those builds the App and list forms
+//! never go to the shell ([`feed_only`]): brand k5 still carries the shell
+//! CLI, whose `cmd_app_update` asks K2's GitHub releases. Non-UTF-8 words,
+//! a Python that can't be told, a startup file or an exported function
+//! change nothing there, and a missing curl, mktemp or `HOME` gets one
+//! line naming the feed's host and what is missing ([`off_shell_line`]),
+//! exit 1. Help (`-h`, `--help`) is still the shell's.
 //!
 //! Where this can differ from the shell: a NUL in what curl or the daemon
 //! sends is dropped here as bash drops it, but bash 4.4 and later also
@@ -700,6 +706,23 @@ impl Github {
         })
     }
 
+    /// For a [`feed_only`] form: curl and mktemp on `PATH` and the
+    /// air-gap setting, with no shell to match (a startup file or an
+    /// exported function changes nothing). `Err`: what is missing.
+    pub fn find_own(env: &Env) -> Result<Github, &'static str> {
+        let on_path = |name: &str| env.get("PATH").and_then(|p| daemon::find_on_path(name, p.to_os_string()));
+        let curl = on_path(CURL).ok_or("curl isn't on PATH")?;
+        let mktemp = on_path(MKTEMP).ok_or("mktemp isn't on PATH")?;
+        let (airgap, settings_file) = airgap::state(env).ok_or("HOME isn't set")?;
+        Ok(Github {
+            curl,
+            mktemp,
+            template: temp_template(env.get("TMPDIR")),
+            airgap,
+            settings_file,
+        })
+    }
+
     /// `_k2_refuse_if_airgap`: its line and exit 1 when air-gap is on.
     fn refuse(&self) -> Option<Exit> {
         let line = airgap::refusal(self.airgap, &self.settings_file)?;
@@ -792,20 +815,54 @@ impl Github {
     }
 }
 
+/// Whether `form` is answered here whatever happens, never by the shell
+/// CLI: the App and list forms in a build whose releases aren't on GitHub
+/// (brand k5 on dl.k5.dev, a brand that isn't ours). The shell's
+/// `cmd_app_update` asks the release repo's GitHub releases, so in brand
+/// k5, which still carries the shell CLI, a hand-off would ask K2's
+/// releases instead of the brand's feed. Brand k2: never (its shell asks
+/// the same GitHub, and the hand-offs stay as they were).
+pub fn feed_only(form: Form) -> bool {
+    !OURS && matches!(form, Form::App | Form::List)
+}
+
+/// The line for a [`feed_only`] form that can't ask the feed here
+/// (`why`: what is missing), then exit 1. A brand with no app feed says
+/// [`NO_FEED`], as the forms do.
+pub fn off_shell_line(why: &str) -> String {
+    if LATEST_URL.is_empty() {
+        return NO_FEED.to_string();
+    }
+    format!("Error: couldn't ask {}: {why}", asked(LATEST_URL))
+}
+
 /// `k5 update ...`: `args` is the whole command line after `argv[0]`.
-/// `None`: the shell CLI answers it (see the module's notes).
+/// `None`: the shell CLI answers it (see the module's notes); never for a
+/// [`feed_only`] form.
 pub fn run(args: &[OsString]) -> Option<Exit> {
-    let words: Vec<&str> = args
+    // The form's words are ASCII flags, so a lossy reading picks the same
+    // form; only a form that stays off the shell is answered with one.
+    let utf8 = args.iter().skip(1).all(|a| a.to_str().is_some());
+    let lossy: Vec<String> = args
         .iter()
         .skip(1)
-        .map(|a| a.to_str())
-        .collect::<Option<_>>()?;
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let words: Vec<&str> = lossy.iter().map(String::as_str).collect();
     let form = form(&words);
-    if !native(form) || !python::family_native(python::here()) {
+    let off_shell = feed_only(form);
+    if !off_shell && (!utf8 || !native(form) || !python::family_native(python::here())) {
         return None;
     }
     let github = match form {
         Form::Cli { .. } | Form::Help => None,
+        Form::App | Form::List if off_shell => match Github::find_own(&Env::current()) {
+            Ok(g) => Some(g),
+            Err(why) => {
+                out::stderr_line(&off_shell_line(why));
+                return Some(Exit::Error);
+            }
+        },
         Form::App | Form::List => Some(Github::find(&Env::current())?),
     };
     let settings = match daemon::current() {
@@ -1664,6 +1721,58 @@ exit "$(cat "$d/rc")"
             assert_eq!(LATEST_URL, "https://updates.example.invalid/latest.json");
             assert_eq!(hosts(), &["updates.example.invalid"]);
         }
+    }
+
+    /// Brand k5 carries the shell CLI, whose `cmd_app_update` asks K2's
+    /// GitHub releases: its App and list forms never go there. Brand k2's
+    /// hand-offs stay as they were. Bite: with `feed_only` false in brand
+    /// k5, the brand-k5 asserts fail (and check-update-output.sh's no-curl
+    /// form names GitHub).
+    #[test]
+    fn a_brand_off_github_hands_no_app_or_list_form_to_the_shell() {
+        let forms = [Form::Cli { check: false }, Form::Cli { check: true }, Form::App, Form::List, Form::Help];
+        for f in forms {
+            assert_eq!(feed_only(f), !OURS && matches!(f, Form::App | Form::List), "{f:?}");
+            assert!(!feed_only(f) || !OURS);
+        }
+        if k2_client::brand::BRAND_ID == "k2" {
+            assert!(forms.iter().all(|f| !feed_only(*f)), "brand k2 asks GitHub through the shell as before");
+        }
+        if k2_client::brand::BRAND_ID == "k5" {
+            assert!(!k2_client::brand::CLI_NO_BASH, "brand k5 still carries the shell CLI (the reason for this)");
+            assert!(feed_only(Form::App) && feed_only(Form::List));
+            assert_eq!(off_shell_line("curl isn't on PATH"), "Error: couldn't ask dl.k5.dev: curl isn't on PATH");
+        }
+        if !OURS && !LATEST_URL.is_empty() {
+            let line = off_shell_line("mktemp isn't on PATH");
+            assert!(line.starts_with(&format!("Error: couldn't ask {}: ", asked(LATEST_URL))), "{line}");
+            assert!(!line.to_ascii_lowercase().contains("github"), "{line}");
+        }
+        // find_own: what is missing, in order; no shell to match.
+        let d = std::env::temp_dir().join(format!("k5-update-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let tool = |n: &str| {
+            let p = d.join(n);
+            std::fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        let path = d.to_str().expect("a UTF-8 temp folder");
+        let err = |e: &Env| Github::find_own(e).err();
+        assert_eq!(err(&Env::of(&[("PATH", path), ("HOME", path)])), Some("curl isn't on PATH"));
+        tool(CURL);
+        assert_eq!(err(&Env::of(&[("PATH", path), ("HOME", path)])), Some("mktemp isn't on PATH"));
+        tool(MKTEMP);
+        assert_eq!(err(&Env::of(&[("PATH", path)])), Some("HOME isn't set"));
+        let ok = Env::of(&[("PATH", path), ("HOME", path), ("BASH_ENV", "/x"), ("BASH_FUNC_curl%%", "() { :; }")]);
+        let g = Github::find_own(&ok).expect("curl, mktemp and HOME: found, whatever bash would read");
+        assert_eq!(g.curl, d.join(CURL));
+        assert!(Github::find(&ok).is_none(), "the shell's finder still stands down for bash's startup files");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

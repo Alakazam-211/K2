@@ -19,9 +19,9 @@
  * label, `[a-z0-9-]`, then the zone, no port, no path. Nested labels
  * (`rosson.app.k2.dev`, `a.b.k2.dev`), custom domains, LAN `ip:port`, plain
  * http and any explicit port are all "everything else". Only our brands
- * have a sign-in edge (`zones.app`, app.k2.dev in brand k2 and in brand k5:
- * the edge's signature binds the label, so a `<label>.k5.dev` box signs in
- * through `<label>.app.k2.dev`). A brand that isn't ours signs in on its
+ * have a sign-in edge (`zones.app`: app.k2.dev in brand k2, app.k5.dev in
+ * brand k5, so a `<label>.k5.dev` box signs in through
+ * `<label>.app.k5.dev`). A brand that isn't ours signs in on its
  * box's own host: no host is an edge apex there.
  */
 import { PRODUCT_NAME } from '@/lib/brand'

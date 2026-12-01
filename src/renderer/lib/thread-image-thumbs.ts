@@ -28,6 +28,7 @@ import { daemonCliGet } from '@/lib/daemon-cli'
 import { httpCodeOf, httpStatusOf } from '@/lib/daemon-http-error'
 import type { ServerScope } from '@/kessel/server-scope'
 import type { ThreadFileObject } from '@/components/SessionView/overlayThread'
+import { threadMediaKind } from '@/lib/thread-media'
 
 /** The daemon's attachment route. */
 export const THREAD_ATTACHMENT_ROUTE = 'thread/attachment'
@@ -57,6 +58,11 @@ export const THREAD_IMAGE_MIMES: ReadonlySet<string> = new Set([
   'image/svg+xml',
   'image/bmp',
   'image/tiff',
+  // 0.46.20: ICO thumbnails like any raster; AVIF has no decoder on the
+  // server, so its card draws the whole picture (`cardFull`).
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'image/avif',
 ])
 
 /** What a thumbnail / preview answer may carry: never anything but a
@@ -64,20 +70,17 @@ export const THREAD_IMAGE_MIMES: ReadonlySet<string> = new Set([
  *  still only ever drawn through `<img>`). */
 const ANSWER_MIMES: ReadonlySet<string> = new Set([...THREAD_IMAGE_MIMES])
 
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|svg|bmp|tiff?)$/i
-
 /** Thumbnail edge asked for: 2× the ≤ 240 px card, so it stays crisp. */
 export const THREAD_THUMB_PX = 512
 
 /** How many thumbnails stay cached (object URLs) before the oldest goes. */
 export const THREAD_THUMB_CACHE_MAX = 64
 
-/** Is this file object a picture the daemon can draw? Its `mime` (the
- *  daemon's), else its name's extension (an older doc without a mime). */
+/** Is this file object a picture? Its name's extension and the daemon's
+ *  `mime` must agree (an unknown type lets the extension decide:
+ *  `lib/thread-media`). */
 export function isThreadImageFile(f: Pick<ThreadFileObject, 'mime' | 'name' | 'path'>): boolean {
-  const mime = (f.mime ?? '').toLowerCase().split(';')[0].trim()
-  if (mime) return THREAD_IMAGE_MIMES.has(mime)
-  return IMAGE_EXT.test(f.name ?? f.path ?? '')
+  return threadMediaKind(f) === 'image'
 }
 
 /** A picture the daemon answered, ready for `<img src>`. */
@@ -121,6 +124,9 @@ export interface ThreadImageRef {
   /** The attachment's index on the message. */
   n: number
   modifiedAt?: number
+  /** The card draws the whole picture (`mode=preview`), not a thumbnail:
+   *  a type the server can't thumbnail but a webview draws (AVIF). */
+  cardFull?: boolean
 }
 
 /** One read of `ref`'s attachment through its own door. */
@@ -199,7 +205,7 @@ interface CacheEntry {
 const thumbs = new Map<string, CacheEntry>()
 
 export function threadThumbKey(ref: ThreadImageRef, px: number = THREAD_THUMB_PX): string {
-  return [ref.scope.hostKey, attachmentSourceKey(ref), ref.docId, ref.n, ref.modifiedAt ?? '', px].join('\u0000')
+  return [ref.scope.hostKey, attachmentSourceKey(ref), ref.docId, ref.n, ref.modifiedAt ?? '', ref.cardFull ? 'full' : px].join('\u0000')
 }
 
 function revokeEntry(entry: CacheEntry): void {
@@ -233,7 +239,7 @@ export function loadThreadThumb(ref: ThreadImageRef, px: number = THREAD_THUMB_P
     return hit.promise
   }
   const entry = { image: null } as CacheEntry
-  entry.promise = fetchThreadImage(ref, 'thumb', px).then(
+  entry.promise = fetchThreadImage(ref, ref.cardFull ? 'preview' : 'thumb', px).then(
     (img) => {
       if (thumbs.get(key) === entry) entry.image = img
       else URL.revokeObjectURL(img.url) // evicted while in flight

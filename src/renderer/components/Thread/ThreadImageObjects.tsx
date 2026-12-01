@@ -25,7 +25,8 @@ import { createPortal } from 'react-dom'
 import type { ServerScope } from '@/kessel/server-scope'
 import type { ThreadFileObject } from '@/components/SessionView/overlayThread'
 import { Button, DialogCloseButton, DialogFrame, DialogScrim, cx } from '@/components/ui'
-import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PopOutIcon } from '@/components/icons/K2Icons'
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, NoiseWaveIcon, PopOutIcon, VideoIcon } from '@/components/icons/K2Icons'
+import { threadMediaLink, type PlayerLink, type ThreadMediaKind } from '@/lib/thread-media'
 import {
   fetchThreadImage,
   loadThreadThumb,
@@ -147,11 +148,23 @@ export function useNearViewport(ref: RefObject<Element | null>, margin = '300px'
 // The whole picture (`mode=preview`) is read when it is first shown; its
 // thumbnail (the card's, from the cache) shows meanwhile, and stays if the
 // whole picture can't come. The viewer lets its preview URLs go on close.
+//
+// Video and sound (0.46.20, Rosson: "open everything from a Thread in a
+// pop-up first"): the same viewer, the same steps between the message's
+// items, with the webview's own `<video controls>` / `<audio controls>`
+// (`preload="metadata"`, never autoplay), streamed with Range from the
+// transfer door (`lib/thread-media`), never read whole. Which files come
+// here at all is `threadMediaOpensInViewer`. The header names the file and
+// its size; a file that can't load says so and still offers "Open in tab".
 
-/** One picture in the viewer: its file and where its bytes are read. */
+/** One item in the viewer: its file and where its bytes are read. */
 export interface ThreadViewerImage {
   file: ThreadFileObject
   imageRef: ThreadImageRef
+  /** What it is (default: an image). */
+  kind?: ThreadMediaKind
+  /** "2.1 MB", shown beside the name. */
+  sizeLabel?: string
   /** Save it: given when the daemon said this viewer may download it. */
   onDownload?: () => void
 }
@@ -170,6 +183,97 @@ export function threadViewerCount(at: number, total: number): string {
 /** The caption: the picture's alt text, which is its file name. */
 function viewerName(image: ThreadViewerImage): string {
   return image.file.name || image.file.path?.split('/').pop() || 'Image'
+}
+
+function viewerKind(image: ThreadViewerImage): ThreadMediaKind {
+  return image.kind ?? 'image'
+}
+
+/** "Couldn't load x" with "Open in tab" (when this surface opens tabs). */
+function ViewerFailed({ name, onOpenInTab }: { name: string; onOpenInTab?: () => void }): JSX.Element {
+  return (
+    <span
+      data-thread-image-viewer-note=""
+      data-thread-media-viewer-error=""
+      role="alert"
+      className="absolute inset-0 m-auto flex h-fit flex-col items-center gap-3 px-4 text-center text-xs text-[var(--color-text-muted)]"
+    >
+      {`Couldn’t load ${name}`}
+      {onOpenInTab && (
+        <Button data-thread-media-viewer-error-open-tab="" onClick={onOpenInTab} className="flex items-center gap-1.5">
+          <PopOutIcon size={14} />
+          Open in tab
+        </Button>
+      )}
+    </span>
+  )
+}
+
+/** A video or a sound in the viewer: the webview's own player, streamed
+ *  from the transfer door. No autoplay; only metadata is read until play. */
+function ViewerPlayer({
+  item,
+  onOpenInTab,
+}: {
+  item: ThreadViewerImage
+  onOpenInTab?: () => void
+}): JSX.Element {
+  const kind = viewerKind(item) === 'audio' ? 'audio' : 'video'
+  const name = viewerName(item)
+  const [link, setLink] = useState<PlayerLink | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    threadMediaLink(item.imageRef, item.file, kind).then(
+      (got) => {
+        if (live) setLink(got)
+      },
+      (err: unknown) => {
+        if (!live) return
+        console.warn(`[thread] ${kind} link failed:`, err)
+        setFailed(true)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [item.imageRef, item.file, kind])
+  if (failed) return <ViewerFailed name={name} onOpenInTab={onOpenInTab} />
+  if (!link) {
+    return (
+      <span data-thread-image-viewer-note="" className="absolute inset-0 m-auto h-fit px-4 text-center text-xs text-[var(--color-text-muted)]">
+        {`Loading ${name}…`}
+      </span>
+    )
+  }
+  if (kind === 'audio') {
+    return (
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6">
+        <NoiseWaveIcon size={40} className="text-[var(--color-text-muted)]" />
+        <audio
+          data-thread-media-viewer-audio=""
+          aria-label={name}
+          controls
+          preload="metadata"
+          src={link.url}
+          onError={() => setFailed(true)}
+          className="w-full max-w-xl"
+        />
+      </div>
+    )
+  }
+  return (
+    <video
+      data-thread-media-viewer-video=""
+      aria-label={name}
+      controls
+      playsInline
+      preload="metadata"
+      src={link.url}
+      onError={() => setFailed(true)}
+      className="absolute inset-0 m-auto max-h-full max-w-full bg-black"
+    />
+  )
 }
 
 /** The cached thumbnail of `ref` (the card already asked for it), or the
@@ -206,20 +310,24 @@ function ViewerPicture({
   full,
   failed,
   onZoomedChange,
+  onOpenInTab,
 }: {
   image: ThreadViewerImage
   full: string | null
   failed: boolean
   onZoomedChange: (zoomed: boolean) => void
+  onOpenInTab?: () => void
 }): JSX.Element {
   const thumb = useViewerThumb(image.imageRef)
   const name = viewerName(image)
   const src = full ?? thumb?.url ?? null
   const [broken, setBroken] = useState<string | null>(null)
-  if (!src || broken === src) {
+  // Nothing to show and nothing coming: say so, with "Open in tab".
+  if ((src && broken === src) || (!src && failed)) return <ViewerFailed name={name} onOpenInTab={onOpenInTab} />
+  if (!src) {
     return (
       <span data-thread-image-viewer-note="" className="absolute inset-0 m-auto h-fit px-4 text-center text-xs text-[var(--color-text-muted)]">
-        {failed || broken ? `Couldn’t load ${name}` : `Loading ${name}…`}
+        {`Loading ${name}…`}
       </span>
     )
   }
@@ -254,14 +362,14 @@ function ViewerThumb({
   current: boolean
   onPick: () => void
 }): JSX.Element {
-  const thumb = useViewerThumb(image.imageRef)
+  const kind = viewerKind(image)
   const name = viewerName(image)
   return (
     <button
       type="button"
       data-thread-image-viewer-thumb={index}
       data-k2-chamfer="control"
-      aria-label={`Image ${threadViewerCount(index, total)}: ${name}`}
+      aria-label={`${kind === 'image' ? 'Image' : kind === 'video' ? 'Video' : 'Sound'} ${threadViewerCount(index, total)}: ${name}`}
       aria-current={current ? 'true' : undefined}
       title={name}
       onClick={onPick}
@@ -274,12 +382,24 @@ function ViewerThumb({
           : 'border-[var(--color-control-edge)] opacity-60 hover:opacity-100',
       )}
     >
-      {thumb ? (
-        <img src={thumb.url} alt="" draggable={false} className="block h-full w-full object-cover" />
+      {kind === 'image' ? (
+        <ViewerThumbPicture imageRef={image.imageRef} />
       ) : (
-        <span aria-hidden className="block h-full w-full" />
+        <span aria-hidden className="flex h-full w-full items-center justify-center text-[var(--color-text-muted)]">
+          {kind === 'video' ? <VideoIcon size={18} /> : <NoiseWaveIcon size={18} />}
+        </span>
       )}
     </button>
+  )
+}
+
+/** A picture's thumbnail in the strip (video and sound show an icon). */
+function ViewerThumbPicture({ imageRef }: { imageRef: ThreadImageRef }): JSX.Element {
+  const thumb = useViewerThumb(imageRef)
+  return thumb ? (
+    <img src={thumb.url} alt="" draggable={false} className="block h-full w-full object-cover" />
+  ) : (
+    <span aria-hidden className="block h-full w-full" />
   )
 }
 
@@ -325,7 +445,7 @@ export function ThreadImageViewer({
       sent.clear()
     }
   }, [])
-  const currentRef = current?.imageRef
+  const currentRef = current && viewerKind(current) === 'image' ? current.imageRef : undefined
   useEffect(() => {
     if (!currentRef) return
     const key = threadThumbKey(currentRef)
@@ -382,6 +502,8 @@ export function ThreadImageViewer({
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
       if (isEditableTarget(e.target)) return
+      // A focused player seeks with the arrows itself.
+      if (e.target instanceof HTMLMediaElement) return
       e.preventDefault()
       go(e.key === 'ArrowLeft' ? -1 : 1)
     }
@@ -455,6 +577,15 @@ export function ThreadImageViewer({
   const failed = previews.current.has(key) && previews.current.get(key) === null
   const several = total > 1
   const cancel = (): void => onClose('cancel')
+  const kind = viewerKind(current)
+  // "Previous image" when every item is a picture, else "Previous file".
+  const noun = images.every((i) => viewerKind(i) === 'image') ? 'image' : 'file'
+  const openTab = onOpenInTab
+    ? (): void => {
+        onClose('tab')
+        onOpenInTab(current.file)
+      }
+    : undefined
 
   // React events bubble out of a portal to the message it sits in: a click
   // in the viewer is not a click on the bubble. (Presses and keys pass:
@@ -498,6 +629,11 @@ export function ThreadImageViewer({
             >
               {name}
             </span>
+            {current.sizeLabel && (
+              <span data-thread-image-viewer-size="" className="flex-shrink-0 text-xs tabular-nums text-[var(--color-text-muted)]">
+                {current.sizeLabel}
+              </span>
+            )}
             {current.onDownload && (
               <Button
                 variant="quiet"
@@ -511,15 +647,12 @@ export function ThreadImageViewer({
                 Download
               </Button>
             )}
-            {onOpenInTab && (
+            {openTab && (
               <Button
                 data-thread-image-viewer-open-tab=""
                 aria-label={`Open ${name} in a tab`}
                 title={`Open ${name} in a tab`}
-                onClick={() => {
-                  onClose('tab')
-                  onOpenInTab(current.file)
-                }}
+                onClick={openTab}
                 className="flex flex-shrink-0 items-center gap-1.5"
               >
                 <PopOutIcon size={14} />
@@ -539,8 +672,8 @@ export function ThreadImageViewer({
                 ref={prevRef}
                 variant="quiet"
                 data-thread-image-viewer-prev=""
-                aria-label="Previous image"
-                title="Previous image (←)"
+                aria-label={`Previous ${noun}`}
+                title={`Previous ${noun} (←)`}
                 disabled={at === 0}
                 onClick={() => go(-1)}
                 className="flex h-9 w-9 flex-shrink-0 items-center justify-center !p-0"
@@ -549,24 +682,29 @@ export function ThreadImageViewer({
               </Button>
             )}
             <div className="relative h-full min-h-0 min-w-0 flex-1">
-              <ViewerPicture
-                key={key}
-                image={current}
-                full={full}
-                failed={failed}
-                onZoomedChange={(zoomed) => {
-                  if (zoomed) zoomedKey.current = key
-                  else if (zoomedKey.current === key) zoomedKey.current = null
-                }}
-              />
+              {kind === 'image' ? (
+                <ViewerPicture
+                  key={key}
+                  image={current}
+                  full={full}
+                  failed={failed}
+                  onOpenInTab={openTab}
+                  onZoomedChange={(zoomed) => {
+                    if (zoomed) zoomedKey.current = key
+                    else if (zoomedKey.current === key) zoomedKey.current = null
+                  }}
+                />
+              ) : (
+                <ViewerPlayer key={key} item={current} onOpenInTab={openTab} />
+              )}
             </div>
             {several && (
               <Button
                 ref={nextRef}
                 variant="quiet"
                 data-thread-image-viewer-next=""
-                aria-label="Next image"
-                title="Next image (→)"
+                aria-label={`Next ${noun}`}
+                title={`Next ${noun} (→)`}
                 disabled={at === total - 1}
                 onClick={() => go(1)}
                 className="flex h-9 w-9 flex-shrink-0 items-center justify-center !p-0"
@@ -579,7 +717,7 @@ export function ThreadImageViewer({
             <div
               data-thread-image-viewer-strip=""
               role="group"
-              aria-label="All images"
+              aria-label={noun === 'image' ? 'All images' : 'All files'}
               className="flex-shrink-0 overflow-x-auto border-t border-[var(--color-border)] px-4 py-2.5"
             >
               {/* Centred while it fits; scrolls from its start when it doesn't. */}

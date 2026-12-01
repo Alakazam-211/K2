@@ -38,6 +38,19 @@
 // shown only where the provider exists. Option/Alt-click still opens the
 // tab in the background, without the viewer.
 //
+// Every image type, video and sound (0.46.20, Rosson 2026-12-01: "open
+// everything from a Thread in a pop-up first"; `lib/thread-media`): PNG,
+// JPEG, GIF, WebP, AVIF, BMP, ICO, SVG, HEIC/HEIF and TIFF draw as picture
+// cards (AVIF from the whole picture, up to 8 MB: the server has no AVIF
+// decoder); a video draws as its first frame (`<video preload="metadata">`
+// with a play mark, no controls, muted), a sound as a compact native
+// `<audio controls preload="metadata">` row. Both stream from the
+// transfer door with Range; neither autoplays. A click opens the viewer at
+// that item, stepping through the message's pictures, videos and sounds;
+// what this webview can't show (HEIC/TIFF outside Apple's WebKit, a type
+// `canPlayType` refuses) opens as a tab, as before, and a video or sound
+// this webview can't play draws as the chip.
+//
 // Download (0.46.3, Rosson 2026-10-22): every file tile (chip, list row,
 // image card) gets a Download button on its right when the daemon said
 // `canDownload` for this viewer (people: always; an App guest only with
@@ -63,6 +76,7 @@ import {
   type JSX,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import type { ThreadFileObject } from '@/components/SessionView/overlayThread'
 import { isMacPlatform } from '@/lib/desktop-chrome'
@@ -85,6 +99,16 @@ import {
   type ThreadImageRef,
 } from '@/lib/thread-image-thumbs'
 import { downloadThreadAttachment, threadFileDownloadable } from '@/lib/thread-attachment-download'
+import {
+  THREAD_CARD_FULL_MAX_BYTES,
+  posterFrameUrl,
+  threadCardUsesFull,
+  threadMediaKind,
+  threadMediaLink,
+  threadMediaOpensInViewer,
+  type PlayerLink,
+  type ThreadMediaKind,
+} from '@/lib/thread-media'
 import { CHAMFER_CUT, chamferCutFor, chamferVars } from './chamfer'
 import { useThreadColumnNarrow } from './ThreadColumn'
 import {
@@ -500,7 +524,25 @@ export const THREAD_IMAGE_GRID_PX = 160
 export function threadImageDrawable(f: ThreadFileObject): boolean {
   if (isHidden(f)) return false
   const state = f.state ?? 'ok'
-  return (state === 'ok' || state === 'changed') && isThreadImageFile(f)
+  if (!(state === 'ok' || state === 'changed') || !isThreadImageFile(f)) return false
+  // A picture the server can't thumbnail draws from the whole file, so only
+  // up to a size.
+  return !threadCardUsesFull(f) || (typeof f.size === 'number' && f.size <= THREAD_CARD_FULL_MAX_BYTES)
+}
+
+/** How a live attachment draws in the Thread (0.46.20): a picture, a
+ *  video's first frame, a sound's player, or null (a chip). A video or a
+ *  sound needs a streaming door (a Thread's, not a ticket's) and a webview
+ *  that plays it. */
+export function threadMediaDrawable(f: ThreadFileObject, source: ThreadAttachmentSource): ThreadMediaKind | null {
+  if (threadImageDrawable(f)) return 'image'
+  if (isHidden(f)) return null
+  const state = f.state ?? 'ok'
+  if (state !== 'ok' && state !== 'changed') return null
+  const kind = threadMediaKind(f)
+  if (kind !== 'video' && kind !== 'audio') return null
+  if (!source.addr || source.read) return null
+  return threadMediaOpensInViewer(f) === kind ? kind : null
 }
 
 /** One image attachment as its picture (S3). Falls back to the chip when
@@ -528,8 +570,8 @@ export function ThreadImageCard({
 }): JSX.Element {
   const actions = useContext(ThreadFileActionsContext)
   const imageRef = useMemo<ThreadImageRef>(
-    () => attachmentImageRef(source, docId, n, file.modifiedAt),
-    [source, docId, n, file.modifiedAt],
+    () => mediaRef(source, docId, n, file),
+    [source, docId, n, file],
   )
   const [img, setImg] = useState<ThreadImage | null>(() => peekThreadThumb(imageRef))
   const [failed, setFailed] = useState(false)
@@ -669,6 +711,284 @@ export function ThreadImageCard({
   )
 }
 
+/** The ref of one attachment's bytes (a picture the server can't
+ *  thumbnail draws from the whole file). */
+function mediaRef(source: ThreadAttachmentSource, docId: string, n: number, f: ThreadFileObject): ThreadImageRef {
+  const ref = attachmentImageRef(source, docId, n, f.modifiedAt)
+  return threadCardUsesFull(f) ? { ...ref, cardFull: true } : ref
+}
+
+/** The streaming link of a video or sound card, minted when the card nears
+ *  the viewport (shared with the viewer). `failed`: no link (no door, a
+ *  refusal, a type that isn't this kind): the card falls back to the chip. */
+function usePlayerLink(
+  boxRef: RefObject<HTMLElement | null>,
+  imageRef: ThreadImageRef,
+  file: ThreadFileObject,
+  kind: 'video' | 'audio',
+): { link: PlayerLink | null; failed: boolean; fail: () => void } {
+  const near = useNearViewport(boxRef)
+  const [link, setLink] = useState<PlayerLink | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!near || link || failed) return
+    let live = true
+    threadMediaLink(imageRef, file, kind).then(
+      (got) => {
+        if (live) setLink(got)
+      },
+      (err: unknown) => {
+        if (!live) return
+        console.warn(`[thread] ${kind} link failed, showing the file chip:`, err)
+        setFailed(true)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [near, link, failed, imageRef, file, kind])
+  return { link, failed, fail: () => setFailed(true) }
+}
+
+/** The click of a media card: view it (the viewer), or, where this
+ *  webview can't show it or Option/Alt is held, open its tab. */
+function mediaClick(
+  file: ThreadFileObject,
+  actions: ThreadFileActions | null,
+  onView?: (from: HTMLElement) => void,
+): { onMouseDown: (e: MouseEvent) => void; onClick: (e: MouseEvent<HTMLElement>) => void } {
+  return {
+    onMouseDown: (e) => {
+      if (actions && e.button === 0 && isBackgroundOpenEvent(e)) e.preventDefault()
+    },
+    onClick: (e) => {
+      if (actions && isBackgroundOpenEvent(e)) {
+        e.preventDefault()
+        actions.open(file, { background: true })
+      } else if (onView) onView(e.currentTarget)
+      else if (actions) actions.open(file, fileOpenOptionsFor(e))
+    },
+  }
+}
+
+const CARD_STYLE: CSSProperties = {
+  maxWidth: '100%',
+  minWidth: 0,
+  borderRadius: 'calc(var(--zen-radius, 12px) * 0.75)',
+  border: '1px solid var(--zen-border)',
+  background: 'var(--zen-surface-raised)',
+  color: 'var(--zen-text)',
+  overflow: 'hidden',
+  ...chamferVars({ cut: chamferCutFor(30), fill: 'var(--zen-surface-raised)', edge: 'var(--zen-border)', border: 1 }),
+}
+
+/** A card's caption: name, size (or "changed since sent"), Download. */
+function MediaCaption({ file, onDownload }: { file: ThreadFileObject; onDownload?: () => void }): JSX.Element {
+  const changed = file.state === 'changed'
+  return (
+    <span
+      data-thread-image-caption=""
+      className="flex items-center"
+      style={{ gap: 8, padding: '4px 10px', fontSize: '0.72em', color: 'var(--zen-text-muted)', minWidth: 0 }}
+    >
+      <span data-thread-file-name="" className="min-w-0 flex-1 truncate">
+        {file.name}
+      </span>
+      {changed ? (
+        <span data-thread-file-meta="" className="flex flex-shrink-0 items-center" style={{ gap: 5, color: 'var(--thread-file-changed)' }}>
+          <span
+            data-thread-file-changed=""
+            aria-hidden
+            style={{ width: 7, height: 7, borderRadius: 999, flex: 'none', background: 'var(--thread-file-changed)' }}
+          />
+          changed since sent
+        </span>
+      ) : (
+        <span data-thread-file-meta="" className="flex-shrink-0">
+          {formatFileSize(file.size)}
+        </span>
+      )}
+      {onDownload && threadFileDownloadable(file) && <ThreadFileDownloadButton file={file} onDownload={onDownload} />}
+    </span>
+  )
+}
+
+/** A video attachment as its first frame (0.46.20): a muted
+ *  `<video preload="metadata">` without controls (only the start of the
+ *  file is read), a play mark over it; a click opens the viewer's player.
+ *  No link or a frame that won't load: the chip. */
+export function ThreadVideoCard({
+  file,
+  source,
+  docId,
+  n,
+  width,
+  onDownload,
+  onView,
+}: {
+  file: ThreadFileObject
+  source: ThreadAttachmentSource
+  docId: string
+  n: number
+  width: number
+  onDownload?: () => void
+  onView?: (from: HTMLElement) => void
+}): JSX.Element {
+  const actions = useContext(ThreadFileActionsContext)
+  const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file])
+  const boxRef = useRef<HTMLDivElement>(null)
+  const { link, failed, fail } = usePlayerLink(boxRef, imageRef, file, 'video')
+  const [aspect, setAspect] = useState<string | undefined>(undefined)
+  if (failed) return <ThreadFileChip file={file} onDownload={onDownload} />
+  const name = file.name ?? ''
+  const isMac = isMacPlatform()
+  const hint = actions ? `Click to play · ${backgroundClickLabel(isMac)} to open in background` : ''
+  return (
+    <div
+      ref={boxRef}
+      data-thread-video={file.path}
+      data-state={file.state ?? 'ok'}
+      data-thread-image-loading={link ? undefined : ''}
+      data-chamfer=""
+      {...ZEN_SOLID_PROPS}
+      style={{ ...CARD_STYLE, width }}
+    >
+      <button
+        type="button"
+        data-thread-video-open=""
+        title={hint ? `${file.path}\n${hint}` : name}
+        aria-label={`Play ${name}${file.state === 'changed' ? ' (changed since sent)' : ''}${actions ? `. ${fileOpenAriaHint(isMac)}` : ''}`}
+        {...mediaClick(file, actions, onView)}
+        style={{
+          position: 'relative',
+          display: 'block',
+          width: '100%',
+          padding: 0,
+          border: 'none',
+          background: 'transparent',
+          cursor: 'pointer',
+          font: 'inherit',
+          color: 'inherit',
+        }}
+      >
+        {link ? (
+          <video
+            data-thread-video-poster=""
+            src={posterFrameUrl(link.url)}
+            preload="metadata"
+            muted
+            playsInline
+            tabIndex={-1}
+            aria-hidden
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget
+              if (v.videoWidth > 0 && v.videoHeight > 0) setAspect(`${v.videoWidth} / ${v.videoHeight}`)
+            }}
+            onError={fail}
+            style={{ display: 'block', width: '100%', aspectRatio: aspect ?? '16 / 9', objectFit: 'contain', background: '#000', pointerEvents: 'none' }}
+          />
+        ) : (
+          <span
+            data-thread-image-skeleton=""
+            className="flex items-center justify-center"
+            style={{ height: width >= THREAD_IMAGE_CARD_PX ? 140 : 100, padding: '0 10px', background: 'var(--zen-surface)', color: 'var(--zen-text-muted)', fontSize: '0.72em' }}
+          >
+            {name}
+          </span>
+        )}
+        <span
+          data-thread-video-play=""
+          aria-hidden
+          className="flex items-center justify-center"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: 40,
+            height: 40,
+            marginLeft: -20,
+            marginTop: -20,
+            borderRadius: 999,
+            background: 'rgba(0, 0, 0, 0.55)',
+            color: '#fff',
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden focusable="false">
+            <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" />
+          </svg>
+        </span>
+      </button>
+      <MediaCaption file={file} onDownload={onDownload} />
+    </div>
+  )
+}
+
+/** A sound attachment (0.46.20): its name over a compact native
+ *  `<audio controls preload="metadata">` (no autoplay), and an "Open"
+ *  button for the viewer. No link or a sound that won't load: the chip. */
+export function ThreadAudioCard({
+  file,
+  source,
+  docId,
+  n,
+  onDownload,
+  onView,
+}: {
+  file: ThreadFileObject
+  source: ThreadAttachmentSource
+  docId: string
+  n: number
+  onDownload?: () => void
+  onView?: (from: HTMLElement) => void
+}): JSX.Element {
+  const actions = useContext(ThreadFileActionsContext)
+  const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file])
+  const boxRef = useRef<HTMLDivElement>(null)
+  const { link, failed, fail } = usePlayerLink(boxRef, imageRef, file, 'audio')
+  if (failed) return <ThreadFileChip file={file} onDownload={onDownload} />
+  const name = file.name ?? ''
+  const isMac = isMacPlatform()
+  return (
+    <div
+      ref={boxRef}
+      data-thread-audio={file.path}
+      data-state={file.state ?? 'ok'}
+      data-thread-image-loading={link ? undefined : ''}
+      data-chamfer=""
+      {...ZEN_SOLID_PROPS}
+      style={{ ...CARD_STYLE, width: 280 }}
+    >
+      <span className="flex items-center" style={{ gap: 6, padding: '6px 10px 2px', minWidth: 0 }}>
+        <button
+          type="button"
+          data-thread-audio-open=""
+          title={actions ? `${file.path}\nClick to open · ${backgroundClickLabel(isMac)} to open in background` : name}
+          aria-label={`Open ${name}${file.state === 'changed' ? ' (changed since sent)' : ''}${actions ? `. ${fileOpenAriaHint(isMac)}` : ''}`}
+          {...mediaClick(file, actions, onView)}
+          className="min-w-0 flex-1 truncate text-left"
+          style={{ padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', font: 'inherit', fontSize: '0.85em', fontWeight: 500, color: 'inherit' }}
+        >
+          {name}
+        </button>
+      </span>
+      {link ? (
+        <audio
+          data-thread-audio-player=""
+          aria-label={name}
+          controls
+          preload="metadata"
+          src={link.url}
+          onError={fail}
+          style={{ display: 'block', width: 'calc(100% - 16px)', height: 32, margin: '4px 8px' }}
+        />
+      ) : (
+        <span data-thread-image-skeleton="" className="block" style={{ height: 32, margin: '4px 8px', background: 'var(--zen-surface)', borderRadius: 999 }} />
+      )}
+      <MediaCaption file={{ ...file, name: '' }} onDownload={onDownload} />
+    </div>
+  )
+}
+
 /** A message's file objects, on the message's side. `docId` (the message's
  *  id) lets image attachments draw as pictures (S3). */
 export function ThreadFileObjects({
@@ -689,7 +1009,10 @@ export function ThreadFileObjects({
   const all = (files ?? []).map((f, n) => ({ f, n })).filter(({ f }) => f && typeof f === 'object')
   if (all.length === 0) return null
   const imagesOn = !!source && !!docId && source.scope.serverSupports(source.imagesFeature ?? 'thread-images-v1')
-  const images = imagesOn ? all.filter(({ f }) => threadImageDrawable(f)) : []
+  // Pictures, videos and sounds that draw in the Thread (0.46.20).
+  const images = imagesOn && source ? all.filter(({ f }) => threadMediaDrawable(f, source) !== null) : []
+  // Which of them open in the viewer (the rest open as a tab).
+  const viewable = images.filter(({ f }) => threadMediaOpensInViewer(f) !== null)
   const restEntries = all.filter((x) => !images.includes(x))
   const rest = restEntries.map(({ f }) => f)
   // Save through the Thread's own server (the daemon's `canDownload` says
@@ -706,9 +1029,11 @@ export function ThreadFileObjects({
   const width = images.length > 1 ? THREAD_IMAGE_GRID_PX : THREAD_IMAGE_CARD_PX
   const viewerImages: ThreadViewerImage[] =
     source && docId && viewing !== null
-      ? images.map(({ f, n }) => ({
+      ? viewable.map(({ f, n }) => ({
           file: f,
-          imageRef: attachmentImageRef(source, docId, n, f.modifiedAt),
+          imageRef: mediaRef(source, docId, n, f),
+          kind: threadMediaOpensInViewer(f) ?? 'image',
+          sizeLabel: formatFileSize(f.size),
           ...(download && threadFileDownloadable(f) ? { onDownload: () => download(f, n) } : {}),
         }))
       : []
@@ -733,21 +1058,31 @@ export function ThreadFileObjects({
     >
       {source && docId && images.length > 0 && (
         <div data-thread-images="" className="flex flex-wrap" style={{ gap: 6, flexBasis: '100%', maxWidth: '100%', justifyContent: side }}>
-          {images.map(({ f, n }, i) => (
-            <ThreadImageCard
-              key={threadThumbKey(attachmentImageRef(source, docId, n, f.modifiedAt))}
-              file={f}
-              source={source}
-              docId={docId}
-              n={n}
-              width={width}
-              onDownload={download ? () => download(f, n) : undefined}
-              onView={(from) => {
-                viewedFrom.current = from
-                setViewing(i)
-              }}
-            />
-          ))}
+          {images.map((entry) => {
+            const { f, n } = entry
+            const at = viewable.indexOf(entry)
+            const key = threadThumbKey(attachmentImageRef(source, docId, n, f.modifiedAt))
+            const common = {
+              file: f,
+              source,
+              docId,
+              n,
+              onDownload: download ? () => download(f, n) : undefined,
+              // Not viewable here (HEIC outside Apple's WebKit): the click
+              // opens its tab, as before.
+              onView:
+                at >= 0
+                  ? (from: HTMLElement) => {
+                      viewedFrom.current = from
+                      setViewing(at)
+                    }
+                  : undefined,
+            }
+            const kind = threadMediaDrawable(f, source)
+            if (kind === 'video') return <ThreadVideoCard key={key} {...common} width={width} />
+            if (kind === 'audio') return <ThreadAudioCard key={key} {...common} />
+            return <ThreadImageCard key={key} {...common} width={width} />
+          })}
         </div>
       )}
       {viewing !== null && viewerImages.length > 0 && (

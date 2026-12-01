@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Thread image attachments as pictures (S3, `thread-images-v1`). Fail loud.
 //
-//   1. Every image type (png, jpeg, gif, webp, heic, heif, svg, bmp, tiff)
+//   1. Every image type (png, jpeg, gif, webp, heic, heif, svg, bmp, tiff, ico)
 //      draws as an <img> of the daemon's thumbnail (`mode=thumb&px=512`,
 //      through the Thread's own server scope), name and size under it.
 //   2. `hidden` and `gone` stay chips and never fetch.
@@ -101,6 +101,11 @@ const EXT: Record<string, string> = {
   'image/svg+xml': 'svg',
   'image/bmp': 'bmp',
   'image/tiff': 'tiff',
+  // 0.46.20: ICO thumbnails like any raster; AVIF draws from the whole
+  // picture (ThreadMedia.test).
+  'image/x-icon': 'ico',
+  'image/vnd.microsoft.icon': 'ico',
+  'image/avif': 'avif',
 }
 
 describe('S3: image attachments draw as pictures', () => {
@@ -108,7 +113,7 @@ describe('S3: image attachments draw as pictures', () => {
     expect([...THREAD_IMAGE_MIMES].sort()).toEqual(Object.keys(EXT).sort())
   })
 
-  for (const mime of Object.keys(EXT)) {
+  for (const mime of Object.keys(EXT).filter((m) => m !== 'image/avif')) {
     it(`${mime}: an <img> of the thumbnail, fetched through the Thread's server`, async () => {
       h.daemonCliGet.mockResolvedValue(thumbAnswer(mime === 'image/svg+xml' ? 'image/svg+xml' : 'image/jpeg'))
       const name = `hero.${EXT[mime]}`

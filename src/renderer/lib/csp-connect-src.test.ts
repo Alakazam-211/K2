@@ -99,3 +99,36 @@ describe('shipped Tauri connect-src', () => {
     expect(connectSrcAllows(sources, 'https://ttgcalfrzzgkxnfepkiu.supabase.co/auth/v1/health')).toBe(true)
   })
 })
+
+// 0.46.20 (Thread media): a video or a sound from a Thread streams from the
+// daemon's transfer door (Range), so media-src names the same daemon
+// origins connect-src does, and nothing that runs code.
+describe('shipped Tauri media-src', () => {
+  function mediaSrc(csp: string): string[] {
+    const dir = csp
+      .split(';')
+      .map((s) => s.trim())
+      .find((s) => s.startsWith('media-src '))
+    if (!dir) throw new Error(`no media-src in CSP: ${csp}`)
+    return dir.slice('media-src '.length).split(/\s+/).filter(Boolean)
+  }
+
+  it('lets a player stream the transfer door on the local daemon, a LAN host and Connect', () => {
+    const sources = mediaSrc(shippedCsp()).filter((s) => s !== "'self'")
+    for (const url of [
+      'http://127.0.0.1:47291/_k2/transfers/downloads/abc?token=k2dn_x',
+      'http://localhost:47291/_k2/transfers/downloads/abc?token=k2dn_x',
+      'http://192.168.1.20:47291/_k2/transfers/downloads/abc?token=k2dn_x',
+      'https://rosson.k2.dev/_k2/transfers/downloads/abc?token=k2dn_x',
+      'https://acme.k5.dev/_k2/transfers/downloads/abc?token=k2dn_x',
+    ]) {
+      expect(connectSrcAllows(sources, url), url).toBe(true)
+    }
+    expect(connectSrcAllows(sources, 'https://evil.example.com/a.mp4')).toBe(false)
+    // Blob and data URLs still play (the file tab's media viewer).
+    expect(sources).toEqual(expect.arrayContaining(['blob:', 'data:', 'asset:']))
+    // Every daemon origin a player may use is one the app already talks to.
+    const connect = connectSrc(shippedCsp())
+    for (const s of sources.filter((x) => x.includes('://'))) expect(connect, s).toContain(s)
+  })
+})

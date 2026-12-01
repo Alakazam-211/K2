@@ -41,6 +41,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Thread
 - If a Thread message can't be sent, the words you typed now stay in the box after a reload, instead of sometimes disappearing.
+- Videos and sounds attached to a Thread message now play in the Thread: a video shows its first frame and a sound a small player, and a click opens either in the same pop-up as pictures, with the app's own controls (nothing plays until you press play). A large video streams instead of loading all at once. AVIF and ICO pictures now show in the Thread and open in the pop-up too. A type this computer can't show (HEIC outside the Mac app, a MOV the app can't play) still opens as a tab.
 
 ### Tunnel
 - If your server's public name stops answering while the tunnel still looks connected (for example after the machine switched networks), K2 notices within about two minutes and restarts the tunnel by itself. If a restart doesn't help, it waits longer before the next one, up to an hour.

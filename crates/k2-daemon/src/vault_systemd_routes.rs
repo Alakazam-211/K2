@@ -41,6 +41,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use k2_core::{cli_name, product_name};
 use k2_root_proto::creds::{cred_name_ok, cred_path, deny_reason, dropin_file, reserved_prefix, unit_name_ok, ALLOW_LIST};
 use k2_root_proto::version::CREDS_MIN_PROTOCOL;
 use k2_vault::vault::{NewPlacement, Placement, PlacementTarget};
@@ -174,18 +175,21 @@ fn allowed_units(door: &dyn CredsDoor) -> Option<Vec<String>> {
 /// How the box's admin lets K2 put credentials on a unit.
 fn admin_step(unit: &str) -> String {
     format!(
-        "the box's admin opts the unit in, as root over SSH (not from a K2 terminal): \
-         echo {unit} >> {ALLOW_LIST} (root:root 0644), or install-root-helper.sh --creds-unit {unit}"
+        "the box's admin opts the unit in, as root over SSH (not from a {} terminal): \
+         echo {unit} >> {ALLOW_LIST} (root:root 0644), or install-root-helper.sh --creds-unit {unit}",
+        k2_core::brand::PRODUCT_NAME
     )
 }
 
 /// The steps to do it by hand (no helper, or an old one).
 fn manual_steps(cred: &str, unit: &str) -> String {
     format!(
-        "Update the root helper first (k2 root-helper update; it needs protocol {CREDS_MIN_PROTOCOL}). By hand meanwhile, as root: \
+        "Update the root helper first ({} root-helper update; it needs protocol {CREDS_MIN_PROTOCOL}). By hand meanwhile, as root: \
          install -d -m 0700 /etc/k2/credstore.encrypted; systemd-creds encrypt --name={cred} --with-key=auto - {path} < <value file>; \
          a drop-in /etc/systemd/system/{unit}.d/creds.conf with [Service] LoadCredentialEncrypted={cred}:{path}; \
-         systemctl daemon-reload && systemctl restart {unit}; then record it: k2 vault placement add NAME --where <host>:{path}",
+         systemctl daemon-reload && systemctl restart {unit}; then record it: {} vault placement add NAME --where <host>:{path}",
+        k2_core::brand::CLI_NAME,
+        k2_core::brand::CLI_NAME,
         path = cred_path(cred)
     )
 }
@@ -299,15 +303,15 @@ fn person_secret(vault: &LocalVault, c: &VaultCaller, sel: &Sel, door: &dyn Cred
         return Err(err(
             "linux_only",
             400,
-            "systemd credentials are Linux only (systemd 250+); on this machine use k2 vault fetch, file or env delivery",
+            concat!("systemd credentials are Linux only (systemd 250+); on this machine use ", cli_name!(), " vault fetch, file or env delivery"),
         ));
     }
     if sel.system {
-        return Err(VaultError::forbidden("vault_system_namespace", "K2's own secrets are used only by K2"));
+        return Err(VaultError::forbidden("vault_system_namespace", concat!(product_name!(), "'s own secrets are used only by ", product_name!())));
     }
     let meta = vault.meta(&vr::selector(c, sel)?, &c.actor)?;
     if meta.namespace != Namespace::User {
-        return Err(VaultError::forbidden("vault_system_namespace", "K2's own secrets are used only by K2"));
+        return Err(VaultError::forbidden("vault_system_namespace", concat!(product_name!(), "'s own secrets are used only by ", product_name!())));
     }
     Ok(meta)
 }
@@ -431,10 +435,10 @@ fn stamp_words(stamp: &str) -> String {
         return format!("an agent of workspace {}", crate::vault::workspace_label(ws));
     }
     if let Some(ws) = stamp.strip_prefix("shell:") {
-        return format!("a K2 shell tab of workspace {}", crate::vault::workspace_label(ws));
+        return format!("a {} shell tab of workspace {}", k2_core::brand::PRODUCT_NAME, crate::vault::workspace_label(ws));
     }
     if let Some(s) = stamp.strip_prefix("system:") {
-        return format!("K2 itself ({s})");
+        return format!("{} itself ({s})", k2_core::brand::PRODUCT_NAME);
     }
     if let Some(g) = stamp.strip_prefix("guest:") {
         return format!("App guest {g}");
@@ -549,9 +553,10 @@ fn placeable(m: &SecretMeta) -> Result<(), VaultError> {
             "delivery_above_ceiling",
             400,
             format!(
-                "{} may go no further than {} delivery; a systemd credential is a file on the box. Raise it first: k2 vault delivery {} {} --ceiling file",
+                "{} may go no further than {} delivery; a systemd credential is a file on the box. Raise it first: {} vault delivery {} {} --ceiling file",
                 m.name,
                 m.delivery_ceiling.as_str(),
+                k2_core::brand::CLI_NAME,
                 m.name,
                 m.default_delivery.as_str()
             ),
@@ -575,8 +580,8 @@ fn approved_version(vault: &LocalVault, m: &SecretMeta, p: &CredPlan) -> Result<
         return Err(VaultError::conflict(
             "agent_written_value",
             format!(
-                "{} v{v} was {}: no person wrote it, and it would run in a root unit. Review it first (k2 vault reveal {}), then add --accept-agent-value",
-                m.name, a.text, m.name
+                "{} v{v} was {}: no person wrote it, and it would run in a root unit. Review it first ({} vault reveal {}), then add --accept-agent-value",
+                m.name, a.text, k2_core::brand::CLI_NAME, m.name
             ),
         ));
     }
@@ -601,7 +606,7 @@ fn systemd_cred(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str)
         let unit = unit_of(&p)?;
         let cred = cred_of(&p, &m)?;
         if let Some(why) = deny_reason(&unit, &daemon_units(&st)) {
-            return Err(err("unit_not_allowed", 400, format!("K2 won't put credentials on {unit}: it is {why}")));
+            return Err(err("unit_not_allowed", 400, format!("{} won't put credentials on {unit}: it is {why}", k2_core::brand::PRODUCT_NAME)));
         }
         let allowed = if ready { allowed_units(door) } else { None };
         if allowed.as_ref().is_some_and(|a| !a.iter().any(|u| *u == unit)) {
@@ -667,8 +672,8 @@ fn systemd_cred(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str)
                         }
                     }
                     Err(e2) => hint.push_str(&format!(
-                        ". Taking the sealed credential back off also failed ({e2}); its placement row stays (pending) so k2 vault systemd-cred {} --unit {unit} --remove can clean it up",
-                        m.name
+                        ". Taking the sealed credential back off also failed ({e2}); its placement row stays (pending) so {} vault systemd-cred {} --unit {unit} --remove can clean it up",
+                        k2_core::brand::CLI_NAME, m.name
                     )),
                 }
             }
@@ -737,7 +742,7 @@ fn replace(
         return Err(VaultError::conflict("plan_changed", "the placements behind changed since you looked; run it again and confirm the new list"));
     }
     if !ready {
-        return Err(err("root_helper_missing", 503, format!("update the root helper first (k2 root-helper update; protocol {CREDS_MIN_PROTOCOL})")));
+        return Err(err("root_helper_missing", 503, format!("update the root helper first ({} root-helper update; protocol {CREDS_MIN_PROTOCOL})", k2_core::brand::CLI_NAME)));
     }
     take_plan_proof(vault, c, digest, p.confirm_token.as_deref(), &m.name, ingress)?;
     let _g = place_lock();
@@ -821,10 +826,12 @@ fn systemd_cred_remove(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress
                 "root_helper_missing",
                 503,
                 format!(
-                    "Update the root helper first (k2 root-helper update; protocol {CREDS_MIN_PROTOCOL}). By hand, as root: \
-                     rm /etc/systemd/system/{unit}.d/{}; systemctl daemon-reload; rm {}. K2 keeps its record until it can remove it itself.",
+                    "Update the root helper first ({} root-helper update; protocol {CREDS_MIN_PROTOCOL}). By hand, as root: \
+                     rm /etc/systemd/system/{unit}.d/{}; systemctl daemon-reload; rm {}. {} keeps its record until it can remove it itself.",
+                    k2_core::brand::CLI_NAME,
                     dropin_file(&cred),
-                    cred_path(&cred)
+                    cred_path(&cred),
+                    k2_core::brand::PRODUCT_NAME
                 ),
             ));
         }
@@ -895,7 +902,7 @@ pub fn after_new_version(vault: &LocalVault, m: &SecretMeta, actor: &Actor, who:
                 json!({
                     "id": r.id, "unit": r.unit, "credName": r.cred_name, "ok": false, "stale": true,
                     "error": { "code": "placement_stale", "hint": format!(
-                        "a new version reaches a root unit only with a person's confirm: k2 vault systemd-cred {} --replace (from your own terminal)", m.name) },
+                        "a new version reaches a root unit only with a person's confirm: {} vault systemd-cred {} --replace (from your own terminal)", k2_core::brand::CLI_NAME, m.name) },
                 })
             })
             .collect();
@@ -906,7 +913,7 @@ pub fn after_new_version(vault: &LocalVault, m: &SecretMeta, actor: &Actor, who:
             return rows
                 .iter()
                 .map(|r| json!({ "id": r.id, "unit": r.unit, "credName": r.cred_name, "ok": false,
-                    "error": { "code": "root_helper_missing", "hint": "the root helper can't re-place it (k2 root-helper update)" } }))
+                    "error": { "code": "root_helper_missing", "hint": concat!("the root helper can't re-place it (", cli_name!(), " root-helper update)") } }))
                 .collect();
         }
         let _g = place_lock();
@@ -955,8 +962,8 @@ pub fn rollback_binding(vault: &LocalVault, c: &VaultCaller, plan: &RollbackPlan
         return Err(VaultError::conflict(
             "agent_written_value",
             format!(
-                "v{target} of {} was {}: no person wrote it, and the rollback would put it into a root unit. Check who wrote it first (k2 vault audit {}), then add --accept-agent-value",
-                m.name, a.text, m.name
+                "v{target} of {} was {}: no person wrote it, and the rollback would put it into a root unit. Check who wrote it first ({} vault audit {}), then add --accept-agent-value",
+                m.name, a.text, k2_core::brand::CLI_NAME, m.name
             ),
         ));
     }
@@ -978,7 +985,7 @@ fn notify_stale(m: &SecretMeta, actor: &Actor, units: &[String]) {
     crate::vault::auth_audit(
         "vault-systemd-cred",
         &by,
-        &format!("stale {} v{} not re-placed into {}: needs a person (k2 vault systemd-cred {} --replace)", m.name, m.latest_version, units.join(", "), m.name),
+        &format!("stale {} v{} not re-placed into {}: needs a person ({} vault systemd-cred {} --replace)", m.name, m.latest_version, units.join(", "), k2_core::brand::CLI_NAME, m.name),
         "daemon",
     );
     k2_core::agent_hooks::emit(
@@ -994,7 +1001,7 @@ fn notify_stale(m: &SecretMeta, actor: &Actor, units: &[String]) {
 /// (`vault.meta` already checked that).
 fn may_book(c: &VaultCaller, m: &SecretMeta) -> Result<(), VaultError> {
     if m.namespace != Namespace::User {
-        return Err(VaultError::forbidden("vault_system_namespace", "K2's own secrets are used only by K2"));
+        return Err(VaultError::forbidden("vault_system_namespace", concat!(product_name!(), "'s own secrets are used only by ", product_name!())));
     }
     if let Some(a) = c.actor.agent() {
         if m.scope.kind == ScopeKind::Workspace && m.scope.id == a.workspace_id {
@@ -1028,7 +1035,7 @@ fn placement_add(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Val
     if b.target.as_deref().is_some_and(|t| t != "manual") {
         return Err(VaultError::forbidden(
             "owner_only",
-            "systemd credential placements are written by k2 vault systemd-cred (people only); placement add records manual ones",
+            concat!("systemd credential placements are written by ", cli_name!(), " vault systemd-cred (people only); placement add records manual ones"),
         ));
     }
     let sel = vr::selector(c, &b.sel)?;
@@ -1057,7 +1064,7 @@ struct IdBody {
 
 fn row_for(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<(Placement, SecretMeta), VaultError> {
     let b: IdBody = vr::parse(body)?;
-    let id = b.id.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| err("id_required", 400, "name the placement id (k2 vault placements)"))?;
+    let id = b.id.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| err("id_required", 400, concat!("name the placement id (", cli_name!(), " vault placements)")))?;
     let p = vault.placement_get(id)?;
     // A placement of a secret the caller can't see is "not found".
     let m = vault
@@ -1073,7 +1080,7 @@ fn placement_done(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Va
         return Err(err(
             "placement_not_manual",
             400,
-            format!("K2 re-places systemd credentials itself; to retry: k2 vault systemd-cred {} --unit {}", m.name, p.unit.clone().unwrap_or_default()),
+            format!("{} re-places systemd credentials itself; to retry: {} vault systemd-cred {} --unit {}", k2_core::brand::PRODUCT_NAME, k2_core::brand::CLI_NAME, m.name, p.unit.clone().unwrap_or_default()),
         ));
     }
     let q = vault.placement_mark(&p.id, m.latest_version, false, &c.actor.stamp())?;
@@ -1087,7 +1094,8 @@ fn placement_remove(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<
             "use_systemd_cred_remove",
             400,
             format!(
-                "a systemd credential comes off the box with: k2 vault systemd-cred {} --unit {} --remove (people only)",
+                "a systemd credential comes off the box with: {} vault systemd-cred {} --unit {} --remove (people only)",
+                k2_core::brand::CLI_NAME,
                 m.name,
                 p.unit.clone().unwrap_or_default()
             ),
@@ -1181,9 +1189,9 @@ pub fn doctor_findings(vault: &LocalVault, c: &VaultCaller) -> Vec<Value> {
                 "secret": m.id,
                 "placement": p.id,
                 "message": if p.target == PlacementTarget::SystemdCred {
-                    format!("{} is {} but its systemd credential is still on {unit}; take it off: k2 vault systemd-cred {} --unit {unit} --remove", m.name, m.status.as_str(), m.name)
+                    format!("{} is {} but its systemd credential is still on {unit}; take it off: {} vault systemd-cred {} --unit {unit} --remove", m.name, m.status.as_str(), k2_core::brand::CLI_NAME, m.name)
                 } else {
-                    format!("{} is {} but is still placed at {place}; remove it there, then: k2 vault placement rm {}", m.name, m.status.as_str(), p.id)
+                    format!("{} is {} but is still placed at {place}; remove it there, then: {} vault placement rm {}", m.name, m.status.as_str(), k2_core::brand::CLI_NAME, p.id)
                 },
             })),
             "pending" => out.push(json!({
@@ -1191,21 +1199,21 @@ pub fn doctor_findings(vault: &LocalVault, c: &VaultCaller) -> Vec<Value> {
                 "code": "placement_stale",
                 "secret": m.id,
                 "placement": p.id,
-                "message": format!("{}'s systemd credential on {unit} was never fully written (a failed placement); place it again or take it off: k2 vault systemd-cred {} --unit {unit} [--remove]", m.name, m.name),
+                "message": format!("{}'s systemd credential on {unit} was never fully written (a failed placement); place it again or take it off: {} vault systemd-cred {} --unit {unit} [--remove]", m.name, k2_core::brand::CLI_NAME, m.name),
             })),
             "stale" => out.push(json!({
                 "level": "warning",
                 "code": "placement_stale",
                 "secret": m.id,
                 "placement": p.id,
-                "message": format!("{}'s systemd credential on {unit} holds v{} (latest v{}); a person re-places it: k2 vault systemd-cred {} --replace", m.name, p.version, m.latest_version, m.name),
+                "message": format!("{}'s systemd credential on {unit} holds v{} (latest v{}); a person re-places it: {} vault systemd-cred {} --replace", m.name, p.version, m.latest_version, k2_core::brand::CLI_NAME, m.name),
             })),
             "due" => out.push(json!({
                 "level": "warning",
                 "code": "placement_manual_due",
                 "secret": m.id,
                 "placement": p.id,
-                "message": format!("{} was rotated to v{}; put the new value at {place} by hand, then: k2 vault placement done {}", m.name, m.latest_version, p.id),
+                "message": format!("{} was rotated to v{}; put the new value at {place} by hand, then: {} vault placement done {}", m.name, m.latest_version, k2_core::brand::CLI_NAME, p.id),
             })),
             _ => {}
         }
@@ -1225,8 +1233,8 @@ pub fn doctor_findings(vault: &LocalVault, c: &VaultCaller) -> Vec<Value> {
                     "level": "warning",
                     "code": "creds_orphan",
                     "message": format!(
-                        "{} is in K2's systemd-credential places but no record names it (a crash between a write and its record); K2 won't touch it. As root: {}",
-                        o["path"].as_str().unwrap_or("?"), o["cleanup"].as_str().unwrap_or("?")
+                        "{} is in {}'s systemd-credential places but no record names it (a crash between a write and its record); {} won't touch it. As root: {}",
+                        o["path"].as_str().unwrap_or("?"), k2_core::brand::PRODUCT_NAME, k2_core::brand::PRODUCT_NAME, o["cleanup"].as_str().unwrap_or("?")
                     ),
                 }));
             }
@@ -1236,7 +1244,7 @@ pub fn doctor_findings(vault: &LocalVault, c: &VaultCaller) -> Vec<Value> {
         out.push(json!({
             "level": "info",
             "code": "placements_need_newer_k2",
-            "message": format!("{unknown} placement record(s) need a newer K2 to read"),
+            "message": format!("{unknown} placement record(s) need a newer {} to read", k2_core::brand::PRODUCT_NAME),
         }));
     }
     out

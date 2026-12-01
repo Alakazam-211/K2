@@ -18,23 +18,23 @@ pub const VERBS: &[&str] = &["bans", "allowlist"];
 /// The lines of `_mail_py` where these verbs call or raise. `tests` pins
 /// each to its statement.
 pub mod line {
-    pub const LIST_CALL: u32 = 2861;
-    pub const LIST_BITS: u32 = 2870;
-    pub const LIST_COUNT: u32 = 2871;
-    pub const LIST_AUTH: u32 = 2872;
-    pub const CLEAR_CALL: u32 = 2893;
-    pub const CLEAR_JOIN: u32 = 2899;
-    pub const CLEAR_WARN: u32 = 2901;
-    pub const MIGRATE_INT: u32 = 2907;
-    pub const MIGRATE_CALL: u32 = 2908;
-    pub const RESTORE_CALL: u32 = 2921;
-    pub const STATUS_CALL: u32 = 2929;
-    pub const ALLOW_LIST_CALL: u32 = 2938;
-    pub const ALLOW_LIST_FOR: u32 = 2945;
-    pub const ALLOW_LIST_ROW: u32 = 2947;
-    pub const ALLOW_ADD_CALL: u32 = 2958;
-    pub const ALLOW_REMOVE_CALL: u32 = 2969;
-    pub const ALLOW_REMOVE_JOIN: u32 = 2975;
+    pub const LIST_CALL: u32 = 2868;
+    pub const LIST_BITS: u32 = 2877;
+    pub const LIST_COUNT: u32 = 2878;
+    pub const LIST_AUTH: u32 = 2879;
+    pub const CLEAR_CALL: u32 = 2900;
+    pub const CLEAR_JOIN: u32 = 2906;
+    pub const CLEAR_WARN: u32 = 2908;
+    pub const MIGRATE_INT: u32 = 2914;
+    pub const MIGRATE_CALL: u32 = 2915;
+    pub const RESTORE_CALL: u32 = 2928;
+    pub const STATUS_CALL: u32 = 2936;
+    pub const ALLOW_LIST_CALL: u32 = 2945;
+    pub const ALLOW_LIST_FOR: u32 = 2952;
+    pub const ALLOW_LIST_ROW: u32 = 2954;
+    pub const ALLOW_ADD_CALL: u32 = 2965;
+    pub const ALLOW_REMOVE_CALL: u32 = 2976;
+    pub const ALLOW_REMOVE_JOIN: u32 = 2982;
 }
 
 /// The words after `hostmail <verb>`.

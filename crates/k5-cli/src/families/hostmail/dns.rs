@@ -25,34 +25,34 @@ pub const VERBS: &[&str] = &["dkim", "dmarc", "ptr", "profile"];
 /// The lines of `_mail_py` where these verbs call or raise. `tests` pins
 /// each to its statement.
 pub mod line {
-    pub const DKIM_SHOW_CALL: u32 = 2752;
-    pub const DKIM_SHOW_FOR: u32 = 2757;
-    pub const DKIM_SHOW_ROW: u32 = 2759;
-    pub const DKIM_SHOW_EXPECTED: u32 = 2763;
-    pub const DKIM_SHOW_NAME: u32 = 2764;
-    pub const DKIM_ROTATE_CALL: u32 = 2768;
-    pub const DKIM_ROTATE_FOR: u32 = 2775;
-    pub const DKIM_ROTATE_ROW: u32 = 2776;
-    pub const DKIM_RETIRE_CALL: u32 = 2781;
-    pub const DMARC_SHOW_CALL: u32 = 2791;
-    pub const DMARC_SHOW_REC: u32 = 2797;
-    pub const DMARC_SHOW_MATCH: u32 = 2798;
-    pub const DMARC_REPORT_CALL: u32 = 2807;
-    pub const PTR_SHOW_CALL: u32 = 2818;
-    pub const PTR_SHOW_A: u32 = 2826;
-    pub const PTR_SHOW_RELAY: u32 = 2830;
-    pub const PTR_SHOW_UNRESOLVED: u32 = 2832;
-    pub const PTR_SET_CALL: u32 = 2835;
-    pub const PTR_SET_SOURCE: u32 = 2844;
-    pub const PTR_SET_WARNING: u32 = 2852;
-    pub const PTR_SET_DC: u32 = 2855;
-    pub const PTR_SET_DC_WARNING: u32 = 2857;
-    pub const PROFILE_CALL: u32 = 3322;
-    pub const PROFILE_WRITE: u32 = 3333;
-    pub const PROFILE_INCLUDES: u32 = 3348;
-    pub const PROFILE_NOTES: u32 = 3351;
-    pub const PROFILE_STDOUT: u32 = 3356;
-    pub const PROFILE_STDERR_NOTES: u32 = 3359;
+    pub const DKIM_SHOW_CALL: u32 = 2759;
+    pub const DKIM_SHOW_FOR: u32 = 2764;
+    pub const DKIM_SHOW_ROW: u32 = 2766;
+    pub const DKIM_SHOW_EXPECTED: u32 = 2770;
+    pub const DKIM_SHOW_NAME: u32 = 2771;
+    pub const DKIM_ROTATE_CALL: u32 = 2775;
+    pub const DKIM_ROTATE_FOR: u32 = 2782;
+    pub const DKIM_ROTATE_ROW: u32 = 2783;
+    pub const DKIM_RETIRE_CALL: u32 = 2788;
+    pub const DMARC_SHOW_CALL: u32 = 2798;
+    pub const DMARC_SHOW_REC: u32 = 2804;
+    pub const DMARC_SHOW_MATCH: u32 = 2805;
+    pub const DMARC_REPORT_CALL: u32 = 2814;
+    pub const PTR_SHOW_CALL: u32 = 2825;
+    pub const PTR_SHOW_A: u32 = 2833;
+    pub const PTR_SHOW_RELAY: u32 = 2837;
+    pub const PTR_SHOW_UNRESOLVED: u32 = 2839;
+    pub const PTR_SET_CALL: u32 = 2842;
+    pub const PTR_SET_SOURCE: u32 = 2851;
+    pub const PTR_SET_WARNING: u32 = 2859;
+    pub const PTR_SET_DC: u32 = 2862;
+    pub const PTR_SET_DC_WARNING: u32 = 2864;
+    pub const PROFILE_CALL: u32 = 3329;
+    pub const PROFILE_WRITE: u32 = 3340;
+    pub const PROFILE_INCLUDES: u32 = 3355;
+    pub const PROFILE_NOTES: u32 = 3358;
+    pub const PROFILE_STDOUT: u32 = 3363;
+    pub const PROFILE_STDERR_NOTES: u32 = 3366;
 }
 
 /// The words after `hostmail <verb>`.

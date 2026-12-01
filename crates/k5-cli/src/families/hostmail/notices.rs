@@ -32,24 +32,24 @@ pub const VERBS: &[&str] = &["ooo", "footer"];
 /// The lines of `_mail_py` where these verbs call or raise. `tests` pins
 /// each to its statement.
 pub mod line {
-    pub const OOO_GET_CALL: u32 = 2583;
-    pub const OOO_GET_ON: u32 = 2587;
-    pub const OOO_GET_UNTIL: u32 = 2588;
-    pub const OOO_GET_ADDR: u32 = 2590;
-    pub const OOO_GET_DAYS: u32 = 2591;
-    pub const OOO_GET_TEXT: u32 = 2593;
-    pub const OOO_GET_OFF: u32 = 2596;
-    pub const OOO_SET_DAYS: u32 = 2601;
-    pub const OOO_SET_CALL: u32 = 2604;
-    pub const OOO_SET_ADDR: u32 = 2609;
-    pub const OOO_SET_DAYS_PRINT: u32 = 2610;
-    pub const OOO_SET_UNTIL: u32 = 2611;
-    pub const OOO_UNSET_CALL: u32 = 2614;
-    pub const OOO_UNSET_PRINT: u32 = 2618;
-    pub const FOOTER_GET_CALL: u32 = 2621;
-    pub const FOOTER_GET_ON: u32 = 2625;
-    pub const FOOTER_SET_CALL: u32 = 2635;
-    pub const FOOTER_UNSET_CALL: u32 = 2645;
+    pub const OOO_GET_CALL: u32 = 2590;
+    pub const OOO_GET_ON: u32 = 2594;
+    pub const OOO_GET_UNTIL: u32 = 2595;
+    pub const OOO_GET_ADDR: u32 = 2597;
+    pub const OOO_GET_DAYS: u32 = 2598;
+    pub const OOO_GET_TEXT: u32 = 2600;
+    pub const OOO_GET_OFF: u32 = 2603;
+    pub const OOO_SET_DAYS: u32 = 2608;
+    pub const OOO_SET_CALL: u32 = 2611;
+    pub const OOO_SET_ADDR: u32 = 2616;
+    pub const OOO_SET_DAYS_PRINT: u32 = 2617;
+    pub const OOO_SET_UNTIL: u32 = 2618;
+    pub const OOO_UNSET_CALL: u32 = 2621;
+    pub const OOO_UNSET_PRINT: u32 = 2625;
+    pub const FOOTER_GET_CALL: u32 = 2628;
+    pub const FOOTER_GET_ON: u32 = 2632;
+    pub const FOOTER_SET_CALL: u32 = 2642;
+    pub const FOOTER_UNSET_CALL: u32 = 2652;
 }
 
 /// The words after `hostmail <verb>`.

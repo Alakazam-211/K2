@@ -61,24 +61,24 @@ pub mod line {
     pub const REPLY_OUTCOME: u32 = 790;
     pub const FORWARD_CALL: u32 = 812;
     pub const FORWARD_OUTCOME: u32 = 813;
-    pub const ADDRESS_DELETE_CALL: u32 = 870;
-    pub const ADDRESS_DELETE_PRINT: u32 = 875;
-    pub const DRAFT_REQUEST: u32 = 1672;
-    pub const DRAFT_CODE: u32 = 1673;
-    pub const DRAFT_ERROR: u32 = 1685;
-    pub const DRAFT_DIE: u32 = 1686;
-    pub const DRAFT_HINT: u32 = 1690;
-    pub const DRAFT_ID: u32 = 1692;
-    pub const DRAFT_DELETE_CALL: u32 = 1696;
-    pub const DRAFT_DELETE_PRINT: u32 = 1700;
-    pub const MOVE_CALL: u32 = 2038;
-    pub const MOVE_PRINT: u32 = 2043;
-    pub const FLAG_CALL: u32 = 2051;
-    pub const FLAG_PRINT: u32 = 2060;
-    pub const ARCHIVE_CALL: u32 = 2063;
-    pub const ARCHIVE_PRINT: u32 = 2067;
-    pub const DELETE_CALL: u32 = 2071;
-    pub const DELETE_PRINT: u32 = 2075;
+    pub const ADDRESS_DELETE_CALL: u32 = 872;
+    pub const ADDRESS_DELETE_PRINT: u32 = 877;
+    pub const DRAFT_REQUEST: u32 = 1674;
+    pub const DRAFT_CODE: u32 = 1675;
+    pub const DRAFT_ERROR: u32 = 1692;
+    pub const DRAFT_DIE: u32 = 1693;
+    pub const DRAFT_HINT: u32 = 1697;
+    pub const DRAFT_ID: u32 = 1699;
+    pub const DRAFT_DELETE_CALL: u32 = 1703;
+    pub const DRAFT_DELETE_PRINT: u32 = 1707;
+    pub const MOVE_CALL: u32 = 2045;
+    pub const MOVE_PRINT: u32 = 2050;
+    pub const FLAG_CALL: u32 = 2058;
+    pub const FLAG_PRINT: u32 = 2067;
+    pub const ARCHIVE_CALL: u32 = 2070;
+    pub const ARCHIVE_PRINT: u32 = 2074;
+    pub const DELETE_CALL: u32 = 2078;
+    pub const DELETE_PRINT: u32 = 2082;
 }
 
 /// A value flag: its word, the `M_*` key it sets, whether a repeat adds a

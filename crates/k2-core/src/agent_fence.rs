@@ -169,9 +169,10 @@ pub const CLAUDE_PROJECT_NAME_MAX: usize = 200;
 /// `~/.claude`) a fenced session only reads: what sets the commands other
 /// sessions run (settings, hooks, plugins with their hooks and MCP servers,
 /// `.claude.json`'s MCP servers) and what steers them (skills, agents,
-/// commands, `CLAUDE.md`), as a slot's links to the shared ones already are.
+/// commands, `CLAUDE.md`), as a slot's links to the shared ones already are,
+/// and a local install (`local`: the program other sessions run).
 pub const CLAUDE_READ_ONLY_ENTRIES: &[&str] =
-    &["settings.json", "settings.local.json", "hooks", "plugins", "skills", "agents", "commands", "CLAUDE.md", ".claude.json"];
+    &["settings.json", "settings.local.json", "hooks", "plugins", "skills", "agents", "commands", "CLAUDE.md", ".claude.json", "local"];
 
 /// Entries of a Codex home (`~/.codex` or a slot) a fenced session only
 /// reads: what sets the commands other sessions run (`config.toml`'s notify
@@ -190,9 +191,32 @@ pub const CODEX_HOME_DIRS: &[&str] = &["sessions", "archived_sessions", "log", "
 fn carved_home(var: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match var {
         "CODEX_HOME" => Some((CODEX_READ_ONLY_ENTRIES, CODEX_HOME_DIRS)),
+        "GROK_HOME" => Some((GROK_READ_ONLY_ENTRIES, GROK_HOME_DIRS)),
+        "GEMINI_HOME" => Some((GEMINI_READ_ONLY_ENTRIES, GEMINI_HOME_DIRS)),
         _ => None,
     }
 }
+
+/// Entries of a Grok home a fenced session only reads: its settings and MCP
+/// servers (`config.toml`), plugins, skills, folder trust, hooks, and its
+/// own install (`bin`, `downloads`: the program other sessions run).
+pub const GROK_READ_ONLY_ENTRIES: &[&str] =
+    &["config.toml", "installed-plugins", "plugins", "skills", "trusted_folders.toml", "hooks", "AGENTS.md", "bin", "downloads"];
+
+/// Folders Grok writes in its home, made first ([`CODEX_HOME_DIRS`]).
+pub const GROK_HOME_DIRS: &[&str] = &[
+    "sessions", "logs", "memory", "memory-v2", "memtrace", "process-records", "upload_queue", "long-running-background-tasks",
+    "marketplace-cache", "worktrees", "relocations",
+];
+
+/// Entries of a Gemini home a fenced session only reads: its settings
+/// (hooks, MCP servers), extensions, commands, skills, policies, folder
+/// trust and `GEMINI.md`.
+pub const GEMINI_READ_ONLY_ENTRIES: &[&str] =
+    &["settings.json", "extensions", "commands", "skills", "policies", "trustedFolders.json", "GEMINI.md", "hooks"];
+
+/// Folders Gemini writes in its home, made first ([`CODEX_HOME_DIRS`]).
+pub const GEMINI_HOME_DIRS: &[&str] = &["tmp", "history"];
 
 /// The harness homes a session may run on: env var, default dir, default
 /// extra file.
@@ -2065,3 +2089,7 @@ mod run_tests;
 #[cfg(all(test, unix))]
 #[path = "agent_fence_codex_tests.rs"]
 mod codex_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_cli_tests.rs"]
+mod cli_tests;

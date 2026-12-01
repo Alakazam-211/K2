@@ -88,7 +88,7 @@ fn a_fenced_view_only_reads_claude_settings_and_hooks() {
     let slot = k2.join("llm-accounts/claude/acct-1");
     for cfg in [home.join(".claude"), slot.clone()] {
         claude_dir(&cfg, &[&a]);
-        for d in ["hooks", "plugins", "skills", "agents", "commands"] {
+        for d in ["hooks", "plugins", "skills", "agents", "commands", "local"] {
             std::fs::create_dir_all(cfg.join(d)).unwrap();
         }
         for f in ["settings.local.json", "CLAUDE.md"] {

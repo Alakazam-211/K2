@@ -41,7 +41,7 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         sys.stderr.write(f"stub: body {path}: {raw[:300]!r}\n")
         if path.endswith("/responses"):
-            return self._responses()
+            return self._responses(req)
         if path.endswith("/chat/completions"):
             return self._chat(req)
         if ":streamGenerateContent" in path or ":generateContent" in path:
@@ -77,15 +77,42 @@ class H(BaseHTTPRequestHandler):
         ]
         self._sse(events)
 
-    def _responses(self):
-        """The Responses API (Codex): one assistant message, streamed."""
-        item = {"type": "message", "role": "assistant", "id": "msg_stub", "content": [{"type": "output_text", "text": REPLY}]}
-        usage = {"input_tokens": 10, "input_tokens_details": None, "output_tokens": 4, "output_tokens_details": None, "total_tokens": 14}
-        self._sse([
-            ("response.created", {"type": "response.created", "response": {"id": "resp_stub"}}),
-            ("response.output_item.done", {"type": "response.output_item.done", "item": item}),
-            ("response.completed", {"type": "response.completed", "response": {"id": "resp_stub", "usage": usage}}),
-        ])
+    def _responses(self, req):
+        """The Responses API (Codex, Grok): one assistant message, streamed,
+        with the full event sequence and response objects."""
+        model = req.get("model", "stub-model")
+        part = {"type": "output_text", "text": REPLY, "annotations": []}
+        item = {"type": "message", "role": "assistant", "id": "msg_stub", "status": "completed", "content": [part]}
+        usage = {
+            "input_tokens": 10,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens": 4,
+            "output_tokens_details": {"reasoning_tokens": 0},
+            "total_tokens": 14,
+        }
+
+        def response(status, output, use):
+            return {
+                "id": "resp_stub", "object": "response", "created_at": 1700000000, "status": status, "model": model,
+                "output": output, "usage": use, "error": None, "incomplete_details": None, "instructions": None,
+                "parallel_tool_calls": True, "tool_choice": "auto", "tools": [], "temperature": 1.0, "top_p": 1.0,
+                "metadata": {},
+            }
+
+        events = [
+            ("response.created", {"type": "response.created", "response": response("in_progress", [], None)}),
+            ("response.in_progress", {"type": "response.in_progress", "response": response("in_progress", [], None)}),
+            ("response.output_item.added", {"type": "response.output_item.added", "output_index": 0, "item": dict(item, status="in_progress", content=[])}),
+            ("response.content_part.added", {"type": "response.content_part.added", "item_id": "msg_stub", "output_index": 0, "content_index": 0, "part": dict(part, text="")}),
+            ("response.output_text.delta", {"type": "response.output_text.delta", "item_id": "msg_stub", "output_index": 0, "content_index": 0, "delta": REPLY}),
+            ("response.output_text.done", {"type": "response.output_text.done", "item_id": "msg_stub", "output_index": 0, "content_index": 0, "text": REPLY}),
+            ("response.content_part.done", {"type": "response.content_part.done", "item_id": "msg_stub", "output_index": 0, "content_index": 0, "part": part}),
+            ("response.output_item.done", {"type": "response.output_item.done", "output_index": 0, "item": item}),
+            ("response.completed", {"type": "response.completed", "response": response("completed", [item], usage)}),
+        ]
+        for n, (_, d) in enumerate(events):
+            d["sequence_number"] = n
+        self._sse(events)
 
     def _chat(self, req):
         """OpenAI chat completions: one assistant message, streamed or not."""

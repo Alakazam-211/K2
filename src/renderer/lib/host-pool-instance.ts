@@ -23,6 +23,7 @@ import {
 import { homeHostKey, savedHostForKey } from '@/lib/host-key'
 import { createHostPool, type BootBody, type HostPool } from '@/lib/host-pool'
 import { loginCoordinator, WINDOW_INSTANCE_ID } from '@/lib/host-login-coord'
+import { autoSignIn } from '@/lib/auto-sign-in'
 import { createHostSessionSync, type HostSessionEvent } from '@/lib/host-session-sync'
 import { isWebClient } from '@/lib/is-web'
 import { onLoginLanded, onSavedHostRekey } from '@/lib/connect-host-hooks'
@@ -33,11 +34,11 @@ import {
   connectHostsLoaded,
   forgetToken,
   hostBaseUrl,
-  loginToHost,
   resolvePassword,
   resolveToken,
   useConnectHostStore,
   type ConnectHost,
+  type LoginResult,
 } from '@/stores/connect-host'
 
 const REQUEST_TIMEOUT_MS = 5_000
@@ -102,7 +103,13 @@ export const hostPool: HostPool = createHostPool({
     }
   },
   resolvePassword,
-  login: (host, password) => loginToHost(host, password),
+  // Through the one automatic sign-in gate: the pool already holds the
+  // lease and spent the budget (`leased`), and shares the in-flight try
+  // with any other caller in this window. A skipped try reads as no answer.
+  login: async (host, password): Promise<LoginResult> => {
+    const r = await autoSignIn(host, password, { leased: true })
+    return !r.ok && r.kind === 'skipped' ? { ok: false, kind: 'server', reason: r.reason } : (r as LoginResult)
+  },
   dropSessionInMemory: (hostId) => useConnectHostStore.getState().dropSessionInMemory(hostId),
   // Boot: no check reads a saved server's login before the keychain tokens
   // are in memory (else it reads "Sign in" or posts a needless login).

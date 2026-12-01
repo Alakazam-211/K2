@@ -236,6 +236,10 @@ export function authNoteFor(block: LoginBlock | null, serverLabel: string, now: 
       return `${serverLabel} refused the saved password. Sign in again.`
     case 'signed-out':
       return `Signed out of ${serverLabel}.`
+    case 'must-change':
+      return `${serverLabel} needs a new password.`
+    case 'failed':
+      return `Couldn’t sign in to ${serverLabel} with the saved password. Sign in again.`
     case 'throttled': {
       if (block.until === null) return 'Too many sign-ins from this network. Try again in a few minutes.'
       const min = Math.max(1, Math.ceil((block.until - now) / 60_000))
@@ -534,7 +538,8 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
     }
     if (result.kind === 'throttled') {
       const waitMs = (result.retryAfterSec ?? 300) * 1000
-      deps.coord.setBlock(hostKey, 'throttled', deps.now() + waitMs)
+      // A lock (423) stays blocked after the wait; a 429 resumes.
+      deps.coord.setBlock(hostKey, 'throttled', deps.now() + waitMs, result.locked === true)
       write(hostKey, { auth: 'signin-required', authNote: result.reason, presence: null })
       return 'signin-required'
     }

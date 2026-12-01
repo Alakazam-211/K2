@@ -13,7 +13,13 @@
 //                    automatic wrong attempt, so the client can never cause
 //                    the 3-wrong-password lockout (MS31).
 //       signed-out — the user signed out of B here. Respect it.
-//       throttled  — B or the edge answered 429. Wait for `until`.
+//       throttled  — B or the edge answered 429. Wait for `until`. A lock
+//                    (423) also waits, then stays blocked as `failed`.
+//       must-change — B wants a new password first. Only the person can
+//                    set it; an automatic login would only repeat that.
+//       failed     — the automatic login got no usable answer (no
+//                    response, or an error that isn't a login). It may
+//                    still have reached B and counted, so no second try.
 //     A login that lands (by click or automatic) clears the block;
 //   - a shared ATTEMPT log `k2.hostLogin.attempts`: at most 1 automatic login
 //     per server per 5 min and 3 across all servers per 5 min, which leaves
@@ -32,13 +38,25 @@ const LEASE_PREFIX = 'k2.hostLogin.lease.'
 const BLOCK_PREFIX = 'k2.hostLogin.block.'
 const ATTEMPTS_KEY = 'k2.hostLogin.attempts'
 
-export type LoginBlockReason = 'kicked' | 'refused' | 'signed-out' | 'throttled'
+export type LoginBlockReason = 'kicked' | 'refused' | 'signed-out' | 'throttled' | 'must-change' | 'failed'
+
+const REASONS: ReadonlySet<string> = new Set<LoginBlockReason>([
+  'kicked',
+  'refused',
+  'signed-out',
+  'throttled',
+  'must-change',
+  'failed',
+])
 
 export interface LoginBlock {
   reason: LoginBlockReason
   at: number
   /** 'throttled' only: when automatic logins may resume. */
   until: number | null
+  /** 'throttled' only: a lock (423). When the wait ends the block stays,
+   *  as 'failed': the saved password that locked it is not tried again. */
+  hold?: boolean
 }
 
 export type BeginResult =
@@ -65,7 +83,7 @@ export interface LoginCoordinatorDeps {
 
 export interface LoginCoordinator {
   block(hostKey: string): LoginBlock | null
-  setBlock(hostKey: string, reason: LoginBlockReason, until?: number | null): void
+  setBlock(hostKey: string, reason: LoginBlockReason, until?: number | null, hold?: boolean): void
   clearBlock(hostKey: string): void
   /** Is another window's lease on this server live? */
   leaseHeldElsewhere(hostKey: string): boolean
@@ -111,7 +129,7 @@ function isBlock(v: unknown): v is LoginBlock {
   if (typeof v !== 'object' || v === null) return false
   const b = v as LoginBlock
   return (
-    (b.reason === 'kicked' || b.reason === 'refused' || b.reason === 'signed-out' || b.reason === 'throttled') &&
+    REASONS.has(b.reason) &&
     typeof b.at === 'number' &&
     (b.until === null || typeof b.until === 'number')
   )
@@ -128,7 +146,9 @@ export function createLoginCoordinator(deps: LoginCoordinatorDeps): LoginCoordin
   const block = (hostKey: string): LoginBlock | null => {
     const b = readJson<unknown>(storage, BLOCK_PREFIX + hostKey)
     if (!isBlock(b)) return null
-    if (b.reason === 'throttled' && b.until !== null && b.until <= now()) return null
+    if (b.reason === 'throttled' && b.until !== null && b.until <= now()) {
+      return b.hold === true ? { reason: 'failed', at: b.at, until: null } : null
+    }
     return b
   }
 
@@ -155,8 +175,8 @@ export function createLoginCoordinator(deps: LoginCoordinatorDeps): LoginCoordin
 
   return {
     block,
-    setBlock(hostKey, reason, until = null) {
-      write(BLOCK_PREFIX + hostKey, { reason, at: now(), until } satisfies LoginBlock)
+    setBlock(hostKey, reason, until = null, hold = false) {
+      write(BLOCK_PREFIX + hostKey, { reason, at: now(), until, ...(hold ? { hold } : {}) } satisfies LoginBlock)
     },
     clearBlock(hostKey) {
       if (storage) storage.removeItem(BLOCK_PREFIX + hostKey)
@@ -211,9 +231,31 @@ function realStorage(): CoordStorage | null {
   }
 }
 
+// Read localStorage at each use, not once at import. Without it (no window
+// storage), keep the state in this webview's memory: a lease nobody can
+// write would read as "another window holds it" and stop every automatic
+// login, and blocks nobody can keep would stop none.
+const memory = new Map<string, string>()
+const liveStorage: CoordStorage = {
+  getItem: (k) => {
+    const s = realStorage()
+    return s ? s.getItem(k) : (memory.get(k) ?? null)
+  },
+  setItem: (k, v) => {
+    const s = realStorage()
+    if (s) s.setItem(k, v)
+    else memory.set(k, v)
+  },
+  removeItem: (k) => {
+    const s = realStorage()
+    if (s) s.removeItem(k)
+    else memory.delete(k)
+  },
+}
+
 /** The app's coordinator, over the real localStorage. */
 export const loginCoordinator: LoginCoordinator = createLoginCoordinator({
-  storage: realStorage(),
+  storage: liveStorage,
   now: () => Date.now(),
   windowId: WINDOW_INSTANCE_ID,
   settle: () => new Promise((resolve) => setTimeout(resolve, 40 + Math.floor(Math.random() * 80))),

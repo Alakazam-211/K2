@@ -35,7 +35,6 @@
 
 import { create } from 'zustand'
 import { invoke } from '@tauri-apps/api/core'
-import { withRemoteRetry } from '@/lib/remote-retry'
 import type { RemoteRecoveryState } from '@/lib/remote-recovery'
 import { isWebClient } from '@/lib/is-web'
 import { devRoomFrameHost } from '@/dev/room-frame-shim'
@@ -806,6 +805,8 @@ export type LoginResult =
       reason: string
       /** 'throttled' only: the server's `Retry-After`, in seconds, when sent. */
       retryAfterSec?: number | null
+      /** 'throttled' only: a lock (423), not a rate limit (429). */
+      locked?: boolean
     }
 
 /** MS31: the copy for a 429 from a login (the daemon's 5-per-IP limit or
@@ -900,17 +901,11 @@ export async function loginToHost(
       viaEdge = true
     }
   }
-  // Issue #5: every *.k2.dev host shares ONE relay IP, so the webview pools a
-  // single connection per origin. After relay churn (a remote update / E2E
-  // cert re-provision) that pooled socket can go stale — cached GETs limp
-  // through, but a fresh login POST reuses the dead socket and throws at the
-  // network layer. The throw evicts the bad connection from the pool, so a
-  // brief pause + retry opens a FRESH socket — recovering without the full app
-  // relaunch that was previously the only fix. The shared withRemoteRetry
-  // backoff (immediate first retry to evict+reopen, then widening pauses)
-  // rides out the restart window; only surface an error if every attempt fails
-  // (then it's likely a real connectivity/server problem). The per-attempt
-  // AbortSignal.timeout stays inside the op so each attempt is freshly bounded.
+  // The password POST is sent ONCE, never retried here (no withRemoteRetry):
+  // every try counts toward the server's lockout, and a throw does not prove
+  // the server never saw it (the answer can be lost after the password was
+  // checked). The dead-pooled-socket case (issue #5) still evicts the socket
+  // on the throw, so the person's next click opens a fresh one.
   const web = isWebClient()
   // Daemon sets Set-Cookie: k2_session=… when web:true OR X-K2-Client: web.
   // `app`: which brand's app signs in (0.46.20); the server decides with it
@@ -920,22 +915,20 @@ export async function loginToHost(
     : { username, password, app: BRAND_ID }
   let resp: Response | undefined
   try {
-    resp = await withRemoteRetry(() =>
-      fetch(
-        url,
-        withDaemonFetch({
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(loginBody),
-          signal: AbortSignal.timeout(timeoutMs),
-          // 0.46.20 (Steward S1): a 307/308 would send the password on to
-          // wherever it points; never follow one.
-          redirect: 'error',
-        }),
-      ),
+    resp = await fetch(
+      url,
+      withDaemonFetch({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(loginBody),
+        signal: AbortSignal.timeout(timeoutMs),
+        // 0.46.20 (Steward S1): a 307/308 would send the password on to
+        // wherever it points; never follow one.
+        redirect: 'error',
+      }),
     )
   } catch {
-    /* every attempt threw a connection-level error — handled below */
+    /* a connection-level error or the timeout — handled below */
   }
   if (!resp) {
     return {
@@ -962,7 +955,7 @@ export async function loginToHost(
       /* no JSON body: the header alone says how long */
     }
     const retryAfterSec = parseRetryAfter(resp.headers.get('Retry-After')) ?? fromBody
-    return { ok: false, kind: 'throttled', reason: lockedLoginMessage(retryAfterSec), retryAfterSec }
+    return { ok: false, kind: 'throttled', reason: lockedLoginMessage(retryAfterSec), retryAfterSec, locked: true }
   }
   if (resp.status === 404) {
     // D3: on a hosted `.k2.dev` host a 404 is the daemon's edge-only gate
@@ -1183,7 +1176,10 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
     if (hostOrLocal.username && hostOrLocal.username.length > 0) {
       void resolvePassword(hostOrLocal.id).then(async (pw) => {
         if (pw) {
-          const result = await loginToHost(hostOrLocal, pw)
+          // Through the one automatic sign-in gate (one try per server;
+          // none after one fails). Imported late: it imports this store.
+          const { autoSignIn } = await import('@/lib/auto-sign-in')
+          const result = await autoSignIn(hostOrLocal, pw)
           if (result.ok) {
             // loginToHost committed the session token; re-read the host so
             // selectHost carries it.
@@ -1201,7 +1197,8 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
             return
           }
         }
-        // No remembered password, or it was rejected/expired → prompt.
+        // No remembered password, or it was rejected/expired, or the gate
+        // made no try → prompt (RemoteSignIn shows the gate's reason).
         get().requestSignIn(hostOrLocal)
       })
       return

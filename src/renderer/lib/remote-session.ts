@@ -32,10 +32,10 @@
 
 import {
   useConnectHostStore,
-  loginToHost,
   resolvePassword,
   type ConnectHost,
 } from '@/stores/connect-host'
+import { autoSignIn } from '@/lib/auto-sign-in'
 import { invalidateDaemonWs } from '@/kessel/daemon-ws'
 import { deriveRecovery, authSignalFromRevive, type RemoteRecoveryState } from '@/lib/remote-recovery'
 import { withCliTokenQuery, withDaemonFetch } from '@/web/session-token'
@@ -284,12 +284,12 @@ async function doRevive(hostId: string): Promise<ReviveOutcome> {
     return 'signin-required'
   }
 
-  // The SAME mint flow boot uses (loginToHost already rides withRemoteRetry
-  // for the dead-pooled-socket eviction and commits the token + keychain
-  // cache on success). The password never leaves this scope.
-  // A silent revival, not the person's own sign-in: it must not reload
-  // every host-scoped store (revive-and-replay finishes the request).
-  const result = await loginToHost(host, password, undefined, { revival: true })
+  // The SAME mint flow boot uses, through the one automatic sign-in gate
+  // (lib/auto-sign-in.ts): one try per server, shared by every caller and
+  // window; after it fails, none until the person signs in. The password
+  // never leaves this scope. A silent revival, not the person's own
+  // sign-in: it must not reload every host-scoped store.
+  const result = await autoSignIn(host, password, { revival: true })
   if (result.ok) {
     if (result.mustChangePassword) {
       // W4: the remembered password is a TEMPORARY one — the daemon minted a
@@ -309,25 +309,19 @@ async function doRevive(hostId: string): Promise<ReviveOutcome> {
     invalidateDaemonWs()
     return 'revived'
   }
-  if (result.kind === 'throttled') {
-    loginCoordinator.setBlock(
-      homeHostKey(host),
-      'throttled',
-      Date.now() + (result.retryAfterSec ?? 300) * 1000,
-    )
-    return 'unreachable'
-  }
-  if (result.kind === 'auth' || result.kind === 'not-found') {
-    loginCoordinator.setBlock(homeHostKey(host), 'refused')
-    // 'auth': the remembered password itself is rejected — only the user
-    // can fix this. 'not-found' (D3): the login endpoint 404'd — on a
-    // hosted host that is the edge-only gate, and no amount of backoff
-    // changes it. Both are terminal for this attempt: expire so
-    // RemoteSignIn surfaces (with the reason) instead of retrying forever.
-    expireAndClear(hostId)
-    return 'signin-required'
-  }
-  return 'unreachable'
+  // Another window is signing in to this server: its login reaches this
+  // window through the session broadcast. Keep the token; try nothing.
+  if (result.kind === 'skipped' && result.why === 'lease-held') return 'unreachable'
+  // Locked or throttled (423/429): the gate left a block until the wait
+  // ends; nothing is dropped and nothing is tried meanwhile.
+  if (result.kind === 'throttled') return 'unreachable'
+  // Anything else is terminal: the saved password was rejected ('auth'),
+  // the edge-only gate answered 404 ('not-found', D3), no usable answer
+  // came back, or there are no automatic tries left. The gate left a block
+  // where one applies. Expire so RemoteSignIn surfaces with the reason
+  // instead of trying again.
+  expireAndClear(hostId)
+  return 'signin-required'
 }
 
 /** Drop the dead session token.

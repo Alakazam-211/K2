@@ -14,6 +14,11 @@
 #   K2_ISO_HOST      required: the box, user@host (Linux, cgroup v2,
 #                    systemd 254+, Landlock, passwordless sudo for
 #                    systemd-run). Isolation tests only; no customer data.
+#                    The user must be the one that owns the M1b persistent
+#                    unit (its User=, e.g. k2iso@<box> on the isolation test
+#                    box): M1b installs into that user's ~/iso-persist, so as
+#                    any other user it fails there. The root helper must
+#                    also name that unit for M1b's helper-on row.
 #   K2_ISO_SSH_OPTS  extra ssh/scp options (an identity file, a pinned
 #                    known_hosts), split on spaces
 #   K2_ISO_TESTS     how many tests must pass (default: every #[ignore]

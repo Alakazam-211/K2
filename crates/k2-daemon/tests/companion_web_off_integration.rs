@@ -1038,12 +1038,12 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     assert_eq!(tickets.body.matches("needs Keep").count(), 2, "{}", tickets.body);
     // The desktop grants from the owner key and a terminal tab, each with
     // its revoke line; not the one a person made from their own sign-in.
-    let cli = k2_core::brand::CLI_NAME;
+    let command = k2_core::brand::CLI_NAME;
     for want in [
         "**up_mate** may watch this computer's screen (view): granted ".to_string(),
-        format!("from the owner key; revoke with `{cli} desktop revoke up_mate`"),
+        format!("from the owner key; revoke with `{command} desktop revoke up_mate`"),
         "**up_mate** may watch the virtual desktop `dv_up1` (view)".to_string(),
-        format!("revoke with `{cli} desktop revoke up_mate --desktop dv_up1`"),
+        format!("revoke with `{command} desktop revoke up_mate --desktop dv_up1`"),
         "**up_view** may watch this computer's screen (view)".to_string(),
         "from a terminal tab on this computer".to_string(),
         // The links to the owner, so a link to someone else's login shows.

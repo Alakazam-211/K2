@@ -764,11 +764,11 @@ Enter to confirm · Esc to exit";
         let pinned = pinned_wording();
         let clis: Vec<&str> = pinned.iter().map(|(c, ..)| c.as_str()).collect();
         assert_eq!(clis, ["claude", "codex", "gemini", "cursor-agent"], "one block per CLI, in order");
-        for (cli, version, questions, answers) in &pinned {
-            assert!(!questions.is_empty() && !answers.is_empty(), "{cli} {version}: a question and its answers");
+        for (tool, version, questions, answers) in &pinned {
+            assert!(!questions.is_empty() && !answers.is_empty(), "{tool} {version}: a question and its answers");
             for (n, answer) in answers.iter().enumerate() {
                 let label = answer.strip_suffix(" (").map(|a| format!("{a} (kessel)")).unwrap_or_else(|| answer.clone());
-                let row = match cli.as_str() {
+                let row = match tool.as_str() {
                     "claude" => format!("│ {} {label}", if n == 0 { "❯" } else { " " }),
                     "gemini" => format!("{} {}. {label}", if n == 0 { "●" } else { " " }, n + 1),
                     "cursor-agent" => format!("  [{}] {label}", label.chars().next().unwrap_or('x').to_ascii_lowercase()),
@@ -777,12 +777,12 @@ Enter to confirm · Esc to exit";
                 let mut screen: Vec<String> = questions.iter().map(|q| format!("│ {q}")).collect();
                 screen.push(String::new());
                 screen.push(row.clone());
-                assert!(screen_shows_cli_trust_dialog(&screen), "{cli} {version}: {answer:?} is not seen as a trust dialog: {screen:#?}");
+                assert!(screen_shows_cli_trust_dialog(&screen), "{tool} {version}: {answer:?} is not seen as a trust dialog: {screen:#?}");
                 // The question alone, or the answer alone, isn't one.
-                assert!(!screen_shows_cli_trust_dialog(std::slice::from_ref(&row)), "{cli} {version}: the answer alone counted: {row}");
+                assert!(!screen_shows_cli_trust_dialog(std::slice::from_ref(&row)), "{tool} {version}: the answer alone counted: {row}");
             }
             let question_only: Vec<String> = questions.iter().map(|q| format!("│ {q}")).collect();
-            assert!(!screen_shows_cli_trust_dialog(&question_only), "{cli} {version}: the question alone counted");
+            assert!(!screen_shows_cli_trust_dialog(&question_only), "{tool} {version}: the question alone counted");
         }
         let drawn = rows(CLAUDE_TRUST_2_1_332);
         assert!(screen_shows_cli_trust_dialog(&drawn), "Claude 2.1.332 as drawn");

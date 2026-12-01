@@ -37,6 +37,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - No new App login can be named `owner`, `admin`, `system` and the like, or after a workspace's handle, whoever adds or imports it, so a guest never reads as the owner or an agent. An imported user whose email would give such a name gets a number instead (`admin-2`).
 - Supabase-compatible Apps: the access token `/auth/v1` hands server code lasts an hour at most for every kind of sign-in, as Supabase's does, and carries the person's `app_metadata` and `user_metadata`; supabase-js refreshes it and gets the claims as they are then. The session itself keeps its own life.
 - Removing an App user (`k2 app user remove`) also deletes the diagnostic logs their devices sent, at once, instead of after the App's log retention.
+- Files a guest uploads in an App now always reach the server; before, some uploads (most often from Firefox) never arrived.
 
 ### Agents
 - **A fenced agent can't open another session's terminal while K2's server and k2-ptyd are running** (see below). With agent scopes on and the root helper at protocol 22, each fenced session's scope carries a terminal device rule: the session opens its own terminal and the terminals it makes itself (tmux, `script`, a harness's own terminal tool), and no other terminal on the server: other sessions' and yours, by name or through `/proc`. Every other device works as before. A terminal handed over as an open descriptor isn't covered by this rule; that is the Unix-socket block's to refuse.

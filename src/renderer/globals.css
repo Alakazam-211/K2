@@ -1926,12 +1926,20 @@ html:not([data-style="terminal"]) .k2-radio:checked {
   background-image: radial-gradient(circle, var(--color-on-accent) 0 28%, transparent 32%);
   background-size: 100% 100%;
 }
+/* The tick is the on-accent ink (dark on a light accent like Yellow, white on
+   a dark one), as every other mark on the accent fill. An SVG image can't read
+   a CSS variable, so the tick is two bands, one per stroke of the old path
+   M3 7.2 L5.8 10 L11 4 (14-unit box, 1.6 wide): each layer is sized to its
+   stroke, the strokes meet in a mitred corner and the ends are cut square to
+   the box. The 0.3-unit ramps at each edge smooth it like a path. */
 .k2-checkbox:checked {
   background-color: var(--color-accent);
   border-color: var(--color-accent);
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'><path d='M3 7.2 L5.8 10 L11 4' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='square' stroke-linejoin='miter'/></svg>");
-  background-size: 100% 100%;
-  background-position: center;
+  background-image:
+    linear-gradient(45deg, transparent 34.43%, var(--color-on-accent) 39%, var(--color-on-accent) 58.81%, transparent 63.38%),
+    linear-gradient(130.9deg, transparent 32.54%, var(--color-on-accent) 35.46%, var(--color-on-accent) 48.11%, transparent 51.03%);
+  background-size: 24.34% 41.95%, 48.99% 55.56%;
+  background-position: 22.98% 65.22%, 81.8% 54.57%;
   background-repeat: no-repeat;
 }
 /* One of two parts on (Settings → Gardens "Keep in sync"): a dash. */

@@ -37,8 +37,6 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Inside an agent's folder fence, Claude Code's settings, hooks and plugins can't be changed. Inside the fence, Claude Code's automatic memory works only when the workspace is its own git repository (as every workspace made since 0.46.19 is).
 - A new agent's main chat is always shown when it opens, so its cards and setup steps can be reached; before, a new agent on a slow connection could open with only a side chat.
 
-## 0.46.19
-
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

@@ -710,6 +710,21 @@
   --k2-header-tint: var(--k2-wave-fill);
   background: var(--k2-strip-fill);
 }
+/* A DM or a channel on Home has no tabs: it is the same tile with no strip, its
+   body the pane's own surface (as under an agent's tabs), so bubbles, cards and
+   the header and composer fades sit on the colour they were made for. The
+   header blur is clipped to the rounded corners with a clip-path on the chat's
+   body (an overflow clip let a backdrop blur paint square into the corners);
+   the tile itself keeps its drop shadow. */
+[data-style="glass"] [data-home-chat-tile]:not([data-zen-root] *) {
+  --k2-header-tint: var(--color-tab-active);
+  background: var(--color-tab-active);
+}
+[data-style="glass"] [data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *) {
+  clip-path: inset(0 round calc(var(--radius-box) - var(--tile-edge-width)));
+}
+/* Veil's panes are the tile's white (as in a tab group, below). */
+[data-style="glass"][data-palette="veil"] [data-home-chat-tile]:not([data-zen-root] *) { --color-bg: var(--tile-fill); }
 /* Veil's strip and panes are both white, so the strip takes a soft tint for the
    wave to rise out of, and every pane is the terminal's white. */
 [data-style="glass"][data-palette="veil"] [data-tab-group-index]:not([data-zen-root] *) {

@@ -662,7 +662,17 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
   const filesHere = filesOn && attachAllowed
 
   return (
-    <div className="relative flex h-full w-full flex-1 flex-col overflow-hidden" data-testid="home-chat-view" data-kind={target.kind}>
+    // Glass: the chat is one tile on the canvas, like an agent's chat under
+    // its tabs (the page gives the window inset and the pane gap). Terminal
+    // draws no tile, so it looks as before there.
+    <div
+      className="relative flex h-full w-full flex-1 flex-col overflow-hidden"
+      data-testid="home-chat-view"
+      data-kind={target.kind}
+      data-material="tile"
+      data-clip=""
+      data-home-chat-tile=""
+    >
       {/* A DM's header is the agent Thread's (HomeChatDmHeader), floating
           over the conversation below; a channel keeps its bar. */}
       {!dm && (
@@ -700,7 +710,7 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
         <HomeChatMembersSheet target={target} onClose={() => setMembersOpen(false)} onChanged={reloadChannel} />
       )}
 
-      <div ref={setPaneEl} className={dm ? 'relative flex min-h-0 flex-1' : 'flex min-h-0 flex-1'}>
+      <div ref={setPaneEl} className={dm ? 'relative flex min-h-0 flex-1' : 'flex min-h-0 flex-1'} data-home-chat-pane="">
       {dm && (
         <HomeChatDmHeader
           name={title}

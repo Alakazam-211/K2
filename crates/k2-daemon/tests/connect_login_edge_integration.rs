@@ -358,6 +358,47 @@ async fn tunnel_root_and_account_redirect_to_web_client_while_loopback_serves_ht
     });
 }
 
+/// 0.46.20: a private site's sign-in button links to `/?open=<site>`. The
+/// redirect to the web client carries one label-shaped value and nothing
+/// else; junk is dropped, never a URL; `/account` carries nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tunnel_root_carries_only_a_site_label_to_the_web_client() {
+    let _g = lock();
+    with_temp_home(|| {
+        let _s = seed("g1open", "password123", Role::Member);
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        let base = "https://rosson.app.k2.dev/";
+        let want = |q: &str, loc: &str| {
+            for method in ["GET", "HEAD"] {
+                let r = http(d.tunnel_port, method, &format!("/?{q}"), None, &[]);
+                assert_eq!(r.status, 302, "{method} /?{q}: {}", r.headers);
+                assert_eq!(r.header("Location").as_deref(), Some(loc), "{method} /?{q}");
+            }
+        };
+        want("open=docs", &format!("{base}?open=docs"));
+        want("open=my-site-2&x=1", &format!("{base}?open=my-site-2"));
+        want("open=docs&open=evil", &format!("{base}?open=docs"));
+        let long = "a".repeat(4000);
+        for junk in [
+            "open=//evil.example",
+            "open=%2F%2Fevil.example",
+            "open=%2F",
+            "open=https://evil.example/",
+            "open=Docs",
+            "open=a.b",
+            "open=",
+            "open=%2F%2Fevil&open=docs",
+            "next=https://evil.example/",
+            &format!("open={long}"),
+        ] {
+            want(junk, base);
+        }
+        // /account never carries it.
+        let r = http(d.tunnel_port, "GET", "/account?open=docs", None, &[]);
+        assert_web_client_redirect(&r, "tunnel GET /account?open=docs");
+    });
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tunnel_root_without_usable_subdomain_stays_plain_404() {
     let _g = lock();

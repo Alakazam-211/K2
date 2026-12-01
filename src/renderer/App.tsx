@@ -32,6 +32,7 @@ import MemoryWatcher from './components/MemoryWatcher/MemoryWatcher'
 import HeartbeatScheduleDialog from './components/HeartbeatScheduleDialog/HeartbeatScheduleDialog'
 import MergeDialog from './components/MergeDialog/MergeDialog'
 import Toast from './components/Toast/Toast'
+import { OpenPrivateSitePrompt } from './components/OpenPrivateSitePrompt'
 import CallLayer from './components/Voice/CallLayer'
 import CallWindow from './components/Voice/CallWindow'
 import { isCallWindow } from './lib/voice/call-view'
@@ -1217,6 +1218,8 @@ function AppRoot(): React.JSX.Element {
       {/* A call's video: its stage, and full screen. */}
       <CallLayer />
       <Toast />
+      {/* Opened from a private site's "Sign in" (`?open=<site>`): offer it. */}
+      <OpenPrivateSitePrompt />
       <TransferProgress />
       <MemoDialog />
       {showQuitDialog && (

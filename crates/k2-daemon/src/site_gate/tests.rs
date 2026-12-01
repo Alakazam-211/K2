@@ -544,18 +544,18 @@ fn assert_private_words(body: &str, label: &str, server: Option<&str>) {
 #[test]
 fn the_private_answer_says_what_to_do_in_every_form() {
     let server = Some("rosson.k2.dev");
-    let html = String::from_utf8(pages::private_page("docs", server, pages::Answer::Html, false, false)).unwrap();
+    let html = String::from_utf8(pages::private_page("docs", server, None, pages::Answer::Html, false, false)).unwrap();
     assert!(html.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\n"), "{html}");
     assert_private_words(&html.replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "docs", server);
 
-    let text = String::from_utf8(pages::private_page("docs", server, pages::Answer::Text, false, false)).unwrap();
+    let text = String::from_utf8(pages::private_page("docs", server, None, pages::Answer::Text, false, false)).unwrap();
     assert!(text.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\n"), "{text}");
     let (_, body) = text.split_once("\r\n\r\n").expect("a head and a body");
     assert!(body.starts_with("This site is private.\nIt's private on rosson.k2.dev"), "{body}");
     assert!(!body.contains('<'), "plain text, no markup: {body}");
     assert_private_words(body, "docs", server);
 
-    let json = String::from_utf8(pages::private_page("docs", None, pages::Answer::Json, false, false)).unwrap();
+    let json = String::from_utf8(pages::private_page("docs", None, None, pages::Answer::Json, false, false)).unwrap();
     assert!(json.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"), "{json}");
     let (_, body) = json.split_once("\r\n\r\n").expect("a head and a body");
     let v: serde_json::Value = serde_json::from_str(body).expect("JSON");
@@ -563,8 +563,36 @@ fn the_private_answer_says_what_to_do_in_every_form() {
     assert_private_words(v["message"].as_str().expect("message"), "docs", None);
 
     // HEAD: the head only.
-    let head = String::from_utf8(pages::private_page("docs", server, pages::Answer::Text, false, true)).unwrap();
+    let head = String::from_utf8(pages::private_page("docs", server, None, pages::Answer::Text, false, true)).unwrap();
     assert!(head.ends_with("\r\n\r\n"), "{head}");
+}
+
+/// 0.46.20: with this server's web client sign-in (built from config), the
+/// page offers it, and the other forms name it. It carries the site's label
+/// only, and the button's text is escaped.
+#[test]
+fn the_private_answer_offers_the_servers_sign_in_when_there_is_one() {
+    let url = "https://rosson.app.k2.dev/?open=docs";
+    let html = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), Some(url), pages::Answer::Html, false, false)).unwrap();
+    assert!(
+        html.contains("<p>It&#39;s private on rosson.k2.dev: only its owner and Admins can open it.</p><p><a class=\"b\" href=\"https://rosson.app.k2.dev/?open=docs\">Sign in to rosson.k2.dev</a></p>"),
+        "the button comes right after who may open it: {html}"
+    );
+    assert_private_words(&html.replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "docs", Some("rosson.k2.dev"));
+    // Without a server name, still a button, escaped attribute and text.
+    let odd = String::from_utf8(pages::private_page("docs", None, Some("https://x/?open=docs\"><script>"), pages::Answer::Html, false, false)).unwrap();
+    assert!(odd.contains("href=\"https://x/?open=docs&quot;&gt;&lt;script&gt;\">Sign in to this server</a>"), "{odd}");
+    assert!(!odd.contains("<script>"), "{odd}");
+
+    let text = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), Some(url), pages::Answer::Text, false, false)).unwrap();
+    assert!(text.contains(&format!("\nIf that's you, sign in here and it opens: {url}\n")), "{text}");
+    let json = String::from_utf8(pages::private_page("docs", None, Some(url), pages::Answer::Json, false, false)).unwrap();
+    let v: serde_json::Value = serde_json::from_str(json.split_once("\r\n\r\n").expect("body").1).expect("JSON");
+    assert!(v["message"].as_str().expect("message").contains(&format!("sign in here and it opens: {url}")), "{v}");
+
+    // No sign-in: no button, no line.
+    let none = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
+    assert!(!none.contains("Sign in to") && !none.contains("?open="), "{none}");
 }
 
 #[test]
@@ -603,7 +631,7 @@ async fn a_private_sites_visitor_gets_a_page_json_or_text() {
 
 #[test]
 fn the_private_page_is_pinned() {
-    let got = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), pages::Answer::Html, false, false)).unwrap();
+    let got = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
     let want = format!(
         "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'\r\nContent-Length: {len}\r\nContent-Security-Policy: frame-ancestors 'self'\r\nX-Frame-Options: SAMEORIGIN\r\nConnection: close\r\n\r\n{body}",
         len = PRIVATE_BODY.len(),

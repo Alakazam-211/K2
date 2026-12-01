@@ -122,6 +122,111 @@ pub(crate) fn tunnel_root_redirect_location() -> Option<String> {
     )
 }
 
+/// The private site a person is signing in to open (0.46.20): the value of
+/// the FIRST `open=` in `query`, only when it is a site label as it stands
+/// (1 to 63 of `a-z 0-9 -`, not percent-encoded). Anything else, a later
+/// `open=` included, is dropped. It names a site, never a URL: the web
+/// client asks this server for that site's one-time link.
+pub fn open_param(query: &str) -> Option<String> {
+    let value = query.split('&').find_map(|pair| pair.strip_prefix("open="))?;
+    let ok = (1..=63).contains(&value.len())
+        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    ok.then(|| value.to_string())
+}
+
+/// `location` (built from config) carrying `?open=<label>` when the
+/// request named a site ([`open_param`]) and `location` has no query.
+pub fn with_open(location: String, query: &str) -> String {
+    match open_param(query) {
+        Some(label) if !location.contains(['?', '#']) => format!("{location}?open={label}"),
+        _ => location,
+    }
+}
+
+/// Where a private site's "Sign in" button goes (0.46.20): this server's
+/// web client sign-in, carrying `?open=<label>`, built from config only.
+/// `None` unless tunnel sign-in is in `edge` mode and the web client is
+/// one an `open=` reaches (not a partner box's own `/account` page).
+pub(crate) fn private_site_sign_in(label: &str) -> Option<String> {
+    use k2_core::app_settings::ConnectLoginIngress as Mode;
+    if k2_core::app_settings::load().connect_login_ingress() != Mode::Edge {
+        return None;
+    }
+    sign_in_with_open(tunnel_root_redirect_location()?, label)
+}
+
+/// [`private_site_sign_in`] on a given sign-in location.
+fn sign_in_with_open(location: String, label: &str) -> Option<String> {
+    if location.ends_with("/account") {
+        return None;
+    }
+    let carried = with_open(location.clone(), &format!("open={label}"));
+    (carried != location).then_some(carried)
+}
+
+#[cfg(test)]
+mod open_param_tests {
+    #[test]
+    fn the_sign_in_button_carries_the_sites_label_or_is_not_shown() {
+        use super::sign_in_with_open;
+        assert_eq!(
+            sign_in_with_open("https://acme.app.example.test/".to_string(), "docs").as_deref(),
+            Some("https://acme.app.example.test/?open=docs")
+        );
+        assert_eq!(sign_in_with_open("https://box.example.test/account".to_string(), "docs"), None, "a page an open= doesn't reach");
+        assert_eq!(sign_in_with_open("https://acme.app.example.test/".to_string(), "Not A Label"), None);
+    }
+
+    use super::{open_param, with_open};
+
+    #[test]
+    fn only_one_label_shaped_open_survives() {
+        assert_eq!(open_param("open=docs").as_deref(), Some("docs"));
+        assert_eq!(open_param("token=x&open=my-site-2").as_deref(), Some("my-site-2"));
+        // Two: the first, only if it is a label; the second never.
+        assert_eq!(open_param("open=docs&open=evil").as_deref(), Some("docs"));
+        assert_eq!(open_param("open=%2F%2Fevil&open=docs"), None);
+        for junk in [
+            "open=//evil",
+            "open=%2F",
+            "open=%2Fevil.example",
+            "open=https://evil.example/",
+            "open=Docs",
+            "open=a.b",
+            "open=",
+            "open",
+            "opener=docs",
+            "xopen=docs",
+            "open=docs/x",
+            "open=docs?x",
+            "open=docs#x",
+            "open=do cs",
+            "open=d%6Fcs",
+        ] {
+            assert_eq!(open_param(junk), None, "{junk:?}");
+        }
+        let long = format!("open={}", "a".repeat(64));
+        assert_eq!(open_param(&long), None, "64 characters is too long");
+        let max = "a".repeat(63);
+        assert_eq!(open_param(&format!("open={max}")), Some(max));
+        assert_eq!(open_param(&format!("open={}", "a".repeat(100_000))), None);
+    }
+
+    #[test]
+    fn the_redirect_carries_only_the_label() {
+        let loc = || "https://acme.app.example.test/".to_string();
+        assert_eq!(with_open(loc(), "open=docs"), "https://acme.app.example.test/?open=docs");
+        assert_eq!(with_open(loc(), "open=docs&open=//evil"), "https://acme.app.example.test/?open=docs");
+        for junk in ["open=//evil", "open=%2F", "open=//e&x=1","", "next=/x"] {
+            assert_eq!(with_open(loc(), junk), loc(), "{junk:?}");
+        }
+        let long = format!("open={}", "a".repeat(5000));
+        assert_eq!(with_open(loc(), &long), loc());
+        // A location that already has a query keeps it as it is.
+        assert_eq!(with_open("https://h/account?x=1".to_string(), "open=docs"), "https://h/account?x=1");
+    }
+}
+
 #[cfg(test)]
 mod app_web_root_location_tests {
     use super::app_web_root_location;

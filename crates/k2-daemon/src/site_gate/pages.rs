@@ -116,21 +116,30 @@ fn with_code(text: &str) -> String {
 }
 
 /// PV-6: the "private" answer, 401 in every form. The page's bytes are
-/// pinned by a test.
-pub fn private_page(label: &str, server: Option<&str>, answer: Answer, dev: bool, head: bool) -> Vec<u8> {
+/// pinned by a test. `sign_in` (0.46.20) is this server's web client
+/// sign-in carrying `?open=<label>` (`routes::sign_in_root::private_site_sign_in`,
+/// built from config): signed in as the owner or an Admin, the web client
+/// offers to open the site. Without it, no sign-in is offered.
+pub fn private_page(label: &str, server: Option<&str>, sign_in: Option<&str>, answer: Answer, dev: bool, head: bool) -> Vec<u8> {
     const TITLE: &str = "This site is private.";
-    let paragraphs = private_paragraphs(label, server);
-    let (content_type, body) = match answer {
-        Answer::Html => {
-            let ps: String = paragraphs.iter().map(|p| format!("<p>{}</p>", with_code(p))).collect();
-            let html = doc("Private site", dev, &format!("<h1>{TITLE}</h1>{ps}"));
-            return Page { referrer: NO_REFERRER, status: "401 Unauthorized", dev, head, extra: String::new(), html }.bytes();
+    let mut paragraphs = private_paragraphs(label, server);
+    if answer == Answer::Html {
+        let mut ps: Vec<String> = paragraphs.iter().map(|p| format!("<p>{}</p>", with_code(p))).collect();
+        if let Some(url) = sign_in {
+            let to = server.unwrap_or("this server");
+            ps.insert(1, format!("<p><a class=\"b\" href=\"{}\">Sign in to {}</a></p>", esc(url), esc(to)));
         }
-        Answer::Text => ("text/plain; charset=utf-8", format!("{TITLE}\n{}\n", paragraphs.join("\n"))),
-        Answer::Json => {
-            let message = format!("{TITLE} {}", paragraphs.join(" "));
-            ("application/json", format!("{}\n", serde_json::json!({ "error": "site_private", "message": message })))
-        }
+        let html = doc("Private site", dev, &format!("<h1>{TITLE}</h1>{}", ps.concat()));
+        return Page { referrer: NO_REFERRER, status: "401 Unauthorized", dev, head, extra: String::new(), html }.bytes();
+    }
+    if let Some(url) = sign_in {
+        paragraphs.insert(1, format!("If that's you, sign in here and it opens: {url}"));
+    }
+    let (content_type, body) = if answer == Answer::Json {
+        let message = format!("{TITLE} {}", paragraphs.join(" "));
+        ("application/json", format!("{}\n", serde_json::json!({ "error": "site_private", "message": message })))
+    } else {
+        ("text/plain; charset=utf-8", format!("{TITLE}\n{}\n", paragraphs.join("\n")))
     };
     answer_bytes("401 Unauthorized", content_type, NO_REFERRER, dev, "", &body, head)
 }

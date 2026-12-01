@@ -348,13 +348,19 @@ impl Conn {
         let head = req.method.eq_ignore_ascii_case("HEAD");
         match mode {
             Mode::Pin => pages::pin_page(&next_of(&req.path), None, dev, head),
-            _ => pages::private_page(&self.label, self.server().as_deref(), answer_for(req), dev, head),
+            _ => pages::private_page(&self.label, self.server().as_deref(), self.sign_in().as_deref(), answer_for(req), dev, head),
         }
     }
 
     /// The server's host as this site's address names it, after the label.
     fn server(&self) -> Option<String> {
         server_of(&self.host, &self.label)
+    }
+
+    /// This server's web client sign-in for this site (from config, never
+    /// the request), or none (0.46.20).
+    fn sign_in(&self) -> Option<String> {
+        crate::routes::sign_in_root::private_site_sign_in(&self.label)
     }
 
     /// The decision for one request, except a PIN `POST` (the caller reads its
@@ -482,7 +488,7 @@ impl Conn {
             // No PIN mode (any more). Nothing to try.
             return match vis.mode {
                 Mode::Public => pages::redirect(&next, None, vis.dev),
-                _ => pages::private_page(&self.label, self.server().as_deref(), pages::Answer::Html, vis.dev, false),
+                _ => pages::private_page(&self.label, self.server().as_deref(), self.sign_in().as_deref(), pages::Answer::Html, vis.dev, false),
             };
         };
         let tripped = match attempt {

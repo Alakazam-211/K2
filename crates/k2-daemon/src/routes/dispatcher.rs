@@ -1405,6 +1405,14 @@ async fn handle_one_request(
             use k2_core::app_settings::ConnectLoginIngress as Mode;
             if k2_core::app_settings::load().connect_login_ingress() == Mode::Edge {
                 if let Some(location) = tunnel_root_redirect_location() {
+                    // `/?open=<site>` (a private site's sign-in button)
+                    // carries the site's label, and only that.
+                    let location = if head_path == "/" {
+                        let q = path_and_query.split_once('?').map(|(_, q)| q).unwrap_or("");
+                        super::sign_in_root::with_open(location, q)
+                    } else {
+                        location
+                    };
                     let _ = stream.read(&mut buf).await;
                     super::http::send_redirect_close(&mut *stream, &location).await;
                     return DispatchOutcome::Done;
@@ -1790,6 +1798,8 @@ async fn handle_one_request(
                     let _ = stream.read(&mut buf).await;
                     match tunnel_root_redirect_location() {
                         Some(location) => {
+                            // `/?open=<site>`: the site's label, and only that.
+                            let location = if path == "/" { super::sign_in_root::with_open(location, &query) } else { location };
                             super::http::send_redirect_close(&mut *stream, &location).await
                         }
                         None => super::http::send_plain_404_close(&mut *stream).await,

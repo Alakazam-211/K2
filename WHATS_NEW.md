@@ -92,6 +92,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Access
 - **A private published site's page now says what to do.** Someone who opens it without being let in reads which server it is on, that only its owner and Admins can open it and how they do, that an agent tests it on the server at its local address or asks its person, and that its owner can give it a PIN instead. A browser gets the page; other programs get the same words as plain text, or as JSON when they ask for JSON.
+- **Sign in, then back to the private site.** Where the server signs people in through the web client, a private site's page has a **Sign in** button. After signing in, the web client offers to open that site; the owner and Admins go straight to it, and anyone else is told only the owner and Admins can open it. The address carries only the site's name, and the web client goes only to the site's own one-time link.
 - On the Files and Changes routes, a Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.
 
 ### Sign-in

@@ -45,6 +45,7 @@
 
 use crate::mail::secrets::SecretStore;
 use base64::Engine as _;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_vault::inject::ClientAuth;
 use parking_lot::Mutex as PlMutex;
 use sha2::{Digest, Sha256};
@@ -1859,8 +1860,8 @@ pub fn issuing_client(
             let Some(id) = stored_client_id(provider) else {
                 return Err(format!(
                     "this inbox was linked with your own {} OAuth app, which is no longer \
-                     configured — set it again with 'k2 mail oauth-config set --provider {} …', \
-                     or relink with 'k2 mail link upgrade <address>'",
+                     configured — set it again with '{CLI_NAME} mail oauth-config set --provider {} …', \
+                     or relink with '{CLI_NAME} mail link upgrade <address>'",
                     provider.as_str(),
                     provider.as_str()
                 ));
@@ -1869,7 +1870,7 @@ pub fn issuing_client(
                 if client_hash(&id) != h {
                     return Err(format!(
                         "this inbox was linked with a different {} OAuth app than the one \
-                         configured now — relink it with 'k2 mail link upgrade <address>' \
+                         configured now — relink it with '{CLI_NAME} mail link upgrade <address>' \
                          (refresh never moves an inbox to another app)",
                         provider.as_str()
                     ));
@@ -2073,7 +2074,7 @@ pub fn classify_link_error(provider: OauthProvider, err: &OauthError, client_id:
             return LinkFailure {
                 code: "admin_consent_required",
                 hint: format!(
-                    "this Microsoft tenant needs an administrator to approve K2 before people \
+                    "this Microsoft tenant needs an administrator to approve {PRODUCT_NAME} before people \
                      can link their mailboxes. A tenant admin opens {url}, approves, then you run \
                      the link again. ({text})"
                 ),
@@ -2085,7 +2086,7 @@ pub fn classify_link_error(provider: OauthProvider, err: &OauthError, client_id:
                 code: "device_code_blocked",
                 hint: format!(
                     "your tenant's Conditional Access policy blocked the device-code sign-in. \
-                     Ask your Microsoft 365 admin to allow it for K2, or note this error and \
+                     Ask your Microsoft 365 admin to allow it for {PRODUCT_NAME}, or note this error and \
                      tell Alakazam (a browser sign-in fallback is planned). ({text})"
                 ),
                 admin_consent_url: None,
@@ -2108,7 +2109,7 @@ pub fn classify_link_error(provider: OauthProvider, err: &OauthError, client_id:
                 hint: format!(
                     "This server's Microsoft app only accepts work or school accounts. The \
                      owner can allow personal accounts on the app registration, or use their \
-                     own app: k2 mail oauth-config set --provider microsoft --client-id <id> \
+                     own app: {CLI_NAME} mail oauth-config set --provider microsoft --client-id <id> \
                      --tenant consumers ({text})"
                 ),
                 admin_consent_url: None,
@@ -2120,7 +2121,7 @@ pub fn classify_link_error(provider: OauthProvider, err: &OauthError, client_id:
                 code: "client_misconfigured",
                 hint: format!(
                     "Microsoft could not use this app for this account — check the client id \
-                     and the tenant ('k2 mail oauth-config show'). A single-tenant app needs \
+                     and the tenant ('{CLI_NAME} mail oauth-config show'). A single-tenant app needs \
                      '--tenant <its tenant id>'; one for any organisation or personal accounts \
                      needs 'common'. ({text})"
                 ),
@@ -2131,7 +2132,7 @@ pub fn classify_link_error(provider: OauthProvider, err: &OauthError, client_id:
             return LinkFailure {
                 code: "client_misconfigured",
                 hint: format!(
-                    "the Microsoft app registration does not allow the scopes K2 asks for — add \
+                    "the Microsoft app registration does not allow the scopes {PRODUCT_NAME} asks for — add \
                      the delegated Graph permissions openid, profile, email, offline_access, \
                      User.Read, Mail.ReadWrite, Mail.Send and Calendars.ReadWrite. ({text})"
                 ),
@@ -2143,7 +2144,7 @@ pub fn classify_link_error(provider: OauthProvider, err: &OauthError, client_id:
         return LinkFailure {
             code: "client_misconfigured",
             hint: format!(
-                "the {} OAuth app was refused — check 'k2 mail oauth-config show' (a build \
+                "the {} OAuth app was refused — check '{CLI_NAME} mail oauth-config show' (a build \
                  without a real client id needs your own app). ({text})",
                 provider.as_str()
             ),

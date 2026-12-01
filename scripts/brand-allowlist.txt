@@ -223,7 +223,6 @@
 6 K2 crates/k2-core/src/contract/app.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-daemon/src/daemon_main.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/dns/proxy.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
-3 K2 crates/k2-daemon/src/mail/oauth/mod.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 10 K2 crates/k2-daemon/src/permission/actions/compute.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 3 K2 crates/k2-daemon/src/permission/actions/sew.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/root_helper/mod.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)

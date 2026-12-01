@@ -1,0 +1,106 @@
+/* The Home | Server bar (K2 Design's variant F), behind its switch
+   (stores/nav-mode.ts). Tokens only. Every rule sits under a data-nav-* mark
+   that only the new bar draws, so with the switch off nothing here matches.
+   Gardens never match: none of these marks are inside the Zen root. */
+
+/* ── The centre title: at the bar's centre, on every bar ───────────────── */
+[data-chrome="bar"]:has([data-nav-title]) { position: relative; }
+[data-nav-title] {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 40%;
+  white-space: nowrap;
+}
+/* Too tight to clear both clusters (NavTitle measures): the title goes. */
+[data-nav-title][data-nav-title-hidden] { visibility: hidden; }
+
+/* ── The toggle: the button is only the hit area and the focus ring ────── */
+:is([data-nav-toggle], [data-nav-toggle-footprint]) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+}
+[data-nav-toggle] { cursor: pointer; }
+html[data-style="glass"] :is([data-nav-toggle], [data-nav-toggle-footprint]) {
+  width: 36px;
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+}
+[data-nav-stack] { position: relative; display: block; flex: none; width: 30px; height: 28px; }
+html[data-style="glass"] [data-nav-stack] { width: 36px; height: 32px; }
+
+/* ── The cards: each its own object, nothing drawn around the pair ─────── */
+[data-nav-card] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 0 0;
+  /* The icon: the card's colour pulled toward the text, so it reads on its
+     own tint. */
+  color: color-mix(in srgb, var(--nav-card-tint) 65%, var(--color-text-primary));
+  background: color-mix(in srgb, var(--nav-card-tint) var(--nav-card-pct), var(--nav-card-base));
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
+  will-change: transform, opacity;
+}
+[data-nav-card] > svg { width: 12px; height: 12px; }
+/* Where they rest (nav-swap.ts CARD_POS swings between the same places). */
+[data-nav-card][data-front] { transform: translate(2px, 5px) scale(1); opacity: 1; z-index: 2; }
+[data-nav-card][data-back] { transform: translate(13px, 0) scale(0.8); opacity: 0.62; z-index: 1; }
+
+/* Terminal: a cut tile (data-k2-chamfer="chip"), its colour mixed into the
+   elevated ground, a 1px edge in its colour. No shadow, no blur. */
+html[data-style="terminal"] [data-nav-card] {
+  --nav-card-pct: 22%;
+  --nav-card-base: var(--color-bg-elevated);
+  border: 1px solid var(--nav-card-tint);
+}
+html[data-style="terminal"][data-scheme="light"] [data-nav-card] { --nav-card-pct: 12%; --nav-card-base: var(--color-bg); }
+html[data-style="terminal"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 30%; }
+html[data-style="terminal"][data-scheme="light"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 18%; }
+
+/* Glass: a frost card, the colour mixed inside the frost fill, the bar's
+   frost edge and sheen with a soft drop. Only Veil carries the strong edge,
+   in the card's colour. */
+html[data-style="glass"] [data-nav-card] {
+  --nav-card-pct: 34%;
+  --nav-card-base: var(--color-frost-fill);
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 0.5px solid var(--material-edge);
+  box-shadow: var(--material-sheen), var(--shadow-2);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+  backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+}
+html[data-style="glass"] [data-nav-card] > svg { width: 14px; height: 14px; }
+html[data-style="glass"] [data-nav-card][data-front] { transform: translate(2px, 4px) scale(1); }
+html[data-style="glass"] [data-nav-card][data-back] { transform: translate(16px, 0) scale(0.8); opacity: 0.72; }
+/* Dark Glass: a grey icon on grey frost needs the extra pull for 4.5:1. */
+html[data-style="glass"]:not([data-scheme="light"]) [data-nav-card] {
+  color: color-mix(in srgb, var(--nav-card-tint) 40%, var(--color-text-primary));
+}
+html[data-style="glass"][data-scheme="light"] [data-nav-card] {
+  --nav-card-pct: 16%;
+  border: 1px solid var(--nav-card-tint);
+  box-shadow: var(--material-sheen);
+}
+html[data-style="glass"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 37%; }
+html[data-style="glass"][data-scheme="light"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 22%; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-nav-card] { transition: none; }
+}

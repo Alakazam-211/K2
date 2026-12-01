@@ -13,6 +13,8 @@
 // TopBarUtilities, in that order; the third case renders exactly that.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, render } from '@testing-library/react'
 
 const h = vi.hoisted(() => {
@@ -152,5 +154,26 @@ describe('the top bar with the Home | Server switch off is today\'s bar', () => 
     const { container } = render(<GateChrome />)
     expect(outline(container)).toMatchSnapshot()
     expect(container.innerHTML).toMatchSnapshot()
+  })
+
+  it('every page bar is still built from those parts, untouched by the new bar', () => {
+    // Projects, Tickets, Mail, Wiki, Org Chart and Settings: page tabs, then
+    // the server switcher, with nothing new between them. The new bar lives
+    // inside PageTabs and ServerSwitcher, behind the switch.
+    const root = join(__dirname, '..')
+    for (const file of ['Projects/ProjectsPage.tsx', 'Feedback/FeedbackPage.tsx', 'Mail/MailPage.tsx', 'Wiki/WikiPage.tsx', 'OrgChart/OrgChartPage.tsx', 'Settings/Settings.tsx']) {
+      const src = readFileSync(join(root, file), 'utf8')
+      expect(src, file).toMatch(/<PageTabs \/>\s*(\{\/\*[^]*?\*\/\}\s*)?<ServerSwitcher \/>/)
+      expect(src, file).not.toMatch(/nav-mode|NavLeft|homeServer/i)
+    }
+  })
+
+  it('the switch is off unless this computer stored "1"', async () => {
+    const { homeServerNavOn, NAV_HOME_SERVER_KEY } = await import('@/stores/nav-mode')
+    expect(homeServerNavOn()).toBe(false)
+    localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
+    expect(homeServerNavOn()).toBe(false)
+    localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
+    expect(homeServerNavOn()).toBe(true)
   })
 })

@@ -1,0 +1,92 @@
+// The Home | Server bar's toggle (variant F): one button at the far left
+// holding two cards. The mode you're in sits in front; the other peeks behind,
+// up and to the right. A click, or ⌃⌘M, swaps them (nav-swap.ts).
+//
+// - Home card: your accent (the applied palette's), with the house.
+// - Server card: the server's colour, with the server icon (this computer:
+//   the monitor). Server colours are per server and come later; until then
+//   every server uses the neutral grey that the hue rule falls back to, so the
+//   path for a real colour is already here (`navServerTint`).
+//
+// Each card is its own object: a frost card in Glass, a cut tile in Terminal,
+// with nothing drawn around the pair (nav-home-server.css). The button is the
+// hit area and carries the focus ring.
+
+import { useEffect } from 'react'
+import { HomeIcon, MonitorIcon, ServerIcon } from '@/components/icons/K2Icons'
+import { isMacPlatform } from '@/lib/desktop-chrome'
+import type { NavMode } from '@/stores/nav-mode'
+import { NAV_SWAP_ARIA, NAV_SWAP_LABEL, retainNavSwapKey, swapNavMode } from './nav-swap'
+
+/** The grey a server shows until it has its own colour. */
+export const NAV_SERVER_NEUTRAL = 'var(--color-text-muted)'
+
+/** A server's colour in this window. Every server is neutral for now. */
+export function navServerTint(_hostKey: string): string {
+  return NAV_SERVER_NEUTRAL
+}
+
+/** The toggle's accessible name and tooltip. */
+export function navToggleWords(mode: NavMode, serverLabel: string, isMac: boolean): { label: string; title: string } {
+  const now = mode === 'home' ? 'Home' : `Server, ${serverLabel}`
+  const to = mode === 'home' ? `Server: ${serverLabel}` : 'Home'
+  const chord = isMac ? NAV_SWAP_LABEL.mac : NAV_SWAP_LABEL.other
+  return { label: `Mode: ${now}. Switch to ${to}`, title: `Switch to ${to} (${chord})` }
+}
+
+export default function NavModeToggle({
+  mode,
+  hostKey,
+  serverLabel,
+  local,
+}: {
+  mode: NavMode
+  /** The window's server (the Server mode's server). */
+  hostKey: string
+  serverLabel: string
+  /** This computer: the monitor icon. */
+  local: boolean
+}): React.JSX.Element {
+  useEffect(() => retainNavSwapKey(), [])
+  const isMac = isMacPlatform()
+  const words = navToggleWords(mode, serverLabel, isMac)
+  const card = (kind: NavMode, tint: string, icon: React.ReactNode): React.JSX.Element => (
+    <span
+      data-nav-card={kind}
+      data-k2-chamfer="chip"
+      data-front={mode === kind ? '' : undefined}
+      data-back={mode === kind ? undefined : ''}
+      style={{ ['--nav-card-tint' as string]: tint }}
+    >
+      {icon}
+    </span>
+  )
+  return (
+    <button
+      type="button"
+      data-nav-toggle={mode}
+      data-k2-focus=""
+      aria-label={words.label}
+      title={words.title}
+      aria-keyshortcuts={isMac ? NAV_SWAP_ARIA.mac : NAV_SWAP_ARIA.other}
+      onClick={() => swapNavMode()}
+      className="no-drag"
+      style={{
+        // @ts-expect-error -- Electron-specific CSS property
+        WebkitAppRegion: 'no-drag',
+      }}
+    >
+      <span data-nav-stack="" aria-hidden>
+        {card('home', 'var(--color-accent)', <HomeIcon size={14} />)}
+        {card('server', navServerTint(hostKey), local ? <MonitorIcon size={14} /> : <ServerIcon size={14} />)}
+      </span>
+    </button>
+  )
+}
+
+/** The connecting screen's bar (GateChrome): the toggle's room, empty, so the
+ *  picker after it sits where Server mode puts it. Only with a second server. */
+export function NavModeToggleFootprint({ shown }: { shown: boolean }): React.JSX.Element | null {
+  if (!shown) return null
+  return <span data-nav-toggle-footprint="" aria-hidden />
+}

@@ -19,8 +19,16 @@ import K2MarkButton from './K2MarkButton'
 import { PageTabsFootprint } from './PageTabs'
 import { lastPageTabsShape } from './page-tabs-shape'
 import { topBarLeftClusterMinWidth, TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
+import { useHomeServerNav } from '@/stores/nav-mode'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { openableHosts } from '@/lib/voice-chat-only'
+import { NavModeToggleFootprint } from './NavModeToggle'
 
 export default function GateChrome(): React.JSX.Element {
+  // The Home | Server bar (switch off by default): the toggle's room, then
+  // the picker, as Server mode lays them out.
+  const homeServerNav = useHomeServerNav()
+  const servers = useConnectHostStore((s) => openableHosts(s.hosts).length)
   return (
     <Surface
       role2="surface" data-chrome="bar"
@@ -44,8 +52,8 @@ export default function GateChrome(): React.JSX.Element {
       >
         <DesktopChromeLeft />
         <K2MarkButton />
-        <PageTabsFootprint shape={lastPageTabsShape()} />
-        <ServerSwitcher />
+        {homeServerNav ? <NavModeToggleFootprint shown={servers > 0} /> : <PageTabsFootprint shape={lastPageTabsShape()} />}
+        <ServerSwitcher standalone />
       </div>
       <DesktopChromeRight />
     </Surface>

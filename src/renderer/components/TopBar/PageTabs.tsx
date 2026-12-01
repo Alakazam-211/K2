@@ -26,6 +26,8 @@ import { HomesSyncBadge } from '@/components/Home/HomesSyncBadge'
 import { useMailTabShown } from '@/components/Mail/mail-tab'
 import { PageTab } from './PageTab'
 import { rememberPageTabsShape, type PageTabsShape } from './page-tabs-shape'
+import { useHomeServerNav } from '@/stores/nav-mode'
+import NavLeft from './NavLeft'
 
 // The tab itself is its own light module, so Thread view's drawer selector
 // can use it without this file's stores.
@@ -115,8 +117,11 @@ export function settingsTabTitle(keybindings: Record<string, string>, os: Deskto
   return chords.length > 0 ? `Settings (${chords.join(', ')})` : 'Settings'
 }
 
+/** Tickets waiting on you: the needs-you orange, not working. */
+const TICKETS_BADGE_CLASS = 'bg-[var(--color-status-needs-you)] !text-[var(--color-on-warn)]'
+
 /** The capsule's own classes, shared with `PageTabsFootprint`. */
-const PAGE_TABS_CAPSULE_CLASS = 'no-drag flex items-center gap-0.5'
+export const PAGE_TABS_CAPSULE_CLASS = 'no-drag flex items-center gap-0.5'
 
 /** The tabs a bar with this shape shows, in order: the page items (Mail
  *  only when shown), Org Chart when on, then the cog. */
@@ -179,6 +184,8 @@ export default function PageTabs(): React.JSX.Element {
   // Defensive: a malformed store value must not take the top bar down.
   const projectIdsKey = (Array.isArray(projects) ? projects : []).map((p) => p?.id ?? '').join('\0')
   const mailShown = useMailTabShown()
+  // The Home | Server bar (switch off by default): its whole left cluster.
+  const homeServerNav = useHomeServerNav()
 
   // The connecting screen reserves this many tabs (PageTabsFootprint).
   useEffect(() => {
@@ -208,6 +215,11 @@ export default function PageTabs(): React.JSX.Element {
     initProjectGroupEvents()
   }, [])
 
+  if (homeServerNav) {
+    const tickets = { ...ticketsBadge, badgeClass: TICKETS_BADGE_CLASS }
+    return <NavLeft projectsBadge={projectsUnread} tickets={tickets} mailShown={mailShown} orgChartOn={orgChartOn} keybindings={keybindings} />
+  }
+
   const select = (p: AppPage): void => {
     if (p === 'wiki') {
       // Closes Settings; already on the wiki, keeps it shown (the picker
@@ -231,7 +243,7 @@ export default function PageTabs(): React.JSX.Element {
               ? {
                   badge: ticketsBadge.badge,
                   // Tickets waiting on you: the needs-you orange, not working.
-                  badgeClass: 'bg-[var(--color-status-needs-you)] !text-[var(--color-on-warn)]',
+                  badgeClass: TICKETS_BADGE_CLASS,
                   badgeStale: ticketsBadge.badgeStale,
                   badgeTitle: ticketsBadge.badgeTitle,
                 }

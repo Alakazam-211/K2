@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+//
+// The Home | Server bar (variant F) with its switch on (`k2.nav.homeServer`):
+// the toggle, the two modes' tabs, the swap (click, ⌃⌘M / Ctrl+Alt+M, ⌘L from
+// Home), carry-over and memory, one server, the right cluster and the title.
+// jsdom has no Web Animations, so every swap here is the instant one (as
+// with reduced motion).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useContext } from 'react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+
+const h = vi.hoisted(() => {
+  const settings = {
+    settingsOpen: false,
+    openSettings: () => {
+      settings.settingsOpen = true
+    },
+    closeSettings: () => {
+      settings.settingsOpen = false
+    },
+    keybindings: {} as Record<string, string>,
+    orgChart: true,
+  }
+  const feedback = { waitingCount: 2, waitingStale: false, waitingUnsupported: false, refreshWaitingCount: async () => undefined }
+  return { settings, feedback, unread: { byKey: {} }, projects: { projects: [] as unknown[] } }
+})
+
+function hookOf<T extends object>(state: T): ((sel: (s: T) => unknown) => unknown) & { getState: () => T } {
+  const hook = ((sel: (s: T) => unknown) => sel(state)) as ((sel: (s: T) => unknown) => unknown) & { getState: () => T }
+  hook.getState = () => state
+  return hook
+}
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
+vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(async () => ({ hasRunCommand: false })) }))
+vi.mock('@/stores/settings', () => ({ useSettingsStore: hookOf(h.settings) }))
+vi.mock('@/stores/feedback', () => ({ useFeedbackStore: hookOf(h.feedback), initFeedbackEvents: vi.fn() }))
+vi.mock('@/stores/project-groups', () => ({ initProjectGroupEvents: vi.fn() }))
+vi.mock('@/stores/unread', () => ({ selectProjectBadgeCount: () => 0, useUnreadStore: hookOf(h.unread) }))
+vi.mock('@/stores/projects', () => ({ useProjectsStore: hookOf(h.projects) }))
+vi.mock('@/components/Mail/mail-tab', () => ({ useMailTabShown: () => true }))
+vi.mock('@/components/Home/HomesSyncBadge', () => ({ HomesSyncBadge: () => null }))
+vi.mock('@/lib/remote-session', () => ({ reviveRemoteSession: vi.fn() }))
+vi.mock('@/lib/zen/zen-platform', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/zen/zen-platform')>('@/lib/zen/zen-platform')
+  return { ...actual, zenAvailable: () => true }
+})
+vi.mock('@/components/Timer/TimerButton', () => ({ default: () => <span data-stub="timer" /> }))
+vi.mock('@/components/Timer/UsageButton', async () => {
+  const { TopBarFollowRoomContext } = await vi.importActual<typeof import('./top-bar-scope')>('./top-bar-scope')
+  return {
+    default: function Usage() {
+      return <span data-stub="usage" data-follows-room={String(useContext(TopBarFollowRoomContext))} />
+    },
+  }
+})
+vi.mock('@/components/Timer/KeepAwakeButton', () => ({ default: () => <span data-stub="keep-awake" /> }))
+vi.mock('@/components/Help/HelpButton', () => ({ default: () => <span data-stub="help" /> }))
+vi.mock('@/components/SendFeedback/SendFeedbackButton', () => ({ default: () => <span data-stub="send-feedback" /> }))
+vi.mock('@/components/Voice/VoiceButton', () => ({
+  default: ({ withPipe }: { withPipe?: boolean }) => <span data-stub="voice" data-with-pipe={withPipe ? 'yes' : 'no'} />,
+}))
+vi.mock('@/components/Presence/PresenceRoster', () => ({ default: () => <span data-stub="presence" /> }))
+vi.mock('./AdminProfileButton', () => ({ default: () => <span data-stub="profile" /> }))
+vi.mock('./DesktopChromeLeft', () => ({ default: () => <span data-stub="chrome-left" /> }))
+vi.mock('./K2MarkButton', () => ({ default: () => <span data-stub="mark" /> }))
+vi.mock('./DesktopChromeRight', () => ({
+  default: ({ children }: { children?: React.ReactNode }) => <div data-stub="chrome-right">{children}</div>,
+}))
+
+import TopBar from './TopBar'
+import PageTabs from './PageTabs'
+import ServerSwitcher from './ServerSwitcher'
+import TopBarUtilities from './TopBarUtilities'
+import { navTabsInOrder } from './NavLeft'
+import { isNavSwapKey, __resetNavSwapForTests } from './nav-swap'
+import { usePageViewStore } from '@/stores/page-view'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
+import { useServerSwitcherStore } from '@/stores/server-switcher'
+import { NAV_HOME_SERVER_KEY, modeForSpot, swapTarget, useNavModeStore } from '@/stores/nav-mode'
+
+const studio: ConnectHost = {
+  id: 'studio',
+  label: 'Studio',
+  hostname: 'studio.example.test',
+  port: 443,
+  secure: true,
+  token: 'tok',
+  remember: false,
+  lastConnectedAt: null,
+}
+
+const ALL = { mail: true, orgChart: true }
+
+function setup(page: 'home' | 'agents' | 'projects', hosts: ConnectHost[] = [studio]): void {
+  act(() => {
+    useConnectHostStore.setState({ activeHost: 'local', hosts })
+    usePageViewStore.getState().setPage(page)
+  })
+}
+
+const tabNames = (root: ParentNode): string[] =>
+  Array.from(root.querySelectorAll('[data-nav-group] [data-nav-tab]')).map((b) => b.getAttribute('aria-label') ?? '')
+
+const leftCluster = (root: ParentNode): Element => {
+  const t = root.querySelector('[data-page-tabs]')
+  if (!t?.parentElement) throw new Error('no left cluster')
+  return t.parentElement
+}
+
+beforeEach(() => {
+  localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
+  Element.prototype.scrollIntoView = () => {}
+  __resetNavSwapForTests()
+  useNavModeStore.setState({ mode: 'server', last: { home: null, server: null } })
+})
+
+afterEach(() => {
+  cleanup()
+  act(() => {
+    usePageViewStore.getState().setPage('agents')
+    useConnectHostStore.setState({ activeHost: 'local', hosts: [] })
+    useServerSwitcherStore.setState({ open: false })
+  })
+  h.settings.settingsOpen = false
+  localStorage.clear()
+})
+
+describe('the mode rules', () => {
+  it('a page in one mode only sets the mode; Projects and Tickets keep it', () => {
+    expect(modeForSpot('home', 'server')).toBe('home')
+    expect(modeForSpot('mail', 'server')).toBe('home')
+    expect(modeForSpot('agents', 'home')).toBe('server')
+    expect(modeForSpot('settings', 'home')).toBe('server')
+    expect(modeForSpot('projects', 'home')).toBe('home')
+    expect(modeForSpot('feedback', 'server')).toBe('server')
+  })
+
+  it('a swap carries Projects and Tickets over, and lands elsewhere on the last page, else the first', () => {
+    const none = { home: null, server: null }
+    expect(swapTarget('projects', 'server', none, ALL)).toBe('projects')
+    expect(swapTarget('feedback', 'home', none, ALL)).toBe('feedback')
+    expect(swapTarget('home', 'server', none, ALL)).toBe('agents')
+    expect(swapTarget('agents', 'home', none, ALL)).toBe('home')
+    expect(swapTarget('home', 'server', { home: null, server: 'wiki' }, ALL)).toBe('wiki')
+    expect(swapTarget('wiki', 'home', { home: 'mail', server: null }, ALL)).toBe('mail')
+    // A remembered page that can't show now falls back to the first.
+    expect(swapTarget('wiki', 'home', { home: 'mail', server: null }, { mail: false, orgChart: true })).toBe('home')
+    expect(swapTarget('home', 'server', { home: null, server: 'orgChart' }, { mail: true, orgChart: false })).toBe('agents')
+  })
+
+  it('the tab lists: Home, Server, and one list with one server', () => {
+    expect(navTabsInOrder('home', false, ALL)).toEqual(['home', 'projects', 'feedback', 'mail', 'gardens'])
+    expect(navTabsInOrder('server', false, ALL)).toEqual(['agents', 'projects', 'feedback', 'wiki', 'orgChart', 'settings'])
+    expect(navTabsInOrder('home', true, ALL)).toEqual(['home', 'agents', 'projects', 'feedback', 'mail', 'wiki', 'orgChart', 'gardens', 'settings'])
+    expect(navTabsInOrder('server', false, { mail: false, orgChart: false })).toEqual(['agents', 'projects', 'feedback', 'wiki', 'settings'])
+  })
+
+  it('⌃⌘M on macOS, Ctrl+Alt+M elsewhere; AltGr is a character', () => {
+    const ev = (o: Partial<KeyboardEvent>) => ({ key: 'm', code: 'KeyM', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+    expect(isNavSwapKey(ev({ ctrlKey: true, metaKey: true }), true)).toBe(true)
+    expect(isNavSwapKey(ev({ metaKey: true }), true)).toBe(false)
+    expect(isNavSwapKey(ev({ ctrlKey: true, altKey: true }), false)).toBe(true)
+    expect(isNavSwapKey({ ...ev({ ctrlKey: true, altKey: true }), getModifierState: (k: string) => k === 'AltGraph' }, false)).toBe(false)
+    // The digit chords stay theirs.
+    expect(isNavSwapKey(ev({ ctrlKey: true, metaKey: true, key: '1', code: 'Digit1' }), true)).toBe(false)
+  })
+})
+
+describe('the bar, two servers saved', () => {
+  it('Home: the toggle first, then Chats Projects Tickets Mail Gardens; no picker; the house only on the card', () => {
+    setup('home')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const left = leftCluster(container)
+    const toggle = container.querySelector('[data-nav-toggle]')
+    expect(toggle?.tagName).toBe('BUTTON')
+    expect(toggle?.getAttribute('aria-label')).toBe('Mode: Home. Switch to Server: This computer')
+    expect(toggle?.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+M')
+    // Far left of the nav: right after the window chrome and the mark.
+    const kids = Array.from(left.children)
+    expect(kids.indexOf(toggle as Element)).toBe(kids.findIndex((k) => k.getAttribute('data-stub') === 'mark') + 1)
+    expect(container.querySelector('[data-nav-card="home"][data-front]')).not.toBeNull()
+    expect(container.querySelector('[data-nav-card="server"][data-back]')).not.toBeNull()
+    expect(container.querySelector('[data-nav-card="home"] [data-k2-icon="home"]')).not.toBeNull()
+    expect(tabNames(container)).toEqual(['Chats', 'Projects', 'Tickets', 'Mail', 'Gardens'])
+    expect(container.querySelector('[data-nav-group] [data-k2-icon="home"]')).toBeNull()
+    expect(container.querySelector('[data-nav-tab="home"] [data-k2-icon="chats"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="server-switcher-trigger"]')).toBeNull()
+    // One picker in the bar: TopBar's own copy stands aside.
+    expect(container.querySelectorAll('[data-server-switcher]').length).toBe(1)
+  })
+
+  it('a click swaps to Server: Agents the first time, the picker between the toggle and the group', () => {
+    setup('home')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    fireEvent.click(container.querySelector('[data-nav-toggle]') as Element)
+    expect(usePageViewStore.getState().page).toBe('agents')
+    expect(tabNames(container)).toEqual(['Agents', 'Projects', 'Tickets', 'Library', 'Org', 'Settings'])
+    const kids = Array.from(leftCluster(container).children)
+    const t = kids.findIndex((k) => k.hasAttribute('data-nav-toggle'))
+    expect(kids[t + 1].hasAttribute('data-server-switcher')).toBe(true)
+    expect(kids[t + 1].querySelector('[data-testid="server-switcher-trigger"]')).not.toBeNull()
+    expect(kids[t + 2].hasAttribute('data-nav-group')).toBe(true)
+    expect(container.querySelector('[data-nav-card="server"][data-front]')).not.toBeNull()
+    expect(container.querySelector('[data-nav-toggle]')?.getAttribute('aria-label')).toBe('Mode: Server, This computer. Switch to Home')
+  })
+
+  it('Ctrl+Alt+M swaps from anywhere; Projects carries over; other pages are remembered per mode', () => {
+    setup('home')
+    render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const swap = () => fireEvent.keyDown(window, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true })
+    act(() => usePageViewStore.getState().setPage('mail'))
+    swap() // Home (Mail) → Server: first time, Agents
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
+    swap() // back to Home's last page: Mail
+    expect(usePageViewStore.getState().page).toBe('mail')
+    act(() => usePageViewStore.getState().setPage('projects'))
+    swap() // Projects is in both: it stays
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('projects')
+    swap()
+    expect(useNavModeStore.getState().mode).toBe('home')
+    expect(usePageViewStore.getState().page).toBe('projects')
+  })
+
+  it('⌘L in Home swaps to Server and the picker opens there', () => {
+    setup('home')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    act(() => useServerSwitcherStore.getState().setOpen(true))
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
+    expect(useServerSwitcherStore.getState().open).toBe(true)
+    expect(container.querySelector('[data-testid="server-switcher-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('Home\'s Projects says "Across servers soon"; Server\'s does not', () => {
+    setup('projects')
+    useNavModeStore.setState({ mode: 'home' })
+    const { container, rerender } = render(<PageTabs />)
+    expect(container.textContent).toContain('Across servers soon')
+    act(() => useNavModeStore.setState({ mode: 'server' }))
+    rerender(<PageTabs />)
+    expect(container.textContent).not.toContain('Across servers soon')
+  })
+})
+
+describe('one server saved', () => {
+  it('no toggle; the picker, then one list close to today\'s', () => {
+    setup('home', [])
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(container.querySelector('[data-nav-toggle]')).toBeNull()
+    expect(container.querySelector('[data-testid="server-switcher-trigger"]')).not.toBeNull()
+    expect(tabNames(container)).toEqual(['Chats', 'Agents', 'Projects', 'Tickets', 'Mail', 'Library', 'Org', 'Gardens', 'Settings'])
+    fireEvent.keyDown(window, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true })
+    expect(usePageViewStore.getState().page).toBe('home')
+  })
+})
+
+describe('the right cluster and the title', () => {
+  it('today\'s order, without the people and the ensō; the Agents/Home bar still follows a room in Home', () => {
+    setup('agents')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const cluster = container.querySelector('[data-top-bar-cluster]') as Element
+    const order = Array.from(cluster.children).map((c) => c.getAttribute('data-stub') ?? (c.hasAttribute('data-top-bar-pipe') ? '|' : c.getAttribute('aria-label')))
+    expect(order).toEqual(['voice', 'usage', '|', 'timer', 'keep-awake', 'help', 'send-feedback', '|', 'profile'])
+    expect(container.querySelector('[data-zen-enter]')).toBeNull()
+    expect(container.querySelector('[data-stub="presence"]')).toBeNull()
+    // Today's rule: only Chats (Home) follows a focused remote room; on
+    // Agents (Server) the target is the window's server (top-bar-scope).
+    expect(container.querySelector('[data-stub="usage"]')?.getAttribute('data-follows-room')).toBe('true')
+  })
+
+  it('the title starts with the server: "This computer / atlas / living-room"', () => {
+    setup('agents')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const title = container.querySelector('[data-nav-title]') as Element
+    expect(title.textContent?.replace(/\s+/g, ' ').trim()).toBe('This computer/atlas/living-room')
+    expect(title.querySelector('[data-k2-icon="monitor"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-nav-title]').length).toBe(1)
+  })
+
+  it('a page bar names its page: "This computer / Projects"', () => {
+    setup('projects')
+    const { container } = render(
+      <div data-chrome="bar">
+        <div>
+          <PageTabs />
+          <ServerSwitcher />
+        </div>
+        <TopBarUtilities />
+      </div>,
+    )
+    const title = container.querySelector('[data-nav-title]') as Element
+    expect(title.textContent?.replace(/\s+/g, ' ').trim()).toBe('This computer/Projects')
+    // One picker: the page bar's own copy stands aside.
+    expect(container.querySelectorAll('[data-testid="server-switcher-trigger"]').length).toBe(1)
+  })
+})

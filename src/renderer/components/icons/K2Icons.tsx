@@ -95,6 +95,17 @@ export function HomeIcon(props: K2IconProps = {}): React.JSX.Element {
   )
 }
 
+/** Chats (the Home | Server bar's first Home page): Lucide `messages-square`,
+ *  squared. */
+export function ChatsIcon(props: K2IconProps = {}): React.JSX.Element {
+  return (
+    <svg {...iconProps('chats', props)}>
+      <path d="M2 2h12v9H6l-4 4Z" />
+      <path d="M18 9h4v13l-4-4h-8v-3" />
+    </svg>
+  )
+}
+
 /** Agents: Lucide `bot`, squared. */
 export function AgentsIcon(props: K2IconProps = {}): React.JSX.Element {
   return (

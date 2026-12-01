@@ -21,6 +21,8 @@ import type { ProjectWithWorkspaces } from '@/stores/projects'
 import type { Room } from '@/stores/room'
 import { statusColor } from './server-status'
 import { roomServerState, usePoolHostStatus, type RoomServerState } from './top-bar-scope'
+import { useHomeServerNav } from '@/stores/nav-mode'
+import NavTitle from './NavTitle'
 
 /** The other server a Home room is on, for the centre title. */
 export interface TopBarRemoteServer {
@@ -109,7 +111,20 @@ export default function TopBarTitle({
   remoteServer?: TopBarRemoteServer
   /** Home shows a DM or channel: no agent is expected, so no title. */
   homeChatOpen?: boolean
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  // The Home | Server bar (switch off by default): the shared title, which
+  // always starts with the server (the room's own, when it is elsewhere).
+  const homeServerNav = useHomeServerNav()
+  if (homeServerNav) {
+    if (!agent && homeChatOpen) return null
+    return (
+      <NavTitle
+        lead={remoteServer ? <RemoteServerCrumb server={remoteServer} /> : undefined}
+        middle={agent}
+        leaf={agent ? branch : 'No workspace selected'}
+      />
+    )
+  }
   return (
     <div className="flex min-w-0 items-center gap-1.5 px-2 text-xs" data-testid="top-bar-title">
       {agent ? (

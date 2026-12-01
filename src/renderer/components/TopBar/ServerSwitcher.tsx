@@ -45,6 +45,7 @@ import { statusColor } from './server-status'
 import { openableHosts } from '@/lib/voice-chat-only'
 import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useHomeServerNav } from '@/stores/nav-mode'
 
 /** Address shown under a saved host in the dropdown. Omit default
  *  https port 443 (`rosson.k2.dev`, not `rosson.k2.dev:443`). LAN /
@@ -233,12 +234,32 @@ export function serverChipClass({ open }: { open: boolean }): string {
  * cancels the bar's gap.
  */
 export default function ServerSwitcher({
+  navSlot = false,
+  standalone = false,
+  ...props
+}: {
+  followRoom?: boolean
+  triggerHidden?: boolean
+  /** The Home | Server bar's own picker (NavLeft). */
+  navSlot?: boolean
+  /** A bar with no page tabs (the connecting screen): always shown. */
+  standalone?: boolean
+} = {}): React.JSX.Element | null {
+  // The Home | Server bar (switch off by default) holds the picker in its
+  // own left cluster, so the copy each bar puts after its page tabs stands
+  // aside. Off, every bar is today's.
+  const homeServerNav = useHomeServerNav()
+  if (homeServerNav && !navSlot && !standalone) return null
+  return <ServerSwitcherBody {...props} />
+}
+
+function ServerSwitcherBody({
   followRoom = false,
   triggerHidden = false,
 }: {
   followRoom?: boolean
   triggerHidden?: boolean
-} = {}): React.JSX.Element | null {
+}): React.JSX.Element | null {
   const followed = useTopBarScope(followRoom)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const hosts = useConnectHostStore((s) => s.hosts)

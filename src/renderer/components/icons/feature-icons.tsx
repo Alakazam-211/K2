@@ -14,6 +14,7 @@ import { ShellTabIcon } from '@/components/TabBar/ShellTabIcon'
 import {
   AgentsIcon,
   BoardIcon,
+  ChatsIcon,
   HomeIcon,
   OrgChartIcon,
   MailIcon,
@@ -29,6 +30,8 @@ import {
 export const FEATURE_ICONS = {
   // Page tabs (the top bar's page selector).
   home: HomeIcon,
+  // The Home | Server bar's Chats (today's Home page; the house moves to its toggle).
+  chats: ChatsIcon,
   agents: AgentsIcon,
   projects: ProjectsIcon,
   tickets: TicketsIcon,

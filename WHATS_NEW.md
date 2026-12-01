@@ -54,6 +54,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Inside an agent's folder fence, Claude Code's settings, hooks and plugins can't be changed. Inside the fence, Claude Code's automatic memory works only when the workspace is its own git repository (as every workspace made since 0.46.19 is).
 - A new agent's main chat is always shown when it opens, so its cards and setup steps can be reached; before, a new agent on a slow connection could open with only a side chat.
 - `k2 agent context` says what its size warning means (the composed context's size, over the 64 KiB soft limit, and how to turn a layer off) instead of a bare "warning: True".
+- `k2 done --blocked --help` (and `-h` after any of its flags) prints the help; it used to mark the task blocked with the reason "--help". A new test runs `--help` on every command and checks that none of them changes anything.
 
 ### Phones
 - Some phones paired from the server's owner token for another person's login need a step before they can use chat, calls and remote desktop again: the owner keeps each one (Settings → Network → Companion → Paired phones → Keep this phone, or `k2 users phones keep <id>`), or the person pairs it again from their own sign-in. After the update the owner gets one notice listing the phones to review, the Remote desktop grants made from the owner token or a terminal tab (they keep working; revoke any you didn't mean) and the logins linked to the owner; the owner's own phones keep working.

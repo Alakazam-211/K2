@@ -7,6 +7,9 @@ EOF
 }
 
 cmd_done() {
+    # Help first, wherever the word is (before --): `--blocked --help`
+    # marked the task blocked with the reason "--help" (feedback 3da0d19c).
+    if _wants_help "$@"; then _done_usage; return 0; fi
     local agent
     _envn_into agent AGENT_NAME
     local blocked=""

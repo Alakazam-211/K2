@@ -715,22 +715,24 @@ fn done_hands_these_to_the_shell() {
             0,
             0,
         )),
+        // A value flag's help word is the help, nothing sent (feedback
+        // 3da0d19c, 0.46.20).
         shell(named(
-            "--help as the reason",
+            "--help as the reason: the help",
             &["--blocked", "--help"],
             &[],
-            vec![ok(OK)],
+            vec![],
             owner_and_port,
             0,
-            1,
+            0,
         )),
         shell(named(
-            "-h after --agent",
+            "-h after --agent: the help",
             &["--agent", "-h"],
             &[],
             vec![],
             owner_and_port,
-            2,
+            0,
             0,
         )),
     ];

@@ -122,6 +122,11 @@ pub fn flags(words: &[&str], agent: &str) -> Result<Mark, Stop> {
         agent: agent.to_string(),
         blocked: String::new(),
     };
+    // `_wants_help "$@"` first: a help word anywhere before `--` (a value
+    // flag's word too: `--blocked --help`) is the help.
+    if wants_help(words) {
+        return Err(Stop::Help);
+    }
     let mut i = 0;
     while i < words.len() {
         match words[i] {
@@ -148,6 +153,11 @@ pub fn flags(words: &[&str], agent: &str) -> Result<Mark, Stop> {
         return Err(Stop::Usage(AGENT_REQUIRED.to_string(), Exit::Error));
     }
     Ok(mark)
+}
+
+/// `_wants_help`: `-h` or `--help` before the first `--`.
+fn wants_help(words: &[&str]) -> bool {
+    words.iter().take_while(|w| **w != "--").any(|w| matches!(*w, "-h" | "--help"))
 }
 
 /// The query the shell hands `cli_request_post`, one argument.
@@ -289,6 +299,9 @@ pub mod api {
     /// (empty for no reason), or a line for stderr and exit 2. `None`:
     /// `-h` or `--help` where the loop reads a flag (the shell's).
     pub fn form(words: &[&str]) -> Option<Result<String, String>> {
+        if super::wants_help(words) {
+            return None;
+        }
         let mut reason = "";
         let mut i = 0;
         while i < words.len() {
@@ -458,7 +471,10 @@ pub mod api {
             assert_eq!(form(&["x", "--bogus"]), Some(Ok(String::new())));
             assert_eq!(form(&["--bogus"]), Some(Err(unknown_flag("--bogus"))));
             assert_eq!(form(&["--reason", "a", "-h"]), None);
-            assert_eq!(form(&["--reason", "-h"]), Some(Ok("reason=-h".into())));
+            // A help word is the help, a value flag's word too (0.46.20).
+            assert_eq!(form(&["--reason", "-h"]), None);
+            assert_eq!(form(&["x", "--help"]), None);
+            assert_eq!(form(&["--", "-h"]), Some(Ok(String::new())));
         }
 
         #[test]
@@ -586,7 +602,10 @@ mod tests {
         // The first stop wins, before the agent check.
         assert_eq!(flags(&["-x"], ""), usage(&unknown_flag("-x")));
         assert_eq!(flags(&["--help", "--bogus"], "t"), Err(Stop::Help));
-        assert_eq!(flags(&["--blocked", "--help"], "t"), mark("t", "--help"));
+        // A value flag's help word is the help (feedback 3da0d19c).
+        assert_eq!(flags(&["--blocked", "--help"], "t"), Err(Stop::Help));
+        assert_eq!(flags(&["--agent", "-h"], ""), Err(Stop::Help));
+        assert_eq!(flags(&["--help"], ""), Err(Stop::Help));
     }
 
     #[test]

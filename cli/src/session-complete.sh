@@ -13,6 +13,9 @@ _is_api_lifecycle_context() {
 
 cmd_session_complete() {
     local reason=""
+    # Help first, wherever the word is (before --): `--reason --help` and
+    # `done x --help` completed the session.
+    if _wants_help "$@"; then set -- --help; fi
     while [ $# -gt 0 ]; do
         case "$1" in
             --reason)

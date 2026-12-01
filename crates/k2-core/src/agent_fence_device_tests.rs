@@ -57,7 +57,7 @@ fn blocked_entry() -> ! {
         fence: Some(fenced_view()),
         unset: vec![],
         set: BTreeMap::new(),
-        sockblock: Some(BlockSpec { mode: BlockMode::Enforce, hook_sock: None, k2_uid: uid, tmp_dir: std::env::var(BLOCK_TMP).unwrap(), log: std::env::var(BLOCK_LOG).unwrap() }),
+        sockblock: Some(BlockSpec { mode: BlockMode::Enforce, hook_sock: None, k2_uid: uid, tmp_dir: std::env::var(BLOCK_TMP).unwrap(), log: std::env::var(BLOCK_LOG).unwrap(), allow: vec![] }),
         terminals: None,
     };
     std::env::set_var(ENV_SPEC, spec_json(&spec).expect("the spec"));

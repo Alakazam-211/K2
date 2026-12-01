@@ -274,7 +274,7 @@ impl Box_ {
             std::fs::create_dir_all(d).unwrap();
         }
         let env = BTreeMap::new();
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
         let mut view = default_view_in(&i, &[]).expect("the view");
         // The session's program is this test binary: its folder read-only
         // (in a release, the harness is under a toolchain rule).

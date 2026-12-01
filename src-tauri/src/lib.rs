@@ -1044,7 +1044,7 @@ pub fn run() {
                 if crate::commands::settings::cli_symlink_needs_heal() {
                     std::thread::spawn(|| match crate::commands::settings::cli_heal_silent() {
                         Ok(true) => eprintln!("[boot] CLI heal: k2 (+ k2so) installed for this user"),
-                        Ok(false) => eprintln!("[boot] CLI heal: a K2 CLI is already installed"),
+                        Ok(false) => eprintln!("[boot] CLI heal: a {} CLI is already installed", k2_client::brand::PRODUCT_NAME),
                         Err(e) => eprintln!("[boot] CLI heal skipped: {e}"),
                     });
                 }
@@ -1744,7 +1744,7 @@ pub fn run() {
             // this used .expect which panicked and aborted with a stderr
             // message that failed on some sandboxes.
             use std::io::Write;
-            let _ = writeln!(std::io::stderr(), "K2 failed to build Tauri context: {}", e);
+            let _ = writeln!(std::io::stderr(), "{} failed to build Tauri context: {}", k2_client::brand::PRODUCT_NAME, e);
             std::process::exit(1);
         })
         .run(|app, event| {

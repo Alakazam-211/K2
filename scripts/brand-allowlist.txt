@@ -225,4 +225,3 @@
 3 K2 crates/k2-daemon/src/permission/actions/sew.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/routes/route_policy.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 11 K2 crates/k2-daemon/src/vault_systemd_routes.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
-2 K2 src-tauri/src/lib.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)

@@ -201,6 +201,45 @@ fn a_cut_vault_audit_tail_fails_the_record_check() {
     assert_eq!((v.kind.as_str(), v.anchors.as_str()), ("anchors_broken", "broken"), "{v:?}");
 }
 
+/// The Steward's F1: each anchor moves the vault's generation, so a
+/// `vault.db` restored from before the newest anchor opens in rollback and
+/// the record's anchor read is `Broken`, never anchors that look fine
+/// (bite: anchor with `audit_note`, which leaves the generation).
+#[test]
+fn a_restored_older_vault_breaks_the_record_anchors() {
+    use k2_core::card_answers::{AnchorRead, AnchorSink};
+    let dir = k2_vault::fsutil::TestDir::new("card-tiers-rollback");
+    let ks: std::sync::Arc<dyn k2_vault::KeyStore> = std::sync::Arc::new(k2_vault::keystore::fake::FakeKeyStore::new());
+    let path = dir.path().join("vault");
+    let open = || {
+        std::sync::Arc::new(
+            k2_vault::LocalVault::open(path.clone(), std::sync::Arc::clone(&ks), k2_vault::OpenOptions { kdf: k2_vault::confirm::KdfCost::Floor })
+                .expect("open the test's own vault"),
+        )
+    };
+    let db = path.join("vault.db");
+    let side = |suffix: &str| path.join(format!("vault.db{suffix}"));
+    {
+        let v = open();
+        VaultAnchors::with_vault(std::sync::Arc::clone(&v)).write(1, "h1").expect("first anchor");
+    }
+    let saved = dir.path().join("vault.db.saved");
+    std::fs::copy(&db, &saved).expect("keep the older vault file");
+    {
+        let v = open();
+        assert!(!v.in_rollback());
+        VaultAnchors::with_vault(std::sync::Arc::clone(&v)).write(2, "h2").expect("second anchor");
+        assert!(matches!(VaultAnchors::with_vault(v).read(), AnchorRead::Anchors(ref a) if a.len() == 2), "both anchors read back");
+    }
+    std::fs::copy(&saved, &db).expect("restore the older vault file");
+    for s in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(side(s));
+    }
+    let v = open();
+    assert!(v.in_rollback(), "a vault file from before the newest anchor opens in rollback");
+    assert!(matches!(VaultAnchors::with_vault(v).read(), AnchorRead::Broken), "the record can't trust its anchors");
+}
+
 /// T-GATE-6 (keys): nothing while the tiers are off; with them on
 /// `card-tiers-v1`, `cards-general-v1` while general is on, and
 /// `card-answers-v1`. A flip publishes (sync reports it).

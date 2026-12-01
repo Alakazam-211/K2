@@ -2289,6 +2289,16 @@ impl LocalVault {
         self.mutate(false, |_, _| Ok(((), vec![e])))
     }
 
+    /// [`Self::audit_note`] that also moves the vault's generation, and so
+    /// the box's anchor (VS8): a `vault.db` restored from before this note
+    /// opens in rollback ([`Self::in_rollback`]). The card answer record
+    /// anchors its head this way (prd-permission-card-tiers-v1 §15, the
+    /// Steward's F1), so a restored older vault can't pass its check.
+    pub fn anchored_note(&self, action: &str, actor: &Actor, consumer: &str) -> Result<()> {
+        let e = Entry::new(action, &actor.stamp(), "ok").consumer(consumer.to_string());
+        self.mutate(true, |_, _| Ok(((), vec![e])))
+    }
+
     /// Check every audit row's MAC and the chain. Callers that make
     /// decisions from audit rows (the R8 upgrade) call this first, so a row
     /// written straight into `vault.db` without the audit key is refused.

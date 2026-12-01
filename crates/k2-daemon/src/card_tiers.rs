@@ -217,14 +217,21 @@ const ANCHOR_ACTOR: &str = "card_answers";
 impl k2_core::card_answers::AnchorSink for VaultAnchors {
     fn write(&self, seq: i64, hash: &str) -> Result<(), String> {
         let vault = self.vault().map_err(|e| e.to_string())?;
+        // `anchored_note` moves the vault's generation (the Steward's F1): a
+        // vault file restored from before this anchor opens in rollback.
         vault
-            .audit_note(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into()), &format!("{seq}:{hash}"))
+            .anchored_note(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into()), &format!("{seq}:{hash}"))
             .map_err(|e| e.to_string())
     }
 
     fn read(&self) -> k2_core::card_answers::AnchorRead {
         use k2_core::card_answers::AnchorRead;
         let Ok(vault) = self.vault() else { return AnchorRead::Unavailable };
+        // An older vault file than the box's anchor (restored, or swapped
+        // back): its anchors can't be trusted (the Steward's F1).
+        if vault.in_rollback() {
+            return AnchorRead::Broken;
+        }
         // The header-checking path: a vault audit log cut at its end fails
         // here (`verify_audit_chain` walks only the rows that are there).
         if !vault.audit_log_checked() {

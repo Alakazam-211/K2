@@ -74551,6 +74551,14 @@ Real email, not `k2 msg`. Hosted (minted on verified domains) and
 linked (human's IMAP) share `k2 mail inboxes`. Server admin is
 `k2 hostmail` — owner; agent tokens exit 3.
 
+WHO OPENS A LINKED INBOX
+  A linked inbox is a person's own mailbox. A person linking it makes it
+  theirs. An agent linking it makes it the person that workspace acts
+  for (named in its agent settings by an Owner or Admin): that person,
+  plus Owners and Admins, can open it; other logins can't. Linked by an
+  agent with nobody named (or before 0.46.20): Owners and Admins only.
+  The workspace's own agent reads it either way.
+
 DISABLE IS HOST-WIDE
   `k2 hostmail disable` stops inbound for EVERY hosted domain on this
   box (MX still points here; the unit is down) until

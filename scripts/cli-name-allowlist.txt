@@ -291,7 +291,6 @@
 11 cli crates/k2-core/src/app_templates/store.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 11 cli crates/k2-core/src/contract/app.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/dns/proxy.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
-2 cli crates/k2-daemon/src/heartbeat_routes.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 2 cli crates/k2-daemon/src/root_helper/mod.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 21 cli crates/k2-daemon/src/vault_systemd_routes.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 1 value crates/k2-core/src/skills/crud.rs keeper: stored; the stored agent mode, read back as the writer key (ruling 5)

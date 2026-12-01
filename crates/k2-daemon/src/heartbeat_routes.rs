@@ -46,6 +46,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
+use k2_core::brand::CLI_NAME;
 use k2_core::heartbeats as hb;
 use k2_core::heartbeats::install as heartbeat_install;
 
@@ -974,10 +975,10 @@ pub(crate) fn refuse_special_row(
     match row {
         // Plain words: the heartbeat verbs print a route's error text as is.
         Some(r) if r.is_reminder() && path != "/cli/heartbeat/remove" => Err(format!(
-            "'{name}' is a reminder, not a heartbeat. Use: k2 heartbeat remind show|snooze|cancel {name}"
+            "'{name}' is a reminder, not a heartbeat. Use: {CLI_NAME} heartbeat remind show|snooze|cancel {name}"
         )),
         Some(r) if r.is_mail_digest() && path != "/cli/heartbeat/show" => Err(format!(
-            "'{name}' is this agent's mail digest. Change it with: k2 mail watch digest"
+            "'{name}' is this agent's mail digest. Change it with: {CLI_NAME} mail watch digest"
         )),
         _ => Ok(()),
     }

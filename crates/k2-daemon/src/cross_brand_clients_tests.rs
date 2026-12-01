@@ -124,6 +124,11 @@ fn turning_it_on_needs_the_desktop_confirm_and_the_confirm_is_never_kept() {
     let r = check_write(&mut p, false).expect_err("no confirm");
     assert_eq!(r.status, "400 Bad Request");
     assert!(r.body.contains(CONFIRM_REQUIRED), "{}", r.body);
+    // The CLIs read these words as a refusal (exit 3); this answer is exit 2.
+    let low = r.body.to_ascii_lowercase();
+    for w in ["owner", "admin", "forbidden", "not allowed", "refused", "passport"] {
+        assert!(!low.contains(w), "{w:?} in {}", r.body);
+    }
     let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: true });
     check_write(&mut p, false).expect("confirmed");
     assert_eq!(p, serde_json::json!({ SETTING_KEY: true }), "the confirm key is taken out");

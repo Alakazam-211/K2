@@ -192,7 +192,9 @@ pub fn check_write(partial: &mut serde_json::Value, currently_on: bool) -> Resul
             content_type: "application/json",
             body: serde_json::json!({ "error": {
                 "code": CONFIRM_REQUIRED,
-                "hint": concat!("turning this on needs the owner to confirm it in the ", product_name!(), " app: Settings → Policies → Let other K5-family apps connect"),
+                // No "owner", "admin", "refused" … here: the CLIs read those words
+                // as a refusal (exit 3); this is a usage answer (exit 2).
+                "hint": concat!("turning this on needs a confirm in the ", product_name!(), " app: Settings → Policies → Let other K5-family apps connect"),
             } })
             .to_string(),
         });

@@ -687,6 +687,13 @@ STORE
   `k2 study db` ACTOR for an append-only audit table. Store doors read K2's own
   store (room store cap only). K2's own tables (_k2_*) are closed to guests.
   Errors show only the Postgres message. Guests never hold a DSN.
+  POST /cli/db/query: one statement, 10 s. Error messages are passed as
+  the database writes them. A statement Postgres refuses answers 400 code
+  engine with sqlstate and severity (and table, column or constraint when
+  the message names one); a server or connection failure stays 502. The
+  5000-row cap limits the size of the answer, not how much gets written:
+  over 5000 returned rows answers 409 row_cap and writes nothing; a write
+  that returns few rows is limited only by the 10 s timeout.
   GET /cli/db/dsn teaching 403.
   Never /cli/db/list. Never /cli/db/dump. Never /cli/db/migrate. Never /cli/db/foo.
   Never POST put/create/rm/drop. Never /cli/store/foo. Platform --name tokens

@@ -25,6 +25,14 @@ import { DaemonHttpError } from '@/lib/daemon-http-error'
 import ContextMenu from '@/components/ContextMenu/ContextMenu'
 import { useEffect } from 'react'
 
+// Many tests here take 2.5-5 s on an idle machine (75 tests, 140 s in all;
+// the slowest 4.3-5.0 s, and 4.6-5.5 s with half the CPUs busy: job
+// e4ea8473), so vitest's 5 s default tipped them over on a busy run. 15 s
+// for a whole test, as the legacy Start test already has; each check still
+// waits Testing Library's own 1 s. Moving their real-time waits to fake
+// timers is its own item.
+vi.setConfig({ testTimeout: 15_000 })
+
 // ── Hoisted spies / controllable state ───────────────────────────────────
 
 const h = vi.hoisted(() => {

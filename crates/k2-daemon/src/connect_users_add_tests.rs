@@ -123,18 +123,54 @@ fn an_admin_adds_members_and_voice_chat_only() {
 }
 
 #[test]
-fn an_owner_login_and_an_admin_add_need_no_computer_check() {
+fn an_owner_login_s_own_add_needs_no_computer_check() {
     with_temp_home(|| {
         let _c = Check::offers(None, false);
         // An Owner login's own session is a person already (as set-role).
-        let r = handle_add_as(Role::Owner, false, br#"{"username":"olga","password":"olga pw 12345","role":"owner"}"#);
-        assert_eq!(status(&r), 200, "{}", r.body);
-        assert_eq!(connect_users::role_for_user("olga"), Some(Role::Owner));
-        // An Admin is no check (as set-role), made at Admin in one write.
-        let r = handle_add_as(Role::Owner, true, br#"{"username":"adam","password":"adam pw 12345","role":"admin"}"#);
-        assert_eq!(status(&r), 200, "{}", r.body);
-        assert_eq!(connect_users::role_for_user("adam"), Some(Role::Admin));
+        for (u, role, want) in [("olga", "owner", Role::Owner), ("alma", "admin", Role::Admin)] {
+            let b = format!(r#"{{"username":"{u}","password":"login pw 12345","role":"{role}"}}"#);
+            let r = handle_add_as(Role::Owner, false, b.as_bytes());
+            assert_eq!(status(&r), 200, "{u}: {}", r.body);
+            assert_eq!(connect_users::role_for_user(u), Some(want));
+        }
         assert_eq!(presence::fake::last_prompt(), None);
+    });
+}
+
+/// The owner token adding an Admin takes the same check set-role takes to
+/// raise a Member to Admin (`admin:<login>`, 0.46.20): without it, refused
+/// and nothing written; with it, an Admin from the add's one write.
+#[test]
+fn an_owner_token_admin_add_takes_set_role_s_check_before_any_write() {
+    with_temp_home(|| {
+        connect_users::add_user("seed", "seed pw 12345").expect("seed");
+        let before = usernames();
+        const ADAM: &[u8] = br#"{"username":"adam","password":"adam pw 12345","role":"admin"}"#;
+        assert_eq!(owner_check_to_raise(Role::Member, Role::Admin), Some("admin"));
+        assert_eq!(owner_check_to_raise(Role::Member, Role::Owner), Some("role"));
+        assert_eq!(owner_check_to_raise(Role::Member, Role::VoiceChat), None);
+        {
+            let _c = Check::offers(None, false);
+            let r = handle_add_as(Role::Owner, true, ADAM);
+            let v = body(&r);
+            assert_eq!((status(&r), v["error"]["code"].as_str()), (403, Some(presence::CODE)), "{v}");
+            assert_eq!(v["confirm"]["action"], presence::OWNER_LOGIN, "{v}");
+            assert_eq!(v["confirm"]["secretId"], "admin:adam", "{v}");
+        }
+        {
+            let _c = Check::offers(Some(presence::LOCAL_AUTH), false);
+            let r = handle_add_as(Role::Owner, true, ADAM);
+            assert_eq!((status(&r), body(&r)["error"]["code"].as_str()), (403, Some("confirm_failed")), "{}", r.body);
+        }
+        assert_eq!(usernames(), before, "a refused admin add made a login");
+        assert!(!store().contains("adam"), "a refused admin add left a row (and its password hash) in the store");
+        {
+            let _c = Check::offers(Some(presence::LOCAL_AUTH), true);
+            let r = handle_add_as(Role::Owner, true, ADAM);
+            assert_eq!(status(&r), 200, "{}", r.body);
+            assert_eq!(body(&r)["role"], "admin");
+        }
+        assert_eq!(connect_users::role_for_user("adam"), Some(Role::Admin));
     });
 }
 

@@ -142,9 +142,10 @@ struct AddReq {
     first_name: Option<String>,
     #[serde(default, rename = "lastName")]
     last_name: Option<String>,
-    /// The owner token making an owner login: a token from this computer's
-    /// own user check for `role:<username>` (else the check runs here), the
-    /// same check as `/cli/users/set-role` (0.46.20).
+    /// The owner token making an Admin or Owner login: a token from this
+    /// computer's own user check for `admin:<username>` / `role:<username>`
+    /// (else the check runs here), the same check as `/cli/users/set-role`
+    /// (0.46.20).
     #[serde(default, rename = "confirmToken")]
     confirm_token: Option<String>,
 }
@@ -233,11 +234,14 @@ pub fn handle_add_as(actor: connect_users::Role, by_owner_token: bool, body: &[u
     ) {
         return CliResponse::bad_request(e);
     }
-    // The owner token making an owner login: this computer's own user check
-    // (the same binding as set-role, `role:<username>`), before the write.
-    if by_owner_token && role == connect_users::Role::Owner {
-        if let Err(r) = owner_login_gate("role", &req.username, req.confirm_token.as_deref()) {
-            return r;
+    // The owner token making an Admin or an Owner login: this computer's
+    // own user check, the same one set-role takes to raise a Member to that
+    // role (`admin:<username>` / `role:<username>`), before the write.
+    if by_owner_token {
+        if let Some(kind) = owner_check_to_raise(connect_users::Role::Member, role) {
+            if let Err(r) = owner_login_gate(kind, &req.username, req.confirm_token.as_deref()) {
+                return r;
+            }
         }
     }
     match connect_users::add_user_with_role(
@@ -412,6 +416,19 @@ pub fn owner_login_gate(kind: &str, username: &str, token: Option<&str>) -> Resu
 fn login_is_disabled(username: &str) -> bool {
     let Ok(u) = connect_users::normalize_username(username) else { return false };
     connect_users::list_users().unwrap_or_default().into_iter().any(|v| v.username == u && v.disabled)
+}
+
+/// The binding kind of this computer's own user check the owner token
+/// takes to raise a login from `from` to `to` (0.46.20): to Owner `role`,
+/// to Admin `admin`; lowering, and Member <-> Voice & Chat only, none.
+/// `/cli/users/set-role` and `/cli/users/add` (a new login rises from
+/// Member) both ask it, so the two can't drift apart.
+pub fn owner_check_to_raise(from: connect_users::Role, to: connect_users::Role) -> Option<&'static str> {
+    match to {
+        connect_users::Role::Owner if from != connect_users::Role::Owner => Some("role"),
+        connect_users::Role::Admin if from < connect_users::Role::Admin => Some("admin"),
+        _ => None,
+    }
 }
 
 /// Who is calling `POST /cli/users/set-password` (R1). Resolved by the
@@ -721,12 +738,7 @@ pub fn handle_set_role_audited(
     // user check, bound to that login and that role. Lowering, and Member
     // <-> Voice & Chat only, don't.
     if by_owner_token {
-        let kind = match role {
-            connect_users::Role::Owner if from != connect_users::Role::Owner => Some("role"),
-            connect_users::Role::Admin if from < connect_users::Role::Admin => Some("admin"),
-            _ => None,
-        };
-        if let Some(kind) = kind {
+        if let Some(kind) = owner_check_to_raise(from, role) {
             if let Err(r) = owner_login_gate(kind, &req.username, req.confirm_token.as_deref()) {
                 return (r, None);
             }

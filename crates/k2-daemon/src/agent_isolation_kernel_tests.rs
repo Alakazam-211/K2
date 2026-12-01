@@ -14,6 +14,8 @@ use crate::vault_routes::presence::fake as seam;
 struct Stub {
     helper: Result<(), String>,
     answers: HashMap<&'static str, Value>,
+    /// A verb's error text, when it has no answer.
+    errs: HashMap<&'static str, String>,
     calls: RefCell<Vec<String>>,
     scopes: bool,
 }
@@ -30,11 +32,25 @@ impl Stub {
         answers.insert("load", st(true, true, true));
         answers.insert("disable", st(true, false, false));
         answers.insert("check", st(true, true, true));
-        Stub { helper: Ok(()), answers, calls: RefCell::new(Vec::new()), scopes: true }
+        let mut release = st(true, true, true);
+        release["release"] = "dropped".into();
+        answers.insert("release", release);
+        Stub { helper: Ok(()), answers, errs: HashMap::new(), calls: RefCell::new(Vec::new()), scopes: true }
     }
     fn calls(&self) -> Vec<String> {
         self.calls.borrow().clone()
     }
+    fn answer(&self, verb: &str) -> Result<Value, String> {
+        if let Some(e) = self.errs.get(verb) {
+            return Err(e.clone());
+        }
+        self.answers.get(verb).cloned().ok_or_else(|| format!("no answer for {verb}"))
+    }
+}
+
+/// A helper error for a verb while the checks are off.
+fn badge_off() -> String {
+    "root helper agents: exit 1: badge_off: the kernel checks are off".to_string()
 }
 
 impl Host for Stub {
@@ -43,7 +59,12 @@ impl Host for Stub {
     }
     fn badge(&self, verb: &str) -> Result<Value, String> {
         self.calls.borrow_mut().push(verb.to_string());
-        self.answers.get(verb).cloned().ok_or_else(|| format!("no answer for {verb}"))
+        self.answer(verb)
+    }
+    fn badge_args(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String> {
+        assert!(stdin.is_none(), "no stdin for {args:?}");
+        self.calls.borrow_mut().push(args.join(" "));
+        self.answer(args.first().copied().unwrap_or(""))
     }
     fn scopes_on(&self) -> bool {
         self.scopes
@@ -267,23 +288,39 @@ fn the_helper_must_be_23_with_its_flag() {
     assert!(helper_why(&helper_at(22, Some(true))).is_some(), "a 22 helper");
 }
 
-/// T-S14: boot with the setting off and the helper still on: disable.
-/// With the setting on: enable and load before the first placement, then
-/// every running session's hook socket listed again (T-K11's boot half).
+/// T-S14 (F4): boot follows the root helper's record, never the setting
+/// file. The helper on and not loaded: load before the first placement,
+/// whatever the file says (then every running session's hook socket is
+/// listed again, T-K11's boot half). The helper off: nothing is enabled or
+/// disabled, whatever the file says; a file that says on is one WARN line.
 #[test]
-fn boot_makes_the_helper_follow_the_setting() {
+fn boot_follows_the_root_helper_not_the_setting_file() {
     let _serial = serial();
     let _home = crate::test_support::TempHome::new();
+    forget();
+    let mut host = Stub::new();
+    host.answers.insert("status", st(true, true, false));
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status", "load"], "the helper's record is on");
+    assert!(kc::asking());
+
     let mut host = Stub::new();
     host.answers.insert("status", st(true, true, true));
     boot_with(&host, false, &[], &|_, _| Ok(()));
-    assert_eq!(host.calls(), ["status", "disable"]);
-    assert!(!kc::asking());
-
-    let host = Stub::new();
-    boot_with(&host, true, &[], &|_, _| Ok(()));
-    assert_eq!(host.calls(), ["status", "enable", "load"]);
+    assert_eq!(host.calls(), ["status"], "loaded already: nothing to do");
     assert!(kc::asking());
+
+    for file_on in [true, false] {
+        let host = Stub::new();
+        boot_with(&host, file_on, &[], &|_, _| Ok(()));
+        assert_eq!(host.calls(), ["status"], "file_on={file_on}: the helper's record is off");
+        assert!(!kc::asking());
+    }
+    assert_eq!(
+        boot_off_line(true).as_deref(),
+        Some(format!("[agents] WARN kernel checks: the setting file says on but the root helper's record is off; nothing was turned on (the owner turns them on with {CLI_NAME} agent isolation kernel on)").as_str())
+    );
+    assert_eq!(boot_off_line(false), None);
     forget();
 }
 
@@ -296,7 +333,7 @@ fn a_22_helper_gets_no_badge_verb_and_the_row_says_why() {
     let mut host = Stub::new();
     host.helper = Err("the root helper here is below protocol 23".into());
     boot_with(&host, true, &[], &|_, _| Ok(()));
-    assert_eq!(tick_with(&host, true), None);
+    assert_eq!(tick_with(&host), None);
     assert!(host.calls().is_empty(), "{:?}", host.calls());
     let r = row(&Facts { setting_on: true, helper_why: host.helper.clone().err(), terminals: "device", socket: "enforce", ..Facts::default() });
     assert_eq!(r["state"], "not_in_use");
@@ -309,56 +346,179 @@ fn a_22_helper_gets_no_badge_verb_and_the_row_says_why() {
 fn a_disagreement_is_one_log_line_and_never_turns_anything_off() {
     let _serial = serial();
     let _home = crate::test_support::TempHome::new();
+    forget();
     let mut host = Stub::new();
-    assert_eq!(tick_with(&host, true), None);
+    assert_eq!(tick_with(&host), None);
     let mut grown = st(true, true, true);
     grown["disagreements"] = 3.into();
     host.answers.insert("check", grown);
-    let line = tick_with(&host, true).expect("a line");
+    let line = tick_with(&host).expect("a line");
     assert_eq!(line, "[agents] kernel checks: 3 new disagreement(s) since the last check (3 counted since the load)");
     assert!(!line.contains('/'), "no paths");
-    assert_eq!(tick_with(&host, true), None, "no growth, no line");
+    assert_eq!(tick_with(&host), None, "no growth, no line");
     assert!(host.calls().iter().all(|c| c == "check"), "{:?}", host.calls());
     assert!(kc::asking(), "still asking");
-    // The setting off: the tick sends nothing.
-    set_off_pending(false);
-    let host = Stub::new();
-    assert_eq!(tick_with(&host, false), None);
-    assert!(host.calls().is_empty());
+    // The helper's record off (its badge_off answer): the daemon follows
+    // it, loudly once; nothing but check is sent.
+    let mut host = Stub::new();
+    host.errs.insert("check", badge_off());
+    assert_eq!(
+        tick_with(&host).as_deref(),
+        Some(format!("[agents] WARN kernel checks: unloaded: the root helper's record is off; new sessions start without them ({CLI_NAME} agent isolation kernel status)").as_str())
+    );
+    assert!(!kc::asking());
+    assert_eq!(tick_with(&host), None, "already off: no line");
+    assert_eq!(host.calls(), ["check", "check"]);
     forget();
 }
 
-/// An off the helper didn't confirm (its disable failed): the setting is
-/// off at once, and the tick asks the helper again every minute until it
-/// confirms; then it asks nothing. A failed disable at boot is asked
-/// again the same way.
+/// F4: the tick follows the root helper's answer, never the setting file:
+/// a file that says on doesn't keep the checks in use when the helper says
+/// off, and a file that says off doesn't stop them when it says loaded.
 #[test]
-fn an_unconfirmed_off_is_asked_again_by_the_tick() {
+fn the_tick_follows_the_helper_not_the_setting_file() {
     let _serial = serial();
     let _home = crate::test_support::TempHome::new();
-    set_off_pending(false);
+    forget();
+    kc::set_owner_on(true, "test").unwrap();
+    let mut host = Stub::new();
+    host.errs.insert("check", badge_off());
+    tick_with(&host);
+    assert!(!kc::asking(), "the file on, the helper off: off");
+    host.errs.clear();
+    host.answers.insert("check", st(true, true, false));
+    tick_with(&host);
+    assert!(!kc::asking(), "the file on, the helper on and not loaded: not asking");
+
+    // The helper said off: the tick asks nothing until an answer says on.
+    host.answers.insert("check", st(true, true, true));
+    host.errs.insert("check", badge_off());
+    forget();
+    tick_with(&host);
+    let n = host.calls().len();
+    tick_with(&host);
+    assert_eq!(host.calls().len(), n, "off: no root call on the next tick");
+    host.errs.clear();
+
+    kc::set_owner_on(false, "test").unwrap();
+    forget();
+    let host = Stub::new();
+    tick_with(&host);
+    assert!(kc::asking(), "the file off, the helper loaded: in use");
+    assert_eq!(host.calls(), ["check"], "the tick never enables or disables");
+    forget();
+}
+
+/// F2: an unload the daemon hears of (any verb's answer) is one WARN line
+/// with the reason's words, no paths; staying unloaded is no line.
+#[test]
+fn an_unload_is_one_warn_line() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let mut host = Stub::new();
+    assert_eq!(tick_with(&host), None);
+    let mut full = st(true, true, false);
+    full["reason"] = "map_full".into();
+    host.answers.insert("check", full);
+    assert_eq!(
+        tick_with(&host).as_deref(),
+        Some(format!("[agents] WARN kernel checks: unloaded: a map is full; new sessions start without them ({CLI_NAME} agent isolation kernel status)").as_str())
+    );
+    assert!(!kc::asking());
+    assert_eq!(tick_with(&host), None, "still unloaded: no second line");
+    assert_eq!(unload_line(false, false, "x"), None);
+    assert_eq!(unload_line(true, true, "x"), None);
+    // A reason whose text names a path is given by its key.
+    assert_eq!(why_of(Some("marker_dir_not_root_only")), "marker_dir_not_root_only");
+    assert_eq!(why_of(None), "no reason given");
+    forget();
+}
+
+/// Tests: a session end's release goes to this stub while it lives.
+struct ReleaseTo;
+
+impl ReleaseTo {
+    fn stub(host: std::rc::Rc<Stub>) -> Self {
+        let host: std::rc::Rc<dyn Host> = host;
+        RELEASE_HOST.with(|t| *t.borrow_mut() = Some(host));
+        ReleaseTo
+    }
+}
+
+impl Drop for ReleaseTo {
+    fn drop(&mut self) {
+        RELEASE_HOST.with(|t| *t.borrow_mut() = None);
+    }
+}
+
+/// F2: a session's end (its passport revoked) and a job run's end send
+/// `release` with the session's agent and id while the checks are in use;
+/// nothing while they aren't.
+#[test]
+fn a_session_end_releases_its_listed_sockets() {
+    use crate::session_token::{self as tok, CredMode, HookPrincipal, Provider};
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let host = std::rc::Rc::new(Stub::new());
+    let _to = ReleaseTo::stub(host.clone());
+    let principal = || HookPrincipal { workspace_uuid: "ws-a".into(), agent_address: "a".into() };
+    kc::set_asking(true);
+
+    let id = k2_core::session::SessionId::new();
+    tok::mint_session_token(&id, "p", principal(), CredMode::ApiKey, Provider::Anthropic);
+    assert!(tok::bind_agent_cgroup(&id, "ws-a", true, true));
+    tok::revoke_session(&id);
+    assert_eq!(host.calls(), [format!("release ws-a {id}")]);
+    tok::revoke_session(&id);
+    assert_eq!(host.calls().len(), 1, "a second teardown path sends nothing");
+
+    let run = format!("job-{}", k2_core::session::SessionId::new());
+    tok::mint_job_passport(&run, "ws-j", "nightly");
+    assert!(tok::bind_agent_cgroup_sid(&run, "ws-j", true, true));
+    tok::revoke_job_passport(&run);
+    assert_eq!(host.calls().last(), Some(&format!("release ws-j {run}")));
+    assert!(kc::asking(), "the release answer said loaded");
+
+    // Not in use: a session's end sends nothing.
+    kc::set_asking(false);
+    let quiet = k2_core::session::SessionId::new();
+    tok::mint_session_token(&quiet, "p", principal(), CredMode::ApiKey, Provider::Anthropic);
+    assert!(tok::bind_agent_cgroup(&quiet, "ws-a", true, true));
+    tok::revoke_session(&quiet);
+    assert_eq!(host.calls().len(), 2, "{:?}", host.calls());
+    forget();
+}
+
+/// F4: with a helper that serves the checks, off needs its disable: a
+/// failed one changes nothing (409, the file still on, audited as failed),
+/// and the tick keeps following the helper. With no protocol-23 helper
+/// (nothing can be loaded) off is the file alone.
+#[test]
+fn a_failed_disable_changes_nothing_and_the_tick_follows_the_helper() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
     let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
     kc::set_owner_on(true, "test").unwrap();
     let mut host = Stub::new();
     host.answers.remove("disable");
     let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off" }));
-    assert_eq!(s, 200, "{v}");
-    assert!(v["helperError"].as_str().is_some_and(|e| e.contains("every minute")), "{v}");
-    assert!(!kc::owner_on(), "the setting is off at once");
-    assert_eq!(tick_with(&host, false), None);
-    assert_eq!(host.calls(), ["disable", "disable"], "the tick asks again");
-    host.answers.insert("disable", st(true, false, false));
-    tick_with(&host, false);
-    tick_with(&host, false);
-    assert_eq!(host.calls(), ["disable", "disable", "disable"], "confirmed: nothing more");
-    // Boot with the setting off and a disable that fails.
+    assert_eq!((s, code_of(&v)), (409, "confirm_required"), "{v}");
+    assert!(v.pointer("/error/hint").and_then(Value::as_str).is_some_and(|h| h.contains("nothing changed") && h.contains("sudo k2-root-helper badge-unload")), "{v}");
+    assert!(kc::owner_on(), "the file is unchanged");
+    assert!(audit_outcomes().iter().any(|o| o.starts_with("failed on->off")), "{:?}", audit_outcomes());
+    assert_eq!(tick_with(&host), None);
+    assert!(kc::asking(), "the helper still says loaded");
+    assert_eq!(host.calls(), ["disable", "check"]);
+
     let mut host = Stub::new();
-    host.answers.insert("status", st(true, true, true));
-    host.answers.remove("disable");
-    boot_with(&host, false, &[], &|_, _| Ok(()));
-    tick_with(&host, false);
-    assert_eq!(host.calls(), ["status", "disable", "disable"]);
-    set_off_pending(false);
+    host.helper = Err("the root helper here is below protocol 23".into());
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off" }));
+    assert_eq!(s, 200, "{v}");
+    assert!(!kc::owner_on());
+    assert!(host.calls().is_empty());
     forget();
 }
 
@@ -432,10 +592,10 @@ fn the_session_check_count_is_the_helpers() {
     let mut v = st(true, true, true);
     v["sessionChecksPassed"] = 4.into();
     host.answers.insert("check", v);
-    tick_with(&host, true);
+    tick_with(&host);
     assert_eq!(heard().1, Some(4));
     host.answers.insert("check", st(true, true, true));
-    tick_with(&host, true);
+    tick_with(&host);
     assert_eq!(heard().1, None, "a helper that doesn't say: no number shown");
     forget();
 }

@@ -279,10 +279,10 @@ bite "daemon T-S6: the number alone, without namespaces.agentbadge" "$K" \
     '    if st.usable(k2_root_proto::agent_badge::MIN_PROTOCOL) && ns {' \
     '    if st.usable(k2_root_proto::agent_badge::MIN_PROTOCOL) && (ns || true) {' \
     "the_helper_must_be_23_with_its_flag" k2-daemon
-bite "daemon T-S14: no reconcile at boot" "$K" \
-    '        if helper_on {' \
-    '        if false && helper_on {' \
-    "boot_makes_the_helper_follow_the_setting" k2-daemon
+bite "daemon T-S14: no load at boot" "$K" \
+    '    if last["available"].as_bool() == Some(true) && host.scopes_on() && last["loaded"].as_bool() != Some(true) {' \
+    '    if false {' \
+    "boot_follows_the_root_helper_not_the_setting_file" k2-daemon
 bite "daemon T-K13: no log line for a disagreement" "$K" \
     '(grew > 0).then(|| format!(' \
     '(grew > 999_999).then(|| format!(' \
@@ -303,10 +303,34 @@ bite "core M6: the flag without the enforcing block" crates/k2-core/src/agent_ke
     '    spec["terminals"]["mode"] == device && spec["sockblock"]["mode"] == enforce' \
     '    spec["terminals"]["mode"] == device' \
     "the_flag_needs_the_device_mode_and_the_enforcing_block" k2-core
-bite "daemon S3: an unconfirmed off isn't asked again" "$K" \
-    '        if off_pending() && host.helper_ok().is_ok() {' \
-    '        if false && off_pending() && host.helper_ok().is_ok() {' \
-    "an_unconfirmed_off_is_asked_again_by_the_tick" k2-daemon
+bite "daemon F4: boot follows the setting file" "$K" \
+    '    if st["on"].as_bool() != Some(true) {' \
+    '    if !file_on {' \
+    "boot_follows_the_root_helper_not_the_setting_file" k2-daemon
+bite "daemon F4: the tick follows the setting file" "$K" \
+    '    kc::set_asking(loaded);' \
+    '    kc::set_asking(loaded && kc::owner_on());' \
+    "the_tick_follows_the_helper_not_the_setting_file" k2-daemon
+bite "daemon F4: the tick asks root while the helper says off" "$K" \
+    '    if heard_off() {' \
+    '    if false && heard_off() {' \
+    "the_tick_follows_the_helper_not_the_setting_file" k2-daemon
+bite "daemon F2: an unload is silent" "$K" \
+    '    (was && !now).then(|| format!("[agents] WARN kernel checks: unloaded: {why}; new sessions start without them ({CLI_NAME} agent isolation kernel status)"))' \
+    '    (false && !now).then(|| format!("[agents] WARN kernel checks: unloaded: {why}; new sessions start without them ({CLI_NAME} agent isolation kernel status)"))' \
+    "an_unload_is_one_warn_line" k2-daemon
+bite "daemon F2: badge_off after a load is silent" "$K" \
+    '        Err(e) if e.contains("badge_off") => {' \
+    '        Err(e) if e.contains("badge_off") && false => {' \
+    "a_disagreement_is_one_log_line" k2-daemon
+bite "daemon F4: a failed disable changes the setting" "$K" \
+    '            Ok(()) => host.badge("disable").map(drop),' \
+    '            Ok(()) => host.badge("disable").map(drop).or(Ok(())),' \
+    "a_failed_disable_changes_nothing" k2-daemon
+bite "daemon F2: a session end releases nothing" crates/k2-daemon/src/session_token.rs \
+    '        crate::agent_isolation_kernel::release_hook_for(&ws, &sid);' \
+    '        let _ = (&ws, &sid);' \
+    "a_session_end_releases_its_listed_sockets" k2-daemon
 
 echo "kernel checks bites: $pass caught, $fail not (commit $commit)"
 [ "$fail" -eq 0 ]

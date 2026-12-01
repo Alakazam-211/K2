@@ -2006,13 +2006,30 @@ pub fn agent_binding_of_session(sid: &str) -> Option<(String, bool, bool)> {
 }
 
 pub fn revoke_session(session_id: &SessionId) {
+    let sid = session_id.to_string();
+    // The kernel checks: the agent this session's sockets were listed for,
+    // read before the binding goes.
+    let listed_for = listed_agent(&sid);
     let mut g = registry().lock().unwrap_or_else(|e| e.into_inner());
     // Two teardown paths can reach one session: the second has nothing to do.
-    if g.passport_state(&session_id.to_string()) == PassportState::Revoked && !g.records.contains_key(&session_id.to_string()) {
+    if g.passport_state(&sid) == PassportState::Revoked && !g.records.contains_key(&sid) {
         return;
     }
     g.revoke(session_id);
     save_to_disk(&g);
+    drop(g);
+    if let Some(ws) = listed_for {
+        crate::agent_isolation_kernel::release_hook_for(&ws, &sid);
+    }
+}
+
+/// The agent a live session's (or job run's) passport is bound to, while
+/// the kernel checks are in use; `None` otherwise.
+fn listed_agent(sid: &str) -> Option<String> {
+    if !k2_core::agent_kernel_checks::asking() {
+        return None;
+    }
+    agent_binding_of_session(sid).map(|(ws, _, _)| ws)
 }
 
 /// A session left the session map for good: its passport goes, if it has one.
@@ -2054,9 +2071,14 @@ pub fn mint_job_passport(run_sid: &str, workspace_id: &str, job_name: &str) -> S
 /// reused, so the record just goes (no epoch is kept: a job every minute
 /// would otherwise grow `hook-sessions.json` forever).
 pub fn revoke_job_passport(run_sid: &str) {
+    let listed_for = listed_agent(run_sid);
     let mut g = registry().lock().unwrap_or_else(|e| e.into_inner());
     if g.drop_job_sid(run_sid) {
         save_to_disk(&g);
+    }
+    drop(g);
+    if let Some(ws) = listed_for {
+        crate::agent_isolation_kernel::release_hook_for(&ws, run_sid);
     }
 }
 

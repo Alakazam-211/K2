@@ -4,7 +4,8 @@
 //!
 //! The setting lives in its own file (`~/.k2/agent-kernel-checks.json`),
 //! written only by the daemon's kernel-checks route after the owner's own
-//! check; the generic settings route can't reach it. The checks are added
+//! check; the generic settings route can't reach it. It records the owner's
+//! choice; the daemon follows the root helper's own record. The checks are added
 //! beside the terminal device rule and the Unix-socket block: a session is
 //! enrolled only where both of those apply to it, and nothing here changes
 //! either of them.
@@ -51,9 +52,9 @@ pub fn set_owner_on(on: bool, by: &str) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), path.display()))
 }
 
-/// Set by the daemon: the owner's setting is on, the root helper serves the
-/// checks (protocol 23 and its flag) and its last answer said loaded. Off
-/// until said.
+/// Set by the daemon: the root helper serves the checks (protocol 23 and
+/// its flag) and its last answer said on and loaded (the helper's record,
+/// not the setting file). Off until said.
 static ASKING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_asking(on: bool) {

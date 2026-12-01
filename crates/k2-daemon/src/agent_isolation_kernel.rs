@@ -12,20 +12,24 @@
 //!   refused; no permission card turns it on or off. Without the root
 //!   helper's availability marker the answer is "not available on this
 //!   server". On: the setting, then `agents badge enable` and, with agent
-//!   scopes placed, `agents badge load`. Off: `agents badge disable`, then
-//!   the setting.
+//!   scopes placed, `agents badge load`. Off: `agents badge disable` (when
+//!   the helper serves the checks it must succeed, else nothing changes),
+//!   then the setting.
 //!
 //! The setting lives in its own file (`k2_core::agent_kernel_checks`); the
-//! generic settings route can't write it. Every change and refusal is
-//! audited (`agent.kernel_checks`) and logged.
+//! generic settings route can't write it. It records the owner's choice;
+//! the boot and the tick follow the root helper's own record (`on`,
+//! `loaded`), never the file. Every change and refusal is audited
+//! (`agent.kernel_checks`) and logged.
 //!
-//! The daemon also: reconciles the helper with the setting at boot (before
+//! The daemon also: at boot, loads where the helper's record says on (before
 //! the first fenced placement), lists each session's hook socket for its
-//! agent wherever it binds or rebinds one ([`allow_session_hook`]), runs
+//! agent wherever it binds or rebinds one ([`allow_session_hook`]), drops
+//! that listing when the session ends ([`release_hook_for`]), runs
 //! `agents badge check` every 60 s ([`spawn_tick`]) and logs one line
 //! (a number only) when the disagreement count grows. A disagreement never
-//! turns anything off. The status row ([`row`]) is computed from the
-//! current state.
+//! turns anything off. An unload the daemon hears of is one WARN line. The
+//! status row ([`row`]) is computed from the current state.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -79,6 +83,8 @@ pub(crate) trait Host {
     fn helper_ok(&self) -> Result<(), String>;
     /// One `agents badge <verb>` (daemon class): its JSON answer.
     fn badge(&self, verb: &str) -> Result<Value, String>;
+    /// `agents badge <args…>` with an optional stdin: its JSON answer.
+    fn badge_args(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String>;
     /// Agent scopes are placed on this daemon now.
     fn scopes_on(&self) -> bool;
     /// `agents layout`'s answer (the live scopes), when it can be read.
@@ -106,6 +112,10 @@ impl Host for Live {
 
     fn badge(&self, verb: &str) -> Result<Value, String> {
         badge_call(&[verb], None)
+    }
+
+    fn badge_args(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String> {
+        badge_call(args, stdin)
     }
 
     fn scopes_on(&self) -> bool {
@@ -155,40 +165,37 @@ struct Heard {
 
 static HEARD: Mutex<Heard> = Mutex::new(Heard { status: None, session_checks: None, at: 0 });
 
-/// The setting is off and the helper hasn't confirmed its unload yet (a
-/// `disable` that failed, or a helper that didn't answer): the tick asks
-/// again every minute until it does.
-static OFF_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn off_pending() -> bool {
-    OFF_PENDING.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-fn set_off_pending(v: bool) {
-    OFF_PENDING.store(v, std::sync::atomic::Ordering::SeqCst);
-}
-
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Keep a badge verb's answer; the daemon asks root for the `badge` flag
-/// only while the setting is on and the last answer said loaded. Returns
-/// the disagreement count's growth since the last answer.
-fn remember(v: &Value, setting_on: bool) -> u64 {
+/// only while the helper's last answer said on and loaded. Returns the
+/// disagreement count's growth since the last answer, and the unload line
+/// when this answer ends a loaded state (already logged).
+fn remember(v: &Value) -> (u64, Option<String>) {
     let st: Option<Status> = serde_json::from_value(v.clone()).ok();
     let mut h = HEARD.lock().unwrap_or_else(|e| e.into_inner());
     let before = h.status.as_ref().map_or(0, |s| s.disagreements);
+    let was = h.status.as_ref().is_some_and(|s| s.loaded && s.on);
     let loaded = st.as_ref().is_some_and(|s| s.loaded && s.on);
     let grew = st.as_ref().map_or(0, |s| s.disagreements.saturating_sub(before));
     if !loaded {
         kc::forget_all();
     }
-    kc::set_asking(setting_on && loaded);
+    kc::set_asking(loaded);
+    let why = match &st {
+        Some(s) => why_of(s.reason.as_deref()),
+        None => "the root helper's answer could not be read".to_string(),
+    };
+    let unloaded = unload_line(was, loaded, &why);
+    if let Some(l) = &unloaded {
+        log_debug!("{l}");
+    }
     h.status = st;
     h.session_checks = v["sessionChecksPassed"].as_u64();
     h.at = now();
-    grew
+    (grew, unloaded)
 }
 
 /// Forget the helper's answer (off, or a helper below 23).
@@ -203,18 +210,61 @@ fn heard() -> (Option<Status>, Option<u64>) {
     (h.status.clone(), h.session_checks)
 }
 
+/// The last answer said off.
+fn heard_off() -> bool {
+    HEARD.lock().unwrap_or_else(|e| e.into_inner()).status.as_ref().is_some_and(|s| !s.on)
+}
+
+/// The helper answered badge_off: remember it as off.
+fn remember_off() {
+    HEARD.lock().unwrap_or_else(|e| e.into_inner()).status = Some(Status { on: false, ..Status::default() });
+}
+
+/// The last answer said on and loaded.
+fn heard_loaded() -> bool {
+    HEARD.lock().unwrap_or_else(|e| e.into_inner()).status.as_ref().is_some_and(|s| s.loaded && s.on)
+}
+
 /// Pure: a disagreement count that grew → the one log line (a number only).
 pub fn disagreement_line(grew: u64, total: u64) -> Option<String> {
     (grew > 0).then(|| format!("[agents] kernel checks: {grew} new disagreement(s) since the last check ({total} counted since the load)"))
 }
 
+/// Pure: a reason key → the words for a log line (no paths: a text with
+/// one gives its key instead).
+pub fn why_of(reason: Option<&str>) -> String {
+    let Some(k) = reason else { return "no reason given".to_string() };
+    let t = reason_text(k);
+    if !t.contains('/') {
+        t
+    } else if !k.contains('/') {
+        k.to_string()
+    } else {
+        "an unnamed reason".to_string()
+    }
+}
+
+/// Pure: loaded before, not now → the one WARN line (reasons only).
+pub fn unload_line(was: bool, now: bool, why: &str) -> Option<String> {
+    (was && !now).then(|| format!("[agents] WARN kernel checks: unloaded: {why}; new sessions start without them ({CLI_NAME} agent isolation kernel status)"))
+}
+
+/// Pure: the boot's line when the setting file says on and the root
+/// helper's record is off (nothing is turned on for the file).
+pub fn boot_off_line(file_on: bool) -> Option<String> {
+    file_on.then(|| {
+        format!("[agents] WARN kernel checks: the setting file says on but the root helper's record is off; nothing was turned on (the owner turns them on with {CLI_NAME} agent isolation kernel on)")
+    })
+}
+
 // ── boot, the tick, the hook sockets ────────────────────────────────────
 
-/// Boot, after adoption and before `ready`: the helper follows the
-/// owner's setting (S7). Off: `disable` where the helper still says on.
-/// On: `enable`, then `load` where agent scopes are placed, before the
-/// first fenced placement. Then every running session's hook socket is
-/// listed again (M8).
+/// Boot, after adoption and before `ready`: the daemon follows the root
+/// helper's record (S7), never the setting file. Its record on: `load`
+/// where agent scopes are placed and it isn't loaded, before the first
+/// fenced placement; then every running session's hook socket is listed
+/// again (M8). Its record off: nothing is enabled or disabled; a setting
+/// file that says on is one WARN line.
 pub fn boot() {
     let sids: Vec<String> = running_sids();
     boot_with(&Live, kc::owner_on(), &sids, &|ws, sid| allow_call(ws, sid));
@@ -230,10 +280,11 @@ fn running_sids() -> Vec<String> {
     Vec::new()
 }
 
-pub(crate) fn boot_with(host: &dyn Host, setting_on: bool, sids: &[String], allow: &dyn Fn(&str, &str) -> Result<(), String>) {
+/// `file_on`: the setting file, read only for the WARN line.
+pub(crate) fn boot_with(host: &dyn Host, file_on: bool, sids: &[String], allow: &dyn Fn(&str, &str) -> Result<(), String>) {
     if let Err(why) = host.helper_ok() {
         forget();
-        if setting_on {
+        if file_on {
             log_debug!("[agents] kernel checks: on, not in use: {why}");
         }
         return;
@@ -246,39 +297,21 @@ pub(crate) fn boot_with(host: &dyn Host, setting_on: bool, sids: &[String], allo
             return;
         }
     };
-    if !setting_on {
-        let helper_on = st["on"].as_bool() == Some(true) || st["loaded"].as_bool() == Some(true);
-        if helper_on {
-            match host.badge("disable") {
-                Ok(v) => {
-                    remember(&v, false);
-                    set_off_pending(false);
-                    log_debug!("[agents] kernel checks: the setting is off; unloaded at boot");
-                }
-                Err(e) => {
-                    set_off_pending(true);
-                    log_debug!("[agents] WARN kernel checks: disable at boot: {e} (asked again every minute)");
-                }
-            }
+    if st["on"].as_bool() != Some(true) {
+        remember(&st);
+        if let Some(l) = boot_off_line(file_on) {
+            log_debug!("{l}");
         }
-        forget();
         return;
     }
     let mut last = st;
-    if last["available"].as_bool() == Some(true) {
-        if last["on"].as_bool() != Some(true) {
-            if let Ok(v) = host.badge("enable") {
-                last = v;
-            }
-        }
-        if host.scopes_on() && last["loaded"].as_bool() != Some(true) {
-            match host.badge("load") {
-                Ok(v) => last = v,
-                Err(e) => log_debug!("[agents] WARN kernel checks: load at boot: {e}"),
-            }
+    if last["available"].as_bool() == Some(true) && host.scopes_on() && last["loaded"].as_bool() != Some(true) {
+        match host.badge("load") {
+            Ok(v) => last = v,
+            Err(e) => log_debug!("[agents] WARN kernel checks: load at boot: {e}"),
         }
     }
-    remember(&last, true);
+    remember(&last);
     if last["loaded"].as_bool() == Some(true) {
         let mut n = 0;
         for sid in sids {
@@ -293,53 +326,58 @@ pub(crate) fn boot_with(host: &dyn Host, setting_on: bool, sids: &[String], allo
 }
 
 /// The 60 s tick (headless: the daemon's own thread, no client needed):
-/// `agents badge check` while the setting is on and the helper serves the
-/// checks. A grown disagreement count is one log line; nothing is turned
-/// off for it.
+/// `agents badge check` whenever the helper serves the checks; the daemon
+/// follows its answer (a `badge_off` refusal: off). A grown disagreement
+/// count is one log line; nothing is turned off for it.
 pub fn spawn_tick() {
     let _ = std::thread::Builder::new().name("kernel-checks-tick".into()).spawn(|| loop {
         std::thread::sleep(k2_root_proto::agent_badge::TICK);
-        tick_with(&Live, kc::owner_on());
+        tick_with(&Live);
     });
 }
 
-pub(crate) fn tick_with(host: &dyn Host, setting_on: bool) -> Option<String> {
-    if !setting_on {
-        if off_pending() && host.helper_ok().is_ok() {
-            match host.badge("disable") {
-                Ok(_) => {
-                    set_off_pending(false);
-                    log_debug!("[agents] kernel checks: the setting is off; the helper confirmed the unload");
-                }
-                Err(e) => log_debug!("[agents] WARN kernel checks: disable: {e} (asked again in a minute)"),
-            }
-        }
-        forget();
-        return None;
-    }
+/// One tick; the lines it logged (a disagreement, an unload), if any.
+pub(crate) fn tick_with(host: &dyn Host) -> Option<String> {
     if host.helper_ok().is_err() {
         forget();
         return None;
     }
-    match host.badge("check") {
+    // The helper's last answer said off: nothing is loaded, so there is
+    // nothing to check (no root call a minute on a box with the checks
+    // off). The next answer that says on (boot, the owner's on) resumes it.
+    if heard_off() {
+        return None;
+    }
+    let lines: Vec<String> = match host.badge("check") {
         Ok(v) => {
-            let grew = remember(&v, true);
+            let (grew, unloaded) = remember(&v);
             let line = disagreement_line(grew, v["disagreements"].as_u64().unwrap_or(0));
             if let Some(l) = &line {
                 log_debug!("{l}");
             }
-            line
+            line.into_iter().chain(unloaded).collect()
+        }
+        Err(e) if e.contains("badge_off") => {
+            let was = heard_loaded();
+            forget();
+            remember_off();
+            let line = unload_line(was, false, "the root helper's record is off");
+            if let Some(l) = &line {
+                log_debug!("{l}");
+            }
+            line.into_iter().collect()
         }
         Err(e) => {
             log_debug!("[agents] WARN kernel checks: check: {e}");
-            None
+            Vec::new()
         }
-    }
+    };
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 fn allow_call(ws: &str, sid: &str) -> Result<(), String> {
     let v = badge_call(&["allow", ws, sid], None)?;
-    remember(&v, kc::owner_on());
+    remember(&v);
     match v["allow"].as_str() {
         Some("listed") => Ok(()),
         other => Err(format!("{other:?}")),
@@ -368,11 +406,51 @@ pub fn allow_hook_for(ws: &str, sid: &str) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: where a session end's `release` goes (never root).
+    pub(crate) static RELEASE_HOST: std::cell::RefCell<Option<std::rc::Rc<dyn Host>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A session or job run of agent `ws` ended (`session_token`'s revokes):
+/// `agents badge release <ws> <sid>` drops what `allow` listed for it.
+/// Only while the checks are in use; best effort, on its own thread, so
+/// the session's end never waits for it; an error only logs.
+pub fn release_hook_for(ws: &str, sid: &str) {
+    if !kc::asking() {
+        return;
+    }
+    #[cfg(test)]
+    {
+        if let Some(h) = RELEASE_HOST.with(|t| t.borrow().clone()) {
+            release_with(&*h, ws, sid);
+        }
+    }
+    #[cfg(not(test))]
+    {
+        let (ws, sid) = (ws.to_string(), sid.to_string());
+        if let Err(e) = std::thread::Builder::new().name("kernel-checks-release".into()).spawn(move || release_with(&Live, &ws, &sid)) {
+            log_debug!("[agents] WARN kernel checks: a release was not sent ({e})");
+        }
+    }
+}
+
+/// One `release`; its answer is remembered like any verb's.
+pub(crate) fn release_with(host: &dyn Host, ws: &str, sid: &str) {
+    match host.badge_args(&["release", ws, sid], None) {
+        Ok(v) => {
+            remember(&v);
+        }
+        Err(e) => log_debug!("[agents] WARN kernel checks: a session's listed sockets were not released ({e})"),
+    }
+}
+
 // ── the status row ──────────────────────────────────────────────────────
 
 /// What the row is built from.
 #[derive(Debug, Clone, Default)]
 pub struct Facts {
+    /// On: the helper's last answer when there is one, else the setting file.
     pub setting_on: bool,
     /// Why the helper doesn't serve the checks, if it doesn't.
     pub helper_why: Option<String>,
@@ -498,8 +576,10 @@ pub fn row_now(layout: Option<&Value>) -> Value {
         Some(s) => with_helper_count(with, without, live.len(), s.enrolled),
         None => (with, without),
     };
+    // On/off: the helper's last answer; the file only when there is none.
+    let setting_on = status.as_ref().map_or_else(kc::owner_on, |s| s.on);
     row(&Facts {
-        setting_on: kc::owner_on(),
+        setting_on,
         helper_why: helper_why(&crate::root_helper::state()),
         status,
         session_checks,
@@ -647,28 +727,27 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
         return r;
     }
     if mode == Mode::Off {
-        let helper = match host.helper_ok() {
-            Ok(()) => match host.badge("disable") {
-                Ok(v) => {
-                    remember(&v, false);
-                    None
-                }
-                Err(e) => Some(e),
-            },
-            Err(_) => None,
+        // A helper that serves the checks must confirm the off; without
+        // one (below protocol 23) nothing can be loaded, so the file alone.
+        let disabled = match host.helper_ok() {
+            Ok(()) => host.badge("disable").map(drop),
+            Err(_) => Ok(()),
         };
-        set_off_pending(helper.is_some());
+        if let Err(e) = disabled {
+            audit(who, format!("failed {from}->off: {e}"), ingress);
+            return refuse(
+                409,
+                "confirm_required",
+                format!("the root helper didn't confirm the unload ({e}); nothing changed. A root shell can always turn the checks off with: sudo k2-root-helper badge-unload"),
+            );
+        }
         if let Err(e) = kc::set_owner_on(false, &who.audit_user()) {
             audit(who, format!("failed {from}->off: {e}"), ingress);
             return refuse(500, "write_failed", e);
         }
         forget();
         audit(who, format!("{from}->off"), ingress);
-        let mut v = json!({ "ok": true, "on": false, "changed": from == "on", "row": row_now(None) });
-        if let Some(e) = helper {
-            v["helperError"] = format!("the root helper didn't confirm the unload ({e}); K2 asks it again every minute and at the next daemon start").into();
-        }
-        return answer(200, v);
+        return answer(200, json!({ "ok": true, "on": false, "changed": from == "on", "row": row_now(None) }));
     }
     if let Err(why) = host.helper_ok() {
         audit(who, format!("refused {from}->on: {why}"), ingress);
@@ -686,7 +765,6 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
         audit(who, format!("failed {from}->on: {e}"), ingress);
         return refuse(500, "write_failed", e);
     }
-    set_off_pending(false);
     let mut last = match host.badge("enable") {
         Ok(v) => v,
         Err(e) => {
@@ -700,7 +778,7 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
             Err(e) => log_debug!("[agents] WARN kernel checks: load: {e}"),
         }
     }
-    remember(&last, true);
+    remember(&last);
     audit(who, format!("{from}->on"), ingress);
     answer(200, json!({ "ok": true, "on": true, "changed": from == "off", "status": last, "cost": COST_LINE, "row": row_now(None) }))
 }
@@ -715,15 +793,22 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
         Err(_) => None,
     };
     if let Some(v) = &st {
-        remember(v, kc::owner_on());
+        remember(v);
     } else if helper.is_err() {
         forget();
     }
+    // The helper's record when it answered; the file only when it can't
+    // be asked.
+    let (setting_on, setting_from) = match &st {
+        Some(v) => (v["on"].as_bool() == Some(true), "helper"),
+        None => (kc::owner_on(), "file"),
+    };
     answer(
         200,
         json!({
             "ok": true,
-            "setting": if kc::owner_on() { "on" } else { "off" },
+            "setting": if setting_on { "on" } else { "off" },
+            "settingFrom": setting_from,
             "helper": helper.err(),
             "status": st,
             "cost": COST_LINE,

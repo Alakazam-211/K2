@@ -155,3 +155,112 @@ fn a_fenced_process_cant_change_program_folders_on_a_real_kernel() {
     assert_eq!(std::fs::read_to_string(home.join(".local/bin/claude")).unwrap(), "#!/bin/sh\n", "~/.local/bin/claude is unchanged");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Every file and folder under `dir` with its size and mtime, sorted (a
+/// folder's own listing changes with any entry added or removed).
+#[cfg(target_os = "linux")]
+fn tree_state(dir: &Path) -> Vec<String> {
+    use std::os::unix::fs::MetadataExt;
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    for e in rd.flatten() {
+        let p = e.path();
+        let m = std::fs::symlink_metadata(&p).expect("metadata");
+        out.push(format!("{} {} {}", p.display(), m.size(), m.mtime_nsec() + m.mtime() * 1_000_000_000));
+        if m.is_dir() {
+            out.extend(tree_state(&p));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The real `cargo` on `PATH` (the job's toolchain), resolved.
+#[cfg(target_os = "linux")]
+fn on_path(name: &str) -> PathBuf {
+    let path = std::env::var("PATH").expect("PATH");
+    path.split(':').map(|d| Path::new(d).join(name)).find(|p| p.is_file()).unwrap_or_else(|| panic!("{name} isn't on PATH"))
+}
+
+/// On a real kernel, a real build fenced with the fence's own environment
+/// ([`fence_env`]): `cargo build` of a project that fetches a crate from
+/// crates.io, and `pip install` of a package into a venv. Both work, and
+/// their downloads land in the agent's own caches: the shared ones
+/// (`~/.cargo/registry`, `~/.cargo/git`, `~/.cache/pip`) are exactly as
+/// before (every entry, size and mtime). Needs the network and a Rust
+/// toolchain and python3 with venv on `PATH`.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "builds for real under a real Landlock fence (network, cargo, python3): run with --ignored on a Linux box"]
+fn a_fenced_build_uses_its_own_caches_on_a_real_kernel() {
+    use std::os::unix::process::CommandExt;
+    const VIEW: &str = "K2_TEST_BUILD_FENCE_VIEW";
+    const ARGV: &str = "K2_TEST_BUILD_ARGV";
+    if let (Ok(view), Ok(argv)) = (std::env::var(VIEW), std::env::var(ARGV)) {
+        let view: FenceView = serde_json::from_str(&view).expect("the view");
+        let argv: Vec<String> = serde_json::from_str(&argv).expect("the argv");
+        apply_fence(&view).expect("the fence applies");
+        let e = std::process::Command::new(&argv[0]).args(&argv[1..]).env_remove(VIEW).env_remove(ARGV).exec();
+        eprintln!("exec {}: {e}", argv[0]);
+        std::process::exit(127);
+    }
+    landlock_abi().expect("this kernel has Landlock");
+    let real_home = PathBuf::from(std::env::var("HOME").expect("HOME"));
+    let rustup = std::env::var("RUSTUP_HOME").map(PathBuf::from).unwrap_or_else(|_| real_home.join(".rustup"));
+    let cargo = on_path("cargo");
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-build-fence-tests");
+    let (root, home, k2, ws, tmp) = scratch_in(&base, "build");
+    let shared = [home.join(".cargo/registry"), home.join(".cargo/git"), home.join(".cache/pip")];
+    for d in &shared {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::write(d.join("owner-entry"), "owner").unwrap();
+    }
+    let proj = ws.join("proj");
+    std::fs::create_dir_all(proj.join("src")).unwrap();
+    std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"1\"\n").unwrap();
+    std::fs::write(proj.join("src/main.rs"), "fn main() { println!(\"built {}\", itoa::Buffer::new().format(42)); }\n").unwrap();
+    let env = BTreeMap::from([("PATH".to_string(), std::env::var("PATH").unwrap())]);
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    prepare_harness_homes(&i);
+    let mut view = default_view_in(&i, &[]).expect("the view");
+    // The job's toolchain, wherever the box keeps it.
+    view.ro.push(s(&canon(&rustup)));
+    view.ro.push(s(&canon(cargo.parent().unwrap())));
+    let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+    fence_env(&mut spec, &tmp);
+    let before: Vec<Vec<String>> = shared.iter().map(|d| tree_state(d)).collect();
+    let script = format!(
+        "set -e; cd {proj}; cargo build --quiet; ./target/debug/proj; cd {ws}; python3 -m venv venv; venv/bin/pip install --quiet --disable-pip-version-check six; venv/bin/python -c 'import six; print(\"pip-installed six\", six.__version__)'",
+        proj = proj.display(),
+        ws = ws.display()
+    );
+    let argv = vec!["bash".to_string(), "-c".to_string(), script];
+    let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+    c.args(["--exact", "agent_fence::program_tests::a_fenced_build_uses_its_own_caches_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(VIEW, serde_json::to_string(&view).unwrap())
+        .env(ARGV, serde_json::to_string(&argv).unwrap())
+        .env("HOME", &home)
+        .env("RUSTUP_HOME", &rustup)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("RUSTC_WRAPPER")
+        .current_dir(&ws);
+    for (k, v) in &spec.set {
+        c.env(k, v);
+    }
+    let out = c.output().expect("the child runs");
+    let said = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    eprintln!("──── fenced build ────\n{said}");
+    assert!(out.status.success(), "the fenced build failed: {said}");
+    assert!(said.contains("built 42") && said.contains("pip-installed six"), "both builds ran: {said}");
+    let after: Vec<Vec<String>> = shared.iter().map(|d| tree_state(d)).collect();
+    for ((d, b), a) in shared.iter().zip(&before).zip(&after) {
+        assert_eq!(a, b, "the shared {} is exactly as before", d.display());
+    }
+    let own = fence_cache_dir(&tmp);
+    for sub in ["cargo/registry", "pip"] {
+        let n = tree_state(&own.join(sub)).len();
+        eprintln!("own cache {sub}: {n} entries");
+        assert!(n > 0, "the download landed in the agent's own {sub} cache");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

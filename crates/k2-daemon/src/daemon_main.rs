@@ -16,6 +16,7 @@ use std::time::Instant;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::log_debug;
 
 use crate::events::{DaemonBroadcastSink, WireEvent, EVENT_CHANNEL_CAP};
@@ -232,7 +233,7 @@ fn early_cli_dispatch(args: &[String]) -> Option<i32> {
 
 fn print_daemon_help() {
     println!(
-        "k2-daemon {} — K2 persistent-agent daemon\n\n\
+        "k2-daemon {} — {} persistent-agent daemon\n\n\
          Usage:\n\
            k2-daemon                 Boot the daemon (normally via systemd/launchd)\n\
            k2-daemon --version | -V  Print version and exit (does NOT boot)\n\
@@ -242,7 +243,8 @@ fn print_daemon_help() {
                                      Internal: official skin site helper (published kind=skin)\n\n\
          Do not run a second bare `k2-daemon` next to the supervised service —\n\
          a singleton lock refuses a concurrent boot (see ~/.k2/daemon.lock).",
-        env!("CARGO_PKG_VERSION")
+        env!("CARGO_PKG_VERSION"),
+        PRODUCT_NAME
     );
 }
 
@@ -384,7 +386,7 @@ fn acquire_daemon_singleton(
                     "{ALREADY_RUNNING} (lock {}). \
                      Refusing to boot a second instance — dual daemons double-resume \
                      agent sessions and corrupt git trees. \
-                     Quit K2 from the tray first. \
+                     Quit {PRODUCT_NAME} from the tray first. \
                      Override only with K2_ALLOW_MULTI_DAEMON=1 (unsafe).",
                     lock_path.display()
                 ));
@@ -610,7 +612,7 @@ async fn async_main() {
     // settings page (which used to be the only thing that triggered the
     // lazy copy-on-read). Idempotent + best-effort.
     if k2_core::tunnel::lease::migrate_account_keychain() {
-        k2_core::log_debug!("[daemon/boot] K2 Connect account session migrated forward to {}", k2_core::brand::ids::KEYCHAIN_CONNECT_ACCOUNT);
+        k2_core::log_debug!("[daemon/boot] {} account session migrated forward to {}", k2_core::brand::LOGIN_NAME, k2_core::brand::ids::KEYCHAIN_CONNECT_ACCOUNT);
     }
 
     // 0.37.9 — raise RLIMIT_NOFILE so the daemon can hold enough fds
@@ -1122,12 +1124,12 @@ async fn async_main() {
     };
     let staged_cli = match k2_core::cli_stage::stage_cli_for(&cli_choice) {
         Ok(Some(path)) => {
-            log_debug!("[daemon] k2 CLI staged: {}", path.display());
+            log_debug!("[daemon] {CLI_NAME} CLI staged: {}", path.display());
             Some(path)
         }
         Ok(None) => None,
         Err(e) => {
-            log_debug!("[daemon] WARN: stage k2 CLI: {e}");
+            log_debug!("[daemon] WARN: stage {CLI_NAME} CLI: {e}");
             None
         }
     };
@@ -1144,12 +1146,12 @@ async fn async_main() {
         if let Some(staged) = staged_cli.as_deref() {
             match k2_core::cli_install::boot_path_for_staged_as(staged, &cli_choice) {
                 Some(Ok(k2_core::cli_install::PathOutcome::BlockAdded { file })) => {
-                    log_debug!("[daemon] k2 CLI: added the K2 PATH line to {}", file.display())
+                    log_debug!("[daemon] {CLI_NAME} CLI: added the {PRODUCT_NAME} PATH line to {}", file.display())
                 }
                 Some(Ok(k2_core::cli_install::PathOutcome::Skipped { reason })) => {
-                    log_debug!("[daemon] k2 CLI: PATH line not added: {reason}")
+                    log_debug!("[daemon] {CLI_NAME} CLI: PATH line not added: {reason}")
                 }
-                Some(Err(e)) => log_debug!("[daemon] WARN: k2 CLI PATH line: {e}"),
+                Some(Err(e)) => log_debug!("[daemon] WARN: {CLI_NAME} CLI PATH line: {e}"),
                 _ => {}
             }
         }
@@ -1157,10 +1159,10 @@ async fn async_main() {
         match k2_core::cli_install::boot_heal(&exe) {
             Some(Ok(report)) => {
                 for line in report.log_lines() {
-                    log_debug!("[daemon] k2 CLI: {line}");
+                    log_debug!("[daemon] {CLI_NAME} CLI: {line}");
                 }
             }
-            Some(Err(e)) => log_debug!("[daemon] WARN: k2 CLI heal: {e}"),
+            Some(Err(e)) => log_debug!("[daemon] WARN: {CLI_NAME} CLI heal: {e}"),
             None => {}
         }
         // With the owner's k5 switch on, what agents are taught follows what
@@ -2551,7 +2553,7 @@ fn maybe_autostart_tunnel(daemon_port: u16) {
             if !logged_unreadable {
                 log_debug!(
                     "[daemon/tunnel] auto-start waiting: the tunnel token could not be read from \
-                     the K2 vault ({e}); retrying (the stored token is kept)"
+                     the {PRODUCT_NAME} vault ({e}); retrying (the stored token is kept)"
                 );
                 logged_unreadable = true;
             }
@@ -2559,7 +2561,7 @@ fn maybe_autostart_tunnel(daemon_port: u16) {
             wait = (wait * 2).min(std::time::Duration::from_secs(300));
         };
         if logged_unreadable {
-            log_debug!("[daemon/tunnel] auto-start: the tunnel token reads from the K2 vault again");
+            log_debug!("[daemon/tunnel] auto-start: the tunnel token reads from the {PRODUCT_NAME} vault again");
         }
         if !cfg.auto_start {
             return; // not opted in — the common case, no log noise
@@ -2571,7 +2573,7 @@ fn maybe_autostart_tunnel(daemon_port: u16) {
         if !cfg.enabled {
             log_debug!(
                 "[daemon/tunnel] auto-start skipped: tunnel is disabled (persisted) — \
-                 turn it on again with `k2 tunnel enable` or Settings → Network → Tunnel"
+                 turn it on again with `{CLI_NAME} tunnel enable` or Settings → Network → Tunnel"
             );
             return;
         }

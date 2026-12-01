@@ -80,7 +80,7 @@ pub struct BrandHomeNames;
 
 impl HomeNames for BrandHomeNames {
     fn moves_home(&self) -> bool {
-        crate::brand::BRAND_ID == "k5"
+        crate::brand::BRAND_ID == k2_brand::bridge::RECEIVE_BRAND
     }
     fn new_name(&self) -> &str {
         ".k5"

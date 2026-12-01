@@ -941,7 +941,7 @@ pub fn run() {
     {
         let mode = commands::k5_bridge::boot_mode();
         if mode != commands::k5_bridge::BootMode::Normal {
-            eprintln!("[boot] K5 bridge: {mode:?}: starting nothing; the window shows the switch's screen");
+            eprintln!("[boot] the switch: {mode:?}: starting nothing; the window shows the switch's screen");
             K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
@@ -1222,7 +1222,7 @@ pub fn run() {
                     .filter(|p| p.exists())
                     .filter(|p| !k2_client::daemon_lifecycle::is_transient_exe_location(p));
                 match daemon_bin {
-                    _ if daemon_left_alone() => log_debug!("[k2] daemon logon autostart skipped (a K5 bridge stop)"),
+                    _ if daemon_left_alone() => log_debug!("[k2] daemon logon autostart skipped (a stop for the switch)"),
                     Some(bin) if !cfg!(debug_assertions) => match k2_client::win_autostart::ensure(&bin) {
                         Ok(true) => log_debug!("[k2] daemon logon autostart set -> {}", bin.display()),
                         Ok(false) => {}
@@ -1242,7 +1242,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             perf_timer!("startup_ensure_daemon_loaded", {
               if daemon_left_alone() {
-                log_debug!("[k2] daemon autostart skipped (Zen spike build or a K5 bridge stop)");
+                log_debug!("[k2] daemon autostart skipped (Zen spike build or a stop for the switch)");
               } else {
                 let plist = k2_client::wake::DaemonPlist::canonical(
                     std::path::PathBuf::from("/unused"),

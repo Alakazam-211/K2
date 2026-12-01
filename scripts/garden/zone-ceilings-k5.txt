@@ -4,5 +4,10 @@
 # hand: brand k5's zone is its brand file's zones.label, read through
 # k2_core::hosts (crates/k2-client/src/hosts.rs). The vault's row stays
 # for good: k2-vault may not link k2-core, and keeps our shared suffixes.
+# The successor's row stays for good too: k2-release-keys is the pure
+# verifier (no k2-core, no brand), and its URL allow-list must name K5's
+# real public site whatever the build's brand, kept equal to the release
+# script's and the signer's copies (a test reads all three).
 
+1 crates/k2-release-keys/src/successor.rs
 1 crates/k2-vault/src/hosts.rs

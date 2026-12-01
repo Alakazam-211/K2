@@ -230,7 +230,7 @@
 11 K2 src-tauri/src/commands/k5_bridge.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 1 K5 crates/k2-client/src/k5_bridge/peer.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 3 K5 crates/k2-client/src/k5_bridge/pending.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
-3 K5 crates/k2-client/src/k5_bridge/restore.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
+5 K5 crates/k2-client/src/k5_bridge/restore.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 2 K5 crates/k2-client/src/k5_bridge/retire.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 1 K5 crates/k2-client/src/k5_bridge/version.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 8 K5 crates/k2-client/src/takeover_marker.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
@@ -246,6 +246,8 @@
 2 K5 crates/k5-cli/src/pages.rs keeper: the bridge page's title and list line name the product the move is to, K5; compiled only in a build that serves the switch (cfg(k2_bridge_serve), brand k2)
 1 K2 crates/k2-client/src/k5_bridge/move_back.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 2 K5 crates/k2-client/src/home_move.rs keeper: K5's home move and stored-path rewrite (lanes L4/I3/I4), dark in K2 builds (only brand k5 moves anything); K2 0.46.20's Move back reads its journal; never in a partner's
-7 K5 crates/k2-client/src/k5_bridge/move_back.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
+9 K5 crates/k2-client/src/k5_bridge/move_back.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
 1 K5 crates/k2-core/src/home_rewrite/mod.rs keeper: K5's home move and stored-path rewrite (lanes L4/I3/I4), dark in K2 builds (only brand k5 moves anything); K2 0.46.20's Move back reads its journal; never in a partner's
 3 K5 crates/k2-daemon/src/k5_handover/move_back_mode.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
+2 K2 crates/k2-client/src/k5_bridge/restore.rs keeper: the handover from K2 to K5 (0.46.20, the last K2) names both products on purpose; compiled only into brand k2 and k5 builds (k2_brand::bridge), never a partner's
+4 K5 crates/k2-daemon/src/daemon_main.rs keeper: K5's home move (lane L4): its boot log lines are compiled only into a build that receives the switch (brand k5, cfg k2_bridge_receive); never in brand k2 or a partner's

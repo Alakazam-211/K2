@@ -80,7 +80,7 @@ pub fn decide(dir: &str, owner: Option<&[u8]>, dacl: Option<&[Ace]>, t: &Token) 
     let Some(aces) = dacl else { return Err(format!("{dir} has no access list (anyone can write it)")) };
     for a in aces {
         if OTHER_ALLOW_KINDS.contains(&a.kind) {
-            return Err(format!("{dir} has an access entry K2 doesn't read (kind {})", a.kind));
+            return Err(format!("{dir} has an access entry of a kind this check doesn't read (kind {})", a.kind));
         }
         if a.kind != ACCESS_ALLOWED || a.mask & WRITE_BITS == 0 {
             continue;

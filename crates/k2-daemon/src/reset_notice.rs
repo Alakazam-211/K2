@@ -93,6 +93,7 @@ fn send(event: PushEvent, phones: Phones) {
     }
     #[cfg(not(test))]
     {
+        use k2_core::push::PushTarget;
         if crate::push_routes::airgap_blocks() {
             return;
         }

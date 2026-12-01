@@ -93,11 +93,7 @@ pub fn sign_in_origin() -> Option<String> {
     if k2_core::airgap::enabled() {
         return None;
     }
-    let cfg = k2_core::tunnel::config::load().ok()?;
-    let loc = crate::routes::dispatcher::tunnel_root_location_for(k2_core::brand::IS_OURS, &cfg.subdomain, &|label| {
-        k2_core::tunnel::names::primary_host(&cfg, label)
-    })?;
-    origin_of(&loc)
+    origin_of(&crate::routes::sign_in_root::tunnel_root_redirect_location()?)
 }
 
 /// `https://host[:port]` from an absolute https URL.

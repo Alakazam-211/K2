@@ -21,6 +21,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Projects
 - Project chat notifications no longer wait behind busy Thread notifications.
 
+### Thread
+- If a Thread message can't be sent, the words you typed now stay in the box after a reload, instead of sometimes disappearing.
+
 ### Tunnel
 - If your server's public name stops answering while the tunnel still looks connected (for example after the machine switched networks), K2 notices within about two minutes and restarts the tunnel by itself. If a restart doesn't help, it waits longer before the next one, up to an hour.
 

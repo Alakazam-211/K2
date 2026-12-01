@@ -140,6 +140,10 @@ cat > scripts/require-mail-oauth-build-env.sh <<'EOF'
 require_mail_oauth_build_env() { :; }
 assert_daemon_oauth_not_placeholder() { echo "oauth-check $1" >> "$T_LOG/ran.log"; }
 EOF
+cat > scripts/require-served-zones-build-env.sh <<'EOF'
+require_served_zones_build_env() { echo "served-zones-check" >> "$T_LOG/ran.log"; }
+served_zones_sha256() { printf '%064d' 0; }
+EOF
 cat > scripts/lib/sign-updater.sh <<'EOF'
 k2u_backend() { printf '%s' "${K2_SIGNER:-k2sign}"; }
 k2u_env_guard() { :; }

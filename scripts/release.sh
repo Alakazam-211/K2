@@ -437,6 +437,13 @@ source "$PROJECT_DIR/scripts/lib/wait-progress.sh"
 source "$PROJECT_DIR/scripts/lib/linux-sums-step.sh"
 # Gmail is required OOTB (a customer box hit invalid_client). MS is optional unless set above.
 require_mail_oauth_build_env
+# The partner zone list (cross-brand sign-in, 0.46.20) is required too: from
+# this Mac's .env (VITE_K2_SERVED_ZONES, never printed); it reaches the
+# Linux app as a vault secret, Windows as a copied file, the web bundle
+# from this shell. A release app without it signs in to no partner server.
+# shellcheck source=scripts/require-served-zones-build-env.sh
+source "$PROJECT_DIR/scripts/require-served-zones-build-env.sh"
+require_served_zones_build_env
 
 # The update-signing key is read only inside scripts/lib/sign-updater.sh,
 # at each signing step (prd-security-sweep-0464-v1 SS2/A7). Refuse to run

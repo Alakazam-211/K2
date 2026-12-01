@@ -114,7 +114,7 @@ bite lib "an entry's final path isn't checked" k2-core lib "$X" \
 # ── follow-ons (sets lib2 / it2): adding workspaces, hires, small routes,
 # a route's project folder ────────────────────────────────────────────
 bite lib2 "a Member names any folder as a workspace" k2-daemon lib "$G" \
-    "                    if !reach.roots.iter().any(|root| *root == real) {" "                    if false {" \
+    "                    if !reach.roots.contains(&real) {" "                    if false {" \
     "fs_scope::tests::adding_a_workspace_needs_a_registered_folder_and_open_in_needs_an_admin"
 bite lib2 "a Member's hire lands anywhere" k2-daemon lib crates/k2-daemon/src/hire_routes.rs \
     "    } else if matches!(who, Who::Login { role, .. } if *role < Role::Admin) {" "    } else if false {" \

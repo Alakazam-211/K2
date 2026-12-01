@@ -713,7 +713,7 @@ pub fn check_wants(
                 }
                 for raw in named {
                     let real = resolve(&raw).ok_or(Category::RegisterWorkspace)?;
-                    if !reach.roots.iter().any(|root| *root == real) {
+                    if !reach.roots.contains(&real) {
                         return Err(Category::RegisterWorkspace);
                     }
                 }

@@ -309,8 +309,9 @@ async fn member_copies_and_moves_only_inside_a_workspace() {
     }
     // The workspace folder itself: refused (it holds links that lead out,
     // and a copy would land beside it; `compress` pins the landing check).
+    // Which link out the walk meets first depends on the folder's order.
     let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws") }));
-    assert_outside(&r, "outside_workspace", "duplicate the workspace folder");
+    assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("fs_outside_workspace")), "duplicate the workspace folder: {}", r.body);
     let r = post(port, "/cli/fs/duplicate", m, &serde_json::json!({ "path": rig.p("ws/inside.txt") }));
     assert_eq!(r.status, 200, "duplicate inside: {}", r.body);
     let r = post(port, "/cli/fs/rename", m, &serde_json::json!({ "old_path": rig.p("ws/sub/s.txt"), "new_name": "t.txt" }));

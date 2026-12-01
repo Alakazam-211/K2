@@ -55883,19 +55883,22 @@ _connect_db_from_daemon() {
         _connect_require_daemon >/dev/null 2>&1 || exit 0
         _k2_url_is_literal_loopback "${BASE_URL:-}" || exit 0
         # The token reaches python on stdin, never argv or the environment.
-        printf '%s' "$TOKEN" | K2_DB_DAEMON_URL="$BASE_URL" K2_UA="$_K2_CONNECT_UA" python3 -c '
+        printf '%s' "$TOKEN" | K2_DB_DAEMON_URL="$BASE_URL" K2_UA="$_K2_CONNECT_UA" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="$(_k5_py_headers)" python3 -c '
 import json, os, sys, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+# No proxy and no redirect followed. Installed before the helper runs, so
+# the helper puts its session socket handler on this opener.
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()))
+exec(os.environ.pop("_K5_PY_HTTP"))
 req = urllib.request.Request(os.environ["K2_DB_DAEMON_URL"] + "/cli/tunnel/account-db", headers={
     "Authorization": "Bearer " + sys.stdin.read().strip(),
     "Accept": "application/json",
     "User-Agent": os.environ.get("K2_UA") or "k2-cli",
 })
 try:
-    with opener.open(req, timeout=5) as r:
+    with urllib.request.urlopen(k5_request(req), timeout=5) as r:
         d = json.loads(r.read(65536).decode("utf-8"))
 except Exception:
     sys.exit(0)
@@ -55980,18 +55983,23 @@ class _K2DBNoRedirect(_k2db_ur.HTTPRedirectHandler):
 
 def k2db_check(base, key, ua):
     # None when the base passed; else what failed.
-    opener = _k2db_ur.build_opener(K2TLSHandler(), _K2DBNoRedirect())
     req = _k2db_ur.Request(base + "/auth/v1/health", method="GET", headers={
         "apikey": key,
         "User-Agent": ua,
         "Accept": "application/json",
     })
+    # This one request follows no redirect: its own opener, then the
+    # block'"'"'s opener back for the requests after it.
+    prev = _k2db_ur._opener
+    _k2db_ur.install_opener(_k2db_ur.build_opener(K2TLSHandler(), _K2DBNoRedirect()))
     try:
-        resp = opener.open(k5_request(req), timeout=10)
+        resp = _k2db_ur.urlopen(k5_request(req), timeout=10)
     except _k2db_ue.HTTPError as e:
         return k2db_verdict(base, e.code, e.headers.get("X-K2-DB"), e.headers.get("Location"), b"")
     except Exception as e:
         return "could not reach it: %s" % e
+    finally:
+        _k2db_ur.install_opener(prev)
     with resp:
         status = resp.status
         mark, loc = resp.headers.get("X-K2-DB"), resp.headers.get("Location")

@@ -3376,4 +3376,47 @@ mod tests {
         assert_eq!(r.status, 413, "{}", r.body);
         assert_eq!(stub.seen(), before);
     }
+
+    /// Feedback 39aecf94: a browser's upload POST whose request head
+    /// arrives in two reads (a long head split across TCP segments or TLS
+    /// records on the way through the tunnel; Firefox sends a long one)
+    /// must still reach the daemon with its cookie and its whole body,
+    /// never be answered from the first half alone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn skin_gateway_upload_with_a_head_split_across_reads_reaches_the_daemon() {
+        let stub = start_stub().await;
+        let helper = start_helper(stub.port).await;
+        let cookie = login(helper).await;
+        let body = format!(
+            r#"{{"workspace":"docs","dir":".","filename":"a.pdf","base64":"{}"}}"#,
+            "QUJD".repeat(4096)
+        );
+        // Firefox's header order: Content-Length, Origin and Cookie come
+        // late in the head, so the first half holds none of them.
+        let first = format!(
+            "POST /cli/fs/upload-binary HTTP/1.1\r\nHost: {APP}\r\nUser-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0\r\nAccept: */*\r\nAccept-Language: en-US,en;q=0.5\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nReferer: https://{APP}/\r\n"
+        );
+        let second = format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n{SAME}Connection: keep-alive\r\n{cookie}Sec-Fetch-Dest: empty\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Site: same-origin\r\nPriority: u=0\r\n\r\n",
+            body.len()
+        );
+        let before = stub.seen().len();
+        let mut s = TcpStream::connect(("127.0.0.1", helper)).await.expect("connect helper");
+        s.write_all(first.as_bytes()).await.expect("write first half");
+        s.flush().await.expect("flush");
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        s.write_all(second.as_bytes()).await.expect("write second half");
+        s.write_all(body.as_bytes()).await.expect("write body");
+        let mut raw = Vec::new();
+        tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut raw))
+            .await
+            .expect("helper must answer and close within 10s")
+            .expect("read helper");
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let status = text.split_whitespace().nth(1).unwrap_or("").to_string();
+        assert_eq!(status, "200", "a split head must be proxied, not answered from its first half: {text}");
+        let seen = stub.seen();
+        assert_eq!(seen.len(), before + 1, "the upload reached the daemon once: {seen:?}");
+        assert_eq!(seen.last().map(String::as_str), Some("POST /cli/fs/upload-binary"));
+    }
 }

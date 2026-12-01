@@ -637,3 +637,83 @@ async fn the_door_answers_on_a_local_apps_front_port_app_up_or_down() {
     assert_eq!(s.status, 200, "{}", s.body);
     assert_eq!((s.json()["done"].clone(), s.json()["relPath"].clone()), (json!(true), json!("local/front.bin")));
 }
+
+/// Feedback 39aecf94: a guest whose role holds files:write but not
+/// files:read uploads through every upload door (single shot, chunked with
+/// its resume probe, and the resumable session with a Firefox-shaped
+/// preflight), and still can't list or read anything (no widening).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_write_only_guest_uploads_through_every_door_and_still_reads_nothing() {
+    use base64::Engine as _;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let env = setup(&[]);
+    let d = k2_daemon::test_harness::start(OWNER).await;
+    let port = d.port;
+    let tag = &uuid::Uuid::new_v4().to_string()[..6];
+    let ws = seed_ws(&env, &format!("wo{tag}"));
+    write(&ws.path, "secret.txt", b"not yours to read");
+    let (pass, _) = guest(port, &ws, &format!("wo{tag}"), &["thread:read", "files:write"]).await;
+
+    // Single shot.
+    let r = post(port, "/cli/fs/upload-binary", &pass, json!({ "workspace": ws.handle, "dir": "in", "filename": "one.pdf", "base64": b64(b"%PDF-1.4 one") })).await;
+    assert_eq!(r.status, 200, "upload-binary, write-only: {}", r.body);
+    assert_eq!(std::fs::read(ws.path.join("in/one.pdf")).expect("landed"), b"%PDF-1.4 one");
+
+    // Chunked: the resume probe first (as a client does), then two chunks.
+    let chunk = |extra: Value| {
+        let mut v = json!({ "workspace": ws.handle, "dir": "in", "filename": "two.bin", "upload_id": format!("wo-{tag}") });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+    let r = post(port, "/cli/fs/upload-chunk", &pass, chunk(json!({ "status": true }))).await;
+    assert_eq!((r.status, r.json()["received"].clone()), (200, json!(0)), "resume probe, write-only: {}", r.body);
+    let r = post(port, "/cli/fs/upload-chunk", &pass, chunk(json!({ "offset": 0, "base64": b64(b"abc"), "is_last": false, "total_bytes": 6 }))).await;
+    assert_eq!(r.status, 200, "chunk 0, write-only: {}", r.body);
+    let r = post(port, "/cli/fs/upload-chunk", &pass, chunk(json!({ "status": true }))).await;
+    assert_eq!((r.status, r.json()["received"].clone()), (200, json!(3)), "resume probe after a chunk: {}", r.body);
+    let r = post(port, "/cli/fs/upload-chunk", &pass, chunk(json!({ "offset": 3, "base64": b64(b"def"), "is_last": true }))).await;
+    assert_eq!((r.status, r.json()["done"].clone()), (200, json!(true)), "last chunk, write-only: {}", r.body);
+    assert_eq!(std::fs::read(ws.path.join("in/two.bin")).expect("landed"), b"abcdef");
+
+    // The resumable session, with the preflight Firefox sends (lower-case,
+    // comma-joined request headers) and its status read before the PUT.
+    let data = b"three, through the door".to_vec();
+    let r = post(port, "/cli/fs/upload/create", &pass, json!({ "workspace": ws.handle, "dir": "in", "filename": "three.txt", "size": data.len(), "sha256": sha(&data) })).await;
+    assert_eq!(r.status, 200, "upload/create, write-only: {}", r.body);
+    let up = r.json();
+    let (id, url, token) = (up["uploadId"].as_str().unwrap().to_string(), up["url"].as_str().unwrap().to_string(), up["transferToken"].as_str().unwrap().to_string());
+    let o = door(
+        port,
+        "OPTIONS",
+        &url,
+        None,
+        &[
+            ("Origin", "https://app.example.k2.dev".to_string()),
+            ("Access-Control-Request-Method", "PUT".into()),
+            ("Access-Control-Request-Headers", "authorization,content-range,k2-content-sha256".into()),
+        ],
+        b"",
+    )
+    .await;
+    assert_eq!(o.status, 204, "{:?}", String::from_utf8_lossy(&o.body));
+    let allowed = o.h("Access-Control-Allow-Headers").expect("allow headers").to_ascii_lowercase();
+    for h in ["authorization", "content-range", "k2-content-sha256"] {
+        assert!(allowed.contains(h), "{h} not allowed: {allowed}");
+    }
+    let g = door(port, "GET", &url, Some(&token), &[], b"").await;
+    assert_eq!(g.status, 200, "door status, write-only: {:?}", String::from_utf8_lossy(&g.body));
+    let r = put(port, &url, &token, 0, &data, data.len()).await;
+    assert_eq!(r.status, 200, "door PUT, write-only: {:?}", String::from_utf8_lossy(&r.body));
+    let c = door(port, "POST", &format!("{url}/complete"), Some(&token), &[], json!({ "sha256": sha(&data) }).to_string().as_bytes()).await;
+    assert_eq!(c.status, 200, "complete, write-only: {:?}", String::from_utf8_lossy(&c.body));
+    assert_eq!(std::fs::read(ws.path.join("in/three.txt")).expect("landed"), data);
+    let s = get(port, "/cli/fs/upload/status", &pass, &format!("uploadId={id}")).await;
+    assert_eq!((s.status, s.json()["done"].clone()), (200, json!(true)), "{}", s.body);
+
+    // No widening: still nothing to list or read, its own uploads included.
+    for (route, q) in [("/cli/fs/read-dir", "path=in"), ("/cli/fs/read-file", "path=secret.txt"), ("/cli/fs/read-file", "path=in/three.txt")] {
+        let r = get(port, route, &pass, &format!("workspace={}&{q}", enc(&ws.handle))).await;
+        assert_eq!(r.status, 403, "{route} {q}: {}", r.body);
+        assert!(r.body.contains("missing capability files:read"), "{route} {q}: {}", r.body);
+    }
+}

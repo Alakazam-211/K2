@@ -46184,8 +46184,8 @@ from the file or its stdin, so the value never goes on a command line
 (ps shows command lines to every user) or into your transcript.
 Removed after --ttl (90s, 10m or seconds; default 60s, 5s to 1h) or with
 --done; a `< file` redirect opens it at once, so a sudo prompt after that
-is fine. --secret NAME works too. Fetch-only secrets are refused (use k2
-vault fetch); the refusal says who can widen it.
+is fine. --secret NAME works too. Fetch-only secrets are refused (use
+k2 vault fetch); the refusal says who can widen it.
 
 --wait 10m (90s, 2h, at most 24h): if the secret isn't there yet and an
 open Thread card for NAME was asked by this session or is in the chat it
@@ -48078,8 +48078,8 @@ CALLING IT OFF
 
 REFUSALS (code: what to do)
   move_key_wrong         the file was made for another move key: compare the
-                         fingerprints; export again to this box's key (k2
-                         migrate status shows it; begin only if it expired)
+                         fingerprints; export again to this box's key
+                         (k2 migrate status shows it; begin only if it expired)
   move_stale             a vault.db of the SAME vault on this box is newer than
                          the file (the old box was unfrozen and wrote, and that
                          vault.db reached this box): export again (the same
@@ -104987,8 +104987,8 @@ FLAGS
                          to the mail server right away; if that fails it says
                          so, the old number holds, and K2 tries again within the
                          hour. Copies still waiting from before keep their turn.
-                         k2 hostmail config shows both under forwarding, and k2
-                         hostmail forward show shows them with a mailbox's count.
+                         k2 hostmail config shows both under forwarding, and
+                         k2 hostmail forward show shows them with a mailbox's count.
                          Neither changes what K2 pauses for refusals: a mailbox
                          that sends more reaches those limits sooner.
                          If copies a day is more than 24 times copies an hour,

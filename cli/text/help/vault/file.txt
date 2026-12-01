@@ -8,8 +8,8 @@ from the file or its stdin, so the value never goes on a command line
 (ps shows command lines to every user) or into your transcript.
 Removed after --ttl (90s, 10m or seconds; default 60s, 5s to 1h) or with
 --done; a `< file` redirect opens it at once, so a sudo prompt after that
-is fine. --secret NAME works too. Fetch-only secrets are refused (use k2
-vault fetch); the refusal says who can widen it.
+is fine. --secret NAME works too. Fetch-only secrets are refused (use
+k2 vault fetch); the refusal says who can widen it.
 
 --wait 10m (90s, 2h, at most 24h): if the secret isn't there yet and an
 open Thread card for NAME was asked by this session or is in the chat it

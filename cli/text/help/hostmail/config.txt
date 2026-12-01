@@ -104,8 +104,8 @@ FLAGS
                          to the mail server right away; if that fails it says
                          so, the old number holds, and K2 tries again within the
                          hour. Copies still waiting from before keep their turn.
-                         k2 hostmail config shows both under forwarding, and k2
-                         hostmail forward show shows them with a mailbox's count.
+                         k2 hostmail config shows both under forwarding, and
+                         k2 hostmail forward show shows them with a mailbox's count.
                          Neither changes what K2 pauses for refusals: a mailbox
                          that sends more reaches those limits sooner.
                          If copies a day is more than 24 times copies an hour,

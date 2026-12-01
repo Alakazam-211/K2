@@ -71,8 +71,8 @@ CALLING IT OFF
 
 REFUSALS (code: what to do)
   move_key_wrong         the file was made for another move key: compare the
-                         fingerprints; export again to this box's key (k2
-                         migrate status shows it; begin only if it expired)
+                         fingerprints; export again to this box's key
+                         (k2 migrate status shows it; begin only if it expired)
   move_stale             a vault.db of the SAME vault on this box is newer than
                          the file (the old box was unfrozen and wrote, and that
                          vault.db reached this box): export again (the same

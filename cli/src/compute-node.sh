@@ -1171,7 +1171,13 @@ for s in shared:
                 esac
             done
             [ -n "$offer" ] || { echo "usage: k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]" >&2; exit 2; }
-            _compute_call POST /cli/compute/shared/accept "$(_compute_json K2_CJ_offer="$offer" K2_CJ_workspaces="$wss" K2_CJ_workspace="$ws")" tcp
+            # Only the owner accepts, in person: a confirm bound to the offer.
+            # An agent sends none and gets needs_person (a card for the owner).
+            local tok=""
+            if ! _envn_any HOOK_SOCK HOOK_TOKEN; then
+                tok="$(_vault_confirm_token compute-trust "share-accept:$offer" "accept a shared machine")" || exit 3
+            fi
+            _compute_call POST /cli/compute/shared/accept "$(_compute_json K2_CJ_offer="$offer" K2_CJ_workspaces="$wss" K2_CJ_workspace="$ws" K2_CJ_confirmToken="$tok")" tcp
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("note",""))'
             ;;

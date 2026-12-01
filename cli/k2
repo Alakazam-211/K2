@@ -35687,8 +35687,9 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
   k2 compute shared [--json]   offers to this server, and nodes shared with it
   k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]
   k2 compute shared decline <offer>    k2 compute shared leave <node>
-                   the owner, an Admin, or an agent with "Allow managing
-                   compute nodes" (its own workspace: --workspaces this)
+                   accept: the owner, in person (a confirm); an agent
+                   asks (needs_person: a card for the owner). decline,
+                   leave: the owner, an Admin or that agent
   k2 compute share settings [--by-assign on|off] [--offers-in on|off]
                    [--seat-requests on|off]   the switches (a person;
                    on for the first two is the owner's, with a confirm)
@@ -39927,7 +39928,13 @@ for s in shared:
                 esac
             done
             [ -n "$offer" ] || { echo "usage: k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]" >&2; exit 2; }
-            _compute_call POST /cli/compute/shared/accept "$(_compute_json K2_CJ_offer="$offer" K2_CJ_workspaces="$wss" K2_CJ_workspace="$ws")" tcp
+            # Only the owner accepts, in person: a confirm bound to the offer.
+            # An agent sends none and gets needs_person (a card for the owner).
+            local tok=""
+            if ! _envn_any HOOK_SOCK HOOK_TOKEN; then
+                tok="$(_vault_confirm_token compute-trust "share-accept:$offer" "accept a shared machine")" || exit 3
+            fi
+            _compute_call POST /cli/compute/shared/accept "$(_compute_json K2_CJ_offer="$offer" K2_CJ_workspaces="$wss" K2_CJ_workspace="$ws" K2_CJ_confirmToken="$tok")" tcp
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("note",""))'
             ;;
@@ -64525,7 +64532,7 @@ cmd_schema() {
     {
       "name": "compute shared",
       "usage": "k2 compute shared [accept <offer> [--workspaces this|all|none] [--workspace WS]|decline <offer>|leave <node>] [--json]",
-      "description": "Nodes other servers offered or shared with this server. The owner, an Admin, or an agent with Allow managing compute nodes (its own workspace only) accepts, declines or leaves.",
+      "description": "Nodes other servers offered or shared with this server. Only the owner accepts, in person (a confirm); an agent with Allow managing compute nodes asks, on a card for the owner. The owner, an Admin or that agent declines or leaves.",
       "args": [],
       "flags": [
         {"name": "--workspaces", "arg": "this|all|none", "description": "Who may use it: this workspace, every workspace that uses compute (a person only), or decide later."},
@@ -79732,10 +79739,14 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
     k2 compute shared accept <offer> [--workspaces this|all|none]
     k2 compute shared decline <offer>
     k2 compute shared leave <node>
-    The owner, an Admin, or an agent with "Allow managing compute nodes"
-    (its own workspace only; all is a person's: needs_person) decides. An
-    agent can accept with no person present; that workspace's jobs then
-    run where the machine's owner (its root) sees everything they do.
+    Only this server's owner accepts, in person (a confirm; not from a
+    phone): the machine's owner and its admins (its root) see everything
+    the jobs there do. An agent with "Allow managing compute nodes" asks
+    with the same command: it answers needs_person and puts the offer on
+    a card for the owner, naming the server, the machine, the share and
+    who sees the jobs; the owner's accept gives that agent's workspace the
+    machine. Declining or leaving only narrows: the owner, an Admin or
+    that agent may.
     k2 compute share settings --offers-in on    take offers (off by default)
     Turning --offers-in or --by-assign on is the owner's, in person (it
     asks for a confirm); off is a plain switch, the owner's or an Admin's.

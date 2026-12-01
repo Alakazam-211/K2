@@ -621,8 +621,9 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
   k2 compute shared [--json]   offers to this server, and nodes shared with it
   k2 compute shared accept <offer> [--workspaces this|all|none] [--workspace WS]
   k2 compute shared decline <offer>    k2 compute shared leave <node>
-                   the owner, an Admin, or an agent with "Allow managing
-                   compute nodes" (its own workspace: --workspaces this)
+                   accept: the owner, in person (a confirm); an agent
+                   asks (needs_person: a card for the owner). decline,
+                   leave: the owner, an Admin or that agent
   k2 compute share settings [--by-assign on|off] [--offers-in on|off]
                    [--seat-requests on|off]   the switches (a person;
                    on for the first two is the owner's, with a confirm)

@@ -640,6 +640,20 @@ pub fn inbox_list(conn: &Connection) -> Vec<InboxRow> {
     st.query_map([], inbox_from).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
 }
 
+/// `workspaces` while an offer waits and an agent asked for it (its
+/// workspace in `workspace_id`); the owner's accept replaces both.
+pub const ASKED: &str = "asked";
+
+/// An agent asks the owner to accept waiting offer `id` for workspace `ws`.
+pub fn set_inbox_asked(conn: &Connection, id: &str, ws: &str, now: i64) -> Result<(), String> {
+    conn.execute(
+        "UPDATE compute_share_inbox SET workspaces = ?2, workspace_id = ?3, updated_at = ?4 WHERE id = ?1 AND state = 'offered'",
+        params![id, ASKED, ws, now],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
 /// Offers `owner_peer_fp` made here since `since` (every state).
 pub fn new_offers_since(conn: &Connection, owner_peer_fp: &str, since: i64) -> i64 {
     conn.query_row(

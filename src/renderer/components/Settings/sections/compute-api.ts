@@ -846,6 +846,8 @@ export interface SharedRow {
   node: { name: string; os: string; arch: string; cpus: number; memGb: number }
   state: string
   workspaces?: string | null
+  /** While waiting: the workspace whose agent asked (workspaces = 'asked'). */
+  workspaceId?: string | null
   nodeId?: string | null
   card: { title: string; body: string }
 }
@@ -861,8 +863,23 @@ export async function fetchShared(): Promise<SharedList> {
   return daemonCliGet<SharedList>(primaryScope(), 'compute/shared')
 }
 
+/** Accept an offer: only this server's owner, in person (the daemon
+ *  refuses anyone else). Here that is Touch ID on the server's own Mac;
+ *  elsewhere the terminal command asks for the login or vault password. */
 export async function acceptShared(offer: string, workspaces: 'this' | 'all' | 'none', workspace?: string): Promise<{ note: string }> {
-  return daemonCliPost(primaryScope(), 'compute/shared/accept', workspace ? { offer, workspaces, workspace } : { offer, workspaces })
+  const secretId = `share-accept:${offer}`
+  const start = await daemonCliPost<{ methods?: string[] }>(primaryScope(), 'vault/confirm/start', { action: 'compute-trust', secretId })
+  const methods = Array.isArray(start?.methods) ? start.methods : []
+  if (!methods.includes('local-auth')) {
+    throw new Error(`Only the owner accepts, in person: on the server's own Mac, or from a terminal outside ${PRODUCT_NAME} with ${CLI_NAME} compute shared accept ${offer}.`)
+  }
+  const { token } = await daemonCliPost<{ token: string }>(primaryScope(), 'vault/confirm/finish', {
+    action: 'compute-trust',
+    secretId,
+    method: 'local-auth',
+    label: 'accept a shared machine',
+  })
+  return daemonCliPost(primaryScope(), 'compute/shared/accept', { offer, workspaces, ...(workspace ? { workspace } : {}), confirmToken: token })
 }
 
 export async function declineShared(offer: string): Promise<{ ok: boolean }> {

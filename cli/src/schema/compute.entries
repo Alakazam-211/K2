@@ -732,7 +732,7 @@
     {
       "name": "compute shared",
       "usage": "k2 compute shared [accept <offer> [--workspaces this|all|none] [--workspace WS]|decline <offer>|leave <node>] [--json]",
-      "description": "Nodes other servers offered or shared with this server. The owner, an Admin, or an agent with Allow managing compute nodes (its own workspace only) accepts, declines or leaves.",
+      "description": "Nodes other servers offered or shared with this server. Only the owner accepts, in person (a confirm); an agent with Allow managing compute nodes asks, on a card for the owner. The owner, an Admin or that agent declines or leaves.",
       "args": [],
       "flags": [
         {"name": "--workspaces", "arg": "this|all|none", "description": "Who may use it: this workspace, every workspace that uses compute (a person only), or decide later."},

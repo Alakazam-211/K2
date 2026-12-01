@@ -175,6 +175,16 @@ fn file_and_approve(node: &str, who: &Who, extra: Value) -> String {
     r["offer"]["id"].as_str().unwrap().to_string()
 }
 
+/// The owner accepts offer `oid` in person (a confirm bound to it).
+fn owner_accept(oid: &str, workspaces: Option<&str>) -> Result<Value, (u16, String, String)> {
+    let tok = admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{ACCEPT_BOUND_PREFIX}{oid}")), "owner", "local-auth");
+    let mut b = json!({"offer": oid, "confirmToken": tok});
+    if let Some(w) = workspaces {
+        b["workspaces"] = w.into();
+    }
+    call(SHARED_ACCEPT, &Who::Owner, b, None)
+}
+
 fn offer_row(id: &str) -> sa::OfferRow {
     sa::offer(&k2_core::db::shared().lock(), id).expect("the offer")
 }
@@ -256,7 +266,7 @@ fn share_accept_assign_enrol() {
     assert!(card["body"].as_str().unwrap().starts_with(&format!("{OWNER} shares z13flow with this server: a Linux machine")), "{card}");
 
     // A person accepts (decide later).
-    let a = t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    let a = t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     assert!(a["note"].as_str().unwrap().contains("z13flow is connecting"), "{a}");
     assert_eq!(t.owner(|| offer_row(&oid)).state, "accepted");
 
@@ -439,9 +449,13 @@ fn the_partner_side_holds() {
     assert_eq!(from_owner(&good(&id(7))).unwrap_err().code, scodes::OFFERS_OFF);
 }
 
-/// D-4: who accepts. A person (any choice); an agent with "Allow managing
-/// compute nodes" for its own workspace only (`all` needs a person); an
-/// agent without it never.
+/// D-4 (Rosson 12-01, card #733): only this server's owner accepts, in
+/// person. An agent with "Allow managing compute nodes" asks: its accept
+/// answers `needs_person` and puts the named offer on a card for the owner;
+/// the owner's confirmed accept from that card gives the asking workspace
+/// the machine. Without the switch an agent gets `manage_off`; an Admin
+/// login `owner_only`, even with a confirm of its own; the owner with no
+/// confirm, `vault_confirm_required`.
 #[test]
 fn who_may_accept() {
     let _c = compute_on();
@@ -452,14 +466,26 @@ fn who_may_accept() {
     let e = t.partner(|| call(SHARED_ACCEPT, &agent(&plain), json!({"offer": oid}), None)).unwrap_err();
     assert_eq!((e.0, e.1.as_str()), (403, "manage_off"));
     let m = manager(&mgr_ws);
-    let e = t.partner(|| call(SHARED_ACCEPT, &agent(&mgr_ws), json!({"offer": oid, "workspaces": "all"}), Some(&m))).unwrap_err();
-    assert_eq!(e.1, scodes::NEEDS_PERSON);
+    let cards = t.partner(|| notes_with("accept-ask:"));
+    let e = t.partner(|| call(SHARED_ACCEPT, &agent(&mgr_ws), json!({"offer": oid, "workspaces": "this"}), Some(&m))).unwrap_err();
+    assert_eq!((e.0, e.1.as_str()), (403, scodes::NEEDS_PERSON), "an agent never accepts");
+    assert_eq!(t.partner(|| notes_with("accept-ask:")), cards + 1, "its accept puts a card in front of the owner");
+    let r = t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &oid).unwrap());
+    assert_eq!((r.state.as_str(), r.workspaces.as_deref(), r.workspace_id.as_deref()), ("offered", Some(sa::ASKED), Some(mgr_ws.as_str())));
     assert_eq!(t.owner(|| offer_row(&oid)).state, "sent", "nothing was answered");
-    let a = t.partner(|| call(SHARED_ACCEPT, &agent(&mgr_ws), json!({"offer": oid, "workspaces": "this"}), Some(&m))).unwrap();
+    let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
+    let ana_tok = admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{ACCEPT_BOUND_PREFIX}{oid}")), "connect:ana", "local-auth");
+    let e = t.partner(|| call(SHARED_ACCEPT, &ana, json!({"offer": oid, "confirmToken": ana_tok}), None)).unwrap_err();
+    assert_eq!((e.0, e.1.as_str()), (403, compute::codes::OWNER_ONLY), "an Admin login, even with its own confirm");
+    let e = t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid}), None)).unwrap_err();
+    assert_eq!((e.0, e.1.as_str()), (403, "vault_confirm_required"), "the owner, in person only");
+    assert_eq!(t.owner(|| offer_row(&oid)).state, "sent", "still nothing answered");
+    // The owner accepts from the card: the asking workspace gets the machine.
+    let a = t.partner(|| owner_accept(&oid, None)).unwrap();
     assert_eq!(a["state"], "accepted");
     let r = t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &oid).unwrap());
     assert_eq!((r.workspaces.as_deref(), r.workspace_id.as_deref()), (Some("this"), Some(mgr_ws.as_str())));
-    assert_eq!(t.owner(|| offer_row(&oid)).accepted_by.as_deref(), Some(&*format!("{PARTNER}:agent")));
+    assert_eq!(t.owner(|| offer_row(&oid)).accepted_by.as_deref(), Some(&*format!("{PARTNER}:person")));
 }
 
 /// D-5: a code only for an offer accepted from that owner.
@@ -479,7 +505,7 @@ fn codes_only_for_accepted_offers() {
     assert_eq!(t.owner(|| offer_row(&o2)).state, "declined");
     test_seams::reset_rate();
     assert_eq!(t.partner(|| receive(&t.owner_peer.fingerprint, OWNER, KIND_CODE, &json!({"offerId": o2}))).unwrap_err().code, scodes::NO_OPEN_OFFER, "declined: nothing");
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": o1, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&o1, Some("none"))).unwrap();
     // Another peer asking for the accepted offer's code: nothing.
     let stranger = peer("stranger", "stranger.k2.dev");
     test_seams::reset_rate();
@@ -571,7 +597,7 @@ fn changes_and_leaving() {
     let t = two();
     let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
     let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| try_assign(&oid)).unwrap();
     admin_cmds(&node.id);
     // The node lists the line active: the offer is active.
@@ -629,7 +655,7 @@ fn a_leave_waits_for_the_owner() {
     let t = two();
     let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
     let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| try_assign(&oid)).unwrap();
     // Placement only ever looks at nodes a workspace holds a grant on
     // (compute_place: "only nodes this workspace holds a grant on"), so no
@@ -735,7 +761,7 @@ fn the_switch_off_stops_everything() {
     });
     let signed = t.owner(|| file_and_approve("a1", &Who::Owner, json!({})));
     let accepted = t.owner(|| file_and_approve("a2", &Who::Owner, json!({})));
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": accepted, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&accepted, Some("none"))).unwrap();
     // A third, still waiting for the owner's approval.
     let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "a3", "with": PARTNER}), None)).unwrap();
     let req3 = r["request"]["id"].as_str().unwrap().to_string();
@@ -840,7 +866,7 @@ fn an_accepted_offer_can_be_withdrawn_before_it_lands() {
     let t = two();
     let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
     let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| call(SHARE_WITHDRAW, &Who::Owner, json!({"offer": oid}), None)).unwrap();
     assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
     assert_eq!(t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &oid).unwrap()).state, "withdrawn");
@@ -861,7 +887,7 @@ fn decide_later_gives_no_workspace_the_node() {
         workspace("a", false, false);
         workspace("b", false, true);
     });
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| try_assign(&oid)).unwrap();
     // Placement only ever looks at nodes a workspace holds a grant on
     // (compute_place: "only nodes this workspace holds a grant on"), so no
@@ -937,14 +963,14 @@ fn offers_off_closes_stored_offers() {
     t.owner(|| owned_node("a2", "policy", FEATURES));
     let waiting = t.owner(|| file_and_approve("a1", &Who::Owner, json!({})));
     let accepted = t.owner(|| file_and_approve("a2", &Who::Owner, json!({})));
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": accepted, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&accepted, Some("none"))).unwrap();
     t.owner(|| try_assign(&accepted)).unwrap();
     let binding = t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &accepted).unwrap().code_binding.unwrap());
     let node2_fp = t.owner(|| store::live_node_by_name(&k2_core::db::shared().lock(), "a2").unwrap().fingerprint);
     t.partner(|| call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": false}), None)).unwrap();
     let list = t.partner(|| call(SHARED, &Who::Owner, json!({}), None)).unwrap();
     assert!(list["offers"].as_array().unwrap().is_empty(), "not listed: {list}");
-    let e = t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": waiting, "workspaces": "none"}), None)).unwrap_err();
+    let e = t.partner(|| owner_accept(&waiting, Some("none"))).unwrap_err();
     assert_eq!(e.1, scodes::OFFERS_OFF);
     assert_eq!(t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &waiting).unwrap()).state, "offered", "nothing accepted");
     test_seams::reset_rate();
@@ -962,7 +988,7 @@ fn a_withdraw_is_never_undone() {
     let t = two();
     t.owner(|| owned_node("z13flow", "policy", FEATURES));
     let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
-    t.partner(|| call(SHARED_ACCEPT, &Who::Owner, json!({"offer": oid, "workspaces": "none"}), None)).unwrap();
+    t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     let o = t.owner(|| offer_row(&oid));
     t.owner(|| call(SHARE_WITHDRAW, &Who::Owner, json!({"offer": oid}), None)).unwrap();
     t.owner(|| next_try(&o, "the node is offline"));

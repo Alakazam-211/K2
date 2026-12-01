@@ -822,8 +822,8 @@ fn announce_offer(r: &InboxRow) {
             None,
             "compute node offered",
             &format!(
-                "[compute] {title}: {}. You can accept it for this workspace without a person: {CLI_NAME} compute shared accept {} --workspaces this (or decline). \
-                 If you do, this workspace's jobs run on that machine, and {}'s admins (its root) can see everything those jobs do: their files, commands and output.",
+                "[compute] {title}: {}. Only this server's owner accepts, in person. To ask them for this workspace: {CLI_NAME} compute shared accept {} (it puts a card in front of them). \
+                 If they accept, this workspace's jobs run on that machine, and {}'s admins (its root) can see everything those jobs do: their files, commands and output.",
                 r.node.name, r.id, r.owner_host
             ),
         );
@@ -1411,6 +1411,16 @@ fn open_inbox(id: &str) -> R<InboxRow> {
 }
 
 /// `POST /cli/compute/shared/accept {offer, workspaces: this|all|none, workspace?}`.
+/// The confirm a person gives to accept an offer: compute-trust, bound to
+/// `share-accept:<offer id>` (the sheet names the offer from its row).
+pub(crate) const ACCEPT_BOUND_PREFIX: &str = "share-accept:";
+
+/// `POST /cli/compute/shared/accept {offer, workspaces?, workspace?, confirmToken?}`.
+/// Only this server's owner accepts, in person, with a fresh confirm
+/// (Rosson 12-01, card #733): the machine's owner and its admins can see
+/// every job that runs there. An agent with "Allow managing compute nodes"
+/// never accepts: its accept puts the named offer on a card for the owner
+/// and answers `needs_person`. An Admin login: `owner_only`.
 fn shared_accept(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let (by, agent_ws) = partner_decider(who, mgr)?;
     if !by_assign_on() {
@@ -1421,27 +1431,39 @@ fn shared_accept(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     }
     let v = json_body(body)?;
     let id = s(&v, "offer").ok_or_else(|| no(admin::codes::BAD_ARGS, 400, "name the offer"))?.to_string();
-    let choice = s(&v, "workspaces").unwrap_or(if agent_ws.is_some() { "this" } else { "none" }).to_string();
-    let ws = match (choice.as_str(), &agent_ws) {
-        ("all", Some(_)) => {
-            return Err(no(
-                scodes::NEEDS_PERSON,
-                403,
-                concat!("only a person gives every workspace a shared machine: accept with --workspaces this, or ask your person (", k2_core::cli_name!(), " compute shared accept <offer> --workspaces all)"),
-            ))
-        }
-        ("this", Some(w)) => Some(w.clone()),
-        ("this", None) => Some(s(&v, "workspace").ok_or_else(|| no(admin::codes::BAD_ARGS, 400, "outside a workspace, name it (--workspace) or use --workspaces all|none"))?.to_string()),
-        ("all" | "none", _) => None,
+    let row = open_inbox(&id)?;
+    if let Some(ws) = agent_ws {
+        ask_owner_to_accept(&row, &ws, &by)?;
+        return Err(no(
+            scodes::NEEDS_PERSON,
+            403,
+            "only this server's owner accepts a shared machine, in person: your request is on a card for them (Settings → Cores → Compute → Shared with you)",
+        ));
+    }
+    if !who.is_owner() {
+        return Err(crate::compute_routes::owner_only());
+    }
+    let via = crate::compute_trust::take_confirm(who, &v, k2_core::compute::trust::CONFIRM_TRUST, &format!("{ACCEPT_BOUND_PREFIX}{id}"))?;
+    // A card an agent raised names its workspace: the owner's accept gives
+    // that workspace the machine unless it says otherwise.
+    let asked = (row.workspaces.as_deref() == Some(sa::ASKED)).then(|| row.workspace_id.clone()).flatten();
+    let choice = s(&v, "workspaces").unwrap_or(if asked.is_some() { "this" } else { "none" }).to_string();
+    let ws = match choice.as_str() {
+        "this" => Some(
+            s(&v, "workspace")
+                .map(str::to_string)
+                .or(asked)
+                .ok_or_else(|| no(admin::codes::BAD_ARGS, 400, "name the workspace (--workspace), or use --workspaces all|none"))?,
+        ),
+        "all" | "none" => None,
         _ => return Err(no(admin::codes::BAD_ARGS, 400, "--workspaces is this, all or none")),
     };
-    let row = open_inbox(&id)?;
-    fed_send(&row.owner_peer_fp, KIND_ACCEPT, json!({"offerId": row.id, "controllerFp": my_compute_fp()?, "by": if agent_ws.is_some() { "agent" } else { "person" }}))?;
+    fed_send(&row.owner_peer_fp, KIND_ACCEPT, json!({"offerId": row.id, "controllerFp": my_compute_fp()?, "by": "person"}))?;
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
         sa::set_inbox_decided(&conn, &row.id, "accepted", &by, Some(&choice), ws.as_deref(), now()).map_err(db_err)?;
-        store::record_event(&conn, &by, "shared_accept", None, ws.as_deref(), None, json!({"offer": row.id, "owner": row.owner_host, "node": row.node.name, "workspaces": choice}));
+        store::record_event(&conn, &by, "shared_accept", None, ws.as_deref(), None, json!({"offer": row.id, "owner": row.owner_host, "node": row.node.name, "workspaces": choice, "via": via}));
     }
     k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "share_assign"}));
     let name = {
@@ -1451,6 +1473,46 @@ fn shared_accept(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     };
     Ok(json!({"ok": true, "offer": row.id, "state": "accepted",
         "note": format!("{name} is connecting. It's ready in about a minute: {CLI_NAME} compute run {name} -- <command>, or let {} pick a machine.", k2_core::brand::PRODUCT_NAME)}))
+}
+
+/// An agent asks the owner to accept `row` for its workspace: the request
+/// is kept on the offer (its workspace) and a card goes to this server's
+/// people, naming the server, the machine, the share, and who sees the
+/// jobs there. Asking again is harmless (the same card).
+fn ask_owner_to_accept(row: &InboxRow, ws: &str, by: &str) -> R<()> {
+    let (title, body) = sa::offer_card(&row.owner_host, &row.node, &row.limits, row.for_secs, now());
+    let project = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        sa::set_inbox_asked(&conn, &row.id, ws, now()).map_err(db_err)?;
+        store::record_event(&conn, by, "shared_accept_asked", None, Some(ws), None, json!({"offer": row.id, "owner": row.owner_host, "node": row.node.name}));
+        k2_core::db::schema::Project::get(&conn, ws).map(|p| p.name).unwrap_or_else(|_| ws.to_string())
+    };
+    tell_people(
+        &format!("accept-ask:{}", row.id),
+        &format!(
+            "The agent of {project} asks you to accept: {title}. {} If you accept, {project}'s jobs run on that machine, and {}'s admins (its root) can see everything they do. Only you accept, in person: Settings → Cores → Compute → Shared with you, or {CLI_NAME} compute shared accept {} --workspaces this --workspace {ws}",
+            body.replace('\n', " "),
+            row.owner_host,
+            row.id
+        ),
+    );
+    Ok(())
+}
+
+/// The confirm sheet's words for accepting offer `id` (from its row, never
+/// the caller's label). `Err`: no open offer by that id, so no token.
+pub(crate) fn accept_reason(id: &str) -> Result<String, &'static str> {
+    let db = k2_core::db::try_shared().ok_or("the store isn't open")?;
+    let conn = db.lock();
+    let r = sa::inbox(&conn, id).filter(|r| r.state == "offered").ok_or("no offer waits under that id")?;
+    Ok(format!(
+        "accept {} from {}: its jobs here are seen by {}'s admins (their root); share: {}",
+        r.node.name,
+        r.owner_host,
+        r.owner_host,
+        sa::offer_card(&r.owner_host, &r.node, &r.limits, r.for_secs, now()).1.replace('\n', " ")
+    ))
 }
 
 fn shared_decline(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {

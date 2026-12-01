@@ -220,7 +220,7 @@ export function SharedWithYou(): React.JSX.Element {
   const [settings, setSettings] = useState<ShareSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [choice, setChoice] = useState<Record<string, 'all' | 'none'>>({})
+  const [choice, setChoice] = useState<Record<string, 'this' | 'all' | 'none'>>({})
 
   const load = useCallback(async () => {
     try {
@@ -303,18 +303,35 @@ export function SharedWithYou(): React.JSX.Element {
               {line}
             </p>
           ))}
+          {o.workspaces === 'asked' && o.workspaceId ? (
+            <p className={`type-hint ${secondary}`} data-testid={`compute-shared-asked-${o.id}`}>
+              An agent asked for this machine for its workspace ({o.workspaceId}). Only you accept; its owner&apos;s admins can see that workspace&apos;s jobs there.
+            </p>
+          ) : null}
           <div className={`type-hint ${secondary} flex flex-wrap items-center gap-3`}>
             <span>Who may use it:</span>
+            {o.workspaces === 'asked' && o.workspaceId ? (
+              <label className="flex items-center gap-1">
+                <Radio name={`who-${o.id}`} checked={(choice[o.id] ?? 'this') === 'this'} onChange={() => setChoice({ ...choice, [o.id]: 'this' })} aria-label="The workspace that asked" /> The
+                workspace that asked
+              </label>
+            ) : null}
             <label className="flex items-center gap-1">
-              <Radio name={`who-${o.id}`} checked={(choice[o.id] ?? 'none') === 'all'} onChange={() => setChoice({ ...choice, [o.id]: 'all' })} aria-label="Every workspace that uses compute" /> Every
+              <Radio name={`who-${o.id}`} checked={(choice[o.id] ?? (o.workspaces === 'asked' ? 'this' : 'none')) === 'all'} onChange={() => setChoice({ ...choice, [o.id]: 'all' })} aria-label="Every workspace that uses compute" /> Every
               workspace that uses compute
             </label>
             <label className="flex items-center gap-1">
-              <Radio name={`who-${o.id}`} checked={(choice[o.id] ?? 'none') === 'none'} onChange={() => setChoice({ ...choice, [o.id]: 'none' })} aria-label="Decide later" /> Decide later
+              <Radio name={`who-${o.id}`} checked={(choice[o.id] ?? (o.workspaces === 'asked' ? 'this' : 'none')) === 'none'} onChange={() => setChoice({ ...choice, [o.id]: 'none' })} aria-label="Decide later" /> Decide later
             </label>
           </div>
           <div className="flex gap-2">
-            <Button variant="accent" onClick={() => void act(async () => (await acceptShared(o.id, choice[o.id] ?? 'none')).note)}>
+            <Button
+              variant="accent"
+              onClick={() => void act(async () => {
+                const c = choice[o.id] ?? (o.workspaces === 'asked' ? 'this' : 'none')
+                return (await acceptShared(o.id, c, c === 'this' ? (o.workspaceId ?? undefined) : undefined)).note
+              })}
+            >
               Accept
             </Button>
             <Button variant="ghost" onClick={() => void act(async () => {

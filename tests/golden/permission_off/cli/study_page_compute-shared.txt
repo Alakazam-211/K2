@@ -245,10 +245,14 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
     k2 compute shared accept <offer> [--workspaces this|all|none]
     k2 compute shared decline <offer>
     k2 compute shared leave <node>
-    The owner, an Admin, or an agent with "Allow managing compute nodes"
-    (its own workspace only; all is a person's: needs_person) decides. An
-    agent can accept with no person present; that workspace's jobs then
-    run where the machine's owner (its root) sees everything they do.
+    Only this server's owner accepts, in person (a confirm; not from a
+    phone): the machine's owner and its admins (its root) see everything
+    the jobs there do. An agent with "Allow managing compute nodes" asks
+    with the same command: it answers needs_person and puts the offer on
+    a card for the owner, naming the server, the machine, the share and
+    who sees the jobs; the owner's accept gives that agent's workspace the
+    machine. Declining or leaving only narrows: the owner, an Admin or
+    that agent may.
     k2 compute share settings --offers-in on    take offers (off by default)
     Turning --offers-in or --by-assign on is the owner's, in person (it
     asks for a confirm); off is a plain switch, the owner's or an Admin's.

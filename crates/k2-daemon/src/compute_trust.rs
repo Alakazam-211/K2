@@ -269,6 +269,9 @@ fn trust_reason(b: &str) -> Result<String, &'static str> {
     if let Some(keys) = b.strip_prefix(crate::compute_share::SWITCH_BOUND_PREFIX) {
         return share_switch_reason(keys);
     }
+    if let Some(id) = b.strip_prefix(crate::compute_share::ACCEPT_BOUND_PREFIX) {
+        return crate::compute_share::accept_reason(id);
+    }
     if let Some((op, seat)) = seat_action_of(b) {
         let s = trust::seat(&conn, "owner", seat).ok_or("no seat by that id")?;
         return Ok(format!("{op} the CI seat {} of {} (lane {}, nodes {})", s.id, s.client_label, s.lane, s.nodes.join(", ")));

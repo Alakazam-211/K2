@@ -205,6 +205,12 @@ mail.system_from	"noreply"	shape
 mail.system_from_name	"Hub mail"	ok
 mail.postal	false	ok
 mail.postal	0	shape
+mail.postal_code	""	ok
+mail.postal_code	"Zz9"	shape
+mail.postal_code	"9zz"	shape
+mail.postal_code	"k5"	shape
+mail.postal_code	7	shape
+mail.postal_code	"zz9"	postal
 phone.bundle_id	"com.example.hub"	ok
 phone.bundle_id	"Com.Example"	shape
 phone.team_id	"ABCDE12345"	ok

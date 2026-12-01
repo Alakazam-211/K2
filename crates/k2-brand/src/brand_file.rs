@@ -94,6 +94,9 @@ use agent_file::Agent;
 #[path = "brand_file_look.rs"]
 mod look_file;
 
+#[path = "brand_file_mail.rs"]
+mod mail_file;
+
 /// Why this brand can't be built for `target_os` (cargo's
 /// `CARGO_CFG_TARGET_OS`), if it can't: a brand with `cli.no_bash` true has
 /// no command on Windows, which has only the shell CLI until the k5
@@ -159,7 +162,7 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
             "feedback",
         ],
     ),
-    ("mail", &["system_from", "system_from_name", "postal"]),
+    ("mail", &["system_from", "system_from_name", "postal", "postal_code"]),
     ("phone", &["bundle_id", "team_id", "push_topic"]),
     ("sew", &["call_name"]),
     ("agent", agent_file::TABLE_KEYS),
@@ -397,6 +400,8 @@ pub struct Fields {
     pub system_from_name: String,
     /// `mail.postal`: the brand's boxes may join Postal.
     pub postal: bool,
+    /// `mail.postal_code`: the brand's Postal code (brand_file_mail.rs). None: plain addresses.
+    pub postal_code: Option<String>,
     /// `phone.bundle_id`: the phone app's bundle id.
     pub phone_bundle_id: String,
     /// `phone.team_id`: the phone app's Apple team id.
@@ -1033,18 +1038,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
     let privacy = link("privacy", |f| &f.privacy)?;
     let dashboard = link("dashboard", |f| &f.dashboard)?;
     let feedback = link("feedback", |f| &f.feedback)?;
-    let system_from = inherit(
-        get_str(doc, "mail", "system_from", check_system_from)?,
-        b(|f| &f.system_from),
-        "mail.system_from",
-    )?;
-    let system_from_name = get_str(doc, "mail", "system_from_name", check_name)?
-        .unwrap_or_else(|| product.to_string());
-    let postal = inherit(
-        get_bool(doc, "mail", "postal")?,
-        base.map(|f| &f.postal),
-        "mail.postal",
-    )?;
+    let mail = mail_file::get_mail(doc, product, base)?;
     let phone_bundle_id = inherit(
         get_str(doc, "phone", "bundle_id", check_reverse_dns)?,
         b(|f| &f.phone_bundle_id),
@@ -1109,9 +1103,10 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         privacy,
         dashboard,
         feedback,
-        system_from,
-        system_from_name,
-        postal,
+        system_from: mail.system_from,
+        system_from_name: mail.system_from_name,
+        postal: mail.postal,
+        postal_code: mail.postal_code,
         phone_bundle_id,
         phone_team_id,
         push_topic,
@@ -1308,15 +1303,6 @@ fn check_email(v: &str, field: &str) -> Result<(), String> {
 /// (`<label>.<zone>`): each box sends from its own name, with SPF, DKIM
 /// and DMARC on it.
 pub const SERVER_SLOT: &str = "{server}";
-
-/// An email address whose domain is a domain or [`SERVER_SLOT`].
-fn check_system_from(v: &str, field: &str) -> Result<(), String> {
-    match v.split_once('@') {
-        Some((local, SERVER_SLOT)) => check_email(&format!("{local}@server.invalid"), field)
-            .map_err(|_| format!("{field} {v:?} must be an email address: <name>@{SERVER_SLOT} or <name>@<domain>")),
-        _ => check_email(v, field),
-    }
-}
 
 fn check_colour(v: &str, field: &str) -> Result<(), String> {
     let ok = v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|c| c.is_ascii_hexdigit());
@@ -1831,7 +1817,7 @@ pub mod mail {{
     /// The name on it.
     pub const SYSTEM_FROM_NAME: &str = {system_from_name:?};
     /// The brand's boxes may join Postal.
-    pub const POSTAL: bool = {postal};
+    pub const POSTAL: bool = {postal};{postal_code}
 }}
 
 /// `[phone]`: the phone app the brand's boxes pair with.
@@ -1890,6 +1876,7 @@ pub mod sew {{
         system_from = f.system_from,
         system_from_name = f.system_from_name,
         postal = f.postal,
+        postal_code = mail_file::render(f),
         bundle_id = f.phone_bundle_id,
         team_id = f.phone_team_id,
         push_topic = f.push_topic,
@@ -2898,6 +2885,7 @@ call_name = "Hub Calls"
             system_from: s("noreply@example.invalid"),
             system_from_name: s("Hub mail"),
             postal: false,
+            postal_code: None,
             phone_bundle_id: s("com.example.hub"),
             phone_team_id: s("ABCDE12345"),
             push_topic: s("com.example.hub.push"),

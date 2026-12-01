@@ -63,6 +63,11 @@ macro_rules! release_repo {
 /// default brand's when the file leaves it out ("Alakazam Labs" in ours).
 pub const COMPANY_NAME: &str = k2_brand::names::COMPANY;
 
+/// The brand's Postal code (`[mail] postal_code`): its boxes' Postal
+/// addresses are `handle::label.<code>.postal.bot`. None (ours):
+/// `handle::label.postal.bot`.
+pub const POSTAL_CODE: Option<&str> = k2_brand::mail::POSTAL_CODE;
+
 /// The server's own agent's default name: the brand file's
 /// `agent.server_name` (Kessel in ours; a brand that isn't ours names its
 /// own, or gets "Server Assistant").

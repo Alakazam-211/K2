@@ -411,7 +411,7 @@ TABLES = {
     "look": ("icons", "accent", "mark", "favicons"),
     "links": ("site", "support_email", "contact_email", "repo", "support_url", "terms", "privacy",
               "dashboard", "feedback"),
-    "mail": ("system_from", "system_from_name", "postal"),
+    "mail": ("system_from", "system_from_name", "postal", "postal_code"),
     "phone": ("bundle_id", "team_id", "push_topic"),
     "sew": ("call_name",),
     "agent": ("server_name", "server_handle"),
@@ -436,6 +436,7 @@ FIELD_SHAPES = {
     "links.repo": "url", "links.support_url": "url?",
     "links.terms": "url?", "links.privacy": "url?", "links.dashboard": "url?", "links.feedback": "url?",
     "mail.system_from": "from", "mail.system_from_name": "name", "mail.postal": "bool",
+    "mail.postal_code": "postalcode",
     "cli.no_bash": "bool",
     "phone.bundle_id": "rdns", "phone.team_id": "team", "phone.push_topic": "rdns",
     "sew.call_name": "name",
@@ -459,6 +460,10 @@ SETS_ON_PURPOSE = ("mail.postal", "phone.bundle_id", "phone.team_id", "phone.pus
 # The zones that are ours. A brand that isn't ours names no box, sign-in
 # edge, site or mail under them (crates/k2-brand's OUR_ZONES).
 OUR_ZONES = ("k2.dev", "k5.dev")
+# Postal codes no brand may take: postal-sdk's RESERVED_CODES and
+# RESERVED_LABELS (crates/k2-brand brand_file_mail.rs RESERVED_POSTAL_CODES,
+# the same list; its test reads this line).
+RESERVED_POSTAL_CODES = ("k2", "k5", "postal", "bot", "dev", "test", "example", "invalid", "local", "localhost", "brand", "www", "api", "app", "admin", "dashboard", "account", "billing", "k2c", "connect", "mail", "smtp", "ns1", "ns2", "status", "help", "support", "blog", "docs", "k2-relay-probe", "cert", "relay", "edge", "frps", "db", "db-staging", "supabase", "dl", "postalbot", "frp", "acme", "probe")
 # The control plane's canonical names vectors, the one copy in this repo:
 # its reservedLabels is the shared reserved list (crates/k2-brand reads the
 # same file).
@@ -674,6 +679,12 @@ def shape_problem(shape, v, ours):
         if bad is not None:
             return f"a list of domain names in lower case ({bad!r} is not one)"
         return None if len(set(v)) == len(v) else "a list of domain names, none twice"
+    if shape == "postalcode":
+        if not isinstance(v, str):
+            return 'a string ("" for none)'
+        if v in RESERVED_POSTAL_CODES:
+            return "a code that isn't reserved on the Postal network"
+        return None if v == "" or re.fullmatch(r"[a-z][a-z0-9]{1,15}", v) else 'a Postal code: 2 to 16 of a-z 0-9, a letter first ("" for none)'
     if shape == "offset":
         ok = isinstance(v, int) and not isinstance(v, bool) and (v == 0 or 4 <= v <= 120)
         return None if ok else "0 or 4 to 120 (the fixed ports 38471-38474 move by it)"
@@ -1366,6 +1377,14 @@ def field_findings_all(doc, ours, hosted, default, folder):
     out += shared_edge_key_findings(doc, folder or os.path.realpath("."))
     out += claim_key_findings(doc, ours, default, folder or os.path.realpath("."))
     out += reserved_findings(doc, ours)
+    # A Postal code needs Postal on (crates/k2-brand brand_file_mail.rs).
+    _, postal = field_value(doc, "mail.postal")
+    _, code = field_value(doc, "mail.postal_code")
+    if postal is None:
+        _, postal = field_value(default, "mail.postal")
+    if isinstance(code, str) and code and postal is False:
+        out.append(("mail.postal_code", "postal", f"{code!r} is set while mail.postal is false: a brand whose boxes "
+                                                  "don't join Postal has no Postal code (set it to \"\")"))
     if hosted and not ours:
         eids, elines = template_edge_keys()
         for k in (doc.get("zones") or {}).get("edge_keys") or []:

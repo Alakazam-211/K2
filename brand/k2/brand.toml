@@ -140,6 +140,10 @@ feedback = "https://feedback.akzm.k2.dev"
 system_from = "noreply@{server}"
 system_from_name = "K2"
 postal = true
+# The brand's code on Postal: a partner's boxes are handle::label.<code>.postal.bot
+# (2 to 16 of a-z 0-9, a letter first, registered with the Postal network).
+# "" (ours): handle::label.postal.bot.
+postal_code = ""
 
 # The phone app the brand's boxes pair with.
 [phone]

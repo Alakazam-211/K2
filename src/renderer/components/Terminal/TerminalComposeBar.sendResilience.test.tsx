@@ -134,6 +134,11 @@ describe('the Thread box keeps a message until it is safe', () => {
     expect(localStorage.getItem(draftKey())).toBe('typed before the lid closed')
     // Back in the box, not also waiting in the Thread.
     expect(outboxEntriesFor(outboxKey(primaryRoom().scope, 'sales'))).toEqual([])
+    // The refusal landed before the outbox write was on disk. Once that
+    // write and the refusal's delete are done, the words are still saved:
+    // the late "on disk" does not drop what the refusal brought back.
+    expect(await readPendingSends()).toEqual([])
+    expect(localStorage.getItem(draftKey())).toBe('typed before the lid closed')
   })
 
   it('with nowhere on disk for the outbox, the saved draft stays until the server has the message', async () => {

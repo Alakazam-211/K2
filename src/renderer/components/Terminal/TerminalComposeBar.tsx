@@ -1106,13 +1106,18 @@ export function TerminalComposeBar({
     const sentKey = draftKey
     const rawDraft = draft
     if (sentKey) keepStoredDraftRef.current = { key: sentKey, raw: rawDraft }
+    // A refusal can land before the outbox write is on disk: the late
+    // "on disk" must not drop the words the refusal brought back.
+    let restored = false
     const release = (): void => {
+      if (restored) return
       if (keepStoredDraftRef.current?.key === sentKey && keepStoredDraftRef.current.raw === rawDraft) {
         keepStoredDraftRef.current = null
       }
       releaseStoredDraft(sentKey, rawDraft)
     }
     const restore = (): void => {
+      restored = true
       if (keepStoredDraftRef.current?.key === sentKey && keepStoredDraftRef.current.raw === rawDraft) {
         keepStoredDraftRef.current = null
       }

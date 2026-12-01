@@ -268,15 +268,22 @@ fn shell_tab_needs_admin_body() -> String {
 /// The Member check on a live session under the requested key, before
 /// v2 spawn reattaches it or stops it to start another: a Member may
 /// reattach only a session it may use (its own, or an agent session), and
-/// replace (stop) only a session it owns. `None`: not a Member, nothing
-/// live, or allowed.
-pub(crate) fn member_live_check(req: &SpawnRequest, existing: &DaemonPtySession, alive: bool, matches: bool) -> Option<HandlerResult> {
+/// replace (stop) one only to start a program it may start (`requested`,
+/// an agent CLI: an agent tab after a harness switch respawns). `None`:
+/// not a Member, nothing live, or allowed.
+pub(crate) fn member_live_check(
+    req: &SpawnRequest,
+    existing: &DaemonPtySession,
+    alive: bool,
+    matches: bool,
+    requested: Option<&str>,
+) -> Option<HandlerResult> {
     let user = req.member_login.as_deref().filter(|_| req.opened_by_member)?;
     if !alive {
         return None;
     }
     let may_use = crate::session_origin::member_may_type(user, &existing.session_id, existing.program.as_deref());
-    let may_replace = matches || crate::session_origin::owns(user, &existing.session_id);
+    let may_replace = matches || crate::session_origin::member_may_start(requested, false);
     if may_use && may_replace {
         return None;
     }
@@ -938,6 +945,13 @@ fn attach_only_session(req: &SpawnRequest) -> HandlerResult {
     if !existing.is_child_alive() {
         return not_live();
     }
+    // 0.46.20: a login below Admin attaches only to a session it may type
+    // into, as the find-or-spawn path checks ([`member_live_check`]).
+    if let Some(user) = req.member_login.as_deref().filter(|_| req.opened_by_member) {
+        if !crate::session_origin::member_may_type(user, &existing.session_id, existing.program.as_deref()) {
+            return shell_tab_needs_admin();
+        }
+    }
     let live_cwd = existing
         .cwd
         .as_ref()
@@ -1104,7 +1118,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         // 0.46.20: a Member never reattaches, nor stops to replace, a live
         // session it may not use or doesn't own; checked before anything
         // under the key is touched.
-        if let Some(refused) = member_live_check(&req, existing, alive, matches) {
+        if let Some(refused) = member_live_check(&req, existing, alive, matches, command.as_deref()) {
             return refused;
         }
         if !matches {

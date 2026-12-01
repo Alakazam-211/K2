@@ -1752,3 +1752,41 @@ async fn a_members_env_never_reaches_its_agent_tab() {
     let admin = env_of("admin", None);
     assert!(admin.contains("K2_FLOOR_MARK=from-the-caller"), "an Admin's env still does");
 }
+
+/// 0.46.20: a Member asking for a live agent session under a different
+/// agent CLI (a harness switch) gets it respawned; asking for a plain
+/// shell there is refused before anything stops (the agent keeps running).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_members_harness_switch_respawns_and_a_shell_never_replaces() {
+    let _ = k2_core::db::init_for_tests();
+    let (home, ws) = clean_spawn_dir();
+    let shims = home.path().join("agent-shims-switch");
+    std::fs::create_dir_all(&shims).expect("shim dir");
+    for name in ["grok", "codex"] {
+        k2_core::test_env::write_executable(&shims.join(name), "#!/bin/sh\nexec cat\n");
+    }
+    let _shim = k2_core::test_env::EnvVar::set("K2_TEST_AGENT_SHIM_DIR", &shims);
+    let key = format!("tab-switch{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let body = |command: &str| serde_json::json!({ "agent_name": key, "cwd": ws, "command": command }).to_string().into_bytes();
+
+    let r = handle_v2_spawn_login(&body("grok"), false, None);
+    assert_eq!(r.status, "200 OK", "an Admin's agent tab: {}", r.body);
+    let first = crate::v2_session_map::lookup_by_agent_name(&key).expect("registered");
+
+    let r = handle_v2_spawn_login(&body("bash"), false, Some("mo".to_string()));
+    assert_eq!(r.status, "403 Forbidden", "a Member's shell under the agent's key: {}", r.body);
+    assert!(first.is_child_alive(), "the agent keeps running");
+    assert_eq!(crate::v2_session_map::lookup_by_agent_name(&key).expect("still").session_id, first.session_id);
+
+    let r = handle_v2_spawn_login(&body("codex"), false, Some("mo".to_string()));
+    assert_eq!(r.status, "200 OK", "a Member's harness switch: {}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_ne!(v["sessionId"].as_str(), Some(first.session_id.to_string().as_str()), "a new session: {v}");
+    let second = crate::v2_session_map::lookup_by_agent_name(&key).expect("respawned");
+    assert_eq!(second.program.as_deref().map(|p| p.ends_with("codex")), Some(true), "{:?}", second.program);
+
+    if let Some(s) = crate::v2_session_map::unregister(&key) {
+        s.kill();
+    }
+    first.kill();
+}

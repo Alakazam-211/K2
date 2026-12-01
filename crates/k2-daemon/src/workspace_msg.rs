@@ -112,6 +112,10 @@ pub enum MsgReason {
     /// The owner chose "Don't trust" for the recipient's folder: K2 starts
     /// no AI tool there. Permanent.
     FolderTrustDenied,
+    /// 0.46.20: a `/cli/workspace/msg` from a login below Admin (Member,
+    /// Voice & Chat) named a session it may not type into (a shell tab
+    /// someone else opened). Nothing was written. Permanent.
+    ShellTabNeedsAdmin,
 }
 
 impl MsgReason {
@@ -127,6 +131,7 @@ impl MsgReason {
             Self::HitlGateOpen => "hitl_gate_open",
             Self::FolderTrustPending => "folder_trust_pending",
             Self::FolderTrustDenied => "folder_trust_denied",
+            Self::ShellTabNeedsAdmin => crate::v2_spawn::SHELL_TAB_NEEDS_ADMIN,
         }
     }
 
@@ -162,6 +167,7 @@ impl MsgReason {
             Self::FolderTrustDenied => {
                 concat!("The owner chose \"Don't trust\" for the recipient's folder, so ", product_name!(), " starts no program there. They can change it in Settings → Workspaces → Folder trust.")
             }
+            Self::ShellTabNeedsAdmin => crate::v2_spawn::SHELL_TAB_NEEDS_ADMIN_WORDS,
         }
     }
 
@@ -179,6 +185,7 @@ impl MsgReason {
                 | Self::DormantNoWake
                 | Self::FolderTrustPending
                 | Self::FolderTrustDenied
+                | Self::ShellTabNeedsAdmin
         )
     }
 }
@@ -909,6 +916,10 @@ enum InjectOutcome {
     /// for Claude's Bypass Permissions accept menu (0.46.19), whose
     /// default is "No, exit".
     GateHold,
+    /// 0.46.20: the request is a login below Admin's and it may not type
+    /// into this session ([`crate::session_origin::member_may_deliver`]).
+    /// Nothing was written.
+    MemberFloor,
 }
 
 /// Composer 1a (D1/M1) — per-RESOLVED-session injection locks.
@@ -1269,6 +1280,7 @@ fn deliver_live_inner(
                     | "dormant_no_wake"
                     | "folder_trust_pending"
                     | "folder_trust_denied"
+                    | "shell_tab_needs_admin"
             );
             if permanent {
                 return result;
@@ -1863,6 +1875,7 @@ pub(crate) fn deliver_heartbeat_wake(
         InjectOutcome::PtyDied => Err(MsgReason::PtyDied.code()),
         InjectOutcome::Stalled => Err(MsgReason::PtyStalled.code()),
         InjectOutcome::GateHold => Err(MsgReason::HitlGateOpen.code()),
+        InjectOutcome::MemberFloor => Err(MsgReason::ShellTabNeedsAdmin.code()),
     }
 }
 
@@ -1900,6 +1913,12 @@ fn inject_and_submit_with_timeout_as(
     lock_timeout: Duration,
     untrusted: bool,
 ) -> InjectOutcome {
+    // 0.46.20: a `/cli/workspace/msg` from a login below Admin types only
+    // into a session that login may type into (never another person's
+    // shell tab).
+    if !crate::session_origin::member_may_deliver(&live.session_id(), live.0.program.as_deref()) {
+        return InjectOutcome::MemberFloor;
+    }
     // D1/D2 — acquire the per-session lock on the RESOLVED live session,
     // bounded by the deadline so a stuck holder can't pin this waiter.
     let lock = lock_for(&live.session_id());
@@ -2083,6 +2102,7 @@ pub fn send_message_after_spawn(session_id: &str, from: &str, text: &str, provid
         InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
         InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
         InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
+        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
     }
 }
 
@@ -2112,6 +2132,7 @@ pub fn send_message_to_session_with_command(
         InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
         InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
         InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
+        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
     })
 }
 
@@ -2128,6 +2149,7 @@ pub fn inject_cli_command(session_id: &SessionId, command: &str) -> Result<(), &
         InjectOutcome::PtyDied => Err(MsgReason::PtyDied.code()),
         InjectOutcome::Stalled => Err(MsgReason::PtyStalled.code()),
         InjectOutcome::GateHold => Err(MsgReason::HitlGateOpen.code()),
+        InjectOutcome::MemberFloor => Err(MsgReason::ShellTabNeedsAdmin.code()),
     }
 }
 
@@ -2393,6 +2415,7 @@ fn inject_cell(
         InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
         InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
         InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
+        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
     }
 }
 
@@ -2674,6 +2697,7 @@ fn wake_sidecar_and_fire(
         InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
         InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
         InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
+        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
     }
 }
 
@@ -2697,6 +2721,7 @@ fn inject_live(
             log_debug!("[msg/inject_live] injection lock stalled — pty_stalled");
             return MsgResponse::fail(MsgReason::PtyStalled);
         }
+        InjectOutcome::MemberFloor => return MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
         InjectOutcome::GateHold => {
             log_debug!("[msg/inject_live] a menu where Enter would answer is open (grok's gate, Claude's Bypass Permissions accept) — hitl_gate_open");
             return MsgResponse::fail(MsgReason::HitlGateOpen);
@@ -3014,6 +3039,7 @@ fn wake_and_fire(
             InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
             InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
             InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
+            InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
         };
     }
 
@@ -3216,6 +3242,7 @@ fn wake_and_fire(
             );
             MsgResponse::fail(MsgReason::HitlGateOpen)
         }
+        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
     }
 }
 

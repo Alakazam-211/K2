@@ -352,6 +352,58 @@ pub fn lifecycle_write_gate(token: Option<&str>, body: &[u8]) -> Option<crate::c
     body_session_gate("/cli/terminal/lifecycle-write", token, body)
 }
 
+thread_local! {
+    /// The login below Admin whose `/cli/workspace/msg` this thread runs
+    /// ([`with_member_delivery`]); `None` for everyone else.
+    static MEMBER_DELIVERY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` (a `/cli/workspace/msg` delivery) for `member`, a login below
+/// Admin: every write it makes into a live session passes
+/// [`member_may_deliver`] first.
+pub fn with_member_delivery<R>(member: Option<String>, f: impl FnOnce() -> R) -> R {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            MEMBER_DELIVERY.with(|c| *c.borrow_mut() = None);
+        }
+    }
+    let _clear = Clear;
+    MEMBER_DELIVERY.with(|c| *c.borrow_mut() = member);
+    f()
+}
+
+/// May this thread's delivery type into session `id` (running `program`)?
+/// Always, outside [`with_member_delivery`]; inside it, only where that
+/// login may type ([`member_may_type`]).
+pub fn member_may_deliver(id: &SessionId, program: Option<&str>) -> bool {
+    MEMBER_DELIVERY.with(|c| c.borrow().as_deref().is_none_or(|user| member_may_type(user, id, program)))
+}
+
+/// The floor for `/cli/workspace/msg` (both forms): a login below Admin's
+/// `command` is a composer command only (as `/cli/terminal/send-message`
+/// takes); `Ok` names the login to deliver as ([`with_member_delivery`]).
+/// `tokens` are every token the request carries (bearer and `?token`):
+/// any one that is a login below Admin puts the request under the floor.
+pub fn workspace_msg_floor(
+    tokens: &[Option<&str>],
+    params: &mut HashMap<String, String>,
+) -> Result<Option<String>, crate::cli_response::CliResponse> {
+    let Some(user) = tokens.iter().find_map(|t| below_admin_login(*t)) else {
+        return Ok(None);
+    };
+    match crate::workspace_msg::normalize_composer_slash_command(params.get("command").map_or("", String::as_str)) {
+        Ok(Some(c)) => {
+            params.insert("command".to_string(), c.to_string());
+        }
+        Ok(None) => {
+            params.remove("command");
+        }
+        Err(_) => return Err(refuse()),
+    }
+    Ok(Some(user))
+}
+
 /// The floor for `/cli/terminal/send-message` (a stamped message typed
 /// into a live session): a login below Admin sends only where it may type
 /// ([`member_may_type`]): its own sessions and agent Chats, never a shell
@@ -426,7 +478,7 @@ pub fn note_person_spawn(status: &str, body: &str, opener_label: Option<&str>, d
 /// `sessions/lookup-by-agent` (a session it may not use answers as not
 /// live). Any other path, or anyone else: unchanged.
 pub fn filter_listing(path: &str, token: Option<&str>, resp: crate::cli_response::CliResponse) -> crate::cli_response::CliResponse {
-    if !matches!(path, "/cli/terminal/list-running" | "/cli/sessions/list-for-workspace" | "/cli/sessions/lookup-by-agent" | "/cli/companion/sessions" | "/cli/agents/running") {
+    if !matches!(path, "/cli/terminal/list-running" | "/cli/sessions/list-for-workspace" | "/cli/sessions/lookup-by-agent" | "/cli/workspace/tab-titles" | "/cli/companion/sessions" | "/cli/agents/running") {
         return resp;
     }
     let Some(user) = below_admin_login(token) else { return resp };
@@ -440,6 +492,12 @@ pub fn filter_listing(path: &str, token: Option<&str>, resp: crate::cli_response
             let k = if path == "/cli/sessions/list-for-workspace" { "sessionId" } else { "terminalId" };
             if let Some(items) = v.as_array_mut() {
                 items.retain(|item| key(item, k).is_some_and(|id| member_may_use(&user, &id)));
+            }
+        }
+        "/cli/workspace/tab-titles" => {
+            let hidden = hidden_tabs(&user);
+            if let Some(items) = v.as_array_mut() {
+                items.retain(|item| key(item, "tabId").is_none_or(|t| !hidden.contains(&t)));
             }
         }
         _ => {
@@ -465,6 +523,7 @@ pub fn member_may_see_event(user: &str, event: &crate::session_events::SessionEv
             let ok = member_may_use(user, session_id);
             if !ok {
                 hidden.insert(agent_name.clone());
+                hidden.insert(session_id.clone());
             }
             ok
         }
@@ -473,8 +532,63 @@ pub fn member_may_see_event(user: &str, event: &crate::session_events::SessionEv
             .as_deref()
             .and_then(|p| crate::v2_session_map::lookup_by_agent_name(&format!("tab-{p}")))
             .is_some_and(|s| member_may_type(user, &s.session_id, s.program.as_deref())),
+        // Status, activity, address and tab-title frames of a session it
+        // may not use (or a tab holding one) are left out too.
+        SessionEvent::SessionActivityChanged { agent_name, .. } => !hidden.contains(agent_name) && live_named_visible(user, agent_name),
+        SessionEvent::AgentStatusChanged { pane_id, .. } => !hidden.contains(pane_id) && live_id_visible(user, pane_id),
+        SessionEvent::SessionAddressChanged { pane_group_id, .. } => {
+            pane_group_id.as_deref().is_none_or(|p| live_named_visible(user, &format!("tab-{p}")))
+        }
+        SessionEvent::TabTitleChanged { tab_id, .. } => member_may_see_tab(user, tab_id),
         _ => true,
     }
+}
+
+/// Visible to `user` unless the v2 session under key `name` is live and
+/// it may not type into it.
+fn live_named_visible(user: &str, name: &str) -> bool {
+    crate::v2_session_map::lookup_by_agent_name(name).is_none_or(|s| member_may_type(user, &s.session_id, s.program.as_deref()))
+}
+
+/// [`live_named_visible`] for a session id.
+fn live_id_visible(user: &str, id: &str) -> bool {
+    SessionId::parse(id.trim())
+        .and_then(|sid| crate::v2_session_map::lookup_by_session_id(&sid))
+        .is_none_or(|s| member_may_type(user, &s.session_id, s.program.as_deref()))
+}
+
+/// The renderer tabs (ids, from the saved layouts) a login below Admin
+/// may not see: a tab holding a live `tab-<pane>` session it may not type
+/// into (another person's shell tab).
+fn hidden_tabs(user: &str) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let Ok(layouts) = k2_core::db_ops::workspace_layout_load_all_read() else { return out };
+    for layout in layouts {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&layout.layout_json) else { continue };
+        for tab in crate::companion_routes::find_tabs_array(&v).into_iter().flatten() {
+            let Some(id) = tab.get("id").and_then(serde_json::Value::as_str) else { continue };
+            let panes = tab.get("paneGroups").and_then(serde_json::Value::as_object);
+            if panes.is_some_and(|m| m.keys().any(|pg| !live_named_visible(user, &format!("tab-{pg}")))) {
+                out.insert(id.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// May the login below Admin `user` see (and rename) renderer tab
+/// `tab_id`? Not one holding a session it may not use ([`hidden_tabs`]).
+pub fn member_may_see_tab(user: &str, tab_id: &str) -> bool {
+    !hidden_tabs(user).contains(tab_id)
+}
+
+/// The floor for `/cli/workspace/set-tab-title`: a login below Admin
+/// renames only a tab it may see ([`member_may_see_tab`]).
+pub fn tab_title_gate(token: Option<&str>, body: &[u8]) -> Option<crate::cli_response::CliResponse> {
+    let user = below_admin_login(token)?;
+    let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or(serde_json::Value::Null);
+    let tab = v.get("tabId").and_then(serde_json::Value::as_str).unwrap_or("");
+    (!member_may_see_tab(&user, tab)).then(refuse)
 }
 
 /// `/cli/terminal/compose-history` for a login below Admin: only the lines
@@ -939,6 +1053,25 @@ mod tests {
         assert!(member_may_see_event("mo", &removed("tab-m"), &mut hidden), "its own removal");
         let renamed = SessionEvent::SessionRenamed { workspace_path: "/w".into(), pane_group_id: Some("no-such-pane".into()), title: "secret".into() };
         assert!(!member_may_see_event("mo", &renamed, &mut hidden), "a title of a session it may not use");
+        // Activity and status frames of the hidden session stay out too.
+        let added_again = added(&admins, "tab-a2");
+        assert!(!member_may_see_event("mo", &added_again, &mut hidden));
+        let activity = |key: &str| SessionEvent::SessionActivityChanged {
+            workspace_path: "/w".into(),
+            agent_name: key.into(),
+            pane_group_id: None,
+            status: "working".into(),
+        };
+        let status = |sid: &SessionId| SessionEvent::AgentStatusChanged {
+            pane_id: sid.to_string(),
+            tab_id: "t".into(),
+            status: "start".into(),
+            workspace_path: None,
+        };
+        assert!(!member_may_see_event("mo", &activity("tab-a2"), &mut hidden), "another's activity");
+        assert!(!member_may_see_event("mo", &status(&admins), &mut hidden), "another's status");
+        assert!(member_may_see_event("mo", &activity("tab-m"), &mut hidden), "its own activity");
+        assert!(member_may_see_event("mo", &status(&mine), &mut hidden), "its own status");
         // The companion list and agents/running: the others are left out.
         let list = serde_json::json!([{ "terminalId": admins.to_string() }, { "terminalId": mine.to_string() }]).to_string();
         for path in ["/cli/companion/sessions", "/cli/agents/running"] {
@@ -951,6 +1084,34 @@ mod tests {
         }
         forget(&admins);
         forget(&mine);
+    }
+
+    /// `/cli/workspace/msg` for a login below Admin: `command` is a composer
+    /// command only, from either token the request carries; a delivery run
+    /// for it types only where it may.
+    #[test]
+    fn shell_floor_workspace_msg_command_and_delivery() {
+        let p = people();
+        let mut q = params(&[("command", "echo x")]);
+        refused(workspace_msg_floor(&[Some(p.member.as_str())], &mut q).err());
+        let mut q = params(&[("command", "echo x")]);
+        refused(workspace_msg_floor(&[Some("not-a-login"), Some(p.member.as_str())], &mut q).err());
+        let mut q = params(&[("command", "Compact")]);
+        assert_eq!(workspace_msg_floor(&[Some(p.member.as_str())], &mut q).ok().flatten().as_deref(), Some("mo"));
+        assert_eq!(q.get("command").map(String::as_str), Some("/compact"));
+        let mut q = params(&[("command", "echo x")]);
+        assert_eq!(workspace_msg_floor(&[Some(p.admin.as_str())], &mut q).ok().flatten(), None, "an Admin");
+        assert_eq!(q.get("command").map(String::as_str), Some("echo x"), "an Admin's command is untouched");
+
+        let admins = SessionId::new();
+        record_opener(admins.clone(), "login:ada", Door::Create);
+        assert!(member_may_deliver(&admins, Some("bash")), "outside a Member's delivery");
+        with_member_delivery(Some("mo".to_string()), || {
+            assert!(!member_may_deliver(&admins, Some("bash")), "another person's shell");
+            assert!(member_may_deliver(&admins, Some("claude")), "an agent session");
+        });
+        assert!(member_may_deliver(&admins, Some("bash")), "cleared after");
+        forget(&admins);
     }
 
     /// The Cursor editor's launcher isn't an agent tab.

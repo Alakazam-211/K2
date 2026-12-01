@@ -1010,6 +1010,11 @@ fn handle_run(params: &HashMap<String, String>) -> CliResponse {
         }
     }
     let who = CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::compute_routes::Who::Invalid);
+    // 0.46.20: a command line runs as the server's own user, like a shell,
+    // so a login's `cmd` needs an Admin or Owner login.
+    if matches!(who, crate::compute_routes::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() {
+        return crate::v2_spawn::shell_tab_needs_admin_response();
+    }
     let dev = match parse_dev_params(params, &who) {
         Ok(d) => d,
         Err(resp) => return resp,

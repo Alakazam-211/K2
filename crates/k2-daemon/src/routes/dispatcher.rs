@@ -6678,6 +6678,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            // 0.46.20: a login below Admin renames only a tab it may see.
+            if let Some(r) = crate::session_origin::tab_title_gate(super::http::extract_token(&query), &body_bytes) {
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let result = tokio::task::spawn_blocking(move || {
                 crate::db_routes::handle_set_tab_title(&body_bytes)
             })
@@ -11398,10 +11403,18 @@ async fn handle_one_request(
                 };
                 params.insert(crate::workspace_sessions_routes::CALLER_KIND_KEY.to_string(), kind);
             }
+            // 0.46.20: a login below Admin types only where it may.
+            let member = match crate::session_origin::workspace_msg_floor(&[bearer_token.as_deref(), super::http::extract_token(&query)], &mut params) {
+                Ok(m) => m,
+                Err(r) => {
+                    super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                    return DispatchOutcome::Done;
+                }
+            };
             let p_owned = p.to_string();
             let resp = tokio::task::spawn_blocking(move || {
-                crate::caller_workspace::with_request_principal(scoped_principal, || {
-                    crate::cli::dispatch(&p_owned, &params)
+                crate::session_origin::with_member_delivery(member, || {
+                    crate::caller_workspace::with_request_principal(scoped_principal, || crate::cli::dispatch(&p_owned, &params))
                 })
             })
             .await
@@ -15462,13 +15475,26 @@ async fn handle_one_request(
                     params.insert("project_path".to_string(), t);
                 }
             }
-            // 0.46.20: a login below Admin reads only a session it may use.
+            // 0.46.20: a login below Admin reads only a session it may use,
+            // and messages only where it may type.
             if p == "/cli/terminal/read" {
                 if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {
                     super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                     return DispatchOutcome::Done;
                 }
             }
+            let member = if p == "/cli/workspace/msg" {
+                crate::session_origin::workspace_msg_floor(&[bearer_token.as_deref(), super::http::extract_token(&query)], &mut params)
+            } else {
+                Ok(None)
+            };
+            let member = match member {
+                Ok(m) => m,
+                Err(r) => {
+                    super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                    return DispatchOutcome::Done;
+                }
+            };
             let p_owned = p.to_string();
             // thread-read-v1: a person's `thread/latest` rows carry their
             // own unread state (never an agent's or an app guest's).
@@ -15480,7 +15506,9 @@ async fn handle_one_request(
             let resp = tokio::task::spawn_blocking(move || {
                 crate::overlay_routes::with_request_skin(bound_skin, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || {
-                        crate::read_routes::with_read_login(read_login, || crate::cli::dispatch(&p_owned, &params))
+                        crate::session_origin::with_member_delivery(member, || {
+                            crate::read_routes::with_read_login(read_login, || crate::cli::dispatch(&p_owned, &params))
+                        })
                     })
                 })
             })

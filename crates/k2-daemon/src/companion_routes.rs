@@ -175,7 +175,7 @@ fn derive_agent_and_label(
 /// searching the top-level object and one level of nesting
 /// (`extraGroups[*].tabs`). Layout JSON shape varies across versions —
 /// walk it defensively rather than deserializing into a fixed struct.
-fn find_tabs_array(layout: &serde_json::Value) -> Option<&Vec<serde_json::Value>> {
+pub(crate) fn find_tabs_array(layout: &serde_json::Value) -> Option<&Vec<serde_json::Value>> {
     if let Some(tabs) = layout.get("tabs").and_then(|v| v.as_array()) {
         return Some(tabs);
     }

@@ -535,5 +535,105 @@ bite "E: dispatcher listing filter" "$D" \
     'let resp = crate::session_origin::filter_listing(p, None, resp);' \
     "e2e_group_listings"
 
+
+# ── F: round 3 (workspace/msg, attach_only, publish cmd, body routes,
+# compose history, tab titles, status and activity frames, harness switch) ──
+bite "F: a Member's message is typed into another's shell (the delivery check)" "$S/workspace_msg.rs" \
+    '    if !crate::session_origin::member_may_deliver(&live.session_id(), live.0.program.as_deref()) {' \
+    '    if !crate::session_origin::member_may_deliver(&live.session_id(), live.0.program.as_deref()) && false {' \
+    "e2e_group_write_send_grid"
+bite "F: a Member's workspace/msg takes any command line" "$O" \
+    '        Ok(None) => {
+            params.remove("command");
+        }
+        Err(_) => return Err(refuse()),' \
+    '        Ok(None) => {
+            params.remove("command");
+        }
+        Err(_) => {}' \
+    "shell_floor_workspace_msg_command_and_delivery"
+bite "F: dispatcher workspace/msg POST floor" "$D" \
+    'let member = match crate::session_origin::workspace_msg_floor(&[bearer_token.as_deref(), super::http::extract_token(&query)], &mut params) {' \
+    'let member = match crate::session_origin::workspace_msg_floor(&[None], &mut params) {' \
+    "e2e_group_write_send_grid"
+bite "F: dispatcher workspace/msg POST delivery" "$D" \
+    'crate::session_origin::with_member_delivery(member, || {
+                    crate::caller_workspace::with_request_principal(scoped_principal, || crate::cli::dispatch(&p_owned, &params))' \
+    'crate::session_origin::with_member_delivery(member.filter(|_| false), || {
+                    crate::caller_workspace::with_request_principal(scoped_principal, || crate::cli::dispatch(&p_owned, &params))' \
+    "e2e_group_write_send_grid"
+bite "F: dispatcher workspace/msg GET delivery" "$D" \
+    'crate::session_origin::with_member_delivery(member, || {
+                            crate::read_routes::with_read_login' \
+    'crate::session_origin::with_member_delivery(member.filter(|_| false), || {
+                            crate::read_routes::with_read_login' \
+    "e2e_group_write_send_grid"
+bite "F: v2 spawn attach_only hands a Member another's session" "$S/v2_spawn.rs" \
+    '        if !crate::session_origin::member_may_type(user, &existing.session_id, existing.program.as_deref()) {
+            return shell_tab_needs_admin();' \
+    '        if !crate::session_origin::member_may_type(user, &existing.session_id, existing.program.as_deref()) && false {
+            return shell_tab_needs_admin();' \
+    "e2e_group_create_and_spawn"
+bite "F: publish run takes a Member's command line" "$S/publish_routes.rs" \
+    'if matches!(who, crate::compute_routes::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() {' \
+    'if matches!(who, crate::compute_routes::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() && false {' \
+    "e2e_group_publish_cmd"
+bite "F: a Member's shell request stops a live agent first" "$S/v2_spawn.rs" \
+    '    let may_replace = matches || crate::session_origin::member_may_start(requested, false);' \
+    '    let may_replace = matches || requested.is_some() || true;' \
+    "a_members_harness_switch_respawns_and_a_shell_never_replaces"
+bite "F: a Member's harness switch is refused (the over-block)" "$S/v2_spawn.rs" \
+    '    let may_replace = matches || crate::session_origin::member_may_start(requested, false);' \
+    '    let may_replace = matches || (requested.is_some() && crate::session_origin::owns(user, &existing.session_id));' \
+    "a_members_harness_switch_respawns_and_a_shell_never_replaces"
+bite "F: dispatcher kill gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/terminal/kill", super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::body_session_gate("/cli/terminal/kill", None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher resize gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/terminal/resize", super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::body_session_gate("/cli/terminal/resize", None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher kill-foreground gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/terminal/kill-foreground", super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::body_session_gate("/cli/terminal/kill-foreground", None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher scroll gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/terminal/scroll", super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::body_session_gate("/cli/terminal/scroll", None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher set-focus gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/terminal/set-focus", super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::body_session_gate("/cli/terminal/set-focus", None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher lifecycle-write gate" "$D" \
+    'crate::session_origin::lifecycle_write_gate(super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::lifecycle_write_gate(None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher compose-history filter" "$D" \
+    'Some(user) => crate::session_origin::filter_compose_history(body, &user),' \
+    'Some(_) => body,' \
+    "e2e_group_body_routes_history_titles"
+bite "F: tab titles show a Member another's shell tab" "$O" \
+    '            let hidden = hidden_tabs(&user);' \
+    '            let hidden = std::collections::HashSet::<String>::new();' \
+    "e2e_group_body_routes_history_titles"
+bite "F: dispatcher set-tab-title gate" "$D" \
+    'crate::session_origin::tab_title_gate(super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::tab_title_gate(None, &body_bytes)' \
+    "e2e_group_body_routes_history_titles"
+bite "F: events show a Member another's tab title" "$O" \
+    '        SessionEvent::TabTitleChanged { tab_id, .. } => member_may_see_tab(user, tab_id),' \
+    '        SessionEvent::TabTitleChanged { tab_id, .. } => member_may_see_tab(user, tab_id) || true,' \
+    "e2e_group_read_subscribe_events"
+bite "F: events show a Member another's activity" "$O" \
+    '        SessionEvent::SessionActivityChanged { agent_name, .. } => !hidden.contains(agent_name) && live_named_visible(user, agent_name),' \
+    '        SessionEvent::SessionActivityChanged { agent_name, .. } => !hidden.contains(agent_name) || live_named_visible(user, agent_name) || true,' \
+    "shell_floor_events_and_more_listings_leave_others_out"
+bite "F: events show a Member another's status" "$O" \
+    '        SessionEvent::AgentStatusChanged { pane_id, .. } => !hidden.contains(pane_id) && live_id_visible(user, pane_id),' \
+    '        SessionEvent::AgentStatusChanged { pane_id, .. } => !hidden.contains(pane_id) || live_id_visible(user, pane_id) || true,' \
+    "shell_floor_events_and_more_listings_leave_others_out"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

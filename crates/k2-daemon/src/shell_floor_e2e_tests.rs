@@ -111,6 +111,9 @@ struct Fx {
     /// The Admin's live plain shell tab: its v2 key and session id.
     key: String,
     sid: String,
+    /// The workspace's project id, and the shell tab's pane group.
+    pid: String,
+    pg: String,
 }
 
 impl Fx {
@@ -171,6 +174,8 @@ impl Fx {
             admin,
             member,
             ws,
+            pid: format!("p-floor-{short}"),
+            pg: format!("floor{short}"),
             key,
             sid,
         }
@@ -244,12 +249,44 @@ async fn e2e_group_create_and_spawn() {
     );
     refused("terminal spawn under a caller's terminal key", &r);
     assert!(f.admin_tab_alive());
+    // attach_only answers with the live session only to someone who may
+    // use it.
+    let attach = json!({ "agent_name": f.key, "cwd": f.ws, "attach_only": true });
+    let r = f.post(&f.member, "/cli/sessions/v2/spawn", &[], Some(attach.clone()));
+    refused("v2 spawn attach_only under the Admin's key", &r);
+    assert!(!r.body.contains(&f.sid), "no session id: {}", r.body);
+    let r = f.post(&f.admin, "/cli/sessions/v2/spawn", &[], Some(attach));
+    assert_eq!(r.status, 200, "the Admin attaches: {}", r.body);
+    assert!(r.body.contains(&f.sid) && r.body.contains("attachOnly"), "{}", r.body);
 }
 
-/// Group 2: typing. terminal/write, send-message and the grid socket.
+/// Group 2: typing. terminal/write, send-message, the grid socket, and
+/// workspace/msg naming the tab's session (both forms; a command line is
+/// refused, a message isn't typed in).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn e2e_group_write_send_grid() {
     let f = Fx::start().await;
+    let mark = "K2MSGFLOORMARK";
+    let text = format!("echo {mark}");
+    refused(
+        "workspace/msg with a command line",
+        &f.post(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("command", "echo x")], None),
+    );
+    for (form, r) in [
+        ("POST", f.post(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("wake", "false")], None)),
+        ("GET", f.get(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("wake", "false")])),
+    ] {
+        assert_eq!(r.status, 200, "workspace/msg {form}: {}", r.body);
+        let v: Value = serde_json::from_str(&r.body).expect("json");
+        assert_eq!(
+            (v["success"].as_bool(), v["reason"].as_str()),
+            (Some(false), Some(crate::v2_spawn::SHELL_TAB_NEEDS_ADMIN)),
+            "workspace/msg {form}: {v}"
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let screen = crate::v2_session_map::lookup_by_agent_name(&f.key).expect("live").visible_text_rows().join("\n");
+    assert!(!screen.contains(mark), "nothing reached the Admin's tab: {screen}");
     refused(
         "write",
         &f.post(
@@ -340,6 +377,74 @@ async fn e2e_group_read_subscribe_events() {
     if let Some(s) = crate::v2_session_map::unregister(&second_key) {
         s.kill();
     }
+    // A title for the Admin's shell tab reaches the Admin's socket only.
+    let tab = format!("t-{}", f.pg);
+    let mut panes = serde_json::Map::new();
+    panes.insert(f.pg.clone(), json!({}));
+    let layout = json!({ "tabs": [{ "id": tab, "title": "x", "paneGroups": panes }] }).to_string();
+    block(|| k2_core::db_ops::workspace_layout_save(&f.pid, "w-floor", &layout).expect("layout"));
+    let r = f.post(&f.admin, "/cli/workspace/set-tab-title", &[], Some(json!({ "project": f.ws, "tabId": tab, "title": "vim secrets.env" })));
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(saw_frame(&mut admin_ws, "tab_title_changed", &tab, 15).await, "the Admin sees its tab's title");
+    assert!(!saw_frame(&mut member_ws, "tab_title_changed", &tab, 3).await, "the Member never sees it");
+}
+
+/// Group 6: a published service's command line (`publish/run --cmd`)
+/// runs as the server's user, so a Member's is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn e2e_group_publish_cmd() {
+    let f = Fx::start().await;
+    let q = [("project", f.ws.as_str()), ("name", "floorsvc"), ("cmd", "true"), ("port", "45981")];
+    refused("publish run with a command line", &f.post(&f.member, "/cli/publish/run", &q, None));
+}
+
+/// Group 7: the body routes (kill, resize, kill-foreground, scroll,
+/// set-focus, lifecycle-write) on the Admin's tab, compose history (only
+/// the Member's own lines) and tab titles (the Admin's shell tab's title
+/// is left out, and the Member can't rename it).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn e2e_group_body_routes_history_titles() {
+    let f = Fx::start().await;
+    let body = json!({ "id": f.sid, "cols": 40, "rows": 10, "lines": 1, "focused": true, "data": "echo hi\n" });
+    for route in [
+        "/cli/terminal/kill",
+        "/cli/terminal/resize",
+        "/cli/terminal/kill-foreground",
+        "/cli/terminal/scroll",
+        "/cli/terminal/set-focus",
+        "/cli/terminal/lifecycle-write",
+    ] {
+        refused(route, &f.post(&f.member, route, &[], Some(body.clone())));
+        assert!(f.admin_tab_alive(), "{route}: the Admin's tab still runs");
+    }
+
+    let line = "the Admin's own line";
+    block(|| k2_core::workspace_compose_history::record_compose_send(&f.pid, line, "someone-else").expect("record"));
+    let q = [("workspace_path", f.ws.as_str())];
+    let admin = f.get(&f.admin, "/cli/terminal/compose-history", &q);
+    assert!(admin.body.contains(line), "the Admin's history: {}", admin.body);
+    let member = f.get(&f.member, "/cli/terminal/compose-history", &q);
+    assert_eq!(member.status, 200, "{}", member.body);
+    assert!(!member.body.contains(line), "the Member's history: {}", member.body);
+
+    let tab = format!("t-{}", f.pg);
+    let mut panes = serde_json::Map::new();
+    panes.insert(f.pg.clone(), json!({}));
+    let layout = json!({ "tabs": [{ "id": tab, "title": "x", "paneGroups": panes }] }).to_string();
+    block(|| k2_core::db_ops::workspace_layout_save(&f.pid, "w-floor", &layout).expect("layout"));
+    let title = "ssh prod-db";
+    let r = f.post(&f.admin, "/cli/workspace/set-tab-title", &[], Some(json!({ "project": f.ws, "tabId": tab, "title": title })));
+    assert_eq!(r.status, 200, "the Admin names its tab: {}", r.body);
+    let q = [("project", f.ws.as_str())];
+    let admin = f.get(&f.admin, "/cli/workspace/tab-titles", &q);
+    assert!(admin.body.contains(title), "the Admin's titles: {}", admin.body);
+    let member = f.get(&f.member, "/cli/workspace/tab-titles", &q);
+    assert_eq!(member.status, 200, "{}", member.body);
+    assert!(!member.body.contains(title), "the Member's titles: {}", member.body);
+    refused(
+        "rename the Admin's tab",
+        &f.post(&f.member, "/cli/workspace/set-tab-title", &[], Some(json!({ "project": f.ws, "tabId": tab, "title": "mine" }))),
+    );
 }
 
 type EventsSocket =
@@ -347,12 +452,14 @@ type EventsSocket =
 
 /// Did `session_added` for `sid` arrive on `ws` within `secs`?
 async fn saw_added(ws: &mut EventsSocket, sid: &str, secs: u64) -> bool {
+    saw_frame(ws, "session_added", sid, secs).await
+}
+
+/// Did a `kind` frame naming `needle` arrive on `ws` within `secs`?
+async fn saw_frame(ws: &mut EventsSocket, kind: &str, needle: &str, secs: u64) -> bool {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
     while let Ok(Some(Ok(msg))) = tokio::time::timeout_at(deadline, ws.next()).await {
-        if msg
-            .to_text()
-            .is_ok_and(|t| t.contains("session_added") && t.contains(sid))
-        {
+        if msg.to_text().is_ok_and(|t| t.contains(kind) && t.contains(needle)) {
             return true;
         }
     }

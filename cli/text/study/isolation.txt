@@ -88,9 +88,15 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   toolchains (Landlock). Not a sibling's folder, not ~/.k2 (owner token,
   vault), not ~/.ssh; no sudo; no writes to their cgroup files. A terminal
   that can't be fenced doesn't start (it says why); never silently
-  unfenced. An agent can't turn its own fence off. Inside the fence,
-  Claude Code's settings, hooks and plugins can't be changed, and of its
-  project folders only the agent's own opens. Coding tools keep some
+  unfenced. An agent can't turn its own fence off. Inside the fence, the
+  settings, hooks and plugins of Claude Code, Codex and Grok can't be
+  changed, nor the shell set-up files they share between sessions, nor
+  the programs in your home folder (tool managers, and every folder of
+  yours on the agent's PATH); of Claude Code's project folders only the
+  agent's own opens. A fenced agent builds with caches of its own
+  (~/.k2/agents/<workspace>/cache: cargo, Go, pip, uv, yarn, pnpm, bun).
+  Gemini's settings can still be changed from inside the fence. Coding
+  tools keep some
   history and state in your home that every workspace shares; the fence
   doesn't separate those. Inside the fence, Claude Code's automatic memory
   works only when the workspace is its own git repository (as every

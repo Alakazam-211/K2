@@ -188,7 +188,8 @@ HONEST LIMITS
   agent (agents are trusted like staff). With the folder fence on, both
   the home folder's key file and the daemon's credentials directory are
   refused. Coding tools keep some history and state in your home that
-  every workspace shares; the fence doesn't separate those. Agent delivery
+  every workspace shares; the fence doesn't separate those. Gemini's own
+  settings stay writable inside the fence. Agent delivery
   stops an ssh key being
   copied out, but anything in the session (or a same-user process that
   finds the socket)

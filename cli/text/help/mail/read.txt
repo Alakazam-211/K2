@@ -13,3 +13,9 @@ FLAGS
   --raw                  The raw RFC 822 message instead (bytes to stdout;
                          --json gives base64). Still marks read.
   --json                 JSON output
+
+WAITING
+  A read waits up to 120 seconds for the server (K2_MAIL_HTTP_TIMEOUT sets
+  another limit). A linked inbox (IMAP) can be slow on its first read after
+  a pause. Past the limit it exits 1 with code "timeout"; the read may still
+  finish on the server and mark the message read, so run it again.

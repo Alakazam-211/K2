@@ -49,7 +49,7 @@ assert_absent() {
 }
 
 WORKDIR="$(mktemp -d -t k2-mail-read-timeout-XXXXXX)"
-trap 'kill $HANG_PID 2>/dev/null || true; rm -rf "$WORKDIR"' EXIT
+trap 'kill $HANG_PID ${SLOW_PID:-} 2>/dev/null || true; rm -rf "$WORKDIR"' EXIT
 
 # Hanging daemon: accept HTTP, never write a response.
 python3 - "$WORKDIR" <<'PY' &
@@ -94,6 +94,50 @@ assert_contains "hung read hint" "$out" "still running"
 assert_contains "hung read hint secs" "$out" "within 1s"
 assert_absent "hung read not unreachable" "$out" "daemon_unreachable"
 assert_absent "hung read not 'is it running'" "$out" "is it running?"
+assert_contains "hung read says run it again" "$out" "it may still finish and mark the message read, so run the same read again"
+
+# 0.46.20: a linked inbox's read can take over 30 s (cold folder walk,
+# token refresh); the read waits up to 120 s by default.
+python3 - "$WORKDIR" <<'PY' &
+import json, os, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+root = sys.argv[1]
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+    def do_GET(self):
+        time.sleep(33)
+        body = json.dumps({"ok": True, "message": {"id": "m_slow1"}, "markedRead": True}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+httpd = HTTPServer(("127.0.0.1", 0), H)
+with open(os.path.join(root, "slow.port"), "w") as f:
+    f.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
+SLOW_PID=$!
+for _ in $(seq 1 50); do
+    [ -f "$WORKDIR/slow.port" ] && break
+    sleep 0.05
+done
+[ -f "$WORKDIR/slow.port" ] || { echo "FAIL: slow server never bound" >&2; exit 1; }
+SLOW_PORT="$(cat "$WORKDIR/slow.port")"
+
+echo "== mail read waits past 30 s for a slow linked-inbox read (no timeout setting) =="
+set +e
+out="$(env -u K5_MAIL_HTTP_TIMEOUT -u K2_MAIL_HTTP_TIMEOUT -u K2SO_MAIL_HTTP_TIMEOUT K2_PORT="$SLOW_PORT" K2_HOOK_TOKEN=fake K2_PROJECT_PATH="$WORKDIR" HOME="$WORKDIR" "$K2_CLI" mail read m_slow1 --json 2>&1)"
+rc=$?
+set -e
+kill "$SLOW_PID" 2>/dev/null || true
+assert_exit "slow read exit" 0 "$rc"
+assert_contains "slow read answer" "$out" '"m_slow1"'
+assert_absent "slow read not timeout" "$out" '"code":"timeout"'
 
 echo "== attachments --get timeout says the download keeps going (0.46.3) =="
 set +e

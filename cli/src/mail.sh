@@ -771,7 +771,7 @@ elif verb == "read":
         params["html"] = "1"
     if raw:
         params["raw"] = "1"
-    d = call("GET", "/cli/mail/read", params=params)
+    d = call("GET", "/cli/mail/read", params=params, timeout=120, timeout_hint=lambda h: h + "; it may still finish and mark the message read, so run the same read again")
     if as_json:
         print(dumps(d))
     elif raw:

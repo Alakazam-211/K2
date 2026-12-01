@@ -900,7 +900,21 @@ fn read_py(py_: &mut Py) -> R<()> {
     if raw {
         params.push(("raw".into(), "1".into()));
     }
-    let d = py_.get("/cli/mail/read", &params, line::READ_CALL)?;
+    // 120 s: a linked IMAP inbox's read logs in, may walk its folders and
+    // fetches, each step bounded at 60 s by the daemon; 30 s cut off
+    // slow but healthy reads (0.46.20).
+    let hint = |h: &Value| {
+        format!("{}; it may still finish and mark the message read, so run the same read again", py::str_of(h))
+    };
+    let d = py_.call_full(
+        Method::Get,
+        "/cli/mail/read",
+        &params,
+        None,
+        Secs::Int(120),
+        Some(&hint as &dyn Fn(&Value) -> String),
+        line::READ_CALL,
+    )?;
     if py_.json {
         py_.print_json(&d);
     } else if raw {

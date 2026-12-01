@@ -118,8 +118,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 work = sys.argv[1]
 hosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "api.github.com"]
-latest = {"tag_name": "v9.9.9", "published_at": "2026-01-02T00:00:00Z"}
-listing = [{"tag_name": "v9.9.9", "published_at": "2026-01-02T00:00:00Z", "prerelease": False}]
+latest = {"tag_name": "v0.46.99", "published_at": "2026-01-02T00:00:00Z"}
+listing = [{"tag_name": "v0.46.99", "published_at": "2026-01-02T00:00:00Z", "prerelease": False}]
 manifest = {"version": "0.46.7", "platforms": {"linux-x86_64": {
     "url": "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/k2-daemon-linux-x86_64",
     "sha256": "0" * 64,
@@ -127,7 +127,7 @@ manifest = {"version": "0.46.7", "platforms": {"linux-x86_64": {
 starts = {
     "/repos/Alakazam-211/K2/releases/latest": "latest",
     "/repos/Alakazam-211/K2/releases?per_page=10": "list",
-    "/Alakazam-211/K2/releases/latest/download/daemon-latest.json": "manifest",
+    "/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json": "manifest",
     "/Alakazam-211/K2/main/scripts/install-daemon.sh": "raw",
     # The provisioning script's other GitHub fetches.
     "/fatedier/frp/releases/download/v0.61.1/frp_0.61.1_linux_amd64.tar.gz": "file:frp",
@@ -316,7 +316,7 @@ same() {
     [ "$2" = "$3" ] && ok "$1" || { bad "$1"; show "want: $3"; show "got:  $2"; }
 }
 
-LIST_OUT="$(printf 'Available K2 releases:\n  v9.9.9  2026-01-02')"
+LIST_OUT="$(printf 'Available K2 releases:\n  v0.46.99  2026-01-02')"
 
 echo "== a moved repository: the 301 to the new path is followed =="
 for form in "" "--app"; do
@@ -325,7 +325,7 @@ for form in "" "--app"; do
     run moved update $form
     same "$label: exit 0" "$RC" 0
     same "$label: stderr empty" "$ERR" ""
-    case "$OUT" in *"  Latest:  v9.9.9"*) ok "$label: the latest tag" ;; *) bad "$label: no latest tag"; show "$OUT" ;; esac
+    case "$OUT" in *"  Latest:  v0.46.99"*) ok "$label: the latest tag" ;; *) bad "$label: no latest tag"; show "$OUT" ;; esac
     gh_count "$label" 2
     same "$label: the old path, then the new one" "$(cat "$WORK/gh.log")" \
         "$(printf 'api.github.com /repos/Alakazam-211/K2/releases/latest noauth\napi.github.com /repositories/42/releases/latest noauth')"
@@ -343,7 +343,7 @@ echo "== five redirects through GitHub's four hosts: followed =="
 run chain:5 update --app
 same "chain of 5: exit 0" "$RC" 0
 same "chain of 5: stderr empty" "$ERR" ""
-case "$OUT" in *"  Latest:  v9.9.9"*) ok "chain of 5: the latest tag" ;; *) bad "chain of 5: no latest tag"; show "$OUT" ;; esac
+case "$OUT" in *"  Latest:  v0.46.99"*) ok "chain of 5: the latest tag" ;; *) bad "chain of 5: no latest tag"; show "$OUT" ;; esac
 gh_count "chain of 5" 6
 for h in $GH_HOSTS; do
     grep -q "^$h " "$WORK/gh.log" && ok "chain of 5: reached $h" || { bad "chain of 5: never reached $h"; show "$(cat "$WORK/gh.log")"; }
@@ -405,7 +405,7 @@ nothing_else "daemon install, 3 redirects"
 run "to:https://evil.example/daemon-latest.json" daemon install --dry-run --no-service
 same "daemon install, off GitHub: exit 1" "$RC" 1
 same "daemon install, off GitHub: the lines" "$OUT$ERR" \
-    "$(printf 'Error: GitHub redirected to https://evil.example, which is not GitHub; nothing was sent there\nFailed to fetch daemon manifest: https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json')"
+    "$(printf 'Error: GitHub redirected to https://evil.example, which is not GitHub; nothing was sent there\nFailed to fetch daemon manifest: https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json')"
 gh_count "daemon install, off GitHub" 1
 nothing_else "daemon install, off GitHub"
 run "to:http://github.com/x" daemon install --dry-run --no-service
@@ -430,13 +430,13 @@ inst() {
         || { bad "installer $1: a stand-in ran"; show "$(cat "$WORK/standin.log")"; }
     [ ! -e "$WORK/bin" ] && ok "installer $1: nothing installed" || bad "installer $1: wrote $WORK/bin"
 }
-INST_URL="https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
+INST_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
 INST_FAILED="Failed to fetch: $INST_URL"
 inst moved
 same "installer, a moved repository: exit 0" "$RC" 0
 case "$OUT" in *"  manifest ver:   0.46.7"*) ok "installer, a moved repository: the manifest's version" ;; *) bad "installer, a moved repository: no manifest version"; show "$OUT$ERR" ;; esac
 same "installer, a moved repository: the old path, then the new one" "$(cat "$WORK/gh.log")" \
-    "$(printf 'github.com /Alakazam-211/K2/releases/latest/download/daemon-latest.json noauth\ngithub.com /Moved-Org/K2/releases/latest/download/daemon-latest.json noauth')"
+    "$(printf 'github.com /Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json noauth\ngithub.com /Moved-Org/K2/releases/download/k2-feed/daemon-latest.json noauth')"
 nothing_else "installer, a moved repository"
 inst chain:5
 same "installer, 5 redirects: exit 0" "$RC" 0

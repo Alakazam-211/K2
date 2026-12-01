@@ -166,6 +166,16 @@ pub fn validate_version(v: &str) -> Result<String, String> {
     }
 }
 
+/// The version a package update may install: a release version
+/// ([`validate_version`]) of this product. 0.47.0 and above is K5, which
+/// a K2 install reaches through Upgrade to K5, never as a package update
+/// (k2_client::update_gate; the line is logged and returned).
+pub fn install_version(v: &str) -> Result<String, String> {
+    let v = validate_version(v)?;
+    k2_client::update_gate::logged("linux package install", k2_client::update_gate::check_update_version(&v))?;
+    Ok(v)
+}
+
 pub fn release_asset_url(version: &str, asset: &str) -> String {
     format!("{RELEASE_DOWNLOAD_BASE}/v{version}/{asset}")
 }
@@ -386,7 +396,7 @@ pub fn recheck_staged(dir: &Path, file: &Path, expected: &str, uid: u32) -> Resu
 /// Blocking: everything after the kind is known.
 #[cfg(unix)]
 pub fn run_install(kind: PackageKind, version: &str) -> Result<LinuxInstallOutcome, String> {
-    let version = validate_version(version)?;
+    let version = install_version(version)?;
     let asset = kind.asset_name(&version);
     let sums = fetch(
         &release_asset_url(&version, LINUX_SUMS_ASSET),
@@ -680,6 +690,19 @@ mod tests {
             "0.46.1ab", "1.2.3.4.5", "0.46.1%2f..",
         ] {
             assert!(validate_version(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_package_update_of_another_product_is_refused() {
+        assert_eq!(install_version("0.46.21").expect("a K2 update"), "0.46.21");
+        assert!(install_version("0.46.1/../x").is_err());
+        if k2_client::brand::OTHER_PRODUCT_FROM.is_none() {
+            return;
+        }
+        for v in ["0.47.0", "v0.47.1", "1.0.0"] {
+            let e = install_version(v).expect_err(v);
+            assert!(e.contains("different product") && e.contains("Use Upgrade to"), "{v}: {e}");
         }
     }
 

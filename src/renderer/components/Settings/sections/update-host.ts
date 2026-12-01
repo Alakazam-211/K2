@@ -58,6 +58,10 @@ export interface UpdateCheckResult {
    *  the missing build in the `newerNoArtifact` message. May be absent on
    *  older hosts. */
   platform?: string
+  /** 0.46.20: the manifest names a newer version of another product (0.47.0
+   *  is K5): not an update (`available` is false); the daemon's line saying
+   *  so. Absent otherwise and on older hosts. */
+  otherProduct?: string
 }
 
 /** The status route's response shape (P3). */

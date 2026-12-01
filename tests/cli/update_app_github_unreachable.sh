@@ -68,10 +68,17 @@ case "$STUB_MODE" in
     ok)
         case "$url" in
             https://api.github.com/repos/Alakazam-211/K2/releases/latest)
-                printf '{"tag_name":"v9.9.9","published_at":"2026-01-02T00:00:00Z"}'
+                printf '{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z"}'
                 exit 0 ;;
             "https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10")
-                printf '[{"tag_name":"v9.9.9","published_at":"2026-01-02T00:00:00Z","prerelease":false}]'
+                printf '[{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z","prerelease":false}]'
+                exit 0 ;;
+        esac ;;
+    other-product)
+        # 0.46.20: the newest release is another product's (0.47.0 is K5).
+        case "$url" in
+            https://api.github.com/repos/Alakazam-211/K2/releases/latest)
+                printf '{"tag_name":"%s","published_at":"2026-12-02T00:00:00Z"}' "$STUB_TAG"
                 exit 0 ;;
         esac ;;
 esac
@@ -89,7 +96,7 @@ run() {
     local mode="$1"; shift
     : >"$LOG"
     set +e
-    env -i PATH="$STUBS:/usr/bin:/bin" HOME="$H" TMPDIR="$T" STUB_LOG="$LOG" STUB_MODE="$mode" \
+    env -i PATH="$STUBS:/usr/bin:/bin" HOME="$H" TMPDIR="$T" STUB_LOG="$LOG" STUB_MODE="$mode" STUB_TAG="${STUB_TAG:-}" \
         "$K2" update "$@" >"$WORK/out" 2>"$WORK/err"
     RC=$?
     set -e
@@ -140,13 +147,25 @@ echo "== GitHub answers: the versions, nothing on stderr =="
 run ok --app
 [ "$RC" -eq 0 ] && ok "ok: k2 update --app: exit 0" || bad "ok: k2 update --app: exit $RC (want 0)"
 [ -z "$ERR" ] && ok "ok: k2 update --app: stderr empty" || { bad "ok: k2 update --app: stderr"; show "$ERR"; }
-case "$OUT" in *"  Latest:  v9.9.9"*) ok "ok: k2 update --app: the latest tag" ;; *) bad "ok: k2 update --app: no latest tag"; show "$OUT" ;; esac
+case "$OUT" in *"  Latest:  v0.46.99"*) ok "ok: k2 update --app: the latest tag" ;; *) bad "ok: k2 update --app: no latest tag"; show "$OUT" ;; esac
+case "$OUT" in *"To update the app, download from:"*"/releases/tag/v0.46.99"*) ok "ok: k2 update --app: the download page" ;; *) bad "ok: k2 update --app: no download page"; show "$OUT" ;; esac
 asked "ok: k2 update --app" "$LATEST_URL"
 no_temp_left "ok: k2 update --app"
+
+echo "== 0.46.20: another product's release is named, never offered =="
+for STUB_TAG in v0.47.0 v0.47.0-rc1 v1.0.0; do
+    run other-product --app
+    label="$STUB_TAG: k2 update --app"
+    want="$(printf 'Checking for app updates...\n  Current: v%s\n  Latest:  %s\n\n%s is a different product (K5), not a K2 update: K2 installs only K2 updates. Use Upgrade to K5 instead.' \
+        "$(sed -n 's/^K2_CLI_VERSION="\(.*\)"$/\1/p' "$ROOT/cli/src/prelude.sh")" "$STUB_TAG" "$STUB_TAG")"
+    [ "$RC" -eq 0 ] && ok "$label: exit 0" || bad "$label: exit $RC (want 0)"
+    [ "$OUT" = "$want" ] && ok "$label: its line, no download page" || { bad "$label: stdout"; show "$OUT"; }
+done
+STUB_TAG=""
 run ok --list
 [ "$RC" -eq 0 ] && ok "ok: k2 update --list: exit 0" || bad "ok: k2 update --list: exit $RC (want 0)"
 [ -z "$ERR" ] && ok "ok: k2 update --list: stderr empty" || { bad "ok: k2 update --list: stderr"; show "$ERR"; }
-[ "$OUT" = "$(printf 'Available K2 releases:\n  v9.9.9  2026-01-02')" ] && ok "ok: k2 update --list: the header and the release" \
+[ "$OUT" = "$(printf 'Available K2 releases:\n  v0.46.99  2026-01-02')" ] && ok "ok: k2 update --list: the header and the release" \
     || { bad "ok: k2 update --list: stdout"; show "$OUT"; }
 asked "ok: k2 update --list" "$LIST_URL"
 no_temp_left "ok: k2 update --list"

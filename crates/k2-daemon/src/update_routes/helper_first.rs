@@ -73,20 +73,20 @@ mod tests {
         std::fs::write(&marker, b"k2 hosted claim\n").expect("marker");
 
         test_seam::set(Some(helper("0.46.18", 19)));
-        let r = apply_staged("999.0.0", &staged);
+        let r = apply_staged("0.46.999", &staged);
         assert_eq!(r.status, "409 Conflict", "{}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
         assert_eq!(v["code"], "root_helper_first", "{v}");
         let e = v["error"].as_str().expect("error");
-        assert!(e.contains("hosted-claim marker") && e.contains("v999.0.0") && e.contains("it is v0.46.18 now"), "{e}");
+        assert!(e.contains("hosted-claim marker") && e.contains("v0.46.999") && e.contains("it is v0.46.18 now"), "{e}");
 
-        test_seam::set(Some(helper("999.0.0", 20)));
-        let r = apply_staged("999.0.0", &staged);
+        test_seam::set(Some(helper("0.46.999", 20)));
+        let r = apply_staged("0.46.999", &staged);
         assert_eq!(r.status, "200 OK", "a helper at the target: {}", r.body);
 
         std::fs::remove_file(&marker).expect("rm marker");
         test_seam::set(Some(helper("0.46.18", 19)));
-        let r = apply_staged("999.0.0", &staged);
+        let r = apply_staged("0.46.999", &staged);
         assert_eq!(r.status, "200 OK", "no marker, no check: {}", r.body);
         test_seam::set(None);
     }

@@ -112,6 +112,31 @@ for v in 0.46.5 v0.46.5; do
     if [ -s "$LOG" ]; then bad "$v: sent a request:"; sed 's/^/      | /' "$LOG" >&2; else ok "$v: sent nothing"; fi
 done
 
+# 0.46.20: no --version reads K2's fixed feed (the k2-feed release), never
+# releases/latest, and another product's manifest (0.47.0 is K5) is refused
+# with its line. A file:// manifest stands in for the feed's answer.
+echo "== no --version: the k2-feed manifest =="
+FEED_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
+WANT_URL="$FEED_URL"
+sed -i.bak "s#$(printf '%s' "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/daemon-latest.json")#$FEED_URL#" "$STUBS/curl"
+run
+[ "$RC" -eq 0 ] && ok "feed: exit 0" || bad "feed: exit $RC (want 0)"
+has "feed: the dry run's manifest url" "$OUT" "  manifest url:   $FEED_URL"
+if grep -q 'releases/latest' "$LOG"; then bad "feed: asked releases/latest"; sed 's/^/      | /' "$LOG" >&2; else ok "feed: never asked releases/latest"; fi
+for mv in 0.47.0 0.48.1 1.0.0; do
+    echo "== another product's manifest ($mv) =="
+    sed "s/0\.46\.7/$mv/g" "$WORK/manifest.json" >"$WORK/other.json"
+    run --manifest-url "file://$WORK/other.json"
+    [ "$RC" -eq 1 ] && ok "$mv: exit 1" || bad "$mv: exit $RC (want 1)"
+    has "$mv: says why" "$OUT" "$mv is a different product (K5), not a K2 update: K2 installs only K2 updates. Use Upgrade to K5 instead."
+    case "$OUT" in *"Dry run"*|*"manifest url:"*) bad "$mv: went on to the dry run"; printf '%s\n' "$OUT" | sed 's/^/      | /' >&2 ;; *) ok "$mv: stopped before the dry run" ;; esac
+done
+echo "== a K2 manifest through the same path (0.46.21) =="
+sed "s/0\.46\.7/0.46.21/g" "$WORK/manifest.json" >"$WORK/k2.json"
+run --manifest-url "file://$WORK/k2.json"
+[ "$RC" -eq 0 ] && ok "0.46.21: exit 0" || { bad "0.46.21: exit $RC (want 0)"; printf '%s\n' "$OUT" | sed 's/^/      | /' >&2; }
+has "0.46.21: the manifest's version" "$OUT" "  manifest ver:   0.46.21"
+
 echo ""
 echo "daemon_install_version_tag: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -278,6 +278,16 @@ cat > scripts/windows-patch-latest-json.sh <<'EOF'
 #!/bin/bash
 echo "windows-patch-latest-json.sh $*" >> "$T_LOG/forbidden.log"; exit 1
 EOF
+# K2's update feed (Step 10.65): `local` is the dry run's check (both
+# manifests there); publishing is forbidden. tests/packaging/k2-feed.sh
+# tests the real script.
+cat > scripts/k2-feed.sh <<'EOF'
+#!/bin/bash
+if [ "${1:-}" = local ] && [ -f "$2/latest.json" ] && [ -f "$2/daemon-latest.json" ]; then
+    echo "k2-feed local $3" >> "$T_LOG/ran.log"; exit 0
+fi
+echo "k2-feed.sh $*" >> "$T_LOG/forbidden.log"; exit 1
+EOF
 cat > scripts/ci/compute_release.py <<'EOF'
 import os, sys
 open(os.path.join(os.environ["T_LOG"], "ran.log"), "a").write("evidence-bundle %s\n" % " ".join(sys.argv[1:]))

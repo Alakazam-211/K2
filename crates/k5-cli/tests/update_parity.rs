@@ -471,6 +471,16 @@ fn update_app_answers_as_the_shell_does() {
                 0,
             ),
         ),
+        // 0.46.20: another product's tag (0.47.0 is K5) is named, with no
+        // download lines.
+        with(
+            gh(r#"{"tag_name":"v0.47.0","prerelease":false}"#),
+            case("another product's release", &[], &[], vec![], owner_and_port, 0, 0),
+        ),
+        with(
+            gh(r#"{"tag_name":"v0.47.0-rc1"}"#),
+            case("another product's prerelease", &["--app"], &[], vec![], owner_and_port, 0, 0),
+        ),
         with(
             gh(r#"{"message":"API rate limit exceeded"}"#),
             case("no tag: unknown", &[], &[], vec![], owner_and_port, 0, 0),

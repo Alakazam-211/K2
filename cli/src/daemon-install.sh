@@ -20,7 +20,9 @@ _DAEMON_UPDATE_PUBKEYS="RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv
 # Releases before this carry no .sig2 (signed with the retired key only).
 _DAEMON_FIRST_U2_VERSION="0.46.6"
 
-_DAEMON_DEFAULT_LATEST_URL="https://github.com/${_K2_RELEASE_REPO}/releases/latest/download/daemon-latest.json"
+# K2's fixed feed (0.46.20), never releases/latest: K5 (0.47.0) is released
+# from the same repo. brand/k2's feeds.daemon names the same file.
+_DAEMON_DEFAULT_LATEST_URL="https://github.com/${_K2_RELEASE_REPO}/releases/download/k2-feed/daemon-latest.json"
 _DAEMON_VERSION_URL_TMPL="https://github.com/${_K2_RELEASE_REPO}/releases/download/v%s/daemon-latest.json"
 
 # `_daemon_fetch <url> <file>`: download <url> into <file>. A URL on one
@@ -303,6 +305,12 @@ cmd_daemon_install() {
     fi
     if [ -n "$version" ] && [ "$mver" != "${version#v}" ]; then
         echo "The manifest is for $mver, not the requested $version. Refusing." >&2
+        return 1
+    fi
+    # 0.46.20: another product's version (0.47.0 is K5, reached through
+    # Upgrade to K5) is never installed (cli/src/update.sh).
+    if _k2_other_product "$mver"; then
+        _k2_other_product_line "$mver" >&2
         return 1
     fi
     local asset="k2-daemon-$platform"

@@ -1847,7 +1847,9 @@ export function UpdateHostRow(): React.JSX.Element | null {
       if (!result.available) {
         // B4: a newer version exists but there's no build for this host's
         // platform — DON'T claim "up to date"; surface the distinct state.
-        if (result.newerViaPackage) {
+        if (result.otherProduct) {
+          addToast(result.otherProduct, 'info', 10000)
+        } else if (result.newerViaPackage) {
           addToast(newerViaPackageCopy(hostLabel, result.latest), 'info', 8000)
         } else if (result.newerNoArtifact) {
           addToast(
@@ -2040,6 +2042,13 @@ export function UpdateHostRow(): React.JSX.Element | null {
     below.push(
       <Callout key="no-artifact" tone="warn">
         <p className="type-hint">{newerNoArtifactCopy(hostLabel, check.latest, check.platform)}</p>
+      </Callout>,
+    )
+  }
+  if (check?.otherProduct && idle) {
+    below.push(
+      <Callout key="other-product" tone="info">
+        <p className="type-hint">{check.otherProduct}</p>
       </Callout>,
     )
   }

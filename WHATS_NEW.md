@@ -5,6 +5,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ## 0.46.20
 
+### Updates
+- K2 now only installs K2 updates; K5 arrives through Upgrade to K5.
+
 ### Cards
 - **K2 now keeps a record of every answer to an agent's card**: when it was answered, which agent asked, what kind of card it was, who answered, the answer and where it was given. Each row is linked to the one before it and anchored in the vault as it is written, so the record is tamper-evident up to the last anchor; later rows are self-reported. Anything running as the server's user can change the record: the links and the anchors let a check find a change, they don't make one impossible. It never keeps a card's text, secrets or notes. The record is written with or without the preview below, and so is who hired which agent.
 - **A preview of two kinds of card**, behind the owner's `cardTiers` setting and off by default: it splits cards into the ones agents send their own person (choices, secrets and similar questions about your own things) and admin permission cards, each with its own switch for the server and for each agent, and shows the record in Settings → Access → Permission Cards (with Check the record) and in `k2 permission answers`. Also only with it on: a card for one person (`k2 thread ask --for`, `k2 thread secret --person`; refused while it is off, never posted for everyone), sample cards (`k2 thread card-sample`) and an agent asking a person to refresh the chat of an agent it manages.

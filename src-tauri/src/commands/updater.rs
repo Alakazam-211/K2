@@ -1,3 +1,4 @@
+use k2_client::update_gate;
 use serde::Serialize;
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -203,6 +204,7 @@ fn decide_install_update(
     }
     let version = manifest_version(manifest_body)?;
     if is_newer(current, &version) {
+        update_gate::logged("linux package check", update_gate::check_update_version(&version))?;
         let download_url = if kind == "arch" {
             arch_pacman_download_url(&version)
         } else {
@@ -259,12 +261,7 @@ pub async fn check_for_update() -> Result<UpdateInfo, String> {
         let Some(releases_url) = GITHUB_RELEASES_URL else {
             let latest = manifest_version(&fetch_latest_manifest()?)?;
             let tag = latest.trim_start_matches('v').to_string();
-            return Ok(UpdateInfo {
-                current_version: CURRENT_VERSION.to_string(),
-                has_update: is_newer(CURRENT_VERSION, &tag),
-                latest_version: tag,
-                download_url: k2_client::brand::PUBLIC_SITE.to_string(),
-            });
+            return update_info(CURRENT_VERSION, &tag, k2_client::brand::PUBLIC_SITE.to_string());
         };
         let client = update_http_client()?;
 
@@ -296,15 +293,26 @@ pub async fn check_for_update() -> Result<UpdateInfo, String> {
             }
         }
 
-        Ok(UpdateInfo {
-            current_version: CURRENT_VERSION.to_string(),
-            latest_version: tag.to_string(),
-            download_url,
-            has_update: is_newer(CURRENT_VERSION, tag),
-        })
+        update_info(CURRENT_VERSION, tag, download_url)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What "Check for updates" answers for the newest release `latest`: a
+/// newer one of another product (0.47.0 is K5) is refused with the
+/// update gate's line, never offered.
+fn update_info(current: &str, latest: &str, download_url: String) -> Result<UpdateInfo, String> {
+    let has_update = is_newer(current, latest);
+    if has_update {
+        update_gate::logged("check", update_gate::check_update_version(latest))?;
+    }
+    Ok(UpdateInfo {
+        current_version: current.to_string(),
+        latest_version: latest.to_string(),
+        download_url,
+        has_update,
+    })
 }
 
 /// The release asset a person on this OS downloads by hand: the `.dmg` on
@@ -463,6 +471,59 @@ fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, Str
     Ok(out)
 }
 
+/// What the app offers for an update the plugin found: never an update of
+/// another product (0.47.0 is K5, reached through Upgrade to K5, not as
+/// an update); its line is logged and shown instead.
+fn app_update_offer(version: &str, notes: Option<String>) -> Result<AppUpdateAvailable, String> {
+    update_gate::logged("app update", update_gate::check_update_version(version))?;
+    Ok(AppUpdateAvailable { version: version.to_string(), notes })
+}
+
+/// The bundle id of the app in a macOS update (`<name>.app.tar.gz`): the
+/// top-level app's `Contents/Info.plist`. An archive with no such app, or
+/// more than one, is refused.
+fn bundle_id_of_app_tarball(bytes: &[u8]) -> Result<String, String> {
+    use std::io::Read as _;
+    let bad = |e: std::io::Error| format!("the update isn't a readable app archive: {e}");
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    let mut found: Option<String> = None;
+    for entry in archive.entries().map_err(bad)? {
+        let entry = entry.map_err(bad)?;
+        let path = entry.path().map_err(bad)?.into_owned();
+        let parts: Vec<String> = path
+            .components()
+            .filter_map(|c| match c {
+                std::path::Component::Normal(p) => Some(p.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect();
+        let is_plist = parts.len() == 3 && parts[0].ends_with(".app") && parts[1] == "Contents" && parts[2] == "Info.plist";
+        if !is_plist {
+            continue;
+        }
+        if found.is_some() {
+            return Err("the update holds more than one app".into());
+        }
+        let mut text = String::new();
+        entry.take(1 << 20).read_to_string(&mut text).map_err(bad)?;
+        found = Some(
+            update_gate::bundle_id_from_info_plist(&text)
+                .ok_or_else(|| format!("the update's {} names no bundle id", path.display()))?,
+        );
+    }
+    found.ok_or_else(|| "the update holds no app (no <name>.app/Contents/Info.plist)".into())
+}
+
+/// The downloaded update is this product: a macOS app archive's bundle id
+/// must be this brand's. Other updates (the Windows installer) carry no id
+/// this app can read; they are held to the version gate alone.
+fn check_downloaded_product(url: &str, bytes: &[u8]) -> Result<(), String> {
+    if !k2_release_keys::url_asset_name(url).is_some_and(|n| n.ends_with(".app.tar.gz")) {
+        return Ok(());
+    }
+    update_gate::check_bundle_id(&bundle_id_of_app_tarball(bytes)?)
+}
+
 /// Is there a newer K2? (The plugin's `check()`; nothing is verified yet.)
 #[tauri::command]
 pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateAvailable>, String> {
@@ -482,7 +543,13 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
     let mut slot = staged_app_update().lock().map_err(|_| "update state poisoned".to_string())?;
     Ok(match found {
         Some(update) => {
-            let info = AppUpdateAvailable { version: update.version.clone(), notes: update.body.clone() };
+            let info = match app_update_offer(&update.version, update.body.clone()) {
+                Ok(info) => info,
+                Err(line) => {
+                    *slot = None;
+                    return Err(line);
+                }
+            };
             *slot = Some(StagedAppUpdate { update, verified_bytes: None });
             Some(info)
         }
@@ -508,6 +575,7 @@ pub async fn app_update_download(app: tauri::AppHandle) -> Result<String, String
     let url = update.download_url.to_string();
     let raw = update.raw_json.clone();
     let version = update.version.clone();
+    app_update_offer(&version, None)?;
     app_update_has_trusted_signature(&raw, &url)?;
     let app2 = app.clone();
     let url2 = url.clone();
@@ -516,6 +584,16 @@ pub async fn app_update_download(app: tauri::AppHandle) -> Result<String, String
         .map_err(|e| e.to_string())??;
     let v = k2_release_keys::verify_app_update(&raw, &url, &version, &bytes)
         .map_err(|e| format!("K2 refused this update: {e}"))?;
+    // The signature covers these bytes; now the app inside them must be
+    // this product's (macOS: its bundle id).
+    let url3 = url.clone();
+    let (bytes, product) = tokio::task::spawn_blocking(move || {
+        let r = check_downloaded_product(&url3, &bytes);
+        (bytes, r)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    update_gate::logged("app download", product)?;
     let mut slot = staged_app_update().lock().map_err(|_| "update state poisoned".to_string())?;
     match slot.as_mut() {
         Some(s) if s.update.version == version && s.update.download_url.as_str() == url => s.verified_bytes = Some(bytes),
@@ -736,6 +814,88 @@ mod tests {
         assert!(!is_newer("v0.41.2", "0.41.2"));
         assert!(is_newer("v0.41.1", "0.41.2"));
         assert_eq!(arch_pacman_download_url("v0.41.2"), zst_0412());
+    }
+
+    // ── K2 takes only K2 updates (0.46.20): k2_client::update_gate ──
+
+    /// The gates below hold in brand k2 (0.47.0 is K5); other brands have
+    /// no ceiling.
+    fn ceiling() -> bool {
+        k2_client::brand::OTHER_PRODUCT_FROM.is_some()
+    }
+
+    #[test]
+    fn the_app_updater_offers_a_k2_update_and_refuses_another_product() {
+        assert_eq!(app_update_offer("0.46.21", Some("n".into())).expect("a K2 update").version, "0.46.21");
+        if !ceiling() {
+            return;
+        }
+        for v in ["0.47.0", "0.47.0-rc1", "1.0.0"] {
+            let e = app_update_offer(v, None).expect_err(v);
+            assert!(e.contains("different product") && e.contains("Use Upgrade to"), "{v}: {e}");
+        }
+    }
+
+    #[test]
+    fn check_for_updates_refuses_another_product() {
+        let ok = update_info("0.46.20", "0.46.21", "u".into()).expect("a K2 update");
+        assert!(ok.has_update);
+        assert!(!update_info("0.46.20", "0.46.20", "u".into()).expect("same").has_update);
+        if !ceiling() {
+            return;
+        }
+        let e = update_info("0.46.20", "0.47.0", "u".into()).err().expect("another product");
+        assert!(e.contains("different product"), "{e}");
+    }
+
+    #[test]
+    fn linux_package_check_refuses_another_product() {
+        let body = |v: &str| format!(r#"{{"version":"{v}","platforms":{{}}}}"#);
+        for kind in ["arch", "linux-package"] {
+            let probe = decide_install_update(kind, "0.46.20", &body("0.46.21")).expect("a K2 update");
+            assert!(probe.has_update, "{kind}");
+            if ceiling() {
+                let e = decide_install_update(kind, "0.46.20", &body("0.47.0")).expect_err(kind);
+                assert!(e.contains("different product"), "{kind}: {e}");
+            }
+        }
+    }
+
+    /// A gzipped tar holding `<name>.app/Contents/Info.plist` for each
+    /// (name, bundle id).
+    fn app_tarball(apps: &[(&str, &str)]) -> Vec<u8> {
+        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut b = tar::Builder::new(gz);
+        for (name, id) in apps {
+            let plist = format!(
+                "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>"
+            );
+            let mut h = tar::Header::new_gnu();
+            h.set_size(plist.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, format!("{name}.app/Contents/Info.plist"), plist.as_bytes()).expect("append");
+            let mut h = tar::Header::new_gnu();
+            h.set_size(1);
+            h.set_mode(0o755);
+            h.set_cksum();
+            b.append_data(&mut h, format!("{name}.app/Contents/MacOS/x"), &b"x"[..]).expect("append");
+        }
+        b.into_inner().expect("tar").finish().expect("gz")
+    }
+
+    #[test]
+    fn a_downloaded_mac_app_must_be_this_product() {
+        let own = k2_client::brand::ids::APP;
+        let url = "https://github.com/o/r/releases/download/v0.46.21/K2.app.tar.gz";
+        assert_eq!(check_downloaded_product(url, &app_tarball(&[("K2", own)])), Ok(()));
+        let e = check_downloaded_product(url, &app_tarball(&[("K2", "dev.k5.app.other")])).expect_err("another app");
+        assert!(e.contains("different product"), "{e}");
+        assert!(check_downloaded_product(url, &app_tarball(&[("K2", own), ("K5", own)])).is_err(), "two apps");
+        assert!(check_downloaded_product(url, &app_tarball(&[])).is_err(), "no app");
+        assert!(check_downloaded_product(url, b"not a tarball").is_err());
+        // The Windows installer carries no id this app reads: version only.
+        assert_eq!(check_downloaded_product("https://x/K2_0.46.21_x64-setup.exe", b"MZ"), Ok(()));
     }
 
     #[test]

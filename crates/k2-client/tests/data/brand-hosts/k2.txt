@@ -36,8 +36,8 @@ brand.RELEASE_DOWNLOAD_BASE	https://github.com/Alakazam-211/K2/releases/download
 brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-app-engine-linux-x86_64
 brand.release_file_url(<version>, install-root-helper.sh)	https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh
 brand.release_file_url(<version>, k2-node-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-node-linux-x86_64
-brand.APP_FEED_URL	https://github.com/Alakazam-211/K2/releases/latest/download/latest.json
-brand.DAEMON_FEED_URL	https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json
+brand.APP_FEED_URL	https://github.com/Alakazam-211/K2/releases/download/k2-feed/latest.json
+brand.DAEMON_FEED_URL	https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json
 brand.RELEASES_LATEST_API	https://api.github.com/repos/Alakazam-211/K2/releases/latest
 brand.RELEASES_LIST_API	https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10
 brand.app_update_hosts()	github.com,objects.githubusercontent.com,release-assets.githubusercontent.com

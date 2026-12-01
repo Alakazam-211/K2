@@ -28,6 +28,11 @@ k2-client = { path = "../crates/k2-client" }
 # The update-signing key list and verify (SS4): app_update_install checks
 # latest.json `k2_signatures` with it. Tiny, verify-only, not k2-core.
 k2-release-keys = { path = "../crates/k2-release-keys" }
+# Read a downloaded macOS update's Info.plist (its bundle id must be this
+# brand's: k2_client::update_gate). Both already in Cargo.lock (the
+# updater plugin and the daemon use them).
+flate2 = "1.1.9"
+tar = "0.4.45"
 
 # NOTE: tauri's `unstable` (multiwebview, for the Browser Tab) is pulled in
 # ONLY via the opt-in `browser-pane` cargo feature below — never here.

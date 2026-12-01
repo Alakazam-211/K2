@@ -44,7 +44,7 @@ for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
 REAL_GIT="$(command -v git)"
 work="$(mktemp -d -t k2-release-dry-test)"
 work="$(cd "$work" && pwd -P)"
-V=9.8.7
+V=0.46.98
 trap 'rm -rf "$work" "/tmp/K2_${V}.zip" "/tmp/k2-node-macos-aarch64_${V}.zip"' EXIT
 src="$work/src"
 stub="$work/stub"
@@ -101,6 +101,7 @@ for w in \
     "[dry] would: bash scripts/publish-web-bundles.sh $V" \
     "[dry] would: bash scripts/sign-daemon.sh $V --from-dir" \
     "[dry] would: bash scripts/sign-root-helper.sh $V" \
+    "[dry] would: bash scripts/k2-feed.sh publish $V" \
     "[dry] would: register the evidence with the signing user" \
     "[dry] would: fetch v1.8.1 from https://github.com/libgit2/libgit2.git, check commit 36f7e21ad757a3dacc58cf7944329da6bc1d6e96, git archive it as libgit2-1.8.1-source.tar.gz (tar sha256 pinned) and attach it to v$V" \
     "[dry] would: download libgit2-sys-0.17.0-1.8.1.crate" \
@@ -112,7 +113,7 @@ ran="$(cat "$T_LOG/ran.log")"
 for r in rust-pin "sign-daemon --preflight" gates "sign-root-helper --preflight" "sign-k2-node --preflight" \
     "sign-app-engine --preflight" linux-gate compute-init compute-submit build standalone-start "vm-smoke $V" \
     "publish-web $V --skip-if-no-creds --dry-run" "windows " "check-daemon-asset" "oauth-check" "sign-k2-node --check" \
-    "sign-app-engine --check" "evidence-bundle"; do
+    "sign-app-engine --check" "evidence-bundle" "k2-feed local $V"; do
     check 'printf "%s\n" "$ran" | grep -qF -- "$r"' "ran for real: $r"
 done
 check 'grep -q "cargo test -p k2-release-keys" "$T_LOG/cargo.log"' "ran for real: the key copies test (Step 0.45)"

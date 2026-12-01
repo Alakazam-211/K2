@@ -3354,7 +3354,7 @@ call_name = "Hub Calls"
             "    pub const PORT_OFFSET: u16 = 0;\n",
             "    pub const ENV_PREFIX: &str = \"\";\n",
             "pub const CLI_NO_BASH: bool = false;\n",
-            "    pub const UPDATE_FEED: Option<&str> = Some(\"https://github.com/Alakazam-211/K2/releases/latest/download/latest.json\");\n",
+            "    pub const UPDATE_FEED: Option<&str> = Some(\"https://github.com/Alakazam-211/K2/releases/download/k2-feed/latest.json\");\n",
             "    pub const AUTO_UPDATE: bool = true;\n",
             "    pub const AGENT_HOOKS: bool = true;\n",
             "    pub const SYSTEM_HELPERS: bool = true;\n",
@@ -3430,7 +3430,8 @@ call_name = "Hub Calls"
     /// K5's own feeds are never K2's: the app manifest, the daemon manifest
     /// and the downloads are K5's own, on dl.k5.dev, so a K2 app never reads
     /// a K5 manifest. Each keeps the release host's path shape (GitHub's,
-    /// under /k5), so moving a feed is a change of host only.
+    /// under /k5), so moving a feed is a change of host only (K2's two
+    /// manifests are on its fixed k2-feed tag since 0.46.20).
     #[test]
     fn k5s_feeds_are_its_own_and_keep_the_release_paths() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
@@ -3449,7 +3450,15 @@ call_name = "Hub Calls"
             let k2_path = theirs
                 .strip_prefix("https://github.com/Alakazam-211/K2")
                 .unwrap_or_else(|| panic!("{what} {theirs} is on K2's release repo"));
-            assert_eq!(path, k2_path, "{what}: the same path, another host");
+            if what == "feeds.downloads" {
+                assert_eq!(path, k2_path, "{what}: the same path, another host");
+                continue;
+            }
+            // 0.46.20: K2's two manifests are on its fixed k2-feed tag, never
+            // releases/latest (K5 is released from the same repo); K5's keep
+            // the latest path on its own host. Same file name.
+            let file = path.strip_prefix("/releases/latest/download/").unwrap_or_else(|| panic!("{what}: {path}"));
+            assert_eq!(k2_path, format!("/releases/download/k2-feed/{file}"), "{what}: K2's is on k2-feed");
         }
     }
 

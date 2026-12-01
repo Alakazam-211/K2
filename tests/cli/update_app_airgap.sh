@@ -57,11 +57,11 @@ done
 for a in "$@"; do
     case "$a" in
         https://api.github.com/repos/Alakazam-211/K2/releases/latest)
-            printf '{"tag_name":"v9.9.9","published_at":"2026-01-02T00:00:00Z"}'
+            printf '{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z"}'
             exit 0 ;;
         "https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10")
-            printf '[{"tag_name":"v9.9.9","published_at":"2026-01-02T00:00:00Z","prerelease":false},'
-            printf '{"tag_name":"v9.9.8","published_at":"2026-01-01T00:00:00Z","prerelease":true}]'
+            printf '[{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z","prerelease":false},'
+            printf '{"tag_name":"v0.46.98","published_at":"2026-01-01T00:00:00Z","prerelease":true}]'
             exit 0 ;;
     esac
 done
@@ -143,21 +143,21 @@ for src in setting-off none env-off; do
     label="$src: k2 update --app"
     [ "$RC" -eq 0 ] && ok "$label: exit 0" || bad "$label: exit $RC (want 0)"
     hasnt "$label: no connection gate" "$OUT" "$NO_CONN"
-    has "$label: the latest tag" "$OUT" "  Latest:  v9.9.9"
-    has "$label: the download page" "$OUT" "https://github.com/Alakazam-211/K2/releases/tag/v9.9.9"
+    has "$label: the latest tag" "$OUT" "  Latest:  v0.46.99"
+    has "$label: the download page" "$OUT" "https://github.com/Alakazam-211/K2/releases/tag/v0.46.99"
     grep -q 'releases/latest' "$LOG" && ok "$label: asked GitHub" || bad "$label: no GitHub request"
 
     run noconn ${envs[@]+"${envs[@]}"} --
     label="$src: k2 update"
     [ "$RC" -eq 0 ] && ok "$label: exit 0" || bad "$label: exit $RC (want 0)"
-    has "$label: the latest tag" "$OUT" "  Latest:  v9.9.9"
+    has "$label: the latest tag" "$OUT" "  Latest:  v0.46.99"
 
     run noconn ${envs[@]+"${envs[@]}"} -- --list
     label="$src: k2 update --list"
     [ "$RC" -eq 0 ] && ok "$label: exit 0" || bad "$label: exit $RC (want 0)"
     hasnt "$label: no connection gate" "$OUT" "$NO_CONN"
-    has "$label: a release" "$OUT" "  v9.9.9  2026-01-02"
-    has "$label: a pre-release" "$OUT" "  v9.9.8  2026-01-01 (pre-release)"
+    has "$label: a release" "$OUT" "  v0.46.99  2026-01-02"
+    has "$label: a pre-release" "$OUT" "  v0.46.98  2026-01-01 (pre-release)"
     grep -q 'releases?per_page=10' "$LOG" && ok "$label: asked GitHub" || bad "$label: no GitHub request"
 done
 

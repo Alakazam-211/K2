@@ -246,7 +246,7 @@ lib() { bash -c 'source "$1"; shift; "$@"' _ "$LIB" "$@"; }
 : > "$STUB_MINISIGN_LOG"; : > "$STUB_SECURITY_LOG"
 echo "== k2u_sign u1: raw and b64, same format as the tauri signer =="
 printf 'daemon bytes\n' > "$tmp/k2-daemon-macos-aarch64"
-if lib k2u_sign u1 "$tmp/k2-daemon-macos-aarch64" k2-daemon-macos-aarch64 9.9.9 "$tmp/raw.sig" raw 2>"$tmp/err"; then
+if lib k2u_sign u1 "$tmp/k2-daemon-macos-aarch64" k2-daemon-macos-aarch64 0.46.99 "$tmp/raw.sig" raw 2>"$tmp/err"; then
     pass "raw signature written"
 else
     fail "raw sign" "$(cat "$tmp/err")"
@@ -264,7 +264,7 @@ PY
 out="$(minisign -V -P "$U1_PUB_LINE" -m "$tmp/k2-daemon-macos-aarch64" -x "$tmp/raw.sig" -Q)" \
     && pass "raw verifies with the source tree's key" || fail "raw verify" "$out"
 printf 'app bundle\n' > "$tmp/K2.app.tar.gz"
-lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 9.9.9 "$tmp/app.sig" b64 2>"$tmp/err" || fail "b64 sign" "$(cat "$tmp/err")"
+lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 0.46.99 "$tmp/app.sig" b64 2>"$tmp/err" || fail "b64 sign" "$(cat "$tmp/err")"
 python3 -I - "$tmp/app.sig" <<'PY' && pass "b64: one base64 line, no newline, decodes to the minisig text" || fail "b64 format" "$(cat "$tmp/app.sig")"
 import base64, sys
 b = open(sys.argv[1], "rb").read()
@@ -278,21 +278,21 @@ base64_dec "$tmp/app.sig" > "$tmp/app.raw"
 minisign -V -P "$U1_PUB_LINE" -m "$tmp/K2.app.tar.gz" -x "$tmp/app.raw" -q && pass "b64 verifies once unwrapped" || fail "b64 verify" ""
 
 echo "== k2u_sign u2: version in the signed comment, checked like a 0.46.6 install =="
-lib k2u_sign u2 "$tmp/k2-daemon-macos-aarch64" k2-daemon-macos-aarch64 9.9.9 "$tmp/raw.sig2" raw 2>"$tmp/err" \
+lib k2u_sign u2 "$tmp/k2-daemon-macos-aarch64" k2-daemon-macos-aarch64 0.46.99 "$tmp/raw.sig2" raw 2>"$tmp/err" \
     && pass "U2 signature written" || fail "u2 sign" "$(cat "$tmp/err")"
 python3 -I - "$tmp/raw.sig2" "$U2_ID" <<'PY' && pass "U2: ED, key id U2, trusted comment timestamp + file + version" || fail "u2 format" "$(cat "$tmp/raw.sig2")"
 import base64, re, sys
 lines = open(sys.argv[1]).read().split("\n")
 raw = base64.b64decode(lines[1])
 assert raw[:2] == b"ED" and raw[2:10][::-1].hex().upper() == sys.argv[2]
-assert re.fullmatch(r"trusted comment: timestamp:\d+\tfile:k2-daemon-macos-aarch64\tversion:9\.9\.9", lines[2]), lines[2]
+assert re.fullmatch(r"trusted comment: timestamp:\d+\tfile:k2-daemon-macos-aarch64\tversion:0\.46\.99", lines[2]), lines[2]
 PY
-lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig2" k2-daemon-macos-aarch64 9.9.9 2>/dev/null && pass "k2u_verify_u2 accepts it" || fail "verify_u2" ""
-if lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig2" k2-daemon-macos-aarch64 9.9.8 2>/dev/null; then fail "verify_u2 version" "accepted 9.9.8"; else pass "k2u_verify_u2 refuses another version"; fi
-if lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig2" k2-daemon-linux-x86_64 9.9.9 2>/dev/null; then fail "verify_u2 file" "accepted"; else pass "k2u_verify_u2 refuses another file"; fi
-if lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig" k2-daemon-macos-aarch64 9.9.9 2>/dev/null; then fail "verify_u2 U1" "a U1 signature passed"; else pass "k2u_verify_u2 refuses a U1 signature"; fi
+lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig2" k2-daemon-macos-aarch64 0.46.99 2>/dev/null && pass "k2u_verify_u2 accepts it" || fail "verify_u2" ""
+if lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig2" k2-daemon-macos-aarch64 0.46.98 2>/dev/null; then fail "verify_u2 version" "accepted 0.46.98"; else pass "k2u_verify_u2 refuses another version"; fi
+if lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig2" k2-daemon-linux-x86_64 0.46.99 2>/dev/null; then fail "verify_u2 file" "accepted"; else pass "k2u_verify_u2 refuses another file"; fi
+if lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/raw.sig" k2-daemon-macos-aarch64 0.46.99 2>/dev/null; then fail "verify_u2 U1" "a U1 signature passed"; else pass "k2u_verify_u2 refuses a U1 signature"; fi
 python3 -I -c 'import base64,sys; sys.stdout.write(base64.b64encode(open(sys.argv[1],"rb").read()).decode())' "$tmp/raw.sig2" > "$tmp/wrapped.sig2"
-lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/wrapped.sig2" k2-daemon-macos-aarch64 9.9.9 2>/dev/null && pass "k2u_verify_u2 reads the base64-wrapped form" || fail "verify_u2 wrapped" ""
+lib k2u_verify_u2 "$tmp/k2-daemon-macos-aarch64" "$tmp/wrapped.sig2" k2-daemon-macos-aarch64 0.46.99 2>/dev/null && pass "k2u_verify_u2 reads the base64-wrapped form" || fail "verify_u2 wrapped" ""
 [ "$(lib k2u_slot_key_id u2)" = "$U2_ID" ] && pass "k2u_slot_key_id u2 = the source tree's primary" || fail "slot key id" ""
 
 echo "== k2u_verify_u1: the bridge half fails closed too (installs on 0.46.5 or older) =="
@@ -324,7 +324,7 @@ printf '%s\n' "$PW" | STUB_MINISIGN_LOG="$tmp/test-own-minisign.log" minisign -S
 u1_refuses "a U1 comment with a version: field (old Tauri apps compare it)" "and no version:" "$tmp/k2-daemon-macos-aarch64" "$tmp/ver-u1.sig" k2-daemon-macos-aarch64
 
 echo "== the audit log has one line per signature =="
-tsv="$K2_RELEASE_AUDIT_DIR/9.9.9/signatures.tsv"
+tsv="$K2_RELEASE_AUDIT_DIR/0.46.99/signatures.tsv"
 python3 -I - "$tsv" "$tmp/k2-daemon-macos-aarch64" "$U1_ID" "${USER:-$(id -un)}" <<'PY' && pass "signatures.tsv: header + asset, sha256, key id, comment (\\t), user" || fail "audit" "$(cat "$tsv")"
 import hashlib, sys
 rows = [l.split("\t") for l in open(sys.argv[1]).read().splitlines()]
@@ -337,7 +337,7 @@ assert r[3] == sys.argv[3]
 assert r[4].startswith("timestamp:") and r[4].endswith("\\tfile:k2-daemon-macos-aarch64"), r[4]
 assert r[5] == sys.argv[4]
 assert rows[2][1] == "K2.app.tar.gz"
-assert rows[3][1] == "k2-daemon-macos-aarch64" and rows[3][4].endswith("\\tversion:9.9.9"), rows[3]
+assert rows[3][1] == "k2-daemon-macos-aarch64" and rows[3][4].endswith("\\tversion:0.46.99"), rows[3]
 PY
 
 echo "== the secret never reaches argv or an environment (A7) =="
@@ -364,9 +364,9 @@ PY
 echo "== refusals: wrong password, wrong key, exported key, old minisign =="
 printf 'wrong' > "$STUB_KEYCHAIN/k2-updater-signing-u1"
 rm -f "$tmp/bad.sig"
-if lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 9.9.8 "$tmp/bad.sig" b64 2>"$tmp/err"; then
+if lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 0.46.98 "$tmp/bad.sig" b64 2>"$tmp/err"; then
     fail "wrong password" "signed anyway"
-elif [ -e "$tmp/bad.sig" ] || [ -e "$K2_RELEASE_AUDIT_DIR/9.9.8/signatures.tsv" ]; then
+elif [ -e "$tmp/bad.sig" ] || [ -e "$K2_RELEASE_AUDIT_DIR/0.46.98/signatures.tsv" ]; then
     fail "wrong password" "left a .sig or an audit line"
 else
     pass "wrong keychain password: refused, no .sig, no audit line"
@@ -375,7 +375,7 @@ printf '%s' "$PW" > "$STUB_KEYCHAIN/k2-updater-signing-u1"
 printf '%s\n' other | minisign -G -p "$tmp/gen/other.pub" -s "$tmp/gen/other.key" >/dev/null
 cp "$tmp/gen/other.key" "$tmp/other-plain.key"
 printf '%s' other > "$STUB_KEYCHAIN/other-svc"
-if K2_UPDATER_U1_KEY="$tmp/other-plain.key" K2_UPDATER_U1_KEYCHAIN=other-svc lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 9.9.8 "$tmp/bad.sig" b64 2>"$tmp/err"; then
+if K2_UPDATER_U1_KEY="$tmp/other-plain.key" K2_UPDATER_U1_KEYCHAIN=other-svc lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 0.46.98 "$tmp/bad.sig" b64 2>"$tmp/err"; then
     fail "wrong key" "signed with a key the source tree doesn't trust"
 else
     grep -q "does not verify" "$tmp/err" && [ ! -e "$tmp/bad.sig" ] && pass "a key the source tree doesn't trust: refused (a plain minisign key file is read too)" || fail "wrong key" "$(cat "$tmp/err")"
@@ -454,7 +454,7 @@ open(out, "wb").write(body)
 open(out + ".sha256", "w").write("%s  %s\n" % (hashlib.sha256(body).hexdigest(), os.path.basename(out)))
 PY
 }
-V=9.9.9
+V=0.46.99
 good="$tmp/good"; mkdir -p "$good"
 for a in x86_64 aarch64; do
     mkdaemon "$good/k2-daemon-linux-$a" "$a" "$V"
@@ -462,12 +462,12 @@ for a in x86_64 aarch64; do
     printf 'engine-%s' "$a" > "$good/k2-app-engine-linux-$a"
 done
 cat > "$tmp/WHATS_NEW.md" <<'MD'
-## 9.9.9 — Test
+## 0.46.99 — Test
 - a line
 MD
 ARTS='    "macos-aarch64": {
-      "url": "https://github.com/Alakazam-211/K2/releases/download/v9.9.9/k2-daemon-macos-aarch64",
-      "sig": "https://github.com/Alakazam-211/K2/releases/download/v9.9.9/k2-daemon-macos-aarch64.sig",
+      "url": "https://github.com/Alakazam-211/K2/releases/download/v0.46.99/k2-daemon-macos-aarch64",
+      "sig": "https://github.com/Alakazam-211/K2/releases/download/v0.46.99/k2-daemon-macos-aarch64.sig",
       "sha256": "abc"
     }'
 bash -c "source '$ROOT/scripts/daemon-manifest.sh'; k2_daemon_manifest $V 2026-10-24T00:00:00Z '$ARTS' '$tmp/WHATS_NEW.md'" > "$tmp/daemon-latest.json"
@@ -548,7 +548,7 @@ t_sha() { printf 'x' >> "$1/k2-daemon-linux-x86_64"; }
 t_arch() { mkdaemon "$1/k2-daemon-linux-x86_64" aarch64 "$V"; }
 t_two() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" two-markers; }
 t_none() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" no-marker; }
-t_ver() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 9.9.8; }
+t_ver() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 0.46.98; }
 t_test() { mkdaemon "$1/k2-daemon-linux-aarch64" aarch64 "$V" testkeys; }
 t_testbuild() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" testbuild; }
 t_ptyd() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" no-ptyd; }
@@ -556,13 +556,13 @@ t_oauth() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" no-oauth; }
 t_missing() { rm "$1/k2-daemon-linux-aarch64.sha256"; }
 t_k5sha() { printf 'x' >> "$1/k5-cli-linux-x86_64"; }
 t_k5arch() { mkk5 "$1/k5-cli-linux-x86_64" aarch64 "$V"; }
-t_k5ver() { mkk5 "$1/k5-cli-linux-aarch64" aarch64 9.9.8; }
+t_k5ver() { mkk5 "$1/k5-cli-linux-aarch64" aarch64 0.46.98; }
 t_k5gone() { rm "$1/k5-cli-linux-aarch64" "$1/k5-cli-linux-aarch64.sha256"; }
 refuse wrong-sha "sha256 differs" t_sha
 refuse wrong-arch "ELF machine 183" t_arch
 refuse two-markers "exactly one K2_DAEMON_BUILD marker, found 2" t_two
 refuse no-marker "exactly one K2_DAEMON_BUILD marker, found 0" t_none
-refuse old-version "built as v9.9.8" t_ver
+refuse old-version "built as v0.46.98" t_ver
 refuse test-pins "K2_SEW_TEST_PINS_ENABLED" t_test
 refuse test-build "K2_DAEMON_TEST_BUILD_ENABLED" t_testbuild
 refuse no-ptyd "does not embed k2-ptyd" t_ptyd
@@ -570,7 +570,7 @@ refuse placeholder-oauth "OAuth bake check failed" t_oauth
 refuse missing-sha "not in" t_missing
 refuse k5-wrong-sha "k5-cli-linux-x86_64: sha256 differs" t_k5sha
 refuse k5-wrong-arch "not a 64-bit little-endian x86_64 ELF" t_k5arch
-refuse k5-old-version "carries version 9.9.8, the script 9.9.9" t_k5ver
+refuse k5-old-version "carries version 0.46.98, the script 0.46.99" t_k5ver
 refuse k5-missing "k5-cli-linux-aarch64 (+ .sha256) not in" t_k5gone
 if bash "$ROOT/scripts/sign-daemon.sh" "$V" --dry --from-dir "$good" --compute-verdict "$tmp/verdict-good" --out "$tmp/o2" >/dev/null 2>&1; then fail "dry needs manifest" "ran"; else pass "--dry without --manifest refused (never falls back to GitHub)"; fi
 
@@ -770,11 +770,11 @@ else
 fi
 
 # The fallback to releases/latest and the version overwrite are gone.
-printf '{"version":"9.9.8","platforms":{"darwin-aarch64":{"signature":"x","url":"u"}}}' > "$tmp/latest-old.json"
+printf '{"version":"0.46.98","platforms":{"darwin-aarch64":{"signature":"x","url":"u"}}}' > "$tmp/latest-old.json"
 if STUB_CURL_FILE="$tmp/latest-old.json" bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/K2_${V}_x64-setup.exe" >"$tmp/w.out" 2>&1; then
     fail "windows: another release's latest.json" "patched it"
 else
-    grep -q "is for '9.9.8', not $V" "$tmp/w.out" && pass "windows: a latest.json for another version is refused, not re-stamped" || fail "windows version" "$(tail -3 "$tmp/w.out")"
+    grep -q "is for '0.46.98', not $V" "$tmp/w.out" && pass "windows: a latest.json for another version is refused, not re-stamped" || fail "windows version" "$(tail -3 "$tmp/w.out")"
 fi
 if STUB_CURL_FAIL=1 bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/K2_${V}_x64-setup.exe" >"$tmp/w.out" 2>&1; then
     fail "windows: no latest.json" "went on"
@@ -789,12 +789,12 @@ case "$(uname -m)" in arm64|aarch64) parch=aarch64 ;; x86_64|amd64) parch=x86_64
 PLAT="$pos-$parch"; DA="k2-daemon-$PLAT"
 inst="$tmp/inst"; mkdir -p "$inst"
 printf 'the new daemon for %s\n' "$PLAT" > "$inst/$DA"
-lib k2u_sign u1 "$inst/$DA" "$DA" 9.9.9 "$inst/$DA.sig" raw 2>/dev/null
-lib k2u_sign u2 "$inst/$DA" "$DA" 9.9.9 "$inst/$DA.sig2" raw 2>/dev/null
+lib k2u_sign u1 "$inst/$DA" "$DA" 0.46.99 "$inst/$DA.sig" raw 2>/dev/null
+lib k2u_sign u2 "$inst/$DA" "$DA" 0.46.99 "$inst/$DA.sig2" raw 2>/dev/null
 # On a Linux host the release also carries its signed k5 program (beside the
 # manifest: a file:// install reads it from there).
-mkk5 "$inst/k5-cli-$PLAT" "$parch" 9.9.9
-lib k2u_sign u2 "$inst/k5-cli-$PLAT" "k5-cli-$PLAT" 9.9.9 "$inst/k5-cli-$PLAT.sig2" raw 2>/dev/null
+mkk5 "$inst/k5-cli-$PLAT" "$parch" 0.46.99
+lib k2u_sign u2 "$inst/k5-cli-$PLAT" "k5-cli-$PLAT" 0.46.99 "$inst/k5-cli-$PLAT.sig2" raw 2>/dev/null
 mkman() { # <out> <version> <sig2 file, or "" for none>
     python3 -I - "$1" "$2" "$3" "$inst/$DA" "$PLAT" <<'PY'
 import hashlib, json, sys
@@ -805,7 +805,7 @@ if sig2:
 json.dump({"version": version, "pub_date": "", "artifacts": {plat: e}}, open(out, "w"), indent=2)
 PY
 }
-mkman "$inst/dual.json" 9.9.9 "$inst/$DA.sig2"
+mkman "$inst/dual.json" 0.46.99 "$inst/$DA.sig2"
 # 0.46.3's installer: its frozen manifest parser + `minisign -Vm … -p <U1>`.
 old_sig="$(bash -c "source '$tmp/p0463.sh'; manifest_field \"\$(cat '$inst/dual.json')\" '$PLAT' sig")"
 old_url="$(bash -c "source '$tmp/p0463.sh'; manifest_field \"\$(cat '$inst/dual.json')\" '$PLAT' url")"
@@ -839,12 +839,12 @@ inst_refuses() { # <label> <expect> <manifest> [env…]
 }
 mkman "$inst/u1only.json" 0.46.3 ""
 inst_refuses "a U1-only release (no sig2)" "retired update key" "$inst/u1only.json"
-mkman "$inst/u1as2.json" 9.9.9 "$inst/$DA.sig"
+mkman "$inst/u1as2.json" 0.46.99 "$inst/$DA.sig"
 inst_refuses "a U1 signature in sig2" "VERIFICATION FAILED" "$inst/u1as2.json"
-mkman "$inst/ver.json" 9.9.10 "$inst/$DA.sig2"
+mkman "$inst/ver.json" 0.46.100 "$inst/$DA.sig2"
 inst_refuses "a signature for another version" "for version" "$inst/ver.json"
-lib k2u_sign u2 "$inst/$DA" k2-root-helper-linux-x86_64 9.9.9 "$inst/other.sig2" raw 2>/dev/null
-mkman "$inst/file.json" 9.9.9 "$inst/other.sig2"
+lib k2u_sign u2 "$inst/$DA" k2-root-helper-linux-x86_64 0.46.99 "$inst/other.sig2" raw 2>/dev/null
+mkman "$inst/file.json" 0.46.99 "$inst/other.sig2"
 inst_refuses "a signature for another file" "is for 'k2-root-helper-linux-x86_64'" "$inst/file.json"
 cp "$inst/$DA" "$inst/tampered"; printf 'x' >> "$inst/tampered"
 python3 -I - "$inst/dual.json" "$inst/tampered" > "$inst/tamper.json" <<'PY'
@@ -858,10 +858,15 @@ PY
 inst_refuses "a changed binary" "VERIFICATION FAILED" "$inst/tamper.json"
 # A legacy (non-prehashed, "Ed") signature by U2 itself: minisign -V would
 # accept it, the installers must not (the daemon doesn't either).
-printf '%s\n' "$PW2" | minisign -S -l -s "$tmp/gen/u2.key" -m "$inst/$DA" -x "$inst/legacy.sig2" -t "timestamp:1"$'\t'"file:$DA"$'\t'"version:9.9.9" >/dev/null
+printf '%s\n' "$PW2" | minisign -S -l -s "$tmp/gen/u2.key" -m "$inst/$DA" -x "$inst/legacy.sig2" -t "timestamp:1"$'\t'"file:$DA"$'\t'"version:0.46.99" >/dev/null
 minisign -V -P "$U2_PUB_LINE" -m "$inst/$DA" -x "$inst/legacy.sig2" -q && pass "(control: plain minisign -V accepts the legacy signature)" || fail "legacy control" ""
-mkman "$inst/legacy.json" 9.9.9 "$inst/legacy.sig2"
+mkman "$inst/legacy.json" 0.46.99 "$inst/legacy.sig2"
 inst_refuses "a legacy (non-prehashed) U2 signature" "not a prehashed" "$inst/legacy.json"
+# 0.46.20: a release of another product (0.47.0 is K5, signed with the same
+# keys) is refused by its version, though its signature checks out.
+lib k2u_sign u2 "$inst/$DA" "$DA" 0.47.0 "$inst/k5.sig2" raw 2>/dev/null
+mkman "$inst/k5.json" 0.47.0 "$inst/k5.sig2"
+inst_refuses "another product's release (0.47.0, signed)" "0.47.0 is a different product (K5), not a K2 update" "$inst/k5.json"
 rm -rf "$tmp/ib"
 if env -u K2_MANIFEST_URL K2_VERSION=0.46.3 K2_BIN_DIR="$tmp/ib" K2_NO_SERVICE=1 sh "$SRC/scripts/install-daemon.sh" >"$tmp/inst.out" 2>&1; then
     fail "install-daemon.sh --version 0.46.3" "ran"
@@ -904,17 +909,17 @@ chmod +x "$lnx/uname"
 k5d="$tmp/k5rel"; rm -rf "$k5d"; mkdir -p "$k5d"
 LD="k2-daemon-linux-x86_64" LK="k5-cli-linux-x86_64"
 printf 'the linux daemon\n' > "$k5d/$LD"
-lib k2u_sign u2 "$k5d/$LD" "$LD" 9.9.9 "$k5d/$LD.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$k5d/$LD" "$LD" 0.46.99 "$k5d/$LD.sig2" raw 2>/dev/null
 python3 -I - "$k5d" <<'PY'
 import hashlib, json, os, sys
 d = sys.argv[1]
 b = os.path.join(d, "k2-daemon-linux-x86_64")
 e = {"url": "file://" + b, "sha256": hashlib.sha256(open(b, "rb").read()).hexdigest(), "sig2": "file://" + b + ".sig2"}
-json.dump({"version": "9.9.9", "pub_date": "", "artifacts": {"linux-x86_64": e}}, open(os.path.join(d, "daemon-latest.json"), "w"))
+json.dump({"version": "0.46.99", "pub_date": "", "artifacts": {"linux-x86_64": e}}, open(os.path.join(d, "daemon-latest.json"), "w"))
 PY
-mkk5 "$k5d/$LK" x86_64 9.9.9
+mkk5 "$k5d/$LK" x86_64 0.46.99
 cp "$k5d/$LK" "$tmp/k5-good"
-lib k2u_sign u2 "$k5d/$LK" "$LK" 9.9.9 "$tmp/k5-good.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$k5d/$LK" "$LK" 0.46.99 "$tmp/k5-good.sig2" raw 2>/dev/null
 k5_install() { # [env…]: the fixture tree's install-daemon.sh on the Linux shape
     rm -rf "$tmp/kb"
     env PATH="$lnx:$PATH" K2_MANIFEST_URL="file://$k5d/daemon-latest.json" K2_BIN_DIR="$tmp/kb" K2_NO_SERVICE=1 K2_NO_ROOT_HELPER=1 \
@@ -937,14 +942,14 @@ k5_refuses "a k5 program with no .sig2" "$LK.sig2 could not be fetched"
 cp "$tmp/k5-good.sig2" "$k5d/$LK.sig2"; printf 'x' >> "$k5d/$LK"
 k5_refuses "a tampered k5 program (its good signature is for other bytes)" "MINISIGN VERIFICATION FAILED for $LK"
 cp "$tmp/k5-good" "$k5d/$LK"
-lib k2u_sign u2 "$k5d/$LK" "$LD" 9.9.9 "$k5d/$LK.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$k5d/$LK" "$LD" 0.46.99 "$k5d/$LK.sig2" raw 2>/dev/null
 k5_refuses "a U2 signature for another file (the daemon's name)" "The signature is for '$LD', not $LK"
-lib k2u_sign u2 "$k5d/$LK" "$LK" 9.9.8 "$k5d/$LK.sig2" raw 2>/dev/null
-k5_refuses "a U2 signature for another version" "The signature is for version '9.9.8', not 9.9.9"
-lib k2u_sign u1 "$k5d/$LK" "$LK" 9.9.9 "$k5d/$LK.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$k5d/$LK" "$LK" 0.46.98 "$k5d/$LK.sig2" raw 2>/dev/null
+k5_refuses "a U2 signature for another version" "The signature is for version '0.46.98', not 0.46.99"
+lib k2u_sign u1 "$k5d/$LK" "$LK" 0.46.99 "$k5d/$LK.sig2" raw 2>/dev/null
 k5_refuses "a U1 (retired key) signature" "MINISIGN VERIFICATION FAILED for $LK"
 printf 'okpw\n' | minisign -G -p "$tmp/gen/other.pub" -s "$tmp/gen/other.key" >/dev/null
-printf 'okpw\n' | minisign -S -s "$tmp/gen/other.key" -m "$k5d/$LK" -x "$k5d/$LK.sig2" -t "timestamp:1"$'\t'"file:$LK"$'\t'"version:9.9.9" >/dev/null
+printf 'okpw\n' | minisign -S -s "$tmp/gen/other.key" -m "$k5d/$LK" -x "$k5d/$LK.sig2" -t "timestamp:1"$'\t'"file:$LK"$'\t'"version:0.46.99" >/dev/null
 OTHER_PUB_LINE="$(sed -n 2p "$tmp/gen/other.pub")"
 minisign -V -P "$OTHER_PUB_LINE" -m "$k5d/$LK" -x "$k5d/$LK.sig2" -q && pass "(control: the other key's signature verifies with that key)" || fail "other-key control" ""
 k5_refuses "a signature by a key the script doesn't pin" "MINISIGN VERIFICATION FAILED for $LK"

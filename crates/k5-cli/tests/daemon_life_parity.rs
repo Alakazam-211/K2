@@ -2150,6 +2150,19 @@ fn fx_retired(r: &Rig) {
     );
 }
 
+/// 0.46.20: the newest manifest is another product's (0.47.0 is K5): both
+/// CLIs refuse it with the same line.
+fn fx_other_product(r: &Rig) {
+    install_base(r);
+    publish(
+        r,
+        &Release {
+            version: "0.47.0",
+            ..Release::good()
+        },
+    );
+}
+
 fn fx_other_platform(r: &Rig) {
     install_base(r);
     publish(
@@ -2790,6 +2803,18 @@ fn daemon_install_refusals_and_dry_runs_answer_as_the_shell_does() {
                 &[],
                 vec![],
                 fx_retired,
+                1,
+                0,
+            ),
+            vec![latest.clone()],
+        ),
+        (
+            case(
+                "install: the newest manifest is another product's",
+                &["install"],
+                &[],
+                vec![],
+                fx_other_product,
                 1,
                 0,
             ),

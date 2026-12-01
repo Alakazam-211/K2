@@ -8320,7 +8320,9 @@ _DAEMON_UPDATE_PUBKEYS="RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv
 # Releases before this carry no .sig2 (signed with the retired key only).
 _DAEMON_FIRST_U2_VERSION="0.46.6"
 
-_DAEMON_DEFAULT_LATEST_URL="https://github.com/${_K2_RELEASE_REPO}/releases/latest/download/daemon-latest.json"
+# K2's fixed feed (0.46.20), never releases/latest: K5 (0.47.0) is released
+# from the same repo. brand/k2's feeds.daemon names the same file.
+_DAEMON_DEFAULT_LATEST_URL="https://github.com/${_K2_RELEASE_REPO}/releases/download/k2-feed/daemon-latest.json"
 _DAEMON_VERSION_URL_TMPL="https://github.com/${_K2_RELEASE_REPO}/releases/download/v%s/daemon-latest.json"
 
 # `_daemon_fetch <url> <file>`: download <url> into <file>. A URL on one
@@ -8603,6 +8605,12 @@ cmd_daemon_install() {
     fi
     if [ -n "$version" ] && [ "$mver" != "${version#v}" ]; then
         echo "The manifest is for $mver, not the requested $version. Refusing." >&2
+        return 1
+    fi
+    # 0.46.20: another product's version (0.47.0 is K5, reached through
+    # Upgrade to K5) is never installed (cli/src/update.sh).
+    if _k2_other_product "$mver"; then
+        _k2_other_product_line "$mver" >&2
         return 1
     fi
     local asset="k2-daemon-$platform"
@@ -80695,6 +80703,31 @@ Usage: k2 update [--app|--cli [--check]|--list]
 EOF
 }
 
+# 0.46.20: a version from this one on is another product's, never a K2
+# update: 0.47.0 is K5, a new app released from the same repo, which a K2
+# install reaches through Upgrade to K5. `k2 update` and `k2 daemon install`
+# say so instead (k2_client::update_gate in Rust says the same line).
+_K2_OTHER_PRODUCT_FROM="0.47.0"
+_K2_SUCCESSOR_NAME="K5"
+
+# `_k2_other_product <version>`: 0 when <version> (x.y.z, a v before it, a
+# part may end in lowercase letters, then -… or +… allowed) is
+# _K2_OTHER_PRODUCT_FROM or above; 1 otherwise, also when it isn't one.
+_k2_other_product() {
+    awk -v a="$1" -v b="$_K2_OTHER_PRODUCT_FROM" 'BEGIN {
+        if (a !~ /^v?[0-9]+\.[0-9]+\.[0-9]+[a-z]*([-+].*)?$/) exit 1
+        sub(/^v/, "", a); sub(/[-+].*$/, "", a)
+        split(a, x, "."); split(b, y, ".")
+        for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+        exit 0
+    }'
+}
+
+# `_k2_other_product_line <version>`: the line that refuses it.
+_k2_other_product_line() {
+    echo "$1 is a different product ($_K2_SUCCESSOR_NAME), not a $_K2_PRODUCT_NAME update: $_K2_PRODUCT_NAME installs only $_K2_PRODUCT_NAME updates. Use Upgrade to $_K2_SUCCESSOR_NAME instead."
+}
+
 # GitHub's own hosts: the only ones a GitHub fetch follows a redirect to.
 # api.github.com answers a moved repository's old path with a 301 to its
 # new one (on api.github.com), github.com does the same for its pages and
@@ -80859,6 +80892,10 @@ for r in data:
     echo "  Current: v$K2_CLI_VERSION"
     echo "  Latest:  $tag"
     echo ""
+    if _k2_other_product "$tag"; then
+        _k2_other_product_line "$tag"
+        return
+    fi
     echo "To update the app, download from:"
     echo "  https://github.com/${_K2_RELEASE_REPO}/releases/tag/$tag"
     echo ""

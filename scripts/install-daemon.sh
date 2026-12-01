@@ -79,7 +79,11 @@ RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/Alakazam-211/K2/releases/dow
 RH_PREFIX="${K2_INSTALL_ROOT:-}"
 RH_CANON="/usr/local/libexec/k2-root-helper"
 
-DEFAULT_LATEST_URL="https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
+# K2's fixed feed (0.46.20), never releases/latest: K5 (0.47.0) is released
+# from the same repo. brand/k2's feeds.daemon names the same file.
+DEFAULT_LATEST_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
+# The first version this installer refuses (another product's: K5).
+K2_OTHER_PRODUCT_FROM="0.47.0"
 
 usage() {
     # @FIRST_U2@ is K2_FIRST_U2_VERSION (one value; the copies test pins it),
@@ -397,6 +401,12 @@ if [ -z "$SIG2" ] || version_lt "$MVER" "$K2_FIRST_U2_VERSION"; then
 fi
 if [ -n "$K2_VERSION" ] && [ "$MVER" != "${K2_VERSION#v}" ]; then
     die "The manifest is for $MVER, not the requested $K2_VERSION. Refusing."
+fi
+# 0.46.20: this installer installs K2 only. 0.47.0 and above is K5, a new
+# app released from the same repo (k2_client::update_gate, the CLI's
+# `k2 daemon install`, say the same line).
+if ! version_lt "$MVER" "$K2_OTHER_PRODUCT_FROM"; then
+    die "$MVER is a different product (K5), not a K2 update: K2 installs only K2 updates. Use Upgrade to K5 instead."
 fi
 DAEMON_ASSET="k2-daemon-$PLATFORM"
 

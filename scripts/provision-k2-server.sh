@@ -313,7 +313,7 @@ fi
 if [ -z "$K2_VERSION" ]; then
 	log "resolving the latest daemon release"
 	_MANIFEST_TMP="$(mktemp)" || die "mktemp failed"
-	provision_github_fetch "https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json" \
+	provision_github_fetch "https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json" \
 		"$_MANIFEST_TMP" --retry 3 --retry-delay 2 \
 		|| { rm -f "$_MANIFEST_TMP"; die "could not resolve the latest daemon release; set K2_VERSION=<x.y.z>"; }
 	K2_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_MANIFEST_TMP" | head -n1)"

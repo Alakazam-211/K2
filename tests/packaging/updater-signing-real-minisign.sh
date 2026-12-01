@@ -110,16 +110,16 @@ export K2_SIGNER=keychain
 lib() { bash -c 'source "$1"; shift; "$@"' _ "$LIB" "$@"; }
 
 echo "== preflight: both slots sign a self-test with real minisign =="
-lib k2u_preflight 9.9.9 2>"$tmp/err" && pass "k2u_preflight (U1 Tauri-format key via /dev/fd, U2, passwords on stdin)" || fail "preflight" "$(cat "$tmp/err")"
+lib k2u_preflight 0.46.99 2>"$tmp/err" && pass "k2u_preflight (U1 Tauri-format key via /dev/fd, U2, passwords on stdin)" || fail "preflight" "$(cat "$tmp/err")"
 
 echo "== sign with both keys =="
 DA="k2-daemon-linux-x86_64"
 head -c 3000 /dev/urandom > "$tmp/$DA"
 head -c 5000 /dev/urandom > "$tmp/K2.app.tar.gz"
-lib k2u_sign u1 "$tmp/$DA" "$DA" 9.9.9 "$tmp/$DA.sig" raw 2>"$tmp/err" && pass "U1 raw (daemon .sig)" || fail "u1 raw" "$(cat "$tmp/err")"
-lib k2u_sign u2 "$tmp/$DA" "$DA" 9.9.9 "$tmp/$DA.sig2" raw 2>"$tmp/err" && pass "U2 raw (daemon .sig2)" || fail "u2 raw" "$(cat "$tmp/err")"
-lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 9.9.9 "$tmp/K2.app.tar.gz.sig" b64 2>"$tmp/err" && pass "U1 b64 (latest.json signature)" || fail "u1 b64" "$(cat "$tmp/err")"
-lib k2u_sign u2 "$tmp/K2.app.tar.gz" K2.app.tar.gz 9.9.9 "$tmp/K2.app.tar.gz.sig2" raw 2>"$tmp/err" && pass "U2 raw (k2_signatures)" || fail "u2 app" "$(cat "$tmp/err")"
+lib k2u_sign u1 "$tmp/$DA" "$DA" 0.46.99 "$tmp/$DA.sig" raw 2>"$tmp/err" && pass "U1 raw (daemon .sig)" || fail "u1 raw" "$(cat "$tmp/err")"
+lib k2u_sign u2 "$tmp/$DA" "$DA" 0.46.99 "$tmp/$DA.sig2" raw 2>"$tmp/err" && pass "U2 raw (daemon .sig2)" || fail "u2 raw" "$(cat "$tmp/err")"
+lib k2u_sign u1 "$tmp/K2.app.tar.gz" K2.app.tar.gz 0.46.99 "$tmp/K2.app.tar.gz.sig" b64 2>"$tmp/err" && pass "U1 b64 (latest.json signature)" || fail "u1 b64" "$(cat "$tmp/err")"
+lib k2u_sign u2 "$tmp/K2.app.tar.gz" K2.app.tar.gz 0.46.99 "$tmp/K2.app.tar.gz.sig2" raw 2>"$tmp/err" && pass "U2 raw (k2_signatures)" || fail "u2 app" "$(cat "$tmp/err")"
 
 python3 -I - "$tmp/$DA.sig" "$tmp/$DA.sig2" <<'PY' && pass "both are prehashed (ED); U1 comment timestamp+file, U2 adds version" || fail "formats" "$(cat "$tmp/$DA.sig" "$tmp/$DA.sig2")"
 import base64, re, sys
@@ -129,15 +129,15 @@ for l in (u1, u2):
     assert base64.b64decode(l[1])[:2] == b"ED"
 assert u1[0] == "untrusted comment: signature from tauri secret key", u1[0]
 assert re.fullmatch(r"trusted comment: timestamp:\d+\tfile:k2-daemon-linux-x86_64", u1[2]), u1[2]
-assert re.fullmatch(r"trusted comment: timestamp:\d+\tfile:k2-daemon-linux-x86_64\tversion:9\.9\.9", u2[2]), u2[2]
+assert re.fullmatch(r"trusted comment: timestamp:\d+\tfile:k2-daemon-linux-x86_64\tversion:0\.46\.99", u2[2]), u2[2]
 PY
 
 echo "== the verifiers (real minisign -V) =="
 lib k2u_verify_u1 "$tmp/$DA" "$tmp/$DA.sig" "$DA" 2>"$tmp/err" && pass "k2u_verify_u1 daemon" || fail "verify_u1" "$(cat "$tmp/err")"
 lib k2u_verify_u1 "$tmp/K2.app.tar.gz" "$tmp/K2.app.tar.gz.sig" K2.app.tar.gz 2>"$tmp/err" && pass "k2u_verify_u1 app (b64)" || fail "verify_u1 app" "$(cat "$tmp/err")"
-lib k2u_verify_u2 "$tmp/$DA" "$tmp/$DA.sig2" "$DA" 9.9.9 2>"$tmp/err" && pass "k2u_verify_u2 daemon" || fail "verify_u2" "$(cat "$tmp/err")"
-if lib k2u_verify_u2 "$tmp/$DA" "$tmp/$DA.sig" "$DA" 9.9.9 2>/dev/null; then fail "u1 as u2" "accepted"; else pass "k2u_verify_u2 refuses the U1 signature"; fi
-if lib k2u_verify_u2 "$tmp/$DA" "$tmp/$DA.sig2" "$DA" 9.9.8 2>/dev/null; then fail "u2 version" "accepted"; else pass "k2u_verify_u2 refuses another version"; fi
+lib k2u_verify_u2 "$tmp/$DA" "$tmp/$DA.sig2" "$DA" 0.46.99 2>"$tmp/err" && pass "k2u_verify_u2 daemon" || fail "verify_u2" "$(cat "$tmp/err")"
+if lib k2u_verify_u2 "$tmp/$DA" "$tmp/$DA.sig" "$DA" 0.46.99 2>/dev/null; then fail "u1 as u2" "accepted"; else pass "k2u_verify_u2 refuses the U1 signature"; fi
+if lib k2u_verify_u2 "$tmp/$DA" "$tmp/$DA.sig2" "$DA" 0.46.98 2>/dev/null; then fail "u2 version" "accepted"; else pass "k2u_verify_u2 refuses another version"; fi
 if lib k2u_verify_u1 "$tmp/$DA" "$tmp/$DA.sig2" "$DA" 2>/dev/null; then fail "u2 as u1" "accepted"; else pass "k2u_verify_u1 refuses the U2 signature"; fi
 # A 0.46.4 shell installer: `minisign -Vm <bin> -p <U1 pub file>`.
 python3 -I -c 'import base64,sys; open(sys.argv[2],"wb").write(base64.b64decode(sys.argv[1]))' "$U1_TAURI_PUB" "$tmp/u1.pub"
@@ -149,13 +149,13 @@ case "$(uname -m)" in arm64|aarch64) parch=aarch64 ;; x86_64|amd64) parch=x86_64
 PLAT="$pos-$parch"; NA="k2-daemon-$PLAT"
 inst="$tmp/inst"; mkdir -p "$inst"
 printf 'the new daemon for %s\n' "$PLAT" > "$inst/$NA"
-lib k2u_sign u1 "$inst/$NA" "$NA" 9.9.9 "$inst/$NA.sig" raw 2>/dev/null
-lib k2u_sign u2 "$inst/$NA" "$NA" 9.9.9 "$inst/$NA.sig2" raw 2>/dev/null
+lib k2u_sign u1 "$inst/$NA" "$NA" 0.46.99 "$inst/$NA.sig" raw 2>/dev/null
+lib k2u_sign u2 "$inst/$NA" "$NA" 0.46.99 "$inst/$NA.sig2" raw 2>/dev/null
 # The release's k5 program beside the manifest (a Linux install needs it
 # and its .sig2; macOS ignores it).
 KA="k5-cli-$PLAT"
 printf 'the k5 program for %s\n' "$PLAT" > "$inst/$KA"
-lib k2u_sign u2 "$inst/$KA" "$KA" 9.9.9 "$inst/$KA.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$inst/$KA" "$KA" 0.46.99 "$inst/$KA.sig2" raw 2>/dev/null
 mkman() { # <out> <version> <sig2 file or "">
     python3 -I - "$1" "$2" "$3" "$inst/$NA" "$PLAT" <<'PY'
 import hashlib, json, sys
@@ -166,9 +166,9 @@ if sig2:
 json.dump({"version": version, "pub_date": "", "artifacts": {plat: e}}, open(out, "w"))
 PY
 }
-mkman "$inst/dual.json" 9.9.9 "$inst/$NA.sig2"
-mkman "$inst/u1as2.json" 9.9.9 "$inst/$NA.sig"
-mkman "$inst/ver.json" 9.9.10 "$inst/$NA.sig2"
+mkman "$inst/dual.json" 0.46.99 "$inst/$NA.sig2"
+mkman "$inst/u1as2.json" 0.46.99 "$inst/$NA.sig"
+mkman "$inst/ver.json" 0.46.100 "$inst/$NA.sig2"
 rm -rf "$tmp/ib"
 env K2_MANIFEST_URL="file://$inst/dual.json" K2_BIN_DIR="$tmp/ib" K2_NO_SERVICE=1 K2_NO_ROOT_HELPER=1 K2_APP_ENGINE_PATH="$tmp/no-engine" \
     sh "$SRC/scripts/install-daemon.sh" >"$tmp/i.out" 2>&1 && cmp -s "$tmp/ib/k2-daemon" "$inst/$NA" \
@@ -188,14 +188,14 @@ printf '#!/bin/sh\ncase "${1:-}" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo
 kd="$tmp/k5rel"; mkdir -p "$kd"
 LD="k2-daemon-linux-x86_64" LK="k5-cli-linux-x86_64"
 head -c 3000 /dev/urandom > "$kd/$LD"; head -c 2000 /dev/urandom > "$kd/$LK"
-lib k2u_sign u2 "$kd/$LD" "$LD" 9.9.9 "$kd/$LD.sig2" raw 2>/dev/null
-lib k2u_sign u2 "$kd/$LK" "$LK" 9.9.9 "$kd/$LK.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$kd/$LD" "$LD" 0.46.99 "$kd/$LD.sig2" raw 2>/dev/null
+lib k2u_sign u2 "$kd/$LK" "$LK" 0.46.99 "$kd/$LK.sig2" raw 2>/dev/null
 python3 -I - "$kd" <<'PY'
 import hashlib, json, os, sys
 d = sys.argv[1]
 b = os.path.join(d, "k2-daemon-linux-x86_64")
 e = {"url": "file://" + b, "sha256": hashlib.sha256(open(b, "rb").read()).hexdigest(), "sig2": "file://" + b + ".sig2"}
-json.dump({"version": "9.9.9", "pub_date": "", "artifacts": {"linux-x86_64": e}}, open(os.path.join(d, "daemon-latest.json"), "w"))
+json.dump({"version": "0.46.99", "pub_date": "", "artifacts": {"linux-x86_64": e}}, open(os.path.join(d, "daemon-latest.json"), "w"))
 PY
 k5_install() {
     rm -rf "$tmp/kb"

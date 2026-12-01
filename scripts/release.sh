@@ -2608,6 +2608,40 @@ else
     fi
 fi
 
+# ── Step 10.65: K2's fixed update feed (0.46.20) ──
+k2dry_step 10.65 "K2 update feed (k2-feed)"
+_rt_step 10.65 "K2 update feed (k2-feed)"
+# K2's updaters read the k2-feed tag, never releases/latest (brand/k2's
+# feeds): K5 (0.47.0) is released from the same repo. This copies the
+# manifests as they are now (after 9.5's Windows entry and 10.5's Linux
+# daemons) and the SHA256SUMS onto k2-feed; scripts/k2-feed.sh refuses a
+# version of another product, never moves the feed backwards, and leaves it
+# alone in another brand's build. Re-run by hand (also after a later
+# sign-daemon.sh or windows-patch-latest-json.sh):
+#   bash scripts/k2-feed.sh publish ${VERSION}
+K2_FEED_FAILED=""
+if k2dry_on; then
+    echo ""
+    echo "Step 10.65: [dry] K2's update feed: the manifests as written; nothing is uploaded..."
+    _feed_dry="$(mktemp -d)"
+    cp "$LATEST_JSON" "$_feed_dry/latest.json" && cp "$DIST_DIR/daemon-latest.json" "$_feed_dry/daemon-latest.json"
+    if bash "$PROJECT_DIR/scripts/k2-feed.sh" local "$_feed_dry" "$VERSION"; then
+        k2dry_would "bash scripts/k2-feed.sh publish ${VERSION} --repo ${RELEASE_REPO} (latest.json, daemon-latest.json and SHA256SUMS onto k2-feed)"
+    else
+        k2dry_fail "the manifests can't go onto K2's update feed (above)"
+    fi
+    rm -rf "$_feed_dry"
+else
+    echo ""
+    echo "Step 10.65: K2's update feed (k2-feed)..."
+    _rt_start 10.65:feed "Copy the feed files onto k2-feed"
+    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO"; then
+        K2_FEED_FAILED=1
+        echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION}" >&2
+    fi
+    _rt_end 10.65:feed "${K2_FEED_FAILED:+fail}"
+fi
+
 k2dry_step 10.7 "Shadow report / compute audit"
 _rt_step 10.7 "Shadow report / compute audit"
 k2_shadow_report
@@ -2627,6 +2661,7 @@ fi
 [ -n "$ROOT_HELPER_SIGN_FAILED" ] && echo "  ⚠  ROOT HELPER NOT SIGNED — bash scripts/sign-root-helper.sh ${VERSION}"
 [ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — bash scripts/sign-k2-node.sh ${VERSION}"
 [ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — bash scripts/sign-app-engine.sh ${VERSION}"
+[ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION}"
 [ -n "$LINUX_SUMS_FAILED" ] && echo "  ⚠  LINUX SHA256SUMS INCOMPLETE — bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"
 [ -n "${ARCH_PKG_PENDING:-}" ] && echo "  …  Arch package still building on k2-arch (not waited for): bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
@@ -2634,4 +2669,4 @@ fi
 echo "═══════════════════════════════════════════════════"
 # Dry run: a failed check ends it DRY_EXIT=1 (the EXIT trap prints the summary).
 if k2dry_on && k2dry_failed; then exit 1; fi
-[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] || exit 1
+[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] || exit 1

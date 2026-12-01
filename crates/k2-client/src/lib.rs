@@ -88,6 +88,7 @@ pub mod proc_tree;
 pub mod process;
 pub mod proxy_rule;
 pub mod release_sums;
+pub mod update_gate;
 pub mod wake;
 #[cfg(windows)]
 pub mod win_autostart;

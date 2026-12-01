@@ -63,6 +63,15 @@ describe('summarizeCheck — update-check response → display', () => {
     expect(s.text).toContain('v0.40.10')
   })
 
+  // 0.46.20: a newer version of another product is no update; the daemon's
+  // line is shown with "up to date".
+  it('shows the other-product line and never offers it', () => {
+    const line = '0.47.0 is a different product (K5), not a K2 update: K2 installs only K2 updates. Use Upgrade to K5 instead.'
+    const s = summarizeCheck('z3', { current: '0.46.20', latest: '0.47.0', available: false, otherProduct: line })
+    expect(s.kind).toBe('up-to-date')
+    expect(s.text).toBe(`z3 is up to date (v0.46.20). ${line}`)
+  })
+
   it('reports an available update with the version delta + latest', () => {
     const s = summarizeCheck('Hetzner box', {
       current: '0.40.10',

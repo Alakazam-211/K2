@@ -721,6 +721,11 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
     if !version.is_empty() && mver != version.strip_prefix('v').unwrap_or(&version) {
         fail!(Exit::Error; format!("The manifest is for {mver}, not the requested {version}. Refusing."));
     }
+    // 0.46.20: another product's version (0.47.0 is K5, reached through
+    // Upgrade to K5) is never installed; the shell says the same line.
+    if k2_client::update_gate::is_other_product(&mver) {
+        fail!(Exit::Error; k2_client::update_gate::other_product_line(&mver));
+    }
     let asset = format!("k2-daemon-{platform}");
     let mut bin_path = format!("{bin_dir}/k2-daemon");
 
@@ -1043,6 +1048,24 @@ mod tests {
         assert!(sh.contains(&format!(
             "_DAEMON_VERSION_URL_TMPL=\"{RELEASE_DOWNLOAD_BASE}/v%s/daemon-latest.json\""
         )));
+    }
+
+    /// 0.46.20: another product's manifest (0.47.0 is K5) is refused with
+    /// the shell's words, after the requested-version check, as the shell.
+    #[test]
+    fn another_product_s_manifest_is_refused_as_the_shell_refuses_it() {
+        let sh = shell();
+        assert!(sh.contains(
+            "    if _k2_other_product \"$mver\"; then\n        _k2_other_product_line \"$mver\" >&2\n        return 1\n    fi\n    local asset=\"k2-daemon-$platform\"\n"
+        ));
+        let src = include_str!("install.rs");
+        let gate = "    if k2_client::update_gate::is_other_product(&mver) {\n        fail!(Exit::Error; k2_client::update_gate::other_product_line(&mver));\n    }\n";
+        let (at_gate, at_requested) = (src.find(gate).expect("the gate"), src.find("not the requested {version}. Refusing.").expect("the check"));
+        assert!(at_requested < at_gate, "the gate comes after the requested-version check");
+        assert!(!k2_client::update_gate::is_other_product("0.46.21"));
+        if k2_client::brand::OTHER_PRODUCT_FROM.is_some() {
+            assert!(k2_client::update_gate::is_other_product("0.47.0"));
+        }
     }
 
     #[test]

@@ -47,6 +47,8 @@ use crate::cli_response::CliResponse;
 use k2_core::brand::PRODUCT_NAME;
 use k2_core::product_name;
 mod helper_first;
+mod versions;
+pub use versions::compare_versions;
 
 // The update keys live in `k2_release_keys::UPDATER_KEYS` (SS4): U2 and
 // the offline backup U3. The daemon never trusts the retired key U1, and
@@ -169,6 +171,10 @@ pub struct CheckResult {
     /// comes from the package manager (pacman / apt). Omitted when false.
     #[serde(rename = "newerViaPackage", skip_serializing_if = "is_false")]
     pub newer_via_package: bool,
+    /// 0.46.20: a newer version of another product (0.47.0 is K5) is not an
+    /// update: `available` is false and this is the line saying so.
+    #[serde(rename = "otherProduct", skip_serializing_if = "Option::is_none")]
+    pub other_product: Option<String>,
     /// B4: this host's platform key (`os-arch`, e.g. `linux-aarch64`) — used
     /// to name the missing build in the renderer's `newerNoArtifact` copy.
     #[serde(rename = "platform")]
@@ -178,65 +184,6 @@ pub struct CheckResult {
 /// serde `skip_serializing_if` predicate for a `bool` field defaulting false.
 fn is_false(b: &bool) -> bool {
     !*b
-}
-
-/// Compare two version strings. THE ONE CANONICAL RULE (mirrored by the
-/// renderer's `compareVersions` in `server-capabilities.ts` — keep the two
-/// in lockstep):
-///
-///   1. A leading `v`/`V` is dropped.
-///   2. Build metadata (`+...`) is ignored entirely.
-///   3. The release core (`major.minor.patch[.…]`) compares numerically,
-///      longest-wins on a prefix tie (`1.2.0` < `1.2.0.1`). Non-numeric
-///      core components compare as 0 so a malformed manifest can never
-///      report a spurious upgrade.
-///   4. A version WITH a prerelease suffix (`-rc1`) sorts BEFORE the same
-///      release WITHOUT one — `0.40.0-rc1 < 0.40.0 < 0.40.1`. Between two
-///      prereleases of the SAME release, the prerelease identifier compares
-///      ASCII-lexically (`-rc1 < -rc2`); this is intentionally simpler than
-///      full SemVer §11 dot-segment rules — we only ship `-rcN` today.
-///
-/// Returns `Ordering` of `a` vs `b`.
-pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-
-    // Split "<core>-<prerelease>" after dropping a leading 'v' and any
-    // '+build' metadata. The first '-' separates core from prerelease.
-    fn split(v: &str) -> (Vec<u64>, Option<String>) {
-        let v = v.trim().trim_start_matches(['v', 'V']);
-        let v = v.split('+').next().unwrap_or(""); // drop build metadata
-        let (core, pre) = match v.split_once('-') {
-            Some((c, p)) => (c, Some(p.to_string())),
-            None => (v, None),
-        };
-        let nums = core
-            .split('.')
-            .map(|c| c.parse::<u64>().unwrap_or(0))
-            .collect();
-        (nums, pre)
-    }
-
-    let (na, pa) = split(a);
-    let (nb, pb) = split(b);
-
-    // Release core first.
-    let n = na.len().max(nb.len());
-    for i in 0..n {
-        let x = na.get(i).copied().unwrap_or(0);
-        let y = nb.get(i).copied().unwrap_or(0);
-        match x.cmp(&y) {
-            Ordering::Equal => continue,
-            ord => return ord,
-        }
-    }
-
-    // Equal release core → a prerelease sorts BEFORE the bare release.
-    match (pa, pb) {
-        (None, None) => Ordering::Equal,
-        (Some(_), None) => Ordering::Less, // a is a prerelease of b
-        (None, Some(_)) => Ordering::Greater, // b is a prerelease of a
-        (Some(x), Some(y)) => x.cmp(&y),   // both prereleases → lexical
-    }
 }
 
 /// Decide whether `manifest` offers an upgrade over `current`, building
@@ -253,6 +200,8 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
 ///   - `"unknown"`: conservative — same as standalone (require an artifact).
 pub fn decide_check(current: &str, manifest: &DaemonManifest, install_kind: &str) -> CheckResult {
     let newer = compare_versions(&manifest.version, current) == std::cmp::Ordering::Greater;
+    let other_product = versions::other_product(&manifest.version, newer);
+    let newer = newer && other_product.is_none();
     let artifact = manifest.artifact_for_current_platform();
     let package = install_kind == crate::boot_status::INSTALL_KIND_PACKAGE;
     let available = if install_kind == "bundled-app" {
@@ -279,6 +228,7 @@ pub fn decide_check(current: &str, manifest: &DaemonManifest, install_kind: &str
         install_kind: install_kind.to_string(),
         newer_no_artifact,
         newer_via_package,
+        other_product,
         platform: platform_key(),
     }
 }
@@ -979,6 +929,7 @@ pub fn rollback_guard(
     reinstall: bool,
     caller_is_owner: bool,
 ) -> Result<bool, CliResponse> {
+    versions::product_guard(target)?;
     let older = k2_release_keys::version_older_than(target, current);
     let same = !older && !k2_release_keys::version_older_than(current, target);
     if !older && !same {
@@ -2219,7 +2170,7 @@ pub fn latest_known_value() -> serde_json::Value {
         serde_json::json!({
             "version": k.version,
             "checkedAt": k.checked_at,
-            "newer": compare_versions(&k.version, current) == std::cmp::Ordering::Greater,
+            "newer": versions::newer_update(&k.version, current),
         })
     });
     serde_json::json!({
@@ -2539,7 +2490,7 @@ mod tests {
             },
         );
         let m = DaemonManifest {
-            version: "999.0.0".into(),
+            version: "0.46.999".into(),
             pub_date: String::new(),
             artifacts,
             notes: Some("n".into()),
@@ -2547,7 +2498,7 @@ mod tests {
         };
         let r = decide_check("0.39.0", &m, "standalone");
         assert!(r.available, "newer + artifact ⇒ available");
-        assert_eq!(r.latest, "999.0.0");
+        assert_eq!(r.latest, "0.46.999");
         assert_eq!(r.url.as_deref(), Some("https://x/bin"));
         assert_eq!(r.notes.as_deref(), Some("n"));
         assert_eq!(r.install_kind, "standalone");
@@ -2613,7 +2564,7 @@ mod tests {
             },
         );
         let m = DaemonManifest {
-            version: "999.0.0".into(),
+            version: "0.46.999".into(),
             pub_date: String::new(),
             artifacts,
             notes: None,
@@ -2836,7 +2787,15 @@ mod tests {
         assert!(rollback_guard("0.46.5", "0.46.5", true, false, true).is_err());
         // Newer: fine for anyone allowed to update, no override recorded.
         assert_eq!(rollback_guard("0.46.6", "0.46.5", false, false, false).unwrap_or_else(|e| panic!("newer: {} {}", e.status, e.body)), false);
-        assert_eq!(rollback_guard("0.47.0", "0.46.10", false, false, false).unwrap_or_else(|e| panic!("newer: {} {}", e.status, e.body)), false);
+        assert_eq!(rollback_guard("0.46.100", "0.46.10", false, false, false).unwrap_or_else(|e| panic!("newer: {} {}", e.status, e.body)), false);
+        // 0.46.20: another product's version (0.47.0 is K5) is refused for
+        // everyone, the owner asking for it on purpose too.
+        if k2_core::brand::OTHER_PRODUCT_FROM.is_some() {
+            for (allow, re) in [(false, false), (true, false), (false, true)] {
+                let e = rollback_guard("0.47.0", "0.46.10", allow, re, true).expect_err("another product");
+                assert!(e.status == "409 Conflict" && e.body.contains("other_product"), "{} {}", e.status, e.body);
+            }
+        }
         // Unparsable counts as older: refused.
         assert!(rollback_guard("junk", "0.46.5", false, false, true).is_err());
     }
@@ -3216,7 +3175,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mk tmp");
         let staged = dir.join("k2-daemon");
         std::fs::write(&staged, b"#!fake binary").expect("write staged");
-        let id = create_job("999.0.0");
+        let id = create_job("0.46.999");
         update_job(&id, |j| {
             j.phase = Phase::Staged;
             j.staged_path = Some(staged.clone());
@@ -3225,7 +3184,7 @@ mod tests {
             Ok(p) => p,
             Err(resp) => panic!("staged + existing file should plan; got {}", resp.status),
         };
-        assert_eq!(plan.target_version, "999.0.0");
+        assert_eq!(plan.target_version, "0.46.999");
         assert_eq!(plan.staged_path, staged);
         // The backup holds the RUNNING binary, so it is named for the
         // running version, not the target (0.46.13 rollback test).
@@ -3271,13 +3230,13 @@ mod tests {
         std::fs::create_dir_all(&update_dir).expect("update dir");
         std::fs::write(update_dir.join(format!("backup-{older}")), b"BIN-0.0.1").expect("older backup");
 
-        // Upgrade cur → 999.0.0: the backup holds cur and says so.
-        let mut up = plan_for("999.0.0", &staged);
+        // Upgrade cur → 0.46.999: the backup holds cur and says so.
+        let mut up = plan_for("0.46.999", &staged);
         up.running_path = running.clone();
         back_up_running_binary(&mut up).expect("upgrade backup");
         assert_eq!(up.backup_path, update_dir.join(format!("backup-{cur}")));
         assert_eq!(read_backup(home.path(), &format!("backup-{cur}")), format!("BIN-{cur}").into_bytes());
-        assert!(!update_dir.join("backup-999.0.0").exists(), "nothing is named for the target");
+        assert!(!update_dir.join("backup-0.46.999").exists(), "nothing is named for the target");
 
         // Downgrade cur → older (the owner's override): older's backup is untouched.
         let mut down = plan_for(older, &staged);
@@ -3304,7 +3263,7 @@ mod tests {
         std::fs::write(&running, b"RUNNING-A").expect("running");
         let mut plan = ApplyPlan {
             job_id: "j".into(),
-            target_version: "999.0.0".into(),
+            target_version: "0.46.999".into(),
             staged_path: home.path().join("staged"),
             running_path: running.clone(),
             backup_path: backup_path(cur),
@@ -3356,7 +3315,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mk tmp");
         let staged = dir.join("k2-daemon");
         std::fs::write(&staged, b"#!fake binary").expect("write staged");
-        let id = create_job("999.0.0");
+        let id = create_job("0.46.999");
         update_job(&id, |j| {
             j.phase = Phase::Staged;
             j.staged_path = Some(staged.clone());
@@ -3852,9 +3811,26 @@ mod tests {
         DaemonManifest { version: version.into(), pub_date: String::new(), artifacts, notes: None, successor: None }
     }
 
+    /// 0.46.20: a manifest naming another product's version (0.47.0 is K5)
+    /// is no update for any install kind, and the answer says why.
+    #[test]
+    fn decide_check_refuses_another_product_s_version() {
+        assert_eq!(decide_check("0.46.20", &manifest_with_platform("0.46.21"), "standalone").other_product, None);
+        if k2_core::brand::OTHER_PRODUCT_FROM.is_none() {
+            return;
+        }
+        for kind in ["standalone", "bundled-app", "package", "unknown"] {
+            let r = decide_check("0.46.20", &manifest_with_platform("0.47.0"), kind);
+            assert!(!r.available && !r.newer_via_package && !r.newer_no_artifact, "{kind}: {r:?}");
+            let line = r.other_product.as_deref().unwrap_or_else(|| panic!("{kind}: no otherProduct"));
+            assert!(line.contains("different product") && line.contains("Use Upgrade to"), "{kind}: {line}");
+            assert_eq!(r.latest, "0.47.0");
+        }
+    }
+
     #[test]
     fn decide_check_package_install_is_never_available_but_flags_newer() {
-        let m = manifest_with_platform("999.0.0");
+        let m = manifest_with_platform("0.46.999");
         let r = decide_check("0.1.0", &m, "package");
         assert!(!r.available, "the daemon never updates a package install");
         assert!(r.newer_via_package, "a newer version must still be flagged");
@@ -3862,7 +3838,7 @@ mod tests {
         assert_eq!(r.install_kind, "package");
         let wire = serde_json::to_value(&r).expect("serialize");
         assert_eq!(wire["newerViaPackage"], serde_json::json!(true), "{wire}");
-        let same = decide_check("999.0.0", &m, "package");
+        let same = decide_check("0.46.999", &m, "package");
         assert!(!same.newer_via_package, "up to date: no flag");
         let wire = serde_json::to_value(&same).expect("serialize");
         assert!(wire.get("newerViaPackage").is_none(), "omitted when false: {wire}");
@@ -3961,7 +3937,7 @@ mod tests {
         assert_eq!(v["current"], current_version(), "{v}");
         assert!(v["installKind"].as_str().is_some(), "{v}");
 
-        let manifest = SAMPLE_MANIFEST.replace("0.40.0", "999.1.0");
+        let manifest = SAMPLE_MANIFEST.replace("0.40.0", "0.46.1000");
         let (url, hits) = counting_manifest_server(manifest);
         let _u2 = k2_core::test_env::EnvVar::set("K2_DAEMON_MANIFEST_URL", &url);
         let _ = manifest_cached(Duration::ZERO).expect("fetch");
@@ -3969,7 +3945,7 @@ mod tests {
 
         let v: serde_json::Value =
             serde_json::from_str(&handle_latest_known().body).expect("json");
-        assert_eq!(v["latestKnown"]["version"], "999.1.0", "{v}");
+        assert_eq!(v["latestKnown"]["version"], "0.46.1000", "{v}");
         assert_eq!(v["latestKnown"]["newer"], true, "{v}");
         assert!(v["latestKnown"]["checkedAt"].as_u64().is_some(), "{v}");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "latest never fetches");
@@ -3979,9 +3955,9 @@ mod tests {
             &std::fs::read(latest_known_path()).expect("latest-known.json written"),
         )
         .expect("parse");
-        assert_eq!(on_disk.version, "999.1.0");
+        assert_eq!(on_disk.version, "0.46.1000");
         clear_manifest_cache_for_test();
-        assert_eq!(read_latest_known().map(|k| k.version).as_deref(), Some("999.1.0"));
+        assert_eq!(read_latest_known().map(|k| k.version).as_deref(), Some("0.46.1000"));
         clear_manifest_cache_for_test();
     }
 

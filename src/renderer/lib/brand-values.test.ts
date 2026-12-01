@@ -275,7 +275,7 @@ describe('the packaging values', () => {
 
   it('brand/k2\'s update feed is the release repo\'s, as k2-client builds it (APP_FEED_URL)', () => {
     const feed = JSON.parse(run(['tauri'])).plugins.updater.endpoints
-    expect(feed).toEqual([`https://github.com/${RELEASE_REPO}/releases/latest/download/latest.json`])
+    expect(feed).toEqual([`https://github.com/${RELEASE_REPO}/releases/download/k2-feed/latest.json`])
     const rust = readFileSync(join(ROOT, 'crates/k2-client/src/brand.rs'), 'utf8')
     // k2-client reads the same field: brand/k2's [package] update_feed.
     expect(rust).toContain('pub const APP_FEED_URL: Option<&str> = package::UPDATE_FEED;')

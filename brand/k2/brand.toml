@@ -27,7 +27,7 @@ aliases = [{ name = "k2so", mode = "silent" }]
 # name. gui_binary: the Linux GUI program's name on PATH.
 [package]
 bundle_id = "dev.k2.app"
-update_feed = "https://github.com/Alakazam-211/K2/releases/latest/download/latest.json"
+update_feed = "https://github.com/Alakazam-211/K2/releases/download/k2-feed/latest.json"
 desktop_id = "k2"
 gui_binary = "k2-gui"
 
@@ -93,8 +93,13 @@ account_db_anon_key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFz
 # the headless daemon's manifest, where a release's files are, and where
 # Apps' updates are hosted (app_updates; "" turns App update hosting off;
 # nothing reads it yet).
+# K2's two feeds (this daemon one and [package] update_feed) are on the
+# fixed release tag k2-feed, never releases/latest (0.46.20): K5 (0.47.0) is
+# released from the same repo, and a K2 install must not take it as an
+# update. scripts/k2-feed.sh copies each K2 release's latest.json,
+# daemon-latest.json and SHA256SUMS there (release.sh Step 10.7).
 [feeds]
-daemon = "https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
+daemon = "https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
 downloads = "https://github.com/Alakazam-211/K2/releases/download"
 app_updates = "https://dl.k2.dev"
 

@@ -232,6 +232,11 @@ export function summarizeCheck(hostLabel: string, body: unknown): CheckSummary {
   if (r.newerNoArtifact) {
     return { kind: 'newer-no-artifact', text: newerNoArtifactCopy(hostLabel, r.latest, r.platform) }
   }
+  // 0.46.20: the newer version is another product's (0.47.0 is K5): no
+  // update for this host; the daemon's line says what to use instead.
+  if (r.otherProduct) {
+    return { kind: 'up-to-date', text: `${hostLabel} is up to date (v${r.current}). ${r.otherProduct}` }
+  }
   return { kind: 'up-to-date', text: `${hostLabel} is up to date (v${r.current})` }
 }
 

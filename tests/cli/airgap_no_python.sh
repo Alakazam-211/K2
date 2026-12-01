@@ -89,7 +89,7 @@ PATH="$PATH_NORMAL" python3 -c 'import json' \
     || { echo "FAIL: no working python3 on the normal PATH" >&2; exit 1; }
 
 REFUSE_ON="Error: air-gap is on (K2_AIRGAP=1). This command cannot phone Connect, GitHub, or other hosted services."
-FETCH_FAIL="Failed to fetch daemon manifest: https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
+FETCH_FAIL="Failed to fetch daemon manifest: https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
 
 # setup_home <name> <settings-kind>: a fresh HOME with ~/.k2 and the
 # settings file the row wants; sets H, LOG.
@@ -146,7 +146,7 @@ expect_fetched() {
         *"$FETCH_FAIL"*) ok "$label: went on to the manifest fetch" ;;
         *) bad "$label: missing the fetch line"; printf '%s\n' "$OUT" | sed 's/^/      | /' >&2 ;;
     esac
-    if grep -q 'releases/latest/download/daemon-latest.json' "$LOG"; then
+    if grep -q 'releases/download/k2-feed/daemon-latest.json' "$LOG"; then
         ok "$label: asked for the manifest"
     else
         bad "$label: the manifest was not asked for"; sed 's/^/      | /' "$LOG" >&2

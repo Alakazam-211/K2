@@ -253,6 +253,17 @@ pub const APP_FEED_URL: Option<&str> = package::UPDATE_FEED;
 /// The headless daemon's update feed: the brand file's `feeds.daemon`.
 pub const DAEMON_FEED_URL: &str = k2_brand::feeds::DAEMON;
 
+/// The first version this brand's updaters never install
+/// ([`crate::update_gate`]). Brand k2: 0.47.0, which is K5, a new app
+/// built from brand/k5 and signed with K2's own update keys; a K2 install
+/// reaches it through Upgrade to K5, never as an update. None for every
+/// other brand (K5 itself updates to 0.47.x).
+pub const OTHER_PRODUCT_FROM: Option<&str> = if same_text(BRAND_ID, "k2") { Some("0.47.0") } else { None };
+
+/// The product that follows this one, for the update refusal's words
+/// (brand k2: K5). Only read when [`OTHER_PRODUCT_FROM`] is set.
+pub const SUCCESSOR_NAME: &str = "K5";
+
 /// GitHub's hosts its release downloads redirect to, taken with
 /// `github.com` when a feed is there.
 const GITHUB_ASSET_HOSTS: [&str; 2] = ["objects.githubusercontent.com", "release-assets.githubusercontent.com"];
@@ -638,8 +649,8 @@ mod tests {
             return;
         }
         assert_eq!(RELEASE_DOWNLOAD_BASE, format!("https://github.com/{r}/releases/download"));
-        assert_eq!(APP_FEED_URL, Some(format!("https://github.com/{r}/releases/latest/download/latest.json").as_str()));
-        assert_eq!(DAEMON_FEED_URL, format!("https://github.com/{r}/releases/latest/download/daemon-latest.json"));
+        assert_eq!(APP_FEED_URL, Some(format!("https://github.com/{r}/releases/download/k2-feed/latest.json").as_str()));
+        assert_eq!(DAEMON_FEED_URL, format!("https://github.com/{r}/releases/download/k2-feed/daemon-latest.json"));
         assert_eq!(release_file_url("0.46.14", "x.sh"), format!("https://github.com/{r}/releases/download/v0.46.14/x.sh"));
         assert_eq!(app_update_hosts(), &["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
     }

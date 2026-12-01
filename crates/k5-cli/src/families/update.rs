@@ -386,6 +386,12 @@ pub fn app_lines(ours: &str, tag: &str) -> String {
     if !OURS {
         return format!("  Current: v{ours}\n  Latest:  {tag}\n\nTo update the app, download from:\n  {PUBLIC_SITE}\n");
     }
+    // 0.46.20: a newer tag of another product (0.47.0 is K5) is no update:
+    // its line instead of the download lines, as the shell says it.
+    if k2_client::update_gate::is_other_product(tag) {
+        let line = k2_client::update_gate::other_product_line(tag);
+        return format!("  Current: v{ours}\n  Latest:  {tag}\n\n{line}\n");
+    }
     format!(
         "  Current: v{ours}\n  Latest:  {tag}\n\n\
          To update the app, download from:\n  {RELEASES_URL_PREFIX}tag/{tag}\n\n\
@@ -1553,6 +1559,39 @@ exit "$(cat "$d/rc")"
                 .iter()
                 .any(|n| lower.contains(&n.to_ascii_lowercase()))
             || lower.contains("k2.dev")
+    }
+
+    /// 0.46.20: `update --app` offers a K2 tag and never another product's
+    /// (0.47.0 is K5): its line instead of the download lines, as the
+    /// shell's `_k2_other_product` says it.
+    #[test]
+    fn update_app_names_another_product_s_tag_and_offers_no_download() {
+        assert!(app_lines("0.46.20", "v0.46.21").contains("To update the app, download from:"));
+        if k2_client::brand::OTHER_PRODUCT_FROM.is_none() {
+            assert!(app_lines("0.46.20", "v0.47.0").contains("To update the app, download from:"));
+            return;
+        }
+        let line = k2_client::update_gate::other_product_line("v0.47.0");
+        assert_eq!(app_lines("0.46.20", "v0.47.0"), format!("  Current: v0.46.20\n  Latest:  v0.47.0\n\n{line}\n"));
+        assert_eq!(app_lines("0.46.20", "v0.47.0-rc1").matches("download from").count(), 0);
+        assert!(app_lines("0.46.20", "unknown").contains("download from"), "a tag that isn't a version");
+        // The shell's copy: the same ceiling, words and branch.
+        let s = source();
+        for want in [
+            "_K2_OTHER_PRODUCT_FROM=\"0.47.0\"\n",
+            "_K2_SUCCESSOR_NAME=\"K5\"\n",
+            "    echo \"$1 is a different product ($_K2_SUCCESSOR_NAME), not a $_K2_PRODUCT_NAME update: $_K2_PRODUCT_NAME installs only $_K2_PRODUCT_NAME updates. Use Upgrade to $_K2_SUCCESSOR_NAME instead.\"\n",
+            "    if _k2_other_product \"$tag\"; then\n        _k2_other_product_line \"$tag\"\n        return\n    fi\n",
+            "        if (a !~ /^v?[0-9]+\\.[0-9]+\\.[0-9]+[a-z]*([-+].*)?$/) exit 1\n",
+        ] {
+            assert!(s.contains(want), "no `{want}` in update.sh");
+        }
+        assert_eq!(Some("0.47.0"), k2_client::brand::OTHER_PRODUCT_FROM);
+        let filled = "$1 is a different product ($_K2_SUCCESSOR_NAME), not a $_K2_PRODUCT_NAME update: $_K2_PRODUCT_NAME installs only $_K2_PRODUCT_NAME updates. Use Upgrade to $_K2_SUCCESSOR_NAME instead."
+            .replace("$1", "v0.47.0")
+            .replace("$_K2_SUCCESSOR_NAME", k2_client::brand::SUCCESSOR_NAME)
+            .replace("$_K2_PRODUCT_NAME", k2_client::brand::PRODUCT_NAME);
+        assert_eq!(filled, line);
     }
 
     /// Partner test: `<cli> update` and `--list` ask GitHub for the release

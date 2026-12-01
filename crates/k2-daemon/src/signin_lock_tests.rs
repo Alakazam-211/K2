@@ -32,10 +32,13 @@ fn an_old_forged_or_foreign_token_proves_nothing() {
     assert_eq!(verify(Door::App, &t, NOW - 3600), None, "issued in the future");
     // Swap the login name: the signature no longer matches.
     let parts: Vec<&str> = t.split('.').collect();
-    let forged = format!("{}.{}.{}.{}", parts[0], parts[1], URL_SAFE_NO_PAD.encode("owner"), parts[3]);
+    assert_eq!(parts.len(), 5, "{t}");
+    let forged = format!("{}.{}.{}.{}.{}", parts[0], parts[1], parts[2], URL_SAFE_NO_PAD.encode("owner"), parts[4]);
     assert_eq!(verify(Door::App, &forged, NOW + 10), None, "a renamed token");
-    let later = format!("{}.{}.{}.{}", parts[0], NOW + 5, parts[2], parts[3]);
+    let later = format!("{}.{}.{}.{}.{}", parts[0], NOW + 5, parts[2], parts[3], parts[4]);
     assert_eq!(verify(Door::App, &later, NOW + 10), None, "a re-dated token");
+    let bumped = format!("{}.{}.{}.{}.{}", parts[0], parts[1], 7, parts[3], parts[4]);
+    assert_eq!(verify(Door::App, &bumped, NOW + 10), None, "a token claiming another epoch");
     assert_eq!(verify(Door::App, "v1.x.y.z", NOW), None);
     assert_eq!(verify(Door::App, "", NOW), None);
     // Another server's key: no proof here.
@@ -43,11 +46,52 @@ fn an_old_forged_or_foreign_token_proves_nothing() {
     assert_eq!(verify(Door::App, &t, NOW + 10), None, "signed with another key");
 }
 
+/// S5: a password change, an unlock or the login's removal ends every
+/// known-device token the login had (its epoch moves on); another login's
+/// tokens are untouched.
+#[test]
+fn a_password_change_unlock_or_removal_ends_the_logins_known_devices() {
+    let _h = home();
+    let _db = k2_core::db::scoped_for_test();
+    let now = guard::now_secs();
+    let ada = mint(Door::Connect, "ada", now).expect("a token");
+    let bob = mint(Door::Connect, "bob", now).expect("a token");
+    assert_eq!(verify(Door::Connect, &ada, now).as_deref(), Some("ada"));
+    // An unlock.
+    k2_core::connect_users::clear_lockout("ada").expect("unlock");
+    assert_eq!(verify(Door::Connect, &ada, now), None, "unlocked: the old token is done");
+    assert_eq!(verify(Door::Connect, &bob, now).as_deref(), Some("bob"), "another login keeps its own");
+    // A new token works until the password changes.
+    k2_core::connect_users::add_user("ada", "password-one-1").expect("add");
+    let ada2 = mint(Door::Connect, "ada", now).expect("a token");
+    assert_eq!(verify(Door::Connect, &ada2, now).as_deref(), Some("ada"));
+    k2_core::connect_users::set_password("ada", "password-two-2").expect("set");
+    assert_eq!(verify(Door::Connect, &ada2, now), None, "a new password ends it");
+    // And until the login is removed.
+    let ada3 = mint(Door::Connect, "ada", now).expect("a token");
+    assert_eq!(verify(Door::Connect, &ada3, now).as_deref(), Some("ada"));
+    k2_core::connect_users::remove_user("ada").expect("remove");
+    assert_eq!(verify(Door::Connect, &ada3, now), None, "a removed login's token is done");
+    // App users: an owner's password set and the person's removal.
+    k2_core::skin::add_principal("eve").expect("principal");
+    k2_core::skin::set_principal_password("eve", Some("right-password-1")).expect("pw");
+    let eve = mint(Door::App, "eve", now).expect("a token");
+    assert_eq!(verify(Door::App, &eve, now).as_deref(), Some("eve"));
+    k2_core::skin::set_principal_password("eve", Some("other-password-2")).expect("pw");
+    assert_eq!(verify(Door::App, &eve, now), None, "an App user's new password ends it");
+    let eve2 = mint(Door::App, "eve", now).expect("a token");
+    assert!(k2_core::skin::remove_principal("eve").expect("remove"));
+    assert_eq!(verify(Door::App, &eve2, now), None, "a removed App user's token is done");
+    // An unreadable ledger proves nothing.
+    std::fs::write(guard::store_path(), b"{junk").expect("break the ledger");
+    assert_eq!(verify(Door::Connect, &bob, now), None);
+}
+
 #[test]
 fn verify_never_makes_a_key() {
     let _h = home();
     assert!(!key_path().exists());
-    assert_eq!(verify(Door::Connect, "v1.1800000000.YWRh.AAAA", NOW), None);
+    assert_eq!(verify(Door::Connect, "v1.1800000000.0.YWRh.AAAA", NOW), None);
     assert!(!key_path().exists(), "checking a cookie made no key");
 }
 

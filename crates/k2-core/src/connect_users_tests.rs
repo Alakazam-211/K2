@@ -336,6 +336,29 @@ fn the_audit_unknown_name_is_reserved() {
     });
 }
 
+/// 0.46.20 (S3): wrong passwords checked at the same time from one client
+/// (here no address: the paths with no per-address throttle in front) get
+/// no more password checks than the pair's limit; the rest are refused
+/// before any check.
+#[test]
+fn concurrent_wrong_passwords_get_no_more_checks_than_the_limit() {
+    with_temp_home(|| {
+        add_user("racer", "rightpass").expect("add");
+        let results: Vec<Checked> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..24).map(|_| s.spawn(|| check_signin("racer", "wrong", None, None))).collect();
+            handles.into_iter().map(|h| h.join().expect("a sign-in thread")).collect()
+        });
+        let checked = results.iter().filter(|c| c.outcome == LoginOutcome::BadCreds).count();
+        let refused = results.iter().filter(|c| c.outcome == LoginOutcome::LockedOut).count();
+        assert!(checked >= 1 && checked <= LOCKOUT_THRESHOLD as usize, "{checked} passwords checked: {results:?}");
+        assert_eq!(checked + refused, results.len(), "{results:?}");
+        assert!(
+            results.iter().filter(|c| c.outcome == LoginOutcome::LockedOut).all(|c| c.retry_after_secs.is_some_and(|s| s > 0)),
+            "{results:?}"
+        );
+    });
+}
+
 /// 0.46.20: a name with no login locks exactly like a real one.
 #[test]
 fn an_unknown_name_locks_like_a_real_one() {

@@ -54610,8 +54610,9 @@ USAGE
                                 agent's Thread yourself, and give each
                                 reviewer their own login. A voice_chat
                                 password is fixed and kept by default
-                                (they can't change it; a wrong guess
-                                locks only their own address):
+                                (they can't change it; wrong guesses
+                                lock their own address after 5, and a
+                                shared login for everyone after 20):
                                 --no-fixed-password lets them change it.
                                 For other limited access use an app pass
                                 (k2 app).
@@ -54698,6 +54699,9 @@ SIGN-IN LOCKOUT
   address, against any logins, block that address for 60 minutes. A
   lock that comes back within a day lasts twice as long, up to 4 hours.
   IPv6 counts per /64. A name with no login locks the same way. A
+  Voice & Chat login many reviewers share can be locked for everyone
+  at 20 tries: give each reviewer their own login. A new password, an
+  unlock or removing the login ends its browsers' 30-day pass. A
   locked sign-in answers 423 with Retry-After: "Too many tries. Try
   again in N minutes." Every lock is in k2 users audit (signin-lock).
 

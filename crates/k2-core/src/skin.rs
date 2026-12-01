@@ -2282,6 +2282,11 @@ pub fn remove_principal_as(username: &str, actor: &str) -> Result<bool, String> 
         Ok((n > 0, enqueued))
     })?;
     if r {
+        // 0.46.20 (S5): the removed person's lockout counts and
+        // known-device passes go with them.
+        if let Err(e) = crate::signin_guard::clear_account(crate::signin_guard::Door::App, &username) {
+            crate::log_debug!("[skin] sign-in lockout cleanup for '{username}' failed: {e}");
+        }
         crate::workspace::context_layers::refresh_skin_roster_after_people_change();
         // App user change (rev 147 / K31 seam).
         crate::tool_hook::kick_reconcile();
@@ -2778,6 +2783,11 @@ fn set_principal_password_inner(
         // stays (only its own use, or the owner, ends it).
         invites::void_unused_conn(&tx, &p.id, invites::Void::KeepOwnerReset, None)?;
         tx.commit().map_err(|e| format!("skin password commit: {e}"))?;
+        // 0.46.20 (S5): a new password ends the login's known-device
+        // passes (never its lock: the owner's set and unlock stay apart).
+        if let Err(e) = crate::signin_guard::revoke_devices(crate::signin_guard::Door::App, &p.username) {
+            crate::log_debug!("[skin] known-device revoke for '{}' failed: {e}", p.username);
+        }
         Ok(SkinPrincipal {
             id: p.id,
             username: p.username,
@@ -3767,9 +3777,10 @@ pub fn check_and_record_login_hashed_from(
         client: &client_key,
         known_device: client.known_for.is_some_and(|k| k == account),
     };
-    if let Some(r) = guard::gate(&attempt) {
-        return (SkinLoginOutcome::LockedOut { retry_after_secs: r.retry_after_secs }, None);
-    }
+    let pending = match guard::gate(&attempt) {
+        Ok(p) => p,
+        Err(r) => return (SkinLoginOutcome::LockedOut { retry_after_secs: r.retry_after_secs }, None),
+    };
 
     let ok = match principal.as_ref().and_then(|p| p.password_hash.as_deref()) {
         Some(h) => verify_hash(password, h),
@@ -3778,7 +3789,7 @@ pub fn check_and_record_login_hashed_from(
             false
         }
     };
-    let failure = guard::record(&attempt, ok);
+    let failure = pending.finish(&attempt, ok);
 
     if !ok {
         // The wrong password that locked this client is answered with the

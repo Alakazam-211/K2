@@ -267,6 +267,29 @@ fn sign_in_answers_a_cookie_on_the_public_host_and_the_pass_on_the_link() {
     assert_eq!(body(&a)["code"], "no_api_key");
 }
 
+/// 0.46.20 (S1): the sign-in lockout counts per person and visitor address
+/// on the App's public host. One visitor's five wrong passwords lock that
+/// visitor (429 with Retry-After), never the person on another address.
+#[test]
+fn a_visitors_wrong_passwords_lock_that_visitor_only() {
+    let f = fx("auth_lockv");
+    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
+    let pk = publishable_key(&f.svc);
+    let at = |ip: &str| ctx(&f, Ingress::Public { visitor: Some(ip.parse().unwrap()) }, |_| {});
+    let login = |c: &Ctx, pw: &str| route(&req("POST", "/auth/v1/token?grant_type=password", &[("apikey", &pk)], json!({"email": "ann-auth_lockv@example.com", "password": pw})), c);
+    for i in 0..k2_core::signin_guard::PAIR_LIMIT - 1 {
+        let a = login(&at("198.51.100.7"), "nope nope");
+        assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("invalid_credentials")), "wrong try {i}");
+    }
+    let a = login(&at("198.51.100.7"), "nope nope");
+    assert_eq!((a.status, body(&a)["code"].as_str()), (429, Some("over_request_rate_limit")), "the fifth locks that visitor");
+    assert!(header(&a, "Retry-After").is_some_and(|s| s.parse::<i64>().is_ok_and(|n| n > 0)), "{:?}", a.headers);
+    let a = login(&at("198.51.100.7"), "correct horse 1");
+    assert_eq!(a.status, 429, "the right password from the locked visitor: {}", body(&a));
+    let a = login(&at("203.0.113.9"), "correct horse 1");
+    assert_eq!(a.status, 200, "another visitor signs in: {}", body(&a));
+}
+
 #[test]
 fn get_update_and_sign_out_follow_the_session() {
     let f = fx("auth_user");

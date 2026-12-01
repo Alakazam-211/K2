@@ -1235,6 +1235,11 @@ fn remove_user_with(username: &str, keep_an_owner: bool) -> Result<(), String> {
         Ok(())
     })?;
     revoke_user_sessions_of(&username, Some(gone_id.clone()).filter(|i| !i.is_empty()));
+    // 0.46.20 (S5): the removed login's lockout counts and known-device
+    // passes go with it.
+    if let Err(e) = clear_lockout(&username) {
+        crate::log_debug!("[connect_users] sign-in lockout cleanup for '{username}' failed: {e}");
+    }
     // Sew S27: the login's chat grant goes, which deprovisions its
     // `k2:connect:<id>` member (as a removed App user's does).
     if !gone_id.is_empty() {
@@ -2430,13 +2435,14 @@ fn check_gated(username: &str, password: &str, ip: Option<&str>, eligible: bool,
         client: &client,
         known_device: known_for.is_some_and(|k| k == account),
     };
-    if let Some(r) = guard::gate(&attempt) {
-        return Checked { outcome: LoginOutcome::LockedOut, retry_after_secs: Some(r.retry_after_secs) };
-    }
+    let pending = match guard::gate(&attempt) {
+        Ok(p) => p,
+        Err(r) => return Checked { outcome: LoginOutcome::LockedOut, retry_after_secs: Some(r.retry_after_secs) },
+    };
     // Not locked: the real (slow) verify, outside every lock. An
     // ineligible name still pays for the verify, then fails.
     let ok = verify(username, password) && eligible;
-    let failure = guard::record(&attempt, ok);
+    let failure = pending.finish(&attempt, ok);
     if ok {
         Checked { outcome: LoginOutcome::Ok, retry_after_secs: None }
     } else {

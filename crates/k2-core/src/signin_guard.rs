@@ -210,6 +210,12 @@ pub struct DoorLedger {
     accounts: HashMap<String, Tally>,
     #[serde(default)]
     addresses: HashMap<String, Tally>,
+    /// account → known-device epoch (0.46.20, S5). A known-device cookie
+    /// carries the epoch it was made under; a password change, an unlock
+    /// or the account's removal moves it on, and every older cookie stops
+    /// counting. Never trimmed: only those owner and person actions add one.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    devices: HashMap<String, u64>,
 }
 
 fn bounded(s: &str) -> String {
@@ -283,7 +289,26 @@ impl DoorLedger {
         let account = bounded(account);
         let a = self.pairs.remove(&account).is_some();
         let b = self.accounts.remove(&account).is_some();
+        // An unlock also ends every known-device pass for the login (S5).
+        self.revoke_devices(&account);
         a || b
+    }
+
+    /// The account's known-device epoch (0 until first moved on).
+    pub fn device_epoch(&self, account: &str) -> u64 {
+        self.devices.get(&bounded(account)).copied().unwrap_or(0)
+    }
+
+    /// Move the account's known-device epoch on: every known-device cookie
+    /// made before stops counting.
+    pub fn revoke_devices(&mut self, account: &str) {
+        let e = self.devices.entry(bounded(account)).or_insert(0);
+        *e = e.saturating_add(1);
+    }
+
+    /// Failures inside the window from one address, any accounts.
+    pub fn address_count(&self, client: &str, now: i64) -> usize {
+        self.addresses.get(&bounded(client)).map_or(0, |t| t.count(now))
     }
 
     /// Forget an address block and count.
@@ -426,6 +451,13 @@ struct Ledger {
 }
 
 impl Ledger {
+    fn door_ref(&self, door: Door) -> &DoorLedger {
+        match door {
+            Door::Connect => &self.connect,
+            Door::App => &self.app,
+        }
+    }
+
     fn door(&mut self, door: Door) -> &mut DoorLedger {
         match door {
             Door::Connect => &mut self.connect,
@@ -513,22 +545,90 @@ impl Attempt<'_> {
     }
 }
 
-/// Before the password check: is this attempt refused? A refusal is
-/// audited (`signin-refused`). A ledger that can't be read lets the
-/// attempt through (logged).
-pub fn gate(a: &Attempt<'_>) -> Option<Refusal> {
-    let now = now_secs();
-    match read(a.door, |l| l.check(a.account, a.client, a.known_device, now)) {
-        Ok(Some(r)) => {
-            audit_refusal(a, &r);
-            Some(r)
-        }
-        Ok(None) => None,
-        Err(e) => {
-            crate::log_debug!("[signin_guard] WARN ledger unreadable, letting the attempt through: {e}");
-            None
+/// How long an attempt refused because others for the same counter are
+/// still being checked is asked to wait, in seconds.
+pub const BUSY_RETRY_SECS: i64 = 5;
+
+fn inflight() -> &'static Mutex<HashMap<String, usize>> {
+    static M: std::sync::OnceLock<Mutex<HashMap<String, usize>>> = std::sync::OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// An attempt [`gate`] let through: its password is being checked. Until
+/// it is finished (or dropped) it holds one place in each counter it
+/// would count on, so attempts checked at the same time can never take
+/// more tries than a counter's limit between two locks (S3).
+#[derive(Debug)]
+#[must_use = "finish the attempt with its result"]
+pub struct Pending {
+    keys: Vec<String>,
+}
+
+impl Pending {
+    /// Record the result ([`record`]) and give the places back.
+    pub fn finish(self, a: &Attempt<'_>, ok: bool) -> Option<Failure> {
+        let r = record(a, ok);
+        drop(self);
+        r
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let mut m = inflight().lock().unwrap_or_else(|p| p.into_inner());
+        for k in &self.keys {
+            if let Some(n) = m.get_mut(k) {
+                *n = n.saturating_sub(1);
+                if *n == 0 {
+                    m.remove(k);
+                }
+            }
         }
     }
+}
+
+/// Before the password check, in one step under the ledger's lock: is
+/// this attempt refused (a live lock, or as many attempts already being
+/// checked as its counters have tries left)? If not, it takes a place in
+/// each counter ([`Pending`]). A refusal is audited (`signin-refused`). A
+/// ledger that can't be read lets the attempt through (logged).
+pub fn gate(a: &Attempt<'_>) -> Result<Pending, Refusal> {
+    let now = now_secs();
+    let _g = store_lock().lock().unwrap_or_else(|p| p.into_inner());
+    let ledger = match load() {
+        Ok(l) => l,
+        Err(e) => {
+            crate::log_debug!("[signin_guard] WARN ledger unreadable, letting the attempt through: {e}");
+            return Ok(Pending { keys: Vec::new() });
+        }
+    };
+    let l = ledger.door_ref(a.door);
+    if let Some(r) = l.check(a.account, a.client, a.known_device, now) {
+        audit_refusal(a, &r);
+        return Err(r);
+    }
+    let (account, client) = (bounded(a.account), bounded(a.client));
+    // Keys are per ledger file, so two homes (tests) never share a place.
+    let home = store_path().display().to_string();
+    let door = a.door.as_str();
+    let counters = [
+        (format!("{home}\n{door}\npair\n{account}\n{client}"), l.pair_count(&account, &client, now), PAIR_LIMIT, Counter::Pair, true),
+        (format!("{home}\n{door}\naccount\n{account}"), l.account_count(&account, now), ACCOUNT_LIMIT, Counter::Account, !a.known_device),
+        (format!("{home}\n{door}\naddress\n{client}"), l.address_count(&client, now), ADDRESS_LIMIT, Counter::Address, client != NO_ADDRESS),
+    ];
+    let mut m = inflight().lock().unwrap_or_else(|p| p.into_inner());
+    for (key, count, limit, counter, applies) in &counters {
+        if *applies && count + m.get(key).copied().unwrap_or(0) >= *limit {
+            let r = Refusal { counter: *counter, retry_after_secs: BUSY_RETRY_SECS };
+            audit_refusal(a, &r);
+            return Err(r);
+        }
+    }
+    let keys: Vec<String> = counters.into_iter().filter(|c| c.4).map(|c| c.0).collect();
+    for k in &keys {
+        *m.entry(k.clone()).or_insert(0) += 1;
+    }
+    Ok(Pending { keys })
 }
 
 /// After the password check: count a failure (auditing each lock it
@@ -557,7 +657,20 @@ pub fn record(a: &Attempt<'_>, ok: bool) -> Option<Failure> {
     }
 }
 
-/// Unlock `account` at `door` (every pair and the all-address count).
+/// The account's known-device epoch at `door`; `None` when the ledger
+/// can't be read (a known-device cookie then counts for nothing).
+pub fn device_epoch(door: Door, account: &str) -> Option<u64> {
+    read(door, |l| l.device_epoch(account)).ok()
+}
+
+/// End every known-device pass for `account` at `door` (a password
+/// change or the account's removal; an unlock does it too).
+pub fn revoke_devices(door: Door, account: &str) -> Result<(), String> {
+    update(door, |l| l.revoke_devices(account))
+}
+
+/// Unlock `account` at `door` (every pair and the all-address count; its
+/// known-device passes end too).
 pub fn clear_account(door: Door, account: &str) -> Result<bool, String> {
     update(door, |l| l.clear_account(account))
 }

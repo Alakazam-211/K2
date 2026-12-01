@@ -67,13 +67,15 @@ fn key() -> Result<Vec<u8>, String> {
     Ok(k)
 }
 
-fn mac(key: &[u8], door: Door, issued: i64, account: &str) -> Hmac<Sha256> {
+fn mac(key: &[u8], door: Door, issued: i64, epoch: u64, account: &str) -> Hmac<Sha256> {
     let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
-    m.update(format!("{TOKEN_VERSION}|{}|{issued}|{account}", door.as_str()).as_bytes());
+    m.update(format!("{TOKEN_VERSION}|{}|{issued}|{epoch}|{account}", door.as_str()).as_bytes());
     m
 }
 
-/// A known-device token for `account` at `door`, issued at `now`.
+/// A known-device token for `account` at `door`, issued at `now`, under
+/// the login's current known-device epoch (a password change, an unlock
+/// or the login's removal moves the epoch on and ends the token).
 pub fn mint(door: Door, account: &str, now: i64) -> Option<String> {
     let key = match key() {
         Ok(k) => k,
@@ -82,15 +84,17 @@ pub fn mint(door: Door, account: &str, now: i64) -> Option<String> {
             return None;
         }
     };
-    let sig = mac(&key, door, now, account).finalize().into_bytes();
-    Some(format!("{TOKEN_VERSION}.{now}.{}.{}", URL_SAFE_NO_PAD.encode(account), URL_SAFE_NO_PAD.encode(sig)))
+    let epoch = guard::device_epoch(door, account)?;
+    let sig = mac(&key, door, now, epoch, account).finalize().into_bytes();
+    Some(format!("{TOKEN_VERSION}.{now}.{epoch}.{}.{}", URL_SAFE_NO_PAD.encode(account), URL_SAFE_NO_PAD.encode(sig)))
 }
 
 /// The login a token proves a sign-in to, when its signature is this
-/// server's, it is for `door`, and it is under 30 days old.
+/// server's, it is for `door`, it is under 30 days old, and the login's
+/// known-device epoch hasn't moved on since it was made.
 pub fn verify(door: Door, token: &str, now: i64) -> Option<String> {
     let mut parts = token.split('.');
-    let (v, issued, account, sig) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let (v, issued, epoch, account, sig) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     if v != TOKEN_VERSION || parts.next().is_some() {
         return None;
     }
@@ -98,12 +102,14 @@ pub fn verify(door: Door, token: &str, now: i64) -> Option<String> {
     if issued > now + 60 || now - issued >= guard::KNOWN_DEVICE_SECS {
         return None;
     }
+    let epoch: u64 = epoch.parse().ok()?;
     let account = String::from_utf8(URL_SAFE_NO_PAD.decode(account).ok()?).ok()?;
     let sig = URL_SAFE_NO_PAD.decode(sig).ok()?;
     // Never make a key just to check a cookie: no key, no known device.
     let key = std::fs::read(key_path()).ok().filter(|k| k.len() == 32)?;
-    mac(&key, door, issued, &account).verify_slice(&sig).ok()?;
-    Some(account)
+    mac(&key, door, issued, epoch, &account).verify_slice(&sig).ok()?;
+    // A password change, an unlock or the login's removal since then: no.
+    (guard::device_epoch(door, &account)? == epoch).then_some(account)
 }
 
 /// Every value of cookie `name` in the request's `Cookie:` headers.

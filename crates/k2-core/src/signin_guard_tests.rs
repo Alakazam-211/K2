@@ -146,6 +146,27 @@ fn unlock_clears_every_pair_and_the_account_count() {
     assert!(!l.clear_account("ada"), "nothing left");
 }
 
+/// S5: an unlock or a revoke moves the account's known-device epoch on;
+/// other accounts keep theirs; a failure or a success never moves it.
+#[test]
+fn unlock_and_revoke_move_the_known_device_epoch_on() {
+    let mut l = DoorLedger::default();
+    assert_eq!(l.device_epoch("ada"), 0);
+    fail_n(&mut l, "ada", A, PAIR_LIMIT, T0);
+    l.record_success("ada", B);
+    assert_eq!(l.device_epoch("ada"), 0, "sign-in tries never move it");
+    l.clear_account("ada");
+    assert_eq!(l.device_epoch("ada"), 1, "an unlock moves it");
+    l.revoke_devices("ada");
+    assert_eq!(l.device_epoch("ada"), 2, "a password change or removal moves it");
+    assert_eq!(l.device_epoch("bob"), 0, "another account keeps its own");
+    // The trim never forgets an epoch (an old cookie must not come back).
+    for i in 0..50 {
+        l.record_failure(&format!("junk{i}"), NO_ADDRESS, false, T0 + WINDOW_SECS * 200);
+    }
+    assert_eq!(l.device_epoch("ada"), 2);
+}
+
 #[test]
 fn a_repeat_lock_within_a_day_doubles_up_to_four_hours() {
     let mut l = DoorLedger::default();
@@ -256,13 +277,13 @@ fn the_stored_ledger_locks_audits_and_unlocks() {
     let _home = crate::test_env::TempHome::new();
     let a = Attempt { door: Door::Connect, account: "ada", known_account: true, client: A, known_device: false };
     for _ in 0..PAIR_LIMIT - 1 {
-        assert!(gate(&a).is_none());
+        assert!(gate(&a).is_ok());
         let f = record(&a, false).expect("counted");
         assert!(f.locks.is_empty());
     }
     let f = record(&a, false).expect("counted");
     assert_eq!(f.refused_now.map(|r| r.counter), Some(Counter::Pair));
-    let r = gate(&a).expect("refused after the lock");
+    let r = gate(&a).expect_err("refused after the lock");
     assert!(r.retry_after_secs > 0 && r.retry_after_secs <= LOCK_SECS, "{r:?}");
     assert!(account_lock_secs(Door::Connect, "ada").is_some());
     assert!(account_lock_secs(Door::App, "ada").is_none(), "doors keep their own ledgers");
@@ -277,7 +298,7 @@ fn the_stored_ledger_locks_audits_and_unlocks() {
     let refused = rows.iter().find(|r| r["event"] == "signin-refused").expect("a refusal row");
     assert_eq!(refused["detail"]["counter"], "pair");
     assert!(clear_account(Door::Connect, "ada").expect("unlock"));
-    assert!(gate(&a).is_none(), "unlocked");
+    assert!(gate(&a).is_ok(), "unlocked");
     // The file is owner-only.
     #[cfg(unix)]
     {
@@ -313,6 +334,6 @@ fn an_unreadable_ledger_lets_the_password_check_decide() {
     std::fs::create_dir_all(store_path().parent().expect("dir")).expect("mkdir");
     std::fs::write(store_path(), b"{not json").expect("write junk");
     let a = Attempt { door: Door::Connect, account: "ada", known_account: true, client: A, known_device: false };
-    assert!(gate(&a).is_none());
+    assert!(gate(&a).is_ok());
     assert!(record(&a, false).is_none(), "the failure couldn't be stored, and says so");
 }

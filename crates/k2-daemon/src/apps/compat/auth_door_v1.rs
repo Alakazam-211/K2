@@ -560,7 +560,14 @@ fn sign_in(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
         }
         Err(e) => return gerr(500, "unexpected_failure", e),
     };
-    match skin::check_and_record_login_hashed(&username, password) {
+    // 0.46.20: the sign-in lockout counts per person and visitor address
+    // (the address K2 derived on the App's public host; none on its link).
+    let visitor = match ctx.ingress {
+        Ingress::Public { visitor } => visitor.map(|ip| ip.to_string()),
+        Ingress::Link => None,
+    };
+    let client = skin::LoginClient { ip: visitor.as_deref(), known_for: None };
+    match skin::check_and_record_login_hashed_from(&username, password, client) {
         (SkinLoginOutcome::Ok(p), Some(hash)) => {
             let minted = skin::test_guests::with_link_login(Some(&ctx.service_id), || store::mint(&p.id, &ctx.service_id, &hash, None));
             match minted {

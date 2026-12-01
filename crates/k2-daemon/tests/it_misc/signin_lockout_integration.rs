@@ -205,7 +205,7 @@ async fn a_browser_that_signed_in_keeps_signing_in_through_the_all_address_lock(
         // Everyone is locked out of it…
         assert_locked(&login(d.port, "ownerish", "rightpass1", &[]), "no cookie");
         assert_locked(&login(d.port, "ownerish", "rightpass1", &[&format!("Cookie: {other_pair}")]), "another login's cookie");
-        assert_locked(&login(d.port, "ownerish", "rightpass1", &["Cookie: k2_known_device=v1.1.YWRh.AAAA"]), "a forged cookie");
+        assert_locked(&login(d.port, "ownerish", "rightpass1", &["Cookie: k2_known_device=v1.1.0.YWRh.AAAA"]), "a forged cookie");
         // …but the browser that signed in to it.
         let r = login(d.port, "ownerish", "rightpass1", &[&format!("Cookie: {pair}")]);
         assert_eq!(r.status, 200, "the known device signs in: {}", r.body);

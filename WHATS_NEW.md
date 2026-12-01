@@ -30,6 +30,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Projects
 - Project chat notifications no longer wait behind busy Thread notifications.
 
+### Send feedback
+- **Alakazam Labs can now reply to feedback you send, and tell you when it's fixed; replies show in the Sent tab.** Each report shows its status (received, needs more from you, planned, fixed in a version, won't fix, duplicate), and you can answer right there or with `k2 send-feedback reply <id> "…"`; `k2 send-feedback list` and `show` have it too. Your server asks for this news itself, naming only the reports it sent and proving which server it is the same way it does when sending, so Alakazam Labs still never learns who on your server sent one. Only the sender and the server's owner see the news: an agent gets an inbox note, a person a notice. It asks once a day while a report is open, when you look, and stops 30 days after a report is closed; never with sending turned off.
+
 ### Thread
 - If a Thread message can't be sent, the words you typed now stay in the box after a reload, instead of sometimes disappearing.
 

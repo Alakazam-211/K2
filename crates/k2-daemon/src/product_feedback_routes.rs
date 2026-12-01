@@ -23,10 +23,38 @@
 //!   `screenshot_people_only`, on these routes and on a `send` that names
 //!   a screenshot. `send` refuses a hash that isn't the draft's (409
 //!   `screenshot_changed`): what is sent is what the person saw.
-//! - `GET  list?state=&limit=` → own rows; the owner and admins see all
-//! - `GET  show?id=` → one row (own; the owner and admins any)
+//! - `GET  list?state=&limit=` → own rows; the owner and admins see all.
+//!   Each row says its makers' news (0.46.20): `status`, `statusVersion`,
+//!   `statusLine`, `duplicateOf`, `closed`, `replyCount`, `unreadReplies`,
+//!   `canReply`. Asks the intake for news at the loop's next tick unless it
+//!   asked in the last 10 minutes.
+//! - `GET  show?id=` → one row (own; the owner and admins any), with
+//!   `ticketId` and `news`: the makers' messages and statuses and this
+//!   server's answers, oldest first (`[{kind: reply|status|answer, id, at,
+//!   author, text, status, version, duplicateOf, unread, state, error}]`).
+//!   Asks for news like list.
 //! - `POST retry {id}` (`failed` → `queued`), `POST cancel {id}`
 //!   (`queued` → `cancelled`)
+//! - `POST reply {id, text}` → `{messageId, state}`: answer the makers
+//!   about a sent report (docs/product-feedback-replies-v1.md §3). Its
+//!   sender or the owner only; not a closed report (409 `ticket_closed`:
+//!   send new feedback that follows it); text 1 to 4000 bytes, vault values
+//!   replaced; an agent within the same limits as sending (an answer is a
+//!   send). Queued and sent at once by the answers drain.
+//! - `GET  replies?unread=&open=` → `{tickets: [{ticketId, clientId,
+//!   status, statusVersion, statusLine, duplicateOf, closed, canReply,
+//!   unread, feedback, replies: [{replyId, kind, createdAt, author, text,
+//!   status, version, duplicateOf, unread}], answers: [{messageId,
+//!   createdAt, text, state, error}]}], unread, fetch}`: the makers' news,
+//!   only what the caller may read: the report's sender (the outbox's
+//!   record of who sent it) and the server's owner (the owner token or an
+//!   Owner login; an Admin reads only their own). `unread=1` only the
+//!   unread ones; `open=1` asks for news like list.
+//! - `POST replies/read {replyIds?: [...], all?: true}` → `{marked,
+//!   unread}`: read marks for the caller's side (sender, owner, or both);
+//!   a reply it can't read is never touched.
+//! - `send`'s `follows: "<ticketId>"` ("Still happening"): a ticket of a
+//!   report the caller may read, else 400 `bad_follows`.
 //! - `GET  settings` → `{enabled, agents, agentPlatform, agentAttach,
 //!   agentDiagnostics, agentsAsked, agentsAskedAt, agentsAskedBy,
 //!   agentScopes, attachParts: [{id, label}], rememberDiagnostics, canEdit,
@@ -73,6 +101,7 @@ use serde_json::{json, Value as J};
 
 use k2_core::connect_users::Role;
 use k2_core::{cli_name, product_name};
+use k2_core::product_feedback::replies;
 use k2_core::product_feedback::store::{self, Row, State};
 use k2_core::product_feedback::{self as pf, now_ms, settings};
 
@@ -96,9 +125,12 @@ pub const CANCEL: &str = "/cli/product-feedback/cancel";
 pub const SETTINGS: &str = "/cli/product-feedback/settings";
 pub const SCREENSHOT: &str = "/cli/product-feedback/screenshot";
 pub const SCREENSHOT_FORGET: &str = "/cli/product-feedback/screenshot/forget";
+pub const REPLIES: &str = "/cli/product-feedback/replies";
+pub const REPLIES_READ: &str = "/cli/product-feedback/replies/read";
+pub const REPLY: &str = "/cli/product-feedback/reply";
 
-pub const GET_ROUTES: &[&str] = &[LIST, SHOW, SETTINGS, SCREENSHOT];
-pub const POST_ROUTES: &[&str] = &[DIAGNOSTICS, SEND, RETRY, CANCEL, SETTINGS, SCREENSHOT, SCREENSHOT_FORGET];
+pub const GET_ROUTES: &[&str] = &[LIST, SHOW, SETTINGS, SCREENSHOT, REPLIES];
+pub const POST_ROUTES: &[&str] = &[DIAGNOSTICS, SEND, RETRY, CANCEL, SETTINGS, SCREENSHOT, SCREENSHOT_FORGET, REPLIES_READ, REPLY];
 
 pub fn is_route(path: &str) -> bool {
     GET_ROUTES.contains(&path) || POST_ROUTES.contains(&path)
@@ -170,6 +202,9 @@ pub(crate) struct Caller {
     username: Option<String>,
     /// Owner token or an Owner/Admin login.
     admin: bool,
+    /// The box's owner: the owner token or an Owner login (never an
+    /// Admin). Reads every reply (contract-feedback-replies-v1 §4).
+    owner: bool,
     /// A passport (agent or K2 terminal): always `client: cli`.
     passport: bool,
 }
@@ -178,25 +213,33 @@ impl Caller {
     fn is_agent(&self) -> bool {
         self.kind == "agent"
     }
+
+    /// The caller as the reply rule sees it.
+    fn viewer(&self) -> replies::Viewer<'_> {
+        replies::Viewer { sender: &self.sender, owner: self.owner }
+    }
 }
 
 pub(crate) fn caller(who: &Who) -> Result<Caller, CliResponse> {
     Ok(match who {
-        Who::Owner => Caller { kind: "person", sender: "owner".into(), username: Some("owner".into()), admin: true, passport: false },
+        Who::Owner => {
+            Caller { kind: "person", sender: "owner".into(), username: Some("owner".into()), admin: true, owner: true, passport: false }
+        }
         Who::Login { username, role } => Caller {
             kind: "person",
             sender: format!("login:{username}"),
             username: Some(username.clone()),
             admin: *role >= Role::Admin,
+            owner: *role == Role::Owner,
             passport: false,
         },
         // A K2 terminal tab: a person typing (PF9: only an agent passport
         // is an agent).
         Who::Shell { project_id, .. } => {
-            Caller { kind: "person", sender: format!("shell:{project_id}"), username: None, admin: false, passport: true }
+            Caller { kind: "person", sender: format!("shell:{project_id}"), username: None, admin: false, owner: false, passport: true }
         }
         Who::Agent { project_id, .. } => {
-            Caller { kind: "agent", sender: format!("agent:{project_id}"), username: None, admin: false, passport: true }
+            Caller { kind: "agent", sender: format!("agent:{project_id}"), username: None, admin: false, owner: false, passport: true }
         }
         Who::Wrong => {
             return Err(refuse(
@@ -303,7 +346,80 @@ fn row_json(c: &Caller, r: &Row, full: bool, shot_on_box: bool) -> J {
         v["diagnostics"] = sections;
         v["meta"] = serde_json::from_str(&r.meta_json).unwrap_or(J::Null);
     }
+    if let Err(e) = add_news(c, r, full, &mut v) {
+        k2_core::log_debug!("[product-feedback] news for {}: {e}", r.id);
+    }
     v
+}
+
+/// A row's news from the makers (0.46.20): its status (anyone who may see
+/// the row), and the counts of the messages the caller may read (the
+/// sender and the owner). `full` (show): the whole timeline, `news`, with
+/// this server's answers.
+fn add_news(c: &Caller, r: &Row, full: bool, v: &mut J) -> rusqlite::Result<()> {
+    let viewer = c.viewer();
+    let reads = replies::roles(&viewer, &r.sender).visible();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let status = replies::status_of(&conn, &r.id)?;
+    let events = if reads { replies::for_report(&conn, &r.id)? } else { Vec::new() };
+    let mine = if reads && full { replies::answers::for_report(&conn, &r.id)? } else { Vec::new() };
+    drop(conn);
+    let messages = events.iter().filter(|e| e.is_message()).count();
+    let unread = events.iter().filter(|e| e.is_message() && replies::unread_for(&viewer, e)).count();
+    let closed = status.as_ref().is_some_and(replies::Status::closed);
+    v["status"] = json!(status.as_ref().map(|s| s.status.as_str()));
+    v["statusVersion"] = json!(status.as_ref().and_then(|s| s.version.as_deref()));
+    v["statusLine"] = json!(status.as_ref().map(replies::Status::line));
+    v["duplicateOf"] = json!(status.as_ref().and_then(|s| s.duplicate_of.as_deref()));
+    v["closed"] = json!(closed);
+    v["replyCount"] = json!(messages);
+    v["unreadReplies"] = json!(unread);
+    v["canReply"] = json!(reads && r.state == State::Sent && r.remote_id.is_some() && !closed);
+    if full {
+        v["ticketId"] = json!(r.remote_id);
+        let mut news: Vec<(i64, J)> = events
+            .iter()
+            .map(|e| {
+                (
+                    e.created_at,
+                    json!({
+                        "kind": e.kind,
+                        "id": e.reply_id,
+                        "at": e.created_at,
+                        "author": if e.is_message() { json!(e.author) } else { J::Null },
+                        "text": if e.is_message() { json!(e.body) } else { J::Null },
+                        "status": e.status,
+                        "statusLine": replies::status_line(&e.status, e.version.as_deref()),
+                        "version": e.version,
+                        "duplicateOf": e.duplicate_of,
+                        "unread": replies::unread_for(&viewer, e),
+                    }),
+                )
+            })
+            .collect();
+        news.extend(mine.iter().map(|a| (a.created_at, answer_json(a))));
+        news.sort_by_key(|(at, _)| *at);
+        v["news"] = J::Array(news.into_iter().map(|(_, j)| j).collect());
+    }
+    Ok(())
+}
+
+/// One answer of this server's, as `show` and `replies` give it.
+fn answer_json(a: &replies::answers::Answer) -> J {
+    let (code, detail) = a.last_error.as_deref().map(split_error).unwrap_or_default();
+    json!({
+        "kind": "answer",
+        "id": a.id,
+        "messageId": a.id,
+        "at": a.created_at,
+        "createdAt": a.created_at,
+        "author": sender_label(&a.sender),
+        "text": a.body,
+        "state": a.state.as_str(),
+        "error": if code.is_empty() { J::Null } else { json!(code) },
+        "errorMessage": a.last_error.as_ref().map(|_| reason_line(&code, &detail)),
+    })
 }
 
 fn emit_row(id: &str, st: State, error: Option<&str>) {
@@ -347,6 +463,9 @@ pub fn handle(path: &str, is_post: bool, who: Who, body: &[u8], params: &HashMap
         (SCREENSHOT, true) => screenshot_put(&c, body),
         (SCREENSHOT, false) => screenshot_get(&c, params),
         (SCREENSHOT_FORGET, true) => screenshot_forget(&c, body),
+        (REPLIES, false) => replies_get(&c, params),
+        (REPLIES_READ, true) => replies_read(&c, body),
+        (REPLY, true) => reply(&c, body),
         _ => CliResponse::method_not_allowed(),
     }
 }
@@ -366,6 +485,9 @@ struct SendBody {
     scope: Option<String>,
     /// An agent's `cli` report: the command it ran.
     command: Option<String>,
+    /// "Still happening": the ticket this one follows (one the caller got
+    /// a reply on).
+    follows: Option<String>,
 }
 
 /// The longest `command` an agent report carries, in bytes.
@@ -723,6 +845,14 @@ fn send(c: &Caller, body: &[u8]) -> CliResponse {
     let now = now_ms();
     let db = k2_core::db::shared();
     let conn = db.lock();
+    let follows = match b.follows.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        None => None,
+        Some(t) => match follows_ok(&conn, c, t) {
+            Ok(true) => Some(t.to_string()),
+            Ok(false) => return bad_follows(),
+            Err(e) => return db_err(e),
+        },
+    };
     if c.is_agent() {
         match store::agent_limit(&conn, &c.sender, now) {
             Ok(None) => {}
@@ -750,6 +880,7 @@ fn send(c: &Caller, body: &[u8]) -> CliResponse {
             sha256: d.sha256.clone(),
             meta_json: serde_json::to_string(&d.meta()).expect("meta serializes"),
         }),
+        follows,
     };
     let row = match store::insert(&conn, &n, now) {
         Ok(r) => r,
@@ -797,7 +928,293 @@ fn list(c: &Caller, params: &HashMap<String, String>) -> CliResponse {
         }
     };
     let items: Vec<J> = rows.iter().map(|r| row_json(c, r, false, false)).collect();
+    // Someone looked: ask the makers for news (at most every 10 minutes).
+    crate::product_feedback_replies::on_demand();
     ok(json!({ "items": items, "all": c.admin }))
+}
+
+// ── the makers' news (docs/product-feedback-replies-v1.md) ────────────
+
+fn bad_follows() -> CliResponse {
+    bad(
+        "bad_follows",
+        concat!("follows names the ticket of a report you sent (its ticketId in ", cli_name!(), " send-feedback show <id> --json)."),
+    )
+}
+
+/// Whether `ticket` is the intake id of a sent report `c` may read (its
+/// sender, or the owner).
+fn follows_ok(conn: &rusqlite::Connection, c: &Caller, ticket: &str) -> rusqlite::Result<bool> {
+    if !replies::is_ticket_id(ticket) {
+        return Ok(false);
+    }
+    let senders: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT sender FROM product_feedback_outbox WHERE remote_id = ?1 AND state = 'sent'")?;
+        let rows = stmt.query_map([ticket], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let v = c.viewer();
+    Ok(senders.iter().any(|s| replies::roles(&v, s).visible()))
+}
+
+fn flag(params: &HashMap<String, String>, k: &str) -> bool {
+    params.get(k).is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
+}
+
+fn reply_json(v: &replies::Viewer<'_>, r: &replies::Stored) -> J {
+    json!({
+        "replyId": r.reply_id,
+        "kind": r.kind,
+        "createdAt": r.created_at,
+        "author": if r.is_message() { json!(r.author) } else { J::Null },
+        "text": if r.is_message() { json!(r.body) } else { J::Null },
+        "status": r.status,
+        "statusLine": replies::status_line(&r.status, r.version.as_deref()),
+        "version": r.version,
+        "duplicateOf": r.duplicate_of,
+        "unread": replies::unread_for(v, r),
+    })
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ReplyBody {
+    id: Option<String>,
+    text: Option<String>,
+}
+
+/// `POST reply {id, text}`: answer the makers about a sent report.
+fn reply(c: &Caller, body: &[u8]) -> CliResponse {
+    let b: ReplyBody = match parse(body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let policy = settings::load().agent_policy();
+    if let Some(r) = send_gate(c, &policy) {
+        return r;
+    }
+    let id = b.id.as_deref().unwrap_or("").trim().to_string();
+    let row = match find(c, &id) {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    // Only its sender and the owner (an Admin answers only their own).
+    if !replies::roles(&c.viewer(), &row.sender).visible() {
+        return refuse(
+            "403 Forbidden",
+            "not_your_report",
+            "Only the person or agent who sent this feedback, or the server's owner, can answer about it.",
+        );
+    }
+    let ticket = match (row.state, row.remote_id.as_deref()) {
+        (State::Sent, Some(t)) => t.to_string(),
+        _ => {
+            return refuse(
+                "409 Conflict",
+                "not_sent_yet",
+                format!("{id} isn't sent yet ({}), so there is nothing to answer yet.", row.state.as_str()),
+            )
+        }
+    };
+    let text = match replies::answers::clean_text(b.text.as_deref().unwrap_or("")) {
+        Ok(t) => t,
+        Err((code, msg)) => return bad(code, msg),
+    };
+    let now = now_ms();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    match replies::status_of(&conn, &row.id) {
+        Ok(Some(s)) if s.closed() => {
+            return refuse(
+                "409 Conflict",
+                "ticket_closed",
+                format!(
+                    "{} closed this report ({}). If it still happens, send new feedback that follows it: {} send-feedback \"<what still happens>\" --follows {ticket}",
+                    k2_core::brand::COMPANY_NAME,
+                    s.line(),
+                    cli_name!()
+                ),
+            )
+        }
+        Ok(_) => {}
+        Err(e) => return db_err(e),
+    }
+    if c.is_agent() {
+        match store::agent_limit(&conn, &c.sender, now) {
+            Ok(None) => {}
+            Ok(Some(l)) => {
+                return resp(
+                    "429 Too Many Requests",
+                    json!({ "ok": false, "error": "agent_limit", "message": l.message(), "retryAfterSecs": l.retry_after_secs() }),
+                )
+            }
+            Err(e) => return db_err(e),
+        }
+    }
+    let n = replies::answers::NewAnswer {
+        id: replies::answers::new_message_id(),
+        client_id: row.id.clone(),
+        ticket_id: ticket,
+        sender_kind: c.kind.to_string(),
+        sender: c.sender.clone(),
+        body: text,
+    };
+    let a = match replies::answers::insert(&conn, &n, now) {
+        Ok(a) => a,
+        Err(e) => return db_err(e),
+    };
+    drop(conn);
+    emit_row(&row.id, row.state, None);
+    crate::product_feedback_replies::kick_answers();
+    ok(json!({
+        "id": row.id,
+        "messageId": a.id,
+        "state": a.state.as_str(),
+        "service": service_json(),
+        "message": format!("Saved on this server; your answer goes to {} as soon as it can.", k2_core::brand::COMPANY_NAME),
+    }))
+}
+
+fn replies_get(c: &Caller, params: &HashMap<String, String>) -> CliResponse {
+    if flag(params, "open") {
+        crate::product_feedback_replies::on_demand();
+    }
+    let only_unread = flag(params, "unread");
+    let v = c.viewer();
+    let db = k2_core::db::shared();
+    let (rows, fetch) = {
+        let conn = db.lock();
+        let rows = match replies::visible(&conn, &v) {
+            Ok(r) => r,
+            Err(e) => return db_err(e),
+        };
+        let fetch = match replies::load_state(&conn) {
+            Ok(s) => s,
+            Err(e) => return db_err(e),
+        };
+        (rows, fetch)
+    };
+    // By ticket, in the order the store gives (oldest reply first).
+    let mut order: Vec<String> = Vec::new();
+    let mut by_ticket: HashMap<String, Vec<&replies::Stored>> = HashMap::new();
+    for r in &rows {
+        if !by_ticket.contains_key(&r.ticket_id) {
+            order.push(r.ticket_id.clone());
+        }
+        by_ticket.entry(r.ticket_id.clone()).or_default().push(r);
+    }
+    let total_unread = rows.iter().filter(|r| replies::unread_for(&v, r)).count();
+    let mut tickets: Vec<(i64, J)> = Vec::new();
+    for t in order {
+        let list = &by_ticket[&t];
+        let last = list.last().expect("a ticket has a reply");
+        let unread = list.iter().filter(|r| replies::unread_for(&v, r)).count();
+        if only_unread && unread == 0 {
+            continue;
+        }
+        let shown: Vec<J> = list
+            .iter()
+            .filter(|r| !only_unread || replies::unread_for(&v, r))
+            .map(|r| reply_json(&v, r))
+            .collect();
+        // The feedback it answers, while this server still keeps it.
+        let feedback = {
+            let conn = db.lock();
+            store::get(&conn, &last.client_id).ok().flatten()
+        };
+        let feedback = feedback.map(|f| {
+            json!({
+                "id": f.id,
+                "category": f.category,
+                "text": f.body,
+                "createdAt": f.created_at,
+                "sentAt": f.sent_at,
+                "state": f.state.as_str(),
+                "mine": f.sender == c.sender,
+                "sender": sender_label(&f.sender),
+                "senderKind": f.sender_kind,
+            })
+        });
+        let (status, mine) = {
+            let conn = db.lock();
+            let status = match replies::status_of(&conn, &last.client_id) {
+                Ok(s) => s,
+                Err(e) => return db_err(e),
+            };
+            let mine = match replies::answers::for_report(&conn, &last.client_id) {
+                Ok(a) => a,
+                Err(e) => return db_err(e),
+            };
+            (status, mine)
+        };
+        let closed = status.as_ref().is_some_and(replies::Status::closed);
+        let can_reply = !closed && feedback.as_ref().is_some_and(|f| f["state"] == json!("sent"));
+        tickets.push((
+            last.created_at,
+            json!({
+                "ticketId": t,
+                "clientId": last.client_id,
+                "status": status.as_ref().map(|s| s.status.as_str()),
+                "statusVersion": status.as_ref().and_then(|s| s.version.as_deref()),
+                "statusLine": status.as_ref().map(replies::Status::line),
+                "duplicateOf": status.as_ref().and_then(|s| s.duplicate_of.as_deref()),
+                "closed": closed,
+                "canReply": can_reply,
+                "unread": unread,
+                "feedback": feedback,
+                "senderKind": last.sender_kind,
+                "replies": shown,
+                "answers": mine.iter().map(answer_json).collect::<Vec<J>>(),
+            }),
+        ));
+    }
+    // The ticket with the newest reply first.
+    tickets.sort_by_key(|t| std::cmp::Reverse(t.0));
+    let tickets: Vec<J> = tickets.into_iter().map(|(_, j)| j).collect();
+    ok(json!({
+        "tickets": tickets,
+        "unread": total_unread,
+        "fetch": {
+            "lastAttemptAt": fetch.last_attempt_at,
+            "lastOkAt": fetch.last_ok_at,
+            "result": fetch.last_result.as_deref().map(|r| r.split(": ").next().unwrap_or(r)),
+        },
+    }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadBody {
+    reply_ids: Option<Vec<String>>,
+    #[serde(default)]
+    all: bool,
+}
+
+fn replies_read(c: &Caller, body: &[u8]) -> CliResponse {
+    let b: ReadBody = match parse(body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let ids = match (&b.reply_ids, b.all) {
+        (Some(_), true) => return bad("ids_or_all", "Name replyIds or all, not both."),
+        (None, false) => return bad("ids_required", "Name the replies (replyIds) or all: true."),
+        (Some(ids), false) if ids.is_empty() || ids.len() > 500 => {
+            return bad("ids_required", "replyIds is 1 to 500 reply ids.")
+        }
+        (Some(ids), false) => Some(ids.as_slice()),
+        (None, true) => None,
+    };
+    let v = c.viewer();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let marked = match replies::mark_read(&conn, &v, ids, now_ms()) {
+        Ok(n) => n,
+        Err(e) => return db_err(e),
+    };
+    let unread = match replies::visible(&conn, &v) {
+        Ok(rows) => rows.iter().filter(|r| replies::unread_for(&v, r)).count(),
+        Err(e) => return db_err(e),
+    };
+    ok(json!({ "marked": marked, "unread": unread }))
 }
 
 fn find(c: &Caller, id: &str) -> Result<Row, CliResponse> {
@@ -830,6 +1247,8 @@ fn show(c: &Caller, params: &HashMap<String, String>) -> CliResponse {
     } else {
         false
     };
+    // Someone looked: ask the makers for news (at most every 10 minutes).
+    crate::product_feedback_replies::on_demand();
     ok(json!({ "item": row_json(c, &r, true, on_box) }))
 }
 
@@ -1277,10 +1696,10 @@ mod tests {
 
     #[test]
     fn route_sets() {
-        for p in [DIAGNOSTICS, SEND, RETRY, CANCEL, SCREENSHOT_FORGET] {
+        for p in [DIAGNOSTICS, SEND, RETRY, CANCEL, SCREENSHOT_FORGET, REPLIES_READ, REPLY] {
             assert!(is_post_only(p), "{p}");
         }
-        for p in [LIST, SHOW, SETTINGS, SCREENSHOT] {
+        for p in [LIST, SHOW, SETTINGS, SCREENSHOT, REPLIES] {
             assert!(!is_post_only(p), "{p}");
         }
         assert!(!is_route("/cli/feedback/create"));
@@ -1307,6 +1726,12 @@ mod tests {
         assert!(!m.admin);
         let a = must(Who::Login { username: "ad".into(), role: Role::Admin });
         assert!(a.admin);
+        // Replies: the owner token and an Owner login read every one; an
+        // Admin is not the owner.
+        assert!(!a.owner, "an Admin reads only their own replies");
+        assert!(must(Who::Owner).owner);
+        assert!(must(Who::Login { username: "ow".into(), role: Role::Owner }).owner);
+        assert!(!m.owner && !s.owner);
     }
 
     #[test]

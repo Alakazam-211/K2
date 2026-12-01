@@ -7,6 +7,15 @@
 // daemon keeps, sends, retries and scrubs; this dialog only shows what it
 // says and sends the person's choices.
 //
+// The makers' news (docs/product-feedback-replies-v1.md, 0.46.20): under
+// each row, its status ("Fixed in 0.46.21") and the replies, status changes
+// and answers the daemon lets this person read (the sender and the owner),
+// oldest first; `https://` links only are clickable. Opening the tab marks
+// the ones shown read (they stay marked new until the dialog closes). An
+// open report has a reply box (the daemon sends the answer with the same
+// proof as a report); a closed one has "Still happening", which starts a new
+// feedback that `follows` it.
+//
 // Diagnostics: nothing is collected until the box is ticked (or the box
 // starts ticked because this person asked K2 to remember it). The preview
 // is exactly what is sent: each section can be left out and lines deleted
@@ -23,29 +32,42 @@ import {
   CONTACT_ADDRESS,
   DIAGNOSTICS_HINT,
   DIAGNOSTICS_LABEL,
+  MAX_REPLY_BYTES,
   MAX_TEXT_BYTES,
   PRODUCT_FEEDBACK_FEATURE,
+  PRODUCT_FEEDBACK_REPLIES_FEATURE,
   REMEMBER_LABEL,
   SEND_FEEDBACK_LABEL,
   WHATS_SENT_LINE,
+  YOUR_FEEDBACK_LABEL,
   cancelSent,
   collectDiagnostics,
   feedbackAsText,
   fetchFeedbackSettings,
+  fetchReplies,
+  linkify,
+  markRepliesRead,
   listSent,
   onlyDeletesLines,
   refusalMessage,
   retrySent,
   saveFeedbackSettings,
   sendFeedback,
+  sendReply,
   stateChip,
+  ticketChip,
   utf8Bytes,
   type DiagnosticsDraft,
   type FeedbackCategory,
+  type FeedbackAnswer,
+  type FeedbackReply,
   type FeedbackSettings,
+  type ReplyTicket,
   type SentItem,
 } from '@/lib/product-feedback'
+import { openExternalLink } from '@/lib/open-external-link'
 import { onProductFeedbackStatus } from '@/stores/session-events'
+import { useFeedbackRepliesStore } from '@/stores/feedback-replies'
 import { useSendFeedbackStore, type SendFeedbackTab } from '@/stores/send-feedback'
 import { COMPANY_NAME, PRODUCT_NAME } from '@/lib/brand'
 
@@ -75,6 +97,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
   const close = useSendFeedbackStore((s) => s.close)
   const openedFrom = useSendFeedbackStore((s) => s.openedFrom)
   const supported = scope.serverSupports(PRODUCT_FEEDBACK_FEATURE)
+  const repliesOn = supported && scope.serverSupports(PRODUCT_FEEDBACK_REPLIES_FEATURE)
   const web = isWebClient()
 
   const [settings, setSettings] = useState<FeedbackSettings | null>(null)
@@ -102,6 +125,14 @@ export default function SendFeedbackDialog(): React.JSX.Element {
   const [items, setItems] = useState<SentItem[] | null>(null)
   const [allRows, setAllRows] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
+
+  // K2's replies, and the ones that were unread when shown (they stay
+  // marked new until the dialog closes, after the server marks them read).
+  const [tickets, setTickets] = useState<ReplyTicket[]>([])
+  const [fresh, setFresh] = useState<Set<string>>(new Set())
+  const setUnreadBadge = useFeedbackRepliesStore((s) => s.setUnread)
+  // "Still happening": the ticket the next send follows.
+  const [follows, setFollows] = useState<ReplyTicket | null>(null)
 
   const sendingRef = useRef(false)
 
@@ -134,15 +165,41 @@ export default function SendFeedbackDialog(): React.JSX.Element {
     }
   }, [scope, supported])
 
+  const loadReplies = useCallback(async () => {
+    if (!repliesOn) return
+    try {
+      const r = await fetchReplies(scope)
+      setTickets(r.tickets)
+      setUnreadBadge(r.unread)
+    } catch (e) {
+      setListError(refusalMessage(e))
+    }
+  }, [scope, repliesOn, setUnreadBadge])
+
   useEffect(() => {
     void loadSettings()
     void loadSent()
+    void loadReplies()
     if (!supported) return
+    // One subscription: a row changed, or K2 replied to one.
     const off = onProductFeedbackStatus(scope, () => {
       void loadSent()
+      void loadReplies()
     })
     return off
-  }, [scope, supported, loadSettings, loadSent])
+  }, [scope, supported, loadSettings, loadSent, loadReplies])
+
+  // Shown is read: the unread replies on the open tab are marked read.
+  useEffect(() => {
+    if (tab !== 'sent' || !repliesOn) return
+    const ids = tickets.flatMap((t) => t.replies.filter((r) => r.unread).map((r) => r.replyId))
+    if (ids.length === 0) return
+    setFresh((f) => new Set([...f, ...ids]))
+    markRepliesRead(scope, ids)
+      .then((left) => setUnreadBadge(left))
+      .then(() => loadReplies())
+      .catch((e) => setListError(refusalMessage(e)))
+  }, [tab, repliesOn, tickets, scope, setUnreadBadge, loadReplies])
 
   // Collect once the box is ticked (PF25): the daemon gathers and scrubs.
   useEffect(() => {
@@ -222,7 +279,9 @@ export default function SendFeedbackDialog(): React.JSX.Element {
         k2Version: version,
         locale: typeof navigator !== 'undefined' ? navigator.language : null,
         diagnostics: diagOn && draft ? { draftId: draft.draftId, drop, edited: keptEdits } : null,
+        follows: repliesOn && follows ? follows.ticketId : null,
       })
+      setFollows(null)
       setText('')
       setDraft(null)
       setDropped(new Set())
@@ -266,13 +325,13 @@ export default function SendFeedbackDialog(): React.JSX.Element {
         <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-border)]">
           <div className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{SEND_FEEDBACK_LABEL}</div>
           <Segmented<SendFeedbackTab>
-            aria-label="Send or Sent"
+            aria-label={`Send or ${YOUR_FEEDBACK_LABEL}`}
             data-testid="send-feedback-tabs"
             value={tab}
             onChange={setTab}
             options={[
               { value: 'send', label: 'Send' },
-              { value: 'sent', label: 'Sent' },
+              { value: 'sent', label: unreadCount(tickets) > 0 ? `${YOUR_FEEDBACK_LABEL} (${unreadCount(tickets)})` : YOUR_FEEDBACK_LABEL },
             ]}
           />
           <DialogCloseButton className="ml-auto -mr-2" onClick={dismiss} />
@@ -304,6 +363,19 @@ export default function SendFeedbackDialog(): React.JSX.Element {
             {sentNote ? (
               <Callout tone="ok" data-testid="send-feedback-thanks">
                 {sentNote}
+              </Callout>
+            ) : null}
+            {follows ? (
+              <Callout tone="info" data-testid="send-feedback-follows">
+                <div>
+                  This follows up on your earlier feedback, which {COMPANY_NAME} closed (
+                  {(follows.statusLine ?? 'closed').toLowerCase()}). Say what still happens.
+                </div>
+                <div className="mt-2">
+                  <Button size="sm" variant="ghost" onClick={() => setFollows(null)} data-testid="send-feedback-follows-clear">
+                    Send it as new feedback instead
+                  </Button>
+                </div>
               </Callout>
             ) : null}
 
@@ -488,6 +560,17 @@ export default function SendFeedbackDialog(): React.JSX.Element {
             all={allRows}
             error={listError}
             supported={supported}
+            tickets={tickets}
+            fresh={fresh}
+            onStillHappening={(t) => {
+              setFollows(t)
+              setSentNote(null)
+              setTab('send')
+            }}
+            onReply={async (t, text) => {
+              await sendReply(scope, t.clientId, text)
+              void loadReplies()
+            }}
             onRetry={async (id) => {
               try {
                 await retrySent(scope, id)
@@ -531,11 +614,190 @@ export default function SendFeedbackDialog(): React.JSX.Element {
   )
 }
 
+function unreadCount(tickets: readonly ReplyTicket[]): number {
+  return tickets.reduce((n, t) => n + t.unread, 0)
+}
+
+/** A reply's text: `https://` links clickable (only those), the rest as written. */
+function ReplyText({ text }: { text: string }): React.JSX.Element {
+  return (
+    <div className="text-[12px] text-[var(--color-text-primary)] whitespace-pre-wrap break-words" data-testid="send-feedback-reply-text">
+      {linkify(text).map((part, i) =>
+        part.kind === 'link' ? (
+          <a
+            key={i}
+            href={part.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[var(--color-accent)] underline"
+            onClick={(e) => {
+              e.preventDefault()
+              openExternalLink(part.href)
+            }}
+          >
+            {part.text}
+          </a>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </div>
+  )
+}
+
+/** The words for an answer's state. */
+function answerState(a: FeedbackAnswer): string {
+  switch (a.state) {
+    case 'sent':
+      return 'sent'
+    case 'refused':
+      return a.errorMessage ? `not taken: ${a.errorMessage}` : 'not taken'
+    case 'failed':
+      return 'not sent'
+    default:
+      return a.errorMessage ? `waiting: ${a.errorMessage}` : 'sending'
+  }
+}
+
+/** The reply box under an open report: the daemon keeps the answer and
+ *  sends it with the same proof and limits as a report. */
+function ReplyBox({ ticket, onReply }: { ticket: ReplyTicket; onReply: (t: ReplyTicket, text: string) => Promise<void> }): React.JSX.Element {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const bytes = utf8Bytes(text)
+  const ready = text.trim() !== '' && bytes <= MAX_REPLY_BYTES && !busy
+  const submit = async (): Promise<void> => {
+    if (!ready) return
+    setBusy(true)
+    setError(null)
+    try {
+      await onReply(ticket, text)
+      setText('')
+    } catch (e) {
+      setError(refusalMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-1" data-testid="send-feedback-reply-box">
+      <textarea
+        aria-label={`Answer ${COMPANY_NAME}`}
+        data-testid="send-feedback-reply-input"
+        className={`${TEXTAREA_CLASS} min-h-[48px]`}
+        placeholder={ticket.status === 'need_more_info' ? `Answer ${COMPANY_NAME}'s question` : `Add something for ${COMPANY_NAME}`}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={busy}
+      />
+      <div className="flex items-center gap-2">
+        {bytes > MAX_REPLY_BYTES ? (
+          <span className="type-hint text-[var(--color-status-error-soft)]">
+            {bytes} of {MAX_REPLY_BYTES} bytes
+          </span>
+        ) : null}
+        <Button size="sm" className="ml-auto" onClick={() => void submit()} disabled={!ready} data-testid="send-feedback-reply-send">
+          {busy ? 'Sending…' : 'Send answer'}
+        </Button>
+      </div>
+      {error ? (
+        <Callout tone="error" role="alert" data-testid="send-feedback-reply-error">
+          {error}
+        </Callout>
+      ) : null}
+    </div>
+  )
+}
+
+/** One report's news, oldest first: the makers' messages, status changes
+ *  and this server's answers; then the reply box (open) or "Still
+ *  happening" (closed). */
+function TicketReplies({
+  ticket,
+  fresh,
+  onStillHappening,
+  onReply,
+}: {
+  ticket: ReplyTicket
+  fresh: Set<string>
+  onStillHappening: (t: ReplyTicket) => void
+  onReply: (t: ReplyTicket, text: string) => Promise<void>
+}): React.JSX.Element {
+  const chip = ticketChip(ticket)
+  const timeline = [
+    ...ticket.replies.map((r) => ({ at: r.createdAt, key: r.replyId, reply: r, answer: null as FeedbackAnswer | null })),
+    ...ticket.answers.map((a) => ({ at: a.createdAt, key: a.messageId, reply: null as FeedbackReply | null, answer: a })),
+  ].sort((x, y) => x.at - y.at)
+  return (
+    <div className="flex flex-col gap-1.5 pl-3 border-l-2 border-[var(--color-border)]" data-testid="send-feedback-replies" data-ticket={ticket.ticketId}>
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="text-[var(--color-text-muted)]">From {COMPANY_NAME}</span>
+        <span className={`border rounded-[var(--radius-field)] px-1.5 py-px ${TONE_CLASS[chip.tone]}`} data-testid="send-feedback-ticket-status">
+          {chip.label}
+        </span>
+      </div>
+      {timeline.map(({ key, reply: r, answer: a }) => {
+        if (a) {
+          return (
+            <div key={key} className="flex flex-col gap-0.5" data-testid="send-feedback-answer" data-state={a.state}>
+              <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)]">
+                <span className="text-[var(--color-text-secondary)]">Your answer</span>
+                <span>{new Date(a.createdAt).toLocaleString()}</span>
+                <span>{answerState(a)}</span>
+              </div>
+              <div className="text-[12px] text-[var(--color-text-primary)] whitespace-pre-wrap break-words">{a.text}</div>
+            </div>
+          )
+        }
+        const reply = r as FeedbackReply
+        const isNew = reply.unread || fresh.has(reply.replyId)
+        if (reply.kind === 'status') {
+          return (
+            <div
+              key={key}
+              className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)]"
+              data-testid="send-feedback-status-change"
+              data-new={isNew ? 'true' : 'false'}
+            >
+              <span>Status: {reply.statusLine}</span>
+              <span>{new Date(reply.createdAt).toLocaleString()}</span>
+              {isNew ? <span className="text-[var(--color-accent)]">New</span> : null}
+            </div>
+          )
+        }
+        return (
+          <div key={key} className="flex flex-col gap-0.5" data-testid="send-feedback-reply" data-new={isNew ? 'true' : 'false'}>
+            <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)]">
+              <span className="text-[var(--color-text-secondary)]">{reply.author}</span>
+              <span>{new Date(reply.createdAt).toLocaleString()}</span>
+              {isNew ? <span className="text-[var(--color-accent)]">New</span> : null}
+            </div>
+            <ReplyText text={reply.text} />
+          </div>
+        )
+      })}
+      {ticket.canReply ? <ReplyBox ticket={ticket} onReply={onReply} /> : null}
+      {ticket.closed ? (
+        <div>
+          <Button size="sm" onClick={() => onStillHappening(ticket)} data-testid="send-feedback-still-happening">
+            Still happening
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function SentList({
   items,
   all,
   error,
   supported,
+  tickets,
+  fresh,
+  onStillHappening,
+  onReply,
   onRetry,
   onCancel,
 }: {
@@ -543,9 +805,18 @@ function SentList({
   all: boolean
   error: string | null
   supported: boolean
+  tickets: ReplyTicket[]
+  fresh: Set<string>
+  onStillHappening: (t: ReplyTicket) => void
+  onReply: (t: ReplyTicket, text: string) => Promise<void>
   onRetry: (id: string) => Promise<void>
   onCancel: (id: string) => Promise<void>
 }): React.JSX.Element {
+  const byClient = new Map(tickets.map((t) => [t.clientId, t]))
+  const rowIds = new Set((items ?? []).map((i) => i.id))
+  // Replies whose feedback this server no longer lists (the outbox forgets
+  // rows 90 days after sending): shown on their own, after the rows.
+  const loose = tickets.filter((t) => !rowIds.has(t.clientId))
   return (
     <div className="px-4 py-3 flex flex-col gap-2 min-h-[160px] overflow-y-auto" data-testid="send-feedback-sent">
       {all ? (
@@ -560,7 +831,7 @@ function SentList({
         <p className="text-[12px] text-[var(--color-text-muted)]">This server's {PRODUCT_NAME} is older than Send feedback.</p>
       ) : items === null ? (
         <p className="text-[12px] text-[var(--color-text-muted)]">Loading…</p>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && loose.length === 0 ? (
         <p className="text-[12px] text-[var(--color-text-muted)]">Nothing sent from here yet.</p>
       ) : (
         items.map((it) => {
@@ -592,9 +863,23 @@ function SentList({
                   {it.state === 'refused' ? `Refused: ${it.errorMessage}` : it.errorMessage}
                 </div>
               ) : null}
+              {byClient.has(it.id) ? (
+                <TicketReplies ticket={byClient.get(it.id) as ReplyTicket} fresh={fresh} onStillHappening={onStillHappening} onReply={onReply} />
+              ) : null}
             </div>
           )
-        })
+        }).concat(
+          loose.map((t) => (
+            <div key={t.ticketId} data-testid="send-feedback-ticket" className="flex flex-col gap-1 border-b border-[var(--color-border)] pb-2">
+              {t.feedback?.text ? (
+                <div className="text-[12px] text-[var(--color-text-primary)] whitespace-pre-wrap break-words line-clamp-3">{t.feedback.text}</div>
+              ) : (
+                <div className="type-hint text-[var(--color-text-muted)]">Feedback sent from this server earlier</div>
+              )}
+              <TicketReplies ticket={t} fresh={fresh} onStillHappening={onStillHappening} onReply={onReply} />
+            </div>
+          )),
+        )
       )}
     </div>
   )

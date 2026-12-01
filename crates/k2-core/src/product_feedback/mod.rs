@@ -24,6 +24,7 @@
 //! isn't reachable yet. Nothing is lost.
 
 pub mod diagnostics;
+pub mod replies;
 pub mod screenshot;
 pub mod scrub;
 pub mod settings;
@@ -58,6 +59,12 @@ pub const FEATURE: &str = "product-feedback-v1";
 /// The screenshot routes and `send`'s `screenshot` field
 /// (prd-feedback-screenshot-v1). Clients hide Add screenshot without it.
 pub const SCREENSHOT_FEATURE: &str = "product-feedback-screenshot-v1";
+/// Replies and statuses from the makers (docs/product-feedback-replies-v1.md,
+/// 0.46.20): `GET /cli/product-feedback/replies`, `POST replies/read`,
+/// `POST reply` (answering), the news on `list` / `show`, and `send`'s
+/// `follows`. Clients hide the replies, the reply box, the badge and
+/// "Still happening" without it.
+pub const REPLIES_FEATURE: &str = "product-feedback-replies-v1";
 
 /// The intake base URL in use: [`ENDPOINT_ENV`] when set (non-blank), else
 /// [`DEFAULT_ENDPOINT`]. No trailing slash. None: no feedback service.
@@ -77,9 +84,14 @@ pub fn has_service() -> bool {
 
 /// A new clientId: `pf_` + 22 base62 (the intake's idempotency key).
 pub fn new_client_id() -> String {
+    new_id("pf_")
+}
+
+/// `prefix` + 22 base62, from the OS random source.
+pub fn new_id(prefix: &str) -> String {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    let mut out = String::with_capacity(25);
-    out.push_str("pf_");
+    let mut out = String::with_capacity(prefix.len() + 22);
+    out.push_str(prefix);
     // Rejection sampling keeps every symbol equally likely.
     let mut have = 0;
     while have < 22 {

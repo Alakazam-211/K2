@@ -39,6 +39,9 @@ use crate::login_name;
 
 pub const SUBMISSIONS_PATH: &str = "/v1/submissions";
 pub const ASSERT_PATH: &str = "/api/identity/assert";
+/// The intake's authorization scheme for a box token: a wire name the
+/// intake reads, not the product's (`Authorization: K2-Box <jwt>`).
+pub const AUTH_SCHEME: &str = "K2-Box";
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// One attempt with a screenshot (about 2.7 MB up; 22 s at 1 Mbit/s).
 pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -181,6 +184,11 @@ pub fn submission_body(row: &Row, shot: Option<&Screenshot>) -> J {
     if let Some(s) = shot.filter(|_| row.sender_kind == "person") {
         obj.insert("screenshot".into(), s.wire_json());
     }
+    // "Still happening" (contract-feedback-replies-v1 §5): the earlier
+    // ticket this one follows. The intake links it, or ignores it.
+    if let Some(t) = row.follows.as_deref().filter(|t| super::replies::is_ticket_id(t)) {
+        obj.insert("follows".into(), json!(t));
+    }
     body
 }
 
@@ -208,7 +216,7 @@ fn json_code(body: &str) -> Option<String> {
         .map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(64).collect())
 }
 
-fn retry_after(body: &str, header: Option<&str>) -> Option<u64> {
+pub(crate) fn retry_after(body: &str, header: Option<&str>) -> Option<u64> {
     let from_body = serde_json::from_str::<J>(body)
         .ok()
         .and_then(|v| v.get("retryAfterSecs").and_then(|n| n.as_u64()));
@@ -285,7 +293,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
     client_with(TIMEOUT)
 }
 
-fn client_with(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn client_with(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(timeout)
@@ -304,7 +312,7 @@ pub fn post_submission(endpoint: &str, jwt: &str, row: &Row, shot: Option<&Scree
     let body = submission_body(row, shot).to_string();
     match http
         .post(&url)
-        .header("Authorization", format!("K2-Box {jwt}"))
+        .header("Authorization", format!("{AUTH_SCHEME} {jwt}"))
         .header("Idempotency-Key", row.id.as_str())
         .header("Content-Type", "application/json")
         .body(body)
@@ -325,7 +333,7 @@ pub fn post_submission(endpoint: &str, jwt: &str, row: &Row, shot: Option<&Scree
     }
 }
 
-fn short_transport_error(e: &reqwest::Error) -> String {
+pub(crate) fn short_transport_error(e: &reqwest::Error) -> String {
     if e.is_timeout() {
         "the feedback service did not answer in time".into()
     } else if e.is_connect() {
@@ -497,6 +505,7 @@ mod tests {
             sent_at: None,
             diagnostics_json: None,
             screenshot_meta: None,
+            follows: None,
         }
     }
 
@@ -517,6 +526,19 @@ mod tests {
         let b = submission_body(&r, None);
         assert_eq!(b["contactEmail"], json!("a@b.co"));
         assert_eq!(b["diagnostics"], json!({"sections": [{"id": "versions", "title": "Versions", "text": "Daemon: 1"}]}));
+    }
+
+    /// "Still happening" (contract-feedback-replies-v1 §5): `follows` names
+    /// the earlier ticket, only with a ticket id's shape; without one the
+    /// body has no `follows` key at all.
+    #[test]
+    fn follows_goes_only_when_it_names_a_ticket() {
+        assert!(submission_body(&row(), None).get("follows").is_none());
+        let mut r = row();
+        r.follows = Some("2b7c9a4e-0d1f-4c55-9a7e-3f1e2d3c4b5a".into());
+        assert_eq!(submission_body(&r, None)["follows"], json!("2b7c9a4e-0d1f-4c55-9a7e-3f1e2d3c4b5a"));
+        r.follows = Some("not a ticket; a b".into());
+        assert!(submission_body(&r, None).get("follows").is_none(), "a bad shape is never sent");
     }
 
     fn shot(capture: Option<&str>) -> Screenshot {

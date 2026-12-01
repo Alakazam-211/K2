@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { FeedbackIcon, TOP_BAR_ICON_ACTIVE_CLASS, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
 import { useSendFeedbackStore } from '@/stores/send-feedback'
+import { useRepliesBadge } from '@/stores/feedback-replies'
 import { SEND_FEEDBACK_LABEL } from '@/lib/product-feedback'
 
 // The dialog loads on first open, not with the top bar.
@@ -14,23 +15,38 @@ const noDrag = {
  *  Help in the shared right cluster, Help's size and classes, Lucide
  *  `message-square` squared. Opens the dialog on the window's server. The
  *  menus (PF4) open the same dialog, so Zen has it too: it is mounted once
- *  per window by `SendFeedbackHost` (App.tsx), never by a bar. */
+ *  per window by `SendFeedbackHost` (App.tsx), never by a bar.
+ *
+ *  Replies from K2's team (contract-feedback-replies-v1): a badge counts the
+ *  ones this person hasn't read, and a press then opens Your feedback. */
 export default function SendFeedbackButton(): React.JSX.Element {
   const open = useSendFeedbackStore((s) => s.open)
   const openDialog = useSendFeedbackStore((s) => s.openDialog)
+  const unread = useRepliesBadge()
+  const label =
+    unread > 0 ? `${SEND_FEEDBACK_LABEL} (${unread} new ${unread === 1 ? 'reply' : 'replies'})` : SEND_FEEDBACK_LABEL
   return (
     <button
       type="button"
       data-testid="send-feedback-button"
-      onClick={() => openDialog()}
+      onClick={() => openDialog(unread > 0 ? { tab: 'sent' } : undefined)}
       aria-pressed={open}
       aria-haspopup="dialog"
-      className={`flex h-6 w-6 items-center justify-center ${open ? TOP_BAR_ICON_ACTIVE_CLASS : TOP_BAR_ICON_REST_CLASS} transition-colors no-drag`}
+      className={`relative flex h-6 w-6 items-center justify-center ${open ? TOP_BAR_ICON_ACTIVE_CLASS : TOP_BAR_ICON_REST_CLASS} transition-colors no-drag`}
       style={noDrag}
-      title={SEND_FEEDBACK_LABEL}
-      aria-label={SEND_FEEDBACK_LABEL}
+      title={label}
+      aria-label={label}
     >
       <FeedbackIcon />
+      {unread > 0 ? (
+        <span
+          data-testid="send-feedback-badge"
+          aria-hidden="true"
+          className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] flex items-center justify-center text-[8px] font-bold text-[var(--color-on-accent)] rounded-[var(--radius-badge)] px-0.5 bg-[var(--color-accent)]"
+        >
+          {unread > 9 ? '9+' : unread}
+        </span>
+      ) : null}
     </button>
   )
 }

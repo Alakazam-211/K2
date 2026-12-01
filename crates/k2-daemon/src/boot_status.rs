@@ -1432,12 +1432,16 @@ pub fn features() -> Vec<&'static str> {
     // 0.46.11: Send feedback to K2 (`/cli/product-feedback/*`, the
     // `product_feedback_status` event). Clients hide the button without it.
     // A build with no feedback service (the brand file's `links.feedback`
-    // is none) leaves both out.
+    // is none) leaves them all out.
     if k2_core::product_feedback::has_service() {
         out.push(k2_core::product_feedback::FEATURE);
         // prd-feedback-screenshot-v1: the screenshot draft routes and
         // `send`'s `screenshot`. Clients hide Add screenshot without it.
         out.push(k2_core::product_feedback::SCREENSHOT_FEATURE);
+        // product-feedback-replies-v1 (0.46.20): replies and statuses from
+        // the makers, answering them, and `send`'s `follows`. Clients hide
+        // the replies, the reply box and "Still happening" without it.
+        out.push(k2_core::product_feedback::REPLIES_FEATURE);
     }
     if post_idempotency_ready() {
         out.push(FEATURE_POST_IDEMPOTENCY);
@@ -1740,6 +1744,7 @@ mod tests {
                 "transfers-v1",
                 "product-feedback-v1",
                 "product-feedback-screenshot-v1",
+                "product-feedback-replies-v1",
                 "post-idempotency-v1",
                 "send-once",
                 "postal-label",

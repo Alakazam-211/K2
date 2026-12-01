@@ -231,6 +231,11 @@ export const REPORTED_FEATURES = {
    *  `send`'s `screenshot: {draftId, sha256}`. The dialog hides Add
    *  screenshot and Attach image for a server without it. */
   'product-feedback-screenshot-v1': 'product-feedback-screenshot-v1',
+  /** docs/product-feedback-replies-v1.md (0.46.20): the makers' replies and
+   *  statuses: `GET /cli/product-feedback/replies`, `POST replies/read`,
+   *  `POST reply` and `send`'s `follows`. The Sent tab shows no news or reply
+   *  box, the button no badge and no "Still happening" without it. */
+  'product-feedback-replies-v1': 'product-feedback-replies-v1',
   /** Sew 0.9.0 recording in Apps (K2 0.46.11 pin, `boot_status.rs`
    *  `FEATURE_VOICE_RECORD`): App manifests and role lines take
    *  `voice:record`. Settings → User Access offers "Record" only for a

@@ -1012,6 +1012,14 @@ pub(super) const ROWS: &[Route] = &[
     // only with the owner's agentDiagnostics, in the handler).
     post("/cli/product-feedback/diagnostics", Member),
     get("/cli/product-feedback/list", Member),
+    // Replies from K2's team (contract-feedback-replies-v1): the handler
+    // shows each caller only the replies it may read (the ticket's sender
+    // and the owner), and marks only those read.
+    get("/cli/product-feedback/replies", Member),
+    post("/cli/product-feedback/replies/read", Member),
+    // Answering the makers (0.46.20): only the report's sender or the
+    // owner, checked in the handler; an agent within the send limits.
+    post("/cli/product-feedback/reply", Member),
     post("/cli/product-feedback/retry", Member),
     // A person's screenshot draft (prd-feedback-screenshot-v1 §5.2): upload
     // and read back their own; every passport is refused in the handler

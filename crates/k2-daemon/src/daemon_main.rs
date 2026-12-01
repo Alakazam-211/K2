@@ -2282,6 +2282,11 @@ async fn async_main() {
     // rows go back to `queued`, then a 60 s sweep. Nothing leaves while
     // air-gap is on, sending is off, or there is no K2 Connect pairing.
     let _product_feedback_drain_handle = product_feedback_drain::spawn();
+    // The makers' news (docs/product-feedback-replies-v1.md): pulled, never
+    // pushed, naming only this server's own reports; daily while it follows
+    // one, on demand and after a send or an answer, at most 8 an hour, under
+    // the drain's holds. Answers to the makers go from the same loop.
+    let _product_feedback_replies_handle = product_feedback_replies::spawn();
 
     // Sew S31 delivery hub: one poller per agent workspace with chat
     // access types its Sew deliveries into its terminal (`via = chat`).

@@ -17,6 +17,17 @@
 #   6. a screenshot (prd-feedback-screenshot-v1): curl a fixture PNG to the
 #      draft route, read it back, send with its hash (a wrong hash is 409);
 #      the fake intake gets exactly those bytes and the box deletes them.
+#   7. news from the makers (docs/product-feedback-replies-v1.md, 0.46.20):
+#      the fake intake's `GET /v1/replies` asks for more (and slips in
+#      another server's event); a send makes the daemon ask just after (box
+#      token each time, only this server's tickets named, never more than
+#      8); show and list carry it, the other server's event is nowhere;
+#      `k2 send-feedback reply` reaches the intake's `POST /v1/replies` with
+#      exactly the contract's fields, and the fetch right after brings
+#      "Fixed in 0.46.21"; an answer to the closed report is ticket_closed
+#      (exit 3); GET on reply and replies/read is 405; `--mark-read` marks;
+#      `--follows <ticket>` goes to the intake as `follows`, and a ticket
+#      that isn't this server's is bad_follows (exit 2).
 #
 #   cargo build -p k2-daemon && bash tests/cli/product_feedback_headless.sh
 #
@@ -85,6 +96,15 @@ def handler(kind):
         def log_message(self, *a):
             pass
         def do_GET(self):
+            if kind == "intake" and self.path.startswith("/v1/replies"):
+                rec = {"path": self.path, "headers": dict(self.headers)}
+                with open(os.path.join(work, "replies_get.jsonl"), "a") as f:
+                    f.write(json.dumps(rec) + "\n")
+                p = os.path.join(work, "replies.json")
+                if os.path.exists(p):
+                    with open(p) as f:
+                        return self.answer(200, json.load(f))
+                return self.answer(200, {"cursor": "c0", "more": False, "replies": []})
             self.answer(404, {"code": "not_found"})
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
@@ -96,6 +116,15 @@ def handler(kind):
                 if self.path != "/api/identity/assert" or not os.path.exists(os.path.join(work, "relay.ok")):
                     return self.answer(404, {"code": "not_found"})
                 return self.answer(200, {"token": JWT, "expiresAt": 4102444800})
+            if self.path == "/v1/replies":
+                # An answer to the makers (0.46.20): taken, and the next
+                # news fetch (the daemon asks right after) has what was
+                # queued in replies_next.json.
+                nxt = os.path.join(work, "replies_next.json")
+                if os.path.exists(nxt):
+                    os.replace(nxt, os.path.join(work, "replies.json"))
+                key = self.headers.get("Idempotency-Key", "")
+                return self.answer(201, {"id": "m-" + key})
             if self.path != "/v1/submissions":
                 return self.answer(404, {"code": "not_found"})
             key = self.headers.get("Idempotency-Key", "")
@@ -140,6 +169,7 @@ done
 TMPDIR="$SB/tmp" XDG_RUNTIME_DIR="$SB/run" K2_RUNTIME_DIR= \
     HOME="$SB" K2SO_WATCHDOG_DISABLED=1 K2_HEARTBEAT_NO_SELF_HEAL=1 K2_SUBSCRIPTION_PROBE=deny \
     K2_CONNECT_BASE="$RELAY" K2_PRODUCT_FEEDBACK_URL="$INTAKE" K2_PRODUCT_FEEDBACK_TICK_SECS=1 \
+    K2_PRODUCT_FEEDBACK_REPLIES_TICK_SECS=1 \
     K2_PUSH_GATEWAY_URL=http://127.0.0.1:1 K2_CERT_BROKER_URL=http://127.0.0.1:1 \
     "$DAEMON_BIN" >"$DLOG" 2>&1 &
 DAEMON_PID=$!
@@ -313,6 +343,122 @@ ok "the intake got exactly the bytes the person saw, with their hash"
 code="$(curl -s -o "$WORK/gone.json" -w '%{http_code}' "$BASE/cli/product-feedback/screenshot?id=$S_ID&token=$DTOKEN")"
 [ "$code" = 404 ] || fail "the sent picture is still readable ($code)"
 has "$(cat "$WORK/gone.json")" "screenshot_not_on_box" "the row's picture is gone"
+
+echo "== 7. news from the makers (0.46.20) =="
+TICKET="${ID/pf_/remote-}"
+# First the makers ask for more (and slip in another server's event, which
+# this server must drop); after an answer, the report is fixed in 0.46.21.
+python3 - "$WORK" "$ID" "$TICKET" <<'PY'
+import json, os, sys
+work, cid, ticket = sys.argv[1:4]
+json.dump({"cursor": "c1", "more": False, "replies": [
+    {"reply_id": "r-headless-1", "kind": "reply", "ticket_id": ticket, "client_id": cid,
+     "created_at": "2026-11-24T12:00:00Z", "author": "Staff", "text": "Thanks! Which version were you on?",
+     "status": "need_more_info"},
+    {"reply_id": "r-elsewhere", "kind": "reply", "ticket_id": "remote-elsewhere", "client_id": "pf_elsewhere0000000000000",
+     "created_at": "2026-11-24T12:00:00Z", "author": "Staff", "text": "not this server's", "status": "received"},
+]}, open(os.path.join(work, "replies.json"), "w"))
+json.dump({"cursor": "c2", "more": False, "replies": [
+    {"reply_id": "r-headless-2", "kind": "status", "ticket_id": ticket, "client_id": cid,
+     "created_at": "2026-11-25T12:00:00Z", "status": "fixed", "version": "0.46.21"},
+]}, open(os.path.join(work, "replies_next.json"), "w"))
+PY
+cli send-feedback "headless: a send asks for news just after"
+want_rc 0 "a send"
+got=""
+for _ in $(seq 1 30); do
+    cli send-feedback show "$ID"
+    if [ "$RC" = 0 ] && [[ "$OUT" == *"Which version were you on?"* ]]; then got=1; break; fi
+    sleep 1
+done
+[ -n "$got" ] || fail "the news never arrived:
+stdout: $OUT
+stderr: $ERR"
+ok "k2 send-feedback show has the makers' question"
+has "$OUT" "Status: Needs more from you" "the status"
+has "$OUT" "Staff  (new)" "the reply is new"
+has "$OUT" "Answer it: k2 send-feedback reply $ID" "the way to answer"
+cli send-feedback list
+has "$OUT" "    status: Needs more from you" "list: the status"
+cli send-feedback replies
+[[ "$OUT" != *"not this server's"* ]] || fail "another server's event was kept: $OUT"
+ok "another server's event is nowhere"
+python3 - "$WORK/replies_get.jsonl" "$TICKET" <<'PY' || fail "the news fetches"
+import json, sys
+from urllib.parse import urlparse, parse_qs
+recs = [json.loads(l) for l in open(sys.argv[1])]
+assert recs, "no fetch"
+for r in recs:
+    h = {k.lower(): v for k, v in r["headers"].items()}
+    assert h["authorization"].startswith("K2-Box eyJ"), h
+    assert "tun-tok-headless" not in json.dumps(r), "the tunnel token never goes to the intake"
+    tickets = parse_qs(urlparse(r["path"]).query).get("ticket", [])
+    assert tickets, "a fetch names this server's tickets: %s" % r["path"]
+    assert all(t.startswith("remote-") and t != "remote-elsewhere" for t in tickets), r["path"]
+assert any(sys.argv[2] in parse_qs(urlparse(r["path"]).query).get("ticket", []) for r in recs)
+assert len(recs) <= 8, "more than 8 fetches: %d" % len(recs)
+PY
+ok "every fetch carried a box token and only this server's tickets; at most 8"
+
+echo "== 7a. answering =="
+cli send-feedback reply "$ID" "headless: 0.46.20 on Linux"
+want_rc 0 "reply"
+got=""
+for _ in $(seq 1 30); do
+    if grep -q '"/v1/replies"' "$WORK/intake.jsonl" 2>/dev/null; then got=1; break; fi
+    sleep 1
+done
+[ -n "$got" ] || fail "the answer never reached the intake"
+python3 - "$WORK/intake.jsonl" "$ID" "$TICKET" <<'PY' || fail "the answer on the wire"
+import json, sys
+rec = [json.loads(l) for l in open(sys.argv[1]) if json.loads(l)["path"] == "/v1/replies"][-1]
+h = {k.lower(): v for k, v in rec["headers"].items()}
+assert h["authorization"].startswith("K2-Box eyJ"), h
+b = json.loads(rec["body"])
+assert sorted(b) == ["clientId", "messageId", "senderKind", "text", "ticketId"], sorted(b)
+assert (b["clientId"], b["ticketId"], b["senderKind"], b["text"]) == (sys.argv[2], sys.argv[3], "person", "headless: 0.46.20 on Linux"), b
+assert h["idempotency-key"] == b["messageId"] and b["messageId"].startswith("pfm_"), (h, b)
+PY
+ok "the intake got the answer, with the box token and exactly the contract's fields"
+got=""
+for _ in $(seq 1 30); do
+    cli send-feedback show "$ID"
+    if [[ "$OUT" == *"Status: Fixed in 0.46.21"* ]]; then got=1; break; fi
+    sleep 1
+done
+[ -n "$got" ] || fail "fixed in 0.46.21 never showed:
+$OUT"
+ok "fixed in 0.46.21 shows by itself"
+has "$OUT" "answer from the owner (sent)" "the answer, sent"
+has "$OUT" "--follows $TICKET" "Still happening points at --follows"
+cli send-feedback reply "$ID" "headless: thanks"
+want_rc 3 "an answer to a closed report"
+has "$ERR" "ticket_closed" "the refusal names ticket_closed"
+code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cli/product-feedback/reply?token=$DTOKEN")"
+[ "$code" = 405 ] || fail "GET reply answered $code"
+ok "GET reply is 405"
+cli send-feedback replies --unread --mark-read
+want_rc 0 "--mark-read"
+cli send-feedback replies --unread
+want_rc 0 "--unread"
+has "$OUT" "No unread replies" "nothing unread after --mark-read"
+code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cli/product-feedback/replies/read?token=$DTOKEN")"
+[ "$code" = 405 ] || fail "GET replies/read answered $code"
+ok "GET replies/read is 405"
+cli send-feedback "headless: still happening" --follows "$TICKET"
+want_rc 0 "--follows"
+F_ID="$(printf '%s' "$OUT" | python3 -c 'import re,sys; print(re.search(r"pf_[0-9A-Za-z]{22}", sys.stdin.read()).group(0))')"
+for _ in $(seq 1 30); do jcheck "$(show "$F_ID")" 'j["item"]["state"] == "sent"' && break; sleep 1; done
+python3 - "$WORK/intake.jsonl" "$F_ID" "$TICKET" <<'PY' || fail "follows on the wire"
+import json, sys
+rec = [json.loads(l) for l in open(sys.argv[1]) if json.loads(l)["path"] == "/v1/submissions"][-1]
+assert {k.lower(): v for k, v in rec["headers"].items()}["idempotency-key"] == sys.argv[2]
+assert json.loads(rec["body"])["follows"] == sys.argv[3], rec["body"]
+PY
+ok "the intake got follows"
+cli send-feedback "headless: not mine" --follows "remote-nobody"
+want_rc 2 "--follows a ticket with no reply"
+has "$ERR" "bad_follows" "the refusal names bad_follows"
 
 echo ""
 echo "product_feedback_headless: $pass checks passed"

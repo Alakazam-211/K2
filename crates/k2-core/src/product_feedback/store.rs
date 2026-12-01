@@ -96,6 +96,9 @@ pub struct Row {
     pub diagnostics_json: Option<String>,
     /// [`super::screenshot::Meta`] as JSON, when a person attached one.
     pub screenshot_meta: Option<String>,
+    /// "Still happening": the earlier ticket this one follows (the
+    /// intake's id, as one of its replies named it; migration 0336).
+    pub follows: Option<String>,
 }
 
 /// A picture to store with a new row.
@@ -128,11 +131,13 @@ pub struct NewRow {
     pub meta_json: String,
     pub diagnostics_json: Option<String>,
     pub screenshot: Option<NewShot>,
+    /// The earlier ticket this one follows (see [`Row::follows`]).
+    pub follows: Option<String>,
 }
 
 const COLS: &str = "id, created_at, queued_at, updated_at, sender_kind, sender, client, category, body, \
      contact_email, meta_json, state, attempts, next_attempt_at, last_error, remote_id, sent_at, diagnostics_json, \
-     screenshot_meta";
+     screenshot_meta, follows";
 
 fn from_row(r: &SqlRow<'_>) -> rusqlite::Result<Row> {
     let state: String = r.get(11)?;
@@ -158,6 +163,7 @@ fn from_row(r: &SqlRow<'_>) -> rusqlite::Result<Row> {
         sent_at: r.get(16)?,
         diagnostics_json: r.get(17)?,
         screenshot_meta: r.get(18)?,
+        follows: r.get(19)?,
     })
 }
 
@@ -182,8 +188,8 @@ pub fn insert(conn: &Connection, n: &NewRow, now: i64) -> rusqlite::Result<Row> 
     atomically(conn, || {
         conn.execute(
             "INSERT INTO product_feedback_outbox (id, created_at, queued_at, updated_at, sender_kind, sender, client, \
-             category, body, contact_email, meta_json, state, attempts, next_attempt_at, diagnostics_json, screenshot_meta) \
-             VALUES (?1, ?2, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'queued', 0, ?2, ?10, ?11)",
+             category, body, contact_email, meta_json, state, attempts, next_attempt_at, diagnostics_json, screenshot_meta, follows) \
+             VALUES (?1, ?2, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'queued', 0, ?2, ?10, ?11, ?12)",
             params![
                 n.id,
                 now,
@@ -195,7 +201,8 @@ pub fn insert(conn: &Connection, n: &NewRow, now: i64) -> rusqlite::Result<Row> 
                 n.contact_email,
                 n.meta_json,
                 n.diagnostics_json,
-                n.screenshot.as_ref().map(|s| s.meta_json.as_str())
+                n.screenshot.as_ref().map(|s| s.meta_json.as_str()),
+                n.follows
             ],
         )?;
         if let Some(s) = &n.screenshot {
@@ -496,10 +503,25 @@ pub fn has_resendable_failed(conn: &Connection, now: i64) -> rusqlite::Result<bo
 /// of rows sent more than [`KEEP_SENT_DIAGNOSTICS_MS`] ago; then
 /// [`prune_screenshots`]. Returns `(deleted, cleared)`.
 pub fn prune(conn: &Connection, now: i64) -> rusqlite::Result<(usize, usize)> {
-    let deleted = conn.execute(
-        "DELETE FROM product_feedback_outbox WHERE state IN ('sent', 'failed', 'refused', 'cancelled') AND updated_at < ?1",
-        params![now - KEEP_FINAL_MS],
-    )?;
+    // A sent report the makers may still answer stays while it is followed
+    // or has recent news (`replies::keeps`); its news and answers go with
+    // it when it goes.
+    let old: Vec<(String, String, i64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, state, COALESCE(sent_at, updated_at) FROM product_feedback_outbox \
+             WHERE state IN ('sent', 'failed', 'refused', 'cancelled') AND updated_at < ?1",
+        )?;
+        let rows = stmt.query_map(params![now - KEEP_FINAL_MS], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut deleted = 0;
+    for (id, state, sent_at) in old {
+        if state == "sent" && super::replies::keeps(conn, &id, sent_at, now)? {
+            continue;
+        }
+        deleted += conn.execute("DELETE FROM product_feedback_outbox WHERE id = ?1", params![id])?;
+    }
+    super::replies::prune_orphans(conn)?;
     let cleared = conn.execute(
         "UPDATE product_feedback_outbox SET diagnostics_json = NULL \
          WHERE state = 'sent' AND diagnostics_json IS NOT NULL AND sent_at < ?1",
@@ -516,22 +538,26 @@ pub fn agent_limit(conn: &Connection, sender: &str, now: i64) -> rusqlite::Resul
     let count = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> rusqlite::Result<i64> { conn.query_row(sql, p, |r| r.get(0)) };
     let minute = now - 60_000;
     let day = now - 86_400_000;
+    // Reports and answers to the makers (`replies::answers`) share the
+    // limits (0.46.20): an answer counts as a send.
+    const SENDS: &str = "(SELECT sender, sender_kind, created_at FROM product_feedback_outbox WHERE state != 'cancelled' \
+         UNION ALL SELECT sender, sender_kind, created_at FROM product_feedback_answers)";
     let mine_minute = count(
-        "SELECT COUNT(*) FROM product_feedback_outbox WHERE sender = ?1 AND sender_kind = 'agent' AND state != 'cancelled' AND created_at > ?2",
+        &format!("SELECT COUNT(*) FROM {SENDS} WHERE sender = ?1 AND sender_kind = 'agent' AND created_at > ?2"),
         &[&sender, &minute],
     )?;
     if mine_minute >= AGENT_PER_MINUTE {
         return Ok(Some(AgentLimit::PerMinute));
     }
     let mine_day = count(
-        "SELECT COUNT(*) FROM product_feedback_outbox WHERE sender = ?1 AND sender_kind = 'agent' AND state != 'cancelled' AND created_at > ?2",
+        &format!("SELECT COUNT(*) FROM {SENDS} WHERE sender = ?1 AND sender_kind = 'agent' AND created_at > ?2"),
         &[&sender, &day],
     )?;
     if mine_day >= AGENT_PER_DAY {
         return Ok(Some(AgentLimit::PerDay));
     }
     let all_day = count(
-        "SELECT COUNT(*) FROM product_feedback_outbox WHERE sender_kind = 'agent' AND state != 'cancelled' AND created_at > ?1",
+        &format!("SELECT COUNT(*) FROM {SENDS} WHERE sender_kind = 'agent' AND created_at > ?1"),
         &[&day],
     )?;
     if all_day >= AGENTS_PER_DAY {
@@ -598,6 +624,7 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(include_str!("../../drizzle_sql/0285_product_feedback.sql")).unwrap();
         c.execute_batch(include_str!("../../drizzle_sql/0289_product_feedback_screenshot.sql")).unwrap();
+        c.execute_batch(include_str!("../../drizzle_sql/0336_product_feedback_replies.sql")).unwrap();
         c
     }
 
@@ -613,6 +640,7 @@ mod tests {
             meta_json: "{}".into(),
             diagnostics_json: None,
             screenshot: None,
+            follows: None,
         }
     }
 
@@ -782,9 +810,55 @@ mod tests {
         insert(&c, &new("pf_g", "owner", "person"), 0).unwrap();
         assert_eq!(prune(&c, KEEP_SENT_DIAGNOSTICS_MS + 1).unwrap(), (0, 1));
         assert_eq!(get(&c, "pf_f").unwrap().unwrap().diagnostics_json, None);
-        assert_eq!(prune(&c, KEEP_FINAL_MS + 1).unwrap(), (1, 0));
+        // Sent with an intake id: the makers may still answer it, so it
+        // stays while it is followed (replies::still_followed).
+        assert_eq!(prune(&c, KEEP_FINAL_MS + 1).unwrap(), (0, 0));
+        assert!(get(&c, "pf_f").unwrap().is_some(), "a followed report stays past 90 days");
+        assert_eq!(prune(&c, super::super::replies::FOLLOW_MAX_AGE_MS + 1).unwrap(), (1, 0));
         assert!(get(&c, "pf_f").unwrap().is_none());
         assert!(get(&c, "pf_g").unwrap().is_some(), "a queued row is never pruned");
+        // A refused or cancelled row goes at 90 days as before.
+        insert(&c, &new("pf_r", "owner", "person"), 0).unwrap();
+        mark_refused(&c, "pf_r", "bad: no", 0).unwrap();
+        assert_eq!(prune(&c, KEEP_FINAL_MS + 1).unwrap(), (1, 0));
+    }
+
+    /// A closed report is followed 30 days after it closed, then kept 90
+    /// days after its last news, then pruned with its news and answers.
+    #[test]
+    fn a_closed_report_goes_after_its_news_is_old() {
+        use super::super::replies::{KEEP_NEWS_MS, STOP_AFTER_CLOSED_MS};
+        let c = db();
+        insert(&c, &new("pf_c", "login:alice", "person"), 0).unwrap();
+        mark_sending(&c, "pf_c", 0).unwrap();
+        mark_sent(&c, "pf_c", "t-c", 0).unwrap();
+        let closed_at = KEEP_FINAL_MS;
+        c.execute(
+            "INSERT INTO product_feedback_replies (reply_id, ticket_id, client_id, kind, created_at, received_at, author, body, \
+             status, version, sender_kind, sender) VALUES ('e1', 't-c', 'pf_c', 'status', ?1, ?1, '', '', 'fixed', '0.46.21', 'person', 'login:alice')",
+            params![closed_at],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO product_feedback_answers (id, client_id, ticket_id, created_at, updated_at, sender_kind, sender, body, state, \
+             attempts, next_attempt_at) VALUES ('pfm_1', 'pf_c', 't-c', 1, 1, 'person', 'login:alice', 'x', 'sent', 1, 1)",
+            [],
+        )
+        .unwrap();
+        // Closed 29 days: still followed.
+        assert_eq!(prune(&c, closed_at + STOP_AFTER_CLOSED_MS - 86_400_000).unwrap().0, 0);
+        // Closed 31 days: no longer followed, but its news is recent.
+        assert_eq!(prune(&c, closed_at + STOP_AFTER_CLOSED_MS + 86_400_000).unwrap().0, 0);
+        // 90 days after its news: gone, with its news and answers.
+        assert_eq!(prune(&c, closed_at + KEEP_NEWS_MS + 1).unwrap().0, 1);
+        let left: i64 = c
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM product_feedback_replies) + (SELECT COUNT(*) FROM product_feedback_answers)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]
@@ -805,6 +879,36 @@ mod tests {
         }
         assert_eq!(agent_limit(&c, "agent:new", t + 400_000).unwrap(), Some(AgentLimit::BoxPerDay));
         assert_eq!(agent_limit(&c, "agent:new", t + 86_400_000 + 400_000).unwrap(), None, "a day later");
+    }
+
+    /// An agent's answer to the makers counts toward the same limits as
+    /// its reports (0.46.20).
+    #[test]
+    fn an_agent_s_answers_share_its_limits() {
+        use super::super::replies::answers;
+        let c = db();
+        let t = 10 * 86_400_000;
+        insert(&c, &new("pf_a1", "agent:w1", "agent"), t).unwrap();
+        let ans = |id: &str, at: i64| {
+            answers::insert(
+                &c,
+                &answers::NewAnswer {
+                    id: id.into(),
+                    client_id: "pf_a1".into(),
+                    ticket_id: "t1".into(),
+                    sender_kind: "agent".into(),
+                    sender: "agent:w1".into(),
+                    body: "more".into(),
+                },
+                at,
+            )
+            .unwrap();
+        };
+        ans("pfm_1", t + 61_000);
+        assert_eq!(agent_limit(&c, "agent:w1", t + 62_000).unwrap(), Some(AgentLimit::PerMinute), "an answer is a send");
+        ans("pfm_2", t + 130_000);
+        assert_eq!(agent_limit(&c, "agent:w1", t + 200_000).unwrap(), Some(AgentLimit::PerDay));
+        assert_eq!(agent_limit(&c, "agent:w2", t + 200_000).unwrap(), None, "another agent's own budget");
     }
 
     /// A row that tried for 7 days and failed with `error`, created at

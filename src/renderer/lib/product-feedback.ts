@@ -14,6 +14,11 @@ import { CLI_NAME, COMPANY_NAME, CONTACT_EMAIL, PRODUCT_NAME } from '@/lib/brand
 export const PRODUCT_FEEDBACK_FEATURE = 'product-feedback-v1' as const
 /** prd-feedback-screenshot-v1: the server takes one screenshot per feedback. */
 export const PRODUCT_FEEDBACK_SCREENSHOT_FEATURE = 'product-feedback-screenshot-v1' as const
+/** docs/product-feedback-replies-v1.md (0.46.20): the makers' replies and
+ *  statuses, their read marks, answering (`reply`) and `send`'s `follows`. */
+export const PRODUCT_FEEDBACK_REPLIES_FEATURE = 'product-feedback-replies-v1' as const
+/** The tab with the person's feedback and the makers' news. */
+export const YOUR_FEEDBACK_LABEL = 'Sent'
 /** The daemon's limits (`k2_core::product_feedback::screenshot`). */
 export const MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024
 export const MAX_SCREENSHOT_SIDE = 4096
@@ -329,6 +334,9 @@ export async function collectDiagnostics(
 }
 
 export interface SendArgs {
+  /** "Still happening": the ticket this one follows (a closed report of the
+   *  caller's). Only to a server with {@link PRODUCT_FEEDBACK_REPLIES_FEATURE}. */
+  follows?: string | null
   category: FeedbackCategory
   text: string
   contactEmail: string | null
@@ -350,6 +358,7 @@ export async function sendFeedback(scope: ServerScope, a: SendArgs): Promise<{ i
   if (a.locale) body.locale = a.locale
   if (a.diagnostics) body.diagnostics = a.diagnostics
   if (a.screenshot) body.screenshot = { draftId: a.screenshot.draftId, sha256: a.screenshot.sha256 }
+  if (a.follows) body.follows = a.follows
   const r = (await daemonCliPost(scope, 'product-feedback/send', body)) as Record<string, unknown>
   const id = str(r?.id)
   if (!id) throw new Error('The server answered without an id.')
@@ -435,6 +444,224 @@ export async function fetchSentScreenshot(scope: ServerScope, id: string): Promi
 export async function forgetScreenshot(scope: ServerScope, draftId: string): Promise<boolean> {
   const r = (await daemonCliPost(scope, 'product-feedback/screenshot/forget', { draftId })) as Record<string, unknown>
   return r?.forgotten === true
+}
+
+// ── the makers' news (docs/product-feedback-replies-v1.md, 0.46.20) ────
+
+/** A report's status as the makers set it. `unknown`: a word this client
+ *  doesn't know yet (the line the server gives is still shown). */
+export type FeedbackStatus = 'received' | 'need_more_info' | 'planned' | 'fixed' | 'wont_fix' | 'duplicate' | 'unknown'
+const FEEDBACK_STATUSES: readonly FeedbackStatus[] = ['received', 'need_more_info', 'planned', 'fixed', 'wont_fix', 'duplicate']
+/** The statuses that close a report (it takes no answer; "Still happening"). */
+export const CLOSED_STATUSES: readonly FeedbackStatus[] = ['fixed', 'wont_fix', 'duplicate']
+
+export interface FeedbackReply {
+  replyId: string
+  /** `reply`: a message (maybe with a status change); `status`: only the
+   *  status changed (no author or text). */
+  kind: 'reply' | 'status'
+  createdAt: number
+  author: string
+  text: string
+  status: FeedbackStatus
+  /** "Fixed in 0.46.21", as the server words it. */
+  statusLine: string
+  unread: boolean
+}
+
+/** An answer from this server to the makers. */
+export interface FeedbackAnswer {
+  messageId: string
+  createdAt: number
+  text: string
+  state: FeedbackState
+  errorMessage: string | null
+}
+
+export interface ReplyTicket {
+  ticketId: string
+  /** The outbox row it answers (`pf_…`): the Sent row it belongs under. */
+  clientId: string
+  status: FeedbackStatus | null
+  statusLine: string | null
+  closed: boolean
+  /** This person may answer it now (sent, not closed). */
+  canReply: boolean
+  unread: number
+  /** What was sent, while the server still keeps it. */
+  feedback: { id: string; text: string; category: FeedbackCategory; createdAt: number } | null
+  replies: FeedbackReply[]
+  answers: FeedbackAnswer[]
+}
+
+export interface RepliesAnswer {
+  tickets: ReplyTicket[]
+  unread: number
+}
+
+function feedbackStatus(v: unknown): FeedbackStatus {
+  return FEEDBACK_STATUSES.find((s) => s === v) ?? 'unknown'
+}
+
+/** A status as people read it, when the server gave no line. */
+export function statusLine(status: FeedbackStatus, version: string | null = null): string {
+  switch (status) {
+    case 'received':
+      return 'Received'
+    case 'need_more_info':
+      return 'Needs more from you'
+    case 'planned':
+      return version ? `Planned for ${version}` : 'Planned'
+    case 'fixed':
+      return version ? `Fixed in ${version}` : 'Fixed'
+    case 'wont_fix':
+      return 'Won’t fix'
+    case 'duplicate':
+      return 'Duplicate'
+    case 'unknown':
+      return 'Updated'
+  }
+}
+
+/** The replies answer, read defensively (a ticket without an id, or with
+ *  neither news nor answers, is left out; a message without text too). */
+export function parseReplies(raw: unknown): RepliesAnswer {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const tickets: ReplyTicket[] = []
+  for (const t of Array.isArray(r.tickets) ? r.tickets : []) {
+    if (!t || typeof t !== 'object') continue
+    const o = t as Record<string, unknown>
+    const ticketId = str(o.ticketId)
+    if (!ticketId) continue
+    const replies: FeedbackReply[] = []
+    for (const x of Array.isArray(o.replies) ? o.replies : []) {
+      if (!x || typeof x !== 'object') continue
+      const y = x as Record<string, unknown>
+      const replyId = str(y.replyId)
+      const kind = y.kind === 'status' ? 'status' : 'reply'
+      const text = str(y.text)
+      if (!replyId || (kind === 'reply' && !text)) continue
+      const status = feedbackStatus(y.status)
+      replies.push({
+        replyId,
+        kind,
+        createdAt: num(y.createdAt),
+        author: kind === 'reply' ? str(y.author) || `${PRODUCT_NAME} team` : '',
+        text: kind === 'reply' ? text : '',
+        status,
+        statusLine: str(y.statusLine) || statusLine(status, strOrNull(y.version)),
+        unread: y.unread === true,
+      })
+    }
+    const answers: FeedbackAnswer[] = []
+    for (const x of Array.isArray(o.answers) ? o.answers : []) {
+      if (!x || typeof x !== 'object') continue
+      const y = x as Record<string, unknown>
+      const messageId = str(y.messageId)
+      if (!messageId) continue
+      answers.push({
+        messageId,
+        createdAt: num(y.createdAt),
+        text: str(y.text),
+        state: STATES.find((s) => s === y.state) ?? 'queued',
+        errorMessage: strOrNull(y.errorMessage),
+      })
+    }
+    if (replies.length === 0 && answers.length === 0) continue
+    const f = o.feedback && typeof o.feedback === 'object' ? (o.feedback as Record<string, unknown>) : null
+    const status = o.status === null || o.status === undefined ? null : feedbackStatus(o.status)
+    tickets.push({
+      ticketId,
+      clientId: str(o.clientId),
+      status,
+      statusLine: strOrNull(o.statusLine) ?? (status ? statusLine(status, strOrNull(o.statusVersion)) : null),
+      closed: o.closed === true,
+      canReply: o.canReply === true,
+      unread: replies.filter((x) => x.unread).length,
+      feedback:
+        f && str(f.id)
+          ? { id: str(f.id), text: str(f.text), category: CATS.find((c) => c === f.category) ?? 'other', createdAt: num(f.createdAt) }
+          : null,
+      replies,
+      answers,
+    })
+  }
+  return { tickets, unread: tickets.reduce((n, t) => n + t.unread, 0) }
+}
+
+/** Answer the makers about a sent report (`POST reply`): the server keeps
+ *  it and sends it at once. */
+export async function sendReply(scope: ServerScope, id: string, text: string): Promise<{ messageId: string; state: FeedbackState }> {
+  const r = (await daemonCliPost(scope, 'product-feedback/reply', { id, text })) as Record<string, unknown>
+  const messageId = str(r?.messageId)
+  if (!messageId) throw new Error('The server answered without a message id.')
+  return { messageId, state: STATES.find((s) => s === r.state) ?? 'queued' }
+}
+
+/** The longest answer, in bytes (the daemon's limit). */
+export const MAX_REPLY_BYTES = 4000
+
+/** The replies this caller may read (the daemon's rule). `open`: this
+ *  window's first read, so the server asks K2 for new ones soon. */
+export async function fetchReplies(scope: ServerScope, opts?: { open?: boolean; unread?: boolean }): Promise<RepliesAnswer> {
+  const params: Record<string, string> = {}
+  if (opts?.open) params.open = '1'
+  if (opts?.unread) params.unread = '1'
+  return parseReplies(await daemonCliGet(scope, 'product-feedback/replies', params))
+}
+
+/** Mark these replies read for the caller (the ones it can read only). */
+export async function markRepliesRead(scope: ServerScope, replyIds: readonly string[]): Promise<number> {
+  if (replyIds.length === 0) return 0
+  const r = (await daemonCliPost(scope, 'product-feedback/replies/read', { replyIds: [...replyIds] })) as Record<string, unknown>
+  return num(r?.unread)
+}
+
+/** The chip a ticket's status shows: the server's line ("Fixed in
+ *  0.46.21"), toned by the status. */
+export function ticketChip(t: Pick<ReplyTicket, 'status' | 'statusLine'>): { label: string; tone: 'muted' | 'ok' | 'warn' | 'error' } {
+  const label = t.statusLine ?? (t.status ? statusLine(t.status) : 'No answer yet')
+  switch (t.status) {
+    case 'fixed':
+      return { label, tone: 'ok' }
+    case 'need_more_info':
+    case 'planned':
+      return { label, tone: 'warn' }
+    default:
+      return { label, tone: 'muted' }
+  }
+}
+
+export type TextPart = { kind: 'text'; text: string } | { kind: 'link'; text: string; href: string }
+
+const HTTPS_LINK = /https:\/\/[^\s<>"'`]+/g
+const TRAILING = /[.,;:!?)\]}'"]+$/
+
+/** A reply's text as plain parts, with `https://` links (only those)
+ *  made links. Trailing punctuation stays text; a link that doesn't parse
+ *  as an https URL with a host stays text. */
+export function linkify(text: string): TextPart[] {
+  const out: TextPart[] = []
+  let at = 0
+  for (const m of text.matchAll(HTTPS_LINK)) {
+    const start = m.index ?? 0
+    let link = m[0]
+    const tail = TRAILING.exec(link)?.[0] ?? ''
+    if (tail) link = link.slice(0, link.length - tail.length)
+    let ok = false
+    try {
+      const u = new URL(link)
+      ok = u.protocol === 'https:' && u.hostname !== ''
+    } catch {
+      ok = false
+    }
+    if (!ok) continue
+    if (start > at) out.push({ kind: 'text', text: text.slice(at, start) })
+    out.push({ kind: 'link', text: link, href: link })
+    at = start + link.length
+  }
+  if (at < text.length) out.push({ kind: 'text', text: text.slice(at) })
+  return out
 }
 
 /** "Copy as text" (PF7): what the person wrote, ready for an email. */

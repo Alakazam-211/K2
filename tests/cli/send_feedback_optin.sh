@@ -16,6 +16,15 @@
 #   * the daemon's refusals: agents_off and scope_off exit 3 with the closing
 #     line; command_required, bad_command and bad_scope exit 2;
 #   * list and show print a row's scope; a row without one is as before;
+#   * replies (0.46.19): the page (ticket, status, what was sent, each reply,
+#     new ones, Still happening), --unread asks for unread only, --json is
+#     the answer, --mark-read POSTs exactly the unread ids shown (and nothing
+#     when none is unread), a stray word asks nothing; send --follows puts
+#     follows in the body;
+#   * 0.46.20: replies shows statuses and answers and offers the way on;
+#     list and show print the makers' news; reply posts {id, text} (a word
+#     or stdin), --json is the answer, a closed one exits 3, every usage
+#     mistake exits 2 before any request, and reply --help never acts;
 #   * the product name this part prints is the brand file's.
 #
 # The verbs here are bash in the k5 front too (send-feedback falls through).
@@ -95,6 +104,25 @@ ROW = {"id": "pf_aaaaaaaaaaaaaaaaaaaaaa", "state": "sent", "category": "bug", "t
        "createdAt": 1763538000000, "sentAt": 1763538001000, "remoteId": "r1", "sender": "agent in acme",
        "senderKind": "agent", "client": "cli", "mine": True, "scope": "cli"}
 ROW2 = dict(ROW, id="pf_bbbbbbbbbbbbbbbbbbbbbb", text="a person's note", senderKind="person", scope=None)
+REPLIES = {"ok": True, "unread": 1, "tickets": [{
+    "ticketId": "t-1", "clientId": ROW["id"], "status": "fixed", "statusLine": "Fixed in 0.46.21", "closed": True,
+    "canReply": False, "unread": 1,
+    "feedback": {"id": ROW["id"], "text": "help says --json"},
+    "replies": [
+        {"replyId": "r-0", "kind": "reply", "createdAt": 1763538000000, "author": "Ada", "text": "Looking.", "status": "need_more_info", "statusLine": "Needs more from you", "unread": False},
+        {"replyId": "r-1", "kind": "status", "createdAt": 1763538060000, "author": None, "text": None, "status": "fixed", "statusLine": "Fixed in 0.46.21", "unread": True},
+    ],
+    "answers": [
+        {"messageId": "pfm_1", "createdAt": 1763538030000, "text": "0.46.20 on macOS\nevery time", "state": "sent"},
+    ]}]}
+# 0.46.20: the makers' news on list and show (ROW2: an open one that asks).
+ROW2.update({"statusLine": "Needs more from you", "replyCount": 1, "unreadReplies": 1, "canReply": True,
+             "closed": False, "ticketId": "t-2", "news": [
+                 {"kind": "reply", "at": 1763538100000, "author": "Staff", "text": "Which version?", "unread": True},
+                 {"kind": "answer", "at": 1763538200000, "author": "the owner", "text": "0.46.20", "state": "queued"},
+                 {"kind": "status", "at": 1763538300000, "statusLine": "Needs more from you"}]})
+REPLY_OK = {"ok": True, "id": ROW2["id"], "messageId": "pfm_cccccccccccccccccccccc", "state": "queued",
+            "message": "Saved on this server; your answer goes to them as soon as it can."}
 
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -127,6 +155,22 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True, "item": ROW2 if ROW2["id"] in q else ROW})
         if path == "/cli/product-feedback/list":
             return self.reply(200, {"ok": True, "items": [ROW, ROW2], "all": False})
+        if path == "/cli/product-feedback/replies":
+            # unread=1: nothing unread here, so the page says so.
+            if "unread=1" in urlparse(self.path).query:
+                return self.reply(200, {"ok": True, "unread": 0, "tickets": []})
+            if mode == "replies-read":
+                read = json.loads(json.dumps(REPLIES))
+                for r in read["tickets"][0]["replies"]:
+                    r["unread"] = False
+                return self.reply(200, read)
+            return self.reply(200, REPLIES)
+        if path == "/cli/product-feedback/replies/read":
+            return self.reply(200, {"ok": True, "marked": 1, "unread": 0})
+        if path == "/cli/product-feedback/reply":
+            if mode == "reply-closed":
+                return self.reply(409, {"ok": False, "error": "ticket_closed", "message": "Closed. If it still happens, send new feedback with --follows t-1."})
+            return self.reply(200, REPLY_OK)
         return self.reply(404, {"ok": False, "error": "not_found", "message": "no such route in the stub: " + path})
     do_GET = handle_any
     do_POST = handle_any
@@ -346,6 +390,121 @@ run agent send-feedback show pf_aaaaaaaaaaaaaaaaaaaaaa
 want_has "show: the scope line" "$OUT" "  scope:    cli"
 run agent send-feedback show pf_bbbbbbbbbbbbbbbbbbbbbb
 want_not "show: no scope line without one" "$OUT" "scope:"
+
+echo "== replies =="
+R=/cli/product-feedback/replies
+run person send-feedback replies
+want_rc 0 "replies"
+want_eq "replies: the page" "$OUT" "t-1  Fixed in 0.46.21  your feedback pf_aaaaaaaaaaaaaaaaaaaaaa  (1 unread)
+  you wrote: help says --json
+  2025-11-19 07:40  Ada
+    Looking.
+  2025-11-19 07:41  status: Fixed in 0.46.21  (new)
+  2025-11-19 07:40  you answered (sent)
+    0.46.20 on macOS
+    every time
+  Still happening? k2 send-feedback \"<what you see now>\" --follows t-1"
+want_eq "replies: one GET, nothing marked" "$(reqs $R; reqs $R/read)" "GET "
+run person send-feedback replies --unread
+want_rc 0 "replies --unread"
+want_eq "replies --unread: the stub saw unread=1" "$OUT" "No unread replies from the K2 team."
+run person send-feedback replies --json
+want_rc 0 "replies --json"
+python3 - "$OUT" <<'PY' && ok || bad "replies --json is the daemon's answer: $OUT"
+import json, sys
+v = json.loads(sys.argv[1])
+assert v["tickets"][0]["ticketId"] == "t-1" and v["unread"] == 1
+PY
+run person send-feedback replies --mark-read
+want_rc 0 "replies --mark-read"
+want_eq "replies --mark-read: the unread one shown, by id" "$(reqs $R/read)" 'POST {"replyIds": ["r-1"]}'
+echo replies-read > "$MODE"
+run person send-feedback replies --mark-read
+want_rc 0 "replies --mark-read, nothing unread"
+want_eq "replies --mark-read, nothing unread: no POST" "$(reqs $R/read)" ""
+echo new-off > "$MODE"
+run agent send-feedback replies --mark-read
+want_rc 0 "replies --mark-read as an agent"
+want_eq "replies --mark-read as an agent: the same POST" "$(reqs $R/read)" 'POST {"replyIds": ["r-1"]}'
+run person send-feedback replies all
+want_rc 2 "replies: a stray word"
+no_requests "replies: a stray word"
+want_has "replies: a stray word names the usage" "$ERR" "send-feedback replies [--unread] [--mark-read] [--json]"
+run person send-feedback "still broken" --follows t-1
+want_rc 0 "send --follows"
+python3 - "$(reqs /cli/product-feedback/send)" <<'PY' && ok || bad "send --follows: $(reqs /cli/product-feedback/send)"
+import json, sys
+b = json.loads(sys.argv[1].split(" ", 1)[1])
+assert b["follows"] == "t-1" and b["text"] == "still broken", b
+PY
+run person send-feedback "still broken" --follows
+want_rc 2 "send --follows with no ticket"
+no_requests "send --follows with no ticket"
+
+echo "== list and show: the makers' news (0.46.20) =="
+run person send-feedback list
+want_rc 0 "list with news"
+want_has "list: the status by itself" "$OUT" "pf_bbbbbbbbbbbbbbbbbbbbbb  sent      bug    2025-11-19 07:40  a person's note
+    status: Needs more from you
+    replies: 1  (1 new)"
+want_not "list: no status line without news" "$(printf '%s\n' "$OUT" | head -1)" "status:"
+run person send-feedback show pf_bbbbbbbbbbbbbbbbbbbbbb
+want_rc 0 "show with news"
+want_has "show: the news, oldest first, and how to answer" "$OUT" "Status: Needs more from you
+  2025-11-19 07:41  Staff  (new)
+    Which version?
+  2025-11-19 07:43  answer from the owner (queued)
+    0.46.20
+  2025-11-19 07:45  status: Needs more from you
+Answer it: k2 send-feedback reply pf_bbbbbbbbbbbbbbbbbbbbbb \"<your answer>\""
+run person send-feedback show pf_aaaaaaaaaaaaaaaaaaaaaa
+want_not "show: no news, no status block" "$OUT" "Status:"
+
+echo "== reply (0.46.20) =="
+P=/cli/product-feedback/reply
+# covers: send-feedback reply
+run person send-feedback reply pf_bbbbbbbbbbbbbbbbbbbbbb "0.46.20 on macOS, é"
+want_rc 0 "reply"
+python3 - "$(reqs $P)" <<'PY' && ok || bad "reply: the body: $(reqs $P)"
+import json, sys
+method, body = sys.argv[1].split(" ", 1)
+assert method == "POST", method
+assert json.loads(body) == {"id": "pf_bbbbbbbbbbbbbbbbbbbbbb", "text": "0.46.20 on macOS, é"}, body
+assert "\\u00e9" in body, "json.dumps: ASCII only"
+PY
+want_eq "reply: the line" "$OUT" "Saved on this server; your answer goes to them as soon as it can. (pfm_cccccccccccccccccccccc)
+  Check it with: k2 send-feedback show pf_bbbbbbbbbbbbbbbbbbbbbb"
+run agent send-feedback reply --json pf_bbbbbbbbbbbbbbbbbbbbbb "more"
+want_rc 0 "reply --json as an agent"
+python3 - "$OUT" <<'PY' && ok || bad "reply --json is the daemon's answer: $OUT"
+import json, sys
+v = json.loads(sys.argv[1])
+assert v["messageId"] == "pfm_cccccccccccccccccccccc" and v["state"] == "queued", v
+PY
+set +e
+printf 'line one\nline two\n' | TZ=UTC "$K2" send-feedback reply pf_bbbbbbbbbbbbbbbbbbbbbb - >"$SANDBOX/out" 2>"$SANDBOX/err"; RC=$?
+set -e
+want_rc 0 "reply from stdin"
+want_eq "reply from stdin: the text as typed" "$(reqs $P | tail -1)" 'POST {"id": "pf_bbbbbbbbbbbbbbbbbbbbbb", "text": "line one\nline two"}'
+echo reply-closed > "$MODE"
+run person send-feedback reply pf_aaaaaaaaaaaaaaaaaaaaaa "thanks"
+want_rc 3 "reply to a closed one"
+want_has "reply to a closed one: the daemon's line" "$ERR" "ticket_closed"
+echo new-off > "$MODE"
+for words in "reply" "reply pf_bbbbbbbbbbbbbbbbbbbbbb" "reply pf_bbbbbbbbbbbbbbbbbbbbbb a b" "reply pf_bbbbbbbbbbbbbbbbbbbbbb --bogus"; do
+    # shellcheck disable=SC2086
+    run person send-feedback $words
+    want_rc 2 "$words: a usage mistake"
+    no_requests "$words"
+    want_has "$words: the usage line" "$ERR" 'usage: k2 send-feedback reply <id> "<text>" (or - for stdin) [--json]'
+done
+run person send-feedback reply pf_bbbbbbbbbbbbbbbbbbbbbb "   "
+want_rc 2 "reply: blank text"
+no_requests "reply: blank text"
+run person send-feedback reply --help
+want_rc 0 "reply --help"
+no_requests "reply --help never acts"
+want_has "reply --help: the help page" "$OUT" 'k2 send-feedback reply <id> "<text>" [--json]'
 
 echo "== the product name is the brand file's =="
 brand="$(sed -n 's/^product = "\(.*\)"$/\1/p' "$PROJECT_ROOT/brand/k2/brand.toml")"

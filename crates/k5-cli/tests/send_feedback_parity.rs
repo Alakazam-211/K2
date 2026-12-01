@@ -9,6 +9,13 @@
 //!   `--diagnostics` with no terminal to ask on; every usage line.
 //! - `list` (rows, none, `--state`, `--json`, one list above 256 KiB),
 //!   `show`, `retry`, `cancel`.
+//! - `replies` (0.46.19): the page, none, `--unread`, `--json`,
+//!   `--mark-read` (the POST names only the unread ones shown; none: no
+//!   POST), a reply the reader can't read, a refusal, the usage line; a
+//!   report's `--follows`; 0.46.20's page with statuses and answers.
+//! - `reply` (0.46.20): a word, `--json`, stdin, a refusal, an answer the
+//!   reader can't read, every usage line; `list` and `show` with the
+//!   makers' news.
 //! - `settings`: the page for a 0.46.17 server and an older one, `--json`,
 //!   each write and the read before it, an older server refusing
 //!   `--agents cli`, and the usage lines.
@@ -28,7 +35,13 @@ const QUEUED_ERR: &str = r#"{"item":{"id":"pf_1","state":"queued","category":"id
 const SHOW: &str = r#"{"item":{"id":"pf_1","state":"sent","category":"bug","sender":"ada","senderKind":"person","client":"cli","scope":"cli","createdAt":1763600000000,"sentAt":1763600005000,"remoteId":"r-9","text":"It broke é\ntwice","diagnostics":[{"title":"Versions","text":"k2 0.46.16"}]}}"#;
 const NEW_SETTINGS: &str = r#"{"enabled":true,"agents":true,"agentPlatform":true,"agentsAsked":true,"agentsAskedBy":"owner","agentsAskedAt":1763600000000,"agentAttach":["logs"],"attachParts":[{"id":"logs","label":"Recent logs"},{"id":"config","label":"Settings"}],"canSend":false,"message":"Pair with K2 Connect first.","service":{"ok":false,"message":"unreachable"},"pending":3,"endpoint":"https://feedback.example"}"#;
 const OLD_SETTINGS: &str = r#"{"enabled":true,"agents":false,"agentDiagnostics":true,"canSend":true,"pending":0,"endpoint":"https://feedback.example"}"#;
-const DIAG: &str = r#"{"draftId":"dr_1","sections":[{"id":"versions","title":"Versions","text":"k2 0.46.16\nmacOS"},{"id":"logs","title":"Logs","text":""}]}"#;
+const REPLIES: &str = r#"{"tickets":[{"ticketId":"t-1","clientId":"pf_1","status":"done","closed":true,"unread":1,"feedback":{"text":"The tab   froze when I opened a big log file and it never came back é"},"replies":[{"replyId":"r-1","createdAt":1763600000000,"author":"Staff","text":"Fixed in the next release.\nSee https://k2.dev/notes","closes":"done","ticketStatus":"done","unread":true},{"replyId":"r-0","createdAt":1763500000000,"author":"Ada","text":"Looking.","closes":null,"ticketStatus":"triaged","unread":false}]},{"ticketId":"t-2","clientId":"pf_2","status":"planned","closed":false,"unread":0,"feedback":null,"replies":[{"replyId":"r-2","createdAt":1763400000000.5,"author":"Staff","text":"Planned.","closes":null,"ticketStatus":"planned","unread":false}]}],"unread":1}"#;
+const REPLIES_NEWS: &str = r#"{"tickets":[{"ticketId":"t-1","clientId":"pf_1","status":"fixed","statusLine":"Fixed in 0.46.21","closed":true,"canReply":false,"unread":1,"feedback":{"text":"The tab froze"},"replies":[{"replyId":"r-0","kind":"reply","createdAt":1763500000000,"author":"Staff","text":"Which version?","status":"need_more_info","statusLine":"Needs more from you","unread":false},{"replyId":"r-1","kind":"status","createdAt":1763600000000,"author":null,"text":null,"status":"fixed","statusLine":"Fixed in 0.46.21","unread":true}],"answers":[{"messageId":"pfm_1","createdAt":1763550000000,"text":"0.46.20 é\non macOS","state":"sent"}]},{"ticketId":"t-2","clientId":"pf_2","status":"need_more_info","statusLine":"Needs more from you","closed":false,"canReply":true,"unread":0,"feedback":null,"replies":[{"replyId":"r-2","kind":"reply","createdAt":1763400000000,"author":"Staff","text":"Can you send a log?","unread":false}],"answers":[]}],"unread":1}"#;
+const REPLY_OK: &str = r#"{"ok":true,"id":"pf_1","messageId":"pfm_0123456789012345678901","state":"queued","message":"Saved on this server; your answer goes to them as soon as it can."}"#;
+const LIST_NEWS: &str = r#"{"items":[{"id":"pf_1","createdAt":1763600000000,"state":"sent","category":"bug","text":"It broke","mine":true,"statusLine":"Planned for 0.46.21","replyCount":2,"unreadReplies":1},{"id":"pf_2","createdAt":1763500000000,"state":"sent","category":"idea","text":"An idea","mine":false,"sender":"ada","statusLine":null,"replyCount":0}],"all":true}"#;
+const SHOW_NEWS: &str = r#"{"item":{"id":"pf_1","state":"sent","category":"bug","sender":"ada","senderKind":"person","client":"cli","createdAt":1763600000000,"sentAt":1763600005000,"remoteId":"t-1","text":"It broke","statusLine":"Needs more from you","canReply":true,"closed":false,"ticketId":"t-1","news":[{"kind":"reply","at":1763600100000,"author":"Staff","text":"Which version?\nAnd which OS?","unread":true},{"kind":"answer","at":1763600200000,"author":"ada","text":"0.46.20 on macOS","state":"sent"},{"kind":"status","at":1763600300000,"statusLine":"Needs more from you"}]}}"#;
+const SHOW_CLOSED: &str = r#"{"item":{"id":"pf_1","state":"sent","category":"bug","text":"It broke","statusLine":"Won't fix","canReply":false,"closed":true,"ticketId":"t-1","news":[]}}"#;
+const DIAG: &str =r#"{"draftId":"dr_1","sections":[{"id":"versions","title":"Versions","text":"k2 0.46.16\nmacOS"},{"id":"logs","title":"Logs","text":""}]}"#;
 
 fn shell(c: Case) -> Case {
     Case {
@@ -296,6 +309,136 @@ fn list_show_retry_and_cancel() {
 }
 
 #[test]
+fn replies_answer_as_the_shell_does() {
+    let rig = Rig::new("send-feedback", "replies");
+    let v = vec![
+        // covers: send-feedback replies
+        run("replies", &["replies"], vec![ok(REPLIES)], 0),
+        run(
+            "replies: none",
+            &["replies"],
+            vec![ok(r#"{"tickets":[],"unread":0}"#)],
+            0,
+        ),
+        run(
+            "replies --unread: none",
+            &["replies", "--unread"],
+            vec![ok(r#"{"unread":0}"#)],
+            0,
+        ),
+        // covers: send-feedback replies --json
+        run(
+            "replies --json",
+            &["replies", "--json"],
+            vec![ok(REPLIES)],
+            0,
+        ),
+        run(
+            "replies --mark-read: the unread ones shown",
+            &["replies", "--mark-read"],
+            vec![ok(REPLIES), ok(r#"{"marked":1,"unread":0}"#)],
+            0,
+        ),
+        run(
+            "replies --mark-read --unread --json",
+            &["replies", "--mark-read", "--unread", "--json"],
+            vec![ok(REPLIES), ok(r#"{"marked":1,"unread":0}"#)],
+            0,
+        ),
+        run(
+            "replies --mark-read: nothing unread, no POST",
+            &["replies", "--mark-read"],
+            vec![ok(r#"{"tickets":[{"ticketId":"t","clientId":"c","status":"new","replies":[{"replyId":"r","createdAt":0,"author":"a","text":"x","unread":false}]}]}"#)],
+            0,
+        ),
+        traceback(run(
+            "replies: a text that is a number",
+            &["replies", "--mark-read"],
+            vec![ok(
+                r#"{"tickets":[{"ticketId":"t","clientId":"c","status":"new","replies":[{"replyId":"r","createdAt":0,"author":"a","text":5,"unread":true}]}]}"#,
+            )],
+            1,
+        )),
+        run(
+            "replies: refused",
+            &["replies"],
+            vec![Reply::Answer(
+                403,
+                r#"{"ok":false,"error":"product_feedback_wrong_credential","message":"App passes can't."}"#.into(),
+            )],
+            3,
+        ),
+        stop("replies: a stray word", &["replies", "all"], 2),
+        run(
+            "a report --follows a ticket",
+            &["still broken", "--follows", "t-1"],
+            vec![ok(r#"{"id":"pf_1"}"#), ok(SENT)],
+            0,
+        ),
+        run(
+            "a report --follows=",
+            &["--follows=t-1", "still broken"],
+            vec![ok(r#"{"id":"pf_1"}"#), ok(SENT)],
+            0,
+        ),
+        stop("--follows last", &["still broken", "--follows"], 2),
+        run(
+            "replies: the 0.46.20 page (statuses, answers, the way to answer)",
+            &["replies"],
+            vec![ok(REPLIES_NEWS)],
+            0,
+        ),
+    ];
+    for c in v {
+        rig.check(&c);
+    }
+}
+
+/// 0.46.20: `reply`, and the makers' news on `list` and `show`.
+#[test]
+fn reply_and_the_news_answer_as_the_shell_does() {
+    let rig = Rig::new("send-feedback", "reply");
+    let v = vec![
+        // covers: send-feedback reply
+        run("reply", &["reply", "pf_1", "It happens on 0.46.20 too é"], vec![ok(REPLY_OK)], 0),
+        run("reply --json", &["reply", "--json", "pf_1", "more"], vec![ok(REPLY_OK)], 0),
+        Case { stdin: Some(&b"from stdin\nsecond line\n"[..]), ..run("reply: the text from stdin", &["reply", "pf_1", "-"], vec![ok(REPLY_OK)], 0) },
+        run(
+            "reply: closed",
+            &["reply", "pf_1", "thanks"],
+            vec![Reply::Answer(
+                409,
+                r#"{"ok":false,"error":"ticket_closed","message":"Closed. Send new feedback with --follows t-1."}"#.into(),
+            )],
+            3,
+        ),
+        traceback(run(
+            "reply: an answer the reader can't read",
+            &["reply", "pf_1", "x"],
+            vec![ok(r#"{"id":"pf_1"}"#)],
+            1,
+        )),
+        stop("reply: no text", &["reply", "pf_1"], 2),
+        stop("reply: blank text", &["reply", "pf_1", "   "], 2),
+        stop("reply: no id", &["reply"], 2),
+        stop("reply: a third word", &["reply", "pf_1", "a", "b"], 2),
+        stop("reply: a flag", &["reply", "pf_1", "--bogus", "x"], 2),
+        run("list: statuses and replies", &["list"], vec![ok(LIST_NEWS)], 0),
+        run("show: the news, oldest first", &["show", "pf_1"], vec![ok(SHOW_NEWS)], 0),
+        run("show: a closed one offers follows", &["show", "pf_1"], vec![ok(SHOW_CLOSED)], 0),
+        traceback(run(
+            "show: a news text that is a number",
+            &["show", "pf_1"],
+            vec![ok(r#"{"item":{"id":"pf_1","state":"sent","category":"bug","news":[{"kind":"reply","at":0,"text":5}]}}"#)],
+            1,
+        )),
+    ];
+    for c in v {
+        rig.check(&c);
+    }
+}
+
+#[test]
 fn settings_answer_as_the_shell_does() {
     let rig = Rig::new("send-feedback", "settings");
     let v = vec![
@@ -444,6 +587,7 @@ fn a_session_sends_its_passport_or_nothing() {
             &["it broke", "--diagnostics", "--yes"],
             3,
         ),
+        no_passport("no passport: replies", &["replies"], 3),
         no_passport("no passport: a usage line first", &["list", "--state"], 2),
         no_passport("no passport: show with no id", &["show"], 2),
         passport(
@@ -465,6 +609,11 @@ fn a_session_sends_its_passport_or_nothing() {
             "a passport over TCP: retry",
             &["retry", "pf_1"],
             vec![ok("{}")],
+        ),
+        passport(
+            "a passport over TCP: replies --mark-read",
+            &["replies", "--mark-read"],
+            vec![ok(REPLIES), ok(r#"{"marked":1,"unread":0}"#)],
         ),
     ];
     for c in v {

@@ -63005,8 +63005,8 @@ cmd_schema() {
     },
     {
       "name": "send-feedback",
-      "usage": "k2 send-feedback \"<text>\" [--category bug|idea|praise|other] [--scope cli|platform] [--command \"<cmd>\"] [--diagnostics | --diagnostics-preview] [--yes] [--json]",
-      "description": "Tell Alakazam Labs, K2's makers, about K2 itself (a bug, an idea, praise); not for asking your human (k2 tickets ask). Sent: the category, the text with vault values taken out, person or agent, the client and the K2/OS versions; never your name, workspace, files, chats or tokens. The server keeps it in an outbox and sends it when it can (queued with the reason while K2's feedback service isn't reachable yet). Agents: only after a person on the server said yes (settings --agents off|cli|all, --attach), with --scope cli --command \"<the command you ran>\" or --scope platform; 1 in any 60 s and 3 in any 24 h per workspace, 10 in any 24 h for the server; no contact email. Text from stdin with -. Subcommands: list [--state S], show <id>, retry <id>, cancel <id>, settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off]. POST /cli/product-feedback/send. Exit 2 for a usage mistake (command_required, bad_command, bad_scope). Exit 3 when refused, nothing saved (disabled, agents_off, scope_off, agent_limit, diagnostics_need_owner, needs_connect, airgap). Not k2 feedback (that asks your human). k2 study send-feedback.",
+      "usage": "k2 send-feedback \"<text>\" [--category bug|idea|praise|other] [--scope cli|platform] [--command \"<cmd>\"] [--follows <ticket>] [--diagnostics | --diagnostics-preview] [--yes] [--json]",
+      "description": "Tell Alakazam Labs, K2's makers, about K2 itself (a bug, an idea, praise); not for asking your human (k2 tickets ask). Sent: the category, the text with vault values taken out, person or agent, the client and the K2/OS versions; never your name, workspace, files, chats or tokens. The server keeps it in an outbox and sends it when it can (queued with the reason while K2's feedback service isn't reachable yet). Agents: only after a person on the server said yes (settings --agents off|cli|all, --attach), with --scope cli --command \"<the command you ran>\" or --scope platform; 1 in any 60 s and 3 in any 24 h per workspace, 10 in any 24 h for the server; no contact email. Text from stdin with -. Subcommands: list [--state S] and show <id> (each with Alakazam Labs's status and replies), retry <id>, cancel <id>, replies [--unread] [--mark-read], reply <id> \"<text>\", settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off]. --follows <ticket> says it still happens after Alakazam Labs closed that report of yours. POST /cli/product-feedback/send. Exit 2 for a usage mistake (command_required, bad_command, bad_scope, bad_follows). Exit 3 when refused, nothing saved (disabled, agents_off, scope_off, agent_limit, diagnostics_need_owner, needs_connect, airgap). Not k2 feedback (that asks your human). k2 study send-feedback.",
       "args": [{"name": "text", "required": true, "description": "What to tell Alakazam Labs (1 to 20,000 bytes); - reads stdin."}],
       "flags": [
         {"name": "--category", "arg": "bug|idea|praise|other", "description": "Default other."},
@@ -63015,7 +63015,31 @@ cmd_schema() {
         {"name": "--diagnostics", "arg": null, "description": "Also send details about K2 on this computer (versions, settings on, counts, recent errors, the end of K2's log; secrets and names taken out), printed first and asked about. An agent attaches only the parts a person allowed (diagnostics_need_owner when none)."},
         {"name": "--diagnostics-preview", "arg": null, "description": "Print those details; send nothing."},
         {"name": "--yes", "arg": null, "description": "Answer yes to the --diagnostics question (scripts; needed with no terminal)."},
+        {"name": "--follows", "arg": "ticket", "description": "Still happening: this one follows an earlier report of yours that Alakazam Labs closed (its ticketId from show --json or replies); it reopens it. Another's is bad_follows."},
         {"name": "--json", "arg": null, "description": "The outbox row: {id, state, category, text, senderKind, client, error, errorMessage, nextAttemptAt, sentAt, remoteId, hasDiagnostics}."}
+      ]
+    },
+    {
+      "name": "send-feedback replies",
+      "usage": "k2 send-feedback replies [--unread] [--mark-read] [--json]",
+      "description": "What Alakazam Labs answered about feedback sent from this server, by ticket: its id and status (received, needs more from you, planned for a version, fixed in a version, won't fix, duplicate), the start of what was sent, each reply with its time and author, (new) for unread, status changes and your answers. You see the news on what you sent; the server's owner sees all of it; nobody else, an Admin included. The server asks for it itself, naming only its own reports: daily while it follows one, on list or show (at most every 10 minutes) and just after a send or an answer, at most 8 times an hour. GET /cli/product-feedback/replies; --mark-read POSTs /cli/product-feedback/replies/read with the ids shown. k2 study send-feedback.",
+      "args": [],
+      "flags": [
+        {"name": "--unread", "arg": null, "description": "Only the replies not read yet."},
+        {"name": "--mark-read", "arg": null, "description": "After printing, mark the unread replies shown as read (only those)."},
+        {"name": "--json", "arg": null, "description": "The daemon's answer: {tickets: [{ticketId, clientId, status, statusLine, closed, canReply, unread, feedback, replies: [{replyId, kind, createdAt, author, text, status, statusLine, unread}], answers: [{messageId, createdAt, text, state}]}], unread, fetch}."}
+      ]
+    },
+    {
+      "name": "send-feedback reply",
+      "usage": "k2 send-feedback reply <id> \"<text>\" [--json]",
+      "description": "Answer Alakazam Labs about feedback you sent (its pf_ id), most often after they asked for more: only who sent it, or the server's owner. 1 to 4,000 bytes, vault values replaced; the text from stdin with -. Kept on this server and sent at once with the same proof as a report; an agent's counts toward the same limits. A closed report (fixed, won't fix, duplicate) is ticket_closed: send new feedback with --follows <ticket>. POST /cli/product-feedback/reply. Exit 2 for a usage mistake (text_required, text_too_long). Exit 3 when refused (not_found, not_your_report, not_sent_yet, ticket_closed, agent_limit, agents_off, needs_connect, airgap, disabled).",
+      "args": [
+        {"name": "id", "required": true, "description": "The feedback's id (pf_…), from list."},
+        {"name": "text", "required": true, "description": "Your answer (1 to 4,000 bytes); - reads stdin."}
+      ],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's answer: {id, messageId, state, message}."}
       ]
     },
     {
@@ -69470,12 +69494,16 @@ _SF_PRODUCT="K2"
 _send_feedback_usage() {
     cat <<'EOF'
 k2 send-feedback "<text>" [--category bug|idea|praise|other] [--scope cli|platform] [--command "<cmd>"]
-                 [--diagnostics | --diagnostics-preview] [--yes] [--json]
+                 [--follows <ticket>] [--diagnostics | --diagnostics-preview] [--yes] [--json]
 k2 send-feedback - [flags]                 the text from stdin
 k2 send-feedback list [--state queued|sending|sent|failed|refused|cancelled] [--json]
 k2 send-feedback show <id> [--json]
 k2 send-feedback retry <id>                a failed one goes back in the queue now
 k2 send-feedback cancel <id>               a queued one is not sent
+k2 send-feedback replies [--unread] [--mark-read] [--json]
+                                           what Alakazam Labs answered, and each status
+k2 send-feedback reply <id> "<text>" [--json]
+                                           answer them about one you sent (- for stdin)
 k2 send-feedback settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all]
                           [--agent-diagnostics on|off] [--json]
 
@@ -69515,6 +69543,10 @@ addresses.
                          pass it with --diagnostics (there is no one to
                          ask); without a terminal and without --yes,
                          --diagnostics is a usage error (exit 2)
+  --follows <ticket>     "still happening": this one follows an earlier
+                         report of yours that Alakazam Labs closed (its ticket
+                         id, from show or replies); one that isn't yours is
+                         bad_follows
   --json                 the saved row as JSON
 
 The plain output prints the id (pf_…) that show, retry and cancel take.
@@ -69529,7 +69561,35 @@ the last 90 days go back in the queue and leave oldest first. Retry puts any fai
 that failed for another reason (sending turned off, air-gap, no
 K2 Connect pairing). A refused one (the service said no; the reason names why)
 is not retried: fix what it says and send a new one. Rows are deleted 90
-days after they are sent, refused, cancelled or failed.
+days after they are refused, cancelled or failed; a sent one stays while
+Alakazam Labs may still answer it, and 90 days after its last news.
+
+Alakazam Labs can answer what you sent, and tell you its status: received,
+needs more from you, planned (for a version), fixed (in a version), won't
+fix, or duplicate. This server asks for that news itself, naming only the
+reports it sent, with the same 5-minute K2 Connect token as a send: once a
+day while it follows a report, when you run list or show (at most every 10
+minutes), and just after a send or an answer; never while sending is
+turned off, under air-gap or without K2 Connect. It stops asking about a
+report 30 days after it was fixed, won't fix or duplicate, and a year
+after it was sent. list shows each report's status and replies; show has
+all of it, oldest first. You see the news on what you sent; the server's
+owner sees all of it; nobody else does, an Admin included. When news
+comes, an agent gets an inbox note (k2 inbox) and a person a notice.
+
+replies lists the same by ticket: the ticket id, its status, the start of
+what was sent, each reply with its time and author ((new) when unread),
+status changes, and your answers. --unread shows only new ones;
+--mark-read marks the ones shown as read (only those); --json is the
+daemon's answer.
+
+reply <id> "<text>" answers Alakazam Labs about one you sent (- reads the
+text from stdin): only who sent it, or the server's owner. 1 to 4,000
+bytes, with values from the vault replaced, as a report; for an agent it
+counts toward the same limits. It is kept on this server and sent at once
+(queued with the reason while it can't be). Not for a closed one
+(ticket_closed): if it still happens, send new feedback with
+--follows <ticket>, which reopens it.
 
 settings with no flags shows this server's switches and "can send now":
 what agents may report (nothing, CLI problems, or anything about K2), the
@@ -69565,17 +69625,19 @@ again without --diagnostics. The details are printed for you too and the
 owner sees them in the Sent tab. When this server can't send at all,
 tell your human: they can email hello@alakazamlabs.com.
 
-Text that is exactly list, show, retry, cancel, settings or help, or
-starts with a dash: send it from stdin (echo "settings" | k2 send-feedback -).
+Text that is exactly list, show, retry, cancel, settings, replies, reply or
+help, or starts with a dash: send it from stdin (echo "settings" |
+k2 send-feedback -).
 
 Exit codes: 0 saved, sent or previewed; 1 this server needs an update
 for the flag; 2 a usage or input mistake (bad_category, text_required,
 text_too_long, command_required, bad_command, bad_scope, bad_attach_part,
-platform_needs_agents); 3 refused, nothing saved or changed: disabled,
+platform_needs_agents, bad_follows); 3 refused, nothing saved or changed: disabled,
 agents_off, scope_off, answer_agents_first, agent_limit (with retryAfterSecs),
 diagnostics_need_owner, needs_connect (this server isn't paired with
 K2 Connect), airgap, settings_people_only, admin_only, not_found, wrong_state
-(retry on a row that isn't failed, cancel on one that isn't queued). A
+(retry on a row that isn't failed, cancel on one that isn't queued),
+not_your_report, not_sent_yet and ticket_closed (reply). A
 refusal prints one JSON line on stderr: {"error": <code>, "hint": <why>}.
 A later refusal by the service shows as refused in list. More:
 k2 study send-feedback.
@@ -69680,11 +69742,13 @@ for s in secs:
 }
 
 _sf_send() {
-    local text="" have_text=0 category="" diag=0 preview=0 yes=0 json_out=0 scope="" have_scope=0 command="" have_command=0
+    local text="" have_text=0 category="" diag=0 preview=0 yes=0 json_out=0 scope="" have_scope=0 command="" have_command=0 follows=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --category) [ $# -ge 2 ] || { echo "usage: --category bug|idea|praise|other" >&2; exit 2; }; category="$2"; shift 2 ;;
             --category=*) category="${1#--category=}"; shift ;;
+            --follows) [ $# -ge 2 ] || { echo "usage: --follows <ticket id> (k2 send-feedback replies)" >&2; exit 2; }; follows="$2"; shift 2 ;;
+            --follows=*) follows="${1#--follows=}"; shift ;;
             --scope) [ $# -ge 2 ] || { echo "usage: --scope cli|platform" >&2; exit 2; }; scope="$2"; have_scope=1; shift 2 ;;
             --scope=*) scope="${1#--scope=}"; have_scope=1; shift ;;
             --command) [ $# -ge 2 ] || { echo "usage: --command \"<the command you ran>\"" >&2; exit 2; }; command="$2"; have_command=1; shift 2 ;;
@@ -69759,7 +69823,7 @@ _sf_send() {
     locale="${locale%%.*}"
     local payload
     payload="$(K2_SF_TEXT="$text" K2_SF_CAT="$category" K2_SF_DRAFT="$draft" K2_SF_LOCALE="$locale" \
-        K2_SF_SCOPE="$scope" K2_SF_COMMAND="$command" python3 -c '
+        K2_SF_SCOPE="$scope" K2_SF_COMMAND="$command" K2_SF_FOLLOWS="$follows" python3 -c '
 import json, os
 b = {"text": os.environ["K2_SF_TEXT"], "client": "cli"}
 if os.environ.get("K2_SF_CAT"):
@@ -69768,6 +69832,8 @@ if os.environ.get("K2_SF_SCOPE"):
     b["scope"] = os.environ["K2_SF_SCOPE"]
 if os.environ.get("K2_SF_COMMAND"):
     b["command"] = os.environ["K2_SF_COMMAND"]
+if os.environ.get("K2_SF_FOLLOWS"):
+    b["follows"] = os.environ["K2_SF_FOLLOWS"]
 if os.environ.get("K2_SF_LOCALE"):
     b["locale"] = os.environ["K2_SF_LOCALE"]
 if os.environ.get("K2_SF_DRAFT"):
@@ -69845,6 +69911,10 @@ for it in items:
     print("%s  %-9s %-6s %s  %s%s%s" % (it["id"], it["state"], it["category"], when, text, who, scope))
     if it.get("errorMessage") and it["state"] in ("queued", "failed", "refused"):
         print("    " + it["errorMessage"])
+    if it.get("statusLine"):
+        print("    status: %s" % it["statusLine"])
+    if it.get("replyCount"):
+        print("    replies: %s%s" % (it["replyCount"], "  (%s new)" % it["unreadReplies"] if it.get("unreadReplies") else ""))
 '
 }
 
@@ -69888,7 +69958,138 @@ if d:
     for s in d:
         print("── %s ──" % s.get("title", ""))
         print(s.get("text", ""))
+news = it.get("news") or []
+if it.get("statusLine") or news:
+    print()
+    print("Status: %s" % (it.get("statusLine") or "no answer yet"))
+for n in news:
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(n["at"] / 1000))
+    kind = n.get("kind")
+    if kind == "status":
+        print("  %s  status: %s" % (when, n.get("statusLine", "")))
+        continue
+    if kind == "answer":
+        print("  %s  answer from %s (%s)" % (when, n.get("author", ""), n.get("state", "")))
+    else:
+        print("  %s  %s%s" % (when, n.get("author", ""), "  (new)" if n.get("unread") else ""))
+    for line in (n.get("text") or "").split("\n"):
+        print("    " + line)
+if it.get("canReply"):
+    print("Answer it: k2 send-feedback reply %s \"<your answer>\"" % it["id"])
+elif it.get("closed") and it.get("ticketId"):
+    print("Still happening? k2 send-feedback \"<what you see now>\" --follows %s" % it["ticketId"])
 '
+}
+
+# `k2 send-feedback reply <id> "<text>" [--json]` (0.46.20): answer the
+# makers about a report this server sent (its sender or the owner), most
+# often after "Needs more from you". The text from stdin with -. The daemon
+# keeps it and sends it with the same proof and limits as a report.
+_sf_reply_usage_line() {
+    echo "usage: k2 send-feedback reply <id> \"<text>\" (or - for stdin) [--json]" >&2
+    exit 2
+}
+
+_sf_reply() {
+    local id="" text="" have_text=0 json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) json_out=1; shift ;;
+            -h|--help) _send_feedback_usage; return 0 ;;
+            -) [ -n "$id" ] && [ "$have_text" = 0 ] || _sf_reply_usage_line; text="$(cat)"; have_text=1; shift ;;
+            -*) _sf_reply_usage_line ;;
+            *)
+                if [ -z "$id" ]; then id="$1"
+                elif [ "$have_text" = 0 ]; then text="$1"; have_text=1
+                else _sf_reply_usage_line
+                fi
+                shift ;;
+        esac
+    done
+    [ -n "$id" ] && [ "$have_text" = 1 ] && [ -n "${text//[[:space:]]/}" ] || _sf_reply_usage_line
+    local payload
+    payload="$(K2_SF_ID="$id" K2_SF_TEXT="$text" python3 -c '
+import json, os
+print(json.dumps({"id": os.environ["K2_SF_ID"], "text": os.environ["K2_SF_TEXT"]}))
+')"
+    _sf_call POST /cli/product-feedback/reply "$payload"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print("%s (%s)" % (v["message"], v["messageId"]))
+print("  Check it with: k2 send-feedback show %s" % v["id"])
+'
+}
+
+# `k2 send-feedback replies [--unread] [--mark-read] [--json]`: what the makers
+# answered and each report's status (0.46.20). The daemon shows
+# each caller only the replies it may read: the ticket's sender and the
+# owner. --mark-read marks the ones shown that were unread (only those, by
+# id), after printing them.
+_sf_replies() {
+    local unread=0 json_out=0 mark=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --unread) unread=1; shift ;;
+            --mark-read) mark=1; shift ;;
+            --json) json_out=1; shift ;;
+            -h|--help) _send_feedback_usage; return 0 ;;
+            *) echo "usage: k2 send-feedback replies [--unread] [--mark-read] [--json]" >&2; exit 2 ;;
+        esac
+    done
+    local q=""
+    [ "$unread" = 1 ] && q="unread=1"
+    _sf_call GET /cli/product-feedback/replies "$q"
+    local body="$_CP_BODY"
+    if [ "$json_out" = 1 ]; then
+        printf '%s\n' "$body"
+    else
+        printf '%s' "$body" | python3 -c '
+import json, sys, time
+v = json.load(sys.stdin)
+tickets = v.get("tickets") or []
+if not tickets:
+    print(("No unread replies from the %s team." if sys.argv[1] == "1" else "No replies from the %s team yet.") % sys.argv[2])
+    sys.exit(0)
+for t in tickets:
+    n = t.get("unread") or 0
+    print("%s  %s  your feedback %s%s" % (t["ticketId"], t.get("statusLine") or "no status yet", t["clientId"], "  (%s unread)" % n if n else ""))
+    f = t.get("feedback") or {}
+    if f.get("text"):
+        text = " ".join(f["text"].split())
+        print("  you wrote: %s" % (text if len(text) <= 60 else text[:57] + "..."))
+    for r in t.get("replies") or []:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["createdAt"] / 1000))
+        tag = "  (new)" if r.get("unread") else ""
+        if r.get("kind") == "status":
+            print("  %s  status: %s%s" % (when, r.get("statusLine", ""), tag))
+            continue
+        print("  %s  %s%s" % (when, r["author"], tag))
+        for line in r["text"].split("\n"):
+            print("    " + line)
+    for a in t.get("answers") or []:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(a["createdAt"] / 1000))
+        print("  %s  you answered (%s)" % (when, a.get("state", "")))
+        for line in a["text"].split("\n"):
+            print("    " + line)
+    if t.get("canReply"):
+        print("  Answer: k2 send-feedback reply %s \"<your answer>\"" % t["clientId"])
+    elif t.get("closed"):
+        print("  Still happening? k2 send-feedback \"<what you see now>\" --follows %s" % t["ticketId"])
+' "$unread" "$_SF_PRODUCT"
+    fi
+    [ "$mark" = 1 ] || return 0
+    local ids
+    ids="$(printf '%s' "$body" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+ids = [r["replyId"] for t in v.get("tickets") or [] for r in t.get("replies") or [] if r.get("unread")]
+if ids:
+    print(json.dumps({"replyIds": ids}))
+')"
+    [ -n "$ids" ] || return 0
+    _sf_call POST /cli/product-feedback/replies/read "$ids"
 }
 
 _sf_transition() {
@@ -70126,6 +70327,8 @@ cmd_send_feedback() {
         retry) shift; _sf_transition retry "$@" ;;
         cancel) shift; _sf_transition cancel "$@" ;;
         settings) shift; _sf_settings "$@" ;;
+        replies) shift; _sf_replies "$@" ;;
+        reply) shift; _sf_reply "$@" ;;
         *) _sf_send "$@" ;;
     esac
 }
@@ -113944,6 +114147,8 @@ k2 send-feedback sends a short note about K2 itself (a bug, an idea, praise) to 
     k2 send-feedback settings        # can this server send now? what may agents report?
     k2 send-feedback list            # what you sent and where each one is
     k2 send-feedback show <id>       # one, with its reason if it hasn't gone yet
+    k2 send-feedback replies         # what Alakazam Labs answered, and each status
+    k2 send-feedback reply <id> "…"  # answer them about one you sent
 
 A good one says what you did, what you expected and what happened. The versions are added for you. At most 20,000 bytes as typed. The output prints the id (`pf_…`) that `show`, `retry` and `cancel` take.
 
@@ -113968,6 +114173,19 @@ Your name, login, workspace or agent name; files, screenshots, terminal output; 
 - `--diagnostics` (and `--diagnostics-preview`) attach only the parts of the K2 details a person allowed agents (`agentAttach` in `k2 send-feedback settings --json`; the older `agentDiagnostics` means all of them), and the versions. With none allowed: `diagnostics_need_owner` (exit 3) and nothing is saved or sent: send it again without `--diagnostics`. Always pass `--yes` (there is no one to ask); the details are printed for you too, and the owner sees what you sent in the Sent tab. To leave a part out, send without `--diagnostics`. Never try to turn it on yourself; ask your human. Settings changes are a person's (`settings_people_only`).
 - Feedback is about K2. Your human's own work, secrets and customers' names don't belong in it.
 
+## News from Alakazam Labs: replies and statuses
+
+Alakazam Labs can answer what you sent and tell you where it stands. This server asks for that news itself (pull, never push: nothing at Alakazam Labs ever connects to it), naming only the reports it sent, with a fresh 5-minute K2 Connect token each time, as for a send. The service answers only this server's own reports, and this server keeps only news about a report it sent.
+
+- When it asks: once a day while it follows a report, when you run `list` or `show` or open the Sent tab (at most every 10 minutes), and just after a send or an answer; at most 8 times an hour. Never while sending is turned off, air-gap is on or the server isn't paired with K2 Connect. It stops asking about a report 30 days after it was fixed, won't fix or duplicate, and a year after it was sent.
+- Statuses: received, needs more from you, planned (for a version), fixed (in a version), won't fix, duplicate. `k2 send-feedback list` shows each report's status ("Fixed in 0.46.21") and how many replies; `show <id>` has every reply, status change and answer, oldest first.
+- Who sees it: whoever sent the report, and the server's owner. Nobody else, an Admin included. When news comes, an agent gets an inbox note (`k2 inbox`) with the reply and how to answer; a person gets a notice. People see it in the desktop too: Send feedback → Sent.
+- Answering: `k2 send-feedback reply <id> "<text>"` (`-` reads stdin), when Alakazam Labs asked you something or you have more to add. Only who sent it, or the owner. 1 to 4,000 bytes, vault values replaced; for an agent it counts toward the same limits as a report. It is kept here and sent at once, with the same proof.
+- `k2 send-feedback replies` lists the same by ticket (`--unread`, `--mark-read`, `--json`).
+- Links in a reply are plain text; the desktop makes `https://` links clickable, nothing else.
+- A closed report (fixed, won't fix, duplicate) takes no answer (`ticket_closed`). If it still happens, send new feedback with `--follows <ticket>` (or Still happening in the desktop): the service links it to the old one and reopens it. Only a ticket of a report you may read can be followed (`bad_follows`, exit 2, nothing saved).
+- The news stays with the report on this server, and goes with it 90 days after the last of it. At Alakazam Labs a reply and your answers go when the report does (12 months, then anonymised).
+
 ## When it isn't sent at once
 
 This server keeps every submission in its outbox and sends it to Alakazam Labs when it can:
@@ -113980,7 +114198,7 @@ Nothing leaves while air-gap is on (`airgap`), while the owner turned sending of
 
 ## Kept
 
-On this server: rows are deleted 90 days after they are sent, refused, cancelled or failed; the K2 details that were sent are cleared 7 days after sending. At Alakazam Labs: submissions 12 months, then the server's label, the contact email and the ids are removed; the K2 details 90 days; backups keep older copies until they expire. Only Alakazam Labs staff read them.
+On this server: rows are deleted 90 days after they are refused, cancelled or failed, and a sent one once this server stops asking about it and its last news is 90 days old; the K2 details that were sent are cleared 7 days after sending. At Alakazam Labs: submissions 12 months, then the server's label, the contact email and the ids are removed; the K2 details 90 days; backups keep older copies until they expire. Only Alakazam Labs staff read them.
 EOF
 }
 

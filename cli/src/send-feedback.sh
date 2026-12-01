@@ -119,11 +119,13 @@ for s in secs:
 }
 
 _sf_send() {
-    local text="" have_text=0 category="" diag=0 preview=0 yes=0 json_out=0 scope="" have_scope=0 command="" have_command=0
+    local text="" have_text=0 category="" diag=0 preview=0 yes=0 json_out=0 scope="" have_scope=0 command="" have_command=0 follows=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --category) [ $# -ge 2 ] || { echo "usage: --category bug|idea|praise|other" >&2; exit 2; }; category="$2"; shift 2 ;;
             --category=*) category="${1#--category=}"; shift ;;
+            --follows) [ $# -ge 2 ] || { echo "usage: --follows <ticket id> (k2 send-feedback replies)" >&2; exit 2; }; follows="$2"; shift 2 ;;
+            --follows=*) follows="${1#--follows=}"; shift ;;
             --scope) [ $# -ge 2 ] || { echo "usage: --scope cli|platform" >&2; exit 2; }; scope="$2"; have_scope=1; shift 2 ;;
             --scope=*) scope="${1#--scope=}"; have_scope=1; shift ;;
             --command) [ $# -ge 2 ] || { echo "usage: --command \"<the command you ran>\"" >&2; exit 2; }; command="$2"; have_command=1; shift 2 ;;
@@ -198,7 +200,7 @@ _sf_send() {
     locale="${locale%%.*}"
     local payload
     payload="$(K2_SF_TEXT="$text" K2_SF_CAT="$category" K2_SF_DRAFT="$draft" K2_SF_LOCALE="$locale" \
-        K2_SF_SCOPE="$scope" K2_SF_COMMAND="$command" python3 -c '
+        K2_SF_SCOPE="$scope" K2_SF_COMMAND="$command" K2_SF_FOLLOWS="$follows" python3 -c '
 import json, os
 b = {"text": os.environ["K2_SF_TEXT"], "client": "cli"}
 if os.environ.get("K2_SF_CAT"):
@@ -207,6 +209,8 @@ if os.environ.get("K2_SF_SCOPE"):
     b["scope"] = os.environ["K2_SF_SCOPE"]
 if os.environ.get("K2_SF_COMMAND"):
     b["command"] = os.environ["K2_SF_COMMAND"]
+if os.environ.get("K2_SF_FOLLOWS"):
+    b["follows"] = os.environ["K2_SF_FOLLOWS"]
 if os.environ.get("K2_SF_LOCALE"):
     b["locale"] = os.environ["K2_SF_LOCALE"]
 if os.environ.get("K2_SF_DRAFT"):
@@ -284,6 +288,10 @@ for it in items:
     print("%s  %-9s %-6s %s  %s%s%s" % (it["id"], it["state"], it["category"], when, text, who, scope))
     if it.get("errorMessage") and it["state"] in ("queued", "failed", "refused"):
         print("    " + it["errorMessage"])
+    if it.get("statusLine"):
+        print("    status: %s" % it["statusLine"])
+    if it.get("replyCount"):
+        print("    replies: %s%s" % (it["replyCount"], "  (%s new)" % it["unreadReplies"] if it.get("unreadReplies") else ""))
 '
 }
 
@@ -327,7 +335,138 @@ if d:
     for s in d:
         print("── %s ──" % s.get("title", ""))
         print(s.get("text", ""))
+news = it.get("news") or []
+if it.get("statusLine") or news:
+    print()
+    print("Status: %s" % (it.get("statusLine") or "no answer yet"))
+for n in news:
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(n["at"] / 1000))
+    kind = n.get("kind")
+    if kind == "status":
+        print("  %s  status: %s" % (when, n.get("statusLine", "")))
+        continue
+    if kind == "answer":
+        print("  %s  answer from %s (%s)" % (when, n.get("author", ""), n.get("state", "")))
+    else:
+        print("  %s  %s%s" % (when, n.get("author", ""), "  (new)" if n.get("unread") else ""))
+    for line in (n.get("text") or "").split("\n"):
+        print("    " + line)
+if it.get("canReply"):
+    print("Answer it: k2 send-feedback reply %s \"<your answer>\"" % it["id"])
+elif it.get("closed") and it.get("ticketId"):
+    print("Still happening? k2 send-feedback \"<what you see now>\" --follows %s" % it["ticketId"])
 '
+}
+
+# `k2 send-feedback reply <id> "<text>" [--json]` (0.46.20): answer the
+# makers about a report this server sent (its sender or the owner), most
+# often after "Needs more from you". The text from stdin with -. The daemon
+# keeps it and sends it with the same proof and limits as a report.
+_sf_reply_usage_line() {
+    echo "usage: k2 send-feedback reply <id> \"<text>\" (or - for stdin) [--json]" >&2
+    exit 2
+}
+
+_sf_reply() {
+    local id="" text="" have_text=0 json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) json_out=1; shift ;;
+            -h|--help) _send_feedback_usage; return 0 ;;
+            -) [ -n "$id" ] && [ "$have_text" = 0 ] || _sf_reply_usage_line; text="$(cat)"; have_text=1; shift ;;
+            -*) _sf_reply_usage_line ;;
+            *)
+                if [ -z "$id" ]; then id="$1"
+                elif [ "$have_text" = 0 ]; then text="$1"; have_text=1
+                else _sf_reply_usage_line
+                fi
+                shift ;;
+        esac
+    done
+    [ -n "$id" ] && [ "$have_text" = 1 ] && [ -n "${text//[[:space:]]/}" ] || _sf_reply_usage_line
+    local payload
+    payload="$(K2_SF_ID="$id" K2_SF_TEXT="$text" python3 -c '
+import json, os
+print(json.dumps({"id": os.environ["K2_SF_ID"], "text": os.environ["K2_SF_TEXT"]}))
+')"
+    _sf_call POST /cli/product-feedback/reply "$payload"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print("%s (%s)" % (v["message"], v["messageId"]))
+print("  Check it with: k2 send-feedback show %s" % v["id"])
+'
+}
+
+# `k2 send-feedback replies [--unread] [--mark-read] [--json]`: what the makers
+# answered and each report's status (0.46.20). The daemon shows
+# each caller only the replies it may read: the ticket's sender and the
+# owner. --mark-read marks the ones shown that were unread (only those, by
+# id), after printing them.
+_sf_replies() {
+    local unread=0 json_out=0 mark=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --unread) unread=1; shift ;;
+            --mark-read) mark=1; shift ;;
+            --json) json_out=1; shift ;;
+            -h|--help) _send_feedback_usage; return 0 ;;
+            *) echo "usage: k2 send-feedback replies [--unread] [--mark-read] [--json]" >&2; exit 2 ;;
+        esac
+    done
+    local q=""
+    [ "$unread" = 1 ] && q="unread=1"
+    _sf_call GET /cli/product-feedback/replies "$q"
+    local body="$_CP_BODY"
+    if [ "$json_out" = 1 ]; then
+        printf '%s\n' "$body"
+    else
+        printf '%s' "$body" | python3 -c '
+import json, sys, time
+v = json.load(sys.stdin)
+tickets = v.get("tickets") or []
+if not tickets:
+    print(("No unread replies from the %s team." if sys.argv[1] == "1" else "No replies from the %s team yet.") % sys.argv[2])
+    sys.exit(0)
+for t in tickets:
+    n = t.get("unread") or 0
+    print("%s  %s  your feedback %s%s" % (t["ticketId"], t.get("statusLine") or "no status yet", t["clientId"], "  (%s unread)" % n if n else ""))
+    f = t.get("feedback") or {}
+    if f.get("text"):
+        text = " ".join(f["text"].split())
+        print("  you wrote: %s" % (text if len(text) <= 60 else text[:57] + "..."))
+    for r in t.get("replies") or []:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["createdAt"] / 1000))
+        tag = "  (new)" if r.get("unread") else ""
+        if r.get("kind") == "status":
+            print("  %s  status: %s%s" % (when, r.get("statusLine", ""), tag))
+            continue
+        print("  %s  %s%s" % (when, r["author"], tag))
+        for line in r["text"].split("\n"):
+            print("    " + line)
+    for a in t.get("answers") or []:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(a["createdAt"] / 1000))
+        print("  %s  you answered (%s)" % (when, a.get("state", "")))
+        for line in a["text"].split("\n"):
+            print("    " + line)
+    if t.get("canReply"):
+        print("  Answer: k2 send-feedback reply %s \"<your answer>\"" % t["clientId"])
+    elif t.get("closed"):
+        print("  Still happening? k2 send-feedback \"<what you see now>\" --follows %s" % t["ticketId"])
+' "$unread" "$_SF_PRODUCT"
+    fi
+    [ "$mark" = 1 ] || return 0
+    local ids
+    ids="$(printf '%s' "$body" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+ids = [r["replyId"] for t in v.get("tickets") or [] for r in t.get("replies") or [] if r.get("unread")]
+if ids:
+    print(json.dumps({"replyIds": ids}))
+')"
+    [ -n "$ids" ] || return 0
+    _sf_call POST /cli/product-feedback/replies/read "$ids"
 }
 
 _sf_transition() {
@@ -565,6 +704,8 @@ cmd_send_feedback() {
         retry) shift; _sf_transition retry "$@" ;;
         cancel) shift; _sf_transition cancel "$@" ;;
         settings) shift; _sf_settings "$@" ;;
+        replies) shift; _sf_replies "$@" ;;
+        reply) shift; _sf_reply "$@" ;;
         *) _sf_send "$@" ;;
     esac
 }

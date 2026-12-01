@@ -282,8 +282,8 @@
     },
     {
       "name": "send-feedback",
-      "usage": "k2 send-feedback \"<text>\" [--category bug|idea|praise|other] [--scope cli|platform] [--command \"<cmd>\"] [--diagnostics | --diagnostics-preview] [--yes] [--json]",
-      "description": "Tell {company}, K2's makers, about K2 itself (a bug, an idea, praise); not for asking your human (k2 tickets ask). Sent: the category, the text with vault values taken out, person or agent, the client and the K2/OS versions; never your name, workspace, files, chats or tokens. The server keeps it in an outbox and sends it when it can (queued with the reason while K2's feedback service isn't reachable yet). Agents: only after a person on the server said yes (settings --agents off|cli|all, --attach), with --scope cli --command \"<the command you ran>\" or --scope platform; 1 in any 60 s and 3 in any 24 h per workspace, 10 in any 24 h for the server; no contact email. Text from stdin with -. Subcommands: list [--state S], show <id>, retry <id>, cancel <id>, settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off]. POST /cli/product-feedback/send. Exit 2 for a usage mistake (command_required, bad_command, bad_scope). Exit 3 when refused, nothing saved (disabled, agents_off, scope_off, agent_limit, diagnostics_need_owner, needs_connect, airgap). Not k2 feedback (that asks your human). k2 study send-feedback.",
+      "usage": "k2 send-feedback \"<text>\" [--category bug|idea|praise|other] [--scope cli|platform] [--command \"<cmd>\"] [--follows <ticket>] [--diagnostics | --diagnostics-preview] [--yes] [--json]",
+      "description": "Tell {company}, K2's makers, about K2 itself (a bug, an idea, praise); not for asking your human (k2 tickets ask). Sent: the category, the text with vault values taken out, person or agent, the client and the K2/OS versions; never your name, workspace, files, chats or tokens. The server keeps it in an outbox and sends it when it can (queued with the reason while K2's feedback service isn't reachable yet). Agents: only after a person on the server said yes (settings --agents off|cli|all, --attach), with --scope cli --command \"<the command you ran>\" or --scope platform; 1 in any 60 s and 3 in any 24 h per workspace, 10 in any 24 h for the server; no contact email. Text from stdin with -. Subcommands: list [--state S] and show <id> (each with {company}'s status and replies), retry <id>, cancel <id>, replies [--unread] [--mark-read], reply <id> \"<text>\", settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off]. --follows <ticket> says it still happens after {company} closed that report of yours. POST /cli/product-feedback/send. Exit 2 for a usage mistake (command_required, bad_command, bad_scope, bad_follows). Exit 3 when refused, nothing saved (disabled, agents_off, scope_off, agent_limit, diagnostics_need_owner, needs_connect, airgap). Not k2 feedback (that asks your human). k2 study send-feedback.",
       "args": [{"name": "text", "required": true, "description": "What to tell {company} (1 to 20,000 bytes); - reads stdin."}],
       "flags": [
         {"name": "--category", "arg": "bug|idea|praise|other", "description": "Default other."},
@@ -292,7 +292,31 @@
         {"name": "--diagnostics", "arg": null, "description": "Also send details about K2 on this computer (versions, settings on, counts, recent errors, the end of K2's log; secrets and names taken out), printed first and asked about. An agent attaches only the parts a person allowed (diagnostics_need_owner when none)."},
         {"name": "--diagnostics-preview", "arg": null, "description": "Print those details; send nothing."},
         {"name": "--yes", "arg": null, "description": "Answer yes to the --diagnostics question (scripts; needed with no terminal)."},
+        {"name": "--follows", "arg": "ticket", "description": "Still happening: this one follows an earlier report of yours that {company} closed (its ticketId from show --json or replies); it reopens it. Another's is bad_follows."},
         {"name": "--json", "arg": null, "description": "The outbox row: {id, state, category, text, senderKind, client, error, errorMessage, nextAttemptAt, sentAt, remoteId, hasDiagnostics}."}
+      ]
+    },
+    {
+      "name": "send-feedback replies",
+      "usage": "k2 send-feedback replies [--unread] [--mark-read] [--json]",
+      "description": "What {company} answered about feedback sent from this server, by ticket: its id and status (received, needs more from you, planned for a version, fixed in a version, won't fix, duplicate), the start of what was sent, each reply with its time and author, (new) for unread, status changes and your answers. You see the news on what you sent; the server's owner sees all of it; nobody else, an Admin included. The server asks for it itself, naming only its own reports: daily while it follows one, on list or show (at most every 10 minutes) and just after a send or an answer, at most 8 times an hour. GET /cli/product-feedback/replies; --mark-read POSTs /cli/product-feedback/replies/read with the ids shown. k2 study send-feedback.",
+      "args": [],
+      "flags": [
+        {"name": "--unread", "arg": null, "description": "Only the replies not read yet."},
+        {"name": "--mark-read", "arg": null, "description": "After printing, mark the unread replies shown as read (only those)."},
+        {"name": "--json", "arg": null, "description": "The daemon's answer: {tickets: [{ticketId, clientId, status, statusLine, closed, canReply, unread, feedback, replies: [{replyId, kind, createdAt, author, text, status, statusLine, unread}], answers: [{messageId, createdAt, text, state}]}], unread, fetch}."}
+      ]
+    },
+    {
+      "name": "send-feedback reply",
+      "usage": "k2 send-feedback reply <id> \"<text>\" [--json]",
+      "description": "Answer {company} about feedback you sent (its pf_ id), most often after they asked for more: only who sent it, or the server's owner. 1 to 4,000 bytes, vault values replaced; the text from stdin with -. Kept on this server and sent at once with the same proof as a report; an agent's counts toward the same limits. A closed report (fixed, won't fix, duplicate) is ticket_closed: send new feedback with --follows <ticket>. POST /cli/product-feedback/reply. Exit 2 for a usage mistake (text_required, text_too_long). Exit 3 when refused (not_found, not_your_report, not_sent_yet, ticket_closed, agent_limit, agents_off, needs_connect, airgap, disabled).",
+      "args": [
+        {"name": "id", "required": true, "description": "The feedback's id (pf_…), from list."},
+        {"name": "text", "required": true, "description": "Your answer (1 to 4,000 bytes); - reads stdin."}
+      ],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's answer: {id, messageId, state, message}."}
       ]
     },
     {

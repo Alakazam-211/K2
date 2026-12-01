@@ -488,7 +488,7 @@ enum Applied {
 
 /// A fresh box token from the relay: one per POST (its `jti` is spent on
 /// first sight), never cached.
-fn mint(audience: &str) -> Result<BoxToken, Outcome> {
+pub(crate) fn mint(audience: &str) -> Result<BoxToken, Outcome> {
     let now = now_ms();
     let (tunnel_token, label) = tunnel_creds().ok_or(Outcome::Retry {
         code: "needs_connect".into(),
@@ -565,6 +565,9 @@ fn apply(row: &Row, outcome: Outcome) -> Applied {
             }
             emit_row(&row.id, State::Sent, None);
             emit_requeued(&requeued);
+            // contract-feedback-replies-v1 §3: one replies fetch just after
+            // each send (and this box now has something to ask about).
+            crate::product_feedback_replies::after_send();
             Applied::Sent
         }
         Outcome::Refused { code, detail } => {

@@ -11,6 +11,8 @@ k2 send-feedback sends a short note about K2 itself (a bug, an idea, praise) to 
     k2 send-feedback settings        # can this server send now? what may agents report?
     k2 send-feedback list            # what you sent and where each one is
     k2 send-feedback show <id>       # one, with its reason if it hasn't gone yet
+    k2 send-feedback replies         # what Alakazam Labs answered, and each status
+    k2 send-feedback reply <id> "…"  # answer them about one you sent
 
 A good one says what you did, what you expected and what happened. The versions are added for you. At most 20,000 bytes as typed. The output prints the id (`pf_…`) that `show`, `retry` and `cancel` take.
 
@@ -35,6 +37,19 @@ Your name, login, workspace or agent name; files, screenshots, terminal output; 
 - `--diagnostics` (and `--diagnostics-preview`) attach only the parts of the K2 details a person allowed agents (`agentAttach` in `k2 send-feedback settings --json`; the older `agentDiagnostics` means all of them), and the versions. With none allowed: `diagnostics_need_owner` (exit 3) and nothing is saved or sent: send it again without `--diagnostics`. Always pass `--yes` (there is no one to ask); the details are printed for you too, and the owner sees what you sent in the Sent tab. To leave a part out, send without `--diagnostics`. Never try to turn it on yourself; ask your human. Settings changes are a person's (`settings_people_only`).
 - Feedback is about K2. Your human's own work, secrets and customers' names don't belong in it.
 
+## News from Alakazam Labs: replies and statuses
+
+Alakazam Labs can answer what you sent and tell you where it stands. This server asks for that news itself (pull, never push: nothing at Alakazam Labs ever connects to it), naming only the reports it sent, with a fresh 5-minute K2 Connect token each time, as for a send. The service answers only this server's own reports, and this server keeps only news about a report it sent.
+
+- When it asks: once a day while it follows a report, when you run `list` or `show` or open the Sent tab (at most every 10 minutes), and just after a send or an answer; at most 8 times an hour. Never while sending is turned off, air-gap is on or the server isn't paired with K2 Connect. It stops asking about a report 30 days after it was fixed, won't fix or duplicate, and a year after it was sent.
+- Statuses: received, needs more from you, planned (for a version), fixed (in a version), won't fix, duplicate. `k2 send-feedback list` shows each report's status ("Fixed in 0.46.21") and how many replies; `show <id>` has every reply, status change and answer, oldest first.
+- Who sees it: whoever sent the report, and the server's owner. Nobody else, an Admin included. When news comes, an agent gets an inbox note (`k2 inbox`) with the reply and how to answer; a person gets a notice. People see it in the desktop too: Send feedback → Sent.
+- Answering: `k2 send-feedback reply <id> "<text>"` (`-` reads stdin), when Alakazam Labs asked you something or you have more to add. Only who sent it, or the owner. 1 to 4,000 bytes, vault values replaced; for an agent it counts toward the same limits as a report. It is kept here and sent at once, with the same proof.
+- `k2 send-feedback replies` lists the same by ticket (`--unread`, `--mark-read`, `--json`).
+- Links in a reply are plain text; the desktop makes `https://` links clickable, nothing else.
+- A closed report (fixed, won't fix, duplicate) takes no answer (`ticket_closed`). If it still happens, send new feedback with `--follows <ticket>` (or Still happening in the desktop): the service links it to the old one and reopens it. Only a ticket of a report you may read can be followed (`bad_follows`, exit 2, nothing saved).
+- The news stays with the report on this server, and goes with it 90 days after the last of it. At Alakazam Labs a reply and your answers go when the report does (12 months, then anonymised).
+
 ## When it isn't sent at once
 
 This server keeps every submission in its outbox and sends it to Alakazam Labs when it can:
@@ -47,6 +62,6 @@ Nothing leaves while air-gap is on (`airgap`), while the owner turned sending of
 
 ## Kept
 
-On this server: rows are deleted 90 days after they are sent, refused, cancelled or failed; the K2 details that were sent are cleared 7 days after sending. At Alakazam Labs: submissions 12 months, then the server's label, the contact email and the ids are removed; the K2 details 90 days; backups keep older copies until they expire. Only Alakazam Labs staff read them.
+On this server: rows are deleted 90 days after they are refused, cancelled or failed, and a sent one once this server stops asking about it and its last news is 90 days old; the K2 details that were sent are cleared 7 days after sending. At Alakazam Labs: submissions 12 months, then the server's label, the contact email and the ids are removed; the K2 details 90 days; backups keep older copies until they expire. Only Alakazam Labs staff read them.
 --- stderr
 --- requests

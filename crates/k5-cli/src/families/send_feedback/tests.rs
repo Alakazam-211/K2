@@ -147,6 +147,75 @@ fn the_list_and_the_result() {
 }
 
 #[test]
+fn the_replies_page_and_what_mark_read_sends() {
+    let none = replies_reader(br#"{"tickets":[],"unread":0}"#, false);
+    assert_eq!(none.stdout, b("No replies from the K2 team yet.\n"));
+    let none = replies_reader(br#"{"tickets":[]}"#, true);
+    assert_eq!(none.stdout, b("No unread replies from the K2 team.\n"));
+    let body = br#"{"tickets":[{"ticketId":"t1","clientId":"pf_1","status":"fixed","statusLine":"Fixed in 0.46.21","closed":true,"canReply":false,"unread":1,"feedback":{"text":"The tab   froze when I opened a big log file and it never came back after a minute"},"replies":[{"replyId":"r0","kind":"reply","createdAt":0,"author":"Ada","text":"Looking.","unread":false},{"replyId":"r1","kind":"status","createdAt":0,"author":null,"text":null,"statusLine":"Fixed in 0.46.21","unread":true}],"answers":[{"messageId":"pfm_1","createdAt":0,"text":"Thanks!\nIt works.","state":"sent"}]}],"unread":1}"#;
+    let page = replies_reader(body, false);
+    let when = p::local_time(&Value::Float(0.0), "%Y-%m-%d %H:%M", 1).unwrap();
+    assert_eq!(
+        page.stdout,
+        b(&format!("t1  Fixed in 0.46.21  your feedback pf_1  (1 unread)\n  you wrote: The tab froze when I opened a big log file and it never c...\n  {when}  Ada\n    Looking.\n  {when}  status: Fixed in 0.46.21  (new)\n  {when}  you answered (sent)\n    Thanks!\n    It works.\n  Still happening? k2 send-feedback \"<what you see now>\" --follows t1\n"))
+    );
+    assert_eq!(unread_ids(body).unwrap().as_deref(), Some(r#"{"replyIds": ["r1"]}"#));
+    assert_eq!(unread_ids(br#"{"tickets":[]}"#).unwrap(), None);
+    // An open one offers the answer; no status yet says so.
+    let open = replies_reader(br#"{"tickets":[{"ticketId":"t2","clientId":"pf_2","canReply":true,"replies":[]}]}"#, false);
+    assert_eq!(
+        open.stdout,
+        b("t2  no status yet  your feedback pf_2\n  Answer: k2 send-feedback reply pf_2 \"<your answer>\"\n")
+    );
+    // A reply whose text isn't a string: Python's AttributeError at its line.
+    let bad = replies_reader(br#"{"tickets":[{"ticketId":"t","status":"new","clientId":"c","replies":[{"createdAt":0,"author":"x","text":5}]}]}"#, false);
+    assert_eq!(bad.stderr, traceback(&[(22, "<module>")], "AttributeError: 'int' object has no attribute 'split'"));
+}
+
+#[test]
+fn the_list_and_show_carry_the_news() {
+    let l = list_reader(br#"{"items":[{"id":"pf_1","createdAt":0,"state":"sent","category":"bug","text":"x","mine":true,"statusLine":"Planned for 0.46.21","replyCount":2,"unreadReplies":1}]}"#);
+    let when = p::local_time(&Value::Float(0.0), "%Y-%m-%d %H:%M", 1).unwrap();
+    assert_eq!(
+        l.stdout,
+        format!("pf_1  sent      bug    {when}  x\n    status: Planned for 0.46.21\n    replies: 2  (1 new)\n")
+    );
+    let s = show_reader(br#"{"item":{"id":"pf_1","state":"sent","category":"bug","text":"x","statusLine":"Needs more from you","canReply":true,"news":[{"kind":"reply","at":0,"author":"Staff","text":"Which version?","unread":true},{"kind":"answer","at":0,"author":"the owner","text":"0.46.20","state":"queued"},{"kind":"status","at":0,"statusLine":"Needs more from you"}]}}"#);
+    assert!(
+        s.stdout.ends_with(&b(&format!("\nStatus: Needs more from you\n  {when}  Staff  (new)\n    Which version?\n  {when}  answer from the owner (queued)\n    0.46.20\n  {when}  status: Needs more from you\nAnswer it: k2 send-feedback reply pf_1 \"<your answer>\"\n"))),
+        "{}",
+        s.stdout
+    );
+    let closed = show_reader(br#"{"item":{"id":"pf_1","state":"sent","category":"bug","text":"x","statusLine":"Won't fix","closed":true,"ticketId":"t1","news":[]}}"#);
+    assert!(closed.stdout.ends_with(&b("\nStatus: Won't fix\nStill happening? k2 send-feedback \"<what you see now>\" --follows t1\n")), "{}", closed.stdout);
+    let bad = show_reader(br#"{"item":{"id":"pf_1","state":"sent","category":"bug","news":[{"kind":"reply","at":0,"text":5}]}}"#);
+    assert_eq!(bad.stderr, traceback(&[(42, "<module>")], "AttributeError: 'int' object has no attribute 'split'"));
+}
+
+#[test]
+fn a_reply_s_words_and_its_line() {
+    let parse = |w: &[&str]| parse_reply(w, &mut || b"from stdin\n".to_vec());
+    assert_eq!(parse(&["pf_1", "more detail"]), Ok(("pf_1".into(), b"more detail".to_vec(), false)));
+    assert_eq!(parse(&["pf_1", "-", "--json"]), Ok(("pf_1".into(), b"from stdin\n".to_vec(), true)));
+    let usage = Err(b("usage: k2 send-feedback reply <id> \"<text>\" (or - for stdin) [--json]"));
+    for words in [&[][..], &["pf_1"], &["pf_1", "  "], &["pf_1", "a", "b"], &["-", "x"], &["pf_1", "x", "-"], &["pf_1", "--bogus", "x"]] {
+        assert_eq!(parse(words), usage, "{words:?}");
+    }
+    let r = reply_reader(br#"{"id":"pf_1","messageId":"pfm_1","message":"Saved on this server; your answer goes to them as soon as it can."}"#);
+    assert_eq!(
+        r.stdout,
+        b("Saved on this server; your answer goes to them as soon as it can. (pfm_1)\n  Check it with: k2 send-feedback show pf_1\n")
+    );
+}
+
+#[test]
+fn follows_is_read_like_the_shell() {
+    assert_eq!(report(&["--follows", "t-1", "x"]).unwrap().follows, "t-1");
+    assert_eq!(report(&["--follows=t-2", "x"]).unwrap().follows, "t-2");
+    assert_eq!(report(&["x", "--follows"]), Err(b("usage: --follows <ticket id> (k2 send-feedback replies)")));
+}
+
+#[test]
 fn surrogateescape() {
     let v = cp::env_text(b"a\xffb\"");
     assert_eq!(
@@ -179,5 +248,5 @@ fn the_session_rule_is_the_shell_s() {
             "{line:?}"
         );
     }
-    assert_eq!(text.matches("_sf_call ").count() - 1, 7);
+    assert_eq!(text.matches("_sf_call ").count() - 1, 10);
 }

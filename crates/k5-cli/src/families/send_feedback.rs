@@ -6,8 +6,15 @@
 //!    virtual desktop's guard stops them. It is an open tool.
 //! 2. The verb:
 //!    - none: the help on stderr, exit 2; `help`: the help.
-//!    - `list [--state S] [--json]`, `show <id> [--json]`, `retry <id>`,
-//!      `cancel <id>`: one request each.
+//!    - `list [--state S] [--json]`, `show <id> [--json]` (each with the
+//!      makers' status and replies, 0.46.20), `retry <id>`, `cancel <id>`,
+//!      `reply <id> "<text>" [--json]` (`-`: stdin; 0.46.20): one request
+//!      each.
+//!    - `replies [--unread] [--mark-read] [--json]`: the read, then the
+//!      POST marking the unread ones shown.
+//!    - `replies [--unread] [--mark-read] [--json]` (0.46.19): what K2's
+//!      team answered, then with `--mark-read` one POST naming the unread
+//!      ones shown (none: no POST).
 //!    - `settings [--enabled on|off] [--agents off|cli|all] [--attach
 //!      <parts>] [--agent-diagnostics on|off] [--json]`: a read, or a
 //!      write (after a read that tells an older server apart when the
@@ -56,10 +63,21 @@ const LIST_USAGE: &str = concat!(
     " send-feedback list [--state S] [--json]"
 );
 const SHOW_USAGE: &str = concat!("usage: ", cli_name!(), " send-feedback show <id> [--json]");
+const REPLIES_USAGE: &str = concat!(
+    "usage: ",
+    cli_name!(),
+    " send-feedback replies [--unread] [--mark-read] [--json]"
+);
 const SETTINGS_USAGE: &str = concat!(
     "usage: ",
     cli_name!(),
     " send-feedback settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off] [--json]"
+);
+/// `_sf_reply_usage_line`.
+const REPLY_USAGE: &str = concat!(
+    "usage: ",
+    cli_name!(),
+    " send-feedback reply <id> \"<text>\" (or - for stdin) [--json]"
 );
 
 /// `_sf_session_token`'s line: a session with no passport.
@@ -114,6 +132,8 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         "show" => show_one(&mut ctx, rest),
         "retry" | "cancel" => transition(&mut ctx, first, rest),
         "settings" => settings(&mut ctx, rest),
+        "replies" => replies(&mut ctx, rest),
+        "reply" => reply(&mut ctx, rest),
         _ => send(&mut ctx, &words),
     };
     Some(cp::close(ctx, exit))
@@ -143,6 +163,8 @@ pub struct Report {
     pub category: String,
     pub scope: String,
     pub command: String,
+    /// `--follows <ticket>`: "still happening" after that ticket closed.
+    pub follows: String,
     pub diag: bool,
     pub preview: bool,
     pub yes: bool,
@@ -184,6 +206,16 @@ pub fn parse_report(words: &[&str], stdin: &mut dyn FnMut() -> Vec<u8>) -> Resul
                 have_command = true;
                 i += 2;
             }
+            "--follows" => {
+                r.follows = next
+                    .ok_or(concat!(
+                        "usage: --follows <ticket id> (",
+                        cli_name!(),
+                        " send-feedback replies)"
+                    ))?
+                    .into();
+                i += 2;
+            }
             "--diagnostics" => {
                 r.diag = true;
                 i += 1;
@@ -218,6 +250,10 @@ pub fn parse_report(words: &[&str], stdin: &mut dyn FnMut() -> Vec<u8>) -> Resul
             }
             w if w.starts_with("--category=") => {
                 r.category = w["--category=".len()..].into();
+                i += 1;
+            }
+            w if w.starts_with("--follows=") => {
+                r.follows = w["--follows=".len()..].into();
                 i += 1;
             }
             w if w.starts_with("--scope=") => {
@@ -360,6 +396,7 @@ fn send(ctx: &mut Ctx, words: &[&str]) -> Exit {
         ("category", &r.category),
         ("scope", &r.scope),
         ("command", &r.command),
+        ("follows", &r.follows),
         ("locale", &locale),
     ] {
         if !v.is_empty() {
@@ -643,10 +680,260 @@ pub fn list_reader(body: &[u8]) -> Shown {
                     o.line(&p::concat("    ", &m, 17)?);
                 }
             }
+            // The makers' news (0.46.20).
+            if p::truthy(&p::dget(&it, "statusLine", 18)?) {
+                let s = p::idx(&it, "statusLine", 19)?;
+                o.line(&format!("    status: {}", py::str_of(&s)));
+            }
+            if p::truthy(&p::dget(&it, "replyCount", 20)?) {
+                let n = p::idx(&it, "replyCount", 21)?;
+                let new = if p::truthy(&p::dget(&it, "unreadReplies", 21)?) {
+                    format!("  ({} new)", py::str_of(&p::idx(&it, "unreadReplies", 21)?))
+                } else {
+                    String::new()
+                };
+                o.line(&format!("    replies: {}{new}", py::str_of(&n)));
+            }
         }
         Ok(Exit::Ok)
     })();
     o.done(r)
+}
+
+/// `_sf_replies`: the read, its page (or the answer with `--json`), then
+/// with `--mark-read` the POST naming the unread replies shown.
+fn replies(ctx: &mut Ctx, rest: &[&str]) -> Exit {
+    let (mut unread, mut json_out, mut mark) = (false, false, false);
+    for w in rest {
+        match *w {
+            "--unread" => unread = true,
+            "--mark-read" => mark = true,
+            "--json" => json_out = true,
+            _ => return usage(REPLIES_USAGE),
+        }
+    }
+    let q = if unread { "unread=1" } else { "" };
+    let body = match sf_call(ctx, false, "/cli/product-feedback/replies", q) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    if json_out {
+        let e = body_line(&body);
+        if e != Exit::Ok {
+            return e;
+        }
+    } else if let Err(e) = show(&replies_reader(&body, unread)) {
+        return e;
+    }
+    if !mark {
+        return Exit::Ok;
+    }
+    let payload = match unread_ids(&body) {
+        Ok(Some(p)) => p,
+        Ok(None) => return Exit::Ok,
+        Err(e) => return raised(&e),
+    };
+    match sf_call(ctx, true, "/cli/product-feedback/replies/read", &payload) {
+        Ok(_) => Exit::Ok,
+        Err(e) => e,
+    }
+}
+
+/// The `replies` reader; `unread` is `$unread` (`sys.argv[1] == "1"`).
+pub fn replies_reader(body: &[u8], unread: bool) -> Shown {
+    let mut o = Out::default();
+    let r = (|| {
+        let v = p::load(body, 3)?;
+        let tickets = p::or(p::dget(&v, "tickets", 4)?, p::empty_list());
+        if !p::truthy(&tickets) {
+            o.line(&if unread {
+                format!("No unread replies from the {PRODUCT} team.")
+            } else {
+                format!("No replies from the {PRODUCT} team yet.")
+            });
+            return Ok(Exit::Ok);
+        }
+        for t in p::iter(&tickets, 8)? {
+            let n = p::or(p::dget(&t, "unread", 9)?, Value::Int("0".into()));
+            let (id, st, cid) = (
+                p::idx(&t, "ticketId", 10)?,
+                p::or(p::dget(&t, "statusLine", 10)?, p::text("no status yet")),
+                p::idx(&t, "clientId", 10)?,
+            );
+            let count = if p::truthy(&n) {
+                format!("  ({} unread)", py::str_of(&n))
+            } else {
+                String::new()
+            };
+            o.line(&format!(
+                "{}  {}  your feedback {}{count}",
+                py::str_of(&id),
+                py::str_of(&st),
+                py::str_of(&cid)
+            ));
+            let f = p::or(p::dget(&t, "feedback", 11)?, Value::Object(vec![]));
+            if p::truthy(&p::dget(&f, "text", 12)?) {
+                let text = p::idx(&f, "text", 13)?;
+                if !matches!(text, Value::Str(_)) {
+                    return Err(Raise::no_attribute(13, &text, "split"));
+                }
+                let text = squeeze(&py::str_of(&text));
+                let text = if text.chars().count() <= 60 {
+                    text
+                } else {
+                    text.chars().take(57).collect::<String>() + "..."
+                };
+                o.line(&format!("  you wrote: {text}"));
+            }
+            let list = p::or(p::dget(&t, "replies", 15)?, p::empty_list());
+            for r in p::iter(&list, 15)? {
+                let at = per_1000(&p::idx(&r, "createdAt", 16)?, 16)?;
+                let when = p::local_time(&Value::Float(at), "%Y-%m-%d %H:%M", 16)?;
+                let tag = if p::truthy(&p::dget(&r, "unread", 17)?) {
+                    "  (new)"
+                } else {
+                    ""
+                };
+                if p::dget(&r, "kind", 18)? == p::text("status") {
+                    let line = p::dget_or(&r, "statusLine", p::text(""), 19)?;
+                    o.line(&format!("  {when}  status: {}{tag}", py::str_of(&line)));
+                    continue;
+                }
+                let author = p::idx(&r, "author", 21)?;
+                o.line(&format!("  {when}  {}{tag}", py::str_of(&author)));
+                let text = p::idx(&r, "text", 22)?;
+                if !matches!(text, Value::Str(_)) {
+                    return Err(Raise::no_attribute(22, &text, "split"));
+                }
+                for line in py::str_of(&text).split('\n') {
+                    o.line(&format!("    {line}"));
+                }
+            }
+            let answers = p::or(p::dget(&t, "answers", 24)?, p::empty_list());
+            for a in p::iter(&answers, 24)? {
+                let at = per_1000(&p::idx(&a, "createdAt", 25)?, 25)?;
+                let when = p::local_time(&Value::Float(at), "%Y-%m-%d %H:%M", 25)?;
+                let st = p::dget_or(&a, "state", p::text(""), 26)?;
+                o.line(&format!("  {when}  you answered ({})", py::str_of(&st)));
+                let text = p::idx(&a, "text", 27)?;
+                if !matches!(text, Value::Str(_)) {
+                    return Err(Raise::no_attribute(27, &text, "split"));
+                }
+                for line in py::str_of(&text).split('\n') {
+                    o.line(&format!("    {line}"));
+                }
+            }
+            if p::truthy(&p::dget(&t, "canReply", 29)?) {
+                let cid = p::idx(&t, "clientId", 30)?;
+                o.line(&format!(
+                    concat!(
+                        "  Answer: ",
+                        cli_name!(),
+                        " send-feedback reply {} \"<your answer>\""
+                    ),
+                    py::str_of(&cid)
+                ));
+            } else if p::truthy(&p::dget(&t, "closed", 31)?) {
+                let id = p::idx(&t, "ticketId", 32)?;
+                o.line(&format!(
+                    concat!(
+                        "  Still happening? ",
+                        cli_name!(),
+                        " send-feedback \"<what you see now>\" --follows {}"
+                    ),
+                    py::str_of(&id)
+                ));
+            }
+        }
+        Ok(Exit::Ok)
+    })();
+    o.done(r)
+}
+
+/// What `_sf_reply` read of its words: `(id, text, json)`, or the usage
+/// line (exit 2). `stdin` is read for a `-`.
+pub fn parse_reply(words: &[&str], stdin: &mut dyn FnMut() -> Vec<u8>) -> Result<(String, Vec<u8>, bool), String> {
+    let (mut id, mut text, mut have_text, mut json_out) = (String::new(), Vec::new(), false, false);
+    for w in words {
+        match *w {
+            "--json" => json_out = true,
+            "-" => {
+                if id.is_empty() || have_text {
+                    return Err(REPLY_USAGE.into());
+                }
+                text = stdin();
+                have_text = true;
+            }
+            w if w.starts_with('-') => return Err(REPLY_USAGE.into()),
+            w => {
+                if id.is_empty() {
+                    id = w.to_string();
+                } else if !have_text {
+                    text = w.as_bytes().to_vec();
+                    have_text = true;
+                } else {
+                    return Err(REPLY_USAGE.into());
+                }
+            }
+        }
+    }
+    if id.is_empty() || !have_text || blank(&text) {
+        return Err(REPLY_USAGE.into());
+    }
+    Ok((id, text, json_out))
+}
+
+/// `_sf_reply`: the POST, then its line (or the answer with `--json`).
+fn reply(ctx: &mut Ctx, rest: &[&str]) -> Exit {
+    let (id, text, json_out) = match parse_reply(rest, &mut || crate::prompt::read_all_stdin().expose().to_vec()) {
+        Ok(r) => r,
+        Err(line) => return usage(&line),
+    };
+    let payload = Value::Object(vec![(json::Text::from("id"), p::text(&id)), (json::Text::from("text"), env_text(&text))]);
+    let payload = json::to_string(&payload, &Options::default()).expect("json.dumps of strings");
+    let body = match sf_call(ctx, true, "/cli/product-feedback/reply", &payload) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    if json_out {
+        return body_line(&body);
+    }
+    reply_reader(&body).print()
+}
+
+/// The `reply` reader.
+pub fn reply_reader(body: &[u8]) -> Shown {
+    let mut o = Out::default();
+    let r = (|| {
+        let v = p::load(body, 3)?;
+        let (m, mid) = (p::idx(&v, "message", 4)?, p::idx(&v, "messageId", 4)?);
+        o.line(&format!("{} ({})", py::str_of(&m), py::str_of(&mid)));
+        let id = p::idx(&v, "id", 5)?;
+        o.line(&format!(concat!("  Check it with: ", cli_name!(), " send-feedback show {}"), py::str_of(&id)));
+        Ok(Exit::Ok)
+    })();
+    o.done(r)
+}
+
+/// `--mark-read`'s payload: `json.dumps({"replyIds": [...]})` of the
+/// unread replies in the answer, or `None` (Python printed nothing).
+pub fn unread_ids(body: &[u8]) -> Result<Option<String>, Raise> {
+    let v = p::load(body, 3)?;
+    let mut ids = Vec::new();
+    for t in p::iter(&p::or(p::dget(&v, "tickets", 4)?, p::empty_list()), 4)? {
+        for r in p::iter(&p::or(p::dget(&t, "replies", 4)?, p::empty_list()), 4)? {
+            if p::truthy(&p::dget(&r, "unread", 4)?) {
+                ids.push(p::idx(&r, "replyId", 4)?);
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let payload = Value::Object(vec![(json::Text::from("replyIds"), Value::Array(ids))]);
+    json::to_string(&payload, &Options::default())
+        .map(Some)
+        .map_err(|e| Raise::at(6, format!("ValueError: {e}")))
 }
 
 fn show_one(ctx: &mut Ctx, rest: &[&str]) -> Exit {
@@ -769,6 +1056,53 @@ pub fn show_reader(body: &[u8]) -> Shown {
                 ));
                 o.line(&py::str_of(&p::dget_or(&s, "text", p::text(""), 27)?));
             }
+        }
+        // The makers' news (0.46.20).
+        let news = p::or(p::dget(&it, "news", 28)?, p::empty_list());
+        let status = p::dget(&it, "statusLine", 29)?;
+        if p::truthy(&status) || p::truthy(&news) {
+            o.line("");
+            let s = p::or(p::dget(&it, "statusLine", 31)?, p::text("no answer yet"));
+            o.line(&format!("Status: {}", py::str_of(&s)));
+        }
+        for n in p::iter(&news, 32)? {
+            let at = per_1000(&p::idx(&n, "at", 33)?, 33)?;
+            let when = p::local_time(&Value::Float(at), "%Y-%m-%d %H:%M", 33)?;
+            let kind = p::dget(&n, "kind", 34)?;
+            if kind == p::text("status") {
+                let line = p::dget_or(&n, "statusLine", p::text(""), 36)?;
+                o.line(&format!("  {when}  status: {}", py::str_of(&line)));
+                continue;
+            }
+            if kind == p::text("answer") {
+                let who = p::dget_or(&n, "author", p::text(""), 39)?;
+                let st = p::dget_or(&n, "state", p::text(""), 39)?;
+                o.line(&format!("  {when}  answer from {} ({})", py::str_of(&who), py::str_of(&st)));
+            } else {
+                let who = p::dget_or(&n, "author", p::text(""), 41)?;
+                let tag = if p::truthy(&p::dget(&n, "unread", 41)?) { "  (new)" } else { "" };
+                o.line(&format!("  {when}  {}{tag}", py::str_of(&who)));
+            }
+            let text = p::or(p::dget(&n, "text", 42)?, p::text(""));
+            if !matches!(text, Value::Str(_)) {
+                return Err(Raise::no_attribute(42, &text, "split"));
+            }
+            for line in py::str_of(&text).split('\n') {
+                o.line(&format!("    {line}"));
+            }
+        }
+        if p::truthy(&p::dget(&it, "canReply", 44)?) {
+            let id = p::idx(&it, "id", 45)?;
+            o.line(&format!(
+                concat!("Answer it: ", cli_name!(), " send-feedback reply {} \"<your answer>\""),
+                py::str_of(&id)
+            ));
+        } else if p::truthy(&p::dget(&it, "closed", 46)?) && p::truthy(&p::dget(&it, "ticketId", 46)?) {
+            let t = p::idx(&it, "ticketId", 47)?;
+            o.line(&format!(
+                concat!("Still happening? ", cli_name!(), " send-feedback \"<what you see now>\" --follows {}"),
+                py::str_of(&t)
+            ));
         }
         Ok(Exit::Ok)
     })();

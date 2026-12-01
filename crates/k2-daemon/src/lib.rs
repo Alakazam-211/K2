@@ -251,6 +251,7 @@ pub mod socket_access;
 // drain and `/cli/product-feedback/*`. Not the tickets.
 pub mod product_feedback_diag;
 pub mod product_feedback_drain;
+pub mod product_feedback_replies;
 pub mod product_feedback_routes;
 pub mod project_config_routes;
 pub mod project_group_member_view_routes;

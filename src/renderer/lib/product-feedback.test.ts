@@ -18,8 +18,15 @@ vi.mock('@/lib/daemon-cli', () => ({
 }))
 
 import {
+  CLOSED_STATUSES,
   CONTACT_ADDRESS,
+  PRODUCT_FEEDBACK_REPLIES_FEATURE,
   PRODUCT_FEEDBACK_SCREENSHOT_FEATURE,
+  fetchReplies,
+  linkify,
+  markRepliesRead,
+  parseReplies,
+  ticketChip,
   feedbackAsText,
   fetchScreenshotDraft,
   fetchSentScreenshot,
@@ -29,6 +36,8 @@ import {
   parseSettings,
   refusalMessage,
   sendFeedback,
+  sendReply,
+  statusLine,
   stateChip,
   uploadScreenshot,
   utf8Bytes,
@@ -171,5 +180,153 @@ describe('product-feedback screenshot client (prd-feedback-screenshot-v1)', () =
     expect(it?.hasScreenshot).toBe(true)
     expect(it?.screenshot).toEqual({ bytes: 10, width: 3, height: 2, source: 'window', capture: 'page', onBox: false })
     expect(parseItem({ id: 'pf_3', screenshot: { source: 'weird', capture: 'native' } })?.screenshot).toEqual({ bytes: 0, width: 0, height: 0, source: 'file', capture: null, onBox: false })
+  })
+})
+
+describe('the makers\' news (product-feedback-replies-v1)', () => {
+  beforeEach(() => {
+    h.calls = []
+    h.answer = null
+  })
+
+  it('names the feature key the daemon lists', () => {
+    expect(PRODUCT_FEEDBACK_REPLIES_FEATURE).toBe('product-feedback-replies-v1')
+  })
+
+  it('reads the answer defensively: messages, status changes and answers; unread from the replies', () => {
+    const r = parseReplies({
+      tickets: [
+        {
+          ticketId: 't-1',
+          clientId: 'pf_1',
+          status: 'fixed',
+          statusLine: 'Fixed in 0.46.21',
+          closed: true,
+          canReply: false,
+          unread: 99,
+          feedback: { id: 'pf_1', category: 'weird', text: 'it broke', createdAt: 5 },
+          replies: [
+            { replyId: 'r-1', kind: 'reply', createdAt: 9, author: '', text: 'Which version?', status: 'need_more_info', unread: true },
+            { replyId: '', text: 'no id' },
+            { replyId: 'r-2', text: '' },
+            { replyId: 'r-3', createdAt: 'x', text: 'ok', status: 'shipped', unread: 'yes' },
+            { replyId: 'r-5', kind: 'status', createdAt: 12, author: 'x', text: 'x', status: 'fixed', version: '0.46.21', unread: true },
+          ],
+          answers: [
+            { messageId: 'pfm_1', createdAt: 10, text: '0.46.20', state: 'sent' },
+            { messageId: '', text: 'no id' },
+            { messageId: 'pfm_2', createdAt: 11, text: 'more', state: 'weird', errorMessage: 'waiting' },
+          ],
+        },
+        { ticketId: '', replies: [{ replyId: 'r', text: 'x' }] },
+        { ticketId: 't-empty', replies: [] },
+        { ticketId: 't-2', status: 'shipped', replies: [{ replyId: 'r-4', text: 'hi' }] },
+        { ticketId: 't-3', status: null, canReply: true, replies: [], answers: [{ messageId: 'pfm_3', createdAt: 1, text: 'first', state: 'queued' }] },
+        'junk',
+      ],
+    })
+    expect(r.tickets.map((t) => t.ticketId)).toEqual(['t-1', 't-2', 't-3'])
+    const t = r.tickets[0]
+    expect(t.replies.map((x) => x.replyId)).toEqual(['r-1', 'r-3', 'r-5'])
+    expect(t.replies[0]).toEqual({
+      replyId: 'r-1',
+      kind: 'reply',
+      createdAt: 9,
+      author: 'K2 team',
+      text: 'Which version?',
+      status: 'need_more_info',
+      statusLine: 'Needs more from you',
+      unread: true,
+    })
+    expect(t.replies[1]).toMatchObject({ kind: 'reply', createdAt: 0, status: 'unknown', unread: false })
+    expect(t.replies[2]).toEqual({
+      replyId: 'r-5',
+      kind: 'status',
+      createdAt: 12,
+      author: '',
+      text: '',
+      status: 'fixed',
+      statusLine: 'Fixed in 0.46.21',
+      unread: true,
+    })
+    expect(t.answers).toEqual([
+      { messageId: 'pfm_1', createdAt: 10, text: '0.46.20', state: 'sent', errorMessage: null },
+      { messageId: 'pfm_2', createdAt: 11, text: 'more', state: 'queued', errorMessage: 'waiting' },
+    ])
+    expect(t).toMatchObject({ status: 'fixed', statusLine: 'Fixed in 0.46.21', closed: true, canReply: false, unread: 2 })
+    expect(t.feedback).toEqual({ id: 'pf_1', category: 'other', text: 'it broke', createdAt: 5 })
+    expect(r.tickets[1]).toMatchObject({ status: 'unknown', statusLine: 'Updated', closed: false, feedback: null, clientId: '' })
+    expect(r.tickets[2]).toMatchObject({ status: null, statusLine: null, canReply: true, replies: [] })
+    expect(r.unread).toBe(2)
+    expect(parseReplies(null)).toEqual({ tickets: [], unread: 0 })
+  })
+
+  it('words and tones a status as the person reads it', () => {
+    expect(statusLine('fixed', '0.46.21')).toBe('Fixed in 0.46.21')
+    expect(statusLine('planned', null)).toBe('Planned')
+    expect(statusLine('need_more_info')).toBe('Needs more from you')
+    expect(ticketChip({ status: 'fixed', statusLine: 'Fixed in 0.46.21' })).toEqual({ label: 'Fixed in 0.46.21', tone: 'ok' })
+    expect(ticketChip({ status: 'need_more_info', statusLine: null })).toEqual({ label: 'Needs more from you', tone: 'warn' })
+    expect(ticketChip({ status: 'wont_fix', statusLine: 'Won’t fix' }).tone).toBe('muted')
+    expect(ticketChip({ status: null, statusLine: null }).label).toBe('No answer yet')
+    expect(CLOSED_STATUSES).toEqual(['fixed', 'wont_fix', 'duplicate'])
+  })
+
+  it('answers with exactly {id, text} and reads the message id back', async () => {
+    h.answer = { ok: true, id: 'pf_1', messageId: 'pfm_9', state: 'queued' }
+    await expect(sendReply(scope, 'pf_1', 'more detail')).resolves.toEqual({ messageId: 'pfm_9', state: 'queued' })
+    expect(h.calls).toEqual([{ method: 'POST', route: 'product-feedback/reply', arg: { id: 'pf_1', text: 'more detail' } }])
+    h.calls = []
+    h.answer = { ok: true }
+    await expect(sendReply(scope, 'pf_1', 'x')).rejects.toThrow('without a message id')
+  })
+
+  it('makes only https links with a host clickable, trailing punctuation left as text', () => {
+    expect(linkify('See https://k2.dev/notes. Thanks!')).toEqual([
+      { kind: 'text', text: 'See ' },
+      { kind: 'link', text: 'https://k2.dev/notes', href: 'https://k2.dev/notes' },
+      { kind: 'text', text: '. Thanks!' },
+    ])
+    for (const t of ['http://k2.dev', 'javascript:alert(1)', 'file:///etc/passwd', 'mailto:a@b.co', 'https://', 'k2.dev']) {
+      expect(linkify(t).filter((p) => p.kind === 'link'), t).toEqual([])
+      expect(linkify(t).map((p) => p.text).join(''), t).toBe(t)
+    }
+    expect(linkify('(https://a.test/x?y=1), https://b.test')).toEqual([
+      { kind: 'text', text: '(' },
+      { kind: 'link', text: 'https://a.test/x?y=1', href: 'https://a.test/x?y=1' },
+      { kind: 'text', text: '), ' },
+      { kind: 'link', text: 'https://b.test', href: 'https://b.test' },
+    ])
+    expect(linkify('<https://a.test">x')).toEqual([
+      { kind: 'text', text: '<' },
+      { kind: 'link', text: 'https://a.test', href: 'https://a.test' },
+      { kind: 'text', text: '">x' },
+    ])
+    expect(linkify('')).toEqual([])
+  })
+
+  it('reads with open and unread only when asked, and marks read by id', async () => {
+    h.answer = { tickets: [], unread: 0 }
+    await fetchReplies(scope)
+    await fetchReplies(scope, { open: true, unread: true })
+    expect(h.calls).toEqual([
+      { method: 'GET', route: 'product-feedback/replies', arg: {} },
+      { method: 'GET', route: 'product-feedback/replies', arg: { open: '1', unread: '1' } },
+    ])
+    h.calls = []
+    expect(await markRepliesRead(scope, [])).toBe(0)
+    expect(h.calls).toEqual([])
+    h.answer = { marked: 2, unread: 1 }
+    expect(await markRepliesRead(scope, ['r-1', 'r-2'])).toBe(1)
+    expect(h.calls).toEqual([{ method: 'POST', route: 'product-feedback/replies/read', arg: { replyIds: ['r-1', 'r-2'] } }])
+  })
+
+  it('send carries follows only when given', async () => {
+    h.answer = { id: 'pf_1', state: 'queued' }
+    const base = { category: 'bug' as const, text: 't', contactEmail: null, client: 'desktop' as const, k2Version: null, locale: null, diagnostics: null }
+    await sendFeedback(scope, base)
+    await sendFeedback(scope, { ...base, follows: null })
+    await sendFeedback(scope, { ...base, follows: 't-1' })
+    expect(h.calls.map((c) => (c.arg as Record<string, unknown>).follows)).toEqual([undefined, undefined, 't-1'])
   })
 })

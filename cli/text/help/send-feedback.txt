@@ -1,10 +1,14 @@
 k2 send-feedback "<text>" [--category bug|idea|praise|other] [--scope cli|platform] [--command "<cmd>"]
-                 [--diagnostics | --diagnostics-preview] [--yes] [--json]
+                 [--follows <ticket>] [--diagnostics | --diagnostics-preview] [--yes] [--json]
 k2 send-feedback - [flags]                 the text from stdin
 k2 send-feedback list [--state queued|sending|sent|failed|refused|cancelled] [--json]
 k2 send-feedback show <id> [--json]
 k2 send-feedback retry <id>                a failed one goes back in the queue now
 k2 send-feedback cancel <id>               a queued one is not sent
+k2 send-feedback replies [--unread] [--mark-read] [--json]
+                                           what {company} answered, and each status
+k2 send-feedback reply <id> "<text>" [--json]
+                                           answer them about one you sent (- for stdin)
 k2 send-feedback settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all]
                           [--agent-diagnostics on|off] [--json]
 
@@ -44,6 +48,10 @@ addresses.
                          pass it with --diagnostics (there is no one to
                          ask); without a terminal and without --yes,
                          --diagnostics is a usage error (exit 2)
+  --follows <ticket>     "still happening": this one follows an earlier
+                         report of yours that {company} closed (its ticket
+                         id, from show or replies); one that isn't yours is
+                         bad_follows
   --json                 the saved row as JSON
 
 The plain output prints the id (pf_…) that show, retry and cancel take.
@@ -58,7 +66,35 @@ the last 90 days go back in the queue and leave oldest first. Retry puts any fai
 that failed for another reason (sending turned off, air-gap, no
 {login} pairing). A refused one (the service said no; the reason names why)
 is not retried: fix what it says and send a new one. Rows are deleted 90
-days after they are sent, refused, cancelled or failed.
+days after they are refused, cancelled or failed; a sent one stays while
+{company} may still answer it, and 90 days after its last news.
+
+{company} can answer what you sent, and tell you its status: received,
+needs more from you, planned (for a version), fixed (in a version), won't
+fix, or duplicate. This server asks for that news itself, naming only the
+reports it sent, with the same 5-minute {login} token as a send: once a
+day while it follows a report, when you run list or show (at most every 10
+minutes), and just after a send or an answer; never while sending is
+turned off, under air-gap or without {login}. It stops asking about a
+report 30 days after it was fixed, won't fix or duplicate, and a year
+after it was sent. list shows each report's status and replies; show has
+all of it, oldest first. You see the news on what you sent; the server's
+owner sees all of it; nobody else does, an Admin included. When news
+comes, an agent gets an inbox note (k2 inbox) and a person a notice.
+
+replies lists the same by ticket: the ticket id, its status, the start of
+what was sent, each reply with its time and author ((new) when unread),
+status changes, and your answers. --unread shows only new ones;
+--mark-read marks the ones shown as read (only those); --json is the
+daemon's answer.
+
+reply <id> "<text>" answers {company} about one you sent (- reads the
+text from stdin): only who sent it, or the server's owner. 1 to 4,000
+bytes, with values from the vault replaced, as a report; for an agent it
+counts toward the same limits. It is kept on this server and sent at once
+(queued with the reason while it can't be). Not for a closed one
+(ticket_closed): if it still happens, send new feedback with
+--follows <ticket>, which reopens it.
 
 settings with no flags shows this server's switches and "can send now":
 what agents may report (nothing, CLI problems, or anything about K2), the
@@ -94,17 +130,19 @@ again without --diagnostics. The details are printed for you too and the
 owner sees them in the Sent tab. When this server can't send at all,
 tell your human: they can email {contact_email}.
 
-Text that is exactly list, show, retry, cancel, settings or help, or
-starts with a dash: send it from stdin (echo "settings" | k2 send-feedback -).
+Text that is exactly list, show, retry, cancel, settings, replies, reply or
+help, or starts with a dash: send it from stdin (echo "settings" |
+k2 send-feedback -).
 
 Exit codes: 0 saved, sent or previewed; 1 this server needs an update
 for the flag; 2 a usage or input mistake (bad_category, text_required,
 text_too_long, command_required, bad_command, bad_scope, bad_attach_part,
-platform_needs_agents); 3 refused, nothing saved or changed: disabled,
+platform_needs_agents, bad_follows); 3 refused, nothing saved or changed: disabled,
 agents_off, scope_off, answer_agents_first, agent_limit (with retryAfterSecs),
 diagnostics_need_owner, needs_connect (this server isn't paired with
 {login}), airgap, settings_people_only, admin_only, not_found, wrong_state
-(retry on a row that isn't failed, cancel on one that isn't queued). A
+(retry on a row that isn't failed, cancel on one that isn't queued),
+not_your_report, not_sent_yet and ticket_closed (reply). A
 refusal prints one JSON line on stderr: {"error": <code>, "hint": <why>}.
 A later refusal by the service shows as refused in list. More:
 k2 study send-feedback.

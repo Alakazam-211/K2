@@ -7,7 +7,12 @@
 //   - ticking collects once; "Leave out" drops a section from what is sent,
 //     and the send names the preview by its draft id;
 //   - a server that can't send says why and offers Copy as text;
-//   - the Sent tab lists rows with their state and refetches on the event.
+//   - the Sent tab lists rows with their state and refetches on the event;
+//   - the makers' news (product-feedback-replies-v1, 0.46.20): under their row
+//     with the status, status changes and answers in time order, https://
+//     links only, marked read once shown, a reply box on an open report,
+//     "Still happening" sends a feedback that follows the ticket, and the
+//     button's badge counts the unread ones.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +20,7 @@ const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   calls: [] as Array<{ method: string; route: string; body?: unknown }>,
   items: [] as unknown[],
+  replies: { tickets: [] as unknown[], unread: 0 } as Record<string, unknown>,
   statusHandler: null as null | ((e: unknown) => void),
 }))
 
@@ -39,11 +45,13 @@ vi.mock('@/stores/session-events', () => ({
     }
   },
 }))
+vi.mock('@/lib/open-external-link', () => ({ openExternalLink: vi.fn(() => true) }))
 vi.mock('@/lib/daemon-cli', () => ({
-  daemonCliGet: vi.fn(async (_scope: unknown, route: string) => {
-    h.calls.push({ method: 'GET', route })
+  daemonCliGet: vi.fn(async (_scope: unknown, route: string, params?: unknown) => {
+    h.calls.push({ method: 'GET', route, body: params })
     if (route === 'product-feedback/settings') return h.settings
     if (route === 'product-feedback/list') return { items: h.items, all: false }
+    if (route === 'product-feedback/replies') return h.replies
     throw new Error(`unexpected GET ${route}`)
   }),
   daemonCliPost: vi.fn(async (_scope: unknown, route: string, body?: unknown) => {
@@ -60,6 +68,20 @@ vi.mock('@/lib/daemon-cli', () => ({
     }
     if (route === 'product-feedback/send') return { id: 'pf_0123456789012345678901', state: 'queued' }
     if (route === 'product-feedback/settings') return { ...h.settings, ...(body as object) }
+    if (route === 'product-feedback/replies/read') {
+      const ids = (body as { replyIds: string[] }).replyIds
+      for (const t of h.replies.tickets as Array<{ replies: Array<{ replyId: string; unread: boolean }> }>) {
+        for (const r of t.replies) if (ids.includes(r.replyId)) r.unread = false
+      }
+      return { marked: ids.length, unread: 0 }
+    }
+    if (route === 'product-feedback/reply') {
+      const b = body as { id: string; text: string }
+      for (const t of h.replies.tickets as Array<{ clientId: string; answers: unknown[] }>) {
+        if (t.clientId === b.id) t.answers = [...(t.answers ?? []), { messageId: 'pfm_new', createdAt: 30, text: b.text, state: 'queued' }]
+      }
+      return { ok: true, id: b.id, messageId: 'pfm_new', state: 'queued' }
+    }
     throw new Error(`unexpected POST ${route}`)
   }),
 }))
@@ -69,6 +91,8 @@ import SendFeedbackButton from './SendFeedbackButton'
 import SendFeedbackDialog from './SendFeedbackDialog'
 import { FeedbackIcon, TOP_BAR_ICON_ACTIVE_CLASS, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
 import { useSendFeedbackStore } from '@/stores/send-feedback'
+import { resetRepliesBadgeForTests, useFeedbackRepliesStore } from '@/stores/feedback-replies'
+import { openExternalLink } from '@/lib/open-external-link'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -90,7 +114,10 @@ beforeEach(() => {
   h.settings = { ...CAN_SEND }
   h.calls = []
   h.items = []
+  h.replies = { tickets: [], unread: 0 }
   h.statusHandler = null
+  resetRepliesBadgeForTests()
+  vi.mocked(openExternalLink).mockClear()
   useSendFeedbackStore.setState({ open: true, tab: 'send', openedFrom: 'Agents' })
 })
 
@@ -242,5 +269,210 @@ describe('the dialog', () => {
     })
     await waitFor(() => expect(h.calls.filter((c) => c.route === 'product-feedback/list').length).toBe(lists + 1))
     await waitFor(() => expect(screen.getAllByTestId('send-feedback-row')[0].getAttribute('data-state')).toBe('sent'))
+  })
+})
+
+const TICKET = 't-1'
+function ticket(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ticketId: TICKET,
+    clientId: 'pf_a',
+    status: 'fixed',
+    statusLine: 'Fixed in 0.46.21',
+    closed: true,
+    canReply: false,
+    unread: 1,
+    feedback: { id: 'pf_a', category: 'bug', text: 'first', createdAt: 1 },
+    replies: [
+      { replyId: 'r-1', kind: 'reply', createdAt: 10, author: 'Ada', text: 'Looking into it.', status: 'received', unread: false },
+      {
+        replyId: 'r-2',
+        kind: 'reply',
+        createdAt: 20,
+        author: 'Staff',
+        text: 'Fixed, notes at https://k2.dev/notes. Not http://plain.test or javascript:alert(1).',
+        status: 'fixed',
+        statusLine: 'Fixed in 0.46.21',
+        unread: true,
+      },
+    ],
+    answers: [],
+    ...over,
+  }
+}
+
+describe('the makers\' news in the Sent tab', () => {
+  it('shows them under their row with the status, links https only, and marks the shown ones read', async () => {
+    h.items = [{ id: 'pf_a', createdAt: 1, category: 'bug', text: 'first', state: 'sent', mine: true }]
+    h.replies = { tickets: [ticket()], unread: 1 }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getAllByTestId('send-feedback-reply')).toHaveLength(2))
+    const row = screen.getByTestId('send-feedback-row')
+    expect(row.querySelector('[data-testid="send-feedback-replies"]')?.getAttribute('data-ticket')).toBe(TICKET)
+    expect(screen.getByTestId('send-feedback-ticket-status').textContent).toBe('Fixed in 0.46.21')
+    // Only the https link is a link.
+    const links = Array.from(row.querySelectorAll('a'))
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://k2.dev/notes'])
+    expect(screen.getAllByTestId('send-feedback-reply-text')[1].textContent).toBe(
+      'Fixed, notes at https://k2.dev/notes. Not http://plain.test or javascript:alert(1).',
+    )
+    fireEvent.click(links[0])
+    expect(vi.mocked(openExternalLink)).toHaveBeenCalledWith('https://k2.dev/notes')
+    // Shown is read: one POST naming the unread one; it stays marked new here.
+    await waitFor(() => expect(posts('product-feedback/replies/read')).toEqual([{ replyIds: ['r-2'] }]))
+    await waitFor(() => expect(useFeedbackRepliesStore.getState().unread).toBe(0))
+    const replies = screen.getAllByTestId('send-feedback-reply')
+    expect(replies.map((r) => r.getAttribute('data-new'))).toEqual(['false', 'true'])
+    // Closed: Still happening once, under the report; no reply box.
+    expect(screen.getAllByTestId('send-feedback-still-happening')).toHaveLength(1)
+    expect(row.querySelector('[data-testid="send-feedback-replies"] [data-testid="send-feedback-still-happening"]')).toBeTruthy()
+    expect(screen.queryByTestId('send-feedback-reply-box')).toBeNull()
+  })
+
+  it('a status change and this server\'s answers show in time order, each answer with its state', async () => {
+    h.items = [{ id: 'pf_a', createdAt: 1, category: 'bug', text: 'first', state: 'sent', mine: true }]
+    h.replies = {
+      tickets: [
+        ticket({
+          status: 'need_more_info',
+          statusLine: 'Needs more from you',
+          closed: false,
+          canReply: true,
+          replies: [
+            { replyId: 'r-1', kind: 'reply', createdAt: 10, author: 'Staff', text: 'Which version?', status: 'need_more_info', unread: false },
+            { replyId: 'r-s', kind: 'status', createdAt: 40, status: 'planned', statusLine: 'Planned for 0.47.0', unread: false },
+          ],
+          answers: [
+            { messageId: 'pfm_1', createdAt: 20, text: '0.46.20', state: 'sent' },
+            { messageId: 'pfm_2', createdAt: 30, text: 'and on Linux', state: 'queued', errorMessage: "the service isn't reachable yet" },
+          ],
+        }),
+      ],
+      unread: 0,
+    }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getAllByTestId('send-feedback-answer')).toHaveLength(2))
+    const box = screen.getByTestId('send-feedback-replies')
+    const order = Array.from(box.querySelectorAll('[data-testid]'))
+      .map((e) => e.getAttribute('data-testid'))
+      .filter((t) => t === 'send-feedback-reply' || t === 'send-feedback-answer' || t === 'send-feedback-status-change')
+    expect(order).toEqual(['send-feedback-reply', 'send-feedback-answer', 'send-feedback-answer', 'send-feedback-status-change'])
+    expect(screen.getByTestId('send-feedback-status-change').textContent).toContain('Status: Planned for 0.47.0')
+    const answers = screen.getAllByTestId('send-feedback-answer')
+    expect(answers.map((a) => a.getAttribute('data-state'))).toEqual(['sent', 'queued'])
+    expect(answers[1].textContent).toContain("waiting: the service isn't reachable yet")
+    expect(screen.queryByTestId('send-feedback-still-happening')).toBeNull()
+  })
+
+  it('the reply box answers an open report and shows the answer', async () => {
+    h.items = [{ id: 'pf_a', createdAt: 1, category: 'bug', text: 'first', state: 'sent', mine: true }]
+    h.replies = {
+      tickets: [ticket({ status: 'need_more_info', statusLine: 'Needs more from you', closed: false, canReply: true, unread: 0 })],
+      unread: 0,
+    }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-reply-box')).toBeTruthy())
+    const send = screen.getByTestId('send-feedback-reply-send') as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    fireEvent.change(screen.getByTestId('send-feedback-reply-input'), { target: { value: '0.46.20 on macOS' } })
+    expect(send.disabled).toBe(false)
+    await act(async () => {
+      fireEvent.click(send)
+    })
+    await waitFor(() => expect(posts('product-feedback/reply')).toEqual([{ id: 'pf_a', text: '0.46.20 on macOS' }]))
+    await waitFor(() => expect(screen.getAllByTestId('send-feedback-answer')).toHaveLength(1))
+    expect(screen.getByTestId('send-feedback-answer').textContent).toContain('0.46.20 on macOS')
+    expect((screen.getByTestId('send-feedback-reply-input') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('the tab says how many are new, and nothing is marked read on the Send tab', async () => {
+    h.replies = { tickets: [ticket()], unread: 1 }
+    render(<SendFeedbackDialog />)
+    await waitFor(() =>
+      expect(Array.from(screen.getByTestId('send-feedback-tabs').querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+        'Send',
+        'Sent (1)',
+      ]),
+    )
+    expect(posts('product-feedback/replies/read')).toEqual([])
+  })
+
+  it('Still happening sends a new feedback that follows the ticket', async () => {
+    h.items = [{ id: 'pf_a', createdAt: 1, category: 'bug', text: 'first', state: 'sent', mine: true }]
+    h.replies = { tickets: [ticket()], unread: 1 }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-still-happening')).toBeTruthy())
+    fireEvent.click(screen.getByTestId('send-feedback-still-happening'))
+    expect(useSendFeedbackStore.getState().tab).toBe('send')
+    await waitFor(() => expect(screen.getByTestId('send-feedback-follows').textContent).toContain('closed (fixed in 0.46.21)'))
+    fireEvent.change(screen.getByTestId('send-feedback-text'), { target: { value: 'It froze again today.' } })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-feedback-send'))
+    })
+    await waitFor(() => expect(posts('product-feedback/send')).toHaveLength(1))
+    expect(posts('product-feedback/send')[0]).toMatchObject({ text: 'It froze again today.', follows: TICKET })
+  })
+
+  it('"Send it as new feedback instead" drops the link', async () => {
+    h.items = [{ id: 'pf_a', createdAt: 1, category: 'bug', text: 'first', state: 'sent', mine: true }]
+    h.replies = { tickets: [ticket()], unread: 0 }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-still-happening')).toBeTruthy())
+    fireEvent.click(screen.getByTestId('send-feedback-still-happening'))
+    await waitFor(() => expect(screen.getByTestId('send-feedback-follows-clear')).toBeTruthy())
+    fireEvent.click(screen.getByTestId('send-feedback-follows-clear'))
+    expect(screen.queryByTestId('send-feedback-follows')).toBeNull()
+    fireEvent.change(screen.getByTestId('send-feedback-text'), { target: { value: 'unrelated' } })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-feedback-send'))
+    })
+    await waitFor(() => expect(posts('product-feedback/send')).toHaveLength(1))
+    expect((posts('product-feedback/send')[0] as Record<string, unknown>).follows).toBeUndefined()
+  })
+
+  it('a reply whose feedback this server no longer lists is shown on its own', async () => {
+    h.items = []
+    h.replies = { tickets: [ticket({ clientId: 'pf_gone', feedback: null, closed: false, status: 'planned', statusLine: 'Planned for 0.47.0' })], unread: 1 }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-ticket')).toBeTruthy())
+    expect(screen.getByTestId('send-feedback-ticket').textContent).toContain('Feedback sent from this server earlier')
+    expect(screen.getByTestId('send-feedback-ticket-status').textContent).toBe('Planned for 0.47.0')
+    expect(screen.queryByTestId('send-feedback-still-happening')).toBeNull()
+  })
+
+  it('the button counts unread replies, asks the server to fetch on the first read, and opens the Sent tab', async () => {
+    useSendFeedbackStore.setState({ open: false, tab: 'send' })
+    h.replies = { tickets: [ticket(), ticket({ ticketId: 't-2', clientId: 'pf_b' })], unread: 2 }
+    render(<SendFeedbackButton />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-badge').textContent).toBe('2'))
+    const first = h.calls.find((c) => c.route === 'product-feedback/replies')
+    expect(first?.body).toEqual({ open: '1' })
+    const b = screen.getByTestId('send-feedback-button')
+    expect(b.getAttribute('aria-label')).toBe('Send feedback to K2 (2 new replies)')
+    fireEvent.click(b)
+    expect(useSendFeedbackStore.getState()).toMatchObject({ open: true, tab: 'sent' })
+    // A reply arrives: the event reads the count again (no open=1 this time).
+    h.replies = { tickets: [ticket(), ticket({ ticketId: 't-2', clientId: 'pf_b' }), ticket({ ticketId: 't-3', clientId: 'pf_c' })], unread: 3 }
+    await act(async () => {
+      h.statusHandler?.({ kind: 'product_feedback_status', id: 'pf_c', state: 'sent', error: null })
+    })
+    await waitFor(() => expect(screen.getByTestId('send-feedback-badge').textContent).toBe('3'))
+    const reads = h.calls.filter((c) => c.route === 'product-feedback/replies')
+    expect(reads[reads.length - 1].body).toEqual({})
+  })
+
+  it('no badge with nothing unread', async () => {
+    useSendFeedbackStore.setState({ open: false })
+    h.replies = { tickets: [ticket({ replies: [{ replyId: 'r', kind: 'reply', createdAt: 1, author: 'a', text: 'x', status: 'received', unread: false }] })], unread: 0 }
+    render(<SendFeedbackButton />)
+    await waitFor(() => expect(h.calls.some((c) => c.route === 'product-feedback/replies')).toBe(true))
+    expect(screen.queryByTestId('send-feedback-badge')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Send feedback to K2' })).toBeTruthy()
   })
 })

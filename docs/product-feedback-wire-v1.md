@@ -63,6 +63,7 @@ Content-Type: application/json
 | `k2Version`, `daemonVersion`, `installKind`, `os`, `osVersion`, `arch`, `locale` | versions and platform |
 | `diagnostics` | only with consent: `{"sections": [{"id", "title", "text"}]}`, at most 256 KB |
 | `screenshot` | only when a person attached one and saw it: see below |
+| `follows` | only for "Still happening" (0.46.19): the id of an earlier ticket of this server's that the makers closed |
 
 Nothing else: no names, logins, workspace or agent names, files, terminal
 output, chats, mail, tickets, environment variables, tokens or IP addresses.
@@ -154,10 +155,20 @@ for the next hour; no answer or another status changes nothing. A real
 answer to a send (sent or refused) queues them again too. Redirects are
 never followed.
 
+## 3. Replies, statuses and answers (0.46.20)
+
+Your server asks the intake for news about the reports it sent (`GET
+/v1/replies`, naming only its own tickets, with a fresh box token each
+time), and a sender or the owner can answer the makers (`POST
+/v1/replies`). The exact contract, what is kept and who sees it:
+[product-feedback-replies-v1.md](product-feedback-replies-v1.md).
+
 ## Kept
 
-On your server: outbox rows 90 days after they are sent, refused, cancelled
-or failed; the diagnostics that were sent 7 days; a screenshot only until
+On your server: outbox rows 90 days after they are refused, cancelled or
+failed; a sent one while the makers may still answer it and 90 days after
+its last news (with its news and answers); the
+diagnostics that were sent 7 days; a screenshot only until
 the intake confirms it (or the row is refused or cancelled; a failed one
 keeps it for Retry). At Alakazam Labs: submissions 12 months, then the
 server label, contact email and ids are removed; diagnostics and
@@ -168,4 +179,5 @@ screenshots 90 days. Only Alakazam staff read them.
 `K2_PRODUCT_FEEDBACK_URL` points the daemon at another intake and
 `K2_CONNECT_BASE` at another relay (tests and development only). Every K2
 test uses loopback fakes (`crates/k2-daemon/tests/it_misc/product_feedback_integration.rs`,
+`crates/k2-daemon/tests/it_misc/product_feedback_replies_integration.rs`,
 `tests/cli/product_feedback_headless.sh`); none reaches the real services.

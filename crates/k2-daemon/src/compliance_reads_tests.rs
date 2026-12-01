@@ -273,7 +273,12 @@ fn compliance_live_run_card_has_every_r0_check() {
     let ev = evidence(&out, "access.grants");
     assert_eq!(ev.facts["vaultReadable"], true);
     let grants = ev.facts["vaultGrants"].as_array().expect("vaultGrants");
-    let g = grants.iter().find(|g| g["consumer"] == WS).unwrap_or_else(|| panic!("the workspace's grant: {grants:?}"));
+    // The newest: on the shared test vault every fixture adds one for WS.
+    let g = grants
+        .iter()
+        .filter(|g| g["consumer"] == WS)
+        .max_by_key(|g| g["grantedAtMs"].as_i64())
+        .unwrap_or_else(|| panic!("the workspace's grant: {grants:?}"));
     let at = g["grantedAtMs"].as_i64().expect("grantedAtMs");
     assert!((k2_core::compliance::now_ms() - at).abs() < 10 * 60_000, "{g}");
     // `/boot-status` and the cached update check: this version is the
@@ -315,7 +320,13 @@ fn compliance_vault_meta_is_metadata_in_unix_ms() {
         VaultStatusMeta { key_home: Some("fake".into()), tamper: Some(false), locked: false }
     );
     let gs = LiveVaultMeta::daemon().grants().expect("grants");
-    let g = gs.iter().find(|g| g.consumer == WS).unwrap_or_else(|| panic!("the workspace's grant: {gs:?}"));
+    // The newest: on the shared test vault every fixture adds one for WS,
+    // and in a run of every test in one process older ones are still there.
+    let g = gs
+        .iter()
+        .filter(|g| g.consumer == WS)
+        .max_by_key(|g| g.granted_at)
+        .unwrap_or_else(|| panic!("the workspace's grant: {gs:?}"));
     assert_eq!(g.delivery, "fetch");
     assert!(!g.granted_by.is_empty() && !g.grant_id.is_empty() && !g.secret_id.is_empty(), "{g:?}");
     assert!((k2_core::compliance::now_ms() - g.granted_at).abs() < 10 * 60_000, "{g:?}");

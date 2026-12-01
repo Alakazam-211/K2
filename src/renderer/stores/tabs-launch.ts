@@ -78,3 +78,39 @@ async function resolveSessionResumeLaunch(
 }
 
 export { resolveSessionResumeLaunch }
+
+/**
+ * The pinned-tab ensures in flight, by workspace key, for one tabs store.
+ * An empty workspace's default-agent spawn (`launchDefaultAgent`) waits
+ * for its key's ensure ({@link PinnedEnsures.settled}) and stands down once
+ * the pinned Chat is in. Racing it, the spawn started an extra harness tab
+ * (a side chat, `<ws>/1`) and, landing after the ensure, replaced the strip
+ * with that tab: the pinned Chat was gone, with its cards and the steps
+ * only it may run (0.46.19 field report, a new server agent on a remote
+ * server).
+ */
+export interface PinnedEnsures {
+  /** Record `ensured` as `key`'s ensure until it settles; returns it. */
+  track: (key: string | null, ensured: Promise<void>) => Promise<void>
+  /** Resolves once `key`'s ensure in flight (if any) has settled. */
+  settled: (key: string) => Promise<void>
+}
+
+export function createPinnedEnsures(): PinnedEnsures {
+  const inFlight = new Map<string, Promise<void>>()
+  return {
+    track: (key, ensured) => {
+      if (key) {
+        inFlight.set(key, ensured)
+        const clear = (): void => {
+          if (inFlight.get(key) === ensured) inFlight.delete(key)
+        }
+        ensured.then(clear, clear)
+      }
+      return ensured
+    },
+    settled: async (key) => {
+      await inFlight.get(key)?.catch(() => undefined)
+    },
+  }
+}

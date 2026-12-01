@@ -101,13 +101,15 @@ fn a_launcher_linking_into_its_versions_folder_opens_that_version_read_only() {
 #[test]
 fn a_launcher_into_an_npm_package_opens_that_package_read_only() {
     let (root, home, k2, ws, tmp) = scratch("npm", "home");
-    let pkg = home.join(".bun/install/global/node_modules/@openai/codex");
+    // npm's global prefix at ~/.local (not a program folder of its own: the
+    // package is what opens). Bun's folder is one (HOME_PROGRAMS), already
+    // read-only as a whole.
+    let pkg = home.join(".local/lib/node_modules/@openai/codex");
     std::fs::create_dir_all(pkg.join("vendor")).unwrap();
     std::fs::write(pkg.join("package.json"), "{}").unwrap();
     script(&pkg.join("bin/codex.js"), "exit 42");
-    std::fs::create_dir_all(home.join(".bun/bin")).unwrap();
-    symlink("../install/global/node_modules/@openai/codex/bin/codex.js", home.join(".bun/bin/codex")).unwrap();
-    assert_eq!(roots_for(&home, &k2, &ws, &tmp, &[home.join(".bun/bin/codex")]), vec![canon(&pkg)], "the package, not the whole node_modules");
+    symlink("../lib/node_modules/@openai/codex/bin/codex.js", home.join(".local/bin/codex")).unwrap();
+    assert_eq!(roots_for(&home, &k2, &ws, &tmp, &[home.join(".local/bin/codex")]), vec![canon(&pkg)], "the package, not the whole node_modules");
     let _ = std::fs::remove_dir_all(&root);
 }
 

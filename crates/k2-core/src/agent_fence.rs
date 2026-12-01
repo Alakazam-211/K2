@@ -145,6 +145,18 @@ pub const HOME_RO: &[&str] = &[
     ".npmrc.k2-allowed",
 ];
 
+/// Folders under `$HOME` that hold programs the agent CLIs or the person
+/// run (installs, tool managers, their shims and versions): read-only to a
+/// fenced session, and no read-write rule may reach into them (one that
+/// would is left out, one holding one is opened around it), so an agent
+/// can't swap a program another session starts. Every `PATH` entry under
+/// `$HOME` at view-build time counts too ([`program_dirs`]).
+pub const HOME_PROGRAMS: &[&str] = &[
+    ".local/bin", ".cargo/bin", ".rustup", ".bun", ".deno", ".nvm", ".pyenv", ".volta", ".asdf", ".npm-global",
+    ".local/share/pnpm", ".local/share/fnm", ".fnm", ".nodenv", ".rbenv", ".goenv", ".local/share/mise", "go/bin",
+    ".dotnet/tools", ".local/share/uv/tools", ".sdkman",
+];
+
 /// Shared build caches, read-write (plan Q6: yes for one owner's agents).
 pub const HOME_CACHES_RW: &[&str] = &[
     ".cargo/registry", ".cargo/git", ".npm", ".bun/install/cache", ".cache/pip", ".cache/uv", ".cache/go-build",
@@ -199,9 +211,10 @@ fn carved_home(var: &str) -> Option<(&'static [&'static str], &'static [&'static
 
 /// Entries of a Grok home a fenced session only reads: its settings and MCP
 /// servers (`config.toml`), plugins, skills, folder trust, hooks, and its
-/// own install (`bin`, `downloads`: the program other sessions run).
+/// own install and helpers (`bin`, `downloads`, `vendor`, `bundled`, `grove`:
+/// programs other sessions run).
 pub const GROK_READ_ONLY_ENTRIES: &[&str] =
-    &["config.toml", "installed-plugins", "plugins", "skills", "trusted_folders.toml", "hooks", "AGENTS.md", "bin", "downloads"];
+    &["config.toml", "installed-plugins", "plugins", "skills", "trusted_folders.toml", "hooks", "AGENTS.md", "bin", "downloads", "vendor", "bundled", "grove"];
 
 /// Folders Grok writes in its home, made first ([`CODEX_HOME_DIRS`]).
 pub const GROK_HOME_DIRS: &[&str] = &[
@@ -403,6 +416,10 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     // again: one swapped for a link after the listing opens nothing).
     v.ro = resolve_then_carve(&v.ro, &avoid);
     v.rw = resolve_then_carve(&v.rw, &avoid);
+    // Program folders: read-only, and never reached by a read-write rule.
+    let programs = program_dirs(i, &roots);
+    v.rw = keep_programs_read_only(&v.rw, &programs);
+    v.ro.extend(programs.iter().map(|p| s(p)));
     v.required = v.required.iter().map(|r| s(&canon(Path::new(r)))).collect();
     // A harness whose launcher links into its own install under $HOME: that
     // install, read-only (never written: an agent can't replace a harness
@@ -420,6 +437,55 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
 
 fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The program folders under `$HOME` for this session, resolved, those that
+/// exist: [`HOME_PROGRAMS`] and every absolute `PATH` entry under `$HOME`.
+/// Never the home itself, anything in `~/.k2` (its CLI is opened apart), the
+/// agent's own workspace or temp dir, a credential folder of [`HOME_NEVER`]
+/// or K2's secrets roots (`roots`, resolved).
+pub fn program_dirs(i: &ViewInputs, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let home = canon(i.home);
+    let mut never: Vec<PathBuf> = HOME_NEVER.iter().map(|r| canon(&i.home.join(r))).collect();
+    never.extend([canon(i.k2_home), canon(i.workspace), canon(i.tmp_dir)]);
+    never.extend(roots.iter().cloned());
+    let path = i.env.get("PATH").map(String::as_str).unwrap_or("");
+    let listed = HOME_PROGRAMS.iter().map(|r| i.home.join(r));
+    let on_path = path.split(':').filter(|p| Path::new(p).is_absolute()).map(PathBuf::from);
+    let mut out: Vec<PathBuf> = Vec::new();
+    for p in listed.chain(on_path) {
+        if !p.is_dir() {
+            continue;
+        }
+        let c = canon(&p);
+        if c == home || !c.starts_with(&home) || never.iter().any(|n| c.starts_with(n) || n.starts_with(&c)) {
+            continue;
+        }
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Read-write rules (resolved) with every program folder kept out: a rule
+/// at or inside one is left out (logged), a rule holding one is opened
+/// around it ([`carve`]).
+fn keep_programs_read_only(rules: &[String], programs: &[PathBuf]) -> Vec<String> {
+    let mut out = Vec::new();
+    for r in rules {
+        let p = canon(Path::new(r));
+        if let Some(a) = programs.iter().find(|a| p.starts_with(a)) {
+            crate::log_debug!("[agents] fence view: {} is in the program folder {}, left read-only", p.display(), a.display());
+            continue;
+        }
+        if programs.iter().any(|a| a.starts_with(&p)) {
+            out.extend(carve(&p, programs).iter().map(|c| s(c)));
+        } else {
+            out.push(r.clone());
+        }
+    }
+    out
 }
 
 /// The base rules resolved first, then carved; carved children as listed.
@@ -2093,3 +2159,7 @@ mod codex_tests;
 #[cfg(all(test, unix))]
 #[path = "agent_fence_cli_tests.rs"]
 mod cli_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_program_tests.rs"]
+mod program_tests;

@@ -1,9 +1,10 @@
-//! A fenced session's Grok and Gemini homes (`~/.grok`, `~/.gemini`) are
-//! opened entry by entry, like Codex's: what sets the commands other
-//! sessions run, what steers them, and Grok's own install are read-only
-//! ([`GROK_READ_ONLY_ENTRIES`], [`GEMINI_READ_ONLY_ENTRIES`]); the rest
-//! stays read-write, and the folders each makes at the top of its home are
-//! made first ([`prepare_harness_homes`]).
+//! A fenced session's Grok home (`~/.grok`) is opened entry by entry, like
+//! Codex's: what sets the commands other sessions run, what steers them,
+//! and Grok's own install are read-only ([`GROK_READ_ONLY_ENTRIES`]); the
+//! rest stays read-write, and the folders it makes at the top of its home
+//! are made first ([`prepare_harness_homes`]). Gemini's (`~/.gemini`)
+//! stays one read-write rule: a fenced Gemini doesn't run with its home
+//! opened entry by entry (see `carved_home`).
 
 use super::*;
 
@@ -54,12 +55,11 @@ fn writes(v: &FenceView, p: &Path) -> bool {
     v.rw.iter().any(|r| p.starts_with(r))
 }
 
-/// `~/.grok` and `~/.gemini`: their settings, plugins, extensions, trust
-/// and Grok's install read, never written; sessions, logs, the projects
-/// list, logins and the folders made first, read-write; never a home as a
-/// whole.
+/// `~/.grok`: its settings, plugins, trust and install read, never
+/// written; sessions, logs, its login and the folders made first,
+/// read-write; never the home as a whole. `~/.gemini`: one read-write rule.
 #[test]
-fn a_fenced_view_only_reads_grok_and_gemini_settings() {
+fn a_fenced_view_only_reads_grok_settings() {
     let (root, home, k2, ws, tmp) = scratch_in(&std::env::temp_dir(), "view");
     let (grok, gemini) = (home.join(".grok"), home.join(".gemini"));
     grok_dir(&grok);
@@ -70,7 +70,6 @@ fn a_fenced_view_only_reads_grok_and_gemini_settings() {
     let v = default_view_in(&i, &[]).expect("the view");
     for (dir, read_only, writable) in [
         (&grok, GROK_READ_ONLY_ENTRIES, &["sessions", "logs", "agent_id", "memory", "upload_queue"][..]),
-        (&gemini, GEMINI_READ_ONLY_ENTRIES, &["tmp", "history", "projects.json", "oauth_creds.json"][..]),
     ] {
         for name in read_only.iter().filter(|n| dir.join(n).exists()) {
             let p = dir.join(name);
@@ -81,6 +80,9 @@ fn a_fenced_view_only_reads_grok_and_gemini_settings() {
         }
         assert!(!v.rw.iter().chain(&v.ro).any(|r| Path::new(r) == canon(dir)), "never {} as a whole: {:?}", dir.display(), v.rw);
     }
+    // Gemini's home stays one read-write rule (see carved_home): a fenced
+    // Gemini doesn't run with it opened entry by entry.
+    assert!(v.rw.contains(&s(&canon(&gemini))), "~/.gemini is one read-write rule: {:?}", v.rw);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -99,13 +101,13 @@ fn op(kind: &str, p: &Path) -> Result<(), String> {
     r.map_err(|e| format!("{:?}", e.kind()))
 }
 
-/// On a real kernel: a process fenced with the view can't change Grok's or
-/// Gemini's settings, plugins, extensions or trust, or Grok's install, and
-/// still writes their sessions, logs and per-project folders.
+/// On a real kernel: a process fenced with the view can't change Grok's
+/// settings, plugins or trust, or its install, and still writes its
+/// sessions and logs.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "applies a real Landlock fence in a child process: run with --ignored on a Linux box with Landlock"]
-fn a_fenced_process_only_reads_grok_and_gemini_settings_on_a_real_kernel() {
+fn a_fenced_process_only_reads_grok_settings_on_a_real_kernel() {
     const VIEW: &str = "K2_TEST_CLI_FENCE_VIEW";
     const OPS: &str = "K2_TEST_CLI_FENCE_OPS";
     const OUT: &str = "K2_TEST_CLI_FENCE_OUT";
@@ -125,9 +127,8 @@ fn a_fenced_process_only_reads_grok_and_gemini_settings_on_a_real_kernel() {
     landlock_abi().expect("this kernel has Landlock");
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-cli-fence-tests");
     let (root, home, k2, ws, tmp) = scratch_in(&base, "ll");
-    let (grok, gemini) = (home.join(".grok"), home.join(".gemini"));
+    let grok = home.join(".grok");
     grok_dir(&grok);
-    gemini_dir(&gemini);
     let env = BTreeMap::new();
     let i = inputs(&home, &k2, &ws, &tmp, &env);
     prepare_harness_homes(&i);
@@ -141,18 +142,11 @@ fn a_fenced_process_only_reads_grok_and_gemini_settings_on_a_real_kernel() {
         ("create", grok.join("bin/grok2"), false),
         ("create", grok.join("sessions/s.json"), true),
         ("create", grok.join("logs/grok.log"), true),
-        ("read", gemini.join("settings.json"), true),
-        ("append", gemini.join("settings.json"), false),
-        ("create", gemini.join("extensions/e.json"), false),
-        ("append", gemini.join("trustedFolders.json"), false),
-        ("create", gemini.join("policies/p.toml"), false),
-        ("append", gemini.join("projects.json"), true),
-        ("create", gemini.join("tmp/a/chat.json"), true),
     ];
     let ops_json: Vec<(String, PathBuf)> = ops.iter().map(|(k, p, _)| (k.to_string(), p.clone())).collect();
     let results = root.join("results");
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "agent_fence::cli_tests::a_fenced_process_only_reads_grok_and_gemini_settings_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "agent_fence::cli_tests::a_fenced_process_only_reads_grok_settings_on_a_real_kernel", "--ignored", "--nocapture", "--test-threads=1"])
         .env(VIEW, serde_json::to_string(&view).unwrap())
         .env(OPS, serde_json::to_string(&ops_json).unwrap())
         .env(OUT, &results)
@@ -168,7 +162,6 @@ fn a_fenced_process_only_reads_grok_and_gemini_settings_on_a_real_kernel() {
         assert_eq!(*r == "ok", *want_ok, "{kind} {}: {r} (want {})", p.display(), if *want_ok { "ok" } else { "refused" });
     }
     assert_eq!(std::fs::read_to_string(grok.join("config.toml")).unwrap(), "model = \"m\"\n", "Grok's config.toml is unchanged");
-    assert_eq!(std::fs::read_to_string(gemini.join("settings.json")).unwrap(), "{}", "Gemini's settings.json is unchanged");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -314,11 +307,12 @@ fn fenced_grok_runs_turns_on_a_real_kernel() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// On a real kernel, Gemini itself, fenced: three turns (`-p`, then
-/// `--resume latest -p` twice) against a local stand-in for the Gemini API
-/// (`GOOGLE_GEMINI_BASE_URL`). Each turn answers, per-project folders are
-/// written, and `settings.json` is unchanged. Every refused file operation
-/// Gemini reports is printed. Run by `scripts/ci/fence-cli-run.sh gemini`.
+/// On a real kernel, Gemini itself, fenced (its home one read-write rule,
+/// see `carved_home`): three turns (`-p`, then `--resume latest -p` twice)
+/// against a local stand-in for the Gemini API (`GOOGLE_GEMINI_BASE_URL`).
+/// Each turn answers, per-project folders are written, and `settings.json`
+/// is unchanged. Every refused file operation Gemini reports is printed.
+/// Run by `scripts/ci/fence-cli-run.sh gemini`.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs Gemini under a real Landlock fence: scripts/ci/fence-cli-run.sh gemini"]

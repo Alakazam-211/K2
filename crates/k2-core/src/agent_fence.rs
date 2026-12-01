@@ -231,12 +231,15 @@ pub const CODEX_READ_ONLY_ENTRIES: &[&str] = &["config.toml", "hooks.json", "plu
 pub const CODEX_HOME_DIRS: &[&str] = &["sessions", "archived_sessions", "log", "tmp", ".tmp", "memories", "shell_snapshots", "cache"];
 
 /// A harness home opened entry by entry (not as one folder): its read-only
-/// entries and the folders made first. `None`: one read-write rule.
+/// entries and the folders made first. `None`: one read-write rule. Gemini's
+/// stays one read-write rule: opened entry by entry, a fenced Gemini (0.71)
+/// stopped before its first model call and never went on (it can't make or
+/// remove entries at the top of its home then); its settings are writable
+/// inside the fence (HONEST LIMITS in `k2 study isolation`).
 fn carved_home(var: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match var {
         "CODEX_HOME" => Some((CODEX_READ_ONLY_ENTRIES, CODEX_HOME_DIRS)),
         "GROK_HOME" => Some((GROK_READ_ONLY_ENTRIES, GROK_HOME_DIRS)),
-        "GEMINI_HOME" => Some((GEMINI_READ_ONLY_ENTRIES, GEMINI_HOME_DIRS)),
         _ => None,
     }
 }
@@ -253,15 +256,6 @@ pub const GROK_HOME_DIRS: &[&str] = &[
     "sessions", "logs", "memory", "memory-v2", "memtrace", "process-records", "upload_queue", "long-running-background-tasks",
     "marketplace-cache", "worktrees", "relocations",
 ];
-
-/// Entries of a Gemini home a fenced session only reads: its settings
-/// (hooks, MCP servers), extensions, commands, skills, policies, folder
-/// trust and `GEMINI.md`.
-pub const GEMINI_READ_ONLY_ENTRIES: &[&str] =
-    &["settings.json", "extensions", "commands", "skills", "policies", "trustedFolders.json", "GEMINI.md", "hooks"];
-
-/// Folders Gemini writes in its home, made first ([`CODEX_HOME_DIRS`]).
-pub const GEMINI_HOME_DIRS: &[&str] = &["tmp", "history"];
 
 /// The harness homes a session may run on: env var, default dir, default
 /// extra file.

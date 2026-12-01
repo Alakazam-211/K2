@@ -10,6 +10,8 @@
 
 use std::time::Duration;
 
+use k2_core::{cli_name, product_name};
+
 /// Default web API host that serves `/api/dns/*` (k2-dev-web).
 pub const DEFAULT_DNS_API_BASE: &str = k2_core::hosts::WEB_API_BASE;
 
@@ -248,7 +250,7 @@ pub fn map_proxy_response(resp: &DnsHttpResponse) -> (&'static str, String) {
                 "error": {
                     "code": "entitlement_required",
                     "hint": parse_error_hint(&resp.body)
-                        .unwrap_or_else(|| "Managed DNS requires a paid K2 plan".to_string())
+                        .unwrap_or_else(|| concat!("Managed DNS requires a paid ", product_name!(), " plan").to_string())
                 }
             })
             .to_string(),
@@ -355,9 +357,9 @@ pub fn map_proxy_response(resp: &DnsHttpResponse) -> (&'static str, String) {
 pub const ZONE_PENDING_NS: &str = "zone_pending_ns";
 
 /// Default teaching text when k2.dev sends `zone_pending_ns` without a hint.
-pub const ZONE_PENDING_NS_HINT: &str = "Pending: this zone's nameservers do not point at \
+pub const ZONE_PENDING_NS_HINT: &str = concat!("Pending: this zone's nameservers do not point at \
 k2.dev yet — set them at the registrar. This server re-checks with k2.dev by itself and DNS \
-record writes open once the zone is active (to check now: `k2 domain refresh <apex>`).";
+record writes open once the zone is active (to check now: `", cli_name!(), " domain refresh <apex>`).");
 
 fn parse_error_code(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;

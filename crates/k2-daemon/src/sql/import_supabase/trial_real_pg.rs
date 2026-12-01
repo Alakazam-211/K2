@@ -791,7 +791,7 @@ async fn real_pg_reference_app_trial_end_to_end() {
     // by Postgres's own parse: refused before anything runs, so nothing is
     // half-applied.
     let hidden = migrate("20261124120210", "hidden_commit", "CREATE TABLE public.half_a (x int);\nSELECT E'\\'';\nCOMMIT;\nCREATE TABLE public.half_b (x int);\n");
-    c.check("T5: a COMMIT behind E'\\'' is refused (400)", hidden.status.starts_with("400") && hidden.body.contains("runs inside one transaction"), &hidden.body);
+    c.check("T5: a COMMIT behind E'\\'' is refused (400)", hidden.status.starts_with("400") && hidden.body.contains("runs as one transaction"), &hidden.body);
     let left = b.su(DST_PORT, DB, "SELECT to_regclass('public.half_a') IS NULL AND to_regclass('public.half_b') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120210%');");
     c.check("T5: and nothing of it is applied or recorded", left == "t", &left);
     // psql's meta-commands are never read: the text goes to Postgres as is,

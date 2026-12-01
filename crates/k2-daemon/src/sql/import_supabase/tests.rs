@@ -370,12 +370,16 @@ fn a_ci_migration_names_a_version_and_a_name() {
 #[test]
 fn a_migration_runs_in_k2_s_transaction_never_its_own() {
     use crate::sql::ops::migration_body as body;
-    // An outer BEGIN … COMMIT comes off; the rest stays as it was written.
+    // An outer BEGIN … COMMIT comes off (the App lane's rule); the rest
+    // stays as it was written.
     let b = body("BEGIN;\ncreate table a (x int);\nalter table a enable row level security;\nCOMMIT;\n").unwrap();
-    assert_eq!(b, "create table a (x int);\nalter table a enable row level security\n;\n");
+    assert_eq!(b, "\ncreate table a (x int);\nalter table a enable row level security;");
     let b = body("START TRANSACTION;\ncreate table a (x int) -- a comment before the ;\n;\nEND;").unwrap();
-    assert!(b.starts_with("create table a (x int)") && b.ends_with("\n;\n"), "the end stays on its own line: {b:?}");
+    assert!(b.trim_start().starts_with("create table a (x int)") && b.ends_with("\n;"), "the end stays past the comment: {b:?}");
     assert_eq!(crate::sql::ops::parse_migration(&b).unwrap().protobuf.stmts.len(), 1, "{b:?}");
+    // The script ends it on its own line, whatever it ends with.
+    let s = crate::sql::ops::migrate_sql_script(&b, "1_x", "c", None);
+    assert_eq!(crate::sql::ops::parse_migration(&s).unwrap().protobuf.stmts.iter().filter(|r| r.stmt.is_some()).count(), 4, "the migration, SET CONSTRAINTS, the pin and the row: {s:?}");
     let plain = "create table a (x int);";
     assert_eq!(body(plain).unwrap(), plain, "no wrapper: untouched");
     // Transaction control inside it would end K2's transaction early.
@@ -393,8 +397,14 @@ fn a_migration_runs_in_k2_s_transaction_never_its_own() {
     ] {
         let e = body(bad).unwrap_err();
         assert_eq!(e.code(), "usage", "{bad}");
-        assert!(e.hint().contains("runs inside one transaction"), "{bad}: {}", e.hint());
+        assert!(e.hint().contains("runs as one transaction"), "{bad}: {}", e.hint());
     }
+    // A top-level held cursor's query would run at COMMIT, after the check.
+    for bad in ["DECLARE c CURSOR WITH HOLD FOR SELECT 1;", "BEGIN;\nDECLARE c CURSOR WITH HOLD FOR SELECT 1;\nCOMMIT;"] {
+        let e = body(bad).unwrap_err();
+        assert!(e.code() == "usage" && e.hint().contains("WITH HOLD"), "{bad}: {}", e.hint());
+    }
+    assert!(body("DECLARE c CURSOR FOR SELECT 1;").is_ok(), "a cursor without HOLD ends with the transaction");
     // plpgsql's BEGIN/END, a BEGIN ATOMIC body and savepoints are not
     // transaction control.
     assert!(body("do $$ begin perform 1; end $$;").is_ok());
@@ -414,6 +424,10 @@ fn the_ci_script_records_both_ledgers_strictly_after_the_migration() {
     assert!(s.contains("VALUES ('20240101120000_init', 'abc');"), "{s}");
     assert!(!s.contains("ON CONFLICT"), "a reused version fails the transaction: {s}");
     assert!(s.contains("create table a (x int)\n;\n"), "a migration without its last ; still ends before the ledger: {s}");
+    // Right after the migration's own statements, as the App lane's
+    // migrations: its deferred work fires before K2's rows and the check.
+    let imm = s.find("create table a (x int)\n;\nSET CONSTRAINTS ALL IMMEDIATE;\n").expect("constraints immediate right after the migration");
+    assert!(imm < pin && s.matches("SET CONSTRAINTS").count() == 1, "{s}");
     let s = crate::sql::ops::migrate_sql_script("select 1;", "1_x", "c", None);
     assert!(!s.contains("supabase_migrations"), "no ledger, no row: {s}");
 }
@@ -453,18 +467,24 @@ fn a_ci_migration_never_changes_database_or_role_settings() {
     assert_eq!(parse("CREATE TABLE (").unwrap_err().code(), "usage", "a migration that doesn't parse is refused");
     let check = crate::sql::ops::settings_unchanged_sql("0123456789abcdef0123456789abcdef");
     assert!(check.contains("pg_db_role_setting") && check.contains("OPERATOR(pg_catalog.=) '0123456789abcdef0123456789abcdef'::pg_catalog.text"), "{check}");
-    assert!(check.starts_with("SET LOCAL search_path = pg_catalog, pg_temp;\nSET CONSTRAINTS ALL IMMEDIATE;\nDO "), "search_path first, then every deferred trigger fires before the check: {check}");
-    // No user-defined deferrable constraint trigger may stay (the App lane's
-    // query, verbatim).
-    assert!(check.contains("WHERE t.tgdeferrable AND NOT t.tgisinternal") && check.contains("pg_catalog.pg_my_temp_schema()"), "{check}");
-    assert!(check.contains("this database has a deferrable constraint trigger (%)"), "{check}");
+    assert!(check.starts_with("SET LOCAL search_path = pg_catalog, pg_temp;\nDO "), "search_path first, then the check: {check}");
+    assert!(!check.contains("SET CONSTRAINTS"), "constraints are set immediate right after the migration, not here: {check}");
+    // As the App lane's migrations check, in the same order: the settings,
+    // a held cursor, then the lane's one predicate (deferrable constraint
+    // triggers and deferrable exclusion constraints), not a copy.
+    let pred = crate::sql::ops::one_query::DEFERRABLE_TRIGGERS_SQL;
+    let settings = check.find("can''t change database- or role-wide settings").unwrap();
+    let held = check.find("FROM pg_catalog.pg_cursors c WHERE c.is_holdable").expect("the held-cursor check");
+    let deferrable = check.find(pred).expect("the shared predicate");
+    assert!(settings < held && held < deferrable && check.matches(pred).count() == 1, "{check}");
+    assert!(check.contains("IF d IS NOT NULL THEN RAISE EXCEPTION 'the database has a deferrable constraint trigger or exclusion constraint (%)"), "{check}");
     // Every name in the check is pg_catalog's: no bare md5(, ||, = or ::text.
-    let bare = check.splitn(3, '\n').nth(2).expect("the pin, the deferred triggers, then the check").replace("pg_catalog.", "");
+    let bare = check.split_once('\n').expect("the pin, then the check").1.replace("pg_catalog.", "");
     for name in ["md5(", "string_agg(", "array_to_string(", "chr(", "current_database("] {
         assert_eq!(check.matches(name).count(), check.matches(&format!("pg_catalog.{name}")).count(), "{name} unqualified: {check}");
     }
     assert!(!bare.contains(" || ") && !bare.contains(" = ") && !check.contains("::text"), "{check}");
-    assert_eq!(parse(&check).unwrap().protobuf.stmts.len(), 3, "the pin, SET CONSTRAINTS and the check: {check}");
+    assert_eq!(parse(&check).unwrap().protobuf.stmts.len(), 2, "the pin and the check: {check}");
 }
 
 /// A CI migration's connection reads text one way and is capped: the

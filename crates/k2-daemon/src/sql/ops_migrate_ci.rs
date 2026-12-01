@@ -4,6 +4,7 @@
 //! database gets for every migration K2 applies.
 
 use super::*;
+use super::one_query::DEFERRABLE_TRIGGERS_SQL;
 
 // ── Supabase's migration ledger (T4) ─────────────────────────────────
 
@@ -73,67 +74,22 @@ pub(crate) fn check_ci_migration(version: &str, name: &str) -> Result<(), OpsErr
     Ok(())
 }
 
-/// The statement's own text: from where pg_query says it starts to its
-/// end (`stmt_len` 0: the rest of the text), trimmed.
-fn stmt_text<'a>(sql: &'a str, raw: &pg_query::protobuf::RawStmt) -> Result<&'a str, OpsError> {
-    let start = usize::try_from(raw.stmt_location).map_err(|_| OpsError::Usage("the migration's statements didn't parse".into()))?;
-    let end = if raw.stmt_len == 0 { sql.len() } else { start + usize::try_from(raw.stmt_len).unwrap_or(0) };
-    sql.get(start..end).map(str::trim).ok_or_else(|| OpsError::Usage("the migration's statements didn't parse".into()))
-}
-
-/// A top-level transaction-control statement, as pg_query found it.
-fn tx_kind(raw: &pg_query::protobuf::RawStmt) -> Option<(pg_query::protobuf::TransactionStmtKind, bool)> {
-    match raw.stmt.as_ref().and_then(|n| n.node.as_ref()) {
-        Some(pg_query::NodeEnum::TransactionStmt(t)) => pg_query::protobuf::TransactionStmtKind::try_from(t.kind).ok().map(|k| (k, t.chain)),
-        _ => None,
-    }
-}
-
-/// The migration's SQL as K2 runs it inside its own transaction: an outer
-/// `BEGIN; … COMMIT;` (as many migration files have) is taken off; any
-/// other transaction control at the top level is refused, since it would
-/// end K2's transaction early and leave a half-applied, unrecorded
-/// migration. The statements are Postgres's own (pg_query, PostgreSQL
-/// 17's grammar), so a quote, a dollar quote or an `E'…'` escape can't hide
-/// one, and a plpgsql `BEGIN`/`END` or a `BEGIN ATOMIC` body is never one.
-/// SAVEPOINT, RELEASE and ROLLBACK TO stay inside K2's transaction.
+/// The migration's SQL as K2 runs it inside its own transaction, by the
+/// App lane's rule ([`super::one_query::migration_body`], Postgres's own
+/// parse): an outer `BEGIN; … COMMIT;` (as many migration files have) is
+/// taken off; any other top-level transaction control (`COMMIT`,
+/// `ROLLBACK`, `END`, `BEGIN`, `PREPARE TRANSACTION`, …) is refused, since
+/// it would end K2's transaction early and leave a half-applied,
+/// unrecorded migration; so is a top-level `DECLARE … WITH HOLD` (its query
+/// runs at COMMIT, after K2's checks). SAVEPOINT, RELEASE and ROLLBACK TO
+/// stay inside K2's transaction. A migration with no statement is refused.
 pub(crate) fn migration_body(sql: &str) -> Result<String, OpsError> {
-    use pg_query::protobuf::TransactionStmtKind as K;
-    let parsed = parse_migration(sql)?;
-    let stmts = &parsed.protobuf.stmts;
-    if stmts.is_empty() {
+    parse_migration(sql)?;
+    let body = super::one_query::migration_body(sql).map_err(OpsError::Usage)?;
+    if parse_migration(&body)?.protobuf.stmts.is_empty() {
         return Err(OpsError::Usage("the migration has no SQL statement".into()));
     }
-    let n = stmts.len();
-    let opens = matches!(tx_kind(&stmts[0]), Some((K::TransStmtBegin | K::TransStmtStart, _)));
-    let closes = matches!(tx_kind(&stmts[n - 1]), Some((K::TransStmtCommit, false)));
-    let wrapped = n >= 2 && opens && closes;
-    let inner = if wrapped { &stmts[1..n - 1] } else { &stmts[..] };
-    for raw in inner {
-        if let Some((k, _)) = tx_kind(raw) {
-            if !matches!(k, K::TransStmtSavepoint | K::TransStmtRelease | K::TransStmtRollbackTo) {
-                let w: String = stmt_text(sql, raw)?.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-                return Err(OpsError::Usage(format!(
-                    "the migration runs inside one transaction {} opens and records: take {w} out (an outer BEGIN; … COMMIT; is fine)",
-                    k2_core::brand::PRODUCT_NAME
-                )));
-            }
-        }
-    }
-    if !wrapped {
-        return Ok(sql.to_string());
-    }
-    if inner.is_empty() {
-        return Err(OpsError::Usage("the migration has no SQL statement inside its BEGIN; … COMMIT;".into()));
-    }
-    // From the first inner statement's start to the last one's end, as
-    // written (a trailing comment can't swallow the end: the `;` goes on
-    // its own line).
-    let start = usize::try_from(inner[0].stmt_location).map_err(|_| OpsError::Usage("the migration's statements didn't parse".into()))?;
-    let last = &inner[inner.len() - 1];
-    let end = usize::try_from(last.stmt_location).unwrap_or(0) + usize::try_from(last.stmt_len).unwrap_or(0);
-    let text = sql.get(start..end).ok_or_else(|| OpsError::Usage("the migration's statements didn't parse".into()))?;
-    Ok(format!("{}\n;\n", text.trim()))
+    Ok(body)
 }
 
 /// The migration parsed with PostgreSQL 17's grammar (pg_query, the guest
@@ -185,39 +141,30 @@ pub(crate) const SETTINGS_MD5_SQL: &str = "SELECT pg_catalog.md5(COALESCE(pg_cat
 /// own temp schema last, never ahead of them).
 const PIN_SEARCH_PATH_LOCAL: &str = "SET LOCAL search_path = pg_catalog, pg_temp;";
 
-/// A user-defined deferrable constraint trigger in this database (this
-/// session's own temp schema counts, other sessions' don't). A foreign
-/// key's triggers are internal and run Postgres's own checks, never user
-/// code. The same query as the App lane's run strings
-/// (`one_query.rs`, lane-definer-wrapper): MERGE NOTE: one copy when the
-/// branches meet.
-pub(crate) const DEFERRABLE_TRIGGER_SQL: &str = "SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) t.tgrelid \
-     JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE t.tgdeferrable AND NOT t.tgisinternal \
-     AND (NOT pg_catalog.starts_with(n.nspname::pg_catalog.text, 'pg_temp') OR n.oid OPERATOR(pg_catalog.=) pg_catalog.pg_my_temp_schema())";
-
 /// The last statements of a CI migration's transaction: `search_path`
-/// back to pg_catalog's; every deferred trigger the migration queued fires
-/// now (`SET CONSTRAINTS ALL IMMEDIATE`: a constraint trigger made
-/// `DEFERRABLE INITIALLY DEFERRED` would otherwise run at COMMIT, after the
-/// check); the stored settings must be what they were before it began
-/// ([`SETTINGS_MD5_SQL`]); and the database must have no user-defined
-/// deferrable constraint trigger ([`DEFERRABLE_TRIGGER_SQL`]: one could
-/// defer itself again while it fires and run at COMMIT, after the check).
-/// Else the whole migration rolls back.
+/// back to pg_catalog's, then, as the App lane's migrations check, in the
+/// same order: the stored settings must be what they were before it began
+/// ([`SETTINGS_MD5_SQL`]); no cursor WITH HOLD may be open (its query runs
+/// at COMMIT, after this check); and the database must have no
+/// user-defined deferrable constraint trigger or deferrable exclusion
+/// constraint ([`DEFERRABLE_TRIGGERS_SQL`], the lane's one predicate: App
+/// code either runs can defer again and queue work for COMMIT). Else the
+/// whole migration rolls back. The migration's deferred work has already
+/// fired by then: [`migrate_sql_script`] sets constraints immediate right
+/// after the migration's own statements, as the lane does.
 pub(crate) fn settings_unchanged_sql(md5_before: &str) -> String {
     debug_assert!(md5_before.bytes().all(|b| b.is_ascii_hexdigit()));
-    let trigger_sql = DEFERRABLE_TRIGGER_SQL.replacen(
-        "SELECT 1 FROM",
-        "SELECT pg_catalog.format('%I.%I', c.relname, t.tgname) INTO k2_found FROM",
-        1,
-    );
     format!(
-        "{PIN_SEARCH_PATH_LOCAL}\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2_settings$ DECLARE k2_found pg_catalog.text; BEGIN \
+        "{PIN_SEARCH_PATH_LOCAL}\nDO $k2_settings$ DECLARE d pg_catalog.text; BEGIN \
          IF NOT (({SETTINGS_MD5_SQL}) OPERATOR(pg_catalog.=) '{md5_before}'::pg_catalog.text) THEN \
          RAISE EXCEPTION 'a CI migration can''t change database- or role-wide settings (ALTER DATABASE/ROLE … SET)'; END IF; \
-         {trigger_sql} LIMIT 1; \
-         IF k2_found IS NOT NULL THEN RAISE EXCEPTION 'this database has a deferrable constraint trigger (%); a CI migration can''t run beside one: \
-         it could run at COMMIT, after the settings check. Drop it, or make it NOT DEFERRABLE', k2_found; END IF; END $k2_settings$;"
+         IF EXISTS (SELECT 1 FROM pg_catalog.pg_cursors c WHERE c.is_holdable) THEN \
+         RAISE EXCEPTION 'the migration left a cursor WITH HOLD open (its query would run after this check); nothing was applied'; \
+         END IF; \
+         d := ({DEFERRABLE_TRIGGERS_SQL}); \
+         IF d IS NOT NULL THEN \
+         RAISE EXCEPTION 'the database has a deferrable constraint trigger or exclusion constraint (%); CI migrations don''t run with one in this release; nothing was applied', d; \
+         END IF; END $k2_settings$;"
     )
 }
 
@@ -272,7 +219,8 @@ pub(crate) fn migrate_options(cap: std::time::Duration, lock_wait: std::time::Du
 ///
 /// The connection pins how SQL text is read ([`MIGRATE_OPTIONS`]: a
 /// startup option, which no stored setting overrides), and the script's
-/// last statement checks the stored settings didn't move
+/// last statement checks the stored settings didn't move, no held cursor
+/// is open and no deferrable trigger or exclusion constraint is left
 /// ([`settings_unchanged_sql`]). It runs at most [`MIGRATE_TIME_CAP`] and
 /// waits at most [`MIGRATE_LOCK_WAIT`] for any one lock.
 fn exec_on_server(db: &str, user: &str, password: &str, script: &str) -> Result<(), OpsError> {
@@ -354,13 +302,17 @@ fn pg_engine(e: &tokio_postgres::Error) -> OpsError {
     }
 }
 
-/// The script [`migrate_sql`] runs: the migration, then its row in
-/// `_k2_migrations` and (an imported Supabase database) in Supabase's
-/// ledger, strict, so a reused version fails the whole transaction.
+/// The script [`migrate_sql`] runs: the migration, then `SET CONSTRAINTS
+/// ALL IMMEDIATE` (a deferred constraint trigger or exclusion recheck the
+/// migration queued fires here, before K2's rows and the settings check,
+/// not at COMMIT after them; the App lane's migrations set it at the same
+/// point), then its row in `_k2_migrations` and (an imported Supabase
+/// database) in Supabase's ledger, strict, so a reused version fails the
+/// whole transaction.
 pub(crate) fn migrate_sql_script(body: &str, k2_version: &str, checksum: &str, ledger: Option<(&str, &str)>) -> String {
     let mut s = String::with_capacity(body.len() + 256);
     s.push_str(body);
-    s.push_str("\n;\n");
+    s.push_str("\n;\nSET CONSTRAINTS ALL IMMEDIATE;\n");
     // K2's ledger rows go where K2 reads them, whatever search_path the
     // migration left.
     s.push_str(PIN_SEARCH_PATH_LOCAL);
@@ -414,3 +366,7 @@ pub(crate) fn migrate_sql(ops: &dyn SystemOps, secrets: &dyn SecretStore, row: &
     }
     Ok(serde_json::json!({ "ok": true, "applied": [k2_version], "noop": false, "version": version, "name": name, "db": row.name, "ledgers": ledgers }))
 }
+
+#[cfg(test)]
+#[path = "ops_migrate_ci_real_pg.rs"]
+mod real_pg;

@@ -1,5 +1,5 @@
-"""A local stand-in for the Messages API (Claude Code) and the Responses API
-(Codex): every POST to /v1/messages or /v1/responses gets a
+"""A local stand-in for the Messages API (Claude Code), the Responses API
+(Codex), chat completions and the Gemini API: every model call gets a
 short text reply (streamed or not); count_tokens gets a count; anything
 else gets 404. Logs each request path to stderr."""
 import json
@@ -39,8 +39,15 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             req = {}
         path = self.path.split("?")[0]
+        sys.stderr.write(f"stub: body {path}: {raw[:300]!r}\n")
         if path.endswith("/responses"):
             return self._responses()
+        if path.endswith("/chat/completions"):
+            return self._chat(req)
+        if ":streamGenerateContent" in path or ":generateContent" in path:
+            return self._gemini(":streamGenerateContent" in path)
+        if ":countTokens" in path:
+            return self._json(200, {"totalTokens": 10})
         if path.endswith("/count_tokens"):
             return self._json(200, {"input_tokens": 10})
         if not path.endswith("/v1/messages"):
@@ -79,6 +86,42 @@ class H(BaseHTTPRequestHandler):
             ("response.output_item.done", {"type": "response.output_item.done", "item": item}),
             ("response.completed", {"type": "response.completed", "response": {"id": "resp_stub", "usage": usage}}),
         ])
+
+    def _chat(self, req):
+        """OpenAI chat completions: one assistant message, streamed or not."""
+        model = req.get("model", "stub-model")
+        usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
+        if not req.get("stream"):
+            return self._json(200, {
+                "id": "chat_stub", "object": "chat.completion", "created": 0, "model": model,
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": REPLY}, "finish_reason": "stop"}],
+                "usage": usage,
+            })
+        chunk = {"id": "chat_stub", "object": "chat.completion.chunk", "created": 0, "model": model}
+        frames = [
+            dict(chunk, choices=[{"index": 0, "delta": {"role": "assistant", "content": REPLY}, "finish_reason": None}]),
+            dict(chunk, choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}], usage=usage),
+        ]
+        body = ("".join(f"data: {json.dumps(f)}\n\n" for f in frames) + "data: [DONE]\n\n").encode()
+        self._raw_sse(body)
+
+    def _gemini(self, stream):
+        """The Gemini API: one model message, streamed (alt=sse) or not."""
+        reply = {
+            "candidates": [{"content": {"parts": [{"text": REPLY}], "role": "model"}, "finishReason": "STOP", "index": 0}],
+            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 4, "totalTokenCount": 14},
+            "modelVersion": "stub-model",
+        }
+        if not stream:
+            return self._json(200, reply)
+        self._raw_sse(f"data: {json.dumps(reply)}\n\n".encode())
+
+    def _raw_sse(self, body):
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _sse(self, events):
         body = "".join(f"event: {e}\ndata: {json.dumps(d)}\n\n" for e, d in events).encode()

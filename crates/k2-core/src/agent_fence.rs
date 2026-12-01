@@ -1098,6 +1098,15 @@ fn entry_rules(dir: &Path, read_only: &[&str], v: &mut FenceView) {
     }
 }
 
+/// The agent CLIs whose sessions get Gemini's home ([`harness_rules`]).
+pub const GEMINI_HOME_CLIS: &[&str] = &["gemini", "agy"];
+
+/// Does this session run one of `names` (by its harness launchers,
+/// [`ViewInputs::launchers`])?
+fn runs_any(i: &ViewInputs, names: &[&str]) -> bool {
+    i.launchers.iter().any(|l| l.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n)))
+}
+
 /// The rules for one harness home: Claude Code's ([`claude_home_rules`]),
 /// one opened entry by entry ([`carved_home`]), or one read-write rule.
 fn home_rules(i: &ViewInputs, var: &str, dir: &Path, v: &mut FenceView) {
@@ -1129,6 +1138,12 @@ pub fn registered_workspaces() -> Option<Vec<PathBuf>> {
 fn harness_rules(i: &ViewInputs, slots: &Path, v: &mut FenceView) -> Result<(), String> {
     for (var, default_dir, default_file) in HARNESS_HOMES {
         let tool_home = i.home.join(default_dir);
+        // Gemini's home is one read-write rule ([`carved_home`]), so only a
+        // session that runs Gemini (or Antigravity, which keeps its state
+        // there) gets it; any other fenced session can't reach it at all.
+        if *var == "GEMINI_HOME" && !runs_any(i, GEMINI_HOME_CLIS) {
+            continue;
+        }
         match pinned_home(i, slots, var, &tool_home)? {
             Some((dir, slot)) => {
                 home_rules(i, var, &dir, v);

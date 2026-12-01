@@ -80,9 +80,12 @@ fn a_fenced_view_only_reads_grok_settings() {
         }
         assert!(!v.rw.iter().chain(&v.ro).any(|r| Path::new(r) == canon(dir)), "never {} as a whole: {:?}", dir.display(), v.rw);
     }
-    // Gemini's home stays one read-write rule (see carved_home): a fenced
-    // Gemini doesn't run with it opened entry by entry.
-    assert!(v.rw.contains(&s(&canon(&gemini))), "~/.gemini is one read-write rule: {:?}", v.rw);
+    // Gemini's home stays one read-write rule (see carved_home), and only a
+    // session that runs Gemini gets it: this one (no launcher) can't reach it.
+    assert!(!opens(&v, &gemini.join("settings.json")), "~/.gemini is closed to a session that doesn't run Gemini: {:?}", v.rw);
+    let launchers = [home.join(".local/bin/gemini")];
+    let v = default_view_in(&ViewInputs { launchers: &launchers, ..inputs(&home, &k2, &ws, &tmp, &env) }, &[]).expect("the view");
+    assert!(v.rw.contains(&s(&canon(&gemini))), "a Gemini session: ~/.gemini is one read-write rule: {:?}", v.rw);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -129,6 +132,7 @@ fn a_fenced_process_only_reads_grok_settings_on_a_real_kernel() {
     let (root, home, k2, ws, tmp) = scratch_in(&base, "ll");
     let grok = home.join(".grok");
     grok_dir(&grok);
+    gemini_dir(&home.join(".gemini"));
     let env = BTreeMap::new();
     let i = inputs(&home, &k2, &ws, &tmp, &env);
     prepare_harness_homes(&i);
@@ -142,6 +146,9 @@ fn a_fenced_process_only_reads_grok_settings_on_a_real_kernel() {
         ("create", grok.join("bin/grok2"), false),
         ("create", grok.join("sessions/s.json"), true),
         ("create", grok.join("logs/grok.log"), true),
+        // Gemini's home: a session that doesn't run Gemini never reaches it.
+        ("read", home.join(".gemini/settings.json"), false),
+        ("append", home.join(".gemini/settings.json"), false),
     ];
     let ops_json: Vec<(String, PathBuf)> = ops.iter().map(|(k, p, _)| (k.to_string(), p.clone())).collect();
     let results = root.join("results");
@@ -255,9 +262,10 @@ fn need(k: &str) -> String {
 /// The view for a CLI run, plus the extra read-only folders (the CLI's
 /// install, node) named in `ro_var`.
 #[cfg(target_os = "linux")]
-fn run_view(home: &Path, k2: &Path, ws: &Path, tmp: &Path, ro_var: &str) -> FenceView {
+fn run_view(home: &Path, k2: &Path, ws: &Path, tmp: &Path, ro_var: &str, bin: &str) -> FenceView {
     let env = BTreeMap::new();
-    let i = inputs(home, k2, ws, tmp, &env);
+    let launchers = [PathBuf::from(bin)];
+    let i = ViewInputs { launchers: &launchers, ..inputs(home, k2, ws, tmp, &env) };
     prepare_harness_homes(&i);
     let mut view = default_view_in(&i, &[]).expect("the view");
     view.ro.extend(need(ro_var).split(':').filter(|p| !p.is_empty()).map(str::to_string));
@@ -286,7 +294,7 @@ fn fenced_grok_runs_turns_on_a_real_kernel() {
     // The unfenced turn makes Grok's home; the view is built after it.
     warm_turn(&bin, &warm, &env, &home, &ws);
     let config_before = std::fs::read_to_string(grok.join("config.toml")).expect("Grok wrote its config.toml");
-    let view = run_view(&home, &k2, &ws, &tmp, "K2_TEST_CLI_RO");
+    let view = run_view(&home, &k2, &ws, &tmp, "K2_TEST_CLI_RO", &bin);
     let sessions_before = count_files(&grok.join("sessions"));
     let turns: Vec<Vec<&str>> = vec![
         ["-p", "turn one"].into_iter().chain(flags).collect(),
@@ -328,7 +336,7 @@ fn fenced_gemini_runs_turns_on_a_real_kernel() {
     std::fs::write(gemini.join("settings.json"), settings).unwrap();
     let env = [("GOOGLE_GEMINI_BASE_URL", stub.clone()), ("GEMINI_API_KEY", "stub-key".to_string())];
     warm_turn(&bin, &["-p", "turn zero"], &env, &home, &ws);
-    let view = run_view(&home, &k2, &ws, &tmp, "K2_TEST_CLI_RO");
+    let view = run_view(&home, &k2, &ws, &tmp, "K2_TEST_CLI_RO", &bin);
     let before = count_files(&gemini.join("tmp"));
     let turns: Vec<Vec<&str>> = vec![vec!["-p", "turn one"], vec!["--resume", "latest", "-p", "turn two"], vec!["--resume", "latest", "-p", "turn three"]];
     let said = run_cli_turns("agent_fence::cli_tests::fenced_gemini_runs_turns_on_a_real_kernel", &view, &bin, &turns, &env, &home, &tmp, &ws);

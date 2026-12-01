@@ -307,12 +307,16 @@ async fn sign_in_and_exchange_with_every_refusal() {
     assert_eq!((r.status, r.code()), (401, "bad_login".to_string()), "{}", r.body);
     skin::clear_login_lockout(&s.user).unwrap();
 
-    // Wrong password, then the shared 3-in-15 lockout.
+    // Wrong password, then the shared 5-in-15 lockout (0.46.20): the fifth
+    // wrong password is answered with the lock and the sentence to show.
     let (_, c) = pkce("verifier-lockout");
-    for _ in 0..3 {
+    for _ in 0..4 {
         let r = sign_in(front, &s.user, "wrong-pass-00", &c).await;
         assert_eq!((r.status, r.code()), (401, "bad_login".to_string()), "{}", r.body);
     }
+    let r = sign_in(front, &s.user, "wrong-pass-00", &c).await;
+    assert_eq!((r.status, r.code()), (423, "locked".to_string()), "the fifth locks: {}", r.body);
+    assert_eq!(r.json()["error"]["hint"], "Too many tries. Try again in 15 minutes.", "{}", r.body);
     let r = sign_in(front, &s.user, PW, &c).await;
     assert_eq!((r.status, r.code()), (423, "locked".to_string()), "{}", r.body);
     assert!(r.head.contains("Retry-After: "), "{}", r.head);

@@ -615,8 +615,10 @@ fn ensure_ticker() {
 /// another App or on the box. Only failures count: a busy App's guests
 /// signing in never use it up.
 pub const LINK_LOGIN_FAILS_PER_APP: usize = 60;
-/// Failed logins per (App, guest) per window, like the main login.
-pub const LINK_LOGIN_FAILS_PER_USER: usize = crate::login_throttle::LIMIT;
+/// Failed logins per (App, guest) per window, from every visitor: the
+/// sign-in lockout's all-address limit (0.46.20), so one visitor's typos
+/// never stop the guest on another device.
+pub const LINK_LOGIN_FAILS_PER_USER: usize = k2_core::signin_guard::ACCOUNT_LIMIT;
 /// Failed guest logins through every App's link together per window.
 pub const LINK_LOGIN_FAILS_ALL_APPS: usize = 300;
 /// Flood breaker: every guest login (successes too) through one App's

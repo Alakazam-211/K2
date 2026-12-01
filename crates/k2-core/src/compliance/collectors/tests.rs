@@ -673,7 +673,7 @@ fn lockout_and_password_policy() {
     rig.write(access::USERS_FILE, &users_file(&[("u_1", "alex", "owner", false)]));
     let (st, why) = head(&rig.run(), "access.lockout_password");
     assert_eq!(st, Status::Pass, "T-ACC-10: {why}");
-    assert!(why.contains("3 failures") && why.contains("15 min") && why.contains("length 8"), "{why}");
+    assert!(why.contains("5 failures") && why.contains("15 min") && why.contains("length 8"), "{why}");
 
     let mut v: Value = serde_json::from_str(&users_file(&[("u_1", "alex", "owner", false)])).expect("json");
     v["policy"] = json!({"minLength": 6, "requireSpecial": false, "requireNumber": false, "requireUppercase": false});

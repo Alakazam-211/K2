@@ -63,9 +63,10 @@ fn users_list_says_who_is_locked_and_unlock_clears_it() {
     skin::add_principal("lena").expect("lena");
     skin::set_principal_password("lena", Some("right-password")).expect("lena pw");
     skin::add_principal("otto").expect("otto");
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert!(matches!(skin::check_and_record_login("lena", "wrong"), skin::SkinLoginOutcome::BadCreds));
     }
+    assert!(matches!(skin::check_and_record_login("lena", "wrong"), skin::SkinLoginOutcome::LockedOut { .. }), "the fifth locks");
     let list = |who: &str| -> serde_json::Value {
         let r = handle_users_get();
         assert_eq!(r.status, "200 OK", "{}", r.body);
@@ -111,7 +112,7 @@ fn users_list_says_who_has_a_box_login() {
 }
 
 /// Settings → User Access: one part of the users list that can't load
-/// (here the login locks table is gone) doesn't take the list down. The
+/// (here the sign-in ledger is unreadable) doesn't take the list down. The
 /// users come back with every other part's fields, the failed part's
 /// field is left off, and `errors.locks` says why.
 #[test]
@@ -125,9 +126,10 @@ fn users_list_part_that_fails_leaves_the_rest_with_its_error() {
     let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
     assert!(v.get("errors").is_none(), "nothing failed yet: {v}");
 
-    let store = rusqlite::Connection::open(k2_core::paths::k2_home().join("skin.db")).expect("skin store");
-    store.execute_batch("DROP TABLE login_lockouts").expect("drop the locks table");
-    drop(store);
+    // The sign-in ledger the locks come from (0.46.20) can't be read.
+    let ledger = k2_core::signin_guard::store_path();
+    std::fs::create_dir_all(ledger.parent().expect("ledger dir")).expect("mkdir");
+    std::fs::write(&ledger, b"{not the ledger").expect("break the ledger");
 
     let r = handle_users_get();
     assert_eq!(r.status, "200 OK", "one failed part is not a failed list: {}", r.body);
@@ -135,7 +137,7 @@ fn users_list_part_that_fails_leaves_the_rest_with_its_error() {
     let errors = v["errors"].as_object().unwrap_or_else(|| panic!("errors names the failed part: {v}"));
     assert_eq!(errors.keys().map(String::as_str).collect::<Vec<_>>(), vec!["locks"], "{v}");
     let why = errors["locks"].as_str().unwrap_or_else(|| panic!("a reason: {v}"));
-    assert!(why.contains("login_lockouts"), "{why}");
+    assert!(why.contains("signin-guard.json"), "{why}");
     let users = v["users"].as_array().unwrap_or_else(|| panic!("users: {v}"));
     let names: Vec<&str> = users.iter().map(|u| u["username"].as_str().expect("username")).collect();
     assert_eq!(names, vec!["bea", "cal"], "{v}");

@@ -124,6 +124,12 @@ Usage: k2 app <user|role|grant|token|validate|hydra|front-door> ...
                                         at most 6 times an hour (429 unlock_limit): at the limit it's being
                                         guessed or they need a reset (k2 app user reset), it ends by itself
                                         after 15 minutes, and the owner has no cap.
+                                        The lockout: 5 wrong passwords in 15 minutes from one device or
+                                        network lock that login there for 15 minutes; 20 from anywhere lock
+                                        it everywhere (a browser that signed in to it in the last 30 days
+                                        can still try); 30 from one address, any logins, block the address
+                                        for 60 minutes. A repeat within a day lasts twice as long, up to 4
+                                        hours. 423 with Retry-After: "Too many tries. Try again in N minutes."
   k2 app user chat <username> [member|guest|none] [--app <app>] [--json]
                                         A person's chat (their chat account, k2:principal:<id>); no scope = show it.
                                         The owner: anyone (--app: that App's user). An agent: its own App's

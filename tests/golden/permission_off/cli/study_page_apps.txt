@@ -70,9 +70,14 @@ HOW TO MAKE ONE (copy this)
      No "app" = the box login (host), exactly as before 0.45.5.
      "username" may also be the guest's email (any case); an unknown
      email is the same 401 as a bad password. A BFF never reads skin.db.
-     Locked (3 bad tries → 15 min): 423 {"error":"locked","retryAfterSecs":N}
-     plus Retry-After: N. The lock counts per presented name, known or
-     not, so "locked" says nothing about which usernames exist. The
+     Locked: 423 {"error":"locked","retryAfterSecs":N,"message":"Too
+     many tries. Try again in N minutes."} plus Retry-After: N. 5 wrong
+     passwords in 15 min from one device or network lock that login
+     there for 15 min (the fifth answers 423); 20 from anywhere lock it
+     everywhere; 30 from one address, any logins, block the address for
+     60 min; a repeat within a day doubles, up to 4 h. The lock counts
+     per presented name, known or not, so "locked" says nothing about
+     which usernames exist. The
      --skin helper passes the same 423 to the browser. Owner clears it:
      k2 app user unlock <username|email>.
 

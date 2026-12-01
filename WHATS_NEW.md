@@ -69,6 +69,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Access
 - On the Files and Changes routes, a Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.
 
+### Sign-in
+- Sign-in now allows 5 tries before a short lockout, counts tries per device, and says how long to wait.
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

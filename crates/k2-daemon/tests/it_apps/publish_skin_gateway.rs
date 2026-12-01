@@ -5386,13 +5386,17 @@ async fn skin_login_email_and_locked_reply() {
         assert_eq!(unknown.status, 401);
         assert_eq!(unknown.body, generic.body, "unknown email = generic 401");
 
-        // (b) lockout: two more bad tries for jane (3 in all), then 423.
-        for _ in 0..2 {
+        // (b) lockout: three more bad tries for jane (4 in all), then the
+        // fifth is answered with the lock (0.46.20: 5 per client).
+        for _ in 0..3 {
             assert_eq!(
                 daemon_login(dport, r#"{"username":"jane","password":"wrong-horse"}"#).status,
                 401
             );
         }
+        let fifth = daemon_login(dport, r#"{"username":"jane","password":"wrong-horse"}"#);
+        assert_eq!(fifth.status, 423, "the fifth wrong password locks; {}", fifth.body);
+        assert_eq!(json(&fifth.body)["message"], "Too many tries. Try again in 15 minutes.", "{}", fifth.body);
         let locked = daemon_login(dport, r#"{"username":"jane","password":"s3cret-horse"}"#);
         assert_eq!(locked.status, 423, "{}", locked.body);
         let lv = json(&locked.body);
@@ -5424,7 +5428,7 @@ async fn skin_login_email_and_locked_reply() {
 
         // An unknown name locks the same way: "locked" says nothing about
         // whether a username exists.
-        for _ in 0..3 {
+        for _ in 0..4 {
             assert_eq!(
                 daemon_login(dport, r#"{"username":"ghost","password":"x-wrong-1"}"#).status,
                 401

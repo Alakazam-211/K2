@@ -44,6 +44,7 @@ mod llm_account_for_integration;
 #[cfg(unix)]
 mod llm_accounts_integration;
 mod login_lock_clear;
+mod signin_lockout_integration;
 mod macos_daemon_helper_app_layout;
 mod ops_routes_integration;
 mod org_chart_integration;

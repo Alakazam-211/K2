@@ -66,6 +66,8 @@ pub mod connect_device_routes;
 // phone-web-off: the /pair landing page + the iOS app-site-association file.
 pub mod pair_page;
 pub mod login_throttle;
+/// The sign-in lockout's daemon half: known-device cookie, locked answer (0.46.20).
+pub mod signin_lock;
 pub mod db_routes;
 pub mod events;
 pub mod federation_address;

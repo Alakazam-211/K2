@@ -864,7 +864,11 @@ fn login_failed() -> CliResponse {
 /// `true` means the just-issued session is restricted to whoami /
 /// change-password / logout until the password is rotated. On any
 /// failure (bad body, unknown user, wrong password, disabled account):
-/// a generic `401 {"error":"invalid username or password"}`.
+/// a generic `401 {"error":"invalid username or password"}`. A login that
+/// is locked for this client (0.46.20, [`k2_core::signin_guard`]), and the
+/// wrong password that locks it, answer `423 Locked` with
+/// `{"error":"Too many tries. Try again in N minutes.","code":"signin_locked","retryAfterSecs":N}`
+/// (the dispatcher adds `Retry-After`), the same for a name with no login.
 ///
 /// Optional body field `web: true` (or header `X-K2-Client: web`) asks
 /// the dispatcher to also set the HttpOnly `k2_session` cookie — same
@@ -882,9 +886,9 @@ pub fn handle_login(body: &[u8]) -> CliResponse {
 
 /// [`handle_login`] plus what the audit trail needs: the username AS
 /// SUBMITTED (trimmed/capped by the audit writer) and the outcome token
-/// (`ok` | `bad_creds` | `locked`). The wire response is unchanged —
-/// `locked` and `bad_creds` are the same generic 401 on the wire; only
-/// the audit record tells them apart.
+/// (`ok` | `bad_creds` | `locked`). A `locked` reply (and the `bad_creds`
+/// that set the lock) is the 423 above; every other failure the generic
+/// 401.
 pub struct LoginReply {
     pub response: CliResponse,
     pub user: String,
@@ -901,12 +905,13 @@ pub fn login_body_username(body: &[u8]) -> String {
 }
 
 pub fn handle_login_audited(body: &[u8]) -> LoginReply {
-    handle_login_from(body, None)
+    handle_login_from(body, None, None)
 }
 
-/// [`handle_login_audited`] with the client's address (the throttle's own
-/// key), which keys a Voice & Chat only login's lockout (M3).
-pub fn handle_login_from(body: &[u8], ip: Option<&str>) -> LoginReply {
+/// [`handle_login_audited`] with the client's vouched address (the
+/// throttle's own key: the lockout counts per login and address) and the
+/// login this client's known-device cookie proves (`known_for`).
+pub fn handle_login_from(body: &[u8], ip: Option<&str>, known_for: Option<&str>) -> LoginReply {
     let req: LoginReq = match serde_json::from_slice(body) {
         // A malformed body is an auth failure, not a 400 — don't help an
         // attacker probe the parser separately from the credential check.
@@ -920,9 +925,10 @@ pub fn handle_login_from(body: &[u8], ip: Option<&str>) -> LoginReply {
         }
     };
     // Route every credential check through the brute-force lockout gate
-    // (3 consecutive fails → 15-minute per-username lockout). The 401 it
-    // returns is the SAME generic body whether the creds were wrong or
-    // the account is currently locked — no user/lock enumeration.
+    // (k2_core::signin_guard: 5 wrong tries per login and address in 15
+    // minutes, 20 per login from anywhere, 30 per address). A name with
+    // no login counts and locks exactly like a real one, so neither the
+    // 401 nor the 423 says whether an account exists.
     // 0.46.6: a reserved name (`owner`, `agent`) never signs in; say why
     // (the names are public, so this tells nobody anything about accounts).
     if connect_users::is_reserved_username(&req.username) {
@@ -940,18 +946,27 @@ pub fn handle_login_from(body: &[u8], ip: Option<&str>) -> LoginReply {
             outcome: "reserved_name",
         };
     }
-    match connect_users::check_and_record_from(&req.username, &req.password, ip) {
-        connect_users::LoginOutcome::Ok => {}
-        connect_users::LoginOutcome::BadCreds => {
+    let checked = connect_users::check_signin(&req.username, &req.password, ip, known_for);
+    match (checked.outcome, checked.retry_after_secs) {
+        (connect_users::LoginOutcome::Ok, _) => {}
+        (connect_users::LoginOutcome::BadCreds, None) => {
             return LoginReply {
                 response: login_failed(),
                 user: req.username,
                 outcome: "bad_creds",
             }
         }
-        connect_users::LoginOutcome::LockedOut => {
+        // The wrong password that set the lock is answered with the lock.
+        (connect_users::LoginOutcome::BadCreds, Some(secs)) => {
             return LoginReply {
-                response: login_failed(),
+                response: crate::signin_lock::connect_locked(secs),
+                user: req.username,
+                outcome: "bad_creds",
+            }
+        }
+        (connect_users::LoginOutcome::LockedOut, secs) => {
+            return LoginReply {
+                response: crate::signin_lock::connect_locked(secs.unwrap_or(k2_core::signin_guard::LOCK_SECS)),
                 user: req.username,
                 outcome: "locked",
             }
@@ -1152,6 +1167,15 @@ pub fn account_page_html() -> String {
           password: document.getElementById('p').value,
         }}),
       }});
+      if (res.status === 423 || res.status === 429) {{
+        // Too many wrong passwords from here: how long to wait.
+        const secs = Number(res.headers.get('Retry-After'));
+        const mins = secs > 0 ? Math.max(1, Math.ceil(secs / 60)) : 0;
+        loginMsg.textContent = mins
+          ? 'Too many tries. Try again in ' + mins + (mins === 1 ? ' minute.' : ' minutes.')
+          : 'Too many tries. Try again in a few minutes.';
+        return;
+      }}
       if (!res.ok) {{
         loginMsg.textContent = 'Invalid username or password.';
         return;
@@ -1777,10 +1801,12 @@ mod tests {
             let (status, v) = call("wrong-1", "brand-new-1");
             assert_eq!(status, "401 Unauthorized");
             assert_eq!(v["error"], "current_password_wrong", "{v}");
-            let (status, _) = call("wrong-2", "brand-new-1");
-            assert_eq!(status, "401 Unauthorized");
-            let (status, v) = call("wrong-3", "brand-new-1");
-            assert_eq!(status, "423 Locked", "the third wrong guess locks: {v}");
+            for n in 2..connect_users::LOCKOUT_THRESHOLD {
+                let (status, _) = call(&format!("wrong-{n}"), "brand-new-1");
+                assert_eq!(status, "401 Unauthorized", "wrong guess {n}");
+            }
+            let (status, v) = call("wrong-5", "brand-new-1");
+            assert_eq!(status, "423 Locked", "the fifth wrong guess locks: {v}");
             assert_eq!(v["error"], "locked", "{v}");
             let secs = v["retryAfterSecs"].as_i64().expect("retryAfterSecs");
             assert!(secs > 0 && secs <= connect_users::LOCKOUT_DURATION_MINUTES * 60, "{v}");

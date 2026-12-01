@@ -218,12 +218,12 @@ fn an_old_sign_in_needs_the_password_and_wrong_ones_lock_the_person() {
     assert_eq!((st, code(&v)), (401, "reauth_required"), "{v}");
     let (st, v) = start_call(&pass, json!({"password": "s3cret-horse"}));
     assert_eq!(st, 200, "the right password starts: {v}");
-    for i in 0..3 {
+    for i in 0..4 {
         let (st, v) = start_call(&pass, json!({"password": "wrong-horse"}));
         assert_eq!((st, code(&v)), (401, "bad_login"), "try {i}: {v}");
     }
     let (st, v) = start_call(&pass, json!({"password": "wrong-horse"}));
-    assert_eq!((st, code(&v)), (423, "locked"), "the 4th: {v}");
+    assert_eq!((st, code(&v)), (423, "locked"), "the 5th: {v}");
     assert!(v["error"]["retryAfterSecs"].as_i64().is_some_and(|s| s > 0), "{v}");
     // The lockout is the person's App-login lockout: their password login
     // is locked too, and the right password at start is refused while it is.

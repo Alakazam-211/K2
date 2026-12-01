@@ -802,6 +802,20 @@ async fn async_main() {
         Ok(n) => log_debug!("[daemon/users] gave {n} Connect account(s) a stable id"),
         Err(e) => log_debug!("[daemon/users] ERROR: Connect account id backfill: {e}"),
     }
+    // 0.46.20, once (a marker): typed sign-in names in the existing
+    // auth-audit lines that match no current or former account become
+    // unknown_username (a password pasted into the username box), and one
+    // declared `auth-audit-rewrite` line says so. A failure only logs; the
+    // marker isn't written, so the next start tries again.
+    match k2_core::auth_audit_scrub::scrub_once() {
+        Ok(Some(done)) if done.rewritten > 0 => log_debug!(
+            "[daemon/users] auth-audit: {} typed name(s) that match no account recorded as unknown_username ({})",
+            done.rewritten,
+            done.files.join(", ")
+        ),
+        Ok(_) => {}
+        Err(e) => log_debug!("[daemon/users] ERROR: auth-audit scrub: {e}"),
+    }
     // 0.46.6: a login with a name K2 keeps for itself (made before the
     // rule) acts as nobody; say so where the owner looks (k2 users list).
     if let Ok(reserved) = k2_core::connect_users::reserved_name_users() {

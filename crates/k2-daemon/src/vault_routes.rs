@@ -2726,7 +2726,7 @@ pub(crate) fn confirm_identity(c: &VaultCaller) -> (Option<String>, Option<Strin
 /// counts toward (the sign-in lockout: the same failures count there).
 pub(crate) fn confirm_failed_hint(username: &str) -> String {
     format!(
-        "that isn't the sign-in password for login {username} on this server. {} misses in a row lock sign-in for {} minutes",
+        "that isn't the sign-in password for login {username} on this server. {} misses in 15 minutes lock sign-in from this device for {} minutes",
         k2_core::connect_users::LOCKOUT_THRESHOLD,
         k2_core::connect_users::LOCKOUT_DURATION_MINUTES
     )

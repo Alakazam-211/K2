@@ -165,6 +165,12 @@ pub mod qr;
 // PRD connect-login-edge-only: append-only auth audit log
 // (`~/.k2/auth-audit.jsonl`) + Ed25519 edge attestation verify.
 pub mod auth_audit;
+// 0.46.20, once: typed sign-in names that match no account become
+// unknown_username in the existing auth-audit lines (a declared rewrite).
+pub mod auth_audit_scrub;
+// 0.46.20: the sign-in lockout for both password doors (per account +
+// address, per account, per address), `~/.k2/signin-guard.json`.
+pub mod signin_guard;
 pub mod edge_attest;
 // P3a (sandbox / K2-as-a-server): the first-class, owner-minted, revocable
 // API-key auth tier for the external `/v1/*` surface. Stores SHA-256 key

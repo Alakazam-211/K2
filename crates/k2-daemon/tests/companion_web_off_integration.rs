@@ -1275,7 +1275,9 @@ async fn a_ticket_sets_the_new_password_with_web_off_and_opens_nothing_else() {
     assert!(cps.iter().any(|e| e["user"] == "tp_phone" && e["outcome"] == "ok"), "{cps:?}");
     let tickets = audit_rows(d.port, "device-password-ticket");
     assert!(tickets.iter().any(|e| e["user"] == "TP_Phone" && e["outcome"] == "ok"), "{tickets:?}");
-    assert!(tickets.iter().any(|e| e["user"] == "tp_ghost" && e["outcome"] == "bad_creds"), "{tickets:?}");
+    // 0.46.20: a typed name with no login is audited as unknown_username.
+    assert!(tickets.iter().any(|e| e["user"] == k2_core::auth_audit::UNKNOWN_USERNAME && e["outcome"] == "bad_creds"), "{tickets:?}");
+    assert!(!tickets.iter().any(|e| e["user"] == "tp_ghost"), "{tickets:?}");
 
     // Once: the ticket is spent, and the new password gets no new one.
     let r = change_with(port, &ticket, NEW_PW, "third-pw-3333", EDGE);
@@ -1338,7 +1340,7 @@ async fn change_password_answers_tell_wrong_locked_and_dead_apart() {
     assert_eq!((r.status, r.body.as_str()), (401, r#"{"error":"unauthorized"}"#), "a dead session never checks the password");
     assert_eq!(connect_users::lockout_failed_count("tp_codes"), 0, "nor counts");
 
-    for i in 0..2 {
+    for i in 0..4 {
         let r = change_with(port, &session, "not-it", NEW_PW, &[]);
         assert_eq!((r.status, error_of(&r)), (401, "current_password_wrong".to_string()), "wrong {i}: {}", r.body);
     }
@@ -1352,18 +1354,18 @@ async fn change_password_answers_tell_wrong_locked_and_dead_apart() {
     assert!(r.header("Retry-After").is_some(), "{}", r.head);
     let rows = audit_rows(port, "change-password");
     let outcomes: Vec<&str> = rows.iter().filter(|e| e["user"] == "tp_codes").filter_map(|e| e["outcome"].as_str()).collect();
-    assert_eq!(outcomes, ["unchanged", "bad_current", "bad_current", "locked", "locked"], "{rows:?}");
+    assert_eq!(outcomes, ["unchanged", "bad_current", "bad_current", "bad_current", "bad_current", "locked", "locked"], "{rows:?}");
 
-    // The ticket door: a locked login is 423, and so is a name with no
-    // login after the same failures (no oracle).
-    let r = ask_ticket(d.tunnel_port, "tp_codes", TEMP_PW);
-    assert_code(&r, 423, "locked", "a locked login asking for a ticket");
+    // The ticket door (0.46.20: counted per name and address): a name
+    // with no login locks after five failures like any login, 423 with
+    // the wait (no oracle).
+    for _ in 1..k2_core::signin_guard::PAIR_LIMIT {
+        assert_code(&ask_ticket(d.tunnel_port, "tp_nobody", "x"), 401, "password_invalid", "before the lock");
+    }
+    let r = ask_ticket(d.tunnel_port, "tp_nobody", "x");
+    assert_code(&r, 423, "locked", "a name with no login locks the same way");
     assert!(r.json()["error"]["retryAfterSecs"].as_i64().is_some_and(|s| s > 0), "{}", r.body);
     assert!(r.header("Retry-After").is_some(), "{}", r.head);
-    for _ in 0..3 {
-        ask_ticket(d.tunnel_port, "tp_nobody", "x");
-    }
-    assert_code(&ask_ticket(d.tunnel_port, "tp_nobody", "x"), 423, "locked", "a name with no login locks the same way");
 }
 
 /// 0.46.18: an OWNER login with a temporary password, on a server with web

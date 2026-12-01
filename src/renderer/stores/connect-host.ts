@@ -815,6 +815,17 @@ export function throttledLoginMessage(retryAfterSec: number | null): string {
   return `Too many sign-ins from this network. Try again in ${min} min.`
 }
 
+/**
+ * 0.46.20: the daemon locked this login for this device after too many
+ * wrong passwords (`423 Locked`, `code: "signin_locked"`,
+ * `retryAfterSecs` + `Retry-After`). The same words the daemon sends.
+ */
+export function lockedLoginMessage(retryAfterSec: number | null): string {
+  if (retryAfterSec === null) return 'Too many tries. Try again in a few minutes.'
+  const min = Math.max(1, Math.ceil(retryAfterSec / 60))
+  return `Too many tries. Try again in ${min} ${min === 1 ? 'minute' : 'minutes'}.`
+}
+
 /** `Retry-After` as seconds (delta-seconds or an HTTP date), or null. */
 export function parseRetryAfter(value: string | null, nowMs: number = Date.now()): number | null {
   if (value === null) return null
@@ -918,6 +929,19 @@ export async function loginToHost(
   if (resp.status === 429) {
     const retryAfterSec = parseRetryAfter(resp.headers.get('Retry-After'))
     return { ok: false, kind: 'throttled', reason: throttledLoginMessage(retryAfterSec), retryAfterSec }
+  }
+  if (resp.status === 423) {
+    // 0.46.20: this login is locked for this device (too many wrong
+    // passwords). Like a throttle: no automatic retry until it ends.
+    let fromBody: number | null = null
+    try {
+      const b = (await resp.json()) as { retryAfterSecs?: unknown }
+      if (typeof b.retryAfterSecs === 'number' && b.retryAfterSecs > 0) fromBody = b.retryAfterSecs
+    } catch {
+      /* no JSON body: the header alone says how long */
+    }
+    const retryAfterSec = parseRetryAfter(resp.headers.get('Retry-After')) ?? fromBody
+    return { ok: false, kind: 'throttled', reason: lockedLoginMessage(retryAfterSec), retryAfterSec }
   }
   if (resp.status === 404) {
     // D3: on a hosted `.k2.dev` host a 404 is the daemon's edge-only gate

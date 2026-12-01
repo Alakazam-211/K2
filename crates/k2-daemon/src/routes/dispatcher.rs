@@ -633,7 +633,7 @@ enum ThrottleKey {
     /// Unattested tunnel Connect login (`connectLoginIngress=any`): one
     /// shared bucket with the higher LM2 limit.
     TunnelShared,
-    /// No per-IP cap (the per-username 3 / 15 min lockout still applies).
+    /// No per-IP cap (the sign-in lockout, `k2_core::signin_guard`, still applies).
     Uncapped,
 }
 
@@ -5031,13 +5031,14 @@ async fn handle_one_request(
                 super::http::send_login_rate_limited(&mut *stream).await;
                 return DispatchOutcome::Done;
             }
-            // M3: a Voice & Chat only login's lockout is keyed on (username,
-            // the throttle's client address).
+            // 0.46.20: the lockout counts per (login, the throttle's client
+            // address); a known-device cookie passes the all-address lock.
             let lock_ip: Option<String> = throttle_key.connect_bucket().map(|(_, _, ip)| ip.to_string());
+            let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::Connect, &headers_blob);
             // argon2 verify is slow + happens regardless of outcome
             // (anti-enumeration) — spawn_blocking off the accept loop.
             let reply = tokio::task::spawn_blocking(move || {
-                crate::connect_users_routes::handle_login_from(&body_bytes, lock_ip.as_deref())
+                crate::connect_users_routes::handle_login_from(&body_bytes, lock_ip.as_deref(), known.as_deref())
             })
             .await
             .unwrap_or_else(|e| crate::connect_users_routes::LoginReply {
@@ -5068,44 +5069,27 @@ async fn handle_one_request(
                 if web_mode { "web" } else { "api" },
             ));
             let r = reply.response;
-            if anonymous && r.status.starts_with("401") {
+            // A lock (423) is a refused login too: same ceiling, same delay.
+            let refused = r.status.starts_with("401") || r.status.starts_with("423");
+            if anonymous && refused {
                 limiter.record_global_failure(crate::login_throttle::Door::Connect, limiter.now());
             }
-            // Fixed failure delay on the 401 path so successful logins
+            // Fixed failure delay on the refused path so successful logins
             // stay snappy. The per-IP cap (T1, above) is the limiter;
             // this stacks a deterministic floor on remaining 401s. The
             // argon2 work already adds ~tens of ms.
-            if r.status.starts_with("401") {
+            if refused {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
-            // Set-Cookie on successful web login. Token is the same
-            // connect-users session token already in the JSON body.
-            let set_cookie = if web_mode && r.status.starts_with("200") {
-                serde_json::from_str::<serde_json::Value>(&r.body)
-                    .ok()
-                    .and_then(|v| {
-                        v.get("token")
-                            .and_then(|t| t.as_str())
-                            .filter(|t| !t.is_empty())
-                            .map(|t| {
-                                let max_age = k2_core::connect_users::session_ttl_days()
-                                    .saturating_mul(86_400);
-                                super::http::session_cookie_set_value(
-                                    t,
-                                    request_secure,
-                                    max_age,
-                                )
-                            })
-                    })
-            } else {
-                None
-            };
-            super::http::send_response_with_cookie(
+            // Retry-After on a lock; on a 200 the known-device cookie, and
+            // in web mode the k2_session cookie (the JSON `token`).
+            let extra = crate::signin_lock::connect_login_headers(&r, web_mode, request_secure);
+            super::http::send_response_with_headers(
                 &mut *stream,
                 r.status,
                 r.content_type,
                 &r.body,
-                set_cookie.as_deref(),
+                &extra,
             )
             .await;
         }
@@ -5236,18 +5220,21 @@ async fn handle_one_request(
                 let (k, v) = l.split_once(':')?;
                 k.trim().eq_ignore_ascii_case("user-agent").then(|| v.trim().chars().take(512).collect::<String>())
             });
-            let r = tokio::task::spawn_blocking(move || {
-                crate::skin_routes::handle_login_on(&body_bytes, &content_type, link_app.as_deref(), user_agent.as_deref())
+            // 0.46.20: the lockout's client (the throttle's vouched address, or
+            // on a link the App-named visitor scoped to the App) and device.
+            let visitor = crate::apps::gateway::link_visitor(&headers_blob);
+            let lock_ip = crate::signin_lock::app_client_key(throttle_key.connect_bucket().map(|b| b.2).as_deref(), link_app.as_deref(), visitor);
+            let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::App, &headers_blob);
+            let (r, account) = tokio::task::spawn_blocking(move || {
+                crate::signin_lock::app_login(&body_bytes, &content_type, link_app.as_deref(), user_agent.as_deref(), lock_ip.as_deref(), known.as_deref())
             })
             .await
-            .unwrap_or_else(|e| crate::skin_routes::SkinLoginReply {
-                response: crate::cli_response::CliResponse::internal_error(format!(
-                    "worker join: {e}"
-                )),
+            .unwrap_or_else(|e| (crate::skin_routes::SkinLoginReply {
+                response: crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")),
                 token: None,
                 location: None,
                 retry_after: None,
-            });
+            }, None));
             // A locked login (423) is a refused login too: same ceiling
             // and the same 500 ms as a 401.
             let refused =
@@ -5261,28 +5248,15 @@ async fn handle_one_request(
             if refused {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
-            if let Some(secs) = r.retry_after {
-                super::http::send_response_with_headers(
-                    &mut *stream,
-                    r.response.status,
-                    r.response.content_type,
-                    &r.response.body,
-                    &format!("Retry-After: {secs}\r\n"),
-                )
-                .await;
-                return DispatchOutcome::Done;
-            }
-            let max_age = k2_core::connect_users::session_ttl_days().saturating_mul(86_400);
-            let set_cookie = r.token.as_deref().filter(|t| !t.is_empty()).map(|t| {
-                super::http::skin_session_cookie_set_value(t, request_secure, max_age)
-            });
-            super::http::send_response_with_cookie_and_location(
+            // Retry-After on a lock; on a success the session cookie, the
+            // form's Location and the known-device cookie.
+            let extra = crate::signin_lock::app_login_headers(&r, account.as_deref(), request_secure);
+            super::http::send_response_with_headers(
                 &mut *stream,
                 r.response.status,
                 r.response.content_type,
                 &r.response.body,
-                set_cookie.as_deref(),
-                r.location.as_deref(),
+                &extra,
             )
             .await;
         }

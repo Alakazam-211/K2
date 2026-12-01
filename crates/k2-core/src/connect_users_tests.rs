@@ -219,21 +219,26 @@ fn unknown_token_validates_to_none() {
 }
 
 #[test]
-fn lockout_after_three_fails_rejects_even_correct_password() {
+fn lockout_after_five_fails_rejects_even_correct_password() {
     with_temp_home(|| {
         add_user("lock1", "rightpass").expect("add");
-        // Three wrong attempts → locked.
-        assert_eq!(check_and_record("lock1", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("lock1", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("lock1", "x"), LoginOutcome::BadCreds);
-        assert!(is_locked("lock1"), "3 fails must lock");
+        assert_eq!(LOCKOUT_THRESHOLD, 5);
+        // Four wrong attempts never lock.
+        for i in 0..LOCKOUT_THRESHOLD - 1 {
+            assert_eq!(check_and_record("lock1", "x"), LoginOutcome::BadCreds, "try {i}");
+        }
+        assert!(!is_locked("lock1"), "4 fails must not lock");
+        // The fifth does, and says how long on that very answer.
+        let c = check_signin("lock1", "x", None, None);
+        assert_eq!(c.outcome, LoginOutcome::BadCreds);
+        let wait = c.retry_after_secs.expect("the fifth wrong try is answered with the lock");
+        assert!(wait > 0 && wait <= LOCKOUT_DURATION_MINUTES * 60, "{wait}");
+        assert!(is_locked("lock1"), "5 fails must lock");
         // Now even the CORRECT password is rejected as LockedOut
         // (and the password is not even checked).
-        assert_eq!(
-            check_and_record("lock1", "rightpass"),
-            LoginOutcome::LockedOut,
-            "locked account rejects correct password without checking"
-        );
+        let c = check_signin("lock1", "rightpass", None, None);
+        assert_eq!(c.outcome, LoginOutcome::LockedOut, "locked account rejects correct password without checking");
+        assert!(c.retry_after_secs.is_some_and(|s| s > 0 && s <= LOCKOUT_DURATION_MINUTES * 60), "{c:?}");
     });
 }
 
@@ -241,14 +246,16 @@ fn lockout_after_three_fails_rejects_even_correct_password() {
 fn success_before_threshold_clears_failed_count() {
     with_temp_home(|| {
         add_user("lock2", "rightpass").expect("add");
-        assert_eq!(check_and_record("lock2", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("lock2", "x"), LoginOutcome::BadCreds);
-        // Success on the 3rd attempt clears the counter.
+        for _ in 0..LOCKOUT_THRESHOLD - 1 {
+            assert_eq!(check_and_record("lock2", "x"), LoginOutcome::BadCreds);
+        }
+        // Success on the 5th attempt clears this device's count.
         assert_eq!(check_and_record("lock2", "rightpass"), LoginOutcome::Ok);
         assert!(!is_locked("lock2"));
-        // Two more fails should NOT lock (counter was reset).
-        assert_eq!(check_and_record("lock2", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("lock2", "x"), LoginOutcome::BadCreds);
+        // Four more fails should NOT lock (counter was reset).
+        for _ in 0..LOCKOUT_THRESHOLD - 1 {
+            assert_eq!(check_and_record("lock2", "x"), LoginOutcome::BadCreds);
+        }
         assert!(!is_locked("lock2"), "counter must have reset on success");
     });
 }
@@ -261,18 +268,89 @@ fn locked_attempt_does_not_extend_lock_and_expiry_clears() {
             assert_eq!(check_and_record("lock3", "x"), LoginOutcome::BadCreds);
         }
         assert!(is_locked("lock3"));
-        // Manually force the lock to have already expired, simulating
-        // the 15-minute window elapsing.
-        update_sessions(|store| {
-            let e = store.locks.get_mut("lock3").expect("entry");
-            e.locked_until = Some(Utc::now() - Duration::seconds(1));
-            Ok(())
-        })
-        .expect("force-expire lock");
+        let before = lock_retry_after_secs("lock3").expect("locked");
+        assert_eq!(check_and_record("lock3", "x"), LoginOutcome::LockedOut);
+        let after = lock_retry_after_secs("lock3").expect("still locked");
+        assert!(after <= before, "a locked attempt doesn't push the end out: {before} -> {after}");
+        // The 15 minutes pass.
+        crate::signin_guard::rewind_for_tests(crate::signin_guard::Door::Connect, LOCKOUT_DURATION_MINUTES * 60 + 1);
         assert!(!is_locked("lock3"), "expired lock reads as unlocked");
-        // After expiry the correct password works again and clears
-        // the entry.
+        // After expiry the correct password works again.
         assert_eq!(check_and_record("lock3", "rightpass"), LoginOutcome::Ok);
+    });
+}
+
+/// 0.46.20: one client's wrong tries lock only that client; the login
+/// still signs in from another address.
+#[test]
+fn a_lock_from_one_address_does_not_lock_another() {
+    with_temp_home(|| {
+        add_user("twoips", "rightpass").expect("add");
+        for _ in 0..LOCKOUT_THRESHOLD {
+            check_and_record_from("twoips", "x", Some("198.51.100.7"));
+        }
+        assert_eq!(check_and_record_from("twoips", "rightpass", Some("198.51.100.7")), LoginOutcome::LockedOut);
+        assert_eq!(check_and_record_from("twoips", "rightpass", Some("203.0.113.9")), LoginOutcome::Ok, "another address isn't locked");
+        // IPv6: the same /64 is one client.
+        for _ in 0..LOCKOUT_THRESHOLD {
+            check_and_record_from("twoips", "x", Some("2001:db8:5:6::1"));
+        }
+        assert_eq!(check_and_record_from("twoips", "rightpass", Some("2001:db8:5:6::beef")), LoginOutcome::LockedOut, "a /64 is one client");
+        assert_eq!(check_and_record_from("twoips", "rightpass", Some("2001:db8:5:7::1")), LoginOutcome::Ok);
+    });
+}
+
+/// 0.46.20: 20 wrong tries spread over many addresses lock the login
+/// everywhere; unlock clears it all.
+#[test]
+fn the_all_address_cap_locks_the_login_everywhere_and_unlock_clears_it() {
+    with_temp_home(|| {
+        add_user("spread", "rightpass").expect("add");
+        for i in 0..crate::signin_guard::ACCOUNT_LIMIT {
+            assert_eq!(check_and_record_from("spread", "x", Some(&format!("192.0.2.{i}"))), LoginOutcome::BadCreds);
+        }
+        let c = check_signin("spread", "rightpass", Some("203.0.113.50"), None);
+        assert_eq!(c.outcome, LoginOutcome::LockedOut, "a fresh address is locked out too");
+        // A device that signed in recently may still try.
+        assert_eq!(check_signin("spread", "rightpass", Some("203.0.113.50"), Some("other")).outcome, LoginOutcome::LockedOut, "a device known to another login is a stranger");
+        assert_eq!(check_signin("spread", "rightpass", Some("203.0.113.50"), Some("spread")).outcome, LoginOutcome::Ok);
+        let (_, cleared) = clear_lockout("spread").expect("unlock");
+        assert!(cleared);
+        assert!(!is_locked("spread"));
+        assert_eq!(lockout_failed_count("spread"), 0);
+        assert_eq!(check_and_record_from("spread", "rightpass", Some("203.0.113.51")), LoginOutcome::Ok);
+    });
+}
+
+/// 0.46.20: the name failed sign-ins with no matching login are audited
+/// under is reserved, so no login can take it (the audit and compliance
+/// lines would otherwise read as that login's).
+#[test]
+fn the_audit_unknown_name_is_reserved() {
+    with_temp_home(|| {
+        assert_eq!(crate::auth_audit::UNKNOWN_USERNAME, "unknown_username");
+        assert!(is_reserved_username("Unknown_Username "));
+        let err = add_user("unknown_username", "password123").expect_err("reserved");
+        assert!(!err.is_empty());
+        assert!(list_users().expect("list").iter().all(|u| u.username != "unknown_username"));
+    });
+}
+
+/// 0.46.20: a name with no login locks exactly like a real one.
+#[test]
+fn an_unknown_name_locks_like_a_real_one() {
+    with_temp_home(|| {
+        add_user("realname", "rightpass").expect("add");
+        let ip = Some("198.51.100.20");
+        let mut real = Vec::new();
+        let mut ghost = Vec::new();
+        for _ in 0..LOCKOUT_THRESHOLD + 1 {
+            real.push(check_signin("realname", "x", ip, None));
+            ghost.push(check_signin("ghostname", "x", ip, None));
+        }
+        let shape = |v: &[Checked]| v.iter().map(|c| (c.outcome, c.retry_after_secs.is_some())).collect::<Vec<_>>();
+        assert_eq!(shape(&real), shape(&ghost));
+        assert_eq!(real.last().map(|c| c.outcome), Some(LoginOutcome::LockedOut));
     });
 }
 
@@ -682,10 +760,10 @@ fn a_fixed_password_is_never_changed_by_its_person_nor_temporary() {
     });
 }
 
-/// M3: a Voice & Chat only login's lockout is per (username, address); a
-/// Member's stays per username.
+/// M3, and every login since 0.46.20: the lockout is per (username,
+/// address), for a Voice & Chat only login and a Member alike.
 #[test]
-fn a_voice_chat_lockout_is_keyed_on_the_address_too() {
+fn a_lockout_is_keyed_on_the_address_for_every_role() {
     with_temp_home(|| {
         add_user_with_role("lockrev", "password1", None, None, &NewLogin { role: Some(Role::VoiceChat), ..Default::default() }).expect("add");
         for _ in 0..LOCKOUT_THRESHOLD {
@@ -699,7 +777,8 @@ fn a_voice_chat_lockout_is_keyed_on_the_address_too() {
         for _ in 0..LOCKOUT_THRESHOLD {
             assert_eq!(check_and_record_from("lockmem", "wrong", Some("198.51.100.7")), LoginOutcome::BadCreds);
         }
-        assert_eq!(check_and_record_from("lockmem", "password1", Some("203.0.113.9")), LoginOutcome::LockedOut, "a Member's lock is per username");
+        assert_eq!(check_and_record_from("lockmem", "password1", Some("198.51.100.7")), LoginOutcome::LockedOut, "a Member is locked at that address");
+        assert_eq!(check_and_record_from("lockmem", "password1", Some("203.0.113.9")), LoginOutcome::Ok, "and not at another");
     });
 }
 
@@ -1231,26 +1310,29 @@ fn set_password_still_clears_a_partial_lock_entry() {
 }
 
 #[test]
-fn clear_lockout_write_failure_keeps_the_entry() {
+fn clear_lockout_store_failure_keeps_the_entry() {
     with_temp_home(|| {
-        assert_eq!(check_and_record("stuck", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("stuck", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("stuck", "x"), LoginOutcome::BadCreds);
+        for _ in 0..LOCKOUT_THRESHOLD {
+            assert_eq!(check_and_record("stuck", "x"), LoginOutcome::BadCreds);
+        }
         assert!(is_locked("stuck"));
-        // Inject the write failure structurally: the store's temp path
-        // is a non-empty directory, so `fs::write` fails with EISDIR
-        // for every user (root ignores chmod, so 0555 would not).
-        let blocker = sessions_store_tmp_path();
-        fs::create_dir_all(blocker.join("block")).expect("create blocker dir");
-        let err = clear_lockout("stuck").expect_err("unwritable session store");
-        assert!(!err.is_empty(), "store error must be non-empty");
-        assert!(
-            err.contains(&blocker.display().to_string()),
-            "error names the temp path: {err}"
+        // A ledger the daemon can't read: unlock says so and writes
+        // nothing over it.
+        let path = crate::signin_guard::store_path();
+        let good = fs::read(&path).expect("ledger");
+        let mut bad = good.clone();
+        bad.extend_from_slice(b"\n{junk");
+        fs::write(&path, &bad).expect("break the ledger");
+        let err = clear_lockout("stuck").expect_err("unreadable ledger");
+        assert!(err.contains(&path.display().to_string()), "error names the ledger: {err}");
+        assert_eq!(fs::read(&path).expect("ledger"), bad, "a failed unlock leaves the file as it was");
+        fs::write(&path, &good).expect("restore the ledger");
+        assert!(is_locked("stuck"), "failed unlock must leave the lock");
+        assert_eq!(
+            crate::signin_guard::account_count(crate::signin_guard::Door::Connect, "stuck"),
+            LOCKOUT_THRESHOLD as usize,
+            "the all-address count holds the five"
         );
-        fs::remove_dir_all(&blocker).expect("remove blocker dir");
-        assert!(is_locked("stuck"), "failed write must leave the lock");
-        assert_eq!(lockout_failed_count("stuck"), 0, "live lock stores failed_count 0");
         assert!(
             list_users()
                 .expect("list")
@@ -1321,15 +1403,16 @@ fn store_file_is_written_owner_only() {
 /// surfaces — interactive login (`check_and_record`) and self-service
 /// change-password (`change_password`, which routes its current-password
 /// check through the SAME gate). An attacker must not be able to dodge the
-/// 3-strike lockout by alternating between the two endpoints.
+/// 5-strike lockout by alternating between the two endpoints.
 #[test]
 fn lockout_counter_shared_across_login_and_change_password() {
     with_temp_home(|| {
         add_user("mixlock", "rightpass").expect("add");
-        // Two failed LOGINs — counter at 2, not yet locked.
-        assert_eq!(check_and_record("mixlock", "x"), LoginOutcome::BadCreds);
-        assert_eq!(check_and_record("mixlock", "x"), LoginOutcome::BadCreds);
-        assert!(!is_locked("mixlock"), "two fails must not lock yet");
+        // Four failed LOGINs — not yet locked.
+        for _ in 0..LOCKOUT_THRESHOLD - 1 {
+            assert_eq!(check_and_record("mixlock", "x"), LoginOutcome::BadCreds);
+        }
+        assert!(!is_locked("mixlock"), "four fails must not lock yet");
         // A failed CHANGE-PASSWORD (wrong current) trips the SAME counter
         // to the threshold → locked. Proves one shared lockout key.
         assert!(matches!(
@@ -1338,7 +1421,7 @@ fn lockout_counter_shared_across_login_and_change_password() {
         ));
         assert!(
             is_locked("mixlock"),
-            "3rd fail (via change-password) must lock the shared counter"
+            "5th fail (via change-password) must lock the shared counter"
         );
         // And the lock applies back on the LOGIN surface: the correct
         // password is rejected without being checked.
@@ -1768,11 +1851,8 @@ fn lockout_counter_persists_across_restart() {
         assert!(is_locked("plock"), "locked after the threshold");
         // Simulate a restart: state is on disk only. Reload + confirm
         // the lock is still in force (correct password rejected).
-        let reloaded = load_sessions().expect("reload locks from disk");
-        assert!(
-            reloaded.locks.get("plock").and_then(|e| e.locked_until).is_some(),
-            "lockout must be persisted"
-        );
+        let on_disk = fs::read_to_string(crate::signin_guard::store_path()).expect("the ledger is on disk");
+        assert!(on_disk.contains("plock") && on_disk.contains("locked_until"), "lockout must be persisted: {on_disk}");
         assert_eq!(
             check_and_record("plock", "rightpass"),
             LoginOutcome::LockedOut,

@@ -1046,24 +1046,47 @@ fn migrate_pre_reshape_static_row_fills_name_nulls_principal() {
     });
 }
 
+use crate::signin_guard::{self as sg, LOCK_SECS, PAIR_LIMIT};
+
+/// Four wrong tries from one client, each a plain BadCreds.
+fn four_wrong(who: &str) {
+    for i in 0..PAIR_LIMIT - 1 {
+        match check_and_record_login(who, "wrong") {
+            SkinLoginOutcome::BadCreds => {}
+            other => panic!("{who}: try {i} must be BadCreds, got {other:?}"),
+        }
+    }
+}
+
+/// The fifth wrong try: answered with the lock and its wait.
+fn fifth_wrong_locks(who: &str) {
+    match check_and_record_login(who, "wrong") {
+        SkinLoginOutcome::LockedOut { retry_after_secs } => {
+            assert!((1..=LOCK_SECS).contains(&retry_after_secs), "{who}: {retry_after_secs}")
+        }
+        other => panic!("{who}: the fifth wrong try locks, got {other:?}"),
+    }
+}
+
 #[test]
 fn lockout_is_generic_and_is_not_dummy_argon_alone() {
     with_temp_home(|| {
         add_principal("eve").unwrap();
         set_principal_password("eve", Some("right-password")).unwrap();
-        for _ in 0..3 {
-            match check_and_record_login("eve", "wrong") {
-                SkinLoginOutcome::BadCreds => {}
-                _ => panic!("pre-lockout must be BadCreds"),
-            }
+        four_wrong("eve");
+        match check_and_record_login("eve", "right-password") {
+            SkinLoginOutcome::Ok(_) => {}
+            other => panic!("4 wrong tries never lock, got {other:?}"),
         }
+        four_wrong("eve");
+        fifth_wrong_locks("eve");
         match check_and_record_login("eve", "right-password") {
             SkinLoginOutcome::LockedOut { .. } => {}
-            _ => panic!("4th attempt after 3 fails is lockout, not a verify"),
+            other => panic!("after 5 fails the right password is refused unchecked, got {other:?}"),
         }
         match check_and_record_login("eve", "wrong") {
             SkinLoginOutcome::LockedOut { .. } => {}
-            _ => panic!("locked username stays generic LockedOut"),
+            other => panic!("locked username stays generic LockedOut, got {other:?}"),
         }
     });
 }
@@ -1076,15 +1099,11 @@ fn lockout_reports_retry_after_for_known_and_unknown_alike() {
         add_principal("eve").unwrap();
         set_principal_password("eve", Some("right-password")).unwrap();
         for who in ["eve", "nobody-here"] {
-            for _ in 0..3 {
-                assert!(matches!(
-                    check_and_record_login(who, "wrong"),
-                    SkinLoginOutcome::BadCreds
-                ));
-            }
+            four_wrong(who);
+            fifth_wrong_locks(who);
             match check_and_record_login(who, "right-password") {
                 SkinLoginOutcome::LockedOut { retry_after_secs } => assert!(
-                    (1..=LOCKOUT_DURATION_SECS).contains(&retry_after_secs),
+                    (1..=LOCK_SECS).contains(&retry_after_secs),
                     "{who}: {retry_after_secs}"
                 ),
                 other => panic!("{who}: want LockedOut, got {other:?}"),
@@ -1093,152 +1112,93 @@ fn lockout_reports_retry_after_for_known_and_unknown_alike() {
     });
 }
 
-/// Move the last failure on `key`'s row back by `secs` (a clock for
-/// the 15-minute window without sleeping).
-fn age_last_failure(key: &str, secs: i64) {
-    let n = with_conn(|conn| {
-        conn.execute(
-            "UPDATE login_lockouts SET last_failed_at = last_failed_at - ?2 WHERE username = ?1 AND last_failed_at IS NOT NULL",
-            params![key, secs],
-        )
-        .map_err(|e| e.to_string())
-    })
-    .expect("age the last failure");
-    assert_eq!(n, 1, "{key} has a timed failure row");
-}
-
-fn failed_count_of(key: &str) -> (i64, Option<i64>, Option<i64>) {
-    with_conn(|conn| {
-        conn.query_row(
-            "SELECT failed_count, locked_until, last_failed_at FROM login_lockouts WHERE username = ?1",
-            params![key],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .map_err(|e| e.to_string())
-    })
-    .unwrap_or_else(|e| panic!("{key}: {e}"))
-}
-
-/// 0.46.6 (App guest login lockout, fix 1c): failures older than 15
-/// minutes are forgotten. Two old failures and one new one are not a
-/// lock; three within the window still are; a correct password still
-/// clears the count. Known and unknown names alike.
+/// 0.46.6 (fix 1c), kept: failures older than 15 minutes are forgotten.
 #[test]
 fn lockout_forgets_failures_older_than_the_window() {
     with_temp_home(|| {
         add_principal("eve").unwrap();
         set_principal_password("eve", Some("right-password")).unwrap();
-        for who in ["eve", "nobody-here"] {
-            for _ in 0..2 {
-                assert!(matches!(check_and_record_login(who, "wrong"), SkinLoginOutcome::BadCreds), "{who}");
-            }
-            let (count, locked, at) = failed_count_of(who);
-            assert_eq!((count, locked), (2, None), "{who}");
-            assert!(at.is_some_and(|t| (now_secs() - t).abs() <= 5), "{who}: the failure is timed: {at:?}");
-            // 16 minutes pass: the two failures are forgotten.
-            age_last_failure(who, LOCKOUT_FAIL_WINDOW_SECS + 60);
-            assert!(matches!(check_and_record_login(who, "wrong"), SkinLoginOutcome::BadCreds), "{who}");
-            assert_eq!(failed_count_of(who).0, 1, "{who}: the count started again");
-            if who == "eve" {
-                match check_and_record_login(who, "right-password") {
-                    SkinLoginOutcome::Ok(_) => {}
-                    other => panic!("not locked after old failures, got {other:?}"),
-                }
-            }
-        }
-        // Exactly at the window's edge the count still holds; three
-        // failures inside it are still a lock.
-        for _ in 0..2 {
-            assert!(matches!(check_and_record_login("eve", "wrong"), SkinLoginOutcome::BadCreds));
-        }
-        age_last_failure("eve", LOCKOUT_FAIL_WINDOW_SECS - 5);
-        assert!(matches!(check_and_record_login("eve", "wrong"), SkinLoginOutcome::BadCreds));
+        four_wrong("eve");
+        sg::rewind_for_tests(sg::Door::App, LOCKOUT_FAIL_WINDOW_SECS + 60);
+        assert!(matches!(check_and_record_login("eve", "wrong"), SkinLoginOutcome::BadCreds), "four old + one new is not a lock");
         match check_and_record_login("eve", "right-password") {
-            SkinLoginOutcome::LockedOut { retry_after_secs } => {
-                assert!((1..=LOCKOUT_DURATION_SECS).contains(&retry_after_secs), "{retry_after_secs}")
-            }
-            other => panic!("three failures inside the window lock, got {other:?}"),
-        }
-    });
-}
-
-/// 0.46.6 (fix 1c): a count written before schema step 8 has no time:
-/// it is forgotten at the next failure (the stale counts that locked a
-/// real guest out after one wrong password), and a live lock on such a
-/// row still holds until it ends.
-#[test]
-fn an_untimed_count_from_before_step8_starts_again() {
-    with_temp_home(|| {
-        add_principal("ida").unwrap();
-        set_principal_password("ida", Some("right-password")).unwrap();
-        add_principal("lou").unwrap();
-        set_principal_password("lou", Some("right-password")).unwrap();
-        with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO login_lockouts (username, failed_count, locked_until) VALUES ('ida', 2, NULL), ('lou', 0, ?1)",
-                params![now_secs() + 600],
-            )
-            .map_err(|e| e.to_string())
-        })
-        .expect("seed old rows");
-        assert!(matches!(check_and_record_login("ida", "wrong"), SkinLoginOutcome::BadCreds));
-        let (count, locked, at) = failed_count_of("ida");
-        assert_eq!((count, locked), (1, None), "two old failures and one new are not a lock");
-        assert!(at.is_some(), "the new failure is timed");
-        match check_and_record_login("ida", "right-password") {
             SkinLoginOutcome::Ok(_) => {}
-            other => panic!("ida signs in, got {other:?}"),
-        }
-        assert!(lock_rows().iter().all(|r| r.0 != "ida"), "a correct password clears the row");
-        match check_and_record_login("lou", "right-password") {
-            SkinLoginOutcome::LockedOut { .. } => {}
-            other => panic!("an old live lock still holds, got {other:?}"),
+            other => panic!("not locked after old failures, got {other:?}"),
         }
     });
 }
 
-/// Step 8: a version-7 file (an earlier 0.46.6 build) gains
-/// `login_lockouts.last_failed_at`, is backed up first, and keeps its
-/// rows (the old count has no time).
+/// 0.46.20: the lock is per client address. One address's five wrong
+/// tries never lock the same guest out from another address; IPv6
+/// counts per /64.
 #[test]
-fn step8_adds_the_failure_time_to_a_v7_file() {
+fn a_lock_from_one_address_leaves_another_address_free() {
     with_temp_home(|| {
-        add_principal("kim").unwrap();
-        assert!(matches!(check_and_record_login("kim", "wrong"), SkinLoginOutcome::BadCreds));
-        let path = store_path();
-        *db().lock() = None;
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch("ALTER TABLE login_lockouts DROP COLUMN last_failed_at; PRAGMA user_version = 7;")
-                .unwrap();
-            assert!(!table_columns(&conn, "login_lockouts").split(',').any(|c| c == "last_failed_at"));
+        add_principal("eve").unwrap();
+        set_principal_password("eve", Some("right-password")).unwrap();
+        let at = |ip: &'static str| LoginClient { ip: Some(ip), known_for: None };
+        for _ in 0..PAIR_LIMIT {
+            let _ = check_and_record_login_from("eve", "wrong", at("198.51.100.7"));
         }
-        let _ = std::fs::remove_file(path.with_file_name("skin.db.pre-8.bak"));
-        assert!(principal_exists("kim").unwrap(), "the v7 file opens and keeps its rows");
-        assert_eq!(with_conn(|c| schema_version(c)).unwrap(), 8);
-        assert!(path.with_file_name("skin.db.pre-8.bak").exists(), "backed up before step 8");
-        let cols = with_conn(|c| Ok(table_columns(c, "login_lockouts"))).unwrap();
-        assert!(cols.split(',').any(|c| c == "last_failed_at"), "{cols}");
-        assert_eq!(failed_count_of("kim"), (1, None, None), "the old count survives, untimed");
+        assert!(matches!(check_and_record_login_from("eve", "right-password", at("198.51.100.7")), SkinLoginOutcome::LockedOut { .. }));
+        assert!(matches!(check_and_record_login_from("eve", "right-password", at("203.0.113.9")), SkinLoginOutcome::Ok(_)), "another address signs in");
+        assert!(matches!(check_and_record_login("eve", "right-password"), SkinLoginOutcome::Ok(_)), "no address is another client too");
+        for i in 0..PAIR_LIMIT {
+            let ip: &'static str = ["2001:db8:9:9::1", "2001:db8:9:9::2", "2001:db8:9:9::3", "2001:db8:9:9::4", "2001:db8:9:9::5"][i];
+            let _ = check_and_record_login_from("eve", "wrong", at(ip));
+        }
+        assert!(
+            matches!(check_and_record_login_from("eve", "right-password", at("2001:db8:9:9::ffff")), SkinLoginOutcome::LockedOut { .. }),
+            "five addresses in one /64 are one client"
+        );
     });
 }
 
-fn lock_rows() -> Vec<(String, i64, Option<i64>)> {
-    with_conn(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT username, failed_count, locked_until FROM login_lockouts
-                     ORDER BY username",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        Ok(rows)
-    })
-    .expect("lock rows")
+/// 0.46.20: twenty wrong tries spread over many addresses lock the guest
+/// everywhere, except on a device that signed in to it recently; unlock
+/// clears it all.
+#[test]
+fn the_all_address_cap_locks_everyone_but_a_known_device() {
+    with_temp_home(|| {
+        add_principal("eve").unwrap();
+        set_principal_password("eve", Some("right-password")).unwrap();
+        let ips: Vec<String> = (0..sg::ACCOUNT_LIMIT).map(|i| format!("192.0.2.{i}")).collect();
+        for ip in &ips {
+            let _ = check_and_record_login_from("eve", "wrong", LoginClient { ip: Some(ip.as_str()), known_for: None });
+        }
+        let fresh = LoginClient { ip: Some("203.0.113.77"), known_for: None };
+        assert!(matches!(check_and_record_login_from("eve", "right-password", fresh), SkinLoginOutcome::LockedOut { .. }), "a stranger is locked out");
+        let known = LoginClient { ip: Some("203.0.113.77"), known_for: Some("eve") };
+        let other_login = LoginClient { ip: Some("203.0.113.77"), known_for: Some("bob") };
+        assert!(matches!(check_and_record_login_from("eve", "right-password", other_login), SkinLoginOutcome::LockedOut { .. }), "a device known to another login is a stranger here");
+        assert!(matches!(check_and_record_login_from("eve", "right-password", known), SkinLoginOutcome::Ok(_)), "the guest's own device signs in");
+        assert!(active_login_locks().expect("locks").len() == 1, "the owner's list shows the lock");
+        let (_, cleared) = clear_login_lockout("eve").expect("unlock");
+        assert!(cleared);
+        assert!(matches!(check_and_record_login_from("eve", "right-password", fresh), SkinLoginOutcome::Ok(_)), "unlock clears the all-address lock");
+    });
+}
+
+/// 0.46.20: thirty wrong tries from one address, one per name, block that
+/// address for an hour, for real and made-up names alike.
+#[test]
+fn spraying_names_from_one_address_blocks_the_address() {
+    with_temp_home(|| {
+        add_principal("eve").unwrap();
+        set_principal_password("eve", Some("right-password")).unwrap();
+        let sprayer = LoginClient { ip: Some("198.51.100.66"), known_for: None };
+        for i in 0..sg::ADDRESS_LIMIT {
+            let _ = check_and_record_login_from(&format!("spray{i}"), "wrong", sprayer);
+        }
+        match check_and_record_login_from("eve", "right-password", sprayer) {
+            SkinLoginOutcome::LockedOut { retry_after_secs } => {
+                assert!(retry_after_secs > LOCK_SECS && retry_after_secs <= sg::ADDRESS_LOCK_SECS, "{retry_after_secs}")
+            }
+            other => panic!("the sprayer's address is blocked, got {other:?}"),
+        }
+        let other = LoginClient { ip: Some("198.51.100.67"), known_for: None };
+        assert!(matches!(check_and_record_login_from("eve", "right-password", other), SkinLoginOutcome::Ok(_)));
+    });
 }
 
 /// agent-acme (0.45.5): username locked, the right password typed as
@@ -1248,103 +1208,80 @@ fn lock_via_username_refuses_email_with_right_password() {
     with_temp_home(|| {
         add_principal_with_email("jane", Some("jane@clinic.com")).unwrap();
         set_principal_password("jane", Some("s3cret-horse")).unwrap();
-        for _ in 0..3 {
-            match check_and_record_login("jane", "wrong") {
-                SkinLoginOutcome::BadCreds => {}
-                other => panic!("pre-lock via username, got {other:?}"),
-            }
-        }
+        four_wrong("jane");
+        fifth_wrong_locks("jane");
         for who in ["jane@clinic.com", "  JANE@Clinic.com ", "jane", "JANE"] {
             match check_and_record_login(who, "s3cret-horse") {
                 SkinLoginOutcome::LockedOut { retry_after_secs } => assert!(
-                    (1..=LOCKOUT_DURATION_SECS).contains(&retry_after_secs),
+                    (1..=LOCK_SECS).contains(&retry_after_secs),
                     "{who}: {retry_after_secs}"
                 ),
                 other => panic!("{who}: locked principal must refuse, got {other:?}"),
             }
         }
-        let rows = lock_rows();
-        assert_eq!(rows.len(), 1, "one counter for the principal: {rows:?}");
-        assert_eq!(rows[0].0, "jane", "{rows:?}");
+        let locked = sg::locked_accounts(sg::Door::App).expect("ledger");
+        assert_eq!(locked.keys().collect::<Vec<_>>(), vec!["jane"], "one counter for the principal");
+        assert!(lock_rows().is_empty(), "nothing is written to the old table");
     });
 }
 
 /// Wrong tries on the username and the email share ONE limit (0.45.5
-/// counted them separately, doubling it to 6).
+/// counted them separately).
 #[test]
 fn mixed_username_and_email_wrong_tries_share_one_limit() {
     with_temp_home(|| {
         add_principal_with_email("jane", Some("jane@clinic.com")).unwrap();
         set_principal_password("jane", Some("s3cret-horse")).unwrap();
-        for who in ["jane", "Jane@Clinic.COM", "jane"] {
+        for who in ["jane", "Jane@Clinic.COM", "jane", "jane@clinic.com"] {
             match check_and_record_login(who, "wrong") {
                 SkinLoginOutcome::BadCreds => {}
                 other => panic!("{who}: pre-lock, got {other:?}"),
             }
         }
+        fifth_wrong_locks("JANE");
         for who in ["jane", "jane@clinic.com"] {
             match check_and_record_login(who, "s3cret-horse") {
                 SkinLoginOutcome::LockedOut { .. } => {}
-                other => panic!("{who}: 3 mixed tries lock, got {other:?}"),
+                other => panic!("{who}: 5 mixed tries lock, got {other:?}"),
             }
         }
-        let rows = lock_rows();
-        assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0].0, "jane", "{rows:?}");
-        assert_eq!(rows[0].1, 0, "a lock zeroes the count: {rows:?}");
-        assert!(rows[0].2.is_some(), "{rows:?}");
     });
 }
 
-/// A correct login resets the principal's counter whichever name it
-/// came in on.
+/// A correct login resets the principal's count for that client
+/// whichever name it came in on.
 #[test]
 fn success_by_email_resets_the_username_counter() {
     with_temp_home(|| {
         add_principal_with_email("jane", Some("jane@clinic.com")).unwrap();
         set_principal_password("jane", Some("s3cret-horse")).unwrap();
-        for _ in 0..2 {
-            assert!(matches!(
-                check_and_record_login("jane", "wrong"),
-                SkinLoginOutcome::BadCreds
-            ));
-        }
+        four_wrong("jane");
         assert!(matches!(
             check_and_record_login("jane@clinic.com", "s3cret-horse"),
             SkinLoginOutcome::Ok(_)
         ));
-        assert!(lock_rows().is_empty(), "{:?}", lock_rows());
-        for _ in 0..2 {
-            assert!(matches!(
-                check_and_record_login("jane@clinic.com", "wrong"),
-                SkinLoginOutcome::BadCreds
-            ));
-        }
+        four_wrong("jane@clinic.com");
         assert!(
             matches!(
                 check_and_record_login("jane", "s3cret-horse"),
                 SkinLoginOutcome::Ok(_)
             ),
-            "2 fails after a reset are under the limit"
+            "4 fails after a reset are under the limit"
         );
     });
 }
 
 /// `k2 app user unlock` by username or by email clears the principal's
-/// lock, and any 0.45.5 email-keyed row left from before the upgrade.
+/// lock, and any row K2 before 0.46.20 left in `login_lockouts`.
 #[test]
 fn unlock_by_username_or_email_clears_every_principal_row() {
     with_temp_home(|| {
         add_principal_with_email("jane", Some("jane@clinic.com")).unwrap();
         set_principal_password("jane", Some("s3cret-horse")).unwrap();
         for (unlock_as, want_key) in [("Jane", "jane"), ("JANE@clinic.com", "jane@clinic.com")] {
-            for _ in 0..3 {
-                assert!(matches!(
-                    check_and_record_login("jane@clinic.com", "wrong"),
-                    SkinLoginOutcome::BadCreds
-                ));
-            }
-            // A row written by 0.45.5 under the email key.
+            four_wrong("jane@clinic.com");
+            fifth_wrong_locks("jane@clinic.com");
+            // A row an older K2 wrote under the email key.
             with_conn(|conn| {
                 conn.execute(
                     "INSERT OR REPLACE INTO login_lockouts (username, failed_count, locked_until)
@@ -1372,71 +1309,27 @@ fn unlock_by_username_or_email_clears_every_principal_row() {
     });
 }
 
-/// A pre-upgrade (0.45.5) live lock under the email key still refuses
-/// the username until it expires or is unlocked.
-#[test]
-fn legacy_email_row_lock_still_refuses_the_username() {
-    with_temp_home(|| {
-        add_principal_with_email("jane", Some("jane@clinic.com")).unwrap();
-        set_principal_password("jane", Some("s3cret-horse")).unwrap();
-        with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO login_lockouts (username, failed_count, locked_until)
-                     VALUES ('jane@clinic.com', 0, ?1), ('jane', 2, NULL)",
-                params![now_secs().saturating_add(600)],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
-        .expect("seed");
-        match check_and_record_login("jane", "s3cret-horse") {
-            SkinLoginOutcome::LockedOut { retry_after_secs } => {
-                assert!((1..=600).contains(&retry_after_secs), "{retry_after_secs}")
-            }
-            other => panic!("legacy email lock refuses username, got {other:?}"),
-        }
-        // An expired legacy row is not a lock.
-        with_conn(|conn| {
-            conn.execute(
-                "UPDATE login_lockouts SET locked_until = ?1 WHERE username = 'jane@clinic.com'",
-                params![now_secs() - 1],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
-        .expect("expire");
-        assert!(matches!(
-            check_and_record_login("jane", "s3cret-horse"),
-            SkinLoginOutcome::Ok(_)
-        ));
-        assert!(lock_rows().is_empty(), "{:?}", lock_rows());
-    });
-}
-
 /// Names that resolve to nothing keep a counter per presented string,
-/// lock after 3 like a known name, and an unknown email never touches
-/// a principal's row.
+/// lock after 5 like a known name, and an unknown email never touches
+/// a principal's counter.
 #[test]
 fn unknown_names_still_count_per_presented_string() {
     with_temp_home(|| {
         add_principal_with_email("jane", Some("jane@clinic.com")).unwrap();
         set_principal_password("jane", Some("s3cret-horse")).unwrap();
         for who in ["ghost", "ghost@nowhere.io", "Not A Name"] {
-            for _ in 0..3 {
-                assert!(matches!(
-                    check_and_record_login(who, "wrong"),
-                    SkinLoginOutcome::BadCreds
-                ));
-            }
+            four_wrong(who);
+            fifth_wrong_locks(who);
             match check_and_record_login(who, "s3cret-horse") {
                 SkinLoginOutcome::LockedOut { retry_after_secs } => assert!(
-                    (1..=LOCKOUT_DURATION_SECS).contains(&retry_after_secs),
+                    (1..=LOCK_SECS).contains(&retry_after_secs),
                     "{who}: {retry_after_secs}"
                 ),
                 other => panic!("{who}: unknown locks like known, got {other:?}"),
             }
         }
-        let keys: Vec<String> = lock_rows().into_iter().map(|r| r.0).collect();
+        let mut keys: Vec<String> = sg::locked_accounts(sg::Door::App).expect("ledger").into_keys().collect();
+        keys.sort();
         assert_eq!(keys, vec!["ghost", "ghost@nowhere.io", "not a name"]);
         // Unknown strings sharing nothing with jane leave her alone.
         assert!(matches!(
@@ -1449,6 +1342,63 @@ fn unknown_names_still_count_per_presented_string() {
             SkinLoginOutcome::BadCreds
         ));
     });
+}
+
+/// Step 8: a version-7 file (an earlier 0.46.6 build) gains
+/// `login_lockouts.last_failed_at`, is backed up first, and keeps its
+/// rows (the old count has no time).
+#[test]
+fn step8_adds_the_failure_time_to_a_v7_file() {
+    with_temp_home(|| {
+        add_principal("kim").unwrap();
+        with_conn(|conn| {
+            conn.execute("INSERT INTO login_lockouts (username, failed_count) VALUES ('kim', 1)", [])
+                .map_err(|e| e.to_string())
+        })
+        .expect("seed an old row");
+        let path = store_path();
+        *db().lock() = None;
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("ALTER TABLE login_lockouts DROP COLUMN last_failed_at; PRAGMA user_version = 7;")
+                .unwrap();
+            assert!(!table_columns(&conn, "login_lockouts").split(',').any(|c| c == "last_failed_at"));
+        }
+        let _ = std::fs::remove_file(path.with_file_name("skin.db.pre-8.bak"));
+        assert!(principal_exists("kim").unwrap(), "the v7 file opens and keeps its rows");
+        assert_eq!(with_conn(|c| schema_version(c)).unwrap(), 8);
+        assert!(path.with_file_name("skin.db.pre-8.bak").exists(), "backed up before step 8");
+        let cols = with_conn(|c| Ok(table_columns(c, "login_lockouts"))).unwrap();
+        assert!(cols.split(',').any(|c| c == "last_failed_at"), "{cols}");
+        let row: (i64, Option<i64>, Option<i64>) = with_conn(|conn| {
+            conn.query_row(
+                "SELECT failed_count, locked_until, last_failed_at FROM login_lockouts WHERE username = 'kim'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|e| e.to_string())
+        })
+        .expect("kim's row");
+        assert_eq!(row, (1, None, None), "the old count survives, untimed");
+    });
+}
+
+fn lock_rows() -> Vec<(String, i64, Option<i64>)> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT username, failed_count, locked_until FROM login_lockouts
+                     ORDER BY username",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(rows)
+    })
+    .expect("lock rows")
 }
 
 #[test]
@@ -2068,11 +2018,15 @@ fn guest_email_set_duplicate_clear_and_login_by_email() {
             SkinLoginOutcome::BadCreds => {}
             other => panic!("invalid email login is generic, got {other:?}"),
         }
-        for _ in 0..3 {
+        for _ in 0..4 {
             match check_and_record_login("jane@clinic.com", "wrong") {
                 SkinLoginOutcome::BadCreds => {}
                 other => panic!("pre-lockout on presented email, got {other:?}"),
             }
+        }
+        match check_and_record_login("jane@clinic.com", "wrong") {
+            SkinLoginOutcome::LockedOut { .. } => {}
+            other => panic!("the fifth wrong password locks, got {other:?}"),
         }
         match check_and_record_login("jane@clinic.com", "s3cret-horse") {
             SkinLoginOutcome::LockedOut { .. } => {}
@@ -3795,53 +3749,37 @@ fn generated_passwords_have_the_shape_and_spread() {
 }
 
 /// The App users list's Unlock: exactly the principals the login check
-/// would refuse right now (three failures on the username, or a lock on
-/// the email row), nobody with only failures or an expired lock, and
-/// gone after unlock.
+/// would refuse right now (from any client), nobody with only failures,
+/// and gone after unlock.
 #[test]
 fn active_login_locks_lists_exactly_the_locked_principals() {
     with_temp_home(|| {
         let eve = add_principal("eve").unwrap();
         set_principal_password("eve", Some("right-password")).unwrap();
         let jane = add_principal_with_email("jane", Some("Jane@Clinic.com")).unwrap();
+        set_principal_password("jane", Some("right-password")).unwrap();
         let bob = add_principal("bob").unwrap();
         set_principal_password("bob", Some("right-password")).unwrap();
-        let old = add_principal("old").unwrap();
-        for _ in 0..3 {
-            match check_and_record_login("eve", "wrong") {
-                SkinLoginOutcome::BadCreds => {}
-                other => panic!("pre-lockout must be BadCreds, got {other:?}"),
-            }
-        }
+        four_wrong("eve");
+        fifth_wrong_locks("eve");
+        four_wrong("jane@clinic.com");
+        fifth_wrong_locks("jane@clinic.com");
         match check_and_record_login("bob", "wrong") {
             SkinLoginOutcome::BadCreds => {}
             other => panic!("one failure is not a lock, got {other:?}"),
         }
         let now = now_secs();
-        with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO login_lockouts (username, failed_count, locked_until)
-                     VALUES ('jane@clinic.com', 3, ?1), ('old', 3, ?2)",
-                params![now + 900, now - 5],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
-        .expect("seed lock rows");
-
         let locks = active_login_locks().expect("locks");
         let mut ids: Vec<&String> = locks.keys().collect();
         ids.sort();
         let mut want = vec![&eve.id, &jane.id];
         want.sort();
-        assert_eq!(ids, want, "only eve (username row) and jane (email row) are locked");
+        assert_eq!(ids, want, "only eve and jane (locked through her email) are locked");
         assert!(!locks.contains_key(&bob.id), "failures without a lock are not a lock");
-        assert!(!locks.contains_key(&old.id), "an expired lock is not a lock");
         assert!(locks[&eve.id] > now, "eve's lock ends in the future: {}", locks[&eve.id]);
-        assert_eq!(locks[&jane.id], now + 900);
 
         let (_, cleared) = clear_login_lockout("jane").expect("unlock jane");
-        assert!(cleared, "jane's email row was cleared through her username");
+        assert!(cleared, "jane's lock was cleared through her username");
         let locks = active_login_locks().expect("locks after unlock");
         assert!(!locks.contains_key(&jane.id), "jane unlocked");
         assert!(locks.contains_key(&eve.id), "eve still locked");

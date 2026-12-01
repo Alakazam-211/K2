@@ -34,7 +34,8 @@ pub const USERS_FILE: &str = "connect-users.json";
 pub const AUTH_LOG: &str = "auth-audit.jsonl";
 pub const AUTH_LOG_OLD: &str = "auth-audit.jsonl.1";
 /// What a failed line's typed name that matches no account is stored as.
-pub const UNKNOWN_USERNAME: &str = "unknown_username";
+/// The audit writer's own constant (0.46.20: it writes this value itself).
+pub const UNKNOWN_USERNAME: &str = crate::auth_audit::UNKNOWN_USERNAME;
 /// The website-management Owner login on a hosted server (§4.1, Q3).
 pub const OPS_LOGIN: &str = "k2cloud";
 /// Shared or generic login names (case-insensitive, §4.1).
@@ -465,7 +466,20 @@ impl Collector for AuthPolicy {
                 "policySource": source,
                 "lockoutThreshold": crate::connect_users::LOCKOUT_THRESHOLD,
                 "lockoutMinutes": crate::connect_users::LOCKOUT_DURATION_MINUTES,
-                "appLoginLockout": {"threshold": 3, "minutes": 15},
+                "appLoginLockout": {
+                    "threshold": crate::signin_guard::PAIR_LIMIT,
+                    "minutes": crate::signin_guard::LOCK_SECS / 60,
+                },
+                // 0.46.20: both doors count per login and address, per
+                // login from every address, and per address (crate::signin_guard).
+                "lockoutScope": {
+                    "perLoginAndAddress": crate::signin_guard::PAIR_LIMIT,
+                    "perLogin": crate::signin_guard::ACCOUNT_LIMIT,
+                    "perAddress": crate::signin_guard::ADDRESS_LIMIT,
+                    "windowMinutes": crate::signin_guard::WINDOW_SECS / 60,
+                    "addressBlockMinutes": crate::signin_guard::ADDRESS_LOCK_SECS / 60,
+                    "maxLockMinutes": crate::signin_guard::MAX_LOCK_SECS / 60,
+                },
             }),
             format!("file ~/.k2/{USERS_FILE} policy; const connect_users::LOCKOUT_THRESHOLD, LOCKOUT_DURATION_MINUTES"),
             SourceKind::File,

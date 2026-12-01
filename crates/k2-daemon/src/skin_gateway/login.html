@@ -32,6 +32,18 @@
         return null;
       }
     }
+    // A locked sign-in (423) or a throttled one (429): "Too many tries.
+    // Try again in N minutes." from retryAfterSecs or Retry-After.
+    function waitMessage(text, header) {
+      let secs = Number(header);
+      try {
+        const j = JSON.parse(text);
+        if (j && typeof j.retryAfterSecs === "number") secs = j.retryAfterSecs;
+      } catch (_) {}
+      if (!(secs > 0)) return "Too many tries. Try again in a few minutes.";
+      const mins = Math.max(1, Math.ceil(secs / 60));
+      return "Too many tries. Try again in " + mins + (mins === 1 ? " minute." : " minutes.");
+    }
     document.getElementById("f").addEventListener("submit", async (e) => {
       e.preventDefault();
       err.hidden = true;
@@ -52,6 +64,12 @@
       const change = mustChange(t);
       if (change) {
         location.href = "/cli/skin/password/set#" + encodeURIComponent(change);
+        return;
+      }
+      if (r.status === 423 || r.status === 429) {
+        // Too many wrong passwords from here: say how long to wait.
+        err.textContent = waitMessage(t, r.headers.get("retry-after"));
+        err.hidden = false;
         return;
       }
       if (!r.ok) {

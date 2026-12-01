@@ -599,8 +599,9 @@ pub fn agent_scoped(
 }
 
 /// How many lockouts an agent may clear on one login in an hour. A lockout
-/// takes 3 wrong passwords and ends by itself after 15 minutes, so someone guessing
-/// gets 12 tries an hour alone; with this an agent's unlocks add at most 18. A
+/// takes 5 wrong passwords from one client and ends by itself after 15 minutes
+/// (0.46.20, `k2_core::signin_guard`), so someone guessing from one address
+/// gets 20 tries an hour alone; with this an agent's unlocks add at most 30. A
 /// helpdesk doesn't clear the same person seven times in an hour. The owner and an
 /// Admin have no cap. Kept in memory: a daemon restart starts the count again.
 pub const AGENT_UNLOCKS_PER_HOUR: usize = 6;
@@ -3460,14 +3461,12 @@ pub struct SkinLoginReply {
 pub const LOGIN_LOCKED_ERROR: &str = "locked";
 
 fn login_locked(form: bool, retry_after_secs: i64) -> SkinLoginReply {
-    let mins = (retry_after_secs + 59) / 60;
+    let message = k2_core::signin_guard::wait_message(retry_after_secs);
     let response = if form {
         CliResponse {
             status: "423 Locked",
             content_type: "text/html; charset=utf-8",
-            body: format!(
-                "<!DOCTYPE html><html><body><p>Too many tries. Try again in {mins} minute(s).</p></body></html>"
-            ),
+            body: format!("<!DOCTYPE html><html><body><p>{message}</p></body></html>"),
         }
     } else {
         CliResponse {
@@ -3476,6 +3475,8 @@ fn login_locked(form: bool, retry_after_secs: i64) -> SkinLoginReply {
             body: serde_json::json!({
                 "error": LOGIN_LOCKED_ERROR,
                 "retryAfterSecs": retry_after_secs,
+                // 0.46.20: the sentence a sign-in page shows as it is.
+                "message": message,
             })
             .to_string(),
         }
@@ -3588,6 +3589,19 @@ pub fn handle_login(body: &[u8], content_type: &str) -> SkinLoginReply {
 /// server names the person's browser; the link's own User-Agent is the
 /// server's), or from a device's name. Never stored raw; no IP.
 pub fn handle_login_on(body: &[u8], content_type: &str, link_app: Option<&str>, user_agent: Option<&str>) -> SkinLoginReply {
+    handle_login_client(body, content_type, link_app, user_agent, skin::LoginClient::default())
+}
+
+/// [`handle_login_on`] with who is signing in (0.46.20): the vouched
+/// client address the lockout counts on, and the login this client's
+/// known-device cookie proves.
+pub fn handle_login_client(
+    body: &[u8],
+    content_type: &str,
+    link_app: Option<&str>,
+    user_agent: Option<&str>,
+    client: skin::LoginClient<'_>,
+) -> SkinLoginReply {
     let label = if link_app.is_some() {
         serde_json::from_slice::<serde_json::Value>(body)
             .ok()
@@ -3595,10 +3609,16 @@ pub fn handle_login_on(body: &[u8], content_type: &str, link_app: Option<&str>, 
     } else {
         user_agent.and_then(skin::profile::label_from_user_agent)
     };
-    skin::test_guests::with_link_login(link_app, || login_inner(body, content_type, link_app, label.as_deref()))
+    skin::test_guests::with_link_login(link_app, || login_inner(body, content_type, link_app, label.as_deref(), client))
 }
 
-fn login_inner(body: &[u8], content_type: &str, link_app: Option<&str>, label: Option<&str>) -> SkinLoginReply {
+fn login_inner(
+    body: &[u8],
+    content_type: &str,
+    link_app: Option<&str>,
+    label: Option<&str>,
+    client: skin::LoginClient<'_>,
+) -> SkinLoginReply {
     let form = is_form_body(content_type);
     let parsed = if form {
         let pairs = parse_form_pairs(body);
@@ -3677,7 +3697,7 @@ fn login_inner(body: &[u8], content_type: &str, link_app: Option<&str>, label: O
             retry_after: None,
         };
     }
-    let principal = match skin::check_and_record_login(&username, &password) {
+    let principal = match skin::check_and_record_login_from(&username, &password, client) {
         skin::SkinLoginOutcome::Ok(p) => p,
         // 0.46.6: a right password someone else chose. No pass, no
         // session, on every path (form, JSON, device): a change token.

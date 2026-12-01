@@ -46,12 +46,14 @@ use crate::cli_name;
 /// keychain. Persisted records survive a daemon restart.
 const SESSION_TTL_DAYS: i64 = 7;
 
-/// Brute-force lockout policy: this many consecutive failed password
-/// attempts for one username triggers a lockout.
-pub const LOCKOUT_THRESHOLD: u32 = 3;
+/// Brute-force lockout policy (0.46.20, [`crate::signin_guard`]): this
+/// many wrong passwords for one login from one device or network inside
+/// 15 minutes lock that pair. The all-address and per-address limits are
+/// in [`crate::signin_guard`].
+pub const LOCKOUT_THRESHOLD: u32 = crate::signin_guard::PAIR_LIMIT as u32;
 
-/// How long a username stays locked once the threshold is hit.
-pub const LOCKOUT_DURATION_MINUTES: i64 = 15;
+/// How long a first lock lasts (a repeat within a day doubles it).
+pub const LOCKOUT_DURATION_MINUTES: i64 = crate::signin_guard::LOCK_SECS / 60;
 
 /// Permission tier for a connect-user (K2SO #629). Strict hierarchy
 /// `Owner > Admin > Member`. The local daemon-token holder (the host
@@ -604,7 +606,7 @@ pub fn normalize_username(raw: &str) -> Result<String, String> {
 /// that aren't logins (`owner` is the owner token's session author and
 /// person key, `agent` the author of a request with no person behind it).
 /// A login with one of these names would read as that caller.
-pub const RESERVED_USERNAMES: &[&str] = &["owner", "agent"];
+pub const RESERVED_USERNAMES: &[&str] = &["owner", "agent", crate::auth_audit::UNKNOWN_USERNAME];
 
 /// Is `name` (any case, padded or not) a [`RESERVED_USERNAMES`] entry?
 pub fn is_reserved_username(name: &str) -> bool {
@@ -2019,9 +2021,10 @@ struct EndedDevice {
     ended_at: DateTime<Utc>,
 }
 
-/// Per-username failed-attempt + lockout state. Persisted (K2 Connect #4)
-/// so an attacker-induced (or self-update) restart does NOT reset
-/// brute-force protection while sessions survive.
+/// Per-username failed-attempt + lockout state as daemons before 0.46.20
+/// kept it. Read and written back unchanged (an older daemon still reads
+/// it after a downgrade); unlock clears it. The lockout itself is
+/// [`crate::signin_guard`] now.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct LockEntry {
     /// Consecutive failed password attempts since the last success/clear.
@@ -2340,60 +2343,63 @@ pub fn live_session_usernames() -> Result<std::collections::HashSet<String>, Str
 /// The outcome of a credential check routed through the lockout gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginOutcome {
-    /// Credentials verified; the lockout counter has been cleared.
+    /// Credentials verified; this device's count has been cleared.
     Ok,
-    /// Username is currently locked; the password was NOT checked.
+    /// The login is locked for this client; the password was NOT checked.
     LockedOut,
     /// Wrong credentials (unknown user, disabled, or bad password). The
     /// failure has been recorded and may have just triggered a lockout.
     BadCreds,
 }
 
-/// Normalized username, or trim+lowercase when [`normalize_username`] rejects
-/// the string. Same key for [`check_and_record`], [`clear_lockout`], and
-/// [`is_locked`].
-fn lockout_key(username: &str) -> String {
-    normalize_username(username).unwrap_or_else(|_| username.trim().to_ascii_lowercase())
+/// [`LoginOutcome`] plus how long this client must wait: set on
+/// `LockedOut`, and on the `BadCreds` that just locked it (the answer to
+/// that very attempt is the lock).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checked {
+    pub outcome: LoginOutcome,
+    pub retry_after_secs: Option<i64>,
 }
 
-/// [`lockout_key`], with `|<ip>` for a Voice & Chat only login when the
-/// address is known.
-fn lockout_key_from(username: &str, ip: Option<&str>) -> String {
-    let key = lockout_key(username);
-    match ip.map(str::trim).filter(|i| !i.is_empty() && *i != "-") {
-        Some(ip) if role_for_user(username) == Some(Role::VoiceChat) => format!("{key}|{ip}"),
-        _ => key,
-    }
+/// Normalized username, or trim+lowercase when [`normalize_username`] rejects
+/// the string. The account key for [`check_and_record`], [`clear_lockout`],
+/// and [`is_locked`]: a name that matches no login is counted under it
+/// exactly like a real one ([`crate::signin_guard`]).
+fn lockout_key(username: &str) -> String {
+    normalize_username(username).unwrap_or_else(|_| username.trim().to_ascii_lowercase())
 }
 
 /// Verify `password` for `username` THROUGH the brute-force lockout gate.
 /// This is the single entry point the login + change-password paths use
 /// so the policy can never be bypassed.
 ///
-/// Policy:
-/// - If the username is currently locked (`now < locked_until`): return
-///   `LockedOut` WITHOUT verifying the password and WITHOUT extending the
-///   lock (a locked attempt doesn't push the deadline out).
-/// - Otherwise verify the password via [`verify`]:
-///   - On success: clear the entry, return `Ok`.
-///   - On failure: increment `failed_count`; at [`LOCKOUT_THRESHOLD`] set
-///     `locked_until = now + LOCKOUT_DURATION` and reset the count to 0,
-///     then return `BadCreds`.
+/// Policy ([`crate::signin_guard`], 0.46.20): 5 wrong passwords in 15
+/// minutes from one client lock that (login, client) pair; 20 from every
+/// client lock the login for everyone; 30 from one client against any
+/// logins block that client. A locked attempt is refused WITHOUT checking
+/// the password and doesn't extend the lock. A success clears only its
+/// own pair.
 ///
-/// Lockout is keyed by the *normalized* username so casing can't be used
-/// to dodge the counter. An un-normalizable username can never match a
-/// stored account; it's keyed under its lossy lowercase form so repeated
-/// junk still gets rate-limited rather than silently uncounted.
+/// The lockout is keyed by the *normalized* username so casing can't be
+/// used to dodge the counter. An un-normalizable username is keyed under
+/// its lossy lowercase form, so junk is counted too.
 pub fn check_and_record(username: &str, password: &str) -> LoginOutcome {
     check_and_record_from(username, password, None)
 }
 
-/// [`check_and_record`] with the client's address. For a Voice & Chat only
-/// login (a password many reviewers may share) the lockout is keyed on
-/// (username, address), so one person's wrong guesses can't lock the next
-/// out (security review M3); every other login keeps the per-username key.
+/// [`check_and_record`] with the client's address (a vouched address, see
+/// [`crate::signin_guard`]): the pair and per-address counters key on it.
+/// `None` counts as "no address" (this machine, or an unvouched path).
 pub fn check_and_record_from(username: &str, password: &str, ip: Option<&str>) -> LoginOutcome {
-    check_and_record_gated(username, password, ip, true)
+    check_gated(username, password, ip, true, None).outcome
+}
+
+/// The sign-in check with everything the door knows: the vouched client
+/// address, and the login this client proved a sign-in to within the last
+/// 30 days (`known_for`, from the door's signed device cookie). A known
+/// device may try during the all-address lock, under its own pair limit.
+pub fn check_signin(username: &str, password: &str, ip: Option<&str>, known_for: Option<&str>) -> Checked {
+    check_gated(username, password, ip, true, known_for)
 }
 
 /// [`check_and_record_from`] for a credential only a login that must
@@ -2404,63 +2410,40 @@ pub fn check_and_record_from(username: &str, password: &str, ip: Option<&str>) -
 /// password, so neither the answer nor the lockout counter tells anything
 /// about the password or the login.
 pub fn check_and_record_must_change(username: &str, password: &str, ip: Option<&str>) -> LoginOutcome {
-    check_and_record_gated(username, password, ip, must_change_password(username))
+    check_gated(username, password, ip, must_change_password(username), None).outcome
 }
 
-fn check_and_record_gated(username: &str, password: &str, ip: Option<&str>, eligible: bool) -> LoginOutcome {
-    let key = lockout_key_from(username, ip);
+/// The account key `username` is counted under at the Connect door.
+pub fn signin_account_key(username: &str) -> String {
+    lockout_key(username)
+}
 
-    // First: are we currently locked? Read the persisted lockout state and
-    // clear an expired lock, but do it as a quick load-modify-save before
-    // the (slow) argon2 verify so we don't hold the store lock across it.
-    let locked = update_sessions(|store| {
-        if let Some(entry) = store.locks.get_mut(&key) {
-            match entry.locked_until {
-                Some(until) if Utc::now() < until => return Ok(true),
-                Some(_) => {
-                    // Lock expired — clear it; this attempt proceeds fresh.
-                    entry.locked_until = None;
-                    entry.failed_count = 0;
-                }
-                None => {}
-            }
-        }
-        Ok(false)
-    })
-    // Fail closed: an unreadable store is treated as "not locked" only so a
-    // legitimate user isn't permanently barred by a transient IO error;
-    // the slow verify + route delay still bound brute force.
-    .unwrap_or(false);
-    if locked {
-        return LoginOutcome::LockedOut;
+fn check_gated(username: &str, password: &str, ip: Option<&str>, eligible: bool, known_for: Option<&str>) -> Checked {
+    use crate::signin_guard::{self as guard, Attempt, Door};
+    let account = lockout_key(username);
+    let client = guard::client_key(ip);
+    let attempt = Attempt {
+        door: Door::Connect,
+        account: &account,
+        // Audit only: the ledger counts an unknown name like a real one.
+        known_account: role_for_user(username).is_some(),
+        client: &client,
+        known_device: known_for.is_some_and(|k| k == account),
+    };
+    if let Some(r) = guard::gate(&attempt) {
+        return Checked { outcome: LoginOutcome::LockedOut, retry_after_secs: Some(r.retry_after_secs) };
     }
-
-    // Not locked: do the real (slow) verify outside the store lock. An
+    // Not locked: the real (slow) verify, outside every lock. An
     // ineligible name still pays for the verify, then fails.
     let ok = verify(username, password) && eligible;
-
-    update_sessions(|store| {
-        if ok {
-            store.locks.remove(&key);
-        } else {
-            let entry = store.locks.entry(key.clone()).or_default();
-            entry.failed_count += 1;
-            if entry.failed_count >= LOCKOUT_THRESHOLD {
-                entry.locked_until =
-                    Some(Utc::now() + Duration::minutes(LOCKOUT_DURATION_MINUTES));
-                entry.failed_count = 0;
-            }
-        }
-        Ok(())
-    })
-    // A persistence failure here is logged but does not change the auth
-    // outcome — the credential decision stands.
-    .unwrap_or(());
-
+    let failure = guard::record(&attempt, ok);
     if ok {
-        LoginOutcome::Ok
+        Checked { outcome: LoginOutcome::Ok, retry_after_secs: None }
     } else {
-        LoginOutcome::BadCreds
+        Checked {
+            outcome: LoginOutcome::BadCreds,
+            retry_after_secs: failure.and_then(|f| f.refused_now).map(|r| r.retry_after_secs),
+        }
     }
 }
 
@@ -2532,64 +2515,57 @@ pub fn change_password(username: &str, current: &str, new: &str) -> ChangePasswo
     }
 }
 
-/// Clear any lockout state (failed_count + locked_until) for `username`.
-/// Keyed by the normalized username — same key `check_and_record`/`is_locked`
-/// use. Does not create a connect-user. `Ok((key, true))` when `locks.remove`
-/// hit an entry, including a partial `failed_count` with `locked_until: None`.
-/// `Err` when the session store cannot be read or written — the entry is
-/// left in place. Callers that only need the side effect (`set_password`)
+/// Clear every lock and count of `username` ([`crate::signin_guard`]:
+/// each of its (login, client) pairs and its all-address count; plus any
+/// entry an older daemon left in the session store). Keyed by the
+/// normalized username, the key `check_and_record`/`is_locked` use. Does
+/// not create a connect-user. `Ok((key, true))` when anything was stored,
+/// a partial count included. `Err` when a store cannot be read or
+/// written. Callers that only need the side effect (`set_password`)
 /// ignore the result.
 pub fn clear_lockout(username: &str) -> Result<(String, bool), String> {
     let key = lockout_key(username);
-    // The per-address keys of a Voice & Chat only login go too.
+    let guard = crate::signin_guard::clear_account(crate::signin_guard::Door::Connect, &key)?;
+    // Entries an older daemon wrote (the per-username key and a Voice &
+    // Chat only login's per-address keys).
     let prefix = format!("{key}|");
-    let cleared = update_sessions(|store| {
+    let legacy = update_sessions(|store| {
         let before = store.locks.len();
         store.locks.retain(|k, _| k != &key && !k.starts_with(&prefix));
         Ok(store.locks.len() != before)
     })?;
-    Ok((key, cleared))
+    Ok((key, guard || legacy))
 }
 
-/// The current consecutive-failure count for `username` (0 when there is
-/// no lockout entry). Read-only. Lets the login gate tests prove that a
-/// blocked tunnel attempt never touched the counter.
+/// Failed attempts for `username` inside the window still counting toward
+/// a lock, summed over its clients (0 when none; a success clears its own
+/// client's, a lock clears the count it set). Read-only. Lets the login
+/// gate tests prove that a blocked tunnel attempt never touched the
+/// counter. The all-address count is [`crate::signin_guard::account_count`].
 pub fn lockout_failed_count(username: &str) -> u32 {
-    let key = lockout_key(username);
-    match load_sessions() {
-        Ok(store) => store.locks.get(&key).map(|e| e.failed_count).unwrap_or(0),
-        Err(_) => 0,
-    }
+    crate::signin_guard::pairs_count(crate::signin_guard::Door::Connect, &lockout_key(username)) as u32
 }
 
-/// Seconds until `username`'s lock (the per-username key) ends, at least 1;
-/// `None` when it is not locked. Read-only.
+/// Seconds until `username` may try again with no client address (the
+/// key a check with no address uses), at least 1; `None` when it may try
+/// now. Read-only.
 pub fn lock_retry_after_secs(username: &str) -> Option<i64> {
     lock_retry_after_secs_from(username, None)
 }
 
-/// [`lock_retry_after_secs`] for the key [`check_and_record_from`] uses with
-/// `ip` (a Voice & Chat only login's lock is per address).
+/// [`lock_retry_after_secs`] for a client at `ip`, as
+/// [`check_and_record_from`] keys it.
 pub fn lock_retry_after_secs_from(username: &str, ip: Option<&str>) -> Option<i64> {
-    let key = lockout_key_from(username, ip);
-    let store = load_sessions().ok()?;
-    let until = store.locks.get(&key).and_then(|e| e.locked_until)?;
-    let now = Utc::now();
-    (until > now).then(|| (until - now).num_seconds().max(1))
+    let client = crate::signin_guard::client_key(ip);
+    crate::signin_guard::peek(crate::signin_guard::Door::Connect, &lockout_key(username), &client, false)
+        .map(|r| r.retry_after_secs)
 }
 
-/// Whether `username` is currently locked out. Read-only; used by callers
-/// that want to surface a hint without attempting a verify.
+/// Whether `username` has any live lock (for everyone, or from any one
+/// client). Read-only; used by callers that want to surface a hint
+/// without attempting a verify, and by the users list.
 pub fn is_locked(username: &str) -> bool {
-    let key = lockout_key(username);
-    let store = match load_sessions() {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    match store.locks.get(&key).and_then(|e| e.locked_until) {
-        Some(until) => Utc::now() < until,
-        None => false,
-    }
+    crate::signin_guard::account_lock_secs(crate::signin_guard::Door::Connect, &lockout_key(username)).is_some()
 }
 
 // ─────────────────────────────────────────────────────────────────────

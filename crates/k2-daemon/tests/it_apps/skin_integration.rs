@@ -30,7 +30,7 @@ use k2_daemon::overlay_ws::{self, OverlayFrame};
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use k2_daemon::v2_session_map;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -4935,20 +4935,10 @@ fn assert_skin_rate_limited(r: &Resp, what: &str) {
     );
 }
 
+/// Failed App sign-ins for `username` inside the lockout window, from
+/// every client (the sign-in ledger, 0.46.20).
 fn skin_lockout_failed_count(username: &str) -> i64 {
-    let path = k2_core::paths::k2_home().join("skin.db");
-    if !path.is_file() {
-        return 0;
-    }
-    let conn = rusqlite::Connection::open(&path).expect("open skin.db");
-    conn.query_row(
-        "SELECT failed_count FROM login_lockouts WHERE username = ?1",
-        params![username],
-        |r| r.get(0),
-    )
-    .optional()
-    .expect("query login_lockouts")
-    .unwrap_or(0)
+    k2_core::signin_guard::account_count(k2_core::signin_guard::Door::App, username) as i64
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -4997,7 +4987,7 @@ async fn skin_sixth_login_with_forwarded_ip_is_429() {
         assert_eq!(
             skin_lockout_failed_count("skthrot6"),
             0,
-            "6th must not bump skin login_lockouts"
+            "6th must not count toward the sign-in lockout"
         );
     });
 }
@@ -5016,7 +5006,7 @@ async fn skin_loopback_sixth_login_without_forwarded_header_is_not_429() {
                 "loopback skin attempt {i} must not 429; body={}",
                 r.body
             );
-            if i <= 3 {
+            if i <= 4 {
                 assert_eq!(r.status, 401, "loopback skin attempt {i}; body={}", r.body);
                 assert_eq!(
                     r.body.trim(),
@@ -5025,8 +5015,9 @@ async fn skin_loopback_sixth_login_without_forwarded_header_is_not_429() {
                     r.body
                 );
             } else {
-                // 0.45.5: the 3/15 username lock answers 423 `locked` (for
-                // any presented name, so it is no username oracle).
+                // 0.46.20: the fifth wrong password locks (5 per name and
+                // client in 15 min) and answers 423 `locked` (for any
+                // presented name, so it is no username oracle).
                 assert_eq!(r.status, 423, "locked attempt {i}; body={}", r.body);
                 assert!(r.body.contains(r#""error":"locked""#), "{}", r.body);
             }
@@ -5038,18 +5029,10 @@ async fn skin_loopback_sixth_login_without_forwarded_header_is_not_429() {
 // LM1 (prd-lan-mode-toggle-tls-docs-v1 §11) — skin login throttle keys.
 // ─────────────────────────────────────────────────────────────────────
 
+/// Seconds left on any live App sign-in lock of `username` (the sign-in
+/// ledger, 0.46.20).
 fn skin_locked_until(username: &str) -> Option<i64> {
-    let path = k2_core::paths::k2_home().join("skin.db");
-    assert!(path.is_file(), "skin.db must exist after a skin login");
-    let conn = rusqlite::Connection::open(&path).expect("open skin.db");
-    conn.query_row(
-        "SELECT locked_until FROM login_lockouts WHERE username = ?1",
-        params![username],
-        |r| r.get::<_, Option<i64>>(0),
-    )
-    .optional()
-    .expect("query login_lockouts")
-    .flatten()
+    k2_core::signin_guard::account_lock_secs(k2_core::signin_guard::Door::App, username)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -5091,7 +5074,7 @@ async fn tunnel_skin_login_forged_forwarded_headers_create_no_bucket() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn tunnel_skin_login_still_locks_username_after_three_failures() {
+async fn tunnel_skin_login_still_locks_username_after_five_failures() {
     let _g = lock();
     with_temp_home(|| {
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
@@ -5113,7 +5096,9 @@ async fn tunnel_skin_login_still_locks_username_after_three_failures() {
 
         let ok = http_host_ex(tunnel, "POST", "/cli/skin/login", Some(good), "127.0.0.1", "");
         assert_eq!(ok.status, 200, "correct password over the tunnel; body={}", ok.body);
-        for i in 1..=3 {
+        // A forged X-Forwarded-For per try never makes a fresh client: the
+        // tunnel has no vouched address here, so all five count together.
+        for i in 1..=5 {
             let r = http_host_ex(
                 tunnel,
                 "POST",
@@ -5122,11 +5107,12 @@ async fn tunnel_skin_login_still_locks_username_after_three_failures() {
                 "127.0.0.1",
                 &format!("X-Forwarded-For: 198.18.2.{i}\r\n"),
             );
-            assert_eq!(r.status, 401, "wrong password {i}; body={}", r.body);
+            let want = if i < 5 { 401 } else { 423 };
+            assert_eq!(r.status, want, "wrong password {i}; body={}", r.body);
         }
         assert!(
             skin_locked_until("lockguest").is_some(),
-            "three failures over the tunnel must lock the username"
+            "five failures over the tunnel must lock the username"
         );
         let locked = http_host_ex(tunnel, "POST", "/cli/skin/login", Some(good), "127.0.0.1", "");
         assert_eq!(locked.status, 423, "locked username refuses the right password; body={}", locked.body);

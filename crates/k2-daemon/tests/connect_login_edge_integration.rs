@@ -1127,18 +1127,23 @@ async fn the_temporary_password_step_is_limited_per_address_and_locked_per_name(
         assert_rate_limited(&r, "and so is its sign-in");
         assert_eq!(connect_users::lockout_failed_count("tkt_rate"), 0, "no try on the real name yet");
 
-        // Many addresses, one name: the third wrong password locks the
-        // name for every address, the right password included.
-        for (i, ip) in ["203.0.113.61", "203.0.113.62", "203.0.113.63"].iter().enumerate() {
-            let r = http_through_relay(port, Some(ip), STEP, wrong, &[]);
-            let want = if i < 2 { 401 } else { 423 };
-            assert_eq!(r.status, want, "wrong password {} from {ip}: {}", i + 1, r.body);
+        // One address, one name (0.46.20): the fifth wrong password locks
+        // that name from that address, the right password included; the
+        // lock is the login's own sign-in lockout.
+        for i in 1..=LIMIT {
+            let r = http_through_relay(port, Some("203.0.113.61"), STEP, wrong, &[]);
+            let want = if i < LIMIT { 401 } else { 423 };
+            assert_eq!(r.status, want, "wrong password {i} from one address: {}", r.body);
         }
-        let r = http_through_relay(port, Some("203.0.113.64"), STEP, right, &[]);
-        assert_eq!(r.status, 423, "a fresh address with the right password: {}", r.body);
         assert!(connect_users::is_locked("tkt_rate"), "the login's own lockout");
-        let r = http_through_relay(port, Some("203.0.113.65"), LOGIN, right, &[]);
-        assert_eq!(r.status, 401, "sign-in is locked for that name too: {}", r.body);
+        assert!(
+            connect_users::lock_retry_after_secs_from("tkt_rate", Some("203.0.113.61")).is_some(),
+            "locked from that address"
+        );
+        // Another address isn't locked by the first one's wrong tries.
+        assert_eq!(connect_users::lock_retry_after_secs_from("tkt_rate", Some("203.0.113.64")), None);
+        let r = http_through_relay(port, Some("203.0.113.64"), STEP, right, &[]);
+        assert_eq!(r.status, 200, "another address with the right password: {}", r.body);
     });
 }
 
@@ -1271,7 +1276,7 @@ async fn users_audit_is_get_only_owner_tier_and_tail_bounded() {
         connect_users::set_role("deputy", Role::Admin).unwrap();
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 
-        // Generate 60 login records (3 bad → lockout, then 57 locked).
+        // Generate 60 login records (5 bad → lockout, then 55 locked).
         for _ in 0..60 {
             let _ = http(
                 d.port,
@@ -1286,7 +1291,10 @@ async fn users_audit_is_get_only_owner_tier_and_tail_bounded() {
             .iter()
             .filter(|e| e["outcome"] == "locked")
             .count();
-        assert_eq!(locked, 57, "3 bad_creds then locked");
+        assert_eq!(locked, 55, "5 bad_creds then locked");
+        // Plus the lock itself and each refusal, in their own rows.
+        assert_eq!(audit_events_for("signin-lock").len(), 1);
+        assert_eq!(audit_events_for("signin-refused").len(), 55);
 
         // Owner token, default tail 50.
         let r = http(d.port, "GET", &format!("/cli/users/audit?token={OWNER_TOKEN}"), None, &[]);
@@ -1306,7 +1314,7 @@ async fn users_audit_is_get_only_owner_tier_and_tail_bounded() {
         let r = http(d.port, "GET", &format!("/cli/users/audit?token={OWNER_TOKEN}&tail=99999"), None, &[]);
         let j: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert_eq!(j["tail"], 1000);
-        assert_eq!(j["events"].as_array().unwrap().len(), 60);
+        assert_eq!(j["events"].as_array().unwrap().len(), 60 + 1 + 55);
         let r = http(d.port, "GET", &format!("/cli/users/audit?token={OWNER_TOKEN}&tail=abc"), None, &[]);
         assert_eq!(r.status, 400, "{}", r.body);
 
@@ -1430,7 +1438,9 @@ async fn loopback_sixth_login_is_not_429() {
         for i in 1..=6 {
             let r = http(d.port, "POST", LOGIN, Some(body), &[]);
             assert_ne!(r.status, 429, "loopback attempt {i} must not 429; body={}", r.body);
-            assert_eq!(r.status, 401, "loopback attempt {i}; body={}", r.body);
+            // 0.46.20: the fifth wrong password locks the login (423).
+            let want = if i < 5 { 401 } else { 423 };
+            assert_eq!(r.status, want, "loopback attempt {i}; body={}", r.body);
         }
     });
 }
@@ -1466,7 +1476,9 @@ async fn connect_ip_spray_does_not_429_skin_login() {
         for i in 1..=5 {
             let body = r#"{"username":"sprayc","password":"WRONG"}"#;
             let r = attested_login(&d, &signer, body, now(), &random_nonce(), ip, SUB, &[]);
-            assert_eq!(r.status, 401, "connect attempt {i}; body={}", r.body);
+            // 0.46.20: the fifth wrong password from one address locks it there.
+            let want = if i < 5 { 401 } else { 423 };
+            assert_eq!(r.status, want, "connect attempt {i}; body={}", r.body);
         }
         let sixth = attested_login(
             &d,

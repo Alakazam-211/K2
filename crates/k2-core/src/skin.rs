@@ -447,16 +447,16 @@ fn grant_role_remove_err(name: &str) -> String {
     format!("role '{name}' is used by a grant; revoke the grant first")
 }
 
-/// Copy of Connect: 3 consecutive failures → 15-minute per-username lockout.
-/// Dummy argon2 + the 500 ms 401 delay is **not** lockout.
-const LOCKOUT_THRESHOLD: u32 = 3;
-const LOCKOUT_DURATION_SECS: i64 = 15 * 60;
-/// 0.46.6 (App guest login lockout, fix 1c): failures count toward the
-/// lock only while they are recent. A failure more than this long after
-/// the last one starts the count again at 1, so stale failures (an old
-/// test run, a typo last week) can't add up to a lock days later. A row
-/// written before schema step 8 has no time and starts again too.
-pub const LOCKOUT_FAIL_WINDOW_SECS: i64 = 15 * 60;
+/// The App-user sign-in lockout is Connect's ([`crate::signin_guard`],
+/// 0.46.20): 5 wrong passwords in 15 minutes from one client lock that
+/// (login, client) pair, 20 from every client lock the login, 30 from one
+/// client against any logins block the client. Dummy argon2 + the 500 ms
+/// 401 delay is **not** lockout. `login_lockouts` is what K2 before
+/// 0.46.20 kept: nothing reads it now, and unlock still clears it.
+///
+/// 0.46.6 (fix 1c) kept for the schema note: failures counted only while
+/// recent. The ledger's window does the same.
+pub const LOCKOUT_FAIL_WINDOW_SECS: i64 = crate::signin_guard::WINDOW_SECS;
 
 /// Public consume/change min length (Connect default). Owner `users/password`
 /// empty still clears via [`set_principal_password`].
@@ -3542,11 +3542,14 @@ pub enum SkinLoginOutcome {
     /// change token ([`must_change::start`]), never a login.
     MustChange(SkinPrincipal),
     BadCreds,
-    /// The login is locked (3 bad tries → 15 min). A name that resolves to
-    /// a principal (by username OR email) is locked per principal, so the
-    /// username and the email share one counter and one lock. A name that
-    /// resolves to nothing is counted per presented string and locks the
-    /// same way, so "locked" never says which usernames exist.
+    /// The login is locked for this client ([`crate::signin_guard`]: 5
+    /// wrong tries from one client, 20 from all, 30 from one client
+    /// against any logins). A name that resolves to a principal (by
+    /// username OR email) is counted per principal, so the username and
+    /// the email share one counter and one lock. A name that resolves to
+    /// nothing is counted per presented string and locks the same way, so
+    /// "locked" never says which usernames exist. Also the answer to the
+    /// wrong password that set the lock.
     LockedOut { retry_after_secs: i64 },
 }
 
@@ -3633,16 +3636,25 @@ pub(crate) fn clear_lockouts_for_principal_conn(conn: &Connection, principal_id:
         .optional()
         .map_err(|e| format!("skin lockout clear: {e}"))?;
     let Some((username, email)) = row else { return Ok(0) };
+    let cleared = crate::signin_guard::clear_account(crate::signin_guard::Door::App, &username)?;
     let email = email.map(|e| e.trim().to_ascii_lowercase()).filter(|e| !e.is_empty()).unwrap_or_else(|| username.clone());
-    conn.execute("DELETE FROM login_lockouts WHERE username IN (?1, ?2)", params![username, email])
-        .map_err(|e| format!("skin lockout clear: {e}"))
+    let legacy = conn
+        .execute("DELETE FROM login_lockouts WHERE username IN (?1, ?2)", params![username, email])
+        .map_err(|e| format!("skin lockout clear: {e}"))?;
+    Ok(legacy + usize::from(cleared))
 }
 
-
+/// Unlock one App login: every lock and count the sign-in lockout keeps
+/// for it (each (login, client) pair and the all-client count), and any
+/// row K2 before 0.46.20 left in `login_lockouts`. A name that resolves to
+/// a principal (username or email) clears that principal; any other name
+/// clears what was counted under the name as typed. Does not create a
+/// principal, touch `password_hash`, or revoke sessions. Returns the
+/// presented key and whether anything was stored.
 pub fn clear_login_lockout(username: &str) -> Result<(String, bool), String> {
     let key = login_lockout_key(username);
     let presented = username.trim().to_ascii_lowercase();
-    let deleted = with_conn(|conn| {
+    let (account, deleted) = with_conn(|conn| {
         let principal = lookup_login_principal(conn, &presented)?;
         let slot = login_lock_slot(&key, principal.as_ref());
         let n = conn
@@ -3651,33 +3663,36 @@ pub fn clear_login_lockout(username: &str) -> Result<(String, bool), String> {
                 params![key, slot.primary, slot.extra],
             )
             .map_err(|e| format!("skin lockout clear: {e}"))?;
-        Ok(n)
+        Ok((slot.primary, n))
     })?;
-    Ok((key, deleted > 0))
+    let mut cleared = crate::signin_guard::clear_account(crate::signin_guard::Door::App, &account)?;
+    if account != key {
+        cleared |= crate::signin_guard::clear_account(crate::signin_guard::Door::App, &key)?;
+    }
+    Ok((key, deleted > 0 || cleared))
 }
 
-/// Every principal whose login is locked right now, by principal id, with
-/// when the lock ends (epoch seconds). The same rows and test the login
-/// check reads ([`LoginLockSlot`]): the principal's username row and its
-/// email row, `locked_until` in the future. A failed count with no lock
-/// is not a lock. For the owner's App users list (its Unlock action).
+/// Every principal whose login is locked right now (for everyone, or from
+/// any one client), by principal id, with when the longest lock ends
+/// (epoch seconds). For the owner's App users list (its Unlock action).
 pub fn active_login_locks() -> Result<std::collections::HashMap<String, i64>, String> {
     let now = now_secs();
+    let locked = crate::signin_guard::locked_accounts(crate::signin_guard::Door::App)?;
+    if locked.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
     with_conn(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT p.id, MAX(l.locked_until) FROM principals p
-                 JOIN login_lockouts l
-                   ON l.username = p.username
-                   OR (p.email IS NOT NULL AND TRIM(p.email) <> '' AND l.username = LOWER(TRIM(p.email)))
-                 WHERE l.locked_until > ?1
-                 GROUP BY p.id",
-            )
-            .map_err(|e| format!("skin lockout list: {e}"))?;
-        let rows = stmt
-            .query_map(params![now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
-            .map_err(|e| format!("skin lockout list: {e}"))?;
-        rows.collect::<Result<_, _>>().map_err(|e| format!("skin lockout list: {e}"))
+        let mut out = std::collections::HashMap::new();
+        for (username, secs) in &locked {
+            let id: Option<String> = conn
+                .query_row("SELECT id FROM principals WHERE username = ?1", params![username], |r| r.get(0))
+                .optional()
+                .map_err(|e| format!("skin lockout list: {e}"))?;
+            if let Some(id) = id {
+                out.insert(id, now + secs);
+            }
+        }
+        Ok(out)
     })
 }
 
@@ -3701,49 +3716,60 @@ pub fn check_and_record_login(username: &str, password: &str) -> SkinLoginOutcom
     check_and_record_login_hashed(username, password).0
 }
 
+/// [`check_and_record_login`] with the client: its vouched address (the
+/// lockout's pair and per-address counters key on it) and whether it
+/// proved a sign-in to this login in the last 30 days.
+pub fn check_and_record_login_from(username: &str, password: &str, client: LoginClient<'_>) -> SkinLoginOutcome {
+    check_and_record_login_hashed_from(username, password, client).0
+}
+
+/// Who is signing in, as the door knows it ([`crate::signin_guard`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoginClient<'a> {
+    /// The vouched client address (`None`: none, or this machine).
+    pub ip: Option<&'a str>,
+    /// The login (principal username) this client proved a sign-in to
+    /// within 30 days, from the door's signed device cookie. It counts
+    /// only when it is the login this attempt resolves to.
+    pub known_for: Option<&'a str>,
+}
+
 /// [`check_and_record_login`] plus the stored hash the password was
 /// checked against (on `Ok` and `MustChange` only). The sign-in door
 /// (`auth_door`, 0.46.9) keeps it beside its one-time code, so a code
 /// dies if the password changes before the code is swapped.
 pub fn check_and_record_login_hashed(username: &str, password: &str) -> (SkinLoginOutcome, Option<String>) {
-    // Lockout 3/15. `@` → email lookup; else username. Invalid email is a
-    // miss, not 400. A name that resolves to a principal is counted on
-    // that principal (see [`LoginLockSlot`]); anything else on the
-    // presented string. The lock is checked before the password, with the
-    // same queries for known and unknown names.
+    check_and_record_login_hashed_from(username, password, LoginClient::default())
+}
+
+/// [`check_and_record_login_hashed`] with the client.
+pub fn check_and_record_login_hashed_from(
+    username: &str,
+    password: &str,
+    client: LoginClient<'_>,
+) -> (SkinLoginOutcome, Option<String>) {
+    use crate::signin_guard::{self as guard, Attempt, Door};
+    // `@` → email lookup; else username. Invalid email is a miss, not
+    // 400. A name that resolves to a principal is counted on that
+    // principal's username (typing the username or the email is one
+    // login); anything else on the presented string, exactly the same way
+    // (the lock never says which names exist). The lock is checked before
+    // the password.
     let presented = username.trim().to_ascii_lowercase();
     let key = login_lockout_key(username);
-
-    let looked_up = with_conn(|conn| {
-        let principal = lookup_login_principal(conn, &presented)?;
-        let slot = login_lock_slot(&key, principal.as_ref());
-        let now = now_secs();
-        let until: Option<i64> = conn
-            .query_row(
-                "SELECT MAX(locked_until) FROM login_lockouts
-                 WHERE username IN (?1, ?2) AND locked_until > ?3",
-                params![slot.primary, slot.extra, now],
-                |r| r.get(0),
-            )
-            .map_err(|e| format!("skin lockout lookup: {e}"))?;
-        if let Some(until) = until {
-            return Ok((principal, slot, Some(until - now)));
-        }
-        conn.execute(
-            "UPDATE login_lockouts SET locked_until = NULL, failed_count = 0, last_failed_at = NULL
-             WHERE username IN (?1, ?2) AND locked_until IS NOT NULL",
-            params![slot.primary, slot.extra],
-        )
-        .map_err(|e| format!("skin lockout expire: {e}"))?;
-        Ok((principal, slot, None))
-    });
-    let (principal, slot) = match looked_up {
-        Ok((_, _, Some(left))) => {
-            return (SkinLoginOutcome::LockedOut { retry_after_secs: left.max(1) }, None);
-        }
-        Ok((principal, slot, None)) => (principal, slot),
-        Err(_) => (None, login_lock_slot(&key, None)),
+    let principal = with_conn(|conn| lookup_login_principal(conn, &presented)).ok().flatten();
+    let account = login_lock_slot(&key, principal.as_ref()).primary;
+    let client_key = guard::client_key(client.ip);
+    let attempt = Attempt {
+        door: Door::App,
+        account: &account,
+        known_account: principal.is_some(),
+        client: &client_key,
+        known_device: client.known_for.is_some_and(|k| k == account),
     };
+    if let Some(r) = guard::gate(&attempt) {
+        return (SkinLoginOutcome::LockedOut { retry_after_secs: r.retry_after_secs }, None);
+    }
 
     let ok = match principal.as_ref().and_then(|p| p.password_hash.as_deref()) {
         Some(h) => verify_hash(password, h),
@@ -3752,58 +3778,15 @@ pub fn check_and_record_login_hashed(username: &str, password: &str) -> (SkinLog
             false
         }
     };
-
-    let _ = with_conn(|conn| {
-        if ok {
-            conn.execute(
-                "DELETE FROM login_lockouts WHERE username IN (?1, ?2, ?3)",
-                params![key, slot.primary, slot.extra],
-            )
-            .map_err(|e| format!("skin lockout clear: {e}"))?;
-        } else {
-            let now = now_secs();
-            // 0.46.6 (fix 1c): only recent failures add up. A count whose
-            // last failure is older than the window (or has no time: a row
-            // from before schema step 8) is forgotten.
-            let earlier: i64 = conn
-                .query_row(
-                    "SELECT failed_count, last_failed_at FROM login_lockouts WHERE username = ?1",
-                    params![slot.primary],
-                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
-                )
-                .optional()
-                .map_err(|e| format!("skin lockout count: {e}"))?
-                .map(|(count, last)| match last {
-                    Some(at) if now.saturating_sub(at) <= LOCKOUT_FAIL_WINDOW_SECS => count,
-                    _ => 0,
-                })
-                .unwrap_or(0);
-            let failed = earlier + 1;
-            if failed >= i64::from(LOCKOUT_THRESHOLD) {
-                conn.execute(
-                    "INSERT INTO login_lockouts (username, failed_count, locked_until, last_failed_at)
-                     VALUES (?1, 0, ?2, ?3)
-                     ON CONFLICT(username) DO UPDATE SET failed_count = 0, locked_until = excluded.locked_until,
-                        last_failed_at = excluded.last_failed_at",
-                    params![slot.primary, now.saturating_add(LOCKOUT_DURATION_SECS), now],
-                )
-                .map_err(|e| format!("skin lockout set: {e}"))?;
-            } else {
-                conn.execute(
-                    "INSERT INTO login_lockouts (username, failed_count, locked_until, last_failed_at)
-                     VALUES (?1, ?2, NULL, ?3)
-                     ON CONFLICT(username) DO UPDATE SET failed_count = excluded.failed_count, locked_until = NULL,
-                        last_failed_at = excluded.last_failed_at",
-                    params![slot.primary, failed, now],
-                )
-                .map_err(|e| format!("skin lockout bump: {e}"))?;
-            }
-        }
-        Ok(())
-    });
+    let failure = guard::record(&attempt, ok);
 
     if !ok {
-        return (SkinLoginOutcome::BadCreds, None);
+        // The wrong password that locked this client is answered with the
+        // lock, so the page can say how long to wait right away.
+        return match failure.and_then(|f| f.refused_now) {
+            Some(r) => (SkinLoginOutcome::LockedOut { retry_after_secs: r.retry_after_secs }, None),
+            None => (SkinLoginOutcome::BadCreds, None),
+        };
     }
     let Some(principal) = principal else {
         return (SkinLoginOutcome::BadCreds, None);

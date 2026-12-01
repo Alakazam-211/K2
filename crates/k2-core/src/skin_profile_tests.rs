@@ -361,7 +361,7 @@ fn last_seen_lives_in_memory_until_the_flush_and_dead_rows_go() {
 // ── P0: the live password paths ──────────────────────────────────────
 
 fn lock_out(name: &str) {
-    for _ in 0..3 {
+    for _ in 0..crate::signin_guard::PAIR_LIMIT {
         let _ = check_and_record_login(name, "wrong-wrong-wrong");
     }
     assert!(matches!(check_and_record_login(name, "s3cret-horse"), SkinLoginOutcome::LockedOut { .. }), "locked first");

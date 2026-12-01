@@ -196,9 +196,9 @@ fn password_mode_shows_the_approver_a_password_once_and_nothing_else_ever_holds_
     let _db = k2_core::db::scoped_for_test();
     let e = env("prpw");
     let (u, pid) = person(&e.app, "ben", Some("ben@x.test"));
-    // Locked out (three wrong tries) and signed in somewhere.
+    // Locked out (five wrong tries) and signed in somewhere.
     let session = skin::create_app_session_token(&u, &e.app).expect("session").raw;
-    for _ in 0..3 {
+    for _ in 0..k2_core::signin_guard::PAIR_LIMIT {
         let _ = skin::check_and_record_login(&u, "wrong-guess-123");
     }
     assert!(matches!(skin::check_and_record_login(&u, OLD_PW), skin::SkinLoginOutcome::LockedOut { .. }), "locked");

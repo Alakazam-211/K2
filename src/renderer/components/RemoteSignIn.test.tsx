@@ -276,6 +276,51 @@ describe('RemoteSignIn — D3: 404 from a hosted host', () => {
   })
 })
 
+describe('RemoteSignIn — 0.46.20: a locked login says how long to wait', () => {
+  function lockedRes(retryAfterSecs: number, header: string | null): Response {
+    const body = { error: 'Too many tries. Try again in 15 minutes.', code: 'signin_locked', retryAfterSecs }
+    return {
+      ok: false,
+      status: 423,
+      headers: new Headers(header === null ? {} : { 'Retry-After': header }),
+      text: async () => JSON.stringify(body),
+      json: async () => body,
+    } as unknown as Response
+  }
+
+  function signIn(res: Response): void {
+    const host = makeHost()
+    useConnectHostStore.getState().addHost(host)
+    useConnectHostStore.getState().requestSignIn(host)
+    vi.stubGlobal('fetch', vi.fn(async () => res))
+    render(<RemoteSignIn host={host} />)
+    fireEvent.change(screen.getByPlaceholderText('Server password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+  }
+
+  it('shows the minutes from Retry-After, not a wrong-password message', async () => {
+    signIn(lockedRes(900, '900'))
+    await screen.findByText('Too many tries. Try again in 15 minutes.')
+    expect(screen.queryByText('Invalid username or password.')).toBeNull()
+    expect(useConnectHostStore.getState().activeHost).toBe('local')
+  })
+
+  it('rounds up to whole minutes', async () => {
+    signIn(lockedRes(61, '61'))
+    await screen.findByText('Too many tries. Try again in 2 minutes.')
+  })
+
+  it('says "1 minute" for under a minute', async () => {
+    signIn(lockedRes(30, '30'))
+    await screen.findByText('Too many tries. Try again in 1 minute.')
+  })
+
+  it('falls back to the body when the header is missing', async () => {
+    signIn(lockedRes(1800, null))
+    await screen.findByText('Too many tries. Try again in 30 minutes.')
+  })
+})
+
 describe('RemoteSignIn — remembered password and the keychain (GH #42)', () => {
   it('a failed keychain write is shown and the host is NOT saved as remembered', async () => {
     failSecretSet = 'failed to store secret: User interaction is not allowed.'

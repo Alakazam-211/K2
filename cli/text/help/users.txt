@@ -90,8 +90,10 @@ USAGE
                                 Settings → Admin Access → "Can clone" (owner
                                 only). Owners can always clone.
   k2 users unlock <username> [--json]
-                                Clear a box login lock without changing
-                                the password. Exit 0 when no lock is there.
+                                Clear every sign-in lock and count of a
+                                login (see SIGN-IN LOCKOUT) without
+                                changing the password. Exit 0 when no
+                                lock is there.
   k2 users pair-phone [--user <login>] [--json] [--invert]
                                 Make a one-time code (10 minutes) and QR that
                                 pair the K2 Companion phone app. A login
@@ -126,6 +128,17 @@ USAGE
                                 unused or 180 days in all, on a password
                                 change, or when it signs itself out. A
                                 desktop logout does not end it.
+
+SIGN-IN LOCKOUT
+  5 wrong passwords in 15 minutes from one device or network lock that
+  login there for 15 minutes; it still signs in from anywhere else.
+  20 from anywhere lock the login everywhere for 15 minutes (a browser
+  that signed in to it in the last 30 days can still try). 30 from one
+  address, against any logins, block that address for 60 minutes. A
+  lock that comes back within a day lasts twice as long, up to 4 hours.
+  IPv6 counts per /64. A name with no login locks the same way. A
+  locked sign-in answers 423 with Retry-After: "Too many tries. Try
+  again in N minutes." Every lock is in k2 users audit (signin-lock).
 
 FLAGS
   --role <r>                    owner | admin | member | voice_chat

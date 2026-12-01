@@ -24,7 +24,7 @@ THE VERB (k2.asGuest(pass).profile.deleteAccount() in the server SDK)
   Refusals are JSON {ok: false, error: {code, hint}}:
     401 reauth_required   the sign-in is older: ask for the password, resend
     401 bad_login         a wrong password: ask again
-    423 locked            3 wrong passwords lock the login for 15 minutes
+    423 locked            5 wrong passwords lock the login for 15 minutes
                           (error.retryAfterSecs)
     403 password_change_required   someone else set that password: the
                           person signs in and chooses their own first

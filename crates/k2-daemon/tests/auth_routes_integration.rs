@@ -750,14 +750,14 @@ async fn login_bad_creds_is_generic_401_no_enumeration() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn login_three_fails_then_lockout_blocks_correct_password() {
+async fn login_five_fails_then_lockout_blocks_correct_password() {
     let _g = lock();
     with_temp_home(|| {
         connect_users::add_user("lockuser", "rightpass1").expect("add lockuser");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 
-        // 3 failed logins → lockout (threshold is 3).
-        for i in 0..3 {
+        // 4 failed logins never lock (0.46.20: the threshold is 5).
+        for i in 0..4 {
             let r = http(
                 d.port,
                 "POST",
@@ -766,8 +766,21 @@ async fn login_three_fails_then_lockout_blocks_correct_password() {
             );
             assert_eq!(r.status, 401, "failed attempt {i} → 401; body={}", r.body);
         }
+        assert!(!connect_users::is_locked("lockuser"), "4 failures don't lock");
+        // The fifth locks, and says so: 423 with the wait.
+        let r = http(
+            d.port,
+            "POST",
+            "/cli/auth/login",
+            Some(r#"{"username":"lockuser","password":"WRONG"}"#),
+        );
+        assert_eq!(r.status, 423, "the fifth wrong password locks; body={}", r.body);
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("locked json");
+        assert_eq!(v["code"], "signin_locked", "{}", r.body);
+        assert_eq!(v["error"], "Too many tries. Try again in 15 minutes.", "{}", r.body);
+        assert_eq!(v["retryAfterSecs"], 900, "{}", r.body);
         // Now the CORRECT password is still blocked (within the lockout
-        // window) — same generic 401, no success token.
+        // window): 423, no success token.
         let r = http(
             d.port,
             "POST",
@@ -775,8 +788,8 @@ async fn login_three_fails_then_lockout_blocks_correct_password() {
             Some(r#"{"username":"lockuser","password":"rightpass1"}"#),
         );
         assert_eq!(
-            r.status, 401,
-            "correct password during lockout window must still 401; body={}",
+            r.status, 423,
+            "correct password during lockout window must be refused; body={}",
             r.body
         );
         assert!(
@@ -786,7 +799,7 @@ async fn login_three_fails_then_lockout_blocks_correct_password() {
         );
         assert!(
             connect_users::is_locked("lockuser"),
-            "account must be locked after 3 failures"
+            "account must be locked after 5 failures"
         );
     });
 }
@@ -800,18 +813,18 @@ async fn change_password_lockout_via_repeated_wrong_current() {
         let session = connect_users::create_session(user);
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 
-        // 3 wrong-current change-password attempts via the self-service
+        // 5 wrong-current change-password attempts via the self-service
         // route (authorized by the user's own SESSION token) → lockout.
-        // The first two answer 401 current_password_wrong; the third,
+        // The first four answer 401 current_password_wrong; the fifth,
         // which locks, answers 423 locked.
-        for i in 0..3 {
+        for i in 0..5 {
             let r = http(
                 d.port,
                 "POST",
                 &format!("/cli/auth/change-password?token={session}"),
                 Some(r#"{"currentPassword":"WRONG","newPassword":"brandnewpass"}"#),
             );
-            let (status, code) = if i < 2 { (401, "current_password_wrong") } else { (423, "locked") };
+            let (status, code) = if i < 4 { (401, "current_password_wrong") } else { (423, "locked") };
             assert_eq!(r.status, status, "wrong-current attempt {i}; body={}", r.body);
             let v: serde_json::Value = serde_json::from_str(&r.body).expect("change-password json");
             assert_eq!(v["error"], code, "wrong-current attempt {i}; body={}", r.body);

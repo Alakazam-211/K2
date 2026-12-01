@@ -2,8 +2,9 @@
 //! `prd-daemon-login-ip-throttle-v1` T1–T5, hardened by LM1/LM2 of
 //! `prd-lan-mode-toggle-tls-docs-v1`).
 //!
-//! In-memory, one [`LoginLimiter`] per daemon, restart-resets. Username 3/15 lockout stays
-//! persisted in `connect_users` / skin `login_lockouts` and is NOT this
+//! In-memory, one [`LoginLimiter`] per daemon, restart-resets. The sign-in lockout
+//! (`k2_core::signin_guard`, 0.46.20: per login and address, per login, per
+//! address) stays persisted in `~/.k2/signin-guard.json` and is NOT this
 //! module's job — it applies on every path whether or not a per-IP bucket
 //! exists. WHICH key an attempt counts against is decided by the
 //! dispatcher (`login_throttle_key` / `skin_login_throttle_key`), which

@@ -119,8 +119,11 @@ pub const ENV_SWITCH: &str = "K2_APP_AUTH_DOOR";
 pub const ATTEMPTS_PER_VISITOR: usize = 20;
 /// Every attempt per App per window (a flood breaker).
 pub const ATTEMPTS_PER_APP: usize = 600;
-/// Failures per (App, person) per window.
-pub const FAILS_PER_PERSON: usize = crate::login_throttle::LIMIT;
+/// Failures per (App, person) per window, from every visitor: the sign-in
+/// lockout's all-address limit (0.46.20), so one visitor's typos never
+/// stop the person on another device (that visitor's own limit is the
+/// lockout's per-address one).
+pub const FAILS_PER_PERSON: usize = k2_core::signin_guard::ACCOUNT_LIMIT;
 /// Failures per App per window.
 pub const FAILS_PER_APP: usize = 60;
 /// Failures through every App's door per window.
@@ -669,6 +672,19 @@ fn admit_set(k: &Keys) -> Result<(), Out> {
 struct Ctx {
     svc: String,
     label: Option<String>,
+    /// The visitor's address from the front door's PROXY header (the
+    /// sign-in lockout counts per person and address, 0.46.20).
+    client: Option<String>,
+}
+
+/// The lockout's view of this attempt's client.
+fn login_client(ctx: &Ctx) -> skin::LoginClient<'_> {
+    skin::LoginClient { ip: ctx.client.as_deref(), known_for: None }
+}
+
+/// A locked person (423): the sentence a page shows, and the wait.
+fn locked(retry_after_secs: i64) -> Out {
+    failure(refuse_after(423, "locked", &k2_core::signin_guard::wait_message(retry_after_secs), retry_after_secs))
 }
 
 fn text<'a>(v: &'a J, k: &str) -> Option<&'a str> {
@@ -759,7 +775,7 @@ fn sign_in(ctx: &Ctx, v: &J) -> Out {
         Ok(c) => c.unwrap_or_default(),
         Err(o) => return o,
     };
-    match skin::check_and_record_login_hashed(&username, &password) {
+    match skin::check_and_record_login_hashed_from(&username, &password, login_client(ctx)) {
         (SkinLoginOutcome::Ok(p), Some(hash)) => match dry_run(ctx, &p.username) {
             Ok(()) => code_answer(ctx, &p.id, challenge, hash, "sign-in"),
             Err(e) if e == skin::HOST_LOGIN_DENIED => bad_login(),
@@ -767,7 +783,7 @@ fn sign_in(ctx: &Ctx, v: &J) -> Out {
         },
         (SkinLoginOutcome::MustChange(p), _) => must_change_answer(ctx, &p.username),
         (SkinLoginOutcome::LockedOut { retry_after_secs }, _) => {
-            failure(refuse_after(423, "locked", "too many wrong passwords for this person: try again later", retry_after_secs))
+            locked(retry_after_secs)
         }
         _ => bad_login(),
     }
@@ -847,7 +863,7 @@ fn change_password(ctx: &Ctx, v: &J) -> Out {
     }
     // Q7: wrong old passwords count toward the login lockout here (there is
     // no session to key on); `password.change` with a pass keeps its own.
-    match skin::check_and_record_login_hashed(&username, &old) {
+    match skin::check_and_record_login_hashed_from(&username, &old, login_client(ctx)) {
         (SkinLoginOutcome::Ok(p), Some(_)) => {
             // V17: a grant on this App first, or no write at all.
             match dry_run(ctx, &p.username) {
@@ -867,7 +883,7 @@ fn change_password(ctx: &Ctx, v: &J) -> Out {
         // V17: a temporary password goes the must-change way, never here.
         (SkinLoginOutcome::MustChange(p), _) => must_change_answer(ctx, &p.username),
         (SkinLoginOutcome::LockedOut { retry_after_secs }, _) => {
-            failure(refuse_after(423, "locked", "too many wrong passwords for this person: try again later", retry_after_secs))
+            locked(retry_after_secs)
         }
         _ => bad_login(),
     }
@@ -987,7 +1003,11 @@ async fn answer_inner(app_id: &str, call: &DoorCall, verb: DoorVerb) -> (Out, Op
     if let Err(o) = admitted {
         return (o, cors);
     }
-    let ctx = Ctx { svc: svc.clone(), label: call.user_agent.as_deref().and_then(skin::profile::label_from_user_agent) };
+    let ctx = Ctx {
+        svc: svc.clone(),
+        label: call.user_agent.as_deref().and_then(skin::profile::label_from_user_agent),
+        client: call.visitor.map(|ip| ip.to_string()),
+    };
     let out = tokio::task::spawn_blocking(move || match verb {
         DoorVerb::SignIn => sign_in(&ctx, &v),
         DoorVerb::SetPassword => set_password(&ctx, &v),

@@ -96,8 +96,8 @@ pub enum Issue {
 }
 
 /// Verify `password` for `username` through the lockout gate and, only for
-/// a login that must change its password, issue a ticket. `ip` keys a
-/// Voice & Chat only login's lockout, as at sign-in.
+/// a login that must change its password, issue a ticket. `ip` is the
+/// client address the lockout counts on, as at sign-in.
 pub fn issue(username: &str, password: &str, ip: Option<&str>) -> Issue {
     let locked = |fallback: bool| {
         connect_users::lock_retry_after_secs_from(username, ip)
@@ -258,17 +258,18 @@ mod tests {
         with_temp_home(|| {
             connect_users::add_user("tmp_pt2", TEMP).expect("add");
             connect_users::set_must_change_password("tmp_pt2", true).expect("flag");
-            assert_eq!(issue("tmp_pt2", "x", None), Issue::Refused);
-            assert_eq!(issue("tmp_pt2", "x", None), Issue::Refused);
-            let third = issue("tmp_pt2", "x", None);
+            for _ in 0..connect_users::LOCKOUT_THRESHOLD - 1 {
+                assert_eq!(issue("tmp_pt2", "x", None), Issue::Refused);
+            }
+            let fifth = issue("tmp_pt2", "x", None);
             assert!(
-                matches!(third, Issue::Locked { retry_after_secs } if retry_after_secs > 0 && retry_after_secs <= 900),
-                "the third wrong password locks: {third:?}"
+                matches!(fifth, Issue::Locked { retry_after_secs } if retry_after_secs > 0 && retry_after_secs <= 900),
+                "the fifth wrong password locks: {fifth:?}"
             );
             assert!(connect_users::is_locked("tmp_pt2"), "the login's normal lockout");
             assert!(matches!(issue("tmp_pt2", TEMP, None), Issue::Locked { .. }), "locked: the right password too");
             // A name with no login locks the same way (no oracle).
-            for _ in 0..3 {
+            for _ in 0..connect_users::LOCKOUT_THRESHOLD {
                 issue("ghost_pt2", "x", None);
             }
             assert!(matches!(issue("ghost_pt2", "x", None), Issue::Locked { .. }));

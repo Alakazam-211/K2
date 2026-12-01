@@ -12262,6 +12262,12 @@ Usage: k2 app <user|role|grant|token|validate|hydra|front-door> ...
                                         at most 6 times an hour (429 unlock_limit): at the limit it's being
                                         guessed or they need a reset (k2 app user reset), it ends by itself
                                         after 15 minutes, and the owner has no cap.
+                                        The lockout: 5 wrong passwords in 15 minutes from one device or
+                                        network lock that login there for 15 minutes; 20 from anywhere lock
+                                        it everywhere (a browser that signed in to it in the last 30 days
+                                        can still try); 30 from one address, any logins, block the address
+                                        for 60 minutes. A repeat within a day lasts twice as long, up to 4
+                                        hours. 423 with Retry-After: "Too many tries. Try again in N minutes."
   k2 app user chat <username> [member|guest|none] [--app <app>] [--json]
                                         A person's chat (their chat account, k2:principal:<id>); no scope = show it.
                                         The owner: anyone (--app: that App's user). An agent: its own App's
@@ -54645,8 +54651,10 @@ USAGE
                                 Settings → Admin Access → "Can clone" (owner
                                 only). Owners can always clone.
   k2 users unlock <username> [--json]
-                                Clear a box login lock without changing
-                                the password. Exit 0 when no lock is there.
+                                Clear every sign-in lock and count of a
+                                login (see SIGN-IN LOCKOUT) without
+                                changing the password. Exit 0 when no
+                                lock is there.
   k2 users pair-phone [--user <login>] [--json] [--invert]
                                 Make a one-time code (10 minutes) and QR that
                                 pair the K2 Companion phone app. A login
@@ -54681,6 +54689,17 @@ USAGE
                                 unused or 180 days in all, on a password
                                 change, or when it signs itself out. A
                                 desktop logout does not end it.
+
+SIGN-IN LOCKOUT
+  5 wrong passwords in 15 minutes from one device or network lock that
+  login there for 15 minutes; it still signs in from anywhere else.
+  20 from anywhere lock the login everywhere for 15 minutes (a browser
+  that signed in to it in the last 30 days can still try). 30 from one
+  address, against any logins, block that address for 60 minutes. A
+  lock that comes back within a day lasts twice as long, up to 4 hours.
+  IPv6 counts per /64. A name with no login locks the same way. A
+  locked sign-in answers 423 with Retry-After: "Too many tries. Try
+  again in N minutes." Every lock is in k2 users audit (signin-lock).
 
 FLAGS
   --role <r>                    owner | admin | member | voice_chat
@@ -75738,7 +75757,7 @@ THE VERB (k2.asGuest(pass).profile.deleteAccount() in the server SDK)
   Refusals are JSON {ok: false, error: {code, hint}}:
     401 reauth_required   the sign-in is older: ask for the password, resend
     401 bad_login         a wrong password: ask again
-    423 locked            3 wrong passwords lock the login for 15 minutes
+    423 locked            5 wrong passwords lock the login for 15 minutes
                           (error.retryAfterSecs)
     403 password_change_required   someone else set that password: the
                           person signs in and chooses their own first
@@ -76807,9 +76826,14 @@ HOW TO MAKE ONE (copy this)
      No "app" = the box login (host), exactly as before 0.45.5.
      "username" may also be the guest's email (any case); an unknown
      email is the same 401 as a bad password. A BFF never reads skin.db.
-     Locked (3 bad tries → 15 min): 423 {"error":"locked","retryAfterSecs":N}
-     plus Retry-After: N. The lock counts per presented name, known or
-     not, so "locked" says nothing about which usernames exist. The
+     Locked: 423 {"error":"locked","retryAfterSecs":N,"message":"Too
+     many tries. Try again in N minutes."} plus Retry-After: N. 5 wrong
+     passwords in 15 min from one device or network lock that login
+     there for 15 min (the fifth answers 423); 20 from anywhere lock it
+     everywhere; 30 from one address, any logins, block the address for
+     60 min; a repeat within a day doubles, up to 4 h. The lock counts
+     per presented name, known or not, so "locked" says nothing about
+     which usernames exist. The
      --skin helper passes the same 423 to the browser. Owner clears it:
      k2 app user unlock <username|email>.
 

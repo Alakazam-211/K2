@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use k2_core::connect_users::{self, Role};
 use k2_daemon::test_harness;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 const OWNER_TOKEN: &str = "owner-token-login-lock-clear";
 
@@ -169,15 +169,14 @@ fn skin_conn() -> rusqlite::Connection {
     conn
 }
 
+/// What the App door's sign-in ledger keeps for `username` (0.46.20,
+/// `k2_core::signin_guard`): failures inside the window from every
+/// client, and the seconds left on a live lock. `None`: nothing kept.
 fn lock_row(username: &str) -> Option<(i64, Option<i64>)> {
-    skin_conn()
-        .query_row(
-            "SELECT failed_count, locked_until FROM login_lockouts WHERE username = ?1",
-            params![username],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .expect("query login_lockouts")
+    use k2_core::signin_guard::{self as guard, Door};
+    let count = guard::account_count(Door::App, username) as i64;
+    let locked = guard::account_lock_secs(Door::App, username);
+    (count > 0 || locked.is_some()).then_some((count, locked))
 }
 
 fn password_hash(username: &str) -> String {
@@ -235,6 +234,20 @@ fn bad_skin_login(port: u16, username: &str) {
     assert_eq!(r.status, 401, "bad login {username}; {}", r.body);
 }
 
+/// Four wrong passwords (401) and the fifth, which locks (423).
+fn lock_skin(port: u16, username: &str) {
+    for _ in 1..k2_core::signin_guard::PAIR_LIMIT {
+        bad_skin_login(port, username);
+    }
+    let r = http(
+        port,
+        "POST",
+        "/cli/skin/login",
+        Some(&format!(r#"{{"username":"{username}","password":"wrong-pass"}}"#)),
+    );
+    assert_eq!(r.status, 423, "the fifth wrong password locks {username}; {}", r.body);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn app_unlock_deletes_only_the_login_row() {
     let _g = lock();
@@ -277,18 +290,16 @@ async fn app_unlock_deletes_only_the_login_row() {
             "session resolves before unlock"
         );
 
-        for _ in 0..3 {
-            bad_skin_login(port, "bixby");
-        }
-        let live = lock_row("bixby").unwrap_or_else(|| panic!("live lock row missing"));
-        assert_eq!(live.0, 0, "three failures zero the count");
-        let until = live.1.unwrap_or_else(|| panic!("live lock must set locked_until"));
-        assert!(until > 0, "locked_until must be set");
+        lock_skin(port, "bixby");
+        let live = lock_row("bixby").unwrap_or_else(|| panic!("live lock missing"));
+        assert_eq!(live.0, 5, "five failures in the window");
+        let left = live.1.unwrap_or_else(|| panic!("a live lock must be kept"));
+        assert!(left > 0, "the lock has time left");
 
         let cleared = post_unlock_skin(port, OWNER_TOKEN, "bixby");
         assert_eq!(cleared.status, 200, "{}", cleared.body);
         assert_unlock_body(&cleared.body, "bixby", true);
-        assert!(lock_row("bixby").is_none(), "live row must be deleted");
+        assert!(lock_row("bixby").is_none(), "the lock and count must be gone");
         assert_eq!(password_hash("bixby"), hash_before, "hash must stay");
         assert_eq!(live_sessions("bixby"), sessions_before, "sessions must stay");
         assert!(
@@ -441,9 +452,7 @@ async fn principal_lock_covers_username_and_email() {
         test_harness::guest_with_own_password("cara", "s3cret-horse");
 
         // (a) lock via the username; the email with the right password is 423.
-        for _ in 0..3 {
-            bad_skin_login(port, "cara");
-        }
+        lock_skin(port, "cara");
         for who in ["cara@clinic.com", "cara"] {
             let r = skin_login(port, who, "s3cret-horse");
             assert_eq!(r.status, 423, "{who}: {}", r.body);
@@ -459,27 +468,28 @@ async fn principal_lock_covers_username_and_email() {
         let ok = skin_login(port, "cara@clinic.com", "s3cret-horse");
         assert_eq!(ok.status, 200, "email after unlock; {}", ok.body);
 
-        // (b) mixed wrong tries share one limit of 3.
+        // (b) mixed wrong tries share one limit of 5.
         bad_skin_login(port, "cara@clinic.com");
         bad_skin_login(port, "cara");
         bad_skin_login(port, "CARA@clinic.com");
+        bad_skin_login(port, "Cara");
+        let r = skin_login(port, "cara@clinic.com", "wrong-pass");
+        assert_eq!(r.status, 423, "the fifth mixed try locks; {}", r.body);
         let r = skin_login(port, "cara", "s3cret-horse");
-        assert_eq!(r.status, 423, "3 mixed tries lock; {}", r.body);
-        let row = lock_row("cara").unwrap_or_else(|| panic!("principal row"));
-        assert!(row.1.is_some(), "locked_until set");
+        assert_eq!(r.status, 423, "5 mixed tries lock; {}", r.body);
+        let row = lock_row("cara").unwrap_or_else(|| panic!("principal lock"));
+        assert!(row.1.is_some(), "a live lock");
 
         // Unlock by email clears the principal's row too.
         let cleared = post_unlock_skin(port, OWNER_TOKEN, "cara@clinic.com");
         assert_eq!(cleared.status, 200, "{}", cleared.body);
         assert_unlock_body(&cleared.body, "cara@clinic.com", true);
-        assert!(lock_row("cara").is_none(), "principal row deleted");
+        assert!(lock_row("cara").is_none(), "principal lock cleared");
         let ok = skin_login(port, "cara", "s3cret-horse");
         assert_eq!(ok.status, 200, "username after unlock; {}", ok.body);
 
         // Unknown names: still the same 401 then 423, counted per string.
-        for _ in 0..3 {
-            bad_skin_login(port, "nobody@clinic.com");
-        }
+        lock_skin(port, "nobody@clinic.com");
         let r = skin_login(port, "nobody@clinic.com", "s3cret-horse");
         assert_eq!(r.status, 423, "unknown locks like known; {}", r.body);
         assert_eq!(json(&r.body)["error"], "locked", "{}", r.body);
@@ -532,7 +542,7 @@ async fn box_unlock_deletes_only_the_lock_entry() {
             connect_users::validate_session(&session).as_deref(),
             Some("bixby")
         );
-        for _ in 0..3 {
+        for _ in 0..connect_users::LOCKOUT_THRESHOLD {
             assert_eq!(
                 connect_users::check_and_record("bixby", "nope"),
                 connect_users::LoginOutcome::BadCreds
@@ -622,7 +632,7 @@ async fn box_unlock_deletes_only_the_lock_entry() {
         assert_eq!(users_file(), users_mid, "ghost unlock must not write users");
 
         connect_users::add_user("resetme", "password123").expect("add resetme");
-        for _ in 0..3 {
+        for _ in 0..connect_users::LOCKOUT_THRESHOLD {
             assert_eq!(
                 connect_users::check_and_record("resetme", "nope"),
                 connect_users::LoginOutcome::BadCreds
@@ -646,10 +656,10 @@ async fn box_unlock_deletes_only_the_lock_entry() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn box_unlock_session_store_write_failure_is_500() {
+async fn box_unlock_ledger_failure_is_500() {
     let _g = lock();
     with_temp_home(|| {
-        for _ in 0..3 {
+        for _ in 0..connect_users::LOCKOUT_THRESHOLD {
             assert_eq!(
                 connect_users::check_and_record("stuck", "nope"),
                 connect_users::LoginOutcome::BadCreds
@@ -664,11 +674,13 @@ async fn box_unlock_session_store_write_failure_is_500() {
         );
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
         let port = daemon.port;
-        // Inject the write failure structurally: the session store's
-        // temp path (same pid: the daemon runs in-process) is a non-empty
-        // directory, so the write fails with EISDIR even for root.
-        let blocker = connect_users::sessions_store_tmp_path();
-        std::fs::create_dir_all(blocker.join("block")).expect("create blocker dir");
+        // A sign-in ledger the daemon can't read (0.46.20): the unlock
+        // fails loudly and writes nothing over it.
+        let ledger = k2_core::signin_guard::store_path();
+        let good = std::fs::read(&ledger).expect("read the ledger");
+        let mut bad = good.clone();
+        bad.extend_from_slice(b"\n{junk");
+        std::fs::write(&ledger, &bad).expect("break the ledger");
         let r = post_unlock_box(port, OWNER_TOKEN, "stuck");
         assert_eq!(r.status, 500, "write failure must be 500; {}", r.body);
         let v = json(&r.body);
@@ -678,10 +690,11 @@ async fn box_unlock_session_store_write_failure_is_500() {
             "must not answer cleared:false for a lock that is still there: {}",
             r.body
         );
-        std::fs::remove_dir_all(&blocker).expect("remove blocker dir");
+        assert_eq!(std::fs::read(&ledger).expect("ledger"), bad, "a failed unlock leaves the file as it was");
+        std::fs::write(&ledger, &good).expect("restore the ledger");
         assert!(
             connect_users::is_locked("stuck"),
-            "failed write must leave the lock"
+            "failed unlock must leave the lock"
         );
         assert!(
             connect_users::list_users()

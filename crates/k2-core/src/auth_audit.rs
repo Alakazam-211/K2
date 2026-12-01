@@ -56,7 +56,7 @@ impl AuditEvent {
     ) -> Self {
         Self {
             event: event.to_string(),
-            user: clean_user(user),
+            user: typed_user(event, user),
             outcome: outcome.into(),
             ingress: ingress.into(),
             ip: ip.into(),
@@ -69,6 +69,32 @@ impl AuditEvent {
     pub fn with_actor(mut self, actor: &str) -> Self {
         self.actor = Some(clean_user(actor));
         self
+    }
+}
+
+/// Events whose `user` is the name someone typed at a sign-in, not one
+/// the server resolved (a session, a pairing code, the owner).
+pub const TYPED_USER_EVENTS: &[&str] = &["login", "device-password-ticket"];
+
+/// What a typed-name event records as `user` when the name matches no
+/// login (0.46.20): a password pasted into the username box must never
+/// land in the audit log. The one spelling: the compliance collector
+/// (`compliance::collectors::access::UNKNOWN_USERNAME`) reads the same
+/// value, and no login may take the name
+/// (`connect_users::RESERVED_USERNAMES`).
+pub const UNKNOWN_USERNAME: &str = "unknown_username";
+
+/// [`clean_user`], except that for a [`TYPED_USER_EVENTS`] event a name
+/// that matches no Connect login is [`UNKNOWN_USERNAME`] (an empty name, a
+/// body with none, stays empty). A real login keeps the name as typed.
+fn typed_user(event: &str, raw: &str) -> String {
+    let user = clean_user(raw);
+    if user.is_empty() || !TYPED_USER_EVENTS.contains(&event) {
+        return user;
+    }
+    match crate::connect_users::role_for_user(&user) {
+        Some(_) => user,
+        None => UNKNOWN_USERNAME.to_string(),
     }
 }
 
@@ -130,6 +156,14 @@ fn render_line(ev: &AuditEvent) -> String {
         v["actor"] = serde_json::Value::String(actor.clone());
     }
     v.to_string()
+}
+
+/// Run `f` on both files (`[rotated, live]`) under the writer's lock, so
+/// no line is appended while `f` rewrites them (the 0.46.20 scrub,
+/// [`crate::auth_audit_scrub`]).
+pub fn with_files_locked<R>(f: impl FnOnce(&[PathBuf]) -> Result<R, String>) -> Result<R, String> {
+    let _g = write_lock().lock().unwrap_or_else(|p| p.into_inner());
+    f(&[rotated_path(), path()])
 }
 
 /// Append one record. Never panics; a write failure is logged (the auth
@@ -266,6 +300,32 @@ pub fn shows_a_login() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.46.20: a typed name that matches no login is written as
+    /// `unknown` on every sign-in line (a pasted password never lands in
+    /// the log); a real login keeps its name; other events are untouched.
+    #[test]
+    fn a_typed_name_that_is_no_login_is_written_as_unknown() {
+        let _home = crate::test_env::TempHome::new();
+        crate::connect_users::add_user("realperson", "password123").expect("add");
+        // add_user writes its own audit line(s); only ours are checked.
+        let before = read_all().expect("rows").len();
+        let pasted = "Tr0ub4dor&3-my-actual-password";
+        for outcome in ["bad_creds", "locked", "rate_limited", "ok"] {
+            try_record(&AuditEvent::new("login", pasted, outcome, "lan", "198.51.100.7", "web")).expect("record");
+        }
+        try_record(&AuditEvent::new("device-password-ticket", pasted, "bad_creds", "tunnel", "-", "api")).expect("record");
+        try_record(&AuditEvent::new("login", "  RealPerson ", "bad_creds", "lan", "-", "api")).expect("record");
+        try_record(&AuditEvent::new("login", "", "bad_creds", "lan", "-", "api")).expect("record");
+        try_record(&AuditEvent::new("set-password", "someone-else", "ok", "loopback", "-", "cli")).expect("record");
+        let text = std::fs::read_to_string(path()).expect("audit file");
+        assert!(!text.contains(pasted), "{text}");
+        let rows = read_all().expect("rows");
+        let users: Vec<&str> = rows[before..].iter().map(|r| r["user"].as_str().expect("user")).collect();
+        let u = UNKNOWN_USERNAME;
+        assert_eq!(users, [u, u, u, u, u, "RealPerson", "", "someone-else"]);
+        assert_eq!(UNKNOWN_USERNAME, crate::compliance::collectors::access::UNKNOWN_USERNAME, "one value for both");
+    }
     use crate::tunnel::test_support::with_temp_home;
 
     fn ev(user: &str, outcome: &str) -> AuditEvent {
@@ -275,6 +335,9 @@ mod tests {
     #[test]
     fn record_appends_json_lines_and_tail_reads_them_oldest_first() {
         with_temp_home(|| {
+            for u in ["alice", "bob"] {
+                crate::connect_users::add_user(u, "password123").expect("a real login");
+            }
             try_record(&ev("alice", "ok")).expect("append 1");
             try_record(&ev("bob", "bad_creds")).expect("append 2");
             try_record(&AuditEvent::new(
@@ -347,6 +410,9 @@ mod tests {
     #[test]
     fn rotates_at_cap_and_tail_spans_generations() {
         with_temp_home(|| {
+            for u in ["first", "second"] {
+                crate::connect_users::add_user(u, "password123").expect("a real login");
+            }
             try_record(&ev("first", "ok")).expect("append");
             // Inflate the live file past the cap, then append: the live
             // file must rotate to `.1` and the new line lands in a fresh file.

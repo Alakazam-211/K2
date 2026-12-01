@@ -321,8 +321,8 @@ async fn a_used_owner_reset_unlocks_and_leaves_no_app_link_behind() {
     // An App's reset link that its page may have seen.
     let app_link = k2_core::skin::invites::mint(&pid, &jobs, k2_core::skin::invites::PURPOSE_RESET, 3600, None, false, None, "pass:test").unwrap();
     k2_core::skin::invites::activate(&app_link.id).unwrap();
-    // Locked out.
-    for _ in 0..3 {
+    // Locked out (five wrong passwords).
+    for _ in 0..k2_core::signin_guard::PAIR_LIMIT {
         let _ = login(port, &fay, "wrong-wrong-1", &jobs, "").await;
     }
     assert_eq!(login(port, &fay, "s3cret-horse", &jobs, "").await.status, 423, "locked");

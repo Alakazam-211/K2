@@ -385,7 +385,7 @@ fn an_admin_answers_the_app_card_with_its_own_password() {
     // It names the login and the lockout the miss counts toward.
     assert_eq!(
         r["error"]["hint"].as_str(),
-        Some(format!("that isn't the sign-in password for login {admin} on this server. 3 misses in a row lock sign-in for 15 minutes").as_str()),
+        Some(format!("that isn't the sign-in password for login {admin} on this server. 5 misses in 15 minutes lock sign-in from this device for 15 minutes").as_str()),
         "{r}"
     );
     let audit = k2_core::auth_audit::read_all().expect("audit").iter().map(Value::to_string).collect::<Vec<_>>().join("\n");

@@ -269,6 +269,8 @@ fn no_card_without_the_general_switches() {
 #[test]
 fn one_approval_card_per_message() {
     let _home_lock = crate::test_support::lock_home();
+    // It opens a permission request: its own database (the pending cap).
+    let _db = k2_core::db::scoped_for_test();
     let _mail = crate::mail::mail_server_test_lock();
     k2_core::permission::gate::set_tiers_switch(true);
     let m = mail_ws("scone");

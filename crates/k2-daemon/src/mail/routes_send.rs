@@ -357,13 +357,6 @@ fn respond_outcome(
                          Cores → Email Hosting → Approvals; track with '{CLI_NAME} mail outbox {id}'"
                     ),
                 });
-                if let Some(c) = card {
-                    body["card"] = c;
-                    body["hint"] = serde_json::json!(format!(
-                        "queued for approval ({id}) — your human decides on the card on your Thread or in Settings → \
-                         Cores → Email Hosting → Approvals; track with '{CLI_NAME} mail outbox {id}'"
-                    ));
-                }
                 if let Some(after) = send_after {
                     body["sendAfter"] = serde_json::json!(after);
                     body["sendAfterRfc3339"] =
@@ -373,6 +366,11 @@ fn respond_outcome(
                          track with '{CLI_NAME} mail outbox {id}'",
                         crate::mail::schedule::format_send_after(after)
                     ));
+                }
+                if let Some(c) = card {
+                    body["card"] = c;
+                    let hint = body["hint"].as_str().unwrap_or_default().to_string();
+                    body["hint"] = serde_json::json!(format!("{hint}; your human decides on the card on your Thread or in Settings"));
                 }
                 return ok_json(body);
             };

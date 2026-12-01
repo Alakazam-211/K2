@@ -39,6 +39,13 @@ fn audit_lines() -> Vec<serde_json::Value> {
     k2_core::auth_audit::tail(200).expect("audit tail").into_iter().filter(|e| e["event"] == AUDIT_SWITCH).collect()
 }
 
+/// `check_write` let the write through (`CliResponse` has no `Debug`).
+fn ok(r: Result<(), crate::cli_response::CliResponse>, why: &str) {
+    if let Err(e) = r {
+        panic!("{why}: {} {}", e.status, e.body);
+    }
+}
+
 fn turn_on() {
     let body = format!(r#"{{"{SETTING_KEY}":true,"{CONFIRM_KEY}":true}}"#);
     let r = handle_settings_update(body.as_bytes(), SettingsActor::Owner);
@@ -130,16 +137,16 @@ fn turning_it_on_needs_the_desktop_confirm_and_the_confirm_is_never_kept() {
         assert!(!low.contains(w), "{w:?} in {}", r.body);
     }
     let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: true });
-    check_write(&mut p, false).expect("confirmed");
+    ok(check_write(&mut p, false), "confirmed");
     assert_eq!(p, serde_json::json!({ SETTING_KEY: true }), "the confirm key is taken out");
     let mut p = serde_json::json!({ SETTING_KEY: true });
-    check_write(&mut p, true).expect("already on: nothing to confirm");
+    ok(check_write(&mut p, true), "already on: nothing to confirm");
     let mut p = serde_json::json!({ SETTING_KEY: false });
-    check_write(&mut p, true).expect("off needs no confirm");
+    ok(check_write(&mut p, true), "off needs no confirm");
     let mut p = serde_json::json!({ SETTING_KEY: "yes", CONFIRM_KEY: true });
     assert_eq!(check_write(&mut p, false).expect_err("not a bool").status, "400 Bad Request");
     let mut p = serde_json::json!({ CONFIRM_KEY: true, "defaultAgent": "codex" });
-    check_write(&mut p, false).expect("a stray confirm is dropped");
+    ok(check_write(&mut p, false), "a stray confirm is dropped");
     assert_eq!(p, serde_json::json!({ "defaultAgent": "codex" }));
 }
 

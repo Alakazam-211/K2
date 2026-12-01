@@ -57,6 +57,7 @@ ALLOWLIST=(
   "apps::db_connect::real_pg_connect::real_pg_connect_end_to_end"   # needs REALPG_CONNECT=1 and Postgres binaries (it makes its own server)
   "db_read_routes::real_pg::real_pg_read_grant_reads_and_never_writes" # needs REALPG_READ=1 and Postgres binaries (it makes its own server)
   "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # needs REALPG_LOCK=1 and Postgres binaries (it makes its own server)
+  "sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap" # needs REALPG_QERR=1 and Postgres binaries (it makes its own server)
   "apps::compat::real_pg_compat::real_pg_compat_identity_and_policy_drill" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
   "apps::compat::pool::real_pg::real_pg_pool_sets_role_and_claims_per_request" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
   "apps::compat::pool::real_pg::real_pg_nothing_outlives_its_request_on_a_pooled_connection" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)

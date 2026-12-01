@@ -115,6 +115,7 @@ drill "E point-in-time restore (REALPG_PITR)" REALPG_PITR=1 -- test --locked -p 
 drill "main: read grant (REALPG_READ)" REALPG_READ=1 -- "${T[@]}" db_read_routes::real_pg::real_pg_read_grant_reads_and_never_writes "${I[@]}"
 drill "main: db door (REALPG_DOOR)" REALPG_DOOR=1 -- "${T[@]}" apps::db_door::real_pg_door::real_pg_door_end_to_end "${I[@]}"
 drill "main: app db connect (REALPG_CONNECT)" REALPG_CONNECT=1 -- "${T[@]}" apps::db_connect::real_pg_connect::real_pg_connect_end_to_end "${I[@]}"
+drill "main: query door refusals and row cap (REALPG_QERR)" REALPG_QERR=1 -- "${T[@]}" sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap "${I[@]}"
 
 printf "=== summary%b\n" "$summary"
 for d in /tmp/k2rest-* /tmp/k2-test-pg-*; do [ -e "$d" ] && rm -rf "$d"; done

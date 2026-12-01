@@ -3658,12 +3658,11 @@ mod tests {
     mod real_pg_lock;
     mod real_pg_majors;
     mod real_pg_named;
+    mod real_pg_query_errors;
 
     fn query_json(workspace: &str, sql: &str, params: Option<serde_json::Value>) -> Vec<u8> {
         let mut v = serde_json::json!({ "workspace": workspace, "sql": sql });
-        if let Some(p) = params {
-            v["params"] = p;
-        }
+        if let Some(p) = params { v["params"] = p; }
         v.to_string().into_bytes()
     }
 
@@ -4121,9 +4120,9 @@ mod tests {
                 &query_json(&handle, "INSERT INTO nope (id) VALUES (1)", None),
                 Some(pass.clone()),
             );
-            assert_eq!(r.status, "502 Bad Gateway", "{}", r.body);
+            assert_eq!(r.status, "400 Bad Request", "a refused statement, not a gateway failure: {}", r.body);
             let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
-            assert_eq!(v["error"]["code"], "engine", "{v}");
+            assert!(v["error"]["code"] == "engine" && v["error"]["sqlstate"] == "42P01" && v["error"]["severity"] == "ERROR", "{v}");
             assert_eq!(
                 v["error"]["hint"], "relation \"nope\" does not exist",
                 "the app keeps the Postgres message: {v}"

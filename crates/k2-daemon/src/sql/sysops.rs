@@ -1695,8 +1695,18 @@ impl SystemOps for FakeSystemOps {
                     Ok(o) if o.is_empty() => {}
                     Ok(o) => out.push(o),
                     Err(e) => {
+                        // `-v VERBOSITY=verbose`: psql puts the SQLSTATE first.
+                        let state = if !args.contains(&"VERBOSITY=verbose") {
+                            ""
+                        } else if e.starts_with("relation ") {
+                            "42P01: "
+                        } else if e.starts_with("role ") {
+                            "42704: "
+                        } else {
+                            "XX000: "
+                        };
                         return Err(format!(
-                            "{cmd} {}: exit Some(1): ERROR:  {e}",
+                            "{cmd} {}: exit Some(1): ERROR:  {state}{e}",
                             args.join(" ")
                         ))
                     }

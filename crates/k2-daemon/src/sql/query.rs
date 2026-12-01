@@ -26,6 +26,10 @@ pub struct GuestStmt {
     /// The command tag's head for a write without RETURNING (`INSERT 0`,
     /// `UPDATE`, `DELETE`); empty otherwise.
     pub tag: &'static str,
+    /// A RETURNING write whose own top-level WITH holds a data-modifying
+    /// CTE: the cap wrapper with the user's CTEs moved up beside its own
+    /// ([`hoisted_write_wrapper`]). `None` for every other statement.
+    pub hoisted: Option<String>,
 }
 
 fn strip_one_semi(sql: &str) -> String {
@@ -162,6 +166,39 @@ fn select_has_into(sel: &pg_query::protobuf::SelectStmt) -> bool {
         || sel.rarg.as_deref().is_some_and(select_has_into)
 }
 
+/// The name guards every guest statement passes (and the hoisted wrapper
+/// again, once it is put back together).
+fn check_names(names: &Names) -> Result<(), OpsError> {
+    if names.merge {
+        return Err(OpsError::Usage("unclassifiable SQL (MERGE is not allowed)".into()));
+    }
+    if forbidden_fn(names) {
+        return Err(OpsError::Usage(
+            "set_config, k2.set_principal and functions that run SQL text are not allowed".into(),
+        ));
+    }
+    // pg_catalog's views are the server's (UPDATE pg_settings sets a
+    // setting): never a guest's to write, whatever the search_path.
+    if names.write_targets.iter().any(|t| {
+        let (schema, rel) = t.split_once('.').unwrap_or(("", t));
+        let (schema, rel) = (schema.to_ascii_lowercase(), rel.to_ascii_lowercase());
+        rel.starts_with("pg_") || matches!(schema.as_str(), "pg_catalog" | "information_schema")
+    }) {
+        return Err(OpsError::Usage("writing the server's catalog (pg_catalog, pg_settings) is not allowed".into()));
+    }
+    if touches_k2_internal(names) {
+        return Err(OpsError::Usage(
+            concat!(product_name!(), "'s own tables (_k2_*) are not available to apps").into(),
+        ));
+    }
+    if touches_session_lock(names) {
+        return Err(OpsError::Usage(
+            concat!("the session locks are ", product_name!(), "'s; read them with k2.skin_uid() and k2.actor_info()").into(),
+        ));
+    }
+    Ok(())
+}
+
 /// One SELECT / INSERT / UPDATE / DELETE, or WITH that ends in one of those.
 /// Anything else is an error and must not be executed.
 pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
@@ -180,33 +217,7 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
         return Err(OpsError::Usage("one statement only".into()));
     }
     let names = collect_names(&parsed)?;
-    if names.merge {
-        return Err(OpsError::Usage("unclassifiable SQL (MERGE is not allowed)".into()));
-    }
-    if forbidden_fn(&names) {
-        return Err(OpsError::Usage(
-            "set_config, k2.set_principal and functions that run SQL text are not allowed".into(),
-        ));
-    }
-    // pg_catalog's views are the server's (UPDATE pg_settings sets a
-    // setting): never a guest's to write, whatever the search_path.
-    if names.write_targets.iter().any(|t| {
-        let (schema, rel) = t.split_once('.').unwrap_or(("", t));
-        let (schema, rel) = (schema.to_ascii_lowercase(), rel.to_ascii_lowercase());
-        rel.starts_with("pg_") || matches!(schema.as_str(), "pg_catalog" | "information_schema")
-    }) {
-        return Err(OpsError::Usage("writing the server's catalog (pg_catalog, pg_settings) is not allowed".into()));
-    }
-    if touches_k2_internal(&names) {
-        return Err(OpsError::Usage(
-            concat!(product_name!(), "'s own tables (_k2_*) are not available to apps").into(),
-        ));
-    }
-    if touches_session_lock(&names) {
-        return Err(OpsError::Usage(
-            concat!("the session locks are ", product_name!(), "'s; read them with k2.skin_uid() and k2.actor_info()").into(),
-        ));
-    }
+    check_names(&names)?;
     let node = parsed
         .protobuf
         .stmts[0]
@@ -263,12 +274,87 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
         }
         _ => return Err(OpsError::Usage("unclassifiable SQL".into())),
     };
+    let hoisted = if returns_rows && !read {
+        hoisted_write_wrapper(node)?
+    } else {
+        None
+    };
     Ok(GuestStmt {
         sql: strip_one_semi(trimmed),
         read,
         returns_rows,
         tag: if returns_rows { "" } else { tag },
+        hoisted,
     })
+}
+
+/// Any INSERT / UPDATE / DELETE node in `v`'s serialized tree.
+fn tree_has_write<T: serde::Serialize>(v: &T) -> Result<bool, OpsError> {
+    let tree = serde_json::to_value(v).map_err(|_| OpsError::Usage("unclassifiable SQL".into()))?;
+    let mut stack = vec![&tree];
+    while let Some(v) = stack.pop() {
+        match v {
+            serde_json::Value::Object(m) => {
+                if ["InsertStmt", "UpdateStmt", "DeleteStmt"].iter().any(|k| m.contains_key(*k)) {
+                    return Ok(true);
+                }
+                stack.extend(m.values());
+            }
+            serde_json::Value::Array(a) => stack.extend(a.iter()),
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+/// The cap wrapper for a RETURNING write (or a SELECT on top of
+/// data-modifying CTEs) whose own top-level WITH holds an INSERT, UPDATE
+/// or DELETE. Postgres runs a data-modifying CTE only at the top level, so
+/// [`returning_write_wrapper`] would nest it where Postgres refuses it.
+/// Here the user's CTEs move up into the wrapper's WITH (same order, same
+/// RECURSIVE) and the statement after them becomes `k2_guest_src`: the cap
+/// still counts the rows the user's statement returns, and over the cap the
+/// whole statement errors, so nothing is written. Rebuilt from the parse
+/// tree (`pg_query` deparse), then parsed and checked again.
+fn hoisted_write_wrapper(node: &pg_query::NodeEnum) -> Result<Option<String>, OpsError> {
+    use pg_query::NodeEnum as N;
+    let unclassifiable = || OpsError::Usage("unclassifiable SQL".into());
+    let mut body = node.clone();
+    let with = match &mut body {
+        N::SelectStmt(s) => s.with_clause.take(),
+        N::InsertStmt(s) => s.with_clause.take(),
+        N::UpdateStmt(s) => s.with_clause.take(),
+        N::DeleteStmt(s) => s.with_clause.take(),
+        _ => None,
+    };
+    let Some(with) = with else { return Ok(None) };
+    if !tree_has_write(&with.ctes)? {
+        return Ok(None);
+    }
+    let mut outer = pg_query::parse(&returning_write_wrapper("SELECT 1"))
+        .map_err(|_| unclassifiable())?
+        .protobuf;
+    let Some(N::SelectStmt(sel)) = outer.stmts.get_mut(0).and_then(|s| s.stmt.as_mut()).and_then(|n| n.node.as_mut()) else {
+        return Err(unclassifiable());
+    };
+    let Some(wrapper_with) = sel.with_clause.as_mut() else {
+        return Err(unclassifiable());
+    };
+    let Some(N::CommonTableExpr(src)) = wrapper_with.ctes.get_mut(0).and_then(|c| c.node.as_mut()) else {
+        return Err(unclassifiable());
+    };
+    src.ctequery = Some(Box::new(pg_query::protobuf::Node { node: Some(body) }));
+    let mut ctes = with.ctes;
+    ctes.append(&mut wrapper_with.ctes);
+    wrapper_with.ctes = ctes;
+    wrapper_with.recursive = with.recursive;
+    let sql = pg_query::deparse(&outer).map_err(|_| unclassifiable())?;
+    let again = pg_query::parse(&sql).map_err(|_| unclassifiable())?;
+    if again.protobuf.stmts.len() != 1 {
+        return Err(unclassifiable());
+    }
+    check_names(&collect_names(&again)?)?;
+    Ok(Some(sql))
 }
 
 // ── the definer wrapper (the App-session lane) ──────────────────────────
@@ -423,7 +509,10 @@ pub fn guest_exec_sql(stmt: &GuestStmt) -> String {
     match (stmt.returns_rows, stmt.read) {
         (false, _) => stmt.sql.clone(),
         (true, true) => rows_wrapper(&stmt.sql),
-        (true, false) => returning_write_wrapper(&stmt.sql),
+        (true, false) => match &stmt.hoisted {
+            Some(sql) => sql.clone(),
+            None => returning_write_wrapper(&stmt.sql),
+        },
     }
 }
 
@@ -501,21 +590,112 @@ pub fn guest_command_json(stdout: &str) -> Result<serde_json::Value, OpsError> {
     }))
 }
 
+/// A statement Postgres refused, as a guest may see it: the message
+/// ([`guest_error_message`]), the SQLSTATE and severity, and the object
+/// names Postgres attaches (never DETAIL or HINT: those can hold row
+/// values, and the lane has never passed them).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PgRefusal {
+    pub message: String,
+    pub sqlstate: String,
+    pub severity: String,
+    pub schema: Option<String>,
+    pub table: Option<String>,
+    pub column: Option<String>,
+    pub constraint: Option<String>,
+}
+
+impl PgRefusal {
+    /// Connection exceptions (08xxx) and operator intervention that ends
+    /// the session (57P01–57P05): the server or the link failed, not the
+    /// statement. Those stay 502.
+    pub fn is_server_failure(&self) -> bool {
+        self.sqlstate.starts_with("08") || self.sqlstate.starts_with("57P0")
+    }
+
+    /// The fields added beside `code` and `hint` in the error body.
+    pub fn fields(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        m.insert("sqlstate".into(), self.sqlstate.clone().into());
+        m.insert("severity".into(), self.severity.clone().into());
+        for (k, v) in [("schema", &self.schema), ("table", &self.table), ("column", &self.column), ("constraint", &self.constraint)] {
+            if let Some(v) = v {
+                m.insert(k.into(), v.clone().into());
+            }
+        }
+        m
+    }
+}
+
+/// A failed run is `<cmd> <argv…>: exit <code>: <stderr>`. The argv (lock
+/// statement, SET ROLE, the wrapped user SQL) comes before the last marker
+/// and is never read as the error.
+fn psql_stderr(raw: &str) -> &str {
+    match raw.rfind(": exit ") {
+        Some(i) => &raw[i + ": exit ".len()..],
+        None => raw,
+    }
+}
+
+/// psql's report of one error (`-v VERBOSITY=verbose` adds the SQLSTATE
+/// to the `ERROR:` line and the `SCHEMA NAME:` … `CONSTRAINT NAME:` lines
+/// after it). Unfiltered: the caller decides what a guest sees.
+fn parse_psql_error(stderr: &str) -> Option<PgRefusal> {
+    let mut lines = stderr.lines();
+    let first = lines.by_ref().find_map(|l| l.find("ERROR:").map(|i| l[i + "ERROR:".len()..].trim()))?;
+    let (sqlstate, message) = match first.split_once(": ") {
+        Some((code, rest)) if code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_uppercase()) => {
+            (code.to_string(), rest.trim().to_string())
+        }
+        _ => (String::new(), first.to_string()),
+    };
+    let mut out = PgRefusal { message, sqlstate, severity: "ERROR".into(), ..PgRefusal::default() };
+    for l in lines {
+        let l = l.trim_start();
+        for (label, slot) in [
+            ("SCHEMA NAME:", &mut out.schema),
+            ("TABLE NAME:", &mut out.table),
+            ("COLUMN NAME:", &mut out.column),
+            ("CONSTRAINT NAME:", &mut out.constraint),
+        ] {
+            if let Some(v) = l.strip_prefix(label).map(str::trim).filter(|v| !v.is_empty()) {
+                slot.get_or_insert_with(|| v.to_string());
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Map a failed guest psql run. The hint is [`guest_error_message`]; the
-/// full text (argv, stderr) goes to the daemon log only.
+/// full text (argv, stderr) goes to the daemon log only. Only psql's own
+/// report is read, never the argv: the wrapped user SQL there holds the
+/// row-cap marker whatever went wrong.
 pub fn map_guest_engine(err: String, internal: &[String]) -> OpsError {
-    // Only what the run printed: the argv carries the wrapper's own text.
-    let lower = err.rfind(": exit ").map_or(err.as_str(), |i| &err[i..]).to_ascii_lowercase();
-    if lower.contains("canceling statement due to statement timeout")
-        || lower.contains("sqlstate 57014")
-    {
-        OpsError::StatementTimeout("statement exceeded 10s".into())
-    } else if lower.contains(ROW_CAP_MARKER) {
-        OpsError::RowCap(format!(
-            "statement returned more than {GUEST_ROW_CAP} rows (nothing was written)"
-        ))
-    } else {
-        OpsError::Engine(guest_error_logged(&err, internal))
+    let stderr = psql_stderr(&err);
+    let lower = stderr.to_ascii_lowercase();
+    let parsed = parse_psql_error(stderr);
+    let state = parsed.as_ref().map(|p| p.sqlstate.as_str()).unwrap_or("");
+    let cap_text = format!("invalid input syntax for type integer: \"{ROW_CAP_MARKER} ");
+    if state == "57014" || lower.contains("canceling statement due to statement timeout") || lower.contains("sqlstate 57014") {
+        return OpsError::StatementTimeout("statement exceeded 10s".into());
+    }
+    if parsed.as_ref().is_some_and(|p| p.message.starts_with(&cap_text) && (p.sqlstate.is_empty() || p.sqlstate == "22P02")) {
+        return OpsError::RowCap(format!("statement returned more than {GUEST_ROW_CAP} rows (nothing was written)"));
+    }
+    let hint = guest_error_logged(&err, internal);
+    match parsed {
+        Some(p) if !p.sqlstate.is_empty() && hint != GUEST_GENERIC_ERROR => {
+            let keep = |v: Option<String>| v.filter(|v| !names_setup(v, internal, false));
+            OpsError::Statement(Box::new(PgRefusal {
+                message: hint,
+                schema: keep(p.schema),
+                table: keep(p.table),
+                column: keep(p.column),
+                constraint: keep(p.constraint),
+                ..p
+            }))
+        }
+        _ => OpsError::Engine(hint),
     }
 }
 
@@ -528,28 +708,12 @@ pub fn guest_error_logged(raw: &str, internal: &[String]) -> String {
     guest_error_message(raw, internal)
 }
 
-/// What a guest (app session) sees when its psql run fails: only the
-/// Postgres `ERROR:` message, which the app needs ("syntax error at or
-/// near …", "permission denied for table jobs", "new row violates
-/// row-level security policy …"). Never the psql command line, database
-/// or role names, or K2's own setup statements; any message that names
-/// one of those becomes [`GUEST_GENERIC_ERROR`]. `internal` lists the
-/// database and role names for this run.
-pub fn guest_error_message(raw: &str, internal: &[String]) -> String {
-    // A failed run is `<cmd> <argv…>: exit <code>: <stderr>`. The argv
-    // (lock statement, SET ROLE, user SQL) comes before the last marker.
-    let stderr = match raw.rfind(": exit ") {
-        Some(i) => &raw[i + ": exit ".len()..],
-        None => raw,
-    };
-    let msg = stderr.lines().find_map(|l| {
-        l.find("ERROR:")
-            .map(|i| l[i + "ERROR:".len()..].trim().to_string())
-    });
-    let Some(msg) = msg.filter(|m| !m.is_empty()) else {
-        return GUEST_GENERIC_ERROR.into();
-    };
-    let low = msg.to_ascii_lowercase();
+/// `text` names K2's own setup (the lock tables, the prepared statement,
+/// the migrator, a role) or one of this run's database and role names.
+/// `quoted`: a message names objects in double quotes; a bare field value
+/// is compared whole.
+fn names_setup(text: &str, internal: &[String], quoted: bool) -> bool {
+    let low = text.to_ascii_lowercase();
     const SETUP: [&str; 7] = [
         "k2_principal_lock",
         "k2_guest_query",
@@ -560,16 +724,27 @@ pub fn guest_error_message(raw: &str, internal: &[String]) -> String {
         "statement_timeout",
     ];
     if SETUP.iter().any(|t| low.contains(t)) {
-        return GUEST_GENERIC_ERROR.into();
+        return true;
     }
-    for name in internal {
-        let n = name.trim().to_ascii_lowercase();
-        if n.is_empty() {
-            continue;
-        }
-        if low.contains(&format!("\"{n}\"")) || (n.starts_with("ws_") && low.contains(&n)) {
-            return GUEST_GENERIC_ERROR.into();
-        }
+    internal.iter().map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).any(|n| {
+        let named = if quoted { low.contains(&format!("\"{n}\"")) } else { low == n };
+        named || (n.starts_with("ws_") && low.contains(&n))
+    })
+}
+
+/// What a guest (app session) sees when its psql run fails: only the
+/// Postgres `ERROR:` message (without psql's SQLSTATE prefix), which the
+/// app needs ("syntax error at or near …", "permission denied for table
+/// jobs", "new row violates row-level security policy …"). Never the psql
+/// command line, database or role names, or K2's own setup statements;
+/// any message that names one of those becomes [`GUEST_GENERIC_ERROR`].
+/// `internal` lists the database and role names for this run.
+pub fn guest_error_message(raw: &str, internal: &[String]) -> String {
+    let Some(msg) = parse_psql_error(psql_stderr(raw)).map(|p| p.message).filter(|m| !m.is_empty()) else {
+        return GUEST_GENERIC_ERROR.into();
+    };
+    if names_setup(&msg, internal, true) {
+        return GUEST_GENERIC_ERROR.into();
     }
     msg
 }
@@ -796,6 +971,245 @@ mod tests {
         assert_eq!(cap.code(), "row_cap");
         assert_eq!(cap.status(), "409 Conflict");
         assert!(cap.hint().contains("nothing was written"), "{}", cap.hint());
+    }
+
+    /// The names of the top-level WITH of `sql`, its RECURSIVE flag, and
+    /// the node kind of each CTE's query.
+    fn top_ctes(sql: &str) -> (Vec<(String, &'static str)>, bool) {
+        let parsed = pg_query::parse(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        assert_eq!(parsed.protobuf.stmts.len(), 1, "{sql}");
+        let Some(pg_query::NodeEnum::SelectStmt(sel)) = parsed.protobuf.stmts[0].stmt.as_ref().and_then(|n| n.node.clone()) else {
+            panic!("not a SELECT: {sql}");
+        };
+        let with = sel.with_clause.clone().unwrap_or_else(|| panic!("no WITH: {sql}"));
+        let kinds = with
+            .ctes
+            .iter()
+            .map(|c| {
+                let Some(pg_query::NodeEnum::CommonTableExpr(cte)) = c.node.as_ref() else { panic!("not a CTE: {sql}") };
+                let kind = match cte.ctequery.as_ref().and_then(|q| q.node.as_ref()) {
+                    Some(pg_query::NodeEnum::SelectStmt(s)) if s.with_clause.is_none() => "select",
+                    Some(pg_query::NodeEnum::SelectStmt(_)) => "select with its own WITH",
+                    Some(pg_query::NodeEnum::InsertStmt(s)) if s.with_clause.is_none() => "insert",
+                    Some(pg_query::NodeEnum::UpdateStmt(s)) if s.with_clause.is_none() => "update",
+                    Some(pg_query::NodeEnum::DeleteStmt(s)) if s.with_clause.is_none() => "delete",
+                    other => panic!("unexpected CTE query {other:?}: {sql}"),
+                };
+                (cte.ctename.clone(), kind)
+            })
+            .collect();
+        (kinds, with.recursive)
+    }
+
+    /// Field report 1a: Postgres runs a data-modifying CTE only at the top
+    /// level, so nesting the user's WITH inside the cap wrapper made
+    /// Postgres refuse the statement. The user's CTEs move up beside the
+    /// wrapper's own; the cap still counts the rows the statement returns.
+    #[test]
+    fn data_modifying_ctes_move_up_beside_the_cap_wrapper() {
+        let one = "WITH u AS (UPDATE title.obligations SET title_override = title_override \
+                   WHERE id = '00000000-0000-4000-8000-000000000092' RETURNING 1) SELECT count(*) FROM u";
+        for (sql, want, recursive) in [
+            (one, vec![("u", "update"), ("k2_guest_src", "select"), ("k2_guest_n", "select")], false),
+            (
+                "WITH d AS (DELETE FROM queue WHERE id = $1 RETURNING *) INSERT INTO done SELECT * FROM d RETURNING id",
+                vec![("d", "delete"), ("k2_guest_src", "insert"), ("k2_guest_n", "select")],
+                false,
+            ),
+            (
+                "WITH a AS (SELECT $1::int AS n), u AS (UPDATE jobs SET n = a.n FROM a RETURNING jobs.id) SELECT id FROM u ORDER BY id LIMIT 3",
+                vec![("a", "select"), ("u", "update"), ("k2_guest_src", "select"), ("k2_guest_n", "select")],
+                false,
+            ),
+            (
+                "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3), \
+                 u AS (UPDATE jobs SET n = 0 WHERE n IN (SELECT n FROM t) RETURNING id) SELECT * FROM u",
+                vec![("t", "select"), ("u", "update"), ("k2_guest_src", "select"), ("k2_guest_n", "select")],
+                true,
+            ),
+            (
+                "WITH u AS (UPDATE jobs SET n = 1 RETURNING id) SELECT id FROM u UNION ALL SELECT 0",
+                vec![("u", "update"), ("k2_guest_src", "select"), ("k2_guest_n", "select")],
+                false,
+            ),
+        ] {
+            let stmt = classify_guest_sql(sql).unwrap_or_else(|e| panic!("{sql}: {}", e.hint()));
+            assert!(!stmt.read && stmt.returns_rows, "{sql}");
+            assert_eq!(stmt.sql, sql, "the classified text is the user's own");
+            let out = guest_exec_sql(&stmt);
+            assert_eq!(stmt.hoisted.as_deref(), Some(out.as_str()), "{sql}");
+            let (ctes, rec) = top_ctes(&out);
+            let names: Vec<(&str, &str)> = ctes.iter().map(|(n, k)| (n.as_str(), *k)).collect();
+            assert_eq!(names, want, "{out}");
+            assert_eq!(rec, recursive, "{out}");
+            assert!(out.contains("k2_guest_n.n > 5000") && out.contains(ROW_CAP_MARKER), "{out}");
+            assert!(!out.contains("LIMIT 5001"), "a LIMIT would not stop the write: {out}");
+            if sql.contains("$1") {
+                assert!(out.contains("$1"), "the placeholder stays a placeholder: {out}");
+            }
+        }
+        // No data-modifying CTE in the user's WITH: the plain wrapper, as before.
+        for sql in [
+            "WITH c AS (SELECT 1 AS id) INSERT INTO jobs SELECT * FROM c RETURNING id",
+            "UPDATE jobs SET n = 1 RETURNING id",
+            "INSERT INTO jobs (id) VALUES ($1) RETURNING id",
+        ] {
+            let stmt = classify_guest_sql(sql).expect(sql);
+            assert!(stmt.hoisted.is_none(), "{sql}");
+            assert_eq!(guest_exec_sql(&stmt), returning_write_wrapper(sql));
+        }
+        // Reads and writes without RETURNING are never wrapped this way.
+        for sql in ["WITH c AS (SELECT 1) SELECT * FROM c", "WITH d AS (DELETE FROM q RETURNING id) INSERT INTO done SELECT * FROM d"] {
+            assert!(classify_guest_sql(sql).expect(sql).hoisted.is_none(), "{sql}");
+        }
+        // The guards run before the move, and on the moved statement again.
+        for sql in [
+            "WITH u AS (UPDATE jobs SET n = 1 RETURNING set_config('k2.actor', 'x', false)) SELECT * FROM u",
+            "WITH u AS (DELETE FROM _k2_store RETURNING 1) SELECT count(*) FROM u",
+            "WITH u AS (DELETE FROM pg_temp.k2_actor_lock RETURNING 1) SELECT count(*) FROM u",
+        ] {
+            let err = classify_guest_sql(sql).expect_err(sql);
+            assert_eq!(err.code(), "usage", "{sql}");
+        }
+        let moved = classify_guest_sql(one).expect("1a").hoisted.expect("moved");
+        let names = collect_names(&pg_query::parse(&moved).expect("parses")).expect("names");
+        check_names(&names).expect("the moved statement passes the guards");
+    }
+
+    fn statement(e: OpsError) -> PgRefusal {
+        match e {
+            OpsError::Statement(p) => *p,
+            other => panic!("not a refused statement: {} {} {}", other.status(), other.code(), other.hint()),
+        }
+    }
+
+    /// psql's command line for a RETURNING write: it holds the wrapper, so
+    /// the row-cap marker, whatever Postgres answers.
+    fn returning_argv(sql: &str) -> String {
+        let stmt = classify_guest_sql(sql).expect(sql);
+        let argv = format!(
+            "/usr/lib/postgresql/17/bin/psql -h 127.0.0.1 -U ws_abc_migrator -d ws_abc -v ON_ERROR_STOP=1 \
+             -v VERBOSITY=verbose -X -A -c SET ROLE \"ws_abc_agent\" -c SET statement_timeout = '10s' -c {}",
+            guest_exec_sql(&stmt)
+        );
+        assert!(argv.contains(ROW_CAP_MARKER), "{argv}");
+        argv
+    }
+
+    /// Field reports 1c, 1d, 2a–2c: a statement Postgres refuses is that
+    /// refusal (400, code engine, its SQLSTATE), never the row cap, even
+    /// though the wrapped SQL in psql's argv holds the cap marker.
+    #[test]
+    fn a_refused_statement_is_its_refusal_with_its_sqlstate_never_the_row_cap() {
+        let internal = vec!["ws_abc".to_string(), "ws_abc_migrator".to_string(), "ws_abc_agent".to_string()];
+        let sandbox = "matters.sandbox: only a person with an admin grant may change it";
+        let rls = "new row violates row-level security policy for table \"wall_grants\"";
+        for (sql, stderr, state, hint) in [
+            (
+                "UPDATE title.matters SET sandbox = false WHERE job_id = '00000000-0000-4000-8000-000000000051' RETURNING job_id",
+                format!("ERROR:  42501: {sandbox}\nCONTEXT:  PL/pgSQL function title.matters_guard() line 4 at RAISE\nLOCATION:  exec_stmt_raise, pl_exec.c:3911"),
+                "42501",
+                sandbox,
+            ),
+            (
+                "INSERT INTO title.wall_grants (wall, person_id) VALUES ('admin', '00000000-0000-4000-8000-000000000042') RETURNING 1",
+                format!("ERROR:  42501: {rls}\nLOCATION:  ExecWithCheckOptions, execMain.c:2201"),
+                "42501",
+                rls,
+            ),
+            (
+                "WITH u AS (UPDATE title.matters SET sandbox = false RETURNING 1) SELECT count(*) FROM u",
+                format!("ERROR:  42501: {sandbox}\nLOCATION:  exec_stmt_raise, pl_exec.c:3911"),
+                "42501",
+                sandbox,
+            ),
+            (
+                "UPDATE title.matters SET no_such_column = 1 RETURNING job_id",
+                "ERROR:  42703: column \"no_such_column\" of relation \"matters\" does not exist\nLINE 2: UPDATE title.matters SET no_such_column = 1 RETURNING job_id\n                                 ^\nLOCATION:  transformUpdateTargetList, analyze.c:2554".into(),
+                "42703",
+                "column \"no_such_column\" of relation \"matters\" does not exist",
+            ),
+        ] {
+            let raw = format!("{}: exit Some(1): {stderr}", returning_argv(sql));
+            let e = map_guest_engine(raw, &internal);
+            assert_eq!((e.status(), e.code(), e.hint()), ("400 Bad Request", "engine", hint), "{sql}");
+            let p = statement(e);
+            assert_eq!((p.sqlstate.as_str(), p.severity.as_str()), (state, "ERROR"), "{sql}");
+        }
+        // Without RETURNING (2a–2c): the same answers.
+        for (stderr, state) in [
+            (format!("ERROR:  42501: {sandbox}"), "42501"),
+            (format!("ERROR:  42501: {rls}"), "42501"),
+            ("ERROR:  42703: column \"no_such_column\" does not exist\nLINE 2: SELECT no_such_column FROM title.matters\n               ^".to_string(), "42703"),
+        ] {
+            let p = statement(map_guest_engine(format!("psql -c x: exit Some(1): {stderr}"), &internal));
+            assert_eq!(p.sqlstate, state, "{stderr}");
+        }
+        // The real cap still answers row_cap; the same words under another
+        // SQLSTATE (a guest's own RAISE) do not.
+        let cap = format!("{}: exit Some(1): ERROR:  22P02: invalid input syntax for type integer: \"{ROW_CAP_MARKER} 5001\"", returning_argv("UPDATE jobs SET n = 1 RETURNING id"));
+        let cap = map_guest_engine(cap, &internal);
+        assert_eq!((cap.status(), cap.code()), ("409 Conflict", "row_cap"), "{}", cap.hint());
+        let raised = format!("psql: exit Some(1): ERROR:  P0001: invalid input syntax for type integer: \"{ROW_CAP_MARKER} 3\"");
+        assert_eq!(statement(map_guest_engine(raised, &internal)).sqlstate, "P0001");
+        // A timeout stays statement_timeout.
+        let t = map_guest_engine("psql: exit Some(1): ERROR:  57014: canceling statement due to statement timeout".into(), &internal);
+        assert_eq!(t.code(), "statement_timeout");
+    }
+
+    #[test]
+    fn refusal_fields_are_postgres_names_never_detail_or_k2_setup() {
+        let internal = vec!["ws_abc".to_string(), "ws_abc_migrator".to_string(), "ws_abc_agent".to_string()];
+        let check = "ERROR:  23514: new row for relation \"wall_grants\" violates check constraint \"wall_grants_level_check\"\n\
+                     DETAIL:  Failing row contains (home, t, secret-row-value).\n\
+                     SCHEMA NAME:  title\nTABLE NAME:  wall_grants\nCONSTRAINT NAME:  wall_grants_level_check\n\
+                     LOCATION:  ExecConstraints, execMain.c:2076";
+        let e = map_guest_engine(format!("psql -c x: exit Some(1): {check}"), &internal);
+        assert_eq!(e.status(), "400 Bad Request");
+        let p = statement(e);
+        assert_eq!(p.message, "new row for relation \"wall_grants\" violates check constraint \"wall_grants_level_check\"");
+        assert_eq!((p.schema.as_deref(), p.table.as_deref(), p.constraint.as_deref(), p.column.as_deref()), (Some("title"), Some("wall_grants"), Some("wall_grants_level_check"), None));
+        let body = serde_json::Value::Object(p.fields()).to_string();
+        assert!(!body.contains("secret-row-value") && !body.contains("detail"), "{body}");
+        assert_eq!(
+            serde_json::Value::Object(p.fields()),
+            serde_json::json!({"sqlstate": "23514", "severity": "ERROR", "schema": "title", "table": "wall_grants", "constraint": "wall_grants_level_check"})
+        );
+        let nn = "ERROR:  23502: null value in column \"reason\" of relation \"wall_grants\" violates not-null constraint\n\
+                  DETAIL:  Failing row contains (x).\nSCHEMA NAME:  public\nTABLE NAME:  wall_grants\nCOLUMN NAME:  reason";
+        let p = statement(map_guest_engine(format!("psql: exit Some(1): {nn}"), &internal));
+        assert_eq!((p.table.as_deref(), p.column.as_deref()), (Some("wall_grants"), Some("reason")));
+        // A field naming K2's setup or this run's database and roles is
+        // dropped; the message is kept.
+        let temp = "ERROR:  23505: duplicate key value violates unique constraint \"t_pkey\"\n\
+                    SCHEMA NAME:  pg_temp_3\nTABLE NAME:  ws_abc\nCONSTRAINT NAME:  t_pkey";
+        let p = statement(map_guest_engine(format!("psql: exit Some(1): {temp}"), &internal));
+        assert_eq!((p.schema, p.table, p.constraint.as_deref()), (None, None, Some("t_pkey")));
+        // A message about K2's own setup: the generic hint, 502, no fields.
+        for stderr in [
+            "ERROR:  42501: permission denied to set role \"ws_abc_agent\"",
+            "ERROR:  42P07: relation \"k2_principal_lock\" already exists",
+            "FATAL:  28P01: password authentication failed for user \"ws_abc_migrator\"",
+        ] {
+            let e = map_guest_engine(format!("psql: exit Some(2): {stderr}"), &internal);
+            assert_eq!((e.status(), e.code(), e.hint()), ("502 Bad Gateway", "engine", GUEST_GENERIC_ERROR), "{stderr}");
+        }
+        // Connection and server failures stay 502 (code engine), with their
+        // SQLSTATE.
+        for (stderr, state) in [
+            ("ERROR:  08006: could not send data to client: Broken pipe", "08006"),
+            ("ERROR:  57P01: terminating connection due to administrator command", "57P01"),
+            ("ERROR:  57P03: the database system is starting up", "57P03"),
+        ] {
+            let e = map_guest_engine(format!("psql: exit Some(2): {stderr}"), &internal);
+            assert_eq!((e.status(), e.code()), ("502 Bad Gateway", "engine"), "{stderr}");
+            assert_eq!(statement(e).sqlstate, state);
+        }
+        // No SQLSTATE in the report (a psql without VERBOSITY): as before.
+        let e = map_guest_engine("psql: exit Some(1): ERROR:  division by zero".into(), &internal);
+        assert_eq!((e.status(), e.code(), e.hint()), ("502 Bad Gateway", "engine", "division by zero"));
+        // The SQLSTATE prefix never reaches the hint.
+        assert_eq!(guest_error_message("psql: exit Some(1): ERROR:  22012: division by zero", &internal), "division by zero");
     }
 
     /// Typical Postgres 16 guest SQL classifies the same under the 17

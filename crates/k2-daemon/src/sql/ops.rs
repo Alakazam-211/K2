@@ -22,6 +22,9 @@ pub enum OpsError {
     #[allow(dead_code)]
     Forbidden(String),
     Engine(String),
+    /// A guest statement Postgres refused (`code` stays `engine`): 400, or
+    /// 502 for a connection or server failure. Its fields ride the body.
+    Statement(Box<super::query::PgRefusal>),
     /// Guest query returned a 5001st row. The HTTP body is this error, not a page.
     RowCap(String),
     /// Guest statement hit `statement_timeout` (10s).
@@ -43,6 +46,8 @@ impl OpsError {
             Self::Refused(..) => "409 Conflict",
             Self::Forbidden(_) | Self::RoleRequired => "403 Forbidden",
             Self::Engine(_) => "502 Bad Gateway",
+            Self::Statement(p) if p.is_server_failure() => "502 Bad Gateway",
+            Self::Statement(_) => "400 Bad Request",
         }
     }
     pub fn code(&self) -> &'static str {
@@ -53,7 +58,7 @@ impl OpsError {
             Self::NotReady(_) => "not_ready",
             Self::ChecksumMismatch(_) => "checksum_mismatch",
             Self::Forbidden(_) => "forbidden",
-            Self::Engine(_) => "engine",
+            Self::Engine(_) | Self::Statement(_) => "engine",
             Self::RowCap(_) => "row_cap",
             Self::StatementTimeout(_) => "statement_timeout",
             Self::Refused(code, _) => code,
@@ -72,6 +77,7 @@ impl OpsError {
             | Self::RowCap(h)
             | Self::StatementTimeout(h)
             | Self::Refused(_, h) => h,
+            Self::Statement(p) => &p.message,
             Self::RoleRequired => k2_core::workspace::settings::DB_ACCESS_ROLE_HINT,
         }
     }
@@ -3599,12 +3605,7 @@ pub fn store_create(
 /// is for the app's tables and has no grant here). App sessions reach the
 /// store only through these doors (store caps); `guest` keeps engine
 /// detail (command line, role names) out of their error hints.
-fn store_exec(
-    ops: &dyn SystemOps,
-    dml: &StoreDml,
-    sql: &str,
-    guest: bool,
-) -> Result<String, OpsError> {
+fn store_exec(ops: &dyn SystemOps, dml: &StoreDml, sql: &str, guest: bool) -> Result<String, OpsError> {
     exec_as(ops, &dml.row.name, &dml.user, &dml.password, sql).map_err(|e| match e {
         OpsError::Engine(raw) if guest => {
             let internal = [dml.row.name.clone(), dml.user.clone()];
@@ -3807,10 +3808,7 @@ fn map_dump_engine(err: String) -> OpsError {
     if low.contains("does not exist") || low.contains("undefined_table") || low.contains("42p01") {
         return OpsError::NotFound("table not found".into());
     }
-    if low.contains("permission denied")
-        || low.contains("42501")
-        || low.contains("insufficient_privilege")
-    {
+    if low.contains("permission denied") || low.contains("42501") || low.contains("insufficient_privilege") {
         return OpsError::Forbidden(err);
     }
     if low.contains("row-level security") || low.contains("with check") || low.contains("44000") {
@@ -3902,6 +3900,9 @@ fn guest_psql_args(g: &GuestConn, rows_only: bool) -> Vec<String> {
         g.db.clone(),
         "-v".into(),
         "ON_ERROR_STOP=1".into(),
+        // SQLSTATE and object names in psql's error report.
+        "-v".into(),
+        "VERBOSITY=verbose".into(),
         // No ~/.psqlrc.
         "-X".into(),
     ];
@@ -3993,6 +3994,7 @@ fn dump_exec(ops: &dyn SystemOps, r: &DumpRunner, sql: &str) -> Result<String, O
     match res {
         Ok(s) => Ok(s),
         Err(OpsError::Engine(e)) => Err(map_dump_engine(e)),
+        Err(OpsError::Statement(p)) => Err(map_dump_engine(p.message)),
         Err(e) => Err(e),
     }
 }

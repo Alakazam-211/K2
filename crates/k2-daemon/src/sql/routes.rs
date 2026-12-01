@@ -31,8 +31,22 @@ pub(crate) fn err_json(status: &'static str, code: &str, hint: impl Into<String>
     }
 }
 
+/// A refused guest statement keeps `code` and `hint` and adds Postgres's
+/// own fields beside them (`sqlstate`, `severity`, and `schema` / `table` /
+/// `column` / `constraint` when Postgres names one).
 pub(crate) fn ops_err(e: OpsError) -> CliResponse {
-    err_json(e.status(), e.code(), e.hint())
+    let OpsError::Statement(p) = &e else {
+        return err_json(e.status(), e.code(), e.hint());
+    };
+    let mut error = serde_json::Map::new();
+    error.insert("code".into(), e.code().into());
+    error.insert("hint".into(), e.hint().into());
+    error.extend(p.fields());
+    CliResponse {
+        status: e.status(),
+        content_type: "application/json",
+        body: serde_json::json!({ "ok": false, "error": error }).to_string(),
+    }
 }
 
 pub(crate) fn ok_json(v: serde_json::Value) -> CliResponse {

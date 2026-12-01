@@ -178,7 +178,7 @@ pub fn launchctl_load_args(plist_path: &std::path::Path) -> Vec<std::ffi::OsStri
 /// `launchctl load -w <plist>`. `-w` persists the enable state so the
 /// agent survives login cycles. Returns stderr on non-zero exit for
 /// caller to surface.
-pub fn launchctl_load(plist_path: &PathBuf) -> Result<(), String> {
+pub fn launchctl_load(plist_path: &std::path::Path) -> Result<(), String> {
     let out = crate::bg_proc::command("launchctl")
         .args(launchctl_load_args(plist_path))
         .output()

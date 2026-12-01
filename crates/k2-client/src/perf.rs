@@ -3,15 +3,15 @@
 //! Two entry points:
 //!
 //! - [`perf_timer!`]       — single-call timing. Logs the elapsed microseconds
-//!                           via `log_debug!` under a `[perf]` prefix when
-//!                           enabled, otherwise compiles to a no-op for the
-//!                           given block.
+//!   via `log_debug!` under a `[perf]` prefix when
+//!   enabled, otherwise compiles to a no-op for the
+//!   given block.
 //!
 //! - [`perf_hist!`]        — rolling histogram. Returns a RAII guard; when
-//!                           dropped, the elapsed duration is recorded into a
-//!                           process-global histogram keyed by name. Every
-//!                           [`FLUSH_EVERY`] samples the histogram prints a
-//!                           p50 / p99 / mean / count / min / max line.
+//!   dropped, the elapsed duration is recorded into a
+//!   process-global histogram keyed by name. Every
+//!   [`FLUSH_EVERY`] samples the histogram prints a
+//!   p50 / p99 / mean / count / min / max line.
 //!
 //! Instrumentation is gated on [`is_enabled`]: true only when the `K5_PERF` (or older `K2SO_PERF`)
 //! environment variable is set (any non-empty value other than `0`; since
@@ -99,7 +99,7 @@ pub fn record(name: &'static str, elapsed: Duration) {
     let mut map = hists().lock();
     let hist = map.entry(name).or_default();
     hist.push(elapsed);
-    if hist.count == 0 || hist.count % FLUSH_EVERY as u64 != 0 {
+    if hist.count == 0 || !hist.count.is_multiple_of(FLUSH_EVERY as u64) {
         return;
     }
     let line = hist.summary_line(name);

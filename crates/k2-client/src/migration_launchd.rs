@@ -53,6 +53,7 @@ fn owned_sweeps(owns_k2so: bool) -> &'static [(&'static str, &'static str)] {
 /// Sweep old-labeled LaunchAgents. Returns the OLD labels that were
 /// actually present (so callers can eagerly re-ensure their successors
 /// instead of waiting for the next natural re-install).
+#[allow(clippy::needless_return)] // the early return is the whole body off macOS
 pub fn migrate_launchd_labels() -> Vec<&'static str> {
     #[cfg(not(target_os = "macos"))]
     {

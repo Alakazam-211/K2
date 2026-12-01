@@ -175,6 +175,7 @@ pub fn nofile_raise_target(hard: libc::rlim_t) -> libc::rlim_t {
 /// This process's current soft `RLIMIT_NOFILE` (`None` where there is no
 /// such limit, e.g. Windows, or `getrlimit` failed). An unlimited soft
 /// limit reads as `u64::MAX`.
+#[allow(clippy::unnecessary_cast)] // rlim_t is not u64 on every unix
 pub fn nofile_soft_limit() -> Option<u64> {
     #[cfg(unix)]
     {

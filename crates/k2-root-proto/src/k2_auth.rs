@@ -591,7 +591,7 @@ pub fn auth_schema_owner_query() -> String {
 /// owner; never the superuser, so an App trigger on the table runs unprivileged).
 /// `key_hex`: 64+ hex digits.
 pub fn claims_key_sql(key_hex: &str) -> Option<String> {
-    if key_hex.len() < 64 || key_hex.len() % 2 != 0 || !key_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if key_hex.len() < 64 || !key_hex.len().is_multiple_of(2) || !key_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     Some(format!(

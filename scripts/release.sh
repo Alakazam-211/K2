@@ -345,6 +345,19 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$PROJECT_DIR/scripts/lib/release-repo.sh"
 RELEASE_REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
 
+# ── The brand this run releases (0.46.20) ──
+# K2 alone may be the repo's Latest: installs before 0.46.20 read
+# releases/latest, and K5 (0.47.0, brand/k5) is released from the same repo
+# with K2's update keys. So any other brand's release is created, and
+# edited, with --latest=false (GH_LATEST_FLAG), Step 10.65 checks that
+# releases/latest still names the last K2 release, and a brand-k2 release of
+# 0.47.0 or above is refused here (scripts/k2-feed.sh preflight).
+RELEASE_BRAND_ID="$(bash "$PROJECT_DIR/scripts/k2-feed.sh" brand)" \
+    || { echo "FATAL: can't tell which brand this release builds (scripts/k2-feed.sh brand)" >&2; exit 1; }
+bash "$PROJECT_DIR/scripts/k2-feed.sh" preflight "$VERSION" || exit 1
+GH_LATEST_FLAG=()
+[ "$RELEASE_BRAND_ID" = k2 ] || GH_LATEST_FLAG=(--latest=false)
+
 # Notarization auth (0.39.45): prefer DIRECT App Store Connect API-key
 # auth when the env provides it — the keychain profile lives in the
 # data-protection keychain, which headless/agent sessions can't read
@@ -2263,12 +2276,13 @@ _rt_end 8.9:push-tag
 k2dry_step 9 "GitHub release"
 _rt_step 9 "GitHub release (gh release create)"
 if k2dry_on; then
-    k2dry_would "gh release create $TAG <the ${#ASSETS[@]} assets listed above> --repo $RELEASE_REPO --title $TAG --notes-file <release-notes.md in the run dir> (a LIVE release)"
+    k2dry_would "gh release create $TAG <the ${#ASSETS[@]} assets listed above> --repo $RELEASE_REPO --title $TAG --notes-file <release-notes.md in the run dir>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}} (a LIVE release, brand $RELEASE_BRAND_ID)"
 else
 gh release create "$TAG" "${ASSETS[@]}" \
     --repo "$RELEASE_REPO" \
     --title "$TAG" \
-    --notes-file "$NOTES_SRC"
+    --notes-file "$NOTES_SRC" \
+    ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"}
 fi
 
 # ── Step 9.5: Windows NSIS (Alpha) on K2-WIN-AX41 ──
@@ -2300,7 +2314,7 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
     if [ -f "$WIN_SETUP" ] && k2dry_on; then
         echo "  [dry] Windows installer built: $WIN_SETUP"
         k2dry_would "gh release upload $TAG $(basename "$WIN_SETUP")#Windows installer (Alpha, x64) $(basename "$WIN_SUMS") --repo $RELEASE_REPO --clobber"
-        k2dry_would "gh release edit $TAG --notes-file <the notes + a Windows (Alpha) paragraph>"
+        k2dry_would "gh release edit $TAG --notes-file <the notes + a Windows (Alpha) paragraph>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}}"
         k2dry_would "bash scripts/windows-patch-latest-json.sh $VERSION $WIN_SETUP (signs the setup U1+U2, adds windows-x86_64 to the published latest.json, re-uploads it)"
     elif [ -f "$WIN_SETUP" ]; then
         # `file#label`: the release page shows the label, the download
@@ -2317,7 +2331,7 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$WIN_NOTES"; then
             if ! grep -q "Windows (Alpha)" "$WIN_NOTES"; then
                 printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). It is not code-signed yet, so Windows SmartScreen will ask before it runs.\n' "$VERSION" >> "$WIN_NOTES"
-                gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$WIN_NOTES" \
+                gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$WIN_NOTES" ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"} \
                     || echo "  WARNING: could not add the Windows (Alpha) note to ${TAG}'s release notes." >&2
             fi
         else
@@ -2608,38 +2622,53 @@ else
     fi
 fi
 
-# ── Step 10.65: K2's fixed update feed (0.46.20) ──
-k2dry_step 10.65 "K2 update feed (k2-feed)"
-_rt_step 10.65 "K2 update feed (k2-feed)"
+# ── Step 10.65: K2's fixed update feed, and releases/latest (0.46.20) ──
+k2dry_step 10.65 "K2 update feed (k2-feed) and releases/latest"
+_rt_step 10.65 "K2 update feed (k2-feed) and releases/latest"
 # K2's updaters read the k2-feed tag, never releases/latest (brand/k2's
-# feeds): K5 (0.47.0) is released from the same repo. This copies the
-# manifests as they are now (after 9.5's Windows entry and 10.5's Linux
-# daemons) and the SHA256SUMS onto k2-feed; scripts/k2-feed.sh refuses a
-# version of another product, never moves the feed backwards, and leaves it
-# alone in another brand's build. Re-run by hand (also after a later
+# feeds): K5 (0.47.0) is released from the same repo. A K2 release copies
+# its manifests as they are now (after 9.5's Windows entry and 10.5's Linux
+# daemons), the SHA256SUMS and the installer people run (install-daemon.sh
+# of this tree) onto k2-feed; scripts/k2-feed.sh refuses a version of
+# another product, never moves the feed backwards, and leaves it alone in
+# another brand's build. Then, for every brand: releases/latest, which
+# installs before 0.46.20 read, must still be a K2 release (below 0.47.0)
+# and the version the K2 feed names. Re-run by hand (also after a later
 # sign-daemon.sh or windows-patch-latest-json.sh):
-#   bash scripts/k2-feed.sh publish ${VERSION}
+#   bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh
+#   bash scripts/k2-feed.sh latest
 K2_FEED_FAILED=""
+K2_LATEST_FAILED=""
 if k2dry_on; then
     echo ""
-    echo "Step 10.65: [dry] K2's update feed: the manifests as written; nothing is uploaded..."
+    echo "Step 10.65: [dry] K2's update feed: the manifests as written and the installer; nothing is uploaded..."
     _feed_dry="$(mktemp -d)"
-    cp "$LATEST_JSON" "$_feed_dry/latest.json" && cp "$DIST_DIR/daemon-latest.json" "$_feed_dry/daemon-latest.json"
+    cp "$LATEST_JSON" "$_feed_dry/latest.json" && cp "$DIST_DIR/daemon-latest.json" "$_feed_dry/daemon-latest.json" \
+        && cp "$PROJECT_DIR/scripts/install-daemon.sh" "$_feed_dry/install-daemon.sh"
     if bash "$PROJECT_DIR/scripts/k2-feed.sh" local "$_feed_dry" "$VERSION"; then
-        k2dry_would "bash scripts/k2-feed.sh publish ${VERSION} --repo ${RELEASE_REPO} (latest.json, daemon-latest.json and SHA256SUMS onto k2-feed)"
+        if [ "$RELEASE_BRAND_ID" = k2 ]; then
+            k2dry_would "bash scripts/k2-feed.sh publish ${VERSION} --repo ${RELEASE_REPO} --installer scripts/install-daemon.sh (latest.json, daemon-latest.json, SHA256SUMS and install-daemon.sh onto k2-feed)"
+        fi
     else
         k2dry_fail "the manifests can't go onto K2's update feed (above)"
     fi
     rm -rf "$_feed_dry"
+    k2dry_would "bash scripts/k2-feed.sh latest --repo ${RELEASE_REPO} (releases/latest must still name the last K2 release, the K2 feed's version)"
 else
     echo ""
-    echo "Step 10.65: K2's update feed (k2-feed)..."
-    _rt_start 10.65:feed "Copy the feed files onto k2-feed"
-    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO"; then
+    echo "Step 10.65: K2's update feed (k2-feed), then releases/latest..."
+    _rt_start 10.65:feed "Copy the feed files and the installer onto k2-feed"
+    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh"; then
         K2_FEED_FAILED=1
-        echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION}" >&2
+        echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh" >&2
     fi
     _rt_end 10.65:feed "${K2_FEED_FAILED:+fail}"
+    _rt_start 10.65:latest "releases/latest still names the last K2 release"
+    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" latest --repo "$RELEASE_REPO"; then
+        K2_LATEST_FAILED=1
+        echo "  ✗ releases/latest is not the K2 feed's K2 release (above): installs before 0.46.20 read it — fix it, then: bash scripts/k2-feed.sh latest" >&2
+    fi
+    _rt_end 10.65:latest "${K2_LATEST_FAILED:+fail}"
 fi
 
 k2dry_step 10.7 "Shadow report / compute audit"
@@ -2661,7 +2690,8 @@ fi
 [ -n "$ROOT_HELPER_SIGN_FAILED" ] && echo "  ⚠  ROOT HELPER NOT SIGNED — bash scripts/sign-root-helper.sh ${VERSION}"
 [ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — bash scripts/sign-k2-node.sh ${VERSION}"
 [ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — bash scripts/sign-app-engine.sh ${VERSION}"
-[ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION}"
+[ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh"
+[ -n "$K2_LATEST_FAILED" ] && echo "  ⚠  RELEASES/LATEST IS NOT THE LAST K2 RELEASE — installs before 0.46.20 read it; see Step 10.65, then: bash scripts/k2-feed.sh latest"
 [ -n "$LINUX_SUMS_FAILED" ] && echo "  ⚠  LINUX SHA256SUMS INCOMPLETE — bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"
 [ -n "${ARCH_PKG_PENDING:-}" ] && echo "  …  Arch package still building on k2-arch (not waited for): bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
@@ -2669,4 +2699,4 @@ fi
 echo "═══════════════════════════════════════════════════"
 # Dry run: a failed check ends it DRY_EXIT=1 (the EXIT trap prints the summary).
 if k2dry_on && k2dry_failed; then exit 1; fi
-[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] || exit 1
+[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] || exit 1

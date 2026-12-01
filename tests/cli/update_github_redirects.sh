@@ -129,6 +129,8 @@ starts = {
     "/repos/Alakazam-211/K2/releases?per_page=10": "list",
     "/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json": "manifest",
     "/Alakazam-211/K2/main/scripts/install-daemon.sh": "raw",
+    # 0.46.20: the provisioning script takes the installer from K2's feed.
+    "/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh": "raw",
     # The provisioning script's other GitHub fetches.
     "/fatedier/frp/releases/download/v0.61.1/frp_0.61.1_linux_amd64.tar.gz": "file:frp",
     "/Alakazam-211/K2/v0.46.7/cli/k2": "file:cli",
@@ -464,14 +466,17 @@ http://github.com/x|Error: GitHub redirected to http://github.com, which is not 
 http://evil.example/x|Error: GitHub redirected to http://evil.example, which is not https; nothing was sent there
 EOF
 
-echo "== scripts/provision-k2-server.sh: its fetch of install-daemon.sh follows GitHub's redirects only =="
-RAW_URL="https://raw.githubusercontent.com/Alakazam-211/K2/main/scripts/install-daemon.sh"
+echo "== scripts/provision-k2-server.sh: its fetch of install-daemon.sh (from K2's feed) follows GitHub's redirects only =="
+FEED_INSTALLER_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh"
+grep -q 'RAW_BASE/scripts/install-daemon.sh' "$PROVISION" \
+    && bad "provision: still fetches install-daemon.sh from main" || ok "provision: the installer comes from K2's feed, not main"
 grep -q 'curl -fsSL "$RAW_BASE/scripts/install-daemon.sh"' "$PROVISION" \
     && bad "provision: still fetches install-daemon.sh with curl -fsSL" || ok "provision: no curl -fsSL for install-daemon.sh"
 FETCH_BLOCK="$(sed -n '/^# ── GitHub fetch: begin/,/^# ── GitHub fetch: end/p' "$PROVISION")"
-CALL="$(sed -n '/^[[:space:]]*provision_github_fetch "\$RAW_BASE\/scripts\/install-daemon.sh" "\$INSTALLER"/,/|| die /p' "$PROVISION")"
+CALL="$(sed -n '/^[[:space:]]*provision_github_fetch "\$K2_FEED_BASE\/install-daemon.sh" "\$INSTALLER"/,/|| die /p' "$PROVISION")"
 DIE="$(grep -m1 '^die() {' "$PROVISION")"
-RAW_BASE_LINE="$(grep -m1 '^RAW_BASE=' "$PROVISION")"
+RAW_BASE_LINE="$(grep -m1 '^RAW_BASE=' "$PROVISION")
+$(grep -m1 '^K2_FEED_BASE=' "$PROVISION")"
 [ -n "$FETCH_BLOCK" ] && ok "provision: the GitHub fetch block" || bad "provision: no GitHub fetch block"
 [ "$(printf '%s\n' "$CALL" | grep -c .)" = 2 ] && ok "provision: the line that fetches install-daemon.sh uses it" \
     || { bad "provision: the install-daemon.sh fetch line"; show "$CALL"; }
@@ -496,18 +501,18 @@ prov() {
     [ ! -s "$WORK/standin.log" ] && ok "provision $1: no system tool ran" \
         || { bad "provision $1: a stand-in ran"; show "$(cat "$WORK/standin.log")"; }
 }
-PROV_FAILED="$(printf '\033[1;31m[provision] ERROR:\033[0m could not fetch https://raw.githubusercontent.com/Alakazam-211/K2/main/scripts/install-daemon.sh')"
+PROV_FAILED="$(printf '\033[1;31m[provision] ERROR:\033[0m could not fetch %s' "$FEED_INSTALLER_URL")"
 prov moved
 same "provision, a renamed repository: exit 0" "$RC" 0
 same "provision, a renamed repository: stderr empty" "$ERR" ""
 same "provision, a renamed repository: the file" "$(cat "$WORK/prov-out/install-daemon.sh" 2>&1)" "$(printf '#!/bin/sh\necho stand-in installer')"
 same "provision, a renamed repository: the old path, then the new one" "$(cat "$WORK/gh.log")" \
-    "$(printf 'raw.githubusercontent.com /Alakazam-211/K2/main/scripts/install-daemon.sh noauth\nraw.githubusercontent.com /Moved-Org/K2/main/scripts/install-daemon.sh noauth')"
+    "$(printf 'github.com /Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh noauth\ngithub.com /Moved-Org/K2/releases/download/k2-feed/install-daemon.sh noauth')"
 nothing_else "provision, a renamed repository"
 prov chain:5
 same "provision, 5 redirects: exit 0" "$RC" 0
 gh_count "provision, 5 redirects" 6
-for h in $GH_HOSTS $RAW_HOST; do
+for h in $GH_HOSTS; do
     grep -q "^$h " "$WORK/gh.log" && ok "provision, 5 redirects: reached $h" || { bad "provision, 5 redirects: never reached $h"; show "$(cat "$WORK/gh.log")"; }
 done
 nothing_else "provision, 5 redirects"

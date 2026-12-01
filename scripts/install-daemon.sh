@@ -3,7 +3,10 @@
 #
 # One-liner for a fresh, GUI-less box:
 #
-#   curl -fsSL https://github.com/Alakazam-211/K2/releases/latest/download/install-daemon.sh | sh
+#   curl -fsSL https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh | sh
+#
+# (K2's fixed feed, 0.46.20: each K2 release puts this file there,
+# scripts/k2-feed.sh. Never releases/latest: K5 is released from the same repo.)
 #
 # Fetches the per-OS standalone daemon binary from a signed GitHub
 # release, MANDATORY-minisign-verifies its .sig2 with the K2 update keys

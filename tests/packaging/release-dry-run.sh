@@ -101,7 +101,8 @@ for w in \
     "[dry] would: bash scripts/publish-web-bundles.sh $V" \
     "[dry] would: bash scripts/sign-daemon.sh $V --from-dir" \
     "[dry] would: bash scripts/sign-root-helper.sh $V" \
-    "[dry] would: bash scripts/k2-feed.sh publish $V" \
+    "[dry] would: bash scripts/k2-feed.sh publish $V --repo Alakazam-211/K2 --installer scripts/install-daemon.sh" \
+    "[dry] would: bash scripts/k2-feed.sh latest --repo Alakazam-211/K2" \
     "[dry] would: register the evidence with the signing user" \
     "[dry] would: fetch v1.8.1 from https://github.com/libgit2/libgit2.git, check commit 36f7e21ad757a3dacc58cf7944329da6bc1d6e96, git archive it as libgit2-1.8.1-source.tar.gz (tar sha256 pinned) and attach it to v$V" \
     "[dry] would: download libgit2-sys-0.17.0-1.8.1.crate" \
@@ -113,7 +114,7 @@ ran="$(cat "$T_LOG/ran.log")"
 for r in rust-pin "sign-daemon --preflight" gates "sign-root-helper --preflight" "sign-k2-node --preflight" \
     "sign-app-engine --preflight" linux-gate compute-init compute-submit build standalone-start "vm-smoke $V" \
     "publish-web $V --skip-if-no-creds --dry-run" "windows " "check-daemon-asset" "oauth-check" "sign-k2-node --check" \
-    "sign-app-engine --check" "evidence-bundle" "k2-feed local $V"; do
+    "sign-app-engine --check" "evidence-bundle"; do
     check 'printf "%s\n" "$ran" | grep -qF -- "$r"' "ran for real: $r"
 done
 check 'grep -q "cargo test -p k2-release-keys" "$T_LOG/cargo.log"' "ran for real: the key copies test (Step 0.45)"
@@ -152,6 +153,46 @@ check 'has "✓ latest.json and daemon-latest.json"' "the manifests as written a
 check 'has "✓ the signing user'"'"'s compute-rehearse passed"' "the signer's compute rehearsal ran (Step 10.5)"
 check 'has "✓ the staged deb/rpm/AppImage match SHA256SUMS-linux-x86_64.txt"' "the staged Linux packages are checked against their sums (Step 10.6)"
 check 'has "Release lock kept"' "the scratch run keeps the lock the source run took (same pid)"
+# 0.46.20: K2's own release may be Latest; the feed step checked this tree's
+# manifests and installer for real (scripts/k2-feed.sh local).
+check '! grep -F "[dry] would: gh release" "$work/run1.out" | grep -q -- "--latest=false"' "brand k2: no --latest=false on its release" "$(grep -F "[dry] would: gh release" "$work/run1.out")"
+check 'has "k2-feed: the files in "' "Step 10.65 checked the manifests and the installer (k2-feed.sh local)" "$(grep -n "10.65" "$work/run1.out")"
+
+echo "0.46.20: release.sh's own GitHub release commands (not run in a rehearsal):"
+# Every gh release create/edit release.sh runs carries GH_LATEST_FLAG
+# (continuation lines joined), and the live Step 10.65 runs publish (with
+# the installer) and latest.
+unflagged() {
+    awk '/^[[:space:]]*gh release (create|edit) /{ l = $0; while (l ~ /\\$/) { getline n; l = l n }; if (l !~ /GH_LATEST_FLAG\[@\]/) print l }' "$ROOT/scripts/release.sh"
+}
+check '[ "$(grep -cE "^[[:space:]]*gh release (create|edit) " "$ROOT/scripts/release.sh")" -ge 2 ] && [ -z "$(unflagged)" ]' \
+    "every gh release create and edit carries GH_LATEST_FLAG" "$(unflagged)"
+check 'grep -qF "GH_LATEST_FLAG=(--latest=false)" "$ROOT/scripts/release.sh" && grep -qF "[ \"\$RELEASE_BRAND_ID\" = k2 ] || GH_LATEST_FLAG=(--latest=false)" "$ROOT/scripts/release.sh"' \
+    "GH_LATEST_FLAG is --latest=false for every brand but k2"
+check 'grep -qF "scripts/k2-feed.sh\" publish \"\${VERSION}\" --repo \"\$RELEASE_REPO\" --installer \"\$PROJECT_DIR/scripts/install-daemon.sh\"" "$ROOT/scripts/release.sh" && grep -qF "scripts/k2-feed.sh\" latest --repo \"\$RELEASE_REPO\"" "$ROOT/scripts/release.sh"' \
+    "the live Step 10.65 publishes with the installer, then checks releases/latest"
+
+echo "0.46.20: another brand's release (brand k5) is never the repo's Latest:"
+: > "$T_LOG/forbidden.log"
+set +e
+(cd "$src" && K2_BRAND_DIR=brand/k5 bash scripts/release.sh --dry-run "$V") > "$work/run5.out" 2>&1
+set -e
+check 'grep -qF -- "[dry] would: gh release create v$V" "$work/run5.out" && grep -F -- "[dry] would: gh release create v$V" "$work/run5.out" | grep -q -- "--latest=false (a LIVE release, brand k5)"' \
+    "brand k5: gh release create carries --latest=false" "$(grep -F "[dry] would: gh release" "$work/run5.out")"
+check 'grep -F -- "[dry] would: gh release edit v$V" "$work/run5.out" | grep -q -- "--latest=false"' \
+    "brand k5: the Windows notes edit carries --latest=false" "$(grep -F "[dry] would: gh release edit" "$work/run5.out")"
+check '! grep -qF "k2-feed.sh publish" "$work/run5.out" && grep -qF "[dry] would: bash scripts/k2-feed.sh latest" "$work/run5.out"' \
+    "brand k5: never writes the K2 feed, still checks releases/latest" "$(grep -n "k2-feed" "$work/run5.out")"
+check '[ ! -s "$T_LOG/forbidden.log" ]' "brand k5: nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"
+
+echo "0.46.20: a brand-k2 release of 0.47.0 or above is refused at the start:"
+set +e
+(cd "$src" && bash scripts/release.sh --dry-run 0.47.0) > "$work/run6.out" 2>&1
+rc=$?
+set -e
+check '[ "$rc" != 0 ] && grep -qF "refusing a K2 release of 0.47.0" "$work/run6.out"' "brand k2, 0.47.0: refused" "rc=$rc; $(tail -8 "$work/run6.out")"
+check '! grep -qF "Step 1:" "$work/run6.out"' "refused before Step 1 (no bump, no build)" "$(grep -n "Step 1" "$work/run6.out" | head -3)"
+check '[ ! -e "$K2_RELEASE_LOCK" ]' "the lock is released after the refusal"
 
 echo "A failing step (notarization refused):"
 : > "$T_LOG/forbidden.log"

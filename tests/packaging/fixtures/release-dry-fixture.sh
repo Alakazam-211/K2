@@ -278,16 +278,15 @@ cat > scripts/windows-patch-latest-json.sh <<'EOF'
 #!/bin/bash
 echo "windows-patch-latest-json.sh $*" >> "$T_LOG/forbidden.log"; exit 1
 EOF
-# K2's update feed (Step 10.65): `local` is the dry run's check (both
-# manifests there); publishing is forbidden. tests/packaging/k2-feed.sh
-# tests the real script.
-cat > scripts/k2-feed.sh <<'EOF'
-#!/bin/bash
-if [ "${1:-}" = local ] && [ -f "$2/latest.json" ] && [ -f "$2/daemon-latest.json" ]; then
-    echo "k2-feed local $3" >> "$T_LOG/ran.log"; exit 0
-fi
-echo "k2-feed.sh $*" >> "$T_LOG/forbidden.log"; exit 1
-EOF
+# K2's update feed (Step 0's brand and preflight, Step 10.65's local check):
+# the real script, with what it reads (the brand files, through
+# brand-values.mjs, which reads the update keys' list) and the installer it
+# checks. Its publishing forms (publish, latest) only show as "would" in a
+# rehearsal; tests/packaging/k2-feed.sh tests them with a gh stand-in.
+mkdir -p brand crates/k2-release-keys/src
+cp "$ROOT/scripts/k2-feed.sh" "$ROOT/scripts/brand-values.mjs" "$ROOT/scripts/install-daemon.sh" scripts/
+cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/
+cp "$ROOT/crates/k2-release-keys/src/lib.rs" crates/k2-release-keys/src/
 cat > scripts/ci/compute_release.py <<'EOF'
 import os, sys
 open(os.path.join(os.environ["T_LOG"], "ran.log"), "a").write("evidence-bundle %s\n" % " ".join(sys.argv[1:]))

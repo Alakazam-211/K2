@@ -115,6 +115,10 @@ K2_UNIT_NAME="${K2_UNIT_NAME:-k2-daemon}"
 FRP_VERSION="${FRP_VERSION:-0.61.1}"
 K2_VERSION="${K2_VERSION:-}"
 RAW_BASE="https://raw.githubusercontent.com/Alakazam-211/K2/main"
+# K2's fixed feed (0.46.20): the newest K2 release's daemon-latest.json and
+# its installer, put there by each K2 release (scripts/k2-feed.sh). Never
+# releases/latest or main: K5 is released from the same repo.
+K2_FEED_BASE="https://github.com/Alakazam-211/K2/releases/download/k2-feed"
 BAKE_ONLY=0
 WITH_DB=0
 ALLOW_NOT_READY=0
@@ -313,7 +317,7 @@ fi
 if [ -z "$K2_VERSION" ]; then
 	log "resolving the latest daemon release"
 	_MANIFEST_TMP="$(mktemp)" || die "mktemp failed"
-	provision_github_fetch "https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json" \
+	provision_github_fetch "$K2_FEED_BASE/daemon-latest.json" \
 		"$_MANIFEST_TMP" --retry 3 --retry-delay 2 \
 		|| { rm -f "$_MANIFEST_TMP"; die "could not resolve the latest daemon release; set K2_VERSION=<x.y.z>"; }
 	K2_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_MANIFEST_TMP" | head -n1)"
@@ -326,9 +330,9 @@ INSTALLER="$SCRIPT_DIR/install-daemon.sh"
 if [ ! -f "$INSTALLER" ]; then
 	INSTALLER="$(mktemp -d)/install-daemon.sh"
 	chmod 0755 "$(dirname "$INSTALLER")"
-	log "fetching install-daemon.sh from the repo"
-	provision_github_fetch "$RAW_BASE/scripts/install-daemon.sh" "$INSTALLER" \
-		|| die "could not fetch $RAW_BASE/scripts/install-daemon.sh"
+	log "fetching install-daemon.sh from K2's feed"
+	provision_github_fetch "$K2_FEED_BASE/install-daemon.sh" "$INSTALLER" \
+		|| die "could not fetch $K2_FEED_BASE/install-daemon.sh"
 	chmod +x "$INSTALLER"
 fi
 # The root helper's source: a local build wins (K2_ROOT_HELPER_BIN, beside

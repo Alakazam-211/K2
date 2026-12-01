@@ -42,11 +42,11 @@ pub const PROJECT_KEY_BOUND: &str = "project_key_bound";
 
 /// A warm folder's name: 32 hex of a hash of the authenticated server's
 /// fingerprint, the workspace id and the project key. Never 16 hex, so it
-/// is never a raw project key a K2 server mints.
+/// is never a raw project key a K2 server mints. The one function both
+/// ends use (`k2_node_proto::cache::warm_folder_key`): the server matches a
+/// node's warm slots by it.
 pub fn folder_key(server_fp: &str, workspace_id: &str, project_key: &str) -> String {
-    use k2_node_proto::crypto::{sha256_hex, signed_bytes};
-    let h = sha256_hex(&signed_bytes("k2-node-warm-folder-v1", &[server_fp.as_bytes(), workspace_id.as_bytes(), project_key.as_bytes()]));
-    h[..32].to_string()
+    k2_node_proto::cache::warm_folder_key(server_fp, workspace_id, project_key)
 }
 
 /// A [`folder_key`]: exactly 32 lower-case hex digits.

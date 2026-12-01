@@ -1659,8 +1659,8 @@ impl Cand {
 /// cache generations (B2) the node's `trusted` head counts the same way:
 /// 2 when it is this commit, 1 when it is an ancestor within
 /// [`k2_core::compute::proto::gens::WARM_ANCESTRY_COMMITS`] commits.
-pub fn warmth(c: &Cand, project_key: Option<&str>, commit: Option<&str>) -> u8 {
-    slot_warmth(c, project_key, commit).max(gen_warmth(c, project_key, commit))
+pub fn warmth(c: &Cand, w: &Want, project_key: Option<&str>, commit: Option<&str>) -> u8 {
+    slot_warmth(c, &w.ws_id, project_key, commit).max(gen_warmth(c, project_key, commit))
 }
 
 /// B2 (§4.1.6, BK-17): the node's `trusted` head for this project, scored.
@@ -1715,17 +1715,21 @@ pub fn ancestry_near(ws_id: &str, head: &str, commit: &str) -> bool {
     near
 }
 
-fn slot_warmth(c: &Cand, project_key: Option<&str>, commit: Option<&str>) -> u8 {
-    project_key
-        .map(|pk| {
-            let slots: Vec<_> = c.offer.slots.iter().filter(|s| s.project_key == pk && !s.busy).collect();
-            if commit.is_some() && slots.iter().any(|s| s.last_sha.as_deref() == commit) {
-                2
-            } else {
-                u8::from(!slots.is_empty())
-            }
-        })
-        .unwrap_or(0)
+fn slot_warmth(c: &Cand, ws_id: &str, project_key: Option<&str>, commit: Option<&str>) -> u8 {
+    // 0.46.20: a node names a project's slots by its warm folder key (an
+    // older node by the plain key): both are this project's.
+    project_key.map(|pk| slot_warmth_for(c, &compute::project_slot_key(ws_id, pk), commit)).unwrap_or(0)
+}
+
+/// [`slot_warmth`] for one project's slot key: 2 = an idle slot of it built
+/// `commit`, 1 = an idle slot of it, 0 = none.
+pub(crate) fn slot_warmth_for(c: &Cand, key: &k2_core::compute::proto::cache::ProjectSlotKey, commit: Option<&str>) -> u8 {
+    let slots: Vec<_> = c.offer.slots.iter().filter(|s| key.matches(&s.project_key) && !s.busy).collect();
+    if commit.is_some() && slots.iter().any(|s| s.last_sha.as_deref() == commit) {
+        2
+    } else {
+        u8::from(!slots.is_empty())
+    }
 }
 
 /// Placement v2's warmth (§4.1 step 4, CE-1, CE-6): 3 = this workspace's
@@ -1736,7 +1740,7 @@ pub fn warmth_v2(c: &Cand, w: &Want, project_key: Option<&str>, commit: Option<&
     if c.holds_cache && w.cache.is_some() {
         return 3;
     }
-    warmth(c, project_key, commit).max(u8::from(tools_ready(&c.needs(w))))
+    warmth(c, w, project_key, commit).max(u8::from(tools_ready(&c.needs(w))))
 }
 
 /// Pick one candidate with the ranking `computePlacement` names.
@@ -1781,7 +1785,7 @@ fn rank_v1<'a>(cands: &'a [Cand], w: &Want, prefer_not: &[String], project_key: 
     let mut scored: Vec<(&Cand, (Tier, bool, bool, i64, u8, i64, u64))> = Vec::new();
     for c in cands {
         let Some(tier) = c.tier(w) else { continue };
-        let warmth = warmth(c, project_key, commit);
+        let warmth = warmth(c, w, project_key, commit);
         let busy = -((c.load.total() as i64) + c.queued as i64);
         let fresh = c.node.last_seen.unwrap_or(0) as u64;
         let tie = match tier {
@@ -2002,7 +2006,7 @@ pub fn placement_record(c: &Cand, tier: Tier, w: &Want, ex: &Explain<'_>, now: i
         *skipped.entry(skip::UNAVAILABLE.to_string()).or_insert(0) += unavailable;
     }
     let considered = ex.cands.len() as u32 - unavailable;
-    let warm = warmth(c, ex.project_key, ex.commit);
+    let warm = warmth(c, w, ex.project_key, ex.commit);
     let free = free_words(c);
     // CE-1/CE-2: "tools ready" or what it installs first; then the node's
     // python3, curl and bash (0.46.17).

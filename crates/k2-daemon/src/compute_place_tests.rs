@@ -144,11 +144,11 @@ fn a_trusted_head_at_the_commit_is_warm() {
     let mut held = cand("held", 32, 32, 0, 2);
     held.gen_heads = vec![("pk".into(), c1.clone())];
     let cold = cand("cold", 32, 32, 0, 2);
-    assert_eq!(warmth(&held, Some("pk"), Some(&c1)), 2);
-    assert_eq!(warmth(&cold, Some("pk"), Some(&c1)), 0);
-    assert_eq!(warmth(&held, Some("other"), Some(&c1)), 0, "another project's head");
-    assert_eq!(gen_warmth(&held, Some("pk"), Some(&"d".repeat(40))), 0, "a head the repo can't place is cold");
     let w = want(1);
+    assert_eq!(warmth(&held, &w, Some("pk"), Some(&c1)), 2);
+    assert_eq!(warmth(&cold, &w, Some("pk"), Some(&c1)), 0);
+    assert_eq!(warmth(&held, &w, Some("other"), Some(&c1)), 0, "another project's head");
+    assert_eq!(gen_warmth(&held, Some("pk"), Some(&"d".repeat(40))), 0, "a head the repo can't place is cold");
     let cands = vec![cold, held];
     let (c, _) = choose_by(V2, &cands, &w, &[], Some("pk"), Some(&c1)).expect("a pick");
     assert_eq!(c.node.id, "held", "the warm head wins a tie");
@@ -351,6 +351,34 @@ fn order(policy: compute::PlacementPolicy, cands: &[Cand], w: &Want) -> Vec<Stri
 }
 
 use compute::PlacementPolicy::{V1, V2};
+
+/// 0.46.20: a k2-node of 0.46.20 lists a project's slot under its warm
+/// folder (this server's fingerprint, the workspace, the project key; the
+/// same function the node names the folder with): the server counts it
+/// warm. An older node's plain-key slot still counts; another workspace's
+/// folder with the same project key never does. (Before the fix every
+/// node read cold: the server matched the plain key only.)
+#[test]
+fn a_slot_named_by_the_warm_folder_key_is_warm() {
+    use k2_core::compute::proto::cache::{warm_folder_key, ProjectSlotKey};
+    let fp = "a".repeat(64);
+    let slot = |c: &mut Cand, key: String| c.offer.slots.push(frames::SlotInfo { project_key: key, slot: 1, busy: false, last_sha: Some("c1".into()) });
+    let mut new_node = cand("new-node", 30, 32, 0, 4);
+    slot(&mut new_node, warm_folder_key(&fp, "ws1", "pk"));
+    let mut old_node = cand("old-node", 30, 32, 0, 4);
+    slot(&mut old_node, "pk".into());
+    let mut other_ws = cand("other-ws", 30, 32, 0, 4);
+    slot(&mut other_ws, warm_folder_key(&fp, "ws2", "pk"));
+    let mut other_server = cand("other-server", 30, 32, 0, 4);
+    slot(&mut other_server, warm_folder_key(&"b".repeat(64), "ws1", "pk"));
+    let key = ProjectSlotKey::new(Some(&fp), "ws1", "pk");
+    assert_eq!(slot_warmth_for(&new_node, &key, Some("c1")), 2, "the node's own folder name for this project, at this commit");
+    assert_eq!(slot_warmth_for(&new_node, &key, Some("c9")), 1, "an earlier commit: incremental");
+    assert_eq!(slot_warmth_for(&old_node, &key, Some("c1")), 2, "an older node's plain key still matches");
+    assert_eq!(slot_warmth_for(&other_ws, &key, Some("c1")), 0, "another workspace's folder is never this project's");
+    assert_eq!(slot_warmth_for(&other_server, &key, Some("c1")), 0, "nor one named for another server");
+    assert_eq!(slot_warmth_for(&new_node, &ProjectSlotKey::new(None, "ws1", "pk"), Some("c1")), 0, "no fingerprint: plain keys only");
+}
 
 /// D2 (§10 unit 1): a warm slot is worth one load band. A warm, lightly
 /// loaded node ties with a cold idle one and warmth wins; a warm,

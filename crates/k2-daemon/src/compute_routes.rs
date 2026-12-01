@@ -3212,7 +3212,9 @@ fn plan_preview(f: &PlanFacts<'_>) -> serde_json::Value {
     // Warm slot: the commit this run would use, against the node's slots.
     let warm = warm_key(f.ws, f.v)
         .map(|(pk, commit)| {
-            let slots: Vec<_> = offer.as_ref().map(|o| o.slots.iter().filter(|x| x.project_key == pk).cloned().collect()).unwrap_or_default();
+            // 0.46.20: the project's slots by its warm folder key or plain key.
+            let key = compute::project_slot_key(&f.ws.id, &pk);
+            let slots: Vec<_> = offer.as_ref().map(|o| o.slots.iter().filter(|x| key.matches(&x.project_key)).cloned().collect()).unwrap_or_default();
             if commit.is_some() && slots.iter().any(|x| x.last_sha == commit) {
                 "warm (a slot built this commit)"
             } else if !slots.is_empty() {

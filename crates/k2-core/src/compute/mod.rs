@@ -210,6 +210,35 @@ pub fn controller_fp_if_exists() -> Option<String> {
     proto::crypto::SigningKey::from_pkcs8_der(&kp.serialize_der()).ok().map(|k| k.fingerprint())
 }
 
+/// The controller key's fingerprint: what a node pins for this server, and
+/// so what it names this server's warm folders with
+/// ([`proto::cache::warm_folder_key`]). Read once per k2 home (placement
+/// asks for every candidate); never made here: `None` while there is no
+/// key yet (no node can have pinned this server then) or it can't be read.
+pub fn controller_fp() -> Option<String> {
+    static FP: std::sync::Mutex<Option<(std::path::PathBuf, String)>> = std::sync::Mutex::new(None);
+    let home = crate::paths::k2_home();
+    let mut g = FP.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((h, fp)) = g.as_ref() {
+        if *h == home {
+            return Some(fp.clone());
+        }
+    }
+    if !crate::tunnel::tls::key_path().exists() {
+        return None;
+    }
+    let fp = controller_key().ok()?.fingerprint();
+    *g = Some((home, fp.clone()));
+    Some(fp)
+}
+
+/// The warm-slot key of one project of one of this server's workspaces:
+/// matches a node's slots named by the warm folder key (k2-node 0.46.20
+/// and newer) or by the plain project key (older nodes).
+pub fn project_slot_key(workspace_id: &str, project_key: &str) -> proto::cache::ProjectSlotKey {
+    proto::cache::ProjectSlotKey::new(controller_fp().as_deref(), workspace_id, project_key)
+}
+
 /// `~/.k2/compute/`.
 pub fn compute_dir() -> std::path::PathBuf {
     crate::paths::k2_home().join("compute")

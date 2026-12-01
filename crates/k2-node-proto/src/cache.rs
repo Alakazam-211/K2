@@ -70,6 +70,42 @@ pub fn ws_key(controller_fp: &str, workspace_id: &str) -> String {
     h[..16].to_string()
 }
 
+/// A warm folder's name on a node (0.46.20; k2-node's `node::warm`): 32
+/// hex of a hash of the server's controller fingerprint (as the node
+/// pinned it for the job's session), the workspace id and the project key.
+/// The node names a project's cache, its warm target slots, its mirror and
+/// its cache generations by it, and lists its warm slots under it in the
+/// offer (`SlotInfo::project_key`). Both ends compute it: the node to name
+/// the folders, the server to tell which of a node's slots are a project's
+/// ([`ProjectSlotKey`]).
+pub fn warm_folder_key(server_fp: &str, workspace_id: &str, project_key: &str) -> String {
+    let h = crypto::sha256_hex(&crypto::signed_bytes("k2-node-warm-folder-v1", &[server_fp.as_bytes(), workspace_id.as_bytes(), project_key.as_bytes()]));
+    h[..32].to_string()
+}
+
+/// Which of a node's warm slots are one project's (0.46.20): those a node
+/// of 0.46.20 or newer lists under the project's [`warm_folder_key`], and
+/// those an older node lists under the plain project key. The server
+/// builds one per placement, with its own controller fingerprint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectSlotKey {
+    pub project_key: String,
+    /// `None` when the server's fingerprint isn't known: plain keys only.
+    pub folder_key: Option<String>,
+}
+
+impl ProjectSlotKey {
+    pub fn new(server_fp: Option<&str>, workspace_id: &str, project_key: &str) -> Self {
+        let folder_key = server_fp.filter(|f| !f.is_empty()).map(|f| warm_folder_key(f, workspace_id, project_key));
+        Self { project_key: project_key.to_string(), folder_key }
+    }
+
+    /// Is a slot listed under `slot_key` this project's?
+    pub fn matches(&self, slot_key: &str) -> bool {
+        slot_key == self.project_key || self.folder_key.as_deref() == Some(slot_key)
+    }
+}
+
 /// A [`ws_key`]: exactly 16 lower-case hex digits.
 pub fn valid_ws_key(k: &str) -> bool {
     k.len() == 16 && k.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
@@ -131,6 +167,25 @@ pub struct CacheEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.46.20: a project's slot key matches the folder a 0.46.20 node names
+    /// (this server, this workspace, this key) and an older node's plain
+    /// key, and nothing else: not another workspace's or server's folder.
+    #[test]
+    fn a_project_slot_key_matches_its_folder_and_the_plain_key_only() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let k = ProjectSlotKey::new(Some(&a), "w1", "0123456789abcdef");
+        let folder = warm_folder_key(&a, "w1", "0123456789abcdef");
+        assert_eq!(folder.len(), 32);
+        assert!(k.matches(&folder), "the node's folder for this project");
+        assert!(k.matches("0123456789abcdef"), "an older node's plain key");
+        assert!(!k.matches(&warm_folder_key(&a, "w2", "0123456789abcdef")), "another workspace");
+        assert!(!k.matches(&warm_folder_key(&b, "w1", "0123456789abcdef")), "another server");
+        assert!(!k.matches("fedcba9876543210"), "another project");
+        let none = ProjectSlotKey::new(None, "w1", "0123456789abcdef");
+        assert!(none.matches("0123456789abcdef") && !none.matches(&folder), "no fingerprint: plain keys only");
+        assert_eq!(ProjectSlotKey::new(Some(""), "w1", "k").folder_key, None, "an empty fingerprint is none");
+    }
 
     #[test]
     fn names_are_plain_lower_case_folder_names() {

@@ -305,8 +305,8 @@ async fn device_pair_code(
         return r;
     }
     let host = crate::boot_status::public_host();
-    let (t, a) = (target.clone(), actor.clone());
-    let r = tokio::task::spawn_blocking(move || dev::mint_response(&t, &a, host.as_deref()))
+    let (t, a, o) = (target.clone(), actor.clone(), super::http::extract_token(query).and_then(k2_core::connect_users::session_other_app));
+    let r = tokio::task::spawn_blocking(move || dev::mint_response_for(&t, &a, host.as_deref(), o.as_deref()))
         .await
         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
     let minted = r.status.starts_with("200");

@@ -46,8 +46,14 @@ fn ok(r: Result<(), crate::cli_response::CliResponse>, why: &str) {
     }
 }
 
+/// A fresh vault confirm for turning the switch on, minted for `stamp`
+/// (`owner`, `connect:<login>`), as `/cli/vault/confirm/finish` would.
+fn confirm_for(stamp: &str) -> String {
+    crate::apps::egress_routes::test_seams::vault_handle().confirm.mint(CONFIRM_ACTION, None, stamp, "local-auth")
+}
+
 fn turn_on() {
-    let body = format!(r#"{{"{SETTING_KEY}":true,"{CONFIRM_KEY}":true}}"#);
+    let body = format!(r#"{{"{SETTING_KEY}":true,"{CONFIRM_KEY}":"{}"}}"#, confirm_for("owner"));
     let r = handle_settings_update(body.as_bytes(), SettingsActor::Owner);
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert!(k2_core::app_settings::load().cross_brand_clients);
@@ -126,28 +132,88 @@ fn the_login_gate_only_looks_at_edge_logins() {
 }
 
 #[test]
-fn turning_it_on_needs_the_desktop_confirm_and_the_confirm_is_never_kept() {
-    let mut p = serde_json::json!({ SETTING_KEY: true });
-    let r = check_write(&mut p, false).expect_err("no confirm");
-    assert_eq!(r.status, "400 Bad Request");
-    assert!(r.body.contains(CONFIRM_REQUIRED), "{}", r.body);
-    // The CLIs read these words as a refusal (exit 3); this answer is exit 2.
-    let low = r.body.to_ascii_lowercase();
-    for w in ["owner", "admin", "forbidden", "not allowed", "refused", "passport"] {
-        assert!(!low.contains(w), "{w:?} in {}", r.body);
-    }
-    let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: true });
-    ok(check_write(&mut p, false), "confirmed");
+fn turning_it_on_needs_a_fresh_vault_confirm_and_the_confirm_is_never_kept() {
+    let refused = |r: Result<(), crate::cli_response::CliResponse>, why: &str| {
+        let r = r.expect_err(why);
+        assert_eq!(r.status, "400 Bad Request", "{why}: {}", r.body);
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+        assert_eq!(v["error"]["code"], CONFIRM_REQUIRED, "{why}: {}", r.body);
+        assert_eq!(v["error"]["action"], CONFIRM_ACTION, "{why}: names the vault step to start: {}", r.body);
+        // The CLIs read these words as a refusal (exit 3); this answer is exit 2.
+        let low = r.body.to_ascii_lowercase();
+        for w in ["owner", "admin", "forbidden", "not allowed", "refused", "passport"] {
+            assert!(!low.contains(w), "{why}: {w:?} in {}", r.body);
+        }
+    };
+    // The owner token alone (and so an agent that holds it) never turns it on.
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true }), false, "owner-token"), "no confirm");
+    // The old boolean is no confirm.
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, "crossBrandClientsConfirmed": true }), false, "owner-token"), "a boolean");
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: true }), false, "owner-token"), "not a token");
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: "k2vc_made-up" }), false, "owner-token"), "a made-up token");
+    // A confirm for another step, or minted for someone else, doesn't count.
+    let other_step = crate::apps::egress_routes::test_seams::vault_handle().confirm.mint(crate::apps::access::PURGE_CONFIRM, None, "owner", "local-auth");
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: other_step }), false, "owner-token"), "another step's confirm");
+    let anas = confirm_for("connect:ana");
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: anas }), false, "owner-token"), "ana's confirm, the owner token's write");
+    let owners = confirm_for("owner");
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: owners }), false, "agent:w-1"), "an agent's write");
+    // A fresh confirm for this writer: on, once; the token is taken out.
+    let tok = confirm_for("owner");
+    let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: tok.clone() });
+    ok(check_write(&mut p, false, "owner-token"), "confirmed");
     assert_eq!(p, serde_json::json!({ SETTING_KEY: true }), "the confirm key is taken out");
-    let mut p = serde_json::json!({ SETTING_KEY: true });
-    ok(check_write(&mut p, true), "already on: nothing to confirm");
-    let mut p = serde_json::json!({ SETTING_KEY: false });
-    ok(check_write(&mut p, true), "off needs no confirm");
-    let mut p = serde_json::json!({ SETTING_KEY: "yes", CONFIRM_KEY: true });
-    assert_eq!(check_write(&mut p, false).expect_err("not a bool").status, "400 Bad Request");
-    let mut p = serde_json::json!({ CONFIRM_KEY: true, "defaultAgent": "codex" });
-    ok(check_write(&mut p, false), "a stray confirm is dropped");
+    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: tok }), false, "owner-token"), "a confirm works once");
+    let rossons = confirm_for("connect:rosson");
+    ok(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: rossons }), false, "user:rosson"), "an Owner login's own confirm");
+    // Already on, and off, need nothing.
+    ok(check_write(&mut serde_json::json!({ SETTING_KEY: true }), true, "owner-token"), "already on: nothing to confirm");
+    ok(check_write(&mut serde_json::json!({ SETTING_KEY: false }), true, "owner-token"), "off needs no confirm");
+    let mut p = serde_json::json!({ SETTING_KEY: "yes", CONFIRM_KEY: confirm_for("owner") });
+    assert_eq!(check_write(&mut p, false, "owner-token").expect_err("not a bool").status, "400 Bad Request");
+    let mut p = serde_json::json!({ CONFIRM_KEY: "k2vc_x", "defaultAgent": "codex" });
+    ok(check_write(&mut p, false, "owner-token"), "a stray confirm is dropped");
     assert_eq!(p, serde_json::json!({ "defaultAgent": "codex" }));
+}
+
+/// A phone paired from a session another brand's app opened is marked the
+/// same, so turning the switch off ends it too; a phone paired from the
+/// server's own app is not.
+#[test]
+fn a_phone_paired_from_another_brands_session_ends_with_it() {
+    with_temp_home(|| {
+        connect_users::add_user("cbphone", "password1").expect("add");
+        let other = another_brand();
+        turn_on();
+        let marked = connect_users::create_session_for("cbphone", Some(other));
+        let code = k2_core::connect_device_pairing::mint_from(
+            "cbphone",
+            "user:cbphone",
+            connect_users::PairedFrom { with_presence: true, other_app: connect_users::session_other_app(&marked) },
+        )
+        .expect("mint from the marked session");
+        let phone = k2_core::connect_device_pairing::redeem(&code.code, "dev-cb-1", "Phone").expect("store").expect("paired");
+        assert_eq!(connect_users::session_other_app(&phone.token).as_deref(), Some(other), "the phone carries the brand");
+        let own = connect_users::create_session("cbphone");
+        assert_eq!(connect_users::session_other_app(&own), None);
+        let code = k2_core::connect_device_pairing::mint_from(
+            "cbphone",
+            "user:cbphone",
+            connect_users::PairedFrom { with_presence: true, other_app: connect_users::session_other_app(&own) },
+        )
+        .expect("mint from the own session");
+        let own_phone = k2_core::connect_device_pairing::redeem(&code.code, "dev-cb-2", "Phone 2").expect("store").expect("paired");
+        assert_eq!(connect_users::session_other_app(&own_phone.token), None);
+
+        let r = handle_settings_update(format!(r#"{{"{SETTING_KEY}":false}}"#).as_bytes(), SettingsActor::Owner);
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        assert_eq!(connect_users::validate_device_session(&phone.token), None, "the other brand's phone ended");
+        assert_eq!(connect_users::validate_session(&marked), None);
+        assert!(connect_users::validate_device_session(&own_phone.token).is_some(), "the own app's phone stays");
+        assert_eq!(connect_users::validate_session(&own).as_deref(), Some("cbphone"));
+        let lines = audit_lines();
+        assert_eq!(lines.last().expect("off line")["outcome"], "off ended=2", "{lines:?}");
+    });
 }
 
 #[test]
@@ -162,7 +228,7 @@ fn the_switch_is_owner_only_confirmed_and_audited() {
     with_temp_home(|| {
         let admin = session_actor("cbadmin", connect_users::Role::Admin);
         let member = session_actor("cbmember", connect_users::Role::Member);
-        let body = format!(r#"{{"{SETTING_KEY}":true,"{CONFIRM_KEY}":true}}"#);
+        let body = format!(r#"{{"{SETTING_KEY}":true,"{CONFIRM_KEY}":"{}"}}"#, confirm_for("owner"));
         for actor in [admin, member] {
             let r = handle_settings_update(body.as_bytes(), actor);
             assert_eq!(r.status, "403 Forbidden", "{actor:?}: {}", r.body);

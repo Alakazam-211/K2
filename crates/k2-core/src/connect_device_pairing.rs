@@ -128,6 +128,9 @@ struct Pending {
     username: String,
     minted_by: String,
     with_presence: bool,
+    /// The brand id the minting session was marked with (cross-brand
+    /// sign-in, 0.46.20): the phone's session carries it too.
+    other_app: Option<String>,
     epoch: u64,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
@@ -389,6 +392,16 @@ pub fn mint(username: &str, minted_by: &str) -> Result<PairCode, MintError> {
 /// token passed this computer's own user check). The paired phone keeps
 /// it.
 pub fn mint_with(username: &str, minted_by: &str, with_presence: bool) -> Result<PairCode, MintError> {
+    mint_from(username, minted_by, connect_users::PairedFrom { with_presence, other_app: None })
+}
+
+/// [`mint_with`], with everything the paired phone keeps from how its code
+/// was made ([`connect_users::PairedFrom`]): the person's own check, and
+/// (cross-brand sign-in, 0.46.20) the brand of another brand's app whose
+/// session made it, so turning "Let other brands' apps sign in here" off
+/// ends the phone too.
+pub fn mint_from(username: &str, minted_by: &str, from: connect_users::PairedFrom) -> Result<PairCode, MintError> {
+    let connect_users::PairedFrom { with_presence, other_app } = from;
     let username = connect_users::normalize_username(username).map_err(MintError::NoSuchLogin)?;
     let Some(epoch) = connect_users::live_user_epoch(&username) else {
         return Err(MintError::NoSuchLogin(format!("no enabled login named {username:?}")));
@@ -428,6 +441,7 @@ pub fn mint_with(username: &str, minted_by: &str, with_presence: bool) -> Result
                 username: username.clone(),
                 minted_by: minted_by.to_string(),
                 with_presence,
+                other_app,
                 epoch,
                 created_at: now,
                 expires_at,
@@ -495,7 +509,8 @@ pub fn redeem(raw: &str, device_id: &str, device_name: &str) -> Result<Result<Pa
         return Ok(Err(Refused::PasswordChangeRequired { username }));
     }
     let name = clean_device_name(device_name);
-    let made = connect_users::create_device_session(&p.username, p.epoch, device_id, &name, &p.minted_by, p.with_presence).and_then(
+    let from = connect_users::PairedFrom { with_presence: p.with_presence, other_app: p.other_app.clone() };
+    let made = connect_users::create_device_session_from(&p.username, p.epoch, device_id, &name, &p.minted_by, &from).and_then(
         |token| match connect_users::validate_device_session(&token) {
             Some((username, session_id)) => Ok((token, username, session_id)),
             None => Err("the new device session did not validate".to_string()),

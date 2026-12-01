@@ -2363,7 +2363,8 @@ fn methods(vault: &LocalVault, c: &VaultCaller) -> Vec<&'static str> {
 /// the owner-login change with this computer's own check
 /// (`connect_users_routes::owner_login_gate`), which no agent passport can
 /// reach.
-pub(crate) const OWNER_PASSWORD_ACTIONS: &[&str] = &[crate::apps::access::PURGE_CONFIRM, crate::sew::routes::CONFIRM_PURGE];
+pub(crate) const OWNER_PASSWORD_ACTIONS: &[&str] =
+    &[crate::apps::access::PURGE_CONFIRM, crate::sew::routes::CONFIRM_PURGE, crate::cross_brand_clients::CONFIRM_ACTION];
 
 /// The refusal for an owner purge on a server with no confirm at all.
 pub(crate) fn no_owner_password_hint() -> String {
@@ -2638,6 +2639,10 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // the stored pending purge (`secretId` = its `cp_…` id). Every caller,
     // the owner token included (agents can read it).
     crate::compliance_routes::PURGE_CONFIRM_ACTION,
+    // Cross-brand sign-in (0.46.20, Steward condition 5): turning on "Let
+    // other brands' apps sign in here" needs the person every time, the
+    // owner token included (agents can read it). No `secretId`.
+    crate::cross_brand_clients::CONFIRM_ACTION,
 ];
 
 /// The words a person approves for a confirm whose action has no builder

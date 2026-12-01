@@ -673,7 +673,7 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
     }
     // 0.46.20: on needs the desktop confirm; the confirm key is never kept.
     let cross_brand_was = k2_core::app_settings::load().cross_brand_clients;
-    if let Err(r) = crate::cross_brand_clients::check_write(&mut partial, cross_brand_was) {
+    if let Err(r) = crate::cross_brand_clients::check_write(&mut partial, cross_brand_was, by) {
         return r;
     }
     let org_chart_was = k2_core::org_chart::enabled();

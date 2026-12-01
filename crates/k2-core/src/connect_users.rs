@@ -2957,6 +2957,34 @@ pub fn create_device_session(
     paired_by: &str,
     with_presence: bool,
 ) -> Result<String, String> {
+    create_device_session_from(username, expected_epoch, device_id, device_name, paired_by, &PairedFrom { with_presence, other_app: None })
+}
+
+/// What a device session keeps from how its pairing code was made: one
+/// options value for [`create_device_session_from`] and
+/// `connect_device_pairing::mint_from`, so both facts ride one path.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PairedFrom {
+    /// Made with a person's own check (the login's password again, or this
+    /// computer's own user check for the owner token):
+    /// [`DeviceSessionView::paired_with_presence`].
+    pub with_presence: bool,
+    /// Cross-brand sign-in (0.46.20): the brand id of another brand's app
+    /// whose session made the code. The phone's session is marked the same,
+    /// so turning the switch off ends it ([`revoke_other_app_sessions`]).
+    pub other_app: Option<String>,
+}
+
+/// [`create_device_session`] with everything [`PairedFrom`] carries.
+pub fn create_device_session_from(
+    username: &str,
+    expected_epoch: u64,
+    device_id: &str,
+    device_name: &str,
+    paired_by: &str,
+    from: &PairedFrom,
+) -> Result<String, String> {
+    let with_presence = from.with_presence;
     let username = normalize_username(username)?;
     match live_user_epoch(&username) {
         Some(epoch) if epoch == expected_epoch => {}
@@ -2981,7 +3009,7 @@ pub fn create_device_session(
             paired_with_presence: with_presence,
             grandfathered: false,
         }),
-        other_app: None,
+        other_app: from.other_app.clone(),
     };
     let ended = update_sessions(|store| {
         let mut ended = Vec::new();

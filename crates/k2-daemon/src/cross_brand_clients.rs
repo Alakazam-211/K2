@@ -7,10 +7,14 @@
 //!
 //! - The switch is the server setting `crossBrandClients` (`AppSettings::
 //!   cross_brand_clients`): off by default in every brand (no brand file
-//!   sets it), Owner only, and turning it ON needs the desktop confirm (the
-//!   write carries [`CONFIRM_KEY`]; the app sends it after its dialog, the
-//!   CLI never does). Each flip is audited; turning it off ends every
-//!   session another brand's app opened through the sign-in address.
+//!   sets it), Owner only, and turning it ON needs a fresh, one-time vault
+//!   confirm in person ([`CONFIRM_ACTION`]: Touch ID, the owner login's
+//!   password or the vault password, as `k2 app uninstall --purge`), its
+//!   token in the same write ([`CONFIRM_KEY`]); the owner token alone, and
+//!   so an agent holding it, never turns it on. The CLI can't: it exits 2.
+//!   Each flip is audited; turning it off ends every session another
+//!   brand's app opened through the sign-in address, and the phones paired
+//!   from one.
 //! - On: `/boot-status` (every view, the public ones included) carries
 //!   `signIn {edge, brand, productName}`: the host of this server's own
 //!   sign-in edge, `<label>.app.<zone>` for its public host
@@ -34,9 +38,15 @@ use k2_core::product_name;
 /// The setting's wire name.
 pub const SETTING_KEY: &str = "crossBrandClients";
 
-/// What the desktop app adds to a write that turns the switch on, after
-/// the person confirmed it there. Never stored.
-pub const CONFIRM_KEY: &str = "crossBrandClientsConfirmed";
+/// The confirm token (`k2vc_…`, from `/cli/vault/confirm/finish` for
+/// [`CONFIRM_ACTION`]) a write that turns the switch on carries. Never
+/// stored; it works once, within 60 seconds, for the caller it was minted
+/// for.
+pub const CONFIRM_KEY: &str = "crossBrandClientsConfirmToken";
+
+/// The vault confirm step for turning the switch on (`vault_routes`
+/// `CONFIRM_ACTIONS`, and `OWNER_PASSWORD_ACTIONS` as the purges are).
+pub const CONFIRM_ACTION: &str = "cross-brand-clients-on";
 
 /// The error code a write that turns the switch on without the desktop
 /// confirm gets (400).
@@ -175,30 +185,53 @@ pub fn refused_response() -> crate::cli_response::CliResponse {
     }
 }
 
-/// Check a settings write's `crossBrandClients` and take the confirm key
+/// The vault stamp a confirm for the writer `by` (`settings_routes`'
+/// audit label: `owner-token`, or `user:<login>`) was minted for: `owner`
+/// or `connect:<login>`, as `Actor::stamp`. Anything else has none.
+fn confirm_stamp(by: &str) -> Option<String> {
+    match by {
+        "owner-token" | "owner" => Some("owner".to_string()),
+        _ => by.strip_prefix("user:").filter(|u| !u.is_empty()).map(|u| format!("connect:{u}")),
+    }
+}
+
+/// The 400 for a turn-on without a fresh confirm. `action` names the vault
+/// step to start. No "owner", "admin", "refused" … in the hint: the CLIs
+/// read those words as a refusal (exit 3); this is a usage answer (exit 2).
+fn confirm_required() -> crate::cli_response::CliResponse {
+    crate::cli_response::CliResponse {
+        status: "400 Bad Request",
+        content_type: "application/json",
+        body: serde_json::json!({ "error": {
+            "code": CONFIRM_REQUIRED,
+            "action": CONFIRM_ACTION,
+            "hint": concat!("turning this on needs a fresh confirm in person (Touch ID, your sign-in password or the vault password), in the ", product_name!(), " app: Settings → Policies → Let other brands’ apps sign in here. A confirm works once, within 60 seconds"),
+        } })
+        .to_string(),
+    }
+}
+
+/// Check a settings write's `crossBrandClients` and take the confirm token
 /// out of it. Turning the switch on (`true` while it is off) needs
-/// [`CONFIRM_KEY`] `true` in the same write: the desktop's confirm. Off,
-/// and on while already on, need nothing. A value that isn't a boolean is
-/// a 400.
-pub fn check_write(partial: &mut serde_json::Value, currently_on: bool) -> Result<(), crate::cli_response::CliResponse> {
-    let confirmed = partial.as_object_mut().and_then(|o| o.remove(CONFIRM_KEY)) == Some(serde_json::Value::Bool(true));
+/// [`CONFIRM_KEY`] in the same write: a fresh vault confirm for
+/// [`CONFIRM_ACTION`] minted for this writer (`by`), taken here (it works
+/// once). Off, and on while already on, need nothing. A value that isn't a
+/// boolean is a 400.
+pub fn check_write(partial: &mut serde_json::Value, currently_on: bool, by: &str) -> Result<(), crate::cli_response::CliResponse> {
+    let token = partial.as_object_mut().and_then(|o| o.remove(CONFIRM_KEY));
     let Some(v) = partial.get(SETTING_KEY) else { return Ok(()) };
     let Some(want) = v.as_bool() else {
         return Err(crate::cli_response::CliResponse::bad_request(format!("{SETTING_KEY} is true or false")));
     };
-    if want && !currently_on && !confirmed {
-        return Err(crate::cli_response::CliResponse {
-            status: "400 Bad Request",
-            content_type: "application/json",
-            body: serde_json::json!({ "error": {
-                "code": CONFIRM_REQUIRED,
-                // No "owner", "admin", "refused" … here: the CLIs read those words
-                // as a refusal (exit 3); this is a usage answer (exit 2).
-                "hint": concat!("turning this on needs a confirm in the ", product_name!(), " app: Settings → Policies → Let other K5-family apps connect"),
-            } })
-            .to_string(),
-        });
+    if !want || currently_on {
+        return Ok(());
     }
+    let token = token.as_ref().and_then(serde_json::Value::as_str).map(str::trim).filter(|t| !t.is_empty());
+    let (Some(token), Some(stamp)) = (token, confirm_stamp(by)) else {
+        return Err(confirm_required());
+    };
+    let vault = crate::apps::approvals::vault().map_err(|_| confirm_required())?;
+    vault.confirm.take(token, CONFIRM_ACTION, None, &stamp).map_err(|_| confirm_required())?;
     Ok(())
 }
 

@@ -724,8 +724,16 @@ pub fn pair_url(host: &str, code: &str) -> String {
 /// the login's password, or this computer's own user check for the owner
 /// token) and answer.
 pub fn mint_response(target: &str, actor: &str, host: Option<&str>) -> CliResponse {
+    mint_response_for(target, actor, host, None)
+}
+
+/// [`mint_response`] for a caller whose session another brand's app opened
+/// (`other_app`, cross-brand sign-in): the phone is marked the same.
+pub fn mint_response_for(target: &str, actor: &str, host: Option<&str>, other_app: Option<&str>) -> CliResponse {
     install_event_listener();
-    match pairing::mint_with(target, actor, true) {
+    // A route's code is made after the person's own check (see above);
+    // `other_app` marks a code another brand's app's session made.
+    match pairing::mint_from(target, actor, connect_users::PairedFrom { with_presence: true, other_app: other_app.map(str::to_string) }) {
         Ok(code) => {
             let mut body = json!({
                 "ok": true,

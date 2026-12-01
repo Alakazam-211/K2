@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { measuredScale } from '@/lib/app-zoom'
 import { SelectableRegion } from '@/components/common/SelectableText'
 import { focusThreadComposeSlotTextarea } from '@/lib/workspace-switch-focus'
 import { useSettingsStore } from '@/stores/settings'
@@ -9,6 +11,7 @@ import { ThreadComposeDrawerContext, type ThreadComposeDrawer } from './threadCo
 import { ThreadEmptyStart, emptyStartPlace, sameEmptyStartPlace, type EmptyStartPlace } from './ThreadEmptyStart'
 import { THREAD_FLOAT_INSET_VAR } from './threadFloats'
 import { measureThreadDock, writeThreadDock } from './threadDock'
+import { windowToCssPx } from './threadListFoot'
 import { threadComposeCapWidth } from './threadTextWidth'
 import { FOOTER_FADE_TARGETS, ThreadFooterFade, threadFadeTop } from '@/components/Thread/ThreadZenKit'
 import { ProgressiveHeaderBlur } from '@/components/ui'
@@ -37,8 +40,9 @@ export function cssTimeMs(raw: string): number | null {
 /**
  * Thread list + Message-the-agent bar. The bar floats over the list's
  * bottom on a see-through fade (K2 Companion's footer fade): the list
- * fills the column and pads its bottom by the bar's measured height, so
- * messages scroll under the bar and the newest rests right above it.
+ * fills the column and pads its bottom by the bar's measured height (in
+ * CSS px, at any app zoom; threadListFoot), so messages scroll under the
+ * bar and the newest rests right above it.
  *
  * The whole column takes a dropped file into the bar's attachments
  * (threadDropZone): the bar hands the column its own drop handler, and
@@ -142,10 +146,13 @@ export function ThreadOverlayColumn({
       return
     }
     const measure = (): void => {
+      // getBoundingClientRect is window px; the list pads in CSS px. Under
+      // the app zoom they differ (threadListFoot): convert first.
+      const scale = measuredScale()
       const slot = el.getBoundingClientRect()
       // A foot below the list: the pill rides the list's own foot.
       if (root) writeThreadDock(root, footInFlow ? null : measureThreadDock(el))
-      setBottom(Math.ceil(slot.height))
+      setBottom(windowToCssPx(slot.height, scale))
       // Everything that can sit on the box is in the bar's flow, so its
       // coming and going (and the drawer growing) resizes the slot: this
       // one observer re-measures it. Reads only, then one state write.
@@ -153,15 +160,20 @@ export function ThreadOverlayColumn({
         const node = el.querySelector(sel)
         return node ? [node.getBoundingClientRect().top] : []
       })
-      setFadeTop(threadFadeTop(slot.top, tops))
+      const top = threadFadeTop(slot.top, tops)
+      setFadeTop(top == null ? null : Math.round(top / scale))
     }
     measure()
+    // A resize lands in the same frame: the list's new padding and its
+    // re-pin (when it follows the newest message) paint with the bigger
+    // box, so a growing draft never covers the last line for a frame.
+    const remeasure = (): void => flushSync(measure)
     // The activity bar keeps its room while it slides out: its phase
     // turning to "out" is when the pill starts down with it.
-    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(measure)
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(remeasure)
     mo?.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-phase'] })
     if (typeof ResizeObserver === 'undefined') return () => mo?.disconnect()
-    const ro = new ResizeObserver(measure)
+    const ro = new ResizeObserver(remeasure)
     ro.observe(el)
     return () => {
       ro.disconnect()

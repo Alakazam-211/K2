@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it, afterEach, vi } from 'vitest'
+import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
 import { screen, cleanup, act, fireEvent } from '@testing-library/react'
 import { COMPOSE_DROP_SURFACE_SELECTOR } from '@/lib/compose-surface-drop'
 import { ThreadOverlayColumn } from './ThreadOverlayColumn'
 import { ThreadComposeExtrasContext } from './threadComposeExtras'
+import { THREAD_LIST_FOOT_GAP_PX, THREAD_LIST_FOOT_VAR } from './threadListFoot'
 import { useThreadComposeDrawer } from './threadComposeDrawer'
 import type { ThreadTurn } from './overlayThread'
 import { renderInRoom, testRoom } from '@/test-utils/room'
@@ -85,7 +86,8 @@ describe('ThreadOverlayColumn', () => {
     const slot = screen.getByTestId('agent-session-thread-list-slot')
     expect(slot.className).toContain('inset-0')
     const list = screen.getByTestId('thread-overlay-list')
-    expect(list.style.paddingBottom).toBe('48px')
+    expect(list.style.paddingBottom).toBe('var(--thread-list-foot)')
+    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('48px')
     // The fade sits behind the bar, under it in paint order, and takes no clicks.
     const compose = screen.getByTestId('agent-session-thread-compose-slot')
     const fade = compose.querySelector('[data-thread-footer-fade]')
@@ -97,7 +99,7 @@ describe('ThreadOverlayColumn', () => {
     act(() => {
       for (const o of observers) o.fire()
     })
-    expect(list.style.paddingBottom).toBe('104px')
+    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('104px')
 
     Element.prototype.getBoundingClientRect = orig
     vi.unstubAllGlobals()
@@ -136,7 +138,7 @@ describe('ThreadOverlayColumn', () => {
     )
     // The list stops where the foot starts, and pads by its own 8px only.
     expect(screen.getByTestId('agent-session-thread-list-slot').style.bottom).toBe('120px')
-    expect(screen.getByTestId('thread-overlay-list').style.paddingBottom).toBe('8px')
+    expect(screen.getByTestId('thread-overlay-list').style.getPropertyValue('--thread-list-foot')).toBe('8px')
     const slot = screen.getByTestId('agent-session-thread-compose-slot')
     expect(slot.hasAttribute('data-thread-foot-in-flow')).toBe(true)
     expect(slot.querySelector('[data-thread-footer-fade]')).toBeNull()
@@ -214,5 +216,126 @@ describe('ThreadOverlayColumn', () => {
     expect(document.activeElement).not.toBe(ta)
     fireEvent.mouseDown(slot)
     expect(document.activeElement).toBe(ta)
+  })
+})
+
+describe('ThreadOverlayColumn: the list always clears the message box', () => {
+  const SLOT = 'agent-session-thread-compose-slot'
+  let boxHeight = 56
+  const origRect = Element.prototype.getBoundingClientRect
+  const observers: Array<{ fire: () => void }> = []
+
+  beforeEach(() => {
+    boxHeight = 56
+    observers.length = 0
+    // The box's slot is `boxHeight` CSS px; the rect reports it in window
+    // px, scaled by the app zoom, as the engines do.
+    Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      const node = this as HTMLElement
+      if (node.getAttribute?.('data-testid') === SLOT || node.closest?.(`[data-testid="${SLOT}"]`)) {
+        const zoom = (window as { __k2Zoom?: number }).__k2Zoom ?? 1
+        return new DOMRect(0, 600, 400, boxHeight * zoom)
+      }
+      return origRect.call(this)
+    }
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        cb: ResizeObserverCallback
+        constructor(cb: ResizeObserverCallback) {
+          this.cb = cb
+          observers.push({ fire: () => this.cb([] as unknown as ResizeObserverEntry[], this as unknown as ResizeObserver) })
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    )
+  })
+
+  afterEach(() => {
+    cleanup()
+    Element.prototype.getBoundingClientRect = origRect
+    delete (window as { __k2Zoom?: number }).__k2Zoom
+    vi.unstubAllGlobals()
+  })
+
+  const renderColumn = (): HTMLElement => {
+    renderInRoom(
+      overlayRoom,
+      <ThreadOverlayColumn addr="sales" conversationId="c" active composeBar={<div data-testid="fake-compose">compose</div>} />,
+    )
+    return screen.getByTestId('thread-overlay-list')
+  }
+  /** Every observer fires, as a browser's would on a resize. */
+  const resize = (): void => {
+    act(() => {
+      for (const o of observers) o.fire()
+    })
+  }
+  /** A laid-out list: its scroll box as a browser reports it. */
+  const layOut = (list: HTMLElement, box: { scrollHeight: number; clientHeight: number; scrollTop: number }): void => {
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => box.scrollHeight })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => box.clientHeight })
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => box.scrollTop,
+      set: (v: number) => {
+        box.scrollTop = Math.max(0, Math.min(v, box.scrollHeight - box.clientHeight))
+      },
+    })
+  }
+  const foot = (list: HTMLElement): string => list.style.getPropertyValue(THREAD_LIST_FOOT_VAR)
+
+  it('pads the list by the box height plus the gap at 56, 120 and 220px (a long draft, an attachments row)', () => {
+    const list = renderColumn()
+    // One variable drives both where the end rests and where a jump lands.
+    expect(list.style.paddingBottom).toBe(`var(${THREAD_LIST_FOOT_VAR})`)
+    expect(list.style.scrollPaddingBottom).toBe(`var(${THREAD_LIST_FOOT_VAR})`)
+    expect(foot(list)).toBe(`${56 + THREAD_LIST_FOOT_GAP_PX}px`)
+    for (const h of [120, 220, 56]) {
+      boxHeight = h
+      resize()
+      expect(foot(list)).toBe(`${h + THREAD_LIST_FOOT_GAP_PX}px`)
+    }
+  })
+
+  it('a list following the newest message stays at its end as the box grows', () => {
+    const list = renderColumn()
+    const box = { scrollHeight: 1000, clientHeight: 600, scrollTop: 0 }
+    layOut(list, box)
+    resize()
+    expect(box.scrollTop).toBe(400)
+    for (const h of [120, 220]) {
+      // The browser grows the scroll height by the added padding.
+      box.scrollHeight += h - boxHeight
+      boxHeight = h
+      resize()
+      expect(foot(list)).toBe(`${h + THREAD_LIST_FOOT_GAP_PX}px`)
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    }
+  })
+
+  it('a reader who scrolled up stays where they are as the box grows', () => {
+    const list = renderColumn()
+    const box = { scrollHeight: 1000, clientHeight: 600, scrollTop: 0 }
+    layOut(list, box)
+    resize()
+    box.scrollTop = 100
+    fireEvent.scroll(list)
+    box.scrollHeight += 120 - boxHeight
+    boxHeight = 120
+    resize()
+    expect(box.scrollTop).toBe(100)
+  })
+
+  it('measures in CSS px under the app zoom (the rects are window px)', () => {
+    ;(window as { __k2Zoom?: number }).__k2Zoom = 0.8
+    const list = renderColumn()
+    expect(foot(list)).toBe(`${56 + THREAD_LIST_FOOT_GAP_PX}px`)
+    ;(window as { __k2Zoom?: number }).__k2Zoom = 1.5
+    boxHeight = 220
+    resize()
+    expect(foot(list)).toBe(`${220 + THREAD_LIST_FOOT_GAP_PX}px`)
   })
 })

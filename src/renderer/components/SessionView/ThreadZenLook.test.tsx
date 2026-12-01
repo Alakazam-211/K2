@@ -903,7 +903,7 @@ describe('frosted glass behind the message box', () => {
       })
       expect(fade().style.top).toBe('-4px')
       // The list pads by the bar's height so the newest message rests above it.
-      expect(screen.getByTestId('thread-overlay-list').style.paddingBottom).toBe(`${8 + (900 - 788)}px`)
+      expect(screen.getByTestId('thread-overlay-list').style.getPropertyValue('--thread-list-foot')).toBe(`${8 + (900 - 788)}px`)
     } finally {
       Element.prototype.getBoundingClientRect = orig
       vi.unstubAllGlobals()
@@ -1058,7 +1058,7 @@ describe('frosted glass behind the message box', () => {
   it('a column without a message box draws no fade', () => {
     renderInRoom(room, <ThreadOverlayColumn addr="sales" conversationId="c" active composeBar={null} />)
     expect(document.querySelector('[data-thread-footer-fade]')).toBeNull()
-    expect(screen.getByTestId('thread-overlay-list').style.paddingBottom).toBe('8px')
+    expect(screen.getByTestId('thread-overlay-list').style.getPropertyValue('--thread-list-foot')).toBe('8px')
   })
 
   it('a list pinned at the bottom stays pinned when the box (its inset) grows', () => {
@@ -1073,7 +1073,7 @@ describe('frosted glass behind the message box', () => {
     Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => box.scrollTop, set: (v: number) => { box.scrollTop = v } })
     box.scrollHeight = 660
     view.rerender(<ThreadOverlayPane addr="sales" conversationId="c" bottomInset={100} />)
-    expect(list.style.paddingBottom).toBe('108px')
+    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('108px')
     expect(box.scrollTop).toBe(660)
   })
 })

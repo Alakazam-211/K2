@@ -14,6 +14,7 @@
 import { THREAD_DOCK_ABOVE_VAR, THREAD_DOCK_BOX_VAR, THREAD_DOCK_EASE_VAR } from '@/components/Thread/ThreadJumpPill'
 import { FOOTER_FADE_TARGETS } from '@/components/Thread/ThreadZenKit'
 import { ZEN_DRAWER_EASE_IN, ZEN_DRAWER_EASE_OUT } from '@/components/Zen/widgets/ZenActivityDrawer'
+import { measuredScale } from '@/lib/app-zoom'
 
 export interface ThreadDock {
   /** px from the slot's foot to the message box's top (the slot's height
@@ -32,11 +33,14 @@ const LEAVING = '[data-zen-drawer][data-phase="out"]'
  *  bar's own rows (a "waiting" or stash note over the box, the reply chip). */
 const STANDING = [...FOOTER_FADE_TARGETS.filter((sel) => sel !== BOX), '[data-compose-bar] > *'].join(', ')
 
-/** The dock of the message bar in `slot` (the column's compose slot). */
+/** The dock of the message bar in `slot` (the column's compose slot), in
+ *  CSS px: the rects are window px, which differ under the app zoom. */
 export function measureThreadDock(slot: HTMLElement): ThreadDock {
+  const scale = measuredScale()
+  const css = (windowPx: number): number => Math.max(0, Math.round(windowPx / scale))
   const s = slot.getBoundingClientRect()
   const boxEl = slot.querySelector(BOX)
-  if (!boxEl) return { box: Math.max(0, Math.round(s.height)), above: 0 }
+  if (!boxEl) return { box: css(s.height), above: 0 }
   const boxTop = boxEl.getBoundingClientRect().top
   // A leaving bar's room (still laid out until its slide ends) and its top.
   let leaving = 0
@@ -58,7 +62,7 @@ export function measureThreadDock(slot: HTMLElement): ThreadDock {
     // What sits over a leaving bar comes down by its room when it goes.
     top = Math.min(top, leaving > 0 && r.bottom <= leavingTop + 1 ? r.top + leaving : r.top)
   }
-  return { box: Math.max(0, Math.round(s.bottom - boxTop)), above: Math.max(0, Math.round(boxTop - top)) }
+  return { box: css(s.bottom - boxTop), above: css(boxTop - top) }
 }
 
 /** Laid out in the bar (a menu floating over it isn't). */

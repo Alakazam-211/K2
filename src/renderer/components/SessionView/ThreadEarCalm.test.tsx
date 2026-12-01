@@ -96,7 +96,7 @@ function isList(el: Element): el is HTMLElement {
   return (el as HTMLElement).getAttribute?.('data-testid') === 'thread-overlay-list'
 }
 function scrollMax(el: HTMLElement): number {
-  return Math.max(0, CONTENT + (parseFloat(el.style.paddingBottom) || 0) - VIEW)
+  return Math.max(0, CONTENT + (parseFloat(el.style.getPropertyValue('--thread-list-foot')) || 0) - VIEW)
 }
 function earPx(slot: Element): number {
   const detail = slot.querySelector<HTMLElement>('[data-zen-drawer-detail]')
@@ -126,7 +126,7 @@ beforeAll(() => {
   Object.defineProperty(proto, 'scrollHeight', {
     configurable: true,
     get(this: HTMLElement) {
-      return isList(this) ? CONTENT + (parseFloat(this.style.paddingBottom) || 0) : 0
+      return isList(this) ? CONTENT + (parseFloat(this.style.getPropertyValue('--thread-list-foot')) || 0) : 0
     },
   })
   Object.defineProperty(proto, 'scrollTop', {
@@ -304,7 +304,7 @@ describe('the open activity ear does not move the messages above it', () => {
     const ears: number[] = []
     const note = (): void => {
       tops.push(list().scrollTop)
-      pads.push(list().style.paddingBottom)
+      pads.push(list().style.getPropertyValue('--thread-list-foot'))
       const d = document.querySelector<HTMLElement>('[data-zen-drawer-detail]')
       ears.push(d ? earRectPx(d) : 0)
     }

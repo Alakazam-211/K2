@@ -51,6 +51,7 @@ import { useRenderWindow } from '@/components/Thread/useRenderWindow'
 import { createFoldHost, FoldContext, type FoldHost } from '@/components/Thread/MessageFold'
 import { usePrependHold } from '@/components/Thread/usePrependHold'
 import { useCallTileListInset } from '@/components/Voice/useCallTileListInset'
+import { THREAD_LIST_FOOT_VAR, threadListFootPx } from './threadListFoot'
 import {
   ThreadSenderAvatarContext,
   sameSenderSlot,
@@ -365,7 +366,9 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     () => listRef.current,
     () => pinBottomRef.current,
   )
-  const listBottom = Math.max(bottomInset, tileInset - 8)
+  // The list's bottom room (threadListFoot): one value for its padding and
+  // its scroll-padding, so its end and a jump to a message both clear the box.
+  const listFoot = threadListFootPx(bottomInset, tileInset, restGap)
   const savedScrollTopRef = useRef<number | null>(null)
   /** The list's scroll height when it last stuck to the bottom (-1: not yet). */
   const stuckHeightRef = useRef(-1)
@@ -464,7 +467,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     const el = listRef.current
     if (!el) return
     syncListScrollRef.current(el)
-  }, [items, outbox, isTabVisible, listBottom])
+  }, [items, outbox, isTabVisible, listFoot])
 
   useEffect(() => {
     if (!isTabVisible) return
@@ -703,7 +706,15 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
         className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
         // The browser's own scroll anchoring would fight the pin.
         // In Thread view the floating objects sit over this; their height is on the pane.
-        style={{ padding: THREAD_LIST_PADDING, paddingTop: 'calc(14px + var(--thread-float-inset, 0px) + var(--thread-list-top-extra, 0px))', paddingBottom: 8 + listBottom + restGap, overflowAnchor: 'none', scrollPaddingTop: 'var(--thread-float-inset, 0px)' }}
+        style={{
+          padding: THREAD_LIST_PADDING,
+          paddingTop: 'calc(14px + var(--thread-float-inset, 0px) + var(--thread-list-top-extra, 0px))',
+          [THREAD_LIST_FOOT_VAR]: `${listFoot}px`,
+          paddingBottom: `var(${THREAD_LIST_FOOT_VAR})`,
+          overflowAnchor: 'none',
+          scrollPaddingTop: 'var(--thread-float-inset, 0px)',
+          scrollPaddingBottom: `var(${THREAD_LIST_FOOT_VAR})`,
+        } as CSSProperties}
         onScroll={(e) => {
           const el = e.currentTarget
           if (!listScrollLive(el)) return

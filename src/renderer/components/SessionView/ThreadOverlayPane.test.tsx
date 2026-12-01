@@ -840,11 +840,11 @@ describe('Thread overlay list scroll restore', () => {
     try {
       act(() => setCallTileRest({ left: 468, top: 392, width: 320, height: 260, bottom: true }))
       // The tile's height over the list (660 - 392) plus the gap.
-      expect(list.style.paddingBottom).toBe(`${660 - 392 + 8}px`)
+      expect(list.style.getPropertyValue('--thread-list-foot')).toBe(`${660 - 392 + 8}px`)
       expect(box.scrollTop).toBe(1068)
       // A top corner: the room goes.
       act(() => setCallTileRest({ left: 468, top: 120, width: 320, height: 260, bottom: false }))
-      expect(list.style.paddingBottom).toBe('8px')
+      expect(list.style.getPropertyValue('--thread-list-foot')).toBe('8px')
     } finally {
       act(() => clearCallTileRest())
     }

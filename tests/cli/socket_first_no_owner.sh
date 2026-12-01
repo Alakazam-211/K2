@@ -38,6 +38,8 @@
 #                                             no socket tried, TCP is its
 #                                             normal path (section 9)
 #   scripts/k2-open <url>                     the shim's owner arm
+#   k2 permission general status              _card_tiers_listed GET
+#                                             /boot-status (Open; section 10)
 #
 # A stub daemon serves loopback TCP and a Unix socket (the live cell
 # socket; a mode file makes it answer, or answer "not served") and logs
@@ -110,6 +112,7 @@ ANSWERS = {
     "/cli/terminal/read": {"lines": ["a line"]},
     "/cli/settings/update": {"homeChat": True},
     "/cli/root-helper/status": {"installed": False},
+    "/boot-status": {"phase": "ready", "features": ["card-tiers-v1"]},
 }
 lock = threading.Lock()
 
@@ -442,6 +445,47 @@ else
 fi
 STDIN_FILE="$T/key" k2 "" "" workspace api-key acme --key-stdin
 expect_tcp_owner "workspace api-key outside a session" POST /cli/workspace/api-key
+
+echo "== 10. the card-tiers check (_card_tiers_listed: GET /boot-status, the socket with a passport, else TCP) =="
+# The permission family is off here (the stub's /cli/permission/enabled
+# has no "enabled"), so a tier verb asks /boot-status whether the tiers
+# are on. It runs before cmd_permission swaps in the passport, so its TCP
+# request used to carry $TOKEN, the owner token from disk.
+# boot_with <auth>: GET /boot-status requests, either channel, with that auth.
+boot_with() { echo $(( $(count tcp GET /boot-status "$1") + $(count uds GET /boot-status "$1") )); }
+if [ "$CLI_UNDER_TEST" != "$CLI_BASH_SOURCE" ]; then
+    # The k5 binary answers a family that is off itself and asks no
+    # /boot-status: nothing carries the owner token.
+    for s in "$GONE_SOCK" "$DEAD_SOCK"; do
+        k2 "$s" "$PASSPORT" permission general status
+        n="$(with_auth "$O")"
+        if [ "$n" = 0 ]; then ok "permission general status, passport, $(basename "$s") (the k5 binary): no request carries the owner token"; else bad "permission general status, $(basename "$s") (the k5 binary): $n request(s) carried the owner token"; show; fi
+    done
+else
+    # A passport, no cell socket file: TCP with the passport.
+    k2 "$GONE_SOCK" "$PASSPORT" permission general status
+    expect_tcp_passport "permission general status, socket missing (_card_tiers_listed)" GET /boot-status
+    # A passport, the socket's connect fails: the check reads off, and
+    # nothing carries the owner token.
+    k2 "$DEAD_SOCK" "$PASSPORT" permission general status
+    n="$(with_auth "$O")"
+    if [ "$n" = 0 ]; then ok "permission general status, socket connect fails: no request carries the owner token"; else bad "permission general status, socket connect fails: $n request(s) carried the owner token"; show; fi
+    if [ "$RC" = 3 ]; then ok "permission general status, socket connect fails: exit 3 (off)"; else bad "permission general status, socket connect fails: exit $RC, want 3"; show; fi
+    # A session with no passport: no /boot-status at all (the check reads
+    # off: the family's off lines, exit 3), never the senders' one line.
+    # The family's own probe (_permission_probe, the lint's reviewed
+    # exception) is not counted here.
+    for s in "$DEAD_SOCK" "$GONE_SOCK"; do
+        k2 "$s" "" permission general status
+        n="$(( $(boot_with "$O") + $(boot_with "$P") + $(boot_with "") ))"
+        if [ "$n" = 0 ]; then ok "permission general status, no passport, $(basename "$s"): no /boot-status sent"; else bad "permission general status, no passport, $(basename "$s"): $n /boot-status request(s) sent"; show; fi
+        if [ "$RC" = 3 ] && [ "$ERR" != "$LINE" ]; then ok "permission general status, no passport, $(basename "$s"): the family's off lines, exit 3"; else bad "permission general status, no passport, $(basename "$s"): exit $RC"; show; fi
+    done
+    # Outside a session: TCP with the owner token, as before.
+    k2 "" "" permission general status
+    expect_tcp_owner "permission general status outside a session" GET /boot-status
+    expect_tcp_owner "permission general status outside a session, the tier verb ran" GET /cli/cards/agents
+fi
 
 echo
 echo "socket_first_no_owner: $pass passed, $fail failed"

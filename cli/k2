@@ -124073,7 +124073,10 @@ _card_tiers_in_probe() {
 }
 
 # One GET /boot-status (the cell socket inside a K2 cell, else TCP); true
-# when its features list card-tiers-v1.
+# when its features list card-tiers-v1. Over TCP in a session, the
+# passport, never the owner token from disk (_k2_sock_fallback_token); a
+# session with no passport sends nothing and reads off (a help page that
+# asks must still print, so it is not the senders' one line and exit 1).
 _card_tiers_listed() {
     if [ -z "$_K2_CARD_TIERS_BOOT" ]; then
         _K2_CARD_TIERS_BOOT=0
@@ -124082,9 +124085,10 @@ _card_tiers_listed() {
         if [ -n "${SCOPED_TOKEN:-}" ] && [ -n "$sock" ] && [ -S "$sock" ] && ! _cli_skip_uds; then
             out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/boot-status" \
                 --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
-        elif [ -n "${PORT:-}" ]; then
-            local base
-            _k2_cfg_auth "${TOKEN:-}"
+        elif [ -n "${PORT:-}" ] && { [ -n "${SCOPED_TOKEN:-}" ] || [ -z "$sock" ] || _cli_skip_uds || ! _k2_token_is_session_owner; }; then
+            local base _K2_TCP_TOKEN="${TOKEN:-}"
+            _k2_sock_fallback_token "$sock" ""
+            _k2_cfg_auth "$_K2_TCP_TOKEN"
             _k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/boot-status" \
                 --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
         fi

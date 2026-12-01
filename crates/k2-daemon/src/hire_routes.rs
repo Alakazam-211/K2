@@ -1592,9 +1592,11 @@ pub(crate) mod test_support {
 
     /// One hire root (and trash dir) for the whole test binary: the DB is
     /// shared, so every hire test must agree on it. Never the real home.
+    /// It goes into the process-wide test DB even when the first caller
+    /// has its own scoped DB, and into the caller's scoped DB too.
     pub(crate) fn ensure_test_root() -> PathBuf {
         static ROOT: OnceLock<PathBuf> = OnceLock::new();
-        ROOT.get_or_init(|| {
+        let root = ROOT.get_or_init(|| {
             let base = k2_core::test_env::stable_temp_dir().join(format!("k2-hire-tests-{}", std::process::id()));
             let root = base.join("agents");
             std::fs::create_dir_all(&root).expect("mkdir hire test root");
@@ -1607,10 +1609,19 @@ pub(crate) mod test_support {
             }
             k2_core::hire::root::set_owner_base_override(Some(base.clone()));
             k2_core::hire::apply::set_trash_override(Some(base.join("trash")));
-            k2_core::db::init_for_tests();
-            k2_core::hire::root::set_hire_root(&root.to_string_lossy()).expect("set hire root")
+            // Not into a caller's scoped DB only: then every later hire
+            // test would find no stored root and fall back to the
+            // <cli>-agents folder of its own temp home.
+            k2_core::db::without_scoped_for_test(|| {
+                k2_core::db::init_for_tests();
+                k2_core::hire::root::set_hire_root(&root.to_string_lossy()).expect("set hire root")
+            })
         })
-        .clone()
+        .clone();
+        if k2_core::db::scoped_handle_for_test().is_some() {
+            k2_core::hire::root::set_hire_root(&root.to_string_lossy()).expect("set hire root in the test's own DB");
+        }
+        root
     }
 }
 

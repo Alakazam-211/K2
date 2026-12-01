@@ -796,6 +796,23 @@ fn project_by_path(path: &str) -> Option<String> {
         .map(|p| p.id)
 }
 
+/// The test hire root is set once per binary. When a test with its own
+/// scoped DB is the first to ask for it, the root still lands in the
+/// process-wide DB, so every later hire test finds it (and the scoped test
+/// finds it too). In one process the first caller decides, so this fails
+/// without the fix when it runs first (always under nextest).
+#[test]
+fn the_test_hire_root_reaches_the_shared_db_from_a_scoped_first_caller() {
+    let _home = k2_core::test_env::TempHome::new();
+    let root = {
+        let _db = k2_core::db::scoped_for_test();
+        let root = ensure_test_root();
+        assert_eq!(k2_core::hire::root::hire_root().expect("scoped root"), root, "the scoped test's own DB");
+        root
+    };
+    assert_eq!(k2_core::hire::root::hire_root().expect("shared root"), root, "the process-wide test DB");
+}
+
 #[test]
 fn people_only_routes_refuse_passports_and_members() {
     let _home = k2_core::test_env::TempHome::new();

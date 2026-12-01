@@ -232,6 +232,24 @@ pub fn with_scoped_handle<T>(handle: Arc<DbLock>, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Test-only: run `f` on THIS thread with no scoped DB, so [`shared`] is
+/// the process-wide test DB, then put this thread's scoped DB back (also
+/// when `f` panics). For a fixture set once per test binary (a OnceLock)
+/// that a test with its own scoped DB may be the first to make: written
+/// into its scoped DB, every later test would miss it.
+#[cfg(any(test, feature = "test-util"))]
+pub fn without_scoped_for_test<T>(f: impl FnOnce() -> T) -> T {
+    struct PutBack(Option<Arc<DbLock>>);
+    impl Drop for PutBack {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            SCOPED.with(|s| *s.borrow_mut() = prev);
+        }
+    }
+    let _put_back = PutBack(SCOPED.with(|s| s.borrow_mut().take()));
+    f()
+}
+
 /// Test-only: make `handle` THIS thread's scoped DB for the rest of the
 /// thread's life, with nothing restored. Only for threads that end with the
 /// test, such as a test's own tokio runtime (`on_thread_start`), so an

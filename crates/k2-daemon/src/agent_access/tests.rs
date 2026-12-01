@@ -35,7 +35,7 @@ pub(super) fn login(name: &str, role: Role) -> String {
 /// A paired phone: its device session token and what the daemon sees.
 pub(super) fn pair(user: &str, device: &str) -> (String, Phone) {
     let epoch = cu::live_user_epoch(user).expect("a live login");
-    let token = cu::create_device_session(user, epoch, device, "Test phone", "owner-token").expect("device session");
+    let token = cu::create_device_session(user, epoch, device, "Test phone", "owner-token", true).expect("device session");
     let phone = super::phone_of(&token).expect("a device session is a phone");
     (token, phone)
 }

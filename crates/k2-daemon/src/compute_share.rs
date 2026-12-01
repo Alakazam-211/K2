@@ -1566,6 +1566,11 @@ fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
         return Err(crate::compute_routes::owner_only());
     }
     let v = json_body(body)?;
+    // Every check before any write (and before a confirm is spent): a
+    // refused call changes nothing.
+    if v.get("seatRequestsIn").and_then(Value::as_bool).is_some() && !who.is_owner() {
+        return Err(crate::compute_routes::owner_only());
+    }
     let turning_on: Vec<&str> = PERSON_SWITCHES.iter().copied().filter(|k| v.get(*k).and_then(Value::as_bool) == Some(true)).collect();
     let via = if turning_on.is_empty() {
         None
@@ -1587,9 +1592,6 @@ fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
         admin::set_setting(&conn, sa::SETTING_OFFERS_IN, Some(onoff(b)), &who.label(), t).map_err(db_err)?;
     }
     if let Some(b) = v.get("seatRequestsIn").and_then(Value::as_bool) {
-        if !who.is_owner() {
-            return Err(crate::compute_routes::owner_only());
-        }
         admin::set_setting(&conn, sa::SETTING_SEAT_REQUESTS_IN, Some(onoff(b)), &who.label(), t).map_err(db_err)?;
     }
     let mut ev = v.clone();

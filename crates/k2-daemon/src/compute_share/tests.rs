@@ -912,6 +912,11 @@ fn turning_offers_on_is_the_owners_in_person() {
         assert_eq!(setting(sa::SETTING_OFFERS_IN), before, "nothing changed");
         call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap();
         assert!(sa::offers_in_on(&k2_core::db::shared().lock()));
+        // A refused call changes nothing: an Admin turning offers off while
+        // also asking for the owner's seat-requests switch is refused whole.
+        let e = call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": false, "seatRequestsIn": true}), None).unwrap_err();
+        assert_eq!((e.0, e.1.as_str()), (403, compute::codes::OWNER_ONLY));
+        assert!(sa::offers_in_on(&k2_core::db::shared().lock()), "offers stay on: nothing was written");
         // OFF: an Admin's plain tap.
         call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": false}), None).unwrap();
         assert!(!sa::offers_in_on(&k2_core::db::shared().lock()));

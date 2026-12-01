@@ -89,7 +89,10 @@ WHAT IT CAN'T DO (honest limits)
   - Gemini and Cursor let a nested clone inherit a trusted parent's trust.
     K2 scans nested repos at any depth below a folder it trusts (over 20,000
     folders, or a folder it can't read, counts as a finding); one cloned
-    later is seen at the next scan, not before.
+    later is seen at the next scan, not before. A nested clone's git hooks
+    and git config (hooksPath, fsmonitor, filters…) count too, as at the
+    top, and so do those of a submodule or worktree in the folder (K2
+    reads the git folder its .git file names).
   - Gemini reads a .env from any parent folder; K2 scans the folders from
     the session's folder up to its repo top, not above it.
   - $HOME, / and parents of $HOME are never trusted by K2, and K2 starts no

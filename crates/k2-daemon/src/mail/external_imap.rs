@@ -1090,6 +1090,20 @@ impl ImapOps for RealImapOps {
         result
     }
 
+    fn find_by_message_id(
+        &self,
+        inbox: &MailExternalInbox,
+        password: &str,
+        folder: &str,
+        message_id: &str,
+    ) -> Result<Vec<String>, String> {
+        let query = message_id_search(message_id)?;
+        let mut session = login(inbox, password)?;
+        let result = find_by_message_id_on_session(&mut session, folder, &query);
+        let _ = session.logout();
+        result
+    }
+
     fn manage(
         &self,
         inbox: &MailExternalInbox,
@@ -1601,6 +1615,27 @@ fn append_draft_to(session: &mut ImapSession, folder: &str, rfc822: &[u8]) -> Re
         (Some(v), Some(u)) => Some(external::encode_uid_token(v, u)),
         _ => None,
     })
+}
+
+/// `HEADER Message-ID "<id>"` for a Message-ID K2 stamped: refused when it
+/// holds anything that could leave the quoted string (a quote, a
+/// backslash, a space or a control character).
+fn message_id_search(message_id: &str) -> Result<String, String> {
+    let ok = !message_id.is_empty() && message_id.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
+    if !ok {
+        return Err("a draft's Message-ID can't be searched for".to_string());
+    }
+    Ok(format!("HEADER Message-ID \"{message_id}\""))
+}
+
+/// SELECT `folder`, `UID SEARCH` `query`: the matches as uid tokens, in
+/// uid order (feedback 02acfcbc: a draft found again by its Message-ID).
+fn find_by_message_id_on_session(session: &mut ImapSession, folder: &str, query: &str) -> Result<Vec<String>, String> {
+    let mailbox = session.select(folder).map_err(|e| imap_err("SELECT", e))?;
+    let validity = mailbox.uid_validity.unwrap_or(0);
+    let mut uids: Vec<u32> = session.uid_search(query).map_err(|e| imap_err("UID SEARCH", e))?.into_iter().collect();
+    uids.sort_unstable();
+    Ok(uids.into_iter().map(|u| external::encode_uid_token(validity, u)).collect())
 }
 
 // ──────────────────────────────────────────────────────────────────────

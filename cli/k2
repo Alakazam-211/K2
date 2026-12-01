@@ -92603,6 +92603,8 @@ elif verb == "drafts":
             if r.get("outboundId"):
                 line += "  · outbox %s" % r["outboundId"]
             print(line)
+            if st == "unconfirmed" and r.get("hint"):
+                print("    %s" % term_safe(r["hint"]))
 
 elif verb == "address_delete":
     # Retire a HOSTED address (k2 hostmail delete, and k2 mail delete when
@@ -93419,10 +93421,15 @@ elif verb == "draft":
             break
         time.sleep(3)
     if d is None or code in ("timeout", "busy"):
+        # A save the mail server never answered is kept as an unconfirmed
+        # record (feedback 02acfcbc): name it, so it can be deleted.
+        did = (d or {}).get("draftId")
+        kept = (" It is recorded as draft %s ('k2 mail drafts' shows it unconfirmed; "
+                "'k2 mail draft delete %s' moves any copy that landed to Trash)." % (did, did)) if did else ""
         die({"code": "timeout",
              "hint": "the draft save hasn't answered yet and may still land. Run the same "
                      "command again with --idempotency-key %s: it answers that draft if it "
-                     "was saved, and saves it once if not" % key}, 2)
+                     "was saved, and saves it once if not.%s" % (key, kept)}, 2)
     if d.get("error"):
         die(d["error"], permission=d.get("permission"))
     if as_json:
@@ -95973,6 +95980,11 @@ STATUS
               ('k2 mail outbox <id>' shows it)
   discarded   a person removed it, you deleted it ('k2 mail draft delete'),
               or it left the mailbox's Drafts folder
+  unconfirmed its save never got an answer from a linked inbox's mail
+              server, so it may or may not be in Drafts. Saving again with
+              the same --idempotency-key looks for it first and saves it at
+              most once; 'k2 mail draft delete <draft-id>' moves every copy
+              it finds to Trash
 
 FLAGS
   --limit <n>   how many (default 50, up to 200)
@@ -105151,7 +105163,10 @@ to many members: put them in --bcc). Sending keeps the cap of 10 over
 to + cc + bcc. A slow save is safe to repeat: each save carries an
 idempotency key, and the same key answers the same draft (the CLI waits
 and asks again by itself; on a timeout it prints the key to pass with
---idempotency-key).
+--idempotency-key). On a linked inbox the draft is recorded before it is
+saved: if the mail server never answers, it shows as unconfirmed in
+'k2 mail drafts', and 'k2 mail draft delete <draft-id>' removes any copy
+that landed.
 
 Sending yourself is 'k2 mail reply' / 'k2 mail send' (level 'send' and the
 workspace's Sending rule). A hosted reply draft takes no --attach yet (it

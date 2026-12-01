@@ -18,6 +18,11 @@ STATUS
               ('k2 mail outbox <id>' shows it)
   discarded   a person removed it, you deleted it ('k2 mail draft delete'),
               or it left the mailbox's Drafts folder
+  unconfirmed its save never got an answer from a linked inbox's mail
+              server, so it may or may not be in Drafts. Saving again with
+              the same --idempotency-key looks for it first and saves it at
+              most once; 'k2 mail draft delete <draft-id>' moves every copy
+              it finds to Trash
 
 FLAGS
   --limit <n>   how many (default 50, up to 200)

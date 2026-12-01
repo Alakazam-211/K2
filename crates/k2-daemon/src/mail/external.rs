@@ -519,6 +519,17 @@ pub trait ImapOps: Send + Sync {
     ) -> Result<Option<String>, String> {
         self.append_draft(inbox, password, folder, rfc822).map(|()| None)
     }
+    /// The `uid:<validity>:<uid>` tokens of the messages in `folder` whose
+    /// `Message-ID` is `message_id` (`UID SEARCH HEADER Message-ID`), in
+    /// uid order. A draft K2 saved is found again this way when its
+    /// APPEND's answer never came back (feedback 02acfcbc).
+    fn find_by_message_id(
+        &self,
+        inbox: &MailExternalInbox,
+        password: &str,
+        folder: &str,
+        message_id: &str,
+    ) -> Result<Vec<String>, String>;
     /// S11 management/delete op (move/flag/archive/delete/folders). The
     /// destination folder is resolved server-side (Move: the named/junk
     /// folder; Archive/Trash: the SPECIAL-USE pick). DELETE routes here
@@ -1988,6 +1999,32 @@ pub fn save_reply_draft_located(
     attachments: &[Rfc822Attachment],
     ask: &crate::mail::reply_all::ReplyAsk,
 ) -> Result<SavedReplyDraft, ExtError> {
+    let p = prepare_reply_draft(ops, inbox, password, source_uid_token, body, attachments, ask)?;
+    let (folder, uid_token) = append_draft_located(ops, inbox, password, &p.folder, &p.rfc822)?;
+    Ok(SavedReplyDraft { folder, uid_token, in_reply_to: p.in_reply_to, references: p.references })
+}
+
+/// A draft composed and ready to APPEND: the folder it goes to, its bytes
+/// (no Message-ID yet) and, for a reply, the thread headers it carries.
+#[derive(Debug, Clone)]
+pub struct PreparedDraft {
+    pub folder: String,
+    pub rfc822: Vec<u8>,
+    pub in_reply_to: Option<String>,
+    pub references: Option<String>,
+}
+
+/// The reply draft flow up to the APPEND: fetch the source (it must live in
+/// THIS inbox), resolve the Drafts folder, compose.
+pub fn prepare_reply_draft(
+    ops: &dyn ImapOps,
+    inbox: &MailExternalInbox,
+    password: &str,
+    source_uid_token: &str,
+    body: &str,
+    attachments: &[Rfc822Attachment],
+    ask: &crate::mail::reply_all::ReplyAsk,
+) -> Result<PreparedDraft, ExtError> {
     let src_raw = ops
         .fetch_raw(inbox, password, source_uid_token)
         .map_err(|e| {
@@ -2008,13 +2045,129 @@ pub fn save_reply_draft_located(
     let parties = reply_draft_parties(inbox, &src, ask).map_err(ExtError::Usage)?;
     let rfc822 = compose_reply_draft_rfc822(inbox, &src, &parties, body, &date, attachments, &boundary)
         .map_err(ExtError::Engine)?;
-    let (folder, uid_token) = append_draft_located(ops, inbox, password, &folder, &rfc822)?;
-    Ok(SavedReplyDraft {
+    Ok(PreparedDraft {
         folder,
-        uid_token,
+        rfc822,
         references: crate::mail::send::build_out_references(src.references.as_deref(), src.message_id.as_deref()),
         in_reply_to: src.message_id,
     })
+}
+
+/// The compose draft flow up to the APPEND.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_compose_draft(
+    ops: &dyn ImapOps,
+    inbox: &MailExternalInbox,
+    password: &str,
+    to: &[MailAddr],
+    cc: &[MailAddr],
+    bcc: &[MailAddr],
+    subject: &str,
+    body: &str,
+    attachments: &[Rfc822Attachment],
+) -> Result<PreparedDraft, ExtError> {
+    if to.is_empty() {
+        return Err(ExtError::Usage(
+            "a compose draft needs at least one To recipient".to_string(),
+        ));
+    }
+    let folder = resolved_drafts_folder(ops, inbox, password)?;
+    let date = chrono::Utc::now().to_rfc2822();
+    let boundary = format!("=_k2_draft_{}", uuid::Uuid::new_v4().simple());
+    let rfc822 = compose_new_draft_rfc822(
+        inbox, to, cc, bcc, subject, body, &date, attachments, &boundary,
+    )
+    .map_err(ExtError::Engine)?;
+    Ok(PreparedDraft { folder, rfc822, in_reply_to: None, references: None })
+}
+
+/// The Message-ID K2 stamps on a linked draft it saves: one per K2 draft
+/// record (`d_<hex>` → `<k2d.<hex>@<the inbox's domain>>`), so the draft
+/// can be found in the mailbox again when the APPEND's answer is lost, and
+/// a second APPEND of the same record carries the same id (feedback
+/// 02acfcbc). Nothing secret: the draft id is random.
+pub fn draft_message_id(draft_id: &str, address: &str) -> String {
+    let hex = draft_id.strip_prefix("d_").unwrap_or(draft_id);
+    let domain = address.rsplit_once('@').map(|(_, d)| d).filter(|d| !d.is_empty()).unwrap_or("localhost");
+    format!("<k2d.{hex}@{domain}>")
+}
+
+/// `rfc822` with a `Message-ID:` header first. Refuses an id that could
+/// break the header (a line break, a space, no angle brackets).
+pub fn with_message_id(rfc822: &[u8], message_id: &str) -> Result<Vec<u8>, String> {
+    let ok = message_id.starts_with('<')
+        && message_id.ends_with('>')
+        && message_id.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
+    if !ok {
+        return Err("a draft's Message-ID must be <local@domain>".to_string());
+    }
+    let mut out = format!("Message-ID: {message_id}\r\n").into_bytes();
+    out.extend_from_slice(rfc822);
+    Ok(out)
+}
+
+/// What a tracked APPEND (one stamped with K2's Message-ID) came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrackedAppend {
+    /// Saved; where, when the server said or a search found it.
+    Saved { uid_token: Option<String> },
+    /// The APPEND failed and a search right after found no copy: nothing
+    /// landed.
+    NotSaved(String),
+    /// The APPEND's answer didn't come back (or failed) and the mailbox
+    /// couldn't be searched: the draft may or may not be there.
+    Unconfirmed(String),
+}
+
+/// APPEND a draft stamped with `message_id`; when the server doesn't say
+/// where it went, or the APPEND fails (a lost answer, a dropped
+/// connection: the copy may have landed anyway, feedback 02acfcbc), look
+/// for that Message-ID in the folder before answering.
+pub fn append_tracked(
+    ops: &dyn ImapOps,
+    inbox: &MailExternalInbox,
+    password: &str,
+    folder: &str,
+    rfc822: &[u8],
+    message_id: &str,
+) -> TrackedAppend {
+    match ops.append_draft_uid(inbox, password, folder, rfc822) {
+        Ok(Some(uid)) => {
+            record_check(&inbox.id, Ok(()));
+            TrackedAppend::Saved { uid_token: Some(uid) }
+        }
+        Ok(None) => {
+            record_check(&inbox.id, Ok(()));
+            let uid_token = ops
+                .find_by_message_id(inbox, password, folder, message_id)
+                .ok()
+                .and_then(|found| found.into_iter().next());
+            TrackedAppend::Saved { uid_token }
+        }
+        Err(e) => {
+            record_check(&inbox.id, Err(&e));
+            match ops.find_by_message_id(inbox, password, folder, message_id) {
+                Ok(found) if !found.is_empty() => TrackedAppend::Saved { uid_token: found.into_iter().next() },
+                Ok(_) => TrackedAppend::NotSaved(format!("draft APPEND failed: {e}")),
+                Err(e2) => TrackedAppend::Unconfirmed(format!("draft APPEND failed: {e}; the check for it failed too: {e2}")),
+            }
+        }
+    }
+}
+
+/// Every copy of a draft K2 stamped with `message_id` in the inbox's
+/// Drafts folder (uid tokens).
+pub fn locate_draft(
+    ops: &dyn ImapOps,
+    inbox: &MailExternalInbox,
+    password: &str,
+    message_id: &str,
+) -> Result<Vec<String>, String> {
+    let words = |e: ExtError| match e {
+        ExtError::Usage(h) | ExtError::NotFound(h) | ExtError::Exists(h) | ExtError::Engine(h) => h,
+    };
+    let folder = resolved_drafts_folder(ops, inbox, password).map_err(words)?;
+    ops.find_by_message_id(inbox, password, &folder, message_id)
 }
 
 /// [`append_draft_bytes`] that also answers the new draft's uid token.
@@ -2157,19 +2310,8 @@ pub fn save_compose_draft_located(
     body: &str,
     attachments: &[Rfc822Attachment],
 ) -> Result<(String, Option<String>), ExtError> {
-    if to.is_empty() {
-        return Err(ExtError::Usage(
-            "a compose draft needs at least one To recipient".to_string(),
-        ));
-    }
-    let folder = resolved_drafts_folder(ops, inbox, password)?;
-    let date = chrono::Utc::now().to_rfc2822();
-    let boundary = format!("=_k2_draft_{}", uuid::Uuid::new_v4().simple());
-    let rfc822 = compose_new_draft_rfc822(
-        inbox, to, cc, bcc, subject, body, &date, attachments, &boundary,
-    )
-    .map_err(ExtError::Engine)?;
-    append_draft_located(ops, inbox, password, &folder, &rfc822)
+    let p = prepare_compose_draft(ops, inbox, password, to, cc, bcc, subject, body, attachments)?;
+    append_draft_located(ops, inbox, password, &p.folder, &p.rfc822)
 }
 
 /// Pure drafts-folder pick over a LIST survey: a `\Drafts` SPECIAL-USE
@@ -2278,6 +2420,15 @@ pub(crate) mod tests {
         /// loud). Empty = accept any token (legacy tests).
         pub folders_by_validity: std::collections::HashMap<u32, Vec<String>>,
         pub selected: Mutex<Vec<String>>,
+        /// Feedback 02acfcbc: the next APPENDs land, then answer this
+        /// error (the answer lost on the way back), one per entry.
+        pub append_lands_then_fails: Mutex<Vec<String>>,
+        /// The next APPENDs fail without landing, one per entry.
+        pub append_fails: Mutex<Vec<String>>,
+        /// The next Message-ID searches fail, one per entry.
+        pub search_fails: Mutex<Vec<String>>,
+        /// Message-ID searches asked (folder, id).
+        pub searched: Mutex<Vec<(String, String)>>,
     }
 
     impl FakeOps {
@@ -2366,11 +2517,39 @@ pub(crate) mod tests {
             folder: &str,
             rfc822: &[u8],
         ) -> Result<(), String> {
+            if let Some(e) = self.append_fails.lock().unwrap().pop() {
+                return Err(e);
+            }
             self.appended
                 .lock()
                 .unwrap()
                 .push((folder.to_string(), rfc822.to_vec()));
+            if let Some(e) = self.append_lands_then_fails.lock().unwrap().pop() {
+                return Err(e);
+            }
             Ok(())
+        }
+        fn find_by_message_id(
+            &self,
+            _inbox: &MailExternalInbox,
+            _password: &str,
+            folder: &str,
+            message_id: &str,
+        ) -> Result<Vec<String>, String> {
+            self.searched.lock().unwrap().push((folder.to_string(), message_id.to_string()));
+            if let Some(e) = self.search_fails.lock().unwrap().pop() {
+                return Err(e);
+            }
+            let want = format!("Message-ID: {message_id}\r\n");
+            Ok(self
+                .appended
+                .lock()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .filter(|(_, (f, raw))| f == folder && String::from_utf8_lossy(raw).starts_with(&want))
+                .map(|(i, _)| encode_uid_token(9, i as u32 + 1))
+                .collect())
         }
         fn manage(
             &self,

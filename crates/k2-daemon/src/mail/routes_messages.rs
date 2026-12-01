@@ -2605,6 +2605,15 @@ Fixture body.\r\n";
         ) -> Result<(), String> {
             panic!("a read never appends")
         }
+        fn find_by_message_id(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _folder: &str,
+            _message_id: &str,
+        ) -> Result<Vec<String>, String> {
+            panic!("a read never looks for a draft")
+        }
         fn manage(
             &self,
             _inbox: &k2_core::db::schema::MailExternalInbox,

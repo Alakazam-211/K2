@@ -974,6 +974,8 @@ elif verb == "drafts":
             if r.get("outboundId"):
                 line += "  · outbox %s" % r["outboundId"]
             print(line)
+            if st == "unconfirmed" and r.get("hint"):
+                print("    %s" % term_safe(r["hint"]))
 
 elif verb == "address_delete":
     # Retire a HOSTED address (k2 hostmail delete, and k2 mail delete when
@@ -1790,10 +1792,15 @@ elif verb == "draft":
             break
         time.sleep(3)
     if d is None or code in ("timeout", "busy"):
+        # A save the mail server never answered is kept as an unconfirmed
+        # record (feedback 02acfcbc): name it, so it can be deleted.
+        did = (d or {}).get("draftId")
+        kept = (" It is recorded as draft %s ('k2 mail drafts' shows it unconfirmed; "
+                "'k2 mail draft delete %s' moves any copy that landed to Trash)." % (did, did)) if did else ""
         die({"code": "timeout",
              "hint": "the draft save hasn't answered yet and may still land. Run the same "
                      "command again with --idempotency-key %s: it answers that draft if it "
-                     "was saved, and saves it once if not" % key}, 2)
+                     "was saved, and saves it once if not.%s" % (key, kept)}, 2)
     if d.get("error"):
         die(d["error"], permission=d.get("permission"))
     if as_json:

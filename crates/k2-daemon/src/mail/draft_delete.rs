@@ -12,7 +12,9 @@
 //! does); a linked IMAP draft is MOVED to Trash (K2 never expunges). Graph
 //! (Microsoft 365) drafts are left to Outlook (409 `not_editable`), and so
 //! is a draft whose server didn't say where it saved it. The record then
-//! reads `discarded`, by the agent.
+//! reads `discarded`, by the agent. An `unconfirmed` linked draft (its save
+//! never answered, feedback 02acfcbc) is looked for by the Message-ID K2
+//! stamped on it, and every copy found is moved to Trash.
 
 use crate::cli_response::CliResponse;
 use crate::mail::drafts::{self, DraftRow};
@@ -95,7 +97,9 @@ fn handle_with(body: &[u8], remove: Remove<'_>) -> CliResponse {
             ),
         );
     }
-    if !drafts::editable(&row) {
+    // An unconfirmed draft (its save never answered, feedback 02acfcbc) is
+    // looked for by its Message-ID: every copy found goes to Trash.
+    if !drafts::editable(&row) && !drafts::is_unconfirmed(&row) {
         return drafts::not_editable(&row);
     }
     let account = ai.account_id.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| row.inbox_id.clone());

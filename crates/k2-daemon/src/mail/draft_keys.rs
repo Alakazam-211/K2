@@ -11,7 +11,11 @@
 //! * the same key again, once the first save landed: the same draft back
 //!   (`replayed: true`), nothing saved twice;
 //! * the same key while the first save is still running: 409 `busy`; ask
-//!   again shortly with the same key.
+//!   again shortly with the same key;
+//! * the same key after a linked save that never got an answer (recorded
+//!   but unconfirmed, feedback 02acfcbc): the route looks for that draft in
+//!   Drafts first and saves it under the same record only if it isn't
+//!   there ([`Begin::Resume`]).
 //!
 //! The key holds no mail text and is never logged with any.
 
@@ -104,25 +108,37 @@ impl Drop for KeySlot {
     }
 }
 
-/// The start of a save: `Ok(Some(slot))` = go ahead, keep the slot until
-/// the save answers; `Ok(None)` = no key, go ahead; `Err(resp)` = answer
-/// this instead (a replay, busy, or a bad key).
-pub fn begin(project_id: &str, key: &str) -> Result<Option<KeySlot>, CliResponse> {
+/// How a save starts once its key is checked.
+pub enum Begin {
+    /// Go ahead (a slot held until the save answers; `None` = no key).
+    Go(Option<KeySlot>),
+    /// This key's first save was recorded but never confirmed (its APPEND's
+    /// answer was lost, feedback 02acfcbc): look for it before saving
+    /// again, under the same record.
+    Resume(KeySlot, DraftRow),
+}
+
+/// The start of a save: [`Begin`], or `Err(resp)` = answer this instead (a
+/// replay, busy, or a bad key).
+pub fn begin(project_id: &str, key: &str) -> Result<Begin, CliResponse> {
     if key.is_empty() {
-        return Ok(None);
+        return Ok(Begin::Go(None));
     }
     if !valid_key(key) {
         return Err(bad_key());
     }
     if let Some(row) = drafts::find_by_key(project_id, key) {
-        return Err(replay_answer(&row));
+        if !drafts::is_unconfirmed(&row) {
+            return Err(replay_answer(&row));
+        }
     }
     let slot = KeySlot::try_acquire(project_id, key)?;
-    // A save that finished between the lookup and the slot.
-    if let Some(row) = drafts::find_by_key(project_id, key) {
-        return Err(replay_answer(&row));
+    // A save that finished (or was recorded) between the lookup and the slot.
+    match drafts::find_by_key(project_id, key) {
+        Some(row) if drafts::is_unconfirmed(&row) => Ok(Begin::Resume(slot, row)),
+        Some(row) => Err(replay_answer(&row)),
+        None => Ok(Begin::Go(Some(slot))),
     }
-    Ok(Some(slot))
 }
 
 #[cfg(test)]

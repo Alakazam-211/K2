@@ -22,6 +22,17 @@
 //! draft, the agent gets one line in its live session (never a wake: nothing
 //! wakes an agent about mail unless someone chose that), and `k2 mail drafts`
 //! always shows the state.
+//!
+//! **A save whose answer is lost (feedback 02acfcbc).** A linked IMAP draft
+//! is recorded *before* its APPEND, unconfirmed (`edited_at` 0, no
+//! `backend_ref`), and carries a Message-ID made from its record's id
+//! ([`crate::mail::external::draft_message_id`]). When the APPEND's answer
+//! doesn't come back, K2 looks for that Message-ID in Drafts: found, the
+//! record is confirmed; not there, the record goes; the mailbox can't be
+//! searched, the record stays unconfirmed (`k2 mail drafts` shows it), the
+//! same idempotency key asked again looks again and saves it at most once,
+//! and `k2 mail draft delete` moves every copy it finds to Trash. No schema
+//! change: `edited_at` is never 0 on a record of a draft that was saved.
 
 use crate::cli_response::CliResponse;
 use crate::mail::access::{AccessInbox, Source};
@@ -312,12 +323,14 @@ fn set_agent_told(id: &str, now: i64) {
 }
 
 /// What a draft is, in one word: `waiting` (nobody has touched it), `edited`
-/// (a person saved it), `sent`, `held` (waiting for approval), `discarded`.
+/// (a person saved it), `sent`, `held` (waiting for approval), `discarded`,
+/// or `unconfirmed` (its save never answered; it may be in Drafts).
 pub fn status_wire(row: &DraftRow) -> &'static str {
     match row.state.as_str() {
         STATE_SENT => "sent",
         STATE_HELD => "held",
         STATE_DISCARDED => "discarded",
+        _ if is_unconfirmed(row) => "unconfirmed",
         _ if row.edited_by.is_some() => "edited",
         _ => "waiting",
     }
@@ -336,6 +349,12 @@ pub fn outlook_only(row: &DraftRow) -> bool {
         && crate::mail::messages::backend_for_address(&row.address) == crate::mail::messages::MailBackend::Graph
 }
 
+/// A linked draft recorded before its APPEND whose save never answered
+/// (see the module notes): it may or may not be in Drafts.
+pub fn is_unconfirmed(row: &DraftRow) -> bool {
+    row.source == Source::Linked && row.state == STATE_OPEN && row.backend_ref.is_none() && row.edited_at == 0
+}
+
 /// May the reader change this draft: open, located in its mailbox, and
 /// not one only Outlook can change.
 pub fn editable(row: &DraftRow) -> bool {
@@ -347,6 +366,13 @@ pub fn meta_json(row: &DraftRow) -> serde_json::Value {
     let mut v = meta_json_fields(row);
     if outlook_only(row) {
         v["hint"] = serde_json::json!(OUTLOOK_ONLY_HINT);
+    } else if is_unconfirmed(row) {
+        v["hint"] = serde_json::json!(format!(
+            "its save never got an answer from {}'s mail server, so it may or may not be in Drafts: \
+             saving again with the same idempotency key looks for it first and saves it at most once; \
+             '{CLI_NAME} mail draft delete {}' moves every copy it finds to Trash",
+            row.address, row.id
+        ));
     }
     v
 }
@@ -459,11 +485,64 @@ pub struct NewDraft<'a> {
 /// Record a new draft. A failed write after the draft is already in the
 /// mailbox says so plainly (the draft exists; K2 just can't show it).
 pub fn record(d: NewDraft<'_>) -> Result<String, CliResponse> {
+    let address = d.address.to_string();
+    let row = new_row(d, new_id(), now_secs());
+    insert(&row).map_err(|e| {
+        error_response(
+            "503 Service Unavailable",
+            "not_ready",
+            &format!(
+                "the draft was saved to the Drafts folder of {address}, but {PRODUCT_NAME} couldn't record it ({e}), so it \
+                 won't show at the top of its thread and '{CLI_NAME} mail draft delete' can't find it; '{CLI_NAME} doctor' \
+                 checks the daemon's database"
+            ),
+        )
+    })?;
+    Ok(row.id)
+}
+
+/// Record a linked draft before its APPEND, unconfirmed (feedback
+/// 02acfcbc): its id names the Message-ID the draft carries. Nothing is
+/// saved when this fails.
+pub fn record_unconfirmed(d: NewDraft<'_>) -> Result<String, CliResponse> {
+    let row = new_row(d, new_id(), 0);
+    insert(&row).map_err(|e| {
+        error_response(
+            "503 Service Unavailable",
+            "not_ready",
+            &format!(
+                "{PRODUCT_NAME} couldn't record the draft before saving it ({e}), so nothing was saved; \
+                 '{CLI_NAME} doctor' checks the daemon's database"
+            ),
+        )
+    })?;
+    Ok(row.id)
+}
+
+/// A recorded-before-saving draft that is now in its mailbox: where (when
+/// known) and when.
+pub fn confirm(id: &str, backend_ref: Option<&str>, now: i64) -> rusqlite::Result<usize> {
+    exec(
+        "UPDATE mail_drafts SET backend_ref = ?2, edited_at = ?3 WHERE id = ?1",
+        &[id.to_string().into(), backend_ref.map(String::from).into(), now.max(1).into()],
+    )
+}
+
+/// Drop the record of a draft that never reached its mailbox.
+pub fn forget(id: &str) {
+    if let Err(e) = exec("DELETE FROM mail_drafts WHERE id = ?1 AND backend_ref IS NULL AND edited_at = 0", &[id.to_string().into()]) {
+        k2_core::log_debug!("[mail/drafts] forget unsaved {id}: {e}");
+    }
+}
+
+/// The record of a new draft. `edited_at` 0 = recorded before its save
+/// answered ([`is_unconfirmed`]); `created_at` is always now.
+fn new_row(d: NewDraft<'_>, id: String, edited_at: i64) -> DraftRow {
     let author = author_now(d.project_id, d.project_path);
     let now = now_secs();
     let address = d.address;
-    let row = DraftRow {
-        id: new_id(),
+    DraftRow {
+        id,
         source: d.source,
         inbox_id: d.inbox_id.to_string(),
         address: address.to_string(),
@@ -477,7 +556,7 @@ pub fn record(d: NewDraft<'_>) -> Result<String, CliResponse> {
         author: author.key,
         author_label: author.label,
         created_at: now,
-        edited_at: now,
+        edited_at,
         edited_by: None,
         state: STATE_OPEN.to_string(),
         state_at: None,
@@ -485,19 +564,7 @@ pub fn record(d: NewDraft<'_>) -> Result<String, CliResponse> {
         outbound_id: None,
         kind: d.kind.to_string(),
         client_key: d.client_key.map(str::to_string),
-    };
-    insert(&row).map_err(|e| {
-        error_response(
-            "503 Service Unavailable",
-            "not_ready",
-            &format!(
-                "the draft was saved to the Drafts folder of {address}, but {PRODUCT_NAME} couldn't record it ({e}), so it \
-                 won't show at the top of its thread and '{CLI_NAME} mail draft delete' can't find it; '{CLI_NAME} doctor' \
-                 checks the daemon's database"
-            ),
-        )
-    })?;
-    Ok(row.id)
+    }
 }
 
 /// `k2 mail draft <id>` on a message in a HOSTED inbox: a real draft in the
@@ -669,6 +736,9 @@ pub fn replace_in_mailbox(
 /// Take the draft out of its mailbox: destroyed (hosted) or moved to Trash
 /// (linked IMAP: K2 never expunges). Graph drafts are left to their mailbox.
 pub fn remove_from_mailbox(row: &DraftRow, account: &str) -> Result<(), CliResponse> {
+    if is_unconfirmed(row) {
+        return remove_unconfirmed(&crate::mail::external_imap::RealImapOps, row).map(|_| ());
+    }
     let Some(old) = row.backend_ref.as_deref() else {
         return Ok(());
     };
@@ -689,6 +759,29 @@ pub fn remove_from_mailbox(row: &DraftRow, account: &str) -> Result<(), CliRespo
                 .map_err(|e| error_response("502 Bad Gateway", "engine", &format!("{e:?}")))
         }
     }
+}
+
+/// An unconfirmed linked draft (feedback 02acfcbc): every copy its
+/// Message-ID finds in Drafts, moved to Trash (never expunged). Answers how
+/// many there were; a mailbox that can't be searched is an error and
+/// nothing is touched.
+pub fn remove_unconfirmed(ops: &dyn crate::mail::external::ImapOps, row: &DraftRow) -> Result<usize, CliResponse> {
+    let inbox = crate::mail::external::inbox_for_address(&row.address)
+        .ok_or_else(|| error_response("404 Not Found", "not_found", "the linked inbox is no longer connected"))?;
+    let password = crate::mail::routes_send::linked_password(&inbox)?;
+    let mid = crate::mail::external::draft_message_id(&row.id, &row.address);
+    let found = crate::mail::external::locate_draft(ops, &inbox, &password, &mid).map_err(|e| {
+        error_response(
+            "502 Bad Gateway",
+            "engine",
+            &format!("couldn't look for draft {} in {}'s Drafts ({e}); nothing was touched — try again", row.id, row.address),
+        )
+    })?;
+    for tok in &found {
+        ops.manage(&inbox, &password, &crate::mail::external::ManageOp::Trash { uid_token: tok })
+            .map_err(|e| error_response("502 Bad Gateway", "engine", &format!("{e:?}")))?;
+    }
+    Ok(found.len())
 }
 
 fn trash_linked(row: &DraftRow, uid_token: &str) {

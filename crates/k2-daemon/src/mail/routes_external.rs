@@ -418,8 +418,11 @@ fn handle_draft_with(body: &[u8], ops: &dyn ImapOps) -> CliResponse {
     };
     // A key already used answers its draft; one still saving answers busy.
     let key = b.idempotency_key.trim().to_string();
-    let _slot = match crate::mail::draft_keys::begin(&project_id, &key) {
-        Ok(s) => s,
+    // A key whose first save was recorded but never confirmed resumes that
+    // record (feedback 02acfcbc).
+    let (_slot, resume) = match crate::mail::draft_keys::begin(&project_id, &key) {
+        Ok(crate::mail::draft_keys::Begin::Go(s)) => (s, None),
+        Ok(crate::mail::draft_keys::Begin::Resume(s, row)) => (Some(s), Some(row)),
         Err(resp) => return resp,
     };
     let client_key = (!key.is_empty()).then_some(key.as_str());
@@ -478,7 +481,7 @@ fn handle_draft_with(body: &[u8], ops: &dyn ImapOps) -> CliResponse {
 
     // A reply on a HOSTED message: a real draft in the account's Drafts
     // mailbox (JMAP), tracked so the mail reader shows it on its thread.
-    if let DraftKind::Reply { address, email_id, source_id, ask } = &kind {
+    if let (DraftKind::Reply { address, email_id, source_id, ask }, None) = (&kind, &resume) {
         if let Ok(ai) = access::can_draft(&project_id, address) {
             if ai.source == Source::Hosted {
                 if !attach_specs.is_empty() {
@@ -510,6 +513,18 @@ fn handle_draft_with(body: &[u8], ops: &dyn ImapOps) -> CliResponse {
     // MCS4: a link consented for its calendar only saves no mail drafts.
     if let Err(resp) = crate::mail::capabilities::mail_scope_gate(&inbox, "mail.draft") {
         return resp;
+    }
+    if let Some(row) = &resume {
+        if !row.address.eq_ignore_ascii_case(&inbox.email_address) {
+            return error_response(
+                "400 Bad Request",
+                "usage",
+                &format!(
+                    "this idempotency key already started draft {} in another inbox — use a new key for a new draft",
+                    row.id
+                ),
+            );
+        }
     }
 
     // MCS2 (MCS-A4): Microsoft 365 (Graph) inboxes take compose drafts and
@@ -637,66 +652,134 @@ fn handle_draft_with(body: &[u8], ops: &dyn ImapOps) -> CliResponse {
                 Ok(p) => p,
                 Err(resp) => return resp,
             };
-            match &kind {
+            // Feedback 02acfcbc: the record goes in BEFORE the APPEND and the
+            // draft carries a Message-ID made from it, so a save whose answer
+            // is lost is found again (by K2 right away, or by the same key
+            // asked again) instead of saved twice, and can be deleted.
+            if let Some(row) = &resume {
+                let mid = external::draft_message_id(&row.id, &row.address);
+                match external::locate_draft(ops, &inbox, &password, &mid) {
+                    Ok(found) if !found.is_empty() => {
+                        return confirmed_replay(&row.id, found.first().map(String::as_str));
+                    }
+                    // Not in Drafts: save it now, under the same record.
+                    Ok(_) => {}
+                    Err(e) => return unconfirmed_answer(&row.id, &inbox.email_address, &e),
+                }
+            }
+            let (prepared, reply_of, draft_kind) = match &kind {
                 DraftKind::Reply { email_id, source_id: token, ask, .. } => {
-                    match external::save_reply_draft_located(
-                        ops, &inbox, &password, email_id, &b.body, &parts, ask,
-                    ) {
-                        Ok(saved) => match crate::mail::drafts::record(crate::mail::drafts::NewDraft {
-                            source: Source::Linked,
-                            inbox_id: &inbox.id,
-                            address: &inbox.email_address,
-                            project_id: &project_id,
-                            project_path: &path,
-                            reply_of: token,
-                            kind: crate::mail::drafts::KIND_REPLY,
-                            thread_ref: None,
-                            in_reply_to: saved.in_reply_to,
-                            refs: saved.references,
-                            backend_ref: saved.uid_token,
-                            client_key,
-                        }) {
-                            Ok(d) => ok_json(crate::mail::drafts::saved_answer(
-                                &inbox.email_address,
-                                &saved.folder,
-                                token,
-                                Some(&d),
-                            )),
-                            Err(resp) => resp,
-                        },
-                        Err(e) => ext_error_response(e),
+                    match external::prepare_reply_draft(ops, &inbox, &password, email_id, &b.body, &parts, ask) {
+                        Ok(p) => (p, token.as_str(), crate::mail::drafts::KIND_REPLY),
+                        Err(e) => return ext_error_response(e),
                     }
                 }
                 DraftKind::Compose { to, cc, bcc, subject } => {
                     let to_addrs = as_mailaddrs(to);
                     let cc_addrs = as_mailaddrs(cc);
                     let bcc_addrs = as_mailaddrs(bcc);
-                    match external::save_compose_draft_located(
-                        ops, &inbox, &password, &to_addrs, &cc_addrs, &bcc_addrs, subject,
-                        &b.body, &parts,
+                    match external::prepare_compose_draft(
+                        ops, &inbox, &password, &to_addrs, &cc_addrs, &bcc_addrs, subject, &b.body, &parts,
                     ) {
-                        Ok((folder, uid_token)) => match crate::mail::drafts::record(crate::mail::drafts::NewDraft {
-                            source: Source::Linked,
-                            inbox_id: &inbox.id,
-                            address: &inbox.email_address,
-                            project_id: &project_id,
-                            project_path: &path,
-                            reply_of: "",
-                            kind: crate::mail::drafts::KIND_COMPOSE,
-                            thread_ref: None,
-                            in_reply_to: None,
-                            refs: None,
-                            backend_ref: uid_token,
-                            client_key,
-                        }) {
-                            Ok(d) => ok_draft(folder, &d),
-                            Err(resp) => resp,
-                        },
-                        Err(e) => ext_error_response(e),
+                        Ok(p) => (p, "", crate::mail::drafts::KIND_COMPOSE),
+                        Err(e) => return ext_error_response(e),
                     }
                 }
+            };
+            let (draft_id, fresh) = match &resume {
+                Some(row) => (row.id.clone(), false),
+                None => match crate::mail::drafts::record_unconfirmed(crate::mail::drafts::NewDraft {
+                    source: Source::Linked,
+                    inbox_id: &inbox.id,
+                    address: &inbox.email_address,
+                    project_id: &project_id,
+                    project_path: &path,
+                    reply_of,
+                    kind: draft_kind,
+                    thread_ref: None,
+                    in_reply_to: prepared.in_reply_to.clone(),
+                    refs: prepared.references.clone(),
+                    backend_ref: None,
+                    client_key,
+                }) {
+                    Ok(d) => (d, true),
+                    Err(resp) => return resp,
+                },
+            };
+            let mid = external::draft_message_id(&draft_id, &inbox.email_address);
+            let bytes = match external::with_message_id(&prepared.rfc822, &mid) {
+                Ok(b) => b,
+                Err(h) => {
+                    if fresh {
+                        crate::mail::drafts::forget(&draft_id);
+                    }
+                    return error_response("502 Bad Gateway", "engine", &h);
+                }
+            };
+            match external::append_tracked(ops, &inbox, &password, &prepared.folder, &bytes, &mid) {
+                external::TrackedAppend::Saved { uid_token } => {
+                    if let Err(e) = crate::mail::drafts::confirm(&draft_id, uid_token.as_deref(), crate::mail::drafts::now_secs()) {
+                        return error_response(
+                            "503 Service Unavailable",
+                            "not_ready",
+                            &format!(
+                                "the draft was saved to the Drafts folder of {}, but {PRODUCT_NAME} couldn't record that ({e}); \
+                                 '{CLI_NAME} mail drafts' shows it as unconfirmed and '{CLI_NAME} mail draft delete {draft_id}' \
+                                 removes it",
+                                inbox.email_address
+                            ),
+                        );
+                    }
+                    if draft_kind == crate::mail::drafts::KIND_REPLY {
+                        ok_json(crate::mail::drafts::saved_answer(&inbox.email_address, &prepared.folder, reply_of, Some(&draft_id)))
+                    } else {
+                        ok_draft(prepared.folder.clone(), &draft_id)
+                    }
+                }
+                external::TrackedAppend::NotSaved(h) => {
+                    crate::mail::drafts::forget(&draft_id);
+                    ext_error_response(ExtError::Engine(h))
+                }
+                external::TrackedAppend::Unconfirmed(h) => unconfirmed_answer(&draft_id, &inbox.email_address, &h),
             }
         }
+    }
+}
+
+/// A resumed save whose draft was in Drafts after all: the record is
+/// confirmed and answered as the first save's (nothing saved twice).
+fn confirmed_replay(draft_id: &str, uid_token: Option<&str>) -> CliResponse {
+    if let Err(e) = crate::mail::drafts::confirm(draft_id, uid_token, crate::mail::drafts::now_secs()) {
+        return error_response(
+            "503 Service Unavailable",
+            "not_ready",
+            &format!("draft {draft_id} is in Drafts, but {PRODUCT_NAME} couldn't record that ({e})"),
+        );
+    }
+    match crate::mail::drafts::load(draft_id) {
+        Some(row) => crate::mail::draft_keys::replay_answer(&row),
+        None => error_response("404 Not Found", "not_found", &format!("no draft '{draft_id}'")),
+    }
+}
+
+/// A draft save whose APPEND didn't answer and whose mailbox couldn't be
+/// searched: it may have landed. The record stays (unconfirmed); the CLI
+/// asks again with the same key (code `timeout`), which looks first.
+fn unconfirmed_answer(draft_id: &str, address: &str, why: &str) -> CliResponse {
+    let hint = format!(
+        "the draft save in {address} didn't get an answer from the mail server and may have landed ({why}). \
+         {PRODUCT_NAME} kept its record, draft {draft_id}: asking again with the same idempotency key looks for it \
+         first and saves it at most once; '{CLI_NAME} mail draft delete {draft_id}' moves any copy that landed to Trash"
+    );
+    CliResponse {
+        status: "504 Gateway Timeout",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "draftId": draft_id,
+            "error": { "code": "timeout", "hint": hint },
+        })
+        .to_string(),
     }
 }
 
@@ -1491,6 +1574,114 @@ mod tests {
         let resp = post(serde_json::json!({ "project": path, "to": mine, "subject": "s", "body": "b", "idempotencyKey": "bad key" }));
         assert_eq!(resp.status, "400 Bad Request", "{}", resp.body);
         assert_eq!(ops.appended.lock().expect("lock").len(), 3);
+
+        let _ = std::fs::remove_dir_all(&path);
+        cleanup_project(&project_id);
+    }
+
+    /// Feedback 02acfcbc (a Gmail draft save hung, a copy landed with no
+    /// record, a retry made a second copy). With the IMAP server faked:
+    /// an APPEND whose answer is lost is found by its Message-ID (one
+    /// draft, recorded); one that can't be checked stays an unconfirmed
+    /// record that the same key resumes (one draft, the same id) and that
+    /// delete clears from Drafts; an APPEND that failed without landing
+    /// leaves no record.
+    #[test]
+    fn a_lost_append_answer_leaves_one_recorded_draft() {
+        use crate::mail::drafts;
+        let (name, path) = unique("drafts-lost-answer");
+        let project_id = insert_project(&name, &path);
+        std::fs::create_dir_all(&path).ok();
+        let mine = format!("me-{}@ext.example", &project_id[..8]);
+        seed_linked(&project_id, &mine, "imap", "oauth", Some("Drafts"));
+        let ops = crate::mail::external::tests::FakeOps {
+            folders: vec![("Drafts".to_string(), false), ("Trash".to_string(), false)],
+            ..Default::default()
+        };
+        let post = |key: &str| {
+            handle_draft_with(
+                serde_json::json!({
+                    "project": path, "to": "cust@x.example", "subject": "Quote", "body": "draft me",
+                    "idempotencyKey": key,
+                })
+                .to_string()
+                .as_bytes(),
+                &ops,
+            )
+        };
+        let copies = || ops.appended.lock().expect("lock").len();
+        let stamped = |i: usize| -> String {
+            let appended = ops.appended.lock().expect("lock");
+            let text = String::from_utf8(appended[i].1.clone()).expect("ascii");
+            text.split("\r\n").next().unwrap_or_default().to_string()
+        };
+
+        // 1. The answer is lost, the copy landed: found right away.
+        ops.append_lands_then_fails.lock().expect("lock").push("read timed out".into());
+        let resp = post("k2d_lost_answer_01");
+        assert_eq!(resp.status, "200 OK", "{}", resp.body);
+        let d1 = body_json(&resp)["draftId"].as_str().expect("draftId").to_string();
+        assert_eq!(copies(), 1);
+        assert_eq!(stamped(0), format!("Message-ID: {}", crate::mail::external::draft_message_id(&d1, &mine)));
+        let row = drafts::load(&d1).expect("recorded");
+        assert_eq!(row.backend_ref.as_deref(), Some("uid:9:1"), "located by its Message-ID");
+        assert!(!drafts::is_unconfirmed(&row));
+
+        // 2. Lost answer AND the check fails: an unconfirmed record, a
+        // timeout the CLI asks again on, then the same key finds it.
+        ops.append_lands_then_fails.lock().expect("lock").push("read timed out".into());
+        ops.search_fails.lock().expect("lock").push("connection reset".into());
+        let resp = post("k2d_lost_answer_02");
+        assert_eq!(resp.status, "504 Gateway Timeout", "{}", resp.body);
+        let v = body_json(&resp);
+        assert_eq!(v["error"]["code"], "timeout");
+        let d2 = v["draftId"].as_str().expect("draftId").to_string();
+        assert_eq!(copies(), 2);
+        let row = drafts::load(&d2).expect("kept unconfirmed");
+        assert!(drafts::is_unconfirmed(&row));
+        assert_eq!(drafts::meta_json(&row)["status"], "unconfirmed");
+        let again = post("k2d_lost_answer_02");
+        assert_eq!(again.status, "200 OK", "{}", again.body);
+        let again = body_json(&again);
+        assert_eq!(again["draftId"], d2.as_str());
+        assert_eq!(again["replayed"], true);
+        assert_eq!(copies(), 2, "the retry saved nothing twice");
+        assert_eq!(drafts::load(&d2).expect("row").backend_ref.as_deref(), Some("uid:9:2"));
+
+        // 3. Unconfirmed and NOT landed: the retry saves it once, same id.
+        ops.append_fails.lock().expect("lock").push("read timed out".into());
+        ops.search_fails.lock().expect("lock").push("connection reset".into());
+        let resp = post("k2d_lost_answer_03");
+        assert_eq!(resp.status, "504 Gateway Timeout", "{}", resp.body);
+        let d3 = body_json(&resp)["draftId"].as_str().expect("draftId").to_string();
+        assert_eq!(copies(), 2);
+        let again = post("k2d_lost_answer_03");
+        assert_eq!(again.status, "200 OK", "{}", again.body);
+        assert_eq!(body_json(&again)["draftId"], d3.as_str());
+        assert_eq!(copies(), 3, "saved once");
+        assert_eq!(stamped(2), format!("Message-ID: {}", crate::mail::external::draft_message_id(&d3, &mine)));
+        assert!(!drafts::is_unconfirmed(&drafts::load(&d3).expect("row")));
+
+        // 4. The APPEND failed and nothing landed: no record; the key is free.
+        ops.append_fails.lock().expect("lock").push("NO [OVERQUOTA]".into());
+        let resp = post("k2d_lost_answer_04");
+        assert_eq!(resp.status, "502 Bad Gateway", "{}", resp.body);
+        assert!(drafts::find_by_key(&project_id, "k2d_lost_answer_04").is_none(), "no record of a draft that isn't there");
+        assert_eq!(copies(), 3);
+        let resp = post("k2d_lost_answer_04");
+        assert_eq!(resp.status, "200 OK", "{}", resp.body);
+        assert_eq!(copies(), 4);
+
+        // 5. An unconfirmed draft that landed is deleted from K2: every
+        // copy its Message-ID finds goes to Trash.
+        ops.append_lands_then_fails.lock().expect("lock").push("read timed out".into());
+        ops.search_fails.lock().expect("lock").push("connection reset".into());
+        let resp = post("k2d_lost_answer_05");
+        assert_eq!(resp.status, "504 Gateway Timeout", "{}", resp.body);
+        let d5 = body_json(&resp)["draftId"].as_str().expect("draftId").to_string();
+        let row = drafts::load(&d5).expect("row");
+        assert_eq!(drafts::remove_unconfirmed(&ops, &row).map_err(|r| r.body).expect("removed"), 1);
+        assert_eq!(ops.managed.lock().expect("lock").last().cloned(), Some("trash uid:9:5 -> Trash".to_string()));
 
         let _ = std::fs::remove_dir_all(&path);
         cleanup_project(&project_id);

@@ -22,7 +22,10 @@ to many members: put them in --bcc). Sending keeps the cap of 10 over
 to + cc + bcc. A slow save is safe to repeat: each save carries an
 idempotency key, and the same key answers the same draft (the CLI waits
 and asks again by itself; on a timeout it prints the key to pass with
---idempotency-key).
+--idempotency-key). On a linked inbox the draft is recorded before it is
+saved: if the mail server never answers, it shows as unconfirmed in
+'k2 mail drafts', and 'k2 mail draft delete <draft-id>' removes any copy
+that landed.
 
 Sending yourself is 'k2 mail reply' / 'k2 mail send' (level 'send' and the
 workspace's Sending rule). A hosted reply draft takes no --attach yet (it

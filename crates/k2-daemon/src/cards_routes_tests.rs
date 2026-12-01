@@ -40,7 +40,9 @@ fn row(i: i64, tier: &str, ws: &str) -> k2_core::card_answers::NewRow {
 #[test]
 fn the_record_is_read_by_people_at_admin_only_and_never_written_here() {
     let _home = k2_core::test_env::TempHome::new();
-    let _ = k2_core::db::init_for_tests();
+    // Its own DB: it counts the whole record, and in a run of every test in
+    // one process other tests append to the shared one.
+    let _db = k2_core::db::scoped_for_test();
     {
         let db = k2_core::db::shared();
         let conn = db.lock();

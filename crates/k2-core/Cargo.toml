@@ -105,7 +105,7 @@ parking_lot = "0.12"
 # Default features only (no hold-v1). k2-core is publish = false, and no
 # crate published to crates.io may depend on it while it is a git pin.
 # Each bump goes through the Steward's push-range check.
-postal-sdk = { git = "https://github.com/Alakazam-211/postal-bot", rev = "91d99daeabc70e2507eba1e6b25b712dc4ac8f0b" }
+postal-sdk = { git = "https://github.com/Alakazam-211/postal-bot", rev = "10aff81e3ae9f777e9f141364267e896115686ee" }
 # Postal message and pair ids are ULIDs (the SDK checks the canonical form).
 ulid = "1.2"
 # Postal key seeds are wiped after use.

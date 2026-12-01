@@ -8472,7 +8472,7 @@ dependencies = [
 [[package]]
 name = "postal-sdk"
 version = "0.0.1"
-source = "git+https://github.com/Alakazam-211/postal-bot?rev=91d99daeabc70e2507eba1e6b25b712dc4ac8f0b#91d99daeabc70e2507eba1e6b25b712dc4ac8f0b"
+source = "git+https://github.com/Alakazam-211/postal-bot?rev=10aff81e3ae9f777e9f141364267e896115686ee#10aff81e3ae9f777e9f141364267e896115686ee"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",

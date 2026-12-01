@@ -53,6 +53,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - A migration file's top-level COMMIT, ROLLBACK or `DECLARE … WITH HOLD` is refused (an outer `BEGIN; … COMMIT;` is fine), and a file that doesn't parse as SQL is refused with the parser's message.
 - A query with the wrong number of values says so: "wrong number of parameters: the statement takes 2, 1 given".
 
+### Postal
+- Postal addresses can carry a partner's brand code (handle::name.code.postal.bot); every card shows the full address.
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

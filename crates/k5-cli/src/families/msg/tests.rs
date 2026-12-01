@@ -720,6 +720,8 @@ fn addresses() {
     assert!(is_postal("a::abc.postal.bot"));
     assert!(is_postal("A-1_::a-b.POSTAL.bot"));
     assert!(is_postal("a::z3.postal.bot"), "z3 is a live label");
+    assert!(is_postal("Rae::Lab1.ZZ9.postal.bot"), "a partner brand's address is Postal mail, not a server");
+    assert!(!is_postal("rae::lab1.k5.postal.bot"), "a reserved code");
     for not in [
         "::abc.postal.bot",
         "-a::abc.postal.bot",

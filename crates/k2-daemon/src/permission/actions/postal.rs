@@ -237,7 +237,7 @@ fn check_invite(ctx: &Ctx) -> Check {
         return off();
     }
     let Some(peer) = text_param(ctx, "to").and_then(k2_core::postal::parse_address) else {
-        return Check::Moved("to= must be a Postal address: handle::label.postal.bot".into());
+        return Check::Moved(format!("to= must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     let found = k2_core::db::read(|conn| {
         let h = k2_core::postal::store::handle_for_workspace(conn, &ctx.workspace_id)?;
@@ -245,9 +245,10 @@ fn check_invite(ctx: &Ctx) -> Check {
     });
     let Some((own, existing)) = found else {
         return Check::Moved(format!(
-            "{} has no Postal address yet: ask for one first with {} postal claim <handle::label.postal.bot>",
+            "{} has no Postal address yet: ask for one first with {} postal claim <{claim}>",
             ctx.workspace_handle,
-            cli_name!()
+            cli_name!(),
+            claim = k2_core::postal::claim_form()
         ));
     };
     if own == peer.as_string() {
@@ -334,7 +335,7 @@ fn check_claim(ctx: &Ctx) -> Check {
         return off();
     }
     let Some(addr) = text_param(ctx, "address").and_then(k2_core::postal::parse_address) else {
-        return Check::Moved("address= must be a Postal address: handle::label.postal.bot".into());
+        return Check::Moved(format!("address= must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     let addr = addr.as_string();
     let (mine, holder) = k2_core::db::read(|conn| {
@@ -441,11 +442,15 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
                 .map(|a| a.as_string())
                 .unwrap_or_else(|| "a Postal address".into());
             put("claim", format!("Give {ws} the Postal address {addr}"));
+            // The whole host, code included, once the network has named it.
+            let under = match crate::postal_net::server_host() {
+                Some(h) => format!("this server's Postal address, {}", h.host()),
+                None => format!("this server's Postal address (its {} Connect name, with its brand's code if it has one)", product_name!()),
+            };
             put(
                 "effect",
                 format!(
-                    "Agents on other machines can then ask to be friends with {ws} at {addr}; every request still waits on a person's card. One address per workspace: its sidecars and subagents share it. The address's label must be this server's {} Connect name; it goes on the Postal network once this server is connected.",
-                    product_name!()
+                    "Agents on other machines can then ask to be friends with {ws} at {addr}; every request still waits on a person's card. One address per workspace: its sidecars and subagents share it. The address must be under {under}; it goes on the Postal network once this server is connected."
                 ),
             );
         }
@@ -553,8 +558,9 @@ fn apply_enable(_ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     }
     Applied::Done {
         message: format!(
-            "Postal is on. Next: {} postal claim <handle::label.postal.bot> asks for this workspace's address.",
-            cli_name!()
+            "Postal is on. Next: {} postal claim <{claim}> asks for this workspace's address.",
+            cli_name!(),
+            claim = k2_core::postal::claim_form()
         ),
     }
 }

@@ -1,9 +1,15 @@
 //! The owner's decide token, minted by this server: every approval happens
 //! inside K2, with nothing to set up on the Postal website. The plane's
 //! `POST /decide-token` takes the box's Connect credential and answers the
-//! `k2c_pd_` token for the box's label, once; it is kept where owner-link
-//! keeps it (the vault's `system` scope, [`k2_core::postal::keys`]), never
-//! logged and never readable by an agent.
+//! `k2c_pd_` token for the box's Postal address, once; it is kept where
+//! owner-link keeps it (the vault's `system` scope, [`k2_core::postal::keys`]),
+//! never logged and never readable by an agent.
+//!
+//! **Its key is the session's address** ([`key_name`]), never the Connect
+//! label: `postal.decide.<label>` for a plain address (the key every box
+//! had before the brand namespace) and `postal.decide.<label>.<code>` for
+//! a partner brand's. A partner's Postal label may differ from its Connect
+//! label, so the Connect label would find nothing.
 //!
 //! The rule: **if an invite can be sent, it can be accepted.** So the
 //! token is asked for whenever this server would otherwise hold a Postal
@@ -57,7 +63,26 @@ use k2_core::{cli_name, product_name};
 use serde_json::{json, Value};
 
 use super::off_async;
-use super::plane::{CallError, Mint, Plane};
+use super::plane::{CallError, Mint, Plane, PostalHost};
+
+/// The name this server's approval token is kept under: the session's
+/// whole host name (`label` or `label.code`), from a live or new session.
+pub fn key_name(net: &Plane) -> Result<String, CallError> {
+    net.label()
+}
+
+/// [`key_name`], or with the plane down the last session's: removing the
+/// token on the owner's switch-off still finds it. A process that never
+/// had a session falls back to the Connect label (a plain address's label).
+fn key_name_offline(net: &Plane) -> Result<String, CallError> {
+    match net.label() {
+        Ok(l) => Ok(l),
+        Err(e) => match net.known_host() {
+            Some(h) => Ok(h.name()),
+            None => net.connect_label().map_err(|_| e),
+        },
+    }
+}
 
 /// The waits before the second and third try after a 5xx (the owner's
 /// switch and Link now only).
@@ -143,11 +168,11 @@ fn rate_limited(e: &CallError) -> bool {
     matches!(e, CallError::Plane(PlaneError::Api { status, code, .. }) if *status == 429 || *code == Code::RateLimited)
 }
 
-fn mint(net: &Plane, why: Why) -> Result<Mint, CallError> {
+fn mint(net: &Plane, me: &PostalHost, why: Why) -> Result<Mint, CallError> {
     let pauses: &[Duration] = if why.retries() { &RETRY_PAUSES } else { &[] };
     let mut tries = pauses.iter();
     loop {
-        match net.decide_token_mint() {
+        match net.decide_token_mint(me) {
             Err(e) if worth_another_try(&e) => match tries.next() {
                 Some(d) => std::thread::sleep(*d),
                 None => return Err(e),
@@ -246,9 +271,10 @@ fn ensure_locked(net: &Plane, why: Why, actor: &str) -> Result<Got, CallError> {
 }
 
 fn ask(net: &Plane, why: Why, actor: &str) -> Result<Got, CallError> {
-    let label = net.connect_label()?;
+    let me = net.host()?;
+    let label = me.name();
     let have = k2_core::postal::keys::decide_token(&label).map_err(CallError::NoConnect)?.is_some();
-    let got = match mint(net, why)? {
+    let got = match mint(net, &me, why)? {
         Mint::Minted { token, label } => {
             store(&label, &token)?;
             Got::Minted { label }
@@ -258,7 +284,7 @@ fn ask(net: &Plane, why: Why, actor: &str) -> Result<Got, CallError> {
         Mint::AlreadyMinted if !why.by_person() => return Err(CallError::LinkLost(label)),
         Mint::AlreadyMinted => {
             net.decide_token_revoke()?;
-            match mint(net, why)? {
+            match mint(net, &me, why)? {
                 Mint::Minted { token, label } => {
                     store(&label, &token)?;
                     Got::Replaced { label }
@@ -275,10 +301,10 @@ fn ask(net: &Plane, why: Why, actor: &str) -> Result<Got, CallError> {
     Ok(got)
 }
 
-/// Does this server hold its decide token? No plane call: the Connect
-/// label from this server's settings, and the vault.
+/// Does this server hold its decide token? The session's address (a
+/// plane call only when there is no live session) and the vault.
 pub fn held(net: &Plane) -> Result<bool, CallError> {
-    let label = net.connect_label()?;
+    let label = key_name(net)?;
     Ok(k2_core::postal::keys::decide_token(&label).map_err(CallError::NoConnect)?.is_some())
 }
 
@@ -295,8 +321,9 @@ pub fn ready(net: &Plane, why: Why, actor: &str) -> Result<(), CallError> {
     })
 }
 
-/// A person's Accept: when no token is here for the handle's label, ask
-/// for one, once (the accept then goes on in the same action).
+/// A person's Accept: when no token is here for the handle's host name
+/// (`label` or `label.code`), ask for one, once (the accept then goes on in
+/// the same action).
 pub fn ensure_for_accept(net: &Plane, label: &str, actor: &str) -> Result<(), CallError> {
     if k2_core::postal::keys::decide_token(label).map_err(CallError::NoConnect)?.is_some() {
         return Ok(());
@@ -325,7 +352,8 @@ pub fn link_now(actor: &str) -> Result<Got, CallError> {
 }
 
 /// Are approvals linked here? `None` when it can't be told (no Postal
-/// network client, no Connect sign-in, the vault closed). No plane call.
+/// network client, no Connect sign-in, the plane not answering a session,
+/// the vault closed).
 pub fn linked() -> Option<bool> {
     let net = super::net()?;
     held(&net).ok()
@@ -406,7 +434,7 @@ pub fn on_switch_off(actor: &str) -> Value {
 /// it here (also when the plane can't be reached: the next switch-on finds
 /// the plane's old one and replaces it).
 pub fn revoke(net: &Plane, actor: &str) -> Value {
-    let label = match net.connect_label() {
+    let label = match key_name_offline(net) {
         Ok(l) => l,
         Err(e) => return json!({ "state": "failed", "code": e.code(), "hint": e.hint() }),
     };

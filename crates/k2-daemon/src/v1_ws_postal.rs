@@ -57,7 +57,7 @@ pub(crate) fn handle(principal: &V1Principal, project_path: &str, v: &serde_json
         );
     };
     let Some(from) = v.get("from").and_then(|x| x.as_str()).and_then(k2_core::postal::parse_address) else {
-        return refuse("400 Bad Request", "bad_postal_address", "from must be a Postal address: handle::label.postal.bot");
+        return refuse("400 Bad Request", "bad_postal_address", &format!("from must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     if v.get("command").and_then(|x| x.as_str()).is_some_and(|c| !c.trim().is_empty()) {
         return refuse("400 Bad Request", "postal_no_command", "a Postal message is never a command");

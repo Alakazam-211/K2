@@ -72,6 +72,12 @@ pub fn net() -> Option<Arc<Plane>> {
     g.clone()
 }
 
+/// This server's Postal address host as the last session named it (no
+/// plane call, and no plane made: `None` before a session).
+pub fn server_host() -> Option<plane::PostalHost> {
+    NET.lock().unwrap_or_else(|p| p.into_inner()).clone()?.known_host()
+}
+
 /// Tests: talk to another plane.
 pub fn install(p: Arc<Plane>) {
     *NET.lock().unwrap_or_else(|p| p.into_inner()) = Some(p);
@@ -359,12 +365,13 @@ pub fn kick() -> Result<(), CallError> {
 }
 
 /// The owner's postal-decide link: start the device grant for this box's
-/// label and poll it in the background until the owner approves (the token
-/// goes to the vault) or it ends.
+/// Postal address and poll it in the background until the owner approves
+/// (the token goes to the vault, under the address's host name) or it ends.
 pub fn owner_link_start() -> Result<serde_json::Value, CallError> {
     let net = net().ok_or_else(|| CallError::Transport("no Postal plane client".into()))?;
-    let label = net.label()?;
-    let (device, user, url, interval) = net.owner_link_start(&label)?;
+    let me = net.host()?;
+    let label = me.name();
+    let (device, user, url, interval) = net.owner_link_start(&me)?;
     let poll_label = label.clone();
     let _ = std::thread::Builder::new().name("postal-owner-link".into()).spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(15 * 60);
@@ -386,7 +393,7 @@ pub fn owner_link_start() -> Result<serde_json::Value, CallError> {
             }
         }
     });
-    Ok(serde_json::json!({ "ok": true, "label": label, "url": url, "userCode": user, "interval": interval }))
+    Ok(serde_json::json!({ "ok": true, "label": label, "address": me.host(), "url": url, "userCode": user, "interval": interval }))
 }
 
 /// Is the owner's decide token linked for this box's label?
@@ -405,3 +412,7 @@ mod wake_tests;
 #[cfg(test)]
 #[path = "short_label_tests.rs"]
 mod short_label_tests;
+
+#[cfg(test)]
+#[path = "brand_ns_tests.rs"]
+mod brand_ns_tests;

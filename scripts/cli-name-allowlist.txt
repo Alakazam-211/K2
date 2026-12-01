@@ -148,7 +148,7 @@
 1 value cli/src/firewall.sh keeper: wire; the firewall status's upstream.managedBy (firewall/routes.rs:497)
 1 value cli/src/hostchat-voice.sh keeper: wire; the Sew enable request's identity (--identity, sew/routes.rs:463)
 1 value cli/src/prelude.sh debt: command (1 line); B4
-1 value cli/src/remote-target.sh keeper: wire; Postal plane reserved DNS label, mirrors the plane's list, not the CLI name
+2 value cli/src/remote-target.sh keeper: wire; Postal plane reserved DNS label, mirrors the plane's list, and postal-sdk's reserved brand codes (k2, k5), not the CLI name
 1 value cli/src/schema-head.sh debt: command (1 line); B8
 1 value cli/src/study-app-api.sh keeper: wire; the refusal registry's who, written here by contract-gen from k2-core (refusals/mod.rs:54)
 1 value cli/src/thread.sh keeper: wire; the Thread item's sender when no workspace handle is found (OverlayDoc.from)
@@ -263,7 +263,7 @@
 1 value crates/k5-cli/src/families/hostchat.rs keeper: wire; the Sew enable request's identity (--identity, sew/routes.rs:463), as the shell's
 1 value crates/k5-cli/src/families/hostmail/admin.rs keeper: wire; the cert owner the daemon's /cli/mail/status answer sends
 1 value crates/k5-cli/src/families/hostmail/cert.rs keeper: wire; the cert owner and the outbound setBy the daemon's mail routes send (/cli/mail/cert/owner, /cli/mail/outbound)
-1 value crates/k5-cli/src/families/postal.rs keeper: wire; a label the Postal plane reserves (its list), never the command
+2 value crates/k5-cli/src/families/postal.rs keeper: wire; a label the Postal plane reserves (its list), and postal-sdk's reserved brand codes (k2, k5), never the command
 1 value crates/k5-cli/src/families/schema.rs keeper: wire; the --schema manifest's tool key, the CLI catalog's key that programs read (schema-head.sh prints the same)
 1 value crates/k5-cli/src/families/settings.rs keeper: wire; the agent mode the daemon's /cli/mode takes (k2 is a mode's name there, as cmd_settings sends it)
 1 value crates/k5-cli/src/families/zen/data.rs keeper: wire; the Garden access actor the daemon sends
@@ -274,7 +274,7 @@
 1 value src/renderer/components/Settings/sections/DomainsSection.tsx keeper: wire; the firewall's managedBy from the daemon
 1 value src/renderer/components/Settings/sections/GeneralSection.tsx keeper: inert; a search keyword, the k5 program's name for the k5 beta switch
 1 value src/renderer/components/Settings/sections/access-audit-words.ts keeper: stored; the audit log's actor, shown as the product name
-1 value src/renderer/components/Settings/sections/postal-api.ts keeper: wire; Postal plane reserved DNS label, mirrors the plane's list, not the CLI name
+2 value src/renderer/components/Settings/sections/postal-api.ts keeper: wire; Postal plane reserved DNS label, mirrors the plane's list, and postal-sdk's reserved brand codes (k2, k5), not the CLI name
 1 value src/renderer/components/Wiki/WikiGraph.tsx keeper: inert; the wiki page's own view mode
 1 value src/renderer/components/Wiki/WikiGraph3D.tsx keeper: inert; the wiki page's own view mode
 1 value src/renderer/components/Wiki/WikiNoteList.tsx keeper: inert; the wiki page's own view mode

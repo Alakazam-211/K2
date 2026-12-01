@@ -276,13 +276,35 @@ pub fn is_postal_label(l: &str) -> bool {
         && !RESERVED_LABELS.contains(&l)
 }
 
-/// `_is_postal_address`: `handle::label.postal.bot`, letters in any case.
+/// `_is_postal_code`: a partner brand's code, postal-sdk's rule: 2 to 16
+/// of a-z 0-9, a letter first, not a reserved code nor a reserved label.
+pub fn is_postal_code(c: &str) -> bool {
+    let b = c.as_bytes();
+    (2..=16).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit())
+        && !["k2", "k5", "postal", "bot", "dev", "test", "example", "invalid", "local", "localhost", "brand"].contains(&c)
+        && is_postal_label(c)
+}
+
+/// The label of `label.postal.bot` or `label.code.postal.bot` (the code
+/// checked by [`is_postal_code`]), lowercase.
+pub fn postal_host_label(host: &str) -> Option<&str> {
+    let rest = host.strip_suffix(".postal.bot")?;
+    match rest.split_once('.') {
+        None => Some(rest),
+        Some((label, code)) => is_postal_code(code).then_some(label),
+    }
+}
+
+/// `_is_postal_address`: `handle::label.postal.bot` or
+/// `handle::label.code.postal.bot`, letters in any case.
 pub fn is_postal_address(a: &str) -> bool {
     let a = a.to_ascii_lowercase();
     let Some((handle, rest)) = a.split_once("::") else {
         return false;
     };
-    let Some(label) = rest.strip_suffix(".postal.bot") else {
+    let Some(label) = postal_host_label(rest) else {
         return false;
     };
     let hb = handle.as_bytes();
@@ -1320,6 +1342,19 @@ mod tests {
         assert!(!is_postal_address("_a::initech.postal.bot"));
         assert!(!is_postal_address("a::-initech.postal.bot"));
         assert!(!is_postal_address("a:initech.postal.bot"));
+        // A partner brand's address: the code by postal-sdk's rule.
+        assert!(is_postal_address("Rae::Lab1.ZZ9.postal.bot"));
+        for bad in [
+            "rae::lab1.z.postal.bot",
+            "rae::lab1.9zz.postal.bot",
+            "rae::lab1.zz-9.postal.bot",
+            "rae::lab1.k5.postal.bot",
+            "rae::lab1.cert.postal.bot",
+            "rae::lab1.zz9.x1.postal.bot",
+            "rae::acme.zz9.postal.bot",
+        ] {
+            assert!(!is_postal_address(bad), "{bad}");
+        }
     }
 
     #[test]

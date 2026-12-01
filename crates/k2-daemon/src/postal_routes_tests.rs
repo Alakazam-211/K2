@@ -292,3 +292,47 @@ fn the_sdk_gate_records_and_never_decides() {
     K2Gate.rekey(&RekeyPending { local_handle: me, peer: "lab2::gamma.postal.bot".into(), old_fingerprint: "a".into(), new_fingerprint: "b".into() });
     assert_eq!(k2_core::db::read(|c| store::friend(c, &id2)).unwrap().status, "rekey_pending");
 }
+
+/// A partner brand's address (`handle::label.code.postal.bot`, test code
+/// zz9): claimed, invited and shown whole, code included; a handle under
+/// another address than this server's is said in the status the CLI prints
+/// (its note), never skipped silently; a brand code this build doesn't
+/// have is said too.
+#[test]
+fn a_partner_address_is_claimed_and_shown_whole() {
+    let kit = PostalKit::connected("initech");
+    kit.stub.partner_session("x7q2", "zz9");
+    let _on = switch_for_test(true);
+    let ws = seed_ws("pbr");
+    let other = seed_ws("pbs");
+    let addr = format!("{}::x7q2.zz9.postal.bot", ws.handle);
+    let (s, v) = call(CLAIM, Who::Owner, true, json!({ "workspace": ws.path, "address": addr.to_uppercase() }), &[]);
+    assert_eq!((s, v["handle"]["address"].as_str()), (200, Some(addr.as_str())), "{v}");
+    // The same label with no code is another address: claimed here, but
+    // not this server's.
+    let bare = format!("{}::x7q2.postal.bot", other.handle);
+    let (s, _) = call(CLAIM, Who::Owner, true, json!({ "workspace": other.path, "address": bare }), &[]);
+    assert_eq!(s, 200);
+    crate::postal_net::pairing::register_handles(&crate::postal_net::net().expect("the kit's plane")).expect("registers");
+    let (_, v) = call(STATUS, Who::Owner, false, Value::Null, &[("workspace", &ws.path)]);
+    assert_eq!((v["handle"]["address"].as_str(), v["handle"]["status"].as_str()), (Some(addr.as_str()), Some("claimed")), "{v}");
+    assert!(v["addressElsewhere"].is_null(), "{v}");
+    assert_eq!(v["plane"]["address"], "x7q2.zz9.postal.bot", "{v}");
+    let note = v["plane"]["note"].as_str().expect("note");
+    if k2_core::postal::brand_code() != Some("zz9") {
+        assert!(note.contains("This server's Postal address is x7q2.zz9.postal.bot, but this build's Postal code is"), "{note}");
+    }
+    let (_, v) = call(STATUS, Who::Owner, false, Value::Null, &[("workspace", &other.path)]);
+    assert_eq!(v["handle"]["status"], "local", "{v}");
+    let said = format!("{bare} is under x7q2.postal.bot, which isn't this server's Postal address (x7q2.zz9.postal.bot)");
+    assert!(v["addressElsewhere"].as_str().expect("said").starts_with(&said), "{v}");
+    assert!(v["plane"]["note"].as_str().expect("note").starts_with(&said), "the CLI prints it: {v}");
+    // A friend request to a partner address keeps the whole address.
+    let peer = "ops::globex.yy8.postal.bot";
+    let (s, v) = call(INVITE, Who::Owner, true, json!({ "workspace": ws.path, "to": "OPS::Globex.YY8.postal.bot" }), &[]);
+    assert_eq!((s, v["friend"]["peer"].as_str()), (200, Some(peer)), "{v}");
+    // A code of the wrong shape is refused, naming both forms.
+    let (s, v) = call(INVITE, Who::Owner, true, json!({ "workspace": ws.path, "to": "ops::globex.k5.postal.bot" }), &[]);
+    assert_eq!((s, v["error"]["code"].as_str()), (400, Some("bad_postal_address")), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains("handle::label.code.postal.bot"), "{v}");
+}

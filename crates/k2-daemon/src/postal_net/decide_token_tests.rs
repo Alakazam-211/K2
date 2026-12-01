@@ -42,6 +42,15 @@ fn minted(token: &str) -> (u16, Value) {
     (200, json!({ "token": token, "scope": "postal-decide", "label": LABEL, "minted_at": "2026-11-20T00:00:00Z" }))
 }
 
+/// A `/session` answer: a `pst_` and `fields` (label, code, host, ...).
+fn session_answer(fields: Value) -> Value {
+    let mut v = json!({ "token": "pst_0123456789abcdef0123456789abcdef", "expires_at": "2026-12-01T00:00:00Z" });
+    for (k, x) in fields.as_object().expect("an object") {
+        v[k] = x.clone();
+    }
+    v
+}
+
 fn plane_error(status: u16, code: &str) -> (u16, Value) {
     (status, json!({ "error": { "code": code, "message": "", "retry_after_s": 3600 } }))
 }
@@ -51,8 +60,14 @@ impl Transport for Arc<Stub> {
         assert_eq!(bearer, "k2c_connect_test", "the box's Connect credential, nothing else");
         assert_eq!(req.body.as_deref(), Some("{}"));
         let path = req.path.strip_prefix("/api/postal/v1").expect("a v1 path").to_string();
-        self.calls.lock().unwrap().push(path.clone());
         let mut a = self.answers.lock().unwrap();
+        // The session names this box's Postal address (the approval
+        // token's key): the old shape, the label only, unless scripted.
+        // Not kept in `calls`: the tests count decide-token calls.
+        if path == "/session" && !a.contains_key("/session") {
+            return Ok((200, session_answer(json!({ "label": LABEL })).to_string().into_bytes()));
+        }
+        self.calls.lock().unwrap().push(path.clone());
         let list = a.get_mut(path.as_str()).unwrap_or_else(|| panic!("no answer scripted for {path}"));
         let (s, v) = if list.len() > 1 { list.remove(0) } else { list[0].clone() };
         Ok((s, v.to_string().into_bytes()))
@@ -405,4 +420,76 @@ fn a_switch_on_that_fails_says_why_without_a_web_page() {
     assert!(hint.contains("Link now"), "{hint}");
     no_web_page(hint);
     assert_eq!(b.stub.calls(), ["/decide-token"]);
+}
+
+// ── The brand namespace: the token's key is the session's address ──
+
+/// A partner brand's box: Connect label `initech`, Postal address
+/// `x7q2.zz9.postal.bot` (a neutral Postal label under the test code).
+fn partner_session(b: &Box1) {
+    for k in ["x7q2.zz9", "x7q2", "other.zz9"] {
+        k2_core::postal::keys::clear_decide_token(k).expect("a clean slate");
+    }
+    b.stub.script(
+        "/session",
+        vec![(200, session_answer(json!({ "label": "x7q2", "code": "zz9", "host": "x7q2.zz9.postal.bot", "server_label": LABEL, "aliases": [] })))],
+    );
+}
+
+fn stored_for(key: &str) -> Option<String> {
+    k2_core::postal::keys::decide_token(key).expect("the vault answers")
+}
+
+/// Bite: the key was the Connect label (`postal.decide.initech`); a
+/// partner box's handles are under `x7q2.zz9`, so its confirm would never
+/// find the token.
+#[test]
+fn a_partner_boxs_token_is_kept_under_its_whole_postal_host_not_its_connect_label() {
+    let (b, _g) = setup(false);
+    partner_session(&b);
+    // The plane's answer names the Connect label (an older plane): it is
+    // this box's, and the token goes under the session's address.
+    b.stub.script("/decide-token", vec![minted(TOKEN_A)]);
+    let v = switch(true);
+    assert_eq!((v["decideToken"]["state"].as_str(), v["decideToken"]["label"].as_str()), (Some("minted"), Some("x7q2.zz9")), "{v}");
+    assert_eq!(stored_for("x7q2.zz9").as_deref(), Some(TOKEN_A));
+    assert_eq!(stored(), None, "nothing under the Connect label");
+    assert_eq!(stored_for("x7q2"), None, "nor under the Postal label alone");
+    assert!(held(&net()).expect("held"), "held: found under the session's address");
+    assert_eq!(audits()[0].2, "label=x7q2.zz9 minted (Postal turned on)");
+    assert_eq!(notices_for("Postal approvals linked for x7q2.zz9").len(), 1);
+    // A person's Accept for a handle there finds it: no second mint.
+    ensure_for_accept(&net(), "x7q2.zz9", "owner").expect("linked");
+    assert_eq!(b.stub.calls(), ["/decide-token"]);
+    // Off: revoked, and removed from the same key.
+    b.stub.script("/decide-token/revoke", vec![(200, json!({ "revoked": 1 }))]);
+    let v = switch(false);
+    assert_eq!((v["decideToken"]["state"].as_str(), v["decideToken"]["label"].as_str()), (Some("revoked"), Some("x7q2.zz9")), "{v}");
+    assert_eq!(stored_for("x7q2.zz9"), None);
+}
+
+/// A plain box keeps the key it always had: `postal.decide.<label>`.
+#[test]
+fn a_plain_boxs_key_is_unchanged_by_the_new_session_fields() {
+    let (b, _g) = setup(false);
+    b.stub.script("/session", vec![(200, session_answer(json!({ "label": LABEL, "code": null, "host": "initech.postal.bot", "server_label": LABEL, "aliases": [] })))]);
+    b.stub.script("/decide-token", vec![minted(TOKEN_A)]);
+    assert_eq!(switch(true)["decideToken"]["label"], "initech");
+    assert_eq!(stored().as_deref(), Some(TOKEN_A));
+    assert_eq!(k2_core::postal::keys::decide_name(LABEL), "postal.decide.initech");
+}
+
+/// A token the plane says is for another address is never stored.
+#[test]
+fn a_token_for_another_postal_address_is_refused() {
+    let (b, _g) = setup(false);
+    partner_session(&b);
+    b.stub.script(
+        "/decide-token",
+        vec![(200, json!({ "token": TOKEN_A, "scope": "postal-decide", "label": "other", "code": "zz9", "host": "other.zz9.postal.bot" }))],
+    );
+    let v = switch(true);
+    assert_eq!(v["decideToken"]["state"], "failed", "{v}");
+    assert_eq!((stored_for("other.zz9"), stored_for("x7q2.zz9"), stored()), (None, None, None));
+    assert!(audits().is_empty(), "nothing minted here");
 }

@@ -347,7 +347,15 @@ fn plane_with(retrying: bool) -> Value {
             None => "Not connected to the Postal network yet (it connects within a minute of Postal being on).".to_string(),
         }
     };
+    // This server's whole Postal address, and a brand code that isn't the
+    // one the network has for it (said, not hidden).
+    let host = crate::postal_net::server_host();
+    let note = match host.as_ref().and_then(crate::postal_net::plane::code_mismatch) {
+        Some(why) => format!("{note} {why}"),
+        None => note,
+    };
     json!({
+        "address": host.map(|h| h.host()),
         "connected": connected,
         "state": if connected { "connected" } else { k2_core::postal::gate::NOT_YET },
         "problem": problem.as_ref().map(|p| p.code.clone()),
@@ -371,14 +379,23 @@ fn status(who: &Who, ws: &Ws) -> CliResponse {
         let c = h.as_ref().map(|h| store::counts(conn, &h.id)).unwrap_or((0, 0, 0));
         (h, c)
     });
+    let mut plane = plane_with(retrying);
+    // A handle under another address than this server's: said, never
+    // skipped silently (the CLI prints the note).
+    let elsewhere = handle.as_ref().and_then(|h| crate::postal_net::pairing::elsewhere(&h.address));
+    if let Some(why) = &elsewhere {
+        let note = format!("{why} {}", plane["note"].as_str().unwrap_or_default());
+        plane["note"] = json!(note.trim_end());
+    }
     ok(json!({
         "ok": true,
         "state": "on",
         "workspace": ws.json(),
         "handle": handle,
+        "addressElsewhere": elsewhere,
         "counts": { "accepted": counts.0, "pendingIn": counts.1, "pendingOut": counts.2 },
         "ownerLinked": if k2_core::postal::gate::network_available() { crate::postal_net::owner_linked() } else { None },
-        "plane": plane_with(retrying),
+        "plane": plane,
     }))
 }
 
@@ -440,7 +457,7 @@ fn people_only(what: &str) -> CliResponse {
 
 fn claim(who: &Who, ws: &Ws, address: Option<&str>, why: Option<&str>) -> CliResponse {
     let Some(addr) = address.and_then(k2_core::postal::parse_address) else {
-        return err("400 Bad Request", "bad_postal_address", "address must be a Postal address: handle::label.postal.bot");
+        return err("400 Bad Request", "bad_postal_address", format!("address must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     if let Some((_, session)) = who.passport() {
         // An agent asks its person (Rosson 2026-11-18): a postal.claim card.
@@ -505,7 +522,7 @@ pub(crate) fn claim_as(who: &Who, ws_id: &str, address: &str) -> CliResponse {
     }
     let Some(ws) = ws_of_id(ws_id) else { return store_err(StoreError::NotFound) };
     let Some(addr) = k2_core::postal::parse_address(address) else {
-        return err("400 Bad Request", "bad_postal_address", "address must be a Postal address: handle::label.postal.bot");
+        return err("400 Bad Request", "bad_postal_address", format!("address must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     if let Err(r) = accept_ready(who, false) {
         return r;
@@ -519,7 +536,7 @@ fn handle_of(ws: &Ws) -> Result<store::Handle, CliResponse> {
 
 fn invite(who: &Who, ws: &Ws, to: Option<&str>, why: Option<&str>) -> CliResponse {
     let Some(peer) = to.and_then(k2_core::postal::parse_address) else {
-        return err("400 Bad Request", "bad_postal_address", "to must be a Postal address: handle::label.postal.bot");
+        return err("400 Bad Request", "bad_postal_address", format!("to must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     let handle = match handle_of(ws) {
         Ok(h) => h,
@@ -528,8 +545,9 @@ fn invite(who: &Who, ws: &Ws, to: Option<&str>, why: Option<&str>) -> CliRespons
                 "404 Not Found",
                 "postal_no_address",
                 format!(
-                    "this workspace has no Postal address yet: ask for one first with {} postal claim <handle::label.postal.bot> (a card for your person)",
-                    cli_name!()
+                    "this workspace has no Postal address yet: ask for one first with {} postal claim <{claim}> (a card for your person)",
+                    cli_name!(),
+                    claim = k2_core::postal::claim_form()
                 ),
             )
         }
@@ -619,7 +637,7 @@ pub(crate) fn invite_as(who: &Who, ws_id: &str, to: &str, note: Option<&str>) ->
     }
     let Some(ws) = ws_of_id(ws_id) else { return store_err(StoreError::NotFound) };
     let Some(peer) = k2_core::postal::parse_address(to) else {
-        return err("400 Bad Request", "bad_postal_address", "to must be a Postal address: handle::label.postal.bot");
+        return err("400 Bad Request", "bad_postal_address", format!("to must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     let h = match handle_of(&ws) {
         Ok(h) => h,
@@ -723,7 +741,7 @@ pub(crate) fn confirm_with_code(who: &Who, ws: &Ws, id: &str, code: Option<&str>
         return err("503 Service Unavailable", "postal_unreachable", "this server has no Postal network client");
     };
     // A person's Accept with no decide token here asks the plane for one, once.
-    let label = k2_core::postal::parse_address(&handle.address).map(|a| a.label).unwrap_or_default();
+    let label = k2_core::postal::parse_address(&handle.address).map(|a| a.host_name()).unwrap_or_default();
     // Got, the accept goes on below in this same action.
     if let Err(e) = crate::postal_net::decide_token::ensure_for_accept(&net, &label, &actor(who)) {
         let status = if e.is_retryable() { "503 Service Unavailable" } else { "409 Conflict" };
@@ -798,7 +816,7 @@ fn tighten(who: &Who, ws: &Ws, block: bool, peer: Option<&str>) -> CliResponse {
         return people_only(if block { "blocking an address" } else { "removing a friend" });
     }
     let Some(peer) = peer.and_then(k2_core::postal::parse_address) else {
-        return err("400 Bad Request", "bad_postal_address", "peer must be a Postal address: handle::label.postal.bot");
+        return err("400 Bad Request", "bad_postal_address", format!("peer must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     let handle = match handle_of(ws) {
         Ok(h) => h,
@@ -945,7 +963,7 @@ fn send(who: &Who, ws: &Ws, to: Option<&str>, text: Option<&str>, wake: bool) ->
         Err(r) => return r,
     };
     let Some(to) = to else {
-        return err("400 Bad Request", "usage", "to is the Postal address: handle::label.postal.bot");
+        return err("400 Bad Request", "usage", format!("to is the Postal address: {}", k2_core::postal::ADDRESS_FORMS));
     };
     let actor = match who.passport() {
         Some(_) => format!("agent:{}", ws.handle),
@@ -986,7 +1004,7 @@ fn route(who: &Who, ws: &Ws, v: &Value) -> CliResponse {
         None => None,
         Some(a) => {
             let Some(peer) = k2_core::postal::parse_address(a) else {
-                return err("400 Bad Request", "bad_postal_address", "friend must be a Postal address: handle::label.postal.bot");
+                return err("400 Bad Request", "bad_postal_address", format!("friend must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS));
             };
             match k2_core::db::read(|conn| store::friend_by_peer(conn, &handle.id, &peer.as_string())) {
                 Some(f) => Some(f),

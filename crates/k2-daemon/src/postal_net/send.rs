@@ -66,7 +66,7 @@ pub fn holds_secret(text: &str, redact: impl Fn(&str) -> String) -> bool {
 /// Check and queue one message from `h` (the caller's own address).
 pub fn queue(h: &store::Handle, to: &str, text: &str, wake: bool, actor: &str, sender_ws: Option<&str>) -> Result<Outgoing, Refused> {
     let Some(peer) = k2_core::postal::parse_address(to) else {
-        return Err(refused("400 Bad Request", "bad_postal_address", "to must be a Postal address: handle::label.postal.bot"));
+        return Err(refused("400 Bad Request", "bad_postal_address", format!("to must be a Postal address: {}", k2_core::postal::ADDRESS_FORMS)));
     };
     let peer = peer.as_string();
     let text = text.trim_end();

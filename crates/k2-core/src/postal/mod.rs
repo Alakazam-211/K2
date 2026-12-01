@@ -32,8 +32,10 @@
 //! **Waits on others (never pretended):** live delivery to a K2 box
 //! (`<label>.postal.bot` routed to its tunnel, the plane's P-6, K2 Web):
 //! until then every message goes by the plane's hold. The address grammar
-//! here matches p5's `PostalAddr` so both sides parse one identity the
-//! same way.
+//! is postal-sdk's (`handle::label.postal.bot`, or a partner brand's
+//! `handle::label.code.postal.bot`), so every side parses one identity the
+//! same way. Two addresses are the same only when their whole hosts are
+//! (label and code), and people always see the whole address.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -73,8 +75,29 @@ pub fn new_id() -> String {
     ulid::Ulid::new().to_string()
 }
 
-/// The Postal network's zone: every address is `handle::<label>.postal.bot`.
+/// The Postal network's zone: every address is `handle::<label>.postal.bot`
+/// or, for a partner brand, `handle::<label>.<code>.postal.bot`.
 pub const DOMAIN: &str = "postal.bot";
+
+/// This build's Postal code: the brand file's `[mail] postal_code`, and
+/// only that (never an agent's or a person's input). None for ours: plain
+/// `handle::label.postal.bot` addresses.
+pub fn brand_code() -> Option<&'static str> {
+    crate::brand::POSTAL_CODE
+}
+
+/// The two address forms, for an answer that refuses one.
+pub const ADDRESS_FORMS: &str = "handle::label.postal.bot, or handle::label.code.postal.bot for a partner brand's server";
+
+/// The form of an address a workspace on this server claims:
+/// `handle::label.postal.bot`, or with this build's code
+/// `handle::label.<code>.postal.bot`.
+pub fn claim_form() -> String {
+    match brand_code() {
+        Some(c) => format!("handle::label.{c}.{DOMAIN}"),
+        None => format!("handle::label.{DOMAIN}"),
+    }
+}
 
 /// The `/boot-status` feature key that says K2 builds the Postal label on
 /// the `/v1` door itself (P16(c)): p5 then sends the raw body, not its own
@@ -95,15 +118,53 @@ pub fn link_label(slug: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Address {
     pub handle: String,
-    /// The enrolled server's label (`initech` in `initech.postal.bot`).
+    /// The server's label on Postal (`initech` in `initech.postal.bot`).
+    /// Never compared alone: [`Address::host_name`] is who the server is.
     pub label: String,
+    /// A partner brand's code (`zz9` in `initech.zz9.postal.bot`); None
+    /// for a plain server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl Address {
-    /// `handle::label.postal.bot`.
+    /// `handle::label.postal.bot` or `handle::label.code.postal.bot`.
     pub fn as_string(&self) -> String {
-        format!("{}::{}.{DOMAIN}", self.handle, self.label)
+        format!("{}::{}", self.handle, self.host())
     }
+
+    /// The host without the zone: `label`, or `label.code` (the key a
+    /// server's Postal approval token is kept under).
+    pub fn host_name(&self) -> String {
+        host_name_of(&self.label, self.code.as_deref())
+    }
+
+    /// `label.postal.bot` or `label.code.postal.bot`.
+    pub fn host(&self) -> String {
+        format!("{}.{DOMAIN}", self.host_name())
+    }
+
+    /// postal-sdk's form of it (what is signed and sealed).
+    pub fn sdk(&self) -> Option<sdk::address::Address> {
+        sdk::address::Address::parse(&self.as_string()).ok()
+    }
+}
+
+/// `label` or `label.code`: a server's host without the zone.
+pub fn host_name_of(label: &str, code: Option<&str>) -> String {
+    match code {
+        Some(c) => format!("{label}.{c}"),
+        None => label.to_string(),
+    }
+}
+
+/// Parse a server's Postal host, `label[.code].postal.bot` (or the same
+/// without the zone), by postal-sdk's rule: `(label, code)`.
+pub fn parse_host(host: &str) -> Option<(String, Option<String>)> {
+    let host = host.trim().to_ascii_lowercase();
+    let host = host.strip_suffix(&format!(".{DOMAIN}")).unwrap_or(host.as_str()).to_string();
+    let a = parse_address(&format!("h::{host}.{DOMAIN}"))?;
+    Some((a.label, a.code))
 }
 
 impl std::fmt::Display for Address {
@@ -178,22 +239,22 @@ pub fn is_label(label: &str) -> bool {
         && !RESERVED_LABEL_PREFIXES.iter().any(|p| label.starts_with(p))
 }
 
-/// Parse `handle::label.postal.bot` (p5's grammar: handle `[a-z0-9][a-z0-9_-]*`,
-/// label as [`is_label`], both lowercased). Anything else, an `@`, a
-/// `*.k2.dev` host or a nested name included, is `None`.
+/// Parse `handle::label.postal.bot` or `handle::label.code.postal.bot`,
+/// trimmed and lowercased, by postal-sdk's grammar (handle
+/// `[a-z0-9][a-z0-9_-]*`, the code `sdk::address::is_code`), the label also
+/// by [`is_label`] (not reserved). Anything else, an `@`, a `*.k2.dev` host
+/// or a deeper nested name included, is `None`.
 pub fn parse_address(input: &str) -> Option<Address> {
     let input = input.trim();
     if input.contains('@') || input.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return None;
     }
-    let (handle, host) = input.split_once("::")?;
-    if host.contains("::") {
-        return None;
-    }
-    let handle = handle.to_ascii_lowercase();
-    let host = host.to_ascii_lowercase();
-    let label = host.strip_suffix(DOMAIN)?.strip_suffix('.')?;
-    (is_handle(&handle) && is_label(label)).then(|| Address { handle, label: label.to_string() })
+    let a = sdk::address::Address::parse(&input.to_ascii_lowercase()).ok()?;
+    (is_handle(a.handle()) && is_label(a.label())).then(|| Address {
+        handle: a.handle().to_string(),
+        label: a.label().to_string(),
+        code: a.code().map(str::to_string),
+    })
 }
 
 /// Does `s` name a Postal address (for routing and teaching lines)?
@@ -220,7 +281,7 @@ mod tests {
     #[test]
     fn addresses_parse_like_p5() {
         let a = parse_address("Scout::Initech.Postal.Bot").expect("parses");
-        assert_eq!(a, Address { handle: "scout".into(), label: "initech".into() });
+        assert_eq!(a, Address { handle: "scout".into(), label: "initech".into(), code: None });
         assert_eq!(a.to_string(), "scout::initech.postal.bot");
         assert_eq!(parse_address("  ops_2-x::k2n-lab.postal.bot ").expect("trims").to_string(), "ops_2-x::k2n-lab.postal.bot");
         for bad in [
@@ -245,6 +306,54 @@ mod tests {
         }
         assert!(parse_address(&format!("{}::initech.postal.bot", "a".repeat(64))).is_some());
         assert!(parse_address(&format!("{}::initech.postal.bot", "a".repeat(65))).is_none());
+    }
+
+    /// A partner brand's address carries its code: parsed, compared and
+    /// shown whole, never by its label alone.
+    #[test]
+    fn partner_addresses_carry_the_code_everywhere() {
+        let a = parse_address("Rae::Lab1.ZZ9.Postal.Bot").expect("a partner address parses");
+        assert_eq!(a, Address { handle: "rae".into(), label: "lab1".into(), code: Some("zz9".into()) });
+        assert_eq!(a.to_string(), "rae::lab1.zz9.postal.bot");
+        assert_eq!((a.host_name(), a.host()), ("lab1.zz9".to_string(), "lab1.zz9.postal.bot".to_string()));
+        let plain = parse_address("rae::lab1.postal.bot").expect("the plain form parses");
+        assert_eq!((plain.code.as_deref(), plain.host_name()), (None, "lab1".to_string()));
+        assert_ne!(a, plain, "the same label under a code is another address");
+        assert_ne!(a.host_name(), plain.host_name());
+        assert_eq!(a.sdk().expect("the SDK takes it").code(), Some("zz9"));
+        assert_eq!(serde_json::to_value(&a).expect("json")["code"], "zz9");
+        assert!(serde_json::to_value(&plain).expect("json").get("code").is_none(), "a plain address keeps its old JSON");
+        for bad in [
+            "rae::lab1.z.postal.bot",
+            "rae::lab1.9zz.postal.bot",
+            "rae::lab1.zz-9.postal.bot",
+            "rae::lab1.k5.postal.bot",
+            "rae::lab1.cert.postal.bot",
+            "rae::lab1.zz9.x1.postal.bot",
+            "rae::acme.zz9.postal.bot",
+            "rae::.zz9.postal.bot",
+            "rae::lab1.zz9postal.bot",
+        ] {
+            assert!(parse_address(bad).is_none(), "{bad:?} must not parse");
+        }
+        assert_eq!(parse_host("Lab1.ZZ9.postal.bot"), Some(("lab1".into(), Some("zz9".into()))));
+        assert_eq!(parse_host("lab1.zz9"), Some(("lab1".into(), Some("zz9".into()))));
+        assert_eq!(parse_host("lab1.postal.bot"), Some(("lab1".into(), None)));
+        assert_eq!(parse_host("lab1.k5.postal.bot"), None);
+    }
+
+    /// The brand file's code rule (crates/k2-brand brand_file_mail.rs) is
+    /// the SDK's: every SDK-reserved code and label is reserved there, and
+    /// this build's own code (if any) is one the SDK parses.
+    #[test]
+    fn the_brand_code_rule_is_the_sdks() {
+        let brand = include_str!("../../../k2-brand/src/brand_file_mail.rs");
+        for w in sdk::address::RESERVED_CODES.iter().chain(sdk::address::RESERVED_LABELS) {
+            assert!(brand.contains(&format!("{w:?},")), "{w:?} is reserved in the brand file's rule too");
+        }
+        if let Some(c) = brand_code() {
+            assert!(sdk::address::is_code(c), "this build's Postal code {c:?} is one the SDK parses");
+        }
     }
 
     #[test]

@@ -46,6 +46,7 @@ impl PostalKit {
         let db = k2_core::db::scoped_for_test();
         k2_core::postal::keys::install(Arc::new(k2_core::postal::keys::MemorySecrets::default()));
         super::decide_token::reset_for_test();
+        super::pairing::forget_elsewhere_for_test();
         let stub = Arc::new(KitStub::new(label.unwrap_or("initech")));
         let credential: Box<dyn Fn() -> Result<(String, String), CallError> + Send + Sync> = match label {
             Some(l) => Box::new(move || Ok(("k2c_connect_test".to_string(), l.to_string()))),
@@ -66,6 +67,7 @@ impl Drop for PostalKit {
         // Before the fields drop: the env lock is still held here.
         super::forget_for_test();
         super::decide_token::reset_for_test();
+        super::pairing::forget_elsewhere_for_test();
     }
 }
 
@@ -76,21 +78,47 @@ pub(crate) struct KitStub {
     label: &'static str,
     answers: Mutex<HashMap<String, Vec<(u16, Value)>>>,
     calls: Mutex<Vec<(String, String)>>,
+    bodies: Mutex<Vec<(String, Value)>>,
 }
 
 impl KitStub {
     /// `/session` answers for `label`.
     pub(crate) fn new(label: &'static str) -> Self {
-        Self { label, answers: Mutex::new(HashMap::new()), calls: Mutex::new(Vec::new()) }
+        Self { label, answers: Mutex::new(HashMap::new()), calls: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()) }
     }
 
     pub(crate) fn script(&self, path: &str, answers: Vec<(u16, Value)>) {
         self.answers.lock().unwrap().insert(path.to_string(), answers);
     }
 
-    /// The paths called, in order.
+    /// `/session` answers K2 Web's whole shape for a partner brand's box:
+    /// Postal label `label` under `code` (the Connect label stays the kit's).
+    pub(crate) fn partner_session(&self, label: &str, code: &str) {
+        let host = format!("{label}.{code}.postal.bot");
+        self.script(
+            "/session",
+            vec![(
+                200,
+                json!({ "token": "pst_0123456789abcdef0123456789abcdef", "expires_at": "x", "label": label, "code": code, "host": host, "server_label": self.label, "aliases": [] }),
+            )],
+        );
+    }
+
+    /// The JSON bodies sent to `path`, in order.
+    pub(crate) fn bodies_of(&self, path: &str) -> Vec<Value> {
+        self.bodies.lock().unwrap().iter().filter(|c| c.0 == path).map(|c| c.1.clone()).collect()
+    }
+
+    /// The paths called, in order, but `/session`: the approval token's
+    /// key is the session's address, so finding it may make one (see
+    /// [`Self::sessions`]).
     pub(crate) fn paths(&self) -> Vec<String> {
-        self.calls.lock().unwrap().iter().map(|c| c.0.clone()).collect()
+        self.calls.lock().unwrap().iter().filter(|c| c.0 != "/session").map(|c| c.0.clone()).collect()
+    }
+
+    /// How many sessions were made.
+    pub(crate) fn sessions(&self) -> usize {
+        self.calls.lock().unwrap().iter().filter(|c| c.0 == "/session").count()
     }
 
     /// The bearer of the first call to `path`.
@@ -103,6 +131,9 @@ impl Transport for Arc<KitStub> {
     fn call(&self, bearer: &str, req: &Request) -> Result<Answer, String> {
         let path = req.path.strip_prefix("/api/postal/v1").expect("a v1 path").split('?').next().unwrap_or("").to_string();
         self.calls.lock().unwrap().push((path.clone(), bearer.to_string()));
+        if let Some(body) = req.body.as_deref().and_then(|b| serde_json::from_str::<Value>(b).ok()) {
+            self.bodies.lock().unwrap().push((path.clone(), body));
+        }
         let mut a = self.answers.lock().unwrap();
         let (s, v) = match a.get_mut(path.as_str()) {
             Some(list) if list.len() > 1 => list.remove(0),

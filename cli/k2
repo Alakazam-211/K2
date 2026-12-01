@@ -4108,11 +4108,26 @@ _is_postal_label() {
     return 0
 }
 
+# A partner brand's code (handle::label.code.postal.bot), by postal-sdk's
+# rule: 2 to 16 of a-z 0-9, a letter first, not one of its reserved codes
+# nor a reserved label (labels and codes are one namespace).
+_is_postal_code() {
+    local c="$1"
+    [[ "$c" =~ ^[a-z][a-z0-9]{1,15}$ ]] || return 1
+    case "$c" in
+        k2|k5|postal|bot|dev|test|example|invalid|local|localhost|brand) return 1 ;;
+    esac
+    _is_postal_label "$c"
+}
+
 _is_postal_address() {
-    local a
+    local a label code
     a="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-    [[ "$a" =~ ^[a-z0-9][a-z0-9_-]*::([a-z0-9-]+)\.postal\.bot$ ]] || return 1
-    _is_postal_label "${BASH_REMATCH[1]}"
+    [[ "$a" =~ ^[a-z0-9][a-z0-9_-]*::([a-z0-9-]+)(\.([a-z0-9]+))?\.postal\.bot$ ]] || return 1
+    label="${BASH_REMATCH[1]}"
+    code="${BASH_REMATCH[3]}"
+    _is_postal_label "$label" || return 1
+    [ -z "$code" ] || _is_postal_code "$code"
 }
 
 # _postal_send_teach <address> [args…]: when the address is a Postal one,

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isPostalAddress, isPostalLabel, POSTAL_RESERVED_LABELS } from './postal-api'
+import { isPostalAddress, isPostalCode, isPostalLabel, POSTAL_RESERVED_LABELS } from './postal-api'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../../../..')
 const read = (rel: string): string => readFileSync(join(repo, rel), 'utf8')
@@ -34,6 +34,24 @@ describe('isPostalLabel', () => {
     expect(isPostalAddress('scout::z3.postal.bot')).toBe(true)
     expect(isPostalAddress(' Scout::Z3.Postal.Bot ')).toBe(true)
     for (const bad of ['scout::acme.postal.bot', 'scout::123.postal.bot', 'scout::a--b.postal.bot', 'scout::turn-x.postal.bot', 'scout::a.b.postal.bot']) {
+      expect(isPostalAddress(bad), bad).toBe(false)
+    }
+  })
+
+  it('takes a partner brand’s address, its code checked by the SDK’s rule', () => {
+    expect(isPostalAddress('rae::lab1.zz9.postal.bot')).toBe(true)
+    expect(isPostalAddress(' Rae::Lab1.ZZ9.Postal.Bot ')).toBe(true)
+    expect(isPostalCode('zz9') && isPostalCode('a'.repeat(16))).toBe(true)
+    for (const bad of [
+      'rae::lab1.z.postal.bot',
+      'rae::lab1.9zz.postal.bot',
+      'rae::lab1.zz-9.postal.bot',
+      'rae::lab1.k5.postal.bot',
+      'rae::lab1.cert.postal.bot',
+      'rae::lab1.zz9.x1.postal.bot',
+      'rae::acme.zz9.postal.bot',
+      `rae::lab1.${'a'.repeat(17)}.postal.bot`,
+    ]) {
       expect(isPostalAddress(bad), bad).toBe(false)
     }
   })

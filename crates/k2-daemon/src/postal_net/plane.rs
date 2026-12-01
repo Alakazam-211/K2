@@ -6,8 +6,12 @@
 //! **Credentials, and who may use which:**
 //! - **The box** (agent-grade): `POST /session` with the box's K2 Connect
 //!   credential (`tunnel.token`, from the vault) answers a 1-hour `pst_`
-//!   for the box's own label (P-2). Every box call (`/me`, pairs, respond,
-//!   reveal, hold, events) uses it; a 401 mints a new one once.
+//!   for the box's own Postal address (P-2). Every box call (`/me`, pairs,
+//!   respond, reveal, hold, events) uses it; a 401 mints a new one once.
+//!   The session names the address ([`PostalHost`]): its `label` (the
+//!   Postal label, which may differ from the Connect label), a partner
+//!   brand's `code` and the whole `host`; an older plane answers the label
+//!   only, which is the plain `label.postal.bot`.
 //! - **The owner** (people-grade): the `k2c_pd_` postal-decide token the
 //!   owner approved for this label (the plane's device grant, P-7), kept in
 //!   the vault and used only for `confirm` and `revoke`, and only after a
@@ -222,8 +226,62 @@ pub enum Mint {
 
 struct Session {
     token: String,
-    label: String,
+    host: PostalHost,
     until: Instant,
+}
+
+/// This box's Postal address host, as the plane's session names it:
+/// `label.postal.bot`, or a partner brand's `label.code.postal.bot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostalHost {
+    pub label: String,
+    pub code: Option<String>,
+}
+
+impl PostalHost {
+    /// `label` or `label.code`: what this box's handles are compared by,
+    /// and the key its approval token is kept under (`postal.decide.<it>`,
+    /// so a box with no code keeps the key it always had).
+    pub fn name(&self) -> String {
+        k2_core::postal::host_name_of(&self.label, self.code.as_deref())
+    }
+
+    /// `label.postal.bot` or `label.code.postal.bot`.
+    pub fn host(&self) -> String {
+        format!("{}.{}", self.name(), k2_core::postal::DOMAIN)
+    }
+}
+
+/// The session's address fields (K2 Web's `/session` answer): `label`,
+/// and since the brand namespace `code` (null: a plain address) and
+/// `host` (the whole Postal host). An answer with only `label` is the
+/// plain form. `host` and `label`/`code` that disagree are refused.
+pub fn session_host(label: &str, code: Option<&str>, host: Option<&str>) -> Result<PostalHost, String> {
+    let code = code.map(str::trim).filter(|c| !c.is_empty());
+    let named = k2_core::postal::host_name_of(label.trim(), code).to_ascii_lowercase();
+    let (l, c) = k2_core::postal::parse_host(&named).ok_or_else(|| format!("the session's address {named:?} isn't a Postal host"))?;
+    if let Some(h) = host.map(str::trim).filter(|h| !h.is_empty()) {
+        let whole = k2_core::postal::parse_host(h).ok_or_else(|| format!("the session's host {h:?} isn't a Postal host"))?;
+        if whole != (l.clone(), c.clone()) {
+            return Err(format!("the session's host {h:?} isn't its label and code ({named:?})"));
+        }
+    }
+    Ok(PostalHost { label: l, code: c })
+}
+
+/// When the session's code isn't this build's brand code: what the
+/// status says (the plane's answer is kept: the code comes from the
+/// server's row there, and this build's brand file should match it).
+pub fn code_mismatch(host: &PostalHost) -> Option<String> {
+    let brand = k2_core::postal::brand_code();
+    (host.code.as_deref() != brand).then(|| {
+        format!(
+            "This server's Postal address is {}, but this build's Postal code is {}: its brand file and its row on the Postal network disagree, so the owner asks {} support which one is right.",
+            host.host(),
+            brand.map(|c| format!("{c:?}")).unwrap_or_else(|| "none".into()),
+            k2_core::product_name!()
+        )
+    })
 }
 
 /// One box's plane access.
@@ -232,6 +290,9 @@ pub struct Plane {
     /// Where the Connect credential comes from (tests give their own).
     pub credential: Box<dyn Fn() -> Result<(String, String), CallError> + Send + Sync>,
     session: Mutex<Option<Session>>,
+    /// The last session's address, kept after the session ends: an
+    /// approval token can still be found (and removed) with the plane down.
+    known: Mutex<Option<PostalHost>>,
 }
 
 /// A session is used for 50 of its 60 minutes.
@@ -239,7 +300,7 @@ const SESSION_USE: Duration = Duration::from_secs(50 * 60);
 
 impl Plane {
     pub fn new(transport: Box<dyn Transport>, credential: Box<dyn Fn() -> Result<(String, String), CallError> + Send + Sync>) -> Self {
-        Self { transport, credential, session: Mutex::new(None) }
+        Self { transport, credential, session: Mutex::new(None), known: Mutex::new(None) }
     }
 
     /// The daemon's: HTTPS to [`base_url`], the Connect credential from
@@ -250,7 +311,7 @@ impl Plane {
         Ok(Self::new(Box::new(Https::new(base_url())?), Box::new(connect_credential)))
     }
 
-    fn mint(&self) -> Result<(String, String), CallError> {
+    fn mint(&self) -> Result<(String, PostalHost), CallError> {
         let (connect, _) = (self.credential)()?;
         let req = Request { method: Method::Post, path: format!("{}/session", plane::API), body: Some("{}".into()) };
         let (status, body) = self.transport.call(&connect, &req).map_err(CallError::Transport)?;
@@ -258,30 +319,52 @@ impl Plane {
         struct S {
             token: String,
             label: String,
+            #[serde(default)]
+            code: Option<String>,
+            #[serde(default)]
+            host: Option<String>,
         }
         let s: S = plane::parse(status, &body).map_err(CallError::Plane)?;
         if !s.token.starts_with("pst_") {
             return Err(CallError::Plane(PlaneError::BadBody("session token is not a pst_".into())));
         }
+        let host = session_host(&s.label, s.code.as_deref(), s.host.as_deref()).map_err(|e| CallError::Plane(PlaneError::BadBody(e)))?;
+        if let Some(why) = code_mismatch(&host) {
+            k2_core::log_debug!("[postal] {why}");
+        }
+        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = Some(host.clone());
         let mut g = self.session.lock().unwrap_or_else(|p| p.into_inner());
-        *g = Some(Session { token: s.token.clone(), label: s.label.to_ascii_lowercase(), until: Instant::now() + SESSION_USE });
-        Ok((s.token, s.label.to_ascii_lowercase()))
+        *g = Some(Session { token: s.token.clone(), host: host.clone(), until: Instant::now() + SESSION_USE });
+        Ok((s.token, host))
     }
 
-    /// The live session (`pst_`, label), minted when there is none.
-    pub fn session(&self) -> Result<(String, String), CallError> {
+    /// The live session (`pst_`, this box's Postal host), minted when
+    /// there is none.
+    pub fn session(&self) -> Result<(String, PostalHost), CallError> {
         {
             let g = self.session.lock().unwrap_or_else(|p| p.into_inner());
             if let Some(s) = g.as_ref().filter(|s| s.until > Instant::now()) {
-                return Ok((s.token.clone(), s.label.clone()));
+                return Ok((s.token.clone(), s.host.clone()));
             }
         }
         self.mint()
     }
 
-    /// This box's label on the Postal network (its K2 Connect label).
+    /// This box's Postal address host, from the session.
+    pub fn host(&self) -> Result<PostalHost, CallError> {
+        self.session().map(|(_, h)| h)
+    }
+
+    /// This box's whole Postal host name, `label` or `label.code` (see
+    /// [`PostalHost::name`]), from the session: never the label alone.
     pub fn label(&self) -> Result<String, CallError> {
-        self.session().map(|(_, l)| l)
+        self.host().map(|h| h.name())
+    }
+
+    /// The last session's address, if a session was ever made here (no
+    /// plane call).
+    pub fn known_host(&self) -> Option<PostalHost> {
+        self.known.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     fn forget(&self) {
@@ -320,10 +403,13 @@ impl Plane {
     }
 
     /// `POST /decide-token` with the box's Connect credential: the owner's
-    /// `k2c_pd_` decide token for this box's label. The plane mints one at
-    /// a time: `409 already_minted` while one is active.
-    pub fn decide_token_mint(&self) -> Result<Mint, CallError> {
-        let (connect, label) = (self.credential)()?;
+    /// `k2c_pd_` decide token for this box's Postal address (`me`, the
+    /// session's). The plane mints one at a time: `409 already_minted`
+    /// while one is active. The token is kept under `me`'s name; an answer
+    /// that names another address is refused (an older plane's bare label
+    /// for a box with a code is that box's).
+    pub fn decide_token_mint(&self, me: &PostalHost) -> Result<Mint, CallError> {
+        let (connect, connect_label) = (self.credential)()?;
         let req = Request { method: Method::Post, path: format!("{}/decide-token", plane::API), body: Some("{}".into()) };
         let (status, body) = self.transport.call(&connect, &req).map_err(CallError::Transport)?;
         #[derive(serde::Deserialize)]
@@ -331,6 +417,10 @@ impl Plane {
             token: String,
             #[serde(default)]
             label: String,
+            #[serde(default)]
+            code: Option<String>,
+            #[serde(default)]
+            host: Option<String>,
         }
         let m: M = match plane::parse(status, &body) {
             Ok(m) => m,
@@ -342,8 +432,21 @@ impl Plane {
         if !m.token.starts_with("k2c_pd_") {
             return Err(CallError::Plane(PlaneError::BadBody("decide token is not a k2c_pd_".into())));
         }
-        let label = if m.label.trim().is_empty() { label } else { m.label };
-        Ok(Mint::Minted { token: m.token, label: label.trim().to_ascii_lowercase() })
+        let named = match (m.label.trim(), m.code.as_deref(), m.host.as_deref()) {
+            ("", None, None) => me.clone(),
+            // An older plane's answer: a label only (the Postal label, or
+            // the Connect label it was before a Postal label of its own).
+            (l, None, None) if l.eq_ignore_ascii_case(&me.label) || l.eq_ignore_ascii_case(connect_label.trim()) => me.clone(),
+            (l, c, h) => session_host(if l.is_empty() { &me.label } else { l }, c, h).map_err(|e| CallError::Plane(PlaneError::BadBody(e)))?,
+        };
+        if named != *me {
+            return Err(CallError::Plane(PlaneError::BadBody(format!(
+                "the approval token is for {}, not this server's Postal address {}",
+                named.host(),
+                me.host()
+            ))));
+        }
+        Ok(Mint::Minted { token: m.token, label: me.name() })
     }
 
     /// `POST /decide-token/revoke` with the box's Connect credential: how
@@ -361,10 +464,12 @@ impl Plane {
 
     /// Start the owner's postal-decide device grant for `label` (RFC 8628):
     /// `(device_code, user_code, verification_uri_complete, interval)`.
-    pub fn owner_link_start(&self, label: &str) -> Result<(String, String, String, u64), CallError> {
+    /// `me` is this box's Postal address: its label, and its whole host.
+    pub fn owner_link_start(&self, me: &PostalHost) -> Result<(String, String, String, u64), CallError> {
+        let body = serde_json::json!({ "client": "k2", "scope": "postal-decide", "label": me.label, "host": me.host() });
         let (s, b) = self
             .transport
-            .post_open("/api/postal/cli/device", &serde_json::json!({ "client": "k2", "scope": "postal-decide", "label": label }))
+            .post_open("/api/postal/cli/device", &body)
             .map_err(CallError::Transport)?;
         let v: serde_json::Value = serde_json::from_slice(&b).unwrap_or(serde_json::Value::Null);
         if s != 200 {

@@ -295,7 +295,7 @@ pub fn is_postal(address: &str) -> bool {
     let Some((handle, host)) = a.split_once("::") else {
         return false;
     };
-    let Some(label) = host.strip_suffix(".postal.bot") else {
+    let Some(label) = crate::families::postal::postal_host_label(host) else {
         return false;
     };
     let hb = handle.as_bytes();

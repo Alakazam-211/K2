@@ -124,14 +124,19 @@ fn db<T>(f: impl FnOnce(&rusqlite::Connection) -> T) -> T {
 
 // ---------------------------------------------------------------- handles
 
-/// Register every local handle on this box's label with the plane (`PUT
-/// /me` with its key): `local` → `claimed`. A handle on another label
-/// can't be this box's and stays `local` (the status says why).
+/// Register every local handle on this box's Postal address with the
+/// plane (`PUT /me` with its key): `local` → `claimed`. A handle is this
+/// box's only when its whole host (label and code) is the session's: the
+/// same label under another code, or none, is another server's address.
+/// Such a handle isn't registered (a `local` one stays `local`), and
+/// [`elsewhere`] says so for the status instead of skipping it silently.
 pub fn register_handles(net: &Plane) -> Result<(), CallError> {
-    let label = net.label()?;
+    let me = net.host()?;
+    let mut off_host = Vec::new();
     for h in db(store::handles) {
         let Some(addr) = k2_core::postal::parse_address(&h.address) else { continue };
-        if addr.label != label {
+        if addr.host_name() != me.name() {
+            off_host.push(h.address.clone());
             continue;
         }
         let ident = k2_core::postal::keys::identity_or_create(&h.address).map_err(CallError::NoConnect)?;
@@ -147,7 +152,39 @@ pub fn register_handles(net: &Plane) -> Result<(), CallError> {
         db(|c| store::set_handle_status(c, &h.id, "claimed", Some(&key_name))).map_err(|e| CallError::NoConnect(e.hint()))?;
         k2_core::log_debug!("[postal] {} is on the Postal network (key {})", h.address, &fp[..16]);
     }
+    set_elsewhere(&me, off_host);
     Ok(())
+}
+
+/// The handles the last [`register_handles`] found under another address
+/// than this server's, and this server's host.
+static ELSEWHERE: Mutex<Option<(String, Vec<String>)>> = Mutex::new(None);
+
+fn set_elsewhere(me: &super::plane::PostalHost, addresses: Vec<String>) {
+    for a in &addresses {
+        k2_core::log_debug!("[postal] {a} isn't under this server's Postal address {}: kept here, not registered", me.host());
+    }
+    *ELSEWHERE.lock().unwrap_or_else(|p| p.into_inner()) = Some((me.host(), addresses));
+}
+
+/// When `address` (a handle here) is under another Postal address than
+/// this server's: what the status says. None while it is this server's,
+/// or before the network has been reached.
+pub fn elsewhere(address: &str) -> Option<String> {
+    let g = ELSEWHERE.lock().unwrap_or_else(|p| p.into_inner());
+    let (server, list) = g.as_ref()?;
+    list.iter().any(|a| a == address).then(|| {
+        let host = k2_core::postal::parse_address(address).map(|a| a.host()).unwrap_or_default();
+        format!(
+            "{address} is under {host}, which isn't this server's Postal address ({server}), so it stays off the Postal network: a person claims an address under {server} for this workspace."
+        )
+    })
+}
+
+/// Tests: forget what [`register_handles`] found.
+#[cfg(test)]
+pub(crate) fn forget_elsewhere_for_test() {
+    *ELSEWHERE.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// The fingerprint this box registered for a handle (from `key_name`).
@@ -415,7 +452,7 @@ pub enum Outcome {
 pub fn confirm(net: &Plane, f: &store::Friend, typed: &str, by: &str) -> Result<Outcome, CallError> {
     let pair_id = f.pair_id.clone().ok_or_else(|| CallError::NoConnect("this request has no pairing on the Postal network yet".into()))?;
     let h = db(|c| store::handle(c, &f.handle_id)).ok_or_else(|| CallError::NoConnect("no Postal address".into()))?;
-    let label = k2_core::postal::parse_address(&h.address).map(|a| a.label).unwrap_or_default();
+    let label = k2_core::postal::parse_address(&h.address).map(|a| a.host_name()).unwrap_or_default();
     // Without the owner's token nothing can be confirmed: say so first,
     // and keep the handshake for when it is linked.
     if k2_core::postal::keys::decide_token(&label).map_err(CallError::NoConnect)?.is_none() {
@@ -463,7 +500,7 @@ pub fn reject(net: &Plane, f: &store::Friend) -> Result<(), CallError> {
     let Some(pair_id) = f.pair_id.clone() else { return Ok(()) };
     let Some(State::Handshake(hs)) = take(&pair_id) else { return Ok(()) };
     let h = db(|c| store::handle(c, &f.handle_id)).ok_or_else(|| CallError::NoConnect("no Postal address".into()))?;
-    let label = k2_core::postal::parse_address(&h.address).map(|a| a.label).unwrap_or_default();
+    let label = k2_core::postal::parse_address(&h.address).map(|a| a.host_name()).unwrap_or_default();
     let ident = identity_of(&h.address)?;
     let c = hs.reject(&ident).map_err(|e| CallError::NoConnect(format!("pairing: {e}")))?;
     let req = plane::pair_confirm(&c).map_err(CallError::Plane)?;
@@ -476,7 +513,7 @@ pub fn revoke(net: &Plane, f: &store::Friend) -> Result<(), CallError> {
     let Some(pair_id) = f.pair_id.clone() else { return Ok(()) };
     let _ = take(&pair_id);
     let h = db(|c| store::handle(c, &f.handle_id)).ok_or_else(|| CallError::NoConnect("no Postal address".into()))?;
-    let label = k2_core::postal::parse_address(&h.address).map(|a| a.label).unwrap_or_default();
+    let label = k2_core::postal::parse_address(&h.address).map(|a| a.host_name()).unwrap_or_default();
     let req = plane::pair_revoke(&pair_id).map_err(CallError::Plane)?;
     let (s, b) = net.owner_call(&label, &req)?;
     match plane::parse::<serde_json::Value>(s, &b) {

@@ -201,13 +201,31 @@ export function isPostalLabel(label: string): boolean {
   )
 }
 
-/** A full Postal address: `handle::label.postal.bot`. */
-export function isPostalAddress(value: string): boolean {
-  // The daemon's grammar (p5's): handle [a-z0-9][a-z0-9_-]*, then a label
-  // (isPostalLabel), one level under postal.bot.
-  const m = /^[a-z0-9][a-z0-9_-]{0,63}::([a-z0-9-]+)\.postal\.bot$/.exec(value.trim().toLowerCase())
-  return m !== null && isPostalLabel(m[1])
+/** Codes no partner brand may take (postal-sdk's `RESERVED_CODES`); its
+ * reserved labels are refused as codes too: labels and codes are one
+ * namespace. */
+export const POSTAL_RESERVED_CODES: readonly string[] = [
+  'k2', 'k5', 'postal', 'bot', 'dev', 'test', 'example', 'invalid', 'local', 'localhost', 'brand',
+]
+
+/** A partner brand's Postal code, by postal-sdk's rule: 2 to 16 of a-z
+ * 0-9, a letter first, not reserved. */
+export function isPostalCode(code: string): boolean {
+  return /^[a-z][a-z0-9]{1,15}$/.test(code) && !POSTAL_RESERVED_CODES.includes(code) && !POSTAL_RESERVED_LABELS.includes(code)
 }
+
+/** A full Postal address: `handle::label.postal.bot`, or a partner
+ * brand's server's `handle::label.code.postal.bot`. */
+export function isPostalAddress(value: string): boolean {
+  // The daemon's grammar (postal-sdk's): handle [a-z0-9][a-z0-9_-]*, then
+  // a label (isPostalLabel) and maybe a code (isPostalCode), under
+  // postal.bot.
+  const m = /^[a-z0-9][a-z0-9_-]{0,63}::([a-z0-9-]+)(?:\.([a-z0-9]+))?\.postal\.bot$/.exec(value.trim().toLowerCase())
+  return m !== null && isPostalLabel(m[1]) && (m[2] === undefined || isPostalCode(m[2]))
+}
+
+/** The address forms, for the tab's words. */
+export const POSTAL_ADDRESS_FORMS = 'handle::label.postal.bot (a partner brand’s server: handle::label.code.postal.bot)'
 
 // ── Reads ──────────────────────────────────────────────────────────────
 

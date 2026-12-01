@@ -47,6 +47,7 @@ import {
   fetchPostalViewerRole,
   invitePostalFriend,
   isPostalAddress,
+  POSTAL_ADDRESS_FORMS,
   postalErrorCode,
   postalErrorText,
   postalPlainError,
@@ -247,7 +248,7 @@ export function PostalTab({
   const submitClaim = async (): Promise<void> => {
     const address = claimAddress.trim()
     if (!isPostalAddress(address)) {
-      setErrors((e) => ({ ...e, claim: 'Use a full address: handle::label.postal.bot' }))
+      setErrors((e) => ({ ...e, claim: `Use a full address: ${POSTAL_ADDRESS_FORMS}` }))
       return
     }
     const ok = await run('claim', 'address', () => claimPostalAddress(scope, workspace, address), `Claimed ${address}.`)
@@ -257,7 +258,7 @@ export function PostalTab({
   const submitInvite = async (): Promise<void> => {
     const to = inviteTo.trim()
     if (!isPostalAddress(to)) {
-      setErrors((e) => ({ ...e, invite: 'Use a full address: handle::label.postal.bot' }))
+      setErrors((e) => ({ ...e, invite: `Use a full address: ${POSTAL_ADDRESS_FORMS}` }))
       return
     }
     const ok = await run('invite', 'invitations', () => invitePostalFriend(scope, workspace, to, inviteWhy.trim()), (r) =>

@@ -378,7 +378,7 @@ fn owned_message(
         error_response(
             "404 Not Found",
             "not_found",
-            &format!("no message '{token}' in this workspace"),
+            &format!("no message '{token}' in this workspace{}", crate::mail::mailbox_guard::masked_hint()),
         )
     };
     // S11 unified read gate (hosted + linked): the address in the token

@@ -922,13 +922,16 @@ pub fn handle_link_oauth_start(body: &[u8]) -> CliResponse {
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    // OA3 / a676bcf3: a login links its own account; an agent links for
+    // the person its workspace acts for, if one is named.
+    let linked_by = crate::mail::mailbox_guard::link_person(&project_id);
     let plan = LinkPlan {
         provider,
         client: oauth::resolve_client(provider),
         features,
         address: b.address.trim().to_string(),
         target: LinkTarget::New { project_id },
-        linked_by: crate::mail::mailbox_guard::viewer_person(),
+        linked_by,
         audit_actor: Some(crate::mail::mailbox_guard::governance_actor()),
     };
     start_plan(plan, b.client_capture, b.redirect_uri.trim(), b.capture_ttl_secs)

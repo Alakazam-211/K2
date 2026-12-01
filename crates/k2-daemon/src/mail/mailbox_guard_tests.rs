@@ -608,6 +608,47 @@ async fn the_person_opens_their_own_mailbox() {
     });
 }
 
+/// Feedback a676bcf3: an agent links an inbox for the person its workspace
+/// acts for (`projects.principal_login`, 0338), so that person opens it
+/// later; with no principal named it records nobody (Owner/Admin only, no
+/// guessing). Another Member stays masked exactly like an unknown address,
+/// and the masked answer tells a login how a person's mailbox opens.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agents_link_belongs_to_the_person_it_acts_for() {
+    let fx = Fx::start().await;
+    block(|| {
+        assert_eq!(crate::mail::mailbox_guard::link_person(&fx.ws_id), None, "no principal named: nobody");
+        let pat_id = k2_core::connect_users::admin_space_facts()
+            .expect("logins")
+            .into_iter()
+            .find(|(_, u, ..)| *u == fx.pat_name)
+            .expect("pat's login")
+            .0;
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.execute("UPDATE projects SET principal_login = ?1 WHERE id = ?2", rusqlite::params![pat_id, fx.ws_id])
+                .expect("the workspace's agent acts for pat");
+        }
+        // The agent links it (a passport: no request context).
+        let person = crate::mail::mailbox_guard::link_person(&fx.ws_id).expect("recorded as pat's");
+        assert_eq!(person, fx.pat_name);
+        crate::mail::external::set_linked_by(&fx.linked_addr, &person);
+
+        let tab = fx.read(&fx.pat, &fx.linked_tok);
+        assert_ne!(tab.status, 404, "pat opens the inbox their agent linked: {}", tab.body);
+        let rows = fx.rows_for(&fx.pat_actor(), &fx.linked_addr, "read");
+        assert_eq!(rows.len(), 1, "{:?}", fx.audit());
+        assert_eq!(rows[0]["own"], 1);
+
+        let other = fx.read(&fx.member, &fx.linked_tok);
+        let ghost = fx.read(&fx.member, &fx.ghost_tok);
+        assert_eq!(other.status, 404, "{}", other.body);
+        assert_eq!(fx.fold(&other.body), fx.fold(&ghost.body), "{} / {}", other.body, ghost.body);
+        assert!(other.body.contains("an Owner or Admin removes the link"), "{}", other.body);
+    });
+}
+
 /// No log, no access: with the log table gone, a read answers 503 and the
 /// engine is never asked for the message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

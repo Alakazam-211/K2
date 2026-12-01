@@ -197,8 +197,9 @@ pub fn handle_external_add(body: &[u8]) -> CliResponse {
     ) {
         Ok(v) => {
             // OA3 (0288): a login (or the owner token) linking an inbox links
-            // its own account; an agent's link records nobody.
-            if let Some(person) = crate::mail::mailbox_guard::viewer_person() {
+            // its own account; an agent's link records the person its
+            // workspace acts for, if one is named (a676bcf3).
+            if let Some(person) = crate::mail::mailbox_guard::link_person(&project_id) {
                 external::set_linked_by(&spec.email_address, &person);
             }
             ok_json(v)

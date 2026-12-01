@@ -80,6 +80,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Mail
 - An agent's draft in a linked inbox (Gmail and other IMAP accounts) is no longer saved twice when the mail server is slow to answer, and is never left in Drafts without a record: K2 records the draft before saving it and finds it again if the answer is lost. If the server can't be checked either, `k2 mail drafts` shows the draft as "unconfirmed", saving again with the same key saves it at most once, and `k2 mail draft delete` removes any copy that landed.
+- An inbox an agent links now belongs to the person that agent acts for (set in its agent settings by an Owner or Admin), so that person can open it from their own login. Inboxes linked by agents before, or by an agent with nobody named, stay open to the Owner and Admins only; when you're refused, the message now says how an Owner or Admin can open it, or make it yours by linking it again from your own login.
 
 ### Access
 - On the Files and Changes routes, a Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.

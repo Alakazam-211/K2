@@ -281,7 +281,9 @@ fn normalize_or_usage(raw_address: &str) -> Result<String, ReadError> {
 /// branch answers the SAME masked `not_found` (no existence leak).
 fn resolve(project_id: &str, raw_address: &str, need: Level) -> Result<AccessInbox, ReadError> {
     let address = normalize_or_usage(raw_address)?;
-    let masked = || ReadError::NotFound(format!("no address '{address}' in this workspace"));
+    // OA0 / a676bcf3: a login is told how a person's mailbox opens (the
+    // same words on every masked answer; agents get none).
+    let masked = || ReadError::NotFound(format!("no address '{address}' in this workspace{}", crate::mail::mailbox_guard::masked_hint()));
 
     // Linked first (its row is the §17.5 seam key); then hosted active.
     if let Some(row) = external::inbox_for_address(&address) {
@@ -393,7 +395,9 @@ fn resolve_caps(
     raw_address: &str,
 ) -> Result<(AccessInbox, bool, bool), ReadError> {
     let address = normalize_or_usage(raw_address)?;
-    let masked = || ReadError::NotFound(format!("no address '{address}' in this workspace"));
+    // OA0 / a676bcf3: a login is told how a person's mailbox opens (the
+    // same words on every masked answer; agents get none).
+    let masked = || ReadError::NotFound(format!("no address '{address}' in this workspace{}", crate::mail::mailbox_guard::masked_hint()));
     // Linked first (its row is the §17.5 seam key); then hosted active.
     if let Some(row) = external::inbox_for_address(&address) {
         let source = Source::Linked;

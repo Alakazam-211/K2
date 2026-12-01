@@ -33,7 +33,8 @@
 //! context and log under a stricter rule, [`Rule::Reader`]: the Owner and
 //! Admins open every inbox, anyone else only their own person mailbox. A
 //! linked inbox's person is who linked it (`linked_by_principal`, 0288),
-//! for both rules. The viewer's `reason` rides in the row ([`set_reason`]).
+//! for both rules; an agent's link records the person its workspace acts
+//! for (`projects.principal_login`, 0338), or nobody ([`link_person`]). The viewer's `reason` rides in the row ([`set_reason`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -442,6 +443,60 @@ pub fn viewer_info() -> Option<ViewerInfo> {
 /// passport and background work. Recorded as who linked an inbox (0288).
 pub fn viewer_person() -> Option<String> {
     CTX.with(|c| c.borrow().as_ref().and_then(|ctx| ctx.person.clone()))
+}
+
+/// Who a NEW linked inbox is recorded as (`linked_by_principal`, 0288),
+/// linked for workspace `project_id`. A login or the owner token links its
+/// own account (its person key; `None` when it has none). An agent (a
+/// passport: no [`run`] context) links for the person its workspace acts
+/// for, `projects.principal_login` (0338: a Connect login id that only the
+/// owner token or an Owner or Admin login can set), so that person, and its
+/// agent, can open it later (feedback a676bcf3). No principal named: nobody
+/// is recorded, and the inbox stays the Owner's and Admins' only. Nothing
+/// is ever guessed from the address.
+pub fn link_person(project_id: &str) -> Option<String> {
+    if active() {
+        return viewer_person();
+    }
+    agent_principal_person(project_id)
+}
+
+/// The person key of the login workspace `project_id`'s agent acts for
+/// (`projects.principal_login`, a Connect login id), when one is named and
+/// that login still exists.
+pub fn agent_principal_person(project_id: &str) -> Option<String> {
+    let login_id: String = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.query_row("SELECT principal_login FROM projects WHERE id = ?1", rusqlite::params![project_id], |r| {
+            r.get::<_, Option<String>>(0)
+        })
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())?
+    };
+    let (_, username, _, _) = k2_core::connect_users::admin_space_facts()
+        .ok()?
+        .into_iter()
+        .find(|(id, ..)| *id == login_id)?;
+    k2_core::notify_prefs::People::load().ok()?.login_person_key(&username)
+}
+
+/// What a masked `not_found` adds for a login or the owner token (empty for
+/// an agent): how a person's mailbox is opened, and how a linked inbox
+/// becomes someone's own. Added to every masked answer alike, so it never
+/// tells a person's mailbox from an address that doesn't exist.
+pub fn masked_hint() -> String {
+    if !active() {
+        return String::new();
+    }
+    format!(
+        ". If it is a person's mailbox (a linked inbox, or someone's own address), only that person, \
+         an Owner or an Admin can open it: an Owner or Admin can read it in the Mail page ('{CLI_NAME} mail \
+         reader'), and to make a linked inbox yours, an Owner or Admin removes the link ('{CLI_NAME} mail link \
+         remove <address>') and you link it again from your own login",
+        CLI_NAME = k2_core::brand::CLI_NAME
+    )
 }
 
 /// Record the viewer's reason for the rest of this request's log rows

@@ -30,10 +30,13 @@
 #                    build off nodes it must not use)
 #   K2_ISO_REUSE_JOB a finished build job of this gate at the same commit:
 #                    its artifacts are fetched instead of building again
+#   K2_ISO_BUILD_ONLY 1: build, check it finished, print the job id and stop
+#                    (K2_ISO_HOST not needed); run again later with
+#                    K2_ISO_REUSE_JOB=<that id>
 #   K2_BIN           the k2 CLI (default k2)
 set -euo pipefail
 sha="${1:?usage: $0 <commit>}"
-host="${K2_ISO_HOST:?K2_ISO_HOST=user@host: the isolation test box}"
+if [ "${K2_ISO_BUILD_ONLY:-0}" = 1 ]; then host=""; else host="${K2_ISO_HOST:?K2_ISO_HOST=user@host: the isolation test box}"; fi
 k2="${K2_BIN:-k2}"
 repo="$(git rev-parse --show-toplevel)"
 sha="$(git -C "$repo" rev-parse --verify "$sha^{commit}")"
@@ -61,7 +64,7 @@ for l in sys.stdin:
 [ -x "$bin" ] || { echo "no test binary"; exit 1; }
 cp "$bin" iso-art/agent_isolation_kernel_integration
 cp "$T/debug/k2-daemon" "$T/debug/k2-ptyd" "$T/debug/k2-ptyd-test-agent" iso-art/
-cp cli/k2 scripts/agent-isolation-kernel-tests.sh scripts/agent-isolation-m1b-kernel-tests.sh iso-art/
+cp cli/k2 scripts/agent-isolation-kernel-tests.sh scripts/agent-isolation-m1b-kernel-tests.sh scripts/agent-isolation-sockblock-rows.sh iso-art/
 for f in agent_isolation_kernel_integration k2-daemon k2-ptyd k2-ptyd-test-agent; do strip --strip-debug "iso-art/$f"; done
 echo "iso-art: built"'
 
@@ -86,6 +89,10 @@ job="$(printf '%s\n' "$out" | sed -n 's/.*k2 compute wait \([0-9a-f]*\).*/\1/p' 
 fi
 "$k2" compute logs "$job" </dev/null | grep -q '^iso-art: built$' \
     || { echo "isolation-kernel: FAIL: build job $job did not finish (k2 compute logs $job)" >&2; exit 1; }
+if [ "${K2_ISO_BUILD_ONLY:-0}" = 1 ]; then
+    echo "isolation-kernel: built ${sha:0:12} in job $job (run again with K2_ISO_REUSE_JOB=$job)"
+    exit 0
+fi
 "$k2" compute fetch "$job" --out "$work" --over-relay </dev/null >/dev/null
 art="$work/iso-art"
 

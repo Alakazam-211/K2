@@ -62,6 +62,18 @@ where
     })
 }
 
+/// `tokio::task::spawn_blocking`, carrying the login the current request
+/// acts for (0.46.20, `k2_core::terminal::write_floor`): a write into a
+/// live session from the blocking work is checked for that login too.
+pub fn spawn_blocking<F, R>(f: F) -> tokio::task::JoinHandle<R>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    let acting = k2_core::terminal::write_floor::acting();
+    tokio::task::spawn_blocking(move || k2_core::terminal::write_floor::with_acting(acting, f))
+}
+
 /// Run blocking work (a wait on the database lock, a file walk) from an
 /// async task without starving the runtime. On the daemon's multi-thread
 /// runtime this is `tokio::task::block_in_place`: the worker hands its other

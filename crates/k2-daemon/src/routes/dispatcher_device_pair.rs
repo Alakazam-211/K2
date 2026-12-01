@@ -91,7 +91,7 @@ pub(super) async fn owner_pair_check(
         return Ok(());
     }
     let (binding_user, token) = (target.to_string(), confirm_token);
-    tokio::task::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         crate::connect_users_routes::owner_login_gate("pair", &binding_user, token.as_deref())
     })
     .await
@@ -124,7 +124,7 @@ pub(super) async fn set_disabled_audited(
         .ok()
         .and_then(|v| v.get("disabled").and_then(serde_json::Value::as_bool))
         .map(|d| !d);
-    let r = tokio::task::spawn_blocking(move || {
+    let r = crate::rt::spawn_blocking(move || {
         crate::connect_users_routes::handle_set_disabled_as(actor_role, by_owner_token, &body_bytes)
     })
     .await
@@ -188,7 +188,7 @@ pub(super) async fn keep(
             String::new(),
         )
     } else {
-        tokio::task::spawn_blocking(move || {
+        crate::rt::spawn_blocking(move || {
             let Some((id, token)) = crate::connect_device_routes::id_and_token(&body_bytes) else {
                 return (
                     crate::connect_device_routes::handle_keep(&body_bytes).0,

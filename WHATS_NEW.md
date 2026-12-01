@@ -124,7 +124,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - The small sync badge on the Home tab is gone. When Home sync has a real problem (it stopped, this computer was removed, or changes are waiting to sync), a short note at the top of the Home list says so, with **Open sync settings**. Settings → Home Sync is unchanged.
 
 ### Accounts
-- **A Member or Voice & Chat login opens only agent tabs (Chat, LLM), not a plain shell tab; live tabs keep running.** It sees, reads and types into its own sessions and agent sessions, not shell tabs other people opened. A new plain shell tab needs an Admin or Owner login.
+- **A Member or Voice & Chat login opens only agent tabs (Chat, LLM), not a plain shell tab; live tabs keep running.** It reads and types into only its own sessions and agent sessions, not shell tabs other people opened. A new plain shell tab needs an Admin or Owner login.
 - **A shell tab now has the same rights as its workspace's agent**, because everything started in it carries the tab's passport. From a shell tab, App Admin work, the firewall, `k2 front`, other workspaces, the Org Chart, live docs and Sew's owner settings now need a person's own login (the desktop app), not the CLI in that tab.
 
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents

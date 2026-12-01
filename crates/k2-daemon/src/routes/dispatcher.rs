@@ -281,7 +281,7 @@ async fn device_pair_code(
             return dev::rate_limited();
         }
         let (u, pw) = (username.clone(), req.password.clone().unwrap_or_default());
-        let outcome = tokio::task::spawn_blocking(move || k2_core::connect_users::check_and_record(&u, &pw))
+        let outcome = crate::rt::spawn_blocking(move || k2_core::connect_users::check_and_record(&u, &pw))
             .await
             .unwrap_or(k2_core::connect_users::LoginOutcome::BadCreds);
         if outcome != k2_core::connect_users::LoginOutcome::Ok {
@@ -307,7 +307,7 @@ async fn device_pair_code(
     }
     let host = crate::boot_status::public_host();
     let (t, a, o) = (target.clone(), actor.clone(), super::http::extract_token(query).and_then(k2_core::connect_users::session_other_app));
-    let r = tokio::task::spawn_blocking(move || dev::mint_response_for(&t, &a, host.as_deref(), o.as_deref()))
+    let r = crate::rt::spawn_blocking(move || dev::mint_response_for(&t, &a, host.as_deref(), o.as_deref()))
         .await
         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
     let minted = r.status.starts_with("200");
@@ -360,7 +360,7 @@ async fn device_pair(
     if anonymous && limiter.global_ceiling_reached(crate::login_throttle::Door::Connect, limiter.now()) {
         return dev::rate_limited();
     }
-    let reply = tokio::task::spawn_blocking(move || {
+    let reply = crate::rt::spawn_blocking(move || {
         let host = crate::boot_status::public_host();
         if check {
             dev::handle_pair_check(&body, host.as_deref())
@@ -390,7 +390,7 @@ async fn device_pair(
     device_audit("device-pair", &reply.user, reply.outcome, ingress, &ip, web, minted_by.as_deref());
     if let Some((name, minted_by, _)) = reply.paired.clone() {
         let user = reply.user.clone();
-        let _ = tokio::task::spawn_blocking(move || dev::notify_paired(&user, &name, &minted_by)).await;
+        let _ = crate::rt::spawn_blocking(move || dev::notify_paired(&user, &name, &minted_by)).await;
     }
     // 0.46.6: one timing line per redeem (outcome + ms; never the code,
     // token or device). total_ms runs to here: throttle, redeem, audit and
@@ -433,7 +433,7 @@ async fn device_password_ticket(
         return dev::rate_limited();
     }
     let lock_ip: Option<String> = key.connect_bucket().map(|(_, _, ip)| ip.to_string());
-    let reply = tokio::task::spawn_blocking(move || dev::handle_password_ticket(&body, lock_ip.as_deref()))
+    let reply = crate::rt::spawn_blocking(move || dev::handle_password_ticket(&body, lock_ip.as_deref()))
         .await
         .unwrap_or_else(|e| dev::TicketReply {
             response: crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")),
@@ -512,7 +512,7 @@ async fn app_pair_public(
         ip: client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string()),
     };
     let headers = super::http::request_head(headers_blob).to_string();
-    let reply = tokio::task::spawn_blocking(move || {
+    let reply = crate::rt::spawn_blocking(move || {
         if check {
             crate::app_pairing::guest_routes::handle_check(&body, &headers, &ctx)
         } else {
@@ -1081,7 +1081,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
             super::answer_probe::start(&[]);
             let mut answered_head = Vec::new();
             let outcome = match crate::apps::compat::door::link_door(&mut stream, ingress).await { Some(keep) => if keep { DispatchOutcome::KeepAlive } else { DispatchOutcome::Done }, // compat doors, App link only
-                None => crate::watch_tcp_in_place!(handle_one_request(&mut stream, &state, ingress, &mut answered_head)) };
+                None => crate::watch_tcp_in_place!(k2_core::terminal::write_floor::scope(handle_one_request(&mut stream, &state, ingress, &mut answered_head))) };
             match outcome {
                 DispatchOutcome::KeepAlive => {
                     // An arm that answered without consuming its request
@@ -1642,7 +1642,7 @@ async fn handle_one_request(
         if let (Ok(peer), Ok(local)) = (stream.peer_addr(), stream.local_addr()) {
             if crate::apps::attribution::worth_checking(peer) {
                 let p = path.clone();
-                let verdict = tokio::task::spawn_blocking(move || crate::apps::attribution::owner_token_call(peer, local, &p))
+                let verdict = crate::rt::spawn_blocking(move || crate::apps::attribution::owner_token_call(peer, local, &p))
                     .await
                     .unwrap_or(crate::apps::attribution::Verdict::NotAnApp);
                 if let crate::apps::attribution::Verdict::Refuse { service_id, name } = verdict {
@@ -1685,6 +1685,9 @@ async fn handle_one_request(
         super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         return DispatchOutcome::Done;
     }
+    // 0.46.20: every write into a live session this request makes acts
+    // for its login when that is below Admin (`write_floor`).
+    crate::session_origin::name_request(&[bearer_token.as_deref(), super::http::extract_token(&query)]);
     crate::cli_usage::note_tcp(&headers_blob, &query, state.token.as_str()).await;
 
     // A′ (app-mobile-access-v1, 0.46.3): the catalog is the wall for App
@@ -1758,7 +1761,7 @@ async fn handle_one_request(
         match crate::first_owner_claim::admit(ingress, is_post, &opener, header, &path, &body, &expected_sub, k2_core::edge_attest::now_unix()) {
             Ok(att) => {
                 let via = format!("edge:{}", att.kid);
-                let r = tokio::task::spawn_blocking(move || {
+                let r = crate::rt::spawn_blocking(move || {
                     if partner {
                         crate::first_owner_claim::handle_partner(&body, &via)
                     } else {
@@ -2167,7 +2170,7 @@ async fn handle_one_request(
             let report = k2_core::agent_hooks::envelope::wants_report(|n| {
                 super::http::extract_header(&headers_blob, n)
             });
-            let verdict = tokio::task::spawn_blocking(move || {
+            let verdict = crate::rt::spawn_blocking(move || {
                 crate::hook_ingest::ingest(&hook_headers, &body)
             })
             .await;
@@ -2204,7 +2207,7 @@ async fn handle_one_request(
                     params.extend(super::http::parse_form_body(&body));
                     params.get("remove").is_some_and(|v| truthy(v))
                 });
-            let run = tokio::task::spawn_blocking(move || {
+            let run = crate::rt::spawn_blocking(move || {
                 crate::hook_install::run_once(crate::hook_install::Trigger::Route, remove)
             })
             .await;
@@ -2242,7 +2245,7 @@ async fn handle_one_request(
                     .await;
                 return DispatchOutcome::Done;
             }
-            let r = tokio::task::spawn_blocking(crate::garden_data::workbench_rows::agents_route)
+            let r = crate::rt::spawn_blocking(crate::garden_data::workbench_rows::agents_route)
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -2287,7 +2290,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let params = super::http::parse_params(&path, &query);
-            let r = tokio::task::spawn_blocking(move || crate::activity_routes::handle_snapshot_gated(&params, skin_pass))
+            let r = crate::rt::spawn_blocking(move || crate::activity_routes::handle_snapshot_gated(&params, skin_pass))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -2402,7 +2405,7 @@ async fn handle_one_request(
                     let params = super::http::parse_params(&path, &query);
                     let p_owned = path.to_string();
                     let method_owned = method.clone();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         if is_board {
                             crate::board_file::routes::handle(&method_owned, &p_owned, &params, &body, &caller)
                         } else {
@@ -2449,7 +2452,7 @@ async fn handle_one_request(
                     let params = super::http::parse_params(&path, &query);
                     let p_owned = path.to_string();
                     let method_owned = method.clone();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::org_chart::routes::handle(&method_owned, &p_owned, &params, &body, &caller)
                     })
                     .await
@@ -2533,7 +2536,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = path.to_string();
             let method_owned = method.clone();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::agent_identity_routes::handle(&method_owned, &p_owned, &params, &body, caller)
             })
             .await
@@ -3284,7 +3287,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::pinned_chat::handle_ensure_pinned_chat_gated(&body_bytes, skin_pass)
             })
             .await
@@ -3349,7 +3352,7 @@ async fn handle_one_request(
                 }
             };
             let ingress_label = ingress.as_str().to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::pinned_chat::handle_swap_canonical(&body_bytes, &caller, &ingress_label)
             })
             .await
@@ -3405,7 +3408,7 @@ async fn handle_one_request(
                 }
             };
             let ingress_label = ingress.as_str().to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::agent_harness::handle(&body_bytes, &caller, &ingress_label)
             })
             .await
@@ -3461,7 +3464,7 @@ async fn handle_one_request(
                 }
             };
             let ingress_label = ingress.as_str().to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::chat_refresh::handle(&body_bytes, &caller, &ingress_label)
             })
             .await
@@ -3500,7 +3503,7 @@ async fn handle_one_request(
                 .map(|s| s.to_string())
                 .filter(|s| !s.is_empty());
             let daemon_port = state.port;
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 k2_core::tunnel::start_tunnel(subdomain, daemon_port)
             })
             .await
@@ -3582,7 +3585,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let result = tokio::task::spawn_blocking(k2_core::tunnel::disable_tunnel)
+            let result = crate::rt::spawn_blocking(k2_core::tunnel::disable_tunnel)
                 .await
                 .unwrap_or_else(|e| Err(format!("worker join: {e}")));
             let resp = match result {
@@ -3641,7 +3644,7 @@ async fn handle_one_request(
                 }
             };
             let daemon_port = state.port;
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 k2_core::tunnel::enable_tunnel(subdomain, daemon_port, auto_start)
             })
             .await
@@ -3772,7 +3775,7 @@ async fn handle_one_request(
             }
             // `format=text`: plain lines for `k2 git-tools` (no python3).
             let as_text = query.split('&').any(|kv| kv == "format=text");
-            let resp = tokio::task::spawn_blocking(move || match p.as_str() {
+            let resp = crate::rt::spawn_blocking(move || match p.as_str() {
                 "/cli/git-tools/install" => crate::git_tools_routes::handle_install(is_post, as_text),
                 "/cli/git-tools/recheck" => crate::git_tools_routes::handle_recheck(is_post, as_text),
                 _ if is_post => crate::cli_response::CliResponse::method_not_allowed(),
@@ -3843,7 +3846,7 @@ async fn handle_one_request(
             }
             let unclaim = p.ends_with("/unclaim");
             let label_caller = label_caller_for(false, &query, state.token.as_str());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::label_owner::with_caller(label_caller, || {
                     if unclaim {
                         crate::misc_routes::handle_subdomain_unclaim(&params)
@@ -3888,7 +3891,7 @@ async fn handle_one_request(
             }
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
             let result =
-                tokio::task::spawn_blocking(crate::misc_routes::handle_subdomain_refresh)
+                crate::rt::spawn_blocking(crate::misc_routes::handle_subdomain_refresh)
                     .await
                     .unwrap_or_else(|e| {
                         crate::cli::CliResponse::bad_request(format!("worker join: {e}"))
@@ -3952,7 +3955,7 @@ async fn handle_one_request(
             };
             let caller = super::http::actor_label(&query, state.token.as_str(), bearer_token.as_deref())
                 .unwrap_or_else(|| "unknown".to_string());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 let r = crate::connect_proxy::handle(&body_bytes, principal.as_ref());
                 let what = serde_json::from_slice::<serde_json::Value>(&body_bytes)
                     .ok()
@@ -4121,7 +4124,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(crate::handoff_setup::install)
+            let r = crate::rt::spawn_blocking(crate::handoff_setup::install)
                 .await
                 .unwrap_or_else(|e| Err(format!("worker join: {e}")));
             let (status, body) = match r {
@@ -4142,7 +4145,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let _ = super::http::read_request_params(&mut *stream, &mut buf, is_post, &path, &query).await;
-            let body = tokio::task::spawn_blocking(crate::handoff_setup::status_json)
+            let body = crate::rt::spawn_blocking(crate::handoff_setup::status_json)
                 .await
                 .unwrap_or_else(|e| serde_json::json!({"error": format!("worker join: {e}")}));
             super::http::send_response(&mut *stream, "200 OK", "application/json", &body.to_string()).await;
@@ -4173,7 +4176,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let port = state.port;
-            let r = tokio::task::spawn_blocking(move || crate::firewall::routes::handle(&p_owned, &who, is_post, &body_bytes, &params, port))
+            let r = crate::rt::spawn_blocking(move || crate::firewall::routes::handle(&p_owned, &who, is_post, &body_bytes, &params, port))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -4210,7 +4213,7 @@ async fn handle_one_request(
             let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
             let ingress_label = ingress.for_desktop(peer_ip(stream)).as_str().to_string();
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 let req = crate::desktop::routes::Req {
                     path: &p_owned,
                     is_post,
@@ -4238,7 +4241,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let _ = super::http::read_request_params(&mut *stream, &mut buf, is_post, &path, &query).await;
-            let body = tokio::task::spawn_blocking(crate::front443::status_json)
+            let body = crate::rt::spawn_blocking(crate::front443::status_json)
                 .await
                 .unwrap_or_else(|e| serde_json::json!({"error": format!("worker join: {e}")}));
             super::http::send_response(&mut *stream, "200 OK", "application/json", &body.to_string()).await;
@@ -4268,7 +4271,7 @@ async fn handle_one_request(
                 .and_then(|v| v.get("mail").and_then(serde_json::Value::as_bool))
                 .unwrap_or(false);
             let port = state.port;
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 let r = if enable { crate::front443::enable(mail, port) } else { crate::front443::disable(port) };
                 if r.is_ok() {
                     let act = if enable { "enable" } else { "disable" };
@@ -4349,7 +4352,7 @@ async fn handle_one_request(
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             // Blocking HTTP fetch off the accept loop. 0.46.3: cached
             // (10 min); `{"fresh":true}` skips the cache.
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::update_routes::handle_check_body(&body_bytes)
             })
                 .await
@@ -4376,7 +4379,7 @@ async fn handle_one_request(
             // returns immediately. Thread the broadcast sender in for that.
             let event_tx = Some(state.event_tx.clone());
             let (caller_is_owner, started_by) = crate::update_verifications::start_caller(&query, state.token.as_str());
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::update_routes::handle_start(&body_bytes, event_tx, caller_is_owner, started_by)
             })
             .await
@@ -4583,7 +4586,7 @@ async fn handle_one_request(
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
             let params = super::http::parse_params(&path, &query);
             let run_check = params.get("check").is_some_and(|v| v == "1" || v == "true");
-            let resp = match tokio::task::spawn_blocking(move || k2_core::connect_db::view(run_check)).await {
+            let resp = match crate::rt::spawn_blocking(move || k2_core::connect_db::view(run_check)).await {
                 Ok(v) => crate::cli::CliResponse::ok_json(v.to_string()),
                 Err(e) => crate::cli::CliResponse::bad_request(format!("account server view failed: {e}")),
             };
@@ -4625,7 +4628,7 @@ async fn handle_one_request(
             };
             let target_for_audit = crate::connect_users_routes::login_body_username(&body_bytes);
             // argon2 hashing (and an owner's user check): off the accept loop.
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::connect_users_routes::handle_add_as(actor_role, by_owner_token, &body_bytes)
             })
             .await
@@ -4700,7 +4703,7 @@ async fn handle_one_request(
                 }
             };
             // argon2 re-hash — spawn_blocking.
-            let reply = tokio::task::spawn_blocking(move || {
+            let reply = crate::rt::spawn_blocking(move || {
                 crate::connect_users_routes::set_password_reply(&actor, &body_bytes)
             })
             .await
@@ -4803,7 +4806,7 @@ async fn handle_one_request(
             // Making an owner with the owner token runs this computer's own
             // user check (up to two minutes on a prompt): off the accept loop.
             let by_owner_token = super::http::token_is_owner(&query, state.token.as_str());
-            let (r, changed) = tokio::task::spawn_blocking(move || {
+            let (r, changed) = crate::rt::spawn_blocking(move || {
                 crate::connect_users_routes::handle_set_role_audited(actor_role, by_owner_token, &body_bytes)
             })
             .await
@@ -4854,7 +4857,7 @@ async fn handle_one_request(
                     .map(|u| format!("user:{u}"))
                     .unwrap_or_else(|| "-".to_string())
             };
-            let r = tokio::task::spawn_blocking(move || crate::connect_users_routes::handle_set_shares(actor_role, &body_bytes))
+            let r = crate::rt::spawn_blocking(move || crate::connect_users_routes::handle_set_shares(actor_role, &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             k2_core::auth_audit::record(
@@ -5090,7 +5093,7 @@ async fn handle_one_request(
             let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::Connect, &headers_blob);
             // argon2 verify is slow + happens regardless of outcome
             // (anti-enumeration) — spawn_blocking off the accept loop.
-            let reply = tokio::task::spawn_blocking(move || {
+            let reply = crate::rt::spawn_blocking(move || {
                 crate::connect_users_routes::handle_login_via(&body_bytes, lock_ip.as_deref(), known.as_deref(), via_edge)
             })
             .await
@@ -5157,7 +5160,7 @@ async fn handle_one_request(
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let link_app = if ingress == Ingress::App { crate::apps::gateway::current().map(|l| l.service_id.clone()) } else { None };
             let r = match link_app {
-                Some(app) => tokio::task::spawn_blocking(move || crate::apps::auth_door::exchange_response(&app, &body_bytes))
+                Some(app) => crate::rt::spawn_blocking(move || crate::apps::auth_door::exchange_response(&app, &body_bytes))
                     .await
                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}"))),
                 None => crate::cli_response::CliResponse::not_found(),
@@ -5177,7 +5180,7 @@ async fn handle_one_request(
                 Some(link) => match super::http::extract_token(&query).and_then(crate::apps::gateway::resolve_pass) {
                     Some(pass) if !pass.session => {
                         let (app_id, svc) = (link.app_id.clone(), link.service_id.clone());
-                        tokio::task::spawn_blocking(move || crate::apps::auth_door::door_status_response(&app_id, &svc))
+                        crate::rt::spawn_blocking(move || crate::apps::auth_door::door_status_response(&app_id, &svc))
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")))
                     }
@@ -5278,7 +5281,7 @@ async fn handle_one_request(
             let visitor = crate::apps::gateway::link_visitor(&headers_blob);
             let lock_ip = crate::signin_lock::app_client_key(throttle_key.connect_bucket().map(|b| b.2).as_deref(), link_app.as_deref(), visitor);
             let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::App, &headers_blob);
-            let (r, account) = tokio::task::spawn_blocking(move || {
+            let (r, account) = crate::rt::spawn_blocking(move || {
                 crate::signin_lock::app_login(&body_bytes, &content_type, link_app.as_deref(), user_agent.as_deref(), lock_ip.as_deref(), known.as_deref())
             })
             .await
@@ -5321,7 +5324,7 @@ async fn handle_one_request(
             }
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
             let presented = super::http::extract_token(&query).map(str::to_string);
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::skin_routes::handle_logout(presented.as_deref())
             })
             .await
@@ -5352,7 +5355,7 @@ async fn handle_one_request(
             let pass = super::http::extract_token(&query)
                 .filter(|t| k2_core::skin::is_skin_token(t))
                 .and_then(crate::apps::gateway::resolve_pass);
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::skin_routes::handle_password_forgot(&body_bytes, &query, &owner, pass)
             })
             .await
@@ -5384,7 +5387,7 @@ async fn handle_one_request(
             };
             let loopback = ingress == Ingress::Loopback;
             let head = headers_blob.clone();
-            let r = tokio::task::spawn_blocking(move || crate::email_notify::webhook::handle(loopback, &head, &body))
+            let r = crate::rt::spawn_blocking(move || crate::email_notify::webhook::handle(loopback, &head, &body))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -5403,7 +5406,7 @@ async fn handle_one_request(
             };
             let p_owned = p.to_string();
             let q = query.to_string();
-            let page = tokio::task::spawn_blocking(move || {
+            let page = crate::rt::spawn_blocking(move || {
                 if is_post {
                     crate::email_notify::verify::page_post(&p_owned, &q, &body_bytes)
                 } else {
@@ -5456,7 +5459,7 @@ async fn handle_one_request(
                     return DispatchOutcome::Done;
                 }
             };
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::skin_routes::handle_password_reset(&body_bytes)
             })
             .await
@@ -5483,7 +5486,7 @@ async fn handle_one_request(
                 .as_deref()
                 .filter(|t| k2_core::skin::is_skin_token(t))
                 .and_then(crate::apps::gateway::resolve_pass);
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::skin_routes::handle_password_change(&body_bytes, presented.as_deref(), pass)
             })
             .await
@@ -5588,7 +5591,7 @@ async fn handle_one_request(
                 .await;
                 return if client_wants_close { DispatchOutcome::Done } else { DispatchOutcome::KeepAlive };
             }
-            let r = tokio::task::spawn_blocking(move || crate::presence::handle_summary(owner, username))
+            let r = crate::rt::spawn_blocking(move || crate::presence::handle_summary(owner, username))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -5640,7 +5643,7 @@ async fn handle_one_request(
             } {
                 params.insert("cell_session_id".to_string(), v.session_id);
             }
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::cli::dispatch("/cli/whoami", &params)
                 })
@@ -5713,7 +5716,7 @@ async fn handle_one_request(
                 held
             };
             let audit_user = username.clone().unwrap_or_default();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::connect_users_routes::handle_change_password(username, &body_bytes)
             })
             .await
@@ -5753,7 +5756,7 @@ async fn handle_one_request(
             // Drain the (ignored) body so a half-read socket isn't left.
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
             let tok = super::http::extract_token(&query).unwrap_or("").to_string();
-            let (r, logged_out_user) = tokio::task::spawn_blocking(move || {
+            let (r, logged_out_user) = crate::rt::spawn_blocking(move || {
                 crate::connect_users_routes::handle_logout_with_user(&tok)
             })
             .await
@@ -5848,7 +5851,7 @@ async fn handle_one_request(
                         .filter(|t| !super::http::ct_eq_token(t, state.token.as_str()))
                         .and_then(k2_core::connect_users::live_session_id);
                     let mine = super::http::parse_params(&path, &query).get("mine").is_some_and(|v| v == "1" || v == "true");
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::connect_device_routes::handle_devices(&caller, current.as_deref(), mine)
                     })
                     .await
@@ -5867,7 +5870,7 @@ async fn handle_one_request(
                 None => crate::connect_device_routes::login_required(),
                 Some(caller) => {
                     let id = super::http::parse_params(&path, &query).get("id").cloned();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::connect_device_routes::handle_code_status(&caller, id.as_deref())
                     })
                     .await
@@ -5887,7 +5890,7 @@ async fn handle_one_request(
             let actor = caller.as_ref().map(|c| c.actor());
             let (r, ended_for) = match caller {
                 None => (crate::connect_device_routes::login_required(), None),
-                Some(caller) => tokio::task::spawn_blocking(move || {
+                Some(caller) => crate::rt::spawn_blocking(move || {
                     if let Some(r) = device_pair::review_remove_check(&caller, &body_bytes) { return (r, None); }
                     crate::connect_device_routes::handle_revoke(&caller, &body_bytes)
                 })
@@ -5998,7 +6001,7 @@ async fn handle_one_request(
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
             let q = query.to_string();
             let joined =
-                tokio::task::spawn_blocking(move || crate::subscription_usage::handle_refresh_route(&q)).await;
+                crate::rt::spawn_blocking(move || crate::subscription_usage::handle_refresh_route(&q)).await;
             let result = match joined {
                 Ok(response) => response,
                 Err(_) => crate::cli_response::CliResponse::internal_error(
@@ -6073,7 +6076,7 @@ async fn handle_one_request(
             );
             let by = super::http::actor_label(&query, state.token.as_str(), bearer_token.as_deref())
                 .unwrap_or_else(|| actor_audit_fallback(actor).to_string());
-            let reset = tokio::task::spawn_blocking(move || crate::settings_routes::handle_settings_reset_as(actor, &by))
+            let reset = crate::rt::spawn_blocking(move || crate::settings_routes::handle_settings_reset_as(actor, &by))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             let result = crate::settings_routes::redact_settings_response(
@@ -6119,7 +6122,7 @@ async fn handle_one_request(
             let opener = crate::session_origin::opener_of(super::http::extract_token(&query), state.token.as_str());
             // F5: posix_spawn + alacritty Term::new can block; run
             // off the accept-loop thread pool.
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 // `create` answers 200 for an id already live (it reattaches):
                 // only an id that wasn't live is this call's own session.
                 let id = serde_json::from_slice::<serde_json::Value>(&body_bytes)
@@ -6160,7 +6163,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             // Kill can block briefly waiting on child reap; F5.
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::terminal_lifecycle_routes::handle_kill(&body_bytes)
             })
             .await
@@ -6343,7 +6346,7 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::terminal_routes::handle_pin_size(&body_bytes, &set_by)
             })
             .await
@@ -6377,7 +6380,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             // launchctl bootstrap can stall briefly under load; F5.
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::heartbeat_routes::handle_install_launchd(&body_bytes)
             })
             .await
@@ -6403,7 +6406,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::heartbeat_routes::handle_uninstall_launchd(&body_bytes)
             })
             .await
@@ -6435,7 +6438,7 @@ async fn handle_one_request(
             }
             let caller = helper_caller(ingress, &query, state.token.as_str());
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::heartbeat_routes::handle_set_wake(&body_bytes, caller)
             })
             .await
@@ -6471,7 +6474,7 @@ async fn handle_one_request(
             // body (0.43.0 crash: `e.harnesses`, `{} is not iterable`).
             let _ = stream.read(&mut buf).await;
             let caller = helper_caller(ingress, &query, state.token.as_str());
-            let r = tokio::task::spawn_blocking(move || crate::power::keep_awake::handle_status(caller))
+            let r = crate::rt::spawn_blocking(move || crate::power::keep_awake::handle_status(caller))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse {
                     status: "500 Internal Server Error",
@@ -6495,7 +6498,7 @@ async fn handle_one_request(
             }
             let caller = helper_caller(ingress, &query, state.token.as_str());
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || crate::power::keep_awake::handle_set(&body_bytes, caller))
+            let r = crate::rt::spawn_blocking(move || crate::power::keep_awake::handle_set(&body_bytes, caller))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse {
                     status: "500 Internal Server Error",
@@ -6523,7 +6526,7 @@ async fn handle_one_request(
             }
             let caller = helper_caller(ingress, &query, state.token.as_str());
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || crate::power::keep_awake::handle_helper(&body_bytes, caller))
+            let r = crate::rt::spawn_blocking(move || crate::power::keep_awake::handle_helper(&body_bytes, caller))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse {
                     status: "500 Internal Server Error",
@@ -6546,7 +6549,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::heartbeat_routes::handle_apply_wake_scheduler(&body_bytes)
             })
             .await
@@ -6576,7 +6579,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             // fs walk + db lock — F5.
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 handle_archive_orphans(&body_bytes)
             })
             .await
@@ -6607,7 +6610,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 handle_ensure_cli(&body_bytes)
             })
             .await
@@ -6634,7 +6637,7 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::cli::dispatch("/cli/agents/cli-status", &params)
             })
             .await
@@ -6683,7 +6686,7 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::db_routes::handle_set_tab_title(&body_bytes)
             })
             .await
@@ -6801,7 +6804,7 @@ async fn handle_one_request(
                 }
             };
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     if p_owned == "/cli/browser/notes" {
                         crate::browser_routes::handle_notes(&params, &body_bytes, &caller)
@@ -6834,7 +6837,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::misc_routes::handle_set_workspace_api_key(&body_bytes)
             })
             .await
@@ -6864,7 +6867,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::context_routes::dispatch_post(&p_owned, &body_bytes)
             })
             .await
@@ -6897,7 +6900,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::context_routes::dispatch_post(&p_owned, &body_bytes)
             })
             .await
@@ -6931,7 +6934,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::workspace_routes::handle_set_handle(&body_bytes)
             })
             .await
@@ -6985,7 +6988,7 @@ async fn handle_one_request(
                 }
             }
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::agent_access::presence::workspace_set_door(&cred, &body_bytes, || crate::workspace_routes::handle_workspace_set(&body_bytes))
             })
             .await
@@ -7063,7 +7066,7 @@ async fn handle_one_request(
             }
             super::http::merge_json_object_params(&mut params, &body_bytes);
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || match skin_pass {
+            let result = crate::rt::spawn_blocking(move || match skin_pass {
                 Some(pass) if p_owned == "/cli/workspace/resources/add" => {
                     crate::workspace_resources_routes::handle_add_gated(&params, Some(pass))
                 }
@@ -7112,7 +7115,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::agent_retire::handle_agent_retire(&body_bytes)
             })
             .await
@@ -7155,7 +7158,7 @@ async fn handle_one_request(
             };
             let owner = super::http::token_is_owner(&query, state.token.as_str());
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::desktop_mirror_routes::handle(&p_owned, owner, &body_bytes)
             })
             .await
@@ -7198,7 +7201,7 @@ async fn handle_one_request(
                 super::http::token_is_owner_or_admin(&query, state.token.as_str());
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 dispatch_connect_gap_post(&p_owned, &body_bytes, actor_is_privileged)
             })
             .await
@@ -7232,7 +7235,7 @@ async fn handle_one_request(
             let role = super::http::actor_role(&query, state.token.as_str());
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 let caller = crate::git_notes_routes::human_caller(actor, role);
                 crate::git_notes_routes::dispatch_post(
                     &p_owned,
@@ -7267,7 +7270,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::git_routes::dispatch_unit4_git_post(&p_owned, &body_bytes)
             })
             .await
@@ -7394,7 +7397,7 @@ async fn handle_one_request(
                         } else {
                             let p_owned = p.to_string();
                             let query_params = super::http::parse_params(&path, &query);
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 let route = p_owned.as_str();
                                 if route == crate::transfer_routes::ROUTE_CREATE {
                                     return crate::fs_routes::handle_skin_upload_create(&body_bytes, &pass);
@@ -7432,7 +7435,7 @@ async fn handle_one_request(
                         None => String::new(),
                     };
                     match crate::transfer_routes::body_params(&body_bytes) {
-                        Ok(params) => tokio::task::spawn_blocking(move || crate::fs_download::handle_person_token(&params, &login))
+                        Ok(params) => crate::rt::spawn_blocking(move || crate::fs_download::handle_person_token(&params, &login))
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}"))),
                         Err(r) => r,
@@ -7500,7 +7503,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::fs_routes::handle_upload_binary_gated(&body_bytes, skin_pass)
             })
             .await
@@ -7587,7 +7590,7 @@ async fn handle_one_request(
                 }
             };
             if let Some(pass) = skin_pass {
-                let resp = tokio::task::spawn_blocking(move || {
+                let resp = crate::rt::spawn_blocking(move || {
                     crate::fs_routes::handle_upload_chunk_gated(&body_bytes, Some(pass))
                 })
                 .await
@@ -7722,7 +7725,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let vault_caller = crate::vault::actor::from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str()).ok();
-            let r = tokio::task::spawn_blocking(move || crate::clone_preview::handle(&clone_who, vault_caller.as_ref(), &body_bytes))
+            let r = crate::rt::spawn_blocking(move || crate::clone_preview::handle(&clone_who, vault_caller.as_ref(), &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -7770,7 +7773,7 @@ async fn handle_one_request(
             }
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 let home = k2_core::paths::home_dir().unwrap_or_default();
                 crate::thread_transfer_routes::handle(&p_owned, &clone_who, &body_bytes, &params, &home)
             })
@@ -7808,7 +7811,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::db_home_routes::handle(&p_owned, is_post, &who, &params))
+            let r = crate::rt::spawn_blocking(move || crate::db_home_routes::handle(&p_owned, is_post, &who, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -7841,7 +7844,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_s = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::clone_proposal_routes::handle(&p_owned, who, &body_bytes, &params, &ingress_s)
             })
             .await
@@ -7930,7 +7933,7 @@ async fn handle_one_request(
             let caller = crate::vault::actor::from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || crate::clone_vault::handle(&p_owned, caller, &body_bytes, &ingress_label))
+            let r = crate::rt::spawn_blocking(move || crate::clone_vault::handle(&p_owned, caller, &body_bytes, &ingress_label))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8051,7 +8054,7 @@ async fn handle_one_request(
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let path_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || match path_owned.as_str() {
+            let resp = crate::rt::spawn_blocking(move || match path_owned.as_str() {
                 "/cli/fs/create" => crate::fs_routes::handle_create_gated(&body_bytes, skin_pass),
                 "/cli/fs/copy" => crate::fs_routes::handle_copy_gated(&body_bytes, skin_pass),
                 "/cli/fs/move" => crate::fs_routes::handle_move_gated(&body_bytes, skin_pass),
@@ -8119,7 +8122,7 @@ async fn handle_one_request(
             );
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::root_helper_routes::handle(&p_owned, caller, &body_bytes, &params)
             })
             .await
@@ -8155,7 +8158,7 @@ async fn handle_one_request(
                 // K-M4: the App link this arrived on (task-local; read it
                 // before the blocking hop).
                 let link = crate::apps::gateway::current();
-                tokio::task::spawn_blocking(move || {
+                crate::rt::spawn_blocking(move || {
                     crate::chat_pass::mint::handle_pass(&crate::chat_pass::mint::PassRequest {
                         ingress: &ingress_label,
                         ip: &ip,
@@ -8173,7 +8176,7 @@ async fn handle_one_request(
                 .await
             } else {
                 let caller = crate::vault::actor::from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-                tokio::task::spawn_blocking(move || {
+                crate::rt::spawn_blocking(move || {
                     crate::chat_pass::mint::handle_owner_handoff(&ingress_label, caller, &body_bytes)
                 })
                 .await
@@ -8210,7 +8213,7 @@ async fn handle_one_request(
             let caller = crate::vault::actor::from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::chat_pass::routes::handle(&p_owned, is_post, &ingress_label, caller, &body_bytes)
             })
             .await
@@ -8242,7 +8245,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::vault::request_peer::scoped(peer, || crate::vault_routes::handle(&p_owned, caller, &body_bytes, &params, &ingress_label))
             })
             .await
@@ -8273,7 +8276,7 @@ async fn handle_one_request(
             let caller = crate::vault::actor::from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::jobs::routes::handle(&p_owned, caller, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::jobs::routes::handle(&p_owned, caller, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8303,7 +8306,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::person_wallet_routes::handle_owner(&p_owned, caller, is_post, &body_bytes, &params, &ingress_label)
             })
             .await
@@ -8335,7 +8338,7 @@ async fn handle_one_request(
             let caller = crate::sidecar_routes::caller_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::sim_routes::handle(&p_owned, caller, is_post, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::sim_routes::handle(&p_owned, caller, is_post, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8374,7 +8377,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::llm_accounts_routes::handle(&p_owned, caller, &body_bytes, &params, &ingress_label)
             })
             .await
@@ -8405,7 +8408,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::app_push::owner_routes::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::app_push::owner_routes::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8443,7 +8446,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 if crate::email_notify::owner_routes::is_route(&p_owned) {
                     crate::email_notify::owner_routes::handle(&p_owned, who, is_post, &body_bytes, &params)
                 } else if crate::email_notify::agent_notices::is_agent_route(&p_owned) {
@@ -8481,7 +8484,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::apps::guest_rooms::handle(&p_owned, &who, is_post, &body_bytes, &params)
             })
             .await
@@ -8511,7 +8514,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::apps::grace::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::apps::grace::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8528,7 +8531,7 @@ async fn handle_one_request(
             };
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
-            let r = tokio::task::spawn_blocking(move || crate::app_profile_routes::handle_settings(&who, is_post, &body, &params))
+            let r = crate::rt::spawn_blocking(move || crate::app_profile_routes::handle_settings(&who, is_post, &body, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8556,7 +8559,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::apps::surfaces::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::apps::surfaces::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8574,7 +8577,7 @@ async fn handle_one_request(
             }
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
-            let r = tokio::task::spawn_blocking(move || crate::capabilities::handle(who, &params))
+            let r = crate::rt::spawn_blocking(move || crate::capabilities::handle(who, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8625,7 +8628,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::apps::routes::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::apps::routes::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8665,7 +8668,7 @@ async fn handle_one_request(
             let idem = super::http::extract_header(&headers_blob, "Idempotency-Key").map(str::to_string);
             let p_owned = p.to_string();
             let phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::agent_access::presence::with_answer_phone(phone, || crate::hire_routes::handle_cli(&p_owned, who, is_post, &body_bytes, &params, idem.as_deref()))
             })
             .await
@@ -8695,7 +8698,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::usage_routes::handle(&p_owned, &who, is_post, &body_bytes, &params)
             })
             .await
@@ -8817,7 +8820,7 @@ async fn handle_one_request(
             let caller = crate::voice::routes::Caller::from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let owner = state.token.to_string();
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::voice::routes::handle(&p_owned, caller, &owner, is_post, &body_bytes))
+            let r = crate::rt::spawn_blocking(move || crate::voice::routes::handle(&p_owned, caller, &owner, is_post, &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8846,7 +8849,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::sew::routes::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::sew::routes::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8878,7 +8881,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::permission::routes::handle(
                     &p_owned,
                     who,
@@ -8926,7 +8929,7 @@ async fn handle_one_request(
             // loopback listener (never LAN, tunnel, App link or a proxy).
             let local = ingress == Ingress::Loopback;
             let phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
-            let r = tokio::task::spawn_blocking(move || crate::agent_access::presence::with_answer_phone(phone, || crate::compute_routes::handle_from(&p_owned, who, &body_bytes, &params, local)))
+            let r = crate::rt::spawn_blocking(move || crate::agent_access::presence::with_answer_phone(phone, || crate::compute_routes::handle_from(&p_owned, who, &body_bytes, &params, local)))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8954,7 +8957,7 @@ async fn handle_one_request(
             let who = crate::sew_chat::routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::sew_chat::routes::handle(&p_owned, who, &body_bytes, &params, is_post)
             })
             .await
@@ -8983,7 +8986,7 @@ async fn handle_one_request(
             let who = crate::sources_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::sources_routes::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::sources_routes::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -9025,7 +9028,7 @@ async fn handle_one_request(
                     state.token.as_str(),
                 );
                 let ingress_label = ingress.as_str().to_string();
-                let r = tokio::task::spawn_blocking(move || {
+                let r = crate::rt::spawn_blocking(move || {
                     let (r, outcome) = crate::ticket_settings_routes::handle_post(&body_bytes, &writer);
                     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
                         "tickets-settings",
@@ -9056,7 +9059,7 @@ async fn handle_one_request(
                 }
                 let can_edit =
                     super::http::token_is_owner_or_admin(&query, state.token.as_str());
-                let r = tokio::task::spawn_blocking(move || {
+                let r = crate::rt::spawn_blocking(move || {
                     crate::ticket_settings_routes::handle_get(can_edit)
                 })
                 .await
@@ -9103,7 +9106,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::workspace_sessions_routes::handle(&p_owned, caller, &body_bytes, &params, &ingress_label)
             })
             .await
@@ -9148,7 +9151,7 @@ async fn handle_one_request(
             let ingress_label = ingress.as_str().to_string();
             // agent-access-write-v1: `/set` knows a paired phone from a desktop.
             let phone = (p == crate::agent_access::SET).then(|| crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()))).flatten();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 if p_owned == crate::agent_access::SET {
                     return crate::agent_access::set_route(caller, phone, &body_bytes, &ingress_label);
                 }
@@ -9184,7 +9187,7 @@ async fn handle_one_request(
             let login = crate::shared_routes::login_of(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::shared_routes::handle(&p_owned, login.as_deref(), &params, &body_bytes))
+            let r = crate::rt::spawn_blocking(move || crate::shared_routes::handle(&p_owned, login.as_deref(), &params, &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -9218,7 +9221,7 @@ async fn handle_one_request(
             let who = crate::zen_remote_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::zen_remote_routes::handle(&p_owned, &who, &params, &body_bytes))
+            let r = crate::rt::spawn_blocking(move || crate::zen_remote_routes::handle(&p_owned, &who, &params, &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -9248,7 +9251,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let head = headers_blob.clone();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::zen_data_routes::handle(&p_owned, who, &body_bytes, &params, &head)
             })
             .await
@@ -9281,7 +9284,7 @@ async fn handle_one_request(
             let ingress_label = ingress.as_str().to_string();
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::zen_access_routes::handle(&p_owned, is_post, owner, &caller, &ingress_label, &params, &body_bytes)
             })
             .await
@@ -9314,7 +9317,7 @@ async fn handle_one_request(
             let ingress_label = ingress.as_str().to_string();
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::zen_routes::handle(&p_owned, owner, &caller, &ingress_label, &params, &body_bytes)
             })
             .await
@@ -9352,7 +9355,7 @@ async fn handle_one_request(
             let who = crate::grokbots_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::grokbots_routes::handle(&p_owned, is_post, who, &body_bytes, &params)
             })
             .await
@@ -9387,7 +9390,7 @@ async fn handle_one_request(
             let who = crate::product_feedback_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::product_feedback_routes::handle(&p_owned, is_post, who, &body_bytes, &params)
             })
             .await
@@ -9413,7 +9416,7 @@ async fn handle_one_request(
                 }
             };
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
-            let a = tokio::task::spawn_blocking(move || crate::link_preview::routes::handle_fetch(true, who, &body_bytes))
+            let a = crate::rt::spawn_blocking(move || crate::link_preview::routes::handle_fetch(true, who, &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")).into());
             match a.retry_after {
@@ -9449,7 +9452,7 @@ async fn handle_one_request(
             let owner = super::http::token_is_owner(&query, state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::home_avatar_routes::handle(&p_owned, owner, &params, &body_bytes)
             })
             .await
@@ -9523,7 +9526,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::fs_routes::handle_write_file_gated(&body_bytes, skin_pass)
             })
             .await
@@ -9567,7 +9570,7 @@ async fn handle_one_request(
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let r = match super::http::extract_token(&query).and_then(crate::apps::gateway::resolve_pass) {
                 None => crate::skin_routes::revoked_skin_response(),
-                Some(pass) => tokio::task::spawn_blocking(move || {
+                Some(pass) => crate::rt::spawn_blocking(move || {
                     crate::fs_routes::handle_resolve_links_guest(&body_bytes, &pass)
                 })
                 .await
@@ -9640,7 +9643,7 @@ async fn handle_one_request(
                         Some(pass) => {
                             let params = super::http::parse_params(&path, &query);
                             let p_owned = p.to_string();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::overlay_routes::with_request_skin(Some(pass.clone()), || {
                                     crate::read_routes::handle_guest(is_post, &p_owned, &params, &body_bytes, &pass)
                                 })
@@ -9662,7 +9665,7 @@ async fn handle_one_request(
             };
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::read_routes::handle(is_post, &p_owned, &params, &body_bytes, &login)
             })
             .await
@@ -9712,7 +9715,7 @@ async fn handle_one_request(
             }
             let session_author = crate::session_author::for_request(&query, state.token.as_str(), "agent");
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::folder_trust::dispatch(is_post, &p_owned, &params, &body_bytes, &session_author)
                 })
@@ -9914,7 +9917,7 @@ async fn handle_one_request(
             let presented_token = crate::card_audit::presented_token(bearer_token.as_deref(), &query);
             // A paired phone answering: its loosening takes a signed approval.
             let answer_phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::card_audit::with_presented_token(presented_token.as_deref(), || crate::agent_access::presence::with_answer_phone(answer_phone, || crate::permission::answer::with_ingress(answer_ingress, || crate::overlay_routes::with_request_skin(bound_skin, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || match catchup_ctx {
                         Some((who, key, caller)) => crate::overlay_routes::catchup::handle(
@@ -10050,7 +10053,7 @@ async fn handle_one_request(
                 crate::session_author::for_request(&query, state.token.as_str(), crate::session_author::OWNER_TOKEN)
             };
             let ticket_actor = crate::first_run_routes::ticket_actor(&query, state.token.as_str(), skin_pass.is_some());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::first_run_routes::feedback_post(&p_owned, &body_bytes, &session_author, skin_pass, door, ticket_actor.as_ref())
             })
             .await
@@ -10084,7 +10087,7 @@ async fn handle_one_request(
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
             let session_author = crate::session_author::for_request(&query, state.token.as_str(), crate::session_author::OWNER_TOKEN);
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::feedback_routes::dispatch_post_as(&p_owned, &body_bytes, &session_author)
             })
             .await
@@ -10120,7 +10123,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::dns_routes::dispatch_post(&p_owned, &body_bytes)
                 })
@@ -10158,7 +10161,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::domain_routes::dispatch_post(&p_owned, &body_bytes)
                 })
@@ -10192,7 +10195,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::domain_routes::dispatch_post(&p_owned, &body_bytes)
             })
             .await
@@ -10253,7 +10256,7 @@ async fn handle_one_request(
             };
             let p_owned = p.to_string();
             let params = super::http::parse_params(p, &query);
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::mail::forward::self_route(is_post, &p_owned, &body_bytes, &person, &params)
             })
             .await
@@ -10297,7 +10300,7 @@ async fn handle_one_request(
                 };
                 let ip_hint = mail_ip_hint(ingress, stream);
                 let p_owned = p.to_string();
-                tokio::task::spawn_blocking(move || {
+                crate::rt::spawn_blocking(move || {
                     crate::mail::mailbox_guard::run(viewer, &p_owned, message_ref, Some(ip_hint.as_str()), || {
                         crate::mail::routes_reader::dispatch(&p_owned, is_post, &params, &body_bytes)
                     })
@@ -10349,7 +10352,7 @@ async fn handle_one_request(
                 .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_string));
             let ip_hint = mail_ip_hint(ingress, stream);
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::mail::mailbox_guard::run(viewer, &p_owned, message_ref, Some(ip_hint.as_str()), || {
                         // 0.46.20: "Let this agent send email" on is a loosening.
@@ -10389,7 +10392,7 @@ async fn handle_one_request(
             let _ = ingress;
             let who = crate::sql::pgmove::k2::classify(&who, false);
             let params = super::http::parse_params(&path, &query);
-            let r = tokio::task::spawn_blocking(move || crate::sql::pgmove::k2::handle(who, is_post, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::sql::pgmove::k2::handle(who, is_post, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -10408,7 +10411,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let who = crate::sql::pgmove::k2::classify(&who, false);
             let params = super::http::parse_params(&path, &query);
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::sql::named_routes::handle(crate::sql::routes::current_ops(), who, is_post, &body_bytes, &params)
             })
             .await
@@ -10427,7 +10430,7 @@ async fn handle_one_request(
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let who = crate::sql::pgmove::k2::classify(&who, false);
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::sql::named_routes::handle_archive(crate::sql::routes::current_ops(), who, is_post, &body_bytes)
             })
             .await
@@ -10501,7 +10504,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::sql::routes::handle_db_query(&body_bytes, Some(pass))
             })
             .await
@@ -10592,7 +10595,7 @@ async fn handle_one_request(
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     match p_owned.as_str() {
                         "/cli/db/rows/update" => {
@@ -10663,7 +10666,7 @@ async fn handle_one_request(
             let p_owned = p.to_string();
             let manages = super::http::token_is_owner_or_admin(&query, state.token.as_str());
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 // A database create's access raise takes the person's confirm first.
                 crate::agent_access::presence::sql_post_door(&cred, &p_owned, &body_bytes, || crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages))
             })
@@ -10726,7 +10729,7 @@ async fn handle_one_request(
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::project_group_routes::dispatch_post_as(&p_owned, &body_bytes, &caller, "tcp")
             })
             .await
@@ -10750,7 +10753,7 @@ async fn handle_one_request(
             let owner = super::http::owner_role_identity(&query, state.token.as_str()).is_some();
             let _ = stream.read(&mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || crate::push_routes::handle_owner_get(&p_owned, owner))
+            let result = crate::rt::spawn_blocking(move || crate::push_routes::handle_owner_get(&p_owned, owner))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse {
                     status: "500 Internal Server Error",
@@ -10791,7 +10794,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let params = super::http::parse_params(p, &query);
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::push_routes::handle_device_get(&params, &username)
             })
             .await
@@ -10860,7 +10863,7 @@ async fn handle_one_request(
             let push_owner = super::http::owner_role_identity(&query, state.token.as_str()).is_some();
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::push_routes::dispatch_post_ctx(
                     &p_owned,
                     &body_bytes,
@@ -10927,7 +10930,7 @@ async fn handle_one_request(
             };
             let p_owned = p.to_string();
             let params = super::http::parse_params(p, &query);
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::people_picture_routes::handle(is_post, &p_owned, &body_bytes, &caller, &params)
             })
             .await
@@ -10986,7 +10989,7 @@ async fn handle_one_request(
             };
             let p_owned = p.to_string();
             let params = super::http::parse_params(p, &query);
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::notify_routes::handle_with_params(is_post, &p_owned, &body_bytes, &actor, &params)
             })
             .await
@@ -11052,7 +11055,7 @@ async fn handle_one_request(
             };
             let p_owned = p.to_string();
             let params = super::http::parse_params(p, &query);
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 if stash {
                     crate::stash_routes::handle(is_post, &p_owned, &body_bytes, &actor, &params)
                 } else {
@@ -11113,7 +11116,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                 };
-                let result = tokio::task::spawn_blocking(move || {
+                let result = crate::rt::spawn_blocking(move || {
                     crate::first_run_routes::handle_chief_of_staff_as(&body_bytes, &caller, as_text)
                 })
                 .await
@@ -11161,7 +11164,7 @@ async fn handle_one_request(
             };
             let p_owned = p.to_string();
             let phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::agent_access::presence::with_answer_phone(phone, || crate::first_run_routes::handle_as(is_post, &p_owned, &body_bytes, &actor, as_text))
             })
             .await
@@ -11233,7 +11236,7 @@ async fn handle_one_request(
                 params.insert(crate::workspace_sessions_routes::CALLER_KIND_KEY.to_string(), kind);
             }
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::inbox_routes::dispatch_post(&p_owned, &params)
                 })
@@ -11283,7 +11286,7 @@ async fn handle_one_request(
             // S13 (§8.2): `run` maps an agent's new --cmd onto the App rules.
             let publish_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::label_owner::with_caller(label_caller, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || {
                         crate::publish_routes::dispatch_post_as(&p_owned, &params, publish_who)
@@ -11324,7 +11327,7 @@ async fn handle_one_request(
             // JSON body optional: { "enabled": true, "port": 0, "project": "..." } (never `token`).
             super::http::merge_json_object_params(&mut params, &body_bytes);
             let p_owned = p.to_string();
-            let result = tokio::task::spawn_blocking(move || {
+            let result = crate::rt::spawn_blocking(move || {
                 crate::wiki_routes::dispatch_post(&p_owned, &params)
             })
             .await
@@ -11412,7 +11415,7 @@ async fn handle_one_request(
                 }
             };
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::session_origin::with_member_delivery(member, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || crate::cli::dispatch(&p_owned, &params))
                 })
@@ -11642,7 +11645,7 @@ async fn handle_one_request(
                     return DispatchOutcome::Done;
                 }
             };
-            let body = tokio::task::spawn_blocking(move || {
+            let body = crate::rt::spawn_blocking(move || {
                 // M2 (inject-time half): re-validate a connect-user token
                 // right before injecting. The gate validated it once, but
                 // the injection blocks ~520ms+; a user revoked in that
@@ -11760,7 +11763,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || crate::misc_routes::handle_api_key_create(&body, &actor))
+                    crate::rt::spawn_blocking(move || crate::misc_routes::handle_api_key_create(&body, &actor))
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -11777,7 +11780,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || crate::misc_routes::handle_api_key_revoke(&body, &actor))
+                    crate::rt::spawn_blocking(move || crate::misc_routes::handle_api_key_revoke(&body, &actor))
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -11794,7 +11797,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::misc_routes::handle_api_key_disable(&body, &actor)
                     })
                     .await
@@ -11813,7 +11816,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::misc_routes::handle_api_key_enable(&body, &actor)
                     })
                     .await
@@ -11834,7 +11837,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::misc_routes::handle_api_key_hire_ceiling(&body, &actor)
                     })
                     .await
@@ -11845,7 +11848,7 @@ async fn handle_one_request(
                     if super::http::api_key_manager_identity(&query, state.token.as_str()).is_none() {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(crate::misc_routes::handle_api_key_hire_ceiling_options)
+                        crate::rt::spawn_blocking(crate::misc_routes::handle_api_key_hire_ceiling_options)
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -11856,7 +11859,7 @@ async fn handle_one_request(
                     if super::http::api_key_manager_identity(&query, state.token.as_str()).is_none() {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(crate::misc_routes::handle_api_key_list)
+                        crate::rt::spawn_blocking(crate::misc_routes::handle_api_key_list)
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -11885,7 +11888,7 @@ async fn handle_one_request(
             }
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::agent_access::presence::mail_manage_door(&cred, &body, || crate::mail_routes::handle_mail_manage(&body))
             })
             .await
@@ -11910,7 +11913,7 @@ async fn handle_one_request(
             };
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::agent_access::presence::skin_build_door(&cred, &body, || crate::skin_routes::handle_agents_manage_skin(&body, &by))
             })
             .await
@@ -11931,7 +11934,7 @@ async fn handle_one_request(
         crate::app_mobile_routes::APP_INFO => {
             let _ = stream.read(&mut buf).await;
             let params = super::http::parse_params(&path, &query);
-            let r = tokio::task::spawn_blocking(move || crate::app_mobile_routes::app_info(&params))
+            let r = crate::rt::spawn_blocking(move || crate::app_mobile_routes::app_info(&params))
                 .await
                 .unwrap_or(None);
             match r {
@@ -11951,7 +11954,7 @@ async fn handle_one_request(
             // 0.46.11: on an App's gateway link the App is the link's (a
             // BFF sends its App pass; the body's `app` can't name another).
             let link_app = if ingress == Ingress::App { crate::apps::gateway::current().map(|l| l.service_id.clone()) } else { None };
-            let r = tokio::task::spawn_blocking(move || crate::app_mobile_routes::handle_refresh(&body, link_app.as_deref()))
+            let r = crate::rt::spawn_blocking(move || crate::app_mobile_routes::handle_refresh(&body, link_app.as_deref()))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             if r.status.starts_with("401") {
@@ -11972,7 +11975,7 @@ async fn handle_one_request(
                 match presented.and_then(crate::apps::gateway::resolve_pass) {
                     Some(pass) => {
                         let route = p.to_string();
-                        tokio::task::spawn_blocking(move || crate::app_mobile_routes::handle_pass(&route, &pass, is_post, &body))
+                        crate::rt::spawn_blocking(move || crate::app_mobile_routes::handle_pass(&route, &pass, is_post, &body))
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -12010,7 +12013,7 @@ async fn handle_one_request(
                         Some(pass) => {
                             let route = p.to_string();
                             let params = super::http::parse_params(&path, &query);
-                            tokio::task::spawn_blocking(move || crate::app_profile_routes::handle_pass(&route, &pass, is_post, &body, &params))
+                            crate::rt::spawn_blocking(move || crate::app_profile_routes::handle_pass(&route, &pass, is_post, &body, &params))
                                 .await
                                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                         }
@@ -12052,12 +12055,12 @@ async fn handle_one_request(
                                     link_app,
                                     ip: client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string()),
                                 };
-                                tokio::task::spawn_blocking(move || crate::app_account_deletion::handle_pass(&route, &pass, is_post, &body, &ctx))
+                                crate::rt::spawn_blocking(move || crate::app_account_deletion::handle_pass(&route, &pass, is_post, &body, &ctx))
                                     .await
                                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                             } else {
                                 let ctx = crate::app_client_logs::Ctx { link_app };
-                                tokio::task::spawn_blocking(move || crate::app_client_logs::handle_pass(&route, &pass, is_post, &body, &ctx))
+                                crate::rt::spawn_blocking(move || crate::app_client_logs::handle_pass(&route, &pass, is_post, &body, &ctx))
                                     .await
                                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                             }
@@ -12098,7 +12101,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let route = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 if route == crate::app_client_logs::LIST {
                     crate::app_client_logs::handle_list(&who, is_post, &params)
                 } else {
@@ -12115,7 +12118,7 @@ async fn handle_one_request(
             let _ = stream.read(&mut buf).await;
             let r = if super::http::owner_role_identity(&query, state.token.as_str()).is_some() {
                 let params = super::http::parse_params(&path, &query);
-                tokio::task::spawn_blocking(move || crate::app_profile_routes::handle_owner_profile(&params))
+                crate::rt::spawn_blocking(move || crate::app_profile_routes::handle_owner_profile(&params))
                     .await
                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
             } else {
@@ -12131,7 +12134,7 @@ async fn handle_one_request(
             let r = match owner_or_skin_manage_hook_scoped(crate::app_profile_routes::USER_SESSIONS, &query, bearer_token.as_deref(), state.token.as_str()) {
                 Ok((_, agent_ws)) => {
                     let params = super::http::parse_params(&path, &query);
-                    tokio::task::spawn_blocking(move || crate::app_profile_routes::handle_user_sessions(agent_ws.as_deref(), &params))
+                    crate::rt::spawn_blocking(move || crate::app_profile_routes::handle_user_sessions(agent_ws.as_deref(), &params))
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -12145,7 +12148,7 @@ async fn handle_one_request(
             }
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
             let r = match owner_or_skin_manage_hook_scoped(crate::app_profile_routes::USER_SESSIONS_REVOKE, &query, bearer_token.as_deref(), state.token.as_str()) {
-                Ok((actor, agent_ws)) => tokio::task::spawn_blocking(move || {
+                Ok((actor, agent_ws)) => crate::rt::spawn_blocking(move || {
                     crate::app_profile_routes::handle_user_sessions_revoke(agent_ws.as_deref(), &body, &actor)
                 })
                 .await
@@ -12162,7 +12165,7 @@ async fn handle_one_request(
             let r = match super::http::owner_role_identity(&query, state.token.as_str()) {
                 Some(actor) => {
                     let route = p.to_string();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         if route == crate::app_profile_routes::OWNER_IMAGE_CLEAR {
                             crate::app_profile_routes::handle_owner_image_clear(&body, &actor)
                         } else {
@@ -12204,7 +12207,7 @@ async fn handle_one_request(
                         let params = super::http::parse_params(&path, &query);
                         // The link's App, read on this task (task-local).
                         let link_app = crate::apps::gateway::current().map(|l| l.service_id.clone());
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::app_push::guest_routes::handle_pass(&route, &pass, link_app.as_deref(), is_post, &body, &params)
                         })
                             .await
@@ -12244,7 +12247,7 @@ async fn handle_one_request(
                         let params = super::http::parse_params(&path, &query);
                         // The link's App, read on this task (task-local).
                         let link_app = crate::apps::gateway::current().map(|l| l.service_id.clone());
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::email_notify::link_routes::handle_pass(&route, &pass, link_app.as_deref(), is_post, &body, &params)
                         })
                         .await
@@ -12288,7 +12291,7 @@ async fn handle_one_request(
                             link_app: crate::apps::gateway::current().map(|l| l.service_id.clone()),
                             ip: client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string()),
                         };
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::app_pairing::guest_routes::handle_pass(&route, &pass, is_post, &body, &params, &ctx)
                         })
                         .await
@@ -12342,7 +12345,7 @@ async fn handle_one_request(
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || crate::app_pairing::owner_routes::handle(&p_owned, who, &body_bytes, &params))
+            let r = crate::rt::spawn_blocking(move || crate::app_pairing::owner_routes::handle(&p_owned, who, &body_bytes, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -12351,7 +12354,7 @@ async fn handle_one_request(
             let _ = stream.read(&mut buf).await;
             let r = if super::http::owner_role_identity(&query, state.token.as_str()).is_some() {
                 let params = super::http::parse_params(&path, &query);
-                tokio::task::spawn_blocking(move || crate::app_mobile_routes::handle_access_get(&params))
+                crate::rt::spawn_blocking(move || crate::app_mobile_routes::handle_access_get(&params))
                     .await
                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
             } else {
@@ -12367,7 +12370,7 @@ async fn handle_one_request(
             let r = match super::http::owner_role_identity(&query, state.token.as_str()) {
                 Some(actor) => {
                     let route = p.to_string();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         if route == crate::app_mobile_routes::ACCESS_SETTINGS {
                             crate::app_mobile_routes::handle_access_settings(&body, &actor)
                         } else {
@@ -12387,7 +12390,7 @@ async fn handle_one_request(
             }
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
             let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
-            let r = tokio::task::spawn_blocking(move || crate::app_mobile_routes::handle_access_listed(&body, &who))
+            let r = crate::rt::spawn_blocking(move || crate::app_mobile_routes::handle_access_listed(&body, &who))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -12415,7 +12418,7 @@ async fn handle_one_request(
                 }
             };
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::skin_routes::stamp_actor(
                     crate::skin_routes::agent_scoped(
                         agent_ws.as_deref(),
@@ -12469,7 +12472,7 @@ async fn handle_one_request(
                 let params = super::http::parse_params(&path, &query);
                 let link = crate::guest_rooms_routes::OnLink::current();
                 let route = path.clone();
-                tokio::task::spawn_blocking(move || crate::chat_map_routes::handle(&route, pass, link.as_ref(), is_post, &body, &params))
+                crate::rt::spawn_blocking(move || crate::chat_map_routes::handle(&route, pass, link.as_ref(), is_post, &body, &params))
                     .await
                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
             } else {
@@ -12574,7 +12577,7 @@ async fn handle_one_request(
                     } else {
                         let params = super::http::parse_params(&path, &query);
                         let route = sp.to_string();
-                        tokio::task::spawn_blocking(move || crate::person_wallet_routes::handle_skin(&route, pass, is_post, &body, &params))
+                        crate::rt::spawn_blocking(move || crate::person_wallet_routes::handle_skin(&route, pass, is_post, &body, &params))
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -12599,7 +12602,7 @@ async fn handle_one_request(
                         let pass = presented.and_then(crate::apps::gateway::resolve_pass);
                         let params = super::http::parse_params(&path, &query);
                         let link = crate::guest_rooms_routes::OnLink::current();
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::guest_chat_routes::handle(pass, link.as_ref(), is_post, &body, &params)
                         })
                             .await
@@ -12621,7 +12624,7 @@ async fn handle_one_request(
                         let params = super::http::parse_params(&path, &query);
                         // The link is task-local: read it here, not on the blocking thread.
                         let link = crate::guest_rooms_routes::OnLink::current();
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::guest_rooms_routes::handle(pass, link.as_ref(), is_post, &body, &params)
                         })
                             .await
@@ -12641,7 +12644,7 @@ async fn handle_one_request(
                         let params = super::http::parse_params(&path, &query);
                         let link = crate::guest_rooms_routes::OnLink::current();
                         let route = p.to_string();
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::guest_rooms_routes::handle_read(&route, pass, link.as_ref(), is_post, &params)
                         })
                         .await
@@ -12663,7 +12666,7 @@ async fn handle_one_request(
                                 let route = sp.to_string();
                                 // Task-local: read it here, not on the blocking worker.
                                 let link = crate::apps::gateway::current();
-                                tokio::task::spawn_blocking(move || crate::apps::surfaces::handle_pass(&route, &pass, &params, link.as_deref()))
+                                crate::rt::spawn_blocking(move || crate::apps::surfaces::handle_pass(&route, &pass, &params, link.as_deref()))
                                     .await
                                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                             }
@@ -12693,7 +12696,7 @@ async fn handle_one_request(
                             Some(pass) => {
                                 let params = super::http::parse_params(&path, &query);
                                 let route = sp.to_string();
-                                tokio::task::spawn_blocking(move || crate::apps::project_chat::handle_pass(&route, &pass, &params, &body))
+                                crate::rt::spawn_blocking(move || crate::apps::project_chat::handle_pass(&route, &pass, &params, &body))
                                     .await
                                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                             }
@@ -12709,7 +12712,7 @@ async fn handle_one_request(
                     if presented.is_some_and(k2_core::skin::is_skin_token) {
                         match presented.and_then(crate::apps::gateway::resolve_pass) {
                             Some(pass) => {
-                                tokio::task::spawn_blocking(move || {
+                                crate::rt::spawn_blocking(move || {
                                     crate::skin_routes::handle_agents_get(&pass)
                                 })
                                 .await
@@ -12748,7 +12751,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let session = crate::session_token::require_hook(presented_bearer(&query, bearer_token.as_deref()), p).map(|v| v.session_id);
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::apps::user_hold::scoped("/cli/skin/users", agent_ws.as_deref(), session.as_deref(), &body, || {
                                 crate::skin_routes::handle_users_post_as(agent_ws.as_deref(), &body, &actor)
@@ -12770,7 +12773,7 @@ async fn handle_one_request(
                     if !ok {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_users_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_users_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -12792,7 +12795,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::app_user_invites::handle_invite(&body, &actor, agent_ws.as_deref(), is_post),
                             &actor,
@@ -12818,7 +12821,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let session = crate::session_token::require_hook(presented_bearer(&query, bearer_token.as_deref()), p).map(|v| v.session_id);
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         let r = match agent_ws.as_deref() {
                             // 0.46.14: a login of its own App reaching another workspace's room is held (`user_hold`).
                             Some(ws) => crate::apps::user_hold::reset(ws, session.as_deref(), &body, &actor, is_post),
@@ -12837,7 +12840,7 @@ async fn handle_one_request(
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
-                    tokio::task::spawn_blocking(move || crate::app_user_invites::handle_settings(&body, &who, is_post))
+                    crate::rt::spawn_blocking(move || crate::app_user_invites::handle_settings(&body, &who, is_post))
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -12865,7 +12868,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/users/rooms", &body, &actor, crate::skin_routes::handle_users_rooms),
                             &actor,
@@ -12899,7 +12902,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let session = crate::session_token::require_hook(presented_bearer(&query, bearer_token.as_deref()), p).map(|v| v.session_id);
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::apps::user_hold::scoped("/cli/skin/users/password", agent_ws.as_deref(), session.as_deref(), &body, || {
                                 crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/users/password", &body, &actor, crate::skin_routes::handle_users_password)
@@ -12934,7 +12937,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/users/unlock", &body, &actor, crate::skin_routes::handle_users_unlock)
                     })
                     .await
@@ -12964,7 +12967,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/users/email", &body, &actor, crate::skin_routes::handle_users_email),
                             &actor,
@@ -12989,7 +12992,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(
                                 agent_ws.as_deref(),
@@ -13027,7 +13030,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::handle_users_agent(&body, &actor),
                             &actor,
@@ -13061,7 +13064,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let session = crate::session_token::require_hook(presented_bearer(&query, bearer_token.as_deref()), p).map(|v| v.session_id);
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::apps::user_hold::scoped("/cli/skin/users/remove", agent_ws.as_deref(), session.as_deref(), &body, || {
                                 crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/users/remove", &body, &actor, crate::skin_routes::handle_users_remove)
@@ -13096,7 +13099,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/roles", &body, &actor, crate::skin_routes::handle_roles_post),
                             &actor,
@@ -13116,7 +13119,7 @@ async fn handle_one_request(
                     if !ok {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_roles_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_roles_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13147,7 +13150,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/roles/update", &body, &actor, crate::skin_routes::handle_roles_update),
                             &actor,
@@ -13180,7 +13183,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/roles/remove", &body, &actor, crate::skin_routes::handle_roles_remove),
                             &actor,
@@ -13214,7 +13217,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let session = crate::session_token::require_hook(presented_bearer(&query, bearer_token.as_deref()), p).map(|v| v.session_id);
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::apps::user_hold::scoped("/cli/skin/roles/assign", agent_ws.as_deref(), session.as_deref(), &body, || {
                                 crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/roles/assign", &body, &actor, crate::skin_routes::handle_roles_assign)
@@ -13249,7 +13252,7 @@ async fn handle_one_request(
                         }
                     };
                     let (body, path) = (super::http::read_post_body(&mut *stream, &mut buf).await, p.to_string());
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::grants_role::unassign_or_role(agent_ws.as_deref(), &path, &body, &actor),
                             &actor,
@@ -13283,7 +13286,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let session = crate::session_token::require_hook(presented_bearer(&query, bearer_token.as_deref()), p).map(|v| v.session_id);
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::apps::role_room_hold::scoped(agent_ws.as_deref(), session.as_deref(), &body, &actor), &actor,
                         )
@@ -13316,7 +13319,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin/roles/paths", &body, &actor, crate::skin_routes::handle_roles_paths),
                             &actor,
@@ -13344,7 +13347,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::handle_grants_post(&body, &actor),
                             &actor,
@@ -13358,7 +13361,7 @@ async fn handle_one_request(
                     if super::http::owner_role_identity(&query, state.token.as_str()).is_none() {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_grants_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_grants_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13372,7 +13375,7 @@ async fn handle_one_request(
                         crate::cli_response::CliResponse::method_not_allowed()
                     } else {
                         match scoped_hook_auth(p, &query, bearer_token.as_deref()) {
-                            (true, Some(principal)) => tokio::task::spawn_blocking(move || {
+                            (true, Some(principal)) => crate::rt::spawn_blocking(move || {
                                 crate::skin_routes::handle_grants_own(&principal.workspace_uuid)
                             })
                             .await
@@ -13387,7 +13390,7 @@ async fn handle_one_request(
                     if super::http::owner_role_identity(&query, state.token.as_str()).is_none() {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_grant_hooks_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_grant_hooks_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13400,7 +13403,7 @@ async fn handle_one_request(
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
                         let q = query.to_string();
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::skin_routes::handle_grant_hooks_log(&q)
                         })
                         .await
@@ -13426,7 +13429,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::handle_grants_delete(&body, &actor),
                             &actor,
@@ -13468,7 +13471,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let path = p.to_string();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::handle_access_post(&path, &body, &actor),
                             &actor,
@@ -13496,7 +13499,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::handle_templates_post(&body, &actor),
                             &actor,
@@ -13510,7 +13513,7 @@ async fn handle_one_request(
                     if super::http::owner_role_identity(&query, state.token.as_str()).is_none() {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_templates_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_templates_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13541,7 +13544,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin-tokens", &body, &actor, crate::skin_routes::handle_tokens_post),
                             &actor,
@@ -13561,7 +13564,7 @@ async fn handle_one_request(
                     if !ok {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_tokens_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_tokens_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13592,7 +13595,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin-tokens/rooms", &body, &actor, crate::skin_routes::handle_tokens_rooms),
                             &actor,
@@ -13625,7 +13628,7 @@ async fn handle_one_request(
                         }
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::stamp_actor(
                             crate::skin_routes::agent_scoped(agent_ws.as_deref(), "/cli/skin-tokens/revoke", &body, &actor, crate::skin_routes::handle_tokens_revoke),
                             &actor,
@@ -13654,7 +13657,7 @@ async fn handle_one_request(
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let daemon_port = state.port;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::handle_front_door_post(&body, &actor, daemon_port)
                     })
                     .await
@@ -13665,7 +13668,7 @@ async fn handle_one_request(
                     if super::http::owner_role_identity(&query, state.token.as_str()).is_none() {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_front_door_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_front_door_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13691,7 +13694,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     };
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::skin_routes::handle_hydra_post(&body, &actor)
                     })
                     .await
@@ -13702,7 +13705,7 @@ async fn handle_one_request(
                     if super::http::owner_role_identity(&query, state.token.as_str()).is_none() {
                         skin_dual_auth_failure(&query, bearer_token.as_deref())
                     } else {
-                        tokio::task::spawn_blocking(crate::skin_routes::handle_hydra_get)
+                        crate::rt::spawn_blocking(crate::skin_routes::handle_hydra_get)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -13751,7 +13754,7 @@ async fn handle_one_request(
                 .or_else(|| super::http::extract_token(&query).map(str::to_string));
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
-            let r = tokio::task::spawn_blocking(move || {
+            let r = crate::rt::spawn_blocking(move || {
                 crate::apps::app_key_routes::handle(&p_owned, is_post, presented.as_deref(), &body, &params)
             })
             .await
@@ -13767,7 +13770,7 @@ async fn handle_one_request(
         // (`chat_pass::APPROVAL_JWKS_PATH_RESERVED`), not this one.
         "/v1/chat/jwks" => {
             let _ = stream.read(&mut buf).await;
-            let r = tokio::task::spawn_blocking(crate::chat_pass::routes::handle_jwks)
+            let r = crate::rt::spawn_blocking(crate::chat_pass::routes::handle_jwks)
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             let cache = if r.status.starts_with("200") {
@@ -13920,7 +13923,7 @@ async fn handle_one_request(
                     let idem = super::http::extract_header(&headers_blob, "Idempotency-Key").map(str::to_string);
                     let p_owned = p.to_string();
                     let pr = principal.clone();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::hire_routes::handle_v1(&p_owned, &pr, is_post, &body, &params, idem.as_deref())
                     })
                     .await
@@ -14044,7 +14047,7 @@ async fn handle_one_request(
                             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                             let ws = ws.to_string();
                             let principal = principal.clone();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::v1_host_sessions::handle_v1_host_new(&principal, &ws, &body)
                             })
                             .await
@@ -14063,7 +14066,7 @@ async fn handle_one_request(
                             let _ = stream.read(&mut buf).await;
                             let ws = ws.to_string();
                             let principal = principal.clone();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::v1_host_sessions::handle_v1_host_queue_list(
                                     &principal, &ws,
                                 )
@@ -14083,7 +14086,7 @@ async fn handle_one_request(
                             let _ = stream.read(&mut buf).await;
                             let (ws, job_id) = (ws.to_string(), job_id.to_string());
                             let principal = principal.clone();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::v1_host_sessions::handle_v1_host_queue_get(
                                     &principal, &ws, &job_id,
                                 )
@@ -14099,7 +14102,7 @@ async fn handle_one_request(
                                 super::http::read_post_body(&mut *stream, &mut buf).await;
                             let (ws, job_id) = (ws.to_string(), job_id.to_string());
                             let principal = principal.clone();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::v1_host_sessions::handle_v1_host_queue_cancel(
                                     &principal, &ws, &job_id,
                                 )
@@ -14119,7 +14122,7 @@ async fn handle_one_request(
                             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                             let (ws, sid) = (ws.to_string(), sid.to_string());
                             let principal = principal.clone();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::v1_host_sessions::handle_v1_host_message(
                                     &principal, &ws, &sid, &body,
                                 )
@@ -14154,7 +14157,7 @@ async fn handle_one_request(
                                 super::http::read_post_body(&mut *stream, &mut buf).await;
                             let (ws, sid) = (ws.to_string(), sid.to_string());
                             let principal = principal.clone();
-                            tokio::task::spawn_blocking(move || {
+                            crate::rt::spawn_blocking(move || {
                                 crate::v1_host_sessions::handle_v1_host_kill(
                                     &principal, &ws, &sid,
                                 )
@@ -14231,7 +14234,7 @@ async fn handle_one_request(
                     if !super::http::token_is_owner_or_admin(&query, state.token.as_str()) {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(crate::remote_session_routes::handle_status)
+                        crate::rt::spawn_blocking(crate::remote_session_routes::handle_status)
                             .await
                             .unwrap_or_else(|e| {
                                 crate::cli_response::CliResponse::internal_error(e)
@@ -14244,7 +14247,7 @@ async fn handle_one_request(
                     if !super::http::token_is_owner_or_admin(&query, state.token.as_str()) {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(
+                        crate::rt::spawn_blocking(
                             crate::remote_session_routes::handle_grants_list,
                         )
                         .await
@@ -14268,7 +14271,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                     let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(crate::remote_session_routes::handle_enable)
+                    crate::rt::spawn_blocking(crate::remote_session_routes::handle_enable)
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -14287,7 +14290,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                     let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(crate::remote_session_routes::handle_disable)
+                    crate::rt::spawn_blocking(crate::remote_session_routes::handle_disable)
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -14310,7 +14313,7 @@ async fn handle_one_request(
                         &query,
                         state.token.as_str(),
                     );
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::remote_session_routes::handle_grant_create(&body, &issued_by)
                     })
                     .await
@@ -14331,7 +14334,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::remote_session_routes::handle_revoke(&body)
                     })
                     .await
@@ -14369,7 +14372,7 @@ async fn handle_one_request(
                         ),
                         None => "unknown".to_string(),
                     };
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::remote_session_routes::handle_shell_spawn(
                             &label,
                             presented.as_deref(),
@@ -14416,7 +14419,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::federation_routes::handle_pair_request(&body)
                     })
                     .await
@@ -14440,7 +14443,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::federation_routes::handle_pair_confirm(&body)
                     })
                     .await
@@ -14467,7 +14470,7 @@ async fn handle_one_request(
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let step = p.to_string();
-                    tokio::task::spawn_blocking(move || match step.as_str() {
+                    crate::rt::spawn_blocking(move || match step.as_str() {
                         "/cli/federation/pair/v2/init" => crate::federation_routes::handle_pair_v2_init(&body),
                         "/cli/federation/pair/v2/respond" => {
                             crate::federation_routes::handle_pair_v2_respond(&body)
@@ -14509,7 +14512,7 @@ async fn handle_one_request(
                             return DispatchOutcome::Done;
                         }
                     };
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::federation_address::handle_address_notice(&body)
                     })
                     .await
@@ -14547,7 +14550,7 @@ async fn handle_one_request(
                             return DispatchOutcome::Done;
                         }
                     };
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::federation_routes::handle_inbound(&body)
                     })
                     .await
@@ -14582,7 +14585,7 @@ async fn handle_one_request(
                         }
                     };
                     let recipient = p == "/cli/federation/vault-recipient";
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         if recipient {
                             crate::federation_vault::handle_vault_recipient(&body)
                         } else {
@@ -14616,7 +14619,7 @@ async fn handle_one_request(
                             return DispatchOutcome::Done;
                         }
                     };
-                    tokio::task::spawn_blocking(move || if share { crate::compute_share::handle_federation(&body) } else { crate::compute_trust::handle_federation(&body) })
+                    crate::rt::spawn_blocking(move || if share { crate::compute_share::handle_federation(&body) } else { crate::compute_trust::handle_federation(&body) })
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
@@ -14647,7 +14650,7 @@ async fn handle_one_request(
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     // Blocking: seal + durable enqueue + network dial.
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::caller_workspace::with_request_principal(scoped_principal, || {
                             crate::federation_routes::handle_send_route(&body)
                         })
@@ -14664,7 +14667,7 @@ async fn handle_one_request(
                     let fp = params.get("fp").cloned();
                     let ts = params.get("ts").cloned();
                     let sig = params.get("sig").cloned();
-                    tokio::task::spawn_blocking(move || {
+                    crate::rt::spawn_blocking(move || {
                         crate::federation_routes::handle_roster(
                             fp.as_deref(),
                             ts.as_deref(),
@@ -14685,7 +14688,7 @@ async fn handle_one_request(
                     if !super::http::token_is_owner_or_admin(&query, state.token.as_str()) {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(crate::federation_routes::handle_pubkey)
+                        crate::rt::spawn_blocking(crate::federation_routes::handle_pubkey)
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -14704,7 +14707,7 @@ async fn handle_one_request(
                     if !auth_ok {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(crate::federation_routes::handle_peers)
+                        crate::rt::spawn_blocking(crate::federation_routes::handle_peers)
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -14718,7 +14721,7 @@ async fn handle_one_request(
                     if !super::http::token_is_owner_or_admin(&query, state.token.as_str()) {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        tokio::task::spawn_blocking(crate::federation_routes::handle_outbox)
+                        crate::rt::spawn_blocking(crate::federation_routes::handle_outbox)
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
@@ -14739,7 +14742,7 @@ async fn handle_one_request(
                     } else {
                         let params = super::http::parse_params(&path, &query);
                         let peer = params.get("peer").cloned().unwrap_or_default();
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::federation_routes::handle_peer_roster(&peer)
                         })
                         .await
@@ -14762,7 +14765,7 @@ async fn handle_one_request(
                     } else {
                         let params = super::http::parse_params(&path, &query);
                         let peer = params.get("peer").cloned();
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             crate::federation_rosters::handle_peer_rosters(peer.as_deref())
                         })
                         .await
@@ -14797,7 +14800,7 @@ async fn handle_one_request(
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::cli::dispatch(&p_owned, &params)
                 })
@@ -14833,7 +14836,7 @@ async fn handle_one_request(
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::cli::dispatch(&p_owned, &params)
                 })
@@ -14893,7 +14896,7 @@ async fn handle_one_request(
             // OA0: a login naming the workspace lists only what it may open.
             let viewer = mail_viewer(&query, state.token.as_str(), scoped_principal.as_ref());
             let ip_hint = mail_ip_hint(ingress, stream);
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::mail::mailbox_guard::run(viewer, &p_owned, None, Some(ip_hint.as_str()), || {
                         crate::cli::dispatch(&p_owned, &params)
@@ -15057,7 +15060,7 @@ async fn handle_one_request(
             let viewer = mail_viewer(&query, state.token.as_str(), scoped_principal.as_ref());
             let message_ref = params.get("id").cloned();
             let ip_hint = mail_ip_hint(ingress, stream);
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::mail::mailbox_guard::run(viewer, &p_owned, message_ref, Some(ip_hint.as_str()), || {
                         crate::cli::dispatch(&p_owned, &params)
@@ -15144,7 +15147,7 @@ async fn handle_one_request(
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     match p_owned.as_str() {
                         "/cli/store/list" => {
@@ -15236,7 +15239,7 @@ async fn handle_one_request(
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     if p_owned == "/cli/db/tables" {
                         crate::sql::routes::handle_dump_tables_gated(&params, skin_pass)
@@ -15297,7 +15300,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::cli::dispatch(&p_owned, &params)
                 })
@@ -15347,7 +15350,7 @@ async fn handle_one_request(
                         bearer_token.as_deref(),
                         state.token.as_str(),
                     );
-                    let r = tokio::task::spawn_blocking(move || {
+                    let r = crate::rt::spawn_blocking(move || {
                         crate::grokbots_routes::thread_by_addr(who, &params)
                     })
                     .await
@@ -15490,7 +15493,7 @@ async fn handle_one_request(
             } else {
                 read_person_login(&query, bearer_token.as_deref(), state.token.as_str())
             };
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::overlay_routes::with_request_skin(bound_skin, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || {
                         crate::read_routes::with_read_login(read_login, || crate::cli::dispatch(&p_owned, &params))
@@ -15527,7 +15530,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::cli::dispatch(&p_owned, &params)
             })
             .await
@@ -15560,7 +15563,7 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let method_owned = method.clone();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::heartbeat_app_routes::handle(&method_owned, &p_owned, &params, &raw_body, pass)
             })
             .await
@@ -15634,7 +15637,7 @@ async fn handle_one_request(
                 }
                 let p_owned = p.to_string();
                 let ingress_label = ingress.as_str().to_string();
-                let resp = tokio::task::spawn_blocking(move || {
+                let resp = crate::rt::spawn_blocking(move || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || {
                         crate::heartbeat_routes::with_request_actor(actor, || {
                             crate::heartbeat_other::with_ingress(&ingress_label, || {
@@ -15709,7 +15712,7 @@ async fn handle_one_request(
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::cli::dispatch(&p_owned, &params)
                 })
@@ -15735,7 +15738,7 @@ async fn handle_one_request(
                     Some(pass) if pass.dispatcher_admits_cap(k2_core::skin::CAP_FILES_DOWNLOAD) => {
                         let params = super::http::parse_params(&path, &query);
                         let list = p == crate::fs_download::ROUTE_LIST;
-                        tokio::task::spawn_blocking(move || {
+                        crate::rt::spawn_blocking(move || {
                             if list {
                                 crate::fs_download::handle_list(&params, &pass)
                             } else {
@@ -15795,7 +15798,7 @@ async fn handle_one_request(
             };
             let params = super::http::parse_params(&path, &query);
             let path_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || match path_owned.as_str() {
+            let resp = crate::rt::spawn_blocking(move || match path_owned.as_str() {
                 "/cli/fs/read-dir" => crate::fs_routes::handle_read_dir_gated(&params, skin_pass),
                 "/cli/fs/read-file" => crate::fs_routes::handle_read_file_gated(&params, skin_pass),
                 "/cli/fs/read-binary" => crate::fs_routes::handle_read_binary_gated(&params, skin_pass),
@@ -15839,7 +15842,7 @@ async fn handle_one_request(
             } else {
                 None
             };
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 let names = me.map(|(owner, username)| {
                     crate::feedback_routes::my_assignee_names_now(owner, username.as_deref())
                 });
@@ -15867,7 +15870,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let sees_notices = super::http::token_is_owner_or_admin(&query, state.token.as_str());
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::feedback_routes::handle_list_all_as(&params, sees_notices)
             })
             .await
@@ -15936,7 +15939,7 @@ async fn handle_one_request(
             let is_attachment = p == crate::ticket_attachments::ROUTE;
             // K2's own notices are the Owner's and Admins' (smoke r6).
             let sees_notices = super::http::token_is_owner_or_admin(&query, state.token.as_str());
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 if is_attachment {
                     let caller = match skin_pass {
                         Some(pass) => crate::ticket_attachments::DoorCaller::Pass(pass),
@@ -16005,7 +16008,7 @@ async fn handle_one_request(
             };
             let params = super::http::parse_params(&path, &query);
             let is_index = p == "/cli/wiki/index";
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 if is_index {
                     crate::wiki_routes::handle_index_gated(&params, skin_pass)
                 } else {
@@ -16067,7 +16070,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let params = super::http::parse_params(&path, &query);
-            let resp = tokio::task::spawn_blocking(move || {
+            let resp = crate::rt::spawn_blocking(move || {
                 crate::workspace_resources_routes::handle_list_gated(&params, skin_pass)
             })
             .await
@@ -16133,7 +16136,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let p_owned = p.to_string();
-            let resp = tokio::task::spawn_blocking(move || crate::cli::dispatch(&p_owned, &params))
+            let resp = crate::rt::spawn_blocking(move || crate::cli::dispatch(&p_owned, &params))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse {
                     status: "500 Internal Server Error",

@@ -1790,3 +1790,34 @@ async fn a_members_harness_switch_respawns_and_a_shell_never_replaces() {
     }
     first.kill();
 }
+
+/// 0.46.20: the session writer itself refuses bytes written for a login
+/// below Admin into a session it may not type into (another person's
+/// shell); the same write for no login goes in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_session_writer_refuses_a_members_bytes_into_anothers_shell() {
+    let _ = k2_core::db::init_for_tests();
+    let (_home, ws) = clean_spawn_dir();
+    let key = format!("tab-writer{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let body = serde_json::json!({ "agent_name": key, "cwd": ws }).to_string().into_bytes();
+    let r = handle_v2_spawn_login(&body, false, None);
+    assert_eq!(r.status, "200 OK", "an Admin's shell tab: {}", r.body);
+    let live = crate::v2_session_map::lookup_by_agent_name(&key).expect("registered");
+    let screen = || live.visible_text_rows().join("\n");
+    let seen = |mark: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if screen().contains(mark) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    };
+    crate::session_origin::with_member_delivery(Some("mo".to_string()), || live.write(b"echo K2WRITERMEMBER\r".to_vec()));
+    assert!(!seen("K2WRITERMEMBER"), "a Member's bytes never reach it: {}", screen());
+    live.write(b"echo K2WRITERADMIN\r".to_vec());
+    assert!(seen("K2WRITERADMIN"), "the same write for no login goes in: {}", screen());
+    crate::v2_session_map::unregister(&key);
+    live.kill();
+}

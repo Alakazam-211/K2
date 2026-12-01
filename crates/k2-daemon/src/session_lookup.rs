@@ -35,6 +35,11 @@ impl LiveSession {
 
     /// Write bytes to the child's stdin.
     pub fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        // 0.46.20: refused (nothing written) when the current work acts
+        // for a login below Admin that may not type here.
+        if !self.0.may_write() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "this login may not type into that session"));
+        }
         // DaemonPtySession::write takes Cow<'static, [u8]>.
         // We have a borrowed slice with no lifetime extension
         // available, so copy. Hot path is single-keystroke

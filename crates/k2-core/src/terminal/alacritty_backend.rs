@@ -686,6 +686,15 @@ impl TerminalManager {
     }
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
+        // 0.46.20: a login below Admin writes only where it may type
+        // (`write_floor`); an id that isn't a session id never passes then.
+        let floor_ok = match crate::session::SessionId::parse(id) {
+            Some(sid) => super::write_floor::may_write(&sid, None),
+            None => super::write_floor::acting().is_none(),
+        };
+        if !floor_ok {
+            return Err("this login may not type into that terminal".to_string());
+        }
         let instance = self
             .terminals
             .get(id)

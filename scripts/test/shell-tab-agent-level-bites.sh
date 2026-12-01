@@ -629,5 +629,36 @@ bite "F: events show a Member another's status" "$O" \
     '        SessionEvent::AgentStatusChanged { pane_id, .. } => !hidden.contains(pane_id) || live_id_visible(user, pane_id) || true,' \
     "shell_floor_events_and_more_listings_leave_others_out"
 
+
+# ── G: the session writer itself (a write for a login below Admin) ──
+bite "G: the session writer lets any login type (write_floor)" "crates/k2-core/src/terminal/write_floor.rs" \
+    '        Some(user) => CHECK.get().is_some_and(|check| check(&user, id, program)),' \
+    '        Some(user) => CHECK.get().is_some_and(|check| check(&user, id, program)) || true,' \
+    "the_session_writer_refuses_a_members_bytes_into_anothers_shell"
+bite "G: a session lets any login type (may_write)" "crates/k2-core/src/terminal/daemon_pty.rs" \
+    '        super::write_floor::may_write(&self.session_id, self.program.as_deref())' \
+    '        super::write_floor::may_write(&self.session_id, self.program.as_deref()) || true' \
+    "e2e_group_write_send_grid"
+bite "G: the session writer skips its check" "crates/k2-core/src/terminal/daemon_pty.rs" \
+    '        if !self.may_write() {
+            log_debug!(' \
+    '        if !self.may_write() && false {
+            log_debug!(' \
+    "the_session_writer_refuses_a_members_bytes_into_anothers_shell"
+bite "G: the legacy terminal writer skips its check" "crates/k2-core/src/terminal/alacritty_backend.rs" \
+    '            Some(sid) => super::write_floor::may_write(&sid, None),' \
+    '            Some(sid) => super::write_floor::may_write(&sid, None) || true,' \
+    "shell_floor_the_legacy_writer_refuses_a_member"
+bite "G: dispatcher names no login for the request (awareness publish)" "$D" \
+    'crate::session_origin::name_request(&[bearer_token.as_deref(), super::http::extract_token(&query)]);' \
+    'crate::session_origin::name_request(&[None]);' \
+    "e2e_group_write_send_grid"
+bite "G: a live session write reports success when refused" "$S/session_lookup.rs" \
+    '        if !self.0.may_write() {
+            return Err(' \
+    '        if !self.0.may_write() && false {
+            return Err(' \
+    "e2e_group_write_send_grid"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

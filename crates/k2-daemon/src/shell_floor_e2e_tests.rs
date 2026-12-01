@@ -306,9 +306,29 @@ async fn e2e_group_write_send_grid() {
     // The GET form is POST-only now (405 before any arm).
     let r = f.get(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text)]);
     assert_eq!(r.status, 405, "workspace/msg GET: {}", r.body);
+    // awareness/publish keys a signal by a free string: the Admin's tab
+    // key. The session writer refuses the Member's bytes; an Admin's go in.
+    k2_core::awareness::set_inject_provider(Box::new(crate::providers::DaemonInjectProvider));
+    let amark = "K2AWAREFLOORMARK";
+    let signal = |text: &str| {
+        use k2_core::awareness::{AgentAddress, AgentSignal, SignalKind, WorkspaceId};
+        let s = AgentSignal::new(
+            AgentAddress::Agent { workspace: WorkspaceId("floor-sender".into()), name: "x".into() },
+            AgentAddress::Agent { workspace: WorkspaceId(f.key.clone()), name: "x".into() },
+            SignalKind::Msg { text: text.into() },
+        );
+        serde_json::to_value(&s).expect("signal json")
+    };
+    let r = f.post(&f.member, "/cli/awareness/publish", &[], Some(signal(&format!("echo {amark}"))));
+    assert_eq!(r.status, 200, "awareness/publish: {}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["injected_to_pty"], json!(false), "the Member's signal: {v}");
+    let r = f.post(&f.admin, "/cli/awareness/publish", &[], Some(signal("an Admin's note")));
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["injected_to_pty"], json!(true), "the Admin's signal: {v}");
     tokio::time::sleep(Duration::from_millis(500)).await;
     let screen = crate::v2_session_map::lookup_by_agent_name(&f.key).expect("live").visible_text_rows().join("\n");
-    assert!(!screen.contains(mark), "nothing reached the Admin's tab: {screen}");
+    assert!(!screen.contains(mark) && !screen.contains(amark), "nothing of the Member's reached the Admin's tab: {screen}");
     refused(
         "write",
         &f.post(

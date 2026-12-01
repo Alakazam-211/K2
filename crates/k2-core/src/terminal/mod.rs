@@ -17,6 +17,8 @@ mod font_renderer;
 // broadcast, no ring, no APC. Uses alacritty's built-in
 // EventLoop::spawn() rather than a custom reader.
 pub mod daemon_pty;
+// 0.46.20: who a write into a live session acts for.
+pub mod write_floor;
 // Sandbox P1 — SandboxBackend seam. Extracts the single backend-specific
 // step of `daemon_pty::spawn` (build tty::Options + open PTY + capture PID)
 // behind a trait so a future microVM backend can replace ONLY that step.

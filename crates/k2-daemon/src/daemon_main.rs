@@ -1588,6 +1588,7 @@ async fn async_main() {
     // sessions. Before this, signals to live targets landed in the
     // bus + activity_feed but never in the target's PTY.
     providers::register_all();
+    crate::session_origin::register_write_check();
     boot_clock.phase("providers");
 
     // 0.45.1 (quiet-gate PRD §6.1): a crashed cell or a killed daemon can

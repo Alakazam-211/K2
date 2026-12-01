@@ -21,7 +21,7 @@ pub(crate) async fn answer(query: &str, handle: fn(&SkinPass, bool) -> CliRespon
     if presented.is_some_and(k2_core::skin::is_skin_token) {
         let on_link = crate::apps::gateway::current().is_some();
         match presented.and_then(crate::apps::gateway::resolve_pass) {
-            Some(pass) => tokio::task::spawn_blocking(move || handle(&pass, on_link))
+            Some(pass) => crate::rt::spawn_blocking(move || handle(&pass, on_link))
                 .await
                 .unwrap_or_else(|e| CliResponse::internal_error(e)),
             None => crate::skin_routes::revoked_skin_response(),

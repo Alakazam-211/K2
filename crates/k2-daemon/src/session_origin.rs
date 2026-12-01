@@ -352,32 +352,34 @@ pub fn lifecycle_write_gate(token: Option<&str>, body: &[u8]) -> Option<crate::c
     body_session_gate("/cli/terminal/lifecycle-write", token, body)
 }
 
-thread_local! {
-    /// The login below Admin whose `/cli/workspace/msg` this thread runs
-    /// ([`with_member_delivery`]); `None` for everyone else.
-    static MEMBER_DELIVERY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+/// Register [`member_may_type`] as the session writer's check
+/// (`k2_core::terminal::write_floor`): every write into a live session
+/// made for a login below Admin asks it.
+pub fn register_write_check() {
+    k2_core::terminal::write_floor::set_check(member_may_type);
 }
 
-/// Run `f` (a `/cli/workspace/msg` delivery) for `member`, a login below
-/// Admin: every write it makes into a live session passes
-/// [`member_may_deliver`] first.
+/// Name the login a request acts for, when it is below Admin, for every
+/// write into a live session the request makes (`tokens`: every token it
+/// carries, bearer and `?token`; any one below Admin counts).
+pub fn name_request(tokens: &[Option<&str>]) {
+    register_write_check();
+    k2_core::terminal::write_floor::set_request(tokens.iter().find_map(|t| below_admin_login(*t)));
+}
+
+/// Run `f` (blocking work) acting for `member`, a login below Admin: every
+/// write it makes into a live session passes [`member_may_deliver`].
 pub fn with_member_delivery<R>(member: Option<String>, f: impl FnOnce() -> R) -> R {
-    struct Clear;
-    impl Drop for Clear {
-        fn drop(&mut self) {
-            MEMBER_DELIVERY.with(|c| *c.borrow_mut() = None);
-        }
-    }
-    let _clear = Clear;
-    MEMBER_DELIVERY.with(|c| *c.borrow_mut() = member);
-    f()
+    register_write_check();
+    k2_core::terminal::write_floor::with_acting(member, f)
 }
 
-/// May this thread's delivery type into session `id` (running `program`)?
-/// Always, outside [`with_member_delivery`]; inside it, only where that
-/// login may type ([`member_may_type`]).
+/// May the current work type into session `id` (running `program`)? Always
+/// when it acts for no login below Admin; else only where that login may
+/// type ([`member_may_type`]).
 pub fn member_may_deliver(id: &SessionId, program: Option<&str>) -> bool {
-    MEMBER_DELIVERY.with(|c| c.borrow().as_deref().is_none_or(|user| member_may_type(user, id, program)))
+    register_write_check();
+    k2_core::terminal::write_floor::may_write(id, program)
 }
 
 /// The floor for `/cli/workspace/msg` (both forms): a login below Admin's
@@ -1112,6 +1114,18 @@ mod tests {
         });
         assert!(member_may_deliver(&admins, Some("bash")), "cleared after");
         forget(&admins);
+    }
+
+    /// The legacy terminal writer refuses a login below Admin before it
+    /// looks the terminal up; for no login it answers as before.
+    #[test]
+    fn shell_floor_the_legacy_writer_refuses_a_member() {
+        let id = SessionId::new().to_string();
+        let mgr = k2_core::terminal::shared();
+        let refused = with_member_delivery(Some("mo".to_string()), || mgr.lock().write(&id, "x"));
+        assert!(refused.as_ref().is_err_and(|e| e.contains("may not type")), "{refused:?}");
+        let missing = mgr.lock().write(&id, "x");
+        assert!(missing.as_ref().is_err_and(|e| e.contains("not found")), "{missing:?}");
     }
 
     /// The Cursor editor's launcher isn't an agent tab.

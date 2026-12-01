@@ -2247,12 +2247,23 @@ impl DaemonPtySession {
 
     /// Write input bytes to the child's stdin. Used for user
     /// keystrokes AND heartbeat-injected signals. Non-blocking.
+    /// 0.46.20: nothing is written when the current work acts for a login
+    /// below Admin that may not type here ([`super::write_floor`]).
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        if !self.may_write() {
+            log_debug!("[daemon-pty] write refused for session={}: the login may not type here", self.session_id);
+            return;
+        }
         match &self.pty_io {
             PtyIo::Alac(n) => n.lock().notify(bytes),
             #[cfg(unix)]
             PtyIo::Ptyd(p) => p.io.write(bytes.into()),
         }
+    }
+
+    /// May the current work write into this session ([`super::write_floor`])?
+    pub fn may_write(&self) -> bool {
+        super::write_floor::may_write(&self.session_id, self.program.as_deref())
     }
 
     /// `"in-process"` or `"ptyd"` (diagnostics, tests, `/boot-status`).

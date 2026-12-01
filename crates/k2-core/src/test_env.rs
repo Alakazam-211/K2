@@ -64,6 +64,7 @@ struct Switches {
     permission_cards: bool,
     card_tiers: bool,
     general_cards: bool,
+    card_for: bool,
     federation: bool,
     compute: bool,
     compute_ci: bool,
@@ -84,6 +85,7 @@ impl Switches {
         permission_cards: false,
         card_tiers: false,
         general_cards: true,
+        card_for: false,
         federation: false,
         compute: false,
         compute_ci: false,
@@ -103,6 +105,7 @@ impl Switches {
             permission_cards: crate::permission::gate::setting_raw(),
             card_tiers: crate::permission::gate::tiers_setting_raw(),
             general_cards: crate::permission::gate::general_setting_raw(),
+            card_for: crate::permission::gate::card_for_setting_raw(),
             federation: crate::federation::setting_raw(),
             compute: crate::compute::setting_raw(),
             compute_ci: crate::compute::ci_setting_raw(),
@@ -122,6 +125,7 @@ impl Switches {
         crate::permission::gate::set_server_switch(self.permission_cards);
         crate::permission::gate::set_tiers_switch(self.card_tiers);
         crate::permission::gate::set_general_switch(self.general_cards);
+        crate::permission::gate::set_card_for_switch(self.card_for);
         crate::federation::set_enabled(self.federation);
         crate::compute::set_enabled(self.compute);
         crate::compute::set_ci_enabled(self.compute_ci);

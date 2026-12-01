@@ -376,8 +376,9 @@ fn direct_switch_changes_write_set_directly_then_revoked() {
 #[test]
 fn a_card_for_one_person_is_answered_by_them_only() {
     let _home_lock = crate::test_support::lock_home();
-    // `--for` is a tier feature.
+    // `--for` is a tier feature, and a preview behind the owner's switch.
     k2_core::permission::gate::set_tiers_switch(true);
+    k2_core::permission::gate::set_card_for_switch(true);
     let handle = format!("tierfor{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let (project_id, _) = seed(&handle);
     let conv = uuid::Uuid::new_v4().to_string();
@@ -454,6 +455,44 @@ fn a_card_for_one_person_is_refused_with_the_tiers_off() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
 }
 
+/// 0.46.20: with the tiers on (the default) but the owner's
+/// `cardForPreview` off (the default), a card for one person is refused
+/// (409 `card_for_off`), never posted for everyone; the preview on lets it
+/// through. Bites: drop `card_for_on` from either refusal and that ask is
+/// a 200.
+#[test]
+fn a_card_for_one_person_is_refused_while_the_preview_is_off() {
+    let _home_lock = crate::test_support::lock_home();
+    crate::vault::ensure_test_vault();
+    k2_core::permission::gate::set_tiers_switch(true);
+    let handle = format!("tierforpre{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (project_id, _) = seed(&handle);
+    let conv = uuid::Uuid::new_v4().to_string();
+    pin(&project_id, &conv);
+    let items = || overlay::read_thread_page(&conv, None, None, 50).expect("page").items.len();
+    let before = items();
+    let ask = || {
+        post_json(
+            "/cli/thread/ask",
+            &passport_params(&project_id, &handle),
+            serde_json::json!({ "addr": handle, "prompt": "Ready?", "options": "Yes;No", "for": "room" }),
+        )
+    };
+    let r = ask();
+    assert_error_code(&r, "409 Conflict", crate::card_for::CODE_PREVIEW_OFF);
+    assert!(json_body(&r)["error"]["hint"].as_str().expect("hint").contains("preview"), "{}", r.body);
+    let s = post_json(
+        "/cli/thread/secret",
+        &passport_params(&project_id, &handle),
+        serde_json::json!({ "addr": handle, "name": "PRE_TOKEN", "for": "api.example.com", "card_for": "app:shop:p-guest-2" }),
+    );
+    assert_error_code(&s, "409 Conflict", crate::card_for::CODE_PREVIEW_OFF);
+    assert_eq!(items(), before, "nothing posted");
+    k2_core::permission::gate::set_card_for_switch(true);
+    let r = ask();
+    assert_eq!(r.status, "200 OK", "the preview on: {}", r.body);
+}
+
 /// A secret card for one LOGIN: the owner token, an Admin, another login
 /// and an App guest are each refused (403 `card_not_for_you`) and save
 /// nothing; that login answers. Bite: let any login match a person card.
@@ -462,6 +501,7 @@ fn a_secret_card_for_one_login_is_theirs_only() {
     let _home_lock = crate::test_support::lock_home();
     crate::vault::ensure_test_vault();
     k2_core::permission::gate::set_tiers_switch(true);
+    k2_core::permission::gate::set_card_for_switch(true);
     let handle = format!("tierseclog{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let (project_id, _) = seed(&handle);
     let conv = uuid::Uuid::new_v4().to_string();
@@ -534,6 +574,7 @@ fn a_secret_card_for_one_app_user_is_theirs_only() {
     let _home_lock = crate::test_support::lock_home();
     crate::vault::ensure_test_vault();
     k2_core::permission::gate::set_tiers_switch(true);
+    k2_core::permission::gate::set_card_for_switch(true);
     let handle = format!("tiersecfor{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let (project_id, _) = seed(&handle);
     let conv = uuid::Uuid::new_v4().to_string();

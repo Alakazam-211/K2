@@ -678,6 +678,14 @@ pub struct AppSettings {
     /// changes `cardTiers` again, so an owner's off sticks. Owner-only.
     #[serde(default)]
     pub card_tiers_default_applied: bool,
+    /// Cards for one person (`k2 thread ask --for`, `k2 thread secret
+    /// --person`; wire `cardForPreview`, prd-permission-card-tiers-v1 §5,
+    /// §15). Owner-only, **default off**, not in Settings: a preview until
+    /// the Steward's R3/R4/R5/R9 land (0.47.x). Off, a card for one person
+    /// is refused (409 `card_for_off`), never posted for everyone. Read
+    /// only while [`Self::card_tiers`] is on.
+    #[serde(default)]
+    pub card_for_preview: bool,
     /// Garden access lists, Settings → Gardens (prd-garden-access-v1 G0):
     /// one list per Garden of the agents who may edit it, and each Garden's
     /// History. Wire `gardenAccess`. **Always true from 0.46.3** (Rosson
@@ -1512,6 +1520,7 @@ impl Default for AppSettings {
             general_cards: true,
             card_tiers: true,
             card_tiers_default_applied: false,
+            card_for_preview: false,
             garden_access: true,
             apps: true,
             apps_process_engine: false,

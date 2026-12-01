@@ -21,6 +21,9 @@ pub(crate) const CODE_NOT_FOR_YOU: &str = "card_not_for_you";
 /// A card for one person asked for while the card tiers are off: refused,
 /// never posted for everyone (a 200 would say it went to one person).
 pub(crate) const CODE_TIERS_OFF: &str = "card_tiers_off";
+/// A card for one person asked for while the tiers are on but the owner's
+/// `cardForPreview` is off (the default in 0.46.20): refused the same way.
+pub(crate) const CODE_PREVIEW_OFF: &str = "card_for_off";
 
 /// The `name` of a room card's "For <name>" line.
 pub(crate) const ROOM_NAME: &str = "Everyone in this room";
@@ -99,6 +102,27 @@ pub(crate) fn tiers_off() -> CliResponse {
         "409 Conflict",
         CODE_TIERS_OFF,
         "per-person cards need card tiers, which are off on this server: ask without it (then anyone who may answer cards in the room can answer), or ask the owner to turn on card tiers",
+    )
+}
+
+/// The refusal for `--for` / `--person` now, if any: the tiers off, or the
+/// owner's `cardForPreview` off. `None`: a card for one person may be asked.
+pub(crate) fn refused_now() -> Option<CliResponse> {
+    if !k2_core::permission::gate::tiers_on() {
+        return Some(tiers_off());
+    }
+    if !k2_core::permission::gate::card_for_on() {
+        return Some(preview_off());
+    }
+    None
+}
+
+/// 409 `card_for_off`: `--for` / `--person` while the owner's preview is off.
+pub(crate) fn preview_off() -> CliResponse {
+    refuse(
+        "409 Conflict",
+        CODE_PREVIEW_OFF,
+        "cards for one person are a preview, off on this server: ask without it (then anyone who may answer cards in the room can answer)",
     )
 }
 

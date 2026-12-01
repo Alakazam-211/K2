@@ -95,6 +95,7 @@ pub fn boot() -> TiersBoot {
     let s = k2_core::app_settings::load();
     gate::set_tiers_switch(s.card_tiers);
     gate::set_general_switch(s.general_cards);
+    gate::set_card_for_switch(s.card_for_preview);
     TiersBoot { tiers: gate::tiers_on(), general: s.general_cards, admin_at_read, default_pass }
 }
 

@@ -2301,13 +2301,18 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
         return e;
     }
     // `--for` (prd-permission-card-tiers-v1 §5): one person, checked now;
-    // refused while the card tiers are off (never posted for everyone).
+    // refused while the card tiers or the owner's preview are off (never
+    // posted for everyone).
     let card_for = match opt_param(params, "for") {
-        Some(_) if !k2_core::permission::gate::tiers_on() => return crate::card_for::tiers_off(),
-        Some(f) => match crate::card_for::resolve(&f, &resolved.project_id) {
-            Ok(cf) => Some(cf),
-            Err(r) => return r,
-        },
+        Some(f) => {
+            if let Some(r) = crate::card_for::refused_now() {
+                return r;
+            }
+            match crate::card_for::resolve(&f, &resolved.project_id) {
+                Ok(cf) => Some(cf),
+                Err(r) => return r,
+            }
+        }
         None => None,
     };
     let db = k2_core::db::shared();
@@ -2415,11 +2420,11 @@ fn handle_secret(params: &HashMap<String, String>, session_author: &str) -> CliR
         return r;
     }
     // A secret card for one person (`card_for`, prd-permission-card-tiers-v1
-    // §5; the route's `for` is the site): only with the card tiers on, and
-    // refused while they're off (never posted for everyone).
+    // §5; the route's `for` is the site): only with the card tiers and the
+    // owner's preview on, refused otherwise (never posted for everyone).
     if let Some(f) = opt_param(params, "card_for") {
-        if !k2_core::permission::gate::tiers_on() {
-            return crate::card_for::tiers_off();
+        if let Some(r) = crate::card_for::refused_now() {
+            return r;
         }
         match crate::card_for::resolve(&f, &resolved.project_id) {
             Ok(cf) => proposal.card_for = Some(cf),

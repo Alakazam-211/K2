@@ -203,6 +203,8 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     "generalCards",
     "cardTiers",
     "cardTiersDefaultApplied",
+    // Cards for one person (`--for`, `--person`): a preview, default off.
+    "cardForPreview",
     // Garden access lists (prd-garden-access-v1 G0): always on from 0.46.3
     // (`app_settings::update` refuses false); still Owner-only to send.
     "gardenAccess",
@@ -718,6 +720,7 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             }
             sync_permission_cards(merged.permission_cards, actor.audit_user());
             crate::card_tiers::sync(merged.card_tiers, merged.general_cards, actor.audit_user());
+            k2_core::permission::gate::set_card_for_switch(merged.card_for_preview);
             sync_garden_access(merged.garden_access, actor.audit_user());
             // The compliance scheduler follows the settings (a no-op here:
             // this route never changes `compliance`).
@@ -817,6 +820,7 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
             k2_core::voice_rooms::set_tunnel_enabled(defaults.voice_tunnel_preview);
             sync_permission_cards(defaults.permission_cards, actor.audit_user());
             crate::card_tiers::sync(defaults.card_tiers, defaults.general_cards, actor.audit_user());
+            k2_core::permission::gate::set_card_for_switch(defaults.card_for_preview);
             sync_garden_access(defaults.garden_access, actor.audit_user());
             k2_core::deploy::set_enabled(defaults.apps);
             k2_core::deploy::set_process_engine(defaults.apps_process_engine);

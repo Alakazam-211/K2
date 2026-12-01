@@ -149,6 +149,31 @@ pub fn general_enabled_for(workspace_id: &str) -> bool {
     general_server_on() && general_agent_on(workspace_id)
 }
 
+// ── Cards for one person (prd-permission-card-tiers-v1 §5, §15) ──────
+//
+// `k2 thread ask --for` and `k2 thread secret --person`: the owner's
+// `cardForPreview` (default off), read only while the tiers are on. A
+// preview until the Steward's R3/R4/R5/R9 land (0.47.x).
+
+static CARD_FOR_SETTING: AtomicBool = AtomicBool::new(false);
+
+/// Sync the persisted `cardForPreview` setting (boot and every settings
+/// update/reset).
+pub fn set_card_for_switch(on: bool) {
+    CARD_FOR_SETTING.store(on, Ordering::Relaxed);
+}
+
+#[cfg(any(test, feature = "test-util"))]
+pub(crate) fn card_for_setting_raw() -> bool {
+    CARD_FOR_SETTING.load(Ordering::Relaxed)
+}
+
+/// A card for one person may be asked: the tiers on and the owner's
+/// `cardForPreview` on.
+pub fn card_for_on() -> bool {
+    tiers_on() && CARD_FOR_SETTING.load(Ordering::Relaxed)
+}
+
 /// Whether an agent's general ask (`k2 thread ask|secret`, a signature to
 /// its own person) may go out: always while the tiers are off (as before
 /// the tiers), else [`general_enabled_for`]. People's own asks are never

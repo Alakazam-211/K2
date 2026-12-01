@@ -562,12 +562,6 @@ bite "F: dispatcher workspace/msg POST delivery" "$D" \
     'crate::session_origin::with_member_delivery(member.filter(|_| false), || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || crate::cli::dispatch(&p_owned, &params))' \
     "e2e_group_write_send_grid"
-bite "F: dispatcher workspace/msg GET delivery" "$D" \
-    'crate::session_origin::with_member_delivery(member, || {
-                            crate::read_routes::with_read_login' \
-    'crate::session_origin::with_member_delivery(member.filter(|_| false), || {
-                            crate::read_routes::with_read_login' \
-    "e2e_group_write_send_grid"
 bite "F: v2 spawn attach_only hands a Member another's session" "$S/v2_spawn.rs" \
     '        if !crate::session_origin::member_may_type(user, &existing.session_id, existing.program.as_deref()) {
             return shell_tab_needs_admin();' \

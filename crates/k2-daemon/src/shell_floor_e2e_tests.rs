@@ -198,6 +198,29 @@ impl Fx {
         block(|| http(self.d.port, "POST", &path, body.as_deref()))
     }
 
+    /// A saved layout with one tab holding the Admin's shell tab's pane
+    /// group (a `workspaces` row first: the layout names one). Its tab id.
+    fn save_tab_layout(&self) -> String {
+        let tab = format!("t-{}", self.pg);
+        let mut panes = serde_json::Map::new();
+        panes.insert(self.pg.clone(), json!({}));
+        let layout = json!({ "tabs": [{ "id": tab, "title": "x", "paneGroups": panes }] }).to_string();
+        let wid = format!("w-{}", self.pg);
+        block(|| {
+            {
+                let db = k2_core::db::shared();
+                let conn = db.lock();
+                conn.execute(
+                    "INSERT INTO workspaces (id, project_id, name) VALUES (?1, ?2, 'floor')",
+                    rusqlite::params![wid, self.pid],
+                )
+                .expect("workspace row");
+            }
+            k2_core::db_ops::workspace_layout_save(&self.pid, &wid, &layout).expect("layout");
+        });
+        tab
+    }
+
     fn admin_tab_alive(&self) -> bool {
         crate::v2_session_map::lookup_by_agent_name(&self.key).is_some_and(|s| s.is_child_alive())
     }
@@ -261,8 +284,8 @@ async fn e2e_group_create_and_spawn() {
 }
 
 /// Group 2: typing. terminal/write, send-message, the grid socket, and
-/// workspace/msg naming the tab's session (both forms; a command line is
-/// refused, a message isn't typed in).
+/// workspace/msg naming the tab's session (a command line is refused, a
+/// message isn't typed in; the GET form answers 405).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn e2e_group_write_send_grid() {
     let f = Fx::start().await;
@@ -272,18 +295,17 @@ async fn e2e_group_write_send_grid() {
         "workspace/msg with a command line",
         &f.post(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("command", "echo x")], None),
     );
-    for (form, r) in [
-        ("POST", f.post(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("wake", "false")], None)),
-        ("GET", f.get(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("wake", "false")])),
-    ] {
-        assert_eq!(r.status, 200, "workspace/msg {form}: {}", r.body);
-        let v: Value = serde_json::from_str(&r.body).expect("json");
-        assert_eq!(
-            (v["success"].as_bool(), v["reason"].as_str()),
-            (Some(false), Some(crate::v2_spawn::SHELL_TAB_NEEDS_ADMIN)),
-            "workspace/msg {form}: {v}"
-        );
-    }
+    let r = f.post(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text), ("wake", "false")], None);
+    assert_eq!(r.status, 200, "workspace/msg: {}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(
+        (v["success"].as_bool(), v["reason"].as_str()),
+        (Some(false), Some(crate::v2_spawn::SHELL_TAB_NEEDS_ADMIN)),
+        "workspace/msg: {v}"
+    );
+    // The GET form is POST-only now (405 before any arm).
+    let r = f.get(&f.member, "/cli/workspace/msg", &[("workspace", &f.sid), ("text", &text)]);
+    assert_eq!(r.status, 405, "workspace/msg GET: {}", r.body);
     tokio::time::sleep(Duration::from_millis(500)).await;
     let screen = crate::v2_session_map::lookup_by_agent_name(&f.key).expect("live").visible_text_rows().join("\n");
     assert!(!screen.contains(mark), "nothing reached the Admin's tab: {screen}");
@@ -378,11 +400,7 @@ async fn e2e_group_read_subscribe_events() {
         s.kill();
     }
     // A title for the Admin's shell tab reaches the Admin's socket only.
-    let tab = format!("t-{}", f.pg);
-    let mut panes = serde_json::Map::new();
-    panes.insert(f.pg.clone(), json!({}));
-    let layout = json!({ "tabs": [{ "id": tab, "title": "x", "paneGroups": panes }] }).to_string();
-    block(|| k2_core::db_ops::workspace_layout_save(&f.pid, "w-floor", &layout).expect("layout"));
+    let tab = f.save_tab_layout();
     let r = f.post(&f.admin, "/cli/workspace/set-tab-title", &[], Some(json!({ "project": f.ws, "tabId": tab, "title": "vim secrets.env" })));
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(saw_frame(&mut admin_ws, "tab_title_changed", &tab, 15).await, "the Admin sees its tab's title");
@@ -427,11 +445,7 @@ async fn e2e_group_body_routes_history_titles() {
     assert_eq!(member.status, 200, "{}", member.body);
     assert!(!member.body.contains(line), "the Member's history: {}", member.body);
 
-    let tab = format!("t-{}", f.pg);
-    let mut panes = serde_json::Map::new();
-    panes.insert(f.pg.clone(), json!({}));
-    let layout = json!({ "tabs": [{ "id": tab, "title": "x", "paneGroups": panes }] }).to_string();
-    block(|| k2_core::db_ops::workspace_layout_save(&f.pid, "w-floor", &layout).expect("layout"));
+    let tab = f.save_tab_layout();
     let title = "ssh prod-db";
     let r = f.post(&f.admin, "/cli/workspace/set-tab-title", &[], Some(json!({ "project": f.ws, "tabId": tab, "title": title })));
     assert_eq!(r.status, 200, "the Admin names its tab: {}", r.body);

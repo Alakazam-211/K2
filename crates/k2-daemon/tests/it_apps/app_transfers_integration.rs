@@ -470,6 +470,69 @@ async fn download_tokens_serve_ranges_with_if_range_and_recheck_rights() {
     assert_eq!(owner_t.status, 200, "a person may save what they may open: {}", owner_t.body);
 }
 
+/// Thread media (0.46.20): a video attachment plays in the desktop's
+/// `<video>` from the transfer door. Its token says the video's type (the
+/// door's `Content-Type`), the door seeks with Range (206 with
+/// `Content-Range`, 416 past the end, 200 without Range) and streams a
+/// file it never reads whole, and the rights are the save's, unchanged: a
+/// guest who may open the file but not download it gets no token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_thread_video_streams_from_the_door_with_the_saves_rights() {
+    let env = setup(&[]);
+    let d = k2_daemon::test_harness::start(OWNER).await;
+    let port = d.port;
+    let tag = &uuid::Uuid::new_v4().to_string()[..6];
+    let ws = seed_ws(&env, &format!("vid{tag}"));
+    let _conv = pin_chat(&ws);
+    let clip: Vec<u8> = (0..300_000u32).map(|i| (i % 239) as u8).collect();
+    write(&ws.path, "media/clip.webm", &clip);
+    let addr = ws.handle.clone();
+    let r = post(port, "/cli/thread/post", OWNER, json!({ "addr": addr, "text": "the take", "attachments": [{ "path": "media/clip.webm" }] })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let doc = r.json()["id"].as_str().unwrap().to_string();
+
+    // The player's link: an hour, the video's type.
+    let t = post(port, "/cli/thread/attachment/token", OWNER, json!({ "addr": addr, "id": doc, "n": 0, "tokenTtlSecs": 3600 })).await;
+    assert_eq!(t.status, 200, "{}", t.body);
+    let tv = t.json();
+    assert_eq!(tv["mime"], "video/webm", "{tv}");
+    assert_eq!(tv["size"], 300_000);
+    let link = format!("{}?token={}", tv["url"].as_str().unwrap(), tv["transferToken"].as_str().unwrap());
+
+    // What a <video> asks first, then a seek, then past the end.
+    let first = door(port, "GET", &link, None, &[("Range", "bytes=0-1".into())], b"").await;
+    assert_eq!(first.status, 206);
+    assert_eq!(first.h("Content-Range"), Some("bytes 0-1/300000"));
+    assert_eq!(first.h("Content-Type"), Some("video/webm"));
+    assert_eq!(first.h("Accept-Ranges"), Some("bytes"));
+    assert_eq!(first.body.as_slice(), &clip[..2]);
+    let seek = door(port, "GET", &link, None, &[("Range", "bytes=250000-".into())], b"").await;
+    assert_eq!(seek.status, 206);
+    assert_eq!(seek.h("Content-Range"), Some("bytes 250000-299999/300000"));
+    assert_eq!(seek.body.as_slice(), &clip[250_000..]);
+    let past = door(port, "GET", &link, None, &[("Range", "bytes=300000-".into())], b"").await;
+    assert_eq!(past.status, 416);
+    assert_eq!(past.h("Content-Range"), Some("bytes */300000"));
+    let whole = door(port, "GET", &link, None, &[], b"").await;
+    assert_eq!(whole.status, 200);
+    assert_eq!(whole.h("Content-Length"), Some("300000"));
+    assert!(whole.body == clip, "the raw bytes");
+
+    // Never a base64 preview through the JSON door.
+    let p = get(port, "/cli/thread/attachment", OWNER, &format!("addr={addr}&id={doc}&n=0&mode=preview")).await;
+    assert_eq!(p.status, 415, "{}", p.body);
+
+    // A guest who may open it but not save it: no player link (the rule
+    // the Download button already had).
+    let (viewer, _) = guest(port, &ws, &format!("vic{tag}"), &["thread:read", "files:read"]).await;
+    let m = get(port, "/cli/thread/attachment", &viewer, &format!("addr={addr}&id={doc}&n=0&mode=meta")).await;
+    assert_eq!(m.status, 200, "{}", m.body);
+    assert_eq!(m.json()["name"], "clip.webm", "the guest sees the file: {}", m.body);
+    let r = post(port, "/cli/thread/attachment/token", &viewer, json!({ "addr": addr, "id": doc, "n": 0 })).await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(r.json()["error"]["cap"], "files:download", "{}", r.body);
+}
+
 /// A person's download token (the hosted web client's Download and PDF
 /// bytes): the owner names a file by its absolute path and gets a link the
 /// browser saves with its own download manager. Raw bytes, the file's name

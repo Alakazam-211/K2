@@ -790,6 +790,26 @@ pub struct JobCtl {
     /// while, a pinned one is next on it. Controller-only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displaced: Vec<Displaced>,
+    /// A pinned job's standing `--avoid` and `--only` lists (0.46.20), in
+    /// an [`AnyFilter`] that holds only `avoid`, `avoid_names` and `only`:
+    /// the lists a `--cache-required` job was submitted with (pinned to
+    /// its cache's node), or the ones an auto job had when `compute move
+    /// --to` pinned it. `compute move --auto` starts from them, so a
+    /// released job never goes to a node its workspace said to avoid
+    /// (agent feedback 60b9418c). Controller-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<AnyFilter>,
+}
+
+impl AnyFilter {
+    /// Only the standing lists (`avoid`, `avoid_names`, `only`), or `None`
+    /// when all three are empty ([`JobCtl::standing`]).
+    pub fn standing_lists(&self) -> Option<AnyFilter> {
+        if self.avoid.is_empty() && self.avoid_names.is_empty() && self.only.is_empty() {
+            return None;
+        }
+        Some(AnyFilter { avoid: self.avoid.clone(), avoid_names: self.avoid_names.clone(), only: self.only.clone(), ..Default::default() })
+    }
 }
 
 /// One displacement of a job's run (0.46.18, [`JobCtl::displaced`]).

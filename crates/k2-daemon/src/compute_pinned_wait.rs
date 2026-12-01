@@ -88,13 +88,13 @@ pub fn note_text(job_id: &str, node: &str, waited_secs: i64, could_start: Option
 }
 
 /// Another node this workspace may use that could start the job now, as
-/// `k2 compute move --auto` would look (the same OS and arch as its node).
+/// `k2 compute move --auto` would look (the same OS and arch as its node,
+/// and its standing `--avoid`/`--only` lists).
 /// The first by name, so the note is stable.
 fn could_start(j: &store::JobRow, now: i64) -> Option<String> {
     let plan = j.plan()?;
     let mut probe = j.clone();
-    let (os, arch) = crate::compute_move::node_kind(&j.node_id);
-    probe.ctl.any = Some(store::AnyFilter { os, arch, ..Default::default() });
+    probe.ctl.any = Some(crate::compute_move::pinned_release_filter(j));
     let w = Want::of_job(&probe, &plan);
     place::candidates(&w, std::slice::from_ref(&j.node_id), now)
         .iter()

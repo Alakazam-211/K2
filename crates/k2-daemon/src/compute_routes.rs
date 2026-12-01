@@ -2522,7 +2522,11 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
         }
     });
     let (cache_commit, cache_ref) = crate::compute_gens::gens_fields(src.is_some(), receipt_v.is_some(), !secret_envs.is_empty(), ci, source.as_ref().and_then(|i| i.scratch_ref.clone()));
+    // A pinned job keeps its standing --avoid/--only lists (a
+    // `--cache-required` job may carry them): `move --auto` starts there.
+    let standing = if any { None } else { filter.standing_lists() };
     let ctl = store::JobCtl {
+        standing,
         any: any.then_some(filter),
         admin: who.is_admin(),
         timeout_secs: n(&v, "timeoutSecs"),

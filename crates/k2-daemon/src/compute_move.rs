@@ -4,7 +4,9 @@
 //! - `--auto` releases a job: it gets the auto filter a no-node submit
 //!   would have (`JobCtl.any`). A pinned job keeps the OS and arch of the
 //!   node it was named on unless `--os`/`--arch` say otherwise (`any`
-//!   drops one); `--label k=v` adds a label; `--avoid N` adds nodes it
+//!   drops one), and its standing `--avoid`/`--only` lists (0.46.20: a
+//!   `--cache-required` job's, or an auto job's that `--to` pinned,
+//!   `JobCtl::standing`); `--label k=v` adds a label; `--avoid N` adds nodes it
 //!   must never go to. `--needs`, `--mem`, `--cpus`, the tier, secrets,
 //!   `--cache`, `--exclusive` and the grant/share/CI rules all still come
 //!   from the job (`compute_place::Want::of_job`), so the sweeper moves it
@@ -428,6 +430,16 @@ pub(crate) fn node_kind(node_id: &str) -> (Option<String>, Option<String>) {
     (get("os"), get("arch"))
 }
 
+/// The auto filter `move --auto` starts from for a pinned job: the OS and
+/// arch of its node, and its standing `--avoid`/`--only` lists
+/// ([`store::JobCtl::standing`]; feedback 60b9418c: a release once put a
+/// job on a node its workspace had said to avoid).
+pub(crate) fn pinned_release_filter(j: &store::JobRow) -> store::AnyFilter {
+    let (os, arch) = node_kind(&j.node_id);
+    let kept = j.ctl.standing.clone().unwrap_or_default();
+    store::AnyFilter { os, arch, avoid: kept.avoid, avoid_names: kept.avoid_names, only: kept.only, ..Default::default() }
+}
+
 fn filter_json(f: &store::AnyFilter, ws_id: &str, admin: bool) -> serde_json::Value {
     serde_json::json!({"os": f.os, "arch": f.arch, "labels": f.labels, "avoid": names_of(&f.avoid, ws_id, admin)})
 }
@@ -440,10 +452,7 @@ fn release(who: &Who, j: &store::JobRow, ws: &Ws, ask: &Ask, on_node: bool) -> R
     let was_auto = j.ctl.any.is_some();
     let mut f = match j.ctl.any.clone() {
         Some(f) => f,
-        None => {
-            let (os, arch) = node_kind(&j.node_id);
-            store::AnyFilter { os, arch, ..Default::default() }
-        }
+        None => pinned_release_filter(j),
     };
     if let Some(os) = &ask.os {
         f.os = os.clone();
@@ -475,6 +484,7 @@ fn release(who: &Who, j: &store::JobRow, ws: &Ws, ask: &Ask, on_node: bool) -> R
     }
     let mut ctl = j.ctl.clone();
     ctl.any = Some(f.clone());
+    ctl.standing = None;
     let mut moved_job = j.clone();
     moved_job.ctl = ctl.clone();
     let w = Want::of_job(&moved_job, &plan);
@@ -638,7 +648,10 @@ fn pin_on(j: &store::JobRow, c: &place::Cand, by: &str) -> R<bool> {
     let plan = j.plan().ok_or_else(|| no("internal", 500, "the job's stored plan can't be read"))?;
     let now = compute::now();
     let mut ctl = j.ctl.clone();
-    ctl.any = None;
+    // Its standing lists stay with it, pinned: a later `--auto` keeps them.
+    if let Some(f) = ctl.any.take() {
+        ctl.standing = f.standing_lists();
+    }
     ctl.pull = None;
     let mut rec = place::pinned_record(&c.node.name, now);
     rec.code = "moved_to".into();

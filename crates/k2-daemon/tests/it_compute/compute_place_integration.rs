@@ -1175,9 +1175,23 @@ async fn cache_affinity_and_same_node_as() {
     assert!(j(&r)["error"]["hint"].as_str().unwrap().starts_with("--cache-required: cache fz is on cb, which your --avoid leaves out."), "{}", r.body);
     let r = run(d.port, OWNER, &me, json!({"cacheRequired": true})).await;
     assert_eq!((r.status, code(&r)), (400, "bad_request".to_string()), "{}", r.body);
-    // A standing --avoid of another node is fine with --cache-required.
+    // A standing --avoid of another node is fine with --cache-required,
+    // and it stays with the pinned job: `move --auto` keeps it (feedback
+    // 60b9418c: a release once dropped it).
     let r = run(d.port, OWNER, &me, json!({"cache": "fz", "cacheRequired": true, "avoid": ["ca"]})).await;
     assert_eq!((r.status, node_of(&r).as_str()), (200, "cb"), "{}", r.body);
+    let kept = j(&r)["job"]["id"].as_str().unwrap().to_string();
+    let k = row(&kept);
+    assert!(k.ctl.any.is_none(), "pinned to its cache's node");
+    assert_eq!(k.ctl.standing.as_ref().map(|f| f.avoid.clone()), Some(vec!["ca".to_string()]), "the standing --avoid is kept");
+    let r = post(d.port, "/cli/compute/jobs/move", OWNER, json!({"job": kept, "auto": true})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(j(&r)["filter"]["avoid"], json!(["ca"]), "the release keeps the avoid list: {}", r.body);
+    let released = row(&kept);
+    assert_eq!(released.ctl.any.as_ref().map(|f| f.avoid.clone()), Some(vec!["ca".to_string()]));
+    assert!(released.ctl.standing.is_none(), "auto now: the lists live in the auto filter");
+    k2_daemon::compute_place::sweep(k2_core::compute::now());
+    assert_ne!(row(&kept).node_id, "ca", "never to the avoided node");
     // No node holds a new cache yet: placed as usual (auto).
     let r = run(d.port, OWNER, &me, json!({"cache": "fresh", "cacheRequired": true})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -2132,6 +2146,26 @@ async fn avoid_keeps_jobs_off_a_node_at_submit_on_moves_and_on_release() {
     assert_eq!((j(&r)["moved"].as_bool(), j(&r)["node"].as_str()), (Some(true), Some("q2n11-vin")), "{}", r.body);
     assert_eq!(row(&pinned).node_id, "q2n11-vin");
     assert!(assigns(&mut eleven).contains(&pinned));
+
+    // An auto job pinned with `move --to` keeps its avoid list, and a
+    // later `move --auto` brings it back: the sweep never takes it to the
+    // free, avoided q2n11 (feedback 60b9418c).
+    let r = run(d.port, &agent, &me, json!({"avoid": ["q2n11"], "memBytes": GB})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let kept = id_of(&r);
+    let busy = node_of(&r);
+    assert_ne!(busy, "q2n11-vin");
+    let r = post(d.port, MOVE, &agent, json!({"job": kept, "to": busy})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let p = row(&kept);
+    assert!(p.ctl.any.is_none(), "pinned");
+    assert_eq!(p.ctl.standing.as_ref().map(|f| f.avoid.clone()), Some(vec!["q2n11-vin".to_string()]), "kept while pinned");
+    let r = post(d.port, MOVE, &agent, json!({"job": kept, "auto": true})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(j(&r)["filter"]["avoid"], json!(["q2n11-vin"]), "{}", r.body);
+    k2_daemon::compute_place::sweep(k2_core::compute::now());
+    assert_eq!(row(&kept).node_id, busy, "never to the avoided node");
+    assert!(!assigns(&mut eleven).contains(&kept));
 
     // Same, but every other node is offline: no_other_node, nothing changed.
     compute_ws::test_detach("q2n11-vin");

@@ -195,7 +195,9 @@ fn count_files(dir: &Path) -> usize {
 /// making its home), which must exit 0 and answer.
 #[cfg(target_os = "linux")]
 fn warm_turn(bin: &str, args: &[&str], env: &[(&str, String)], home: &Path, ws: &Path) {
-    let mut c = std::process::Command::new(bin);
+    // Each turn has two minutes (a CLI that keeps retrying fails, never hangs).
+    let mut c = std::process::Command::new("timeout");
+    c.args(["120", bin]);
     c.args(args).env("HOME", home).current_dir(ws).stdin(std::process::Stdio::null());
     for (k, v) in env {
         c.env(k, v);
@@ -215,7 +217,7 @@ fn run_cli_turns(test: &str, view: &FenceView, bin: &str, turns: &[Vec<&str>], e
     const ARGV: &str = "K2_TEST_CLI_RUN_ARGV";
     let mut all = String::new();
     for (n, turn) in turns.iter().enumerate() {
-        let mut argv = vec![bin.to_string()];
+        let mut argv = vec!["timeout".to_string(), "120".to_string(), bin.to_string()];
         argv.extend(turn.iter().map(|x| x.to_string()));
         let mut c = std::process::Command::new(std::env::current_exe().unwrap());
         c.args(["--exact", test, "--ignored", "--nocapture", "--test-threads=1"])

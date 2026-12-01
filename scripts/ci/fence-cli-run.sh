@@ -45,6 +45,8 @@ for _ in $(seq 100); do
     sleep 0.1
 done
 export K2_TEST_CLI_STUB="http://127.0.0.1:$PORT"
-cargo test -p k2-core --lib -- --ignored --exact --nocapture "agent_fence::cli_tests::fenced_${CLI}_runs_turns_on_a_real_kernel"
+rc=0
+cargo test -p k2-core --lib -- --ignored --exact --nocapture "agent_fence::cli_tests::fenced_${CLI}_runs_turns_on_a_real_kernel" || rc=$?
 echo "fence-cli-run: stand-in requests:"
-grep -v ' body ' "$PREFIX/stub.log" | tail -20
+tail -30 "$PREFIX/stub.log" | cut -c1-300
+exit "$rc"

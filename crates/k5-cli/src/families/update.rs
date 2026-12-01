@@ -1739,7 +1739,8 @@ exit "$(cat "$d/rc")"
             assert!(forms.iter().all(|f| !feed_only(*f)), "brand k2 asks GitHub through the shell as before");
         }
         if k2_client::brand::BRAND_ID == "k5" {
-            assert!(!k2_client::brand::CLI_NO_BASH, "brand k5 still carries the shell CLI (the reason for this)");
+            let carries_shell = !k2_client::brand::CLI_NO_BASH;
+            assert!(carries_shell, "brand k5 still carries the shell CLI (the reason for this)");
             assert!(feed_only(Form::App) && feed_only(Form::List));
             assert_eq!(off_shell_line("curl isn't on PATH"), "Error: couldn't ask dl.k5.dev: curl isn't on PATH");
         }

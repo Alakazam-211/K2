@@ -74,6 +74,7 @@ EXCEPTIONS=(
     "app-compat.sh|--key|an identity issuer's short name (its label), not key material"
     "app-storage.sh|--key-secret|the NAME of the vault secret that holds the service key; the value stays in the vault"
     "postal.sh|--code|the 6-digit comparison code both sides show, not a secret"
+    "compliance.sh|--reason-code|the purge's reason category, one of a fixed list (secret_value, typed_password, customer_data, other) the command checks; not a secret"
 )
 
 lint() { # lint <dir> [file|name|why ...]: one line per problem; exit 1 when any

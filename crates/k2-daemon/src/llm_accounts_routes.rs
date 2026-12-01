@@ -1606,12 +1606,17 @@ mod tests {
 
     type SwitchResult = Result<(wallet::SwitchOutcome, Tool, Vec<String>), WalletError>;
 
+    /// The switch on its own thread, on the calling test's scoped DB (the
+    /// test holds one: in a run of every test in one process, the shared
+    /// DB is busy with other tests' work, and a read timed against the
+    /// vendor call would also wait on theirs).
     fn start_switch(b_id: &str) -> (mpsc::Receiver<()>, std::thread::JoinHandle<SwitchResult>) {
         let (tx, rx) = mpsc::channel();
         let body = Body { id: Some(b_id.to_string()), ..Default::default() };
+        let db = k2_core::db::scoped_handle_for_test().expect("the test holds a scoped DB");
         let handle = std::thread::spawn(move || {
             let vendor = SlowVendor { entered: Mutex::new(tx) };
-            switch_two_phase(false, &body, "owner-token", &vendor, &[])
+            k2_core::db::with_scoped_handle(db, || switch_two_phase(false, &body, "owner-token", &vendor, &[]))
         });
         (rx, handle)
     }
@@ -1619,6 +1624,7 @@ mod tests {
     #[test]
     fn the_database_is_free_while_the_vendor_answers_slowly() {
         let home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
         let (_a, b) = setup(home.path());
         let (entered, switching) = start_switch(&b);
         entered.recv_timeout(Duration::from_secs(10)).expect("the switch asked the vendor");
@@ -1640,6 +1646,7 @@ mod tests {
     #[test]
     fn a_change_while_the_vendor_answers_aborts_with_changed() {
         let home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
         let (a, b) = setup(home.path());
         let (entered, switching) = start_switch(&b);
         entered.recv_timeout(Duration::from_secs(10)).expect("the switch asked the vendor");

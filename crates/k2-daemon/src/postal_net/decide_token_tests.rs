@@ -134,7 +134,7 @@ fn the_owners_switch_on_mints_it_into_the_system_scope_and_tells_the_owner() {
     assert_eq!(b.stub.calls(), ["/decide-token"]);
     assert_eq!(stored().as_deref(), Some(TOKEN_A));
     // Where owner-link keeps it: the vault's system scope, engine:postal.
-    let sel = Selector::system(Scope::engine("postal"), &k2_core::postal::keys::decide_name(LABEL));
+    let sel = Selector::system(Scope::engine("postal"), k2_core::postal::keys::decide_name(LABEL));
     let daemon = b.vault.resolve(&sel, Use::System, &Requester::System("postal".into())).expect("the daemon reads it");
     assert_eq!(daemon.value.expose(), TOKEN_A.as_bytes());
     // An agent can't: not resolved, not even listed.

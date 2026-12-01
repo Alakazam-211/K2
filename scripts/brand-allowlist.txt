@@ -70,7 +70,7 @@
 2 K2 crates/k2-approve/src/attest.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 2 K2 crates/k2-approve/src/describe.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 2 K2 crates/k2-core/src/hire/template/format.rs keeper: wire; a built-in template's author value K2 (template.toml), and the error lines that name that value
-2 K2 crates/k2-core/src/skills/writer.rs keeper: the <!-- K2:BEGIN --> and <!-- K2:END --> markers upsert_k2_section and onboarding's block removal read back
+7 K2 crates/k2-core/src/skills/writer.rs keeper: the <!-- K2:BEGIN --> and <!-- K2:END --> markers upsert_k2_section and onboarding's block removal read back
 2 K2 crates/k2-daemon/src/compute_routes.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 2 K2 crates/k2-daemon/src/connect_device_routes.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 2 K2 crates/k2-daemon/src/desktop/virtual_routes.rs keeper: K2 Screen, the screen helper's name a partner's end user sees in the macOS privacy prompt and Login Items (K2's ruling for 0.46.18); revisit: brand-file fields for the screen helper name and the companion app name (later step)
@@ -102,7 +102,7 @@
 1 K2 crates/k2-client/src/win_autostart.rs keeper: install folder, bundle, helper or asset names that installed copies and the OS hold; they move with the new app, not with the copy
 1 K2 crates/k2-core/src/agent_scope.rs keeper: stored; ADOPTED_DESCRIPTION, the adopted scope's systemd Description= the root helper writes (k2-root-proto's fixed text) and is_adopted reads back from systemctl show, so it matches the helper's in every brand
 1 K2 crates/k2-core/src/app_sdk/k2_server.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
-1 K2 crates/k2-core/src/app_templates/store.rs keeper: K2's patched wry and K2's public repo, the upstream repo that holds the patch (a fact, the same in every brand)
+16 K2 crates/k2-core/src/app_templates/store.rs keeper: K2's patched wry and K2's public repo, the upstream repo that holds the patch (a fact, the same in every brand)
 1 K2 crates/k2-core/src/contract/live.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-core/src/garden_data/mod.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-core/src/hire/template/apply.rs keeper: the old _Yours line, which save.rs still reads in ROLE.md files written before the new one; never written
@@ -219,3 +219,18 @@
 1 repo cli/text/study/tauri-voice.txt keeper: where the voice check that tested K2's patched wry is, in K2's own repo (the upstream repo, a fact the same in every brand)
 1 repo crates/kessel-attest/src/verify.rs keeper: the repo's old name in RENAMED_REPOS (a statement's source is compared with it; kessel-attest does not link k2-client)
 2 company crates/k2-brand/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
+
+6 K2 crates/k2-core/src/contract/app.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+10 K2 crates/k2-daemon/src/apps/supervisor.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+6 K2 crates/k2-daemon/src/daemon_main.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+1 K2 crates/k2-daemon/src/dns/proxy.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+3 K2 crates/k2-daemon/src/mail/oauth/mod.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+10 K2 crates/k2-daemon/src/permission/actions/compute.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+3 K2 crates/k2-daemon/src/permission/actions/sew.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+1 K2 crates/k2-daemon/src/root_helper/mod.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+1 K2 crates/k2-daemon/src/routes/route_policy.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+3 K2 crates/k2-daemon/src/sew_chat/routes.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+2 K2 crates/k2-daemon/src/sql/routes.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+2 K2 crates/k2-daemon/src/sql/switch.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+11 K2 crates/k2-daemon/src/vault_systemd_routes.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
+2 K2 src-tauri/src/lib.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)

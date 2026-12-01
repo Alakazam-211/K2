@@ -81,6 +81,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Mail
 - An agent's draft in a linked inbox (Gmail and other IMAP accounts) is no longer saved twice when the mail server is slow to answer, and is never left in Drafts without a record: K2 records the draft before saving it and finds it again if the answer is lost. If the server can't be checked either, `k2 mail drafts` shows the draft as "unconfirmed", saving again with the same key saves it at most once, and `k2 mail draft delete` removes any copy that landed.
 - An inbox an agent links now belongs to the person that agent's workspace acts for (named in its agent settings by an Owner or Admin). Who can open it from a login: the person that workspace acts for, plus Owners and Admins; no other login. Inboxes linked by agents before, or by an agent with nobody named, stay open to Owners and Admins only; when you're refused, the message now says how an Owner or Admin can open it, or make it yours by linking it again from your own login.
+- `k2 mail messages --since 30d` on a linked IMAP inbox is accepted at every hour again (it was sometimes refused as longer than 30 days), and so is the date 30 days ago.
 
 ### Access
 - On the Files and Changes routes, a Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.
@@ -109,6 +110,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Logins
 - When no Owner of a Linux server can sign in, a person with root on the server can now set a new password for an Owner login: `sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>` (`k2 users reset-owner-password <login>` prints it). It works only from your own login on the server, never from a process an agent started, and asks for the password itself. The new password is temporary, the login is signed out everywhere, the reset is in the access audit, and the owner sees a notice in the app and on a paired phone saying an administrator of this server reset their password. It needs the root helper from this release; an older helper says it is too old.
 - Owners and Admins can make a one-time password reset link for someone: `k2 users reset-link <login>`. An Owner can make one for an Admin, Member or Voice & Chat only login, an Admin for a Member or Voice & Chat only login, and there is never a link for an Owner login or a turned-off one. Making one asks for your own check first. The link works once, for 30 minutes, opens on the server's own sign-in address, and a new link cancels the older one. When it is used the person chooses their own password, is signed out everywhere and gets a notice, and both the maker and the person are in the access audit.
+
+### Desktop app
+- **Turning on one of an agent's permissions asks you to confirm it's you**: Touch ID on the server's own Mac, otherwise your sign-in password or the vault password, in the app and in the web client. The confirm says which agent and which permissions it turns on, and covers that change only. Turning on a permission for every agent on the server (managing DNS, adding connections, messages from agents on other servers, sending email) asks for the same confirm. Turning a permission off needs no confirm, except turning off an agent's folder fence.
 
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 

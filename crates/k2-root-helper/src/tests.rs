@@ -282,6 +282,12 @@ struct BadgeLog {
     session_fail: Option<crate::agents_badge::Off>,
     /// `Some`: the own-terminal open from inside the scope fails with it.
     own_fail: Option<crate::agents_badge::Off>,
+    /// The scopes `k2b_dev` is attached to (an enrolment attaches it; only
+    /// an unload takes it off, as on the kernel).
+    dev_on: std::collections::BTreeSet<u64>,
+    /// The state file can't be written from the own-terminal check on (a
+    /// directory in its place: a write fails even as root).
+    state_breaks_at_own: bool,
 }
 
 #[derive(Clone)]
@@ -318,6 +324,7 @@ impl crate::agents_badge::Badge for FakeBadge {
         l.pinned = false;
         l.scope_agent.clear();
         l.allow.clear();
+        l.dev_on.clear();
         crate::agents_badge::Unloaded { detached, ..Default::default() }
     }
     fn pinned(&self, _: &Ctx) -> bool {
@@ -360,6 +367,7 @@ impl crate::agents_badge::Badge for FakeBadge {
         }
         l.scope_agent.insert(scope, agent);
         l.tags.insert(pty, agent);
+        l.dev_on.insert(scope);
         Ok(())
     }
     fn unenrol(&self, _: &Ctx, scope: u64, pty: Option<u32>) {
@@ -385,9 +393,14 @@ impl crate::agents_badge::Badge for FakeBadge {
     fn fs_magic(&self, _: &crate::fsx::Dir) -> Option<i64> {
         self.0.borrow().fs_magic
     }
-    fn own_terminal_check(&self, _: &Ctx, _: &crate::fsx::Dir, pty: u32) -> Result<(), crate::agents_badge::Off> {
+    fn own_terminal_check(&self, ctx: &Ctx, _: &crate::fsx::Dir, pty: u32) -> Result<(), crate::agents_badge::Off> {
         let mut l = self.0.borrow_mut();
         l.calls.push(format!("own terminal {pty}"));
+        if l.state_breaks_at_own {
+            let state = ctx.p(k2_root_proto::agent_badge::STATE_FILE);
+            let _ = std::fs::remove_file(&state);
+            std::fs::create_dir_all(&state).expect("a directory where the state file goes");
+        }
         l.own_fail.clone().map_or(Ok(()), Err)
     }
     fn session_check(&self, _: &Ctx) -> Result<(), crate::agents_badge::Off> {

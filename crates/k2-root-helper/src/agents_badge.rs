@@ -223,6 +223,11 @@ pub struct State {
     /// Enrolments since the load whose checks passed.
     #[serde(default)]
     pub session_checks_passed: u64,
+    /// `<ws>:<sid>` → its hook socket's absolute path, as listed: `check`
+    /// drops the session's entries once that path is gone or names
+    /// another socket (the session ended).
+    #[serde(default)]
+    pub session_hooks: BTreeMap<String, String>,
 }
 
 fn now() -> u64 {
@@ -303,11 +308,20 @@ pub fn write_state(ctx: &Ctx, s: &State) -> HResult<()> {
 
 /// The answer's status part, from the state (and the marker).
 pub fn status_of(ctx: &Ctx, s: &State) -> Status {
+    // Loaded: the record and the pins both say so (a state write that
+    // failed after an unload leaves the record behind).
+    let loaded = s.loaded.is_some() && ctx.badge.pinned(ctx);
     let mut st = Status {
         available: marker(ctx).is_ok(),
         on: s.on,
-        loaded: s.loaded.is_some(),
-        reason: if s.loaded.is_some() { None } else { s.reason.clone() },
+        loaded,
+        reason: if loaded {
+            None
+        } else if s.loaded.is_some() {
+            Some(Reason::Unloaded.key().to_string())
+        } else {
+            s.reason.clone()
+        },
         at: s.at,
         test_passed_at: s.loaded.as_ref().map(|l| l.test_passed_at),
         enrolled: s.scopes.len() as u64,
@@ -316,7 +330,7 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         session_checks_passed: s.session_checks_passed,
         ..Status::default()
     };
-    if let (Some(l), Ok(h)) = (&s.loaded, ctx.badge.health(ctx)) {
+    if let (Some(l), true, Ok(h)) = (&s.loaded, loaded, ctx.badge.health(ctx)) {
         st.past_end = h.counters.0.saturating_sub(l.baseline.0);
         st.disagreements = h.counters.1.saturating_sub(l.baseline.1);
         st.inbound = h.counters.2.saturating_sub(l.baseline.2);
@@ -347,6 +361,7 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
     s.agents.clear();
     s.next_agent = badge::progs::FIRST_AGENT_ID;
     s.sessions.clear();
+    s.session_hooks.clear();
     s.scopes.clear();
     s.unknown_copies = u.unknown;
     s.outside_copies = u.outside;
@@ -512,34 +527,86 @@ fn check(ctx: &Ctx, mut s: State) -> HResult<J> {
         write_state(ctx, &s)?;
         return Ok(answer(ctx, &s, json!({})));
     }
-    // Scopes that have ended: drop their entries.
-    let live = live_scope_ids(ctx);
+    // Scopes that have ended: drop their entries. Only when the listing
+    // is whole: a scope not confirmed gone keeps its entry (its session
+    // still opens its own terminal and the ones it makes).
     let mut dropped = 0u64;
-    for id in &h.scopes {
-        if !live.contains(id) {
-            ctx.badge.unenrol(ctx, *id, None);
-            dropped += 1;
-        }
-    }
-    s.scopes.retain(|_, (id, _)| live.contains(id));
-    write_state(ctx, &s)?;
-    Ok(answer(ctx, &s, json!({ "dropped": dropped })))
-}
-
-/// The cgroup ids (inode numbers) of the scopes under the fenced slice now.
-fn live_scope_ids(ctx: &Ctx) -> std::collections::BTreeSet<u64> {
-    let mut out = std::collections::BTreeSet::new();
-    let slice = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Fenced));
-    if let Ok(d) = ctx.dir(&slice) {
-        for name in d.entries().unwrap_or_default() {
-            if let Ok(sub) = d.sub(&name) {
-                if let Ok(st) = sub.stat_self() {
-                    out.insert(st.st_ino as u64);
+    let listed = match live_scope_ids(ctx) {
+        Some(live) => {
+            for id in &h.scopes {
+                if !live.contains(id) {
+                    ctx.badge.unenrol(ctx, *id, None);
+                    dropped += 1;
                 }
             }
+            s.scopes.retain(|_, (id, _)| live.contains(id));
+            true
+        }
+        None => false,
+    };
+    // Sessions that have ended (their hook socket gone): drop their
+    // listed sockets.
+    let ended = drop_ended_sessions(ctx, &mut s);
+    write_state(ctx, &s)?;
+    Ok(answer(ctx, &s, json!({ "dropped": dropped, "scopesListed": listed, "sessionsDropped": ended })))
+}
+
+/// The cgroup ids (inode numbers) of the scopes under the fenced slice
+/// now; `None` when the listing isn't whole (anything but a missing slice,
+/// an entry that is a file, or a scope that went away meanwhile).
+fn live_scope_ids(ctx: &Ctx) -> Option<std::collections::BTreeSet<u64>> {
+    let mut out = std::collections::BTreeSet::new();
+    let slice = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Fenced));
+    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENOTDIR);
+    let d = match ctx.dir(&slice) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(out),
+        Err(_) => return None,
+    };
+    for name in d.entries().ok()? {
+        match d.sub(&name) {
+            Ok(sub) => match sub.stat_self() {
+                Ok(st) => {
+                    out.insert(st.st_ino as u64);
+                }
+                Err(e) if gone(&e) => {}
+                Err(_) => return None,
+            },
+            Err(e) if gone(&e) => {}
+            Err(_) => return None,
         }
     }
-    out
+    Some(out)
+}
+
+/// Drop the listed sockets of sessions whose hook socket is gone or is
+/// another socket now. A path that can't be read keeps its entries.
+fn drop_ended_sessions(ctx: &Ctx, s: &mut State) -> u64 {
+    let mut ended = Vec::new();
+    for (session, path) in &s.session_hooks {
+        let Some((dir, name)) = path.rsplit_once('/') else { continue };
+        let Ok(d) = ctx.dir(if dir.is_empty() { "/" } else { dir }) else { continue };
+        let hook = s.sessions.get(session).and_then(|v| v.first()).and_then(|h| unhex16(h));
+        match d.lstat(OsStr::new(name)) {
+            Ok(None) => ended.push(session.clone()),
+            Ok(Some(st)) => {
+                if hook.is_some_and(|k| k[8..16] != (st.st_ino as u64).to_le_bytes()) {
+                    ended.push(session.clone());
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    let mut n = 0;
+    for session in ended {
+        let keys: Vec<[u8; 16]> = s.sessions.get(&session).map(|v| v.iter().filter_map(|h| unhex16(h)).collect()).unwrap_or_default();
+        if ctx.badge.set_allow(ctx, &keys, &[]).is_ok() {
+            s.sessions.remove(&session);
+            s.session_hooks.remove(&session);
+            n += 1;
+        }
+    }
+    n
 }
 
 fn agent_of(s: &mut State, ws: &str) -> u32 {
@@ -586,10 +653,12 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
         return Ok(answer(ctx, &s, json!({ "allow": "off: not loaded" })));
     }
     let (entry, _unit, uid) = crate::agents::daemon_unit(ctx, who)?;
+    let mut hook_path = String::new();
     let res = (|| -> Result<Vec<[u8; 16]>, String> {
         let home = ctx.badge.home_of(&entry.user).ok_or("the K2 user's home is unknown")?;
         let agent = agent_of(&mut s, ws.as_str());
         let cells = format!("{}/.k2/run/cells", home.trim_end_matches('/'));
+        hook_path = format!("{cells}/{sid}.sock");
         let mut keys = vec![socket_key(ctx, &cells, &format!("{sid}.sock"), agent, Some(uid)).map_err(|e| format!("the hook socket: {e}"))?];
         for p in paths {
             let (dir, name) = p.rsplit_once('/').ok_or("a socket path")?;
@@ -614,7 +683,8 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
         write_state(ctx, &s)?;
         return Ok(answer(ctx, &s, json!({ "allow": format!("off: {}", off.reason.text()) })));
     }
-    s.sessions.insert(session, keys.iter().map(|k| hex(k)).collect());
+    s.sessions.insert(session.clone(), keys.iter().map(|k| hex(k)).collect());
+    s.session_hooks.insert(session, hook_path);
     write_state(ctx, &s)?;
     Ok(answer(ctx, &s, json!({ "allow": "listed", "replaced": remove.len() })))
 }
@@ -691,8 +761,9 @@ pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: 
     s.session_checks_passed += 1;
     s.scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), (scope, minor));
     if write_state(ctx, &s).is_err() {
-        ctx.badge.unenrol(ctx, scope, Some(minor));
-        return off("the helper's state can't be written");
+        // The program is on the scope now; without a record of it nothing
+        // would take it off. Unload everything (the device rule decides).
+        return fail(&mut s, Off::new(Reason::Unloaded, "the helper's state can't be written"));
     }
     "added".into()
 }
@@ -721,12 +792,15 @@ pub fn root_unload(ctx: &Ctx) -> crate::Outcome {
     if ctx.euid != 0 || who.uid != Some(ctx.root_uid) {
         return crate::Outcome { code: k2_root_proto::verbs::exit::STATE, stdout: Vec::new(), stderr: "badge-unload: run it from a root shell".into() };
     }
+    // The same lock as the agents verbs, so a load can't run alongside;
+    // busy past its wait, the unload goes ahead anyway (and says so).
+    let lock = crate::take_lock(ctx, "agents");
     let mut s = read_state(ctx);
     let u = unload_as_off(ctx, &mut s, None);
     s.on = false;
     s.reason = None;
     let written = write_state(ctx, &s);
-    let j = json!({ "ok": written.is_ok(), "detached": u.detached, "unknownCopies": u.unknown, "outsideCopies": u.outside, "copies": u.copies, "left": u.left, "errors": u.errors });
+    let j = json!({ "ok": written.is_ok(), "lock": if lock.is_ok() { "held" } else { "busy" }, "detached": u.detached, "unknownCopies": u.unknown, "outsideCopies": u.outside, "copies": u.copies, "left": u.left, "errors": u.errors });
     crate::Outcome { code: if written.is_ok() { 0 } else { k2_root_proto::verbs::exit::IO }, stdout: format!("{j}\n").into_bytes(), stderr: String::new() }
 }
 

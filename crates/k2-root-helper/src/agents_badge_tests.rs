@@ -332,6 +332,39 @@ fn allow_lists_the_hook_socket_and_a_rebind_replaces_the_old_entry() {
     assert!(badge(&t).allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", 17)));
 }
 
+/// A session that ended (its hook socket gone, or another socket at its
+/// path) has its listed sockets dropped at the next check; a live one
+/// keeps them.
+#[test]
+fn a_check_drops_the_listed_sockets_of_ended_sessions() {
+    let t = allow_box();
+    let hook = "/home/k2/.k2/run/cells/s1.sock";
+    let _l1 = bind(&t, hook);
+    let _l2 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    let _l3 = bind(&t, "/home/k2/other.sock");
+    ok(&t.call_in(&["agents", "badge", "allow", WS, "s1"], b"/home/k2/other.sock\n"));
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s2"])));
+    assert_eq!(badge(&t).allow.len(), 3);
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["sessionsDropped"], 0, "{v}");
+    assert_eq!(badge(&t).allow.len(), 3, "live sessions keep their entries");
+    // s1 ends: its hook socket is unlinked.
+    std::fs::remove_file(t.p(hook)).unwrap();
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["sessionsDropped"], 1, "{v}");
+    assert_eq!(badge(&t).allow.iter().copied().collect::<Vec<_>>(), vec![key_of(&t, "/home/k2/.k2/run/cells/s2.sock", 16)], "s1's hook and listed socket are gone; s2's stays");
+    let s = read_state(&t.ctx);
+    assert_eq!(s.sessions.keys().cloned().collect::<Vec<_>>(), vec![format!("{WS}:s2")]);
+    assert_eq!(s.session_hooks.len(), 1);
+    // s2's path now names another socket: dropped too.
+    let keep = t.p("/home/k2/keep2");
+    std::fs::rename(t.p("/home/k2/.k2/run/cells/s2.sock"), &keep).unwrap();
+    let _l4 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["sessionsDropped"], 1, "{v}");
+    assert!(badge(&t).allow.is_empty());
+}
+
 /// T-K15 (the helper's half): a socket on a filesystem the checks don't
 /// list sockets on (btrfs here) turns the checks off with the reason.
 #[test]
@@ -428,6 +461,72 @@ fn the_badge_flag_never_refuses_a_scope() {
     assert!(read_state(&t.ctx).scopes.is_empty());
 }
 
+/// The badge never breaks a session (a): the state can't be written after
+/// the enrolment (a full /var). The checks unload, so no scope keeps
+/// `k2b_dev` without its entry; the scope runs with the device rule.
+#[test]
+fn a_state_write_failing_after_enrolment_unloads() {
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    badge(&t).state_breaks_at_own = true;
+    let v = place_badge(&t);
+    assert!(v["badge"].as_str().unwrap().starts_with("off: "), "{v}");
+    assert!(calls(&t).iter().any(|c| c.starts_with("unload")), "{:?}", calls(&t));
+    let b = badge(&t);
+    assert!(!b.pinned && b.scope_agent.is_empty(), "nothing loaded");
+    assert!(b.dev_on.is_empty(), "k2b_dev is on no scope: {:?}", b.dev_on);
+}
+
+/// The badge never breaks a session (b): a check whose listing of the
+/// fenced scopes isn't whole drops nothing; a scope confirmed gone is
+/// dropped.
+#[test]
+fn a_check_drops_only_scopes_confirmed_gone() {
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "added");
+    let held = |t: &T| {
+        let b = badge(t);
+        (b.scope_agent.len(), b.dev_on.len())
+    };
+    assert_eq!(held(&t), (1, 1));
+    // The fenced slice can't be listed (a file in its place here).
+    let slice = t.p(&format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(k2_root_proto::agent_scope::Kind::Fenced)));
+    let aside = slice.with_extension("aside");
+    std::fs::rename(&slice, &aside).unwrap();
+    std::fs::write(&slice, b"").unwrap();
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!((v["dropped"].clone(), v["scopesListed"].clone(), v["loaded"].clone()), (0.into(), false.into(), true.into()), "{v}");
+    assert_eq!(held(&t), (1, 1), "the live scope keeps its entry");
+    assert_eq!(read_state(&t.ctx).scopes.len(), 1);
+    // Listed again with the scope there: kept.
+    std::fs::remove_file(&slice).unwrap();
+    std::fs::rename(&aside, &slice).unwrap();
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!((v["dropped"].clone(), v["scopesListed"].clone()), (0.into(), true.into()), "{v}");
+    assert_eq!(held(&t).0, 1);
+    // The scope gone: dropped.
+    for e in std::fs::read_dir(&slice).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            std::fs::remove_dir_all(p).unwrap();
+        }
+    }
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["dropped"], 1, "{v}");
+    assert!(badge(&t).scope_agent.is_empty() && read_state(&t.ctx).scopes.is_empty());
+}
+
+/// Status says loaded only while the programs are pinned: a record left
+/// behind (a state write that failed after an unload) says unloaded.
+#[test]
+fn status_says_loaded_only_while_pinned() {
+    let t = loaded_box();
+    badge(&t).pinned = false;
+    let v = json_of(&call_v(&t, &badge_argv(&["status"])));
+    assert_eq!((v["loaded"].clone(), v["reason"].clone()), (false.into(), Reason::Unloaded.key().into()), "{v}");
+}
+
 /// T-P1 and T-C11 (placement): stat first; anything but a pty slave on the
 /// host's devpts is never opened.
 #[test]
@@ -497,6 +596,29 @@ fn badge_unload_runs_only_from_a_root_shell_and_only_unloads() {
     for w in ["load(", "preflight", "enable(", ".enrol(", "s.on = true"] {
         assert!(!body.contains(w), "root_unload has {w}");
     }
+}
+
+/// badge-unload takes the agents lock; when another call holds it past
+/// its wait, it unloads anyway and says so (never refused for it).
+#[test]
+fn badge_unload_takes_the_agents_lock_and_goes_ahead_when_busy() {
+    let t = loaded_box();
+    // SAFETY: getuid has no preconditions.
+    let me = unsafe { libc::getuid() };
+    {
+        let mut p = t.procs.0.borrow_mut();
+        p.procs.insert(9000, P { exe: "/usr/bin/bash".into(), exe_owner: 0, ppid: 1, ruid: me, sid: 9000 });
+        p.procs.get_mut(&SUDO_PID).unwrap().ppid = 9000;
+    }
+    let held = crate::take_lock(&t.ctx, "agents").expect("the agents lock");
+    let o = t.call(&["badge-unload"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let v = json_of(&o);
+    assert_eq!(v["lock"], "busy", "{v}");
+    assert!(read_state(&t.ctx).loaded.is_none() && !badge(&t).pinned, "unloaded anyway");
+    drop(held);
+    let o = t.call(&["badge-unload"]);
+    assert_eq!(json_of(&o)["lock"], "held");
 }
 
 /// T-S12 (the helper's half): a rollback unloads first and goes ahead.

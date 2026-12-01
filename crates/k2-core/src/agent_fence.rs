@@ -1102,9 +1102,23 @@ fn entry_rules(dir: &Path, read_only: &[&str], v: &mut FenceView) {
 pub const GEMINI_HOME_CLIS: &[&str] = &["gemini", "agy"];
 
 /// Does this session run one of `names` (by its harness launchers,
-/// [`ViewInputs::launchers`])?
+/// [`ViewInputs::launchers`])? A launcher counts only when it is there and
+/// it, every link on its way and its real file lie outside `~/.k2` and the
+/// credential folders of [`HOME_NEVER`] (walked with no link followed,
+/// [`resolve_links_no_follow`]): a launcher can't widen the fence through
+/// a target there.
 fn runs_any(i: &ViewInputs, names: &[&str]) -> bool {
-    i.launchers.iter().any(|l| l.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n)))
+    let mut never: Vec<PathBuf> = vec![canon(i.k2_home), i.k2_home.to_path_buf()];
+    for rel in HOME_NEVER {
+        never.push(i.home.join(rel));
+        never.push(canon(&i.home.join(rel)));
+    }
+    let bad = |p: &Path| never.iter().any(|n| p.starts_with(n));
+    i.launchers.iter().any(|l| {
+        l.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n))
+            && !bad(l)
+            && resolve_links_no_follow(l, LAUNCHER_MAX_HOPS).is_ok_and(|(real, links)| !bad(&real) && !links.iter().any(|k| bad(k)))
+    })
 }
 
 /// The rules for one harness home: Claude Code's ([`claude_home_rules`]),

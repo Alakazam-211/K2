@@ -83,6 +83,9 @@ fn a_fenced_view_only_reads_grok_settings() {
     // Gemini's home stays one read-write rule (see carved_home), and only a
     // session that runs Gemini gets it: this one (no launcher) can't reach it.
     assert!(!opens(&v, &gemini.join("settings.json")), "~/.gemini is closed to a session that doesn't run Gemini: {:?}", v.rw);
+    // A Gemini launcher that is there (a plain file in ~/.local/bin).
+    std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+    std::fs::write(home.join(".local/bin/gemini"), "#!/bin/sh\n").unwrap();
     let launchers = [home.join(".local/bin/gemini")];
     let v = default_view_in(&ViewInputs { launchers: &launchers, ..inputs(&home, &k2, &ws, &tmp, &env) }, &[]).expect("the view");
     assert!(v.rw.contains(&s(&canon(&gemini))), "a Gemini session: ~/.gemini is one read-write rule: {:?}", v.rw);

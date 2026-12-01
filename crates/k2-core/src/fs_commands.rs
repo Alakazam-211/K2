@@ -167,8 +167,19 @@ pub fn mime_for_name(name: &str) -> &'static str {
         "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "dwg" => "image/vnd.dwg",
         "dxf" => "image/vnd.dxf",
-        "mp4" => "video/mp4",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "mp4" | "m4v" => "video/mp4",
         "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        // `.ogg` is most often sound (Vorbis); a video is `.ogv`.
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
         _ => "application/octet-stream",
     }
 }
@@ -1601,6 +1612,30 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn media_types_have_their_content_types() {
+        for (name, want) in [
+            ("a.avif", "image/avif"),
+            ("a.ICO", "image/x-icon"),
+            ("a.mp4", "video/mp4"),
+            ("a.m4v", "video/mp4"),
+            ("a.mov", "video/quicktime"),
+            ("a.webm", "video/webm"),
+            ("a.ogv", "video/ogg"),
+            ("a.ogg", "audio/ogg"),
+            ("a.oga", "audio/ogg"),
+            ("a.opus", "audio/ogg"),
+            ("a.mp3", "audio/mpeg"),
+            ("a.m4a", "audio/mp4"),
+            ("a.aac", "audio/aac"),
+            ("a.wav", "audio/wav"),
+            ("a.flac", "audio/flac"),
+            ("a.mkv", "application/octet-stream"),
+        ] {
+            assert_eq!(mime_for_name(name), want, "{name}");
+        }
+    }
 
     /// Tiny in-crate tempdir helper, modeled after the one in
     /// `app_settings::tests`. Each test gets a unique directory under

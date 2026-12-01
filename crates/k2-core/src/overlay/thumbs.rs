@@ -2,7 +2,7 @@
 //! `.k2/prds/eval-thread-file-objects-v1.md`, widened by Rosson 2026-10-18
 //! to every image type).
 //!
-//! - **Raster** (PNG, JPEG, GIF's first frame, WebP, BMP, TIFF): decoded
+//! - **Raster** (PNG, JPEG, GIF's first frame, WebP, BMP, TIFF, ICO): decoded
 //!   by the `image` crate under hard limits ([`MAX_PIXELS`],
 //!   [`MAX_ALLOC`]), scaled to fit `px`, encoded as JPEG (PNG when the
 //!   source has transparency).
@@ -134,6 +134,12 @@ pub fn is_image_mime(mime: &str) -> bool {
             | "image/heic"
             | "image/heif"
             | "image/svg+xml"
+            | "image/x-icon"
+            | "image/vnd.microsoft.icon"
+            // No AVIF decoder ships here: `make` answers `Unsupported`
+            // (the card asks for the whole picture instead), but a
+            // preview may still carry its bytes to a webview that draws it.
+            | "image/avif"
     )
 }
 
@@ -206,7 +212,13 @@ pub fn raster_from_bytes(bytes: &[u8], format: Option<ImageFormat>, px: u32) -> 
     };
     if !matches!(
         fmt,
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Bmp | ImageFormat::Tiff
+        ImageFormat::Png
+            | ImageFormat::Jpeg
+            | ImageFormat::Gif
+            | ImageFormat::WebP
+            | ImageFormat::Bmp
+            | ImageFormat::Tiff
+            | ImageFormat::Ico
     ) {
         return Err(ThumbError::Unsupported(format!("{fmt:?} has no thumbnail")));
     }
@@ -724,6 +736,23 @@ mod tests {
             let back = image::load_from_memory(&t.bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(back.dimensions(), (256, 128), "{name}");
         }
+    }
+
+    #[test]
+    fn an_icon_thumbnails_and_an_avif_has_no_thumbnail_here() {
+        // ICO (0.46.20): decoded like any raster; never upscaled.
+        let ico = encode_as(64, 32, ImageFormat::Ico);
+        let t = raster_from_bytes(&ico, None, PX_SMALL).expect("ico");
+        assert_eq!((t.width, t.height), (64, 32));
+        assert!(is_image_mime("image/x-icon") && is_image_mime("image/vnd.microsoft.icon"));
+        // AVIF is an image type (a preview carries its bytes to a webview
+        // that draws it) but no decoder ships: no thumbnail, a settled 415.
+        assert!(is_image_mime("image/avif"));
+        let avif = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf";
+        let e = raster_from_bytes(avif, None, PX_SMALL).unwrap_err();
+        assert_eq!(e.code(), "no_thumbnail", "{e:?}");
+        // Video and sound are never images.
+        assert!(!is_image_mime("video/mp4") && !is_image_mime("audio/mpeg"));
     }
 
     #[test]

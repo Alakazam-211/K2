@@ -365,6 +365,17 @@ pub(crate) fn serve(
 ) -> CliResponse {
     let mode = req.mode.as_str();
     let n = req.n;
+    // A file sent before its type was in the table (a `.webm` stored as
+    // `application/octet-stream`) is served as its name's type now, so a
+    // player reads it; a type stored as anything else stays as stored.
+    let served;
+    let a = match served_mime(a) {
+        Some(mime) => {
+            served = ThreadAttachment { mime, ..a.clone() };
+            &served
+        }
+        None => a,
+    };
     let Some(root) = project_root(project_id) else {
         return gone();
     };
@@ -460,6 +471,19 @@ pub(crate) fn serve(
         MODE_TOKEN => token(params, a, project_id, &real, &meta, pass, who.as_deref()),
         _ => range(params, &real),
     }
+}
+
+/// The content type to serve `a` as when its stored one is unknown (empty
+/// or `application/octet-stream`) and its name says better (0.46.20: the
+/// media types joined the table). `None` = serve the stored type.
+pub(crate) fn served_mime(a: &ThreadAttachment) -> Option<String> {
+    let stored = a.mime.trim();
+    if !stored.is_empty() && stored != "application/octet-stream" {
+        return None;
+    }
+    let name = if a.name.trim().is_empty() { a.path.as_str() } else { a.name.as_str() };
+    let by_name = att::mime_for_name(name);
+    (by_name != "application/octet-stream" && by_name != stored).then(|| by_name.to_string())
 }
 
 /// Mint the download grant for an attachment that passed `serve`'s checks.
@@ -749,6 +773,55 @@ mod tests {
         assert_eq!(preview_kind("application/json"), Some("text"));
         assert_eq!(preview_kind("application/zip"), None);
         assert_eq!(preview_kind("application/octet-stream"), None);
+    }
+
+    fn attachment(name: &str, mime: &str) -> ThreadAttachment {
+        ThreadAttachment {
+            kind: "file".into(),
+            path: format!("media/{name}"),
+            name: name.into(),
+            size: 1,
+            mime: mime.into(),
+            modified_at: 1,
+            sha256: None,
+            line: None,
+            line_end: None,
+            workspace: None,
+        }
+    }
+
+    #[test]
+    fn an_unknown_stored_type_is_served_as_its_name_says() {
+        // Sent before the media types were in the table.
+        for (name, want) in [
+            ("clip.webm", "video/webm"),
+            ("clip.m4v", "video/mp4"),
+            ("clip.ogv", "video/ogg"),
+            ("song.mp3", "audio/mpeg"),
+            ("song.m4a", "audio/mp4"),
+            ("song.flac", "audio/flac"),
+            ("song.opus", "audio/ogg"),
+            ("pic.avif", "image/avif"),
+            ("fav.ico", "image/x-icon"),
+        ] {
+            assert_eq!(served_mime(&attachment(name, "application/octet-stream")).as_deref(), Some(want), "{name}");
+            assert_eq!(served_mime(&attachment(name, "")).as_deref(), Some(want), "{name} (no stored type)");
+        }
+        // A stored type always wins: never re-typed by a name.
+        assert_eq!(served_mime(&attachment("page.mp4", "text/html")), None);
+        assert_eq!(served_mime(&attachment("clip.mp4", "video/mp4")), None);
+        // An unknown name stays unknown.
+        assert_eq!(served_mime(&attachment("blob.xyz", "application/octet-stream")), None);
+    }
+
+    #[test]
+    fn preview_kinds_take_the_new_image_types() {
+        for m in ["image/avif", "image/x-icon", "image/vnd.microsoft.icon"] {
+            assert_eq!(preview_kind(m), Some("image"), "{m}");
+        }
+        for m in ["video/mp4", "audio/mpeg"] {
+            assert_eq!(preview_kind(m), None, "{m}: played from the transfer door, never a base64 preview");
+        }
     }
 
     #[test]

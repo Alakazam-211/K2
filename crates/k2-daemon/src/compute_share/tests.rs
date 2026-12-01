@@ -425,8 +425,11 @@ fn the_partner_side_holds() {
         test_seams::reset_rate();
         from_owner(&good(&id(n))).unwrap();
     }
+    // A day on, the five are still open but no longer count today: only
+    // the open cap can refuse the sixth (the daily cap is tested apart).
+    t.partner(|| k2_core::db::shared().lock().execute("UPDATE compute_share_inbox SET created_at = created_at - 86400", []).unwrap());
     test_seams::reset_rate();
-    assert_eq!(from_owner(&good(&id(6))).unwrap_err().code, scodes::TOO_MANY_OFFERS);
+    assert_eq!(from_owner(&good(&id(6))).unwrap_err().code, scodes::TOO_MANY_OFFERS, "five open at once");
     // The card is built here: the host is the one this server paired.
     let shared = t.partner(|| call(SHARED, &Who::Owner, json!({}), None)).unwrap();
     assert!(shared["offers"].as_array().unwrap().iter().all(|o| o["card"]["title"] == format!("{OWNER} offers you a computer")));

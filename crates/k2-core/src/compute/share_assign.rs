@@ -652,8 +652,9 @@ pub fn new_offers_since(conn: &Connection, owner_peer_fp: &str, since: i64) -> i
 
 /// Offers from `owner_peer_fp` still waiting for an answer here.
 pub fn open_inbox_count(conn: &Connection, owner_peer_fp: &str) -> i64 {
+    // Fails closed: a store error counts as full (no new offer lands).
     conn.query_row("SELECT COUNT(*) FROM compute_share_inbox WHERE owner_peer_fp = ?1 AND state = 'offered'", params![owner_peer_fp], |r| r.get(0))
-        .unwrap_or(0)
+        .unwrap_or(i64::MAX)
 }
 
 /// The joined (or accepted) share of node key `node_fp` from `owner_peer_fp`.

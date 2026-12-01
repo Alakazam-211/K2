@@ -77,6 +77,28 @@ fn every_fs_route_in_the_policy_table_has_a_rule() {
         assert!(rule(p).is_some(), "{p} has no fs_scope rule: a Member would be refused, review it");
     }
     assert!(!covers("/cli/git-tools"), "git-tools names no folder");
+    for p in OTHER_ROUTES {
+        assert!(covers(p) && rule(p).is_some(), "{p}");
+        assert!(crate::routes::route_policy::lookup(p).is_some(), "{p} is a real route");
+    }
+}
+
+#[test]
+fn adding_a_workspace_needs_a_registered_folder_and_open_in_needs_an_admin() {
+    let rig = Rig::new();
+    let r = rig.reach();
+    let w = [Want::Registered("path")];
+    let q = |v: &Path| HashMap::from([("path".to_string(), rig.s(v))]);
+    check_wants(&r, &w, &q(&rig.ws), None).expect("the registered workspace itself");
+    assert_eq!(check_wants(&r, &w, &q(&rig.ws.join("sub")), None), Err(Category::RegisterWorkspace), "a folder inside it is a new workspace");
+    assert_eq!(check_wants(&r, &w, &q(&rig.home.join("other")), None), Err(Category::RegisterWorkspace));
+    assert_eq!(check_wants(&r, &w, &HashMap::new(), None), Err(Category::RegisterWorkspace), "no folder named");
+    let m = Scoped { username: "mia".into(), role: Role::Member };
+    for p in ["/cli/projects/open-in-editor", "/cli/projects/open-in-finder", "/cli/projects/open-in-terminal"] {
+        assert_eq!(head(p, Some(&m)), Head::Refuse(Category::OpenExternal), "{p}");
+    }
+    assert_eq!(head("/cli/projects/create", Some(&m)), Head::Check(&[Want::Registered("path")]));
+    assert_eq!(head("/cli/projects/create", None), Head::Pass, "Admin, Owner, the owner token");
 }
 
 #[test]

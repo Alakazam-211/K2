@@ -53,8 +53,23 @@ pub const GIT_PREFIX: &str = "/cli/git/";
 
 /// Is `path` a route this gate covers?
 pub fn covers(path: &str) -> bool {
-    path.starts_with(PREFIX) || path.starts_with(GIT_PREFIX)
+    path.starts_with(PREFIX) || path.starts_with(GIT_PREFIX) || OTHER_ROUTES.contains(&path)
 }
+
+/// Routes outside `/cli/fs/` and `/cli/git/` the gate also holds: adding
+/// a folder as a workspace (a Member may only name one that is already
+/// registered) and opening a workspace in a program on the server.
+pub const OTHER_ROUTES: &[&str] = &[
+    "/cli/projects/add-from-path",
+    "/cli/projects/add-without-git",
+    "/cli/projects/create",
+    "/cli/projects/init-git-and-open",
+    "/cli/projects/open-in-editor",
+    "/cli/projects/open-in-finder",
+    "/cli/projects/open-in-terminal",
+    "/cli/workspace/create",
+    "/cli/workspace/open",
+];
 
 /// Most entries a copy, move or duplicate source is walked for links
 /// before the gate gives up and refuses (a Member asks an Admin).
@@ -100,6 +115,9 @@ pub enum Want {
     /// A git repository's folder (required): it, and the root of the repo
     /// git finds from it (which may sit above it), must be in reach.
     Repo(&'static str),
+    /// A folder that must already be a registered workspace (resolved):
+    /// adding a new one is an Admin's or the owner's.
+    Registered(&'static str),
 }
 
 /// What a route needs from a scoped login.
@@ -147,6 +165,11 @@ pub fn rule(path: &str) -> Option<Rule> {
         "/cli/fs/download" | "/cli/fs/downloads" | "/cli/fs/upload/abort" | "/cli/fs/upload/complete"
         | "/cli/fs/upload/create" | "/cli/fs/upload/status" | "/cli/fs/upload/token" => Rule::Open,
         "/cli/fs/open-external" | "/cli/fs/open-finder" | "/cli/fs/clipboard-paths" => Rule::NeedsAdmin,
+        "/cli/projects/open-in-editor" | "/cli/projects/open-in-finder" | "/cli/projects/open-in-terminal" => Rule::NeedsAdmin,
+        "/cli/projects/create" | "/cli/projects/add-from-path" | "/cli/projects/add-without-git"
+        | "/cli/projects/init-git-and-open" | "/cli/workspace/create" | "/cli/workspace/open" => {
+            Rule::Names(&[Registered("path")])
+        }
         // Changes (git): the repository folder, by `path` …
         "/cli/git/info" | "/cli/git/branches" | "/cli/git/worktrees" | "/cli/git/changes"
         | "/cli/git/diff-summary" | "/cli/git/merge-status" | "/cli/git/snapshot" | "/cli/git/diff-between"
@@ -190,6 +213,7 @@ pub enum Category {
     OpenExternal,
     NeedsAdmin,
     UnreviewedRoute,
+    RegisterWorkspace,
 }
 
 impl Category {
@@ -201,12 +225,13 @@ impl Category {
             Category::OpenExternal => "open_external",
             Category::NeedsAdmin => "needs_admin",
             Category::UnreviewedRoute => "unreviewed_route",
+            Category::RegisterWorkspace => "register_workspace",
         }
     }
 
     fn code(self) -> &'static str {
         match self {
-            Category::OpenExternal | Category::NeedsAdmin => "fs_needs_admin",
+            Category::OpenExternal | Category::NeedsAdmin | Category::RegisterWorkspace => "fs_needs_admin",
             _ => "fs_outside_workspace",
         }
     }
@@ -227,6 +252,10 @@ pub fn refusal(category: Category) -> CliResponse {
         Category::UnreviewedRoute => (
             "This file route isn't open to Member logins yet.".to_string(),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::RegisterWorkspace => (
+            format!("Adding a folder as a workspace needs an Admin or Owner login on {product}."),
+            "Hire an agent instead (its folder is made in the hire root), or ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::K2Home => (
             format!("Your login can open and change files only inside a workspace, never {product}'s own folder."),
@@ -469,6 +498,18 @@ pub fn check_wants(
                     }
                 }
             }
+            Want::Registered(f) => {
+                let named = values(f, query, body);
+                if named.is_empty() || named.iter().any(|v| v.trim().is_empty()) {
+                    return Err(Category::RegisterWorkspace);
+                }
+                for raw in named {
+                    let real = resolve(&raw).ok_or(Category::RegisterWorkspace)?;
+                    if !reach.roots.iter().any(|root| *root == real) {
+                        return Err(Category::RegisterWorkspace);
+                    }
+                }
+            }
             Want::Sibling(path, name) => {
                 for p in values(path, query, body) {
                     let folder = Path::new(&p).parent().map(Path::to_path_buf).unwrap_or_default();
@@ -481,6 +522,37 @@ pub fn check_wants(
     }
     Ok(())
 }
+
+// ── a route's project folder ──────────────────────────────────────────
+
+/// The login a route's params carry (`token`, from the request's
+/// effective auth query), when it is a Member or Voice & Chat login.
+pub fn scoped_login_in(params: &HashMap<String, String>) -> Option<Scoped> {
+    let tok = params.get("token").map(String::as_str).filter(|t| !t.is_empty())?;
+    let (username, role) = k2_core::connect_users::validate_session_role(tok)?;
+    (role < Role::Admin).then_some(Scoped { username, role })
+}
+
+/// For a Member or Voice & Chat login, a route's project folder (`project`,
+/// `project_path`, `workspace_path`: whatever the route reads as the
+/// folder it works in) must be inside a registered workspace, links and
+/// `..` resolved; K2's own folder and the credential folders never. The
+/// owner token, Admin and Owner logins and passports: `Ok` as before.
+/// The refusal is the files gate's 403 and its audit line.
+pub fn project_param_check(params: &HashMap<String, String>, folder: &str) -> Result<(), CliResponse> {
+    let Some(who) = scoped_login_in(params) else { return Ok(()) };
+    match Reach::now().check(folder) {
+        Ok(_) => Ok(()),
+        Err(c) => {
+            audit(&who, PROJECT_ROUTE_LABEL, c);
+            Err(refusal(c))
+        }
+    }
+}
+
+/// The audit line's route for a refused project folder (the shared
+/// resolver doesn't know which route called it).
+pub const PROJECT_ROUTE_LABEL: &str = "project-folder";
 
 // ── the audit line ────────────────────────────────────────────────────
 

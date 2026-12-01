@@ -736,6 +736,52 @@ fn a_member_s_hire_never_sets_database_access() {
     }
 }
 
+/// 0.46.20: a Member still hires, but a new hire's folder is made only in
+/// the hire root: a folder the Member names elsewhere (an existing one,
+/// like ~/Documents, or a new one) is refused before any write and never
+/// registered. An Admin hires anywhere, as before.
+#[test]
+fn a_member_s_hire_lands_only_in_the_hire_root() {
+    use k2_core::connect_users::Role;
+    let _home = k2_core::test_env::TempHome::new();
+    let root = ensure_test_root();
+    let login = |name: &str, role: Role| {
+        k2_core::connect_users::add_user(name, "password123").unwrap_or_else(|e| panic!("add {name}: {e}"));
+        k2_core::connect_users::set_role(name, role).unwrap_or_else(|e| panic!("role {name}: {e}"));
+        Who::Login { username: name.into(), role }
+    };
+    let hire = |who: &Who, body: Value| handle_cli(CLI_HIRE, who.clone(), true, body.to_string().as_bytes(), &HashMap::new(), None);
+    let member = login("hire-root-mia", Role::Member);
+    let home = k2_core::paths::home_dir().expect("home");
+    let documents = home.join("Documents");
+    std::fs::create_dir_all(&documents).expect("Documents");
+    let fresh_outside = home.join(uniq("elsewhere"));
+    for p in [&documents, &fresh_outside] {
+        let ps = p.to_string_lossy().into_owned();
+        let r = hire(&member, json!({ "path": ps, "name": "Out" }));
+        assert_eq!((r.status, code_of(&r).as_str()), ("403 Forbidden", "outside_hire_root"), "{ps}: {}", r.body);
+        assert!(project_by_path(&ps).is_none(), "{ps}: not registered");
+    }
+    assert!(!fresh_outside.exists(), "refused before any write");
+    let inside = root.join(uniq("mine")).to_string_lossy().into_owned();
+    let r = hire(&member, json!({ "path": inside, "name": "Mine" }));
+    assert_eq!(r.status, "200 OK", "a Member hires in the hire root: {}", r.body);
+    assert!(Path::new(&inside).is_dir() && project_by_path(&inside).is_some());
+    let admin = login("hire-root-ada", Role::Admin);
+    let anywhere = home.join(uniq("adm")).to_string_lossy().into_owned();
+    let r = hire(&admin, json!({ "path": anywhere, "name": "Adm" }));
+    assert_eq!(r.status, "200 OK", "an Admin hires anywhere, as before: {}", r.body);
+}
+
+fn project_by_path(path: &str) -> Option<String> {
+    let real = dunce::canonicalize(path).ok()?;
+    k2_core::projects_ops::projects_list()
+        .ok()?
+        .into_iter()
+        .find(|p| dunce::canonicalize(&p.path).ok().as_deref() == Some(real.as_path()))
+        .map(|p| p.id)
+}
+
 #[test]
 fn people_only_routes_refuse_passports_and_members() {
     let _home = k2_core::test_env::TempHome::new();

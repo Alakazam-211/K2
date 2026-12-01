@@ -121,8 +121,18 @@ pub fn list_custom() -> Result<Vec<CustomThemeEntry>, String> {
 pub fn delete(path: &str) -> Result<(), String> {
     let path = PathBuf::from(path);
     let dir = themes_dir();
-    if !path.starts_with(&dir) {
-        return Err("Can only delete files inside ~/.k2/themes/".into());
+    // 0.46.20: a file directly in the themes folder, checked where it
+    // really is: `..` and links are resolved first (the folder of the
+    // name; the name itself may be a link, which is removed, not followed).
+    let outside = || "Can only delete files inside ~/.k2/themes/".to_string();
+    let name_ok = path
+        .file_name()
+        .is_some_and(|n| n != ".." && n != "." && !n.to_string_lossy().contains(['/', '\\']));
+    let (Some(parent), true) = (path.parent(), name_ok) else { return Err(outside()) };
+    let real_parent = dunce::canonicalize(parent).map_err(|_| outside())?;
+    let real_dir = dunce::canonicalize(&dir).map_err(|_| outside())?;
+    if real_parent != real_dir {
+        return Err(outside());
     }
     fs::remove_file(&path).map_err(|e| format!("Failed to delete theme: {e}"))?;
     Ok(())
@@ -232,6 +242,30 @@ mod tests {
         // File must still exist — sandbox not breached.
         assert!(escape.exists());
         let _ = fs::remove_file(&escape);
+    }
+
+    /// 0.46.20: a name under the themes folder that climbs out (`..`) or
+    /// goes through a linked folder is refused, and the file stays.
+    #[test]
+    fn delete_refuses_a_climb_out_or_a_linked_folder() {
+        let _g = TEST_LOCK.lock();
+        let _h = HomeGuard::new();
+        ensure_dir().expect("ensure_dir");
+        let k2 = crate::paths::k2_home();
+        let kept = k2.join("kept.json");
+        fs::write(&kept, "{}").expect("seed");
+        let climb = themes_dir().join("..").join("kept.json");
+        let err = delete(climb.to_str().unwrap()).expect_err("a climb out");
+        assert!(err.contains("Can only delete"), "got: {err}");
+        assert!(kept.exists(), "the file outside stays");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&k2, themes_dir().join("up")).expect("link");
+            let through = themes_dir().join("up").join("kept.json");
+            let err = delete(through.to_str().unwrap()).expect_err("through a linked folder");
+            assert!(err.contains("Can only delete"), "got: {err}");
+            assert!(kept.exists(), "the file outside stays");
+        }
     }
 
     #[test]

@@ -210,6 +210,11 @@ pub fn create(
 /// the UI can show a meaningful error instead of silently no-op'ing.
 /// Per `feedback_recycle_bin_tests`: NEVER `fs::remove_dir_all` here.
 pub fn remove(project_path: &str, name: &str) -> Result<(), String> {
+    // The same name rule as `create`: one plain folder name, never a path
+    // (`..`, `/`), so only a skill folder of this workspace is trashed.
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
+        return Err("Skill name must be alphanumeric (hyphens and underscores allowed)".to_string());
+    }
     let dir = skill_dir(project_path, name);
     if !dir.exists() {
         return Err(format!("Skill '{}' does not exist", name));
@@ -372,6 +377,23 @@ mod tests {
         assert!(create(ws.to_str().unwrap(), "", None).is_err());
         assert!(create(ws.to_str().unwrap(), "has space", None).is_err());
         assert!(create(ws.to_str().unwrap(), "has/slash", None).is_err());
+        cleanup(&ws);
+    }
+
+    /// 0.46.20: remove takes one plain skill name, never a path: a name
+    /// that climbs out of the skills folder is refused before anything
+    /// is moved to the Trash, and the folder it names stays.
+    #[test]
+    fn remove_refuses_a_name_that_is_a_path() {
+        let ws = temp_workspace();
+        let kept = ws.join("kept");
+        std::fs::create_dir_all(&kept).unwrap();
+        let climb = Path::new("..").join("..").join("..").join("kept");
+        for bad in [climb.to_str().unwrap(), "..", "a/b", ""] {
+            let err = remove(ws.to_str().unwrap(), bad).expect_err("refused");
+            assert!(err.contains("must be alphanumeric"), "{bad}: {err}");
+        }
+        assert!(kept.is_dir(), "nothing was moved");
         cleanup(&ws);
     }
 

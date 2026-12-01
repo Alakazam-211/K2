@@ -99,9 +99,30 @@ pub fn create(tier: &str, name: &str) -> Result<SkillLayer, String> {
     })
 }
 
+/// The layer file `filename` names in `dir`: one plain `.md` file name
+/// (letters, digits, `.`, `-`, `_`; never a path or a hidden name), and,
+/// links followed, still a file of that folder. Anything else is refused.
+fn layer_path(dir: &std::path::Path, filename: &str) -> Result<PathBuf, String> {
+    let plain = !filename.is_empty()
+        && !filename.starts_with('.')
+        && filename.ends_with(".md")
+        && filename.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    if !plain {
+        return Err(format!("'{filename}' isn't a layer file name"));
+    }
+    let path = dir.join(filename);
+    if let Ok(real) = dunce::canonicalize(&path) {
+        let home = dunce::canonicalize(dir).map_err(|e| format!("Failed to read layers folder: {e}"))?;
+        if real.parent() != Some(home.as_path()) {
+            return Err(format!("'{filename}' isn't a layer file name"));
+        }
+    }
+    Ok(path)
+}
+
 pub fn delete(tier: &str, filename: &str) -> Result<(), String> {
     let dir = layers_dir(tier)?;
-    let path = dir.join(filename);
+    let path = layer_path(&dir, filename)?;
     if !path.exists() {
         return Err(format!("Layer '{}' not found", filename));
     }
@@ -112,7 +133,7 @@ pub fn delete(tier: &str, filename: &str) -> Result<(), String> {
 
 pub fn get_content(tier: &str, filename: &str) -> Result<String, String> {
     let dir = layers_dir(tier)?;
-    let path = dir.join(filename);
+    let path = layer_path(&dir, filename)?;
     fs::read_to_string(&path).map_err(|e| format!("Failed to read layer: {}", e))
 }
 
@@ -220,6 +241,35 @@ mod tests {
         let _h = HomeGuard::new();
         let err = get_content("manager", "does-not-exist.md").expect_err("must fail");
         assert!(err.contains("Failed to read layer"), "got: {err}");
+    }
+
+    /// 0.46.20: a layer name is one plain `.md` file of its folder; a path,
+    /// a climb out or a link that leads out is refused (read and delete;
+    /// a refused delete never reaches the Trash).
+    #[test]
+    fn layer_names_stay_in_their_folder() {
+        let _g = TEST_LOCK.lock();
+        let _h = HomeGuard::new();
+        let home = crate::paths::home_dir().expect("home");
+        fs::write(home.join(".zshrc"), "rc").expect("rc");
+        let layer = create("manager", "kept").expect("create");
+        fs::write(&layer.path, "body").expect("seed");
+        assert_eq!(get_content("manager", &layer.filename).expect("own layer"), "body");
+        let climb = std::path::Path::new("..").join("..").join("..").join(".zshrc");
+        let abs = home.join(".zshrc");
+        for bad in [climb.to_str().expect("utf8"), abs.to_str().expect("utf8"), ".hidden.md", "notes.txt", ""] {
+            let err = get_content("manager", bad).expect_err("refused");
+            assert!(err.contains("isn't a layer file name"), "{bad}: {err}");
+            let err = delete("manager", bad).expect_err("refused");
+            assert!(err.contains("isn't a layer file name"), "{bad}: {err}");
+        }
+        #[cfg(unix)]
+        {
+            let dir = layers_dir("manager").expect("dir");
+            std::os::unix::fs::symlink(home.join(".zshrc"), dir.join("out.md")).expect("link");
+            let err = get_content("manager", "out.md").expect_err("a link that leads out");
+            assert!(err.contains("isn't a layer file name"), "{err}");
+        }
     }
 
     #[test]

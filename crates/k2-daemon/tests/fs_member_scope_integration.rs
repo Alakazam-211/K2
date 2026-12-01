@@ -73,8 +73,9 @@ fn get(port: u16, route: &str, tok: &str, params: &[(&str, &str)]) -> Resp {
 
 fn post(port: u16, route: &str, tok: &str, body: &J) -> Resp {
     let b = body.to_string();
+    let sep = if route.contains('?') { '&' } else { '?' };
     let req = format!(
-        "POST {route}?token={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+        "POST {route}{sep}token={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
         b.len()
     );
     raw(port, req.as_bytes())
@@ -592,4 +593,71 @@ async fn member_uses_git_only_on_a_repository_inside_a_workspace() {
     // Admin: unchanged.
     let r = get(port, "/cli/git/info", &rig.admin, &[("path", &rig.p("other"))]);
     assert_eq!(r.status, 200, "Admin reads git info outside as before: {}", r.body);
+}
+
+// ── adding workspaces, opening programs, a route's project folder ────
+
+fn registered(path: &str) -> bool {
+    let real = dunce::canonicalize(path).ok();
+    k2_core::projects_ops::projects_list()
+        .expect("projects")
+        .iter()
+        .any(|p| real.is_some() && dunce::canonicalize(&p.path).ok() == real)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_adds_no_workspace_and_opens_no_program() {
+    let rig = Rig::new("register");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let documents = rig.home.join("Documents");
+    std::fs::create_dir_all(&documents).expect("Documents");
+    let docs = documents.to_string_lossy().into_owned();
+    for route in ["/cli/projects/add-from-path", "/cli/projects/add-without-git", "/cli/projects/init-git-and-open", "/cli/projects/create"] {
+        let r = post(port, route, m, &serde_json::json!({ "path": docs, "name": "Docs" }));
+        assert_eq!(r.status, 403, "{route}: {}", r.body);
+        let v = r.json();
+        assert_eq!((v["error"].as_str(), v["category"].as_str()), (Some("fs_needs_admin"), Some("register_workspace")), "{route}: {v}");
+        assert!(!registered(&docs), "{route}: not registered");
+    }
+    for route in ["/cli/workspace/create", "/cli/workspace/open"] {
+        let r = post(port, &format!("{route}?path={}", enc(&docs)), m, &serde_json::json!({}));
+        assert_eq!(r.status, 403, "{route}: {}", r.body);
+        assert_eq!(r.json()["category"], "register_workspace", "{route}");
+        assert!(!registered(&docs), "{route}: not registered");
+    }
+    // A workspace that is already registered: the gate lets it through.
+    let r = post(port, &format!("/cli/workspace/open?path={}", enc(&rig.p("ws"))), m, &serde_json::json!({}));
+    assert_passed_gate(&r, "open a registered workspace");
+    // Opening a workspace in a program on the server: Admin only.
+    for route in ["/cli/projects/open-in-editor", "/cli/projects/open-in-finder", "/cli/projects/open-in-terminal"] {
+        let r = post(port, route, m, &serde_json::json!({ "path": rig.p("ws") }));
+        assert_eq!(r.status, 403, "{route}: {}", r.body);
+        assert_eq!(r.json()["error"], "fs_needs_admin", "{route}");
+        let r = post(port, route, &rig.admin, &serde_json::json!({}));
+        assert_passed_gate(&r, &format!("{route} Admin"));
+        assert_eq!(r.status, 400, "{route} Admin reaches the handler (an empty body): {}", r.body);
+    }
+    // An Admin adds a folder as before.
+    let r = post(port, "/cli/projects/add-without-git", &rig.admin, &serde_json::json!({ "path": docs }));
+    assert_passed_gate(&r, "Admin adds a folder");
+    assert!(registered(&docs), "Admin registered it: {}", r.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_route_s_project_folder_is_a_workspace_for_a_member() {
+    let rig = Rig::new("project");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let r = get(port, "/cli/reviews", m, &[("project", &rig.p("ws"))]);
+    assert_passed_gate(&r, "reviews in the workspace");
+    for (path, cat) in [(rig.p("other"), "outside_workspace"), (rig.p(".k2"), "k2_home"), (rig.p("ws/sub/../.."), "k2_home"), (rig.p("ws/otherdir"), "outside_workspace")] {
+        for key in ["project", "project_path"] {
+            let r = get(port, "/cli/reviews", m, &[(key, &path)]);
+            assert_outside(&r, cat, &format!("reviews {key}={path}"));
+        }
+    }
+    let r = get(port, "/cli/reviews", &rig.admin, &[("project", &rig.p("other"))]);
+    assert_passed_gate(&r, "Admin's project folder anywhere, as before");
+    let lines = k2_core::auth_audit::read_all().expect("audit");
+    let l = lines.iter().find(|l| l["event"] == "fs_refused" && l["detail"]["route"] == "project-folder").expect("an audit line");
+    assert_eq!((l["detail"]["login"].as_str(), l["detail"]["role"].as_str()), (Some("m-project"), Some("member")), "{l}");
 }

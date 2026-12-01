@@ -1181,6 +1181,10 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
 fn passport_authority(who: &Who) -> Result<ConvergeAuthority, HireError> {
     if who.passport().is_some() {
         ConvergeAuthority::create_only()
+    } else if matches!(who, Who::Login { role, .. } if *role < Role::Admin) {
+        // 0.46.20: a Member hires, but a new hire's folder is made only in
+        // the hire root, never at a folder the Member names.
+        ConvergeAuthority::in_hire_root()
     } else {
         Ok(ConvergeAuthority::unrestricted())
     }

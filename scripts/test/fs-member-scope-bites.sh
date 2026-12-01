@@ -111,6 +111,39 @@ bite lib "an entry's final path isn't checked" k2-core lib "$X" \
     "    if real.starts_with(dest_real) {" "    if true {" \
     "fs_extract::tests::entry_final_path_is_checked_with_links_followed"
 
+# ── follow-ons (sets lib2 / it2): adding workspaces, hires, small routes,
+# a route's project folder ────────────────────────────────────────────
+bite lib2 "a Member names any folder as a workspace" k2-daemon lib "$G" \
+    "                    if !reach.roots.iter().any(|root| *root == real) {" "                    if false {" \
+    "fs_scope::tests::adding_a_workspace_needs_a_registered_folder_and_open_in_needs_an_admin"
+bite lib2 "a Member's hire lands anywhere" k2-daemon lib crates/k2-daemon/src/hire_routes.rs \
+    "    } else if matches!(who, Who::Login { role, .. } if *role < Role::Admin) {" "    } else if false {" \
+    "hire_routes::tests::a_member_s_hire_lands_only_in_the_hire_root"
+bite lib2 "skills/remove takes a path" k2-core lib crates/k2-core/src/skills/crud.rs \
+    "    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
+        return Err(\"Skill name must be alphanumeric (hyphens and underscores allowed)\".to_string());
+    }
+    let dir = skill_dir(project_path, name);
+    if !dir.exists() {" "    let dir = skill_dir(project_path, name);
+    if !dir.exists() {" \
+    "skills::crud::tests::remove_refuses_a_name_that_is_a_path"
+bite lib2 "a skill layer name is any name" k2-core lib crates/k2-core/src/skill_layers.rs \
+    "    if !plain {" "    if false && !plain {" \
+    "skill_layers::tests::layer_names_stay_in_their_folder"
+bite lib2 "themes/delete reads the name, not where it is" k2-core lib crates/k2-core/src/themes.rs \
+    "    if real_parent != real_dir {" "    if false && real_parent != real_dir {" \
+    "themes::tests::delete_refuses_a_climb_out_or_a_linked_folder"
+bite it2 "adding a workspace is open to Members" k2-daemon "$IT" "$G" \
+    "            Rule::Names(&[Registered(\"path\")])" "            Rule::Open" \
+    "member_adds_no_workspace_and_opens_no_program"
+bite it2 "open-in is open to Members" k2-daemon "$IT" "$G" \
+    "\"/cli/projects/open-in-editor\" | \"/cli/projects/open-in-finder\" | \"/cli/projects/open-in-terminal\" => Rule::NeedsAdmin," \
+    "\"/cli/projects/open-in-editor\" | \"/cli/projects/open-in-finder\" | \"/cli/projects/open-in-terminal\" => Rule::Open," \
+    "member_adds_no_workspace_and_opens_no_program"
+bite it2 "a route's project folder is any folder" k2-daemon "$IT" crates/k2-daemon/src/cli.rs \
+    "                crate::fs_scope::project_param_check(params, v)?;" "" \
+    "a_route_s_project_folder_is_a_workspace_for_a_member"
+
 # ── end to end, one per route group ───────────────────────────────────
 bite it "read: a Member reads anywhere" k2-daemon "$IT" "$G" \
     "        | \"/cli/fs/stat\" | \"/cli/fs/zip-list\" => Rule::Names(&[Path(\"path\")])," \

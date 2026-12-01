@@ -62,6 +62,9 @@ pub fn need_project(params: &HashMap<String, String>) -> Result<String, CliRespo
     for key in &["project_path", "project"] {
         if let Some(v) = params.get(*key) {
             if !v.is_empty() {
+                // 0.46.20: a Member or Voice & Chat login's project is a
+                // folder inside a registered workspace (`fs_scope`).
+                crate::fs_scope::project_param_check(params, v)?;
                 return Ok(v.clone());
             }
         }

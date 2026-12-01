@@ -118,6 +118,13 @@ impl ConvergeAuthority {
     pub fn create_only() -> Result<Self, HireError> {
         Ok(Self { create_only: true, new_workspace_root: Some(super::root::hire_root()?), ..Self::unrestricted() })
     }
+
+    /// A Member or Voice & Chat login's hire (0.46.20): a NEW workspace's
+    /// folder is made only inside the hire root, never at a path the login
+    /// names; a workspace that is already registered converges as before.
+    pub fn in_hire_root() -> Result<Self, HireError> {
+        Ok(Self { new_workspace_root: Some(super::root::hire_root()?), ..Self::unrestricted() })
+    }
 }
 
 /// [`ConvergeAuthority::new_only`]: refuse a folder that is a registered
@@ -388,7 +395,7 @@ pub fn check_new_workspace_root(path: &str, auth: &ConvergeAuthority) -> Result<
         )
     } else {
         format!(
-            "a new workspace made with an API key must be inside the hire root {} (the owner sets it: {CLI_NAME} agent hire-root set <dir>)",
+            "a new workspace made with an API key or a Member login must be inside the hire root {} (leave the folder out to make one there; the owner sets it: {CLI_NAME} agent hire-root set <dir>)",
             root.display()
         )
     };

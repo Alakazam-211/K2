@@ -31,6 +31,43 @@
 # (permission.sh:_permission_probe came off this list in 0.46.20: its TCP
 # request takes $_K2_TCP_TOKEN from _k2_sock_fallback_token now.)
 #
+# Every other place in cli/src that puts $TOKEN in a credential itself
+# (_k2_cfg_auth "$TOKEN", "Bearer ${TOKEN}"), and why none sends the owner
+# token from disk before a session's passport is in place (reviewed for
+# 0.46.20; this scan reads only the socket-first senders, so keep this
+# list by hand when one is added). The router picks $TOKEN before any verb
+# runs (_cli_apply_auth_for_verb): in a session an id tool gets the
+# passport, an Open tool the owner token from disk (COMPAT-58, below).
+#   The shared TCP transports send the $TOKEN the router picked:
+#     cli-tools-policy.sh: cli_request, cli_request_post, cli_post_json,
+#     cli_post_form; usage.sh: cli_post
+#   Reached only from id tools, so $TOKEN is the passport in a session:
+#     cell-socket.sh:_k2_send_once_supported (k2 msg, thread, inbox)
+#     msg-inbox-staging.sh:_msg_inbox_cli_post_json_file and
+#       _msg_inbox_cli_post_json (k2 inbox)
+#     daemon.sh:cmd_daemon_survive (k2 daemon survive status)
+#   On the reviewed list above: connect.sh:_connect_curl_daemon
+#   Families that switch to the passport before their first request:
+#     postal.sh:_postal_session_token (only argument parsing comes first)
+#     send-feedback.sh:_sf_session_token (every request goes through
+#       _sf_call; the opt-in check sends the passport only)
+#     agent.sh:cmd_agent_hire (nothing is sent before the switch)
+#     permission.sh:cmd_organization (an id tool; only help comes first)
+#     setup.sh:_setup_token (picks the credential on every send)
+#     garden-access.sh:_zen_session_get, _zen_session_post,
+#       _zen_person_post (the Zen helpers)
+#     k2 approve goes through _compute_call, a socket-first sender
+#   Asked as the session since 0.46.20 (the probes that ran before the
+#   switch): permission.sh:_permission_probe and _card_tiers_listed,
+#   garden-access.sh:_zen_access_on; tests/cli/socket_first_no_owner.sh
+#   sections 10 and 11 hold them, for the k5 binary too.
+#   COMPAT-58: an Open verb that sends over TCP only, with no switch of its
+#   own, sends the owner token from disk inside a session by design (see
+#   _cli_apply_auth_for_verb), for example push.sh:_push_send,
+#   git-tools.sh:_git_tools_send and talk-and-workspace.sh:cmd_api's
+#   /boot-status read. Changing that is a policy decision of its own, not
+#   this lint's.
+#
 # Before the real scan it runs itself on a scratch dir of broken and good
 # parts and fails unless it catches exactly the broken ones.
 #

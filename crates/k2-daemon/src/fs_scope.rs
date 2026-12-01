@@ -375,14 +375,14 @@ impl Category {
 
 /// The 403 for a refused request.
 pub fn refusal(category: Category) -> CliResponse {
-    let product = k2_core::brand::PRODUCT_NAME;
+    let product_name = k2_core::brand::PRODUCT_NAME;
     let (message, hint) = match category {
         Category::OpenExternal => (
-            format!("Opening a file or link in a program on this server needs an Admin login on {product}."),
+            format!("Opening a file or link in a program on this server needs an Admin login on {product_name}."),
             "Ask an Admin or the owner to open it. It can't be requested.".to_string(),
         ),
         Category::NeedsAdmin => (
-            format!("Reading this server's clipboard needs an Admin login on {product}."),
+            format!("Reading this server's clipboard needs an Admin login on {product_name}."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::UnreviewedRoute => (
@@ -398,19 +398,19 @@ pub fn refusal(category: Category) -> CliResponse {
             "Copy it into the workspace first. It can't be requested.".to_string(),
         ),
         Category::WorkspaceConfig => (
-            format!("A workspace's own {product} folder and its git settings need an Admin or Owner login."),
+            format!("A workspace's own {product_name} folder and its git settings need an Admin or Owner login."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::RunCommand => (
-            format!("Running a command line of your own on {product} needs an Admin or Owner login."),
+            format!("Running a command line of your own on {product_name} needs an Admin or Owner login."),
             "Launch the agent with its own command, or ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::RegisterWorkspace => (
-            format!("Adding a folder as a workspace needs an Admin or Owner login on {product}."),
+            format!("Adding a folder as a workspace needs an Admin or Owner login on {product_name}."),
             "Hire an agent instead (its folder is made in the hire root), or ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::K2Home => (
-            format!("Your login can open and change files only inside a workspace, never {product}'s own folder."),
+            format!("Your login can open and change files only inside a workspace, never {product_name}'s own folder."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::Credentials => (

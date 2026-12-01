@@ -832,7 +832,7 @@ pub fn terminals_status(f: &TerminalsFacts) -> serde_json::Value {
         serde_json::json!({
             "state": "device",
             "level": "ok",
-            "message": "a fenced agent can't open another session's terminal while K2's server and k2-ptyd are running; terminals it makes itself work",
+            "message": format!("a fenced agent can't open another session's terminal while {}'s server and k2-ptyd are running; terminals it makes itself work", k2_core::brand::PRODUCT_NAME),
         })
     } else if let Some(e) = &f.probe_error {
         serde_json::json!({

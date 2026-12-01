@@ -368,7 +368,7 @@ fn a_disagreement_is_one_log_line_and_never_turns_anything_off() {
     );
     assert!(!kc::asking());
     assert_eq!(tick_with(&host), None, "already off: no line");
-    assert_eq!(host.calls(), ["check", "check"]);
+    assert_eq!(host.calls(), ["check"], "already off: no root call on the next tick");
     forget();
 }
 

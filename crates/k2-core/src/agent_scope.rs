@@ -608,7 +608,7 @@ mod tests {
     #[test]
     fn place_records_the_sessions_own_pty_number() {
         let _home = crate::test_env::TempHome::new();
-        let plan = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: true };
+        let plan = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: true, badge: false };
         let key = crate::agent_pty_hold::HoldKey { ws: WS.into(), id: plan.id.clone() };
         let want = plan.cgroup(WS).expect("a cgroup");
         let answer = |major: u32, minor: u32| -> Shared {

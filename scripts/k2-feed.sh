@@ -6,10 +6,11 @@
 # and daemon-latest.json). K5 (0.47.0) is a new app released from the same
 # repo and signed with K2's own update keys; a K2 install reaches it through
 # Upgrade to K5, never as an update. So each K2 release copies its feed
-# files onto k2-feed, and nothing else ever writes there. The headless
-# installer people run is there too: …/releases/download/k2-feed/install-daemon.sh.
+# files onto k2-feed, and nothing else ever writes there. The scripts people
+# run are there too: …/releases/download/k2-feed/install-daemon.sh and
+# …/releases/download/k2-feed/provision-k2-server.sh.
 #
-#   bash scripts/k2-feed.sh publish <version> [--repo <owner/name>] [--installer <file>]
+#   bash scripts/k2-feed.sh publish <version> [--repo <owner/name>] [--installer <file>] [--provision <file>]
 #   bash scripts/k2-feed.sh check <version> [--repo <owner/name>]
 #   bash scripts/k2-feed.sh latest [--repo <owner/name>]
 #   bash scripts/k2-feed.sh local <dir> <version>
@@ -17,8 +18,9 @@
 #   bash scripts/k2-feed.sh brand
 #
 # publish    Downloads latest.json, daemon-latest.json and the release's
-#            SHA256SUMS-*.txt from v<version>, takes the installer (the
-#            <file> given, else scripts/install-daemon.sh at tag v<version>),
+#            SHA256SUMS-*.txt from v<version>, takes the installer and the
+#            provisioning script (each <file> given, else scripts/<name> at
+#            tag v<version>),
 #            checks them (local), and refuses to move the feed backwards:
 #            when the feed already names a newer K2 version it says so and
 #            changes nothing. Creates the k2-feed release when it isn't there
@@ -33,7 +35,8 @@
 # local      The checks alone, on files in <dir> (release.sh's dry run and
 #            the tests): both manifests name <version>, <version> is a K2
 #            version (below 0.47.0, K2_OTHER_PRODUCT_FROM), this checkout's
-#            brand is k2, and an install-daemon.sh there reads the K2 feed.
+#            brand is k2, and an install-daemon.sh or provision-k2-server.sh
+#            there reads the K2 feed.
 # preflight  release.sh's Step 0: a brand-k2 release of 0.47.0 or above is
 #            refused (K5 is built from brand/k5).
 # brand      Prints this checkout's brand id (K2_BRAND_DIR, else k2).
@@ -55,6 +58,7 @@ K2_OTHER_PRODUCT_FROM="0.47.0"
 # The manifests the feed carries (the SUMS files too, when the release has them).
 FEED_FILES="latest.json daemon-latest.json"
 INSTALLER="install-daemon.sh"
+PROVISION="provision-k2-server.sh"
 # How often, and how far apart, `latest` asks again (GitHub's Latest can lag
 # a just-made release by a few seconds).
 LATEST_TRIES="${K2_FEED_LATEST_TRIES:-6}"
@@ -112,6 +116,15 @@ installer_ok() {
     grep -qxF "$want" "$1" || die "$INSTALLER doesn't read the K2 feed (no $want line): not K2's installer for this feed"
 }
 
+# provision_ok <file>: K2's provisioning script, taking its installer and
+# manifest from the K2 feed.
+provision_ok() {
+    local want
+    want="K2_FEED_BASE=\"${FEED_URL%/latest.json}\""
+    head -n 1 "$1" | grep -q '^#!' || die "$PROVISION is not a script"
+    grep -qxF "$want" "$1" || die "$PROVISION doesn't read the K2 feed (no $want line): not K2's provisioning script for this feed"
+}
+
 # check_local <dir> <version>: the checks publish runs before uploading.
 check_local() {
     local dir="$1" v="$2" f got id
@@ -127,6 +140,7 @@ check_local() {
         [ "$got" = "$v" ] || die "$f names version '$got', not $v"
     done
     if [ -f "$dir/$INSTALLER" ]; then installer_ok "$dir/$INSTALLER"; fi
+    if [ -f "$dir/$PROVISION" ]; then provision_ok "$dir/$PROVISION"; fi
 }
 
 cmd="${1:-}"
@@ -195,10 +209,12 @@ VERSION="${1:-}"
 shift
 VERSION="${VERSION#v}"
 INSTALLER_SRC=""
+PROVISION_SRC=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --repo) [ $# -ge 2 ] || usage; REPO="$2"; shift 2 ;;
         --installer) [ "$cmd" = publish ] && [ $# -ge 2 ] || usage; INSTALLER_SRC="$2"; shift 2 ;;
+        --provision) [ "$cmd" = publish ] && [ $# -ge 2 ] || usage; PROVISION_SRC="$2"; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -239,15 +255,19 @@ if [ "$cmd" = check ]; then
     exit "$bad"
 fi
 
-# The installer: the file given (release.sh: the tree it releases), else
-# the one at the release's tag.
-if [ -n "$INSTALLER_SRC" ]; then
-    cp "$INSTALLER_SRC" "$REL/$INSTALLER" || die "can't read $INSTALLER_SRC"
-else
-    git -C "$ROOT" show "v$VERSION:scripts/$INSTALLER" >"$REL/$INSTALLER" 2>/dev/null \
-        || die "can't read scripts/$INSTALLER at tag v$VERSION (or pass --installer <file>)"
-fi
-FILES="$FILES $INSTALLER"
+# The installer and the provisioning script: the file given (release.sh:
+# the tree it releases), else the one at the release's tag.
+take_script() { # <name> <file given, or "">
+    if [ -n "$2" ]; then
+        cp "$2" "$REL/$1" || die "can't read $2"
+    else
+        git -C "$ROOT" show "v$VERSION:scripts/$1" >"$REL/$1" 2>/dev/null \
+            || die "can't read scripts/$1 at tag v$VERSION (or pass it as a file)"
+    fi
+    FILES="$FILES $1"
+}
+take_script "$INSTALLER" "$INSTALLER_SRC"
+take_script "$PROVISION" "$PROVISION_SRC"
 
 check_local "$REL" "$VERSION"
 
@@ -264,7 +284,7 @@ if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
 else
     echo "k2-feed: creating the $TAG release (a prerelease, never Latest)"
     gh release create "$TAG" -R "$REPO" --prerelease --latest=false --title "K2 update feed" \
-        --notes "K2's update feed: the newest K2 release's latest.json, daemon-latest.json, SHA256SUMS and install-daemon.sh (scripts/k2-feed.sh). K2 installs read these files; this is not a release to download." \
+        --notes "K2's update feed: the newest K2 release's latest.json, daemon-latest.json, SHA256SUMS, install-daemon.sh and provision-k2-server.sh (scripts/k2-feed.sh). K2 installs read these files; this is not a release to download." \
         || die "couldn't create the $TAG release on $REPO"
 fi
 
@@ -274,7 +294,7 @@ gh release upload "$TAG" -R "$REPO" --clobber "${up[@]}" || die "couldn't upload
 
 # Read them back.
 rm -rf "$FEED"; mkdir -p "$FEED"
-gh release download "$TAG" -R "$REPO" -p latest.json -p daemon-latest.json -p 'SHA256SUMS-*.txt' -p "$INSTALLER" -D "$FEED" --clobber \
+gh release download "$TAG" -R "$REPO" -p latest.json -p daemon-latest.json -p 'SHA256SUMS-*.txt' -p "$INSTALLER" -p "$PROVISION" -D "$FEED" --clobber \
     || die "couldn't read the $TAG feed back"
 for f in $FILES; do
     cmp -s "$REL/$f" "$FEED/$f" || die "$TAG/$f is not what was uploaded"

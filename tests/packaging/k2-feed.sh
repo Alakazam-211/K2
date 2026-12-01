@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # scripts/k2-feed.sh: K2's fixed update feed (0.46.20). A K2 release's
 # latest.json, daemon-latest.json and SHA256SUMS go onto the k2-feed tag
-# (brand/k2's feeds name it), with the installer people run
-# (install-daemon.sh, read back like the rest), never forward to another
+# (brand/k2's feeds name it), with the scripts people run
+# (install-daemon.sh and provision-k2-server.sh, read back like the rest,
+# refused unless they read the K2 feed), never forward to another
 # product's version (0.47.0 is K5), never backwards, and never from another
 # brand's build. `latest` holds releases/latest to the feed's K2 release;
 # `preflight` refuses a brand-k2 release of 0.47.0 or above.
@@ -95,6 +96,7 @@ feed() {
     set -e
 }
 INST="$ROOT/scripts/install-daemon.sh"
+PROV="$ROOT/scripts/provision-k2-server.sh"
 feed_version() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$FAKE/k2-feed/$1"; }
 uploads() { grep -c '^gh release upload' "$LOG" || true; }
 
@@ -108,7 +110,7 @@ grep -q '^daemon = "https://github.com/Alakazam-211/K2/releases/download/k2-feed
 
 echo "== the first publish makes the k2-feed release, never Latest =="
 release 0.46.20
-feed publish 0.46.20 --repo "$REPO" --installer "$INST"
+feed publish 0.46.20 --repo "$REPO" --installer "$INST" --provision "$PROV"
 [ "$RC" -eq 0 ] && ok "publish 0.46.20: exit 0" || { bad "publish 0.46.20: exit $RC"; show "$OUT"; }
 [ "$(cat "$FAKE/k2-feed.flags" 2>/dev/null)" = " --prerelease --latest=false" ] && ok "made as a prerelease, --latest=false" \
     || { bad "k2-feed was not made as a prerelease that is never Latest"; show "$(cat "$LOG")"; }
@@ -118,12 +120,14 @@ done
 [ ! -e "$FAKE/k2-feed/K2.app.tar.gz" ] && ok "only the feed files, no bundle" || bad "the bundle went onto the feed"
 cmp -s "$INST" "$FAKE/k2-feed/install-daemon.sh" && ok "k2-feed/install-daemon.sh is this tree's installer" || bad "the installer is not on k2-feed"
 grep -q '^gh release download k2-feed .*-p install-daemon.sh' "$LOG" && ok "the installer is read back" || { bad "the installer is not read back"; show "$(cat "$LOG")"; }
+cmp -s "$PROV" "$FAKE/k2-feed/provision-k2-server.sh" && ok "k2-feed/provision-k2-server.sh is this tree's provisioning script" || bad "the provisioning script is not on k2-feed"
+grep -q '^gh release download k2-feed .*-p provision-k2-server.sh' "$LOG" && ok "the provisioning script is read back" || { bad "the provisioning script is not read back"; show "$(cat "$LOG")"; }
 feed check 0.46.20 --repo "$REPO"
 [ "$RC" -eq 0 ] && ok "check 0.46.20: the feed is v0.46.20's" || { bad "check 0.46.20: exit $RC"; show "$OUT"; }
 
 echo "== a newer K2 release moves the feed forward =="
 release 0.46.21
-feed publish 0.46.21 --repo "$REPO" --installer "$INST"
+feed publish 0.46.21 --repo "$REPO" --installer "$INST" --provision "$PROV"
 [ "$RC" -eq 0 ] && [ "$(feed_version latest.json)" = 0.46.21 ] && [ "$(feed_version daemon-latest.json)" = 0.46.21 ] \
     && ok "publish 0.46.21: the feed names 0.46.21" || { bad "publish 0.46.21"; show "$OUT"; }
 grep -q '^gh release create' "$LOG" && bad "made k2-feed a second time" || ok "the release is made once"
@@ -131,7 +135,7 @@ feed check 0.46.20 --repo "$REPO"
 [ "$RC" -eq 1 ] && ok "check 0.46.20 after 0.46.21: exit 1" || { bad "check 0.46.20 after 0.46.21: exit $RC"; show "$OUT"; }
 
 echo "== never backwards =="
-feed publish 0.46.20 --repo "$REPO" --installer "$INST"
+feed publish 0.46.20 --repo "$REPO" --installer "$INST" --provision "$PROV"
 [ "$RC" -eq 0 ] && [ "$(feed_version latest.json)" = 0.46.21 ] && [ "$(uploads)" = 0 ] \
     && ok "publish 0.46.20 after 0.46.21: nothing changed" || { bad "the feed went backwards"; show "$OUT"; }
 case "$OUT" in *"already names v0.46.21"*) ok "says why" ;; *) bad "no reason"; show "$OUT" ;; esac
@@ -139,7 +143,7 @@ case "$OUT" in *"already names v0.46.21"*) ok "says why" ;; *) bad "no reason"; 
 echo "== never another product's version (0.47.0 is K5) =="
 for v in 0.47.0 0.48.0 1.0.0; do
     release "$v"
-    feed publish "$v" --repo "$REPO" --installer "$INST"
+    feed publish "$v" --repo "$REPO" --installer "$INST" --provision "$PROV"
     [ "$RC" -eq 1 ] && ok "publish $v: exit 1" || { bad "publish $v: exit $RC"; show "$OUT"; }
     case "$OUT" in *"is not a K2 version"*) ok "publish $v: says why" ;; *) bad "publish $v: no reason"; show "$OUT" ;; esac
     [ "$(uploads)" = 0 ] && [ "$(feed_version latest.json)" = 0.46.21 ] && ok "publish $v: nothing uploaded" || bad "publish $v: uploaded"
@@ -147,7 +151,7 @@ done
 
 echo "== manifests that name another version are refused =="
 release 0.46.22 0.47.0
-feed publish 0.46.22 --repo "$REPO" --installer "$INST"
+feed publish 0.46.22 --repo "$REPO" --installer "$INST" --provision "$PROV"
 [ "$RC" -eq 1 ] && [ "$(uploads)" = 0 ] && ok "v0.46.22 holding 0.47.0 manifests: refused, nothing uploaded" || { bad "mismatched manifests: exit $RC"; show "$OUT"; }
 case "$OUT" in *"names version '0.47.0', not 0.46.22"*) ok "says which file" ;; *) bad "no reason"; show "$OUT" ;; esac
 
@@ -171,10 +175,15 @@ feed local "$FAKE/v0.47.0" 0.47.0
 echo "== the installer must be K2's for this feed =="
 release 0.46.24
 sed 's#releases/download/k2-feed/daemon-latest.json#releases/latest/download/daemon-latest.json#' "$INST" >"$WORK/old-installer.sh"
-feed publish 0.46.24 --repo "$REPO" --installer "$WORK/old-installer.sh"
+feed publish 0.46.24 --repo "$REPO" --installer "$WORK/old-installer.sh" --provision "$PROV"
 [ "$RC" -eq 1 ] && [ "$(uploads)" = 0 ] && [ "$(feed_version latest.json)" = 0.46.21 ] \
     && ok "an installer that reads releases/latest: refused, nothing uploaded" || { bad "the old installer went up (exit $RC)"; show "$OUT"; }
 case "$OUT" in *"doesn't read the K2 feed"*) ok "says why" ;; *) bad "no reason"; show "$OUT" ;; esac
+grep -v '^K2_FEED_BASE=' "$PROV" >"$WORK/old-provision.sh"
+feed publish 0.46.24 --repo "$REPO" --installer "$INST" --provision "$WORK/old-provision.sh"
+[ "$RC" -eq 1 ] && [ "$(uploads)" = 0 ] && [ "$(feed_version latest.json)" = 0.46.21 ] \
+    && ok "a provisioning script that doesn't read the K2 feed: refused, nothing uploaded" || { bad "the old provisioning script went up (exit $RC)"; show "$OUT"; }
+case "$OUT" in *"provision-k2-server.sh doesn't read the K2 feed"*) ok "says why" ;; *) bad "no reason"; show "$OUT" ;; esac
 # No --installer: the one at tag v<version>, from a small repo of its own.
 R="$WORK/repo"
 mkdir -p "$R/scripts/lib" "$R/brand" "$R/crates/k2-release-keys/src"
@@ -184,9 +193,11 @@ cp "$ROOT/scripts/brand-values.mjs" "$R/scripts/"
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$R/brand/"
 cp "$ROOT/crates/k2-release-keys/src/lib.rs" "$R/crates/k2-release-keys/src/"
 cp "$INST" "$R/scripts/install-daemon.sh"
+cp "$PROV" "$R/scripts/provision-k2-server.sh"
 git -C "$R" init -q && git -C "$R" add -A \
     && git -C "$R" -c user.name=t -c user.email=t@example.invalid commit -qm t && git -C "$R" tag v0.46.25
 echo "# changed after the tag" >>"$R/scripts/install-daemon.sh"
+echo "# changed after the tag" >>"$R/scripts/provision-k2-server.sh"
 release 0.46.25
 : >"$LOG"
 set +e
@@ -196,6 +207,8 @@ set -e
 [ "$RC" -eq 0 ] && [ "$(feed_version latest.json)" = 0.46.25 ] && ok "no --installer: published" || { bad "no --installer: exit $RC"; show "$OUT"; }
 git -C "$R" show v0.46.25:scripts/install-daemon.sh | cmp -s - "$FAKE/k2-feed/install-daemon.sh" \
     && ok "no --installer: the installer at tag v0.46.25, not the changed file" || bad "no --installer: not the tag's installer"
+git -C "$R" show v0.46.25:scripts/provision-k2-server.sh | cmp -s - "$FAKE/k2-feed/provision-k2-server.sh" \
+    && ok "no --provision: the provisioning script at tag v0.46.25, not the changed file" || bad "no --provision: not the tag's script"
 
 echo "== latest: releases/latest must be the feed's K2 release =="
 latest() { printf '%s' "$1" >"$FAKE/LATEST"; feed_env_latest; }

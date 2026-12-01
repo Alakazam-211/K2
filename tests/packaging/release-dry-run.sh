@@ -101,7 +101,7 @@ for w in \
     "[dry] would: bash scripts/publish-web-bundles.sh $V" \
     "[dry] would: bash scripts/sign-daemon.sh $V --from-dir" \
     "[dry] would: bash scripts/sign-root-helper.sh $V" \
-    "[dry] would: bash scripts/k2-feed.sh publish $V --repo Alakazam-211/K2 --installer scripts/install-daemon.sh" \
+    "[dry] would: bash scripts/k2-feed.sh publish $V --repo Alakazam-211/K2 --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" \
     "[dry] would: bash scripts/k2-feed.sh latest --repo Alakazam-211/K2" \
     "[dry] would: register the evidence with the signing user" \
     "[dry] would: fetch v1.8.1 from https://github.com/libgit2/libgit2.git, check commit 36f7e21ad757a3dacc58cf7944329da6bc1d6e96, git archive it as libgit2-1.8.1-source.tar.gz (tar sha256 pinned) and attach it to v$V" \
@@ -156,7 +156,7 @@ check 'has "Release lock kept"' "the scratch run keeps the lock the source run t
 # 0.46.20: K2's own release may be Latest; the feed step checked this tree's
 # manifests and installer for real (scripts/k2-feed.sh local).
 check '! grep -F "[dry] would: gh release" "$work/run1.out" | grep -q -- "--latest=false"' "brand k2: no --latest=false on its release" "$(grep -F "[dry] would: gh release" "$work/run1.out")"
-check 'has "k2-feed: the files in "' "Step 10.65 checked the manifests and the installer (k2-feed.sh local)" "$(grep -n "10.65" "$work/run1.out")"
+check 'has "k2-feed: the files in "' "Step 10.65 checked the manifests, the installer and the provisioning script (k2-feed.sh local)" "$(grep -n "10.65" "$work/run1.out")"
 
 echo "0.46.20: release.sh's own GitHub release commands (not run in a rehearsal):"
 # Every gh release create/edit release.sh runs carries GH_LATEST_FLAG
@@ -169,8 +169,8 @@ check '[ "$(grep -cE "^[[:space:]]*gh release (create|edit) " "$ROOT/scripts/rel
     "every gh release create and edit carries GH_LATEST_FLAG" "$(unflagged)"
 check 'grep -qF "GH_LATEST_FLAG=(--latest=false)" "$ROOT/scripts/release.sh" && grep -qF "[ \"\$RELEASE_BRAND_ID\" = k2 ] || GH_LATEST_FLAG=(--latest=false)" "$ROOT/scripts/release.sh"' \
     "GH_LATEST_FLAG is --latest=false for every brand but k2"
-check 'grep -qF "scripts/k2-feed.sh\" publish \"\${VERSION}\" --repo \"\$RELEASE_REPO\" --installer \"\$PROJECT_DIR/scripts/install-daemon.sh\"" "$ROOT/scripts/release.sh" && grep -qF "scripts/k2-feed.sh\" latest --repo \"\$RELEASE_REPO\"" "$ROOT/scripts/release.sh"' \
-    "the live Step 10.65 publishes with the installer, then checks releases/latest"
+check 'grep -qF "scripts/k2-feed.sh\" publish \"\${VERSION}\" --repo \"\$RELEASE_REPO\" --installer \"\$PROJECT_DIR/scripts/install-daemon.sh\" --provision \"\$PROJECT_DIR/scripts/provision-k2-server.sh\"" "$ROOT/scripts/release.sh" && grep -qF "scripts/k2-feed.sh\" latest --repo \"\$RELEASE_REPO\"" "$ROOT/scripts/release.sh"' \
+    "the live Step 10.65 publishes with the installer and the provisioning script, then checks releases/latest"
 
 echo "0.46.20: another brand's release (brand k5) is never the repo's Latest:"
 : > "$T_LOG/forbidden.log"

@@ -2628,14 +2628,14 @@ _rt_step 10.65 "K2 update feed (k2-feed) and releases/latest"
 # K2's updaters read the k2-feed tag, never releases/latest (brand/k2's
 # feeds): K5 (0.47.0) is released from the same repo. A K2 release copies
 # its manifests as they are now (after 9.5's Windows entry and 10.5's Linux
-# daemons), the SHA256SUMS and the installer people run (install-daemon.sh
-# of this tree) onto k2-feed; scripts/k2-feed.sh refuses a version of
+# daemons), the SHA256SUMS and the scripts people run (install-daemon.sh
+# and provision-k2-server.sh of this tree) onto k2-feed; scripts/k2-feed.sh refuses a version of
 # another product, never moves the feed backwards, and leaves it alone in
 # another brand's build. Then, for every brand: releases/latest, which
 # installs before 0.46.20 read, must still be a K2 release (below 0.47.0)
 # and the version the K2 feed names. Re-run by hand (also after a later
 # sign-daemon.sh or windows-patch-latest-json.sh):
-#   bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh
+#   bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh
 #   bash scripts/k2-feed.sh latest
 K2_FEED_FAILED=""
 K2_LATEST_FAILED=""
@@ -2644,10 +2644,11 @@ if k2dry_on; then
     echo "Step 10.65: [dry] K2's update feed: the manifests as written and the installer; nothing is uploaded..."
     _feed_dry="$(mktemp -d)"
     cp "$LATEST_JSON" "$_feed_dry/latest.json" && cp "$DIST_DIR/daemon-latest.json" "$_feed_dry/daemon-latest.json" \
-        && cp "$PROJECT_DIR/scripts/install-daemon.sh" "$_feed_dry/install-daemon.sh"
+        && cp "$PROJECT_DIR/scripts/install-daemon.sh" "$_feed_dry/install-daemon.sh" \
+        && cp "$PROJECT_DIR/scripts/provision-k2-server.sh" "$_feed_dry/provision-k2-server.sh"
     if bash "$PROJECT_DIR/scripts/k2-feed.sh" local "$_feed_dry" "$VERSION"; then
         if [ "$RELEASE_BRAND_ID" = k2 ]; then
-            k2dry_would "bash scripts/k2-feed.sh publish ${VERSION} --repo ${RELEASE_REPO} --installer scripts/install-daemon.sh (latest.json, daemon-latest.json, SHA256SUMS and install-daemon.sh onto k2-feed)"
+            k2dry_would "bash scripts/k2-feed.sh publish ${VERSION} --repo ${RELEASE_REPO} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh (latest.json, daemon-latest.json, SHA256SUMS, install-daemon.sh and provision-k2-server.sh onto k2-feed)"
         fi
     else
         k2dry_fail "the manifests can't go onto K2's update feed (above)"
@@ -2657,10 +2658,10 @@ if k2dry_on; then
 else
     echo ""
     echo "Step 10.65: K2's update feed (k2-feed), then releases/latest..."
-    _rt_start 10.65:feed "Copy the feed files and the installer onto k2-feed"
-    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh"; then
+    _rt_start 10.65:feed "Copy the feed files, the installer and the provisioning script onto k2-feed"
+    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh" --provision "$PROJECT_DIR/scripts/provision-k2-server.sh"; then
         K2_FEED_FAILED=1
-        echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh" >&2
+        echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" >&2
     fi
     _rt_end 10.65:feed "${K2_FEED_FAILED:+fail}"
     _rt_start 10.65:latest "releases/latest still names the last K2 release"
@@ -2690,7 +2691,7 @@ fi
 [ -n "$ROOT_HELPER_SIGN_FAILED" ] && echo "  ⚠  ROOT HELPER NOT SIGNED — bash scripts/sign-root-helper.sh ${VERSION}"
 [ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — bash scripts/sign-k2-node.sh ${VERSION}"
 [ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — bash scripts/sign-app-engine.sh ${VERSION}"
-[ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh"
+[ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh"
 [ -n "$K2_LATEST_FAILED" ] && echo "  ⚠  RELEASES/LATEST IS NOT THE LAST K2 RELEASE — installs before 0.46.20 read it; see Step 10.65, then: bash scripts/k2-feed.sh latest"
 [ -n "$LINUX_SUMS_FAILED" ] && echo "  ⚠  LINUX SHA256SUMS INCOMPLETE — bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"

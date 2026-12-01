@@ -33,7 +33,7 @@ Three steps: install, create your login, pair your subdomain.
 ### 1. Install the daemon + CLI
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Alakazam-211/K2/main/scripts/provision-k2-server.sh -o provision-k2-server.sh
+curl -fsSL https://github.com/Alakazam-211/K2/releases/download/k2-feed/provision-k2-server.sh -o provision-k2-server.sh
 chmod +x provision-k2-server.sh
 sudo ./provision-k2-server.sh
 ```

@@ -280,11 +280,11 @@ echo "windows-patch-latest-json.sh $*" >> "$T_LOG/forbidden.log"; exit 1
 EOF
 # K2's update feed (Step 0's brand and preflight, Step 10.65's local check):
 # the real script, with what it reads (the brand files, through
-# brand-values.mjs, which reads the update keys' list) and the installer it
-# checks. Its publishing forms (publish, latest) only show as "would" in a
+# brand-values.mjs, which reads the update keys' list) and the installer and
+# provisioning script it checks. Its publishing forms (publish, latest) only show as "would" in a
 # rehearsal; tests/packaging/k2-feed.sh tests them with a gh stand-in.
 mkdir -p brand crates/k2-release-keys/src
-cp "$ROOT/scripts/k2-feed.sh" "$ROOT/scripts/brand-values.mjs" "$ROOT/scripts/install-daemon.sh" scripts/
+cp "$ROOT/scripts/k2-feed.sh" "$ROOT/scripts/brand-values.mjs" "$ROOT/scripts/install-daemon.sh" "$ROOT/scripts/provision-k2-server.sh" scripts/
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/
 cp "$ROOT/crates/k2-release-keys/src/lib.rs" crates/k2-release-keys/src/
 cat > scripts/ci/compute_release.py <<'EOF'

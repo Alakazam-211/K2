@@ -87,6 +87,11 @@ fn controller_from_node_pin(home: &Path) -> Result<Option<(String, Vec<u8>)>, St
 /// level when given, pin the controller when the node is enrolled.
 pub fn init(config_dir: &Path, home: &Path, level: Option<Level>, auto_update: Option<&str>) -> Result<String, String> {
     need_root("admin init")?;
+    init_unchecked(config_dir, home, level, auto_update)
+}
+
+/// `admin init` after its root check (the unit tests run this part).
+fn init_unchecked(config_dir: &Path, home: &Path, level: Option<Level>, auto_update: Option<&str>) -> Result<String, String> {
     let path = config_dir.join(config::ADMIN_FILE);
     let mut f = match config::read(&path)? {
         Some(c) => c.file,
@@ -251,4 +256,44 @@ pub fn install_files(os: &str, p: &AdminUnitParams<'_>, out: &Path) -> Result<Ve
         written.push(path);
     }
     Ok(written)
+}
+
+#[cfg(test)]
+mod init_tests {
+    use super::*;
+    use k2_node_proto::admin::ApprovalSigner;
+    use k2_node_proto::crypto::SigningKey;
+
+    /// The node enrolled to controller `k` (its own pin, as `enroll` writes it).
+    fn enrol(home: &Path, k: &SigningKey) {
+        let layout = crate::paths::Layout::new(home, "/nonexistent");
+        let mut pin = crate::identity::Pin::for_test("n1");
+        pin.controller_fp = k.fingerprint();
+        pin.controller_public_key_pem = k.spki_pem();
+        std::fs::create_dir_all(layout.pin().parent().unwrap()).unwrap();
+        crate::identity::write_pin(&layout.pin(), &pin).unwrap();
+    }
+
+    /// `admin init` on a node that changed controller keeps none of the old
+    /// owner's approval keys; the same controller again keeps its keys (no
+    /// needless lockout).
+    #[test]
+    fn init_with_a_new_controller_drops_the_old_owners_approval_keys() {
+        let d = crate::util::temp_dir("admin-init-repin");
+        let (cfg, home) = (d.join("etc"), d.join("home"));
+        std::fs::create_dir_all(&cfg).unwrap();
+        let (old, new) = (SigningKey::generate().unwrap(), SigningKey::generate().unwrap());
+        let key = ApprovalSigner::generate().unwrap().public().encode();
+        let path = cfg.join(config::ADMIN_FILE);
+        let start = AdminFile { controller_fp: Some(old.fingerprint()), controller_key: Some(crypto::b64(old.spki_der())), approval_keys: vec![key.clone()], ..Default::default() };
+        config::write(&path, &start).unwrap();
+        enrol(&home, &old);
+        init_unchecked(&cfg, &home, None, None).unwrap();
+        assert_eq!(config::read(&path).unwrap().unwrap().file.approval_keys, vec![key.clone()], "the same controller keeps its keys");
+        enrol(&home, &new);
+        init_unchecked(&cfg, &home, None, None).unwrap();
+        let f = config::read(&path).unwrap().unwrap().file;
+        assert_eq!(f.controller_fp.as_deref(), Some(new.fingerprint().as_str()));
+        assert!(f.approval_keys.is_empty(), "init with a new controller kept the old owner's approval keys: {:?}", f.approval_keys);
+    }
 }

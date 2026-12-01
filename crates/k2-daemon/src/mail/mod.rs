@@ -144,6 +144,8 @@ pub mod dav;
 // spam rules), healed by one reconcile at boot / enable / upgrade.
 pub mod defaults;
 pub mod dns_verify;
+/// A linked draft K2 can find again by its Message-ID (feedback 02acfcbc).
+pub mod draft_track;
 pub mod doctor;
 pub mod domains;
 pub mod external;

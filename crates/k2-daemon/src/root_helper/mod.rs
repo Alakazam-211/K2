@@ -31,6 +31,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+use k2_core::cli_name;
 use k2_root_proto::paths::{
     HELPER_PATH, LEGACY_PG_HELPER, STALWART_BIN, STALWART_CONFIG_DIR, STALWART_DATA_DIR,
     STALWART_DROPIN_DIR, STALWART_DROPIN_PATH, STALWART_LOG_DIR, STALWART_UNIT, STALWART_UNIT_PATH,
@@ -354,7 +356,7 @@ pub fn map_call(argv: &[String], out: CallOut) -> Result<Vec<u8>, String> {
         // helper is older than this daemon.
         exit::ARGV if out.stderr.contains("refused arguments") => Err(format!(
             "root helper refused `{verb}` (unknown to it) — the helper is older than this \
-             daemon; `k2 root-helper update`"
+             daemon; `{CLI_NAME} root-helper update`"
         )),
         exit::ARGV => Err(format!("root helper refused `{verb}`: {}", out.stderr)),
         _ => {
@@ -663,9 +665,9 @@ pub fn helper_needed(feature: &str, min: u32, st: &RootHelperState) -> String {
     format!(
         "helper_needed: {feature} needs k2-root-helper protocol {min} (this box: {have}). {}",
         match root_setup(st) {
-            "not-needed" => "Run `k2 root-helper update`.".to_string(),
+            "not-needed" => concat!("Run `", cli_name!(), " root-helper update`.").to_string(),
             _ => format!(
-                "One root step, as an admin in an SSH session (not a K2 terminal): {}",
+                "One root step, as an admin in an SSH session (not a {PRODUCT_NAME} terminal): {}",
                 install_command_here()
             ),
         }

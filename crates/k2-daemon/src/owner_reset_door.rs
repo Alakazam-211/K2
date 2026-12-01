@@ -242,6 +242,11 @@ pub async fn handle_conn(mut s: tokio::net::UnixStream, nonces: std::sync::Arc<N
         let read = tokio::time::timeout(std::time::Duration::from_secs(10), (&mut s).take(REQUEST_CAP as u64 + 1).read_to_end(&mut buf)).await;
         if !matches!(read, Ok(Ok(_))) || buf.len() > REQUEST_CAP {
             buf.zeroize();
+            // Read what is left (bounded) so the answer isn't lost to a
+            // reset from unread bytes when the socket closes.
+            let mut sink = Vec::new();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), (&mut s).take(256 * 1024).read_to_end(&mut sink)).await;
+            sink.zeroize();
             break 'r Reply::refused("bad_request", "the request is too large or never ended");
         }
         let pid = cred.pid().and_then(|p| u32::try_from(p).ok()).unwrap_or(0);

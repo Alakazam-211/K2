@@ -2516,7 +2516,10 @@ fn every_vault_confirm_reads_as_a_verb_phrase_on_the_sheet() {
     ] {
         let words = presence::reason(a, s.as_deref());
         assert!(verb_first(&words), "{a}: {words:?} starts with a verb");
-        assert_eq!(presence::prompt(a, s.as_deref()), words, "{a}: the prompt is the step's words");
+        // The prompt is the step's words; an owner-login step with no known
+        // asker keeps the owner-key warning after them, whole (0.46.20).
+        let want = if a == presence::OWNER_LOGIN { format!("{words}{}", presence::ASKED_BY_OWNER_KEY) } else { words.clone() };
+        assert_eq!(presence::prompt(a, s.as_deref()), want, "{a}: the prompt is the step's words");
         if a != presence::OWNER_LOGIN && a != presence::ISOLATION_LAYOUT {
             assert!(words.contains(&format!("{PRODUCT_NAME} vault")), "{a}: names the vault: {words:?}");
         }

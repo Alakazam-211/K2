@@ -351,6 +351,9 @@ fn eligible(workspace_id: &str, msg: &OutboundMessage) -> bool {
 /// agent's main Thread. Returns `{card, addr}` when one went up (or was
 /// already waiting), else None (Settings alone decides it).
 pub(crate) fn on_queued(outbound_id: &str) -> Option<J> {
+    if !k2_core::permission::gate::tiers_on() {
+        return None;
+    }
     let store = DbOutboundStore::default();
     let row = store.load(outbound_id).ok().flatten()?;
     if row.status != "pending" {

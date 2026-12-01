@@ -625,6 +625,85 @@ fn general_samples(out: &mut Out) {
     for_room.choice.as_mut().expect("choice").card_for =
         Some(k2_core::overlay::doc::CardFor { kind: "room".into(), id: BILLING_WS.into(), name: Some(crate::card_for::ROOM_NAME.into()) });
     out.put("general-choice-for-room-app-user", "pending", "cards3", "doc", draw(&for_room, Looker::Guest { pass: &poster, room: BILLING_WS }));
+
+    send_confirm_samples(out, &poster);
+}
+
+/// The email approval card (`send_confirm`, §2.5, 0.46.20): a general
+/// card K2 presents for an agent's email held for approval. The owner (or
+/// an admin) gets the draft and the two buttons; a Member and an App user
+/// get the stub (the draft is the Approvals page's). Once decided the card
+/// keeps only its header and the decision. Built from the real words
+/// (`mail::send_card`) on the fixed clock.
+fn send_confirm_samples(out: &mut Out, poster: &k2_core::skin::SkinPass) {
+    use crate::card_view::Looker;
+    fn draw(doc: &OverlayDoc, looker: Looker<'_>) -> Value {
+        let mut v = serde_json::to_value(doc).expect("a doc serializes");
+        crate::card_view::decorate_at(&mut v, doc, looker, T0);
+        v
+    }
+    use crate::mail::send_card::{self, APPROVE, DENY};
+    let after = Some(T0 + 7200);
+    let mail = crate::mail::send::OutboundMessage {
+        from_name: Some("Billing".into()),
+        from: "billing@shop.example".into(),
+        to: vec!["customer@example.com".into()],
+        cc: vec![],
+        bcc: vec![],
+        policy_bcc: vec![],
+        reply_to: vec![],
+        subject: "Your November invoice".into(),
+        text_body: "Hello,\n\nYour invoice for November is 42 EUR. Reply to this email with any questions.\n\nBilling".into(),
+        in_reply_to: None,
+        references: None,
+        reply_source: None,
+        attachments: vec![],
+        ephemeral: false,
+        notify: None,
+        forward_of: None,
+        source_dmarc: None,
+        source_check: None,
+    };
+    let msg_id = "out_sample000001";
+    let mut card = OverlayDoc::choice(
+        "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55".into(),
+        "billing".into(),
+        "billing".into(),
+        send_card::prompt("billing", &mail, after),
+        vec![APPROVE.into(), DENY.into()],
+        false,
+    );
+    card.created_at = T0;
+    if let Some(c) = card.choice.as_mut() {
+        c.expires_at = Some(T0 + 7 * 86_400);
+        c.action = Some(k2_core::overlay::CardAction {
+            id: send_card::ACTION.into(),
+            params: json!({ "message": msg_id, "sha": send_card::message_sha256(&mail, after), "subject": format!("your email {msg_id}") }),
+            dedupe: msg_id.into(),
+            result: None,
+            view: None,
+        });
+        c.general = Some(json!({ "kind": send_card::KIND, "message": msg_id }));
+    }
+    out.put("general-send-confirm", "pending", "cards3", "doc", draw(&card, Looker::Person(&the_owner())));
+    let member = dana();
+    assert!(crate::card_view::stubbed(&card, Looker::Person(&member)), "a Member gets the stub");
+    assert!(crate::card_view::stubbed(&card, Looker::Guest { pass: poster, room: BILLING_WS }), "an App user gets the stub");
+    out.put("general-send-confirm-member", "pending", "cards3", "doc", crate::card_view::stub_at(&card, T0));
+    out.put("general-send-confirm-app-user", "pending", "cards3", "doc", crate::card_view::stub_at(&card, T0));
+    for (state, label, decision) in [
+        ("approved", APPROVE, format!("approved by {OWNER_LOGIN}; it leaves after {}", crate::mail::schedule::format_send_after(T0 + 7200))),
+        ("denied", DENY, format!("denied by {OWNER_LOGIN}")),
+    ] {
+        let mut done = card.clone();
+        if let Some(c) = done.choice.as_mut() {
+            c.status = "answered".into();
+            c.answer = Some(label.into());
+            c.answered_at = Some(T0 + 60);
+            c.prompt = send_card::shrunk_prompt("billing", &mail, after, &decision);
+        }
+        out.put("general-send-confirm", state, "cards3", "doc", draw(&done, Looker::Person(&the_owner())));
+    }
 }
 
 fn guest_hidden(out: &mut Out, state: &str, doc: &OverlayDoc, real: &str, fixed: &str) {

@@ -949,6 +949,36 @@ fn turning_offers_on_is_the_owners_in_person() {
     });
 }
 
+/// The phone rule on the route (phone-agent-access): turning a sharing
+/// switch on with a confirm the phone gave, or from a paired phone at all,
+/// answers `desktop_only` and changes nothing; Touch ID at the Mac goes
+/// through, and a phone turns it off with a plain tap.
+#[test]
+fn a_phone_never_turns_sharing_on() {
+    let _c = compute_on();
+    let t = two();
+    t.partner(|| {
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": false, "byAssign": false}), None).unwrap();
+        let phone_tok = |keys: &str| admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{SWITCH_BOUND_PREFIX}{keys}")), "owner", crate::vault_routes::phone::METHOD);
+        for (body, keys) in [(json!({"offersIn": true}), "offersIn"), (json!({"byAssign": true}), "byAssign")] {
+            let mut b = body.clone();
+            b["confirmToken"] = json!(phone_tok(keys));
+            let e = call(SHARE_SETTINGS_SET, &Who::Owner, b, None).unwrap_err();
+            assert_eq!((e.0, e.1.as_str()), (403, crate::agent_access::DESKTOP_ONLY), "{keys}: a confirm the phone gave: {}", e.2);
+        }
+        let own = Who::Login { username: "own".into(), role: k2_core::connect_users::Role::Owner };
+        let ph = crate::agent_access::Phone { username: "own".into(), session_id: "s".into(), device_id: "d".into() };
+        let e = crate::agent_access::presence::with_answer_phone(Some(ph.clone()), || call(SHARE_SETTINGS_SET, &own, json!({"offersIn": true}), None)).unwrap_err();
+        assert_eq!((e.0, e.1.as_str()), (403, crate::agent_access::DESKTOP_ONLY), "a paired phone, before any confirm: {}", e.2);
+        let db = k2_core::db::shared();
+        assert!(!sa::offers_in_on(&db.lock()) && !sa::by_assign_on(&db.lock()), "nothing changed");
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap();
+        assert!(sa::offers_in_on(&db.lock()), "Touch ID at the Mac");
+        crate::agent_access::presence::with_answer_phone(Some(ph), || call(SHARE_SETTINGS_SET, &own, json!({"offersIn": false}), None)).unwrap();
+        assert!(!sa::offers_in_on(&db.lock()), "a phone turns it off with a tap");
+    });
+}
+
 /// R2-M2: turning offers in OFF closes what's stored: a waiting offer is
 /// no longer listed and can't be accepted; an accepted one gets no code and
 /// can't enrol. A machine already joined stays.

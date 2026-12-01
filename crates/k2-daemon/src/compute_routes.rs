@@ -1346,10 +1346,7 @@ pub(crate) fn agents_set(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     let v = json_body(body)?;
     let ws = target_ws(who, s(&v, "workspace"))?;
     let on = b(&v, "value").ok_or_else(|| no(codes::BAD_REQUEST, 400, "pass \"value\": true or false"))?;
-    if on {
-        // A loosening: the person's confirm (`agent_access::presence`).
-        crate::agent_access::presence::compute_agents_gate(who, &ws.id, s(&v, "confirmToken"))?;
-    }
+    crate::agent_access::presence::compute_agents_gate(who, &ws.id, on, s(&v, "confirmToken"))?;
     let limits = store::GrantLimits {
         max_job_secs: n_pos(&v, "maxJobSecs", 60, 7 * 86_400)?,
         max_disk_gb: n_pos(&v, "maxDiskGb", 1, 10_000)?,

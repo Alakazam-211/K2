@@ -523,9 +523,13 @@ pub(crate) fn db_access_raise(cred: &Credential, workspace_path: &str, access: O
     require_for_loosening(cred, &Loosening::new(&ws.id, "db_agent_create", None), Proof::confirm(token)).map(|_| ())
 }
 
-/// `/cli/compute/agents/set` turning an agent's compute on: the gate, its
-/// refusal in the compute routes' own shape.
-pub(crate) fn compute_agents_gate(who: &crate::compute_routes::Who, workspace_id: &str, token: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
+/// `/cli/compute/agents/set`: turning an agent's compute on (`on`) is a
+/// loosening, so the gate, its refusal in the compute routes' own shape.
+/// Turning it off passes.
+pub(crate) fn compute_agents_gate(who: &crate::compute_routes::Who, workspace_id: &str, on: bool, token: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
+    if !on {
+        return Ok(());
+    }
     let cred = super::hire_gate::credential_of(who);
     require_for_loosening(&cred, &Loosening::new(workspace_id, "compute", None), Proof::confirm(token)).map(|_| ()).map_err(compute_refusal)
 }

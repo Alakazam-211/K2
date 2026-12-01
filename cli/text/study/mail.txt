@@ -121,7 +121,10 @@ SEND GOVERNANCE (human's choice)
   off        default. Do not retry-loop. `k2 feedback ask` for access.
   approval   `k2 mail send` queues; "queued for approval" + exit 0
              IS success. Track with `k2 mail outbox`. `--wait` may
-             still timeout (exit 2) while queued.
+             still timeout (exit 2) while queued. With your general
+             cards on, K2 also puts the email's card on your main
+             Thread (`card` in the answer): your human approves or
+             denies it there or in Settings. Don't ask for it again.
   on         send goes out (still never claim "delivered").
   `submitted` means accepted-for-delivery — never claim delivered.
 

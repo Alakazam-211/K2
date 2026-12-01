@@ -75143,7 +75143,10 @@ SEND GOVERNANCE (human's choice)
   off        default. Do not retry-loop. `k2 feedback ask` for access.
   approval   `k2 mail send` queues; "queued for approval" + exit 0
              IS success. Track with `k2 mail outbox`. `--wait` may
-             still timeout (exit 2) while queued.
+             still timeout (exit 2) while queued. With your general
+             cards on, K2 also puts the email's card on your main
+             Thread (`card` in the answer): your human approves or
+             denies it there or in Settings. Don't ask for it again.
   on         send goes out (still never claim "delivered").
   `submitted` means accepted-for-delivery — never claim delivered.
 
@@ -113004,6 +113007,10 @@ This server has two kinds of card.
 ## When a general ask is refused
 
 If `k2 thread ask` or `k2 thread secret` answers `cards_general_off` (exit 3), your owner turned off cards for you. Don't ask again, and don't raise a permission request for it: it can't be requested. Write to your person in the Thread instead: `k2 thread <your address> "..."`.
+
+## Your email waiting for approval
+
+When `k2 mail send` answers "queued for approval", K2 also puts that email on a general card on your main Thread (the answer's `card`): your person sees the draft and approves or denies it there or in Settings → Cores → Email Hosting → Approvals, and one decision settles both. While that card waits, `k2 permission request mail.approve` for the same email is refused. Don't post the email again.
 
 Every answer to a card, of either kind, is kept in the card answer record, which the owner and admins can read.
 EOF

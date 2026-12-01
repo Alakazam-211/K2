@@ -96,6 +96,7 @@ pub const OTHER_ROUTES: &[&str] = &[
     "/cli/inbox/read",
     "/cli/inbox/respond",
     "/cli/inbox/search",
+    "/cli/onboarding/adopt",
     "/cli/onboarding/agents-md-generate-enabled",
     "/cli/onboarding/harness-fanout-enabled",
     "/cli/onboarding/set-agents-md-generate-enabled",
@@ -106,6 +107,7 @@ pub const OTHER_ROUTES: &[&str] = &[
     "/cli/projects/add-from-path",
     "/cli/projects/add-without-git",
     "/cli/projects/create",
+    "/cli/projects/delete",
     "/cli/projects/get-icon",
     "/cli/projects/init-git-and-open",
     "/cli/projects/open-in-editor",
@@ -124,6 +126,7 @@ pub const OTHER_ROUTES: &[&str] = &[
     "/cli/terminal/create",
     "/cli/terminal/spawn",
     "/cli/terminal/spawn-background",
+    "/cli/vault/doctor",
     "/cli/wiki/chat",
     "/cli/wiki/chat/off",
     "/cli/wiki/chat/on",
@@ -138,6 +141,8 @@ pub const OTHER_ROUTES: &[&str] = &[
     "/cli/wiki/status",
     "/cli/workspace/create",
     "/cli/workspace/open",
+    "/cli/workspace/remove",
+    "/cli/workspaces/create",
 ];
 
 /// Most entries a copy, move or duplicate source is walked for links
@@ -302,6 +307,14 @@ pub fn rule(path: &str) -> Option<Rule> {
         "/cli/clone/unpack" => Rule::Refuse(Category::RegisterWorkspace),
         // Migration files: in the workspace's folder.
         "/cli/db/migrate" => Rule::Names(&[WsRel("dir")]),
+        // Adopting a harness file copies it into the workspace and moves
+        // the original to the Trash: the file is the workspace's.
+        "/cli/onboarding/adopt" => Rule::Names(&[Path("source")]),
+        // Watching a worktree folder, removing a workspace, and the vault's
+        // check of the server's credential files: an Admin's or the owner's.
+        "/cli/workspaces/create" | "/cli/workspace/remove" | "/cli/projects/delete" | "/cli/vault/doctor" => {
+            Rule::Refuse(Category::AdminOnly)
+        }
         _ => return None,
     })
 }
@@ -339,6 +352,9 @@ pub enum Category {
     WorkspaceConfig,
     /// A command line of the caller's to run.
     RunCommand,
+    /// A route that changes or reads other people's workspaces or the
+    /// server's own setup.
+    AdminOnly,
 }
 
 impl Category {
@@ -355,6 +371,7 @@ impl Category {
             Category::HardLink => "hard_link",
             Category::WorkspaceConfig => "workspace_config",
             Category::RunCommand => "run_command",
+            Category::AdminOnly => "admin_only",
         }
     }
 
@@ -364,7 +381,8 @@ impl Category {
             | Category::NeedsAdmin
             | Category::RegisterWorkspace
             | Category::WorkspaceConfig
-            | Category::RunCommand => {
+            | Category::RunCommand
+            | Category::AdminOnly => {
                 "fs_needs_admin"
             }
             Category::UnreadableBody => "fs_refused",
@@ -399,6 +417,10 @@ pub fn refusal(category: Category) -> CliResponse {
         ),
         Category::WorkspaceConfig => (
             format!("A workspace's own {product_name} folder and its git settings need an Admin or Owner login."),
+            "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::AdminOnly => (
+            format!("This needs an Admin or Owner login on {product}."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::RunCommand => (
@@ -610,10 +632,21 @@ impl Reach {
 
 /// The strings a field names: a string, or each string of an array.
 fn strings(v: Option<&serde_json::Value>) -> Vec<String> {
+    // A number or a true/false is read as text too: the catch-all routes
+    // turn them into strings (`merge_json_object_params`), so `{"cwd":123}`
+    // reaches them as the relative path "123".
+    fn scalar(x: &serde_json::Value) -> Option<String> {
+        match x {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Number(n) => Some(n.to_string()),
+            serde_json::Value::Bool(b) => Some(b.to_string()),
+            _ => None,
+        }
+    }
     match v {
-        Some(serde_json::Value::String(s)) => vec![s.clone()],
-        Some(serde_json::Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
-        _ => Vec::new(),
+        Some(serde_json::Value::Array(a)) => a.iter().filter_map(scalar).collect(),
+        Some(x) => scalar(x).into_iter().collect(),
+        None => Vec::new(),
     }
 }
 

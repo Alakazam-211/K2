@@ -787,6 +787,42 @@ async fn routes_that_name_a_folder_take_only_workspace_folders() {
     assert_passed_gate(&get(port, "/cli/project-config/get", &rig.admin, &[("project", &other)]), "Admin");
 }
 
+// ── r2 review: adopt, agent names, Admin-only routes, numbers ────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r2_adopt_agent_names_admin_routes_and_numbers() {
+    let rig = Rig::new("r2");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let token = rig.p(".k2/daemon.token");
+    // R1: adopting a file outside the workspace is refused; nothing moves.
+    let r = post(port, "/cli/onboarding/adopt", m, &serde_json::json!({ "project": rig.p("ws"), "source": token }));
+    assert_outside(&r, "k2_home", "adopt the token file");
+    let r = post(port, "/cli/onboarding/adopt", m, &serde_json::json!({ "project": rig.p("ws"), "source": rig.p(".zshrc") }));
+    assert_outside(&r, "outside_workspace", "adopt a file outside");
+    assert_eq!(std::fs::read_to_string(&token).expect("token"), "OWNER-SECRET", "the token file stays");
+    assert!(rig.home.join(".zshrc").exists(), "~/.zshrc stays");
+    // R2: an agent name that is a path never reaches outside.
+    let climb = "../../../other";
+    let r = post(port, "/cli/agents/generate-claude-md", m, &serde_json::json!({ "project": rig.p("ws"), "agent": climb }));
+    assert_passed_gate(&r, "the route is a Member's");
+    assert!(!rig.home.join("other").join("CLAUDE.md").exists(), "no CLAUDE.md outside: {}", r.body);
+    // R4: watching a worktree folder and removing a workspace are an Admin's.
+    for (route, body) in [
+        ("/cli/workspaces/create", serde_json::json!({ "worktree_path": rig.p(""), "project_id": "x", "name": "w" })),
+        ("/cli/workspace/remove", serde_json::json!({ "path": rig.p("ws") })),
+        ("/cli/projects/delete", serde_json::json!({ "id": "x" })),
+    ] {
+        let r = post(port, route, m, &body);
+        assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("admin_only")), "{route}: {}", r.body);
+    }
+    assert!(registered(&rig.p("ws")), "the workspace is still registered");
+    let r = get(port, "/cli/vault/doctor", m, &[]);
+    assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("admin_only")), "vault/doctor: {}", r.body);
+    // A number where a path goes is read as the path it becomes.
+    let r = post(port, "/cli/review-checklist/write", m, &serde_json::json!({ "workspace_path": 123, "content": "x" }));
+    assert_outside(&r, "outside_workspace", "a folder as a number");
+}
+
 // ── the worktree routes ──────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

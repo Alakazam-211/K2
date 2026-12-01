@@ -315,7 +315,7 @@ fn segment_match(pattern: &str, seg: &str) -> bool {
 /// below say `.k2/…`; a leftover `.k2so/` beside it holds the same kinds
 /// of files, and root links may still point into it, so the same rules
 /// apply there.
-fn with_k2_dot_dir(rel: &str) -> String {
+pub(crate) fn with_k2_dot_dir(rel: &str) -> String {
     let lower = rel.to_ascii_lowercase();
     let (first, rest) = match lower.split_once('/') {
         Some((first, rest)) => (first, Some(rest)),

@@ -120,7 +120,7 @@ pub fn backup_sibling_legacy_persona(dir: impl AsRef<Path>) {
 pub fn agent_template_dir(project_path: &str, template_name: &str) -> PathBuf {
     crate::workspace_dot_dir(project_path)
         .join("agent-templates")
-        .join(template_name)
+        .join(plain_or_unusable(template_name))
 }
 
 /// Post-0.37.0: `<project>/.k2so/heartbeats/` — workspace-level
@@ -149,8 +149,30 @@ pub fn skills_dir(project_path: &str) -> PathBuf {
 /// Post-Phase-2.5b: `<project>/.k2so/skills/<skill_name>/` — a single
 /// skill's directory. Each skill's body lives at `<this>/SKILL.md`.
 pub fn skill_dir(project_path: &str, skill_name: &str) -> PathBuf {
-    skills_dir(project_path).join(skill_name)
+    skills_dir(project_path).join(plain_or_unusable(skill_name))
 }
+
+/// 0.46.20: an agent, skill or template name is one plain folder name:
+/// not empty, not `.` or `..`, and no `/`, `\`, `:` or NUL (so never a
+/// path, absolute or climbing out).
+pub fn is_plain_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0'])
+}
+
+/// The folder name a name stands for: itself when plain, else
+/// [`UNUSABLE_NAME`], a name no agent has, so the folders built from a
+/// name always stay in the workspace's own folders (callers then see an
+/// agent that isn't there).
+pub fn plain_or_unusable(name: &str) -> &str {
+    if is_plain_name(name) {
+        name
+    } else {
+        UNUSABLE_NAME
+    }
+}
+
+/// See [`plain_or_unusable`].
+pub const UNUSABLE_NAME: &str = "_not-a-plain-name_";
 
 /// Resolve the on-disk directory for an agent name within a workspace.
 ///
@@ -204,7 +226,7 @@ pub fn agent_dir(project_path: &str, agent_name: &str) -> PathBuf {
     if template.join("AGENT.md").exists() {
         return template;
     }
-    agents_dir(project_path).join(agent_name)
+    agents_dir(project_path).join(plain_or_unusable(agent_name))
 }
 
 /// Extract YAML-ish `key: value` frontmatter from a markdown blob.
@@ -627,6 +649,28 @@ mod tests {
         assert_eq!(root, base.join(".k2").join("agents"));
         let agent = agent_dir(&root_str, "foo");
         assert_eq!(agent, root.join("foo"));
+    }
+
+    /// 0.46.20: a name that is a path (absolute, climbing out, with a
+    /// separator) never leaves the workspace's own folders: every folder
+    /// built from a name stays under the workspace.
+    #[test]
+    fn agent_skill_and_template_names_stay_in_the_workspace() {
+        let base = std::env::temp_dir().join(format!("k2-agname-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let root = base.to_string_lossy().into_owned();
+        let up = std::path::Path::new("..").join("..").join("..").join("elsewhere");
+        let abs = std::env::temp_dir().join("elsewhere");
+        for bad in [up.to_str().unwrap(), abs.to_str().unwrap(), "..", ".", "a/b", "a\\b", "c:x", ""] {
+            assert!(!is_plain_name(bad), "{bad:?}");
+            for dir in [agent_dir(&root, bad), skill_dir(&root, bad), agent_template_dir(&root, bad)] {
+                assert!(dir.starts_with(&base), "{bad:?} -> {}", dir.display());
+                assert!(dir.ends_with(UNUSABLE_NAME), "{bad:?} -> {}", dir.display());
+            }
+        }
+        for good in ["pod-leader", "reviewer_2", "Écrivain"] {
+            assert!(is_plain_name(good), "{good}");
+            assert!(skill_dir(&root, good).ends_with(good));
+        }
     }
 
     fn unique_persona_dir(label: &str) -> PathBuf {

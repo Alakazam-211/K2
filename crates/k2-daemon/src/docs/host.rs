@@ -261,6 +261,23 @@ pub fn person_rights(person_key: &str) -> DocRights {
     }
 }
 
+/// 0.46.20: under a workspace's agent folder (`.k2/agent/`, under any of
+/// the folder's names: the agent's role, whose launch line runs on its next
+/// start) only a person with the doc owner's rights (the box owner, Owner
+/// and Admin logins) edits; a Member or Voice & Chat login reads.
+pub fn cap_agent_folder(r: DocRights, rel: &str) -> DocRights {
+    if r.owner || !is_agent_folder(rel) {
+        return r;
+    }
+    DocRights { edit: false, ..r }
+}
+
+/// `rel` (workspace-relative) is the workspace's agent folder or inside it.
+pub fn is_agent_folder(rel: &str) -> bool {
+    let l = super::target::with_k2_dot_dir(rel.trim_start_matches("./"));
+    l == ".k2/agent" || l.starts_with(".k2/agent/")
+}
+
 /// An agent's rights on a doc in workspace `space`. Its own workspace: all.
 /// Another workspace: a comms connection is required but not enough; a
 /// person must have shared the file or a folder above it (MI25, K-PERM-4):
@@ -290,7 +307,7 @@ pub fn agent_rights(agent_project: &str, space: &str, rel: &str, store: Option<&
 /// own pre-checks.
 pub fn rights_for(pid: &str, key: &DocKey, store: Option<&DocStore>) -> DocRights {
     let r = match Principal::parse(pid) {
-        Some(Principal::Person(k)) => person_rights(&k),
+        Some(Principal::Person(k)) => cap_agent_folder(person_rights(&k), &key.path),
         Some(Principal::Agent(id)) => agent_rights(&id, &key.space, &key.path, store).unwrap_or(DocRights::NONE),
         None => DocRights::NONE,
     };
@@ -810,6 +827,21 @@ pub fn purged_outcome(key: &DocKey, scope: &PurgedScope, c: &PurgeCounts) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.46.20: a Member edits no file under a workspace's agent folder
+    /// (any of the folder's names); it still reads it, and edits elsewhere.
+    /// The owner's and an Admin's rights are unchanged.
+    #[test]
+    fn a_member_never_edits_the_agent_folder() {
+        for rel in [".k2/agent/ROLE.md", ".K2/agent/ROLE.md", ".k5/agent/skills/x.md", "./.k2/agent/ROLE.md", ".k2/agent"] {
+            let r = cap_agent_folder(DocRights::FULL, rel);
+            assert!(r.read && !r.edit, "{rel}: {r:?}");
+            assert_eq!(cap_agent_folder(DocRights::OWNER, rel), DocRights::OWNER, "{rel}");
+        }
+        for rel in ["notes/a.md", ".k2/wiki/a.md", ".k2/agents/x.md", "agent/ROLE.md"] {
+            assert_eq!(cap_agent_folder(DocRights::FULL, rel), DocRights::FULL, "{rel}");
+        }
+    }
 
     #[test]
     fn pids_round_trip_and_reject_junk() {

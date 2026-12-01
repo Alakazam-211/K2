@@ -381,6 +381,10 @@ pub fn agent_complete(
     agent_name: String,
     filename: String,
 ) -> Result<String, String> {
+    // 0.46.20: a work item is one file of the agent's work folder.
+    if !crate::workspace::agent_identity::is_plain_name(&filename) {
+        return Err(format!("Work item not found: {}", filename));
+    }
     let active_dir = agent_work_dir(&project_path, &agent_name, "active");
     let item_path = active_dir.join(&filename);
     if !item_path.exists() {
@@ -408,6 +412,24 @@ pub fn agent_complete(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.46.20: a work item is one file name; a path (absolute or climbing
+    /// out of the work folder) names nothing, and nothing moves.
+    #[test]
+    fn agent_complete_takes_one_file_name() {
+        let ws = std::env::temp_dir().join(format!("k2-complete-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let outside = ws.join("outside.md");
+        fs::create_dir_all(&ws).unwrap();
+        fs::write(&outside, "---\nbranch: b\n---\n").unwrap();
+        let p = ws.to_string_lossy().into_owned();
+        let climb = std::path::Path::new("..").join("..").join("..").join("..").join("..").join("outside.md");
+        for bad in [outside.to_str().unwrap(), climb.to_str().unwrap()] {
+            let err = agent_complete(p.clone(), "worker".into(), bad.to_string()).expect_err("refused");
+            assert!(err.contains("Work item not found"), "{bad}: {err}");
+        }
+        assert!(outside.exists(), "nothing moved");
+        let _ = fs::remove_dir_all(&ws);
+    }
 
     #[test]
     fn assigned_by_is_one_frontmatter_line() {

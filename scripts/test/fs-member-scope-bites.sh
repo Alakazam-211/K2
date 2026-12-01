@@ -201,6 +201,31 @@ bite it3 "worktree: the worktree folder isn't checked" k2-daemon "$IT" "$G" \
     "            Rule::Names(&[Repo(\"projectPath\"), Path(\"worktreePath\")])" "            Rule::Names(&[Repo(\"projectPath\")])" \
     "worktree_routes_take_only_workspace_folders"
 
+# ── r2 review (set r2): adopt, agent names, the agent folder in docs,
+# Admin-only routes, numbers ──────────────────────────────────────────
+bite r2 "adopt takes any file" k2-daemon "$IT" "$G" \
+    "        \"/cli/onboarding/adopt\" => Rule::Names(&[Path(\"source\")])," "        \"/cli/onboarding/adopt\" => Rule::Open," \
+    "r2_adopt_agent_names_admin_routes_and_numbers"
+bite r2 "an agent name may be a path" k2-core lib crates/k2-core/src/workspace/agent_identity.rs \
+    "    if is_plain_name(name) {
+        name
+    } else {
+        UNUSABLE_NAME
+    }" "    name" \
+    "workspace::agent_identity::tests::agent_skill_and_template_names_stay_in_the_workspace"
+bite r2 "a work item may be a path" k2-core lib crates/k2-core/src/workspace/reviews.rs \
+    "    if !crate::workspace::agent_identity::is_plain_name(&filename) {" "    if false {" \
+    "workspace::reviews::tests::agent_complete_takes_one_file_name"
+bite r2 "a Member edits the agent folder in docs" k2-daemon lib crates/k2-daemon/src/docs/host.rs \
+    "    if r.owner || !is_agent_folder(rel) {" "    if true {" \
+    "docs::host::tests::a_member_never_edits_the_agent_folder"
+bite r2 "worktree watch and workspace removal are a Member's" k2-daemon "$IT" "$G" \
+    "            Rule::Refuse(Category::AdminOnly)" "            Rule::Open" \
+    "r2_adopt_agent_names_admin_routes_and_numbers"
+bite r2 "a number skips the gate" k2-daemon lib "$G" \
+    "            serde_json::Value::Number(n) => Some(n.to_string())," "            serde_json::Value::Number(_) => None," \
+    "fs_scope::tests::numbers_are_read_as_text_and_admin_routes_are_refused"
+
 # ── end to end, one per route group ───────────────────────────────────
 bite it "read: a Member reads anywhere" k2-daemon "$IT" "$G" \
     "        | \"/cli/fs/stat\" | \"/cli/fs/zip-list\" => Rule::Names(&[Path(\"path\")])," \

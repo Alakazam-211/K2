@@ -693,7 +693,7 @@ fn rights_uncapped(
     store: Option<&DocStore>,
 ) -> Result<DocRights, CliResponse> {
     let rights = match caller.principal() {
-        Principal::Person(k) => host::person_rights(&k),
+        Principal::Person(k) => host::cap_agent_folder(host::person_rights(&k), &t.rel),
         Principal::Agent(id) => match host::agent_rights(&id, &t.project_id, &t.rel, store) {
             Ok(r) => r,
             Err(CrossRefusal::NotConnected) => {

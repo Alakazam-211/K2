@@ -375,6 +375,22 @@ fn relative_folders_lists_in_strings_and_command_lines() {
     assert_eq!(head("/cli/clone/unpack", Some(&m)), Head::Refuse(Category::RegisterWorkspace));
 }
 
+#[test]
+fn numbers_are_read_as_text_and_admin_routes_are_refused() {
+    let rig = Rig::new();
+    let r = rig.reach();
+    let body = serde_json::json!({ "cwd": 123 });
+    assert_eq!(check_wants(&r, &[Want::Path("cwd")], &HashMap::new(), Some(&body)), Err(Category::OutsideWorkspace), "a number is the relative path it becomes");
+    let body = serde_json::json!({ "paths": [rig.s(&rig.ws.join("inside.txt")), 7] });
+    assert_eq!(check_wants(&r, &[Want::Path("paths")], &HashMap::new(), Some(&body)), Err(Category::OutsideWorkspace), "a number in a list too");
+    let m = Scoped { username: "mia".into(), role: Role::Member };
+    for p in ["/cli/workspaces/create", "/cli/workspace/remove", "/cli/projects/delete", "/cli/vault/doctor"] {
+        assert_eq!(head(p, Some(&m)), Head::Refuse(Category::AdminOnly), "{p}");
+        assert_eq!(head(p, None), Head::Pass, "{p}: Admin and Owner as before");
+    }
+    assert_eq!(head("/cli/onboarding/adopt", Some(&m)), Head::Check(&[Want::Path("source")]));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_with_a_second_name_is_refused() {

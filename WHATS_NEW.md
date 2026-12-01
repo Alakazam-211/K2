@@ -91,6 +91,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - `k2 mail messages --since 30d` on a linked IMAP inbox is accepted at every hour again (it was sometimes refused as longer than 30 days), and so is the date 30 days ago.
 
 ### Access
+- **A private published site's page now says what to do.** Someone who opens it without being let in reads which server it is on, that only its owner and Admins can open it and how they do, that an agent tests it on the server at its local address or asks its person, and that its owner can give it a PIN instead. A browser gets the page; other programs get the same words as plain text, or as JSON when they ask for JSON.
 - On the Files and Changes routes, a Member or Voice & Chat login reaches files only inside the server's workspaces; folder copies don't follow links that lead outside the workspace; opening files in outside apps needs an Admin or Owner login.
 
 ### Sign-in

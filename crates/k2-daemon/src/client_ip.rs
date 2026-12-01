@@ -568,6 +568,9 @@ pub struct GateRequest {
     /// A top-level page view: `Sec-Fetch-Dest: document`, or for a client
     /// that doesn't send it, `Accept` naming `text/html`.
     pub is_document: bool,
+    /// Not a page view, and `Accept` names `application/json`: K2's own
+    /// refusals answer in JSON.
+    pub wants_json: bool,
     /// An upgrade (a WebSocket): it never comes back to HTTP if allowed.
     pub upgrade: bool,
     /// `Some(n)` = a `Content-Length` body.
@@ -583,6 +586,8 @@ impl RequestHead {
             Some(d) => d.trim().eq_ignore_ascii_case("document"),
             None => self.accept.as_deref().is_some_and(|a| a.to_ascii_lowercase().contains("text/html")),
         };
+        let wants_json =
+            !is_document && self.accept.as_deref().is_some_and(|a| a.to_ascii_lowercase().contains("application/json"));
         GateRequest {
             method: self.method.clone(),
             path: self.path.clone(),
@@ -590,6 +595,7 @@ impl RequestHead {
             cookies: self.taken_cookies.clone(),
             origin: self.origin.clone(),
             is_document,
+            wants_json,
             upgrade: self.upgrade,
             content_length: match self.body {
                 Body::Length(n) => Some(n),

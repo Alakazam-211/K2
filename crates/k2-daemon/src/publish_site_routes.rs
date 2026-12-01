@@ -408,7 +408,9 @@ pub(crate) fn handle_open(params: &HashMap<String, String>, who: &Who) -> CliRes
         return refusal(
             "403 Forbidden",
             "person_only",
-            "an agent doesn't open a private site through its address: test it on the local port (http://127.0.0.1:<port>)",
+            format!(
+                "an agent doesn't open a private site through its address: test it on the server at its local port (http://127.0.0.1:<port>; `{CLI_NAME} publish run` prints it), or ask your person to open it for you"
+            ),
         );
     }
     if !is_manager(who) {

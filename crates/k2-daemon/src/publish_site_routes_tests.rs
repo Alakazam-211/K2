@@ -377,6 +377,11 @@ fn open_gives_a_person_a_one_time_link_and_refuses_everyone_else() {
     let r = open(&agent(&b.ws), &[]);
     assert_eq!((r.status, body(&r)["code"].as_str().map(str::to_string)), ("403 Forbidden", Some("person_only".to_string())), "{}", r.body);
     assert!(r.body.contains("local port"), "says what to do instead: {}", r.body);
+    // 0.46.20: both of an agent's ways, never "public".
+    let msg = body(&r)["error"].as_str().expect("message").to_string();
+    assert!(msg.contains(&format!("`{} publish run` prints it", k2_core::brand::CLI_NAME)), "{msg}");
+    assert!(msg.ends_with("or ask your person to open it for you"), "{msg}");
+    assert!(!msg.to_ascii_lowercase().contains("public"), "{msg}");
     assert_eq!(body(&open(&member(), &[]))["code"], "owner_or_admin");
     assert_eq!(open(&Who::Invalid, &[]).status, "403 Forbidden");
     assert_eq!(open(&Who::Wrong, &[]).status, "403 Forbidden");

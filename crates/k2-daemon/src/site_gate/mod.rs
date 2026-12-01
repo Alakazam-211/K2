@@ -348,8 +348,13 @@ impl Conn {
         let head = req.method.eq_ignore_ascii_case("HEAD");
         match mode {
             Mode::Pin => pages::pin_page(&next_of(&req.path), None, dev, head),
-            _ => pages::private_page(&self.label, dev, head),
+            _ => pages::private_page(&self.label, self.server().as_deref(), answer_for(req), dev, head),
         }
+    }
+
+    /// The server's host as this site's address names it, after the label.
+    fn server(&self) -> Option<String> {
+        server_of(&self.host, &self.label)
     }
 
     /// The decision for one request, except a PIN `POST` (the caller reads its
@@ -477,7 +482,7 @@ impl Conn {
             // No PIN mode (any more). Nothing to try.
             return match vis.mode {
                 Mode::Public => pages::redirect(&next, None, vis.dev),
-                _ => pages::private_page(&self.label, vis.dev, false),
+                _ => pages::private_page(&self.label, self.server().as_deref(), pages::Answer::Html, vis.dev, false),
             };
         };
         let tripped = match attempt {
@@ -573,6 +578,27 @@ fn own_page(path: &str) -> Option<&str> {
 /// Where a refused request should come back to.
 fn next_of(path: &str) -> String {
     sv::safe_path(path).unwrap_or_else(|| "/".to_string())
+}
+
+/// A page for a browser's page view, JSON when asked for, else plain text.
+fn answer_for(req: &GateRequest) -> pages::Answer {
+    if req.is_document {
+        pages::Answer::Html
+    } else if req.wants_json {
+        pages::Answer::Json
+    } else {
+        pages::Answer::Text
+    }
+}
+
+/// `<server>` when `host` is `<label>.<server>` (a port dropped), with only
+/// host characters; a custom domain or anything else names none.
+fn server_of(host: &str, label: &str) -> Option<String> {
+    let host = host.split(':').next().unwrap_or_default();
+    let rest = host.strip_prefix(label)?.strip_prefix('.')?;
+    let ok = !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+    ok.then(|| rest.to_string())
 }
 
 fn safe_next(req: &GateRequest) -> String {

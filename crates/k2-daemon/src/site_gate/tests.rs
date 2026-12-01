@@ -519,9 +519,91 @@ async fn a_stale_app_front_port_does_not_open_a_private_site() {
     assert!(ok.ends_with("SITE"), "with the owner's session it opens: {ok}");
 }
 
+/// The words a visitor who isn't let in must get, in every form: what the
+/// site is, who may open it, how they do, what an agent does instead, and
+/// the one other private option. Never "public", no owner, no port.
+fn assert_private_words(body: &str, label: &str, server: Option<&str>) {
+    let p = k2_core::brand::PRODUCT_NAME;
+    let c = k2_core::brand::CLI_NAME;
+    assert!(body.contains("This site is private."), "{body}");
+    match server {
+        Some(s) => assert!(body.contains(&format!("It's private on {s}: only its owner and Admins can open it.")), "{body}"),
+        None => assert!(body.contains("Only its owner and Admins can open it.") && !body.contains("private on"), "{body}"),
+    }
+    assert!(body.contains(&format!("If that's you, open it from {p}: Published → Open, or run ")), "{body}");
+    assert!(body.contains(&format!("{c} publish open {label}")), "{body}");
+    assert!(body.contains("If you're an agent, test it on the server at its local address ("), "{body}");
+    assert!(body.contains(&format!("{c} publish run")), "{body}");
+    assert!(body.contains("or ask your person to open it for you."), "{body}");
+    assert!(body.contains("its owner can give it a PIN instead ("), "{body}");
+    assert!(body.contains(&format!("{c} publish visibility {label} pin")), "{body}");
+    assert!(!body.to_ascii_lowercase().contains("public"), "never suggests public: {body}");
+    assert!(!body.contains("127.0.0.1") && !body.contains("localhost") && !body.contains(" port"), "no port: {body}");
+}
+
+#[test]
+fn the_private_answer_says_what_to_do_in_every_form() {
+    let server = Some("rosson.k2.dev");
+    let html = String::from_utf8(pages::private_page("docs", server, pages::Answer::Html, false, false)).unwrap();
+    assert!(html.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\n"), "{html}");
+    assert_private_words(&html.replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "docs", server);
+
+    let text = String::from_utf8(pages::private_page("docs", server, pages::Answer::Text, false, false)).unwrap();
+    assert!(text.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\n"), "{text}");
+    let (_, body) = text.split_once("\r\n\r\n").expect("a head and a body");
+    assert!(body.starts_with("This site is private.\nIt's private on rosson.k2.dev"), "{body}");
+    assert!(!body.contains('<'), "plain text, no markup: {body}");
+    assert_private_words(body, "docs", server);
+
+    let json = String::from_utf8(pages::private_page("docs", None, pages::Answer::Json, false, false)).unwrap();
+    assert!(json.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"), "{json}");
+    let (_, body) = json.split_once("\r\n\r\n").expect("a head and a body");
+    let v: serde_json::Value = serde_json::from_str(body).expect("JSON");
+    assert_eq!(v["error"], "site_private", "{v}");
+    assert_private_words(v["message"].as_str().expect("message"), "docs", None);
+
+    // HEAD: the head only.
+    let head = String::from_utf8(pages::private_page("docs", server, pages::Answer::Text, false, true)).unwrap();
+    assert!(head.ends_with("\r\n\r\n"), "{head}");
+}
+
+#[test]
+fn the_server_is_named_only_from_the_sites_own_address() {
+    assert_eq!(server_of("docs.rosson.k2.dev", "docs").as_deref(), Some("rosson.k2.dev"));
+    assert_eq!(server_of("docs.rosson.k2.dev:443", "docs").as_deref(), Some("rosson.k2.dev"));
+    assert_eq!(server_of("shop.example.com", "docs"), None, "a custom domain names no server");
+    assert_eq!(server_of("docsx.rosson.k2.dev", "docs"), None);
+    assert_eq!(server_of("docs.", "docs"), None);
+    assert_eq!(server_of("docs.ev<il>.com", "docs"), None, "only host characters");
+}
+
+#[tokio::test]
+async fn a_private_sites_visitor_gets_a_page_json_or_text() {
+    let (port, seen) = spawn_site().await;
+    let rig = Rig::new(&[("sg-words", port)]).await;
+    let server = format!("{PRIMARY}.k2.dev");
+    let body_of = |r: &str| r.split_once("\r\n\r\n").expect("a head and a body").1.to_string();
+
+    let page = rig.ask("sg-words", "Sec-Fetch-Dest: document\r\nAccept: text/html\r\n", "GET /secret").await;
+    assert!(page.starts_with("HTTP/1.1 401") && page.contains("Content-Type: text/html"), "{page}");
+    assert_private_words(&body_of(&page).replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "sg-words", Some(&server));
+
+    let json = rig.ask("sg-words", "Accept: application/json\r\n", "GET /api/x").await;
+    assert!(json.starts_with("HTTP/1.1 401") && json.contains("Content-Type: application/json"), "{json}");
+    let v: serde_json::Value = serde_json::from_str(&body_of(&json)).expect("JSON");
+    assert_eq!(v["error"], "site_private");
+    assert_private_words(v["message"].as_str().expect("message"), "sg-words", Some(&server));
+
+    let curl = rig.ask("sg-words", "Accept: */*\r\n", "GET /").await;
+    assert!(curl.starts_with("HTTP/1.1 401") && curl.contains("Content-Type: text/plain"), "{curl}");
+    assert_private_words(&body_of(&curl), "sg-words", Some(&server));
+
+    assert_eq!(seen.accepts.load(Ordering::SeqCst), 0, "nothing reached the site");
+}
+
 #[test]
 fn the_private_page_is_pinned() {
-    let got = String::from_utf8(pages::private_page("docs", false, false)).unwrap();
+    let got = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), pages::Answer::Html, false, false)).unwrap();
     let want = format!(
         "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'\r\nContent-Length: {len}\r\nContent-Security-Policy: frame-ancestors 'self'\r\nX-Frame-Options: SAMEORIGIN\r\nConnection: close\r\n\r\n{body}",
         len = PRIVATE_BODY.len(),
@@ -536,7 +618,12 @@ fn the_private_page_is_pinned() {
 const PRIVATE_BODY: &str = concat!(
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Private site</title><style>",
     "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#eee;padding:16px;box-sizing:border-box}main{max-width:26rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}code{background:#222;padding:.1rem .3rem;border-radius:3px}input{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.5rem 0;background:#222;color:#eee;border:1px solid #555;border-radius:4px}button,a.b{font:inherit;padding:.5rem 1rem;background:#eee;color:#111;border:0;border-radius:4px;text-decoration:none;display:inline-block}.e{color:#f99}",
-    "</style></head><body><main><h1>This site is private.</h1><p>Open it from K2: Published → Open, or <code>k2 publish open docs</code>.</p></main></body></html>\n"
+    "</style></head><body><main><h1>This site is private.</h1>",
+    "<p>It&#39;s private on rosson.k2.dev: only its owner and Admins can open it.</p>",
+    "<p>If that&#39;s you, open it from K2: Published → Open, or run <code>k2 publish open docs</code>.</p>",
+    "<p>If you&#39;re an agent, test it on the server at its local address (<code>k2 publish run</code> prints it), or ask your person to open it for you.</p>",
+    "<p>To let people in without signing in, its owner can give it a PIN instead (<code>k2 publish visibility docs pin</code>).</p>",
+    "</main></body></html>\n"
 );
 
 // ── PIN ───────────────────────────────────────────────────────────────
@@ -856,8 +943,11 @@ async fn a_dev_site_says_dev_on_every_answer_and_the_socket_passes_the_gate() {
     // Refused: K2's page says dev, and a refused visitor wakes nothing.
     let woken_before = WOKEN.lock().unwrap().len();
     let touched_before = TOUCHES.load(Ordering::SeqCst);
-    let r = rig.get("sg-dev-a", None, "/").await;
+    let r = rig.ask("sg-dev-a", "Sec-Fetch-Dest: document\r\n", "GET /").await;
     assert!(r.starts_with("HTTP/1.1 401") && r.contains("X-K2-Mode: dev\r\n") && r.contains("<title>Dev server: "), "{r}");
+    // A program's request (no page view): the plain answer, still marked dev.
+    let r = rig.get("sg-dev-a", None, "/").await;
+    assert!(r.starts_with("HTTP/1.1 401") && r.contains("X-K2-Mode: dev\r\n") && r.contains("Content-Type: text/plain"), "{r}");
     assert_eq!(WOKEN.lock().unwrap().len(), woken_before, "a visitor who fails never wakes it");
     assert_eq!(TOUCHES.load(Ordering::SeqCst), touched_before, "nor counts as use");
     assert_eq!(seen.accepts.load(Ordering::SeqCst), 0);

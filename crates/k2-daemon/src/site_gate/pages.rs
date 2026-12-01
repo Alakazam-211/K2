@@ -30,24 +30,27 @@ pub const FORM_REFERRER: &str = "same-origin";
 
 impl Page<'_> {
     pub fn bytes(&self) -> Vec<u8> {
-        let dev = if self.dev { "X-K2-Mode: dev\r\n" } else { "" };
-        let mut out = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\
-             X-Robots-Tag: noindex\r\nReferrer-Policy: {referrer}\r\nX-Content-Type-Options: nosniff\r\n\
-             Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'\r\n\
-             {dev}{extra}Content-Length: {len}\r\n{frame}Connection: close\r\n\r\n",
-            status = self.status,
-            referrer = self.referrer,
-            extra = self.extra,
-            len = self.html.len(),
-            frame = k2_core::frame_policy::CONNECT_HEADER_LINES,
-        )
-        .into_bytes();
-        if !self.head {
-            out.extend_from_slice(self.html.as_bytes());
-        }
-        out
+        answer_bytes(self.status, "text/html; charset=utf-8", self.referrer, self.dev, &self.extra, &self.html, self.head)
     }
+}
+
+/// One answer's bytes: K2's headers with `content_type`, then `body`
+/// (dropped for a `HEAD`).
+fn answer_bytes(status: &str, content_type: &str, referrer: &str, dev: bool, extra: &str, body: &str, head: bool) -> Vec<u8> {
+    let dev = if dev { "X-K2-Mode: dev\r\n" } else { "" };
+    let mut out = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nCache-Control: no-store\r\n\
+         X-Robots-Tag: noindex\r\nReferrer-Policy: {referrer}\r\nX-Content-Type-Options: nosniff\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'\r\n\
+         {dev}{extra}Content-Length: {len}\r\n{frame}Connection: close\r\n\r\n",
+        len = body.len(),
+        frame = k2_core::frame_policy::CONNECT_HEADER_LINES,
+    )
+    .into_bytes();
+    if !head {
+        out.extend_from_slice(body.as_bytes());
+    }
+    out
 }
 
 fn esc(s: &str) -> String {
@@ -75,13 +78,61 @@ fn doc(title: &str, dev: bool, body: &str) -> String {
     )
 }
 
-/// PV-6: the "private" page. Its bytes are pinned by a test.
-pub fn private_page(label: &str, dev: bool, head: bool) -> Vec<u8> {
-    let l = esc(label);
-    let body = format!(
-        "<h1>This site is private.</h1><p>Open it from {PRODUCT_NAME}: Published → Open, or <code>{CLI_NAME} publish open {l}</code>.</p>"
-    );
-    Page { referrer: NO_REFERRER, status: "401 Unauthorized", dev, head, extra: String::new(), html: doc("Private site", dev, &body) }.bytes()
+/// How a refusal is written: a page for a browser's page view, JSON for a
+/// client that asks for JSON, plain text for anything else (curl, an
+/// agent's fetch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Html,
+    Json,
+    Text,
+}
+
+/// PV-6: what a private site says to a visitor it doesn't let in, one
+/// paragraph each, code in backticks. `server` is the server's host as the
+/// site's own address names it (`<label>.<server>`), when it does. Nothing
+/// the address doesn't already show: no owner, no port.
+fn private_paragraphs(label: &str, server: Option<&str>) -> Vec<String> {
+    vec![
+        match server {
+            Some(s) => format!("It's private on {s}: only its owner and Admins can open it."),
+            None => "Only its owner and Admins can open it.".to_string(),
+        },
+        format!("If that's you, open it from {PRODUCT_NAME}: Published → Open, or run `{CLI_NAME} publish open {label}`."),
+        format!(
+            "If you're an agent, test it on the server at its local address (`{CLI_NAME} publish run` prints it), or ask your person to open it for you."
+        ),
+        format!("To let people in without signing in, its owner can give it a PIN instead (`{CLI_NAME} publish visibility {label} pin`)."),
+    ]
+}
+
+/// `text` escaped, each backtick span in `<code>`.
+fn with_code(text: &str) -> String {
+    esc(text)
+        .split('`')
+        .enumerate()
+        .map(|(i, part)| if i % 2 == 1 { format!("<code>{part}</code>") } else { part.to_string() })
+        .collect()
+}
+
+/// PV-6: the "private" answer, 401 in every form. The page's bytes are
+/// pinned by a test.
+pub fn private_page(label: &str, server: Option<&str>, answer: Answer, dev: bool, head: bool) -> Vec<u8> {
+    const TITLE: &str = "This site is private.";
+    let paragraphs = private_paragraphs(label, server);
+    let (content_type, body) = match answer {
+        Answer::Html => {
+            let ps: String = paragraphs.iter().map(|p| format!("<p>{}</p>", with_code(p))).collect();
+            let html = doc("Private site", dev, &format!("<h1>{TITLE}</h1>{ps}"));
+            return Page { referrer: NO_REFERRER, status: "401 Unauthorized", dev, head, extra: String::new(), html }.bytes();
+        }
+        Answer::Text => ("text/plain; charset=utf-8", format!("{TITLE}\n{}\n", paragraphs.join("\n"))),
+        Answer::Json => {
+            let message = format!("{TITLE} {}", paragraphs.join(" "));
+            ("application/json", format!("{}\n", serde_json::json!({ "error": "site_private", "message": message })))
+        }
+    };
+    answer_bytes("401 Unauthorized", content_type, NO_REFERRER, dev, "", &body, head)
 }
 
 /// A one-time link that was used, expired, or is another site's.

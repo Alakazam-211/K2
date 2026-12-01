@@ -40,6 +40,10 @@ trap cleanup EXIT
 #   owner-tok  → 200 the merged settings (the body's keys over defaults)
 #   stale-tok  → 200 the defaults only (the write didn't stick)
 #   anything else → 403 owner_only (an agent passport, an Admin login)
+# crossBrandClients true → 400 confirm_required, as the daemon answers any
+# CLI write that turns it on (the owner confirms that in the app); false
+# goes through like any other key. The hint stays clear of the words the
+# CLI reads as a refusal (owner, admin, refused, ...), or it would exit 3.
 # GET /cli/settings → 200 a workspace view; POST /cli/mode → 200 {mode}.
 cat > "$SANDBOX/stub.py" <<'PY'
 import json, sys
@@ -47,7 +51,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
 LOG = sys.argv[1]
-DEFAULTS = {"voiceRoomsPreview": False, "voiceTunnelPreview": False, "computePreview": False, "ciPreview": False, "boardFilePreview": False, "videoRoomsPreview": False, "usageSingleRecord": False, "agentProcessNames": False, "homeChat": False, "homeChatPush": False, "linkPreviews": False}
+DEFAULTS = {"voiceRoomsPreview": False, "voiceTunnelPreview": False, "computePreview": False, "ciPreview": False, "boardFilePreview": False, "videoRoomsPreview": False, "usageSingleRecord": False, "agentProcessNames": False, "homeChat": False, "homeChatPush": False, "linkPreviews": False, "crossBrandClients": False}
+CONFIRM_HINT = "Turning this on needs a confirm in the app: Settings \u2192 Connect \u2192 Sign-in from other apps."
 
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -74,6 +79,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/cli/settings/update":
             if self.command != "POST":
                 return self.reply(405, {"error": "method not allowed"})
+            if token == "owner-tok" and json.loads(body).get("crossBrandClients") is True:
+                return self.reply(400, {"error": {"code": "confirm_required", "hint": CONFIRM_HINT}})
             if token == "owner-tok":
                 merged = dict(DEFAULTS)
                 merged.update(json.loads(body))
@@ -123,15 +130,24 @@ run() {
     ERR="$(cat "$SANDBOX/err")"
 }
 
-KEYS_LINE="voiceRoomsPreview, voiceTunnelPreview, computePreview, ciPreview, boardFilePreview, videoRoomsPreview, usageSingleRecord, agentProcessNames, homeChat, homeChatPush, linkPreviews"
+KEYS_LINE="voiceRoomsPreview, voiceTunnelPreview, computePreview, ciPreview, boardFilePreview, videoRoomsPreview, usageSingleRecord, agentProcessNames, homeChat, homeChatPush, linkPreviews, crossBrandClients"
 
 # ── each allowed key, both values ─────────────────────────────────────────
-for key in voiceRoomsPreview voiceTunnelPreview computePreview ciPreview boardFilePreview videoRoomsPreview usageSingleRecord agentProcessNames homeChat homeChatPush linkPreviews; do
+for key in voiceRoomsPreview voiceTunnelPreview computePreview ciPreview boardFilePreview videoRoomsPreview usageSingleRecord agentProcessNames homeChat homeChatPush linkPreviews crossBrandClients; do
     run owner-tok settings set "$key" true
-    [ "$RC" = 0 ] || bad "$key true: exit $RC ($ERR)"
-    [ "$(cat "$LOG")" = "POST /cli/settings/update {\"$key\":true}" ] || bad "$key true: wrong request: $(cat "$LOG")"
-    <<<"$OUT" grep -qx "$key is now true on this server." || bad "$key true: stdout '$OUT'"
-    <<<"$OUT" grep -q '^Next: ' || bad "$key true: no Next line: '$OUT'"
+    if [ "$key" = crossBrandClients ]; then
+        # The daemon wants the owner's confirm in the app: exit 2 with its
+        # code and hint, nothing on stdout.
+        [ "$RC" = 2 ] || bad "$key true: exit $RC, want 2 ($ERR)"
+        [ "$(cat "$LOG")" = "POST /cli/settings/update {\"$key\":true}" ] || bad "$key true: wrong request: $(cat "$LOG")"
+        [ "$ERR" = "Error: confirm_required: Turning this on needs a confirm in the app: Settings → Connect → Sign-in from other apps." ] || bad "$key true: stderr '$ERR'"
+        [ -z "$OUT" ] || bad "$key true: stdout '$OUT'"
+    else
+        [ "$RC" = 0 ] || bad "$key true: exit $RC ($ERR)"
+        [ "$(cat "$LOG")" = "POST /cli/settings/update {\"$key\":true}" ] || bad "$key true: wrong request: $(cat "$LOG")"
+        <<<"$OUT" grep -qx "$key is now true on this server." || bad "$key true: stdout '$OUT'"
+        <<<"$OUT" grep -q '^Next: ' || bad "$key true: no Next line: '$OUT'"
+    fi
     ok
 
     run owner-tok settings set "$key" false
@@ -193,7 +209,7 @@ grep -q "no answer from the K2 daemon" "$SANDBOX/err" && ok || bad "no daemon: s
 # ── help ──────────────────────────────────────────────────────────────────
 run owner-tok settings set --help
 [ "$RC" = 0 ] || bad "set --help: exit $RC"
-for line in "k2 settings set <key> <true|false>" "voiceRoomsPreview" "voiceTunnelPreview" "computePreview" "ciPreview" "boardFilePreview" "videoRoomsPreview" "usageSingleRecord" "agentProcessNames" "homeChat" "homeChatPush" "linkPreviews"; do
+for line in "k2 settings set <key> <true|false>" "voiceRoomsPreview" "voiceTunnelPreview" "computePreview" "ciPreview" "boardFilePreview" "videoRoomsPreview" "usageSingleRecord" "agentProcessNames" "homeChat" "homeChatPush" "linkPreviews" "crossBrandClients"; do
     <<<"$OUT" grep -qF "$line" || bad "set --help: missing '$line'"
 done
 [ ! -s "$LOG" ] && ok || bad "set --help sent a request: $(cat "$LOG")"

@@ -48,6 +48,8 @@ use std::collections::HashMap;
 
 use crate::cli::{need_project, opt_param, str_param};
 use crate::cli_response::CliResponse;
+use k2_core::brand::CLI_NAME;
+use k2_core::cli_name;
 use k2_core::feedback::{self, ListFilter, PrefixError};
 use k2_core::skin::SkinPass;
 
@@ -1149,7 +1151,7 @@ pub fn create_body_too_large(declared: Option<usize>) -> CliResponse {
                 "code": "brief_too_large",
                 "hint": format!(
                     "the request is {size}; a ticket (brief included) must fit in {} bytes. \
-                     The brief cap is {} bytes. See `k2 study ticket-brief`.",
+                     The brief cap is {} bytes. See `{CLI_NAME} study ticket-brief`.",
                     k2_core::feedback_brief::MAX_CREATE_BODY_BYTES,
                     k2_core::feedback_brief::MAX_BRIEF_BYTES,
                 ),
@@ -1658,7 +1660,7 @@ pub(crate) fn handle_resolve_gated(body: &[u8], skin: Option<&SkinPass>) -> CliR
         "resolved" | "dismissed" | "waiting" | "planned" | "needs_discussion"
     ) {
         return usage_error(format!(
-            "invalid status '{status}' — resolve accepts: resolved, dismissed, planned, needs_discussion, waiting (reopen), or answered with an answer (k2 tickets resolve <id> --answered \"<outcome>\")"
+            "invalid status '{status}' — resolve accepts: resolved, dismissed, planned, needs_discussion, waiting (reopen), or answered with an answer ({CLI_NAME} tickets resolve <id> --answered \"<outcome>\")"
         ));
     }
     let full_id = if let Some(pass) = skin {
@@ -1718,7 +1720,7 @@ fn settle_answered(
     let answer = b.answer.as_deref().map(str::trim).unwrap_or_default();
     if answer.is_empty() {
         return usage_error(
-            "answered needs the agreed outcome — k2 tickets resolve <id> --answered \"<outcome>\"",
+            concat!("answered needs the agreed outcome — ", cli_name!(), " tickets resolve <id> --answered \"<outcome>\""),
         );
     }
     let full_id = match feedback::resolve_id_prefix(&b.id) {

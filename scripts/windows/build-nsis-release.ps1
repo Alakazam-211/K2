@@ -17,7 +17,11 @@ param(
     [string]$Target = 'D:\target',
     [string]$CargoHome = 'D:\cargo',
     [string]$RustupHome = 'D:\rustup',
-    [string]$Temp = 'D:\tmp'
+    [string]$Temp = 'D:\tmp',
+    # Cross-brand sign-in (0.46.20): a file holding the partner zone list,
+    # copied here by windows-nsis-build.sh from the release Mac's .env. Read
+    # into VITE_K2_SERVED_ZONES for vite:build, deleted at once, never printed.
+    [string]$ServedZonesFile = ''
 )
 $ErrorActionPreference = 'Stop'
 $Triple = 'x86_64-pc-windows-msvc'
@@ -76,7 +80,15 @@ $setup = Join-Path $nsisDir "K2_${Version}_x64-setup.exe"
 if (Test-Path $nsisDir) { Get-ChildItem $nsisDir -Filter 'K2_*_x64-setup.exe' | Remove-Item -Force }
 
 Run 'bun install' { bun install --frozen-lockfile }
+if ($ServedZonesFile -ne '') {
+    if (-not (Test-Path $ServedZonesFile)) { Fail "the partner zone list file is missing ($ServedZonesFile)" }
+    $env:VITE_K2_SERVED_ZONES = (Get-Content -Raw -Path $ServedZonesFile).Trim()
+    Remove-Item -Force $ServedZonesFile
+    if ([string]::IsNullOrWhiteSpace($env:VITE_K2_SERVED_ZONES)) { Fail 'the partner zone list file was empty' }
+    Write-Output 'partner zone list: set (value not printed)'
+}
 Run 'vite:build' { bun run vite:build }
+Remove-Item Env:VITE_K2_SERVED_ZONES -ErrorAction SilentlyContinue
 # The daemon and the document workers it starts from beside its own exe
 # (k2-export: exports; k2-deckrender: slide previews; k2-scenerender: 3D
 # previews), in one cargo call as on macOS (one feature resolution).

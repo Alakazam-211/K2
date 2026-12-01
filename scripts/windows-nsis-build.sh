@@ -143,14 +143,29 @@ for f in dfn3_ll.nnef.tar NOTICE LICENSE-MIT LICENSE-APACHE; do
 done
 echo "  DeepFilterNet3 weights staged."
 
+# ── The partner zone list (cross-brand sign-in, 0.46.20) ──
+# From this Mac's .env (release.sh sources it); required for a release app
+# (scripts/require-served-zones-build-env.sh, which never prints it). It
+# goes to the box as a file, never on a command line: the build reads it
+# into its own environment for vite and deletes it.
+# shellcheck source=scripts/require-served-zones-build-env.sh
+source "$PROJECT_DIR/scripts/require-served-zones-build-env.sh"
+require_served_zones_build_env
+( umask 077; printf '%s' "$VITE_K2_SERVED_ZONES" > "$STAGE/served-zones.txt" )
+"${SCP[@]}" "$STAGE/served-zones.txt" "${HOST}:D:/tmp/k2-served-zones.txt"
+rm -f "$STAGE/served-zones.txt"
+
 # ── Build ──
 echo "  Building on ${HOST} (several minutes)..."
 set +e
 "${SSH[@]}" "$HOST" \
-    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR}" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt" \
     2>&1 | tee "$STAGE/build.log"
 BUILD_RC=${PIPESTATUS[0]}
 set -e
+# The build deletes the zone list file when it reads it; if it stopped
+# before that, it goes now.
+"${SSH[@]}" "$HOST" "cmd /c \"del /Q D:\\tmp\\k2-served-zones.txt 2>nul & exit /b 0\"" || true
 if [ "$BUILD_RC" -ne 0 ] || ! grep -q "ALL_OK" "$STAGE/build.log"; then
     echo "ERROR: Windows NSIS build failed (rc=${BUILD_RC}). Tail of log:" >&2
     tail -40 "$STAGE/build.log" >&2 || true

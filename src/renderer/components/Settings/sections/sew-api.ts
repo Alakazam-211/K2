@@ -825,6 +825,8 @@ export type SewConfirmAction =
   | 'app-recording-owner'
   | 'recording-lock'
   | 'recording-policy'
+  // 0.46.20: turning on "Let other brands' apps sign in here" (no secretId).
+  | 'cross-brand-clients-on'
 
 /** `secretId` per action: the install id (or `none`) for the S29 steps;
  *  none for the owner handoff (the daemon takes it unbound). */

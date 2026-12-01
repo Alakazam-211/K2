@@ -22,9 +22,43 @@ fn programs_home(home: &Path) -> BTreeMap<String, String> {
     for d in [".local/bin", ".cargo/bin", ".bun/bin", ".bun/install/cache", ".npm/bin", ".npm/_cacache", "tools/bin"] {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
+    // The shared build caches the owner's builds run from.
+    for d in SHARED_CACHES {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+    }
+    std::fs::write(home.join(".cargo/config.toml"), "[net]\noffline = false\n").unwrap();
     std::fs::write(home.join(".local/bin/claude"), "#!/bin/sh\n").unwrap();
     let path = format!("{}:{}:{}:/usr/bin:/bin", home.join(".local/bin").display(), home.join(".npm/bin").display(), home.join("tools/bin").display());
     BTreeMap::from([("PATH".to_string(), path)])
+}
+
+/// The shared build and package caches a fenced session never writes.
+const SHARED_CACHES: &[&str] = &[".cargo/registry", ".cargo/git", "go/pkg/mod", ".cache/go-build", ".cache/pip", ".cache/uv", ".cache/yarn", ".cache/pnpm"];
+
+/// A fenced session builds into caches of its own (the fence's environment
+/// names them, under its agent's cache folder, which is read-write); the
+/// shared ones are read, never written; its CARGO_HOME keeps the owner's
+/// cargo config.
+#[test]
+fn a_fenced_session_builds_into_its_own_caches() {
+    let (root, home, k2, ws, tmp) = scratch_in(&std::env::temp_dir(), "cache");
+    let env = programs_home(&home);
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    prepare_harness_homes(&i);
+    let v = default_view_in(&i, &[]).expect("the view");
+    for d in SHARED_CACHES {
+        let p = home.join(d);
+        assert!(opens(&v, &p) && !writes(&v, &p), "the shared {d} is read, never written: {:?}", v.rw);
+    }
+    let cache = fence_cache_dir(&tmp);
+    assert!(writes(&v, &cache.join("cargo/registry")), "its own caches are read-write: {:?}", v.rw);
+    let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+    fence_env(&mut spec, &tmp);
+    for (var, sub) in FENCE_CACHE_ENV {
+        assert_eq!(spec.set.get(*var), Some(&s(&cache.join(sub))), "{var}");
+    }
+    assert_eq!(canon(&cache.join("cargo/config.toml")), canon(&home.join(".cargo/config.toml")), "its CARGO_HOME keeps the owner's cargo config");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn opens(v: &FenceView, p: &Path) -> bool {
@@ -85,8 +119,13 @@ fn a_fenced_process_cant_change_program_folders_on_a_real_kernel() {
     let (root, home, k2, ws, tmp) = scratch_in(&base, "ll");
     let env = programs_home(&home);
     let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    prepare_harness_homes(&i);
     let view = default_view_in(&i, &[]).expect("the view");
-    let ops: Vec<(&str, PathBuf, bool)> = vec![
+    let cache = fence_cache_dir(&tmp);
+    let mut ops: Vec<(&str, PathBuf, bool)> = SHARED_CACHES.iter().map(|d| ("create", home.join(d).join("entry"), false)).collect();
+    ops.push(("create", cache.join("cargo/entry"), true));
+    ops.push(("read", cache.join("cargo/config.toml"), true));
+    ops.extend(vec![
         ("read", home.join(".local/bin/claude"), true),
         ("append", home.join(".local/bin/claude"), false),
         ("create", home.join(".local/bin/codex"), false),
@@ -94,7 +133,7 @@ fn a_fenced_process_cant_change_program_folders_on_a_real_kernel() {
         ("create", home.join("tools/bin/codex"), false),
         ("create", home.join(".bun/install/cache/pkg"), false),
         ("create", home.join(".npm/_cacache/entry"), true),
-    ];
+    ]);
     let ops_json: Vec<(String, PathBuf)> = ops.iter().map(|(k, p, _)| (k.to_string(), p.clone())).collect();
     let results = root.join("results");
     let out = std::process::Command::new(std::env::current_exe().unwrap())

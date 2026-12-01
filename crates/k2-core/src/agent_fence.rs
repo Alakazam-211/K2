@@ -146,22 +146,51 @@ pub const HOME_RO: &[&str] = &[
 ];
 
 /// Folders under `$HOME` that hold programs the agent CLIs or the person
-/// run (installs, tool managers, their shims and versions): read-only to a
-/// fenced session, and no read-write rule may reach into them (one that
-/// would is left out, one holding one is opened around it), so an agent
-/// can't swap a program another session starts. Every `PATH` entry under
-/// `$HOME` at view-build time counts too ([`program_dirs`]).
+/// run (installs, tool managers, their shims and versions, and the caches
+/// installs hard-link from), or that the owner's builds run from (the
+/// shared build and package caches: a fenced session has its own,
+/// [`FENCE_CACHE_ENV`]): read-only to a fenced session, and no read-write
+/// rule may reach into them (one that would is left out, one holding one is
+/// opened around it), so an agent can't swap a program another session
+/// starts or a build later runs. Every `PATH` entry under `$HOME` at
+/// view-build time counts too ([`program_dirs`]).
 pub const HOME_PROGRAMS: &[&str] = &[
     ".local/bin", ".cargo/bin", ".rustup", ".bun", ".deno", ".nvm", ".pyenv", ".volta", ".asdf", ".npm-global",
     ".local/share/pnpm", ".local/share/fnm", ".fnm", ".nodenv", ".rbenv", ".goenv", ".local/share/mise", "go/bin",
-    ".dotnet/tools", ".local/share/uv/tools", ".sdkman",
+    ".dotnet/tools", ".local/share/uv/tools", ".sdkman", ".cache/uv", ".cargo/registry", ".cargo/git", "go/pkg/mod",
+    ".cache/go-build", ".cache/pip", ".cache/yarn", ".cache/pnpm",
 ];
 
-/// Shared build caches, read-write (plan Q6: yes for one owner's agents).
-pub const HOME_CACHES_RW: &[&str] = &[
-    ".cargo/registry", ".cargo/git", ".npm", ".bun/install/cache", ".cache/pip", ".cache/uv", ".cache/go-build",
-    "go/pkg/mod", ".cache/pnpm", ".local/share/pnpm/store", ".cache/yarn",
+/// Shared caches a fenced session still writes: only npm's, whose entries
+/// are checked against their hash on every read. Every other build or
+/// package cache the owner's builds and tools run from is the session's
+/// own ([`FENCE_CACHE_ENV`]).
+pub const HOME_CACHES_RW: &[&str] = &[".npm"];
+
+/// The build and package caches a fenced session gets of its own, under
+/// its agent's cache folder ([`fence_cache_dir`]), by environment (variable,
+/// sub-folder): the shared ones (`~/.cargo/registry` and `git`, Go's module
+/// and build caches, pip's, uv's, yarn's, pnpm's store and cache, bun's)
+/// are never written from inside the fence, since the owner's builds and
+/// tools run what they hold. `CARGO_HOME` is the agent's own folder with
+/// a link to the owner's `config.toml` ([`prepare_harness_homes`]).
+pub const FENCE_CACHE_ENV: &[(&str, &str)] = &[
+    ("CARGO_HOME", "cargo"),
+    ("GOMODCACHE", "go-mod"),
+    ("GOCACHE", "go-build"),
+    ("PIP_CACHE_DIR", "pip"),
+    ("UV_CACHE_DIR", "uv"),
+    ("YARN_CACHE_FOLDER", "yarn"),
+    ("npm_config_store_dir", "pnpm-store"),
+    ("npm_config_cache_dir", "pnpm-cache"),
+    ("BUN_INSTALL_CACHE_DIR", "bun"),
 ];
+
+/// The agent's own cache folder: `cache` beside its private temp dir
+/// (`~/.k2/agents/<workspace>/cache`).
+pub fn fence_cache_dir(tmp_dir: &Path) -> PathBuf {
+    tmp_dir.parent().unwrap_or(tmp_dir).join("cache")
+}
 
 /// Claude Code's config folder variable (a slot, or the tool's own home).
 const CLAUDE_VAR: &str = "CLAUDE_CONFIG_DIR";
@@ -171,7 +200,7 @@ const CLAUDE_VAR: &str = "CLAUDE_CONFIG_DIR";
 /// holds every workspace's `projects/<name>`), so it can't make a new entry
 /// there; [`prepare_claude_home`] makes these first.
 pub const CLAUDE_SESSION_DIRS: &[&str] =
-    &["todos", "shell-snapshots", "statsig", "session-env", "file-history", "plans", "debug", "ide", "paste-cache", "sessions"];
+    &["todos", "shell-snapshots", "statsig", "session-env", "file-history", "plans", "debug", "paste-cache", "sessions"];
 
 /// The longest project folder name Claude Code uses as is; a longer one
 /// gets a hash added, which K2 doesn't compute, so nothing is opened.
@@ -182,15 +211,18 @@ pub const CLAUDE_PROJECT_NAME_MAX: usize = 200;
 /// sessions run (settings, hooks, plugins with their hooks and MCP servers,
 /// `.claude.json`'s MCP servers) and what steers them (skills, agents,
 /// commands, `CLAUDE.md`), as a slot's links to the shared ones already are,
-/// and a local install (`local`: the program other sessions run).
+/// a local install (`local`: the program other sessions run), and the files
+/// each session sources before its commands (`shell-snapshots`,
+/// `session-env`: shared by every session). `ide` (IDE connection tokens)
+/// isn't opened at all.
 pub const CLAUDE_READ_ONLY_ENTRIES: &[&str] =
-    &["settings.json", "settings.local.json", "hooks", "plugins", "skills", "agents", "commands", "CLAUDE.md", ".claude.json", "local"];
+    &["settings.json", "settings.local.json", "hooks", "plugins", "skills", "agents", "commands", "CLAUDE.md", ".claude.json", "local", "shell-snapshots", "session-env"];
 
 /// Entries of a Codex home (`~/.codex` or a slot) a fenced session only
 /// reads: what sets the commands other sessions run (`config.toml`'s notify
 /// and MCP servers, `hooks.json`, plugins, rules) and what steers them
 /// (skills, prompts, `AGENTS.md`), as a slot's links to them already are.
-pub const CODEX_READ_ONLY_ENTRIES: &[&str] = &["config.toml", "hooks.json", "plugins", "rules", "skills", "prompts", "AGENTS.md"];
+pub const CODEX_READ_ONLY_ENTRIES: &[&str] = &["config.toml", "hooks.json", "plugins", "rules", "skills", "prompts", "AGENTS.md", "shell_snapshots"];
 
 /// Folders Codex writes in its home. A fenced session opens that home's
 /// entries one by one (so its settings can be read-only), so it can't make
@@ -388,6 +420,8 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     for rel in HOME_CACHES_RW {
         v.rw.push(s(&i.home.join(rel)));
     }
+    // Its own build and package caches (FENCE_CACHE_ENV).
+    v.rw.push(s(&fence_cache_dir(i.tmp_dir)));
     // The CLI and the daemon's port (never the token files), and K2's own
     // hook scripts (notify, status line), read and run, when the folder
     // holds only plain files of this user's (no links, no folders).
@@ -918,7 +952,7 @@ fn claude_home_rules(i: &ViewInputs, dir: &Path, v: &mut FenceView) {
         let mut kids: Vec<std::fs::DirEntry> = rd.flatten().collect();
         kids.sort_by_key(|e| e.file_name());
         for e in kids {
-            if e.file_name() == "projects" || e.file_type().map_or(true, |t| t.is_symlink()) {
+            if e.file_name() == "projects" || e.file_name() == "ide" || e.file_type().map_or(true, |t| t.is_symlink()) {
                 continue;
             }
             let read_only = e.file_name().to_str().is_some_and(|n| CLAUDE_READ_ONLY_ENTRIES.contains(&n));
@@ -967,6 +1001,7 @@ pub fn prepare_claude_home(i: &ViewInputs) {
 /// reached through one of a slot's links gets its files beside its target).
 pub fn prepare_harness_homes(i: &ViewInputs) {
     prepare_claude_home(i);
+    prepare_cache_dir(i);
     let slots = i.k2_home.join("llm-accounts");
     for (var, default_dir, _) in HARNESS_HOMES {
         let Some((_, dirs)) = carved_home(var) else { continue };
@@ -999,6 +1034,42 @@ pub fn prepare_harness_homes(i: &ViewInputs) {
                 }
             }
         }
+    }
+}
+
+/// The agent's own cache folder ([`fence_cache_dir`], owner-only) with its
+/// `CARGO_HOME` (`cargo/`), whose `config.toml` links to the owner's
+/// (`~/.cargo/config.toml`, read-only inside the fence) when there is one,
+/// so the agent's cargo keeps the owner's settings. Nothing through a link.
+fn prepare_cache_dir(i: &ViewInputs) {
+    let cache = fence_cache_dir(i.tmp_dir);
+    let cargo = cache.join("cargo");
+    let made = (|| -> std::io::Result<()> {
+        for d in [&cache, &cargo] {
+            match std::fs::symlink_metadata(d) {
+                Ok(m) if m.file_type().is_symlink() => return Err(std::io::Error::other(format!("{} is a link", d.display()))),
+                Ok(_) => {}
+                Err(_) => {
+                    let mut b = std::fs::DirBuilder::new();
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::DirBuilderExt;
+                        b.mode(0o700);
+                    }
+                    b.create(d)?;
+                }
+            }
+        }
+        let owners = i.home.join(".cargo/config.toml");
+        let link = cargo.join("config.toml");
+        if owners.is_file() && std::fs::symlink_metadata(&link).is_err() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&owners, &link)?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = made {
+        crate::log_debug!("[agents] fence view: the agent's cache folder {}: {e}", cache.display());
     }
 }
 
@@ -1164,10 +1235,15 @@ pub fn slot_links(slot: &Path, tool_home: &Path, var: &str) -> Vec<(PathBuf, boo
 pub const FENCE_ENV_DROP: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "DBUS_SESSION_BUS_ADDRESS"];
 
 /// The fence's environment, as the helper applies it: the drops above,
-/// and the private temp dir as `TMPDIR`.
+/// the private temp dir as `TMPDIR`, and its own build and package caches
+/// ([`FENCE_CACHE_ENV`]).
 pub fn fence_env(spec: &mut ExecSpec, tmp_dir: &Path) {
     spec.unset.extend(FENCE_ENV_DROP.iter().map(|k| k.to_string()));
     spec.set.insert("TMPDIR".into(), s(tmp_dir));
+    let cache = fence_cache_dir(tmp_dir);
+    for (var, sub) in FENCE_CACHE_ENV {
+        spec.set.insert(var.to_string(), s(&cache.join(sub)));
+    }
 }
 
 // ── Landlock (raw syscalls; ABI 1–5) ──────────────────────────────────

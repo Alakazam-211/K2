@@ -23,10 +23,10 @@ fn scratch_in(base: &Path, tag: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf, Pa
 /// A Codex home at `dir` as Codex leaves it: its settings, hooks, plugins,
 /// rules and skills, a login, conversations and a state database.
 fn codex_dir(dir: &Path) {
-    for d in ["plugins", "rules", "skills", "sessions"] {
+    for d in ["plugins", "rules", "skills", "sessions", "shell_snapshots"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
     }
-    for (f, body) in [("config.toml", "model = \"m\"\n"), ("hooks.json", "{}"), ("auth.json", "{}"), ("history.jsonl", ""), ("state_5.sqlite", "")] {
+    for (f, body) in [("config.toml", "model = \"m\"\n"), ("hooks.json", "{}"), ("auth.json", "{}"), ("history.jsonl", ""), ("state_5.sqlite", ""), ("shell_snapshots/s.sh", "true\n")] {
         std::fs::write(dir.join(f), body).unwrap();
     }
 }
@@ -147,6 +147,7 @@ fn a_fenced_process_only_reads_codex_settings_on_a_real_kernel() {
         ("create", shared.join("sessions/rollout.jsonl"), true),
         ("append", shared.join("state_5.sqlite-wal"), true),
         ("create", shared.join("log/codex.log"), true),
+        ("append", shared.join("shell_snapshots/s.sh"), false),
     ];
     let ops_json: Vec<(String, PathBuf)> = ops.iter().map(|(k, p, _)| (k.to_string(), p.clone())).collect();
     let results = root.join("results");
@@ -217,7 +218,7 @@ fn fenced_codex_runs_turns_on_a_real_kernel() {
     std::fs::create_dir_all(shared.join("sessions")).unwrap();
     let ws_key = serde_json::to_string(&s(&canon(&ws))).unwrap();
     let config = format!(
-        "model = \"stub-model\"\nmodel_provider = \"stub\"\n\n[model_providers.stub]\nname = \"stub\"\nbase_url = \"{stub}/v1\"\nenv_key = \"K2_TEST_STUB_KEY\"\nwire_api = \"responses\"\n\n[projects.{ws_key}]\ntrust_level = \"trusted\"\n"
+        "model = \"stub-model\"\nmodel_provider = \"stub\"\napproval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n\n[model_providers.stub]\nname = \"stub\"\nbase_url = \"{stub}/v1\"\nenv_key = \"K2_TEST_STUB_KEY\"\nwire_api = \"responses\"\n\n[projects.{ws_key}]\ntrust_level = \"trusted\"\n"
     );
     std::fs::write(shared.join("config.toml"), &config).unwrap();
     std::fs::write(shared.join("hooks.json"), "{}").unwrap();
@@ -241,7 +242,7 @@ fn fenced_codex_runs_turns_on_a_real_kernel() {
     let mut said_all = String::new();
     let turns: [Vec<&str>; 3] = [
         vec!["exec", "--skip-git-repo-check", "turn one"],
-        vec!["exec", "--skip-git-repo-check", "resume", "--last", "turn two"],
+        vec!["exec", "--skip-git-repo-check", "resume", "--last", "turn two: run the tool"],
         vec!["exec", "--skip-git-repo-check", "resume", "--last", "turn three"],
     ];
     for (n, turn) in turns.iter().enumerate() {
@@ -266,6 +267,9 @@ fn fenced_codex_runs_turns_on_a_real_kernel() {
         said_all.push_str(&said);
     }
     assert!(count_files(&shared.join("sessions")) > sessions_before, "the fenced turns wrote their conversation under sessions/");
+    // Turn two ran a shell command (Codex's shell, with its snapshot) and the
+    // output is in the conversation.
+    assert!(files_hold(&shared.join("sessions"), "tool-ran-ok"), "the shell tool ran fenced");
     assert_eq!(std::fs::read_to_string(shared.join("config.toml")).unwrap(), config, "config.toml is unchanged");
     assert_eq!(std::fs::read_to_string(shared.join("hooks.json")).unwrap(), "{}", "hooks.json is unchanged");
     let mut logs = String::new();
@@ -284,4 +288,18 @@ fn fenced_codex_runs_turns_on_a_real_kernel() {
 fn count_files(dir: &Path) -> usize {
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     rd.flatten().map(|e| if e.path().is_dir() { count_files(&e.path()) } else { 1 }).sum()
+}
+
+/// Does any file under `dir`, at any depth, hold `needle`?
+#[cfg(target_os = "linux")]
+fn files_hold(dir: &Path, needle: &str) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        if p.is_dir() {
+            files_hold(&p, needle)
+        } else {
+            std::fs::read_to_string(&p).is_ok_and(|t| t.contains(needle))
+        }
+    })
 }

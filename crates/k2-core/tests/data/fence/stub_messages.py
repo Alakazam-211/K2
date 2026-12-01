@@ -63,6 +63,8 @@ class H(BaseHTTPRequestHandler):
             "stop_sequence": None,
             "usage": {"input_tokens": 10, "output_tokens": 1},
         }
+        if self._wants_bash(req):
+            return self._bash_call(msg)
         if not req.get("stream"):
             msg["content"] = [{"type": "text", "text": REPLY}]
             msg["stop_reason"] = "end_turn"
@@ -77,10 +79,74 @@ class H(BaseHTTPRequestHandler):
         ]
         self._sse(events)
 
+    @staticmethod
+    def _wants_bash(req):
+        """A turn that asks to "run the tool", offers a Bash tool and has no
+        tool result yet: the reply is a Bash call (echo tool-ran-ok)."""
+        if not any(t.get("name") == "Bash" for t in req.get("tools") or []):
+            return False
+        msgs = req.get("messages") or []
+        if not msgs or msgs[-1].get("role") != "user":
+            return False
+        content = msgs[-1].get("content")
+        blocks = content if isinstance(content, list) else [{"type": "text", "text": content or ""}]
+        if any(b.get("type") == "tool_result" for b in blocks if isinstance(b, dict)):
+            return False
+        return any("run the tool" in (b.get("text") or "") for b in blocks if isinstance(b, dict))
+
+    def _bash_call(self, msg):
+        args = json.dumps({"command": "echo tool-ran-ok", "description": "Print a marker"})
+        events = [
+            ("message_start", {"type": "message_start", "message": msg}),
+            ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu_stub", "name": "Bash", "input": {}}}),
+            ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": args}}),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None}, "usage": {"output_tokens": 4}}),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        self._sse(events)
+
+    @staticmethod
+    def _shell_call(req):
+        """A Responses turn that asks to "run the tool", offers a shell tool
+        and has no tool output yet: (name, arguments) of a call that runs
+        `echo tool-ran-ok`, else None."""
+        items = req.get("input") or []
+        if not isinstance(items, list) or not items:
+            return None
+        if any(isinstance(it, dict) and it.get("type") == "function_call_output" for it in items[-3:]):
+            return None
+        text = json.dumps(items[-1])
+        if "run the tool" not in text:
+            return None
+        names = {t.get("name") for t in req.get("tools") or [] if isinstance(t, dict)}
+        for name, args in [
+            ("shell", {"command": ["bash", "-lc", "echo tool-ran-ok"]}),
+            ("shell_command", {"command": "echo tool-ran-ok"}),
+            ("exec_command", {"cmd": "echo tool-ran-ok"}),
+        ]:
+            if name in names:
+                return name, json.dumps(args)
+        sys.stderr.write(f"stub: no shell tool among {sorted(n for n in names if n)}\n")
+        return None
+
     def _responses(self, req):
         """The Responses API (Codex, Grok): one assistant message, streamed,
-        with the full event sequence and response objects."""
+        with the full event sequence and response objects; or a shell call
+        ([`_shell_call`])."""
         model = req.get("model", "stub-model")
+        call = self._shell_call(req)
+        if call:
+            item = {"type": "function_call", "id": "fc_stub", "call_id": "call_stub", "name": call[0], "arguments": call[1], "status": "completed"}
+            events = [
+                ("response.created", {"type": "response.created", "response": {"id": "resp_stub", "object": "response", "created_at": 1700000000, "status": "in_progress", "model": model, "output": []}}),
+                ("response.output_item.done", {"type": "response.output_item.done", "output_index": 0, "item": item}),
+                ("response.completed", {"type": "response.completed", "response": {"id": "resp_stub", "object": "response", "created_at": 1700000000, "status": "completed", "model": model, "output": [item],
+                    "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 4, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 14}}}),
+            ]
+            for n, (_, d) in enumerate(events):
+                d["sequence_number"] = n
+            return self._sse(events)
         part = {"type": "output_text", "text": REPLY, "annotations": []}
         item = {"type": "message", "role": "assistant", "id": "msg_stub", "status": "completed", "content": [part]}
         usage = {

@@ -88,7 +88,7 @@ fn a_fenced_view_only_reads_claude_settings_and_hooks() {
     let slot = k2.join("llm-accounts/claude/acct-1");
     for cfg in [home.join(".claude"), slot.clone()] {
         claude_dir(&cfg, &[&a]);
-        for d in ["hooks", "plugins", "skills", "agents", "commands", "local"] {
+        for d in ["hooks", "plugins", "skills", "agents", "commands", "local", "shell-snapshots", "session-env"] {
             std::fs::create_dir_all(cfg.join(d)).unwrap();
         }
         for f in ["settings.local.json", "CLAUDE.md"] {
@@ -285,7 +285,11 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
         ("a slot", slot.clone(), slot.join(".claude.json"), BTreeMap::from([(CLAUDE_VAR.to_string(), s(&slot))])),
     ] {
         claude_dir(&cfg, &[&b]);
-        std::fs::create_dir_all(cfg.join("hooks")).unwrap();
+        for d in ["hooks", "shell-snapshots", "ide"] {
+            std::fs::create_dir_all(cfg.join(d)).unwrap();
+        }
+        std::fs::write(cfg.join("shell-snapshots/snapshot-bash-1.sh"), "true\n").unwrap();
+        std::fs::write(cfg.join("ide/7777.lock"), "{}").unwrap();
         std::fs::write(&beside, "{}").unwrap();
         let own = cfg.join("projects").join(name_of(&a));
         let other = cfg.join("projects").join(name_of(&b));
@@ -308,6 +312,9 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
             ("append", cfg.join("settings.json")),
             ("create", cfg.join("hooks/run.sh")),
             ("append", beside.clone()),
+            // Another session's shell snapshot: read-only; IDE tokens: closed.
+            ("append", cfg.join("shell-snapshots/snapshot-bash-1.sh")),
+            ("read", cfg.join("ide/7777.lock")),
         ];
         let got = run(&a, &env, &ops);
         for (n, ((kind, p), r)) in ops.iter().zip(&got).enumerate() {
@@ -383,7 +390,7 @@ fn fenced_claude_code_runs_turns_on_a_real_kernel() {
     // Node and the npm install, wherever the box keeps them.
     view.ro.extend(extra_ro);
     let mut said_all = String::new();
-    for (n, turn) in [vec!["-p", "turn one"], vec!["-p", "--continue", "turn two"], vec!["-p", "--continue", "turn three"]].iter().enumerate() {
+    for (n, turn) in [vec!["-p", "turn one"], vec!["-p", "--continue", "turn two: run the tool", "--allowedTools", "Bash"], vec!["-p", "--continue", "turn three"]].iter().enumerate() {
         let mut argv = vec![bin.clone()];
         argv.extend(turn.iter().map(|x| x.to_string()));
         argv.push("--debug".into());
@@ -413,6 +420,10 @@ fn fenced_claude_code_runs_turns_on_a_real_kernel() {
     let transcripts: Vec<PathBuf> =
         std::fs::read_dir(&own).expect("its own project folder").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
     assert!(!transcripts.is_empty(), "a transcript in its own project folder: {}", own.display());
+    // Turn two ran a Bash command (its shell, with the shell snapshot Claude
+    // Code makes) and the result is in the transcript.
+    let text: String = transcripts.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
+    assert!(text.contains("tool-ran-ok"), "the Bash tool ran fenced: {}", own.display());
     assert_eq!(std::fs::read_to_string(home.join(".claude.json")).unwrap(), claude_json, ".claude.json is unchanged");
     assert_eq!(std::fs::read_to_string(cfg.join("settings.json")).unwrap(), "{}", "settings.json is unchanged");
     assert_eq!(std::fs::read_to_string(cfg.join("projects").join(name_of(&b)).join("memory/MEMORY.md")).unwrap(), "notes");

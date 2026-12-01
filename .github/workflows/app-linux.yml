@@ -14,8 +14,9 @@
 # The tauri beforeBuildCommand runs `vite:build` + scripts/fetch-frpc.sh,
 # which on Linux downloads the pinned frp release from GitHub, verifies
 # its sha256 against the release manifest, and stages the frpc sidecar
-# for the target triple. No secrets required: Linux bundles are unsigned
-# today (apt-repo GPG signing is a separate, maintainer-keyed step).
+# for the target triple. Linux bundles are unsigned today (apt-repo GPG
+# signing is a separate, maintainer-keyed step). One secret: K2_SERVED_ZONES,
+# the partner zone list Vite bakes into the app (cross-brand sign-in).
 
 name: app-linux
 
@@ -120,10 +121,22 @@ jobs:
                  "$TARGET_DIR/release/bundle/appimage" \
                  dist-linux
 
+      # Cross-brand sign-in (0.46.20): a release app needs the partner zone
+      # list. It is the repository secret K2_SERVED_ZONES (never in the
+      # repo; GitHub masks it in logs). Without it this release build stops
+      # here (fail closed); the guard prints only how many zones it holds.
+      - name: Check the partner zone list
+        env:
+          VITE_K2_SERVED_ZONES: ${{ secrets.K2_SERVED_ZONES }}
+        run: |
+          source scripts/require-served-zones-build-env.sh
+          require_served_zones_build_env
+
       # beforeBuildCommand handles vite:build + fetch-frpc (sidecar).
       - name: Build Linux bundles (deb, rpm, AppImage)
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1" # linuxdeploy without FUSE
+          VITE_K2_SERVED_ZONES: ${{ secrets.K2_SERVED_ZONES }}
         # The path mappings every Linux builder uses (K2 Compute's
         # build-linux-app.sh too), so the two can build the same bytes.
         run: |

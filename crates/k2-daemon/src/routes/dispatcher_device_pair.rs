@@ -276,4 +276,28 @@ mod tests {
         assert_eq!(Ingress::Lan.for_desktop(lan), Ingress::Lan);
         assert_eq!(Ingress::Loopback.for_desktop(loopback), Ingress::Loopback);
     }
+
+    /// 0.46.20 (M1): a request through the tunnel is never this computer for
+    /// remote desktop, even though the tunnel's own listener sees its local
+    /// relay client as a loopback socket peer.
+    #[test]
+    fn a_tunnel_request_is_never_this_computer_for_remote_desktop() {
+        use super::super::TlsOrigin;
+        let peers = [
+            Some(std::net::IpAddr::from([127, 0, 0, 1])),
+            Some(std::net::IpAddr::from(std::net::Ipv6Addr::LOCALHOST)),
+            Some(std::net::IpAddr::from([192, 168, 1, 20])),
+            None,
+        ];
+        for tls in [TlsOrigin::Daemon, TlsOrigin::Upstream] {
+            let tunnel = Ingress::Tunnel { tls };
+            for peer in peers {
+                assert_eq!(
+                    tunnel.for_desktop(peer),
+                    tunnel,
+                    "the tunnel stays the tunnel ({tls:?}, peer {peer:?})"
+                );
+            }
+        }
+    }
 }

@@ -5,7 +5,9 @@
 //! - Whether the family exists: the owner's probe over TCP, the pages'
 //!   probe with a passport (cell socket or TCP), `beta` with no probe;
 //!   off (`"enabled": false`, a refusal, not JSON, no answer in time, no
-//!   daemon) is the unknown command and the daily tier, exit 1.
+//!   daemon): the off lines (0.46.20, never the unknown command), on
+//!   stderr with exit 3, or for a help line (no words, help, -h) on stdout
+//!   with exit 0.
 //! - Every verb: `request` (and `ask`) with its words and every answer
 //!   shape (asked, a dry run, already asked, already on, recently denied,
 //!   each status's exit, the permission card's closing line, not JSON, a
@@ -106,12 +108,12 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 1,
             ),
             case(
-                "off: an unknown command",
+                "off: it says so, exit 3 (0.46.20; was the unknown command)",
                 &["request", "x", "--why", "w"],
                 &[],
                 vec![ok(OFF)],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -120,7 +122,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 &[],
                 vec![Reply::Answer(403, PERMISSION_ASK.into())],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -129,7 +131,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 &[],
                 vec![ok("enabled")],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -138,7 +140,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 &[],
                 vec![ok(r#"{"enabled":1}"#)],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -147,7 +149,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 &[],
                 vec![Reply::Answer(201, ON.into())],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -156,7 +158,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 &[],
                 vec![Reply::Hang(Duration::from_secs(3))],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -165,7 +167,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
                 &[],
                 vec![Reply::Close],
                 owner_and_port,
-                1,
+                3,
                 1,
             ),
             case(
@@ -186,7 +188,7 @@ fn the_family_exists_only_when_the_probe_says_so() {
         &[("K2_PORT", port.as_str())],
         vec![],
         owner_only,
-        1,
+        3,
         0,
     ));
 }
@@ -221,7 +223,7 @@ fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
                 &[("K2_HOST", "localhost")],
                 vec![ok(OFF)],
                 owner_and_port,
-                1,
+                0,
                 1,
             ),
             case(
@@ -239,7 +241,7 @@ fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
                 &[("K2_HOST", "::1")],
                 vec![],
                 owner_and_port,
-                1,
+                0,
                 0,
             ),
             case(
@@ -248,7 +250,7 @@ fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
                 &[("K2_HOST", "::1")],
                 vec![],
                 owner_and_port,
-                1,
+                3,
                 0,
             ),
             case(
@@ -257,7 +259,7 @@ fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
                 &[("K2_HOST", "fe80::1")],
                 vec![],
                 owner_and_port,
-                1,
+                0,
                 0,
             ),
             case(
@@ -266,7 +268,7 @@ fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
                 &[("K2_HOST", "https://h.example")],
                 vec![],
                 owner_and_port,
-                1,
+                0,
                 0,
             ),
         ],
@@ -284,7 +286,7 @@ fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
             &[("K2_HOST", host)],
             vec![],
             owner_and_port,
-            1,
+            0,
             0,
         );
         rig.binary(&c, false);
@@ -1160,12 +1162,12 @@ fn in_a_session() {
             with(
                 h(&[("K2_HOOK_SOCK", "{sock}")]),
                 case(
-                    "off in a session: the daily tier asks about reports too",
+                    "off in a session: it says so, and asks whether agents may report",
                     &["status"],
                     &[],
                     vec![ok(OFF), ok(r#"{"agents":false,"senderKind":"agent"}"#)],
                     port_only,
-                    1,
+                    3,
                     2,
                 ),
             ),
@@ -1435,14 +1437,14 @@ fn the_help_lines_are_the_family_s() {
                 &["agent", "--help"],
                 &["agent", "-h"],
             ),
-            // Off: the unknown command and the daily tier.
+            // Off (0.46.20): a help line prints the off lines on stdout, exit 0.
             case(
                 n("off"),
                 line(&["status", "--help"], &["status", "-h"]),
                 &[],
                 vec![ok(OFF)],
                 owner_and_port,
-                1,
+                0,
                 1,
             ),
             case(
@@ -1451,7 +1453,7 @@ fn the_help_lines_are_the_family_s() {
                 &[],
                 vec![ok(OFF)],
                 owner_and_port,
-                1,
+                0,
                 1,
             ),
             // No daemon: off.
@@ -1461,12 +1463,12 @@ fn the_help_lines_are_the_family_s() {
                 &[],
                 vec![Reply::Close],
                 owner_and_port,
-                1,
+                0,
                 1,
             ),
             // An agent: the passport's probe on the cell socket; on, the
-            // usage, or a person's verb refused; off, the daily tier asks
-            // about reports too.
+            // usage, or a person's verb refused; off, the off lines, after
+            // asking whether agents may report.
             with(
                 h(&[("K2_HOOK_SOCK", "{sock}")]),
                 case(
@@ -1499,7 +1501,7 @@ fn the_help_lines_are_the_family_s() {
                     &[],
                     vec![ok(OFF), ok(r#"{"agents":true,"senderKind":"agent"}"#)],
                     port_only,
-                    1,
+                    0,
                     2,
                 ),
             ),
@@ -1621,12 +1623,12 @@ fn the_probe_under_a_latin1_setting() {
                     latin1_reader(
                         false,
                         case(
-                            "off: an unknown command",
+                            "off: it says so, exit 3 (0.46.20; was the unknown command)",
                             &["request", "x", "--why", "w"],
                             &[],
                             vec![ok(OFF)],
                             owner_and_port,
-                            1,
+                            3,
                             1,
                         ),
                     ),
@@ -1641,7 +1643,7 @@ fn the_probe_under_a_latin1_setting() {
                             &[],
                             vec![ok("enabled")],
                             owner_and_port,
-                            1,
+                            3,
                             1,
                         ),
                     ),

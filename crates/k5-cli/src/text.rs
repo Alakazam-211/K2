@@ -134,7 +134,7 @@ macro_rules! family {
 /// `permission` ([`crate::families::permission`]): `cmd_permission` asks
 /// whether the family exists first (the owner token over TCP for the
 /// owner, the passport's probe for an agent; `beta` with no probe for the
-/// owner), and off is `Unknown command: permission` and the daily tier.
+/// owner), and off is the off lines on stdout, exit 0 (0.46.20).
 /// On, help wins (`_permission_cmd`'s `_wants_help`): the usage, and
 /// nothing sent but the probe.
 ///

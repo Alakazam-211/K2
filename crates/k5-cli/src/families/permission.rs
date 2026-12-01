@@ -14,11 +14,11 @@
 //!    - else the same GET over TCP with the owner token ([`OwnerProbe`]).
 //!
 //!    On only for a 200 whose JSON says `"enabled": true` (a refused try
-//!    first is off, as the cards probe reads it). Off, the command is
-//!    unknown: `Unknown command: permission` on stderr, then the daily tier
-//!    on stdout with cards off (the shell's cached answer) and the
-//!    send-feedback block as `_sf_agents_off_here` decides
-//!    ([`crate::feedback_optin`]), exit 1.
+//!    first is off, as the cards probe reads it). Off (0.46.20), the verb
+//!    still exists: [`off_lines`] say what is off, who turns it on and what
+//!    to do meanwhile (the send-feedback line as `_sf_agents_off_here`
+//!    decides, [`crate::feedback_optin`]), on stderr with exit 3, or for a
+//!    help line on stdout with exit 0.
 //! 3. In a session with a passport, the passport is the TCP token too (the
 //!    shell's `TOKEN="$SCOPED_TOKEN"`): the client never holds both.
 //! 4. The verb ([`parse`]), then its requests: `cli_send_json`
@@ -697,9 +697,8 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     } else {
         Probe::Owner(OwnerProbe::new(&settings, &env, would_refuse())?)
     };
-    // The help the shell prints when the family doesn't exist.
+    // Whether the off lines name send-feedback (`_sf_agents_off_here`).
     let feedback = feedback_optin::ask(&env, &pre, would_refuse)?;
-    crate::pages::daily_text(false, false)?;
     let (on, tiers) = match probe {
         Probe::None => (true, false),
         Probe::Cards(ask) => cards::on_tiers(ask),
@@ -717,11 +716,21 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         }
     }
     if !on {
-        out::stderr_line("Unknown command: permission");
-        let hidden = feedback_optin::hidden(feedback);
-        let text = crate::pages::daily_text(false, hidden)?;
-        let _ = out::stdout(&text);
-        return Some(Exit::Error);
+        // `_permission_off`: the lines, a help line's on stdout (exit 0),
+        // else on stderr (exit 3).
+        let help = words.is_empty()
+            || words.first() == Some(&"help")
+            || words.iter().take_while(|w| **w != "--").any(|w| matches!(*w, "-h" | "--help"));
+        let text = off_lines(has_passport, has_passport && !feedback_optin::hidden(feedback));
+        return Some(if help {
+            match out::stdout(&text) {
+                Ok(()) => Exit::Ok,
+                Err(e) => out::after_stdout_error(&e),
+            }
+        } else {
+            let _ = out::write_flushed(&mut std::io::stderr().lock(), text.as_bytes());
+            Exit::Refused
+        });
     }
     let ask = parse(&words, has_passport);
     let settings = Settings {
@@ -729,6 +738,36 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         ..settings
     };
     Some(run_ask(args, ask, &settings))
+}
+
+/// `_permission_off`'s lines (0.46.20, agent feedback 983bce27 and
+/// 2ccee574): the family is off for this caller, so the verb says what is
+/// off, who turns it on and what to do meanwhile, never "Unknown command".
+/// `agent`: a session passport (it can't tell which switch is off, so both
+/// are named); `feedback`: agents may send feedback here.
+pub fn off_lines(agent: bool, feedback: bool) -> String {
+    let c = cli_name!();
+    let p = product_name!();
+    if agent {
+        let mut s = format!(
+            "Error: permission cards are off for this agent, so {c} permission has no card to send.\n\
+             \x20 Either this server's \"Permission cards (Beta)\" switch is off (the owner turns it on:\n\
+             \x20 {c} permission beta on), or this agent's \"Let this agent ask for permission\" switch is\n\
+             \x20 off (the owner or an admin turns it on: Settings \u{2192} Access \u{2192} Permission Cards, or\n\
+             \x20 {c} permission agent <workspace> on from a terminal outside {p}).\n\
+             Meanwhile, ask your person: {c} tickets ask \"<what you need, and why>\" (they answer in {p}).\n"
+        );
+        if feedback {
+            s.push_str(&format!("A problem with {p} itself: {c} send-feedback.\n"));
+        }
+        s
+    } else {
+        format!(
+            "Error: permission cards are off on this server (or {p} didn't answer), so {c} permission has\n\
+             \x20 nothing to do. The owner turns them on: {c} permission beta on (or Settings \u{2192} Access \u{2192}\n\
+             \x20 Permission Cards).\n"
+        )
+    }
 }
 
 fn run_ask(args: &[OsString], ask: Ask, settings: &Settings) -> Exit {

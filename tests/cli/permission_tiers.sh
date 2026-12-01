@@ -193,11 +193,11 @@ rc_is "agent general" 2
 err_has "agent general" "Usage: k2 permission agent <workspace> on|off"
 not_sent "agent general" '/cli/agent-access/set'
 
-echo "== tiers off, admin cards off: today's unknown command =="
+echo "== tiers off, admin cards off: the family is off (0.46.20: it says so) =="
 mode off off ok
 run permission general on
-rc_is "general on" 1
-err_has "general on" "Unknown command: permission"
+rc_is "general on" 3
+err_has "general on" "Error: permission cards are off on this server"
 not_sent "general on" '^POST '
 
 echo "== tiers on, admin cards on =="
@@ -284,11 +284,11 @@ run permission agent billing general on
 rc_is "agent general on" 0
 sent "agent general on" '"toggle": "general_cards", "value": true'
 run permission request compute.use --why x
-rc_is "request (admin off)" 1
-err_has "request (admin off)" "Unknown command: permission"
+rc_is "request (admin off)" 3
+err_has "request (admin off)" "Error: permission cards are off on this server"
 run permission agent billing admin on
-rc_is "agent admin on (admin off)" 1
-err_has "agent admin on (admin off)" "Unknown command: permission"
+rc_is "agent admin on (admin off)" 3
+err_has "agent admin on (admin off)" "Error: permission cards are off on this server"
 
 echo "== inside a K2 terminal: people only =="
 mode on on ok

@@ -2333,7 +2333,7 @@ approve status	-	-	cli/src/permission.sh:_approve_cmd	-	-	parsed
 approve cancel	-	-	cli/src/permission.sh:_approve_cmd	-	-	parsed
 approve agents	-	-	cli/src/permission.sh:_approve_cmd	-	-	parsed
 permission	-	-	cli/src/router.sh:	-	-	parsed
-permission help	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
+permission help	-	-	cli/src/permission.sh:_permission_off	-	-	parsed
 permission request	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed
 permission ask	-	permission request	cli/src/permission.sh:_permission_cmd	-	-	parsed
 permission update	-	-	cli/src/permission.sh:_permission_cmd	-	-	parsed

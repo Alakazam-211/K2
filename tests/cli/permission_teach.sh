@@ -404,7 +404,10 @@ echo off > "$MODE"
 run person permission beta on
 grep -q '^POST /cli/settings/update {"permissionCards":true}$' "$LOG" && ok || bad "permission beta on: wrong request: $(cat "$LOG")"
 run person permission pending
-<<<"$ERR" head -1 | grep -qx 'Unknown command: permission' && ok || bad "permission pending (person, off): '$ERR'"
+# 0.46.20: the verb exists while off and says so (feedback 983bce27).
+[ "$RC" = 3 ] && ok || bad "permission pending (person, off): exit $RC, want 3"
+<<<"$ERR" head -1 | grep -qx "Error: permission cards are off on this server (or K2 didn't answer), so k2 permission has" && ok || bad "permission pending (person, off): '$ERR'"
+<<<"$ERR" grep -q 'The owner turns them on: k2 permission beta on' && ok || bad "permission pending (person, off): who turns it on: '$ERR'"
 echo on > "$MODE"
 
 echo "== off (the daemon says no) =="
@@ -412,8 +415,18 @@ echo off > "$MODE"
 run agent help
 <<<"$OUT" grep -q 'permission request' && bad "k2 help: permission line while off" || ok
 run agent permission request compute.use --why x
-[ "$RC" = 1 ] && ok || bad "permission (off): exit $RC, want 1"
-<<<"$ERR" head -1 | grep -qx 'Unknown command: permission' && ok || bad "permission (off): '$(printf '%s' "$ERR" | head -1)'"
+# 0.46.20: never "Unknown command": what is off, who turns it on, and
+# what to do meanwhile, exit 3, nothing sent but the probes.
+[ "$RC" = 3 ] && ok || bad "permission (off): exit $RC, want 3"
+<<<"$ERR" head -1 | grep -qx 'Error: permission cards are off for this agent, so k2 permission has no card to send.' && ok || bad "permission (off): '$(printf '%s' "$ERR" | head -1)'"
+<<<"$ERR" grep -q 'k2 permission beta on' && ok || bad "permission (off): the server switch: '$ERR'"
+<<<"$ERR" grep -q 'k2 permission agent <workspace> on' && ok || bad "permission (off): the agent switch: '$ERR'"
+<<<"$ERR" grep -q 'Meanwhile, ask your person: k2 tickets ask' && ok || bad "permission (off): the fallback: '$ERR'"
+[ -z "$OUT" ] && ok || bad "permission (off): stdout: '$OUT'"
+grep -q '/cli/permission/request' "$LOG" && bad "permission (off): sent a request: $(cat "$LOG")" || ok
+run agent permission --help
+[ "$RC" = 0 ] && ok || bad "permission --help (off): exit $RC, want 0"
+<<<"$OUT" head -1 | grep -qx 'Error: permission cards are off for this agent, so k2 permission has no card to send.' && ok || bad "permission --help (off): stdout '$OUT'"
 run agent study permissions
 [ "$RC" = 2 ] && ok || bad "study permissions (off): exit $RC, want 2"
 run agent connections add billing

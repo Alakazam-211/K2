@@ -2,10 +2,11 @@
 # PRD prd-agent-settings-cards-v1 rev 3.1 §11. The family exists only while
 # the server's "Permission cards (Beta)" switch is on (the default from
 # 0.46.11) and, for an agent, its own "Can ask for permission cards" switch
-# too (off until a person turns it on). Otherwise every
-# surface prints today's bytes: `k2 permission …` is an unknown command,
-# `k2 help` has no line for it, `k2 study permissions` is an unknown
-# topic. It is not in `k2 --schema` or the CLI explorer during Beta.
+# too (off until a person turns it on). Otherwise `k2 permission …` says
+# so, who turns it on and what to do meanwhile (_permission_off, 0.46.20;
+# it was an unknown command), `k2 help` has no line for it, and `k2 study
+# permissions` is an unknown topic. It is not in `k2 --schema` or the CLI
+# explorer during Beta.
 #
 # The probe (§11.2): `GET /cli/permission/enabled`, --max-time 1. Inside a
 # K2 cell it asks with the session passport (both switches); outside one,
@@ -59,7 +60,7 @@ _permission_cli_enabled() {
 # only where it exists (0.46.14): a line ending " #if-cards" is printed
 # (without the tag) only while permission cards are on for this caller, a
 # line ending " #if-no-cards" only while they're off; every other line as
-# it is. Off, `k2 permission` is an unknown command, so those pages say
+# it is. Off, `k2 permission request` has no card to send, so those pages say
 # what the owner can do instead.
 _perm_lines() {
     local on=0 line
@@ -751,17 +752,48 @@ print(json.dumps({"permissionApprovers": names}))
     esac
 }
 
-# `k2 permission …` from the router: today's unknown command unless the
-# family exists for this caller.
+# `k2 permission …` while the family is off for this caller (0.46.20,
+# agent feedback 983bce27 and 2ccee574): the verb always exists, so a
+# refusal's "Ask with:" line or a help page that names it is never an
+# unknown command. It says what is off, who turns it on and what to do
+# meanwhile, on stderr, exit 3; a help line prints the same on stdout,
+# exit 0. An agent (a session passport) can't tell which switch is off:
+# both are named. The send-feedback line only where agents may send it
+# (_sf_agents_off_here).
+_permission_off() {
+    local out=2 rc=3
+    if [ $# -eq 0 ] || [ "${1:-}" = help ] || _wants_help "$@"; then out=1; rc=0; fi
+    if [ -n "${SCOPED_TOKEN:-}" ]; then
+        {
+            echo "Error: permission cards are off for this agent, so k2 permission has no card to send."
+            echo "  Either this server's \"Permission cards (Beta)\" switch is off (the owner turns it on:"
+            echo "  k2 permission beta on), or this agent's \"Let this agent ask for permission\" switch is"
+            echo "  off (the owner or an admin turns it on: Settings → Access → Permission Cards, or"
+            echo "  k2 permission agent <workspace> on from a terminal outside K2)."
+            echo "Meanwhile, ask your person: k2 tickets ask \"<what you need, and why>\" (they answer in K2)."
+            if ! _sf_agents_off_here; then
+                echo "A problem with K2 itself: k2 send-feedback."
+            fi
+        } >&"$out"
+    else
+        {
+            echo "Error: permission cards are off on this server (or K2 didn't answer), so k2 permission has"
+            echo "  nothing to do. The owner turns them on: k2 permission beta on (or Settings → Access →"
+            echo "  Permission Cards)."
+        } >&"$out"
+    fi
+    exit "$rc"
+}
+
+# `k2 permission …` from the router: the family's verbs, or (off for this
+# caller) _permission_off.
 cmd_permission() {
     _K2_PERMISSION_FAMILY=1
     if ! _permission_family_available "${1:-}"; then
         # Two kinds of card: the tier verbs work while the admin family is
         # absent (they never call /cli/permission/*).
         if ! _permission_tier_words "$@" || ! _card_tiers_listed; then
-            echo "Unknown command: permission" >&2
-            cmd_help
-            exit 1
+            _permission_off "$@"
         fi
         _K2_PERMISSION_FAMILY=0
     fi

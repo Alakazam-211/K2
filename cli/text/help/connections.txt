@@ -18,12 +18,18 @@ AGENT GATE (create / remove)
   Owner can turn on: Settings → Network → Tunnel → Policies → "Agents can add connections"
   (or Settings → Workspaces / Agents → <workspace> → Connections → "Let this agent add
   connections"). `list` is always allowed.
+  With the agent's permission cards on, the refusal ends with the line to ask
+  on a card (Ask with: k2 permission request …). With them off it has no card:
+  the refusal says so, and the agent asks its person (k2 tickets ask).
 
 TWO OTHER WORKSPACES
   An agent never connects two other workspaces itself. It asks a person, by
   exact handle: k2 permission request connections.add-between from=<handle>
   to=<handle> [note="…"] --why "…". The card names both, with folder and connection
-  count (a hub shows); an owner or admin allows it.
+  count (a hub shows); an owner or admin allows it. Both are workspaces of this
+  server: a connection to another server's agent is that workspace's own to ask
+  for. With permission cards off, k2 permission request says so and who turns
+  them on; ask your person instead (k2 tickets ask).
 
 MSG / READ PEER GATE
   Live `k2 msg`, tray `k2 msg --inbox-wake|--inbox-silent`, and `k2 read` require a local

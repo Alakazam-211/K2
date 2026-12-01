@@ -318,6 +318,23 @@ cmd_release() {
     cli_request_post "/cli/release" "$params"
 }
 
+# `k2 connections add|remove` failed with exit <rc>. Refused for an agent
+# (exit 3, agents_create_connections_disabled) while its permission cards
+# are on, K2's own "Ask with: k2 permission request connections.add|
+# connections.create …" line closes the refusal (the EXIT trap). While
+# they are off there is no card (0.46.20, agent feedback 5e2ac7b1 and
+# 4824b324): say so, and how to ask the person instead. Then the exit.
+_connections_refused() {
+    local rc="$1" verb="$2" target="$3" what
+    if [ "$rc" = 3 ] && [ -n "${SCOPED_TOKEN:-}" ] && ! _permission_cli_enabled; then
+        what="Connect me to $target"
+        [ "$verb" = remove ] && what="Disconnect me from $target"
+        echo "Permission cards are off for this agent, so this refusal has no card to ask with (k2 permission request says who turns them on)." >&2
+        echo "Ask your person instead: k2 tickets ask \"$what: <why>\" (the owner or an admin does it, or turns on \"Let this agent add connections\")." >&2
+    fi
+    exit "$rc"
+}
+
 cmd_connections() {
     # #37: `k2 connections --json` (no subcommand) == list --json
     # Same rewrite for `--users` so `k2 connections --users` lists people.
@@ -589,7 +606,7 @@ if d.get('bindWarning'):
     sys.stderr.write('warning: %s\n' % d['bindWarning'])
 if d.get('warning'):
     sys.stderr.write('warning: %s\n' % d['warning'])
-"
+" || _connections_refused "$?" add "$target"
             ;;
         remove)
             local target="${1:-}"
@@ -631,7 +648,7 @@ if err is not None:
     sys.stderr.write('Error: %s\n' % hint)
     sys.exit(1)
 print('Disconnected.')
-"
+" || _connections_refused "$?" remove "$target"
             ;;
         *)
             echo "Usage: k2 connections [list|add|remove] [workspace-name] [--json] [--users]" >&2

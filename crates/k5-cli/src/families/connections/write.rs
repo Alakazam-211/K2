@@ -111,7 +111,7 @@ pub mod line {
 
 /// The call and its reader, after the checks: `target` is the word after
 /// the verb; `note` the `--note` of an add ([`note`]).
-pub fn send(client: &mut Client, verb: Verb, target: &str, note: Option<&str>) -> Exit {
+pub fn send(client: &mut Client, verb: Verb, target: &str, note: Option<&str>, cards: Option<crate::cards::Ask>) -> Exit {
     let mut closing = Closing::default();
     // The shell's one "action=…&target=…[&note=…]" string, in its parts.
     let target_pair = match note {
@@ -127,8 +127,32 @@ pub fn send(client: &mut Client, verb: Verb, target: &str, note: Option<&str>) -
     );
     let shown = reader(&left.body, verb);
     let exit = pipefail(left.exit, shown.print());
+    // `_connections_refused`: refused for an agent whose cards are off.
+    if exit == Exit::Refused && client.passport().is_some() {
+        if let Some(ask) = cards {
+            if !crate::cards::on(ask) {
+                for l in cards_off_lines(verb, target) {
+                    out::stderr_line(&l);
+                }
+            }
+        }
+    }
     closing.flush(client, exit);
     exit
+}
+
+/// `_connections_refused`'s lines (0.46.20, agent feedback 5e2ac7b1 and
+/// 4824b324): with the agent's permission cards off, the refusal has no
+/// "Ask with:" line, so say so and how to ask the person instead.
+pub fn cards_off_lines(verb: Verb, target: &str) -> [String; 2] {
+    let what = match verb {
+        Verb::Add => format!("Connect me to {target}"),
+        Verb::Remove => format!("Disconnect me from {target}"),
+    };
+    [
+        format!("Permission cards are off for this agent, so this refusal has no card to ask with ({CLI_NAME} permission request says who turns them on)."),
+        format!("Ask your person instead: {CLI_NAME} tickets ask \"{what}: <why>\" (the owner or an admin does it, or turns on \"Let this agent add connections\")."),
+    ]
 }
 
 /// `d.get(key)` where `d` is a dict for sure.

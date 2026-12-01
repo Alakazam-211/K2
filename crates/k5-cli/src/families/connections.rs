@@ -194,7 +194,19 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     {
         return None;
     }
-    Some(run_with(args, form, hook_sock.as_deref(), settings))
+    // A write refused for an agent asks whether its permission cards are
+    // on (`_connections_refused`): decided now, sent only then.
+    let cards = match &form {
+        Form::Write(..) => {
+            let env = crate::offline::Env::current();
+            let pre = crate::offline::shell_pwd(&env)
+                .and_then(|cwd| crate::offline::prelude(&env, &cwd))
+                .ok()?;
+            Some(crate::cards::ask(&env, &pre, || passport::current(args).would_refuse())?)
+        }
+        _ => None,
+    };
+    Some(run_with(args, form, hook_sock.as_deref(), settings, cards))
 }
 
 fn run_with(
@@ -202,6 +214,7 @@ fn run_with(
     form: Form<'_>,
     hook_sock: Option<&Path>,
     mut settings: Settings,
+    cards: Option<crate::cards::Ask>,
 ) -> Exit {
     if let Some(gate) = prelude::gate(&settings) {
         return gate.stop();
@@ -253,7 +266,7 @@ fn run_with(
         }
     };
     if let Some((verb, target, note)) = write {
-        return write::send(&mut client, verb, target, note.as_deref());
+        return write::send(&mut client, verb, target, note.as_deref(), cards);
     }
     let mut closing = Closing::default();
     let passport = client.passport().is_some();

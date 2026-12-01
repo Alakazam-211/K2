@@ -423,19 +423,56 @@ fn connections_add_with_a_passport() {
                 1,
             ),
         ),
+        // 0.46.20 (feedback 5e2ac7b1, 4824b324): refused in a K2
+        // terminal, the cards probe follows; off, the two lines say there
+        // is no card and how to ask the person; on, nothing more (K2's
+        // own Ask with: line closes it).
         with(
             h(&[("K2_HOOK_SOCK", "{sock}")]),
             case(
-                "the gate in a K2 terminal",
+                "the gate in a K2 terminal, cards off",
                 &["add", "beta"],
                 &[],
-                vec![Reply::Answer(
-                    403,
-                    r#"{"error":{"code":"agents_create_connections_disabled","hint":"Agents can add connections is off"}}"#.into(),
-                )],
+                vec![
+                    Reply::Answer(
+                        403,
+                        r#"{"error":{"code":"agents_create_connections_disabled","hint":"Agents can add connections is off"}}"#.into(),
+                    ),
+                    ok(r#"{"enabled":false}"#),
+                ],
                 port_only,
                 3,
-                1,
+                2,
+            ),
+        ),
+        with(
+            h(&[("K2_HOOK_SOCK", "{sock}")]),
+            case(
+                "the gate in a K2 terminal, cards on",
+                &["add", "beta"],
+                &[],
+                vec![
+                    Reply::Answer(
+                        403,
+                        r#"{"error":{"code":"agents_create_connections_disabled","hint":"Agents can add connections is off"}}"#.into(),
+                    ),
+                    ok(r#"{"enabled":true}"#),
+                ],
+                port_only,
+                3,
+                2,
+            ),
+        ),
+        with(
+            h(&[("K2_HOOK_SOCK", "{sock}")]),
+            case(
+                "remove: the gate in a K2 terminal, cards off",
+                &["remove", "beta"],
+                &[],
+                vec![Reply::Answer(403, r#"{"error":{"code":"gated","hint":"no"}}"#.into()), ok(r#"{"enabled":false}"#)],
+                port_only,
+                3,
+                2,
             ),
         ),
         with(

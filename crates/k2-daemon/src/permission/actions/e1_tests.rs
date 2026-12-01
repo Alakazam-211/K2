@@ -613,6 +613,17 @@ fn connections_add_between_connects_two_other_workspaces_by_handle() {
     let (s, v) = ask(&asker, "connections.add-between", json!({ "from": a.handle, "to": "no-such-workspace-e1b" }));
     assert_ne!(s, "200 OK", "{v}");
     assert_eq!(check("connections.add-between", &asker, json!({ "from": a.handle, "to": a.handle })), Check::Moved(format!("from= and to= are both {}", a.handle)));
+    // Another server's agent: refused by design, and the refusal says so
+    // and how that workspace gets it (feedback 5e2ac7b1).
+    match check("connections.add-between", &asker, json!({ "from": a.handle, "to": "peer::other.example" })) {
+        Check::Moved(m) => {
+            assert!(m.contains("'peer::other.example' is an agent on another server"), "{m}");
+            assert!(m.contains("connects two workspaces of this server"), "{m}");
+            assert!(m.contains("connections.add to=peer::other.example"), "{m}");
+            assert!(m.contains(" connections add peer::other.example from that workspace"), "{m}");
+        }
+        other => panic!("want Moved, got {other:?}"),
+    }
 
     let spec = actions::find("connections.add-between").expect("registered").spec;
     let words = crate::permission::present::words(spec, &ctx(&asker, json!({ "from": a.handle, "to": b.handle })));

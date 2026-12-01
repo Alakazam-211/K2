@@ -11,7 +11,10 @@
 #      nothing on stdout, exit 1.
 #   3. An answer that is not JSON: "Error: daemon returned an unparseable
 #      response" on stderr, nothing on stdout, exit 1.
-#   4. Gated: the JSON error on stderr, nothing on stdout, exit 3.
+#   4. Gated: the JSON error on stderr, nothing on stdout, exit 3; with the
+#      agent's permission cards off (the stub's probe), two lines after it
+#      say there is no card and how to ask the person (0.46.20); with them
+#      on, nothing more.
 #
 # HTTP is a small Python stub that answers by the request's target. HOME
 # is sandboxed; the CLI gets the stub's port and a test token in its env.
@@ -61,7 +64,10 @@ class H(BaseHTTPRequestHandler):
         action = (q.get("action") or [""])[0]
         target = (q.get("target") or [""])[0]
         code, body = 200, None
-        if parsed.path != "/cli/connections":
+        if parsed.path == "/cli/permission/enabled":
+            on = os.path.exists(os.path.join(work, "cards-on"))
+            code, body = (200, {"enabled": True}) if on else (404, {"error": "not found"})
+        elif parsed.path != "/cli/connections":
             code, body = 404, {"error": "not found"}
         elif target == "acme":
             body = {"ok": True, "target": "acme"} if action == "add" else {"ok": True}
@@ -144,8 +150,20 @@ for verb in add remove; do
     assert_eq "$verb gated: exit 3" "$rc" "3"
     assert_eq "$verb gated: nothing on stdout" "$(out)" ""
     assert_eq "$verb gated: the JSON error on stderr" \
-        "$(python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["error"]["code"])' <"$WORK/err")" \
+        "$(head -n 1 "$WORK/err" | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["error"]["code"])')" \
         "agents_create_connections_disabled"
+    # 0.46.20: cards off for this agent, no Ask with: line from K2, so two
+    # lines say there's no card and how to ask the person instead.
+    what="Connect me to gated"
+    [ "$verb" = remove ] && what="Disconnect me from gated"
+    assert_eq "$verb gated, cards off: the next step" "$(tail -n +2 "$WORK/err")" \
+        "Permission cards are off for this agent, so this refusal has no card to ask with (k2 permission request says who turns them on).
+Ask your person instead: k2 tickets ask \"$what: <why>\" (the owner or an admin does it, or turns on \"Let this agent add connections\")."
+    : >"$WORK/cards-on"
+    conn "$verb" gated
+    rm -f "$WORK/cards-on"
+    assert_eq "$verb gated, cards on: exit 3" "$rc" "3"
+    assert_eq "$verb gated, cards on: only the JSON error" "$(wc -l <"$WORK/err" | tr -d ' ')" "1"
 done
 
 echo "== connections add, a no-op with a warning =="

@@ -23,6 +23,8 @@ use k2_core::permission::catalog::{
     WallCoverage, WallMatch, WallMethod, Words,
 };
 
+use k2_core::brand::CLI_NAME;
+
 use super::switches::{applied, check_state, off_message, off_spec, param, ws_path, CONNECTIONS_TAB, GONE};
 use super::{Answerer, Applied, Check, Ctx, Registered};
 
@@ -210,7 +212,18 @@ fn connected(ctx: &Ctx) -> Result<bool, String> {
 /// A workspace of this server by its exact handle: `(id, path, handle)`.
 fn local_workspace(handle: &str) -> Result<(String, String, String), String> {
     let h = handle.trim();
-    if h.is_empty() || k2_core::connections::is_remote_target(h) {
+    // By design (0.46.20, agent feedback 5e2ac7b1): a card shows both ends'
+    // folders and connection counts, which only this server's workspaces
+    // have, and a connection to another server's agent is that workspace's
+    // own to ask for. The refusal says so.
+    if k2_core::connections::is_remote_target(h) {
+        return Err(format!(
+            "'{h}' is an agent on another server: connections.add-between connects two workspaces of this server. \
+             A connection to another server is the workspace's own: it asks with connections.add to={h}, \
+             or a person runs {CLI_NAME} connections add {h} from that workspace"
+        ));
+    }
+    if h.is_empty() {
         return Err(format!("name a workspace of this server by its handle, not '{h}'"));
     }
     let db = k2_core::db::shared();

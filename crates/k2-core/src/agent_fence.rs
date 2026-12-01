@@ -416,6 +416,17 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     }
     // Its own build and package caches (FENCE_CACHE_ENV).
     v.rw.push(s(&fence_cache_dir(i.tmp_dir)));
+    // Cargo reads the config file of every folder above the one it builds
+    // in, and stops at one it sees but can't read: those above the
+    // workspace, read-only (settings, never credentials).
+    for up in ws.ancestors().skip(1) {
+        for f in [".cargo/config.toml", ".cargo/config"] {
+            let p = up.join(f);
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+                v.ro.push(s(&p));
+            }
+        }
+    }
     // The CLI and the daemon's port (never the token files), and K2's own
     // hook scripts (notify, status line), read and run, when the folder
     // holds only plain files of this user's (no links, no folders).

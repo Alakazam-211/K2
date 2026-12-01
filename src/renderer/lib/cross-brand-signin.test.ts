@@ -12,9 +12,12 @@ import {
   readSignInAdvert,
   resolveCrossBrandLogin,
   servedHostParts,
+  servedZonesFor,
   signingInLine,
   type SignInAdvert,
 } from './cross-brand-signin'
+
+import { BRAND_IS_OURS } from '@/lib/hosts'
 
 const ZONES = ['partner.example', 'box.other.example'] as const
 const advert = (edge: string): SignInAdvert => ({ edge, brand: 'xy', productName: 'Globex Desk' })
@@ -39,8 +42,16 @@ describe('the built-in zone list', () => {
     }
   })
 
-  it('is empty in a build without the private list (no partner zone is served by default)', () => {
-    expect(SERVED_ZONES).toEqual([])
+  it('in our build without the private list it is empty (our servers keep today\u2019s path)', () => {
+    if (BRAND_IS_OURS) expect(SERVED_ZONES).toEqual([])
+  })
+
+  it('is our zones in another brand\u2019s build, plus the private list, never the build\u2019s own zone', () => {
+    const ours = ['k2.dev', 'k5.dev']
+    expect(servedZonesFor(true, 'k2.dev', ours, 'partner.example, k5.dev, k2.dev')).toEqual(['partner.example'])
+    expect(servedZonesFor(false, 'partner.example', ours, 'partner.example other.example')).toEqual(['k2.dev', 'k5.dev', 'other.example'])
+    expect(servedZonesFor(false, 'partner.example', ours, undefined)).toEqual(['k2.dev', 'k5.dev'])
+    expect(() => servedZonesFor(true, 'k2.dev', ours, 'not a zone')).toThrow(/is not a zone/)
   })
 })
 

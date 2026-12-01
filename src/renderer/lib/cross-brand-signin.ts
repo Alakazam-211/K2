@@ -30,7 +30,7 @@
 // A host outside the list (LAN, a custom domain, plain http) keeps today's
 // path, and so does our own `<label>.<zone>` (lib/login-url.ts).
 
-import { BRAND_IS_OURS, ZONE } from '@/lib/hosts'
+import { BRAND_IS_OURS, OUR_ZONES, ZONE } from '@/lib/hosts'
 
 /** What `/boot-status` says while the switch is on. */
 export interface SignInAdvert {
@@ -77,13 +77,31 @@ export function parseServedZones(raw: string | undefined): readonly string[] {
 }
 
 /**
- * The zones our relays serve for other brands' servers, built into this
- * app. The zone this app already signs in to through its own edge (ours:
- * lib/login-url.ts) is left out: that path stays as it is.
+ * The zones whose servers this app signs in to through their own advertised
+ * edge: THE one list, built into the app, never read from a server.
+ *
+ *   - our zones (`OUR_ZONES` from hosts.generated.ts, the daemon's
+ *     `hosts::OUR_ZONES`; k5.dev alone in a brand that isn't ours, which
+ *     names nothing under k2.dev), in a build of a brand that isn't ours
+ *     (in ours, our servers keep the path they have today: lib/login-url.ts,
+ *     and K2/K5 apps are one family there);
+ *   - the partner zones our relays serve, from the build's private value
+ *     `VITE_K2_SERVED_ZONES` (a partner's domain is never written in this
+ *     public repo; the release config holds it);
+ *   - never the build's own box zone (`ZONE`): its own servers keep
+ *     today's path.
  */
-export const SERVED_ZONES: readonly string[] = parseServedZones(import.meta.env.VITE_K2_SERVED_ZONES).filter(
-  (z) => !(BRAND_IS_OURS && z === ZONE.toLowerCase()),
-)
+export function servedZonesFor(ours: boolean, ownZone: string, ourZones: readonly string[], privateList: string | undefined): readonly string[] {
+  const own = ownZone.toLowerCase()
+  const out: string[] = []
+  for (const z of [...(ours ? [] : ourZones), ...parseServedZones(privateList)]) {
+    if (z === own || (ours && ourZones.includes(z)) || out.includes(z)) continue
+    out.push(z)
+  }
+  return out
+}
+
+export const SERVED_ZONES: readonly string[] = servedZonesFor(BRAND_IS_OURS, ZONE, OUR_ZONES, import.meta.env.VITE_K2_SERVED_ZONES)
 
 /** `<label>` and `<zone>` of `https://<label>.<zone>` (nothing more) when
  *  `zone` is exactly one of `zones`; else null. */

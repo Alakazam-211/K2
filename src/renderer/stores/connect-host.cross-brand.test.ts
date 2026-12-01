@@ -159,10 +159,11 @@ describe('loginToHost — a server of another brand', () => {
     }
   })
 
-  it('our own zone stays on its own edge rule, whatever the list says', async () => {
-    const { BRAND_IS_OURS, ZONE } = await import('@/lib/hosts')
-    const { s } = await load(`partner.example, ${ZONE}`)
-    expect(s.SERVED_ZONES).toEqual(BRAND_IS_OURS ? ['partner.example'] : ['partner.example', ZONE])
+  it('our own zones keep their own rule, whatever the private list says', async () => {
+    const { BRAND_IS_OURS, OUR_ZONES, ZONE } = await import('@/lib/hosts')
+    const { s } = await load(`partner.example, ${OUR_ZONES.join(' ')}`)
+    expect(s.SERVED_ZONES).not.toContain(ZONE)
+    if (BRAND_IS_OURS) expect(s.SERVED_ZONES).toEqual(['partner.example'])
   })
 
   it('without the private list, a partner host is not followed anywhere (today’s path)', async () => {

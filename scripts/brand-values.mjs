@@ -790,6 +790,18 @@ export function rendererModule(brand) {
   ].join('\n')
 }
 
+/** The zones that are ours in every brand, as crates/k2-client/src/hosts.rs
+ *  OUR_ZONES spells them (src/renderer/lib/hosts.test.ts checks the two
+ *  match). */
+export const OUR_ZONES = ['k2.dev', 'k5.dev']
+
+/** {@link OUR_ZONES} as a brand's renderer lists them: all of them in ours;
+ *  without the first (k2.dev) in a brand that isn't ours, which names
+ *  nothing under k2.dev. */
+export function ourZonesFor(brand) {
+  return brand.ours ? OUR_ZONES : OUR_ZONES.slice(1)
+}
+
 /** The renderer's generated host module, as text: the box zone and the
  *  sign-in edge's zone, which lib/hosts.ts builds its names from (a module
  *  of its own, so the brand module's text stays as it was). */
@@ -819,6 +831,11 @@ export function hostsModule(brand) {
     '',
     '/** The Connect control plane (control.connect). */',
     `export const CONNECT_BASE: string = ${q(brand.connect)}`,
+    '',
+    '/** Our zones (crates/k2-client hosts.rs OUR_ZONES): servers on our',
+    ' *  service are named under them. A brand that isn\'t ours names nothing',
+    ' *  under the first (k2.dev), so its list leaves it out. */',
+    `export const OUR_ZONES: readonly string[] = [${ourZonesFor(brand).map(q).join(', ')}]`,
     '',
   ].join('\n')
 }

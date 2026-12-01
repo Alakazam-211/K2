@@ -21,3 +21,8 @@ export const RELAY_HOST: string = 'relay.k2.dev'
 
 /** The Connect control plane (control.connect). */
 export const CONNECT_BASE: string = 'https://connect.k2.dev'
+
+/** Our zones (crates/k2-client hosts.rs OUR_ZONES): servers on our
+ *  service are named under them. A brand that isn't ours names nothing
+ *  under the first (k2.dev), so its list leaves it out. */
+export const OUR_ZONES: readonly string[] = ['k2.dev', 'k5.dev']

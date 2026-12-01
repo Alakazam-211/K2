@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APP_ZONE, BRAND_IS_OURS, CONNECT_BASE, CONNECT_FALLBACKS, DASHBOARD_URL, RELAY_HOST, ZONE, ZONE_SUFFIX, boxHost } from './hosts'
+import { APP_ZONE, BRAND_IS_OURS, CONNECT_BASE, CONNECT_FALLBACKS, DASHBOARD_URL, OUR_ZONES, RELAY_HOST, ZONE, ZONE_SUFFIX, boxHost } from './hosts'
 import { BRAND_ID } from './brand'
 import { SUBDOMAIN_HOST as PUBLISHED_HOST, PLAN_DASHBOARD_URL } from './published-subdomains'
 import { SUBDOMAIN_HOST as URLS_HOST } from '@/components/WorkspacePanel/urls-ports'
@@ -34,6 +34,15 @@ function brandZone(id: string, key: string): string {
 }
 
 describe('the renderer hosts module', () => {
+  it('holds our zones as the Rust side spells them (less k2.dev in a brand that isn\u2019t ours)', () => {
+    const src = readFileSync(RUST, 'utf8')
+    const m = src.match(/^const OUR_ZONES: \[&str; \d+\] = \[([^\]]*)\];$/m)
+    if (!m) throw new Error(`no OUR_ZONES in ${RUST}`)
+    const rust = m[1].split(',').map((z) => z.trim().replace(/^"|"$/g, ''))
+    // A brand that isn't ours names nothing under the first (k2.dev).
+    expect(OUR_ZONES).toEqual(BRAND_IS_OURS ? rust : rust.slice(1))
+  })
+
   it('holds the zones the Rust side holds, from the brand file', () => {
     // The Rust side reads the brand file's zones.label (ZONE is
     // PRIMARY_ZONE, and the suffix is built from the same field) and

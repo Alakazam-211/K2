@@ -11,6 +11,7 @@
  */
 import { APP_ZONE as BRAND_APP_ZONE, BOX_ZONE, BRAND_IS_OURS as IS_OURS } from './hosts.generated'
 import { CONNECT_BASE as BRAND_CONNECT, DASHBOARD_URL as BRAND_DASHBOARD, RELAY_HOST as BRAND_RELAY } from './hosts.generated'
+import { OUR_ZONES as BRAND_OUR_ZONES } from './hosts.generated'
 
 /** The zone itself: the brand's box zone (k2.dev in brand k2, k5.dev in
  *  brand k5). */
@@ -43,6 +44,11 @@ export const CONNECT_BASE: string = BRAND_CONNECT
  *  after CONNECT_BASE fails to connect, with the control-host fallback
  *  switch on (lib/control-hosts). Ours only, as in the Rust side. */
 export const CONNECT_FALLBACKS: readonly string[] = IS_OURS ? ['https://connect.k5.dev'] : []
+
+/** Our zones (the daemon's `hosts::OUR_ZONES`: k2.dev, k5.dev): servers on
+ *  our service are named under them. A brand that isn't ours lists only
+ *  k5.dev (it names nothing under k2.dev). */
+export const OUR_ZONES: readonly string[] = BRAND_OUR_ZONES
 
 /** `<label>.<zone>`. The label is used as given, as a template string
  *  would use it. */

@@ -84,13 +84,29 @@ function renderPane(): ReturnType<typeof renderInRoom> {
   )
 }
 
+/** Lay out the list and one row: the list's box at `listTop`, `height`
+ *  tall; the row at `rowTop`, `rowHeight` tall (jsdom has no layout). */
+function layout(o: { listTop: number; height: number; row: HTMLElement; rowTop: number; rowHeight: number }): HTMLElement {
+  const list = screen.getByTestId('thread-overlay-list')
+  const box = (top: number, h: number) => () => ({ top, height: h, bottom: top + h, left: 0, right: 300, width: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+  list.getBoundingClientRect = box(o.listTop, o.height)
+  Object.defineProperty(list, 'clientHeight', { configurable: true, value: o.height })
+  o.row.getBoundingClientRect = box(o.rowTop, o.rowHeight)
+  return list
+}
+
 const row = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-zen-message="${id}"]`)!
 const highlighted = (): string[] =>
   Array.from(document.querySelectorAll<HTMLElement>("[data-highlight='true']")).map((el) => el.getAttribute('data-zen-message') ?? '')
 const refLinks = (id: string): string[] =>
   Array.from(row(id).querySelectorAll<HTMLElement>('[data-k2-thread-ref-link]')).map((el) => el.textContent ?? '')
 
+// scrollIntoView moves every scrollable ancestor (the app's shell too), so
+// a jump must never call it; it writes the list's scrollTop alone.
 let scrolled: { el: Element; arg: unknown }[] = []
+let scrollWrites: { el: Element; top: number }[] = []
+const scrollTopDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+const scrollTops = new WeakMap<Element, number>()
 
 beforeEach(() => {
   scrolled = []
@@ -110,9 +126,21 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = function (this: Element, arg?: unknown) {
     scrolled.push({ el: this, arg })
   } as Element['scrollIntoView']
+  scrollWrites = []
+  Object.defineProperty(Element.prototype, 'scrollTop', {
+    configurable: true,
+    get(this: Element) {
+      return scrollTops.get(this) ?? 0
+    },
+    set(this: Element, v: number) {
+      scrollWrites.push({ el: this, top: v })
+      scrollTops.set(this, v)
+    },
+  })
 })
 
 afterEach(() => {
+  Object.defineProperty(Element.prototype, 'scrollTop', scrollTopDesc)
   cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -147,12 +175,21 @@ describe('a reply line jumps to what it answers', () => {
     expect(highlighted()).toEqual([])
     const line = row('m3').querySelector<HTMLElement>('[data-reply-jump]')
     expect(line).not.toBeNull()
+    // The card sits 800px below the list's top; the list shows 400px.
+    const target = document.querySelector<HTMLElement>('[data-testid="thread-overlay-list"] [data-seq="1"]')!
+    expect(target.contains(row('card1')) || row('card1').contains(target)).toBe(true)
+    const list = layout({ listTop: 100, height: 400, row: target, rowTop: 900, rowHeight: 40 })
+    scrollWrites = []
     act(() => {
       fireEvent.click(line!)
     })
     expect(highlighted()).toEqual(['card1'])
-    expect(scrolled.map((s) => (s.el as HTMLElement).getAttribute('data-zen-message'))).toEqual(['card1'])
-    expect(scrolled[0].arg).toEqual({ block: 'center' })
+    // The list alone scrolls, the card's middle to the list's middle.
+    expect(scrolled).toEqual([])
+    expect(scrollWrites.length).toBeGreaterThan(0)
+    expect(scrollWrites.every((w) => w.el === list)).toBe(true)
+    expect(list.scrollTop).toBe(800 - (400 - 40) / 2)
+    for (let el = list.parentElement; el; el = el.parentElement) expect(el.scrollTop).toBe(0)
     act(() => {
       vi.advanceTimersByTime(FOCUS_HIGHLIGHT_MS - 1)
     })
@@ -170,6 +207,7 @@ describe('a reply line jumps to what it answers', () => {
       fireEvent.click(row('m2').querySelector<HTMLElement>('[data-reply-jump]')!)
     })
     expect(highlighted()).toEqual(['m1'])
+    expect(scrolled).toEqual([])
   })
 
   it('a target older than what is loaded loads history back through it first', async () => {

@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { parseThreadReply } from '@/lib/thread-reply'
+import { scrollWithin } from '@/lib/scroll-within'
 import { threadBubbleText } from '@/components/Thread/ThreadZenKit'
 import { insideFolded, revealFolded } from '@/components/Thread/MessageFold'
 import type { OverlayDoc, OverlayThreadItem } from './overlayThread'
@@ -43,7 +44,7 @@ export function threadItemSearchText(item: OverlayThreadItem): string {
 function scrollMatchIntoView(list: HTMLElement, target: Range | HTMLElement, onScrollWrite: (top: number) => void): void {
   const rect = typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null
   if (!rect) {
-    if (target instanceof HTMLElement) target.scrollIntoView?.({ block: 'center' })
+    if (target instanceof HTMLElement) scrollWithin(list, target)
     onScrollWrite(list.scrollTop)
     return
   }

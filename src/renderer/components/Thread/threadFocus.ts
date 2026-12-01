@@ -14,6 +14,7 @@
 // accent ring instead.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { scrollWithin } from '@/lib/scroll-within'
 
 /** At most this many history loads while looking for the target. */
 export const FOCUS_MAX_PAGES = 4
@@ -91,10 +92,12 @@ export function useThreadFocusSeq(o: {
     const done = (): void => setFocusSeq(null)
     const list = cur.list()
     const el = list?.querySelector<HTMLElement>(`[data-seq="${focusSeq}"]`)
-    if (el) {
+    if (list && el) {
       cur.unfollow()
-      el.scrollIntoView?.({ block: 'center' })
-      if (list) cur.onScrollWrite(list.scrollTop)
+      // The list alone: scrollIntoView would move every ancestor, the
+      // window's shell included.
+      scrollWithin(list, el)
+      cur.onScrollWrite(list.scrollTop)
       setHighlight(focusSeq)
       done()
       return

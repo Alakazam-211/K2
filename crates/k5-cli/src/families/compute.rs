@@ -43,15 +43,22 @@ use std::ffi::OsString;
 /// The router arm's words.
 pub const WORDS: &[&str] = &["compute"];
 /// The binary's: every arm of `cmd_compute` (`cli/src/compute-command.sh`)
-/// is native, and `compute` alone too. A form [`run`] doesn't take still
-/// goes to the shell CLI.
+/// but [`SHELL`]'s is native, and `compute` alone too. A form [`run`]
+/// doesn't take still goes to the shell CLI.
 pub const OWNER: Owner = Owner::Native;
 /// None: [`OWNER`] answers every verb.
 pub const VERBS: &[Verb] = &[];
 
-/// Whether this family's code answers `verb` (a second word).
+/// The arms of `cmd_compute` the shell CLI still answers: `shared` and
+/// `share` (share by offering, 0.46.20). [`run`] hands them to the shell,
+/// never to the `*)` arm's usage line.
+pub const SHELL: &[&str] = &["shared", "share"];
+
+/// Whether this family's code answers `verb` (a second word), or hands its
+/// arm to the shell ([`SHELL`]).
 pub fn answers(verb: &str) -> bool {
     [
+        SHELL,
         reads::ANSWERS,
         writes::ANSWERS,
         admin::ANSWERS,

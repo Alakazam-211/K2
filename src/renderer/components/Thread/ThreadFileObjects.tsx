@@ -571,7 +571,8 @@ export function ThreadImageCard({
   const actions = useContext(ThreadFileActionsContext)
   const imageRef = useMemo<ThreadImageRef>(
     () => mediaRef(source, docId, n, file),
-    [source, docId, n, file],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the file's identity, not each poll's copy
+    [source, docId, n, file.modifiedAt, file.name, file.mime],
   )
   const [img, setImg] = useState<ThreadImage | null>(() => peekThreadThumb(imageRef))
   const [failed, setFailed] = useState(false)
@@ -835,7 +836,8 @@ export function ThreadVideoCard({
   onView?: (from: HTMLElement) => void
 }): JSX.Element {
   const actions = useContext(ThreadFileActionsContext)
-  const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the file's identity, not each poll's copy
+  const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file.modifiedAt, file.name, file.mime])
   const boxRef = useRef<HTMLDivElement>(null)
   const { link, failed, fail } = usePlayerLink(boxRef, imageRef, file, 'video')
   const [aspect, setAspect] = useState<string | undefined>(undefined)
@@ -942,7 +944,8 @@ export function ThreadAudioCard({
   onView?: (from: HTMLElement) => void
 }): JSX.Element {
   const actions = useContext(ThreadFileActionsContext)
-  const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the file's identity, not each poll's copy
+  const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file.modifiedAt, file.name, file.mime])
   const boxRef = useRef<HTMLDivElement>(null)
   const { link, failed, fail } = usePlayerLink(boxRef, imageRef, file, 'audio')
   if (failed) return <ThreadFileChip file={file} onDownload={onDownload} />

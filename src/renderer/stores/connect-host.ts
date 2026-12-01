@@ -40,6 +40,7 @@ import type { RemoteRecoveryState } from '@/lib/remote-recovery'
 import { isWebClient } from '@/lib/is-web'
 import { devRoomFrameHost } from '@/dev/room-frame-shim'
 import { LOGIN_404_K2DEV_MESSAGE, k2DevApexLabel, loginUrlFor } from '@/lib/login-url'
+import { CROSS_BRAND_NOT_ENABLED_MESSAGE, resolveCrossBrandLogin } from '@/lib/cross-brand-signin'
 import { emitSoftResync, shouldEmitSoftResync } from '@/lib/soft-resync'
 import { homeHostKey } from '@/lib/host-key'
 import { VOICE_CHAT_ROLE, accessForRole, type HostAccess } from '@/lib/voice-chat-only'
@@ -55,7 +56,7 @@ import {
   persistWebSessionToken,
   withDaemonFetch,
 } from '@/web/session-token'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { BRAND_ID, PRODUCT_NAME } from '@/lib/brand'
 
 /**
  * Keychain service name for remembered remote-host tokens. Each token is
@@ -882,8 +883,23 @@ export async function loginToHost(
   // domain, nested label, plain http) keeps its own origin. Nothing else —
   // token use, WS, whoami, revive probes, policy/change-password — moves.
   const base = hostBaseUrl(host)
-  const url = loginUrlFor(base)
-  const viaEdge = k2DevApexLabel(base) !== null
+  let url = loginUrlFor(base)
+  let viaEdge = k2DevApexLabel(base) !== null
+  // 0.46.20: a server of another brand in this app's built-in zone list
+  // signs in through ITS OWN edge, only when its `/boot-status` names that
+  // edge and the edge checks out (lib/cross-brand-signin); else nothing is
+  // sent. Every other host keeps the rule above.
+  if (!viaEdge) {
+    const plan = await resolveCrossBrandLogin(base, { timeoutMs })
+    if (plan.kind === 'unreachable') {
+      return { ok: false, kind: 'unreachable', reason: `Couldn't reach ${host.hostname} to read how it signs in. Try again.` }
+    }
+    if (plan.kind === 'refused') return { ok: false, kind: 'not-found', reason: plan.reason }
+    if (plan.kind === 'edge') {
+      url = plan.url
+      viaEdge = true
+    }
+  }
   // Issue #5: every *.k2.dev host shares ONE relay IP, so the webview pools a
   // single connection per origin. After relay churn (a remote update / E2E
   // cert re-provision) that pooled socket can go stale — cached GETs limp
@@ -897,9 +913,11 @@ export async function loginToHost(
   // AbortSignal.timeout stays inside the op so each attempt is freshly bounded.
   const web = isWebClient()
   // Daemon sets Set-Cookie: k2_session=… when web:true OR X-K2-Client: web.
+  // `app`: which brand's app signs in (0.46.20); the server decides with it
+  // only for a login through its edge from another brand's app.
   const loginBody: Record<string, unknown> = web
-    ? { username, password, web: true }
-    : { username, password }
+    ? { username, password, web: true, app: BRAND_ID }
+    : { username, password, app: BRAND_ID }
   let resp: Response | undefined
   try {
     resp = await withRemoteRetry(() =>
@@ -955,6 +973,10 @@ export async function loginToHost(
         ? LOGIN_404_K2DEV_MESSAGE
         : `Server returned 404. It may not be a ${PRODUCT_NAME} server.`,
     }
+  }
+  // 0.46.20: the server turned off sign-in from other brands' apps.
+  if (resp.status === 403 && (await resp.text().catch(() => '')).includes('other_apps_off')) {
+    return { ok: false, kind: 'not-found', reason: CROSS_BRAND_NOT_ENABLED_MESSAGE }
   }
   if (!resp.ok) {
     return { ok: false, kind: 'server', reason: `Server returned ${resp.status}. It may not be a ${PRODUCT_NAME} server.` }

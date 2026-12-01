@@ -845,6 +845,12 @@ struct LoginReq {
     #[serde(default)]
     #[allow(dead_code)] // read by the dispatcher from the raw body JSON
     web: bool,
+    /// 0.46.20: the brand id of the app that sends the login (every app
+    /// from 0.46.20 says it). Absent on older clients. Decides nothing
+    /// unless the login came through the sign-in edge
+    /// (`cross_brand_clients::login_gate`).
+    #[serde(default)]
+    app: Option<String>,
 }
 
 /// Generic 401 for a failed login. Deliberately does NOT distinguish
@@ -912,6 +918,19 @@ pub fn handle_login_audited(body: &[u8]) -> LoginReply {
 /// throttle's own key: the lockout counts per login and address) and the
 /// login this client's known-device cookie proves (`known_for`).
 pub fn handle_login_from(body: &[u8], ip: Option<&str>, known_for: Option<&str>) -> LoginReply {
+    handle_login_via(body, ip, known_for, false)
+}
+
+/// [`handle_login_from`] for a login that came through the sign-in edge
+/// (`via_edge`: it carried a valid edge signature), where another brand's
+/// app is let in only while "Let other brands' apps sign in here" is on
+/// (`cross_brand_clients`), and its session is marked. One login path for
+/// both: the other-brand gate answers first, before any password check,
+/// and its refusal is not a wrong password (it never counts toward the
+/// sign-in lockout); the dispatcher's per-address throttle, which runs
+/// before this, counts it like any login. A login the gate lets through
+/// meets the lockout exactly as any other.
+pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, via_edge: bool) -> LoginReply {
     let req: LoginReq = match serde_json::from_slice(body) {
         // A malformed body is an auth failure, not a 400 — don't help an
         // attacker probe the parser separately from the credential check.
@@ -946,6 +965,14 @@ pub fn handle_login_from(body: &[u8], ip: Option<&str>, known_for: Option<&str>)
             outcome: "reserved_name",
         };
     }
+    let gate = crate::cross_brand_clients::login_gate(
+        req.app.as_deref(),
+        via_edge,
+        k2_core::app_settings::load().cross_brand_clients,
+    );
+    if gate == crate::cross_brand_clients::LoginGate::Refused {
+        return LoginReply { response: crate::cross_brand_clients::refused_response(), user: req.username, outcome: "other_app_off" };
+    }
     let checked = connect_users::check_signin(&req.username, &req.password, ip, known_for);
     match (checked.outcome, checked.retry_after_secs) {
         (connect_users::LoginOutcome::Ok, _) => {}
@@ -976,7 +1003,11 @@ pub fn handle_login_from(body: &[u8], ip: Option<&str>, known_for: Option<&str>)
     // canonical username so whoami/echo is stable.
     let username = connect_users::normalize_username(&req.username)
         .unwrap_or_else(|_| req.username.to_ascii_lowercase());
-    let token = connect_users::create_session(&username);
+    let other = match &gate {
+        crate::cross_brand_clients::LoginGate::Other(brand) => Some(brand.as_str()),
+        _ => None,
+    };
+    let token = connect_users::create_session_for(&username, other);
     // Read the canonical TTL from core (not a duplicated route constant)
     // so the wire `expiresAt` can't drift from the persisted record's
     // `expires_at`.

@@ -34,8 +34,10 @@ import {
   resolvePassword,
   forgetPassword,
   loginToHost,
+  hostBaseUrl,
   type ConnectHost,
 } from '@/stores/connect-host'
+import { resolveCrossBrandLogin, signingInLine } from '@/lib/cross-brand-signin'
 import { IconLock } from '@/components/icons/IconLock'
 import { isWebClient } from '@/lib/is-web'
 import GateChrome from './TopBar/GateChrome'
@@ -89,6 +91,22 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
   // Username is locked only when a non-empty value was already configured
   // on a desktop saved host (classic flow). Web / empty always editable.
   const usernameLocked = !web && Boolean(host.username?.trim())
+
+  // 0.46.20: a server of another brand says so before a password is typed
+  // ("Signing in to <host> (<product>)"), or why it can't be signed in to
+  // from this app. Hosts outside the built-in zone list read nothing.
+  const [brandLine, setBrandLine] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    void resolveCrossBrandLogin(hostBaseUrl(host)).then((plan) => {
+      if (!live) return
+      if (plan.kind === 'edge') setBrandLine(signingInLine(host.hostname, plan.productName))
+      else if (plan.kind === 'refused') setError(plan.reason)
+    })
+    return () => {
+      live = false
+    }
+  }, [host])
 
   const address = host.secure && host.port === 443
     ? host.hostname
@@ -294,6 +312,11 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
             {host.secure && <IconLock className="w-3 h-3 flex-shrink-0" />}
             {address}
           </div>
+          {brandLine ? (
+            <div className="text-[12px] text-[var(--color-text-secondary)]" data-cross-brand-line>
+              {brandLine}
+            </div>
+          ) : null}
         </div>
 
         <label className="flex flex-col gap-1.5 text-[12px] text-[var(--color-text-secondary)]">

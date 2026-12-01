@@ -12,6 +12,7 @@ import { DnsManageEnabledRow } from '../shared/DnsManageEnabledRow'
 import { AgentsCanCreateConnectionsRow } from '../shared/AgentsCanCreateConnectionsRow'
 import { ConnectLoginIngressRow } from '../shared/ConnectLoginIngressRow'
 import { BootStatusPublicRow } from '../shared/BootStatusPublicRow'
+import { CrossBrandClientsRow } from '../shared/CrossBrandClientsRow'
 
 export function TunnelPolicies({ isRemote, myRole }: { isRemote: boolean; myRole: K2Role | null }): React.JSX.Element {
   // Both switches write to the server this window is on, so on another
@@ -53,6 +54,8 @@ export function TunnelPolicies({ isRemote, myRole }: { isRemote: boolean; myRole
           <AgentsCanCreateConnectionsRow />
           <ConnectLoginIngressRow />
           <BootStatusPublicRow />
+          {/* 0.46.20: the Owner's alone (the daemon refuses anyone else). */}
+          {myRole === 'owner' || myRole === null ? <CrossBrandClientsRow /> : null}
         </>
       ) : (
         <SettingRow label="Only an admin can change these." hint="Ask the owner of this server if something here needs to change.">

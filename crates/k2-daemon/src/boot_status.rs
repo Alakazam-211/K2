@@ -151,6 +151,11 @@ struct PublicBody<'a> {
     protocol: u32,
     protocol_min: u32,
     instance_id: &'a str,
+    /// 0.46.20: where another brand's app signs in, only while the Owner's
+    /// "Let other brands' apps sign in" is on (`cross_brand_clients`);
+    /// absent otherwise, so the body is byte for byte as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_in: Option<crate::cross_brand_clients::SignInAdvert>,
 }
 
 #[derive(serde::Serialize)]
@@ -173,6 +178,9 @@ struct CompatBody<'a> {
     server_id: Option<String>,
     public_host: Option<String>,
     airgap: AirgapEnabled,
+    /// 0.46.20: as in [`PublicBody`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_in: Option<crate::cross_brand_clients::SignInAdvert>,
 }
 
 /// The `/boot-status` body for `view`. `settings` is the one settings read
@@ -185,6 +193,7 @@ pub(crate) fn body_for(view: View, settings: &k2_core::app_settings::AppSettings
             protocol: PROTOCOL,
             protocol_min: PROTOCOL_MIN,
             instance_id: instance_id(),
+            sign_in: crate::cross_brand_clients::advert(settings),
         })
         .expect("serialize public boot-status"),
         View::Compat => serde_json::to_string(&CompatBody {
@@ -198,6 +207,7 @@ pub(crate) fn body_for(view: View, settings: &k2_core::app_settings::AppSettings
             server_id: server_id(),
             public_host: public_host(),
             airgap: AirgapEnabled { enabled: k2_core::airgap::enabled() },
+            sign_in: crate::cross_brand_clients::advert(settings),
         })
         .expect("serialize compat boot-status"),
         // k2-ptyd P27: `ptyd: on | off (<reason>)` rides the full view only,
@@ -260,6 +270,11 @@ fn full_body(settings: &k2_core::app_settings::AppSettings) -> serde_json::Value
     let unknown = k2_core::db::unknown_migrations();
     if !unknown.is_empty() {
         body["unknownMigrations"] = serde_json::json!(unknown);
+    }
+    // 0.46.20: the sign-in address for other brands' apps, only while the
+    // Owner's switch is on (as on the public views).
+    if let Some(a) = crate::cross_brand_clients::advert(settings) {
+        body["signIn"] = serde_json::to_value(a).expect("serialize signIn");
     }
     // Voice rooms 0.46.8 (S9b): the voice lane and media path, only while
     // the voice tunnel preview is on (the body is unchanged otherwise).

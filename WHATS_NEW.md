@@ -98,6 +98,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Sign-in
 - Sign-in now allows 5 tries before a short lockout, counts tries per device, and says how long to wait.
+- A server's owner can let other K5-family apps sign in to it (Settings → K2 Connect → Policies, off by default); K5 apps then sign in through that server's own sign-in address. The server's logins and roles still decide what they reach, and turning it off signs those apps out.
 
 ### K2 becomes K5
 - **When K5 is out, K2 offers it.** A "K5 is ready" button appears in the top bar and in Settings → General. Download K5 and it opens already signed in, with your server list. Agents on this computer's server keep running. Nothing on your servers changes.

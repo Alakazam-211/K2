@@ -231,6 +231,9 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // (Settings → Cores → Multiplayer): grouped saves off. Owner only; it
     // takes effect after a restart.
     "docsSaveImmediately",
+    // 0.46.20: "Let other brands' apps sign in" (`cross_brand_clients`).
+    // Owner only; on also needs the desktop confirm (its own check).
+    "crossBrandClients",
 ];
 
 /// The owner's setup switches an Admin may turn ON, never off (Settings →
@@ -551,7 +554,7 @@ pub fn handle_settings_update(body: &[u8], actor: SettingsActor) -> CliResponse 
 /// the dispatcher passes `routes::http::actor_label` (`owner-token`,
 /// `user:anna`), so a multiplayer core switch names the person.
 pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) -> CliResponse {
-    let partial: serde_json::Value = match serde_json::from_slice(body) {
+    let mut partial: serde_json::Value = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => return CliResponse::bad_request(format!("invalid JSON body: {e}")),
     };
@@ -668,6 +671,11 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             return CliResponse::bad_request("docsSaveImmediately is true or false");
         }
     }
+    // 0.46.20: on needs the desktop confirm; the confirm key is never kept.
+    let cross_brand_was = k2_core::app_settings::load().cross_brand_clients;
+    if let Err(r) = crate::cross_brand_clients::check_write(&mut partial, cross_brand_was) {
+        return r;
+    }
     let org_chart_was = k2_core::org_chart::enabled();
     let agent_hooks_touched = partial.get("agentHooks").is_some();
     let cores_touched = partial.get(k2_core::docs_cores::SETTING_KEY).is_some();
@@ -682,6 +690,7 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             if let Some(was) = setup_was {
                 audit_setup_switches(was, &merged, by);
             }
+            crate::cross_brand_clients::after_write(cross_brand_was, merged.cross_brand_clients, by);
             // Sync the federation master switch into the running process so the
             // /cli/federation/* gate flips immediately (no restart) when the K2
             // Connect toggle changes it. Env-var force-on still wins in enabled().
@@ -778,12 +787,15 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
         return forbidden("resetting settings requires the Owner role".to_string());
     }
     let k5_cli_was = k2_core::app_settings::k5_cli_beta();
+    let cross_brand_was = k2_core::app_settings::load().cross_brand_clients;
     // `compliance` is left as it is (Steward F-2): only the Owner's own
     // route changes it, with this computer's check for the owner token.
     match k2_core::app_settings::reset() {
         Ok(defaults) => {
             // The new k5 command is off again: the script goes back on the links.
             crate::cli_beta_routes::after_reset(k5_cli_was);
+            // Back off: other brands' sessions end, audited.
+            crate::cross_brand_clients::after_write(cross_brand_was, defaults.cross_brand_clients, by);
             // Saved LLM logins back to the default store (files in 0.46.6);
             // a server leaving the vault gets any missing file written back.
             crate::llm_accounts_runtime::storage_setting_changed(&defaults.llm_accounts_storage, actor.audit_user());

@@ -2019,6 +2019,13 @@ struct SessionRecord {
     /// password login. Older daemons ignore the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     device: Option<DeviceBinding>,
+    /// 0.46.20 (cross-brand sign-in): the brand id of another brand's
+    /// K5-family app that signed in through this server's sign-in address
+    /// while "Let other K5-family apps sign in" was on. Turning the switch
+    /// off ends every session that has one ([`revoke_other_app_sessions`]).
+    /// `None` on every other login. Older daemons ignore the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_app: Option<String>,
 }
 
 /// The phone a device session was paired to. Never a secret.
@@ -2639,6 +2646,12 @@ fn new_token() -> String {
 /// raw token exists); only `SHA-256(token)` plus the user's CURRENT
 /// `token_epoch` is persisted to `connect-sessions.json` (0600).
 pub fn create_session(username: &str) -> String {
+    create_session_for(username, None)
+}
+
+/// [`create_session`], marked with the brand id of another brand's app
+/// when `other_app` is `Some` (cross-brand sign-in, 0.46.20).
+pub fn create_session_for(username: &str, other_app: Option<&str>) -> String {
     let token = new_token();
     let digest = token_digest(&token);
     // Stamp the record with the user's CURRENT epoch so a later revoke
@@ -2658,6 +2671,7 @@ pub fn create_session(username: &str) -> String {
         user_agent: None,
         session_id: uuid::Uuid::new_v4().to_string(),
         device: None,
+        other_app: other_app.map(str::to_string),
     };
     // Persist. A write failure is logged but we STILL return the token so
     // the just-authenticated user isn't dead in the water; the worst case
@@ -2967,6 +2981,7 @@ pub fn create_device_session(
             paired_with_presence: with_presence,
             grandfathered: false,
         }),
+        other_app: None,
     };
     let ended = update_sessions(|store| {
         let mut ended = Vec::new();
@@ -3243,6 +3258,40 @@ fn revoke_user_sessions_of(username: &str, user_id: Option<String>) -> usize {
     let person = ended_person(&target, user_id);
     logins_ended(&removed, Some(person));
     removed.len()
+}
+
+/// End every session another brand's app opened through this server's
+/// sign-in address (cross-brand sign-in, 0.46.20): the switch "Let other
+/// K5-family apps sign in" was turned off. Returns how many ended. Other
+/// sessions are untouched; nobody's epoch moves.
+pub fn revoke_other_app_sessions() -> usize {
+    let removed: Vec<String> = update_sessions_because(PushReason::Revoked, |store, _| {
+        let mut gone = Vec::new();
+        store.sessions.retain(|s| {
+            if s.other_app.is_some() {
+                gone.push(s.token_digest.clone());
+                false
+            } else {
+                true
+            }
+        });
+        Ok(gone)
+    })
+    .unwrap_or_default();
+    logins_ended(&removed, None);
+    removed.len()
+}
+
+/// The brand id another brand's app signed in with, for a stored session
+/// `token`; `None` for every other session (and for no session).
+pub fn session_other_app(token: &str) -> Option<String> {
+    let digest = token_digest(token);
+    let store = load_sessions().ok()?;
+    store
+        .sessions
+        .iter()
+        .find(|r| bool::from(r.token_digest.as_bytes().ct_eq(digest.as_bytes())))
+        .and_then(|r| r.other_app.clone())
 }
 
 /// The chat-pass `sid` of a Connect session (Sew S28 §5, rev 134):

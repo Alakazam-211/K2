@@ -13,6 +13,10 @@ interface ImportMetaEnv {
   readonly VITE_K2_ZEN_SPIKE?: string
   /** `1` in a build of the brand that serves the K2 → K5 handover (vite.config.ts). */
   readonly VITE_K2_BRIDGE_SERVE?: string
+  /** Zones our relays serve for other brands' servers (comma or space
+   *  separated), built into the app (lib/cross-brand-signin.ts). Private
+   *  release config: never a server's answer. */
+  readonly VITE_K2_SERVED_ZONES?: string
 }
 
 interface ImportMeta {

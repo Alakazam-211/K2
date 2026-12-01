@@ -981,6 +981,17 @@ pub struct AppSettings {
     /// (`settings_routes::OWNER_ONLY_KEYS`).
     #[serde(default)]
     pub docs_save_immediately: bool,
+    /// "Let other K5-family apps sign in" (0.46.20, Settings → Connect).
+    /// Off (the default, in every brand: no brand file can turn it on):
+    /// the server behaves as before. On: `/boot-status` tells another
+    /// brand's K5-family app where this server's sign-in address is, and a
+    /// login through that address from another brand's app is let in (its
+    /// session is marked; turning this off ends those sessions). The
+    /// server's own accounts and roles still decide everything. Owner
+    /// only, and on only with the desktop confirm
+    /// (`settings_routes::OWNER_ONLY_KEYS`, k2-daemon `cross_brand_clients`).
+    #[serde(default)]
+    pub cross_brand_clients: bool,
     /// Doc exports (`k2 doc export`, vs-live §2 step 7, §3.3): each export
     /// worker's wall time in seconds (0 = the default, 300).
     #[serde(default)]
@@ -1528,6 +1539,7 @@ impl Default for AppSettings {
             mail_quota_messages: default_mail_quota_messages(),
             docs_memory_budget_mib: default_docs_memory_budget_mib(),
             docs_save_immediately: false,
+            cross_brand_clients: false,
             docs_export_wall_secs: 0,
             docs_export_memory_mib: 0,
             docs_export_max_output_mib: 0,

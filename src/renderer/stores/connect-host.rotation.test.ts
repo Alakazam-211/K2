@@ -47,6 +47,7 @@ import {
   type ConnectHost,
 } from './connect-host'
 import { LOGIN_404_K2DEV_MESSAGE } from '@/lib/login-url'
+import { BRAND_ID } from '@/lib/brand'
 
 function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
   return {
@@ -98,7 +99,7 @@ describe('loginToHost — login URL rule (D1)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://rpm.app.k2.dev/cli/auth/login')
-    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosson', password: 'hunter2' })
+    expect(JSON.parse(init.body as string)).toEqual({ username: 'rosson', password: 'hunter2', app: BRAND_ID })
     // The host's own base is untouched — only the login POST moved.
     expect(hostBaseUrl(host)).toBe('https://rpm.k2.dev')
   })

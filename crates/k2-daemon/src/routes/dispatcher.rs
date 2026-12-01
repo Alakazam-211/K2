@@ -5066,12 +5066,12 @@ async fn handle_one_request(
             }
             // 0.46.20: the lockout counts per (login, the throttle's client
             // address); a known-device cookie passes the all-address lock.
-            let lock_ip: Option<String> = throttle_key.connect_bucket().map(|(_, _, ip)| ip.to_string());
+            let (lock_ip, via_edge): (Option<String>, bool) = (throttle_key.connect_bucket().map(|(_, _, ip)| ip.to_string()), attested.is_some());
             let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::Connect, &headers_blob);
             // argon2 verify is slow + happens regardless of outcome
             // (anti-enumeration) — spawn_blocking off the accept loop.
             let reply = tokio::task::spawn_blocking(move || {
-                crate::connect_users_routes::handle_login_from(&body_bytes, lock_ip.as_deref(), known.as_deref())
+                crate::connect_users_routes::handle_login_via(&body_bytes, lock_ip.as_deref(), known.as_deref(), via_edge)
             })
             .await
             .unwrap_or_else(|e| crate::connect_users_routes::LoginReply {

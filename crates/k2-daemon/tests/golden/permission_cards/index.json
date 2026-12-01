@@ -1265,6 +1265,46 @@
       "view": "general-secret"
     },
     {
+      "file": "general-send-confirm-app-user__pending__cards3.json",
+      "form": "cards3",
+      "sha256": "d7b17aca329b060daa20949e0e333ad115ece17ed95b9cb9fde8754ab03281d5",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-send-confirm-app-user"
+    },
+    {
+      "file": "general-send-confirm-member__pending__cards3.json",
+      "form": "cards3",
+      "sha256": "d7b17aca329b060daa20949e0e333ad115ece17ed95b9cb9fde8754ab03281d5",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-send-confirm-member"
+    },
+    {
+      "file": "general-send-confirm__approved__cards3.json",
+      "form": "cards3",
+      "sha256": "f0312c88404d05f363bda307e2b5a2c7b3b048ed15aad7cd42d0437974acf7ab",
+      "state": "approved",
+      "transport": "doc",
+      "view": "general-send-confirm"
+    },
+    {
+      "file": "general-send-confirm__denied__cards3.json",
+      "form": "cards3",
+      "sha256": "9a71bbc994265da6ea33753cd6fae1509c569a0382397918ee4bc8e90a452c40",
+      "state": "denied",
+      "transport": "doc",
+      "view": "general-send-confirm"
+    },
+    {
+      "file": "general-send-confirm__pending__cards3.json",
+      "form": "cards3",
+      "sha256": "698ff6570c76a07065f5e259122401e0c128503ff8158c2e6798c97b92d119d6",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-send-confirm"
+    },
+    {
       "file": "guest__approved__cards3.json",
       "form": "cards3",
       "sha256": "78574b6030b6c839a942cd8938e8d6823bc11dcc509b218f97a5a4482315c635",

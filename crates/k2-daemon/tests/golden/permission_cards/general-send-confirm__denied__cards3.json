@@ -1,0 +1,44 @@
+{
+  "body": "**billing wants to send this email.** billing wrote it; nothing leaves until you approve it.\n\n```text\nFrom: Billing <billing@shop.example>\nTo: customer@example.com\nSubject: Your November invoice\nSends after: 2025-10-21T17:20:00Z\n\nHello,\n\nYour invoice for November is 42 EUR. Reply to this email with any questions.\n\nBilling\n```",
+  "canAnswer": false,
+  "canAnswerWhy": "answered",
+  "cardFor": null,
+  "cardKind": "send_confirm",
+  "cardTier": "general",
+  "choice": {
+    "action": {
+      "dedupe": "out_sample000001",
+      "id": "mail.send-confirm",
+      "params": {
+        "message": "out_sample000001",
+        "sha": "3e349e62e05c5a06ac88935030cd0d3eea8a66e50efbd3e500ae6c9a1e343e61",
+        "subject": "your email out_sample000001"
+      }
+    },
+    "allow_custom": false,
+    "answer": "Deny",
+    "answeredAt": 1761060060,
+    "expiresAt": 1761664800,
+    "general": {
+      "kind": "send_confirm",
+      "message": "out_sample000001"
+    },
+    "options": [
+      {
+        "label": "Approve and send"
+      },
+      {
+        "label": "Deny"
+      }
+    ],
+    "prompt": "**billing's email: denied by riley.**\n\n```text\nFrom: Billing <billing@shop.example>\nTo: customer@example.com\nSubject: Your November invoice\nSends after: 2025-10-21T17:20:00Z\n```",
+    "status": "answered"
+  },
+  "created_at": 1761060000,
+  "from": "billing",
+  "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55",
+  "kind": "choice",
+  "shownSha256": "f21956d1ab604ea1f3463db625c62492b144bc6a4b22025768e6fb92279e1407",
+  "to": "billing",
+  "via": "card"
+}

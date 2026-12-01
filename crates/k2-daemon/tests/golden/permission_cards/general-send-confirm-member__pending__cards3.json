@@ -1,0 +1,11 @@
+{
+  "canAnswer": false,
+  "canAnswerWhy": "admin_only",
+  "cardTier": "admin",
+  "createdAt": 1761060000,
+  "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55",
+  "kind": "card_stub",
+  "required": "admin",
+  "state": "waiting",
+  "text": "Waiting on an administrator."
+}

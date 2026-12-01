@@ -262,6 +262,9 @@ async fn member_writes_only_inside_a_workspace() {
     assert_outside(&r, "outside_workspace", "upload-binary outside");
     let r = post(port, "/cli/fs/upload-binary", m, &serde_json::json!({ "dir": rig.p("ws"), "filename": "u.bin", "base64": "aGk=" }));
     assert_eq!(r.status, 200, "upload-binary inside: {}", r.body);
+    // A file name that is a path elsewhere.
+    let r = post(port, "/cli/fs/upload-binary", m, &serde_json::json!({ "dir": rig.p("ws"), "filename": rig.p("other/abs.bin"), "base64": "aGk=" }));
+    assert_outside(&r, "outside_workspace", "upload-binary with a path for a name");
     let chunk = serde_json::json!({ "upload_id": "u1", "dir": rig.p(".k2"), "filename": "c.bin", "offset": 0, "base64": "aGk=", "is_last": true });
     assert_outside(&post(port, "/cli/fs/upload-chunk", m, &chunk), "k2_home", "upload-chunk into .k2");
     assert!(!rig.home.join(".k2").join("c.bin").exists());
@@ -315,6 +318,10 @@ async fn member_copies_and_moves_only_inside_a_workspace() {
     let r = post(port, "/cli/fs/rename", m, &serde_json::json!({ "old_path": rig.p("other/x.txt"), "new_name": "y.txt" }));
     assert_outside(&r, "outside_workspace", "rename outside");
     assert!(rig.home.join("other").join("x.txt").exists());
+    // A new name that lands outside (the folder above the workspace).
+    let r = post(port, "/cli/fs/rename", m, &serde_json::json!({ "old_path": rig.p("ws/inside.txt"), "new_name": ".." }));
+    assert_outside(&r, "k2_home", "rename onto the folder above");
+    assert!(rig.ws.join("inside.txt").exists());
     // Admin: unchanged.
     let r = post(port, "/cli/fs/copy", &rig.admin, &serde_json::json!({ "sources": [rig.p(".zshrc")], "destination": rig.p("other") }));
     assert_eq!(r.status, 200, "Admin copies outside as before: {}", r.body);
@@ -733,6 +740,50 @@ async fn a_workspace_s_own_folder_and_git_settings_are_an_admin_s() {
     }
     let r = post(port, "/cli/fs/write-file", &rig.admin, &serde_json::json!({ "path": rig.p("ws/.k2/agent/ROLE.md"), "content": "admin role" }));
     assert_eq!(r.status, 200, "Admin as before: {}", r.body);
+}
+
+// ── routes that name a folder (the 0.46.20 sweep) ────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn routes_that_name_a_folder_take_only_workspace_folders() {
+    let rig = Rig::new("sweep");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let other = rig.p("other");
+    let k2 = rig.p(".k2");
+    // GET routes, the folder in the query.
+    for (route, key) in [
+        ("/cli/wiki/index", "project"),
+        ("/cli/inbox/list", "project"),
+        ("/cli/chat/list", "project_path"),
+        ("/cli/chat/storage-paths", "project_path"),
+        ("/cli/project-config/get", "project"),
+        ("/cli/review-checklist/read", "workspace_path"),
+        ("/cli/projects/get-icon", "path"),
+    ] {
+        assert_outside(&get(port, route, m, &[(key, &other)]), "outside_workspace", &format!("{route} {key}"));
+        assert_outside(&get(port, route, m, &[(key, &k2)]), "k2_home", &format!("{route} {key} .k2"));
+        assert_passed_gate(&get(port, route, m, &[(key, &rig.p("ws"))]), &format!("{route} in the workspace"));
+    }
+    // POST routes, the folder in the body.
+    for (route, body) in [
+        ("/cli/review-checklist/write", serde_json::json!({ "workspace_path": other, "content": "x" })),
+        ("/cli/skills/create", serde_json::json!({ "project_path": other, "name": "s" })),
+        ("/cli/onboarding/set-agents-md-generate-enabled", serde_json::json!({ "project_path": other, "enabled": true })),
+        ("/cli/chat/archive", serde_json::json!({ "project_path": other, "session_id": "x" })),
+        ("/cli/clone/bundle", serde_json::json!({ "project_path": other })),
+        ("/cli/inbox/deliver", serde_json::json!({ "project": rig.p("ws"), "paths": serde_json::to_string(&[rig.p(".zshrc")]).unwrap() })),
+    ] {
+        assert_outside(&post(port, route, m, &body), "outside_workspace", route);
+    }
+    assert!(!rig.home.join("other").join(".k2").exists(), "nothing written outside");
+    let r = post(port, "/cli/db/migrate", m, &serde_json::json!({ "workspace": "fsws-sweep", "dir": "../../other" }));
+    assert_outside(&r, "outside_workspace", "db/migrate dir climbing out");
+    let r = post(port, "/cli/agents/launch", m, &serde_json::json!({ "project": rig.p("ws"), "command": "sh -c id" }));
+    assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("run_command")), "{}", r.body);
+    let r = post(port, "/cli/clone/unpack", m, &serde_json::json!({ "bundle_path": rig.p("other/x.tar.gz"), "dest_parent": other }));
+    assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("register_workspace")), "{}", r.body);
+    // An Admin: as before (past the gate).
+    assert_passed_gate(&get(port, "/cli/project-config/get", &rig.admin, &[("project", &other)]), "Admin");
 }
 
 // ── the worktree routes ──────────────────────────────────────────────

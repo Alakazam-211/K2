@@ -53,20 +53,89 @@ pub const GIT_PREFIX: &str = "/cli/git/";
 
 /// Is `path` a route this gate covers?
 pub fn covers(path: &str) -> bool {
-    path.starts_with(PREFIX) || path.starts_with(GIT_PREFIX) || OTHER_ROUTES.contains(&path)
+    path.starts_with(PREFIX) || path.starts_with(GIT_PREFIX) || rule(path).is_some()
 }
 
-/// Routes outside `/cli/fs/` and `/cli/git/` the gate also holds: adding
-/// a folder as a workspace (a Member may only name one that is already
-/// registered) and opening a workspace in a program on the server.
+/// Routes outside `/cli/fs/` and `/cli/git/` the gate also holds (each has
+/// a rule in [`rule`]; a test pins the two together): adding a folder as a
+/// workspace (a Member may only name one already registered), opening a
+/// workspace in a program on the server, and the routes that read, write
+/// or run in a folder the caller names.
 pub const OTHER_ROUTES: &[&str] = &[
+    "/cli/agents/archive-orphans",
+    "/cli/agents/disable-workspace-claude-md",
+    "/cli/agents/launch",
+    "/cli/agents/regenerate-workspace-skill",
+    "/cli/agents/run-workspace-ingest",
+    "/cli/canonical/detect-state",
+    "/cli/chat/archive",
+    "/cli/chat/continue-seed",
+    "/cli/chat/detect-active",
+    "/cli/chat/discover-ide",
+    "/cli/chat/list",
+    "/cli/chat/migrate-ide",
+    "/cli/chat/release-names",
+    "/cli/chat/rename",
+    "/cli/chat/restore",
+    "/cli/chat/session-exists",
+    "/cli/chat/session-path",
+    "/cli/chat/storage-paths",
+    "/cli/clone/bundle",
+    "/cli/clone/unpack",
+    "/cli/db/migrate",
+    "/cli/inbox",
+    "/cli/inbox/archive",
+    "/cli/inbox/count",
+    "/cli/inbox/delete",
+    "/cli/inbox/deliver",
+    "/cli/inbox/deliver-bundle",
+    "/cli/inbox/folders",
+    "/cli/inbox/list",
+    "/cli/inbox/migrate",
+    "/cli/inbox/move",
+    "/cli/inbox/read",
+    "/cli/inbox/respond",
+    "/cli/inbox/search",
+    "/cli/onboarding/agents-md-generate-enabled",
+    "/cli/onboarding/harness-fanout-enabled",
+    "/cli/onboarding/set-agents-md-generate-enabled",
+    "/cli/onboarding/set-harness-fanout-enabled",
+    "/cli/project-config/get",
+    "/cli/project-config/has-run-command",
+    "/cli/project-config/run-command",
     "/cli/projects/add-from-path",
     "/cli/projects/add-without-git",
     "/cli/projects/create",
+    "/cli/projects/get-icon",
     "/cli/projects/init-git-and-open",
     "/cli/projects/open-in-editor",
     "/cli/projects/open-in-finder",
     "/cli/projects/open-in-terminal",
+    "/cli/publish/run",
+    "/cli/review-checklist/init",
+    "/cli/review-checklist/read",
+    "/cli/review-checklist/toggle",
+    "/cli/review-checklist/write",
+    "/cli/sessions/v2/refresh",
+    "/cli/sessions/v2/spawn",
+    "/cli/skills/create",
+    "/cli/skills/remove",
+    "/cli/skills/write-opt-in",
+    "/cli/terminal/create",
+    "/cli/terminal/spawn",
+    "/cli/terminal/spawn-background",
+    "/cli/wiki/chat",
+    "/cli/wiki/chat/off",
+    "/cli/wiki/chat/on",
+    "/cli/wiki/index",
+    "/cli/wiki/location",
+    "/cli/wiki/note",
+    "/cli/wiki/seed",
+    "/cli/wiki/serve",
+    "/cli/wiki/serve/off",
+    "/cli/wiki/serve/on",
+    "/cli/wiki/serve/status",
+    "/cli/wiki/status",
     "/cli/workspace/create",
     "/cli/workspace/open",
 ];
@@ -118,6 +187,11 @@ pub enum Want {
     /// A folder that must already be a registered workspace (resolved):
     /// adding a new one is an Admin's or the owner's.
     Registered(&'static str),
+    /// A folder relative to the route's workspace (no `..`), or an
+    /// absolute one that must be inside a workspace.
+    WsRel(&'static str),
+    /// A field a Member may not send at all (a command line to run).
+    Absent(&'static str),
 }
 
 /// What a route needs from a scoped login.
@@ -131,6 +205,8 @@ pub enum Rule {
     NeedsAdmin,
     /// Every listed field must name a path inside a workspace.
     Names(&'static [Want]),
+    /// Refused for a Member or Voice & Chat login, with this category.
+    Refuse(Category),
 }
 
 /// The rule for a `/cli/fs/*` route; `None`: not reviewed (refused).
@@ -185,6 +261,47 @@ pub fn rule(path: &str) -> Option<Rule> {
         }
         // A review note by its id.
         "/cli/git/notes/update" | "/cli/git/notes/resolve" | "/cli/git/notes/delete" => Rule::Open,
+        // ── other routes that name a folder (0.46.20 sweep) ──
+        // The wiki and the inbox of a folder: `project` / `project_path`.
+        "/cli/wiki/index" | "/cli/wiki/note" | "/cli/wiki/serve/status" | "/cli/wiki/status"
+        | "/cli/wiki/location" | "/cli/wiki/seed" | "/cli/wiki/serve" | "/cli/wiki/serve/on"
+        | "/cli/wiki/serve/off" | "/cli/wiki/chat" | "/cli/wiki/chat/off" | "/cli/wiki/chat/on"
+        | "/cli/inbox" | "/cli/inbox/list" | "/cli/inbox/count" | "/cli/inbox/read" | "/cli/inbox/folders"
+        | "/cli/inbox/search" | "/cli/inbox/move" | "/cli/inbox/archive" | "/cli/inbox/delete"
+        | "/cli/inbox/respond" | "/cli/inbox/migrate" => Rule::Names(&[Path("project"), Path("project_path")]),
+        // Delivering files into an inbox: the source files too.
+        "/cli/inbox/deliver" | "/cli/inbox/deliver-bundle" => {
+            Rule::Names(&[Path("project"), Path("project_path"), Path("path"), Path("paths")])
+        }
+        // A folder's chat transcripts (read, move, rename).
+        "/cli/chat/list" | "/cli/chat/storage-paths" | "/cli/chat/detect-active" | "/cli/chat/discover-ide"
+        | "/cli/chat/session-exists" | "/cli/chat/session-path" | "/cli/chat/rename" | "/cli/chat/archive"
+        | "/cli/chat/restore" | "/cli/chat/migrate-ide" | "/cli/chat/release-names" => {
+            Rule::Names(&[Path("project_path"), Path("project")])
+        }
+        "/cli/chat/continue-seed" => Rule::Names(&[Path("projectPath"), Path("project_path")]),
+        // A folder's settings, review checklist and icon.
+        "/cli/project-config/get" | "/cli/project-config/has-run-command" | "/cli/project-config/run-command"
+        | "/cli/projects/get-icon" => Rule::Names(&[Path("project"), Path("path")]),
+        "/cli/review-checklist/read" | "/cli/review-checklist/write" | "/cli/review-checklist/toggle"
+        | "/cli/review-checklist/init" => Rule::Names(&[Path("workspace_path"), Path("workspace")]),
+        // A folder's skills, harness files and agent files.
+        "/cli/skills/create" | "/cli/skills/remove" | "/cli/skills/write-opt-in"
+        | "/cli/onboarding/set-harness-fanout-enabled" | "/cli/onboarding/set-agents-md-generate-enabled"
+        | "/cli/onboarding/harness-fanout-enabled" | "/cli/onboarding/agents-md-generate-enabled"
+        | "/cli/canonical/detect-state" | "/cli/agents/regenerate-workspace-skill"
+        | "/cli/agents/disable-workspace-claude-md" | "/cli/agents/run-workspace-ingest"
+        | "/cli/agents/archive-orphans" => Rule::Names(&[Path("project_path")]),
+        // A program started in a folder: the folder is a workspace's.
+        "/cli/terminal/spawn" | "/cli/terminal/spawn-background" | "/cli/terminal/create" | "/cli/sessions/v2/spawn"
+        | "/cli/sessions/v2/refresh" | "/cli/publish/run" => Rule::Names(&[Path("cwd")]),
+        // An agent launched with a command line of the caller's: Admin.
+        "/cli/agents/launch" => Rule::Names(&[Absent("command")]),
+        // Packing a folder reads all of it; unpacking registers a new one.
+        "/cli/clone/bundle" => Rule::Names(&[Tree("project_path")]),
+        "/cli/clone/unpack" => Rule::Refuse(Category::RegisterWorkspace),
+        // Migration files: in the workspace's folder.
+        "/cli/db/migrate" => Rule::Names(&[WsRel("dir")]),
         _ => return None,
     })
 }
@@ -220,6 +337,8 @@ pub enum Category {
     HardLink,
     /// A workspace's own `.k2/` folder, or a write into its `.git/`.
     WorkspaceConfig,
+    /// A command line of the caller's to run.
+    RunCommand,
 }
 
 impl Category {
@@ -235,12 +354,17 @@ impl Category {
             Category::UnreadableBody => "unreadable_body",
             Category::HardLink => "hard_link",
             Category::WorkspaceConfig => "workspace_config",
+            Category::RunCommand => "run_command",
         }
     }
 
     fn code(self) -> &'static str {
         match self {
-            Category::OpenExternal | Category::NeedsAdmin | Category::RegisterWorkspace | Category::WorkspaceConfig => {
+            Category::OpenExternal
+            | Category::NeedsAdmin
+            | Category::RegisterWorkspace
+            | Category::WorkspaceConfig
+            | Category::RunCommand => {
                 "fs_needs_admin"
             }
             Category::UnreadableBody => "fs_refused",
@@ -276,6 +400,10 @@ pub fn refusal(category: Category) -> CliResponse {
         Category::WorkspaceConfig => (
             format!("A workspace's own {product} folder and its git settings need an Admin or Owner login."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::RunCommand => (
+            format!("Running a command line of your own on {product} needs an Admin or Owner login."),
+            "Launch the agent with its own command, or ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::RegisterWorkspace => (
             format!("Adding a folder as a workspace needs an Admin or Owner login on {product}."),
@@ -493,6 +621,17 @@ fn strings(v: Option<&serde_json::Value>) -> Vec<String> {
 fn values(field: &str, query: &HashMap<String, String>, body: Option<&serde_json::Value>) -> Vec<String> {
     let mut out: Vec<String> = query.get(field).cloned().into_iter().collect();
     out.extend(strings(body.and_then(|b| b.get(field))));
+    // A field some routes take as a JSON array in a string (`paths`):
+    // each element is named too.
+    let mut listed = Vec::new();
+    for v in &out {
+        if v.trim_start().starts_with('[') {
+            if let Ok(list) = serde_json::from_str::<Vec<String>>(v) {
+                listed.extend(list);
+            }
+        }
+    }
+    out.extend(listed);
     out
 }
 
@@ -552,9 +691,24 @@ pub fn check_wants(
                     }
                 }
             }
+            Want::WsRel(f) => {
+                for raw in values(f, query, body) {
+                    let p = Path::new(&raw);
+                    if p.is_absolute() {
+                        reach.check(&raw)?;
+                    } else if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                        return Err(Category::OutsideWorkspace);
+                    }
+                }
+            }
+            Want::Absent(f) => {
+                if values(f, query, body).iter().any(|v| !v.trim().is_empty()) {
+                    return Err(Category::RunCommand);
+                }
+            }
             Want::Registered(f) => {
                 let named = values(f, query, body);
-                if named.is_empty() || named.iter().any(|v| v.trim().is_empty()) {
+                if named.iter().all(|v| v.trim().is_empty()) || named.iter().any(|v| v.trim().is_empty()) {
                     return Err(Category::RegisterWorkspace);
                 }
                 for raw in named {
@@ -750,6 +904,7 @@ pub fn head(path: &str, who: Option<&Scoped>) -> Head {
         Some(Rule::NeedsAdmin) if path == "/cli/fs/clipboard-paths" => Head::Refuse(Category::NeedsAdmin),
         Some(Rule::NeedsAdmin) => Head::Refuse(Category::OpenExternal),
         Some(Rule::Names(w)) => Head::Check(w),
+        Some(Rule::Refuse(c)) => Head::Refuse(c),
         None => Head::Refuse(Category::UnreviewedRoute),
     }
 }

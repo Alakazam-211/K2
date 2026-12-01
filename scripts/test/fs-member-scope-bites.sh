@@ -144,6 +144,63 @@ bite it2 "a route's project folder is any folder" k2-daemon "$IT" crates/k2-daem
     "                crate::fs_scope::project_param_check(params, v)?;" "" \
     "a_route_s_project_folder_is_a_workspace_for_a_member"
 
+# ── review follow-ons (sets lib3 / it3): bodies, workspace config, hard
+# links, the sweep, and the remaining route groups (S4) ───────────────
+bite lib3 "a hard link is let through" k2-daemon lib "$G" \
+    "            if std::fs::symlink_metadata(real).is_ok_and(|m| m.is_file() && m.nlink() > 1) {" "            if false {" \
+    "fs_scope::tests::a_file_with_a_second_name_is_refused"
+bite lib3 "a workspace's own K2 folder is open" k2-daemon lib "$G" \
+    "            if k2_core::paths::is_workspace_dot_dir(&name) {" "            if false {" \
+    "fs_scope::tests::a_workspace_s_own_folder_and_its_git_settings_need_an_admin"
+bite lib3 "writes into .git are open" k2-daemon lib "$G" \
+    "            if self.write && name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(\".git\") {" "            if false {" \
+    "fs_scope::tests::a_workspace_s_own_folder_and_its_git_settings_need_an_admin"
+bite lib3 "a relative folder climbs out" k2-daemon lib "$G" \
+    "                    } else if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {" "                    } else if false {" \
+    "fs_scope::tests::relative_folders_lists_in_strings_and_command_lines"
+bite lib3 "a JSON list in a string isn't read" k2-daemon lib "$G" \
+    "    out.extend(listed);" "    let _ = listed;" \
+    "fs_scope::tests::relative_folders_lists_in_strings_and_command_lines"
+bite it3 "a body too deep for the gate passes unchecked" k2-daemon "$IT" "$G" \
+    "            Ok(v @ serde_json::Value::Object(_)) => Ok(Some(v)),
+            _ => Err(Category::UnreadableBody)," "            Ok(v @ serde_json::Value::Object(_)) => Ok(Some(v)),
+            _ => Ok(None)," \
+    "a_body_too_deep_for_the_gate_is_refused"
+bite it3 "the sweep: a wiki or inbox folder is any folder" k2-daemon "$IT" "$G" \
+    "        | \"/cli/inbox/respond\" | \"/cli/inbox/migrate\" => Rule::Names(&[Path(\"project\"), Path(\"project_path\")])," \
+    "        | \"/cli/inbox/respond\" | \"/cli/inbox/migrate\" => Rule::Open," \
+    "routes_that_name_a_folder_take_only_workspace_folders"
+bite it3 "the sweep: a launch runs the caller's command" k2-daemon "$IT" "$G" \
+    "        \"/cli/agents/launch\" => Rule::Names(&[Absent(\"command\")])," "        \"/cli/agents/launch\" => Rule::Open," \
+    "routes_that_name_a_folder_take_only_workspace_folders"
+bite it3 "the sweep: unpack registers a folder" k2-daemon "$IT" "$G" \
+    "        \"/cli/clone/unpack\" => Rule::Refuse(Category::RegisterWorkspace)," "        \"/cli/clone/unpack\" => Rule::Open," \
+    "routes_that_name_a_folder_take_only_workspace_folders"
+bite it3 "rename: the new name isn't checked" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/rename\" => Rule::Names(&[Path(\"old_path\"), Sibling(\"old_path\", \"new_name\")])," \
+    "        \"/cli/fs/rename\" => Rule::Names(&[Path(\"old_path\")])," \
+    "member_copies_and_moves_only_inside_a_workspace"
+bite it3 "upload: the file name isn't checked" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/upload-binary\" | \"/cli/fs/upload-chunk\" => Rule::Names(&[Path(\"dir\"), Joined(\"dir\", \"filename\")])," \
+    "        \"/cli/fs/upload-binary\" | \"/cli/fs/upload-chunk\" => Rule::Names(&[Path(\"dir\")])," \
+    "member_writes_only_inside_a_workspace"
+bite it3 "create-untitled: the preferred name isn't checked" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/create-untitled\" => Rule::Names(&[Path(\"dir\"), Joined(\"dir\", \"prefer\")])," \
+    "        \"/cli/fs/create-untitled\" => Rule::Names(&[Path(\"dir\")])," \
+    "member_writes_only_inside_a_workspace"
+bite it3 "search-tree: any root" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/search-tree\" => Rule::Names(&[Path(\"root\")])," "        \"/cli/fs/search-tree\" => Rule::Open," \
+    "member_reads_only_inside_a_workspace"
+bite it3 "duplicate: any folder" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/duplicate\" => Rule::Names(&[Tree(\"path\"), FolderOf(\"path\")])," "        \"/cli/fs/duplicate\" => Rule::Open," \
+    "member_copies_and_moves_only_inside_a_workspace"
+bite it3 "download/token: any file" k2-daemon "$IT" "$G" \
+    "        \"/cli/fs/download/token\" => Rule::Names(&[Path(\"path\")])," "        \"/cli/fs/download/token\" => Rule::Open," \
+    "member_reads_only_inside_a_workspace"
+bite it3 "worktree: the worktree folder isn't checked" k2-daemon "$IT" "$G" \
+    "            Rule::Names(&[Repo(\"projectPath\"), Path(\"worktreePath\")])" "            Rule::Names(&[Repo(\"projectPath\")])" \
+    "worktree_routes_take_only_workspace_folders"
+
 # ── end to end, one per route group ───────────────────────────────────
 bite it "read: a Member reads anywhere" k2-daemon "$IT" "$G" \
     "        | \"/cli/fs/stat\" | \"/cli/fs/zip-list\" => Rule::Names(&[Path(\"path\")])," \

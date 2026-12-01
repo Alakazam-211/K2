@@ -357,6 +357,22 @@ fn a_workspace_s_own_folder_and_its_git_settings_need_an_admin() {
     assert!(is_write("/cli/fs/write-file", true) && !is_write("/cli/fs/search-tree", true) && !is_write("/cli/fs/read-file", false));
 }
 
+#[test]
+fn relative_folders_lists_in_strings_and_command_lines() {
+    let rig = Rig::new();
+    let r = rig.reach();
+    let q = |k: &str, v: &str| HashMap::from([(k.to_string(), v.to_string())]);
+    check_wants(&r, &[Want::WsRel("dir")], &q("dir", "migrations"), None).expect("relative, inside");
+    assert_eq!(check_wants(&r, &[Want::WsRel("dir")], &q("dir", "../../x"), None), Err(Category::OutsideWorkspace));
+    assert_eq!(check_wants(&r, &[Want::WsRel("dir")], &q("dir", &rig.s(&rig.home.join("other"))), None), Err(Category::OutsideWorkspace));
+    let list = serde_json::to_string(&[rig.s(&rig.ws.join("inside.txt")), rig.s(&rig.home.join(".zshrc"))]).expect("json");
+    assert_eq!(check_wants(&r, &[Want::Path("paths")], &q("paths", &list), None), Err(Category::OutsideWorkspace), "each element of a JSON list in a string");
+    assert_eq!(check_wants(&r, &[Want::Absent("command")], &q("command", "sh -c id"), None), Err(Category::RunCommand));
+    check_wants(&r, &[Want::Absent("command")], &q("command", " "), None).expect("an empty command is no command");
+    let m = Scoped { username: "mia".into(), role: Role::Member };
+    assert_eq!(head("/cli/clone/unpack", Some(&m)), Head::Refuse(Category::RegisterWorkspace));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_with_a_second_name_is_refused() {

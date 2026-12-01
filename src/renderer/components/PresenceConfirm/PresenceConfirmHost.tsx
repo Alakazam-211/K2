@@ -25,14 +25,14 @@ interface Pending {
 function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (token: string | null) => void }): React.JSX.Element {
   const cancel = useDialogCancel(() => onDone(null))
   return (
-    <DialogScrim zIndex={70} className="flex items-center justify-center no-drag" style={{ backdropFilter: 'blur(4px)' }}>
+    <DialogScrim zIndex={70} className="flex items-center justify-center no-drag" style={{ backdropFilter: 'blur(var(--material-blur))' }}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Confirm it's you"
         data-testid="presence-confirm-sheet"
         {...floatMaterial('dialog')}
-        className="w-[420px] max-w-[calc(var(--k2-vw)*0.92)] border border-[var(--color-border)] bg-[var(--color-bg-surface)] shadow-2xl"
+        className="w-[420px] max-w-[calc(var(--k2-vw)*0.92)] border border-[var(--color-border)] bg-[var(--color-bg-surface)] [box-shadow:var(--shadow-5)]"
         {...cancel}
       >
         <div className="px-5 pt-5 pb-4 space-y-2">

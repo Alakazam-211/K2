@@ -136,11 +136,8 @@ pub fn listed(lines: &str) -> Value {
 
 /// `add`'s body, as its Python builds it from the password on stdin.
 pub fn add_body(a: &Add, pw: &Secret) -> String {
-    // Only member and voice_chat ride the add (`body_role`).
-    let role = match a.role.as_str() {
-        r @ ("member" | "voice_chat") => r,
-        _ => "",
-    };
+    // Every role rides the add (`body_role`, 0.46.20).
+    let role = a.role.as_str();
     let mut b = vec![
         ("username", s(&a.username)),
         ("password", super::pw_value(pw)),
@@ -424,6 +421,12 @@ fn add_body_read(
                 o.err(&format!("  - {}", py::str_of(&r)));
             }
         }
+        if py::str_of(&hint).contains("with /cli/users/set-role") {
+            // A server from before 0.46.20 makes an Admin or Owner in two steps.
+            o.err(&format!(
+                "No login was made. This server is older: add the login, then: users set-role {username} <role>"
+            ));
+        }
         return Ok(Exit::Error);
     }
     let Value::Object(p) = d else {
@@ -433,14 +436,17 @@ fn add_body_read(
         return failed(o, "users/add", t);
     }
     o.out(&format!("Created user {username}."));
+    if let Some(role @ Value::Str(_)) = get(p, "role").filter(|r| **r == s("owner") || **r == s("admin")) {
+        o.out(&format!("Role: {}.", py::str_of(role)));
+    }
     if get(p, "role") == Some(&s("voice_chat")) {
         let sh = or(get(p, "shares"), Value::Object(Vec::new()));
-        let ag = shared(py_get(&sh, "agents", 21)?, "address", false, 21)?;
-        let gd = shared(py_get(&sh, "gardens", 22)?, "name", false, 22)?;
+        let ag = shared(py_get(&sh, "agents", 26)?, "address", false, 26)?;
+        let gd = shared(py_get(&sh, "gardens", 27)?, "name", false, 27)?;
         o.out(&format!(
             "Voice & Chat only: joins voice rooms; shared agents: {ag}; shared Gardens: {gd}."
         ));
-        for w in items(get(p, "warnings"), 24)? {
+        for w in items(get(p, "warnings"), 29)? {
             o.err(&format!(
                 "WARNING: shared anyway (--force): {}",
                 py::str_of(&w)
@@ -476,34 +482,6 @@ fn failed(o: &mut Out, what: &str, t: &str) -> Result<Exit, Raise> {
         if h.is_empty() { "empty response" } else { &h }
     ));
     Ok(Exit::Error)
-}
-
-/// The reader of `add`'s set-role for an owner or admin.
-pub fn add_role(raw: &[u8], username: &str, role: &str) -> Shown {
-    let t = text(raw);
-    let Some(d) = loads(&t) else {
-        return unparseable("Error: set-role returned unparseable response: ", &t);
-    };
-    let mut o = Out::default();
-    let err = match &d {
-        Value::Object(p) => get(p, "error").filter(|e| **e != Value::Null),
-        _ => None,
-    };
-    if let Some(err) = err {
-        let hint = match err {
-            Value::Object(ep) => str_opt(get(ep, "hint")),
-            other => py::str_of(other),
-        };
-        o.err(&format!("Error setting role: {hint}"));
-        return done(o, Ok(Exit::Error));
-    }
-    let ok = matches!(&d, Value::Object(p) if truthy(get(p, "success")));
-    if !ok {
-        let r = failed(&mut o, "set-role", &t);
-        return done(o, r);
-    }
-    o.out(&format!("Role set to {role} for {username}."));
-    done(o, Ok(Exit::Ok))
 }
 
 /// `set-role`'s reader.

@@ -107,9 +107,9 @@ struct AddReq {
     /// own login, a service user, tests).
     #[serde(default, rename = "mustChangePassword")]
     must_change_password: Option<bool>,
-    /// Optional: `"member"` (the default) or `"voice_chat"` (0.46.10, made
-    /// at that role in the same write, V5). Owner/Admin go through
-    /// `/cli/users/set-role`. The retired `"viewer"` is a 400
+    /// Optional: `"member"` (the default), `"voice_chat"` (0.46.10), or
+    /// (0.46.20, an Owner only) `"admin"` / `"owner"`, each made at that
+    /// role in the same write (V5). The retired `"viewer"` is a 400
     /// (prd-remove-viewer-role-v1.md RV4).
     #[serde(default)]
     role: Option<String>,
@@ -142,18 +142,41 @@ struct AddReq {
     first_name: Option<String>,
     #[serde(default, rename = "lastName")]
     last_name: Option<String>,
+    /// The owner token making an owner login: a token from this computer's
+    /// own user check for `role:<username>` (else the check runs here), the
+    /// same check as `/cli/users/set-role` (0.46.20).
+    #[serde(default, rename = "confirmToken")]
+    confirm_token: Option<String>,
 }
 
 /// `POST /cli/users/add` `{username,password[,mustChangePassword][,role][,firstName][,lastName]}`
-/// → `{"success":true,"mustChangePassword":<bool>}`. The password is
-/// TEMPORARY unless the body says `"mustChangePassword": false` (0.46.8):
-/// the new account is flagged and its sessions are restricted to whoami /
-/// change-password / logout until the person picks their own (K2 Cloud
-/// S1; every K2 sign-in runs the shared rotation step).
-/// `role`, when present, must be `"member"`: `"viewer"` is a 400 with
-/// [`connect_users::VIEWER_ROLE_REMOVED`]; `"owner"`/`"admin"` are a 400
-/// pointing at `/cli/users/set-role`. Nothing is created on a 400.
+/// → `{"success":true,"mustChangePassword":<bool>}` as the owner token
+/// ([`handle_add_as`] with an Owner actor and the owner token's check).
 pub fn handle_add(body: &[u8]) -> CliResponse {
+    handle_add_as(connect_users::Role::Owner, true, body)
+}
+
+/// `POST /cli/users/add` for a resolved caller: `actor` is its permission
+/// tier (owner token → Owner, else the login's role) and `by_owner_token`
+/// says it is the owner token. The password is TEMPORARY unless the body
+/// says `"mustChangePassword": false` (0.46.8): the new account is flagged
+/// and its sessions are restricted to whoami / change-password / logout
+/// until the person picks their own (K2 Cloud S1; every K2 sign-in runs the
+/// shared rotation step).
+///
+/// `role` (default `member`): `member` and `voice_chat` for any caller who
+/// manages people; `admin` and `owner` only for an Owner (the same rule as
+/// `/cli/users/set-role`, [`connect_users::can_set_role`]), and an `owner`
+/// made with the owner token takes this computer's own user check
+/// ([`owner_login_gate`], `role:<username>`). `"viewer"` is a 400 with
+/// [`connect_users::VIEWER_ROLE_REMOVED`].
+///
+/// All or nothing (0.46.20, the Steward's ruling after a refused owner add
+/// left a Member behind): every refusal (the role rule, the shares, the
+/// username and names, the password rules, a name already taken, then the
+/// user check) comes before the one store write that makes the login at
+/// its role. A refused add leaves no login and no password.
+pub fn handle_add_as(actor: connect_users::Role, by_owner_token: bool, body: &[u8]) -> CliResponse {
     let req: AddReq = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => return CliResponse::bad_request(format!("invalid JSON body: {e}")),
@@ -161,16 +184,24 @@ pub fn handle_add(body: &[u8]) -> CliResponse {
     let role = match req.role.as_deref() {
         None => connect_users::Role::Member,
         Some(raw) => match connect_users::Role::parse_wire(raw) {
-            Ok(r @ (connect_users::Role::Member | connect_users::Role::VoiceChat)) => r,
-            Ok(other) => {
-                return CliResponse::bad_request(format!(
-                    "users/add creates a member or a voice_chat login; set the {} role with /cli/users/set-role",
-                    other.as_wire()
-                ))
-            }
+            Ok(r) => r,
             Err(e) => return CliResponse::bad_request(e),
         },
     };
+    // A new login starts from nothing: making it at a role is the change
+    // Member -> role, under the set-role rule (an Admin makes a Member or a
+    // Voice & Chat only login, never an Admin or an Owner).
+    if !connect_users::can_set_role(actor, connect_users::Role::Member, role) {
+        return CliResponse {
+            status: "403 Forbidden",
+            content_type: "application/json",
+            body: serde_json::json!({
+                "error": "role_change_not_allowed",
+                "message": format!("An Admin adds people as Member or Voice & Chat only. Adding an {} is the Owner's.", role.as_wire()),
+            })
+            .to_string(),
+        };
+    }
     let has_shares = !req.share_agents.is_empty() || !req.share_gardens.is_empty() || !req.share_sources.is_empty();
     if has_shares && role != connect_users::Role::VoiceChat {
         return CliResponse::bad_request("shareAgents, shareGardens and shareSources are only for a voice_chat login".to_string());
@@ -191,6 +222,24 @@ pub fn handle_add(body: &[u8]) -> CliResponse {
     };
     let (must, fixed) = add_password_flags(role, req.must_change_password, req.fixed_password);
     let new = connect_users::NewLogin { role: Some(role), must_change_password: must, shares: shares.clone(), fixed_password: fixed };
+    // Every store refusal before this computer's user check, so nobody is
+    // asked for an add that would be refused anyway.
+    if let Err(e) = connect_users::check_new_login(
+        &req.username,
+        &req.password,
+        req.first_name.as_deref(),
+        req.last_name.as_deref(),
+        &new,
+    ) {
+        return CliResponse::bad_request(e);
+    }
+    // The owner token making an owner login: this computer's own user check
+    // (the same binding as set-role, `role:<username>`), before the write.
+    if by_owner_token && role == connect_users::Role::Owner {
+        if let Err(r) = owner_login_gate("role", &req.username, req.confirm_token.as_deref()) {
+            return r;
+        }
+    }
     match connect_users::add_user_with_role(
         &req.username,
         &req.password,
@@ -211,6 +260,27 @@ pub fn handle_add(body: &[u8]) -> CliResponse {
         }
     }
     CliResponse::ok_json(body.to_string())
+}
+
+/// The `add-user` auth-audit line for a `/cli/users/add` answer: target,
+/// outcome, actor; a login that was made carries its role (0.46.20: an
+/// Admin or Owner is that role from its first write).
+pub fn audit_add(r: &CliResponse, target: &str, actor: &str, ingress: &str, client: &str) {
+    let ok = r.status.starts_with("200");
+    let outcome = if ok { "ok".to_string() } else { format!("rejected:{}", r.status.split_whitespace().next().unwrap_or("?")) };
+    let event = k2_core::auth_audit::AuditEvent::new("add-user", target, outcome, ingress, "-", client).with_actor(actor);
+    let role = ok
+        .then(|| serde_json::from_str::<serde_json::Value>(&r.body).ok())
+        .flatten()
+        .and_then(|v| v.get("role").and_then(|x| x.as_str()).map(str::to_string));
+    match role {
+        Some(role) => {
+            if let Err(e) = k2_core::auth_audit::try_record_detail(&event, serde_json::json!({ "role": role })) {
+                k2_core::log_debug!("[auth_audit] WARN could not append audit record: {e}");
+            }
+        }
+        None => k2_core::auth_audit::record(&event),
+    }
 }
 
 /// `(mustChangePassword, fixedPassword)` for a new login from what the add
@@ -2325,3 +2395,7 @@ mod tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "connect_users_add_tests.rs"]
+mod add_tests;

@@ -114,7 +114,9 @@ export function temporaryDefaultFor(role: K2Role): boolean {
 }
 
 /** The `users/add` body (§5.3, V5): the role rides the add itself, so a
- *  Voice & Chat only login is never a Member, not even for one write. */
+ *  Voice & Chat only login is never a Member, not even for one write, and
+ *  (0.46.20) an Admin or Owner is made at that role in the add's one write,
+ *  after every check. A Member add sends no role. */
 export function addUserBody(input: {
   username: string
   password: string
@@ -132,6 +134,7 @@ export function addUserBody(input: {
   }
   if (input.firstName) body.firstName = input.firstName
   if (input.lastName) body.lastName = input.lastName
+  if (input.role === 'admin' || input.role === 'owner') body.role = input.role
   if (input.role === 'voice_chat') {
     body.role = 'voice_chat'
     if (input.shareAgents && input.shareAgents.length > 0) body.shareAgents = input.shareAgents

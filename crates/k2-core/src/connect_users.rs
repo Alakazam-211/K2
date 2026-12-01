@@ -1079,14 +1079,25 @@ pub fn test_add_legacy_reserved_user(username: &str, password: &str) -> Result<(
     add_user_inner(username, password, None, None, true, &NewLogin::default())
 }
 
-fn add_user_inner(
+/// A new login's fields after every check that needs no store read.
+struct PreparedLogin {
+    username: String,
+    role: Role,
+    shares: Shares,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+
+/// The checks of a new login that need no store read: the username, its
+/// role and shares, the names, a non-empty password.
+fn prepare_new_login(
     username: &str,
     password: &str,
     first_name: Option<&str>,
     last_name: Option<&str>,
     allow_reserved: bool,
     new: &NewLogin,
-) -> Result<(), String> {
+) -> Result<PreparedLogin, String> {
     let username = normalize_username(username)?;
     let role = new.role.unwrap_or(Role::Member);
     let shares = new.shares.clone().normalized()?;
@@ -1107,14 +1118,51 @@ fn add_user_inner(
     if password.is_empty() {
         return Err("password must not be empty".to_string());
     }
+    Ok(PreparedLogin { username, role, shares, first_name, last_name })
+}
+
+/// The store's refusals of a new login: the password rules and a name
+/// already taken. Read inside the add's own write too.
+fn store_refuses_new_login(store: &Store, username: &str, password: &str) -> Result<(), String> {
+    // Enforce the stored password policy (K2SO #620).
+    validate_password(password, &store.policy)?;
+    if store.users.iter().any(|u| u.username == username) {
+        return Err(format!("user '{username}' already exists"));
+    }
+    Ok(())
+}
+
+/// Every refusal [`add_user_with_role`] would give, with nothing written
+/// (0.46.20): the username, the names, the role and shares, the password
+/// rules and a name already taken. A caller whose own check asks a person
+/// (this computer's user check) runs this first, so nobody is asked for an
+/// add that would be refused anyway. The add checks all of it again inside
+/// its one write.
+pub fn check_new_login(
+    username: &str,
+    password: &str,
+    first_name: Option<&str>,
+    last_name: Option<&str>,
+    new: &NewLogin,
+) -> Result<(), String> {
+    let p = prepare_new_login(username, password, first_name, last_name, false, new)?;
+    store_refuses_new_login(&load_store()?, &p.username, password)
+}
+
+fn add_user_inner(
+    username: &str,
+    password: &str,
+    first_name: Option<&str>,
+    last_name: Option<&str>,
+    allow_reserved: bool,
+    new: &NewLogin,
+) -> Result<(), String> {
+    let PreparedLogin { username, role, shares, first_name, last_name } =
+        prepare_new_login(username, password, first_name, last_name, allow_reserved, new)?;
     let hash = hash_password(password)?;
     let seen = username.clone();
     update_store(|store| {
-        // Enforce the stored password policy (K2SO #620).
-        validate_password(password, &store.policy)?;
-        if store.users.iter().any(|u| u.username == username) {
-            return Err(format!("user '{username}' already exists"));
-        }
+        store_refuses_new_login(store, &username, password)?;
         let id = fresh_user_id(store);
         store.users.push(ConnectUser {
             id,

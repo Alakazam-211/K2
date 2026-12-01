@@ -113,33 +113,39 @@ export function AddPersonDialog({
     setError(null)
     const pw = mode === 'make' ? makePassword(policy) : password
     try {
-      const res = await userPost(
-        '/add',
+      const higher = role === 'admin' || role === 'owner'
+      const body = (bodyRole: K2Role): Record<string, unknown> =>
         addUserBody({
           username: name,
           password: pw,
           mustChangePassword: temporary,
-          role,
+          role: bodyRole,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           shareAgents: splitShareList(shareAgents),
           shareGardens: splitShareList(shareGardens),
-        }),
-      )
+        })
+      // 0.46.20: every role rides the add, so the login is made at its role
+      // in one write after every check (from the owner key, an Admin or an
+      // Owner takes this computer's own check first, the same as set-role,
+      // confirmed here as set-role is); a refused add leaves nobody behind.
+      let res = await (higher && canSetHigherRoles ? userPostChecked('/add', body(role)) : userPost('/add', body(higher ? 'member' : role)))
+      let roleNote: string | null = null
+      if (!res.ok && higher && canSetHigherRoles && res.status === 400 && (await errText(res.clone())).includes('/cli/users/set-role')) {
+        // A server from before 0.46.20: its add makes a Member, then the role.
+        res = await userPost('/add', body('member'))
+        if (res.ok) {
+          const roleRes = await userPostChecked('/set-role', { username: name, role })
+          if (!roleRes.ok) {
+            roleNote = `${name} was added as a Member: ${PRODUCT_NAME} couldn’t make them ${role === 'owner' ? 'an Owner' : 'an Admin'} (${(await errText(roleRes)).replace(/[.\s]+$/, '')}). Change their role in the list.`
+          }
+        }
+      }
       if (!res.ok) {
         setError(await errText(res))
         return
       }
       const temp = await answeredTemporary(res, temporary)
-      let roleNote: string | null = null
-      // users/add makes a Member or a Voice & Chat only login; Admin and
-      // Owner are set right after, through the same route as the list.
-      if (canSetHigherRoles && (role === 'admin' || role === 'owner')) {
-        const roleRes = await userPostChecked('/set-role', { username: name, role })
-        if (!roleRes.ok) {
-          roleNote = `${name} was added as a Member: ${PRODUCT_NAME} couldn’t make them ${role === 'owner' ? 'an Owner' : 'an Admin'} (${(await errText(roleRes)).replace(/[.\s]+$/, '')}). Change their role in the list.`
-        }
-      }
       setPassword('')
       setAdded({ username: name, password: mode === 'make' ? pw : null, temporary: temp, roleNote })
       onAdded(name)

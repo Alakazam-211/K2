@@ -96,6 +96,15 @@ describe('Settings: the role picker and the add body', () => {
         shareGardens: ['g-1'],
       }),
     ).toEqual({ username: 'reviewer', password: 'pw', mustChangePassword: false, role: 'voice_chat', shareAgents: ['demo'], shareGardens: ['g-1'] })
+    // 0.46.20: an Admin or Owner rides the add too (one write, after every check).
+    for (const role of ['admin', 'owner'] as const) {
+      expect(addUserBody({ username: 'a', password: 'pw', mustChangePassword: false, role })).toEqual({
+        username: 'a',
+        password: 'pw',
+        mustChangePassword: false,
+        role,
+      })
+    }
     // A Member add stays today's body: no role, no shares.
     expect(addUserBody({ username: 'm', password: 'pw', mustChangePassword: true, role: 'member', shareAgents: ['demo'] })).toEqual({
       username: 'm',

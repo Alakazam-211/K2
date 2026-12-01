@@ -7,7 +7,8 @@
 # Covers: `users add --role voice-chat --share-agent … --share-garden …`
 # sends role and shares IN the add body (one write, V5) and never calls
 # set-role; shares without voice_chat are a usage error (exit 2, no
-# request); owner/admin still add then set-role; `users set-role` posts the
+# request); owner/admin ride the add too (0.46.20: one write, never
+# set-role after), and a refused owner add sends nothing else; `users set-role` posts the
 # body and says whether it applied live; an Admin refusal exits 3;
 # `users share` replaces (POST set-shares) or shows (GET /cli/users);
 # `users list` prints the shares line and --json carries `shares`; the help
@@ -76,6 +77,11 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         u = self.log("POST", body)
         if u.path == "/cli/users/add":
+            if body.get("username") == "drillowner":
+                # This computer's user check, refused (no terminal outside K2).
+                return self.reply(403, {"error": {"code": "vault_presence_required",
+                                                  "hint": "this check is a terminal outside K2"},
+                                        "confirm": {"action": "owner-login", "secretId": "role:drillowner"}})
             out = {"success": True, "mustChangePassword": body.get("mustChangePassword", True), "role": body.get("role", "member"),
                    "fixedPassword": body.get("fixedPassword", False)}
             if body.get("role") == "voice_chat":
@@ -154,13 +160,27 @@ expect_eq "exit 2" "$rc" "2"
 expect_has "says why" "$err" "only for --role voice_chat"
 expect_eq "no request" "$(count)" "$n"
 
-echo "== owner/admin still add, then set-role =="
+echo "== owner/admin ride the add: one request, never set-role after =="
 : > "$LOG"
-printf 'adm-pass-12345\n' | "$K2" users add ada --role admin --password-stdin >/dev/null
-expect_eq "two requests" "$(count)" "2"
-expect_has "add has no role" "$(head -1 "$LOG")" '"path": "/cli/users/add"'
-expect_not "no role in an admin add body" "$(head -1 "$LOG")" '"role"'
-expect_eq "then set-role" "$(last path)" "/cli/users/set-role"
+out="$(printf 'adm-pass-12345\n' | "$K2" users add ada --role admin --password-stdin)"
+expect_eq "one request" "$(count)" "1"
+expect_eq "add path" "$(last path)" "/cli/users/add"
+expect_has "role in an admin add body" "$(last body)" '"role": "admin"'
+expect_has "says the role" "$out" "Role: admin."
+: > "$LOG"
+printf 'own-pass-12345\n' | "$K2" users add boss2 --role owner --keep-password --password-stdin >/dev/null 2>&1
+expect_eq "owner: one request" "$(count)" "1"
+expect_has "role in an owner add body" "$(last body)" '"role": "owner"'
+
+echo "== a refused owner add: exit 1, nothing sent after it =="
+: > "$LOG"
+set +e
+err="$(printf 'own-pass-12345\n' | "$K2" users add drillowner --role owner --keep-password --password-stdin 2>&1 >/dev/null)"; rc=$?
+set -e
+expect_eq "exit 1" "$rc" "1"
+expect_has "says the check" "$err" "this check is a terminal outside K2"
+expect_eq "only the add" "$(count)" "1"
+expect_not "no set-role" "$(cat "$LOG")" "/cli/users/set-role"
 
 echo "== set-role =="
 out="$("$K2" users set-role rev member)"

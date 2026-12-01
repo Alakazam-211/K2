@@ -19,8 +19,9 @@
 //!    POST the cell socket may have run, and no passport in a session) is
 //!    the transport's line and exit 1.
 //!    - `list [--json]`: a GET of `/cli/users`;
-//!    - `add <username> …`: a POST of `/cli/users/add`, then for `--role
-//!      owner|admin` a POST of `/cli/users/set-role`;
+//!    - `add <username> …`: one POST of `/cli/users/add` with the role in
+//!      it (0.46.20: the login is made at its role in one write, after
+//!      every check), through [`post_checked`] for an owner's user check;
 //!    - `set-role`, `set-password`: one POST each; with the owner token an
 //!      owner change may answer `vault_presence_required`, and from a
 //!      terminal outside K2 with the vault socket there, this computer's
@@ -735,21 +736,14 @@ impl Users<'_> {
                 let pw = password(a.stdin, decode)?;
                 let body = read::add_body(&a, &pw);
                 drop(pw);
-                let resp = self.held(ADD, Call::PostJson(body.as_bytes()))?;
-                drop(body);
-                let exit = read::add(&resp, &a.username, a.keep).print();
-                if exit != Exit::Ok || (a.role != "owner" && a.role != "admin") {
-                    return Ok(exit);
-                }
-                let body = confirm::dumps(&confirm::object(vec![
-                    ("username", s(&a.username)),
-                    ("role", s(&a.role)),
-                ]));
+                // 0.46.20: every role rides the add, made in one write after
+                // every check; an owner's is this computer's user check.
                 if a.role == "owner" {
                     out::stderr_line(OWNER_CHECK);
                 }
-                let resp = self.post_checked(SET_ROLE, &body)?;
-                read::add_role(&resp, &a.username, &a.role).print()
+                let resp = self.post_checked(ADD, &body)?;
+                drop(body);
+                read::add(&resp, &a.username, a.keep).print()
             }
             Form::SetRole { user, role, fixed } => {
                 let mut pairs = vec![("username", s(&user)), ("role", s(&role))];

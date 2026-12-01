@@ -4,8 +4,8 @@
 //!
 //! - Each verb: `list` (bare, `--json`, none, a refusal as the owner and
 //!   as an agent, answers it can't read, one above 256 KiB), `add` (each
-//!   role, the shares, a password on stdin, the set-role after an owner or
-//!   admin, its words), `set-role`, `share` (show and set), `set-password`,
+//!   role, the shares, a password on stdin, an owner or admin made by the
+//!   add alone (0.46.20), an older server's refusal of one, its words), `set-role`, `share` (show and set), `set-password`,
 //!   `audit`, `set-can-clone`, `unlock`, `pair-phone` (the QR, a login's
 //!   password again), `phones` and `unpair-phone`; `help`; an unknown verb.
 //! - The gates and the locked tool's session checks.
@@ -310,35 +310,44 @@ fn users_add() {
         stdin(
             b"pw\n",
             case(
-                "an admin: the add, then set-role",
+                "an admin: the add alone, the role in it",
                 &["add", "ad", "--role", "admin", "--password-stdin"],
                 &[],
-                vec![
-                    reply(r#"{"success":true}"#),
-                    reply(r#"{"success":true,"role":"admin"}"#),
-                ],
+                vec![reply(r#"{"success":true,"role":"admin"}"#)],
                 owner_and_port,
                 0,
-                2,
+                1,
             ),
         ),
         stdin(
             b"pw\n",
             case(
-                "an owner: the check is asked and there is no vault socket",
-                &["add", "own", "--role", "owner", "--keep-password", "--password-stdin"],
+                "an admin: an older server refuses the role in the add",
+                &["add", "ad", "--role", "admin", "--password-stdin"],
                 &[],
-                vec![
-                    reply(r#"{"success":true}"#),
-                    Reply::Answer(
-                        409,
-                        r#"{"error":{"code":"vault_presence_required"},"confirm":{"action":"owner-login","secretId":"s1"}}"#
-                            .into(),
-                    ),
-                ],
+                vec![Reply::Answer(
+                    400,
+                    r#"{"error":"users/add creates a member or a voice_chat login; set the admin role with /cli/users/set-role"}"#.into(),
+                )],
                 owner_and_port,
                 1,
-                2,
+                1,
+            ),
+        ),
+        stdin(
+            b"pw\n",
+            case(
+                "an owner: the add asks the check, there is no vault socket, nothing else is sent",
+                &["add", "own", "--role", "owner", "--keep-password", "--password-stdin"],
+                &[],
+                vec![Reply::Answer(
+                    409,
+                    r#"{"error":{"code":"vault_presence_required"},"confirm":{"action":"owner-login","secretId":"role:own"}}"#
+                        .into(),
+                )],
+                owner_and_port,
+                1,
+                1,
             ),
         ),
         stdin(
@@ -1248,14 +1257,14 @@ fn a_password_under_a_latin1_setting() {
                         "--password-stdin",
                     ],
                     &[],
-                    // bash: the add, then the role (set-role).
-                    vec![reply(r#"{"success":true}"#), reply(r#"{"success":true}"#)],
+                    // bash: the add alone, the role in it (0.46.20).
+                    vec![reply(r#"{"success":true,"role":"admin"}"#)],
                     owner_and_port,
                     2,
-                    2,
+                    1,
                 ),
                 0,
-                2,
+                1,
             ),
             (
                 case(

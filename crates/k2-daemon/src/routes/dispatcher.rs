@@ -4576,13 +4576,15 @@ async fn handle_one_request(
         "/cli/users/add" => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
             // Owner OR a managing (Admin|Owner) session. Member/unknown → 403.
-            if super::http::require_manage(&mut *stream, &mut buf, &query, state.token.as_str()).await.is_none() {
+            let Some(actor_role) = super::http::require_manage(&mut *stream, &mut buf, &query, state.token.as_str()).await else {
                 return DispatchOutcome::Done;
-            }
+            };
+            // 0.46.20: the owner token's owner add takes this computer's check.
+            let by_owner_token = super::http::token_is_owner(&query, state.token.as_str());
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             // 0.46.8: who made the login, for the auth-audit line (the
             // gate above already proved one of these two).
-            let actor_for_audit = if super::http::token_is_owner(&query, state.token.as_str()) {
+            let actor_for_audit = if by_owner_token {
                 "owner-token".to_string()
             } else {
                 super::http::extract_token(&query)
@@ -4591,27 +4593,14 @@ async fn handle_one_request(
                     .unwrap_or_else(|| "-".to_string())
             };
             let target_for_audit = crate::connect_users_routes::login_body_username(&body_bytes);
-            // argon2 hashing is intentionally slow; run off the accept loop.
+            // argon2 hashing (and an owner's user check): off the accept loop.
             let r = tokio::task::spawn_blocking(move || {
-                crate::connect_users_routes::handle_add(&body_bytes)
+                crate::connect_users_routes::handle_add_as(actor_role, by_owner_token, &body_bytes)
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
-            k2_core::auth_audit::record(
-                &k2_core::auth_audit::AuditEvent::new(
-                    "add-user",
-                    &target_for_audit,
-                    if r.status.starts_with("200") {
-                        "ok".to_string()
-                    } else {
-                        format!("rejected:{}", r.status.split_whitespace().next().unwrap_or("?"))
-                    },
-                    ingress.as_str(),
-                    "-",
-                    if web_client_header { "web" } else { "api" },
-                )
-                .with_actor(&actor_for_audit),
-            );
+            let client = if web_client_header { "web" } else { "api" };
+            crate::connect_users_routes::audit_add(&r, &target_for_audit, &actor_for_audit, ingress.as_str(), client);
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
         "/cli/users/remove" => {

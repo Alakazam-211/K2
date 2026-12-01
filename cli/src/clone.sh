@@ -1473,10 +1473,10 @@ for line in d.get("doctor") or []:
             local body resp
             # 0.46.8: temporary unless --keep-password (sent either way, so
             # an older daemon that defaulted to false does the same).
-            # member / voice_chat ride the add body (made at that role in one
-            # write); owner/admin keep the set-role call below.
-            local body_role=""
-            case "$role" in member|voice_chat) body_role="$role" ;; esac
+            # Every role rides the add body: the login is made at its role in
+            # one write, after every check (0.46.20: an owner add refused at
+            # this computer's user check leaves no login behind).
+            local body_role="$role"
             # The password reaches python on stdin, never argv or the
             # environment (ps shows a command line to every account on this
             # computer, and the environment to this user's processes).
@@ -1513,7 +1513,8 @@ print(json.dumps(b))
 ')
             # Drop password from the environment as soon as the body is built.
             unset password
-            resp=$(cli_send cli_post_json "/cli/users/add" "$body") || resp=""
+            [ "$role" = "owner" ] && echo "Making an owner login asks for this computer's own user check." >&2
+            resp=$(_users_post_checked "/cli/users/add" "$body") || resp=""
             unset body
             printf '%s' "$resp" | USERNAME="$username" KEEP="$keep_password" python3 -c '
 import json, os, sys
@@ -1530,11 +1531,16 @@ if err is not None:
     sys.stderr.write("Error: %s\n" % hint)
     for r in (err.get("risks") or []) if isinstance(err, dict) else []:
         sys.stderr.write("  - %s\n" % r)
+    if "with /cli/users/set-role" in str(hint):
+        # A server from before 0.46.20 makes an Admin or Owner in two steps.
+        sys.stderr.write("No login was made. This server is older: add the login, then: users set-role %s <role>\n" % username)
     sys.exit(1)
 if not (isinstance(d, dict) and d.get("success")):
     sys.stderr.write("Error: users/add failed: %s\n" % (raw[:200] or "empty response"))
     sys.exit(1)
 print("Created user %s." % username)
+if d.get("role") in ("owner", "admin"):
+    print("Role: %s." % d["role"])
 if d.get("role") == "voice_chat":
     sh = d.get("shares") or {}
     ag = ", ".join(str(a.get("address") or a.get("id")) for a in sh.get("agents") or []) or "none"
@@ -1554,35 +1560,6 @@ if temp is True:
 else:
     print("The password is kept (not temporary).")
 '
-            # owner/admin need the explicit write after the add (member and
-            # voice_chat were made at their role by the add itself).
-            if [ "$role" = "owner" ] || [ "$role" = "admin" ]; then
-                local role_body role_resp
-                role_body=$(USERNAME="$username" ROLE="$role" python3 -c '
-import json, os
-print(json.dumps({"username": os.environ["USERNAME"], "role": os.environ["ROLE"]}))
-')
-                [ "$role" = "owner" ] && echo "Making an owner login asks for this computer's own user check." >&2
-                role_resp=$(_users_post_checked "/cli/users/set-role" "$role_body") || role_resp=""
-                printf '%s' "$role_resp" | USERNAME="$username" ROLE="$role" python3 -c '
-import json, os, sys
-raw = sys.stdin.read()
-try:
-    d = json.loads(raw) if raw.strip() else {}
-except Exception:
-    sys.stderr.write("Error: set-role returned unparseable response: %r\n" % (raw[:200],))
-    sys.exit(1)
-err = d.get("error") if isinstance(d, dict) else None
-if err is not None:
-    hint = err.get("hint") if isinstance(err, dict) else err
-    sys.stderr.write("Error setting role: %s\n" % hint)
-    sys.exit(1)
-if not (isinstance(d, dict) and d.get("success")):
-    sys.stderr.write("Error: set-role failed: %s\n" % (raw[:200] or "empty response"))
-    sys.exit(1)
-print("Role set to %s for %s." % (os.environ.get("ROLE", "?"), os.environ.get("USERNAME", "?")))
-'
-            fi
             ;;
         set-role)
             # 0.46.10: POST /cli/users/set-role. Owner: any change; Admin:

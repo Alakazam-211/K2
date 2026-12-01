@@ -18,9 +18,10 @@ USAGE
                                 the person to choose their own. Making a
                                 login for yourself? Add --keep-password
                                 (K2 can't tell it's yours yet). Default
-                                role is member. owner/admin are set right
-                                after the account is made; member and
-                                voice_chat are made at that role. A
+                                role is member. Every role is made in one
+                                write, after every check (with the owner
+                                token, an owner or an admin after this
+                                computer's user check). A
                                 member is a trusted operator: they can
                                 open and use terminal sessions, which run
                                 as this server's user, so give member

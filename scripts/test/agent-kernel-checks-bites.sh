@@ -295,6 +295,10 @@ bite "daemon T-K11 (M8): a hook socket bind not listed" crates/k2-daemon/src/cel
     '        crate::agent_isolation_kernel::allow_session_hook(&session_id.to_string());' \
     '' \
     "every_hook_socket_bind_lists_it_for_the_checks" k2-daemon
+bite "daemon owner reset: the number alone, without namespaces.ownerreset" crates/k2-daemon/src/owner_reset_door.rs \
+    '        && st.version_json.as_ref().and_then(|v| v.get("namespaces")).and_then(|n| n.get(NAMESPACE)).and_then(serde_json::Value::as_bool) == Some(true)' \
+    '        && true' \
+    "the_flag_is_checked_never_the_number_alone" k2-daemon
 bite "core T-S9: the flag skips the device rule" crates/k2-core/src/terminal/daemon_pty.rs \
     '                p.devices = true;' \
     '                p.devices = !badge;' \

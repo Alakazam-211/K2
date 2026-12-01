@@ -873,6 +873,43 @@ assert "binstall" not in s.replace("No prebuilt binary, no binstall", "")
 assert "https://static.crates.io/crates/cargo-zigbuild/" in s and "https://ziglang.org/download/" in s
 PY2
 
+echo "partner zone list for L3 (cross-brand sign-in):"
+unset VITE_K2_SERVED_ZONES K2_COMPUTE_SERVED_ZONES_SECRET K2_LINUX_BUILDS
+export K2_COMPUTE_ARM=github
+grep -q 'L3: built without the partner zone list' "$tmp/ok/summary.txt" \
+    && pass "no list on this Mac (shadow): L3 builds without one, and the summary says so" || fail "no-list note" "$(cat "$tmp/ok/summary.txt")"
+! grep -q 'VITE_K2_SERVED_ZONES\|BUILD_SERVED_ZONES_SHA256' "$tmp/calls-ok" && pass "and its plan names no list" || fail "no-list plan" "$(grep build-linux-app "$tmp/calls-ok")"
+export VITE_K2_SERVED_ZONES="partner.example,other.example"
+zsha="$(printf '%s' "$VITE_K2_SERVED_ZONES" | shasum -a 256 | awk '{print $1}')"
+rc="$(run_case zones)"
+[ "$rc" = 0 ] && pass "with the list: collect still verifies L1, L3 and V1" || fail "zones collect rc=$rc" "$(cat "$tmp/zones.collect")"
+l3="$(grep 'k2 compute run k2n8-vin ' "$tmp/calls-zones" || true)"
+echo "    L3 plan: $l3"
+for want in "--secret K2_SERVED_ZONES=VITE_K2_SERVED_ZONES" "--env BUILD_SERVED_ZONES_SHA256=$zsha" "-- bash scripts/ci/build-linux-app.sh"; do
+    [[ "$l3" == *"$want"* ]] && pass "L3 plan has $want" || fail "L3 plan lacks $want" "$l3"
+done
+! grep -q -e 'partner.example' -e 'other.example' "$tmp/calls-zones" "$tmp/zones/jobs.tsv" "$tmp/zones/summary.txt" "$tmp/zones.submit" \
+    && pass "the list's value is in no plan, argv, job list, summary or log (only its sha256)" || fail "value leaked" "$(grep -r -e partner.example "$tmp/calls-zones" "$tmp/zones" "$tmp/zones.submit")"
+! grep -E 'k2 compute run (k2n7-vin|k2n9-vin) ' "$tmp/calls-zones" | grep -q 'SERVED_ZONES' \
+    && pass "only L3 (the app) gets the list; the daemon builds don't" || fail "bins got the list" "$(grep SERVED_ZONES "$tmp/calls-zones")"
+export K2_COMPUTE_SERVED_ZONES_SECRET=zones-entry
+rc="$(run_case zones2)"
+grep 'k2 compute run k2n8-vin ' "$tmp/calls-zones2" | grep -q -- '--secret zones-entry=VITE_K2_SERVED_ZONES' \
+    && pass "K2_COMPUTE_SERVED_ZONES_SECRET names the vault entry" || fail "secret name" "$(grep k2n8-vin "$tmp/calls-zones2")"
+unset K2_COMPUTE_SERVED_ZONES_SECRET VITE_K2_SERVED_ZONES
+rc=0
+(
+    cd "$repo"
+    export STUB_DIR="$tmp/stub-norel" STUB_CALLS="$tmp/calls-norel" K2_LINUX_BUILDS=compute
+    mkdir -p "$STUB_DIR"; : > "$STUB_CALLS"
+    # shellcheck source=scripts/lib/compute-release.sh
+    source "$ROOT/scripts/lib/compute-release.sh"
+    k2cr_init "$VERSION" "$COMMIT" "$tmp/norel" "$tmp/norel-files"
+    k2cr_submit L3 k2n8-vin linux-app x86_64 "bun@1.2" -- bash scripts/ci/build-linux-app.sh
+) >"$tmp/norel.submit" 2>&1 || rc=$?
+[ "$rc" != 0 ] && grep -q "L3: no VITE_K2_SERVED_ZONES on this Mac" "$tmp/norel.submit" && ! grep -q 'compute run' "$tmp/calls-norel" \
+    && pass "a release (K2_LINUX_BUILDS=compute) without the list: L3 is refused, nothing submitted" || fail "release without list" "rc=$rc $(cat "$tmp/norel.submit") $(cat "$tmp/calls-norel")"
+
 echo ""
 echo "compute-release: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

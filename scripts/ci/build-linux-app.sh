@@ -45,6 +45,30 @@ for tool in bun cargo pkg-config; do
 done
 pkg-config --exists webkit2gtk-4.1 || { echo "FATAL: webkit2gtk-4.1 dev package missing (sys:libwebkit2gtk-4.1-dev; owner: sudo k2-node packages allow …)" >&2; exit 1; }
 
+# The partner zone list (cross-brand sign-in, 0.46.20). A release job gets
+# it as the vault secret VITE_K2_SERVED_ZONES (Vite bakes it into the app);
+# its plan carries only the release Mac's sha256 of it
+# (BUILD_SERVED_ZONES_SHA256), never the value. With that hash, the value
+# must be here and match; it is never printed. Without one (a by-hand or
+# shadow build) the app is built with whatever the env holds.
+k2_zones_sha256() {
+    VITE_K2_SERVED_ZONES="${VITE_K2_SERVED_ZONES:-}" python3 -c 'import hashlib, os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())'
+}
+SERVED_ZONES_SHA256=""
+if [ -n "${BUILD_SERVED_ZONES_SHA256:-}" ]; then
+    if [ -z "${VITE_K2_SERVED_ZONES:-}" ]; then
+        echo "FATAL: the plan names a partner zone list (BUILD_SERVED_ZONES_SHA256) but the job has no VITE_K2_SERVED_ZONES secret (a person grants it: k2 vault grant <name> --to compute:<ws>/<node> --as env --env-name VITE_K2_SERVED_ZONES)" >&2
+        exit 1
+    fi
+    SERVED_ZONES_SHA256="$(k2_zones_sha256)"
+    if [ "$SERVED_ZONES_SHA256" != "$BUILD_SERVED_ZONES_SHA256" ]; then
+        echo "FATAL: the vault's VITE_K2_SERVED_ZONES is not the release Mac's (their sha256 differ); update the vault entry, then build again" >&2
+        exit 1
+    fi
+elif [ -n "${VITE_K2_SERVED_ZONES:-}" ]; then
+    SERVED_ZONES_SHA256="$(k2_zones_sha256)"
+fi
+
 VERSION="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 B="$TARGET_DIR/release/bundle"
@@ -110,7 +134,7 @@ K2_BI_OUT="$OUT" K2_BI_VERSION="$VERSION" \
 K2_BI_COMMIT="$(k2_ci_rev HEAD "${BUILD_COMMIT:-unknown}")" \
 K2_BI_TREE="$(k2_ci_rev 'HEAD^{tree}' "${BUILD_TREE:-unknown}")" \
 K2_BI_RUSTC="$(rustc -vV)" K2_BI_BUN="$(bun --version)" \
-K2_BI_FILES="${FILES[*]}" \
+K2_BI_FILES="${FILES[*]}" K2_BI_ZONES_SHA256="$SERVED_ZONES_SHA256" \
 python3 - <<'PY'
 import hashlib, json, os
 out = os.environ["K2_BI_OUT"]
@@ -132,6 +156,8 @@ info = {
     "bun": os.environ["K2_BI_BUN"],
     "remap": "/home /k2 /cargo /target",
     "files": files,
+    # The partner zone list's sha256 (never the value); null: built without one.
+    "servedZonesSha256": os.environ["K2_BI_ZONES_SHA256"] or None,
 }
 json.dump(info, open(os.path.join(out, "build-info.json"), "w"), indent=2, sort_keys=True)
 print(json.dumps({k: info[k] for k in ("version", "commit")}))

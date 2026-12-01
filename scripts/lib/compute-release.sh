@@ -136,6 +136,17 @@
 #                                        --env-name BUILD_<…> (a K2_* env
 #                                        name is refused; the job's --secret
 #                                        NAME=BUILD_* names it anyway)
+#   K2_COMPUTE_SERVED_ZONES_SECRET
+#                            K2_SERVED_ZONES
+#                                        the vault name L3 gets the partner
+#                                        zone list from (cross-brand sign-in),
+#                                        as VITE_K2_SERVED_ZONES (a person
+#                                        grants it per node: k2 vault grant
+#                                        NAME --to compute:<ws>/<node> --as
+#                                        env --env-name VITE_K2_SERVED_ZONES).
+#                                        The plan carries only this Mac's
+#                                        sha256 of VITE_K2_SERVED_ZONES
+#                                        (BUILD_SERVED_ZONES_SHA256)
 #   K2_BIN                   k2          the CLI (tests stub it)
 
 K2CR_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -250,6 +261,26 @@ k2cr_submit() {
             *) echo "  ✗ $label: K2_COMPUTE_EXCLUSIVE must be 1 or 0 (got $K2_COMPUTE_EXCLUSIVE)" >&2; return 1 ;;
         esac
         # Path remap is always on in build-linux-bins.sh (repro-build-env.sh).
+    fi
+    if [ "$kind" = "linux-app" ]; then
+        # Cross-brand sign-in (0.46.20): the partner zone list goes as a vault
+        # secret (K2_COMPUTE_SERVED_ZONES_SECRET, default K2_SERVED_ZONES,
+        # granted --as env --env-name VITE_K2_SERVED_ZONES), never as a value
+        # in the plan: the plan carries only this Mac's sha256 of it, which
+        # build-linux-app.sh checks against the secret. A release
+        # (K2_LINUX_BUILDS=compute) without it is refused.
+        if [ -n "${VITE_K2_SERVED_ZONES:-}" ]; then
+            local zsha
+            zsha="$(VITE_K2_SERVED_ZONES="$VITE_K2_SERVED_ZONES" python3 -c 'import hashlib, os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())')" \
+                || { echo "  ✗ $label: can't hash the partner zone list" >&2; return 1; }
+            args+=(--secret "${K2_COMPUTE_SERVED_ZONES_SECRET:-K2_SERVED_ZONES}=VITE_K2_SERVED_ZONES" --env "BUILD_SERVED_ZONES_SHA256=$zsha")
+            echo "  $label: partner zone list from the vault (${K2_COMPUTE_SERVED_ZONES_SECRET:-K2_SERVED_ZONES}), sha256 ${zsha:0:12}… in the plan" >> "$K2CR_STATE/summary.txt"
+        elif [ "${K2_LINUX_BUILDS:-}" = "compute" ]; then
+            echo "  ✗ $label: no VITE_K2_SERVED_ZONES on this Mac (its .env): a release Linux app would sign in to no partner server. Nothing was submitted for $label." >&2
+            return 1
+        else
+            echo "  $label: built without the partner zone list (no VITE_K2_SERVED_ZONES; shadow and by-hand runs only)" | tee -a "$K2CR_STATE/summary.txt"
+        fi
     fi
     local out job argv_json
     out="$(k2cr_k2 "${args[@]}" -- "$@")" || { echo "  ✗ $label: submit to $node failed" >&2; return 1; }

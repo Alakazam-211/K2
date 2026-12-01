@@ -2,8 +2,8 @@
 //! settings` and `compute node servers <node> max` (0.46.20, share by
 //! assign) against the shell CLI's `cli/k2`, on the parity rig
 //! ([`common::parity`]): the same requests, stdout, stderr and exit code.
-//! The k5 binary hands these verbs to the shell; each case proves it does,
-//! with the shell's own answer.
+//! The k5 binary hands these verbs to the shell ([`Compare::Shell`]):
+//! each case proves it does, with the shell's own answer.
 
 #![cfg(unix)]
 
@@ -13,12 +13,21 @@ use common::parity::*;
 
 const VERB: &str = "compute";
 
+/// The binary hands these verbs to the shell: both sides reach the daemon
+/// through it, read by its rules ([`Compare::Shell`]).
+fn shell(c: Case) -> Case {
+    Case {
+        compare: Compare::Shell,
+        ..c
+    }
+}
+
 fn one(name: &'static str, args: &'static [&'static str], body: &'static str, code: i32) -> Case {
-    case(name, args, &[], vec![ok(body)], owner_and_port, code, 1)
+    shell(case(name, args, &[], vec![ok(body)], owner_and_port, code, 1))
 }
 
 fn words(name: &'static str, args: &'static [&'static str], code: i32) -> Case {
-    case(name, args, &[], vec![], owner_and_port, code, 0)
+    shell(case(name, args, &[], vec![], owner_and_port, code, 0))
 }
 
 const MAX: &str = r#"{"ok":true,"node":"mini","max":4}"#;

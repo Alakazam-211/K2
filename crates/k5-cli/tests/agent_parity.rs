@@ -1342,6 +1342,35 @@ fn context_reads() {
             0,
             1,
         ),
+        // softWarn is the daemon's bool: the condition, never "True"
+        // (feedback 187af6c8), with the size when the answer has it.
+        case(
+            "list, softWarn true with the size",
+            &["context", "list"],
+            &[],
+            vec![ok(r#"{"ok":true,"softWarn":true,"composedBytes":90112,"layers":[]}"#)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "list, softWarn true, no size",
+            &["context", "list"],
+            &[],
+            vec![ok(r#"{"ok":true,"softWarn":true,"composedBytes":"x","layers":[]}"#)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "list, softWarn false",
+            &["context", "list"],
+            &[],
+            vec![ok(r#"{"ok":true,"softWarn":false,"composedBytes":1,"layers":[]}"#)],
+            owner_and_port,
+            0,
+            1,
+        ),
         case(
             "catalog, none",
             &["context", "catalog"],

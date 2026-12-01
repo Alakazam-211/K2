@@ -651,6 +651,17 @@ fn soft_warn(raw: &str) -> R<String> {
     }
     Ok(match &warn {
         v if !py::truthy(v) => String::new(),
+        // `softWarn: true`: the condition, never a bare "True".
+        Value::Bool(true) => {
+            let size = match at(&d, "composedBytes") {
+                Some(Value::Int(n)) => format!("is {n} bytes, "),
+                _ => "is ".to_string(),
+            };
+            let c = cli();
+            format!(
+                "warning: the composed context {size}over the 65536-byte soft limit (64 KiB): every session reads all of it ({c} agent context list shows the layers; {c} agent context off <id> turns one off)\n"
+            )
+        }
         Value::Array(items) => items
             .iter()
             .map(|w| format!("warning: {}\n", py::str_of(w)))

@@ -44,6 +44,11 @@ except Exception:
 warn = d.get("softWarn") or d.get("soft_warn") or d.get("warn")
 if not warn:
     sys.exit(0)
+if warn is True:
+    cb = d.get("composedBytes")
+    size = "is %s bytes, " % cb if isinstance(cb, int) and not isinstance(cb, bool) else "is "
+    sys.stderr.write("warning: the composed context %sover the 65536-byte soft limit (64 KiB): every session reads all of it (k2 agent context list shows the layers; k2 agent context off <id> turns one off)\n" % size)
+    sys.exit(0)
 if isinstance(warn, list):
     for w in warn:
         sys.stderr.write("warning: %s\n" % w)

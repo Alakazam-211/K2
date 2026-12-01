@@ -35,7 +35,8 @@ use k2_core::sew_chat::{self as core, store, Action, ApprovalMode, Level};
 use super::sew::{self, ActAs, Addr, Channel, Message, NewMessage, SewChat, SewError};
 use crate::cli_response::CliResponse;
 use crate::compute_routes::Who;
-use k2_core::brand::CLI_NAME;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+use k2_core::{cli_name, product_name};
 
 /// Largest request body (a 16 KiB message plus the envelope).
 pub const MAX_BODY: usize = 64 * 1024;
@@ -365,8 +366,13 @@ pub(crate) fn caller(who: &Who) -> R<Caller> {
         return Err(ChatErr::new(
             "agent_only",
             403,
-            "k2 chat is for agents (it runs as the agent's Sew member). People use the chat app; this server's chat and voice \
-             is `k2 hostchat`",
+            concat!(
+                cli_name!(),
+                " chat is for agents (it runs as the agent's Sew member). People use the chat app; this server's chat and voice \
+                 is `",
+                cli_name!(),
+                " hostchat`"
+            ),
         ));
     };
     let ws = crate::compute_routes::ws_by_id(project_id)
@@ -456,7 +462,7 @@ pub(crate) fn need_any_access(c: &Caller) -> R<Vec<store::Access>> {
                         "{h} has no chat account yet. To run chat for its Apps, it needs \"Manage chat and voice\", which also \
                          makes its chat account, and it then makes its own Spaces: {how}. Only to take part in chat, ask for the account \
                          alone instead of that line: {CLI_NAME} permission request chat.account scope=coworker --why \"<what you need it for>\"; \
-                         a person then gives it a Space: k2 chat access grant <space> {h}",
+                         a person then gives it a Space: {CLI_NAME} chat access grant <space> {h}",
                         h = c.handle,
                         how = manage_how(c)
                     ),
@@ -467,7 +473,7 @@ pub(crate) fn need_any_access(c: &Caller) -> R<Vec<store::Access>> {
                 "not_granted",
                 403,
                 format!(
-                    "{h} has \"Manage chat and voice\" but no chat account (K2 makes one by itself, unless a person removed or \
+                    "{h} has \"Manage chat and voice\" but no chat account ({PRODUCT_NAME} makes one by itself, unless a person removed or \
                      turned it off). Grant the agent chat access first (its own chat account, not a Space): {how}",
                     h = c.handle,
                     how = account_how(c)
@@ -480,8 +486,8 @@ pub(crate) fn need_any_access(c: &Caller) -> R<Vec<store::Access>> {
                 "not_granted",
                 403,
                 format!(
-                    "{h} has its chat account and no Space yet: make one (k2 chat space create <slug> --name \"<Name>\", --app <app> for an \
-                     App's own), or a person gives it one (k2 chat access grant <space> {h})",
+                    "{h} has its chat account and no Space yet: make one ({CLI_NAME} chat space create <slug> --name \"<Name>\", --app <app> for an \
+                     App's own), or a person gives it one ({CLI_NAME} chat access grant <space> {h})",
                     h = c.handle
                 ),
             ));
@@ -489,7 +495,11 @@ pub(crate) fn need_any_access(c: &Caller) -> R<Vec<store::Access>> {
         return Err(ChatErr::new(
             "not_granted",
             403,
-            "this workspace has no chat access — ask your human to grant it (k2 chat access grant <space> <workspace>)",
+            concat!(
+                "this workspace has no chat access — ask your human to grant it (",
+                cli_name!(),
+                " chat access grant <space> <workspace>)"
+            ),
         ));
     }
     Ok(all)
@@ -518,7 +528,7 @@ pub(crate) enum ChatAccount {
 pub(crate) fn chat_account(project_id: &str) -> R<ChatAccount> {
     let ext = format!("k2:workspace:{}", project_id.to_ascii_lowercase());
     let member = k2_core::tool_hook::chat_member(&ext)
-        .map_err(|e| ChatErr::new("chat_unavailable", 503, format!("can't read K2's chat members ({e})")))?;
+        .map_err(|e| ChatErr::new("chat_unavailable", 503, format!("can't read {PRODUCT_NAME}'s chat members ({e})")))?;
     if member.is_some_and(|m| m.state == k2_core::tool_hook::members::ACTIVE) {
         return Ok(ChatAccount::Active);
     }
@@ -535,7 +545,7 @@ pub(crate) fn no_chat_account(c: &Caller, what: &str) -> R<ChatErr> {
             409,
             format!(
                 "{}'s chat account is granted but Sew is still setting it up (a few seconds after the grant). Run \
-                 this again in a few seconds; if it stays like this past a minute, tell your human (k2 hostchat status shows Sew's health)",
+                 this again in a few seconds; if it stays like this past a minute, tell your human ({CLI_NAME} hostchat status shows Sew's health)",
                 c.handle
             ),
         )
@@ -557,7 +567,7 @@ pub(crate) fn no_chat_account(c: &Caller, what: &str) -> R<ChatErr> {
 /// with the line while permission cards are on for its workspace), or the
 /// owner's grant.
 fn account_how(c: &Caller) -> String {
-    let grant = format!("k2 app grant add --kind chat --subject-kind workspace --subject {} --scope coworker", c.handle);
+    let grant = format!("{CLI_NAME} app grant add --kind chat --subject-kind workspace --subject {} --scope coworker", c.handle);
     if k2_core::permission::gate::enabled_for(&c.project_id) {
         format!("ask for it with the Ask with: line below (the owner allows it), or the owner runs {grant}")
     } else {
@@ -567,7 +577,7 @@ fn account_how(c: &Caller) -> String {
 
 /// How the agent gets "Manage chat and voice".
 fn manage_how(c: &Caller) -> String {
-    let set = format!("k2 agent access set {} chat_manage on", c.handle);
+    let set = format!("{CLI_NAME} agent access set {} chat_manage on", c.handle);
     if k2_core::permission::gate::enabled_for(&c.project_id) {
         format!("ask for it with the Ask with: line below (the owner or an admin allows it), or they run {set}")
     } else {
@@ -606,7 +616,7 @@ pub(crate) fn access_for(c: &Caller, sew: &dyn SewChat, a: &ActAs, ch: &Channel)
             "not_granted",
             403,
             format!(
-                "you have no chat access in {} — ask your human (k2 chat access grant)",
+                "you have no chat access in {} — ask your human ({CLI_NAME} chat access grant)",
                 ch.space_slug.as_deref().unwrap_or("this Space")
             ),
         )
@@ -678,7 +688,7 @@ fn channels(c: &Caller, params: &HashMap<String, String>) -> R<Value> {
     let wanted: Vec<&store::Access> = match param(params, "space") {
         Some(slug) => {
             let r = rows.iter().find(|r| r.space_slug.eq_ignore_ascii_case(slug)).ok_or_else(|| {
-                ChatErr::new("not_granted", 403, format!("you have no chat access in {slug} (k2 chat spaces lists yours)"))
+                ChatErr::new("not_granted", 403, format!("you have no chat access in {slug} ({CLI_NAME} chat spaces lists yours)"))
             })?;
             vec![r]
         }
@@ -1318,7 +1328,7 @@ fn resolve_target(sew: &dyn SewChat, a: &ActAs, action: Action, to: &str) -> R<T
         Action::Dm => {
             let user = to.trim_start_matches('@');
             if user.is_empty() || user.contains('/') {
-                return Err(usage("dm takes a K2 username: dm <user> \"text\""));
+                return Err(usage(concat!("dm takes a ", product_name!(), " username: dm <user> \"text\"")));
             }
             // HP-31: never open (find-or-create) a DM with a box person.
             super::home_gate::check_dm_target(sew, a, user)?;
@@ -1368,7 +1378,7 @@ fn level_denied(have: Level, need: Level, action: Action, space: &str) -> ChatEr
     let hint = match (have, action) {
         (Level::Read, _) => format!("your chat level in {space} is 'read': you can read but not write — ask your human for 'reply' or 'send'"),
         (Level::Reply, Action::Send) => format!(
-            "your chat level in {space} is 'reply': answer under a message (k2 chat reply msg_… \"…\") — or ask your human for 'send'"
+            "your chat level in {space} is 'reply': answer under a message ({CLI_NAME} chat reply msg_… \"…\") — or ask your human for 'send'"
         ),
         (Level::Reply, Action::Dm) => format!("your chat level in {space} is 'reply': starting a DM needs 'send' — ask your human"),
         _ => format!("your chat level in {space} is '{}'; this needs '{}' — ask your human", have.as_str(), need.as_str()),
@@ -1474,7 +1484,7 @@ fn enqueue(
         return Err(ChatErr::new(
             "queue_full",
             429,
-            format!("{n} posts already wait for approval — wait for your human (k2 chat outbox)"),
+            format!("{n} posts already wait for approval — wait for your human ({CLI_NAME} chat outbox)"),
         ));
     }
     let out_id = core::new_id("out_");
@@ -1526,8 +1536,8 @@ fn enqueue(
         "key": key,
         "expiresAt": o.expires_at,
         "hint": format!(
-            "queued for approval ({out_id}): this Space holds posts for approval — track it with k2 chat outbox {out_id}, \
-             or k2 chat wait --outbox {out_id}"
+            "queued for approval ({out_id}): this Space holds posts for approval — track it with {CLI_NAME} chat outbox {out_id}, \
+             or {CLI_NAME} chat wait --outbox {out_id}"
         ),
     }))
 }

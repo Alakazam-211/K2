@@ -1795,7 +1795,7 @@ mod tests {
         let v = view(&ws).expect("git folders inside the workspace are fine");
         for p in v.rw.iter().chain(&v.ro) {
             let p = canon(Path::new(p));
-            assert!(!p.starts_with(canon(&k2)) || p.starts_with(canon(&tmp)) || p.ends_with("bin") || p.ends_with("hooks") || p.ends_with("daemon.port") || p.ends_with("heartbeat.port"), "{}", p.display());
+            assert!(!p.starts_with(canon(&k2)) || p.starts_with(canon(&tmp)) || p.starts_with(fence_cache_dir(&canon(&tmp))) || p.ends_with("bin") || p.ends_with("hooks") || p.ends_with("daemon.port") || p.ends_with("heartbeat.port"), "{}", p.display());
             assert!(!p.starts_with(canon(&home.join(".ssh"))), "{}", p.display());
         }
         let _ = std::fs::remove_dir_all(&root);
@@ -2015,8 +2015,8 @@ mod tests {
             assert!(!p.ends_with(".cargo/credentials.toml") && !p.ends_with(".config/gh"), "{p}");
             if p.starts_with("/home/k2/.k2") {
                 assert!(
-                    p == "/home/k2/.k2/bin" || p.ends_with(".port") || p.starts_with("/home/k2/.k2/agents/ws-a/tmp"),
-                    "only the CLI, the port files and its own temp dir under ~/.k2: {p}"
+                    p == "/home/k2/.k2/bin" || p.ends_with(".port") || p.starts_with("/home/k2/.k2/agents/ws-a/tmp") || p == "/home/k2/.k2/agents/ws-a/cache",
+                    "only the CLI, the port files and its own temp dir and cache folder under ~/.k2: {p}"
                 );
             }
         }

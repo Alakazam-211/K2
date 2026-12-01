@@ -857,7 +857,7 @@ fn known_switch(toggle: &str) -> Option<&'static str> {
         "db_upgrade" => "Let this agent manage Postgres versions",
         "permission_cards" => "Can ask for permission cards",
         // Card tiers (0339): the agent's general-tier switch.
-        "general_cards" => "Can ask its person",
+        "general_cards" => "General cards",
         "sim" => "Allow mobile devices",
         "desktop" => "Allow a virtual desktop",
         "org_chart_manage" => "Manage the org chart",

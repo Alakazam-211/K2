@@ -88,9 +88,9 @@ export const PERMISSION_CARDS_MANIFEST: SettingEntry[] = [
   {
     id: 'permission-cards.general',
     section: 'permission-cards',
-    label: 'Agents can ask their person',
+    label: 'General cards',
     description: 'Choices, secrets and similar questions agents ask their own person about their own things. Owner only; on by default. Shown while this server has two kinds of card',
-    keywords: ['general cards', 'two kinds of card', 'ask their person', 'choice', 'secret', 'generalCards', `${CLI_NAME} permission general`],
+    keywords: ['general cards', 'two kinds of card', 'ask their person', 'agents can ask their person', 'choice', 'secret', 'generalCards', `${CLI_NAME} permission general`],
   },
   {
     id: 'permission-cards.answers',
@@ -447,7 +447,7 @@ function AdminPermissionCardsRow({
     >
       <div className={SETTING_ROW_LABEL}>
         {label}
-        <BetaTag className="ml-2" />
+        {tiers ? null : <BetaTag className="ml-2" />}
       </div>
       <div className={SETTING_ROW_HINT}>
         It can post a card in its Thread when it needs a setting changed, saying what and why.
@@ -678,7 +678,7 @@ export function PermissionCardsSection(): React.JSX.Element {
   const header = (
     <header className="min-w-0">
       <h2 className="type-title text-[var(--color-text-primary)] flex items-center gap-2">
-        Permission Cards <BetaTag />
+        Permission Cards {tiers.on ? null : <BetaTag />}
       </h2>
       <p className="type-hint text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[75ch]" data-testid="permission-cards-blurb">
         {tiers.on ? (
@@ -746,10 +746,7 @@ export function PermissionCardsSection(): React.JSX.Element {
             }
           >
             {tiers.on ? (
-              <div className={SETTING_ROW_LABEL}>
-                {ADMIN_SERVER_LABEL}
-                <BetaTag className="ml-2" />
-              </div>
+              <div className={SETTING_ROW_LABEL}>{ADMIN_SERVER_LABEL}</div>
             ) : (
               <div className={SETTING_ROW_LABEL}>Let agents ask with permission cards</div>
             )}

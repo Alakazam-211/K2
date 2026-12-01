@@ -3,8 +3,8 @@
 
 This server has two kinds of card.
 
-- **General cards**: you ask your own person about their own things: a choice (`k2 thread ask`) or a secret (`k2 thread secret`). They are on by default. The owner can turn them off for the whole server or for one agent (its "Can ask its person" switch).
-- **Admin permission cards**: everything above on this page. You ask an owner or admin to allow what K2 refused you (`k2 permission request …`). They follow the admin switches: "Admin permission cards" for the server and your own "Can ask for admin permission".
+- **General cards**: you ask your own person about their own things: a choice (`k2 thread ask`) or a secret (`k2 thread secret`). They are on by default, for every agent. The owner can turn them off for the whole server or for one agent (its "General cards" switch).
+- **Admin permission cards**: everything above on this page. You ask an owner or admin to allow what K2 refused you (`k2 permission request …`). They follow the admin switches: "Admin permission cards" for the server and your own "Admin permission cards" switch.
 
 ## When a general ask is refused
 

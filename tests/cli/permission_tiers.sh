@@ -219,20 +219,20 @@ only_probe "beta --help"
 run permission general on
 rc_is "general on" 0
 sent "general on" '^POST /cli/settings/update  \{"generalCards":true\}$'
-out_has "general on" "Agents can ask their person: on."
+out_has "general on" "General cards: on."
 run permission general off
 sent "general off" '^POST /cli/settings/update  \{"generalCards":false\}$'
 run permission general status
 rc_is "general status" 0
 sent "general status" '^GET /cli/cards/agents '
-out_has "general status" "Agents can ask their person (this server): on"
-out_has "general status" "Can ask its person"
+out_has "general status" "General cards (this server): on"
+out_has "general status" "General cards  Admin permission cards"
 not_sent "general status" '/cli/settings/update'
 
 run permission agent billing general off
 rc_is "agent general off" 0
 sent "agent general off" '^POST /cli/agent-access/set .*"toggle": "general_cards", "value": false'
-out_has "agent general off" "billing can ask its person: off."
+out_has "agent general off" "billing: general cards off."
 run permission agent billing admin on
 sent "agent admin on" '^POST /cli/agent-access/set .*"toggle": "permission_cards", "value": true'
 run permission agent billing on

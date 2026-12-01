@@ -2,12 +2,12 @@
 // Settings draws only while the server lists
 // `card-tiers-v1`.
 //
-//   - GeneralCardsServerRow: "Agents can ask their person", the first row of
-//     "Two kinds of card" on Settings → Access → Permission Cards (owner
-//     flips; everyone else sees it read-only).
-//   - AgentGeneralCardsRow: "Let this agent ask its person" on an agent's
-//     Permissions tab, above "Let this agent ask for admin permission" (owner
-//     or admin), worded like the tab's other rows.
+//   - GeneralCardsServerRow: "General cards", the first row of "Two kinds
+//     of card" on Settings → Access → Permission Cards (owner flips;
+//     everyone else sees it read-only).
+//   - AgentGeneralCardsRow: "General cards" on an agent's Permissions tab,
+//     above "Admin permission cards" (owner or admin): each agent's two
+//     toggles (0.46.20, Rosson).
 //   - CardAnswerRecord: the card answer record, its All / General / Admin
 //     filter and "Check the record" (owner or admin).
 //
@@ -57,12 +57,12 @@ function serverReason(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-export const GENERAL_SERVER_LABEL = 'Agents can ask their person'
-export const GENERAL_SERVER_HINT = 'Choices, secrets and similar questions about your own things.'
-export const GENERAL_AGENT_LABEL = 'Let this agent ask its person'
-export const GENERAL_AGENT_HINT = 'Choices, secrets and similar questions about its person’s own things.'
+export const GENERAL_SERVER_LABEL = 'General cards'
+export const GENERAL_SERVER_HINT = 'Agents can ask you choices, secrets and similar questions about your own things.'
+export const GENERAL_AGENT_LABEL = 'General cards'
+export const GENERAL_AGENT_HINT = 'It can ask you choices, secrets and similar questions about your own things.'
 export const ADMIN_SERVER_LABEL = 'Admin permission cards'
-export const ADMIN_AGENT_LABEL = 'Let this agent ask for admin permission'
+export const ADMIN_AGENT_LABEL = 'Admin permission cards'
 export const ANSWER_RECORD_TITLE = 'Card answer record'
 
 // ── The server's general switch ──────────────────────────────────────

@@ -262,15 +262,15 @@ except Exception:
     print("Error: no answer from the K2 daemon", file=sys.stderr); sys.exit(1)
 def oo(x):
     return "on" if x is True else ("off" if x is False else "unknown")
-print("Agents can ask their person (this server): %s" % oo(v.get("generalCards")))
+print("General cards (this server): %s" % oo(v.get("generalCards")))
 print("Admin permission cards (this server): %s" % oo(v.get("permissionCards")))
 agents = [a for a in (v.get("agents") or []) if isinstance(a, dict)]
 if agents:
     w = max([len("Agent")] + [len(str(a.get("handle") or a.get("workspace") or "?")) for a in agents])
     print("")
-    print("%-*s  %-18s  %s" % (w, "Agent", "Can ask its person", "Can ask for admin permission"))
+    print("%-*s  %-13s  %s" % (w, "Agent", "General cards", "Admin permission cards"))
     for a in agents:
-        print("%-*s  %-18s  %s" % (w, a.get("handle") or a.get("workspace") or "?", oo(a.get("general")), oo(a.get("admin"))))
+        print("%-*s  %-13s  %s" % (w, a.get("handle") or a.get("workspace") or "?", oo(a.get("general")), oo(a.get("admin"))))
 ' || exit 1
             ;;
         *) echo "Usage: k2 permission general on|off|status" >&2; exit 2 ;;
@@ -535,10 +535,10 @@ elif verb in ("update", "cancel", "approve", "deny", "beta", "agent"):
 elif verb == "general":
     s = v.get("settings", v)
     g = s.get("generalCards") if isinstance(s, dict) else None
-    print("Agents can ask their person: %s." % ("on" if g is True else "off" if g is False else "unknown"))
+    print("General cards: %s." % ("on" if g is True else "off" if g is False else "unknown"))
 elif verb == "agent-general":
     g = v.get("agentsCanAskPerson")
-    print("%s can ask its person: %s." % (v.get("workspace") or "The agent", "on" if g is True else "off" if g is False else "unknown"))
+    print("%s: general cards %s." % (v.get("workspace") or "The agent", "on" if g is True else "off" if g is False else "unknown"))
 else:
     [a.update(command="k2 <tail>".replace("<tail>", a["tail"])) for a in (v.get("actions") if verb == "list" and isinstance(v.get("actions"), list) else []) if isinstance(a, dict) and isinstance(a.get("tail"), str) and a["tail"]]; print(json.dumps(v, indent=2))
 ' || true

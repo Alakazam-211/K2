@@ -1199,6 +1199,13 @@ echo "Step 0.5: Pre-flight gates (cargo -D warnings, typecheck:web (tsc-rs), vit
 # (K2_PRIVATE_NAMES_FILE, default ~/.k2-release/private-names.salted).
 if k2dry_on; then echo "  [dry] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh"
 else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FATAL: the private-names gate failed (above)." >&2; exit 1; }; fi
+# The CLIs' own folder trust dialogs still read the way K2's detector knows
+# (0.46.20, crates/k2-daemon/src/trust_dialog_wording.txt): every pinned
+# string must be in the Claude, Codex, Gemini and cursor-agent installed on
+# this Mac. Here, never on a node (the nodes don't have the CLIs). A string
+# gone or a CLI missing stops the release.
+if k2dry_on; then echo "  [dry] would: bash scripts/ci/trust-dialog-wording.sh"
+else bash scripts/ci/trust-dialog-wording.sh || { echo "FATAL: the trust dialog wording gate failed (above): a CLI reworded its folder trust dialog, or isn't installed here. Copy its new strings into crates/k2-daemon/src/trust_dialog_wording.txt (and the detector in classify_routes.rs), or install it." >&2; exit 1; }; fi
 # The local commands (k2rg_local in scripts/lib/release-gates.sh) use the
 # same mac build env as the release build (scripts/lib/build-binaries.sh):
 # SDKROOT from xcrun, the cmake policy floor, and no half-configured cmake

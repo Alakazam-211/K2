@@ -42,6 +42,16 @@ echo "NAMES required=${K2_PRIVATE_NAMES_REQUIRED:-}" >> "$STUB_CALLS"
 [ "${STUB_NAMES_FAIL:-0}" = 1 ] && { echo "private-docs-gate: a private name is in the CLI's text (stub)" >&2; exit 1; }
 exit 0
 NAMES
+# Then the trust dialog wording gate (scripts/ci/trust-dialog-wording.sh,
+# 0.46.20; it needs the CLIs installed): a stub records the call and fails
+# when STUB_WORDING_FAIL=1.
+mkdir -p "$co/scripts/ci"
+cat > "$co/scripts/ci/trust-dialog-wording.sh" <<'WORDING'
+#!/usr/bin/env bash
+echo "WORDING" >> "$STUB_CALLS"
+[ "${STUB_WORDING_FAIL:-0}" = 1 ] && { echo "FAIL codex: its answer \"Trust and continue\" is gone (stub)"; exit 1; }
+exit 0
+WORDING
 git -C "$co" init -q
 git -C "$co" add -A
 git -C "$co" -c user.email=t@t -c user.name=t commit -q -m gates
@@ -260,12 +270,19 @@ rc="$(step_run s-ok)"
     && pass "compute: 5 jobs, the mac check here, Step 0.6 told the Linux gate ran" || fail "s-ok rc=$rc locals=$(locals s-ok)" "$(cat "$tmp/out-s-ok")"
 [ "$(grep -c '^NAMES required=1$' "$tmp/calls-s-ok")" = 1 ] && [ "$(grep -c '^NAMES' "$tmp/calls-s-ok")" = 1 ] \
     && pass "the private-names gate runs once, with its list required" || fail "s-ok names" "$(grep '^NAMES' "$tmp/calls-s-ok" || echo 'no private-names gate call')"
+[ "$(grep -c '^WORDING$' "$tmp/calls-s-ok")" = 1 ] \
+    && pass "the trust dialog wording gate runs once, here" || fail "s-ok wording" "$(cat "$tmp/calls-s-ok")"
+rc="$(step_run s-wording STUB_WORDING_FAIL=1)"
+[ "$rc" = 1 ] && grep -q "FATAL: the trust dialog wording gate failed" "$tmp/out-s-wording" && ! grep -q '^RUN' "$tmp/calls-s-wording" && [ -z "$(locals s-wording)" ] \
+    && pass "a reworded trust dialog stops the release before any gate job" || fail "s-wording rc=$rc locals=$(locals s-wording)" "$(cat "$tmp/out-s-wording")"
 rc="$(step_run s-names STUB_NAMES_FAIL=1)"
 [ "$rc" = 1 ] && grep -q "FATAL: the private-names gate failed" "$tmp/out-s-names" && ! grep -q '^RUN' "$tmp/calls-s-names" && [ -z "$(locals s-names)" ] \
     && pass "a private name stops the release before any gate job" || fail "s-names rc=$rc locals=$(locals s-names)" "$(cat "$tmp/out-s-names")"
 rc="$(step_run s-dry K2_RELEASE_DRY=1 STUB_NAMES_FAIL=1)"
 grep -q "\[dry\] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh" "$tmp/out-s-dry" && ! grep -q '^NAMES' "$tmp/calls-s-dry" \
     && pass "a dry run prints the private-names command instead of running it" || fail "s-dry rc=$rc" "$(cat "$tmp/out-s-dry")"
+grep -q "\[dry\] would: bash scripts/ci/trust-dialog-wording.sh" "$tmp/out-s-dry" && ! grep -q '^WORDING' "$tmp/calls-s-dry" \
+    && pass "a dry run prints the wording command instead of running it" || fail "s-dry wording rc=$rc" "$(cat "$tmp/out-s-dry")"
 rc="$(step_run s-down STUB_DOWN=1)"
 [ "$rc" = 0 ] && [ "$(locals s-down)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && ! grep -q '^RUN' "$tmp/calls-s-down" \
     && grep -q "K2 Compute is unreachable" "$tmp/out-s-down" && grep -q "LINUX_OK=0" "$tmp/out-s-down" \

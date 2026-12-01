@@ -262,8 +262,8 @@ async function doRevive(hostId: string): Promise<ReviveOutcome> {
   // this server, the window's own included: B's owner removed this login
   // (kicked), B already refused the remembered password once (refused —
   // a second wrong try walks toward the 3-strike lockout), or the user
-  // signed out of B. Only the user's own sign-in clears it. A 429 wait is
-  // honoured without dropping anything.
+  // signed out of B. Only the user's own sign-in clears it. During a
+  // 423/429 wait nothing is dropped; after it the block stays ('failed').
   const block = loginCoordinator.block(homeHostKey(host))
   if (block && block.reason === 'throttled') return 'unreachable'
   if (block) {
@@ -312,8 +312,8 @@ async function doRevive(hostId: string): Promise<ReviveOutcome> {
   // Another window is signing in to this server: its login reaches this
   // window through the session broadcast. Keep the token; try nothing.
   if (result.kind === 'skipped' && result.why === 'lease-held') return 'unreachable'
-  // Locked or throttled (423/429): the gate left a block until the wait
-  // ends; nothing is dropped and nothing is tried meanwhile.
+  // Locked or throttled (423/429): the gate left a block (no automatic try
+  // during the wait or after it); nothing is dropped during the wait.
   if (result.kind === 'throttled') return 'unreachable'
   // Anything else is terminal: the saved password was rejected ('auth'),
   // the edge-only gate answered 404 ('not-found', D3), no usable answer

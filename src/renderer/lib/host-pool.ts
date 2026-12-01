@@ -538,8 +538,9 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
     }
     if (result.kind === 'throttled') {
       const waitMs = (result.retryAfterSec ?? 300) * 1000
-      // A lock (423) stays blocked after the wait; a 429 resumes.
-      deps.coord.setBlock(hostKey, 'throttled', deps.now() + waitMs, result.locked === true)
+      // 423 or 429: blocked through the wait and after it, until the
+      // person signs in (every try counts toward the lockout).
+      deps.coord.setBlock(hostKey, 'throttled', deps.now() + waitMs)
       write(hostKey, { auth: 'signin-required', authNote: result.reason, presence: null })
       return 'signin-required'
     }

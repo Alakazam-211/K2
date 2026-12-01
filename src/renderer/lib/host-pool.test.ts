@@ -561,7 +561,7 @@ describe('automatic login (MS28, MS31, MS36)', () => {
     expect(w.hosts[0]!.token).toBe('') // dropped in memory only
   })
 
-  it('a 429 holds automatic logins until Retry-After, with the throttle copy', async () => {
+  it('a 429 stops automatic logins: the throttle copy through Retry-After, and no try after it', async () => {
     passwords.set('id-b.k2.dev', 'pw')
     const w = makeWindow('w1', [hostFor(B_BASE)])
     B().tokens.clear()
@@ -574,10 +574,13 @@ describe('automatic login (MS28, MS31, MS36)', () => {
     expect(B().loginPosts).toBe(1)
     // Still held: the row keeps saying how long.
     expect(entryOf(w, 'b.k2.dev').authNote).toBe('Too many sign-ins from this network. Try again in 1 min.')
-    now += 6 * 60_000 // past Retry-After and the per-server budget
+    // Past Retry-After and the per-server budget: still no automatic try
+    // (every try counts toward the lockout); the person signs in.
+    now += 6 * 60_000
     await w.pool.check('b.k2.dev')
-    expect(B().loginPosts).toBe(2)
-    expect(entryOf(w, 'b.k2.dev').auth).toBe('ok')
+    expect(B().loginPosts).toBe(1)
+    expect(entryOf(w, 'b.k2.dev').auth).toBe('signin-required')
+    expect(entryOf(w, 'b.k2.dev').authNote).toBe('Couldn’t sign in to B with the saved password. Sign in again.')
   })
 
   it('MS31: at most 1 automatic login per server and 3 across servers per 5 min', async () => {

@@ -14,9 +14,9 @@
 //     one window posts, at most one automatic sign-in per server per 5 min;
 //   - after one fails, no more automatic tries to that server until the
 //     person signs in by hand: a wrong password, a must-change answer, a
-//     lock (423), or no usable answer at all each leave a block, and only a
-//     sign-in that lands clears it. A rate limit (429) holds until its
-//     Retry-After, as the connection pool always has.
+//     lock (423), a rate limit (429), or no usable answer at all each leave
+//     a block, and only a sign-in that lands clears it. A lock or limit
+//     says how long to wait; after the wait it still makes no try.
 //
 // A person's own click never comes through here: they may always try.
 import type { ConnectHost, LoginResult } from '@/stores/connect-host'
@@ -54,13 +54,9 @@ function blockAfter(key: string, result: LoginResult): void {
       loginCoordinator.setBlock(key, 'refused')
       return
     case 'throttled':
-      // A lock (423) holds after the wait too; a rate limit (429) resumes.
-      loginCoordinator.setBlock(
-        key,
-        'throttled',
-        Date.now() + (result.retryAfterSec ?? 300) * 1000,
-        result.locked === true,
-      )
+      // A lock (423) or a rate limit (429): says how long to wait, and no
+      // automatic try follows even after it (the person's click may).
+      loginCoordinator.setBlock(key, 'throttled', Date.now() + (result.retryAfterSec ?? 300) * 1000)
       return
     default:
       loginCoordinator.setBlock(key, 'failed')

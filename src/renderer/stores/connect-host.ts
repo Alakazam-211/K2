@@ -805,8 +805,6 @@ export type LoginResult =
       reason: string
       /** 'throttled' only: the server's `Retry-After`, in seconds, when sent. */
       retryAfterSec?: number | null
-      /** 'throttled' only: a lock (423), not a rate limit (429). */
-      locked?: boolean
     }
 
 /** MS31: the copy for a 429 from a login (the daemon's 5-per-IP limit or
@@ -955,7 +953,7 @@ export async function loginToHost(
       /* no JSON body: the header alone says how long */
     }
     const retryAfterSec = parseRetryAfter(resp.headers.get('Retry-After')) ?? fromBody
-    return { ok: false, kind: 'throttled', reason: lockedLoginMessage(retryAfterSec), retryAfterSec, locked: true }
+    return { ok: false, kind: 'throttled', reason: lockedLoginMessage(retryAfterSec), retryAfterSec }
   }
   if (resp.status === 404) {
     // D3: on a hosted `.k2.dev` host a 404 is the daemon's edge-only gate

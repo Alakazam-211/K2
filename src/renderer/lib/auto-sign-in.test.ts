@@ -51,15 +51,15 @@ import {
   type ConnectHost,
 } from '@/stores/connect-host'
 
-const LOGIN = 'https://rpm.app.k2.dev/cli/auth/login'
-const KEY = 'rpm.k2.dev'
+const LOGIN = 'https://alpha.example.com/cli/auth/login'
+const KEY = 'alpha.example.com'
 
 function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
   return {
-    id: 'rpm',
-    label: 'RPM box',
-    hostname: 'rpm.k2.dev',
-    username: 'dana',
+    id: 'alpha',
+    label: 'alpha',
+    hostname: 'alpha.example.com',
+    username: 'member',
     port: 443,
     secure: true,
     token: 'revoked-tok',
@@ -102,7 +102,7 @@ function seedActive(host: ConnectHost, savedPassword: string): void {
   fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:${host.id}`, savedPassword)
 }
 
-const saved = (): ConnectHost => useConnectHostStore.getState().hosts.find((h) => h.id === 'rpm')!
+const saved = (): ConnectHost => useConnectHostStore.getState().hosts.find((h) => h.id === 'alpha')!
 
 let clock = Date.now()
 
@@ -129,8 +129,8 @@ describe('one automatic try per server, shared by every caller', () => {
 
     const store = useConnectHostStore.getState()
     const all = Promise.all([
-      reviveRemoteSession('rpm'),
-      reviveRemoteSession('rpm'),
+      reviveRemoteSession('alpha'),
+      reviveRemoteSession('alpha'),
       autoSignIn(makeHost(), 'old-password', { leased: true }), // Home's pool
       autoSignIn(makeHost(), 'old-password', { leased: true }),
     ])
@@ -138,7 +138,7 @@ describe('one automatic try per server, shared by every caller', () => {
     await vi.waitFor(() => expect(posts.length).toBe(1))
     answer(res(401, { error: 'invalid username or password' }))
     await all
-    await vi.waitFor(() => expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('rpm'))
+    await vi.waitFor(() => expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('alpha'))
     expect(posts).toEqual(['old-password'])
   })
 
@@ -146,22 +146,22 @@ describe('one automatic try per server, shared by every caller', () => {
     seedActive(makeHost(), 'old-password')
     const { posts } = server(() => res(401, { error: 'invalid username or password' }))
 
-    await expect(reviveRemoteSession('rpm')).resolves.toBe('signin-required')
+    await expect(reviveRemoteSession('alpha')).resolves.toBe('signin-required')
     expect(posts).toHaveLength(1)
-    expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('rpm')
+    expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('alpha')
 
     // More connections hit 401 afterwards: forced past the backoff, still nothing.
-    useConnectHostStore.getState().setHostToken('rpm', 'another-revoked-tok')
+    useConnectHostStore.getState().setHostToken('alpha', 'another-revoked-tok')
     for (let i = 0; i < 4; i++) {
-      await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('signin-required')
+      await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('signin-required')
     }
     clock += 10 * 60_000 // long after the per-server budget window
-    await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('signin-required')
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('signin-required')
     const pool = await autoSignIn(saved(), 'old-password', { leased: true })
-    expect(pool).toMatchObject({ ok: false, kind: 'skipped', why: 'blocked', reason: 'RPM box refused the saved password. Sign in again.' })
+    expect(pool).toMatchObject({ ok: false, kind: 'skipped', why: 'blocked', reason: 'alpha refused the saved password. Sign in again.' })
     useConnectHostStore.getState().cancelSignIn()
     useConnectHostStore.getState().pickHost(saved())
-    await vi.waitFor(() => expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('rpm'))
+    await vi.waitFor(() => expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('alpha'))
     expect(posts).toHaveLength(1)
   })
 })
@@ -170,19 +170,19 @@ describe('must-change and locked answers stop automatic tries', () => {
   it('must change: the rotation step is shown, and no automatic try follows', async () => {
     seedActive(makeHost(), 'temp-password')
     const { posts } = server(() =>
-      res(200, { token: 'restricted', username: 'dana', expiresAt: 'x', mustChangePassword: true }),
+      res(200, { token: 'restricted', username: 'member', expiresAt: 'x', mustChangePassword: true }),
     )
-    await expect(reviveRemoteSession('rpm')).resolves.toBe('signin-required')
+    await expect(reviveRemoteSession('alpha')).resolves.toBe('signin-required')
     expect(useConnectHostStore.getState().signInRotate).toBe(true)
     expect(posts).toHaveLength(1)
 
     // The restricted session goes away; Home and the window try again later.
-    useConnectHostStore.getState().dropSessionInMemory('rpm')
+    useConnectHostStore.getState().dropSessionInMemory('alpha')
     clock += 10 * 60_000
-    await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('signin-required')
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('signin-required')
     expect(await autoSignIn(saved(), 'temp-password', { leased: true })).toMatchObject({
       kind: 'skipped',
-      reason: 'RPM box needs a new password.',
+      reason: 'alpha needs a new password.',
     })
     expect(posts).toHaveLength(1)
   })
@@ -195,11 +195,41 @@ describe('must-change and locked answers stop automatic tries', () => {
     const first = await autoSignIn(saved(), 'old-password')
     expect(first).toMatchObject({ ok: false, kind: 'throttled', reason: 'Too many tries. Try again in 15 minutes.' })
 
-    await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('unreachable')
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('unreachable')
     clock += 16 * 60_000 // the lock is over
-    await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('signin-required')
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('signin-required')
     expect(await autoSignIn(saved(), 'old-password', { leased: true })).toMatchObject({ kind: 'skipped', why: 'blocked' })
     expect(posts).toHaveLength(1)
+  })
+})
+
+describe('a rate limit (429) stops automatic tries too', () => {
+  it('says how long to wait, tries nothing during the wait, and nothing after it', async () => {
+    seedActive(makeHost(), 'old-password')
+    const { posts } = server(() => res(429, { error: 'slow down' }, { 'Retry-After': '120' }))
+    const first = await autoSignIn(saved(), 'old-password')
+    expect(first).toMatchObject({ ok: false, kind: 'throttled', reason: 'Too many sign-ins from this network. Try again in 2 min.' })
+
+    // During the wait: the note says how long, and nothing is sent.
+    expect(await autoSignIn(saved(), 'old-password', { leased: true })).toMatchObject({
+      kind: 'skipped',
+      reason: 'Too many sign-ins from this network. Try again in 2 min.',
+    })
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('unreachable')
+
+    // After it (and past the per-server budget): still nothing automatic.
+    clock += 6 * 60_000
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('signin-required')
+    expect(await autoSignIn(saved(), 'old-password', { leased: true })).toMatchObject({
+      kind: 'skipped',
+      why: 'blocked',
+      reason: 'Couldn’t sign in to alpha with the saved password. Sign in again.',
+    })
+    expect(posts).toHaveLength(1)
+
+    // The person's own click after the wait is always sent.
+    await loginToHost(saved(), 'old-password')
+    expect(posts).toHaveLength(2)
   })
 })
 
@@ -208,10 +238,10 @@ describe('a sign-in by hand opens the gate again', () => {
     seedActive(makeHost(), 'old-password')
     const { posts } = server((pw) =>
       pw === 'new-password'
-        ? res(200, { token: 'fresh', username: 'dana', expiresAt: 'x', mustChangePassword: false })
+        ? res(200, { token: 'fresh', username: 'member', expiresAt: 'x', mustChangePassword: false })
         : res(401, { error: 'invalid username or password' }),
     )
-    await reviveRemoteSession('rpm')
+    await reviveRemoteSession('alpha')
     expect(loginCoordinator.block(KEY)?.reason).toBe('refused')
 
     // The person types the new password (RemoteSignIn's submit).
@@ -220,10 +250,10 @@ describe('a sign-in by hand opens the gate again', () => {
     expect(loginCoordinator.block(KEY)).toBeNull()
 
     // Later the session ends again: one automatic try is allowed.
-    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'new-password')
-    useConnectHostStore.getState().setHostToken('rpm', 'revoked-again')
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`, 'new-password')
+    useConnectHostStore.getState().setHostToken('alpha', 'revoked-again')
     clock += 6 * 60_000
-    await expect(reviveRemoteSession('rpm', { force: true })).resolves.toBe('revived')
+    await expect(reviveRemoteSession('alpha', { force: true })).resolves.toBe('revived')
     expect(posts).toEqual(['old-password', 'new-password', 'new-password'])
   })
 })

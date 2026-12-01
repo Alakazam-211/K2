@@ -169,7 +169,7 @@ describe('login.html: one request per sign-in', () => {
       )
     class FormData {
       get(k: string) {
-        return k === 'password' ? 'typed-password-1' : 'dana'
+        return k === 'password' ? 'typed-password-1' : 'member'
       }
     }
     new Function('document', 'location', 'fetch', 'FormData', scriptOf('login.html'))(
@@ -203,7 +203,7 @@ describe('login.html: one request per sign-in', () => {
   it('stays off while it navigates away after a sign-in that lands', async () => {
     const page = loadLogin()
     const first = page.send()
-    page.answers[0]!({ status: 200, body: '{"ok":true,"username":"dana"}' })
+    page.answers[0]!({ status: 200, body: '{"ok":true,"username":"member"}' })
     await first
     expect(page.nav).toEqual(['/'])
     expect(page.go.disabled).toBe(true)

@@ -50,9 +50,9 @@ import { __resetAutoSignInForTests } from '@/lib/auto-sign-in'
 
 function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
   return {
-    id: 'rpm',
-    label: 'RPM box',
-    hostname: 'rpm.k2.dev',
+    id: 'alpha',
+    label: 'alpha',
+    hostname: 'alpha.k2.dev',
     username: 'alice',
     port: 443,
     secure: true,
@@ -82,7 +82,7 @@ function calls(fetchMock: ReturnType<typeof vi.fn>): Call[] {
 function scriptedDaemon(opts: { policy?: unknown } = {}) {
   let rotated = false
   return vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === 'https://rpm.app.k2.dev/cli/auth/login') {
+    if (url === 'https://alpha.app.k2.dev/cli/auth/login') {
       const body = JSON.parse((init?.body as string) ?? '{}') as { username: string; password: string }
       if (body.password === 'temp-1' && !rotated) {
         return jsonRes(200, { token: 'restricted', username: body.username, expiresAt: 'x', mustChangePassword: true })
@@ -92,10 +92,10 @@ function scriptedDaemon(opts: { policy?: unknown } = {}) {
       }
       return jsonRes(401, { error: 'invalid username or password' })
     }
-    if (url === 'https://rpm.k2.dev/cli/users/policy?token=restricted') {
+    if (url === 'https://alpha.k2.dev/cli/users/policy?token=restricted') {
       return jsonRes(200, opts.policy ?? { minLength: 8, requireSpecial: false, requireNumber: true, requireUppercase: false })
     }
-    if (url === 'https://rpm.k2.dev/cli/auth/change-password?token=restricted') {
+    if (url === 'https://alpha.k2.dev/cli/auth/change-password?token=restricted') {
       const body = JSON.parse((init?.body as string) ?? '{}') as { currentPassword: string; newPassword: string }
       if (body.currentPassword !== 'temp-1') return jsonRes(401, { error: 'unauthorized' })
       rotated = true
@@ -172,18 +172,18 @@ describe('RemoteSignIn — forced rotation after a temporary-password login (W1/
     expect(change.init.method).toBe('POST')
     expect(JSON.parse(change.init.body as string)).toEqual({ currentPassword: 'temp-1', newPassword: 'NewPass-123' })
     // Two logins, both through the edge URL: temp, then the NEW password.
-    const logins = seq.filter((c) => c.url === 'https://rpm.app.k2.dev/cli/auth/login')
+    const logins = seq.filter((c) => c.url === 'https://alpha.app.k2.dev/cli/auth/login')
     expect(logins.map((c) => (JSON.parse(c.init.body as string) as { password: string }).password)).toEqual([
       'temp-1',
       'NewPass-123',
     ])
     // Order: login → policy → change-password → login.
     const order = seq.map((c) => c.url.replace(/\?.*$/, ''))
-    expect(order.indexOf('https://rpm.k2.dev/cli/auth/change-password')).toBeGreaterThan(
-      order.indexOf('https://rpm.k2.dev/cli/users/policy'),
+    expect(order.indexOf('https://alpha.k2.dev/cli/auth/change-password')).toBeGreaterThan(
+      order.indexOf('https://alpha.k2.dev/cli/users/policy'),
     )
-    expect(order.lastIndexOf('https://rpm.app.k2.dev/cli/auth/login')).toBeGreaterThan(
-      order.indexOf('https://rpm.k2.dev/cli/auth/change-password'),
+    expect(order.lastIndexOf('https://alpha.app.k2.dev/cli/auth/login')).toBeGreaterThan(
+      order.indexOf('https://alpha.k2.dev/cli/auth/change-password'),
     )
   })
 
@@ -203,9 +203,9 @@ describe('RemoteSignIn — forced rotation after a temporary-password login (W1/
     fireEvent.click(screen.getByRole('button', { name: ROTATION_COPY.submit }))
 
     await waitFor(() => {
-      expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`)).toBe('NewPass-123')
+      expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`)).toBe('NewPass-123')
     })
-    expect(useConnectHostStore.getState().hosts.find((h) => h.id === 'rpm')?.remember).toBe(true)
+    expect(useConnectHostStore.getState().hosts.find((h) => h.id === 'alpha')?.remember).toBe(true)
   })
 
   it('a wrong temporary password on change-password surfaces the 401 copy and stays on the step', async () => {
@@ -231,7 +231,7 @@ describe('RemoteSignIn — opened directly on the rotation step (W2 / pickHost)'
   it('signInRotate: no login attempt; remembered temp password prefilled; completes with a switch', async () => {
     const host = makeHost({ token: 'restricted', remember: true })
     useConnectHostStore.getState().addHost(host)
-    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'temp-1')
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`, 'temp-1')
     useConnectHostStore.getState().requestPasswordRotation(host)
     const fetchMock = scriptedDaemon()
     vi.stubGlobal('fetch', fetchMock)
@@ -251,7 +251,7 @@ describe('RemoteSignIn — opened directly on the rotation step (W2 / pickHost)'
       expect(useConnectHostStore.getState().activeHost).not.toBe('local')
     })
     expect((useConnectHostStore.getState().activeHost as ConnectHost).token).toBe('full')
-    expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`)).toBe('NewPass-123')
+    expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`)).toBe('NewPass-123')
   })
 
   it('Cancel on the direct step closes the overlay', async () => {
@@ -333,7 +333,7 @@ describe('RemoteSignIn — remembered password and the keychain (GH #42)', () =>
     useConnectHostStore.getState().addHost(host)
     useConnectHostStore.getState().requestSignIn(host)
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url === 'https://rpm.app.k2.dev/cli/auth/login') {
+      if (url === 'https://alpha.app.k2.dev/cli/auth/login') {
         return jsonRes(200, { token: 'full', username: 'alice', expiresAt: 'x', mustChangePassword: false })
       }
       throw new Error(`unexpected fetch: ${url}`)
@@ -349,8 +349,8 @@ describe('RemoteSignIn — remembered password and the keychain (GH #42)', () =>
       expect((useConnectHostStore.getState().activeHost as ConnectHost).token).toBe('full')
     })
     // …but nothing claims the password is remembered.
-    expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`)).toBeUndefined()
-    expect(useConnectHostStore.getState().hosts.find((h) => h.id === 'rpm')?.remember).toBe(false)
+    expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`)).toBeUndefined()
+    expect(useConnectHostStore.getState().hosts.find((h) => h.id === 'alpha')?.remember).toBe(false)
     expect((useConnectHostStore.getState().activeHost as ConnectHost).remember).toBe(false)
     const toasts = useToastStore.getState().toasts
     expect(toasts).toHaveLength(1)
@@ -383,7 +383,7 @@ describe('RemoteSignIn — one request per sign-in', () => {
   function pendingLogin() {
     const answers: ((r: Response) => void)[] = []
     const fetchMock = vi.fn(async (url: string) => {
-      if (url !== 'https://rpm.app.k2.dev/cli/auth/login') throw new Error(`unexpected fetch: ${url}`)
+      if (url !== 'https://alpha.app.k2.dev/cli/auth/login') throw new Error(`unexpected fetch: ${url}`)
       return new Promise<Response>((r) => answers.push(r))
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -449,22 +449,22 @@ describe('RemoteSignIn — the saved password goes through the automatic sign-in
   it('when an automatic try already failed for this server, it makes none and says why', async () => {
     const host = makeHost({ remember: true })
     useConnectHostStore.getState().addHost(host)
-    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'old-password')
-    loginCoordinator.setBlock('rpm.k2.dev', 'refused')
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`, 'old-password')
+    loginCoordinator.setBlock('alpha.k2.dev', 'refused')
     useConnectHostStore.getState().requestSignIn(host)
     const fetchMock = vi.fn(async (url: string) => {
       throw new Error(`unexpected fetch: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<RemoteSignIn host={host} />)
-    await screen.findByText('RPM box refused the saved password. Sign in again.')
+    await screen.findByText('alpha refused the saved password. Sign in again.')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('one automatic try; when it is refused, opening the form again tries nothing', async () => {
     const host = makeHost({ remember: true })
     useConnectHostStore.getState().addHost(host)
-    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'old-password')
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`, 'old-password')
     useConnectHostStore.getState().requestSignIn(host)
     const fetchMock = vi.fn(async () => jsonRes(401, { error: 'invalid username or password' }))
     vi.stubGlobal('fetch', fetchMock)
@@ -473,7 +473,7 @@ describe('RemoteSignIn — the saved password goes through the automatic sign-in
     expect(fetchMock).toHaveBeenCalledTimes(1)
     first.unmount()
     render(<RemoteSignIn host={host} />)
-    await screen.findByText('RPM box refused the saved password. Sign in again.')
+    await screen.findByText('alpha refused the saved password. Sign in again.')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

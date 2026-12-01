@@ -13,8 +13,10 @@
 //                    automatic wrong attempt, so the client can never cause
 //                    the 3-wrong-password lockout (MS31).
 //       signed-out — the user signed out of B here. Respect it.
-//       throttled  — B or the edge answered 429. Wait for `until`. A lock
-//                    (423) also waits, then stays blocked as `failed`.
+//       throttled  — B or the edge answered 429, or B locked the login
+//                    (423). Says how long until `until`, then stays
+//                    blocked as `failed`: every try counts toward the
+//                    lockout, so no automatic try follows a lock or limit.
 //       must-change — B wants a new password first. Only the person can
 //                    set it; an automatic login would only repeat that.
 //       failed     — the automatic login got no usable answer (no
@@ -52,11 +54,9 @@ const REASONS: ReadonlySet<string> = new Set<LoginBlockReason>([
 export interface LoginBlock {
   reason: LoginBlockReason
   at: number
-  /** 'throttled' only: when automatic logins may resume. */
+  /** 'throttled' only: when the server's wait ends (the block then reads
+   *  as 'failed' until the person signs in). */
   until: number | null
-  /** 'throttled' only: a lock (423). When the wait ends the block stays,
-   *  as 'failed': the saved password that locked it is not tried again. */
-  hold?: boolean
 }
 
 export type BeginResult =
@@ -83,7 +83,7 @@ export interface LoginCoordinatorDeps {
 
 export interface LoginCoordinator {
   block(hostKey: string): LoginBlock | null
-  setBlock(hostKey: string, reason: LoginBlockReason, until?: number | null, hold?: boolean): void
+  setBlock(hostKey: string, reason: LoginBlockReason, until?: number | null): void
   clearBlock(hostKey: string): void
   /** Is another window's lease on this server live? */
   leaseHeldElsewhere(hostKey: string): boolean
@@ -147,7 +147,7 @@ export function createLoginCoordinator(deps: LoginCoordinatorDeps): LoginCoordin
     const b = readJson<unknown>(storage, BLOCK_PREFIX + hostKey)
     if (!isBlock(b)) return null
     if (b.reason === 'throttled' && b.until !== null && b.until <= now()) {
-      return b.hold === true ? { reason: 'failed', at: b.at, until: null } : null
+      return { reason: 'failed', at: b.at, until: null }
     }
     return b
   }
@@ -175,8 +175,8 @@ export function createLoginCoordinator(deps: LoginCoordinatorDeps): LoginCoordin
 
   return {
     block,
-    setBlock(hostKey, reason, until = null, hold = false) {
-      write(BLOCK_PREFIX + hostKey, { reason, at: now(), until, ...(hold ? { hold } : {}) } satisfies LoginBlock)
+    setBlock(hostKey, reason, until = null) {
+      write(BLOCK_PREFIX + hostKey, { reason, at: now(), until } satisfies LoginBlock)
     },
     clearBlock(hostKey) {
       if (storage) storage.removeItem(BLOCK_PREFIX + hostKey)

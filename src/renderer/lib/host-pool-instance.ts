@@ -23,7 +23,7 @@ import {
 import { homeHostKey, savedHostForKey } from '@/lib/host-key'
 import { createHostPool, type BootBody, type HostPool } from '@/lib/host-pool'
 import { loginCoordinator, WINDOW_INSTANCE_ID } from '@/lib/host-login-coord'
-import { autoSignIn } from '@/lib/auto-sign-in'
+import { autoSignIn, savedPasswordFor } from '@/lib/auto-sign-in'
 import { createHostSessionSync, type HostSessionEvent } from '@/lib/host-session-sync'
 import { isWebClient } from '@/lib/is-web'
 import { onLoginLanded, onSavedHostRekey } from '@/lib/connect-host-hooks'
@@ -34,7 +34,6 @@ import {
   connectHostsLoaded,
   forgetToken,
   hostBaseUrl,
-  resolvePassword,
   resolveToken,
   useConnectHostStore,
   type ConnectHost,
@@ -102,7 +101,11 @@ export const hostPool: HostPool = createHostPool({
       return null
     }
   },
-  resolvePassword,
+  // Through the gate: a refused saved password is not read again.
+  resolvePassword: async (hostId) => {
+    const saved = useConnectHostStore.getState().hosts.find((h) => h.id === hostId)
+    return saved ? savedPasswordFor(saved) : null
+  },
   // Through the one automatic sign-in gate: the pool already holds the
   // lease and spent the budget (`leased`), and shares the in-flight try
   // with any other caller in this window. A skipped try reads as no answer.

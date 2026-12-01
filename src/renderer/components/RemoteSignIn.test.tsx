@@ -228,7 +228,7 @@ describe('RemoteSignIn — forced rotation after a temporary-password login (W1/
 })
 
 describe('RemoteSignIn — opened directly on the rotation step (W2 / pickHost)', () => {
-  it('signInRotate: no login attempt; remembered temp password prefilled; completes with a switch', async () => {
+  it('signInRotate: no login attempt; the saved temp password is NOT read back (typed); completes with a switch', async () => {
     const host = makeHost({ token: 'restricted', remember: true })
     useConnectHostStore.getState().addHost(host)
     fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`, 'temp-1')
@@ -238,9 +238,11 @@ describe('RemoteSignIn — opened directly on the rotation step (W2 / pickHost)'
 
     render(<RemoteSignIn host={host} />)
     await screen.findByText(ROTATION_COPY.title)
-    await waitFor(() => {
-      expect((screen.getByLabelText(ROTATION_COPY.currentLabel) as HTMLInputElement).value).toBe('temp-1')
-    })
+    // The must-change answer came from another flow: no prefill from the
+    // keychain; the person types the temporary password.
+    await new Promise((r) => setTimeout(r, 20))
+    expect((screen.getByLabelText(ROTATION_COPY.currentLabel) as HTMLInputElement).value).toBe('')
+    fireEvent.change(screen.getByLabelText(ROTATION_COPY.currentLabel), { target: { value: 'temp-1' } })
     // No password-form login was fired — the session already exists.
     expect(calls(fetchMock).filter((c) => c.url.includes('/cli/auth/login'))).toHaveLength(0)
 
@@ -474,6 +476,45 @@ describe('RemoteSignIn — the saved password goes through the automatic sign-in
     first.unmount()
     render(<RemoteSignIn host={host} />)
     await screen.findByText('alpha refused the saved password. Sign in again.')
+    await screen.findByRole('button', { name: 'Forget saved password' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('RemoteSignIn — after the saved password is refused', () => {
+  it('the field is empty, and "Forget saved password" is offered; nothing is forgotten until it is chosen', async () => {
+    const host = makeHost({ remember: true })
+    useConnectHostStore.getState().addHost(host)
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`, 'old-password')
+    useConnectHostStore.getState().requestSignIn(host)
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes(401, { error: 'invalid username or password' })))
+    render(<RemoteSignIn host={host} />)
+    await screen.findByText('Invalid username or password.')
+    const offer = await screen.findByRole('button', { name: 'Forget saved password' })
+    expect((screen.getByPlaceholderText('Server password') as HTMLInputElement).value).toBe('')
+    // Offered, not done.
+    expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`)).toBe('old-password')
+    expect(useConnectHostStore.getState().hosts.find((h) => h.id === 'alpha')?.remember).toBe(true)
+
+    fireEvent.click(offer)
+    await screen.findByText('Saved password forgotten.')
+    expect(screen.queryByRole('button', { name: 'Forget saved password' })).toBeNull()
+    expect(fakeKeychain.get(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:alpha`)).toBeUndefined()
+    expect(useConnectHostStore.getState().hosts.find((h) => h.id === 'alpha')?.remember).toBe(false)
+    expect((screen.getByLabelText(/Remember password/) as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('no offer when no password is saved', async () => {
+    const host = makeHost({ remember: true })
+    useConnectHostStore.getState().addHost(host)
+    loginCoordinator.setBlock('alpha.k2.dev', 'refused')
+    useConnectHostStore.getState().requestSignIn(host)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
+    render(<RemoteSignIn host={host} />)
+    await screen.findByText('alpha refused the saved password. Sign in again.')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('button', { name: 'Forget saved password' })).toBeNull()
   })
 })

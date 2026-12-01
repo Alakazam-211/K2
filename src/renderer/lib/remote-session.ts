@@ -32,10 +32,9 @@
 
 import {
   useConnectHostStore,
-  resolvePassword,
   type ConnectHost,
 } from '@/stores/connect-host'
-import { autoSignIn } from '@/lib/auto-sign-in'
+import { autoSignIn, savedPasswordFor } from '@/lib/auto-sign-in'
 import { invalidateDaemonWs } from '@/kessel/daemon-ws'
 import { deriveRecovery, authSignalFromRevive, type RemoteRecoveryState } from '@/lib/remote-recovery'
 import { withCliTokenQuery, withDaemonFetch } from '@/web/session-token'
@@ -278,7 +277,7 @@ async function doRevive(hostId: string): Promise<ReviveOutcome> {
     return 'signin-required'
   }
 
-  const password = await resolvePassword(host.id)
+  const password = await savedPasswordFor(host)
   if (!password) {
     expireAndClear(hostId)
     return 'signin-required'

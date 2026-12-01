@@ -20,7 +20,7 @@
 //
 // A person's own click never comes through here: they may always try.
 import type { ConnectHost, LoginResult } from '@/stores/connect-host'
-import { loginToHost } from '@/stores/connect-host'
+import { loginToHost, resolvePassword } from '@/stores/connect-host'
 import { homeHostKey } from '@/lib/host-key'
 import { loginCoordinator } from '@/lib/host-login-coord'
 import { authNoteFor } from '@/lib/host-pool'
@@ -122,6 +122,32 @@ export function autoSignIn(
 onLoginLanded((event) => {
   if (!event.mustChangePassword) loginCoordinator.clearBlock(homeHostKey(event.host))
 })
+
+/**
+ * The saved password for an automatic try, or null. Every automatic path
+ * reads it here, never straight from the keychain: once the server has
+ * refused it (or answered must-change, a lock, a limit, no answer), it is
+ * not even read again, so nothing can hold or re-send it until the person
+ * signs in by hand.
+ */
+export async function savedPasswordFor(host: ConnectHost): Promise<string | null> {
+  if (loginCoordinator.block(homeHostKey(host))) return null
+  return resolvePassword(host.id)
+}
+
+/** What the blocked server's note says, or null when it isn't blocked. */
+export function blockedNote(host: ConnectHost): string | null {
+  const block = loginCoordinator.block(homeHostKey(host))
+  return block ? authNoteFor(block, label(host), Date.now()) : null
+}
+
+/** Offer "Forget saved password"? Only after the server refused the saved
+ *  password or wants a new one, and only when one is saved. */
+export async function canForgetSaved(host: ConnectHost): Promise<boolean> {
+  const reason = loginCoordinator.block(homeHostKey(host))?.reason
+  if (reason !== 'refused' && reason !== 'must-change') return false
+  return (await resolvePassword(host.id)) !== null
+}
 
 /** Test-only: forget in-flight tries. */
 export function __resetAutoSignInForTests(): void {

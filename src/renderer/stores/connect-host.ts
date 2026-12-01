@@ -1172,11 +1172,12 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
     // remembered their PASSWORD we can auto-login without prompting.
     // Only applies to connect-users hosts (those have a username).
     if (hostOrLocal.username && hostOrLocal.username.length > 0) {
-      void resolvePassword(hostOrLocal.id).then(async (pw) => {
+      // Through the one automatic sign-in gate (one try per server; after
+      // one fails the saved password is not even read). Imported late: it
+      // imports this store.
+      void import('@/lib/auto-sign-in').then(async ({ autoSignIn, savedPasswordFor }) => {
+        const pw = await savedPasswordFor(hostOrLocal)
         if (pw) {
-          // Through the one automatic sign-in gate (one try per server;
-          // none after one fails). Imported late: it imports this store.
-          const { autoSignIn } = await import('@/lib/auto-sign-in')
           const result = await autoSignIn(hostOrLocal, pw)
           if (result.ok) {
             // loginToHost committed the session token; re-read the host so
@@ -1186,8 +1187,8 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
             if (result.mustChangePassword) {
               // W4: the remembered password is a TEMPORARY one — the session
               // is restricted. Not signed in yet: open the rotation step
-              // (RemoteSignIn resolves the remembered password for the
-              // current-password field) instead of switching.
+              // (the person types the temporary password) instead of
+              // switching.
               get().requestPasswordRotation(withToken)
               return
             }

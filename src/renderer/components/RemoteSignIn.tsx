@@ -31,7 +31,6 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   useConnectHostStore,
   saveRememberedPassword,
-  resolvePassword,
   forgetPassword,
   loginToHost,
   hostBaseUrl,
@@ -46,7 +45,7 @@ import { useToastStore } from '@/stores/toast'
 import { Checkbox } from '@/components/ui'
 import { SignInTerms } from './SignInTerms'
 import { useSingleFlight } from '@/lib/use-single-flight'
-import { autoSignIn } from '@/lib/auto-sign-in'
+import { autoSignIn, blockedNote, canForgetSaved, savedPasswordFor } from '@/lib/auto-sign-in'
 
 /** Shown when the host says "remember" but the keychain has no password
  *  (GH #42) — instead of a checked box over a silently empty field. */
@@ -84,6 +83,8 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
   const [busy, setBusy] = useState(false)
   const flight = useSingleFlight()
   const [error, setError] = useState<string | null>(null)
+  // "Forget saved password" after the server refused it: offered, then done.
+  const [forget, setForget] = useState<'none' | 'ask' | 'done'>('none')
   const [rotation, setRotation] = useState<RotationState | null>(() =>
     openOnRotate && host.token
       ? { host, tempPassword: '', rememberPw: hostRemember }
@@ -201,21 +202,17 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
   // without prompting.")
   //
   // Opened on the rotation step (signInRotate): no auto-login — the session
-  // already exists. Just resolve the remembered password (if any) to prefill
-  // the temporary-password field.
+  // already exists — and no prefill: the saved password is not read back
+  // after a must-change answer elsewhere; the person types it. (A rotation
+  // this form's own sign-in opens keeps the password it just sent.)
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      if (openOnRotate && host.token) {
-        if (hostRemember && host.username?.trim()) {
-          const pw = await resolvePassword(host.id)
-          if (cancelled || !pw) return
-          setRotation((r) => (r && !r.tempPassword ? { ...r, tempPassword: pw } : r))
-        }
-        return
-      }
+      if (openOnRotate && host.token) return
       if (hostRemember && host.username?.trim()) {
-        const pw = await resolvePassword(host.id)
+        // Through the gate: null once the server refused it (or wants a
+        // new one), so it is not read, held or sent again.
+        const pw = await savedPasswordFor(host)
         if (cancelled) return
         if (pw) {
           setBusy(true)
@@ -229,9 +226,12 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
           setBusy(false)
           if (outcome === 'rotate') return
         } else {
-          // Saved as remembered, but the keychain has nothing (GH #42).
-          setError(REMEMBERED_PASSWORD_MISSING)
+          // Blocked: say why. Else saved as remembered, but the keychain
+          // has nothing (GH #42).
+          setError(blockedNote(host) ?? REMEMBERED_PASSWORD_MISSING)
         }
+        // Refused or must-change: offer to forget it from the keychain.
+        if ((await canForgetSaved(host)) && !cancelled) setForget('ask')
       }
       if (!username.trim()) {
         usernameRef.current?.focus()
@@ -244,6 +244,16 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
     // stable for a given pendingSignIn render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host.id])
+
+  // The person chose to forget the refused saved password: out of the
+  // keychain, and this server no longer says it remembers one.
+  const forgetSaved = async (): Promise<void> => {
+    await forgetPassword(host.id)
+    const saved = useConnectHostStore.getState().hosts.find((h) => h.id === host.id)
+    if (saved) addHost({ ...saved, remember: false })
+    setRemember(false)
+    setForget('done')
+  }
 
   // One request per submit: Enter + click or a double click before the
   // re-render would otherwise each send the password (the ref guard is
@@ -377,6 +387,20 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
         {error && (
           <div className="text-[12px] text-[var(--color-status-error-soft)]" role="alert">
             {error}
+          </div>
+        )}
+        {forget === 'ask' && (
+          <button
+            type="button"
+            onClick={() => void forgetSaved()}
+            className="self-start text-[12px] text-[var(--color-text-secondary)] underline hover:text-[var(--color-text-primary)] cursor-pointer"
+          >
+            Forget saved password
+          </button>
+        )}
+        {forget === 'done' && (
+          <div className="text-[12px] text-[var(--color-text-muted)]" role="status">
+            Saved password forgotten.
           </div>
         )}
 

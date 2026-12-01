@@ -40,7 +40,8 @@ vi.mock('@tauri-apps/api/core', () => ({
   }),
 }))
 
-import { autoSignIn, __resetAutoSignInForTests } from './auto-sign-in'
+import { invoke } from '@tauri-apps/api/core'
+import { autoSignIn, savedPasswordFor, __resetAutoSignInForTests } from './auto-sign-in'
 import { reviveRemoteSession, __resetRemoteSessionForTests } from './remote-session'
 import { loginCoordinator } from './host-login-coord'
 import {
@@ -230,6 +231,54 @@ describe('a rate limit (429) stops automatic tries too', () => {
     // The person's own click after the wait is always sent.
     await loginToHost(saved(), 'old-password')
     expect(posts).toHaveLength(2)
+  })
+})
+
+describe('a refused or must-change saved password is not kept, read or sent again', () => {
+  /** Reads of this server's saved password from the (fake) keychain. */
+  const passwordReads = (): number =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(
+        ([cmd, args]) =>
+          cmd === 'k2_secret_get' &&
+          (args as { service?: string; account?: string }).service === K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE &&
+          (args as { account?: string }).account === 'alpha',
+      ).length
+
+  async function laterPaths(): Promise<void> {
+    // The window's revival, Home's pool (its password resolver) and the switcher.
+    await reviveRemoteSession('alpha', { force: true })
+    expect(await savedPasswordFor(saved())).toBeNull()
+    useConnectHostStore.getState().cancelSignIn()
+    useConnectHostStore.getState().pickHost({ ...saved(), token: '' })
+    await vi.waitFor(() => expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('alpha'))
+  }
+
+  it('after a 401: no later path reads or sends it', async () => {
+    seedActive(makeHost(), 'old-password')
+    const { posts } = server(() => res(401, { error: 'invalid username or password' }))
+    await reviveRemoteSession('alpha')
+    const reads = passwordReads()
+    useConnectHostStore.getState().setHostToken('alpha', 'revoked-again')
+    clock += 10 * 60_000
+    await laterPaths()
+    expect(passwordReads()).toBe(reads)
+    expect(posts).toEqual(['old-password'])
+  })
+
+  it('after must-change: no later path reads or sends it either', async () => {
+    seedActive(makeHost(), 'temp-password')
+    const { posts } = server(() =>
+      res(200, { token: 'restricted', username: 'member', expiresAt: 'x', mustChangePassword: true }),
+    )
+    await reviveRemoteSession('alpha')
+    const reads = passwordReads()
+    useConnectHostStore.getState().dropSessionInMemory('alpha')
+    clock += 10 * 60_000
+    await laterPaths()
+    expect(passwordReads()).toBe(reads)
+    expect(posts).toEqual(['temp-password'])
   })
 })
 

@@ -29,6 +29,7 @@ import { useWindowModeStore } from '@/stores/window-mode'
 import type { SettingEntry } from '../searchManifest'
 import { InboxAccessPanel } from './InboxAccessPanel'
 import { MailboxForwardingPanel } from './MailboxForwardingPanel'
+import { AddressNoMatch, AddressSearchField, groupByDomain, useAddressSearch } from './address-search'
 import {
   ENABLE_STEPS,
   SAMPLE_ADDRESSES,
@@ -1447,16 +1448,8 @@ function AddressesTab({
     return m
   }, [inboxes])
 
-  const groups = useMemo(() => {
-    const byDomain = new Map<string, AddressRow[]>()
-    for (const r of rows ?? []) {
-      const dom = r.address.split('@')[1] ?? 'Other'
-      const list = byDomain.get(dom) ?? []
-      list.push(r)
-      byDomain.set(dom, list)
-    }
-    return [...byDomain.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [rows])
+  const search = useAddressSearch(rows)
+  const groups = useMemo(() => groupByDomain(search.shown), [search.shown])
 
   const intro = (
     <p className={SETTING_ROW_HINT} data-settings-id="email-hosting.addresses">
@@ -1464,7 +1457,7 @@ function AddressesTab({
     </p>
   )
 
-  if (error || rows === null || groups.length === 0) {
+  if (error || rows === null || rows.length === 0) {
     return (
       <div className="space-y-4">
         {intro}
@@ -1487,6 +1480,8 @@ function AddressesTab({
     <div className="space-y-6">
       {intro}
       {onceCreds ? <PasswordShownOnce creds={onceCreds} onClose={() => setOnceCreds(null)} /> : null}
+      <AddressSearchField search={search} />
+      {groups.length === 0 ? <AddressNoMatch search={search} /> : null}
       {groups.map(([dom, list]) => (
         <SettingsGroup key={dom} title={dom} card testId="hosting-address-group">
           {list.map((r) => {

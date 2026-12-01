@@ -431,6 +431,52 @@ fn badge_root_outside_callers_are_counted_never_refused() {
     }
 }
 
+/// What the socket block allows, the checks allow: an enrolled session
+/// reaches sockets its own processes bound in its temp folder (stream and
+/// datagram) and its hook socket once listed for its agent; nothing is
+/// counted as a disagreement. Control: an unlisted outside socket is
+/// refused.
+#[test]
+#[ignore]
+fn badge_root_a_session_reaches_its_own_temp_sockets_and_its_hook() {
+    let l = Loaded1::new();
+    let maps = l.maps();
+    let s = Scope::new(&l.ctx, "tmp");
+    maps.enrol(s.id, A).unwrap();
+    let x = s.actor();
+    let child = s.actor();
+    let tmp = format!("/tmp/k2b-roottest-{}-tmpdir", std::process::id());
+    std::fs::create_dir_all(&tmp).unwrap();
+    let (st, dg) = (format!("{tmp}/s.sock"), format!("{tmp}/d.sock"));
+    child.step(&Step::Listen('s', st.clone())).unwrap();
+    child.step(&Step::Listen('d', dg.clone())).unwrap();
+    let before = maps.counters().unwrap();
+    assert_eq!(x.step(&Step::Reach('s', st.clone())), Ok(0), "its own child's stream socket in its temp folder");
+    assert_eq!(x.step(&Step::Reach('d', dg.clone())), Ok(0), "its own child's datagram socket in its temp folder");
+    // The hook socket: bound by the daemon (outside), listed for the agent.
+    let mut out = Held::default();
+    let hook = tmp_sock("hook");
+    exec(&mut out, &Step::Listen('s', hook.clone())).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(&hook).unwrap();
+    let key = k2_root_proto::agent_badge::sock_key(A, k2_root_proto::agent_badge::kernel_dev(m.dev()).unwrap(), m.ino());
+    maps.allow(&key).unwrap();
+    assert_eq!(x.step(&Step::Reach('s', hook.clone())), Ok(0), "its listed hook socket");
+    assert_eq!(maps.counters().unwrap().1, before.1, "no disagreement counted");
+    // Control: an outside socket not listed.
+    let other = tmp_sock("other");
+    exec(&mut out, &Step::Listen('s', other.clone())).unwrap();
+    assert_eq!(x.step(&Step::Reach('s', other.clone())), Err(ECONNREFUSED), "an unlisted outside socket");
+    x.end();
+    child.end();
+    maps.unallow(&key).unwrap();
+    maps.unenrol(s.id).unwrap();
+    for p in [hook, other] {
+        let _ = std::fs::remove_file(p);
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// T-C14: a child cgroup of an enrolled scope is judged as the scope;
 /// the session's user can't make one in a root-owned scope.
 #[test]

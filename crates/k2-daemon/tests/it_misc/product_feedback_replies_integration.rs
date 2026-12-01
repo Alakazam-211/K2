@@ -166,16 +166,57 @@ fn intake(queue: Arc<Mutex<VecDeque<Answer>>>) -> impl Fn(&Req) -> Answer + Send
             return (201, json!({ "id": id }).to_string(), vec![]);
         }
         if r.method == "POST" && r.path == "/v1/replies" {
+            // The live intake's rules (K2 Web, k2-connect 969f3a5): any
+            // miss is 400, so a test that expects `sent` enforces them.
+            if let Err(why) = intake_answer_ok(r) {
+                return (400, json!({ "code": "bad_request", "why": why }).to_string(), vec![]);
+            }
             let id = format!("m-{}", r.header("Idempotency-Key").unwrap_or("none"));
             return (201, json!({ "id": id }).to_string(), vec![]);
         }
         assert!(r.method == "GET" && r.path.starts_with("/v1/replies"), "unexpected intake request {} {}", r.method, r.path);
+        if r.path.matches("ticket=").count() > 100 {
+            return (400, json!({ "code": "bad_request" }).to_string(), vec![]);
+        }
         queue
             .lock()
             .expect("queue")
             .pop_front()
             .unwrap_or_else(|| (200, json!({"cursor": "end", "more": false, "replies": []}).to_string(), vec![]))
     }
+}
+
+/// The live intake's checks on `POST /v1/replies`: the Idempotency-Key
+/// header equal to messageId; exactly the five fields; messageId `pfm_` +
+/// 22 base62; senderKind person or agent; text not blank, at most 4000
+/// bytes, no NUL; the whole body at most 8 KB.
+fn intake_answer_ok(r: &Req) -> Result<(), String> {
+    if r.body.len() > 8 * 1024 {
+        return Err("body over 8 KB".into());
+    }
+    let v: J = serde_json::from_str(&r.body).map_err(|e| format!("not JSON: {e}"))?;
+    let o = v.as_object().ok_or("not an object")?;
+    let mut keys: Vec<&str> = o.keys().map(String::as_str).collect();
+    keys.sort();
+    if keys != ["clientId", "messageId", "senderKind", "text", "ticketId"] {
+        return Err(format!("fields {keys:?}"));
+    }
+    let s = |k: &str| o[k].as_str().unwrap_or("");
+    let mid = s("messageId");
+    if !(mid.len() == 26 && mid.starts_with("pfm_") && mid[4..].bytes().all(|b| b.is_ascii_alphanumeric())) {
+        return Err(format!("messageId {mid:?}"));
+    }
+    if r.header("Idempotency-Key") != Some(mid) {
+        return Err("Idempotency-Key is not the messageId".into());
+    }
+    if !matches!(s("senderKind"), "person" | "agent") {
+        return Err("senderKind".into());
+    }
+    let text = s("text");
+    if text.trim().is_empty() || text.len() > 4000 || text.contains('\0') {
+        return Err("text".into());
+    }
+    Ok(())
 }
 
 fn page(cursor: &str, more: bool, events: Vec<J>) -> Answer {
@@ -581,6 +622,37 @@ async fn a_401_mints_again_a_429_holds_and_eight_an_hour() {
     assert_eq!((e.intake.gets().len(), e.relay.requests().len()), before, "the cap asks nothing and mints nothing");
 }
 
+/// A cursor the intake no longer reads (`400 bad_request`) starts over once;
+/// `403 box_blocked` stops every fetch for a week and the replies route
+/// says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_400_starts_over_and_a_blocked_server_stops_and_says_so() {
+    let e = setup();
+    sent_row("pf_0123456789012345678901", "owner", "person");
+    e.answer(page("c1", false, vec![]));
+    polled(run(Why::AfterSend));
+    e.answer((400, json!({"code": "bad_request"}).to_string(), vec![]));
+    e.answer(page("c2", false, vec![]));
+    let p = polled(run(Why::AfterSend));
+    assert_eq!((p.requests, p.stop.clone()), (2, Stop::Done));
+    let gets = e.intake.gets();
+    assert!(gets[gets.len() - 2].path.contains("since=c1"), "{:?}", gets[gets.len() - 2].path);
+    assert!(!gets[gets.len() - 1].path.contains("since="), "from the start: {:?}", gets[gets.len() - 1].path);
+
+    e.answer((403, json!({"code": "box_blocked"}).to_string(), vec![]));
+    let p = polled(run(Why::AfterSend));
+    assert!(matches!(p.stop, Stop::Blocked { .. }), "{p:?}");
+    let now = k2_core::product_feedback::now_ms();
+    assert!(fetch_state().hold_until >= now + replies::BLOCKED_HOLD_MS - 60_000);
+    let n = (e.intake.gets().len(), e.relay.requests().len());
+    let p = polled(run(Why::AfterSend));
+    assert!(matches!(p.stop, Stop::Held { .. }), "{p:?}");
+    assert_eq!((e.intake.gets().len(), e.relay.requests().len()), n, "nothing asked, no token");
+    let v = replies_for(e.port, OWNER);
+    assert_eq!((v["fetch"]["result"].clone(), v["fetch"]["blocked"].clone()), (json!("box_blocked"), json!(true)), "{v}");
+    assert!(v["fetch"]["message"].as_str().unwrap_or("").contains("blocked"), "{v}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn air_gap_and_sending_off_ask_nothing() {
     let e = setup();
@@ -724,13 +796,20 @@ async fn an_answer_goes_with_the_box_token_only_from_the_sender_or_the_owner() {
     assert_eq!(news.iter().map(|n| n["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["reply", "answer"], "{v}");
     assert_eq!(news[1]["state"], json!("sent"), "{v}");
 
+    // A NUL never leaves (the intake refuses it): it is taken out here.
+    let (s, v) = call(port, "POST", &q("/cli/product-feedback/reply", &alice), Some(json!({"id": id, "text": "and\u{0} on Linux"})));
+    assert_eq!(s, 200, "{v}");
+    let mid2 = v["messageId"].as_str().expect("messageId").to_string();
+    assert_eq!(wait_answer(&mid2), "sent", "the intake took it, so it met its rules");
+    assert_eq!(e.intake.answers().last().unwrap().json()["text"], json!("and on Linux"));
+
     // Closed: the answer is refused here, with the way to follow it.
     e.answer(page("c2", false, vec![status_ev("r-2", ticket, id, "fixed", Some("0.46.21"), "2026-11-26T00:00:00Z")]));
     polled(run(Why::AfterSend));
     let (s, v) = call(port, "POST", &q("/cli/product-feedback/reply", &alice), Some(json!({"id": id, "text": "thanks"})));
     assert_eq!((s, v["error"].clone()), (409, json!("ticket_closed")), "{v}");
     assert!(v["message"].as_str().unwrap().contains(&format!("--follows {ticket}")), "{v}");
-    assert_eq!(e.intake.answers().len(), 1, "nothing more went out");
+    assert_eq!(e.intake.answers().len(), 2, "nothing more went out");
 }
 
 /// The bite: without a relay token (no proof of which server this is)

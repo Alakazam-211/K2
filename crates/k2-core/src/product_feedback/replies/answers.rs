@@ -45,6 +45,8 @@ pub fn is_message_id(id: &str) -> bool {
 /// The text a person or agent typed, checked and scrubbed: 1 to
 /// [`MAX_TEXT_BYTES`] bytes, vault values replaced by `[k2v:NAME]`.
 pub fn clean_text(raw: &str) -> Result<String, (&'static str, String)> {
+    // The intake refuses a NUL (`400 bad_request`): it never leaves.
+    let raw = &raw.replace('\0', "");
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(("text_required", "Write your answer.".to_string()));

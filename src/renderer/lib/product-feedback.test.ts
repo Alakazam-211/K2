@@ -258,7 +258,9 @@ describe('the makers\' news (product-feedback-replies-v1)', () => {
     expect(r.tickets[1]).toMatchObject({ status: 'unknown', statusLine: 'Updated', closed: false, feedback: null, clientId: '' })
     expect(r.tickets[2]).toMatchObject({ status: null, statusLine: null, canReply: true, replies: [] })
     expect(r.unread).toBe(2)
-    expect(parseReplies(null)).toEqual({ tickets: [], unread: 0 })
+    expect(parseReplies(null)).toEqual({ tickets: [], unread: 0, blockedMessage: null })
+    expect(parseReplies({ tickets: [], fetch: { blocked: true, message: 'Blocked: write to us.' } }).blockedMessage).toBe('Blocked: write to us.')
+    expect(parseReplies({ tickets: [], fetch: { blocked: false, message: 'x' } }).blockedMessage).toBeNull()
   })
 
   it('words and tones a status as the person reads it', () => {

@@ -117,6 +117,18 @@ def handler(kind):
                     return self.answer(404, {"code": "not_found"})
                 return self.answer(200, {"token": JWT, "expiresAt": 4102444800})
             if self.path == "/v1/replies":
+                # The live intake's rules: the Idempotency-Key header is the
+                # messageId, exactly the five fields, no NUL; else 400.
+                try:
+                    b = json.loads(body)
+                except ValueError:
+                    return self.answer(400, {"code": "bad_request"})
+                if (sorted(b) != ["clientId", "messageId", "senderKind", "text", "ticketId"]
+                        or self.headers.get("Idempotency-Key") != b.get("messageId")
+                        or b.get("senderKind") not in ("person", "agent")
+                        or not str(b.get("text", "")).strip() or "\x00" in str(b.get("text", ""))
+                        or len(body.encode()) > 8192):
+                    return self.answer(400, {"code": "bad_request"})
                 # An answer to the makers (0.46.20): taken, and the next
                 # news fetch (the daemon asks right after) has what was
                 # queued in replies_next.json.

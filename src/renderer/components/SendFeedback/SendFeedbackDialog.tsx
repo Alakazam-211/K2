@@ -129,6 +129,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
   // K2's replies, and the ones that were unread when shown (they stay
   // marked new until the dialog closes, after the server marks them read).
   const [tickets, setTickets] = useState<ReplyTicket[]>([])
+  const [blockedNote, setBlockedNote] = useState<string | null>(null)
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const setUnreadBadge = useFeedbackRepliesStore((s) => s.setUnread)
   // "Still happening": the ticket the next send follows.
@@ -170,6 +171,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
     try {
       const r = await fetchReplies(scope)
       setTickets(r.tickets)
+      setBlockedNote(r.blockedMessage)
       setUnreadBadge(r.unread)
     } catch (e) {
       setListError(refusalMessage(e))
@@ -561,6 +563,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
             error={listError}
             supported={supported}
             tickets={tickets}
+            blockedNote={blockedNote}
             fresh={fresh}
             onStillHappening={(t) => {
               setFollows(t)
@@ -795,6 +798,7 @@ function SentList({
   error,
   supported,
   tickets,
+  blockedNote,
   fresh,
   onStillHappening,
   onReply,
@@ -806,6 +810,7 @@ function SentList({
   error: string | null
   supported: boolean
   tickets: ReplyTicket[]
+  blockedNote: string | null
   fresh: Set<string>
   onStillHappening: (t: ReplyTicket) => void
   onReply: (t: ReplyTicket, text: string) => Promise<void>
@@ -819,6 +824,11 @@ function SentList({
   const loose = tickets.filter((t) => !rowIds.has(t.clientId))
   return (
     <div className="px-4 py-3 flex flex-col gap-2 min-h-[160px] overflow-y-auto" data-testid="send-feedback-sent">
+      {blockedNote ? (
+        <Callout tone="warn" data-testid="send-feedback-blocked">
+          {blockedNote}
+        </Callout>
+      ) : null}
       {all ? (
         <p className="type-hint text-[var(--color-text-muted)]">Everyone's on this server, agents' included.</p>
       ) : null}

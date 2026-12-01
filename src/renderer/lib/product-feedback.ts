@@ -497,6 +497,9 @@ export interface ReplyTicket {
 export interface RepliesAnswer {
   tickets: ReplyTicket[]
   unread: number
+  /** The server stopped asking because the makers blocked it (403
+   *  box_blocked): the line to show. */
+  blockedMessage: string | null
 }
 
 function feedbackStatus(v: unknown): FeedbackStatus {
@@ -586,7 +589,9 @@ export function parseReplies(raw: unknown): RepliesAnswer {
       answers,
     })
   }
-  return { tickets, unread: tickets.reduce((n, t) => n + t.unread, 0) }
+  const fetch = (r.fetch ?? {}) as Record<string, unknown>
+  const blockedMessage = fetch.blocked === true ? strOrNull(fetch.message) ?? `${COMPANY_NAME} blocked this server’s feedback.` : null
+  return { tickets, unread: tickets.reduce((n, t) => n + t.unread, 0), blockedMessage }
 }
 
 /** Answer the makers about a sent report (`POST reply`): the server keeps

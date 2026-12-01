@@ -388,6 +388,13 @@ describe('the makers\' news in the Sent tab', () => {
     expect((screen.getByTestId('send-feedback-reply-input') as HTMLTextAreaElement).value).toBe('')
   })
 
+  it('says so when the makers blocked this server (it stopped asking)', async () => {
+    h.replies = { tickets: [], unread: 0, fetch: { blocked: true, message: 'They blocked this server. Write to them.' } }
+    useSendFeedbackStore.setState({ tab: 'sent' })
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-blocked').textContent).toBe('They blocked this server. Write to them.'))
+  })
+
   it('the tab says how many are new, and nothing is marked read on the Send tab', async () => {
     h.replies = { tickets: [ticket()], unread: 1 }
     render(<SendFeedbackDialog />)

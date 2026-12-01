@@ -1169,6 +1169,7 @@ fn replies_get(c: &Caller, params: &HashMap<String, String>) -> CliResponse {
     }
     // The ticket with the newest reply first.
     tickets.sort_by_key(|t| std::cmp::Reverse(t.0));
+    let blocked = fetch.last_result.as_deref() == Some(replies::BLOCKED) && now_ms() < fetch.hold_until;
     let tickets: Vec<J> = tickets.into_iter().map(|(_, j)| j).collect();
     ok(json!({
         "tickets": tickets,
@@ -1177,6 +1178,13 @@ fn replies_get(c: &Caller, params: &HashMap<String, String>) -> CliResponse {
             "lastAttemptAt": fetch.last_attempt_at,
             "lastOkAt": fetch.last_ok_at,
             "result": fetch.last_result.as_deref().map(|r| r.split(": ").next().unwrap_or(r)),
+            // 403 box_blocked: this server stopped asking, and says so.
+            "blocked": blocked,
+            "message": blocked.then(|| format!(
+                "{} blocked this server's feedback, so it stopped asking for replies for a week. Write to {} if you think that's wrong.",
+                k2_core::brand::COMPANY_NAME,
+                pf::CONTACT_ADDRESS
+            )),
         },
     }))
 }

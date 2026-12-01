@@ -279,7 +279,17 @@ fn state_dir(ctx: &Ctx) -> HResult<Dir> {
     Ok(d)
 }
 
-/// The state; missing, unreadable or not root's alone means off.
+/// The most `read_state` reads; `write_state` never writes more.
+pub const STATE_READ_MAX: u64 = 1 << 20;
+
+/// The most sessions with listed sockets at once (with 16 extra paths each
+/// the record stays under [`STATE_READ_MAX`]). Past it, `allow` unloads
+/// with `map_full` (said in status, the audit and the daemon's log).
+pub const ALLOW_SESSIONS_MAX: usize = 1024;
+
+/// The state; missing, unreadable or not root's alone means off. A record
+/// longer than [`STATE_READ_MAX`] reads as on with nothing loaded and the
+/// `map_full` reason (never as off).
 pub fn read_state(ctx: &Ctx) -> State {
     let (dir, name) = STATE_FILE.rsplit_once('/').expect("a fixed path");
     let Ok(d) = ctx.dir(dir) else { return State::default() };
@@ -290,8 +300,11 @@ pub fn read_state(ctx: &Ctx) -> State {
         Ok(Some((f, st))) if crate::fsx::mode(&st) & 0o022 == 0 && (!ctx.real_owners || st.st_uid == 0) => {
             use std::io::Read;
             let mut b = Vec::new();
-            if f.take(1 << 20).read_to_end(&mut b).is_err() {
+            if f.take(STATE_READ_MAX + 1).read_to_end(&mut b).is_err() {
                 return State::default();
+            }
+            if b.len() as u64 > STATE_READ_MAX {
+                return State { on: true, reason: Some(Reason::MapFull.key().to_string()), at: Some(now()), ..State::default() };
             }
             serde_json::from_slice(&b).unwrap_or_default()
         }
@@ -303,6 +316,9 @@ pub fn write_state(ctx: &Ctx, s: &State) -> HResult<()> {
     let (_, name) = STATE_FILE.rsplit_once('/').expect("a fixed path");
     let d = state_dir(ctx)?;
     let bytes = serde_json::to_vec_pretty(s).map_err(|_| Fail::io("encode the kernel checks' state"))?;
+    if bytes.len() as u64 > STATE_READ_MAX {
+        return Err(Fail::io("the kernel checks' state would be longer than it can be read"));
+    }
     d.write_atomic(OsStr::new(name), &bytes, 0o600, ctx.root_owner()).map_err(|e| Fail::io_err("write the kernel checks' state", e))
 }
 
@@ -385,10 +401,16 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
     u
 }
 
-/// The state off with pins present: clean up (S7).
+/// The state off with pins present: clean up (S7). On with a record of a
+/// load but nothing pinned (the server restarted): not loaded, so the
+/// next `load` loads again.
 fn reconcile(ctx: &Ctx, s: &mut State) {
-    if (!s.on && (s.loaded.is_some() || ctx.badge.pinned(ctx))) || (s.on && s.loaded.is_none() && ctx.badge.pinned(ctx)) {
+    let pinned = ctx.badge.pinned(ctx);
+    if (!s.on && (s.loaded.is_some() || pinned)) || (s.on && s.loaded.is_none() && pinned) {
         unload_as_off(ctx, s, None);
+        let _ = write_state(ctx, s);
+    } else if s.on && s.loaded.is_some() && !pinned {
+        unload_as_off(ctx, s, Some(&Off::new(Reason::Unloaded, "nothing pinned (the server restarted)")));
         let _ = write_state(ctx, s);
     }
 }
@@ -408,7 +430,28 @@ pub fn run(ctx: &Ctx, v: &BadgeVerb, stdin: &[u8], who: &Caller) -> HResult<J> {
             let paths = badge::allow_paths(stdin).map_err(Fail::argv)?;
             allow(ctx, who, s, ws, sid, &paths)
         }
+        BadgeVerb::Release { ws, sid } => release(ctx, s, ws, sid),
     }
+}
+
+/// A session ended: drop what `allow` listed for it. Never refused for the
+/// checks' state; a removal the map refuses keeps the record (the next
+/// `check` drops it once its hook socket is gone).
+fn release(ctx: &Ctx, mut s: State, ws: &AgentWs, sid: &str) -> HResult<J> {
+    let session = format!("{}:{sid}", ws.as_str());
+    let Some(hex_keys) = s.sessions.get(&session).cloned() else {
+        return Ok(answer(ctx, &s, json!({ "release": "none" })));
+    };
+    let keys: Vec<[u8; 16]> = hex_keys.iter().filter_map(|h| unhex16(h)).collect();
+    if s.loaded.is_some() && ctx.badge.pinned(ctx) {
+        if let Err(why) = ctx.badge.set_allow(ctx, &keys, &[]) {
+            return Ok(answer(ctx, &s, json!({ "release": format!("kept: {why}") })));
+        }
+    }
+    s.sessions.remove(&session);
+    s.session_hooks.remove(&session);
+    write_state(ctx, &s)?;
+    Ok(answer(ctx, &s, json!({ "release": "dropped", "removed": keys.len() })))
 }
 
 fn not_available(r: Reason) -> Fail {
@@ -667,6 +710,12 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
         Ok(keys)
     })();
     let session = format!("{}:{sid}", ws.as_str());
+    if !s.sessions.contains_key(&session) && s.sessions.len() >= ALLOW_SESSIONS_MAX {
+        let off = Off::new(Reason::MapFull, format!("{ALLOW_SESSIONS_MAX} sessions have listed sockets"));
+        unload_as_off(ctx, &mut s, Some(&off));
+        write_state(ctx, &s)?;
+        return Ok(answer(ctx, &s, json!({ "allow": format!("off: {}", Reason::MapFull.text()) })));
+    }
     let keys = match res {
         Ok(k) => k,
         Err(why) => {

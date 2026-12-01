@@ -684,3 +684,140 @@ fn badge_root_artifacts_verifier_logs() {
         std::fs::write(dir.join(format!("{name}.patched.bin")), &bytes).unwrap();
     }
 }
+
+/// The badge never breaks a session, on the kernel: a scope that keeps
+/// k2b_dev with no entry refuses the session's own terminal (why every
+/// un-enrol path either keeps the entry or unloads); with the entry kept
+/// it opens, and after an unload instead it opens too.
+#[test]
+#[ignore]
+fn badge_root_an_entry_removed_under_k2b_dev_refuses_the_own_terminal_an_unload_does_not() {
+    let l = Loaded1::new();
+    let maps = l.maps();
+    let mut out = Held::default();
+    let own = exec(&mut out, &Step::MakePty).unwrap();
+    let s = Scope::new(&l.ctx, "entry");
+    prog_attach(s.dir.raw(), &badge_sys::dev_prog(&l.ctx).unwrap()).unwrap();
+    maps.enrol(s.id, A).unwrap();
+    maps.set_tag(own, A).unwrap();
+    let x = s.actor();
+    assert_eq!(x.step(&Step::Open(pts(own))), Ok(0), "enrolled, the entry kept: own pty opens");
+    // The entry removed, k2b_dev left on the scope (what each path now avoids).
+    maps.unenrol(s.id).unwrap();
+    assert_eq!(x.step(&Step::Open(pts(own))), Err(EPERM), "no entry under k2b_dev: own pty refused");
+    // The paths unload instead: the own pty opens again.
+    drop(maps);
+    let u = RealBadge.unload(&l.ctx, std::slice::from_ref(&l.rec.dev_tag));
+    assert!(u.errors.is_empty() && u.left == 0, "{u:?}");
+    assert_eq!(x.step(&Step::Open(pts(own))), Ok(0), "after the unload: own pty opens");
+    x.end();
+    drop((s, out));
+    std::mem::forget(l); // already unloaded
+}
+
+/// Saves the helper's record and the marker, and puts them back on drop
+/// (these rows drive the verbs on the box's own record).
+struct RecordKept {
+    state: Option<Vec<u8>>,
+    marker: bool,
+}
+
+impl RecordKept {
+    fn new() -> Self {
+        let state = std::fs::read(k2_root_proto::agent_badge::STATE_FILE).ok();
+        let marker = std::path::Path::new(k2_root_proto::agent_badge::MARKER).exists();
+        if !marker {
+            std::fs::write(k2_root_proto::agent_badge::MARKER, b"").unwrap();
+        }
+        RecordKept { state, marker }
+    }
+}
+
+impl Drop for RecordKept {
+    fn drop(&mut self) {
+        let ctx = root_ctx();
+        let _ = RealBadge.unload(&ctx, &crate::agents_badge::read_state(&ctx).dev_tags);
+        match &self.state {
+            Some(b) => {
+                let _ = std::fs::write(k2_root_proto::agent_badge::STATE_FILE, b);
+            }
+            None => {
+                let _ = std::fs::remove_file(k2_root_proto::agent_badge::STATE_FILE);
+            }
+        }
+        if !self.marker {
+            let _ = std::fs::remove_file(k2_root_proto::agent_badge::MARKER);
+        }
+    }
+}
+
+fn badge_verb(ctx: &Ctx, words: &[&str]) -> serde_json::Value {
+    let v = k2_root_proto::agent_badge::BadgeVerb::parse(words).expect("a badge verb");
+    crate::agents_badge::run(ctx, &v, b"", &crate::caller::identify(ctx, false)).unwrap_or_else(|f| panic!("{words:?}: {}", f.msg))
+}
+
+/// After a restart the pins are gone and the record still says loaded:
+/// status says not loaded, and the next load loads again (no "already").
+/// Simulated by removing the pins; a k2b_dev copy left on a scope by the
+/// lost load is detached by the reload's walk.
+#[test]
+#[ignore]
+fn badge_root_lost_pins_with_a_record_of_a_load_load_again() {
+    let ctx = root_ctx();
+    let _kept = RecordKept::new();
+    assert!(!RealBadge.pinned(&ctx), "{PIN_DIR} is already there: unload first");
+    assert_eq!(badge_verb(&ctx, &["enable"])["on"], true);
+    let v = badge_verb(&ctx, &["load"]);
+    assert_eq!(v["loaded"], true, "{v}");
+    let s = Scope::new(&ctx, "lost");
+    prog_attach(s.dir.raw(), &badge_sys::dev_prog(&ctx).unwrap()).unwrap();
+    // The pins go (as at a restart); the record stays.
+    for e in std::fs::read_dir(PIN_DIR).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    std::fs::remove_dir(PIN_DIR).unwrap();
+    assert!(crate::agents_badge::read_state(&ctx).loaded.is_some(), "the record still says loaded");
+    assert_eq!(badge_verb(&ctx, &["status"])["loaded"], false, "status reads the pins");
+    let v = badge_verb(&ctx, &["load"]);
+    assert_eq!(v["loaded"], true, "loaded again: {v}");
+    assert!(v.get("already").is_none(), "{v}");
+    assert!(RealBadge.pinned(&ctx));
+    let names: Vec<String> = prog_query(s.dir.raw()).unwrap().into_iter().map(|id| badge_sys::prog_info(&badge_sys::prog_by_id(id).unwrap(), false).unwrap().name).collect();
+    assert!(names.is_empty(), "the lost load's copy was detached: {names:?}");
+    assert_eq!(loaded_k2b(), 5, "five programs, the new load's");
+    drop(s);
+}
+
+/// The load-time test's names are this run's: another process holding the
+/// fixed names an earlier build used never stops a load.
+#[test]
+#[ignore]
+fn badge_root_held_selftest_names_never_stop_a_load() {
+    let mut held = Vec::new();
+    for kind in ['s', 'd'] {
+        for n in 0..64 {
+            let name = format!("k2b-selftest-load-{kind}-{n}");
+            let ty = if kind == 's' { libc::SOCK_STREAM } else { libc::SOCK_DGRAM };
+            // SAFETY: a fresh socket.
+            let fd = unsafe { libc::socket(libc::AF_UNIX, ty | libc::SOCK_CLOEXEC, 0) };
+            assert!(fd >= 0, "socket: {}", std::io::Error::last_os_error());
+            // SAFETY: a fresh descriptor.
+            let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+            // SAFETY: zeroed is a valid sockaddr_un.
+            let mut sa: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+            sa.sun_family = libc::AF_UNIX as libc::sa_family_t;
+            for (i, c) in name.bytes().enumerate() {
+                sa.sun_path[i + 1] = c as libc::c_char;
+            }
+            let len = (std::mem::size_of::<libc::sa_family_t>() + 1 + name.len()) as libc::socklen_t;
+            // SAFETY: a valid address of `len` bytes on our own socket.
+            let r = unsafe { libc::bind(fd.as_raw_fd(), (&sa as *const libc::sockaddr_un).cast(), len) };
+            assert_eq!(r, 0, "bind {name}: {}", std::io::Error::last_os_error());
+            held.push(fd);
+        }
+    }
+    let l = Loaded1::new();
+    assert_eq!(loaded_k2b(), 5, "loaded with the old names held");
+    drop(l);
+    drop(held);
+}

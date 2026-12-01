@@ -485,7 +485,7 @@ pub fn run(ctx: &Ctx, maps: &Maps, dev: &OwnedFd) -> Result<(), String> {
             // SAFETY: a fresh descriptor.
             procs.push(unsafe { OwnedFd::from_raw_fd(fd) });
         }
-        rows(maps, &work, &procs)
+        rows(maps, &work, &procs, &id)
     })();
     // Cleanup on every path; a scope that can't be removed is a failure.
     let mut left: Vec<String> = Vec::new();
@@ -814,12 +814,13 @@ pub fn session(ctx: &Ctx, maps: &Maps) -> Result<(), String> {
     }
 }
 
-fn rows(maps: &Maps, work: &str, procs: &[OwnedFd]) -> Result<(), String> {
+fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), String> {
     let p = |n: &str| format!("{work}/{n}");
     let mut out = Held::default();
     let mut r = Run { failures: Vec::new(), rows: 0 };
-    // Round 4's caller-keyed rows, stream and datagram.
-    caller_keyed(&mut r, false, procs, "load");
+    // Round 4's caller-keyed rows, stream and datagram (names carry this
+    // run's random id, as the session rows' do).
+    caller_keyed(&mut r, false, procs, &format!("load{id}"));
     // Made outside before X exists: inherited by X at the fork.
     let inherited_s = new_socket('s').map_err(|e| format!("socket: {e}"))?;
     let inherited_d = new_socket('d').map_err(|e| format!("socket: {e}"))?;

@@ -288,6 +288,9 @@ struct BadgeLog {
     /// The state file can't be written from the own-terminal check on (a
     /// directory in its place: a write fails even as root).
     state_breaks_at_own: bool,
+    /// `Some(n)`: `ALLOW_SOCK` holds at most n entries (as the kernel's
+    /// map: an add past it fails with "full").
+    allow_cap: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -384,7 +387,12 @@ impl crate::agents_badge::Badge for FakeBadge {
         for k in remove {
             l.allow.remove(k);
         }
-        l.allow.extend(add.iter().copied());
+        for k in add {
+            if l.allow_cap.is_some_and(|cap| !l.allow.contains(k) && l.allow.len() >= cap) {
+                return Err("allow_sock full: E2BIG".into());
+            }
+            l.allow.insert(*k);
+        }
         Ok(())
     }
     fn home_of(&self, _: &str) -> Option<String> {

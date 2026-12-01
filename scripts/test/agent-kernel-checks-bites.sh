@@ -237,6 +237,31 @@ bite "root S4: ended sessions keep their listed sockets" "$H" \
     '    let ended = 0u64;' \
     "a_check_drops_the_listed_sockets_of_ended_sessions" k2-root-helper
 
+bite "root MUST-1c: empty forgets a scope with members in it" crates/k2-root-helper/src/agents_scope.rs \
+    '    if matches!(&r, Ok(j) if j["empty"] == true) {' \
+    '    if r.is_ok() {' \
+    "a_scope_keeps_its_entry_until_it_is_empty_or_gone" k2-root-helper
+bite "root MUST-1c: stop forgets a scope still stopping" crates/k2-root-helper/src/agents_scope.rs \
+    '    if matches!(&r, Ok(j) if j["gone"] == true) {' \
+    '    if r.is_ok() {' \
+    "a_scope_keeps_its_entry_until_it_is_empty_or_gone" k2-root-helper
+bite "root F1: a record of a load with nothing pinned answers already" "$H" \
+    '    } else if s.on && s.loaded.is_some() && !pinned {' \
+    '    } else if false {' \
+    "a_record_of_a_load_with_nothing_pinned_loads_again" k2-root-helper
+bite "root F2: release keeps the map entries" "$H" \
+    '        if let Err(why) = ctx.badge.set_allow(ctx, &keys, &[]) {' \
+    '        if let Err(why) = ctx.badge.set_allow(ctx, &[], &[]) {' \
+    "release_drops_a_sessions_listed_sockets|a_long_run_of_sessions_never_fills_the_map" k2-root-helper
+bite "root F2: a long record reads as off" "$H" \
+    '            if b.len() as u64 > STATE_READ_MAX {' \
+    '            if false {' \
+    "a_record_past_the_read_limit_is_on_with_a_reason_never_off" k2-root-helper
+bite "root F2: a record written past the read limit" "$H" \
+    '    if bytes.len() as u64 > STATE_READ_MAX {' \
+    '    if false {' \
+    "a_record_past_the_read_limit_is_on_with_a_reason_never_off" k2-root-helper
+
 K=crates/k2-daemon/src/agent_isolation_kernel.rs
 bite "daemon T-S5: off without the person check" "$K" \
     '    if let Err(r) = owner_check(who, token, ingress) {' \

@@ -349,8 +349,17 @@ fn emptied(name: &str, gone: bool) -> J {
 /// (`EMPTY_WAIT` at most). Only that scope; nothing is freed or stopped
 /// here. The daemon frees the session's pty only on `empty: true`.
 fn empty(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
-    // The kernel checks (protocol 23): the scope's entry goes with it.
-    crate::agents_badge::forget_scope(ctx, ws, id);
+    let r = empty_scope(ctx, ws, id);
+    // The kernel checks (protocol 23): the scope's entry goes once the
+    // scope is empty or gone; members still in it keep it (their own
+    // terminal still opens).
+    if matches!(&r, Ok(j) if j["empty"] == true) {
+        crate::agents_badge::forget_scope(ctx, ws, id);
+    }
+    r
+}
+
+fn empty_scope(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
     let name = scope_name(ws, id);
     let rel = scope_cgroup(Kind::Fenced, ws, id);
     let still_there = || is_dir(&ctx.p(&cg(&rel)));
@@ -629,8 +638,17 @@ fn live_scope_dirs(ctx: &Ctx) -> Vec<(String, PathBuf)> {
 /// R2: no wait under the helper's lock; the scope's 10 s stop timeout
 /// escalates to SIGKILL inside systemd).
 fn stop(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
-    // The kernel checks (protocol 23): the scope's entry goes with it.
-    crate::agents_badge::forget_scope(ctx, ws, id);
+    let r = stop_scope(ctx, ws, id);
+    // The kernel checks (protocol 23): the scope's entry goes once the
+    // scope is gone; a scope still stopping keeps it until `check` finds
+    // it gone.
+    if matches!(&r, Ok(j) if j["gone"] == true) {
+        crate::agents_badge::forget_scope(ctx, ws, id);
+    }
+    r
+}
+
+fn stop_scope(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) -> HResult<J> {
     let name = scope_name(ws, id);
     let dir_of = |k: Kind| ctx.p(&cg(&scope_cgroup(k, ws, id)));
     let Some(kind) = Kind::ALL.into_iter().find(|k| is_dir(&dir_of(*k))) else {

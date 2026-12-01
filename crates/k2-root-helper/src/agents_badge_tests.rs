@@ -365,6 +365,68 @@ fn a_check_drops_the_listed_sockets_of_ended_sessions() {
     assert!(badge(&t).allow.is_empty());
 }
 
+/// A session's end releases what allow listed for it (its hook socket and
+/// any extra path); another session's entries stay; a second release is
+/// "none".
+#[test]
+fn release_drops_a_sessions_listed_sockets() {
+    let t = allow_box();
+    let _l1 = bind(&t, "/home/k2/.k2/run/cells/s1.sock");
+    let _l2 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    let _l3 = bind(&t, "/home/k2/other.sock");
+    ok(&t.call_in(&["agents", "badge", "allow", WS, "s1"], b"/home/k2/other.sock\n"));
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s2"])));
+    assert_eq!(badge(&t).allow.len(), 3);
+    let v = json_of(&call_v(&t, &badge_argv(&["release", WS, "s1"])));
+    assert_eq!((v["release"].clone(), v["removed"].clone()), ("dropped".into(), 2.into()), "{v}");
+    assert_eq!(badge(&t).allow.iter().copied().collect::<Vec<_>>(), vec![key_of(&t, "/home/k2/.k2/run/cells/s2.sock", 16)]);
+    assert!(!read_state(&t.ctx).sessions.contains_key(&format!("{WS}:s1")));
+    assert_eq!(json_of(&call_v(&t, &badge_argv(&["release", WS, "s1"])))["release"], "none");
+    // With the checks off: answered, nothing to do.
+    let t = scope_box(true);
+    assert_eq!(json_of(&call_v(&t, &badge_argv(&["release", WS, "s1"])))["release"], "none");
+}
+
+/// A long run of sessions (each listed at its start, released at its end)
+/// never fills the map: the checks stay loaded with a map of 8 entries
+/// across 300 sessions, and the record stays small.
+#[test]
+fn a_long_run_of_sessions_never_fills_the_map() {
+    let t = allow_box();
+    badge(&t).allow_cap = Some(8);
+    for i in 0..300 {
+        let sid = format!("s{i}");
+        let path = format!("/home/k2/.k2/run/cells/{sid}.sock");
+        let l = bind(&t, &path);
+        let v = json_of(&call_v(&t, &badge_argv(&["allow", WS, &sid])));
+        assert_eq!(v["allow"], "listed", "session {i}: {v}");
+        let v = json_of(&call_v(&t, &badge_argv(&["release", WS, &sid])));
+        assert_eq!(v["release"], "dropped", "session {i}: {v}");
+        drop(l);
+        let _ = std::fs::remove_file(t.p(&path));
+    }
+    let v = json_of(&call_v(&t, &badge_argv(&["status"])));
+    assert_eq!(v["loaded"], true, "{v}");
+    assert!(badge(&t).allow.is_empty());
+    let s = read_state(&t.ctx);
+    assert!(s.sessions.is_empty() && s.session_hooks.is_empty());
+    assert!(std::fs::metadata(t.p(STATE_FILE)).unwrap().len() < 16 * 1024, "the record stays small");
+}
+
+/// A full map is never silent: the checks unload with map_full, said in
+/// status and in the audit line.
+#[test]
+fn a_full_map_unloads_with_the_reason_said() {
+    let t = allow_box();
+    badge(&t).allow_cap = Some(1);
+    let _l1 = bind(&t, "/home/k2/.k2/run/cells/s1.sock");
+    let _l2 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    let v = json_of(&call_v(&t, &badge_argv(&["allow", WS, "s2"])));
+    assert_eq!((v["loaded"].clone(), v["reason"].clone()), (false.into(), Reason::MapFull.key().into()), "{v}");
+    assert!(t.audit.0.borrow().iter().any(|l| l.contains("kernel_checks_unloaded") && l.contains(Reason::MapFull.key())), "an audit line names it");
+}
+
 /// T-K15 (the helper's half): a socket on a filesystem the checks don't
 /// list sockets on (btrfs here) turns the checks off with the reason.
 #[test]
@@ -454,11 +516,91 @@ fn the_badge_flag_never_refuses_a_scope() {
     assert_eq!(badge(&t).scope_agent.values().copied().collect::<Vec<_>>(), vec![16]);
     assert_eq!(badge(&t).tags.get(&7), Some(&16), "the session's own pty is tagged for its agent");
     assert_eq!(attached(&t).len(), 1, "the device rule too");
-    // The scope's stop drops its entry.
+    // The scope's stop: the entry goes once the scope is gone (the check).
     systemd_stops(&t);
     ok(&call_v(&t, &sv(&["agents", "stop", WS, SID])));
+    ok(&call_v(&t, &badge_argv(&["check"])));
     assert!(badge(&t).scope_agent.is_empty());
     assert!(read_state(&t.ctx).scopes.is_empty());
+}
+
+/// The badge never breaks a session (c): `agents empty` with members still
+/// in the scope keeps its entry (they still open their own terminal); an
+/// empty scope's entry goes. `agents stop` keeps it while the scope is
+/// stopping; the check drops it once the scope is gone.
+#[test]
+fn a_scope_keeps_its_entry_until_it_is_empty_or_gone() {
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "added");
+    let d = format!("{FENCED_DIR}/{SCOPE}");
+    std::fs::write(t.p(&format!("{d}/cgroup.kill")), "").unwrap();
+    std::fs::write(t.p(&format!("{d}/cgroup.events")), "populated 1\n").unwrap();
+    let v = json_of(&t.call(&["agents", "empty", WS, SID]));
+    assert_eq!(v["empty"], false, "{v}");
+    {
+        let b = badge(&t);
+        assert_eq!((b.scope_agent.len(), b.dev_on.len()), (1, 1), "members still there keep the entry");
+    }
+    assert_eq!(read_state(&t.ctx).scopes.len(), 1);
+    std::fs::write(t.p(&format!("{d}/cgroup.events")), "populated 0\n").unwrap();
+    let v = json_of(&t.call(&["agents", "empty", WS, SID]));
+    assert_eq!(v["empty"], true, "{v}");
+    assert!(badge(&t).scope_agent.is_empty() && read_state(&t.ctx).scopes.is_empty(), "an empty scope's entry goes");
+    // Stop: kept while the scope is stopping.
+    let t = loaded_box();
+    tty(&t, 136, 7, HOST_PTS);
+    assert_eq!(place_badge(&t)["badge"], "added");
+    let o = call_v(&t, &sv(&["agents", "stop", WS, SID]));
+    ok(&o);
+    assert_eq!(json_of(&o)["stopping"], true);
+    assert_eq!(badge(&t).scope_agent.len(), 1, "a stopping scope keeps its entry");
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["dropped"], 0, "still there: {v}");
+    std::fs::remove_dir_all(t.p(&d)).unwrap();
+    let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+    assert_eq!(v["dropped"], 1, "gone: {v}");
+    assert!(badge(&t).scope_agent.is_empty());
+}
+
+/// After a restart (pins gone, the record still says loaded): status says
+/// not loaded, and the next load loads again instead of answering
+/// "already".
+#[test]
+fn a_record_of_a_load_with_nothing_pinned_loads_again() {
+    let t = loaded_box();
+    // The server restarted: nothing pinned, the maps empty.
+    {
+        let mut b = badge(&t);
+        b.pinned = false;
+        b.scope_agent.clear();
+        b.dev_on.clear();
+    }
+    assert!(read_state(&t.ctx).loaded.is_some(), "the record still says loaded");
+    assert_eq!(json_of(&call_v(&t, &badge_argv(&["status"])))["loaded"], false);
+    let v = json_of(&call_v(&t, &badge_argv(&["load"])));
+    assert_eq!(v["loaded"], true, "{v}");
+    assert!(v.get("already").is_none(), "loaded again, not 'already': {v}");
+    assert_eq!(calls(&t).iter().filter(|c| *c == "load").count(), 2, "{:?}", calls(&t));
+    assert!(badge(&t).pinned);
+}
+
+/// A record longer than the helper reads never reads as off: on, nothing
+/// loaded, map_full; and the helper never writes one that long.
+#[test]
+fn a_record_past_the_read_limit_is_on_with_a_reason_never_off() {
+    let t = loaded_box();
+    let big = vec![b' '; (crate::agents_badge::STATE_READ_MAX + 10) as usize];
+    std::fs::write(t.p(STATE_FILE), &big).unwrap();
+    let s = read_state(&t.ctx);
+    assert!(s.on && s.loaded.is_none(), "on, nothing loaded");
+    assert_eq!(s.reason.as_deref(), Some(Reason::MapFull.key()));
+    // The helper's own writes stay under the limit.
+    let mut s = read_state(&t.ctx);
+    for i in 0..20_000 {
+        s.sessions.insert(format!("ws-1:s{i}"), vec!["00".repeat(16); 4]);
+    }
+    assert!(write_state(&t.ctx, &s).is_err(), "too long to write");
 }
 
 /// The badge never breaks a session (a): the state can't be written after

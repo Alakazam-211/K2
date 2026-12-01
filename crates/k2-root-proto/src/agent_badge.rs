@@ -133,6 +133,9 @@ pub enum BadgeVerb {
     /// (device, inode), replacing what an earlier `allow` for the session
     /// wrote.
     Allow { ws: crate::agent_cgroup::AgentWs, sid: String },
+    /// The session ended: drop what `allow` listed for it. Never refused
+    /// for the checks' state (nothing listed: nothing to do).
+    Release { ws: crate::agent_cgroup::AgentWs, sid: String },
 }
 
 impl BadgeVerb {
@@ -145,6 +148,7 @@ impl BadgeVerb {
             ["load"] => BadgeVerb::Load,
             ["check"] => BadgeVerb::Check,
             ["allow", ws, sid] if session_ok(sid) => BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string() },
+            ["release", ws, sid] if session_ok(sid) => BadgeVerb::Release { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string() },
             _ => return None,
         })
     }
@@ -158,6 +162,7 @@ impl BadgeVerb {
             BadgeVerb::Load => vec!["load".into()],
             BadgeVerb::Check => vec!["check".into()],
             BadgeVerb::Allow { ws, sid } => vec!["allow".to_string(), ws.as_str().to_string(), sid.clone()],
+            BadgeVerb::Release { ws, sid } => vec!["release".to_string(), ws.as_str().to_string(), sid.clone()],
         }
     }
 
@@ -181,7 +186,8 @@ impl BadgeVerb {
             BadgeVerb::Load,
             BadgeVerb::Check,
             BadgeVerb::Allow { ws: ws.clone(), sid: "0f0e0d0c-0b0a-4900-8000-000000000001".into() },
-            BadgeVerb::Allow { ws, sid: "s1".into() },
+            BadgeVerb::Allow { ws: ws.clone(), sid: "s1".into() },
+            BadgeVerb::Release { ws, sid: "s1".into() },
         ]
     }
 }
@@ -318,7 +324,7 @@ impl Reason {
             Reason::VerifierRefused => "the kernel's verifier refused a program",
             Reason::AttachFailed => "a program could not be attached",
             Reason::LoadTimeTestFailed => "a load-time test row failed",
-            Reason::SessionCheckFailed => "a session's own terminal or hook check failed",
+            Reason::SessionCheckFailed => "a session's own terminal or session-start check failed",
             Reason::TaggerFault => "the pty tagger is not attached as recorded",
             Reason::RecursionMiss => "a program was skipped by the kernel's recursion guard",
             Reason::MapFull => "a map is full",

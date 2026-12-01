@@ -5,17 +5,6 @@
 
 use serde::Serialize;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BootMode {
-    Normal,
-    Moved,
-    Pending,
-}
-
-pub fn boot_mode() -> BootMode {
-    BootMode::Normal
-}
-
 pub fn headless_mode(_args: &[String]) -> Option<i32> {
     None
 }

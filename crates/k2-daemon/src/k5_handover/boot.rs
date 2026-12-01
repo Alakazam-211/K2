@@ -161,7 +161,7 @@ mod tests {
         gated(daemon_main, "k2_core::home_rewrite::at_boot(");
         gated(daemon_main, "k2_core::home_move::finish_after_ready(");
         gated(ptyd, "previous: crate::home_move::previous_homes(home),");
-        assert!(!cfg!(k2_bridge_receive), "brand k2 never receives the switch");
+        const { assert!(!cfg!(k2_bridge_receive), "brand k2 never receives the switch") };
     }
 
     /// The person-check helper takes only the fixed reason ids, never

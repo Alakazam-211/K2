@@ -66,7 +66,7 @@ bite "helper stdin: a second line is taken" "$H" \
     k2-root-helper the_password_is_stdin_only_one_line_capped
 bite "helper catalog: the entry is reached through the verb catalog's checks instead of its own" crates/k2-root-helper/src/lib.rs \
     "if k2_root_proto::owner_reset::is_root_entry(args) {" "if false && k2_root_proto::owner_reset::is_root_entry(args) {" \
-    k2-root-helper a_root_shell_outside_the_agents_resets_through_the_daemon_socket
+    k2-root-helper the_daemon_users_sudo_rule_never_reaches_it
 bite "attestation: an expired one is taken" "$P" \
     "if now >= a.expires_at {" "if false && now >= a.expires_at {" \
     k2-root-proto an_attestation_is_short_lived_bound_and_for_root

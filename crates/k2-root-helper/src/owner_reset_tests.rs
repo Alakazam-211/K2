@@ -152,6 +152,16 @@ fn the_daemon_users_sudo_rule_never_reaches_it() {
         assert!(!seen.connected.get(), "nothing reached the socket");
         assert!(t.audit.0.borrow().join("\n").contains("caller_not_root"));
     }
+    // Through the binary's own entry (`crate::run`), as the daemon's sudo
+    // rule calls it: the root-only entry answers (never the catalog's
+    // argv refusal), and refuses the caller.
+    let mut t = box_root();
+    t.ctx.root_uid = 0;
+    let o = t.call_in(&ARGS, b"correct-horse-9\n");
+    assert_eq!(o.code, exit::STATE, "{}", o.stderr);
+    assert!(o.stderr.contains("must itself run as root"), "{}", o.stderr);
+    let audit = t.audit.0.borrow().join("\n");
+    assert!(audit.contains("\"ns\":\"owner-reset\"") && audit.contains("caller_not_root"), "{audit}");
 }
 
 /// Root, but started by an agent: its cgroup (inherited across sudo and

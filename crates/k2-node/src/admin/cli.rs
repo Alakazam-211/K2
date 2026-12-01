@@ -104,8 +104,7 @@ fn init_unchecked(config_dir: &Path, home: &Path, level: Option<Level>, auto_upd
         f.auto_update = a.to_string();
     }
     if let Some((fp, der)) = controller_from_node_pin(home)? {
-        f.controller_fp = Some(fp);
-        f.controller_key = Some(crypto::b64(&der));
+        repin(&mut f, &fp, &der);
     }
     config::write(&path, &f)?;
     Ok(format!(
@@ -117,18 +116,25 @@ fn init_unchecked(config_dir: &Path, home: &Path, level: Option<Level>, auto_upd
     ))
 }
 
+/// Pin `fp` as the controller root trusts. A new controller (another than
+/// the one pinned) drops every approval key: they were the old owner's, and
+/// the new owner pins its own (first pin). The one rule for `admin init` and
+/// `admin pin`; before 0.46.20 init kept the old owner's keys.
+fn repin(f: &mut AdminFile, fp: &str, der: &[u8]) {
+    if f.controller_fp.as_deref().is_some_and(|old| old != fp) {
+        f.approval_keys.clear();
+    }
+    f.controller_fp = Some(fp.to_string());
+    f.controller_key = Some(crypto::b64(der));
+}
+
 /// `admin pin`: copy the enrolled controller's key into root's admin.toml.
 pub fn pin(config_dir: &Path, home: &Path) -> Result<String, String> {
     need_root("admin pin")?;
     let path = config_dir.join(config::ADMIN_FILE);
     let mut f = config::read(&path)?.map(|c| c.file).unwrap_or_default();
     let (fp, der) = controller_from_node_pin(home)?.ok_or("this node is not enrolled (k2-node status); enroll first")?;
-    if f.controller_fp.as_deref().is_some_and(|old| old != fp) {
-        // A new controller: the old approval keys belonged to the old one.
-        f.approval_keys.clear();
-    }
-    f.controller_fp = Some(fp.clone());
-    f.controller_key = Some(crypto::b64(&der));
+    repin(&mut f, &fp, &der);
     config::write(&path, &f)?;
     Ok(format!("pinned controller {fp}"))
 }

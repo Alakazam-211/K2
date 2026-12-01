@@ -6,6 +6,8 @@ import {
   CROSS_BRAND_BAD_EDGE_MESSAGE,
   CROSS_BRAND_NOT_ENABLED_MESSAGE,
   SERVED_ZONES,
+  PRODUCT_NAME_MAX,
+  cleanProductName,
   fetchSignInAdvert,
   parseServedZones,
   planCrossBrandLogin,
@@ -140,6 +142,7 @@ describe('reading /boot-status', () => {
     expect(url).toBe('https://acme.partner.example/boot-status')
     expect(url).not.toMatch(/token=/)
     expect(init.credentials).toBe('omit')
+    expect(init.redirect).toBe('error')
     expect(init.headers).toBeUndefined()
     expect(init.method).toBe('GET')
   })
@@ -169,5 +172,19 @@ describe('reading /boot-status', () => {
 describe('the sign-in screen line', () => {
   it('names the server and its brand', () => {
     expect(signingInLine('acme.partner.example', 'Globex Desk')).toBe('Signing in to acme.partner.example (Globex Desk)')
+  })
+
+  it('shows a server-supplied name with no direction tricks or control characters, and not too long', () => {
+    // RLO would show the rest of the name reversed, as another name.
+    expect(cleanProductName('Glo\u202Ebex\u202C Desk')).toBe('Globex Desk')
+    expect(cleanProductName('\u2066K\u20692\u200F \u061CApp\u200E')).toBe('K2 App')
+    expect(cleanProductName('Glo\u0000bex\u0007\n\tDesk\u009b')).toBe('Globex Desk')
+    const long = cleanProductName('A'.repeat(200))
+    expect(Array.from(long).length).toBe(PRODUCT_NAME_MAX)
+    expect(long.endsWith('\u2026')).toBe(true)
+    expect(signingInLine('a.partner.example', 'X\u202EY')).toBe('Signing in to a.partner.example (XY)')
+    // Read from /boot-status: cleaned there too; empty falls back to the brand id.
+    expect(readSignInAdvert({ signIn: { edge: 'a.app.partner.example', brand: 'xy', productName: '\u202E\u202C' } })?.productName).toBe('xy')
+    expect(readSignInAdvert({ signIn: { edge: 'a.app.partner.example', brand: 'xy', productName: 'Good\u202Eevil' } })?.productName).toBe('Goodevil')
   })
 })

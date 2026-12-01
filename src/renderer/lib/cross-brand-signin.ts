@@ -121,14 +121,37 @@ export function servedHostParts(
   return { label, zone }
 }
 
-/** The `signIn` block of a `/boot-status` body, when it is well formed. */
+/** The longest server-supplied product name shown, in characters. */
+export const PRODUCT_NAME_MAX = 40
+
+/**
+ * A server-supplied name made safe to show: control characters and the
+ * direction marks, embeddings, overrides and isolates (which can make
+ * "Globex" read as another name) removed, runs of space folded, trimmed,
+ * and cut to {@link PRODUCT_NAME_MAX} characters (with an ellipsis).
+ */
+export function cleanProductName(raw: string): string {
+  const stripped = raw
+    // C0/C1 controls, and the bidi marks: LRM, RLM, ALM, LRE…RLO, LRI…PDI.
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const chars = Array.from(stripped)
+  return chars.length > PRODUCT_NAME_MAX ? `${chars.slice(0, PRODUCT_NAME_MAX - 1).join('').trimEnd()}\u2026` : stripped
+}
+
+/** The `signIn` block of a `/boot-status` body, when it is well formed.
+ *  The product name is cleaned ({@link cleanProductName}); one that is
+ *  empty once cleaned shows as the brand id. */
 export function readSignInAdvert(body: unknown): SignInAdvert | null {
   if (!body || typeof body !== 'object') return null
   const s = (body as { signIn?: unknown }).signIn
   if (!s || typeof s !== 'object') return null
   const { edge, brand, productName } = s as Record<string, unknown>
   if (typeof edge !== 'string' || typeof brand !== 'string' || typeof productName !== 'string') return null
-  return { edge, brand, productName }
+  const cleanBrand = cleanProductName(brand)
+  return { edge, brand: cleanBrand, productName: cleanProductName(productName) || cleanBrand }
 }
 
 /** Where a login goes for a host of another brand, or why it goes nowhere. */
@@ -166,6 +189,8 @@ export async function fetchSignInAdvert(
     method: 'GET',
     credentials: 'omit',
     cache: 'no-store',
+    // A redirect is never followed: the read goes to the host asked, only.
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   })
   if (!res.ok) throw new Error(`boot-status ${res.status}`)
@@ -193,5 +218,5 @@ export async function resolveCrossBrandLogin(
  *  `Signing in to <host> (<product>)`, so nobody types one brand's
  *  password into another's form without seeing it. */
 export function signingInLine(hostname: string, productName: string): string {
-  return `Signing in to ${hostname} (${productName})`
+  return `Signing in to ${hostname} (${cleanProductName(productName)})`
 }

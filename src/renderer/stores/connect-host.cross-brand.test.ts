@@ -102,6 +102,9 @@ describe('loginToHost — a server of another brand', () => {
     const [, init] = calls[1]
     const body = JSON.parse(init?.body as string) as Record<string, unknown>
     expect(Object.keys(body).sort()).toEqual(['app', 'password', 'username'])
+    // Steward S1: a 307/308 never carries the password on.
+    expect(init?.redirect).toBe('error')
+    expect(calls[0][1]?.redirect).toBe('error')
     expect(body.password).toBe('typed-for-acme')
     expect(JSON.stringify(init)).not.toContain('stale-token-from-before')
     expect(calls[1][0]).not.toMatch(/token=/)

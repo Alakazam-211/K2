@@ -928,6 +928,9 @@ export async function loginToHost(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(loginBody),
           signal: AbortSignal.timeout(timeoutMs),
+          // 0.46.20 (Steward S1): a 307/308 would send the password on to
+          // wherever it points; never follow one.
+          redirect: 'error',
         }),
       ),
     )

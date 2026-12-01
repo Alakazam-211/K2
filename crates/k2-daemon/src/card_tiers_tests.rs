@@ -73,7 +73,7 @@ fn t_mig_3_the_0_46_11_pass_runs_before_general_is_read() {
     assert!(gate::general_server_on(), "general on");
 }
 
-/// T-MIG-4: no settings file → admin on, general on, tiers off.
+/// T-MIG-4: no settings file → admin on, general on, tiers on (0.46.20).
 #[test]
 fn t_mig_4_no_settings_file_gives_both_on() {
     let _home = k2_core::test_env::TempHome::new();
@@ -83,7 +83,8 @@ fn t_mig_4_no_settings_file_gives_both_on() {
     assert_eq!(admin, PermissionCardsDefault::NoFile);
     assert!(gate::server_on());
     assert!(gate::general_server_on());
-    assert!(!tiers.tiers, "the build switch defaults off");
+    assert!(tiers.tiers, "the tiers default on from 0.46.20");
+    assert_eq!(tiers.default_pass, k2_core::app_settings::CardTiersDefault::NoFile);
     assert!(!settings_file().exists(), "the move-over writes nothing");
 }
 
@@ -207,8 +208,9 @@ fn a_cut_vault_audit_tail_fails_the_record_check() {
 fn boot_status_keys_follow_the_switches() {
     let _home = k2_core::test_env::TempHome::new();
     let _env = clean_env();
+    k2_core::app_settings::update(json!({ "cardTiers": false })).expect("owner turns the tiers off");
     boot_sequence();
-    assert!(feature_keys().is_empty(), "off = today: no tier keys");
+    assert!(feature_keys().is_empty(), "off = as before the tiers: no tier keys");
     assert!(sync(true, true, "owner"), "turning the tiers on is a flip");
     assert_eq!(
         feature_keys(),
@@ -228,4 +230,28 @@ fn boot_status_keys_follow_the_switches() {
         .map(|l| l["outcome"].as_str().expect("outcome").to_string())
         .collect();
     assert_eq!(lines, vec!["cardTiers on".to_string(), "generalCards off".to_string()]);
+}
+
+/// S10 (0.46.20): a preview server's stored `cardTiers: false` turns on
+/// once, unless the Access Audit's last `cardTiers` line says a person
+/// turned it off (bite: drop `audit_says_turned_off` from the pass).
+#[test]
+fn t_mig_7_the_default_pass_respects_a_persons_recorded_off() {
+    use k2_core::app_settings::CardTiersDefault;
+    let _home = k2_core::test_env::TempHome::new();
+    let _env = clean_env();
+    write_settings(json!({ "cardTiers": false, "permissionCardsDefaultApplied": true }));
+    let (_, b) = boot_sequence();
+    assert_eq!(b.default_pass, CardTiersDefault::TurnedOn);
+    assert!(gate::tiers_on());
+    // A later off from a person, then an older-style file without the mark.
+    assert!(sync(false, true, "owner"), "the person's off is a flip, recorded");
+    assert!(audit_says_turned_off());
+    write_settings(json!({ "cardTiers": false, "permissionCardsDefaultApplied": true }));
+    let (_, kept) = boot_sequence();
+    assert_eq!(kept.default_pass, CardTiersDefault::KeptOffByOwner);
+    assert!(!gate::tiers_on(), "a person's recorded off stays off");
+    // The person turns them on again: the last line decides.
+    assert!(sync(true, true, "owner"));
+    assert!(!audit_says_turned_off(), "the last cardTiers line is on");
 }

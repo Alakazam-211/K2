@@ -661,15 +661,23 @@ pub struct AppSettings {
     /// and sticks. Read only while [`Self::card_tiers`] is on.
     #[serde(default = "default_true")]
     pub general_cards: bool,
-    /// The card tiers build switch (wire `cardTiers`, env force-on
-    /// `K2_CARD_TIERS=1`; prd-permission-card-tiers-v1 §3.1). Off (the
-    /// default): K2 behaves as before the tiers (choices and secrets
-    /// ungated, one switch pair), except
-    /// that every card answer is written to the answer record. Owner-only.
-    /// On the retirement ledger: default on at the flip release, removed a
-    /// release later.
-    #[serde(default)]
+    /// The card tiers switch (wire `cardTiers`, env force-on
+    /// `K2_CARD_TIERS=1`; prd-permission-card-tiers-v1 §3.1, S10).
+    /// **Default ON** from 0.46.20: general cards and admin permission
+    /// cards, each with its own switch for the server and for each agent.
+    /// Off: K2 behaves as before the tiers (choices and secrets ungated,
+    /// one switch pair), except that every card answer is written to the
+    /// answer record. Owner-only, not in Settings (an escape hatch). An
+    /// existing server is moved over once by [`apply_card_tiers_default`].
+    /// On the retirement ledger: removed in 0.47.x.
+    #[serde(default = "default_true")]
     pub card_tiers: bool,
+    /// The 0.46.20 "two kinds of card on by default" pass ran for this
+    /// settings file, or a person set `cardTiers` themselves (wire
+    /// `cardTiersDefaultApplied`). While true, nothing but a person ever
+    /// changes `cardTiers` again, so an owner's off sticks. Owner-only.
+    #[serde(default)]
+    pub card_tiers_default_applied: bool,
     /// Garden access lists, Settings → Gardens (prd-garden-access-v1 G0):
     /// one list per Garden of the agents who may edit it, and each Garden's
     /// History. Wire `gardenAccess`. **Always true from 0.46.3** (Rosson
@@ -1502,7 +1510,8 @@ impl Default for AppSettings {
             permission_cards_default_applied: false,
             permission_approvers: Vec::new(),
             general_cards: true,
-            card_tiers: false,
+            card_tiers: true,
+            card_tiers_default_applied: false,
             garden_access: true,
             apps: true,
             apps_process_engine: false,
@@ -1853,6 +1862,65 @@ pub fn apply_permission_cards_default(owner_turned_off: &dyn Fn() -> bool) -> Re
     Ok(outcome)
 }
 
+/// The settings key that records the 0.46.20 card tiers pass.
+pub const CARD_TIERS_DEFAULT_KEY: &str = "cardTiersDefaultApplied";
+
+/// What [`apply_card_tiers_default`] found and did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardTiersDefault {
+    /// No settings file (or one `load` can't read): on by the default.
+    /// Nothing written.
+    NoFile,
+    /// The pass ran before, or a person set the switch: nothing touched.
+    AlreadyApplied,
+    /// Stored on already (a person turned the preview on): marked, nothing
+    /// else changes.
+    KeptOn,
+    /// Stored off and the Access Audit shows a person turned it off:
+    /// marked, left off.
+    KeptOffByOwner,
+    /// Never set (every server before 0.46.20), or stored off with no sign
+    /// a person turned it off (the preview wrote `false` on every save):
+    /// turned on, once. The daemon tells the owner.
+    TurnedOn,
+}
+
+/// The 0.46.20 one-time move to "two kinds of card on by default"
+/// (prd-permission-card-tiers-v1 S10) for a server that already has a
+/// settings file. Called at daemon boot, before the setting is synced into
+/// the gate. The same shape as [`apply_permission_cards_default`]: a stored
+/// `cardTiers: false` can't say whether a person chose it (the preview
+/// wrote the whole struct on every save), so `owner_turned_off` (the
+/// Access Audit's last `cardTiers` line says off) is the tie-breaker.
+/// Anything else turns it on, once: [`CARD_TIERS_DEFAULT_KEY`] is written
+/// in the same write, and while it is true this does nothing again, so a
+/// later off from the owner sticks. Every other key is left as it was.
+pub fn apply_card_tiers_default(owner_turned_off: &dyn Fn() -> bool) -> Result<CardTiersDefault, String> {
+    let _guard = settings_lock().lock();
+    let file = settings_file();
+    let raw = match fs::read_to_string(&file) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(CardTiersDefault::NoFile),
+        Err(e) => return Err(format!("read {file:?}: {e}")),
+    };
+    let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(CardTiersDefault::NoFile);
+    };
+    if obj.get(CARD_TIERS_DEFAULT_KEY) == Some(&serde_json::Value::Bool(true)) {
+        return Ok(CardTiersDefault::AlreadyApplied);
+    }
+    let outcome = match obj.get("cardTiers").and_then(serde_json::Value::as_bool) {
+        Some(true) => CardTiersDefault::KeptOn,
+        Some(false) if owner_turned_off() => CardTiersDefault::KeptOffByOwner,
+        _ => CardTiersDefault::TurnedOn,
+    };
+    obj.insert("cardTiers".to_string(), serde_json::Value::Bool(outcome != CardTiersDefault::KeptOffByOwner));
+    obj.insert(CARD_TIERS_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).map_err(|e| format!("serialize settings: {e}"))?;
+    write_settings_file(&json)?;
+    Ok(outcome)
+}
+
 /// What [`apply_new_server_defaults`] found and did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewServerDefaults {
@@ -1899,6 +1967,7 @@ pub fn apply_new_server_defaults(server_in_use: &dyn Fn() -> bool) -> Result<New
         setup_checklist: true,
         kessel_first_run: true,
         permission_cards_default_applied: true,
+        card_tiers_default_applied: true,
         ..AppSettings::default()
     };
     let json = serde_json::to_string_pretty(&settings).map_err(|e| format!("serialize settings: {e}"))?;
@@ -2109,6 +2178,12 @@ pub fn update(mut partial: serde_json::Value) -> Result<AppSettings, String> {
     if partial.get("permissionCards").is_some() {
         if let Some(obj) = partial.as_object_mut() {
             obj.insert(PERMISSION_CARDS_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
+        }
+    }
+    // 0.46.20: the same for the card tiers switch.
+    if partial.get("cardTiers").is_some() {
+        if let Some(obj) = partial.as_object_mut() {
+            obj.insert(CARD_TIERS_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
         }
     }
     let current = load();
@@ -3509,6 +3584,86 @@ mod tests {
         assert_eq!(stored_json()[PERMISSION_CARDS_DEFAULT_KEY], true);
         assert_eq!(apply_permission_cards_default(&no_off_on_record).unwrap(), PermissionCardsDefault::AlreadyApplied);
         assert!(!load().permission_cards);
+    }
+
+    /// 0.46.20 (prd-permission-card-tiers-v1 S10): two kinds of card on by
+    /// default. A fresh server reads on with nothing written (bite: the
+    /// serde default back to off).
+    #[test]
+    fn card_tiers_default_on_for_a_fresh_server() {
+        let _g = TEST_LOCK.lock();
+        let _home = HomeGuard::new();
+        assert!(AppSettings::default().card_tiers, "the default is on");
+        assert!(load().card_tiers, "no settings file: on");
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::NoFile);
+        assert!(!settings_file().exists(), "the pass writes nothing for a fresh server");
+        assert_eq!(apply_new_server_defaults(&not_in_use).unwrap(), NewServerDefaults::TurnedOn);
+        assert_eq!(stored_json()[CARD_TIERS_DEFAULT_KEY], true, "a new server's file is already marked");
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::AlreadyApplied, "no notice for a new server");
+        assert!(load().card_tiers);
+    }
+
+    /// Every server before 0.46.20 has no `cardTiers` key: on, once, and
+    /// every other key kept (bite: skip the pass's write).
+    #[test]
+    fn card_tiers_turn_on_once_on_an_existing_server() {
+        let _g = TEST_LOCK.lock();
+        let _home = HomeGuard::new();
+        ensure_dir();
+        fs::write(settings_file(), r#"{"defaultAgent": "codex", "permissionCards": false, "generalCards": false}"#).unwrap();
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::TurnedOn);
+        let v = stored_json();
+        assert_eq!(v["cardTiers"], true, "{v}");
+        assert_eq!(v[CARD_TIERS_DEFAULT_KEY], true, "{v}");
+        assert_eq!(v["permissionCards"], false, "the admin switch is untouched: {v}");
+        assert_eq!(v["generalCards"], false, "a person's general off is untouched: {v}");
+        assert_eq!(v["defaultAgent"], "codex", "{v}");
+        assert_eq!(v.as_object().unwrap().len(), 5, "nothing else is added: {v}");
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::AlreadyApplied);
+
+        // The preview wrote `false` on every save, with no sign a person
+        // chose it: on, once.
+        fs::write(settings_file(), r#"{"cardTiers": false}"#).unwrap();
+        assert!(!load().card_tiers, "the stored off reads as off before the pass");
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::TurnedOn);
+        assert!(load().card_tiers);
+
+        // A person turned the preview on: kept, no notice.
+        fs::write(settings_file(), r#"{"cardTiers": true}"#).unwrap();
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::KeptOn);
+        assert!(load().card_tiers);
+    }
+
+    /// A person's recorded off survives the pass and every later boot
+    /// (bite: drop the Access Audit tie-breaker; or don't mark a person's
+    /// write).
+    #[test]
+    fn card_tiers_a_persons_off_sticks() {
+        let _g = TEST_LOCK.lock();
+        let _home = HomeGuard::new();
+        ensure_dir();
+        fs::write(settings_file(), r#"{"cardTiers": false}"#).unwrap();
+        assert_eq!(apply_card_tiers_default(&owner_off_on_record).unwrap(), CardTiersDefault::KeptOffByOwner);
+        assert!(!load().card_tiers, "the owner's off stays off");
+        assert_eq!(stored_json()[CARD_TIERS_DEFAULT_KEY], true, "and the pass is done");
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::AlreadyApplied);
+        assert!(!load().card_tiers);
+
+        // On by the pass, then a person turns it off: never re-flipped.
+        fs::write(settings_file(), r#"{}"#).unwrap();
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::TurnedOn);
+        update(serde_json::json!({"cardTiers": false})).unwrap();
+        for _ in 0..3 {
+            assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::AlreadyApplied);
+            assert!(!load().card_tiers, "off sticks across boots");
+        }
+
+        // Off before any pass ran: the write itself marks the choice.
+        fs::remove_file(settings_file()).unwrap();
+        update(serde_json::json!({"cardTiers": false})).unwrap();
+        assert_eq!(stored_json()[CARD_TIERS_DEFAULT_KEY], true);
+        assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::AlreadyApplied);
+        assert!(!load().card_tiers);
     }
 
     #[test]

@@ -1,10 +1,12 @@
 //! Permission card tiers (prd-permission-card-tiers-v1 §3): the daemon's
 //! side of the two new switches.
 //!
-//! - `cardTiers` (the build switch, owner-only, default off; env force-on
-//!   `K2_CARD_TIERS=1`): everything tier-related sits behind it. Off, K2
-//!   behaves as before the tiers, except that every card answer is written
-//!   to the answer record (`k2_core::card_answers`).
+//! - `cardTiers` (owner-only, default on from 0.46.20, not in Settings;
+//!   env force-on `K2_CARD_TIERS=1`): everything tier-related sits behind
+//!   it. Off, K2 behaves as before the tiers, except that every card
+//!   answer is written to the answer record (`k2_core::card_answers`). An
+//!   existing server is moved over once at boot ([`boot`]: the 0.46.20
+//!   pass, a person's recorded off kept), with one owner notice.
 //! - `generalCards` (the server's general-tier switch, owner-only, default
 //!   on): an agent may ask its own person while it and the agent's own
 //!   `agents_can_ask_person` (0339, default 1) are on.
@@ -30,16 +32,85 @@ pub struct TiersBoot {
     /// `permission::gate::server_on()` at the moment `generalCards` was
     /// read: the 0.46.11 pass and the admin sync ran first.
     pub admin_at_read: bool,
+    /// What the 0.46.20 "on by default" pass did ([`notify`] takes it).
+    pub default_pass: CardTiersDefault,
 }
 
-/// Sync the two settings into the gate. Runs after
-/// `permission_default::boot` (PT-A11): use [`boot_sequence`].
+use k2_core::app_settings::CardTiersDefault;
+
+/// The owner's one notice when the 0.46.20 pass turned the tiers on.
+pub const NOTICE_TITLE: &str = "Two kinds of card";
+
+/// The notice body: what changed, what didn't, where the switches are.
+pub const NOTICE_BODY: &str = concat!(
+    "Agents' cards now come in two kinds, each with its own switch for the server and for each agent. ",
+    "General cards: an agent asks you choices, secrets and similar questions about your own things (as before); on for every agent. ",
+    "Admin permission cards: an agent asks you or an admin to change a setting it can't change itself; each agent keeps exactly the switch it had. ",
+    "Every answer is kept in the card answer record. ",
+    "To change them: Settings → Access → Permission Cards (the whole server), or Settings → Workspaces / Agents → <agent> → Permissions (one agent), or `",
+    k2_core::cli_name!(),
+    " permission general off`."
+);
+
+/// The Access Audit line the pass writes when it turns the tiers on.
+pub const AUDIT_DEFAULT_ON: &str = "cardTiers on (on by default from 0.46.20)";
+
+/// True when the Access Audit's last `cardTiers` line (`card-tiers-switch`,
+/// written by [`sync`] on every flip a settings write or reset makes) says
+/// a person turned the tiers off. No line, or an unreadable audit, is
+/// "can't tell" (false).
+pub fn audit_says_turned_off() -> bool {
+    let lines = match k2_core::auth_audit::read_all() {
+        Ok(lines) => lines,
+        Err(e) => {
+            k2_core::log_debug!("[card-tiers] default pass: the Access Audit can't be read ({e}); treated as no off on record");
+            return false;
+        }
+    };
+    lines
+        .iter()
+        .rev()
+        .filter(|l| l["event"] == AUDIT_SWITCH)
+        .filter_map(|l| l["outcome"].as_str())
+        .find(|o| o.starts_with("cardTiers "))
+        .is_some_and(|o| o == "cardTiers off")
+}
+
+/// Sync the two settings into the gate, after the 0.46.20 one-time pass.
+/// Runs after `permission_default::boot` (PT-A11): use [`boot_sequence`].
 pub fn boot() -> TiersBoot {
     let admin_at_read = gate::server_on();
+    let default_pass = match k2_core::app_settings::apply_card_tiers_default(&audit_says_turned_off) {
+        Ok(o) => o,
+        Err(e) => {
+            // Nothing was written: the stored value stands, and the pass
+            // tries again on the next boot.
+            k2_core::log_debug!("ERROR [card-tiers] default pass: {e}");
+            CardTiersDefault::AlreadyApplied
+        }
+    };
+    if default_pass == CardTiersDefault::TurnedOn {
+        audit("k2", AUDIT_DEFAULT_ON);
+    }
     let s = k2_core::app_settings::load();
     gate::set_tiers_switch(s.card_tiers);
     gate::set_general_switch(s.general_cards);
-    TiersBoot { tiers: gate::tiers_on(), general: s.general_cards, admin_at_read }
+    TiersBoot { tiers: gate::tiers_on(), general: s.general_cards, admin_at_read, default_pass }
+}
+
+/// After the database is up: the owner's one notice, only when [`boot`]
+/// turned the tiers on. Returns whether it filed one.
+pub fn notify(outcome: CardTiersDefault) -> bool {
+    if outcome != CardTiersDefault::TurnedOn {
+        return false;
+    }
+    match crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2", NOTICE_TITLE, NOTICE_BODY) {
+        Ok(_) => true,
+        Err(e) => {
+            k2_core::log_debug!("ERROR [card-tiers] the two-kinds notice: {e}");
+            false
+        }
+    }
 }
 
 /// The daemon's boot order for the card switches, fixed (§3.2, PT-A11):

@@ -542,8 +542,9 @@ async fn async_main() {
     // Must run before migrate_legacy_apps_switch, whose save writes the
     // whole struct.
     // Card tiers (prd-permission-card-tiers-v1 §3.2, PT-A11): after the
-    // 0.46.11 pass and the admin sync, read `cardTiers` and `generalCards`.
-    let (permission_cards_default, _tiers) = crate::card_tiers::boot_sequence();
+    // 0.46.11 pass and the admin sync, the 0.46.20 "on by default" pass,
+    // then read `cardTiers` and `generalCards`.
+    let (permission_cards_default, tiers_boot) = crate::card_tiers::boot_sequence();
     // Agent templates (prd-agent-templates-v1 AT6): the loader checks each
     // template's `suggest` against the V1 action catalog, which lives here.
     crate::hire_routes::install_template_action_check();
@@ -1838,6 +1839,11 @@ async fn async_main() {
     // pass above turned the switch on.
     if crate::permission_default::notify(permission_cards_default) {
         log_debug!("[daemon] Permission cards: on by default; the owner was told");
+    }
+    // Card tiers (0.46.20): the owner's one notice, when the boot pass
+    // above turned them on.
+    if crate::card_tiers::notify(tiers_boot.default_pass) {
+        log_debug!("[daemon] Card tiers: on by default; the owner was told");
     }
     // The card answer record's anchors into the vault (prd-permission-card-tiers-v1 §7.2).
     crate::card_tiers::start_anchors();

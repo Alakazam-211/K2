@@ -198,9 +198,11 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // Permission Cards → Who agents ask). Owners only.
     "permissionApprovers",
     // Permission card tiers (prd-permission-card-tiers-v1 §3.1): the
-    // server's general-tier switch, and the tiers build switch.
+    // server's general-tier switch, and the tiers switch (on by default
+    // from 0.46.20) with the mark of its one-time pass.
     "generalCards",
     "cardTiers",
+    "cardTiersDefaultApplied",
     // Garden access lists (prd-garden-access-v1 G0): always on from 0.46.3
     // (`app_settings::update` refuses false); still Owner-only to send.
     "gardenAccess",

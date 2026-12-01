@@ -108,8 +108,10 @@ pub(crate) fn general_setting_raw() -> bool {
     GENERAL_SETTING.load(Ordering::Relaxed)
 }
 
-/// The tiers build switch: `K2_CARD_TIERS` = `1`/`true`/`yes`/`on`, or the
-/// persisted `cardTiers` setting (default off).
+/// The tiers switch: `K2_CARD_TIERS` = `1`/`true`/`yes`/`on`, or the
+/// persisted `cardTiers` setting (default on from 0.46.20; this process
+/// switch starts off until the daemon's boot syncs it, so tests that never
+/// boot a daemon see it off unless they turn it on).
 pub fn tiers_on() -> bool {
     let env = std::env::var(super::ENV_TIERS_FORCE_ON)
         .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))

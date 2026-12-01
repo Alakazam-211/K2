@@ -47,6 +47,7 @@ import {
 import { VOICE_CHAT_LINE, hostIsVoiceChatOnly, isVoiceChatOnly, voiceChatAddedText } from '@/lib/voice-chat-only'
 import { VoiceChatOnlyChip } from '@/components/Voice/VoiceChatOnlyChip'
 import { homeHostKey } from '@/lib/host-key'
+import { useSingleFlight } from '@/lib/use-single-flight'
 import { abandonRotation, fetchWhoamiRole, verifyHostCredentials, type LoginFailureKind } from '@/lib/add-server-login'
 import { PasswordRotationStep } from '@/components/PasswordRotationStep'
 import { parseServerUrl, isValidUsername } from '@/lib/connect-validate'
@@ -260,6 +261,8 @@ export function ConnectionsSection(): React.JSX.Element {
   const [notice, setNotice] = useState<PageNotice | null>(null)
   /** What the dialog is waiting on, in its button's words. */
   const [busy, setBusy] = useState<string | null>(null)
+  // One sign-in per Save, even on Enter + click (lib/use-single-flight).
+  const saveFlight = useSingleFlight()
   // W4: the add/edit form's credentials were accepted but the daemon
   // requires a new password first. The shared PasswordRotationStep replaces
   // the form fields until it completes (then the save finishes) or is
@@ -390,7 +393,8 @@ export function ConnectionsSection(): React.JSX.Element {
     setDraft((d) => (d ? { ...d, step: 'sign-in' } : d))
   }
 
-  const save = async (): Promise<void> => {
+  const save = (): Promise<unknown> => saveFlight.run(saveOnce)
+  const saveOnce = async (): Promise<void> => {
     if (!draft || busy) return
     setProblem(null)
     const parsed = checkAddress(draft)

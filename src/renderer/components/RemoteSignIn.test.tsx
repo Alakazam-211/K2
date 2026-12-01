@@ -6,7 +6,7 @@
 // top-bar). Fail loud: exact URLs, exact bodies, exact copy.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react'
 
 const fakeKeychain = new Map<string, string>()
 // GH #42: when set, every keychain write fails the way a locked/denied
@@ -45,6 +45,8 @@ import {
 import { ROTATION_COPY } from '@/lib/password-rotation'
 import { LOGIN_404_K2DEV_MESSAGE } from '@/lib/login-url'
 import { useToastStore } from '@/stores/toast'
+import { loginCoordinator } from '@/lib/host-login-coord'
+import { __resetAutoSignInForTests } from '@/lib/auto-sign-in'
 
 function makeHost(overrides?: Partial<ConnectHost>): ConnectHost {
   return {
@@ -108,6 +110,9 @@ beforeEach(() => {
   failSecretSet = null
   useToastStore.setState({ toasts: [] })
   __resetConnectHostStoreForTests()
+  // The automatic sign-in gate's blocks and budget live in localStorage.
+  localStorage.clear()
+  __resetAutoSignInForTests()
 })
 afterEach(() => {
   cleanup()
@@ -370,5 +375,105 @@ describe('RemoteSignIn — remembered password and the keychain (GH #42)', () =>
       'Your saved password was not found in the keychain. Enter it again to sign in and save it.',
     )
     expect((screen.getByPlaceholderText('Server password') as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('RemoteSignIn — one request per sign-in', () => {
+  /** A login that answers only when told to, counting POSTs. */
+  function pendingLogin() {
+    const answers: ((r: Response) => void)[] = []
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url !== 'https://rpm.app.k2.dev/cli/auth/login') throw new Error(`unexpected fetch: ${url}`)
+      return new Promise<Response>((r) => answers.push(r))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { fetchMock, answers }
+  }
+
+  function openForm(): { form: HTMLFormElement; button: HTMLButtonElement } {
+    const host = makeHost()
+    useConnectHostStore.getState().addHost(host)
+    useConnectHostStore.getState().requestSignIn(host)
+    render(<RemoteSignIn host={host} />)
+    fireEvent.change(screen.getByPlaceholderText('Server password'), { target: { value: 'pw-1' } })
+    const button = screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement
+    return { form: button.closest('form')!, button }
+  }
+
+  // Enter in a field submits the form (implicit submission).
+  const enter = (form: HTMLFormElement): boolean =>
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+  it('Enter and a click before the re-render send ONE login', async () => {
+    const { fetchMock } = pendingLogin()
+    const { form, button } = openForm()
+    act(() => {
+      enter(form)
+      button.click()
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    // A late Enter while it is in flight sends nothing either.
+    act(() => {
+      enter(form)
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(button.disabled).toBe(true)
+  })
+
+  it('a double click sends ONE login', async () => {
+    const { fetchMock } = pendingLogin()
+    const { button } = openForm()
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('after a 401 the button works again, and a second deliberate submit sends a second login', async () => {
+    const { fetchMock, answers } = pendingLogin()
+    const { button } = openForm()
+    fireEvent.click(button)
+    await waitFor(() => expect(answers).toHaveLength(1))
+    answers[0]!(jsonRes(401, { error: 'invalid username or password' }))
+    await screen.findByText('Invalid username or password.')
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('RemoteSignIn — the saved password goes through the automatic sign-in gate', () => {
+  it('when an automatic try already failed for this server, it makes none and says why', async () => {
+    const host = makeHost({ remember: true })
+    useConnectHostStore.getState().addHost(host)
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'old-password')
+    loginCoordinator.setBlock('rpm.k2.dev', 'refused')
+    useConnectHostStore.getState().requestSignIn(host)
+    const fetchMock = vi.fn(async (url: string) => {
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RemoteSignIn host={host} />)
+    await screen.findByText('RPM box refused the saved password. Sign in again.')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('one automatic try; when it is refused, opening the form again tries nothing', async () => {
+    const host = makeHost({ remember: true })
+    useConnectHostStore.getState().addHost(host)
+    fakeKeychain.set(`${K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE}:rpm`, 'old-password')
+    useConnectHostStore.getState().requestSignIn(host)
+    const fetchMock = vi.fn(async () => jsonRes(401, { error: 'invalid username or password' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const first = render(<RemoteSignIn host={host} />)
+    await screen.findByText('Invalid username or password.')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    first.unmount()
+    render(<RemoteSignIn host={host} />)
+    await screen.findByText('RPM box refused the saved password. Sign in again.')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

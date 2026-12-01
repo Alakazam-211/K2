@@ -21,6 +21,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { loginToHost, type ConnectHost } from '@/stores/connect-host'
+import { useSingleFlight } from '@/lib/use-single-flight'
 import {
   DEFAULT_PASSWORD_POLICY,
   ROTATION_COPY,
@@ -128,7 +129,11 @@ export function PasswordRotationStep({
     }
   }, [initialCurrentPassword])
 
-  const submit = async (): Promise<void> => {
+  // One change + re-login per submit, even on Enter + click (both send a
+  // password); see lib/use-single-flight.
+  const flight = useSingleFlight()
+  const submit = (): Promise<unknown> => flight.run(submitOnce)
+  const submitOnce = async (): Promise<void> => {
     if (!current) {
       setError(copy.missingCurrent)
       currentRef.current?.focus()

@@ -45,6 +45,8 @@ import { PasswordRotationStep } from './PasswordRotationStep'
 import { useToastStore } from '@/stores/toast'
 import { Checkbox } from '@/components/ui'
 import { SignInTerms } from './SignInTerms'
+import { useSingleFlight } from '@/lib/use-single-flight'
+import { autoSignIn } from '@/lib/auto-sign-in'
 
 /** Shown when the host says "remember" but the keychain has no password
  *  (GH #42) — instead of a checked box over a silently empty field. */
@@ -80,6 +82,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
   const hostRemember = !web && host.remember
   const [remember, setRemember] = useState(hostRemember)
   const [busy, setBusy] = useState(false)
+  const flight = useSingleFlight()
   const [error, setError] = useState<string | null>(null)
   const [rotation, setRotation] = useState<RotationState | null>(() =>
     openOnRotate && host.token
@@ -166,6 +169,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
     pw: string,
     rememberPw: boolean,
     user = username,
+    auto = false,
   ): Promise<'done' | 'rotate' | 'failed'> => {
     const uname = user.trim()
     if (!uname) {
@@ -173,9 +177,9 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
       return 'failed'
     }
     const hostWithUser: ConnectHost = { ...host, username: uname }
-    const result = await loginToHost(hostWithUser, pw)
+    const result = auto ? await autoSignIn(hostWithUser, pw) : await loginToHost(hostWithUser, pw)
     if (!result.ok) {
-      setError(result.reason)
+      setError(result.reason || null)
       return 'failed'
     }
     if (result.mustChangePassword) {
@@ -215,7 +219,9 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
         if (cancelled) return
         if (pw) {
           setBusy(true)
-          const outcome = await doLogin(pw, true, host.username)
+          // The saved password goes through the automatic sign-in gate: no
+          // try when one already failed for this server (shows why).
+          const outcome = await flight.run(() => doLogin(pw, true, host.username, true))
           if (cancelled) return
           if (outcome === 'done') return // switched away — overlay will unmount
           // 'rotate': the step is showing. 'failed': remembered password was
@@ -239,21 +245,25 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host.id])
 
-  const submit = async (): Promise<void> => {
-    if (!username.trim()) {
-      setError('Enter your username.')
-      usernameRef.current?.focus()
-      return
-    }
-    if (!password) {
-      setError('Enter the server password.')
-      return
-    }
-    setBusy(true)
-    setError(null)
-    const outcome = await doLogin(password, remember)
-    if (outcome !== 'done') setBusy(false)
-  }
+  // One request per submit: Enter + click or a double click before the
+  // re-render would otherwise each send the password (the ref guard is
+  // shared with the auto-login above). Re-enabled on the answer.
+  const submit = (): Promise<unknown> =>
+    flight.run(async () => {
+      if (!username.trim()) {
+        setError('Enter your username.')
+        usernameRef.current?.focus()
+        return
+      }
+      if (!password) {
+        setError('Enter the server password.')
+        return
+      }
+      setBusy(true)
+      setError(null)
+      const outcome = await doLogin(password, remember)
+      if (outcome !== 'done') setBusy(false)
+    })
 
   const inputCls =
     'w-full px-2.5 py-1.5 text-[13px] bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]'

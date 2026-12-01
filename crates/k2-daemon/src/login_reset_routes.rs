@@ -69,7 +69,7 @@ pub fn maker_of(who: &Who) -> Result<Maker, CliResponse> {
         Who::Agent { .. } | Who::Shell { .. } => Err(refusal(
             "403 Forbidden",
             "person_only",
-            "a reset link is made by a person (an Owner or Admin signed in, or the owner at this computer), never from inside K2. Agents: don't; tell your owner.",
+            concat!("a reset link is made by a person (an Owner or Admin signed in, or the owner at this computer), never from inside ", k2_core::product_name!(), ". Agents: don't; tell your owner."),
         )),
         Who::Wrong | Who::Invalid => Err(CliResponse::forbidden()),
     }
@@ -131,7 +131,7 @@ pub fn handle_make(maker: &Maker, body: &[u8], origin: Option<&str>, ingress: &s
     };
     if cu::list_users().unwrap_or_default().iter().any(|u| u.username == target && u.disabled) {
         audit("refused:login_disabled", serde_json::json!({}));
-        return refusal("409 Conflict", "login_disabled", format!("{target} is turned off: turn it on first (k2 users set-disabled), then make the link"));
+        return refusal("409 Conflict", "login_disabled", format!("{target} is turned off: turn it on first ({} users set-disabled), then make the link", k2_core::brand::CLI_NAME));
     }
     if !links::may_make(maker.role, target_role) {
         audit("refused:not_allowed", serde_json::json!({ "makerRole": maker.role.as_wire(), "targetRole": target_role.as_wire() }));
@@ -165,7 +165,7 @@ pub fn handle_make(maker: &Maker, body: &[u8], origin: Option<&str>, ingress: &s
         return refusal(
             "409 Conflict",
             "no_sign_in_address",
-            "this server has no sign-in address for a link (no tunnel, or air-gap is on); reset the password instead (k2 users set-password)",
+            format!("this server has no sign-in address for a link (no tunnel, or air-gap is on); reset the password instead ({} users set-password)", k2_core::brand::CLI_NAME),
         );
     };
     let made = match links::make(&target, &maker.label, maker.role, Utc::now()) {

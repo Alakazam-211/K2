@@ -145,7 +145,7 @@ pub fn apply(req: &Request, peer: &Peer, notices: &dyn crate::reset_notice::Noti
             k2_core::log_debug!("[owner-reset] WARN audit: {e}");
         }
     };
-    const NOT_OWNER: &str = "owner logins only: for anyone else, an Owner uses k2 users set-password or a reset link";
+    const NOT_OWNER: &str = concat!("owner logins only: for anyone else, an Owner uses ", k2_core::cli_name!(), " users set-password or a reset link");
     let phones = notices.phones(login);
     let res = k2_core::connect_users::reset_password_vouched(login, &req.password, true, |r, _disabled| r == k2_core::connect_users::Role::Owner, NOT_OWNER);
     match res {

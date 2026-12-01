@@ -30,14 +30,14 @@ expect() {
 # k2 never takes the password, on argv or as a stdin flag.
 for flag in "--password hunter22" "--password=hunter22" "--pass hunter22" "--password-stdin"; do
     # shellcheck disable=SC2086  # the flag and its value are two words
-    expect 2 "k2 never takes this password" -- "$K2" users reset-owner-password rosa $flag
+    expect 2 "this command never takes the password" -- "$K2" users reset-owner-password rosa $flag
     grep -qF hunter22 "$OUT" && fail "the refused password was echoed ($flag)"
 done
 expect 2 "Usage: k2 users reset-owner-password <login>" -- "$K2" users reset-owner-password
 expect 2 "unexpected argument" -- "$K2" users reset-owner-password rosa extra
 # Never as root; on a Linux server it prints the root helper's command.
 if [ "$(id -u)" = "0" ]; then
-    expect 2 "do not run k2 with sudo" -- "$K2" users reset-owner-password rosa
+    expect 2 "do not run this CLI with sudo" -- "$K2" users reset-owner-password rosa
 elif [ "$(uname -s)" != "Linux" ]; then
     expect 2 "for a Linux server's root helper" -- "$K2" users reset-owner-password rosa
 elif [ ! -x /usr/local/libexec/k2-root-helper ] && [ ! -x /usr/lib/k2/k2-root-helper ]; then

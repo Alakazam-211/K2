@@ -23,7 +23,7 @@ _users_reset_owner_password() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --password|--password=*|--pass|--pass=*|--password-stdin)
-                echo "Error: k2 never takes this password. The root helper asks for it: run the command k2 users reset-owner-password <login> prints." >&2
+                echo "Error: this command never takes the password. The root helper asks for it: run the command this one prints (users reset-owner-password <login>)." >&2
                 return 2 ;;
             --help|-h) _users_usage; return 0 ;;
             -*) echo "Error: unknown flag '$1'" >&2; return 2 ;;
@@ -37,7 +37,7 @@ _users_reset_owner_password() {
         return 2
     fi
     if [ "$(id -u)" = "0" ]; then
-        echo "Error: do not run k2 with sudo. Run the root helper itself: sudo /usr/local/libexec/k2-root-helper reset-owner-password $login" >&2
+        echo "Error: do not run this CLI with sudo. Run the root helper itself: sudo /usr/local/libexec/k2-root-helper reset-owner-password $login" >&2
         return 2
     fi
     if [ "$(uname -s)" != "Linux" ]; then

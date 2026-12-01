@@ -3076,7 +3076,7 @@ exit: 0
     {
       "name": "users reset-owner-password",
       "usage": "k2 users reset-owner-password <login>",
-      "description": "When no Owner of a Linux server can sign in: prints the root command to run from your own login on the server (sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>), after checking the root helper announces it (protocol 24, namespaces.ownerreset; older helpers: update it). k2 never runs as root for it and never takes the password: the root helper asks for it. Only from outside the agents (an agent's root process is refused). Signs that login out everywhere, audits it and leaves the owner a notice. Exit 0 ok, 2 bad usage, 3 refused.",
+      "description": "When no Owner of a Linux server can sign in: prints the root command to run from your own login on the server (sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>), after checking the root helper announces it (protocol 24, namespaces.ownerreset; older helpers: update it). This command never runs as root for it and never takes the password: the root helper asks for it. Only from outside the agents (an agent's root process is refused). Signs that login out everywhere, audits it and leaves the owner a notice. Exit 0 ok, 2 bad usage, 3 refused.",
       "args": [{"name": "login", "required": true}],
       "flags": []
     },

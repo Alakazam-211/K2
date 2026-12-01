@@ -76,7 +76,10 @@ pub fn may_make(maker: Role, target: Role) -> bool {
 /// Why [`may_make`] says no, in words for the refusal.
 pub fn refusal(maker: Role, target: Role) -> String {
     match (maker, target) {
-        (_, Role::Owner) => "there is no reset link for an Owner login: an Owner who can't sign in is reset by root on the server (sudo k2 users reset-owner-password)".to_string(),
+        (_, Role::Owner) => format!(
+            "there is no reset link for an Owner login: an Owner who can't sign in is reset by root on the server ({} users reset-owner-password <login> prints how)",
+            crate::brand::CLI_NAME
+        ),
         (Role::Admin, Role::Admin) => "an Admin can't make a reset link for another Admin: ask an Owner".to_string(),
         (m, t) => format!("a {} can't make a reset link for a {} login", m.label(), t.label()),
     }

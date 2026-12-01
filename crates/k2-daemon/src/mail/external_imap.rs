@@ -558,6 +558,22 @@ pub fn build_search_query(filter: &ListFilter) -> String {
 /// through now; an open since older than 30 days is Usage (never a
 /// silent +30d clip, never a 2017-through-today SEARCH).
 pub const LINKED_LIST_WINDOW_SECS: i64 = 30 * 86400;
+/// How far the clock may move between the route reading `now` (where a
+/// relative `--since 30d` becomes a time) and the IMAP session reading it
+/// again after its login. Without it `--since 30d` was refused whenever
+/// the login crossed a second (agent feedback 112a5264).
+const LINKED_WINDOW_CLOCK_SLACK_SECS: i64 = 600;
+
+/// An open `--since` (no `--before`) is inside the 30-day window when its
+/// UTC day is at most 30 days before today's (IMAP SEARCH SINCE is
+/// day-granular, so that is the window the server searches: `--since
+/// 30d` at any hour, and the date 30 days ago, are both in), or when it
+/// is at most 30 days and the clock slack before `now`.
+fn open_since_within_window(after: i64, now_unix: i64) -> bool {
+    let days = now_unix.div_euclid(86_400) - after.div_euclid(86_400);
+    days <= LINKED_LIST_WINDOW_SECS / 86_400
+        || now_unix.saturating_sub(after) <= LINKED_LIST_WINDOW_SECS + LINKED_WINDOW_CLOCK_SLACK_SECS
+}
 const LINKED_SEARCH_UID_CAP: usize = 1000;
 const LIST_FETCH_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER])";
 
@@ -672,7 +688,7 @@ pub fn linked_list_search_window(
             injected: true,
         })),
         (Some(after), None) => {
-            if now_unix.saturating_sub(after) > LINKED_LIST_WINDOW_SECS {
+            if !open_since_within_window(after, now_unix) {
                 return Err(ListError::Usage(open_since_too_long_hint(after)));
             }
             Ok(Some(LinkedSearchWindow {
@@ -1761,6 +1777,41 @@ mod tests {
         let hint = w.to_json()["hint"].as_str().expect("hint").to_string();
         assert!(hint.contains(&unix_ymd(after)), "actual since: {hint}");
         assert!(hint.contains("through now"), "{hint}");
+    }
+
+    /// `--since 30d` is always in the window: at every hour of the day,
+    /// and when the IMAP session reads the clock again seconds later
+    /// (across a second, an hour or midnight). The date 30 days ago is in
+    /// at every hour too; 31 days (or `31d`) is out (feedback 112a5264).
+    #[test]
+    fn linked_window_since_30d_is_in_at_every_hour() {
+        let midnight =
+            crate::mail::messages::parse_date_bound("2026-11-30", 0).expect("2026-11-30 parses");
+        let day30 = crate::mail::messages::parse_date_bound("2026-10-31", 0).expect("2026-10-31");
+        for at in [0, 1, 59, 3_599, 3_600, 43_200, 82_800, 86_399] {
+            let route_now = midnight + at;
+            let after = crate::mail::messages::parse_date_bound("30d", route_now).expect("30d");
+            for dt in [0, 1, 5, 59, 599] {
+                let f = ListFilter { after_unix: Some(after), ..Default::default() };
+                let w = linked_list_search_window(&f, route_now + dt)
+                    .unwrap_or_else(|e| panic!("30d at +{at}s, read again +{dt}s: refused: {e:?}"))
+                    .expect("window applied");
+                assert_eq!(w.after_unix, after, "30d at +{at}s +{dt}s");
+            }
+            let f = ListFilter { after_unix: Some(day30), ..Default::default() };
+            assert!(
+                linked_list_search_window(&f, route_now).is_ok(),
+                "--since 2026-10-31 on 2026-11-30 at +{at}s is 30 days back: refused"
+            );
+            for out in ["31d", "2026-10-30"] {
+                let a = crate::mail::messages::parse_date_bound(out, route_now).expect(out);
+                let f = ListFilter { after_unix: Some(a), ..Default::default() };
+                match linked_list_search_window(&f, route_now) {
+                    Err(ListError::Usage(hint)) => assert!(hint.contains("within 30 days"), "{hint}"),
+                    other => panic!("--since {out} at +{at}s: want Usage, got {other:?}"),
+                }
+            }
+        }
     }
 
     #[test]

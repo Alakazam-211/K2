@@ -87,6 +87,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### For agents
 - `k2 study k5-move`: what changes when this computer switches to K5, and what to check in your own scripts.
 
+### Mail
+- `k2 mail messages --since 30d` on a linked IMAP inbox is accepted at every hour again (it was sometimes refused as longer than 30 days), and so is the date 30 days ago.
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

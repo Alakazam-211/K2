@@ -923,12 +923,53 @@ fn receive_change(peer_fp: &str, p: &Value) -> R<Value> {
     let limits: Option<ShareLimits> = p.get("limits").cloned().and_then(|l| serde_json::from_value(l).ok()).filter(|l: &ShareLimits| l.validate().is_ok());
     let text = sa::change_words(&row.owner_host, &row.node.name, what, limits.as_ref()).ok_or_else(|| no(admin::codes::BAD_ARGS, 400, "unknown change"))?;
     if matches!(what, "revoked" | "expired") {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        sa::set_inbox_state(&conn, &row.id, "ended", now()).map_err(db_err)?;
+        let node = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            sa::set_inbox_state(&conn, &row.id, "ended", now()).map_err(db_err)?;
+            row.node_id.as_deref().and_then(|id| store::node_by_id(&conn, id)).filter(|n| n.state != "revoked")
+        };
+        // The machine is no longer this server's (drill finding F-1): no new
+        // job goes there from now on, queued ones are cancelled, running ones
+        // end as the owner's revoke says (they finish), and then its node row
+        // goes, so the same machine shared again can enroll again.
+        if let Some(n) = node {
+            retire_shared_node(&format!("share:{}", row.id), &n)?;
+        }
     }
     tell_people(&format!("change:{}:{what}:{}", row.id, now()), &text);
     Ok(json!({"ok": true}))
+}
+
+/// A shared machine the owner took back: out of scheduling at once (paused
+/// as draining), its queued jobs cancelled; with nothing running its row
+/// goes now, else the retiring sweep removes it once the running jobs end
+/// (as "Use compute from this machine" off does).
+fn retire_shared_node(by: &str, n: &store::NodeRow) -> R<()> {
+    let t = now();
+    let (cancelled, running) = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let mut cancelled = Vec::new();
+        for j in store::jobs_in_states(&conn, &n.id, &["queued"]) {
+            let _ = store::set_job_state(&conn, &j.id, k2_core::compute::proto::frames::JobState::Cancelled, Some("share_revoked"), None, t);
+            cancelled.push(j.id);
+        }
+        (cancelled, store::jobs_in_states(&conn, &n.id, store::ACTIVE_STATES).len())
+    };
+    for id in &cancelled {
+        crate::compute_ws::finalize(id);
+    }
+    if running == 0 {
+        crate::compute_routes::remove_now(by, n)?;
+        return Ok(());
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    store::set_controller_pause(&conn, &n.id, Some("draining"), by, t).map_err(db_err)?;
+    store::record_event(&conn, by, "retire", Some(&n.id), None, None, json!({"name": n.name, "running": running, "queuedCancelled": cancelled.len(), "why": "share_revoked"}));
+    compute::access::mark_retiring_at(&compute::access::retiring_path(), &n.id, by, t).map_err(db_err)?;
+    Ok(())
 }
 
 /// Owner: the partner accepted. Only an offer this server sent to that

@@ -616,9 +616,6 @@ fn changes_and_leaving() {
     t.owner(|| on_mirror(&node, &[row("active")]));
     assert_eq!(t.owner(|| offer_row(&oid)).state, "active");
     // The partner joined (its node row).
-    // Placement only ever looks at nodes a workspace holds a grant on
-    // (compute_place: "only nodes this workspace holds a grant on"), so no
-    // grant means no workspace's job lands there.
     let nid = format!("n-{}", crypto::random_id().unwrap());
     t.partner(|| {
         let h = k2_core::db::shared();
@@ -1032,4 +1029,123 @@ fn an_unreachable_peer_is_not_too_old() {
     assert_eq!(peer_answer(404, scodes::NO_OPEN_OFFER, ""), PeerAnswer::Refused);
     assert_eq!(peer_answer(409, scodes::OFFERS_OFF, ""), PeerAnswer::Refused);
     assert_eq!(peer_answer(429, scodes::TOO_MANY_OFFERS, ""), PeerAnswer::Refused);
+}
+
+/// A job of workspace `ws` on node `node`, in `state` (the Plan shape as
+/// compute_displace_tests builds it).
+fn a_job(conn: &rusqlite::Connection, id: &str, node: &str, ws: &str, state: &str) {
+    use k2_core::compute::proto::frames::{JobLimits, Plan};
+    let plan = Plan {
+        class: None,
+        session_id: None,
+        est_secs: None,
+        est_p90_secs: None,
+        ws_max_running: None,
+        job_id: id.into(),
+        node_id: node.into(),
+        workspace_id: ws.into(),
+        workspace_label: ws.into(),
+        requested_by: format!("agent:{ws}"),
+        argv: vec!["true".into()],
+        env: BTreeMap::new(),
+        cwd: None,
+        limits: JobLimits { max_secs: 3600, cpu_millis: Some(1000), mem_bytes: Some(1 << 30), disk_bytes: 1, log_cap_bytes: 1 },
+        src: None,
+        exclusive: false,
+        created_at: 1,
+        needs: Vec::new(),
+        artifacts: Vec::new(),
+        stall_secs: None,
+        secret_env: Vec::new(),
+        tier: None,
+        cache: None,
+        src_path: None,
+        submitter: None,
+        submitter_max_running: None,
+        packages: Vec::new(),
+        git_access: Vec::new(),
+        receipt_v: None,
+        gpu: None,
+        gpu_mem: None,
+        cache_commit: None,
+        cache_ref: None,
+        setup: Vec::new(),
+        cpus_burst: None,
+        provenance: None,
+        network: None,
+        userns: false,
+        no_addr_filter: false,
+        with: Vec::new(),
+    };
+    store::insert_job(conn, &store::NewJob { plan: &plan, client_job_id: id, session_id: None, request_sha256: "h", detach: false, retry_interrupted: false, ctl: Default::default() })
+        .expect("insert job");
+    conn.execute("UPDATE compute_jobs SET state = ?2 WHERE id = ?1", rusqlite::params![id, state]).expect("state");
+}
+
+/// The partner's node for offer `oid`, joined and active (its id).
+fn joined(t: &Two, oid: &str, node_key: &SigningKey) -> String {
+    t.partner(|| owner_accept(oid, Some("none"))).unwrap();
+    t.owner(|| try_assign(oid)).unwrap();
+    let nid = format!("n-{}", crypto::random_id().unwrap());
+    t.partner(|| {
+        let h = k2_core::db::shared();
+        let binding = sa::inbox(&h.lock(), oid).unwrap().code_binding.unwrap();
+        let (r, e) = share_enrol(&binding, &node_key.fingerprint()).unwrap();
+        store::insert_pending_node(&h.lock(), &nid, &e.name, &node_key.fingerprint(), &node_key.spki_pem(), &BTreeMap::new(), "share", "000000", 5).unwrap();
+        share_enrolled(&nid, &r);
+        assert_eq!(store::node_by_id(&h.lock(), &nid).unwrap().state, "active");
+    });
+    nid
+}
+
+/// F-1: the owner revokes with nothing running on the partner's side: the
+/// partner's node row goes at once, so the same machine shared again can
+/// enroll again.
+#[test]
+fn a_revoke_retires_the_partners_node_row() {
+    let _c = compute_on();
+    let t = two();
+    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let nid = joined(&t, &oid, &node_key);
+    t.owner(|| notify_change(&node, PARTNER, "revoked", None));
+    t.partner(|| {
+        let h = k2_core::db::shared();
+        assert_eq!(sa::inbox(&h.lock(), &oid).unwrap().state, "ended");
+        assert_eq!(store::node_by_id(&h.lock(), &nid).unwrap().state, "revoked", "the partner's node row goes with the share");
+        assert!(store::live_node_by_fp(&h.lock(), &node_key.fingerprint()).is_none(), "so the same machine can enroll again");
+    });
+}
+
+/// F-1 (the Steward's condition): with a job running there, the revoke
+/// takes the node out of scheduling at once (paused as draining, before
+/// anything else), cancels the queued job, and leaves the running one to
+/// finish, as the owner's revoke says; the row goes when it ends.
+#[test]
+fn a_revoke_stops_new_jobs_and_lets_the_running_one_finish() {
+    let _c = compute_on();
+    // The retiring set is a file under the K2 home: a temp one here.
+    let home = k2_core::test_env::short_tmp(format!("k2f1{}", &uuid::Uuid::new_v4().simple().to_string()[..10]));
+    std::fs::create_dir_all(&home).unwrap();
+    let _k5 = k2_core::test_env::EnvVar::remove("K5_HOME_OVERRIDE");
+    let _k2 = k2_core::test_env::EnvVar::set("K2_HOME_OVERRIDE", &home);
+    let t = two();
+    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let nid = joined(&t, &oid, &node_key);
+    let ws = t.partner(|| workspace("w", false, false));
+    t.partner(|| {
+        let h = k2_core::db::shared();
+        a_job(&h.lock(), "j-run", &nid, &ws, "running");
+        a_job(&h.lock(), "j-queued", &nid, &ws, "queued");
+    });
+    t.owner(|| notify_change(&node, PARTNER, "revoked", None));
+    t.partner(|| {
+        let h = k2_core::db::shared();
+        let n = store::node_by_id(&h.lock(), &nid).unwrap();
+        assert_eq!(n.controller_pause.as_deref(), Some("draining"), "out of scheduling at once: no new job goes there");
+        assert_eq!(store::job_by_id(&h.lock(), "j-queued").unwrap().state, k2_core::compute::proto::frames::JobState::Cancelled.as_str(), "the queued job is cancelled");
+        assert_eq!(store::job_by_id(&h.lock(), "j-run").unwrap().state, k2_core::compute::proto::frames::JobState::Running.as_str(), "the running job finishes");
+        assert!(compute::access::retiring_at(&compute::access::retiring_path()).contains_key(&nid), "the row goes once it ends");
+    });
 }

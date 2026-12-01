@@ -204,11 +204,13 @@
 6 K5 crates/k2-daemon/src/voice/routes.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 3 K5 crates/k2-core/src/tool_hook/admin_space.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 2 K5 crates/k2-daemon/src/sew_chat/home_gate.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
+1 K5 crates/k2-daemon/src/cross_brand_clients.rs keeper: the family name in the setting "Let other K5-family apps connect" (Rosson's name for it, in every brand), in the confirm hint
 1 K5 crates/k2-daemon/src/home_chat/routes.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 1 K5 crates/k2-daemon/src/sew/recording.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 1 K5 crates/k2-daemon/src/voice/bff.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 1 K5 crates/k2-daemon/src/voice/occupancy.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 1 K5 crates/k5-cli/src/families/voice.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design), as the shell CLI's voice lines do
+1 K5 src/renderer/components/Settings/shared/CrossBrandClientsRow.tsx keeper: the family name in the setting "Let other K5-family apps connect" (Rosson's name for it, in every brand)
 1 K5 crates/kessel-attest/src/verify.rs keeper: the repo's new name, AlakazamLabs/K5, in RENAMED_REPOS (a statement's source is compared with it; kessel-attest does not link k2-client)
 1 K5 crates/k2-brand/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
 1 K5 src/renderer/lib/k5-bridge/words.ts keeper: the K2 → K5 handover's words name the app that replaces this one; the bridge's renderer half is compiled only into brand k2 (VITE_K2_BRIDGE_SERVE, as Rust's cfg(k2_bridge_serve)), and brand k5 is the app it names

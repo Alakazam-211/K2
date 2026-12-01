@@ -42,6 +42,10 @@ export function TunnelPolicies({ isRemote, myRole }: { isRemote: boolean; myRole
               aria-label="Connect agents across servers"
             />
           </SettingRow>
+          {/* 0.46.20 (Rosson: beside the server connections): which other
+              brands' apps may sign in. The Owner's alone (the daemon refuses
+              anyone else); it asks to confirm both ways. */}
+          {myRole === 'owner' || myRole === null ? <CrossBrandClientsRow /> : null}
           <AllowRemoteInstructRow />
           <SettingRow
             settingId="k2-connect.public-api"
@@ -54,8 +58,6 @@ export function TunnelPolicies({ isRemote, myRole }: { isRemote: boolean; myRole
           <AgentsCanCreateConnectionsRow />
           <ConnectLoginIngressRow />
           <BootStatusPublicRow />
-          {/* 0.46.20: the Owner's alone (the daemon refuses anyone else). */}
-          {myRole === 'owner' || myRole === null ? <CrossBrandClientsRow /> : null}
         </>
       ) : (
         <SettingRow label="Only an admin can change these." hint="Ask the owner of this server if something here needs to change.">

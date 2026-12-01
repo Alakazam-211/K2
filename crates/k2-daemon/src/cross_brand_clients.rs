@@ -1,4 +1,5 @@
-//! Cross-brand sign-in (0.46.20): "Let other brands' apps sign in".
+//! Cross-brand sign-in (0.46.20): "Let other K5-family apps connect"
+//! (Settings → Policies, beside the server connections).
 //!
 //! Every brand of the app (ours, and each partner's white-label build) is
 //! the same code. A person who runs one brand's app can add a server of
@@ -191,7 +192,7 @@ pub fn check_write(partial: &mut serde_json::Value, currently_on: bool) -> Resul
             content_type: "application/json",
             body: serde_json::json!({ "error": {
                 "code": CONFIRM_REQUIRED,
-                "hint": concat!("turning this on needs the owner to confirm it in the ", product_name!(), " app: Settings → Connect → Sign-in from other apps"),
+                "hint": concat!("turning this on needs the owner to confirm it in the ", product_name!(), " app: Settings → Policies → Let other K5-family apps connect"),
             } })
             .to_string(),
         });

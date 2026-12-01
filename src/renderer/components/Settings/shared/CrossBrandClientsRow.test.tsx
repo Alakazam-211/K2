@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// 0.46.20: Settings → K2 Connect → Policies → "Let other brands' apps sign
-// in": off by default, reads and writes the daemon's `crossBrandClients`,
+// 0.46.20: Settings → K2 Connect → Policies → "Let other K5-family apps
+// connect" (beside the server connections): off by default, reads and writes the daemon's `crossBrandClients`,
 // and asks first both ways. Turning it on sends the confirm the daemon
 // requires; nothing is written before the person confirms.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,7 +38,7 @@ async function mount(on: boolean): Promise<HTMLElement> {
   return screen.getByRole('switch', { name: CROSS_BRAND_LABEL })
 }
 
-describe("Let other brands' apps sign in", () => {
+describe('Let other K5-family apps connect', () => {
   it('reads off, asks before turning on, and sends the confirm with the write', async () => {
     const toggle = await mount(false)
     expect(toggle.getAttribute('aria-checked')).toBe('false')

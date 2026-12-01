@@ -3,7 +3,9 @@ import { Button, Toggle } from '@/components/ui'
 import { SettingRow } from '../controls/SettingControls'
 import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
 
-// ── 0.46.20 — "Let other brands' apps sign in" (cross-brand sign-in) ──
+// ── 0.46.20 — "Let other K5-family apps connect" (cross-brand sign-in) ──
+// Rosson's name and place: Settings → K2 Connect → Policies, beside
+// "Connect agents across servers".
 // The daemon owns the switch (`crossBrandClients`, k2-daemon
 // cross_brand_clients.rs): Owner only, off by default, audited. On, the
 // server's /boot-status tells another brand's app where its own sign-in
@@ -16,7 +18,7 @@ import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
 
 export const CROSS_BRAND_KEY = 'crossBrandClients'
 export const CROSS_BRAND_CONFIRM_KEY = 'crossBrandClientsConfirmed'
-export const CROSS_BRAND_LABEL = 'Let other brands’ apps sign in'
+export const CROSS_BRAND_LABEL = 'Let other K5-family apps connect'
 export const CROSS_BRAND_HINT =
   'People can add this server in another brand’s app of the same family and sign in with their login here. Your logins and roles still decide what they can do. Off by default.'
 export const CROSS_BRAND_CONFIRM_ON =

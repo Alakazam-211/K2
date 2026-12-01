@@ -321,9 +321,44 @@ fn a_disagreement_is_one_log_line_and_never_turns_anything_off() {
     assert!(host.calls().iter().all(|c| c == "check"), "{:?}", host.calls());
     assert!(kc::asking(), "still asking");
     // The setting off: the tick sends nothing.
+    set_off_pending(false);
     let host = Stub::new();
     assert_eq!(tick_with(&host, false), None);
     assert!(host.calls().is_empty());
+    forget();
+}
+
+/// An off the helper didn't confirm (its disable failed): the setting is
+/// off at once, and the tick asks the helper again every minute until it
+/// confirms; then it asks nothing. A failed disable at boot is asked
+/// again the same way.
+#[test]
+fn an_unconfirmed_off_is_asked_again_by_the_tick() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    set_off_pending(false);
+    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
+    kc::set_owner_on(true, "test").unwrap();
+    let mut host = Stub::new();
+    host.answers.remove("disable");
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off" }));
+    assert_eq!(s, 200, "{v}");
+    assert!(v["helperError"].as_str().is_some_and(|e| e.contains("every minute")), "{v}");
+    assert!(!kc::owner_on(), "the setting is off at once");
+    assert_eq!(tick_with(&host, false), None);
+    assert_eq!(host.calls(), ["disable", "disable"], "the tick asks again");
+    host.answers.insert("disable", st(true, false, false));
+    tick_with(&host, false);
+    tick_with(&host, false);
+    assert_eq!(host.calls(), ["disable", "disable", "disable"], "confirmed: nothing more");
+    // Boot with the setting off and a disable that fails.
+    let mut host = Stub::new();
+    host.answers.insert("status", st(true, true, true));
+    host.answers.remove("disable");
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    tick_with(&host, false);
+    assert_eq!(host.calls(), ["status", "disable", "disable"]);
+    set_off_pending(false);
     forget();
 }
 

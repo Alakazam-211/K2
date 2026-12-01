@@ -155,6 +155,19 @@ struct Heard {
 
 static HEARD: Mutex<Heard> = Mutex::new(Heard { status: None, session_checks: None, at: 0 });
 
+/// The setting is off and the helper hasn't confirmed its unload yet (a
+/// `disable` that failed, or a helper that didn't answer): the tick asks
+/// again every minute until it does.
+static OFF_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn off_pending() -> bool {
+    OFF_PENDING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn set_off_pending(v: bool) {
+    OFF_PENDING.store(v, std::sync::atomic::Ordering::SeqCst);
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -239,9 +252,13 @@ pub(crate) fn boot_with(host: &dyn Host, setting_on: bool, sids: &[String], allo
             match host.badge("disable") {
                 Ok(v) => {
                     remember(&v, false);
+                    set_off_pending(false);
                     log_debug!("[agents] kernel checks: the setting is off; unloaded at boot");
                 }
-                Err(e) => log_debug!("[agents] WARN kernel checks: disable at boot: {e}"),
+                Err(e) => {
+                    set_off_pending(true);
+                    log_debug!("[agents] WARN kernel checks: disable at boot: {e} (asked again every minute)");
+                }
             }
         }
         forget();
@@ -287,7 +304,20 @@ pub fn spawn_tick() {
 }
 
 pub(crate) fn tick_with(host: &dyn Host, setting_on: bool) -> Option<String> {
-    if !setting_on || host.helper_ok().is_err() {
+    if !setting_on {
+        if off_pending() && host.helper_ok().is_ok() {
+            match host.badge("disable") {
+                Ok(_) => {
+                    set_off_pending(false);
+                    log_debug!("[agents] kernel checks: the setting is off; the helper confirmed the unload");
+                }
+                Err(e) => log_debug!("[agents] WARN kernel checks: disable: {e} (asked again in a minute)"),
+            }
+        }
+        forget();
+        return None;
+    }
+    if host.helper_ok().is_err() {
         forget();
         return None;
     }
@@ -627,6 +657,7 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
             },
             Err(_) => None,
         };
+        set_off_pending(helper.is_some());
         if let Err(e) = kc::set_owner_on(false, &who.audit_user()) {
             audit(who, format!("failed {from}->off: {e}"), ingress);
             return refuse(500, "write_failed", e);
@@ -635,7 +666,7 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
         audit(who, format!("{from}->off"), ingress);
         let mut v = json!({ "ok": true, "on": false, "changed": from == "on", "row": row_now(None) });
         if let Some(e) = helper {
-            v["helperError"] = format!("the root helper didn't confirm the unload ({e}); it is unloaded at the next daemon start").into();
+            v["helperError"] = format!("the root helper didn't confirm the unload ({e}); K2 asks it again every minute and at the next daemon start").into();
         }
         return answer(200, v);
     }
@@ -655,6 +686,7 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
         audit(who, format!("failed {from}->on: {e}"), ingress);
         return refuse(500, "write_failed", e);
     }
+    set_off_pending(false);
     let mut last = match host.badge("enable") {
         Ok(v) => v,
         Err(e) => {

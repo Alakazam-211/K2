@@ -101,13 +101,13 @@ bite "links: an Owner login gets one" "$C" \
     "(Role::Owner, Role::Admin | Role::Member | Role::VoiceChat)" "(Role::Owner, _)" \
     k2-daemon login_reset_routes::tests::no_link_for_an_owner_and_no_admin_for_an_admin
 bite "links: an agent makes one" "$R" \
-    'Who::Agent { .. } | Who::Shell { .. } => Err(refusal(' 'Who::Agent { .. } | Who::Shell { .. } if false => Err(refusal(' \
+    'Who::Agent { .. } | Who::Shell { .. } => Err(refusal(' 'Who::Agent { .. } | Who::Shell { .. } => Ok(Maker { label: "agent".into(), role: Role::Owner, login: None }), Who::Wrong if false => Err(refusal(' \
     k2-daemon login_reset_routes::tests::only_a_person_who_is_an_owner_or_admin_makes_one
 bite "links: the owner token makes one without this computer's check" "$R" \
     'if let Err(r) = crate::connect_users_routes::owner_login_gate("reset-link", &target, req.confirm_token.as_deref()) {' 'if let Err(r) = Ok::<(), CliResponse>(()) {' \
     k2-daemon login_reset_routes::tests::making_one_needs_the_makers_presence
 bite "links: a login makes one without its password" "$R" \
-    "cu::LoginOutcome::BadCreds => {" "cu::LoginOutcome::BadCreds if false => {" \
+    "match cu::check_and_record(login, pw) {" "match cu::LoginOutcome::Ok {" \
     k2-daemon login_reset_routes::tests::making_one_needs_the_makers_presence
 bite "links: a link works twice" "$C" \
     "let found = s.links.iter().position(|l| l.hash == hash).map(|i| s.links.remove(i));" "let found = s.links.iter().position(|l| l.hash == hash).map(|i| s.links[i].clone());" \

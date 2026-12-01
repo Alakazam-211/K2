@@ -554,6 +554,7 @@ pub(crate) fn resolve_host_spawn(
         audit_via: Some(format!("v1:{}", sanitize_id(&principal.display_id()))),
         opened_by_person: false,
         opened_by_member: false,
+        member_login: None,
     };
     (spawn, plan, model_decision)
 }

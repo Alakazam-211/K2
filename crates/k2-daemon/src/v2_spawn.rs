@@ -245,6 +245,12 @@ pub struct SpawnRequest {
     /// are unchanged. `#[serde(skip)]`: never off the wire.
     #[serde(skip)]
     pub opened_by_member: bool,
+    /// 0.46.20: the Member's username when `opened_by_member` (`""` when
+    /// the door couldn't name it: fail closed). A Member reattaches or
+    /// replaces only a session it may use and owns ([`member_live_check`]).
+    /// `#[serde(skip)]`: never off the wire.
+    #[serde(skip)]
+    pub member_login: Option<String>,
 }
 
 /// A Member login asked for a new plain shell tab (0.46.20).
@@ -257,6 +263,25 @@ pub const SHELL_TAB_NEEDS_ADMIN_WORDS: &str = "opening a shell tab, or typing in
 
 fn shell_tab_needs_admin_body() -> String {
     serde_json::json!({ "error": SHELL_TAB_NEEDS_ADMIN_WORDS, "code": SHELL_TAB_NEEDS_ADMIN }).to_string()
+}
+
+/// The Member check on a live session under the requested key, before
+/// v2 spawn reattaches it or stops it to start another: a Member may
+/// reattach only a session it may use (its own, or an agent session), and
+/// replace (stop) only a session it owns. `None`: not a Member, nothing
+/// live, or allowed.
+pub(crate) fn member_live_check(req: &SpawnRequest, existing: &DaemonPtySession, alive: bool, matches: bool) -> Option<HandlerResult> {
+    let user = req.member_login.as_deref().filter(|_| req.opened_by_member)?;
+    if !alive {
+        return None;
+    }
+    let may_use = crate::session_origin::member_may_type(user, &existing.session_id, existing.program.as_deref());
+    let may_replace = matches || crate::session_origin::owns(user, &existing.session_id);
+    if may_use && may_replace {
+        return None;
+    }
+    log_debug!("[v2-spawn] refused agent={}: a Member names a live session it may not use", req.agent_name);
+    Some(shell_tab_needs_admin())
 }
 
 /// The refusal a Member gets for a new shell (any session door) or for
@@ -685,7 +710,7 @@ pub fn handle_v2_spawn(body: &[u8]) -> HandlerResult {
 /// prd-env-to-vault-v1). A Member login may spawn, but a reference in its
 /// env never resolves as the owner's choice.
 pub fn handle_v2_spawn_as(body: &[u8], owner_set_env: bool) -> HandlerResult {
-    spawn_from_body(body, owner_set_env, false, false)
+    spawn_from_body(body, owner_set_env, false, None)
 }
 
 /// The `/cli/sessions/v2/spawn` route: [`handle_v2_spawn_as`] for a
@@ -694,10 +719,17 @@ pub fn handle_v2_spawn_as(body: &[u8], owner_set_env: bool) -> HandlerResult {
 /// `admin_or_owner`: the owner token or an Owner or Admin login; anyone
 /// else (a Member) opens no new shell tab ([`shell_tab_needs_admin`]).
 pub fn handle_v2_spawn_person(body: &[u8], owner_set_env: bool, admin_or_owner: bool) -> HandlerResult {
-    spawn_from_body(body, owner_set_env, true, !admin_or_owner)
+    handle_v2_spawn_login(body, owner_set_env, (!admin_or_owner).then(String::new))
 }
 
-fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool, opened_by_member: bool) -> HandlerResult {
+/// [`handle_v2_spawn_person`] naming the Member: `member_login` is the
+/// username of a login below Admin (`None`: the owner token or an Owner or
+/// Admin login).
+pub fn handle_v2_spawn_login(body: &[u8], owner_set_env: bool, member_login: Option<String>) -> HandlerResult {
+    spawn_from_body(body, owner_set_env, true, member_login)
+}
+
+fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool, member_login: Option<String>) -> HandlerResult {
     let mut req: SpawnRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => {
@@ -714,7 +746,8 @@ fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool, ope
         req.owner_env = req.env.clone().unwrap_or_default();
     }
     req.opened_by_person = opened_by_person;
-    req.opened_by_member = opened_by_person && opened_by_member;
+    req.opened_by_member = opened_by_person && member_login.is_some();
+    req.member_login = if opened_by_person { member_login } else { None };
     spawn_session(req)
 }
 
@@ -1068,6 +1101,12 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         let alive = existing.is_child_alive();
         let matches =
             alive && live_program_matches(existing.program.as_deref(), command.as_deref());
+        // 0.46.20: a Member never reattaches, nor stops to replace, a live
+        // session it may not use or doesn't own; checked before anything
+        // under the key is touched.
+        if let Some(refused) = member_live_check(&req, existing, alive, matches) {
+            return refused;
+        }
         if !matches {
             log_debug!(
                 "[v2-spawn] evicting session for agent={} alive={} live_program={:?} expected={:?}",
@@ -2325,6 +2364,7 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
         audit_via: None,
         opened_by_person: false,
         opened_by_member: false,
+        member_login: None,
     })
 }
 

@@ -219,6 +219,7 @@ pub(crate) fn resolve_spawn(
         audit_via: Some(format!("v1:{}", sanitize_id(&principal.display_id()))),
         opened_by_person: false,
         opened_by_member: false,
+        member_login: None,
     })
 }
 
@@ -905,6 +906,7 @@ pub(crate) fn resolve_workspace_mirror_with_argv(
         audit_via: Some(format!("v1:{}", sanitize_id(&principal.display_id()))),
         opened_by_person: false,
         opened_by_member: false,
+        member_login: None,
     })
 }
 

@@ -73,6 +73,10 @@ pub async fn serve_session_events_connection(
     // below so a revoked connect-user is dropped from this live event
     // stream within seconds (mirrors the grid-WS re-auth heartbeat).
     let token = params.get("token").cloned().unwrap_or_default();
+    // 0.46.20: a login below Admin (Member, Voice & Chat) gets the session
+    // frames of what it may use only (`session_origin::member_may_see_event`).
+    let member = crate::session_origin::below_admin_login(Some(token.as_str()));
+    let mut member_hidden: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     // 0.39.7: stream borrowed (was owned). See events.rs.
     // Empty / missing `path` = the APP-LEVEL subscriber (0.39.39 #675). It is
@@ -469,6 +473,13 @@ pub async fn serve_session_events_connection(
                         }
                         if !person_may_see(&event, person.as_deref()) || !login_may_see(&event, login.as_deref()) {
                             continue;
+                        }
+                        // 0.46.20: a login below Admin never sees other
+                        // people's shell tabs (ids, keys, titles).
+                        if let Some(user) = member.as_deref() {
+                            if !crate::session_origin::member_may_see_event(user, &event, &mut member_hidden) {
+                                continue;
+                            }
                         }
                         if send_json(&mut write, &event).await.is_err() {
                             break;

@@ -202,6 +202,10 @@ pub fn member_may_start(program: Option<&str>, through_shell: bool) -> bool {
 }
 
 fn is_agent_cli_name(name: &str) -> bool {
+    // `cursor` is the Cursor editor's launcher, not an agent tab.
+    if name.eq_ignore_ascii_case("cursor") {
+        return false;
+    }
     k2_core::workspace_session_handles::is_harness_command(Some(name)) || k2_core::terminal::agent_spawn_guard::is_agent_cli(name)
 }
 
@@ -251,18 +255,27 @@ fn refuse() -> crate::cli_response::CliResponse {
 /// routes that read or describe one session by `id` (or `session`).
 const SPAWN_ROUTES: &[&str] = &["/cli/terminal/spawn", "/cli/terminal/spawn-background"];
 const ONE_SESSION_GETS: &[&str] = &["/cli/terminal/get-grid", "/cli/terminal/foreground-cmd", "/cli/terminal/exists"];
+/// Routes that act on the session named by `id` and/or `session` (query or
+/// form): every key present must name a session the Member may use.
+const BY_ID_OR_SESSION: &[&str] = &["/cli/sessions/resize", "/cli/sessions/label"];
+
+/// The keys a request may name a session by.
+const SESSION_KEYS: &[&str] = &["id", "session", "session_id", "sessionId", "agent_name"];
 
 /// The floor for the routes the generic door serves, before the handler
 /// runs: `Some` is the refusal for a login below Admin.
-/// - `/cli/terminal/spawn`, `spawn-background`: one bare agent CLI word;
+/// - `/cli/terminal/spawn`, `spawn-background`: one bare agent CLI word,
+///   under a key K2 makes (never a caller's `terminal-…` key);
 /// - `/cli/agents/launch`: an explicit `command` the same way (none: the
 ///   workspace's own agent);
 /// - `/cli/terminal/write`: only into a session it owns ([`owns`]);
 /// - reads and descriptions of one session (`terminal/read`, `classify`,
-///   `get-grid`, `foreground-cmd`, `exists`): only a session it may use.
+///   `get-grid`, `foreground-cmd`, `exists`) and `sessions/resize`,
+///   `sessions/label`: only a session it may use (every key it names).
 pub fn terminal_gate(path: &str, token: Option<&str>, params: &HashMap<String, String>) -> Option<crate::cli_response::CliResponse> {
     let gated = SPAWN_ROUTES.contains(&path)
         || ONE_SESSION_GETS.contains(&path)
+        || BY_ID_OR_SESSION.contains(&path)
         || matches!(path, "/cli/agents/launch" | "/cli/terminal/write" | "/cli/terminal/read" | "/cli/terminal/classify");
     if !gated {
         return None;
@@ -270,34 +283,66 @@ pub fn terminal_gate(path: &str, token: Option<&str>, params: &HashMap<String, S
     let user = below_admin_login(token)?;
     let param = |k: &str| params.get(k).map(String::as_str).filter(|s| !s.trim().is_empty());
     let ok = match path {
-        p if SPAWN_ROUTES.contains(&p) => member_may_start(param("command"), true),
+        p if SPAWN_ROUTES.contains(&p) => {
+            member_may_start(param("command"), true) && !param("agent").is_some_and(|a| a.trim().starts_with("terminal-"))
+        }
         "/cli/agents/launch" => param("command").is_none_or(|c| member_may_start(Some(c), true)),
         "/cli/terminal/write" => param("id").and_then(SessionId::parse).is_some_and(|id| owns(&user, &id)),
         "/cli/terminal/read" | "/cli/terminal/classify" => {
             crate::terminal_routes::screen_session_id(params).is_some_and(|id| member_may_use(&user, &id))
+        }
+        p if BY_ID_OR_SESSION.contains(&p) => {
+            let named: Vec<&str> = ["id", "session"].iter().filter_map(|k| param(k)).collect();
+            !named.is_empty() && named.iter().all(|n| member_may_use_named(&user, n))
         }
         _ => param("id").is_some_and(|id| member_may_use_named(&user, id)),
     };
     (!ok).then(refuse)
 }
 
-/// The floor for a POST that names one session in its JSON body (`id`,
-/// `session`, `session_id`, `sessionId` or `agent_name`): terminal kill,
-/// kill-foreground, resize, scroll, set-focus, pin-size, lifecycle-write
-/// and v2 close/refresh. A login below Admin acts only on a session it may
-/// use; lifecycle-write (raw bytes) only on one it owns.
+/// The one key each body route acts on.
+fn acting_key(path: &str) -> &'static str {
+    match path {
+        "/cli/terminal/pin-size" => "session",
+        "/cli/sessions/v2/close" | "/cli/sessions/v2/refresh" => "agent_name",
+        _ => "id",
+    }
+}
+
+/// A session a request names, as one comparable string: a v2 key resolves
+/// to its live session's id; anything else is taken as given.
+fn resolve_named(named: &str) -> String {
+    let named = named.trim();
+    if SessionId::parse(named).is_some() {
+        return named.to_string();
+    }
+    crate::v2_session_map::lookup_by_agent_name(named).map(|s| s.session_id.to_string()).unwrap_or_else(|| named.to_string())
+}
+
+/// The floor for a POST that names one session in its JSON body: terminal
+/// kill, kill-foreground, resize, scroll, set-focus, pin-size,
+/// lifecycle-write and v2 close/refresh. A login below Admin acts only on a
+/// session it may use, checked on the key the route acts on ([`acting_key`]);
+/// lifecycle-write (raw bytes) only on one it owns. A body whose keys name
+/// different sessions is refused.
 pub fn body_session_gate(path: &str, token: Option<&str>, body: &[u8]) -> Option<crate::cli_response::CliResponse> {
     let user = below_admin_login(token)?;
     let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or(serde_json::Value::Null);
-    let named = ["id", "session", "session_id", "sessionId", "agent_name"]
+    let named: Vec<(&str, String)> = SESSION_KEYS
         .iter()
-        .find_map(|k| v.get(*k).and_then(serde_json::Value::as_str).map(str::to_string))
-        .unwrap_or_default();
-    let ok = if path == "/cli/terminal/lifecycle-write" {
-        SessionId::parse(named.trim()).is_some_and(|id| owns(&user, &id))
-    } else {
-        member_may_use_named(&user, &named)
-    };
+        .filter_map(|k| v.get(*k).and_then(serde_json::Value::as_str).map(|s| (*k, s.to_string())))
+        .collect();
+    let mut resolved: Vec<String> = named.iter().map(|(_, n)| resolve_named(n)).collect();
+    resolved.sort();
+    resolved.dedup();
+    let one_session = resolved.len() == 1;
+    let acting = named.iter().find(|(k, _)| *k == acting_key(path)).map(|(_, n)| n.clone());
+    let ok = one_session
+        && match (path, acting) {
+            (_, None) => false,
+            ("/cli/terminal/lifecycle-write", Some(id)) => SessionId::parse(id.trim()).is_some_and(|id| owns(&user, &id)),
+            (_, Some(n)) => member_may_use_named(&user, &n),
+        };
     (!ok).then(refuse)
 }
 
@@ -325,6 +370,13 @@ pub fn send_message_gate(token: Option<&str>, session_id: &str) -> Option<crate:
 pub fn stream_gate(token: Option<&str>, session: &str) -> Option<crate::cli_response::CliResponse> {
     let user = below_admin_login(token)?;
     (!member_may_use(&user, session)).then(refuse)
+}
+
+/// [`stream_gate`] for a stream's query (`?session=`): the grid, bytes
+/// and subscribe sockets (0.46.20: a login below Admin watches only a
+/// session it may use), before the upgrade.
+pub fn stream_gate_params(token: Option<&str>, params: &HashMap<String, String>) -> Option<crate::cli_response::CliResponse> {
+    stream_gate(token, params.get("session").map(String::as_str).unwrap_or(""))
 }
 
 /// Is `id` live in either list (a v2 session or a legacy terminal)?
@@ -374,7 +426,7 @@ pub fn note_person_spawn(status: &str, body: &str, opener_label: Option<&str>, d
 /// `sessions/lookup-by-agent` (a session it may not use answers as not
 /// live). Any other path, or anyone else: unchanged.
 pub fn filter_listing(path: &str, token: Option<&str>, resp: crate::cli_response::CliResponse) -> crate::cli_response::CliResponse {
-    if !matches!(path, "/cli/terminal/list-running" | "/cli/sessions/list-for-workspace" | "/cli/sessions/lookup-by-agent") {
+    if !matches!(path, "/cli/terminal/list-running" | "/cli/sessions/list-for-workspace" | "/cli/sessions/lookup-by-agent" | "/cli/companion/sessions" | "/cli/agents/running") {
         return resp;
     }
     let Some(user) = below_admin_login(token) else { return resp };
@@ -384,8 +436,8 @@ pub fn filter_listing(path: &str, token: Option<&str>, resp: crate::cli_response
     let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&resp.body) else { return resp };
     let key = |item: &serde_json::Value, k: &str| item.get(k).and_then(serde_json::Value::as_str).map(str::to_string);
     match path {
-        "/cli/terminal/list-running" | "/cli/sessions/list-for-workspace" => {
-            let k = if path == "/cli/terminal/list-running" { "terminalId" } else { "sessionId" };
+        "/cli/terminal/list-running" | "/cli/sessions/list-for-workspace" | "/cli/companion/sessions" | "/cli/agents/running" => {
+            let k = if path == "/cli/sessions/list-for-workspace" { "sessionId" } else { "terminalId" };
             if let Some(items) = v.as_array_mut() {
                 items.retain(|item| key(item, k).is_some_and(|id| member_may_use(&user, &id)));
             }
@@ -400,6 +452,29 @@ pub fn filter_listing(path: &str, token: Option<&str>, resp: crate::cli_response
         }
     }
     crate::cli_response::CliResponse { body: v.to_string(), ..resp }
+}
+
+/// May the login below Admin `user` see this `/cli/sessions/events` frame?
+/// A session added that it may not use is left out, and its key kept in
+/// `hidden` so its removal is left out too; a rename is shown only for a
+/// live session it may use. Every other frame: unchanged.
+pub fn member_may_see_event(user: &str, event: &crate::session_events::SessionEvent, hidden: &mut std::collections::HashSet<String>) -> bool {
+    use crate::session_events::SessionEvent;
+    match event {
+        SessionEvent::SessionAdded { session_id, agent_name, .. } => {
+            let ok = member_may_use(user, session_id);
+            if !ok {
+                hidden.insert(agent_name.clone());
+            }
+            ok
+        }
+        SessionEvent::SessionRemoved { agent_name, .. } => !hidden.remove(agent_name),
+        SessionEvent::SessionRenamed { pane_group_id, .. } => pane_group_id
+            .as_deref()
+            .and_then(|p| crate::v2_session_map::lookup_by_agent_name(&format!("tab-{p}")))
+            .is_some_and(|s| member_may_type(user, &s.session_id, s.program.as_deref())),
+        _ => true,
+    }
 }
 
 /// `/cli/terminal/compose-history` for a login below Admin: only the lines
@@ -751,7 +826,7 @@ mod tests {
             "/cli/sessions/v2/close",
             "/cli/sessions/v2/refresh",
         ] {
-            let body = |id: &SessionId| serde_json::json!({ "id": id.to_string(), "session": id.to_string(), "cols": 80, "rows": 24 }).to_string();
+            let body = |id: &SessionId| serde_json::json!({ "id": id.to_string(), "session": id.to_string(), "agent_name": id.to_string(), "cols": 80, "rows": 24 }).to_string();
             refused(body_session_gate(path, Some(&p.member), body(&admins).as_bytes()));
             refused(body_session_gate(path, Some(&p.voice), body(&admins).as_bytes()));
             assert!(body_session_gate(path, Some(&p.member), body(&mine).as_bytes()).is_none(), "{path}: its own");
@@ -782,5 +857,106 @@ mod tests {
         assert_eq!(v["items"][0]["author"], "mo", "{v}");
         forget(&admins);
         forget(&mine);
+    }
+
+    /// N1: each body route is checked on the key it acts on, and a body
+    /// whose keys name different sessions is refused (a decoy id never
+    /// opens another person's tab).
+    #[test]
+    fn shell_floor_body_routes_check_the_key_they_act_on() {
+        let p = people();
+        let mine = SessionId::new();
+        record_opener(mine.clone(), "login:mo", Door::Create);
+        let admins = SessionId::new();
+        record_opener(admins.clone(), "login:ada", Door::Create);
+        let gate = |path: &str, body: serde_json::Value| body_session_gate(path, Some(&p.member), body.to_string().as_bytes());
+        // close/refresh act on agent_name: a decoy id of its own is refused.
+        for path in ["/cli/sessions/v2/close", "/cli/sessions/v2/refresh"] {
+            refused(gate(path, serde_json::json!({ "id": mine.to_string(), "agent_name": "tab-someone-elses", "force": true })));
+            refused(gate(path, serde_json::json!({ "agent_name": "tab-someone-elses" })));
+            refused(gate(path, serde_json::json!({ "id": mine.to_string() })));
+        }
+        // pin-size acts on session: a decoy id is refused, its own session passes.
+        refused(gate("/cli/terminal/pin-size", serde_json::json!({ "id": mine.to_string(), "session": admins.to_string(), "cols": 40 })));
+        assert!(gate("/cli/terminal/pin-size", serde_json::json!({ "session": mine.to_string(), "cols": 40 })).is_none(), "its own");
+        refused(gate("/cli/terminal/pin-size", serde_json::json!({ "id": mine.to_string(), "cols": 40 })));
+        // The id routes: their own body passes, a mismatched second key is refused.
+        assert!(gate("/cli/terminal/kill", serde_json::json!({ "id": mine.to_string() })).is_none());
+        refused(gate("/cli/terminal/kill", serde_json::json!({ "id": mine.to_string(), "session": admins.to_string() })));
+        forget(&mine);
+        forget(&admins);
+    }
+
+    /// N2 (terminal spawn) and N3 (resize, label): a Member never names a
+    /// `terminal-…` key, and resize/label check every key they name.
+    #[test]
+    fn shell_floor_caller_keys_and_resize_label() {
+        let p = people();
+        refused(terminal_gate("/cli/terminal/spawn", Some(&p.member), &params(&[("command", "claude"), ("agent", "terminal-0123abcd")])));
+        assert!(terminal_gate("/cli/terminal/spawn", Some(&p.member), &params(&[("command", "claude"), ("agent", "helper")])).is_none());
+        assert!(terminal_gate("/cli/terminal/spawn", Some(&p.admin), &params(&[("command", "bash"), ("agent", "terminal-0123abcd")])).is_none());
+        let mine = SessionId::new();
+        record_opener(mine.clone(), "login:mo", Door::Create);
+        let admins = SessionId::new();
+        record_opener(admins.clone(), "login:ada", Door::Create);
+        for path in ["/cli/sessions/resize", "/cli/sessions/label"] {
+            refused(terminal_gate(path, Some(&p.member), &params(&[("id", &admins.to_string())])));
+            refused(terminal_gate(path, Some(&p.member), &params(&[("session", &admins.to_string())])));
+            refused(terminal_gate(path, Some(&p.member), &params(&[("id", &mine.to_string()), ("session", &admins.to_string())])));
+            assert!(terminal_gate(path, Some(&p.member), &params(&[("id", &mine.to_string())])).is_none(), "{path}: its own");
+            assert!(terminal_gate(path, Some(&p.admin), &params(&[("id", &admins.to_string())])).is_none(), "{path}: an Admin");
+        }
+        forget(&mine);
+        forget(&admins);
+    }
+
+    /// N3: the session events a Member sees, and the two more listings.
+    #[test]
+    fn shell_floor_events_and_more_listings_leave_others_out() {
+        use crate::session_events::SessionEvent;
+        let p = people();
+        let admins = SessionId::new();
+        record_opener(admins.clone(), "login:ada", Door::Create);
+        let mine = SessionId::new();
+        record_opener(mine.clone(), "login:mo", Door::Create);
+        let added = |sid: &SessionId, key: &str| SessionEvent::SessionAdded {
+            workspace_path: "/w".into(),
+            pane_group_id: None,
+            agent_name: key.into(),
+            command: None,
+            args: Vec::new(),
+            session_id: sid.to_string(),
+            is_v2: true,
+            sandbox_backend: None,
+            label: None,
+            label_locked: false,
+        };
+        let removed = |key: &str| SessionEvent::SessionRemoved { workspace_path: "/w".into(), pane_group_id: None, agent_name: key.into() };
+        let mut hidden = std::collections::HashSet::new();
+        assert!(!member_may_see_event("mo", &added(&admins, "tab-a"), &mut hidden), "another person's session");
+        assert!(member_may_see_event("mo", &added(&mine, "tab-m"), &mut hidden), "its own");
+        assert!(!member_may_see_event("mo", &removed("tab-a"), &mut hidden), "the hidden one's removal");
+        assert!(member_may_see_event("mo", &removed("tab-m"), &mut hidden), "its own removal");
+        let renamed = SessionEvent::SessionRenamed { workspace_path: "/w".into(), pane_group_id: Some("no-such-pane".into()), title: "secret".into() };
+        assert!(!member_may_see_event("mo", &renamed, &mut hidden), "a title of a session it may not use");
+        // The companion list and agents/running: the others are left out.
+        let list = serde_json::json!([{ "terminalId": admins.to_string() }, { "terminalId": mine.to_string() }]).to_string();
+        for path in ["/cli/companion/sessions", "/cli/agents/running"] {
+            let r = filter_listing(path, Some(&p.member), crate::cli_response::CliResponse::ok_json(list.clone()));
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!(v.as_array().expect("array").len(), 1, "{path}: {v}");
+            let r = filter_listing(path, Some(&p.admin), crate::cli_response::CliResponse::ok_json(list.clone()));
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!(v.as_array().expect("array").len(), 2, "{path}: an Admin sees both");
+        }
+        forget(&admins);
+        forget(&mine);
+    }
+
+    /// The Cursor editor's launcher isn't an agent tab.
+    #[test]
+    fn shell_floor_cursor_is_not_an_agent_tab() {
+        assert!(!member_may_start(Some("cursor"), false));
+        assert!(member_may_start(Some("cursor-agent"), false));
     }
 }

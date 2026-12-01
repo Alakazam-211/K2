@@ -2565,6 +2565,11 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let params = super::http::parse_params(&path, &query);
+            if let Some(r) = crate::session_origin::stream_gate_params(super::http::extract_token(&query), &params) {
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             crate::sessions_ws::serve_session_subscribe_connection(
                 stream,
                 params,
@@ -2605,11 +2610,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let params = super::http::parse_params(&path, &query);
-            // 0.46.20: a login below Admin watches only a session it may use.
-            if let Some(r) = crate::session_origin::stream_gate(
-                super::http::extract_token(&query),
-                params.get("session").map(String::as_str).unwrap_or(""),
-            ) {
+            if let Some(r) = crate::session_origin::stream_gate_params(super::http::extract_token(&query), &params) {
                 let _ = stream.read(&mut buf).await;
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
@@ -2701,11 +2702,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let params = super::http::parse_params(&path, &query);
-            // 0.46.20: a login below Admin watches only a session it may use.
-            if let Some(r) = crate::session_origin::stream_gate(
-                super::http::extract_token(&query),
-                params.get("session").map(String::as_str).unwrap_or(""),
-            ) {
+            if let Some(r) = crate::session_origin::stream_gate_params(super::http::extract_token(&query), &params) {
                 let _ = stream.read(&mut buf).await;
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
@@ -3161,7 +3158,7 @@ async fn handle_one_request(
             let result = crate::folder_trust::with_person(person, || {
                 // 0.46.20: a new shell is the owner's and Admins' (a
                 // Member starts only an agent CLI; the same role test).
-                crate::v2_spawn::handle_v2_spawn_person(&body_bytes, owner_set_env, owner_set_env)
+                crate::v2_spawn::handle_v2_spawn_login(&body_bytes, owner_set_env, crate::session_origin::below_admin_login(super::http::extract_token(&query)))
             });
             // A v2 spawn says `reused` when it reattached; anything else is new.
             crate::session_origin::note_person_spawn(result.status, &result.body, opener.as_deref(), crate::session_origin::Door::V2Spawn, true);

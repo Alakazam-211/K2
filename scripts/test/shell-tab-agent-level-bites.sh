@@ -289,8 +289,8 @@ bite "C: a Member opens a new shell (the Member floor on v2 spawn)" "$S/v2_spawn
 # ── D: the Member floor on the terminal doors, and the Steward's list ─
 O=$S/session_origin.rs
 bite "D: terminal spawn starts a shell for a Member" "$O" \
-    '        p if SPAWN_ROUTES.contains(&p) => member_may_start(param("command"), true),' \
-    '        p if SPAWN_ROUTES.contains(&p) => true,' \
+    '            member_may_start(param("command"), true) && !param("agent")' \
+    '            true && !param("agent")' \
     "shell_floor_terminal_spawn_needs_an_admin_for_a_shell"
 bite "D: terminal create starts a shell for a Member" "$O" \
     '    (!(fresh && member_may_start(command, false))).then(refuse)' \
@@ -301,8 +301,8 @@ bite "D: a Member writes into an Admin's shell tab (terminal write)" "$O" \
     '        "/cli/terminal/write" => true,' \
     "shell_floor_a_member_cant_write_into_an_admins_shell_tab"
 bite "D: a Member writes into an Admin's terminal (lifecycle write)" "$O" \
-    '        SessionId::parse(named.trim()).is_some_and(|id| owns(&user, &id))' \
-    '        true' \
+    '("/cli/terminal/lifecycle-write", Some(id)) => SessionId::parse(id.trim()).is_some_and(|id| owns(&user, &id)),' \
+    '("/cli/terminal/lifecycle-write", Some(_id)) => true,' \
     "shell_floor_a_member_cant_write_into_an_admins_shell_tab"
 bite "D: a Member sends a message into an Admin's shell tab" "$O" \
     '        member_may_type(&user, &id, program.as_deref())
@@ -345,10 +345,8 @@ bite "D: a Member reads another's shell (one-session GETs)" "$O" \
     '        _ => true,' \
     "shell_floor_a_member_cant_read_or_disrupt_anothers_shell"
 bite "D: a Member disrupts another's shell (kill, resize, close…)" "$O" \
-    '        member_may_use_named(&user, &named)
-    };' \
-    '        true
-    };' \
+    '            (_, Some(n)) => member_may_use_named(&user, &n),' \
+    '            (_, Some(_n)) => true,' \
     "shell_floor_a_member_cant_read_or_disrupt_anothers_shell"
 bite "D: a Member watches another's shell (grid and byte streams)" "$O" \
     '    (!member_may_use(&user, session)).then(refuse)' \
@@ -426,6 +424,116 @@ bite "D: a shell tab posts in another project as the owner" "$S/project_group_ro
     '    let caller = match caller {
         Caller::Shell { project_id } if project_id.is_empty() => {' \
     "project_chat_is_for_member_agents_only"
+
+# ── E: the Steward's 2nd round (N1–N4) and the end-to-end call sites ──
+D=$S/routes/dispatcher.rs
+STREAM_TAIL='{
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
+            crate::sessions_'
+bite "E: v2 close and refresh act on the wrong key" "$O" \
+    '"/cli/sessions/v2/close" | "/cli/sessions/v2/refresh" => "agent_name",' \
+    '"/cli/sessions/v2/close" | "/cli/sessions/v2/refresh" => "id",' \
+    "shell_floor_body_routes_check_the_key_they_act_on"
+bite "E: a body naming two sessions passes" "$O" \
+    '    let one_session = resolved.len() == 1;' \
+    '    let one_session = !resolved.is_empty();' \
+    "shell_floor_body_routes_check_the_key_they_act_on"
+bite "E: a Member's v2 spawn replaces a live session it may not use" "$S/v2_spawn.rs" \
+    '    if may_use && may_replace {' \
+    '    if may_use || may_replace || true {' \
+    "e2e_group_create_and_spawn"
+bite "E: a Member names a terminal key" "$O" \
+    ' && !param("agent").is_some_and(|a| a.trim().starts_with("terminal-"))' \
+    '' \
+    "shell_floor_caller_keys_and_resize_label"
+bite "E: resize and label check one key only" "$O" \
+    '!named.is_empty() && named.iter().all(|n| member_may_use_named(&user, n))' \
+    '!named.is_empty() && named.iter().any(|n| member_may_use_named(&user, n))' \
+    "shell_floor_caller_keys_and_resize_label"
+bite "E: events show a Member another's session" "$O" \
+    '            let ok = member_may_use(user, session_id);' \
+    '            let ok = { let _ = member_may_use(user, session_id); true };' \
+    "shell_floor_events_and_more_listings_leave_others_out"
+bite "E: events show a Member a hidden session's removal" "$O" \
+    '        SessionEvent::SessionRemoved { agent_name, .. } => !hidden.remove(agent_name),' \
+    '        SessionEvent::SessionRemoved { agent_name, .. } => { let _ = hidden.remove(agent_name); true }' \
+    "shell_floor_events_and_more_listings_leave_others_out"
+bite "E: the companion and agents/running lists aren't filtered" "$O" \
+    ' | "/cli/companion/sessions" | "/cli/agents/running") {' \
+    ') {' \
+    "shell_floor_events_and_more_listings_leave_others_out"
+bite "E: cursor counts as an agent tab" "$O" \
+    '    if name.eq_ignore_ascii_case("cursor") {' \
+    '    if false {' \
+    "shell_floor_cursor_is_not_an_agent_tab"
+bite "E: a Member's env reaches its agent tab" "$S/v2_spawn.rs" \
+    '        cfg.env = canonical_resolved.as_ref().and_then(|r| r.env.clone()).map(|m| m.into_iter().collect()).unwrap_or_default();' \
+    '        let _ = &canonical_resolved;' \
+    "a_members_env_never_reaches_its_agent_tab"
+# The dispatcher call sites (N4): each loses its token, so its gate never fires.
+bite "E: dispatcher v2 spawn names no Member" "$D" \
+    'crate::v2_spawn::handle_v2_spawn_login(&body_bytes, owner_set_env, crate::session_origin::below_admin_login(super::http::extract_token(&query)))' \
+    'crate::v2_spawn::handle_v2_spawn_login(&body_bytes, owner_set_env, None)' \
+    "e2e_group_create_and_spawn"
+bite "E: dispatcher create gate" "$D" \
+    'crate::session_origin::create_gate(super::http::extract_token(&query), &body_bytes)' \
+    'crate::session_origin::create_gate(None, &body_bytes)' \
+    "e2e_group_create_and_spawn"
+bite "E: dispatcher generic gate (terminal spawn, resize, label)" "$D" \
+    '            // and reads, describes and lists only sessions it may use.
+            if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {' \
+    '            // and reads, describes and lists only sessions it may use.
+            if let Some(r) = crate::session_origin::terminal_gate(p, None, &params) {' \
+    "e2e_group_(create_and_spawn|close_refresh_pin_resize_label)"
+bite "E: dispatcher write gate" "$D" \
+    '            // 0.46.20: a login below Admin types only into its own sessions.
+            if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {' \
+    '            // 0.46.20: a login below Admin types only into its own sessions.
+            if let Some(r) = crate::session_origin::terminal_gate(p, None, &params) {' \
+    "e2e_group_write_send_grid"
+bite "E: dispatcher send-message gate" "$D" \
+    'crate::session_origin::send_message_gate(super::http::extract_token(&query), &session_id)' \
+    'crate::session_origin::send_message_gate(None, &session_id)' \
+    "e2e_group_write_send_grid"
+bite "E: dispatcher grid gate" "$D" \
+    "crate::session_origin::stream_gate_params(super::http::extract_token(&query), &params) $STREAM_TAIL""grid_ws" \
+    "crate::session_origin::stream_gate_params(None, &params) $STREAM_TAIL""grid_ws" \
+    "e2e_group_write_send_grid"
+bite "E: dispatcher read gate" "$D" \
+    '                if let Some(r) = crate::session_origin::terminal_gate(p, super::http::extract_token(&query), &params) {' \
+    '                if let Some(r) = crate::session_origin::terminal_gate(p, None, &params) {' \
+    "e2e_group_read_subscribe_events"
+bite "E: dispatcher subscribe gate" "$D" \
+    "crate::session_origin::stream_gate_params(super::http::extract_token(&query), &params) $STREAM_TAIL""ws::" \
+    "crate::session_origin::stream_gate_params(None, &params) $STREAM_TAIL""ws::" \
+    "e2e_group_read_subscribe_events"
+bite "E: dispatcher bytes gate" "$D" \
+    "crate::session_origin::stream_gate_params(super::http::extract_token(&query), &params) $STREAM_TAIL""bytes_ws" \
+    "crate::session_origin::stream_gate_params(None, &params) $STREAM_TAIL""bytes_ws" \
+    "e2e_group_read_subscribe_events"
+bite "E: the events socket doesn't filter" "$S/session_events_ws.rs" \
+    '                        if let Some(user) = member.as_deref() {' \
+    '                        if let Some(user) = member.as_deref().filter(|_| false) {' \
+    "e2e_group_read_subscribe_events"
+bite "E: dispatcher close gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/sessions/v2/close", super::http::extract_token(&query),' \
+    'crate::session_origin::body_session_gate("/cli/sessions/v2/close", None,' \
+    "e2e_group_close_refresh_pin_resize_label"
+bite "E: dispatcher refresh gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/sessions/v2/refresh", super::http::extract_token(&query),' \
+    'crate::session_origin::body_session_gate("/cli/sessions/v2/refresh", None,' \
+    "e2e_group_close_refresh_pin_resize_label"
+bite "E: dispatcher pin-size gate" "$D" \
+    'crate::session_origin::body_session_gate("/cli/terminal/pin-size", super::http::extract_token(&query),' \
+    'crate::session_origin::body_session_gate("/cli/terminal/pin-size", None,' \
+    "e2e_group_close_refresh_pin_resize_label"
+bite "E: dispatcher listing filter" "$D" \
+    'let resp = crate::session_origin::filter_listing(p, super::http::extract_token(&query), resp);' \
+    'let resp = crate::session_origin::filter_listing(p, None, resp);' \
+    "e2e_group_listings"
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

@@ -389,6 +389,8 @@ pub mod vmm_launch;
 pub mod session_token;
 // 0.46.18: how K2 started a session (a person's shell tab or an agent's).
 pub mod session_origin;
+#[cfg(test)]
+mod shell_floor_e2e_tests;
 /// Voice & Chat only shares (`/cli/shared*`, prd-voice-chat-only-members-v1).
 pub mod shared_routes;
 // Wave 0: caller-asserted workspace must never be identity (mail/DNS grants).

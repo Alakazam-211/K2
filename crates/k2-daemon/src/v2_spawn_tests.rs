@@ -1664,7 +1664,8 @@ fn spawn_with_a_command_is_not_refused_and_clears_the_closed_entry() {
 
 /// 0.46.20 (Rosson): a new shell tab needs an Admin or Owner login. A
 /// Member's is refused with what to do and nothing starts; an Admin's
-/// opens; a live shell tab a Member reattaches keeps running (reused).
+/// opens; a Member asking for that live tab is refused and it keeps
+/// running; the Admin reattaches it (reused).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shell_tab_needs_an_admin_and_a_live_one_keeps_running() {
     let _ = k2_core::db::init_for_tests();
@@ -1686,12 +1687,68 @@ async fn shell_tab_needs_an_admin_and_a_live_one_keeps_running() {
     let live = crate::v2_session_map::lookup_by_agent_name(&key).expect("registered");
     assert_eq!(crate::session_origin::of(&live.session_id), Some(crate::session_origin::SessionOrigin::PersonShellTab));
 
+    // A Member asking for the Admin's live shell tab is refused (it isn't
+    // theirs), and the tab keeps running, untouched.
     let r = handle_v2_spawn_person(&body, false, false);
-    assert_eq!(r.status, "200 OK", "a Member reattaches the live tab: {}", r.body);
+    assert_eq!(r.status, "403 Forbidden", "a Member asks for the Admin's live tab: {}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["code"], SHELL_TAB_NEEDS_ADMIN, "{v}");
+    assert!(live.is_child_alive(), "it keeps running");
+    let still = crate::v2_session_map::lookup_by_agent_name(&key).expect("still registered");
+    assert_eq!(still.session_id.to_string(), sid, "the same session");
+
+    // The Admin reattaches it.
+    let r = handle_v2_spawn_person(&body, true, true);
+    assert_eq!(r.status, "200 OK", "the Admin reattaches the live tab: {}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
     assert_eq!((v["reused"].as_bool(), v["sessionId"].as_str()), (Some(true), Some(sid.as_str())), "{v}");
     assert!(live.is_child_alive(), "it keeps running");
 
     crate::v2_session_map::unregister(&key);
     live.kill();
+}
+
+/// 0.46.20 S1: a Member's own env never reaches the agent tab it opens
+/// (PATH and all); an Admin's still does. The shim agent writes its env to
+/// a file in its folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_members_env_never_reaches_its_agent_tab() {
+    let _ = k2_core::db::init_for_tests();
+    let (home, ws) = clean_spawn_dir();
+    let shims = home.path().join("agent-shims-env");
+    std::fs::create_dir_all(&shims).expect("shim dir");
+    k2_core::test_env::write_executable(&shims.join("grok"), "#!/bin/sh\nenv > ./k2-env.out\nexec cat\n");
+    let _shim = k2_core::test_env::EnvVar::set("K2_TEST_AGENT_SHIM_DIR", &shims);
+    let env_of = |who: &str, member: Option<String>| -> String {
+        let dir = std::path::Path::new(&ws).join(who);
+        std::fs::create_dir_all(&dir).expect("folder");
+        let key = format!("tab-envfloor-{who}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let body = serde_json::json!({
+            "agent_name": key,
+            "cwd": dir.to_string_lossy(),
+            "command": "grok",
+            "env": { "K2_FLOOR_MARK": "from-the-caller" },
+        });
+        let r = handle_v2_spawn_login(body.to_string().as_bytes(), false, member);
+        assert_eq!(r.status, "200 OK", "{who}: {}", r.body);
+        let out = dir.join("k2-env.out");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let text = loop {
+            if let Ok(t) = std::fs::read_to_string(&out) {
+                if t.contains("PATH=") {
+                    break t;
+                }
+            }
+            assert!(std::time::Instant::now() < deadline, "{who}: the agent never wrote its env");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        if let Some(s) = crate::v2_session_map::unregister(&key) {
+            s.kill();
+        }
+        text
+    };
+    let member = env_of("member", Some("mo".to_string()));
+    assert!(!member.contains("K2_FLOOR_MARK"), "a Member's env never reaches the child");
+    let admin = env_of("admin", None);
+    assert!(admin.contains("K2_FLOOR_MARK=from-the-caller"), "an Admin's env still does");
 }

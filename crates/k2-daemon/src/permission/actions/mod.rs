@@ -33,6 +33,7 @@
 //! | `recording.rs` | 0.46.11 | `apps.recording` (its App requires recording, or its server reads transcripts; the owner only) |
 //! | `vault_send.rs` | 0.46.11 | `vault.send` (a person sends a person-given secret to an agent on another server for the agent, once or from now on) |
 //! | `vault_grant_server.rs` | 0.46.11 | `vault.grant-server` (share a server secret with the asking workspace, until removed) |
+//! | `vault_grant_compute.rs` | 0.46.20 | `vault.grant-compute` (one of the owner's secrets to the asking workspace's own compute jobs on one node; the owner, at the desktop) |
 //! | `approve.rs` | 0.46.13 | `approve.request` (+ `-off`): let the agent ask people for signed approvals |
 //! | `permission_approvers.rs` | 0.46.17 | `permission.approvers` (who agents' cards ask when the agent names no one) |
 //! | `postal.rs` | 0.46.16 | `postal.invite`, `postal.pair.accept`, `postal.link-p5` (Postal friend requests both ways, and linking p5; K2 presents them) |
@@ -88,6 +89,7 @@ pub(crate) mod vault;
 pub(crate) mod vault_accept_from;
 pub(crate) mod vault_incoming;
 pub(crate) mod vault_grant_server;
+pub(crate) mod vault_grant_compute;
 pub(crate) mod vault_owner_confirm;
 pub(crate) mod vault_send;
 pub(crate) mod workbench;
@@ -225,6 +227,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(vault_accept_from::actions());
     out.extend(test_guest_rooms::actions());
     out.extend(vault_grant_server::actions());
+    out.extend(vault_grant_compute::actions());
     out.extend(approve::actions());
     out.extend(permission_approvers::actions());
     out.extend(postal::actions());
@@ -269,6 +272,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(vault_accept_from::not_cardable());
     out.extend(test_guest_rooms::not_cardable());
     out.extend(vault_grant_server::not_cardable());
+    out.extend(vault_grant_compute::not_cardable());
     out.extend(approve::not_cardable());
     out.extend(permission_approvers::not_cardable());
     out.extend(postal::not_cardable());

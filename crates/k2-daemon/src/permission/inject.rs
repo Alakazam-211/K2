@@ -86,9 +86,11 @@ pub(crate) fn outcome_line(req: &PermissionRequest, now: i64) -> Option<String> 
                 Grant::Standing => format!("{setting} is now {on} for {scope}, {duration}."),
                 Grant::OneTime => {
                     let tail = if msg.trim().is_empty() { String::new() } else { format!(" {}", msg.trim()) };
-                    // A share that stays (`vault.grant-server`) is approved
-                    // once but lasts: its turn never says "once".
-                    let once = if req.action == super::actions::vault_grant_server::ACTION { "" } else { "once, " };
+                    // A share that stays (`vault.grant-server`,
+                    // `vault.grant-compute`) is approved once but lasts: its
+                    // turn never says "once".
+                    let stays = [super::actions::vault_grant_server::ACTION, super::actions::vault_grant_compute::ACTION];
+                    let once = if stays.contains(&req.action.as_str()) { "" } else { "once, " };
                     format!("{once}for {scope}.{tail}")
                 }
             };

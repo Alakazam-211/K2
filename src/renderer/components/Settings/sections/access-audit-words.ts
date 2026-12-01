@@ -89,6 +89,8 @@ const PERMISSION_WHAT: Record<string, string> = {
   'permission-note': 'added a note to a permission request',
   'permission-undo': 'turned a permission off again',
   'permission-switch': 'changed a permission switch',
+  // 0.46.20: an Allow on a `vault.grant-compute` card (the grant itself).
+  'vault-grant-compute': 'sent a secret to an agent’s compute jobs, from its card',
 }
 
 /** The outcome without a leading `ok`, split into words. */
@@ -283,6 +285,7 @@ const ACTION_WORDS: Record<string, string> = {
   'chat.manage': 'run chat and voice',
   'vault.manage': 'share server-wide secrets',
   'vault.move-approve': 'move secrets to another server',
+  'vault.grant-compute': 'give its compute jobs a secret',
   'gardens.manage': 'manage Gardens and data sources',
   'garden.proposal.approve': 'change a Garden',
   'garden.keep-mine': 'keep a Garden as its own',

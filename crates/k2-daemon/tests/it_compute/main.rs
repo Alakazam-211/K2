@@ -39,5 +39,6 @@ mod compute_rightsize_integration;
 #[cfg(unix)]
 mod compute_results_integration;
 mod compute_secret_integration;
+mod compute_secret_card_integration;
 mod compute_shared_integration;
 mod compute_share_integration;

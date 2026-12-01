@@ -449,7 +449,8 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 70;
 /// (`compute.node.pinned-only`).
 /// v29 = card tiers S5: "Refreshing another agent's chat" (`chat.refresh-other`).
 /// v30 = 0.46.20: "Removing a compute node" (`compute.node.remove`).
-pub const SKILL_VERSION_PERMISSIONS: u32 = 30;
+/// v31 = 0.46.20: "A secret for your compute jobs" (`vault.grant-compute`).
+pub const SKILL_VERSION_PERMISSIONS: u32 = 31;
 
 // ── Content checksumming ─────────────────────────────────────────────
 

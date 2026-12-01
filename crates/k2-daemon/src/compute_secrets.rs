@@ -412,7 +412,7 @@ pub(crate) fn not_granted(found: &[(Found, String, bool)], ws_handle: &str, node
     }
     // On a seat: the lane form (one grant for every node of the seat).
     let on_seat = if compute::ci_enabled() { lanes::seat_book().seats_with_node(&node.id).into_iter().find(|s| s.active) } else { None };
-    let target = match on_seat {
+    let target = match &on_seat {
         Some(s) => format!("{LANE_TOKEN}{}/{}", s.owner_id, s.lane),
         None => node.name.clone(),
     };
@@ -420,17 +420,39 @@ pub(crate) fn not_granted(found: &[(Found, String, bool)], ws_handle: &str, node
         .iter()
         .map(|(f, env, _)| format!("{CLI_NAME} vault grant {} --scope {} --to compute:{ws_handle}/{target} --as env --env-name {env}", f.secret_name, f.scope_arg))
         .collect();
-    Some(no(
+    // 0.46.20: on a node (not a lane) an agent with permission cards on asks
+    // on the `vault.grant-compute` card, one secret per card; the refusal
+    // names the first missing one, the node and a non-default env name.
+    let card = on_seat.is_none()
+        && crate::vault::workspace_id(ws_handle).is_some_and(|id| k2_core::permission::gate::enabled_for(&id));
+    let how = if card {
+        format!(
+            "Only a person can grant it: ask your owner on a card (the line below; {}), or ask them to run",
+            if missing.len() == 1 { "the owner allows it at the desktop" } else { "one card per secret, the owner allows each at the desktop" }
+        )
+    } else {
+        "Only a person can grant it; ask your owner to run".to_string()
+    };
+    let (first, first_env, _) = missing[0];
+    let mut r = no(
         scodes::NOT_GRANTED,
         403,
         format!(
-            "{} isn't granted to workspace {ws_handle}'s compute jobs on '{}'. Only a person can grant it; ask your owner to run: {}{}",
+            "{} isn't granted to workspace {ws_handle}'s compute jobs on '{}'. {how}: {}{}",
             missing.iter().map(|(f, _, _)| f.secret_name.as_str()).collect::<Vec<_>>().join(", "),
             node.name,
             cmds.join(" ; "),
             tenant_warning(node).map(|w| format!(". {w}")).unwrap_or_default()
         ),
-    ))
+    )
+    .with("secret", first.ask.name.clone());
+    if on_seat.is_none() {
+        r = r.with("node", node.name.clone());
+        if *first_env != k2_vault::delivery::default_env_name(&first.secret_name) {
+            r = r.with("envName", first_env.clone());
+        }
+    }
+    Some(r)
 }
 
 /// A node this server doesn't own (review B-L3): its machine's admin

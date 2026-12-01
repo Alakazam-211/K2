@@ -339,6 +339,10 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "vault.send",
     // 0.46.11: share a server secret with the asking workspace.
     "vault.grant-server",
+    // 0.46.20 (the Kessel Steward's card): one of the owner's secrets to the
+    // asking workspace's own compute jobs on one node (the owner, at the
+    // desktop).
+    "vault.grant-compute",
     // 0.46.11 (Rosson 2026-11-10): "Read call transcripts" (Owner).
     "voice.transcripts-read",
     // 0.46.12 (prd-linux-virtual-desktop-v1 LD-38): "Allow a virtual desktop".
@@ -1083,6 +1087,19 @@ pub(crate) const ROWS: &[Row] = &[
         params: &[("secret", &[ParamFrom::Response("/error/secret")]), ("as", &[ParamFrom::Response("/error/as")])],
         optional: &["as"],
         ..row(ask("vault.grant-server", Floor::Admin), code(403, crate::vault_routes::GRANT_OUT_OF_REACH), "/cli/vault/grant", POST)
+    },
+    // 0.46.20: `k2 compute run --secret NAME` on a node no grant covers
+    // (`secret_not_granted`, naming the first missing secret, the node and a
+    // non-default env name). A lane's refusal names no node: not this card.
+    Row {
+        params: &[
+            ("secret", &[ParamFrom::Response("/error/secret")]),
+            ("node", &[ParamFrom::Response("/error/node")]),
+            ("envName", &[ParamFrom::Response("/error/envName")]),
+        ],
+        optional: &["envName"],
+        needs: Some("/error/node"),
+        ..row(ask("vault.grant-compute", Floor::Owner), code(403, super::actions::vault_grant_compute::WALL_CODE), "/cli/compute/", ANY)
     },
     // ── Gardens and sources ────────────────────────────────────────────
     row(ask("gardens.manage", Floor::Admin), code(403, "person_only"), "/cli/sources/", ANY),
@@ -1922,6 +1939,8 @@ mod tests {
             (403, "POST", "/cli/compute/run", vec![], Some(json!({"node":"rig4","exclusive":true,"why":"bench"})), json!({"error":{"code":"exclusive_needs_grant","hint":"x"}}), "compute.ci"),
             // 0.46.11: --gpu where the grant lacks --gpu (auto: the node is in the refusal).
             (403, "POST", "/cli/compute/run", vec![], Some(json!({"gpu":{"vendor":"any","count":1}})), json!({"error":{"code":"gpu_needs_grant","hint":"x","node":"rig11"}}), "compute.gpu"),
+            // 0.46.20: --secret on a node no grant covers.
+            (403, "POST", "/cli/compute/run", vec![], Some(json!({"secrets":[{"name":"GH_TOKEN"}]})), json!({"error":{"code":"secret_not_granted","hint":"x","secret":"GH_TOKEN","node":"rig4"}}), "vault.grant-compute"),
             // Mobile dev (0.46.6): `k2 sim boot` with "Allow mobile devices" off.
             (403, "POST", "/cli/sim/boot", vec![], Some(json!({})), json!({"error":{"code":"sim_switch_off","hint":"x"},"code":"sim_switch_off"}), "sim.use"),
             // 0.46.12 (L8): `k2 desktop env` with "Allow a virtual desktop" off.
@@ -2037,6 +2056,31 @@ mod tests {
             }
             assert!(asked.contains(&a), "{a}: no captured wall teaches it");
         }
+    }
+
+    /// 0.46.20: `compute run --secret` on a node no grant covers ends with
+    /// the exact `vault.grant-compute` line (the owner's), with the env name
+    /// only when the refusal names one; a lane's refusal (no node) and the
+    /// node-side `*` refusal are no card's.
+    #[test]
+    fn a_compute_secret_refusal_names_the_grant_compute_card() {
+        let at = |path: &str, resp: Value| teach_of(403, "POST", path, &[], Some(json!({"secrets":[{"name":"GH_TOKEN"}]})), resp);
+        let p = at("/cli/compute/run", json!({"error":{"code":"secret_not_granted","hint":"x","secret":"GH_TOKEN","node":"rig4"}})).expect("taught");
+        assert_eq!(p["command"], "k2 permission request vault.grant-compute node=rig4 secret=GH_TOKEN --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["approvers"], "owner", "{p}");
+        let p = at("/cli/compute/run", json!({"error":{"code":"secret_not_granted","hint":"x","secret":"k2v://server/NPM","node":"rig4","envName":"NPM_TOKEN"}}))
+            .expect("taught");
+        assert_eq!(
+            p["command"],
+            "k2 permission request vault.grant-compute envName=NPM_TOKEN node=rig4 secret=k2v://server/NPM --why \"<what you need it for>\"",
+            "{p}"
+        );
+        // A retry of a job whose grant went away asks the same way.
+        let p = at("/cli/compute/retry", json!({"error":{"code":"secret_not_granted","hint":"x","secret":"GH_TOKEN","node":"rig4"}})).expect("taught");
+        assert_eq!(action_of(&p), "vault.grant-compute", "{p}");
+        // No node in the refusal (a lane's): it can't be requested here.
+        let p = at("/cli/compute/run", json!({"error":{"code":"secret_not_granted","hint":"x","secret":"GH_TOKEN"}})).expect("a refusal");
+        assert_eq!((p["requestable"].as_bool(), p.get("action")), (Some(false), None), "{p}");
     }
 
     /// 0.46.17: an agent's start level and DM recording end with the exact
@@ -2679,7 +2723,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 94);
+        assert_eq!(V1_ACTIONS.len(), 95);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

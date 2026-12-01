@@ -608,7 +608,10 @@ fn decide_one(
     // 2. The current state, on the stored values and the stored text.
     let ctx = present::ctx_of(req);
     if present::text_hash_of(registered.spec, &ctx) != req.text_hash {
-        return record(RequestState::Stale, Some("the card's wording changed after it was asked"), None);
+        // `vault.grant-compute`'s words name the secret as the vault has it
+        // now: say why (gone, off the list), not only that they changed.
+        let why = super::actions::vault_grant_compute::stale_why(&req.action, &ctx);
+        return record(RequestState::Stale, Some(why.as_deref().unwrap_or("the card's wording changed after it was asked")), None);
     }
     match registered.check_named(&ctx) {
         Check::AlreadyDone => {
@@ -694,7 +697,8 @@ fn decide_one(
                 || c == "rate_limited"
                 || c == LOOPBACK_ONLY
                 || c == REVEAL_NEEDS_SCREEN
-                || c == OWNER_IN_PERSON =>
+                || c == OWNER_IN_PERSON
+                || (c == crate::agent_access::DESKTOP_ONLY && req.action == super::actions::vault_grant_compute::ACTION) =>
         {
             store::revert_applying(req.id.as_str(), prior).map_err(|e| err(500, "db", e))?;
             let status = if c == "rate_limited" { 429 } else { 403 };

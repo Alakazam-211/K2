@@ -163,8 +163,11 @@ pub fn eligible(action: &str) -> bool {
 /// the desktop only: turning compute sharing on or accepting a share offer
 /// (`compute-trust` bound to `share-switch:…` / `share-accept:…`,
 /// `agent_access::presence::share_switch_desk`).
+/// So is the confirm of a `vault.grant-compute` card (a secret sent to
+/// compute jobs, the owner's at the desktop).
 pub fn desk_only(action: &str, secret: Option<&str>) -> bool {
-    action == k2_core::compute::trust::CONFIRM_TRUST && secret.is_some_and(crate::agent_access::presence::desk_only_bound)
+    (action == k2_core::compute::trust::CONFIRM_TRUST && secret.is_some_and(crate::agent_access::presence::desk_only_bound))
+        || crate::permission::actions::vault_grant_compute::desk_only_confirm(action, secret)
 }
 
 /// May `c` raise a phone card for `action` here? `Err` says why not.

@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest'
 import type { AuthAuditEvent } from './access-audit-api'
-import { auditDetail, auditFields, auditWhat, auditWho, auditWhoText, type DetailContext } from './access-audit-words'
+import { actionWords, auditDetail, auditFields, auditWhat, auditWho, auditWhoText, type DetailContext } from './access-audit-words'
 import { PRODUCT_NAME } from '@/lib/brand'
 
 function ev(event: string, outcome: string, user = 'owner'): AuthAuditEvent {
@@ -142,5 +142,13 @@ describe('a refused agent passport', () => {
   })
   it('leaves a named agent as it was', () => {
     expect(auditWho('agent:sales/s1', (w) => w)).toEqual({ name: 'sales', agent: true, session: 's1' })
+  })
+})
+
+describe('vault-grant-compute', () => {
+  it('an Allow on the card reads as a sentence, and the card names what it asks', () => {
+    const e = ev('vault-grant-compute', 'ok GH_TOKEN (ws:k2) to compute:k2/rig4 as env envName=GH_TOKEN card=pr_1 via=permission-card')
+    expect(auditWhat(e)).toBe('sent a secret to an agent’s compute jobs, from its card')
+    expect(actionWords('vault.grant-compute')).toBe('give its compute jobs a secret')
   })
 })

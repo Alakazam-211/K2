@@ -122,8 +122,19 @@ describe('Shared with you', () => {
     expect(screen.getByText('Your share: 1 job at a time.')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('Every workspace that uses compute'))
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
-    await waitFor(() => expect(m.acceptShared).toHaveBeenCalledWith(offer.id, 'all'))
+    await waitFor(() => expect(m.acceptShared).toHaveBeenCalledWith(offer.id, 'all', undefined))
     expect((await screen.findByTestId('compute-shared-notice')).textContent).toContain('connecting')
+  })
+
+  it('an offer an agent asked for says so and gives that workspace the machine', async () => {
+    const asked = { ...offer, workspaces: 'asked', workspaceId: 'ws-agent' }
+    m.fetchShared.mockResolvedValue({ offers: [asked], shared: [], offersIn: true, byAssign: true })
+    m.fetchShareSettings.mockResolvedValue({ byAssign: true, offersIn: true, seatRequestsIn: false })
+    m.acceptShared.mockResolvedValue({ note: 'z13flow is connecting.' })
+    render(<SharedWithYou />)
+    expect((await screen.findByTestId(`compute-shared-asked-${offer.id}`)).textContent).toContain('ws-agent')
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(m.acceptShared).toHaveBeenCalledWith(offer.id, 'this', 'ws-agent'))
   })
 
   it('declines, leaves, and turns offers off', async () => {

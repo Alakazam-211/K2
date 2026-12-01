@@ -359,29 +359,7 @@ fn day() -> String {
     chrono::Utc::now().format("%Y-%m-%d").to_string()
 }
 
-/// This server's label for nodes (`rosson.k2.dev`), or the host name.
-pub fn controller_label() -> String {
-    match k2_core::tunnel::config::load() {
-        Ok(cfg) if !cfg.subdomain.trim().is_empty() => {
-            let s = cfg.subdomain.trim();
-            if s.contains('.') {
-                s.to_string()
-            } else {
-                k2_core::tunnel::names::primary_host(&cfg, s)
-            }
-        }
-        _ => hostname(),
-    }
-}
-
-fn hostname() -> String {
-    k2_core::bg_proc::command("hostname")
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "this server".to_string())
-}
+pub use crate::compute_local::controller_label;
 
 /// A hello's rotation names the key the hello comes with (its new key).
 fn rot_names_new_key(rot: &frames::KeyRotation, node_fp: &str) -> bool {

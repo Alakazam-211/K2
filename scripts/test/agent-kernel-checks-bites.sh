@@ -4,7 +4,8 @@
 # tests that pin it, and expects them to FAIL; then the file is put back.
 # Run on a Linux compute node from a clean checkout:
 #   bash scripts/test/agent-kernel-checks-bites.sh
-# BITES=<word> runs only the bites whose name holds it (proto, root).
+# BITES=<regex> runs only the bites whose name matches it (grep -E: "^proto",
+# "^root", "^daemon (T-S5|T-S13)", "^core").
 # The log's first and last lines name the commit (git, or K2_BITES_COMMIT
 # where the checkout has no .git).
 # A bite's <old> may hold several edits, separated by a line "|||" in both
@@ -22,7 +23,7 @@ trap 'rm -rf "$TMP"' EXIT
 # bite <name> <file> <old> <new> <test filter regex> <package>
 bite() {
     local name="$1" file="$2" old="$3" new="$4" filter="$5" pkg="$6"
-    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    if [ -n "${BITES:-}" ] && ! printf '%s\n' "$name" | grep -qE -- "$BITES"; then return; fi
     cp "$file" "$TMP/bite.bak"
     if ! python3 - "$file" "$old" "$new" <<'PY'
 import sys

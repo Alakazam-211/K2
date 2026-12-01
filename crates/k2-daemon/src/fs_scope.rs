@@ -523,7 +523,12 @@ impl Reach {
     pub fn with_roots(roots: Vec<PathBuf>) -> Reach {
         let home = k2_core::paths::home_dir().unwrap_or_else(|| PathBuf::from("/nonexistent-k2-home"));
         let k2_home = k2_core::paths::k2_home();
-        let old_homes = [".k2", ".k5", ".k2so"].iter().map(|n| home.join(n)).collect();
+        // K2's home in this user home (`paths::k2_home_in`), and every name
+        // it has had or will have there: the same names as a workspace's
+        // own folder (`paths::WORKSPACE_DOT_DIR_NAMES`).
+        let old_homes = std::iter::once(k2_core::paths::k2_home_in(&home))
+            .chain(k2_core::paths::WORKSPACE_DOT_DIR_NAMES.iter().map(|n| home.join(n)))
+            .collect();
         Reach { home, k2_home, old_homes, roots, write: false }
     }
 

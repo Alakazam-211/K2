@@ -11,7 +11,8 @@
 //!    - with a passport, the pages' probe ([`crate::cards`]): one `GET
 //!      /cli/permission/enabled` on the cell socket, else over TCP;
 //!    - without one, `beta` exists with nothing asked;
-//!    - else the same GET over TCP with the owner token ([`OwnerProbe`]).
+//!    - else the same GET over TCP with the owner token ([`OwnerProbe`]),
+//!      except in a session with no passport: nothing is sent, off.
 //!
 //!    On only for a 200 whose JSON says `"enabled": true` (a refused try
 //!    first is off, as the cards probe reads it). Off (0.46.20), the verb
@@ -566,12 +567,21 @@ enum Probe {
     Owner(OwnerProbe),
 }
 
+/// Whether the owner's probe may send the owner token: never in a
+/// session (`HOOK_SOCK` set) when that token is the one read from disk,
+/// as the shell's `_permission_probe` and `_k2_token_is_session_owner`
+/// rule it.
+fn owner_may_ask(settings: &Settings) -> bool {
+    !(settings.session && settings.owner_from_disk)
+}
+
 /// `_permission_probe "$TOKEN"` outside a session's passport: one `GET
 /// /cli/permission/enabled` over TCP, the owner token as Bearer, connect
-/// 1 s, at most 1 s.
+/// 1 s, at most 1 s. In a session with no passport nothing is sent.
 pub struct OwnerProbe {
-    /// `None`: curl refuses the URL (exit 3), nothing is sent, and the
-    /// probe is off.
+    /// `None`: curl refuses the URL (exit 3), or this is a session with no
+    /// passport ([`owner_may_ask`]); nothing is sent, and the probe is
+    /// off.
     client: Option<Box<Client>>,
     reader: Reader,
 }
@@ -612,6 +622,15 @@ impl OwnerProbe {
         let Auth::Owner(token) = &settings.auth else {
             return None;
         };
+        // An agent's session with no passport: the shell's probe sends
+        // nothing (0.46.20; never the owner token from disk in a session),
+        // so the family is off, here as there.
+        if !owner_may_ask(settings) {
+            return Some(OwnerProbe {
+                client: None,
+                reader: Reader::Own,
+            });
+        }
         if !cards::plain(token) {
             return None;
         }

@@ -45,13 +45,15 @@ const NO_ANSWER: &str = concat!(
 
 /// `_zen_access_on`: this server's K2 has Garden access. Against this
 /// computer's daemon, only when it wrote `garden-access-on` in the K2
-/// home; then (or for another host) the probe's answer says.
+/// home; then (or for another host) the probe's answer says. Asked as
+/// `_zen_session_get` asks: inside a K2 terminal with the passport, or no
+/// credential, never the owner token from disk (0.46.20).
 pub fn access_on(z: &mut Zen) -> Result<bool, Exit> {
     let local = matches!(z.settings.host.as_str(), "127.0.0.1" | "localhost" | "::1");
     if local && !z.settings.home.join("garden-access-on").exists() {
         return Ok(false);
     }
-    let raw = z.get_soft("/cli/zen/garden/access", &[], true)?;
+    let raw = z.session_get_soft("/cli/zen/garden/access", &[], true)?;
     let text = String::from_utf8_lossy(&raw);
     Ok(!(text.is_empty() || text.contains("\"unknown zen route\"")))
 }

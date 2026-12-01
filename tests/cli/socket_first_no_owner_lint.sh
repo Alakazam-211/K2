@@ -28,9 +28,8 @@
 #   connect.sh:_connect_curl_daemon
 #       tries the socket only when $TOKEN is the passport, so its TCP
 #       fallback sends the passport
-#   permission.sh:_permission_probe
-#       tries the socket only when its credential is the passport; with
-#       the owner's credential it goes over TCP alone
+# (permission.sh:_permission_probe came off this list in 0.46.20: its TCP
+# request takes $_K2_TCP_TOKEN from _k2_sock_fallback_token now.)
 #
 # Before the real scan it runs itself on a scratch dir of broken and good
 # parts and fails unless it catches exactly the broken ones.
@@ -270,7 +269,7 @@ echo "self test: every broken fixture caught, the good ones pass"
 
 # ── the real scan ─────────────────────────────────────────────────────
 DIR="${1:-$PROJECT_ROOT/cli/src}"
-REVIEWED="connect.sh:_connect_curl_daemon,permission.sh:_permission_probe"
+REVIEWED="connect.sh:_connect_curl_daemon"
 if ! out="$(K2_OPEN_SHIM="$PROJECT_ROOT/scripts/k2-open" lint "$DIR" "$REVIEWED" whole)"; then
     echo "$out" >&2
     echo "socket_first_no_owner_lint: FAILED" >&2

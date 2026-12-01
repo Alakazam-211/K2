@@ -11,6 +11,7 @@
 # The probe (§11.2): `GET /cli/permission/enabled`, --max-time 1. Inside a
 # K2 cell it asks with the session passport (both switches); outside one,
 # `k2 permission …` asks with the owner credential (the server switch).
+# In an agent's session with no passport it asks nothing: off.
 # `k2 help` / `k2 study` probe only inside a cell. Any failure = off.
 # `k2 permission beta …` outside a cell skips the probe: it is how the
 # owner turns the switch on from a terminal.
@@ -27,8 +28,20 @@ _permission_probe() {
         out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/cli/permission/enabled" \
             --connect-timeout 1 --max-time 1 -w $'\n%{http_code}' 2>/dev/null)" || out=""
     elif [ -n "${PORT:-}" ]; then
-        _k2_cfg_auth "$tok"
-        local base
+        # TCP: the passport when that is what the caller asks with; else
+        # $TOKEN through _k2_sock_fallback_token, so a session never sends
+        # the owner token from disk. A session with no passport sends
+        # nothing: permission cards read off (a help page that asks must
+        # still print, so it is not the senders' one line and exit 1).
+        local base _K2_TCP_TOKEN="$tok"
+        if [ -z "${SCOPED_TOKEN:-}" ] || [ "$tok" != "$SCOPED_TOKEN" ]; then
+            [ "$tok" = "${TOKEN:-}" ] || return 1
+            if [ -z "${SCOPED_TOKEN:-}" ] && [ -n "$sock" ] && ! _cli_skip_uds && _k2_token_is_session_owner; then
+                return 1
+            fi
+            _k2_sock_fallback_token "$sock" ""
+        fi
+        _k2_cfg_auth "$_K2_TCP_TOKEN"
         _k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/cli/permission/enabled" \
             --connect-timeout 1 --max-time 1 -w $'\n%{http_code}' 2>/dev/null)" || out=""
     fi

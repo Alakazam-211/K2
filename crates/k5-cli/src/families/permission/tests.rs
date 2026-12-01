@@ -360,3 +360,57 @@ fn help_wins_before_any_verb_reads_its_words() {
         unknown_flag("--")
     );
 }
+
+/// The owner's probe never sends the owner token from disk in a session
+/// with no passport (`HOOK_SOCK` set, no `HOOK_TOKEN`): it asks nothing
+/// and the family is off, as the shell's `_permission_probe` (0.46.20).
+/// Outside a session it asks with the owner token, as before.
+#[test]
+fn the_owner_probe_asks_nothing_in_a_session_without_a_passport() {
+    let dir = std::env::temp_dir().join(format!("k5-perm-owner-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("daemon.token"), "owner-tok").unwrap();
+    std::fs::write(dir.join("heartbeat.port"), "4100").unwrap();
+    let lookup = |pairs: &'static [(&'static str, &'static str)]| {
+        move |n: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == n)
+                .map(|(_, v)| OsString::from(*v))
+        }
+    };
+    let env = Env::current();
+
+    let outside = daemon::settings(lookup(&[]), &dir, &dir);
+    assert_eq!(outside.auth, Auth::Owner("owner-tok".into()));
+    assert!(owner_may_ask(&outside));
+
+    for names in [
+        &[("K2_HOOK_SOCK", "/tmp/k5-gone.sock")][..],
+        &[("K5_HOOK_SOCK", "/tmp/k5-gone.sock")][..],
+        &[("K2_HOOK_SOCK", "/tmp/k5-gone.sock"), ("K2_HOOK_TOKEN", "")][..],
+    ] {
+        let session = daemon::settings(lookup(names), &dir, &dir);
+        assert_eq!(session.auth, Auth::Owner("owner-tok".into()), "{names:?}");
+        assert!(session.session, "{names:?}");
+        assert!(!owner_may_ask(&session), "{names:?}");
+        let probe = OwnerProbe::new(&session, &env, false).expect("the binary answers it");
+        assert!(
+            probe.client.is_none(),
+            "{names:?}: a client that would send the owner token"
+        );
+        assert_eq!(probe.on_tiers(), (false, false), "{names:?}");
+    }
+
+    // A passport in a session: the pages' probe, never this one.
+    let with_passport = daemon::settings(
+        lookup(&[
+            ("K2_HOOK_SOCK", "/tmp/k5-gone.sock"),
+            ("K2_HOOK_TOKEN", "sess-1.abc"),
+        ]),
+        &dir,
+        &dir,
+    );
+    assert!(OwnerProbe::new(&with_passport, &env, false).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

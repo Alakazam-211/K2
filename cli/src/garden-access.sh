@@ -15,10 +15,13 @@ _garden_access_unmarked() {
     esac
 }
 
+# Asked as the Zen helpers ask: inside a K2 terminal with the session's
+# passport (no credential when it has none), never the owner token from
+# disk that `zen`, an Open tool, would otherwise send (0.46.20).
 _zen_access_on() {
     local raw
     _garden_access_unmarked && return 1
-    raw="$(cli_request "/cli/zen/garden/access" 2>/dev/null || true)"
+    raw="$(_zen_session_get "/cli/zen/garden/access" 2>/dev/null || true)"
     case "$raw" in
         *'"unknown zen route"'*|"") return 1 ;;
         *) return 0 ;;

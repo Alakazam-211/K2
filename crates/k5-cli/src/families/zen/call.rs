@@ -113,7 +113,30 @@ impl Zen {
         pairs: &[&str],
         quiet: bool,
     ) -> Result<Vec<u8>, Exit> {
-        let mut c = self.client(false)?;
+        self.get_soft_as(false, endpoint, pairs, quiet)
+    }
+
+    /// `raw=$(_zen_session_get <endpoint> <pairs> 2>/dev/null || true)`:
+    /// [`Zen::get_soft`] with the session wrappers' credential (the
+    /// passport inside a K2 terminal, else none; never the owner token
+    /// there).
+    pub fn session_get_soft(
+        &mut self,
+        endpoint: &str,
+        pairs: &[&str],
+        quiet: bool,
+    ) -> Result<Vec<u8>, Exit> {
+        self.get_soft_as(true, endpoint, pairs, quiet)
+    }
+
+    fn get_soft_as(
+        &mut self,
+        session: bool,
+        endpoint: &str,
+        pairs: &[&str],
+        quiet: bool,
+    ) -> Result<Vec<u8>, Exit> {
+        let mut c = self.client(session)?;
         let sent = c.call(Channel::Tcp, endpoint, Call::Request(pairs));
         if quiet {
             if let Err(Error::NoAnswer(_)) = sent {

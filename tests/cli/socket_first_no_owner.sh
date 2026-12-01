@@ -446,46 +446,72 @@ fi
 STDIN_FILE="$T/key" k2 "" "" workspace api-key acme --key-stdin
 expect_tcp_owner "workspace api-key outside a session" POST /cli/workspace/api-key
 
-echo "== 10. the card-tiers check (_card_tiers_listed: GET /boot-status, the socket with a passport, else TCP) =="
-# The permission family is off here (the stub's /cli/permission/enabled
-# has no "enabled"), so a tier verb asks /boot-status whether the tiers
-# are on. It runs before cmd_permission swaps in the passport, so its TCP
-# request used to carry $TOKEN, the owner token from disk.
-# boot_with <auth>: GET /boot-status requests, either channel, with that auth.
-boot_with() { echo $(( $(count tcp GET /boot-status "$1") + $(count uds GET /boot-status "$1") )); }
-if [ "$CLI_UNDER_TEST" != "$CLI_BASH_SOURCE" ]; then
-    # The k5 binary answers a family that is off itself and asks no
-    # /boot-status: nothing carries the owner token.
+echo "== 10. k2 permission's two checks: the family probe (GET /cli/permission/enabled) and the card-tiers check (GET /boot-status) =="
+# Both run before cmd_permission swaps in the passport, so their TCP
+# request used to carry $TOKEN, the owner token from disk: the probe
+# (_permission_probe; the k5 binary's owner probe) in a session with no
+# passport, the tiers check (_card_tiers_listed) there and with a passport
+# whose socket file is missing. The permission family is off here (the
+# stub's /cli/permission/enabled has no "enabled"), so a tier verb asks
+# /boot-status whether the tiers are on (the stub says they are).
+# Every CLI: in a session, whatever the socket and passport, no request
+# carries the owner token; outside one the probe carries it, as before.
+for pp in "$PASSPORT" ""; do
     for s in "$GONE_SOCK" "$DEAD_SOCK"; do
-        k2 "$s" "$PASSPORT" permission general status
-        n="$(with_auth "$O")"
-        if [ "$n" = 0 ]; then ok "permission general status, passport, $(basename "$s") (the k5 binary): no request carries the owner token"; else bad "permission general status, $(basename "$s") (the k5 binary): $n request(s) carried the owner token"; show; fi
+        for verb in "general status" "status"; do
+            # shellcheck disable=SC2086 # two words on purpose
+            k2 "$s" "$pp" permission $verb
+            label="permission $verb, $([ -n "$pp" ] && echo passport || echo 'no passport'), $(basename "$s")"
+            n="$(with_auth "$O")"
+            if [ "$n" = 0 ]; then ok "$label: no request carries the owner token"; else bad "$label: $n request(s) carried the owner token"; show; fi
+            if [ "$RC" = 3 ] && [ "$ERR" != "$LINE" ]; then ok "$label: the family's off lines, exit 3"; else bad "$label: exit $RC, want 3 and the off lines"; show; fi
+        done
     done
-else
-    # A passport, no cell socket file: TCP with the passport.
+done
+k2 "" "" permission status
+expect_tcp_owner "permission status outside a session, the probe" GET /cli/permission/enabled
+if [ "$CLI_BASH_SOURCE" = "$CLI_UNDER_TEST" ]; then
+    # The bash CLI: which requests each case sends. (The k5 binary answers
+    # a family that is off itself and asks no /boot-status.)
+    # A passport, no cell socket file: both over TCP with the passport.
     k2 "$GONE_SOCK" "$PASSPORT" permission general status
-    expect_tcp_passport "permission general status, socket missing (_card_tiers_listed)" GET /boot-status
-    # A passport, the socket's connect fails: the check reads off, and
-    # nothing carries the owner token.
-    k2 "$DEAD_SOCK" "$PASSPORT" permission general status
-    n="$(with_auth "$O")"
-    if [ "$n" = 0 ]; then ok "permission general status, socket connect fails: no request carries the owner token"; else bad "permission general status, socket connect fails: $n request(s) carried the owner token"; show; fi
-    if [ "$RC" = 3 ]; then ok "permission general status, socket connect fails: exit 3 (off)"; else bad "permission general status, socket connect fails: exit $RC, want 3"; show; fi
-    # A session with no passport: no /boot-status at all (the check reads
-    # off: the family's off lines, exit 3), never the senders' one line.
-    # The family's own probe (_permission_probe, the lint's reviewed
-    # exception) is not counted here.
+    expect_tcp_passport "permission general status, socket missing, the probe" GET /cli/permission/enabled
+    expect_tcp_passport "permission general status, socket missing, the tiers check" GET /boot-status
+    # A session with no passport: nothing at all is sent.
     for s in "$DEAD_SOCK" "$GONE_SOCK"; do
         k2 "$s" "" permission general status
-        n="$(( $(boot_with "$O") + $(boot_with "$P") + $(boot_with "") ))"
-        if [ "$n" = 0 ]; then ok "permission general status, no passport, $(basename "$s"): no /boot-status sent"; else bad "permission general status, no passport, $(basename "$s"): $n /boot-status request(s) sent"; show; fi
-        if [ "$RC" = 3 ] && [ "$ERR" != "$LINE" ]; then ok "permission general status, no passport, $(basename "$s"): the family's off lines, exit 3"; else bad "permission general status, no passport, $(basename "$s"): exit $RC"; show; fi
+        n="$(requests)"
+        if [ "$n" = 0 ]; then ok "permission general status, no passport, $(basename "$s"): nothing sent"; else bad "permission general status, no passport, $(basename "$s"): $n request(s) sent"; show; fi
     done
     # Outside a session: TCP with the owner token, as before.
     k2 "" "" permission general status
-    expect_tcp_owner "permission general status outside a session" GET /boot-status
+    expect_tcp_owner "permission general status outside a session, the probe" GET /cli/permission/enabled
+    expect_tcp_owner "permission general status outside a session, the tiers check" GET /boot-status
     expect_tcp_owner "permission general status outside a session, the tier verb ran" GET /cli/cards/agents
 fi
+
+echo "== 11. the Garden access probe (_zen_access_on: GET /cli/zen/garden/access) =="
+# `zen` is an Open tool: in a session $TOKEN is the owner token from disk.
+# The probe now asks as the Zen helpers do (_zen_session_get): the
+# passport, or no credential, never the owner token. The marker file says
+# this computer's daemon has Garden access, so the probe is sent.
+: >"$H/.k2/garden-access-on"
+for pp in "$PASSPORT" ""; do
+    for s in "$GONE_SOCK" "$DEAD_SOCK"; do
+        k2 "$s" "$pp" zen garden access my-garden
+        label="zen garden access, $([ -n "$pp" ] && echo passport || echo 'no passport'), $(basename "$s")"
+        n="$(with_auth "$O")"
+        if [ "$n" = 0 ]; then ok "$label: no request carries the owner token"; else bad "$label: $n request(s) carried the owner token"; show; fi
+        n="$(( $(count tcp GET /cli/zen/garden/access "$P") + $(count tcp GET /cli/zen/garden/access "") ))"
+        if [ "$n" -ge 1 ]; then ok "$label: the probe was asked"; else bad "$label: no GET /cli/zen/garden/access"; show; fi
+    done
+done
+k2 "$GONE_SOCK" "$PASSPORT" zen garden access my-garden
+n="$(count tcp GET /cli/zen/garden/access "$P")"
+if [ "$n" -ge 2 ]; then ok "zen garden access, passport: the probe and the list carry the passport"; else bad "zen garden access, passport: $n GET(s) with the passport, want 2"; show; fi
+k2 "" "" zen garden access my-garden
+expect_tcp_owner "zen garden access outside a session" GET /cli/zen/garden/access
+rm -f "$H/.k2/garden-access-on"
 
 echo
 echo "socket_first_no_owner: $pass passed, $fail failed"

@@ -219,6 +219,18 @@ fn seed_user_session(username: &str, password: &str, role: Role) -> String {
     connect_users::create_session(username)
 }
 
+/// Register `dir` as a workspace (a `projects` row) in the test database:
+/// a Member's file routes reach only registered workspaces (0.46.20).
+fn register_workspace(dir: &std::path::Path, name: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute(
+        "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
+        rusqlite::params![uuid::Uuid::new_v4().to_string(), format!("{name}-{}", uuid::Uuid::new_v4().simple()), dir.to_string_lossy()],
+    )
+    .expect("register workspace");
+}
+
 const OWNER_TOKEN: &str = "owner-token-deadbeef-630";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -264,7 +276,11 @@ async fn catchall_accepts_member_session_for_fs_read_dir() {
     with_temp_home(|| {
         let member = seed_user_session("member2", "password123", Role::Member);
         let d = futures_block(test_harness::start(OWNER_TOKEN));
-        let dir = std::env::temp_dir();
+        // 0.46.20: a Member reads inside a registered workspace only.
+        let home = std::env::var("HOME").expect("HOME set by harness");
+        let dir = std::path::Path::new(&home).join("member-ws");
+        std::fs::create_dir_all(&dir).expect("create workspace dir");
+        register_workspace(&dir, "member-ws");
         let r = http(
             d.port,
             "GET",
@@ -276,9 +292,20 @@ async fn catchall_accepts_member_session_for_fs_read_dir() {
         );
         assert_eq!(
             r.status, 200,
-            "member session must reach /cli/fs/read-dir; body={}",
+            "member session must reach /cli/fs/read-dir in a workspace; body={}",
             r.body
         );
+        // The same session outside every workspace: the files gate's 403,
+        // never the re-login text.
+        let outside = std::env::temp_dir();
+        let r = http(
+            d.port,
+            "GET",
+            &format!("/cli/fs/read-dir?token={member}&path={}", urlencode(outside.to_str().unwrap())),
+            None,
+        );
+        assert_eq!(r.status, 403, "outside every workspace; body={}", r.body);
+        assert!(r.body.contains("fs_outside_workspace"), "body={}", r.body);
     });
 }
 
@@ -926,7 +953,9 @@ async fn upload_binary_writes_file_and_returns_path() {
         );
 
         // A connect-user SESSION (any authed user) is also accepted — the
-        // isolated gate is `token_ok`.
+        // isolated gate is `token_ok`. 0.46.20: a Member's upload lands only
+        // in a registered workspace, so the destination is one.
+        register_workspace(&dest, "up-dest");
         let member = seed_user_session("upmember", "password123", Role::Member);
         let body2 = format!(
             r#"{{"dir":{dir},"filename":"member.txt","base64":"{b64}"}}"#,

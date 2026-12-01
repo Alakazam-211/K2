@@ -1,12 +1,13 @@
 //! Email Notifications LIVE check (prd-email-notifications-core-v1 N5):
 //! the pinned Stalwart, for real, inside the N0 spike's loopback-only
-//! network namespace on k2-soak. Ignored by default; never part of CI.
+//! network namespace on a throwaway test box. Ignored by default; never
+//! part of CI.
 //!
 //! ```text
-//! ssh k2-soak /root/n0-20261026/setup.sh          # Stalwart + the sink in netns k2n0
-//! set -a; . /root/n0-20261026/n0.env; set +a
+//! ssh test-box.example <setup>/setup.sh        # Stalwart + the sink in netns k2n0
+//! set -a; . <setup>/n0.env; set +a
 //! ip netns exec k2n0 ./email_notify_live-<hash> --ignored email_notify_live
-//! ssh k2-soak /root/n0-20261026/teardown.sh
+//! ssh test-box.example <setup>/teardown.sh
 //! ```
 //!
 //! It creates a sender account the way K2 does (no credential, logins

@@ -350,6 +350,18 @@ if [ -n "$UNEXPECTED" ]; then
   printf '%s' "$UNEXPECTED"
   STATUS=1
 fi
+# The other way: an entry no test answers to any more (renamed, removed or
+# no longer ignored) is stale, so the list stays exactly the ignored set.
+STALE=""
+for a in "${ALLOWLIST[@]}"; do
+  grep -qxF -- "$a" <<< "$IGNORED" || STALE+="$a"$'\n'
+done
+if [ -n "$STALE" ]; then
+  echo
+  echo "== on the allowlist but NOT ignored (stale) =="
+  printf '%s' "$STALE"
+  STATUS=1
+fi
 
 echo
 if [ $STATUS -eq 0 ]; then echo "GATE GREEN ($FULL_SHA)"; else echo "GATE RED ($FULL_SHA)"; fi

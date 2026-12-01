@@ -29,6 +29,9 @@ mod app_bind_host_and_early_logs_integration;
 mod app_caps_cards_activity_integration;
 mod app_caps_no_widening_integration;
 mod app_chat_key_integration;
+// The per-cell socket is a Unix socket (cell_uds is a stub on Windows).
+#[cfg(unix)]
+mod app_compat_cell_integration;
 mod app_files_download_integration;
 mod app_files_drop_integration;
 mod app_front_websocket_integration;

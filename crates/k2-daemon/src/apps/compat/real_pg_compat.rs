@@ -30,7 +30,13 @@ const PORT: u16 = 5463;
 const APP: &str = "crm";
 
 fn call(srv: &'static Server, path: &str, body: J) -> Result<J, String> {
-    crate::sql::routes::with_test_ops(srv, || super::routes::handle(path, &Who::Owner, body.to_string().as_bytes(), &HashMap::new()))
+    call_as(srv, &Who::Owner, path, body, &[])
+}
+
+/// [`call`] as `who`, with query params (a GET verb reads them).
+fn call_as(srv: &'static Server, who: &Who, path: &str, body: J, q: &[(&str, &str)]) -> Result<J, String> {
+    let params: HashMap<String, String> = q.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    crate::sql::routes::with_test_ops(srv, || super::routes::handle(path, who, body.to_string().as_bytes(), &params))
         .map_err(|r| format!("{} {}: {}", r.status, r.code, r.hint))
 }
 
@@ -163,6 +169,27 @@ fn real_pg_compat_identity_and_policy_drill() {
     check("auth.users keeps the store's ids and metadata", users == vec![format!("{}|alice@example.com|gold", alice.id)], &users, &mut fails);
     let again = call(srv, super::routes::ON, json!({ "app": APP, "db": db }));
     check("turning it on again is a no-op (same login, nothing to write)", again.as_ref().is_ok_and(|v| v["users"]["inserted"] == 0 && v["users"]["updated"] == 0), &again, &mut fails);
+    // The App's own agent with "Build and run Apps" (0.46.19 field report:
+    // the cell refused it): it reads the status and turns the layer on; an
+    // agent of another workspace can't, nor this one with the switch off.
+    k2_core::workspace::settings::set_agents_can_manage_skin(&path, true).unwrap();
+    k2_core::workspace::settings::set_agents_can_manage_skin(&format!("{path}-r"), true).unwrap();
+    let mine = Who::Agent { project_id: ws.clone(), session_id: "sess-rpc".into() };
+    let theirs = Who::Agent { project_id: other_ws.clone(), session_id: "sess-rpc-r".into() };
+    let st = call_as(srv, &mine, super::routes::STATUS, J::Null, &[("app", APP)]);
+    check("the App's agent reads compat status", st.as_ref().is_ok_and(|v| v["on"] == true && v["compat"]["database"] == db.as_str()), &st, &mut fails);
+    let agent_on = call_as(srv, &mine, super::routes::ON, json!({ "app": APP, "db": db }), &[]);
+    check("the App's agent turns compat on (a no-op now)", agent_on.as_ref().is_ok_and(|v| v["ok"] == true && v["users"]["inserted"] == 0), &agent_on, &mut fails);
+    for (what, route, body, q) in [
+        ("status", super::routes::STATUS, J::Null, vec![("app", APP)]),
+        ("on", super::routes::ON, json!({ "app": APP, "db": db }), vec![]),
+    ] {
+        let r = call_as(srv, &theirs, route, body, &q);
+        check(&format!("another workspace's agent: compat {what} refused"), r.as_ref().err().is_some_and(|e| e.starts_with("404 app_not_found")), &r, &mut fails);
+    }
+    k2_core::workspace::settings::set_agents_can_manage_skin(&path, false).unwrap();
+    let r = call_as(srv, &mine, super::routes::ON, json!({ "app": APP, "db": db }), &[]);
+    check("the App's agent without Build and run Apps: on refused", r.as_ref().err().is_some_and(|e| e.starts_with("403 apps_manage_off")), &r, &mut fails);
     // Full-text search defaults to english, as on Supabase; an owner's own
     // database-level choice is kept through another turn-on.
     let fts = srv.su(&db, "SHOW default_text_search_config;");

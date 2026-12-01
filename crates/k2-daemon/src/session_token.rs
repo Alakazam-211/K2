@@ -1312,6 +1312,21 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/app/storage/ls",
         "/cli/app/storage/status",
         "/cli/app/storage/verify",
+        // Supabase-compat lane A: k2 app compat|identity|user meta, its own
+        // workspace's Apps (the handler: "Build and run Apps" to change,
+        // a read without it). Missing until 0.46.20: the cell refused them
+        // all, so `k2 app storage enable`'s own hint (the App's agent may
+        // turn compat on) led nowhere.
+        "/cli/app/compat/off",
+        "/cli/app/compat/on",
+        "/cli/app/compat/set",
+        "/cli/app/compat/status",
+        "/cli/app/compat/sync-users",
+        "/cli/app/identity/issuer/add",
+        "/cli/app/identity/issuer/rm",
+        "/cli/app/identity/issuers",
+        "/cli/app/identity/unlink",
+        "/cli/app/user/meta",
         "/cli/app/uninstall",
         "/cli/app/validate",
         // 0.46.0 grace: warnings, clean mode (on narrows; off needs switch

@@ -855,6 +855,24 @@ fn is_agent_verb_allows_browser_open_url_exact_only() {
     assert!(!is_agent_verb("/cli/browser/anything-else"));
 }
 
+/// Field report (0.46.19): an agent with "Build and run Apps" got a bare
+/// 403 "Invalid or missing auth token" on its own App's `k2 app compat on`
+/// and `status` (the cell's gate), while `k2 app storage enable` told it
+/// to turn compat on itself. Every lane-A verb reaches its handler (which
+/// checks the switch and the App's workspace), cards on or off, like
+/// lane D's storage verbs.
+#[test]
+fn is_agent_verb_admits_the_compat_identity_and_user_meta_verbs() {
+    for on in [false, true] {
+        for p in crate::apps::compat::routes::ROUTES.iter().chain(crate::apps::compat::storage_routes::ROUTES) {
+            assert!(is_agent_verb_when(p, on), "{p} (cards {on}): an App's own agent reaches it");
+        }
+        for p in ["/cli/app/compat", "/cli/app/compat/onx", "/cli/app/identity", "/cli/app/user/metax"] {
+            assert!(!is_agent_verb_when(p, on), "{p} (cards {on}): exact paths only");
+        }
+    }
+}
+
 #[test]
 fn is_agent_verb_admits_own_identity_not_handle() {
     // 0.46.1 `k2 agent identity`: color + picture on the agent's own

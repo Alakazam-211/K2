@@ -6,7 +6,7 @@
 //!
 //! `K2B_ARTIFACTS=<dir>` (default `/tmp/k2b-artifacts`) receives the
 //! translated dump and verifier log of each program, the patch values and
-//! the object pins, for the second reviewer.
+//! the object pins, for review.
 //!
 //! The tests load the checks for the whole box while they run and unload
 //! them on every path (a guard), then check nothing of ours is left.
@@ -161,7 +161,7 @@ fn badge_root_load_passes_and_unload_leaves_nothing() {
     }
     std::fs::write(dir.join("patch-values.txt"), format!("{:#?}\nattach ids: {:?}\nnum_tags {} scope level {}\n", l.plan.values, l.plan.attach_ids, l.plan.num_tags, l.plan.scope_level)).unwrap();
     std::fs::write(dir.join("pins.txt"), objects::SHA256.iter().map(|(n, h)| format!("{n} {h}\n")).collect::<String>()).unwrap();
-    // The Steward's ruling on off (M9): every program named k2b_dev on a
+    // Off (M9): every program named k2b_dev on a
     // cgroup under the agent slices goes, whatever its tag, each reported;
     // one outside them is left alone and reported; C1's program stays.
     // (a) A known copy (not tracked anywhere) and an unknown-tag copy on
@@ -535,7 +535,7 @@ fn badge_root_a_private_devpts_never_tags_host_numbers() {
     }
 }
 
-/// Scientist 13 (T-C11, placement): a session whose fd 0 is a pty of a
+/// T-C11 (placement): a session whose fd 0 is a pty of a
 /// private devpts reads as no host pty, so root never tags it.
 #[test]
 #[ignore]
@@ -597,7 +597,7 @@ fn badge_root_placement_sees_a_private_devpts_pty_as_no_terminal() {
     assert_ne!(fd0.dev, host, "of another devpts instance: placement answers no terminal and opens nothing");
 }
 
-/// Scientist 14: the socket hook's recursion misses after 2,000,000 calls
+/// The socket hook's recursion misses after 2,000,000 calls
 /// (expected 0; any other number is logged and fails).
 #[test]
 #[ignore]
@@ -650,7 +650,7 @@ fn badge_root_a_failed_load_leaves_nothing() {
     assert!(!RealBadge.pinned(&ctx) && loaded_k2b() == 0);
 }
 
-/// For the second reviewer: each program loaded alone with the full
+/// For review: each program loaded alone with the full
 /// verifier log, and its translated dump (nothing attached).
 #[test]
 #[ignore]

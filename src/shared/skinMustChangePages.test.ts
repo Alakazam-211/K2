@@ -132,6 +132,84 @@ describe('login.html: must change password', () => {
   })
 })
 
+describe('login.html: one request per sign-in', () => {
+  type Button = { disabled: boolean; attrs: Record<string, string>; setAttribute(k: string, v: string): void; removeAttribute(k: string): void }
+
+  /** The page with a fetch that answers only when told to. */
+  function loadLogin() {
+    const answers: ((a: Answer) => void)[] = []
+    const nav: string[] = []
+    let submit: Submit | null = null
+    const err: Node = { hidden: true, textContent: '' }
+    const go: Button = {
+      disabled: false,
+      attrs: {},
+      setAttribute(k, v) {
+        this.attrs[k] = v
+      },
+      removeAttribute(k) {
+        delete this.attrs[k]
+      },
+    }
+    const nodes: Record<string, unknown> = {
+      err,
+      go,
+      f: { addEventListener: (_: string, fn: Submit) => (submit = fn) },
+    }
+    const location = {
+      set href(v: string) {
+        nav.push(v)
+      },
+    }
+    const fetch = () =>
+      new Promise((resolve) =>
+        answers.push((a) =>
+          resolve({ ok: a.status >= 200 && a.status < 300, status: a.status, text: async () => a.body }),
+        ),
+      )
+    class FormData {
+      get(k: string) {
+        return k === 'password' ? 'typed-password-1' : 'dana'
+      }
+    }
+    new Function('document', 'location', 'fetch', 'FormData', scriptOf('login.html'))(
+      { getElementById: (id: string) => nodes[id] },
+      location,
+      fetch,
+      FormData,
+    )
+    const send = (): Promise<void> => (submit as unknown as Submit)({ preventDefault() {}, target: {} })
+    return { answers, nav, err, go, send }
+  }
+
+  it('Enter + click (two submits) while the first is in flight make ONE request; the button is off and busy', async () => {
+    const page = loadLogin()
+    const first = page.send()
+    const second = page.send()
+    await second
+    expect(page.answers).toHaveLength(1)
+    expect(page.go.disabled).toBe(true)
+    expect(page.go.attrs['aria-busy']).toBe('true')
+    page.answers[0]!({ status: 401, body: '{"error":"invalid username or password"}' })
+    await first
+    expect(page.err.textContent).toBe('invalid username or password')
+    // The answer turns the button back on, and a deliberate retry is sent.
+    expect(page.go.disabled).toBe(false)
+    expect(page.go.attrs['aria-busy']).toBeUndefined()
+    void page.send()
+    expect(page.answers).toHaveLength(2)
+  })
+
+  it('stays off while it navigates away after a sign-in that lands', async () => {
+    const page = loadLogin()
+    const first = page.send()
+    page.answers[0]!({ status: 200, body: '{"ok":true,"username":"dana"}' })
+    await first
+    expect(page.nav).toEqual(['/'])
+    expect(page.go.disabled).toBe(true)
+  })
+})
+
 describe('set_password.html: the change token', () => {
   it('posts the change token from the fragment to the reset route', async () => {
     const { posted, ok } = await runPage('set_password.html', { status: 200, body: '{"ok":true}' }, `#${TOKEN}`)

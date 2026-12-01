@@ -15,7 +15,7 @@
       <!-- k2:sign-in-terms -->
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
       <p id="err" class="err" hidden></p>
-      <button type="submit">Sign in</button>
+      <button id="go" type="submit">Sign in</button>
     </form>
     <p class="fine">K2 is MIT-licensed open source. To talk in this chat, use Thread.</p>
   </main>
@@ -44,8 +44,31 @@
       const mins = Math.max(1, Math.ceil(secs / 60));
       return "Too many tries. Try again in " + mins + (mins === 1 ? " minute." : " minutes.");
     }
+    // One request per sign-in: Enter + click or a double click would each
+    // send the password, and every try counts toward the lockout.
+    const go = document.getElementById("go");
+    let inFlight = false;
+    function busy(on) {
+      inFlight = on;
+      if (!go) return;
+      go.disabled = on;
+      if (on) go.setAttribute("aria-busy", "true");
+      else go.removeAttribute("aria-busy");
+    }
     document.getElementById("f").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (inFlight) return;
+      busy(true);
+      let leaving = false;
+      try {
+        leaving = await signIn(e);
+      } finally {
+        // Leaving for the next page: keep the button off until it loads.
+        if (!leaving) busy(false);
+      }
+    });
+    // Sends the sign-in once; true when it navigates away.
+    async function signIn(e) {
       err.hidden = true;
       const fd = new FormData(e.target);
       const body = JSON.stringify({
@@ -64,26 +87,27 @@
       const change = mustChange(t);
       if (change) {
         location.href = "/cli/skin/password/set#" + encodeURIComponent(change);
-        return;
+        return true;
       }
       if (r.status === 423 || r.status === 429) {
         // Too many wrong passwords from here: say how long to wait.
         err.textContent = waitMessage(t, r.headers.get("retry-after"));
         err.hidden = false;
-        return;
+        return false;
       }
       if (!r.ok) {
         err.textContent = "invalid username or password";
         err.hidden = false;
-        return;
+        return false;
       }
       if (t.includes("k2skn_")) {
         err.textContent = "server leaked a pass — refuse";
         err.hidden = false;
-        return;
+        return false;
       }
       location.href = "/";
-    });
+      return true;
+    }
   </script>
 </body>
 </html>

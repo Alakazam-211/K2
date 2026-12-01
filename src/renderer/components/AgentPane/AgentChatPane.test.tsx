@@ -20,7 +20,7 @@
 // args, onChildExit).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { act, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor, cleanup, within, configure } from '@testing-library/react'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import ContextMenu from '@/components/ContextMenu/ContextMenu'
 import { useEffect } from 'react'
@@ -28,10 +28,13 @@ import { useEffect } from 'react'
 // Many tests here take 2.5-5 s on an idle machine (75 tests, 140 s in all;
 // the slowest 4.3-5.0 s, and 4.6-5.5 s with half the CPUs busy: job
 // e4ea8473), so vitest's 5 s default tipped them over on a busy run. 15 s
-// for a whole test, as the legacy Start test already has; each check still
-// waits Testing Library's own 1 s. Moving their real-time waits to fake
-// timers is its own item.
+// for a whole test, as the legacy Start test already has. Each check waits
+// up to 5 s, not Testing Library's 1 s: a pane still attaching on a busy
+// run gave up at 1 s (job 2697e29a, 75 tests in 163 s). This file only, as
+// PdfTab.test.tsx does. Moving their real-time waits to fake timers is its
+// own item.
 vi.setConfig({ testTimeout: 15_000 })
+configure({ asyncUtilTimeout: 5_000 })
 
 // ── Hoisted spies / controllable state ───────────────────────────────────
 

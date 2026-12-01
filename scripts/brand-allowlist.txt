@@ -221,6 +221,5 @@
 2 company crates/k2-brand/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
 
 6 K2 crates/k2-core/src/contract/app.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
-3 K2 crates/k2-daemon/src/permission/actions/compute.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 3 K2 crates/k2-daemon/src/permission/actions/sew.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/routes/route_policy.rs debt: copy that names the product, unread by the brand gate until it read past early inline test modules; use k2_core::brand (product_name!() in a const)

@@ -1532,7 +1532,7 @@ pub(crate) static CI_CACHE_TRUST: ActionSpec = ActionSpec {
     words: Words {
         setting: "Trusted CI branches",
         what_changes: "Trust {branches} for {ws}'s CI cache",
-        consequences: "Passing CI checks of {branches} (pushed commits, checked by the K2 daemon) then save the build cache every job of {ws} starts from, so code merged there reaches every later build. Trust only branches whose commits you review.",
+        consequences: concat!("Passing CI checks of {branches} (pushed commits, checked by the ", product_name!(), " daemon) then save the build cache every job of {ws} starts from, so code merged there reaches every later build. Trust only branches whose commits you review."),
         scope: "{ws}'s CI cache",
         duration: "until someone removes the branch",
         retry: "run your command again",
@@ -1944,7 +1944,7 @@ pub(crate) static PACKAGES_POLICY: ActionSpec = ActionSpec {
     words: Words {
         setting: "Compute package policy",
         what_changes: "Set {node}'s package policy for {server} to {level}",
-        consequences: "list installs only names on {node}'s approved list; profiles adds K2's bundles you turned on; official allows any package from the distro's signed official repos, minus K2's deny list. A package installs for every job on that machine. Narrowing applies at once. Widening runs as root on {node}, so it waits as a node request for you in Settings → Cores → Compute → Machine settings → Waiting for you.",
+        consequences: concat!("list installs only names on {node}'s approved list; profiles adds ", product_name!(), "'s bundles you turned on; official allows any package from the distro's signed official repos, minus ", product_name!(), "'s deny list. A package installs for every job on that machine. Narrowing applies at once. Widening runs as root on {node}, so it waits as a node request for you in Settings → Cores → Compute → Machine settings → Waiting for you."),
         scope: "{server} on {node}",
         duration: "until someone changes it",
         retry: "",
@@ -2171,7 +2171,7 @@ pub(crate) static GIT_SETUP: ActionSpec = ActionSpec {
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "GitHub access for compute jobs",
-        what_changes: "Set this server's GitHub credential in K2's own form: a GitHub App (its App ID and private key) or a fine-grained token",
+        what_changes: concat!("Set this server's GitHub credential in ", product_name!(), "'s own form: a GitHub App (its App ID and private key) or a fine-grained token"),
         consequences: "It goes straight into this server's vault; {ws} never sees it. Give it Repository permissions: Contents read-only, on just the repos you'll grant (install the App on them, or pick them for the token). It reads nothing by itself: each workspace's repos are a separate grant.",
         scope: "this server",
         duration: concat!("until someone replaces or clears it (", cli_name!(), " compute git-access setup)"),

@@ -399,6 +399,13 @@ fn a_migration_runs_in_k2_s_transaction_never_its_own() {
         assert_eq!(e.code(), "usage", "{bad}");
         assert!(e.hint().contains("runs as one transaction"), "{bad}: {}", e.hint());
     }
+    // PREPARE TRANSACTION is refused by the text rule itself, naming it,
+    // before anything runs: never left to the server's
+    // max_prepared_transactions being 0.
+    for bad in ["PREPARE TRANSACTION 'x';", "CREATE TABLE public.tx_p (x int);\nPREPARE TRANSACTION 'k2ci';\n", "BEGIN;\nCREATE TABLE t (x int);\nPREPARE TRANSACTION 'k2ci';\nCOMMIT;"] {
+        let e = body(bad).unwrap_err();
+        assert!(e.code() == "usage" && e.hint().starts_with("PREPARE TRANSACTION: "), "{bad}: {}", e.hint());
+    }
     // A top-level held cursor's query would run at COMMIT, after the check.
     for bad in ["DECLARE c CURSOR WITH HOLD FOR SELECT 1;", "BEGIN;\nDECLARE c CURSOR WITH HOLD FOR SELECT 1;\nCOMMIT;"] {
         let e = body(bad).unwrap_err();

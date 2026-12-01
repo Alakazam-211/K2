@@ -178,7 +178,7 @@ fn add_s_body_is_its_python_s() {
     a.fixed = "1";
     assert_eq!(
         add_body(&a, &pw("x")),
-        r#"{"username": "ann", "password": "x", "mustChangePassword": false, "fixedPassword": true}"#
+        r#"{"username": "ann", "password": "x", "mustChangePassword": false, "role": "owner", "fixedPassword": true}"#
     );
     a.role = "voice_chat".into();
     a.fixed = "";

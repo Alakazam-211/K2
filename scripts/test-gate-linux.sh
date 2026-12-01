@@ -47,32 +47,108 @@ FULL_SHA=$(git -C "$REPO" rev-parse --verify "$SHA^{commit}") || { echo "unknown
 WORK=${2:-${HOME:-/root}/k2-gate-${FULL_SHA:0:8}-$(date +%s)}
 MIN_FREE_GB=${K2_GATE_MIN_FREE_GB:-20}
 
-# Ignored tests the gate accepts (anything else ignored fails the gate).
+# Ignored tests the gate accepts: every #[ignore] test in k2-core and
+# k2-daemon, each once, with what it needs. Anything else ignored fails
+# the gate. (k2-core's sim_live_ios_p4 needs the sim-live-ios feature,
+# so the gate never builds it.)
 ALLOWLIST=(
-  "tunnel::connector::tests::live_start_stop_roundtrip"            # real frpc vs live Connect; manual only
+  # k2-core unit tests (cargo test -p k2-core)
+  "agent_fence::claude_tests::a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel" # a real Landlock fence in a child process
+  "agent_fence::claude_tests::fenced_claude_code_runs_turns_on_a_real_kernel" # Claude Code under a real Landlock fence; scripts/ci/fence-claude-code-run.sh
+  "agent_fence::device_tests::terminal_devices_in_the_cgroup" # root on a throwaway box: attaches a cgroup device program
+  "agent_fence::launcher_tests::a_fenced_process_runs_a_symlinked_launcher_on_a_real_kernel" # a real Landlock fence in a child process
+  "agent_fence::run_tests::a_fenced_process_is_refused_a_real_systemd_credential" # root + systemd: starts a transient unit
+  "agent_fence::run_tests::a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel" # a real Landlock fence in a child process
+  "agent_fence::terminal_tests::a_command_in_a_fenced_session" # a real Landlock kernel and K2_TEST_TERMINAL_CMD
+  "agent_fence::terminal_tests::a_shared_mode_session_opens_only_its_own_terminal" # a real Landlock kernel
+  "agent_fence::terminal_tests::a_spec_naming_a_path_is_refused_before_anything_runs" # a real Landlock kernel
+  "agent_sockblock::run_tests::cost_bench" # a benchmark, run by hand
+  "agent_sockblock::run_tests::role_bench" # child process for cost_bench
+  "agent_sockblock::run_tests::role_client" # child process for the in-process block tests
+  "agent_sockblock::run_tests::role_helper" # child process for the in-process block tests
+  "git::write_tests::child_commit_without_identity" # child process for commit_matches_git_and_needs_an_identity
+  "git::write_tests::child_writes_without_git" # child process for every_write_refuses_without_git_and_runs_nothing
+  "gitx::tests::tripwire_child_reads_with_a_fake_git" # child process for the_door_never_runs_a_git_program
+  "overlay::store::store_open_tests::hold_lock_child" # child process for the lock-holder test
+  "skin::tests::resolve_timing_on_a_busy_room_shape" # a timing report, run by hand
+  "tunnel::connector::tests::live_start_stop_roundtrip" # real frpc against the live K2 Connect server; manual only
+  # k2-daemon unit tests (cargo test -p k2-daemon --lib --bins)
+  "apps::compat::drill_http::real_pg::real_pg_the_http_pass_reads_every_table_as_every_identity" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_a_failed_check_or_statement_rolls_back_and_timeouts_hold" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_a_new_password_gets_a_new_pool_and_a_wrong_one_is_unavailable" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_claims_never_choose_the_role" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_nothing_outlives_its_request_on_a_pooled_connection" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_pool_sets_role_and_claims_per_request" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::real_pg_compat::real_pg_compat_identity_and_policy_drill" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_door_requests_and_app_requests_share_a_connection" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_standard_strings_off_on_the_database_keep_values_values" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_supabase_ssr_signs_in_reads_and_signs_out_through_the_doors" # REALPG_COMPAT=1, Postgres binaries, node and sdk/supabase/e2e installed (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_the_link_takes_the_server_key_and_the_persons_pass" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_the_public_host_serves_supabase_js_shapes_as_the_caller" # REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_oracle::oracle_render_diff" # Postgres + storage-api + imgproxy; run only by scripts/test/storage-oracle.sh
+  "apps::compat::storage_oracle::oracle_storage_diff" # Postgres + storage-api; run only by scripts/test/storage-oracle.sh
+  "apps::compat::storage_real_pg::real_pg_storage_door" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_real_pg::real_pg_storage_import" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_real_pg::real_pg_storage_render" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
+  "apps::db_connect::real_pg_connect::real_pg_connect_end_to_end" # REALPG_CONNECT=1 and Postgres binaries (it makes its own server)
+  "apps::db_connect::real_pg_switch::real_pg_switch_and_rollback" # REALPG_SWITCH=1 and Postgres binaries (it makes its own two servers)
+  "apps::db_door::real_pg_door::real_pg_door_end_to_end" # REALPG_DOOR=1, psycopg and Postgres binaries (it makes its own server)
+  "apps::tls_door::tests::door_websocket_eleven_idle_minutes" # takes 11 minutes; run by hand
+  "apps::updates_routes::tests::real_download_host_push_download_manifest_pull" # the live download host and K2DL_TOKEN
+  "board_file::save::tests::save_budget" # a measurement, run by hand
   "cell_egress::tests::refused_localhost_port_is_refused_while_a_cell_table_exists" # root + nft; run below as root
-  "sql::tests::real_pg::real_pg_guest_doors_smoke"                  # needs a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
-  "sql::tests::real_pg::real_pg_search_path_pin_holds"              # needs a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
-  "apps::db_door::real_pg_door::real_pg_door_end_to_end"            # needs REALPG_DOOR=1 and Postgres binaries (it makes its own server)
-  "apps::db_connect::real_pg_connect::real_pg_connect_end_to_end"   # needs REALPG_CONNECT=1 and Postgres binaries (it makes its own server)
-  "db_read_routes::real_pg::real_pg_read_grant_reads_and_never_writes" # needs REALPG_READ=1 and Postgres binaries (it makes its own server)
-  "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # needs REALPG_LOCK=1 and Postgres binaries (it makes its own server)
-  "sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap" # needs REALPG_QERR=1 and Postgres binaries (it makes its own server)
-  "apps::compat::real_pg_compat::real_pg_compat_identity_and_policy_drill" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::pool::real_pg::real_pg_pool_sets_role_and_claims_per_request" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::pool::real_pg::real_pg_nothing_outlives_its_request_on_a_pooled_connection" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::pool::real_pg::real_pg_a_failed_check_or_statement_rolls_back_and_timeouts_hold" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::pool::real_pg::real_pg_a_new_password_gets_a_new_pool_and_a_wrong_one_is_unavailable" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::pool::real_pg::real_pg_claims_never_choose_the_role" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::rest_door::real_pg::real_pg_the_public_host_serves_supabase_js_shapes_as_the_caller" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::rest_door::real_pg::real_pg_the_link_takes_the_server_key_and_the_persons_pass" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::rest_door::real_pg::real_pg_door_requests_and_app_requests_share_a_connection" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::drill_http::real_pg::real_pg_the_http_pass_reads_every_table_as_every_identity" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
-  "apps::compat::storage_real_pg::real_pg_storage_door"             # needs REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
-  "apps::compat::storage_real_pg::real_pg_storage_import"           # needs REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
-  "apps::compat::storage_oracle::oracle_storage_diff"               # needs Postgres + storage-api; run only by scripts/test/storage-oracle.sh
-  "apps::db_connect::real_pg_switch::real_pg_switch_and_rollback"   # needs REALPG_SWITCH=1 and Postgres binaries (it makes its own two servers)
-  "sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end" # needs REALPG_IMPORT=1 and Postgres 17 binaries (it makes its own two servers)
+  "compute_tenant_guard::tests::a_headless_daemons_cell_socket_is_closed_to_tenants" # root, in a throwaway Linux container
+  "compute_tenant_guard::tests::a_tenant_users_loopback_client_is_found" # root + useradd, in a throwaway Linux container
+  "db_read_routes::real_pg::real_pg_read_grant_reads_and_never_writes" # REALPG_READ=1 and Postgres binaries (it makes its own server)
+  "desktop::stream::tests::live::live_1080p15_holds_on_one_core" # Xvfb and a built k2-deskd; scripts/test/deskd-checks.sh live
+  "desktop::stream::tests::live::live_a_jpeg_only_viewer_gets_jpeg" # Xvfb and a built k2-deskd; scripts/test/deskd-checks.sh live
+  "desktop::stream::tests::live::live_a_just_thawed_display_sends_a_keyframe" # Xvfb and a built k2-deskd; scripts/test/deskd-checks.sh live
+  "desktop::stream::tests::live::live_the_banner_with_no_notification_server_doesnt_fail_the_link" # Xvfb and a built k2-deskd; scripts/test/deskd-checks.sh live
+  "desktop::stream::tests::live::live_vp8_units_through_the_daemon" # Xvfb and a built k2-deskd; scripts/test/deskd-checks.sh live
+  "domains::acme::pebble_tests::pebble_issues_a_custom_app_name_through_the_door_by_tls_alpn_01" # a Pebble ACME server and PEBBLE_*
+  "domains::store::live_tests::live_default_certificate_on_a_real_stalwart" # a throwaway Stalwart; tests/mail/stalwart-default-cert-probe.py
+  "jobs::runner::tests::leader_child_sleeps" # child process for a_leader_is_ours_only_with_its_run_id_in_its_environment
+  "mail::forward_outcomes::tests::live_a_raised_daily_limit_on_real_webhook_batches" # a throwaway Stalwart; tests/mail/stalwart-forward-volume-e2e.py
+  "mail::sieve_lockdown_live::live_forward_gap_probe" # root on a throwaway mail box (installs and wipes Stalwart)
+  "mail::sieve_lockdown_live::live_sieve_lockdown_probe" # root on a throwaway mail box (installs and wipes Stalwart)
+  "routes::route_policy::tests::dump_routes" # a tool: writes the route table to K2_ROUTES_DUMP
+  "sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end" # REALPG_IMPORT=1 and Postgres 17 binaries (it makes its own two servers)
+  "sql::import_supabase::trial_real_pg::real_pg_reference_app_trial_end_to_end" # REALPG_TRIAL=1 and Postgres 17 binaries (it makes its own server)
+  "sql::ops::one_query::real_pg::real_pg_database_changes_run_as_one_query" # REALPG_ONEQUERY=1 and Postgres binaries (it makes its own server)
+  "sql::pgmove::real_move::real_move_16_to_17_rollback_forget_and_refusals" # REALMOVE=1 on a throwaway systemd box where this binary is the daemon
+  "sql::tests::real_pg::real_pg_guest_doors_smoke" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
+  "sql::tests::real_pg::real_pg_search_path_pin_holds" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
+  "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # REALPG_LOCK=1 and Postgres binaries (it makes its own server)
+  "sql::tests::real_pg_majors::real_pg_majors_side_by_side" # REALPG_MAJORS=1 in a throwaway container with Postgres 16 and 17
+  "sql::tests::real_pg_named::real_pg_named_cluster_beside_a_hand_made_one" # REALPG_NAMED=1 and Postgres 17 binaries (it makes its own server)
+  "sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap" # REALPG_QERR=1 and Postgres binaries (it makes its own server)
+  "test_pg::string_setting_real_pg::real_pg_standard_strings_stay_on_for_k2" # REALPG_STRINGS=1 and Postgres binaries (it makes its own server)
+  "vault::server_refs::tests::env_read_child_sleeps" # child process for the env-read tests
+  "vault::ssh_agent::live_tests::live_openssh_tools_use_the_agent_socket" # OpenSSH 8.9+ with sshd, run by hand
+  # k2-daemon integration tests (nextest list prints `<binary> <test>`; the
+  # check below drops the binary)
+  "a2_fenced_regression_rows" # agent_isolation_kernel_integration: a delegated unit and a user manager
+  "a_fenced_agent_links_no_outside_file_in" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "a_fenced_agent_survives_a_daemon_restart_and_is_still_recognised" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "a_fenced_session_on_a_carved_box_makes_no_top_level_dev_shm_entry" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "a_fenced_session_reads_no_other_sessions_secrets" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "a_held_forward_is_recognised_by_its_full_address_only" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "a_link_planted_in_dev_shm_opens_nothing_at_the_next_start" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "b4_prerows_from_a_fenced_session" # agent_isolation_kernel_integration: a delegated unit, a user manager and tmux
+  "job_runs_and_login_slots_stay_inside_the_fence" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "root_owned_agent_cgroups_refuse_a_sibling" # agent_isolation_kernel_integration: the test unit and the root helper
+  "sockblock_enforced_rows_4_p2_p7_and_section_7" # agent_isolation_kernel_integration: a delegated unit, a user manager and tmux
+  "sockblock_inventory_record_only" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "sockblock_record_logs_and_off_is_the_bite" # agent_isolation_kernel_integration: a delegated unit, a user manager and tmux
+  "the_bites_each_guarantee_fails_without_its_mechanism" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "the_five_step_demo_on_a_real_kernel" # agent_isolation_kernel_integration: a delegated cgroup v2 unit
+  "email_notify_live::email_notify_live" # it_mail: a live Stalwart in a test network namespace
+  "a_write_loop_leaves_memory_flat" # live_access_fanout: a night-run benchmark
+  "an_apps_link_stays_under_its_rate" # live_access_fanout: a night-run benchmark
+  "an_edit_of_someone_else_sends_nothing" # live_access_fanout: a night-run benchmark
+  "one_role_edit_reaches_everyone" # live_access_fanout: a night-run benchmark
+  "one_socket_for_every_guest_of_an_app" # live_access_fanout: a night-run benchmark
+  "two_k2_servers_pair_and_mail_each_other_through_the_plane" # postal_plane_two_daemons: a throwaway Postal plane
 )
 
 # Root-only ignored tests the gate RUNS explicitly when it is root:

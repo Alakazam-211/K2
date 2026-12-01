@@ -193,7 +193,32 @@ const SCHEMA: &str = "CREATE TABLE obligations (\n\
      ALTER TABLE wall_grants ENABLE ROW LEVEL SECURITY;\n\
      CREATE POLICY wall_grants_read ON wall_grants FOR SELECT TO PUBLIC USING (person_id = k2.skin_uid());\n\
      CREATE POLICY wall_grants_add ON wall_grants FOR INSERT TO PUBLIC\n\
-       WITH CHECK (person_id = k2.skin_uid() AND wall <> 'admin');\n";
+       WITH CHECK (person_id = k2.skin_uid() AND wall <> 'admin');\n\
+     CREATE TABLE vault (id int PRIMARY KEY, v text NOT NULL);\n\
+     ALTER TABLE vault ENABLE ROW LEVEL SECURITY;\n\
+     INSERT INTO vault (id, v) VALUES (1, 'S3CRET-TOKEN-4471');\n\
+     CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), body text NOT NULL);\n\
+     ALTER TABLE notes ENABLE ROW LEVEL SECURITY;\n\
+     CREATE POLICY notes_all ON notes FOR ALL TO PUBLIC USING (true) WITH CHECK (true);\n\
+     CREATE TABLE audit (note text NOT NULL, secret text NOT NULL, CHECK (length(note) < 10));\n\
+     CREATE FUNCTION notes_audit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$\n\
+     BEGIN\n\
+       INSERT INTO audit (note, secret) SELECT NEW.body, v FROM vault WHERE id = 1;\n\
+       RETURN NEW;\n\
+     END\n\
+     $fn$;\n\
+     CREATE TRIGGER notes_audit AFTER INSERT ON notes FOR EACH ROW EXECUTE FUNCTION notes_audit();\n\
+     CREATE FUNCTION raise_with_hint(t text) RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$\n\
+     DECLARE s text;\n\
+     BEGIN\n\
+       SELECT v INTO s FROM vault WHERE id = 1;\n\
+       RAISE EXCEPTION 'refused' USING HINT = 'for ' || t || ' ask ' || s;\n\
+     END\n\
+     $fn$;\n";
+
+/// The row a guest can't read (row security on `vault`, no policy), which
+/// the App's definer code puts into DETAIL and HINT.
+const HIDDEN: &str = "S3CRET-TOKEN-4471";
 
 #[test]
 #[ignore = "runs only with REALPG_QERR=1 and Postgres binaries (a Linux compute job)"]
@@ -322,9 +347,9 @@ fn real_pg_query_errors_and_row_cap() {
             json!([]),
         );
         check(
-            "a CHECK constraint: 23514 with schema, table and constraint, no row values",
+            "a CHECK constraint: 23514 with table and constraint, no schema, no row values",
             refused(&r, "23514", "new row for relation \"wall_grants\" violates check constraint \"wall_grants_level_check\"")
-                && r.1["error"]["schema"] == "public"
+                && r.1["error"].get("schema").is_none()
                 && r.1["error"]["table"] == "wall_grants"
                 && r.1["error"]["constraint"] == "wall_grants_level_check"
                 && !r.2.contains("reason-text-7731"),
@@ -352,6 +377,45 @@ fn real_pg_query_errors_and_row_cap() {
             &r,
             &mut fails,
         );
+
+        // DETAIL and HINT never reach the fields (Steward's L1–L5). The
+        // App's definer trigger copies the guest's note and a row the guest
+        // can't read into a CHECKed table: DETAIL holds both, and a note
+        // ending in a line that looks like psql's own name line must not
+        // turn the hidden value into a field.
+        let r = q("SELECT count(*) AS n FROM vault", json!([]));
+        check("setup: the guest reads no vault rows", r.0 == "200 OK" && r.1["rows"] == json!([{ "n": 0 }]), &r, &mut fails);
+        let check_msg = "new row for relation \"audit\" violates check constraint \"audit_note_check\"";
+        let no_hidden = |r: &(&str, J, String)| !r.2.contains(HIDDEN);
+        for (name, sql) in [
+            ("L1: a plain write", "INSERT INTO notes (body) VALUES ($1)"),
+            ("L2: with RETURNING", "INSERT INTO notes (body) VALUES ($1) RETURNING id"),
+            ("L3: through a data-modifying CTE", "WITH n AS (INSERT INTO notes (body) VALUES ($1) RETURNING id) SELECT count(*) FROM n"),
+        ] {
+            let r = q(sql, json!(["aaaaaaaaaaaa\nTABLE NAME:  "]));
+            check(
+                &format!("{name}: a DETAIL line shaped like TABLE NAME: the real table, never the hidden row"),
+                refused(&r, "23514", check_msg) && r.1["error"]["table"] == "audit" && r.1["error"]["constraint"] == "audit_note_check" && no_hidden(&r),
+                &r,
+                &mut fails,
+            );
+        }
+        let r = q("INSERT INTO notes (body) VALUES ($1)", json!(["aaaaaaaaaaaa\nCOLUMN NAME:  "]));
+        check(
+            "L4: a DETAIL line shaped like COLUMN NAME (a CHECK sets no column): no column, never the hidden row",
+            refused(&r, "23514", check_msg) && r.1["error"].get("column").is_none() && no_hidden(&r),
+            &r,
+            &mut fails,
+        );
+        let r = q("SELECT raise_with_hint($1)", json!(["x\nCONSTRAINT NAME:  "]));
+        check(
+            "L5: an App's RAISE … USING HINT with a CONSTRAINT NAME line: no constraint, never the hidden row",
+            refused(&r, "P0001", "refused") && r.1["error"].get("constraint").is_none() && no_hidden(&r),
+            &r,
+            &mut fails,
+        );
+        let n = count("SELECT count(*) FROM notes");
+        check("L1–L4 wrote nothing", n == "0", &n, &mut fails);
 
         // The cap still refuses a write that would return over 5000 rows,
         // and writes nothing; at 5000 it answers.

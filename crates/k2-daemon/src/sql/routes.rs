@@ -32,8 +32,8 @@ pub(crate) fn err_json(status: &'static str, code: &str, hint: impl Into<String>
 }
 
 /// A refused guest statement keeps `code` and `hint` and adds Postgres's
-/// own fields beside them (`sqlstate`, `severity`, and `schema` / `table` /
-/// `column` / `constraint` when Postgres names one).
+/// own fields beside them (`sqlstate`, `severity`, and `table` / `column` /
+/// `constraint` when Postgres names one and the message quotes it).
 pub(crate) fn ops_err(e: OpsError) -> CliResponse {
     let OpsError::Statement(p) = &e else {
         return err_json(e.status(), e.code(), e.hint());

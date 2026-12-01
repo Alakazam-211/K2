@@ -307,6 +307,26 @@ fn tree_has_write<T: serde::Serialize>(v: &T) -> Result<bool, OpsError> {
     Ok(false)
 }
 
+/// A parse tree as JSON without its source positions (`location`,
+/// `stmt_location`, `stmt_len`), which differ between two texts of one tree.
+fn tree_without_locations(tree: &pg_query::protobuf::ParseResult) -> Result<serde_json::Value, OpsError> {
+    let mut v = serde_json::to_value(&tree.stmts).map_err(|_| OpsError::Usage("unclassifiable SQL".into()))?;
+    let mut stack = vec![&mut v];
+    while let Some(v) = stack.pop() {
+        match v {
+            serde_json::Value::Object(m) => {
+                for k in ["location", "stmt_location", "stmt_len"] {
+                    m.remove(k);
+                }
+                stack.extend(m.values_mut());
+            }
+            serde_json::Value::Array(a) => stack.extend(a.iter_mut()),
+            _ => {}
+        }
+    }
+    Ok(v)
+}
+
 /// The cap wrapper for a RETURNING write (or a SELECT on top of
 /// data-modifying CTEs) whose own top-level WITH holds an INSERT, UPDATE
 /// or DELETE. Postgres runs a data-modifying CTE only at the top level, so
@@ -350,7 +370,8 @@ fn hoisted_write_wrapper(node: &pg_query::NodeEnum) -> Result<Option<String>, Op
     wrapper_with.recursive = with.recursive;
     let sql = pg_query::deparse(&outer).map_err(|_| unclassifiable())?;
     let again = pg_query::parse(&sql).map_err(|_| unclassifiable())?;
-    if again.protobuf.stmts.len() != 1 {
+    // The text Postgres gets must parse back to the tree that was built.
+    if again.protobuf.stmts.len() != 1 || tree_without_locations(&again.protobuf)? != tree_without_locations(&outer)? {
         return Err(unclassifiable());
     }
     check_names(&collect_names(&again)?)?;
@@ -591,26 +612,30 @@ pub fn guest_command_json(stdout: &str) -> Result<serde_json::Value, OpsError> {
 }
 
 /// A statement Postgres refused, as a guest may see it: the message
-/// ([`guest_error_message`]), the SQLSTATE and severity, and the object
-/// names Postgres attaches (never DETAIL or HINT: those can hold row
-/// values, and the lane has never passed them).
+/// ([`guest_error_message`]), the SQLSTATE and severity, and the table,
+/// column and constraint names Postgres attaches, each only when the
+/// message already names it in double quotes. Never DETAIL or HINT (they
+/// can hold row values, and the lane has never passed them), and never a
+/// name read out of them: psql prints DETAIL and HINT verbatim, newlines
+/// included, before its own name lines, so a value can hold a line that
+/// looks like one.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PgRefusal {
     pub message: String,
     pub sqlstate: String,
     pub severity: String,
-    pub schema: Option<String>,
     pub table: Option<String>,
     pub column: Option<String>,
     pub constraint: Option<String>,
 }
 
 impl PgRefusal {
-    /// Connection exceptions (08xxx) and operator intervention that ends
-    /// the session (57P01–57P05): the server or the link failed, not the
-    /// statement. Those stay 502.
+    /// The server or the link failed, not the statement: connection
+    /// exceptions (08), insufficient resources (53), operator intervention
+    /// that ends the session (57P01–57P05), system errors (58) and internal
+    /// errors (XX). Those stay 502.
     pub fn is_server_failure(&self) -> bool {
-        self.sqlstate.starts_with("08") || self.sqlstate.starts_with("57P0")
+        ["08", "53", "57P0", "58", "XX"].iter().any(|c| self.sqlstate.starts_with(c))
     }
 
     /// The fields added beside `code` and `hint` in the error body.
@@ -618,7 +643,7 @@ impl PgRefusal {
         let mut m = serde_json::Map::new();
         m.insert("sqlstate".into(), self.sqlstate.clone().into());
         m.insert("severity".into(), self.severity.clone().into());
-        for (k, v) in [("schema", &self.schema), ("table", &self.table), ("column", &self.column), ("constraint", &self.constraint)] {
+        for (k, v) in [("table", &self.table), ("column", &self.column), ("constraint", &self.constraint)] {
             if let Some(v) = v {
                 m.insert(k.into(), v.clone().into());
             }
@@ -638,8 +663,10 @@ fn psql_stderr(raw: &str) -> &str {
 }
 
 /// psql's report of one error (`-v VERBOSITY=verbose` adds the SQLSTATE
-/// to the `ERROR:` line and the `SCHEMA NAME:` … `CONSTRAINT NAME:` lines
-/// after it). Unfiltered: the caller decides what a guest sees.
+/// to the `ERROR:` line and the `TABLE NAME:` … `CONSTRAINT NAME:` lines
+/// after it). The last line of each kind wins: psql's own come after
+/// DETAIL, HINT and CONTEXT. Unfiltered: [`map_guest_engine`] keeps a name
+/// only when the message quotes it.
 fn parse_psql_error(stderr: &str) -> Option<PgRefusal> {
     let mut lines = stderr.lines();
     let first = lines.by_ref().find_map(|l| l.find("ERROR:").map(|i| l[i + "ERROR:".len()..].trim()))?;
@@ -652,18 +679,23 @@ fn parse_psql_error(stderr: &str) -> Option<PgRefusal> {
     let mut out = PgRefusal { message, sqlstate, severity: "ERROR".into(), ..PgRefusal::default() };
     for l in lines {
         let l = l.trim_start();
-        for (label, slot) in [
-            ("SCHEMA NAME:", &mut out.schema),
-            ("TABLE NAME:", &mut out.table),
-            ("COLUMN NAME:", &mut out.column),
-            ("CONSTRAINT NAME:", &mut out.constraint),
-        ] {
+        for (label, slot) in [("TABLE NAME:", &mut out.table), ("COLUMN NAME:", &mut out.column), ("CONSTRAINT NAME:", &mut out.constraint)] {
             if let Some(v) = l.strip_prefix(label).map(str::trim).filter(|v| !v.is_empty()) {
-                slot.get_or_insert_with(|| v.to_string());
+                *slot = Some(v.to_string());
             }
         }
     }
     Some(out)
+}
+
+/// The cap's own error: the marker and a count over [`GUEST_ROW_CAP`].
+/// The same words with a smaller count (a guest casting the text itself)
+/// are that guest's statement error.
+fn is_row_cap_error(p: &PgRefusal) -> bool {
+    let prefix = format!("invalid input syntax for type integer: \"{ROW_CAP_MARKER} ");
+    let count = p.message.strip_prefix(&prefix).and_then(|r| r.strip_suffix('"'));
+    (p.sqlstate.is_empty() || p.sqlstate == "22P02")
+        && count.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u64>().ok().is_none_or(|n| n > GUEST_ROW_CAP as u64))
 }
 
 /// Map a failed guest psql run. The hint is [`guest_error_message`]; the
@@ -675,23 +707,24 @@ pub fn map_guest_engine(err: String, internal: &[String]) -> OpsError {
     let lower = stderr.to_ascii_lowercase();
     let parsed = parse_psql_error(stderr);
     let state = parsed.as_ref().map(|p| p.sqlstate.as_str()).unwrap_or("");
-    let cap_text = format!("invalid input syntax for type integer: \"{ROW_CAP_MARKER} ");
     if state == "57014" || lower.contains("canceling statement due to statement timeout") || lower.contains("sqlstate 57014") {
         return OpsError::StatementTimeout("statement exceeded 10s".into());
     }
-    if parsed.as_ref().is_some_and(|p| p.message.starts_with(&cap_text) && (p.sqlstate.is_empty() || p.sqlstate == "22P02")) {
+    if parsed.as_ref().is_some_and(is_row_cap_error) {
         return OpsError::RowCap(format!("statement returned more than {GUEST_ROW_CAP} rows (nothing was written)"));
     }
     let hint = guest_error_logged(&err, internal);
     match parsed {
         Some(p) if !p.sqlstate.is_empty() && hint != GUEST_GENERIC_ERROR => {
-            let keep = |v: Option<String>| v.filter(|v| !names_setup(v, internal, false));
+            // A name the message already quotes adds nothing a guest
+            // can't read in the hint, wherever its line came from.
+            let quoted = |v: &String| !v.contains('\n') && hint.contains(&format!("\"{v}\""));
+            let keep = |v: Option<String>| v.filter(|v| quoted(v) && !names_setup(v, internal, false));
             OpsError::Statement(Box::new(PgRefusal {
-                message: hint,
-                schema: keep(p.schema),
                 table: keep(p.table),
                 column: keep(p.column),
                 constraint: keep(p.constraint),
+                message: hint,
                 ..p
             }))
         }
@@ -1152,6 +1185,14 @@ mod tests {
         assert_eq!((cap.status(), cap.code()), ("409 Conflict", "row_cap"), "{}", cap.hint());
         let raised = format!("psql: exit Some(1): ERROR:  P0001: invalid input syntax for type integer: \"{ROW_CAP_MARKER} 3\"");
         assert_eq!(statement(map_guest_engine(raised, &internal)).sqlstate, "P0001");
+        // The marker with a count at or under the cap, or no count, is the
+        // guest's own cast: a refused statement, not the cap.
+        for count in ["7", "5000", "", "5001x", "x"] {
+            let forged = format!("psql: exit Some(1): ERROR:  22P02: invalid input syntax for type integer: \"{ROW_CAP_MARKER} {count}\"");
+            assert_eq!(statement(map_guest_engine(forged, &internal)).sqlstate, "22P02", "{count:?}");
+        }
+        let huge = format!("psql: exit Some(1): ERROR:  22P02: invalid input syntax for type integer: \"{ROW_CAP_MARKER} 99999999999999999999999\"");
+        assert_eq!(map_guest_engine(huge, &internal).code(), "row_cap");
         // A timeout stays statement_timeout.
         let t = map_guest_engine("psql: exit Some(1): ERROR:  57014: canceling statement due to statement timeout".into(), &internal);
         assert_eq!(t.code(), "statement_timeout");
@@ -1168,13 +1209,46 @@ mod tests {
         assert_eq!(e.status(), "400 Bad Request");
         let p = statement(e);
         assert_eq!(p.message, "new row for relation \"wall_grants\" violates check constraint \"wall_grants_level_check\"");
-        assert_eq!((p.schema.as_deref(), p.table.as_deref(), p.constraint.as_deref(), p.column.as_deref()), (Some("title"), Some("wall_grants"), Some("wall_grants_level_check"), None));
+        assert_eq!((p.table.as_deref(), p.constraint.as_deref(), p.column.as_deref()), (Some("wall_grants"), Some("wall_grants_level_check"), None));
         let body = serde_json::Value::Object(p.fields()).to_string();
-        assert!(!body.contains("secret-row-value") && !body.contains("detail"), "{body}");
+        assert!(!body.contains("secret-row-value") && !body.contains("detail") && !body.contains("schema"), "{body}");
         assert_eq!(
             serde_json::Value::Object(p.fields()),
-            serde_json::json!({"sqlstate": "23514", "severity": "ERROR", "schema": "title", "table": "wall_grants", "constraint": "wall_grants_level_check"})
+            serde_json::json!({"sqlstate": "23514", "severity": "ERROR", "table": "wall_grants", "constraint": "wall_grants_level_check"})
         );
+        // DETAIL, HINT and CONTEXT are printed verbatim, newlines included,
+        // before psql's own name lines: a value holding a line that looks
+        // like one never becomes a field (the Steward's L1, L4, L5).
+        for (stderr, want) in [
+            (
+                "ERROR:  23514: new row for relation \"audit\" violates check constraint \"audit_note_check\"\n\
+                 DETAIL:  Failing row contains (aaaaaaaaaaaa\nTABLE NAME:  , S3CRET-TOKEN-4471).\n\
+                 SCHEMA NAME:  public\nTABLE NAME:  audit\nCONSTRAINT NAME:  audit_note_check",
+                (Some("audit"), None, Some("audit_note_check")),
+            ),
+            (
+                "ERROR:  23514: new row for relation \"audit\" violates check constraint \"audit_note_check\"\n\
+                 DETAIL:  Failing row contains (aaaaaaaaaaaa\nCOLUMN NAME:  , S3CRET-TOKEN-4471).\n\
+                 SCHEMA NAME:  public\nTABLE NAME:  audit\nCONSTRAINT NAME:  audit_note_check",
+                (Some("audit"), None, Some("audit_note_check")),
+            ),
+            (
+                "ERROR:  P0001: refused\nHINT:  for x\nCONSTRAINT NAME:  ask S3CRET-TOKEN-4471\n\
+                 CONTEXT:  PL/pgSQL function raise_with_hint(text) line 5 at RAISE",
+                (None, None, None),
+            ),
+            (
+                "ERROR:  P0001: refused \"S3CRET-TOKEN-4471\"\nHINT:  x\nTABLE NAME:  S3CRET-TOKEN-4471",
+                (Some("S3CRET-TOKEN-4471"), None, None),
+            ),
+        ] {
+            let p = statement(map_guest_engine(format!("psql: exit Some(1): {stderr}"), &internal));
+            assert_eq!((p.table.as_deref(), p.column.as_deref(), p.constraint.as_deref()), want, "{stderr}");
+            let body = serde_json::Value::Object(p.fields()).to_string();
+            if !p.message.contains("S3CRET") {
+                assert!(!body.contains("S3CRET"), "{body}");
+            }
+        }
         let nn = "ERROR:  23502: null value in column \"reason\" of relation \"wall_grants\" violates not-null constraint\n\
                   DETAIL:  Failing row contains (x).\nSCHEMA NAME:  public\nTABLE NAME:  wall_grants\nCOLUMN NAME:  reason";
         let p = statement(map_guest_engine(format!("psql: exit Some(1): {nn}"), &internal));
@@ -1184,7 +1258,7 @@ mod tests {
         let temp = "ERROR:  23505: duplicate key value violates unique constraint \"t_pkey\"\n\
                     SCHEMA NAME:  pg_temp_3\nTABLE NAME:  ws_abc\nCONSTRAINT NAME:  t_pkey";
         let p = statement(map_guest_engine(format!("psql: exit Some(1): {temp}"), &internal));
-        assert_eq!((p.schema, p.table, p.constraint.as_deref()), (None, None, Some("t_pkey")));
+        assert_eq!((p.table, p.constraint.as_deref()), (None, Some("t_pkey")));
         // A message about K2's own setup: the generic hint, 502, no fields.
         for stderr in [
             "ERROR:  42501: permission denied to set role \"ws_abc_agent\"",
@@ -1200,6 +1274,11 @@ mod tests {
             ("ERROR:  08006: could not send data to client: Broken pipe", "08006"),
             ("ERROR:  57P01: terminating connection due to administrator command", "57P01"),
             ("ERROR:  57P03: the database system is starting up", "57P03"),
+            ("ERROR:  53100: could not extend file: No space left on device", "53100"),
+            ("ERROR:  53200: out of memory", "53200"),
+            ("ERROR:  58P01: could not open file: No such file or directory", "58P01"),
+            ("ERROR:  XX001: invalid page in block 0 of relation", "XX001"),
+            ("ERROR:  XX000: unexpected internal state", "XX000"),
         ] {
             let e = map_guest_engine(format!("psql: exit Some(2): {stderr}"), &internal);
             assert_eq!((e.status(), e.code()), ("502 Bad Gateway", "engine"), "{stderr}");

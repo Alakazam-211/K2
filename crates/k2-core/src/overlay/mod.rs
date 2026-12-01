@@ -719,6 +719,27 @@ struct ChoiceExtra {
     card_for: Option<doc::CardFor>,
 }
 
+/// [`post_choice_with_action`] that also carries a general kind's drawing
+/// hints (`choice.general`, prd-permission-card-tiers-v1 §2.5): K2's own
+/// general action cards (the email approval card, `send_confirm`). The
+/// prompt stays complete without them.
+#[allow(clippy::too_many_arguments)]
+pub fn post_choice_with_action_general(
+    conn: &Connection,
+    conversation_id: &str,
+    project_id: &str,
+    from: &str,
+    to: &str,
+    prompt: &str,
+    options: Vec<String>,
+    expires_at: Option<i64>,
+    action: CardAction,
+    general: serde_json::Value,
+) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
+    let extra = ChoiceExtra { general: Some(general), ..ChoiceExtra::default() };
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, Some(action), None, None, extra)
+}
+
 /// [`post_choice_by`] with the daemon's own tags (never from a request
 /// body): `origin` (`sample`, `harness_approval`) and `general` (the
 /// reserved kinds' drawing hints). No custom answer.
@@ -1128,6 +1149,27 @@ pub fn close_action_card(conversation_id: &str, card_id: &str, answer: &str, by:
     choice.answer = Some(answer.to_string());
     choice.answered_by = by;
     choice.answered_at = Some(doc::now_secs());
+    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    Ok(CardCallback { conversation_id: conversation_id.to_string(), doc_id: doc.id.clone(), seq: item.seq, doc, inject_line: String::new() })
+}
+
+/// Rewrite a **closed** action card's prompt (answered, voided or expired):
+/// the email approval card keeps only its header and the decision once it
+/// is decided, never the message's text (prd-permission-card-tiers-v1
+/// §2.5, the Steward's ruling B). Same id, same seq; the daemon publishes
+/// the frame. Refused while the card still waits.
+pub fn shrink_closed_action_card(conversation_id: &str, card_id: &str, prompt: &str) -> Result<CardCallback, String> {
+    let _guard = WRITE.lock();
+    let item = thread_item(conversation_id, card_id)?;
+    let mut doc = item.doc;
+    if doc.is_pending_choice() && !doc.is_due(doc::now_secs()) {
+        return Err("the card still waits".to_string());
+    }
+    let choice = doc.choice.as_mut().ok_or("not a choice card")?;
+    if choice.action.is_none() {
+        return Err("the card has no action".to_string());
+    }
+    choice.prompt = prompt.to_string();
     store::put_card_doc(conversation_id, item.seq, &doc)?;
     Ok(CardCallback { conversation_id: conversation_id.to_string(), doc_id: doc.id.clone(), seq: item.seq, doc, inject_line: String::new() })
 }

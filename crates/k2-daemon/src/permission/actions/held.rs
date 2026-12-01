@@ -329,6 +329,14 @@ fn check_mail(ctx: &Ctx) -> Check {
         Some((owner, status, created)) if owner == ctx.workspace_id => (status, created),
         _ => return Check::Moved(format!("no held email {id} of {}'s ({CLI_NAME} mail outbox)", ctx.workspace_handle)),
     };
+    // One approval card per message (prd-permission-card-tiers-v1 §2.5, the
+    // Steward's ruling C): its email card waits on the Thread already.
+    if status == "pending" && crate::mail::send_card::open_card(id).is_some() {
+        return Check::Moved(format!(
+            "email {id} already has its card on your Thread: your person approves or denies it there (or in {})",
+            crate::mail::send_card::SETTINGS
+        ));
+    }
     match status.as_str() {
         "pending" if created + crate::mail::send::APPROVAL_EXPIRE_SECS > now() => match needs_a_closer_look(id) {
             Some(why) => Check::Moved(why),

@@ -4344,6 +4344,10 @@ mod reply_to;
 #[path = "link_preview_tests.rs"]
 mod link_preview;
 
+// 0.46.20: the email approval card (send_confirm, prd-permission-card-tiers-v1 §2.5).
+#[path = "send_card_tests.rs"]
+mod send_card;
+
 /// The no-card feedback flag on `action_card_person_only` (0.46.18): the
 /// error carries `feedback: true` only while agents may report.
 #[test]

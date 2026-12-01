@@ -66,7 +66,7 @@ pub(crate) fn refuse_ask(params: &HashMap<String, String>) -> Option<CliResponse
 pub(crate) fn is_pending_general(doc: &k2_core::overlay::doc::OverlayDoc) -> bool {
     let by_agent = !doc.by_person();
     match (&doc.choice, &doc.secret) {
-        (Some(c), _) => by_agent && c.action.is_none() && c.status == "pending",
+        (Some(c), _) => by_agent && (c.action.is_none() || crate::mail::send_card::is_ours(c)) && c.status == "pending",
         (None, Some(s)) => by_agent && s.status == "pending",
         _ => false,
     }
@@ -108,7 +108,13 @@ pub(crate) fn close_for_switch_off(workspace_id: Option<&str>, by: &str) -> usiz
         match k2_core::overlay::close_card_as(&conv, &project, &card, None, None, None) {
             Ok(cb) => {
                 crate::overlay_routes::publish_card_frame(&cb);
-                let kind = if secret { "secret" } else { "choose" };
+                // The email card keeps only its header (the message stays in
+                // Settings → Approvals, undecided).
+                if let Some(action) = doc.choice.as_ref().and_then(|c| c.action.as_ref()) {
+                    crate::action_cards::after_close(action, &conv, &card);
+                }
+                let kind = crate::card_view::tier_kind(&doc).map(|(_, k)| k).unwrap_or_else(|| if secret { "secret".into() } else { "choose".into() });
+                let kind = kind.as_str();
                 let shown = crate::card_audit::shown_of_doc(&doc).unwrap_or_default();
                 let mut row = crate::card_audit::base(k2_core::card_answers::event::CLOSED, "general", kind, &crate::card_audit::Approver::k2(), None);
                 crate::card_audit::asked_by_doc(&mut row, &doc, &project);

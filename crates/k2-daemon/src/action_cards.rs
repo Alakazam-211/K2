@@ -48,6 +48,26 @@ pub fn decided_elsewhere(action: &CardAction) -> Option<(String, k2_core::overla
     match action.id.as_str() {
         crate::folder_trust::CARD_ACTION => crate::folder_trust::decided_elsewhere(&action.params),
         crate::names_release_card::CARD_ACTION => crate::names_release_card::decided_elsewhere(),
+        crate::mail::send_card::ACTION => crate::mail::send_card::decided_elsewhere(&action.params),
+        _ => None,
+    }
+}
+
+/// After a card closed by its own answer or a person's dismiss: what the
+/// action keeps of it (the email card: only its header and the decision).
+/// Returns the rewritten card for the frame, or None (nothing changes).
+pub fn after_close(action: &CardAction, conversation_id: &str, card_id: &str) -> Option<k2_core::overlay::CardCallback> {
+    match action.id.as_str() {
+        crate::mail::send_card::ACTION => crate::mail::send_card::after_card_closed(&action.params, conversation_id, card_id),
+        _ => None,
+    }
+}
+
+/// The answer record's decision word for `answer` on `action`'s card, when
+/// the action has one (the email card: approved or denied).
+pub fn decision_word(action: &CardAction, answer: &str) -> Option<&'static str> {
+    match action.id.as_str() {
+        crate::mail::send_card::ACTION => crate::mail::send_card::decision_word(answer),
         _ => None,
     }
 }
@@ -74,6 +94,8 @@ pub fn run(action: &CardAction, answer: &str, by: &str) -> Result<J, String> {
         // Multi-zone A8: the provider released this server's names; the
         // owner may unpair it.
         crate::names_release_card::CARD_ACTION => crate::names_release_card::run_card(answer, by),
+        // prd-permission-card-tiers-v1 §2.5: the email approval card.
+        crate::mail::send_card::ACTION => crate::mail::send_card::run_card(&action.params, answer, by),
         other => Err(format!("{PRODUCT_NAME} doesn't know the card action '{other}'")),
     }
 }

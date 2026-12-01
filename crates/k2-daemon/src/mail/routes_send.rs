@@ -343,6 +343,9 @@ fn respond_outcome(
                     "agentName": agent_name,
                 }),
             );
+            // The email approval card on the agent's main Thread (general
+            // cards on; prd-permission-card-tiers-v1 §2.5).
+            let card = crate::mail::send_card::on_queued(&id);
             let Some(timeout_secs) = wait_timeout else {
                 let mut body = serde_json::json!({
                     "ok": true,
@@ -354,6 +357,13 @@ fn respond_outcome(
                          Cores → Email Hosting → Approvals; track with '{CLI_NAME} mail outbox {id}'"
                     ),
                 });
+                if let Some(c) = card {
+                    body["card"] = c;
+                    body["hint"] = serde_json::json!(format!(
+                        "queued for approval ({id}) — your human decides on the card on your Thread or in Settings → \
+                         Cores → Email Hosting → Approvals; track with '{CLI_NAME} mail outbox {id}'"
+                    ));
+                }
                 if let Some(after) = send_after {
                     body["sendAfter"] = serde_json::json!(after);
                     body["sendAfterRfc3339"] =

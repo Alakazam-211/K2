@@ -238,6 +238,8 @@ mod reply_all_tests;
 #[cfg(test)]
 mod imap_guard_tests;
 pub mod send;
+// The email approval card (send_confirm, 0.46.20).
+pub mod send_card;
 // `--reply-all` / `--cc` / `--bcc` on reply drafts and replies (0.46.15).
 pub mod reply_all;
 pub mod submit;

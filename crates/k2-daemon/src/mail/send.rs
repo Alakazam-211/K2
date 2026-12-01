@@ -1232,21 +1232,29 @@ impl OutboundStore for DbOutboundStore {
         note: Option<&str>,
         now: i64,
     ) -> Result<bool, String> {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        conn.execute(
-            "UPDATE mail_outbound SET status = ?2, \
-             decided_by = COALESCE(?3, decided_by), \
-             note = COALESCE(?4, note), \
-             decided_at = CASE WHEN ?2 IN ('approved','denied','scheduled') \
-                               AND ?3 IS NOT NULL THEN ?5 ELSE decided_at END, \
-             sent_at = CASE WHEN ?2 = 'sent' THEN ?5 ELSE sent_at END, \
-             updated_at = ?5 \
-             WHERE id = ?1 AND status = ?6",
-            rusqlite::params![id, to_status, decided_by, note, now, from_status],
-        )
-        .map(|n| n == 1)
-        .map_err(|e| format!("outbound transition: {e}"))
+        let moved = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.execute(
+                "UPDATE mail_outbound SET status = ?2, \
+                 decided_by = COALESCE(?3, decided_by), \
+                 note = COALESCE(?4, note), \
+                 decided_at = CASE WHEN ?2 IN ('approved','denied','scheduled') \
+                                   AND ?3 IS NOT NULL THEN ?5 ELSE decided_at END, \
+                 sent_at = CASE WHEN ?2 = 'sent' THEN ?5 ELSE sent_at END, \
+                 updated_at = ?5 \
+                 WHERE id = ?1 AND status = ?6",
+                rusqlite::params![id, to_status, decided_by, note, now, from_status],
+            )
+            .map(|n| n == 1)
+            .map_err(|e| format!("outbound transition: {e}"))?
+        };
+        // A held message decided by any door: its email card closes
+        // (prd-permission-card-tiers-v1 §2.5, one decision for both places).
+        if moved && from_status == "pending" {
+            crate::mail::send_card::on_decided(id);
+        }
+        Ok(moved)
     }
 
     fn load_message(&self, id: &str) -> Result<OutboundMessage, String> {

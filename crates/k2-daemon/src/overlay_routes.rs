@@ -2223,6 +2223,10 @@ fn push_agent_post(resolved: &ResolvedOverlay, item: &overlay::OverlayItem, kind
 /// a second pass changes nothing). A secret card has none.
 pub(crate) fn push_preview_text(kind: k2_core::push::ThreadMsgKind, doc: &overlay::OverlayDoc) -> String {
     use k2_core::push::ThreadMsgKind;
+    // The email card's push names no part of the message.
+    if let Some(line) = crate::mail::send_card::push_preview(doc) {
+        return line;
+    }
     match kind {
         ThreadMsgKind::Text => k2_core::redaction::redact(doc.body.as_deref().unwrap_or("")),
         ThreadMsgKind::Choice => {
@@ -3559,6 +3563,28 @@ pub(crate) fn present_action_card(
     expires_at: i64,
     audience: CardAudience,
 ) -> Result<Presented, String> {
+    present_card_inner(conversation_id, project_id, prompt, options, action, None, replace, expires_at, audience)
+}
+
+/// [`present_action_card`] for K2's own general action card (the email
+/// approval card): `choice.general` carries the kind; today's agent-post push.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn present_general_action_card(conversation_id: &str, project_id: &str, prompt: &str, options: &[&str], action: overlay::CardAction, general: serde_json::Value, replace: bool, expires_at: i64) -> Result<Presented, String> {
+    present_card_inner(Some(conversation_id), project_id, prompt, options, action, Some(general), replace, expires_at, CardAudience::AgentPost)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn present_card_inner(
+    conversation_id: Option<&str>,
+    project_id: &str,
+    prompt: &str,
+    options: &[&str],
+    action: overlay::CardAction,
+    general: Option<serde_json::Value>,
+    replace: bool,
+    expires_at: i64,
+    audience: CardAudience,
+) -> Result<Presented, String> {
     let conversation_id = match conversation_id {
         Some(c) => c.to_string(),
         None => {
@@ -3586,18 +3612,11 @@ pub(crate) fn present_action_card(
     }
     let db = k2_core::db::shared();
     let conn = db.lock();
-    let (item, links) = overlay::post_choice_with_action(
-        &conn,
-        &conversation_id,
-        project_id,
-        &addr,
-        &addr,
-        prompt,
-        options.iter().map(|o| o.to_string()).collect(),
-        false,
-        Some(expires_at),
-        Some(action),
-    )?;
+    let labels: Vec<String> = options.iter().map(|o| o.to_string()).collect();
+    let (item, links) = match general {
+        Some(g) => overlay::post_choice_with_action_general(&conn, &conversation_id, project_id, &addr, &addr, prompt, labels, Some(expires_at), action, g)?,
+        None => overlay::post_choice_with_action(&conn, &conversation_id, project_id, &addr, &addr, prompt, labels, false, Some(expires_at), Some(action))?,
+    };
     crate::overlay_ws::emit_links(&links, &item.doc);
     drop(conn);
     match audience {
@@ -3685,6 +3704,19 @@ pub(crate) fn require_garden_owner_card_person(params: &HashMap<String, String>,
         )));
     }
     Ok(())
+}
+
+/// The person gate of a K2 action card (answer or dismiss): Keep as mine
+/// the Garden's owner; the email card an owner or admin; others the owner.
+fn action_card_gate(action: &overlay::CardAction, params: &HashMap<String, String>, session_author: &str, verb: &str) -> Result<(), CliResponse> {
+    if action.id == crate::action_cards::KEEP_WIDGET {
+        return require_garden_owner_card_person(params, session_author, verb);
+    }
+    if action.id == crate::mail::send_card::ACTION {
+        refuse_action_card_non_person(params, verb)?;
+        return crate::mail::send_card::require_admin(session_author, verb).map_err(|h| action_card_person_only(&h));
+    }
+    require_action_card_person(params, session_author, verb)
 }
 
 /// Settings (action) cards are answered by people only (§6.1): an agent
@@ -3866,12 +3898,7 @@ fn answer_action_card(
     let log = |outcome: &str| {
         k2_core::log_debug!("[action-card] {} card {card_id}: {who} tapped '{tapped}': {outcome}", action.id);
     };
-    let gate = if action.id == crate::action_cards::KEEP_WIDGET {
-        require_garden_owner_card_person(params, session_author, "answers")
-    } else {
-        require_action_card_person(params, session_author, "answers")
-    };
-    if let Err(r) = gate {
+    if let Err(r) = action_card_gate(&action, params, session_author, "answers") {
         log(&format!("refused {}", r.body));
         return r;
     }
@@ -3943,11 +3970,17 @@ fn answer_action_card(
                 Ok(with_result) => cb.doc = with_result.doc,
                 Err(e) => k2_core::log_debug!("[overlay] action card {card_id}: result not stored: {e}"),
             }
+            if let Some(after) = crate::action_cards::after_close(&action, &resolved.conversation_id, card_id) {
+                cb.doc = after.doc;
+            }
             {
                 // The card answer record: K2's own card (`k2_card`, admin by
-                // its owner/admin check), answered by this person.
+                // its owner/admin check; the email card general), answered by
+                // this person: hashes and the decision, never the card's text.
                 let approver = crate::card_audit::Approver::from_author(session_author, request_skin().as_ref());
-                let mut row = crate::card_audit::base(k2_core::card_answers::event::ANSWERED, "admin", "k2_card", &approver, Some(params));
+                let (tier, kind) = crate::card_view::tier_kind(&doc).unwrap_or(("admin", "k2_card".into()));
+                let mut row = crate::card_audit::base(k2_core::card_answers::event::ANSWERED, tier, &kind, &approver, Some(params));
+                row.decision = crate::action_cards::decision_word(&action, &answer).unwrap_or("answered").into();
                 crate::card_audit::asked_by_k2(&mut row);
                 row.action = Some(action.id.clone());
                 row.card_id = Some(card_id.to_string());
@@ -4240,12 +4273,7 @@ fn dismiss_action_card(
             return error_json("409 Conflict", "card_not_pending", "this card expired");
         }
     } else {
-        let gate = if action.id == crate::action_cards::KEEP_WIDGET {
-            require_garden_owner_card_person(params, session_author, "dismisses")
-        } else {
-            require_action_card_person(params, session_author, "dismisses")
-        };
-        if let Err(r) = gate {
+        if let Err(r) = action_card_gate(&action, params, session_author, "dismisses") {
             return r;
         }
         if let Some(r) = refuse_if_expired(resolved, card_id) {
@@ -4272,8 +4300,11 @@ fn dismiss_action_card(
         return with_thread_fields(r, resolved);
     }
     match overlay::close_card_as(&resolved.conversation_id, &resolved.project_id, card_id, by, Some(overlay::CLOSED_DISMISSED), reason) {
-        Ok(cb) => {
+        Ok(mut cb) => {
             k2_core::log_debug!("[action-card] {} card {card_id}: {session_author} dismissed it", action.id);
+            if let Some(after) = crate::action_cards::after_close(&action, &resolved.conversation_id, card_id) {
+                cb.doc = after.doc;
+            }
             let from = card_actor_from(params, resolved, session_author);
             note_card_reader(params, session_author, &cb);
             fire_card_callbacks(resolved, &from, vec![cb.clone()], true);

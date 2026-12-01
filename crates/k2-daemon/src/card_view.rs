@@ -54,6 +54,8 @@ pub(crate) fn tier_kind(doc: &OverlayDoc) -> Option<(&'static str, String)> {
             Some(a) if a.id == k2_core::permission::CARD_ACTION_PERMISSION || a.id == k2_core::permission::CARD_ACTION_BATCH => {
                 ("admin", "permission".into())
             }
+            // The email approval card (§2.5): a general kind K2 presents.
+            Some(a) if a.id == crate::mail::send_card::ACTION => ("general", crate::mail::send_card::KIND.into()),
             Some(_) => ("admin", "k2_card".into()),
             None => ("general", crate::card_sample::kind_of(c).unwrap_or_else(|| "choose".into())),
         });
@@ -109,6 +111,13 @@ pub(crate) fn can_answer_at(doc: &OverlayDoc, tier: &str, kind: &str, looker: Lo
             return (false, Some("not_for_you"));
         }
     }
+    // The email card: the Approvals route's floor (an owner or admin).
+    if kind == crate::mail::send_card::KIND {
+        return match looker {
+            Looker::Person(v) if is_admin(v) => (true, None),
+            _ => (false, Some("admin_only")),
+        };
+    }
     match (tier, looker) {
         ("admin", Looker::Person(v)) if is_admin(v) => (true, None),
         ("admin", _) => (false, Some("admin_only")),
@@ -128,11 +137,14 @@ pub(crate) fn can_answer_at(doc: &OverlayDoc, tier: &str, kind: &str, looker: Lo
 }
 
 /// Should this looker get the stub instead of the card? An admin card
-/// for an App user, or for a person below Admin.
+/// for an App user, or for a person below Admin; the email card likewise
+/// (its draft is the Approvals page's: an App user never sees it).
 pub(crate) fn stubbed(doc: &OverlayDoc, looker: Looker<'_>) -> bool {
     match (tier_kind(doc), looker) {
         (Some(("admin", _)), Looker::Guest { .. }) => true,
         (Some(("admin", _)), Looker::Person(v)) => !is_admin(v),
+        (Some((_, k)), Looker::Guest { .. }) if k == crate::mail::send_card::KIND => true,
+        (Some((_, k)), Looker::Person(v)) if k == crate::mail::send_card::KIND => !is_admin(v),
         _ => false,
     }
 }

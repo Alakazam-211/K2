@@ -741,9 +741,15 @@ mod tests {
     #[test]
     fn an_icon_thumbnails_and_an_avif_has_no_thumbnail_here() {
         // ICO (0.46.20): decoded like any raster; never upscaled.
-        let ico = encode_as(64, 32, ImageFormat::Ico);
+        // An icon's picture is RGBA (its decoder refuses an RGB one), so it
+        // stays PNG (transparency).
+        let mut ico = Vec::new();
+        DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(64, 32, image::Rgba([9, 8, 7, 200])))
+            .write_to(&mut Cursor::new(&mut ico), ImageFormat::Ico)
+            .expect("encode ico");
         let t = raster_from_bytes(&ico, None, PX_SMALL).expect("ico");
         assert_eq!((t.width, t.height), (64, 32));
+        assert_eq!(t.mime, "image/png");
         assert!(is_image_mime("image/x-icon") && is_image_mime("image/vnd.microsoft.icon"));
         // AVIF is an image type (a preview carries its bytes to a webview
         // that draws it) but no decoder ships: no thumbnail, a settled 415.

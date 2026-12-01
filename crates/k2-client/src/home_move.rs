@@ -352,7 +352,7 @@ pub fn make_dir_link(target: &Path, link: &Path, style: LinkStyle) -> io::Result
 /// rights). The Windows lane (L7) may swap in its own tested helper.
 #[cfg(windows)]
 fn make_junction(target: &Path, link: &Path) -> io::Result<()> {
-    let out = std::process::Command::new("cmd")
+    let out = crate::bg_proc::command("cmd")
         .arg("/C")
         .arg("mklink")
         .arg("/J")

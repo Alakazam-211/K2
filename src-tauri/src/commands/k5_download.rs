@@ -327,7 +327,7 @@ mod mac {
     use k2_client::k5_bridge::peer::{developer_id_requirement, CodeCheck, RECEIVER_BUNDLE, RECEIVER_ID};
 
     fn run(cmd: &str, args: &[&std::ffi::OsStr]) -> (bool, String) {
-        match std::process::Command::new(cmd).args(args).stdin(std::process::Stdio::null()).output() {
+        match k2_client::bg_proc::command(cmd).args(args).stdin(std::process::Stdio::null()).output() {
             Ok(o) => {
                 let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
                 text.push_str(&String::from_utf8_lossy(&o.stderr));
@@ -550,7 +550,7 @@ pub fn k5_download_cancel() {
 #[tauri::command]
 pub fn k5_download_launch() -> Result<(), String> {
     let path = CHECKED.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or("nothing has been downloaded and checked")?;
-    std::process::Command::new(&path).spawn().map(|_| ()).map_err(|e| format!("couldn't start {} ({e})", path.display()))
+    k2_client::bg_proc::command(&path).spawn().map(|_| ()).map_err(|e| format!("couldn't start {} ({e})", path.display()))
 }
 
 /// deb, rpm and Arch: the command that installs K5 from its package, or

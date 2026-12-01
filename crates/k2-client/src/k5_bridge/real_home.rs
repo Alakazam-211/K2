@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn the_real_home_ignores_the_environment() {
         let here = format!("REAL_HOME={:?}", real_user_home());
-        let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        let out = crate::bg_proc::command(std::env::current_exe().expect("test binary"))
             .args(["--exact", "k5_bridge::real_home::tests::print_real_home_for_the_parent", "--nocapture", "--test-threads=1"])
             .env(CHILD, "1")
             .env("HOME", "/tmp/not-the-home")

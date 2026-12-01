@@ -41,7 +41,7 @@ fn leave_supervisor() {
             eprintln!("[daemon/boot] stopped for good: launchctl {}", args.join(" "));
             // launchd ends this process as part of the bootout; spawn, so
             // the exit below is ours whichever comes first.
-            let _ = std::process::Command::new("/bin/launchctl").args(&args).spawn();
+            let _ = k2_core::bg_proc::command("/bin/launchctl").args(&args).spawn();
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
     }
@@ -50,7 +50,7 @@ fn leave_supervisor() {
         let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
         if let Some(unit) = user_unit_from_cgroup(&cgroup).filter(|u| u == DAEMON_UNIT) {
             eprintln!("[daemon/boot] stopped for good: systemctl --user stop --no-block {unit}");
-            let _ = std::process::Command::new("systemctl").args(["--user", "stop", "--no-block", &unit]).status();
+            let _ = k2_core::bg_proc::command("systemctl").args(["--user", "stop", "--no-block", &unit]).status();
         }
     }
 }

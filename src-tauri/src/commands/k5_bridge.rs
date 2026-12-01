@@ -399,7 +399,7 @@ fn move_back_now(password: Option<&[u8]>) -> Result<String, String> {
     use std::io::Write;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
-    let mut child = std::process::Command::new(daemon)
+    let mut child = k2_client::bg_proc::command(daemon)
         .arg("--k5-move-back")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -442,7 +442,7 @@ fn person_confirm(id: &str, _password: Option<&[u8]>) -> Result<(), String> {
     use k2_client::k5_bridge::person::{PERSON_CHECK_ARG, PERSON_OK};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
-    let status = std::process::Command::new(daemon).args([PERSON_CHECK_ARG, id]).status().map_err(|e| format!("couldn't ask ({e})"))?;
+    let status = k2_client::bg_proc::command(daemon).args([PERSON_CHECK_ARG, id]).status().map_err(|e| format!("couldn't ask ({e})"))?;
     if status.code() == Some(PERSON_OK) {
         Ok(())
     } else {
@@ -487,7 +487,7 @@ fn cleanup_now() -> Result<CleanupDone, String> {
     let app = retire::run_app(&ctx, &retire::Proof::PersonConfirmed);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
-    let out = std::process::Command::new(daemon)
+    let out = k2_client::bg_proc::command(daemon)
         .args([retire::VAULT_MODE_ARG, retire::CONFIRM_HERE_ARG])
         .stdin(std::process::Stdio::null())
         .output()
@@ -507,7 +507,7 @@ pub fn k5_bridge_open_k5() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let app = k5_app_path().ok_or("K5 isn't installed")?;
-        std::process::Command::new("/usr/bin/open").arg(&app).status().map_err(|e| e.to_string())?;
+        k2_client::bg_proc::command("/usr/bin/open").arg(&app).status().map_err(|e| e.to_string())?;
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]

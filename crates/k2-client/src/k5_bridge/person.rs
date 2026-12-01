@@ -41,13 +41,13 @@ const CHKPWD: [&str; 3] = ["/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd", "/usr/b
 #[cfg(target_os = "linux")]
 pub fn check_login_password(password: &[u8]) -> Result<(), String> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let user = user_name().ok_or("this user has no user record")?;
     let helper = CHKPWD.iter().find(|p| std::path::Path::new(p).is_file()).ok_or("this system has no unix_chkpwd to check the password with")?;
     if password.is_empty() || password.contains(&0) {
         return Err("not confirmed".into());
     }
-    let mut child = Command::new(helper)
+    let mut child = crate::bg_proc::command(helper)
         .args([user.as_str(), "nonull"])
         .env_clear()
         .stdin(Stdio::piped())

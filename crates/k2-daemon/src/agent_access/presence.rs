@@ -714,19 +714,30 @@ const MAIL_MASTER: &str = "mailAgentSend";
 /// `share-switch:<keys>`; this keys on that binding, so the rule holds
 /// wherever the route takes it. Turning either off takes no confirm.
 pub const SHARE_SWITCH_BOUND: &str = "share-switch:";
+/// Accepting another server's compute-share offer (the owner's, with the
+/// desktop confirm): `compute-trust` bound to `share-accept:<offer id>`.
+pub const SHARE_ACCEPT_BOUND: &str = "share-accept:";
 
-/// `compute_trust::take_confirm`'s check for [`SHARE_SWITCH_BOUND`]: never
+/// The `compute-trust` bindings that are made at the desktop only.
+pub const DESK_ONLY_BOUNDS: [&str; 2] = [SHARE_SWITCH_BOUND, SHARE_ACCEPT_BOUND];
+
+/// Is `bound` one of [`DESK_ONLY_BOUNDS`]?
+pub fn desk_only_bound(bound: &str) -> bool {
+    DESK_ONLY_BOUNDS.iter().any(|p| bound.starts_with(p))
+}
+
+/// `compute_trust::take_confirm`'s check for [`DESK_ONLY_BOUNDS`]: never
 /// from a paired phone, and never with a confirm the phone gave (`method`,
 /// once the token is taken). Any other binding passes.
 pub(crate) fn share_switch_desk(who: &crate::compute_routes::Who, bound: &str, method: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
     let phone = matches!(super::hire_gate::credential_of(who), Credential::Phone(_)) || method == Some(PHONE_CONFIRM_METHOD);
-    if !bound.starts_with(SHARE_SWITCH_BOUND) || !phone {
+    if !desk_only_bound(bound) || !phone {
         return Ok(());
     }
     Err(crate::compute_routes::no(
         super::DESKTOP_ONLY,
         403,
-        "turning compute sharing on is made at the desktop only (the server's own Mac with Touch ID, or a terminal with your login or the vault password); a phone can turn it off",
+        "turning compute sharing on, or accepting a compute-share offer, is made at the desktop only (the server's own Mac with Touch ID, or a terminal with your login or the vault password); a phone can turn sharing off",
     ))
 }
 

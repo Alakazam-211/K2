@@ -160,10 +160,11 @@ pub fn eligible(action: &str) -> bool {
 }
 
 /// A binding of an action the phone otherwise confirms that is made at
-/// the desktop only: turning compute sharing on (`compute-trust` bound to
-/// `share-switch:…`, `agent_access::presence::share_switch_desk`).
+/// the desktop only: turning compute sharing on or accepting a share offer
+/// (`compute-trust` bound to `share-switch:…` / `share-accept:…`,
+/// `agent_access::presence::share_switch_desk`).
 pub fn desk_only(action: &str, secret: Option<&str>) -> bool {
-    action == k2_core::compute::trust::CONFIRM_TRUST && secret.is_some_and(|s| s.starts_with(crate::agent_access::presence::SHARE_SWITCH_BOUND))
+    action == k2_core::compute::trust::CONFIRM_TRUST && secret.is_some_and(crate::agent_access::presence::desk_only_bound)
 }
 
 /// May `c` raise a phone card for `action` here? `Err` says why not.

@@ -1564,19 +1564,20 @@ fn names_come_from_the_pairing_never_the_peer() {
 
 /// Turning compute sharing on (`POST /cli/compute/share/settings/set`,
 /// `byAssign` / `offersIn`; its confirm is compute-trust bound to
-/// `share-switch:…`) is the owner's at the desktop: a confirm the phone gave
+/// `share-switch:…`) and accepting another server's share offer
+/// (`share-accept:<offer id>`) are the owner's at the desktop: a confirm the phone gave
 /// is refused, and so is a paired phone itself, before any token; the phone
 /// card is never offered for it. Every other compute-trust confirm keeps
 /// the phone, and Touch ID at the Mac goes through.
 #[test]
-fn turning_sharing_on_is_made_at_the_desktop() {
+fn sharing_on_and_accepting_an_offer_are_made_at_the_desktop() {
     use crate::agent_access::{presence, DESKTOP_ONLY};
     use crate::vault_routes::phone;
     let _ci = ci_on();
     let _db = k2_core::db::scoped_for_test();
     let mint = |b: &str, method: &str| vault().confirm.mint(trust::CONFIRM_TRUST, Some(b), "owner", method);
     let take = |who: &Who, tok: Option<String>, b: &str| take_confirm(who, &json!({ "confirmToken": tok }), trust::CONFIRM_TRUST, b);
-    for bound in ["share-switch:byAssign", "share-switch:offersIn", "share-switch:byAssign,offersIn"] {
+    for bound in ["share-switch:byAssign", "share-switch:offersIn", "share-switch:byAssign,offersIn", "share-accept:sho_1"] {
         let r = take(&Who::Owner, Some(mint(bound, phone::METHOD)), bound).expect_err("a phone's confirm");
         assert_eq!((r.status, r.code), (403, DESKTOP_ONLY), "{bound}: {}", r.hint);
         assert_eq!(take(&Who::Owner, Some(mint(bound, "local-auth")), bound).expect("Touch ID at the Mac"), "local-auth");
@@ -1585,9 +1586,11 @@ fn turning_sharing_on_is_made_at_the_desktop() {
     // A paired phone itself: refused before it is asked for a confirm.
     let ph = crate::agent_access::Phone { username: "own".into(), session_id: "s".into(), device_id: "d".into() };
     let login = Who::Login { username: "own".into(), role: Role::Owner };
-    let bound = "share-switch:offersIn";
-    let r = presence::with_answer_phone(Some(ph), || take(&login, None, bound)).expect_err("a paired phone");
-    assert_eq!((r.status, r.code), (403, DESKTOP_ONLY), "{}", r.hint);
+    for bound in ["share-switch:offersIn", "share-accept:sho_1"] {
+        let r = presence::with_answer_phone(Some(ph.clone()), || take(&login, None, bound)).expect_err("a paired phone");
+        assert_eq!((r.status, r.code), (403, DESKTOP_ONLY), "{bound}: {}", r.hint);
+    }
+    let bound = "share-accept:sho_1";
     let r = take(&login, None, bound).expect_err("no confirm yet");
     assert_eq!(r.code, "vault_confirm_required", "a desktop login is asked for its confirm: {}", r.hint);
     // Other compute-trust confirms keep the phone.

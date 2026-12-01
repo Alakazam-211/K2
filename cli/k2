@@ -74241,6 +74241,9 @@ ATTACH THE FILES YOU MENTION
   workspace (copy others in first, e.g. out/); secrets are refused
   (.env, keys, tokens, credentials in the text): use `k2 vault`.
   App guests see a file only when their own file access covers it.
+  Pictures, videos and sounds open in the desktop Thread's viewer; on
+  a server reached over plain HTTP on the local network, videos and
+  sounds don't play there: use Open in tab.
 
 [thread:addr]
   If a message arrives prefixed `[thread:<addr>]`, the human wrote on

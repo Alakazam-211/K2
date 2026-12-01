@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use k2_root_proto::owner_reset::{
-    cgroup_outside_agents, check_attestation, Reply, Request, HELPER_TOO_OLD, NAMESPACE, REQUEST_CAP, SOCKET_NAME, WIRE_V,
+    cgroup_outside_agents, check_attestation, Reply, Request, GREETING, HELPER_TOO_OLD, NAMESPACE, REQUEST_CAP, SOCKET_NAME, WIRE_V,
 };
 use zeroize::Zeroize;
 
@@ -86,6 +86,11 @@ fn helper_ready() -> bool {
 /// Every check before the login store is read: the peer (root, outside the
 /// agents), the helper's flag, the attestation, its nonce (last, so a
 /// refused request never uses one up).
+///
+/// The attestation is not signed: it is what a root peer says about
+/// itself. Its protection is this function's own check of the peer
+/// (`SO_PEERCRED` uid 0, outside the agents slice and the daemon's unit),
+/// its nonce (once) and its 60 s life; nothing here is cryptographic.
 pub fn admit(peer: &Peer, judge: &Judge, req: &Request, now: u64, helper_ok: bool, nonces: &Nonces) -> Result<(), Reply> {
     if peer.uid != 0 {
         return Err(Reply::refused("not_root", "only root, through the root helper, may use this socket"));
@@ -117,9 +122,10 @@ pub fn admit(peer: &Peer, judge: &Judge, req: &Request, now: u64, helper_ok: boo
 }
 
 /// The reset itself, once [`admit`] passed: Owner logins only (checked in
-/// the same store write), temporary, sessions ended, audited, noticed.
-/// `notice(title, body, logins)` files the owner's notice.
-pub fn apply(req: &Request, peer: &Peer, notice: &dyn Fn(&str, &str, &[String])) -> Reply {
+/// the same store write), temporary, sessions ended, audited, noticed. The
+/// login's phones are read before the reset ends their sessions, so the
+/// notice's push still reaches them ([`crate::reset_notice`]).
+pub fn apply(req: &Request, peer: &Peer, notices: &dyn crate::reset_notice::Notices) -> Reply {
     let a = &req.attestation;
     let login = a.login.as_str();
     let actor = format!("root:pid={}", peer.pid);
@@ -140,7 +146,8 @@ pub fn apply(req: &Request, peer: &Peer, notice: &dyn Fn(&str, &str, &[String]))
         }
     };
     const NOT_OWNER: &str = "owner logins only: for anyone else, an Owner uses k2 users set-password or a reset link";
-    let res = k2_core::connect_users::reset_password_vouched(login, &req.password, true, |r| r == k2_core::connect_users::Role::Owner, NOT_OWNER);
+    let phones = notices.phones(login);
+    let res = k2_core::connect_users::reset_password_vouched(login, &req.password, true, |r, _disabled| r == k2_core::connect_users::Role::Owner, NOT_OWNER);
     match res {
         Ok(ended) => {
             audit("ok");
@@ -150,7 +157,7 @@ pub fn apply(req: &Request, peer: &Peer, notice: &dyn Fn(&str, &str, &[String]))
                  Every session and paired phone of {login} was signed out, and you choose a new password the next time you sign in. \
                  If you didn't ask for this, tell the people who run this server."
             );
-            notice(NOTICE_TITLE, &body, &[login.to_string()]);
+            notices.file(NOTICE_TITLE, &body, login, phones);
             Reply { ok: true, login: Some(login.to_string()), must_change_password: Some(true), sessions_ended: Some(ended), ..Reply::default() }
         }
         Err(e) => {
@@ -167,14 +174,6 @@ pub fn apply(req: &Request, peer: &Peer, notice: &dyn Fn(&str, &str, &[String]))
     }
 }
 
-/// The real notice: an `fyi` on the Tickets board assigned to the login
-/// (its phone gets the push).
-fn file_notice(title: &str, body: &str, logins: &[String]) {
-    if let Err(e) = crate::feedback_routes::file_permission_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], k2_core::brand::CLI_NAME, title, body, logins) {
-        k2_core::log_debug!("[owner-reset] WARN notice: {e}");
-    }
-}
-
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -184,45 +183,73 @@ pub fn socket_path(home: &std::path::Path) -> std::path::PathBuf {
     home.join(SOCKET_NAME)
 }
 
-/// Bind `~/.k2/owner-reset.sock` (0600) and serve it (Linux).
+/// Bind `~/.k2/owner-reset.sock` (0600) and serve it (Linux). Every 30 s
+/// the path is checked: when it is gone or is another file (an agent can
+/// unlink it, or link another socket over it), it is bound again.
 #[cfg(unix)]
 pub fn serve(home: &std::path::Path) {
     let path = socket_path(home);
-    let _ = std::fs::remove_file(&path);
-    let listener = match std::os::unix::net::UnixListener::bind(&path) {
-        Ok(l) => l,
-        Err(e) => {
-            k2_core::log_debug!("[owner-reset] socket bind failed: {e}");
-            return;
-        }
-    };
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).is_err() || listener.set_nonblocking(true).is_err() {
-            return;
-        }
-    }
-    let Ok(l) = tokio::net::UnixListener::from_std(listener) else { return };
     let nonces = std::sync::Arc::new(Nonces::default());
     tokio::spawn(async move {
-        let mut backoff = k2_core::accept_backoff::AcceptBackoff::new("[owner-reset] owner-reset.sock");
         loop {
-            match l.accept().await {
-                Ok((s, _)) => {
-                    backoff.on_accept();
-                    tokio::spawn(handle_conn(s, nonces.clone(), None));
-                }
-                Err(e) => {
-                    if let Some(pause) = backoff.on_error(&e) {
-                        tokio::time::sleep(pause).await;
-                        continue;
+            let Some((l, ino)) = bind(&path) else {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                continue;
+            };
+            let mut backoff = k2_core::accept_backoff::AcceptBackoff::new("[owner-reset] owner-reset.sock");
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+            tick.tick().await;
+            loop {
+                tokio::select! {
+                    a = l.accept() => match a {
+                        Ok((s, _)) => {
+                            backoff.on_accept();
+                            tokio::spawn(handle_conn(s, nonces.clone(), None));
+                        }
+                        Err(e) => {
+                            if let Some(pause) = backoff.on_error(&e) {
+                                tokio::time::sleep(pause).await;
+                                continue;
+                            }
+                            k2_core::log_debug!("[owner-reset] accept: {e}");
+                            break;
+                        }
+                    },
+                    _ = tick.tick() => {
+                        if inode_of(&path) != Some(ino) {
+                            k2_core::log_debug!("[owner-reset] the socket's path changed; binding it again");
+                            break;
+                        }
                     }
-                    k2_core::log_debug!("[owner-reset] accept: {e}");
-                    break;
                 }
             }
         }
     });
+}
+
+#[cfg(unix)]
+fn inode_of(path: &std::path::Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).ok().map(|m| m.ino())
+}
+
+/// A fresh listener at `path` (0600) and its inode.
+#[cfg(unix)]
+pub(crate) fn bind(path: &std::path::Path) -> Option<(tokio::net::UnixListener, u64)> {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(path);
+    let listener = match std::os::unix::net::UnixListener::bind(path) {
+        Ok(l) => l,
+        Err(e) => {
+            k2_core::log_debug!("[owner-reset] socket bind failed: {e}");
+            return None;
+        }
+    };
+    if std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).is_err() || listener.set_nonblocking(true).is_err() {
+        return None;
+    }
+    let ino = inode_of(path)?;
+    tokio::net::UnixListener::from_std(listener).ok().map(|l| (l, ino))
 }
 
 #[cfg(unix)]
@@ -236,6 +263,11 @@ fn peer_cgroup(pid: u32) -> Option<String> {
 #[cfg(unix)]
 pub async fn handle_conn(mut s: tokio::net::UnixStream, nonces: std::sync::Arc<Nonces>, judge: Option<Judge>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // The greeting first: the helper sends nothing until it has read it,
+    // so a socket of the daemon's that isn't this one never gets a byte.
+    if s.write_all(GREETING).await.is_err() {
+        return;
+    }
     let reply = 'r: {
         let Ok(cred) = s.peer_cred() else { break 'r Reply::refused("unidentified", "the caller can't be identified") };
         let mut buf = Vec::with_capacity(1024);
@@ -263,7 +295,7 @@ pub async fn handle_conn(mut s: tokio::net::UnixStream, nonces: std::sync::Arc<N
             break 'r r;
         }
         let out = tokio::task::spawn_blocking(move || {
-            let r = apply(&req, &peer, &file_notice);
+            let r = apply(&req, &peer, &crate::reset_notice::Real);
             req.password.zeroize();
             r
         })

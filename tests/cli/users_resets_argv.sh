@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 0.46.20 password resets, the CLI side: `k2 users reset-owner-password`
-# takes the new password on stdin only (an argv password or one in the
-# environment is refused before anything runs), needs --password-stdin, is
-# for a Linux server's root only; `k2 users reset-link` needs a login.
+# never takes a password (argv, stdin flag) and never runs as root: it
+# prints the root helper's own command. `k2 users reset-link` needs a
+# login.
 #
-# No daemon, no root helper, no real ~/.k2 (hermetic HOME, dead port).
+# No daemon, no real ~/.k2 (hermetic HOME, dead port).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +18,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 OUT="$(mktemp -t k2-resets-XXXXXX)"
 trap 'rm -f "$OUT"; hermetic_cli_cleanup' EXIT
 
-# expect <code> <words> -- <command…>: the exit code and a phrase on stderr.
+# expect <code> <words> -- <command…>: the exit code and a phrase in the output.
 expect() {
     local want="$1" words="$2"; shift 3
     local rc=0
@@ -27,25 +27,30 @@ expect() {
     grep -qF -- "$words" "$OUT" || fail "$*: no '$words' in: $(cat "$OUT")"
 }
 
-# The password never rides argv.
-expect 2 "stdin only" -- "$K2" users reset-owner-password rosa --password hunter22
-expect 2 "stdin only" -- "$K2" users reset-owner-password rosa --password=hunter22 --password-stdin
-expect 2 "stdin only" -- "$K2" users reset-owner-password rosa --pass hunter22
-grep -qF hunter22 "$OUT" && fail "the refused password was echoed"
-# --password-stdin is required, and so is a login.
-expect 2 "Usage: sudo k2 users reset-owner-password" -- "$K2" users reset-owner-password rosa
-expect 2 "Usage: sudo k2 users reset-owner-password" -- "$K2" users reset-owner-password --password-stdin
-expect 2 "unexpected argument" -- "$K2" users reset-owner-password rosa extra --password-stdin
-# Nor the environment.
-for v in K2_PASSWORD K5_PASSWORD K2_NEW_PASSWORD K5_NEW_PASSWORD; do
-    expect 2 "never used" -- env "$v=hunter22" "$K2" users reset-owner-password rosa --password-stdin
-    grep -qF hunter22 "$OUT" && fail "the refused password was echoed ($v)"
+# k2 never takes the password, on argv or as a stdin flag.
+for flag in "--password hunter22" "--password=hunter22" "--pass hunter22" "--password-stdin"; do
+    # shellcheck disable=SC2086  # the flag and its value are two words
+    expect 2 "k2 never takes this password" -- "$K2" users reset-owner-password rosa $flag
+    grep -qF hunter22 "$OUT" && fail "the refused password was echoed ($flag)"
 done
-# A Linux server's root only.
-if [ "$(uname -s)" != "Linux" ]; then
-    expect 2 "for a Linux server's root helper" -- "$K2" users reset-owner-password rosa --password-stdin
-elif [ "$(id -u)" != "0" ]; then
-    expect 3 "run it as root" -- "$K2" users reset-owner-password rosa --password-stdin
+expect 2 "Usage: k2 users reset-owner-password <login>" -- "$K2" users reset-owner-password
+expect 2 "unexpected argument" -- "$K2" users reset-owner-password rosa extra
+# Never as root; on a Linux server it prints the root helper's command.
+if [ "$(id -u)" = "0" ]; then
+    expect 2 "do not run k2 with sudo" -- "$K2" users reset-owner-password rosa
+elif [ "$(uname -s)" != "Linux" ]; then
+    expect 2 "for a Linux server's root helper" -- "$K2" users reset-owner-password rosa
+elif [ ! -x /usr/local/libexec/k2-root-helper ] && [ ! -x /usr/lib/k2/k2-root-helper ]; then
+    expect 1 "this server has no root helper" -- "$K2" users reset-owner-password rosa
+else
+    rc=0
+    "$K2" users reset-owner-password rosa </dev/null >"$OUT" 2>&1 || rc=$?
+    case "$rc" in
+        0) grep -qF "reset-owner-password rosa" "$OUT" || fail "no root command printed: $(cat "$OUT")"
+           grep -qE "^  sudo /usr/(local/libexec|lib/k2)/k2-root-helper reset-owner-password rosa$" "$OUT" || fail "the command isn't the root helper's: $(cat "$OUT")" ;;
+        3) grep -qF "too old for an owner reset; update it" "$OUT" || fail "exit 3 without the too-old words: $(cat "$OUT")" ;;
+        *) fail "reset-owner-password exited $rc: $(cat "$OUT")" ;;
+    esac
 fi
 # A reset link names a login.
 expect 2 "Usage: k2 users reset-link" -- "$K2" users reset-link

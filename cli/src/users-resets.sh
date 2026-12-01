@@ -1,11 +1,13 @@
 # ── 0.46.20 password resets: k2 users reset-owner-password | reset-link
 #
-# reset-owner-password (root only, a Linux server): when no Owner can sign
-# in. It runs the root helper's root-only entry (protocol 24,
-# namespaces.ownerreset) as a CHILD of this root process, never by exec: the
-# helper checks that the program above it runs as root, and that it runs
-# outside K2's agents. The new password goes on the helper's stdin only:
-# never argv, never the environment. The helper hands it to the daemon.
+# reset-owner-password: when no Owner of a Linux server can sign in. This
+# command never runs as root and never takes the password: it prints the
+# one root command to run, the root helper's own root-only entry
+# (protocol 24, namespaces.ownerreset):
+#   sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>
+# Root runs only root's code: the helper is root's own file, while this
+# CLI is the server user's (an agent could have changed it). Do not sudo
+# k2.
 #
 # reset-link: POST /cli/users/reset-link. An Owner (any login but an
 # Owner) or an Admin (Member and Voice & Chat only logins) makes a one-time
@@ -17,12 +19,11 @@ _USERS_ROOT_HELPERS="/usr/local/libexec/k2-root-helper /usr/lib/k2/k2-root-helpe
 _USERS_HELPER_TOO_OLD="this server's root helper is too old for an owner reset; update it"
 
 _users_reset_owner_password() {
-    local login="" from_stdin=0 v
+    local login=""
     while [ $# -gt 0 ]; do
         case "$1" in
-            --password-stdin) from_stdin=1; shift ;;
-            --password|--password=*|--pass|--pass=*)
-                echo "Error: the new password is read from stdin only (--password-stdin), never the command line." >&2
+            --password|--password=*|--pass|--pass=*|--password-stdin)
+                echo "Error: k2 never takes this password. The root helper asks for it: run the command k2 users reset-owner-password <login> prints." >&2
                 return 2 ;;
             --help|-h) _users_usage; return 0 ;;
             -*) echo "Error: unknown flag '$1'" >&2; return 2 ;;
@@ -31,23 +32,17 @@ _users_reset_owner_password() {
                 else echo "Error: unexpected argument '$1'" >&2; return 2; fi ;;
         esac
     done
-    if [ -z "$login" ] || [ "$from_stdin" != 1 ]; then
-        echo "Usage: sudo k2 users reset-owner-password <login> --password-stdin" >&2
+    if [ -z "$login" ]; then
+        echo "Usage: k2 users reset-owner-password <login>" >&2
         return 2
     fi
-    for v in K2_PASSWORD K5_PASSWORD K2_NEW_PASSWORD K5_NEW_PASSWORD; do
-        if [ -n "${!v:-}" ]; then
-            echo "Error: a password in the environment (\$$v) is never used: the new password is read from stdin only. Unset it." >&2
-            return 2
-        fi
-    done
+    if [ "$(id -u)" = "0" ]; then
+        echo "Error: do not run k2 with sudo. Run the root helper itself: sudo /usr/local/libexec/k2-root-helper reset-owner-password $login" >&2
+        return 2
+    fi
     if [ "$(uname -s)" != "Linux" ]; then
         echo "Error: reset-owner-password is for a Linux server's root helper. On a Mac or a Windows PC the owner resets it in person: k2 users set-password $login (this computer's own check)." >&2
         return 2
-    fi
-    if [ "$(id -u)" != "0" ]; then
-        echo "Error: run it as root, from your own shell on the server: sudo k2 users reset-owner-password $login --password-stdin" >&2
-        return 3
     fi
     local helper="" h
     for h in $_USERS_ROOT_HELPERS; do
@@ -58,7 +53,8 @@ _users_reset_owner_password() {
         return 1
     fi
     # The helper must announce the reset (its flag, never the number alone).
-    if ! "$helper" helper version 2>/dev/null | python3 -c '
+    # `helper version` needs no root.
+    if ! "$helper" helper version 2>/dev/null | python3 -I -c '
 import json, sys
 try:
     v = json.load(sys.stdin)
@@ -69,31 +65,12 @@ sys.exit(0 if ok else 1)'; then
         echo "Error: $_USERS_HELPER_TOO_OLD (k2 root-helper status)" >&2
         return 3
     fi
-    local out rc=0
-    if [ -t 0 ]; then
-        # A terminal: ask twice, hidden; the password goes to the helper on
-        # its stdin from a builtin (never argv).
-        local pw
-        pw="$(_users_read_password 0)" || return 1
-        out="$(printf '%s\n' "$pw" | "$helper" owner-reset password "$login")" || rc=$?
-        pw=""
-        unset pw
-    else
-        # Piped: the helper reads this stdin itself (no copy here).
-        out="$("$helper" owner-reset password "$login")" || rc=$?
-    fi
-    if [ "$rc" != 0 ]; then
-        case "$rc" in 2) return 2 ;; 3|77) return 3 ;; *) return 1 ;; esac
-    fi
-    printf '%s' "$out" | python3 -c '
-import json, sys
-d = json.loads(sys.stdin.read() or "{}")
-login = d.get("login") or "?"
-print("Password reset for owner login %s." % login)
-print("It is temporary: %s chooses a new one at the next sign-in." % login)
-n = d.get("sessionsEnded")
-print("Signed out everywhere%s." % ((" (%d sessions and paired phones)" % n) if isinstance(n, int) else ""))
-print("%s sees a notice in the app and on a paired phone: your password was reset by an administrator of this server." % login)'
+    echo "Run this from your own login on the server (SSH or the console), never from an agent or a K2 terminal:"
+    echo ""
+    echo "  sudo $helper reset-owner-password $login"
+    echo ""
+    echo "It asks for the new password (twice, not shown). The password is temporary: $login chooses a new one at the next sign-in."
+    echo "$login is signed out everywhere and sees a notice in the app and on a paired phone: your password was reset by an administrator of this server."
 }
 
 _users_reset_link() {
@@ -113,9 +90,9 @@ _users_reset_link() {
         return 2
     fi
     local body resp code
-    body="$(USERNAME="$user" python3 -c 'import json, os; print(json.dumps({"username": os.environ["USERNAME"]}))')"
+    body="$(USERNAME="$user" python3 -I -c 'import json, os; print(json.dumps({"username": os.environ["USERNAME"]}))')"
     resp="$(_users_post_checked "/cli/users/reset-link" "$body")" || resp=""
-    code="$(printf '%s' "$resp" | python3 -c '
+    code="$(printf '%s' "$resp" | python3 -I -c '
 import json, sys
 try:
     d = json.loads(sys.stdin.read() or "{}")
@@ -126,19 +103,19 @@ print(e.get("code", "") if isinstance(e, dict) else "")')"
     if [ "$code" = "confirm_required" ] && [ -t 0 ]; then
         # A login makes it: its own password again (hidden, never argv).
         local pw
-        pw="$(python3 -c '
+        pw="$(python3 -I -c '
 import getpass, sys
 try:
     sys.stdout.write(getpass.getpass("Your own password (to make the link): "))
 except (EOFError, KeyboardInterrupt):
     sys.exit(1)')" || return 1
-        body="$(printf '%s' "$pw" | USERNAME="$user" python3 -c 'import json, os, sys; print(json.dumps({"username": os.environ["USERNAME"], "confirmPassword": sys.stdin.read()}))')"
+        body="$(printf '%s' "$pw" | USERNAME="$user" python3 -I -c 'import json, os, sys; print(json.dumps({"username": os.environ["USERNAME"], "confirmPassword": sys.stdin.read()}))')"
         pw=""
         unset pw
         resp="$(cli_send cli_post_json "/cli/users/reset-link" "$body")" || resp=""
         body=""
     fi
-    printf '%s' "$resp" | AS_JSON="$as_json" python3 -c '
+    printf '%s' "$resp" | AS_JSON="$as_json" python3 -I -c '
 import json, os, sys
 raw = sys.stdin.read()
 try:

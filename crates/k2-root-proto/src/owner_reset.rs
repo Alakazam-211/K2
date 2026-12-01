@@ -1,30 +1,40 @@
 //! The root owner reset (protocol 24, `namespaces.ownerreset`): a person
 //! with root on a Linux server sets a new password for one of its Owner
-//! logins when no Owner can sign in (`sudo k2 users reset-owner-password
-//! <login> --password-stdin`).
+//! logins when no Owner can sign in:
+//! `sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>`.
+//!
+//! **Root runs only root's code.** The person runs the root helper itself
+//! (root-owned, in a root-owned folder; it refuses to run otherwise), never
+//! the `k2` CLI under sudo: that file is the server user's, so an agent
+//! could have changed it. No shell and no Python run on the root side; the
+//! helper asks for the password itself when its stdin is a terminal.
 //!
 //! **Who may.** The helper's root-only entry (never a catalog verb: it is
 //! checked before [`crate::verbs::Verb::parse`], so the daemon's own sudo
 //! rule has no class that reaches it) proves its caller by kernel facts:
 //!
-//! - the first process above the helper that isn't `sudo` runs with real
-//!   uid 0 (a person's root shell or the `k2` CLI under `sudo`), never the
-//!   daemon user through its sudo rule for the helper;
-//! - that process's cgroup, and the helper's own, are outside K2's agents
-//!   slice ([`crate::agent_scope::TOP_SLICE`]) and outside the daemon's
-//!   own service unit (where every agent without a scope of its own runs).
-//!   A cgroup is inherited across fork and exec, so a root process an
-//!   agent started (even through a full sudo rule) is refused.
+//! - the first process above the helper that isn't `sudo` (the person's
+//!   shell) is not the daemon user, so an agent's use of the daemon's sudo
+//!   rule for the helper is refused;
+//! - every process above the helper up to pid 1, and the helper itself, is
+//!   outside K2's agents slice ([`crate::agent_scope::TOP_SLICE`]) and
+//!   outside the daemon's own service unit (where every agent without a
+//!   scope of its own runs). A cgroup is inherited across fork and exec,
+//!   so a root process an agent started (even through a full sudo rule) is
+//!   refused. (`sudo systemd-run` and other ways of starting a process
+//!   somewhere else entirely stay outside what this can see.)
 //!
 //! **What it hands over.** A one-time [`Attestation`] bound to the login,
 //! good for [`TTL_SECS`], sent with the new password over the daemon's own
-//! socket ([`SOCKET_NAME`] in the daemon user's K2 home). Before it writes
-//! a byte the helper checks, by `SO_PEERCRED`, that the socket's listener
-//! is the daemon unit's main process and runs as the daemon user. The
-//! daemon checks the other end the same way: the peer runs as uid 0 and
-//! outside the agents slice and its own unit. The daemon takes an
-//! attestation only on that socket, once (its nonce), and only before it
-//! expires.
+//! socket ([`SOCKET_NAME`] in the daemon user's K2 home). The attestation
+//! is NOT signed: it is what a root peer says about itself, and its whole
+//! protection is the daemon's own check of that peer (`SO_PEERCRED` uid 0,
+//! outside the agents slice and the daemon's unit), its nonce (once) and
+//! its expiry. Before it writes a byte the helper checks, by
+//! `SO_PEERCRED`, that the socket's listener is the daemon unit's main
+//! process running as the daemon user, and reads the daemon's
+//! [`GREETING`] (the daemon's other sockets, a cell socket linked over
+//! that path among them, never send it).
 //!
 //! The password comes on the helper's stdin only (at most
 //! [`PASSWORD_CAP`] bytes, one line), never argv or the environment; both
@@ -34,10 +44,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_scope::TOP_SLICE;
 
-/// The helper's root-only entry: `owner-reset password <login>`.
-pub const ROOT_ARG: &str = "owner-reset";
-/// Its one verb.
-pub const VERB: &str = "password";
+/// The helper's root-only entry: `reset-owner-password <login>`.
+pub const ROOT_ARG: &str = "reset-owner-password";
+/// What the daemon writes first on [`SOCKET_NAME`], before it reads
+/// anything; the helper sends nothing until it has read exactly this.
+pub const GREETING: &[u8] = b"owner-reset-socket v1\n";
+/// Where the root helper lives (`helper_paths`: the self-updatable path
+/// first, then the package-owned one).
+pub const HELPER_PATHS: [&str; 2] = [crate::paths::HELPER_PATH, "/usr/lib/k2/k2-root-helper"];
 /// `helper version`'s `namespaces` key.
 pub const NAMESPACE: &str = "ownerreset";
 /// The daemon's socket, in the daemon user's K2 home (`~/.k2`).
@@ -66,11 +80,11 @@ pub fn is_root_entry(args: &[&str]) -> bool {
     args.first() == Some(&ROOT_ARG)
 }
 
-/// The login of an exact `owner-reset password <login>`; anything else
+/// The login of an exact `reset-owner-password <login>`; anything else
 /// (an extra token, a bad name) is `None`.
 pub fn parse_argv<'a>(args: &[&'a str]) -> Option<&'a str> {
     match args {
-        [a, v, login] if *a == ROOT_ARG && *v == VERB && login_ok(login) => Some(login),
+        [a, login] if *a == ROOT_ARG && login_ok(login) => Some(login),
         _ => None,
     }
 }
@@ -230,20 +244,20 @@ mod tests {
 
     #[test]
     fn the_argv_is_exact() {
-        assert_eq!(parse_argv(&["owner-reset", "password", "rosa"]), Some("rosa"));
+        assert_eq!(parse_argv(&["reset-owner-password", "rosa"]), Some("rosa"));
         for bad in [
-            &["owner-reset", "password"][..],
-            &["owner-reset", "password", "rosa", "x"],
-            &["owner-reset", "password", "Rosa"],
-            &["owner-reset", "password", "r"],
-            &["owner-reset", "password", "ro sa"],
-            &["owner-reset", "password", "../x"],
-            &["owner-reset", "set", "rosa"],
-            &["owner-reset", "password", "--password=x"],
+            &["reset-owner-password"][..],
+            &["reset-owner-password", "rosa", "x"],
+            &["reset-owner-password", "Rosa"],
+            &["reset-owner-password", "r"],
+            &["reset-owner-password", "ro sa"],
+            &["reset-owner-password", "../x"],
+            &["reset-owner-password", "--password=x"],
+            &["owner-reset", "password", "rosa"],
         ] {
             assert_eq!(parse_argv(bad), None, "{bad:?}");
         }
-        assert!(is_root_entry(&["owner-reset"]));
+        assert!(is_root_entry(&["reset-owner-password"]));
         assert!(!is_root_entry(&["helper", "version"]));
     }
 

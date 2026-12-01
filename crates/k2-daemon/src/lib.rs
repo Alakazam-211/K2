@@ -71,6 +71,8 @@ pub mod connect_users_routes;
 pub mod owner_reset_door;
 /// Password reset links for logins (0.46.20).
 pub mod login_reset_routes;
+/// The notice a password reset leaves its login, app and phone (0.46.20).
+pub mod reset_notice;
 // phone-web-off (2026-10-24): Companion pairing codes + device sessions.
 pub mod connect_device_routes;
 // phone-web-off: the /pair landing page + the iOS app-site-association file.

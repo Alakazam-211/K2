@@ -3075,12 +3075,10 @@ exit: 0
     },
     {
       "name": "users reset-owner-password",
-      "usage": "sudo k2 users reset-owner-password <login> --password-stdin",
-      "description": "When no Owner can sign in (a Linux server): root sets a new temporary password for an Owner login through the root helper (protocol 24, namespaces.ownerreset; older helpers: update it). Only from a root shell outside the agents (an agent's root process is refused). The password comes on stdin only, never argv or the environment. Signs that login out everywhere, audits it and leaves the owner a notice. Exit 0 ok, 2 bad usage, 3 refused.",
+      "usage": "k2 users reset-owner-password <login>",
+      "description": "When no Owner of a Linux server can sign in: prints the root command to run from your own login on the server (sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>), after checking the root helper announces it (protocol 24, namespaces.ownerreset; older helpers: update it). k2 never runs as root for it and never takes the password: the root helper asks for it. Only from outside the agents (an agent's root process is refused). Signs that login out everywhere, audits it and leaves the owner a notice. Exit 0 ok, 2 bad usage, 3 refused.",
       "args": [{"name": "login", "required": true}],
-      "flags": [
-        {"name": "--password-stdin", "arg": null, "description": "Required: the new password on stdin (a terminal asks twice, hidden)."}
-      ]
+      "flags": []
     },
     {
       "name": "users reset-link",

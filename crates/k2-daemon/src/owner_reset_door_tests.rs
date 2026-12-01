@@ -1,8 +1,6 @@
 //! The root owner reset's daemon side (`owner_reset_door`): a bite per
 //! rule. The `#[ignore]` row at the end is root-only (the box runner).
 
-use std::cell::RefCell;
-
 use k2_core::connect_users::{self as cu, Role};
 use k2_root_proto::owner_reset::{Attestation, Request, HELPER_TOO_OLD, TTL_SECS, WIRE_V};
 
@@ -129,16 +127,16 @@ fn add(user: &str, role: Role) {
 }
 
 /// An Owner login: new temporary password, every session ended, one audit
-/// row without the password, the notice to that login.
+/// row without the password, the notice to that login, pushed to the phone
+/// that was paired until the reset (its push row is gone after it).
 #[test]
-fn an_owner_login_is_reset_signed_out_audited_and_noticed() {
+fn an_owner_login_is_reset_signed_out_audited_and_noticed_on_its_phone() {
     let _home = TempHome::new();
     add("rosa", Role::Owner);
-    let token = cu::create_session("rosa");
+    let token = crate::reset_notice::pair_phone("rosa", "pwreset-root-phone");
     assert!(cu::validate_session(&token).is_some());
-    let notices: RefCell<Vec<(String, String, Vec<String>)>> = RefCell::new(Vec::new());
-    let note = |t: &str, b: &str, l: &[String]| notices.borrow_mut().push((t.into(), b.into(), l.to_vec()));
-    let r = apply(&req("rosa", 'a', "new-password-22"), &root_peer(PERSON_CG), &note);
+    let notices = crate::reset_notice::Recorder::default();
+    let r = apply(&req("rosa", 'a', "new-password-22"), &root_peer(PERSON_CG), &notices);
     assert!(r.ok, "{r:?}");
     assert_eq!(r.must_change_password, Some(true));
     assert!(r.sessions_ended.expect("count") >= 1);
@@ -146,10 +144,13 @@ fn an_owner_login_is_reset_signed_out_audited_and_noticed() {
     assert!(cu::verify("rosa", "new-password-22"));
     assert!(!cu::verify("rosa", "old-password-1"));
     assert!(cu::must_change_password("rosa"), "chosen again at the next sign-in");
-    let n = notices.borrow();
-    assert_eq!(n.len(), 1);
-    assert_eq!(n[0].0, "Your password was reset by an administrator of this server");
-    assert_eq!(n[0].2, vec!["rosa".to_string()]);
+    let filed = notices.filed.borrow();
+    assert_eq!(filed.len(), 1);
+    assert_eq!(filed[0].0, "Your password was reset by an administrator of this server");
+    assert_eq!(filed[0].1, "rosa");
+    assert_eq!(filed[0].2, vec!["pwreset-root-phone".to_string()], "the phone paired before the reset gets the push");
+    let after = k2_core::push_devices::list_devices_for_usernames(&["rosa".to_string()]).expect("rows");
+    assert!(after.is_empty(), "the reset ended the phone's session and its push row: {after:?}");
     let audit = serde_json::to_string(&k2_core::auth_audit::tail(10).expect("audit")).expect("json");
     assert!(audit.contains(AUDIT_EVENT) && audit.contains("root:pid=901") && audit.contains(PERSON_CG), "{audit}");
     assert!(!audit.contains("new-password-22"), "{audit}");
@@ -163,9 +164,7 @@ fn only_owner_logins_and_the_password_rules() {
     add("ada", Role::Admin);
     add("mia", Role::Member);
     add("rosa", Role::Owner);
-    let none = |_: &str, _: &str, _: &[String]| {
-        panic!("no notice on a refusal");
-    };
+    let none = crate::reset_notice::Recorder::default();
     for login in ["ada", "mia"] {
         let r = apply(&req(login, 'a', "new-password-22"), &root_peer(PERSON_CG), &none);
         assert_eq!(r.code.as_deref(), Some("not_an_owner"), "{login}: {r:?}");
@@ -176,6 +175,7 @@ fn only_owner_logins_and_the_password_rules() {
     assert!(cu::verify("rosa", "old-password-1"));
     let r = apply(&req("ghost", 'a', "new-password-22"), &root_peer(PERSON_CG), &none);
     assert_eq!(r.code.as_deref(), Some("no_such_login"), "{r:?}");
+    assert!(none.filed.borrow().is_empty(), "no notice on a refusal");
 }
 
 /// Over a real socket, as this (non-root) test process: refused as not
@@ -219,7 +219,8 @@ async fn talk(path: &std::path::Path, bodies: &[Vec<u8>], j: Judge) -> Vec<Reply
         c.shutdown().await.expect("shutdown");
         let mut buf = Vec::new();
         c.read_to_end(&mut buf).await.expect("answer");
-        out.push(serde_json::from_slice(&buf).expect("reply"));
+        let rest = buf.strip_prefix(GREETING).expect("the greeting comes first");
+        out.push(serde_json::from_slice(rest).expect("reply"));
     }
     server.await.expect("server");
     out
@@ -232,7 +233,7 @@ async fn talk(path: &std::path::Path, bodies: &[Vec<u8>], j: Judge) -> Vec<Reply
 /// `agents` leaf) is refused as an agent. Cleans up its cgroups.
 #[cfg(target_os = "linux")]
 #[tokio::test]
-#[ignore = "root row: the box runner runs it as root (k2-pool-31)"]
+#[ignore = "root row: the box runner runs it as root on a test server"]
 async fn root_rows_the_socket_admits_root_and_refuses_the_daemon_unit() {
     assert_eq!(unsafe { libc::geteuid() }, 0, "a root row: run it as root on the box runner");
     let own = std::fs::read_to_string("/proc/self/cgroup").expect("own cgroup");
@@ -267,7 +268,7 @@ async fn root_rows_the_socket_admits_root_and_refuses_the_daemon_unit() {
     let child = tokio::task::spawn_blocking(move || {
         use std::io::Write;
         let mut c = std::process::Command::new("python3")
-            .args(["-c", &script, &path2.display().to_string()])
+            .args(["-I", "-c", &script, &path2.display().to_string()])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn()
@@ -281,6 +282,6 @@ async fn root_rows_the_socket_admits_root_and_refuses_the_daemon_unit() {
     let _ = std::fs::remove_dir(&leaf);
     let _ = std::fs::remove_dir(&base);
     assert!(child.status.success(), "the child failed: {child:?}");
-    let r: Reply = serde_json::from_slice(&child.stdout).expect("reply");
+    let r: Reply = serde_json::from_slice(child.stdout.strip_prefix(GREETING).expect("the greeting comes first")).expect("reply");
     assert_eq!(r.code.as_deref(), Some("agent"), "{r:?}");
 }

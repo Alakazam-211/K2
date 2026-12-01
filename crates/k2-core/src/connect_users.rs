@@ -1305,8 +1305,8 @@ pub fn set_password(username: &str, password: &str) -> Result<(), String> {
 /// A password reset someone else vouches for (0.46.20): the root owner
 /// reset (`temporary`: the person chooses their own at the next sign-in;
 /// a fixed password stops being fixed) and a reset link (the person chose
-/// it, so it is kept). `role_ok` is checked against the login's stored
-/// role inside the same store write as the new hash, so a role change in
+/// it, so it is kept). `role_ok(role, disabled)` is checked against the
+/// login's stored role and whether it is turned off, inside the same store write as the new hash, so a role change in
 /// between can't slip past it (`Err(refused)` when it fails). Checks the
 /// password policy, bumps the token epoch (every session and paired phone
 /// minted before is dead), clears a lockout, and ends the login's live
@@ -1315,7 +1315,7 @@ pub fn reset_password_vouched(
     username: &str,
     password: &str,
     temporary: bool,
-    role_ok: impl FnOnce(Role) -> bool,
+    role_ok: impl FnOnce(Role, bool) -> bool,
     refused: &str,
 ) -> Result<usize, String> {
     let username = normalize_username(username)?;
@@ -1330,7 +1330,7 @@ pub fn reset_password_vouched(
             .iter_mut()
             .find(|u| u.username == username)
             .ok_or_else(|| format!("user '{username}' not found"))?;
-        if !role_ok(user.role) {
+        if !role_ok(user.role, user.disabled) {
             return Err(refused.to_string());
         }
         user.password_hash = hash;

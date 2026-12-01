@@ -133,6 +133,10 @@ pub fn handle_make(maker: &Maker, body: &[u8], origin: Option<&str>, ingress: &s
     let Some(target_role) = cu::role_for_user(&target) else {
         return refusal("404 Not Found", "no_such_login", format!("no login named {target}"));
     };
+    if cu::list_users().unwrap_or_default().iter().any(|u| u.username == target && u.disabled) {
+        audit("refused:login_disabled", serde_json::json!({}));
+        return refusal("409 Conflict", "login_disabled", format!("{target} is turned off: turn it on first (k2 users set-disabled), then make the link"));
+    }
     if !links::may_make(maker.role, target_role) {
         audit("refused:not_allowed", serde_json::json!({ "makerRole": maker.role.as_wire(), "targetRole": target_role.as_wire() }));
         return refusal("403 Forbidden", "not_allowed", links::refusal(maker.role, target_role));
@@ -205,7 +209,7 @@ fn maker_role_now(maker: &str) -> Option<Role> {
 /// `POST /cli/auth/password/link/use`. `notice(title, body, logins)` files
 /// the login's notice. A refused link is a 401 (the caller sleeps on it and
 /// counts it against the reset door).
-pub fn handle_use(body: &[u8], ingress: &str, notice: &dyn Fn(&str, &str, &[String])) -> CliResponse {
+pub fn handle_use(body: &[u8], ingress: &str, notices: &dyn crate::reset_notice::Notices) -> CliResponse {
     let req: UseReq = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(_) => return CliResponse::bad_request("send {token, password}"),
@@ -229,8 +233,11 @@ pub fn handle_use(body: &[u8], ingress: &str, notice: &dyn Fn(&str, &str, &[Stri
         used_audit(&link, "refused:maker_gone", ingress);
         return refusal("401 Unauthorized", "link_invalid", INVALID);
     };
-    const NOT_NOW: &str = "this login can't be reset with a link now (its role changed since the link was made); ask for a new one";
-    match cu::reset_password_vouched(&link.login, &req.password, false, |r| links::may_make(maker_role, r), NOT_NOW) {
+    const NOT_NOW: &str = "this login can't be reset with a link now (its role changed or it was turned off since the link was made); ask for a new one";
+    // The login's phones before the reset ends their sessions (and with
+    // them their push rows), so the notice still reaches them.
+    let phones = notices.phones(&link.login);
+    match cu::reset_password_vouched(&link.login, &req.password, false, |r, disabled| !disabled && links::may_make(maker_role, r), NOT_NOW) {
         Ok(ended) => {
             used_audit(&link, "ok", ingress);
             let when = Utc::now().format("%Y-%m-%d %H:%M UTC");
@@ -239,7 +246,7 @@ pub fn handle_use(body: &[u8], ingress: &str, notice: &dyn Fn(&str, &str, &[Stri
                 "The password of your login {} was changed with a reset link made by {by} ({when}). Every session and paired phone of {} was signed out. If you didn't do this, tell the people who run this server.",
                 link.login, link.login
             );
-            notice(USED_NOTICE_TITLE, &body, std::slice::from_ref(&link.login));
+            notices.file(USED_NOTICE_TITLE, &body, &link.login, phones);
             CliResponse::ok_json(serde_json::json!({ "ok": true, "username": link.login, "sessionsEnded": ended }).to_string())
         }
         Err(e) if e == NOT_NOW => {
@@ -259,12 +266,6 @@ fn used_audit(l: &links::Link, outcome: &str, ingress: &str) {
     let detail = serde_json::json!({ "makerRole": l.maker_role, "madeAt": l.created_at.to_rfc3339() });
     if let Err(e) = k2_core::auth_audit::try_record_detail(&ev, detail) {
         k2_core::log_debug!("[reset-link] WARN audit: {e}");
-    }
-}
-
-fn file_notice(title: &str, body: &str, logins: &[String]) {
-    if let Err(e) = crate::feedback_routes::file_permission_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], k2_core::brand::CLI_NAME, title, body, logins) {
-        k2_core::log_debug!("[reset-link] WARN notice: {e}");
     }
 }
 
@@ -306,7 +307,7 @@ pub(crate) async fn serve_tcp(
             send_login_rate_limited(stream).await;
             return true;
         };
-        let r = tokio::task::spawn_blocking(move || handle_use(&body, &ingress, &file_notice))
+        let r = tokio::task::spawn_blocking(move || handle_use(&body, &ingress, &crate::reset_notice::Real))
             .await
             .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
         if r.status.starts_with("401") {

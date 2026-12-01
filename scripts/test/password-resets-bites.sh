@@ -47,17 +47,17 @@ R=crates/k2-daemon/src/login_reset_routes.rs
 
 # (1) the root owner reset: the helper's entry.
 bite "helper caller: the daemon user's sudo rule (or any non-root caller) gets through" "$H" \
-    "if who.uid != Some(ctx.root_uid) {" "if false && who.uid != Some(ctx.root_uid) {" \
+    "if who.uid.is_none() || who.uid == Some(daemon_uid) {" "if false && who.uid == Some(daemon_uid) {" \
     k2-root-helper the_daemon_users_sudo_rule_never_reaches_it
 bite "helper agents: a root process inside the agents' slice gets through" "$P" \
     'if cg == top || cg.starts_with(&format!("{top}/")) {' 'if false && cg == top {' \
-    k2-root-helper root_inside_the_agents_slice_or_the_daemon_unit_is_refused
+    k2-root-helper any_ancestor_inside_the_agents_slice_or_the_daemon_unit_is_refused
 bite "helper agents: a root process inside the daemon's unit gets through" "$P" \
     'if cg == unit || cg.starts_with(&format!("{unit}/")) {' 'if false && cg == unit {' \
-    k2-root-helper root_inside_the_agents_slice_or_the_daemon_unit_is_refused
+    k2-root-helper any_ancestor_inside_the_agents_slice_or_the_daemon_unit_is_refused
 bite "helper socket: the password goes to a listener that isn't the daemon" "$H" \
     "Ok((pid, uid)) if pid == main && uid == daemon_uid => {}" "Ok(_) => {}" \
-    k2-root-helper a_listener_that_isnt_the_daemon_gets_nothing
+    k2-root-helper a_listener_that_isnt_the_reset_socket_gets_nothing
 bite "helper stdin: more than the cap is taken" "$H" \
     "if buf.len() > PASSWORD_CAP {" "if false && buf.len() > PASSWORD_CAP {" \
     k2-root-helper the_password_is_stdin_only_one_line_capped
@@ -90,7 +90,7 @@ bite "daemon nonce: an attestation is taken twice" "$D" \
     "if !nonces.take(&a.nonce, a.expires_at, now) {" "if false && !nonces.take(&a.nonce, a.expires_at, now) {" \
     k2-daemon owner_reset_door::tests::an_attestation_is_short_lived_and_works_once
 bite "daemon owners only: an Admin's password is reset by root" "$D" \
-    "|r| r == k2_core::connect_users::Role::Owner, NOT_OWNER)" "|_| true, NOT_OWNER)" \
+    "|r, _disabled| r == k2_core::connect_users::Role::Owner, NOT_OWNER)" "|_, _| true, NOT_OWNER)" \
     k2-daemon owner_reset_door::tests::only_owner_logins_and_the_password_rules
 
 # (2) reset links.
@@ -119,7 +119,7 @@ bite "links: a new link leaves the older one working" "$C" \
     "    s.links.retain(|l| l.login != login);" "" \
     k2-daemon login_reset_routes::tests::expired_and_cancelled_links_are_refused
 bite "links: the rules aren't checked again when it is used" "$R" \
-    "|r| links::may_make(maker_role, r), NOT_NOW)" "|_| true, NOT_NOW)" \
+    "|r, disabled| !disabled && links::may_make(maker_role, r), NOT_NOW)" "|r, _disabled| links::may_make(maker_role, r) || true, NOT_NOW)" \
     k2-daemon login_reset_routes::tests::the_rules_are_checked_again_when_the_link_is_used
 bite "links: the login's sessions outlive the reset" crates/k2-core/src/connect_users.rs \
     "        user.token_epoch = user.token_epoch.wrapping_add(1);
@@ -137,6 +137,38 @@ bite "links: the login's sessions outlive the reset" crates/k2-core/src/connect_
     })?;
     let ended = 1usize;" \
     k2-daemon login_reset_routes::tests::a_link_works_once_and_signs_the_login_out
+
+# 0.46.20 review: root runs only root's code; every ancestor; the greeting;
+# the phone told; disabled logins; a demoted or removed maker.
+bite "helper own file: the helper runs though its file or folder isn't root's alone" "$H" \
+    "if let Err(why) = own_binary_is_roots(ctx) {" "if let Err(why) = Ok::<(), String>(()) {" \
+    k2-root-helper the_helper_runs_only_as_roots_own_file
+bite "helper ancestors: only the person's shell is checked, not every process above" "$H" \
+    "    checked.extend(ancestors(ctx).iter().map(i32::to_string));" "    checked.push(who.pid.to_string()); let _ = ancestors;" \
+    k2-root-helper any_ancestor_inside_the_agents_slice_or_the_daemon_unit_is_refused
+bite "helper greeting: the password goes to a daemon socket that isn't the reset socket" "$H" \
+    "Ok(g) if g == GREETING => {}" "Ok(_) => {}" \
+    k2-root-helper a_listener_that_isnt_the_reset_socket_gets_nothing
+bite "daemon phone: the owner's phones are read after the reset ended them" "$D" \
+    "    let phones = notices.phones(login);
+    let res = k2_core::connect_users::reset_password_vouched(login, &req.password, true, |r, _disabled| r == k2_core::connect_users::Role::Owner, NOT_OWNER);" "    let res = k2_core::connect_users::reset_password_vouched(login, &req.password, true, |r, _disabled| r == k2_core::connect_users::Role::Owner, NOT_OWNER);
+    let phones = notices.phones(login);" \
+    k2-daemon owner_reset_door::tests::an_owner_login_is_reset_signed_out_audited_and_noticed_on_its_phone
+bite "links phone: the login's phones are read after the reset ended them" "$R" \
+    "    let phones = notices.phones(&link.login);
+    match cu::reset_password_vouched(" "    let phones: crate::reset_notice::Phones = Vec::new();
+    match cu::reset_password_vouched(" \
+    k2-daemon login_reset_routes::tests::a_link_works_once_and_signs_the_login_out
+bite "links disabled: a turned-off login gets a link" "$R" \
+    "if cu::list_users().unwrap_or_default().iter().any(|u| u.username == target && u.disabled) {" "if false {" \
+    k2-daemon login_reset_routes::tests::a_disabled_login_gets_no_link_and_a_link_dies_when_it_is_disabled
+bite "links disabled: a link works on a login turned off after it was made" "$R" \
+    "|r, disabled| !disabled && links::may_make(maker_role, r), NOT_NOW)" "|r, _disabled| links::may_make(maker_role, r), NOT_NOW)" \
+    k2-daemon login_reset_routes::tests::a_disabled_login_gets_no_link_and_a_link_dies_when_it_is_disabled
+bite "links maker: a link outlives its maker's demotion or removal" "$R" \
+    "    cu::list_users().ok()?.into_iter().find(|u| u.username == login && !u.disabled).map(|u| u.role)" "    let _ = login;
+    Some(Role::Admin)" \
+    k2-daemon login_reset_routes::tests::a_maker_demoted_or_removed_after_making_the_link_kills_it
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

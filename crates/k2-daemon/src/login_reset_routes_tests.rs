@@ -1,7 +1,5 @@
 //! Reset links (`login_reset_routes`): a bite per rule.
 
-use std::cell::RefCell;
-
 use chrono::{Duration, Utc};
 use k2_core::connect_users::{self as cu, Role};
 use k2_core::login_reset_links as links;
@@ -63,11 +61,10 @@ fn approve_presence(approve: bool) {
     fake::set(Some(fake::Fake { method: Some(LOCAL_AUTH), approve }));
 }
 
-type Notes = RefCell<Vec<(String, Vec<String>)>>;
+type Notes = crate::reset_notice::Recorder;
 
 fn use_link(token: &str, password: &str, notes: &Notes) -> CliResponse {
-    let note = |t: &str, _b: &str, l: &[String]| notes.borrow_mut().push((t.to_string(), l.to_vec()));
-    handle_use(serde_json::json!({ "token": token, "password": password }).to_string().as_bytes(), "tunnel", &note)
+    handle_use(serde_json::json!({ "token": token, "password": password }).to_string().as_bytes(), "tunnel", notes)
 }
 
 /// Only a person: agents' passports and K2 shells, App passes, API keys and
@@ -140,7 +137,7 @@ fn a_link_works_once_and_signs_the_login_out() {
     let _home = TempHome::new();
     add("ada", Role::Admin);
     add("mia", Role::Member);
-    let session = cu::create_session("mia");
+    let session = crate::reset_notice::pair_phone("mia", "pwreset-link-phone");
     let token = make_ok(&login("ada"), "mia", serde_json::json!({ "confirmPassword": "old-password-1" }));
     let notes = Notes::default();
     let r = use_link(&token, "mias-new-password-1", &notes);
@@ -148,7 +145,13 @@ fn a_link_works_once_and_signs_the_login_out() {
     assert!(cu::verify("mia", "mias-new-password-1"));
     assert!(!cu::must_change_password("mia"), "she chose it: kept");
     assert!(cu::validate_session(&session).is_none(), "signed out");
-    assert_eq!(notes.borrow().as_slice(), &[(USED_NOTICE_TITLE.to_string(), vec!["mia".to_string()])]);
+    assert_eq!(
+        notes.filed.borrow().as_slice(),
+        &[(USED_NOTICE_TITLE.to_string(), "mia".to_string(), vec!["pwreset-link-phone".to_string()])],
+        "the notice goes to the phone paired before the reset"
+    );
+    let after = k2_core::push_devices::list_devices_for_usernames(&["mia".to_string()]).expect("rows");
+    assert!(after.is_empty(), "the reset ended the phone's session and its push row: {after:?}");
     let audit = serde_json::to_string(&k2_core::auth_audit::tail(20).expect("audit")).expect("json");
     assert!(audit.contains("reset-link-made") && audit.contains("reset-link-used") && audit.contains("user:ada"), "{audit}");
     assert!(!audit.contains("mias-new-password-1") && !audit.contains(&token), "{audit}");
@@ -173,7 +176,7 @@ fn expired_and_cancelled_links_are_refused() {
     assert!(use_link(&first.token, "mias-new-password-1", &notes).status.starts_with("401"), "cancelled");
     assert!(use_link("k2pr_nothing", "mias-new-password-1", &notes).status.starts_with("401"));
     assert!(cu::verify("mia", "old-password-1"), "unchanged");
-    assert!(notes.borrow().is_empty());
+    assert!(notes.filed.borrow().is_empty());
     // A password the rules refuse doesn't use the link up.
     let r = use_link(&second.token, "short", &notes);
     assert!(r.status.starts_with("400"), "{}", r.body);
@@ -202,7 +205,48 @@ fn the_rules_are_checked_again_when_the_link_is_used() {
     cu::set_disabled("ada", true).expect("disable");
     assert!(use_link(&t, "bos-new-password-1", &notes).status.starts_with("401"));
     assert!(cu::verify("bo", "old-password-1"));
-    assert!(notes.borrow().is_empty());
+    assert!(notes.filed.borrow().is_empty());
+}
+
+/// The maker demoted (an Admin made a Member) or removed after making the
+/// link: the link no longer works.
+#[test]
+fn a_maker_demoted_or_removed_after_making_the_link_kills_it() {
+    let _home = TempHome::new();
+    add("ada", Role::Admin);
+    add("mia", Role::Member);
+    let notes = Notes::default();
+    let t = make_ok(&login("ada"), "mia", serde_json::json!({ "confirmPassword": "old-password-1" }));
+    cu::set_role("ada", Role::Member).expect("demote");
+    assert!(use_link(&t, "mias-new-password-1", &notes).status.starts_with("401"), "demoted maker");
+    assert!(cu::verify("mia", "old-password-1"));
+    cu::set_role("ada", Role::Admin).expect("admin again");
+    let t = make_ok(&login("ada"), "mia", serde_json::json!({ "confirmPassword": "old-password-1" }));
+    cu::remove_user("ada").expect("remove");
+    assert!(use_link(&t, "mias-new-password-1", &notes).status.starts_with("401"), "removed maker");
+    assert!(cu::verify("mia", "old-password-1"));
+    assert!(notes.filed.borrow().is_empty());
+}
+
+/// A turned-off login gets no link, and a link made before it was turned
+/// off no longer works.
+#[test]
+fn a_disabled_login_gets_no_link_and_a_link_dies_when_it_is_disabled() {
+    let _home = TempHome::new();
+    add("ada", Role::Admin);
+    add("mia", Role::Member);
+    add("bo", Role::Member);
+    cu::set_disabled("mia", true).expect("disable mia");
+    let r = handle_make(&login("ada"), br#"{"username":"mia","confirmPassword":"old-password-1"}"#, Some(ORIGIN), "loopback");
+    assert_eq!(code(&r), "login_disabled", "{}", r.body);
+    assert!(links::live(Utc::now()).expect("live").is_empty(), "nothing was made");
+    let notes = Notes::default();
+    let t = make_ok(&login("ada"), "bo", serde_json::json!({ "confirmPassword": "old-password-1" }));
+    cu::set_disabled("bo", true).expect("disable bo");
+    assert!(use_link(&t, "bos-new-password-1", &notes).status.starts_with("401"));
+    cu::set_disabled("bo", false).expect("enable bo");
+    assert!(cu::verify("bo", "old-password-1"), "unchanged");
+    assert!(notes.filed.borrow().is_empty());
 }
 
 fn owner_token_approved() -> Maker {

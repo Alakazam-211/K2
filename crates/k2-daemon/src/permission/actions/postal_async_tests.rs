@@ -163,13 +163,15 @@ fn a_cards_allow_and_deny_reach_the_plane_from_a_tokio_worker() {
     // token here, an address could get requests nobody can accept); the
     // claim card's Allow registers the address's key on the plane.
     let addr = format!("{}::{LABEL}.postal.bot", ws.handle);
+    // The token is kept under the session's address, so the session comes
+    // first (and is used again for the key's registration).
     let card = card_of(&agent_post(crate::postal_routes::CLAIM, &ws, json!({ "address": addr })));
-    assert_eq!(plane.seen(), ["POST /decide-token"]);
+    assert_eq!(plane.seen(), ["POST /session", "POST /decide-token"]);
     let (s, a) = answer_on_a_worker(&rt, &admin, &ws, &card, "Allow");
     assert_eq!((s.as_str(), a["action"]["result"]["outcome"].as_str()), ("200 OK", Some("approved")), "{a}");
     let h = k2_core::db::read(|c| store::handle_for_workspace(c, &ws.id)).expect("claimed");
     assert_eq!((h.address.as_str(), h.status.as_str()), (addr.as_str(), "claimed"), "the key is on the plane: {h:?}");
-    assert_eq!(plane.seen(), ["POST /decide-token", "POST /session", "PUT /me"]);
+    assert_eq!(plane.seen(), ["POST /session", "POST /decide-token", "PUT /me"]);
 
     // The invite card's Allow sends the request.
     let peer = "ops::globex.postal.bot";

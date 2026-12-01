@@ -64,8 +64,12 @@ impl Transport for Arc<Stub> {
         // The session names this box's Postal address (the approval
         // token's key): the old shape, the label only, unless scripted.
         // Not kept in `calls`: the tests count decide-token calls.
-        if path == "/session" && !a.contains_key("/session") {
-            return Ok((200, session_answer(json!({ "label": LABEL })).to_string().into_bytes()));
+        if path == "/session" {
+            let v = match a.get("/session") {
+                Some(list) => list[0].1.clone(),
+                None => session_answer(json!({ "label": LABEL })),
+            };
+            return Ok((200, v.to_string().into_bytes()));
         }
         self.calls.lock().unwrap().push(path.clone());
         let list = a.get_mut(path.as_str()).unwrap_or_else(|| panic!("no answer scripted for {path}"));

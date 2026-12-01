@@ -17,6 +17,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Changing a node's owner now clears the previous owner's approval keys.
 - `k2 compute move --auto` on a pinned job keeps the job's `--avoid` and `--only` lists (a `--cache-required` job's, or an auto job's that `move --to` pinned), so it never goes to a node it was told to avoid.
 - A `k2 compute run` command over the limits (128 KiB, or 256 words) says which limit and to put the command in a script file in the repo, instead of "pass the command after --".
+- `--needs aqua:EmbarkStudios/cargo-deny@0.20.2` works: an aqua, ubi or github name keeps the capitals its registry spells it with, must be `<owner>/<repo>`, and a refusal shows how to write it. When a node can't install a lower-case spelling, the error says these names are case-sensitive.
 
 ### For operators
 - **A reverse proxy on another machine in your network needs to be listed.** If your server listens on your network (`K2_LISTEN=lan`) behind a reverse proxy that runs on a different machine, set `K2_LOGIN_TRUSTED_PROXIES` to that proxy's IP address (exact addresses, separated by commas; ranges and names are skipped, and K2's log says which). Until then K2 answers that proxy's requests by their own Host and address, so browser sign-ins through it can be refused. A proxy on the same machine as the server needs nothing.

@@ -4507,6 +4507,13 @@ mod tests {
         let e = needs_from(&serde_json::json!({"needs": ["node@$(x)"]})).unwrap_err();
         assert_eq!((e.code, e.status), ("need_invalid", 400));
         assert!(needs_from(&serde_json::json!({})).unwrap().is_empty());
+        // An aqua name keeps its registry's capitals (feedback cce6fd3a);
+        // one that isn't <owner>/<repo> is need_invalid with the example.
+        let v = serde_json::json!({"needs": ["aqua:EmbarkStudios/cargo-deny@0.20.2", "cmake@3"]});
+        assert_eq!(needs_from(&v).unwrap(), vec!["aqua:EmbarkStudios/cargo-deny@0.20.2".to_string(), "cmake@3".to_string()]);
+        let e = needs_from(&serde_json::json!({"needs": ["aqua:cargo-deny@0.20.2"]})).unwrap_err();
+        assert_eq!((e.code, e.status), ("need_invalid", 400));
+        assert!(e.hint.contains("aqua:<owner>/<repo>") && e.hint.contains("aqua:EmbarkStudios/cargo-deny@0.20.2"), "{}", e.hint);
     }
 
     /// Each limit of a job's command says which it is, and a command that

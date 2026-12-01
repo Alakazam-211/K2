@@ -839,6 +839,8 @@ TOOLCHAINS (what the job needs installed)
   Anything else is refused before the job starts (tool_unsupported,
   exit 2), never silently skipped; for the long tail name a mise backend:
   aqua:owner/repo@1, ubi:owner/repo@1, npm:pkg@1, pipx:pkg@1, cargo:crate@1.
+  An aqua, ubi or github name is spelled as its registry spells it,
+  capitals kept: aqua:EmbarkStudios/cargo-deny@0.20.2.
   After installing, the node checks the tool's command exists (cmake →
   `cmake`); if not, the job fails with tool_install_failed.
   Compile targets join the Rust need the same way as components (a comma

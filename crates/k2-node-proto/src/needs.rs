@@ -395,6 +395,21 @@ pub fn valid_package(p: &str) -> bool {
         && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '+' | '-'))
 }
 
+/// Backends whose names are a GitHub `<owner>/<repo>` (more segments for
+/// an aqua registry path), case-sensitive as the registry spells them.
+const REPO_BACKENDS: &[&str] = &["aqua", "ubi", "github"];
+
+/// `<owner>/<repo>[/<more>]`: at least two segments, each starting with a
+/// letter or digit, then letters, digits, `.`, `_` and `-`; capitals kept.
+fn valid_repo_path(p: &str) -> bool {
+    let segs: Vec<&str> = p.split('/').collect();
+    segs.len() >= 2
+        && segs.iter().all(|s| {
+            s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+}
+
 /// mise tool names: `node`, `python`, `aqua:cli/cli`, `npm:prettier`.
 /// After a backend's `:` the name may have capitals
 /// (`aqua:EmbarkStudios/cargo-deny`): the aqua registry and Go module
@@ -471,7 +486,20 @@ pub fn parse(token: &str) -> Result<Need, String> {
         }
         _ => tool,
     };
+    if let Some((backend, rest)) = tool.split_once(':') {
+        if REPO_BACKENDS.contains(&backend) && !valid_repo_path(rest) {
+            return Err(format!(
+                "{t:?}: an {backend}: tool is {backend}:<owner>/<repo>@<version>, spelled as its registry spells it (capitals kept; letters, digits, . _ -), e.g. aqua:EmbarkStudios/cargo-deny@0.20.2"
+            ));
+        }
+    }
     if !valid_tool(tool) {
+        if tool.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !tool.contains(':') {
+            return Err(format!(
+                "{t:?}: tool names are lowercase ({}@{version}); only a backend's name keeps its capitals (aqua:EmbarkStudios/cargo-deny@0.20.2)",
+                tool.to_ascii_lowercase()
+            ));
+        }
         return Err(format!("{t:?}: a tool is <name>@<version> (e.g. node@22, python@3.12, rust@stable)"));
     }
     let version = version.trim_start_matches('v');
@@ -622,6 +650,29 @@ mod tests {
             let r = parse(bad).and_then(|n| check_supported(&n).map(|_| n));
             assert!(r.is_err(), "{bad}: {r:?}");
         }
+    }
+
+    /// 0.46.20 (agent feedback cce6fd3a, 828905dc): an aqua, ubi or
+    /// github name is `<owner>/<repo>`, and a refusal says so with the
+    /// cargo-deny example; a capitalised plain tool is told to use lower
+    /// case. Deeper aqua registry paths still parse.
+    #[test]
+    fn a_repo_backend_name_is_owner_slash_repo_and_a_refusal_says_how() {
+        assert_eq!(
+            parse("aqua:EmbarkStudios/cargo-deny@0.20.2").unwrap().token(),
+            "aqua:EmbarkStudios/cargo-deny@0.20.2"
+        );
+        assert!(parse("aqua:golang/tools/gopls@0.16").is_ok(), "an aqua registry path may be deeper");
+        assert!(parse("ubi:BurntSushi/ripgrep@14").is_ok());
+        for bad in ["aqua:cargo-deny@1", "aqua:/x@1", "aqua:X//y@1", "aqua:-x/y@1", "aqua:x/.y@1", "github:x@1", "aqua:X/y;z@1"] {
+            let e = parse(bad).unwrap_err();
+            assert!(e.contains("<owner>/<repo>") && e.contains("aqua:EmbarkStudios/cargo-deny@0.20.2"), "{bad}: {e}");
+        }
+        let e = parse("Node@22").unwrap_err();
+        assert!(e.contains("tool names are lowercase (node@22)"), "{e}");
+        // npm and go names aren't repos: their own rules.
+        assert!(parse("npm:prettier@3").is_ok());
+        assert!(parse("go:github.com/BurntSushi/toml/cmd/tomlv@1").is_ok());
     }
 
     /// CE-16 / CE-A10: components ride on the token with `+` (needs are

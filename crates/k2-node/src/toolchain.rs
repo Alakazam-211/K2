@@ -318,7 +318,7 @@ impl Toolchains {
             log(&format!("installing {spec} (mise)"));
             let o = self.run(&mise, &["install", &spec], INSTALL_LIMIT).await?;
             if !o.ok {
-                return Err(format!("mise install {spec} failed: {}", last_lines(&o.stderr, 6)));
+                return Err(format!("mise install {spec} failed: {}{}", last_lines(&o.stderr, 6), install_hint(tool)));
             }
             installed = true;
         }
@@ -1346,6 +1346,18 @@ pub struct ToolVersion {
 /// Does a need ask for this version? `node@22` keeps `node@22.23.4`;
 /// `latest`/`lts`, a backend tool and an unknown form keep every version
 /// of that tool (doubt keeps); `rust@stable` keeps `stable-<host>`.
+/// More words for a failed `mise install` of a registry tool: aqua, ubi
+/// and github names are case-sensitive (agent feedback 828905dc: the
+/// lower-case `aqua:embarkstudios/cargo-deny` isn't in the registry).
+pub fn install_hint(tool: &str) -> String {
+    match tool.split_once(':') {
+        Some((backend @ ("aqua" | "ubi" | "github"), _)) => format!(
+            " ({backend}: names are case-sensitive: spell <owner>/<repo> as the registry does, e.g. aqua:EmbarkStudios/cargo-deny@0.20.2)"
+        ),
+        _ => String::new(),
+    }
+}
+
 pub fn version_needed(key: &str, needs: &[Need]) -> bool {
     needs.iter().any(|n| match n {
         Need::Rust { channel, .. } => key.strip_prefix("rust:").is_some_and(|tc| tc == channel || tc.starts_with(&format!("{channel}-"))),
@@ -1359,8 +1371,12 @@ pub fn version_needed(key: &str, needs: &[Need]) -> bool {
             if tool.contains(':') {
                 // Backend tools' folder names aren't the need's: keep any
                 // folder that could be it.
-                let flat: String = tool.chars().map(|c| if c == ':' || c == '/' { '-' } else { c }).collect();
-                return t == flat || t.ends_with(tool.rsplit('/').next().unwrap_or(tool));
+                // mise may fold the case of a mixed-case name
+                // (`aqua:EmbarkStudios/cargo-deny`): compare without it.
+                let flat: String = tool.chars().map(|c| if c == ':' || c == '/' { '-' } else { c.to_ascii_lowercase() }).collect();
+                let t = t.to_ascii_lowercase();
+                let last = tool.rsplit('/').next().unwrap_or(tool).to_ascii_lowercase();
+                return t == flat || t.ends_with(&last);
             }
             t == tool && (matches!(version.as_str(), "latest" | "lts") || v == version || v.starts_with(&format!("{version}.")))
         }
@@ -2008,6 +2024,14 @@ mod tests {
         assert!(version_needed("rust:stable-x86_64-unknown-linux-gnu", &needs::parse_all(&["rust@stable+clippy"]).unwrap()));
         assert!(!version_needed("rust:1.99.0-x86_64-unknown-linux-gnu", &needs::parse_all(&["rust@stable"]).unwrap()));
         assert!(version_needed("mise:aqua-cli-cli@2.1.0", &needs::parse_all(&["aqua:cli/cli@2"]).unwrap()));
+        // A mixed-case aqua need keeps its install, whichever case mise
+        // gave the folder (feedback 828905dc).
+        let deny = needs::parse_all(&["aqua:EmbarkStudios/cargo-deny@0.20.2"]).unwrap();
+        assert!(version_needed("mise:aqua-EmbarkStudios-cargo-deny@0.20.2", &deny));
+        assert!(version_needed("mise:aqua-embarkstudios-cargo-deny@0.20.2", &deny));
+        assert!(!version_needed("mise:aqua-cli-cli@2.1.0", &deny));
+        assert!(install_hint("aqua:embarkstudios/cargo-deny").contains("case-sensitive"));
+        assert!(install_hint("node").is_empty());
     }
 
     /// The fixture of CE-18 acceptance 3 on disk: three installs over a

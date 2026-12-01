@@ -1149,3 +1149,50 @@ fn a_revoke_stops_new_jobs_and_lets_the_running_one_finish() {
         assert!(compute::access::retiring_at(&compute::access::retiring_path()).contains_key(&nid), "the row goes once it ends");
     });
 }
+
+/// F-4: the node answers a genuine `replayed` (the offer's id was used
+/// there and its line is gone): the offer ends failed; with its line on
+/// the node (an earlier attempt landed) it becomes active instead.
+#[test]
+fn a_replayed_assign_without_its_line_ends_the_offer() {
+    let _c = compute_on();
+    let t = two();
+    let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let replayed = |oid: &str| {
+        let cmds = admin_cmds(&node.id);
+        let ctl = SigningKey::from_pkcs8_pem(&admin_seams::key_pem()).unwrap();
+        let cmd = wire::open(cmds.last().expect("an assign").to_json().unwrap().as_bytes(), ctl.spki_der()).unwrap().cmd;
+        let r = wire::AdminResult::refused(&cmd.cmd_id, "", &wire::AdminRefusal::new(wire::code::REPLAYED, "this offer was already used"));
+        assert!(t.owner(|| on_admin_result(&node.id, &r)));
+        assert_eq!(t.owner(|| offer_row(oid)).state, "connecting", "{oid}: the servers list decides");
+    };
+    let line = |oid: &str, state: &str| k2_core::compute::share::ServerRow {
+        slot: 1,
+        label: PARTNER.into(),
+        fp: Some(t.partner_fp.clone()),
+        state: state.into(),
+        trust: "team".into(),
+        limits: pshare::ShareLimits::new_server(pshare::Trust::Team, false),
+        usage: None,
+        expires_at: None,
+        added_at: Some(1),
+        added_by: Some(format!("owner-assign:{oid}")),
+    };
+    // No line of it on the node (an old revoked one only): failed.
+    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
+    admin_cmds(&node.id);
+    t.owner(|| try_assign(&oid)).unwrap();
+    replayed(&oid);
+    t.owner(|| on_mirror(&node, &[line("old", "revoked")]));
+    let o = t.owner(|| offer_row(&oid));
+    assert_eq!(o.state, "failed", "a genuine replay ends the offer: {:?}", o.last_error);
+    // Its line already active there (an earlier attempt landed): active.
+    let oid2 = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.partner(|| owner_accept(&oid2, Some("none"))).unwrap();
+    admin_cmds(&node.id);
+    t.owner(|| try_assign(&oid2)).unwrap();
+    replayed(&oid2);
+    t.owner(|| on_mirror(&node, &[line(&oid2, "active")]));
+    assert_eq!(t.owner(|| offer_row(&oid2)).state, "active");
+}

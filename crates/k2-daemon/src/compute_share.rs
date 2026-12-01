@@ -1253,9 +1253,16 @@ pub(crate) fn on_admin_result(node_id: &str, r: &k2_core::compute::proto::admin:
         return true;
     }
     let code = r.code.as_deref().unwrap_or("failed");
-    // This offer's line is already on the node (an earlier attempt landed):
-    // still connecting; the node's servers list decides.
+    // Replayed: if this offer's line is already on the node (an earlier
+    // attempt landed) it is still connecting; if it isn't, the offer was
+    // used up there and ends. The node's servers list decides (on_mirror;
+    // drill finding F-4).
     if code == k2_core::compute::proto::admin::code::REPLAYED && o.state == "connecting" {
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            let _ = conn.execute("UPDATE compute_share_offers SET last_error = 'replayed' WHERE id = ?1 AND state = 'connecting'", rusqlite::params![o.id]);
+        }
         crate::compute_admin::refresh_servers_soon(node_id);
         return true;
     }
@@ -1318,6 +1325,10 @@ pub(crate) fn on_mirror(node: &store::NodeRow, rows: &[k2_core::compute::share::
                     let _ = sa::set_offer_state(&conn, &o.id, "active", t);
                 }
                 tell_people(&format!("active:{}", o.id), &format!("{} is now shared with {}.", node.name, o.peer_host));
+            }
+            // The node said replayed and has no line of this offer: used up.
+            ("connecting", r) if o.last_error.as_deref() == Some("replayed") && !matches!(r, Some("pending")) => {
+                fail(&o, &node.name, "the machine refused it (replayed: that offer was already used there)");
             }
             // The pending line dropped after its 10 minutes (or never came).
             ("connecting", None | Some("expired")) if o.assigned_at.is_some_and(|a| t - a > pshare::PENDING_SECS + 60) => {

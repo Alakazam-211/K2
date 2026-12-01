@@ -325,7 +325,7 @@ bite "daemon F2: badge_off after a load is silent" "$K" \
     "a_disagreement_is_one_log_line" k2-daemon
 bite "daemon F4: a failed disable changes the setting" "$K" \
     '            Ok(()) => host.badge("disable").map(drop),' \
-    '            Ok(()) => host.badge("disable").map(drop).or(Ok(())),' \
+    '            Ok(()) => host.badge("disable").map(drop).or(Ok::<(), String>(())),' \
     "a_failed_disable_changes_nothing" k2-daemon
 bite "daemon F2: a session end releases nothing" crates/k2-daemon/src/session_token.rs \
     '        crate::agent_isolation_kernel::release_hook_for(&ws, &sid);' \

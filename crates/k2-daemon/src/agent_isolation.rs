@@ -1482,9 +1482,12 @@ mod tests {
         let at = |n: &str| main.find(n).unwrap_or_else(|| panic!("daemon_main.rs has no {n}"));
         let (b1, sweep, ready) = (at("crate::ptyd_adopt::b1();"), at("crate::agent_isolation::sweep_terminal_scopes_at_boot();"), at("boot_status::set_ready();"));
         assert!(b1 < sweep && sweep < ready, "b1 {b1} < sweep {sweep} < ready {ready}");
+        // The sweep's own body only: this test's text names the call too.
         let iso = std::fs::read_to_string(src.join("agent_isolation.rs")).unwrap();
+        let start = iso.find("pub fn sweep_terminal_scopes_at_boot() {").expect("the boot sweep");
+        let body = &iso[start..start + iso[start..].find("\n}\n").expect("its end")];
         assert!(
-            iso.contains("claimed_keys(&k2_core::terminal::ptyd::adopt::running(), &k2_core::terminal::ptyd::adopt::exited(),"),
+            body.contains(concat!("claimed_keys(&k2_core::terminal::ptyd::adopt::running(), ", "&k2_core::terminal::ptyd::adopt::exited(),")),
             "the boot sweep claims ptyd's running sessions and its exited ones that still hold a terminal"
         );
     }

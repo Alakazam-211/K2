@@ -72,7 +72,10 @@ fn get(port: u16, route: &str, tok: &str, params: &[(&str, &str)]) -> Resp {
 }
 
 fn post(port: u16, route: &str, tok: &str, body: &J) -> Resp {
-    let b = body.to_string();
+    post_raw(port, route, tok, &body.to_string())
+}
+
+fn post_raw(port: u16, route: &str, tok: &str, b: &str) -> Resp {
     let sep = if route.contains('?') { '&' } else { '?' };
     let req = format!(
         "POST {route}{sep}token={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
@@ -660,4 +663,92 @@ async fn a_route_s_project_folder_is_a_workspace_for_a_member() {
     let lines = k2_core::auth_audit::read_all().expect("audit");
     let l = lines.iter().find(|l| l["event"] == "fs_refused" && l["detail"]["route"] == "project-folder").expect("an audit line");
     assert_eq!((l["detail"]["login"].as_str(), l["detail"]["role"].as_str()), (Some("m-project"), Some("member")), "{l}");
+}
+
+// ── bodies the gate can't read whole ─────────────────────────────────
+
+/// A JSON body with `fields` and an ignored field nested `depth` deep.
+fn deep(fields: &J, depth: usize) -> String {
+    let mut s = fields.to_string();
+    s.pop();
+    format!("{s},\"pad\":{}{}}}", "[".repeat(depth), "]".repeat(depth))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_body_too_deep_for_the_gate_is_refused() {
+    let rig = Rig::new("deep");
+    let (port, m) = (rig.port, rig.member.as_str());
+    let token = rig.p(".k2/daemon.token");
+    for depth in [127, 300] {
+        let b = deep(&serde_json::json!({ "path": token, "content": "x" }), depth);
+        let r = post_raw(port, "/cli/fs/write-file", m, &b);
+        assert_eq!(r.status, 403, "depth {depth}: {}", r.body);
+        assert_eq!((r.json()["error"].as_str(), r.json()["category"].as_str()), (Some("fs_refused"), Some("unreadable_body")), "depth {depth}");
+        let b = deep(&serde_json::json!({ "sources": [token], "destination": rig.p("ws") }), depth);
+        assert_eq!(post_raw(port, "/cli/fs/copy", m, &b).status, 403, "copy depth {depth}");
+        // A git route with a workspace in the query and the real folder in
+        // the body (its handler reads only the body).
+        let decoy = format!("/cli/git/stage-all?path={}", enc(&rig.p("ws")));
+        let b = deep(&serde_json::json!({ "path": rig.p("") }), depth);
+        let r = post_raw(port, &decoy, m, &b);
+        assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("unreadable_body")), "git depth {depth}: {}", r.body);
+    }
+    assert_eq!(std::fs::read_to_string(&token).expect("token"), "OWNER-SECRET", "the token file is unchanged");
+    assert!(!rig.ws.join("daemon.token").exists(), "nothing copied in");
+    // A shallow body with the same fields still works inside the workspace.
+    let b = deep(&serde_json::json!({ "path": rig.p("ws/shallow.txt"), "content": "ok" }), 5);
+    assert_eq!(post_raw(port, "/cli/fs/write-file", m, &b).status, 200, "a shallow body");
+    // An Admin's body is not the gate's to read.
+    let b = deep(&serde_json::json!({ "path": rig.p("other/admin.txt"), "content": "a" }), 127);
+    assert_passed_gate(&post_raw(port, "/cli/fs/write-file", &rig.admin, &b), "Admin");
+}
+
+// ── a workspace's own folder, its git settings, hard links ───────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workspace_s_own_folder_and_git_settings_are_an_admin_s() {
+    let rig = Rig::new("wsconf");
+    let (port, m) = (rig.port, rig.member.as_str());
+    std::fs::create_dir_all(rig.ws.join(".k2").join("agent")).expect(".k2");
+    std::fs::write(rig.ws.join(".k2").join("agent").join("ROLE.md"), "role").expect("role");
+    std::fs::create_dir_all(rig.ws.join(".git")).expect(".git");
+    std::fs::write(rig.ws.join(".git").join("config"), "[core]\n").expect("config");
+    let r = get(port, "/cli/fs/read-file", m, &[("path", &rig.p("ws/.k2/agent/ROLE.md"))]);
+    assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("workspace_config")), "{}", r.body);
+    let r = post(port, "/cli/fs/write-file", m, &serde_json::json!({ "path": rig.p("ws/.k2/agent/ROLE.md"), "content": "new role" }));
+    assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("workspace_config")), "{}", r.body);
+    let r = post(port, "/cli/fs/write-file", m, &serde_json::json!({ "path": rig.p("ws/.git/config"), "content": "[core]\nx=1\n" }));
+    assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("workspace_config")), "{}", r.body);
+    let r = post(port, "/cli/fs/upload-binary", m, &serde_json::json!({ "dir": rig.p("ws/.git/hooks"), "filename": "pre-commit", "base64": "aGk=" }));
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(std::fs::read_to_string(rig.ws.join(".k2").join("agent").join("ROLE.md")).expect("role"), "role");
+    assert_eq!(std::fs::read_to_string(rig.ws.join(".git").join("config")).expect("config"), "[core]\n");
+    let r = get(port, "/cli/fs/read-file", m, &[("path", &rig.p("ws/.git/config"))]);
+    assert_eq!(r.status, 200, "reading .git is fine: {}", r.body);
+    #[cfg(unix)]
+    {
+        std::fs::hard_link(rig.home.join(".k2").join("daemon.token"), rig.ws.join("t2")).expect("hard link");
+        let r = get(port, "/cli/fs/read-file", m, &[("path", &rig.p("ws/t2"))]);
+        assert_eq!((r.status, r.json()["category"].as_str()), (403, Some("hard_link")), "{}", r.body);
+    }
+    let r = post(port, "/cli/fs/write-file", &rig.admin, &serde_json::json!({ "path": rig.p("ws/.k2/agent/ROLE.md"), "content": "admin role" }));
+    assert_eq!(r.status, 200, "Admin as before: {}", r.body);
+}
+
+// ── the worktree routes ──────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worktree_routes_take_only_workspace_folders() {
+    let rig = Rig::new("wt");
+    let (port, m) = (rig.port, rig.member.as_str());
+    for route in ["/cli/git/remove-worktree", "/cli/git/reopen-worktree"] {
+        let r = post(port, route, m, &serde_json::json!({ "projectPath": rig.p("ws"), "worktreePath": rig.p("other"), "branch": "b" }));
+        assert_outside(&r, "outside_workspace", &format!("{route} worktree outside"));
+        let r = post(port, route, m, &serde_json::json!({ "projectPath": rig.p("other"), "worktreePath": rig.p("ws/sub"), "branch": "b" }));
+        assert_outside(&r, "outside_workspace", &format!("{route} project outside"));
+    }
+    for route in ["/cli/git/create-worktree", "/cli/git/prune-worktrees"] {
+        let r = post(port, route, m, &serde_json::json!({ "projectPath": rig.p(".k2"), "branch": "b", "projectId": "x" }));
+        assert_outside(&r, "k2_home", route);
+    }
 }

@@ -214,6 +214,12 @@ pub enum Category {
     NeedsAdmin,
     UnreviewedRoute,
     RegisterWorkspace,
+    /// A body the gate couldn't read whole.
+    UnreadableBody,
+    /// A file with more than one name (a hard link).
+    HardLink,
+    /// A workspace's own `.k2/` folder, or a write into its `.git/`.
+    WorkspaceConfig,
 }
 
 impl Category {
@@ -226,12 +232,18 @@ impl Category {
             Category::NeedsAdmin => "needs_admin",
             Category::UnreviewedRoute => "unreviewed_route",
             Category::RegisterWorkspace => "register_workspace",
+            Category::UnreadableBody => "unreadable_body",
+            Category::HardLink => "hard_link",
+            Category::WorkspaceConfig => "workspace_config",
         }
     }
 
     fn code(self) -> &'static str {
         match self {
-            Category::OpenExternal | Category::NeedsAdmin | Category::RegisterWorkspace => "fs_needs_admin",
+            Category::OpenExternal | Category::NeedsAdmin | Category::RegisterWorkspace | Category::WorkspaceConfig => {
+                "fs_needs_admin"
+            }
+            Category::UnreadableBody => "fs_refused",
             _ => "fs_outside_workspace",
         }
     }
@@ -251,6 +263,18 @@ pub fn refusal(category: Category) -> CliResponse {
         ),
         Category::UnreviewedRoute => (
             "This file route isn't open to Member logins yet.".to_string(),
+            "Ask an Admin or the owner. It can't be requested.".to_string(),
+        ),
+        Category::UnreadableBody => (
+            "The request body couldn't be read as one JSON object (or form), so it can't be checked.".to_string(),
+            "Send a plain JSON object. It can't be requested.".to_string(),
+        ),
+        Category::HardLink => (
+            "This file has more than one name (a hard link), so your login can't open or change it.".to_string(),
+            "Copy it into the workspace first. It can't be requested.".to_string(),
+        ),
+        Category::WorkspaceConfig => (
+            format!("A workspace's own {product} folder and its git settings need an Admin or Owner login."),
             "Ask an Admin or the owner. It can't be requested.".to_string(),
         ),
         Category::RegisterWorkspace => (
@@ -320,6 +344,8 @@ pub struct Reach {
     /// Every other name K2's home has had under the user home.
     old_homes: Vec<PathBuf>,
     roots: Vec<PathBuf>,
+    /// The request changes files: a workspace's `.git/` is refused too.
+    write: bool,
 }
 
 impl Reach {
@@ -348,7 +374,7 @@ impl Reach {
         let home = k2_core::paths::home_dir().unwrap_or_else(|| PathBuf::from("/nonexistent-k2-home"));
         let k2_home = k2_core::paths::k2_home();
         let old_homes = [".k2", ".k5", ".k2so"].iter().map(|n| home.join(n)).collect();
-        Reach { home, k2_home, old_homes, roots }
+        Reach { home, k2_home, old_homes, roots, write: false }
     }
 
     /// Why `real` (already resolved) is out of reach; `None`: in reach.
@@ -371,10 +397,38 @@ impl Reach {
         if k2_core::agent_fence::resolved_refusal(&fence, real, real).is_some() {
             return Some(Category::Credentials);
         }
-        if !self.roots.iter().any(|root| real.starts_with(root)) {
+        let Some(root) = self.roots.iter().find(|root| real.starts_with(root)) else {
             return Some(Category::OutsideWorkspace);
+        };
+        // A workspace's own K2 folder (agent role, heartbeats, skills: what
+        // its agent reads) is an Admin's or the owner's, under any of its
+        // names; and with `write`, so is its `.git/` (settings git runs).
+        let rel = real.strip_prefix(root).unwrap_or(real);
+        for part in rel.components() {
+            let name = part.as_os_str().to_string_lossy();
+            if k2_core::paths::is_workspace_dot_dir(&name) {
+                return Some(Category::WorkspaceConfig);
+            }
+            if self.write && name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".git") {
+                return Some(Category::WorkspaceConfig);
+            }
+        }
+        // A file with a second name may be a protected file under another
+        // name (the agent fence refuses these too).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if std::fs::symlink_metadata(real).is_ok_and(|m| m.is_file() && m.nlink() > 1) {
+                return Some(Category::HardLink);
+            }
         }
         None
+    }
+
+    /// The same reach for a request that changes files (see `write`).
+    pub fn writing(mut self, write: bool) -> Reach {
+        self.write = write;
+        self
     }
 
     /// Resolve `raw` and check it.
@@ -640,6 +694,39 @@ fn stash(body: Vec<u8>) {
     let _ = STASH.try_with(|s| *s.borrow_mut() = Some(body));
 }
 
+/// Does this request change files? Every POST the gate checks, except the
+/// ones that only read (a search, a name suggestion, a download token).
+pub fn is_write(path: &str, is_post: bool) -> bool {
+    is_post && !matches!(path, "/cli/fs/search-tree" | "/cli/fs/untitled-name" | "/cli/fs/download/token")
+}
+
+/// The fields a checked POST body names, read the way the routes read it:
+/// a JSON object (`{…}`), or form fields (`a=b&c=d`, which the catch-all
+/// routes also take). `Ok(None)`: an empty body. A body the gate can't
+/// read whole (not UTF-8, not an object, too deeply nested for the
+/// parser, cut short) is refused: a route's own parser may read fields
+/// from it that the gate never saw.
+pub fn body_fields(raw: &[u8]) -> Result<Option<serde_json::Value>, Category> {
+    let Ok(text) = std::str::from_utf8(raw) else { return Err(Category::UnreadableBody) };
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    if t.starts_with('{') {
+        return match serde_json::from_str::<serde_json::Value>(t) {
+            Ok(v @ serde_json::Value::Object(_)) => Ok(Some(v)),
+            _ => Err(Category::UnreadableBody),
+        };
+    }
+    if t.starts_with('[') {
+        return Err(Category::UnreadableBody);
+    }
+    let form = crate::routes::http::parse_form_body(raw);
+    let obj: serde_json::Map<String, serde_json::Value> =
+        form.into_iter().map(|(k, v)| (k, serde_json::Value::String(v))).collect();
+    Ok(Some(serde_json::Value::Object(obj)))
+}
+
 // ── the dispatcher's one call ─────────────────────────────────────────
 
 /// What the gate decided before any socket work.
@@ -718,18 +805,23 @@ pub(crate) async fn gate_tcp(
     } else {
         None
     };
+    let write = is_write(path, is_post);
     let params = {
         let mut p = crate::routes::http::parse_params(path, query);
         p.remove("token");
         p
     };
-    let parsed: Option<serde_json::Value> = body
-        .as_deref()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
-        .filter(serde_json::Value::is_object);
-    let verdict = tokio::task::spawn_blocking(move || check_wants(&Reach::now(), wants, &params, parsed.as_ref()))
-        .await
-        .unwrap_or(Err(Category::OutsideWorkspace));
+    let parsed = match body.as_deref().map(body_fields) {
+        None => Ok(None),
+        Some(Ok(v)) => Ok(v),
+        Some(Err(c)) => Err(c),
+    };
+    let verdict = match parsed {
+        Err(c) => Err(c),
+        Ok(parsed) => tokio::task::spawn_blocking(move || check_wants(&Reach::now().writing(write), wants, &params, parsed.as_ref()))
+            .await
+            .unwrap_or(Err(Category::OutsideWorkspace)),
+    };
     match verdict {
         Ok(()) => {
             if let Some(b) = body {

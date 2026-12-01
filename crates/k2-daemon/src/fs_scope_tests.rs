@@ -314,3 +314,54 @@ fn audit_limiter_never_grows_past_its_cap() {
     }
     assert!(l.slots.len() <= AUDIT_KEYS_MAX, "{}", l.slots.len());
 }
+
+// ── what a body names, workspace config, hard links ──────────────────
+
+/// A body nested `depth` levels deep in a field the routes ignore.
+fn deep_body(path: &str, depth: usize) -> Vec<u8> {
+    let pad = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+    format!(r#"{{"path":{},"content":"x","pad":{pad}}}"#, serde_json::Value::String(path.to_string())).into_bytes()
+}
+
+#[test]
+fn a_body_the_gate_can_t_read_whole_is_refused() {
+    assert_eq!(body_fields(b""), Ok(None));
+    assert_eq!(body_fields(b"  \n"), Ok(None));
+    assert!(matches!(body_fields(br#"{"path":"/a"}"#), Ok(Some(_))));
+    assert_eq!(body_fields(&deep_body("/a", 10)).map(|v| v.is_some()), Ok(true), "a shallow body reads");
+    for depth in [127, 200, 5000] {
+        assert_eq!(body_fields(&deep_body("/a", depth)), Err(Category::UnreadableBody), "depth {depth}");
+    }
+    assert_eq!(body_fields(br#"["/a"]"#), Err(Category::UnreadableBody), "not an object");
+    assert_eq!(body_fields(br#"{"path":"/a""#), Err(Category::UnreadableBody), "cut short");
+    assert_eq!(body_fields(b"{\"path\":\"/a\"}\xff"), Err(Category::UnreadableBody), "not UTF-8");
+    let form = body_fields(b"path=%2Fa%2Fb&x=1").expect("form").expect("fields");
+    assert_eq!(form["path"], "/a/b", "form fields are read like the catch-all routes read them");
+}
+
+#[test]
+fn a_workspace_s_own_folder_and_its_git_settings_need_an_admin() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(rig.ws.join(".k2").join("agent")).expect(".k2");
+    std::fs::write(rig.ws.join(".k2").join("agent").join("ROLE.md"), "role").expect("role");
+    std::fs::create_dir_all(rig.ws.join(".git")).expect(".git");
+    std::fs::write(rig.ws.join(".git").join("config"), "[core]").expect("config");
+    let read = rig.reach();
+    assert_eq!(read.check(&rig.s(&rig.ws.join(".k2").join("agent").join("ROLE.md"))), Err(Category::WorkspaceConfig));
+    assert_eq!(read.check(&rig.s(&rig.ws.join(".K5").join("x"))), Err(Category::WorkspaceConfig), "any of its names");
+    read.check(&rig.s(&rig.ws.join(".git").join("config"))).expect("reading .git is fine");
+    let write = rig.reach().writing(true);
+    assert_eq!(write.check(&rig.s(&rig.ws.join(".git").join("config"))), Err(Category::WorkspaceConfig));
+    assert_eq!(write.check(&rig.s(&rig.ws.join(".git").join("hooks").join("pre-commit"))), Err(Category::WorkspaceConfig));
+    write.check(&rig.s(&rig.ws.join(".github").join("ci.yml"))).expect(".github is not .git");
+    assert!(is_write("/cli/fs/write-file", true) && !is_write("/cli/fs/search-tree", true) && !is_write("/cli/fs/read-file", false));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_second_name_is_refused() {
+    let rig = Rig::new();
+    std::fs::hard_link(rig.home.join(".k2").join("token"), rig.ws.join("token-copy")).expect("hard link");
+    assert_eq!(rig.reach().check(&rig.s(&rig.ws.join("token-copy"))), Err(Category::HardLink));
+    rig.reach().check(&rig.s(&rig.ws.join("inside.txt"))).expect("one name");
+}

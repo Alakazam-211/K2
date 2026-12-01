@@ -82,12 +82,14 @@ describe('ThreadOverlayColumn', () => {
       />,
     )
     // The bar floats over the list (Companion's footer fade): the list fills
-    // the column and pads its bottom by the bar's height (+ its own 8px).
+    // the column and pads its bottom by the dock's height (+ its own 8px).
+    // This bar has nothing the band follows, so the band keeps its default
+    // top, 6px above the slot: the dock is the bar plus those 6px.
     const slot = screen.getByTestId('agent-session-thread-list-slot')
     expect(slot.className).toContain('inset-0')
     const list = screen.getByTestId('thread-overlay-list')
     expect(list.style.paddingBottom).toBe('var(--thread-list-foot)')
-    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('48px')
+    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('54px')
     // The fade sits behind the bar, under it in paint order, and takes no clicks.
     const compose = screen.getByTestId('agent-session-thread-compose-slot')
     const fade = compose.querySelector('[data-thread-footer-fade]')
@@ -99,7 +101,7 @@ describe('ThreadOverlayColumn', () => {
     act(() => {
       for (const o of observers) o.fire()
     })
-    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('104px')
+    expect(list.style.getPropertyValue('--thread-list-foot')).toBe('110px')
 
     Element.prototype.getBoundingClientRect = orig
     vi.unstubAllGlobals()
@@ -232,10 +234,10 @@ describe('ThreadOverlayColumn: the list always clears the message box', () => {
     // px, scaled by the app zoom, as the engines do.
     Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
       const node = this as HTMLElement
-      if (node.getAttribute?.('data-testid') === SLOT || node.closest?.(`[data-testid="${SLOT}"]`)) {
-        const zoom = (window as { __k2Zoom?: number }).__k2Zoom ?? 1
-        return new DOMRect(0, 600, 400, boxHeight * zoom)
-      }
+      const zoom = (window as { __k2Zoom?: number }).__k2Zoom ?? 1
+      if (node.getAttribute?.('data-testid') === SLOT) return new DOMRect(0, 600, 400, boxHeight * zoom)
+      // The field, under the bar's 8px top padding: the band starts inside the slot.
+      if (node.hasAttribute?.('data-zen-compose-box')) return new DOMRect(0, 600 + 8 * zoom, 400, 40 * zoom)
       return origRect.call(this)
     }
     vi.stubGlobal(
@@ -263,7 +265,16 @@ describe('ThreadOverlayColumn: the list always clears the message box', () => {
   const renderColumn = (): HTMLElement => {
     renderInRoom(
       overlayRoom,
-      <ThreadOverlayColumn addr="sales" conversationId="c" active composeBar={<div data-testid="fake-compose">compose</div>} />,
+      <ThreadOverlayColumn
+        addr="sales"
+        conversationId="c"
+        active
+        composeBar={
+          <div data-testid="fake-compose">
+            <div data-zen-compose-box="" />
+          </div>
+        }
+      />,
     )
     return screen.getByTestId('thread-overlay-list')
   }

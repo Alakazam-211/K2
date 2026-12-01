@@ -3,7 +3,11 @@
 // the box's height plus a small gap, so its end always clears the box: a
 // one-line draft, a long draft, a row of attachments, the activity ear.
 //
-// One CSS variable carries it: the list sets it from the box's measured
+// "The box" is the whole dock over the list's foot: the bar's slot (the
+// activity ear, chips, notes and the field are all in its flow) and the
+// see-through band behind it, which can start a few px above the slot.
+//
+// One CSS variable carries it: the list sets it from the dock's measured
 // height, and both its bottom padding (where the end rests) and its
 // scroll-padding-bottom (where a jump to a message lands) read it.
 //
@@ -28,6 +32,17 @@ export function windowToCssPx(windowPx: number, scale: number = measuredScale())
   const css = scale > 0 ? windowPx / scale : windowPx
   // 54 / 0.9 is 60.000000000000004: don't let float noise add a pixel.
   return Math.ceil(css - 0.001)
+}
+
+/** How much of the list's foot the bottom dock covers (window px): the
+ *  message box's slot, `slotPx` tall, and the see-through band behind it,
+ *  whose top is `bandTopPx` from the slot's top (negative: above it). The
+ *  band is part of what overlays the list, so where it reaches above the
+ *  slot, the list's end has to clear it too. `band` false: no band is
+ *  drawn (a foot below the list). An empty slot covers nothing. */
+export function threadDockOverlayPx(slotPx: number, bandTopPx: number, band = true): number {
+  if (!(slotPx > 0)) return 0
+  return band ? slotPx - Math.min(0, bandTopPx) : slotPx
 }
 
 /** The list's bottom room for a box `boxPx` tall (CSS px; 0 with no box

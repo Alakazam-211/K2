@@ -902,8 +902,9 @@ describe('frosted glass behind the message box', () => {
         for (const fire of observers) fire()
       })
       expect(fade().style.top).toBe('-4px')
-      // The list pads by the bar's height so the newest message rests above it.
-      expect(screen.getByTestId('thread-overlay-list').style.getPropertyValue('--thread-list-foot')).toBe(`${8 + (900 - 788)}px`)
+      // The list pads by the whole dock so the newest message rests above
+      // it: the bar's height and the band's 4px above the slot.
+      expect(screen.getByTestId('thread-overlay-list').style.getPropertyValue('--thread-list-foot')).toBe(`${8 + (900 - 788) + 4}px`)
     } finally {
       Element.prototype.getBoundingClientRect = orig
       vi.unstubAllGlobals()

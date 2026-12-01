@@ -11,9 +11,9 @@ import { ThreadComposeDrawerContext, type ThreadComposeDrawer } from './threadCo
 import { ThreadEmptyStart, emptyStartPlace, sameEmptyStartPlace, type EmptyStartPlace } from './ThreadEmptyStart'
 import { THREAD_FLOAT_INSET_VAR } from './threadFloats'
 import { measureThreadDock, writeThreadDock } from './threadDock'
-import { windowToCssPx } from './threadListFoot'
+import { threadDockOverlayPx, windowToCssPx } from './threadListFoot'
 import { threadComposeCapWidth } from './threadTextWidth'
-import { FOOTER_FADE_TARGETS, ThreadFooterFade, threadFadeTop } from '@/components/Thread/ThreadZenKit'
+import { FOOTER_FADE_PX, FOOTER_FADE_TARGETS, ThreadFooterFade, threadFadeTop } from '@/components/Thread/ThreadZenKit'
 import { ProgressiveHeaderBlur } from '@/components/ui'
 import { useThreadComposeExtras } from './threadComposeExtras'
 import {
@@ -152,7 +152,6 @@ export function ThreadOverlayColumn({
       const slot = el.getBoundingClientRect()
       // A foot below the list: the pill rides the list's own foot.
       if (root) writeThreadDock(root, footInFlow ? null : measureThreadDock(el))
-      setBottom(windowToCssPx(slot.height, scale))
       // Everything that can sit on the box is in the bar's flow, so its
       // coming and going (and the drawer growing) resizes the slot: this
       // one observer re-measures it. Reads only, then one state write.
@@ -161,6 +160,9 @@ export function ThreadOverlayColumn({
         return node ? [node.getBoundingClientRect().top] : []
       })
       const top = threadFadeTop(slot.top, tops)
+      // The whole dock over the list's foot: the slot, and the band where
+      // it reaches above the slot (threadDockOverlayPx).
+      setBottom(windowToCssPx(threadDockOverlayPx(slot.height, top ?? -FOOTER_FADE_PX * scale, !footInFlow), scale))
       setFadeTop(top == null ? null : Math.round(top / scale))
     }
     measure()

@@ -1596,7 +1596,7 @@
   --k2-header-tint: var(--k2-wave-fill);
   background: var(--k2-strip-fill);
 }
-/* A DM or a channel on Home has no tabs: it is the same tile with no strip, its
+/* A DM, a channel or a Grok Bot chat on Home has no tabs: it is the same tile with no strip, its
    body the pane's own surface (as under an agent's tabs), so bubbles, cards and
    the header and composer fades sit on the colour they were made for. The
    header blur is clipped to the rounded corners with a clip-path on the chat's

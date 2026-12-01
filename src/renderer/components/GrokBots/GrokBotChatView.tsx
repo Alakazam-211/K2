@@ -301,7 +301,15 @@ export default function GrokBotChatView({ hostKey, agentId }: { hostKey: string;
   const stale = agent?.stale === true
 
   return (
-    <div className="flex h-full w-full flex-1 flex-col overflow-hidden" data-testid="grokbot-chat">
+    // Glass: one tile on the canvas, as a DM or an agent's chat is (the
+    // page gives the window inset and the pane gap). Terminal draws no tile.
+    <div
+      className="flex h-full w-full flex-1 flex-col overflow-hidden"
+      data-testid="grokbot-chat"
+      data-material="tile"
+      data-clip=""
+      data-home-chat-tile=""
+    >
       {/* The top section: the bot's name and status. No stale warning
           (Rosson 2026-10-15: "We don't need to tell people that"). */}
       <div className="border-b border-[var(--color-border)] px-4 py-2.5" data-testid="grokbot-chat-header">

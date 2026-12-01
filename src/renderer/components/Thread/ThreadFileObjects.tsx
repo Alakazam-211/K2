@@ -99,6 +99,7 @@ import {
   type ThreadImageRef,
 } from '@/lib/thread-image-thumbs'
 import { downloadThreadAttachment, threadFileDownloadable } from '@/lib/thread-attachment-download'
+import { focusAfterThreadViewer } from '@/lib/thread-viewer-focus'
 import {
   THREAD_CARD_FULL_MAX_BYTES,
   posterFrameUrl,
@@ -1044,12 +1045,14 @@ export function ThreadFileObjects({
     setViewing(null)
     const from = viewedFrom.current
     viewedFrom.current = null
-    // Back to the card it opened from, after the press that closed it (a
-    // press outside would otherwise leave focus on the page). "Open in
-    // tab" leaves focus to the tab.
-    if (why === 'cancel' && from) {
+    // Back to the Thread's message box (its caret where it was), else the
+    // card it opened from, after the press that closed it (a press outside
+    // would otherwise leave focus on the page); never over a focus the
+    // person chose meanwhile (`lib/thread-viewer-focus`). "Open in tab"
+    // leaves focus to the tab.
+    if (why === 'cancel') {
       setTimeout(() => {
-        if (from.isConnected) from.focus()
+        focusAfterThreadViewer(from)
       }, 0)
     }
   }

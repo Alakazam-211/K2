@@ -69,12 +69,35 @@ pub const SUPPORTED: &[CodexIdFacts] = &[CodexIdFacts {
 }];
 
 /// The `x.y.z` in a `codex --version` answer (`codex-cli 0.163.0`).
-/// A pre-release or build suffix (`0.163.0-alpha.1`) is not a release
-/// K2 checked: `None`.
+/// A pre-release or build suffix (`0.171.0-alpha.13.2`, `0.163.0+abc`)
+/// counts as its `x.y.z`: the ChatGPT app ships Codex pre-releases, and
+/// [`standing`] places them by that release. Anything else is `None`.
 pub fn parse_version(out: &str) -> Option<(u32, u32, u32)> {
+    parse_version_word(out).map(|(v, _)| v)
+}
+
+/// [`parse_version`], plus the version word as Codex printed it (without
+/// a leading `v`), for messages and the newer-Codex log line.
+pub fn parse_version_word(out: &str) -> Option<((u32, u32, u32), &str)> {
     let word = out.split_whitespace().last()?;
     let word = word.strip_prefix('v').unwrap_or(word);
-    let mut parts = word.split('.');
+    // Semver: `x.y.z[-pre][+build]`, each suffix dot-separated
+    // identifiers of letters, digits and `-`.
+    let idents_ok = |s: &str| {
+        !s.is_empty() && s.split('.').all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    };
+    let (core, build) = match word.split_once('+') {
+        Some((c, b)) => (c, Some(b)),
+        None => (word, None),
+    };
+    let (core, pre) = match core.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (core, None),
+    };
+    if !pre.into_iter().chain(build).all(idents_ok) {
+        return None;
+    }
+    let mut parts = core.split('.');
     let mut next = || -> Option<u32> {
         let p = parts.next()?;
         if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
@@ -83,7 +106,7 @@ pub fn parse_version(out: &str) -> Option<(u32, u32, u32)> {
         p.parse().ok()
     };
     let v = (next()?, next()?, next()?);
-    parts.next().is_none().then_some(v)
+    parts.next().is_none().then_some((v, word))
 }
 
 /// The facts for a version K2 checked, or `None` (unknown: refuse).
@@ -201,15 +224,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_answers_parse_only_as_plain_releases() {
+    fn version_answers_parse_as_releases() {
         assert_eq!(parse_version("codex-cli 0.163.0\n"), Some((0, 163, 0)));
         assert_eq!(parse_version("codex-cli v0.171.0"), Some((0, 171, 0)));
         assert_eq!(parse_version("0.155.0"), Some((0, 155, 0)));
-        assert_eq!(parse_version("codex-cli 0.163.0-alpha.1"), None);
         assert_eq!(parse_version("codex-cli 0.163"), None);
         assert_eq!(parse_version("codex-cli 0.163.0.1"), None);
         assert_eq!(parse_version(""), None);
         assert_eq!(parse_version("error: unknown flag"), None);
+    }
+
+    #[test]
+    fn a_pre_release_counts_as_its_release() {
+        // The ChatGPT app's bundled Codex (field report, 0.46.19).
+        for (answer, v, word) in [
+            ("codex-cli 0.171.0-alpha.13.2", (0, 171, 0), "0.171.0-alpha.13.2"),
+            ("0.171.0-alpha.13.2\n", (0, 171, 0), "0.171.0-alpha.13.2"),
+            ("codex-cli 0.163.0-alpha.1", (0, 163, 0), "0.163.0-alpha.1"),
+            ("0.165.0-beta.3", (0, 165, 0), "0.165.0-beta.3"),
+            ("codex-cli 0.170.0-rc.1", (0, 170, 0), "0.170.0-rc.1"),
+            ("codex-cli v0.170.0-rc1", (0, 170, 0), "0.170.0-rc1"),
+            ("0.172.0-alpha.1", (0, 172, 0), "0.172.0-alpha.1"),
+            ("codex-cli 0.163.0+build.7", (0, 163, 0), "0.163.0+build.7"),
+            ("codex-cli 0.163.0-alpha.1+abc-def", (0, 163, 0), "0.163.0-alpha.1+abc-def"),
+        ] {
+            assert_eq!(parse_version_word(answer), Some((v, word)), "{answer:?}");
+            assert_eq!(parse_version(answer), Some(v), "{answer:?}");
+        }
+        // Still unreadable: an empty or malformed suffix, or no x.y.z.
+        for answer in [
+            "codex-cli 0.163.0-",
+            "codex-cli 0.163.0-alpha..1",
+            "codex-cli 0.163.0+",
+            "codex-cli 0.163.0-al_pha",
+            "codex-cli 0.163-alpha.1",
+            "codex-cli -alpha.1",
+            "codex-cli 0.x.0-alpha.1",
+            "codex-cli nightly",
+        ] {
+            assert_eq!(parse_version(answer), None, "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_pre_release_stands_where_its_release_does() {
+        let at = |s: &str| standing(parse_version(s).expect("parses"));
+        assert_eq!(at("codex-cli 0.171.0-alpha.13.2"), Standing::Checked);
+        assert_eq!(at("codex-cli 0.155.0-beta.1"), Standing::Checked);
+        assert_eq!(at("codex-cli 0.172.0-alpha.1"), Standing::Newer);
+        assert_eq!(at("codex-cli 0.154.0-rc.2"), Standing::Unchecked);
     }
 
     #[test]

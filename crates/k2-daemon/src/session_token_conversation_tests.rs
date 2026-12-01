@@ -207,25 +207,61 @@ fn on_the_socket_the_caller_must_descend_from_the_tab() {
 fn an_unchecked_codex_version_fails_closed() {
     let reopen = format!("then close this tab and reopen it from {P}");
     let resend = "send Codex one message and run the command again".to_string();
+    let owner = format!("this server's owner can turn {P}'s Codex conversation check off for now");
     for (answer, shown, fix) in [
         // Newer, with no log that confirms the conversation.
-        (Ok("codex-cli 0.172.0".to_string()), "0.172.0", &resend),
+        (Ok("codex-cli 0.172.0".to_string()), "(0.172.0)", &resend),
+        // A pre-release of a newer one: the same newer path.
+        (Ok("codex-cli 0.172.0-alpha.1".to_string()), "(0.172.0-alpha.1)", &resend),
         // Older than every checked release.
-        (Ok("codex-cli 0.154.0".to_string()), "0.154.0", &reopen),
-        // A version K2 can't read.
-        (Ok("codex-cli 0.163.0-alpha.2".to_string()), "codex-cli 0.163.0-alpha.2", &reopen),
-        (Err("probe timed out".to_string()), "unknown", &reopen),
+        (Ok("codex-cli 0.154.0".to_string()), "(0.154.0)", &reopen),
+        (Ok("codex-cli 0.154.0-beta.2".to_string()), "(0.154.0-beta.2)", &reopen),
+        // Answers K2 can't read: the refusal names what Codex printed.
+        (Ok("codex-cli nightly".to_string()), "printed \"codex-cli nightly\", which has no version number", &owner),
+        (Ok("codex-cli 0.163.0-al_pha".to_string()), "printed \"codex-cli 0.163.0-al_pha\"", &owner),
+        (Err("probe timed out".to_string()), "gave no answer (probe timed out)", &owner),
     ] {
         let mut f = two_tabs();
         f.versions.insert(A.to_string(), answer.clone());
         let r = decide(&f, A, &hdr(Some("conv-A"), None), sock(150)).expect_err("unchecked version refused");
         assert_eq!(r.code, "codex_version_unverified", "{answer:?}");
-        assert!(r.message.contains(&format!("({shown})")), "{}", r.message);
-        // The agent's refusal ends at its fix. The off switch is the
-        // owner's, in the docs, never offered to the agent.
+        assert!(r.message.contains(shown), "{shown}: {}", r.message);
+        // The agent's refusal ends at its fix. The off switch's name is
+        // the owner's, in the docs, never handed to the agent.
         assert!(r.message.ends_with(fix.as_str()), "{}", r.message);
         assert!(!r.message.contains(BIND_ENV), "{}", r.message);
     }
+    // What an unreadable answer must do: check the version, then reopen.
+    let m = unreadable_msg(&Ok("codex-cli nightly".to_string()));
+    assert!(m.contains(&format!("check that `codex --version` prints a version such as 0.171.0 (update or reinstall Codex if it doesn't), {reopen}")), "{m}");
+}
+
+#[test]
+fn a_codex_pre_release_in_the_checked_range_is_checked() {
+    // Field report: the ChatGPT app's bundled Codex printed this, and
+    // every k2 call from its tabs was refused as unreadable.
+    for answer in ["codex-cli 0.171.0-alpha.13.2", "0.171.0-alpha.13.2", "codex-cli 0.163.0-beta.1", "codex-cli 0.160.0-rc.3"] {
+        let mut f = two_tabs();
+        f.versions.insert(A.to_string(), Ok(answer.to_string()));
+        // No parsed log: a checked release needs none (the newer path does).
+        assert_eq!(code(decide(&f, A, &hdr(Some("conv-A"), None), sock(150))), "ok", "{answer}");
+        assert_eq!(code(decide(&f, A, &hdr(Some("conv-A"), None), Via::Tcp)), "ok", "{answer}");
+        assert!(f.warn_lines.lock().expect("warn lines").is_empty(), "a checked release is not 'newer': {answer}");
+        // The conversation check still runs.
+        assert_eq!(code(decide(&f, A, &hdr(Some("conv-B"), None), sock(150))), "passport_not_this_conversation");
+    }
+}
+
+#[test]
+fn a_newer_codex_pre_release_takes_the_newer_path() {
+    let mut f = two_tabs();
+    f.versions.insert(A.to_string(), Ok("codex-cli 0.175.0-alpha.4".to_string()));
+    let r = decide(&f, A, &hdr(Some("conv-A"), None), sock(150)).expect_err("unconfirmed newer pre-release");
+    assert_eq!(r.code, "codex_version_unverified");
+    assert_eq!(r.message, newer_unconfirmed_msg("0.175.0-alpha.4"));
+    f.logs.push((A.to_string(), "conv-A".to_string()));
+    assert_eq!(code(decide(&f, A, &hdr(Some("conv-A"), None), sock(150))), "ok");
+    assert_eq!(*f.warn_lines.lock().expect("warn lines"), vec![newer_line("0.175.0-alpha.4")]);
 }
 
 #[test]
@@ -257,7 +293,8 @@ fn every_refusal_says_what_to_do() {
         unknown_msg(),
         unsettled_msg(),
         older_msg("0.150.0"),
-        unreadable_msg("unknown"),
+        unreadable_msg(&Ok("codex-cli nightly".to_string())),
+        unreadable_msg(&Err("probe timed out".to_string())),
         newer_unconfirmed_msg("0.180.0"),
     ];
     for m in all {

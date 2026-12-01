@@ -157,10 +157,22 @@ fn older_msg(shown: &str) -> String {
     )
 }
 
-fn unreadable_msg(shown: &str) -> String {
+/// `answer` is what `codex --version` printed, or why it printed nothing.
+/// The owner's off switch is named in words only: the agent gets the
+/// fix, the switch's name stays in the owner's docs.
+fn unreadable_msg(answer: &Result<String, String>) -> String {
+    let said = match answer {
+        Ok(s) => format!("`codex --version` printed \"{}\", which has no version number {P} can read", clip(s)),
+        Err(e) => format!("`codex --version` gave no answer ({})", clip(e)),
+    };
     format!(
-        "{P} couldn't read this tab's Codex version ({shown}): check that `codex --version` works, then close this tab and reopen it from {P}"
+        "{P} can't tell which Codex this tab runs ({said}): check that `codex --version` prints a version such as 0.171.0 (update or reinstall Codex if it doesn't), then close this tab and reopen it from {P}. Until then, this server's owner can turn {P}'s Codex conversation check off for now"
     )
+}
+
+/// At most 64 characters of a Codex answer, on one line.
+fn clip(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(64).collect()
 }
 
 fn newer_unconfirmed_msg(shown: &str) -> String {
@@ -284,19 +296,18 @@ pub(crate) fn decide(rec: &dyn Records, session_id: &str, h: &CodexHeaders, via:
     // A Codex newer than every checked release: checked again below.
     let mut newer: Option<String> = None;
     if let Some(v) = &version {
-        let parsed = v.as_ref().ok().and_then(|s| codex_version::parse_version(s));
-        let shown = match (v, parsed) {
-            (_, Some((a, b, c))) => format!("{a}.{b}.{c}"),
-            (Ok(s), None) => s.chars().take(64).collect(),
-            (Err(_), None) => "unknown".to_string(),
+        // A pre-release (`0.171.0-alpha.13.2`) stands where its release
+        // does; it is shown as Codex printed it.
+        let Some((parsed, word)) = v.as_ref().ok().and_then(|s| codex_version::parse_version_word(s)) else {
+            return Err(refuse("codex_version_unverified", unreadable_msg(v), &seen));
         };
-        match parsed.map(codex_version::standing) {
-            Some(codex_version::Standing::Checked) => {}
-            Some(codex_version::Standing::Newer) => newer = Some(shown),
-            Some(codex_version::Standing::Unchecked) => {
+        let shown = clip(word);
+        match codex_version::standing(parsed) {
+            codex_version::Standing::Checked => {}
+            codex_version::Standing::Newer => newer = Some(shown),
+            codex_version::Standing::Unchecked => {
                 return Err(refuse("codex_version_unverified", older_msg(&shown), &seen));
             }
-            None => return Err(refuse("codex_version_unverified", unreadable_msg(&shown), &seen)),
         }
     }
     if tab.conversation.as_deref() != Some(conv) {

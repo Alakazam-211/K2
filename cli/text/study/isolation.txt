@@ -95,8 +95,16 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   yours on the agent's PATH); of Claude Code's project folders only the
   agent's own opens. A fenced agent builds with caches of its own
   (~/.k2/agents/<workspace>/cache: cargo, Go, pip, uv, yarn, pnpm, bun).
-  Gemini's settings can still be changed from inside the fence. Coding
-  tools keep some
+  Inside a fenced Gemini session, Gemini's own settings stay writable, and
+  a change there applies to your later Gemini sessions too, including ones
+  outside the fence; other fenced sessions can't reach Gemini's folder.
+  Your shell's aliases and functions (from your rc files) don't carry into
+  the commands a fenced agent's tools run. A Cargo config file that holds
+  a secret (a registry token or credential provider, an [env] table, a
+  proxy login) stays closed inside the fence, so a fenced cargo stops at
+  it; K2's log names the file and why. Move tokens to
+  ~/.cargo/credentials.toml (the fence never opens it) or keep secrets out
+  of that file. Coding tools keep some
   history and state in your home that every workspace shares; the fence
   doesn't separate those. Inside the fence, Claude Code's automatic memory
   works only when the workspace is its own git repository (as every

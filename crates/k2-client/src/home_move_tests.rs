@@ -149,10 +149,14 @@ fn a_k2_home_moves_and_leaves_a_link() {
     assert_eq!(rec.phase, Phase::Linked);
     assert_eq!((rec.from.clone(), rec.to.clone()), (home.join(".k2"), home.join(".k5")));
     assert!(!rec.fresh);
-    assert!(run.lock.is_some(), "the caller holds the home's lock through the rewrite");
-    // While the move holds it, a daemon can't take the home.
-    assert!(lock_daemon_file(&home.join(".k5")).is_err(), "the lock is held through the move");
+    assert!(run.lock.is_some(), "the caller holds the move lock through the rewrite");
+    // While the move holds it, a daemon can't start: every daemon takes the
+    // move lock at boot before daemon.lock. daemon.lock itself is free (a
+    // lock inside the folder would stop the rename on Windows).
+    assert!(move_lock_taken(&home), "the move lock is held through the move");
+    assert!(lock_daemon_file(&home.join(".k5")).is_ok(), "daemon.lock is not held across the move");
     drop(run);
+    assert!(!move_lock_taken(&home));
     assert_moved(&home);
     assert_eq!(read_record(&home.join(".k5")).unwrap().unwrap().phase, Phase::Linked);
     assert_eq!(previous_homes(&home.join(".k5")), vec![home.join(".k2")]);

@@ -183,7 +183,10 @@ fn retryable(e: &io::Error) -> bool {
     }
     #[cfg(not(windows))]
     {
-        matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy)
+        matches!(
+            e.kind(),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy
+        )
     }
 }
 

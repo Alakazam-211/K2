@@ -1563,6 +1563,8 @@ pub fn run() {
             commands::traffic_lights::set_traffic_light_inset,
             // Square style — private NSWindow corner radius. Non-mac no-op.
             commands::window_corners::set_window_corner_radius,
+            // Glass — the system's Reduce transparency. Non-mac: None.
+            commands::reduce_transparency::system_reduce_transparency,
             commands::linux_desktop::linux_desktop_session,
             // Cmd+L — `makeFirstResponder:` BOOL. `set_focus` drops it.
             commands::ui_webview_focus::ui_webview_make_first_responder,

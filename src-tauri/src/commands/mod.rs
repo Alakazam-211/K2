@@ -107,6 +107,8 @@ pub mod owner_link;
 pub mod traffic_lights;
 // Square style — macOS window corner radius. Non-mac is a no-op.
 pub mod window_corners;
+// Glass — the system's Reduce transparency (macOS; `None` elsewhere).
+pub mod reduce_transparency;
 // Cmd+L — BOOL from `makeFirstResponder:` on the invoking UI webview.
 pub mod ui_webview_focus;
 

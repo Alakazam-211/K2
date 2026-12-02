@@ -47,6 +47,7 @@ import {
   applyComposeHistoryNav,
   applyComposeTextareaAutosize,
   clearComposeCaret,
+  legacyComposeCaretStorageKey,
   COMPOSE_MODEL_COMMAND,
   COMPOSE_SLASH_MENU,
   COMPOSE_TEXTAREA_MAX_HEIGHT,
@@ -195,6 +196,23 @@ export function insertIntoDraft(draft: string, chunk: string, caret: number | nu
   const needBefore = before.length > 0 && !/\s$/.test(before) && !/^\s/.test(piece)
   const mid = (needBefore ? ' ' : '') + piece
   return before + mid + after
+}
+
+/**
+ * What stays in the box when a waiting send goes with the words it had at
+ * Enter: nothing when the box still holds just those words; the words typed
+ * after them; or the box as it is when the person changed the words before.
+ */
+export function composeQueuedLeftover(atEnter: string, now: string): string {
+  if (now === atEnter || now.trim() === atEnter.trim()) return ''
+  if (now.startsWith(atEnter)) return now.slice(atEnter.length).replace(/^\s+/, '')
+  return now
+}
+
+/** Refused words back in front of the words typed after them. */
+function joinComposeWords(before: string, after: string): string {
+  if (!after) return before
+  return /\s$/.test(before) || /^\s/.test(after) ? before + after : `${before} ${after}`
 }
 
 /** A send's words go back to the box saved under `detail.key`. */
@@ -486,12 +504,26 @@ export function TerminalComposeBar({
         localStorage.setItem(draftKey, draft)
       } else if (keepStoredDraftRef.current?.key !== draftKey) {
         localStorage.removeItem(draftKey)
-        clearComposeCaret(draftOwner)
+        clearComposeCaret(draftKey)
       }
     } catch {
       /* storage disabled/full — draft just won't persist */
     }
-  }, [draft, draftKey, draftOwner])
+  }, [draft, draftKey])
+
+  // The caret is kept beside the draft (`<draftKey>:caret`) since 0.47.0.
+  // The old key, one per agent for its Thread AND terminal boxes, is never
+  // read; it goes (unprefixed, and as the server-key migration moved it).
+  useEffect(() => {
+    if (!draftOwner) return
+    const old = legacyComposeCaretStorageKey(draftOwner)
+    try {
+      localStorage.removeItem(old)
+      localStorage.removeItem(scopedKey(scope, old))
+    } catch {
+      /* storage disabled */
+    }
+  }, [draftOwner, scope])
 
   // A send's words come back to this box (a refusal), even when the send
   // was made by an earlier mount of it.
@@ -564,30 +596,47 @@ export function TerminalComposeBar({
     return () => ro.disconnect()
   }, [autoGrow])
 
+  // The caret is saved with the words it belongs to (their length and a
+  // short hash) and put back on focus only for those same words; else the
+  // caret goes to the end. An empty box saves none. A press on the words
+  // themselves places the caret (the browser does): nothing is put back.
+  const pointerFocusRef = useRef(false)
   const persistCaret = useCallback(() => {
     const el = textareaRef.current
-    if (!el || !draftOwner) return
-    writeComposeCaret(draftOwner, el.selectionStart, el.selectionEnd, el.value.length)
-  }, [draftOwner])
+    if (!el || !draftKey) return
+    writeComposeCaret(draftKey, el.selectionStart, el.selectionEnd, el.value)
+  }, [draftKey])
 
   const restoreCaret = useCallback(() => {
     const el = textareaRef.current
     if (!el) return
-    const { start, end } = readComposeCaret(draftOwner, el.value.length)
+    if (pointerFocusRef.current) {
+      pointerFocusRef.current = false
+      return
+    }
+    const { start, end } = readComposeCaret(draftKey, el.value)
     el.setSelectionRange(start, end)
-  }, [draftOwner])
+  }, [draftKey])
 
   // The box drawn again by another tree (the pinned Chat's starting body
   // gives way to its terminal pane when the session comes up): a box that
   // had the caret hands it, its text and its "/" command to the new one
-  // with the same draft, in the same commit, before paint (composeHandoff.ts).
+  // with the same draft, before paint (composeHandoff.ts). In the same
+  // commit, always; a render or two later (lag), only while the focus is
+  // still nowhere (it dropped with the old box) and for the same words the
+  // new box was built from (nothing changed them meanwhile).
   const slashCommandRef = useRef(slashCommand)
   slashCommandRef.current = slashCommand
   useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el || !draftKey) return
-    const handoff = takeComposeHandoff(draftKey)
-    if (handoff && !isEffectivelyHidden(el)) {
+    const handoff = takeComposeHandoff(draftKey, (h, late) => {
+      if (isEffectivelyHidden(el)) return false
+      if (!late) return true
+      const active = document.activeElement
+      return h.text.length > 0 && h.text === el.value && (active === null || active === document.body)
+    })
+    if (handoff) {
       // The words as they were on the old box (the saved draft can be a
       // keystroke behind). Set on the element first, so React's re-render
       // to the same value leaves the caret alone.
@@ -602,6 +651,16 @@ export function TerminalComposeBar({
     }
     return () => {
       if (!el.isConnected || document.activeElement !== el) return
+      // The words as they are now are the saved draft too (this box's own
+      // save can be a keystroke behind), so a box built from storage a
+      // render later starts from them.
+      if (el.value) {
+        try {
+          localStorage.setItem(draftKey, el.value)
+        } catch {
+          /* storage disabled */
+        }
+      }
       leaveComposeHandoff(draftKey, {
         text: el.value,
         start: el.selectionStart,
@@ -1072,15 +1131,19 @@ export function TerminalComposeBar({
     return () => document.removeEventListener('mousedown', onDown)
   }, [closeStash, stashClosing, stashOpen])
 
-  const send = useCallback(async () => {
-    const text = draft.trim()
+  // A waiting send's words as they were at Enter: they are what goes once
+  // the address comes, never what the box holds by then (half typed).
+  const queuedTextRef = useRef<string | null>(null)
+  const send = useCallback(async (opts?: { queued: string }) => {
+    const raw = opts ? opts.queued : draft
+    const text = raw.trim()
     const command = slashCommand
     const files = sendOnThread ? pendingFiles : []
     const replyTo = sendOnThread ? reply.target : null
     const linkField = sendOnThread ? linkPreviewField() : undefined
     if (sending) return
     // S4: files alone are a message.
-    if (!composeCanSend({ draft, sending, command }) && files.length === 0) return
+    if (!composeCanSend({ draft: raw, sending, command }) && files.length === 0) return
     if (sessionChrome?.viewTab === 'chatter') return
     if (sendOnThread) {
       if (!threadAddr.trim()) {
@@ -1089,6 +1152,7 @@ export function TerminalComposeBar({
         // THREAD_ADDR_WAIT_MS at most. Ask for the address again now.
         setThreadAddrError(null)
         setAddrWaitGaveUp(false)
+        queuedTextRef.current = raw
         setQueued(true)
         sessionChrome?.retryOverlayAddr?.()
         return
@@ -1098,6 +1162,7 @@ export function TerminalComposeBar({
     }
 
     setQueued(false)
+    queuedTextRef.current = null
     setSending(true)
     // Optimistic clear of the BOX (PRD 1b). The saved draft stays until the
     // send is safe: in the Thread outbox on disk, or delivered
@@ -1105,7 +1170,9 @@ export function TerminalComposeBar({
     // remounted box.
     const sentKey = draftKey
     const rawDraft = draft
-    if (sentKey) keepStoredDraftRef.current = { key: sentKey, raw: rawDraft }
+    // A waiting send: words typed after its Enter stay in the box.
+    const left = opts ? composeQueuedLeftover(opts.queued, draft) : ''
+    if (sentKey && !left) keepStoredDraftRef.current = { key: sentKey, raw: rawDraft }
     // A refusal can land before the outbox write is on disk: the late
     // "on disk" must not drop the words the refusal brought back.
     let restored = false
@@ -1121,10 +1188,12 @@ export function TerminalComposeBar({
       if (keepStoredDraftRef.current?.key === sentKey && keepStoredDraftRef.current.raw === rawDraft) {
         keepStoredDraftRef.current = null
       }
-      setDraft((cur) => (cur.length === 0 ? text : cur))
+      // Words kept after a waiting send's: the refused words go back in
+      // front of them.
+      setDraft((cur) => (cur.length === 0 ? text : left ? joinComposeWords(text, cur) : cur))
       restoreStoredDraft(sentKey, text)
     }
-    setDraft('')
+    setDraft(left)
     setStashNotes([])
     setSlashMenuOpen(false)
     setSlashMenuFromTypeahead(false)
@@ -1221,8 +1290,9 @@ export function TerminalComposeBar({
     }
   }, [draft, sending, sessionId, sendOnThread, threadAddr, slashCommand, sessionChrome?.viewTab, sessionChrome?.retryOverlayAddr, pendingFiles, scope, reply, draftKey, extras, linkPreviewField])
 
-  // A waiting send goes once the Thread has its address (with the words in
-  // the box then); emptying the box calls it off.
+  // A waiting send goes once the Thread has its address, with the words it
+  // had at Enter (words typed since stay in the box); emptying the box calls
+  // it off.
   const sendRef = useRef(send)
   sendRef.current = send
   const queuedEmpty = draft.trim().length === 0 && slashCommand == null && pendingFiles.length === 0
@@ -1232,7 +1302,9 @@ export function TerminalComposeBar({
       setQueued(false)
       return
     }
-    if (threadAddr.trim()) void sendRef.current()
+    if (!threadAddr.trim()) return
+    const words = queuedTextRef.current
+    void sendRef.current(words === null ? undefined : { queued: words })
   }, [queued, queuedEmpty, threadAddr])
 
   // Never wait forever: no address in THREAD_ADDR_WAIT_MS, the send stops
@@ -1292,13 +1364,13 @@ export function TerminalComposeBar({
           if (!ta) return
           ta.focus()
           ta.setSelectionRange(nextDraft.length, nextDraft.length)
-          writeComposeCaret(draftOwner, nextDraft.length, nextDraft.length, nextDraft.length)
+          writeComposeCaret(draftKey, nextDraft.length, nextDraft.length, nextDraft)
           autoGrow()
         })
       }
       closeSlashMenu()
     },
-    [autoGrow, closeSlashMenu, composeModel, draft, draftOwner, slashCommand],
+    [autoGrow, closeSlashMenu, composeModel, draft, draftKey, slashCommand],
   )
 
   const handleKeyDown = useCallback(
@@ -1692,12 +1764,7 @@ export function TerminalComposeBar({
       value={draft}
       onChange={(e) => {
         const value = e.target.value
-        writeComposeCaret(
-          draftOwner,
-          e.target.selectionStart,
-          e.target.selectionEnd,
-          value.length,
-        )
+        writeComposeCaret(draftKey, e.target.selectionStart, e.target.selectionEnd, value)
         if (historyIndex !== -1) {
           setHistoryIndex(-1)
           historyDraftRef.current = ''
@@ -1724,10 +1791,10 @@ export function TerminalComposeBar({
               spaceCommit.remainder.length,
             )
             writeComposeCaret(
-              draftOwner,
+              draftKey,
               spaceCommit.remainder.length,
               spaceCommit.remainder.length,
-              spaceCommit.remainder.length,
+              spaceCommit.remainder,
             )
             autoGrow()
           })
@@ -1757,9 +1824,21 @@ export function TerminalComposeBar({
         }
       }}
       onSelect={persistCaret}
-      onClick={persistCaret}
+      onMouseDown={() => {
+        pointerFocusRef.current = true
+      }}
+      onMouseUp={() => {
+        pointerFocusRef.current = false
+      }}
+      onClick={() => {
+        pointerFocusRef.current = false
+        persistCaret()
+      }}
       onKeyUp={persistCaret}
-      onBlur={persistCaret}
+      onBlur={() => {
+        pointerFocusRef.current = false
+        persistCaret()
+      }}
       onFocus={restoreCaret}
       onKeyDown={handleKeyDown}
       onDragOver={handleDragOver}

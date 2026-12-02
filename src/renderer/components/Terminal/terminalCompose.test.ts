@@ -199,27 +199,57 @@ import {
   clampComposeCaret,
   clearComposeCaret,
   composeCaretStorageKey,
+  composeCaretTextHash,
+  legacyComposeCaretStorageKey,
   readComposeCaret,
   writeComposeCaret,
 } from './terminalCompose'
 import { insertIntoDraft } from './TerminalComposeBar'
 
 describe('compose caret persistence', () => {
-  const sid = 'sess-caret-test'
+  const key = 'local|k2:composer:draft:agent:caret-test:thread'
 
   beforeEach(() => {
-    clearComposeCaret(sid)
+    clearComposeCaret(key)
   })
 
   it('defaults to the end of the draft when nothing is stored', () => {
-    expect(readComposeCaret(sid, 8)).toEqual({ start: 8, end: 8 })
+    expect(readComposeCaret(key, 'abcdefgh')).toEqual({ start: 8, end: 8 })
   })
 
-  it('round-trips a mid-draft caret and clamps past the end', () => {
-    writeComposeCaret(sid, 3, 5, 10)
-    expect(localStorage.getItem(composeCaretStorageKey(sid))).toContain('3')
-    expect(readComposeCaret(sid, 10)).toEqual({ start: 3, end: 5 })
-    expect(readComposeCaret(sid, 4)).toEqual({ start: 3, end: 4 })
+  it('is kept beside the draft, not under the old shared per-agent key', () => {
+    expect(composeCaretStorageKey(key)).toBe(`${key}:caret`)
+    expect(legacyComposeCaretStorageKey('agent:caret-test')).toBe('k2:composer:caret:agent:caret-test')
+  })
+
+  it('round-trips a mid-draft caret for the same words', () => {
+    writeComposeCaret(key, 3, 5, 'abcdefghij')
+    expect(readComposeCaret(key, 'abcdefghij')).toEqual({ start: 3, end: 5 })
+  })
+
+  it('a caret saved for other words is never put back (the end instead)', () => {
+    writeComposeCaret(key, 0, 0, 'abcdefghij')
+    // Shorter, longer, and the same length with other words.
+    expect(readComposeCaret(key, 'abcd')).toEqual({ start: 4, end: 4 })
+    expect(readComposeCaret(key, 'abcdefghijk')).toEqual({ start: 11, end: 11 })
+    expect(readComposeCaret(key, 'zyxwvutsrq')).toEqual({ start: 10, end: 10 })
+  })
+
+  it('an old record without its words is ignored', () => {
+    localStorage.setItem(composeCaretStorageKey(key), JSON.stringify({ start: 0, end: 0 }))
+    expect(readComposeCaret(key, 'hello')).toEqual({ start: 5, end: 5 })
+  })
+
+  it('an empty box saves no caret, and clears one', () => {
+    writeComposeCaret(key, 2, 2, 'hello')
+    expect(localStorage.getItem(composeCaretStorageKey(key))).not.toBeNull()
+    writeComposeCaret(key, 0, 0, '')
+    expect(localStorage.getItem(composeCaretStorageKey(key))).toBeNull()
+  })
+
+  it('the hash tells apart words of the same length', () => {
+    expect(composeCaretTextHash('abc')).not.toBe(composeCaretTextHash('abd'))
+    expect(composeCaretTextHash('abc')).toBe(composeCaretTextHash('abc'))
   })
 
   it('clamps negative / NaN offsets', () => {

@@ -453,14 +453,29 @@ export interface ComposeHistoryItem {
 }
 
 /**
- * Compose-bar send-history key. ArrowUp recalls only when the caret is
- * collapsed at offset 0. Mid-draft Up returns null so the caret can
- * move. ArrowDown always reports `newer`; the caller no-ops at draft
- * index `-1` (does not preventDefault).
+ * localStorage key for the box's caret: beside its saved draft (`draftKey`,
+ * already split per Thread or terminal box and per server). The caret was
+ * once kept under `k2:composer:caret:<owner>`, one key for an agent's
+ * Thread box AND its terminal box, so the empty terminal box's caret 0 put
+ * the Thread box's caret at the start of its words (0.47.0).
  */
-/** localStorage key for the compose-bar caret (per PTY session). */
-export function composeCaretStorageKey(sessionId: string): string {
-  return `k2:composer:caret:${sessionId}`
+export function composeCaretStorageKey(draftKey: string): string {
+  return `${draftKey}:caret`
+}
+
+/** The old shared key (before 0.47.0): never read, only removed. */
+export function legacyComposeCaretStorageKey(draftOwner: string): string {
+  return `k2:composer:caret:${draftOwner}`
+}
+
+/** A short hash of the words a caret was saved for (FNV-1a, 32 bits). */
+export function composeCaretTextHash(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
 }
 
 export function clampComposeCaret(offset: number, textLen: number): number {
@@ -468,17 +483,23 @@ export function clampComposeCaret(offset: number, textLen: number): number {
   return Math.max(0, Math.min(textLen, Math.floor(offset)))
 }
 
-/** Missing/invalid caret → end of text (keep typing). Always clamped. */
+/**
+ * The caret saved for exactly these words, else the end of them (keep
+ * typing). A caret saved for other words (another box, an older draft, a
+ * send's empty box) is never put back.
+ */
 export function readComposeCaret(
-  sessionId: string,
-  textLen: number,
+  key: string,
+  text: string,
 ): { start: number; end: number } {
+  const textLen = text.length
   const fallback = { start: textLen, end: textLen }
-  if (!sessionId) return fallback
+  if (!key) return fallback
   try {
-    const raw = localStorage.getItem(composeCaretStorageKey(sessionId))
+    const raw = localStorage.getItem(composeCaretStorageKey(key))
     if (!raw) return fallback
-    const parsed = JSON.parse(raw) as { start?: unknown; end?: unknown }
+    const parsed = JSON.parse(raw) as { start?: unknown; end?: unknown; len?: unknown; hash?: unknown }
+    if (parsed.len !== textLen || parsed.hash !== composeCaretTextHash(text)) return fallback
     const start = clampComposeCaret(Number(parsed.start), textLen)
     const end = clampComposeCaret(Number(parsed.end), textLen)
     return { start, end: Math.max(start, end) }
@@ -487,34 +508,45 @@ export function readComposeCaret(
   }
 }
 
+/** Saves the caret with the words it belongs to. An empty box saves none. */
 export function writeComposeCaret(
-  sessionId: string,
+  key: string,
   start: number,
   end: number,
-  textLen: number,
+  text: string,
 ): void {
-  if (!sessionId) return
+  if (!key) return
+  if (text.length === 0) {
+    clearComposeCaret(key)
+    return
+  }
   try {
-    const s = clampComposeCaret(start, textLen)
-    const e = clampComposeCaret(end, textLen)
+    const s = clampComposeCaret(start, text.length)
+    const e = clampComposeCaret(end, text.length)
     localStorage.setItem(
-      composeCaretStorageKey(sessionId),
-      JSON.stringify({ start: s, end: Math.max(s, e) }),
+      composeCaretStorageKey(key),
+      JSON.stringify({ start: s, end: Math.max(s, e), len: text.length, hash: composeCaretTextHash(text) }),
     )
   } catch {
     /* storage disabled */
   }
 }
 
-export function clearComposeCaret(sessionId: string): void {
-  if (!sessionId) return
+export function clearComposeCaret(key: string): void {
+  if (!key) return
   try {
-    localStorage.removeItem(composeCaretStorageKey(sessionId))
+    localStorage.removeItem(composeCaretStorageKey(key))
   } catch {
     /* storage disabled */
   }
 }
 
+/**
+ * Compose-bar send-history key. ArrowUp recalls only when the caret is
+ * collapsed at offset 0. Mid-draft Up returns null so the caret can
+ * move. ArrowDown always reports `newer`; the caller no-ops at draft
+ * index `-1` (does not preventDefault).
+ */
 export function composeHistoryKeyAction(input: {
   key: string
   selectionStart: number | null

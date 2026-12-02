@@ -224,16 +224,57 @@ describe('the Thread box before the session is ready', () => {
     expect(screen.getByTestId('compose-thread-waiting').textContent).toBe('Sends when sales is ready.')
     expect(box().value).toBe('review the diff')
     expect(threadPosts()).toEqual([])
-    // Keep typing while it waits: the newest words go.
-    fireEvent.change(box(), { target: { value: 'review the diff, then merge' } })
     r.rerender(<Chrome addr="sales/reviewer">{bar('sess-2')}</Chrome>)
     await waitFor(() =>
       expect(threadPosts()).toEqual([
-        ['thread/post', expect.objectContaining({ addr: 'sales/reviewer', text: 'review the diff, then merge' })],
+        ['thread/post', expect.objectContaining({ addr: 'sales/reviewer', text: 'review the diff' })],
       ]),
     )
     await waitFor(() => expect(box().value).toBe(''))
     expect(screen.queryByTestId('compose-thread-waiting')).toBeNull()
+  })
+
+  it('a waiting send takes the words as they were at Enter; words typed after it stay in the box', async () => {
+    const r = renderInPrimaryRoom(<Chrome addr="">{bar('')}</Chrome>)
+    const ta = box()
+    ta.focus()
+    fireEvent.change(ta, { target: { value: 'review the diff' } })
+    fireEvent.keyDown(ta, { key: 'Enter' })
+    expect(threadPosts()).toEqual([])
+    // Typing goes on while it waits (lag): the next message, half written.
+    fireEvent.change(ta, { target: { value: 'review the diff and then mer' } })
+    r.rerender(<Chrome addr="sales/reviewer">{bar('sess-2')}</Chrome>)
+    await waitFor(() =>
+      expect(threadPosts()).toEqual([
+        ['thread/post', expect.objectContaining({ addr: 'sales/reviewer', text: 'review the diff' })],
+      ]),
+    )
+    await waitFor(() => expect(box().value).toBe('and then mer'))
+    expect(document.activeElement).toBe(ta)
+    await waitFor(() => expect(localStorage.getItem(draftKey())).toBe('and then mer'))
+  })
+
+  it('a waiting send whose words were changed before it went: the Enter words go, the box keeps the change', async () => {
+    const r = renderInPrimaryRoom(<Chrome addr="">{bar('')}</Chrome>)
+    fireEvent.change(box(), { target: { value: 'review the diff' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.change(box(), { target: { value: 'review the whole diff' } })
+    r.rerender(<Chrome addr="sales">{bar('sess-2')}</Chrome>)
+    await waitFor(() =>
+      expect(threadPosts()).toEqual([['thread/post', expect.objectContaining({ addr: 'sales', text: 'review the diff' })]]),
+    )
+    expect(box().value).toBe('review the whole diff')
+  })
+
+  it('a refused waiting send puts its words back in front of the words typed after it', async () => {
+    h.daemonCliPost.mockImplementation(async () => ({ ok: false, error: 'The agent is not taking messages.' }))
+    const r = renderInPrimaryRoom(<Chrome addr="">{bar('')}</Chrome>)
+    fireEvent.change(box(), { target: { value: 'first part' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.change(box(), { target: { value: 'first part second' } })
+    r.rerender(<Chrome addr="sales">{bar('sess-2')}</Chrome>)
+    await waitFor(() => expect(screen.getByTestId('compose-thread-addr-error').textContent).toBe('The agent is not taking messages.'))
+    expect(box().value).toBe('first part second')
   })
 
   it('a refused send keeps the draft and says why', async () => {

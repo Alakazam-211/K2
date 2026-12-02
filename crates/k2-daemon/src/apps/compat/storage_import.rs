@@ -35,9 +35,10 @@
 //!   on. A refusal no other object would get past stops the run at once,
 //!   `failed` with the reason in `errors`: the source refusing the key
 //!   (400, 401, 403) or the App's database refusing a write.
-//! - **Every source request** is one daemon log line: the method, the path
-//!   (an object's name left out: it is the App's content), the header
-//!   names sent (never a value) and the answer. Both `apikey` and
+//! - **Every source request** is one daemon log line: the method, the
+//!   endpoint's kind (`bucket.list`, `object.list`, `object.download`;
+//!   never the path, so no bucket, object name or query string), the
+//!   header names sent (never a value) and the answer. Both `apikey` and
 //!   `Authorization: Bearer` go on every request; Supabase Storage refuses
 //!   a request without the second (400 "headers must have required
 //!   property 'authorization'").
@@ -296,12 +297,35 @@ fn authed(c: &reqwest::Client, src: &Source, method: reqwest::Method, url: &str)
     c.request(method, url).header(AUTH_HEADERS[0], &src.key).bearer_auth(&src.key)
 }
 
-/// One daemon log line per source request: method, path, the header
-/// names sent (never a value) and the answer.
-fn log_src(method: &reqwest::Method, path: &str, extra: &[&str], answer: &str) {
+/// What a source path asks for, as the log names it: the endpoint's kind,
+/// never the path itself. A path can carry a bucket and an object name
+/// (the App's content) and a query string (a signed token); none of them
+/// reaches the log.
+pub fn endpoint_kind(path: &str) -> &'static str {
+    let p = path.split(['?', '#']).next().unwrap_or("");
+    let p = p.strip_prefix("/storage/v1").unwrap_or(p);
+    if p == "/bucket" {
+        "bucket.list"
+    } else if p.starts_with("/object/list/") {
+        "object.list"
+    } else if p.starts_with("/object/authenticated/") {
+        "object.download"
+    } else {
+        "other"
+    }
+}
+
+/// The log line for one source request: method, endpoint kind, the
+/// header names sent (never a value) and the answer.
+fn log_line(method: &reqwest::Method, path: &str, extra: &[&str], answer: &str) -> String {
     let mut names: Vec<&str> = AUTH_HEADERS.to_vec();
     names.extend_from_slice(extra);
-    k2_core::log_debug!("[storage] import source: {method} /storage/v1{path} headers=[{}] -> {answer}", names.join(","));
+    format!("[storage] import source: {method} {} headers=[{}] -> {answer}", endpoint_kind(path), names.join(","))
+}
+
+/// One daemon log line per source request ([`log_line`]).
+fn log_src(method: &reqwest::Method, path: &str, extra: &[&str], answer: &str) {
+    k2_core::log_debug!("{}", log_line(method, path, extra, answer));
 }
 
 /// The source's refusal as the run's error: the status and the start of
@@ -400,8 +424,8 @@ pub async fn src_objects(c: &reqwest::Client, src: &Source, bucket: &str) -> SRe
 /// Download one object into `part` (resuming a partial file with Range).
 async fn fetch(c: &reqwest::Client, src: &Source, o: &SrcObject, part: &PathBuf) -> SResult<()> {
     let url = format!("{}/storage/v1/object/authenticated/{}/{}", src.base, enc_path(&o.bucket), enc_path(&o.name));
-    // The log names the bucket, not the object (its name is the App's content).
-    let logged = format!("/object/authenticated/{}/…", enc_path(&o.bucket));
+    // The log names the endpoint's kind only (`log_line`).
+    let logged = format!("/object/authenticated/{}/{}", enc_path(&o.bucket), enc_path(&o.name));
     let mut last = String::new();
     for t in 0..TRIES {
         let have = tokio::fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
@@ -1021,6 +1045,23 @@ mod tests {
         assert!(stops_the_run(&e));
         assert!(e.message.contains("HTTP 401") && e.message.contains("Invalid Compact JWS"), "{}", e.message);
         assert!(!e.message.contains("a-wrong-key"), "{}", e.message);
+    }
+
+    /// The per-request log line names the endpoint's kind: no bucket, no
+    /// object name, no query string (a signed token), no header value.
+    #[test]
+    fn a_source_log_line_names_no_bucket_object_or_query() {
+        let get = reqwest::Method::GET;
+        let line = log_line(&get, "/storage/v1/object/authenticated/secret-bucket/org%201/private-name.jpg?token=signed-abc123", &["range"], "206");
+        assert_eq!(line, "[storage] import source: GET object.download headers=[apikey,authorization,range] -> 206");
+        for leak in ["secret-bucket", "org%201", "private-name", "token", "signed-abc123", "?", "/object/"] {
+            assert!(!line.contains(leak), "{leak} in {line}");
+        }
+        let post = reqwest::Method::POST;
+        let line = log_line(&post, "/object/list/secret-bucket?x=1", &["content-type"], "200");
+        assert_eq!(line, "[storage] import source: POST object.list headers=[apikey,authorization,content-type] -> 200");
+        assert_eq!(endpoint_kind("/bucket"), "bucket.list");
+        assert_eq!(endpoint_kind("/object/sign/secret-bucket/a.jpg?token=t"), "other");
     }
 
     /// A state file left `running` with no live run (the daemon stopped

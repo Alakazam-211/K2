@@ -101,7 +101,7 @@ USAGE
                                 k2-root-helper reset-owner-password <login>.
                                 It asks for a new temporary password, signs
                                 them out everywhere, and they get a notice.
-                                Do not sudo k2.
+                                Do not run `k2` with sudo.
   k2 users audit [--tail N] [--json]
                                 Last N auth-audit records (login,
                                 change-password, logout, set-password,

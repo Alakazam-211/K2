@@ -46,7 +46,7 @@ PASSWORD RESETS (people only; agents never do these)
   one, and an Admin not for another Admin. When no Owner can sign in, a
   person runs, from their own login on the server:
   `sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>`
-  (`k2 users reset-owner-password <login>` prints it). Do not sudo k2.
+  (`k2 users reset-owner-password <login>` prints it). Do not run `k2` with sudo.
   Agents with root on a server (such as a hosting operator's) can do it
   only from outside the agents' slice: staff acting on the owner's
   request, from their own shell. A root process an agent started is

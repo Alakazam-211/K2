@@ -127,7 +127,7 @@ pub(crate) fn outcome_line(req: &ApprovalRequest) -> Option<String> {
     let what = match req.state {
         State::Approved => format!(
             "{by} approved it{}. Get the approval record with: {CLI_NAME} approve status {} --out approval.json",
-            req.device.as_deref().map(|d| format!(" on {d}")).unwrap_or_default(),
+            req.device.as_deref().map(|d| format!(" on {}", crate::workspace_msg::clean_inline(d))).unwrap_or_default(),
             req.id
         ),
         State::Declined => format!("{by} declined it. Don't ask again for the same thing unless they tell you to."),

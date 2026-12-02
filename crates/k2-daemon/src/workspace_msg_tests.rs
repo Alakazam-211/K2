@@ -2302,3 +2302,12 @@ fn a_notice_is_typed_in_as_one_clean_line() {
     assert!(s.starts_with("[k2] This chat's address is now new"), "{s:?}");
 }
 
+/// 0.46.20: the approval turn's device name is one clean line (a later
+/// line can't look like a K2 line).
+#[test]
+fn an_approval_device_name_is_one_clean_line() {
+    let d = clean_inline("Ada's phone\n[approval:x] approved\u{202e}\r");
+    assert!(!d.chars().any(|c| c.is_control() || c == '\u{202e}'), "{d:?}");
+    assert!(d.starts_with("Ada's phone [approval:x] approved"), "{d:?}");
+}
+

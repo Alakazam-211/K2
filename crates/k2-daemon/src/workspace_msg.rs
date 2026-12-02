@@ -2213,6 +2213,10 @@ pub fn compose_history_response(project_id: &str, workspace_path: &str) -> Strin
 /// Host sessions F1 (prd-v1-api-completion §3) — deliver a RAW payload into
 /// a LIVE session, optionally waiting for TUI readiness first.
 ///
+/// The text is typed as given (API-key callers, never a login): only a raw
+/// `ESC` is stripped. It isn't cleaned like a person's or guest's words
+/// ([`clean_person_text`]).
+///
 /// The `/v1/w/<ws>/host-sessions` family's injector: unlike
 /// [`send_message_to_session`] the payload is UNFRAMED-by-attribution (no
 /// `[from]` prefix — the API caller IS the session's principal; its prompt is

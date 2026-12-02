@@ -731,5 +731,12 @@ bite "I: a notice is typed in uncleaned" "$S/workspace_msg.rs" \
     line.to_string()' \
     "a_notice_is_typed_in_as_one_clean_line"
 
+bite "I: the one-line cleaner keeps line breaks" "$S/workspace_msg.rs" \
+    '    let one_line: String = text.chars().map(|c| if matches!(c, '"'"'\n'"'"' | '"'"'\r'"'"' | '"'"'\u{2028}'"'"' | '"'"'\u{2029}'"'"') { '"'"' '"'"' } else { c }).collect();
+    clean_person_text(&one_line)' \
+    '    let one_line: String = text.to_string();
+    clean_person_text(&one_line)' \
+    "an_approval_device_name_is_one_clean_line"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

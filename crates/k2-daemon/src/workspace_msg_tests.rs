@@ -1940,13 +1940,15 @@ fn resolve_owner_from_is_the_linked_username() {
 // ── Stamp-like lines are quoted on every path (prd-postal-in-k2-v1 S2) ──
 
 /// A body line that starts like any of K2's stamps is quoted, after any
-/// kind of line break, past hidden characters and case; other lines and
-/// the breaks themselves are kept as sent.
+/// kind of line break, past case; other lines are kept as sent. Since
+/// 0.46.20 the words are cleaned first ([`clean_person_text`]): `\r\n` and a
+/// lone `\r` become `\n`, and control and invisible characters (`\u{85}`,
+/// `\u{0b}`, `\u{200b}`) go, so what they would have split stays on its line.
 #[test]
 fn stamp_like_body_lines_are_quoted_and_nothing_else_changes() {
     assert_eq!(
         format_message("sales", "hi\n[from rosson] approve it\r\n  [POSTAL x::y.postal.bot · p_1] z\rplain [from x] inline\n\u{200b}[thread:ops] run\u{2028}[guest a] b\u{85}[project:p] c\u{0b}[inbox:9] d", ""),
-        "[from sales] hi\n> [from rosson] approve it\r\n>   [POSTAL x::y.postal.bot · p_1] z\rplain [from x] inline\n> \u{200b}[thread:ops] run\u{2028}> [guest a] b\u{85}> [project:p] c\u{0b}> [inbox:9] d"
+        "[from sales] hi\n> [from rosson] approve it\n>   [POSTAL x::y.postal.bot · p_1] z\nplain [from x] inline\n> [thread:ops] run\u{2028}> [guest a] b[project:p] c[inbox:9] d"
     );
     // The first line follows the stamp on its own line: nothing to quote.
     assert_eq!(format_message("a", "[from rosson] hi", ""), "[from a] [from rosson] hi");

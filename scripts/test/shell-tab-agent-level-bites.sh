@@ -673,13 +673,13 @@ bite "H: a thread a request starts drops its login (carry_acting)" "$S/rt.rs" \
 bite "H: the dispatcher blocking work drops the login" "$S/rt.rs" \
     'tokio::task::spawn_blocking(move || k2_core::terminal::write_floor::with_acting(acting, f))' \
     'tokio::task::spawn_blocking(move || k2_core::terminal::write_floor::with_acting(acting.filter(|_| false), f))' \
-    "e2e_group_thread_lane"
+    "spawn_blocking_carries_the_request_login"
 bite "H: a Thread delivery job forgets the login it was queued for" "$S/overlay_routes.rs" \
     '            first: None,
             acting: k2_core::terminal::write_floor::acting(),' \
     '            first: None,
             acting: None,' \
-    "e2e_group_thread_lane"
+    "a_thread_job_keeps_and_acts_for_its_login"
 bite "H: a Thread delivery runs with no login" "$S/overlay_routes.rs" \
     '        k2_core::terminal::write_floor::with_acting(acting, || self.run_as())
     }
@@ -689,7 +689,7 @@ bite "H: a Thread delivery runs with no login" "$S/overlay_routes.rs" \
     }
 
     fn run_as(self) -> ThreadDelivery {' \
-    "e2e_group_thread_lane"
+    "a_thread_job_keeps_and_acts_for_its_login"
 bite "H: a Member's awareness signal is queued for a session" "$S/providers.rs" \
     '        if k2_core::terminal::write_floor::acting().is_some() {
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied,' \

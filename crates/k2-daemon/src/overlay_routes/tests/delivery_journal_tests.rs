@@ -208,6 +208,22 @@ fn a_journaled_job_reads_back_whole() {
     assert!(retry.turn.is_none(), "the retry starts no Thread turn of its own");
 }
 
+/// 0.46.20: a Thread job queued for a login below Admin keeps that login
+/// (through the journal too) and delivers acting for it.
+#[test]
+fn a_thread_job_keeps_and_acts_for_its_login() {
+    let (_, handle, _) = seed("jrnlacting");
+    let resolved = resolve_addr(&handle).unwrap_or_else(|e| panic!("resolve: {}", e.body));
+    let job = k2_core::terminal::write_floor::with_acting(Some("mo".to_string()), || {
+        ThreadDeliveryJob::new(&resolved, format!("[thread:{handle}] hi"), "mo", "compose", "", None)
+    });
+    let back: ThreadDeliveryJob = serde_json::from_str(&serde_json::to_string(&job).expect("JSON")).expect("read back");
+    assert_eq!(back.acting.as_deref(), Some("mo"), "the journal keeps the login");
+    let _ = job.run();
+    let acted = crate::overlay_routes::TEST_DELIVERY_ACTING.lock().expect("lock").iter().filter(|(a, _)| a == &resolved.addr).map(|(_, w)| w.clone()).collect::<Vec<_>>();
+    assert_eq!(acted, vec![Some("mo".to_string())], "the delivery acts for it");
+}
+
 /// One log line per delivery, with where it went and how.
 #[test]
 fn the_delivery_log_line_names_session_path_and_attempts() {

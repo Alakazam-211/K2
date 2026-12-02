@@ -5051,12 +5051,20 @@ pub(crate) fn arm_test_delivery(addr: &str, ok: bool) {
     }
 }
 
+/// Tests: the login each test delivery acted for (0.46.20).
+#[cfg(test)]
+pub(crate) static TEST_DELIVERY_ACTING: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
+
 fn test_delivery(addr: &str, payload: &str) -> ThreadDelivery {
     #[cfg(test)]
     {
         if let Some(delay) = test_delivery_delay(addr) {
             std::thread::sleep(delay);
         }
+        TEST_DELIVERY_ACTING
+            .lock()
+            .expect("delivery acting lock")
+            .push((addr.to_string(), k2_core::terminal::write_floor::acting()));
         TEST_DELIVERIES
             .lock()
             .expect("deliveries lock")

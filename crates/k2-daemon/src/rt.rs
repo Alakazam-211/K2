@@ -100,6 +100,18 @@ pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
 mod blocking_tests {
     use super::blocking;
 
+    /// 0.46.20: the dispatcher's blocking work acts for the request's login.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn spawn_blocking_carries_the_request_login() {
+        use k2_core::terminal::write_floor::{acting, scope, set_request};
+        let got = scope(async {
+            set_request(Some("mo".to_string()));
+            super::spawn_blocking(acting).await.expect("join")
+        })
+        .await;
+        assert_eq!(got, Some("mo".to_string()));
+    }
+
     /// 0.46.20: a thread a request starts acts for the request's login.
     #[test]
     fn carry_acting_hands_the_login_to_another_thread() {

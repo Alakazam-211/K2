@@ -24,6 +24,10 @@ shell CLI could be there these ways, and each is looked for:
     check the copy before it runs or writes it: the root helper its
     sha256 (`cliSha256`), k5 its BLAKE3. Either one in hex (lower or upper
     case) is refused on its own, with no copy beside it.
+  - the copy a brand other than k2 embeds: k5's build replaces the
+    script's `# >>> k5-bridge` ... `# <<< k5-bridge` section with its
+    one-line stand-in (crates/k5-cli/build.rs, strip_k5_bridge), so that
+    copy and its hashes count as the shell CLI too, byte for byte.
   - packed: every packed stream in a file is unpacked, and it counts when
     it is <cli/k2> byte for byte, when it is any bash script that carries
     a K2_CLI_VERSION line in its first 40 lines (another release's copy),
@@ -47,6 +51,7 @@ shell CLI could be there these ways, and each is looked for:
 Each finding names the file, the offset and what was found. Exit 0 when
 there is none, 1 when there is one, 2 for a usage error.
 """
+import functools
 import hashlib
 import lzma
 import os
@@ -178,9 +183,31 @@ def blake3_hex(data):
 # ── what to look for ──────────────────────────────────────────────────
 
 
+def without_k5_bridge(cli):
+    """<cli/k2> as a brand other than k2 embeds it: the k5-bridge section
+    replaced by the stand-in it names (crates/k5-cli/build.rs,
+    strip_k5_bridge), or None when the script has no such section."""
+    text = cli.decode("utf-8", "surrogateescape")
+    opening, closing = "\n# >>> k5-bridge", "\n# <<< k5-bridge\n"
+    a, b = text.find(opening), text.find(closing)
+    if a < 0 or b < 0 or a > b or text.count(opening) != 1 or text.count(closing) != 1:
+        return None
+    stand_in = next((l[len("# k5-bridge stand-in: "):] for l in text[a:b].split("\n") if l.startswith("# k5-bridge stand-in: ")), None)
+    if stand_in is None:
+        return None
+    return (text[:a] + "\n" + stand_in + "\n" + text[b + len(closing):]).encode("utf-8", "surrogateescape")
+
+
+@functools.lru_cache(maxsize=4)
+def copies(cli):
+    """The byte-for-byte forms of the shell CLI a build can carry."""
+    other = without_k5_bridge(cli)
+    return (cli,) if other is None else (cli, other)
+
+
 def markers(cli):
     """The plain markers of the shell CLI, from <cli/k2>'s own bytes, and
-    its two hashes in hex."""
+    the hashes in hex of each form a build can carry (copies())."""
     lines = cli.split(b"\n")
     if len(lines) < 2 or lines[0] != b"#!/bin/bash":
         raise ValueError("does not start with #!/bin/bash")
@@ -191,17 +218,21 @@ def markers(cli):
     keys = next((l for l in lines if l.startswith(b'_DAEMON_UPDATE_PUBKEYS="')), None)
     if keys is None:
         raise ValueError('has no _DAEMON_UPDATE_PUBKEYS="..." line')
-    sha = hashlib.sha256(cli).hexdigest().encode()
-    blake = blake3_hex(cli).encode()
-    return [
+    out = [
         ("first two lines", head),
         ("version line", version + b"\n"),
         ("update-key line", keys + b"\n"),
-        ("sha256 (hex)", sha),
-        ("sha256 (hex, upper case)", sha.upper()),
-        ("BLAKE3 (hex)", blake),
-        ("BLAKE3 (hex, upper case)", blake.upper()),
     ]
+    for form in copies(cli):
+        sha = hashlib.sha256(form).hexdigest().encode()
+        blake = blake3_hex(form).encode()
+        out += [
+            ("sha256 (hex)", sha),
+            ("sha256 (hex, upper case)", sha.upper()),
+            ("BLAKE3 (hex)", blake),
+            ("BLAKE3 (hex, upper case)", blake.upper()),
+        ]
+    return out
 
 
 def is_shell_cli(data):
@@ -224,7 +255,7 @@ def plain_findings(data, marks):
 def what_it_unpacks_to(inner, cli, marks, shims):
     """What a packed stream's contents are, of the shell CLI: a list of
     phrases that follow "that ...", empty when it is none of it."""
-    if inner == cli:
+    if inner in copies(cli):
         return ["inflates to the shell CLI, byte for byte"]
     if inner in shims:
         return ["inflates to the shell CLI's alias shim"]

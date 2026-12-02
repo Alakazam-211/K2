@@ -55,8 +55,15 @@ ALLOWLIST=(
   # k2-core unit tests (cargo test -p k2-core)
   "agent_fence::claude_tests::a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel" # a real Landlock fence in a child process
   "agent_fence::claude_tests::fenced_claude_code_runs_turns_on_a_real_kernel" # Claude Code under a real Landlock fence; scripts/ci/fence-claude-code-run.sh
+  "agent_fence::cli_tests::a_fenced_process_only_reads_grok_settings_on_a_real_kernel" # a real Landlock fence on Linux; the fence CLI job (scripts/ci/fence-cli-run.sh) runs it
+  "agent_fence::cli_tests::fenced_gemini_runs_turns_on_a_real_kernel" # Gemini under a real Landlock fence with the stand-in API; the fence CLI job runs it
+  "agent_fence::cli_tests::fenced_grok_runs_turns_on_a_real_kernel" # Grok under a real Landlock fence with the stand-in API; the fence CLI job runs it
+  "agent_fence::codex_tests::a_fenced_process_only_reads_codex_settings_on_a_real_kernel" # a real Landlock fence on Linux; the fence Codex job (scripts/ci/fence-codex-run.sh) runs it
+  "agent_fence::codex_tests::fenced_codex_runs_turns_on_a_real_kernel" # Codex under a real Landlock fence with the stand-in API; the fence Codex job runs it
   "agent_fence::device_tests::terminal_devices_in_the_cgroup" # root on a throwaway box: attaches a cgroup device program
   "agent_fence::launcher_tests::a_fenced_process_runs_a_symlinked_launcher_on_a_real_kernel" # a real Landlock fence in a child process
+  "agent_fence::program_tests::a_fenced_build_uses_its_own_caches_on_a_real_kernel" # a real fenced cargo build and pip install on Linux (a compute job)
+  "agent_fence::program_tests::a_fenced_process_cant_change_program_folders_on_a_real_kernel" # a real Landlock fence on Linux (a compute job)
   "agent_fence::run_tests::a_fenced_process_is_refused_a_real_systemd_credential" # root + systemd: starts a transient unit
   "agent_fence::run_tests::a_fenced_process_reads_only_the_resolver_folders_of_run_on_a_real_kernel" # a real Landlock fence in a child process
   "agent_fence::terminal_tests::a_command_in_a_fenced_session" # a real Landlock kernel and K2_TEST_TERMINAL_CMD
@@ -112,9 +119,11 @@ ALLOWLIST=(
   "mail::forward_outcomes::tests::live_a_raised_daily_limit_on_real_webhook_batches" # a throwaway Stalwart; tests/mail/stalwart-forward-volume-e2e.py
   "mail::sieve_lockdown_live::live_forward_gap_probe" # root on a throwaway mail box (installs and wipes Stalwart)
   "mail::sieve_lockdown_live::live_sieve_lockdown_probe" # root on a throwaway mail box (installs and wipes Stalwart)
+  "owner_reset_door::tests::root_rows_the_socket_admits_root_and_refuses_the_daemon_unit" # root on a throwaway box: the owner reset socket's root rows
   "routes::route_policy::tests::dump_routes" # a tool: writes the route table to K2_ROUTES_DUMP
   "sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end" # REALPG_IMPORT=1 and Postgres 17 binaries (it makes its own two servers)
   "sql::import_supabase::trial_real_pg::real_pg_reference_app_trial_end_to_end" # REALPG_TRIAL=1 and Postgres 17 binaries (it makes its own server)
+  "sql::ops::migrate_ci::real_pg::real_pg_ci_migrations_settle_deferred_work_before_the_check" # REALPG_CIMIGRATE=1 and Postgres binaries (it makes its own server; a Linux compute job)
   "sql::ops::one_query::real_pg::real_pg_database_changes_run_as_one_query" # REALPG_ONEQUERY=1 and Postgres binaries (it makes its own server)
   "sql::pgmove::real_move::real_move_16_to_17_rollback_forget_and_refusals" # REALMOVE=1 on a throwaway systemd box where this binary is the daemon
   "sql::tests::real_pg::real_pg_guest_doors_smoke" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set

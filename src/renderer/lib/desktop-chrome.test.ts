@@ -311,7 +311,9 @@ describe('top bars share the Agents bar, not Focus', () => {
     expect(gate).not.toContain('UsageButton')
     expect(gate).not.toContain('TimerButton')
     expect(gate).not.toContain('HelpButton')
-    expect(gate).not.toContain('ModeToggle')
+    // Presence's ModeToggle (whole word: the Home | Server bar's
+    // NavModeToggleFootprint holds the toggle's room, not the toggle).
+    expect(gate).not.toMatch(/\bModeToggle\b/)
   })
 
   it('keeps every menu action, with New Window first and no scroll cap', () => {

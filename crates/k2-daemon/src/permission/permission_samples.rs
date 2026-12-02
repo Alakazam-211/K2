@@ -678,7 +678,7 @@ fn send_confirm_samples(out: &mut Out, poster: &k2_core::skin::SkinPass) {
         c.expires_at = Some(T0 + 7 * 86_400);
         c.action = Some(k2_core::overlay::CardAction {
             id: send_card::ACTION.into(),
-            params: json!({ "message": msg_id, "sha": send_card::message_sha256(&mail, after), "subject": format!("your email {msg_id}") }),
+            params: json!({ "message": msg_id, "subject": format!("your email {msg_id}") }),
             dedupe: msg_id.into(),
             result: None,
             view: None,
@@ -693,7 +693,12 @@ fn send_confirm_samples(out: &mut Out, poster: &k2_core::skin::SkinPass) {
         d.choice.as_mut().expect("choice").prompt = words;
         d
     };
-    out.put("general-send-confirm", "pending", "cards3", "doc", draw(&with_draft(&card, send_card::prompt("billing", &mail, after)), Looker::Person(&the_owner())));
+    // The draft view also carries the draft's hash, which Approve echoes.
+    let mut pending_view = with_draft(&card, send_card::prompt("billing", &mail, after));
+    if let Some(serde_json::Value::Object(g)) = pending_view.choice.as_mut().and_then(|c| c.general.as_mut()) {
+        g.insert("draftSha256".into(), json!(send_card::message_sha256(&mail, after)));
+    }
+    out.put("general-send-confirm", "pending", "cards3", "doc", draw(&pending_view, Looker::Person(&the_owner())));
     out.put("general-send-confirm-older-client", "pending", "stored", "doc", serde_json::to_value(&card).expect("a doc serializes"));
     let member = dana();
     assert!(crate::card_view::stubbed(&card, Looker::Person(&member)), "a Member gets the stub");

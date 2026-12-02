@@ -898,7 +898,10 @@ export const ThreadBubble = memo(function ThreadBubble({
             }
             let sent: Promise<unknown>
             try {
-              sent = Promise.resolve(onAnswer({ answer: label }))
+              // The email card's draft view carries its hash: echoed as the
+              // proof the draft was shown (Approve needs it).
+              const draft = item.doc.choice?.general?.draftSha256
+              sent = Promise.resolve(onAnswer(draft ? { answer: label, draftSha256: draft } : { answer: label }))
             } catch (err) {
               sent = Promise.reject(err)
             }

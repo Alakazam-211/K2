@@ -109,7 +109,12 @@ impl Seen {
         }
         let draft = crate::mail::send_card::draft_for(doc)?;
         let mut d = doc.clone();
-        d.choice.as_mut()?.prompt = draft;
+        let c = d.choice.as_mut()?;
+        c.prompt = draft.words;
+        // The hash Approve must echo: only a view of the draft carries it.
+        if let (Some(sha), Some(serde_json::Value::Object(g))) = (draft.sha256, c.general.as_mut()) {
+            g.insert("draftSha256".into(), serde_json::Value::String(sha));
+        }
         Some(d)
     }
 }

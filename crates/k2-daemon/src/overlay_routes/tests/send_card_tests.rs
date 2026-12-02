@@ -84,6 +84,14 @@ fn assert_no_draft(text: &str, who: &str) {
     }
 }
 
+/// The hash the owner's draft view of `card` carries (`choice.general.draftSha256`).
+fn draft_sha(m: &Mail, card: &str) -> String {
+    let doc = card_doc(m, card);
+    let seen = crate::permission::view::Seen::new(k2_core::permission::card::Viewer::OwnerToken, 2);
+    let view = seen.doc(&doc).into_owned();
+    view.choice.and_then(|c| c.general).and_then(|g| g["draftSha256"].as_str().map(str::to_string)).expect("the draft view carries its hash")
+}
+
 fn member(name: &str) -> k2_core::permission::card::Viewer {
     k2_core::connect_users::add_user(name, "correct-horse-battery-staple-1").expect("add member");
     k2_core::connect_users::set_role(name, k2_core::connect_users::Role::Member).expect("member");
@@ -91,9 +99,17 @@ fn member(name: &str) -> k2_core::permission::card::Viewer {
 }
 
 fn answer(m: &Mail, card: &str, label: &str, who: &str, shown: Option<&str>) -> CliResponse {
+    answer_seen(m, card, label, who, shown, None)
+}
+
+/// [`answer`] echoing the draft's hash as the draft view served it.
+fn answer_seen(m: &Mail, card: &str, label: &str, who: &str, shown: Option<&str>, draft: Option<&str>) -> CliResponse {
     let mut b = serde_json::json!({ "addr": m.handle, "id": card, "answer": label });
     if let Some(s) = shown {
         b["shownSha256"] = serde_json::json!(s);
+    }
+    if let Some(d) = draft {
+        b["draftSha256"] = serde_json::json!(d);
     }
     dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), who)
 }
@@ -166,7 +182,7 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
     assert_eq!((item["cardTier"].as_str(), item["cardKind"].as_str(), item["canAnswer"].as_bool()), (Some("general"), Some("send_confirm"), Some(true)), "{item}");
     let shown = item["shownSha256"].as_str().expect("shown").to_string();
 
-    let r = answer(&m, &card, APPROVE, "owner", Some(&shown));
+    let r = answer_seen(&m, &card, APPROVE, "owner", Some(&shown), Some(&draft_sha(&m, &card)));
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(status_of(&id), "scheduled", "decided through the Approvals route");
     assert_eq!(DbOutboundStore::default().load(&id).expect("load").expect("row").decided_by.as_deref(), Some("owner"));
@@ -293,12 +309,64 @@ fn a_failed_send_closes_the_card() {
     let v = json_body(&r);
     let id = v["id"].as_str().expect("id").to_string();
     let card = v["card"]["card"].as_str().expect("card").to_string();
-    let r = answer(&m, &card, APPROVE, "owner", None);
+    let r = answer_seen(&m, &card, APPROVE, "owner", None, Some(&draft_sha(&m, &card)));
     assert_eq!(r.status, "409 Conflict", "{}", r.body);
     assert_eq!(status_of(&id), "failed");
     let c = card_doc(&m, &card).choice.expect("choice");
     assert_ne!(c.status, "pending", "the card closed");
     assert!(c.prompt.contains("sending it failed"), "{}", c.prompt);
+}
+
+/// The Steward's last item: Approve and send needs proof the draft was
+/// shown. The stub carries no hash and an Approve without it (an older
+/// client) is refused, as is a wrong or old hash; Deny works from the stub;
+/// the draft view's hash approves. Bites: drop the `require_seen` check in
+/// the answer route, or serve the hash to the stub.
+#[test]
+fn approve_needs_the_draft_shown_and_deny_does_not() {
+    let _home_lock = crate::test_support::lock_home();
+    let _mail = crate::mail::mail_server_test_lock();
+    k2_core::permission::gate::set_tiers_switch(true);
+    let m = mail_ws("scseen");
+    let v = send(&m);
+    let id = v["id"].as_str().expect("id").to_string();
+    let card = v["card"]["card"].as_str().expect("card").to_string();
+    let doc = card_doc(&m, &card);
+    let stub_json = serde_json::to_string(&doc).expect("json");
+    assert!(!stub_json.contains("draftSha256") && !stub_json.contains("\"sha\""), "the stub carries no hash: {stub_json}");
+    let member_view = crate::permission::view::Seen::new(member("sc-seen"), 2).doc(&doc).into_owned();
+    assert!(!serde_json::to_string(&member_view).expect("json").contains("draftSha256"), "a Member's view carries no hash");
+
+    let not_shown = |r: &CliResponse| {
+        assert_error_code(r, "409 Conflict", "email_not_shown");
+        assert!(json_body(r)["error"]["hint"].as_str().expect("hint").contains("to read it first"), "{}", r.body);
+    };
+    not_shown(&answer(&m, &card, APPROVE, "owner", None));
+    not_shown(&answer_seen(&m, &card, APPROVE, "owner", None, Some(&"0".repeat(64))));
+    let old = draft_sha(&m, &card);
+    {
+        // The message changes (the owner's always-BCC rule): the old hash
+        // no longer matches.
+        let store = DbOutboundStore::default();
+        let mut msg = store.load_message(&id).expect("message");
+        msg.policy_bcc.push("audit@example.com".into());
+        store.update_blind_copies(&id, &msg).expect("change");
+    }
+    not_shown(&answer_seen(&m, &card, APPROVE, "owner", None, Some(&old)));
+    assert_eq!(status_of(&id), "pending", "nothing was decided");
+
+    // Deny from the stub (no hash) works.
+    let r = answer(&m, &card, DENY, "owner", None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(status_of(&id), "denied");
+
+    // A fresh email: the draft view's hash approves it.
+    let v = send(&m);
+    let id2 = v["id"].as_str().expect("id").to_string();
+    let card2 = v["card"]["card"].as_str().expect("card").to_string();
+    let r = answer_seen(&m, &card2, APPROVE, "owner", None, Some(&draft_sha(&m, &card2)));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(status_of(&id2), "scheduled");
 }
 
 /// Denied in Settings: the card closes as denied and keeps no text; the
@@ -359,7 +427,7 @@ fn a_changed_message_is_never_approved_from_the_old_card() {
     msg.policy_bcc.push("audit@example.com".into());
     store.update_blind_copies(&id, &msg).expect("change the blind copies");
 
-    let r = answer(&m, &card, APPROVE, "owner", None);
+    let r = answer_seen(&m, &card, APPROVE, "owner", None, Some(&draft_sha(&m, &card)));
     assert_eq!(r.status, "409 Conflict", "{}", r.body);
     assert!(json_body(&r)["error"]["hint"].as_str().expect("hint").contains("changed after this card was shown"), "{}", r.body);
     assert_eq!(status_of(&id), "pending", "nothing was decided");

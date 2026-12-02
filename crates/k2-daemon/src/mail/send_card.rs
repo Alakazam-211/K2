@@ -249,7 +249,7 @@ pub(crate) fn decided_stub(agent: &str, msg: &OutboundMessage, decision: &str) -
 /// the whole draft while the message waits, its header and the decision
 /// once decided. None when the card isn't an email card or the message
 /// can't be read (the stored words stand).
-pub(crate) fn draft_for(doc: &OverlayDoc) -> Option<String> {
+pub(crate) fn draft_for(doc: &OverlayDoc) -> Option<Draft> {
     let c = doc.choice.as_ref().filter(|c| is_ours(c))?;
     let id = c.action.as_ref()?.params["message"].as_str()?;
     let store = DbOutboundStore::default();
@@ -257,10 +257,43 @@ pub(crate) fn draft_for(doc: &OverlayDoc) -> Option<String> {
     let msg = store.load_message(id).ok()?;
     let agent = crate::permission::present::workspace_handle(&row.owner_project_id);
     Some(if row.status == "pending" && c.status == "pending" {
-        prompt(&agent, &msg, row.send_after)
+        Draft { words: prompt(&agent, &msg, row.send_after), sha256: Some(message_sha256(&msg, row.send_after)) }
     } else {
-        shrunk_prompt(&agent, &msg, row.send_after, &decision_of(&row))
+        Draft { words: shrunk_prompt(&agent, &msg, row.send_after, &decision_of(&row)), sha256: None }
     })
+}
+
+/// What an owner or admin viewer gets in place of the stored stub.
+pub(crate) struct Draft {
+    /// The draft (waiting) or its header and the decision (decided).
+    pub words: String,
+    /// While it waits: the hash of the message the draft shows, served as
+    /// `choice.general.draftSha256`; Approve and send must echo it
+    /// (`draftSha256`), the proof the draft was shown ([`require_seen`]).
+    pub sha256: Option<String>,
+}
+
+/// The refusal for an Approve that didn't come from a view of the draft
+/// (an older client, the stub, a stale or wrong hash).
+pub(crate) fn not_shown() -> String {
+    format!("Open {SETTINGS} to read it first: this view didn't show the email, so it can't be approved here (Deny works here)")
+}
+
+/// Approve and send needs the hash of the draft as it is now, echoed from
+/// the draft view (`draftSha256`); a stub shows none. Deny needs nothing
+/// (refusing an email nobody saw is safe).
+pub(crate) fn require_seen(params: &J, answer: &str, echoed: Option<&str>) -> Result<(), String> {
+    if answer != APPROVE {
+        return Ok(());
+    }
+    let id = params["message"].as_str().ok_or("the card names no email")?;
+    let store = DbOutboundStore::default();
+    let row = store.load(id)?.ok_or_else(|| format!("no held email {id}"))?;
+    let msg = store.load_message(id)?;
+    match echoed.map(str::trim) {
+        Some(e) if !e.is_empty() && e.eq_ignore_ascii_case(&message_sha256(&msg, row.send_after)) => Ok(()),
+        _ => Err(not_shown()),
+    }
 }
 
 /// The card's words once decided: the header and the decision, never the
@@ -471,7 +504,9 @@ fn post(row: &MailOutbound, msg: &OutboundMessage, replace: bool) -> Option<J> {
     let sha = message_sha256(msg, row.send_after);
     let action = CardAction {
         id: ACTION.to_string(),
-        params: json!({ "message": row.id, "sha": sha, "subject": format!("your email {}", row.id) }),
+        // No hash here: every viewer gets the params, and the draft's hash
+        // is the proof an Approve came from a view of the draft.
+        params: json!({ "message": row.id, "subject": format!("your email {}", row.id) }),
         dedupe: row.id.clone(),
         result: None,
         view: None,
@@ -537,14 +572,15 @@ pub(crate) fn require_admin(session_author: &str, verb: &str) -> Result<(), Stri
 /// showed.
 pub(crate) fn run_card(params: &J, answer: &str, by: &str) -> Result<J, String> {
     let id = params["message"].as_str().filter(|s| !s.is_empty()).ok_or("the card names no email")?;
-    let sha = params["sha"].as_str().filter(|s| !s.is_empty()).ok_or("the card names no message hash")?;
+    let sha = link_of(id).map(|l| l.message_sha256).ok_or("the card's message isn't on record")?;
     let store = DbOutboundStore::default();
     let row = store.load(id)?.ok_or_else(|| format!("no held email {id}"))?;
     if row.status != "pending" {
         return Err(format!("email {id} was already decided: {}", decision_of(&row)));
     }
     let msg = store.load_message(id)?;
-    if message_sha256(&msg, row.send_after) != sha {
+    // Denying needs no match (refusing it is safe whatever it says now).
+    if answer == APPROVE && message_sha256(&msg, row.send_after) != sha {
         // Never approve something else than the card showed: a card for the
         // message as it is now replaces this one.
         post(&row, &msg, true);

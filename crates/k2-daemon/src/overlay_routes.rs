@@ -3944,6 +3944,13 @@ fn answer_action_card(
         log(&format!("already decided elsewhere: {note}"));
         return card_not_pending_response(&resolved.conversation_id, card_id);
     }
+    // The email card: Approve and send only from a view that showed the draft.
+    if action.id == crate::mail::send_card::ACTION {
+        if let Err(hint) = crate::mail::send_card::require_seen(&action.params, &answer, opt_param(params, "draftSha256").as_deref()) {
+            log("approve without the draft shown");
+            return error_json("409 Conflict", "email_not_shown", hint);
+        }
+    }
     let result = match crate::action_cards::run(&action, &answer, session_author) {
         Ok(r) => r,
         Err(e) => {

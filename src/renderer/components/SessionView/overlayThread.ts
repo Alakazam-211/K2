@@ -216,7 +216,7 @@ export interface OverlayChoice {
   origin?: string
   /** Two kinds of card: a general kind's own data (`{kind, sample?}`),
    *  reserved for the new general kinds. */
-  general?: { kind: string; sample?: boolean }
+  general?: { kind: string; sample?: boolean; draftSha256?: string }
 }
 
 /** A QA sample card (`choice.origin === "sample"`). */
@@ -369,6 +369,9 @@ export interface ThreadAnswerPayload {
   reason?: string
   confirmToken?: string
   client?: 'desktop' | 'web' | 'phone' | 'terminal'
+  /** The email card: the draft's hash the view showed (`choice.general.
+   *  draftSha256`), the proof Approve and send needs. */
+  draftSha256?: string
 }
 
 /** The `POST thread/answer` body for a payload (values in the body only). */
@@ -384,6 +387,7 @@ export function threadAnswerBody(
   if (payload.reason) body.reason = payload.reason
   if (payload.confirmToken) body.confirmToken = payload.confirmToken
   if (payload.client) body.client = payload.client
+  if (payload.draftSha256) body.draftSha256 = payload.draftSha256
   if (payload.secret !== undefined) {
     body.secret = payload.secret
     if (payload.scope) body.scope = payload.scope
@@ -1581,6 +1585,10 @@ function generalExtras(c: Record<string, unknown>): Pick<OverlayChoice, 'origin'
   if (g && typeof g === 'object' && !Array.isArray(g) && typeof (g as { kind?: unknown }).kind === 'string') {
     const kind = (g as { kind: string }).kind
     out.general = (g as { sample?: unknown }).sample === true ? { kind, sample: true } : { kind }
+    // The email card's draft view (owner or admin): its hash, echoed with
+    // Approve as proof the draft was shown.
+    const draft = (g as { draftSha256?: unknown }).draftSha256
+    if (typeof draft === 'string' && draft) out.general.draftSha256 = draft
   }
   return out
 }

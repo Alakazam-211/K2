@@ -2,12 +2,14 @@
 // agent that can read this inbox, does it wake that agent? The same record as
 // the agent's Mail tab (`/cli/mail/watch`), so the two can't disagree. The
 // default for every agent is Off: nothing wakes anyone until someone chooses.
+// Reads go through `loadInboxWatchers`, which gathers every open panel's read
+// in the same tick (a mail event reaches them all at once) into one batch.
 
 import React, { useCallback, useEffect, useState } from 'react'
 import { SettingDropdown } from '../controls/SettingControls'
 import { mailErrorMessage, onWindowServerMailChanged, type Inbox } from './email-api'
+import { loadInboxWatchers } from './inbox-watchers-batch'
 import {
-  fetchInboxWatchers,
   setWatchInbox,
   wakeFromValue,
   wakeValue,
@@ -28,7 +30,7 @@ export function InboxWakePanel({ inbox, canMutate }: { inbox: Inbox; canMutate: 
 
   const load = useCallback(async () => {
     try {
-      const { agents } = await fetchInboxWatchers(inbox.address)
+      const { agents } = await loadInboxWatchers(inbox.address)
       setWakes(Object.fromEntries(agents.map((a) => [a.projectId, a.wake])))
       setError(null)
     } catch (e) {

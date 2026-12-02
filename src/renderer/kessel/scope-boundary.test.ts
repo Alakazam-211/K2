@@ -125,6 +125,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'components/AgentTemplates/CreateAgentSheet.tsx',
   'components/AgentTemplates/SaveTemplateSheet.tsx',
   'components/MergeDialog/MergeDialog.tsx',
+  // 0.46.20 publish.open: the card asks the window's own server to open
+  // one of its private sites for this person.
+  'components/OpenPrivateSitePrompt.tsx',
   // 0.46.0: the "Your account" setup prompt is about the window's own server.
   'components/OwnerAccountPrompt/OwnerAccountPrompt.tsx',
   // 0.46.8 people's pictures: a chip outside any room (Settings, the top
@@ -338,6 +341,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'stores/app-approvals.ts',
   'stores/custom-themes.ts',
   'stores/feedback.ts',
+  // 0.46.20 Send feedback replies: the window's own server's sent reports
+  // and their replies (the Sent tab).
+  'stores/feedback-replies.ts',
   'stores/focus-groups.ts',
   'stores/grokbots.ts',
   // People and channels on Home: a chat row on the window's own server

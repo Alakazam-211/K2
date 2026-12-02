@@ -29,7 +29,8 @@ import { useWindowModeStore } from '@/stores/window-mode'
 import type { SettingEntry } from '../searchManifest'
 import { InboxAccessPanel } from './InboxAccessPanel'
 import { MailboxForwardingPanel } from './MailboxForwardingPanel'
-import { AddressNoMatch, AddressSearchField, groupByDomain, useAddressSearch } from './address-search'
+import { AddressNoMatch, AddressSearchField, useAddressSearch } from './address-search'
+import { AddressGroups, useOpenRows } from './address-groups'
 import {
   ENABLE_STEPS,
   SAMPLE_ADDRESSES,
@@ -1407,6 +1408,7 @@ function AddressesTab({
   // FW4: which mailbox's Forwarding panel is open (one at a time; the
   // panel loads only when opened, never in sample mode).
   const [forwardOpen, setForwardOpen] = useState<string | null>(null)
+  const access = useOpenRows() // a row's access panel mounts (and reads) only when opened
 
   useEffect(() => {
     if (sample) {
@@ -1449,7 +1451,6 @@ function AddressesTab({
   }, [inboxes])
 
   const search = useAddressSearch(rows)
-  const groups = useMemo(() => groupByDomain(search.shown), [search.shown])
 
   const intro = (
     <p className={SETTING_ROW_HINT} data-settings-id="email-hosting.addresses">
@@ -1481,58 +1482,55 @@ function AddressesTab({
       {intro}
       {onceCreds ? <PasswordShownOnce creds={onceCreds} onClose={() => setOnceCreds(null)} /> : null}
       <AddressSearchField search={search} />
-      {groups.length === 0 ? <AddressNoMatch search={search} /> : null}
-      {groups.map(([dom, list]) => (
-        <SettingsGroup key={dom} title={dom} card testId="hosting-address-group">
-          {list.map((r) => {
-            const inbox = r.status === 'active' ? inboxByAddress.get(r.address) : undefined
-            const retired = r.status === 'retired'
-            return (
-              <div key={r.id} className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid="hosting-address-row" data-address={r.address}>
-                <div className="flex items-center justify-between gap-6">
-                  <div className="min-w-0">
-                    <p className={`type-name truncate ${retired ? 'text-[var(--color-text-secondary)]' : 'text-[var(--color-text-primary)]'}`}>{r.address}</p>
-                    <p className="type-hint text-[var(--color-text-muted)] mt-0.5 truncate">
-                      {r.holderWorkspace ? `Held by ${r.holderWorkspace}` : 'Its workspace was removed'}
-                      {r.createdAt ? ` · made ${fmtDay(r.createdAt)}` : ''}
-                      {r.retiredAt ? ` · retired ${fmtDay(r.retiredAt)}` : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    {retired ? (
-                      <StatusWord tone="neutral">Retired</StatusWord>
-                    ) : (
-                      <>
-                        {!sample ? (
-                          <Button aria-expanded={forwardOpen === r.id} onClick={() => setForwardOpen((cur) => (cur === r.id ? null : r.id))}>
-                            Forwarding
-                          </Button>
-                        ) : null}
-                        <Button disabled={!canMutate} onClick={() => setDialog({ kind: 'rotate', row: r })}>
-                          New password…
-                        </Button>
-                        <Button variant="danger-quiet" disabled={!canMutate} onClick={() => setDialog({ kind: 'retire', row: r })}>
-                          Retire…
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {!sample && !retired && forwardOpen === r.id ? (
-                  <div className="mt-3">
-                    <MailboxForwardingPanel address={r.address} canMutate={canMutate} />
-                  </div>
-                ) : null}
-                {inbox ? (
-                  <div className="mt-3 pt-2 border-t border-[var(--color-border)]">
-                    <InboxAccessPanel inbox={inbox} canMutate={canMutate} patchInbox={patchInbox} />
-                  </div>
-                ) : null}
+      {search.shown.length === 0 ? <AddressNoMatch search={search} /> : null}
+      <AddressGroups rows={search.shown} renderRow={(r) => {
+        const inbox = r.status === 'active' ? inboxByAddress.get(r.address) : undefined
+        const retired = r.status === 'retired'
+        return (
+          <div key={r.id} className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid="hosting-address-row" data-address={r.address}>
+            <div className="flex items-center justify-between gap-6">
+              <div className="min-w-0">
+                <p className={`type-name truncate ${retired ? 'text-[var(--color-text-secondary)]' : 'text-[var(--color-text-primary)]'}`}>{r.address}</p>
+                <p className="type-hint text-[var(--color-text-muted)] mt-0.5 truncate">
+                  {r.holderWorkspace ? `Held by ${r.holderWorkspace}` : 'Its workspace was removed'}
+                  {r.createdAt ? ` · made ${fmtDay(r.createdAt)}` : ''}
+                  {r.retiredAt ? ` · retired ${fmtDay(r.retiredAt)}` : ''}
+                </p>
               </div>
-            )
-          })}
-        </SettingsGroup>
-      ))}
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {retired ? (
+                  <StatusWord tone="neutral">Retired</StatusWord>
+                ) : (
+                  <>
+                    {inbox ? <Button aria-expanded={access.isOpen(r.id)} onClick={() => access.toggle(r.id)}>Access</Button> : null}
+                    {!sample ? (
+                      <Button aria-expanded={forwardOpen === r.id} onClick={() => setForwardOpen((cur) => (cur === r.id ? null : r.id))}>
+                        Forwarding
+                      </Button>
+                    ) : null}
+                    <Button disabled={!canMutate} onClick={() => setDialog({ kind: 'rotate', row: r })}>
+                      New password…
+                    </Button>
+                    <Button variant="danger-quiet" disabled={!canMutate} onClick={() => setDialog({ kind: 'retire', row: r })}>
+                      Retire…
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+            {!sample && !retired && forwardOpen === r.id ? (
+              <div className="mt-3">
+                <MailboxForwardingPanel address={r.address} canMutate={canMutate} />
+              </div>
+            ) : null}
+            {inbox && access.isOpen(r.id) ? (
+              <div className="mt-3 pt-2 border-t border-[var(--color-border)]">
+                <InboxAccessPanel inbox={inbox} canMutate={canMutate} patchInbox={patchInbox} />
+              </div>
+            ) : null}
+          </div>
+        )
+      }} />
 
       {dialog?.kind === 'retire' ? (
         <RetireDialog

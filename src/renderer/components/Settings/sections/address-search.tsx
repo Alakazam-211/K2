@@ -3,11 +3,12 @@
 // The owner table arrives whole (the list route has no paging), so the search
 // filters the loaded rows as you type: case-insensitive, over the text each
 // row shows (the full address and the workspace that holds it), keeping the
-// list's order. The field is the shared SearchField (its × and Escape clear
+// list's order. The list follows a deferred copy of the query, so the field
+// stays quick on a long list while the rows catch up. The field is the shared SearchField (its × and Escape clear
 // it); `/` focuses it like the Heartbeats search, and ⌘F stays the Settings
 // search.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, SearchField } from '@/components/ui'
 import { SettingsLoadState } from '../controls/SettingControls'
 import { escOwnedByDialog } from '../settings-esc'
@@ -45,7 +46,8 @@ export interface AddressSearch {
 export function useAddressSearch(rows: readonly AddressRow[] | null): AddressSearch {
   const [query, setQuery] = useState('')
   const fieldRef = useRef<HTMLInputElement | null>(null)
-  const shown = useMemo(() => filterAddresses(rows ?? [], query), [rows, query])
+  const deferredQuery = useDeferredValue(query)
+  const shown = useMemo(() => filterAddresses(rows ?? [], deferredQuery), [rows, deferredQuery])
 
   // `/` focuses the search while it's on screen, unless someone is typing
   // somewhere or a dialog is open on top.

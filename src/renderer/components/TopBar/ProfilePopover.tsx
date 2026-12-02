@@ -4,8 +4,10 @@
 //
 // The popover: who you are on the window's server (name and role, from the
 // same reads as the profile modal), then
-//   - "Your profile on <server>": today's profile modal;
-//   - "Settings…": the profile panel (Settings/ProfilePanel).
+//   - "Your profile on <server>": Settings → Your profile, the modal's rows
+//     as a page in the cog (Settings/sections/YourProfileSection);
+//   - "Settings…": the profile panel (Settings/ProfilePanel), whose own
+//     server's "Your profile on" row opens the same page.
 // The modal has no sign-out, so neither does this.
 //
 // Esc or a press outside closes the popover; Esc, the × or a press outside
@@ -41,20 +43,18 @@ export interface ProfileMenu {
   node: React.ReactNode
 }
 
-/** The avatar's popover and panel. `openModal` opens today's profile modal. */
-export function useProfileMenu(
-  buttonRef: React.RefObject<HTMLButtonElement | null>,
-  openModal: () => void,
-): ProfileMenu {
+/** The avatar's popover and panel. */
+export function useProfileMenu(buttonRef: React.RefObject<HTMLButtonElement | null>): ProfileMenu {
   const [view, setView] = useState<View>('closed')
   const back = useCallback(() => {
     setView('closed')
     buttonRef.current?.focus()
   }, [buttonRef])
-  const toModal = useCallback(() => {
+  // Your profile on the window's server: Settings → Your profile.
+  const toYourProfile = useCallback(() => {
     setView('closed')
-    openModal()
-  }, [openModal])
+    useSettingsStore.getState().openSettings('your-profile')
+  }, [])
   const toServerSettings = useCallback(() => {
     setView('closed')
     useSettingsStore.getState().openSettings()
@@ -63,7 +63,7 @@ export function useProfileMenu(
 
   let node: React.ReactNode = null
   if (view === 'popover') {
-    node = <ProfilePopover anchor={buttonRef} onClose={back} onOpenProfile={toModal} onOpenSettings={toPanel} />
+    node = <ProfilePopover anchor={buttonRef} onClose={back} onOpenProfile={toYourProfile} onOpenSettings={toPanel} />
   } else if (view === 'panel') {
     node = (
       <Suspense fallback={null}>
@@ -71,7 +71,7 @@ export function useProfileMenu(
           serverName={windowTopBarTarget().scope.label}
           onClose={back}
           onOpenServerSettings={toServerSettings}
-          onOpenOwnProfile={toModal}
+          onOpenOwnProfile={toYourProfile}
         />
       </Suspense>
     )

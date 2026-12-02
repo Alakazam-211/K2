@@ -38,6 +38,8 @@ const cog = (minRole: MinRole, parts?: readonly PlacementPart[]): SectionPlaceme
 /** Every Settings nav page. A new nav page needs a row here (the test reads
  *  the nav itself). */
 export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacement>> = {
+  // Who you are on this server: the profile modal's rows, at the top.
+  'your-profile': cog('member'),
   general: cog('member', [
     { part: 'this-computer', label: 'Version, updates, the command line and the This computer group', side: 'panel', group: 'computer' },
     { part: 'text-font', label: 'Text font', side: 'cog' },

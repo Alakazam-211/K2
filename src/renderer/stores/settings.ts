@@ -182,6 +182,9 @@ export type SettingsSection =
   | 'remote-desktop'
   /** Settings → Org Chart (prd-org-chart-v1 §6.5): the server's switch and the night times. */
   | 'org-chart'
+  /** Settings → Your profile: who you are on this server (the profile
+   *  modal's rows as a page). Only with the profile panel switch on. */
+  | 'your-profile'
 
 export interface TerminalSettings {
   fontFamily: string

@@ -139,12 +139,25 @@ describe('avatar with the profile panel switch on', () => {
     expect(document.activeElement).toBe(avatar())
   })
 
-  it('"Your profile on <server>" opens today’s profile modal', () => {
+  it('"Your profile on <server>" opens Settings at Your profile, not the modal', () => {
     render(<AdminProfileButton />)
     act(() => void fireEvent.click(avatar()))
     act(() => void fireEvent.click(q('profile-popover-profile') as HTMLElement))
     expect(q('profile-popover')).toBeNull()
-    expect(q('admin-profile-dialog')).not.toBeNull()
+    expect(q('admin-profile-dialog')).toBeNull()
+    expect(h.openSettings).toHaveBeenCalledTimes(1)
+    expect(h.openSettings).toHaveBeenCalledWith('your-profile')
+  })
+
+  it('the panel’s "Your profile on" row for this window’s server opens the same page and closes the panel', async () => {
+    render(<AdminProfileButton />)
+    act(() => void fireEvent.click(avatar()))
+    act(() => void fireEvent.click(q('profile-popover-settings') as HTMLElement))
+    await screen.findByTestId('profile-panel-servers')
+    act(() => void fireEvent.click(document.querySelector('[data-profile-server="local"]') as HTMLElement))
+    expect(q('profile-panel')).toBeNull()
+    expect(q('admin-profile-dialog')).toBeNull()
+    expect(h.openSettings).toHaveBeenCalledWith('your-profile')
   })
 
   it('Settings… opens the profile panel; Esc closes it and focus goes back to the avatar', async () => {

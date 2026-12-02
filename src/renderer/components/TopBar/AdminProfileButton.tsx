@@ -297,15 +297,19 @@ function accountChoicesOf(rows: ProfileAccount[]): AccountChoice[] {
 
 /** The loaded profile: header, rows, sign-ins and Password, plus the two
  *  inline password steps. Mounted once the profile has loaded, so the
- *  shared owner-accounts hook can start from what was read. */
-function LoadedProfile({
+ *  shared owner-accounts hook can start from what was read. `page`: the
+ *  Settings split's Your profile page (Settings/sections/YourProfileSection)
+ *  shows the same rows, with recent sign-ins above your phones. */
+export function LoadedProfile({
   profile,
   scope,
   closeButton,
+  page = false,
 }: {
   profile: AdminProfile
   scope: ServerScope
   closeButton: React.ReactNode
+  page?: boolean
 }): React.JSX.Element {
   const linkedRead = profile.linked
   const ownerEdits = profile.ownerToken && linkedRead.kind === 'ok'
@@ -423,6 +427,16 @@ function LoadedProfile({
     </div>
   )
 
+  // Your phones (phone-web-off): pair your own phone and revoke your own
+  // phones. A Connect login types its password first; the owner key does
+  // not (the daemon decides).
+  const phones = (
+    <section className="mt-3" data-testid="admin-profile-phones">
+      <div className="mb-1 text-[11px] text-[var(--color-text-secondary)]">Your phones</div>
+      <PhonePairing mode="mine" scope={scope} />
+    </section>
+  )
+
   let body: React.ReactNode
   if (ownerChanging) {
     body = (
@@ -533,13 +547,7 @@ function LoadedProfile({
           </div>
         ) : null}
 
-        {/* Your phones (phone-web-off): pair your own phone and revoke your
-            own phones. A Connect login types its password first; the owner
-            key does not (the daemon decides). */}
-        <section className="mt-3" data-testid="admin-profile-phones">
-          <div className="mb-1 text-[11px] text-[var(--color-text-secondary)]">Your phones</div>
-          <PhonePairing mode="mine" scope={scope} />
-        </section>
+        {page ? null : phones}
 
         {showSignIns ? (
           <section className="mt-3" data-testid="admin-profile-security">
@@ -568,6 +576,7 @@ function LoadedProfile({
             ) : null}
           </section>
         ) : null}
+        {page ? phones : null}
       </>
     )
   }
@@ -715,7 +724,7 @@ export default function AdminProfileButton(): React.JSX.Element {
     buttonRef.current?.focus()
   }, [])
   // Settings split (local switch, off by default): a popover, then the panel.
-  const profileMenu = useProfileMenu(buttonRef, useCallback(() => setOpen(true), []))
+  const profileMenu = useProfileMenu(buttonRef)
 
   return (
     <>

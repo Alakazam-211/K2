@@ -1195,14 +1195,17 @@ fn in_a_session() {
                     3,
                 ),
             ),
+            // A session with no passport: the family's probe never sends
+            // the owner token from disk in a session, so nothing is sent
+            // and permission cards read off: the off lines, exit 3.
             case(
-                "HOOK_SOCK and no passport: the owner asks, nothing is sent",
+                "HOOK_SOCK and no passport: nothing is sent, cards read off",
                 &["status"],
                 &[("K2_HOOK_SOCK", "{sock}")],
-                vec![on()],
+                vec![],
                 owner_and_port,
-                1,
-                1,
+                3,
+                0,
             ),
             case(
                 "HOOK_SOCK and no passport: beta sends nothing",
@@ -1227,6 +1230,30 @@ fn in_a_session() {
             2,
         )),
     ));
+    // The off lines themselves, for the case above with no passport.
+    let c = case(
+        "HOOK_SOCK and no passport: the off lines",
+        &["status"],
+        &[("K2_HOOK_SOCK", "{sock}")],
+        vec![],
+        owner_and_port,
+        3,
+        0,
+    );
+    let (ran, sent) = rig.binary(&c, false);
+    assert!(sent.is_empty(), "{sent:?}");
+    let cli = k2_client::brand::CLI_NAME;
+    let product = k2_client::brand::PRODUCT_NAME;
+    assert_eq!(
+        ran.stderr,
+        format!(
+            "Error: permission cards are off on this server (or {product} didn't answer), so {cli} permission has\n  \
+             nothing to do. The owner turns them on: {cli} permission beta on (or Settings \u{2192} Access \u{2192}\n  \
+             Permission Cards).\n"
+        )
+    );
+    assert_eq!(ran.stdout, "");
+    assert_eq!(ran.code, Some(3));
 }
 
 #[test]

@@ -92,7 +92,6 @@ export default function AddToHomeDialog(): React.JSX.Element | null {
     <DialogScrim
       zIndex={50}
       className="flex items-center justify-center no-drag"
-      style={{ backdropFilter: 'blur(4px)' }}
     >
       <div
         role="dialog"

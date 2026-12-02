@@ -104,7 +104,7 @@ export function FanoutConfirmModal({
     <div
       data-scrim=""
       className="fixed inset-0 z-50 flex items-center justify-center no-drag"
-      style={{ backgroundColor: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)' }}
+      style={{ backgroundColor: 'rgba(0, 0, 0, 0.6)' }}
     >
       <div
         role="dialog"

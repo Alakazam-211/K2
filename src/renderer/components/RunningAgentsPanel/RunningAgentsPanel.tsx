@@ -353,7 +353,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
     <div
       className="fixed inset-0 z-[9999] flex items-start justify-center pt-[calc(var(--k2-vh)*0.15)] no-drag"
       data-scrim=""
-      style={{ background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(8px)' }}
+      style={{ background: 'rgba(0, 0, 0, 0.6)' }}
       onKeyDown={handleKeyDown}
     >
       <BrowserOverlayClaim />

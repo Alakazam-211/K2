@@ -152,7 +152,7 @@ export default function WorktreeDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       {/* Backdrop */}
-      <DialogScrim zIndex={0} className="backdrop-blur-sm" />
+      <DialogScrim zIndex={0} />
 
       {/* Dialog */}
       <div {...floatMaterial('dialog')} {...cancel} className="relative w-[350px] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-2xl overflow-hidden">

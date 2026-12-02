@@ -12,6 +12,7 @@ vi.mock('@/components/GitTools/GitToolsNotice', () => ({ GitToolsBanner: () => n
 
 import AddWorkspaceDialog from './AddWorkspaceDialog'
 import { useAddWorkspaceDialogStore } from '../../stores/add-workspace-dialog'
+import { isNoBlur, scrimBlurIn } from '@/test-utils/scrim-blur'
 
 type Opts = { seedWiki: boolean; seedAgentsMd: boolean; fanout: boolean }
 
@@ -80,5 +81,20 @@ describe('Add Workspace dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(useAddWorkspaceDialogStore.getState().isOpen).toBe(false)
     expect(onConfirm).not.toHaveBeenCalled()
+  })
+})
+
+// The scrim dims and never blurs: a full-window blur re-draws everything
+// moving under it on every frame. Glass already drew none.
+describe('Add Workspace scrim', () => {
+  it('dims without a blur in Terminal and in Glass', () => {
+    render(<AddWorkspaceDialog />)
+    open(vi.fn(async (_o: Opts) => {}))
+    const scrim = document.querySelector('[data-scrim]') as HTMLElement
+    for (const style of ['terminal', 'glass'] as const) {
+      const { inline, drawn } = scrimBlurIn(style, scrim)
+      expect(inline, style).toBe('')
+      expect(isNoBlur(drawn), `${style}: ${drawn}`).toBe(true)
+    }
   })
 })

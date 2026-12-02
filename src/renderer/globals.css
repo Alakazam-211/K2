@@ -2354,9 +2354,12 @@ html:not([data-style="terminal"]) .k2-tag { padding-inline: 6px; }
   --k2-tag-edge: color-mix(in srgb, var(--k2-tag-ink) 60%, transparent);
 }
 
-/* Glass: a dialog scrim is plain dim, because Frost is only for floating
-   chrome. !important beats the inline blur the dialogs carry for other styles. */
-html[data-style="glass"] [data-scrim]:not([data-zen-root] *) {
+/* A dialog scrim is plain dim in every Style: in Glass because Frost is only
+   for floating chrome; everywhere because a full-window blur re-renders the
+   whole window each frame while a terminal or a chat moves under it. Every
+   scrim carries data-scrim (ui/Dialog's DialogScrim, or the attribute by
+   hand). !important beats any inline or utility blur on one. */
+[data-scrim]:not([data-zen-root] *) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }

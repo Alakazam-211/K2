@@ -100,7 +100,6 @@ export default function CloneToDialog(): React.JSX.Element | null {
       <DialogScrim
         zIndex={50}
         className="no-drag"
-        style={{ backdropFilter: 'blur(4px)' }}
         data-testid="clone-dialog-scrim"
       />
       <DialogFrame

@@ -265,7 +265,6 @@ export default function CommandPalette(): React.JSX.Element | null {
     <DialogScrim
       zIndex={9999}
       className="flex items-start justify-center pt-[calc(var(--k2-vh)*0.15)] no-drag"
-      style={{ backdropFilter: 'blur(8px)' }}
       onKeyDown={handleKeyDown}
     >
       <Surface

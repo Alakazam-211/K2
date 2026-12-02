@@ -31,7 +31,6 @@ function UnsavedChangesModal({ onChoose }: UnsavedChangesModalProps): React.JSX.
     <DialogScrim
       zIndex={60}
       className="flex items-center justify-center no-drag"
-      style={{ backdropFilter: 'blur(4px)' }}
     >
       <div
         role="dialog"

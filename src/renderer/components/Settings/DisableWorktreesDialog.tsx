@@ -151,7 +151,6 @@ export default function DisableWorktreesDialog({
     <DialogScrim
       zIndex={50}
       className="flex items-center justify-center no-drag"
-      style={{ backdropFilter: 'blur(4px)' }}
     >
       <div
         role="dialog"

@@ -39,6 +39,7 @@ import {
   validateAgentDisplayName,
 } from '@/stores/rename-agent-dialog'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
+import { isNoBlur, scrimBlurIn } from '@/test-utils/scrim-blur'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const sidebarSrc = readFileSync(join(dir, '../Sidebar/Sidebar.tsx'), 'utf8')
@@ -196,5 +197,20 @@ describe('RenameAgentDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'workspace settings' }))
     expect(useRenameAgentDialogStore.getState().isOpen).toBe(false)
     expect(h.openSettings).toHaveBeenCalledWith('projects', 'p1')
+  })
+})
+
+// The scrim dims and never blurs: a full-window blur re-draws everything
+// moving under it on every frame. Glass already drew none.
+describe('the scrim', () => {
+  it('dims without a blur in Terminal and in Glass', () => {
+    render(<RenameAgentDialog />)
+    openFor()
+    const scrim = document.querySelector('[data-scrim]') as HTMLElement
+    for (const style of ['terminal', 'glass'] as const) {
+      const { inline, drawn } = scrimBlurIn(style, scrim)
+      expect(inline, style).toBe('')
+      expect(isNoBlur(drawn), `${style}: ${drawn}`).toBe(true)
+    }
   })
 })

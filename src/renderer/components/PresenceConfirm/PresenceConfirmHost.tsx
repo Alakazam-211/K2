@@ -25,7 +25,7 @@ interface Pending {
 function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (token: string | null) => void }): React.JSX.Element {
   const cancel = useDialogCancel(() => onDone(null))
   return (
-    <DialogScrim zIndex={70} className="flex items-center justify-center no-drag" style={{ backdropFilter: 'blur(var(--material-blur))' }}>
+    <DialogScrim zIndex={70} className="flex items-center justify-center no-drag">
       <div
         role="dialog"
         aria-modal="true"

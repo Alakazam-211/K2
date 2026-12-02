@@ -187,7 +187,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
       // (agent image Upload, New Workspace on a remote server). At z-60 it
       // opened hidden behind Settings (z-200).
       data-scrim=""
-      style={{ zIndex: HOST_PICKER_Z, backgroundColor: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)' }}
+      style={{ zIndex: HOST_PICKER_Z, backgroundColor: 'rgba(0, 0, 0, 0.6)' }}
     >
       <BrowserOverlayClaim />
       <div

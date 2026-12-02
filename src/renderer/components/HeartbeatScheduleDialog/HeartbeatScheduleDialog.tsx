@@ -205,7 +205,7 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <DialogScrim zIndex={0} className="backdrop-blur-sm" />
+      <DialogScrim zIndex={0} />
 
       <div {...floatMaterial('dialog')} {...cancel} className="relative w-[380px] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-2xl overflow-hidden">
         {/* Header */}

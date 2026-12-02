@@ -51,6 +51,7 @@ import { useGrokBotsStore } from '@/stores/grokbots'
 import { useHomeRoomsStore } from '@/stores/home-rooms'
 import { useFocusGroupsStore } from '@/stores/focus-groups'
 import { useSettingsStore } from '@/stores/settings'
+import { isNoBlur, scrimBlurIn } from '@/test-utils/scrim-blur'
 
 const remoteHost: ConnectHost = { id: 'b', label: 'B box', hostname: 'b.k2.dev', port: 443, secure: true, token: 'tok' } as ConnectHost
 
@@ -232,5 +233,20 @@ describe('the palette from the Home nav (K2 Design: the ⌘K field)', () => {
     act(() => useCommandPaletteStore.getState().close())
     act(() => useCommandPaletteStore.getState().toggle())
     expect((screen.getByPlaceholderText(/Search workspaces/) as HTMLInputElement).value).toBe('')
+  })
+})
+
+// ⌘K over a live terminal or a streaming chat: the scrim dims and never
+// blurs, or the whole window re-blurs every frame. Glass already drew none.
+describe('Cmd+K scrim', () => {
+  it('dims without a blur in Terminal and in Glass', () => {
+    act(() => useCommandPaletteStore.getState().open())
+    const scrim = screen.getByPlaceholderText(/Search workspaces/).closest('[data-scrim]') as HTMLElement
+    expect(scrim).not.toBeNull()
+    for (const style of ['terminal', 'glass'] as const) {
+      const { inline, drawn } = scrimBlurIn(style, scrim)
+      expect(inline, style).toBe('')
+      expect(isNoBlur(drawn), `${style}: ${drawn}`).toBe(true)
+    }
   })
 })

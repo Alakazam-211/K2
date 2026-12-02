@@ -82,7 +82,6 @@ export default function GitInitDialog(): React.JSX.Element | null {
     <DialogScrim
       zIndex={ADD_WORKSPACE_Z}
       className="flex items-center justify-center no-drag"
-      style={{ backdropFilter: 'blur(4px)' }}
     >
       <div
         {...floatMaterial('dialog')} className="w-[440px] border border-[var(--color-border)] bg-[var(--color-bg-surface)] shadow-2xl"

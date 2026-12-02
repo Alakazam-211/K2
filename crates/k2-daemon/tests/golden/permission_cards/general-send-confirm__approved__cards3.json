@@ -1,5 +1,5 @@
 {
-  "body": "**billing wants to send this email.** billing wrote it; nothing leaves until you approve it.\n\n```text\nFrom: Billing <billing@shop.example>\nTo: customer@example.com\nSubject: Your November invoice\nSends after: 2025-10-21T17:20:00Z\n\nHello,\n\nYour invoice for November is 42 EUR. Reply to this email with any questions.\n\nBilling\n```",
+  "body": "An email from billing is waiting for approval (to 1 recipient, subject hidden). Open Settings → Cores → Email Hosting → Approvals.",
   "canAnswer": false,
   "canAnswerWhy": "answered",
   "cardFor": null,
@@ -11,7 +11,7 @@
       "id": "mail.send-confirm",
       "params": {
         "message": "out_sample000001",
-        "sha": "3e349e62e05c5a06ac88935030cd0d3eea8a66e50efbd3e500ae6c9a1e343e61",
+        "sha": "bfce0e41487120c6f5a9448f3bcb2ba275bc3f4477db75afbcce9f7d2627e31a",
         "subject": "your email out_sample000001"
       }
     },
@@ -38,7 +38,7 @@
   "from": "billing",
   "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55",
   "kind": "choice",
-  "shownSha256": "d61a0ef497e290a938d3f47774439c30ac777732fd530a770178101fec9fc0e2",
+  "shownSha256": "82e3da4c94ad18057b1ed37182595ce74871aac0ed19ecaa01b288ee85773ab2",
   "to": "billing",
   "via": "card"
 }

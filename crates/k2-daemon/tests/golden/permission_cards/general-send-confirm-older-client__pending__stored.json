@@ -1,0 +1,36 @@
+{
+  "body": "An email from billing is waiting for approval (to 1 recipient, subject hidden). Open Settings → Cores → Email Hosting → Approvals.",
+  "choice": {
+    "action": {
+      "dedupe": "out_sample000001",
+      "id": "mail.send-confirm",
+      "params": {
+        "message": "out_sample000001",
+        "sha": "bfce0e41487120c6f5a9448f3bcb2ba275bc3f4477db75afbcce9f7d2627e31a",
+        "subject": "your email out_sample000001"
+      }
+    },
+    "allow_custom": false,
+    "expiresAt": 1761664800,
+    "general": {
+      "kind": "send_confirm",
+      "message": "out_sample000001"
+    },
+    "options": [
+      {
+        "label": "Approve and send"
+      },
+      {
+        "label": "Deny"
+      }
+    ],
+    "prompt": "An email from billing is waiting for approval (to 1 recipient, subject hidden). Open Settings → Cores → Email Hosting → Approvals.",
+    "status": "pending"
+  },
+  "created_at": 1761060000,
+  "from": "billing",
+  "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55",
+  "kind": "choice",
+  "to": "billing",
+  "via": "card"
+}

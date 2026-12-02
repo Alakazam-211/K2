@@ -1281,9 +1281,33 @@
       "view": "general-send-confirm-member"
     },
     {
+      "file": "general-send-confirm-older-client__approved__stored.json",
+      "form": "stored",
+      "sha256": "95d4dea466c35909b123980a79b3b96755512395837d5b76e1752713774ef616",
+      "state": "approved",
+      "transport": "doc",
+      "view": "general-send-confirm-older-client"
+    },
+    {
+      "file": "general-send-confirm-older-client__denied__stored.json",
+      "form": "stored",
+      "sha256": "4e82e10cd5f9a5e1cb6453dcf891510ded735f7bfd9850907a70e4017239fb5f",
+      "state": "denied",
+      "transport": "doc",
+      "view": "general-send-confirm-older-client"
+    },
+    {
+      "file": "general-send-confirm-older-client__pending__stored.json",
+      "form": "stored",
+      "sha256": "a5d766520ac588cce802fd243b4781b48a6c8b11d806a0a7a376964a38947b31",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-send-confirm-older-client"
+    },
+    {
       "file": "general-send-confirm__approved__cards3.json",
       "form": "cards3",
-      "sha256": "f0312c88404d05f363bda307e2b5a2c7b3b048ed15aad7cd42d0437974acf7ab",
+      "sha256": "a9c290e150b81f2fac733ce960441b0973339ef1bd785e618a80154dcfbf695b",
       "state": "approved",
       "transport": "doc",
       "view": "general-send-confirm"
@@ -1291,7 +1315,7 @@
     {
       "file": "general-send-confirm__denied__cards3.json",
       "form": "cards3",
-      "sha256": "9a71bbc994265da6ea33753cd6fae1509c569a0382397918ee4bc8e90a452c40",
+      "sha256": "8f9fecb8fa437f387475f1ab13443fb369b894379b9f69d631f89f046bb9818c",
       "state": "denied",
       "transport": "doc",
       "view": "general-send-confirm"
@@ -1299,7 +1323,7 @@
     {
       "file": "general-send-confirm__pending__cards3.json",
       "form": "cards3",
-      "sha256": "698ff6570c76a07065f5e259122401e0c128503ff8158c2e6798c97b92d119d6",
+      "sha256": "8ff487ca7acc8bf0fc4ffe951a46473b956c46ec5546db77e46532365d22fb96",
       "state": "pending",
       "transport": "doc",
       "view": "general-send-confirm"

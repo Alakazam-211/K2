@@ -33,7 +33,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use k2_client::k5_bridge::version::{accept_min_receiver, meets_floor, MemFloor, Version};
+use k2_client::k5_bridge::version::{accept_min_receiver, MemFloor, Version};
+#[cfg(any(target_os = "macos", test))] // receiver_version_ok's, which only the macOS path calls
+use k2_client::k5_bridge::version::meets_floor;
 use serde::Serialize;
 use tauri::Emitter;
 

@@ -95,7 +95,6 @@ const MEMBER_SHOWN: SettingsSection[] = [
   'llm-tokens',
   'agents',
   'terminal',
-  'keybindings',
   'wake-scheduler',
   'jobs',
   'timer',

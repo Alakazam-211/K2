@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Settings split, routing: with the profile panel's switch on, a link to a
-// page the panel holds (Home Sync, Themes, Voice, Accessibility, Gardens,
+// page the panel holds (Home Sync, Themes, Voice, Key Bindings, Accessibility, Gardens,
 // Profile) opens the panel at that page; with it off, the cog as before.
 // Every other page (General, Terminal, Compute, Connected Servers, …) opens
 // the cog, whole, as before the split, and so does "Add a server…". ⌘,
@@ -61,6 +61,7 @@ const MOVED: Array<[SettingsSection, string]> = [
   ['homes-sync', 'home-sync'],
   ['styles', 'themes'],
   ['voice', 'voice'],
+  ['keybindings', 'keybindings'],
   ['permissions', 'accessibility'],
   ['zen-gardens', 'gardens'],
   ['zen-widget-data', 'gardens'],
@@ -70,7 +71,7 @@ const MOVED: Array<[SettingsSection, string]> = [
 /** The pages the panel held before Client Preferences: the cog's again.
  *  Voice Rooms is the cog's too (only its Join muted row is the panel's). */
 const BACK: SettingsSection[] = [
-  'general', 'terminal', 'keybindings', 'projects',
+  'general', 'terminal', 'projects',
   'compute', 'multiplayer', 'connections', 'app-approvals', 'voice-rooms',
 ]
 

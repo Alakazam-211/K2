@@ -28,6 +28,7 @@ import {
 import { KEY_CHIP, KEY_CHIP_REST, KeyChip } from '../shared/KeyChip'
 import { AccessSheet, FailedNote } from './AccessDialogs'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { keybindingsOnDevice } from '@/lib/local-keybindings'
 
 /** prd-zen-mode-v1 Z30/Z56: the Zen escape chord is fixed (the native menu
  *  accelerator on macOS, a capture listener elsewhere). Shown here as taken;
@@ -161,7 +162,7 @@ export function KeybindingsSection(): React.JSX.Element {
       <header className="min-w-0">
         <h2 className="type-title text-[var(--color-text-primary)]">Key Bindings</h2>
         <p className={SETTING_ROW_HINT}>
-          Shortcuts for {PRODUCT_NAME}, saved on this server. Click a shortcut and press the new keys; it saves at once. Escape cancels.
+          Shortcuts for {PRODUCT_NAME}, {keybindingsOnDevice() ? 'kept on this device. They’re the same on every server.' : 'saved on this server.'} Click a shortcut and press the new keys; it saves at once. Escape cancels.
         </p>
       </header>
 

@@ -55,6 +55,7 @@ import { onActiveHostChange } from '@/stores/connect-host'
 import { onDaemonConnected } from '@/lib/daemon-reconnect'
 import { setControlHostFallback } from '@/lib/control-hosts'
 import { routeSettingsOpen } from '@/components/Settings/settings-open-route'
+import { effectiveKeybindings, followKeybindings, keybindingsFrom, saveKeybindings } from '@/lib/local-keybindings'
 import {
   clampCompletionSoundVolume,
   normalizeCompletionSound,
@@ -597,7 +598,7 @@ async function persistAndApply(
   const result = await settingsUpdate(updates)
   set({
     terminal: result.terminal,
-    keybindings: normalizeKeybindings(result.keybindings),
+    keybindings: keybindingsFrom(normalizeKeybindings(result.keybindings)),
     projectSettings: result.projectSettings ?? {},
     defaultAgent: result.defaultAgent ?? 'claude',
     // Always on — ignore any stale false from disk / remote hosts.
@@ -650,7 +651,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   generalSubTab: null,
   projectsPage: null,
   terminal: { ...DEFAULT_TERMINAL },
-  keybindings: {},
+  keybindings: effectiveKeybindings(),
   projectSettings: {},
   agenticSystemsEnabled: true,
   activeWindowHours: DEFAULT_ACTIVE_WINDOW_HOURS,
@@ -744,7 +745,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const keybindings = { ...prev, [id]: combo }
     set({ keybindings })
     try {
-      await persistAndApply(set, { keybindings })
+      await saveKeybindings(keybindings, () => persistAndApply(set, { keybindings }))
     } catch (err) {
       console.error('[settings] Failed to persist keybinding:', err)
       set({ keybindings: prev })
@@ -757,7 +758,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     delete keybindings[id]
     set({ keybindings })
     try {
-      await persistAndApply(set, { keybindings })
+      await saveKeybindings(keybindings, () => persistAndApply(set, { keybindings }))
     } catch (err) {
       console.error('[settings] Failed to persist keybinding reset:', err)
       set({ keybindings: prev })
@@ -768,7 +769,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const prev = get().keybindings
     set({ keybindings: {} })
     try {
-      await persistAndApply(set, { keybindings: {} })
+      await saveKeybindings({}, () => persistAndApply(set, { keybindings: {} }))
     } catch (err) {
       console.error('[settings] Failed to persist keybindings reset:', err)
       set({ keybindings: prev })
@@ -1066,7 +1067,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const result = await settingsReset()
     set({
       terminal: result.terminal,
-      keybindings: normalizeKeybindings(result.keybindings),
+      keybindings: keybindingsFrom(normalizeKeybindings(result.keybindings)),
       projectSettings: result.projectSettings ?? {},
       ownerDisplayName: result.ownerDisplayName ?? '',
       allowRemoteInstruct: result.allowRemoteInstruct ?? false,
@@ -1133,7 +1134,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     migrateStyleFromDaemon(result.style)
     set({
       terminal: result.terminal,
-      keybindings: normalizeKeybindings(result.keybindings),
+      keybindings: keybindingsFrom(normalizeKeybindings(result.keybindings)),
       projectSettings: result.projectSettings ?? {},
       defaultAgent: result.defaultAgent ?? 'claude',
       // Always on — ignore any stale false from disk / remote hosts.
@@ -1211,3 +1212,7 @@ onActiveHostChange(() => {
 // The control-host fallback switch, for the Connect calls the app makes
 // itself (lib/control-hosts): follows the focused server's setting.
 useSettingsStore.subscribe((s) => setControlHostFallback(s.controlHostFallback === true))
+
+// Key bindings kept on this device (local-keybindings.ts): another window's
+// edit, or the switch flipping, reaches this window's readers.
+followKeybindings(() => useSettingsStore.getState().keybindings, (keybindings) => useSettingsStore.setState({ keybindings }))

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The Settings cog through the real router, with the profile panel's switch
-// on and off: on, only the panel's pages (Home Sync, Themes, Voice,
+// on and off: on, only the panel's pages (Home Sync, Themes, Voice, Key Bindings,
 // Accessibility, Gardens and Your profile) leave the nav and search, Voice
 // Rooms leaves out only Join muted (the panel's Voice page has it), and
 // every other page renders exactly as it does with the switch off. Confirms
@@ -120,7 +120,7 @@ function drawn(zenGardens: boolean, notifications: boolean): string[] {
 }
 
 /** The panel's pages: all that leaves the cog. */
-const PANEL_WHOLE = ['styles', 'voice', 'homes-sync', 'permissions', 'zen-gardens']
+const PANEL_WHOLE = ['styles', 'voice', 'keybindings', 'homes-sync', 'permissions', 'zen-gardens']
 
 const z3: ConnectHost = {
   id: 'h1',
@@ -177,9 +177,11 @@ describe('the cog with the panel switch on', () => {
     expect(on).not.toContain('your-profile')
     expect(on[0]).toBe('general')
     expect(on).toEqual(off.filter((id) => !PANEL_WHOLE.includes(id)))
-    for (const id of ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer', 'connections']) {
+    for (const id of ['general', 'terminal', 'projects', 'compute', 'multiplayer', 'connections']) {
       expect(on).toContain(id)
     }
+    // Key Bindings are kept on this device: the panel's page, not the cog's.
+    expect(on).not.toContain('keybindings')
   })
 
   it('a cog left at Your profile (no avatar took the link) shows no profile and lands on General', async () => {
@@ -191,7 +193,7 @@ describe('the cog with the panel switch on', () => {
 
   // The owner's shape: the pages the panel gave back render whole, exactly
   // as with the switch off: no server half, no "in your settings" links.
-  it.each<SettingsSection>(['general', 'terminal', 'keybindings', 'compute', 'multiplayer', 'connections'])(
+  it.each<SettingsSection>(['general', 'terminal', 'compute', 'multiplayer', 'connections'])(
     '%s renders the same rows as with the switch off',
     async (section) => {
       await openCog(section, false)

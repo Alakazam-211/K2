@@ -20,6 +20,7 @@ export const COMPUTER_PAGES: ProfilePanelPage[] = [
     page: lazy(() => import('./pages/VoicePage')),
     takes: [{ section: 'voice' }, { section: 'voice-rooms', part: 'join-muted', settingIds: ['voice-rooms.join-muted'] }],
   },
+  { id: 'keybindings', group: 'computer', label: 'Key Bindings', page: lazy(() => import('./pages/KeybindingsPage')), takes: [{ section: 'keybindings' }] },
   {
     id: 'accessibility',
     group: 'computer',

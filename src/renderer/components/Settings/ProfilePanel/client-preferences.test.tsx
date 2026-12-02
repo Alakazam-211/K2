@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // The profile panel's Client Preferences (the owner's shape, 12-02): only
-// Home Sync, Themes, Voice (with Voice Rooms' Join muted), Accessibility
-// and Gardens, kept on this computer whichever server the window is on. A
+// Home Sync, Themes, Voice (with Voice Rooms’ Join muted), Key Bindings,
+// Accessibility and Gardens, kept on this computer whichever server the window is on. A
 // client without Accessibility or Gardens skips them. Every other page is
 // the Settings cog's again, and there is no Across your servers group.
 
@@ -48,6 +48,7 @@ vi.mock('../sections/VoiceSection', async (orig) => ({
   ...(await orig<typeof import('../sections/VoiceSection')>()),
   VoiceSection: () => <div data-testid="voice-stub" />,
 }))
+vi.mock('./pages/KeybindingsPage', () => ({ default: () => <div data-testid="keybindings-stub" /> }))
 vi.mock('./pages/AccessibilityPage', () => ({ default: () => <div data-testid="accessibility-stub" /> }))
 vi.mock('./pages/GardensPage', () => ({ default: () => <div data-testid="gardens-stub" /> }))
 
@@ -55,6 +56,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ProfilePanel from './ProfilePanel'
 import { COMPUTER_GROUP_LABEL } from './profile-panel-pages'
 import { panelTargetFor } from '../settings-open-router'
+import { COMPUTER_PAGES } from './pages-computer'
+import { SETTINGS_PLACEMENT } from '../settings-placement'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -80,6 +83,7 @@ const ALL: Array<[string, string]> = [
   ['home-sync', 'Home Sync'],
   ['themes', 'Themes'],
   ['voice', 'Voice'],
+  ['keybindings', 'Key Bindings'],
   ['accessibility', 'Accessibility'],
   ['gardens', 'Gardens'],
 ]
@@ -89,7 +93,7 @@ describe('Client Preferences', () => {
     expect(COMPUTER_GROUP_LABEL).toEqual({ title: 'Client Preferences', hint: "Kept on this computer, whichever server you're on." })
   })
 
-  it('lists exactly Home Sync, Themes, Voice, Accessibility and Gardens, under that name; no Across group', () => {
+  it('lists exactly Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens, under that name; no Across group', () => {
     const panel = open()
     const group = panel.querySelector<HTMLElement>('[data-profile-group="computer"]')!
     expect(group.firstElementChild?.textContent).toBe('Client Preferences')
@@ -102,6 +106,7 @@ describe('Client Preferences', () => {
     }
     // Their links land on them.
     expect(panelTargetFor('permissions')).toEqual({ pageId: 'accessibility' })
+    expect(panelTargetFor('keybindings')).toEqual({ pageId: 'keybindings' })
     expect(panelTargetFor('zen-gardens')).toEqual({ pageId: 'gardens' })
     expect(panelTargetFor('zen-widget-data')).toEqual({ pageId: 'gardens' })
   })
@@ -119,10 +124,10 @@ describe('Client Preferences', () => {
     expect(panelTargetFor('permissions')).toBeNull()
   })
 
-  it('without either: Home Sync, Themes and Voice', () => {
+  it('without either: Home Sync, Themes, Voice and Key Bindings', () => {
     client.zen = false
     client.permissions = false
-    expect(rows(open()).map(([id]) => id)).toEqual(['home-sync', 'themes', 'voice'])
+    expect(rows(open()).map(([id]) => id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings'])
   })
 
   it('each row opens its page', async () => {
@@ -131,12 +136,23 @@ describe('Client Preferences', () => {
       ['home-sync', 'home-sync-stub'],
       ['themes', 'themes-stub'],
       ['voice', 'voice-stub'],
+      ['keybindings', 'keybindings-stub'],
       ['accessibility', 'accessibility-stub'],
       ['gardens', 'gardens-stub'],
     ]) {
       act(() => void fireEvent.click(panel.querySelector(`[data-profile-nav="${id}"]`) as HTMLElement))
       expect(await screen.findByTestId(stub)).not.toBeNull()
     }
+  })
+})
+
+describe('takes', () => {
+  it('every whole page a Client Preferences page takes is one the placement map sends to it', () => {
+    for (const take of COMPUTER_PAGES.flatMap((p) => p.takes ?? []).filter((t) => !t.part)) {
+      const place = SETTINGS_PLACEMENT[take.section]
+      expect([take.section, place?.side, place?.side === 'panel' ? place.group : null]).toEqual([take.section, 'panel', 'computer'])
+    }
+    expect(COMPUTER_PAGES.find((p) => p.id === 'keybindings')?.takes).toEqual([{ section: 'keybindings' }])
   })
 })
 

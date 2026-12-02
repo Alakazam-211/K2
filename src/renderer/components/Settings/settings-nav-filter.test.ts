@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The Settings cog while the profile panel's switch is on: what the panel
-// has whole (Home Sync, Themes, Voice, Accessibility, Gardens) leaves the
+// has whole (Home Sync, Themes, Voice, Key Bindings, Accessibility, Gardens) leaves the
 // cog's nav and search, and every other page stays in the cog, whole. With
 // the switch off everything is handed back as it was.
 
@@ -37,9 +37,9 @@ function leafIds(nav: Nav): string[] {
   return nav.flatMap((b) => (b.kind === 'item' ? [b.id] : b.items.map((i) => i.id ?? `soon:${i.label}`)))
 }
 
-const WHOLE: SettingsSection[] = ['styles', 'voice', 'homes-sync', 'permissions', 'zen-gardens']
+const WHOLE: SettingsSection[] = ['styles', 'voice', 'keybindings', 'homes-sync', 'permissions', 'zen-gardens']
 /** The pages the panel held before Client Preferences: the cog's again. */
-const BACK: SettingsSection[] = ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer', 'connections', 'voice-rooms']
+const BACK: SettingsSection[] = ['general', 'terminal', 'projects', 'compute', 'multiplayer', 'connections', 'voice-rooms']
 
 describe('the cog with the panel off', () => {
   it('hands the nav back untouched: the same list, every page', () => {
@@ -57,7 +57,7 @@ describe('the cog with the panel off', () => {
 })
 
 describe('the cog with the panel on', () => {
-  it('leaves only Home Sync, Themes, Voice, Accessibility and Gardens out of the nav, and keeps every other page in order', () => {
+  it('leaves only Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens out of the nav, and keeps every other page in order', () => {
     const nav = settingsNav({ zenGardens: true, notifications: true })
     const before = leafIds(nav)
     const after = leafIds(visibleSettingsNav(nav, { panelOn: true }))
@@ -85,7 +85,7 @@ describe('the cog with the panel on', () => {
     expect(kept).toEqual(back.map((e) => e.id))
   })
 
-  it('Client Preferences lists Home Sync, Themes, Voice, Accessibility and Gardens, in that order', () => {
-    expect(COMPUTER_PAGES.map((p) => p.id)).toEqual(['home-sync', 'themes', 'voice', 'accessibility', 'gardens'])
+  it('Client Preferences lists Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens, in that order', () => {
+    expect(COMPUTER_PAGES.map((p) => p.id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings', 'accessibility', 'gardens'])
   })
 })

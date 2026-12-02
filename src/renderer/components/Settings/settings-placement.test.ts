@@ -80,14 +80,14 @@ describe('settings placement', () => {
     expect(rooms?.side === 'cog' && rooms.parts?.find((x) => x.part === 'join-muted')).toMatchObject({ side: 'panel', group: 'computer' })
   })
 
-  it('Client Preferences is Home Sync, Themes, Voice, Accessibility and Gardens; the rest is the cog’s, whole', () => {
+  it('Client Preferences is Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens; the rest is the cog’s, whole', () => {
     const computer = Object.entries(SETTINGS_PLACEMENT)
       .filter(([, p]) => p?.side === 'panel' && p.group === 'computer')
       .map(([id]) => id)
       .sort()
-    expect(computer).toEqual(['homes-sync', 'permissions', 'styles', 'voice', 'zen-gardens', 'zen-widget-data'])
+    expect(computer).toEqual(['homes-sync', 'keybindings', 'permissions', 'styles', 'voice', 'zen-gardens', 'zen-widget-data'])
     const back: SettingsSection[] = [
-      'general', 'terminal', 'keybindings', 'projects', 'dictation-lab',
+      'general', 'terminal', 'projects', 'dictation-lab',
       'compute', 'multiplayer', 'connections', 'app-approvals',
     ]
     for (const id of back) {

@@ -89,7 +89,7 @@ describe('the results', () => {
     // and the Profile group's, nothing of the pages that came back.
     const panelSections = new Set(found.filter((e) => e.panelPage).map((e) => e.section))
     for (const id of ['homes-sync', 'styles', 'voice']) expect(panelSections.has(id as never), id).toBe(true)
-    for (const id of ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer', 'connections', 'app-approvals']) {
+    for (const id of ['general', 'terminal', 'projects', 'compute', 'multiplayer', 'connections', 'app-approvals']) {
       expect(panelSections.has(id as never), id).toBe(false)
     }
     // Voice Rooms: Join muted is the panel's Voice page; the rooms the cog's.

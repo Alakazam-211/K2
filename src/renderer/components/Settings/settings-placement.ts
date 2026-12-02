@@ -92,7 +92,8 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   // Editors / Fonts
   terminal: cog('member'),
   'code-editor': cog('member'),
-  keybindings: cog('member'),
+  // Kept on this device, the same on every server (lib/local-keybindings.ts).
+  keybindings: panel('computer'),
   editors: cog('member'),
   // Logs
   'wake-scheduler': cog('member'),

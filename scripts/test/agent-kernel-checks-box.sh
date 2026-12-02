@@ -550,7 +550,7 @@ PY
                 run mount -t tmpfs -o size=64k,mode=0700 k2-kpack-cover /sys/fs/bpf || { sed -i '/^bpffs_covered=/d' "$BACKUP/notes.env"; echo "SKIP: the cover mount failed"; exit 12; }
                 echo "/sys/fs/bpf is now: $(stat -f -c %T /sys/fs/bpf)" ;;
             off) if grep -q '^bpffs_covered=1' "$BACKUP/notes.env" 2>/dev/null; then
-                    if [ "$(findmnt -n -o SOURCE -T /sys/fs/bpf)" = k2-kpack-cover ]; then run umount /sys/fs/bpf; fi
+                    for _ in 1 2 3; do grep -q " /sys/fs/bpf .* - tmpfs k2-kpack-cover " /proc/self/mountinfo || break; run umount /sys/fs/bpf; done
                     sed -i '/^bpffs_covered=/d' "$BACKUP/notes.env"
                  fi
                  echo "/sys/fs/bpf is now: $(stat -f -c %T /sys/fs/bpf)" ;;

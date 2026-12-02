@@ -513,7 +513,7 @@ fn session_exists_live_or_durable(session_id: &str) -> bool {
 ///   `k2 talk` never inject `[from <uuid>]` into a chat.
 pub fn format_message(from: &str, text: &str, command: &str) -> String {
     let sender = stamp_name(from, "external");
-    let text = &quote_stamp_lines(text);
+    let text = &quote_stamp_lines(&clean_person_text(text));
     // thread-context-v1: K2's own line rides on its own line BEFORE the
     // stamp, never inside it (see [`command_with_lead_line`]).
     if let Some((cmd, lead)) = command.split_once(LEAD_LINE_SEP) {
@@ -601,7 +601,7 @@ pub fn format_message_user_with_command(
     command: &str,
 ) -> Result<String, String> {
     let sender = stamp_name(from, "owner");
-    let text = &quote_stamp_lines(text);
+    let text = &quote_stamp_lines(&clean_person_text(text));
     match normalize_composer_slash_command(command)? {
         None => Ok(format!("[from {sender}] {text}")),
         Some(cmd) => Ok(format!("{cmd} [from {sender}] {text}")),
@@ -735,7 +735,7 @@ pub fn quote_guest_lines(text: &str) -> String {
 pub fn format_sender(sender: Sender<'_>, text: &str, command: &str) -> String {
     match sender {
         Sender::Named(from) => format_message(from, text, command),
-        Sender::Guest(label) => format!("[{label}] {text}"),
+        Sender::Guest(label) => format!("[{label}] {}", clean_person_text(text)),
         Sender::Postal(label) => {
             format!("[{label}]\n{}", quote_every_line(&crate::overlay_routes::strip_untrusted_controls(&sanitize_inject_text(text))))
         }
@@ -809,6 +809,23 @@ fn is_uuid_shape(s: &str) -> bool {
 /// get the same protection.
 pub fn sanitize_inject_text(text: &str) -> String {
     text.chars().filter(|&c| c != '\u{1b}').collect()
+}
+
+/// A person's, guest's or agent's words as they are typed into a session
+/// (0.46.20): no escape or other control character but line breaks and
+/// tabs (`\r\n` and a lone `\r` become `\n`), and no direction-override
+/// or invisible character.
+pub fn clean_person_text(text: &str) -> String {
+    let unified = text.replace("\r\n", "\n").replace('\r', "\n");
+    let no_esc = sanitize_inject_text(&unified);
+    no_esc.split('\t').map(crate::overlay_routes::strip_untrusted_controls).collect::<Vec<_>>().join("\t")
+}
+
+/// [`clean_person_text`] on one line: text K2 puts inside a line of its own
+/// (a notice) gets no line break of its own either.
+pub fn clean_inline(text: &str) -> String {
+    let one_line: String = text.chars().map(|c| if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
+    clean_person_text(&one_line).replace('\t', " ")
 }
 
 /// A line a Voice & Chat only login sent (security review M4): its stamp
@@ -1883,7 +1900,14 @@ pub(crate) fn deliver_heartbeat_wake(
 /// same serialized inject + submit as a `k2 msg` live delivery. Never
 /// wakes, records no Chatter, starts no Thread turn, is not stored.
 pub(crate) fn inject_notice(live: &session_lookup::LiveSession, line: &str) -> bool {
-    matches!(inject_and_submit(live, line), InjectOutcome::Delivered)
+    matches!(inject_and_submit(live, &notice_payload(line)), InjectOutcome::Delivered)
+}
+
+/// What a notice types in (0.46.20): one clean line ([`clean_inline`]); a
+/// notice can carry a name a person chose (a chat's new address) or a file
+/// name.
+pub(crate) fn notice_payload(line: &str) -> String {
+    clean_inline(line)
 }
 
 /// This workspace's newest tab row for a sidecar conversation (its pane

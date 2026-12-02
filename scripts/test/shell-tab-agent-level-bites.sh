@@ -702,5 +702,34 @@ bite "H: a dismiss or deny reason is typed in uncleaned" "$S/permission/inject.r
     '    reason.trim().to_string()' \
     "a_reason_is_typed_in_clean"
 
+
+# ── I: a person's or guest's words are typed in clean ──
+bite "I: the cleaner keeps control characters" "$S/workspace_msg.rs" \
+    'no_esc.split('\''\t'\'').map(crate::overlay_routes::strip_untrusted_controls)' \
+    'no_esc.split('\''\t'\'').map(str::to_string)' \
+    "a_named_message_is_typed_in_clean"
+bite "I: a named message is typed in uncleaned" "$S/workspace_msg.rs" \
+    'let sender = stamp_name(from, "external");
+    let text = &quote_stamp_lines(&clean_person_text(text));' \
+    'let sender = stamp_name(from, "external");
+    let text = &quote_stamp_lines(text);' \
+    "a_named_message_is_typed_in_clean"
+bite "I: a composer message is typed in uncleaned" "$S/workspace_msg.rs" \
+    'let sender = stamp_name(from, "owner");
+    let text = &quote_stamp_lines(&clean_person_text(text));' \
+    'let sender = stamp_name(from, "owner");
+    let text = &quote_stamp_lines(text);' \
+    "a_composer_message_is_typed_in_clean"
+bite "I: a guest's words are typed in uncleaned" "$S/workspace_msg.rs" \
+    'Sender::Guest(label) => format!("[{label}] {}", clean_person_text(text)),' \
+    'Sender::Guest(label) => format!("[{label}] {}", text),' \
+    "a_guests_words_are_typed_in_clean"
+bite "I: a notice is typed in uncleaned" "$S/workspace_msg.rs" \
+    'pub(crate) fn notice_payload(line: &str) -> String {
+    clean_inline(line)' \
+    'pub(crate) fn notice_payload(line: &str) -> String {
+    line.to_string()' \
+    "a_notice_is_typed_in_as_one_clean_line"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

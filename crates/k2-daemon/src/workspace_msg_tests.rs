@@ -2268,3 +2268,37 @@ fn first_prompt_unknown_tool_gets_its_hello_after_the_old_wait_but_never_into_th
     ready.0.kill();
     menu.0.kill();
 }
+
+/// 0.46.20: a person's, guest's or agent's words reach a session without
+/// control, escape, direction-override or invisible characters (line
+/// breaks and tabs stay), whichever builder types them in.
+const DIRTY: &str = "a\x1b[201~b\r\nc\x03d\x07e\u{202e}f\u{200b}g\th";
+
+fn assert_clean(what: &str, s: &str) {
+    assert!(!s.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{202e}' | '\u{200b}')), "{what}: {s:?}");
+    assert!(s.contains("[201~b\nc") && s.contains("g\th"), "{what} keeps the words, line breaks and tabs: {s:?}");
+}
+
+#[test]
+fn a_named_message_is_typed_in_clean() {
+    assert_clean("format_message", &format_message("ada", DIRTY, ""));
+    assert_clean("format_sender named", &format_sender(Sender::Named("ada"), DIRTY, ""));
+}
+
+#[test]
+fn a_guests_words_are_typed_in_clean() {
+    assert_clean("format_sender guest", &format_sender(Sender::Guest("guest x"), DIRTY, ""));
+}
+
+#[test]
+fn a_composer_message_is_typed_in_clean() {
+    assert_clean("composer", &format_message_user_with_command("ada", DIRTY, "").expect("plain"));
+}
+
+#[test]
+fn a_notice_is_typed_in_as_one_clean_line() {
+    let s = notice_payload(&crate::chat_routes::rename_notice_line("old", &format!("new{DIRTY}")));
+    assert!(!s.chars().any(|c| c.is_control() || matches!(c, '\u{202e}' | '\u{200b}')), "{s:?}");
+    assert!(s.starts_with("[k2] This chat's address is now new"), "{s:?}");
+}
+

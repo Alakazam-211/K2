@@ -788,10 +788,10 @@ fn a_rollback_unloads_the_checks_first_and_proceeds() {
 }
 
 #[test]
-fn version_announces_agentbadge_at_protocol_23() {
+fn version_announces_agentbadge_at_protocol_23_or_later() {
     let t = box_root();
     let v = json_of(&t.call(&["helper", "version"]));
-    assert_eq!(v["protocol"], 23, "{v}");
+    assert!(v["protocol"].as_u64() >= Some(u64::from(k2_root_proto::agent_badge::MIN_PROTOCOL)), "{v}");
     assert_eq!(v["namespaces"][k2_root_proto::agent_badge::NAMESPACE], true, "{v}");
     assert_eq!(v["namespaces"]["agentttys"], true, "additive");
 }

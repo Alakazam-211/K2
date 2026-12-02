@@ -214,7 +214,7 @@ bite "root T-S12: a rollback without the unload" crates/k2-root-helper/src/core.
 bite "root: helper version without namespaces.agentbadge" crates/k2-root-helper/src/core.rs \
     ', "agentbadge": crate::agents_badge::announces()});' \
     '});' \
-    "version_announces_agentbadge_at_protocol_23" k2-root-helper
+    "version_announces_agentbadge_at_protocol_23_or_later" k2-root-helper
 bite "root MUST-1a: a failed state write after enrolment only unenrols" "$H" \
     "        return fail(&mut s, Off::new(Reason::Unloaded, \"the helper's state can't be written\"));" \
     "        ctx.badge.unenrol(ctx, scope, Some(minor));

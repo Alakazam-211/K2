@@ -80,6 +80,7 @@ import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
 import { NAV_HOME_SERVER_KEY, modeForSpot, swapTarget, useNavModeStore } from '@/stores/nav-mode'
 import { INITIAL_STATUS, useHomesSyncStatus } from '@/lib/homes-sync/runner'
+import { usePresenceStore } from '@/stores/presence'
 
 const studio: ConnectHost = {
   id: 'studio',
@@ -313,5 +314,60 @@ describe('no sync badge on the Chats tab', () => {
       expect(Array.from(tab.children).map((c) => c.tagName.toLowerCase())).toEqual(['svg'])
       cleanup()
     }
+  })
+})
+
+describe('the picker’s neck (top-bar-merge.ts)', () => {
+  const pull = (root: ParentNode): string => (root.querySelector('[data-nav-group]') as HTMLElement).style.getPropertyValue('--k2-nav-cluster-gap')
+
+  it('Server pulls the tabs to the neck’s gap from the picker; Home (no picker) keeps the cluster’s gap', () => {
+    setup('agents')
+    const { container, unmount } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(container.querySelector('[data-testid="server-switcher-trigger"]')).not.toBeNull()
+    expect(pull(container)).toBe('14px')
+    unmount()
+    setup('home')
+    const home = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(pull(home.container)).toBe('')
+  })
+})
+
+describe('the people bubble (in place of ⋯)', () => {
+  const person = (name: string, role = 'member') =>
+    ({ user: name, role, windowCount: 1, connectedAt: 0, workspaces: [] }) as unknown as ReturnType<typeof usePresenceStore.getState>['roster'][number]
+  afterEach(() => {
+    act(() => usePresenceStore.setState({ roster: [], supported: false }))
+  })
+
+  it('Server, with someone else here: the faces in their own bubble after the tabs, no ⋯; a click opens the people', () => {
+    setup('agents')
+    act(() => usePresenceStore.setState({ roster: [person('rosson', 'owner'), person('alice'), person('bo'), person('cy'), person('di')], supported: true }))
+    const { container, getByText } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(container.querySelector('[data-nav-more]')).toBeNull()
+    const bubble = container.querySelector('[data-nav-people]') as HTMLElement
+    expect(bubble).not.toBeNull()
+    expect(bubble.getAttribute('data-material')).toBe('frost')
+    // Right after the tabs, the neck's pull on it.
+    expect(bubble.previousElementSibling?.hasAttribute('data-nav-group')).toBe(true)
+    expect(bubble.style.getPropertyValue('--k2-nav-cluster-gap')).toBe('14px')
+    // Three faces, then +2.
+    expect(bubble.querySelectorAll('[data-presence-more]')).toHaveLength(1)
+    expect(bubble.querySelector('[data-presence-more]')?.getAttribute('data-presence-more')).toBe('2')
+    const button = bubble.querySelector('button') as HTMLButtonElement
+    expect(button.getAttribute('aria-label')).toBe('People here (5)')
+    fireEvent.click(button)
+    expect(getByText('Connected users')).toBeTruthy()
+  })
+
+  it('alone, or in Home: no bubble', () => {
+    setup('agents')
+    act(() => usePresenceStore.setState({ roster: [person('rosson', 'owner')], supported: true }))
+    const alone = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(alone.container.querySelector('[data-nav-people]')).toBeNull()
+    alone.unmount()
+    setup('home')
+    act(() => usePresenceStore.setState({ roster: [person('rosson', 'owner'), person('alice')], supported: true }))
+    const home = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(home.container.querySelector('[data-nav-people]')).toBeNull()
   })
 })

@@ -37,6 +37,7 @@ import NavTitle, { NavServerCrumb } from './NavTitle'
 import ServerSwitcher from './ServerSwitcher'
 import TopBarPipe from './TopBarPipe'
 import { ProfileAvatarFace } from './ProfileAvatar'
+import { navNeckStyle } from './top-bar-merge'
 import { PENDING_TOOL_ATTR, lastBarToolsRoom, notePendingBarGone, watchServerSwaps } from './pending-bar'
 
 watchServerSwaps()
@@ -93,6 +94,7 @@ export function PendingNavLeft({ host }: { host?: ConnectHost } = {}): React.JSX
         data-nav-group={oneServer ? 'one' : mode}
         data-nav-pending=""
         className={PAGE_TABS_CAPSULE_CLASS}
+        style={navNeckStyle(!homeNow)}
       >
         {tabs.map((tab) => {
           const Icon = NAV_TAB_ICONS[tab]

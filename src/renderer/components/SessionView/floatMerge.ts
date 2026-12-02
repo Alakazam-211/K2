@@ -125,17 +125,20 @@ export function maskPad(k: number, shadow: MergeShadow | null): number {
  *   (`inset 0 1px 0`);
  * - shadow: a soft drop outside it, when asked for.
  */
-export function renderMergeMasks(o: {
+export type MergeMaskInput = {
   width: number
   height: number
   scale: number
-  /** The piece that flows into the others; none: plain min throughout. */
-  plate: GlassShape | null
+  plate: GlassShape
   others: GlassShape[]
   k?: number
   edge?: number
   shadow?: MergeShadow | null
-}): MergeMasks | null {
+}
+/** With no plate: a plain min throughout (every piece keeps its outline). */
+export function renderMergeMasks(o: Omit<MergeMaskInput, 'plate'> & { plate: GlassShape | null }): MergeMasks | null
+export function renderMergeMasks(o: MergeMaskInput): MergeMasks | null
+export function renderMergeMasks(o: Omit<MergeMaskInput, 'plate'> & { plate: GlassShape | null }): MergeMasks | null {
   const { width, height, plate, others } = o
   const k = o.k ?? MERGE_K
   const edgeW = o.edge ?? 0.5

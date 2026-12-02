@@ -6,22 +6,22 @@
 // this cluster holds the one that shows.
 //
 //   Home:    [toggle] [Chats Projects Tickets Mail Gardens]
-//   Server:  [toggle] [picker ⌄] [Agents Projects Tickets Library Org ⚙] [⋯]
+//   Server:  [toggle] [picker ⌄] [Agents Projects Tickets Library Org ⚙] [people]
 //   One server (no toggle): [picker ⌄] [Chats Agents Projects Tickets Mail
-//            Library Org Gardens ⚙] [⋯]
+//            Library Org Gardens ⚙] [people]
 //
 // Gardens isn't a page: Zen covers the whole window, bar included. Its tab
 // enters Zen, as the ensō did, so it is never the selected tab.
-// ⋯ holds "People here", only while someone else is on the server.
+// [people] is the faces of the others on the server, only while someone
+// else is there (NavPeopleBubble); a click opens People here.
 // Until Home's pages merge every server, Home's Projects, Tickets and Mail
 // open today's pages for this window's server and say "Across servers soon".
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { usePageViewStore, isRoomPage } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
-import { usePresenceStore, shouldShowRoster } from '@/stores/presence'
 import { modeForSpot, useNavModeStore, type NavMode, type NavSpot } from '@/stores/nav-mode'
 import { openableHosts } from '@/lib/voice-chat-only'
 import { LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
@@ -33,19 +33,16 @@ import { ZEN_CHORD_LABEL } from '@/lib/zen/zen-shortcut'
 import { ZEN_ICON_CHOICE } from '@/lib/zen/zen-icon'
 import { ZenIcon } from '@/components/Zen/ZenIcon'
 import { FEATURE_ICONS } from '@/components/icons/feature-icons'
-import { MoreIcon, type K2IconProps } from '@/components/icons/K2Icons'
-import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
-import { useBrowserOverlay } from '@/lib/browser-overlay'
-import PresenceModal from '@/components/Presence/PresenceModal'
-import { PictureScopeContext } from '@/contexts/PictureScopeContext'
+import type { K2IconProps } from '@/components/icons/K2Icons'
 import { PageTab } from './PageTab'
 import { PAGE_TAB_LABELS, PAGE_TAB_ICON_PX, ORG_CHART_TAB, PAGE_TABS_CAPSULE_CLASS, settingsTabTitle } from './PageTabs'
 import ServerSwitcher from './ServerSwitcher'
 import NavModeToggle from './NavModeToggle'
 import NavTitle from './NavTitle'
-import { useTopBarScope } from './top-bar-scope'
+import NavPeopleBubble from './NavPeopleBubble'
 import { currentSpot, goToSpot, playNavArrival, setNavAvailability, swapNavMode } from './nav-swap'
 import { fadeInAfterPending } from './pending-bar'
+import { navNeckStyle } from './top-bar-merge'
 import './nav-home-server.css'
 
 export type NavTab = NavSpot | 'gardens'
@@ -108,69 +105,6 @@ export function navTabTitle(tab: NavTab, keybindings: Record<string, string>, is
 /** Home's pages that are still one server's for now. */
 const HOME_SOON: readonly NavSpot[] = ['projects', 'feedback', 'mail']
 export const ACROSS_SERVERS_SOON = 'Across servers soon'
-
-/** Server's ⋯: People here, while someone else is on the server. */
-function NavPeopleMore(): React.JSX.Element | null {
-  const roster = usePresenceStore((s) => s.roster)
-  const supported = usePresenceStore((s) => s.supported)
-  const scope = useTopBarScope(false).scope
-  const [menu, setMenu] = useState(false)
-  const [modal, setModal] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  const menuBox = useRef<HTMLDivElement>(null)
-  useBrowserOverlay({ active: menu, ref: menuBox, kind: 'menu' })
-  useEffect(() => {
-    if (!menu) return
-    const onDown = (e: MouseEvent): void => {
-      if (!(e.target instanceof Node) || !root.current?.contains(e.target)) setMenu(false)
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setMenu(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [menu])
-  if (!shouldShowRoster(roster, supported)) return null
-  return (
-    <div ref={root} data-nav-more="" className="relative no-drag">
-      <PageTab
-        selected={false}
-        onSelect={() => setMenu((m) => !m)}
-        title="More on this server"
-        ariaLabel="More on this server"
-        aria-haspopup="menu"
-        aria-expanded={menu}
-      >
-        <MoreIcon size={PAGE_TAB_ICON_PX} />
-      </PageTab>
-      {menu && (
-        <div ref={menuBox} {...floatMaterial('menu')} {...MENU_LIST} role="menu" className="absolute left-0 top-7 z-50 min-w-[180px] rounded-[var(--radius-box)] border border-[var(--color-border)] bg-[var(--color-bg)] py-1 text-[12px] shadow-[var(--shadow-3)]">
-          <button
-            type="button"
-            role="menuitem"
-            {...MENU_ROW}
-            onClick={() => {
-              setMenu(false)
-              setModal(true)
-            }}
-            className="w-full px-3 py-1.5 text-left text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)]"
-          >
-            People here ({roster.length})
-          </button>
-        </div>
-      )}
-      {modal && (
-        <PictureScopeContext.Provider value={scope}>
-          <PresenceModal onClose={() => setModal(false)} />
-        </PictureScopeContext.Provider>
-      )}
-    </div>
-  )
-}
 
 export interface NavLeftProps {
   projectsBadge: number
@@ -236,7 +170,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
       {/* The real server picker; in Home its trigger hides (the menu still
           opens from ⌘L, which swaps to Server first). */}
       <ServerSwitcher navSlot triggerHidden={homeNow} />
-      <div ref={group} data-material="frost" data-frost-shape="pill" data-page-tabs="" data-nav-group={oneServer ? 'one' : mode} className={PAGE_TABS_CAPSULE_CLASS}>
+      <div ref={group} data-material="frost" data-frost-shape="pill" data-page-tabs="" data-nav-group={oneServer ? 'one' : mode} className={PAGE_TABS_CAPSULE_CLASS} style={navNeckStyle(!homeNow)}>
         {tabs.map((tab) => {
           const Icon = NAV_TAB_ICONS[tab]
           const badge =
@@ -268,7 +202,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
           {ACROSS_SERVERS_SOON}
         </span>
       )}
-      {!homeNow && <NavPeopleMore />}
+      {!homeNow && <NavPeopleBubble />}
       {/* Agents and Chats have TopBar's own title (the room); every other
           bar names its page. */}
       {(settingsOpen || !isRoomPage(page)) && <NavTitle leaf={navTabWords(pageSpot).name} />}

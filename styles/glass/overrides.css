@@ -33,6 +33,12 @@
      Projects nav's top row and the chat's header) are this much shorter,
      so their bottom lines meet the bar's. */
   --tile-edge-width: 1px;
+  /* The top bar's merged glass (TopBar/top-bar-merge.ts): pieces closer
+     than --bar-merge-k melt into one; the page tabs sit --bar-merge-gap
+     from the bubble beside them, so the two meet in a slight neck. Tune
+     live: a change shows on the bar's next redraw. */
+  --bar-merge-k: 30px;
+  --bar-merge-gap: 12px;
 }
 
 /* Every rule below stops at a Garden root ([data-zen-root]): Gardens own

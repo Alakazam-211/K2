@@ -1,0 +1,89 @@
+/* The Home | Server bar's merged glass (TopBarMerge, top-bar-merge.ts).
+   Only drawn with the bar's switch on; Gardens never match. The parts' paint
+   (fill, edge, sheen, drop, the joined bar) is the Thread's (globals.css,
+   "Merged and joined objects"); this file places them in the bar.
+   - Glass: one frosted layer under the picker, the page tabs, the people
+     bubble and the right cluster; the tabs melt into the picker and the
+     people with a slight neck each. The pieces
+     drop their own glass while it's drawn ([data-k2-merged]): while the bar
+     moves (a swap, a resize), with no canvas or in the solid fallback, each
+     keeps its own. The toggle's cards always keep theirs.
+   - Terminal: the picker, the tabs and the people join into one segmented
+     bar ([data-k2-joined]). */
+
+.top-bar-merge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  /* Glass's rim, as the frost's own: a 0.5px edge, no drop (Veil below). */
+  --k2-merge-edge: 0.5px;
+  --k2-merge-shadow-blur: 0px;
+  --k2-merge-shadow-y: 0px;
+}
+.top-bar-merge > [data-k2-merge] { position: absolute; display: none; overflow: visible; }
+.top-bar-merge > [data-k2-merge="glass"] > div {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+.top-bar-merge > [data-k2-merge="glass"] > div[hidden] { display: none; }
+/* Veil: the frost's even edge along the merged outline (a 1px band in the
+   edge colour, as the phone draws it), its lift under it, no light catch. */
+html[data-style="glass"][data-palette="veil"] .top-bar-merge:not([data-zen-root] *) {
+  --k2-merge-edge: 1px;
+  --k2-merge-shadow-blur: var(--k2-veil-lift-blur);
+  --k2-merge-shadow-y: var(--k2-veil-lift-y);
+  --k2-merge-shadow-paint: var(--k2-veil-lift-color);
+  --k2-merge-sheen-paint: transparent;
+}
+
+/* The layer comes first in the bar; the pieces (and the words beside them)
+   are positioned, so they paint over it. Veil's glass already is. */
+[data-chrome="bar"]:has(.top-bar-merge) :is([data-nav-group], [data-nav-people], [data-top-bar-cluster], [data-nav-scope-note]) { position: relative; }
+
+/* The necks: the tabs sit --bar-merge-gap (a theme token, in each Style's
+   overrides.css) from the picker before them and the people after them.
+   navNeckStyle names the cluster's own gap on the piece after a neck; with
+   no name the margin is 0. The solid fallback keeps today's gap: there is no
+   glass to melt. */
+:is([data-nav-group], [data-nav-people]) {
+  margin-left: calc(var(--bar-merge-gap, 12px) - var(--k2-nav-cluster-gap, var(--bar-merge-gap, 12px)));
+}
+html[data-style="glass"][data-frost="tile"] :is([data-nav-group], [data-nav-people]) { margin-left: 0; }
+
+/* The people bubble (NavPeopleBubble): the tabs' capsule rhythm in Glass,
+   the faces in a 24px pill 3px in from the rim. */
+html[data-style="glass"] [data-nav-people]:not([data-zen-root] *) { padding: 3px; }
+html[data-style="glass"] [data-nav-people] > button:not([data-zen-root] *) { height: 24px; padding-inline: 4px; border-radius: var(--radius-pill); }
+html[data-style="glass"] [data-nav-people] > button:hover:not([data-zen-root] *) { background: var(--k2-float-fill-hover); }
+
+/* ── Glass ─────────────────────────────────────────────────────────────── */
+html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] .top-bar-merge > [data-k2-merge="glass"] { display: block; }
+html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] [data-k2-merge-piece][data-material="frost"]:not([data-zen-root] *) {
+  --material-tint: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] [data-k2-merge-piece][data-material="frost"]:not([data-zen-root] *)::before { content: none; }
+
+/* ── Terminal ──────────────────────────────────────────────────────────── */
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] .top-bar-merge > [data-k2-merge="bar"] { display: block; }
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece] { border-color: transparent; }
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece]:not(button:hover:not(:disabled), [aria-expanded="true"]) { background: transparent; }
+/* The picker is the bar's left end: its hover and open fills follow the
+   bar's cut corners. */
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] button[data-k2-merge-piece][data-nav-picker] {
+  clip-path: polygon(var(--chamfer-control) 0, 100% 0, 100% 100%, var(--chamfer-control) 100%, 0 calc(100% - var(--chamfer-control)), 0 var(--chamfer-control));
+}
+/* The people are its right end: the same, on the right. */
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece][data-nav-people] {
+  clip-path: polygon(0 0, calc(100% - var(--chamfer-control)) 0, 100% var(--chamfer-control), 100% calc(100% - var(--chamfer-control)), calc(100% - var(--chamfer-control)) 100%, 0 100%);
+}

@@ -10,6 +10,14 @@
   --color-accent-text: color-mix(in srgb, var(--color-accent) 94%, black);
 }
 
+/* ── The top bar's joined pieces (TopBar/top-bar-merge.ts) ───────────────
+   Pieces closer than --bar-merge-k join into one segmented bar; the page
+   tabs sit --bar-merge-gap from the bubble beside them. Glass's tokens. */
+[data-style="terminal"] {
+  --bar-merge-k: 30px;
+  --bar-merge-gap: 12px;
+}
+
 /* ── Tab dividers ─────────────────────────────────────────────────────────
    Short dividers between tabs, the top bar's colour and size (a size smaller in
    a split pane's strip), the same rule as Glass. None beside the selected tab,

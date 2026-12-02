@@ -15,6 +15,14 @@
 //! Here `on` names a database the workspace doesn't have, so the answer
 //! is the handler's own `not_found`.
 //!
+//! `compat set` on a layer that is on: the settings that let more callers
+//! reach the App's data on its public host (`compat::routes::
+//! PERSON_ONLY_SETTINGS`) are an Owner's or Admin's to turn on; the App's
+//! own agent, at switch 1 or 2, and a K2 shell tab get `owner_only`, and
+//! turning them back stays open to the agent. The layer's row is written
+//! straight in the table (no Postgres), so a person's `set` answers with
+//! the warning that the standard roles couldn't be counted.
+//!
 //! ISOLATION: a short temp `$HOME`, the test DB. No daemon, no Postgres.
 
 use std::path::{Path, PathBuf};
@@ -146,5 +154,116 @@ async fn an_apps_own_agent_reaches_compat_and_others_get_the_handlers_refusals()
     // A GET on a POST verb stays 405 on the cell, before any handler.
     let (s, _) = uds(&m.sock, "GET", &format!("/cli/app/compat/on?app={app}&db=nodb"), &m.token, None).await;
     assert_eq!(s, 405, "on is POST-only");
+    drop(env);
+}
+
+/// The layer's row for `app`, as `compat on` leaves it (all off), written
+/// straight in the table: turning it on for real needs Postgres.
+fn seed_compat(app: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute(
+        "INSERT INTO app_compat (app_id, database_id, database_name, authenticator_role, authenticator_secret_ref, claims_key_ref, \
+         created_by, created_at, updated_at) VALUES (?1, 'db-1', ?2, ?3, 'ref-pw', 'ref-key', 'test', 1, 1)",
+        rusqlite::params![app, format!("{app}_main"), format!("{app}_main_authenticator")],
+    )
+    .expect("seed compat row");
+}
+
+fn stored(app: &str) -> k2_daemon::apps::compat::door_config::DoorConfig {
+    k2_daemon::apps::compat::door_config::for_app(app).unwrap_or_else(|| panic!("no compat row for {app}"))
+}
+
+/// A `compat set` straight through the App routes as `who` (a login or a
+/// shell tab: callers an agent's cell socket doesn't carry).
+fn set_as(who: k2_daemon::apps::routes::Who, app: &str, key: &str, value: &str) -> (u16, Value) {
+    let body = json!({ "app": app, "key": key, "value": value }).to_string();
+    let r = k2_daemon::apps::routes::handle("/cli/app/compat/set", who, body.as_bytes(), &std::collections::HashMap::new());
+    let status: u16 = r.status.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("status: {}", r.status));
+    (status, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.body)))
+}
+
+/// Each person-only setting: the value that widens it and the one that
+/// turns it back.
+const WIDEN_AND_BACK: &[(&str, &str, &str)] = &[
+    ("service-key-public", "on", "off"),
+    ("anon", "on", "off"),
+    ("unknown-email", "authenticated", "refuse"),
+    ("origins", "https://elsewhere.example", "none"),
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_person_turns_on_a_setting_that_widens_the_public_host() {
+    let env = setup(&[]);
+    let _ = k2_core::db::init_for_tests();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..6];
+    let s1 = seed_ws(&env, &format!("csone{tag}"));
+    let s2 = seed_ws(&env, &format!("cstwo{tag}"));
+    allow_build_only(&s1, true);
+    allow_build_only(&s2, true);
+    k2_core::workspace::settings::set_agents_can_manage_apps_full(&s2.id, true).expect("switch 2");
+    assert_eq!(k2_core::workspace::settings::agents_app_switches(&s1.id), (true, false), "switch 1 only");
+    assert_eq!(k2_core::workspace::settings::agents_app_switches(&s2.id), (true, true), "switch 2 on");
+    let (app1, app2) = (format!("pubone{tag}"), format!("pubtwo{tag}"));
+    seed_app(&s1, &app1);
+    seed_app(&s2, &app2);
+    seed_compat(&app1);
+    seed_compat(&app2);
+    let (c1, c2) = (cell(&s1).await, cell(&s2).await);
+    let set = |app: &str, key: &str, value: &str| json!({ "app": app, "key": key, "value": value });
+
+    // ── the App's own agent, at switch 1 and at switch 2 ──
+    for (label, c, app) in [("switch 1", &c1, &app1), ("switch 2", &c2, &app2)] {
+        let (s, v) = uds(&c.sock, "POST", "/cli/app/compat/set", &c.token, Some(&set(app, "service-key-public", "on"))).await;
+        assert_eq!((s, code(&v)), (403, "owner_only"), "{label}: service-key-public on: {v}");
+        let hint = v["error"]["hint"].as_str().unwrap();
+        assert!(hint.contains("only an Owner or Admin turns this on"), "{label}: {v}");
+        assert!(hint.contains("service-key-public off"), "{label}: says turning it off stays open: {v}");
+        assert!(!stored(app).service_key_public, "{label}: nothing written");
+        let (s, v) = uds(&c.sock, "POST", "/cli/app/compat/set", &c.token, Some(&set(app, "service-key-public", "off"))).await;
+        assert_eq!((s, &v["ok"]), (200, &json!(true)), "{label}: service-key-public off narrows: {v}");
+        assert_eq!(v["compat"]["serviceKeyPublic"], json!(false), "{label}: {v}");
+
+        // The other settings that widen who reaches the App's data on its
+        // public host are held the same way; turning each back passes.
+        for (key, widen, back) in WIDEN_AND_BACK {
+            let (s, v) = uds(&c.sock, "POST", "/cli/app/compat/set", &c.token, Some(&set(app, key, widen))).await;
+            assert_eq!((s, code(&v)), (403, "owner_only"), "{label}: {key} {widen}: {v}");
+            let (s, v) = uds(&c.sock, "POST", "/cli/app/compat/set", &c.token, Some(&set(app, key, back))).await;
+            assert_eq!((s, &v["ok"]), (200, &json!(true)), "{label}: {key} {back}: {v}");
+        }
+        let after = stored(app);
+        assert_eq!(
+            (after.service_key_public, after.anon, after.unknown_email, after.origins.len()),
+            (false, false, k2_daemon::apps::compat::door_config::UnknownEmail::Refuse, 0),
+            "{label}: nothing widened"
+        );
+        // A setting that adds no caller stays the agent's.
+        let (s, v) = uds(&c.sock, "POST", "/cli/app/compat/set", &c.token, Some(&set(app, "max-rows", "500"))).await;
+        assert_eq!((s, &v["compat"]["limits"]["maxRows"]), (200, &json!(500)), "{label}: max-rows: {v}");
+    }
+
+    // ── a K2 shell tab in the App's workspace is agent-level: the same ──
+    let shell = k2_daemon::apps::routes::Who::Shell { project_id: s2.id.clone(), session_id: format!("shell-{tag}") };
+    let (s, v) = set_as(shell.clone(), &app2, "service-key-public", "on");
+    assert_eq!((s, code(&v)), (403, "owner_only"), "shell tab: {v}");
+    assert!(!stored(&app2).service_key_public, "shell tab: nothing written");
+    let (s, v) = set_as(shell, &app2, "service-key-public", "off");
+    assert_eq!((s, &v["ok"]), (200, &json!(true)), "shell tab, off: {v}");
+
+    // ── an Owner login and an Admin login turn it on ──
+    for role in [k2_core::connect_users::Role::Owner, k2_core::connect_users::Role::Admin] {
+        let login = k2_daemon::apps::routes::Who::Login { username: format!("{role:?}{tag}").to_lowercase(), role };
+        let (s, v) = set_as(login.clone(), &app1, "service-key-public", "on");
+        assert_eq!((s, &v["ok"]), (200, &json!(true)), "{role:?} login: {v}");
+        assert!(stored(&app1).service_key_public, "{role:?} login: on");
+        assert!(
+            v["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("the server key is accepted on the public host")),
+            "{role:?} login: the warning: {v}"
+        );
+        let (s, v) = set_as(login, &app1, "service-key-public", "off");
+        assert_eq!((s, &v["ok"]), (200, &json!(true)), "{role:?} login, off: {v}");
+        assert!(!stored(&app1).service_key_public, "{role:?} login: off again");
+    }
     drop(env);
 }

@@ -693,3 +693,60 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     assert_eq!(r.json()["ownerTokenUses"][0]["refused"], 1, "{}", r.body);
     let _ = post(d.port, "/cli/publish/rm", OWNER, json!({"name": "tokbff", "project": ws.id})).await;
 }
+
+/// An agent minting its App's `service` key (the server key on the compat
+/// doors), pinned as it is: another workspace's switch-2 agent naming the
+/// App hears `app_not_found` (by name and by service id); the App's own
+/// switch-2 agent mints it at once, never held, into the vault; and the
+/// Access Audit line names the agent and the scope.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_switch_2_service_key_is_its_own_apps_only_minted_at_once_and_audited() {
+    let env = setup(&[]);
+    let _seen = quiet_alerts();
+    let d = k2_daemon::test_harness::start(OWNER).await;
+    k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    let ws = seed_ws(&env, "svckeymine");
+    let other = seed_ws(&env, "svckeyother");
+    let dir = ws.path.join("crm");
+    std::fs::create_dir_all(&dir).unwrap();
+    let svc = service(&ws, "crm", "node server.mjs", &dir);
+    let other_dir = other.path.join("theirs");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let _other_svc = service(&other, "theirs", "node server.mjs", &other_dir);
+    for w in [&ws, &other] {
+        allow_build_only(w, true);
+        k2_core::workspace::settings::set_agents_can_manage_apps_full(&w.id, true).expect("switch 2");
+        assert_eq!(k2_core::workspace::settings::agents_app_switches(&w.id), (true, true), "switch 2 on");
+    }
+    let (mine, theirs) = (passport(&ws), passport(&other));
+
+    // Another workspace's switch-2 agent: not its App.
+    for app in ["crm", svc.as_str()] {
+        let r = post(d.port, "/cli/app/key/mint", &theirs, json!({"app": app, "scopes": ["service"]})).await;
+        assert_eq!((r.status, r.code()), (404, "app_not_found".to_string()), "{app}: {}", r.body);
+    }
+
+    // The App's own switch-2 agent: minted at once, into the vault.
+    let r = post(d.port, "/cli/app/key/mint", &mine, json!({"app": "crm", "scopes": ["service"]})).await;
+    assert_eq!(r.status, 200, "service at switch 2 is not held: {}", r.body);
+    let v = r.json();
+    assert_eq!(v["via"], "switch-2", "{v}");
+    assert_eq!(v["scopes"], json!(["service"]), "{v}");
+    assert!(v["key"].is_null() && !r.body.contains("k2sk_"), "the agent never sees the key: {v}");
+    assert!(v["delivered"]["vaultSecret"].as_str().is_some_and(|s| !s.is_empty()), "{v}");
+    let key_id = v["id"].as_str().expect("key id").to_string();
+
+    // The Access Audit line: the agent, the App and the scope.
+    let log = std::fs::read_to_string(k2_core::auth_audit::path()).expect("the Access Audit log");
+    let lines: Vec<Value> = log.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("audit line ({e}): {l}"))).collect();
+    let mint: Vec<&Value> = lines.iter().filter(|e| e["event"] == "app-key-mint").collect();
+    assert_eq!(mint.len(), 1, "one mint line (a refused mint writes none): {mint:?}");
+    let who = format!("agent:{}", k2_core::workspace_session_handles::workspace_address_name_shared(&ws.id).expect("handle"));
+    assert_eq!(mint[0]["user"], json!(who), "{:?}", mint[0]);
+    let outcome = mint[0]["outcome"].as_str().expect("outcome");
+    assert!(outcome.starts_with(&format!("ok {key_id} ")), "{outcome}");
+    assert!(outcome.contains(&format!("app={svc} ")), "{outcome}");
+    assert!(outcome.contains(" scopes=service "), "{outcome}");
+    assert!(!outcome.contains("k2sk_"), "never the key: {outcome}");
+    k2_daemon::apps::alerts::set_sink(None);
+}

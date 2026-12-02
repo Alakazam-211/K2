@@ -3,13 +3,17 @@
 //!
 //! People (the owner, an Admin) and the App's own workspace agent with
 //! "Build and run Apps" change the settings; Members read the status. K2 is
-//! a service (R6): risky settings answer with a warning, not a wall.
+//! a service (R6): risky settings answer with a warning, not a wall. The
+//! exception is [`PERSON_ONLY_SETTINGS`]: a setting that lets more callers
+//! reach the App's data on its public host is an Owner's or an Admin's to
+//! turn on, never an agent passport's or a K2 shell tab's; the agent may
+//! turn it back.
 
 use std::collections::HashMap;
 
 use serde_json::{json, Value as J};
 
-use super::super::routes::{app_for, json_body, need_build, need_credential, no, s, Who, R};
+use super::super::routes::{agent_ws, app_for, for_caller, json_body, need_build, need_credential, no, s, Refusal, Who, R};
 use super::door_config::{self, DoorConfig, Limits, Stored, SubMode, UnknownEmail};
 use crate::sql::compat_ops;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
@@ -87,9 +91,11 @@ pub(crate) fn handle(path: &str, who: &Who, body: &[u8], params: &HashMap<String
 }
 
 fn loaded(app_id: &str) -> R<Stored> {
-    door_config::load(app_id)
-        .map_err(failed)?
-        .ok_or_else(|| no(codes::OFF, 409, format!("the Supabase-compatible layer is off for {app_id} ({CLI_NAME} app compat on {app_id} --db <db>)")))
+    door_config::load(app_id).map_err(failed)?.ok_or_else(|| layer_off(app_id))
+}
+
+fn layer_off(app_id: &str) -> Refusal {
+    no(codes::OFF, 409, format!("the Supabase-compatible layer is off for {app_id} ({CLI_NAME} app compat on {app_id} --db <db>)"))
 }
 
 /// Warnings for the App's current settings (R6: tools and warnings).
@@ -275,6 +281,51 @@ fn list(v: &str) -> Vec<String> {
 /// its own, short-lived and bound to the compat doors).
 pub const UNAVAILABLE_SETTINGS: &[&str] = &["session-bearer-public"];
 
+/// The settings that, turned on, let more callers reach the App's data on
+/// its public host: the server key there (`service-key-public on`), anyone
+/// with the publishable key (`anon on`), a valid third-party token whose
+/// email is no App user (`unknown-email authenticated`), and pages on
+/// another site calling with a person's session (`origins`, adding one).
+/// Only a person turns them on (an Owner or Admin login, or the owner
+/// token); an agent's passport or a K2 shell tab gets `owner_only`,
+/// whatever its switches. Turning one back (off, refuse, fewer origins)
+/// stays open to the agent: it narrows.
+pub const PERSON_ONLY_SETTINGS: &[&str] = &["service-key-public", "anon", "unknown-email", "origins"];
+
+/// Does `key value` widen who reaches the App's data on its public host
+/// (see [`PERSON_ONLY_SETTINGS`])? `origins_now`: the App's listed origins.
+fn widens_reach(key: &str, value: &str, origins_now: &[String]) -> bool {
+    let norm = |o: &str| o.trim().trim_end_matches('/').to_ascii_lowercase();
+    match key {
+        "service-key-public" | "anon" => on_off(value).unwrap_or(false),
+        "unknown-email" => value == "authenticated",
+        "origins" => list(value).iter().any(|o| !origins_now.iter().any(|x| norm(x) == norm(o))),
+        _ => false,
+    }
+}
+
+/// The refusal an agent's passport or a shell tab gets for turning a
+/// [`PERSON_ONLY_SETTINGS`] setting on.
+fn person_only(who: &Who, key: &str, value: &str) -> Refusal {
+    let back = match key {
+        "unknown-email" => "unknown-email refuse".to_string(),
+        "origins" => "origins with fewer entries, or origins none".to_string(),
+        k => format!("{k} off"),
+    };
+    let asked = if key == "origins" { "adding an origin".to_string() } else { format!("{key} {value}") };
+    no(
+        k2_core::deploy::codes::OWNER_ONLY,
+        403,
+        for_caller(
+            who,
+            format!(
+                "{asked}: only an Owner or Admin turns this on, from their own login ({PRODUCT_NAME} as that person, or {CLI_NAME} from a \
+                 terminal outside {PRODUCT_NAME}): ask your person. Turning it back ({back}) stays open to you"
+            ),
+        ),
+    )
+}
+
 /// POST `/cli/app/compat/set {app, key, value}`.
 fn set(who: &Who, body: &[u8]) -> R<J> {
     need_build(who)?;
@@ -283,9 +334,17 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
         return Err(usage(format!("{k}: not available yet")));
     }
     let app = app_for(who, s(&v, "app"))?;
-    let mut st = loaded(&app.app_id)?;
     let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, origins, schemas, max-rows, sub, unknown-email, admin-password"))?;
     let value = s(&v, "value").ok_or_else(|| usage(format!("give {key} a value")))?;
+    let existing = door_config::load(&app.app_id).map_err(failed)?;
+    // An agent's passport or a K2 shell tab never widens who reaches the
+    // App's data on its public host, whatever its switches. Checked before
+    // the layer's own state, so the answer doesn't depend on it.
+    let origins_now = existing.as_ref().map_or(&[][..], |e| e.config.origins.as_slice());
+    if agent_ws(who).is_some() && widens_reach(key, value, origins_now) {
+        return Err(person_only(who, key, value));
+    }
+    let mut st = existing.ok_or_else(|| layer_off(&app.app_id))?;
     let c = &mut st.config;
     match key {
         "anon" => c.anon = on_off(value)?,

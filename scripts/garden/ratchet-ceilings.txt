@@ -31,7 +31,7 @@
 # The file editors (build-editors.md): under the limit, but every editors
 # phase touches them, so they only shrink from here. New editor code goes in
 # lib/editor/ or components/Editor/.
-1661 src/renderer/components/TabBar/TabBar.tsx keep
+1568 src/renderer/components/TabBar/TabBar.tsx keep
 1345 src/renderer/components/LiveEditor/mount.ts keep
 1180 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
 1078 src/renderer/components/FileViewerPane/CodeEditor.tsx keep

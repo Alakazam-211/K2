@@ -7,9 +7,12 @@
 //! (real `/bin/cat` PTY spawn, grid-WS client, in-process Term reads):
 //!
 //!   1. (Viewer role removed — prd-remove-viewer-role-v1.md) a Member
-//!      grid connection is claimer-CAPABLE at connect and the old
+//!      grid connection to an agent tab is claimer-CAPABLE at connect, a
+//!      Member can't attach to a plain shell the owner opened (the person
+//!      floor for shells: 403 shell_tab_needs_admin), and the old
 //!      `POST /cli/presence/grant` edit-grant route is gone (405);
-//!   4. a MEMBER in viewer MODE (the non-owner default) is blocked;
+//!   4. a MEMBER in viewer MODE (the non-owner default) on an agent tab
+//!      is blocked;
 //!      flipping `set_mode` to claimer lets input/resize flow; flipping
 //!      back re-blocks;
 //!   5. an OWNER connection defaults to claimer and is unaffected.
@@ -162,6 +165,49 @@ async fn close_session(port: u16, agent_name: &str) {
     assert!(status.contains("200"), "close failed: {status} {body}");
 }
 
+/// Spawn an agent tab (`claude`, a test shim that runs `cat`: hold a
+/// `k2_core::test_env::AgentShim`) via the real spawn route. A Member may
+/// attach to an agent tab; a plain shell someone else opened is refused.
+async fn spawn_agent_tab(port: u16, agent_name: &str, cwd: &str) -> String {
+    let body = serde_json::json!({
+        "agent_name": agent_name,
+        "cwd": cwd,
+        "command": "claude",
+        "cols": 80,
+        "rows": 24,
+    })
+    .to_string();
+    let (status, resp) = http_post(
+        port,
+        &format!("/cli/sessions/v2/spawn?token={OWNER_TOKEN}"),
+        &body,
+    )
+    .await;
+    assert!(status.contains("200"), "agent tab spawn failed: {status} {resp}");
+    let v: serde_json::Value = serde_json::from_str(&resp)
+        .unwrap_or_else(|e| panic!("spawn response not JSON ({e}): {resp}"));
+    v["sessionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("spawn response missing sessionId: {resp}"))
+        .to_string()
+}
+
+/// A grid-WS connect with `token` that the daemon refuses: its status and
+/// body.
+async fn refused_grid_connect(port: u16, session_id: &str, token: &str) -> (u16, String) {
+    let url = format!(
+        "ws://127.0.0.1:{port}/cli/sessions/grid?session={session_id}&token={token}"
+    );
+    match tokio_tungstenite::connect_async(&url).await {
+        Ok(_) => panic!("grid WS connect to {session_id} was let through"),
+        Err(tokio_tungstenite::tungstenite::Error::Http(r)) => {
+            let body = r.body().as_ref().map(|b| String::from_utf8_lossy(b).to_string());
+            (r.status().as_u16(), body.unwrap_or_else(|| panic!("a refusal with no body: {r:?}")))
+        }
+        Err(e) => panic!("grid WS connect to {session_id} failed another way: {e:?}"),
+    }
+}
+
 /// Connect a grid-WS client with `token` and consume frames until the
 /// initial snapshot arrives (the mode ACK follows the snapshot in the
 /// initial-state slot, so callers `expect_event(.., "mode", ..)` next).
@@ -300,13 +346,26 @@ async fn member_connection_is_capable_and_grant_route_is_gone() {
     with_temp_home(|| {
         let member_tok = seed_user_session("s5_capable", "password123", Role::Member);
         let d = futures_block(test_harness::start(OWNER_TOKEN));
+        let ws_id = format!("s5-capable-ws-{}", std::process::id());
+        let project_path = setup_project(&ws_id);
 
+        // The owner's plain shell: a Member can't attach to it. (Before the
+        // agent shims: while they're set, only shimmed programs start.)
         futures_block(async {
-            let ws_id = format!("s5-capable-ws-{}", std::process::id());
-            let project_path = setup_project(&ws_id);
+            let shell = "tab-s5-owner-shell";
+            let shell_id =
+                spawn_cat_session(d.port, shell, &project_path.to_string_lossy()).await;
+            let (status, body) = refused_grid_connect(d.port, &shell_id, &member_tok).await;
+            assert_eq!(status, 403, "a Member on the owner's shell: {body}");
+            assert!(body.contains("\"code\":\"shell_tab_needs_admin\""), "{body}");
+            close_session(d.port, shell).await;
+        });
+
+        let _shim = k2_core::test_env::AgentShim::install();
+        futures_block(async {
             let agent = "tab-s5-capable";
             let session_id =
-                spawn_cat_session(d.port, agent, &project_path.to_string_lossy()).await;
+                spawn_agent_tab(d.port, agent, &project_path.to_string_lossy()).await;
 
             let mut grid = connect_grid_client(d.port, &session_id, &member_tok).await;
             // Non-owner default MODE is still viewer (the eye), but every
@@ -337,6 +396,7 @@ async fn member_connection_is_capable_and_grant_route_is_gone() {
 async fn member_blocked_in_viewer_mode_flows_after_claimer_flip() {
     let _g = lock();
     with_temp_home(|| {
+        let _shim = k2_core::test_env::AgentShim::install();
         let member_tok = seed_user_session("s5_member", "password123", Role::Member);
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 
@@ -345,7 +405,7 @@ async fn member_blocked_in_viewer_mode_flows_after_claimer_flip() {
             let project_path = setup_project(&ws_id);
             let agent = "tab-s5-member";
             let session_id =
-                spawn_cat_session(d.port, agent, &project_path.to_string_lossy()).await;
+                spawn_agent_tab(d.port, agent, &project_path.to_string_lossy()).await;
 
             let mut grid = connect_grid_client(d.port, &session_id, &member_tok).await;
 

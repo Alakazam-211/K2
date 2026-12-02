@@ -11,7 +11,9 @@
 //!   workspaces it is connected to; a session K2 can't place is refused;
 //! - an App pass and an API key read no terminal;
 //! - a remote-session grant reads only its own shell;
-//! - the owner token and every login role read as before.
+//! - the owner token and an Owner or Admin login read as before; a Member
+//!   login reads only its own sessions and agent sessions, never a shell
+//!   someone else opened (shell_tab_needs_admin).
 //!
 //! The grid and bytes sockets serve only the session their token opens.
 //!
@@ -273,17 +275,28 @@ async fn other_principals_read_as_before_or_not_at_all() {
     let x = two_workspaces(&env, port).await;
     let forms = forms_naming_b(&x);
 
-    // The owner token and every login role: unscoped, read as before.
+    // The owner token, an Owner and an Admin login: unscoped, read as before.
     let tag = &uuid::Uuid::new_v4().to_string()[..6];
     let logins = [
         ("owner token", OWNER.to_string()),
         ("Owner login", login(&format!("own{tag}"), Role::Owner)),
         ("Admin login", login(&format!("adm{tag}"), Role::Admin)),
-        ("Member login", login(&format!("mem{tag}"), Role::Member)),
     ];
     for (who, tok) in &logins {
         for (q, form) in &forms {
             assert_reads(&read(port, tok, q).await, &format!("{who}, {form}"));
+        }
+    }
+    // A Member login reads its own sessions and agent sessions, never a
+    // shell someone else opened (the person floor for shells): B's session
+    // is the owner's plain shell, so every form is refused, and with the
+    // floor's own code (shell_floor_e2e_tests covers the rest).
+    let member = login(&format!("mem{tag}"), Role::Member);
+    for (q, form) in &forms {
+        let r = read(port, &member, q).await;
+        assert_refused(&r, None, &format!("Member login, the owner's shell by {form}"));
+        if !r.body.contains("\"code\":\"shell_tab_needs_admin\"") {
+            miss(format!("Member login, the owner's shell by {form}: want shell_tab_needs_admin, got {}", r.body));
         }
     }
 
@@ -317,8 +330,7 @@ async fn other_principals_read_as_before_or_not_at_all() {
         assert_refused(&read(port, &grant, q).await, Some("NO_GRANT"), &format!("grant, {form}"));
     }
     // A bound shell, read through another form by a login: refused, as id= was.
-    let member = &logins[3].1;
-    assert_refused(&read(port, member, &format!("session={shell}")).await, None, "Member login, a bound shell by session=");
+    assert_refused(&read(port, &member, &format!("session={shell}")).await, None, "Member login, a bound shell by session=");
     drop(d);
     finish();
 }

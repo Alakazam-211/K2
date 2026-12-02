@@ -32,6 +32,7 @@ import { useTerminalSettingsStore } from '@/stores/terminal-settings'
 import { DEFAULT_SELECTION, type StyleSelection } from '@/lib/style-resolve'
 import { dialDefault, dialStorageKey, formatDialValue, resolveDialValue } from '@/lib/style-dials'
 import { accentFillHex, accentStorageKey } from '@/lib/style-accent'
+import { selectionForStyle } from '@/lib/style-remembered-palettes'
 import { readStoredTextGamma, TEXT_GAMMA_MAX, TEXT_GAMMA_MIN, textGammaStorageKey } from '@/lib/text-gamma'
 import {
   STYLES,
@@ -160,29 +161,6 @@ function schemeWords(p: StylePaletteMeta): string {
  *  then whatever gap presets the style declares, in declared order. */
 function densityOptions(style: StyleMeta): { id: string; label: string }[] {
   return [{ id: '', label: 'Compact' }, ...style.gapPresets.map((p) => ({ id: p, label: capitalize(p) }))]
-}
-
-/** The default selection when jumping INTO a style (style row click /
- *  cross-style palette click): keep the user's scheme mode + density
- *  where the style can honor them, fall back where it can't. */
-function selectionForStyle(style: StyleMeta, current: StyleSelection): StyleSelection {
-  const paletteId =
-    current.styleId === style.id
-      ? current.paletteId
-      : (style.defaultPalettes[schemeModeHint(current)] ?? style.defaultPalette)
-  return {
-    styleId: style.id,
-    paletteId,
-    schemeMode: current.schemeMode,
-    gapsPreset: style.capabilities.gaps && style.gapPresets.includes(current.gapsPreset) ? current.gapsPreset : '',
-  }
-}
-
-/** Best static guess of the scheme a mode resolves to (for picking a
- *  default palette without re-reading matchMedia — resolution proper
- *  happens in the style store on apply). */
-function schemeModeHint(sel: StyleSelection): StyleScheme {
-  return sel.schemeMode === 'light' ? 'light' : 'dark'
 }
 
 /** Where a change was made, so a save that failed is reported in its row. */

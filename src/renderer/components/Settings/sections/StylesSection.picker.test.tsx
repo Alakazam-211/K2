@@ -68,6 +68,17 @@ describe('the Styles list', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Glass' })).toBeTruthy()
   })
 
+  it('switching to Terminal and back brings back the palette picked for Glass, not its default', () => {
+    useStyleStore.getState().applyStyle({ styleId: 'glass', paletteId: 'yellow', schemeMode: 'dark' })
+    render(<StylesSection />)
+    fireEvent.click(rowNamed('Terminal'))
+    expect(useStyleStore.getState().styleId).toBe('terminal')
+    fireEvent.click(rowNamed('Glass'))
+    expect(useStyleStore.getState().resolvedPaletteId).toBe('yellow')
+    const pressed = Array.from(document.querySelectorAll('[data-palette-id][aria-pressed="true"]'))
+    expect(pressed.map((b) => b.getAttribute('data-palette-id'))).toEqual(['yellow'])
+  })
+
   it('marks the style in use once, in the list: neutral, so the selected row keeps the one accent', () => {
     useTerminalCharcoal()
     render(<StylesSection />)

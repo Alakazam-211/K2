@@ -41,6 +41,7 @@ import {
   type AccentChoice,
 } from '@/lib/style-accent'
 import { installFrostSupport } from '@/lib/frost-support'
+import { lsStylePaletteFor, rememberPalettes } from '@/lib/style-remembered-palettes'
 import { migrateRetiredStyleKeys, migrateSharedAccentKeys, seedRetiredStyleAccent } from '@/lib/style-id-migration'
 import {
   clampTextGamma,
@@ -419,6 +420,8 @@ function writeMirror(sel: StyleSelection): void {
     const slots = paletteSlots(resolved.style, sel)
     localStorage.setItem(lsPaletteFor('dark'), slots.dark)
     localStorage.setItem(lsPaletteFor('light'), slots.light)
+    // This style's own picks, so switching away and back restores them.
+    rememberPalettes(resolved.style.id, slots)
   } catch {
     // Quota/privacy failures only cost the pre-paint mirror; the live
     // store + <html> attributes still reflect the selection.
@@ -705,14 +708,17 @@ function selectionOf(s: StyleSelection): StyleSelection {
 
 /** Every saved piece of the look a style keeps per client, for every style:
  *  each palette's accent (and the old shared key), each dial, and the text
- *  weight for both appearances. Settings → Styles' "Reset to defaults". */
+ *  weight and remembered palette for both appearances. Settings → Styles'
+ *  "Reset to defaults". */
 export function lookStorageKeys(): string[] {
   const keys: string[] = []
   for (const style of STYLES) {
     keys.push(legacyAccentStorageKey(style.id))
     for (const p of style.palettes) keys.push(accentStorageKey(style.id, p.id))
     for (const d of style.dials) keys.push(dialStorageKey(style.id, d.id))
-    for (const scheme of ['dark', 'light'] as const) keys.push(textGammaStorageKey(style.id, scheme))
+    for (const scheme of ['dark', 'light'] as const) {
+      keys.push(textGammaStorageKey(style.id, scheme), lsStylePaletteFor(style.id, scheme))
+    }
   }
   return keys
 }

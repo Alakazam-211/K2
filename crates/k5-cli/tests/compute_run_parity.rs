@@ -110,6 +110,18 @@ fn mask_client(text: &str, name: &str) -> (String, Vec<String>) {
     (out, ids)
 }
 
+/// `port` as `{port}` where it is the stub's port: after a loopback host
+/// and a colon (`127.0.0.1:<port>`, as common/vault.rs masks it). Never the
+/// digits alone: a port such as 42949 is also inside a body's
+/// `"gpuMemBytes": 4294967296`.
+fn mask_port(line: &str, port: u16) -> String {
+    ["127.0.0.1", "localhost", "[::1]"]
+        .iter()
+        .fold(line.to_string(), |l, host| {
+            l.replace(&format!("{host}:{port}"), &format!("{host}:{PORT}"))
+        })
+}
+
 /// One side's requests: its port as `{port}`, the clientJobId masked; the
 /// ids it sent are all one.
 fn masked_log(log: Vec<String>, port: u16, name: &str) -> Vec<String> {
@@ -117,7 +129,7 @@ fn masked_log(log: Vec<String>, port: u16, name: &str) -> Vec<String> {
     let out = log
         .into_iter()
         .map(|l| {
-            let (t, ids) = mask_client(&l.replace(&port.to_string(), PORT), name);
+            let (t, ids) = mask_client(&mask_port(&l, port), name);
             seen.extend(ids);
             t
         })
@@ -205,6 +217,21 @@ fn submitted(rig: &Rig, c: &Case) {
             _ => assert_eq!(r.stderr, b.stderr, "{name} ({side:?}): stderr"),
         }
     }
+}
+
+/// The port is masked as a port, never as digits inside a value: with the
+/// stub on 42949, a body's 4294967296 stays as sent (the request line's
+/// host keeps `{port}`).
+#[test]
+fn the_port_is_masked_only_where_it_is_the_port() {
+    let log = vec![
+        "POST /cli/compute/run HTTP/1.1\nHost: 127.0.0.1:42949\n\n{\"gpuMemBytes\": 4294967296, \"n\": 42949}".to_string(),
+    ];
+    let got = masked_log(log, 42949, "port mask");
+    assert_eq!(
+        got,
+        vec!["POST /cli/compute/run HTTP/1.1\nHost: 127.0.0.1:{port}\n\n{\"gpuMemBytes\": 4294967296, \"n\": 42949}".to_string()]
+    );
 }
 
 #[test]

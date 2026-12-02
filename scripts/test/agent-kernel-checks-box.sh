@@ -7,7 +7,7 @@
 # section 8, box checks 1-8).
 #
 #   scripts/test/agent-kernel-checks-box.sh <ssh-host> --art DIR [--out DIR]
-#       [--only N[,N...]] [--keep] [--resume] [--gate-job ID] [--gate-host USER@HOST]
+#       [--only N[,N...]] [--keep] [--resume] [--gate-job ID [--gate-commit REV]] [--gate-host USER@HOST]
 #   scripts/test/agent-kernel-checks-box.sh <ssh-host> --build REV [--out DIR] [...]
 #   scripts/test/agent-kernel-checks-box.sh <ssh-host> --cleanup
 #
@@ -39,6 +39,8 @@
 #             at the art's commit: check 7 runs the named gate twice from
 #             this Mac (pack off, pack on). Without it, check 7 prints the
 #             commands.
+# --gate-commit the commit the gate job built, when it isn't the art's (a
+#             gate fix after the art was built); default the art's COMMIT.
 # --cleanup   only the final step (the backup must be on the box).
 #
 # The box: Linux with the K2 server installed as a system unit
@@ -124,6 +126,7 @@ RESUME=0
 CLEANUP_ONLY=0
 GATE_JOB=""
 GATE_HOST=""
+GATE_COMMIT=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --art) ART="${2:?--art DIR}"; shift 2 ;;
@@ -135,6 +138,7 @@ while [ $# -gt 0 ]; do
         --cleanup) CLEANUP_ONLY=1; shift ;;
         --gate-job) GATE_JOB="${2:?--gate-job ID}"; shift 2 ;;
         --gate-host) GATE_HOST="${2:?--gate-host USER@HOST}"; shift 2 ;;
+        --gate-commit) GATE_COMMIT="${2:?--gate-commit REV}"; shift 2 ;;
         *) echo "unknown argument: $1" >&2; usage ;;
     esac
 done
@@ -1445,13 +1449,15 @@ check7() {
         check_end "-"
         return
     fi
-    [ "$COMMIT" != unknown ] || { bad "the art has no COMMIT: the gate needs the commit"; check_end "-"; return; }
+    local gc="${GATE_COMMIT:-$COMMIT}"
+    [ "$gc" != unknown ] || { bad "the art has no COMMIT: the gate needs the commit (or --gate-commit)"; check_end "-"; return; }
+    [ "$gc" = "$COMMIT" ] || log "  the gate's commit: $gc (the art's: $COMMIT)"
     base_state || { check_end "-"; return; }
     local mode rc
     for mode in off on; do
         if [ "$mode" = off ]; then ensure_off "7-pack-off" || bad "the checks aren't off"; else ensure_loaded "7-pack-on" || bad "the checks aren't loaded"; fi
-        log "  \$ K2_ISO_HOST=$gh K2_ISO_REUSE_JOB=$GATE_JOB scripts/agent-isolation-kernel-gate.sh $COMMIT   (pack $mode)"
-        (cd "$ROOT" && K2_ISO_HOST="$gh" K2_ISO_REUSE_JOB="$GATE_JOB" bash scripts/agent-isolation-kernel-gate.sh "$COMMIT") \
+        log "  \$ K2_ISO_HOST=$gh K2_ISO_REUSE_JOB=$GATE_JOB scripts/agent-isolation-kernel-gate.sh $gc   (pack $mode)"
+        (cd "$ROOT" && K2_ISO_HOST="$gh" K2_ISO_REUSE_JOB="$GATE_JOB" bash scripts/agent-isolation-kernel-gate.sh "$gc") \
             > "$OUT/gate-pack-$mode.log" 2>&1 </dev/null
         rc=$?
         logq "$(cat "$OUT/gate-pack-$mode.log")"

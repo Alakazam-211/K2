@@ -542,6 +542,3 @@ pub fn rollback_home_move(
 
 #[cfg(all(test, unix))]
 mod tests;
-
-#[cfg(all(test, windows))]
-mod win_tests;

@@ -123,3 +123,7 @@ mod tests {
         assert!(migrate < lock + release, "the K2SO home move runs under the move lock");
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "boot_move_lock_win_tests.rs"]
+mod win_tests;

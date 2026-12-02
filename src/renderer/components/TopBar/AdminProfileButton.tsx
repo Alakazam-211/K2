@@ -70,6 +70,7 @@ import { useToastStore } from '@/stores/toast'
 import { AdminIcon } from '@/components/icons/K2Icons'
 import { useHomeServerNav } from '@/stores/nav-mode'
 import { ProfileAvatarFace } from './ProfileAvatar'
+import { useProfileMenu } from './ProfilePopover'
 import { PhonePairing } from '@/components/Settings/shared/PhonePairing'
 import { NAV_SECTION_HOVER_CLASS, NavSectionChevron, NavSectionLabel } from '@/components/Sidebar/NavSection'
 import {
@@ -713,6 +714,8 @@ export default function AdminProfileButton(): React.JSX.Element {
     setOpen(false)
     buttonRef.current?.focus()
   }, [])
+  // Settings split (local switch, off by default): a popover, then the panel.
+  const profileMenu = useProfileMenu(buttonRef, useCallback(() => setOpen(true), []))
 
   return (
     <>
@@ -722,9 +725,9 @@ export default function AdminProfileButton(): React.JSX.Element {
         data-admin-profile=""
         aria-label="Admin profile"
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={open || profileMenu.shown}
         title="Admin profile"
-        onClick={() => setOpen(true)}
+        onClick={() => (profileMenu.enabled() ? profileMenu.toggle() : setOpen(true))}
         className="no-drag flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
         style={noDrag}
       >
@@ -732,6 +735,7 @@ export default function AdminProfileButton(): React.JSX.Element {
         {homeServerNav ? <ProfileAvatarFace /> : <AdminIcon />}
       </button>
       {open ? <AdminProfileModal onClose={close} /> : null}
+      {profileMenu.node}
     </>
   )
 }

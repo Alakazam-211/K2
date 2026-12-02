@@ -23,6 +23,7 @@ import {
 import type { SettingEntry } from '../searchManifest'
 import { AgentSkillsSection } from './AgentSkillsSection'
 import { RemoteRoomsPreviewRow } from './RemoteRoomsPreviewRow'
+import { showsHalf, type SettingsHalf } from '../settings-half'
 
 // ── Workspace settings (Settings → Workspaces / Agents → Workspace settings)
 // Moved out of Settings → General → Workspaces in 0.46.5 (Rosson
@@ -65,7 +66,7 @@ export const WORKSPACE_SETTINGS_MANIFEST: SettingEntry[] = [
 
 /** The Workspace settings page: the right-hand panel of Settings →
  *  Workspaces / Agents while "Workspace settings" is selected. */
-export function WorkspaceSettingsPage(): React.JSX.Element {
+export function WorkspaceSettingsPage({ only }: { only?: SettingsHalf } = {}): React.JSX.Element {
   return (
     <div
       className="w-full space-y-6 pb-8"
@@ -81,26 +82,29 @@ export function WorkspaceSettingsPage(): React.JSX.Element {
         </p>
       </div>
       <SettingsGroup title="Every workspace" card>
-        <WorkspaceBehaviorRows />
+        <WorkspaceBehaviorRows only={only} />
       </SettingsGroup>
       <AgentSkillsSection />
     </div>
   )
 }
 
-/** Workspace settings rows, in order. Exported for tests. */
-export function WorkspaceBehaviorRows(): React.JSX.Element {
+/** Workspace settings rows, in order. Exported for tests. `only`: 'local'
+ *  is the view preferences kept on this computer; 'server' the rest. */
+export function WorkspaceBehaviorRows({ only }: { only?: SettingsHalf } = {}): React.JSX.Element {
+  const local = showsHalf(only, 'local')
+  const server = showsHalf(only, 'server')
   return (
     <>
-      <ActiveWindowHoursRow />
-      <FocusGroupsRow />
-      <CompletionSoundRow />
-      <WorkspaceSwitchFocusRow />
-      <NewAgentViewRow />
-      <ThreadTextWidthRow />
-      <LinkPreviewsSendRow />
+      {server && <ActiveWindowHoursRow />}
+      {server && <FocusGroupsRow />}
+      {server && <CompletionSoundRow />}
+      {local && <WorkspaceSwitchFocusRow />}
+      {local && <NewAgentViewRow />}
+      {local && <ThreadTextWidthRow />}
+      {local && <LinkPreviewsSendRow />}
       {/* Graduated from Experimental in 0.46.3. Desktop only (MS56). */}
-      {webFeatures.multiHost && <RemoteRoomsPreviewRow />}
+      {local && webFeatures.multiHost && <RemoteRoomsPreviewRow />}
     </>
   )
 }

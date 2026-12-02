@@ -193,7 +193,7 @@ describe('Settings: K2 Server becomes Access and Network (0.45.7)', () => {
     expect(SECTION_LABELS.multiplayer).toBe('Multiplayer')
     const settingsSrc = readFileSync(join(__dirname, 'Settings.tsx'), 'utf8')
     expect(settingsSrc).toContain("{activeSection === 'multiplayer' && (")
-    expect(settingsSrc).toContain('<MultiplayerSection />')
+    expect(settingsSrc).toContain("<MultiplayerSection only={cogHalf('multiplayer', cogNav)} />")
     expect(settingsSrc).toContain('...(multiplayerShown() ? MULTIPLAYER_MANIFEST : []),\n      ...EDITOR_PREVIEW_MANIFEST,')
   })
 

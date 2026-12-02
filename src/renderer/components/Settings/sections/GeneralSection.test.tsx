@@ -395,3 +395,39 @@ describe('Settings → General, connected to another server', () => {
     expect(within(row('general.app-version')).getByText('This computer')).toBeTruthy()
   })
 })
+
+describe('Settings split', () => {
+  const none = (id: string): boolean => document.querySelector(`[data-settings-id="${id}"]`) === null
+
+  it("'local' is the app's rows and This computer: no tabs, no server rows", async () => {
+    render(<GeneralSection only="local" />)
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['K2', 'This computer'])
+    for (const id of ['general.app-version', 'general.cli-version', 'general.release-notes', 'general.start-page', 'general.link-copy-button']) expect(row(id)).toBeTruthy()
+    for (const id of ['general.owner-timezone', 'general.reset-all', 'general.config-location', 'general.git-tools']) expect(none(id)).toBe(true)
+    await waitFor(() => expect(row('general.app-version').textContent).toContain('Version 0.46.11.'))
+  })
+
+  it("'local' leaves the Connected server card to the cog", () => {
+    const alpha = { id: 'h1', label: 'alpha', hostname: 'alpha.example.com', port: 443, secure: true, username: 'a', token: 't', remember: true, lastConnectedAt: null } as ConnectHost
+    useConnectHostStore.setState({ activeHost: alpha, hosts: [alpha], serverVersion: '0.30.0', serverProtocol: 1 })
+    render(<GeneralSection only="local" />)
+    expect(screen.queryByRole('heading', { name: 'Connected server' })).toBeNull()
+    cleanup()
+    render(<GeneralSection only="server" />)
+    expect(screen.getByRole('heading', { name: 'Connected server' })).toBeTruthy()
+  })
+
+  it("'server' is the rest, with the Server tab; Reset all keeps its confirm", async () => {
+    render(<GeneralSection only="server" />)
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Server'])
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['K2', 'Text', 'You', 'Send feedback', 'Saved settings'])
+    for (const id of ['general.app-version', 'general.cli-version', 'general.start-page', 'general.link-copy-button']) expect(none(id)).toBe(true)
+    expect(row('general.owner-timezone')).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(within(row('general.reset-all')).getByRole('button', { name: 'Reset…' }))
+    })
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Reset all settings?', destructive: true }))
+    expect(reset).toHaveBeenCalledTimes(1)
+  })
+})

@@ -36,6 +36,7 @@ import { ActionNote, readFailure, useActionNote } from './ActionNote'
 import { LivePreviewSwitches } from '@/components/LiveView/LivePreviewSwitches'
 import { EditorPreviewSwitch } from '@/components/Editor/EditorPreviewSwitch'
 import { PRODUCT_NAME } from '@/lib/brand'
+import type { SettingsHalf } from '../settings-half'
 
 export const MULTIPLAYER_INTRO =
   "People and agents work in the same file at the same time, with presence, history and everyone's own undo. " +
@@ -104,6 +105,8 @@ export const SAVE_IMMEDIATELY_MANIFEST: SettingEntry[] = [
 
 /** The page on a server without multiplayer cores: only this computer's switches, and no error. */
 export const MULTIPLAYER_EDITORS_ONLY_INTRO = 'Preview switches for this computer.'
+/** The cog's page on a server without cores, while Settings is split. */
+export const MULTIPLAYER_PREVIEWS_MOVED = 'The preview switches are in your settings, under This computer.'
 
 const CONTENT_WIDTH = 'max-w-[52rem]'
 
@@ -120,21 +123,22 @@ type FlipResult = { ok: true } | { ok: false; cancelled: true } | { ok: false; c
 
 /** Settings → Multiplayer, always reachable: the cores (and the owner's live
  *  preview switches) on a server with `docs-cores-v1`; on any server, the new
- *  editors' per-computer switches. */
-export function MultiplayerSection({ scope = primaryScope() }: { scope?: ServerScope }): React.JSX.Element {
-  if (multiplayerCoresAvailable(scope)) return <MultiplayerCoresPage scope={scope} />
+ *  editors' per-computer switches. `only`: 'local' is the preview switches
+ *  alone (kept on this computer); 'server' is the rest. */
+export function MultiplayerSection({ scope = primaryScope(), only }: { scope?: ServerScope; only?: SettingsHalf }): React.JSX.Element {
+  if (multiplayerCoresAvailable(scope)) return <MultiplayerCoresPage scope={scope} only={only} />
   return (
     <div className={`w-full ${CONTENT_WIDTH} space-y-6 pb-6`} data-testid="multiplayer-section" data-cores="none">
       <header className="min-w-0">
-        <h2 className="type-title text-[var(--color-text-primary)]">Multiplayer</h2>
-        <p className={SETTING_ROW_HINT}>{MULTIPLAYER_EDITORS_ONLY_INTRO}</p>
+        <h2 className="type-title text-[var(--color-text-primary)]">{only === 'local' ? 'Previews' : 'Multiplayer'}</h2>
+        <p className={SETTING_ROW_HINT}>{only === 'server' ? MULTIPLAYER_PREVIEWS_MOVED : MULTIPLAYER_EDITORS_ONLY_INTRO}</p>
       </header>
-      <EditorPreviewSwitch />
+      {only === 'server' ? null : <EditorPreviewSwitch />}
     </div>
   )
 }
 
-function MultiplayerCoresPage({ scope }: { scope: ServerScope }): React.JSX.Element {
+function MultiplayerCoresPage({ scope, only }: { scope: ServerScope; only?: SettingsHalf }): React.JSX.Element {
   const [data, setData] = useState<DocCores | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -232,6 +236,21 @@ function MultiplayerCoresPage({ scope }: { scope: ServerScope }): React.JSX.Elem
     [busy, data, load, scope],
   )
 
+  // The panel's Previews page: the switches kept on this computer. The live
+  // ones show to whoever can change this server's multiplayer, as below.
+  if (only === 'local') {
+    return (
+      <div className={`w-full ${CONTENT_WIDTH} space-y-6 pb-6`} data-testid="multiplayer-previews">
+        <header className="min-w-0">
+          <h2 className="type-title text-[var(--color-text-primary)]">Previews</h2>
+          <p className={SETTING_ROW_HINT}>{MULTIPLAYER_EDITORS_ONLY_INTRO}</p>
+        </header>
+        <EditorPreviewSwitch />
+        {data?.canChange ? <LivePreviewSwitches /> : null}
+      </div>
+    )
+  }
+
   const later = data?.later ?? []
   const fail = loadError ? readFailure(loadError) : null
 
@@ -300,8 +319,8 @@ function MultiplayerCoresPage({ scope }: { scope: ServerScope }): React.JSX.Elem
           <SaveImmediatelyRow saves={data.saves} busy={busy === 'save-immediately'} onFlip={flipSaves} />
         </SettingsGroup>
       ) : null}
-      <EditorPreviewSwitch />
-      {data?.canChange ? <LivePreviewSwitches /> : null}
+      {only === 'server' ? null : <EditorPreviewSwitch />}
+      {only !== 'server' && data?.canChange ? <LivePreviewSwitches /> : null}
       {data && later.length > 0 ? (
         <p className={SETTING_ROW_HINT} data-testid="multiplayer-later">
           Coming later: {later.join(', ')}.

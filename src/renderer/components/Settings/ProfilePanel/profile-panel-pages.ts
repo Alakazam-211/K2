@@ -13,8 +13,9 @@ export const PROFILE_PANEL_GROUPS: ReadonlyArray<{ id: ProfilePanelGroup; title:
   { id: 'computer', title: 'This computer' },
 ]
 
+/** The pages this client has (each page's `shown`, read now). */
 export function profilePanelPages(): ProfilePanelPage[] {
-  return [...PROFILE_PAGES, ...ACROSS_PAGES, ...COMPUTER_PAGES]
+  return [...PROFILE_PAGES, ...ACROSS_PAGES, ...COMPUTER_PAGES].filter((p) => !p.shown || p.shown())
 }
 
 /** The groups with their pages, in nav order. A group with no pages yet is

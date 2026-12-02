@@ -60,7 +60,7 @@ vi.mock('@/stores/session-events', async (orig) => ({
 
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
-import { BOARD_FILE_PREVIEW_LABEL, MultiplayerSection, MULTIPLAYER_EDITORS_ONLY_INTRO, MULTIPLAYER_INTRO, MULTIPLAYER_MANIFEST, MULTIPLAYER_MEMBER_LINE, saveImmediatelyLine, SAVE_IMMEDIATELY_MANIFEST, SAVE_IMMEDIATELY_NAME, SAVE_IMMEDIATELY_OWNER_LINE, SAVE_IMMEDIATELY_RESTART_LINE } from './MultiplayerSection'
+import { BOARD_FILE_PREVIEW_LABEL, MultiplayerSection, MULTIPLAYER_EDITORS_ONLY_INTRO, MULTIPLAYER_INTRO, MULTIPLAYER_MANIFEST, MULTIPLAYER_MEMBER_LINE, MULTIPLAYER_PREVIEWS_MOVED, saveImmediatelyLine, SAVE_IMMEDIATELY_MANIFEST, SAVE_IMMEDIATELY_NAME, SAVE_IMMEDIATELY_OWNER_LINE, SAVE_IMMEDIATELY_RESTART_LINE } from './MultiplayerSection'
 import { EDITOR_PREVIEW_MANIFEST } from '@/components/Editor/EditorPreviewSwitch'
 import { primaryScope } from '@/kessel/server-scope'
 import { useSettingsStore } from '@/stores/settings'
@@ -534,5 +534,43 @@ describe('Settings → Multiplayer on a server without multiplayer cores', () =>
     render(<MultiplayerSection />)
     await screen.findByTestId('multiplayer-cores')
     expect(screen.getByTestId('editor-preview-switches')).toBeTruthy()
+  })
+})
+
+describe('Settings split: the preview switches go to this computer', () => {
+  it("'local': the editors' switches and, for whoever can change multiplayer, the live ones; no cores", async () => {
+    render(<MultiplayerSection only="local" />)
+    expect(await screen.findByTestId('multiplayer-live-workbook')).toBeTruthy()
+    expect(screen.getByTestId('editor-preview-switches')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Previews' })).toBeTruthy()
+    expect(screen.queryByTestId('multiplayer-cores')).toBeNull()
+    expect(screen.queryByText(MULTIPLAYER_INTRO)).toBeNull()
+  })
+
+  it("'local' for someone who can't change multiplayer: no live switches, as on the whole page", async () => {
+    h.cores = answer({ canChange: false })
+    render(<MultiplayerSection only="local" />)
+    await waitFor(() => expect(h.gets).toEqual(['docs/cores']))
+    await settle()
+    expect(screen.getByTestId('editor-preview-switches')).toBeTruthy()
+    expect(screen.queryByTestId('multiplayer-live-workbook')).toBeNull()
+  })
+
+  it("'server': the cores, without the preview switches", async () => {
+    render(<MultiplayerSection only="server" />)
+    await waitFor(() => expect(coreSwitches()).toHaveLength(3))
+    expect(screen.queryByTestId('editor-preview-switches')).toBeNull()
+    expect(screen.queryByTestId('multiplayer-live-workbook')).toBeNull()
+  })
+
+  it("'server' on a server without cores says where the switches are", async () => {
+    const spy = vi.spyOn(primaryScope(), 'serverSupports').mockImplementation((f: unknown) => String(f) !== 'docs-cores-v1')
+    try {
+      render(<MultiplayerSection only="server" />)
+      expect(screen.getByText(MULTIPLAYER_PREVIEWS_MOVED)).toBeTruthy()
+      expect(screen.queryByTestId('editor-preview-switches')).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

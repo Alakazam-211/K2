@@ -3,6 +3,7 @@
 // page is one line in that group's file.
 
 import type { ComponentType, LazyExoticComponent } from 'react'
+import type { SettingsSection } from '@/stores/settings'
 import type { PanelGroup } from '../settings-placement'
 
 export type ProfilePanelGroup = PanelGroup
@@ -25,4 +26,19 @@ export interface ProfilePanelPage {
    *  Settings → Tunnel). Default `scroll`: the page scrolls inside the
    *  content area's padding. */
   layout?: 'scroll' | 'fill'
+  /** Whether this client has the page (read when the panel opens). Absent:
+   *  always. */
+  shown?: () => boolean
+  /** The Settings cog pages this page takes over. A take without a `part`
+   *  is the whole page: the cog's nav and search leave it out. A take with
+   *  a `part` (settings-placement.ts) is that page's moved rows: the cog
+   *  shows the rest, and its search leaves out `settingIds`. Only while the
+   *  panel's switch is on (settings-nav-filter.ts). */
+  takes?: readonly PanelTake[]
+}
+
+export interface PanelTake {
+  section: SettingsSection
+  part?: string
+  settingIds?: readonly string[]
 }

@@ -97,6 +97,7 @@ import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SendFeedbackRows } from './SendFeedbackRows'
 import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
 import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
+import { showsHalf, type SettingsHalf } from '../settings-half'
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'General', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
@@ -178,23 +179,29 @@ function CalloutLines({ title, detail }: { title: React.ReactNode; detail?: Reac
 // column beside the tab's cards, under the same title and tabs.
 const CONTENT_WIDTH = 'max-w-[52rem]'
 
-export function GeneralSection(): React.JSX.Element {
+/** `only`: 'local' is the app's version, updates, the command line and the
+ *  This computer card, with no tabs; 'server' is the rest. */
+export function GeneralSection({ only }: { only?: SettingsHalf } = {}): React.JSX.Element {
   const generalSubTab = useSettingsStore((s) => s.generalSubTab)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const isRemote = activeHost !== 'local'
+  const local = only === 'local'
   const [picked, setTab] = useState<GeneralSubTab>('general')
   // The Settings split hides the Server tab below its role (settings-cog-part).
   const serverTab = useCogPart('general', 'server-tab')
-  const tab = picked === 'server' && !serverTab ? 'general' : picked
+  const tab = local || (picked === 'server' && !serverTab) ? 'general' : picked
 
   // Deep-link / search: a one-shot sub-tab (e.g. a Server row's result).
+  // The cog's to take, not the panel's.
   useEffect(() => {
-    if (!generalSubTab) return
+    if (!generalSubTab || local) return
     setTab(generalSubTab)
     useSettingsStore.setState({ generalSubTab: null })
-  }, [generalSubTab])
+  }, [generalSubTab, local])
 
-  const width = isRemote ? 'max-w-[106rem]' : CONTENT_WIDTH
+  // The Connected server card is the server's: the cog keeps it.
+  const remoteCard = isRemote && !local
+  const width = remoteCard ? 'max-w-[106rem]' : CONTENT_WIDTH
 
   return (
     <div className="w-full h-full min-h-0 flex flex-col p-6">
@@ -203,13 +210,18 @@ export function GeneralSection(): React.JSX.Element {
           <div className="min-w-0">
             <h2 className="type-title text-[var(--color-text-primary)]">General</h2>
             <p className="type-hint text-[var(--color-text-secondary)] mt-0.5">
-              Updates and preferences for {PRODUCT_NAME} on this computer, and the server it runs.
+              {only === 'local'
+                ? `${PRODUCT_NAME} on this computer: its version, updates and preferences.`
+                : only === 'server'
+                  ? "Preferences saved on this server, and the server itself. The app's version and updates are in your settings, under This computer."
+                  : `Updates and preferences for ${PRODUCT_NAME} on this computer, and the server it runs.`}
             </p>
           </div>
           {/* The SOC 2 readiness chip: only with at least one gap. */}
-          <ComplianceHomeChip scope={primaryScope()} />
+          {local ? null : <ComplianceHomeChip scope={primaryScope()} />}
         </div>
 
+        {local ? null : (
         <div
           role="tablist"
           aria-label="General settings"
@@ -236,6 +248,7 @@ export function GeneralSection(): React.JSX.Element {
             )
           })}
         </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto min-h-0 pt-5 pb-8 w-full [scrollbar-gutter:stable] @container">
@@ -243,11 +256,11 @@ export function GeneralSection(): React.JSX.Element {
             Connected server card two, so the field rows keep room for their
             hints on one line. */}
         <div className={`w-full ${width} flex flex-col gap-6 @4xl:flex-row @4xl:items-start`}>
-          <div className={`min-w-0 w-full ${CONTENT_WIDTH} space-y-6 ${isRemote ? '@4xl:flex-[3]' : 'flex-1'}`}>
-            {tab === 'general' && <GeneralTab isRemote={isRemote} />}
+          <div className={`min-w-0 w-full ${CONTENT_WIDTH} space-y-6 ${remoteCard ? '@4xl:flex-[3]' : 'flex-1'}`}>
+            {tab === 'general' && <GeneralTab isRemote={isRemote} only={only} />}
             {tab === 'server' && <ServerTab />}
           </div>
-          {isRemote && (
+          {remoteCard && (
             <div className={`min-w-0 w-full ${CONTENT_WIDTH} @4xl:flex-[2]`}>
               <SectionErrorBoundary>
                 <GeneralRemoteHostPanel />
@@ -260,34 +273,40 @@ export function GeneralSection(): React.JSX.Element {
   )
 }
 
-function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
+function GeneralTab({ isRemote, only }: { isRemote: boolean; only?: SettingsHalf }): React.JSX.Element {
   // An update on offer (or ready) is the page's one primary action; the
   // k2 command's Install steps back to a plain button meanwhile.
   const updateStatus = useUpdateStore((s) => s.status)
   const updateOffered = webFeatures.appUpdater && (updateStatus === 'available' || updateStatus === 'ready')
   const resetAll = useCogPart('general', 'reset-all')
+  // Settings split: the app's own rows and This computer are the panel's.
+  const local = showsHalf(only, 'local')
+  const server = showsHalf(only, 'server')
   return (
     <>
       <SettingsGroup title={PRODUCT_NAME} card>
-        <AppVersionRow isRemote={isRemote} />
-        {webFeatures.appUpdater && <AutoUpdateChecksRow />}
-        <CLIVersionRow primary={!updateOffered} />
+        {local && <AppVersionRow isRemote={isRemote} />}
+        {local && webFeatures.appUpdater && <AutoUpdateChecksRow />}
+        {local && <CLIVersionRow primary={!updateOffered} />}
         {/* Git (0.46.4): the server's git, and on a Mac without Apple's
             command line tools the one-click install. Daemon-owned state. */}
-        <GitToolsRow primary={!updateOffered} />
+        {server && <GitToolsRow primary={!local || !updateOffered} />}
         {/* Re-open the "What's new" popup for the current version. Pairs
             with the auto-show on first launch after an update (0.38.7). */}
-        <WhatsNewRow />
+        {local && <WhatsNewRow />}
       </SettingsGroup>
 
       {/* App font (0.45.7): the same setting as Editors / Fonts → Code,
           below the app and CLI versions (Rosson 2026-10-16). It lives in the
           server's settings (a reset puts it back), so it has its own card
           rather than sitting under "This computer". */}
+      {server && (
       <SettingsGroup title="Text" hint="Same setting as Editors / Fonts → Code, saved on the server." card>
         <AppFontRows where="general" />
       </SettingsGroup>
+      )}
 
+      {local && (
       <SettingsGroup title="This computer" hint="These apply on this computer only." card>
         {/* Hover copy icon beside chat links (Rosson 2026-11-04): next to
             the font card, off by default, this computer only. */}
@@ -301,6 +320,7 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
             localStorage. */}
         {webFeatures.appDevTools && <DevToolsRow />}
       </SettingsGroup>
+      )}
 
       {/* You: your timezone (daemon-owned; what a reminder's "13:00" and a
           mail check window mean), then your Connect account (0.46.0, Rosson
@@ -308,19 +328,23 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
           Access). The timezone row is always there, so a Member, or a server
           without owner-linked accounts, still sees a card, never a bare
           heading. */}
-      <SettingsGroup title="You" card>
-        <OwnerTimezoneRow />
-        <YourAccountRow />
-      </SettingsGroup>
+      {server && (
+        <>
+          <SettingsGroup title="You" card>
+            <OwnerTimezoneRow />
+            <YourAccountRow />
+          </SettingsGroup>
 
-      {/* Send feedback to K2 (prd-k2-product-feedback-v1, 0.46.11): this
-          person's remembered choice; the owner's and admins' switches. */}
-      <SendFeedbackRows />
+          {/* Send feedback to K2 (prd-k2-product-feedback-v1, 0.46.11): this
+              person's remembered choice; the owner's and admins' switches. */}
+          <SendFeedbackRows />
 
-      <SettingsGroup title="Saved settings" card>
-        <ConfigLocationRow />
-        {resetAll && <ResetAllRow />}
-      </SettingsGroup>
+          <SettingsGroup title="Saved settings" card>
+            <ConfigLocationRow />
+            {resetAll && <ResetAllRow />}
+          </SettingsGroup>
+        </>
+      )}
     </>
   )
 }

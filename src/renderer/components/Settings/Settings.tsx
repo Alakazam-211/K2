@@ -104,6 +104,8 @@ import { PRODUCT_NAME } from '@/lib/brand'
 import { entriesForRole, navForRole } from './settings-role-filter'
 import { CogRoleFoot, CogServerTitle, useCogRole, useCogSectionFallback } from './settings-cog-role'
 import { CogRoleContext } from './settings-cog-part'
+import { profilePanelOn } from './ProfilePanel/profile-panel-flag'
+import { cogHalf, visibleSettingEntries, visibleSettingsNav, type CogNavOptions } from './settings-nav-filter'
 
 // ── Section nav ──────────────────────────────────────────────────────
 // Top-level items, then titled groups with indented children.
@@ -377,6 +379,8 @@ export default function Settings(): React.JSX.Element {
   const notificationsShown = threadPushAvailable()
   // Remote desktop: only on a server that reports `remote-desktop-v1`.
   const remoteDesktopPageShown = remoteDesktopShown()
+  // Settings split (local switch): what the profile panel has leaves the cog.
+  const cogNav = useMemo<CogNavOptions>(() => ({ panelOn: profilePanelOn() }), [])
   // Garden access (always on from 0.46.3): pages read the daemon's answer
   // from this store; read it with the Gardens list, once per open.
   useEffect(() => {
@@ -454,8 +458,10 @@ export default function Settings(): React.JSX.Element {
     ],
     [],
   )
+  // Less what the profile panel has, while its switch is on.
+  const cogEntries = useMemo(() => visibleSettingEntries(allEntries, cogNav), [allEntries, cogNav])
   // Search follows the nav: nothing above your role (Settings split, switch on).
-  const shownEntries = useMemo(() => entriesForRole(allEntries, cogRole), [allEntries, cogRole])
+  const shownEntries = useMemo(() => entriesForRole(cogEntries, cogRole), [cogEntries, cogRole])
 
   // Hosted web: if a prior session left activeSection on amputated
   // Permissions, bounce to General so the content pane isn't blank.
@@ -589,7 +595,7 @@ export default function Settings(): React.JSX.Element {
           </button>
         </div>
         <nav className="settings-nav-scroll flex-1 py-1 overflow-y-scroll overflow-x-hidden">
-          {navForRole(settingsNav({ zenGardens: zenGardensShown, notifications: notificationsShown }), cogRole).map((block) => {
+          {navForRole(visibleSettingsNav(settingsNav({ zenGardens: zenGardensShown, notifications: notificationsShown }), cogNav), cogRole).map((block) => {
             if (block.kind === 'item') {
               return (
                 <SettingsNavButton
@@ -690,7 +696,7 @@ export default function Settings(): React.JSX.Element {
              to another server, it adds the Connected server card as a
              second column (GeneralRemoteHostPanel). */
           <div className="h-full min-h-0 overflow-hidden flex flex-col">
-            <GeneralSection />
+            <GeneralSection only={cogHalf('general', cogNav)} />
           </div>
         )}
         {activeSection === 'token-usage' && (
@@ -703,7 +709,7 @@ export default function Settings(): React.JSX.Element {
             <StylesSection />
           </SectionErrorBoundary>
         )}
-        {activeSection === 'terminal' && <TerminalSection />}
+        {activeSection === 'terminal' && <TerminalSection only={cogHalf('terminal', cogNav)} />}
         {activeSection === 'code-editor' && <CodeEditorSettingsSection />}
         {activeSection === 'editors' && (
           <SectionErrorBoundary>
@@ -720,7 +726,7 @@ export default function Settings(): React.JSX.Element {
             <LlmTokensSection />
           </SectionErrorBoundary>
         )}
-        {activeSection === 'keybindings' && <KeybindingsSection />}
+        {activeSection === 'keybindings' && <KeybindingsSection only={cogHalf('keybindings', cogNav)} />}
         {activeSection === 'timer' && (
           <SectionErrorBoundary>
             <TimerSection />
@@ -802,7 +808,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'projects' && (
           <SectionErrorBoundary>
-            <ProjectsSection />
+            <ProjectsSection only={cogHalf('projects', cogNav)} />
           </SectionErrorBoundary>
         )}
         {activeSection === 'project-groups' && (
@@ -885,7 +891,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'compute' && (
           <SectionErrorBoundary>
-            <ComputeSection />
+            <ComputeSection only={cogHalf('compute', cogNav)} />
           </SectionErrorBoundary>
         )}
         {remoteDesktopPageShown && activeSection === 'remote-desktop' && (
@@ -900,7 +906,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'multiplayer' && (
           <SectionErrorBoundary>
-            <MultiplayerSection />
+            <MultiplayerSection only={cogHalf('multiplayer', cogNav)} />
           </SectionErrorBoundary>
         )}
         {activeSection === 'skin-access' && (

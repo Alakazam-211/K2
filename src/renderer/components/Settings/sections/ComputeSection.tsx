@@ -97,6 +97,7 @@ import { NodeSharingPanel } from './ComputeServersParts'
 import { SharedWithYou } from './ComputeShareParts'
 import { LocalPackagesSummary, NodePackagesSummary, PackageRequestsPanel } from './ComputePackagesParts'
 import { findLocalNode, onComputeSync } from './compute-packages-api'
+import type { SettingsHalf } from '../settings-half'
 import { touchIdOrPassword } from '@/lib/desktop-words'
 import { ActionError, CopyBox, NodeStatus, SettingsLink, failureFor, hardwareLine, osLine, tierWord, tierWords, type ActionFailure } from './ComputeBits'
 import { CI_PREVIEW_ENTRY, CiPreviewRow } from './CiPreviewRow'
@@ -160,14 +161,15 @@ function inFuture(atSec: number): string {
 
 // ── Main ─────────────────────────────────────────────────────────────
 
-export function ComputeSection(): React.JSX.Element {
+/** `only`: 'local' is the This computer tab alone; 'server' is the rest. */
+export function ComputeSection({ only }: { only?: SettingsHalf } = {}): React.JSX.Element {
   const computePreview = useSettingsStore((s) => s.computePreview)
   const setComputePreview = useSettingsStore((s) => s.setComputePreview)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const projects = useProjectsStore((s) => s.projects)
-  const showLocal = webFeatures.computeLocal
+  const showLocal = webFeatures.computeLocal && only !== 'server'
 
-  const [tab, setTab] = useState<Tab>('machines')
+  const [tab, setTab] = useState<Tab>(only === 'local' ? 'local' : 'machines')
   const [nodesList, setNodesList] = useState<ComputeNodesList | null>(null)
   const [controllerState, setControllerState] = useState<LoadState>('loading')
   const [controllerError, setControllerError] = useState<string | null>(null)
@@ -292,10 +294,12 @@ export function ComputeSection(): React.JSX.Element {
   }
 
   const disabled = controllerState === 'disabled'
-  const tabs: Tab[] = disabled
+  const tabs: Tab[] = only === 'local'
+    ? ['local']
+    : disabled
     ? ['machines', ...(showLocal ? (['local'] as Tab[]) : [])]
     : ['machines', 'nodes', 'jobs', ...(showLocal ? (['local'] as Tab[]) : [])]
-  const shown: Tab = tabs.includes(tab) ? tab : 'machines'
+  const shown: Tab = tabs.includes(tab) ? tab : tabs[0]
   const nodes = (nodesList?.nodes ?? []).filter((n) => n.state !== 'revoked')
   const nodeName = (id: string | null | undefined): string | null => (id ? (nodesList?.nodes ?? []).find((n) => n.id === id)?.name ?? null : null)
   const wsName = (id: string | null | undefined): string | null => (id ? projects.find((p) => p.id === id)?.name ?? null : null)
@@ -342,10 +346,13 @@ export function ComputeSection(): React.JSX.Element {
           Compute <BetaTag />
         </h2>
         <p className="type-hint text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[75ch]">
-          Let agents on this server run builds and tests on your other machines.
+          {only === 'local'
+            ? 'Let agents on one of your servers run builds and tests on this computer.'
+            : 'Let agents on this server run builds and tests on your other machines.'}
         </p>
       </header>
 
+      {only === 'local' ? null : (
       <div role="tablist" aria-label="Compute" className="flex flex-wrap gap-0.5 border-b border-[var(--color-border)] w-full">
         {tabs.map((t) => {
           const active = shown === t
@@ -370,6 +377,7 @@ export function ComputeSection(): React.JSX.Element {
           )
         })}
       </div>
+      )}
 
       <div className="pt-1 space-y-6">
         {shown === 'machines' ? (

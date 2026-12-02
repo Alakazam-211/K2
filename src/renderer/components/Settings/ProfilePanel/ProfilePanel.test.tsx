@@ -21,6 +21,12 @@ vi.mock('./pages-across', () => ({
     },
   ],
 }))
+// This computer's pages have their own tests (pages/computer-pages.test.tsx).
+vi.mock('./pages-computer', () => ({ COMPUTER_PAGES: [] }))
+vi.mock('../sections/K2ConnectSection', async (orig) => ({
+  ...(await orig<typeof import('../sections/K2ConnectSection')>()),
+  K2ConnectSection: ({ panel }: { panel?: string }) => <div data-testid="k2-connect-stub" data-panel={panel} />,
+}))
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ProfilePanel from './ProfilePanel'

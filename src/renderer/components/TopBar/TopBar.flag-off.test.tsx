@@ -48,7 +48,6 @@ vi.mock('@/stores/project-groups', () => ({ initProjectGroupEvents: vi.fn() }))
 vi.mock('@/stores/unread', () => ({ selectProjectBadgeCount: () => 0, useUnreadStore: hookOf(h.unread) }))
 vi.mock('@/stores/projects', () => ({ useProjectsStore: hookOf(h.projects) }))
 vi.mock('@/components/Mail/mail-tab', () => ({ useMailTabShown: () => true }))
-vi.mock('@/components/Home/HomesSyncBadge', () => ({ HomesSyncBadge: () => null }))
 vi.mock('@/lib/remote-session', () => ({ reviveRemoteSession: vi.fn() }))
 vi.mock('@/lib/zen/zen-platform', async () => {
   const actual = await vi.importActual<typeof import('@/lib/zen/zen-platform')>('@/lib/zen/zen-platform')

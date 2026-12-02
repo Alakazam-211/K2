@@ -72,6 +72,7 @@ import PageTabs, { ORG_CHART_TAB, PAGE_TAB_ICON_PX, PAGE_TAB_ITEMS, PageTabsFoot
 import { DEFAULT_PAGE_TABS_SHAPE, lastPageTabsShape } from './page-tabs-shape'
 import { currentShortcutOs } from '@/lib/shortcut-label'
 import { usePageViewStore, isRoomPage, type AppPage } from '@/stores/page-view'
+import { INITIAL_STATUS, useHomesSyncStatus } from '@/lib/homes-sync/runner'
 
 afterEach(() => {
   cleanup()
@@ -468,5 +469,20 @@ describe('PageTabsFootprint — the page tabs\' room on the connecting screen', 
     localStorage.setItem('k2.pageTabs.shape', '{"mail":"yes"}')
     expect(lastPageTabsShape()).toEqual(DEFAULT_PAGE_TABS_SHAPE)
     localStorage.removeItem('k2.pageTabs.shape')
+  })
+})
+
+describe('PageTabs — no sync badge on the Home tab', () => {
+  afterEach(() => useHomesSyncStatus.setState({ ...INITIAL_STATUS }))
+
+  it('shows only the icon on the Home tab, even while Home is syncing or stuck', () => {
+    for (const phase of ['synced', 'offline', 'error'] as const) {
+      useHomesSyncStatus.setState({ ...INITIAL_STATUS, phase, pending: 2 })
+      const { container } = render(<PageTabs />)
+      expect(container.querySelector('[data-testid="homes-sync-badge"]')).toBeNull()
+      const home = screen.getByRole('button', { name: 'My Home' })
+      expect(Array.from(home.children).map((c) => c.tagName.toLowerCase())).toEqual(['svg'])
+      cleanup()
+    }
   })
 })

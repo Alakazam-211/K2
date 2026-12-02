@@ -22,7 +22,6 @@ import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import { openWikiTab } from '@/lib/wiki-open'
 import { pageShortcutLabel } from '@/lib/page-shortcuts'
 import { isMacPlatform, type DesktopOs } from '@/lib/desktop-chrome'
-import { HomesSyncBadge } from '@/components/Home/HomesSyncBadge'
 import { useMailTabShown } from '@/components/Mail/mail-tab'
 import { PageTab } from './PageTab'
 import { rememberPageTabsShape, type PageTabsShape } from './page-tabs-shape'
@@ -258,8 +257,6 @@ export default function PageTabs(): React.JSX.Element {
             {...badge}
           >
             <Icon size={PAGE_TAB_ICON_PX} />
-            {/* homes-sync-v1: which server this device's Homes sync with. */}
-            {p === 'home' && <HomesSyncBadge />}
           </PageTab>
         )
       })}

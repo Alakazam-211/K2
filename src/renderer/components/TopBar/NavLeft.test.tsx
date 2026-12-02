@@ -41,7 +41,6 @@ vi.mock('@/stores/project-groups', () => ({ initProjectGroupEvents: vi.fn() }))
 vi.mock('@/stores/unread', () => ({ selectProjectBadgeCount: () => 0, useUnreadStore: hookOf(h.unread) }))
 vi.mock('@/stores/projects', () => ({ useProjectsStore: hookOf(h.projects) }))
 vi.mock('@/components/Mail/mail-tab', () => ({ useMailTabShown: () => true }))
-vi.mock('@/components/Home/HomesSyncBadge', () => ({ HomesSyncBadge: () => null }))
 vi.mock('@/lib/remote-session', () => ({ reviveRemoteSession: vi.fn() }))
 vi.mock('@/lib/zen/zen-platform', async () => {
   const actual = await vi.importActual<typeof import('@/lib/zen/zen-platform')>('@/lib/zen/zen-platform')
@@ -80,6 +79,7 @@ import { usePageViewStore } from '@/stores/page-view'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
 import { NAV_HOME_SERVER_KEY, modeForSpot, swapTarget, useNavModeStore } from '@/stores/nav-mode'
+import { INITIAL_STATUS, useHomesSyncStatus } from '@/lib/homes-sync/runner'
 
 const studio: ConnectHost = {
   id: 'studio',
@@ -297,5 +297,21 @@ describe('the right cluster and the title', () => {
     expect(title.textContent?.replace(/\s+/g, ' ').trim()).toBe('This computer/Projects')
     // One picker: the page bar's own copy stands aside.
     expect(container.querySelectorAll('[data-testid="server-switcher-trigger"]').length).toBe(1)
+  })
+})
+
+describe('no sync badge on the Chats tab', () => {
+  afterEach(() => useHomesSyncStatus.setState({ ...INITIAL_STATUS }))
+
+  it('the Home tab shows only its icon, even while Home is syncing or stuck', () => {
+    for (const phase of ['synced', 'offline', 'error'] as const) {
+      act(() => useHomesSyncStatus.setState({ ...INITIAL_STATUS, phase, pending: 2 }))
+      setup('home')
+      const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+      expect(container.querySelector('[data-testid="homes-sync-badge"]')).toBeNull()
+      const tab = container.querySelector('[data-nav-tab="home"]') as Element
+      expect(Array.from(tab.children).map((c) => c.tagName.toLowerCase())).toEqual(['svg'])
+      cleanup()
+    }
   })
 })

@@ -36,7 +36,6 @@ import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import { MoreIcon, type K2IconProps } from '@/components/icons/K2Icons'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import PresenceModal from '@/components/Presence/PresenceModal'
-import { HomesSyncBadge } from '@/components/Home/HomesSyncBadge'
 import { PictureScopeContext } from '@/contexts/PictureScopeContext'
 import { PageTab } from './PageTab'
 import { PAGE_TAB_LABELS, PAGE_TAB_ICON_PX, ORG_CHART_TAB, PAGE_TABS_CAPSULE_CLASS, settingsTabTitle } from './PageTabs'
@@ -254,8 +253,6 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
               {...badge}
             >
               <Icon size={PAGE_TAB_ICON_PX} />
-              {/* homes-sync-v1: which server this device's Homes sync with. */}
-              {tab === 'home' && <HomesSyncBadge />}
             </PageTab>
           )
         })}

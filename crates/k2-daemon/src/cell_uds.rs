@@ -101,8 +101,11 @@ mod unix_impl {
         use std::os::unix::ffi::OsStrExt;
         use std::os::fd::AsRawFd;
         // Linux: close-on-exec at creation. Elsewhere (macOS) socket(2) has
-        // no such flag: set FD_CLOEXEC right after, before anything spawns
-        // from this descriptor.
+        // no such flag: FD_CLOEXEC is set right after. The daemon is
+        // multi-threaded, so another thread could spawn a child between the
+        // socket(2) and the fcntl; that window is a few instructions, the
+        // socket isn't bound or listening yet, and such a child would hold
+        // only this one session's hook socket.
         #[cfg(target_os = "linux")]
         let ty = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
         #[cfg(not(target_os = "linux"))]

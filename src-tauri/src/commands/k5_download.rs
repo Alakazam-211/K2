@@ -104,6 +104,7 @@ pub fn app_floor(min_receiver: Option<&str>) -> Result<Version, String> {
 }
 
 /// The helper's signed version against the floor.
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub fn receiver_version_ok(version: Option<&str>, floor: &Version) -> Result<(), K5Fail> {
     match version {
         Some(v) if meets_floor(v, floor) => Ok(()),
@@ -118,6 +119,7 @@ pub fn need_bytes(download: u64) -> u64 {
 }
 
 /// `spctl --assess -vv --type execute` said it is notarized.
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub fn spctl_says_notarized(output: &str) -> bool {
     output.contains("source=Notarized Developer ID")
 }
@@ -134,6 +136,7 @@ pub fn app_file_name(name: &str) -> Option<String> {
 
 /// Where K5 goes: `/Applications` when it's writable, else
 /// `~/Applications`.
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub fn install_dir(applications_writable: bool, home: Option<&Path>) -> Option<PathBuf> {
     if applications_writable {
         return Some(PathBuf::from("/Applications"));

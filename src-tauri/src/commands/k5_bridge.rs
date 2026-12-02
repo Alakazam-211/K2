@@ -108,12 +108,14 @@ pub struct AppSetDone {
 }
 
 /// The origin a host was saved for.
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub fn origin_of(h: &HostIn) -> String {
     let host = if h.host.contains(':') && !h.host.starts_with('[') { format!("[{}]", h.host) } else { h.host.clone() };
     format!("{}://{}:{}", if h.secure { "https" } else { "http" }, host, h.port)
 }
 
 /// Keep only what the daemon passes on to WebView: counts.
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub fn reply_for_webview(reply: &serde_json::Map<String, serde_json::Value>) -> Result<AppSetDone, String> {
     if reply.get("result").and_then(|r| r.as_str()) != Some("ok") {
         let why = reply.get("reason").and_then(|r| r.as_str()).unwrap_or("refused");
@@ -315,6 +317,7 @@ fn status() -> BridgeStatus {
 }
 
 /// The words of Restore's person check (K2 Design).
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub const RESTORE_REASON: &str = "cancel the switch to K5 and start K2 again on this computer";
 
 /// Restore K2, from every screen where K2 refuses to start (pending, an

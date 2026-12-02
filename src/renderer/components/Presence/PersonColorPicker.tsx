@@ -4,7 +4,9 @@
 //
 //   - Automatic: the name hash over the Automatic palette (the default);
 //   - a colour well (native `<input type="color">`) and a `#RRGGBB` field
-//     (validated, case-insensitive, saved lowercase);
+//     (validated, case-insensitive, saved lowercase). The well's colour
+//     fills the whole control in the field shape (`k2-color-well`): a pill
+//     in Glass, a square in Terminal, like the Themes accent well;
 //   - the live preview is the parent's own chip (the modal header), via onView.
 //
 // For the owner token or an owner-linked login it is the owner's colour,
@@ -164,7 +166,7 @@ export function PersonColorPicker({
           disabled={busy || locked}
           value={effective ?? '#000000'}
           onChange={(e) => onWell(e.target.value)}
-          className="h-6 w-8 p-0 border border-[var(--color-border)] bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-50"
+          className="k2-color-well h-6 w-8 p-0 flex-shrink-0 overflow-hidden border border-[var(--color-border)] bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-[var(--radius-field)]"
         />
         <input
           type="text"

@@ -168,8 +168,9 @@ export function ServerProfileBody({ server }: { server: ProfileServer }): React.
   )
 }
 
-/** Home Server's card: your picture, colour and first and last name on the
- *  home server, editable, and your username there, read only. */
+/** Home Server's card: your username on the home server, read only, then
+ *  your picture, colour and first and last name there, editable. The role
+ *  tag in the header says the role, so the chip has no corner mark. */
 export function HomeProfileFields({ server, profile }: { server: ProfileServer; profile: AdminProfile }): React.JSX.Element {
   const scope = server.scope
   const linked = profile.linked.kind === 'ok' ? profile.linked.value : []
@@ -196,6 +197,7 @@ export function HomeProfileFields({ server, profile }: { server: ProfileServer; 
           names={nameView}
           imageUrl={picture}
           title=""
+          roleMark={false}
         />
         <div className="min-w-0 flex items-center gap-2 flex-wrap">
           <span className="type-row font-semibold text-[var(--color-text-primary)] truncate" data-testid="home-profile-name">
@@ -205,6 +207,12 @@ export function HomeProfileFields({ server, profile }: { server: ProfileServer; 
         </div>
       </div>
       <div className="px-[18px] pt-1.5 pb-4">
+        {/* Who you are first: the username, then what you can change. */}
+        {username ? (
+          <SettingRow columns label="Username" testId="home-profile-username">
+            <span className="type-row text-[var(--color-text-secondary)]">{username}</span>
+          </SettingRow>
+        ) : null}
         {pictureLogin ? (
           <SettingRow columns label="Picture" testId="home-profile-picture">
             <PersonPictureControl scope={scope} login={pictureLogin} testId="home-picture" />
@@ -241,11 +249,6 @@ export function HomeProfileFields({ server, profile }: { server: ProfileServer; 
               </div>
             </SettingRow>
           </>
-        ) : null}
-        {username ? (
-          <SettingRow columns label="Username" testId="home-profile-username">
-            <span className="type-row text-[var(--color-text-secondary)]">{username}</span>
-          </SettingRow>
         ) : null}
       </div>
     </Surface>

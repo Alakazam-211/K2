@@ -100,7 +100,7 @@ vi.mock('@/components/Presence/PersonPictureControl', () => ({
 }))
 vi.mock('@/components/Presence/PresenceChip', async (orig) => ({
   ...(await orig<typeof import('@/components/Presence/PresenceChip')>()),
-  PresenceChip: () => <span data-presence-chip="" />,
+  PresenceChip: ({ roleMark }: { roleMark?: boolean }) => <span data-presence-chip="" data-role-mark-off={roleMark === false ? '' : undefined} />,
 }))
 vi.mock('@/lib/person-pictures', async (orig) => ({
   ...(await orig<typeof import('@/lib/person-pictures')>()),
@@ -188,6 +188,18 @@ describe('Home Server', () => {
     // Username read only; no password, sign-ins or phones on this page.
     expect(screen.queryByTestId('phone-pairing')).toBeNull()
     expect(screen.queryByTestId('admin-profile-password')).toBeNull()
+  })
+
+  it('the card: no role mark on the chip (the role tag says it), and Username is the first row', async () => {
+    // Home on beta, where you have a login (sam).
+    useHomeServerStore.getState().choose(KEY('beta'))
+    show(<HomeServerPage />)
+    const card = await screen.findByTestId('home-profile-card')
+    await within(card).findByTestId('home-profile-username')
+    expect(card.querySelector('[data-presence-chip]')?.hasAttribute('data-role-mark-off')).toBe(true)
+    const rows = ['home-profile-username', 'home-profile-picture', 'home-profile-color', 'home-profile-first-name', 'home-profile-last-name']
+    const order = Array.from(card.querySelectorAll(rows.map((id) => `[data-testid="${id}"]`).join(','))).map((el) => el.getAttribute('data-testid'))
+    expect(order).toEqual(rows)
   })
 
   it('Change lists your servers; the pick is kept on this computer and shows that server’s profile through its own scope', async () => {
@@ -298,6 +310,8 @@ describe('Server Profiles', () => {
     expect(pairing.getAttribute('data-scope-id')).not.toBe('primary')
     expect(pairing.getAttribute('data-mode')).toBe('mine')
     expect(within(row('h-beta')).getByTestId('admin-profile-password')).not.toBeNull()
+    // The profile page's chip has no role mark: the role tag beside it says it.
+    expect(card.querySelector('[data-presence-chip]')?.hasAttribute('data-role-mark-off')).toBe(true)
     expect(net.gets.length).toBeGreaterThan(0)
     expect(net.gets.every((g) => g.hostKey === KEY('beta'))).toBe(true)
   })

@@ -145,6 +145,9 @@ export interface PresenceChipProps {
   color?: string | null
   /** 0.46.0: the person's first/last name (initials and tooltip). */
   names?: PersonNames | null
+  /** The role's corner mark (default on). Off where a role tag beside the
+   *  chip already says it, as on a profile card's header. */
+  roleMark?: boolean
 }
 
 /** The picture a chip shows: `imageUrl` when given, else `name`'s profile
@@ -156,10 +159,10 @@ export function useChipPicture(name: string, imageUrl: string | null | undefined
   return imageUrl !== undefined ? imageUrl : picture
 }
 
-export function PresenceChip({ name, role, size = 20, you = false, away = false, imageUrl: given, pictureScope, title, color: serverColor, names }: PresenceChipProps): React.JSX.Element {
+export function PresenceChip({ name, role, size = 20, you = false, away = false, imageUrl: given, pictureScope, title, color: serverColor, names, roleMark = true }: PresenceChipProps): React.JSX.Element {
   const imageUrl = useChipPicture(name, given, pictureScope)
   const color = resolvePersonColor(name, serverColor)
-  const mark = role === 'owner' || role === 'admin' ? markPx(size) : 0
+  const mark = roleMark && (role === 'owner' || role === 'admin') ? markPx(size) : 0
   const tip = title ?? personTooltip(name, role, names, `${you ? ' (you)' : ''}`) + (away ? ' · away' : '')
   const fill: CSSProperties = {
     display: 'flex',

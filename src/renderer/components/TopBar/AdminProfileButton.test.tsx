@@ -436,6 +436,8 @@ describe('the Admin profile modal: who you are', () => {
     expect(text('admin-profile-server')).toContain('https://rosson.k2.dev')
     expect(text('admin-profile-created')).toContain('2026')
     expect(screen.getByTestId('admin-profile-header').querySelector('[data-presence-chip]')).toBeTruthy()
+    // The modal keeps the chip's role mark (the profile pages drop it).
+    expect(screen.getByTestId('admin-profile-header').querySelector('[data-role-mark="admin"]')).toBeTruthy()
 
     // Rows, in order: Colour (top), First name, Last name, Your account.
     const labels = Array.from(screen.getByTestId('admin-profile-fields').querySelectorAll('[data-testid^="admin-profile-"] > span:first-child')).map(

@@ -69,6 +69,14 @@ describe('PresenceChip', () => {
     expect(render(<PresenceChip name="m" role="member" size={20} />).container.querySelector('[data-role-mark]')).toBeNull()
   })
 
+  it('roleMark={false} leaves the corner mark off (a role tag beside the chip says it)', () => {
+    expect(render(<PresenceChip name="o" role="owner" size={36} roleMark={false} />).container.querySelector('[data-role-mark]')).toBeNull()
+    cleanup()
+    expect(render(<PresenceChip name="a" role="admin" size={36} roleMark={false} />).container.querySelector('[data-role-mark]')).toBeNull()
+    cleanup()
+    expect(render(<PresenceChip name="o" role="owner" size={36} />).container.querySelector('[data-role-mark]')).not.toBeNull()
+  })
+
   it('never paints amber (the old owner ring is gone)', () => {
     const { container } = render(<PresenceChip name="owner" role="owner" size={20} you />)
     expect(container.innerHTML.toLowerCase()).not.toContain('#e2a92d')

@@ -638,8 +638,8 @@ html[data-style="terminal"] [contenteditable="true"]:not([data-zen-root] *):not(
 }
 
 /* A colour well that fits the controls around it. */
-.k2-color-well::-webkit-color-swatch-wrapper { padding: 0; }
-.k2-color-well::-webkit-color-swatch { border: none; border-radius: 0; }
+.k2-color-well::-webkit-color-swatch-wrapper { padding: 0; border-radius: inherit; }
+.k2-color-well::-webkit-color-swatch { border: none; border-radius: inherit; }
 .k2-color-well:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
 
 /* Thread file links (components/common/file-links.tsx): a path the daemon

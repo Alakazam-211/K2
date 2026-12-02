@@ -568,8 +568,8 @@ impl MoveEnv for RenameEnv {
 }
 
 /// The marker as a file in the home (L3's is `takeover.json` there).
-struct FileMarker;
-impl HomeMarker for FileMarker {
+struct TakeoverFile;
+impl HomeMarker for TakeoverFile {
     fn write_moved(&self, real_home: &Path, _record: &MoveRecord) -> io::Result<()> {
         fs::write(real_home.join(crate::takeover_marker::MARKER_FILE), b"{}")
     }
@@ -651,13 +651,13 @@ fn an_undo_whose_rename_keeps_failing_puts_the_link_and_the_marker_back() {
     let marker = home.join(".k5").join(crate::takeover_marker::MARKER_FILE);
     fs::write(&marker, b"{\"m\":1}").unwrap();
     let env = RenameEnv::new(&home, true);
-    let text = rollback_move_at(&home, &k5(), &env, &FileMarker).expect_err("the rename fails").to_string();
+    let text = rollback_move_at(&home, &k5(), &env, &TakeoverFile).expect_err("the rename fails").to_string();
     assert!(text.contains("links to") && text.contains("the marker is back"), "{text}");
     assert_eq!(env.renames.borrow().len(), RENAME_TRIES);
     assert_moved(&home);
     assert_eq!(fs::read(&marker).unwrap(), b"{\"m\":1}", "the marker's bytes are back");
     assert!(read_record(&home.join(".k5")).unwrap().is_some(), "the move's journal stays: the move is whole");
-    rollback_move_at(&home, &k5(), &TestEnv::ok(), &FileMarker).expect("with the rename working, the undo finishes");
+    rollback_move_at(&home, &k5(), &TestEnv::ok(), &TakeoverFile).expect("with the rename working, the undo finishes");
     assert_untouched(&home);
     fs::remove_dir_all(&home).unwrap();
 }

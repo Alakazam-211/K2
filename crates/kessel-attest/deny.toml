@@ -20,6 +20,7 @@ exclude-dev = true
 # osv-scanner.toml's, and scripts/ci/audit-ignores.py guards its build).
 ignore = [
     # curve25519-dalek 4.1.3, via ed25519-dalek 2.2
+    # covers 4.x only; 5.0.0 must be updated (to 5.1.0)
     { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 via ed25519-dalek 2.2. The flaw is in the AVX-512 backend, which 4.x compiles only on a nightly compiler (cfg nightly from curve25519-dalek's build.rs); every K2 build uses the pinned stable toolchain (rust-toolchain.toml), so the serial and AVX2 backends are the ones used. No 4.x release carries the fix. Revisit when ed25519-dalek moves to curve25519-dalek 5." },
 ]
 

@@ -42,5 +42,6 @@ ignore = [
     "RUSTSEC-2026-0580",
     "RUSTSEC-2026-0581",
     "RUSTSEC-2026-0582",
+    # RUSTSEC-2026-0620 covers 4.x only; 5.0.0 must be updated (to 5.1.0)
     "RUSTSEC-2026-0620",
 ]

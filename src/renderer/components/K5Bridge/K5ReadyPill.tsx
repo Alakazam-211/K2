@@ -18,7 +18,7 @@ export default function K5ReadyPill(): React.JSX.Element | null {
       data-testid="k5-ready-pill"
       className="no-drag mr-1 flex h-6 items-center gap-1.5 rounded-[var(--radius-field)] border border-[color-mix(in_oklab,var(--color-accent)_35%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_12%,transparent)] px-2 text-[11px] text-[var(--color-text-primary)] transition-colors hover:bg-[color-mix(in_oklab,var(--color-accent)_20%,transparent)]"
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
+      <span className="h-1.5 w-1.5 rounded-[var(--radius-pill)] bg-[var(--color-accent)]" aria-hidden="true" />
       {W.pill}
     </button>
   )

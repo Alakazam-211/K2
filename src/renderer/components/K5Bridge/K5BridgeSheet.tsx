@@ -77,7 +77,7 @@ export function DownloadStep({ state }: { state: 'running' | 'done' | 'warn' }):
         <div className={MUTED}>{W.stoppedAt(mb(fail.downloaded ?? got), mb(fail.total ?? total))}</div>
       ) : state === 'running' ? (
         <div className="mt-1 space-y-1">
-          <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--color-overlay-soft-bg)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-1 w-full overflow-hidden rounded-[var(--radius-pill)] bg-[var(--color-overlay-soft-bg)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full bg-[var(--color-accent)] transition-[width]" style={{ width: `${pct}%` }} />
           </div>
           {total > 0 ? <div className={MUTED}>{W.of(mb(got), mb(total))}</div> : null}

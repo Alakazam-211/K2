@@ -44,7 +44,7 @@ export function OpenPrivateSitePrompt({
       role="dialog"
       aria-label="Open private site"
       data-testid="open-private-site"
-      className="fixed left-1/2 top-16 z-[1000] w-[min(26rem,calc(var(--k2-vw)-32px))] -translate-x-1/2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-4 text-sm text-[var(--color-text-primary)] shadow-lg"
+      className="fixed left-1/2 top-16 z-[1000] w-[min(26rem,calc(var(--k2-vw)-32px))] -translate-x-1/2 rounded-[var(--radius-box)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-4 text-sm text-[var(--color-text-primary)] shadow-[var(--shadow-3)]"
     >
       <p className="mb-3">
         You signed in to open the private site <strong>{label}</strong>.
@@ -55,13 +55,13 @@ export function OpenPrivateSitePrompt({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className="rounded px-3 py-1.5 hover:bg-[var(--color-bg-hover)]" onClick={() => setClosed(true)}>
+        <button type="button" className="rounded-[var(--radius-field)] px-3 py-1.5 hover:bg-[var(--color-bg-hover)]" onClick={() => setClosed(true)}>
           Not now
         </button>
         <button
           type="button"
           disabled={busy}
-          className="rounded bg-[var(--color-accent)] px-3 py-1.5 text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-60"
+          className="rounded-[var(--radius-field)] bg-[var(--color-accent)] px-3 py-1.5 text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-60"
           onClick={() => void open()}
         >
           {busy ? 'Opening…' : `Open ${label}`}

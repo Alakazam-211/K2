@@ -47,7 +47,7 @@ function Downloading(): React.JSX.Element {
         <Spinner className="h-3.5 w-3.5" />
         {W.stepDownload}
       </div>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--color-overlay-soft-bg)]" role="progressbar" aria-valuenow={pct}>
+      <div className="h-1 w-full overflow-hidden rounded-[var(--radius-pill)] bg-[var(--color-overlay-soft-bg)]" role="progressbar" aria-valuenow={pct}>
         <div className="h-full bg-[var(--color-accent)]" style={{ width: `${pct}%` }} />
       </div>
       {total > 0 ? <div className={MUTED}>{W.of(mb(got), mb(total))}</div> : null}

@@ -1321,7 +1321,7 @@ fn start_stub_manifest_server(body: &'static str) -> String {
     format!("http://127.0.0.1:{port}/")
 }
 
-const STUB_MANIFEST: &str = r#"{"version":"999.0.0","pub_date":"2026-06-05T00:00:00Z","notes":"stub","artifacts":{"macos-aarch64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"macos-x86_64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"linux-x86_64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"linux-aarch64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"windows-x86_64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"}}}"#;
+const STUB_MANIFEST: &str = r#"{"version":"0.46.999","pub_date":"2026-06-05T00:00:00Z","notes":"stub","artifacts":{"macos-aarch64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"macos-x86_64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"linux-x86_64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"linux-aarch64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"},"windows-x86_64":{"url":"PLACEHOLDER","sig":"PLACEHOLDER","sha256":"00"}}}"#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn update_check_get_is_405() {
@@ -1414,8 +1414,10 @@ async fn update_check_owner_and_admin_pass_the_gate() {
     let _g = lock();
     with_temp_home(|| {
         // Point the manifest fetch at a LOCAL stub so no external network is
-        // touched. STUB_MANIFEST publishes 999.0.0 with an artifact for this
-        // platform, so check returns 200 with available:true.
+        // touched. STUB_MANIFEST publishes 0.46.999 with an artifact for this
+        // platform, so check returns 200 with available:true. It is a K2
+        // version on purpose: 0.47.0 and above are K5, which K2's updater
+        // refuses as another product.
         let base = start_stub_manifest_server(STUB_MANIFEST);
         std::env::set_var("K2SO_DAEMON_MANIFEST_URL", format!("{base}daemon-latest.json"));
 
@@ -1431,8 +1433,8 @@ async fn update_check_owner_and_admin_pass_the_gate() {
         );
         assert_eq!(r.status, 200, "owner check must 200; body={}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).expect("check json");
-        assert_eq!(v["latest"], serde_json::json!("999.0.0"), "latest from stub; body={}", r.body);
-        assert_eq!(v["available"], serde_json::json!(true), "999 is newer; body={}", r.body);
+        assert_eq!(v["latest"], serde_json::json!("0.46.999"), "latest from stub; body={}", r.body);
+        assert_eq!(v["available"], serde_json::json!(true), "0.46.999 is newer; body={}", r.body);
 
         // Admin session → 200 too (#660 owner-or-admin tier).
         let r = http(

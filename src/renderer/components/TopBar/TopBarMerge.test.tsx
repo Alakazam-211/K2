@@ -4,7 +4,7 @@
 // the picker and the people with a slight neck each and every other piece
 // keeping its own outline; the toggle's cards keep their own glass.
 // It shows from the first frame, at mount and through a swap (drawn where
-// the sliding tabs will land, never per frame, never waiting to settle), a
+// the tabs rest, never per frame, never waiting to settle), a
 // resize that only moves a stretch moves its mask, and Terminal joins the
 // picker, the tabs and the people into one bar.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -320,7 +320,7 @@ describe('Glass', () => {
       expect(layer('glass', 'fill').style.getPropertyValue('mask-image')).toContain('data:fill3')
     })
 
-    it('drawn where the sliding tabs will land, not where the slide has them', async () => {
+    it('drawn where the tabs rest, whatever transform is on them mid-swap', async () => {
       const { rerender } = render(<Bar />)
       frame()
       await swapTo(rerender, false)
@@ -504,13 +504,13 @@ describe('the pairs and the neck', () => {
     return thinnest
   }
 
-  it('at the default amount the pills still join, in a slim waist: about a sixth of their height', () => {
+  it('at the default amount the pills join in a clear waist: about two fifths of their height', () => {
     // Glass: the picker is 32px, the tabs and the people 31px.
     const depth = barNeckDepth(BAR_MERGE_K, BAR_MERGE_GAP, BAR_MERGE_AMOUNT)
     for (const [h1, h2] of [[32, 31], [31, 31]]) {
       const share = neck(h1, h2, BAR_MERGE_GAP, BAR_MERGE_K, depth) / Math.min(h1, h2)
-      expect(share).toBeGreaterThanOrEqual(0.14)
-      expect(share).toBeLessThanOrEqual(0.19)
+      expect(share).toBeGreaterThanOrEqual(0.34)
+      expect(share).toBeLessThanOrEqual(0.42)
     }
     // The full blend is smin's own (about half the height).
     expect(neck(31, 31, BAR_MERGE_GAP, BAR_MERGE_K, BAR_MERGE_K / 4) / 31).toBeGreaterThan(0.45)

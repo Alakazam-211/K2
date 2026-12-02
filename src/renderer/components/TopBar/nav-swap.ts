@@ -3,7 +3,7 @@
 //
 // Motion (K2 Design's variant F): the two cards trade places (the back one
 // swings out and forward) while the old page group (and the picker, leaving
-// Server) slides out and the new group slides in; the page opens once that
+// Server) fades out in place and the new group fades in; the page opens once that
 // motion is running (nav-swap-motion.ts). The theme's own motion tokens time
 // it (`--motion-duration-slow`, `--motion-ease-standard`: Glass 320 ms eased,
 // Terminal 300 ms linear). Reduced motion swaps at once.

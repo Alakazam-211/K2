@@ -261,6 +261,26 @@ describe('the swap moves on the compositor only', () => {
     expect(anims.every((a) => a.id === SWAP_ANIMATION_ID)).toBe(true)
   })
 
+  it('the groups fade in place, as the page does: the new one in, the old one\'s copy out, opacity only', async () => {
+    const root = swapBar('home')
+    act(() => fireEvent.click(toggleOf(root)))
+    const arriving = anims.filter((a) => a.el.hasAttribute('data-nav-group') || a.el.hasAttribute('data-server-switcher'))
+    const leaving = anims.filter((a) => a.el.hasAttribute('data-nav-ghost'))
+    expect(arriving.length).toBeGreaterThan(0)
+    expect(leaving.length).toBeGreaterThan(0)
+    for (const a of [...arriving, ...leaving]) {
+      expect(a.keyframes.every((k) => k.transform === undefined)).toBe(true)
+    }
+    for (const a of arriving) expect(a.keyframes.map((k) => k.opacity)).toEqual([0, 1])
+    for (const a of leaving) expect(a.keyframes.map((k) => k.opacity)).toEqual([1, 0])
+    // The same timing as before: Glass's 320 ms, the new group after the
+    // old one has begun to go.
+    expect(Number(arriving[0].options.duration)).toBeCloseTo(320 * 0.7)
+    expect(Number(arriving[0].options.delay)).toBeCloseTo(320 * 0.3)
+    expect(Number(leaving[0].options.duration)).toBeCloseTo(320 * 0.45)
+    await settle()
+  })
+
   it('the top card changes by an attribute where the cards cross, and is the mode\'s again after', async () => {
     const root = swapBar('home')
     const toggle = toggleOf(root)

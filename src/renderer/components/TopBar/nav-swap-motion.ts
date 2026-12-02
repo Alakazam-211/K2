@@ -8,8 +8,10 @@
 //   toggle (`data-nav-swap-front`, nav-home-server.css), flipped once by a
 //   timer, never a keyframe.
 // - The old group (and the picker, going to Home) is a copy laid over where
-//   it stood; it slides out and is removed. The real group is already the
-//   new mode's and slides in at the same time.
+//   it stood; it fades out in place and is removed. The real group is
+//   already the new mode's and fades in, in place, as the rest of the page
+//   does. Their glass is the bar's merged layer (TopBarMerge), already the
+//   new mode's shape, so nothing slides across it.
 // - Nothing fills forwards: each animation ends on its element's own resting
 //   style, so a missed cleanup can never leave the bar hidden.
 
@@ -44,7 +46,7 @@ export interface NavFlight {
   to: NavMode
   /** The card on top now: the old mode's until the cards cross. */
   front: NavMode
-  /** +1 toward Server (things move right), -1 toward Home. */
+  /** +1 toward Server, -1 toward Home. */
   dx: number
   ms: number
   easing: string
@@ -66,7 +68,7 @@ export function allToggles(): HTMLElement[] {
 }
 
 /** Before the bars redraw: a copy of each bar's group (and of the picker,
- *  when it goes), over where it stands, sliding out. */
+ *  when it goes), over where it stands, fading out. */
 export function leaveGhosts(f: NavFlight): HTMLElement[] {
   const ghosts: HTMLElement[] = []
   for (const toggle of allToggles()) {
@@ -87,10 +89,7 @@ export function leaveGhosts(f: NavFlight): HTMLElement[] {
       ghost.style.height = `${r.height}px`
       f.anims.push(
         ghost.animate(
-          [
-            { transform: 'none', opacity: 1 },
-            { transform: `translateX(${-14 * f.dx}px)`, opacity: 0 },
-          ],
+          [{ opacity: 1 }, { opacity: 0 }],
           { id: SWAP_ANIMATION_ID, duration: f.ms * 0.45, easing: f.linear ? 'linear' : 'ease-in' },
         ),
       )
@@ -115,7 +114,7 @@ function copyOf(el: HTMLElement): HTMLElement {
 }
 
 /** One bar after its mode changed (or a bar that appeared mid-swap): stop
- *  this bar's earlier swap, then swing its cards and slide its new group
+ *  this bar's earlier swap, then swing its cards and fade its new group
  *  (and picker) in. Plays in hidden bars too, so a bar uncovered mid-swap
  *  is already in step. */
 export function playBar(group: Element | null, f: NavFlight | null, joining: boolean): void {
@@ -148,16 +147,13 @@ export function playBar(group: Element | null, f: NavFlight | null, joining: boo
       ),
     )
   }
-  // The new group comes in as the copy of the old one goes; both are done
-  // when the cards are.
+  // The new group fades in, in place, as the copy of the old one fades
+  // out; both are done when the cards are.
   for (const el of [group, picker]) {
     if (!el || typeof el.animate !== 'function') continue
     anims.push(
       el.animate(
-        [
-          { transform: `translateX(${18 * f.dx}px)`, opacity: 0 },
-          { transform: 'none', opacity: 1 },
-        ],
+        [{ opacity: 0 }, { opacity: 1 }],
         { id: SWAP_ANIMATION_ID, duration: f.ms * 0.7, delay: f.ms * 0.3, easing: f.linear ? 'linear' : f.easing, fill: 'backwards' },
       ),
     )

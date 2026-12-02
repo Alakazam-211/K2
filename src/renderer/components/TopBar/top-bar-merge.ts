@@ -28,11 +28,11 @@ import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
  *  - --bar-merge-gap: the gap between the page tabs and the bubble beside
  *    them (the picker before, the people after), set in CSS.
  *  - --bar-merge-amount (0 to 1): how much glass the neck carries, at the
- *    same range (barNeckDepth). At 0.32 the neck is about a sixth of the
+ *    same range (barNeckDepth). At 0.73 the neck is about two fifths of the
  *    pills' height at its narrowest; 1 is the full blend (about half). */
 export const BAR_MERGE_K = 30
 export const BAR_MERGE_GAP = 12
-export const BAR_MERGE_AMOUNT = 0.32
+export const BAR_MERGE_AMOUNT = 0.73
 /** Dev builds only: `localStorage['k2.bar.merge'] = 'thinner'` (read once at
  *  load) draws thinner necks still, about a tenth of the pills' height,
  *  for a side-by-side look. */
@@ -151,8 +151,8 @@ export function barIslands(plan: MergePieces, k = BAR_MERGE_K): BarIsland[] {
   return [{ plate, pieces: near }, ...rest.map((p) => ({ plate: null, pieces: [p] }))]
 }
 
-/** The translation (CSS px) a transform puts on an element: the swap's
- *  slides are translations only. */
+/** The translation (CSS px) a transform puts on an element (anything
+ *  moving the bar's pieces translates them). */
 function translation(t: string): [number, number] {
   if (!t || t === 'none') return [0, 0]
   const m = /matrix\(([^)]+)\)/.exec(t)
@@ -168,7 +168,7 @@ function translation(t: string): [number, number] {
 }
 
 /** Where an element's box rests, without the transforms on it and its
- *  ancestors up to `stop`: a swap slides the new tabs in, and their glass
+ *  ancestors up to `stop`: whatever moves the tabs, their glass
  *  is drawn where they will land, from the first frame. Window px. */
 export function restingRect(el: HTMLElement, stop: Element, z: number): DOMRect {
   const r = el.getBoundingClientRect()
@@ -206,7 +206,7 @@ export function measureBar(root: HTMLElement, host: HTMLElement, look: 'glass' |
   return plan.plate || plan.pieces.length > 0 ? plan : null
 }
 
-/** A Home | Server swap is in flight in this bar: its copies are sliding
+/** A Home | Server swap is in flight in this bar: its copies are fading
  *  out, or its cards are mid-swing. */
 export function barSwapping(host: HTMLElement): boolean {
   return host.querySelector('[data-nav-ghost], [data-nav-swap-front]') !== null

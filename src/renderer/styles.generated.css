@@ -926,7 +926,7 @@
      change shows on the bar's next redraw. */
   --bar-merge-k: 30px;
   --bar-merge-gap: 12px;
-  --bar-merge-amount: 0.32;
+  --bar-merge-amount: 0.73;
 }
 
 /* Every rule below stops at a Garden root ([data-zen-root]): Gardens own
@@ -2733,7 +2733,7 @@
 [data-style="terminal"] {
   --bar-merge-k: 30px;
   --bar-merge-gap: 12px;
-  --bar-merge-amount: 0.32;
+  --bar-merge-amount: 0.73;
   /* The bar's two ends: the outer corners cut, the inner ones square, so a
      hovered or open end's fill follows the bar's outline. */
   --bar-merge-cut-start: polygon(var(--chamfer-control) 0, 100% 0, 100% 100%, var(--chamfer-control) 100%, 0 calc(100% - var(--chamfer-control)), 0 var(--chamfer-control));

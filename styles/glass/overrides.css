@@ -40,7 +40,7 @@
      change shows on the bar's next redraw. */
   --bar-merge-k: 30px;
   --bar-merge-gap: 12px;
-  --bar-merge-amount: 0.32;
+  --bar-merge-amount: 0.73;
 }
 
 /* Every rule below stops at a Garden root ([data-zen-root]): Gardens own

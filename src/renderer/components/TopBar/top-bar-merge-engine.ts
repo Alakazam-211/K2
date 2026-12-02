@@ -2,11 +2,11 @@
 // mounts it; top-bar-merge.ts says what the pieces are). It runs on the
 // Thread's helpers (ui/merged-glass-engine.ts) but moves with the bar:
 //
-// - It is drawn where the pieces rest, never where a slide has them
-//   (restingRect). A Home | Server swap mounts the new tabs at once and only
-//   slides them in, so the destination's glass shows from the swap's first
-//   frame, joined, and the content slides into it. The old shape fades out
-//   over the old tabs' slide (only the part the new one doesn't cover, and
+// - It is drawn where the pieces rest, whatever transform is on them
+//   (restingRect). A Home | Server swap mounts the new tabs at once and fades
+//   them in, in place, so the destination's glass shows from the swap's
+//   first frame, joined, and the content fades in on it. The old shape fades
+//   out with the old tabs (only the part the new one doesn't cover, and
 //   with no blur of its own: a blur must never animate in WebKit). The
 //   pieces' own glass stays off throughout.
 // - Each stretch of glass (the tabs with what they melt into; a piece alone)
@@ -78,7 +78,7 @@ function keep<T>(map: Map<string, T>, key: string, value: T): T {
   return value
 }
 
-/** The old tabs' slide out (nav-swap-motion.ts: 45% of the swap). */
+/** The old tabs' fade out (nav-swap-motion.ts: 45% of the swap). */
 function leaveMs(): number {
   const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-duration-slow'))
   return 0.45 * (Number.isFinite(ms) && ms > 0 ? ms : 320)
@@ -246,7 +246,7 @@ export function startBarMerge(root: HTMLElement): () => void {
   }
 
   // The old shape's way out: what of it the new one doesn't cover, its rim
-  // and drop, fading over the old tabs' slide. No blur of its own.
+  // and drop, fading with the old tabs. No blur of its own.
   const startLeave = (gone: Drawn[], next: Drawn[], p: Params): void => {
     stopLeave()
     if (gone.length === 0 || typeof leave.animate !== 'function') return
@@ -342,7 +342,7 @@ export function startBarMerge(root: HTMLElement): () => void {
       return true
     }
     if (how === 'swap' && host.hasAttribute(MERGED_ATTR)) {
-      // The glass stays one layer through the swap: what slides in has no
+      // The glass stays one layer through the swap: what fades in has no
       // glass of its own while its masks decode (it starts invisible).
       mark(new Set([...pieces, ...nextPieces]))
     }

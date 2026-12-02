@@ -11,7 +11,6 @@
       "id": "mail.send-confirm",
       "params": {
         "message": "out_sample000001",
-        "sha": "bfce0e41487120c6f5a9448f3bcb2ba275bc3f4477db75afbcce9f7d2627e31a",
         "subject": "your email out_sample000001"
       }
     },
@@ -38,7 +37,7 @@
   "from": "billing",
   "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55",
   "kind": "choice",
-  "shownSha256": "1fc55f65f996d0e13e34496fb60d292e42aaa44834dfe982e369f5cd74f7091d",
+  "shownSha256": "3760b7b84df60ddfa021f9f58f54f9da26703e375dcd32224be28ca31b389ea7",
   "to": "billing",
   "via": "card"
 }

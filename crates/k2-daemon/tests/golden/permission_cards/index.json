@@ -1283,7 +1283,7 @@
     {
       "file": "general-send-confirm-older-client__approved__stored.json",
       "form": "stored",
-      "sha256": "95d4dea466c35909b123980a79b3b96755512395837d5b76e1752713774ef616",
+      "sha256": "ab1d929500b29907558cd400f717cc825c74190d9b222515c56d66e24173776d",
       "state": "approved",
       "transport": "doc",
       "view": "general-send-confirm-older-client"
@@ -1291,7 +1291,7 @@
     {
       "file": "general-send-confirm-older-client__denied__stored.json",
       "form": "stored",
-      "sha256": "4e82e10cd5f9a5e1cb6453dcf891510ded735f7bfd9850907a70e4017239fb5f",
+      "sha256": "759947dfb89d3ea7665bf394df50cadaa9a02a317c6498131bb5ad531952a378",
       "state": "denied",
       "transport": "doc",
       "view": "general-send-confirm-older-client"
@@ -1299,7 +1299,7 @@
     {
       "file": "general-send-confirm-older-client__pending__stored.json",
       "form": "stored",
-      "sha256": "a5d766520ac588cce802fd243b4781b48a6c8b11d806a0a7a376964a38947b31",
+      "sha256": "dde79de06ab785337efdfa18db837c3ebc654e7ac3a362de2ff8af2101e85bce",
       "state": "pending",
       "transport": "doc",
       "view": "general-send-confirm-older-client"
@@ -1307,7 +1307,7 @@
     {
       "file": "general-send-confirm__approved__cards3.json",
       "form": "cards3",
-      "sha256": "a9c290e150b81f2fac733ce960441b0973339ef1bd785e618a80154dcfbf695b",
+      "sha256": "b2e1763e8fe0d1c978a9f9316e4a01a9aeb467a5e6c4f45d698c9dff48e78343",
       "state": "approved",
       "transport": "doc",
       "view": "general-send-confirm"
@@ -1315,7 +1315,7 @@
     {
       "file": "general-send-confirm__denied__cards3.json",
       "form": "cards3",
-      "sha256": "8f9fecb8fa437f387475f1ab13443fb369b894379b9f69d631f89f046bb9818c",
+      "sha256": "9fe08cf9bc1a46009910e1e20759e7a6d25aa60ae4c4e8ac1f63c3d9d58ee0f6",
       "state": "denied",
       "transport": "doc",
       "view": "general-send-confirm"
@@ -1323,7 +1323,7 @@
     {
       "file": "general-send-confirm__pending__cards3.json",
       "form": "cards3",
-      "sha256": "8ff487ca7acc8bf0fc4ffe951a46473b956c46ec5546db77e46532365d22fb96",
+      "sha256": "965e24e033e6e8401341d4260dbd5cc1e446b0e8a54b74ff6a3039cd1db2e19a",
       "state": "pending",
       "transport": "doc",
       "view": "general-send-confirm"

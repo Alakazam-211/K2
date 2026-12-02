@@ -6,7 +6,6 @@
       "id": "mail.send-confirm",
       "params": {
         "message": "out_sample000001",
-        "sha": "bfce0e41487120c6f5a9448f3bcb2ba275bc3f4477db75afbcce9f7d2627e31a",
         "subject": "your email out_sample000001"
       }
     },

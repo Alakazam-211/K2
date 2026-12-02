@@ -10,13 +10,13 @@
       "id": "mail.send-confirm",
       "params": {
         "message": "out_sample000001",
-        "sha": "bfce0e41487120c6f5a9448f3bcb2ba275bc3f4477db75afbcce9f7d2627e31a",
         "subject": "your email out_sample000001"
       }
     },
     "allow_custom": false,
     "expiresAt": 1761664800,
     "general": {
+      "draftSha256": "bfce0e41487120c6f5a9448f3bcb2ba275bc3f4477db75afbcce9f7d2627e31a",
       "kind": "send_confirm",
       "message": "out_sample000001"
     },
@@ -35,7 +35,7 @@
   "from": "billing",
   "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55",
   "kind": "choice",
-  "shownSha256": "3f945d339787fce1075714eec284ed671ed2b022f7a0cbfb7d0d1ca09d04a443",
+  "shownSha256": "12fe7bba88d28bfe7e5fa68c2ded9b6f2ac32c4182ebb157c0cf927d7b771eb8",
   "to": "billing",
   "via": "card"
 }

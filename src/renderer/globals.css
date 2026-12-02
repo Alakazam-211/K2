@@ -2551,17 +2551,15 @@ html[data-style="glass"][data-frost="tile"] [data-k2-thread-zen] .thread-footer-
 /* The Thread composer's field and Send are tile (the phone's GlassComposer).
    !important because the Thread kit's see-through wash is. The field's
    edge is the box's own token, --zen-compose-edge (its inline border and
-   cut layers read it too). Dark Glass sets it to the soft tile edge, like
-   every other tile. Veil keeps the control edge (3:1 on the page): there
-   the tile edge is too faint to find the box by. */
+   cut layers read it too). Glass sets it to the soft tile edge, like every
+   other tile, in every palette, Veil included: the box reads as glass, not
+   as an outlined control. */
 html[data-style="glass"] [data-k2-thread-zen] [data-zen-compose] [data-zen-compose-box]:not([data-zen-root] *) {
   background: var(--tile-fill) !important;
   --ch-fill: var(--tile-fill) !important;
+  --zen-compose-edge: var(--tile-edge);
   border: 1px solid var(--zen-compose-edge);
   box-shadow: var(--tile-sheen), var(--tile-shadow);
-}
-html[data-style="glass"]:not([data-scheme="light"]) [data-k2-thread-zen] [data-zen-compose] [data-zen-compose-box]:not([data-zen-root] *) {
-  --zen-compose-edge: var(--tile-edge);
 }
 /* The message box keeps its resting edge while focused (no focus
    highlight). The blinking caret shows where typing goes. */

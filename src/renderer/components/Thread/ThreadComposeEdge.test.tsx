@@ -4,9 +4,9 @@
 // (WCAG 1.4.11). The page under it is --color-bg (the scope's --zen-canvas).
 // The edge is one token, --zen-compose-edge: the desktop box maps it to the
 // Style's control edge, and a Garden, which sets no such token, keeps its own
-// --zen-border. Dark Glass is the exception: there the box is a tile like
-// every other, so it sets the token to the soft tile edge. Light Glass keeps
-// the control edge, as the tile edge is too faint there to find the box by.
+// --zen-border. Glass is the exception: there the box is a tile like every
+// other, so every Glass palette, light (Veil) and dark alike, sets the token
+// to the soft tile edge.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -85,19 +85,14 @@ describe('the message box edge', () => {
   }
 
   // The box's inline border and its cut layers both read --zen-compose-edge,
-  // so the Glass rules steer the edge through that token.
-  it('dark Glass draws the soft tile edge, as every other Glass tile', () => {
-    const body = ruleBody(glassCss(), `html[data-style="glass"]:not([data-scheme="light"]) ${BOX}`)
-    expect(body).toContain('--zen-compose-edge: var(--tile-edge)')
-  })
-
-  it('light Glass (data-scheme="light") draws --zen-compose-edge, the control edge', () => {
+  // so the Glass rule steers the edge through that token.
+  it('every Glass palette, Veil included, draws the soft tile edge', () => {
     const css = glassCss()
     const body = ruleBody(css, `html[data-style="glass"] ${BOX}`)
+    expect(body).toContain('--zen-compose-edge: var(--tile-edge)')
     expect(body).toContain('border: 1px solid var(--zen-compose-edge)')
-    expect(body).not.toContain('--tile-edge')
-    // No rule points the light scheme's box at the tile edge.
-    const light = /html\[data-style="glass"\]\[data-scheme="light"\][^{]*\[data-zen-compose-box\][^{]*\{[^}]*\}/g
-    for (const rule of css.match(light) ?? []) expect(rule).not.toContain('--tile-edge')
+    // No scheme-scoped rule sends one Glass palette back to another edge.
+    const scoped = /html\[data-style="glass"\][^\s{]*\[data-scheme[^{]*\[data-zen-compose-box\][^{]*\{[^}]*\}/g
+    for (const rule of css.match(scoped) ?? []) expect(rule).not.toContain('--zen-compose-edge')
   })
 })

@@ -2,6 +2,7 @@
 //! and the stored-path rule (Q19).
 
 use std::cell::Cell;
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
@@ -390,4 +391,77 @@ fn refuses_when_the_handoff_file_says_committed() {
     unchanged(&home);
     std::fs::write(&p, br#"{"v":1,"session_sha":"","state":"aborted"}"#).unwrap();
     assert_eq!(go(&home), Ok(Done::MovedBack));
+}
+
+// The move lock (the Steward's shape A, 12-02).
+
+/// Whether some holder has the move lock (asked through another open).
+fn move_lock_taken(home: &Path) -> bool {
+    let f = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(crate::home_move::move_lock_path(home)).unwrap();
+    match f.try_lock() {
+        Ok(()) => {
+            f.unlock().unwrap();
+            false
+        }
+        Err(fs::TryLockError::WouldBlock) => true,
+        Err(fs::TryLockError::Error(e)) => panic!("{e}"),
+    }
+}
+
+/// Looks at the locks right after (a), and can make (b)'s rename fail
+/// every time.
+struct Probe {
+    home: PathBuf,
+    fail_b: bool,
+    /// (move lock held, daemon.lock free) after (a).
+    seen: Cell<Option<(bool, bool)>>,
+}
+
+impl Crash for Probe {
+    fn after(&self, step: Step) -> Result<(), String> {
+        if step == Step::A {
+            let free = crate::k5_bridge::restore::hold_lock(&lock_path(&self.home)).is_ok();
+            self.seen.set(Some((move_lock_taken(&self.home), free)));
+        }
+        Ok(())
+    }
+    fn rename_error(&self, step: Step) -> Option<std::io::Error> {
+        (self.fail_b && step == Step::B).then(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+}
+
+#[test]
+fn the_steps_hold_the_move_lock_and_leave_daemon_lock_free() {
+    let home = moved_home();
+    let p = Probe { home: home.clone(), fail_b: false, seen: Cell::new(None) };
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &p, &Cell::new(0)), Ok(Done::MovedBack));
+    assert_eq!(p.seen.get(), Some((true, true)), "after (a): the move lock held, daemon.lock free");
+    assert!(!move_lock_taken(&home), "let go when done");
+    is_moved_back(&home);
+}
+
+#[test]
+fn a_held_move_lock_refuses_and_changes_nothing() {
+    let home = moved_home();
+    let other = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(crate::home_move::move_lock_path(&home)).unwrap();
+    other.try_lock().unwrap();
+    assert_eq!(go(&home), Err(Refusal::Held));
+    unchanged(&home);
+    drop(other);
+    assert_eq!(go(&home), Ok(Done::MovedBack));
+    is_moved_back(&home);
+}
+
+#[test]
+fn a_b_that_keeps_failing_undoes_a_and_the_home_is_as_it_was() {
+    let home = moved_home();
+    let p = Probe { home: home.clone(), fail_b: true, seen: Cell::new(None) };
+    let r = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &p, &Cell::new(0));
+    let Err(Refusal::Step(why)) = r else { panic!("{r:?}") };
+    assert!(why.contains("(b)") && why.contains("undone"), "{why}");
+    unchanged(&home);
+    assert_eq!(link_files(&home).unwrap(), Vec::<PathBuf>::new(), "no link file left");
+    assert!(!move_lock_taken(&home));
+    assert_eq!(go(&home), Ok(Done::MovedBack), "Move back can run again");
+    is_moved_back(&home);
 }

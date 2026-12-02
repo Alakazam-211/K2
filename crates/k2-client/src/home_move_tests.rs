@@ -505,3 +505,159 @@ fn a_rollback_removes_the_marker_first_or_undoes_nothing() {
     assert!(!home.join(".k2/takeover.json").exists(), "the home handed back has no marker");
     fs::remove_dir_all(&home).unwrap();
 }
+
+// The move lock (the Steward's shape A, 12-02): a lock BESIDE the home
+// folders, held across every rename; daemon.lock only proved free, never
+// held across one; a rename that keeps failing leaves the home as it was.
+
+/// A second holder of the move lock: its own open of the file, so the
+/// lock conflicts even inside this process (flock is per open file).
+fn hold_move_lock_elsewhere(user_home: &Path) -> fs::File {
+    let f = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(move_lock_path(user_home)).unwrap();
+    f.try_lock().expect("the move lock is free");
+    f
+}
+
+/// Whether some holder has the move lock (asked through another open).
+fn move_lock_taken(user_home: &Path) -> bool {
+    let f = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(move_lock_path(user_home)).unwrap();
+    match f.try_lock() {
+        Ok(()) => {
+            f.unlock().unwrap();
+            false
+        }
+        Err(fs::TryLockError::WouldBlock) => true,
+        Err(fs::TryLockError::Error(e)) => panic!("{e}"),
+    }
+}
+
+/// A machine that records, at every rename of a home folder, whether the
+/// move lock is held and whether `daemon.lock` in that folder is free; its
+/// renames can be made to fail every time (as an open file does on Windows).
+struct RenameEnv {
+    user: PathBuf,
+    fail: bool,
+    /// (from, move lock held, daemon.lock free)
+    renames: RefCell<Vec<(PathBuf, bool, bool)>>,
+}
+
+impl RenameEnv {
+    fn new(user: &Path, fail: bool) -> RenameEnv {
+        RenameEnv { user: user.to_path_buf(), fail, renames: RefCell::new(Vec::new()) }
+    }
+}
+
+impl MoveEnv for RenameEnv {
+    fn lock_daemon(&self, home: &Path) -> Result<DaemonLock, String> {
+        lock_daemon_file(home)
+    }
+    fn free_bytes(&self, _dir: &Path) -> io::Result<u64> {
+        Ok(u64::MAX)
+    }
+    fn same_volume(&self, _a: &Path, _b: &Path) -> io::Result<bool> {
+        Ok(true)
+    }
+    fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let free = lock_daemon_file(from).is_ok();
+        self.renames.borrow_mut().push((from.to_path_buf(), move_lock_taken(&self.user), free));
+        if self.fail {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        fs::rename(from, to)
+    }
+}
+
+/// The marker as a file in the home (L3's is `takeover.json` there).
+struct FileMarker;
+impl HomeMarker for FileMarker {
+    fn write_moved(&self, real_home: &Path, _record: &MoveRecord) -> io::Result<()> {
+        fs::write(real_home.join(crate::takeover_marker::MARKER_FILE), b"{}")
+    }
+    fn remove(&self, real_home: &Path) -> io::Result<()> {
+        match fs::remove_file(real_home.join(crate::takeover_marker::MARKER_FILE)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        }
+    }
+}
+
+#[test]
+fn the_move_and_its_undo_hold_the_move_lock_and_never_daemon_lock_across_a_rename() {
+    let home = tmp_home("order");
+    seed_old_home(&home);
+    let env = RenameEnv::new(&home, false);
+    let run = run_move_at(&home, &k5(), &env, "K5 test").unwrap();
+    assert!(matches!(run.outcome, MoveOutcome::Moved(_)), "{:?}", run.outcome);
+    assert!(run.lock.is_some(), "the caller holds the move lock through the rewrite");
+    assert!(move_lock_taken(&home), "held until the caller drops it");
+    drop(run);
+    assert!(!move_lock_taken(&home), "let go after");
+    assert_eq!(*env.renames.borrow(), vec![(home.join(".k2"), true, true)], "at the rename: move lock held, daemon.lock free");
+    assert_moved(&home);
+    let undo = RenameEnv::new(&home, false);
+    rollback_move_at(&home, &k5(), &undo, &NoMarker).expect("rollback");
+    assert_eq!(*undo.renames.borrow(), vec![(home.join(".k5"), true, true)], "the undo's rename: move lock held, daemon.lock free");
+    assert!(!move_lock_taken(&home));
+    assert_untouched(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn a_held_move_lock_refuses_the_move_and_its_undo() {
+    let home = tmp_home("movelock");
+    seed_old_home(&home);
+    let other = hold_move_lock_elsewhere(&home);
+    match outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")) {
+        MoveOutcome::Refused(Refusal::MoveLocked { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_untouched(&home);
+    drop(other);
+    drop(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").unwrap());
+    let other = hold_move_lock_elsewhere(&home);
+    match rollback_move_at(&home, &k5(), &TestEnv::ok(), &NoMarker) {
+        Err(MoveError::Refused(Refusal::MoveLocked { .. })) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_moved(&home);
+    drop(other);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn a_rename_that_keeps_failing_leaves_the_home_as_it_was_with_no_journal() {
+    let home = tmp_home("stuck");
+    let old = seed_old_home(&home);
+    let env = RenameEnv::new(&home, true);
+    let err = run_move_at(&home, &k5(), &env, "K5 test").expect_err("the rename fails");
+    let text = err.to_string();
+    assert!(text.contains("nothing was moved") && text.contains("the journal was removed"), "{text}");
+    assert_eq!(env.renames.borrow().len(), RENAME_TRIES, "tried again before giving up");
+    assert_untouched(&home);
+    assert_eq!(read_record(&old).unwrap(), None, "no 'planned' journal for the next boot to find");
+    assert!(!old.join("run").exists(), "the journal's folders the move made are gone");
+    assert!(!old.join("daemon.lock").exists(), "the proof's empty lock file is gone");
+    // No fresh ~/.k5 beside it, so the next start moves it (never BothReal).
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Moved(_)));
+    assert_moved(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn an_undo_whose_rename_keeps_failing_puts_the_link_and_the_marker_back() {
+    let home = tmp_home("undo-stuck");
+    seed_old_home(&home);
+    drop(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").unwrap());
+    let marker = home.join(".k5").join(crate::takeover_marker::MARKER_FILE);
+    fs::write(&marker, b"{\"m\":1}").unwrap();
+    let env = RenameEnv::new(&home, true);
+    let text = rollback_move_at(&home, &k5(), &env, &FileMarker).expect_err("the rename fails").to_string();
+    assert!(text.contains("links to") && text.contains("the marker is back"), "{text}");
+    assert_eq!(env.renames.borrow().len(), RENAME_TRIES);
+    assert_moved(&home);
+    assert_eq!(fs::read(&marker).unwrap(), b"{\"m\":1}", "the marker's bytes are back");
+    assert!(read_record(&home.join(".k5")).unwrap().is_some(), "the move's journal stays: the move is whole");
+    rollback_move_at(&home, &k5(), &TestEnv::ok(), &FileMarker).expect("with the rename working, the undo finishes");
+    assert_untouched(&home);
+    fs::remove_dir_all(&home).unwrap();
+}

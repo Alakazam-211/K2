@@ -9,6 +9,8 @@
 //!    `K2_ALLOW_MULTI_DAEMON`, not `K2_HANDOFF_FD`, not `K2_HOME` or `HOME`;
 //! 2. `--retire-k2-vault-keys` runs (it refuses on its own while pending,
 //!    and is meant for after K5's commit, when the marker is there);
+//!    Before 2 and 3, the move lock (`crate::boot_move_lock`): a daemon
+//!    starting while a home move runs waits for it;
 //! 3. the home moved to K5 (`k5_bridge::moved`, facts only: ~/.k2 a link
 //!    into a private ~/.k5 whose marker names K5's signed daemon) stops it:
 //!    one log line, out of its supervisor, exit 77. K5's folder without
@@ -92,6 +94,11 @@ pub fn first(raw_args: &[OsString]) {
     if super::move_back_mode::asked(raw_args) {
         std::process::exit(super::move_back_mode::run(raw_args));
     }
+    // The move lock (the Steward's shape A): before this process reads or
+    // changes the home, wait out a home move in progress; held until the
+    // daemon holds daemon.lock (`daemon_main`), so it never starts on a
+    // half-moved home.
+    crate::boot_move_lock::take_or_exit();
     match decide(real_user_home().as_deref(), raw_args) {
         Boot::StopPending(line) => {
             eprintln!("[daemon/boot] {line}");

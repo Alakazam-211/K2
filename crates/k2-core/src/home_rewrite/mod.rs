@@ -492,6 +492,14 @@ pub fn at_boot_in(
 /// Undo a move: the marker first (L3's `remove_marker`: the K2 the home
 /// goes back to must not stop with exit 77), the stored paths next (by
 /// the journal), then the folder (`home_move::rollback_move_at`).
+///
+/// Under the move lock throughout (`home_move::MOVE_LOCK_NAME`); a daemon
+/// is ruled out by taking `daemon.lock` and letting it go before anything
+/// changes (Windows can't rename a folder with a file open inside it). If
+/// the folder can't be renamed back (tried for about three seconds), the
+/// link and the marker are put back, so the home is as it was; the stored
+/// paths stay rolled back, which the link keeps working and K5's next boot
+/// rewrites again (its straggler pass, while the old name is a link).
 pub fn rollback_home_move(
     user_home: &Path,
     names: &dyn HomeNames,
@@ -499,21 +507,41 @@ pub fn rollback_home_move(
     extra: &[&dyn ExtraStore],
     marker: &dyn HomeMarker,
 ) -> Result<(Report, home_move::Rollback), String> {
+    let _move_lock = env.lock_move(user_home).map_err(|holder| format!("a home move or a starting daemon holds the move lock ({holder})"))?;
     let new = user_home.join(names.new_name());
+    let mut saved_marker: Option<(PathBuf, Vec<u8>)> = None;
     let report = if std::fs::symlink_metadata(&new).map(|m| m.is_dir()).unwrap_or(false) {
-        // Under the home's lock: no daemon may run while values go back.
-        let lock = env.lock_daemon(&new).map_err(|holder| format!("a daemon is running on the home ({holder})"))?;
+        // No daemon may run while values go back: proved, then let go.
+        drop(env.lock_daemon(&new).map_err(|holder| format!("a daemon is running on the home ({holder})"))?);
         let real = dunce::canonicalize(&new).unwrap_or_else(|_| new.clone());
+        let marker_path = real.join(crate::takeover_marker::MARKER_FILE);
+        if let Ok(bytes) = std::fs::read(&marker_path) {
+            saved_marker = Some((marker_path, bytes));
+        }
         marker.remove(&real).map_err(|e| format!("remove the K5 marker: {e}"))?;
-        let r = rollback(&new, extra)?;
-        drop(lock);
-        r
+        rollback(&new, extra)?
     } else {
         Report::default()
     };
-    let back = home_move::rollback_move_at(user_home, names, env, marker).map_err(|e| e.to_string())?;
-    Ok((report, back))
+    match home_move::rollback_move_at(user_home, names, env, marker) {
+        Ok(back) => Ok((report, back)),
+        Err(e) => {
+            let mut note = String::new();
+            if let Some((path, bytes)) = &saved_marker {
+                if std::fs::symlink_metadata(path).is_err() {
+                    note = match home_move::put_back_file(path, bytes) {
+                        Ok(()) => "; the marker is back".into(),
+                        Err(pe) => format!("; the marker couldn't be put back ({pe})"),
+                    };
+                }
+            }
+            Err(format!("{e}{note}; the stored paths stay rolled back (they reach the same files through the link)"))
+        }
+    }
 }
 
 #[cfg(all(test, unix))]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod win_tests;

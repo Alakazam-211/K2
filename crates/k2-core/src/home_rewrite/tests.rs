@@ -607,3 +607,57 @@ fn the_workspace_move_hook_runs_between_the_move_and_the_rewrite() {
     assert_values(&home, &rows, &news(&rows), "the workspace moved by the hook is rewritten");
     std::fs::remove_dir_all(&user).unwrap();
 }
+
+// The move lock (the Steward's shape A, 12-02): K5's undo when the folder
+// can't be renamed back.
+
+/// The real machine, except every folder rename fails (as an open file
+/// inside the folder makes it fail on Windows).
+struct StuckEnv;
+impl MoveEnv for StuckEnv {
+    fn lock_daemon(&self, home: &Path) -> Result<DaemonLock, String> {
+        crate::home_move::lock_daemon_file(home)
+    }
+    fn free_bytes(&self, _dir: &Path) -> std::io::Result<u64> {
+        Ok(u64::MAX)
+    }
+    fn same_volume(&self, _a: &Path, _b: &Path) -> std::io::Result<bool> {
+        Ok(true)
+    }
+    fn rename_dir(&self, _from: &Path, _to: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+}
+
+/// The marker as a file in the home (L3's `takeover.json`).
+struct FileMarker;
+impl crate::home_move::HomeMarker for FileMarker {
+    fn write_moved(&self, real_home: &Path, _record: &crate::home_move::MoveRecord) -> std::io::Result<()> {
+        std::fs::write(real_home.join(crate::takeover_marker::MARKER_FILE), b"{}")
+    }
+    fn remove(&self, real_home: &Path) -> std::io::Result<()> {
+        match std::fs::remove_file(real_home.join(crate::takeover_marker::MARKER_FILE)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        }
+    }
+}
+
+#[test]
+fn an_undo_whose_folder_cant_move_puts_the_link_and_marker_back_and_k5_rewrites_again() {
+    let user = tmp("undo-stuck");
+    let rows = fixture(&user);
+    boot(&user, &NoCrash).unwrap();
+    let marker = user.join(".k5").join(crate::takeover_marker::MARKER_FILE);
+    std::fs::write(&marker, b"{\"m\":1}").unwrap();
+    let err = rollback_home_move(&user, &k5(), &StuckEnv, &[], &FileMarker).expect_err("the folder can't move");
+    assert!(err.contains("the marker is back") && err.contains("links to"), "{err}");
+    assert!(std::fs::symlink_metadata(user.join(".k2")).unwrap().file_type().is_symlink(), "~/.k2 links to ~/.k5 again");
+    assert_eq!(std::fs::read(&marker).unwrap(), b"{\"m\":1}");
+    // The stored paths stay rolled back; through the link they reach the
+    // same files. K5's next boot rewrites them again (stragglers).
+    assert_values(&user.join(".k2"), &rows, &olds(&rows), "rolled back, read through the link");
+    let BootMove::AlreadyMoved { report: Some(_), .. } = boot(&user, &NoCrash).unwrap() else { panic!("the straggler pass runs") };
+    assert_values(&user.join(".k5"), &rows, &news(&rows), "rewritten again at K5's next boot");
+    std::fs::remove_dir_all(&user).unwrap();
+}

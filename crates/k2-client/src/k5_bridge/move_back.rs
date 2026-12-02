@@ -3,9 +3,13 @@
 //! home (`~/.k2` a link into `~/.k5`, no valid commit marker) back into
 //! K2's own folder.
 //!
-//! **Conditions, all under `daemon.lock`** (opened through the link, so it
-//! is the lock K5's engine and K5's daemon take):
-//! - nothing else holds the lock;
+//! **Conditions, all under the move lock** (`~/.k2-move.lock`, beside the
+//! home folders: `home_move::MOVE_LOCK_NAME`; every daemon takes it at boot
+//! before `daemon.lock`, so none starts while it is held):
+//! - nothing holds `daemon.lock` (opened through the link, so it is the
+//!   lock K5's engine and K5's daemon take): taken and let go again before
+//!   the person is asked and again before the first step, never held across
+//!   a rename (Windows can't rename a folder with a file open inside it);
 //! - `~/.k5` is a real folder (not a link), this user's, not writable by
 //!   the group or others;
 //! - `~/.k2` is a link whose target, read once, is exactly that `~/.k5`;
@@ -17,12 +21,21 @@
 //!   no stored row of K2's names a path under `~/.k5` (with the journal
 //!   missing or unreadable, rows found mean K5's own undo is the way back).
 //!
-//! **Steps**, each followed by an fsync of the home folder:
+//! **Steps**, each followed by an fsync of the home folder, each rename
+//! tried for about three seconds while another program's open file stops
+//! it (`home_move::retry_rename`):
 //! - (a) rename the link `~/.k2` to `~/.k2.k5link-<unix seconds>`, a name
 //!   that must not exist (`RENAME_EXCL` / `RENAME_NOREPLACE` /
 //!   `MoveFileEx` without replacing);
 //! - (b) rename `~/.k5` to `~/.k2` (the same way: `~/.k2` must not exist);
 //! - (c) remove the link file.
+//!
+//! **A rename that still fails:** when (b) fails after (a), (a) is undone
+//! (the link file is renamed back to `~/.k2`), so the home is as it was
+//! and the screen can offer Move back again. The stored paths stay rolled
+//! back to `~/.k2`, which the link keeps working (the PRD's accepted
+//! "stopped between the rollback and (a)" state; K5's next boot rewrites
+//! them again).
 //!
 //! **After a crash:** after (a) there is no `~/.k2`, a real `~/.k5` and
 //! one link file pointing at it ([`Layout::AfterA`]): the next Move back
@@ -227,9 +240,8 @@ pub fn why_not(f: &Facts) -> Vec<String> {
     out
 }
 
-/// The lock a move back holds: `daemon.lock` in `~/.k5` (where `~/.k2`
-/// leads, and where it stays through the steps: the lock follows the open
-/// file).
+/// The daemons' lock a move back proves free: `daemon.lock` in `~/.k5`
+/// (where `~/.k2` leads). Taken and let go, never held across a rename.
 pub fn lock_path(real_home: &Path) -> PathBuf {
     crate::paths::k5_home_in(real_home).join("daemon.lock")
 }
@@ -280,6 +292,11 @@ pub enum Step {
 pub trait Crash {
     fn after(&self, _step: Step) -> Result<(), String> {
         Ok(())
+    }
+    /// Tests only: make the rename of `step` fail with this error, every
+    /// try (as another program's open file would on Windows).
+    fn rename_error(&self, _step: Step) -> Option<std::io::Error> {
+        None
     }
 }
 
@@ -408,6 +425,11 @@ pub fn clean_stray(real_home: &Path) -> Result<usize, String> {
     Ok(stray.len())
 }
 
+/// Nothing holds `daemon.lock` in `~/.k5`: taken, then let go at once.
+fn daemon_lock_free(real_home: &Path) -> Result<(), Refusal> {
+    super::restore::hold_lock(&lock_path(real_home)).map(drop).map_err(|_| Refusal::Held)
+}
+
 /// Move back (see the module docs).
 pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
     let home = d.real_home;
@@ -421,10 +443,12 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
     if !why.is_empty() {
         return Err(Refusal::Facts(why));
     }
-    // Hold daemon.lock from here through the last step (taken only once
-    // ~/.k5 checked out as a private, real folder): K5's engine or daemon
-    // can't start meanwhile, and nothing runs on the home.
-    let held = super::restore::hold_lock(&lock_path(home)).map_err(|_| Refusal::Held)?;
+    // Hold the move lock from here through the last step (taken only once
+    // ~/.k5 checked out as a private, real folder): no daemon starts and
+    // no other mover runs meanwhile. Then rule out a running daemon by
+    // taking daemon.lock and letting it go (never held across a rename).
+    let move_lock = crate::home_move::lock_move(home, crate::home_move::MOVER_WAIT).map_err(|_| Refusal::Held)?;
+    daemon_lock_free(home)?;
     (d.confirm)().map_err(Refusal::NotConfirmed)?;
     // Every fact again, under the lock and after the person's step.
     let now = facts(home, d.uid, d.code, d.keychain);
@@ -432,6 +456,7 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
     if !why.is_empty() || now.layout != first.layout {
         return Err(Refusal::Facts(if why.is_empty() { vec!["the home changed while the person was asked".into()] } else { why }));
     }
+    daemon_lock_free(home)?;
     let k2 = crate::paths::k2_home_in(home);
     let k5 = crate::paths::k5_home_in(home);
     // The stored paths first: K5's journal rolled back; then no row of
@@ -449,10 +474,18 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
         }
         Err(e) => return Err(Refusal::StoredPaths(format!("K2's stored rows can't be read ({e})"))),
     }
+    let tries = crate::home_move::RENAME_TRIES;
+    let rename = |step: Step, from: &Path, to: &Path| {
+        crate::home_move::retry_rename(|| match d.crash.rename_error(step) {
+            Some(e) => Err(e),
+            None => rename_excl(from, to),
+        })
+    };
     let (link_file, resumed) = match &now.layout {
         Ok(Layout::Linked) => {
             let link_file = home.join(format!("{LINK_PREFIX}{}", d.now));
-            rename_excl(&k2, &link_file).map_err(|e| Refusal::Step(format!("(a) {} -> {}: {e}", k2.display(), link_file.display())))?;
+            rename(Step::A, k2.as_path(), link_file.as_path())
+                .map_err(|e| Refusal::Step(format!("(a) {} -> {}: {e} (tried {tries} times; nothing was changed)", k2.display(), link_file.display())))?;
             sync_dir(home);
             d.crash.after(Step::A).map_err(Refusal::Step)?;
             (link_file, false)
@@ -460,15 +493,33 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
         Ok(Layout::AfterA { link_file }) => (link_file.clone(), true),
         _ => unreachable!("why_not refuses every other layout"),
     };
-    rename_excl(&k5, &k2).map_err(|e| Refusal::Step(format!("(b) {} -> {}: {e}", k5.display(), k2.display())))?;
+    if let Err(e) = rename(Step::B, k5.as_path(), k2.as_path()) {
+        let failed = format!("(b) {} -> {}: {e} (tried {tries} times)", k5.display(), k2.display());
+        if resumed {
+            return Err(Refusal::Step(format!("{failed}; the home is as this run found it ({} is still missing, the link file stays)", k2.display())));
+        }
+        // Undo (a): the link file becomes ~/.k2 again, so the home is as
+        // it was. (The same rename as (a), backwards: a link, no open files.)
+        return Err(Refusal::Step(match crate::home_move::retry_rename(|| rename_excl(&link_file, &k2)) {
+            Ok(()) => {
+                sync_dir(home);
+                format!("{failed}; undone: {} links to {} again, so the home is as it was (the stored paths stay rolled back; they reach the same files through the link)", k2.display(), k5.display())
+            }
+            Err(back) => format!("{failed}; and (a) couldn't be undone ({back}): {} is the link file, and the next Move back finishes from there", link_file.display()),
+        }));
+    }
     sync_dir(home);
     d.crash.after(Step::B).map_err(Refusal::Step)?;
-    remove_link(&link_file).map_err(|e| Refusal::Step(format!("(c) {}: {e}", link_file.display())))?;
+    crate::home_move::retry_rename(|| remove_link(&link_file)).map_err(|e| Refusal::Step(format!("(c) {}: {e} (the home is moved back; K2's next start removes the link file)", link_file.display())))?;
     sync_dir(home);
-    drop(held);
+    drop(move_lock);
     Ok(if resumed { Done::Resumed } else { Done::MovedBack })
 }
 
 #[cfg(all(test, unix))]
 #[path = "move_back_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "move_back_win_tests.rs"]
+mod win_tests;

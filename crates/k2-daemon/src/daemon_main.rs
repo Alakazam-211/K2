@@ -86,17 +86,23 @@ pub fn run() {
     // environment say; then the vault retire mode; then K5's marker.
     #[cfg(k2_bridge_serve)]
     crate::k5_handover::boot::first(&raw_args);
+    // A K5 build has no first check; it takes the move lock here instead.
+    #[cfg(k2_bridge_receive)]
+    crate::boot_move_lock::take_or_exit();
     if raw_args.get(1).is_some_and(|a| a == crate::vault::run::ARG) {
+        release_boot_move_lock();
         std::process::exit(crate::vault::run::run_from_args(&raw_args));
     }
     // Agent Isolation M1: the exec helper an isolated terminal starts
     // through (join the agent's cgroup, apply its fence, exec the program).
     // Same rule as the vault helper: raw argv, before anything else.
     if raw_args.get(1).is_some_and(|a| a == k2_core::agent_fence::ARG) {
+        release_boot_move_lock();
         std::process::exit(k2_core::agent_fence::run_from_args(&raw_args));
     }
     let args: Vec<String> = std::env::args().collect();
     if args.iter().skip(1).any(|a| a == "--skin-gateway") {
+        release_boot_move_lock();
         std::process::exit(skin_gateway::run_from_args(&args));
     }
     if let Some(code) = early_cli_dispatch(&args) {
@@ -108,6 +114,7 @@ pub fn run() {
     // instead of being it.
     #[cfg(windows)]
     if args.iter().skip(1).any(|a| a == crate::keep_alive::ARG) {
+        release_boot_move_lock();
         std::process::exit(crate::keep_alive::run());
     }
 
@@ -251,6 +258,14 @@ fn print_daemon_help() {
         env!("CARGO_PKG_VERSION"),
         PRODUCT_NAME
     );
+}
+
+/// Let go of the move lock this process took at boot
+/// (`crate::boot_move_lock`): once `daemon.lock` is held, or before this
+/// process becomes a helper or the supervisor instead of the daemon.
+fn release_boot_move_lock() {
+    #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
+    crate::boot_move_lock::release();
 }
 
 /// Process-held exclusive flock on `~/.k2/daemon.lock`. Dropped only
@@ -465,7 +480,10 @@ async fn async_main() {
     ) {
         Ok(k2_core::home_rewrite::BootMove::NotThisBuild) => {}
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] K5 home move: {outcome:?}"),
-        Err(e) => eprintln!("[daemon/boot] K5 home move FAILED: {e} (booting on the home as it is)"),
+        Err(e) => eprintln!(
+            "[daemon/boot] K5 home move FAILED: {e}. Nothing is half-moved: this daemon runs on {} as it is, and the next start tries the move again.",
+            k2_core::paths::k2_home().display()
+        ),
     }
     match k2_core::migration_home::migrate_home_dir() {
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] home migration: {outcome:?}"),
@@ -713,6 +731,9 @@ async fn async_main() {
         }
         std::process::exit(1);
     }
+    // daemon.lock is ours: a home move may run again (it finds this daemon
+    // by daemon.lock now).
+    release_boot_move_lock();
 
     // K2 Cloud S2: consume-once ~/.k2/seed-users.json — golden-image /
     // cloud-init user provisioning without HTTP and without a password

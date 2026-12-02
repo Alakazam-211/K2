@@ -17,7 +17,8 @@ describe('needs the person = needs-you, never the working token', () => {
   it('the Tickets page-tab badge (tickets waiting on you)', () => {
     const s = src('TopBar/PageTabs.tsx')
     // The needs-you fill, inked in the dark on-warn (white read under 2:1).
-    expect(s).toContain("badgeClass: 'bg-[var(--color-status-needs-you)] !text-[var(--color-on-warn)]'")
+    expect(s).toContain("const TICKETS_BADGE_CLASS = 'bg-[var(--color-status-needs-you)] !text-[var(--color-on-warn)]'")
+    expect(s).toContain('badgeClass: TICKETS_BADGE_CLASS')
     expect(s).not.toContain('status-working')
   })
 

@@ -315,7 +315,8 @@ describe('5. The off switch in Veil', () => {
 describe('6. The Tickets count in the top bar', () => {
   it('inks with --color-on-warn on the needs-you fill', () => {
     const tabs = readFileSync(join(repo, 'src/renderer/components/TopBar/PageTabs.tsx'), 'utf8')
-    expect(tabs).toContain("badgeClass: 'bg-[var(--color-status-needs-you)] !text-[var(--color-on-warn)]',")
+    expect(tabs).toContain("const TICKETS_BADGE_CLASS = 'bg-[var(--color-status-needs-you)] !text-[var(--color-on-warn)]'")
+    expect(tabs).toContain('badgeClass: TICKETS_BADGE_CLASS')
   })
 
   it.each(SHIPPED)('%s %s: 4.5:1', (style, id) => {

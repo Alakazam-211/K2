@@ -58,7 +58,7 @@ function inbox(i: number): Inbox {
 }
 
 const fetchProjects = vi.fn(async () => undefined)
-const settle = (): Promise<void> => act(() => new Promise((r) => setTimeout(r, 20)))
+const settle = (): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, 20)))
 const watcherCalls = (): string[] => h.fetchInboxWatchers.mock.calls.map((c) => c[0] as string)
 const rowEl = (i: number): HTMLElement => screen.getAllByTestId('hosting-address-row').find((el) => el.getAttribute('data-address') === addr(i))!
 

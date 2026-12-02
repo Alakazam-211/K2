@@ -86,6 +86,7 @@ vi.mock('./MiddleEllipsisName', () => ({
 }))
 
 import FileTree from './FileTree'
+import { forgetFileTrees } from './treeMemory'
 import { useFileTreeStore } from '@/stores/filetree'
 import { useFileSelectionStore } from '@/stores/file-selection'
 
@@ -113,6 +114,8 @@ async function mountWithFolders(open: string[]): Promise<HTMLElement> {
 }
 
 beforeEach(() => {
+  // Each test starts a fresh session (the drawer keeps rooms for one).
+  forgetFileTrees()
   fs = {
     [ROOT]: [folder(ROOT, 'A'), folder(ROOT, 'B'), file(ROOT, 'readme.md')],
     [`${ROOT}/A`]: [file(`${ROOT}/A`, 'a1.ts'), file(`${ROOT}/A`, 'a2.ts')],

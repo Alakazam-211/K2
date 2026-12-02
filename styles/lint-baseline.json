@@ -12,6 +12,8 @@
     "src/renderer/components/Design/NoteTray.tsx": 1,
     "src/renderer/components/DiffViewer/DiffViewer.tsx": 1,
     "src/renderer/components/Feedback/brief-srcdoc.ts": 14,
+    "src/renderer/components/FileTree/TreeRow.tsx": 1,
+    "src/renderer/components/FileTree/treeIcons.tsx": 4,
     "src/renderer/components/FileViewerPane/CodeEditor.tsx": 3,
     "src/renderer/components/FileViewerPane/FilePreview.tsx": 2,
     "src/renderer/components/FileViewerPane/LiveDocView.tsx": 4,

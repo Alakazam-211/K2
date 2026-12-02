@@ -4,7 +4,8 @@
 // every file batch, click or expand re-rendered every row. Now FileTree
 // writes its view state into a small store after each render and each
 // memoised row selects only its own slice: a change in one folder repaints
-// that folder's rows, not the rest of the tree.
+// that folder's rows, not the rest of the tree. Which rows exist (the
+// visible tree, flattened) is worked out once per change in ./flatTree.
 
 import { createContext, useContext, type RefObject } from 'react'
 import { createStore, type StoreApi } from 'zustand/vanilla'
@@ -61,46 +62,6 @@ export function withListing(
   return merged === old ? cache : new Map(cache).set(dir, merged)
 }
 
-/**
- * Check if a directory's subtree contains any entry matching the search query.
- * Only traverses already-cached directories (won't load new ones).
- * Respects the showHiddenFiles toggle — hidden files don't count as matches.
- */
-function subtreeHasMatch(
-  dirPath: string,
-  query: string,
-  cache: Map<string, FileEntry[]>,
-  showHiddenFiles: boolean,
-): boolean {
-  const entries = cache.get(dirPath)
-  if (!entries) return false
-  for (const entry of entries) {
-    if (!showHiddenFiles && entry.name.startsWith('.')) continue
-    if (entry.name.toLowerCase().includes(query)) return true
-    if (entry.isDirectory && subtreeHasMatch(entry.path, query, cache, showHiddenFiles)) return true
-  }
-  return false
-}
-
-/** A folder's visible children: hidden files, then the search filter. */
-export function filterTreeEntries(
-  list: FileEntry[] | undefined,
-  searchQuery: string,
-  cache: Map<string, FileEntry[]> | null,
-  expandedDirs: Set<string> | null,
-  showHiddenFiles: boolean,
-): FileEntry[] | null {
-  if (!list) return null
-  if (!showHiddenFiles) list = list.filter((e) => !e.name.startsWith('.'))
-  if (!searchQuery || !cache || !expandedDirs) return list
-  const q = searchQuery.toLowerCase()
-  return list.filter((e) => {
-    if (e.name.toLowerCase().includes(q)) return true
-    if (!e.isDirectory) return false
-    return expandedDirs.has(e.path) || subtreeHasMatch(e.path, q, cache, showHiddenFiles)
-  })
-}
-
 /** Collect all visible paths in tree order for shift-click range selection. */
 export function collectVisiblePaths(
   rootPath: string,
@@ -120,15 +81,10 @@ export function collectVisiblePaths(
 
 /** What rows read. FileTree writes a fresh one after every render. */
 export interface TreeView {
-  cache: Map<string, FileEntry[]>
   expandedDirs: Set<string>
-  loadingDirs: Set<string>
-  errorDirs: Map<string, string>
   cutPaths: Set<string>
-  searchQuery: string
   dropTarget: string | null
   renamingPath: string | null
-  newEntryState: { parentPath: string; isDirectory: boolean } | null
   panelClientWidth: number
   measureName: (text: string) => number
 }
@@ -178,21 +134,19 @@ export function useTreeRow(path: string) {
     ctx.view,
     useShallow((v: TreeView) => ({
       isExpanded: v.expandedDirs.has(path),
-      isLoading: v.loadingDirs.has(path),
-      hasError: v.errorDirs.has(path),
-      children: v.cache.get(path),
       isDropTarget: v.dropTarget === path,
       isRenaming: v.renamingPath === path,
       isCut: v.cutPaths.has(path),
-      newEntryIsDir: v.newEntryState?.parentPath === path ? v.newEntryState.isDirectory : null,
-      searchQuery: v.searchQuery,
-      // While searching, the visible children of a folder depend on the whole
-      // loaded tree (descendant matches), so searching rows track it all.
-      searchCache: v.searchQuery ? v.cache : null,
-      searchExpanded: v.searchQuery ? v.expandedDirs : null,
       panelClientWidth: v.panelClientWidth,
       measureName: v.measureName,
     })),
   )
   return { ...row, actions: ctx.actions }
+}
+
+/** The tree's stable handlers, for the list around the rows. */
+export function useTreeActions(): TreeActions {
+  const ctx = useContext(TreeContext)
+  if (!ctx) throw new Error('useTreeActions: no TreeContext above the list')
+  return ctx.actions
 }

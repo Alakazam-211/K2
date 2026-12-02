@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
@@ -22,9 +22,7 @@ import { onFileTreeReveal, takeFileTreeReveal } from '@/lib/file-open-requests'
 import { compressFolder, downloadFile, extractArchive } from '@/lib/fs-transfer'
 import { isWebClient } from '@/lib/is-web'
 import { normalizeFsReadDir } from '@/lib/fs-read-dir'
-import { SetiFileIcon } from '@/lib/seti-file-icons'
 import { onFsChanged, onWorkspaceResourcesChanged } from '@/stores/session-events'
-import { useStyleStore } from '@/stores/style'
 import {
   addWorkspaceResource,
   fetchWorkspaceResources,
@@ -32,14 +30,18 @@ import {
   type WorkspaceResource,
 } from '@/components/Projects/projects-api'
 import { MiddleEllipsisName } from './MiddleEllipsisName'
-import { resourceNameSlotWidth, treeNameSlotWidth } from './middleEllipsis'
+import { resourceNameSlotWidth } from './middleEllipsis'
 import { revealInFileManagerLabel, trashName } from '@/lib/reveal-label'
 import { isEditableTarget } from '@/lib/editable-target'
 import { FILES_SECTION_HEADER } from '@/components/WorkspacePanel/drawer-section'
 import {
-  TreeContext, collectVisiblePaths, createTreeContext, filterTreeEntries, sortEntriesFoldersFirst,
-  mergeListing, useTreeRow, withListing, type FileEntry, type TreeActions, type TreeView,
+  TreeContext, collectVisiblePaths, createTreeContext, sortEntriesFoldersFirst,
+  mergeListing, withListing, type FileEntry, type TreeActions, type TreeView,
 } from './treeView'
+import { flattenTree, searchMatchDirs } from './flatTree'
+import { TreeRows } from './TreeRows'
+import { FileIcon } from './treeIcons'
+import { holdTree, keepTree, keptTree, releaseTree, treeMemoryKey, type KeptTree } from './treeMemory'
 import { glyphWidthFromSample, textWidthFromSample } from './panelMeasure'
 
 
@@ -174,255 +176,6 @@ function parentPath(p: string): string {
   return p.slice(0, idx)
 }
 
-// ── Icons ────────────────────────────────────────────────────────────
-
-function ChevronIcon({ expanded }: { expanded: boolean }): React.JSX.Element {
-  return (
-    <svg
-      className={`w-3 h-3 flex-shrink-0 text-[var(--color-text-muted)] transition-transform duration-100 ${
-        expanded ? 'rotate-90' : ''
-      }`}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M9 5l7 7-7 7" />
-    </svg>
-  )
-}
-
-function FolderIcon({ open }: { open: boolean }): React.JSX.Element {
-  // Slightly softer gold on light scheme so folders don't shout over Seti glyphs.
-  const scheme = useStyleStore((s) => s.resolvedScheme)
-  const fill = scheme === 'light' ? '#D4A017' : '#EAB308'
-  const stroke = scheme === 'light' ? '#B45309' : '#CA8A04'
-  if (open) {
-    return (
-      <svg
-        className="w-4 h-4 flex-shrink-0"
-        viewBox="0 0 24 24"
-        fill={fill}
-        stroke={stroke}
-        strokeWidth={1}
-      >
-        <path d="M5 4h4l2 2h8a1 1 0 011 1v1H4V5a1 1 0 011-1z" />
-        <path d="M3.5 9h17l-1.5 11H5L3.5 9z" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      className="w-4 h-4 flex-shrink-0"
-      viewBox="0 0 24 24"
-      fill={fill}
-      stroke={stroke}
-      strokeWidth={1}
-    >
-      <path d="M5 4h4l2 2h8a1 1 0 011 1v12a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1z" />
-    </svg>
-  )
-}
-
-// File-type icons: Seti UI (MIT) — see `@/lib/seti-file-icons` + NOTICE.md
-function FileIcon({ name }: { name?: string }): React.JSX.Element {
-  return <SetiFileIcon name={name} />
-}
-
-// ── Inline name editor ──────────────────────────────────────────────
-
-function InlineNameEditor({
-  initialValue,
-  depth,
-  icon,
-  onConfirm,
-  onCancel,
-  selectStem
-}: {
-  initialValue: string
-  depth: number
-  icon: React.ReactNode
-  onConfirm: (name: string) => void
-  onCancel: () => void
-  selectStem?: boolean
-}): React.JSX.Element {
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.focus()
-    if (selectStem && initialValue.includes('.')) {
-      el.setSelectionRange(0, initialValue.lastIndexOf('.'))
-    } else {
-      el.select()
-    }
-  }, [initialValue, selectStem])
-
-  const handleKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      const value = inputRef.current?.value.trim() || ''
-      if (value) onConfirm(value)
-      else onCancel()
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      onCancel()
-    }
-  }
-
-  return (
-    <div
-      className="w-full flex items-center gap-1 py-[2px]"
-      style={{ paddingLeft: depth * 16 + 8 }}
-    >
-      <span className="w-3 flex-shrink-0" />
-      {icon}
-      <input
-        ref={inputRef}
-        type="text"
-        defaultValue={initialValue}
-        onKeyDown={handleKeyDown}
-        onBlur={() => {
-          const value = inputRef.current?.value.trim() || ''
-          if (value && value !== initialValue) onConfirm(value)
-          else onCancel()
-        }}
-        className="flex-1 min-w-0 px-1 py-0 text-[13px] leading-tight bg-transparent border border-[var(--color-accent)] text-[var(--color-text-primary)] outline-none"
-      />
-    </div>
-  )
-}
-
-// ── TreeItem ─────────────────────────────────────────────────────────
-
-// Memoised on its entry and depth. Everything else (expanded, selected,
-// children, …) comes from the row's own slice of the tree view, so a change
-// in one folder re-renders that folder's rows only.
-// (The inner name differs so children below render the memoised `TreeItem`.)
-const TreeItem = memo(function TreeRow({ entry, depth }: { entry: FileEntry; depth: number }): React.JSX.Element | null {
-  const showHiddenFiles = useFileTreeStore((s) => s.showHiddenFiles)
-  const isSelected = useFileSelectionStore((s) => !!s.selectedPaths[entry.path])
-  const {
-    isExpanded, isLoading, hasError, children, isDropTarget, isRenaming, isCut, newEntryIsDir,
-    searchQuery, searchCache, searchExpanded, panelClientWidth, measureName, actions,
-  } = useTreeRow(entry.path)
-  const showNewEntry = newEntryIsDir !== null && entry.isDirectory
-
-  const filteredChildren = useMemo(
-    () => filterTreeEntries(children, searchQuery, searchCache, searchExpanded, showHiddenFiles),
-    [children, searchQuery, searchCache, searchExpanded, showHiddenFiles],
-  )
-
-  const handleClick = (e: React.MouseEvent): void => {
-    if (entry.isDirectory && !e.metaKey && !e.shiftKey) {
-      actions.onToggleDir(entry.path)
-    }
-    actions.onItemClick(entry, e)
-  }
-
-  const handleMouseDown = (e: React.MouseEvent): void => {
-    if (e.button !== 0) return
-    if ((e.target as HTMLElement).closest('button[data-close]')) return
-    if (e.metaKey || e.shiftKey) return // Don't start drag on selection clicks
-    actions.onDragOutStart(entry, e)
-  }
-
-  if (isRenaming) {
-    return (
-      <div>
-        <InlineNameEditor
-          initialValue={entry.name}
-          depth={depth}
-          icon={entry.isDirectory ? <FolderIcon open={isExpanded} /> : <FileIcon name={entry.name} />}
-          onConfirm={(newName) => actions.onRenameConfirm(entry.path, newName)}
-          onCancel={actions.onRenameCancel}
-          selectStem={!entry.isDirectory}
-        />
-        {entry.isDirectory && isExpanded && (
-          <div>
-            {filteredChildren?.map((child) => (
-              <TreeItem key={child.path} entry={child} depth={depth + 1} />
-            ))}
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  const selectionClass = isSelected
-    ? 'bg-[var(--color-accent)]/15 ring-1 ring-inset ring-[var(--color-accent)]/40'
-    : isDropTarget
-      ? 'bg-[var(--color-accent)]/10 ring-1 ring-inset ring-[var(--color-accent)]'
-      : ''
-
-  return (
-    <div>
-      <button
-        className={`w-full flex items-center gap-1 py-[3px] text-left text-[13px] leading-tight transition-colors hover:bg-white/[0.06] group ${selectionClass}`}
-        style={{ paddingLeft: depth * 16 + 8, opacity: isCut ? 0.5 : 1 }}
-        data-path={entry.path}
-        data-is-directory={entry.isDirectory ? 'true' : 'false'}
-        onClick={handleClick}
-        onContextMenu={(e) => actions.onContextMenu(e, entry)}
-        onMouseDown={handleMouseDown}
-      >
-        <span className="w-3 flex-shrink-0 flex items-center justify-center">
-          {entry.isDirectory ? <ChevronIcon expanded={isExpanded} /> : null}
-        </span>
-        {entry.isDirectory ? <FolderIcon open={isExpanded} /> : <FileIcon name={entry.name} />}
-        <MiddleEllipsisName
-          name={entry.name}
-          maxWidthPx={treeNameSlotWidth(panelClientWidth, depth)}
-          measure={measureName}
-          directory={entry.isDirectory}
-          title={entry.name}
-          className="text-[var(--color-text-secondary)] group-hover:text-[var(--color-text-primary)]"
-        />
-      </button>
-
-      {entry.isDirectory && isExpanded && (
-        <div>
-          {/* Only show Loading when we have nothing to paint yet — never
-              insert a row above existing children (that was the bounce). */}
-          {isLoading && !filteredChildren && (
-            <div
-              className="py-1 text-[11px] text-[var(--color-text-muted)] italic"
-              style={{ paddingLeft: (depth + 1) * 16 + 8 }}
-            >
-              Loading...
-            </div>
-          )}
-          {/* Per-dir load errors are surfaced in the panel-bottom floating
-              box (not inline) so the tree does not bounce when they appear. */}
-          {showNewEntry && (
-            <InlineNameEditor
-              initialValue=""
-              depth={depth + 1}
-              icon={newEntryIsDir ? <FolderIcon open={false} /> : <FileIcon />}
-              onConfirm={(name) => actions.onNewEntryConfirm(entry.path, name, newEntryIsDir)}
-              onCancel={actions.onNewEntryCancel}
-            />
-          )}
-          {filteredChildren?.map((child) => (
-            <TreeItem key={child.path} entry={child} depth={depth + 1} />
-          ))}
-          {filteredChildren && filteredChildren.length === 0 && !isLoading && !hasError && !showNewEntry && (
-            <div
-              className="py-1 text-[11px] text-[var(--color-text-muted)] italic"
-              style={{ paddingLeft: (depth + 1) * 16 + 8 }}
-            >
-              {searchQuery ? 'No matches' : 'Empty'}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-})
-
 // ── FileTree ─────────────────────────────────────────────────────────
 
 export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element {
@@ -433,13 +186,21 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   const showHiddenFiles = useFileTreeStore((s) => s.showHiddenFiles)
   const toggleHiddenFiles = useFileTreeStore((s) => s.toggleHiddenFiles)
 
-  const [cache, setCache] = useState<Map<string, FileEntry[]>>(new Map())
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set([rootPath]))
+  // Kept per room for the session (./treeMemory): back in this room, its
+  // open folders show at once, with no new listing.
+  const memoryKey = treeMemoryKey(room.scope.hostKey, rootPath)
+  const kept = (): KeptTree | undefined => {
+    const k = keptTree(memoryKey)
+    return k && k.cache.size > 0 ? k : undefined
+  }
+  const [initial] = useState(kept)
+  const [cache, setCache] = useState<Map<string, FileEntry[]>>(() => initial?.cache ?? new Map())
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => initial?.expanded ?? new Set([rootPath]))
   // Dirs auto-expanded because the user searched for something inside
   // them. Reverted when the search clears — unless the user opened a
   // file under them (in which case we remove from this set so the
   // expansion sticks) or manually toggled the folder.
-  const searchAutoExpandedRef = useRef<Set<string>>(new Set())
+  const searchAutoExpandedRef = useRef<Set<string>>(initial?.searchAuto ?? new Set())
   const [loadingDirs, setLoadingDirs] = useState<Set<string>>(new Set())
   const [errorDirs, setErrorDirs] = useState<Map<string, string>>(new Map())
   const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -458,6 +219,8 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   cacheRef.current = cache
   const expandedDirsRef = useRef(expandedDirs)
   expandedDirsRef.current = expandedDirs
+  const errorDirsRef = useRef(errorDirs)
+  errorDirsRef.current = errorDirs
 
   // Store subscriptions
   const clipboardMode = useFileClipboardStore((s) => s.mode)
@@ -562,12 +325,16 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     [panelMetrics.resourceCharWidth],
   )
 
-  // Track the root path so we can reset when it changes
-  const prevRootPath = useRef(rootPath)
-  if (prevRootPath.current !== rootPath) {
-    prevRootPath.current = rootPath
-    setCache(new Map())
-    setExpandedDirs(new Set([rootPath]))
+  // Track the room and root path so we can reset when they change
+  const prevMemoryKey = useRef(memoryKey)
+  if (prevMemoryKey.current !== memoryKey) {
+    prevMemoryKey.current = memoryKey
+    const k = kept()
+    // The ref too, so this render's root check doesn't list a kept root again.
+    cacheRef.current = k?.cache ?? new Map()
+    setCache(cacheRef.current)
+    setExpandedDirs(k?.expanded ?? new Set([rootPath]))
+    searchAutoExpandedRef.current = k?.searchAuto ?? new Set()
     setLoadingDirs(new Set())
     setErrorDirs(new Map())
     // 0.37.11 — clearSelection writes to a SEPARATE zustand store,
@@ -579,7 +346,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   }
 
   // ── Env files section ──────────────────────────────────────────────
-  const [envFiles, setEnvFiles] = useState<FileEntry[]>([])
+  const [envFiles, setEnvFiles] = useState<FileEntry[]>(() => initial?.env ?? [])
   const [envCollapsed, setEnvCollapsed] = useState(true)
 
   const loadEnvFiles = useCallback(async () => {
@@ -619,6 +386,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
       })
       unique.sort((a, b) => a.path.localeCompare(b.path))
       setEnvFiles(unique)
+      keepTree(treeMemoryKey(room.scope.hostKey, rootPath), { env: unique })
     } catch {
       setEnvFiles([])
     }
@@ -641,7 +409,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     { name: '.windsurfrules', match: (e) => !e.isDirectory && e.name === '.windsurfrules' },
   ]
 
-  const [aiConfigEntries, setAiConfigEntries] = useState<FileEntry[]>([])
+  const [aiConfigEntries, setAiConfigEntries] = useState<FileEntry[]>(() => initial?.ai ?? [])
   const [aiConfigCollapsed, setAiConfigCollapsed] = useState(true)
 
   // MS3: the room's own project (a pinned room's id is its server's).
@@ -686,6 +454,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
         AI_CONFIG_PATTERNS.some((p) => p.match(e))
       )
       setAiConfigEntries(matched)
+      keepTree(treeMemoryKey(room.scope.hostKey, rootPath), { ai: matched })
     } catch {
       setAiConfigEntries([])
     }
@@ -693,7 +462,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
 
   // Load directory contents. We always fetch with `showHidden: true` so
   // the cache contains every entry; the render-time filter
-  // (filteredChildren / filteredRootEntries) hides dotfiles based on
+  // (flattenTree's filter, ./flatTree) hides dotfiles based on
   // the store's `showHiddenFiles` toggle. This way, flipping the eye
   // icon is a pure re-render — no re-fetch needed.
   //
@@ -735,12 +504,16 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     if (showLoading) {
       setLoadingDirs((prev) => new Set(prev).add(dirPath))
     }
-    setErrorDirs((prev) => {
-      if (!prev.has(dirPath)) return prev
-      const next = new Map(prev)
-      next.delete(dirPath)
-      return next
-    })
+    // No call at all when nothing changes: even a no-op set can cost the
+    // tree a render (a file batch should cost nothing when no listing moved).
+    if (errorDirsRef.current.has(dirPath)) {
+      setErrorDirs((prev) => {
+        if (!prev.has(dirPath)) return prev
+        const next = new Map(prev)
+        next.delete(dirPath)
+        return next
+      })
+    }
 
     const work = (async () => {
       try {
@@ -758,8 +531,9 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
         // Same rows as cached (e.g. an agent rewrote a file in place): the
         // cache keeps its old object and nothing re-renders.
         const old = cacheRef.current.get(dirPath)
-        if (old && mergeListing(old, entries) !== old) requestSearchRefresh()
-        setCache((prev) => withListing(prev, dirPath, entries))
+        const changed = !old || mergeListing(old, entries) !== old
+        if (old && changed) requestSearchRefresh()
+        if (changed) setCache((prev) => withListing(prev, dirPath, entries))
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to read directory'
         setErrorDirs((prev) => new Map(prev).set(dirPath, message))
@@ -810,11 +584,20 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     }
   }, [loadDir])
 
-  // Load env files on mount / root change
-  useEffect(() => { loadEnvFiles() }, [loadEnvFiles])
-
-  // Load AI config entries on mount / root change
-  useEffect(() => { loadAiConfig() }, [loadAiConfig])
+  // Load env files and AI config entries on mount / root change (a room
+  // shown before this session shows what it found then).
+  useEffect(() => {
+    const env = keptTree(memoryKey)?.env
+    if (env) setEnvFiles(env)
+    else void loadEnvFiles()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadEnvFiles])
+  useEffect(() => {
+    const ai = keptTree(memoryKey)?.ai
+    if (ai) setAiConfigEntries(ai)
+    else void loadAiConfig()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadAiConfig])
 
   // Apply a batch of absolute changed paths (local fs://change OR daemon
   // fs_changed) — force-refresh parent dirs that are already visible in
@@ -888,6 +671,25 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
       searchRefreshTimerRef.current = null
     }
   }, [rootPath])
+
+  // While this drawer shows the room, it keeps the room's tree; while it
+  // doesn't, the memory notes the room's file changes. Back here, refresh
+  // just what changed meanwhile.
+  useLayoutEffect(() => {
+    const { missed, overflow } = holdTree(memoryKey)
+    if (overflow) {
+      for (const dir of cacheRef.current.keys()) void loadDir(dir, true)
+      void loadEnvFiles()
+      void loadAiConfig()
+    } else if (missed.length > 0) {
+      applyFsPathBatch(missed)
+    }
+    return () => releaseTree(memoryKey, room.scope, rootPath)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memoryKey])
+  useEffect(() => {
+    keepTree(memoryKey, { cache, expanded: expandedDirs, searchAuto: searchAutoExpandedRef.current })
+  }, [memoryKey, cache, expandedDirs])
 
   // ── FS Watcher (local Tauri — belt and suspenders) ─────────────────
   useEffect(() => {
@@ -973,6 +775,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   // Thread file links: a folder link asks this server's Files drawer to
   // expand down to the folder, select it and scroll it into view.
   const revealHostKey = room.scope.hostKey
+  const [revealRow, setRevealRow] = useState<{ path: string; n: number } | null>(null)
   useEffect(() => {
     const reveal = (): void => {
       const root = rootPathRef.current
@@ -991,10 +794,8 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
       useFileSelectionStore.getState().select(target)
       void (async () => {
         for (const dir of chain) await loadDirRef.current(dir)
-        requestAnimationFrame(() => {
-          const el = treeRef.current?.querySelector(`[data-path="${CSS.escape(target)}"]`)
-          el?.scrollIntoView({ block: 'nearest' })
-        })
+        // The list scrolls it into view once its row exists (./TreeRows).
+        setRevealRow((r) => ({ path: target, n: (r?.n ?? 0) + 1 }))
       })()
     }
     reveal()
@@ -1744,10 +1545,17 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     // listings that really changed bump `searchNonce` (requestSearchRefresh).
   }, [searchQuery, showHiddenFiles, rootPath, loadDir, searchNonce])
 
-  // Filter root entries by search and hidden files toggle
-  const filteredRootEntries = useMemo(
-    () => filterTreeEntries(rootEntries, searchQuery, cache, expandedDirs, showHiddenFiles),
-    [rootEntries, searchQuery, expandedDirs, cache, showHiddenFiles],
+  // The search's folder matches, once per listing change (not per render),
+  // then the visible tree as one flat list of rows.
+  const matchDirs = useMemo(
+    () => (searchQuery ? searchMatchDirs(cache, searchQuery, showHiddenFiles) : null),
+    [cache, searchQuery, showHiddenFiles],
+  )
+  const rows = useMemo(
+    () => flattenTree({
+      rootPath, cache, expandedDirs, loadingDirs, errorDirs, searchQuery, matchDirs, showHiddenFiles, newEntry: newEntryState,
+    }),
+    [rootPath, cache, expandedDirs, loadingDirs, errorDirs, searchQuery, matchDirs, showHiddenFiles, newEntryState],
   )
 
   const rootBasename = rootPath.split('/').pop() || rootPath
@@ -1758,7 +1566,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   // Rows read their own slice of this view and call these handlers through
   // a stable context, so a FileTree render repaints only rows that changed.
   const view: TreeView = {
-    cache, expandedDirs, loadingDirs, errorDirs, cutPaths, searchQuery, renamingPath, newEntryState,
+    expandedDirs, cutPaths, renamingPath,
     dropTarget: effectiveDropTarget, panelClientWidth: panelMetrics.clientWidth, measureName: measureTreeName,
   }
   const actionsRef = useRef<TreeActions>(null!)
@@ -2077,46 +1885,9 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
       )}
 
       {/* Tree — root contents rendered directly (root is the implicit workspace) */}
-      <div
-        className="flex-1 overflow-y-auto overflow-x-hidden px-1 pb-2"
-        data-path={rootPath}
-        data-is-directory="true"
-        onContextMenu={(e) => {
-          // Right-click on empty space → context menu for root
-          if ((e.target as HTMLElement).closest('[data-path]') === e.currentTarget) {
-            handleContextMenu(e, {
-              name: rootBasename,
-              path: rootPath,
-              isDirectory: true,
-              size: 0,
-              modifiedAt: 0
-            })
-          }
-        }}
-      >
-        {loadingDirs.has(rootPath) && !filteredRootEntries && (
-          <div className="py-1 pl-4 text-[11px] text-[var(--color-text-muted)] italic">
-            Loading...
-          </div>
-        )}
-        {newEntryState && newEntryState.parentPath === rootPath && (
-          <InlineNameEditor
-            initialValue=""
-            depth={0}
-            icon={newEntryState.isDirectory ? <FolderIcon open={false} /> : <FileIcon />}
-            onConfirm={(name) => handleNewEntryConfirm(rootPath, name, newEntryState.isDirectory)}
-            onCancel={handleNewEntryCancel}
-          />
-        )}
-        <TreeContext.Provider value={tree}>
-          {filteredRootEntries?.map((entry) => <TreeItem key={entry.path} entry={entry} depth={0} />)}
-        </TreeContext.Provider>
-        {filteredRootEntries && filteredRootEntries.length === 0 && !newEntryState && !loadingDirs.has(rootPath) && !errorDirs.has(rootPath) && (
-          <div className="py-1 pl-4 text-[11px] text-[var(--color-text-muted)] italic">
-            {searchQuery ? 'No matches' : 'Empty'}
-          </div>
-        )}
-      </div>
+      <TreeContext.Provider value={tree}>
+        <TreeRows rows={rows} rootPath={rootPath} rootName={rootBasename} reveal={revealRow} />
+      </TreeContext.Provider>
 
       {/* Floating load-error box — does not reflow the tree when shown/hidden. */}
       {loadErrors.length > 0 && (

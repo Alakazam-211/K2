@@ -215,10 +215,10 @@ describe('middleEllipsis', () => {
 })
 
 describe('FileTree call sites', () => {
-  const src = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), 'FileTree.tsx'),
-    'utf8',
-  )
+  // The drawer and its tree rows (TreeRow.tsx draws each file and folder).
+  const src = ['FileTree.tsx', 'TreeRow.tsx']
+    .map((f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), f), 'utf8'))
+    .join('\n')
 
   it('middle-ellipsizes only the tree name and the resource basename', () => {
     const uses = src.match(/<MiddleEllipsisName/g)

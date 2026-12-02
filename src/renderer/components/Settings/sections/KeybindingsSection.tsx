@@ -161,7 +161,7 @@ export function KeybindingsSection(): React.JSX.Element {
       <header className="min-w-0">
         <h2 className="type-title text-[var(--color-text-primary)]">Key Bindings</h2>
         <p className={SETTING_ROW_HINT}>
-          Shortcuts for {PRODUCT_NAME} on this computer. Click a shortcut and press the new keys; it saves at once. Escape cancels.
+          Shortcuts for {PRODUCT_NAME}, saved on this server. Click a shortcut and press the new keys; it saves at once. Escape cancels.
         </p>
       </header>
 
@@ -171,7 +171,7 @@ export function KeybindingsSection(): React.JSX.Element {
           label={LAYOUT_LABEL}
           hint={
             <>
-              Which workspaces {numberKey} and {altNumberKey} open, by their place in the sidebar.{' '}
+              Which workspaces {numberKey} and {altNumberKey} open, by their place in the sidebar. Kept on this computer.{' '}
               <SaveNote state={layoutSave.state} />
             </>
           }

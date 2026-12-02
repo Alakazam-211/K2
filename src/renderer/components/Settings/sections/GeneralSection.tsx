@@ -71,6 +71,7 @@ import type { SettingEntry } from '../searchManifest'
 import { webFeatures } from '@/web/features'
 import type { GeneralSubTab } from '@/stores/settings'
 import { StartPageRow } from './StartPageRow'
+import { useCogPart } from '../settings-cog-part'
 import { primaryScope } from '@/kessel/server-scope'
 import { AppFontRows } from '../shared/AppFontRows'
 import { ChatLinkCopyRow } from './ChatLinkCopyRow'
@@ -181,7 +182,10 @@ export function GeneralSection(): React.JSX.Element {
   const generalSubTab = useSettingsStore((s) => s.generalSubTab)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const isRemote = activeHost !== 'local'
-  const [tab, setTab] = useState<GeneralSubTab>('general')
+  const [picked, setTab] = useState<GeneralSubTab>('general')
+  // The Settings split hides the Server tab below its role (settings-cog-part).
+  const serverTab = useCogPart('general', 'server-tab')
+  const tab = picked === 'server' && !serverTab ? 'general' : picked
 
   // Deep-link / search: a one-shot sub-tab (e.g. a Server row's result).
   useEffect(() => {
@@ -211,7 +215,7 @@ export function GeneralSection(): React.JSX.Element {
           aria-label="General settings"
           className="flex flex-wrap gap-0.5 border-b border-[var(--color-border)] w-full"
         >
-          {GENERAL_TABS.map((t) => {
+          {GENERAL_TABS.filter((t) => serverTab || t.id !== 'server').map((t) => {
             const active = tab === t.id
             return (
               <button
@@ -261,6 +265,7 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
   // k2 command's Install steps back to a plain button meanwhile.
   const updateStatus = useUpdateStore((s) => s.status)
   const updateOffered = webFeatures.appUpdater && (updateStatus === 'available' || updateStatus === 'ready')
+  const resetAll = useCogPart('general', 'reset-all')
   return (
     <>
       <SettingsGroup title={PRODUCT_NAME} card>
@@ -314,7 +319,7 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
 
       <SettingsGroup title="Saved settings" card>
         <ConfigLocationRow />
-        <ResetAllRow />
+        {resetAll && <ResetAllRow />}
       </SettingsGroup>
     </>
   )

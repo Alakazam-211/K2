@@ -12,6 +12,7 @@ import type { SettingEntry } from '../searchManifest'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { onDocCoresChanged } from '@/stores/session-events'
 import { useSettingsStore } from '@/stores/settings'
+import { useCogPart } from '../settings-cog-part'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { isHostSwitchedError } from '@/lib/daemon-cli'
 import {
@@ -138,6 +139,8 @@ function MultiplayerCoresPage({ scope }: { scope: ServerScope }): React.JSX.Elem
   const [loadError, setLoadError] = useState<unknown>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
+  // The Settings split hides the owner's switch below its role (settings-cog-part).
+  const savesShown = useCogPart('multiplayer', 'save-immediately')
 
   const load = useCallback(async () => {
     try {
@@ -292,7 +295,7 @@ function MultiplayerCoresPage({ scope }: { scope: ServerScope }): React.JSX.Elem
           <PreviewRow on={data.boardFilePreview} canChange={data.canChange} busy={busy === 'board-file-preview'} onFlip={flipPreview} />
         </SettingsGroup>
       ) : null}
-      {data?.saves ? (
+      {data?.saves && savesShown ? (
         <SettingsGroup title="Saving" card testId="multiplayer-saves">
           <SaveImmediatelyRow saves={data.saves} busy={busy === 'save-immediately'} onFlip={flipSaves} />
         </SettingsGroup>

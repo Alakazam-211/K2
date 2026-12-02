@@ -101,6 +101,9 @@ import { revealSetting } from './settings-reveal'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { useTopBarFit } from '@/components/TopBar/top-bar-fit'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { entriesForRole, navForRole } from './settings-role-filter'
+import { CogRoleFoot, CogServerTitle, useCogRole, useCogSectionFallback } from './settings-cog-role'
+import { CogRoleContext } from './settings-cog-part'
 
 // ── Section nav ──────────────────────────────────────────────────────
 // Top-level items, then titled groups with indented children.
@@ -363,6 +366,9 @@ export default function Settings(): React.JSX.Element {
   const appApprovalsPending = useAppApprovalsStore((s) => s.pending)
   const setSection = useSettingsStore((s) => s.setSection)
   const closeSettings = useSettingsStore((s) => s.closeSettings)
+  // The Settings split (switch on): pages above your role on the picked server aren't listed.
+  const cogRole = useCogRole()
+  useCogSectionFallback(cogRole, navSection, setSection)
   const [searchOpen, setSearchOpen] = useState(false)
   // The Gardens group shows where the Zen toggle shows. Read this
   // computer's Gardens once per open so a daemon without them hides it.
@@ -448,6 +454,8 @@ export default function Settings(): React.JSX.Element {
     ],
     [],
   )
+  // Search follows the nav: nothing above your role (Settings split, switch on).
+  const shownEntries = useMemo(() => entriesForRole(allEntries, cogRole), [allEntries, cogRole])
 
   // Hosted web: if a prior session left activeSection on amputated
   // Permissions, bounce to General so the content pane isn't blank.
@@ -566,9 +574,9 @@ export default function Settings(): React.JSX.Element {
       {/* Left nav */}
       <div data-material="tile" data-clip="" className="w-48 flex-shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg-surface)] flex flex-col min-h-0">
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] flex-shrink-0">
-          <span className="type-name text-[var(--color-text-secondary)] uppercase tracking-wider">
+          {cogRole.on ? <CogServerTitle /> : <span className="type-name text-[var(--color-text-secondary)] uppercase tracking-wider">
             Settings
-          </span>
+          </span>}
           <button
             onClick={() => setSearchOpen(true)}
             className="flex items-center justify-center w-5 h-5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer no-drag"
@@ -581,7 +589,7 @@ export default function Settings(): React.JSX.Element {
           </button>
         </div>
         <nav className="settings-nav-scroll flex-1 py-1 overflow-y-scroll overflow-x-hidden">
-          {settingsNav({ zenGardens: zenGardensShown, notifications: notificationsShown }).map((block) => {
+          {navForRole(settingsNav({ zenGardens: zenGardensShown, notifications: notificationsShown }), cogRole).map((block) => {
             if (block.kind === 'item') {
               return (
                 <SettingsNavButton
@@ -634,6 +642,7 @@ export default function Settings(): React.JSX.Element {
             )
           })}
         </nav>
+        {cogRole.on && <CogRoleFoot cog={cogRole} />}
         <div className="px-4 py-3 border-t border-[var(--color-border)] flex-shrink-0">
           <button
             onClick={closeSettings}
@@ -646,6 +655,7 @@ export default function Settings(): React.JSX.Element {
       </div>
 
       {/* Content area */}
+      <CogRoleContext.Provider value={cogRole}>
       <div
         data-material="tile"
         data-settings-shown={activeSection}
@@ -925,11 +935,12 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'your-profile' && <SectionErrorBoundary><YourProfileSection /></SectionErrorBoundary>}
       </div>
+      </CogRoleContext.Provider>
       </div>
 
       {searchOpen && (
         <SettingsSearchModal
-          entries={allEntries}
+          entries={shownEntries}
           onPick={handlePick}
           onClose={() => setSearchOpen(false)}
           gardensPage={zenGardensShown}

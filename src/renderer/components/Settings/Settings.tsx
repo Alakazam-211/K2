@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingsSection } from '@/stores/settings'
 import { SectionErrorBoundary } from './SectionErrorBoundary'
@@ -96,6 +96,7 @@ import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { webFeatures } from '@/web/features'
 import { isAirgap } from '@/lib/airgap'
 import { escOwnedByDialog } from './settings-esc'
+import { revealSetting } from './settings-reveal'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { useTopBarFit } from '@/components/TopBar/top-bar-fit'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -351,7 +352,11 @@ export function settingsNav({
 // IDs here are the stable contract.
 export default function Settings(): React.JSX.Element {
   const topBar = useTopBarFit()
-  const activeSection = useSettingsStore((s) => s.activeSection)
+  // The nav follows a click at once (navSection); the content swaps in a
+  // transition (activeSection), so the old section stays up until the new
+  // one has rendered.
+  const navSection = useSettingsStore((s) => s.activeSection)
+  const activeSection = useDeferredValue(navSection)
   // 0.46.4: held App requests waiting on this server (the nav badge).
   const appApprovalsPending = useAppApprovalsStore((s) => s.pending)
   const setSection = useSettingsStore((s) => s.setSection)
@@ -516,24 +521,8 @@ export default function Settings(): React.JSX.Element {
     const { section, landing } = gardensLandingFor(entry.section, entry.garden, zenGardensShown)
     if (landing) requestGardensLanding(landing)
     setSection(section)
-    // Defer so the section mounts, renders, and gets a chance to lay out
-    // before we query for the row. Two rAFs is usually enough even for
-    // heavier sections (Projects, Code Editor).
-    // Keeps looking for a moment: opening a workspace tab takes a render or two.
-    let tries = 0
-    const reveal = (): void => {
-      const el = document.querySelector<HTMLElement>(`[data-settings-id="${cssEscape(entry.id)}"]`)
-      if (!el) {
-        if (++tries < 30) requestAnimationFrame(reveal)
-        return
-      }
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      el.classList.add('settings-search-pulse')
-      window.setTimeout(() => {
-        el.classList.remove('settings-search-pulse')
-      }, 1500)
-    }
-    requestAnimationFrame(() => requestAnimationFrame(reveal))
+    // Scroll once the new section has replaced the old one (settings-reveal).
+    revealSetting(entry.id)
   }, [setSection, zenGardensShown])
 
   return (
@@ -598,7 +587,7 @@ export default function Settings(): React.JSX.Element {
                   id={block.id}
                   label={block.label}
                   beta={block.beta}
-                  active={activeSection === block.id}
+                  active={navSection === block.id}
                   onClick={() => setSection(block.id)}
                 />
               )
@@ -634,7 +623,7 @@ export default function Settings(): React.JSX.Element {
                       beta={it.beta}
                       comingSoon={it.comingSoon}
                       count={id === 'app-approvals' ? appApprovalsPending : undefined}
-                      active={activeSection === id}
+                      active={navSection === id}
                       onClick={() => setSection(id)}
                     />
                   )
@@ -657,6 +646,8 @@ export default function Settings(): React.JSX.Element {
       {/* Content area */}
       <div
         data-material="tile"
+        data-settings-shown={activeSection}
+        aria-busy={activeSection !== navSection || undefined}
         className={`flex-1 min-h-0 relative ${
           activeSection === 'general' ||
           activeSection === 'styles' ||
@@ -749,7 +740,7 @@ export default function Settings(): React.JSX.Element {
           <SectionErrorBoundary>
             {/* Host | Servers primary tabs (full width). Deep-link
                 `connections` opens Servers; `k2-connect` opens Host. */}
-            <K2ConnectSettingsShell />
+            <K2ConnectSettingsShell section={activeSection} />
           </SectionErrorBoundary>
         )}
         {activeSection === 'domains' && (
@@ -969,6 +960,7 @@ function SettingsNavButton({
     <button
       type="button"
       data-settings-nav={id}
+      aria-current={active ? 'page' : undefined}
       data-k2-chamfer="control"
       onClick={onClick}
       // The left margin and the scrollbar lane (.settings-nav-scroll) are the
@@ -998,10 +990,4 @@ function SettingsNavButton({
       ) : null}
     </button>
   )
-}
-
-/** Minimal CSS.escape shim so attribute selectors work even on IDs with dots. */
-function cssEscape(s: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(s)
-  return s.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`)
 }

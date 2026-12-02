@@ -43,10 +43,13 @@ function tabFromSection(section: string, hideTunnel: boolean): ConnectTab {
   return 'tunnel'
 }
 
-export function K2ConnectSettingsShell(): React.JSX.Element {
+/** `section`: the section Settings is showing. The nav moves first and the
+ *  content follows, so while another page loads this keeps its own tab
+ *  instead of following the store. */
+export function K2ConnectSettingsShell({ section }: { section?: string } = {}): React.JSX.Element {
   const activeSection = useSettingsStore((s) => s.activeSection)
   const hideTunnel = isAirgap()
-  const tab = tabFromSection(activeSection, hideTunnel)
+  const tab = tabFromSection(section ?? activeSection, hideTunnel)
 
   if (tab === 'tunnel' && !hideTunnel) {
     // The two sides fill the page edge to edge, each with its own scroll

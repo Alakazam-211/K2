@@ -1489,9 +1489,16 @@ cleanup() {
     fi
     local x stamp
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    # By the folder: a handle retired by an earlier run is never reused, so a
+    # later hire of kpack-a gets another handle and the name no longer finds it.
     for x in a b; do
-        k2x k2 agent retire "kpack-$x" --archive-to "/tmp/k2-kpack-retired-$stamp" --force
+        k2x k2 agent retire "$BOXHOME/kpack-ws-$x" --archive-to "/tmp/k2-kpack-retired-$stamp" --force
     done
+    k2x k2 agent list
+    if printf '%s' "$RX_OUT" | grep -Eq 'kpack-ws-[ab]([[:space:]]|$)'; then
+        log "  a test agent is still registered: $(printf '%s' "$RX_OUT" | grep -E 'kpack-ws-[ab]([[:space:]]|$)' | tr '\n' ' ')"
+        CLEAN_FAIL=1
+    fi
     rootx notes
     WS_IDS="$(printf '%s\n' $WS_IDS $(printf '%s' "$RX_OUT" | sed -n 's/^scopews=//p') | sort -u | tr '\n' ' ')"
     if [ -z "$ORIG_LAYOUT" ] || [ "$ORIG_LAYOUT" = unknown ]; then
@@ -1499,7 +1506,9 @@ cleanup() {
     fi
     # shellcheck disable=SC2086 # one word per workspace id
     [ -n "${WS_IDS// /}" ] && rootx stop-scopes $WS_IDS
-    if [ "$ORIG_LAYOUT" != on ]; then k2tty k2 agent isolation layout off; fi
+    if [ "$ORIG_LAYOUT" != on ]; then
+        k2tty k2 agent isolation layout off || { log "  agent scopes didn't go back off (exit $RX_RC): $(printf '%s' "$RX_OUT" | head -1 | cut -c1-200)"; CLEAN_FAIL=1; }
+    fi
     rootx unpriv restore
     rootx bpffs-cover off
     rootx cleanup-files || CLEAN_FAIL=1
@@ -1522,6 +1531,10 @@ cleanup() {
         log "  a recorded file differs: the backup stays at $BACKUP on the box"
     fi
     rootx facts && printf '%s\n' "$RX_OUT" > "$OUT/facts-after.txt"
+    if printf '%s' "$RX_OUT" | grep -q '^test workspace .*: present'; then
+        log "  a test workspace is still there after the final step (see facts-after.txt)"
+        CLEAN_FAIL=1
+    fi
     rx "sudo -n rm -rf $RUN"
 }
 

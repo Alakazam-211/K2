@@ -65,6 +65,7 @@ pub mod line {
     pub const ADDRESS_DELETE_PRINT: u32 = 877;
     pub const DRAFT_REQUEST: u32 = 1674;
     pub const DRAFT_CODE: u32 = 1675;
+    pub const DRAFT_KEPT: u32 = 1685;
     pub const DRAFT_ERROR: u32 = 1692;
     pub const DRAFT_DIE: u32 = 1693;
     pub const DRAFT_HINT: u32 = 1697;
@@ -1220,14 +1221,27 @@ fn draft_py(py_: &mut Py) -> R<()> {
     };
     let d = match d {
         Some(d) if !pending => d,
-        _ => {
+        d => {
+            // A save the mail server never answered is kept as an
+            // unconfirmed record: name it, so it can be deleted.
+            let did = attr_get(&p::or(d, Value::Object(Vec::new())), "draftId")
+                .at(line::DRAFT_KEPT, MODULE)?;
+            let kept = match did.filter(py::truthy) {
+                Some(did) => {
+                    let did = py::str_of(&did);
+                    format!(
+                        " It is recorded as draft {did} ('{CLI_NAME} mail drafts' shows it unconfirmed; '{CLI_NAME} mail draft delete {did}' moves any copy that landed to Trash)."
+                    )
+                }
+                None => String::new(),
+            };
             return Err(py_.die_with(
                 "timeout",
                 &format!(
-                    "the draft save hasn't answered yet and may still land. Run the same command again with --idempotency-key {key}: it answers that draft if it was saved, and saves it once if not"
+                    "the draft save hasn't answered yet and may still land. Run the same command again with --idempotency-key {key}: it answers that draft if it was saved, and saves it once if not.{kept}"
                 ),
                 Some(Exit::Usage),
-            ))
+            ));
         }
     };
     if let Some(e) = g(&d, "error", line::DRAFT_ERROR)?.filter(py::truthy) {

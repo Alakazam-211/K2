@@ -1349,6 +1349,10 @@ fn the_lines_that_raise_are_the_shell_s() {
             super::writes::line::DRAFT_CODE,
             "code = ((d or {}).get(\"error\") or {}).get(\"code\")",
         ),
+        (
+            super::writes::line::DRAFT_KEPT,
+            "did = (d or {}).get(\"draftId\")",
+        ),
         (super::writes::line::DRAFT_ERROR, "if d.get(\"error\"):"),
         (
             super::writes::line::DRAFT_DIE,

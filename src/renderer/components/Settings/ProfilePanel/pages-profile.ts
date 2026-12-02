@@ -4,6 +4,9 @@
 //     `openSettings('your-profile')` lands here and the cog no longer lists it.
 //   - Server Profiles: your profile on every server, each compared with home
 //     and synced from it, and your account.
+//   - Notifications: yours on every server (your bell, your phone, and
+//     Push and Email per agent), each with your own login there. Takes
+//     nothing: the cog keeps its Notifications page whole.
 
 import { lazy } from 'react'
 import type { ProfilePanelPage } from './profile-panel-types'
@@ -27,4 +30,5 @@ export const PROFILE_PAGES: ProfilePanelPage[] = [
     layout: 'fill',
     takes: [{ section: 'k2-connect', part: 'account', settingIds: ['k2-connect.account-login'] }],
   },
+  { id: 'notifications', group: 'profile', label: 'Notifications', page: lazy(() => import('./pages/NotificationsPage')) },
 ]

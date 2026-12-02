@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 //
 // The profile panel: its pages come from the registry (one file per group).
-// The Profile group has two pages: Home Server (your home server and your
-// profile there, where the panel opens) and Server Profiles (your profile on
-// every server, and your account). The foot links to the server's own
-// Settings.
+// The Profile group has three pages: Home Server (your home server and your
+// profile there, where the panel opens), Server Profiles (your profile on
+// every server, and your account) and Notifications (yours on every
+// server). The foot links to the server's own Settings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,11 +80,12 @@ describe('profile panel registry', () => {
     expect(PROFILE_PANEL_GROUPS.find((g) => g.id === 'computer')?.hint).toBe(COMPUTER_GROUP_LABEL.hint)
   })
 
-  it('the Profile group has two pages, in order: Home Server, then Server Profiles', () => {
+  it('the Profile group has three pages, in order: Home Server, Server Profiles, then Notifications', () => {
     const profile = profilePanelNav()[0]
     expect(profile.pages.map((p) => [p.id, p.label])).toEqual([
       ['profile', 'Home Server'],
       ['server-profiles', 'Server Profiles'],
+      ['notifications', 'Notifications'],
     ])
   })
 
@@ -108,7 +109,7 @@ describe('profile panel shell', () => {
     expect(panel.getAttribute('aria-modal')).toBe('true')
     expect(panel.querySelector('[data-settings-shell]')).not.toBeNull()
     const navRows = Array.from(panel.querySelectorAll<HTMLElement>('[data-profile-group="profile"] [data-profile-nav]'))
-    expect(navRows.map((r) => r.textContent)).toEqual(['Home Server', 'Server Profiles'])
+    expect(navRows.map((r) => r.textContent)).toEqual(['Home Server', 'Server Profiles', 'Notifications'])
     expect(navRows[0].getAttribute('aria-current')).toBe('page')
     expect(document.activeElement).toBe(navRows[0])
     expect(await screen.findByTestId('own-profile-stub')).not.toBeNull()

@@ -1821,6 +1821,7 @@ mod tests {
         ("connect_device_routes.rs", "scutil for this computer's name (K2's own program)"),
         ("daemon_main.rs", "the daemon itself (current_exe)"),
         ("daemon_stop.rs", "systemctl and K2's own stop helper"),
+        ("k5_home.rs", "the daemon stops its own service when the computer is K5's (launchctl bootout or systemctl --user stop of its own unit; K2's own supervisor, fixed arguments), not an agent's command"),
         ("front443/mod.rs", "systemctl for the box's :443 front (K2's own program)"),
         ("handoff/mod.rs", "the daemon's own handoff (systemctl, current_exe)"),
         ("handoff_setup.rs", "systemctl for the daemon's unit"),

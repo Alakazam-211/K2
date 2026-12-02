@@ -71,9 +71,12 @@ describe('Focus window overlay hygiene', () => {
     expect(appRoot).toContain('<GitInitDialog />')
     expect(appRoot).toContain('<CommandPalette />')
     expect(appRoot).toContain('{!settingsOpen && <RunningAgentsPanel />}')
-    expect(appRoot).toContain('{!settingsOpen && <FeedbackPage />}')
-    expect(appRoot).toContain('{!settingsOpen && <ProjectsPage />}')
-    expect(appRoot).toContain('{!settingsOpen && <WikiPage />}')
+    // Kept pages: mounted once in AppRoot, and Settings no longer unmounts
+    // them (each hides itself while Settings is open: KeptPageContext).
+    for (const page of ['FeedbackPage', 'ProjectsPage', 'WikiPage']) {
+      expect(appRoot).toContain(`<${page} />`)
+      expect(appRoot).not.toContain(`!settingsOpen && <${page} />`)
+    }
     expect(appRoot).toContain('<Toast />')
     expect(appRoot).toContain('<TransferProgress />')
     expect(appRoot).toContain('<MemoDialog />')

@@ -2497,6 +2497,10 @@ fn every_vault_confirm_reads_as_a_verb_phrase_on_the_sheet() {
         crate::email_notify::CONFIRM_AGENT_ON,
         phone::CARD_CONFIRM,
         crate::compliance_routes::PURGE_CONFIRM_ACTION,
+        // Turning an agent's permissions on: which agent and which switches,
+        // from the server's records (agent_access::presence::confirm_reason;
+        // its words are pinned in agent_access::presence_tests).
+        crate::agent_access::presence::CONFIRM_ACTION,
     ];
     let worded = |a: &str| CONFIRM_WORDS.iter().filter(|(w, _)| *w == a).count();
     for (a, words) in CONFIRM_WORDS {

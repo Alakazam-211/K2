@@ -195,6 +195,13 @@ export function usePersonPicture(scope: ServerScope | null, login: string | null
   return url
 }
 
+/** A store selector: `login`'s picture on `hostKey`'s server if it is
+ *  already in memory, else null. Reads only; asks the server nothing. */
+export function cachedPersonPicture(s: PicturesState, hostKey: string, login: string): string | null {
+  const hash = s.hosts[hostKey]?.byLogin[login.trim().toLowerCase()]
+  return hash ? s.urls[urlKey(hostKey, hash)] ?? null : null
+}
+
 /** One write's answer. */
 export interface PictureWrite {
   person: string

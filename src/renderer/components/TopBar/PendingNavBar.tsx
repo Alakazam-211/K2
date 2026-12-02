@@ -20,7 +20,7 @@
 // doesn't drop to its footprints between connecting and signing in.
 
 import { useLayoutEffect, useRef } from 'react'
-import { FeedbackIcon, HelpIcon, AdminIcon, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
+import { FeedbackIcon, HelpIcon, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
@@ -36,6 +36,7 @@ import NavModeToggle from './NavModeToggle'
 import NavTitle, { NavServerCrumb } from './NavTitle'
 import ServerSwitcher from './ServerSwitcher'
 import TopBarPipe from './TopBarPipe'
+import { ProfileAvatarFace } from './ProfileAvatar'
 import { PENDING_TOOL_ATTR, lastBarToolsRoom, notePendingBarGone, watchServerSwaps } from './pending-bar'
 
 watchServerSwaps()
@@ -183,7 +184,8 @@ export function PendingNavTools(): React.JSX.Element {
       </InertTool>
       <TopBarPipe />
       <InertTool tool="profile" label="Admin profile">
-        <AdminIcon />
+        {/* Your avatar if it's already in memory, else the person icon. */}
+        <ProfileAvatarFace live={false} />
       </InertTool>
     </div>
   )

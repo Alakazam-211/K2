@@ -68,6 +68,8 @@ import { CHANGE_PASSWORD_COPY } from '@/lib/password-rotation'
 import { saveRememberedPassword, useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useToastStore } from '@/stores/toast'
 import { AdminIcon } from '@/components/icons/K2Icons'
+import { useHomeServerNav } from '@/stores/nav-mode'
+import { ProfileAvatarFace } from './ProfileAvatar'
 import { PhonePairing } from '@/components/Settings/shared/PhonePairing'
 import { NAV_SECTION_HOVER_CLASS, NavSectionChevron, NavSectionLabel } from '@/components/Sidebar/NavSection'
 import {
@@ -705,6 +707,8 @@ export function AdminProfileModal({ onClose }: { onClose: () => void }): React.J
 export default function AdminProfileButton(): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  // The Home | Server bar ends with your own avatar; off, today's icon.
+  const homeServerNav = useHomeServerNav()
   const close = useCallback(() => {
     setOpen(false)
     buttonRef.current?.focus()
@@ -725,7 +729,7 @@ export default function AdminProfileButton(): React.JSX.Element {
         style={noDrag}
       >
         {/* Icon style A3: Lucide `circle-user`, squared. */}
-        <AdminIcon />
+        {homeServerNav ? <ProfileAvatarFace /> : <AdminIcon />}
       </button>
       {open ? <AdminProfileModal onClose={close} /> : null}
     </>

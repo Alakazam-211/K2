@@ -1948,14 +1948,18 @@ mod tests {
         });
         let active = || with_conn(|conn| wallet_core::active_id(conn, Tool::Claude)).unwrap();
         assert_eq!(active().as_deref(), Some(key.as_str()));
-        // A Member: refused on both ways of clearing; a plain remove is
-        // refused by the wallet with the way out.
+        // A Member: refused on both ways of clearing, and on a plain remove
+        // (0.46.20: the token isn't one they added).
         let (st, v) = call(CLEAR_DEFAULT, member.clone(), r#"{"tool":"claude"}"#);
         assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("admin_required")), "{v}");
         let clear_body = format!(r#"{{"id":"{key}","clearDefault":true}}"#);
         let (st, v) = call(REMOVE, member.clone(), &clear_body);
         assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("admin_required")), "{v}");
         let (st, v) = call(REMOVE, member, &format!(r#"{{"id":"{key}"}}"#));
+        assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("admin_required")), "{v}");
+        assert_eq!(active().as_deref(), Some(key.as_str()), "nothing changed");
+        // An Admin's plain remove is refused by the wallet with the way out.
+        let (st, v) = call(REMOVE, admin.clone(), &format!(r#"{{"id":"{key}"}}"#));
         assert_eq!(st, "409 Conflict", "{v}");
         assert_eq!(v["error"]["code"], "active_login");
         assert!(v["error"]["hint"].as_str().unwrap().contains("--clear-default"), "{v}");

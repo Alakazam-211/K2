@@ -298,3 +298,4 @@
 2 value crates/k2-client/src/k5_bridge/peer.rs keeper: outside; the brand mark (k2_brand::mark id) the handover reads from the peer's binary, K2's or K5's; built only for brands k2 and k5
 1 value crates/k2-client/src/takeover_marker.rs keeper: outside; the brand mark (k2_brand::mark id) the handover reads from the peer's binary, K2's or K5's; built only for brands k2 and k5
 2 value cli/text/bridge/k5-move.txt keeper: inert; the bridge page's grep patterns look for the old name k2 in a person's own files (the page ships only with the shell, in brand k2)
+3 value crates/k2-root-helper/src/badge_sys.rs keeper: stored; the helper's own bpffs pin folder under PIN_DIR; only the helper reads it

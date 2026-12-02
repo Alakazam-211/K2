@@ -672,7 +672,7 @@ fn socket_key(ctx: &Ctx, dir: &str, name: &str, agent: u32, owner: Option<u32>) 
         return Err("it is not a socket".into());
     }
     match owner {
-        Some(uid) if st.st_uid != uid => return Err("it is not the K2 user's".into()),
+        Some(uid) if st.st_uid != uid => return Err("it is not the server's service user's".into()),
         None if st.st_nlink != 1 => return Err("it has more than one link".into()),
         _ => {}
     }
@@ -698,7 +698,7 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
     let (entry, _unit, uid) = crate::agents::daemon_unit(ctx, who)?;
     let mut hook_path = String::new();
     let res = (|| -> Result<Vec<[u8; 16]>, String> {
-        let home = ctx.badge.home_of(&entry.user).ok_or("the K2 user's home is unknown")?;
+        let home = ctx.badge.home_of(&entry.user).ok_or("the server's service user's home is unknown")?;
         let agent = agent_of(&mut s, ws.as_str());
         let cells = format!("{}/.k2/run/cells", home.trim_end_matches('/'));
         hook_path = format!("{cells}/{sid}.sock");

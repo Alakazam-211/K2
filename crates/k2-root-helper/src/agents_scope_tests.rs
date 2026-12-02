@@ -123,7 +123,7 @@ fn sv(v: &[&str]) -> Vec<String> {
 }
 
 fn json_of(o: &crate::Outcome) -> serde_json::Value {
-    serde_json::from_slice(&o.stdout).expect("json answer")
+    serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("json answer: {e}; code {} stdout {:?} stderr {}", o.code, String::from_utf8_lossy(&o.stdout), o.stderr))
 }
 
 fn busctl_calls(t: &T) -> Vec<Vec<String>> {

@@ -38,7 +38,6 @@
 5 K2 crates/k2-signer/src/verbs.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 5 K2 crates/k2-vault/src/boxmove.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 5 K2 src-tauri/src/linux_daemon.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
-5 K2 src-tauri/src/menu.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 4 K2 crates/k2-core/src/app_templates/mod.rs keeper: K2's patched wry, the upstream repo that holds the patch (a fact, the same in every brand)
 4 K2 crates/k2-core/src/skills/version.rs keeper: markers read back: K2:MANAGED (parse_skill, hire/template upgrade and apply, migrations), the old yours line (read in files written before the new one, never written), and the # K2 heading the legacy-file check reads
 4 K2 crates/k2-core/src/workspace/skill_regen.rs keeper: the K2:MIGRATED_NOTES markers the reap reads back; K2, the software every brand builds, in the licence line (licence_line) and in the K2 repository

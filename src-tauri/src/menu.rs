@@ -36,7 +36,13 @@ pub fn create_menu(handle: &AppHandle) -> Result<Menu<tauri::Wry>, tauri::Error>
 
     // Quit asks about a board file's unsaved edit only with `board_file_preview` on; otherwise the predefined item,
     // exactly as ever (the feature is dark). A Dock or logout quit still goes straight out: the tab says so on reopen.
-    let quit_custom = MenuItem::with_id(handle, "board-file-quit", "Quit K2", true, Some("CmdOrCtrl+Q"))?;
+    let quit_custom = MenuItem::with_id(
+        handle,
+        "board-file-quit",
+        concat!("Quit ", k2_client::product_name!()),
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let quit_predefined = PredefinedMenuItem::quit(handle, None)?;
     let quit_item: &dyn tauri::menu::IsMenuItem<tauri::Wry> =
         if k2_client::app_settings_view::load().board_file_preview { &quit_custom } else { &quit_predefined };
@@ -44,10 +50,10 @@ pub fn create_menu(handle: &AppHandle) -> Result<Menu<tauri::Wry>, tauri::Error>
     // App submenu (macOS)
     let app_menu = Submenu::with_items(
         handle,
-        "K2",
+        k2_client::brand::PRODUCT_NAME,
         true,
         &[
-            &PredefinedMenuItem::about(handle, Some("About K2"), None)?,
+            &PredefinedMenuItem::about(handle, Some(concat!("About ", k2_client::product_name!())), None)?,
             &PredefinedMenuItem::separator(handle)?,
             &MenuItem::with_id(handle, "settings", "Settings...", true, Some("CmdOrCtrl+,"))?,
             &MenuItem::with_id(handle, "check-for-updates", "Check for Updates...", true, None::<&str>)?,

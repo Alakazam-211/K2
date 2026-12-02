@@ -899,7 +899,15 @@ async fn wiki_reads_stay_in_its_own_workspace() {
     assert_eq!(owners.status, 200, "{}", owners.raw);
     let r = http(e.port, "GET", &format!("/cli/wiki/index?project={own}"), Some(e.passport.as_str()));
     assert_eq!(r.status, 200, "its own index: {}", r.raw);
-    assert_eq!(r.json("index"), owners.json("index"), "the owner's answer for its own workspace");
+    // The same index; generatedAt is the second each answer was made, so two
+    // calls may fall either side of a tick.
+    let index = |a: &Resp| {
+        let mut v = a.json("index");
+        let stamp = v.as_object_mut().and_then(|o| o.remove("generatedAt"));
+        assert!(stamp.is_some_and(|s| s.is_string()), "an index carries generatedAt: {}", a.raw);
+        v
+    };
+    assert_eq!(index(&r), index(&owners), "the owner's answer for its own workspace");
     for scope in ["k2", "host", "fleet", "K2", " fleet "] {
         let r = http(e.port, "GET", &format!("/cli/wiki/index?project={own}&scope={}", enc(scope)), Some(e.passport.as_str()));
         assert_eq!(r.status, 403, "scope={scope:?}: {}", r.raw);

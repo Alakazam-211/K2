@@ -99,6 +99,7 @@ import GateChrome from './TopBar/GateChrome'
 import { noteServerVersion, primaryScope } from '@/kessel/server-scope'
 import { noteServerId } from '@/lib/server-ids'
 import { homeHostKey } from '@/lib/host-key'
+import { useServerSwapCurtain } from '@/hooks/useServerSwapCurtain'
 import {
   IDLE_DAEMON_UPDATE,
   daemonUpdateCopy,
@@ -920,11 +921,6 @@ interface AppChunk {
   CallRingHost?: AppComponent
 }
 
-// `activeHostKey` — the stable host identity that keys the <App> remount —
-// now lives in the connect-host store so the per-machine session stores
-// can reuse it without importing this React component (#625). Imported
-// above.
-
 export function ConnectionGate(): React.ReactElement {
   const [decision, setDecision] = useState<GateDecision>({ kind: 'wait', reason: 'starting' })
   const [attempts, setAttempts] = useState(0)
@@ -1648,18 +1644,24 @@ export function ConnectionGate(): React.ReactElement {
   }, [decision.kind])
 
   // K2 Connect step #4 — soft reconnect. A REMOTE host that has already
-  // connected this session (App mounted) must stay MOUNTED + INTERACTIVE
-  // through transient drops — never fall back to the full-screen
-  // ConnectingOverlay/blank. We key this purely on "has connected once +
-  // App is mounted" (NOT the current decision): a sub-threshold blip leaves
-  // the App fully usable with NO banner, and only a non-'connected'
-  // `recovery` state (debounced drop / authoritative boot phase / re-auth /
-  // sign-in-required) adds the small non-blocking banner over the still-live
-  // view. Local — and a remote's FIRST connect — keep the full-screen
-  // blanking overlay (correct for the auto-update race /
-  // nothing-to-show-yet).
+  // connected this session stays MOUNTED + INTERACTIVE through transient
+  // drops, keyed on "connected once + App loaded" (NOT the current
+  // decision); a non-'connected' `recovery` adds the non-blocking banner.
+  // Local, and a remote's FIRST connect, keep the full-screen overlay.
   const keepRemoteMounted =
     activeHost !== 'local' && connectedOnceKey === hostKey && AppModule !== null
+  // An accept is for THIS host: right after a switch, `decision` still holds
+  // the old host's accept for one commit, and must not mount the new App.
+  const acceptedHere = decision.kind === 'accept' && connectedOnceKey === hostKey
+  const voiceOnly = activeHost !== 'local' && hostIsVoiceChatOnly(activeHost)
+  // A server switch keeps a still copy of the old screen up until the new
+  // App paints its first content (lib/server-swap-curtain).
+  useServerSwapCurtain({
+    hostKey,
+    appShown: AppModule !== null && !voiceOnly && (keepRemoteMounted || acceptedHere),
+    hold: !voiceOnly && !importFailed && !pendingSignIn && recovery.kind !== 'wedged' &&
+      (decision.kind === 'accept' || (decision.kind === 'wait' && decision.reason === 'switching-host')),
+  })
 
   // K2 Connect step #3 — full-screen sign-in for a picked host with no
   // remembered/valid token. Rendered ON TOP of the current view (the
@@ -1692,7 +1694,7 @@ export function ConnectionGate(): React.ReactElement {
   // mounts the app on its server, in any window. The hint is written from
   // whoami (first connect above, the pool on any `role_required`), and the
   // screen re-reads it, so an upgrade back to Member opens the server.
-  if (activeHost !== 'local' && hostIsVoiceChatOnly(activeHost)) {
+  if (voiceOnly) {
     const host = activeHost
     const web = isWebClient()
     return (
@@ -1737,7 +1739,7 @@ export function ConnectionGate(): React.ReactElement {
     )
   }
 
-  if (decision.kind !== 'accept' || AppModule === null) {
+  if (!acceptedHere || AppModule === null) {
     return (
       <>
         {roomsHost}
@@ -1762,11 +1764,8 @@ export function ConnectionGate(): React.ReactElement {
   }
 
   const App = AppModule.default
-  // Key by the active host so switching daemons unmounts + remounts App
-  // wholesale — every store, WS, and terminal pane re-initializes against
-  // the new host's creds rather than clinging to the old socket. Home's
-  // remote rooms (`roomsHost`) are the exception: they are pinned to their
-  // own servers and stay mounted (Z6).
+  // Keyed by host: a switch remounts App against the new host's creds.
+  // Home's remote rooms (`roomsHost`) stay mounted (Z6).
   return (
     <>
       {roomsHost}
@@ -1918,6 +1917,7 @@ function ConnectingOverlay({
 
   return (
     <div
+      data-gate-connecting=""
       style={{
         width: 'var(--k2-vw)',
         height: 'var(--k2-vh)',

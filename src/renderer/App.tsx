@@ -117,6 +117,7 @@ import { bootAppStores } from './boot-app-stores'
 import { applyAppZoomToDocument } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
+import { useHostSwitchPaints } from './hooks/useHostSwitchPaints'
 
 // The first loads of the stores that come in with the app
 // (boot-app-stores.ts). They ran while the imports above were evaluated.
@@ -407,6 +408,9 @@ function AppRoot(): React.JSX.Element {
   const activeWorkspaceId = useProjectsStore((s) => s.activeWorkspaceId)
   const setActiveProject = useProjectsStore((s) => s.setActiveProject)
   const projects = useProjectsStore((s) => s.projects)
+  // A server switch: count this mount; its first paint and first content
+  // (the roster in) end the switch's timing and its swap curtain.
+  useHostSwitchPaints(settingsLoaded && projects.length > 0)
   const [focusInitialized, setFocusInitialized] = useState(false)
 
   const settingsOpen = useSettingsStore((s) => s.settingsOpen)

@@ -25832,7 +25832,7 @@ cmd_app_guest() {
 
 cmd_help_agent_isolation() {
     cat <<'EOF'
-k2 agent isolation — an agent's folder fence, and the server's agent scopes (Linux)
+k2 agent isolation (Beta) — an agent's folder fence (off by default; turn it on per agent), and the server's agent scopes (Linux)
 
 USAGE
   k2 agent isolation <workspace> fence|off [--json]

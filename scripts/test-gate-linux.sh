@@ -119,6 +119,7 @@ ALLOWLIST=(
   "sql::pgmove::real_move::real_move_16_to_17_rollback_forget_and_refusals" # REALMOVE=1 on a throwaway systemd box where this binary is the daemon
   "sql::tests::real_pg::real_pg_guest_doors_smoke" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
   "sql::tests::real_pg::real_pg_search_path_pin_holds" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
+  "sql::tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked" # REALPG_GUESTP=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
   "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # REALPG_LOCK=1 and Postgres binaries (it makes its own server)
   "sql::tests::real_pg_majors::real_pg_majors_side_by_side" # REALPG_MAJORS=1 in a throwaway container with Postgres 16 and 17
   "sql::tests::real_pg_named::real_pg_named_cluster_beside_a_hand_made_one" # REALPG_NAMED=1 and Postgres 17 binaries (it makes its own server)

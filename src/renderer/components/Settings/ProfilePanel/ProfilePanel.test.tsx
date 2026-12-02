@@ -21,10 +21,6 @@ vi.mock('./pages-across', () => ({
     },
   ],
 }))
-vi.mock('../sections/K2ConnectSection', async (orig) => ({
-  ...(await orig<typeof import('../sections/K2ConnectSection')>()),
-  K2ConnectSection: ({ panel }: { panel?: string }) => <div data-testid="k2-connect-stub" data-panel={panel} />,
-}))
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ProfilePanel from './ProfilePanel'
@@ -82,7 +78,7 @@ describe('profile panel registry', () => {
 })
 
 describe('profile panel shell', () => {
-  it('is a modal dialog in the Settings shell, opening on Profile with the account mounted', async () => {
+  it('is a modal dialog in the Settings shell, opening on Profile with the account card', async () => {
     open()
     const panel = screen.getByTestId('profile-panel')
     expect(panel.getAttribute('role')).toBe('dialog')
@@ -90,7 +86,7 @@ describe('profile panel shell', () => {
     expect(panel.querySelector('[data-settings-shell]')).not.toBeNull()
     expect(panel.querySelector('[data-profile-nav="profile"]')?.getAttribute('aria-current')).toBe('page')
     expect(document.activeElement).toBe(panel.querySelector('[data-profile-nav="profile"]'))
-    expect((await screen.findByTestId('k2-connect-stub')).getAttribute('data-panel')).toBe('tunnel')
+    await screen.findByTestId('tunnel-account')
     expect(screen.getByTestId('profile-panel-profile').textContent).toContain('kept on this computer')
   })
 
@@ -122,6 +118,26 @@ describe('profile panel shell', () => {
 })
 
 describe('Profile page', () => {
+  it('shows the account card alone: sign in, and no tunnel status, addresses or policies', async () => {
+    open()
+    const card = await screen.findByTestId('tunnel-account')
+    expect(screen.getByTestId('profile-panel-account').contains(card)).toBe(true)
+    // Nobody is signed in (the keychain is empty here): the sign-in form.
+    expect(card.querySelector('form[data-settings-id="k2-connect.account-login"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeNull()
+    for (const id of ['tunnel-status', 'tunnel-status-loading', 'tunnel-addresses', 'tunnel-halves', 'tunnel-right', 'tunnel-remote']) {
+      expect(document.querySelector(`[data-testid="${id}"]`), id).toBeNull()
+    }
+  })
+
+  it('shows the account on a remote window too (it is this computer’s)', async () => {
+    useConnectHostStore.setState({ activeHost: { ...host('h-alpha', 'alpha'), token: 'sess' } as ConnectHost })
+    open()
+    const card = await screen.findByTestId('tunnel-account')
+    expect(card.querySelector('form[data-settings-id="k2-connect.account-login"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="tunnel-remote"]')).toBeNull()
+  })
+
   it('lists your profile on each server: this computer, then each saved one', async () => {
     open()
     await screen.findByTestId('profile-panel-servers')

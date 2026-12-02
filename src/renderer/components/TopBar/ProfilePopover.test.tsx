@@ -41,10 +41,10 @@ vi.mock('@/components/Presence/PersonNameFields', async (orig) => ({
     save: async () => {},
   }),
 }))
-// The Profile page mounts the account part of Settings → Tunnel.
-vi.mock('@/components/Settings/sections/K2ConnectSection', async (orig) => ({
-  ...(await orig<typeof import('@/components/Settings/sections/K2ConnectSection')>()),
-  K2ConnectSection: () => <div data-testid="k2-connect-stub" />,
+// The Profile page mounts the k2.dev account card.
+vi.mock('@/components/Settings/sections/K2AccountCard', async (orig) => ({
+  ...(await orig<typeof import('@/components/Settings/sections/K2AccountCard')>()),
+  K2AccountCard: () => <div data-testid="k2-account-stub" />,
 }))
 vi.mock('@/kessel/server-scope', async (orig) => {
   const real = await orig<typeof import('@/kessel/server-scope')>()

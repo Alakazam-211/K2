@@ -1,9 +1,9 @@
 // Profile panel → Profile.
 //
-// - The account, kept on this computer. Its sign-in, sign-out and address
-//   picker are built into Settings → Tunnel's page and can't be shown on
-//   their own without moving that code, so this mounts that page whole
-//   (`K2ConnectSection`, panel `tunnel`), with its own flows unchanged.
+// - The account, kept on this computer: Settings → Tunnel's account card
+//   (`K2AccountCard`), on its own, with the same sign-in and sign-out. No
+//   tunnel status, addresses or policies: those stay under the cog. The
+//   account is this computer's, so it shows on a remote window too.
 // - Your profile on each server: this computer's, then each saved server's.
 
 import { useMemo } from 'react'
@@ -11,7 +11,7 @@ import { useConnectHostStore } from '@/stores/connect-host'
 import { isWebClient } from '@/lib/is-web'
 import { isAirgap } from '@/lib/airgap'
 import { ACCOUNT_NAME } from '@/lib/brand-copy'
-import { K2ConnectSection } from '../sections/K2ConnectSection'
+import { K2AccountCard, useK2Account } from '../sections/K2AccountCard'
 import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SettingsGroup } from '../controls/SettingControls'
 import { useProfilePanel } from './profile-panel-context'
@@ -44,17 +44,15 @@ export default function ProfilePage(): React.JSX.Element {
           </p>
         </div>
       </header>
-      {account ? (
-        <div className="flex-1 min-h-0 overflow-hidden flex flex-col" data-testid="profile-panel-account">
-          <SectionErrorBoundary>
-            <K2ConnectSection panel="tunnel" />
-          </SectionErrorBoundary>
-        </div>
-      ) : null}
-      <div
-        className={`${account ? 'flex-shrink-0 max-h-[40%] border-t border-[var(--color-border)]' : 'flex-1 min-h-0'} overflow-y-auto px-6 py-4`}
-      >
-        <div className="max-w-[52rem]">
+      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
+        <div className="max-w-[52rem] space-y-6">
+          {account ? (
+            <div data-testid="profile-panel-account">
+              <SectionErrorBoundary>
+                <AccountCard />
+              </SectionErrorBoundary>
+            </div>
+          ) : null}
           <SettingsGroup title="Your profile on each server" card testId="profile-panel-servers">
             <ul className="divide-y divide-[var(--color-border)]">
               {rows.map((row) => (
@@ -81,4 +79,11 @@ export default function ProfilePage(): React.JSX.Element {
       </div>
     </div>
   )
+}
+
+/** The account card on its own: restored from this computer's keychain
+ *  while the page shows. */
+function AccountCard(): React.JSX.Element {
+  const account = useK2Account()
+  return <K2AccountCard account={account} />
 }

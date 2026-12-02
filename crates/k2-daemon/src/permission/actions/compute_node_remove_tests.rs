@@ -285,3 +285,30 @@ fn a_stale_card_says_why_and_removes_nothing() {
     assert_eq!(state(&new_id), "active", "the new machine is not removed");
     assert!(card_events(&new_id).is_empty() && audit(&name).is_empty());
 }
+
+/// A node renamed between the ask and the Allow: the card still holds (the
+/// pinned id is the same machine), and the result line, the compute event
+/// and the audit line name it as it is now.
+#[test]
+fn a_node_renamed_after_the_ask_is_removed_and_named_as_it_is_now() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let _on = ComputeOn::set(true);
+    let ws = seed("rmn");
+    let (node_id, old) = node("rm-e");
+    let v = ask_ok(&ws, ACTION, json!({ "node": old }));
+    let new = format!("{old}-renamed");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::compute::store::rename_node(&conn, &node_id, &new).expect("rename");
+    }
+    let (s, a) = answer_as("owner", &ws, &card_of(&v), json!({ "answer": "Allow" }));
+    assert_eq!((s.as_str(), &a["action"]["result"]["outcome"]), ("200 OK", &json!("approved")), "{a}");
+    assert_eq!(state(&node_id), "revoked", "the pinned machine went");
+    let turn = last_turn(&ws);
+    assert!(turn.contains(&format!("{new} is off this server's compute list now")), "{turn}");
+    assert!(!turn.contains(&format!("{old} is off")), "{turn}");
+    assert_eq!(card_events(&node_id)[0].1["name"], json!(new));
+    assert_eq!(audit(&new).len(), 1);
+}

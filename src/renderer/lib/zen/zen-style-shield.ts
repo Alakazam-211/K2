@@ -138,6 +138,8 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   // Labels on video: the picture is the call's, never the theme's.
   '--color-media-label-bg': 'rgba(0, 0, 0, 0.62)',
   '--color-media-label-text': '#ffffff',
+  // Around a picture that doesn't fill its box: black, as every palette has it.
+  '--color-media-letterbox': 'rgb(0, 0, 0)',
   '--color-scrollbar-thumb': mix('text-muted', 30),
   '--color-scrollbar-thumb-hover': mix('text-muted', 50),
   '--color-scrollbar-thumb-strong': mix('text-muted', 45),

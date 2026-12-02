@@ -44,10 +44,15 @@ describe('settings placement', () => {
     expect(missing).toEqual([])
   })
 
-  it('names no page the nav does not have (besides Local Data, which folds into Gardens)', () => {
+  it('names no page the nav does not have (besides Local Data, which folds into Gardens, and Your profile, the panel’s own)', () => {
     const ids = navIds()
-    const extra = Object.keys(SETTINGS_PLACEMENT).filter((id) => !ids.has(id) && id !== 'zen-widget-data')
+    const extra = Object.keys(SETTINGS_PLACEMENT).filter((id) => !ids.has(id) && id !== 'zen-widget-data' && id !== 'your-profile')
     expect(extra).toEqual([])
+  })
+
+  it('Your profile is the panel’s, in its Profile group, for every role, and the cog’s nav never lists it', () => {
+    expect(placementOf('your-profile')).toEqual({ side: 'panel', group: 'profile', minRole: 'member' })
+    expect(navIds().has('your-profile')).toBe(false)
   })
 
   it('a panel page or part names its group, and a part moving to the panel leaves a cog part behind', () => {

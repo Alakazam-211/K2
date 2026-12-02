@@ -1,5 +1,6 @@
-// The profile panel: what is yours across servers and what is kept on this
-// computer, opened from the avatar's popover ("Settings…"). A large overlay
+// The profile panel: who you are on the window's server, what is yours
+// across servers, and what is kept on this computer. The avatar opens it on
+// Profile (TopBar/profile-panel-host.tsx). A large overlay
 // in today's Settings shell: the same nav tile, row metrics and content
 // area, with the pages from profile-panel-pages.ts.
 //
@@ -41,9 +42,7 @@ export interface ProfilePanelProps {
   onClose(): void
   /** Close and open today's Settings. */
   onOpenServerSettings(): void
-  /** Close and open your profile on the window's server. */
-  onOpenOwnProfile(): void
-  /** The page to open on (default: the first). */
+  /** The page to open on (default: the first, Profile). */
   initialPage?: string
   /** A deep link, search result or ⌘, (panel-open.ts): open at its page and
    *  bring its row into view, now and on each new request. */
@@ -64,7 +63,6 @@ export default function ProfilePanel({
   serverName,
   onClose,
   onOpenServerSettings,
-  onOpenOwnProfile,
   initialPage,
   request = null,
 }: ProfilePanelProps): React.JSX.Element {
@@ -73,7 +71,7 @@ export default function ProfilePanel({
   const [pageId, setPageId] = useState(() => pages.find((p) => p.id === initialPage)?.id ?? pages[0]?.id ?? null)
   const page = pages.find((p) => p.id === pageId) ?? null
   const dialogRef = useRef<HTMLDivElement>(null)
-  // Narrow: a deep link opens on its page; "Settings…" and ⌘, on the list.
+  // Narrow: the avatar and a deep link open on their page; ⌘, on the list.
   const drill = useSettingsDrill(true, dialogRef, () => '[data-profile-nav][aria-current="page"]', Boolean(initialPage))
   const homeFocus = useCallback(() => restingFocus(dialogRef.current), [])
   // A dialog over the panel (a page's confirm) owns Esc and presses until it
@@ -84,8 +82,8 @@ export default function ProfilePanel({
   useCloseWhenSettingsOpens(onClose)
 
   const actions = useMemo<ProfilePanelActions>(
-    () => ({ serverName, close: onClose, openServerSettings: onOpenServerSettings, openOwnProfile: onOpenOwnProfile }),
-    [serverName, onClose, onOpenServerSettings, onOpenOwnProfile],
+    () => ({ serverName, close: onClose, openServerSettings: onOpenServerSettings }),
+    [serverName, onClose, onOpenServerSettings],
   )
 
   const pick = (id: string): void => {
@@ -239,6 +237,11 @@ export default function ProfilePanel({
                     <div className={`px-4 ${narrow ? 'pt-3' : 'pt-2'} pb-1 type-section uppercase tracking-wider text-[var(--color-text-muted)]`}>
                       {group.title}
                     </div>
+                    {group.hint ? (
+                      <div data-profile-group-hint="" className="px-4 pb-1 type-hint text-[var(--color-text-muted)]">
+                        {group.hint}
+                      </div>
+                    ) : null}
                     {group.pages.map((p) => (
                       <PanelNavButton key={p.id} page={p} active={p.id === pageId} narrow={narrow} onClick={() => pick(p.id)} />
                     ))}

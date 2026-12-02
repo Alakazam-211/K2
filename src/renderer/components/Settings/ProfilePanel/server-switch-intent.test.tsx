@@ -2,8 +2,8 @@
 //
 // Settings split: "Your profile on <another server>" from the profile
 // panel switches the window to that server the server picker's way
-// (`pickHost`), then opens that server's Settings at Your profile, once the
-// window is connected there. The page waits as a small intent that only a
+// (`pickHost`), then opens Your profile there (the profile panel's Profile
+// page), once the window is connected there. The page waits as a small intent that only a
 // click sets, that only that server's connection reads, and that is gone
 // after about 30 seconds.
 
@@ -23,6 +23,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
 import ProfilePanel from './ProfilePanel'
+import { PROFILE_PANEL_FLAG } from './profile-panel-flag'
+import { registerPanelHost, type PanelOpenRequest } from './panel-open'
+import { installSettingsOpenRoute } from '../settings-open-router'
+import { setSettingsOpenRoute } from '../settings-open-route'
 import {
   INTENT_TTL_MS,
   pendingServerIntent,
@@ -38,7 +42,8 @@ const beta = { id: 'h-beta', label: 'beta', hostname: 'beta.example.com', port: 
 
 const pickHost = vi.fn<(host: 'local' | ConnectHost) => void>()
 const openSettings = vi.fn()
-const calls = { close: vi.fn(), server: vi.fn(), own: vi.fn() }
+const realOpenSettings = useSettingsStore.getState().openSettings
+const calls = { close: vi.fn(), server: vi.fn() }
 
 /** The window lands on `host`: first connecting, then connected. */
 function lands(host: 'local' | ConnectHost): void {
@@ -110,32 +115,39 @@ describe('the intent', () => {
   })
 })
 
-describe('Profile → Your profile on another server', () => {
+describe('Server Profiles → Your profile on another server', () => {
+  let unhost: (() => void) | null = null
+  afterEach(() => {
+    unhost?.()
+    unhost = null
+    setSettingsOpenRoute(null)
+    useSettingsStore.setState({ openSettings: realOpenSettings, settingsOpen: false })
+    window.localStorage.clear()
+  })
+
   function openPanel(): void {
-    render(
-      <ProfilePanel serverName="This computer" onClose={calls.close} onOpenServerSettings={calls.server} onOpenOwnProfile={calls.own} />,
-    )
+    render(<ProfilePanel serverName="This computer" onClose={calls.close} onOpenServerSettings={calls.server} initialPage="server-profiles" />)
   }
 
-  it('closes the panel, switches to that server, and its Your profile opens there', async () => {
+  it('closes the panel, switches to that server, and the panel opens on Profile there, not the cog', async () => {
+    // The switch on, the routing installed, and an avatar to draw the panel.
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '1')
+    installSettingsOpenRoute()
+    const opened: PanelOpenRequest[] = []
+    unhost = registerPanelHost({ isOpen: () => false, isShown: () => true, open: (r) => void opened.push(r) })
+    useSettingsStore.setState({ openSettings: realOpenSettings, settingsOpen: false })
     openPanel()
     await screen.findByTestId('profile-panel-servers')
+    // The window's own server isn't a row: it is the Profile page.
+    expect(document.querySelector('[data-profile-server="local"]')).toBeNull()
     act(() => void fireEvent.click(document.querySelector('[data-profile-server="h-alpha"]') as HTMLElement))
     expect(calls.close).toHaveBeenCalledTimes(1)
     expect(pickHost).toHaveBeenCalledTimes(1)
     expect(pickHost).toHaveBeenCalledWith(alpha)
     expect(pendingServerIntent()?.section).toBe('your-profile')
-    expect(calls.own).not.toHaveBeenCalled()
+    expect(opened).toEqual([])
     lands(alpha)
-    expect(openSettings).toHaveBeenCalledWith('your-profile')
-  })
-
-  it('this window’s own server opens here, with no switch', async () => {
-    openPanel()
-    await screen.findByTestId('profile-panel-servers')
-    act(() => void fireEvent.click(document.querySelector('[data-profile-server="local"]') as HTMLElement))
-    expect(calls.own).toHaveBeenCalledTimes(1)
-    expect(pickHost).not.toHaveBeenCalled()
-    expect(pendingServerIntent()).toBeNull()
+    expect(opened.map((r) => r.pageId)).toEqual(['profile'])
+    expect(useSettingsStore.getState().settingsOpen).toBe(false)
   })
 })

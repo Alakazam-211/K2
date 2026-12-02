@@ -27,7 +27,7 @@ vi.mock('@/web/features', async (orig) => {
   const real = await orig<typeof import('@/web/features')>()
   return { ...real, webFeatures: { ...real.webFeatures, permissions: true, computeLocal: true } }
 })
-// The avatar's own reads (its popover isn't opened here).
+// The avatar's own reads (its Profile page isn't opened here).
 vi.mock('@/components/TopBar/admin-profile-api', async (orig) => ({
   ...(await orig<typeof import('@/components/TopBar/admin-profile-api')>()),
   loadAdminProfile: vi.fn(() => new Promise(() => {})),
@@ -64,6 +64,7 @@ const MOVED: Array<[SettingsSection, string]> = [
   ['zen-gardens', 'gardens'],
   ['zen-widget-data', 'gardens'],
   ['homes-sync', 'home-sync'],
+  ['your-profile', 'profile'],
 ]
 
 const alpha: ConnectHost = {
@@ -120,12 +121,12 @@ describe('which page a link lands on', () => {
     expect(panelTargetFor('general', 'general.app-version')).toEqual({ pageId: 'computer-general', rowId: 'general.app-version' })
     expect(panelTargetFor('connections')).toBeNull()
     expect(panelTargetFor('connections', 'connections.add')).toEqual({ pageId: 'connected-servers', rowId: 'connections.add' })
-    expect(panelTargetFor('k2-connect', 'k2-connect.account-login')).toEqual({ pageId: 'profile', rowId: 'k2-connect.account-login' })
+    expect(panelTargetFor('k2-connect', 'k2-connect.account-login')).toEqual({ pageId: 'server-profiles', rowId: 'k2-connect.account-login' })
     expect(panelTargetFor('k2-connect', 'k2-connect.start-stop')).toBeNull()
   })
 
   it('the cog’s own pages stay in the cog', () => {
-    for (const id of ['timer', 'your-profile', 'app-approvals', 'agents', 'compute'] as SettingsSection[]) {
+    for (const id of ['timer', 'app-approvals', 'agents', 'compute'] as SettingsSection[]) {
       expect(panelTargetFor(id), id).toBeNull()
     }
   })

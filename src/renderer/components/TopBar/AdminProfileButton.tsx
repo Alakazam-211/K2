@@ -70,7 +70,7 @@ import { useToastStore } from '@/stores/toast'
 import { AdminIcon } from '@/components/icons/K2Icons'
 import { useHomeServerNav } from '@/stores/nav-mode'
 import { ProfileAvatarFace } from './ProfileAvatar'
-import { useProfileMenu } from './ProfilePopover'
+import { useProfileMenu } from './profile-panel-host'
 import { PhonePairing } from '@/components/Settings/shared/PhonePairing'
 import { NAV_SECTION_HOVER_CLASS, NavSectionChevron, NavSectionLabel } from '@/components/Sidebar/NavSection'
 import {
@@ -723,7 +723,7 @@ export default function AdminProfileButton(): React.JSX.Element {
     setOpen(false)
     buttonRef.current?.focus()
   }, [])
-  // Settings split (local switch, off by default): a popover, then the panel.
+  // Settings split (local switch): the profile panel, on Profile.
   const profileMenu = useProfileMenu(buttonRef)
 
   return (

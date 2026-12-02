@@ -74,7 +74,7 @@ const server = (hostKey: string, label: string, isWindow = false): ApprovalServe
   scope: { hostKey, label } as ServerScope,
 })
 
-const calls = { close: vi.fn(), server: vi.fn(), own: vi.fn() }
+const calls = { close: vi.fn(), server: vi.fn() }
 
 function open(page: string): void {
   render(
@@ -82,7 +82,6 @@ function open(page: string): void {
       serverName="This computer"
       onClose={calls.close}
       onOpenServerSettings={calls.server}
-      onOpenOwnProfile={calls.own}
       initialPage={page}
     />,
   )

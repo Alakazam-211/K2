@@ -111,10 +111,18 @@ describe('the cog with the panel switch on', () => {
     await openCog('timer', true)
     const on = navIds()
     for (const id of ['styles', 'voice']) expect(on).not.toContain(id)
-    // With the switch on, Your profile heads the cog (its own page, P5).
-    expect(on[0]).toBe('your-profile')
-    expect(on.slice(1)).toEqual(off.filter((id) => !MOVED_WHOLE.includes(id)))
+    // Your profile is the panel's first page, never the cog's: General heads it.
+    expect(on).not.toContain('your-profile')
+    expect(on[0]).toBe('general')
+    expect(on).toEqual(off.filter((id) => !MOVED_WHOLE.includes(id)))
     for (const id of ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer']) expect(on).toContain(id)
+  })
+
+  it('a cog left at Your profile (no avatar took the link) shows no profile and lands on General', async () => {
+    await openCog('your-profile', true)
+    expect(document.querySelector('[data-testid="your-profile"]')).toBeNull()
+    expect(useSettingsStore.getState().activeSection).toBe('general')
+    expect(document.querySelector('[data-settings-nav="general"]')?.getAttribute('aria-current')).toBe('page')
   })
 
   it('shows only the server rows of Terminal and Key Bindings', async () => {

@@ -90,7 +90,7 @@ import { WakeSchedulerSection, WAKE_SCHEDULER_MANIFEST } from './sections/WakeSc
 import { JobsSection, JOBS_MANIFEST } from './sections/JobsSection'
 import { PermissionsSection, PERMISSIONS_MANIFEST } from './sections/PermissionsSection'
 import { DictationLabSection, DICTATION_LAB_MANIFEST } from './sections/DictationLabSection'
-import { YourProfileSection, yourProfileShown } from './sections/YourProfileSection'
+import { YourProfileSection } from './sections/YourProfileSection'
 import ServerSwitcher, { THIS_COMPUTER_LABEL } from '../TopBar/ServerSwitcher'
 import PageTabs from '../TopBar/PageTabs'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
@@ -227,7 +227,6 @@ export function settingsNav({
 }): NavBlock[] {
   const hideTunnel = isAirgap()
   const blocks: NavBlock[] = [
-    ...(yourProfileShown() ? ([{ kind: 'item', id: 'your-profile' as const, label: 'Your profile' }] satisfies NavBlock[]) : []),
     { kind: 'item', id: 'general', label: 'General' },
     ...(notifications
       ? ([{ kind: 'item', id: 'notifications' as const, label: 'Notifications' }] satisfies NavBlock[])

@@ -38,6 +38,8 @@ vi.mock('./pages-across', async () => {
   )
   return { ACROSS_PAGES: [{ id: 'test-confirm', group: 'across', label: 'Test confirm', page: Page }] }
 })
+// The panel opens on Profile; its rows have their own tests.
+vi.mock('./pages/OwnProfilePage', () => ({ default: () => <div data-testid="own-profile-stub" /> }))
 vi.mock('../sections/K2ConnectSection', async (orig) => ({
   ...(await orig<typeof import('../sections/K2ConnectSection')>()),
   K2ConnectSection: () => <div data-testid="k2-connect-stub" />,
@@ -51,14 +53,14 @@ import { useSettingsStore } from '@/stores/settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const calls = { close: vi.fn(), server: vi.fn(), own: vi.fn() }
+const calls = { close: vi.fn(), server: vi.fn() }
 
 /** The panel portaled to <body>, and the app's confirm in the app root, as
  *  in App.tsx. */
 async function openOnConfirmPage(): Promise<{ panel: HTMLElement; ask: HTMLElement }> {
   render(
     <>
-      <ProfilePanel serverName="This computer" onClose={calls.close} onOpenServerSettings={calls.server} onOpenOwnProfile={calls.own} />
+      <ProfilePanel serverName="This computer" onClose={calls.close} onOpenServerSettings={calls.server} />
       <ConfirmDialog />
     </>,
   )
@@ -81,7 +83,6 @@ const foreignScrim = (): HTMLElement | null => document.querySelector('[data-scr
 beforeEach(() => {
   calls.close.mockReset()
   calls.server.mockReset()
-  calls.own.mockReset()
   h.removed.mockReset()
   useSettingsStore.setState({ settingsOpen: false })
 })

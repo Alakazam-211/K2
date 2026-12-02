@@ -9,8 +9,6 @@ export interface ProfilePanelActions {
   close(): void
   /** Close the panel and open today's Settings, for the window's server. */
   openServerSettings(): void
-  /** Close the panel and open your profile on the window's server. */
-  openOwnProfile(): void
 }
 
 export const ProfilePanelContext = createContext<ProfilePanelActions | null>(null)

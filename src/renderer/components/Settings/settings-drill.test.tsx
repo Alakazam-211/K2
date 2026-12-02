@@ -71,7 +71,7 @@ afterEach(() => {
 })
 
 describe('the profile panel in a narrow window', () => {
-  const calls = { close: vi.fn(), server: vi.fn(), own: vi.fn() }
+  const calls = { close: vi.fn(), server: vi.fn() }
   beforeEach(() => {
     for (const f of Object.values(calls)) f.mockReset()
   })
@@ -82,7 +82,6 @@ describe('the profile panel in a narrow window', () => {
         serverName="This computer"
         onClose={calls.close}
         onOpenServerSettings={calls.server}
-        onOpenOwnProfile={calls.own}
         initialPage={initialPage}
       />,
     )

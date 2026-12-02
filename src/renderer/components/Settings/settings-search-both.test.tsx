@@ -122,12 +122,12 @@ describe('the cog’s search', () => {
 })
 
 describe('the panel’s search', () => {
-  const calls = { close: vi.fn(), server: vi.fn(), own: vi.fn() }
+  const calls = { close: vi.fn(), server: vi.fn() }
 
   async function openPanel(): Promise<HTMLElement> {
     window.localStorage.setItem(PROFILE_PANEL_FLAG, '1')
     render(
-      <ProfilePanel serverName="This computer" onClose={calls.close} onOpenServerSettings={calls.server} onOpenOwnProfile={calls.own} />,
+      <ProfilePanel serverName="This computer" onClose={calls.close} onOpenServerSettings={calls.server} />,
     )
     const panel = screen.getByTestId('profile-panel')
     act(() => void fireEvent.keyDown(window, { key: 'f', metaKey: true }))

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 //
-// Settings → Your profile (the Settings split, behind the local switch
-// `k2.settings.profilePanel`): the profile modal's rows as a cog page, at the
-// top of the nav for every role. On: the header, picture, colour, names,
-// Your account (owner key), password, recent sign-ins (Owner only), then
-// your phones. Off: no nav entry, and the page itself shows nothing.
+// Your profile (the Settings split, behind the local switch
+// `k2.settings.profilePanel`): the profile modal's rows as a page, the
+// profile panel's Profile page: the header, picture, colour, names, Your
+// account (owner key), password, recent sign-ins (Owner only), then your
+// phones. The cog has no such page: a cog left there moves on, to the
+// panel's Profile with the switch on, else to General.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -63,8 +64,9 @@ vi.mock('@/kessel/server-scope', async (orig) => {
 })
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { YourProfileSection } from './YourProfileSection'
+import { YourProfilePage, YourProfileSection } from './YourProfileSection'
 import { PROFILE_PANEL_FLAG } from '../ProfilePanel/profile-panel-flag'
+import { registerPanelHost, type PanelOpenRequest } from '../ProfilePanel/panel-open'
 import { useSettingsStore } from '@/stores/settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -147,13 +149,9 @@ afterEach(() => {
   cleanup()
 })
 
-describe('Settings → Your profile, switch on', () => {
-  beforeEach(() => {
-    window.localStorage.setItem(PROFILE_PANEL_FLAG, '1')
-  })
-
+describe('Your profile, the page', () => {
   it('the owner key: every row, top to bottom, with recent sign-ins above the phones', async () => {
-    render(<YourProfileSection />)
+    render(<YourProfilePage />)
     expect(screen.getByRole('heading', { name: 'Your profile' })).not.toBeNull()
     await screen.findByTestId('your-profile-card')
     expect(q('admin-profile-name')?.textContent).toBe('Sam Lee')
@@ -178,7 +176,7 @@ describe('Settings → Your profile, switch on', () => {
 
   it('an Owner sees recent sign-ins (behind Security, as in the modal)', async () => {
     h.profile = OWNER_LOGIN
-    render(<YourProfileSection />)
+    render(<YourProfilePage />)
     await screen.findByTestId('your-profile-card')
     const toggle = screen.getByTestId('admin-profile-security-toggle')
     act(() => void fireEvent.click(toggle))
@@ -190,7 +188,7 @@ describe('Settings → Your profile, switch on', () => {
 
   it('a Member sees their own rows and phones, and no recent sign-ins or Your account', async () => {
     h.profile = MEMBER
-    render(<YourProfileSection />)
+    render(<YourProfilePage />)
     await screen.findByTestId('your-profile-card')
     expect(q('admin-profile-role')?.textContent).toBe('Member')
     expect(rowOrder()).toEqual([
@@ -208,18 +206,45 @@ describe('Settings → Your profile, switch on', () => {
 
   it('a failed read says so, with the server’s reason', async () => {
     h.fail = 'whoami refused'
-    render(<YourProfileSection />)
+    render(<YourProfilePage />)
     const err = await screen.findByTestId('your-profile-error')
     expect(err.textContent).toContain('Couldn’t read who you are on This computer')
     expect(err.textContent).toContain('whoami refused')
   })
 })
 
-describe('Settings → Your profile, switch off', () => {
-  it('shows nothing, reads nothing, and a stale link lands on General', () => {
+describe('the cog left at Your profile', () => {
+  let unhost: (() => void) | null = null
+  afterEach(() => {
+    unhost?.()
+    unhost = null
+  })
+
+  it('switch off: shows nothing, reads nothing, and lands on General', () => {
     render(<YourProfileSection />)
     expect(q('your-profile')).toBeNull()
     expect(h.loads).toBe(0)
     expect(useSettingsStore.getState().activeSection).toBe('general')
+    expect(useSettingsStore.getState().settingsOpen).toBe(true)
+  })
+
+  it('switch on: the panel opens on Profile and the cog closes, on General for next time', () => {
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '1')
+    const opened: PanelOpenRequest[] = []
+    unhost = registerPanelHost({ isOpen: () => false, isShown: () => true, open: (r) => void opened.push(r) })
+    render(<YourProfileSection />)
+    expect(q('your-profile')).toBeNull()
+    expect(h.loads).toBe(0)
+    expect(opened.map((r) => r.pageId)).toEqual(['profile'])
+    expect(useSettingsStore.getState().settingsOpen).toBe(false)
+    expect(useSettingsStore.getState().activeSection).toBe('general')
+  })
+
+  it('switch on, with no avatar to draw the panel: lands on General', () => {
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '1')
+    render(<YourProfileSection />)
+    expect(q('your-profile')).toBeNull()
+    expect(useSettingsStore.getState().activeSection).toBe('general')
+    expect(useSettingsStore.getState().settingsOpen).toBe(true)
   })
 })

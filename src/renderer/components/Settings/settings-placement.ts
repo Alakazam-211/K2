@@ -2,7 +2,8 @@
 //
 //   - 'panel': the profile panel the avatar opens. Only what follows you
 //     across servers ('across'), what is kept on this computer
-//     ('computer'), and your account ('profile').
+//     ('computer'), and your account and who you are on the window's
+//     server ('profile').
 //   - 'cog': the Settings cog, for the server in the picker. Everything
 //     stored per server, including your own per-server things. A row that
 //     can't be placed cleanly stays here.
@@ -38,8 +39,9 @@ const cog = (minRole: MinRole, parts?: readonly PlacementPart[]): SectionPlaceme
 /** Every Settings nav page. A new nav page needs a row here (the test reads
  *  the nav itself). */
 export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacement>> = {
-  // Who you are on this server: the profile modal's rows, at the top.
-  'your-profile': cog('member'),
+  // Who you are on the window's server: the profile modal's rows, the
+  // panel's first page (the owner's call: not in the cog).
+  'your-profile': panel('profile'),
   general: cog('member', [
     { part: 'this-computer', label: 'Version, updates, the command line and the This computer group', side: 'panel', group: 'computer' },
     { part: 'text-font', label: 'Text font', side: 'cog' },

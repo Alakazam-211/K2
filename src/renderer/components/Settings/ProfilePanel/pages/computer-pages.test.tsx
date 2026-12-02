@@ -31,7 +31,7 @@ import WorkspacesViewPage from './WorkspacesViewPage'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const panel = { close: vi.fn(), openServerSettings: vi.fn(), openOwnProfile: vi.fn() }
+const panel = { close: vi.fn(), openServerSettings: vi.fn() }
 
 function inPanel(node: React.ReactNode): void {
   const actions: ProfilePanelActions = { serverName: 'This computer', ...panel }

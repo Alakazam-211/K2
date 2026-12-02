@@ -1181,7 +1181,8 @@ const LABELS: [(&str, &str); 7] = [
     ("own_sign_in", "Make your own sign-in"),
 ];
 
-/// The notes the Python knows.
+/// The notes the Python knows, in the shell's words (Kessel: printed as
+/// [`agent_in_brand`] says).
 const NOTES: [(&str, &str); 3] = [
     (
         "needs_tunnel",
@@ -1214,13 +1215,32 @@ pub const HIDDEN: &str = concat!(
     " setup show brings it back)."
 );
 pub const NOT_ENABLED: &str = "The app does not show setup lists on this server yet.";
-pub const MEET_KESSEL: &str = concat!(
-    "Next: meet Kessel, the agent that runs ",
-    product_name!(),
-    ": ",
-    cli_name!(),
-    " setup kessel"
-);
+
+/// The server's own agent as this brand names it (`agent.server_name`, the
+/// daemon's `kesselDefaults` name): Kessel in ours, so there the lines are
+/// the shell's byte for byte. `setup kessel` is the verb's name and stays.
+pub const AGENT: &str = k2_client::brand::SERVER_AGENT_NAME;
+
+/// `text` (the shell's words, which name ours) with the server's own agent
+/// named as this brand names it ([`AGENT`]).
+pub fn agent_in_brand(text: &str) -> String {
+    text.replace("Kessel", AGENT)
+}
+
+/// The meet-Kessel line: the list's last line while the offer shows, and
+/// the hint after a sign-in.
+pub fn meet_kessel() -> String {
+    format!(
+        concat!(
+            "Next: meet {}, the agent that runs ",
+            product_name!(),
+            ": ",
+            cli_name!(),
+            " setup kessel"
+        ),
+        AGENT
+    )
+}
 
 /// `TABLE.get(v)` for a value the Python hashes first.
 fn table_get(
@@ -1295,7 +1315,7 @@ impl Py {
             (none(), Value::Object(Vec::new()), Value::Array(Vec::new()));
         let perms = or(dget(d, "permissions"), &empty_dict);
         let what = if sub == Sub::Kessel {
-            k2_client::brand::SERVER_AGENT_NAME
+            AGENT
         } else {
             "your Chief of Staff"
         };
@@ -1330,7 +1350,7 @@ impl Py {
         }
         if sub == Sub::Kessel {
             self.print(&format!(
-                "Kessel is starting and will say hello on its Thread: {CLI_NAME} thread {}",
+                "{AGENT} is starting and will say hello on its Thread: {CLI_NAME} thread {}",
                 field("handle")
             ));
         } else {
@@ -1369,7 +1389,7 @@ impl Py {
             let mut line = format!("  {mark} {label}");
             let empty = s("");
             let note_key = or(dget(r, "note"), &empty);
-            let mut note = table_get(&NOTES, note_key, PY_NOTE)?.map(str::to_string);
+            let mut note = table_get(&NOTES, note_key, PY_NOTE)?.map(agent_in_brand);
             let dev = is_str(Some(rid), "dev_tools");
             let opens = dget(r, "opens");
             let raw_note = dget(r, "note");
@@ -1401,13 +1421,13 @@ impl Py {
             let name = py_get(kessel, "name", PY_KESSEL)?.unwrap_or(&nothing);
             let path = py_get(kessel, "path", PY_KESSEL)?.unwrap_or(&nothing);
             self.print(&format!(
-                "Kessel: {} at {} ({CLI_NAME} thread <its handle> to talk to it)",
+                "{AGENT}: {} at {} ({CLI_NAME} thread <its handle> to talk to it)",
                 py::str_of(name),
                 py::str_of(path)
             ));
         }
         if is_str(dget(d, "offer"), "meet_kessel") {
-            self.print(MEET_KESSEL);
+            self.print(&meet_kessel());
         }
         Ok(Exit::Ok)
     }

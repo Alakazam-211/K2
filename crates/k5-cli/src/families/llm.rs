@@ -755,7 +755,7 @@ pub fn kessel_hint(cx: &mut Cx) {
     }
     let needle = br#""offer":"meet_kessel""#;
     if raw[..nl].windows(needle.len()).any(|w| w == needle) {
-        let _ = out::stdout_line(super::setup::MEET_KESSEL);
+        let _ = out::stdout_line(&super::setup::meet_kessel());
     }
 }
 

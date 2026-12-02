@@ -3,11 +3,14 @@
 //! Tools `/usr/bin/python3` is one of Apple's shims that opens the
 //! installer instead of running, and that is the Mac the `dev_tools` row
 //! is for. The wording is the CLI's (byte for byte); both renderers are
-//! pure.
+//! pure. The server's own agent is named as the brand names it
+//! (`agent.server_name`, the name `kesselDefaults` gives): Kessel in ours.
+//! `setup kessel` is the verb's name, the same in every brand.
 
-use crate::{cli_name, product_name};
+use crate::cli_name;
 use crate::first_run::{State, Status, AGENT_REPORTS, NOTE_INSTALLING, NOTE_NEEDS_KESSEL, NOTE_NEEDS_TUNNEL, OFFER_MEET_KESSEL};
-use crate::brand::CLI_NAME;
+use crate::brand::{CLI_NAME, PRODUCT_NAME};
+use crate::orchestrator::DEFAULT_NAME as AGENT;
 
 /// The agent-reports row's words while nobody has answered
 /// (plan-agent-reports-opt-in-app-v1), after its label.
@@ -29,11 +32,11 @@ pub fn label(id: &str) -> &str {
     }
 }
 
-fn note_text(note: &str) -> Option<&'static str> {
+fn note_text(note: &str) -> Option<String> {
     match note {
-        NOTE_NEEDS_TUNNEL => Some("Away from home, your phone needs your subdomain first."),
-        NOTE_NEEDS_KESSEL => Some("You will meet Kessel first."),
-        NOTE_INSTALLING => Some("The Apple installer is open. Follow it, and this step finishes by itself."),
+        NOTE_NEEDS_TUNNEL => Some("Away from home, your phone needs your subdomain first.".into()),
+        NOTE_NEEDS_KESSEL => Some(format!("You will meet {AGENT} first.")),
+        NOTE_INSTALLING => Some("The Apple installer is open. Follow it, and this step finishes by itself.".into()),
         _ => None,
     }
 }
@@ -57,7 +60,7 @@ pub fn render_text(s: &Status) -> String {
         if r.id == AGENT_REPORTS && r.state != State::Done {
             line.push_str(AGENT_REPORTS_TODO);
         }
-        let mut note: Option<String> = r.note.and_then(note_text).map(str::to_string);
+        let mut note: Option<String> = r.note.and_then(note_text);
         if r.id == "dev_tools" && r.opens.is_none() && r.note.is_some_and(|n| !n.is_empty()) {
             // Linux: the note is the install line to run.
             note = r.note.map(|n| format!("run: {n}"));
@@ -81,10 +84,10 @@ pub fn render_text(s: &Status) -> String {
     }
     if let Some(kessel) = &s.kessel {
         if let Some(live) = &kessel.kessel {
-            out.push(format!("Kessel: {} at {} ({CLI_NAME} thread <its handle> to talk to it)", live.name, live.path));
+            out.push(format!("{AGENT}: {} at {} ({CLI_NAME} thread <its handle> to talk to it)", live.name, live.path));
         }
         if kessel.offer == Some(OFFER_MEET_KESSEL) {
-            out.push(concat!("Next: meet Kessel, the agent that runs ", product_name!(), ": ", cli_name!(), " setup kessel").into());
+            out.push(format!("Next: meet {AGENT}, the agent that runs {PRODUCT_NAME}: {CLI_NAME} setup kessel"));
         }
     }
     let mut text = out.join("\n");
@@ -103,7 +106,7 @@ pub enum Made {
 /// permission left for a card, with why: `(action, reason)`.
 pub fn render_made_text(made: Made, name: &str, handle: &str, path: &str, granted: &[String], left: &[(String, String)]) -> String {
     let what = match made {
-        Made::Kessel => crate::orchestrator::DEFAULT_NAME,
+        Made::Kessel => AGENT,
         Made::ChiefOfStaff => "your Chief of Staff",
     };
     let mut out = vec![format!("Made {what}: {name} ({handle}) at {path}")];
@@ -115,7 +118,7 @@ pub fn render_made_text(made: Made, name: &str, handle: &str, path: &str, grante
         out.push(format!("It asks on a permission card for: {}", asks.join(", ")));
     }
     out.push(match made {
-        Made::Kessel => format!("Kessel is starting and will say hello on its Thread: {CLI_NAME} thread {handle}"),
+        Made::Kessel => format!("{AGENT} is starting and will say hello on its Thread: {CLI_NAME} thread {handle}"),
         Made::ChiefOfStaff => format!("Tell your person on your Thread, and point them to {name} ({CLI_NAME} msg {handle})."),
     });
     let mut text = out.join("\n");

@@ -128,7 +128,7 @@ fn the_shell_s_lines() {
         "Error: could not reach the K2 daemon (k2 setup)"
     );
     assert_eq!(
-        as_ours(MEET_KESSEL),
+        as_ours(&meet_kessel()),
         "Next: meet Kessel, the agent that runs K2: k2 setup kessel"
     );
     for (sub, word) in [
@@ -204,7 +204,7 @@ fn the_python_s_lines() {
         assert!(all.contains(&format!("    \"{id}\": \"{note}\",")), "{id}");
     }
     assert!(all.contains(r#"MARK = {"done": "[x]", "todo": "[ ]", "skipped": "[-]"}"#));
-    for text in [APPLE_TOOLS, FINISHED, HIDDEN, NOT_ENABLED, MEET_KESSEL] {
+    for text in [APPLE_TOOLS, FINISHED, HIDDEN, NOT_ENABLED, meet_kessel().as_str()] {
         let text = as_ours(text);
         assert!(all.contains(&text), "{text:?}");
     }
@@ -740,7 +740,7 @@ fn an_older_daemon_s_list() {
     );
     assert_eq!(
         out,
-        as_ours(&format!("Setup: 0 of 2 done\n  [?] x\n  [-] 7\n{HIDDEN}\n{NOT_ENABLED}\nKessel: Kessel at /k (k2 thread <its handle> to talk to it)\n{MEET_KESSEL}\n"))
+        as_ours(&format!("Setup: 0 of 2 done\n  [?] x\n  [-] 7\n{HIDDEN}\n{NOT_ENABLED}\nKessel: Kessel at /k (k2 thread <its handle> to talk to it)\n{}\n", meet_kessel()))
     );
 }
 
@@ -908,5 +908,46 @@ fn the_locked_tool_after_leading_flags() {
         "                chief-of-staff) echo \"agent-harness\" ;;",
     ] {
         assert!(policy.lines().any(|l| l == line), "_cli_tool_id_for_args moved: no line {line:?}");
+    }
+}
+
+/// What this brand's build prints names the server's own agent as the
+/// brand does (`agent.server_name`, the daemon's `kesselDefaults` name):
+/// Kessel in ours; in a brand that isn't ours its own name, and never
+/// Kessel. `setup kessel` stays, the verb's name. The list, the made lines
+/// and the hint after a sign-in, raw (not through `as_ours`).
+#[test]
+fn brand_rule_setup_lines_name_the_brand_s_agent() {
+    let agent = k2_client::brand::SERVER_AGENT_NAME;
+    let product = k2_client::brand::PRODUCT_NAME;
+    let handle = k2_client::brand::SERVER_AGENT_HANDLE;
+    let list = old_daemon(
+        Sub::List,
+        format!(
+            r#"{{"enabled":true,"rows":[{{"id":"chief_of_staff","state":"todo","note":"needs_kessel"}}],"kessel":{{"name":"{agent}","path":"/a/{handle}"}},"offer":"meet_kessel"}}"#
+        )
+        .as_bytes(),
+    );
+    assert_eq!(
+        list.stdout,
+        format!(
+            "Setup: 0 of 1 done\n  [ ] Hire your Chief of Staff (You will meet {agent} first.)\n{agent}: {agent} at /a/{handle} ({CLI_NAME} thread <its handle> to talk to it)\nNext: meet {agent}, the agent that runs {product}: {CLI_NAME} setup kessel\n"
+        )
+    );
+    let made = old_daemon(
+        Sub::Kessel,
+        format!(r#"{{"workspaceId":"w","name":"{agent}","handle":"{handle}","path":"/a/{handle}"}}"#).as_bytes(),
+    );
+    assert_eq!(
+        made.stdout,
+        format!("Made {agent}: {agent} ({handle}) at /a/{handle}\n{agent} is starting and will say hello on its Thread: {CLI_NAME} thread {handle}\n")
+    );
+    assert_eq!(meet_kessel(), format!("Next: meet {agent}, the agent that runs {product}: {CLI_NAME} setup kessel"));
+    let all = format!("{}{}{}", list.stdout, made.stdout, meet_kessel());
+    if k2_client::brand::IS_OURS {
+        assert_eq!(agent, "Kessel", "our brands name the agent Kessel");
+    } else {
+        assert_ne!(agent, "Kessel", "a brand that isn't ours names its own agent");
+        assert!(!all.contains("Kessel"), "a brand that isn't ours never prints Kessel:\n{all}");
     }
 }

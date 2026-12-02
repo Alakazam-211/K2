@@ -182,3 +182,48 @@ fn first_run_text_agent_reports_says_how_to_answer_until_answered() {
     let s = status(vec![row("agent_reports", State::Done, Some("agent_reports"), None)]);
     assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Agent reports\n");
 }
+
+/// Every line that names the server's own agent names it as this brand
+/// does (`agent.server_name`, the `kesselDefaults` name): Kessel in ours,
+/// the brand's own name in a brand that isn't ours, which never prints
+/// Kessel. `setup kessel` stays: it is the verb's name. Run for brand/xy by
+/// scripts/brand/xy-build.sh (the `brand_rule_` tests).
+#[test]
+fn brand_rule_first_run_text_names_the_brand_s_agent() {
+    use crate::brand::{CLI_NAME, IS_OURS, PRODUCT_NAME, SERVER_AGENT_NAME};
+    let agent = SERVER_AGENT_NAME;
+    let handle = crate::orchestrator::DEFAULT_HANDLE;
+    let path = format!("/home/me/agents/{handle}");
+    let defaults = || KesselDefaults { name: agent.into(), handle: handle.into(), path: path.clone() };
+    let mut s = status(vec![
+        row("llm_sign_in", State::Done, Some("llm_sign_in"), None),
+        row("chief_of_staff", State::Todo, Some("kessel_sheet"), Some(NOTE_NEEDS_KESSEL)),
+    ]);
+    s.kessel = Some(KesselStatus { offer: Some(OFFER_MEET_KESSEL), kessel: None, kessel_defaults: defaults() });
+    let offered = render_text(&s);
+    assert_eq!(
+        offered,
+        format!(
+            "Setup: 1 of 2 done\n  [x] Sign in to an AI tool\n  [ ] Hire your Chief of Staff (You will meet {agent} first.)\nNext: meet {agent}, the agent that runs {PRODUCT_NAME}: {CLI_NAME} setup kessel\n"
+        )
+    );
+    s.kessel = Some(KesselStatus {
+        offer: None,
+        kessel: Some(KesselView { workspace_id: "ws-1".into(), name: agent.into(), path: path.clone() }),
+        kessel_defaults: defaults(),
+    });
+    let live = render_text(&s);
+    assert!(live.ends_with(&format!("\n{agent}: {agent} at {path} ({CLI_NAME} thread <its handle> to talk to it)\n")), "{live}");
+    let made = render_made_text(Made::Kessel, agent, handle, &path, &[], &[]);
+    assert_eq!(
+        made,
+        format!("Made {agent}: {agent} ({handle}) at {path}\n{agent} is starting and will say hello on its Thread: {CLI_NAME} thread {handle}\n")
+    );
+    let all = [offered.as_str(), live.as_str(), made.as_str()].concat();
+    if IS_OURS {
+        assert_eq!(agent, "Kessel", "our brands name the agent Kessel");
+    } else {
+        assert_ne!(agent, "Kessel", "a brand that isn't ours names its own agent");
+        assert!(!all.contains("Kessel"), "a brand that isn't ours never prints Kessel:\n{all}");
+    }
+}

@@ -95,6 +95,10 @@ use crate::homes_routes::PersonRefusal;
 use crate::notify_routes::Actor;
 use crate::session_events::SessionEvent;
 use k2_core::brand::CLI_NAME;
+/// The server's own agent as this brand names it in what a person reads
+/// (`agent.server_name`, `kesselDefaults.name`): Kessel in ours. Its verbs
+/// and codes (`setup kessel`, `kessel_exists`) are names and stay.
+use k2_core::orchestrator::DEFAULT_NAME as AGENT;
 
 pub const STATUS_PATH: &str = "/cli/first-run/status";
 pub const HIDE_PATH: &str = "/cli/first-run/hide";
@@ -290,7 +294,7 @@ pub fn handle_as(is_post: bool, path: &str, body: &[u8], actor: &Actor, text: bo
     }
     if path == COS_PATH {
         // A person (or the owner token) on the seat-only route.
-        return kessel_session_only("this step is Kessel's: ask Kessel on its Thread to hire your Chief of Staff (the setup list's row starts it)");
+        return kessel_session_only(&format!("this step is {AGENT}'s: ask {AGENT} on its Thread to hire your Chief of Staff (the setup list's row starts it)"));
     }
     let person = match person_for(actor) {
         Ok(p) => p,
@@ -302,13 +306,13 @@ pub fn handle_as(is_post: bool, path: &str, body: &[u8], actor: &Actor, text: bo
     };
     if path == KESSEL_PATH || path == COS_START_PATH {
         if !manages(viewer) {
-            return error("403 Forbidden", "role_required", "making Kessel needs the owner, an Owner or an Admin login");
+            return error("403 Forbidden", "role_required", format!("making {AGENT} needs the owner, an Owner or an Admin login"));
         }
         return if path == KESSEL_PATH { handle_kessel(body, actor, text) } else { handle_cos_start(actor) };
     }
     if path == KESSEL_WELCOME_PATH {
         if !manages(viewer) {
-            return error("403 Forbidden", "role_required", "starting Kessel's welcome again needs the owner, an Owner or an Admin login");
+            return error("403 Forbidden", "role_required", format!("starting {AGENT}'s welcome again needs the owner, an Owner or an Admin login"));
         }
         return handle_kessel_welcome(actor, text);
     }
@@ -412,7 +416,7 @@ fn handle_restart(body: &[u8], actor: &Actor, person: String, viewer: Viewer, te
         }
     } else {
         if kessel && !settings.kessel_first_run {
-            return error("403 Forbidden", "role_required", "turning Kessel on needs the owner, an Owner or an Admin login");
+            return error("403 Forbidden", "role_required", format!("turning {AGENT} on needs the owner, an Owner or an Admin login"));
         }
         if !settings.setup_checklist {
             return ask_the_owner(actor);
@@ -640,7 +644,7 @@ fn no_kessel() -> CliResponse {
     error(
         "404 Not Found",
         "no_kessel",
-        concat!("this server has no Kessel, so there is no welcome to send again (", cli_name!(), " setup restart --kessel, then ", cli_name!(), " setup kessel)"),
+        format!(concat!("this server has no {}, so there is no welcome to send again (", cli_name!(), " setup restart --kessel, then ", cli_name!(), " setup kessel)"), AGENT),
     )
 }
 
@@ -684,7 +688,7 @@ fn handle_kessel_welcome(actor: &Actor, text: bool) -> CliResponse {
 
 /// 404 while the owner's `kesselFirstRun` switch is off.
 pub fn kessel_off() -> CliResponse {
-    error("404 Not Found", "kessel_first_run_off", "Kessel at first run is off on this server (the owner turns on kesselFirstRun)")
+    error("404 Not Found", "kessel_first_run_off", format!("{AGENT} at first run is off on this server (the owner turns on kesselFirstRun)"))
 }
 
 /// 403 on the seat-only route for anything but Kessel's own pinned chat.
@@ -1012,7 +1016,7 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {
-            return error("409 Conflict", "kessel_exists", format!("Kessel is already here: {} ({})", kessel.name, handle_of(&kessel.workspace_id)))
+            return error("409 Conflict", "kessel_exists", format!("{AGENT} is already here: {} ({})", kessel.name, handle_of(&kessel.workspace_id)))
         }
         Ok(None) => {}
         Err(r) => return r,
@@ -1071,7 +1075,7 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
         // `<hire root>/<handle>` is already there and isn't a Kessel the
         // template made: Kessel's folder is taken, so another handle.
         Err(e) => {
-            return apply_error(&e, format!("{path} is already there and isn't Kessel's: pick another handle ({CLI_NAME} setup kessel --handle <h>)"))
+            return apply_error(&e, format!("{path} is already there and isn't {AGENT}'s: pick another handle ({CLI_NAME} setup kessel --handle <h>)"))
         }
     };
     {
@@ -1114,12 +1118,12 @@ fn after_make(report: &k2_core::hire::template::ApplyReport) {
 fn handle_cos_start(actor: &Actor) -> CliResponse {
     let kessel = match seat_kessel() {
         Ok(Some(k)) => k,
-        Ok(None) => return error("409 Conflict", "needs_kessel", concat!("there's no Kessel yet: make Kessel first (", cli_name!(), " setup kessel)")),
+        Ok(None) => return error("409 Conflict", "needs_kessel", format!(concat!("there's no {0} yet: make {0} first (", cli_name!(), " setup kessel)"), AGENT)),
         Err(r) => return r,
     };
     #[cfg(not(test))]
     if let Err(e) = crate::canonical_session::ensure_canonical_session(&kessel.path) {
-        return error("500 Internal Server Error", "kessel_not_started", format!("Kessel's chat didn't start: {e}"));
+        return error("500 Internal Server Error", "kessel_not_started", format!("{AGENT}'s chat didn't start: {e}"));
     }
     let addr = handle_of(&kessel.workspace_id);
     let params: std::collections::HashMap<String, String> =
@@ -1158,20 +1162,21 @@ pub fn handle_chief_of_staff_as(body: &[u8], caller: &crate::sidecar_routes::Cal
         Ok(k) => k,
         Err(r) => return r,
     };
-    let only = concat!("only Kessel's own pinned chat can hire the Chief of Staff (", cli_name!(), " setup chief-of-staff); ask Kessel on its Thread");
+    let only = &format!(concat!("only {0}'s own pinned chat can hire the Chief of Staff (", cli_name!(), " setup chief-of-staff); ask {0} on its Thread"), AGENT);
     let kessel = match (caller, kessel) {
         (Caller::Agent(a), Some(kessel)) if a.project_id == kessel.workspace_id => {
             if a.map_key.as_deref() != Some(kessel.workspace_id.as_str()) || a.sandboxed {
-                return kessel_session_only(
-                    concat!("a sidecar can't hire the Chief of Staff: ask Kessel's pinned chat (", cli_name!(), " msg <Kessel's handle>) to run ", cli_name!(), " setup chief-of-staff"),
-                );
+                return kessel_session_only(&format!(
+                    concat!("a sidecar can't hire the Chief of Staff: ask {0}'s pinned chat (", cli_name!(), " msg <{0}'s handle>) to run ", cli_name!(), " setup chief-of-staff"),
+                    AGENT
+                ));
             }
             kessel
         }
         (Caller::Agent(_), Some(_)) => return kessel_session_only(only),
-        (Caller::Agent(_), None) => return kessel_session_only("there's no Kessel on this server, so no agent can hire the Chief of Staff"),
+        (Caller::Agent(_), None) => return kessel_session_only(&format!("there's no {AGENT} on this server, so no agent can hire the Chief of Staff")),
         (Caller::Shell { .. }, _) => {
-            return kessel_session_only("a shell tab is a person: ask Kessel on its Thread to hire your Chief of Staff")
+            return kessel_session_only(&format!("a shell tab is a person: ask {AGENT} on its Thread to hire your Chief of Staff"))
         }
         (Caller::Owner | Caller::Login { .. }, _) => return kessel_session_only(only),
         (Caller::WrongCredential | Caller::Invalid, _) => return kessel_session_only(only),

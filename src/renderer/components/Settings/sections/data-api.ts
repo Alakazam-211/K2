@@ -8,6 +8,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
 import { CLI_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
+import { roleFromWhoami, type HostRole } from './host-role'
 
 export interface SqlStatus {
   ok: boolean
@@ -132,6 +133,38 @@ export function sqlRefused(err: unknown): boolean {
  *  EnableError::NotBaked: enable never installs it). */
 export function sqlNotBaked(err: unknown): boolean {
   return sqlErrorInfo(err).code === 'not_baked'
+}
+
+/** The command that installs Postgres 17 on a live server: a named cluster
+ *  through the root helper (POST /cli/db/clusters), which installs
+ *  postgresql-17 first. The cluster belongs to a workspace, so it names one;
+ *  `main` is the box's own cluster name and is never a named cluster's. */
+export const INSTALL_PG_COMMAND = `${CLI_NAME} db cluster create 17 --name app --workspace <agent>`
+
+/** Set up refused because Postgres isn't on this server (not_baked): the
+ *  owner gets the command (named clusters are the owner's; Admins can't run
+ *  it), anyone else is told to ask the owner. An unread role (null) gets
+ *  the owner's text: the server still decides who may run it. */
+export function sqlNotInstalledText(role: HostRole | null): string {
+  if (role === 'admin' || role === 'member') {
+    return 'Postgres isn’t installed on this server yet. Ask the server’s owner to install Postgres 17, then come back and choose Set up.'
+  }
+  return (
+    `Postgres isn’t installed on this server yet. Install Postgres 17 from a terminal with ${INSTALL_PG_COMMAND}, ` +
+    'where <agent> is the agent whose App will use the database (the cluster belongs to its workspace). ' +
+    'Or turn on “Let this agent manage Postgres versions” for that agent and ask it to run the command. ' +
+    'Then come back and choose Set up.'
+  )
+}
+
+/** The viewer's role on the window's server (`auth/whoami`), or null when
+ *  it couldn't be read. */
+export async function fetchSqlViewerRole(): Promise<HostRole | null> {
+  try {
+    return roleFromWhoami(await daemonCliGet<unknown>(primaryScope(), 'auth/whoami'))
+  } catch {
+    return null
+  }
 }
 
 export function dbTypeLabel(row: Pick<SqlDatabase, 'type' | 'documents'>): string {

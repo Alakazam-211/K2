@@ -60775,13 +60775,14 @@ cmd_schema() {
     },
     {
       "name": "db cluster create",
-      "usage": "k2 db cluster create <major> --name <name> [--port <port>] [--wal-archive] [--json]",
-      "description": "Make a named Postgres cluster (17/feedback) beside each major's main one, through the root helper (protocol 15; no root session): for one database that needs a cluster to itself, such as point-in-time restore or its own restarts. It runs in K2's band (5433-5449, never 5432; without --port the first free one), loopback only, with K2's settings and RAM cap, and belongs to this workspace: only it creates databases there (k2 db create --cluster <name>). The name is the box's: 2-24 of a-z, 0-9 and _, starting with a letter, never main, and never one any cluster already has, so a cluster made outside K2 is never taken over. --wal-archive copies every finished WAL segment to /var/lib/postgresql/k2-wal/<major>-<name> for a backup to ship and prune. The owner, or an agent with \"Let this agent manage Postgres versions\" (exit 3 otherwise). K2 never removes a cluster.",
+      "usage": "k2 db cluster create <major> --name <name> [--port <port>] [--wal-archive] [--workspace <ws>] [--json]",
+      "description": "Make a named Postgres cluster (17/feedback) beside each major's main one, through the root helper (protocol 15; no root session): for one database that needs a cluster to itself, such as point-in-time restore or its own restarts. It runs in K2's band (5433-5449, never 5432; without --port the first free one), loopback only, with K2's settings and RAM cap, and belongs to this workspace (or the one --workspace names, the owner's only): only it creates databases there (k2 db create --cluster <name>). A major that isn't installed is installed first (from PGDG), so on a live server without Postgres this is how the owner adds it: k2 db cluster create 17 --name app --workspace <agent>, then k2 db enable (Settings > Cores > Set up) finds it. The name is the box's: 2-24 of a-z, 0-9 and _, starting with a letter, never main, and never one any cluster already has, so a cluster made outside K2 is never taken over. --wal-archive copies every finished WAL segment to /var/lib/postgresql/k2-wal/<major>-<name> for a backup to ship and prune. The owner, or an agent with \"Let this agent manage Postgres versions\" (exit 3 otherwise). K2 never removes a cluster.",
       "args": [{"name": "major", "required": true}],
       "flags": [
         {"name": "--name", "arg": "name", "description": "The cluster's name (required)."},
         {"name": "--port", "arg": "port", "description": "A free port in 5433-5449 (default: the first free one)."},
         {"name": "--wal-archive", "arg": null, "description": "Archive WAL into the cluster's spool (archive_mode on, archive_timeout 300 s)."},
+        {"name": "--workspace", "arg": "ws", "description": "The workspace the cluster belongs to: path, handle, or uuid (default: this one; another one is the owner's only). Alias --project."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },
@@ -110452,11 +110453,14 @@ OWNER (engine — server-side owner/admin gate; agents exit 3)
   clusters [--health] [--json]   Postgres clusters: each major's main one (5432-5449), the
                                  named ones K2 made, and any made outside K2 (foreign:
                                  never touched). --health: connections, sizes, WAL archive
-  cluster create <M> --name <n> [--port <p>] [--wal-archive]
+  cluster create <M> --name <n> [--port <p>] [--wal-archive] [--workspace <ws>]
                                  a named cluster (17/feedback) for this workspace, via the
                                  root helper (protocol 15): band port, K2's settings; K2
                                  never takes over or removes a cluster. Owner, or an agent
-                                 with "Let this agent manage Postgres versions"
+                                 with "Let this agent manage Postgres versions". A major
+                                 not installed is installed first (PGDG): on a live server
+                                 without Postgres, k2 db cluster create 17 --name app
+                                 --workspace <agent>, then enable
   cluster restart <name>         restart that one named cluster (same rule)
   cluster archive <name> on|off  WAL archiving on an existing named cluster (root helper
                                  protocol 18), then a restart if it runs. off removes the
@@ -110484,7 +110488,10 @@ OWNER (engine — server-side owner/admin gate; agents exit 3)
                                  cluster is kept, closed, for the rollback
   default-major <M> [--json]     owner: the major new databases go on (new boxes: 17;
                                  existing boxes keep their current major until set)
-  enable [--json]                catalog + start unit if baked (--bake --with-db)
+  enable [--json]                catalog + start unit once Postgres is installed. Not
+                                 installed (not_baked): on a live server the owner runs
+                                 cluster create 17 --name app --workspace <agent> first;
+                                 a new server can be baked with it (--bake --with-db)
   disable [--json]               stop unit, keep PGDATA
   doctor [--json]                RSS vs MemoryMax + GUC caps (work_mem, max_connections, …)
   uninstall [--json]             drop catalog row + stop unit

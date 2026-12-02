@@ -153,8 +153,19 @@ impl EnableError {
     }
 }
 
-const NOT_BAKED_HINT: &str = "Postgres sidecar is not baked on this box. Re-run \
-provision-k2-server.sh --bake --with-db (or K2_BAKE_DB=1). The daemon does not apt-get.";
+/// The live-server way first (the root helper installs postgresql-17 from
+/// PGDG for a named cluster, then enable finds it baked); the bake line
+/// stays as the way for a new server.
+const NOT_BAKED_HINT: &str = concat!(
+    "Postgres isn't installed on this server yet. On a live server, the owner installs Postgres 17 with ",
+    cli_name!(),
+    " db cluster create 17 --name app --workspace <agent> (the root helper installs it and makes a cluster \
+for that agent's workspace; an agent with \"Let this agent manage Postgres versions\" can run it for its own), \
+then runs ",
+    cli_name!(),
+    " db enable again. For a new server: provision-k2-server.sh --bake --with-db (or K2_BAKE_DB=1). \
+enable itself never runs apt-get."
+);
 
 /// Catalog ingest + helper start if the unit is baked. Never apt-get.
 /// D29 ram fence is applied even when the sidecar is already running so
@@ -1044,6 +1055,25 @@ mod tests {
             rec.iter().all(|l| !l.contains("download")),
             "enable must never download: {rec:?}"
         );
+    }
+
+    /// A live server has no bake step: the not_baked answer names the way
+    /// an owner installs Postgres there (`db cluster create 17`, with the
+    /// workspace it belongs to), and keeps the bake line for new servers.
+    #[test]
+    fn not_baked_hint_names_cluster_create_for_a_live_server() {
+        let _g = db_guard();
+        clean_row();
+        k2_core::db::init_for_tests();
+        let err = enable_with(&FakeSystemOps::default()).expect_err("unbaked");
+        assert_eq!(err.code(), "not_baked");
+        let hint = err.hint();
+        let create = format!("{CLI_NAME} db cluster create 17 --name app --workspace <agent>");
+        assert!(hint.contains(&create), "{hint}");
+        assert!(hint.contains(&format!("{CLI_NAME} db enable again")), "{hint}");
+        assert!(hint.contains("provision-k2-server.sh --bake --with-db"), "{hint}");
+        let (live, bake) = (hint.find(&create).expect("create"), hint.find("--bake").expect("bake"));
+        assert!(live < bake, "the live-server way comes first: {hint}");
     }
 
     #[test]

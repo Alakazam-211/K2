@@ -15,6 +15,7 @@ vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { DataSection } from './DataSection'
 import { useProjectsStore } from '@/stores/projects'
+import { CLI_NAME } from '@/lib/brand'
 
 const get = vi.mocked(daemonCliGet)
 const post = vi.mocked(daemonCliPost)
@@ -149,17 +150,32 @@ describe('DataSection', () => {
     expect(screen.getByRole('switch', { name: 'billing can manage access' }).getAttribute('aria-checked')).toBe('false')
   })
 
-  it('not set up: Set up, and Postgres missing from the server is said in words', async () => {
-    routes({ 'db/status': { ...STATUS, state: 'not-installed', installedMajor: null, listen: null } })
-    post.mockRejectedValueOnce(new Error(JSON.stringify({ ok: false, error: { code: 'not_baked', hint: 'Postgres sidecar is not baked on this box. Re-run provision-k2-server.sh --bake --with-db' } })))
+  async function setUpWithoutPostgres(role: string): Promise<HTMLElement> {
+    routes({ 'db/status': { ...STATUS, state: 'not-installed', installedMajor: null, listen: null }, 'auth/whoami': { ok: true, role } })
+    post.mockRejectedValueOnce(new Error(JSON.stringify({ ok: false, error: { code: 'not_baked', hint: 'Postgres isn’t installed on this server yet. … provision-k2-server.sh --bake --with-db' } })))
     render(<DataSection />)
     fireEvent.click(await screen.findByRole('tab', { name: 'Server' }))
     const btn = await screen.findByTestId('db-turn-on')
     expect(btn.textContent).toBe('Set up')
     fireEvent.click(btn)
-    const note = await screen.findByTestId('db-notice')
-    expect(note.textContent).toContain('Postgres isn’t installed on this server')
+    return screen.findByTestId('db-notice')
+  }
+
+  it('not set up, Postgres missing: the owner is given the command that installs Postgres 17 for a workspace', async () => {
+    const note = await setUpWithoutPostgres('owner')
+    expect(note.textContent).toContain('Postgres isn’t installed on this server yet.')
+    expect(note.textContent).toContain(`Install Postgres 17 from a terminal with ${CLI_NAME} db cluster create 17 --name app --workspace <agent>`)
+    expect(note.textContent).toContain('where <agent> is the agent whose App will use the database')
+    expect(note.textContent).toContain('Then come back and choose Set up.')
     expect(note.textContent).not.toContain('provision-k2-server')
+    expect(note.textContent).not.toContain('server’s setup')
+  })
+
+  it('not set up, Postgres missing: an Admin is told to ask the owner, with no command', async () => {
+    const note = await setUpWithoutPostgres('admin')
+    expect(note.textContent).toContain('Postgres isn’t installed on this server yet. Ask the server’s owner to install Postgres 17, then come back and choose Set up.')
+    expect(note.textContent).not.toContain('cluster create')
+    expect(note.textContent).not.toContain('from a terminal')
   })
 
   it('turning the server off confirms that data is kept', async () => {

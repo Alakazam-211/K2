@@ -51,6 +51,8 @@ import {
   revokeSqlAccess,
   sqlErrorMessage,
   sqlNotBaked,
+  sqlNotInstalledText,
+  fetchSqlViewerRole,
   sqlRefused,
   sqlStateWord,
   abortLiveMove,
@@ -471,8 +473,10 @@ function ServerTab({
       onChanged()
     } catch (e) {
       if (sqlNotBaked(e)) {
-        // The daemon's hint is a setup command; say it in words instead.
-        setNotice({ tone: 'error', text: 'Postgres isn’t installed on this server, so there’s nothing to start yet. Install it with the server’s setup (the database option), then come back and choose Set up.' })
+        // On a live server the way in is a named cluster (the root helper
+        // installs Postgres 17 for it): the owner gets the command, anyone
+        // else is told to ask the owner.
+        setNotice({ tone: 'error', text: sqlNotInstalledText(await fetchSqlViewerRole()) })
       } else if (sqlRefused(e)) {
         setNotice({ tone: 'error', text: `Only the server’s owner or an admin can ${what} the database server.` })
       } else {

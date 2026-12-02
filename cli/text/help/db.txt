@@ -9,11 +9,14 @@ OWNER (engine — server-side owner/admin gate; agents exit 3)
   clusters [--health] [--json]   Postgres clusters: each major's main one (5432-5449), the
                                  named ones K2 made, and any made outside K2 (foreign:
                                  never touched). --health: connections, sizes, WAL archive
-  cluster create <M> --name <n> [--port <p>] [--wal-archive]
+  cluster create <M> --name <n> [--port <p>] [--wal-archive] [--workspace <ws>]
                                  a named cluster (17/feedback) for this workspace, via the
                                  root helper (protocol 15): band port, K2's settings; K2
                                  never takes over or removes a cluster. Owner, or an agent
-                                 with "Let this agent manage Postgres versions"
+                                 with "Let this agent manage Postgres versions". A major
+                                 not installed is installed first (PGDG): on a live server
+                                 without Postgres, k2 db cluster create 17 --name app
+                                 --workspace <agent>, then enable
   cluster restart <name>         restart that one named cluster (same rule)
   cluster archive <name> on|off  WAL archiving on an existing named cluster (root helper
                                  protocol 18), then a restart if it runs. off removes the
@@ -41,7 +44,10 @@ OWNER (engine — server-side owner/admin gate; agents exit 3)
                                  cluster is kept, closed, for the rollback
   default-major <M> [--json]     owner: the major new databases go on (new boxes: 17;
                                  existing boxes keep their current major until set)
-  enable [--json]                catalog + start unit if baked (--bake --with-db)
+  enable [--json]                catalog + start unit once Postgres is installed. Not
+                                 installed (not_baked): on a live server the owner runs
+                                 cluster create 17 --name app --workspace <agent> first;
+                                 a new server can be baked with it (--bake --with-db)
   disable [--json]               stop unit, keep PGDATA
   doctor [--json]                RSS vs MemoryMax + GUC caps (work_mem, max_connections, …)
   uninstall [--json]             drop catalog row + stop unit

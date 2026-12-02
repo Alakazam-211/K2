@@ -5956,6 +5956,13 @@ async fn handle_one_request(
                 .await;
                 return DispatchOutcome::Done;
             }
+            // It changes the server's own scheduler: people need Admin
+            // (0.46.20; the table row says the same).
+            if let Some(r) = login_below_admin(&query, state.token.as_str()) {
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
             let result = crate::claude_auth_host::handle_install_scheduler();
             super::http::send_response(&mut *stream, result.status, "application/json", &result.body)
@@ -5975,6 +5982,13 @@ async fn handle_one_request(
                     r#"{"error":"invalid or missing token"}"#,
                 )
                 .await;
+                return DispatchOutcome::Done;
+            }
+            // It changes the server's own scheduler: people need Admin
+            // (0.46.20; the table row says the same).
+            if let Some(r) = login_below_admin(&query, state.token.as_str()) {
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
             let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
@@ -10158,6 +10172,16 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body)
                     .await;
                 return DispatchOutcome::Done;
+            }
+            // People need Admin (0.46.20; the table rows say the same); an
+            // agent's passport goes on to the handler's dns_manage gate.
+            if scoped_principal.is_none() {
+                if let Some(r) = login_below_admin(&query, state.token.as_str()) {
+                    let _ = stream.read(&mut buf).await;
+                    super::http::send_response(&mut *stream, r.status, r.content_type, &r.body)
+                        .await;
+                    return DispatchOutcome::Done;
+                }
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let p_owned = p.to_string();
@@ -16359,6 +16383,18 @@ fn mail_viewer(
 fn mail_ip_hint(ingress: Ingress, stream: &tokio::net::TcpStream) -> String {
     let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
     format!("{} {ip}", ingress.as_str())
+}
+
+/// A person's login below Admin on a write whose people floor is Admin
+/// (0.46.20): 403 `role_required`, the route table's own answer, kept here
+/// behind the table row. `None` for the owner token, an Owner or Admin
+/// login, and a credential that is not a login (its own gate decides).
+fn login_below_admin(query: &str, owner_token: &str) -> Option<crate::cli_response::CliResponse> {
+    let role = super::http::actor_role(query, owner_token)?;
+    if k2_core::connect_users::can_manage_users(role) {
+        return None;
+    }
+    Some(super::route_policy::role_required(super::route_policy::Floor::Admin, role))
 }
 
 fn token_or_scoped_hook_auth(

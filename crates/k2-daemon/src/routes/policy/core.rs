@@ -213,8 +213,10 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/cards/pending", Member),
     get("/cli/certs", Member),
     both("/cli/certs/config", Admin),
-    post("/cli/certs/issue", Member),
-    post("/cli/certs/renew", Member),
+    // Ordering certificates (0.46.20): people need Admin; an agent needs
+    // its workspace's dns_manage switch (the handler's gate).
+    post("/cli/certs/issue", Admin),
+    post("/cli/certs/renew", Admin),
     post("/cli/certs/upload", Admin),
     post("/cli/chat/archive", Member),
     post("/cli/chat/continue-seed", Member),
@@ -268,10 +270,10 @@ pub(super) const ROWS: &[Route] = &[
     // prd-compute-blacksmith-class-v1 T1: test history, a reader like status.
     get("/cli/ci/tests", Member),
     post("/cli/ci/watch", Member),
-    post("/cli/claude-auth/install-scheduler", Member),
+    post("/cli/claude-auth/install-scheduler", Admin),
     post("/cli/claude-auth/refresh-now", Member),
     get("/cli/claude-auth/status", Member),
-    post("/cli/claude-auth/uninstall-scheduler", Member),
+    post("/cli/claude-auth/uninstall-scheduler", Admin),
     // R1 slice 10: the k5 CLI's usage counts, every row. The owner only
     // (the handler takes the owner token or an Owner login; a passport is
     // refused). K2 signed off this row.
@@ -488,8 +490,10 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/docs/who", Member),
     post("/cli/docs/write", Member),
     split("/cli/domains", Member, Admin),
-    both("/cli/domains/names", Member),
-    post("/cli/domains/names/remove", Member),
+    // Host names (0.46.20): Members read them; adding, changing or
+    // removing one needs Admin (agents: dns_manage, in the handler).
+    split("/cli/domains/names", Member, Admin),
+    post("/cli/domains/names/remove", Admin),
     post("/cli/domains/refresh", Admin),
     post("/cli/domains/remove", Admin),
     post("/cli/done", Member),

@@ -98,7 +98,48 @@ const REMOTE_ACCESS_KEYS: &[&str] = &[
     // 0.46.13: the server's default model per harness, which every agent
     // K2 launches starts on. Owner or Admin.
     "defaultModels",
+    // 0.46.20: keys whose effect reaches the whole server. Owner or Admin.
+    // Whether closing the server's own window stops it.
+    "keepDaemonOnQuit",
+    // The mail defaults: the same values `POST /cli/mail/config/set`
+    // (Admin) writes.
+    "mailAddressCap",
+    "mailQuotaBytes",
+    "mailQuotaMessages",
+    // Keep awake: the same setting `POST /cli/power/keep-awake` (Admin)
+    // writes.
+    "keepAwake",
+    // Waking the computer for heartbeats.
+    "wakeScheduler",
+    // The background Claude sign-in refresh on the server.
+    "claudeAuthAutoRefresh",
+    // The timer's settings (shown or hidden, time zone, memo), stored once
+    // for everyone.
+    "timer",
 ];
+
+/// Keys inside an object setting that need the Owner or Admin role, as
+/// `(outer, inner)`. A client sends the whole outer object when a person
+/// changes a sibling (the terminal font sends every `terminal` field), so
+/// one of these is refused only when the write would change its value.
+const ADMIN_NESTED_KEYS: &[(&str, &str)] = &[
+    // k2-ptyd: whether new agent sessions keep running through updates and
+    // restarts, for everyone on the server.
+    ("terminal", "ptyd"),
+];
+
+/// The first [`ADMIN_NESTED_KEYS`] entry this partial would change, as
+/// `outer.inner`. A value missing from the stored settings reads as `""`
+/// (`terminal.ptyd` is not written while unset).
+fn admin_nested_change(partial: &serde_json::Value) -> Option<String> {
+    let stored = serde_json::to_value(k2_core::app_settings::load()).unwrap_or(serde_json::Value::Null);
+    ADMIN_NESTED_KEYS.iter().find_map(|(outer, inner)| {
+        let sent = partial.get(*outer)?.get(*inner)?;
+        let empty = serde_json::Value::String(String::new());
+        let now = stored.get(*outer).and_then(|o| o.get(*inner)).unwrap_or(&empty);
+        (sent != now).then(|| format!("{outer}.{inner}"))
+    })
+}
 
 /// The Admin-floor keys (tests).
 #[cfg(test)]
@@ -439,6 +480,21 @@ fn forbidden(msg: String) -> CliResponse {
     }
 }
 
+/// A Member writing an Owner-or-Admin key: 403 with nothing written. The
+/// `error` text is as before; `code` and `key` say which rule and key.
+fn admin_required(key: &str) -> CliResponse {
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": format!("updating \"{key}\" requires the Owner or Admin role"),
+            "code": "admin_required",
+            "key": key,
+        })
+        .to_string(),
+    }
+}
+
 /// Settings keys that hold a credential and are shown only to the owner
 /// daemon token (prd-thread-push-notifications-v1 TP4). The push gateway
 /// token is the FLEET-WIDE shared bearer: before this, any Member login
@@ -632,10 +688,13 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
         }
     }
     if !actor.can_manage() {
-        if let Some(gated) = REMOTE_ACCESS_KEYS.iter().find(|k| partial.get(**k).is_some()) {
-            return forbidden(format!(
-                "updating \"{gated}\" requires the Owner or Admin role"
-            ));
+        let gated = REMOTE_ACCESS_KEYS
+            .iter()
+            .find(|k| partial.get(**k).is_some())
+            .map(|k| k.to_string())
+            .or_else(|| admin_nested_change(&partial));
+        if let Some(gated) = gated {
+            return admin_required(&gated);
         }
     }
     // TODO grant announce — if partial flips dnsManageEnabled false→true,

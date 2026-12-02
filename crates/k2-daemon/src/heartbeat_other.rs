@@ -37,6 +37,66 @@ use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 /// The route (pause and resume are `enabled=false|true`).
 pub const ROUTE: &str = "/cli/heartbeat/enable";
 
+/// The other heartbeat writes that take the same Admin floor for a login
+/// as pause and resume (0.46.20). A login has no workspace of its own, so
+/// each of these from a login changes another workspace's heartbeat.
+/// `/cli/heartbeat/schedule` is a write only with `mode=` (checked there).
+pub const LOGIN_ADMIN_WRITES: &[&str] = &[
+    "/cli/heartbeat/add",
+    "/cli/heartbeat/edit",
+    "/cli/heartbeat/rename",
+    "/cli/heartbeat/archive",
+    "/cli/heartbeat/unarchive",
+    "/cli/heartbeat/fire",
+    "/cli/heartbeat/launch",
+    "/cli/heartbeat/set-session",
+    "/cli/heartbeat/schedule",
+];
+
+/// A login below Admin on one of [`LOGIN_ADMIN_WRITES`]: `403 admin_only`,
+/// as pause and resume answer. `None` for the owner token, an Owner or
+/// Admin login and every passport (an agent keeps its own workspace's
+/// heartbeats; another's is refused in `misc_routes`).
+pub(crate) fn login_write_refusal(path: &str, params: &HashMap<String, String>) -> Option<CliResponse> {
+    use k2_core::connect_users::Role;
+    let caller = caller_from_params(params);
+    let Caller::Login { username } = &caller else {
+        return None;
+    };
+    let role = k2_core::connect_users::role_for_user(username);
+    if matches!(role, Some(Role::Owner) | Some(Role::Admin)) {
+        return None;
+    }
+    let verb = path.strip_prefix("/cli/heartbeat/").unwrap_or(path);
+    let workspace = params
+        .get("workspace")
+        .or_else(|| params.get("project"))
+        .map(|s| s.trim())
+        .unwrap_or("");
+    k2_core::auth_audit::record(
+        &k2_core::auth_audit::AuditEvent::new(
+            AUDIT_EVENT,
+            &caller.audit_user(),
+            format!("refused:admin_only:{verb}"),
+            &ingress_now(params),
+            "-",
+            "cli",
+        )
+        .with_actor(&actor_label(&caller)),
+    );
+    let role = role.map(|r| r.as_wire()).unwrap_or("unknown");
+    Some(json_resp(
+        "403 Forbidden",
+        json!({ "error": {
+            "code": "admin_only",
+            "hint": format!(
+                "changing another workspace's heartbeats ({verb}) needs the owner or an Admin login; you are signed in as {role}"
+            ),
+            "workspace": workspace,
+        }}),
+    ))
+}
+
 /// An agent named another workspace's heartbeat.
 pub const OTHER_WORKSPACE: &str = "other_workspace";
 

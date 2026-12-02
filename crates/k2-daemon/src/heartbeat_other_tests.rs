@@ -346,3 +346,145 @@ fn get_is_refused_and_callers_are_classified() {
     assert_eq!(c, Caller::Login { username: "pat".into() });
     assert_eq!(caller_from_params(&HashMap::new()), Caller::Owner);
 }
+
+// ── 0.46.20: the other heartbeat writes from a login ─────────────────
+
+/// One heartbeat route through the dispatch as the TCP arm runs it.
+fn call_path_as(actor: Option<&str>, path: &str, params: &[(&str, &str)]) -> (String, Value) {
+    let p: HashMap<String, String> = params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let r = crate::heartbeat_routes::with_request_actor(actor.map(str::to_string), || {
+        crate::misc_routes::dispatch(path, &p).unwrap_or_else(|| panic!("{path} is handled"))
+    });
+    (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{path}: {e}: {}", r.body)))
+}
+
+/// The same for an agent's passport on its own workspace.
+fn call_path_as_agent(me: &Ws, path: &str, extra: &[(&str, &str)]) -> (String, Value) {
+    let mut params = vec![
+        ("project", me.path.as_str()),
+        ("project_id", me.id.as_str()),
+        (crate::caller_workspace::PRINCIPAL_BOUND_KEY, "1"),
+    ];
+    params.extend_from_slice(extra);
+    call_path_as(None, path, &params)
+}
+
+fn row(ws: &Ws, name: &str) -> Option<k2_core::db::schema::AgentHeartbeat> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::db::schema::AgentHeartbeat::get_by_name(&conn, &ws.id, name).expect("read heartbeat")
+}
+
+fn project_schedule_mode(ws: &Ws) -> Option<String> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT heartbeat_mode FROM projects WHERE id = ?1", rusqlite::params![ws.id], |r| r.get::<_, Option<String>>(0))
+        .expect("read project schedule")
+}
+
+const DAILY_SPEC: &str = r#"{"time":"16:00"}"#;
+const HOURLY_SCHEDULE: &str = r#"{"every_seconds":3600}"#;
+
+#[test]
+fn a_member_login_is_refused_the_other_heartbeat_writes() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let t = hb_name();
+    let comp = workspace(&home, "hbwcomp", &[t.as_str()]);
+    let member = login("hbwmem", Role::Member);
+    let actor = format!("user:{member}");
+    let renamed = format!("{t}-renamed");
+    let added = hb_name();
+    let mode_before = project_schedule_mode(&comp);
+    let cases: Vec<(&str, Vec<(&str, &str)>)> = vec![
+        ("/cli/heartbeat/edit", vec![("name", t.as_str()), ("frequency", "daily"), ("spec", DAILY_SPEC)]),
+        ("/cli/heartbeat/rename", vec![("from", t.as_str()), ("to", renamed.as_str())]),
+        ("/cli/heartbeat/archive", vec![("name", t.as_str())]),
+        ("/cli/heartbeat/unarchive", vec![("name", t.as_str())]),
+        ("/cli/heartbeat/fire", vec![("name", t.as_str())]),
+        ("/cli/heartbeat/launch", vec![("name", t.as_str())]),
+        ("/cli/heartbeat/set-session", vec![("name", t.as_str()), ("mode", "auto")]),
+        ("/cli/heartbeat/add", vec![("name", added.as_str()), ("frequency", "hourly")]),
+        ("/cli/heartbeat/schedule", vec![("mode", "hourly"), ("schedule", HOURLY_SCHEDULE)]),
+    ];
+    for (path, extra) in &cases {
+        let mut params = vec![("project", comp.path.as_str())];
+        params.extend_from_slice(extra);
+        let (s, v) = call_path_as(Some(&actor), path, &params);
+        assert_eq!(s, "403 Forbidden", "{path}: {v}");
+        assert_eq!(v["error"]["code"], "admin_only", "{path}: {v}");
+        let hint = v["error"]["hint"].as_str().unwrap_or_else(|| panic!("{path}: a hint: {v}"));
+        assert!(hint.contains("member"), "{path}: {v}");
+    }
+    // Nothing changed.
+    let r = row(&comp, &t).expect("the heartbeat keeps its name");
+    assert_eq!(r.frequency, "hourly", "schedule unchanged");
+    assert!(r.enabled && r.archived_at.is_none(), "still on and not archived");
+    assert!(r.last_session_id.is_none(), "delivery unchanged");
+    assert!(row(&comp, &renamed).is_none(), "not renamed");
+    assert!(row(&comp, &added).is_none(), "nothing added");
+    assert_eq!(project_schedule_mode(&comp), mode_before, "the workspace schedule is unchanged");
+    assert!(audit(&home).contains("refused:admin_only:edit"), "the refusal is audited");
+
+    // Reading stays open to a Member.
+    let (s, v) = call_path_as(Some(&actor), "/cli/heartbeat/schedule", &[("project", comp.path.as_str())]);
+    assert_eq!(s, "200 OK", "schedule read: {v}");
+}
+
+#[test]
+fn an_admin_login_and_the_owner_keep_the_other_heartbeat_writes() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let t = hb_name();
+    let comp = workspace(&home, "hbwadm", &[t.as_str()]);
+    let admin = login("hbwadmin", Role::Admin);
+    let as_admin = format!("user:{admin}");
+
+    let (s, v) = call_path_as(
+        Some(&as_admin),
+        "/cli/heartbeat/edit",
+        &[("project", comp.path.as_str()), ("name", t.as_str()), ("frequency", "daily"), ("spec", DAILY_SPEC)],
+    );
+    assert_eq!(s, "200 OK", "admin edit: {v}");
+    assert_eq!(row(&comp, &t).expect("row").frequency, "daily");
+
+    let (s, v) = call_path_as(None, "/cli/heartbeat/archive", &[("project", comp.path.as_str()), ("name", t.as_str())]);
+    assert_eq!(s, "200 OK", "owner archive: {v}");
+    assert!(row(&comp, &t).expect("row").archived_at.is_some());
+    let (s, v) = call_path_as(Some(&as_admin), "/cli/heartbeat/unarchive", &[("project", comp.path.as_str()), ("name", t.as_str())]);
+    assert_eq!(s, "200 OK", "admin unarchive: {v}");
+    assert!(row(&comp, &t).expect("row").archived_at.is_none());
+
+    let renamed = format!("{t}-r");
+    let (s, v) = call_path_as(
+        Some(&as_admin),
+        "/cli/heartbeat/rename",
+        &[("project", comp.path.as_str()), ("from", t.as_str()), ("to", renamed.as_str())],
+    );
+    assert_eq!(s, "200 OK", "admin rename: {v}");
+    assert!(row(&comp, &renamed).is_some(), "renamed");
+
+    let (s, v) = call_path_as(Some(&as_admin), "/cli/heartbeat/schedule", &[("project", comp.path.as_str()), ("mode", "hourly"), ("schedule", HOURLY_SCHEDULE)]);
+    assert_eq!(s, "200 OK", "admin schedule: {v}");
+    assert_eq!(project_schedule_mode(&comp).as_deref(), Some("hourly"));
+}
+
+#[test]
+fn an_agent_keeps_its_own_workspace_heartbeat_writes() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let t = hb_name();
+    let me = workspace(&home, "hbwagent", &[t.as_str()]);
+
+    let (s, v) = call_path_as_agent(&me, "/cli/heartbeat/edit", &[("name", t.as_str()), ("frequency", "daily"), ("spec", DAILY_SPEC)]);
+    assert_eq!(s, "200 OK", "agent edit: {v}");
+    assert_eq!(row(&me, &t).expect("row").frequency, "daily");
+    let (s, v) = call_path_as_agent(&me, "/cli/heartbeat/archive", &[("name", t.as_str())]);
+    assert_eq!(s, "200 OK", "agent archive: {v}");
+    let (s, v) = call_path_as_agent(&me, "/cli/heartbeat/unarchive", &[("name", t.as_str())]);
+    assert_eq!(s, "200 OK", "agent unarchive: {v}");
+    let added = hb_name();
+    let (s, v) = call_path_as_agent(&me, "/cli/heartbeat/add", &[("name", added.as_str()), ("frequency", "hourly")]);
+    assert_eq!(s, "200 OK", "agent add: {v}");
+    assert!(row(&me, &added).is_some(), "added");
+}

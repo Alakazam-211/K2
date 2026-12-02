@@ -81,6 +81,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### People
 - Creating or promoting an admin login from the owner token now needs the same check, as do turning a disabled admin or owner login back on, setting a login's password, letting a Member watch the screen (`k2 desktop grant`, from the owner token or a terminal tab) and linking a login to the owner. A linked login counts as the owner only while it is an Owner or Admin login.
+- Server-wide settings, domain names and certificates, other workspaces' heartbeats and other people's model tokens now need an Admin or Owner login. A Member still renames and removes the model tokens they added.
 
 ### Databases
 - An App's own functions can't change the database role during an App user's query: `SET ROLE`, `RESET ROLE` or `set_config('role', …)` there now fails with "cannot set parameter role within security-definer function". Deferred constraint triggers fire before the query's answer, and a cursor WITH HOLD is refused.

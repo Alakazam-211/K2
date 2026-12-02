@@ -903,6 +903,13 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         // ── Per-project heartbeat schedule (distinct from per-agent) ─
         "/cli/heartbeat/schedule" => match need_project(params) {
             Ok(p) => {
+                // A write (`mode=`) from a login below Admin is refused, as
+                // for pause and resume (0.46.20); reading stays open.
+                if opt_param(params, "mode").is_some() {
+                    if let Some(r) = crate::heartbeat_other::login_write_refusal(path, params) {
+                        return Some(r);
+                    }
+                }
                 let db = k2_core::db::shared();
                 let conn = db.lock();
 
@@ -1180,6 +1187,13 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                             return Some(heartbeat_usage_response(&msg));
                         }
                         return Some(crate::heartbeat_other::route(params, &pp));
+                    }
+                    // The other writes: a login below Admin is refused, as
+                    // for pause and resume (0.46.20).
+                    if crate::heartbeat_other::LOGIN_ADMIN_WRITES.contains(&p) {
+                        if let Some(r) = crate::heartbeat_other::login_write_refusal(p, params) {
+                            return Some(r);
+                        }
                     }
                     let pp = match heartbeat_workspace(params, pp) {
                         Ok(pp) => pp,

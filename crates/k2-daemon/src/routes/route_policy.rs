@@ -1162,6 +1162,24 @@ mod tests {
         assert_eq!(archive.post.expect("archive accepts POST").as_wire(), "member");
     }
 
+    /// 0.46.20: host names, certificate orders and the Claude sign-in
+    /// scheduler are Admin for people; the host-name list stays a Member's.
+    #[test]
+    fn host_names_certificates_and_the_sign_in_scheduler_are_admin_for_people() {
+        for p in [
+            "/cli/certs/issue",
+            "/cli/certs/renew",
+            "/cli/domains/names/remove",
+            "/cli/claude-auth/install-scheduler",
+            "/cli/claude-auth/uninstall-scheduler",
+        ] {
+            let r = lookup(p).unwrap_or_else(|| panic!("{p} is classified"));
+            assert_eq!(r.post, Some(Floor::Admin), "{p}");
+        }
+        let names = lookup("/cli/domains/names").expect("host names are classified");
+        assert_eq!((names.get, names.post), (Some(Member), Some(Floor::Admin)));
+    }
+
     // ── 0.44.4: no state change over GET ─────────────────────────────
 
     #[test]

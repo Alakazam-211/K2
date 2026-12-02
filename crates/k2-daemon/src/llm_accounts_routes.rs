@@ -194,6 +194,25 @@ fn is_server_default(key: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// Why a Member may not rename or remove this token.
+pub const OTHERS_TOKEN_REASON: &str =
+    "Only the person who added this token, an Admin or the Owner can rename or remove it.";
+
+/// A Member's rename or remove of a token someone else added: 403
+/// `admin_required`. `None` when the token's `created_by` is the caller's
+/// own key, and when the body or id is missing or the token doesn't exist
+/// (the handler answers those as before). A failed lookup refuses.
+fn others_token_refusal(body: &[u8], key: Option<&str>) -> Option<CliResponse> {
+    let b = parse_body(body).ok()?;
+    let id = b.id.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    match with_conn(|conn| wallet_core::get(conn, id)) {
+        Ok(None) => None,
+        Ok(Some(e)) if key.is_some() && e.created_by.as_deref() == key => None,
+        Ok(Some(_)) => Some(refuse(403, "admin_required", OTHERS_TOKEN_REASON)),
+        Err(e) => Some(wallet_err(e)),
+    }
+}
+
 fn default_change_refusal(caller: &Caller) -> Option<CliResponse> {
     default_change_blocked(caller).map(|why| refuse(403, "admin_required", why))
 }
@@ -1069,6 +1088,14 @@ pub fn handle(
     if path == STORAGE_SET && storage_change_blocked(&caller) {
         audit("llm_accounts.storage_refused", key.as_deref().unwrap_or("-"), "admin_required", ingress);
         return refuse(403, "admin_required", STORAGE_ADMIN_REASON);
+    }
+    // Renaming or removing a token (0.46.20): a Member only one they added
+    // themselves; anyone else's is Admin and above.
+    if (path == RENAME || path == REMOVE) && !admin_or_owner(&caller) {
+        if let Some(r) = others_token_refusal(body, key.as_deref()) {
+            audit("llm_accounts.others_token_refused", key.as_deref().unwrap_or("-"), path, ingress);
+            return r;
+        }
     }
     if path == WARNINGS_DISMISS {
         let Some(owner) = owner_key(&caller) else {

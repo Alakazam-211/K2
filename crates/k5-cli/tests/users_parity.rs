@@ -1294,10 +1294,45 @@ fn a_password_under_a_latin1_setting() {
 fn users_password_resets() {
     let rig = Rig::new(VERB, "resets");
     const LINK: &str = r#"{"ok":true,"username":"bo","link":"https://x.example/reset#t1","minutes":30,"cancelled":1}"#;
-    // A compute job runs as no root and has no root helper: on Linux the
-    // shell says there is none (exit 1); elsewhere it says the reset is
-    // a Linux server's (exit 2).
-    let owner_code = if cfg!(target_os = "linux") { 1 } else { 2 };
+    // reset-owner-password asks no daemon; which branch it takes is the
+    // machine's: elsewhere than Linux the reset is a Linux server's (exit
+    // 2); on Linux with no root helper at the shell's fixed paths, there
+    // is none (exit 1); with one there, the helper's version decides (too
+    // old, exit 3, or new enough, exit 0). Both sides must agree on
+    // whichever branch this machine gives (rig.check, below); the "no
+    // helper" lines are pinned only where neither path is there.
+    let owner_row = |code: i32| Case {
+        code,
+        ..case(
+            "reset-owner-password: no root helper here",
+            &["reset-owner-password", "ann"],
+            &[],
+            vec![],
+            owner_and_port,
+            0,
+            0,
+        )
+    };
+    let helper_here =
+        cfg!(target_os = "linux") && OWNER_RESET_HELPERS.iter().any(|h| executable_here(h));
+    let owner_code = if !cfg!(target_os = "linux") {
+        2
+    } else if !helper_here {
+        1
+    } else {
+        // The shell's branch on this machine, asked once: the binary must
+        // then give the same code and the same lines.
+        let c = owner_row(0);
+        rig.prepare(Side::Bash, &c);
+        let b = rig.run(true, &c);
+        let sent = rig.read(Side::Bash, false, c.name);
+        assert!(sent.is_empty(), "bash sent {} request(s)", sent.len());
+        assert!(
+            matches!(b.code, Some(0) | Some(3)),
+            "a root helper is here, so the shell says it is too old (3) or prints the command (0): {b:?}"
+        );
+        b.code.unwrap()
+    };
     let v = vec![
         // covers: users reset-link
         case(
@@ -1435,18 +1470,7 @@ fn users_password_resets() {
             0,
         ),
         // covers: users reset-owner-password
-        Case {
-            code: owner_code,
-            ..case(
-                "reset-owner-password: no root helper here",
-                &["reset-owner-password", "ann"],
-                &[],
-                vec![],
-                owner_and_port,
-                0,
-                0,
-            )
-        },
+        owner_row(owner_code),
         case(
             "reset-owner-password: never the password",
             &["reset-owner-password", "ann", "--password=x"],
@@ -1496,4 +1520,33 @@ fn users_password_resets() {
     for c in v {
         rig.check(&c);
     }
+    if cfg!(target_os = "linux") && !helper_here {
+        let (ran, sent) = rig.binary(&owner_row(1), false);
+        assert!(sent.is_empty(), "{sent:?}");
+        assert_eq!(
+            ran.stderr,
+            format!(
+                "Error: this server has no root helper; install it first ({} root-helper status says how).\n",
+                k2_client::brand::CLI_NAME
+            )
+        );
+        assert_eq!(ran.stdout, "");
+        assert_eq!(ran.code, Some(1));
+    }
+}
+
+/// The shell's `_USERS_ROOT_HELPERS` (cli/src/users-resets.sh), read here
+/// only to know which branch this machine gives.
+const OWNER_RESET_HELPERS: [&str; 2] = [
+    "/usr/local/libexec/k2-root-helper",
+    "/usr/lib/k2/k2-root-helper",
+];
+
+/// `[ -x <path> ]`, as the shell tests it.
+fn executable_here(path: &str) -> bool {
+    std::process::Command::new("test")
+        .args(["-x", path])
+        .status()
+        .unwrap_or_else(|e| panic!("test -x {path}: {e}"))
+        .success()
 }

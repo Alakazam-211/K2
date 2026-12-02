@@ -95,7 +95,7 @@ mod macos {
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .with_icon_as_template(true)
-            .with_tooltip("K2")
+            .with_tooltip(k2_brand::PRODUCT_NAME)
             .with_menu_on_left_click(true)
             .build()
             .map_err(|e| format!("build status item: {e}"))?;

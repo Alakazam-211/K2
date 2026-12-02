@@ -104,6 +104,7 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   // OA5: the Mail page and the Email Reader Log read the window's own server.
   'components/Mail/MailReaderHost.tsx',
   'components/Settings/sections/MailReaderLogSection.tsx',
+  'components/Settings/sections/inbox-watchers-batch.ts',
   // Tickets live on the window's own server: the chat rail and "me".
   'components/Feedback/TicketAgentRail.tsx',
   'components/Feedback/TicketAgentTerminal.tsx',

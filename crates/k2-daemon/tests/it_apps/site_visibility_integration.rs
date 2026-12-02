@@ -277,14 +277,17 @@ fn open_db(home: &Path) -> Connection {
 }
 
 /// Roll a database the daemon made back to what 0.46.6 left: no 0253 tables,
-/// no record of it, and earlier migrations that happened a while ago. Then add
-/// what a box from before the upgrade has.
+/// nor 0346's (the open grants, and `via` on 0253's tables), no record of
+/// either, and earlier migrations that happened a while ago. Then add what a
+/// box from before the upgrade has.
 fn make_it_a_046_6_database(home: &Path) {
     let c = open_db(home);
-    for t in ["site_visibility", "site_sessions", "site_open_codes", "site_pin_limits", "site_visibility_meta"] {
+    for t in ["site_open_grants", "site_visibility", "site_sessions", "site_open_codes", "site_pin_limits", "site_visibility_meta"] {
         c.execute_batch(&format!("DROP TABLE {t};")).unwrap();
     }
-    assert_eq!(c.execute("DELETE FROM _migrations WHERE name = '0253_site_visibility'", []).unwrap(), 1);
+    for m in ["0253_site_visibility", "0346_site_open_grants"] {
+        assert_eq!(c.execute("DELETE FROM _migrations WHERE name = ?1", [m]).unwrap(), 1, "{m} was recorded");
+    }
     c.execute("UPDATE _migrations SET applied_at = applied_at - 86400", []).unwrap();
     c.execute("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('p-old', 'old', '/tmp/p-old')", []).unwrap();
     c.execute(

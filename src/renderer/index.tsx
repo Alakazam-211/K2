@@ -34,6 +34,12 @@ document.documentElement.setAttribute('data-os', desktopOsFromNavigator(navigato
 // pauses the always-on spinners under it (lib/doc-hidden.ts).
 installDocHiddenAttr()
 
+// Dev-only frame-gap logger (lib/perf/frame-log.ts, window.__k2Frames). It
+// starts only with `localStorage['k2.perf.frames'] = '1'`; a production
+// bundle drops this branch and the module.
+if (import.meta.env.DEV && window === window.top) {
+  void import('./lib/perf/frame-log').then((m) => m.initFrameLog())
+}
 
 // 0.39.x (Issue #6): webview liveness HEARTBEAT.
 // Beat once synchronously the instant the bundle executes (so the

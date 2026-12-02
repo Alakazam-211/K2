@@ -257,6 +257,9 @@ describe('closed and planned cards', () => {
   it('are not dimmed', async () => {
     board([first, closed, planned])
     await screen.findAllByTestId('ticket-card')
+    // Resolved starts folded: open it to see the closed card.
+    fireEvent.click(screen.getAllByTestId('ticket-section-toggle').find((t) => t.getAttribute('data-section') === 'Resolved')!)
+    expect(card(closed.id)).toBeTruthy()
     for (const c of screen.getAllByTestId('ticket-card')) {
       expect(c.className).not.toMatch(/\bopacity-/)
     }

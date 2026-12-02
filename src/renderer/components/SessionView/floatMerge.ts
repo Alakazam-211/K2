@@ -129,7 +129,8 @@ export function renderMergeMasks(o: {
   width: number
   height: number
   scale: number
-  plate: GlassShape
+  /** The piece that flows into the others; none: plain min throughout. */
+  plate: GlassShape | null
   others: GlassShape[]
   k?: number
   edge?: number

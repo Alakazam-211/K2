@@ -222,25 +222,44 @@ mod quiet_error_box_tests {
 ///
 /// Accepts both GNU long form and short form so shell scripts and
 /// `binary --version` (the historical trap) are safe.
-fn early_cli_dispatch(args: &[String]) -> Option<i32> {
+/// What a start asks only to print (`--version` / `-V`, `--help` / `-h`,
+/// as any token after the program name). The one reading of it: the early
+/// dispatch below prints and exits on it, and the boot's move lock
+/// (`boot_move_lock::only_prints`) takes no lock for it, so the two can't
+/// drift apart. A token that isn't UTF-8 is never one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PrintOnly {
+    Version,
+    Help,
+}
+
+/// See [`PrintOnly`]; `args[0]` is the program.
+pub(crate) fn print_only<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Option<PrintOnly> {
     // Skip argv[0]. Any remaining token that is a version/help flag
     // short-circuits — we don't require it to be the only arg (so
     // `k2-daemon --version --garbage` still prints version, never boots).
     for a in args.iter().skip(1) {
-        match a.as_str() {
-            "--version" | "-V" => {
-                // Same string systemctl / release notes use.
-                println!("k2-daemon {}", env!("CARGO_PKG_VERSION"));
-                return Some(0);
-            }
-            "--help" | "-h" => {
-                print_daemon_help();
-                return Some(0);
-            }
+        match a.as_ref().to_str() {
+            Some("--version" | "-V") => return Some(PrintOnly::Version),
+            Some("--help" | "-h") => return Some(PrintOnly::Help),
             _ => {}
         }
     }
     None
+}
+
+fn early_cli_dispatch(args: &[String]) -> Option<i32> {
+    match print_only(args)? {
+        PrintOnly::Version => {
+            // Same string systemctl / release notes use.
+            println!("k2-daemon {}", env!("CARGO_PKG_VERSION"));
+            Some(0)
+        }
+        PrintOnly::Help => {
+            print_daemon_help();
+            Some(0)
+        }
+    }
 }
 
 fn print_daemon_help() {

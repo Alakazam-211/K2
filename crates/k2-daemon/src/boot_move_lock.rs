@@ -83,11 +83,11 @@ fn homes() -> Vec<PathBuf> {
     homes_for(over.as_deref(), record.as_deref(), resolver.as_deref())
 }
 
-/// Whether this start is only `--version` / `--help` (any token after the
-/// program name, as `daemon_main::early_cli_dispatch` reads it): it boots
-/// nothing, so it takes no lock (and leaves no lock file behind).
+/// Whether this start is only `--version` / `--help`: it boots nothing,
+/// so it takes no lock (and leaves no lock file behind). The same reading
+/// as the early dispatch's (`daemon_main::print_only`), never a second one.
 pub fn only_prints(raw_args: &[OsString]) -> bool {
-    raw_args.iter().skip(1).any(|a| ["--version", "-V", "--help", "-h"].iter().any(|f| a == f))
+    crate::daemon_main::print_only(raw_args).is_some()
 }
 
 /// What taking the lock for `homes` came to.
@@ -260,6 +260,45 @@ mod tests {
         }
         for d in [a, b, elsewhere] {
             std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// The Steward's ask: the boot's reading of "only prints" is the early
+    /// dispatch's, for every argv that matters; a start that boots never
+    /// skips the lock, and one that only prints never takes it.
+    #[test]
+    fn only_prints_is_exactly_what_the_early_dispatch_prints_for() {
+        let s = |v: &[&str]| std::iter::once("k2-daemon").chain(v.iter().copied()).map(OsString::from).collect::<Vec<_>>();
+        let mut cases: Vec<Vec<OsString>> = Vec::new();
+        for flag in ["--version", "-V", "--help", "-h"] {
+            cases.push(s(&[flag]));
+            cases.push(s(&["--keep-alive", flag]));
+            cases.push(s(&[flag, "--keep-alive"]));
+        }
+        cases.push(s(&["--host", "-h"]));
+        cases.push(s(&["--keep-alive"]));
+        cases.push(s(&["--k5-move-back"]));
+        cases.push(s(&[]));
+        cases.push(s(&["--Version", "-v", "-H", "help", "version"]));
+        #[cfg(unix)]
+        let not_utf8 = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![b'-', b'h', 0xff])
+        };
+        #[cfg(windows)]
+        let not_utf8 = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[b'-' as u16, b'h' as u16, 0xD800])
+        };
+        cases.push(vec![OsString::from("k2-daemon"), not_utf8.clone()]);
+        cases.push(vec![OsString::from("k2-daemon"), not_utf8, OsString::from("--version")]);
+        for argv in cases {
+            // The early dispatch's own reading, on the strings it gets.
+            let dispatch = crate::daemon_main::print_only(&argv).is_some();
+            let as_strings: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+            let expected = as_strings.iter().skip(1).any(|a| a.as_str() == "--version" || a.as_str() == "-V" || a.as_str() == "--help" || a.as_str() == "-h");
+            assert_eq!(dispatch, expected, "{argv:?}: the early dispatch's reading");
+            assert_eq!(only_prints(&argv), dispatch, "{argv:?}: the boot's lock and the early dispatch disagree");
         }
     }
 

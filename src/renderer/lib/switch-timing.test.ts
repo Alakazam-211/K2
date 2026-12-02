@@ -5,11 +5,14 @@
 // the debug setting is on.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  HOST_SWITCH_SETTLE_MS,
   SWITCH_SETTLE_MS,
+  currentSwitchKind,
   SWITCH_TIMING_FLAG,
   firstContentMs,
   formatSwitchLine,
   getSwitchTimings,
+  markHostSwitchStage,
   markSwitchStage,
   markSwitchStageOnPaint,
   markSwitchStart,
@@ -123,5 +126,65 @@ describe('switch timing', () => {
     markSwitchStart('workspace', 'p1:w1')
     expect(readSwitchStart()).toBe(getSwitchTimings()[0].clickAt)
     expect(api!.list()).toHaveLength(1)
+  })
+})
+
+describe('a server switch (host)', () => {
+  /** Run `fn` as if inside an input event stamped now. */
+  const duringInput = (fn: () => void): void => {
+    const own = Object.getOwnPropertyDescriptor(window, 'event')
+    Object.defineProperty(window, 'event', { value: { timeStamp: performance.now() }, configurable: true })
+    try {
+      fn()
+    } finally {
+      if (own) Object.defineProperty(window, 'event', own)
+      else delete (window as unknown as { event?: unknown }).event
+    }
+  }
+
+  it('records the click, old app gone, gate ready, first paint and first content, then settles on content', () => {
+    markSwitchStart('host', 'id-c:c.k2.dev:443')
+    expect(currentSwitchKind()).toBe('host')
+    markHostSwitchStage('old_unmount')
+    markHostSwitchStage('gate_ready')
+    markHostSwitchStage('app_paint')
+    expect(switchInFlight()).toBe(true)
+    markHostSwitchStage('content_paint')
+    expect(switchInFlight()).toBe(false)
+    const [t] = getSwitchTimings()
+    expect(t.kind).toBe('host')
+    expect(Object.keys(t.stages).sort()).toEqual(['app_paint', 'content_paint', 'gate_ready', 'old_unmount'])
+    expect(firstContentMs(t)).toBe(t.stages.content_paint)
+    expect(formatSwitchLine(t)).toMatch(
+      /^\[switch-timing\] #\d+ host id-c:c\.k2\.dev:443 handler=\d+ old_unmount=\d+ gate_ready=\d+ app_paint=\d+ content_paint=\d+ first_content=\d+$/,
+    )
+  })
+
+  it('a host stage outside a server switch is ignored', () => {
+    markSwitchStart('workspace', 'p1:w1')
+    markHostSwitchStage('app_paint')
+    expect(getSwitchTimings()[0].stages.app_paint).toBeUndefined()
+  })
+
+  it('the new app restoring its workspace (no input) joins the server switch; a click starts a new switch', async () => {
+    markSwitchStart('host', 'local')
+    await nextTask()
+    markSwitchStart('project', 'p1')
+    markSwitchStage('store')
+    expect(getSwitchTimings()).toHaveLength(1)
+    expect(getSwitchTimings()[0].stages.store).toBeGreaterThanOrEqual(0)
+    duringInput(() => markSwitchStart('workspace', 'p1:w2'))
+    const all = getSwitchTimings()
+    expect(all.map((t) => t.kind)).toEqual(['host', 'workspace'])
+    expect(all[0].settled).toBe(true)
+  })
+
+  it('waits HOST_SWITCH_SETTLE_MS, longer than a page switch, before settling on its own', () => {
+    vi.useFakeTimers()
+    markSwitchStart('host', 'local')
+    vi.advanceTimersByTime(SWITCH_SETTLE_MS)
+    expect(switchInFlight()).toBe(true)
+    vi.advanceTimersByTime(HOST_SWITCH_SETTLE_MS - SWITCH_SETTLE_MS)
+    expect(switchInFlight()).toBe(false)
   })
 })

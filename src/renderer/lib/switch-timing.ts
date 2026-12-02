@@ -15,6 +15,18 @@
 //   terminal_live  that terminal is attached (grid socket up) and painted
 //   thread_paint   the first frame the Thread drew its messages
 //
+// A server switch (`host`, from ConnectionGate's swap curtain) has its own
+// stages, in order:
+//
+//   old_unmount    the old server's app left the window
+//   gate_ready     the gate accepted the new server and mounted its app
+//   app_paint      the new app's first frame
+//   content_paint  the new app's first frame with its roster in
+//
+// The new app restoring its workspace (a start with no input event) joins
+// the server switch rather than ending it, so its store/restore and terminal
+// stages land in the same trace.
+//
 // plus the `/cli` calls that started during it (cli-timing.ts's ring).
 //
 // Recording is a few number writes per switch and always on (tests read
@@ -34,8 +46,12 @@ export type SwitchStage =
   | 'terminal_frame'
   | 'terminal_live'
   | 'thread_paint'
+  | 'old_unmount'
+  | 'gate_ready'
+  | 'app_paint'
+  | 'content_paint'
 
-export type SwitchKind = 'workspace' | 'project' | 'page'
+export type SwitchKind = 'workspace' | 'project' | 'page' | 'host'
 
 export interface SwitchTrace {
   id: number
@@ -59,9 +75,28 @@ export interface SwitchTrace {
 export const SWITCH_TIMING_FLAG = 'k2.debug.switchTiming'
 /** A switch stops collecting stages this long after its click. */
 export const SWITCH_SETTLE_MS = 3000
+/** A server switch waits longer: the new server's app boots from cold. */
+export const HOST_SWITCH_SETTLE_MS = 10_000
 /** Stages after which a switch counts as settled early. */
 const TERMINAL_STAGES: readonly SwitchStage[] = ['terminal_live', 'thread_paint']
 const MAX_KEPT = 50
+/** Every stage, in the order a line prints them. */
+const STAGE_ORDER: readonly SwitchStage[] = [
+  'old_unmount',
+  'gate_ready',
+  'app_paint',
+  'store',
+  'restore',
+  'page_paint',
+  'content_paint',
+  'terminal_frame',
+  'terminal_live',
+  'thread_paint',
+]
+
+function settleMsOf(t: SwitchTrace): number {
+  return t.kind === 'host' ? HOST_SWITCH_SETTLE_MS : SWITCH_SETTLE_MS
+}
 
 const kept: SwitchTrace[] = []
 let current: SwitchTrace | null = null
@@ -99,6 +134,10 @@ export function markSwitchStart(kind: SwitchKind, target: string): void {
     if (current.kind === 'page') current.target = `${current.target} -> ${target}`
     return
   }
+  if (current && !current.settled && current.kind === 'host' && kind !== 'host' && inputEventStamp(now) === null) {
+    // The new server's app restoring its workspace: part of the server switch.
+    return
+  }
   if (current && !current.settled) settle(current)
   startedThisTask = true
   queueMicrotask(() => {
@@ -122,7 +161,7 @@ export function markSwitchStart(kind: SwitchKind, target: string): void {
   settleTimer = setTimeout(() => {
     settleTimer = null
     if (current === trace) settle(trace)
-  }, SWITCH_SETTLE_MS)
+  }, settleMsOf(trace))
 }
 
 /** Note a stage of the switch running now (first occurrence wins). No-op
@@ -133,7 +172,18 @@ export function markSwitchStage(stage: SwitchStage, note?: string): void {
   if (trace.stages[stage] !== undefined) return
   trace.stages[stage] = performance.now() - trace.clickAt
   if (note) trace.notes[stage] = note
-  if (TERMINAL_STAGES.every((s) => trace.stages[s] !== undefined)) settle(trace)
+  if (trace.kind === 'host' && stage === 'content_paint') settle(trace)
+  else if (TERMINAL_STAGES.every((s) => trace.stages[s] !== undefined)) settle(trace)
+}
+
+/** The kind of the switch collecting stages now, or null. */
+export function currentSwitchKind(): SwitchKind | null {
+  return current && !current.settled ? current.kind : null
+}
+
+/** Note a server switch's stage; no-op unless a server switch is running. */
+export function markHostSwitchStage(stage: SwitchStage, note?: string): void {
+  if (currentSwitchKind() === 'host') markSwitchStage(stage, note)
 }
 
 /** Stages already waiting for their paint (one rAF per stage per switch). */
@@ -164,7 +214,7 @@ export function switchInFlight(): boolean {
 
 /** First visible new content: the earliest paint stage. */
 export function firstContentMs(t: SwitchTrace): number | null {
-  const paints = (['terminal_frame', 'thread_paint', 'page_paint'] as const)
+  const paints = (['terminal_frame', 'thread_paint', 'page_paint', 'content_paint'] as const)
     .map((s) => t.stages[s])
     .filter((v): v is number => v !== undefined)
   return paints.length ? Math.min(...paints) : null
@@ -172,7 +222,7 @@ export function firstContentMs(t: SwitchTrace): number | null {
 
 /** The `/cli` calls that started while the switch ran. */
 export function switchCliCalls(t: SwitchTrace): CliTiming[] {
-  const end = t.wallAt + (t.settled ? lastStageMs(t) : SWITCH_SETTLE_MS) + 1
+  const end = t.wallAt + (t.settled ? lastStageMs(t) : settleMsOf(t)) + 1
   return getCliTimings().filter((c) => c.at >= t.wallAt - 1 && c.at <= end)
 }
 
@@ -183,9 +233,8 @@ function lastStageMs(t: SwitchTrace): number {
 
 export function formatSwitchLine(t: SwitchTrace): string {
   const ms = (v: number | undefined): string => (v === undefined ? '-' : `${Math.round(v)}`)
-  const order: SwitchStage[] = ['store', 'restore', 'page_paint', 'terminal_frame', 'terminal_live', 'thread_paint']
   let line = `[switch-timing] #${t.id} ${t.kind} ${t.target} handler=${ms(t.handlerAt - t.clickAt)}`
-  for (const s of order) {
+  for (const s of STAGE_ORDER) {
     if (t.stages[s] === undefined) continue
     line += ` ${s}=${ms(t.stages[s])}${t.notes[s] ? `(${t.notes[s]})` : ''}`
   }
@@ -292,8 +341,7 @@ const consoleHelper: SwitchTimingConsole = {
   },
   summary: () => {
     const out: Record<string, number | null> = {}
-    const stages: SwitchStage[] = ['store', 'restore', 'page_paint', 'terminal_frame', 'terminal_live', 'thread_paint']
-    for (const s of stages) {
+    for (const s of STAGE_ORDER) {
       out[s] = median(kept.map((t) => t.stages[s]).filter((v): v is number => v !== undefined))
     }
     out.first_content = median(kept.map(firstContentMs).filter((v): v is number => v !== null))

@@ -93,20 +93,46 @@ export function useRetainedChatProjectId(projectPath: string): string | null {
   return exempt ? projectId : null
 }
 
+/** The inline pane's message box has the caret or words in it. */
+function inlineComposeInUse(wrap: HTMLElement | null): boolean {
+  if (!wrap) return false
+  const active = typeof document !== 'undefined' ? document.activeElement : null
+  if (active instanceof HTMLTextAreaElement && wrap.contains(active) && active.closest('[data-compose-bar]')) return true
+  for (const ta of wrap.querySelectorAll<HTMLTextAreaElement>('[data-compose-bar] textarea')) {
+    if (ta.value.length > 0) return true
+  }
+  return false
+}
+
 export function PinnedChatGate({
   agentName,
   projectPath,
   restoredSessionId,
 }: PinnedChatGateProps): React.JSX.Element {
   const projectId = useRetainedChatProjectId(projectPath)
+  // The exemption's inputs (capability, project id, Active) can land a
+  // moment after the agent opens. Flipping to the slot then swaps the
+  // inline pane for the retained one, a new message box under the person
+  // who has started typing (the caret jumped to the start under lag, Rosson
+  // 2026-12-02). Once the inline box has the caret or words, this visit
+  // stays inline (today's fallback path); the next visit gets the slot.
+  const inlineRef = useRef<HTMLDivElement | null>(null)
+  const [holdInline, setHoldInline] = useState(false)
+  let inline = projectId === null || holdInline
+  if (!inline && inlineComposeInUse(inlineRef.current)) {
+    inline = true
+    setHoldInline(true)
+  }
 
-  if (projectId === null) {
+  if (inline || projectId === null) {
     return (
-      <AgentChatPane
-        agentName={agentName}
-        projectPath={projectPath}
-        restoredSessionId={restoredSessionId}
-      />
+      <div ref={inlineRef} data-pinned-chat-inline="" style={{ display: 'contents' }}>
+        <AgentChatPane
+          agentName={agentName}
+          projectPath={projectPath}
+          restoredSessionId={restoredSessionId}
+        />
+      </div>
     )
   }
   return (

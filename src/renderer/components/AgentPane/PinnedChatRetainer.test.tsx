@@ -67,7 +67,11 @@ vi.mock('./AgentChatPane', async () => {
           data-agent-chat={props.projectPath}
           data-instance={idRef.current}
           data-visible={String(useIsTabVisible())}
-        />
+        >
+          <div data-compose-bar="">
+            <textarea data-testid={`box-${props.projectPath}`} />
+          </div>
+        </div>
       )
     },
   }
@@ -491,6 +495,52 @@ describe('PinnedChatGate — exemption fallback', () => {
     )
     expect(document.querySelector('[data-pinned-chat-slot="a"]')).toBeNull()
     expect(paneFor('a')).not.toBeNull()
+  })
+})
+
+describe('PinnedChatGate — no flip under a person typing', () => {
+  function openInline(): void {
+    setActive() // not Active yet: the exemption lands a moment later
+    setProjects([{ id: 'a', path: '/ws/a', manuallyActive: 0 }])
+    renderInRoom(room,
+      <>
+        <PinnedChatRetainer />
+        <PinnedChatGate agentName="agent-a" projectPath="/ws/a" />
+      </>,
+    )
+    expect(document.querySelector('[data-pinned-chat-slot="a"]')).toBeNull()
+  }
+  const inlineBox = (): HTMLTextAreaElement =>
+    document.querySelector('[data-testid="box-/ws/a"]') as HTMLTextAreaElement
+
+  it('the inline box has the caret: the late exemption keeps the same pane (no new box)', () => {
+    openInline()
+    const ta = inlineBox()
+    ta.focus()
+    act(() => setActive('a'))
+    expect(document.querySelector('[data-pinned-chat-slot="a"]')).toBeNull()
+    expect(inlineBox()).toBe(ta)
+    expect(document.activeElement).toBe(ta)
+    expect(h.mounts.value).toBe(1)
+    expect(h.unmounts.value).toBe(0)
+  })
+
+  it('the inline box has words (no caret): the same pane stays', () => {
+    openInline()
+    const ta = inlineBox()
+    ta.value = 'half typed'
+    act(() => setActive('a'))
+    expect(document.querySelector('[data-pinned-chat-slot="a"]')).toBeNull()
+    expect(inlineBox()).toBe(ta)
+    expect(h.unmounts.value).toBe(0)
+  })
+
+  it('an untouched box: the late exemption moves the chat to the retained slot', () => {
+    openInline()
+    act(() => setActive('a'))
+    const slot = document.querySelector('[data-pinned-chat-slot="a"]')
+    expect(slot).not.toBeNull()
+    expect(slot!.contains(paneFor('a'))).toBe(true)
   })
 })
 

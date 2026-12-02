@@ -18,6 +18,7 @@
   --bar-merge-k: 30px;
   --bar-merge-gap: 12px;
   --bar-merge-amount: 0.73;
+  --bar-pill-h: 24px;
   /* The bar's two ends: the outer corners cut, the inner ones square, so a
      hovered or open end's fill follows the bar's outline. */
   --bar-merge-cut-start: polygon(var(--chamfer-control) 0, 100% 0, 100% 100%, var(--chamfer-control) 100%, 0 calc(100% - var(--chamfer-control)), 0 var(--chamfer-control));

@@ -114,7 +114,7 @@ const layer = (box: 'glass' | 'leave', name: string): HTMLElement =>
   document.querySelector<HTMLElement>(`[data-k2-merge="${box}"] > [data-k2-merge="${name}"]`)!
 const renders = () => vi.mocked(renderMergeMasks).mock.calls.length
 
-// Server: the picker (32px pill) BAR_MERGE_GAP from the tabs, the people as
+// Server: the picker (a 31px pill, as the tabs) BAR_MERGE_GAP from the tabs, the people as
 // far after them, the right cluster at the far end. Home: the tabs where
 // the picker was.
 const SERVER_GROUP: R = { x: 282, y: 0.5, w: 200, h: 31 }
@@ -166,7 +166,7 @@ beforeEach(() => {
     bar: { x: 0, y: 0, w: 1200, h: 32 },
     toggle: { x: 80, y: 0, w: 36, h: 32 },
     card: { x: 82, y: 4, w: 24, h: 24 },
-    picker: { x: 130, y: 0, w: 140, h: 32 },
+    picker: { x: 130, y: 0.5, w: 140, h: 31 },
     group: SERVER_GROUP,
     people: { x: 494, y: 0.5, w: 66, h: 31 },
     cluster: { x: 900, y: 0.5, w: 300, h: 31 },
@@ -505,9 +505,9 @@ describe('the pairs and the neck', () => {
   }
 
   it('at the default amount the pills join in a clear waist: about two fifths of their height', () => {
-    // Glass: the picker is 32px, the tabs and the people 31px.
+    // Glass: the picker, the tabs and the people are 31px (--bar-pill-h).
     const depth = barNeckDepth(BAR_MERGE_K, BAR_MERGE_GAP, BAR_MERGE_AMOUNT)
-    for (const [h1, h2] of [[32, 31], [31, 31]]) {
+    for (const [h1, h2] of [[31, 31]]) {
       const share = neck(h1, h2, BAR_MERGE_GAP, BAR_MERGE_K, depth) / Math.min(h1, h2)
       expect(share).toBeGreaterThanOrEqual(0.34)
       expect(share).toBeLessThanOrEqual(0.42)
@@ -590,6 +590,33 @@ describe('the CSS', () => {
     const body = rule('[data-k2-merge="leave-fill"] {')
     expect(body).toContain('background: var(--material-tint);')
     expect(body).not.toContain('backdrop')
+  })
+
+  it('the picker, the tabs and the people read one height token, in both Styles, over the bar’s own picker rule', () => {
+    expect(css).toContain(
+      'html[data-style] [data-chrome="bar"]:has(.top-bar-merge) :is(button[data-nav-picker], [data-nav-group], [data-nav-people]) { height: var(--bar-pill-h); }',
+    )
+    // The tabs' and the right cluster's height in Glass (24px + 3px each
+    // side + the 0.5px rim each side); the controls' 24px in Terminal.
+    expect(styleCss('glass')).toContain('--bar-pill-h: 31px;')
+    expect(styleCss('terminal')).toContain('--bar-pill-h: 24px;')
+  })
+
+  it('Terminal: where the tabs end the joined bar, the last tab’s fills and underline follow its cut corner', () => {
+    expect(
+      rule(
+        'html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-nav-group][data-k2-merge-piece]:not(:has(+ [data-nav-people][data-k2-merge-piece])) > [data-page-tab]:last-child {',
+      ),
+    ).toContain('clip-path: var(--bar-merge-cut-end);')
+    // The people, when they end it, and the picker at the start, likewise.
+    expect(rule('html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece][data-nav-people] {')).toContain('clip-path: var(--bar-merge-cut-end);')
+    expect(rule('html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] button[data-k2-merge-piece][data-nav-picker] {')).toContain('clip-path: var(--bar-merge-cut-start);')
+  })
+
+  it('Glass: the end tabs’ fills stay inside the pill’s round ends (24px circles, 3px in from the rim)', () => {
+    const glass = styleCss('glass')
+    expect(glass).toMatch(/\[data-style="glass"\] \[data-page-tab\]:not\(\[data-zen-root\] \*\) \{ border-radius: var\(--radius-pill\); width: 24px; height: 24px; padding: 0; \}/)
+    expect(glass).toMatch(/\[data-style="glass"\] :is\(\[data-top-bar-cluster\], \[data-page-tabs\]\):not\(\[data-zen-root\] \*\) \{\s*--k2-capsule-gap: 8px;\s*padding: 3px;/)
   })
 
   it('the solid fallback keeps today’s gap', () => {

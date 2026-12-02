@@ -59,6 +59,11 @@ html[data-style="glass"][data-palette="veil"] .top-bar-merge:not([data-zen-root]
 }
 html[data-style="glass"][data-frost="tile"] :is([data-nav-group], [data-nav-people]) { margin-left: 0; }
 
+/* The picker, the tabs and the people: one height (--bar-pill-h, a Style
+   token), so the necks between them are even. Their contents centre.
+   Outranks the bar's picker rule (the top bar's own height). */
+html[data-style] [data-chrome="bar"]:has(.top-bar-merge) :is(button[data-nav-picker], [data-nav-group], [data-nav-people]) { height: var(--bar-pill-h); }
+
 /* The people bubble (NavPeopleBubble): the tabs' capsule rhythm in Glass,
    the faces in a 24px pill 3px in from the rim. */
 html[data-style="glass"] [data-nav-people]:not([data-zen-root] *) { padding: 3px; }
@@ -88,5 +93,11 @@ html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] button[data-k2-m
 }
 /* The people are its right end: the same, on the right. */
 html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece][data-nav-people] {
+  clip-path: var(--bar-merge-cut-end);
+}
+/* With no people after them, the tabs are its right end: the last tab's
+   selected and hover fills and its underline follow the cut corners too.
+   (The tabs are never its left end: the picker always comes first.) */
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-nav-group][data-k2-merge-piece]:not(:has(+ [data-nav-people][data-k2-merge-piece])) > [data-page-tab]:last-child {
   clip-path: var(--bar-merge-cut-end);
 }

@@ -92,6 +92,9 @@ interface NavModeState {
   mode: NavMode
   /** Each mode's last page in this window. */
   last: Record<NavMode, NavSpot | null>
+  /** A swap's page while the bar already shows it: the page itself opens
+   *  a moment later, once the bar's motion is under way (nav-swap.ts). */
+  pending: NavSpot | null
   /** The window is on `spot`: keep the mode in step and remember it. */
   note: (spot: NavSpot) => void
   setMode: (mode: NavMode) => void
@@ -100,6 +103,7 @@ interface NavModeState {
 export const useNavModeStore = create<NavModeState>((set, get) => ({
   mode: 'server',
   last: { home: null, server: null },
+  pending: null,
   note: (spot) => {
     const { mode, last } = get()
     const next = modeForSpot(spot, mode)

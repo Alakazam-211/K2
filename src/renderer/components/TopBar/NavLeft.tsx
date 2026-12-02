@@ -180,7 +180,10 @@ export interface NavLeftProps {
 export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn, keybindings }: NavLeftProps): React.JSX.Element {
   const page = usePageViewStore((s) => s.page)
   const settingsOpen = useSettingsStore((s) => s.settingsOpen)
-  const spot: NavSpot = settingsOpen ? 'settings' : page
+  const pageSpot: NavSpot = settingsOpen ? 'settings' : page
+  // Mid-swap the bar already shows where the swap goes; the page follows.
+  const pending = useNavModeStore((s) => s.pending)
+  const spot: NavSpot = pending ?? pageSpot
   const storedMode = useNavModeStore((s) => s.mode)
   const mode = modeForSpot(spot, storedMode)
   const activeHost = useConnectHostStore((s) => s.activeHost)
@@ -194,8 +197,8 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
 
   // Keep the mode in step with the page, and remember each mode's last page.
   useEffect(() => {
-    useNavModeStore.getState().note(spot)
-  }, [spot])
+    useNavModeStore.getState().note(pageSpot)
+  }, [pageSpot])
 
   // ⌘L (or Switch Server) in Home: swap to Server first; the menu then
   // opens from Server's picker.
@@ -204,13 +207,16 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
     if (modeForSpot(currentSpot(), useNavModeStore.getState().mode) === 'home') swapNavMode({ animate: false })
   }, [switcherOpen, oneServer])
 
-  // A swap: the new group (and the picker) slide in.
+  // A swap: this bar's cards swing and its new group (and picker) slide in,
+  // before it paints. A bar that appears mid-swap (the page's own) joins in.
   const shownMode = useRef(mode)
+  useLayoutEffect(() => {
+    playNavArrival(group.current, { joining: true })
+  }, [])
   useLayoutEffect(() => {
     if (shownMode.current === mode) return
     shownMode.current = mode
-    const g = group.current
-    playNavArrival([g, g?.parentElement?.querySelector(':scope > [data-server-switcher]') ?? null])
+    playNavArrival(group.current)
   }, [mode])
 
   const isMac = isMacPlatform()
@@ -262,7 +268,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
       {!homeNow && <NavPeopleMore />}
       {/* Agents and Chats have TopBar's own title (the room); every other
           bar names its page. */}
-      {(settingsOpen || !isRoomPage(page)) && <NavTitle leaf={navTabWords(spot).name} />}
+      {(settingsOpen || !isRoomPage(page)) && <NavTitle leaf={navTabWords(pageSpot).name} />}
     </>
   )
 }

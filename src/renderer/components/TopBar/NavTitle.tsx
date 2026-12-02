@@ -52,7 +52,8 @@ function useClearOfClusters(ref: React.RefObject<HTMLDivElement | null>): void {
       const right = bar.lastElementChild
       let leftEnd = -Infinity
       for (const c of Array.from(left?.children ?? [])) {
-        if (c === el || c.contains(el)) continue
+        // A swap's fading copy of the old group (nav-swap-motion.ts) isn't the bar.
+        if (c === el || c.contains(el) || c.hasAttribute('data-nav-ghost')) continue
         const r = c.getBoundingClientRect()
         if (r.width > 0) leftEnd = Math.max(leftEnd, r.right)
       }

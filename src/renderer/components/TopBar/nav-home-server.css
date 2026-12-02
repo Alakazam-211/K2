@@ -101,6 +101,12 @@ html[data-style="glass"][data-scheme="light"] [data-nav-card] {
 html[data-style="glass"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 37%; }
 html[data-style="glass"][data-scheme="light"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 22%; }
 
+/* Mid-swap (nav-swap-motion.ts): the card on top follows the swing, not the
+   mode, and changes once, where the cards cross. Never a keyframe. */
+[data-nav-toggle][data-nav-swap-front] [data-nav-card] { z-index: 1; }
+[data-nav-toggle][data-nav-swap-front="home"] [data-nav-card="home"],
+[data-nav-toggle][data-nav-swap-front="server"] [data-nav-card="server"] { z-index: 2; }
+
 @media (prefers-reduced-motion: reduce) {
   [data-nav-card] { transition: none; }
 }

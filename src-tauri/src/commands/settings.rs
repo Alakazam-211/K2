@@ -107,6 +107,14 @@ fn find_cli_script() -> Option<PathBuf> {
     find_cli_script_named("k2")
 }
 
+/// Text for inside an AppleScript string ("..."): a backslash or a quote
+/// in it (a brand's product name may hold one) can't end the string.
+/// Text with neither comes back as it went in.
+#[cfg(all(not(windows), not(target_os = "linux")))]
+fn applescript_text(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 /// Why a build that puts no command on PATH (`[install] path_links` off,
 /// the preview beside K2) installs none.
 #[cfg(all(not(windows), not(target_os = "linux")))]
@@ -749,8 +757,12 @@ fn cli_install_system_now() -> Result<String, String> {
                 .args([
                     "-e",
                     &format!(
-                        "do shell script \"mkdir -p {}\" with prompt \"K2 needs to create /usr/local/bin to install its command-line tool.\" with administrator privileges",
-                        bin_dir.display()
+                        "do shell script \"mkdir -p {}\" with prompt \"{}\" with administrator privileges",
+                        bin_dir.display(),
+                        applescript_text(&format!(
+                            "{} needs to create /usr/local/bin to install its command-line tool.",
+                            k2_client::brand::PRODUCT_NAME
+                        ))
                     ),
                 ])
                 .output()
@@ -778,12 +790,15 @@ fn cli_install_system_now() -> Result<String, String> {
             .map(|shim| format!(" && ln -sf '{}' '{}'", shim.display(), CLI_LEGACY_SYMLINK_PATH))
             .unwrap_or_default();
         let script = format!(
-            "do shell script \"ln -sf '{}' '{}'{}\" with prompt \"{} needs to install the {} command-line tool in /usr/local/bin.\" with administrator privileges",
+            "do shell script \"ln -sf '{}' '{}'{}\" with prompt \"{}\" with administrator privileges",
             target.display(),
             CLI_SYMLINK_PATH,
             legacy_ln,
-            k2_client::brand::PRODUCT_NAME,
-            ci::CLI_NAME
+            applescript_text(&format!(
+                "{} needs to install the {} command-line tool in /usr/local/bin.",
+                k2_client::brand::PRODUCT_NAME,
+                ci::CLI_NAME
+            ))
         );
         let output = k2_client::bg_proc::command("osascript")
             .args(["-e", &script])
@@ -859,8 +874,12 @@ pub fn cli_uninstall() -> Result<(), String> {
             return Ok(());
         }
         let paths = left.iter().map(|p| format!("'{}'", p.display())).collect::<Vec<_>>().join(" ");
+        let prompt = applescript_text(&format!(
+            "{} needs to remove its command-line tool from /usr/local/bin.",
+            k2_client::brand::PRODUCT_NAME
+        ));
         let script = format!(
-            "do shell script \"rm -f {paths}\" with prompt \"K2 needs to remove its command-line tool from /usr/local/bin.\" with administrator privileges"
+            "do shell script \"rm -f {paths}\" with prompt \"{prompt}\" with administrator privileges"
         );
         let output = k2_client::bg_proc::command("osascript")
             .args(["-e", &script])

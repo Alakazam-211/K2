@@ -47,9 +47,11 @@ echo "LSMs: $(cat /sys/kernel/security/lsm)"
 # the helper's own record says which programs it loaded.
 kernel_checks_line() {
     local when="$1" pins progs="" devs="" rec
-    pins="$(sudo ls /sys/fs/bpf/k2 2>/dev/null | tr '\n' ' ')"
+    # Nothing pinned (the checks off) or no k2b_* program is a normal answer,
+    # not a failure: pipefail would otherwise end the run here (exit 2, silent).
+    pins="$(sudo ls /sys/fs/bpf/k2 2>/dev/null | tr '\n' ' ' || true)"
     if command -v bpftool >/dev/null; then
-        progs="$(sudo bpftool prog show 2>/dev/null | grep -oE 'name k2b_[a-z_]+' | sed 's/^name //' | sort | tr '\n' ' ')"
+        progs="$(sudo bpftool prog show 2>/dev/null | grep -oE 'name k2b_[a-z_]+' | sed 's/^name //' | sort | tr '\n' ' ' || true)"
         devs="$(sudo bpftool cgroup tree /sys/fs/cgroup/k2agents.slice 2>/dev/null | grep -c 'k2b_dev' || true)"
     fi
     rec="$(sudo cat /var/lib/k2-root-helper/agentbadge 2>/dev/null | python3 -c 'import json,sys

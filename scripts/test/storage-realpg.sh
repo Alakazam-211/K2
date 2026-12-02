@@ -23,5 +23,5 @@ grep -vE "^\s+(Compiling|Downloaded|Downloading)" "$LOG/pg.log" | tail -120
 ran=$(grep -oE "test result: ok\. [0-9]+ passed" "$LOG/pg.log" | grep -oE "[0-9]+" | head -1)
 ran=${ran:-0}
 echo "storage-realpg: unit exit $u, real-pg exit $r, real-pg tests passed: $ran"
-[ "$ran" -ge 2 ] || { echo "storage-realpg: the real-Postgres tests did not all run" >&2; exit 1; }
+[ "$ran" -ge 4 ] || { echo "storage-realpg: the real-Postgres tests did not all run" >&2; exit 1; }
 exit $((u | r))

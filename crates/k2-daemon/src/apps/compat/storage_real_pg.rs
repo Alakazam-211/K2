@@ -988,3 +988,89 @@ async fn real_pg_storage_import() {
     assert!(bad.errors.iter().any(|e| e.contains("401")), "{:?}", bad.errors);
     drop(srv);
 }
+
+/// A customer's App (0.46.20). The door's login is `<db>_authenticator`:
+/// NOINHERIT, a member of the three roles, no USAGE on `storage` of its
+/// own. `k2 app storage status` read the schema as that bare login and was
+/// refused ("permission denied for schema storage"); it switches to
+/// service_role now, as every storage call does, and answers the App's
+/// owner. And a database that refuses the import's writes fails the import
+/// at once, with the database's words, never a silent `running` or a pile
+/// of per-object failures.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "runs only with REALPG_STORAGE=1 and Postgres binaries (a Linux compute job)"]
+async fn real_pg_storage_status_and_import_refusals() {
+    use super::storage_import::{self as imp, Opts, Source};
+    use crate::compute_routes::Who;
+    use k2_core::published_services as ps;
+    let _home = crate::test_support::TempHome::new();
+    let srv = Server::start();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let app = format!("stat{tag}");
+    let db = "st_status";
+    storage_app(&srv, &app, db, false).await;
+
+    // The fixture is the customer's shape: the bare login can't look into
+    // `storage` at all.
+    let mut bare = super::storage_pg::connect(&srv.target(&format!("{db}_authenticator"), db)).await.expect("the door's login");
+    let e = bare.client().query_one("SELECT to_regclass('storage.objects')", &[]).await.expect_err("the bare login has no USAGE on storage");
+    assert!(format!("{e:?}").contains("permission denied for schema storage"), "{e:?}");
+    bare.discard();
+
+    // The App in K2's records, owned by a workspace; the owner asks.
+    k2_core::db::init_for_tests();
+    {
+        let h = k2_core::db::shared();
+        let conn = h.lock();
+        let ws = format!("ws-{app}");
+        conn.execute("INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)", rusqlite::params![ws, format!("/tmp/k2-{app}")]).unwrap();
+        let svc = ps::insert(&conn, &ws, &app, ps::CMD_APP_SENTINEL, "/tmp/k2-stat-app", 0, ps::EXPOSE_LOCAL, ps::DESIRED_STOPPED, ps::KIND_CMD, "").unwrap();
+        k2_core::deploy::store::insert_app(
+            &conn,
+            &k2_core::deploy::store::NewApp { app_id: &app, service_id: &svc.id, seed_id: None, owner_workspace: &ws, isolation: "container", memory_limit_bytes: None, front_port: 0, created_by: "owner" },
+        )
+        .unwrap();
+    }
+    let params: HashMap<String, String> = [("app".to_string(), app.clone())].into();
+    let v = super::storage_routes::handle(super::storage_routes::ROUTE_STATUS, &Who::Owner, b"", &params)
+        .unwrap_or_else(|e| panic!("storage status as the App's owner: {} {} {}", e.status, e.code, e.hint));
+    assert_eq!((v["on"].clone(), v["schema"].clone()), (json!(true), json!(true)), "{v}");
+    let ids: Vec<&str> = v["buckets"].as_array().expect("buckets").iter().filter_map(|b| b["id"].as_str()).collect();
+    assert!(ids.contains(&"photos") && ids.contains(&"avatars"), "the App's buckets, read as service_role: {v}");
+
+    // The import: a source with three objects, a database that refuses
+    // the rows (service_role lost its writes on storage.objects).
+    let ctx = super::storage_ops::Ctx {
+        app_id: app.clone(),
+        target: super::storage_bind::authenticator_target(&test_seams::config(&app).flatten().expect("config")).expect("target"),
+        bytes: super::storage_bytes::ByteStore::for_app(&app),
+    };
+    let m: MockRef = Default::default();
+    {
+        let mut g = m.lock().unwrap();
+        g.key = "src-key".into();
+        g.buckets = vec![json!({"id": "photos", "name": "photos", "public": false, "file_size_limit": null, "allowed_mime_types": null})];
+        for i in 0..3 {
+            g.objects.insert(("photos".into(), format!("org/p{i}.jpg")), src_obj(format!("bytes {i}").into_bytes(), "2026-03-04T05:06:07.000Z"));
+        }
+    }
+    let base = mock_source(m.clone()).await;
+    let src = Source { base, key: "src-key".into() };
+    srv.su(db, "REVOKE INSERT, UPDATE ON storage.objects FROM service_role").await;
+    let s = imp::run_guarded(ctx.clone(), src.clone(), Opts { buckets: vec![], concurrency: 1 }).await.expect("a run");
+    assert_eq!(s.status, "failed", "a refused write fails the import: {s:?}");
+    assert_eq!(s.copied, 0, "{s:?}");
+    let last = s.errors.last().cloned().unwrap_or_default();
+    assert!(last.contains("the App's database refused the write") && last.contains("permission denied for table objects"), "{s:?}");
+    assert_eq!(m.lock().unwrap().downloads, 1, "the run stops at the first refused write, not after every object");
+    let shown = imp::shown_state(&app).expect("a state");
+    assert_eq!((shown.status.as_str(), shown.errors.last()), ("failed", Some(&last)), "import-status says failed and why");
+
+    // A database that refuses the schema itself: failed, with its words.
+    srv.su(db, "REVOKE USAGE ON SCHEMA storage FROM service_role").await;
+    let s = imp::run_guarded(ctx.clone(), src.clone(), Opts { buckets: vec![], concurrency: 1 }).await.expect("a run");
+    assert_eq!(s.status, "failed", "{s:?}");
+    assert!(s.errors.iter().any(|e| e.contains("permission denied for schema storage")), "{s:?}");
+    assert!(!imp::is_running(&app));
+    drop(srv);
+}

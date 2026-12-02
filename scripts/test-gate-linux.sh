@@ -90,6 +90,7 @@ ALLOWLIST=(
   "apps::compat::storage_real_pg::real_pg_storage_door" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
   "apps::compat::storage_real_pg::real_pg_storage_import" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
   "apps::compat::storage_real_pg::real_pg_storage_render" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_real_pg::real_pg_storage_status_and_import_refusals" # REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
   "apps::db_connect::real_pg_connect::real_pg_connect_end_to_end" # REALPG_CONNECT=1 and Postgres binaries (it makes its own server)
   "apps::db_connect::real_pg_switch::real_pg_switch_and_rollback" # REALPG_SWITCH=1 and Postgres binaries (it makes its own two servers)
   "apps::db_door::real_pg_door::real_pg_door_end_to_end" # REALPG_DOOR=1, psycopg and Postgres binaries (it makes its own server)

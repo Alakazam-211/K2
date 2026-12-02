@@ -90,7 +90,7 @@ fn param<'a>(p: &'a HashMap<String, String>, k: &str) -> Option<&'a str> {
 fn status(who: &Who, p: &HashMap<String, String>) -> R<J> {
     need_build(who)?;
     let row = app_for(who, param(p, "app"))?;
-    let import = storage_import::read_state(&row.app_id);
+    let import = storage_import::shown_state(&row.app_id);
     let Some(cfg) = storage_bind::config(&row.app_id) else {
         return Ok(json!({ "app": row.app_id, "on": false, "hint": format!("{CLI_NAME} app compat on {} --db <db>", row.app_id), "import": import }));
     };
@@ -215,7 +215,7 @@ fn import(who: &Who, body: &[u8]) -> R<J> {
             let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
             match rt {
                 Ok(rt) => {
-                    if let Err(e) = rt.block_on(storage_import::run(ctx, src, opts)) {
+                    if let Err(e) = rt.block_on(storage_import::run_guarded(ctx, src, opts)) {
                         k2_core::log_debug!("[storage] import for {app}: {e}");
                     }
                 }
@@ -231,7 +231,7 @@ fn import(who: &Who, body: &[u8]) -> R<J> {
 fn import_status(who: &Who, p: &HashMap<String, String>) -> R<J> {
     need_build(who)?;
     let row = app_for(who, param(p, "app"))?;
-    Ok(json!({ "app": row.app_id, "running": storage_import::is_running(&row.app_id), "state": storage_import::read_state(&row.app_id) }))
+    Ok(json!({ "app": row.app_id, "running": storage_import::is_running(&row.app_id), "state": storage_import::shown_state(&row.app_id) }))
 }
 
 /// `--from` is the project's https URL, for import and verify alike: an

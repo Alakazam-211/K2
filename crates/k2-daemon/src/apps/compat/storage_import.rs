@@ -29,9 +29,21 @@
 //!   bytes on disk, and copies what changed or is new. A large object cut
 //!   off mid-transfer resumes from its partial file with `Range`.
 //! - **Progress** is `import/state.json` (`k2 app storage import-status`).
-//!   Transient source errors (429, 5xx, a dropped connection) are retried
-//!   with backoff; an object that still fails is counted and named, and
-//!   the run goes on.
+//!   Transient source errors (429, 5xx, a dropped connection, a timeout)
+//!   are retried with bounded backoff; an object that still fails, or that
+//!   the source doesn't have (404), is counted and named, and the run goes
+//!   on. A refusal no other object would get past stops the run at once,
+//!   `failed` with the reason in `errors`: the source refusing the key
+//!   (400, 401, 403) or the App's database refusing a write.
+//! - **Every source request** is one daemon log line: the method, the path
+//!   (an object's name left out: it is the App's content), the header
+//!   names sent (never a value) and the answer. Both `apikey` and
+//!   `Authorization: Bearer` go on every request; Supabase Storage refuses
+//!   a request without the second (400 "headers must have required
+//!   property 'authorization'").
+//! - **A run that ended without saying so** (the daemon stopped, the
+//!   worker died) is shown as `interrupted`, never `running` forever; a
+//!   rerun carries on.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -55,6 +67,18 @@ const TRIES: u32 = 5;
 /// The most errors kept in the state file.
 const MAX_ERRORS: usize = 50;
 pub const DEFAULT_CONCURRENCY: usize = 8;
+/// The longest one JSON call to the source (a bucket list, an object list
+/// page) may take, start to end. Downloads have the client's idle timeout.
+const JSON_TIMEOUT: Duration = Duration::from_secs(60);
+/// The headers every source request carries (names only: what the log says).
+pub const AUTH_HEADERS: [&str; 2] = ["apikey", "authorization"];
+/// The source refused the key or the request (400, 401, 403): every other
+/// request would be refused the same way, so the run stops.
+pub const SOURCE_REFUSED: &str = "SourceRefused";
+/// The App's database refused a write: the run stops.
+pub const DATABASE_REFUSED: &str = "ImportDatabaseError";
+/// `status` of a run that ended without writing its end.
+pub const INTERRUPTED: &str = "interrupted";
 
 /// The source: a Supabase project's URL and its service-role key.
 #[derive(Clone)]
@@ -174,6 +198,19 @@ pub fn read_state(app_id: &str) -> Option<State> {
     serde_json::from_str(&std::fs::read_to_string(state_path(app_id)).ok()?).ok()
 }
 
+/// The state as the CLI shows it: a file that still says `running` while
+/// no run is live in this daemon is a run that ended without writing its
+/// end (the daemon stopped, or its worker died). It reads `interrupted`,
+/// with what to do, never `running` forever.
+pub fn shown_state(app_id: &str) -> Option<State> {
+    let mut s = read_state(app_id)?;
+    if s.status == "running" && !is_running(app_id) {
+        s.status = INTERRUPTED.into();
+        s.errors.push(format!("the import stopped before it finished: run {CLI_NAME} app storage import again; it carries on where it stopped"));
+    }
+    Some(s)
+}
+
 fn write_state(app_id: &str, s: &State) {
     let p = state_path(app_id);
     let _ = std::fs::create_dir_all(dir(app_id));
@@ -242,21 +279,62 @@ fn retryable(s: reqwest::StatusCode) -> bool {
     s.as_u16() == 429 || s.is_server_error()
 }
 
+/// A refusal of the key or the request itself: no other request would
+/// get past it.
+fn refuses_the_run(s: reqwest::StatusCode) -> bool {
+    matches!(s.as_u16(), 400 | 401 | 403)
+}
+
 async fn backoff(try_no: u32) {
     tokio::time::sleep(Duration::from_millis(250u64 << try_no.min(6))).await;
+}
+
+/// A request to the source with both of Supabase Storage's credentials:
+/// `apikey` and `Authorization: Bearer` (its API refuses a request
+/// without the second). Every source request is built here.
+fn authed(c: &reqwest::Client, src: &Source, method: reqwest::Method, url: &str) -> reqwest::RequestBuilder {
+    c.request(method, url).header(AUTH_HEADERS[0], &src.key).bearer_auth(&src.key)
+}
+
+/// One daemon log line per source request: method, path, the header
+/// names sent (never a value) and the answer.
+fn log_src(method: &reqwest::Method, path: &str, extra: &[&str], answer: &str) {
+    let mut names: Vec<&str> = AUTH_HEADERS.to_vec();
+    names.extend_from_slice(extra);
+    k2_core::log_debug!("[storage] import source: {method} /storage/v1{path} headers=[{}] -> {answer}", names.join(","));
+}
+
+/// The source's refusal as the run's error: the status and the start of
+/// what it said (Supabase's JSON names the reason; it carries no key).
+fn source_refused(shown: &str, st: reqwest::StatusCode, text: &str) -> StorageError {
+    let said: String = text.chars().take(300).collect();
+    let msg = format!("{shown}: HTTP {st}: {said}");
+    if refuses_the_run(st) {
+        StorageError::new(503, SOURCE_REFUSED, "source_refused", format!("the source refused the import: {msg}"))
+    } else {
+        StorageError::unavailable(msg)
+    }
 }
 
 /// A JSON call to the source, retried.
 async fn src_json(c: &reqwest::Client, src: &Source, method: reqwest::Method, path: &str, body: Option<&Value>) -> SResult<Value> {
     let url = format!("{}/storage/v1{path}", src.base);
     let shown = shown_url(&url);
+    let extra: &[&str] = if body.is_some() { &["content-type"] } else { &[] };
     let mut last = String::new();
     for t in 0..TRIES {
-        let mut rq = c.request(method.clone(), &url).header("apikey", &src.key).bearer_auth(&src.key);
+        let mut rq = authed(c, src, method.clone(), &url).timeout(JSON_TIMEOUT);
         if let Some(b) = body {
             rq = rq.header("Content-Type", "application/json").body(b.to_string());
         }
-        match rq.send().await {
+        // The transport error without its URL (a user name and password in
+        // the source URL never reach the log).
+        let sent = rq.send().await.map_err(reqwest::Error::without_url);
+        match &sent {
+            Ok(r) => log_src(&method, path, extra, r.status().as_str()),
+            Err(e) => log_src(&method, path, extra, &format!("no answer ({e})")),
+        }
+        match sent {
             Ok(r) if r.status().is_success() => {
                 let text = r.text().await.map_err(|e| StorageError::unavailable(format!("{shown}: {}", e.without_url())))?;
                 return serde_json::from_str(&text).map_err(|e| StorageError::unavailable(format!("{shown}: not JSON: {e}")));
@@ -266,7 +344,7 @@ async fn src_json(c: &reqwest::Client, src: &Source, method: reqwest::Method, pa
             Ok(r) => {
                 let st = r.status();
                 let text = r.text().await.unwrap_or_default();
-                return Err(StorageError::unavailable(format!("{shown}: HTTP {st}: {}", text.chars().take(300).collect::<String>())));
+                return Err(source_refused(&shown, st, &text));
             }
             Err(e) => last = format!("{shown}: {}", e.without_url()),
         }
@@ -322,17 +400,25 @@ pub async fn src_objects(c: &reqwest::Client, src: &Source, bucket: &str) -> SRe
 /// Download one object into `part` (resuming a partial file with Range).
 async fn fetch(c: &reqwest::Client, src: &Source, o: &SrcObject, part: &PathBuf) -> SResult<()> {
     let url = format!("{}/storage/v1/object/authenticated/{}/{}", src.base, enc_path(&o.bucket), enc_path(&o.name));
+    // The log names the bucket, not the object (its name is the App's content).
+    let logged = format!("/object/authenticated/{}/…", enc_path(&o.bucket));
     let mut last = String::new();
     for t in 0..TRIES {
         let have = tokio::fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
-        let mut rq = c.get(&url).header("apikey", &src.key).bearer_auth(&src.key);
+        let mut rq = authed(c, src, reqwest::Method::GET, &url);
         if have > 0 {
             rq = rq.header("Range", format!("bytes={have}-"));
         }
+        let extra: &[&str] = if have > 0 { &["range"] } else { &[] };
         let mut resp = match rq.send().await {
-            Ok(r) => r,
+            Ok(r) => {
+                log_src(&reqwest::Method::GET, &logged, extra, r.status().as_str());
+                r
+            }
             Err(e) => {
-                last = format!("{}", e.without_url());
+                let e = e.without_url();
+                log_src(&reqwest::Method::GET, &logged, extra, &format!("no answer ({e})"));
+                last = format!("{e}");
                 backoff(t).await;
                 continue;
             }
@@ -349,7 +435,16 @@ async fn fetch(c: &reqwest::Client, src: &Source, o: &SrcObject, part: &PathBuf)
                 backoff(t).await;
                 continue;
             }
-            _ => return Err(StorageError::unavailable(format!("{}/{}: HTTP {st}", o.bucket, o.name))),
+            // Supabase answers a missing object with HTTP 400 and the real
+            // status in the body: that one is this object's failure only.
+            _ => {
+                let text = resp.text().await.unwrap_or_default();
+                let missing = st.as_u16() == 404 || text.contains("\"statusCode\":\"404\"");
+                if missing {
+                    return Err(StorageError::unavailable(format!("{}/{}: HTTP {st}: not at the source", o.bucket, o.name)));
+                }
+                return Err(source_refused(&format!("{}/{}", o.bucket, o.name), st, &text));
+            }
         };
         let mut f = tokio::fs::OpenOptions::new()
             .create(true)
@@ -412,6 +507,21 @@ fn part_path(app_id: &str, o: &SrcObject) -> PathBuf {
     dir(app_id).join("partial").join(format!("{}.part", &h[..32]))
 }
 
+/// A write the App's database (or the byte store) refused: the run stops,
+/// with the database's own words. An object name the door would refuse
+/// stays that object's failure.
+fn database_refused(bucket: &str, name: &str, e: StorageError) -> StorageError {
+    if e.code == "InvalidKey" {
+        return e;
+    }
+    StorageError::new(503, DATABASE_REFUSED, "database_refused", format!("{bucket}/{name}: the App's database refused the write: {} ({})", e.message, e.code))
+}
+
+/// Does this error stop the whole run (not only its object)?
+fn stops_the_run(e: &StorageError) -> bool {
+    e.code == SOURCE_REFUSED || e.code == DATABASE_REFUSED
+}
+
 /// Copy, check and place one object. Returns its ledger line.
 async fn copy_one(c: &reqwest::Client, src: &Source, ctx: &Ctx, o: &SrcObject) -> SResult<Done> {
     let part = part_path(&ctx.app_id, o);
@@ -456,7 +566,7 @@ async fn copy_one(c: &reqwest::Client, src: &Source, ctx: &Ctx, o: &SrcObject) -
         updated_at: o.updated_at.clone(),
     };
     let (size, md5, sha) = (staged.size, staged.md5_hex.clone(), staged.sha256_hex.clone());
-    let (id, version) = ops::put_imported(ctx, &mut staged, &imp).await?;
+    let (id, version) = ops::put_imported(ctx, &mut staged, &imp).await.map_err(|e| database_refused(&o.bucket, &o.name, e))?;
     Ok(Done {
         bucket: o.bucket.clone(),
         name: o.name.clone(),
@@ -495,6 +605,9 @@ pub async fn run(ctx: Ctx, src: Source, opts: Opts) -> SResult<State> {
     let state = Arc::new(Mutex::new(State { from: shown_url(&src.base), status: "running".into(), started_at: k2_core::deploy::now(), ..Default::default() }));
     write_state(&app, &state.lock().unwrap_or_else(|e| e.into_inner()));
     let r = run_inner(&ctx, &src, &opts, &state).await;
+    // The log names the kind of refusal, not its words (they can name an
+    // object, which is the App's content); import-status has the words.
+    let why = r.as_ref().err().map(|e| format!(": {} (the reason is in import-status)", e.code)).unwrap_or_default();
     let mut s = state.lock().unwrap_or_else(|e| e.into_inner()).clone();
     s.finished_at = Some(k2_core::deploy::now());
     match r {
@@ -506,7 +619,37 @@ pub async fn run(ctx: Ctx, src: Source, opts: Opts) -> SResult<State> {
         }
     }
     write_state(&app, &s);
+    k2_core::log_debug!(
+        "[storage] import for {app}: {} (buckets {}, planned {}, copied {}, skipped {}, failed {}){}",
+        s.status,
+        s.buckets,
+        s.planned,
+        s.copied,
+        s.skipped,
+        s.failed,
+        why
+    );
     Ok(s)
+}
+
+/// [`run`] as the route starts it, on a task of its own: a worker that
+/// dies part way still ends the run, `failed`, in the state file (never
+/// `running` with nobody behind it).
+pub async fn run_guarded(ctx: Ctx, src: Source, opts: Opts) -> SResult<State> {
+    let app = ctx.app_id.clone();
+    match tokio::spawn(run(ctx, src, opts)).await {
+        Ok(r) => r,
+        Err(e) => {
+            let why = if e.is_panic() { "the import's worker stopped unexpectedly" } else { "the import was cancelled" };
+            let mut s = read_state(&app).unwrap_or_default();
+            s.status = "failed".into();
+            s.finished_at = Some(k2_core::deploy::now());
+            s.errors.push(why.to_string());
+            write_state(&app, &s);
+            k2_core::log_debug!("[storage] import for {app}: failed: {why}");
+            Err(StorageError::internal(why))
+        }
+    }
 }
 
 async fn run_inner(ctx: &Ctx, src: &Source, opts: &Opts, state: &Arc<Mutex<State>>) -> SResult<()> {
@@ -522,7 +665,7 @@ async fn run_inner(ctx: &Ctx, src: &Source, opts: &Opts, state: &Arc<Mutex<State
         let public = b.get("public").and_then(Value::as_bool).unwrap_or(false);
         let limit = b.get("file_size_limit").and_then(Value::as_i64);
         let mimes: Option<Vec<String>> = b.get("allowed_mime_types").and_then(|m| serde_json::from_value(m.clone()).ok());
-        ops::put_bucket(ctx, id, name, public, limit, mimes).await?;
+        ops::put_bucket(ctx, id, name, public, limit, mimes).await.map_err(|e| database_refused("bucket", id, e))?;
         objects.extend(src_objects(&c, src, id).await?);
     }
     let ledger = read_ledger(&ctx.app_id);
@@ -550,11 +693,13 @@ async fn run_inner(ctx: &Ctx, src: &Source, opts: &Opts, state: &Arc<Mutex<State
     ));
     let n = opts.concurrency.clamp(1, 32);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // The refusal that stopped the run (the source's key, the database).
+    let fatal: Arc<Mutex<Option<StorageError>>> = Default::default();
     // Borrowed by every copy's future (each `async move` takes the reference).
     let rows = &rows;
     futures_util::stream::iter(objects)
         .for_each_concurrent(n, |o| {
-            let (c, ledger_file, state, stop) = (c.clone(), ledger_file.clone(), state.clone(), stop.clone());
+            let (c, ledger_file, state, stop, fatal) = (c.clone(), ledger_file.clone(), state.clone(), stop.clone(), fatal.clone());
             let prev = ledger.get(&(o.bucket.clone(), o.name.clone())).cloned();
             async move {
                 if stop.load(std::sync::atomic::Ordering::SeqCst) {
@@ -597,6 +742,16 @@ async fn run_inner(ctx: &Ctx, src: &Source, opts: &Opts, state: &Arc<Mutex<State
                             push_err(&mut s, e.message);
                         }
                     }
+                    Err(e) if stops_the_run(&e) => {
+                        // Every other object would be refused the same way:
+                        // stop every copy; the run fails with this reason.
+                        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                        state.lock().unwrap_or_else(|e| e.into_inner()).failed += 1;
+                        let mut f = fatal.lock().unwrap_or_else(|e| e.into_inner());
+                        if f.is_none() {
+                            *f = Some(e);
+                        }
+                    }
                     Err(e) => {
                         // A copy that failed its check starts clean next time.
                         if e.code == "InvalidRequest" {
@@ -614,7 +769,11 @@ async fn run_inner(ctx: &Ctx, src: &Source, opts: &Opts, state: &Arc<Mutex<State
             }
         })
         .await;
-    Ok(())
+    let first = fatal.lock().unwrap_or_else(|e| e.into_inner()).take();
+    match first {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
 }
 
 fn push_err(s: &mut State, e: String) {
@@ -793,6 +952,103 @@ mod tests {
         let e = src_buckets(&c, &src).await.expect_err("nothing answers");
         assert!(e.message.starts_with("the source kept failing: "), "{}", e.message);
         assert!(!e.message.contains("hunter2") && !e.message.contains("svc:"), "{}", e.message);
+    }
+
+    /// A loopback source that answers like Supabase Storage: 400 "headers
+    /// must have required property 'authorization'" to a request without
+    /// `Authorization`, 401 to a wrong key, `[]` to `apikey` + `Bearer`.
+    /// Returns its URL and a count of the requests it saw.
+    fn supabase_like_source(conns: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen2 = seen.clone();
+        let srv = std::thread::spawn(move || {
+            for _ in 0..conns {
+                let (mut s, _) = l.accept().unwrap();
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap();
+                seen2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let head = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                let has = |l: &str| head.lines().any(|h| h.trim() == l);
+                let (status, body) = if !head.lines().any(|h| h.starts_with("authorization:")) {
+                    ("400 Bad Request", r#"{"statusCode":"400","error":"Error","message":"headers must have required property 'authorization'"}"#)
+                } else if has("apikey: the-key") && has("authorization: bearer the-key") {
+                    ("200 OK", "[]")
+                } else {
+                    ("401 Unauthorized", r#"{"statusCode":"403","error":"Unauthorized","message":"Invalid Compact JWS"}"#)
+                };
+                let out = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                s.write_all(out.as_bytes()).unwrap();
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), seen, srv)
+    }
+
+    /// Supabase Storage refuses a request with only `apikey` (400, a
+    /// customer's import). Every source request carries both `apikey` and
+    /// `Authorization: Bearer`.
+    #[tokio::test]
+    async fn every_source_request_sends_apikey_and_bearer() {
+        let (base, seen, srv) = supabase_like_source(2);
+        let src = Source { base: base.clone(), key: "the-key".into() };
+        let c = client(&src).expect("a test build reaches the loopback mock");
+        // The source really refuses a request with only apikey.
+        let only_apikey = c.get(format!("{base}/storage/v1/bucket")).header("apikey", "the-key").send().await.expect("an answer");
+        assert_eq!(only_apikey.status().as_u16(), 400);
+        assert!(only_apikey.text().await.unwrap().contains("required property 'authorization'"));
+        let b = src_buckets(&c, &src).await.unwrap_or_else(|e| panic!("the import's request was refused: {}", e.message));
+        assert!(b.is_empty());
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2);
+        srv.join().unwrap();
+        let built = authed(&c, &src, reqwest::Method::GET, "http://127.0.0.1:9/x").build().expect("a request");
+        assert_eq!(built.headers().get("apikey").and_then(|v| v.to_str().ok()), Some("the-key"));
+        assert_eq!(built.headers().get("authorization").and_then(|v| v.to_str().ok()), Some("Bearer the-key"));
+    }
+
+    /// A key the source refuses (a permanent 4xx) fails at once, by name,
+    /// with no retries; the error carries the source's words, never the key.
+    #[tokio::test]
+    async fn a_refused_key_fails_at_once_without_retries() {
+        let (base, seen, srv) = supabase_like_source(1);
+        let src = Source { base, key: "a-wrong-key".into() };
+        let c = client(&src).expect("a test build reaches the loopback mock");
+        let e = src_buckets(&c, &src).await.expect_err("a refused key is no bucket list");
+        srv.join().unwrap();
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1, "a permanent 4xx is not retried");
+        assert_eq!(e.code, SOURCE_REFUSED, "{}", e.message);
+        assert!(stops_the_run(&e));
+        assert!(e.message.contains("HTTP 401") && e.message.contains("Invalid Compact JWS"), "{}", e.message);
+        assert!(!e.message.contains("a-wrong-key"), "{}", e.message);
+    }
+
+    /// A state file left `running` with no live run (the daemon stopped
+    /// part way) reads `interrupted` with what to do, never `running`.
+    #[test]
+    fn a_run_nobody_is_behind_reads_interrupted() {
+        let _home = crate::test_support::TempHome::new();
+        let app = "left-running";
+        write_state(app, &State { from: "https://ref.supabase.co".into(), status: "running".into(), started_at: 1, ..Default::default() });
+        let s = shown_state(app).expect("a state");
+        assert_eq!(s.status, INTERRUPTED);
+        assert!(s.errors.last().is_some_and(|e| e.contains("app storage import again")), "{:?}", s.errors);
+        assert_eq!(read_state(app).expect("the file").status, "running", "only the view changes");
+        // A live run reads as it is.
+        running().lock().unwrap().insert(app.to_string());
+        assert_eq!(shown_state(app).expect("a state").status, "running");
+        running().lock().unwrap().remove(app);
+    }
+
+    /// A refusal from the App's database stops the run; an object name the
+    /// door refuses stays that object's failure.
+    #[test]
+    fn database_refusals_stop_the_run() {
+        let e = database_refused("photos", "a.jpg", StorageError::access_denied("permission denied for schema storage"));
+        assert!(stops_the_run(&e));
+        assert!(e.message.contains("permission denied for schema storage") && e.message.contains("photos/a.jpg"), "{}", e.message);
+        assert!(!stops_the_run(&database_refused("photos", "a#b", StorageError::invalid_key("a#b"))));
+        assert!(!stops_the_run(&StorageError::invalid_request("photos/x: MD5 a at the source, b copied")));
     }
 
     #[test]

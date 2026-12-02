@@ -200,18 +200,18 @@ fn short(e: &tokio_postgres::Error) -> String {
     }
 }
 
+/// The statements that make a transaction run as `role`: the role and its
+/// statement timeout, both local to it. Both names are fixed strings from
+/// [`DbRole`], never caller text.
+pub fn local_role_sql(role: DbRole) -> String {
+    format!("SET LOCAL ROLE {}; SET LOCAL statement_timeout = '{}'", role.name(), role.statement_timeout())
+}
+
 /// Begin a transaction as `caller`: the role, its statement timeout and
 /// the claims, all local to the transaction.
 pub async fn begin_as<'a>(conn: &'a mut Conn, caller: &Caller) -> SResult<Transaction<'a>> {
     let tx = conn.client().transaction().await.map_err(|e| StorageError::from_pg(&e))?;
-    // Both names are fixed strings from `DbRole`, never caller text.
-    tx.batch_execute(&format!(
-        "SET LOCAL ROLE {}; SET LOCAL statement_timeout = '{}'",
-        caller.role.name(),
-        caller.role.statement_timeout()
-    ))
-    .await
-    .map_err(|e| StorageError::from_pg(&e))?;
+    tx.batch_execute(&local_role_sql(caller.role)).await.map_err(|e| StorageError::from_pg(&e))?;
     let claims = caller.claims.to_string();
     let sub = caller.sub().unwrap_or("").to_string();
     tx.execute("SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)", &[&claims, &sub])
@@ -235,6 +235,15 @@ mod tests {
         assert_eq!(DbRole::Authenticated.statement_timeout(), "8s");
         assert_eq!(DbRole::Anon.statement_timeout(), "3s");
         assert_eq!(DbRole::Service.statement_timeout(), "0");
+    }
+
+    /// Every call switches to one of the three roles inside its
+    /// transaction: the authenticator itself holds no rights on `storage`.
+    #[test]
+    fn a_transaction_switches_to_the_callers_role() {
+        assert_eq!(local_role_sql(DbRole::Service), "SET LOCAL ROLE service_role; SET LOCAL statement_timeout = '0'");
+        assert_eq!(local_role_sql(DbRole::Authenticated), "SET LOCAL ROLE authenticated; SET LOCAL statement_timeout = '8s'");
+        assert_eq!(local_role_sql(DbRole::Anon), "SET LOCAL ROLE anon; SET LOCAL statement_timeout = '3s'");
     }
 
     #[test]

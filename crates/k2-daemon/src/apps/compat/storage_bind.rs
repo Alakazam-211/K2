@@ -82,15 +82,40 @@ pub async fn install_schema(db: &str) -> SResult<()> {
     Ok(())
 }
 
-/// Is the `storage` schema in `db`? (Read as the door's login.)
+/// Who the operator's checks run as (`k2 app storage status`, the
+/// import): `service_role`, switched to inside the transaction like every
+/// other storage call. Never the bare authenticator: it has no USAGE on
+/// `storage` (NOINHERIT, PostgREST's model), so a name lookup in that
+/// schema is refused ("permission denied for schema storage").
+pub fn operator_caller() -> super::storage_pg::Caller {
+    super::storage_pg::Caller::service("k2:status")
+}
+
+/// Is the `storage` schema in `db`? Read through the door's login as
+/// [`operator_caller`].
 pub async fn schema_present(t: &PgTarget) -> SResult<bool> {
     let mut conn = super::storage_pg::connect(t).await?;
-    let row = conn
-        .client()
+    let tx = super::storage_pg::begin_as(&mut conn, &operator_caller()).await?;
+    let row = tx
         .query_one("SELECT to_regclass('storage.objects') IS NOT NULL AND to_regclass('storage.buckets') IS NOT NULL", &[])
         .await
         .map_err(super::storage_pg::pgerr)?;
     Ok(row.get(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::storage_pg::DbRole;
+
+    /// The operator's checks switch to service_role, never stay the bare
+    /// authenticator (a customer's App: status and import refused with
+    /// "permission denied for schema storage").
+    #[test]
+    fn the_operator_checks_run_as_service_role() {
+        let c = super::operator_caller();
+        assert_eq!(c.role, DbRole::Service);
+        assert_eq!(c.claims["role"], "service_role");
+    }
 }
 
 #[cfg(test)]

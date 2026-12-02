@@ -907,6 +907,12 @@ async fn real_pg_reference_app_trial_end_to_end() {
         plain.status.starts_with("400") && plain.body.contains("\"code\":\"usage\"") && plain.body.contains("migrations can't set standard_conforming_strings"),
         &plain.body,
     );
+    let plain_left = b.su(
+        DST_PORT,
+        DB,
+        "SELECT to_regclass('public.plain_t') IS NULL AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120432%');",
+    );
+    c.check("T5: and nothing of the spelled-out migration applied", plain_left == "t", &plain_left);
     let scs = b.su(DST_PORT, DB, "SHOW standard_conforming_strings;");
     c.check("T5: standard_conforming_strings is still on after it", scs == "on", &scs);
     // A foreign key DEFERRABLE INITIALLY DEFERRED is Postgres's own check

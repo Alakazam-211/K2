@@ -25,6 +25,14 @@
   --bar-merge-cut-end: polygon(0 0, calc(100% - var(--chamfer-control)) 0, 100% var(--chamfer-control), 100% calc(100% - var(--chamfer-control)), calc(100% - var(--chamfer-control)) 100%, 0 100%);
 }
 
+/* ── The Home nav's bottom fade (Home/home-nav-foot.ts) ──────────────────
+   The list runs on under the group icons and fades behind them. The icon
+   row is 26px (4px top padding, 22px icons); Terminal's near-solid scrim
+   covers just the icons, so the list stays clear down to them. Tune live. */
+[data-style="terminal"] {
+  --home-nav-foot-fade: 22px;
+}
+
 /* ── Tab dividers ─────────────────────────────────────────────────────────
    Short dividers between tabs, the top bar's colour and size (a size smaller in
    a split pane's strip), the same rule as Glass. None beside the selected tab,

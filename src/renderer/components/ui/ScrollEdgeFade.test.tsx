@@ -15,6 +15,7 @@ import {
   SCROLL_EDGE_PX,
   solidAtBar,
   SCROLL_EDGE_TINT_VAR,
+  SCROLL_EDGE_BOTTOM_VAR,
   ScrollEdgeFrame,
   scrollEdges,
 } from './ScrollEdgeFade'
@@ -378,5 +379,47 @@ describe('as drawn: no backdrop outside Glass, Glass unchanged', () => {
       })),
     )
     expect(layers).toEqual(want)
+  })
+})
+
+// One frame (the Home nav's roster) runs its list on under a bar and fades
+// behind it: its bottom band takes its own height; every other frame, and
+// that frame's top band, keep SCROLL_EDGE_PX.
+describe('a bottom band of its own height', () => {
+  const bands = (container: HTMLElement): Record<string, HTMLElement> =>
+    Object.fromEntries(Array.from(container.querySelectorAll<HTMLElement>('[data-scroll-edges] > [data-scroll-edge]')).map((b) => [b.dataset.scrollEdge, b]))
+
+  it('only the bottom band takes the height asked for; the top keeps the shared height', () => {
+    const { container } = render(<ScrollEdgeFrame tint="var(--tile-fill)" bottomEdgeHeight="var(--foot, 26px)"><div /></ScrollEdgeFrame>)
+    const frame = container.querySelector('[data-scroll-edges]') as HTMLElement
+    expect(frame.hasAttribute('data-edge-bottom-height')).toBe(true)
+    expect(frame.style.getPropertyValue(SCROLL_EDGE_BOTTOM_VAR)).toBe('var(--foot, 26px)')
+    expect(frame.style.getPropertyValue(SCROLL_EDGE_TINT_VAR)).toBe('var(--tile-fill)')
+    // The marked frame's bottom band reads the height; nothing else does.
+    expect(ruleFor(SCROLL_EDGE_CSS, '[data-scroll-edges][data-edge-bottom-height]')).toBe(
+      `[data-scroll-edges][data-edge-bottom-height] > [data-scroll-edge="bottom"] { height: var(${SCROLL_EDGE_BOTTOM_VAR}); }`,
+    )
+    expect(SCROLL_EDGE_CSS.match(new RegExp(`var\\(${SCROLL_EDGE_BOTTOM_VAR}\\)`, 'g'))).toHaveLength(1)
+    expect(ruleFor(SCROLL_EDGE_CSS, '[data-scroll-edges] > [data-scroll-edge] {')).toContain(`height: ${SCROLL_EDGE_PX}px;`)
+    const { top, bottom } = bands(container)
+    expect(top.getAttribute('style')).toBeNull()
+    expect(bottom.getAttribute('style')).toBeNull()
+  })
+
+  it('a frame that asks for nothing is unchanged: not marked, no height, no scroller style', () => {
+    const { container } = render(<ScrollEdgeFrame scrollClassName="py-1"><div /></ScrollEdgeFrame>)
+    const frame = container.querySelector('[data-scroll-edges]') as HTMLElement
+    expect(frame.hasAttribute('data-edge-bottom-height')).toBe(false)
+    expect(frame.getAttribute('style')).toBeNull()
+    const list = container.querySelector('[data-scroll-edges-list]') as HTMLElement
+    expect(list.getAttribute('style')).toBeNull()
+    expect(list.className).toContain('py-1')
+  })
+
+  it('the scroller takes the inline style asked for (room at the end for a bar over the foot)', () => {
+    const { container } = render(<ScrollEdgeFrame scrollStyle={{ paddingBottom: 30, scrollPaddingBottom: 26 }}><div /></ScrollEdgeFrame>)
+    const list = container.querySelector('[data-scroll-edges-list]') as HTMLElement
+    expect(list.style.paddingBottom).toBe('30px')
+    expect(list.style.scrollPaddingBottom).toBe('26px')
   })
 })

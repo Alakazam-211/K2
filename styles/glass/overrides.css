@@ -44,6 +44,11 @@
   /* The Home | Server bar's picker, tabs and people pills: one height, so
      the necks between them are even (the right cluster's pills too). */
   --bar-pill-h: 31px;
+  /* The Home nav's bottom fade (Home/home-nav-foot.ts): the list runs on
+     under the group icons and fades behind them. 26px is the icon row (its
+     4px top padding and the 22px icons); more reaches above the icons.
+     Tune live. */
+  --home-nav-foot-fade: 26px;
 }
 
 /* Every rule below stops at a Garden root ([data-zen-root]): Gardens own

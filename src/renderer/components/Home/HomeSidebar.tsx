@@ -77,6 +77,7 @@ import { isGrokBotAddress } from '@/lib/grokbots'
 import { isHomeChatRow } from '@/lib/home-chat/address'
 import { HomeChatHomeRow } from '@/components/HomeChat/HomeChatRow'
 import { HomesSyncNote } from './HomesSyncNote'
+import { HOME_ICON_ROW_OVERLAP_STYLE, HOME_NAV_FOOT_FADE, HOME_NAV_SCROLL_STYLE } from './home-nav-foot'
 
 /** Avatar color for an agent on another server whose own color this
  *  computer doesn't know yet (`useHomeRowColor` is null). A known color
@@ -583,7 +584,13 @@ const HomeRowShells = memo(function HomeRowShells({ home }: { home: Home }): Rea
   const pinCount = rows.filter(isPinned).length
   const agentsCaption = pinCount > 0 || !!home.recentFirst
   return (
-    <ScrollEdgeFrame className="flex-1 min-h-0" scrollClassName="overflow-hidden py-1" tint={HOME_NAV_EDGE_TINT}>
+    <ScrollEdgeFrame
+      className="flex-1 min-h-0"
+      scrollClassName="overflow-hidden pt-1"
+      scrollStyle={HOME_NAV_SCROLL_STYLE}
+      tint={HOME_NAV_EDGE_TINT}
+      bottomEdgeHeight={HOME_NAV_FOOT_FADE}
+    >
       <div data-home-rows-shell="">
         {pinCount > 0 && <HomeRowCaption kind="pinned" />}
         {rows.map((row, idx) => {
@@ -653,15 +660,19 @@ export default function HomeSidebar(): React.JSX.Element {
       <HomesSyncNote />
 
       {/* Home roster. When it scrolls, its ends fade softly under the Home
-          picker and the bottom bar, as the Thread's do (Rosson 2026-11-14),
-          tinted with the nav's own fill. The sideways swipe moves it as one
-          strip with the group it heads to (groups/GroupSwipeSlide). */}
+          picker and the group icons, as the Thread's do (Rosson 2026-11-14),
+          tinted with the nav's own fill. Its stage runs on under the icon
+          row (home-nav-foot), so the bottom fade sits behind the icons, not
+          above them. The sideways swipe moves it as one strip with the
+          group it heads to (groups/GroupSwipeSlide). */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" data-home-list-stage="" data-group-swipe-stage="">
       <GroupSwipeStrip variant="nav" groupId={home.id} renderNeighbour={(g) => <HomeRowShells home={g} />}>
       <ScrollEdgeFrame
         className="flex-1 min-h-0"
-        scrollClassName="overflow-y-auto overflow-x-hidden py-1"
+        scrollClassName="overflow-y-auto overflow-x-hidden pt-1"
+        scrollStyle={HOME_NAV_SCROLL_STYLE}
         tint={HOME_NAV_EDGE_TINT}
+        bottomEdgeHeight={HOME_NAV_FOOT_FADE}
         testId="home-nav-list"
       >
         <div ref={listRef} className="relative" data-home-list="">
@@ -676,8 +687,10 @@ export default function HomeSidebar(): React.JSX.Element {
       {/* The footer, with no divider: the group icons on their own row,
           then Get started (the setup checklist; nothing while it is off,
           hidden or finished), then the ⌘K field and + (« is in the top
-          row). The list's own bottom edge fade (ScrollEdgeFrame)
-          runs out just above them, only while there is more below. The
+          row). The icon row is drawn over the foot of the list's stage
+          (pulled up by its own height, HOME_ICON_ROW_PX), so the list
+          scrolls on beneath the icons and its bottom fade sits behind them,
+          only while there is more below; nothing below the icons moves. The
           checklist stays a child of the nav's column, so its open list keeps
           its cap of 45% of the nav. (Zen Mode is the window's top-bar
           toggle, prd-zen-gardens-v1 G5/G6.) */}
@@ -689,7 +702,7 @@ export default function HomeSidebar(): React.JSX.Element {
           nothing jumps at either end; the button drops its own padding for
           them. With no Get started, one gap: the icon row lets the bar's
           padding be it. */}
-      <div className="flex flex-col px-3 pt-1 pb-2 has-[+[data-nav-footer]]:pb-0" data-home-footer="">
+      <div className="relative z-[1] flex flex-col px-3 pt-1 pb-2 has-[+[data-nav-footer]]:pb-0" style={HOME_ICON_ROW_OVERLAP_STYLE} data-home-footer="">
         <div className="flex justify-center no-drag" data-home-group-row="">
           <HomeGroupBar {...groups.bar} />
         </div>

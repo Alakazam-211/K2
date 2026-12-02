@@ -196,6 +196,8 @@ import { peekHostSelect, clearHostSelect, takeHostSelect } from '@/lib/home-pend
 import { LS_REMOTE_ROOMS_PREVIEW, readRemoteRoomsPreview, useRemoteRoomsPreviewStore } from '@/lib/remote-rooms-preview'
 import { homeRooms } from '@/stores/home-rooms'
 import { HOME_NAV_EDGE_TINT, HOME_SETUP_SLOT_CLASS, otherRowOpenTitle } from './HomeSidebar'
+import { HOME_ICON_ROW_PX } from './home-nav-foot'
+import { GROUP_BAR_TARGET_PX } from './groups/group-bar-look'
 import { TAB_STRIP_HEIGHT } from '@/lib/tab-strip'
 import { NAV_COLLAPSE_GAP_PX } from '@/components/Sidebar/SidebarCollapseButton'
 import { DRAWER_HEADER_BUTTON_CLASS, GLYPH_HEADER_BUTTON_CLASS } from '@/components/Layout/DrawerTabBarToggle'
@@ -517,6 +519,46 @@ describe('Home — the Agents page shell', () => {
     // Tinted with the nav tile's fill, never black.
     expect(frame.style.getPropertyValue('--k2-edge-tint')).toBe(HOME_NAV_EDGE_TINT)
     expect(HOME_NAV_EDGE_TINT).toBe('var(--tile-fill, var(--color-bg-surface))')
+  })
+
+  it('the roster runs on under the group icons: the icon row overlaps its stage, and the bottom fade sits behind the icons', () => {
+    const extra = useHomesStore.getState().createHome('Second')
+    try {
+      render(<Shell />)
+      const nav = homeSidebar()
+      const stage = nav.querySelector('[data-home-list-stage]') as HTMLElement
+      const footer = nav.querySelector('[data-home-footer]') as HTMLElement
+      // The icon row comes right after the stage and is pulled up over it by
+      // its own height (its 4px top padding and the 22px icons), drawn above
+      // the list's bands; the stage grows by as much, so nothing below moves.
+      expect(stage.nextElementSibling).toBe(footer)
+      expect(HOME_ICON_ROW_PX).toBe(4 + GROUP_BAR_TARGET_PX)
+      expect(HOME_ICON_ROW_PX).toBe(26)
+      expect(footer.style.marginTop).toBe(`-${HOME_ICON_ROW_PX}px`)
+      expect(footer.className.split(/\s+/)).toEqual(expect.arrayContaining(['relative', 'z-[1]', 'pt-1']))
+      // The list keeps that much room at its end (plus its own 4px), so the
+      // last row scrolls fully into view above the icons, and keyboard focus
+      // stays clear of them.
+      const frame = within(nav).getByTestId('home-nav-list')
+      const list = frame.querySelector(':scope > [data-scroll-edges-list]') as HTMLElement
+      expect(list.className.split(/\s+/)).toContain('pt-1')
+      expect(list.className.split(/\s+/)).not.toContain('py-1')
+      expect(list.style.paddingBottom).toBe(`${4 + HOME_ICON_ROW_PX}px`)
+      expect(list.style.scrollPaddingBottom).toBe(`${HOME_ICON_ROW_PX}px`)
+      // The bottom band reads the Style's token (the icon row by default);
+      // the top band keeps the shared height.
+      expect(frame.hasAttribute('data-edge-bottom-height')).toBe(true)
+      expect(frame.style.getPropertyValue('--k2-edge-bottom')).toBe('var(--home-nav-foot-fade, 26px)')
+      const band = (edge: string): HTMLElement => frame.querySelector(`:scope > [data-scroll-edge="${edge}"]`) as HTMLElement
+      expect(band('top').getAttribute('style')).toBeNull()
+      // The neighbouring group, drawn ahead of a swipe, lands looking the same.
+      const shell = nav.querySelector('[data-home-rows-shell]')?.closest('[data-scroll-edges]') as HTMLElement
+      expect(shell).toBeTruthy()
+      expect(shell.style.getPropertyValue('--k2-edge-bottom')).toBe('var(--home-nav-foot-fade, 26px)')
+      expect((shell.querySelector(':scope > [data-scroll-edges-list]') as HTMLElement).style.paddingBottom).toBe(`${4 + HOME_ICON_ROW_PX}px`)
+    } finally {
+      if (extra) useHomesStore.getState().deleteHome(extra)
+    }
   })
 
   it('with the setting off, clicking a row on another server switches through pickHost and lands on Home', async () => {

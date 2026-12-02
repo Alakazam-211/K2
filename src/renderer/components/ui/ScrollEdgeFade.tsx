@@ -47,6 +47,10 @@ export const DIALOG_EDGE_TINT = 'var(--tile-fill, var(--color-bg-surface))'
 /** The colour the bands tint with: the list's own surface. */
 export const SCROLL_EDGE_TINT_VAR = '--k2-edge-tint'
 
+/** A frame's own bottom band height (`bottomEdgeHeight`), on a frame marked
+ *  `data-edge-bottom-height`. */
+export const SCROLL_EDGE_BOTTOM_VAR = '--k2-edge-bottom'
+
 /** Which ends have more list beyond them. All three numbers are the
  *  scroller's own CSS px (scrollTop, clientHeight, scrollHeight), so app
  *  zoom (CSS `zoom` on <html>) scales them alike and no rect math is needed. */
@@ -104,6 +108,7 @@ ${FRAME} > [data-scroll-edges-list] { isolation: isolate; scroll-padding-block: 
 ${FRAME} > [data-scroll-edge] { position: absolute; left: 0; right: 0; height: ${SCROLL_EDGE_PX}px; z-index: 1; pointer-events: none; visibility: hidden; }
 ${band('top')} { top: 0; }
 ${band('bottom')} { bottom: 0; }
+${FRAME}[data-edge-bottom-height] > [data-scroll-edge="bottom"] { height: var(${SCROLL_EDGE_BOTTOM_VAR}); }
 ${FRAME}[data-edge-top="1"] > [data-scroll-edge="top"], ${FRAME}[data-edge-bottom="1"] > [data-scroll-edge="bottom"] { visibility: visible; }
 ${FRAME} > [data-scroll-edge] > span { position: absolute; inset: 0; pointer-events: none; }
 ${EDGES.map((e) => `${band(e)} > .k2-edge-tint { ${edgeTintCss(e, SCRIM_TINT_STOPS)} }`).join('\n')}
@@ -189,21 +194,31 @@ export interface ScrollEdgeFrameProps {
    *  blurred, a card is lighter than the tile, so the band showed as a
    *  lighter strip with a hard inner edge. Pair it with `heavy`. */
   blur?: boolean
+  /** The bottom band's height (a CSS length, e.g. a Style token) instead of
+   *  SCROLL_EDGE_PX; the top band keeps SCROLL_EDGE_PX. Its layers are in %,
+   *  so they keep their shape over the shorter band. */
+  bottomEdgeHeight?: string
+  /** Inline styles for the scroller (e.g. room at the end for a bar drawn
+   *  over the list's foot). */
+  scrollStyle?: CSSProperties
   testId?: string
   children: ReactNode
 }
 
 /** A scrolling list whose ends fade softly under the bars beside it. */
-export function ScrollEdgeFrame({ className, scrollClassName, tint, heavy = false, blur = true, testId, children }: ScrollEdgeFrameProps): JSX.Element {
+export function ScrollEdgeFrame({ className, scrollClassName, tint, heavy = false, blur = true, bottomEdgeHeight, scrollStyle, testId, children }: ScrollEdgeFrameProps): JSX.Element {
   const frame = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   useScrollEdges(frame, scroller, content)
-  const style = tint ? ({ [SCROLL_EDGE_TINT_VAR]: tint } as CSSProperties) : undefined
+  const style =
+    tint || bottomEdgeHeight
+      ? ({ ...(tint ? { [SCROLL_EDGE_TINT_VAR]: tint } : null), ...(bottomEdgeHeight ? { [SCROLL_EDGE_BOTTOM_VAR]: bottomEdgeHeight } : null) } as CSSProperties)
+      : undefined
   return (
-    <div ref={frame} className={cx('relative', className)} data-scroll-edges="" data-edge-heavy={heavy ? '' : undefined} data-edge-noblur={blur ? undefined : ''} data-testid={testId} style={style}>
+    <div ref={frame} className={cx('relative', className)} data-scroll-edges="" data-edge-heavy={heavy ? '' : undefined} data-edge-noblur={blur ? undefined : ''} data-edge-bottom-height={bottomEdgeHeight ? '' : undefined} data-testid={testId} style={style}>
       <style data-scroll-edge-styles="">{SCROLL_EDGE_CSS}</style>
-      <div ref={scroller} className={cx('absolute inset-0', scrollClassName)} data-scroll-edges-list="">
+      <div ref={scroller} className={cx('absolute inset-0', scrollClassName)} style={scrollStyle} data-scroll-edges-list="">
         <div ref={content}>{children}</div>
       </div>
       <ScrollEdgeFade edge="top" />

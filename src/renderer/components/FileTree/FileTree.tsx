@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
+import { memo, useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
@@ -36,16 +36,12 @@ import { resourceNameSlotWidth, treeNameSlotWidth } from './middleEllipsis'
 import { revealInFileManagerLabel, trashName } from '@/lib/reveal-label'
 import { isEditableTarget } from '@/lib/editable-target'
 import { FILES_SECTION_HEADER } from '@/components/WorkspacePanel/drawer-section'
+import {
+  TreeContext, collectVisiblePaths, createTreeContext, filterTreeEntries, sortEntriesFoldersFirst,
+  mergeListing, useTreeRow, withListing, type FileEntry, type TreeActions, type TreeView,
+} from './treeView'
+import { glyphWidthFromSample, textWidthFromSample } from './panelMeasure'
 
-// ── Types ────────────────────────────────────────────────────────────
-
-interface FileEntry {
-  name: string
-  path: string
-  isDirectory: boolean
-  size: number
-  modifiedAt: number
-}
 
 interface FileTreeProps {
   rootPath: string
@@ -57,17 +53,6 @@ interface FileTreeProps {
 function parentDir(path: string): string {
   const idx = path.lastIndexOf('/')
   return idx > 0 ? path.slice(0, idx) : '/'
-}
-
-/** Dirs before files, then locale-aware name order (Finder-ish). */
-function sortEntriesFoldersFirst(entries: FileEntry[]): FileEntry[] {
-  // Copy via slice (not spread) so a non-iterable never throws the opaque
-  // "Spread syntax requires ...iterable[Symbol.iterator]" WebKit/Bun error
-  // in the Files panel. Callers should pass normalizeFsReadDir output.
-  return entries.slice().sort((a, b) => {
-    if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
-    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-  })
 }
 
 
@@ -182,54 +167,11 @@ export function dirsToRefreshFromFsPaths(
   return Array.from(dirs)
 }
 
-/**
- * Check if a directory's subtree contains any entry matching the search query.
- * Only traverses already-cached directories (won't load new ones).
- * Used to keep a directory visible if any of its loaded descendants match.
- * Respects the showHiddenFiles toggle — hidden files don't count as matches.
- */
-function subtreeHasMatch(
-  dirPath: string,
-  query: string,
-  cache: Map<string, FileEntry[]>,
-  showHiddenFiles: boolean = true
-): boolean {
-  const entries = cache.get(dirPath)
-  if (!entries) return false
-  for (const entry of entries) {
-    if (!showHiddenFiles && entry.name.startsWith('.')) continue
-    if (entry.name.toLowerCase().includes(query)) return true
-    if (entry.isDirectory && subtreeHasMatch(entry.path, query, cache, showHiddenFiles)) return true
-  }
-  return false
-}
-
 /** POSIX-style dirname — returns the parent path, or '' if there is none. */
 function parentPath(p: string): string {
   const idx = p.lastIndexOf('/')
   if (idx <= 0) return ''
   return p.slice(0, idx)
-}
-
-/** Collect all visible paths in tree order for shift-click range selection. */
-function collectVisiblePaths(
-  rootPath: string,
-  cache: Map<string, FileEntry[]>,
-  expandedDirs: Set<string>
-): string[] {
-  const result: string[] = []
-  function walk(dirPath: string): void {
-    const entries = cache.get(dirPath)
-    if (!entries) return
-    for (const entry of entries) {
-      result.push(entry.path)
-      if (entry.isDirectory && expandedDirs.has(entry.path)) {
-        walk(entry.path)
-      }
-    }
-  }
-  walk(rootPath)
-  return result
 }
 
 // ── Icons ────────────────────────────────────────────────────────────
@@ -356,105 +298,36 @@ function InlineNameEditor({
 
 // ── TreeItem ─────────────────────────────────────────────────────────
 
-interface TreeItemProps {
-  entry: FileEntry
-  depth: number
-  cache: Map<string, FileEntry[]>
-  expandedDirs: Set<string>
-  loadingDirs: Set<string>
-  errorDirs: Map<string, string>
-  selectedPaths: Record<string, true>
-  cutPaths: Set<string>
-  onToggleDir: (path: string) => void
-  onItemClick: (entry: FileEntry, e: React.MouseEvent) => void
-  onContextMenu: (e: React.MouseEvent, entry: FileEntry) => void
-  onDragOutStart: (entry: FileEntry, e: React.MouseEvent) => void
-  searchQuery: string
-  dropTarget: string | null
-  renamingPath: string | null
-  onRenameConfirm: (oldPath: string, newName: string) => void
-  onRenameCancel: () => void
-  newEntryState: { parentPath: string; isDirectory: boolean } | null
-  onNewEntryConfirm: (parentPath: string, name: string, isDirectory: boolean) => void
-  onNewEntryCancel: () => void
-  panelClientWidth: number
-  measureName: (text: string) => number
-}
-
-function TreeItem(props: TreeItemProps): React.JSX.Element | null {
+// Memoised on its entry and depth. Everything else (expanded, selected,
+// children, …) comes from the row's own slice of the tree view, so a change
+// in one folder re-renders that folder's rows only.
+// (The inner name differs so children below render the memoised `TreeItem`.)
+const TreeItem = memo(function TreeRow({ entry, depth }: { entry: FileEntry; depth: number }): React.JSX.Element | null {
   const showHiddenFiles = useFileTreeStore((s) => s.showHiddenFiles)
+  const isSelected = useFileSelectionStore((s) => !!s.selectedPaths[entry.path])
   const {
-    entry, depth, cache, expandedDirs, loadingDirs, errorDirs,
-    selectedPaths, cutPaths,
-    onToggleDir, onItemClick, onContextMenu, onDragOutStart,
-    searchQuery, dropTarget, renamingPath, onRenameConfirm, onRenameCancel,
-    newEntryState, onNewEntryConfirm, onNewEntryCancel,
-    panelClientWidth, measureName,
-  } = props
+    isExpanded, isLoading, hasError, children, isDropTarget, isRenaming, isCut, newEntryIsDir,
+    searchQuery, searchCache, searchExpanded, panelClientWidth, measureName, actions,
+  } = useTreeRow(entry.path)
+  const showNewEntry = newEntryIsDir !== null && entry.isDirectory
 
-  const isExpanded = expandedDirs.has(entry.path)
-  const isLoading = loadingDirs.has(entry.path)
-  const error = errorDirs.get(entry.path)
-  const children = cache.get(entry.path)
-  const isDropTarget = dropTarget === entry.path
-  const isRenaming = renamingPath === entry.path
-  const isSelected = !!selectedPaths[entry.path]
-  const isCut = cutPaths.has(entry.path)
-  const showNewEntry = newEntryState && newEntryState.parentPath === entry.path && entry.isDirectory
+  const filteredChildren = useMemo(
+    () => filterTreeEntries(children, searchQuery, searchCache, searchExpanded, showHiddenFiles),
+    [children, searchQuery, searchCache, searchExpanded, showHiddenFiles],
+  )
 
-  const filteredChildren = useMemo(() => {
-    if (!children) return null
-    // Filter hidden files first (unless enabled)
-    let list = children
-    if (!showHiddenFiles) {
-      list = list.filter((c) => !c.name.startsWith('.'))
+  const handleClick = (e: React.MouseEvent): void => {
+    if (entry.isDirectory && !e.metaKey && !e.shiftKey) {
+      actions.onToggleDir(entry.path)
     }
-    if (!searchQuery) return list
-    const q = searchQuery.toLowerCase()
-    return list.filter((child) => {
-      if (child.isDirectory) {
-        if (child.name.toLowerCase().includes(q)) return true
-        if (expandedDirs.has(child.path)) return true
-        if (subtreeHasMatch(child.path, q, cache, showHiddenFiles)) return true
-        return false
-      }
-      return child.name.toLowerCase().includes(q)
-    })
-  }, [children, searchQuery, expandedDirs, cache, showHiddenFiles])
+    actions.onItemClick(entry, e)
+  }
 
-  const handleClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (entry.isDirectory && !e.metaKey && !e.shiftKey) {
-        onToggleDir(entry.path)
-      }
-      onItemClick(entry, e)
-    },
-    [entry, onToggleDir, onItemClick]
-  )
-
-  const handleContextMenu = useCallback(
-    (e: React.MouseEvent) => {
-      onContextMenu(e, entry)
-    },
-    [entry, onContextMenu]
-  )
-
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.button !== 0) return
-      if ((e.target as HTMLElement).closest('button[data-close]')) return
-      if (e.metaKey || e.shiftKey) return // Don't start drag on selection clicks
-      onDragOutStart(entry, e)
-    },
-    [entry, onDragOutStart]
-  )
-
-  const childProps = {
-    cache, expandedDirs, loadingDirs, errorDirs, selectedPaths, cutPaths,
-    onToggleDir, onItemClick, onContextMenu, onDragOutStart,
-    searchQuery, dropTarget, renamingPath, onRenameConfirm, onRenameCancel,
-    newEntryState, onNewEntryConfirm, onNewEntryCancel,
-    panelClientWidth, measureName,
+  const handleMouseDown = (e: React.MouseEvent): void => {
+    if (e.button !== 0) return
+    if ((e.target as HTMLElement).closest('button[data-close]')) return
+    if (e.metaKey || e.shiftKey) return // Don't start drag on selection clicks
+    actions.onDragOutStart(entry, e)
   }
 
   if (isRenaming) {
@@ -464,14 +337,14 @@ function TreeItem(props: TreeItemProps): React.JSX.Element | null {
           initialValue={entry.name}
           depth={depth}
           icon={entry.isDirectory ? <FolderIcon open={isExpanded} /> : <FileIcon name={entry.name} />}
-          onConfirm={(newName) => onRenameConfirm(entry.path, newName)}
-          onCancel={onRenameCancel}
+          onConfirm={(newName) => actions.onRenameConfirm(entry.path, newName)}
+          onCancel={actions.onRenameCancel}
           selectStem={!entry.isDirectory}
         />
         {entry.isDirectory && isExpanded && (
           <div>
             {filteredChildren?.map((child) => (
-              <TreeItem key={child.path} entry={child} depth={depth + 1} {...childProps} />
+              <TreeItem key={child.path} entry={child} depth={depth + 1} />
             ))}
           </div>
         )}
@@ -493,7 +366,7 @@ function TreeItem(props: TreeItemProps): React.JSX.Element | null {
         data-path={entry.path}
         data-is-directory={entry.isDirectory ? 'true' : 'false'}
         onClick={handleClick}
-        onContextMenu={handleContextMenu}
+        onContextMenu={(e) => actions.onContextMenu(e, entry)}
         onMouseDown={handleMouseDown}
       >
         <span className="w-3 flex-shrink-0 flex items-center justify-center">
@@ -528,15 +401,15 @@ function TreeItem(props: TreeItemProps): React.JSX.Element | null {
             <InlineNameEditor
               initialValue=""
               depth={depth + 1}
-              icon={newEntryState.isDirectory ? <FolderIcon open={false} /> : <FileIcon />}
-              onConfirm={(name) => onNewEntryConfirm(entry.path, name, newEntryState.isDirectory)}
-              onCancel={onNewEntryCancel}
+              icon={newEntryIsDir ? <FolderIcon open={false} /> : <FileIcon />}
+              onConfirm={(name) => actions.onNewEntryConfirm(entry.path, name, newEntryIsDir)}
+              onCancel={actions.onNewEntryCancel}
             />
           )}
           {filteredChildren?.map((child) => (
-            <TreeItem key={child.path} entry={child} depth={depth + 1} {...childProps} />
+            <TreeItem key={child.path} entry={child} depth={depth + 1} />
           ))}
-          {filteredChildren && filteredChildren.length === 0 && !isLoading && !error && !showNewEntry && (
+          {filteredChildren && filteredChildren.length === 0 && !isLoading && !hasError && !showNewEntry && (
             <div
               className="py-1 text-[11px] text-[var(--color-text-muted)] italic"
               style={{ paddingLeft: (depth + 1) * 16 + 8 }}
@@ -548,53 +421,9 @@ function TreeItem(props: TreeItemProps): React.JSX.Element | null {
       )}
     </div>
   )
-}
+})
 
 // ── FileTree ─────────────────────────────────────────────────────────
-
-function computedCanvasFont(el: HTMLElement): string {
-  // Longhands only. The `font` shorthand can include a line-height, which
-  // canvas measureText rejects and then silently measures the default font.
-  const cs = getComputedStyle(el)
-  const size = cs.fontSize
-  const family = cs.fontFamily
-  if (!size || !family) return ''
-  return `${cs.fontStyle || 'normal'} ${cs.fontWeight || '400'} ${size} ${family}`
-}
-
-/** One glyph from the sample's computed font. Meslo is monospace. */
-function glyphWidthFromSample(
-  el: HTMLElement | null,
-  ctx: CanvasRenderingContext2D | null,
-): number {
-  if (!el || !ctx) return 0
-  const font = computedCanvasFont(el)
-  if (!font) return 0
-  ctx.font = font
-  const w = ctx.measureText('0').width
-  return Number.isFinite(w) && w > 0 ? w : 0
-}
-
-/** Badge string ("missing") from its computed font, including tracking. */
-function textWidthFromSample(
-  el: HTMLElement | null,
-  ctx: CanvasRenderingContext2D | null,
-): number {
-  if (!el || !ctx) return 0
-  const cs = getComputedStyle(el)
-  const font = computedCanvasFont(el)
-  if (!font) return 0
-  ctx.font = font
-  let text = el.textContent ?? ''
-  if (cs.textTransform === 'uppercase') text = text.toUpperCase()
-  else if (cs.textTransform === 'lowercase') text = text.toLowerCase()
-  let width = ctx.measureText(text).width
-  if (cs.letterSpacing && cs.letterSpacing !== 'normal') {
-    const extra = Number.parseFloat(cs.letterSpacing)
-    if (Number.isFinite(extra) && text.length > 1) width += extra * (text.length - 1)
-  }
-  return Number.isFinite(width) && width > 0 ? width : 0
-}
 
 export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element {
   // Home M3 — files open as tabs in THIS room.
@@ -631,7 +460,6 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   expandedDirsRef.current = expandedDirs
 
   // Store subscriptions
-  const selectedPaths = useFileSelectionStore((s) => s.selectedPaths)
   const clipboardMode = useFileClipboardStore((s) => s.mode)
   const clipboardPaths = useFileClipboardStore((s) => s.paths)
 
@@ -876,6 +704,19 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
   // In-flight coalescing: a force refresh while the same dir is already
   // loading joins the existing promise instead of stacking state thrash.
   const loadDirInflightRef = useRef(new Map<string, Promise<void>>())
+  // A listing that really changed (an entry added, removed or renamed) while
+  // the search box has text re-asks the server at most once a second, so a
+  // new file under the searched root still shows. Folder loads and in-place
+  // writes never re-ask.
+  const [searchNonce, setSearchNonce] = useState(0)
+  const searchRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const requestSearchRefresh = useCallback(() => {
+    if (searchRefreshTimerRef.current != null || !useFileTreeStore.getState().searchQuery.trim()) return
+    searchRefreshTimerRef.current = setTimeout(() => {
+      searchRefreshTimerRef.current = null
+      setSearchNonce((n) => n + 1)
+    }, 1000)
+  }, [])
   const loadDir = useCallback(async (dirPath: string, force = false) => {
     if (!force && cacheRef.current.has(dirPath)) return
 
@@ -895,6 +736,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
       setLoadingDirs((prev) => new Set(prev).add(dirPath))
     }
     setErrorDirs((prev) => {
+      if (!prev.has(dirPath)) return prev
       const next = new Map(prev)
       next.delete(dirPath)
       return next
@@ -913,7 +755,11 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
           }),
         ) as FileEntry[]
         const entries = sortEntriesFoldersFirst(raw)
-        setCache((prev) => new Map(prev).set(dirPath, entries))
+        // Same rows as cached (e.g. an agent rewrote a file in place): the
+        // cache keeps its old object and nothing re-renders.
+        const old = cacheRef.current.get(dirPath)
+        if (old && mergeListing(old, entries) !== old) requestSearchRefresh()
+        setCache((prev) => withListing(prev, dirPath, entries))
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to read directory'
         setErrorDirs((prev) => new Map(prev).set(dirPath, message))
@@ -930,7 +776,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     })()
     loadDirInflightRef.current.set(dirPath, work)
     await work
-  }, [])
+  }, [requestSearchRefresh])
 
   // When `showHiddenFiles` changes, any directories already in the cache
   // may have been fetched before this render rule existed (old app
@@ -1038,6 +884,8 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
         fsBatchTimerRef.current = null
       }
       fsBatchPendingRef.current.clear()
+      if (searchRefreshTimerRef.current != null) clearTimeout(searchRefreshTimerRef.current)
+      searchRefreshTimerRef.current = null
     }
   }, [rootPath])
 
@@ -1610,8 +1458,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
           const p = paths[0]
           // Check if it's a directory (check cache)
           const parent = parentDir(p)
-          const entries = cache.get(parent)
-          const entry = entries?.find(en => en.path === p)
+          const entry = cacheRef.current.get(parent)?.find(en => en.path === p)
           targetDir = entry?.isDirectory ? p : parent
         }
         handlePaste(targetDir)
@@ -1636,7 +1483,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
 
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [rootPath, cache, handlePaste, handleDuplicate, handleUndo, handleDelete])
+  }, [rootPath, handlePaste, handleDuplicate, handleUndo, handleDelete])
 
   // Context menu
   const handleContextMenu = useCallback(async (e: React.MouseEvent, entry: FileEntry) => {
@@ -1862,7 +1709,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
       // tree renders empty rows briefly.
       const toLoad: string[] = []
       for (const a of ancestors) {
-        if (!cache.has(a) && !loadingDirs.has(a)) toLoad.push(a)
+        if (!cacheRef.current.has(a)) toLoad.push(a) // loadDir joins one in flight
       }
       if (toLoad.length > 0) {
         await Promise.all(toLoad.map((p) => loadDir(p)))
@@ -1893,48 +1740,35 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
     return () => {
       window.clearTimeout(timeoutId)
     }
-  }, [searchQuery, showHiddenFiles, rootPath, cache, loadingDirs, loadDir])
+    // Not `cache`: folder loads and file batches don't re-run the search;
+    // listings that really changed bump `searchNonce` (requestSearchRefresh).
+  }, [searchQuery, showHiddenFiles, rootPath, loadDir, searchNonce])
 
   // Filter root entries by search and hidden files toggle
-  const filteredRootEntries = useMemo(() => {
-    if (!rootEntries) return null
-    let list = rootEntries
-    if (!showHiddenFiles) {
-      list = list.filter((e) => !e.name.startsWith('.'))
-    }
-    if (!searchQuery) return list
-    const q = searchQuery.toLowerCase()
-    return list.filter((entry) => {
-      if (entry.isDirectory) {
-        if (entry.name.toLowerCase().includes(q)) return true
-        if (expandedDirs.has(entry.path)) return true
-        if (subtreeHasMatch(entry.path, q, cache, showHiddenFiles)) return true
-        return false
-      }
-      return entry.name.toLowerCase().includes(q)
-    })
-  }, [rootEntries, searchQuery, expandedDirs, cache, showHiddenFiles])
+  const filteredRootEntries = useMemo(
+    () => filterTreeEntries(rootEntries, searchQuery, cache, expandedDirs, showHiddenFiles),
+    [rootEntries, searchQuery, expandedDirs, cache, showHiddenFiles],
+  )
 
   const rootBasename = rootPath.split('/').pop() || rootPath
 
   // Merge Finder drag-in target with internal drag target
   const effectiveDropTarget = dropTarget ?? internalDropTarget
 
-  const childProps = {
-    cache, expandedDirs, loadingDirs, errorDirs, selectedPaths, cutPaths,
-    onToggleDir: handleToggleDir,
-    onItemClick: handleItemClick,
-    onContextMenu: handleContextMenu,
-    onDragOutStart: handleDragOutStart,
-    searchQuery, dropTarget: effectiveDropTarget, renamingPath,
-    onRenameConfirm: handleRenameConfirm,
-    onRenameCancel: handleRenameCancel,
-    newEntryState,
-    onNewEntryConfirm: handleNewEntryConfirm,
-    onNewEntryCancel: handleNewEntryCancel,
-    panelClientWidth: panelMetrics.clientWidth,
-    measureName: measureTreeName,
+  // Rows read their own slice of this view and call these handlers through
+  // a stable context, so a FileTree render repaints only rows that changed.
+  const view: TreeView = {
+    cache, expandedDirs, loadingDirs, errorDirs, cutPaths, searchQuery, renamingPath, newEntryState,
+    dropTarget: effectiveDropTarget, panelClientWidth: panelMetrics.clientWidth, measureName: measureTreeName,
   }
+  const actionsRef = useRef<TreeActions>(null!)
+  actionsRef.current = {
+    onToggleDir: handleToggleDir, onItemClick: handleItemClick, onContextMenu: handleContextMenu,
+    onDragOutStart: handleDragOutStart, onRenameConfirm: handleRenameConfirm, onRenameCancel: handleRenameCancel,
+    onNewEntryConfirm: handleNewEntryConfirm, onNewEntryCancel: handleNewEntryCancel,
+  }
+  const [tree] = useState(() => createTreeContext(view, actionsRef))
+  useLayoutEffect(() => { tree.view.setState(view, true) })
 
   // Directory load errors — shown in a bottom floating box so they never
   // insert rows into the tree and bounce the scroll/layout.
@@ -2274,9 +2108,9 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
             onCancel={handleNewEntryCancel}
           />
         )}
-        {filteredRootEntries?.map((entry) => (
-          <TreeItem key={entry.path} entry={entry} depth={0} {...childProps} />
-        ))}
+        <TreeContext.Provider value={tree}>
+          {filteredRootEntries?.map((entry) => <TreeItem key={entry.path} entry={entry} depth={0} />)}
+        </TreeContext.Provider>
         {filteredRootEntries && filteredRootEntries.length === 0 && !newEntryState && !loadingDirs.has(rootPath) && !errorDirs.has(rootPath) && (
           <div className="py-1 pl-4 text-[11px] text-[var(--color-text-muted)] italic">
             {searchQuery ? 'No matches' : 'Empty'}

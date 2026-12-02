@@ -367,6 +367,7 @@ pub fn note_own_pty(key: &HoldKey, major: u32, n: u32) {
     }
 }
 
+#[cfg(any(target_os = "linux", test))] // try_burn's (Linux) and the tests'
 pub(crate) fn recorded_pty(key: &HoldKey) -> Option<u32> {
     read_entries().iter().find(|e| e.is(key)).and_then(|e| e.pty)
 }

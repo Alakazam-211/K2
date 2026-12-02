@@ -317,7 +317,7 @@ fn status() -> BridgeStatus {
 }
 
 /// The words of Restore's person check (K2 Design).
-#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
+#[cfg(test)] // no caller outside the tests on any system (the sheet's words are pinned here)
 pub const RESTORE_REASON: &str = "cancel the switch to K5 and start K2 again on this computer";
 
 /// Restore K2, from every screen where K2 refuses to start (pending, an

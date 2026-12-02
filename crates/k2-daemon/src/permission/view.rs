@@ -67,10 +67,13 @@ impl Seen {
         Seen { viewer, cards, v3: asked >= crate::card_view::CARDS_V3 }
     }
 
-    /// Today's view for this doc: borrowed unless it is a permission card.
+    /// Today's view for this doc: borrowed unless it is a permission card,
+    /// or the email card for a viewer who may see its draft.
     pub fn doc<'a>(&self, doc: &'a OverlayDoc) -> Cow<'a, OverlayDoc> {
         if is_permission_card(doc) {
             Cow::Owned(project(doc, &self.viewer, self.cards))
+        } else if let Some(d) = self.email_draft(doc) {
+            Cow::Owned(d)
         } else {
             Cow::Borrowed(doc)
         }
@@ -78,14 +81,43 @@ impl Seen {
 
     /// [`Seen::doc`] for a Thread item (same id, same seq).
     pub fn item<'a>(&self, item: &'a OverlayItem) -> Cow<'a, OverlayItem> {
-        if is_permission_card(&item.doc) {
-            let mut it = item.clone();
-            it.doc = project(&item.doc, &self.viewer, self.cards);
-            Cow::Owned(it)
-        } else {
-            Cow::Borrowed(item)
+        match self.doc(&item.doc) {
+            Cow::Borrowed(_) => Cow::Borrowed(item),
+            Cow::Owned(d) => {
+                let mut it = item.clone();
+                it.doc = d;
+                Cow::Owned(it)
+            }
         }
     }
+
+    /// The email card (`send_confirm`) with its draft in place of the stored
+    /// stub, for an owner or admin person who opted in (`cards=2` or more):
+    /// decided here, per viewer, never by the client. Anyone else keeps the
+    /// stub (prd-permission-card-tiers-v1 §2.5, the Steward's ruling 12-01).
+    fn email_draft(&self, doc: &OverlayDoc) -> Option<OverlayDoc> {
+        if !needs_projection(doc) || is_permission_card(doc) || self.cards < CARDS_CONTRACT {
+            return None;
+        }
+        let admin = match &self.viewer {
+            Viewer::OwnerToken => true,
+            Viewer::Login { role, .. } => role == "owner" || role == "admin",
+            _ => false,
+        };
+        if !admin {
+            return None;
+        }
+        let draft = crate::mail::send_card::draft_for(doc)?;
+        let mut d = doc.clone();
+        d.choice.as_mut()?.prompt = draft;
+        Some(d)
+    }
+}
+
+/// A Thread doc the per-viewer projection may rewrite: a permission card,
+/// or the email card (its draft for an owner or admin only).
+pub(crate) fn needs_projection(doc: &OverlayDoc) -> bool {
+    is_permission_card(doc) || doc.choice.as_ref().is_some_and(crate::mail::send_card::is_ours)
 }
 
 /// A Thread doc carrying a permission action (`permission` /

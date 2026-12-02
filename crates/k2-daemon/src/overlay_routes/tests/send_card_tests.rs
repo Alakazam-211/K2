@@ -70,6 +70,26 @@ fn rows_for(card: &str) -> Vec<ca::Row> {
     ca::page(&conn, &Filter { limit: 500, ..Default::default() }).expect("page").into_iter().filter(|r| r.data.card_id.as_deref() == Some(card)).collect()
 }
 
+/// The card's words as `viewer` gets them with `cards` (the projection
+/// every door uses: `permission::view::Seen`).
+fn words_for(doc: &overlay::OverlayDoc, viewer: k2_core::permission::card::Viewer, cards: u8) -> String {
+    let seen = crate::permission::view::Seen::new(viewer, cards);
+    seen.doc(doc).choice.as_ref().expect("choice").prompt.clone()
+}
+
+/// None of the draft: no subject, no text, no address.
+fn assert_no_draft(text: &str, who: &str) {
+    for leak in ["42 EUR", "November invoice", "human@example.com", "bot@"] {
+        assert!(!text.contains(leak), "{who} sees {leak}: {text}");
+    }
+}
+
+fn member(name: &str) -> k2_core::permission::card::Viewer {
+    k2_core::connect_users::add_user(name, "correct-horse-battery-staple-1").expect("add member");
+    k2_core::connect_users::set_role(name, k2_core::connect_users::Role::Member).expect("member");
+    crate::permission::view::viewer_of_login(name)
+}
+
 fn answer(m: &Mail, card: &str, label: &str, who: &str, shown: Option<&str>) -> CliResponse {
     let mut b = serde_json::json!({ "addr": m.handle, "id": card, "answer": label });
     if let Some(s) = shown {
@@ -100,9 +120,43 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
     assert_eq!(c.action.as_ref().map(|a| a.id.as_str()), Some(send_card::ACTION));
     assert_eq!(c.general.as_ref().and_then(|g| g["kind"].as_str()), Some(send_card::KIND));
     assert_eq!(c.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec![APPROVE, DENY]);
+    // The stored words (older clients, cards below 2, a Member, the agent,
+    // pushes): a stub with no subject, text or address. Bite: put the draft
+    // back in the stored prompt.
+    assert!(c.prompt.contains("is waiting for approval (to 1 recipient, subject hidden)"), "{}", c.prompt);
+    assert_no_draft(&c.prompt, "the stored card");
+    use k2_core::permission::card::Viewer;
+    assert_no_draft(&words_for(&doc, Viewer::OwnerToken, 0), "the owner on an older client (no cards)");
+    let mem = member("sc-reader");
+    assert_no_draft(&words_for(&doc, mem.clone(), 2), "a Member on cards=2");
+    let mut v3 = serde_json::to_value(crate::permission::view::Seen::new(mem.clone(), 3).doc(&doc).as_ref()).expect("json");
+    v3 = crate::card_view::view(v3, &doc, crate::card_view::Looker::Person(&mem));
+    assert_eq!(v3["kind"], crate::card_view::STUB_KIND, "a Member on cards=3 gets the stub: {v3}");
+    assert_no_draft(&v3.to_string(), "a Member on cards=3");
+    // The owner (or an admin) on cards=2 or 3: the whole draft. Bite: drop
+    // `email_draft` from `Seen::doc`.
+    let admin_words = words_for(&doc, Viewer::OwnerToken, 3);
     for want in [BODY, "To: human@example.com", "Subject: November invoice", "Sends after:", "wrote it"] {
-        assert!(c.prompt.contains(want), "{want}: {}", c.prompt);
+        assert!(admin_words.contains(want), "{want}: {admin_words}");
     }
+    // The socket door too, for each socket's own viewer (bite: keep
+    // `wire_json_for`'s permission-card-only filter).
+    let frame = crate::overlay_ws::OverlayFrame {
+        collection: "thread".into(),
+        seq: overlay::find_thread_item(&m.conv, &card).expect("find").expect("item").seq,
+        id: card.clone(),
+        doc: Some(doc.clone()),
+        activity: None,
+        conversation_id: Some(m.conv.clone()),
+        rev: 0,
+    };
+    let over_socket = |login: &str, cards: &str| -> String {
+        let seen = crate::overlay_ws::socket_seen(&params_of(&[("cards", cards)]), false, Some(login));
+        crate::overlay_ws::wire_json_for(&frame, None, &seen)
+    };
+    assert!(over_socket("owner", "2").contains("42 EUR"), "the owner's socket carries the draft");
+    assert_no_draft(&over_socket("sc-reader", "2"), "a Member's socket");
+    assert_no_draft(&over_socket("owner", "0"), "an older client's socket");
     // The push names no part of the message.
     assert_eq!(push_preview_text(k2_core::push::ThreadMsgKind::Choice, &doc), send_card::PUSH_LINE);
 
@@ -120,8 +174,11 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
     let after = card_doc(&m, &card);
     let c = after.choice.as_ref().expect("choice");
     assert_eq!(c.status, "answered");
-    assert!(!c.prompt.contains(BODY), "the decided card keeps no text: {}", c.prompt);
-    assert!(c.prompt.contains("approved by the owner") && c.prompt.contains("Subject: November invoice"), "{}", c.prompt);
+    assert!(c.prompt.contains("approved by the owner"), "{}", c.prompt);
+    assert_no_draft(&c.prompt, "the decided stored card");
+    let decided_admin = words_for(&after, Viewer::OwnerToken, 2);
+    assert!(!decided_admin.contains(BODY), "the decided card keeps no text, even for the owner: {decided_admin}");
+    assert!(decided_admin.contains("Subject: November invoice") && decided_admin.contains("approved by the owner"), "{decided_admin}");
     assert!(send_card::open_card(&id).is_none(), "nothing waits");
 
     let rows = rows_for(&card);
@@ -148,7 +205,8 @@ fn a_decision_in_settings_closes_the_card() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let c = card_doc(&m, &card).choice.expect("choice");
     assert_eq!((c.status.as_str(), c.answer.as_deref()), ("answered", Some(DENY)));
-    assert!(!c.prompt.contains(BODY) && c.prompt.contains("denied by the owner"), "{}", c.prompt);
+    assert!(c.prompt.contains("denied by the owner"), "{}", c.prompt);
+    assert_no_draft(&c.prompt, "the denied stored card");
     // Answering it now changes nothing.
     let r = answer(&m, &card, APPROVE, "owner", None);
     assert_ne!(r.status, "200 OK", "{}", r.body);
@@ -167,7 +225,8 @@ fn a_decision_in_settings_closes_the_card() {
     assert_eq!(status_of(&id2), "denied");
     let c = card_doc(&m, &card2).choice.expect("choice");
     assert_ne!(c.status, "pending");
-    assert!(!c.prompt.contains(BODY) && c.prompt.contains("nobody decided it within 7 days"), "{}", c.prompt);
+    assert!(c.prompt.contains("nobody decided it within 7 days"), "{}", c.prompt);
+    assert_no_draft(&c.prompt, "the expired stored card");
 }
 
 /// A message changed after the card went up (the owner's always-BCC rule
@@ -195,7 +254,9 @@ fn a_changed_message_is_never_approved_from_the_old_card() {
     assert_ne!(card_doc(&m, &card).choice.expect("choice").status, "pending", "the old card is gone");
     let fresh = send_card::open_card(&id).expect("a new card");
     assert_ne!(fresh.card_id, card);
-    assert!(card_doc(&m, &fresh.card_id).choice.expect("choice").prompt.contains("audit@example.com"), "the new card shows the change");
+    let fresh_doc = card_doc(&m, &fresh.card_id);
+    assert!(fresh_doc.choice.as_ref().expect("choice").prompt.contains("to 2 recipients"), "the new card counts the copy");
+    assert!(words_for(&fresh_doc, k2_core::permission::card::Viewer::OwnerToken, 2).contains("audit@example.com"), "the owner sees the change");
 }
 
 /// Ruling A: an App guest never sees the draft, with or without

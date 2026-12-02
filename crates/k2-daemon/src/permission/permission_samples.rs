@@ -669,7 +669,7 @@ fn send_confirm_samples(out: &mut Out, poster: &k2_core::skin::SkinPass) {
         "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a55".into(),
         "billing".into(),
         "billing".into(),
-        send_card::prompt("billing", &mail, after),
+        send_card::stub_prompt("billing", &mail),
         vec![APPROVE.into(), DENY.into()],
         false,
     );
@@ -685,7 +685,16 @@ fn send_confirm_samples(out: &mut Out, poster: &k2_core::skin::SkinPass) {
         });
         c.general = Some(json!({ "kind": send_card::KIND, "message": msg_id }));
     }
-    out.put("general-send-confirm", "pending", "cards3", "doc", draw(&card, Looker::Person(&the_owner())));
+    // What an owner or admin on cards=2/3 gets: the draft in place of the
+    // stored words (`permission::view::Seen`); what everyone else and an
+    // older client get: the stored stub (no subject, text or address).
+    let with_draft = |doc: &OverlayDoc, words: String| {
+        let mut d = doc.clone();
+        d.choice.as_mut().expect("choice").prompt = words;
+        d
+    };
+    out.put("general-send-confirm", "pending", "cards3", "doc", draw(&with_draft(&card, send_card::prompt("billing", &mail, after)), Looker::Person(&the_owner())));
+    out.put("general-send-confirm-older-client", "pending", "stored", "doc", serde_json::to_value(&card).expect("a doc serializes"));
     let member = dana();
     assert!(crate::card_view::stubbed(&card, Looker::Person(&member)), "a Member gets the stub");
     assert!(crate::card_view::stubbed(&card, Looker::Guest { pass: poster, room: BILLING_WS }), "an App user gets the stub");
@@ -700,9 +709,10 @@ fn send_confirm_samples(out: &mut Out, poster: &k2_core::skin::SkinPass) {
             c.status = "answered".into();
             c.answer = Some(label.into());
             c.answered_at = Some(T0 + 60);
-            c.prompt = send_card::shrunk_prompt("billing", &mail, after, &decision);
+            c.prompt = send_card::decided_stub("billing", &mail, &decision);
         }
-        out.put("general-send-confirm", state, "cards3", "doc", draw(&done, Looker::Person(&the_owner())));
+        out.put("general-send-confirm-older-client", state, "stored", "doc", serde_json::to_value(&done).expect("a doc serializes"));
+        out.put("general-send-confirm", state, "cards3", "doc", draw(&with_draft(&done, send_card::shrunk_prompt("billing", &mail, after, &decision)), Looker::Person(&the_owner())));
     }
 }
 

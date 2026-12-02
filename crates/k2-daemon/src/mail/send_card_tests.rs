@@ -125,6 +125,28 @@ fn the_decided_card_keeps_no_text() {
     assert!(!p.contains("Hello") && !p.contains("evil.example"), "no text: {p}");
 }
 
+/// The stored words carry no subject, text or address: they count the
+/// recipients and point at Settings (the Steward's ruling: the draft never
+/// reaches a viewer who can't approve it). Bite: put the draft back in
+/// `stub_prompt` or `decided_stub`.
+#[test]
+fn the_stored_words_carry_no_draft() {
+    let m = msg();
+    let waiting = stub_prompt("billing", &m);
+    assert_eq!(waiting, format!("An email from billing is waiting for approval (to 3 recipients, subject hidden). Open {SETTINGS}."));
+    let decided = decided_stub("billing", &m, "approved by dana");
+    assert_eq!(decided, "An email from billing to 3 recipients: approved by dana.");
+    for text in [waiting, decided] {
+        for leak in ["Your invoice", "Hello", "evil.example", "human@example.com", "cc@example.com", "boss@shop.example", "bot@shop.example"] {
+            assert!(!text.contains(leak), "{leak}: {text}");
+        }
+    }
+    let mut one = msg();
+    one.cc.clear();
+    one.bcc.clear();
+    assert!(stub_prompt("billing", &one).contains("(to 1 recipient, subject hidden)"));
+}
+
 /// A long body is cut on the card, and the card says where the rest is.
 #[test]
 fn a_long_body_says_where_the_rest_is() {

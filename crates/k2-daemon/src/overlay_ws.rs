@@ -579,7 +579,7 @@ impl GuestWire {
 /// agent's) on a person's socket gains `mine` for that socket's viewer
 /// ([`crate::thread_mine`]); a guest's socket never does.
 pub(crate) fn wire_json_for(frame: &OverlayFrame, guest: Option<&GuestWire>, seen: &crate::permission::view::Seen) -> String {
-    let out = if let Some(doc) = frame.doc.as_ref().filter(|d| crate::permission::view::is_permission_card(d)) {
+    let out = if let Some(doc) = frame.doc.as_ref().filter(|d| crate::permission::view::needs_projection(d)) {
         let projected = OverlayFrame { doc: Some(seen.doc(doc).into_owned()), ..frame.clone() };
         wire_json_projected(&projected, guest)
     } else {
@@ -620,7 +620,7 @@ fn marks_mine(frame: &OverlayFrame, seen: &crate::permission::view::Seen) -> boo
 /// True when [`wire_json_for`] would project this frame or mark it for
 /// `seen` (it may then read the database or the people list).
 pub(crate) fn needs_blocking(frame: &OverlayFrame, seen: &crate::permission::view::Seen) -> bool {
-    frame.doc.as_ref().is_some_and(crate::permission::view::is_permission_card)
+    frame.doc.as_ref().is_some_and(crate::permission::view::needs_projection)
         || marks_mine(frame, seen)
         || (seen.v3 && frame.doc.as_ref().is_some_and(|d| crate::card_view::tier_kind(d).is_some()))
 }

@@ -8,7 +8,12 @@
 //!   and size, the body as plain text) and that the agent wrote it. The
 //!   draft sits in one code fence longer than any backtick run in it, so a
 //!   link in the body is text, never a link, and no picture is loaded.
-//!   Options: [`APPROVE`], [`DENY`].
+//!   Options: [`APPROVE`], [`DENY`]. **Only an owner or admin viewer
+//!   (`cards=2` or more) gets the draft**, put in place of the stored words
+//!   per viewer, server side (`permission::view::Seen`, [`draft_for`]). The
+//!   card's stored words are a stub with no subject, text or address
+//!   ([`stub_prompt`]): what an older client, a Member, an agent and every
+//!   push see (the Steward's ruling, 12-01).
 //! - **What it binds**: `message_sha256` ([`message_sha256`]) over
 //!   everything that changes what gets sent: from, to, cc, bcc (the
 //!   agent's and the owner's always-BCC), Reply-To, subject, the body's
@@ -190,6 +195,46 @@ pub(crate) fn prompt(agent: &str, msg: &OutboundMessage, send_after: Option<i64>
         out.push_str(&format!("\n\nThe files leave as listed. Open them in {SETTINGS} before you approve."));
     }
     out
+}
+
+/// "1 recipient", "3 recipients".
+fn recipients(msg: &OutboundMessage) -> String {
+    match msg.all_recipients().len() {
+        1 => "1 recipient".to_string(),
+        n => format!("{n} recipients"),
+    }
+}
+
+/// The words stored on the card while it waits: what every viewer who
+/// can't approve it sees (an older client, `cards` below 2, a Member, an
+/// agent): no subject, no text, no address (the Steward's ruling, 12-01).
+/// An owner or admin viewer gets the draft in its place, server side
+/// ([`draft_for`] through `permission::view::Seen`).
+pub(crate) fn stub_prompt(agent: &str, msg: &OutboundMessage) -> String {
+    format!("An email from {agent} is waiting for approval (to {}, subject hidden). Open {SETTINGS}.", recipients(msg))
+}
+
+/// The stored words once decided: no subject, no text, no address.
+pub(crate) fn decided_stub(agent: &str, msg: &OutboundMessage, decision: &str) -> String {
+    format!("An email from {agent} to {}: {decision}.", recipients(msg))
+}
+
+/// The draft an owner or admin viewer gets in place of the stored words:
+/// the whole draft while the message waits, its header and the decision
+/// once decided. None when the card isn't an email card or the message
+/// can't be read (the stored words stand).
+pub(crate) fn draft_for(doc: &OverlayDoc) -> Option<String> {
+    let c = doc.choice.as_ref().filter(|c| is_ours(c))?;
+    let id = c.action.as_ref()?.params["message"].as_str()?;
+    let store = DbOutboundStore::default();
+    let row = store.load(id).ok().flatten()?;
+    let msg = store.load_message(id).ok()?;
+    let agent = crate::permission::present::workspace_handle(&row.owner_project_id);
+    Some(if row.status == "pending" && c.status == "pending" {
+        prompt(&agent, &msg, row.send_after)
+    } else {
+        shrunk_prompt(&agent, &msg, row.send_after, &decision_of(&row))
+    })
 }
 
 /// The card's words once decided: the header and the decision, never the
@@ -394,7 +439,7 @@ fn post(row: &MailOutbound, msg: &OutboundMessage, replace: bool) -> Option<J> {
     let presented = crate::overlay_routes::present_general_action_card(
         &conversation_id,
         ws,
-        &prompt(&handle, msg, row.send_after),
+        &stub_prompt(&handle, msg),
         &[APPROVE, DENY],
         action,
         general,
@@ -532,7 +577,7 @@ fn shrink(row: &MailOutbound, conversation_id: &str, card_id: &str) -> Option<Ca
         }
     };
     let handle = crate::permission::present::workspace_handle(&row.owner_project_id);
-    let words = shrunk_prompt(&handle, &msg, row.send_after, &decision_of(row));
+    let words = decided_stub(&handle, &msg, &decision_of(row));
     match overlay::shrink_closed_action_card(conversation_id, card_id, &words) {
         Ok(cb) => {
             crate::overlay_routes::publish_card_frame(&cb);

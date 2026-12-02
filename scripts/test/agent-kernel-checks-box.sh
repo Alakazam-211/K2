@@ -517,6 +517,12 @@ PY
         ;;
     cg-attach-dev) # a k2b_dev copy (the pinned program) on a test scope, by hand
         if ! have_bpftool; then echo "bpftool: missing"; exit 3; fi
+        # Only a test scope under the agent slices; an empty or other path
+        # would put the copy on the cgroup root (every process of the box).
+        case "${1:-}" in
+            /k2agents.slice/?*.scope) ;;
+            *) echo "refused: not a scope under /k2agents.slice: '${1:-}'"; exit 3 ;;
+        esac
         run bpftool cgroup attach "$CG$1" device pinned "$PIN_DIR/dev" multi && echo "names: $(names_of "$CG$1")"
         ;;
     ours-elsewhere) # programs on the slices, the daemon's and ptyd's cgroups, this login's

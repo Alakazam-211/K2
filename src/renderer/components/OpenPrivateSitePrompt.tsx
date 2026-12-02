@@ -4,7 +4,8 @@
 // server for the site's one-time link and goes only there
 // (lib/open-site-after-sign-in.ts). React escapes the site's name.
 
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
+import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { primaryScope } from '@/kessel/server-scope'
 import { openPrivateSite, takeOpenParam } from '@/lib/open-site-after-sign-in'
 
@@ -21,6 +22,8 @@ export function OpenPrivateSitePrompt({
   const [closed, setClosed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useBrowserOverlay({ active: Boolean(label) && !closed, ref: box, kind: 'modal' })
   if (!label || closed) return null
 
   const open = async (): Promise<void> => {
@@ -37,10 +40,11 @@ export function OpenPrivateSitePrompt({
 
   return (
     <div
+      ref={box}
       role="dialog"
       aria-label="Open private site"
       data-testid="open-private-site"
-      className="fixed left-1/2 top-16 z-[1000] w-[min(26rem,calc(100vw-32px))] -translate-x-1/2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-4 text-sm text-[var(--color-text-primary)] shadow-lg"
+      className="fixed left-1/2 top-16 z-[1000] w-[min(26rem,calc(var(--k2-vw)-32px))] -translate-x-1/2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-4 text-sm text-[var(--color-text-primary)] shadow-lg"
     >
       <p className="mb-3">
         You signed in to open the private site <strong>{label}</strong>.

@@ -35,6 +35,7 @@ import { ZenIcon } from '@/components/Zen/ZenIcon'
 import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import { MoreIcon, type K2IconProps } from '@/components/icons/K2Icons'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
+import { useBrowserOverlay } from '@/lib/browser-overlay'
 import PresenceModal from '@/components/Presence/PresenceModal'
 import { PictureScopeContext } from '@/contexts/PictureScopeContext'
 import { PageTab } from './PageTab'
@@ -116,6 +117,8 @@ function NavPeopleMore(): React.JSX.Element | null {
   const [menu, setMenu] = useState(false)
   const [modal, setModal] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const menuBox = useRef<HTMLDivElement>(null)
+  useBrowserOverlay({ active: menu, ref: menuBox, kind: 'menu' })
   useEffect(() => {
     if (!menu) return
     const onDown = (e: MouseEvent): void => {
@@ -145,7 +148,7 @@ function NavPeopleMore(): React.JSX.Element | null {
         <MoreIcon size={PAGE_TAB_ICON_PX} />
       </PageTab>
       {menu && (
-        <div {...floatMaterial('menu')} {...MENU_LIST} role="menu" className="absolute left-0 top-7 z-50 min-w-[180px] rounded-[var(--radius-box)] border border-[var(--color-border)] bg-[var(--color-bg)] py-1 text-[12px] shadow-[var(--shadow-3)]">
+        <div ref={menuBox} {...floatMaterial('menu')} {...MENU_LIST} role="menu" className="absolute left-0 top-7 z-50 min-w-[180px] rounded-[var(--radius-box)] border border-[var(--color-border)] bg-[var(--color-bg)] py-1 text-[12px] shadow-[var(--shadow-3)]">
           <button
             type="button"
             role="menuitem"

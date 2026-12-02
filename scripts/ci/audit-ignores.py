@@ -29,14 +29,17 @@ Rules, each a failure:
     AVX-512 backend) is allowed because that backend is only picked in a
     nightly build, or one that turns on AVX-512 or forces the backend. So
     while any of the three files ignores it, the check fails if
-    rust-toolchain.toml (or a legacy rust-toolchain) names nightly, if
+    rust-toolchain.toml (or a legacy rust-toolchain) is not a pinned stable
+    version (such as 1.99.1: never nightly, beta or a bare stable), if
     RUSTUP_TOOLCHAIN names nightly, or if any *RUSTFLAGS variable
     (RUSTFLAGS, CARGO_ENCODED_RUSTFLAGS, CARGO_BUILD_RUSTFLAGS,
     CARGO_TARGET_<triple>_RUSTFLAGS), any .cargo/config(.toml), any build.rs
     or any build or release script (scripts/release*.sh, scripts/build-*,
     scripts/package-*, scripts/lib, scripts/ci, scripts/k2sign,
     .github/workflows) names avx512, target-cpu=native,
-    curve25519_dalek_backend or a `+nightly` override. Drop the ignore (move
+    curve25519_dalek_backend, a nightly cfg (`--cfg nightly`, or a build
+    script's `rustc-cfg=nightly`: the cfg curve25519-dalek's own build.rs
+    sets on a nightly compiler) or a `+nightly` override. Drop the ignore (move
     ed25519-dalek and x25519-dalek to curve25519-dalek 5) before any of
     those is needed.
 
@@ -76,6 +79,7 @@ DALEK_AVX512_FLAGS = [
     (re.compile(r"avx512", re.I), "avx512"),
     (re.compile(r"target[-_]cpu\s*=\s*[\"']?native", re.I), "target-cpu=native"),
     (re.compile(r"curve25519_dalek_backend", re.I), "curve25519_dalek_backend"),
+    (re.compile(r"(--cfg[=\s]*|rustc-cfg=)[\"']?nightly\b", re.I), "--cfg nightly"),
 ]
 NIGHTLY_OVERRIDE = (re.compile(r"\+nightly\b", re.I), "+nightly")
 SKIP_DIRS = {".git", "target", "node_modules", ".claude", ".k2", ".config"}
@@ -110,21 +114,31 @@ def _build_files(root: Path) -> list[Path]:
     return sorted({f for f in files if f.resolve() != SELF})
 
 
-def _channel_is_nightly(root: Path) -> list[str]:
+# A pinned stable Rust: a version number, never a channel name.
+PINNED_STABLE = re.compile(r"^\d+\.\d+(\.\d+)?$")
+
+
+def _channel_not_pinned_stable(root: Path) -> list[str]:
     errs = []
     t = root / "rust-toolchain.toml"
     if t.is_file():
         ch = str(tomllib.loads(t.read_text()).get("toolchain", {}).get("channel", ""))
         if "nightly" in ch.lower():
             errs.append(f"rust-toolchain.toml: channel {ch!r} is nightly")
+        elif not PINNED_STABLE.match(ch.strip()):
+            errs.append(f"rust-toolchain.toml: channel {ch!r} is not a pinned stable version")
     legacy = root / "rust-toolchain"
-    if legacy.is_file() and "nightly" in legacy.read_text().lower():
-        errs.append("rust-toolchain: names nightly")
+    if legacy.is_file():
+        text = legacy.read_text().strip()
+        if "nightly" in text.lower():
+            errs.append("rust-toolchain: names nightly")
+        elif not PINNED_STABLE.match(text):
+            errs.append(f"rust-toolchain: {text!r} is not a pinned stable version")
     return errs
 
 
 def guard_dalek_avx512(root: Path, env) -> list[str]:
-    errs = _channel_is_nightly(root)
+    errs = _channel_not_pinned_stable(root)
     tc = env.get("RUSTUP_TOOLCHAIN", "")
     if "nightly" in tc.lower():
         errs.append(f"RUSTUP_TOOLCHAIN={tc!r} is nightly")

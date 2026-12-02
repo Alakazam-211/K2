@@ -5,9 +5,11 @@
 # The ignore rests on "curve25519-dalek 4.x's AVX-512 backend is never
 # picked": every K2 build is stable Rust with no AVX-512 flags. These cases
 # prove the check turns red when that stops being true: a nightly
-# toolchain, RUSTUP_TOOLCHAIN=nightly, -C target-cpu=native or an avx512
-# target feature in any RUSTFLAGS variable, a .cargo/config(.toml), a
-# build.rs or a release script that names them, and a `cargo +nightly`.
+# toolchain or any channel that isn't a pinned stable version (stable,
+# beta), RUSTUP_TOOLCHAIN=nightly, -C target-cpu=native, an avx512 target
+# feature or a nightly cfg (--cfg nightly, a build.rs's rustc-cfg=nightly)
+# in any RUSTFLAGS variable, a .cargo/config(.toml), a build.rs or a
+# release script, and a `cargo +nightly`.
 # And the real tree passes, but goes red with RUSTFLAGS=-C target-cpu=native.
 # Offline, no cargo, temp dirs only. No skips.
 set -euo pipefail
@@ -61,6 +63,10 @@ green "RUSTFLAGS=-D warnings (the checks' own) passes" "$d" RUSTFLAGS="-D warnin
 echo "the bites:"
 d="$(tree nightly)"; printf '[toolchain]\nchannel = "nightly-2026-11-01"\n' > "$d/root/rust-toolchain.toml"
 red "rust-toolchain.toml channel nightly" "channel 'nightly-2026-11-01' is nightly" "$d"
+d="$(tree stable)"; printf '[toolchain]\nchannel = "stable"\n' > "$d/root/rust-toolchain.toml"
+red "rust-toolchain.toml channel stable (not pinned)" "channel 'stable' is not a pinned stable version" "$d"
+d="$(tree beta)"; printf '[toolchain]\nchannel = "beta"\n' > "$d/root/rust-toolchain.toml"
+red "rust-toolchain.toml channel beta" "channel 'beta' is not a pinned stable version" "$d"
 d="$(tree legacy)"; rm "$d/root/rust-toolchain.toml"; echo nightly > "$d/root/rust-toolchain"
 red "a legacy rust-toolchain naming nightly" "rust-toolchain: names nightly" "$d"
 d="$(tree clean)"
@@ -69,6 +75,9 @@ red "RUSTFLAGS=-C target-cpu=native" "RUSTFLAGS names target-cpu=native" "$d" RU
 red "CARGO_ENCODED_RUSTFLAGS with +avx512f" "CARGO_ENCODED_RUSTFLAGS names avx512" "$d" CARGO_ENCODED_RUSTFLAGS="$(printf -- '-C\037target-feature=+avx512f')"
 red "CARGO_TARGET_<triple>_RUSTFLAGS forcing the backend" "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS names curve25519_dalek_backend" "$d" \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS='--cfg curve25519_dalek_backend="unstable_avx512"'
+red "RUSTFLAGS=--cfg nightly" "RUSTFLAGS names --cfg nightly" "$d" RUSTFLAGS="--cfg nightly"
+d="$(tree buildnightly)"; printf 'fn main() { println!("cargo:rustc-cfg=nightly"); }\n' > "$d/root/crates/a/build.rs"
+red "a build.rs setting the nightly cfg" "crates/a/build.rs:1 names --cfg nightly" "$d"
 d="$(tree cfg)"; printf '[build]\nrustflags = ["-C", "target-cpu = native"]\n' >> "$d/root/.cargo/config.toml"
 red ".cargo/config.toml target-cpu = native" ".cargo/config.toml:4 names target-cpu=native" "$d"
 d="$(tree cfgold)"; mkdir -p "$d/root/vendor/x/.cargo"; printf '[build]\nrustflags = ["-Ctarget-feature=+avx512ifma"]\n' > "$d/root/vendor/x/.cargo/config"

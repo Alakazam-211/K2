@@ -14,6 +14,7 @@ import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import { MonitorIcon } from '@/components/icons/K2Icons'
 import { desktopTabTitle } from '@/components/Desktop/desktop-serialize'
 import { useStore } from 'zustand'
+import { perfCount } from '@/lib/perf/perf-count'
 import { TAB_SLOT_PX, TabSlotRest, terminalsStatus, type StatusTerminal } from '@/components/TabBar/TabStatus'
 
 // ── Types (from tabs store — will be available after store refactor) ──
@@ -168,6 +169,7 @@ export function PaneTabBar({
   tabId,
   paneGroupId
 }: PaneTabBarProps): React.JSX.Element {
+  perfCount('panetabbar.render')
   const room = useRoom()
   // The room's server's activity rows: each terminal pane tab wears the
   // same working / waiting / done marks as the room tab strip

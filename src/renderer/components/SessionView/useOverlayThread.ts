@@ -110,6 +110,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { openQueuedWebSocket } from '@/lib/grid-dial-queue'
 import { createViewingSender, windowIsLookedAt, type ViewingSender } from './threadViewing'
 import { useAutoMarkRead, type UnreadKind } from '@/stores/unread'
+import { perfCount } from '@/lib/perf/perf-count'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { applyThreadDelta, parseThreadDelta, THREAD_DELTA_PAGE } from './threadDelta'
 import { peekThreadView, readThreadView, saveThreadView, type CachedThreadView } from './threadViewCache'
@@ -538,6 +539,7 @@ export function useOverlayThread(opts: {
             activityFrames += 1
             const receivedAt = Date.now()
             setTurn((prev) => applyActivityCatchUp(prev, { turn: frame.activity ?? null }, receivedAt))
+            perfCount('thread.turn')
             return
           }
           const typing = parseThreadTypingFrame(frame)
@@ -549,6 +551,7 @@ export function useOverlayThread(opts: {
             activityFrames += 1
             const receivedAt = Date.now()
             setTurn((prev) => applyActivityFrame(prev, frame, receivedAt))
+            perfCount('thread.turn')
             return
           }
           // A person's post ends their typing at once.

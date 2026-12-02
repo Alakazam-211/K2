@@ -36,6 +36,7 @@ import { useStore } from 'zustand'
 import { daemonCliGet } from '@/lib/daemon-cli'
 import { playCompletionSound, type ChimeProject } from '@/lib/completion-sound'
 import { asArray } from '@/lib/as-array'
+import { perfCount } from '@/lib/perf/perf-count'
 import type { ServerScope } from '@/kessel/server-scope'
 import {
   onActivityChanged,
@@ -690,6 +691,7 @@ function applyFrame(engine: Engine, e: ActivityChangedEvent): void {
     workspaces = next
   }
   store.setState({ rows, workspaces, seq: e.seq })
+  perfCount('activity.update')
   notifyChange(engine.scope.id, prev, e.row, e.removed, e.turnEnded)
 }
 

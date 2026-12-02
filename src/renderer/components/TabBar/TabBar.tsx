@@ -9,6 +9,7 @@ import { usePresetsStore, type AgentPreset } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { useContextMenuStore, type ContextMenuItemDef } from '@/stores/context-menu'
 import { useStore } from 'zustand'
+import { perfCount } from '@/lib/perf/perf-count'
 import type { ActiveAgent } from '@/stores/active-agents'
 import {
   agentNameForTerminal,
@@ -238,6 +239,7 @@ function defaultPresetIdForCwd(room: Room, cwd: string, presets: AgentPreset[]):
 }
 
 export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element {
+  perfCount('tabbar.render')
   const room = useRoom()
   const tabs = useRoomTabs((s) => groupIndex === 0 ? s.tabs : s.extraGroups[groupIndex - 1]?.tabs) ?? NO_TABS
   const activeTabId = useRoomTabs((s) => groupIndex === 0 ? s.activeTabId : s.extraGroups[groupIndex - 1]?.activeTabId ?? null)
@@ -256,18 +258,16 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
   const splitTerminalArea = useRoomTabs((s) => s.splitTerminalArea)
   const unsplitTerminalArea = useRoomTabs((s) => s.unsplitTerminalArea)
   const reorderTabs = useRoomTabs((s) => s.reorderTabs)
-  // A closed workspace drawer's » / « toggle
-  // takes its own slot at the far left of the leftmost column's bar and
-  // the far right of the rightmost column's bar.
+  // A closed workspace drawer's » / « toggle takes its own slot at the far
+  // left of the leftmost column's bar and the far right of the rightmost one.
   const showLeftDrawerToggle = useRoomTabBarDrawerToggle('left') && groupIndex === 0
   const showRightDrawerToggle = useRoomTabBarDrawerToggle('right') && groupIndex === splitCount - 1
-  // prd-daemon-activity-and-thread-working-v1 S5: the ROOM's server's
-  // activity rows (Home M4, MS14/MS21) — what the daemon says each session
-  // is doing. A tab maps to its row by its `sessionId`, else its agent name
-  // (RL10). F4.1 — per-TAB unseen-done (per-client view state, RL11): the
-  // tab whose agent finished while the user wasn't looking shows an amber
-  // square in the spinner/X slot until visited. Same store the Active
-  // bar's amber square reads, so the two can never disagree.
+  // prd-daemon-activity-and-thread-working-v1 S5: the ROOM's server's activity rows
+  // (Home M4, MS14/MS21) — what the daemon says each session is doing. A tab maps to
+  // its row by its `sessionId`, else its agent name (RL10). F4.1 — per-TAB unseen-done
+  // (per-client view state, RL11): the tab whose agent finished while the user wasn't
+  // looking shows an amber square in the spinner/X slot until visited. Same store the
+  // Active bar's amber square reads, so the two can never disagree.
   const activity = useStore(room.activityView)
   // This TabBar is scoped to one workspace (`cwd`); resolve its projectId so
   // the pinned Chat tab can read its pinned session's row (agent name = the

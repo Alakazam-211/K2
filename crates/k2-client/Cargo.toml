@@ -60,3 +60,6 @@ block2 = "0.6"
 uuid = { version = "1", features = ["v4"] }
 # k5_bridge's frame tests: no secret in the header in any spelling.
 base64 = "0.22"
+# k5_bridge's peer tests: a program carrying a mark gets the mark's bytes
+# from k2_brand::mark::test_mark (tests only), never spelled here.
+k2-brand = { path = "../k2-brand", features = ["test-support"] }

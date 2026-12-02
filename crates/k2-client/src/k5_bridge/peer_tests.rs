@@ -267,28 +267,29 @@ fn the_k5_ids_match_k5s_brand_file() {
 
 #[test]
 fn brand_marks_are_whole_blocks() {
-    let mut mark = [0u8; 32];
-    mark[..14].copy_from_slice(k2_brand::mark::BRAND_MARK_PREFIX.as_bytes());
-    mark[14..16].copy_from_slice(b"k5");
-    let mut bin = b"junk K5_BRAND_MARK= more text k5 then".to_vec();
+    // The mark's bytes come from its own file (k2_brand::mark::test_mark,
+    // built at run time: a literal with the prefix and an id would sit in
+    // this test binary's own data, where padding NULs after it can make it
+    // read as a second mark in the last check below). The bare prefix is
+    // the empty id's mark up to its first NUL.
+    let mark = k2_brand::mark::test_mark("k5");
+    let bare = k2_brand::mark::test_mark("");
+    let prefix: &[u8] = &bare[..bare.iter().position(|b| *b == 0).unwrap()];
+    let mut bin = [&b"junk "[..], prefix, &b" more text k5 then"[..]].concat();
     bin.extend_from_slice(&mark);
     bin.extend_from_slice(b"tail");
     assert_eq!(brand_mark_in(&bin).as_deref(), Some("k5"));
     // The bare prefix alone (a string elsewhere) is not a mark.
-    // (Built at run time: a literal with the prefix and an id would sit in
-    // this test binary's own data, where padding NULs after it can make it
-    // read as a second mark in the last check below.)
-    let prefix = k2_brand::mark::BRAND_MARK_PREFIX;
-    assert_eq!(brand_mark_in(format!("{prefix}{}", "k5").as_bytes()), None);
-    assert_eq!(brand_mark_in(format!("{prefix}{}{}", "k5", "x".repeat(33)).as_bytes()), None);
+    assert_eq!(brand_mark_in(&[prefix, &b"k5"[..]].concat()), None);
+    assert_eq!(brand_mark_in(&[prefix, &b"k5"[..], "x".repeat(33).as_bytes()].concat()), None);
     // Two different marks: none.
-    let mut other = mark;
-    other[14..16].copy_from_slice(b"xy");
+    let other = k2_brand::mark::test_mark("xy");
     let mut two = bin.clone();
     two.extend_from_slice(&other);
     assert_eq!(brand_mark_in(&two), None);
-    // This test binary carries brand k2's mark.
+    // This test binary carries brand k2's mark (the session values read
+    // it, so the linker keeps it).
     let me = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    k2_brand::mark::keep();
+    assert_eq!(crate::brand::session::session_env()[0].1, k2_brand::BRAND_ID);
     assert_eq!(brand_mark_in(&me).as_deref(), Some(k2_brand::BRAND_ID));
 }

@@ -263,36 +263,12 @@ pub trait CodeCheck {
 }
 
 /// The brand id a binary's mark names, read as bytes, never run (after the
-/// K5 takeover lane's reader, L2). A mark is the whole 32-byte block:
-/// `K5_BRAND_MARK=`, an id of `[a-z0-9-]`, then only NULs. Every such
-/// block must name the same id (a binary with two different marks has
-/// none); the prefix alone, as a string in other data, doesn't count.
+/// K5 takeover lane's reader, L2): the mark's one reader,
+/// `k2_brand::mark::find_mark_in`, on the bytes the caller read. A mark is
+/// the whole block (two different marks give none; the prefix alone, as a
+/// string in other data, doesn't count); anything else gives `None`.
 pub fn brand_mark_in(bytes: &[u8]) -> Option<String> {
-    const MARK_LEN: usize = 32;
-    let prefix = k2_brand::mark::BRAND_MARK_PREFIX.as_bytes();
-    let mut found: Option<&[u8]> = None;
-    let mut from = 0;
-    while let Some(off) = bytes[from..].windows(prefix.len()).position(|w| w == prefix) {
-        let at = from + off;
-        from = at + 1;
-        let Some(block) = bytes.get(at..at + MARK_LEN) else { continue };
-        let rest = &block[prefix.len()..];
-        let id_len = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
-        let id = &rest[..id_len];
-        let ok = !id.is_empty()
-            && id_len < rest.len()
-            && id.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-            && rest[id_len..].iter().all(|b| *b == 0);
-        if !ok {
-            continue;
-        }
-        match found {
-            None => found = Some(id),
-            Some(prev) if prev == id => {}
-            Some(_) => return None,
-        }
-    }
-    found.and_then(|id| std::str::from_utf8(id).ok()).map(str::to_string)
+    k2_brand::mark::find_mark_in(bytes)
 }
 
 #[cfg(test)]

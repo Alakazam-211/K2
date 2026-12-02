@@ -146,9 +146,7 @@ fn other_links_and_fresh_homes_are_normal() {
 fn the_brand_mark_check_wants_an_executable_k5_program() {
     use std::os::unix::fs::PermissionsExt;
     let d = tmp();
-    let mut mark = [0u8; 32];
-    mark[..14].copy_from_slice(k2_brand::mark::BRAND_MARK_PREFIX.as_bytes());
-    mark[14..16].copy_from_slice(b"k5");
+    let mark = k2_brand::mark::test_mark("k5");
     let p = d.join("k5-daemon");
     std::fs::write(&p, mark).unwrap();
     assert!(!BrandMarkCheck.satisfies(&p, "").unwrap(), "not executable");
@@ -160,8 +158,7 @@ fn the_brand_mark_check_wants_an_executable_k5_program() {
     #[cfg(not(target_os = "linux"))]
     assert!(BrandMarkCheck.satisfies(&p, "").unwrap());
     let k2 = d.join("k2-daemon");
-    mark[14..16].copy_from_slice(b"k2");
-    std::fs::write(&k2, mark).unwrap();
+    std::fs::write(&k2, k2_brand::mark::test_mark("k2")).unwrap();
     std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(!BrandMarkCheck.satisfies(&k2, "").unwrap());
     assert!(!BrandMarkCheck.satisfies(&d.join("missing"), "").unwrap());

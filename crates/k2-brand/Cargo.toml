@@ -13,6 +13,12 @@ path = "src/lib.rs"
 
 # No [dependencies]: the names are written into the crate when building.
 
+# test-support: mark::test_mark, the mark's bytes for a given id, for other
+# crates' tests (turned on only in a [dev-dependencies] entry), so only
+# src/mark.rs spells the mark.
+[features]
+test-support = []
+
 # The build script reads the brand file, and the shared reserved labels from
 # the control plane's names vectors (data/names-vectors.json). The same toml
 # 0.8 and serde_json 1 k2-core and k2-daemon use, so Cargo.lock gains no

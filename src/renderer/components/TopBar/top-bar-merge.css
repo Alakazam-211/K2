@@ -79,11 +79,11 @@ html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] .top-bar-merge >
 html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece] { border-color: transparent; }
 html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece]:not(button:hover:not(:disabled), [aria-expanded="true"]) { background: transparent; }
 /* The picker is the bar's left end: its hover and open fills follow the
-   bar's cut corners. */
+   bar's cut corners (Terminal's --bar-merge-cut-start, overrides.css). */
 html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] button[data-k2-merge-piece][data-nav-picker] {
-  clip-path: polygon(var(--chamfer-control) 0, 100% 0, 100% 100%, var(--chamfer-control) 100%, 0 calc(100% - var(--chamfer-control)), 0 var(--chamfer-control));
+  clip-path: var(--bar-merge-cut-start);
 }
 /* The people are its right end: the same, on the right. */
 html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece][data-nav-people] {
-  clip-path: polygon(0 0, calc(100% - var(--chamfer-control)) 0, 100% var(--chamfer-control), 100% calc(100% - var(--chamfer-control)), calc(100% - var(--chamfer-control)) 100%, 0 100%);
+  clip-path: var(--bar-merge-cut-end);
 }

@@ -15,6 +15,10 @@ vi.mock('@/components/SessionView/floatMerge', async (orig) => ({
   ...(await orig<typeof import('@/components/SessionView/floatMerge')>()),
   renderMergeMasks: vi.fn(() => masks.result),
 }))
+// The left chrome's own pieces differ by platform (Linux's stoplights talk
+// to the window); only where the layer mounts matters here.
+vi.mock('./LinuxStoplights', () => ({ default: () => <span data-stub="stoplights" /> }))
+vi.mock('./TrafficLightSpacer', () => ({ default: () => <span data-stub="spacer" /> }))
 vi.mock('@/lib/zen/zen-platform', async () => {
   const actual = await vi.importActual<typeof import('@/lib/zen/zen-platform')>('@/lib/zen/zen-platform')
   return { ...actual, zenAvailable: () => true }

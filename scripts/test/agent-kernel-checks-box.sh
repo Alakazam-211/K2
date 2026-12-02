@@ -616,6 +616,30 @@ print(json.dumps({"on": v.get("on"), "loaded": v.get("loaded") is not None, "rea
         exit "$rc"
         ;;
     drop-backup) run rm -rf "$BACKUP" ;;
+    leftovers) # leftovers <prefix> [workspace id...]: anything of a test run still on the box; exit 1 when any
+        p="${1:?prefix}"; shift; n=0; cd / || exit 2
+        lo() { echo "LEFTOVER $*"; n=$((n + 1)); }
+        # k2 agents and workspace folders by the prefix
+        while IFS= read -r l; do [ -n "$l" ] && lo "agent: $l"; done < <(sudo -n -u "$U" -H "$BIN/k2" agent list 2>/dev/null | grep -E "(^|[[:space:]/~])$p")
+        for d in "$UH/$p"*; do if [ -e "$d" ]; then lo "workspace folder: $d"; fi; done
+        # systemd units (scopes, slices, services, timers) by the prefix, the
+        # helper's test scopes, and any scope of the run's workspaces
+        while IFS= read -r u; do [ -n "$u" ] && lo "unit: $u"; done < <(systemctl list-units --all --plain --no-legend 2>/dev/null | awk '{print $1}' | grep -E "^(k2-)?$p|^k2b-(selftest|roottest)-")
+        for w in "$@"; do
+            while IFS= read -r u; do [ -n "$u" ] && lo "scope of a test workspace: $u"; done < <(systemctl list-units --all --plain --no-legend --type=scope "k2-agent-$w:*" 2>/dev/null | awk '{print $1}')
+        done
+        while IFS= read -r c; do [ -n "$c" ] && lo "cgroup: $c"; done < <(find /sys/fs/cgroup -maxdepth 4 -type d \( -name "$p*" -o -name "k2-$p*" -o -name 'k2b-selftest-*' -o -name 'k2b-roottest-*' \) 2>/dev/null)
+        for w in "$@"; do
+            while IFS= read -r c; do [ -n "$c" ] && lo "cgroup of a test workspace: $c"; done < <(find /sys/fs/cgroup -maxdepth 4 -type d -name "k2-agent-$w:*" 2>/dev/null)
+        done
+        # root helper records naming the prefix or a test workspace
+        while IFS= read -r f; do [ -n "$f" ] && lo "root helper record: $f"; done < <({
+            find /var/lib/k2-root-helper /etc/k2-root-helper -name "*$p*" 2>/dev/null
+            grep -rl -- "$p" /var/lib/k2-root-helper /etc/k2-root-helper 2>/dev/null
+            for w in "$@"; do grep -rl -- "$w" /var/lib/k2-root-helper /etc/k2-root-helper 2>/dev/null; done
+        } | sort -u)
+        if [ "$n" = 0 ]; then echo "no leftovers ($p: agents, workspace folders, units, cgroups, root helper records)"; else echo "$n leftover(s) ($p)"; exit 1; fi
+        ;;
     *) echo "boxroot.sh: unknown command $cmd"; exit 2 ;;
 esac
 BOXROOT
@@ -1565,6 +1589,12 @@ cleanup() {
         CLEAN_FAIL=1
         log "  a recorded file differs: the backup stays at $BACKUP on the box"
     fi
+    # Independent of the file compare: nothing of the run may be left by name.
+    # shellcheck disable=SC2086 # one word per workspace id
+    rootx leftovers kpack $WS_IDS
+    printf '%s\n' "$RX_OUT" > "$OUT/leftovers.txt"
+    log "$(printf '%s' "$RX_OUT" | grep -E '^(LEFTOVER|no leftovers|[0-9]+ leftover)' | sed 's/^/  /')"
+    [ "$RX_RC" = 0 ] || { log "  something of the run is still on the box (leftovers.txt)"; CLEAN_FAIL=1; }
     rootx facts && printf '%s\n' "$RX_OUT" > "$OUT/facts-after.txt"
     if printf '%s' "$RX_OUT" | grep -q '^test workspace .*: present'; then
         log "  a test workspace is still there after the final step (see facts-after.txt)"

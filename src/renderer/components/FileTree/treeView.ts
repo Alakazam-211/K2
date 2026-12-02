@@ -186,7 +186,7 @@ export function useTreeRow(path: string) {
       isCut: v.cutPaths.has(path),
       newEntryIsDir: v.newEntryState?.parentPath === path ? v.newEntryState.isDirectory : null,
       searchQuery: v.searchQuery,
-      // While searching, a folder's visible children depend on the whole
+      // While searching, the visible children of a folder depend on the whole
       // loaded tree (descendant matches), so searching rows track it all.
       searchCache: v.searchQuery ? v.cache : null,
       searchExpanded: v.searchQuery ? v.expandedDirs : null,

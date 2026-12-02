@@ -973,22 +973,3 @@ describe('package requests and host facts (prd-compute-self-serve-environments-v
     expect(within(panel).queryByTestId('compute-local-packages')).toBeNull()
   })
 })
-
-describe('Settings split: the This computer tab goes to the profile panel', () => {
-  it("'local' is the This computer part alone: no tabs, no server switch or machines", async () => {
-    render(<ComputeSection only="local" />)
-    expect(await screen.findByTestId('compute-this-computer')).toBeTruthy()
-    expect(screen.queryByRole('tablist')).toBeNull()
-    expect(document.querySelector('[data-settings-id="compute.preview"]')).toBeNull()
-    expect(screen.queryByTestId('compute-machines')).toBeNull()
-  })
-
-  it("'server' has every tab but This computer; the whole page keeps it", async () => {
-    render(<ComputeSection only="server" />)
-    expect(await screen.findByTestId('compute-tab-machines')).toBeTruthy()
-    expect(screen.queryByTestId('compute-tab-local')).toBeNull()
-    cleanup()
-    render(<ComputeSection />)
-    expect(await screen.findByTestId('compute-tab-local')).toBeTruthy()
-  })
-})

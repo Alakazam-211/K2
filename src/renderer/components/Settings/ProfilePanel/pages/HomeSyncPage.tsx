@@ -1,4 +1,4 @@
-// Profile panel → Across your servers → Home Sync: Settings' own Home Sync
+// Profile panel → Client Preferences → Home Sync: Settings' own Home Sync
 // page, unchanged. It always reads this computer's server
 // (`scopeForHost('local')`), whichever server the window is on.
 

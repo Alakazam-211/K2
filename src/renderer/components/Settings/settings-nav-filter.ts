@@ -10,7 +10,6 @@
 
 import type { SettingsSection } from '@/stores/settings'
 import type { SettingEntry } from './searchManifest'
-import type { SettingsHalf } from './settings-half'
 import { profilePanelPages } from './ProfilePanel/profile-panel-pages'
 import type { ProfilePanelPage } from './ProfilePanel/profile-panel-types'
 
@@ -24,23 +23,20 @@ export interface CogNavOptions {
 export interface PanelTakes {
   /** Pages the panel has whole: out of the cog's nav and search. */
   whole: ReadonlySet<SettingsSection>
-  /** Pages split in two: the cog shows their server half. */
-  split: ReadonlySet<SettingsSection>
   /** The moved rows' search ids. */
   settingIds: ReadonlySet<string>
 }
 
 export function panelTakes(pages: ProfilePanelPage[] = profilePanelPages()): PanelTakes {
   const whole = new Set<SettingsSection>()
-  const split = new Set<SettingsSection>()
   const settingIds = new Set<string>()
   for (const page of pages) {
     for (const take of page.takes ?? []) {
-      ;(take.part ? split : whole).add(take.section)
+      if (!take.part) whole.add(take.section)
       for (const id of take.settingIds ?? []) settingIds.add(id)
     }
   }
-  return { whole, split, settingIds }
+  return { whole, settingIds }
 }
 
 type NavLeafLike = { id?: SettingsSection }
@@ -69,11 +65,4 @@ export function visibleSettingEntries(entries: SettingEntry[], opts: CogNavOptio
   if (!opts.panelOn) return entries
   const { whole, settingIds } = panelTakes()
   return entries.filter((e) => !whole.has(e.section) && !settingIds.has(e.id))
-}
-
-/** The half of a page the cog shows: 'server' for a page the panel took a
- *  part of, else undefined (the whole page). */
-export function cogHalf(section: SettingsSection, opts: CogNavOptions): SettingsHalf | undefined {
-  if (!opts.panelOn) return undefined
-  return panelTakes().split.has(section) ? 'server' : undefined
 }

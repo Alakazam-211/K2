@@ -1,26 +1,27 @@
 // Where each Settings page lives once Settings splits in two:
 //
-//   - 'panel': the profile panel the avatar opens. Only what follows you
-//     across servers ('across'), what is kept on this computer
-//     ('computer'), and your account and who you are on the window's
-//     server ('profile').
+//   - 'panel': the profile panel the avatar opens. Only your account and
+//     who you are on the window's server ('profile'), and the pages kept
+//     on this computer ('computer', Client Preferences): Home Sync, Themes,
+//     Voice (with Voice Rooms' Join muted), Accessibility and Gardens.
 //   - 'cog': the Settings cog, for the server in the picker. Everything
 //     stored per server, including your own per-server things. A row that
 //     can't be placed cleanly stays here.
 //
-// Storage decides placement. A page that mixes the two stays in the cog and
-// names its `parts`: which rows move to the panel, and which stay.
+// Every other page is the cog's, whole, as it was before the split. A page
+// that names `parts` says which of its rows move to the panel (the
+// account, Join muted), or which have their own lowest role.
 //
 // `minRole` is the lowest role on the picked server the page (or part) is
 // shown to. It only hides: every check a page or the daemon already does
 // stays as it is. Pages whose reads are open to every login are 'member'.
 //
-// Data only. Nothing reads this map yet.
+// The cog reads `minRole` and the parts' roles (settings-role-filter.ts).
 
 import type { SettingsSection } from '@/stores/settings'
 
 export type SettingsSide = 'panel' | 'cog'
-export type PanelGroup = 'profile' | 'across' | 'computer'
+export type PanelGroup = 'profile' | 'computer'
 export type MinRole = 'member' | 'admin' | 'owner'
 
 /** One part of a mixed page: where its rows go. */
@@ -43,9 +44,6 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   // panel's first page (the owner's call: not in the cog).
   'your-profile': panel('profile'),
   general: cog('member', [
-    { part: 'this-computer', label: 'Version, updates, the command line and the This computer group', side: 'panel', group: 'computer' },
-    { part: 'text-font', label: 'Text font', side: 'cog' },
-    { part: 'timezone', label: 'Server time zone (was Your timezone)', side: 'cog' },
     { part: 'server-tab', label: 'The Server tab', side: 'cog', minRole: 'admin' },
     { part: 'reset-all', label: 'Reset all settings', side: 'cog', minRole: 'owner' },
   ]),
@@ -55,10 +53,7 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   ]),
   'getting-started': cog('member'),
   styles: panel('computer'),
-  projects: cog('member', [
-    { part: 'view-prefs', label: 'New agent view, thread width, link previews, switch focus, remote rooms', side: 'panel', group: 'computer' },
-    { part: 'server', label: 'Active Bar hours, completion sound, focus groups, each workspace', side: 'cog' },
-  ]),
+  projects: cog('member'),
   'project-groups': cog('member'),
   tickets: cog('member'),
   'zen-gardens': panel('computer'),
@@ -69,7 +64,7 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   'email-link': cog('member'),
   voice: panel('computer'),
   permissions: panel('computer'),
-  'dictation-lab': panel('computer'),
+  'dictation-lab': cog('member'),
   // Language Models
   'llm-tokens': cog('member'),
   agents: cog('member'),
@@ -88,23 +83,16 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
     { part: 'tunnel', label: 'Tunnel, addresses and policies', side: 'cog' },
   ]),
   domains: cog('admin'),
-  connections: cog('admin', [
-    { part: 'saved-list', label: 'Your servers (saved on this computer)', side: 'panel', group: 'across', minRole: 'member' },
-    { part: 'peers', label: "The server's connected peers", side: 'cog' },
-  ]),
+  // Everyone's saved list (kept on this computer); a remote server's peers
+  // show only where that server lets you (the page's own check).
+  connections: cog('member'),
   companion: cog('member'),
-  'homes-sync': panel('across'),
+  'homes-sync': panel('computer'),
   'data-sources': cog('member'),
   // Editors / Fonts
-  terminal: cog('member', [
-    { part: 'display', label: 'Terminal display: size, spacing, GPU, links', side: 'panel', group: 'computer' },
-    { part: 'font-shortcuts', label: 'Terminal font and Mac text shortcuts', side: 'cog' },
-  ]),
+  terminal: cog('member'),
   'code-editor': cog('member'),
-  keybindings: cog('member', [
-    { part: 'modifier-layout', label: 'Modifier layout (with Terminal display)', side: 'panel', group: 'computer' },
-    { part: 'bindings', label: 'Key bindings', side: 'cog' },
-  ]),
+  keybindings: cog('member'),
   editors: cog('member'),
   // Logs
   'wake-scheduler': cog('member'),
@@ -121,22 +109,13 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
     { part: 'join-muted', label: 'Join muted (with Voice)', side: 'panel', group: 'computer' },
     { part: 'rooms', label: 'Rooms and recording', side: 'cog' },
   ]),
-  compute: cog('member', [
-    { part: 'this-computer', label: 'The This computer tab', side: 'panel', group: 'computer' },
-    { part: 'machines', label: "Your account's machines", side: 'panel', group: 'across' },
-    { part: 'nodes', label: "The server's nodes and grants", side: 'cog' },
-  ]),
+  compute: cog('member'),
   data: cog('member'),
-  multiplayer: cog('admin', [
-    { part: 'previews', label: 'Editor and live previews', side: 'panel', group: 'computer', minRole: 'member' },
-    { part: 'cores', label: 'Multiplayer cores', side: 'cog' },
-    { part: 'save-immediately', label: 'Save immediately', side: 'cog', minRole: 'owner' },
-  ]),
+  // Everyone's preview switches; the cores' switches show only to whoever
+  // the server lets change them (the page's own check).
+  multiplayer: cog('member', [{ part: 'save-immediately', label: 'Save immediately', side: 'cog', minRole: 'owner' }]),
   'skin-access': cog('member'),
-  'app-approvals': cog('admin', [
-    { part: 'summary', label: 'Waiting on your servers', side: 'panel', group: 'across', minRole: 'member' },
-    { part: 'approving', label: "Approving this server's requests", side: 'cog' },
-  ]),
+  'app-approvals': cog('admin'),
   // 3rd Party Bots
   'local-grokbots': cog('admin'),
   'bots-hermes': cog('admin'),

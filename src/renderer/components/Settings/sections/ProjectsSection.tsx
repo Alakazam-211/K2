@@ -159,7 +159,7 @@ export const PROJECTS_MANIFEST: SettingEntry[] = [
  *  then a 15rem field) readable. The same in every theme. */
 export const WORKSPACES_TWO_COLUMN_MIN_PX = 840
 
-export function ProjectsSection({ only }: { only?: 'local' | 'server' } = {}): React.JSX.Element {
+export function ProjectsSection(): React.JSX.Element {
   const [rootEl, rootRef] = useState<HTMLDivElement | null>(null)
   const paneWidth = useElementWidth(rootEl)
   const projects = useProjectsStore((s) => s.projects)
@@ -1081,7 +1081,7 @@ export function ProjectsSection({ only }: { only?: 'local' | 'server' } = {}): R
         {showWorkspaceSettings ? (
           <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-6 [scrollbar-gutter:stable]">
             <div className="w-full max-w-[52rem]">
-              <WorkspaceSettingsPage only={only} />
+              <WorkspaceSettingsPage />
             </div>
           </div>
         ) : noMatches && searching ? (
@@ -1117,7 +1117,7 @@ export function ProjectsSection({ only }: { only?: 'local' | 'server' } = {}): R
       <div ref={rootRef} className="h-full min-h-0 overflow-y-auto p-6 [scrollbar-gutter:stable]" data-workspaces-layout="single">
         <div className="w-full max-w-[52rem]">
           <BackToWorkspaces onBack={backToList} />
-          <WorkspaceSettingsPage only={only} />
+          <WorkspaceSettingsPage />
         </div>
       </div>
     )

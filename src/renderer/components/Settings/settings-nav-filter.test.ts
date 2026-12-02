@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 //
 // The Settings cog while the profile panel's switch is on: what the panel
-// has whole leaves the cog's nav and search, a split page shows its server
-// half, and with the switch off everything is handed back as it was.
+// has whole (Home Sync, Themes, Voice, Accessibility, Gardens) leaves the
+// cog's nav and search, and every other page stays in the cog, whole. With
+// the switch off everything is handed back as it was.
 
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
-// Every This computer page present, whatever this test machine is.
+// Every page that used to move is present, whatever this test machine is.
 vi.mock('@/web/features', async (orig) => {
   const mod = await orig<typeof import('@/web/features')>()
   return { ...mod, webFeatures: { ...mod.webFeatures, permissions: true, computeLocal: true } }
@@ -19,13 +20,14 @@ vi.mock('@/lib/zen/zen-platform', async (orig) => ({
 }))
 
 import { settingsNav } from './Settings'
-import { cogHalf, panelTakes, visibleSettingEntries, visibleSettingsNav } from './settings-nav-filter'
+import { panelTakes, visibleSettingEntries, visibleSettingsNav } from './settings-nav-filter'
 import type { SettingEntry } from './searchManifest'
 import { STYLES_MANIFEST } from './sections/StylesSection'
 import { VOICE_MANIFEST } from './sections/VoiceSection'
 import { TERMINAL_MANIFEST } from './sections/TerminalSection'
 import { GENERAL_MANIFEST } from './sections/GeneralSection'
 import { TIMER_MANIFEST } from './sections/TimerSection'
+import { COMPUTE_MANIFEST } from './sections/ComputeSection'
 import { COMPUTER_PAGES } from './ProfilePanel/pages-computer'
 import type { SettingsSection } from '@/stores/settings'
 
@@ -35,8 +37,9 @@ function leafIds(nav: Nav): string[] {
   return nav.flatMap((b) => (b.kind === 'item' ? [b.id] : b.items.map((i) => i.id ?? `soon:${i.label}`)))
 }
 
-const WHOLE: SettingsSection[] = ['styles', 'voice', 'permissions', 'zen-gardens', 'homes-sync']
-const SPLIT: SettingsSection[] = ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer']
+const WHOLE: SettingsSection[] = ['styles', 'voice', 'homes-sync', 'permissions', 'zen-gardens']
+/** The pages the panel held before Client Preferences: the cog's again. */
+const BACK: SettingsSection[] = ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer', 'connections', 'voice-rooms']
 
 describe('the cog with the panel off', () => {
   it('hands the nav back untouched: the same list, every page', () => {
@@ -47,15 +50,14 @@ describe('the cog with the panel off', () => {
     }
   })
 
-  it('hands search back untouched, and shows every page whole', () => {
+  it('hands search back untouched', () => {
     const entries = [...STYLES_MANIFEST, ...TERMINAL_MANIFEST]
     expect(visibleSettingEntries(entries, { panelOn: false })).toBe(entries)
-    for (const id of [...WHOLE, ...SPLIT]) expect(cogHalf(id, { panelOn: false })).toBeUndefined()
   })
 })
 
 describe('the cog with the panel on', () => {
-  it('leaves the pages the panel has whole out of the nav, and keeps every other page in order', () => {
+  it('leaves only Home Sync, Themes, Voice, Accessibility and Gardens out of the nav, and keeps every other page in order', () => {
     const nav = settingsNav({ zenGardens: true, notifications: true })
     const before = leafIds(nav)
     const after = leafIds(visibleSettingsNav(nav, { panelOn: true }))
@@ -64,32 +66,26 @@ describe('the cog with the panel on', () => {
       expect(after).not.toContain(id)
     }
     expect(after).toEqual(before.filter((id) => !WHOLE.includes(id as SettingsSection)))
-    for (const id of SPLIT) expect(after).toContain(id)
-    // Groups keep their titles; an empty one renders nothing as before.
-    expect(visibleSettingsNav(nav, { panelOn: true }).filter((b) => b.kind === 'group').length).toBe(
-      nav.filter((b) => b.kind === 'group').length,
-    )
+    for (const id of BACK) expect(after).toContain(id)
   })
 
-  it('shows the server half of each split page, and the rest whole', () => {
-    for (const id of SPLIT) expect(cogHalf(id, { panelOn: true })).toBe('server')
-    for (const id of ['agents', 'timer', 'voice-rooms'] as SettingsSection[]) expect(cogHalf(id, { panelOn: true })).toBeUndefined()
+  it('the panel takes no part of a page that came back, besides Voice Rooms’ Join muted', () => {
+    const { whole, settingIds } = panelTakes()
+    for (const id of WHOLE) expect(whole.has(id), id).toBe(true)
+    for (const id of BACK) expect(whole.has(id), id).toBe(false)
+    // Rows it takes are the Profile group's (the account) and Join muted.
+    const back = new Set(BACK.map(String))
+    expect([...settingIds].filter((id) => back.has(id.split('.')[0]))).toEqual(['voice-rooms.join-muted'])
   })
 
-  it('search leaves out the whole pages and the moved rows, and keeps the rest', () => {
-    const entries: SettingEntry[] = [...STYLES_MANIFEST, ...VOICE_MANIFEST, ...TERMINAL_MANIFEST, ...GENERAL_MANIFEST, ...TIMER_MANIFEST]
+  it('search leaves out the panel’s pages and keeps every row of the pages that came back', () => {
+    const back = [...TERMINAL_MANIFEST, ...GENERAL_MANIFEST, ...COMPUTE_MANIFEST, ...TIMER_MANIFEST]
+    const entries: SettingEntry[] = [...STYLES_MANIFEST, ...VOICE_MANIFEST, ...back]
     const kept = visibleSettingEntries(entries, { panelOn: true }).map((e) => e.id)
-    expect(kept.filter((id) => id.startsWith('styles.') || id.startsWith('voice.'))).toEqual([])
-    for (const gone of ['terminal.font-size', 'terminal.painter', 'general.cli-version', 'general.start-page']) expect(kept).not.toContain(gone)
-    for (const stays of ['terminal.font-family', 'terminal.natural-text-editing', 'general.owner-timezone', 'general.reset-all', ...TIMER_MANIFEST.map((e) => e.id)]) {
-      expect(kept).toContain(stays)
-    }
+    expect(kept).toEqual(back.map((e) => e.id))
   })
 
-  it('a page this client lacks takes nothing from the cog', () => {
-    const compute = COMPUTER_PAGES.find((p) => p.id === 'compute')!
-    expect(panelTakes([compute]).split.has('compute')).toBe(true)
-    expect(panelTakes([]).split.has('compute')).toBe(false)
-    expect(compute.shown?.()).toBe(true)
+  it('Client Preferences lists Home Sync, Themes, Voice, Accessibility and Gardens, in that order', () => {
+    expect(COMPUTER_PAGES.map((p) => p.id)).toEqual(['home-sync', 'themes', 'voice', 'accessibility', 'gardens'])
   })
 })

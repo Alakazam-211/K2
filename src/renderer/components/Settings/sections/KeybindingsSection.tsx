@@ -28,7 +28,6 @@ import {
 import { KEY_CHIP, KEY_CHIP_REST, KeyChip } from '../shared/KeyChip'
 import { AccessSheet, FailedNote } from './AccessDialogs'
 import { PRODUCT_NAME } from '@/lib/brand'
-import type { SettingsHalf } from '../settings-half'
 
 /** prd-zen-mode-v1 Z30/Z56: the Zen escape chord is fixed (the native menu
  *  accelerator on macOS, a capture listener elsewhere). Shown here as taken;
@@ -127,9 +126,7 @@ function keysFor(combo: string): string {
   return formatKeyCombo(combo, isMacPlatform())
 }
 
-/** `only`: 'local' is the Workspace numbers card alone (kept on this
- *  computer, shown with Terminal display); 'server' is the rest. */
-export function KeybindingsSection({ only }: { only?: SettingsHalf } = {}): React.JSX.Element {
+export function KeybindingsSection(): React.JSX.Element {
   const keybindings = useSettingsStore((s) => s.keybindings)
   const updateKeybinding = useSettingsStore((s) => s.updateKeybinding)
   const resetKeybinding = useSettingsStore((s) => s.resetKeybinding)
@@ -158,9 +155,16 @@ export function KeybindingsSection({ only }: { only?: SettingsHalf } = {}): Reac
   const activeFirst = shortcutLayout === ACTIVE_FIRST
   const numberKey = mac ? '⌘ 1–9' : 'Ctrl+1–9'
   const altNumberKey = mac ? '⌥⌘ 1–9' : 'Ctrl+Alt+1–9'
-  const pickKeys = only === 'server' ? 'Pick the keys in your settings, under Terminal display.' : 'Pick the keys at the top of this page.'
 
-  const layoutGroup = (
+  return (
+    <div className="w-full max-w-[52rem] space-y-6 pb-6" data-testid="keybindings-page">
+      <header className="min-w-0">
+        <h2 className="type-title text-[var(--color-text-primary)]">Key Bindings</h2>
+        <p className={SETTING_ROW_HINT}>
+          Shortcuts for {PRODUCT_NAME}, saved on this server. Click a shortcut and press the new keys; it saves at once. Escape cancels.
+        </p>
+      </header>
+
       <SettingsGroup card title="Workspace numbers" testId="keys-layout">
         <SettingRow
           settingId="keybindings.shortcut-layout"
@@ -188,34 +192,15 @@ export function KeybindingsSection({ only }: { only?: SettingsHalf } = {}): Reac
           />
         </SettingRow>
       </SettingsGroup>
-  )
-  if (only === 'local') {
-    return (
-      <div className="w-full max-w-[52rem] space-y-6 pb-6" data-testid="keybindings-layout-only">
-        {layoutGroup}
-      </div>
-    )
-  }
-
-  return (
-    <div className="w-full max-w-[52rem] space-y-6 pb-6" data-testid="keybindings-page">
-      <header className="min-w-0">
-        <h2 className="type-title text-[var(--color-text-primary)]">Key Bindings</h2>
-        <p className={SETTING_ROW_HINT}>
-          Shortcuts for {PRODUCT_NAME}, saved on this server. Click a shortcut and press the new keys; it saves at once. Escape cancels.
-        </p>
-      </header>
-
-      {only === 'server' ? null : layoutGroup}
 
       {CATEGORIES.map((category) => (
         <SettingsGroup key={category} card title={category} testId={`keys-${category.toLowerCase()}`}>
           {category === 'Navigation' && (
             <>
-              <SettingRow label="Switch to an active workspace" hint={pickKeys}>
+              <SettingRow label="Switch to an active workspace" hint="Pick the keys at the top of this page.">
                 <KeyChip combo={activeFirst ? numberKey : altNumberKey} />
               </SettingRow>
-              <SettingRow label="Switch to a pinned workspace" hint={pickKeys}>
+              <SettingRow label="Switch to a pinned workspace" hint="Pick the keys at the top of this page.">
                 <KeyChip combo={activeFirst ? altNumberKey : numberKey} />
               </SettingRow>
             </>

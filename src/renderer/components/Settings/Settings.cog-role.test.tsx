@@ -82,7 +82,6 @@ const MEMBER_HIDDEN: SettingsSection[] = [
   'email-hosting',
   'email-notifications',
   'org-chart',
-  'multiplayer',
   'local-grokbots',
   'app-approvals',
 ]
@@ -106,6 +105,10 @@ const MEMBER_SHOWN: SettingsSection[] = [
   'data',
   'sew',
   'skin-access',
+  // Back in the cog whole (their own switches are everyone's).
+  'multiplayer',
+  'compute',
+  'connections',
 ]
 
 function navIds(): string[] {

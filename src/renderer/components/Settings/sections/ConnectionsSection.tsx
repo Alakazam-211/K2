@@ -242,19 +242,11 @@ const USERNAME_RULE = 'Usernames are at least 2 characters: lowercase letters, n
 /** A note under a list card: what just happened, with a way to clear it. */
 type PageNotice = { tone: 'ok' | 'info'; text: string }
 
-export function ConnectionsSection({
-  part,
-}: {
-  /** `saved-list`: only this computer's saved servers (the profile panel),
-   *  never the agents column or the window's server's peers. Default: the
-   *  whole page. */
-  part?: 'saved-list'
-} = {}): React.JSX.Element {
-  const savedOnly = part === 'saved-list'
+export function ConnectionsSection(): React.JSX.Element {
   // Measure the full-width root (never the capped stacked column), so the
   // layout follows the pane as it resizes.
   const [rootEl, rootRef] = useState<HTMLDivElement | null>(null)
-  const twoColumn = useElementWidth(rootEl) >= CONNECTED_SERVERS_TWO_COLUMN_MIN_PX && !savedOnly
+  const twoColumn = useElementWidth(rootEl) >= CONNECTED_SERVERS_TWO_COLUMN_MIN_PX
   const hosts = useConnectHostStore((s) => s.hosts)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const connectionStatus = useConnectHostStore((s) => s.connectionStatus)
@@ -678,7 +670,7 @@ export function ConnectionsSection({
       </SettingsGroup>
       {noticeNote}
     </div>
-  ) : savedOnly ? null : (
+  ) : (
     <ActiveHostPeersPanel
       hostLabel={activeHostLabel}
       refreshKey={fedRefreshKey}
@@ -687,7 +679,7 @@ export function ConnectionsSection({
       onConnectLocal={() => pickHost('local')}
     />
   )
-  const agentsColumn = savedOnly ? null : <FederationOverview refreshKey={fedRefreshKey} />
+  const agentsColumn = <FederationOverview refreshKey={fedRefreshKey} />
 
   return (
     <div
@@ -709,18 +701,16 @@ export function ConnectionsSection({
       >
         {serversColumn}
       </div>
-      {agentsColumn ? (
-        <div
-          data-servers-column="agents"
-          className={
-            twoColumn
-              ? 'flex-[2] min-w-0 overflow-y-auto border-l border-[var(--color-border)] pl-6 pb-6 [scrollbar-gutter:stable]'
-              : 'max-w-[52rem] pb-6'
-          }
-        >
-          {agentsColumn}
-        </div>
-      ) : null}
+      <div
+        data-servers-column="agents"
+        className={
+          twoColumn
+            ? 'flex-[2] min-w-0 overflow-y-auto border-l border-[var(--color-border)] pl-6 pb-6 [scrollbar-gutter:stable]'
+            : 'max-w-[52rem] pb-6'
+        }
+      >
+        {agentsColumn}
+      </div>
 
       {draft && isLocalActive && (
         <ServerFormDialog

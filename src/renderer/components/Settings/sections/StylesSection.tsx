@@ -18,7 +18,6 @@
 
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useSettingsStore } from '@/stores/settings'
-import { routeSettingsRow } from '../settings-open-route'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import {
   LS_PALETTE,
@@ -807,7 +806,7 @@ export function StylesSection(): React.JSX.Element {
                     Reset
                   </Button>
                 ) : (
-                  <Button variant="quiet" className="flex-shrink-0" onClick={() => (routeSettingsRow('terminal', 'terminal.painter') ? undefined : openSettings?.('terminal'))}>
+                  <Button variant="quiet" className="flex-shrink-0" onClick={() => openSettings?.('terminal')}>
                     Terminal settings
                   </Button>
                 )}

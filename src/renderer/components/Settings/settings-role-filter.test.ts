@@ -47,7 +47,6 @@ const ADMIN_PAGES: SettingsSection[] = [
   'email-hosting',
   'email-notifications',
   'org-chart',
-  'multiplayer',
   'local-grokbots',
   'app-approvals',
 ]

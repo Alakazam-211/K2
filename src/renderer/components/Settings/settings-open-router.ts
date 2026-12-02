@@ -2,12 +2,13 @@
 // `k2.settings.profilePanel`; off, everything here opens the cog exactly as
 // before).
 //
-// - A page the profile panel holds whole (Themes, Voice, Accessibility,
-//   Gardens, Home Sync, …) opens the panel at that page. Read from the
-//   panel's pages' `takes`, so a page added there is routed by the same
-//   line.
-// - A split page stays in the cog, which keeps its server half, unless the
-//   open names a row the panel took (a search result, or `routeSettingsRow`).
+// - A page the profile panel holds whole (Home Sync, Themes, Voice,
+//   Accessibility, Gardens, and the Profile group's) opens the panel there.
+//   Read from the panel's pages' `takes`, so a page added there is routed
+//   by the same line. Every other page opens the cog, as before the split.
+// - A page the panel took one part of (Tunnel's account, Voice Rooms' Join
+//   muted) stays in the cog, unless the open names a row the panel took (a
+//   search result, or `routeSettingsRow`).
 // - ⌘, follows the Home | Server nav: Home opens the panel, Server the cog.
 //
 // The store's `openSettings` asks first, and callers that name a row use

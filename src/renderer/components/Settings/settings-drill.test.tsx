@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Settings split, a narrow window (under 720 px): the profile panel and the
-// cog each show their nav as a list (larger rows, chevrons, badges); a row
+// cog each show their nav as a list (larger rows, chevrons); a row
 // drills in, with a back button ("Your settings" / "Settings") and the
 // page's title; Esc goes back to the list first, then closes. Wide, and
 // with the switch off, nothing changes.
@@ -29,13 +29,12 @@ vi.mock('@/lib/daemon-cli', async (orig) => ({
   daemonCliGet: vi.fn(async () => ({})),
   daemonCliPost: vi.fn(async () => ({})),
 }))
-vi.mock('./ProfilePanel/pages-across', () => ({
-  ACROSS_PAGES: [
-    { id: 'waiting', group: 'across', label: 'Waiting', page: () => <div data-testid="waiting-page" />, useBadge: () => 2 },
-    { id: 'quiet', group: 'across', label: 'Quiet', page: () => <div data-testid="quiet-page" /> },
+vi.mock('./ProfilePanel/pages-computer', () => ({
+  COMPUTER_PAGES: [
+    { id: 'waiting', group: 'computer', label: 'Waiting', page: () => <div data-testid="waiting-page" /> },
+    { id: 'quiet', group: 'computer', label: 'Quiet', page: () => <div data-testid="quiet-page" /> },
   ],
 }))
-vi.mock('./ProfilePanel/pages-computer', () => ({ COMPUTER_PAGES: [] }))
 vi.mock('./ProfilePanel/pages-profile', () => ({ PROFILE_PAGES: [] }))
 
 import { act } from 'react'
@@ -88,7 +87,7 @@ describe('the profile panel in a narrow window', () => {
     return screen.getByTestId('profile-panel')
   }
 
-  it('at 600 px: the list, with larger rows, chevrons and the badge; no page yet', () => {
+  it('at 600 px: the list, with larger rows and chevrons; no page yet', () => {
     windowWidth(600)
     const panel = open()
     expect(panel.hasAttribute('data-narrow')).toBe(true)
@@ -96,7 +95,6 @@ describe('the profile panel in a narrow window', () => {
     expect(hidden(panel.querySelector('[data-drill-pane="page"]'))).toBe(true)
     const row = panel.querySelector<HTMLElement>('[data-profile-nav="waiting"]')!
     expect(row.querySelector('[data-drill-chevron]')).not.toBeNull()
-    expect(row.querySelector('[data-profile-badge="waiting"]')?.textContent).toBe('2')
     expect(row.className).toContain('type-heading')
     expect(q('[data-drill-back]')).toBeNull()
   })

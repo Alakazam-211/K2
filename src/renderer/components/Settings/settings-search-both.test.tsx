@@ -41,12 +41,15 @@ import { registerPanelHost, type PanelOpenRequest } from './ProfilePanel/panel-o
 import { PANEL_SEARCH_SCOPE, searchBoth } from './settings-search-both'
 import type { CogRole } from './settings-role-filter'
 import { TERMINAL_MANIFEST } from './sections/TerminalSection'
+import { VOICE_MANIFEST } from './sections/VoiceSection'
+import { VOICE_ROOMS_MANIFEST } from './sections/VoiceRoomsSection'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const MEMBER: CogRole = { on: true, role: 'member', settled: true }
 const OWNER: CogRole = { on: true, role: 'owner', settled: true }
 const LETTER_SPACING = TERMINAL_MANIFEST.find((e) => e.label === 'Letter spacing')!
+const NOISE = VOICE_MANIFEST.find((e) => e.label === 'Noise removal')!
 
 let opened: PanelOpenRequest[] = []
 let unhost: (() => void) | null = null
@@ -73,11 +76,28 @@ describe('the results', () => {
   it('switch on: the cog’s under the server’s name, the panel’s as Your settings', () => {
     const found = searchBoth(allSettingEntries(), { panelOn: true, cog: MEMBER, serverName: 'alpha' })
     const byId = new Map(found.map((e) => [e.id, e]))
-    expect(byId.get(LETTER_SPACING.id)).toMatchObject({ scope: PANEL_SEARCH_SCOPE, panelPage: 'terminal-display' })
+    expect(byId.get(NOISE.id)).toMatchObject({ scope: PANEL_SEARCH_SCOPE, panelPage: 'voice' })
+    // A row of a page that came back to the cog is the cog's.
+    expect(byId.get(LETTER_SPACING.id)).toMatchObject({ scope: 'alpha' })
+    expect(byId.get(LETTER_SPACING.id)?.panelPage).toBeUndefined()
     expect(byId.get('terminal.natural-text-editing')).toMatchObject({ scope: 'alpha' })
     expect(byId.get('terminal.natural-text-editing')?.panelPage).toBeUndefined()
-    // Your saved servers are yours on every server, whatever your role.
-    expect(byId.get('connections.add')).toMatchObject({ scope: PANEL_SEARCH_SCOPE, panelPage: 'connected-servers' })
+    // Your saved servers are the cog's Connected Servers again.
+    expect(byId.get('connections.add')).toMatchObject({ scope: 'alpha' })
+    expect(byId.get('connections.add')?.panelPage).toBeUndefined()
+    // Panel results are only the panel's pages: Client Preferences'
+    // and the Profile group's, nothing of the pages that came back.
+    const panelSections = new Set(found.filter((e) => e.panelPage).map((e) => e.section))
+    for (const id of ['homes-sync', 'styles', 'voice']) expect(panelSections.has(id as never), id).toBe(true)
+    for (const id of ['general', 'terminal', 'keybindings', 'projects', 'compute', 'multiplayer', 'connections', 'app-approvals']) {
+      expect(panelSections.has(id as never), id).toBe(false)
+    }
+    // Voice Rooms: Join muted is the panel's Voice page; the rooms the cog's.
+    const rooms = searchBoth(VOICE_ROOMS_MANIFEST, { panelOn: true, cog: MEMBER, serverName: 'alpha' })
+    expect(rooms.map((e) => [e.id, e.scope, e.panelPage])).toEqual([
+      ['voice-rooms.count', 'alpha', undefined],
+      ['voice-rooms.join-muted', PANEL_SEARCH_SCOPE, 'voice'],
+    ])
     // Each result once.
     expect(new Set(found.map((e) => e.id)).size).toBe(found.length)
   })
@@ -110,12 +130,12 @@ describe('the cog’s search', () => {
     // Preferred over the cog's own avatar (it says the panel is open there).
     unhost = registerPanelHost({ isOpen: () => true, isShown: () => true, open: (r) => void opened.push(r) })
     await openCog()
-    const row = search('Letter spacing').find((el) => el.textContent?.includes('Letter spacing'))!
+    const row = search('Noise removal').find((el) => el.textContent?.includes('Noise removal'))!
     expect(row.querySelector('[data-result-scope="panel"]')?.textContent).toBe(PANEL_SEARCH_SCOPE)
-    const server = search('Mac text shortcuts').find((el) => el.textContent?.includes('Mac text shortcuts'))!
+    const server = search('Letter spacing').find((el) => el.textContent?.includes('Letter spacing'))!
     expect(server.querySelector('[data-result-scope="cog"]')?.textContent).toBe('This computer')
-    act(() => void fireEvent.click(search('Letter spacing').find((el) => el.textContent?.includes('Letter spacing'))!))
-    expect(opened).toEqual([expect.objectContaining({ pageId: 'terminal-display', rowId: LETTER_SPACING.id })])
+    act(() => void fireEvent.click(search('Noise removal').find((el) => el.textContent?.includes('Noise removal'))!))
+    expect(opened).toEqual([expect.objectContaining({ pageId: 'voice', rowId: NOISE.id })])
     // The cog stays where it was.
     expect(useSettingsStore.getState().activeSection).toBe('timer')
   })
@@ -146,16 +166,17 @@ describe('the panel’s search', () => {
 
   it('⌘F opens it; a panel result moves the panel to its page', async () => {
     const panel = await openPanel()
-    const row = type('Letter spacing').find((el) => el.textContent?.includes('Letter spacing'))!
+    const row = type('Noise removal').find((el) => el.textContent?.includes('Noise removal'))!
     act(() => void fireEvent.click(row))
     expect(screen.queryByTestId('profile-panel-search')).toBeNull()
-    expect(panel.querySelector('[data-profile-nav="terminal-display"]')?.getAttribute('aria-current')).toBe('page')
+    expect(panel.querySelector('[data-profile-nav="voice"]')?.getAttribute('aria-current')).toBe('page')
     expect(calls.close).not.toHaveBeenCalled()
   })
 
   it('a cog result closes the panel and opens the cog at its page', async () => {
     await openPanel()
-    const row = type('Mac text shortcuts').find((el) => el.textContent?.includes('Mac text shortcuts'))!
+    // Terminal is the cog's again, whole: its display rows too.
+    const row = type('Letter spacing').find((el) => el.textContent?.includes('Letter spacing'))!
     expect(row.querySelector('[data-result-scope="cog"]')?.textContent).toBe('This computer')
     act(() => void fireEvent.click(row))
     // Closed before the cog opens (and again as it opens; closing is idempotent).

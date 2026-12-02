@@ -1,11 +1,12 @@
-// The profile panel: who you are on the window's server, what is yours
-// across servers, and what is kept on this computer. The avatar opens it on
+// The profile panel: who you are on the window's server, your other
+// servers, and what is kept on this computer. The avatar opens it on
 // Profile (TopBar/profile-panel-host.tsx). A large overlay
 // in today's Settings shell: the same nav tile, row metrics and content
 // area, with the pages from profile-panel-pages.ts.
 //
 // - Focus stays inside it (Tab wraps). Esc, the × and a press outside
-//   close it; the caller puts focus back on the avatar.
+//   close it; the caller puts focus back where it was before it opened
+//   (TopBar/profile-panel-host.tsx).
 // - The app's dialogs (its confirm, the vault's) open over it and take Esc,
 //   Tab and presses while they are open; then focus comes back here
 //   (panel-layers.ts). Opening the server's Settings from a page closes it.
@@ -256,7 +257,7 @@ export default function ProfilePanel({
                   className="w-full flex items-center gap-2 text-left type-hint text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] no-drag cursor-pointer"
                 >
                   <span className="flex-1 min-w-0">
-                    Server settings for <span className="text-[var(--color-text-primary)]">{serverName}</span>
+                    Settings for <span className="text-[var(--color-text-primary)]">{serverName}</span>
                   </span>
                   <span aria-hidden="true">→</span>
                 </button>
@@ -325,22 +326,7 @@ function PanelNavButton({
       }`}
     >
       <span>{page.label}</span>
-      {page.useBadge ? <NavBadge id={page.id} useCount={page.useBadge} /> : null}
       {narrow ? <DrillChevron /> : null}
     </button>
-  )
-}
-
-function NavBadge({ id, useCount }: { id: string; useCount: () => number }): React.JSX.Element | null {
-  const count = useCount()
-  if (!count || count <= 0) return null
-  return (
-    <span
-      data-profile-badge={id}
-      aria-label={`${count} waiting`}
-      className="ml-auto min-w-[16px] text-center type-badge px-1 py-0.5 rounded-[var(--radius-badge)] bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]"
-    >
-      {count > 99 ? '99+' : count}
-    </span>
   )
 }

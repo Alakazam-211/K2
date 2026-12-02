@@ -19,9 +19,6 @@ export interface ProfilePanelPage {
   icon?: ComponentType<{ className?: string }>
   /** The page itself. Usually `lazy(() => import('./pages/…'))`. */
   page: ComponentType | LazyExoticComponent<ComponentType>
-  /** A count on the nav row (0 hides it). A hook: it is called while the
-   *  row shows. */
-  useBadge?: () => number
   /** `fill`: the page owns its padding and scrolling, edge to edge (like
    *  Settings → Tunnel). Default `scroll`: the page scrolls inside the
    *  content area's padding. */

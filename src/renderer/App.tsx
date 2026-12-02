@@ -8,7 +8,6 @@ import { LeftPanelContent, RightPanelContent } from './components/Layout/Workspa
 import { TerminalArea } from './components/Terminal/TerminalArea'
 import Settings from './components/Settings/Settings'
 import { openSettingsForMode } from './components/Settings/settings-open-router'
-import { routeSettingsRow } from './components/Settings/settings-open-route'
 import GitInitDialog from './components/GitInitDialog/GitInitDialog'
 import AddWorkspaceDialog from './components/AddWorkspaceDialog/AddWorkspaceDialog'
 import RemoteFolderPicker from './components/RemoteFolderPicker/RemoteFolderPicker'
@@ -805,7 +804,7 @@ function AppRoot(): React.JSX.Element {
       listenOwnWindow(listen, 'menu:open-settings', () => openSettingsForMode()).then(track)
       listenOwnWindow(listen, 'menu:check-for-updates', () => {
         useSettingsStore.setState({ pendingUpdateCheck: true })
-        if (!routeSettingsRow('general', 'general.app-version')) openSettings('general')
+        openSettings('general')
       }).then(track)
       // Send feedback to K2 (PF4): the shell sends it to the window in front
       // only (see listenOwnWindow).

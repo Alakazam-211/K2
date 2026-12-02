@@ -59,44 +59,47 @@ describe('settings placement', () => {
     for (const [id, p] of Object.entries(SETTINGS_PLACEMENT)) {
       if (!p) continue
       if (p.side === 'panel') {
-        expect(['profile', 'across', 'computer'], id).toContain(p.group)
+        expect(['profile', 'computer'], id).toContain(p.group)
         continue
       }
       if (!p.parts) continue
       // Notifications' parts split by role only, both in the cog.
       expect(p.parts.some((x) => x.side === 'cog'), id).toBe(true)
-      for (const part of p.parts) if (part.side === 'panel') expect(['profile', 'across', 'computer'], id).toContain(part.group)
+      for (const part of p.parts) if (part.side === 'panel') expect(['profile', 'computer'], id).toContain(part.group)
     }
   })
 
-  it('splits the mixed pages', () => {
-    const mixed: SettingsSection[] = [
-      'general',
-      'projects',
-      'terminal',
-      'k2-connect',
-      'connections',
-      'compute',
-      'multiplayer',
-      'voice-rooms',
-      'app-approvals',
-    ]
-    for (const id of mixed) {
-      const p = placementOf(id)
-      expect(p?.side, id).toBe('cog')
-      const parts = p?.side === 'cog' ? p.parts ?? [] : []
-      expect(parts.some((x) => x.side === 'panel'), id).toBe(true)
-      expect(parts.some((x) => x.side === 'cog'), id).toBe(true)
-    }
+  it('only Tunnel and Voice Rooms are split: the account to Profile, Join muted to Client Preferences', () => {
+    const split = Object.entries(SETTINGS_PLACEMENT)
+      .filter(([, p]) => p?.side === 'cog' && p.parts?.some((x) => x.side === 'panel'))
+      .map(([id]) => id)
+    expect(split).toEqual(['k2-connect', 'voice-rooms'])
     const account = placementOf('k2-connect')
     expect(account?.side === 'cog' && account.parts?.find((x) => x.part === 'account')).toMatchObject({ side: 'panel', group: 'profile' })
+    const rooms = placementOf('voice-rooms')
+    expect(rooms?.side === 'cog' && rooms.parts?.find((x) => x.part === 'join-muted')).toMatchObject({ side: 'panel', group: 'computer' })
   })
 
-  it('keeps what follows you or stays on this computer in the panel', () => {
-    expect(placementOf('styles')).toMatchObject({ side: 'panel', group: 'computer' })
-    expect(placementOf('zen-gardens')).toMatchObject({ side: 'panel', group: 'computer' })
-    expect(placementOf('voice')).toMatchObject({ side: 'panel', group: 'computer' })
-    expect(placementOf('homes-sync')).toMatchObject({ side: 'panel', group: 'across' })
+  it('Client Preferences is Home Sync, Themes, Voice, Accessibility and Gardens; the rest is the cog’s, whole', () => {
+    const computer = Object.entries(SETTINGS_PLACEMENT)
+      .filter(([, p]) => p?.side === 'panel' && p.group === 'computer')
+      .map(([id]) => id)
+      .sort()
+    expect(computer).toEqual(['homes-sync', 'permissions', 'styles', 'voice', 'zen-gardens', 'zen-widget-data'])
+    const back: SettingsSection[] = [
+      'general', 'terminal', 'keybindings', 'projects', 'dictation-lab',
+      'compute', 'multiplayer', 'connections', 'app-approvals',
+    ]
+    for (const id of back) {
+      const p = placementOf(id)
+      expect(p?.side, id).toBe('cog')
+      expect(p?.side === 'cog' ? (p.parts ?? []).filter((x) => x.side === 'panel') : [], id).toEqual([])
+    }
+    // Everyone keeps the pages that hold their own switches: the saved
+    // servers, the preview switches.
+    for (const id of ['general', 'terminal', 'compute', 'multiplayer', 'connections'] as SettingsSection[]) {
+      expect(placementOf(id)?.minRole, id).toBe('member')
+    }
   })
 
   it('shows Members their pages and hides the rest (presentation only)', () => {
@@ -108,7 +111,7 @@ describe('settings placement', () => {
     for (const id of member) expect(placementOf(id)?.minRole, id).toBe('member')
     const hidden: SettingsSection[] = [
       'k2-access', 'people', 'user-templates', 'api-tokens', 'permission-cards', 'remote-desktop', 'k2-connect',
-      'domains', 'token-usage', 'access-audit', 'email-hosting', 'email-notifications', 'org-chart', 'multiplayer',
+      'domains', 'token-usage', 'access-audit', 'email-hosting', 'email-notifications', 'org-chart',
       'local-grokbots', 'app-approvals',
     ]
     for (const id of hidden) expect(placementOf(id)?.minRole, id).not.toBe('member')

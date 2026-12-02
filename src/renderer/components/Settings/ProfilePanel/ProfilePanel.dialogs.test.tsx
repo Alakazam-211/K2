@@ -14,7 +14,7 @@ vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), li
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
 // A page that asks the app's confirm through its usual API, and one that
 // links to the server's Settings, the way a mounted section does.
-vi.mock('./pages-across', async () => {
+vi.mock('./pages-computer', async () => {
   const { useConfirmDialogStore } = await import('@/stores/confirm-dialog')
   const { useSettingsStore } = await import('@/stores/settings')
   const Page = (): React.JSX.Element => (
@@ -36,7 +36,7 @@ vi.mock('./pages-across', async () => {
       </button>
     </div>
   )
-  return { ACROSS_PAGES: [{ id: 'test-confirm', group: 'across', label: 'Test confirm', page: Page }] }
+  return { COMPUTER_PAGES: [{ id: 'test-confirm', group: 'computer', label: 'Test confirm', page: Page }] }
 })
 // The panel opens on Profile; its rows have their own tests.
 vi.mock('./pages/OwnProfilePage', () => ({ default: () => <div data-testid="own-profile-stub" /> }))

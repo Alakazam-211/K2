@@ -252,7 +252,7 @@ describe('avatar with the profile panel switch on', () => {
   it('the panel’s foot opens the server’s Settings (the cog) and closes the panel', async () => {
     await openFromAvatar()
     const link = await screen.findByTestId('profile-panel-server-settings')
-    expect(link.textContent).toContain('Server settings for This computer')
+    expect(link.textContent).toBe('Settings for This computer→')
     act(() => void fireEvent.click(link))
     expect(q('profile-panel')).toBeNull()
     expect(h.openSettings).toHaveBeenCalledTimes(1)

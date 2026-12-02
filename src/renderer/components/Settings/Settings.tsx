@@ -105,7 +105,7 @@ import { navForRole } from './settings-role-filter'
 import { CogRoleFoot, CogServerTitle, useCogRole, useCogSectionFallback } from './settings-cog-role'
 import { CogRoleContext } from './settings-cog-part'
 import { profilePanelOn } from './ProfilePanel/profile-panel-flag'
-import { cogHalf, visibleSettingsNav, type CogNavOptions } from './settings-nav-filter'
+import { visibleSettingsNav, type CogNavOptions } from './settings-nav-filter'
 import { pickPanelEntry, searchBoth } from './settings-search-both'
 import { DrillBackBar, DrillChevron, drillRowClass, useSettingsDrill } from './settings-drill'
 import { lastOpenedSection } from './settings-open-route'
@@ -718,7 +718,7 @@ export default function Settings(): React.JSX.Element {
              to another server, it adds the Connected server card as a
              second column (GeneralRemoteHostPanel). */
           <div className="h-full min-h-0 overflow-hidden flex flex-col">
-            <GeneralSection only={cogHalf('general', cogNav)} />
+            <GeneralSection />
           </div>
         )}
         {activeSection === 'token-usage' && (
@@ -731,7 +731,7 @@ export default function Settings(): React.JSX.Element {
             <StylesSection />
           </SectionErrorBoundary>
         )}
-        {activeSection === 'terminal' && <TerminalSection only={cogHalf('terminal', cogNav)} />}
+        {activeSection === 'terminal' && <TerminalSection />}
         {activeSection === 'code-editor' && <CodeEditorSettingsSection />}
         {activeSection === 'editors' && (
           <SectionErrorBoundary>
@@ -748,7 +748,7 @@ export default function Settings(): React.JSX.Element {
             <LlmTokensSection />
           </SectionErrorBoundary>
         )}
-        {activeSection === 'keybindings' && <KeybindingsSection only={cogHalf('keybindings', cogNav)} />}
+        {activeSection === 'keybindings' && <KeybindingsSection />}
         {activeSection === 'timer' && (
           <SectionErrorBoundary>
             <TimerSection />
@@ -830,7 +830,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'projects' && (
           <SectionErrorBoundary>
-            <ProjectsSection only={cogHalf('projects', cogNav)} />
+            <ProjectsSection />
           </SectionErrorBoundary>
         )}
         {activeSection === 'project-groups' && (
@@ -895,7 +895,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'voice-rooms' && (
           <SectionErrorBoundary>
-            <VoiceRoomsSection />
+            <VoiceRoomsSection joinMuted={!cogNav.panelOn} />
           </SectionErrorBoundary>
         )}
         {activeSection === 'email-link' && (
@@ -913,7 +913,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'compute' && (
           <SectionErrorBoundary>
-            <ComputeSection only={cogHalf('compute', cogNav)} />
+            <ComputeSection />
           </SectionErrorBoundary>
         )}
         {remoteDesktopPageShown && activeSection === 'remote-desktop' && (
@@ -928,7 +928,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'multiplayer' && (
           <SectionErrorBoundary>
-            <MultiplayerSection only={cogHalf('multiplayer', cogNav)} />
+            <MultiplayerSection />
           </SectionErrorBoundary>
         )}
         {activeSection === 'skin-access' && (

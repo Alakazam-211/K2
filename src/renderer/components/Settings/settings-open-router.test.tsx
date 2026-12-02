@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
 // Settings split, routing: with the profile panel's switch on, a link to a
-// page the panel holds (Themes, Voice, Accessibility, Gardens, Home Sync)
-// opens the panel at that page; with it off, the cog as before. A split
-// page stays in the cog unless the link names a moved row. "Add a server…"
-// lands on the panel's Connected Servers, even for a Member on another
-// server. ⌘, opens the panel in Home mode and the cog in Server mode.
+// page the panel holds (Home Sync, Themes, Voice, Accessibility, Gardens,
+// Profile) opens the panel at that page; with it off, the cog as before.
+// Every other page (General, Terminal, Compute, Connected Servers, …) opens
+// the cog, whole, as before the split, and so does "Add a server…". ⌘,
+// opens the panel in Home mode and the cog in Server mode.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,7 +18,7 @@ vi.mock('@/lib/daemon-cli', async (orig) => ({
   daemonCliGet: vi.fn(async () => ({})),
   daemonCliPost: vi.fn(async () => ({})),
 }))
-// A desktop Mac with Gardens: every This computer page is there.
+// A desktop Mac with Gardens: every page that used to move is there.
 vi.mock('@/lib/zen/zen-platform', async (orig) => ({
   ...(await orig<typeof import('@/lib/zen/zen-platform')>()),
   zenAvailable: () => true,
@@ -58,13 +58,20 @@ import { publishCogRoleRead, resetCogRoleRead } from './settings-cog-role'
 
 /** Every page the panel holds whole, and the panel page it opens. */
 const MOVED: Array<[SettingsSection, string]> = [
+  ['homes-sync', 'home-sync'],
   ['styles', 'themes'],
   ['voice', 'voice'],
   ['permissions', 'accessibility'],
   ['zen-gardens', 'gardens'],
   ['zen-widget-data', 'gardens'],
-  ['homes-sync', 'home-sync'],
   ['your-profile', 'profile'],
+]
+
+/** The pages the panel held before Client Preferences: the cog's again.
+ *  Voice Rooms is the cog's too (only its Join muted row is the panel's). */
+const BACK: SettingsSection[] = [
+  'general', 'terminal', 'keybindings', 'projects',
+  'compute', 'multiplayer', 'connections', 'app-approvals', 'voice-rooms',
 ]
 
 const alpha: ConnectHost = {
@@ -114,15 +121,21 @@ describe('which page a link lands on', () => {
     expect(panelTargetFor(section)).toEqual({ pageId: page })
   })
 
-  it('a split page stays in the cog unless the link names a moved row', () => {
-    expect(panelTargetFor('terminal')).toBeNull()
-    expect(panelTargetFor('terminal', 'terminal.font-family')).toBeNull()
-    expect(panelTargetFor('terminal', 'terminal.painter')).toEqual({ pageId: 'terminal-display', rowId: 'terminal.painter' })
-    expect(panelTargetFor('general', 'general.app-version')).toEqual({ pageId: 'computer-general', rowId: 'general.app-version' })
-    expect(panelTargetFor('connections')).toBeNull()
-    expect(panelTargetFor('connections', 'connections.add')).toEqual({ pageId: 'connected-servers', rowId: 'connections.add' })
+  it('the pages that came back stay in the cog, whichever row the link names', () => {
+    for (const id of BACK) expect(panelTargetFor(id), id).toBeNull()
+    expect(panelTargetFor('terminal', 'terminal.painter')).toBeNull()
+    expect(panelTargetFor('general', 'general.app-version')).toBeNull()
+    expect(panelTargetFor('connections', 'connections.add')).toBeNull()
+    expect(panelTargetFor('compute', 'compute.this-computer')).toBeNull()
+    expect(panelTargetFor('multiplayer', 'multiplayer.new-markdown-editor')).toBeNull()
+  })
+
+  it('of a page the cog keeps, only Tunnel’s account and Voice Rooms’ Join muted go to the panel', () => {
     expect(panelTargetFor('k2-connect', 'k2-connect.account-login')).toEqual({ pageId: 'server-profiles', rowId: 'k2-connect.account-login' })
     expect(panelTargetFor('k2-connect', 'k2-connect.start-stop')).toBeNull()
+    expect(panelTargetFor('voice-rooms', 'voice-rooms.join-muted')).toEqual({ pageId: 'voice', rowId: 'voice-rooms.join-muted' })
+    expect(panelTargetFor('voice-rooms', 'voice-rooms.count')).toBeNull()
+    expect(panelTargetFor('voice-rooms')).toBeNull()
   })
 
   it('the cog’s own pages stay in the cog', () => {
@@ -151,10 +164,27 @@ describe('deep links through openSettings', () => {
     expect(useSettingsStore.getState().activeSection).toBe(section)
   })
 
-  it('switch on: a split page, a cog page and Settings with no page open the cog', () => {
+  it("switch on: openSettings('compute') opens the cog at Compute", () => {
     flags(true)
     fakeHost()
-    for (const section of ['terminal', 'timer', undefined] as Array<SettingsSection | undefined>) {
+    useSettingsStore.getState().openSettings('compute')
+    expect(opened).toEqual([])
+    expect(useSettingsStore.getState().settingsOpen).toBe(true)
+    expect(useSettingsStore.getState().activeSection).toBe('compute')
+  })
+
+  it("switch on: openSettings('homes-sync') opens the panel at Home Sync", () => {
+    flags(true)
+    fakeHost()
+    useSettingsStore.getState().openSettings('homes-sync')
+    expect(opened.map((r) => r.pageId)).toEqual(['home-sync'])
+    expect(useSettingsStore.getState().settingsOpen).toBe(false)
+  })
+
+  it('switch on: every page that came back, a cog page and Settings with no page open the cog', () => {
+    flags(true)
+    fakeHost()
+    for (const section of [...BACK, 'timer', undefined] as Array<SettingsSection | undefined>) {
       useSettingsStore.setState({ settingsOpen: false })
       useSettingsStore.getState().openSettings(section)
       expect(useSettingsStore.getState().settingsOpen, String(section)).toBe(true)
@@ -162,15 +192,19 @@ describe('deep links through openSettings', () => {
     expect(opened).toEqual([])
   })
 
-  it('a link that names a moved row opens the panel there; a server row stays', () => {
+  it('a link that names a row the panel holds opens the panel there; any other row stays', () => {
     flags(true)
     fakeHost()
-    expect(routeSettingsRow('terminal', 'terminal.painter')).toBe(true)
-    expect(opened).toEqual([expect.objectContaining({ pageId: 'terminal-display', rowId: 'terminal.painter' })])
-    expect(routeSettingsRow('terminal', 'terminal.font-family')).toBe(false)
-    flags(false)
+    expect(routeSettingsRow('k2-connect', 'k2-connect.account-login')).toBe(true)
+    expect(opened).toEqual([expect.objectContaining({ pageId: 'server-profiles', rowId: 'k2-connect.account-login' })])
     expect(routeSettingsRow('terminal', 'terminal.painter')).toBe(false)
-    expect(opened).toHaveLength(1)
+    expect(routeSettingsRow('general', 'general.app-version')).toBe(false)
+    expect(routeSettingsRow('voice-rooms', 'voice-rooms.join-muted')).toBe(true)
+    expect(opened[1]).toEqual(expect.objectContaining({ pageId: 'voice', rowId: 'voice-rooms.join-muted' }))
+    flags(false)
+    expect(routeSettingsRow('k2-connect', 'k2-connect.account-login')).toBe(false)
+    expect(routeSettingsRow('voice-rooms', 'voice-rooms.join-muted')).toBe(false)
+    expect(opened).toHaveLength(2)
   })
 
   it('with no avatar in the window to draw the panel, the cog opens', () => {
@@ -203,15 +237,16 @@ describe('"Add a server…" in the server picker', () => {
     act(() => void fireEvent.click(add))
   }
 
-  it('switch on, a Member on another server: the panel’s Connected Servers, not General', () => {
+  it('switch on, a Member on another server: the cog’s Connected Servers, as before', () => {
     flags(true)
     fakeHost()
     useConnectHostStore.setState({ activeHost: alpha })
     publishCogRoleRead('h-alpha', { kind: 'known', role: 'member' } as never)
     const seq = useAddServerFocusStore.getState().requestSeq
     addServer()
-    expect(opened).toEqual([expect.objectContaining({ pageId: 'connected-servers', rowId: 'connections.add' })])
-    expect(useSettingsStore.getState().settingsOpen).toBe(false)
+    expect(opened).toEqual([])
+    expect(useSettingsStore.getState().settingsOpen).toBe(true)
+    expect(useSettingsStore.getState().activeSection).toBe('connections')
     // The add form still asks for focus once it shows.
     expect(useAddServerFocusStore.getState().requestSeq).toBe(seq + 1)
   })

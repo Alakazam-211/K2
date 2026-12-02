@@ -24,7 +24,6 @@ import {
 } from '../controls/SettingControls'
 import type { SettingEntry } from '../searchManifest'
 import { Button, Input, Slider, Toggle } from '@/components/ui'
-import { showsHalf, type SettingsHalf } from '../settings-half'
 
 export const TERMINAL_MANIFEST: SettingEntry[] = [
   { id: 'terminal.font-family', section: 'terminal', group: 'Text', label: 'Font', description: 'The font for terminal text', keywords: ['font', 'typeface', 'family'] },
@@ -38,12 +37,6 @@ export const TERMINAL_MANIFEST: SettingEntry[] = [
 ]
 
 type Status = ReturnType<typeof useSaveStatus>
-
-/** The page's line when Settings is split in two. */
-const TERMINAL_INTRO: Record<SettingsHalf, string> = {
-  local: 'How text looks in terminal tabs on this computer.',
-  server: 'The terminal font and Mac text shortcuts, saved on this server. Size, spacing and links are in your settings, under Terminal display.',
-}
 
 /** A slider with its number field and unit, on the row's right edge. */
 function SliderField({
@@ -108,11 +101,7 @@ function Hint({ status, children }: { status: Status; children: React.ReactNode 
   )
 }
 
-/** `only`: 'local' is Terminal display (size, spacing, GPU, links: kept on
- *  this computer); 'server' is the font and Mac text shortcuts. */
-export function TerminalSection({ only }: { only?: SettingsHalf } = {}): React.JSX.Element {
-  const local = showsHalf(only, 'local')
-  const server = showsHalf(only, 'server')
+export function TerminalSection(): React.JSX.Element {
   const terminal = useSettingsStore((s) => s.terminal)
   const updateTerminalSettings = useSettingsStore((s) => s.updateTerminalSettings)
   const fontSize = useTerminalSettingsStore((s) => s.fontSize)
@@ -163,49 +152,43 @@ export function TerminalSection({ only }: { only?: SettingsHalf } = {}): React.J
   return (
     <div className="w-full max-w-[52rem] space-y-6 pb-6" data-testid="terminal-page">
       <header className="min-w-0">
-        <h2 className="type-title text-[var(--color-text-primary)]">{only === 'local' ? 'Terminal display' : 'Terminal'}</h2>
-        <p className={SETTING_ROW_HINT}>{only ? TERMINAL_INTRO[only] : 'How text looks and behaves in terminal tabs.'}</p>
+        <h2 className="type-title text-[var(--color-text-primary)]">Terminal</h2>
+        <p className={SETTING_ROW_HINT}>How text looks and behaves in terminal tabs.</p>
       </header>
 
       <SettingsGroup
         card
         title="Text"
         action={
-          local ? (
-            <Button
-              variant="quiet"
-              disabled={spacingAtDefault || !gpu}
-              onClick={() => {
-                setLineHeightMultiplier(LINE_HEIGHT_MULT_DEFAULT)
-                setCharTracking(CHAR_TRACKING_DEFAULT)
-                lineSave.saved()
-                letterSave.saved()
-              }}
-            >
-              Reset spacing
-            </Button>
-          ) : undefined
+          <Button
+            variant="quiet"
+            disabled={spacingAtDefault || !gpu}
+            onClick={() => {
+              setLineHeightMultiplier(LINE_HEIGHT_MULT_DEFAULT)
+              setCharTracking(CHAR_TRACKING_DEFAULT)
+              lineSave.saved()
+              letterSave.saved()
+            }}
+          >
+            Reset spacing
+          </Button>
         }
         testId="terminal-text"
       >
-        {server && (
-          <SettingRow
-            settingId="terminal.font-family"
-            label="Font"
-            hint={<Hint status={fontSave}>The default is {TERMINAL_DEFAULT_FONT}. If the font you pick isn’t installed on this Mac, terminals use it instead.</Hint>}
-            field
-          >
-            <SettingDropdown
-              fullWidth
-              ariaLabel="Font"
-              value={fontFamily}
-              options={fontOptions}
-              onChange={(v) => saveServer({ fontFamily: v }, fontSave)}
-            />
-          </SettingRow>
-        )}
-        {local && (
-        <>
+        <SettingRow
+          settingId="terminal.font-family"
+          label="Font"
+          hint={<Hint status={fontSave}>The default is {TERMINAL_DEFAULT_FONT}. If the font you pick isn’t installed on this Mac, terminals use it instead.</Hint>}
+          field
+        >
+          <SettingDropdown
+            fullWidth
+            ariaLabel="Font"
+            value={fontFamily}
+            options={fontOptions}
+            onChange={(v) => saveServer({ fontFamily: v }, fontSave)}
+          />
+        </SettingRow>
         <SettingRow
           settingId="terminal.font-size"
           label="Size"
@@ -280,31 +263,25 @@ export function TerminalSection({ only }: { only?: SettingsHalf } = {}): React.J
             onChange={() => saveLocal(() => setPainter(gpu ? 'dom' : 'webgl'), gpuSave)}
           />
         </SettingRow>
-        </>
-        )}
       </SettingsGroup>
 
       <SettingsGroup card title="Behaviour" testId="terminal-behaviour">
-        {server && (
-          <SettingRow
-            settingId="terminal.natural-text-editing"
-            label="Mac text shortcuts"
-            hint={
-              <Hint status={naturalSave}>
-                ⌥← and ⌥→ move by word, ⌘← and ⌘→ go to the start or end of the line, and ⌥⌫ deletes a word.
-              </Hint>
-            }
-          >
-            <Toggle
-              size="sm"
-              checked={terminal.naturalTextEditing !== false}
-              aria-label="Mac text shortcuts"
-              onChange={() => void saveServer({ naturalTextEditing: terminal.naturalTextEditing === false }, naturalSave)}
-            />
-          </SettingRow>
-        )}
-        {local && (
-        <>
+        <SettingRow
+          settingId="terminal.natural-text-editing"
+          label="Mac text shortcuts"
+          hint={
+            <Hint status={naturalSave}>
+              ⌥← and ⌥→ move by word, ⌘← and ⌘→ go to the start or end of the line, and ⌥⌫ deletes a word.
+            </Hint>
+          }
+        >
+          <Toggle
+            size="sm"
+            checked={terminal.naturalTextEditing !== false}
+            aria-label="Mac text shortcuts"
+            onChange={() => void saveServer({ naturalTextEditing: terminal.naturalTextEditing === false }, naturalSave)}
+          />
+        </SettingRow>
         <SettingRow
           settingId="terminal.link-click-mode"
           label="Open links with"
@@ -334,8 +311,6 @@ export function TerminalSection({ only }: { only?: SettingsHalf } = {}): React.J
             onChange={() => saveLocal(() => setOpenLinksInSplitPane(!openLinksInSplitPane), splitSave)}
           />
         </SettingRow>
-        </>
-        )}
       </SettingsGroup>
     </div>
   )

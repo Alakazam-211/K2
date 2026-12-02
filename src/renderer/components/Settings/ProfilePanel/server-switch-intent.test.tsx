@@ -13,7 +13,6 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
 vi.mock('./pages-computer', () => ({ COMPUTER_PAGES: [] }))
-vi.mock('./pages-across', () => ({ ACROSS_PAGES: [] }))
 vi.mock('../sections/K2AccountCard', async (orig) => ({
   ...(await orig<typeof import('../sections/K2AccountCard')>()),
   K2AccountCard: () => <div data-testid="k2-account-stub" />,

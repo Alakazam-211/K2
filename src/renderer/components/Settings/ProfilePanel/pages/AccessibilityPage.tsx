@@ -1,4 +1,4 @@
-// Profile panel → This computer → Accessibility: Settings → Accessibility,
+// Profile panel → Client Preferences → Accessibility: Settings → Accessibility,
 // whole (this Mac's own permissions).
 
 import { PermissionsSection } from '../../sections/PermissionsSection'

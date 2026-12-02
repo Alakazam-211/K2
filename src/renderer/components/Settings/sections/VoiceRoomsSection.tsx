@@ -26,7 +26,8 @@ import { fetchVoiceRooms, fetchVoiceStatus, renameVoiceRoom, setVoiceRecordingRe
 import type { VoiceHosting, VoiceRoom, VoiceRoomsList, VoiceStatus } from '@/lib/voice/voice-wire'
 import { onVoiceRoomsChanged } from '@/stores/session-events'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
-import { useVoice, voice } from '@/stores/voice'
+import { voice } from '@/stores/voice'
+import { JoinMutedRow } from './JoinMutedRow'
 import { useSettingsStore } from '@/stores/settings'
 import {
   SETTING_FIELD_WIDTH,
@@ -109,7 +110,9 @@ function occupancy(r: VoiceRoom): string {
   return r.limit !== null && n >= r.limit ? `${people} · Full` : people
 }
 
-export function VoiceRoomsSection(): React.JSX.Element {
+/** `joinMuted` false: leave out Join muted (the profile panel's, with the
+ *  Settings split's switch on). */
+export function VoiceRoomsSection({ joinMuted: joinMutedShown = true }: { joinMuted?: boolean } = {}): React.JSX.Element {
   const [rooms, setRooms] = useState<VoiceRoomsList | null>(null)
   const [status, setStatus] = useState<VoiceStatus | null>(null)
   const [roomsError, setRoomsError] = useState<unknown>(null)
@@ -121,7 +124,6 @@ export function VoiceRoomsSection(): React.JSX.Element {
   const [saving, setSaving] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [names, setNames] = useState<Record<string, string>>({})
-  const joinMuted = useVoice((s) => s.prefs.joinMuted)
   const countNote = useActionNote()
   const recordingNote = useActionNote()
   const roomsNote = useActionNote()
@@ -502,21 +504,7 @@ export function VoiceRoomsSection(): React.JSX.Element {
         </Callout>
       ) : null}
 
-      <SettingsGroup title="On this computer" card settingId="voice-rooms.join-muted">
-        <SettingSwitchRow
-          control={
-            <Toggle
-              data-testid="voice-join-muted"
-              aria-label="Join with my microphone off"
-              checked={joinMuted}
-              onChange={(on) => voice.setPrefs({ joinMuted: on })}
-            />
-          }
-        >
-          <div className="type-row text-[var(--color-text-primary)]">Join with my microphone off</div>
-          <div className={SETTING_ROW_HINT}>Every call you join from this computer starts muted. Unmute any time in the call.</div>
-        </SettingSwitchRow>
-      </SettingsGroup>
+      {joinMutedShown ? <JoinMutedRow /> : null}
     </div>
   )
 }

@@ -34,6 +34,7 @@ vi.mock('@/kessel/daemon-ws', () => ({
 
 import { ingestOverlayThreadItem, postThreadCompose, type OverlayThreadItem } from './overlayThread'
 import { setOverlayReconnectBaseForTests, useOverlayThread } from './useOverlayThread'
+import { setPerfCountSink } from '@/lib/perf/perf-count'
 import { primaryScope } from '@/kessel/server-scope'
 import { resetGridDialQueueForTests } from '@/lib/grid-dial-queue'
 import { listThreadViews, resetThreadViewCacheForTests } from './threadViewCache'
@@ -225,6 +226,11 @@ function mountView(conversationId: string | null = null) {
 }
 
 /** Mount, let the socket open, and wait for its gap catch-up. */
+/** One animation frame: activity frames land on it (turnFrameBatch). */
+async function nextFrame(): Promise<void> {
+  await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())))
+}
+
 async function mountLive(conversationId: string | null = null) {
   const made = FakeSocket.all.length
   const view = mountView(conversationId)
@@ -523,14 +529,17 @@ describe('Thread sync: the working strip turn (S7)', () => {
     await waitFor(() => expect(server.turnAsks).toHaveLength(1))
     const items = view.result.current.items
     act(() => sock.activity(body({ rev: 1, phase: 'delivering', line: null })))
+    await nextFrame()
     expect(view.result.current.turn?.phase).toBe('delivering')
     act(() => sock.activity(body({ rev: 2 })))
+    await nextFrame()
     expect(view.result.current.turn?.line).toBe('Running `cargo test`')
     expect(view.result.current.items).toBe(items)
 
     const reply = write('a2', 'sales', 'all green')
     broadcast(reply)
     act(() => sock.activity(body({ rev: 3, state: 'idle', end: { reason: 'reply', detail: null, at: Date.now() } })))
+    await nextFrame()
     expect(view.result.current.turn?.end?.reason).toBe('reply')
     expect(ids(view.result.current.items)).toEqual(['a1', 'a2'])
   })
@@ -543,6 +552,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
     const { view, sock } = await mountLive('conv-1')
     await waitFor(() => expect(server.turnAsks).toHaveLength(1))
     act(() => sock.activity(body({ rev: 4, state: 'monitoring', phase: 'children', line: null })))
+    await nextFrame()
     expect(view.result.current.turn?.state).toBe('monitoring')
     // The end frame was lost; the reset says none is running.
     act(() => sock.onmessage?.({ data: JSON.stringify({ collection: 'activity_reset', seq: 0, id: null, activity: null }) }))
@@ -569,6 +579,80 @@ describe('Thread sync: the working strip turn (S7)', () => {
       await Promise.resolve()
     })
     await waitFor(() => expect(view.result.current.turn?.phase).toBe('delivering'))
+  })
+
+  // Smoothness: a burst of activity frames re-rendered the Thread once per
+  // frame received. They land at most once an animation frame.
+  async function mountCounting(conversationId: string) {
+    const made = FakeSocket.all.length
+    const turns: unknown[] = []
+    const view = renderHook(
+      ({ conv }: { conv: string }) => {
+        const r = useOverlayThread({ scope: primaryScope(), addr: 'sales', conversationId: conv, enabled: true })
+        turns.push(r.turn)
+        return r
+      },
+      { initialProps: { conv: conversationId } },
+    )
+    await waitFor(() => expect(FakeSocket.all.length).toBe(made + 1))
+    const sock = FakeSocket.all[made]
+    act(() => sock.open())
+    await waitFor(() => expect(server.turnAsks).toHaveLength(1))
+    await nextFrame()
+    return { view, sock, turns }
+  }
+
+  it('ten activity frames inside one frame land as one turn, the newest', async () => {
+    write('a1', 'rosson', 'run the tests', 'compose')
+    const counted: string[] = []
+    setPerfCountSink((name) => counted.push(name))
+    try {
+      const { view, sock, turns } = await mountCounting('conv-1')
+      const before = new Set(turns).size
+      const last = body({ rev: 10, line: 'Running step 10' })
+      act(() => {
+        for (let rev = 1; rev <= 9; rev++) sock.activity(body({ rev, line: `Running step ${rev}` }))
+        sock.activity(last)
+      })
+      // Nothing lands before the frame.
+      expect(view.result.current.turn).toBeNull()
+      await nextFrame()
+      expect(view.result.current.turn?.rev).toBe(10)
+      expect(view.result.current.turn?.line).toBe('Running step 10')
+      expect(new Set(turns).size).toBe(before + 1)
+      expect(counted.filter((n) => n === 'thread.turn')).toHaveLength(1)
+      // The same frame again (a re-sync, a repeat) shows nothing new: no turn lands.
+      act(() => sock.activity({ ...last, serverNow: Number(last.serverNow) + 400 }))
+      await nextFrame()
+      expect(counted.filter((n) => n === 'thread.turn')).toHaveLength(1)
+    } finally {
+      setPerfCountSink(null)
+    }
+  })
+
+  it('a reset lands at once, and the frame pending before it never brings the old turn back', async () => {
+    write('a1', 'rosson', 'run the tests', 'compose')
+    const { view, sock } = await mountCounting('conv-1')
+    act(() => sock.activity(body({ rev: 3 })))
+    act(() => sock.onmessage?.({ data: JSON.stringify({ collection: 'activity_reset', seq: 0, id: null, activity: null }) }))
+    expect(view.result.current.turn).toBeNull()
+    const now = body({ turnId: 'turn-2', rev: 1, phase: 'thinking', line: null })
+    act(() => sock.onmessage?.({ data: JSON.stringify({ collection: 'activity_reset', seq: 0, id: 'turn-2', activity: now }) }))
+    expect(view.result.current.turn?.turnId).toBe('turn-2')
+    await nextFrame()
+    expect([view.result.current.turn?.turnId, view.result.current.turn?.phase]).toEqual(['turn-2', 'thinking'])
+  })
+
+  it('a room switch with a frame pending: the old room\'s turn never lands in the new one', async () => {
+    write('a1', 'rosson', 'run the tests', 'compose')
+    const { view, sock, turns } = await mountCounting('conv-1')
+    act(() => sock.activity(body({ rev: 3, turnId: 'old-room' })))
+    view.rerender({ conv: 'conv-2' })
+    const from = turns.length
+    await nextFrame()
+    await nextFrame()
+    expect(view.result.current.turn).toBeNull()
+    expect(turns.slice(from).some((t) => (t as { turnId?: string } | null)?.turnId === 'old-room')).toBe(false)
   })
 
   it('T-S7b: a server without daemon-activity is never asked, and the turn stays null', async () => {

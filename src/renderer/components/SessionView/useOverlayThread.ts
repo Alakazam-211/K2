@@ -110,7 +110,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { openQueuedWebSocket } from '@/lib/grid-dial-queue'
 import { createViewingSender, windowIsLookedAt, type ViewingSender } from './threadViewing'
 import { useAutoMarkRead, type UnreadKind } from '@/stores/unread'
-import { perfCount } from '@/lib/perf/perf-count'
+import { createTurnFrameBatch } from './turnFrameBatch'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { applyThreadDelta, parseThreadDelta, THREAD_DELTA_PAGE } from './threadDelta'
 import { peekThreadView, readThreadView, saveThreadView, type CachedThreadView } from './threadViewCache'
@@ -318,6 +318,8 @@ export function useOverlayThread(opts: {
     setFromCache(false)
     serverReadRef.current = false
     setTurn(null)
+    // Activity frames land at most once a frame; a reset or catch-up at once.
+    const turnBatch = createTurnFrameBatch(setTurn)
     let cancelled = false
     /** The snapshot landed: the cache no longer paints. */
     let snapshotIn = false
@@ -439,7 +441,7 @@ export function useOverlayThread(opts: {
         const raw = await daemonCliGet<unknown>(scope, 'thread/activity', { addr: addrRef.current })
         // A frame that arrived meanwhile is newer than this answer.
         if (cancelled || activityFrames !== framesBefore) return
-        setTurn((prev) => applyActivityCatchUp(prev, raw, Date.now()))
+        turnBatch.now((prev) => applyActivityCatchUp(prev, raw, Date.now()))
       } catch (e) {
         // The next socket open or re-sync asks again.
         console.warn('[thread] activity catch-up failed:', e)
@@ -538,8 +540,7 @@ export function useOverlayThread(opts: {
             // sends the turn as it is now, or null: replace ours with it.
             activityFrames += 1
             const receivedAt = Date.now()
-            setTurn((prev) => applyActivityCatchUp(prev, { turn: frame.activity ?? null }, receivedAt))
-            perfCount('thread.turn')
+            turnBatch.now((prev) => applyActivityCatchUp(prev, { turn: frame.activity ?? null }, receivedAt))
             return
           }
           const typing = parseThreadTypingFrame(frame)
@@ -550,8 +551,7 @@ export function useOverlayThread(opts: {
           if (frame.collection === 'activity') {
             activityFrames += 1
             const receivedAt = Date.now()
-            setTurn((prev) => applyActivityFrame(prev, frame, receivedAt))
-            perfCount('thread.turn')
+            turnBatch.update((prev) => applyActivityFrame(prev, frame, receivedAt))
             return
           }
           // A person's post ends their typing at once.
@@ -751,6 +751,8 @@ export function useOverlayThread(opts: {
       releaseTyping()
       if (viewingSenderRef.current === viewingSender) viewingSenderRef.current = null
       cancelled = true
+      // The old room's pending turn never lands in the next one.
+      turnBatch.cancel()
       bootedConvRef.current = ''
       resyncRef.current = null
       if (retryTimer !== null) clearTimeout(retryTimer)

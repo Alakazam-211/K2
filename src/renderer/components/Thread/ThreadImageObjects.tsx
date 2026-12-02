@@ -271,7 +271,7 @@ function ViewerPlayer({
       preload="metadata"
       src={link.url}
       onError={() => setFailed(true)}
-      className="absolute inset-0 m-auto max-h-full max-w-full bg-black"
+      className="absolute inset-0 m-auto max-h-full max-w-full bg-[var(--color-media-letterbox)]"
     />
   )
 }

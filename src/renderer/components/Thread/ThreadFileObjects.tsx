@@ -776,7 +776,7 @@ function mediaClick(
 const CARD_STYLE: CSSProperties = {
   maxWidth: '100%',
   minWidth: 0,
-  borderRadius: 'calc(var(--zen-radius, 12px) * 0.75)',
+  borderRadius: 'var(--radius-box)',
   border: '1px solid var(--zen-border)',
   background: 'var(--zen-surface-raised)',
   color: 'var(--zen-text)',
@@ -801,7 +801,7 @@ function MediaCaption({ file, onDownload }: { file: ThreadFileObject; onDownload
           <span
             data-thread-file-changed=""
             aria-hidden
-            style={{ width: 7, height: 7, borderRadius: 999, flex: 'none', background: 'var(--thread-file-changed)' }}
+            style={{ width: 7, height: 7, borderRadius: 'var(--radius-pill)', flex: 'none', background: 'var(--thread-file-changed)' }}
           />
           changed since sent
         </span>
@@ -888,7 +888,7 @@ export function ThreadVideoCard({
               if (v.videoWidth > 0 && v.videoHeight > 0) setAspect(`${v.videoWidth} / ${v.videoHeight}`)
             }}
             onError={fail}
-            style={{ display: 'block', width: '100%', aspectRatio: aspect ?? '16 / 9', objectFit: 'contain', background: '#000', pointerEvents: 'none' }}
+            style={{ display: 'block', width: '100%', aspectRatio: aspect ?? '16 / 9', objectFit: 'contain', background: 'var(--color-media-letterbox)', pointerEvents: 'none' }}
           />
         ) : (
           <span
@@ -911,9 +911,9 @@ export function ThreadVideoCard({
             height: 40,
             marginLeft: -20,
             marginTop: -20,
-            borderRadius: 999,
-            background: 'rgba(0, 0, 0, 0.55)',
-            color: '#fff',
+            borderRadius: 'var(--radius-pill)',
+            background: 'var(--color-media-label-bg)',
+            color: 'var(--color-media-label-text)',
           }}
         >
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden focusable="false">
@@ -986,7 +986,7 @@ export function ThreadAudioCard({
           style={{ display: 'block', width: 'calc(100% - 16px)', height: 32, margin: '4px 8px' }}
         />
       ) : (
-        <span data-thread-image-skeleton="" className="block" style={{ height: 32, margin: '4px 8px', background: 'var(--zen-surface)', borderRadius: 999 }} />
+        <span data-thread-image-skeleton="" className="block" style={{ height: 32, margin: '4px 8px', background: 'var(--zen-surface)', borderRadius: 'var(--radius-pill)' }} />
       )}
       <MediaCaption file={{ ...file, name: '' }} onDownload={onDownload} />
     </div>

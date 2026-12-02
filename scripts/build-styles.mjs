@@ -57,6 +57,8 @@ const REQUIRED_COLOR_SLOTS = [
   'wash-1', 'wash-2', 'wash-3', 'scrim', 'danger-muted', 'row-hover',
   // A name or time drawn on video (the call's tiles): readable on any picture.
   'media-label-bg', 'media-label-text',
+  // Around a picture that doesn't fill its frame: black, as players keep it.
+  'media-letterbox',
   'diff-add-text', 'diff-remove-text', 'diff-modified-border',
   'code-inline', 'danger-hover',
   'overlay-soft-bg', 'overlay-soft-border',

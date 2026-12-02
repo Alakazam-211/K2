@@ -204,6 +204,11 @@
       "$value": "#ffffff",
       "$type": "color"
     },
+    "media-letterbox": {
+      "$value": "rgb(0, 0, 0)",
+      "$type": "color",
+      "$description": "Around a picture that doesn't fill its frame (any picture, either scheme)."
+    },
     "diff-add-text": {
       "$value": "#a9d16f",
       "$type": "color"

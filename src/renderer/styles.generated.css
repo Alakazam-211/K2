@@ -117,6 +117,7 @@
   --color-row-hover: rgba(255, 255, 255, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a3e635;
   --color-diff-remove-text: #fca5a5;
   --color-diff-modified-border: #86efac;
@@ -293,6 +294,7 @@
   --color-row-hover: rgba(255, 250, 235, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a9d16f;
   --color-diff-remove-text: #f9b0b0;
   --color-diff-modified-border: #7ad494;
@@ -402,6 +404,7 @@
   --color-row-hover: rgba(30, 26, 16, 0.11);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #4a6b12;
   --color-diff-remove-text: #9c2c24;
   --color-diff-modified-border: #3f9e63;
@@ -580,6 +583,7 @@
   --color-row-hover: rgba(255, 255, 255, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #7ee787;
   --color-diff-remove-text: #ffb0aa;
   --color-diff-modified-border: #30d158;
@@ -698,6 +702,7 @@
   --color-row-hover: rgba(60, 60, 67, 0.12);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #1a7f37;
   --color-diff-remove-text: #c0392b;
   --color-diff-modified-border: #34c759;
@@ -816,6 +821,7 @@
   --color-row-hover: rgba(255, 250, 235, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a9d16f;
   --color-diff-remove-text: #f9b0b0;
   --color-diff-modified-border: #7ad494;
@@ -1997,6 +2003,7 @@
   --color-row-hover: rgba(255, 255, 255, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a5e075;
   --color-diff-remove-text: #ffb3b3;
   --color-diff-modified-border: #6ee7a0;
@@ -2102,6 +2109,7 @@
   --color-row-hover: rgba(20, 30, 60, 0.11);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #47691a;
   --color-diff-remove-text: #9c2c2c;
   --color-diff-modified-border: #3fa06a;
@@ -2207,6 +2215,7 @@
   --color-row-hover: rgba(255, 250, 235, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a9d16f;
   --color-diff-remove-text: #f9b0b0;
   --color-diff-modified-border: #7ad494;
@@ -2451,6 +2460,7 @@
   --color-row-hover: rgba(255, 255, 255, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a3e635;
   --color-diff-remove-text: #fca5a5;
   --color-diff-modified-border: #86efac;
@@ -2558,6 +2568,7 @@
   --color-row-hover: rgba(40, 32, 16, 0.11);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #4a6b12;
   --color-diff-remove-text: #9c2c24;
   --color-diff-modified-border: #3f9e63;
@@ -2665,6 +2676,7 @@
   --color-row-hover: rgba(255, 250, 235, 0.10);
   --color-media-label-bg: rgba(0, 0, 0, 0.62);
   --color-media-label-text: #ffffff;
+  --color-media-letterbox: rgb(0, 0, 0);
   --color-diff-add-text: #a9d16f;
   --color-diff-remove-text: #f9b0b0;
   --color-diff-modified-border: #7ad494;

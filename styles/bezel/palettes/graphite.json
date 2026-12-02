@@ -55,6 +55,7 @@
     "scrim": { "$value": "rgba(8, 7, 5, 0.55)", "$type": "color" },
     "media-label-bg": { "$value": "rgba(0, 0, 0, 0.62)", "$type": "color", "$description": "Behind a name or time drawn on video (any picture, either scheme)." },
     "media-label-text": { "$value": "#ffffff", "$type": "color" },
+    "media-letterbox": { "$value": "rgb(0, 0, 0)", "$type": "color", "$description": "Around a picture that doesn't fill its frame (any picture, either scheme)." },
     "diff-add-text": { "$value": "#a9d16f", "$type": "color" },
     "diff-remove-text": { "$value": "#f9b0b0", "$type": "color" },
     "diff-modified-border": { "$value": "#7ad494", "$type": "color" },

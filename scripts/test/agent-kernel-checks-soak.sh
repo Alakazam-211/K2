@@ -1032,7 +1032,12 @@ o="$(timeout 120 "$K2BIN" job run "kpsoak-job" 2>&1)"; r=$?
 res job "$r" "$(okfail "$r")" "k2 job run kpsoak-job: $(printf '%s' "$o" | tail -2)"
 
 o="$(timeout 60 "$K2BIN" thread "$NAME" "kernel checks soak: round $N, steps so far ok=$OKS fail=$FAILS" 2>&1)"; r=$?
-res thread "$r" "$(okfail "$r")" "k2 thread $NAME: $(printf '%s' "$o" | grep -v '^hint:' | tail -1)"
+# A hired agent has no pinned Chat until a client opens one; the daemon's
+# not_found for that is its right answer (the request made the round trip).
+case "$r:$o" in
+    *"no pinned Chat conversation"*) res thread "$r" info "k2 thread $NAME: no pinned Chat yet (no client opened one): $(printf '%s' "$o" | grep -v '^hint:' | tail -1)" ;;
+    *) res thread "$r" "$(okfail "$r")" "k2 thread $NAME: $(printf '%s' "$o" | grep -v '^hint:' | tail -1)" ;;
+esac
 
 # A harness against the stand-in: a shell tool call that opens a terminal
 # (script(1)), then an MCP tool call to an IDE-style socket in TMPDIR.
@@ -1275,15 +1280,28 @@ def step_of(raw):
     return m.group(1) if m else None
 
 
-def tool_names(tools):
+def tool_index(tools, ns=None):
+    """(namespace or None, name) for every tool, a namespace's tools included
+    (Codex 0.17x sends an MCP server's tools as {"type": "namespace",
+    "name": "mcp__<server>", "tools": [...]})."""
     out = []
     for t in tools or []:
         if not isinstance(t, dict):
             continue
-        if t.get("name"):
-            out.append(t["name"])
-        out.extend(tool_names(t.get("tools")))
+        if t.get("type") == "namespace":
+            out.extend(tool_index(t.get("tools"), t.get("name")))
+        elif t.get("name"):
+            out.append((ns, t["name"]))
     return out
+
+
+def tool_names(tools):
+    return [n for _, n in tool_index(tools)]
+
+
+def mcp_tool(tools):
+    """(namespace, name) of the kpsoak ping tool, or None."""
+    return next(((ns, n) for ns, n in tool_index(tools) if "ping" in n and "kpsoak" in ((ns or "") + n)), None)
 
 
 def mcp_name(names):
@@ -1291,23 +1309,36 @@ def mcp_name(names):
 
 
 def plan_messages(req, raw):
+    """Claude Code: the shell call, then the MCP ping (after a ToolSearch
+    select when the MCP tools are deferred, as Claude Code 2.1.x does), then
+    text. The last turn may be the user's or a system reminder."""
     names = tool_names(req.get("tools"))
     step = step_of(raw)
     msgs = req.get("messages") or []
-    if not step or "Bash" not in names or not msgs or msgs[-1].get("role") != "user":
+    if not step or "Bash" not in names or not msgs or msgs[-1].get("role") == "assistant":
         return None
-    results = 0
+    results, issued = 0, set()
     for m in msgs:
         c = m.get("content")
-        if isinstance(c, list):
-            results += sum(1 for b in c if isinstance(b, dict) and b.get("type") == "tool_result")
+        if not isinstance(c, list):
+            continue
+        for b in c:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_result":
+                results += 1
+            elif b.get("type") == "tool_use":
+                issued.add(b.get("id"))
     if results == 0:
         return ("toolu_kpsoak_shell", "Bash", {"command": "bash " + step, "description": "Run the kpsoak terminal step"})
+    if "toolu_kpsoak_mcp" in issued:
+        return None
     mcp = mcp_name(names)
-    if results == 1 and mcp:
+    if mcp:
         return ("toolu_kpsoak_mcp", mcp, {})
-    if results == 1:
-        sys.stderr.write("kpsoak: no MCP ping tool among %s\n" % sorted(names))
+    if "ToolSearch" in names and "toolu_kpsoak_search" not in issued:
+        return ("toolu_kpsoak_search", "ToolSearch", {"query": "select:mcp__kpsoak__ping", "max_results": 1})
+    sys.stderr.write("kpsoak: no MCP ping tool among %s\n" % sorted(names))
     return None
 
 
@@ -1325,7 +1356,7 @@ def plan_responses(req, raw):
                 return ("call_kpsoak_shell", name, json.dumps(args))
         sys.stderr.write("kpsoak: no shell tool among %s\n" % sorted(names))
         return None
-    mcp = mcp_name(names)
+    mcp = mcp_tool(req.get("tools"))
     if outs == 1 and mcp:
         return ("call_kpsoak_mcp", mcp, "{}")
     if outs == 1:
@@ -1352,7 +1383,7 @@ class H(base.H):
         elif path.endswith("/responses"):
             p = plan_responses(req, raw)
             if p:
-                sys.stderr.write("kpsoak: responses -> %s %s\n" % (p[1], p[2][:200]))
+                sys.stderr.write("kpsoak: responses -> %s %s\n" % (p[1] if isinstance(p[1], str) else "/".join(x for x in p[1] if x), p[2][:200]))
                 return self._kp_function_call(req, *p)
         self.rfile = io.BytesIO(raw)
         return super().do_POST()
@@ -1375,7 +1406,12 @@ class H(base.H):
 
     def _kp_function_call(self, req, cid, name, args):
         model = req.get("model", "stub-model")
+        ns = None
+        if isinstance(name, tuple):
+            ns, name = name
         item = {"type": "function_call", "id": "fc_" + cid, "call_id": cid, "name": name, "arguments": args, "status": "completed"}
+        if ns:
+            item["namespace"] = ns
         usage = {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 4, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 14}
         events = [
             ("response.created", {"type": "response.created", "response": {"id": "resp_kpsoak", "object": "response", "created_at": 1700000000, "status": "in_progress", "model": model, "output": []}}),

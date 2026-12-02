@@ -1747,12 +1747,12 @@ export function ConnectionGate(): React.ReactElement {
           importFailed={importFailed}
           daemonUpdate={isRemote ? IDLE_DAEMON_UPDATE : localDaemonUpdate}
           isLocal={!isRemote}
+          swap={connectedOnceKey !== null && connectedOnceKey !== hostKey}
         />
         {/* 0.40.48: a wedge that survived the step-1 auto-reload latches
             BEFORE the app can mount (the poisoned pool blocks the accept),
-            so the wedged banner must also render over the connecting
-            overlay — otherwise the user is back to an unexplained eternal
-            "Connecting…", the exact incident this fixes. */}
+            so the wedged banner renders over the connecting overlay too,
+            not an unexplained eternal "Connecting…" (the incident). */}
         {recovery.kind === 'wedged' && activeHost !== 'local' && (
           <RecoveryBanner host={activeHost} recovery={recovery} />
         )}
@@ -1865,6 +1865,8 @@ interface ConnectingOverlayProps {
   daemonUpdate: LocalDaemonUpdateState
   /** The wait is on the local daemon (version-mismatch copy applies). */
   isLocal: boolean
+  /** A server swap: this window was on another server first (GateChrome). */
+  swap: boolean
 }
 
 function ConnectingOverlay({
@@ -1873,6 +1875,7 @@ function ConnectingOverlay({
   importFailed,
   daemonUpdate,
   isLocal,
+  swap,
 }: ConnectingOverlayProps): React.ReactElement {
   const migrating = decision.kind === 'migrating'
   // A local daemon on another version (any platform), or the Linux
@@ -1883,12 +1886,9 @@ function ConnectingOverlay({
       ? daemonUpdateCopy(decision.kind === 'wait' ? decision.reason : null, daemonUpdate)
       : null
 
-  // Heading + sub-line. While the (correct) daemon is migrating we tell
-  // the user updates are being applied; otherwise it's a plain connect.
-  // A failed App import trumps both — "Connecting…" would be a lie (the
-  // daemon accepted; it's the UI bundle that couldn't load).
-  // 0.46.18: this computer's daemon answers, only slowly. Say so instead
-  // of a bare "Connecting…" (or a false "Applying updates…").
+  // Heading + sub-line: migrating says updates are being applied, else a
+  // plain connect. A failed App import trumps both (the daemon accepted;
+  // the UI bundle couldn't load). 0.46.18: a slow local daemon says so.
   const localBusy =
     isLocal && decision.kind === 'wait' && decision.reason === LOCAL_BUSY_REASON
   const heading = importFailed
@@ -1930,7 +1930,7 @@ function ConnectingOverlay({
         cursor: 'default',
       }}
     >
-      <GateChrome />
+      <GateChrome swap={swap} />
       <div
         style={{
           flex: 1,

@@ -116,6 +116,7 @@ drill "main: read grant (REALPG_READ)" REALPG_READ=1 -- "${T[@]}" db_read_routes
 drill "main: db door (REALPG_DOOR)" REALPG_DOOR=1 -- "${T[@]}" apps::db_door::real_pg_door::real_pg_door_end_to_end "${I[@]}"
 drill "main: app db connect (REALPG_CONNECT)" REALPG_CONNECT=1 -- "${T[@]}" apps::db_connect::real_pg_connect::real_pg_connect_end_to_end "${I[@]}"
 drill "main: query door refusals and row cap (REALPG_QERR)" REALPG_QERR=1 -- "${T[@]}" sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap "${I[@]}"
+drill "main: a guest never moves its principal (REALPG_GUESTP)" REALPG_GUESTP=1 -- "${T[@]}" sql::tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked "${I[@]}"
 
 printf "=== summary%b\n" "$summary"
 for d in /tmp/k2rest-* /tmp/k2-test-pg-*; do [ -e "$d" ] && rm -rf "$d"; done

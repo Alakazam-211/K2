@@ -155,7 +155,8 @@ fn the_owner_turns_the_checks_on_with_this_computers_check() {
     assert!(kc::asking(), "loaded and on: new fenced sessions are asked for");
     assert_eq!(
         seam::last_prompt().as_deref(),
-        Some(format!("{}: turn the kernel checks for agent sessions on or off on this server", k2_core::brand::PRODUCT_NAME).as_str())
+        Some("turn the kernel checks for agent sessions on or off on this server"),
+        "this computer's prompt names the step"
     );
     assert!(audit_outcomes().iter().any(|o| o == "off->on"), "{:?}", audit_outcomes());
     forget();

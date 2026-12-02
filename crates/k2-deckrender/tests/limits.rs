@@ -44,14 +44,17 @@ fn a_sleeping_or_spinning_worker_is_killed_at_the_wall_deadline() {
 
 #[test]
 fn memory_past_the_cap_is_too_large_through_the_allocator_and_around_it() {
-    let f = hostile("alloc", &short());
-    assert_eq!(f.code, FailureCode::TooLarge);
+    // short()'s memory cap with a long wall: the cap must be what stops
+    // each run, never the clock (on a busy node the allocator's run took
+    // longer than short()'s 2 s wall and ended as a timeout).
+    let l = Limits { wall: Duration::from_secs(30), ..short() };
+    let f = hostile("alloc", &l);
+    assert_eq!(f.code, FailureCode::TooLarge, "{}", f.detail);
     assert!(f.detail.contains("memory"), "{}", f.detail);
     if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         // malloc + touch, never counted: RLIMIT_AS (Linux), the watchdog on
         // RSS / the footprint (Linux, macOS) and the Job Object's memory cap
         // (Windows) stop it.
-        let l = Limits { wall: Duration::from_secs(30), ..short() };
         assert_eq!(hostile("alloc_raw", &l).code, FailureCode::TooLarge);
     }
 }

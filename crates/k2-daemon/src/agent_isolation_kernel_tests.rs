@@ -520,7 +520,7 @@ fn a_failed_disable_changes_nothing_and_the_tick_follows_the_helper() {
     host.answers.remove("disable");
     let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off" }));
     assert_eq!((s, code_of(&v)), (409, "confirm_required"), "{v}");
-    assert!(v.pointer("/error/hint").and_then(Value::as_str).is_some_and(|h| h.contains("nothing changed") && h.contains("sudo k2-root-helper badge-unload")), "{v}");
+    assert!(v.pointer("/error/hint").and_then(Value::as_str).is_some_and(|h| h.contains("nothing changed") && h.contains("sudo /usr/local/libexec/k2-root-helper badge-unload")), "{v}");
     assert!(kc::owner_on(), "the file is unchanged");
     assert!(audit_outcomes().iter().any(|o| o.starts_with("failed on->off")), "{:?}", audit_outcomes());
     assert_eq!(tick_with(&host), None);

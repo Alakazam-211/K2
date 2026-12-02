@@ -76,7 +76,7 @@ KERNEL CHECKS (Linux only: not on macOS or Windows)
                  (the reason, such as a load-time test that failed).
   kernel off     The owner turns them off, with this computer's owner
                  check; they stay off until the owner runs kernel on.
-                 From a root shell: sudo k2-root-helper badge-unload
+                 From a root shell: sudo /usr/local/libexec/k2-root-helper badge-unload
                  (also stays off).
   kernel on      The owner turns them back on, with the same check.
   Limits: connections into an agent's listener are counted, not refused.

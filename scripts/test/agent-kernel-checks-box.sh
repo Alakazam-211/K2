@@ -1138,7 +1138,7 @@ step0() {
     printf '%s\n' "$RX_OUT" > "$OUT/facts-before.txt"
     log "$(printf '%s' "$RX_OUT" | sed 's/^/  /')"
     case "$RX_OUT" in *"bpftool: missing"*) HAVE_BPFTOOL=0; log "  note: bpftool is missing on the box: per-scope listings can't run (apt install linux-tools-\$(uname -r))" ;; esac
-    case "$RX_OUT" in *"pins: present"*) die "refused: /sys/fs/bpf/k2 is there: run sudo k2-root-helper badge-unload on the box first" ;; esac
+    case "$RX_OUT" in *"pins: present"*) die "refused: /sys/fs/bpf/k2 is there: run sudo /usr/local/libexec/k2-root-helper badge-unload on the box first" ;; esac
     if [ "$RESUME" = 0 ]; then
         case "$RX_OUT" in *"test workspace "*": present"*) die "refused: a test workspace (~$BOXUSER/kpack-ws-a or -b) is there from an earlier run (--resume, or --cleanup)" ;; esac
     fi
@@ -1528,7 +1528,7 @@ check8() {
     kswitch on || bad "kernel on gave exit $KS_RC"
     kstatus 8-before-unload
     [ "$(kj status.loaded)" = true ] || bad "not loaded before the root-only unload: $(kj row.message)"
-    if rootx badge-unload; then ok "sudo k2-root-helper badge-unload from a root shell: $(printf '%s' "$RX_OUT" | grep -v '^+' | head -1)"
+    if rootx badge-unload; then ok "sudo /usr/local/libexec/k2-root-helper badge-unload from a root shell: $(printf '%s' "$RX_OUT" | grep -v '^+' | head -1)"
     else bad "badge-unload from a root shell: exit $RX_RC: $(printf '%s' "$RX_OUT" | tail -2 | tr '\n' ' ')"; fi
     nothing_of_ours "8-after-badge-unload"
     rootx state-file

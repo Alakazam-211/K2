@@ -20,7 +20,7 @@
 # on every path; they make and remove their own cgroups under the agent
 # slices (k2b-roottest-*, k2b-selftest-*), one beside them, and sockets in
 # /run. Before: nothing pinned at /sys/fs/bpf/k2 (else run
-# `sudo k2-root-helper badge-unload` first). The ssh user needs passwordless
+# `sudo /usr/local/libexec/k2-root-helper badge-unload` first). The ssh user needs passwordless
 # sudo, and the agent slices must be set up (agents setup). Exit status = the
 # tests'.
 #
@@ -126,7 +126,7 @@ ssh "$HOST" "sudo rm -rf $REMOTE && mkdir -p $REMOTE/artifacts && chmod 0755 $RE
 scp -q "$bin" "$core_bin" "$HOST:$REMOTE/"
 ssh "$HOST" "chmod 0755 $REMOTE/k2-root-helper-tests $REMOTE/k2-core-tests && $REMOTE/k2-root-helper-tests --list >/dev/null" \
     || { echo "FATAL: the test binary doesn't run on $HOST (glibc?)" >&2; exit 1; }
-ssh "$HOST" "test ! -e /sys/fs/bpf/k2" || { echo "FATAL: /sys/fs/bpf/k2 is there: run sudo k2-root-helper badge-unload on $HOST first" >&2; exit 1; }
+ssh "$HOST" "test ! -e /sys/fs/bpf/k2" || { echo "FATAL: /sys/fs/bpf/k2 is there: run sudo /usr/local/libexec/k2-root-helper badge-unload on $HOST first" >&2; exit 1; }
 
 echo "== run on $HOST (root)"
 status=0

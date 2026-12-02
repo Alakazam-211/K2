@@ -908,7 +908,7 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
             return refuse(
                 409,
                 "confirm_required",
-                format!("the root helper didn't confirm the unload ({e}); nothing changed. A root shell can always turn the checks off with: sudo k2-root-helper badge-unload"),
+                format!("the root helper didn't confirm the unload ({e}); nothing changed. A root shell can always turn the checks off with: sudo /usr/local/libexec/k2-root-helper badge-unload"),
             );
         }
         if let Err(e) = kc::set_owner_on(false, &who.audit_user()) {

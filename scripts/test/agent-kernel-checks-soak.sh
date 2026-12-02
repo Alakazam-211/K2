@@ -389,7 +389,7 @@ except ValueError:
     preflight) # preflight [resume]: refuse while another run or a leftover is on the box
         rc=0
         if [ -e "$BOXRUN_BACKUP" ] || [ -e "$BOXRUN_DIR" ]; then echo "REFUSED: the box checks' run is on this box ($BOXRUN_BACKUP or $BOXRUN_DIR): let it finish (or its --cleanup) first"; exit 10; fi
-        if [ -e "$PIN_DIR" ] && [ "${1:-}" != resume ]; then echo "REFUSED: $PIN_DIR is there: sudo k2-root-helper badge-unload first"; rc=11; fi
+        if [ -e "$PIN_DIR" ] && [ "${1:-}" != resume ]; then echo "REFUSED: $PIN_DIR is there: sudo /usr/local/libexec/k2-root-helper badge-unload first"; rc=11; fi
         if [ -e "$STATE" ] && [ "${1:-}" != resume ]; then echo "REFUSED: the helper's record $STATE is there from an earlier run (the default can't be shown from it): put that run's box back first"; rc=12; fi
         if [ -e "$BACKUP" ] && [ "${1:-}" != resume ]; then echo "REFUSED: $BACKUP is there from an unfinished soak (--resume, or --cleanup)"; rc=13; fi
         [ "$rc" = 0 ] && echo "preflight: clear"

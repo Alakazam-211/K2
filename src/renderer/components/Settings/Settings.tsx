@@ -1,9 +1,9 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingsSection } from '@/stores/settings'
 import { SectionErrorBoundary } from './SectionErrorBoundary'
 import { SettingsSearchModal } from './SettingsSearchModal'
-import { searchPickPage, type SettingEntry } from './searchManifest'
+import { searchPickPage, sectionLabel, type SettingEntry } from './searchManifest'
 import { GeneralSection, GENERAL_MANIFEST } from './sections/GeneralSection'
 import { GettingStartedSection, GETTING_STARTED_MANIFEST } from './sections/GettingStartedSection'
 import { WORKSPACE_SETTINGS_MANIFEST } from './sections/WorkspaceSettingsPage'
@@ -91,7 +91,7 @@ import { JobsSection, JOBS_MANIFEST } from './sections/JobsSection'
 import { PermissionsSection, PERMISSIONS_MANIFEST } from './sections/PermissionsSection'
 import { DictationLabSection, DICTATION_LAB_MANIFEST } from './sections/DictationLabSection'
 import { YourProfileSection, yourProfileShown } from './sections/YourProfileSection'
-import ServerSwitcher from '../TopBar/ServerSwitcher'
+import ServerSwitcher, { THIS_COMPUTER_LABEL } from '../TopBar/ServerSwitcher'
 import PageTabs from '../TopBar/PageTabs'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { webFeatures } from '@/web/features'
@@ -101,11 +101,15 @@ import { revealSetting } from './settings-reveal'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { useTopBarFit } from '@/components/TopBar/top-bar-fit'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { entriesForRole, navForRole } from './settings-role-filter'
+import { navForRole } from './settings-role-filter'
 import { CogRoleFoot, CogServerTitle, useCogRole, useCogSectionFallback } from './settings-cog-role'
 import { CogRoleContext } from './settings-cog-part'
 import { profilePanelOn } from './ProfilePanel/profile-panel-flag'
-import { cogHalf, visibleSettingEntries, visibleSettingsNav, type CogNavOptions } from './settings-nav-filter'
+import { cogHalf, visibleSettingsNav, type CogNavOptions } from './settings-nav-filter'
+import { pickPanelEntry, searchBoth } from './settings-search-both'
+import { DrillBackBar, DrillChevron, drillRowClass, useSettingsDrill } from './settings-drill'
+import { lastOpenedSection } from './settings-open-route'
+import { useConnectHostStore } from '@/stores/connect-host'
 
 // ── Section nav ──────────────────────────────────────────────────────
 // Top-level items, then titled groups with indented children.
@@ -351,6 +355,75 @@ export function settingsNav({
   return blocks
 }
 
+/** Every Settings search entry this client has (agentic sections always
+ *  included). The profile panel's search reads it too (settings-search-both). */
+export function allSettingEntries(): SettingEntry[] {
+  return [
+    ...GENERAL_MANIFEST,
+    ...GETTING_STARTED_MANIFEST,
+    ...TOKEN_USAGE_MANIFEST,
+    ...STYLES_MANIFEST,
+    ...WORKSPACE_SETTINGS_MANIFEST,
+    ...PROJECTS_MANIFEST,
+    // Postal (Beta): the workspace tab's rows only while the server's
+    // switch is on; the switch itself (General → Server) always.
+    ...(postalFeatureOn() ? POSTAL_MANIFEST : []),
+    ...POSTAL_SERVER_MANIFEST,
+    ...PROJECT_GROUPS_MANIFEST,
+    ...TICKETS_MANIFEST,
+    ...ORG_CHART_MANIFEST,
+    ...(threadPushAvailable() ? NOTIFICATIONS_MANIFEST : []),
+    ...CONTEXT_CATALOG_MANIFEST,
+    ...(zenAvailable() ? ZEN_GARDENS_MANIFEST : []),
+    ...(zenAvailable() ? ZEN_WIDGET_DATA_MANIFEST : []),
+    ...AGENT_SKILLS_MANIFEST,
+    ...HEARTBEATS_MANIFEST,
+    ...TERMINAL_MANIFEST,
+    ...CODE_EDITOR_MANIFEST,
+    ...EDITORS_MANIFEST,
+    ...AGENTS_MANIFEST,
+    ...LLM_TOKENS_MANIFEST,
+    ...KEYBINDINGS_MANIFEST,
+    ...TIMER_MANIFEST,
+    ...ACCESS_AUDIT_MANIFEST,
+    ...COMPLIANCE_MANIFEST,
+    ...COMPANION_MANIFEST,
+    ...HOMES_SYNC_MANIFEST,
+    ...CONNECTIONS_MANIFEST,
+    ...K2_CONNECT_MANIFEST,
+    ...DOMAINS_MANIFEST,
+    ...API_TOKENS_MANIFEST,
+    ...VAULT_MANIFEST,
+    ...PERMISSION_CARDS_MANIFEST,
+    ...DATA_SOURCES_MANIFEST,
+    ...LOCAL_GROKBOTS_MANIFEST,
+    ...EMAIL_HOSTING_MANIFEST,
+    ...EMAIL_NOTIFICATIONS_MANIFEST,
+    ...MAIL_READER_LOG_MANIFEST,
+    ...SEW_MANIFEST,
+    ...VOICE_MANIFEST,
+    ...(voiceRoomsShown() ? VOICE_ROOMS_MANIFEST : []),
+    ...EMAIL_LINK_MANIFEST,
+    ...DATA_MANIFEST,
+    ...COMPUTE_MANIFEST,
+    ...(multiplayerShown() ? MULTIPLAYER_MANIFEST : []),
+    ...EDITOR_PREVIEW_MANIFEST,
+    ...(multiplayerShown() ? SAVE_IMMEDIATELY_MANIFEST : []),
+    ...(remoteDesktopShown() ? REMOTE_DESKTOP_MANIFEST : []),
+    ...APPS_SERVER_MANIFEST,
+    ...APPS_RESOURCES_MANIFEST,
+    ...SKIN_ACCESS_MANIFEST,
+    ...APP_APPROVALS_MANIFEST,
+    ...COMING_SOON_BOTS_MANIFEST,
+    ...PEOPLE_MANIFEST,
+    ...USER_TEMPLATES_MANIFEST,
+    ...WAKE_SCHEDULER_MANIFEST,
+    ...JOBS_MANIFEST,
+    ...(webFeatures.permissions ? PERMISSIONS_MANIFEST : []),
+    ...(import.meta.env.DEV ? DICTATION_LAB_MANIFEST : []),
+  ]
+}
+
 // ── Main Settings component ──────────────────────────────────────────
 // This component is a router only — each section lives in its own file
 // under ./sections/. Navigation callers (update toasts, "jump to
@@ -391,77 +464,15 @@ export default function Settings(): React.JSX.Element {
   }, [])
 
   // Flat manifest across every section (agentic sections always included).
-  const allEntries = useMemo<SettingEntry[]>(
-    () => [
-      ...GENERAL_MANIFEST,
-      ...GETTING_STARTED_MANIFEST,
-      ...TOKEN_USAGE_MANIFEST,
-      ...STYLES_MANIFEST,
-      ...WORKSPACE_SETTINGS_MANIFEST,
-      ...PROJECTS_MANIFEST,
-      // Postal (Beta): the workspace tab's rows only while the server's
-      // switch is on; the switch itself (General → Server) always.
-      ...(postalFeatureOn() ? POSTAL_MANIFEST : []),
-      ...POSTAL_SERVER_MANIFEST,
-      ...PROJECT_GROUPS_MANIFEST,
-      ...TICKETS_MANIFEST,
-      ...ORG_CHART_MANIFEST,
-      ...(threadPushAvailable() ? NOTIFICATIONS_MANIFEST : []),
-      ...CONTEXT_CATALOG_MANIFEST,
-      ...(zenAvailable() ? ZEN_GARDENS_MANIFEST : []),
-      ...(zenAvailable() ? ZEN_WIDGET_DATA_MANIFEST : []),
-      ...AGENT_SKILLS_MANIFEST,
-      ...HEARTBEATS_MANIFEST,
-      ...TERMINAL_MANIFEST,
-      ...CODE_EDITOR_MANIFEST,
-      ...EDITORS_MANIFEST,
-      ...AGENTS_MANIFEST,
-      ...LLM_TOKENS_MANIFEST,
-      ...KEYBINDINGS_MANIFEST,
-      ...TIMER_MANIFEST,
-      ...ACCESS_AUDIT_MANIFEST,
-      ...COMPLIANCE_MANIFEST,
-      ...COMPANION_MANIFEST,
-      ...HOMES_SYNC_MANIFEST,
-      ...CONNECTIONS_MANIFEST,
-      ...K2_CONNECT_MANIFEST,
-      ...DOMAINS_MANIFEST,
-      ...API_TOKENS_MANIFEST,
-      ...VAULT_MANIFEST,
-      ...PERMISSION_CARDS_MANIFEST,
-      ...DATA_SOURCES_MANIFEST,
-      ...LOCAL_GROKBOTS_MANIFEST,
-      ...EMAIL_HOSTING_MANIFEST,
-      ...EMAIL_NOTIFICATIONS_MANIFEST,
-      ...MAIL_READER_LOG_MANIFEST,
-      ...SEW_MANIFEST,
-      ...VOICE_MANIFEST,
-      ...(voiceRoomsShown() ? VOICE_ROOMS_MANIFEST : []),
-      ...EMAIL_LINK_MANIFEST,
-      ...DATA_MANIFEST,
-      ...COMPUTE_MANIFEST,
-      ...(multiplayerShown() ? MULTIPLAYER_MANIFEST : []),
-      ...EDITOR_PREVIEW_MANIFEST,
-      ...(multiplayerShown() ? SAVE_IMMEDIATELY_MANIFEST : []),
-      ...(remoteDesktopShown() ? REMOTE_DESKTOP_MANIFEST : []),
-      ...APPS_SERVER_MANIFEST,
-      ...APPS_RESOURCES_MANIFEST,
-      ...SKIN_ACCESS_MANIFEST,
-      ...APP_APPROVALS_MANIFEST,
-      ...COMING_SOON_BOTS_MANIFEST,
-      ...PEOPLE_MANIFEST,
-      ...USER_TEMPLATES_MANIFEST,
-      ...WAKE_SCHEDULER_MANIFEST,
-      ...JOBS_MANIFEST,
-      ...(webFeatures.permissions ? PERMISSIONS_MANIFEST : []),
-      ...(import.meta.env.DEV ? DICTATION_LAB_MANIFEST : []),
-    ],
-    [],
-  )
-  // Less what the profile panel has, while its switch is on.
-  const cogEntries = useMemo(() => visibleSettingEntries(allEntries, cogNav), [allEntries, cogNav])
-  // Search follows the nav: nothing above your role (Settings split, switch on).
-  const shownEntries = useMemo(() => entriesForRole(cogEntries, cogRole), [cogEntries, cogRole])
+  const allEntries = useMemo<SettingEntry[]>(allSettingEntries, [])
+  // Less what the profile panel has, and nothing above your role (switch on);
+  // the panel's rows are found too, labelled Your settings (settings-search-both).
+  const serverName = useConnectHostStore((s) => (s.activeHost === 'local' ? THIS_COMPUTER_LABEL : s.activeHost.label))
+  const shownEntries = useMemo(() => searchBoth(allEntries, { panelOn: cogNav.panelOn, cog: cogRole, serverName }), [allEntries, cogNav, cogRole, serverName])
+  // A narrow window (switch on): the nav is a list, and a page drills in.
+  const shellRef = useRef<HTMLDivElement>(null)
+  const drill = useSettingsDrill(cogNav.panelOn, shellRef, () => `[data-settings-nav="${useSettingsStore.getState().activeSection}"]`, lastOpenedSection() !== null)
+  const drillEscape = drill.escape
 
   // Hosted web: if a prior session left activeSection on amputated
   // Permissions, bounce to General so the content pane isn't blank.
@@ -501,6 +512,7 @@ export default function Settings(): React.JSX.Element {
         // A dialog open on top of Settings owns this Esc (settings-esc.ts).
         if (escOwnedByDialog(e)) return
         e.preventDefault()
+        if (drillEscape()) return
         closeSettings()
         return
       }
@@ -513,13 +525,14 @@ export default function Settings(): React.JSX.Element {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [closeSettings, searchOpen])
+  }, [closeSettings, searchOpen, drillEscape])
 
   // Jump to a picked entry: switch section, then next frame scroll the
   // matching `data-settings-id` row into view and pulse-highlight it
   // so the user's eye lands on the right control.
   const handlePick = useCallback((entry: SettingEntry) => {
     setSearchOpen(false)
+    if (entry.panelPage && pickPanelEntry(entry)) return
     // A General sub-tab, or the Workspace settings page of Workspaces /
     // Agents: search entries carry a group so we open the right tab or page
     // before scrolling to the row.
@@ -576,9 +589,9 @@ export default function Settings(): React.JSX.Element {
         </div>
       </Surface>
 
-      <div data-settings-shell="" className="flex flex-1 w-full min-h-0">
+      <div ref={shellRef} data-settings-shell="" data-narrow={drill.narrow || undefined} className={`flex ${drill.narrow ? 'flex-col' : ''} flex-1 w-full min-h-0`}>
       {/* Left nav */}
-      <div data-material="tile" data-clip="" className="w-48 flex-shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg-surface)] flex flex-col min-h-0">
+      <div data-material="tile" data-clip="" data-drill-pane="list" className={`${drill.narrow ? (drill.drilled ? 'hidden' : 'flex flex-1 w-full') : 'flex w-48'} flex-shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg-surface)] flex-col min-h-0`}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] flex-shrink-0">
           {cogRole.on ? <CogServerTitle /> : <span className="type-name text-[var(--color-text-secondary)] uppercase tracking-wider">
             Settings
@@ -603,8 +616,12 @@ export default function Settings(): React.JSX.Element {
                   id={block.id}
                   label={block.label}
                   beta={block.beta}
+                  narrow={drill.narrow}
                   active={navSection === block.id}
-                  onClick={() => setSection(block.id)}
+                  onClick={() => {
+                    setSection(block.id)
+                    drill.open()
+                  }}
                 />
               )
             }
@@ -639,8 +656,12 @@ export default function Settings(): React.JSX.Element {
                       beta={it.beta}
                       comingSoon={it.comingSoon}
                       count={id === 'app-approvals' ? appApprovalsPending : undefined}
+                      narrow={drill.narrow}
                       active={navSection === id}
-                      onClick={() => setSection(id)}
+                      onClick={() => {
+                        setSection(id)
+                        drill.open()
+                      }}
                     />
                   )
                 })}
@@ -661,12 +682,14 @@ export default function Settings(): React.JSX.Element {
       </div>
 
       {/* Content area */}
+      {drill.drilled && <DrillBackBar backLabel="Settings" title={sectionLabel(navSection)} onBack={drill.back} />}
       <CogRoleContext.Provider value={cogRole}>
       <div
         data-material="tile"
+        data-drill-pane="page"
         data-settings-shown={activeSection}
         aria-busy={activeSection !== navSection || undefined}
-        className={`flex-1 min-h-0 relative ${
+        className={`${drill.narrow && !drill.drilled ? 'hidden' : ''} flex-1 min-h-0 relative ${
           activeSection === 'general' ||
           activeSection === 'styles' ||
           activeSection === 'projects' ||
@@ -964,11 +987,14 @@ function SettingsNavButton({
   beta,
   comingSoon,
   count,
+  narrow = false,
   onClick,
 }: {
   id: SettingsSection
   label: string
   active: boolean
+  /** The narrow window's list: larger rows with a chevron. */
+  narrow?: boolean
   nested?: boolean
   beta?: boolean
   comingSoon?: boolean
@@ -986,7 +1012,7 @@ function SettingsNavButton({
       // The left margin and the scrollbar lane (.settings-nav-scroll) are the
       // same width, so the highlight is a whole shape with even insets. The
       // padding is 6px less than the header's, which keeps the labels aligned.
-      className={`ml-1.5 w-[calc(100%-6px)] border-transparent rounded-[var(--radius-selector)] text-left flex items-center justify-between ${nested ? 'pl-[22px] pr-2.5' : 'px-2.5'} py-1.5 type-control no-drag cursor-pointer transition-colors ${
+      className={`ml-1.5 w-[calc(100%-6px)] border-transparent rounded-[var(--radius-selector)] text-left flex items-center justify-between ${nested ? 'pl-[22px] pr-2.5' : 'px-2.5'} ${drillRowClass(narrow)} no-drag cursor-pointer transition-colors ${
         active
           ? 'bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]'
           : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-elevated)]'
@@ -1008,6 +1034,7 @@ function SettingsNavButton({
           {count > 99 ? '99+' : count}
         </span>
       ) : null}
+      {narrow ? <DrillChevron /> : null}
     </button>
   )
 }

@@ -21,6 +21,8 @@ import { usePersonName } from '@/components/Presence/PersonNameFields'
 import { realName } from '@/lib/person-name'
 import { primaryOwnerAccount } from '@/components/Settings/sections/YourAccountRow'
 import { profilePanelOn } from '@/components/Settings/ProfilePanel/profile-panel-flag'
+import { elementShown, registerPanelHost, type PanelOpenRequest } from '@/components/Settings/ProfilePanel/panel-open'
+import { installSettingsOpenRoute } from '@/components/Settings/settings-open-router'
 import { useSettingsStore } from '@/stores/settings'
 import type { ServerScope } from '@/kessel/server-scope'
 import { loadAdminProfile, type AdminProfile, type ProfileRole } from './admin-profile-api'
@@ -46,20 +48,41 @@ export interface ProfileMenu {
 /** The avatar's popover and panel. */
 export function useProfileMenu(buttonRef: React.RefObject<HTMLButtonElement | null>): ProfileMenu {
   const [view, setView] = useState<View>('closed')
+  // A deep link, search result or ⌘, (panel-open.ts): the page to open on.
+  const [request, setRequest] = useState<PanelOpenRequest | null>(null)
+  const viewRef = useRef(view)
+  viewRef.current = view
+  useEffect(() => {
+    installSettingsOpenRoute()
+    return registerPanelHost({
+      isOpen: () => viewRef.current === 'panel',
+      isShown: () => elementShown(buttonRef.current),
+      open: (req) => {
+        setRequest(req)
+        setView('panel')
+      },
+    })
+  }, [buttonRef])
   const back = useCallback(() => {
     setView('closed')
+    setRequest(null)
     buttonRef.current?.focus()
   }, [buttonRef])
   // Your profile on the window's server: Settings → Your profile.
   const toYourProfile = useCallback(() => {
     setView('closed')
+    setRequest(null)
     useSettingsStore.getState().openSettings('your-profile')
   }, [])
   const toServerSettings = useCallback(() => {
     setView('closed')
+    setRequest(null)
     useSettingsStore.getState().openSettings()
   }, [])
-  const toPanel = useCallback(() => setView('panel'), [])
+  const toPanel = useCallback(() => {
+    setRequest(null)
+    setView('panel')
+  }, [])
 
   let node: React.ReactNode = null
   if (view === 'popover') {
@@ -72,6 +95,8 @@ export function useProfileMenu(buttonRef: React.RefObject<HTMLButtonElement | nu
           onClose={back}
           onOpenServerSettings={toServerSettings}
           onOpenOwnProfile={toYourProfile}
+          initialPage={request?.pageId}
+          request={request}
         />
       </Suspense>
     )

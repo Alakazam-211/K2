@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
-import { BetaTag } from '@/components/ui/Tag'
+import { BetaTag, Tag } from '@/components/ui/Tag'
 import { DialogCloseButton, useDialogCancel } from '@/components/ui'
 import { SearchField } from '@/components/ui/SearchField'
 import { searchManifest, sectionLabel, type SettingEntry } from './searchManifest'
@@ -133,6 +133,11 @@ export function SettingsSearchModal({ entries, onPick, onClose, gardensPage = fa
                       — {entry.description}
                     </span>
                   )}
+                  {entry.scope ? (
+                    <Tag tone="muted" className="ml-auto max-w-[10rem] truncate" data-result-scope={entry.panelPage ? 'panel' : 'cog'}>
+                      {entry.scope}
+                    </Tag>
+                  ) : null}
                 </button>
               )
             })

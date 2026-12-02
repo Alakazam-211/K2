@@ -128,10 +128,15 @@ describe('the cog with the panel switch on', () => {
     expect(rowIds()).toContain('keybindings.reset-all')
   })
 
-  it('search leaves out the moved rows and pages, and still finds the rest', async () => {
+  // One search over both (P7): the moved rows and pages are found too, as
+  // Your settings (they open the profile panel); the rest under the server.
+  it('search finds the moved rows and pages as Your settings, and the rest under the server', async () => {
     await openCog('timer', true)
-    expect(results('Letter spacing').some((t) => t.includes('Letter spacing'))).toBe(false)
-    expect(results('Noise removal').some((t) => t.includes('Noise removal'))).toBe(false)
-    expect(results('Mac text shortcuts').some((t) => t.includes('Mac text shortcuts'))).toBe(true)
+    const moved = [...results('Letter spacing'), ...results('Noise removal')].filter((t) => /Letter spacing|Noise removal/.test(t))
+    expect(moved.length).toBeGreaterThanOrEqual(2)
+    for (const t of moved) expect(t).toContain('Your settings')
+    const kept = results('Mac text shortcuts').filter((t) => t.includes('Mac text shortcuts'))
+    expect(kept.length).toBeGreaterThan(0)
+    for (const t of kept) expect(t).not.toContain('Your settings')
   })
 })

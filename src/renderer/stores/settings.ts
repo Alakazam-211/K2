@@ -54,6 +54,7 @@ import {
 import { onActiveHostChange } from '@/stores/connect-host'
 import { onDaemonConnected } from '@/lib/daemon-reconnect'
 import { setControlHostFallback } from '@/lib/control-hosts'
+import { routeSettingsOpen } from '@/components/Settings/settings-open-route'
 import {
   clampCompletionSoundVolume,
   normalizeCompletionSound,
@@ -691,6 +692,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     projectId?: string,
     workspaceTab?: string,
   ) => {
+    // Settings split (its switch on): a page the profile panel holds opens there.
+    if (routeSettingsOpen(section)) return
     // The optional preselect payload routes by section: the legacy
     // 'projects' (Workspaces / Agents) section consumes initialProjectId; the
     // 'project-groups' (Projects) section consumes initialProjectGroupId.

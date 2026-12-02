@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SettingsGroup, SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL, SETTING_SERVER_REASON } from '../controls/SettingControls'
 import { Button, Input, Spinner, Toggle } from '@/components/ui'
 import { useSettingsStore } from '@/stores/settings'
+import { routeSettingsRow } from '../settings-open-route'
 import { StatusDot, type HealthTone } from './ConnectionsParts'
 import { ActionError, SettingsLink, failureFor, hardwareLine, osLine, type ActionFailure } from './ComputeBits'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
@@ -259,7 +260,13 @@ export function MachinesPart({
             )}
           </div>
           {account.kind === 'signed_out' ? (
-            <Button onClick={() => useSettingsStore.getState().openSettings('k2-connect')}>Sign in…</Button>
+            <Button
+              onClick={() =>
+                routeSettingsRow('k2-connect', 'k2-connect.account-login') || useSettingsStore.getState().openSettings('k2-connect')
+              }
+            >
+              Sign in…
+            </Button>
           ) : account.kind === 'error' ? (
             <Button onClick={() => void loadAccount()}>Try again</Button>
           ) : null}

@@ -50,8 +50,10 @@ describe('⌘, opens Settings from the native menu', () => {
     expect(focused).toContain('#[cfg(feature = "browser-pane")]\n    let windows = app.windows();')
   })
 
+  // Settings split: ⌘, opens Settings for the nav's mode (the profile panel
+  // in Home mode, with its switch on; the cog otherwise, as before).
   it('the renderer opens Settings on menu:open-settings and on a ⌘, keydown', () => {
-    expect(appTsx).toContain("listenOwnWindow(listen, 'menu:open-settings', () => openSettings())")
-    expect(appTsx).toMatch(/if \(e\.metaKey && e\.key === ','\) \{\s*e\.preventDefault\(\)\s*openSettings\(\)/)
+    expect(appTsx).toContain("listenOwnWindow(listen, 'menu:open-settings', () => openSettingsForMode())")
+    expect(appTsx).toMatch(/if \(e\.metaKey && e\.key === ','\) \{\s*e\.preventDefault\(\)\s*openSettingsForMode\(\)/)
   })
 })

@@ -63,6 +63,7 @@ import { profilePanelNav } from './profile-panel-pages'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
+import { resetServerIntent } from './server-switch-intent'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -118,8 +119,13 @@ beforeEach(() => {
   useConnectHostStore.setState({ hosts: [] as ConnectHost[], activeHost: 'local' })
 })
 
+const realOpenSettings = useSettingsStore.getState().openSettings
+const realPickHost = useConnectHostStore.getState().pickHost
+
 afterEach(() => {
   cleanup()
+  useSettingsStore.setState({ openSettings: realOpenSettings })
+  useConnectHostStore.setState({ pickHost: realPickHost })
 })
 
 describe('Across your servers', () => {
@@ -220,16 +226,43 @@ describe('App Approvals waiting on your servers', () => {
     expect(document.querySelector('[data-profile-badge="app-approvals"]')).toBeNull()
   })
 
-  it('the window’s server opens its own App Approvals; another server does nothing yet', async () => {
+  it('the window’s server opens its own App Approvals here', async () => {
     fourServers()
     useSettingsStore.setState({ activeSection: 'general' })
     open('app-approvals')
     await screen.findByTestId('profile-panel-approvals-servers')
-    act(() => void fireEvent.click(document.querySelector('[data-approvals-server="box.example.test"]') as HTMLElement))
-    expect(calls.server).not.toHaveBeenCalled()
-    expect(useSettingsStore.getState().activeSection).toBe('general')
     act(() => void fireEvent.click(document.querySelector('[data-approvals-server="local"]') as HTMLElement))
     expect(calls.server).toHaveBeenCalledTimes(1)
     expect(useSettingsStore.getState().activeSection).toBe('app-approvals')
+  })
+
+  it('another server’s row switches the window there, then opens its App Approvals', async () => {
+    const box = { id: 'h-box', label: 'box', hostname: 'box.example.test', port: 443, secure: true, token: 'sess' } as ConnectHost
+    const pickHost = vi.fn()
+    const openSettings = vi.fn()
+    useConnectHostStore.setState({ activeHost: 'local', connectionStatus: 'connected', hosts: [box], pickHost })
+    fourServers()
+    open('app-approvals')
+    await screen.findByTestId('profile-panel-approvals-servers')
+    useSettingsStore.setState({ openSettings })
+    act(() => void fireEvent.click(document.querySelector('[data-approvals-server="box.example.test"]') as HTMLElement))
+    expect(calls.server).not.toHaveBeenCalled()
+    expect(calls.close).toHaveBeenCalledTimes(1)
+    expect(pickHost).toHaveBeenCalledWith(box)
+    expect(openSettings).not.toHaveBeenCalled()
+    act(() => useConnectHostStore.setState({ activeHost: box, connectionStatus: 'connected' }))
+    expect(openSettings).toHaveBeenCalledWith('app-approvals')
+    resetServerIntent()
+  })
+
+  it('a row for a server no longer saved here does nothing', async () => {
+    const pickHost = vi.fn()
+    useConnectHostStore.setState({ hosts: [], pickHost })
+    fourServers()
+    open('app-approvals')
+    await screen.findByTestId('profile-panel-approvals-servers')
+    act(() => void fireEvent.click(document.querySelector('[data-approvals-server="late.example.test"]') as HTMLElement))
+    expect(pickHost).not.toHaveBeenCalled()
+    expect(calls.close).not.toHaveBeenCalled()
   })
 })

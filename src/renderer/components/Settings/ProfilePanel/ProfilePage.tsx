@@ -5,6 +5,7 @@
 //   tunnel status, addresses or policies: those stay under the cog. The
 //   account is this computer's, so it shows on a remote window too.
 // - Your profile on each server: this computer's, then each saved server's.
+//   Another server's row switches the window to it first.
 
 import { useMemo } from 'react'
 import { useConnectHostStore } from '@/stores/connect-host'
@@ -16,9 +17,10 @@ import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SettingsGroup } from '../controls/SettingControls'
 import { useProfilePanel } from './profile-panel-context'
 import { profileServerRows, type ProfileServerRow } from './profile-servers'
+import { switchServerThen } from './server-switch-intent'
 
 export default function ProfilePage(): React.JSX.Element {
-  const { openOwnProfile } = useProfilePanel()
+  const { openOwnProfile, close } = useProfilePanel()
   const hosts = useConnectHostStore((s) => s.hosts)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const rows = useMemo(() => profileServerRows(hosts, activeHost, isWebClient()), [hosts, activeHost])
@@ -29,7 +31,12 @@ export default function ProfilePage(): React.JSX.Element {
       openOwnProfile()
       return
     }
-    // TODO(P7): another server's profile opens after the bar swaps to it.
+    // Another server's: the window switches to it (the server picker's
+    // way), then its Your profile opens.
+    const target = row.key === 'local' ? 'local' : hosts.find((h) => h.id === row.key)
+    if (!target) return
+    close()
+    switchServerThen(target, 'your-profile')
   }
 
   return (

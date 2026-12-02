@@ -49,6 +49,12 @@ export interface SettingEntry {
   /** A Beta setting: the result row shows the Beta tag after the label,
    *  and a search for "beta" finds it. */
   beta?: boolean
+  /** The Settings split's one search: whose settings the result is, shown
+   *  on its row ("Your settings", or the server's name). */
+  scope?: string
+  /** The Settings split's one search: the profile panel page that holds
+   *  the result (settings-search-both.ts). Absent: the cog's. */
+  panelPage?: string
 }
 
 /** Haystack built once per entry at index time. */

@@ -46,6 +46,7 @@ import { openableHosts } from '@/lib/voice-chat-only'
 import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useHomeServerNav } from '@/stores/nav-mode'
+import { routeSettingsRow } from '@/components/Settings/settings-open-route'
 
 /** Address shown under a saved host in the dropdown. Omit default
  *  https port 443 (`rosson.k2.dev`, not `rosson.k2.dev:443`). LAN /
@@ -405,7 +406,8 @@ function ServerSwitcherBody({
   // view, and focus its first input — so the user lands ready to type.
   const goToConnections = useCallback(() => {
     setOpen(false)
-    openSettings('connections')
+    // Settings split (switch on): the saved list is the profile panel's.
+    if (!routeSettingsRow('connections', 'connections.add')) openSettings('connections')
     requestAddServerFocus()
   }, [openSettings, requestAddServerFocus])
 

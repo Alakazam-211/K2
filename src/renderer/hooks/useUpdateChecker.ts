@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useToastStore } from '@/stores/toast'
 import { useUpdateStore } from '@/stores/update'
 import { useSettingsStore } from '@/stores/settings'
+import { routeSettingsRow } from '@/components/Settings/settings-open-route'
 import { UPDATE_CHECK_INTERVAL } from '@shared/constants'
 import { webFeatures } from '@/web/features'
 import { isAirgap } from '@/lib/airgap'
@@ -37,7 +38,8 @@ function notifyUpdateAvailable(version: string, label: string): void {
     {
       label,
       onClick: () => {
-        useSettingsStore.getState().openSettings('general')
+        // The app's version row (the profile panel's, with its switch on).
+        if (!routeSettingsRow('general', 'general.app-version')) useSettingsStore.getState().openSettings('general')
         useSettingsStore.setState({ pendingUpdateCheck: true })
       },
     }

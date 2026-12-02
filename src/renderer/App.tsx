@@ -7,6 +7,8 @@ import { NoTabBarDrawerToggles } from './components/Layout/DrawerTabBarToggle'
 import { LeftPanelContent, RightPanelContent } from './components/Layout/WorkspaceDrawers'
 import { TerminalArea } from './components/Terminal/TerminalArea'
 import Settings from './components/Settings/Settings'
+import { openSettingsForMode } from './components/Settings/settings-open-router'
+import { routeSettingsRow } from './components/Settings/settings-open-route'
 import GitInitDialog from './components/GitInitDialog/GitInitDialog'
 import AddWorkspaceDialog from './components/AddWorkspaceDialog/AddWorkspaceDialog'
 import RemoteFolderPicker from './components/RemoteFolderPicker/RemoteFolderPicker'
@@ -547,7 +549,7 @@ function AppRoot(): React.JSX.Element {
     const handler = (e: KeyboardEvent): void => {
       if (e.metaKey && e.key === ',') {
         e.preventDefault()
-        openSettings()
+        openSettingsForMode()
       }
       if (e.metaKey && e.key === 'k') {
         e.preventDefault()
@@ -800,10 +802,10 @@ function AppRoot(): React.JSX.Element {
     // its own window's copy (listenOwnWindow). An untargeted listen() would
     // hear every window's, and ⌘, (or New Tab, ⌘B …) acted in every window.
     import('@tauri-apps/api/event').then(({ listen }) => {
-      listenOwnWindow(listen, 'menu:open-settings', () => openSettings()).then(track)
+      listenOwnWindow(listen, 'menu:open-settings', () => openSettingsForMode()).then(track)
       listenOwnWindow(listen, 'menu:check-for-updates', () => {
         useSettingsStore.setState({ pendingUpdateCheck: true })
-        openSettings('general')
+        if (!routeSettingsRow('general', 'general.app-version')) openSettings('general')
       }).then(track)
       // Send feedback to K2 (PF4): the shell sends it to the window in front
       // only (see listenOwnWindow).

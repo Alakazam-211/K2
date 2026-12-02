@@ -9,12 +9,16 @@ import { useEffect } from 'react'
 import { Tag } from '@/components/ui'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { useSettingsStore } from '@/stores/settings'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { savedHostForKey } from '@/lib/host-key'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SettingsGroup, SettingsLoadState } from '../../controls/SettingControls'
 import { useProfilePanel } from '../profile-panel-context'
 import { useApprovalSummary, type ApprovalSummaryRow } from '../approvals-summary'
+import { switchServerThen } from '../server-switch-intent'
 
 export default function AppApprovalsSummaryPage(): React.JSX.Element {
-  const { openServerSettings } = useProfilePanel()
+  const { openServerSettings, close } = useProfilePanel()
+  const hosts = useConnectHostStore((s) => s.hosts)
   const rows = useApprovalSummary()
 
   useEffect(() => {
@@ -27,7 +31,12 @@ export default function AppApprovalsSummaryPage(): React.JSX.Element {
       useSettingsStore.getState().setSection('app-approvals')
       return
     }
-    // TODO(P7): another server's App Approvals opens after the bar swaps to it.
+    // Another server's: the window switches to it (the server picker's
+    // way), then its App Approvals opens.
+    const target = row.hostKey === 'local' ? 'local' : savedHostForKey(hosts, row.hostKey)
+    if (!target) return
+    close()
+    switchServerThen(target, 'app-approvals')
   }
 
   return (

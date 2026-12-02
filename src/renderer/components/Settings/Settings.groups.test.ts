@@ -194,7 +194,9 @@ describe('Settings: K2 Server becomes Access and Network (0.45.7)', () => {
     const settingsSrc = readFileSync(join(__dirname, 'Settings.tsx'), 'utf8')
     expect(settingsSrc).toContain("{activeSection === 'multiplayer' && (")
     expect(settingsSrc).toContain("<MultiplayerSection only={cogHalf('multiplayer', cogNav)} />")
-    expect(settingsSrc).toContain('...(multiplayerShown() ? MULTIPLAYER_MANIFEST : []),\n      ...EDITOR_PREVIEW_MANIFEST,')
+    // The search list is its own function (allSettingEntries), so the
+    // profile panel's search reads it too.
+    expect(settingsSrc).toContain('...(multiplayerShown() ? MULTIPLAYER_MANIFEST : []),\n    ...EDITOR_PREVIEW_MANIFEST,')
   })
 
   it('Key Bindings is under Editors / Fonts and Compute is under Cores; neither is top-level', () => {

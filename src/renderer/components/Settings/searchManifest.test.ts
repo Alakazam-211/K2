@@ -35,8 +35,10 @@ describe('every section manifest is in the search index', () => {
     // A scan that finds nothing would pass vacuously.
     expect(exported.length).toBeGreaterThan(40)
     const router = readFileSync(join(here, 'Settings.tsx'), 'utf8')
-    const start = router.indexOf('const allEntries = useMemo')
-    const end = router.indexOf('    [],\n  )', start)
+    // The list is allSettingEntries(), which the cog's and the profile
+    // panel's search both read.
+    const start = router.indexOf('export function allSettingEntries')
+    const end = router.indexOf('\n  ]\n}\n', start)
     expect(start).toBeGreaterThan(-1)
     expect(end).toBeGreaterThan(start)
     const index = router.slice(start, end)

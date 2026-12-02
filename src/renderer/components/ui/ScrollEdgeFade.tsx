@@ -6,11 +6,11 @@
 //   - Glass: the phone's header stack (the Thread's top band,
 //     ProgressiveHeaderBlur), mirrored at the bottom as the Thread's footer
 //     is. Four masked blurs under a tint of the list's own colour.
-//   - Terminal (any other Style): the Thread kit's progressive blur (its
-//     message-box strip) under the Thread header's no-blur scrim tint, so
-//     the rows are near hidden at the bar instead of cut.
-//   - No blur (reduced transparency, no backdrop-filter, Glass's tile
-//     fallback): the tint alone, the heavier ramp in Glass.
+//   - Terminal (any other Style): no blur, only the Thread header's no-blur
+//     scrim tint, so the rows are near hidden at the bar instead of cut (a
+//     backdrop blur here re-blurred the band on every scroll frame).
+//   - No blur in Glass (reduced transparency, no backdrop-filter, Glass's
+//     tile fallback): the tint alone, the heavier ramp.
 //
 // A band shows only on an edge with more list beyond it: none while the list
 // fits, the top once scrolled down, the bottom while there is more below.
@@ -24,7 +24,6 @@
 import { useLayoutEffect, useRef, type CSSProperties, type JSX, type ReactNode, type RefObject } from 'react'
 import { cx } from './cx'
 import {
-  FOOTER_BLUR_LAYERS,
   GLASS_BAND_PX,
   GLASS_BLUR_LAYERS,
   GLASS_TINT_STOPS,
@@ -60,12 +59,13 @@ export function scrollEdges(scrollTop: number, clientHeight: number, scrollHeigh
 const FRAME = '[data-scroll-edges]'
 const band = (edge: ScrollEdge): string => `${FRAME} > [data-scroll-edge="${edge}"]`
 const GLASS = 'html[data-style="glass"]'
+/** Every other Style: the bands only tint (no backdrop blur). */
+const NOT_GLASS = ':where(html:not([data-style="glass"]))'
 const EDGES: readonly ScrollEdge[] = ['top', 'bottom']
 /** A mask reads only alpha: `black` is "shown", whatever the colour. */
 const ON = 'black'
-/** From the bar into the list, and from the list out to the bar. */
+/** From the bar into the list. */
 const fromBar = (edge: ScrollEdge): string => (edge === 'top' ? 'to bottom' : 'to top')
-const toBar = (edge: ScrollEdge): string => (edge === 'top' ? 'to top' : 'to bottom')
 
 const tintMix = (pct: number): string =>
   pct === 0 ? 'transparent' : `color-mix(in srgb, var(${SCROLL_EDGE_TINT_VAR}) ${pct}%, transparent)`
@@ -92,11 +92,6 @@ export function edgeTintCss(edge: ScrollEdge, stops: ReadonlyArray<readonly [num
 const blurCss = (px: number, mask: string): string =>
   `-webkit-backdrop-filter: blur(${px}px); backdrop-filter: blur(${px}px); -webkit-mask-image: ${mask}; mask-image: ${mask};`
 
-/** Terminal: the kit's layer, [blur, clear until %, fully on at %] from the
- *  list side out to the bar (heavy at the bar, as under the message box). */
-const terminalLayer = (edge: ScrollEdge, [px, from, to]: readonly [number, number, number], n: number): string =>
-  `${band(edge)} > .k2-edge-blur-${n + 1} { ${blurCss(px, `linear-gradient(${toBar(edge)}, transparent ${from}%, ${ON} ${to}%)`)} }`
-
 /** Glass: the phone's layer, [blur, solid until %, clear at %] from the bar. */
 const glassLayer = (edge: ScrollEdge, [px, solid, clear]: readonly [number, number, number], n: number): string =>
   `${GLASS} ${band(edge)} > .k2-edge-blur-${n + 1} { ${blurCss(px, `linear-gradient(${fromBar(edge)}, ${ON} 0%, ${ON} ${solid}%, transparent ${clear}%)`)} }`
@@ -111,12 +106,12 @@ ${band('top')} { top: 0; }
 ${band('bottom')} { bottom: 0; }
 ${FRAME}[data-edge-top="1"] > [data-scroll-edge="top"], ${FRAME}[data-edge-bottom="1"] > [data-scroll-edge="bottom"] { visibility: visible; }
 ${FRAME} > [data-scroll-edge] > span { position: absolute; inset: 0; pointer-events: none; }
-${EDGES.map((e) => FOOTER_BLUR_LAYERS.map((l, i) => terminalLayer(e, l, i)).join('\n')).join('\n')}
 ${EDGES.map((e) => `${band(e)} > .k2-edge-tint { ${edgeTintCss(e, SCRIM_TINT_STOPS)} }`).join('\n')}
 ${EDGES.map((e) => GLASS_BLUR_LAYERS.map((l, i) => glassLayer(e, l, i)).join('\n')).join('\n')}
 ${EDGES.map((e) => `${GLASS} ${band(e)} > .k2-edge-tint { ${edgeTintCss(e, GLASS_TINT_STOPS)} }`).join('\n')}
 ${EDGES.map((e) => `${GLASS} ${FRAME}[data-edge-heavy] > [data-scroll-edge="${e}"] > .k2-edge-tint { ${edgeTintCss(e, GLASS_TINT_STOPS_TILE)} }`).join('\n')}
 ${GLASS}[data-frost="tile"] ${BLUR_SPANS} { display: none; }
+${NOT_GLASS} ${BLUR_SPANS} { display: none; }
 ${FRAME}[data-edge-noblur] > [data-scroll-edge] > [data-edge-blur] { display: none; }
 ${EDGES.map((e) => `${GLASS}[data-frost="tile"] ${band(e)} > .k2-edge-tint { ${edgeTintCss(e, GLASS_TINT_STOPS_TILE)} }`).join('\n')}
 @media (prefers-reduced-transparency: reduce) {

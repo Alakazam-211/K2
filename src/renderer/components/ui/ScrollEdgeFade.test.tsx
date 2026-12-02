@@ -239,17 +239,15 @@ describe('the bands: never in the way', () => {
 describe('the looks follow the Thread', () => {
   const tintRules = SCROLL_EDGE_CSS.split('\n').filter((l) => l.includes('.k2-edge-tint {'))
 
-  it('Terminal: the kit\'s progressive blur, heavy at the bar, under the Thread header\'s scrim tint', () => {
-    // The same numbers as the Thread's message-box strip, one source.
+  it('Terminal: no blur, only the Thread header\'s scrim tint (a blur re-drew the band every scroll frame)', () => {
+    // No blur layer is drawn outside Glass: no rule gives one a backdrop
+    // filter, and every Style but Glass hides them.
+    for (const line of SCROLL_EDGE_CSS.split('\n').filter((l) => !l.startsWith('@') && l.includes('backdrop-filter: blur('))) {
+      expect(line.startsWith('html[data-style="glass"] '), line).toBe(true)
+    }
+    expect(SCROLL_EDGE_CSS).toContain(':where(html:not([data-style="glass"])) [data-scroll-edges] > [data-scroll-edge] > [data-edge-blur] { display: none; }')
+    // The Thread's own strip keeps its numbers in one place.
     expect(kit.FOOTER_BLUR_LAYERS).toBe(FOOTER_BLUR_LAYERS)
-    FOOTER_BLUR_LAYERS.forEach(([px, from, to], i) => {
-      for (const [edge, toward] of [['top', 'to top'], ['bottom', 'to bottom']] as const) {
-        const rule = ruleFor(SCROLL_EDGE_CSS, `[data-scroll-edges] > [data-scroll-edge="${edge}"] > .k2-edge-blur-${i + 1} {`)
-        expect(rule.startsWith('[data-scroll-edges]'), 'every Style but Glass').toBe(true)
-        expect(rule).toContain(`backdrop-filter: blur(${px}px);`)
-        expect(rule).toContain(`-webkit-mask-image: linear-gradient(${toward}, transparent ${from}%, black ${to}%);`)
-      }
-    })
     // The tint is the Thread header's no-blur scrim outside Glass (97 → 88 → clear).
     expect(stopsOf(globalsBody('.thread-float-scrim'))).toEqual(SCRIM_TINT_STOPS)
     for (const [edge, toward] of [['top', 'to bottom'], ['bottom', 'to top']] as const) {
@@ -341,5 +339,44 @@ describe('a band without blur (raised cards in a tile)', () => {
     expect((container.querySelector('[data-scroll-edges]') as HTMLElement).hasAttribute('data-edge-noblur')).toBe(true)
     rerender(<ScrollEdgeFrame heavy><div /></ScrollEdgeFrame>)
     expect((container.querySelector('[data-scroll-edges]') as HTMLElement).hasAttribute('data-edge-noblur')).toBe(false)
+  })
+})
+
+// The Terminal Style pays for no blur (a backdrop blur re-draws the band on
+// every scroll frame); Glass draws exactly what it drew before.
+describe('as drawn: no backdrop outside Glass, Glass unchanged', () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-style')
+  })
+  const drawn = (style: string): Array<{ filter: string; mask: string }> => {
+    document.documentElement.setAttribute('data-style', style)
+    const { container } = render(<ScrollEdgeFrame><div /></ScrollEdgeFrame>)
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-edge-blur]')).map((el) => {
+      const cs = getComputedStyle(el)
+      // jsdom drops a gradient's default direction (to bottom).
+      return { filter: cs.getPropertyValue('backdrop-filter'), mask: cs.getPropertyValue('mask-image').replace('linear-gradient(black', 'linear-gradient(to bottom, black') }
+    })
+  }
+
+  // (jsdom applies the no-blur fallback blocks, so `display` reads none in
+  // both; the CSS-text test above covers the hiding rule.)
+  it('Terminal: no blur layer carries a backdrop filter; the tint stays', () => {
+    const layers = drawn('terminal')
+    expect(layers).toHaveLength(GLASS_BLUR_LAYERS.length * 2)
+    for (const l of layers) expect(l.filter === '' || l.filter === 'none', l.filter).toBe(true)
+    for (const tint of Array.from(document.querySelectorAll<HTMLElement>('.k2-edge-tint'))) {
+      expect(getComputedStyle(tint).display).not.toBe('none')
+    }
+  })
+
+  it("Glass: the phone's four blurs on both edges, as before", () => {
+    const layers = drawn('glass')
+    const want = (['top', 'bottom'] as const).flatMap((edge) =>
+      GLASS_BLUR_LAYERS.map(([px, solid, clear]) => ({
+        filter: `blur(${px}px)`,
+        mask: `linear-gradient(${edge === 'top' ? 'to bottom' : 'to top'}, black 0%, black ${solid}%, transparent ${clear}%)`,
+      })),
+    )
+    expect(layers).toEqual(want)
   })
 })

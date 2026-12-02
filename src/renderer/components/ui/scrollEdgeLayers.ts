@@ -4,8 +4,7 @@
 // the Home nav) never drift apart. A leaf: no imports, so anything may read it
 // at load without a cycle.
 
-// ── The Thread kit's strip behind the message box ───────────────────────
-// Outside Glass it never blurs: it takes the tint-only (opaque) ramp.
+// ── Terminal: the Thread kit's strip behind the message box ─────────────
 
 /** The frosted tint: nearly clear at the top, stronger toward the bottom
  *  ([% of the glass's height from its top, % of the background]). */
@@ -17,7 +16,7 @@ export const FOOTER_TINT_STOPS: ReadonlyArray<readonly [number, number]> = [
   [100, 46],
 ]
 
-/** No blur (every Style but Glass, and reduced transparency): the gradient goes nearly opaque within
+/** Reduced transparency (no blur): the gradient goes nearly opaque within
  *  6px of the glass's top ([px from the top, % of the background]). */
 export const FOOTER_TINT_STOPS_OPAQUE: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
@@ -28,7 +27,7 @@ export const FOOTER_TINT_STOPS_OPAQUE: ReadonlyArray<readonly [number, number]> 
   [6, 95],
 ]
 
-/** The blur layers (Glass only), light to heavy: [blur px, mask clear until %, fully on
+/** The blur layers, light to heavy: [blur px, mask clear until %, fully on
  *  at %] of the glass's height from its top. Each starts before the one
  *  above it is fully on, so the masks overlap. */
 export const FOOTER_BLUR_LAYERS: ReadonlyArray<readonly [number, number, number]> = [

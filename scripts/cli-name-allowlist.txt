@@ -78,7 +78,7 @@
 1 cli crates/k2-vault/src/vault/handoff_store.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli src/renderer/components/Settings/sections/GeneralSection.tsx keeper: the k5 beta switch's search entry names the k5 program (k2-client's cli_install runs it), not this build's command
 1 cli src/renderer/lib/thread-reply.ts keeper: stored; the first build's Thread reply header, parsed in messages that build wrote (they always say k2)
-17 value src/renderer/components/Wiki/WikiPage.tsx keeper: wire+inert; the wiki index's scope (daemon); the page's own view mode
+19 value src/renderer/components/Wiki/WikiPage.tsx keeper: wire+inert; the wiki index's scope (daemon); the page's own view mode (also read when a kept page is shown again)
 11 value crates/k2-signer/src/verbs.rs keeper: outside; k2sign's project id for this repo's releases
 10 value crates/k2-daemon/src/sql/cluster.rs keeper: stored; the Postgres cluster record's role
 7 value crates/k2-daemon/src/docs/host.rs keeper: stored; the docs audit's actor

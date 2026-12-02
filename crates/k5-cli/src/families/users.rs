@@ -31,7 +31,11 @@
 //!      of `/cli/users/set-shares`;
 //!    - `audit [--tail N] [--json]`, `set-can-clone`, `unlock`: one call;
 //!    - `pair-phone`, `phones`, `unpair-phone` ([`phones`]): one call, and
-//!      for `pair-phone` from a login, its password again and a second.
+//!      for `pair-phone` from a login, its password again and a second;
+//!    - `reset-link` ([`reset`]): one POST through [`post_checked`], and
+//!      from a terminal, when it answers `confirm_required`, the maker's
+//!      password again (Python's getpass) and a second;
+//!      `reset-owner-password`: no request, the root helper's command.
 //!
 //!    Each answer goes to the verb's reader ([`read`]), which prints what
 //!    the shell's Python prints, its traceback included where it raises.
@@ -45,10 +49,12 @@
 //! terminal (Python's `getpass` falls back to stdin with its own warning
 //! there), a password on stdin in a locale the binary can't read Python's
 //! stdin by, and an `audit --tail` that `grep` passes but is not only
-//! digits (a newline in it).
+//! digits (a newline in it), and a `reset-link` from a terminal that
+//! Python's getpass can't use as the binary does.
 
 pub mod phones;
 pub mod read;
+pub mod reset;
 
 use crate::cards::Decode;
 use crate::confirm::{self, Confirm};
@@ -242,6 +248,15 @@ pub enum Form {
         json: bool,
     },
     Phone(phones::Form),
+    /// `reset-link <username> [--json]` ([`reset`]).
+    ResetLink {
+        user: String,
+        json: bool,
+    },
+    /// `reset-owner-password <login>` ([`reset`]): nothing sent.
+    ResetOwner {
+        login: String,
+    },
     Stop(Stop),
 }
 
@@ -286,6 +301,8 @@ pub fn parse(words: &[&str]) -> Form {
             Ok(f) => Form::Phone(f),
             Err(stop) => Form::Stop(stop),
         },
+        "reset-owner-password" => reset::parse_owner(rest),
+        "reset-link" => reset::parse_link(rest),
         other => Form::Stop(Stop::with_page(format!(
             "Unknown '{} users' subcommand: {other}",
             cli_name!()
@@ -609,6 +626,20 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             Err(end) => return end,
         }
     }
+    // `reset-link` from a terminal may ask the maker's password again, by
+    // Python's getpass on the terminal: one it can't use (its warning
+    // names its own file) or a locale the binary can't read it by, and the
+    // shell answers the line, before anything is sent.
+    if matches!(form, Form::ResetLink { .. }) && prompt::stdin_is_tty() {
+        prompt::check_dev_tty();
+        if !prompt::getpass_tty_ok() && !prompt::getpass_stdin_tty_ok() {
+            return None;
+        }
+        match crate::pylocale::decide(&Env::current()) {
+            Ok(d) => decode = d,
+            Err(_) => return None,
+        }
+    }
     let settings = match daemon::current() {
         Ok(s) => s,
         Err(e) => {
@@ -823,6 +854,8 @@ impl Users<'_> {
                 read::unlock(&resp, json).print()
             }
             Form::Phone(f) => phones::answer(self, f, decode)?,
+            Form::ResetLink { user, json } => reset::link(self, &user, json, decode)?,
+            Form::ResetOwner { login } => reset::owner(&login),
         })
     }
 }

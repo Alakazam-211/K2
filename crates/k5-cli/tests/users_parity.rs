@@ -1285,3 +1285,215 @@ fn a_password_under_a_latin1_setting() {
         }
     }
 }
+
+/// 0.46.20's password resets: `reset-link` (one POST of
+/// `/cli/users/reset-link`; the password again only from a terminal, not
+/// driven here) and `reset-owner-password` (no request: the root helper's
+/// command, or why not here).
+#[test]
+fn users_password_resets() {
+    let rig = Rig::new(VERB, "resets");
+    const LINK: &str = r#"{"ok":true,"username":"bo","link":"https://x.example/reset#t1","minutes":30,"cancelled":1}"#;
+    // A compute job runs as no root and has no root helper: on Linux the
+    // shell says there is none (exit 1); elsewhere it says the reset is
+    // a Linux server's (exit 2).
+    let owner_code = if cfg!(target_os = "linux") { 1 } else { 2 };
+    let v = vec![
+        // covers: users reset-link
+        case(
+            "reset-link",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(LINK)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        // covers: users reset-link --json
+        case(
+            "reset-link --json",
+            &["reset-link", "bo", "--json"],
+            &[],
+            vec![reply(LINK)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "reset-link: no minutes, two cancelled",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(
+                r#"{"ok":true,"username":"bo","link":"https://x.example/r#2","cancelled":2.7}"#,
+            )],
+            owner_and_port,
+            0,
+            1,
+        ),
+        traceback(case(
+            "reset-link: cancelled that is a string",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(r#"{"ok":true,"link":"l","cancelled":"x"}"#)],
+            owner_and_port,
+            1,
+            1,
+        )),
+        case(
+            "reset-link: confirm_required with no terminal is a refusal",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(
+                r#"{"error":{"code":"confirm_required","hint":"Type your own password again."}}"#,
+            )],
+            owner_and_port,
+            3,
+            1,
+        ),
+        case(
+            "reset-link: never for an owner",
+            &["reset-link", "ann", "--json"],
+            &[],
+            vec![Reply::Answer(
+                403,
+                r#"{"error":{"code":"not_allowed","hint":"An Owner's password is reset by root."}}"#.into(),
+            )],
+            owner_and_port,
+            3,
+            1,
+        ),
+        case(
+            "reset-link: an error that is a string",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(r#"{"error":"no such login"}"#)],
+            owner_and_port,
+            1,
+            1,
+        ),
+        case(
+            "reset-link: ok false",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(r#"{"ok":false}"#)],
+            owner_and_port,
+            1,
+            1,
+        ),
+        traceback(case(
+            "reset-link: a hint that is a number",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply(r#"{"error":{"code":"x","hint":7}}"#)],
+            owner_and_port,
+            1,
+            1,
+        )),
+        case(
+            "reset-link: not JSON",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply("<html>")],
+            owner_and_port,
+            1,
+            1,
+        ),
+        case(
+            "reset-link: an empty answer",
+            &["reset-link", "bo"],
+            &[],
+            vec![reply("")],
+            owner_and_port,
+            1,
+            1,
+        ),
+        case(
+            "reset-link: no login",
+            &["reset-link"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        case(
+            "reset-link: an unknown flag",
+            &["reset-link", "bo", "--all"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        case(
+            "reset-link: two logins",
+            &["reset-link", "bo", "vc"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        // covers: users reset-owner-password
+        Case {
+            code: owner_code,
+            ..case(
+                "reset-owner-password: no root helper here",
+                &["reset-owner-password", "ann"],
+                &[],
+                vec![],
+                owner_and_port,
+                0,
+                0,
+            )
+        },
+        case(
+            "reset-owner-password: never the password",
+            &["reset-owner-password", "ann", "--password=x"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        case(
+            "reset-owner-password: --password-stdin",
+            &["reset-owner-password", "--password-stdin", "ann"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        case(
+            "reset-owner-password: no login",
+            &["reset-owner-password"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        case(
+            "reset-owner-password: an unknown flag",
+            &["reset-owner-password", "-x", "ann"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+        case(
+            "reset-owner-password: two logins",
+            &["reset-owner-password", "ann", "bo"],
+            &[],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        ),
+    ];
+    for c in v {
+        rig.check(&c);
+    }
+}

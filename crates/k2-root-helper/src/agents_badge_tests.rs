@@ -846,5 +846,6 @@ fn the_owners_off_is_recorded_and_the_owners_on_clears_it() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     let s = read_state(&t.ctx);
     assert!(!s.on && s.owner_off, "a root shell's off is recorded as the owner's off");
-    assert_eq!(json_of(&call_v(&t, &badge_argv(&["status"])))["ownerOff"], true);
+    // (The caller is a root shell now, not the daemon: status from the record.)
+    assert!(crate::agents_badge::status_of(&t.ctx, &s).owner_off, "status says the owner's off");
 }

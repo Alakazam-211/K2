@@ -99,13 +99,28 @@ mod unix_impl {
     fn bound_socket(path: &std::path::Path) -> std::io::Result<std::os::fd::OwnedFd> {
         use std::os::fd::FromRawFd;
         use std::os::unix::ffi::OsStrExt;
+        use std::os::fd::AsRawFd;
+        // Linux: close-on-exec at creation. Elsewhere (macOS) socket(2) has
+        // no such flag: set FD_CLOEXEC right after, before anything spawns
+        // from this descriptor.
+        #[cfg(target_os = "linux")]
+        let ty = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
+        #[cfg(not(target_os = "linux"))]
+        let ty = libc::SOCK_STREAM;
         // SAFETY: plain socket(2).
-        let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+        let raw = unsafe { libc::socket(libc::AF_UNIX, ty, 0) };
         if raw < 0 {
             return Err(std::io::Error::last_os_error());
         }
         // SAFETY: a fresh descriptor, owned from here.
         let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+        #[cfg(not(target_os = "linux"))]
+        {
+            // SAFETY: fcntl on a descriptor we own.
+            if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
         // SAFETY: an all-zero sockaddr_un is valid.
         let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
         addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
@@ -116,8 +131,13 @@ mod unix_impl {
         for (i, c) in b.iter().enumerate() {
             addr.sun_path[i] = *c as libc::c_char;
         }
-        let len = (std::mem::size_of::<libc::sa_family_t>() + b.len() + 1) as libc::socklen_t;
-        use std::os::fd::AsRawFd;
+        // The path's offset in the struct (2 on macOS, after sun_len and
+        // sun_family; 2 on Linux too, sa_family_t being u16 there).
+        let len = (std::mem::offset_of!(libc::sockaddr_un, sun_path) + b.len() + 1) as libc::socklen_t;
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))]
+        {
+            addr.sun_len = len as u8;
+        }
         // SAFETY: a valid descriptor, address and length.
         if unsafe { libc::bind(fd.as_raw_fd(), &addr as *const libc::sockaddr_un as *const libc::sockaddr, len) } < 0 {
             return Err(std::io::Error::last_os_error());

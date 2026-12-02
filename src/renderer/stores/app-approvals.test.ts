@@ -99,6 +99,7 @@ describe('App Approvals badge store', () => {
     api.fetchAppApprovals.mockResolvedValue(rows(['pending']))
     host.switchTo({ hostKey: 'other.example.test' })
     expect(useAppApprovalsStore.getState().pending).toBe(0)
+    expect(useAppApprovalsStore.getState().byServer).toEqual({})
     await vi.waitFor(() => expect(useAppApprovalsStore.getState().pending).toBe(1))
   })
 
@@ -131,6 +132,11 @@ describe('App Approvals badge store', () => {
       'gone.example.test': entry('gone.example.test', { saved: false }),
     })
     await vi.waitFor(() => expect(useAppApprovalsStore.getState().pending).toBe(4))
+    // Each server's own count (the profile panel's summary); a server that
+    // couldn't be read has none.
+    const by = useAppApprovalsStore.getState().byServer
+    expect([by.local?.pending, by['box.example.test']?.pending, by['admin.example.test']?.pending]).toEqual([1, 2, 1])
+    expect(by['down.example.test']).toBeUndefined()
     const read = api.fetchAppApprovals.mock.calls.map((c) => (c[1] as { hostKey: string }).hostKey)
     expect(new Set(read)).toEqual(new Set(['local', 'box.example.test', 'admin.example.test', 'down.example.test']))
 

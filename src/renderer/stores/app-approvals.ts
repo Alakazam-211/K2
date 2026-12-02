@@ -32,6 +32,9 @@ interface AppApprovalsState {
   otherPending: number
   /** Bumped on every push: the open App Approvals panel reloads on it. */
   revision: number
+  /** Each server's last answer, by host key: its waiting count and whether
+   *  this login approves there (the profile panel's summary). */
+  byServer: Record<string, { pending: number; canApprove: boolean }>
   refresh: () => Promise<void>
 }
 
@@ -49,6 +52,7 @@ export const useAppApprovalsStore = create<AppApprovalsState>((set) => ({
   windowPending: 0,
   otherPending: 0,
   revision: 0,
+  byServer: {},
   refresh: async () => {
     const host = useConnectHostStore.getState().activeHost
     const results = await fetchApprovalsAcross(
@@ -70,7 +74,11 @@ export const useAppApprovalsStore = create<AppApprovalsState>((set) => ({
         : others.length === 0
           ? 0
           : s.otherPending
-      return { windowPending, otherPending, pending: windowPending + otherPending }
+      const byServer = { ...s.byServer }
+      for (const r of results) {
+        if (r.list) byServer[r.server.hostKey] = { pending: countPending(r.list.requests), canApprove: r.list.canApprove }
+      }
+      return { windowPending, otherPending, pending: windowPending + otherPending, byServer }
     })
   },
 }))
@@ -92,7 +100,7 @@ export function initAppApprovalsEvents(): void {
   // answers.
   useConnectHostStore.subscribe((s, prev) => {
     if (s.activeHost !== prev.activeHost) {
-      useAppApprovalsStore.setState((st) => ({ pending: 0, windowPending: 0, otherPending: 0, revision: st.revision + 1 }))
+      useAppApprovalsStore.setState((st) => ({ pending: 0, windowPending: 0, otherPending: 0, byServer: {}, revision: st.revision + 1 }))
       void useAppApprovalsStore.getState().refresh()
     }
   })

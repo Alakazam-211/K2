@@ -63,7 +63,7 @@
 #                     session and window (TMUX_TMPDIR=TMPDIR; tmux with its
 #                     own default socket folder is recorded as info),
 #                     ssh-agent + ssh-add -l, a socket bound in TMPDIR and
-#                     connected to, k2 whoami (the hook), k2 job run, k2
+#                     connected to, a request over its cell socket (the hook), k2 job run, k2
 #                     thread to the owner, Claude Code (claude -p) and Codex
 #                     (codex exec) against the stand-in, each making a shell
 #                     tool call that opens a terminal (script(1)) and an MCP
@@ -928,10 +928,16 @@ step_id() {
     esac
     [ -n "${TMPDIR:-}" ] && [ -d "$TMPDIR" ] || res tmpdir 1 fail "no TMPDIR in this session"
 }
-step_hook() {
-    local o r
-    o="$(timeout 30 "$K2BIN" whoami 2>&1)"; r=$?
-    res hook "$r" "$(okfail "$r")" "k2 whoami: $(printf '%s' "$o" | head -1)"
+step_hook() { # one request over this session's own cell socket with its passport (no TCP fallback)
+    local o r sock="${K2_HOOK_SOCK:-${K5_HOOK_SOCK:-}}"
+    if [ -z "$sock" ] || [ -z "${K2_HOOK_TOKEN:-${K5_HOOK_TOKEN:-}}" ]; then
+        res hook 1 fail "no cell socket or passport in this session's env"; return
+    fi
+    # The passport goes to curl on stdin (-K -), never in argv.
+    o="$(printf 'header = "Authorization: Bearer %s"\n' "${K2_HOOK_TOKEN:-${K5_HOOK_TOKEN:-}}" \
+        | timeout 30 curl -sS -m 20 -K - -o /dev/null -w '%{http_code}' --unix-socket "$sock" http://localhost/cli/heartbeat/list 2>&1)"; r=$?
+    [ "$r" = 0 ] && [ "$o" != 200 ] && r=1
+    res hook "$r" "$(okfail "$r")" "heartbeat list over the cell socket: curl exit $r, HTTP $o"
 }
 step_ownsock() {
     local o r
@@ -1882,12 +1888,21 @@ systemctl list-units --all --plain --no-legend 'k2-kpsoak-*'"
     rx "sudo -n cat $DATA/rounds.log 2>/dev/null | grep -o 'k2-agent-[^:/ ]*:' | sort -u | sed 's/^k2-agent-//; s/:\$//'"
     ws_ids="$(printf '%s' "$RX_OUT" | tr '\n' ' ')"
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    # By the folder: a handle an earlier run retired is never reused, so a
+    # later hire of kpsoak-a gets another handle and the name misses it.
     for x in a b; do
-        k2x k2 agent retire "kpsoak-$x" --archive-to "/tmp/k2-kpsoak-retired-$stamp" --force
+        k2x k2 agent retire "$BOXHOME/kpsoak-ws-$x" --archive-to "/tmp/k2-kpsoak-retired-$stamp" --force
     done
+    k2x k2 agent list
+    if printf '%s' "$RX_OUT" | grep -Eq 'kpsoak-ws-[ab]([[:space:]]|$)'; then
+        log "  a soak agent is still registered: $(printf '%s' "$RX_OUT" | grep -E 'kpsoak-ws-[ab]([[:space:]]|$)' | tr '\n' ' ')"
+        CLEAN_FAIL=1
+    fi
     # shellcheck disable=SC2086 # one word per workspace id
     [ -n "${ws_ids// /}" ] && rootx stop-scopes $ws_ids
-    if [ "$ORIG_LAYOUT" != on ]; then k2tty k2 agent isolation layout off; fi
+    if [ "$ORIG_LAYOUT" != on ]; then
+        k2tty k2 agent isolation layout off || { log "  agent scopes didn't go back off (exit $RX_RC): $(printf '%s' "$RX_OUT" | head -1 | cut -c1-200)"; CLEAN_FAIL=1; }
+    fi
     log ""
     log "== cleanup: files, CLIs, packages, binaries"
     local rm_clis=()

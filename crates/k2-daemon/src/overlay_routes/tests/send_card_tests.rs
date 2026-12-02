@@ -189,6 +189,118 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
     assert!(!row_json.contains("November invoice") && !row_json.contains("42 EUR"), "the record keeps no message: {row_json}");
 }
 
+/// The Steward's M1, door by door: a Member reading the Thread (GET page,
+/// `thread/latest`, catch-up), with no `cards`, `cards=2` or `cards=3`,
+/// gets no header and no text; the owner on cards=3 gets the draft. Bites:
+/// drop `email_draft`'s admin check (the Member gets it), or put the draft
+/// back in the stored prompt.
+#[test]
+fn every_door_gives_a_member_the_stub_and_the_owner_the_draft() {
+    let _home_lock = crate::test_support::lock_home();
+    let _mail = crate::mail::mail_server_test_lock();
+    k2_core::permission::gate::set_tiers_switch(true);
+    let m = mail_ws("scdoor");
+    let v = send(&m);
+    assert!(v["card"]["card"].as_str().is_some(), "{v}");
+    member("sc-door");
+    let read = |login: &str, cards: Option<&str>| -> (String, String, String) {
+        let mut p = params_of(&[("addr", m.handle.as_str())]);
+        let mut latest = params_of(&[("addrs", m.handle.as_str())]);
+        if let Some(c) = cards {
+            p.insert("cards".into(), c.into());
+            latest.insert("cards".into(), c.into());
+        }
+        let page = crate::read_routes::with_read_login(Some(login.to_string()), || dispatch("/cli/thread", &p).expect("GET thread"));
+        assert_eq!(page.status, "200 OK", "{}", page.body);
+        let last = crate::read_routes::with_read_login(Some(login.to_string()), || dispatch("/cli/thread/latest", &latest).expect("latest"));
+        assert_eq!(last.status, "200 OK", "{}", last.body);
+        let mut body = serde_json::json!({ "threads": [ { "addr": m.handle, "afterSeq": 0 } ] });
+        if let Some(c) = cards {
+            body["cards"] = serde_json::json!(c.parse::<u64>().expect("cards"));
+        }
+        let caller = if login == "owner" { crate::sidecar_routes::Caller::Owner } else { crate::sidecar_routes::Caller::Login { username: login.to_string() } };
+        let catchup = super::super::catchup::handle(&HashMap::new(), body.to_string().as_bytes(), None, None, Some(&caller));
+        assert_eq!(catchup.status, "200 OK", "{}", catchup.body);
+        (page.body, last.body, catchup.body)
+    };
+    for cards in [None, Some("2"), Some("3")] {
+        let (page, last, catchup) = read("sc-door", cards);
+        assert_no_draft(&page, &format!("a Member's GET page, cards={cards:?}"));
+        assert_no_draft(&last, &format!("a Member's thread/latest, cards={cards:?}"));
+        assert_no_draft(&catchup, &format!("a Member's catch-up, cards={cards:?}"));
+    }
+    let (page, _, catchup) = read("owner", Some("3"));
+    assert!(page.contains("42 EUR") && page.contains("November invoice"), "the owner's page carries the draft: {page}");
+    assert!(catchup.contains("42 EUR"), "the owner's catch-up carries the draft: {catchup}");
+    let (page, last, _) = read("owner", None);
+    assert_no_draft(&page, "the owner on an older client (no cards)");
+    assert_no_draft(&last, "the owner's thread/latest on an older client");
+}
+
+/// The Steward's M2: a reply to the email card quotes a fixed placeholder,
+/// never the card's words, and a part of it can't be quoted (that would
+/// say whether words are on the card). Bites: drop the action-card branch
+/// of `quote_of`, or the part refusal.
+#[test]
+fn a_reply_to_the_email_card_quotes_only_a_placeholder() {
+    let _home_lock = crate::test_support::lock_home();
+    let _mail = crate::mail::mail_server_test_lock();
+    k2_core::permission::gate::set_tiers_switch(true);
+    let m = mail_ws("screply");
+    let v = send(&m);
+    let card = v["card"]["card"].as_str().expect("card").to_string();
+    let seq = overlay::find_thread_item(&m.conv, &card).expect("find").expect("item").seq;
+    let post = |extra: serde_json::Value| {
+        let mut b = serde_json::json!({ "addr": m.handle, "text": "Looks fine to me", "via": "compose", "replyTo": format!("#{seq}") });
+        if let (Some(o), Some(e)) = (b.as_object_mut(), extra.as_object()) {
+            for (k, val) in e {
+                o.insert(k.clone(), val.clone());
+            }
+        }
+        dispatch_post_as("/cli/thread/post", &HashMap::new(), b.to_string().as_bytes(), "owner")
+    };
+    let r = post(serde_json::json!({}));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let id = json_body(&r)["id"].as_str().expect("id").to_string();
+    let stored = overlay::get_thread_doc(&m.conv, &id).expect("doc").expect("the reply");
+    let text = stored.body.clone().unwrap_or_default();
+    assert!(text.contains(crate::overlay_routes::reply_to::EMAIL_CARD_QUOTE), "{text}");
+    assert!(!text.contains("waiting for approval") && !text.contains("42 EUR"), "the reply quotes nothing of the card: {text}");
+    for part in ["November", "42 EUR", "email approval"] {
+        let r = post(serde_json::json!({ "replyQuote": part }));
+        assert_error_code(&r, "400 Bad Request", "reply_part_not_allowed");
+    }
+}
+
+/// Approved on the card but the send fails (no mail server here): the
+/// message is no longer waiting, so the card closes saying so instead of
+/// staying answerable. Bite: drop the `on_decided` call after a refused
+/// route in `run_card`.
+#[test]
+fn a_failed_send_closes_the_card() {
+    let _home_lock = crate::test_support::lock_home();
+    let _mail = crate::mail::mail_server_test_lock();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("DELETE FROM mail_server WHERE id = 1", []).expect("no mail server");
+    }
+    k2_core::permission::gate::set_tiers_switch(true);
+    let m = mail_ws("scfail");
+    let body = serde_json::json!({ "project": m.path, "to": "human@example.com", "subject": "November invoice", "body": BODY });
+    let r = crate::mail::routes_send::handle_send(body.to_string().as_bytes());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v = json_body(&r);
+    let id = v["id"].as_str().expect("id").to_string();
+    let card = v["card"]["card"].as_str().expect("card").to_string();
+    let r = answer(&m, &card, APPROVE, "owner", None);
+    assert_eq!(r.status, "409 Conflict", "{}", r.body);
+    assert_eq!(status_of(&id), "failed");
+    let c = card_doc(&m, &card).choice.expect("choice");
+    assert_ne!(c.status, "pending", "the card closed");
+    assert!(c.prompt.contains("sending it failed"), "{}", c.prompt);
+}
+
 /// Denied in Settings: the card closes as denied and keeps no text; the
 /// 7-day auto-deny closes another one the same way. Bite: drop the
 /// `on_decided` call from the outbound store's transition.

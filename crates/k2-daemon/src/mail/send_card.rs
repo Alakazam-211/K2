@@ -112,13 +112,16 @@ pub(crate) fn message_sha256(msg: &OutboundMessage, send_after: Option<i64>) -> 
         "body": send::sha256_hex(msg.text_body.as_bytes()),
         "files": files,
         "sendAfter": send_after,
+        "inReplyTo": msg.in_reply_to,
+        "references": msg.references,
+        "replySource": msg.reply_source,
     });
     send::sha256_hex(v.to_string().as_bytes())
 }
 
 /// One header value on one line (control characters as spaces).
 fn flat(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
+    visible(&s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()).trim().to_string()
 }
 
 fn list(v: &[String]) -> String {
@@ -179,22 +182,45 @@ fn fenced(text: &str) -> String {
 /// The card's words while it waits: the draft, in one fence.
 pub(crate) fn prompt(agent: &str, msg: &OutboundMessage, send_after: Option<i64>) -> String {
     let body = send::text_for_approver(msg);
-    let cut = body.chars().count() > BODY_SHOWN_MAX;
-    let shown: String = body.chars().take(BODY_SHOWN_MAX).collect();
+    let cut = too_long(msg);
+    let shown: String = visible(&body.chars().take(BODY_SHOWN_MAX).collect::<String>());
     let mut draft = header_lines(msg, send_after).join("\n");
-    draft.push_str("\n\n");
+    draft.push_str("\n\nText:\n");
     draft.push_str(&shown);
     let mut out = format!(
         "**{agent} wants to send this email.** {agent} wrote it; nothing leaves until you approve it.\n\n{}",
         fenced(&draft)
     );
     if cut {
-        out.push_str(&format!("\n\nOnly the first {BODY_SHOWN_MAX} characters are shown here. Read all of it in {SETTINGS}."));
+        out.push_str(&format!("\n\nOnly the first {BODY_SHOWN_MAX} characters are shown here, so it is approved in {SETTINGS} only (Deny works here)."));
     }
     if !msg.attachments.is_empty() {
         out.push_str(&format!("\n\nThe files leave as listed. Open them in {SETTINGS} before you approve."));
     }
     out
+}
+
+/// The body is longer than the card shows: Approve is Settings' only.
+pub(crate) fn too_long(msg: &OutboundMessage) -> bool {
+    send::text_for_approver(msg).chars().count() > BODY_SHOWN_MAX
+}
+
+/// The body with the characters a reader can't see shown as `[U+XXXX]`:
+/// direction overrides and isolates, zero-width characters, the byte-order
+/// mark and control characters other than a line break or a tab. What the
+/// person reads is then what leaves.
+pub(crate) fn visible(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let hidden = matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}')
+                || (c.is_control() && c != '\n' && c != '\t');
+            if hidden {
+                format!("[U+{:04X}]", c as u32)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// "1 recipient", "3 recipients".
@@ -323,6 +349,16 @@ fn mark_closed(outbound_id: &str, now: i64) {
     }
 }
 
+/// At most this many email cards of one agent wait at once.
+pub(crate) const MAX_OPEN_PER_AGENT: i64 = 20;
+
+/// How many of `project_id`'s email cards are still open.
+fn open_cards_of(project_id: &str) -> i64 {
+    let Some(db) = k2_core::db::try_shared() else { return 0 };
+    let conn = db.lock();
+    conn.query_row("SELECT COUNT(*) FROM mail_send_cards WHERE project_id = ?1 AND closed_at IS NULL", rusqlite::params![project_id], |r| r.get(0)).unwrap_or(0)
+}
+
 /// The card waiting for `outbound_id`, if one does.
 pub(crate) fn open_card(outbound_id: &str) -> Option<Link> {
     let l = link_of(outbound_id).filter(|l| l.closed_at.is_none())?;
@@ -412,6 +448,12 @@ pub(crate) fn on_queued(outbound_id: &str) -> Option<J> {
         }
     };
     if !eligible(&row.owner_project_id, &msg) {
+        return None;
+    }
+    if open_cards_of(&row.owner_project_id) >= MAX_OPEN_PER_AGENT {
+        // Enough of this agent's email cards wait already: the rest are
+        // decided in Settings (one agent can't fill its person's Thread).
+        k2_core::log_debug!("[mail-card] {outbound_id}: {MAX_OPEN_PER_AGENT} email cards of this agent wait already; Settings only");
         return None;
     }
     if !admin_requests(&row.owner_project_id, outbound_id).is_empty() {
@@ -509,17 +551,26 @@ pub(crate) fn run_card(params: &J, answer: &str, by: &str) -> Result<J, String> 
         return Err(format!("email {id} changed after this card was shown, so nothing was decided. A new card shows it as it is now."));
     }
     let who = if crate::session_author::is_owner_token(by) { crate::session_author::OWNER_TOKEN } else { by };
-    let _deciding = Deciding::set(id);
-    let (resp, approve) = match answer {
-        APPROVE => (crate::mail::routes_send::handle_approvals_approve(json!({ "id": id, "decidedBy": who }).to_string().as_bytes()), true),
-        DENY => (
-            crate::mail::routes_send::handle_approvals_deny(json!({ "id": id, "decidedBy": who, "note": "Denied on the email card." }).to_string().as_bytes()),
-            false,
-        ),
-        other => return Err(format!("'{other}' isn't an answer to this card")),
+    // A draft too long for the card is approved where all of it is shown.
+    if answer == APPROVE && too_long(&msg) {
+        return Err(format!("email {id} is too long to show on the card, so it is approved in {SETTINGS} only (Deny works here)"));
+    }
+    let (resp, approve) = {
+        let _deciding = Deciding::set(id);
+        match answer {
+            APPROVE => (crate::mail::routes_send::handle_approvals_approve(json!({ "id": id, "decidedBy": who }).to_string().as_bytes()), true),
+            DENY => (
+                crate::mail::routes_send::handle_approvals_deny(json!({ "id": id, "decidedBy": who, "note": "Denied on the email card." }).to_string().as_bytes()),
+                false,
+            ),
+            other => return Err(format!("'{other}' isn't an answer to this card")),
+        }
     };
     let v: J = serde_json::from_str(&resp.body).unwrap_or(J::Null);
     if !resp.status.starts_with("200") {
+        // It may have left `pending` all the same (a failed send, the
+        // 7-day auto-deny the route ran first): the card closes saying so.
+        on_decided(id);
         let hint = v.pointer("/error/hint").and_then(J::as_str).or_else(|| v.get("message").and_then(J::as_str)).unwrap_or("the Approvals route refused");
         return Err(format!("email {id} wasn't {}: {hint}", if approve { "approved" } else { "denied" }));
     }

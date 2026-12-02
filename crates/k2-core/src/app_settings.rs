@@ -1892,6 +1892,9 @@ pub enum CardTiersDefault {
     /// a person turned it off (the preview wrote `false` on every save):
     /// turned on, once. The daemon tells the owner.
     TurnedOn,
+    /// The Access Audit (the tie-breaker) couldn't be read: nothing was
+    /// written, and the pass runs again at the next boot.
+    Deferred,
 }
 
 /// The 0.46.20 one-time move to "two kinds of card on by default"

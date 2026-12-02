@@ -83,7 +83,18 @@ pub fn audit_says_turned_off() -> bool {
 /// Runs after `permission_default::boot` (PT-A11): use [`boot_sequence`].
 pub fn boot() -> TiersBoot {
     let admin_at_read = gate::server_on();
-    let default_pass = match k2_core::app_settings::apply_card_tiers_default(&audit_says_turned_off) {
+    // The tie-breaker must be readable: with the Access Audit unreadable a
+    // person's recorded off can't be told from a preview's stored false, so
+    // nothing is written and the pass runs again at the next boot.
+    let audit_readable = match k2_core::auth_audit::read_all() {
+        Ok(_) => true,
+        Err(e) => {
+            k2_core::log_debug!("ERROR [card-tiers] default pass deferred: the Access Audit can't be read ({e})");
+            false
+        }
+    };
+    let pass = if audit_readable { k2_core::app_settings::apply_card_tiers_default(&audit_says_turned_off) } else { Ok(CardTiersDefault::Deferred) };
+    let default_pass = match pass {
         Ok(o) => o,
         Err(e) => {
             // Nothing was written: the stored value stands, and the pass

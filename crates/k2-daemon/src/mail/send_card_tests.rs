@@ -147,6 +147,37 @@ fn the_stored_words_carry_no_draft() {
     assert!(stub_prompt("billing", &one).contains("(to 1 recipient, subject hidden)"));
 }
 
+/// Characters a reader can't see are shown in the draft (direction
+/// overrides, zero-width, control), in the body and the header; the body
+/// is labelled. Bite: drop `visible`.
+#[test]
+fn hidden_characters_are_shown_in_the_draft() {
+    let mut m = msg();
+    m.text_body = "pay to\u{202E}evil\u{200B}x\u{0007}".into();
+    m.subject = "Invoice\u{2066}".into();
+    let p = prompt("billing", &m, None);
+    assert!(p.contains("pay to[U+202E]evil[U+200B]x[U+0007]"), "{p}");
+    assert!(p.contains("Subject: Invoice[U+2066]"), "{p}");
+    assert!(p.contains("\nText:\n"), "the body is labelled: {p}");
+    assert!(!p.contains('\u{202E}') && !p.contains('\u{200B}'), "{p}");
+}
+
+/// The reply threading fields are in the hash (a reply re-pointed at
+/// another thread is another message).
+#[test]
+fn the_hash_covers_reply_threading() {
+    let base = message_sha256(&msg(), None);
+    let mut m = msg();
+    m.in_reply_to = Some("<a@b>".into());
+    assert_ne!(message_sha256(&m, None), base);
+    let mut m = msg();
+    m.references = Some("<a@b>".into());
+    assert_ne!(message_sha256(&m, None), base);
+    let mut m = msg();
+    m.reply_source = Some("uid:7".into());
+    assert_ne!(message_sha256(&m, None), base);
+}
+
 /// A long body is cut on the card, and the card says where the rest is.
 #[test]
 fn a_long_body_says_where_the_rest_is() {

@@ -271,6 +271,28 @@ fn boot_status_keys_follow_the_switches() {
     assert_eq!(lines, vec!["cardTiers on".to_string(), "generalCards off".to_string()]);
 }
 
+/// The tie-breaker unreadable (the Access Audit's file can't be read):
+/// the pass writes nothing and leaves the stored value; the next boot with
+/// a readable audit runs it. Bite: run the pass with an unreadable audit.
+#[test]
+fn t_mig_8_an_unreadable_access_audit_defers_the_pass() {
+    use k2_core::app_settings::CardTiersDefault;
+    let _home = k2_core::test_env::TempHome::new();
+    let _env = clean_env();
+    write_settings(json!({ "cardTiers": false, "permissionCardsDefaultApplied": true }));
+    let audit = k2_core::auth_audit::path();
+    std::fs::create_dir_all(&audit).expect("a folder where the audit file goes: unreadable as a file");
+    let (_, b) = boot_sequence();
+    assert_eq!(b.default_pass, CardTiersDefault::Deferred);
+    assert!(!gate::tiers_on(), "the stored value stands");
+    let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(settings_file()).expect("read")).expect("json");
+    assert!(raw.get("cardTiersDefaultApplied").is_none(), "nothing written: {raw}");
+    std::fs::remove_dir(&audit).expect("the audit readable again");
+    let (_, b) = boot_sequence();
+    assert_eq!(b.default_pass, CardTiersDefault::TurnedOn, "the next boot runs it");
+    assert!(gate::tiers_on());
+}
+
 /// S10 (0.46.20): a preview server's stored `cardTiers: false` turns on
 /// once, unless the Access Audit's last `cardTiers` line says a person
 /// turned it off (bite: drop `audit_says_turned_off` from the pass).

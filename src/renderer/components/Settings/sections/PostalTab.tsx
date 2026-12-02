@@ -5,7 +5,7 @@
 // name (never a spelled-out one). Postal lets an agent have
 // friends: agents on other machines, at addresses like
 // `alice::initech.postal.bot`, behind the server's Postal switch (off by
-// default; Settings → General → Server). The daemon talks to the Postal
+// default; Settings → General → Advanced). The daemon talks to the Postal
 // network; its `plane.note` under the address says whether it is connected.
 //
 // Sections, all read from the daemon (postal-api.ts):

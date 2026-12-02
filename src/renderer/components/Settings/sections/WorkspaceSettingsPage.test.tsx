@@ -206,7 +206,7 @@ describe('search and deep links find Workspace settings in the new place', () =>
       expect(searchPickPage(e)).toEqual({ projectsPage: 'workspace-settings' })
     }
     // General rows still open their own tab.
-    expect(searchPickPage({ section: 'general', group: 'Server' })).toEqual({ generalSubTab: 'server' })
+    expect(searchPickPage({ section: 'general', group: 'Advanced' })).toEqual({ generalSubTab: 'server' })
     expect(searchPickPage({ section: 'general', group: 'Workspaces' })).toEqual({})
   })
 

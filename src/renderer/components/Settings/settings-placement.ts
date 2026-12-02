@@ -44,7 +44,7 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   // panel's first page (the owner's call: not in the cog).
   'your-profile': panel('profile'),
   general: cog('member', [
-    { part: 'server-tab', label: 'The Server tab', side: 'cog', minRole: 'admin' },
+    { part: 'server-tab', label: 'The Advanced tab', side: 'cog', minRole: 'admin' },
     { part: 'reset-all', label: 'Reset all settings', side: 'cog', minRole: 'owner' },
   ]),
   notifications: cog('member', [

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// Settings → General → Server → Advanced: "New k5 command (Beta)". The card
+// Settings → General → Advanced → Advanced: "New k5 command (Beta)". The card
 // reads `GET /cli/k5-cli` on the focused server; a click posts exactly
 // `{"on": <bool>}` to the same route and shows what the daemon answers.
 // Anyone but the owner (the route refuses them), and a server from before
@@ -122,12 +122,12 @@ describe('New k5 command (Beta)', () => {
     expect(k5CliStatusLine({ on: false, runs: 'script', note: 'the setting is off' })).toBeNull()
   })
 
-  it('is found by searching for k5, as a Beta setting on the Server tab', () => {
+  it('is found by searching for k5, as a Beta setting on the Advanced tab', () => {
     const hits = searchManifest(GENERAL_MANIFEST, 'k5').map((e) => e.id)
     expect(hits).toContain('general.k5-cli-beta')
     const e = GENERAL_MANIFEST.find((x) => x.id === 'general.k5-cli-beta')
     expect(e?.beta).toBe(true)
-    expect(e?.group).toBe('Server')
+    expect(e?.group).toBe('Advanced')
     expect(e?.description).toContain('Off by default.')
     expect(e?.description).toContain('Not on Windows yet.')
   })

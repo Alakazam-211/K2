@@ -83,11 +83,11 @@ export function navForRole<B extends NavBlockLike>(nav: B[], cog: CogRole): B[] 
 }
 
 /** The part of a page a search entry sits in, when that part has its own
- *  lowest role: General's Server tab and Reset all, Multiplayer's Save every
+ *  lowest role: General's Advanced tab and Reset all, Multiplayer's Save every
  *  change immediately. */
 export function entryPart(entry: SettingEntry): string | null {
   if (entry.id === 'general.reset-all') return 'reset-all'
-  if (entry.section === 'general' && entry.group === 'Server') return 'server-tab'
+  if (entry.section === 'general' && entry.group === 'Advanced') return 'server-tab'
   if (entry.id === 'multiplayer.save-immediately') return 'save-immediately'
   return null
 }

@@ -1,4 +1,4 @@
-// Settings → General → Server → Friends (Beta) (prd-postal-in-k2-v1 §5.5;
+// Settings → General → Advanced → Friends (Beta) (prd-postal-in-k2-v1 §5.5;
 // people read it as Friends, the service under it is Postal, 0.46.18):
 // the server-wide switch, off by default, and "Admins may accept friend
 // requests". Owner only (the daemon enforces it; everyone else sees the
@@ -39,7 +39,7 @@ export const POSTAL_ADMINS_LABEL = 'Admins may accept friend requests'
 export const POSTAL_LINK_NOW = 'Link now'
 
 export const POSTAL_SERVER_MANIFEST: SettingEntry[] = [
-  { id: 'general.postal', section: 'general', group: 'Server', label: 'Friends', description: 'Let agents have friends on other machines through the Postal service (addresses like alice::initech.postal.bot). Off by default; owner only', keywords: ['postal', 'postal.bot', 'friends', 'add a friend', 'friend requests', 'other machines', 'address', 'invite', 'p5'], beta: true },
+  { id: 'general.postal', section: 'general', group: 'Advanced', label: 'Friends', description: 'Let agents have friends on other machines through the Postal service (addresses like alice::initech.postal.bot). Off by default; owner only', keywords: ['postal', 'postal.bot', 'friends', 'add a friend', 'friend requests', 'other machines', 'address', 'invite', 'p5'], beta: true },
 ]
 
 type State = { kind: 'loading' } | { kind: 'hidden' } | { kind: 'ready'; value: PostalSettingsRead } | { kind: 'error'; message: string }

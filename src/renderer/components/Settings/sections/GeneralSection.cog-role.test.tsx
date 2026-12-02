@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Settings → General inside the cog, for your role on the picked server (the
-// Settings split): the Server tab is an Admin's and Reset all the Owner's.
+// Settings split): the Advanced tab is an Admin's and Reset all the Owner's.
 // Without the cog's role (its own tests, the profile panel), both show.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -59,15 +59,15 @@ describe('Settings → General in the cog, by role', () => {
   it('without the cog, or with the switch off, both tabs and Reset all show (as today)', () => {
     for (const cog of [null, COG_ROLE_OFF]) {
       mount(cog)
-      expect(tabs()).toEqual(['General', 'Server'])
+      expect(tabs()).toEqual(['Server', 'Advanced'])
       expect(has('general.reset-all')).toBe(true)
       cleanup()
     }
   })
 
-  it('a Member sees no Server tab and no Reset all; a link to the Server tab stays on General', async () => {
+  it('a Member sees no Advanced tab and no Reset all; a link to the Advanced tab stays on the first', async () => {
     mount(as('member'))
-    expect(tabs()).toEqual(['General'])
+    expect(tabs()).toEqual(['Server'])
     expect(has('general.reset-all')).toBe(false)
     expect(has('general.config-location')).toBe(true)
     cleanup()
@@ -80,13 +80,13 @@ describe('Settings → General in the cog, by role', () => {
     expect(has('general.config-location')).toBe(true)
   })
 
-  it('an Admin sees the Server tab but not Reset all; an Owner sees both', async () => {
+  it('an Admin sees the Advanced tab but not Reset all; an Owner sees both', async () => {
     mount(as('admin'))
-    expect(tabs()).toEqual(['General', 'Server'])
+    expect(tabs()).toEqual(['Server', 'Advanced'])
     expect(has('general.reset-all')).toBe(false)
     cleanup()
     mount(as('owner'))
-    expect(tabs()).toEqual(['General', 'Server'])
+    expect(tabs()).toEqual(['Server', 'Advanced'])
     expect(has('general.reset-all')).toBe(true)
     cleanup()
     useSettingsStore.setState({ generalSubTab: 'server' })

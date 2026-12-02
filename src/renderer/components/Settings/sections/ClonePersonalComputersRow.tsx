@@ -6,7 +6,7 @@ import { daemonCliGet } from '@/lib/daemon-cli'
 import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
 import type { ServerScope } from '@/kessel/server-scope'
 
-// Settings → General → Server: "Allow cloning agents to people's personal
+// Settings → General → Advanced: "Allow cloning agents to people's personal
 // computers" (prd-clone-carries-threads-and-vault-v1 §4.2; D2 as decided:
 // default ON). A daemon-owned, Owner-only key (`allowClonePersonalComputers`)
 // on the FOCUSED server; the daemon's clone gate is the real check, this row

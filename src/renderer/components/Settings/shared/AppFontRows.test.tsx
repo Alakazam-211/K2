@@ -107,8 +107,8 @@ describe('AppFontRows', () => {
   it('both pages have search entries, and General shows the rows below the app version', () => {
     const general = GENERAL_MANIFEST.filter((e) => e.id === 'general.font-family' || e.id === 'general.font-size')
     expect(general.map((e) => [e.id, e.section, e.group])).toEqual([
-      ['general.font-family', 'general', 'General'],
-      ['general.font-size', 'general', 'General'],
+      ['general.font-family', 'general', 'Server'],
+      ['general.font-size', 'general', 'Server'],
     ])
     const code = CODE_EDITOR_MANIFEST.filter((e) => e.id === 'code-editor.font-family' || e.id === 'code-editor.font-size')
     expect(code.map((e) => e.section)).toEqual(['code-editor', 'code-editor'])

@@ -365,7 +365,7 @@ export function allSettingEntries(): SettingEntry[] {
     ...WORKSPACE_SETTINGS_MANIFEST,
     ...PROJECTS_MANIFEST,
     // Postal (Beta): the workspace tab's rows only while the server's
-    // switch is on; the switch itself (General → Server) always.
+    // switch is on; the switch itself (General → Advanced) always.
     ...(postalFeatureOn() ? POSTAL_MANIFEST : []),
     ...POSTAL_SERVER_MANIFEST,
     ...PROJECT_GROUPS_MANIFEST,

@@ -85,7 +85,7 @@ describe('ChatLinkCopyRow', () => {
     expect(font).toBeGreaterThan(0)
     expect(row).toBeGreaterThan(font)
     expect(devtools).toBeGreaterThan(row)
-    expect(src).toContain("{ id: 'general.link-copy-button', section: 'general', group: 'General', label: 'Show a copy button beside links on hover'")
+    expect(src).toContain("{ id: 'general.link-copy-button', section: 'general', group: 'Server', label: 'Show a copy button beside links on hover'")
     render(<ChatLinkCopyRow />)
     expect(document.querySelector('[data-settings-id="general.link-copy-button"]')).not.toBeNull()
   })

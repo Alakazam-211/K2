@@ -99,35 +99,35 @@ import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from
 import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
-  { id: 'general.app-version', section: 'general', group: 'General', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
-  { id: 'general.auto-update-checks', section: 'general', group: 'General', label: 'Check for updates automatically', description: 'Look for a new version every few hours and say when one is ready. This computer only.', keywords: ['update', 'automatic', 'auto', 'check', 'disable', 'background'] },
-  { id: 'general.cli-version', section: 'general', group: 'General', label: `${CLI_NAME} command`, description: `The ${CLI_NAME} command-line tool for terminals and agents: its version, and installing or updating it`, keywords: [CLI_NAME, 'cli', 'command', 'terminal', 'install', 'update', 'path', 'cli version'] },
-  { id: 'general.git-tools', section: 'general', group: 'General', label: 'Git', description: "Whether git works on this server. On a Mac without Apple's command line tools, install them in one click (no Xcode needed)", keywords: ['git', 'xcode', 'xcode-select', 'command line tools', 'clt', 'developer tools', 'install', 'apple', 'homebrew', 'apt'] },
-  { id: 'general.release-notes', section: 'general', group: 'General', label: 'Release notes', description: "What's new in this version and the ones before it", keywords: ['release notes', 'whats new', 'changelog', 'changes', 'new'] },
-  { id: 'general.start-page', section: 'general', group: 'General', label: 'Start page', description: `The page ${PRODUCT_NAME} opens on: Home or Agents. This computer only.`, keywords: ['start', 'startup', 'launch', 'open', 'default page', 'home', 'agents', 'workspaces', 'landing'] },
-  { id: 'general.font-family', section: 'general', group: 'General', label: 'Font family', description: `The font ${PRODUCT_NAME} uses for code and text. Same setting as Editors / Fonts → Code`, keywords: ['font', 'typeface', 'family', 'text', 'monospace'] },
-  { id: 'general.font-size', section: 'general', group: 'General', label: 'Font size', description: 'Text size for code, the message box, chats and tickets. Same setting as Editors / Fonts → Code', keywords: ['font', 'size', 'text size', 'zoom', 'bigger', 'smaller'] },
-  { id: 'general.link-copy-button', section: 'general', group: 'General', label: 'Show a copy button beside links on hover', description: 'A copy icon beside links in chats, Threads and tickets. Off by default; this computer only. Right-click a link to copy it either way', keywords: ['copy', 'link', 'url', 'hover', 'button', 'icon', 'chat', 'thread', 'clipboard'] },
-  { id: 'general.browser-layering', section: 'general', group: 'General', label: `Keep web pages live under ${PRODUCT_NAME}'s menus`, description: 'macOS: in a browser tab, menus, toasts and popovers no longer freeze the page, and clicks, scrolling and hover reach it. Off: the previous behaviour. This computer only.', keywords: ['browser', 'web page', 'underlay', 'menu', 'toast', 'freeze', 'hover', 'scroll', 'layering'] },
-  { id: 'general.devtools', section: 'general', group: 'General', label: 'Developer tools', description: 'Opens the web inspector for this window, for troubleshooting. This computer only.', keywords: ['devtools', 'developer', 'console', 'inspect', 'inspector', 'debug', 'network', 'logs'] },
-  { id: 'general.owner-timezone', section: 'general', group: 'General', label: 'Your timezone', description: "What a reminder's \"13:00\" and a mail check window mean on this server. Empty: the server's own clock", keywords: ['timezone', 'time zone', 'zone', 'clock', 'reminder', 'heartbeat', 'schedule', 'mail', 'check window', 'utc'] },
-  { id: 'general.your-account', section: 'general', group: 'General', label: 'Your account', description: 'The login on your phone or laptop that counts as you', keywords: ['account', 'login', 'owner', 'you', 'me', 'this is me', 'linked', 'phone', 'laptop', 'connect', 'identity'] },
-  { id: 'general.config-location', section: 'general', group: 'General', label: 'Settings file', description: '~/.k2/settings.json, where this server keeps its settings', keywords: ['settings', 'config', 'location', 'path', 'file', 'json'] },
-  { id: 'general.reset-all', section: 'general', group: 'General', label: 'Reset all settings', description: "Put this server's settings back to their defaults. Workspaces, agents, chats and files stay. Owner only.", keywords: ['reset', 'defaults', 'factory', 'restore'] },
-  { id: 'general.daemon', section: 'general', group: 'Server', label: `${PRODUCT_NAME} server`, description: 'The background service that runs agents, terminals and heartbeats: its status, restart and log', keywords: ['server', 'daemon', 'background', 'launchd', 'persistent', 'lid', 'sleep', 'wake', 'agent', 'log', 'restart'] },
-  { id: 'general.keep-daemon-on-quit', section: 'general', group: 'Server', label: 'Keep server running when the window is closed', description: 'On: the red close button hides the window and agents keep running. Off: it quits everything. Cmd+Q always quits.', keywords: ['daemon', 'server', 'agent', 'companion', 'close', 'red button', 'window', 'hide', 'background', 'persistent'] },
-  { id: 'general.agents-survive-restarts', section: 'general', group: 'Server', label: 'Agents keep running through updates and restarts', description: `Agent sessions keep running when ${PRODUCT_NAME} updates, restarts or crashes. On by default. Works on macOS and Linux.`, keywords: ['agents', 'survive', 'restart', 'update', 'crash', 'keep', 'running', 'ptyd', 'session', 'terminal'] },
-  { id: 'general.clone-personal-computers', section: 'general', group: 'Server', label: "Allow cloning agents to people's personal computers", description: "When off, Admins and Members can't clone agents from this server to their own computers. Owner only.", keywords: ['clone', 'copy', 'agent', 'workspace', 'personal', 'computer', 'pull', 'permission', 'migrate'] },
-  { id: 'general.k5-cli-beta', section: 'general', group: 'Server', label: 'New k5 command', description: `The ${CLI_NAME} and k5 commands run the new k5 program instead of the shell script. Off by default. Owner only. Not on Windows yet.`, keywords: ['k5', CLI_NAME, 'cli', 'command', 'terminal', 'rust', 'binary', 'script', 'beta', 'new'], beta: true },
+  { id: 'general.app-version', section: 'general', group: 'Server', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
+  { id: 'general.auto-update-checks', section: 'general', group: 'Server', label: 'Check for updates automatically', description: 'Look for a new version every few hours and say when one is ready. This computer only.', keywords: ['update', 'automatic', 'auto', 'check', 'disable', 'background'] },
+  { id: 'general.cli-version', section: 'general', group: 'Server', label: `${CLI_NAME} command`, description: `The ${CLI_NAME} command-line tool for terminals and agents: its version, and installing or updating it`, keywords: [CLI_NAME, 'cli', 'command', 'terminal', 'install', 'update', 'path', 'cli version'] },
+  { id: 'general.git-tools', section: 'general', group: 'Server', label: 'Git', description: "Whether git works on this server. On a Mac without Apple's command line tools, install them in one click (no Xcode needed)", keywords: ['git', 'xcode', 'xcode-select', 'command line tools', 'clt', 'developer tools', 'install', 'apple', 'homebrew', 'apt'] },
+  { id: 'general.release-notes', section: 'general', group: 'Server', label: 'Release notes', description: "What's new in this version and the ones before it", keywords: ['release notes', 'whats new', 'changelog', 'changes', 'new'] },
+  { id: 'general.start-page', section: 'general', group: 'Server', label: 'Start page', description: `The page ${PRODUCT_NAME} opens on: Home or Agents. This computer only.`, keywords: ['start', 'startup', 'launch', 'open', 'default page', 'home', 'agents', 'workspaces', 'landing'] },
+  { id: 'general.font-family', section: 'general', group: 'Server', label: 'Font family', description: `The font ${PRODUCT_NAME} uses for code and text. Same setting as Editors / Fonts → Code`, keywords: ['font', 'typeface', 'family', 'text', 'monospace'] },
+  { id: 'general.font-size', section: 'general', group: 'Server', label: 'Font size', description: 'Text size for code, the message box, chats and tickets. Same setting as Editors / Fonts → Code', keywords: ['font', 'size', 'text size', 'zoom', 'bigger', 'smaller'] },
+  { id: 'general.link-copy-button', section: 'general', group: 'Server', label: 'Show a copy button beside links on hover', description: 'A copy icon beside links in chats, Threads and tickets. Off by default; this computer only. Right-click a link to copy it either way', keywords: ['copy', 'link', 'url', 'hover', 'button', 'icon', 'chat', 'thread', 'clipboard'] },
+  { id: 'general.browser-layering', section: 'general', group: 'Server', label: `Keep web pages live under ${PRODUCT_NAME}'s menus`, description: 'macOS: in a browser tab, menus, toasts and popovers no longer freeze the page, and clicks, scrolling and hover reach it. Off: the previous behaviour. This computer only.', keywords: ['browser', 'web page', 'underlay', 'menu', 'toast', 'freeze', 'hover', 'scroll', 'layering'] },
+  { id: 'general.devtools', section: 'general', group: 'Server', label: 'Developer tools', description: 'Opens the web inspector for this window, for troubleshooting. This computer only.', keywords: ['devtools', 'developer', 'console', 'inspect', 'inspector', 'debug', 'network', 'logs'] },
+  { id: 'general.owner-timezone', section: 'general', group: 'Server', label: 'Your timezone', description: "What a reminder's \"13:00\" and a mail check window mean on this server. Empty: the server's own clock", keywords: ['timezone', 'time zone', 'zone', 'clock', 'reminder', 'heartbeat', 'schedule', 'mail', 'check window', 'utc'] },
+  { id: 'general.your-account', section: 'general', group: 'Server', label: 'Your account', description: 'The login on your phone or laptop that counts as you', keywords: ['account', 'login', 'owner', 'you', 'me', 'this is me', 'linked', 'phone', 'laptop', 'connect', 'identity'] },
+  { id: 'general.config-location', section: 'general', group: 'Server', label: 'Settings file', description: '~/.k2/settings.json, where this server keeps its settings', keywords: ['settings', 'config', 'location', 'path', 'file', 'json'] },
+  { id: 'general.reset-all', section: 'general', group: 'Server', label: 'Reset all settings', description: "Put this server's settings back to their defaults. Workspaces, agents, chats and files stay. Owner only.", keywords: ['reset', 'defaults', 'factory', 'restore'] },
+  { id: 'general.daemon', section: 'general', group: 'Advanced', label: `${PRODUCT_NAME} server`, description: 'The background service that runs agents, terminals and heartbeats: its status, restart and log', keywords: ['server', 'daemon', 'background', 'launchd', 'persistent', 'lid', 'sleep', 'wake', 'agent', 'log', 'restart'] },
+  { id: 'general.keep-daemon-on-quit', section: 'general', group: 'Advanced', label: 'Keep server running when the window is closed', description: 'On: the red close button hides the window and agents keep running. Off: it quits everything. Cmd+Q always quits.', keywords: ['daemon', 'server', 'agent', 'companion', 'close', 'red button', 'window', 'hide', 'background', 'persistent'] },
+  { id: 'general.agents-survive-restarts', section: 'general', group: 'Advanced', label: 'Agents keep running through updates and restarts', description: `Agent sessions keep running when ${PRODUCT_NAME} updates, restarts or crashes. On by default. Works on macOS and Linux.`, keywords: ['agents', 'survive', 'restart', 'update', 'crash', 'keep', 'running', 'ptyd', 'session', 'terminal'] },
+  { id: 'general.clone-personal-computers', section: 'general', group: 'Advanced', label: "Allow cloning agents to people's personal computers", description: "When off, Admins and Members can't clone agents from this server to their own computers. Owner only.", keywords: ['clone', 'copy', 'agent', 'workspace', 'personal', 'computer', 'pull', 'permission', 'migrate'] },
+  { id: 'general.k5-cli-beta', section: 'general', group: 'Advanced', label: 'New k5 command', description: `The ${CLI_NAME} and k5 commands run the new k5 program instead of the shell script. Off by default. Owner only. Not on Windows yet.`, keywords: ['k5', CLI_NAME, 'cli', 'command', 'terminal', 'rust', 'binary', 'script', 'beta', 'new'], beta: true },
   { id: 'general.restart-host', section: 'general', group: 'Server', label: 'Restart connected server', description: "Restart the server you're connected to, not this computer", keywords: ['restart', 'reboot', 'remote', 'host', 'connect', 'server', 'daemon', 'bounce'] },
   { id: 'general.update-host', section: 'general', group: 'Server', label: 'Update connected server', description: "Update the server you're connected to, not this computer", keywords: ['update', 'upgrade', 'remote', 'host', 'connect', 'server', 'daemon', 'version'] },
 ]
 
 const GENERAL_TABS: Array<{ id: GeneralSubTab; label: string }> = [
-  { id: 'general', label: 'General' },
-  { id: 'server', label: 'Server' },
-  // The Experimental tab held only "Open other servers' agents in Home";
-  // that row graduated to Workspaces in 0.46.3, so the tab is gone.
+  { id: 'general', label: 'Server' },
+  { id: 'server', label: 'Advanced' },
+  // 0.46.20 renamed the labels only: the ids stay, so links and search land.
+  // The Experimental tab's one row graduated to Workspaces in 0.46.3.
   // The Workspaces tab moved out in 0.46.5 (Rosson 2026-10-27): its rows and
   // the Canonical Agent Flow guide are Settings → Workspaces / Agents →
   // Workspace settings (WorkspaceSettingsPage.tsx).
@@ -183,7 +183,7 @@ export function GeneralSection(): React.JSX.Element {
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const isRemote = activeHost !== 'local'
   const [picked, setTab] = useState<GeneralSubTab>('general')
-  // The Settings split hides the Server tab below its role (settings-cog-part).
+  // The Settings split hides the Advanced tab below its role (settings-cog-part).
   const serverTab = useCogPart('general', 'server-tab')
   const tab = picked === 'server' && !serverTab ? 'general' : picked
 
@@ -1399,7 +1399,7 @@ function KeepDaemonOnQuitRow(): React.JSX.Element {
 // holds the host-only controls: Restart (#661) + Update (P4 / Shape A),
 // in a card titled with the host so it is never mistaken for this
 // computer (local update is the K2 app row, local restart the K2 server
-// row on the Server tab). An older server without either route gets a
+// row on the Advanced tab). An older server without either route gets a
 // row saying so instead of an empty card.
 export function GeneralRemoteHostPanel(): React.JSX.Element | null {
   const activeHost = useConnectHostStore((s) => s.activeHost)

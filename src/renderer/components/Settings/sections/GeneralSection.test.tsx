@@ -86,7 +86,7 @@ describe('Settings → General', () => {
   it('is card groups under one title and tab strip, with no bare section heading', async () => {
     render(<GeneralSection />)
     expect(screen.getByRole('heading', { name: 'General' })).toBeTruthy()
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['General', 'Server'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Server', 'Advanced'])
     const groups = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     // "You" always has Your timezone, so it is never a bare heading even
     // when Your account is hidden (a Member, or no owner-linked accounts).
@@ -305,7 +305,7 @@ describe('Settings → General', () => {
 
   it('a server switch says Saved when the write lands', async () => {
     render(<GeneralSection />)
-    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Server' })))
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
     await act(async () => {
       fireEvent.click(screen.getByRole('switch', { name: 'Keep server running when the window is closed' }))
     })
@@ -333,7 +333,7 @@ describe('Settings → General', () => {
   it('a server that isn\'t answering is said plainly, with no raw error in the sentence', async () => {
     tauri.daemon = { state: 'unreachable', reason: 'connection refused' }
     render(<GeneralSection />)
-    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Server' })))
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
     await waitFor(() => expect(within(row('general.daemon')).getByRole('alert').textContent).toContain("isn't answering. Restart it"))
     expect(within(row('general.daemon')).getByRole('alert').textContent).not.toContain('connection refused')
   })
@@ -355,9 +355,9 @@ describe('Settings → General', () => {
     )
   })
 
-  it('Server tab: the server row shows its state and Restart asks first', async () => {
+  it('Advanced tab: the server row shows its state and Restart asks first', async () => {
     render(<GeneralSection />)
-    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Server' })))
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
     await waitFor(() => expect(row('general.daemon').textContent).toContain('Running · version 0.46.11 · up 1h 0m'))
     await act(async () => {
       fireEvent.click(within(row('general.daemon')).getByRole('button', { name: 'Restart' }))

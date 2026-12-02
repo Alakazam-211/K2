@@ -88,7 +88,7 @@ describe('navForRole', () => {
 })
 
 describe('parts with their own role', () => {
-  it("General's Server tab is an Admin's; Reset all and Save every change immediately are the Owner's", () => {
+  it("General's Advanced tab is an Admin's; Reset all and Save every change immediately are the Owner's", () => {
     const shown = (part: [SettingsSection, string]): Array<boolean> =>
       (['member', 'admin', 'owner'] as const).map((r) => partShownForRole(part[0], part[1], r))
     expect(shown(['general', 'server-tab'])).toEqual([false, true, true])
@@ -101,9 +101,9 @@ describe('parts with their own role', () => {
 describe('entriesForRole: search follows the nav', () => {
   const all: SettingEntry[] = [...GENERAL_MANIFEST, ...SAVE_IMMEDIATELY_MANIFEST, ...API_TOKENS_MANIFEST, ...TIMER_MANIFEST]
   const has = (entries: SettingEntry[], pred: (e: SettingEntry) => boolean): boolean => entries.some(pred)
-  const server = (e: SettingEntry): boolean => e.section === 'general' && e.group === 'Server'
+  const server = (e: SettingEntry): boolean => e.section === 'general' && e.group === 'Advanced'
 
-  it('a Member finds neither the Server tab nor Reset all nor any page above their role', () => {
+  it('a Member finds neither the Advanced tab nor Reset all nor any page above their role', () => {
     const got = entriesForRole(all, as('member'))
     expect(has(got, server)).toBe(false)
     expect(has(got, (e) => e.id === 'general.reset-all')).toBe(false)
@@ -113,7 +113,7 @@ describe('entriesForRole: search follows the nav', () => {
     expect(has(got, (e) => e.id === 'general.owner-timezone')).toBe(true)
   })
 
-  it('an Admin finds the Server tab, not the Owner-only rows', () => {
+  it('an Admin finds the Advanced tab, not the Owner-only rows', () => {
     const got = entriesForRole(all, as('admin'))
     expect(has(got, server)).toBe(true)
     expect(has(got, (e) => e.id === 'general.reset-all')).toBe(false)

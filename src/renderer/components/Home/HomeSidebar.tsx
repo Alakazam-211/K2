@@ -76,6 +76,7 @@ import { GrokBotHomeRow } from '@/components/GrokBots/GrokBotRows'
 import { isGrokBotAddress } from '@/lib/grokbots'
 import { isHomeChatRow } from '@/lib/home-chat/address'
 import { HomeChatHomeRow } from '@/components/HomeChat/HomeChatRow'
+import { HomesSyncNote } from './HomesSyncNote'
 
 /** Avatar color for an agent on another server whose own color this
  *  computer doesn't know yet (`useHomeRowColor` is null). A known color
@@ -647,6 +648,9 @@ export default function HomeSidebar(): React.JSX.Element {
           onEdit={groups.editCurrent}
         />
       </div>
+
+      {/* Only when Home sync has a real problem: a plain note and a link. */}
+      <HomesSyncNote />
 
       {/* Home roster. When it scrolls, its ends fade softly under the Home
           picker and the bottom bar, as the Thread's do (Rosson 2026-11-14),

@@ -57,6 +57,14 @@ fn span(secs: i64) -> String {
 
 /// The turn for a request's final state, or None when the agent gets no
 /// turn (`cancelled`: it withdrew the request itself; open states).
+/// A person's reason as it is typed into the agent's session (0.46.20):
+/// one line, with no escape or other control characters and no direction
+/// overrides, cleaned the way a guest's words are.
+fn clean_reason(reason: &str) -> String {
+    let one_line: String = reason.chars().map(|c| if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
+    crate::overlay_routes::strip_untrusted_controls(&crate::workspace_msg::sanitize_inject_text(&one_line)).trim().to_string()
+}
+
 pub(crate) fn outcome_line(req: &PermissionRequest, now: i64) -> Option<String> {
     let p = prefix(req);
     let by = req.answered_by.as_deref().unwrap_or("someone");
@@ -90,7 +98,7 @@ pub(crate) fn outcome_line(req: &PermissionRequest, now: i64) -> Option<String> 
             format!("{p} already {on}: {setting} was already {on} for {scope}. Nothing was applied.{retry}")
         }
         RequestState::Denied => {
-            let reason = match req.reason.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            let reason = match req.reason.as_deref().map(clean_reason).filter(|r| !r.is_empty()) {
                 Some(r) if r.ends_with(['.', '!', '?']) => format!(": \"{r}\""),
                 Some(r) => format!(": \"{r}.\""),
                 None => ".".to_string(),
@@ -108,7 +116,7 @@ pub(crate) fn outcome_line(req: &PermissionRequest, now: i64) -> Option<String> 
         }
         // prd-popup-close-and-card-dismiss-v1 B4/B6: not a denial, no block.
         RequestState::Dismissed => {
-            let reason = match req.reason.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            let reason = match req.reason.as_deref().map(clean_reason).filter(|r| !r.is_empty()) {
                 Some(r) if r.ends_with(['.', '!', '?']) => format!(": \"{r}\""),
                 Some(r) => format!(": \"{r}.\""),
                 None => ".".to_string(),
@@ -178,3 +186,16 @@ pub(crate) fn deliver(addr: &str, line: &str) {
         k2_core::log_debug!("[permission] could not start the outcome turn: {e}");
     }
 }
+
+#[cfg(test)]
+mod reason_tests {
+    /// 0.46.20: a dismiss or deny reason reaches the agent's session as one
+    /// clean line.
+    #[test]
+    fn a_reason_is_typed_in_clean() {
+        let r = super::clean_reason("not now\x1b[201~\r\x03 rm -rf\u{202e}x\nnext\x07 ");
+        assert!(!r.chars().any(|c| c.is_control() || c == '\u{202e}'), "{r:?}");
+        assert!(r.starts_with("not now") && r.contains("next"), "{r:?}");
+    }
+}
+

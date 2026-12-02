@@ -697,5 +697,10 @@ bite "H: a Member's awareness signal is queued for a session" "$S/providers.rs" 
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied,' \
     "a_members_signal_is_never_queued_for_a_session"
 
+bite "H: a dismiss or deny reason is typed in uncleaned" "$S/permission/inject.rs" \
+    '    crate::overlay_routes::strip_untrusted_controls(&crate::workspace_msg::sanitize_inject_text(&one_line)).trim().to_string()' \
+    '    reason.trim().to_string()' \
+    "a_reason_is_typed_in_clean"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

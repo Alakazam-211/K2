@@ -81,6 +81,9 @@ pub fn journal_path(home: &Path) -> PathBuf {
 /// The move lock's file name, in the user home BESIDE the home folders
 /// (never inside one: see the module docs). One fixed name for every brand,
 /// so a K5 mover and a K2 daemon (or a K2 mover and a K5 daemon) agree.
+/// Never deleted or replaced (a holder's lock is on the file itself), so
+/// removing K2 leaves it behind: an empty file, by design. The contract is
+/// in the K5 handover PRD (11.3a).
 pub const MOVE_LOCK_NAME: &str = ".k2-move.lock";
 
 /// `<user home>/.k2-move.lock`.
@@ -122,6 +125,29 @@ fn move_lock_key(user_home: &Path) -> PathBuf {
     }
 }
 
+/// Why the move lock wasn't taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveLockError {
+    /// Another process holds it (a move, or a daemon that is starting),
+    /// still after the wait.
+    Held(String),
+    /// The lock file can't be opened or locked: a folder or a link at its
+    /// name, or a file this user can't write (left by `sudo`, say). No move
+    /// may run through it; a daemon's boot goes on (the Steward's M1).
+    Unusable(String),
+}
+
+impl std::fmt::Display for MoveLockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MoveLockError::Held(w) | MoveLockError::Unusable(w) => f.write_str(w),
+        }
+    }
+}
+
+/// Open the lock file: a regular file of its own, never through a link
+/// (`O_NOFOLLOW` on Unix; on Windows opened as the name itself and refused
+/// when that is a reparse point), made owner-only on Unix.
 fn open_move_lock(path: &Path) -> io::Result<fs::File> {
     let mut opts = fs::OpenOptions::new();
     opts.read(true).write(true).create(true).truncate(false);
@@ -131,13 +157,32 @@ fn open_move_lock(path: &Path) -> io::Result<fs::File> {
         // Never through a link at the lock's name; not into children.
         opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
     }
-    opts.open(path)
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: open a link as itself, not its target.
+        opts.custom_flags(0x0020_0000);
+    }
+    let file = opts.open(path)?;
+    let m = file.metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT
+        if m.file_attributes() & 0x400 != 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "it is a link"));
+        }
+    }
+    if !m.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "it is not a regular file"));
+    }
+    Ok(file)
 }
 
 /// Take the move lock in `user_home` (exclusive: `flock` on Unix,
-/// `LockFileEx` on Windows), waiting up to `wait` while another process
-/// holds it. `Err` says who holds it.
-pub fn lock_move(user_home: &Path, wait: Duration) -> Result<MoveLock, String> {
+/// `LockFileEx` on Windows, the whole file), waiting up to `wait` while
+/// another process holds it.
+pub fn lock_move(user_home: &Path, wait: Duration) -> Result<MoveLock, MoveLockError> {
     let key = move_lock_key(user_home);
     let path = move_lock_path(user_home);
     let deadline = Instant::now() + wait;
@@ -148,7 +193,7 @@ pub fn lock_move(user_home: &Path, wait: Duration) -> Result<MoveLock, String> {
             if let Some(f) = held.iter().find(|(k, _)| *k == key).and_then(|(_, w)| w.upgrade()) {
                 return Ok(MoveLock { _file: Some(f) });
             }
-            let file = open_move_lock(&path).map_err(|e| format!("open {}: {e}", path.display()))?;
+            let file = open_move_lock(&path).map_err(|e| MoveLockError::Unusable(format!("the move lock {} can't be opened ({e})", path.display())))?;
             match file.try_lock() {
                 Ok(()) => {
                     let f = Arc::new(file);
@@ -156,11 +201,11 @@ pub fn lock_move(user_home: &Path, wait: Duration) -> Result<MoveLock, String> {
                     return Ok(MoveLock { _file: Some(f) });
                 }
                 Err(fs::TryLockError::WouldBlock) => {}
-                Err(fs::TryLockError::Error(e)) => return Err(format!("lock {}: {e}", path.display())),
+                Err(fs::TryLockError::Error(e)) => return Err(MoveLockError::Unusable(format!("the move lock {} can't be locked ({e})", path.display()))),
             }
         }
         if Instant::now() >= deadline {
-            return Err(format!("a home move or a starting daemon holds {}", path.display()));
+            return Err(MoveLockError::Held(format!("a home move or a starting daemon holds {}", path.display())));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -175,6 +220,8 @@ pub const RENAME_RETRY_DELAYS_MS: [u64; 6] = [50, 100, 200, 400, 800, 1600];
 pub const RENAME_TRIES: usize = RENAME_RETRY_DELAYS_MS.len() + 1;
 
 /// An error another program's open file can cause (worth another try).
+/// On Unix an open file never stops a rename, and a permission error
+/// stays one: only "busy" is tried again there.
 fn retryable(e: &io::Error) -> bool {
     #[cfg(windows)]
     {
@@ -183,10 +230,7 @@ fn retryable(e: &io::Error) -> bool {
     }
     #[cfg(not(windows))]
     {
-        matches!(
-            e.kind(),
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy
-        )
+        e.kind() == io::ErrorKind::ResourceBusy
     }
 }
 
@@ -401,7 +445,7 @@ pub trait MoveEnv {
     /// and closes it before anything is renamed.
     fn lock_daemon(&self, home: &Path) -> Result<DaemonLock, String>;
     /// Take the move lock in `user_home` ([`lock_move`]).
-    fn lock_move(&self, user_home: &Path) -> Result<MoveLock, String> {
+    fn lock_move(&self, user_home: &Path) -> Result<MoveLock, MoveLockError> {
         lock_move(user_home, MOVER_WAIT)
     }
     /// Rename a home folder (one try; the caller retries).
@@ -578,6 +622,9 @@ pub enum Refusal {
     DaemonRunning { holder: String },
     /// Another move, or a daemon that is starting, holds the move lock.
     MoveLocked { holder: String },
+    /// The move lock file can't be opened or locked (a folder or a link at
+    /// its name, a file this user can't write): no move runs through it.
+    MoveLockUnusable { why: String },
     /// Both names are real folders: never pick a side.
     BothReal { old: PathBuf, new: PathBuf },
     /// The new name is taken by something the move can't use (a file, a
@@ -599,6 +646,7 @@ impl std::fmt::Display for Refusal {
         match self {
             Refusal::DaemonRunning { holder } => write!(f, "a daemon is running on the home ({holder})"),
             Refusal::MoveLocked { holder } => write!(f, "a home move or a starting daemon holds the move lock ({holder})"),
+            Refusal::MoveLockUnusable { why } => write!(f, "{why}: no home move can run until it is a plain file this user can write"),
             Refusal::BothReal { old, new } => write!(f, "both {} and {} are real folders; nothing was moved", old.display(), new.display()),
             Refusal::NewHomeTaken { new } => write!(f, "{} exists and is not the moved home", new.display()),
             Refusal::OldNotAFolder { old } => write!(f, "{} is not a folder", old.display()),
@@ -658,6 +706,14 @@ pub enum MoveOutcome {
     /// The old name links to another folder: the new name now links to
     /// the same place, and nothing moved.
     LinkedElsewhere { target: PathBuf },
+}
+
+/// The refusal for a move lock that wasn't taken.
+pub fn move_lock_refusal(e: MoveLockError) -> Refusal {
+    match e {
+        MoveLockError::Held(holder) => Refusal::MoveLocked { holder },
+        MoveLockError::Unusable(why) => Refusal::MoveLockUnusable { why },
+    }
 }
 
 /// A run's outcome, and the move lock when the caller has stored paths
@@ -830,7 +886,7 @@ pub fn run_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveEnv, b
     // meanwhile, and no daemon starts until the lock is let go.
     let move_lock = match env.lock_move(user_home) {
         Ok(l) => l,
-        Err(holder) => return Ok(MoveRun { outcome: MoveOutcome::Refused(Refusal::MoveLocked { holder }), lock: None }),
+        Err(e) => return Ok(MoveRun { outcome: MoveOutcome::Refused(move_lock_refusal(e)), lock: None }),
     };
     let old = user_home.join(names.old_name());
     let new = user_home.join(names.new_name());
@@ -946,7 +1002,10 @@ fn move_now(user_home: &Path, old: &Path, new: &Path, env: &dyn MoveEnv, by: &st
         fresh: false,
     };
     let made = JournalDirs::before(old);
-    write_record(old, &rec).map_err(io_err("write the move journal"))?;
+    if let Err(err) = write_record(old, &rec) {
+        let undo = made.remove_journal(old, !lock_file_was_there);
+        return Err(MoveError::Io { what: format!("write the move journal (nothing was moved{undo})"), err });
+    }
     env.checkpoint(MoveStep::Planned)?;
     if let Err(err) = retry_rename(|| env.rename_dir(old, new)) {
         // Nothing moved: take the journal (and the empty lock file the
@@ -967,7 +1026,8 @@ fn move_now(user_home: &Path, old: &Path, new: &Path, env: &dyn MoveEnv, by: &st
     env.checkpoint(MoveStep::Renamed)?;
     rec.phase = Phase::Renamed;
     rec.updated_ms = now_ms();
-    write_record(new, &rec).map_err(io_err("write the move journal"))?;
+    write_record(new, &rec)
+        .map_err(io_err(format!("{} was renamed to {}, but its journal couldn't be updated; the next start links it", old.display(), new.display())))?;
     env.checkpoint(MoveStep::RenamedRecorded)?;
     match link_and_record(old, new, env, &mut rec) {
         Ok(()) => {}
@@ -986,6 +1046,9 @@ fn move_now(user_home: &Path, old: &Path, new: &Path, env: &dyn MoveEnv, by: &st
                     err: back,
                 },
             });
+        }
+        Err(MoveError::Io { what, err }) => {
+            return Err(MoveError::Io { what: format!("the home moved to {} and {} links to it, but {what}; the next start finishes it", new.display(), old.display()), err })
         }
         Err(e) => return Err(e),
     }
@@ -1096,7 +1159,7 @@ pub fn rollback_move(names: &dyn HomeNames, marker: &dyn HomeMarker) -> Result<R
 /// undone.
 pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveEnv, marker: &dyn HomeMarker) -> Result<Rollback, MoveError> {
     // The move lock across the whole undo (see the module docs).
-    let _move_lock = env.lock_move(user_home).map_err(|holder| MoveError::Refused(Refusal::MoveLocked { holder }))?;
+    let _move_lock = env.lock_move(user_home).map_err(|e| MoveError::Refused(move_lock_refusal(e)))?;
     let old = user_home.join(names.old_name());
     let new = user_home.join(names.new_name());
     let ko = kind(&old).map_err(io_err(format!("read {}", old.display())))?;
@@ -1158,10 +1221,10 @@ pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveE
         }
         return Err(MoveError::Io {
             what: format!(
-                "rename {} back to {} (tried {RENAME_TRIES} times over about 3 seconds; nothing was undone{}{})",
+                "the undo stopped: renaming {} back to {} failed {RENAME_TRIES} times over about 3 seconds, so the home stays moved{}{}",
                 new.display(),
                 old.display(),
-                if undo.is_empty() { "" } else { ": " },
+                if undo.is_empty() { "" } else { "; put back as it was: " },
                 undo.join(", ")
             ),
             err,

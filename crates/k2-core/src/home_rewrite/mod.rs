@@ -467,8 +467,17 @@ pub fn at_boot_in(
         MoveOutcome::LinkedElsewhere { target } => Ok(BootMove::LinkedElsewhere { target }),
         MoveOutcome::Moved(rec) | MoveOutcome::FreshInit(rec) => {
             let home = rec.to.clone();
-            let report = rewrite(&home)?;
-            home_move::set_phase(&home, home_move::Phase::Rewritten).map_err(|e| e.to_string())?;
+            // The home has moved: an error from here on says so (the
+            // daemon's log line takes its text from the error).
+            let moved = |e: String| {
+                format!(
+                    "the home moved to {} and {} links to it, but {e}; the next start finishes it",
+                    home.display(),
+                    rec.from.display()
+                )
+            };
+            let report = rewrite(&home).map_err(|e| moved(format!("rewriting its stored paths stopped ({e})")))?;
+            home_move::set_phase(&home, home_move::Phase::Rewritten).map_err(|e| moved(format!("its journal couldn't be set to rewritten ({e})")))?;
             drop(moved.lock);
             Ok(BootMove::Moved { home, report })
         }
@@ -507,7 +516,7 @@ pub fn rollback_home_move(
     extra: &[&dyn ExtraStore],
     marker: &dyn HomeMarker,
 ) -> Result<(Report, home_move::Rollback), String> {
-    let _move_lock = env.lock_move(user_home).map_err(|holder| format!("a home move or a starting daemon holds the move lock ({holder})"))?;
+    let _move_lock = env.lock_move(user_home).map_err(|e| home_move::move_lock_refusal(e).to_string())?;
     let new = user_home.join(names.new_name());
     let mut saved_marker: Option<(PathBuf, Vec<u8>)> = None;
     let report = if std::fs::symlink_metadata(&new).map(|m| m.is_dir()).unwrap_or(false) {

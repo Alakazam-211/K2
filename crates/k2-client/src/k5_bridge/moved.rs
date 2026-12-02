@@ -92,6 +92,23 @@ pub fn decide(real_home: &Path, code: &dyn CodeCheck, uid: u32) -> Home {
         Err(e) => return Home::Unconfirmed { why: format!("can't look at {} ({e})", k2.display()) },
     };
     if !k2_meta.file_type().is_symlink() {
+        // A Move back that stopped between its steps with a new ~/.k2 made
+        // meanwhile: K2's data is in ~/.k5 behind a link file, and this
+        // ~/.k2 is not it (the Steward's S5). Never start on that stub.
+        if k5_is_folder {
+            if let Ok(links) = super::move_back::link_files(real_home) {
+                if let Some(link) = links.first() {
+                    return Home::Unconfirmed {
+                        why: format!(
+                            "{} is a new folder, but K2's data is in {} and {} links to it (a Move back stopped part-way)",
+                            k2.display(),
+                            k5.display(),
+                            link.display()
+                        ),
+                    };
+                }
+            }
+        }
         let ignored = k2.join(MARKER_FILE);
         return if std::fs::symlink_metadata(&ignored).is_ok() {
             note(format!("{} is in K2's own folder: ignored", ignored.display()))

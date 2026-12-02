@@ -90,6 +90,8 @@ fn outcome() -> (i32, String) {
         Ok(Done::Cleaned(n)) => (EXIT_DONE, line(true, "cleaned", &format!("{n} leftover link file(s) removed"))),
         Err(Refusal::NotConfirmed(why)) => (EXIT_NOT_CONFIRMED, line(false, "not-confirmed", &why)),
         Err(Refusal::Held) => (EXIT_REFUSED, line(false, "k5-running", "K5 is running on this computer. Open K5.")),
+        Err(Refusal::Busy) => (EXIT_REFUSED, line(false, "busy", "A home move or a starting daemon is using this home. Try again in a moment.")),
+        Err(Refusal::MoveLock(why)) => (EXIT_REFUSED, line(false, "move-lock", &why)),
         Err(Refusal::Facts(why)) => (EXIT_REFUSED, line(false, "facts", &why.join("; "))),
         Err(Refusal::StoredPaths(why)) => (EXIT_REFUSED, line(false, "stored-paths", &why)),
         Err(Refusal::Step(why)) => (EXIT_REFUSED, line(false, "step", &why)),

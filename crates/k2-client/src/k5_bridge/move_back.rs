@@ -94,7 +94,7 @@ fn is_link(p: &Path) -> bool {
 }
 
 /// The link files (`~/.k2.k5link-<digits>`, links) that point at `~/.k5`.
-fn link_files(real_home: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn link_files(real_home: &Path) -> Result<Vec<PathBuf>, String> {
     let rd = std::fs::read_dir(real_home).map_err(|e| format!("can't list {} ({e})", real_home.display()))?;
     let mut out = Vec::new();
     for e in rd {
@@ -336,6 +336,12 @@ pub enum Refusal {
     /// Something holds `daemon.lock`: "K5 is running on this computer.
     /// Open K5."
     Held,
+    /// Another home move, or a daemon that is starting, holds the move lock
+    /// (`~/.k2-move.lock`): try again in a moment.
+    Busy,
+    /// The move lock file can't be opened or locked (a folder or a link at
+    /// its name, a file this user can't write): no move runs through it.
+    MoveLock(String),
     /// The facts don't allow it.
     Facts(Vec<String>),
     /// The person didn't confirm.
@@ -447,7 +453,10 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
     // ~/.k5 checked out as a private, real folder): no daemon starts and
     // no other mover runs meanwhile. Then rule out a running daemon by
     // taking daemon.lock and letting it go (never held across a rename).
-    let move_lock = crate::home_move::lock_move(home, crate::home_move::MOVER_WAIT).map_err(|_| Refusal::Held)?;
+    let move_lock = crate::home_move::lock_move(home, crate::home_move::MOVER_WAIT).map_err(|e| match e {
+        crate::home_move::MoveLockError::Held(_) => Refusal::Busy,
+        crate::home_move::MoveLockError::Unusable(why) => Refusal::MoveLock(why),
+    })?;
     daemon_lock_free(home)?;
     (d.confirm)().map_err(Refusal::NotConfirmed)?;
     // Every fact again, under the lock and after the person's step.
@@ -484,8 +493,13 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
     let (link_file, resumed) = match &now.layout {
         Ok(Layout::Linked) => {
             let link_file = home.join(format!("{LINK_PREFIX}{}", d.now));
-            rename(Step::A, k2.as_path(), link_file.as_path())
-                .map_err(|e| Refusal::Step(format!("(a) {} -> {}: {e} (tried {tries} times; nothing was changed)", k2.display(), link_file.display())))?;
+            rename(Step::A, k2.as_path(), link_file.as_path()).map_err(|e| {
+                Refusal::Step(format!(
+                    "(a) {} -> {}: {e} (tried {tries} times); the folders are as they were, and the stored paths stay rolled back (they reach the same files through the link)",
+                    k2.display(),
+                    link_file.display()
+                ))
+            })?;
             sync_dir(home);
             d.crash.after(Step::A).map_err(Refusal::Step)?;
             (link_file, false)
@@ -505,7 +519,13 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
                 sync_dir(home);
                 format!("{failed}; undone: {} links to {} again, so the home is as it was (the stored paths stay rolled back; they reach the same files through the link)", k2.display(), k5.display())
             }
-            Err(back) => format!("{failed}; and (a) couldn't be undone ({back}): {} is the link file, and the next Move back finishes from there", link_file.display()),
+            Err(back) if std::fs::symlink_metadata(&k2).is_ok() => format!(
+                "{failed}; and (a) couldn't be undone ({back}): something made a new {} meanwhile. K2's data is in {}, and {} links to it; K2 won't start on this home until that is sorted out (its first check says why)",
+                k2.display(),
+                k5.display(),
+                link_file.display()
+            ),
+            Err(back) => format!("{failed}; and (a) couldn't be undone ({back}): {} links to {}, and the next Move back finishes from there", link_file.display(), k5.display()),
         }));
     }
     sync_dir(home);

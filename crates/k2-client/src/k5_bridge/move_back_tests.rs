@@ -413,6 +413,8 @@ fn move_lock_taken(home: &Path) -> bool {
 struct Probe {
     home: PathBuf,
     fail_b: bool,
+    /// Make a new ~/.k2 right after (a), as something else might.
+    make_k2_after_a: bool,
     /// (move lock held, daemon.lock free) after (a).
     seen: Cell<Option<(bool, bool)>>,
 }
@@ -422,18 +424,21 @@ impl Crash for Probe {
         if step == Step::A {
             let free = crate::k5_bridge::restore::hold_lock(&lock_path(&self.home)).is_ok();
             self.seen.set(Some((move_lock_taken(&self.home), free)));
+            if self.make_k2_after_a {
+                fs::create_dir_all(self.home.join(".k2")).unwrap();
+            }
         }
         Ok(())
     }
     fn rename_error(&self, step: Step) -> Option<std::io::Error> {
-        (self.fail_b && step == Step::B).then(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        (self.fail_b && step == Step::B).then(|| std::io::Error::from(std::io::ErrorKind::ResourceBusy))
     }
 }
 
 #[test]
 fn the_steps_hold_the_move_lock_and_leave_daemon_lock_free() {
     let home = moved_home();
-    let p = Probe { home: home.clone(), fail_b: false, seen: Cell::new(None) };
+    let p = Probe { home: home.clone(), fail_b: false, make_k2_after_a: false, seen: Cell::new(None) };
     assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &p, &Cell::new(0)), Ok(Done::MovedBack));
     assert_eq!(p.seen.get(), Some((true, true)), "after (a): the move lock held, daemon.lock free");
     assert!(!move_lock_taken(&home), "let go when done");
@@ -445,7 +450,7 @@ fn a_held_move_lock_refuses_and_changes_nothing() {
     let home = moved_home();
     let other = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(crate::home_move::move_lock_path(&home)).unwrap();
     other.try_lock().unwrap();
-    assert_eq!(go(&home), Err(Refusal::Held));
+    assert_eq!(go(&home), Err(Refusal::Busy), "the move lock held is 'busy', not 'K5 is running'");
     unchanged(&home);
     drop(other);
     assert_eq!(go(&home), Ok(Done::MovedBack));
@@ -455,7 +460,7 @@ fn a_held_move_lock_refuses_and_changes_nothing() {
 #[test]
 fn a_b_that_keeps_failing_undoes_a_and_the_home_is_as_it_was() {
     let home = moved_home();
-    let p = Probe { home: home.clone(), fail_b: true, seen: Cell::new(None) };
+    let p = Probe { home: home.clone(), fail_b: true, make_k2_after_a: false, seen: Cell::new(None) };
     let r = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &p, &Cell::new(0));
     let Err(Refusal::Step(why)) = r else { panic!("{r:?}") };
     assert!(why.contains("(b)") && why.contains("undone"), "{why}");
@@ -464,4 +469,21 @@ fn a_b_that_keeps_failing_undoes_a_and_the_home_is_as_it_was() {
     assert!(!move_lock_taken(&home));
     assert_eq!(go(&home), Ok(Done::MovedBack), "Move back can run again");
     is_moved_back(&home);
+}
+
+/// The Steward's S5: something makes a new ~/.k2 between (a) and (b). (b)
+/// and its undo both fail; the message says what happened, and K2's first
+/// check won't start on that stub: K2's data is in ~/.k5 behind the link file.
+#[test]
+fn a_new_k2_made_mid_way_is_never_booted_on() {
+    let home = moved_home();
+    let p = Probe { home: home.clone(), fail_b: false, make_k2_after_a: true, seen: Cell::new(None) };
+    let r = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &p, &Cell::new(0));
+    let Err(Refusal::Step(why)) = r else { panic!("{r:?}") };
+    assert!(why.contains("something made a new") && why.contains("won't start"), "{why}");
+    assert!(!why.contains("finishes from there"), "{why}");
+    match super::super::moved::decide(&home, &Code(false), uid()) {
+        super::super::moved::Home::Unconfirmed { why } => assert!(why.contains("a Move back stopped part-way"), "{why}"),
+        other => panic!("K2 would start on the stub: {other:?}"),
+    }
 }

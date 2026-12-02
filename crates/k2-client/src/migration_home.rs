@@ -68,6 +68,14 @@ pub fn migrate_home_dir_at(home: &Path) -> Result<HomeMigration, String> {
 /// It only makes its own home when that is missing.
 pub fn migrate_home_dir_at_for(home: &Path, legacy: bool) -> Result<HomeMigration, String> {
     let new = crate::paths::k2_home_in(home);
+    // K5's home move (the Steward's S4): while ~/.k5 is there and ~/.k2 is
+    // not (K5's rename-to-link window, or a Move back between its steps),
+    // never make or move a ~/.k2 here: a fresh one would strand the data
+    // in ~/.k5. Whoever holds the move lock finishes the layout.
+    if std::fs::symlink_metadata(&new).is_err() && std::fs::symlink_metadata(crate::paths::k5_home_in(home)).is_ok() {
+        crate::log_debug!("[migration/0.40] {} is missing beside {}: a home move is under way; nothing made", new.display(), crate::paths::k5_home_in(home).display());
+        return Ok(HomeMigration::AlreadyDone);
+    }
     if !legacy {
         if new.exists() {
             return Ok(HomeMigration::AlreadyDone);
@@ -166,6 +174,26 @@ pub fn migrate_home_dir_at_for(home: &Path, legacy: bool) -> Result<HomeMigratio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Steward's S4: with ~/.k5 there and no ~/.k2 (K5's move between
+    /// its rename and its link), nothing makes or moves a ~/.k2, whatever
+    /// the brand and whether a ~/.k2so is there.
+    #[test]
+    fn a_home_move_under_way_makes_no_k2() {
+        for legacy in [true, false] {
+            for with_k2so in [false, true] {
+                let home = std::env::temp_dir().join(format!("k2-mig-k5-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+                std::fs::create_dir_all(crate::paths::k5_home_in(&home)).unwrap();
+                if with_k2so {
+                    std::fs::create_dir_all(home.join(".k2so")).unwrap();
+                }
+                assert_eq!(migrate_home_dir_at_for(&home, legacy), Ok(HomeMigration::AlreadyDone), "legacy {legacy}, ~/.k2so {with_k2so}");
+                assert!(std::fs::symlink_metadata(crate::paths::k2_home_in(&home)).is_err(), "no ~/.k2 made (legacy {legacy}, ~/.k2so {with_k2so})");
+                assert_eq!(std::fs::symlink_metadata(home.join(".k2so")).is_ok(), with_k2so, "~/.k2so untouched");
+                std::fs::remove_dir_all(&home).unwrap();
+            }
+        }
+    }
 
     /// A brand that doesn't own the K2SO-era names (the preview beside K2)
     /// leaves `~/.k2so` alone, whatever is there: a fresh machine gets no

@@ -88,7 +88,7 @@ pub fn run() {
     crate::k5_handover::boot::first(&raw_args);
     // A K5 build has no first check; it takes the move lock here instead.
     #[cfg(k2_bridge_receive)]
-    crate::boot_move_lock::take_or_exit();
+    crate::boot_move_lock::take_or_exit(&raw_args);
     if raw_args.get(1).is_some_and(|a| a == crate::vault::run::ARG) {
         release_boot_move_lock();
         std::process::exit(crate::vault::run::run_from_args(&raw_args));
@@ -480,10 +480,8 @@ async fn async_main() {
     ) {
         Ok(k2_core::home_rewrite::BootMove::NotThisBuild) => {}
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] K5 home move: {outcome:?}"),
-        Err(e) => eprintln!(
-            "[daemon/boot] K5 home move FAILED: {e}. Nothing is half-moved: this daemon runs on {} as it is, and the next start tries the move again.",
-            k2_core::paths::k2_home().display()
-        ),
+        // The error says where the home is (moved or not); see home_move.
+        Err(e) => eprintln!("[daemon/boot] K5 home move FAILED: {e} (this daemon goes on with {})", k2_core::paths::k2_home().display()),
     }
     match k2_core::migration_home::migrate_home_dir() {
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] home migration: {outcome:?}"),

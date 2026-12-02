@@ -132,3 +132,25 @@ fn with_a_file_open_inside_the_undo_is_tried_then_the_link_and_marker_are_back()
     assert_untouched(&home);
     cleanup(&home);
 }
+
+/// The Steward's S1 on Windows: a move lock this process already holds
+/// (K5's daemon from its boot) is shared by its own move whatever the
+/// spelling of the home: letter case, a `\\?\` prefix, a trailing `\`.
+#[test]
+fn a_move_lock_held_in_this_process_is_shared_however_the_home_is_spelled() {
+    let home = tmp_home("shared");
+    let plain = home.to_string_lossy().into_owned();
+    for spelled in [plain.to_uppercase(), format!(r"\\?\{plain}"), format!(r"{plain}\")] {
+        seed_old_home(&home);
+        let boot = lock_move(Path::new(&spelled), Duration::ZERO).unwrap_or_else(|e| panic!("{spelled}: {e}"));
+        let t = Instant::now();
+        let run = run_move_at(&home, &k5(), &SystemEnv, "K5 test").expect("runs");
+        assert!(matches!(run.outcome, MoveOutcome::Moved(_)), "{spelled}: {:?}", run.outcome);
+        assert!(t.elapsed() < MOVER_WAIT, "{spelled}: no wait on its own lock");
+        drop(run);
+        drop(boot);
+        rollback_move_at(&home, &k5(), &SystemEnv, &FileMarker).expect("undo");
+        fs::remove_dir_all(home.join(".k2")).unwrap();
+    }
+    fs::remove_dir_all(&home).unwrap();
+}

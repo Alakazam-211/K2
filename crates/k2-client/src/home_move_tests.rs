@@ -537,17 +537,21 @@ fn move_lock_taken(user_home: &Path) -> bool {
 
 /// A machine that records, at every rename of a home folder, whether the
 /// move lock is held and whether `daemon.lock` in that folder is free; its
-/// renames can be made to fail every time (as an open file does on Windows).
+/// renames can be made to fail every time with `fail` (ResourceBusy is the
+/// kind Unix tries again; an open file does it on Windows), and a hook can
+/// write into the folder first.
 struct RenameEnv {
     user: PathBuf,
-    fail: bool,
+    fail: Option<io::ErrorKind>,
+    /// Bytes written into `<from>/daemon.lock` before each rename.
+    write_daemon_lock: Option<&'static [u8]>,
     /// (from, move lock held, daemon.lock free)
     renames: RefCell<Vec<(PathBuf, bool, bool)>>,
 }
 
 impl RenameEnv {
     fn new(user: &Path, fail: bool) -> RenameEnv {
-        RenameEnv { user: user.to_path_buf(), fail, renames: RefCell::new(Vec::new()) }
+        RenameEnv { user: user.to_path_buf(), fail: fail.then_some(io::ErrorKind::ResourceBusy), write_daemon_lock: None, renames: RefCell::new(Vec::new()) }
     }
 }
 
@@ -563,9 +567,12 @@ impl MoveEnv for RenameEnv {
     }
     fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
         let free = lock_daemon_file(from).is_ok();
+        if let Some(bytes) = self.write_daemon_lock {
+            fs::write(from.join("daemon.lock"), bytes).unwrap();
+        }
         self.renames.borrow_mut().push((from.to_path_buf(), move_lock_taken(&self.user), free));
-        if self.fail {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        if let Some(kind) = self.fail {
+            return Err(io::Error::from(kind));
         }
         fs::rename(from, to)
     }
@@ -664,4 +671,79 @@ fn an_undo_whose_rename_keeps_failing_puts_the_link_and_the_marker_back() {
     rollback_move_at(&home, &k5(), &TestEnv::ok(), &TakeoverFile).expect("with the rename working, the undo finishes");
     assert_untouched(&home);
     fs::remove_dir_all(&home).unwrap();
+}
+
+/// The Steward's NIT: on Unix an open file never stops a rename, so a
+/// permission error is not tried again (only "busy" is).
+#[test]
+fn a_permission_error_is_not_tried_again_on_unix() {
+    let home = tmp_home("perm");
+    seed_old_home(&home);
+    let env = RenameEnv { fail: Some(io::ErrorKind::PermissionDenied), ..RenameEnv::new(&home, false) };
+    run_move_at(&home, &k5(), &env, "K5 test").expect_err("the rename fails");
+    assert_eq!(env.renames.borrow().len(), 1, "one try");
+    assert_untouched(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// The cleanup after a failed move removes a `daemon.lock` only when the
+/// move's own proof made it and it is still empty: anything written into it
+/// meanwhile stays.
+#[test]
+fn a_failed_move_removes_only_an_empty_daemon_lock_it_made() {
+    let home = tmp_home("lockfile");
+    let old = seed_old_home(&home);
+    let env = RenameEnv { write_daemon_lock: Some(b"4242"), ..RenameEnv::new(&home, true) };
+    run_move_at(&home, &k5(), &env, "K5 test").expect_err("the rename fails");
+    assert_eq!(fs::read(old.join("daemon.lock")).unwrap(), b"4242", "a daemon.lock with something in it stays");
+    // One that was there before the move stays too, empty or not.
+    let home2 = tmp_home("lockfile2");
+    let old2 = seed_old_home(&home2);
+    fs::write(old2.join("daemon.lock"), b"").unwrap();
+    run_move_at(&home2, &k5(), &RenameEnv::new(&home2, true), "K5 test").expect_err("the rename fails");
+    assert!(old2.join("daemon.lock").exists(), "a daemon.lock that was there before stays");
+    fs::remove_dir_all(&home).unwrap();
+    fs::remove_dir_all(&home2).unwrap();
+}
+
+/// The Steward's S1: a move lock this process already holds (K5's daemon
+/// from its boot) is shared by its own move, however the home is spelled.
+#[test]
+fn a_move_lock_held_in_this_process_is_shared_by_its_own_move() {
+    let home = tmp_home("shared");
+    seed_old_home(&home);
+    let spelled = PathBuf::from(format!("{}/", home.display()));
+    let boot = lock_move(&spelled, Duration::ZERO).expect("the boot's take");
+    let t = std::time::Instant::now();
+    let run = run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").expect("runs");
+    assert!(matches!(run.outcome, MoveOutcome::Moved(_)), "{:?}", run.outcome);
+    assert!(t.elapsed() < MOVER_WAIT, "no wait on its own lock");
+    drop(run);
+    assert!(move_lock_taken(&home), "still the boot's");
+    drop(boot);
+    assert!(!move_lock_taken(&home));
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// The lock file is the user's alone and never followed through a link
+/// (`O_NOFOLLOW`): a link at its name can't be used, so no move runs.
+#[test]
+fn the_lock_file_is_owner_only_and_never_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tmp_home("lockmode");
+    drop(lock_move(&home, Duration::ZERO).expect("taken"));
+    assert_eq!(fs::metadata(move_lock_path(&home)).unwrap().permissions().mode() & 0o777, 0o600);
+    let home2 = tmp_home("locklink");
+    seed_old_home(&home2);
+    let target = home2.join("elsewhere");
+    fs::write(&target, b"").unwrap();
+    std::os::unix::fs::symlink(&target, move_lock_path(&home2)).unwrap();
+    assert!(matches!(lock_move(&home2, Duration::ZERO), Err(MoveLockError::Unusable(_))));
+    match outcome(run_move_at(&home2, &k5(), &TestEnv::ok(), "K5 test")) {
+        MoveOutcome::Refused(Refusal::MoveLockUnusable { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_untouched(&home2);
+    fs::remove_dir_all(&home).unwrap();
+    fs::remove_dir_all(&home2).unwrap();
 }

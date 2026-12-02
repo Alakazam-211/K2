@@ -98,7 +98,7 @@ pub fn first(raw_args: &[OsString]) {
     // changes the home, wait out a home move in progress; held until the
     // daemon holds daemon.lock (`daemon_main`), so it never starts on a
     // half-moved home.
-    crate::boot_move_lock::take_or_exit();
+    crate::boot_move_lock::take_or_exit(raw_args);
     match decide(real_user_home().as_deref(), raw_args) {
         Boot::StopPending(line) => {
             eprintln!("[daemon/boot] {line}");

@@ -9,67 +9,137 @@
 //! holds `daemon.lock`: a daemon never starts on a half-moved home, and a
 //! mover that finds `daemon.lock` free knows no daemon is starting either.
 //!
-//! A daemon that finds a move in progress waits for it ([`WAIT`]: Move back
-//! waits on the person's answer, which Windows Hello gives up on after two
-//! minutes), then stops with [`EXIT_MOVE_IN_PROGRESS`] so its supervisor
-//! starts it again later.
+//! Only a move in progress stops a boot (the Steward's M1): a holder still
+//! there after [`WAIT`] (Move back waits on the person's answer, which
+//! Windows Hello gives up on after two minutes) stops this start with
+//! [`EXIT_MOVE_IN_PROGRESS`] so its supervisor starts it again later; the
+//! Windows supervisor itself keeps waiting instead. A lock file that can't
+//! be used at all (a folder or a link at its name, a file this user can't
+//! write, as `sudo k2-daemon` could leave) is logged loudly and the boot
+//! goes on: every mover refuses through that file, so no move can run
+//! meanwhile. `--version` and `--help` never take it.
 //!
 //! K2 0.46.19 and older never take this lock. They never move a home
 //! either: the mover is always the newer program (K5's move runs inside
-//! K5's daemon after K5's takeover stopped K2; Move back is K2 0.46.20's).
+//! K5's daemon after K5's takeover stopped K2, and K5 takes nothing over
+//! from a K2 older than 0.46.20; Move back is K2 0.46.20's).
 //!
-//! Skipped when the home override is set: the daemon's home is then not in
-//! the user home, and no mover touches it (rigs and tests run many daemons
-//! that way at once).
+//! With the home override set the lock is skipped only when the override
+//! is somewhere other than the user home's `.k2` or `.k5` (rigs and tests
+//! run many daemons that way at once; no mover touches such a home).
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use k2_core::home_move::{lock_move, MoveLock};
+use k2_core::home_move::{lock_move, MoveLock, MoveLockError};
 
 /// How long a starting daemon waits for a move in progress.
 pub const WAIT: Duration = Duration::from_secs(150);
 
 /// The exit when a move still holds the lock after [`WAIT`]: "busy, start
-/// me again later" (the Windows supervisor's lock-held code; launchd and
-/// systemd start it again).
+/// me again later" (launchd and systemd start it again; the Windows
+/// supervisor reads it as "wait").
 pub const EXIT_MOVE_IN_PROGRESS: i32 = crate::keep_alive::EXIT_ALREADY_RUNNING;
 
 static HELD: Mutex<Vec<MoveLock>> = Mutex::new(Vec::new());
 
-/// The user homes a mover may act on: the user record's (K2's Move back,
-/// the bridge's checks) and the one the home resolver names (K5's move);
-/// normally one folder.
-fn homes() -> Vec<PathBuf> {
-    if k2_core::paths::home_override().is_some() {
-        return Vec::new();
+fn canon(p: &Path) -> PathBuf {
+    let c = dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if cfg!(windows) {
+        PathBuf::from(c.to_string_lossy().to_lowercase())
+    } else {
+        c
+    }
+}
+
+/// The user homes whose move lock the boot takes: the user record's (K2's
+/// Move back and the bridge's checks) and the one the home resolver names
+/// (K5's move), once each. None when the home override points anywhere
+/// but one of their `.k2` / `.k5` folders.
+pub fn homes_for(home_override: Option<&Path>, user_record: Option<&Path>, resolver: Option<&Path>) -> Vec<PathBuf> {
+    let candidates: Vec<&Path> = [user_record, resolver].into_iter().flatten().collect();
+    if let Some(over) = home_override {
+        let over = canon(over);
+        let inside = candidates.iter().any(|h| [k2_core::paths::k2_home_in(h), k2_core::paths::k5_home_in(h)].iter().any(|d| canon(d) == over));
+        if !inside {
+            return Vec::new();
+        }
     }
     let mut out: Vec<PathBuf> = Vec::new();
-    for h in [k2_core::k5_bridge::real_home::real_user_home(), k2_core::paths::home_dir()].into_iter().flatten() {
-        let c = dunce::canonicalize(&h).unwrap_or_else(|_| h.clone());
-        if !out.iter().any(|o| dunce::canonicalize(o).unwrap_or_else(|_| o.clone()) == c) {
-            out.push(h);
+    for h in candidates {
+        if !out.iter().any(|o| canon(o) == canon(h)) {
+            out.push(h.to_path_buf());
         }
     }
     out
 }
 
-/// Take the move lock for this process, waiting up to `wait`.
-pub fn take(wait: Duration) -> Result<(), String> {
-    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
-    for home in homes() {
-        held.push(lock_move(&home, wait)?);
-    }
-    Ok(())
+fn homes() -> Vec<PathBuf> {
+    let over = k2_core::paths::home_override();
+    let record = k2_core::k5_bridge::real_home::real_user_home();
+    let resolver = k2_core::paths::home_dir();
+    homes_for(over.as_deref(), record.as_deref(), resolver.as_deref())
 }
 
-/// [`take`] with [`WAIT`]; a move still in progress after that stops this
-/// process with [`EXIT_MOVE_IN_PROGRESS`].
-pub fn take_or_exit() {
-    if let Err(e) = take(WAIT) {
-        eprintln!("[daemon/boot] a home move is in progress ({e}): not starting now; start again later");
-        std::process::exit(EXIT_MOVE_IN_PROGRESS);
+/// Whether this start is only `--version` / `--help` (any token after the
+/// program name, as `daemon_main::early_cli_dispatch` reads it): it boots
+/// nothing, so it takes no lock (and leaves no lock file behind).
+pub fn only_prints(raw_args: &[OsString]) -> bool {
+    raw_args.iter().skip(1).any(|a| ["--version", "-V", "--help", "-h"].iter().any(|f| a == f))
+}
+
+/// What taking the lock for `homes` came to.
+#[derive(Debug)]
+pub enum Taken {
+    /// Held for every home whose lock file can be used; the others (each
+    /// with why) can't be used, and no move runs through them.
+    Locked { unusable: Vec<String> },
+    /// A move (or another daemon's start) still holds one after `wait`.
+    Busy(String),
+}
+
+/// Take the move lock for each of `homes`, waiting up to `wait` for a
+/// holder; the locks taken are kept for this process until [`release`].
+pub fn take_for(homes: &[PathBuf], wait: Duration) -> Taken {
+    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+    let mut unusable = Vec::new();
+    for home in homes {
+        match lock_move(home, wait) {
+            Ok(l) => held.push(l),
+            Err(MoveLockError::Held(w)) => return Taken::Busy(w),
+            Err(MoveLockError::Unusable(w)) => unusable.push(w),
+        }
+    }
+    Taken::Locked { unusable }
+}
+
+/// The boot's step: take the move lock (see the module docs). A move still
+/// in progress after [`WAIT`] stops this process with
+/// [`EXIT_MOVE_IN_PROGRESS`]; the Windows supervisor (`--keep-alive`) keeps
+/// waiting instead. A lock file that can't be used never stops it.
+pub fn take_or_exit(raw_args: &[OsString]) {
+    if only_prints(raw_args) {
+        return;
+    }
+    let supervisor = raw_args.iter().skip(1).any(|a| a == crate::keep_alive::ARG);
+    loop {
+        match take_for(&homes(), WAIT) {
+            Taken::Locked { unusable } => {
+                for why in unusable {
+                    eprintln!("[daemon/boot] WARNING: {why}. Starting anyway; no home move can run until it is a plain file this user can write.");
+                }
+                return;
+            }
+            Taken::Busy(why) if supervisor => {
+                eprintln!("[daemon/boot] a home move is in progress ({why}): the supervisor keeps waiting");
+            }
+            Taken::Busy(why) => {
+                eprintln!("[daemon/boot] a home move is in progress ({why}): not starting now; start again later");
+                std::process::exit(EXIT_MOVE_IN_PROGRESS);
+            }
+        }
     }
 }
 
@@ -87,6 +157,9 @@ pub fn held() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::time::Instant;
+
     /// The order, as a property of the sources (the Steward's bite: a boot
     /// that ignores the move lock): K2's first check takes the move lock
     /// right after its two helper modes and before it reads the home; a
@@ -98,7 +171,7 @@ mod tests {
         let boot = include_str!("k5_handover/boot.rs");
         let first = &boot[boot.find("pub fn first(").expect("first()")..];
         let first = &first[..first.find("\n}\n").expect("end of first()")];
-        let take = first.find("crate::boot_move_lock::take_or_exit()").expect("the first check takes the move lock");
+        let take = first.find("crate::boot_move_lock::take_or_exit(").expect("the first check takes the move lock");
         for before in ["person_check(raw_args)", "move_back_mode::asked(raw_args)"] {
             assert!(first.find(before).expect(before) < take, "{before} runs before the move lock");
         }
@@ -109,7 +182,7 @@ mod tests {
         let main = include_str!("daemon_main.rs");
         let run = &main[main.find("pub fn run()").expect("run()")..];
         let first_call = run.find("crate::k5_handover::boot::first(&raw_args);").expect("first()");
-        let k5_take = run.find("crate::boot_move_lock::take_or_exit();").expect("a K5 build takes the move lock in run()");
+        let k5_take = run.find("crate::boot_move_lock::take_or_exit(").expect("a K5 build takes the move lock in run()");
         assert!(first_call < k5_take);
         assert_eq!(run[..k5_take].trim_end().lines().last().map(str::trim), Some("#[cfg(k2_bridge_receive)]"), "the K5 take is compiled only into a build without the first check");
         for helper in ["vault::run::run_from_args", "agent_fence::run_from_args", "skin_gateway::run_from_args", "keep_alive::run()"] {
@@ -121,6 +194,230 @@ mod tests {
         let release = main[lock..].find("release_boot_move_lock();").expect("released after daemon.lock is held");
         let migrate = main.find("k2_core::migration_home::migrate_home_dir()").expect("the K2SO move");
         assert!(migrate < lock + release, "the K2SO home move runs under the move lock");
+    }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("k5-bootlock-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    /// Another holder: its own open of the lock file (a separate open file,
+    /// so the lock conflicts even inside this process), as a mover's.
+    fn hold_elsewhere(home: &Path) -> std::fs::File {
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(k2_core::home_move::move_lock_path(home))
+            .unwrap();
+        f.try_lock().expect("free");
+        f
+    }
+
+    /// The runtime half of the bite on the boot (B4 checks the order in the
+    /// source): while a mover holds the lock the boot's step really waits,
+    /// and goes on as soon as the mover lets go; a holder that stays past
+    /// the wait is "busy".
+    #[test]
+    fn a_booting_daemon_waits_while_a_mover_holds_the_lock() {
+        let home = tmp("wait");
+        let mover = hold_elsewhere(&home);
+        let t = Instant::now();
+        assert!(matches!(take_for(std::slice::from_ref(&home), Duration::from_millis(800)), Taken::Busy(_)), "busy while the mover holds it");
+        assert!(t.elapsed() >= Duration::from_millis(800), "waited the whole wait");
+        let let_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            drop(mover);
+        });
+        let t = Instant::now();
+        let r = take_for(std::slice::from_ref(&home), Duration::from_secs(20));
+        let waited = t.elapsed();
+        let_go.join().unwrap();
+        assert!(matches!(r, Taken::Locked { ref unusable } if unusable.is_empty()), "{r:?}");
+        assert!(waited >= Duration::from_millis(500) && waited < Duration::from_secs(10), "waited for the mover, then went on ({waited:?})");
+        release();
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// The Steward's S3 and "both homes": the override skips the lock only
+    /// when it is outside the user home's .k2 / .k5; both homes are locked
+    /// when they differ, once when they are the same folder.
+    #[test]
+    fn the_homes_the_boot_locks() {
+        let a = tmp("home-a");
+        let b = tmp("home-b");
+        let elsewhere = tmp("override");
+        assert_eq!(homes_for(None, Some(&a), Some(&b)), vec![a.clone(), b.clone()], "both homes");
+        assert_eq!(homes_for(None, Some(&a), Some(&a)), vec![a.clone()], "one folder, once");
+        let a_slash = PathBuf::from(format!("{}{}", a.display(), std::path::MAIN_SEPARATOR));
+        assert_eq!(homes_for(None, Some(&a), Some(&a_slash)).len(), 1, "one folder spelled twice, once");
+        assert_eq!(homes_for(Some(&elsewhere.join(".k2")), Some(&a), Some(&b)), Vec::<PathBuf>::new(), "an override elsewhere skips the lock");
+        for inside in [k2_core::paths::k2_home_in(&a), k2_core::paths::k5_home_in(&a), k2_core::paths::k2_home_in(&b)] {
+            std::fs::create_dir_all(&inside).unwrap();
+            assert_eq!(homes_for(Some(&inside), Some(&a), Some(&b)), vec![a.clone(), b.clone()], "an override at {} still locks", inside.display());
+        }
+        for d in [a, b, elsewhere] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn version_and_help_take_no_lock() {
+        let argv = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
+        for v in [&["k2-daemon", "--version"][..], &["k2-daemon", "-V"], &["k2-daemon", "--help"], &["k2-daemon", "-h"], &["k2-daemon", "--keep-alive", "--version"]] {
+            assert!(only_prints(&argv(v)), "{v:?}");
+        }
+        for v in [&["k2-daemon"][..], &["k2-daemon", "--keep-alive"], &["k2-daemon", "--k5-move-back"]] {
+            assert!(!only_prints(&argv(v)), "{v:?}");
+        }
+    }
+
+    /// The bad lock files of the Steward's M1: each lets the boot go on and
+    /// makes every mover refuse.
+    fn bad_lock_files() -> Vec<(&'static str, Box<dyn Fn(&Path)>)> {
+        let mut v: Vec<(&'static str, Box<dyn Fn(&Path)>)> = vec![("a folder at its name", Box::new(|p: &Path| std::fs::create_dir_all(p).unwrap()))];
+        #[cfg(unix)]
+        {
+            v.push((
+                "a link at its name",
+                Box::new(|p: &Path| {
+                    let target = p.with_extension("target");
+                    std::fs::write(&target, b"").unwrap();
+                    std::os::unix::fs::symlink(&target, p).unwrap();
+                }),
+            ));
+            v.push((
+                "a file this user can't write",
+                Box::new(|p: &Path| {
+                    use std::os::unix::fs::PermissionsExt;
+                    // As `sudo k2-daemon` would leave it: not this user's to open.
+                    assert_ne!(unsafe { libc::geteuid() }, 0, "run as a normal user: root opens any file");
+                    std::fs::write(p, b"").unwrap();
+                    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o000)).unwrap();
+                }),
+            ));
+        }
+        #[cfg(windows)]
+        {
+            v.push((
+                "a link at its name",
+                Box::new(|p: &Path| {
+                    let target = p.with_extension("target");
+                    std::fs::write(&target, b"").unwrap();
+                    std::os::windows::fs::symlink_file(&target, p).expect("a file symlink (needs an elevated or developer-mode session)");
+                }),
+            ));
+            v.push((
+                "a file this user can't write",
+                Box::new(|p: &Path| {
+                    std::fs::write(p, b"").unwrap();
+                    let mut perm = std::fs::metadata(p).unwrap().permissions();
+                    perm.set_readonly(true);
+                    std::fs::set_permissions(p, perm).unwrap();
+                }),
+            ));
+        }
+        v
+    }
+
+    fn clear_lock_path(p: &Path) {
+        if let Ok(m) = std::fs::symlink_metadata(p) {
+            if m.is_dir() {
+                std::fs::remove_dir_all(p).unwrap();
+            } else {
+                #[allow(clippy::permissions_set_readonly_false)]
+                {
+                    let mut perm = m.permissions();
+                    perm.set_readonly(false);
+                    let _ = std::fs::set_permissions(p, perm);
+                }
+                std::fs::remove_file(p).unwrap();
+            }
+        }
+        let _ = std::fs::remove_file(p.with_extension("target"));
+    }
+
+    /// A home as K5's move leaves it: a real ~/.k5 and ~/.k2 linking to it.
+    fn moved_home(tag: &str) -> PathBuf {
+        let home = tmp(tag);
+        let k5 = k2_core::paths::k5_home_in(&home);
+        std::fs::create_dir_all(&k5).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        std::fs::write(k5.join("k2.db"), b"db").unwrap();
+        k2_core::home_move::make_dir_link(&k5, &k2_core::paths::k2_home_in(&home), k2_core::home_move::LinkStyle::native()).unwrap();
+        home
+    }
+
+    /// No stored rows name ~/.k5 (a home with no database).
+    struct NoRows;
+    impl k2_core::k5_bridge::move_back::StoredPaths for NoRows {
+        fn rollback(&self, _k5: &Path) -> k2_core::k5_bridge::move_back::Journal {
+            k2_core::k5_bridge::move_back::Journal::NoJournal
+        }
+        fn rows_under_k5(&self, _k5: &Path) -> Result<usize, String> {
+            Ok(0)
+        }
+    }
+
+    fn move_back(home: &Path) -> Result<k2_core::k5_bridge::move_back::Done, k2_core::k5_bridge::move_back::Refusal> {
+        use k2_core::k5_bridge::move_back;
+        let ok = || Ok::<(), String>(());
+        move_back::run(&move_back::Deps {
+            real_home: home,
+            uid: k2_core::k5_bridge::moved::own_uid(),
+            code: k2_core::k5_bridge::moved::code_check(),
+            keychain: &k2_core::k5_bridge::keychain::MemKeychain::new(),
+            stored: &NoRows,
+            confirm: &ok,
+            crash: &move_back::NoCrash,
+            now: 1_800_000_000,
+        })
+    }
+
+    /// The Steward's M1: a lock file that can't be used never stops the
+    /// daemon's boot (it goes on and says so), while Move back and K5's move
+    /// both refuse through it and change nothing.
+    #[test]
+    fn an_unusable_lock_file_lets_the_daemon_boot_and_every_mover_refuses() {
+        use k2_core::k5_bridge::move_back::{layout, Layout, Refusal};
+        for (what, make) in bad_lock_files() {
+            // The daemon's boot: goes on, with the warning.
+            let home = moved_home("m1");
+            let lock = k2_core::home_move::move_lock_path(&home);
+            make(&lock);
+            let t = Instant::now();
+            let taken = take_for(std::slice::from_ref(&home), Duration::from_secs(5));
+            assert!(t.elapsed() < Duration::from_secs(4), "{what}: no wait for a lock that can't be used");
+            assert!(matches!(&taken, Taken::Locked { unusable } if unusable.len() == 1), "{what}: the boot goes on, warned: {taken:?}");
+            release();
+            // Move back refuses and changes nothing.
+            match move_back(&home) {
+                Err(Refusal::MoveLock(why)) => assert!(why.contains(k2_core::home_move::MOVE_LOCK_NAME), "{what}: {why}"),
+                other => panic!("{what}: Move back {other:?}"),
+            }
+            assert_eq!(layout(&home), Ok(Layout::Linked), "{what}: Move back changed nothing");
+            clear_lock_path(&lock);
+            let _ = k2_core::home_move::remove_dir_link(&k2_core::paths::k2_home_in(&home));
+            std::fs::remove_dir_all(&home).unwrap();
+
+            // K5's move refuses and changes nothing.
+            let home = tmp("m1-move");
+            std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).unwrap();
+            let lock = k2_core::home_move::move_lock_path(&home);
+            make(&lock);
+            let names = k2_core::home_move::FixedHomeNames { moves: true, new: ".k5".into(), old: ".k2".into() };
+            let run = k2_core::home_move::run_move_at(&home, &names, &k2_core::home_move::SystemEnv, "K5 test").expect("runs");
+            assert!(matches!(run.outcome, k2_core::home_move::MoveOutcome::Refused(k2_core::home_move::Refusal::MoveLockUnusable { .. })), "{what}: K5's move {:?}", run.outcome);
+            assert!(std::fs::symlink_metadata(k2_core::paths::k5_home_in(&home)).is_err(), "{what}: nothing moved");
+            clear_lock_path(&lock);
+            std::fs::remove_dir_all(&home).unwrap();
+        }
     }
 }
 

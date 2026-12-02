@@ -451,6 +451,9 @@ fn a_crash_at_each_journal_step_resumes_at_the_next_boot() {
         let rows = fixture(&user);
         let err = boot(&user, &CrashAt(step.clone())).expect_err("crashes");
         assert!(err.contains("stopped at"), "{step:?}: {err}");
+        // The Steward's S2: the error says the home has moved (the daemon's
+        // log line is the error's text), never "nothing is half-moved".
+        assert!(err.contains("the home moved to") && err.contains("the next start finishes it"), "{step:?}: {err}");
         let rec = crate::home_move::read_record(&user.join(".k5")).unwrap().unwrap();
         assert_eq!(rec.phase, crate::home_move::Phase::Linked, "{step:?}: the move waits for its rewrite");
         let BootMove::Moved { home, report } = boot(&user, &NoCrash).unwrap() else { panic!("{step:?}: resumed") };

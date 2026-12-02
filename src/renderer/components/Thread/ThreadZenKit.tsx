@@ -272,7 +272,9 @@ html:not([data-style="terminal"]) [${THREAD_ZEN_SCOPE_ATTR}] [data-thread-chat-c
 // clicks pass through; only the glass's top moves with the tab. Prefixed
 // and standard properties both. Reduced transparency, or no
 // backdrop-filter: no blur, the field opaque, and an opaque-going
-// gradient (px stops) behind them.
+// gradient (px stops) behind them. The blur is Glass's only: every other
+// Style always takes that no-blur path, so a streaming chat never re-blurs
+// the strip each frame there.
 
 /** How far (px) the fade reaches above the topmost thing on the message
  *  box: the drawer's tab when it is out, else the field (Rosson: "like 4px
@@ -300,6 +302,13 @@ export const FOOTER_FADE_MOVE_MS = 200
 
 const FOOTER_FADE_SCOPE = `[${THREAD_ZEN_SCOPE_ATTR}] .thread-footer-fade`
 
+/** Only Glass blurs the strip (globals.css draws the phone's layers over
+ *  these outside a Garden). */
+const GLASS_ONLY = 'html[data-style="glass"]'
+/** Every other Style: the no-blur path. In :where() so it weighs no more
+ *  than the rules it replaces (the light wash's note below). */
+const NOT_GLASS = ':where(html:not([data-style="glass"]))'
+
 // The tint and blur layers live in ui/scrollEdgeLayers, shared with the
 // other lists that fade the same way (the Home nav, ScrollEdgeFade).
 export { FOOTER_BLUR_LAYERS, FOOTER_TINT_STOPS, FOOTER_TINT_STOPS_OPAQUE }
@@ -316,7 +325,7 @@ const tintCss = (stops: ReadonlyArray<readonly [number, number]>, unit: '%' | 'p
 const blurLayerCss = ([px, from, to]: readonly [number, number, number], n: number): string => {
   const mask = `linear-gradient(to bottom, transparent ${from}%, #000 ${to}%)`
   return (
-    `${FOOTER_FADE_SCOPE} > .thread-footer-blur-${n + 1} { -webkit-backdrop-filter: blur(${px}px); backdrop-filter: blur(${px}px); ` +
+    `${GLASS_ONLY} ${FOOTER_FADE_SCOPE} > .thread-footer-blur-${n + 1} { -webkit-backdrop-filter: blur(${px}px); backdrop-filter: blur(${px}px); ` +
     `-webkit-mask-image: ${mask}; mask-image: ${mask}; }`
   )
 }
@@ -345,6 +354,9 @@ ${FOOTER_BLUR_LAYERS.map(blurLayerCss).join('\n')}
 ${FOOTER_FADE_SCOPE} > .thread-footer-tint { ${tintCss(FOOTER_TINT_STOPS, '%')} }
 ${GLASS_TARGETS} { ${glassCss(FOOTER_GLASS_WASH.dark)} }
 ${LIGHT_GLASS_TARGETS} { ${glassCss(FOOTER_GLASS_WASH.light)} }
+${NOT_GLASS} ${FOOTER_FADE_SCOPE} > [class^="thread-footer-blur-"] { display: none; }
+${NOT_GLASS} ${FOOTER_FADE_SCOPE} > .thread-footer-tint { ${tintCss(FOOTER_TINT_STOPS_OPAQUE, 'px')} }
+${NOT_GLASS} ${GLASS_TARGETS} { ${glassCss(100)} }
 @media (prefers-reduced-motion: reduce) {
   ${FOOTER_FADE_SCOPE} { transition: none; }
 }

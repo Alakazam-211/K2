@@ -531,6 +531,17 @@ fn sha256(file: &str) -> Option<String> {
     (code == 0).then_some(hex)
 }
 
+/// The unit's lines for the daemon's handover stop (exit 77, the computer
+/// is K5's now): brand k2's build only, the brand that hands over
+/// (`k2_brand::bridge`); the same three lines as the shell CLI's unit.
+#[cfg(k2_bridge_serve)]
+const HANDOVER_STOP: &str = "# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
+# good, never restarted. A clean exit (0) still restarts: updates use it.
+RestartPreventExitStatus=77
+";
+#[cfg(not(k2_bridge_serve))]
+const HANDOVER_STOP: &str = "";
+
 /// The systemd user unit the shell writes, for `bin`.
 pub fn unit_text(bin: &str) -> String {
     format!(
@@ -544,10 +555,7 @@ Type=simple
 ExecStart={bin}
 Restart=always
 RestartSec=2
-# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
-# good, never restarted. A clean exit (0) still restarts: updates use it.
-RestartPreventExitStatus=77
-# Agents run in this unit's cgroup. The default OOMPolicy=stop turns one
+{HANDOVER_STOP}# Agents run in this unit's cgroup. The default OOMPolicy=stop turns one
 # OOM-killed agent into a stop + restart of the whole daemon; continue lets
 # only that process die. (The stage H drop-in carries the same line.)
 OOMPolicy=continue

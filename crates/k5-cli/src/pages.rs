@@ -1768,7 +1768,7 @@ mod tests {
         let usage = study_page(Study::Usage, &without, &env, never).unwrap();
         assert_eq!(
             (usage.text.as_ref(), usage.stderr, usage.exit),
-            (text::study("_usage").unwrap(), false, Exit::Ok)
+            (&*bridged_usage(text::study("_usage").unwrap().into()), false, Exit::Ok)
         );
         let skins = study_page(apps("skins"), &without, &env, never).unwrap();
         assert!(skins.text.starts_with(&format!("{SKINS_LINE}\n\n")));

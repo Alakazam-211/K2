@@ -81,6 +81,11 @@ pub enum Exit {
     /// through, so it can only be a defect of the build. The binary's
     /// own: the shell CLI never ends with it (`k2 study errors` lists it).
     NoShellCli,
+    /// 77: this computer is K5's now, or a switch to K5 is under way:
+    /// the shell CLI's `daemon start`, `restart` and `install` start
+    /// nothing and end with it (`_k5_home_guard`, prelude.sh), the code
+    /// the daemon itself stops with for the same reason.
+    HomeIsK5s,
     /// 9009: Windows, and a command the binary doesn't answer itself
     /// there. The Windows binary never hands a command to bash: its one
     /// line says the command is not built into k5 for Windows yet
@@ -104,7 +109,7 @@ pub enum Exit {
 
 impl Exit {
     /// Every code, in order.
-    pub const ALL: [Exit; 16] = [
+    pub const ALL: [Exit; 17] = [
         Exit::Ok,
         Exit::Error,
         Exit::Usage,
@@ -117,6 +122,7 @@ impl Exit {
         Exit::CurlReadError,
         Exit::NoPython,
         Exit::NoShellCli,
+        Exit::HomeIsK5s,
         Exit::WaitTimedOut,
         Exit::Tombstone,
         Exit::Interrupted,
@@ -138,6 +144,7 @@ impl Exit {
             Exit::CurlReadError => 26,
             Exit::NoPython => 69,
             Exit::NoShellCli => 70,
+            Exit::HomeIsK5s => 77,
             Exit::WaitTimedOut => 124,
             Exit::Tombstone => 127,
             Exit::Interrupted => 130,
@@ -190,6 +197,7 @@ mod tests {
                 (Exit::CurlReadError, 26),
                 (Exit::NoPython, 69),
                 (Exit::NoShellCli, 70),
+                (Exit::HomeIsK5s, 77),
                 (Exit::WaitTimedOut, 124),
                 (Exit::Tombstone, 127),
                 (Exit::Interrupted, 130),

@@ -28,6 +28,7 @@ import {
   SCRIM_TINT_STOPS,
 } from './scrollEdgeLayers'
 import * as kit from '@/components/Thread/ThreadZenKit'
+import { BAND_BLUR_FILTER, bandBlurMask } from './glassBands'
 
 const globals = readFileSync(resolve(__dirname, '..', '..', 'globals.css'), 'utf8')
 
@@ -191,13 +192,8 @@ describe('the frame follows the list', () => {
     expect(bands.map((b) => b.getAttribute('data-scroll-edge'))).toEqual(['top', 'bottom'])
     for (const b of bands) {
       expect(b.getAttribute('aria-hidden')).toBe('true')
-      expect(Array.from(b.children).map((c) => c.className)).toEqual([
-        'k2-edge-blur-1',
-        'k2-edge-blur-2',
-        'k2-edge-blur-3',
-        'k2-edge-blur-4',
-        'k2-edge-tint',
-      ])
+      // Glass's one blur under the tint (four only with dev's classic switch).
+      expect(Array.from(b.children).map((c) => c.className)).toEqual(['k2-edge-blur-1', 'k2-edge-tint'])
     }
     // The list fills the frame (absolute), so the frame keeps the list's
     // place in the layout and a band never moves anything.
@@ -244,7 +240,7 @@ describe('the looks follow the Thread', () => {
     // No blur layer is drawn outside Glass: no rule gives one a backdrop
     // filter, and every Style but Glass hides them.
     for (const line of SCROLL_EDGE_CSS.split('\n').filter((l) => !l.startsWith('@') && l.includes('backdrop-filter: blur('))) {
-      expect(line.startsWith('html[data-style="glass"] '), line).toBe(true)
+      expect(line, line).toMatch(/^html\[data-style="glass"\][[ ]/)
     }
     expect(SCROLL_EDGE_CSS).toContain(':where(html:not([data-style="glass"])) [data-scroll-edges] > [data-scroll-edge] > [data-edge-blur] { display: none; }')
     // The Thread's own strip keeps its numbers in one place.
@@ -259,16 +255,25 @@ describe('the looks follow the Thread', () => {
     }
   })
 
-  it("Glass: the phone's header stack (the Thread's top band), mirrored at the bottom", () => {
+  it("Glass: the Thread's top band (one blur, the band tokens), mirrored at the bottom", () => {
     expect(GLASS_BAND_PX).toBe(SCROLL_EDGE_PX)
     expect(globalsBody('html[data-style="glass"] .k2-header-blur:not([data-zen-root] *)')).toContain(`height: ${GLASS_BAND_PX}px;`)
+    // The same layer as the Thread's (globals.css .k2-header-blur-1): the tokens' blur and mask.
+    const thread = globalsBody('.k2-header-blur-1')
+    expect(thread).toContain(`backdrop-filter: ${BAND_BLUR_FILTER};`)
+    expect(thread).toContain(`mask-image: ${bandBlurMask('to bottom', '#000')};`)
+    for (const [edge, toward] of [['top', 'to bottom'], ['bottom', 'to top']] as const) {
+      const rule = ruleFor(SCROLL_EDGE_CSS, `html[data-style="glass"] [data-scroll-edges] > [data-scroll-edge="${edge}"] > .k2-edge-blur-1 {`)
+      expect(rule).toContain(`backdrop-filter: ${BAND_BLUR_FILTER};`)
+      expect(rule).toContain(` mask-image: ${bandBlurMask(toward)};`)
+    }
+    // Classic (dev's switch): the phone's four, as the Thread's classic band.
     GLASS_BLUR_LAYERS.forEach(([px, solid, clear], i) => {
-      // The same layer as the Thread's (globals.css .k2-header-blur-N).
-      const thread = globalsBody(`.k2-header-blur-${i + 1}`)
-      expect(thread).toContain(`backdrop-filter: blur(${px}px);`)
-      expect(thread).toContain(`mask-image: linear-gradient(to bottom, #000 0%, #000 ${solid}%, transparent ${clear}%);`)
+      const classic = globalsBody(`html[data-glass-bands="classic"] .k2-header-blur-${i + 1}`)
+      expect(classic).toContain(`backdrop-filter: blur(${px}px);`)
+      expect(classic).toContain(`mask-image: linear-gradient(to bottom, #000 0%, #000 ${solid}%, transparent ${clear}%);`)
       for (const [edge, toward] of [['top', 'to bottom'], ['bottom', 'to top']] as const) {
-        const rule = ruleFor(SCROLL_EDGE_CSS, `html[data-style="glass"] [data-scroll-edges] > [data-scroll-edge="${edge}"] > .k2-edge-blur-${i + 1} {`)
+        const rule = ruleFor(SCROLL_EDGE_CSS, `html[data-style="glass"][data-glass-bands="classic"] [data-scroll-edges] > [data-scroll-edge="${edge}"] > .k2-edge-blur-${i + 1} {`)
         expect(rule).toContain(`backdrop-filter: blur(${px}px);`)
         expect(rule).toContain(` mask-image: linear-gradient(${toward}, black 0%, black ${solid}%, transparent ${clear}%);`)
       }
@@ -363,21 +368,19 @@ describe('as drawn: no backdrop outside Glass, Glass unchanged', () => {
   // both; the CSS-text test above covers the hiding rule.)
   it('Terminal: no blur layer carries a backdrop filter; the tint stays', () => {
     const layers = drawn('terminal')
-    expect(layers).toHaveLength(GLASS_BLUR_LAYERS.length * 2)
+    expect(layers).toHaveLength(2)
     for (const l of layers) expect(l.filter === '' || l.filter === 'none', l.filter).toBe(true)
     for (const tint of Array.from(document.querySelectorAll<HTMLElement>('.k2-edge-tint'))) {
       expect(getComputedStyle(tint).display).not.toBe('none')
     }
   })
 
-  it("Glass: the phone's four blurs on both edges, as before", () => {
+  it('Glass: one blur on each edge, the band tokens (was the phone\'s four)', () => {
     const layers = drawn('glass')
-    const want = (['top', 'bottom'] as const).flatMap((edge) =>
-      GLASS_BLUR_LAYERS.map(([px, solid, clear]) => ({
-        filter: `blur(${px}px)`,
-        mask: `linear-gradient(${edge === 'top' ? 'to bottom' : 'to top'}, black 0%, black ${solid}%, transparent ${clear}%)`,
-      })),
-    )
+    const want = (['top', 'bottom'] as const).map((edge) => ({
+      filter: BAND_BLUR_FILTER,
+      mask: bandBlurMask(edge === 'top' ? 'to bottom' : 'to top'),
+    }))
     expect(layers).toEqual(want)
   })
 })

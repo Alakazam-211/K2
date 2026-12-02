@@ -29,7 +29,8 @@ export const FOOTER_TINT_STOPS_OPAQUE: ReadonlyArray<readonly [number, number]> 
 
 /** The blur layers, light to heavy: [blur px, mask clear until %, fully on
  *  at %] of the glass's height from its top. Each starts before the one
- *  above it is fully on, so the masks overlap. */
+ *  above it is fully on, so the masks overlap. Glass draws one blur instead
+ *  (the band tokens, glassBands.ts), these four only with dev's classic switch. */
 export const FOOTER_BLUR_LAYERS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 12],
   [4, 8, 35],
@@ -52,7 +53,8 @@ export const SCRIM_TINT_STOPS: ReadonlyArray<readonly [number, number]> = [
 export const GLASS_BAND_PX = 40
 
 /** The phone's four blurs, light to heavy: [blur px, solid until %, clear
- *  at %] of the band from the bar (`.k2-header-blur-1` … `-4`). */
+ *  at %] of the band from the bar (`.k2-header-blur-1` … `-4`). Classic
+ *  only (dev's switch, glassBands.ts): Glass draws one blur, the band tokens. */
 export const GLASS_BLUR_LAYERS: ReadonlyArray<readonly [number, number, number]> = [
   [2, 55, 100],
   [6, 40, 80],

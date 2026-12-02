@@ -2476,11 +2476,18 @@ html[data-style="glass"] :is([data-presence-chip], [data-presence-more]) > span:
   }
 }
 
-/* The bands: the header stack from the phone, carried over verbatim (layer
-   order, masks, tint). Four stacked backdrop blurs, each masked to its own band
-   so the blur ramps instead of stepping, with the dark tint on top; the tint
-   carries legibility more than the blur. Glass only. At most two on screen.
+/* The bands: the phone's header band, its tint carried over verbatim. One
+   backdrop blur, solid at the bar and masked clear away from it, under the
+   tint; the tint carries legibility more than the blur. (The phone stacks four
+   blurs; over a streaming chat WebKit re-sampled each one every frame. Dev's
+   classic switch brings them back to compare: components/ui/glassBands.ts.)
+   The tokens tune it live. Glass only. At most two on screen.
    Also meant for: the agent/inbox list header and the Tickets board header. */
+html[data-style="glass"] {
+  --band-blur-radius: 12px;
+  --band-blur-solid: 40%;
+  --band-blur-clear: 100%;
+}
 .k2-header-blur { display: none; }
 html[data-style="glass"] .k2-header-blur:not([data-zen-root] *) {
   display: block;
@@ -2500,24 +2507,31 @@ html[data-style="glass"] .k2-header-blur:not([data-scrolled="1"]):not([data-zen-
   pointer-events: none;
 }
 .k2-header-blur-1 {
+  -webkit-backdrop-filter: blur(var(--band-blur-radius, 12px));
+  backdrop-filter: blur(var(--band-blur-radius, 12px));
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 var(--band-blur-solid, 40%), transparent var(--band-blur-clear, 100%));
+  mask-image: linear-gradient(to bottom, #000 0%, #000 var(--band-blur-solid, 40%), transparent var(--band-blur-clear, 100%));
+}
+/* Classic (dev's comparison switch): the phone's four, light to heavy. */
+html[data-glass-bands="classic"] .k2-header-blur-1 {
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
 }
-.k2-header-blur-2 {
+html[data-glass-bands="classic"] .k2-header-blur-2 {
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 80%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 80%);
 }
-.k2-header-blur-3 {
+html[data-glass-bands="classic"] .k2-header-blur-3 {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 25%, transparent 60%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 25%, transparent 60%);
 }
-.k2-header-blur-4 {
+html[data-glass-bands="classic"] .k2-header-blur-4 {
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 12%, transparent 40%);
@@ -2534,28 +2548,29 @@ html[data-style="glass"][data-palette="veil"] .k2-header-tint {
   background: linear-gradient(to bottom, color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 85%, transparent) 0%, color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 55%, transparent) 45%, transparent 100%);
 }
 /* Softens rows before they reach the header, once the list has scrolled. */
-.k2-header-blur--early { --k2-blur-early: 0px; height: calc(40px + var(--k2-blur-early)) !important; }
+.k2-header-blur--early { --k2-blur-early: 0px; height: calc(40px + var(--k2-blur-early)) !important; --band-blur-solid: calc((100% - var(--k2-blur-early)) * 0.4); }
 .k2-header-blur--early[data-scrolled="1"] { --k2-blur-early: 22px; }
-.k2-header-blur--early > .k2-header-blur-1 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--k2-blur-early) - 20px), transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--k2-blur-early) - 20px), transparent 100%); }
-.k2-header-blur--early > .k2-header-blur-2 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.4), transparent calc((100% - var(--k2-blur-early)) * 0.8)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.4), transparent calc((100% - var(--k2-blur-early)) * 0.8)); }
-.k2-header-blur--early > .k2-header-blur-3 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.25), transparent calc((100% - var(--k2-blur-early)) * 0.6)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.25), transparent calc((100% - var(--k2-blur-early)) * 0.6)); }
-.k2-header-blur--early > .k2-header-blur-4 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.12), transparent calc((100% - var(--k2-blur-early)) * 0.4)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.12), transparent calc((100% - var(--k2-blur-early)) * 0.4)); }
+html[data-glass-bands="classic"] .k2-header-blur--early > .k2-header-blur-1 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--k2-blur-early) - 20px), transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--k2-blur-early) - 20px), transparent 100%); }
+html[data-glass-bands="classic"] .k2-header-blur--early > .k2-header-blur-2 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.4), transparent calc((100% - var(--k2-blur-early)) * 0.8)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.4), transparent calc((100% - var(--k2-blur-early)) * 0.8)); }
+html[data-glass-bands="classic"] .k2-header-blur--early > .k2-header-blur-3 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.25), transparent calc((100% - var(--k2-blur-early)) * 0.6)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.25), transparent calc((100% - var(--k2-blur-early)) * 0.6)); }
+html[data-glass-bands="classic"] .k2-header-blur--early > .k2-header-blur-4 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.12), transparent calc((100% - var(--k2-blur-early)) * 0.4)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc((100% - var(--k2-blur-early)) * 0.12), transparent calc((100% - var(--k2-blur-early)) * 0.4)); }
 .k2-header-blur--early > .k2-header-tint { background: linear-gradient(to bottom, color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 85%, transparent) 0%, color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 55%, transparent) calc((100% - var(--k2-blur-early)) * 0.45), color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 12%, transparent) calc(100% - var(--k2-blur-early) - 20px), transparent 100%); }
 /* Full strength through a tall header, then a strip below it once scrolled. */
-.k2-header-blur--heavy { --k2-blur-heavy: 0px; --k2-blur-h: calc(100% - var(--k2-blur-heavy)); height: calc(40px + var(--k2-blur-heavy)) !important; }
+.k2-header-blur--heavy { --k2-blur-heavy: 0px; --k2-blur-h: calc(100% - var(--k2-blur-heavy)); height: calc(40px + var(--k2-blur-heavy)) !important; --band-blur-solid: calc(var(--k2-blur-h) * 0.75); }
 .k2-header-blur--heavy[data-scrolled="1"] { --k2-blur-heavy: 18px; }
-.k2-header-blur--heavy > .k2-header-blur-1 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.9), transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.9), transparent 100%); }
-.k2-header-blur--heavy > .k2-header-blur-2 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.8), transparent calc(var(--k2-blur-h) + var(--k2-blur-heavy) * 0.5)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.8), transparent calc(var(--k2-blur-h) + var(--k2-blur-heavy) * 0.5)); }
-.k2-header-blur--heavy > .k2-header-blur-3 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.7), transparent var(--k2-blur-h)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.7), transparent var(--k2-blur-h)); }
-.k2-header-blur--heavy > .k2-header-blur-4 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.62), transparent calc(var(--k2-blur-h) * 0.95)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.62), transparent calc(var(--k2-blur-h) * 0.95)); }
+html[data-glass-bands="classic"] .k2-header-blur--heavy > .k2-header-blur-1 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.9), transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.9), transparent 100%); }
+html[data-glass-bands="classic"] .k2-header-blur--heavy > .k2-header-blur-2 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.8), transparent calc(var(--k2-blur-h) + var(--k2-blur-heavy) * 0.5)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.8), transparent calc(var(--k2-blur-h) + var(--k2-blur-heavy) * 0.5)); }
+html[data-glass-bands="classic"] .k2-header-blur--heavy > .k2-header-blur-3 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.7), transparent var(--k2-blur-h)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.7), transparent var(--k2-blur-h)); }
+html[data-glass-bands="classic"] .k2-header-blur--heavy > .k2-header-blur-4 { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.62), transparent calc(var(--k2-blur-h) * 0.95)); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--k2-blur-h) * 0.62), transparent calc(var(--k2-blur-h) * 0.95)); }
 .k2-header-blur--heavy > .k2-header-tint { background: linear-gradient(to bottom, color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 85%, transparent) 0%, color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 85%, transparent) calc(var(--k2-blur-h) * 0.6), color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 40%, transparent) calc(var(--k2-blur-h) * 0.85), color-mix(in srgb, var(--k2-header-tint, var(--color-bg)) 10%, transparent) var(--k2-blur-h), transparent 100%); }
 
-/* The bottom band: the same stack flipped, on the Thread's footer strip. The
-   Thread kit draws the strip; Glass replaces its layers with the phone's. */
-html[data-style="glass"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-1:not([data-zen-root] *) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 55%, transparent 100%); mask-image: linear-gradient(to top, #000 0%, #000 55%, transparent 100%); }
-html[data-style="glass"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-2:not([data-zen-root] *) { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 40%, transparent 80%); mask-image: linear-gradient(to top, #000 0%, #000 40%, transparent 80%); }
-html[data-style="glass"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-3:not([data-zen-root] *) { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 25%, transparent 60%); mask-image: linear-gradient(to top, #000 0%, #000 25%, transparent 60%); }
-html[data-style="glass"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-4:not([data-zen-root] *) { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 12%, transparent 40%); mask-image: linear-gradient(to top, #000 0%, #000 12%, transparent 40%); }
+/* The bottom band: the same band flipped, on the Thread's footer strip. The
+   Thread kit draws the strip and its one blur (ThreadZenKit, the same tokens);
+   classic replaces the kit's four layers with the phone's. */
+html[data-style="glass"][data-glass-bands="classic"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-1:not([data-zen-root] *) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 55%, transparent 100%); mask-image: linear-gradient(to top, #000 0%, #000 55%, transparent 100%); }
+html[data-style="glass"][data-glass-bands="classic"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-2:not([data-zen-root] *) { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 40%, transparent 80%); mask-image: linear-gradient(to top, #000 0%, #000 40%, transparent 80%); }
+html[data-style="glass"][data-glass-bands="classic"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-3:not([data-zen-root] *) { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 25%, transparent 60%); mask-image: linear-gradient(to top, #000 0%, #000 25%, transparent 60%); }
+html[data-style="glass"][data-glass-bands="classic"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-blur-4:not([data-zen-root] *) { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 12%, transparent 40%); mask-image: linear-gradient(to top, #000 0%, #000 12%, transparent 40%); }
 /* The tint is the page's own colour in every palette (as the Thread's top
    fade), so the band melts into the page instead of darkening it. */
 html[data-style="glass"] [data-k2-thread-zen] .thread-footer-fade > .thread-footer-tint:not([data-zen-root] *) { background: linear-gradient(to top, color-mix(in srgb, var(--color-bg) 85%, transparent) 0%, color-mix(in srgb, var(--color-bg) 55%, transparent) 45%, transparent 100%); }

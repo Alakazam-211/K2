@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
+import { BAND_BLUR_LAYER_COUNT } from './glassBands'
 
-/** The edge of a header above a scrolling list: four stacked masked blur
- *  layers under a dark tint, the phone's header stack. Place it at the top of
+/** The edge of a header above a scrolling list: one masked blur layer under
+ *  the page's tint (four, the phone's header stack, with the dev-only classic
+ *  switch: glassBands.ts). Place it at the top of
  *  a `relative` box holding the list. Only Glass draws it (globals.css,
  *  .k2-header-blur), and only once the list has scrolled, so the first row is
  *  never dimmed at rest. Live blur over a scrolling list is expensive: at most
@@ -23,10 +25,9 @@ export function ProgressiveHeaderBlur({ variant }: { variant?: 'early' | 'heavy'
   }, [])
   return (
     <div ref={ref} aria-hidden="true" className={variant ? `k2-header-blur k2-header-blur--${variant}` : 'k2-header-blur'}>
-      <span className="k2-header-blur-1" />
-      <span className="k2-header-blur-2" />
-      <span className="k2-header-blur-3" />
-      <span className="k2-header-blur-4" />
+      {Array.from({ length: BAND_BLUR_LAYER_COUNT }, (_, i) => (
+        <span key={i} className={`k2-header-blur-${i + 1}`} />
+      ))}
       <span className="k2-header-tint" />
     </div>
   )

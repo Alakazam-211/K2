@@ -66,6 +66,7 @@ import { LINK_PREVIEW_CSS, LinkPreviewCard } from './LinkPreviewCard'
 import { THREAD_SYSTEM_NOTICE_CSS, ThreadSystemNoticeRow } from './ThreadSystemNotice'
 import { parseSystemNotice, SYSTEM_NOTICE_FEATURE } from './systemNotice'
 import { FOOTER_BLUR_LAYERS, FOOTER_TINT_STOPS, FOOTER_TINT_STOPS_OPAQUE } from '@/components/ui/scrollEdgeLayers'
+import { BAND_BLUR_FILTER, bandBlurMask, GLASS_BANDS_ATTR } from '@/components/ui/glassBands'
 import {
   CHAMFER_CUT,
   THREAD_CHAMFER_CSS,
@@ -321,6 +322,17 @@ const tintCss = (stops: ReadonlyArray<readonly [number, number]>, unit: '%' | 'p
     ([at, pct]) => `color-mix(in srgb, var(--zen-canvas) ${pct}%, transparent) ${at}${unit}`,
   ).join(', ')});`
 
+/** Glass (not dev's classic switch, glassBands.ts): one blur, the band
+ *  tokens, solid at the bar (the strip's foot) and clear at its top; the
+ *  other layers are not drawn (display: none takes no backdrop). Every other
+ *  Style keeps the four below. */
+const GLASS_LEAN = `html[data-style="glass"]:not([${GLASS_BANDS_ATTR}="classic"])`
+const LEAN_MASK = bandBlurMask('to top')
+const LEAN_BLUR_CSS =
+  `${GLASS_LEAN} ${FOOTER_FADE_SCOPE} > .thread-footer-blur-1 { -webkit-backdrop-filter: ${BAND_BLUR_FILTER}; backdrop-filter: ${BAND_BLUR_FILTER}; ` +
+  `-webkit-mask-image: ${LEAN_MASK}; mask-image: ${LEAN_MASK}; }\n` +
+  `${GLASS_LEAN} ${FOOTER_FADE_SCOPE} > [class^="thread-footer-blur-"]:not(.thread-footer-blur-1) { display: none; }`
+
 const blurLayerCss = ([px, from, to]: readonly [number, number, number], n: number): string => {
   const mask = `linear-gradient(to bottom, transparent ${from}%, #000 ${to}%)`
   return (
@@ -350,6 +362,7 @@ export const THREAD_FOOTER_FADE_CSS = `
 ${FOOTER_FADE_SCOPE} { position: absolute; left: 0; right: 0; bottom: 0; top: -${FOOTER_FADE_PX}px; pointer-events: none; z-index: 0; transition: top ${FOOTER_FADE_MOVE_MS}ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 ${FOOTER_FADE_SCOPE} > span { position: absolute; inset: 0; pointer-events: none; }
 ${FOOTER_BLUR_LAYERS.map(blurLayerCss).join('\n')}
+${LEAN_BLUR_CSS}
 ${FOOTER_FADE_SCOPE} > .thread-footer-tint { ${tintCss(FOOTER_TINT_STOPS, '%')} }
 ${GLASS_TARGETS} { ${glassCss(FOOTER_GLASS_WASH.dark)} }
 ${LIGHT_GLASS_TARGETS} { ${glassCss(FOOTER_GLASS_WASH.light)} }

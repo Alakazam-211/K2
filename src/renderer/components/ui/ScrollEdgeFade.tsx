@@ -3,9 +3,9 @@
 // does, not cut off hard). The list scrolls in a frame; a band at each end
 // blurs and tints the rows as they pass the bar, the Thread's treatment:
 //
-//   - Glass: the phone's header stack (the Thread's top band,
-//     ProgressiveHeaderBlur), mirrored at the bottom as the Thread's footer
-//     is. Four masked blurs under a tint of the list's own colour.
+//   - Glass: the Thread's top band (ProgressiveHeaderBlur), mirrored at the
+//     bottom as the Thread's footer is. One masked blur under a tint of the
+//     list's own colour (four with dev's classic switch, glassBands.ts).
 //   - Terminal (any other Style): no blur, only the Thread header's no-blur
 //     scrim tint, so the rows are near hidden at the bar instead of cut (a
 //     backdrop blur here re-blurred the band on every scroll frame).
@@ -30,6 +30,7 @@ import {
   GLASS_TINT_STOPS_TILE,
   SCRIM_TINT_STOPS,
 } from './scrollEdgeLayers'
+import { BAND_BLUR_FILTER, BAND_BLUR_LAYER_COUNT, bandBlurMask, GLASS_CLASSIC } from './glassBands'
 
 export type ScrollEdge = 'top' | 'bottom'
 
@@ -96,9 +97,15 @@ export function edgeTintCss(edge: ScrollEdge, stops: ReadonlyArray<readonly [num
 const blurCss = (px: number, mask: string): string =>
   `-webkit-backdrop-filter: blur(${px}px); backdrop-filter: blur(${px}px); -webkit-mask-image: ${mask}; mask-image: ${mask};`
 
-/** Glass: the phone's layer, [blur, solid until %, clear at %] from the bar. */
+/** Glass: the one blur, read from the band tokens. */
+const leanLayer = (edge: ScrollEdge): string => {
+  const mask = bandBlurMask(fromBar(edge), ON)
+  return `${GLASS} ${band(edge)} > .k2-edge-blur-1 { -webkit-backdrop-filter: ${BAND_BLUR_FILTER}; backdrop-filter: ${BAND_BLUR_FILTER}; -webkit-mask-image: ${mask}; mask-image: ${mask}; }`
+}
+
+/** Classic (dev's comparison switch): the phone's layer, [blur, solid until %, clear at %] from the bar. */
 const glassLayer = (edge: ScrollEdge, [px, solid, clear]: readonly [number, number, number], n: number): string =>
-  `${GLASS} ${band(edge)} > .k2-edge-blur-${n + 1} { ${blurCss(px, `linear-gradient(${fromBar(edge)}, ${ON} 0%, ${ON} ${solid}%, transparent ${clear}%)`)} }`
+  `${GLASS_CLASSIC} ${band(edge)} > .k2-edge-blur-${n + 1} { ${blurCss(px, `linear-gradient(${fromBar(edge)}, ${ON} 0%, ${ON} ${solid}%, transparent ${clear}%)`)} }`
 
 const BLUR_SPANS = `${FRAME} > [data-scroll-edge] > [data-edge-blur]`
 
@@ -112,6 +119,7 @@ ${FRAME}[data-edge-bottom-height] > [data-scroll-edge="bottom"] { height: var(${
 ${FRAME}[data-edge-top="1"] > [data-scroll-edge="top"], ${FRAME}[data-edge-bottom="1"] > [data-scroll-edge="bottom"] { visibility: visible; }
 ${FRAME} > [data-scroll-edge] > span { position: absolute; inset: 0; pointer-events: none; }
 ${EDGES.map((e) => `${band(e)} > .k2-edge-tint { ${edgeTintCss(e, SCRIM_TINT_STOPS)} }`).join('\n')}
+${EDGES.map(leanLayer).join('\n')}
 ${EDGES.map((e) => GLASS_BLUR_LAYERS.map((l, i) => glassLayer(e, l, i)).join('\n')).join('\n')}
 ${EDGES.map((e) => `${GLASS} ${band(e)} > .k2-edge-tint { ${edgeTintCss(e, GLASS_TINT_STOPS)} }`).join('\n')}
 ${EDGES.map((e) => `${GLASS} ${FRAME}[data-edge-heavy] > [data-scroll-edge="${e}"] > .k2-edge-tint { ${edgeTintCss(e, GLASS_TINT_STOPS_TILE)} }`).join('\n')}
@@ -169,7 +177,7 @@ export function useScrollEdges(
 export function ScrollEdgeFade({ edge }: { edge: ScrollEdge }): JSX.Element {
   return (
     <div data-scroll-edge={edge} aria-hidden="true">
-      {GLASS_BLUR_LAYERS.map((_, i) => (
+      {Array.from({ length: BAND_BLUR_LAYER_COUNT }, (_, i) => (
         <span key={i} className={`k2-edge-blur-${i + 1}`} data-edge-blur="" />
       ))}
       <span className="k2-edge-tint" />

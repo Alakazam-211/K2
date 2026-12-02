@@ -37,6 +37,7 @@ import { daemonCliGet } from '@/lib/daemon-cli'
 import { playCompletionSound, type ChimeProject } from '@/lib/completion-sound'
 import { asArray } from '@/lib/as-array'
 import { perfCount } from '@/lib/perf/perf-count'
+import { rowWithAgentName, rowsOfWorkspace, sameWorkspace } from '@/stores/activity-index'
 import type { ServerScope } from '@/kessel/server-scope'
 import {
   onActivityChanged,
@@ -157,9 +158,9 @@ export const ZERO_COUNTS: Readonly<ActivityRowCounts> = Object.freeze({ subagent
  *  working, monitoring or waiting only (an idle session keeps its finished
  *  turn's numbers; they are not "now"). Rows from an older server carry no
  *  `counts` and add nothing. */
-function liveCounts(state: Pick<ScopeActivity, 'rows'>, match: (row: ActivityRow) => boolean): ActivityRowCounts {
+function liveCounts(rows: Iterable<ActivityRow>, match: (row: ActivityRow) => boolean = () => true): ActivityRowCounts {
   const out = { subagents: 0, tools: 0, commands: 0 }
-  for (const row of state.rows.values()) {
+  for (const row of rows) {
     if (!row.counts || !isLiveDisplay(row.display) || !match(row)) continue
     out.subagents += row.counts.subagents
     out.tools += row.counts.tools
@@ -175,18 +176,12 @@ export function workspaceCounts(
   state: Pick<ScopeActivity, 'rows'>,
   ref: { projectId?: string | null; path?: string | null },
 ): ActivityRowCounts {
-  const id = ref.projectId
-  if (id && [...state.rows.values()].some((r) => r.projectId === id)) {
-    return liveCounts(state, (r) => r.projectId === id)
-  }
-  const path = ref.path
-  if (!path) return { ...ZERO_COUNTS }
-  return liveCounts(state, (r) => !r.projectId && r.workspacePath === path)
+  return liveCounts(rowsOfWorkspace(state.rows, ref))
 }
 
 /** The live counts of the rows under `root` (an open room's Home row). */
 export function countsUnderRoot(state: Pick<ScopeActivity, 'rows'>, root: string): ActivityRowCounts {
-  return liveCounts(state, (r) => !!r.workspacePath && pathUnderRoot(r.workspacePath, root))
+  return liveCounts(state.rows.values(), (r) => !!r.workspacePath && pathUnderRoot(r.workspacePath, root))
 }
 
 /** The v2 `agent_name` a terminal tab spawns or attaches under (the
@@ -199,8 +194,7 @@ export function agentNameForTerminal(data: { terminalId: string; attachAgentName
  *  agent name is its project id (A36). */
 export function rowForAgentName(state: Pick<ScopeActivity, 'rows'>, agentName: string): ActivityRow | null {
   if (!agentName) return null
-  for (const row of state.rows.values()) if (row.agentName === agentName) return row
-  return null
+  return rowWithAgentName(state.rows, agentName)
 }
 
 /** The row a terminal tab shows (RL10): by its v2 `sessionId`, which the tab
@@ -289,12 +283,7 @@ export function workspaceRowWith(
   ref: { projectId?: string | null; path?: string | null },
   display: ActivityDisplay,
 ): ActivityRow | null {
-  const id = ref.projectId
-  const byId = id ? [...state.rows.values()].some((r) => r.projectId === id) : false
-  for (const r of state.rows.values()) {
-    if (r.display !== display) continue
-    if (byId ? r.projectId === id : !r.projectId && !!ref.path && r.workspacePath === ref.path) return r
-  }
+  for (const r of rowsOfWorkspace(state.rows, ref)) if (r.display === display) return r
   return null
 }
 
@@ -636,9 +625,15 @@ function serverHasDaemonActivity(engine: Engine): boolean {
   return storeFor(engine.scope.id).getState().supported || engine.scope.serverSupports('daemon-activity')
 }
 
-function rollupMap(list: readonly ActivityWorkspace[]): Map<string, ActivityWorkspace> {
+/** Rollups by key. One that says the same as its `held` twin keeps the
+ *  held object, so a row that reads it doesn't redraw. */
+function rollupMap(list: readonly ActivityWorkspace[], held?: ReadonlyMap<string, ActivityWorkspace>): Map<string, ActivityWorkspace> {
   const out = new Map<string, ActivityWorkspace>()
-  for (const w of list) out.set(workspaceKey(w.projectId, w.workspacePath), w)
+  for (const w of list) {
+    const key = workspaceKey(w.projectId, w.workspacePath)
+    const h = held?.get(key)
+    out.set(key, h && sameWorkspace(h, w) ? h : w)
+  }
   return out
 }
 
@@ -665,7 +660,7 @@ function applySnapshot(engine: Engine, snap: ActivitySnapshot): void {
     seq: snap.seq,
     skewMs: snap.serverNow - Date.now(),
     rows,
-    workspaces: rollupMap(asArray<ActivityWorkspace>(snap.workspaces)),
+    workspaces: rollupMap(asArray<ActivityWorkspace>(snap.workspaces), storeFor(scopeId).getState().workspaces),
   })
 }
 
@@ -686,9 +681,15 @@ function applyFrame(engine: Engine, e: ActivityChangedEvent): void {
   if (e.row) rows.set(e.row.sessionId, e.row)
   let workspaces = st.workspaces
   if (e.workspace) {
-    const next = new Map(workspaces)
-    next.set(workspaceKey(e.workspace.projectId, e.workspace.workspacePath), e.workspace)
-    workspaces = next
+    // A rollup that says the same as the one held keeps the held object
+    // (and map), so nothing that reads it redraws.
+    const key = workspaceKey(e.workspace.projectId, e.workspace.workspacePath)
+    const held = workspaces.get(key)
+    if (!held || !sameWorkspace(held, e.workspace)) {
+      const next = new Map(workspaces)
+      next.set(key, e.workspace)
+      workspaces = next
+    }
   }
   store.setState({ rows, workspaces, seq: e.seq })
   perfCount('activity.update')
@@ -969,7 +970,7 @@ export function __seedActivityForTests(
 ): void {
   const patch: Partial<ScopeActivity> = {}
   if (seed.rows) patch.rows = new Map(seed.rows.map((r) => [r.sessionId, r]))
-  if (seed.workspaces) patch.workspaces = rollupMap(seed.workspaces)
+  if (seed.workspaces) patch.workspaces = rollupMap(seed.workspaces, storeFor(scope.id).getState().workspaces)
   if (seed.unseenDone) patch.unseenDone = seed.unseenDone
   if (seed.supported !== undefined) patch.supported = seed.supported
   storeFor(scope.id).setState(patch)

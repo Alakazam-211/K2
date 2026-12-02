@@ -93,6 +93,7 @@ import {
   NOTIFY_DEBOUNCE_MS,
   SPAWN_GRACE_MS,
   __resetActivityForTests,
+  __seedActivityForTests,
   activityStore,
   agentHasUnseen,
   attachActivity,
@@ -110,6 +111,8 @@ import {
   terminalDisplay,
   workspaceCounts,
   workspaceDisplay,
+  workspaceRollup,
+  workspaceRowWith,
   type ActivityToaster,
 } from './activity'
 import { LEGACY_SCREEN_GRACE_MS } from './activity-legacy'
@@ -844,5 +847,61 @@ describe('Active (T-S5f, RL12/A33)', () => {
     for (let seq = 2; seq < 8; seq++) emit(frame(seq, row('s1', seq % 2 === 0 ? 'working' : 'idle')))
     expect(mustRow('s1').display).toBe('idle')
     expect(daemonCliPost).not.toHaveBeenCalled()
+  })
+})
+
+describe('updates that restate a rollup change nothing (smooth typing)', () => {
+  it('an identical rollup keeps the held object and map, and no rollup reader is told', async () => {
+    snapshots.push(snap(1, [row('s1', 'working')]))
+    attachActivity(SCOPE)
+    await settle()
+    const heldMap = state().workspaces
+    const held = workspaceRollup(state(), { projectId: 'p1' })
+    expect(held).not.toBeNull()
+    let rollupChanges = 0
+    const unsub = activityStore(SCOPE).subscribe((s, prev) => {
+      if (s.workspaces !== prev.workspaces) rollupChanges += 1
+    })
+    // Ten frames: fresh evidence on the row, the same rollup (a new object).
+    for (let seq = 2; seq < 12; seq++) emit(frame(seq, row('s1', 'working', { evidenceAt: seq, rev: seq })))
+    expect(state().workspaces).toBe(heldMap)
+    expect(workspaceRollup(state(), { projectId: 'p1' })).toBe(held)
+    expect(rollupChanges).toBe(0)
+    // A rollup that says something new replaces it.
+    emit(frame(12, row('s1', 'waiting', { rev: 12 })))
+    expect(rollupChanges).toBe(1)
+    expect(workspaceRollup(state(), { projectId: 'p1' })?.display).toBe('waiting')
+    unsub()
+  })
+
+  it('a snapshot that restates a rollup keeps the held object', async () => {
+    snapshots.push(snap(1, [row('s1', 'working')]))
+    attachActivity(SCOPE)
+    await settle()
+    const held = workspaceRollup(state(), { projectId: 'p1' })
+    snapshots.push(snap(1, [row('s1', 'working', { evidenceAt: 9 })], 'inst-2'))
+    hello('inst-2')
+    await settle()
+    expect(state().instanceId).toBe('inst-2')
+    expect(workspaceRollup(state(), { projectId: 'p1' })).toBe(held)
+  })
+
+  it('workspace rows: by project id first, else rows with no project at the path, in map order', () => {
+    __seedActivityForTests(SCOPE, {
+      rows: [
+        row('a', 'working', { projectId: null, workspacePath: '/bare' }),
+        row('b', 'waiting', { projectId: 'p9', workspacePath: '/bare' }),
+        row('c', 'working', { projectId: null, workspacePath: '/bare', reason: 'thinking' }),
+      ],
+    })
+    expect(workspaceRowWith(state(), { projectId: 'p9', path: '/bare' }, 'waiting')?.sessionId).toBe('b')
+    expect(workspaceRowWith(state(), { projectId: 'p9', path: '/bare' }, 'working')).toBeNull()
+    expect(workspaceRowWith(state(), { projectId: 'nope', path: '/bare' }, 'working')?.sessionId).toBe('a')
+    expect(workspaceRowWith(state(), { projectId: null, path: null }, 'working')).toBeNull()
+    expect(rowForAgentName(state(), 'tab-c')?.sessionId).toBe('c')
+    // The lookups follow each new rows map.
+    __seedActivityForTests(SCOPE, { rows: [row('c', 'idle', { projectId: null, workspacePath: '/bare' })] })
+    expect(workspaceRowWith(state(), { projectId: 'nope', path: '/bare' }, 'working')).toBeNull()
+    expect(rowForAgentName(state(), 'tab-a')).toBeNull()
   })
 })

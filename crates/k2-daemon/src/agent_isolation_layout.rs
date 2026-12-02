@@ -135,6 +135,9 @@ impl Host for Live {
         crate::agent_isolation::install_scope_caller();
         crate::agent_isolation::refresh_terminal_devices(&crate::root_helper::state());
         k2_core::log_debug!("[agents] the owner turned scopes on: the root helper places each new agent session, job run and service in its own scope");
+        // The kernel checks' default (on where the server supports them and
+        // an agent's folder fence is on), now that scopes are placed.
+        crate::agent_isolation_kernel::default_on_change();
     }
 
     fn stop_placing(&self) {
@@ -609,7 +612,7 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             // Fenced sessions' terminal devices: the device rule on their
             // scopes (protocol 22, with scopes placed) or the shared mode.
             "terminals": host.terminals(layout.as_ref()),
-            // The kernel checks (experimental): computed from the state.
+            // The kernel checks: computed from the state.
             "kernelChecks": crate::agent_isolation_kernel::row_now(layout.as_ref()),
             "layout": layout,
             "layoutError": layout_error,

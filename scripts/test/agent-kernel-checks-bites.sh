@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Agent Isolation kernel checks (root helper protocol 23, experimental and
-# off by default): the bites. Each one breaks one piece of wiring, runs the
-# tests that pin it, and expects them to FAIL; then the file is put back.
+# Agent Isolation kernel checks (root helper protocol 23; on by default where
+# the server supports them and the folder fence is on): the bites. Each one
+# breaks one piece of wiring, runs the tests that pin it, and expects them to
+# FAIL; then the file is put back.
 # Run on a Linux compute node from a clean checkout:
 #   bash scripts/test/agent-kernel-checks-bites.sh
 # BITES=<regex> runs only the bites whose name matches it (grep -E: "^proto",
-# "^root", "^daemon (T-S5|T-S13)", "^core").
+# "^root", "^daemon (T-S5|T-S13)", "^core", "^(root|daemon) default:").
 # The log's first and last lines name the commit (git, or K2_BITES_COMMIT
 # where the checkout has no .git).
 # A bite's <old> may hold several edits, separated by a line "|||" in both
@@ -288,8 +289,8 @@ bite "daemon T-K13: no log line for a disagreement" "$K" \
     '(grew > 999_999).then(|| format!(' \
     "a_disagreement_is_one_log_line" k2-daemon
 bite "daemon T-S7: a fixed sentence" "$K" \
-    '"message": format!("{ROW}: on; adds checks."), "lines": lines })' \
-    '"message": format!("{ROW}: on; adds checks."), "lines": ["the checks run for every fenced session"] })' \
+    '"message": format!("{ROW}: {on}; adds checks."), "lines": lines })' \
+    '"message": format!("{ROW}: {on}; adds checks."), "lines": ["the checks run for every fenced session"] })' \
     "the_row_names_exactly_the_state" k2-daemon
 bite "daemon T-K11 (M8): a hook socket bind not listed" crates/k2-daemon/src/cell_uds.rs \
     '        crate::agent_isolation_kernel::allow_session_hook(&session_id.to_string());' \
@@ -335,6 +336,91 @@ bite "daemon F2: a session end releases nothing" crates/k2-daemon/src/session_to
     '        crate::agent_isolation_kernel::release_hook_for(&ws, &sid);' \
     '        let _ = (&ws, &sid);' \
     "a_session_end_releases_its_listed_sockets" k2-daemon
+
+# The default (0.46.20): on where the marker is, agent scopes are placed and
+# an agent's folder fence is on; the owner's off (the helper's ownerOff) wins.
+bite "root default: disable doesn't record the owner's off" "$H" \
+    '    s.owner_off = true;
+    s.reason = None;
+    write_state(ctx, &s)?;' \
+    '    s.reason = None;
+    write_state(ctx, &s)?;' \
+    "the_owners_off_is_recorded_and_the_owners_on_clears_it" k2-root-helper
+bite "root default: enable keeps the owner's off" "$H" \
+    '    s.on = true;
+    s.owner_off = false;' \
+    '    s.on = true;' \
+    "the_owners_off_is_recorded_and_the_owners_on_clears_it" k2-root-helper
+bite "root default: badge-unload doesn't record the owner's off" "$H" \
+    '    s.owner_off = true;
+    s.reason = None;
+    let written = write_state(ctx, &s);' \
+    '    s.reason = None;
+    let written = write_state(ctx, &s);' \
+    "the_owners_off_is_recorded_and_the_owners_on_clears_it" k2-root-helper
+bite "root default: status doesn't say the owner's off" "$H" \
+    '        owner_off: s.owner_off,' \
+    '        owner_off: false,' \
+    "the_owners_off_is_recorded_and_the_owners_on_clears_it" k2-root-helper
+bite "root default: the owner's off left out of the answer" "$M" \
+    '    #[serde(default)]
+    pub owner_off: bool,' \
+    '    #[serde(default, skip)]
+    pub owner_off: bool,' \
+    "status_always_says_the_owners_off" k2-root-proto
+bite "daemon default: the default ignores the marker" "$K" \
+    '    let available = st["available"].as_bool() == Some(true);' \
+    '    let available = true;' \
+    "without_the_marker_the_default_enables_nothing" k2-daemon
+bite "daemon default: the owner's off doesn't win" "$K" \
+    '    let not_owner_off = st["ownerOff"].as_bool() == Some(false);' \
+    '    let not_owner_off = true;' \
+    "the_owners_off_wins_over_the_default" k2-daemon
+bite "daemon default: no agent scopes needed" "$K" \
+    '    if !(default_allowed(st) && host.scopes_on() && host.fenced_agents()) {' \
+    '    if !(default_allowed(st) && host.fenced_agents()) {' \
+    "without_agent_scopes_or_a_fenced_agent_there_is_no_default" k2-daemon
+bite "daemon default: no fenced agent needed" "$K" \
+    '    if !(default_allowed(st) && host.scopes_on() && host.fenced_agents()) {' \
+    '    if !(default_allowed(st) && host.scopes_on()) {' \
+    "without_agent_scopes_or_a_fenced_agent_there_is_no_default" k2-daemon
+bite "daemon default: boot never applies it" "$K" \
+    '    let st = default_enable(host, &st).unwrap_or(st);' \
+    '' \
+    "the_default_turns_the_checks_on_where_the_marker_scopes_and_a_fence_are" k2-daemon
+bite "daemon default: the layout or a fence's on enables without loading" "$K" \
+    '    let loaded = host.badge("load");' \
+    '    let loaded: Result<Value, String> = Err("not asked".into());' \
+    "the_layout_or_a_fence_turning_on_applies_the_default" k2-daemon
+bite "daemon default: the notice on every boot" "$K" \
+    '    if !r.on_by_default || r.notice_sent_at.is_some() {' \
+    '    if !r.on_by_default {' \
+    "the_owner_notice_goes_once_per_server" k2-daemon
+bite "daemon default: the notice before a load passes" "$K" \
+    '    if last["loaded"].as_bool() != Some(true) || last["on"].as_bool() != Some(true) {' \
+    '    if last["on"].as_bool() != Some(true) {' \
+    "a_failed_load_time_test_after_the_default_leaves_the_reason_and_no_notice" k2-daemon
+bite "daemon default: the row never says on by default" "$K" \
+    '    let on = if f.by_default { "on by default" } else { "on" };' \
+    '    let on = "on";' \
+    "the_default_turns_the_checks_on_where_the_marker_scopes_and_a_fence_are|a_failed_load_time_test_after_the_default" k2-daemon
+bite "daemon default: the owner's on stays the default's" "$K" \
+    "    // The owner's on: the checks are the owner's now, not the default's.
+    mark_default(false);" \
+    '' \
+    "the_owners_off_wins_over_the_default_and_the_owners_on_clears_it" k2-daemon
+bite "daemon default: the owner's off row says plain off" "$K" \
+    "            Some(st) if st.owner_off => format!(\"{ROW}: off (the owner turned them off).\")," \
+    '' \
+    "the_owners_off_wins_over_the_default" k2-daemon
+bite "daemon default: the layout's on doesn't apply it" crates/k2-daemon/src/agent_isolation_layout.rs \
+    '        crate::agent_isolation_kernel::default_on_change();' \
+    '' \
+    "the_layout_or_a_fence_turning_on_applies_the_default" k2-daemon
+bite "daemon default: a fence's on doesn't apply it" crates/k2-daemon/src/sidecar_routes.rs \
+    '        crate::agent_isolation_kernel::default_on_change();' \
+    '' \
+    "the_layout_or_a_fence_turning_on_applies_the_default" k2-daemon
 
 echo "kernel checks bites: $pass caught, $fail not (commit $commit)"
 [ "$fail" -eq 0 ]

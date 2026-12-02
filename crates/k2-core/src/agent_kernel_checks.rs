@@ -1,6 +1,8 @@
-//! Agent Isolation kernel checks (experimental, off by default): the owner's
-//! setting, whether the daemon asks root to enrol a new scope (the `badge`
-//! flag on `agents scope … fenced devices`), and what each placement got.
+//! Agent Isolation kernel checks (on by default where the server supports
+//! them and the folder fence is on): the owner's setting, the daemon's
+//! record of the default ([`DefaultRecord`]), whether the daemon asks root
+//! to enrol a new scope (the `badge` flag on `agents scope … fenced
+//! devices`), and what each placement got.
 //!
 //! The setting lives in its own file (`~/.k2/agent-kernel-checks.json`),
 //! written only by the daemon's kernel-checks route after the owner's own
@@ -50,6 +52,52 @@ pub fn set_owner_on(on: bool, by: &str) -> Result<(), String> {
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("chmod {}: {e}", tmp.display()))?;
     }
     std::fs::rename(&tmp, &path).map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), path.display()))
+}
+
+/// The daemon's record of the default, under `~/.k2`.
+pub const DEFAULT_FILE: &str = "agent-kernel-checks-default.json";
+
+/// The daemon's record of the default: whether the default turned the
+/// checks on (the status row then says "on by default") and when the one
+/// owner notice went. It decides nothing: whether the checks are on
+/// follows the root helper's record, and the owner's off is the helper's
+/// `ownerOff`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultRecord {
+    /// The default turned the checks on, and the owner hasn't turned them
+    /// on or off since.
+    #[serde(default)]
+    pub on_by_default: bool,
+    /// Unix seconds the owner notice was filed (once per server).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice_sent_at: Option<u64>,
+}
+
+fn default_path() -> std::path::PathBuf {
+    crate::paths::k2_home().join(DEFAULT_FILE)
+}
+
+/// The record (empty with no file or an unreadable one).
+pub fn default_record() -> DefaultRecord {
+    std::fs::read_to_string(default_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Write the record (a temporary file and a rename, mode 0600).
+pub fn set_default_record(r: &DefaultRecord) -> Result<(), String> {
+    let path = default_path();
+    let text = serde_json::to_vec(r).map_err(|e| format!("encode {}: {e}", path.display()))?;
+    crate::fs_atomic::atomic_write_mode(&path, &text, 0o600).map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+/// Mark (or clear) "on by default", keeping when the notice went.
+pub fn set_on_by_default(on: bool) -> Result<(), String> {
+    let mut r = default_record();
+    if r.on_by_default == on {
+        return Ok(());
+    }
+    r.on_by_default = on;
+    set_default_record(&r)
 }
 
 /// Set by the daemon: the root helper serves the checks (protocol 23 and

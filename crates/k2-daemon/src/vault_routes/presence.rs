@@ -85,7 +85,7 @@ pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desk
 /// [`ISOLATION_LAYOUT_BINDING`]. The owner token or an owner login.
 pub const ISOLATION_LAYOUT: &str = "isolation-layout";
 pub const ISOLATION_LAYOUT_BINDING: &str = "layout:on";
-/// Agent Isolation kernel checks (experimental): turning them on or off
+/// Agent Isolation kernel checks: turning them on or off
 /// (`k2 agent isolation kernel on|off`); `secretId` =
 /// [`KERNEL_CHECKS_BINDING`]. The owner token or an owner login. Its own
 /// action and binding: a layout token never works for it.
@@ -136,7 +136,7 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
             None => format!("add a {PN} vault backup key"),
         },
         ISOLATION_LAYOUT => "turn on a root-owned scope for every agent session on this server".into(),
-        KERNEL_CHECKS => "turn the experimental kernel checks for agent sessions on or off on this server".into(),
+        KERNEL_CHECKS => "turn the kernel checks for agent sessions on or off on this server".into(),
         _ => {
             if let Some(u) = s.strip_prefix("role:") {
                 format!("make login {u} an owner of this server")

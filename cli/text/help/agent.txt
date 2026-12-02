@@ -25,7 +25,7 @@ COMMANDS
                           "Manage chat and voice" for that workspace's agent (the owner or an admin)
   isolation <ws> fence|off  The agent's folder fence (Linux; off by default; the owner's switch)
   isolation layout on|off|status  A root-owned scope for every agent session (Linux; the owner's)
-  isolation kernel on|off|status  Experimental; adds checks; off by default; not available on every server
+  isolation kernel on|off|status  Kernel checks for fenced agents (Linux; on by default where supported)
   whois <pid>             Which agent owns a process (owner only; Linux)
   context <subcommand>    Manage the always-on AGENTS.md context stack (layers)
   team [served|link|unlink]  Team links: who serves this agent, who it serves (agents read their own)

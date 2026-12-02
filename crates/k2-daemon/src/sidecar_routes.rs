@@ -1848,6 +1848,11 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
         "cli",
     ));
     k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncProjects, serde_json::Value::Null);
+    if on {
+        // The kernel checks' default (on where the server supports them and
+        // agent scopes are placed), now that this agent's fence is on.
+        crate::agent_isolation_kernel::default_on_change();
+    }
     Ok((
         serde_json::json!({
             "ok": true,

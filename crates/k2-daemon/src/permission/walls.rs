@@ -2142,7 +2142,7 @@ mod tests {
         assert_eq!((p["requestable"].as_bool(), p["where"].as_str()), (Some(false), Some(POSTAL_OTHER_WHERE)), "{p}");
     }
 
-    /// The kernel checks (experimental): no card turns them on or off.
+    /// The kernel checks: no card turns them on or off.
     #[test]
     fn no_card_turns_the_kernel_checks_on_or_off() {
         for mode in ["on", "off"] {

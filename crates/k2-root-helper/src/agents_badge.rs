@@ -1,12 +1,17 @@
 //! `agents badge …`, protocol 23 (`namespaces.agentbadge`,
 //! `k2_root_proto::agent_badge`): the kernel checks for enrolled fenced
-//! scopes. Experimental, off by default, available only where our
-//! provisioning placed the marker.
+//! scopes. Available only where our provisioning placed the marker; there
+//! the daemon turns them on by default once the folder fence is on for an
+//! agent in the agent scopes, unless the owner turned them off.
 //!
-//! - `enable` (needs the marker): the state file says on. Loads nothing.
-//! - `disable`: unloads everything (every `k2b_dev` copy under the agent
-//!   slices, the links, the pins), then writes off. Never refused.
-//! - `status`: what is on, loaded and counted. Always answers.
+//! - `enable` (needs the marker): the state file says on, and clears the
+//!   owner's off. Loads nothing.
+//! - `disable` (the owner's off): unloads everything (every `k2b_dev` copy
+//!   under the agent slices, the links, the pins), then writes off and
+//!   records the owner's off (`ownerOff`: the daemon's default never turns
+//!   the checks back on). Never refused.
+//! - `status`: what is on, loaded and counted, and the owner's off. Always
+//!   answers.
 //! - `load` (needs the marker and the state on): checks the kernel, makes
 //!   the maps, loads the five programs from their pinned objects, attaches
 //!   the taggers and the socket hooks, pins them, runs the load-time test.
@@ -24,7 +29,8 @@
 //!   device rule. Never refuses the scope: anything off answers
 //!   `badge: off: <reason>` and the scope runs with the device rule only.
 //! - `k2-root-helper badge-unload` ([`root_unload`]): real uid 0 only (a
-//!   root shell, not the daemon's sudo rule); only unloads.
+//!   root shell, not the daemon's sudo rule); only unloads, and records the
+//!   owner's off as `disable` does.
 //!
 //! Every badge verb first reconciles: the state off with pins present means
 //! clean up.
@@ -228,6 +234,11 @@ pub struct State {
     /// another socket (the session ended).
     #[serde(default)]
     pub session_hooks: BTreeMap<String, String>,
+    /// The owner turned the checks off (`disable`, or `badge-unload` from a
+    /// root shell); `enable` clears it. The daemon's default (on where the
+    /// marker is and the folder fence is on) never enables while it is set.
+    #[serde(default)]
+    pub owner_off: bool,
 }
 
 fn now() -> u64 {
@@ -344,6 +355,7 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         unknown_copies: s.unknown_copies,
         outside_copies: s.outside_copies,
         session_checks_passed: s.session_checks_passed,
+        owner_off: s.owner_off,
         ..Status::default()
     };
     if let (Some(l), true, Ok(h)) = (&s.loaded, loaded, ctx.badge.health(ctx)) {
@@ -465,16 +477,18 @@ fn badge_off() -> Fail {
 fn enable(ctx: &Ctx, mut s: State) -> HResult<J> {
     marker(ctx).map_err(not_available)?;
     s.on = true;
+    s.owner_off = false;
     s.at = Some(now());
     write_state(ctx, &s)?;
     Ok(answer(ctx, &s, json!({})))
 }
 
-/// Unload first, then write off (a crash between leaves the state on with
-/// nothing pinned, which the next verb reconciles).
+/// Unload first, then write off and the owner's off (a crash between leaves
+/// the state on with nothing pinned, which the next verb reconciles).
 fn disable(ctx: &Ctx, mut s: State) -> HResult<J> {
     let u = unload_as_off(ctx, &mut s, None);
     s.on = false;
+    s.owner_off = true;
     s.reason = None;
     write_state(ctx, &s)?;
     Ok(answer(ctx, &s, json!({ "detached": u.detached, "left": u.left })))
@@ -847,6 +861,9 @@ pub fn root_unload(ctx: &Ctx) -> crate::Outcome {
     let mut s = read_state(ctx);
     let u = unload_as_off(ctx, &mut s, None);
     s.on = false;
+    // A root shell's off is the owner's off: the daemon's default never
+    // turns the checks back on (only the owner's on does).
+    s.owner_off = true;
     s.reason = None;
     let written = write_state(ctx, &s);
     let j = json!({ "ok": written.is_ok(), "lock": if lock.is_ok() { "held" } else { "busy" }, "detached": u.detached, "unknownCopies": u.unknown, "outsideCopies": u.outside, "copies": u.copies, "left": u.left, "errors": u.errors });

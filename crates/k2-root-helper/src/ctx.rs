@@ -419,7 +419,7 @@ pub struct Ctx {
     pub audit: Box<dyn AuditSink>,
     /// Fenced scopes' terminal device program (protocol 22).
     pub devices: Box<dyn Devices>,
-    /// The kernel checks (protocol 23, experimental, off by default).
+    /// The kernel checks (protocol 23; where the marker is, on by default once an agent is fenced).
     pub badge: Box<dyn crate::agents_badge::Badge>,
     /// Bytes for stdout (JSON, or the 32-byte KEK).
     pub out: RefCell<Vec<u8>>,

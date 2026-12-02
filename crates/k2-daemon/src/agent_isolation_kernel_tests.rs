@@ -18,10 +18,14 @@ struct Stub {
     errs: HashMap<&'static str, String>,
     calls: RefCell<Vec<String>>,
     scopes: bool,
+    /// At least one agent has its folder fence on.
+    fenced: bool,
+    /// The owner notices filed: (title, body).
+    notices: RefCell<Vec<(String, String)>>,
 }
 
 fn st(available: bool, on: bool, loaded: bool) -> Value {
-    json!({ "ok": true, "available": available, "on": on, "loaded": loaded, "enrolled": 0, "disagreements": 0, "inbound": 0, "pastEnd": 0, "at": 1_800_000_000u64, "testPassedAt": 1_800_000_000u64 })
+    json!({ "ok": true, "available": available, "on": on, "loaded": loaded, "enrolled": 0, "disagreements": 0, "inbound": 0, "pastEnd": 0, "at": 1_800_000_000u64, "testPassedAt": 1_800_000_000u64, "ownerOff": false })
 }
 
 impl Stub {
@@ -35,10 +39,13 @@ impl Stub {
         let mut release = st(true, true, true);
         release["release"] = "dropped".into();
         answers.insert("release", release);
-        Stub { helper: Ok(()), answers, errs: HashMap::new(), calls: RefCell::new(Vec::new()), scopes: true }
+        Stub { helper: Ok(()), answers, errs: HashMap::new(), calls: RefCell::new(Vec::new()), scopes: true, fenced: false, notices: RefCell::new(Vec::new()) }
     }
     fn calls(&self) -> Vec<String> {
         self.calls.borrow().clone()
+    }
+    fn notices(&self) -> Vec<(String, String)> {
+        self.notices.borrow().clone()
     }
     fn answer(&self, verb: &str) -> Result<Value, String> {
         if let Some(e) = self.errs.get(verb) {
@@ -71,6 +78,12 @@ impl Host for Stub {
     }
     fn layout(&self) -> Option<Value> {
         None
+    }
+    fn fenced_agents(&self) -> bool {
+        self.fenced
+    }
+    fn owner_notice(&self, title: &str, body: &str) {
+        self.notices.borrow_mut().push((title.to_string(), body.to_string()));
     }
 }
 
@@ -142,7 +155,7 @@ fn the_owner_turns_the_checks_on_with_this_computers_check() {
     assert!(kc::asking(), "loaded and on: new fenced sessions are asked for");
     assert_eq!(
         seam::last_prompt().as_deref(),
-        Some(format!("{}: turn the experimental kernel checks for agent sessions on or off on this server", k2_core::brand::PRODUCT_NAME).as_str())
+        Some(format!("{}: turn the kernel checks for agent sessions on or off on this server", k2_core::brand::PRODUCT_NAME).as_str())
     );
     assert!(audit_outcomes().iter().any(|o| o == "off->on"), "{:?}", audit_outcomes());
     forget();
@@ -337,7 +350,7 @@ fn a_22_helper_gets_no_badge_verb_and_the_row_says_why() {
     assert!(host.calls().is_empty(), "{:?}", host.calls());
     let r = row(&Facts { setting_on: true, helper_why: host.helper.clone().err(), terminals: "device", socket: "enforce", ..Facts::default() });
     assert_eq!(r["state"], "not_in_use");
-    assert_eq!(r["message"], "Kernel checks (experimental): on, not in use: the root helper here is below protocol 23.");
+    assert_eq!(r["message"], "Kernel checks: on, not in use: the root helper here is below protocol 23.");
 }
 
 /// T-K13 (the daemon's half): a grown disagreement count is one line with
@@ -533,17 +546,17 @@ fn status_of(v: Value) -> Option<Status> {
 fn the_row_names_exactly_the_state() {
     let _serial = serial();
     let off = row(&Facts::default());
-    assert_eq!((off["state"].as_str(), off["message"].as_str()), (Some("off"), Some("Kernel checks (experimental): off.")));
+    assert_eq!((off["state"].as_str(), off["message"].as_str()), (Some("off"), Some("Kernel checks: off.")));
 
     let na = row(&Facts { setting_on: true, status: status_of(st(false, true, false)), ..Facts::default() });
-    assert_eq!(na["message"], "Kernel checks (experimental): not available on this server.");
+    assert_eq!(na["message"], "Kernel checks: not available on this server.");
 
     let mut failed = st(true, true, false);
     failed["reason"] = "recursion_miss".into();
     for (terminals, socket) in [("device", "enforce"), ("shared", "record"), ("device", "off"), ("shared", "unsupported")] {
         let r = row(&Facts { setting_on: true, status: status_of(failed.clone()), terminals, socket, ..Facts::default() });
         assert_eq!(r["state"], "not_in_use");
-        assert_eq!(r["message"], "Kernel checks (experimental): on, not in use: a program was skipped by the kernel's recursion guard at 2027-01-15T08:00:00Z.");
+        assert_eq!(r["message"], "Kernel checks: on, not in use: a program was skipped by the kernel's recursion guard at 2027-01-15T08:00:00Z.");
         assert_eq!(r["lines"][0], format!("now: the terminal rule {terminals}; the Unix-socket rule {socket}"));
     }
 
@@ -553,7 +566,7 @@ fn the_row_names_exactly_the_state() {
     locked["reason"] = "lockdown".into();
     let r = row(&Facts { setting_on: true, status: status_of(locked), terminals: "device", socket: "enforce", ..Facts::default() });
     assert_eq!(r["state"], "not_in_use");
-    assert_eq!(r["message"], "Kernel checks (experimental): on, not in use: kernel lockdown refuses tracing programs at 2027-01-15T08:00:00Z.");
+    assert_eq!(r["message"], "Kernel checks: on, not in use: kernel lockdown refuses tracing programs at 2027-01-15T08:00:00Z.");
     assert_eq!(r["lines"][0], "now: the terminal rule device; the Unix-socket rule enforce");
 
     let mut busy = st(true, true, true);
@@ -563,7 +576,7 @@ fn the_row_names_exactly_the_state() {
     without.insert("no terminal".to_string(), 1);
     let r = row(&Facts { setting_on: true, status: status_of(busy), terminals: "device", socket: "enforce", with: 4, without, ..Facts::default() });
     assert_eq!(r["state"], "in_use");
-    assert_eq!(r["message"], "Kernel checks (experimental): on; adds checks.");
+    assert_eq!(r["message"], "Kernel checks: on; adds checks.");
     let lines: Vec<&str> = r["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
     assert_eq!(
         lines,
@@ -684,4 +697,226 @@ fn after_a_restart_the_helpers_count_says_who_has_them() {
     assert_eq!(with, 2);
     assert_eq!(w2.get("no terminal"), Some(&1));
     assert!(w2.get(not_asked).is_none());
+}
+
+// ── the default (on where the server supports them and the fence is on) ─
+
+/// A stub where the default applies: the marker (available), agent scopes
+/// placed, an agent with its folder fence on; the helper's record off and
+/// not the owner's off.
+fn default_stub() -> Stub {
+    let mut host = Stub::new();
+    host.fenced = true;
+    host
+}
+
+/// The marker, agent scopes and a fenced agent: boot enables and loads,
+/// marks "on by default" and files the one owner notice. The setting file
+/// is neither read nor written for it.
+#[test]
+fn the_default_turns_the_checks_on_where_the_marker_scopes_and_a_fence_are() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let host = default_stub();
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status", "enable", "load"]);
+    assert!(kc::asking(), "loaded: new fenced sessions are asked for");
+    assert!(kc::default_record().on_by_default);
+    assert!(!kc::owner_on());
+    assert!(!k2_core::paths::k2_home().join(kc::CHOICE_FILE).exists(), "the owner's setting file is not the default's");
+    assert_eq!(host.notices(), [(NOTICE_TITLE.to_string(), notice_text())]);
+    assert_eq!(
+        notice_text(),
+        format!("Agents with the folder fence on can now open only their own terminals and Unix sockets (the kernel checks). Turn them off with {CLI_NAME} agent isolation kernel off; status: {CLI_NAME} agent isolation kernel status.")
+    );
+    assert_eq!(DEFAULT_LINE, "[agents] kernel checks: on by default (the folder fence is on; the server supports them)");
+    // The row says the default turned them on.
+    let r = row(&Facts { setting_on: true, by_default: true, status: status_of(st(true, true, true)), terminals: "device", socket: "enforce", ..Facts::default() });
+    assert_eq!(r["state"], "in_use");
+    assert_eq!(r["message"], "Kernel checks: on by default; adds checks.");
+    let r = row(&Facts { setting_on: true, status: status_of(st(true, true, true)), terminals: "device", socket: "enforce", ..Facts::default() });
+    assert_eq!(r["message"], "Kernel checks: on; adds checks.", "the owner's on");
+    forget();
+}
+
+/// Without the marker (a self-hosted server): no default enable, at boot
+/// or when the layout or a fence turns on; the row says not available. A
+/// helper below 23 gets no badge verb at all.
+#[test]
+fn without_the_marker_the_default_enables_nothing() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let mut host = default_stub();
+    host.answers.insert("status", st(false, false, false));
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert!(!default_with(&host));
+    assert_eq!(host.calls(), ["status", "status"]);
+    assert!(host.notices().is_empty());
+    assert!(!kc::asking());
+    assert!(!kc::default_record().on_by_default);
+    let r = row(&Facts { status: status_of(st(false, false, false)), ..Facts::default() });
+    assert_eq!((r["state"].as_str(), r["message"].as_str()), (Some("off"), Some("Kernel checks: off; not available on this server.")));
+    let mut host = default_stub();
+    host.helper = Err("the root helper here is below protocol 23".into());
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert!(!default_with(&host));
+    assert!(host.calls().is_empty(), "{:?}", host.calls());
+    forget();
+}
+
+/// Agent scopes off, or no agent with its folder fence on: no default.
+#[test]
+fn without_agent_scopes_or_a_fenced_agent_there_is_no_default() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    for (scopes, fenced) in [(false, true), (true, false), (false, false)] {
+        forget();
+        let mut host = Stub::new();
+        host.scopes = scopes;
+        host.fenced = fenced;
+        boot_with(&host, false, &[], &|_, _| Ok(()));
+        assert!(!default_with(&host));
+        assert_eq!(host.calls(), ["status", "status"], "scopes={scopes} fenced={fenced}");
+        assert!(!kc::asking());
+        assert!(host.notices().is_empty());
+    }
+    assert!(!kc::default_record().on_by_default);
+    forget();
+}
+
+/// A failed load-time test after the default's enable: today's behaviour
+/// (on, not loaded, nothing asked for) plus the reason in the row; no
+/// notice until a later load succeeds, and then exactly one.
+#[test]
+fn a_failed_load_time_test_after_the_default_leaves_the_reason_and_no_notice() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let mut host = default_stub();
+    let mut failed = st(true, true, false);
+    failed["reason"] = "load_time_test_failed".into();
+    host.answers.insert("load", failed.clone());
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status", "enable", "load"]);
+    assert!(!kc::asking(), "not loaded: no session is asked for");
+    assert!(host.notices().is_empty(), "not loaded: no notice");
+    assert_eq!(kc::default_record().notice_sent_at, None);
+    let r = row(&Facts { setting_on: true, by_default: kc::default_record().on_by_default, status: status_of(failed.clone()), terminals: "device", socket: "enforce", ..Facts::default() });
+    assert_eq!(r["state"], "not_in_use");
+    assert_eq!(r["message"], "Kernel checks: on by default, not in use: a load-time test row failed at 2027-01-15T08:00:00Z.");
+    assert_eq!(r["lines"][0], "now: the terminal rule device; the Unix-socket rule enforce");
+    // The next boot: the helper's record on, the load passes: the notice then.
+    let mut host = default_stub();
+    host.answers.insert("status", failed);
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status", "load"], "on already: no enable");
+    assert_eq!(host.notices().len(), 1);
+    forget();
+}
+
+/// The owner's off (the helper's `ownerOff`) wins: no default at boot or
+/// when the layout or a fence turns on, and the row says the owner turned
+/// them off. An answer that doesn't say it (an older helper): no default
+/// either. The owner's off and on (the route, as today) clear "on by
+/// default"; the helper's enable clears its `ownerOff`.
+#[test]
+fn the_owners_off_wins_over_the_default_and_the_owners_on_clears_it() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let mut host = default_stub();
+    let mut off = st(true, false, false);
+    off["ownerOff"] = true.into();
+    host.answers.insert("status", off.clone());
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert!(!default_with(&host));
+    assert_eq!(host.calls(), ["status", "status"]);
+    assert!(host.notices().is_empty());
+    let r = row(&Facts { status: status_of(off), ..Facts::default() });
+    assert_eq!(r["message"], "Kernel checks: off (the owner turned them off).");
+
+    let mut host = default_stub();
+    let mut older = st(true, false, false);
+    older.as_object_mut().expect("an object").remove("ownerOff");
+    host.answers.insert("status", older);
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status"], "an answer without ownerOff: no default");
+
+    // The owner's off after the default's on: disable, "on by default" cleared.
+    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
+    kc::set_on_by_default(true).unwrap();
+    let host = Stub::new();
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(host.calls(), ["disable"]);
+    assert!(!kc::default_record().on_by_default);
+    assert!(audit_outcomes().iter().any(|o| o == "on->off"), "the default's on was on: {:?}", audit_outcomes());
+    // The owner's on: enable (which clears the helper's ownerOff) and load.
+    kc::set_on_by_default(true).unwrap();
+    let host = Stub::new();
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(host.calls(), ["status", "enable", "load"]);
+    assert!(!kc::default_record().on_by_default, "the owner's on: the checks are the owner's");
+    assert!(kc::owner_on());
+    forget();
+}
+
+/// The owner notice goes once per server: a second boot files none, and
+/// neither does a later default (the helper's record back to off, not the
+/// owner's) or the layout or a fence turning on.
+#[test]
+fn the_owner_notice_goes_once_per_server() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let host = default_stub();
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.notices().len(), 1);
+    assert!(kc::default_record().notice_sent_at.is_some());
+
+    let mut host = default_stub();
+    host.answers.insert("status", st(true, true, true));
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status"], "on and loaded: nothing to do");
+    assert!(host.notices().is_empty(), "a second boot files none");
+
+    forget();
+    let host = default_stub();
+    boot_with(&host, false, &[], &|_, _| Ok(()));
+    assert_eq!(host.calls(), ["status", "enable", "load"]);
+    assert!(host.notices().is_empty(), "one notice per server");
+    let host = default_stub();
+    assert!(default_with(&host));
+    assert!(host.notices().is_empty());
+    forget();
+}
+
+/// The layout or a fence turning on applies the default (enable, load,
+/// the notice); already on, nothing. Both switches call it.
+#[test]
+fn the_layout_or_a_fence_turning_on_applies_the_default() {
+    let _serial = serial();
+    let _home = crate::test_support::TempHome::new();
+    forget();
+    let host = default_stub();
+    assert!(default_with(&host));
+    assert_eq!(host.calls(), ["status", "enable", "load"]);
+    assert!(kc::asking());
+    assert_eq!(host.notices().len(), 1);
+    let mut host = default_stub();
+    host.answers.insert("status", st(true, true, true));
+    assert!(!default_with(&host));
+    assert_eq!(host.calls(), ["status"]);
+
+    let layout = include_str!("agent_isolation_layout.rs");
+    let placing = layout.find("fn start_placing(&self, layout: &Value) {").expect("the layout's start");
+    assert!(layout[placing..].find("crate::agent_isolation_kernel::default_on_change();").is_some_and(|n| n < 1500), "the layout's on applies the default");
+    let side = include_str!("sidecar_routes.rs");
+    let fence = &side[side.find("fn set_fence(").expect("the fence switch")..];
+    let fence = &fence[..fence.find("\n}\n").expect("its end")];
+    assert!(fence.contains("crate::agent_isolation_kernel::default_on_change();"), "a fence's on applies the default");
+    forget();
 }

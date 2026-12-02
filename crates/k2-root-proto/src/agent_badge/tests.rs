@@ -657,6 +657,19 @@ fn status_serializes_numbers_and_keys_only() {
     assert_eq!(serde_json::from_value::<Status>(j).unwrap(), s);
 }
 
+/// The owner's off is always written (`ownerOff`, so the daemon can tell a
+/// helper that records it), and an older answer without it still reads.
+#[test]
+fn status_always_says_the_owners_off_and_older_answers_still_read() {
+    let j = serde_json::to_value(Status::default()).unwrap();
+    assert_eq!(j["ownerOff"], false, "{j}");
+    let j = serde_json::to_value(Status { owner_off: true, ..Status::default() }).unwrap();
+    assert_eq!(j["ownerOff"], true, "{j}");
+    let older = serde_json::json!({ "available": true, "on": false, "loaded": false, "enrolled": 0, "disagreements": 0, "inbound": 0, "pastEnd": 0 });
+    let s: Status = serde_json::from_value(older).unwrap();
+    assert!(!s.owner_off && s.available);
+}
+
 /// The scope level the programs take is the agent scopes' depth.
 #[test]
 fn agent_scopes_sit_at_level_3() {

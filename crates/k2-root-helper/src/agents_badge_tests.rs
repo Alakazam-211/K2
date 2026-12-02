@@ -1,5 +1,5 @@
 //! `agents badge` and the `badge` flag on `agents scope` (protocol 23, the
-//! kernel checks, experimental and off by default) over the temp root and
+//! kernel checks) over the temp root and
 //! the fake kernel side (`FakeBadge`): what is refused when off or not
 //! available, that `disable` never is, that failures unload and record a
 //! reason, the health checks, `allow`'s replacement, and that the flag
@@ -794,4 +794,57 @@ fn version_announces_agentbadge_at_protocol_23_or_later() {
     assert!(v["protocol"].as_u64() >= Some(u64::from(k2_root_proto::agent_badge::MIN_PROTOCOL)), "{v}");
     assert_eq!(v["namespaces"][k2_root_proto::agent_badge::NAMESPACE], true, "{v}");
     assert_eq!(v["namespaces"]["agentttys"], true, "additive");
+}
+
+// ── the owner's off (the daemon's default never overrides it) ──────────
+
+/// The owner's off is recorded: `disable` and `badge-unload` from a root
+/// shell set `ownerOff`, `enable` clears it, and status always says it
+/// (a fresh box: false, so the daemon's default may enable there). A
+/// failed load-time test leaves the checks on, not loaded, with the
+/// reason, and never sets the owner's off.
+#[test]
+fn the_owners_off_is_recorded_and_the_owners_on_clears_it() {
+    let t = scope_box(true);
+    marker_on(&t);
+    let st = json_of(&call_v(&t, &badge_argv(&["status"])));
+    assert_eq!((st["on"].clone(), st["ownerOff"].clone()), (false.into(), false.into()), "a fresh box says it: {st}");
+
+    // A failed load-time test: on, not loaded, the reason; not the owner's off.
+    ok(&call_v(&t, &badge_argv(&["enable"])));
+    badge(&t).load_fail = Some(Off::new(Reason::LoadTimeTestFailed, "test"));
+    let v = json_of(&call_v(&t, &badge_argv(&["load"])));
+    assert_eq!(
+        (v["on"].clone(), v["loaded"].clone(), v["reason"].clone(), v["ownerOff"].clone()),
+        (true.into(), false.into(), Reason::LoadTimeTestFailed.key().into(), false.into()),
+        "{v}"
+    );
+    badge(&t).load_fail = None;
+
+    // The owner's off.
+    let v = json_of(&call_v(&t, &badge_argv(&["disable"])));
+    assert_eq!((v["on"].clone(), v["ownerOff"].clone()), (false.into(), true.into()), "{v}");
+    assert!(read_state(&t.ctx).owner_off);
+    assert_eq!(json_of(&call_v(&t, &badge_argv(&["status"])))["ownerOff"], true);
+
+    // The owner's on clears it.
+    let v = json_of(&call_v(&t, &badge_argv(&["enable"])));
+    assert_eq!((v["on"].clone(), v["ownerOff"].clone()), (true.into(), false.into()), "{v}");
+    assert!(!read_state(&t.ctx).owner_off);
+
+    // A root shell's off is the owner's off too.
+    let t = loaded_box();
+    assert!(!read_state(&t.ctx).owner_off, "loaded by enable and load: not the owner's off");
+    // SAFETY: getuid has no preconditions.
+    let me = unsafe { libc::getuid() };
+    {
+        let mut p = t.procs.0.borrow_mut();
+        p.procs.insert(9000, P { exe: "/usr/bin/bash".into(), exe_owner: 0, ppid: 1, ruid: me, sid: 9000 });
+        p.procs.get_mut(&SUDO_PID).unwrap().ppid = 9000;
+    }
+    let o = t.call(&["badge-unload"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let s = read_state(&t.ctx);
+    assert!(!s.on && s.owner_off, "a root shell's off is recorded as the owner's off");
+    assert_eq!(json_of(&call_v(&t, &badge_argv(&["status"])))["ownerOff"], true);
 }

@@ -172,7 +172,8 @@ else:
 }
 
 # k2 agent isolation kernel on|off|status [--json]: the kernel checks
-# (experimental; off by default; not available on every server). on and off
+# (Linux; on by default where the folder fence is on and the server supports
+# them; the daemon applies the default). on and off
 # are the owner's, each with this computer's owner check: on a Mac or
 # Windows PC the daemon asks at once; otherwise it answers
 # vault_presence_required with the check to get, which is asked here (a
@@ -219,7 +220,7 @@ print((c.get("secretId") or "") if ok else "")')"
 import json, os, sys
 v = json.load(sys.stdin)
 r = v.get("row") if isinstance(v.get("row"), dict) else {}
-print(r.get("message") or "Kernel checks (experimental): no answer.")
+print(r.get("message") or "Kernel checks: no answer.")
 lines = r.get("lines") or []
 for l in lines:
     print("  %s" % l)

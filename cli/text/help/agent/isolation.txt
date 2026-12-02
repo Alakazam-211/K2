@@ -65,13 +65,29 @@ THE VAULT SOCKET
   program outside K2 that the socket takes for you. Steps that need the
   vault confirm still need you to approve them.
 
-KERNEL CHECKS
-  kernel on|off|status  Experimental; adds checks; off by default; not available on every server.
+KERNEL CHECKS (Linux only: not on macOS or Windows)
+  On by default where the folder fence is on for an agent in the agent
+  scopes and the server supports them (servers without that support stay
+  off). Small kernel programs, loaded by the root helper, add checks to
+  each fenced session: it opens only its own terminals, and connects only
+  to Unix sockets its own agent made or that are allowed for it. The
+  terminal device rule and the Unix-socket block keep running beside them.
+  kernel status  Whether they are in use, and why not when they aren't
+                 (the reason, such as a load-time test that failed).
+  kernel off     The owner turns them off, with this computer's owner
+                 check; they stay off until the owner runs kernel on.
+                 From a root shell: sudo k2-root-helper badge-unload
+                 (also stays off).
+  kernel on      The owner turns them back on, with the same check.
+  Limits: connections into an agent's listener are counted, not refused.
+  A socket under the session's own temp folder that a same-user process
+  outside the fence bound is refused and counted.
 
 WHO MAY
   The server's owner turns the fence on or off. An admin may turn it on, not off.
   The layout is the owner's: on and off. An admin may read its status.
-  An agent can't change either (exit 3; for layout on, it can ask with a card).
+  The kernel checks are the owner's: on and off. An admin may read their status.
+  An agent can't change any of them (exit 3; for layout on, it can ask with a card).
 
 NEEDS
   Linux with Landlock (Ubuntu 24.04's kernel has it on). Refused (exit 3,

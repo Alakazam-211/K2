@@ -1,8 +1,11 @@
-//! Agent Isolation kernel checks (experimental, off by default; root
-//! helper protocol 23, `namespaces.agentbadge`).
+//! Agent Isolation kernel checks (root helper protocol 23,
+//! `namespaces.agentbadge`).
 //!
-//! When the owner turns them on (on a server where our provisioning placed
-//! [`MARKER`]), the root helper loads five small kernel programs
+//! On a server where our provisioning placed [`MARKER`], they are on by
+//! default once the folder fence is on for an agent in the agent scopes
+//! (the daemon enables them unless the owner turned them off, which
+//! [`Status::owner_off`] records), and the owner turns them on or off. The
+//! root helper loads five small kernel programs
 //! ([`progs`]) that add two checks for agent sessions in enrolled fenced
 //! scopes, beside the terminal device rule ([`crate::agent_devices`]) and
 //! the Unix-socket block, which keep running:
@@ -382,6 +385,12 @@ pub struct Status {
     /// call not judged). Any growth is a fault at the next check.
     #[serde(default)]
     pub recursion_misses: u64,
+    /// The owner turned the checks off (`disable`, or `badge-unload` from a
+    /// root shell) and hasn't turned them on since. Always written by a
+    /// helper that records it; an answer without it reads false, and the
+    /// daemon's default enables only when an answer says false.
+    #[serde(default)]
+    pub owner_off: bool,
 }
 
 fn is_zero(n: &u64) -> bool {

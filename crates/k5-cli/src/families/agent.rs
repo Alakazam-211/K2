@@ -195,7 +195,7 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
     if words.iter().any(|w| matches!(*w, "-h" | "--help")) {
         return None;
     }
-    // `agent isolation kernel …` (the kernel checks, experimental) is the
+    // `agent isolation kernel …` (the kernel checks) is the
     // shell's (`cmd_agent_isolation_kernel`).
     if verb == "isolation" && rest.first() == Some(&"kernel") {
         return None;

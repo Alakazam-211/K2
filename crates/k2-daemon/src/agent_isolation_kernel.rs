@@ -1,5 +1,18 @@
-//! Agent Isolation kernel checks (experimental, off by default; root
-//! helper protocol 23, `namespaces.agentbadge`, `k2_root_proto::agent_badge`).
+//! Agent Isolation kernel checks (root helper protocol 23,
+//! `namespaces.agentbadge`, `k2_root_proto::agent_badge`).
+//!
+//! **On by default** where the server supports them (the root helper's
+//! availability marker, which only our provisioning places) and the folder
+//! fence is on for at least one agent with agent scopes placed: at boot and
+//! when the layout or an agent's fence turns on ([`default_on_change`]),
+//! the daemon sends `agents badge enable` then `load`, unless the helper's
+//! record says the owner turned them off (`ownerOff`, set by the owner's
+//! off and by `badge-unload` from a root shell; the owner's on clears it).
+//! The first time the default turns them on, the owner gets one notice
+//! ([`notice_text`]); the daemon's record ([`kc::DefaultRecord`]) keeps it
+//! from repeating and lets the status row say "on by default". Any failure
+//! (the load-time test, a kernel the checks can't run on) leaves them not
+//! in use with the reason in the row, as for the owner's on.
 //!
 //! `k2 agent isolation kernel on|off|status`, over
 //! `POST /cli/agent-isolation/kernel {mode: "on"|"off"|"status", confirmToken?}`
@@ -22,9 +35,10 @@
 //! `loaded`), never the file. Every change and refusal is audited
 //! (`agent.kernel_checks`) and logged.
 //!
-//! The daemon also: at boot, loads where the helper's record says on (before
-//! the first fenced placement), lists each session's hook socket for its
-//! agent wherever it binds or rebinds one ([`allow_session_hook`]), drops
+//! The daemon also: at boot, applies the default and loads where the
+//! helper's record says on (before the first fenced placement), lists
+//! each session's hook socket for its agent wherever it binds or rebinds
+//! one ([`allow_session_hook`]), drops
 //! that listing when the session ends ([`release_hook_for`]), runs
 //! `agents badge check` every 60 s ([`spawn_tick`]) and logs one line
 //! (a number only) when the disagreement count grows. A disagreement never
@@ -54,7 +68,24 @@ const AUDIT_EVENT: &str = "agent.kernel_checks";
 pub const COST_LINE: &str = "Every process on this server runs a short kernel check on each Unix connect, datagram send and terminal creation while this is on (about +0.07 µs per stream connect and +0.24 µs per datagram send, measured on 6.8).";
 
 /// The row's first words.
-const ROW: &str = "Kernel checks (experimental)";
+const ROW: &str = "Kernel checks";
+
+/// The log line when the default turns the checks on.
+pub const DEFAULT_LINE: &str = "[agents] kernel checks: on by default (the folder fence is on; the server supports them)";
+
+/// The owner notice's title (filed once per server, the first time the
+/// default turns the checks on and they load).
+pub const NOTICE_TITLE: &str = "Kernel checks are on for fenced agents";
+
+/// Who the owner notice is from.
+const NOTICE_FROM: &str = "agent-isolation";
+
+/// The owner notice's words.
+pub fn notice_text() -> String {
+    format!(
+        "Agents with the folder fence on can now open only their own terminals and Unix sockets (the kernel checks). Turn them off with {CLI_NAME} agent isolation kernel off; status: {CLI_NAME} agent isolation kernel status."
+    )
+}
 
 /// Who asks, at their current role.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +120,11 @@ pub(crate) trait Host {
     fn scopes_on(&self) -> bool;
     /// `agents layout`'s answer (the live scopes), when it can be read.
     fn layout(&self) -> Option<Value>;
+    /// At least one agent has its folder fence on. A store that can't be
+    /// read answers no: the default never turns the checks on by doubt.
+    fn fenced_agents(&self) -> bool;
+    /// File the owner notice.
+    fn owner_notice(&self, title: &str, body: &str);
 }
 
 /// Pure: protocol >= 23 and `namespaces.agentbadge == true`; else why not.
@@ -125,6 +161,24 @@ impl Host for Live {
     fn layout(&self) -> Option<Value> {
         let out = crate::root_helper::call(&["agents".to_string(), "layout".to_string()], None).ok()?;
         serde_json::from_slice(&out).ok()
+    }
+
+    fn fenced_agents(&self) -> bool {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.query_row("SELECT COUNT(*) FROM projects WHERE TRIM(isolation_mode) != 'off'", [], |r| r.get::<_, i64>(0)).is_ok_and(|n| n > 0)
+    }
+
+    fn owner_notice(&self, title: &str, body: &str) {
+        let (title, body) = (title.to_string(), body.to_string());
+        let sent = std::thread::Builder::new().name("kernel-checks-notice".into()).spawn(move || {
+            if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], NOTICE_FROM, &title, &body) {
+                log_debug!("[agents] WARN kernel checks: the owner notice was not filed ({e})");
+            }
+        });
+        if let Err(e) = sent {
+            log_debug!("[agents] WARN kernel checks: the owner notice was not filed ({e})");
+        }
     }
 }
 
@@ -260,7 +314,8 @@ pub fn boot_off_line(file_on: bool) -> Option<String> {
 // ── boot, the tick, the hook sockets ────────────────────────────────────
 
 /// Boot, after adoption and before `ready`: the daemon follows the root
-/// helper's record (S7), never the setting file. Its record on: `load`
+/// helper's record (S7), never the setting file. First the default
+/// ([`default_enable`]): where it applies, `enable`. Its record on: `load`
 /// where agent scopes are placed and it isn't loaded, before the first
 /// fenced placement; then every running session's hook socket is listed
 /// again (M8). Its record off: nothing is enabled or disabled; a setting
@@ -297,6 +352,7 @@ pub(crate) fn boot_with(host: &dyn Host, file_on: bool, sids: &[String], allow: 
             return;
         }
     };
+    let st = default_enable(host, &st).unwrap_or(st);
     if st["on"].as_bool() != Some(true) {
         remember(&st);
         if let Some(l) = boot_off_line(file_on) {
@@ -312,6 +368,7 @@ pub(crate) fn boot_with(host: &dyn Host, file_on: bool, sids: &[String], allow: 
         }
     }
     remember(&last);
+    notice_if_due(host, &last);
     if last["loaded"].as_bool() == Some(true) {
         let mut n = 0;
         for sid in sids {
@@ -323,6 +380,109 @@ pub(crate) fn boot_with(host: &dyn Host, file_on: bool, sids: &[String], allow: 
         }
         log_debug!("[agents] kernel checks: loaded; {n} running session hook socket(s) listed again");
     }
+}
+
+// ── the default (on where the server supports them and the fence is on) ─
+
+/// Pure: the helper's answer lets the default enable: the server supports
+/// the checks (its availability marker), they are off, and the answer says
+/// the owner hasn't turned them off (`ownerOff: false`; an answer without
+/// it, from a helper that doesn't record the owner's off: no default).
+pub fn default_allowed(st: &Value) -> bool {
+    let available = st["available"].as_bool() == Some(true);
+    let off = st["on"].as_bool() != Some(true);
+    let not_owner_off = st["ownerOff"].as_bool() == Some(false);
+    available && off && not_owner_off
+}
+
+/// Mark (or clear) "on by default" in the daemon's record; an error only logs.
+fn mark_default(on: bool) {
+    if let Err(e) = kc::set_on_by_default(on) {
+        log_debug!("[agents] WARN kernel checks: the default's record: {e}");
+    }
+}
+
+/// The default: where the helper allows it ([`default_allowed`]), agent
+/// scopes are placed and at least one agent has its folder fence on,
+/// `agents badge enable` (the caller loads). The enable's answer, or `None`
+/// when nothing was enabled. Never reads the setting file.
+fn default_enable(host: &dyn Host, st: &Value) -> Option<Value> {
+    if !(default_allowed(st) && host.scopes_on() && host.fenced_agents()) {
+        return None;
+    }
+    match host.badge("enable") {
+        Ok(v) => {
+            log_debug!("{DEFAULT_LINE}");
+            mark_default(true);
+            Some(v)
+        }
+        Err(e) => {
+            log_debug!("[agents] WARN kernel checks: on by default: enable: {e}");
+            None
+        }
+    }
+}
+
+/// The one owner notice, once per server: the first answer that says on
+/// and loaded after the default turned the checks on. The record is
+/// written first; when it can't be, no notice goes (it would repeat).
+fn notice_if_due(host: &dyn Host, last: &Value) -> bool {
+    if last["loaded"].as_bool() != Some(true) || last["on"].as_bool() != Some(true) {
+        return false;
+    }
+    let mut r = kc::default_record();
+    if !r.on_by_default || r.notice_sent_at.is_some() {
+        return false;
+    }
+    r.notice_sent_at = Some(now());
+    if let Err(e) = kc::set_default_record(&r) {
+        log_debug!("[agents] WARN kernel checks: the notice's record: {e}; no notice filed");
+        return false;
+    }
+    host.owner_notice(NOTICE_TITLE, &notice_text());
+    true
+}
+
+/// The layout or an agent's folder fence was turned on: apply the default
+/// now, on its own thread (the route's answer never waits for root).
+pub fn default_on_change() {
+    // Tests drive `default_with` on stubs; a route test never asks root.
+    if cfg!(test) {
+        return;
+    }
+    if let Err(e) = std::thread::Builder::new().name("kernel-checks-default".into()).spawn(|| {
+        default_with(&Live);
+    }) {
+        log_debug!("[agents] WARN kernel checks: the default was not applied ({e})");
+    }
+}
+
+/// One look at the default outside boot: the helper's status, then
+/// `enable` and `load` where the default applies. Sessions already running
+/// keep what they started with. `true`: the default enabled the checks.
+pub(crate) fn default_with(host: &dyn Host) -> bool {
+    if host.helper_ok().is_err() {
+        return false;
+    }
+    let st = match host.badge("status") {
+        Ok(v) => v,
+        Err(e) => {
+            log_debug!("[agents] WARN kernel checks: the helper's status: {e}");
+            return false;
+        }
+    };
+    let Some(mut last) = default_enable(host, &st) else {
+        remember(&st);
+        return false;
+    };
+    let loaded = host.badge("load");
+    match loaded {
+        Ok(v) => last = v,
+        Err(e) => log_debug!("[agents] WARN kernel checks: load: {e}"),
+    }
+    remember(&last);
+    notice_if_due(host, &last);
+    true
 }
 
 /// The 60 s tick (headless: the daemon's own thread, no client needed):
@@ -466,6 +626,8 @@ pub struct Facts {
     /// The helper's count of enrolments whose own-terminal and session-start rows
     /// passed since the load (`None`: the helper doesn't say).
     pub session_checks: Option<u64>,
+    /// The default turned the checks on (the daemon's record).
+    pub by_default: bool,
 }
 
 fn at(t: Option<u64>) -> String {
@@ -479,21 +641,27 @@ fn reason_text(key: &str) -> String {
 /// Pure: the row, computed from the state (never a fixed sentence).
 pub fn row(f: &Facts) -> Value {
     if !f.setting_on {
-        return json!({ "state": "off", "message": format!("{ROW}: off."), "lines": [] });
+        let message = match &f.status {
+            Some(st) if !st.available => format!("{ROW}: off; not available on this server."),
+            Some(st) if st.owner_off => format!("{ROW}: off (the owner turned them off)."),
+            _ => format!("{ROW}: off."),
+        };
+        return json!({ "state": "off", "message": message, "lines": [] });
     }
+    let on = if f.by_default { "on by default" } else { "on" };
     let enforce_now = format!("now: the terminal rule {}; the Unix-socket rule {}", f.terminals, f.socket);
     if let Some(why) = &f.helper_why {
-        return json!({ "state": "not_in_use", "message": format!("{ROW}: on, not in use: {why}."), "lines": [enforce_now] });
+        return json!({ "state": "not_in_use", "message": format!("{ROW}: {on}, not in use: {why}."), "lines": [enforce_now] });
     }
     let Some(st) = &f.status else {
-        return json!({ "state": "not_in_use", "message": format!("{ROW}: on, not in use: the root helper hasn't answered yet."), "lines": [enforce_now] });
+        return json!({ "state": "not_in_use", "message": format!("{ROW}: {on}, not in use: the root helper hasn't answered yet."), "lines": [enforce_now] });
     };
     if !st.available {
         return json!({ "state": "not_available", "message": format!("{ROW}: not available on this server."), "lines": [] });
     }
     if !st.loaded {
         let why = st.reason.as_deref().map_or_else(|| "not loaded".to_string(), reason_text);
-        return json!({ "state": "not_in_use", "message": format!("{ROW}: on, not in use: {why} at {}.", at(st.at)), "lines": [enforce_now] });
+        return json!({ "state": "not_in_use", "message": format!("{ROW}: {on}, not in use: {why} at {}.", at(st.at)), "lines": [enforce_now] });
     }
     let mut lines = vec![
         format!("{} fenced session(s) have them; the terminal device rule and the Unix-socket block also enforce for each", f.with),
@@ -512,7 +680,7 @@ pub fn row(f: &Facts) -> Value {
     lines.push(format!("disagreements: {}", st.disagreements));
     lines.push(format!("connects into fenced sessions from outside their agent: {} counted", st.inbound));
     lines.push(COST_LINE.to_string());
-    json!({ "state": "in_use", "message": format!("{ROW}: on; adds checks."), "lines": lines })
+    json!({ "state": "in_use", "message": format!("{ROW}: {on}; adds checks."), "lines": lines })
 }
 
 /// The socket rule now, as the block's own status says.
@@ -587,6 +755,7 @@ pub fn row_now(layout: Option<&Value>) -> Value {
         socket: socket_now(),
         with,
         without,
+        by_default: kc::default_record().on_by_default,
     })
 }
 
@@ -709,7 +878,8 @@ fn not_a_person() -> CliResponse {
 
 /// On or off: the owner only, with the person check, both ways.
 fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: &str) -> CliResponse {
-    let from = if kc::owner_on() { "on" } else { "off" };
+    // On before: the owner's setting, or the default turned them on.
+    let from = if kc::owner_on() || kc::default_record().on_by_default { "on" } else { "off" };
     let to = mode.word();
     match who {
         Who::Owner | Who::OwnerLogin(_) => {}
@@ -745,6 +915,9 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
             audit(who, format!("failed {from}->off: {e}"), ingress);
             return refuse(500, "write_failed", e);
         }
+        // The owner's off (the helper recorded it as `ownerOff`): no longer
+        // the default's.
+        mark_default(false);
         forget();
         audit(who, format!("{from}->off"), ingress);
         return answer(200, json!({ "ok": true, "on": false, "changed": from == "on", "row": row_now(None) }));
@@ -765,6 +938,8 @@ fn change(host: &dyn Host, who: &Who, mode: Mode, token: Option<&str>, ingress: 
         audit(who, format!("failed {from}->on: {e}"), ingress);
         return refuse(500, "write_failed", e);
     }
+    // The owner's on: the checks are the owner's now, not the default's.
+    mark_default(false);
     let mut last = match host.badge("enable") {
         Ok(v) => v,
         Err(e) => {
@@ -809,6 +984,7 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             "ok": true,
             "setting": if setting_on { "on" } else { "off" },
             "settingFrom": setting_from,
+            "onByDefault": setting_on && kc::default_record().on_by_default,
             "helper": helper.err(),
             "status": st,
             "cost": COST_LINE,

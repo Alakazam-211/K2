@@ -1028,7 +1028,7 @@ publish-visibility, publish-dev, compute, compute-shared, ci, ci-release, ci-sta
 notifications, data-sources, projects, hooks, agent-hire, garden-data,
 garden-access, garden-changes, changes, docs, sim, design, db-upgrade, app-databases, supabase-compat, app-cron, jobs, heartbeats, mail-watch, mail-reader, folder-trust,
 isolation, email-notifications, box-move, board, chat-refresh, desktop, send-feedback, organization,
-agent-templates, suite-apps, postal, compliance.
+agent-templates, suite-apps, postal, compliance, phone-approvals.
 Building an App or widget that shows live state (an agent working, counts,
 unread) → `"#, cli_name!(), r#" study live`: every surface, its caps, read + live verbs, and
 what never to infer.

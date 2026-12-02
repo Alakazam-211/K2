@@ -13,9 +13,12 @@ import { beginBrowserMotion } from '@/lib/browser-overlay'
 import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import { MonitorIcon } from '@/components/icons/K2Icons'
 import { desktopTabTitle } from '@/components/Desktop/desktop-serialize'
-import { useStore } from 'zustand'
 import { perfCount } from '@/lib/perf/perf-count'
-import { TAB_SLOT_PX, TabSlotRest, terminalsStatus, type StatusTerminal } from '@/components/TabBar/TabStatus'
+// Each terminal pane tab wears the same working / waiting / done marks as
+// the room tab strip (`TabSlotRest`, TabStatus.tsx), folded over its one
+// session.
+import { TAB_SLOT_PX, TabSlotRest, type StatusTerminal } from '@/components/TabBar/TabStatus'
+import { LiveTabStatus } from '@/components/TabBar/LiveTabStatus'
 
 // ── Types (from tabs store — will be available after store refactor) ──
 
@@ -171,11 +174,6 @@ export function PaneTabBar({
 }: PaneTabBarProps): React.JSX.Element {
   perfCount('panetabbar.render')
   const room = useRoom()
-  // The room's server's activity rows: each terminal pane tab wears the
-  // same working / waiting / done marks as the room tab strip
-  // (`terminalsStatus` + `TabSlotRest`, TabStatus.tsx), folded over its one
-  // session.
-  const activity = useStore(room.activityView)
   const handleClose = useCallback(
     (e: React.MouseEvent, itemId: string) => {
       e.stopPropagation()
@@ -350,12 +348,13 @@ export function PaneTabBar({
           // Kessel session (the store mapping doubles as the gate).
           const pinSessionId = resolvePinSessionId(item, pinSessions, projects)
           const glyph = paneItemIcon(item)
-          const statusView =
-            item.type === 'terminal' ? terminalsStatus(activity, [item.data as StatusTerminal]).view : null
-          const rest = statusView ? <TabSlotRest view={statusView} /> : null
+          // Each pane tab reads its own status (LiveTabStatus.tsx), so an
+          // update redraws only that tab, never the strip.
           return (
+            <LiveTabStatus key={item.id} store={room.activityView} terminals={item.type === 'terminal' ? [item.data as StatusTerminal] : null}>{(statusView) => {
+            const rest = statusView ? <TabSlotRest view={statusView} /> : null
+            return (
             <div
-              key={item.id}
               data-pane-tab-id={item.id}
               data-pane-tab-status={statusView ? statusView.status : undefined}
               data-selected={isActive ? '' : undefined}
@@ -410,6 +409,8 @@ export function PaneTabBar({
                 )}
               </button>
             </div>
+            )
+            }}</LiveTabStatus>
           )
         })}
       </div>

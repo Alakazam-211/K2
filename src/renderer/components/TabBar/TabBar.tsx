@@ -11,16 +11,9 @@ import { useContextMenuStore, type ContextMenuItemDef } from '@/stores/context-m
 import { useStore } from 'zustand'
 import { perfCount } from '@/lib/perf/perf-count'
 import type { ActiveAgent } from '@/stores/active-agents'
-import {
-  agentNameForTerminal,
-  agentUnseenOutcome,
-  highestDisplay,
-  isBusyDisplay,
-  rowForAgentName,
-  type ActivityDisplay,
-} from '@/stores/activity'
-import { sessionsStatus, worseUnseen } from '@/lib/agent-status'
-import { PinnedChatStatus, TAB_MAX_PX, TAB_MIN_PX, TabSlotRest, terminalsStatus } from '@/components/TabBar/TabStatus'
+import { agentNameForTerminal } from '@/stores/activity'
+import { PinnedChatStatus, TAB_MAX_PX, TAB_MIN_PX } from '@/components/TabBar/TabStatus'
+import { LiveTabStatus, TabCloseSlot } from '@/components/TabBar/LiveTabStatus'
 import { pinOf, sessionsOf, usePinnedSizeStore } from '@/stores/pinned-size'
 import { applyPinSize, resolvePinSessionId } from '@/components/PaneLayout/pinSizeMenu'
 import PinDimensionsModal from '@/components/PaneLayout/PinDimensionsModal'
@@ -262,13 +255,6 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
   // left of the leftmost column's bar and the far right of the rightmost one.
   const showLeftDrawerToggle = useRoomTabBarDrawerToggle('left') && groupIndex === 0
   const showRightDrawerToggle = useRoomTabBarDrawerToggle('right') && groupIndex === splitCount - 1
-  // prd-daemon-activity-and-thread-working-v1 S5: the ROOM's server's activity rows
-  // (Home M4, MS14/MS21) — what the daemon says each session is doing. A tab maps to
-  // its row by its `sessionId`, else its agent name (RL10). F4.1 — per-TAB unseen-done
-  // (per-client view state, RL11): the tab whose agent finished while the user wasn't
-  // looking shows an amber square in the spinner/X slot until visited. Same store the
-  // Active bar's amber square reads, so the two can never disagree.
-  const activity = useStore(room.activityView)
   // This TabBar is scoped to one workspace (`cwd`); resolve its projectId so
   // the pinned Chat tab can read its pinned session's row (agent name = the
   // project id, A36). The chat pane is an `agent` item, NOT a `terminal`
@@ -1079,13 +1065,9 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
           const terminalItems = Array.from(tab.paneGroups.values())
             .flatMap(pg => pg.items.filter(i => i.type === 'terminal').map(i => i.data as TerminalItemData))
           // plan-agent-status-unify-v1 S5: the tab draws the same status
-          // model as the agent rows, folded over ITS sessions' rows only
-          // (`sessionsStatus`), plus this window's not-viewed mark (RL11).
-          // (`terminalsStatus`, shared with the Split panes' small tabs).
-          const { view: tabView, rows: tabRows, unseen: tabUnseen } = terminalsStatus(activity, terminalItems)
-          const tabDisplay: ActivityDisplay = highestDisplay(tabRows.map((r) => r.display))
-          const isAgentActive = isBusyDisplay(tabDisplay)
-          const isSessionTab = terminalItems.length > 0
+          // model as the agent rows, folded over ITS sessions' rows only,
+          // plus this window's not-viewed mark (RL11). Each tab reads it
+          // itself (LiveTabStatus.tsx), so an update never redraws the bar.
           const isDragged = reorderDragIndex === index
           const showDropBefore = reorderDropIndex === index
           const showDropAfter = reorderDropIndex === tabs.length && index === tabs.length - 1
@@ -1192,21 +1174,6 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                 ? (firstItem.data as { section?: 'inbox' | 'chat' }).section
                 : undefined
 
-            // The pinned Chat tab's sessions: its daemon-backed chat session
-            // (agent name = the project id, A36), which the terminal-pane
-            // fold above never sees, plus any terminal in the tab. Chat
-            // only: the Inbox tab is a passive queue with no working state.
-            const chatRow = section === 'chat' && projectId ? rowForAgentName(activity, projectId) : null
-            const chatView =
-              section === 'chat'
-                ? sessionsStatus({
-                    rows: chatRow ? [...tabRows, chatRow] : tabRows,
-                    unseen: projectId ? worseUnseen(tabUnseen, agentUnseenOutcome(activity, projectId)) : tabUnseen,
-                    daemonRows: activity.supported,
-                    skewMs: activity.skewMs,
-                  })
-                : null
-
             const iconSvg = (() => {
               if (section === 'inbox') {
                 // Inbox tray with downward arrow into it
@@ -1246,9 +1213,13 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
             })()
 
             const railIndex = tabs.slice(0, index).filter((t) => t.isSystemAgent || isPinnedFeatureTab(t)).length
+            // The pinned Chat's sessions: its daemon chat session (agent name
+            // = the project id, A36) plus any terminal in the tab. Chat only:
+            // the Inbox tab is a passive queue with no working state.
+            const isChat = section === 'chat'
             return (
+              <LiveTabStatus key={tab.id} store={room.activityView} terminals={isChat ? terminalItems : null} chatProjectId={isChat ? projectId : undefined}>{(chatView) => (
               <div
-                key={tab.id}
                 data-tab-id={tab.id}
                 data-tab-rail=""
                 data-tab-status={chatView?.status}
@@ -1284,6 +1255,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                     (else live / reaped) is a corner badge; no underline. */}
                 {chatView ? <PinnedChatStatus view={chatView} icon={iconSvg} /> : iconSvg}
               </div>
+              )}</LiveTabStatus>
             )
           }
 
@@ -1478,65 +1450,9 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                     return false
                   }),
                 )
-                // The status slot (S5): at rest it shows the tab's status
-                // (else live / reaped), or the working grid with the status
-                // as a bottom-left badge (Rosson 2026-10-16, 0.46.0);
-                // hovering ANYWHERE on the tab swaps it for the close glyph:
-                // × for a regular tab, – (minimize) for a heartbeat / API
-                // tab. Nothing else moves.
-                // A pinned tab hovers the same way (no pin or Unpin on
-                // hover; Pin / Unpin Tab is in its right-click menu). At rest
-                // it shows its status or working, else a static pin where
-                // the live / reaped square would be (TabPin.tsx).
-                const pinned = isPinnedTab(tab)
-                const closeGlyph = isMinimizeTab ? (
-                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                    <line x1="1.5" y1="4" x2="6.5" y2="4" />
-                  </svg>
-                ) : (
-                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" />
-                  </svg>
-                )
-                // Working: the grid takes the slot; the status (or pin, else live / reaped) is its bottom-left badge.
-                const rest = isSessionTab ? <TabSlotRest view={tabView} pinned={pinned} /> : pinned ? <PinnedTabMark /> : null
-                const slotStyle: React.CSSProperties = { width: 14, height: 14, marginLeft: 'var(--clu-gap)' }
-                if (room.readOnly) {
-                  // A view-only room closes nothing, but still shows status.
-                  return rest ? (
-                    <span data-tab-status-slot="" className="flex flex-shrink-0 items-center justify-center" style={slotStyle}>
-                      {rest}
-                    </span>
-                  ) : null
-                }
+                // The status / close slot reads its own status (LiveTabStatus.tsx).
                 return (
-                  <button
-                    className="flex flex-shrink-0 items-center justify-center hover:bg-[var(--color-wash-2)] group/close"
-                    style={slotStyle}
-                    data-tab-close-slot="close"
-                    data-tab-status={isSessionTab ? tabView.status : undefined}
-                    onClick={(e) => handleCloseTab(e, tab.id)}
-                    title={
-                      isMinimizeTab
-                        ? isAgentActive
-                          ? 'Session is working — hide anyway (PTY keeps running)'
-                          : 'Hide tab — session keeps running in the background'
-                        : isAgentActive
-                          ? 'Agent is active — close anyway'
-                          : tabView.status === 'done' || tabView.status === 'failed'
-                            ? 'Agent finished while you were away — click the tab to review'
-                            : 'Close tab'
-                    }
-                  >
-                    {rest ? (
-                      <>
-                        <span data-tab-slot-rest="" className="flex group-hover:hidden">{rest}</span>
-                        <span data-tab-slot-hover="" className="hidden group-hover:flex">{closeGlyph}</span>
-                      </>
-                    ) : (
-                      closeGlyph
-                    )}
-                  </button>
+                  <TabCloseSlot store={room.activityView} terminals={terminalItems} tabId={tab.id} pinned={isPinnedTab(tab)} minimize={isMinimizeTab} readOnly={room.readOnly} onClose={handleCloseTab} />
                 )
               })()}
             </div>

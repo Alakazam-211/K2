@@ -24,6 +24,7 @@ const REVIEWED: &[(&str, usize, &str)] = &[
     ("apps/db_connect.rs", 1, "an App's database connect, run after the owner's approval with its confirm"),
     ("apps/exec.rs", 3, "inside a test"),
     ("db_read_real_pg.rs", 1, "a test-only file (real Postgres, #[ignore])"),
+    ("apps/compat/real_pg_compat.rs", 3, "a test-only file (#[cfg(test)], real Postgres, #[ignore]): the lane A drill's fixtures"),
 ];
 
 const COLUMNS: &[&str] = &[

@@ -68,9 +68,9 @@
 #      K2_KPACK_READY_WAIT seconds to wait for the daemon (180)
 #      K2_KPACK_TICK_WAIT seconds for one tick after the marker goes (70)
 #      K2_KPACK_HELPER_WAIT seconds for the daemon to see a helper swap (60)
-#      K2_KPACK_SESSION_CMD the test sessions' program (default: the
-#                         daemon's default, as in the hand runs); the
-#                         probes need a shell that reads lines
+#      K2_KPACK_SESSION_CMD the test sessions' program (default /bin/bash:
+#                         the probes need a shell that reads lines; the
+#                         daemon's own default starts the agent's harness)
 #
 # Exit status: 0 only when every check run PASSed and the final step put
 # every recorded file back. A part skipped by design counts as passed only
@@ -152,7 +152,7 @@ READY_WAIT="${K2_KPACK_READY_WAIT:-180}"
 TICK_WAIT="${K2_KPACK_TICK_WAIT:-70}"
 HELPER_WAIT="${K2_KPACK_HELPER_WAIT:-60}"
 BOXUSER="${K2_KPACK_USER:-k2}"
-SESSION_CMD="${K2_KPACK_SESSION_CMD:-}"
+SESSION_CMD="${K2_KPACK_SESSION_CMD:-/bin/bash}"
 
 # Box paths (the PRD's names: k2_root_proto::agent_badge MARKER, STATE_FILE, PIN_DIR).
 RUN=/var/tmp/k2-kpack-box-run

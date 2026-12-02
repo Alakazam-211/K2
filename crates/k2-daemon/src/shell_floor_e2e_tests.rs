@@ -353,6 +353,40 @@ async fn e2e_group_write_send_grid() {
     );
 }
 
+/// The session writer's scope reaches inside the request's boxed future
+/// (dispatcher: `write_floor::scope(Box::pin(handle_one_request(..)))`):
+/// on a TCP request with no route gate in front of the write
+/// (awareness/publish keys its signal by a free string, here the Admin's
+/// shell tab), the writer still sees the acting login. The Member's bytes
+/// are refused at the writer, the Admin's go in, and nothing of the
+/// Member's reaches the tab.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn e2e_the_session_writer_sees_the_login_inside_the_boxed_request() {
+    let f = Fx::start().await;
+    k2_core::awareness::set_inject_provider(Box::new(crate::providers::DaemonInjectProvider));
+    let mark = "K2BOXEDSCOPEMARK";
+    let signal = |text: &str| {
+        use k2_core::awareness::{AgentAddress, AgentSignal, SignalKind, WorkspaceId};
+        let s = AgentSignal::new(
+            AgentAddress::Agent { workspace: WorkspaceId("boxed-sender".into()), name: "x".into() },
+            AgentAddress::Agent { workspace: WorkspaceId(f.key.clone()), name: "x".into() },
+            SignalKind::Msg { text: text.into() },
+        );
+        serde_json::to_value(&s).expect("signal json")
+    };
+    let r = f.post(&f.member, "/cli/awareness/publish", &[], Some(signal(&format!("echo {mark}"))));
+    assert_eq!(r.status, 200, "awareness/publish (Member): {}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["injected_to_pty"], json!(false), "the writer saw the Member's login: {v}");
+    let r = f.post(&f.admin, "/cli/awareness/publish", &[], Some(signal("an Admin's boxed-scope note")));
+    assert_eq!(r.status, 200, "awareness/publish (Admin): {}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["injected_to_pty"], json!(true), "an Admin's signal goes in: {v}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let screen = crate::v2_session_map::lookup_by_agent_name(&f.key).expect("live").visible_text_rows().join("\n");
+    assert!(!screen.contains(mark), "nothing of the Member's reached the Admin's tab: {screen}");
+}
+
 /// Group 3: reading. terminal/read, the subscribe and bytes streams, and
 /// the session events socket (the Admin sees a new shell tab, the Member
 /// doesn't).

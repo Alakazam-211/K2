@@ -1080,8 +1080,14 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
             crate::response_wire::reset();
             super::answer_probe::start(&[]);
             let mut answered_head = Vec::new();
+            // The request's future is boxed before the session writer's scope
+            // takes it: handle_one_request's state is very large, and each
+            // layer that takes it by value (the scope, its task-local, and
+            // for an App's link the gateway's audit and link scopes) would
+            // otherwise copy it on the worker's stack. Boxed, only a pointer
+            // moves; the scope and every check in it are unchanged.
             let outcome = match crate::apps::compat::door::link_door(&mut stream, ingress).await { Some(keep) => if keep { DispatchOutcome::KeepAlive } else { DispatchOutcome::Done }, // compat doors, App link only
-                None => crate::watch_tcp_in_place!(k2_core::terminal::write_floor::scope(handle_one_request(&mut stream, &state, ingress, &mut answered_head))) };
+                None => crate::watch_tcp_in_place!(k2_core::terminal::write_floor::scope(Box::pin(handle_one_request(&mut stream, &state, ingress, &mut answered_head)))) };
             match outcome {
                 DispatchOutcome::KeepAlive => {
                     // An arm that answered without consuming its request

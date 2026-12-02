@@ -49,6 +49,8 @@ export const webFeatures = {
    * node on; it still shows the focused server's nodes.
    */
   computeLocal: desktop,
+  /** This computer's own server (the desktop app's daemon); hosted web has none. */
+  localDaemon: desktop,
   /**
    * macOS traffic-light (close/min/max) left inset. Owned by desktop-chrome:
    * only true on macOS desktop (0 on Win/Linux + hosted web).

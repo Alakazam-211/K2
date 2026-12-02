@@ -2,7 +2,7 @@
 //
 // The profile panel's Client Preferences (the owner's shape, 12-02): only
 // Home Sync, Themes, Voice (with Voice Rooms’ Join muted), Key Bindings,
-// Accessibility and Gardens, kept on this computer whichever server the window is on. A
+// Accessibility, Gardens and Background (desktop only), kept on this computer whichever server the window is on. A
 // client without Accessibility or Gardens skips them. Every other page is
 // the Settings cog's again, and there is no Across your servers group.
 
@@ -49,6 +49,7 @@ vi.mock('../sections/VoiceSection', async (orig) => ({
   VoiceSection: () => <div data-testid="voice-stub" />,
 }))
 vi.mock('./pages/KeybindingsPage', () => ({ default: () => <div data-testid="keybindings-stub" /> }))
+vi.mock('./pages/BackgroundPage', () => ({ default: () => <div data-testid="background-stub" /> }))
 vi.mock('./pages/AccessibilityPage', () => ({ default: () => <div data-testid="accessibility-stub" /> }))
 vi.mock('./pages/GardensPage', () => ({ default: () => <div data-testid="gardens-stub" /> }))
 
@@ -86,6 +87,7 @@ const ALL: Array<[string, string]> = [
   ['keybindings', 'Key Bindings'],
   ['accessibility', 'Accessibility'],
   ['gardens', 'Gardens'],
+  ['background', 'Background'],
 ]
 
 describe('Client Preferences', () => {
@@ -93,7 +95,7 @@ describe('Client Preferences', () => {
     expect(COMPUTER_GROUP_LABEL).toEqual({ title: 'Client Preferences', hint: "Kept on this computer, whichever server you're on." })
   })
 
-  it('lists exactly Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens, under that name; no Across group', () => {
+  it('lists exactly Home Sync, Themes, Voice, Key Bindings, Accessibility, Gardens and Background, under that name; no Across group', () => {
     const panel = open()
     const group = panel.querySelector<HTMLElement>('[data-profile-group="computer"]')!
     expect(group.firstElementChild?.textContent).toBe('Client Preferences')
@@ -107,6 +109,8 @@ describe('Client Preferences', () => {
     // Their links land on them.
     expect(panelTargetFor('permissions')).toEqual({ pageId: 'accessibility' })
     expect(panelTargetFor('keybindings')).toEqual({ pageId: 'keybindings' })
+    expect(panelTargetFor('general', 'general.keep-daemon-on-quit')).toEqual({ pageId: 'background', rowId: 'general.keep-daemon-on-quit' })
+    expect(panelTargetFor('general')).toBeNull()
     expect(panelTargetFor('zen-gardens')).toEqual({ pageId: 'gardens' })
     expect(panelTargetFor('zen-widget-data')).toEqual({ pageId: 'gardens' })
   })
@@ -124,10 +128,10 @@ describe('Client Preferences', () => {
     expect(panelTargetFor('permissions')).toBeNull()
   })
 
-  it('without either: Home Sync, Themes, Voice and Key Bindings', () => {
+  it('without either: Home Sync, Themes, Voice, Key Bindings and Background', () => {
     client.zen = false
     client.permissions = false
-    expect(rows(open()).map(([id]) => id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings'])
+    expect(rows(open()).map(([id]) => id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings', 'background'])
   })
 
   it('each row opens its page', async () => {
@@ -139,6 +143,7 @@ describe('Client Preferences', () => {
       ['keybindings', 'keybindings-stub'],
       ['accessibility', 'accessibility-stub'],
       ['gardens', 'gardens-stub'],
+      ['background', 'background-stub'],
     ]) {
       act(() => void fireEvent.click(panel.querySelector(`[data-profile-nav="${id}"]`) as HTMLElement))
       expect(await screen.findByTestId(stub)).not.toBeNull()

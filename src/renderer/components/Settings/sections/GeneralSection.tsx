@@ -97,6 +97,8 @@ import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SendFeedbackRows } from './SendFeedbackRows'
 import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
 import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
+import { keepRunningInCog, keepRunningOnLocal, LOCAL_SETTINGS_IO, type SettingsIo } from './keep-running'
+import { profilePanelOn } from '../ProfilePanel/profile-panel-flag'
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'Server', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
@@ -326,6 +328,8 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
 }
 
 function ServerTab(): React.JSX.Element {
+  const panelOn = profilePanelOn()
+  const windowIsLocal = useConnectHostStore((s) => s.activeHost) === 'local'
   return (
     <>
       <SettingsGroup
@@ -334,7 +338,7 @@ function ServerTab(): React.JSX.Element {
         card
       >
         <DaemonRow />
-        <KeepDaemonOnQuitRow />
+        {keepRunningInCog(panelOn, windowIsLocal) && <KeepDaemonOnQuitRow local={keepRunningOnLocal(panelOn)} />}
         <AgentsSurviveRestartsRow />
       </SettingsGroup>
       <SettingsGroup title="Permissions" card>
@@ -1265,6 +1269,7 @@ function useDaemonSwitch(
   read: (s: Awaited<ReturnType<typeof settingsGet>>) => boolean,
   write: (next: boolean) => Parameters<typeof settingsUpdate>[0],
   tag: string,
+  io?: SettingsIo,
 ): { on: boolean; saving: boolean; error: string | null; save: ReturnType<typeof useSaveStatus>; flip: () => void } {
   const [on, setOn] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -1274,13 +1279,13 @@ function useDaemonSwitch(
   readRef.current = read
 
   useEffect(() => {
-    settingsGet()
+    ;(io ? io.get() : settingsGet())
       .then((s) => setOn(readRef.current(s)))
       .catch((e) => {
         console.warn(`[${tag}]`, e)
         setError(`Couldn't read this setting: ${e instanceof Error ? e.message : String(e)}`)
       })
-  }, [tag])
+  }, [tag, io])
 
   const flip = (): void => {
     const next = !on
@@ -1288,7 +1293,7 @@ function useDaemonSwitch(
     setSaving(true)
     setError(null)
     save.reset()
-    settingsUpdate(write(next))
+    ;(io ? io.update(write(next)) : (settingsUpdate(write(next)) as Promise<unknown>))
       .then(() => save.saved())
       .catch((e: unknown) => {
         console.error(`[${tag}]`, e)
@@ -1363,13 +1368,15 @@ function AgentsSurviveRestartsRow(): React.JSX.Element {
 
 const KEEP_LABEL = 'Keep server running when the window is closed'
 
-function KeepDaemonOnQuitRow(): React.JSX.Element {
+/** `local`: always this computer's own server (keep-running.ts). */
+export function KeepDaemonOnQuitRow({ local = false }: { local?: boolean } = {}): React.JSX.Element {
   // Default `true` so the row renders at once; the daemon's value (default
   // true if absent) arrives next tick.
   const { on, saving, error, save, flip } = useDaemonSwitch(
     (s) => s.keepDaemonOnQuit ?? true,
     (next) => ({ keepDaemonOnQuit: next }),
     'keep-daemon-on-quit',
+    local ? LOCAL_SETTINGS_IO : undefined,
   )
 
   return (

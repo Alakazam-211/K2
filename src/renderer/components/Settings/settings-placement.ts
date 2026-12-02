@@ -45,6 +45,8 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   'your-profile': panel('profile'),
   general: cog('member', [
     { part: 'server-tab', label: 'The Advanced tab', side: 'cog', minRole: 'admin' },
+    // Always this computer's own server; the cog's Advanced tab keeps it only on this computer's window.
+    { part: 'keep-running', label: 'Keep running when the app quits', side: 'panel', group: 'computer' },
     { part: 'reset-all', label: 'Reset all settings', side: 'cog', minRole: 'owner' },
   ]),
   notifications: cog('member', [

@@ -69,23 +69,24 @@ describe('the cog with the panel on', () => {
     for (const id of BACK) expect(after).toContain(id)
   })
 
-  it('the panel takes no part of a page that came back, besides Voice Rooms’ Join muted', () => {
+  it('the panel takes no part of a page that came back, besides Voice Rooms’ Join muted and Keep running', () => {
     const { whole, settingIds } = panelTakes()
     for (const id of WHOLE) expect(whole.has(id), id).toBe(true)
     for (const id of BACK) expect(whole.has(id), id).toBe(false)
-    // Rows it takes are the Profile group's (the account) and Join muted.
+    // Rows it takes are the Profile group's (the account), Join muted and
+    // Keep running (always this computer's own server).
     const back = new Set(BACK.map(String))
-    expect([...settingIds].filter((id) => back.has(id.split('.')[0]))).toEqual(['voice-rooms.join-muted'])
+    expect([...settingIds].filter((id) => back.has(id.split('.')[0]))).toEqual(['voice-rooms.join-muted', 'general.keep-daemon-on-quit'])
   })
 
-  it('search leaves out the panel’s pages and keeps every row of the pages that came back', () => {
+  it('search leaves out the panel’s pages and rows, and keeps every other row of the pages that came back', () => {
     const back = [...TERMINAL_MANIFEST, ...GENERAL_MANIFEST, ...COMPUTE_MANIFEST, ...TIMER_MANIFEST]
     const entries: SettingEntry[] = [...STYLES_MANIFEST, ...VOICE_MANIFEST, ...back]
     const kept = visibleSettingEntries(entries, { panelOn: true }).map((e) => e.id)
-    expect(kept).toEqual(back.map((e) => e.id))
+    expect(kept).toEqual(back.map((e) => e.id).filter((id) => id !== 'general.keep-daemon-on-quit'))
   })
 
-  it('Client Preferences lists Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens, in that order', () => {
-    expect(COMPUTER_PAGES.map((p) => p.id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings', 'accessibility', 'gardens'])
+  it('Client Preferences lists Home Sync, Themes, Voice, Key Bindings, Accessibility, Gardens and Background, in that order', () => {
+    expect(COMPUTER_PAGES.map((p) => p.id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings', 'accessibility', 'gardens', 'background'])
   })
 })

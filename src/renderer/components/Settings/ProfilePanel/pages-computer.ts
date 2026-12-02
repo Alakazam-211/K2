@@ -39,4 +39,5 @@ export const COMPUTER_PAGES: ProfilePanelPage[] = [
     takes: [{ section: 'zen-gardens' }, { section: 'zen-widget-data' }],
     shown: zenAvailable,
   },
+  { id: 'background', group: 'computer', label: 'Background', page: lazy(() => import('./pages/BackgroundPage')), takes: [{ section: 'general', part: 'keep-running', settingIds: ['general.keep-daemon-on-quit'] }], shown: () => webFeatures.localDaemon },
 ]

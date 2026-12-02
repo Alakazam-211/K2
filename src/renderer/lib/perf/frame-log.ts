@@ -25,9 +25,10 @@
 // spots (renders, store updates).
 //
 // Inputs (pointerdown, keydown, wheel) are listened to in the capture phase,
-// passive. An input is described by its target's data-testid, else its
-// aria-label, else tag and first class. Never text content or keys: no
-// person's content goes into these logs.
+// passive. An input is described by its target's data-testid (the target or
+// up to 3 parents), else tag and first class. Never text content, keys or
+// aria-labels (a label can hold an agent or workspace name): no person's
+// content goes into these logs.
 //
 // The gate (`frameLogEnabled`) and the browser pieces are injectable so
 // tests can drive frames and the production gate directly.
@@ -129,18 +130,17 @@ function clip(s: string | null): string {
   return t.length > 40 ? `${t.slice(0, 40)}…` : t
 }
 
-/** Describe an input's target without its text: data-testid, else
- *  aria-label (the target or up to 3 ancestors), else tag and first class. */
+/** Describe an input's target without its text: data-testid (the target or
+ *  up to 3 ancestors), else tag and first class. Never aria-label: a label
+ *  can hold a person's agent or workspace name. */
 export function describeTarget(t: EventTarget | null): string {
   if (!t) return 'none'
   const el = t as Element
   if (typeof el.getAttribute !== 'function' || typeof el.tagName !== 'string') return 'document'
-  for (const attr of ['data-testid', 'aria-label'] as const) {
-    let cur: Element | null = el
-    for (let depth = 0; cur && depth < 4; depth += 1, cur = cur.parentElement) {
-      const v = cur.getAttribute(attr)
-      if (v) return `${cur.tagName.toLowerCase()}[${attr}=${clip(v)}]`
-    }
+  let cur: Element | null = el
+  for (let depth = 0; cur && depth < 4; depth += 1, cur = cur.parentElement) {
+    const v = cur.getAttribute('data-testid')
+    if (v) return `${cur.tagName.toLowerCase()}[data-testid=${clip(v)}]`
   }
   const cls = (el.getAttribute('class') ?? '').trim().split(/\s+/)[0]
   return el.tagName.toLowerCase() + (cls ? `.${cls}` : '')

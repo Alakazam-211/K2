@@ -260,7 +260,7 @@ describe('frame log: on', () => {
 })
 
 describe('describeTarget', () => {
-  it('prefers data-testid, then aria-label, then tag and first class; never text', () => {
+  it('prefers data-testid, then tag and first class; never text or aria-label', () => {
     const wrap = document.createElement('div')
     wrap.setAttribute('data-testid', 'tab-strip')
     const span = document.createElement('span')
@@ -269,9 +269,14 @@ describe('describeTarget', () => {
     expect(describeTarget(span)).toBe('div[data-testid=tab-strip]')
 
     const b = document.createElement('button')
-    b.setAttribute('aria-label', 'Close tab')
+    b.className = 'tab-close'
+    b.setAttribute('aria-label', 'Close agent Juniper')
     b.textContent = 'x hidden text'
-    expect(describeTarget(b)).toBe('button[aria-label=Close tab]')
+    expect(describeTarget(b)).toBe('button.tab-close')
+    const inner = document.createElement('span')
+    b.appendChild(inner)
+    expect(describeTarget(inner)).toBe('span')
+    expect(describeTarget(inner)).not.toContain('Juniper')
 
     const p = document.createElement('p')
     p.textContent = 'hello world'

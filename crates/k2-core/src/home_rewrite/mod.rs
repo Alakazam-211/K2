@@ -469,15 +469,15 @@ pub fn at_boot_in(
             let home = rec.to.clone();
             // The home has moved: an error from here on says so (the
             // daemon's log line takes its text from the error).
-            let moved = |e: String| {
+            let after_move = |e: String| {
                 format!(
                     "the home moved to {} and {} links to it, but {e}; the next start finishes it",
                     home.display(),
                     rec.from.display()
                 )
             };
-            let report = rewrite(&home).map_err(|e| moved(format!("rewriting its stored paths stopped ({e})")))?;
-            home_move::set_phase(&home, home_move::Phase::Rewritten).map_err(|e| moved(format!("its journal couldn't be set to rewritten ({e})")))?;
+            let report = rewrite(&home).map_err(|e| after_move(format!("rewriting its stored paths stopped ({e})")))?;
+            home_move::set_phase(&home, home_move::Phase::Rewritten).map_err(|e| after_move(format!("its journal couldn't be set to rewritten ({e})")))?;
             drop(moved.lock);
             Ok(BootMove::Moved { home, report })
         }

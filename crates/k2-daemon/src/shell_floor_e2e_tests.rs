@@ -481,6 +481,27 @@ async fn e2e_group_body_routes_history_titles() {
     );
 }
 
+/// Group 8: a Thread post naming the Admin's shell tab's session. Its line
+/// is typed in later on the delivery lane, acting for the Member: it never
+/// reaches the tab. An Admin's post to the same address does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn e2e_group_thread_lane() {
+    let f = Fx::start().await;
+    let screen = || crate::v2_session_map::lookup_by_agent_name(&f.key).expect("live").visible_text_rows().join("\n");
+    let mark = "K2THREADFLOORMEMBER";
+    let r = f.post(&f.member, "/cli/thread/post", &[("addr", &f.sid), ("text", &format!("echo {mark}"))], None);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(!screen().contains(mark), "the Member's post (answered {}: {}) reached the tab: {}", r.status, r.body, screen());
+    let admin_mark = "K2THREADFLOORADMIN";
+    let r = f.post(&f.admin, "/cli/thread/post", &[("addr", &f.sid), ("text", &format!("echo {admin_mark}"))], None);
+    assert_eq!(r.status, 200, "the Admin's post: {}", r.body);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while !screen().contains(admin_mark) {
+        assert!(tokio::time::Instant::now() < deadline, "the Admin's post never reached the tab: {}", screen());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 type EventsSocket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 

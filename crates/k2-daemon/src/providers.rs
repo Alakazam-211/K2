@@ -98,6 +98,12 @@ pub struct DaemonWakeProvider;
 
 impl WakeProvider for DaemonWakeProvider {
     fn wake(&self, agent: &str, signal: &AgentSignal) -> std::io::Result<()> {
+        // 0.46.20: a signal sent for a login below Admin is never queued to
+        // be typed in later (the queue outlives the request and its login).
+        // Its inbox copy and the activity feed still get it.
+        if k2_core::terminal::write_floor::acting().is_some() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "a login below Admin's signal isn't queued for a session"));
+        }
         // Stage 1: always enqueue so durability is preserved
         // regardless of what the auto-launch path does next.
         //
@@ -311,3 +317,24 @@ pub fn register_all() {
         "[daemon/providers] registered DaemonInjectProvider + DaemonWakeProvider"
     );
 }
+
+#[cfg(test)]
+mod floor_tests {
+    use super::*;
+    use k2_core::awareness::{SignalKind, WorkspaceId};
+
+    /// 0.46.20: a signal sent for a login below Admin is never queued to be
+    /// typed into a session later.
+    #[test]
+    fn a_members_signal_is_never_queued_for_a_session() {
+        let _home = crate::test_support::TempHome::new();
+        let signal = AgentSignal::new(
+            AgentAddress::Agent { workspace: WorkspaceId("floor-from".into()), name: "x".into() },
+            AgentAddress::Agent { workspace: WorkspaceId("floor-offline-ws".into()), name: "x".into() },
+            SignalKind::Msg { text: "later".into() },
+        );
+        let r = k2_core::terminal::write_floor::with_acting(Some("mo".to_string()), || DaemonWakeProvider.wake("x", &signal));
+        assert_eq!(r.as_ref().map_err(std::io::Error::kind).err(), Some(std::io::ErrorKind::PermissionDenied), "{r:?}");
+    }
+}
+

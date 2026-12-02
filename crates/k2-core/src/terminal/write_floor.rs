@@ -14,6 +14,29 @@
 //! ([`scope`], [`set_request`]) and, on a blocking thread, in a
 //! thread-local ([`with_acting`]); the daemon carries it into the blocking
 //! work a request starts.
+//!
+//! **Threads (k2-daemon) that write into a session after the request.** A
+//! `tokio::spawn` or std thread doesn't carry the login by itself. Where a
+//! request chooses the target or the text, the login is taken at the
+//! request and handed over explicitly:
+//! - Thread delivery lane (`overlay_routes::ThreadDeliveryJob`, stored with
+//!   the job so a retry and a boot replay keep it) and project chat to the
+//!   point of contact (`project_group_routes::PocJob`, the same).
+//! - Template hello (`template_hello::send`), the chat rename notice
+//!   (`chat_routes`), the follow-up Enter after `/cli/terminal/write`
+//!   (`terminal_routes::handle_write`): `rt::carry_acting`.
+//! - An awareness signal for an offline session (`providers::DaemonWakeProvider`):
+//!   a login below Admin's is never queued to be typed in later.
+//!
+//! The rest are started by the system, and a login below Admin chooses
+//! neither their target nor their text (Admin-only routes, API keys,
+//! agents' own passports, timers, outside senders): hire launch and brief,
+//! first run, post-spawn prompts (`workspace_sessions_routes`,
+//! `sidecar_routes`, `v1_host_sessions`), `sidecar_worktree::tell`, compute
+//! done, pinned wait and admin notes, CI messages, clone proposals,
+//! approval and permission turns, App alerts, docs claims, source and mail
+//! wakes, Sew hub, Postal, heartbeats and their triage, the watchdog's
+//! Ctrl-C, and the Org Chart night pass.
 
 use std::cell::RefCell;
 use std::future::Future;

@@ -4627,6 +4627,11 @@ struct ThreadDeliveryJob {
     /// ([`crate::delivery_take::retype_blocked`]).
     #[serde(default)]
     first: Option<FirstDelivery>,
+    /// 0.46.20: the login below Admin the post was made for, taken when it
+    /// was queued; the delivery acts for it on the lane (and after a
+    /// restart), so it types only where that login may.
+    #[serde(default)]
+    acting: Option<String>,
 }
 
 /// Where and when a retry's first delivery went in.
@@ -4663,6 +4668,7 @@ impl ThreadDeliveryJob {
             retry: false,
             target: None,
             first: None,
+            acting: k2_core::terminal::write_floor::acting(),
         }
     }
 
@@ -4706,6 +4712,11 @@ impl ThreadDeliveryJob {
     }
 
     fn run(self) -> ThreadDelivery {
+        let acting = self.acting.clone();
+        k2_core::terminal::write_floor::with_acting(acting, || self.run_as())
+    }
+
+    fn run_as(self) -> ThreadDelivery {
         if self.source_deleted() {
             k2_core::log_debug!("[thread-delivery] the person deleted this post before it was typed in; not sent addr={}", self.addr);
             return ThreadDelivery::default();

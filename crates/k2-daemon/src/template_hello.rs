@@ -88,7 +88,7 @@ pub(crate) fn send(path: &str, handle: &str, hello: String, onboard: Option<Stri
     {
         let (path, handle) = (path.to_string(), handle.to_string());
         let label = handle.clone();
-        let spawned = crate::rt::spawn("template-hello", move || {
+        let spawned = crate::rt::spawn("template-hello", crate::rt::carry_acting(move || {
             let session = match crate::canonical_session::ensure_canonical_session(&path) {
                 Ok(o) => o.session_id,
                 Err(e) => {
@@ -119,7 +119,7 @@ pub(crate) fn send(path: &str, handle: &str, hello: String, onboard: Option<Stri
                     return;
                 }
             }
-        });
+        }));
         if let Err(e) = spawned {
             k2_core::log_debug!("[template-hello] {label}: not started: {e}");
         }

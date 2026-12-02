@@ -1803,6 +1803,10 @@ struct PocJob {
     from: String,
     /// `from` is an App guest's stamp ([`crate::workspace_msg::Sender::Guest`]).
     guest: bool,
+    /// 0.46.20: the login below Admin the post was made for, taken when it
+    /// was queued; the delivery acts for it.
+    #[serde(default)]
+    acting: Option<String>,
 }
 
 /// What the last PoC line for message `message_id` said. Debug builds only (the
@@ -1823,6 +1827,11 @@ impl PocJob {
     /// The inject (wake on), then the outcome in the log (and, in the
     /// lib's tests, a sink keyed by message id).
     fn run(self) -> (bool, Option<String>, Option<String>) {
+        let acting = self.acting.clone();
+        k2_core::terminal::write_floor::with_acting(acting, || self.run_as())
+    }
+
+    fn run_as(self) -> (bool, Option<String>, Option<String>) {
         let sender = if self.guest { crate::workspace_msg::Sender::Guest(&self.from) } else { crate::workspace_msg::Sender::Named(&self.from) };
         let resp = crate::workspace_msg::deliver_live_as(
             &self.path,
@@ -1880,7 +1889,7 @@ pub(crate) fn tell_poc(group: &project_groups::ProjectGroup, from: &str, text: &
         let over = l.len().saturating_sub(64);
         l.drain(..over);
     }
-    let job = PocJob { message_id: note_id, path, payload, from, guest };
+    let job = PocJob { message_id: note_id, path, payload, from, guest, acting: k2_core::terminal::write_floor::acting() };
     let lane = crate::overlay_routes::workspace_delivery_lane(&poc);
     let entry = crate::delivery_journal::record(&lane, k2_core::delivery_journal::KIND_PROJECT, &job);
     queue_poc_job(&lane, job, entry);
@@ -2049,7 +2058,7 @@ pub(crate) fn store_and_deliver(
                         let over = l.len().saturating_sub(64);
                         l.drain(..over);
                     }
-                    let job = PocJob { message_id: msg.id.clone(), path, payload, from, guest };
+                    let job = PocJob { message_id: msg.id.clone(), path, payload, from, guest, acting: k2_core::terminal::write_floor::acting() };
                     // The PoC's pinned Chat lane, shared with its Thread
                     // posts: lines reach that PTY in the order they came.
                     let lane = crate::overlay_routes::workspace_delivery_lane(poc_id);

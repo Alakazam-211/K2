@@ -660,5 +660,42 @@ bite "G: a live session write reports success when refused" "$S/session_lookup.r
             return Err(' \
     "e2e_group_write_send_grid"
 
+
+# ── H: threads a request starts carry its login ──
+bite "H: a thread a request starts drops its login (carry_acting)" "$S/rt.rs" \
+    '
+    move || k2_core::terminal::write_floor::with_acting(acting, f)
+}' \
+    '
+    move || k2_core::terminal::write_floor::with_acting(acting.filter(|_| false), f)
+}' \
+    "carry_acting_hands_the_login_to_another_thread"
+bite "H: the dispatcher blocking work drops the login" "$S/rt.rs" \
+    'tokio::task::spawn_blocking(move || k2_core::terminal::write_floor::with_acting(acting, f))' \
+    'tokio::task::spawn_blocking(move || k2_core::terminal::write_floor::with_acting(acting.filter(|_| false), f))' \
+    "e2e_group_thread_lane"
+bite "H: a Thread delivery job forgets the login it was queued for" "$S/overlay_routes.rs" \
+    '            first: None,
+            acting: k2_core::terminal::write_floor::acting(),' \
+    '            first: None,
+            acting: None,' \
+    "e2e_group_thread_lane"
+bite "H: a Thread delivery runs with no login" "$S/overlay_routes.rs" \
+    '        k2_core::terminal::write_floor::with_acting(acting, || self.run_as())
+    }
+
+    fn run_as(self) -> ThreadDelivery {' \
+    '        k2_core::terminal::write_floor::with_acting(acting.filter(|_| false), || self.run_as())
+    }
+
+    fn run_as(self) -> ThreadDelivery {' \
+    "e2e_group_thread_lane"
+bite "H: a Member's awareness signal is queued for a session" "$S/providers.rs" \
+    '        if k2_core::terminal::write_floor::acting().is_some() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied,' \
+    '        if k2_core::terminal::write_floor::acting().is_some() && false {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied,' \
+    "a_members_signal_is_never_queued_for_a_session"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

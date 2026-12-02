@@ -947,10 +947,10 @@ pub fn handle_write(params: &HashMap<String, String>) -> CliResponse {
         // Follow-up Enter in a detached thread so the HTTP response
         // doesn't wait 150 ms unnecessarily.
         let session = session.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::rt::carry_acting(move || {
             std::thread::sleep(std::time::Duration::from_millis(150));
             let _ = session.write(b"\r");
-        });
+        }));
     }
 
     CliResponse::ok_json(r#"{"success":true}"#.to_string())

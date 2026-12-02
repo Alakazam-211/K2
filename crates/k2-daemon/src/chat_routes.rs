@@ -265,11 +265,11 @@ fn after_rename(outcome: &ch::RenameOutcome, custom_name: &str) {
     // Off the request thread: the inject waits on the session's lock.
     let spawned = std::thread::Builder::new()
         .name("rename-notice".into())
-        .spawn(move || {
+        .spawn(crate::rt::carry_acting(move || {
             if !crate::workspace_msg::inject_notice(&live, &line) {
                 k2_core::log_debug!("[chat/rename] notice not delivered to {}", live.session_id());
             }
-        });
+        }));
     if let Err(e) = spawned {
         k2_core::log_debug!("[chat/rename] could not start the notice: {e}");
     }

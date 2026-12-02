@@ -62,6 +62,15 @@ where
     })
 }
 
+/// `f`, carrying the login the current work acts for (0.46.20,
+/// `k2_core::terminal::write_floor`) to whatever thread later runs it: a
+/// thread a request starts whose target or text the request chose. Taken
+/// now, on the request's thread.
+pub fn carry_acting<R>(f: impl FnOnce() -> R) -> impl FnOnce() -> R {
+    let acting = k2_core::terminal::write_floor::acting();
+    move || k2_core::terminal::write_floor::with_acting(acting, f)
+}
+
 /// `tokio::task::spawn_blocking`, carrying the login the current request
 /// acts for (0.46.20, `k2_core::terminal::write_floor`): a write into a
 /// live session from the blocking work is checked for that login too.
@@ -90,6 +99,16 @@ pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
 #[cfg(test)]
 mod blocking_tests {
     use super::blocking;
+
+    /// 0.46.20: a thread a request starts acts for the request's login.
+    #[test]
+    fn carry_acting_hands_the_login_to_another_thread() {
+        use k2_core::terminal::write_floor::{acting, with_acting};
+        let carried = with_acting(Some("mo".to_string()), || super::carry_acting(acting));
+        assert_eq!(std::thread::spawn(carried).join().expect("thread"), Some("mo".to_string()));
+        let none = super::carry_acting(acting);
+        assert_eq!(std::thread::spawn(none).join().expect("thread"), None);
+    }
 
     #[test]
     fn without_a_runtime_it_just_runs() {

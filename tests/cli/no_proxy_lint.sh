@@ -232,10 +232,12 @@ RUST_OUTSIDE=(
     "crates/k2-daemon/src/update_routes.rs|1|the daemon release download"
     "crates/k2-daemon/src/zen_lib_routes.rs|1|the Zen library CDN"
     "src-tauri/src/commands/linux_pkg_update.rs|1|the Linux package release download"
+    "src-tauri/src/commands/k5_download.rs|1|the K5 download the signed successor block names (HTTPS only, HTTPS-only redirects)"
     "src-tauri/src/commands/updater.rs|2|the app release feed and download"
     # HTTPS to a remote K2 host may use the person's proxy; each of these
     # also has a no-proxy client for loopback and plain http.
     "src-tauri/src/native_voice/provider.rs|1|HTTPS to a remote K2 host (its other client, for loopback and http, skips proxies)"
+    "src-tauri/src/commands/k5_bridge.rs|1|a saved secure server's /boot-status over HTTPS (https_only; a plain-http host, such as the local daemon, is never asked)"
     "crates/k2-transfer-client/src/lib.rs|1|HTTPS to an App's remote transfer door (its other client, for loopback and http, skips proxies)"
     # Services on this box that are not the daemon.
     "crates/k2-daemon/src/mail/sieve_lockdown_live.rs|1|a mail test sink"

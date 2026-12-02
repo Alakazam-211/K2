@@ -14,6 +14,7 @@ import type { ActiveAgent } from '@/stores/active-agents'
 import { agentNameForTerminal } from '@/stores/activity'
 import { PinnedChatStatus, TAB_MAX_PX, TAB_MIN_PX } from '@/components/TabBar/TabStatus'
 import { LiveTabStatus, TabCloseSlot } from '@/components/TabBar/LiveTabStatus'
+import { watchOverflow } from '@/components/TabBar/watch-overflow'
 import { pinOf, sessionsOf, usePinnedSizeStore } from '@/stores/pinned-size'
 import { applyPinSize, resolvePinSessionId } from '@/components/PaneLayout/pinSizeMenu'
 import PinDimensionsModal from '@/components/PaneLayout/PinDimensionsModal'
@@ -1008,22 +1009,12 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
 
   // True while the tabs overflow their scroller, i.e. the + sits against
   // the bar's edge: then the + square gets a line on each side, like the
-  // pinned tabs' dividers. Re-measured on scroller resize and on tab
-  // add/remove/rename.
+  // pinned tabs' dividers. Re-measured on scroller resize and, at most once
+  // a frame, after tab DOM changes (watch-overflow.ts).
   const [tabsOverflow, setTabsOverflow] = useState(false)
   useLayoutEffect(() => {
     const el = tabBarRef.current
-    if (!el) return
-    const measure = (): void => setTabsOverflow(el.scrollWidth > el.clientWidth + 1)
-    measure()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
-    ro?.observe(el)
-    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(measure) : null
-    mo?.observe(el, { childList: true, subtree: true, characterData: true })
-    return () => {
-      ro?.disconnect()
-      mo?.disconnect()
-    }
+    return el ? watchOverflow(el, setTabsOverflow) : undefined
   }, [])
 
   // Scroll active tab into view when it changes

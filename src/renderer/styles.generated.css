@@ -931,10 +931,10 @@
      the necks between them are even (the right cluster's pills too). */
   --bar-pill-h: 31px;
   /* The Home nav's bottom fade (Home/home-nav-foot.ts): the list runs on
-     under the group icons and fades behind them. 26px is the icon row (its
-     4px top padding and the 22px icons); more reaches above the icons.
-     Tune live. */
-  --home-nav-foot-fade: 26px;
+     under the group icons and fades behind them. The icon row is 26px (its
+     4px top padding and the 22px icons); 39px starts the fade a little
+     above it, the owner's pick. Tune live. */
+  --home-nav-foot-fade: 39px;
 }
 
 /* Every rule below stops at a Garden root ([data-zen-root]): Gardens own
@@ -2751,10 +2751,10 @@
 
 /* ── The Home nav's bottom fade (Home/home-nav-foot.ts) ──────────────────
    The list runs on under the group icons and fades behind them. The icon
-   row is 26px (4px top padding, 22px icons); Terminal's near-solid scrim
-   covers just the icons, so the list stays clear down to them. Tune live. */
+   row is 26px (4px top padding, 22px icons); 37px starts the fade a little
+   above it, the owner's pick. Tune live. */
 [data-style="terminal"] {
-  --home-nav-foot-fade: 22px;
+  --home-nav-foot-fade: 37px;
 }
 
 /* ── Tab dividers ─────────────────────────────────────────────────────────

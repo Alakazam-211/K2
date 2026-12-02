@@ -662,8 +662,8 @@ export default function HomeSidebar(): React.JSX.Element {
       {/* Home roster. When it scrolls, its ends fade softly under the Home
           picker and the group icons, as the Thread's do (Rosson 2026-11-14),
           tinted with the nav's own fill. Its stage runs on under the icon
-          row (home-nav-foot), so the bottom fade sits behind the icons, not
-          above them. The sideways swipe moves it as one strip with the
+          row (home-nav-foot), so the bottom fade runs up from the icons'
+          bottom edge (a little above the row, per Style), not all above it. The sideways swipe moves it as one strip with the
           group it heads to (groups/GroupSwipeSlide). */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" data-home-list-stage="" data-group-swipe-stage="">
       <GroupSwipeStrip variant="nav" groupId={home.id} renderNeighbour={(g) => <HomeRowShells home={g} />}>
@@ -689,8 +689,9 @@ export default function HomeSidebar(): React.JSX.Element {
           hidden or finished), then the ⌘K field and + (« is in the top
           row). The icon row is drawn over the foot of the list's stage
           (pulled up by its own height, HOME_ICON_ROW_PX), so the list
-          scrolls on beneath the icons and its bottom fade sits behind them,
-          only while there is more below; nothing below the icons moves. The
+          scrolls on beneath the icons and its bottom fade rises from their
+          bottom edge, only while there is more below; nothing below the
+          icons moves. The
           checklist stays a child of the nav's column, so its open list keeps
           its cap of 45% of the nav. (Zen Mode is the window's top-bar
           toggle, prd-zen-gardens-v1 G5/G6.) */}

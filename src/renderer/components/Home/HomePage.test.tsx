@@ -521,7 +521,7 @@ describe('Home — the Agents page shell', () => {
     expect(HOME_NAV_EDGE_TINT).toBe('var(--tile-fill, var(--color-bg-surface))')
   })
 
-  it('the roster runs on under the group icons: the icon row overlaps its stage, and the bottom fade sits behind the icons', () => {
+  it('the roster runs on under the group icons: the icon row overlaps its stage, and the bottom fade rises from the icons\' bottom edge, its height the Style token', () => {
     const extra = useHomesStore.getState().createHome('Second')
     try {
       render(<Shell />)
@@ -545,7 +545,7 @@ describe('Home — the Agents page shell', () => {
       expect(list.className.split(/\s+/)).not.toContain('py-1')
       expect(list.style.paddingBottom).toBe(`${4 + HOME_ICON_ROW_PX}px`)
       expect(list.style.scrollPaddingBottom).toBe(`${HOME_ICON_ROW_PX}px`)
-      // The bottom band reads the Style's token (the icon row by default);
+      // The bottom band reads the Style's token (the icon row if no Style sets it);
       // the top band keeps the shared height.
       expect(frame.hasAttribute('data-edge-bottom-height')).toBe(true)
       expect(frame.style.getPropertyValue('--k2-edge-bottom')).toBe('var(--home-nav-foot-fade, 26px)')

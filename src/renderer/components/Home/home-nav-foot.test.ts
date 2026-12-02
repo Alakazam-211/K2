@@ -28,16 +28,15 @@ describe('the Home nav bottom fade token', () => {
     expect(HOME_ICON_ROW_PX).toBe(26)
   })
 
-  it('Glass: the icon row, behind the icons', () => {
-    expect(blockWith(styleCss('glass'), 'glass')).toContain(`--home-nav-foot-fade: ${HOME_ICON_ROW_PX}px;`)
+  it("Glass: 39px, the owner's pick (a little above the icon row)", () => {
+    expect(blockWith(styleCss('glass'), 'glass')).toContain('--home-nav-foot-fade: 39px;')
   })
 
-  it('Terminal: just the icons (its scrim is near solid), never taller than the icon row', () => {
-    expect(blockWith(styleCss('terminal'), 'terminal')).toContain('--home-nav-foot-fade: 22px;')
-    expect(22).toBeLessThanOrEqual(HOME_ICON_ROW_PX)
+  it("Terminal: 37px, the owner's pick (a little above the icon row)", () => {
+    expect(blockWith(styleCss('terminal'), 'terminal')).toContain('--home-nav-foot-fade: 37px;')
   })
 
   it('the built stylesheet carries both defaults, one each', () => {
-    expect(generated.match(/--home-nav-foot-fade: \d+px;/g)).toEqual([`--home-nav-foot-fade: ${HOME_ICON_ROW_PX}px;`, '--home-nav-foot-fade: 22px;'])
+    expect(generated.match(/--home-nav-foot-fade: \d+px;/g)).toEqual(['--home-nav-foot-fade: 39px;', '--home-nav-foot-fade: 37px;'])
   })
 })

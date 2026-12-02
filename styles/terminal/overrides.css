@@ -27,10 +27,10 @@
 
 /* ── The Home nav's bottom fade (Home/home-nav-foot.ts) ──────────────────
    The list runs on under the group icons and fades behind them. The icon
-   row is 26px (4px top padding, 22px icons); Terminal's near-solid scrim
-   covers just the icons, so the list stays clear down to them. Tune live. */
+   row is 26px (4px top padding, 22px icons); 37px starts the fade a little
+   above it, the owner's pick. Tune live. */
 [data-style="terminal"] {
-  --home-nav-foot-fade: 22px;
+  --home-nav-foot-fade: 37px;
 }
 
 /* ── Tab dividers ─────────────────────────────────────────────────────────

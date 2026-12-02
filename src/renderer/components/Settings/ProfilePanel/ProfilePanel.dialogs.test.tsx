@@ -36,7 +36,7 @@ vi.mock('./pages-computer', async () => {
       </button>
     </div>
   )
-  return { COMPUTER_PAGES: [{ id: 'test-confirm', group: 'computer', label: 'Test confirm', page: Page }] }
+  return { COMPUTER_PAGES: [{ id: 'test-confirm', group: 'device', label: 'Test confirm', page: Page }] }
 })
 // The panel opens on Profile; its rows have their own tests.
 vi.mock('./pages/OwnProfilePage', () => ({ default: () => <div data-testid="own-profile-stub" /> }))

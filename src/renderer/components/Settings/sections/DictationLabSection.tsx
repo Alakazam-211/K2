@@ -23,6 +23,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SettingEntry } from '../searchManifest'
+import { PANEL_PATH_HEAD } from '../ProfilePanel/panel-path'
+import { profilePanelOn } from '../ProfilePanel/profile-panel-flag'
 import { Checkbox } from '@/components/ui'
 
 // Web Speech API types — not in lib.dom.d.ts because the spec is
@@ -687,7 +689,9 @@ export function DictationLabSection(): React.JSX.Element {
             <div className="type-hint text-[var(--color-text-muted)]">
               {speechListening
                 ? 'Listening… speak naturally. Pauses are OK; results stream as you talk.'
-                : 'Microphone needs to be granted (Settings → Permissions → Microphone). First start may prompt.'}
+                : profilePanelOn()
+                  ? `Microphone needs to be granted in ${PANEL_PATH_HEAD} → Accessibility → Microphone. First start may prompt.`
+                  : 'Microphone needs to be granted (Settings → Permissions → Microphone). First start may prompt.'}
             </div>
           </div>
         )}

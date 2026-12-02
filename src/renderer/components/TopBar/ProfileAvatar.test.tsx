@@ -36,6 +36,7 @@ vi.mock('@/components/Presence/self-presence', () => ({ useSelfPresenceUser: () 
 import { act } from 'react'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import AdminProfileButton from './AdminProfileButton'
+import { PROFILE_PANEL_FLAG } from '@/components/Settings/ProfilePanel/profile-panel-flag'
 import { ProfileAvatarFace } from './ProfileAvatar'
 import PresenceRoster from '@/components/Presence/PresenceRoster'
 import { personColor } from '@/components/Presence/PresenceChip'
@@ -94,6 +95,8 @@ beforeEach(() => {
   h.self = 'owner'
   h.gets = []
   localStorage.clear()
+  // Today's profile modal: the profile panel's switch (on by default) off.
+  window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
   resetPersonPicturesForTests()
   usePresenceStore.setState({ roster: [], supported: true, colors: {}, names: {} })
 })

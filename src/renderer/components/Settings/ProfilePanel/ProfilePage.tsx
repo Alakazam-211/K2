@@ -17,20 +17,14 @@
 //   server, as you (server-profiles-model.ts). "Sync all" asks once first,
 //   naming each server, then reports each one: synced, skipped (why) or
 //   couldn't sync (why). One server failing never stops the others.
-// - The account, kept on this computer, is at the foot: Settings → Tunnel's
-//   account card (`K2AccountCard`), with the same sign-in and sign-out.
 
 import { useState } from 'react'
 import { Button, Callout } from '@/components/ui'
 import { Tag } from '@/components/ui/Tag'
 import { PresenceChip } from '@/components/Presence/PresenceChip'
 import { NavSectionChevron } from '@/components/Sidebar/NavSection'
-import { isAirgap } from '@/lib/airgap'
-import { ACCOUNT_NAME } from '@/lib/brand-copy'
 import { realName } from '@/lib/person-name'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
-import { K2AccountCard, useK2Account } from '../sections/K2AccountCard'
-import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { useServerProfiles, type ServerProfiles } from './use-server-profiles'
 import {
@@ -107,7 +101,6 @@ export default function ProfilePage(): React.JSX.Element {
   const [busy, setBusy] = useState<string | null>(null)
   const [report, setReport] = useState<SyncOutcome[] | null>(null)
   const home = sp.home
-  const account = !isAirgap()
   const targets = sp.servers.filter((s) => writable(s, sp))
 
   const toggle = (key: string): void =>
@@ -227,17 +220,6 @@ export default function ProfilePage(): React.JSX.Element {
               ))}
             </ul>
           </SettingsGroup>
-          {account ? (
-            <section className="space-y-2" data-testid="profile-panel-account">
-              <div>
-                <h3 className="type-section text-[var(--color-text-secondary)]">Your {ACCOUNT_NAME} account</h3>
-                <p className={SETTING_ROW_HINT}>Kept on this computer.</p>
-              </div>
-              <SectionErrorBoundary>
-                <AccountCard />
-              </SectionErrorBoundary>
-            </section>
-          ) : null}
         </div>
       </div>
     </div>
@@ -355,11 +337,4 @@ function LocalFields({ server }: { server: ProfileServer }): React.JSX.Element {
       <p className={SETTING_ROW_HINT}>{LOCAL_REST}</p>
     </div>
   )
-}
-
-/** The account card on its own: restored from this computer's keychain
- *  while the page shows. */
-function AccountCard(): React.JSX.Element {
-  const account = useK2Account()
-  return <K2AccountCard account={account} />
 }

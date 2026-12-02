@@ -347,7 +347,7 @@ function ServerTab(): React.JSX.Element {
       {/* Postal (Beta, prd-postal-in-k2-v1 §5.5): the server-wide switch,
           off by default, owner only. Hides itself on a server without it. */}
       <PostalServerSwitch scope={primaryScope()} />
-      {/* New k5 command (Beta): the owner's switch in an Advanced card,
+      {/* New k5 command (Beta): the owner's switch in an Early features card,
           shown to the owner only (nothing for anyone else). */}
       <K5CliBetaRow scope={primaryScope()} />
     </>

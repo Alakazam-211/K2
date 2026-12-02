@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 //
-// The profile panel's Client Preferences (the owner's shape, 12-02): only
-// Home Sync, Themes, Voice (with Voice Rooms’ Join muted), Key Bindings,
-// Accessibility, Gardens and Background (desktop only), kept on this computer whichever server the window is on. A
-// client without Accessibility or Gardens skips them. Every other page is
-// the Settings cog's again, and there is no Across your servers group.
+// The profile panel's Preferences and This Device groups (the owner's
+// shape, 12-02): Preferences is Notifications, Themes, Key Bindings, Voice
+// (with Voice Rooms' Join muted) and Accessibility; This Device is Home
+// Sync, Gardens and Background (desktop only). Kept on this device
+// whichever server the window is on. No line under either heading.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -49,13 +49,14 @@ vi.mock('../sections/VoiceSection', async (orig) => ({
   VoiceSection: () => <div data-testid="voice-stub" />,
 }))
 vi.mock('./pages/KeybindingsPage', () => ({ default: () => <div data-testid="keybindings-stub" /> }))
+vi.mock('./pages/NotificationsPage', () => ({ default: () => <div data-testid="notifications-stub" /> }))
 vi.mock('./pages/BackgroundPage', () => ({ default: () => <div data-testid="background-stub" /> }))
 vi.mock('./pages/AccessibilityPage', () => ({ default: () => <div data-testid="accessibility-stub" /> }))
 vi.mock('./pages/GardensPage', () => ({ default: () => <div data-testid="gardens-stub" /> }))
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ProfilePanel from './ProfilePanel'
-import { COMPUTER_GROUP_LABEL } from './profile-panel-pages'
+import { PANEL_GROUP_TITLES, PROFILE_PANEL_GROUPS } from './profile-panel-pages'
 import { panelTargetFor } from '../settings-open-router'
 import { COMPUTER_PAGES } from './pages-computer'
 import { SETTINGS_PLACEMENT } from '../settings-placement'
@@ -75,34 +76,52 @@ function open(): HTMLElement {
   return screen.getByTestId('profile-panel')
 }
 
+/** The Preferences and This Device rows, in nav order (Notifications,
+ *  Preferences' first page, is from the Profile file and stubbed out here). */
 function rows(panel: HTMLElement): Array<[string | null, string | null]> {
-  const group = panel.querySelector<HTMLElement>('[data-profile-group="computer"]')!
-  return Array.from(group.querySelectorAll<HTMLElement>('[data-profile-nav]')).map((r) => [r.getAttribute('data-profile-nav'), r.textContent])
+  const groups = ['preferences', 'device'].map((g) => panel.querySelector<HTMLElement>(`[data-profile-group="${g}"]`)!)
+  return groups
+    .flatMap((group) => Array.from(group.querySelectorAll<HTMLElement>('[data-profile-nav]')))
+    .map((r) => [r.getAttribute('data-profile-nav'), r.textContent] as [string | null, string | null])
+    .filter(([id]) => id !== 'notifications')
 }
 
 const ALL: Array<[string, string]> = [
-  ['home-sync', 'Home Sync'],
   ['themes', 'Themes'],
-  ['voice', 'Voice'],
   ['keybindings', 'Key Bindings'],
+  ['voice', 'Voice'],
   ['accessibility', 'Accessibility'],
+  ['home-sync', 'Home Sync'],
   ['gardens', 'Gardens'],
   ['background', 'Background'],
 ]
 
-describe('Client Preferences', () => {
-  it('is the group’s new name, with its line', () => {
-    expect(COMPUTER_GROUP_LABEL).toEqual({ title: 'Client Preferences', hint: "Kept on this computer, whichever server you're on." })
+describe('Preferences and This Device', () => {
+  it('are the groups after Profile, in that order, with no line under any heading', () => {
+    expect(PROFILE_PANEL_GROUPS.map((g) => [g.id, g.title])).toEqual([
+      ['profile', 'Profile'],
+      ['preferences', 'Preferences'],
+      ['device', 'This Device'],
+    ])
+    expect(PANEL_GROUP_TITLES).toEqual({ profile: 'Profile', preferences: 'Preferences', device: 'This Device' })
   })
 
-  it('lists exactly Home Sync, Themes, Voice, Key Bindings, Accessibility, Gardens and Background, under that name; no Across group', () => {
+  it('Preferences: Notifications, Themes, Key Bindings, Voice, Accessibility; This Device: Home Sync, Gardens, Background; no Across group', () => {
     const panel = open()
-    const group = panel.querySelector<HTMLElement>('[data-profile-group="computer"]')!
-    expect(group.firstElementChild?.textContent).toBe('Client Preferences')
-    expect(group.querySelector('[data-profile-group-hint]')?.textContent).toBe("Kept on this computer, whichever server you're on.")
+    const prefsGroup = panel.querySelector<HTMLElement>('[data-profile-group="preferences"]')!
+    const device = panel.querySelector<HTMLElement>('[data-profile-group="device"]')!
+    expect(prefsGroup.firstElementChild?.textContent).toBe('Preferences')
+    expect(device.firstElementChild?.textContent).toBe('This Device')
+    expect(Array.from(prefsGroup.querySelectorAll('[data-profile-nav]')).map((r) => r.getAttribute('data-profile-nav'))).toEqual([
+      'notifications', 'themes', 'keybindings', 'voice', 'accessibility',
+    ])
+    expect(Array.from(device.querySelectorAll('[data-profile-nav]')).map((r) => r.getAttribute('data-profile-nav'))).toEqual([
+      'home-sync', 'gardens', 'background',
+    ])
+    expect(panel.querySelector('[data-profile-group-hint]')).toBeNull()
     expect(rows(panel)).toEqual(ALL)
     expect(panel.querySelector('[data-profile-group="across"]')).toBeNull()
-    expect(Array.from(panel.querySelectorAll('[data-profile-group]')).map((g) => g.getAttribute('data-profile-group'))).toEqual(['profile', 'computer'])
+    expect(Array.from(panel.querySelectorAll('[data-profile-group]')).map((g) => g.getAttribute('data-profile-group'))).toEqual(['profile', 'preferences', 'device'])
     for (const gone of ['computer-general', 'terminal-display', 'workspaces-view', 'compute', 'previews', 'connected-servers', 'app-approvals', 'your-computers']) {
       expect(panel.querySelector(`[data-profile-nav="${gone}"]`), gone).toBeNull()
     }
@@ -128,10 +147,10 @@ describe('Client Preferences', () => {
     expect(panelTargetFor('permissions')).toBeNull()
   })
 
-  it('without either: Home Sync, Themes, Voice, Key Bindings and Background', () => {
+  it('without either: Themes, Key Bindings, Voice, Home Sync and Background', () => {
     client.zen = false
     client.permissions = false
-    expect(rows(open()).map(([id]) => id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings', 'background'])
+    expect(rows(open()).map(([id]) => id)).toEqual(['themes', 'keybindings', 'voice', 'home-sync', 'background'])
   })
 
   it('each row opens its page', async () => {
@@ -152,10 +171,12 @@ describe('Client Preferences', () => {
 })
 
 describe('takes', () => {
-  it('every whole page a Client Preferences page takes is one the placement map sends to it', () => {
-    for (const take of COMPUTER_PAGES.flatMap((p) => p.takes ?? []).filter((t) => !t.part)) {
-      const place = SETTINGS_PLACEMENT[take.section]
-      expect([take.section, place?.side, place?.side === 'panel' ? place.group : null]).toEqual([take.section, 'panel', 'computer'])
+  it('every whole page a Preferences or This Device page takes is one the placement map sends to that group', () => {
+    for (const page of COMPUTER_PAGES) {
+      for (const take of (page.takes ?? []).filter((t) => !t.part)) {
+        const place = SETTINGS_PLACEMENT[take.section]
+        expect([take.section, place?.side, place?.side === 'panel' ? place.group : null]).toEqual([take.section, 'panel', page.group])
+      }
     }
     expect(COMPUTER_PAGES.find((p) => p.id === 'keybindings')?.takes).toEqual([{ section: 'keybindings' }])
   })

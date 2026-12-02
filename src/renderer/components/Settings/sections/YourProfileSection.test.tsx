@@ -221,6 +221,8 @@ describe('the cog left at Your profile', () => {
   })
 
   it('switch off: shows nothing, reads nothing, and lands on General', () => {
+    // The switch is on by default; off is a stored '0'.
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
     render(<YourProfileSection />)
     expect(q('your-profile')).toBeNull()
     expect(h.loads).toBe(0)

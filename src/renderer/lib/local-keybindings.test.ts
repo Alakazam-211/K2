@@ -48,7 +48,7 @@ import {
 const store = () => useSettingsStore.getState()
 /** Every write to the daemon that carried `keybindings`. */
 const keybindingPosts = () => vi.mocked(settingsUpdate).mock.calls.filter(([u]) => 'keybindings' in (u as object))
-const switchOn = (on: boolean): void => setLocalFlag(PROFILE_PANEL_FLAG, on)
+const switchOn = (on: boolean): void => setLocalFlag(PROFILE_PANEL_FLAG, on, true)
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
 }
@@ -132,6 +132,9 @@ describe('switch on: kept on this device', () => {
 })
 
 describe('switch off: the server’s, as before', () => {
+  // The switch is on by default; off is a stored '0'.
+  beforeEach(() => switchOn(false))
+
   it('reads the server and writes the server; this device keeps nothing', async () => {
     io.state.server = { newTab: 'Meta+Y' }
     await store().fetchSettings()

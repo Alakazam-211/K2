@@ -50,7 +50,8 @@ import ServerSwitcher from '@/components/TopBar/ServerSwitcher'
 import AdminProfileButton from '@/components/TopBar/AdminProfileButton'
 import { PROFILE_PANEL_FLAG } from './ProfilePanel/profile-panel-flag'
 import { registerPanelHost, type PanelOpenRequest } from './ProfilePanel/panel-open'
-import { installSettingsOpenRoute, openSettingsForMode, panelTargetFor } from './settings-open-router'
+import { foldsIntoGardens, installSettingsOpenRoute, openSettingsForMode, panelTargetFor } from './settings-open-router'
+import { useGardensLandingStore } from './gardens-landing'
 import { routeSettingsRow, setSettingsOpenRoute } from './settings-open-route'
 import { publishCogRoleRead, resetCogRoleRead } from './settings-cog-role'
 
@@ -68,7 +69,7 @@ const MOVED: Array<[SettingsSection, string]> = [
   ['your-profile', 'profile'],
 ]
 
-/** The pages the panel held before Client Preferences: the cog's again.
+/** The pages the panel held before Preferences: the cog's again.
  *  Voice Rooms is the cog's too (only its Join muted row is the panel's). */
 const BACK: SettingsSection[] = [
   'general', 'terminal', 'projects',
@@ -102,6 +103,7 @@ function flags(panel: boolean, homeServer = false): void {
 beforeEach(() => {
   window.localStorage.clear()
   opened = []
+  useGardensLandingStore.setState({ landing: null })
   installSettingsOpenRoute()
   useSettingsStore.setState({ settingsOpen: false, activeSection: 'timer' })
   useConnectHostStore.setState({ activeHost: 'local', hosts: [alpha] })
@@ -131,8 +133,9 @@ describe('which page a link lands on', () => {
     expect(panelTargetFor('multiplayer', 'multiplayer.new-markdown-editor')).toBeNull()
   })
 
-  it('of a page the cog keeps, only Tunnel’s account and Voice Rooms’ Join muted go to the panel', () => {
-    expect(panelTargetFor('k2-connect', 'k2-connect.account-login')).toEqual({ pageId: 'server-profiles', rowId: 'k2-connect.account-login' })
+  it('of a page the cog keeps, only Voice Rooms’ Join muted goes to the panel; Tunnel, account and all, stays', () => {
+    expect(panelTargetFor('k2-connect', 'k2-connect.account-login')).toBeNull()
+    expect(panelTargetFor('k2-connect')).toBeNull()
     expect(panelTargetFor('k2-connect', 'k2-connect.start-stop')).toBeNull()
     expect(panelTargetFor('voice-rooms', 'voice-rooms.join-muted')).toEqual({ pageId: 'voice', rowId: 'voice-rooms.join-muted' })
     expect(panelTargetFor('voice-rooms', 'voice-rooms.count')).toBeNull()
@@ -196,16 +199,16 @@ describe('deep links through openSettings', () => {
   it('a link that names a row the panel holds opens the panel there; any other row stays', () => {
     flags(true)
     fakeHost()
-    expect(routeSettingsRow('k2-connect', 'k2-connect.account-login')).toBe(true)
-    expect(opened).toEqual([expect.objectContaining({ pageId: 'server-profiles', rowId: 'k2-connect.account-login' })])
+    // The account's sign-in is Tunnel's, in the cog.
+    expect(routeSettingsRow('k2-connect', 'k2-connect.account-login')).toBe(false)
     expect(routeSettingsRow('terminal', 'terminal.painter')).toBe(false)
     expect(routeSettingsRow('general', 'general.app-version')).toBe(false)
     expect(routeSettingsRow('voice-rooms', 'voice-rooms.join-muted')).toBe(true)
-    expect(opened[1]).toEqual(expect.objectContaining({ pageId: 'voice', rowId: 'voice-rooms.join-muted' }))
+    expect(opened).toEqual([expect.objectContaining({ pageId: 'voice', rowId: 'voice-rooms.join-muted' })])
     flags(false)
     expect(routeSettingsRow('k2-connect', 'k2-connect.account-login')).toBe(false)
     expect(routeSettingsRow('voice-rooms', 'voice-rooms.join-muted')).toBe(false)
-    expect(opened).toHaveLength(2)
+    expect(opened).toHaveLength(1)
   })
 
   it('with no avatar in the window to draw the panel, the cog opens', () => {
@@ -226,6 +229,45 @@ describe('deep links through openSettings', () => {
     act(() => useSettingsStore.getState().openSettings('styles'))
     expect(await screen.findByTestId('themes-stub')).not.toBeNull()
     expect(panel.querySelector('[data-profile-nav="themes"]')?.getAttribute('aria-current')).toBe('page')
+  })
+})
+
+// External Data (and Local Data) fold into Gardens on a client that shows
+// Gardens, and Gardens is the panel's: a link to them lands there, not on a
+// Gardens page inside the cog.
+describe('External Data and Local Data links', () => {
+  it('fold into Gardens only where Gardens shows', () => {
+    expect(foldsIntoGardens('data-sources', true)).toBe(true)
+    expect(foldsIntoGardens('zen-widget-data', true)).toBe(true)
+    expect(foldsIntoGardens('data-sources', false)).toBe(false)
+    expect(foldsIntoGardens('timer', true)).toBe(false)
+  })
+
+  it('switch on: External Data opens the panel’s Gardens at the sources, and the cog stays shut', () => {
+    flags(true)
+    fakeHost()
+    useSettingsStore.getState().openSettings('data-sources')
+    expect(opened.map((r) => r.pageId)).toEqual(['gardens'])
+    expect(useGardensLandingStore.getState().landing).toEqual({ garden: null, part: 'sources' })
+    expect(useSettingsStore.getState().settingsOpen).toBe(false)
+    expect(useSettingsStore.getState().activeSection).toBe('timer')
+  })
+
+  it('switch on: Local Data opens the panel’s Gardens at the data', () => {
+    flags(true)
+    fakeHost()
+    useSettingsStore.getState().openSettings('zen-widget-data')
+    expect(opened.map((r) => r.pageId)).toEqual(['gardens'])
+    expect(useGardensLandingStore.getState().landing).toEqual({ garden: null, part: 'data' })
+  })
+
+  it('switch off: External Data opens the cog, as before', () => {
+    flags(false)
+    fakeHost()
+    useSettingsStore.getState().openSettings('data-sources')
+    expect(opened).toEqual([])
+    expect(useSettingsStore.getState().settingsOpen).toBe(true)
+    expect(useSettingsStore.getState().activeSection).toBe('data-sources')
   })
 })
 

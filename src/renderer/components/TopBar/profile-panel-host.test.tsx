@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
 // Settings split: the avatar and the profile panel sit behind the local
-// switch `k2.settings.profilePanel`. Off, the avatar opens today's profile
-// modal and nothing else. On, the avatar opens the profile panel straight on
+// switch `k2.settings.profilePanel`, on by default. Off (a stored '0'), the
+// avatar opens today's profile modal and nothing else. On, the avatar opens the profile panel straight on
 // its Home Server page (no menu first). Server Profiles holds every server,
-// the window's own included (its row opens to your rows there, by role), and
-// the account. A link to Your profile from anywhere opens Home Server. A profile confirm (a
+// the window's own included (its row opens to your rows there, by role). A
+// link to Your profile from anywhere opens Home Server. A profile confirm (a
 // phone's remove) shows in the panel and stays reachable. Esc closes the
 // panel, and focus goes back to the avatar.
 
@@ -101,10 +101,10 @@ vi.mock('@/kessel/server-scope', async (orig) => {
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import AdminProfileButton from './AdminProfileButton'
-import { PROFILE_PANEL_FLAG } from '@/components/Settings/ProfilePanel/profile-panel-flag'
+import { PROFILE_PANEL_FLAG, profilePanelOn } from '@/components/Settings/ProfilePanel/profile-panel-flag'
 import { setSettingsOpenRoute } from '@/components/Settings/settings-open-route'
 import { focusablesIn } from '@/components/Settings/ProfilePanel/panel-layers'
-import { COMPUTER_GROUP_LABEL } from '@/components/Settings/ProfilePanel/profile-panel-pages'
+import { PANEL_GROUP_TITLES } from '@/components/Settings/ProfilePanel/profile-panel-pages'
 import { useSettingsStore } from '@/stores/settings'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 
@@ -186,21 +186,25 @@ afterEach(() => {
   useSettingsStore.setState({ openSettings: realOpenSettings })
 })
 
-describe('avatar with the profile panel switch off (the default)', () => {
-  it('opens today’s profile modal and no panel', () => {
+describe('the profile panel switch: on by default, off with a stored "0"', () => {
+  it('nothing stored: on, and the avatar opens the panel, not the modal', async () => {
+    h.profile = Promise.resolve(MEMBER)
+    expect(window.localStorage.getItem(PROFILE_PANEL_FLAG)).toBeNull()
+    expect(profilePanelOn()).toBe(true)
+    render(<AdminProfileButton />)
+    act(() => void fireEvent.click(avatar()))
+    expect(await screen.findByTestId('profile-panel')).not.toBeNull()
+    expect(q('admin-profile-dialog')).toBeNull()
+  })
+
+  it('a stored "0": today’s profile modal and no panel', () => {
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
+    expect(profilePanelOn()).toBe(false)
     render(<AdminProfileButton />)
     act(() => void fireEvent.click(avatar()))
     expect(q('admin-profile-dialog')).not.toBeNull()
     expect(q('profile-panel')).toBeNull()
     expect(avatar().getAttribute('aria-expanded')).toBe('true')
-  })
-
-  it('a stored "0" is off too', () => {
-    window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
-    render(<AdminProfileButton />)
-    act(() => void fireEvent.click(avatar()))
-    expect(q('admin-profile-dialog')).not.toBeNull()
-    expect(q('profile-panel')).toBeNull()
   })
 })
 
@@ -215,10 +219,13 @@ describe('avatar with the profile panel switch on', () => {
     expect(panel.querySelector('[data-profile-page]')?.getAttribute('data-profile-page')).toBe('profile')
     expect(panel.contains(await screen.findByTestId('profile-panel-own'))).toBe(true)
     expect(avatar().getAttribute('aria-expanded')).toBe('true')
-    // The this-computer group's heading and its line, from the one label.
-    const computer = panel.querySelector('[data-profile-group="computer"]') as HTMLElement
-    expect(computer.textContent).toContain(COMPUTER_GROUP_LABEL.title)
-    expect(computer.querySelector('[data-profile-group-hint]')?.textContent).toBe(COMPUTER_GROUP_LABEL.hint)
+    // The three groups, in order, each heading alone (no line under it).
+    expect(Array.from(panel.querySelectorAll<HTMLElement>('[data-profile-group]')).map((g) => g.firstElementChild?.textContent)).toEqual([
+      PANEL_GROUP_TITLES.profile,
+      PANEL_GROUP_TITLES.preferences,
+      PANEL_GROUP_TITLES.device,
+    ])
+    expect(panel.querySelector('[data-profile-group-hint]')).toBeNull()
   })
 
   it('Server Profiles: this server’s row opens to your rows here; a Member has no recent sign-ins', async () => {
@@ -241,13 +248,12 @@ describe('avatar with the profile panel switch on', () => {
     expect(q('admin-profile-sign-ins')?.textContent).toContain('Recent sign-ins')
   })
 
-  it('Server Profiles, the second page, holds every server and then the account card', async () => {
+  it('Server Profiles, the second page, holds every server and no account card', async () => {
     const panel = await openFromAvatar()
     act(() => void fireEvent.click(panel.querySelector('[data-profile-nav="server-profiles"]') as HTMLElement))
-    const account = await screen.findByTestId('profile-panel-account')
-    expect(account.contains(q('k2-account-stub'))).toBe(true)
-    const servers = screen.getByTestId('profile-panel-servers')
-    expect(servers.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const servers = await screen.findByTestId('profile-panel-servers')
+    expect(q('profile-panel-account')).toBeNull()
+    expect(q('k2-account-stub')).toBeNull()
     expect(Array.from(servers.querySelectorAll('[data-profile-server]')).map((r) => r.getAttribute('data-profile-server'))).toEqual([
       'local',
       'h-alpha',

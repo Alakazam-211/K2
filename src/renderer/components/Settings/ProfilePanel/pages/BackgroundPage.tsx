@@ -1,4 +1,4 @@
-// Profile panel → This computer → Background: "Keep server running when the
+// Profile panel → This Device → Background: "Keep server running when the
 // window is closed", always on this computer's own server, whichever server
 // the window shows (sections/keep-running.ts). Desktop only.
 

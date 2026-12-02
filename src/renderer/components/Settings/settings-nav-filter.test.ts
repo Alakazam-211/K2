@@ -38,7 +38,7 @@ function leafIds(nav: Nav): string[] {
 }
 
 const WHOLE: SettingsSection[] = ['styles', 'voice', 'keybindings', 'homes-sync', 'permissions', 'zen-gardens']
-/** The pages the panel held before Client Preferences: the cog's again. */
+/** The pages the panel held before Preferences and This Device: the cog's again. */
 const BACK: SettingsSection[] = ['general', 'terminal', 'projects', 'compute', 'multiplayer', 'connections', 'voice-rooms']
 
 describe('the cog with the panel off', () => {
@@ -73,8 +73,8 @@ describe('the cog with the panel on', () => {
     const { whole, settingIds } = panelTakes()
     for (const id of WHOLE) expect(whole.has(id), id).toBe(true)
     for (const id of BACK) expect(whole.has(id), id).toBe(false)
-    // Rows it takes are the Profile group's (the account), Join muted and
-    // Keep running (always this computer's own server).
+    // Rows it takes are Join muted and Keep running (always this computer's
+    // own server); Tunnel's account is the cog's.
     const back = new Set(BACK.map(String))
     expect([...settingIds].filter((id) => back.has(id.split('.')[0]))).toEqual(['voice-rooms.join-muted', 'general.keep-daemon-on-quit'])
   })
@@ -86,7 +86,15 @@ describe('the cog with the panel on', () => {
     expect(kept).toEqual(back.map((e) => e.id).filter((id) => id !== 'general.keep-daemon-on-quit'))
   })
 
-  it('Client Preferences lists Home Sync, Themes, Voice, Key Bindings, Accessibility, Gardens and Background, in that order', () => {
-    expect(COMPUTER_PAGES.map((p) => p.id)).toEqual(['home-sync', 'themes', 'voice', 'keybindings', 'accessibility', 'gardens', 'background'])
+  it('Preferences lists Themes, Key Bindings, Voice and Accessibility, and This Device Home Sync, Gardens and Background, in that order', () => {
+    expect(COMPUTER_PAGES.map((p) => [p.id, p.group])).toEqual([
+      ['themes', 'preferences'],
+      ['keybindings', 'preferences'],
+      ['voice', 'preferences'],
+      ['accessibility', 'preferences'],
+      ['home-sync', 'device'],
+      ['gardens', 'device'],
+      ['background', 'device'],
+    ])
   })
 })

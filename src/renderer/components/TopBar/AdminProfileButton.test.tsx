@@ -122,6 +122,7 @@ import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import TopBarUtilities from './TopBarUtilities'
 import AdminProfileButton from './AdminProfileButton'
+import { PROFILE_PANEL_FLAG } from '@/components/Settings/ProfilePanel/profile-panel-flag'
 import { expectModalOnTopLayer } from '@/test-utils/popover-layer'
 import { __resetZenAvailableForTests } from '@/lib/zen/zen-platform'
 import { useSettingsStore } from '@/stores/settings'
@@ -208,6 +209,8 @@ async function openLoaded(): Promise<void> {
 }
 
 beforeEach(() => {
+  // Today's profile modal: the profile panel's switch (on by default) off.
+  window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
   Object.defineProperty(window.navigator, 'platform', { value: 'MacIntel', configurable: true })
   h.label = 'main'
   __resetZenAvailableForTests()

@@ -1,4 +1,4 @@
-// Profile panel → Client Preferences → Gardens: Settings → Gardens, whole. Its
+// Profile panel → This Device → Gardens: Settings → Gardens, whole. Its
 // reads always go to this computer's own server. Like Settings, it reads the
 // Gardens list and the access switch once per open.
 

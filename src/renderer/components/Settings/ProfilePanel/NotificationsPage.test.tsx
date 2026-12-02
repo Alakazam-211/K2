@@ -366,6 +366,8 @@ describe('steward: no write names a person or a user', () => {
 
 describe('the panel’s switch', () => {
   it('switch off: the avatar opens today’s modal, and there is no Notifications page', () => {
+    // The switch is on by default; off is a stored '0'.
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
     render(<AdminProfileButton />)
     act(() => void fireEvent.click(document.querySelector('[data-admin-profile]') as HTMLElement))
     expect(screen.queryByTestId('admin-profile-dialog')).not.toBeNull()
@@ -374,7 +376,7 @@ describe('the panel’s switch', () => {
     expect(screen.queryByTestId('profile-panel-notifications')).toBeNull()
   })
 
-  it('switch on: Notifications is the Profile group’s third page, and opens', async () => {
+  it('switch on: Notifications is the Preferences group’s first page, and opens', async () => {
     window.localStorage.setItem(PROFILE_PANEL_FLAG, '1')
     render(<AdminProfileButton />)
     act(() => void fireEvent.click(document.querySelector('[data-admin-profile]') as HTMLElement))
@@ -383,9 +385,10 @@ describe('the panel’s switch', () => {
     expect(Array.from(profile.querySelectorAll('[data-profile-nav]')).map((r) => r.getAttribute('data-profile-nav'))).toEqual([
       'profile',
       'server-profiles',
-      'notifications',
     ])
-    act(() => void fireEvent.click(profile.querySelector('[data-profile-nav="notifications"]') as HTMLElement))
+    const preferences = panel.querySelector('[data-profile-group="preferences"]') as HTMLElement
+    expect(preferences.querySelector('[data-profile-nav]')?.getAttribute('data-profile-nav')).toBe('notifications')
+    act(() => void fireEvent.click(preferences.querySelector('[data-profile-nav="notifications"]') as HTMLElement))
     expect(panel.contains(await screen.findByTestId('profile-panel-notifications'))).toBe(true)
   })
 })

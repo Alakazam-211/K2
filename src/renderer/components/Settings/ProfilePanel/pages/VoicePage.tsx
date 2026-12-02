@@ -1,4 +1,4 @@
-// Profile panel → Client Preferences → Voice: Settings → Voice, whole (this
+// Profile panel → Preferences → Voice: Settings → Voice, whole (this
 // computer's voice prefs), then Voice Rooms' Join muted, which is this
 // computer's too (the cog's Voice Rooms leaves it out with the switch on).
 

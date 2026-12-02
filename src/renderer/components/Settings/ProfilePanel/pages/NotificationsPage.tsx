@@ -1,4 +1,4 @@
-// Your Settings → Profile → Notifications: one card per server you're
+// Your Settings → Preferences → Notifications: one card per server you're
 // signed in to (Server Profiles' list), each read and written with your own
 // login there (notifications-model.ts).
 //

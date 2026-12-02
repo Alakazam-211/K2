@@ -291,6 +291,7 @@ import {
 } from '@/lib/zen/zen-settings'
 import ZenTopBarToggle from '@/components/TopBar/ZenTopBarToggle'
 import Settings, { settingsNav } from '../Settings'
+import { PROFILE_PANEL_FLAG } from '../ProfilePanel/profile-panel-flag'
 import { ZEN_GARDENS_MANIFEST, ZenGardensSection } from './ZenGardensSection'
 import { ZEN_WIDGET_DATA_MANIFEST, ZenWidgetDataSection } from './ZenWidgetDataSection'
 import { SECTION_LABELS, searchManifest } from '../searchManifest'
@@ -439,6 +440,8 @@ async function pickDropdown(label: string, option: string): Promise<void> {
 }
 
 beforeEach(() => {
+  // Today's Settings: the profile panel's switch (on by default) off.
+  window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
   h.calls.length = 0
   h.zenHandlers.length = 0
   h.sockets.length = 0

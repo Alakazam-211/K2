@@ -105,12 +105,18 @@ beforeEach(() => {
   noteServerVersion('local', '0.46.6', ['mobile-sim-v1'])
 })
 
+// The switch is on by default: each test starts with it off (a stored '0'),
+// as these were written, and turns it on itself.
+beforeEach(() => {
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
+})
+
 afterEach(() => {
   cleanup()
   useContextMenuStore.getState().close()
   resetTabs()
   usePresetsStore.setState({ presets: [], fetchPresets: realFetch })
-  setLocalFlag(PROFILE_PANEL_FLAG, false)
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
   window.localStorage.clear()
   useSettingsStore.setState({ keybindings: {} })
   __resetServerScopesForTests()
@@ -118,7 +124,7 @@ afterEach(() => {
 
 describe('the tab bar reads the bindings in force', () => {
   it("switch on: this device's ⌘⌥M, not the server's, in the + menu and the key", async () => {
-    setLocalFlag(PROFILE_PANEL_FLAG, true)
+    setLocalFlag(PROFILE_PANEL_FLAG, true, true)
     window.localStorage.setItem(LS_KEYBINDINGS, JSON.stringify({ openMobile: 'Meta+Alt+M' }))
     await act(async () => {
       await useSettingsStore.getState().fetchSettings()

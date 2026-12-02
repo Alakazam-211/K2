@@ -26,6 +26,7 @@ vi.mock('@/lib/desktop-chrome', async (orig) => ({
 }))
 
 import { KeybindingsSection, KEYBINDINGS_MANIFEST, KEYBINDING_NAMES } from './KeybindingsSection'
+import { PROFILE_PANEL_FLAG } from '../ProfilePanel/profile-panel-flag'
 import { HOTKEYS } from '@shared/hotkeys'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -52,6 +53,8 @@ function keyButton(row: HTMLElement): HTMLElement {
 }
 
 beforeEach(() => {
+  // The server's own bindings, as before: the profile panel's switch (on by default) off.
+  window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
   useSettingsStore.setState({ keybindings: {} })
 })
 afterEach(() => cleanup())

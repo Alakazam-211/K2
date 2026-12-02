@@ -31,8 +31,8 @@ vi.mock('@/lib/daemon-cli', async (orig) => ({
 }))
 vi.mock('./ProfilePanel/pages-computer', () => ({
   COMPUTER_PAGES: [
-    { id: 'waiting', group: 'computer', label: 'Waiting', page: () => <div data-testid="waiting-page" /> },
-    { id: 'quiet', group: 'computer', label: 'Quiet', page: () => <div data-testid="quiet-page" /> },
+    { id: 'waiting', group: 'device', label: 'Waiting', page: () => <div data-testid="waiting-page" /> },
+    { id: 'quiet', group: 'device', label: 'Quiet', page: () => <div data-testid="quiet-page" /> },
   ],
 }))
 vi.mock('./ProfilePanel/pages-profile', () => ({ PROFILE_PAGES: [] }))

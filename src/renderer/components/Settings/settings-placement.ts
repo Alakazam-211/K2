@@ -1,16 +1,17 @@
 // Where each Settings page lives once Settings splits in two:
 //
-//   - 'panel': the profile panel the avatar opens. Only your account and
-//     who you are on the window's server ('profile'), and the pages kept
-//     on this computer ('computer', Client Preferences): Home Sync, Themes,
-//     Voice (with Voice Rooms' Join muted), Accessibility and Gardens.
+//   - 'panel': the profile panel the avatar opens. Only who you are on
+//     your servers ('profile'), and the pages kept on this device:
+//     'preferences' (Themes, Key Bindings, Voice with Voice Rooms' Join
+//     muted, Accessibility) and 'device' (Home Sync, Gardens, and General's
+//     Keep running as Background).
 //   - 'cog': the Settings cog, for the server in the picker. Everything
 //     stored per server, including your own per-server things. A row that
 //     can't be placed cleanly stays here.
 //
 // Every other page is the cog's, whole, as it was before the split. A page
-// that names `parts` says which of its rows move to the panel (the
-// account, Join muted), or which have their own lowest role.
+// that names `parts` says which of its rows move to the panel (Join
+// muted, Keep running), or which have their own lowest role.
 //
 // `minRole` is the lowest role on the picked server the page (or part) is
 // shown to. It only hides: every check a page or the daemon already does
@@ -21,7 +22,7 @@
 import type { SettingsSection } from '@/stores/settings'
 
 export type SettingsSide = 'panel' | 'cog'
-export type PanelGroup = 'profile' | 'computer'
+export type PanelGroup = 'profile' | 'preferences' | 'device'
 export type MinRole = 'member' | 'admin' | 'owner'
 
 /** One part of a mixed page: where its rows go. */
@@ -46,7 +47,7 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   general: cog('member', [
     { part: 'server-tab', label: 'The Advanced tab', side: 'cog', minRole: 'admin' },
     // Always this computer's own server; the cog's Advanced tab keeps it only on this computer's window.
-    { part: 'keep-running', label: 'Keep running when the app quits', side: 'panel', group: 'computer' },
+    { part: 'keep-running', label: 'Keep running when the app quits', side: 'panel', group: 'device' },
     { part: 'reset-all', label: 'Reset all settings', side: 'cog', minRole: 'owner' },
   ]),
   notifications: cog('member', [
@@ -54,18 +55,18 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
     { part: 'everyone', label: 'Workspace defaults and people', side: 'cog', minRole: 'admin' },
   ]),
   'getting-started': cog('member'),
-  styles: panel('computer'),
+  styles: panel('preferences'),
   projects: cog('member'),
   'project-groups': cog('member'),
   tickets: cog('member'),
-  'zen-gardens': panel('computer'),
+  'zen-gardens': panel('device'),
   // Folds into Gardens (gardens-landing.ts); kept so an old link has a home.
-  'zen-widget-data': panel('computer'),
+  'zen-widget-data': panel('device'),
   'context-catalog': cog('member'),
   'org-chart': cog('admin'),
   'email-link': cog('member'),
-  voice: panel('computer'),
-  permissions: panel('computer'),
+  voice: panel('preferences'),
+  permissions: panel('preferences'),
   'dictation-lab': cog('member'),
   // Language Models
   'llm-tokens': cog('member'),
@@ -80,22 +81,20 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   'permission-cards': cog('admin'),
   'remote-desktop': cog('admin'),
   // Network
-  'k2-connect': cog('admin', [
-    { part: 'account', label: 'The account (kept on this computer)', side: 'panel', group: 'profile', minRole: 'member' },
-    { part: 'tunnel', label: 'Tunnel, addresses and policies', side: 'cog' },
-  ]),
+  // Whole, the account included: it gives this server its address.
+  'k2-connect': cog('admin'),
   domains: cog('admin'),
   // Everyone's saved list (kept on this computer); a remote server's peers
   // show only where that server lets you (the page's own check).
   connections: cog('member'),
   companion: cog('member'),
-  'homes-sync': panel('computer'),
+  'homes-sync': panel('device'),
   'data-sources': cog('member'),
   // Editors / Fonts
   terminal: cog('member'),
   'code-editor': cog('member'),
   // Kept on this device, the same on every server (lib/local-keybindings.ts).
-  keybindings: panel('computer'),
+  keybindings: panel('preferences'),
   editors: cog('member'),
   // Logs
   'wake-scheduler': cog('member'),
@@ -109,7 +108,7 @@ export const SETTINGS_PLACEMENT: Partial<Record<SettingsSection, SectionPlacemen
   'email-reader-log': cog('member'),
   sew: cog('member'),
   'voice-rooms': cog('member', [
-    { part: 'join-muted', label: 'Join muted (with Voice)', side: 'panel', group: 'computer' },
+    { part: 'join-muted', label: 'Join muted (with Voice)', side: 'panel', group: 'preferences' },
     { part: 'rooms', label: 'Rooms and recording', side: 'cog' },
   ]),
   compute: cog('member'),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// Settings → General → Advanced → Advanced: "New k5 command (Beta)". The card
+// Settings → General → Advanced → Early features: "New k5 command (Beta)". The card
 // reads `GET /cli/k5-cli` on the focused server; a click posts exactly
 // `{"on": <bool>}` to the same route and shows what the daemon answers.
 // Anyone but the owner (the route refuses them), and a server from before
@@ -61,7 +61,7 @@ describe('New k5 command (Beta)', () => {
     render(<K5CliBetaRow scope={primaryScope()} />)
     await waitFor(() => expect(sw().getAttribute('aria-checked')).toBe('false'))
     expect(h.gets).toEqual(['k5-cli'])
-    expect(screen.getByTestId('k5-cli-card').textContent).toContain('Advanced')
+    expect(screen.getByTestId('k5-cli-card').textContent).toContain('Early features')
     expect(screen.getByTestId('k5-cli-card').textContent).toContain('Off by default')
     expect(screen.getByTestId('k5-cli-card').textContent).toContain('Not on Windows yet.')
   })

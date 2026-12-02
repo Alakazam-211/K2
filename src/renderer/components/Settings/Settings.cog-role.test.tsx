@@ -118,7 +118,8 @@ async function open(
   section: SettingsSection,
   opts: { on: boolean; host: 'local' | typeof REMOTE; role?: 'member' | 'admin' | 'owner' },
 ): Promise<void> {
-  setLocalFlag(PROFILE_PANEL_FLAG, opts.on)
+  // The switch is on by default, so off is stored as '0'.
+  setLocalFlag(PROFILE_PANEL_FLAG, opts.on, true)
   who.state = opts.role ? { kind: 'known', role: opts.role } : { kind: 'checking' }
   useConnectHostStore.setState({ activeHost: opts.host as never })
   useSettingsStore.setState({ settingsOpen: true, activeSection: section })
@@ -142,7 +143,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  setLocalFlag(PROFILE_PANEL_FLAG, false)
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
   resetCogRoleRead()
   useConnectHostStore.setState({ activeHost: 'local' })
   useSettingsStore.setState({ settingsOpen: false, activeSection: 'general' })

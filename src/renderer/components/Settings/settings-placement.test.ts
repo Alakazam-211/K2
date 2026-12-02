@@ -59,35 +59,36 @@ describe('settings placement', () => {
     for (const [id, p] of Object.entries(SETTINGS_PLACEMENT)) {
       if (!p) continue
       if (p.side === 'panel') {
-        expect(['profile', 'computer'], id).toContain(p.group)
+        expect(['profile', 'preferences', 'device'], id).toContain(p.group)
         continue
       }
       if (!p.parts) continue
       // Notifications' parts split by role only, both in the cog.
       expect(p.parts.some((x) => x.side === 'cog'), id).toBe(true)
-      for (const part of p.parts) if (part.side === 'panel') expect(['profile', 'computer'], id).toContain(part.group)
+      for (const part of p.parts) if (part.side === 'panel') expect(['profile', 'preferences', 'device'], id).toContain(part.group)
     }
   })
 
-  it('only General, Tunnel and Voice Rooms are split: Keep running and Join muted to Client Preferences, the account to Profile', () => {
+  it('only General and Voice Rooms are split: Keep running and Join muted to the panel; Tunnel is the cog’s, whole, the account included', () => {
     const split = Object.entries(SETTINGS_PLACEMENT)
       .filter(([, p]) => p?.side === 'cog' && p.parts?.some((x) => x.side === 'panel'))
       .map(([id]) => id)
-    expect(split).toEqual(['general', 'k2-connect', 'voice-rooms'])
-    const account = placementOf('k2-connect')
-    expect(account?.side === 'cog' && account.parts?.find((x) => x.part === 'account')).toMatchObject({ side: 'panel', group: 'profile' })
+    expect(split).toEqual(['general', 'voice-rooms'])
+    expect(placementOf('k2-connect')).toEqual({ side: 'cog', minRole: 'admin' })
     const rooms = placementOf('voice-rooms')
-    expect(rooms?.side === 'cog' && rooms.parts?.find((x) => x.part === 'join-muted')).toMatchObject({ side: 'panel', group: 'computer' })
+    expect(rooms?.side === 'cog' && rooms.parts?.find((x) => x.part === 'join-muted')).toMatchObject({ side: 'panel', group: 'preferences' })
     const general = placementOf('general')
-    expect(general?.side === 'cog' && general.parts?.find((x) => x.part === 'keep-running')).toMatchObject({ side: 'panel', group: 'computer' })
+    expect(general?.side === 'cog' && general.parts?.find((x) => x.part === 'keep-running')).toMatchObject({ side: 'panel', group: 'device' })
   })
 
-  it('Client Preferences is Home Sync, Themes, Voice, Key Bindings, Accessibility and Gardens; the rest is the cog’s, whole', () => {
-    const computer = Object.entries(SETTINGS_PLACEMENT)
-      .filter(([, p]) => p?.side === 'panel' && p.group === 'computer')
-      .map(([id]) => id)
-      .sort()
-    expect(computer).toEqual(['homes-sync', 'keybindings', 'permissions', 'styles', 'voice', 'zen-gardens', 'zen-widget-data'])
+  it('Preferences is Themes, Key Bindings, Voice and Accessibility; This Device is Home Sync and Gardens; the rest is the cog’s, whole', () => {
+    const inGroup = (g: string): string[] =>
+      Object.entries(SETTINGS_PLACEMENT)
+        .filter(([, p]) => p?.side === 'panel' && p.group === g)
+        .map(([id]) => id)
+        .sort()
+    expect(inGroup('preferences')).toEqual(['keybindings', 'permissions', 'styles', 'voice'])
+    expect(inGroup('device')).toEqual(['homes-sync', 'zen-gardens', 'zen-widget-data'])
     // General's only panel part: Keep running, always this computer's own server.
     const general = placementOf('general')
     expect(general?.side === 'cog' ? (general.parts ?? []).filter((x) => x.side === 'panel').map((x) => x.part) : []).toEqual(['keep-running'])

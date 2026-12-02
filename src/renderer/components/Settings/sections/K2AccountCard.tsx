@@ -5,8 +5,7 @@
 //
 // Moved whole out of Settings → Tunnel (K2ConnectSection), which renders it
 // where it always was and passes its Address row (`address`, the tunnel's
-// own picker). The profile panel's Profile page renders it alone. The sign-
-// in and sign-out handlers, the keychain calls and the account routes are
+// own picker). The sign-in and sign-out handlers, the keychain calls and the account routes are
 // the ones Tunnel used; signing out asks nothing first, as before.
 
 import { useEffect, useState } from 'react'

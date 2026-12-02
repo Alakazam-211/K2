@@ -73,6 +73,7 @@ import {
   ZEN_OPEN_NEW_GARDEN_EVENT,
 } from '@/lib/zen/zen-sync'
 import { useSettingsStore } from '@/stores/settings'
+import { PROFILE_PANEL_FLAG } from '@/components/Settings/ProfilePanel/profile-panel-flag'
 import type { ZenWidgetBridge } from '@/lib/zen/zen-bridge'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -207,8 +208,23 @@ describe('the Garden news card (GS40–GS43)', () => {
     await waitFor(() => el('[data-zen-news-card]'))
     expect(el('[data-zen-news-card]').textContent).toContain('Garden 1 has a fresh look')
     expect(el('[data-zen-news-action]').textContent).toBe('Keep my previous look')
-    expect(el('[data-zen-news-settings]').textContent).toBe('+ 1 more in Settings → Gardens')
+    // Gardens is in your settings (the profile panel, on by default).
+    expect(el('[data-zen-news-settings]').textContent).toBe('+ 1 more in Gardens')
     expect(el('[data-zen-news-copies]').textContent).toContain('Your own copies didn’t change')
+    expect(el('[data-zen-news-copies]').textContent).toContain('your settings (the avatar → Settings…) → Gardens')
+  })
+
+  it('with the profile panel off, names Settings → Gardens as before', async () => {
+    window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
+    try {
+      h.news = { ok: true, items: [UPDATE, DIARY], copiesWithNewerDefault: 1 }
+      render(<ZenGardenNewsCard dialogVisible onShown={() => undefined} onAction={() => undefined} />)
+      await waitFor(() => el('[data-zen-news-card]'))
+      expect(el('[data-zen-news-settings]').textContent).toBe('+ 1 more in Settings → Gardens')
+      expect(el('[data-zen-news-copies]').textContent).toContain('Sync them in Settings → Gardens.')
+    } finally {
+      window.localStorage.removeItem(PROFILE_PANEL_FLAG)
+    }
   })
 
   it('its button marks seen, does the action and closes the dialog', async () => {

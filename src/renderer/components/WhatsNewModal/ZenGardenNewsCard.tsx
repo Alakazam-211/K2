@@ -31,6 +31,8 @@ import {
   type ZenNewsItem,
 } from '@/lib/zen/zen-sync'
 import { cssViewport } from '@/lib/app-zoom'
+import { panelPagePath } from '@/components/Settings/ProfilePanel/panel-path'
+import { profilePanelOn } from '@/components/Settings/ProfilePanel/profile-panel-flag'
 
 export { ZEN_OPEN_NEW_GARDEN_EVENT }
 
@@ -147,7 +149,7 @@ export function ZenGardenNewsCard({
       </div>
       {model.copiesLine && (
         <div data-zen-news-copies="" style={{ fontSize: '12px', lineHeight: 1.45, color: 'var(--color-text-secondary)' }}>
-          Your own copies didn’t change. Sync them in Settings → Gardens.
+          Your own copies didn’t change. Sync them in {panelPagePath('Gardens', 'Settings → Gardens')}.
         </div>
       )}
       {text.button && (
@@ -162,7 +164,13 @@ export function ZenGardenNewsCard({
           data-zen-news-settings=""
           style={{ fontSize: '12px', color: 'var(--color-accent, #4a9eff)', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}
         >
-          {model.more > 0 ? `+ ${model.more} more in Settings → Gardens` : 'Settings → Gardens'}
+          {profilePanelOn()
+            ? model.more > 0
+              ? `+ ${model.more} more in Gardens`
+              : 'Open Gardens'
+            : model.more > 0
+              ? `+ ${model.more} more in Settings → Gardens`
+              : 'Settings → Gardens'}
         </button>
       )}
     </Surface>

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 //
 // The profile panel: its pages come from the registry (one file per group).
-// The Profile group has three pages: Home Server (your home server and your
-// profile there, where the panel opens), Server Profiles (your profile on
-// every server, and your account) and Notifications (yours on every
-// server). The foot links to the server's own Settings.
+// The Profile group has two pages: Home Server (your home server and your
+// profile there, where the panel opens) and Server Profiles (your profile
+// on every server); Notifications (yours on every server) opens the
+// Preferences group. The foot links to the server's own Settings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -23,7 +23,7 @@ vi.mock('./pages-computer', () => ({
   COMPUTER_PAGES: [
     {
       id: 'test-computer',
-      group: 'computer',
+      group: 'device',
       label: 'Test computer',
       page: () => <div data-testid="test-computer-page">Computer page</div>,
     },
@@ -40,7 +40,7 @@ vi.mock('../sections/K2ConnectSection', async (orig) => ({
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ProfilePanel from './ProfilePanel'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
-import { COMPUTER_GROUP_LABEL, PROFILE_PANEL_GROUPS, profilePanelNav } from './profile-panel-pages'
+import { PANEL_GROUP_TITLES, PROFILE_PANEL_GROUPS, profilePanelNav } from './profile-panel-pages'
 import { profileServerRows } from './profile-servers'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -71,28 +71,33 @@ afterEach(() => {
 describe('profile panel registry', () => {
   it('groups pages in nav order', () => {
     const nav = profilePanelNav()
-    expect(nav.map((g) => g.title)).toEqual(['Profile', COMPUTER_GROUP_LABEL.title])
-    expect(nav[1].pages.map((p) => p.id)).toEqual(['test-computer'])
+    expect(nav.map((g) => g.title)).toEqual(['Profile', 'Preferences', 'This Device'])
+    expect(nav[1].pages.map((p) => p.id)).toEqual(['notifications'])
+    expect(nav[2].pages.map((p) => p.id)).toEqual(['test-computer'])
   })
 
-  it('names the this-computer group from its one label, with its line; there is no Across group', () => {
-    expect(PROFILE_PANEL_GROUPS.map((g) => g.title)).toEqual(['Profile', COMPUTER_GROUP_LABEL.title])
-    expect(PROFILE_PANEL_GROUPS.find((g) => g.id === 'computer')?.hint).toBe(COMPUTER_GROUP_LABEL.hint)
-  })
-
-  it('the Profile group has three pages, in order: Home Server, Server Profiles, then Notifications', () => {
-    const profile = profilePanelNav()[0]
-    expect(profile.pages.map((p) => [p.id, p.label])).toEqual([
-      ['profile', 'Home Server'],
-      ['server-profiles', 'Server Profiles'],
-      ['notifications', 'Notifications'],
+  it('has three groups, Profile, Preferences and This Device, each named once; there is no Across group', () => {
+    expect(PROFILE_PANEL_GROUPS.map((g) => [g.id, g.title])).toEqual([
+      ['profile', PANEL_GROUP_TITLES.profile],
+      ['preferences', PANEL_GROUP_TITLES.preferences],
+      ['device', PANEL_GROUP_TITLES.device],
     ])
   })
 
-  it('renders a page added to pages-computer.ts under Client Preferences', async () => {
+  it('the Profile group has two pages, Home Server then Server Profiles; Notifications opens Preferences', () => {
+    const [profile, preferences] = profilePanelNav()
+    expect(profile.pages.map((p) => [p.id, p.label])).toEqual([
+      ['profile', 'Home Server'],
+      ['server-profiles', 'Server Profiles'],
+    ])
+    expect(preferences.pages[0]).toMatchObject({ id: 'notifications', label: 'Notifications' })
+  })
+
+  it('renders a page added to pages-computer.ts under its group (This Device here), heading only', async () => {
     open()
-    const group = document.querySelector('[data-profile-group="computer"]') as HTMLElement
-    expect(group.textContent).toContain(COMPUTER_GROUP_LABEL.title)
+    const group = document.querySelector('[data-profile-group="device"]') as HTMLElement
+    expect(group.firstElementChild?.textContent).toBe(PANEL_GROUP_TITLES.device)
+    expect(document.querySelector('[data-profile-group-hint]')).toBeNull()
     const row = group.querySelector('[data-profile-nav="test-computer"]') as HTMLElement
     expect(row.textContent).toBe('Test computer')
     act(() => void fireEvent.click(row))
@@ -109,7 +114,7 @@ describe('profile panel shell', () => {
     expect(panel.getAttribute('aria-modal')).toBe('true')
     expect(panel.querySelector('[data-settings-shell]')).not.toBeNull()
     const navRows = Array.from(panel.querySelectorAll<HTMLElement>('[data-profile-group="profile"] [data-profile-nav]'))
-    expect(navRows.map((r) => r.textContent)).toEqual(['Home Server', 'Server Profiles', 'Notifications'])
+    expect(navRows.map((r) => r.textContent)).toEqual(['Home Server', 'Server Profiles'])
     expect(navRows[0].getAttribute('aria-current')).toBe('page')
     expect(document.activeElement).toBe(navRows[0])
     expect(await screen.findByTestId('own-profile-stub')).not.toBeNull()
@@ -144,34 +149,24 @@ describe('profile panel shell', () => {
 })
 
 describe('Server Profiles page', () => {
-  it('shows the account card alone, kept on this computer: sign in, and no tunnel status, addresses or policies', async () => {
+  // The account is for giving servers their addresses: it is Tunnel's, in
+  // the server's Settings, and not on this page.
+  it('has no account card, sign-in form or tunnel rows', async () => {
     open('server-profiles')
-    const card = await screen.findByTestId('tunnel-account')
-    expect(screen.getByTestId('profile-panel-account').contains(card)).toBe(true)
-    expect(screen.getByTestId('profile-panel-account').textContent).toContain('Kept on this computer')
-    // Nobody is signed in (the keychain is empty here): the sign-in form.
-    expect(card.querySelector('form[data-settings-id="k2-connect.account-login"]')).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeNull()
+    await screen.findByTestId('profile-panel-servers')
+    expect(screen.queryByTestId('profile-panel-account')).toBeNull()
+    expect(document.querySelector('[data-testid="tunnel-account"]')).toBeNull()
+    expect(document.querySelector('form[data-settings-id="k2-connect.account-login"]')).toBeNull()
     for (const id of ['tunnel-status', 'tunnel-status-loading', 'tunnel-addresses', 'tunnel-halves', 'tunnel-right', 'tunnel-remote']) {
       expect(document.querySelector(`[data-testid="${id}"]`), id).toBeNull()
     }
   })
 
-  it('shows the account on a remote window too (it is this computer’s)', async () => {
-    useConnectHostStore.setState({ activeHost: { ...host('h-alpha', 'alpha'), token: 'sess' } as ConnectHost })
+  it('lists every server, the window’s own included', async () => {
     open('server-profiles')
-    const card = await screen.findByTestId('tunnel-account')
-    expect(card.querySelector('form[data-settings-id="k2-connect.account-login"]')).not.toBeNull()
-    expect(document.querySelector('[data-testid="tunnel-remote"]')).toBeNull()
-  })
-
-  it('lists every server, the window’s own included, before the account card', async () => {
-    open('server-profiles')
-    const group = await screen.findByTestId('profile-panel-servers')
+    await screen.findByTestId('profile-panel-servers')
     expect(serverRows().map((r) => r.getAttribute('data-profile-server'))).toEqual(['local', 'h-alpha', 'h-beta'])
     expect(serverRows().map((r) => r.querySelector('[data-server-name]')?.textContent)).toEqual(['This computer', 'alpha', 'beta'])
-    const account = screen.getByTestId('profile-panel-account')
-    expect(group.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('on a saved server’s window, this computer and that server are both listed', async () => {

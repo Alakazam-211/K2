@@ -50,9 +50,15 @@ const header = (): string => document.querySelector('[data-testid="keybindings-p
 beforeEach(() => {
   useSettingsStore.setState({ keybindings: {} })
 })
+// The switch is on by default: each test starts with it off (a stored '0'),
+// as these were written, and turns it on itself.
+beforeEach(() => {
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
+})
+
 afterEach(() => {
   cleanup()
-  setLocalFlag(PROFILE_PANEL_FLAG, false)
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
   window.localStorage.clear()
 })
 
@@ -65,16 +71,16 @@ describe('Key Bindings moves to This computer', () => {
     expect(visibleSettingEntries(KEYBINDINGS_MANIFEST, { panelOn: false })).toBe(KEYBINDINGS_MANIFEST)
   })
 
-  it('the panel has it in its This computer group, and an open of the page or a shortcut row lands there', () => {
-    const computer = profilePanelNav().find((g) => g.id === 'computer')
-    expect(computer?.pages.find((p) => p.id === 'keybindings')?.label).toBe('Key Bindings')
+  it('the panel has it in its Preferences group, and an open of the page or a shortcut row lands there', () => {
+    const preferences = profilePanelNav().find((g) => g.id === 'preferences')
+    expect(preferences?.pages.find((p) => p.id === 'keybindings')?.label).toBe('Key Bindings')
     expect(panelTargetFor('keybindings')).toEqual({ pageId: 'keybindings' })
     expect(panelTargetFor('keybindings', 'keybindings.openMobile')).toEqual({ pageId: 'keybindings', rowId: 'keybindings.openMobile' })
     expect(panelTargetFor('keybindings', 'keybindings.reset-all')).toEqual({ pageId: 'keybindings', rowId: 'keybindings.reset-all' })
   })
 
   it('the page is whole: the layout, every shortcut and Reset all', () => {
-    setLocalFlag(PROFILE_PANEL_FLAG, true)
+    setLocalFlag(PROFILE_PANEL_FLAG, true, true)
     render(<KeybindingsPage />)
     const ids = rowIds()
     for (const id of ['keybindings.shortcut-layout', 'keybindings.reset-all', 'keybindings.openMobile', 'keybindings.newTab']) expect(ids).toContain(id)
@@ -82,7 +88,7 @@ describe('Key Bindings moves to This computer', () => {
   })
 
   it('switch on: kept on this device, the same on every server', () => {
-    setLocalFlag(PROFILE_PANEL_FLAG, true)
+    setLocalFlag(PROFILE_PANEL_FLAG, true, true)
     render(<KeybindingsPage />)
     expect(header()).toContain(`Shortcuts for ${PRODUCT_NAME}, kept on this device. They’re the same on every server.`)
     expect(header()).not.toContain('saved on this server')

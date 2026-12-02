@@ -7,7 +7,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { CLI_NAME } from '@/lib/brand'
 import type { ServerScope } from '@/kessel/server-scope'
 
-// Settings → General → Advanced, its own "Advanced" card: "New k5 command (Beta)". The
+// Settings → General → Advanced, its own "Early features" card: "New k5 command (Beta)". The
 // owner's switch on the FOCUSED server (`GET`/`POST /cli/k5-cli`): on, the
 // k2 and k5 commands there run the new k5 program instead of the shell
 // script, where that server's release has it. The daemon owns the switch
@@ -88,7 +88,7 @@ export function K5CliBetaRow({ scope }: { scope: ServerScope }): React.JSX.Eleme
 
   const status = k5CliStatusLine(state)
   return (
-    <SettingsGroup title="Advanced" card testId="k5-cli-card">
+    <SettingsGroup title="Early features" card testId="k5-cli-card">
       <SettingSwitchRow
         settingId="general.k5-cli-beta"
         control={

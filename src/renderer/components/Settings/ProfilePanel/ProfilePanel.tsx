@@ -238,11 +238,6 @@ export default function ProfilePanel({
                     <div className={`px-4 ${narrow ? 'pt-3' : 'pt-2'} pb-1 type-section uppercase tracking-wider text-[var(--color-text-muted)]`}>
                       {group.title}
                     </div>
-                    {group.hint ? (
-                      <div data-profile-group-hint="" className="px-4 pb-1 type-hint text-[var(--color-text-muted)]">
-                        {group.hint}
-                      </div>
-                    ) : null}
                     {group.pages.map((p) => (
                       <PanelNavButton key={p.id} page={p} active={p.id === pageId} narrow={narrow} onClick={() => pick(p.id)} />
                     ))}

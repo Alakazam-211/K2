@@ -38,7 +38,9 @@ import Settings, { allSettingEntries } from './Settings'
 import ProfilePanel from './ProfilePanel/ProfilePanel'
 import { PROFILE_PANEL_FLAG } from './ProfilePanel/profile-panel-flag'
 import { registerPanelHost, type PanelOpenRequest } from './ProfilePanel/panel-open'
-import { PANEL_SEARCH_SCOPE, searchBoth } from './settings-search-both'
+import { PANEL_SEARCH_SCOPE, pickPanelEntry, searchBoth } from './settings-search-both'
+import { useGardensLandingStore } from './gardens-landing'
+import { DATA_SOURCES_MANIFEST } from './sections/DataSourcesSection'
 import type { CogRole } from './settings-role-filter'
 import { TERMINAL_MANIFEST } from './sections/TerminalSection'
 import { VOICE_MANIFEST } from './sections/VoiceSection'
@@ -82,10 +84,14 @@ describe('the results', () => {
     expect(byId.get(LETTER_SPACING.id)?.panelPage).toBeUndefined()
     expect(byId.get('terminal.natural-text-editing')).toMatchObject({ scope: 'alpha' })
     expect(byId.get('terminal.natural-text-editing')?.panelPage).toBeUndefined()
+    // The k2.dev account's sign-in is Tunnel's, in the cog (an admin's page).
+    const owner = new Map(searchBoth(allSettingEntries(), { panelOn: true, cog: OWNER, serverName: 'alpha' }).map((e) => [e.id, e]))
+    expect(owner.get('k2-connect.account-login')).toMatchObject({ scope: 'alpha' })
+    expect(owner.get('k2-connect.account-login')?.panelPage).toBeUndefined()
     // Your saved servers are the cog's Connected Servers again.
     expect(byId.get('connections.add')).toMatchObject({ scope: 'alpha' })
     expect(byId.get('connections.add')?.panelPage).toBeUndefined()
-    // Panel results are only the panel's pages: Client Preferences'
+    // Panel results are only the panel's pages: Preferences'
     // and the Profile group's, nothing of the pages that came back.
     const panelSections = new Set(found.filter((e) => e.panelPage).map((e) => e.section))
     for (const id of ['homes-sync', 'styles', 'voice']) expect(panelSections.has(id as never), id).toBe(true)
@@ -102,6 +108,28 @@ describe('the results', () => {
     ])
     // Each result once.
     expect(new Set(found.map((e) => e.id)).size).toBe(found.length)
+  })
+
+  it('External Data results are the panel’s Gardens’ where Gardens shows, else the cog’s', () => {
+    const id = DATA_SOURCES_MANIFEST[0].id
+    const withGardens = searchBoth(allSettingEntries(), { panelOn: true, cog: MEMBER, serverName: 'alpha', gardensShown: true })
+    const hit = withGardens.filter((e) => e.id === id)
+    expect(hit).toEqual([expect.objectContaining({ scope: PANEL_SEARCH_SCOPE, panelPage: 'gardens' })])
+    expect(new Set(withGardens.map((e) => e.id)).size).toBe(withGardens.length)
+    const without = searchBoth(allSettingEntries(), { panelOn: true, cog: MEMBER, serverName: 'alpha', gardensShown: false })
+    expect(without.filter((e) => e.id === id)).toEqual([expect.objectContaining({ scope: 'alpha' })])
+    expect(without.find((e) => e.id === id)?.panelPage).toBeUndefined()
+  })
+
+  it('picking an External Data result opens the panel’s Gardens at the sources', () => {
+    unhost = registerPanelHost({ isOpen: () => false, isShown: () => true, open: (r) => void opened.push(r) })
+    useGardensLandingStore.setState({ landing: null })
+    const entry = searchBoth(allSettingEntries(), { panelOn: true, cog: MEMBER, serverName: 'alpha', gardensShown: true }).find(
+      (e) => e.id === DATA_SOURCES_MANIFEST[0].id,
+    )!
+    expect(pickPanelEntry(entry)).toBe(true)
+    expect(opened).toEqual([expect.objectContaining({ pageId: 'gardens' })])
+    expect(useGardensLandingStore.getState().landing).toEqual({ garden: entry.garden ?? null, part: 'sources' })
   })
 
   it('the cog’s results follow your role there', () => {

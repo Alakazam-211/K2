@@ -1,4 +1,4 @@
-// Profile panel → This computer → Key Bindings: Settings → Key Bindings,
+// Profile panel → Preferences → Key Bindings: Settings → Key Bindings,
 // whole. With the panel's switch on, shortcuts are kept on this device and
 // are the same on every server (lib/local-keybindings.ts).
 

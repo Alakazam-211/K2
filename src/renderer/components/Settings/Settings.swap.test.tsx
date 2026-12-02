@@ -40,6 +40,7 @@ import React, { Profiler, act } from 'react'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { useSettingsStore } from '@/stores/settings'
 import Settings from './Settings'
+import { PROFILE_PANEL_FLAG } from './ProfilePanel/profile-panel-flag'
 import { revealSetting } from './settings-reveal'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -55,6 +56,8 @@ function navActive(id: string): boolean {
 }
 
 beforeEach(() => {
+  // Today's Settings: the profile panel's switch (on by default) off.
+  window.localStorage.setItem(PROFILE_PANEL_FLAG, '0')
   Element.prototype.scrollIntoView = vi.fn()
 })
 afterEach(() => {

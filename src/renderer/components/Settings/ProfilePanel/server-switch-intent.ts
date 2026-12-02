@@ -1,9 +1,9 @@
-// "Your profile on <another server>" and another server's App Approvals,
-// from the profile panel: the window switches to that server the way the
-// server picker does (`pickHost`: straight there with a session, else its
-// sign-in), then opens that server's Settings at the page. `openSettings`
-// routes it (settings-open-router.ts): Your profile opens the profile
-// panel's Profile page there, App Approvals the cog.
+// "Your profile on <another server>", from the profile panel: the window
+// switches to that server the way the server picker does (`pickHost`:
+// straight there with a session, else its sign-in), then opens that
+// server's Settings at the page. `openSettings` routes it
+// (settings-open-router.ts): Your profile opens the profile panel's Profile
+// page there, and any other page the cog.
 //
 // A small pending intent carries the page across the switch. It is set only
 // by the person's click, just before the switch; once the window is

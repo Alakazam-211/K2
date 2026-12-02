@@ -75,8 +75,9 @@ import { clearSectionCache } from './section-cache'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-async function openCog(section: SettingsSection, panelOn: boolean): Promise<void> {
-  window.localStorage.setItem(PROFILE_PANEL_FLAG, panelOn ? '1' : '0')
+async function openCog(section: SettingsSection, panelOn: boolean | 'default'): Promise<void> {
+  if (panelOn === 'default') window.localStorage.removeItem(PROFILE_PANEL_FLAG)
+  else window.localStorage.setItem(PROFILE_PANEL_FLAG, panelOn ? '1' : '0')
   useSettingsStore.setState({ settingsOpen: true, activeSection: section })
   render(<Settings />)
   await act(async () => {
@@ -162,6 +163,22 @@ describe('the cog with the panel switch off', () => {
     cleanup()
     await openCog('keybindings', false)
     expect(rowIds()).toContain('keybindings.shortcut-layout')
+  })
+})
+
+describe('the switch is on by default', () => {
+  it('with nothing stored, the cog is the switched-on cog; a stored "0" brings back the full nav', async () => {
+    await openCog('timer', true)
+    const on = navIds()
+    cleanup()
+    await openCog('timer', 'default')
+    expect(navIds()).toEqual(on)
+    for (const id of PANEL_WHOLE) expect(on).not.toContain(id)
+    cleanup()
+    await openCog('timer', false)
+    const off = navIds()
+    expect(off).toEqual(drawn(off.includes('zen-gardens'), off.includes('notifications')))
+    for (const id of ['styles', 'voice']) expect(off).toContain(id)
   })
 })
 

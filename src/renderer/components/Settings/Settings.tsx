@@ -467,7 +467,10 @@ export default function Settings(): React.JSX.Element {
   // Less what the profile panel has, and nothing above your role (switch on);
   // the panel's rows are found too, labelled Your settings (settings-search-both).
   const serverName = useConnectHostStore((s) => (s.activeHost === 'local' ? THIS_COMPUTER_LABEL : s.activeHost.label))
-  const shownEntries = useMemo(() => searchBoth(allEntries, { panelOn: cogNav.panelOn, cog: cogRole, serverName }), [allEntries, cogNav, cogRole, serverName])
+  const shownEntries = useMemo(
+    () => searchBoth(allEntries, { panelOn: cogNav.panelOn, cog: cogRole, serverName, gardensShown: zenGardensShown }),
+    [allEntries, cogNav, cogRole, serverName, zenGardensShown],
+  )
   // A narrow window (switch on): the nav is a list, and a page drills in.
   const shellRef = useRef<HTMLDivElement>(null)
   const drill = useSettingsDrill(cogNav.panelOn, shellRef, () => `[data-settings-nav="${useSettingsStore.getState().activeSection}"]`, lastOpenedSection() !== null)

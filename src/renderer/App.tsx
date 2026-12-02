@@ -8,6 +8,7 @@ import { LeftPanelContent, RightPanelContent } from './components/Layout/Workspa
 import { TerminalArea } from './components/Terminal/TerminalArea'
 import Settings from './components/Settings/Settings'
 import { openSettingsForMode } from './components/Settings/settings-open-router'
+import { useSettingsFocusReturn } from './components/Settings/settings-focus-return'
 import GitInitDialog from './components/GitInitDialog/GitInitDialog'
 import AddWorkspaceDialog from './components/AddWorkspaceDialog/AddWorkspaceDialog'
 import RemoteFolderPicker from './components/RemoteFolderPicker/RemoteFolderPicker'
@@ -416,6 +417,8 @@ function AppRoot(): React.JSX.Element {
 
   const settingsOpen = useSettingsStore((s) => s.settingsOpen)
   const openSettings = useSettingsStore((s) => s.openSettings)
+  // Closing Settings puts focus back where you were typing.
+  useSettingsFocusReturn(settingsOpen)
 
   const toggleCommandPalette = useCommandPaletteStore((s) => s.toggle)
 

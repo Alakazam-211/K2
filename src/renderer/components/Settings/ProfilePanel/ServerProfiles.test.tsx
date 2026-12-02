@@ -284,8 +284,9 @@ describe('Server Profiles', () => {
     // SOC 2: on for beta; off (alpha), refused (delta) or unreachable (gamma): no tag.
     expect(row('h-beta').querySelector('[data-soc2-tag]')?.textContent).toBe('SOC 2 on')
     for (const k of ['local', 'h-alpha', 'h-gamma', 'h-delta']) expect(row(k).querySelector('[data-soc2-tag]'), k).toBeNull()
-    // The account card stays, at the foot.
-    expect(screen.getByTestId('profile-panel-account').textContent).toContain('account')
+    // No account card: the account is Tunnel's, in the server's Settings.
+    expect(screen.queryByTestId('profile-panel-account')).toBeNull()
+    expect(screen.queryByTestId('k2-account-stub')).toBeNull()
   })
 
   it('a signed-out server says so with Sign in, and the others still work', async () => {

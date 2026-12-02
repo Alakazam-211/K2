@@ -85,15 +85,21 @@ beforeEach(() => {
   useSettingsStore.setState({ generalSubTab: null })
   useConnectHostStore.setState({ activeHost: 'local' })
 })
+// The switch is on by default: each test starts with it off (a stored '0'),
+// as these were written, and turns it on itself.
+beforeEach(() => {
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
+})
+
 afterEach(() => {
   cleanup()
-  setLocalFlag(PROFILE_PANEL_FLAG, false)
+  setLocalFlag(PROFILE_PANEL_FLAG, false, true)
   useConnectHostStore.setState({ activeHost: 'local' })
 })
 
 describe('the Background page (switch on)', () => {
   it("from another server's window: reads and writes this computer's own server, never the window's", async () => {
-    setLocalFlag(PROFILE_PANEL_FLAG, true)
+    setLocalFlag(PROFILE_PANEL_FLAG, true, true)
     useConnectHostStore.setState({ activeHost: REMOTE })
     render(<BackgroundPage />)
     expect(screen.getByText(BACKGROUND_HINT)).toBeTruthy()
@@ -105,8 +111,8 @@ describe('the Background page (switch on)', () => {
     expect(settingsUpdate).not.toHaveBeenCalled()
   })
 
-  it('is a This computer page, and a search for the row opens it', () => {
-    expect(profilePanelPages().find((p) => p.id === 'background')?.group).toBe('computer')
+  it('is a This Device page, and a search for the row opens it', () => {
+    expect(profilePanelPages().find((p) => p.id === 'background')?.group).toBe('device')
     expect(panelTargetFor('general', 'general.keep-daemon-on-quit')).toEqual({ pageId: 'background', rowId: 'general.keep-daemon-on-quit' })
     expect(panelTargetFor('general')).toBeNull()
   })
@@ -127,7 +133,7 @@ describe('the Background page (switch on)', () => {
 
 describe("the cog's General → Advanced tab", () => {
   it("switch on, this computer's window: the row is there and writes this computer's server", async () => {
-    setLocalFlag(PROFILE_PANEL_FLAG, true)
+    setLocalFlag(PROFILE_PANEL_FLAG, true, true)
     await cogServerTab()
     expect(keepRow()).not.toBeNull()
     await flip()
@@ -137,7 +143,7 @@ describe("the cog's General → Advanced tab", () => {
   })
 
   it("switch on, another server's window: the row is absent", async () => {
-    setLocalFlag(PROFILE_PANEL_FLAG, true)
+    setLocalFlag(PROFILE_PANEL_FLAG, true, true)
     useConnectHostStore.setState({ activeHost: REMOTE })
     await cogServerTab()
     expect(screen.getByText('Agents keep running through updates and restarts')).toBeTruthy()

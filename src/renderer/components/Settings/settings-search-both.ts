@@ -19,15 +19,24 @@ import { entriesForRole, type CogRole } from './settings-role-filter'
 import { revealSetting } from './settings-reveal'
 import { lastOpenedProject } from './sections/workspace-tabs'
 import { gardensLandingFor, requestGardensLanding } from './gardens-landing'
+import { zenGardensSettingsShown } from '@/lib/zen/zen-settings'
 import { profilePanelPages } from './ProfilePanel/profile-panel-pages'
 import type { ProfilePanelPage } from './ProfilePanel/profile-panel-types'
 import { requestProfilePanel } from './ProfilePanel/panel-open'
+import { foldsIntoGardens, gardensPanelPage } from './settings-open-router'
 
 /** The panel's results say whose they are. */
 export const PANEL_SEARCH_SCOPE = 'Your settings'
 
-/** The panel page that holds an entry's row, or null (the cog's). */
-export function panelPageForEntry(entry: SettingEntry, pages: ProfilePanelPage[] = profilePanelPages()): string | null {
+/** The panel page that holds an entry's row, or null (the cog's).
+ *  `gardensShown`: Local Data and External Data fold into Gardens here, so
+ *  their rows are the panel's Gardens' (settings-open-router.ts). */
+export function panelPageForEntry(
+  entry: SettingEntry,
+  pages: ProfilePanelPage[] = profilePanelPages(),
+  gardensShown?: boolean,
+): string | null {
+  if (foldsIntoGardens(entry.section, gardensShown)) return gardensPanelPage(pages)
   for (const page of pages) {
     for (const take of page.takes ?? []) {
       if (take.section !== entry.section && !take.settingIds?.includes(entry.id)) continue
@@ -44,6 +53,9 @@ export interface SearchBothOptions {
   cog: CogRole
   /** The picked server's name, on the cog's results. */
   serverName: string
+  /** This client shows Gardens (Local Data and External Data fold into it).
+   *  Absent: read now. */
+  gardensShown?: boolean
 }
 
 /** Every result, the cog's then the panel's. Off: the cog's as before. */
@@ -54,9 +66,11 @@ export function searchBoth(
 ): SettingEntry[] {
   const cog = entriesForRole(visibleSettingEntries(all, { panelOn: opts.panelOn }), opts.cog)
   if (!opts.panelOn) return cog
-  const out: SettingEntry[] = cog.map((e) => ({ ...e, scope: opts.serverName }))
+  const gardens = opts.gardensShown ?? zenGardensSettingsShown()
+  const out: SettingEntry[] = []
+  for (const e of cog) if (!foldsIntoGardens(e.section, gardens)) out.push({ ...e, scope: opts.serverName })
   for (const e of all) {
-    const page = panelPageForEntry(e, pages)
+    const page = panelPageForEntry(e, pages, gardens)
     if (page) out.push({ ...e, scope: PANEL_SEARCH_SCOPE, panelPage: page })
   }
   return out

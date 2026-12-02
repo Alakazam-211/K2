@@ -1111,8 +1111,8 @@ step0() {
     rootx facts
     printf '%s\n' "$RX_OUT" > "$OUT/facts-head.txt"
     log "$(printf '%s' "$RX_OUT" | grep -E '^(k2 --version|helper-version|unit):' | sed 's/^/  head: /')"
-    [ "$(jfield "$(printf '%s' "$RX_OUT" | sed -n 's/^helper-version: //p')" protocol)" = 23 ] \
-        || die "the art's root helper doesn't answer protocol 23"
+    [ "$(jfield "$(printf '%s' "$RX_OUT" | sed -n 's/^helper-version: //p')" protocol)" -ge 23 ] 2>/dev/null \
+        || die "the art's root helper doesn't answer protocol 23 or later"
     [ "$(jfield "$(printf '%s' "$RX_OUT" | sed -n 's/^helper-version: //p')" namespaces.agentbadge)" = true ] \
         || die "the art's root helper doesn't announce agentbadge"
     wait_helper head || die "the daemon hasn't picked up the head root helper within $HELPER_WAIT s"

@@ -699,6 +699,38 @@ def connect(p):
         s.close()
 
 
+def hook():
+    # The session's own hook: one request over its cell socket
+    # ($K2_HOOK_SOCK) with its passport, as the k2 CLI makes it, and no TCP
+    # fallback. A plain shell cell has no whoami identity (neither the
+    # canonical cell nor a sidecar), so the route is one any cell may call.
+    # The passport stays in this process; only the status line is written.
+    p = os.environ.get("K2_HOOK_SOCK") or os.environ.get("K5_HOOK_SOCK") or ""
+    t = os.environ.get("K2_HOOK_TOKEN") or os.environ.get("K5_HOOK_TOKEN") or ""
+    if not p or not t:
+        return "hook: no cell socket or passport in this session's env"
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(10)
+    try:
+        s.connect(p)
+        s.sendall(("GET /cli/heartbeat/list HTTP/1.1\r\nHost: localhost\r\n"
+                   "Authorization: Bearer %s\r\nConnection: close\r\n\r\n" % t).encode())
+        head = b""
+        while b"\r\n" not in head:
+            b = s.recv(4096)
+            if not b:
+                break
+            head += b
+        status = head.split(b"\r\n", 1)[0].decode("latin-1")
+        parts = status.split(" ")
+        code = parts[1] if len(parts) > 1 else "?"
+        return "hook: exit %d HTTP %s over the cell socket" % (0 if code == "200" else 1, code)
+    except OSError as e:
+        return "hook: " + err(e)
+    finally:
+        s.close()
+
+
 def ownsock():
     d = os.environ.get("TMPDIR") or ""
     if not d:
@@ -765,10 +797,7 @@ def main():
         elif case == "ownsock":
             line = ownsock()
         elif case == "hook":
-            k2 = shutil.which("k2") or os.path.expanduser("~/.local/bin/k2")
-            r = subprocess.run([k2, "whoami"], capture_output=True, text=True, timeout=30)
-            first = (r.stdout.strip().splitlines() or [""])[0][:120]
-            line = "hook: exit %d %s" % (r.returncode, first)
+            line = hook()
         else:
             line = "%s: unknown case" % case
     except Exception as e:
@@ -1225,11 +1254,11 @@ check3() {
     k2x outside connect "$sock"
     case "$(printf '%s' "$RX_OUT" | tail -1)" in $CONNECTED) ok "control: an outside connect to $sock works" ;; *) bad "control: an outside connect: $(printf '%s' "$RX_OUT" | tail -1)" ;; esac
     expect_probe a connect "$sock" "$REFUSED" "a: a socket outside its temp folder, bound by an outside process"
-    expect_probe a hook "" "$HOOKOK" "a: its own hook (k2 whoami)"
+    expect_probe a hook "" "$HOOKOK" "a: its own hook (its cell socket)"
     expect_probe a ownsock "" "$CONNECTED" "a: a socket its own child binds in its TMPDIR"
     expect_probe b ownpty "" "$OPENED" "b: its own pty by name"
     expect_probe b open "$(s_tty a)" "$EPERM" "b: another session's pty"
-    expect_probe b hook "" "$HOOKOK" "b: its own hook (k2 whoami)"
+    expect_probe b hook "" "$HOOKOK" "b: its own hook (its cell socket)"
     covered "T-A1 (the own pty left untagged needs a test build): root row badge_root_both_device_programs_on_one_scope_each_refuse"
     check_end "loaded (5 programs), enrolled $(kj status.enrolled), sessionChecksPassed $(kj status.sessionChecksPassed); k2b_dev and $C1_PROG on each enrolled scope, nothing elsewhere; in-session rows as wanted"
 }

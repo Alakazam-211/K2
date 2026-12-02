@@ -39,6 +39,8 @@ vi.mock('@/stores/connect-host', () => ({
   // The Settings section cache keys its entries by server.
   activeHostKey: (a: unknown) => (a === 'local' ? 'local' : JSON.stringify(a)),
   useConnectHostStore: { getState: () => ({ activeHost: h.host }) },
+  // The settings store (through KeptPageContext) wires a host-change hook at load.
+  onActiveHostChange: () => () => {},
 }))
 vi.mock('@/stores/tabs', () => ({ useTabsStore: {} }))
 vi.mock('./HeartbeatsSection', () => ({ WakeupEditor: () => null }))

@@ -85,7 +85,8 @@ vi.mock('@/kessel/server-scope', () => ({
 
 vi.mock('@/stores/connect-host', async () => {
   const { create } = await import('zustand')
-  return { useConnectHostStore: create(() => ({ activeHost: 'local', serverVersion: '0.46.14' })) }
+  // onActiveHostChange: the settings store (through KeptPageContext) wires it at load.
+  return { useConnectHostStore: create(() => ({ activeHost: 'local', serverVersion: '0.46.14' })), onActiveHostChange: () => () => {} }
 })
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'

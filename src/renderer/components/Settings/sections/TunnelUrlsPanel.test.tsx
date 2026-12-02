@@ -44,6 +44,8 @@ vi.mock('@/stores/projects', () => ({
 }))
 vi.mock('@/stores/connect-host', () => ({
   useConnectHostStore: (sel: (s: unknown) => unknown) => sel({ activeHost: h.activeHost }),
+  // The settings store (through KeptPageContext) wires a host-change hook at load.
+  onActiveHostChange: () => () => {},
 }))
 vi.mock('@/stores/confirm-dialog', () => ({
   useConfirmDialogStore: (sel: (s: unknown) => unknown) => sel({ confirm: h.confirm }),

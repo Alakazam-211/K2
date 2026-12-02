@@ -57,6 +57,8 @@ vi.mock('@/stores/connect-host', () => ({
   useConnectHostStore: Object.assign((sel: (s: typeof hostState) => unknown) => sel(hostState), {
     getState: () => hostState,
   }),
+  // The settings store (through KeptPageContext) wires a host-change hook at load.
+  onActiveHostChange: () => () => {},
 }))
 
 import { UrlsPortsSection } from './UrlsPortsSection'

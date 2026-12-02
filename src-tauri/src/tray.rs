@@ -123,7 +123,7 @@ pub fn install(app: &AppHandle<Wry>) -> Result<(), String> {
     let _tray = TrayIconBuilder::with_id("k2-main")
         .icon(icon)
         .icon_as_template(true)
-        .tooltip("K2")
+        .tooltip(k2_client::brand::PRODUCT_NAME)
         .menu(&menu)
         .show_menu_on_left_click(!cfg!(windows))
         .on_menu_event(move |app, event| handle_menu_event(app, event.id().as_ref()))
@@ -207,7 +207,7 @@ fn build_menu(app: &AppHandle<Wry>) -> Result<Menu<Wry>, String> {
     let menu = Menu::new(app).map_err(|e| format!("menu new: {e}"))?;
 
     // 0. Show K2 — the way back to a window that "keep running" hid.
-    let show = MenuItem::with_id(app, ids::SHOW, "Show K2", true, None::<&str>)
+    let show = MenuItem::with_id(app, ids::SHOW, concat!("Show ", k2_client::product_name!()), true, None::<&str>)
         .map_err(|e| format!("show: {e}"))?;
     menu.append(&show).map_err(|e| format!("show: {e}"))?;
     let sep0 = PredefinedMenuItem::separator(app).map_err(|e| format!("sep0: {e}"))?;
@@ -240,7 +240,7 @@ fn build_menu(app: &AppHandle<Wry>) -> Result<Menu<Wry>, String> {
     // already routes through our `RunEvent::ExitRequested` handler,
     // so a menu-item accelerator would create a duplicate binding and
     // on some Tauri v2 builds hides the item. Keeping the label only.
-    let quit = MenuItem::with_id(app, ids::QUIT, "Quit K2", true, None::<&str>)
+    let quit = MenuItem::with_id(app, ids::QUIT, concat!("Quit ", k2_client::product_name!()), true, None::<&str>)
         .map_err(|e| format!("quit: {e}"))?;
     menu.append(&quit).map_err(|e| format!("quit: {e}"))?;
 

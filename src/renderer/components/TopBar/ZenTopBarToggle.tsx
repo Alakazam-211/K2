@@ -13,15 +13,14 @@
 //
 // Its icon is the ensō (`ZenIcon`, off state; the choice is
 // `lib/zen/zen-icon.ts`, Rosson 2026-10-04), at the top bar's one A3 icon
-// size (`K2Icons`). Pointing at it draws the
-// stroke in once more; reduced motion keeps it still.
+// size (`K2Icons`). Pointing at it (or tabbing to it) draws the stroke in
+// once more (`ZenHoverIcon`); reduced motion keeps it still.
 
-import { useState } from 'react'
 import { enterZen } from '@/lib/zen/zen-view'
 import { currentDesktopOs, zenAvailable } from '@/lib/zen/zen-platform'
 import { ZEN_CHORD_LABEL } from '@/lib/zen/zen-shortcut'
 import { ZEN_ICON_CHOICE } from '@/lib/zen/zen-icon'
-import { ZenIcon } from '@/components/Zen/ZenIcon'
+import { ZenHoverIcon } from '@/components/Zen/ZenHoverIcon'
 import { K2_ICON_PX } from '@/components/icons/K2Icons'
 
 export function zenTopBarToggleTitle(): string {
@@ -30,8 +29,6 @@ export function zenTopBarToggleTitle(): string {
 }
 
 function ZenEnterButton({ title }: { title: string }): React.JSX.Element {
-  // Each hover replays the icon's draw-in.
-  const [hovers, setHovers] = useState(0)
   return (
     <button
       type="button"
@@ -40,14 +37,13 @@ function ZenEnterButton({ title }: { title: string }): React.JSX.Element {
       title={title}
       data-zen-enter=""
       onClick={(e) => enterZen({ safe: e.shiftKey })}
-      onMouseEnter={() => setHovers((n) => n + 1)}
       className="no-drag flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
       style={{
         // @ts-expect-error -- Electron-specific CSS property
         WebkitAppRegion: 'no-drag',
       }}
     >
-      <ZenIcon variant={ZEN_ICON_CHOICE} on={false} size={K2_ICON_PX} replay={hovers} />
+      <ZenHoverIcon variant={ZEN_ICON_CHOICE} on={false} size={K2_ICON_PX} />
     </button>
   )
 }

@@ -31,7 +31,7 @@ import { pageShortcutLabel } from '@/lib/page-shortcuts'
 import { enterZen } from '@/lib/zen/zen-view'
 import { ZEN_CHORD_LABEL } from '@/lib/zen/zen-shortcut'
 import { ZEN_ICON_CHOICE } from '@/lib/zen/zen-icon'
-import { ZenIcon } from '@/components/Zen/ZenIcon'
+import { ZenHoverIcon } from '@/components/Zen/ZenHoverIcon'
 import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import type { K2IconProps } from '@/components/icons/K2Icons'
 import { PageTab } from './PageTab'
@@ -76,7 +76,8 @@ export const NAV_TAB_ICONS: Record<NavTab, (props: K2IconProps) => React.JSX.Ele
   wiki: FEATURE_ICONS.wiki,
   orgChart: FEATURE_ICONS.orgChart,
   settings: FEATURE_ICONS.settings,
-  gardens: ({ size }) => <ZenIcon variant={ZEN_ICON_CHOICE} on={false} size={size} />,
+  // Pointing at the tab (or tabbing to it) draws the ensō in again.
+  gardens: ({ size }) => <ZenHoverIcon variant={ZEN_ICON_CHOICE} on={false} size={size} />,
 }
 
 /** The tabs a bar shows, in order. With one server there is no toggle, and

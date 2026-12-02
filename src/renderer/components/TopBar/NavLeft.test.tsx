@@ -193,6 +193,18 @@ describe('the bar, two servers saved', () => {
     expect(container.querySelectorAll('[data-server-switcher]').length).toBe(1)
   })
 
+  it('Gardens: the ensō rests still and draws itself in again on hover, as the old Zen toggle did', () => {
+    setup('home')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const gardens = container.querySelector('[data-nav-tab="gardens"]') as HTMLElement
+    const icon = (): Element | null => gardens.querySelector('svg[data-zen-icon="enso"]')
+    expect(icon()?.getAttribute('data-zen-icon-motion')).toBe('still')
+    expect(gardens.querySelector('mask')).toBeNull()
+    act(() => void fireEvent.mouseEnter(gardens))
+    expect(icon()?.getAttribute('data-zen-icon-motion')).toBe('play')
+    expect(gardens.querySelector('mask [data-zen-icon-part="enso-draw"]')).not.toBeNull()
+  })
+
   it('a click swaps to Server: Agents the first time, the picker between the toggle and the group', () => {
     setup('home')
     const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)

@@ -10,12 +10,12 @@
 //   bonsai   a pot, a curved trunk and three cloud pads. On: accent pads.
 //
 // Motion (Motion's `motion/react`) plays when the icon turns on (including
-// when an on icon mounts), changes after mounting, or `replay` goes up (the
-// top bar bumps it on hover): the ripples ease outward once, the ensō draws
+// when an on icon mounts), changes after mounting, or `replay` goes up
+// (`ZenHoverIcon` bumps it when its button is pointed at): the ripples ease outward once, the ensō draws
 // in, the bonsai's pads pop with a little sway. An off icon that just
 // mounted stays still. `prefers-reduced-motion: reduce` skips all of it.
 
-import { useId, useState } from 'react'
+import { useId, useState, type Ref } from 'react'
 import { motion, type Transition } from 'motion/react'
 import type { ZenIconVariant } from '@/lib/zen/zen-icon'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
@@ -112,6 +112,8 @@ export interface ZenIconProps {
   accent?: string
   /** Bump to play the motion again in the current state (0: never). */
   replay?: number
+  /** The svg itself (`ZenHoverIcon` finds its button from it). */
+  ref?: Ref<SVGSVGElement>
 }
 
 export function ZenIcon({
@@ -120,6 +122,7 @@ export function ZenIcon({
   size = 16,
   accent = ZEN_ICON_DEFAULT_ACCENT,
   replay = 0,
+  ref,
 }: ZenIconProps): React.JSX.Element {
   const reduced = useReducedMotion()
   // Has `on` changed since mount? (Derived state, React's own pattern.)
@@ -132,6 +135,7 @@ export function ZenIcon({
 
   return (
     <svg
+      ref={ref}
       width={size}
       height={size}
       viewBox="0 0 24 24"

@@ -49,6 +49,7 @@ import { SaveNote, SettingRow, SettingsGroup, SETTING_LIST_ROW_HOVER } from '../
 import { Button, Input, Segmented, Slider, Tag, cx } from '@/components/ui'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
+import { REDUCE_GLASS_HINT, ReduceGlassRow } from './ReduceGlassRow'
 
 /** Below this page width (CSS px) the style list goes on top of the shown
  *  style, one scroll (controls/split-page). */
@@ -67,6 +68,7 @@ export const STYLES_MANIFEST: SettingEntry[] = [
   { id: 'styles.dials', section: 'styles', label: 'Frost', description: 'How much Glass blurs what is behind menus and popovers', keywords: ['dials', 'frost', 'blur', 'adjust', 'tweak', 'slider', 'glass', 'effects', 'translucency'] },
   { id: 'styles.corner-shape', section: 'styles', label: 'Corner shape', description: 'Round or Squircle corners in Glass', keywords: ['corner', 'corners', 'shape', 'squircle', 'round', 'rounded', 'superellipse', 'continuous', 'smooth', 'glass'] },
   { id: 'styles.corners', section: 'styles', label: 'Corners', description: 'How round corners are in Glass, from square to soft', keywords: ['corners', 'corner', 'radius', 'round', 'square', 'soft', 'sharp', 'glass', 'shape'] },
+  { id: 'styles.reduce-glass', section: 'styles', label: 'Reduce glass', description: REDUCE_GLASS_HINT, keywords: ['reduce', 'transparency', 'reduce transparency', 'glass', 'frost', 'blur', 'tiles', 'solid', 'slow', 'performance', 'accessibility', 'effects'] },
   { id: 'styles.text-weight', section: 'styles', label: 'Terminal text weight', description: 'How thick text looks in terminals, saved for each theme', keywords: ['gamma', 'weight', 'thickness', 'bold', 'thin', 'chonky', 'webgl', 'text', 'terminal'] },
   { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost, Corners, Corner shape and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
 ]
@@ -464,7 +466,10 @@ export function StylesSection(): React.JSX.Element {
   const showDials = selectedIsActive && selectedStyle.dials.length > 0
   // A choice tweaks the LIVE style too, and shows only where the engine can draw it.
   const shownChoices = selectedIsActive ? selectedStyle.choices.filter(choiceSupported) : []
-  const showEffects = showDials || shownChoices.length > 0
+  // Reduce glass only changes Glass, so it shows in Glass's detail. Unlike a
+  // dial it is per computer, not per style, so it needs no "in use" check.
+  const showReduceGlass = selectedStyle.id === 'glass'
+  const showEffects = showDials || shownChoices.length > 0 || showReduceGlass
   const layoutTitle = showDensity && showEffects ? 'Layout and effects' : showDensity ? 'Layout' : 'Effects'
   const savedHere = `Saved for ${activeStyle.name} on this computer.`
   const choicesAbove = (dialId: string | null): StyleChoiceMeta[] =>
@@ -850,6 +855,7 @@ export function StylesSection(): React.JSX.Element {
                   )
                 })}
               {choicesAbove(null).map(choiceRow)}
+              {showReduceGlass && <ReduceGlassRow notSaved={NOT_SAVED} />}
             </SettingsGroup>
           )}
 

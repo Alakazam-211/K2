@@ -465,14 +465,16 @@ describe('search', () => {
     render(<StylesSection />)
     for (const entry of STYLES_MANIFEST) {
       // Glass only: checked below (Corner shape also needs corner-shape support).
-      if (entry.id === 'styles.dials' || entry.id === 'styles.corners' || entry.id === 'styles.corner-shape') continue
+      if (entry.id === 'styles.dials' || entry.id === 'styles.corners' || entry.id === 'styles.corner-shape' || entry.id === 'styles.reduce-glass') continue
       expect(document.querySelector(`[data-settings-id="${entry.id}"]`), entry.id).not.toBeNull()
     }
+    expect(document.querySelector('[data-settings-id="styles.reduce-glass"]')).toBeNull()
     cleanup()
     useStyleStore.getState().applyStyle({ styleId: 'glass', paletteId: 'obsidian', schemeMode: 'dark' })
     render(<StylesSection />)
     expect(document.querySelector('[data-settings-id="styles.dials"]')).not.toBeNull()
     expect(document.querySelector('[data-settings-id="styles.corners"]')).not.toBeNull()
+    expect(document.querySelector('[data-settings-id="styles.reduce-glass"]')).not.toBeNull()
     cleanup()
     vi.stubGlobal('CSS', { supports: (cond: string) => cond === 'corner-shape: superellipse(2)' })
     try {

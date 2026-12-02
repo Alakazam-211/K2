@@ -2675,6 +2675,7 @@ const CONFIRM_WORDS: &[(&str, &str)] = &[
     (crate::apps::exception::CONFIRM_ACTION, "loosen an App's wall (its process exception)"),
     (crate::apps::access::PURGE_CONFIRM, "delete an App and its data"),
     (crate::apps::handover_guard::CONFIRM_ACTION, "hand an App to another agent"),
+    (crate::cross_brand_clients::CONFIRM_ACTION, "let other brands' apps sign in to this server"),
     ("sew-purge", "remove Sew and its data from this server"),
     ("sew-recovery-key", "show Sew's recovery key"),
     ("sew-drop-prev", "finish a Sew master key change (drop the old key)"),

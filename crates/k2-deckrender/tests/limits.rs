@@ -73,7 +73,8 @@ fn a_spin_on_many_threads_runs_out_of_cpu_time() {
 }
 
 /// At the short cap, thread stacks past the address space are refused
-/// (RLIMIT_AS) and the worker ends on the refusal: an error result well
+/// (RLIMIT_AS) and the worker ends on the refusal (Rust's spawn error, or
+/// glibc's out-of-memory abort while it sets a thread up): an error result well
 /// before the wall deadline, never a hang, and the host renders on after.
 #[cfg(target_os = "linux")]
 #[test]
@@ -82,7 +83,10 @@ fn threads_past_the_address_space_cap_are_refused_and_the_worker_ends() {
     let started = Instant::now();
     let f = hostile("spawn_many", &l);
     assert_eq!(f.code, FailureCode::RendererError, "{}", f.detail);
-    assert!(f.stderr.contains("failed to spawn thread"), "the spawn was refused: {} | {}", f.detail, f.stderr);
+    // The refusal shows as Rust's spawn error, or, when the cap bites while
+    // glibc sets a new thread up, as glibc's own out-of-memory abort.
+    let refused = f.stderr.contains("failed to spawn thread") || f.stderr.contains("out of memory");
+    assert!(refused, "the spawn was refused: {} | {}", f.detail, f.stderr);
     assert!(started.elapsed() < Duration::from_secs(10), "it ended on the refusal, not at the wall: {:?}", started.elapsed());
     // The host is fine: the next hostile run ends as its own limit says.
     assert_eq!(hostile("sleep", &short()).code, FailureCode::Timeout);

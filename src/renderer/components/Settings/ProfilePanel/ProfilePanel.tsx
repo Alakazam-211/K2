@@ -5,10 +5,13 @@
 //
 // - Focus stays inside it (Tab wraps). Esc, the × and a press outside
 //   close it; the caller puts focus back on the avatar.
+// - The app's dialogs (its confirm, the vault's) open over it and take Esc,
+//   Tab and presses while they are open; then focus comes back here
+//   (panel-layers.ts). Opening the server's Settings from a page closes it.
 // - It fades in (opacity only), and not at all with reduced motion.
 // - Its foot links to the window's server's own Settings (the cog).
 
-import { Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DialogCloseButton, DialogScrim, Surface, useDialogCancel } from '@/components/ui'
 import { floatMaterial } from '@/components/ui/float-material'
@@ -17,10 +20,9 @@ import { REDUCED_MOTION_QUERY, zenMediaMatches } from '@/lib/zen/zen-theme'
 import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SettingsLoadState } from '../controls/SettingControls'
 import { ProfilePanelContext, type ProfilePanelActions } from './profile-panel-context'
+import { FOCUSABLE, focusablesIn, useCloseWhenSettingsOpens, useDialogsOver } from './panel-layers'
 import { profilePanelNav } from './profile-panel-pages'
 import type { ProfilePanelPage } from './profile-panel-types'
-
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export interface ProfilePanelProps {
   /** The window's own server, by name. */
@@ -46,7 +48,16 @@ export default function ProfilePanel({
   const [pageId, setPageId] = useState(() => pages.find((p) => p.id === initialPage)?.id ?? pages[0]?.id ?? null)
   const page = pages.find((p) => p.id === pageId) ?? null
   const dialogRef = useRef<HTMLDivElement>(null)
-  const cancel = useDialogCancel(onClose)
+  const homeFocus = useCallback(
+    () => dialogRef.current?.querySelector<HTMLElement>('[data-profile-nav][aria-current="page"]') ?? null,
+    [],
+  )
+  // A dialog over the panel (a page's confirm) owns Esc and presses until it
+  // closes: the panel leaves the cancel stack meanwhile.
+  const layers = useDialogsOver(dialogRef, homeFocus)
+  const cancel = useDialogCancel(layers.over ? undefined : onClose)
+  const topLayer = layers.top
+  useCloseWhenSettingsOpens(onClose)
 
   const actions = useMemo<ProfilePanelActions>(
     () => ({ serverName, close: onClose, openServerSettings: onOpenServerSettings, openOwnProfile: onOpenOwnProfile }),
@@ -65,18 +76,20 @@ export default function ProfilePanel({
     return () => anim.cancel()
   }, [])
 
-  // Tab wraps inside the panel (the profile modal's trap).
+  // Tab wraps inside the panel (the profile modal's trap), or inside the
+  // dialog open over it while there is one.
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Tab') return
       const dialog = dialogRef.current
       if (!dialog) return
-      const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest('[inert]'))
+      const box = topLayer() ?? dialog
+      const items = focusablesIn(box)
       if (items.length === 0) return
       const first = items[0]
       const last = items[items.length - 1]
       const active = document.activeElement
-      const inside = active instanceof Node && dialog.contains(active)
+      const inside = active instanceof Node && box.contains(active)
       if (e.shiftKey && (active === first || !inside)) {
         e.preventDefault()
         last.focus()
@@ -87,11 +100,11 @@ export default function ProfilePanel({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [topLayer])
 
   return createPortal(
     <>
-      <DialogScrim data-testid="profile-panel-scrim" />
+      <DialogScrim data-testid="profile-panel-scrim" zIndex={layers.z - 1} data-profile-panel-layer="" />
       <Surface
         ref={dialogRef}
         role2="solid"
@@ -103,12 +116,14 @@ export default function ProfilePanel({
         aria-modal="true"
         aria-label="Your settings"
         data-testid="profile-panel"
+        data-profile-panel-layer=""
         style={{
           position: 'fixed',
           top: '50%',
           left: '50%',
           transform: 'translate(-50%, -50%)',
-          zIndex: 99999,
+          // Under the app's dialogs (panel-layers.ts).
+          zIndex: layers.z,
           // In the window at any app zoom (globals.css --k2-vw / --k2-vh).
           width: 'min(1040px, calc(var(--k2-vw) - 64px))',
           height: 'min(704px, calc(var(--k2-vh) - 64px))',

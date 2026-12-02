@@ -14,10 +14,14 @@
 //
 // Everything sits where the connected bar puts it, so nothing moves when the
 // app arrives; its tabs then fade up from this look (pending-bar.ts).
+//
+// The sign-in page for a server the window is moving to draws the same bar
+// for that server (`host`), titled "[icon] <server> · Sign in", so the bar
+// doesn't drop to its footprints between connecting and signing in.
 
 import { useLayoutEffect, useRef } from 'react'
 import { FeedbackIcon, HelpIcon, AdminIcon, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
-import { useConnectHostStore } from '@/stores/connect-host'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { modeForSpot, useNavModeStore, type NavSpot } from '@/stores/nav-mode'
@@ -38,6 +42,8 @@ watchServerSwaps()
 
 /** The gate's word, as the connecting screen writes it. */
 const CONNECTING = 'Connecting…'
+/** The sign-in page's word, as the recovery banner's button writes it. */
+const SIGN_IN = 'Sign in'
 
 const noop = (): void => {}
 
@@ -56,10 +62,12 @@ function usePendingNav(): {
   return { spot, mode: modeForSpot(spot, storedMode), oneServer }
 }
 
-/** The left cluster after the logo: toggle, picker, tabs. */
-export function PendingNavLeft(): React.JSX.Element {
+/** The left cluster after the logo: toggle, picker, tabs. `host`: the server
+ *  a sign-in is for (default: the window's server). */
+export function PendingNavLeft({ host }: { host?: ConnectHost } = {}): React.JSX.Element {
   const { spot, mode, oneServer } = usePendingNav()
-  const activeHost = useConnectHostStore((s) => s.activeHost)
+  const windowHost = useConnectHostStore((s) => s.activeHost)
+  const activeHost = host ?? windowHost
   const local = activeHost === 'local'
   // Mail and Org aren't known until the server answers: the last bar's.
   const tabs = navTabsInOrder(mode, oneServer, lastPageTabsShape())
@@ -109,16 +117,17 @@ export function PendingNavLeft(): React.JSX.Element {
   )
 }
 
-/** The centre title: the picked server, then "Connecting…". */
-export function PendingNavTitle(): React.JSX.Element {
+/** The centre title: the picked server, then "Connecting…" (or, for a
+ *  sign-in to `host`, "Sign in"). */
+export function PendingNavTitle({ host }: { host?: ConnectHost } = {}): React.JSX.Element {
   return (
     <NavTitle
       lead={
         <>
-          <NavServerCrumb />
+          <NavServerCrumb host={host} />
           <span aria-hidden className="shrink-0 text-[var(--color-text-muted)]">·</span>
           <span data-nav-connecting="" className="shrink-0 text-[var(--color-text-muted)]">
-            {CONNECTING}
+            {host ? SIGN_IN : CONNECTING}
           </span>
         </>
       }

@@ -1664,8 +1664,8 @@ export function ConnectionGate(): React.ReactElement {
   // K2 Connect step #3 — full-screen sign-in for a picked host with no
   // remembered/valid token. Rendered ON TOP of the current view (the
   // last-mounted App if there is one, else the connecting overlay) so the
-  // user's place is preserved while they re-auth a single server.
-  const signInOverlay = pendingSignIn ? <RemoteSignIn host={pendingSignIn} /> : null
+  // user's place is preserved while they re-auth a single server. `swap`: a bar was up (RemoteSignIn).
+  const signInOverlay = pendingSignIn ? <RemoteSignIn host={pendingSignIn} swap={connectedOnceKey !== null} /> : null
 
   // prd-home-seamless-0432 Z8/Z32 — Home's remote rooms: the FIRST child of
   // every branch below, under one key, so React keeps the same instance

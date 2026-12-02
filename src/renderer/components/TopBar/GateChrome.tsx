@@ -12,7 +12,8 @@
 // With the Home | Server bar on, a server swap (`swap`: the window was on
 // another server first) draws the pending bar instead (PendingNavBar): the
 // toggle, picker, dimmed tabs, title and right-side tools, where the
-// connected bar will put them.
+// connected bar will put them. The sign-in page for a server the window is
+// moving to (`signInTo`) draws that bar too, for that server.
 
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
@@ -25,17 +26,24 @@ import { PageTabsFootprint } from './PageTabs'
 import { lastPageTabsShape } from './page-tabs-shape'
 import { topBarLeftClusterMinWidth, TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { useHomeServerNav } from '@/stores/nav-mode'
-import { useConnectHostStore } from '@/stores/connect-host'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { openableHosts } from '@/lib/voice-chat-only'
 import { NavModeToggleFootprint } from './NavModeToggle'
 import { PendingNavLeft, PendingNavTitle, PendingNavTools } from './PendingNavBar'
 
-export default function GateChrome({ swap = false }: { swap?: boolean } = {}): React.JSX.Element {
+export default function GateChrome({
+  swap = false,
+  signInTo,
+}: {
+  swap?: boolean
+  /** The sign-in page for this server, which the window is moving to. */
+  signInTo?: ConnectHost
+} = {}): React.JSX.Element {
   // The Home | Server bar (switch off by default): the toggle's room, then
   // the picker, as Server mode lays them out.
   const homeServerNav = useHomeServerNav()
   const servers = useConnectHostStore((s) => openableHosts(s.hosts).length)
-  const pending = homeServerNav && swap
+  const pending = homeServerNav && (swap || signInTo !== undefined)
   return (
     <Surface
       role2="surface" data-chrome="bar"
@@ -61,7 +69,7 @@ export default function GateChrome({ swap = false }: { swap?: boolean } = {}): R
         <DesktopChromeLeft />
         <K2MarkButton />
         {pending ? (
-          <PendingNavLeft />
+          <PendingNavLeft host={signInTo} />
         ) : (
           <>
             {homeServerNav ? <NavModeToggleFootprint shown={servers > 0} /> : <PageTabsFootprint shape={lastPageTabsShape()} />}
@@ -69,7 +77,7 @@ export default function GateChrome({ swap = false }: { swap?: boolean } = {}): R
           </>
         )}
       </div>
-      {pending && <PendingNavTitle />}
+      {pending && <PendingNavTitle host={signInTo} />}
       <DesktopChromeRight>{pending ? <PendingNavTools /> : null}</DesktopChromeRight>
     </Surface>
   )

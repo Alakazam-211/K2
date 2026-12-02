@@ -25,6 +25,12 @@
 // commit + switch. The store's `signInRotate` flag opens the overlay
 // DIRECTLY on that step (pickHost's remembered-temp-password auto-login,
 // and the W2 data-plane `password_change_required` route-back).
+//
+// The bar: with the Home | Server bar on, a sign-in that will move a window
+// already showing a bar (`swap`) draws the pending bar for this server, as
+// the connecting screen does, so the bar stays put through the hand-off.
+// The startup sign-in and the tile's management sign-in keep today's bar.
+// The card, fields and buttons come from sign-in-look (Glass-aware).
 
 import { applyStartPage } from '@/stores/page-view'
 import React, { useEffect, useRef, useState } from 'react'
@@ -43,6 +49,7 @@ import GateChrome from './TopBar/GateChrome'
 import { PasswordRotationStep } from './PasswordRotationStep'
 import { useToastStore } from '@/stores/toast'
 import { Checkbox } from '@/components/ui'
+import { SignInButton, SignInCard, SignInField } from './sign-in-look'
 import { SignInTerms } from './SignInTerms'
 import { useSingleFlight } from '@/lib/use-single-flight'
 import { autoSignIn, blockedNote, canForgetSaved, savedPasswordFor } from '@/lib/auto-sign-in'
@@ -61,7 +68,14 @@ interface RotationState {
   rememberPw: boolean
 }
 
-export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element {
+export function RemoteSignIn({
+  host,
+  swap = false,
+}: {
+  host: ConnectHost
+  /** The window has shown a connected bar (not the startup sign-in). */
+  swap?: boolean
+}): React.JSX.Element {
   const selectHost = useConnectHostStore((s) => s.selectHost)
   const addHost = useConnectHostStore((s) => s.addHost)
   const cancelSignIn = useConnectHostStore((s) => s.cancelSignIn)
@@ -275,15 +289,15 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
       if (outcome !== 'done') setBusy(false)
     })
 
-  const inputCls =
-    'w-full px-2.5 py-1.5 text-[13px] bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]'
+  // The pending bar for this server, only when signing in moves the window.
+  const bar = <GateChrome signInTo={swap && activate ? host : undefined} />
 
   if (rotation) {
     return (
       <div className="fixed inset-0 z-[10000] flex flex-col bg-[var(--color-bg)] text-[var(--color-text-primary)]">
-        <GateChrome />
+        {bar}
         <div className="flex-1 min-h-0 flex items-center justify-center">
-          <div className="w-[360px] max-w-[calc(var(--k2-vw)*0.9)] flex flex-col gap-3.5 p-7 border border-[var(--color-border)] bg-[var(--color-bg-surface)]">
+          <SignInCard className="flex flex-col gap-3.5">
             <div className="flex items-center gap-1 text-[12px] text-[var(--color-text-muted)] font-mono">
               {host.secure && <IconLock className="w-3 h-3 flex-shrink-0" />}
               {rotation.host.username ? `${rotation.host.username}@` : ''}
@@ -307,7 +321,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
                 }
               }}
             />
-          </div>
+          </SignInCard>
         </div>
       </div>
     )
@@ -315,14 +329,15 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
 
   return (
     <div className="fixed inset-0 z-[10000] flex flex-col bg-[var(--color-bg)] text-[var(--color-text-primary)]">
-      <GateChrome />
+      {bar}
       <div className="flex-1 min-h-0 flex items-center justify-center">
+      <SignInCard>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
-        className="w-[360px] max-w-[calc(var(--k2-vw)*0.9)] flex flex-col gap-3.5 p-7 border border-[var(--color-border)] bg-[var(--color-bg-surface)]"
+        className="flex flex-col gap-3.5"
       >
         <div className="flex flex-col gap-1">
           <div className="text-[15px] font-semibold text-[var(--color-text-primary)]">
@@ -341,7 +356,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
 
         <label className="flex flex-col gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
           Username
-          <input
+          <SignInField
             ref={usernameRef}
             type="text"
             value={username}
@@ -353,7 +368,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className={`${inputCls} ${usernameLocked ? 'opacity-70' : ''} disabled:opacity-60`}
+            className={`${usernameLocked ? 'opacity-70 ' : ''}disabled:opacity-60`}
           />
         </label>
 
@@ -361,7 +376,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
 
         <label className="flex flex-col gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
           Password
-          <input
+          <SignInField
             ref={passwordRef}
             type="password"
             value={password}
@@ -369,7 +384,7 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Server password"
             autoComplete="current-password"
-            className={`${inputCls} disabled:opacity-60`}
+            className="disabled:opacity-60"
           />
         </label>
 
@@ -405,23 +420,15 @@ export function RemoteSignIn({ host }: { host: ConnectHost }): React.JSX.Element
         )}
 
         <div className="flex gap-2 mt-1">
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex-1 px-4 py-1.5 text-[13px] text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 cursor-pointer disabled:opacity-60 disabled:cursor-progress"
-          >
+          <SignInButton primary type="submit" disabled={busy}>
             {busy ? 'Connecting…' : 'Connect'}
-          </button>
-          <button
-            type="button"
-            onClick={cancelSignIn}
-            disabled={busy}
-            className="px-4 py-1.5 text-[13px] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] cursor-pointer disabled:opacity-60"
-          >
+          </SignInButton>
+          <SignInButton onClick={cancelSignIn} disabled={busy}>
             Cancel
-          </button>
+          </SignInButton>
         </div>
       </form>
+      </SignInCard>
       </div>
     </div>
   )

@@ -9,16 +9,18 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { MonitorIcon, ServerIcon } from '@/components/icons/K2Icons'
-import { useConnectHostStore } from '@/stores/connect-host'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
 import { navServerTint } from './NavModeToggle'
 
 /** Room kept between the title and either cluster, in CSS px. */
 const CLEAR_PX = 8
 
-/** The window's server: its icon in its colour, then its name. */
-export function NavServerCrumb(): React.JSX.Element {
-  const active = useConnectHostStore((s) => s.activeHost)
+/** The window's server (or `host`: the one a sign-in is for): its icon in
+ *  its colour, then its name. */
+export function NavServerCrumb({ host }: { host?: ConnectHost } = {}): React.JSX.Element {
+  const windowHost = useConnectHostStore((s) => s.activeHost)
+  const active = host ?? windowHost
   const local = active === 'local'
   const label = local ? LOCAL_SCOPE_LABEL : active.label
   const tint = navServerTint(local ? 'local' : active.id)

@@ -5,6 +5,11 @@
 // (a server picked while connected). The first connect at startup is not a
 // swap. GateChrome itself (the pending Home | Server bar) is tested in
 // TopBar/PendingNavBar.test.tsx.
+//
+// The sign-in page (RemoteSignIn) is told the same: a sign-in once a bar was
+// up draws the pending bar for its server (`signInTo`); the startup sign-in
+// doesn't. And the hand-off from connecting to signing in draws both bars in
+// one commit, so there is no frame without one.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,7 +31,9 @@ vi.mock('@tauri-apps/api/event', () => ({
 }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
 vi.mock('@/components/TopBar/GateChrome', () => ({
-  default: ({ swap }: { swap?: boolean }) => <div data-gate-chrome="" data-swap={swap ? 'yes' : 'no'} />,
+  default: ({ swap, signInTo }: { swap?: boolean; signInTo?: { id: string } }) => (
+    <div data-gate-chrome="" data-swap={swap ? 'yes' : 'no'} data-sign-in-to={signInTo ? signInTo.id : ''} />
+  ),
 }))
 vi.mock('@/App', () => ({
   default: () => <div data-stub-app="" />,
@@ -44,6 +51,18 @@ const C: ConnectHost = {
   token: 'tok-c', remember: false, lastConnectedAt: null,
 } as ConnectHost
 
+/** A saved server with no session and no username: picking it opens the sign-in. */
+const D: ConnectHost = {
+  id: 'id-d', label: 'Box D', hostname: 'd.example.test', port: 443, secure: true,
+  token: '', remember: false, lastConnectedAt: null,
+} as ConnectHost
+
+const bars = (root: ParentNode): Array<{ swap: string | null; signInTo: string | null }> =>
+  Array.from(root.querySelectorAll('[data-gate-chrome]')).map((b) => ({
+    swap: b.getAttribute('data-swap'),
+    signInTo: b.getAttribute('data-sign-in-to'),
+  }))
+
 /** This computer answers ready; Box C stays on its migration (never ready). */
 function stubServers(): void {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -59,8 +78,9 @@ function stubServers(): void {
 beforeEach(() => {
   stubServers()
   useConnectHostStore.setState({
-    hosts: [C],
+    hosts: [C, D],
     activeHost: 'local',
+    pendingSignIn: null,
     hydrateFromDisk: async () => undefined,
   } as never)
 })
@@ -68,7 +88,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  useConnectHostStore.setState({ activeHost: 'local', hosts: [] } as never)
+  useConnectHostStore.setState({ activeHost: 'local', hosts: [], pendingSignIn: null } as never)
 })
 
 describe('the connecting screen tells GateChrome when it is a server swap', () => {
@@ -92,5 +112,49 @@ describe('the connecting screen tells GateChrome when it is a server swap', () =
     await new Promise((r) => setTimeout(r, 300))
     expect(view.container.querySelector('[data-stub-app]')).toBe(null)
     expect(view.container.querySelector('[data-gate-chrome]')?.getAttribute('data-swap')).toBe('no')
+  })
+})
+
+describe('the sign-in page\'s bar', () => {
+  it('a server picked once connected that needs a password: the sign-in draws the pending bar for it', async () => {
+    const view = render(<ConnectionGate />)
+    await waitFor(() => expect(view.container.querySelector('[data-stub-app]')).not.toBe(null), { timeout: 5_000 })
+    expect(bars(view.container)).toEqual([])
+    act(() => {
+      useConnectHostStore.getState().pickHost(D)
+    })
+    await waitFor(() => expect(bars(view.container)).toEqual([{ swap: 'no', signInTo: 'id-d' }]), { timeout: 5_000 })
+    // The window is still on this computer underneath.
+    expect(view.container.querySelector('[data-stub-app]')).not.toBe(null)
+  })
+
+  it('the startup sign-in (no bar shown yet) keeps today\'s bar', async () => {
+    useConnectHostStore.setState({ activeHost: D } as never)
+    const view = render(<ConnectionGate />)
+    await waitFor(() => expect(useConnectHostStore.getState().pendingSignIn?.id).toBe('id-d'), { timeout: 5_000 })
+    await waitFor(() => expect(bars(view.container)).toHaveLength(2))
+    expect(bars(view.container)).toEqual([
+      { swap: 'no', signInTo: '' },
+      { swap: 'no', signInTo: '' },
+    ])
+  })
+
+  it('connecting, then sign-in (the session was refused): both bars in the same commit, never none', async () => {
+    const view = render(<ConnectionGate />)
+    await waitFor(() => expect(view.container.querySelector('[data-stub-app]')).not.toBe(null), { timeout: 5_000 })
+    act(() => {
+      useConnectHostStore.getState().selectHost(C)
+    })
+    await waitFor(() => expect(bars(view.container)).toEqual([{ swap: 'yes', signInTo: '' }]), { timeout: 5_000 })
+    // The first-connect probe's answer for a dead session.
+    act(() => {
+      useConnectHostStore.getState().expireSession(C.id)
+    })
+    // Right after the commit that raised the sign-in: the connecting bar is
+    // still drawn under the page, and the page draws the pending bar for C.
+    expect(bars(view.container)).toEqual([
+      { swap: 'yes', signInTo: '' },
+      { swap: 'no', signInTo: 'id-c' },
+    ])
   })
 })

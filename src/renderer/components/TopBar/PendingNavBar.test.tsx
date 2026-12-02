@@ -5,7 +5,9 @@
 // picked server's card, the live picker, the tabs NavLeft will draw (dimmed,
 // inert, the landing tab selected), "[icon] <server> · Connecting…", and on
 // the right Help, Feedback and the profile after the new server's tools'
-// room. Switch off, or not a swap (startup, sign-in), the bar is today's.
+// room. The sign-in page for a server the window is moving to draws the same
+// bar for that server. Switch off, or not a swap (startup, a sign-in that
+// doesn't move the window), the bar is today's.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
@@ -245,6 +247,59 @@ describe('the tab set is NavLeft\'s', () => {
   })
 })
 
+describe('the sign-in page for a server the window is moving to: the same pending bar', () => {
+  // The window is still on this computer; the sign-in is for Studio.
+  const signInOnLocal = (): void => {
+    act(() => {
+      useConnectHostStore.setState({ activeHost: 'local', hosts: [studio] })
+      usePageViewStore.getState().setPage('agents')
+    })
+  }
+
+  it('the toggle shows Studio\'s card and is inert; the picker stays live; the tabs are dimmed and inert', () => {
+    signInOnLocal()
+    const { container } = render(<GateChrome signInTo={studio} />)
+    expect(container.querySelector('[data-nav-toggle-footprint]')).toBe(null)
+    const toggle = q(container, 'button[data-nav-toggle]')
+    expect(toggle.getAttribute('aria-disabled')).toBe('true')
+    expect(toggle.getAttribute('aria-label')).toContain('Studio')
+    expect(q(toggle, '[data-nav-card="server"]').innerHTML).toBe(iconHtml(<ServerIcon size={14} />))
+    expect(q(container, '[data-testid="server-switcher-trigger"]').hasAttribute('disabled')).toBe(false)
+    const tabs = Array.from(q(container, '[data-nav-group][data-nav-pending]').querySelectorAll<HTMLButtonElement>('[data-nav-tab]'))
+    expect(tabs.length).toBeGreaterThan(0)
+    for (const t of tabs) {
+      expect(t.disabled).toBe(true)
+      expect(t.getAttribute('aria-disabled')).toBe('true')
+    }
+  })
+
+  it('the title: "[icon] Studio · Sign in"; the right side as the pending bar\'s', () => {
+    signInOnLocal()
+    const { container } = render(<GateChrome signInTo={studio} />)
+    const title = q(container, '[data-nav-title]')
+    expect(q(title, '[data-testid="top-bar-title-server-name"]').textContent).toBe('Studio')
+    expect(q(title, '[data-testid="top-bar-title-server"]').innerHTML).toContain(iconHtml(<ServerIcon size={13} />))
+    expect(title.textContent).toBe('Studio·Sign in')
+    const right = q(container, '[data-stub="chrome-right"] [data-top-bar-cluster]')
+    expect(Array.from(right.querySelectorAll('[data-pending-tool]')).map((t) => t.getAttribute('data-pending-tool'))).toEqual([
+      'help',
+      'feedback',
+      'profile',
+    ])
+  })
+
+  it('switch off: exactly today\'s sign-in bar', () => {
+    localStorage.removeItem(NAV_HOME_SERVER_KEY)
+    signInOnLocal()
+    const today = render(<GateChrome />)
+    const html = today.container.innerHTML
+    today.unmount()
+    const signIn = render(<GateChrome signInTo={studio} />)
+    expect(signIn.container.innerHTML).toBe(html)
+    expect(signIn.container.querySelector('[data-nav-pending]')).toBe(null)
+  })
+})
+
 describe('switch off, startup and sign-in keep today\'s bar', () => {
   it('switch off: a swap renders exactly today\'s connecting bar', () => {
     localStorage.removeItem(NAV_HOME_SERVER_KEY)
@@ -298,6 +353,33 @@ describe('no shift: the right side holds the last bar\'s room, and the tabs fade
     const { container } = render(<GateChrome swap />)
     // 60 + (138 - 68): Help lands 138 px from the cluster's edge again.
     expect(q(container, '[data-nav-pending-room]').style.width).toBe('130px')
+  })
+
+  it('opening a sign-in page measures the bar on screen too (the window\'s server has not changed)', () => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => [rect(0, 1)] as unknown as DOMRectList)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-top-bar-cluster')) return rect(700, 300)
+      if (this.getAttribute('data-testid') === 'help-button') return rect(812, 24)
+      return rect(0, 0)
+    })
+    swapTo('local')
+    const old = render(
+      <div data-chrome="bar">
+        <div data-top-bar-cluster="">
+          <button data-testid="help-button" />
+        </div>
+      </div>,
+    )
+    expect(lastBarToolsRoom()).toBe(null)
+    act(() => {
+      useConnectHostStore.getState().requestSignIn(studio)
+    })
+    expect(useConnectHostStore.getState().activeHost).toBe('local')
+    expect(lastBarToolsRoom()).toBe(112)
+    old.unmount()
+    act(() => {
+      useConnectHostStore.getState().cancelSignIn()
+    })
   })
 
   it('without a measurement, the footprints keep their own size', () => {

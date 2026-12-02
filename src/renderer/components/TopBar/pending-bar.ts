@@ -47,15 +47,20 @@ export function measureBarToolsRoom(): void {
 }
 
 let watching = false
-/** Measure whenever the window's server changes. The store calls this
- *  before React draws the gate, so the old bar is still there. */
+/** Measure whenever the window's server changes or a sign-in page opens
+ *  (it draws the pending bar too). The store calls this before React draws
+ *  the gate or the sign-in page, so the old bar is still there. */
 export function watchServerSwaps(): void {
   if (watching) return
   watching = true
-  let prev = activeHostKey(useConnectHostStore.getState().activeHost)
+  const start = useConnectHostStore.getState()
+  let prev = activeHostKey(start.activeHost)
+  let signIn = start.pendingSignIn !== null
   useConnectHostStore.subscribe((s) => {
     const key = activeHostKey(s.activeHost)
-    if (key === prev) return
+    const opened = s.pendingSignIn !== null && !signIn
+    signIn = s.pendingSignIn !== null
+    if (key === prev && !opened) return
     prev = key
     measureBarToolsRoom()
   })

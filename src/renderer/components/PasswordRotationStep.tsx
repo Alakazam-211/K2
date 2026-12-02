@@ -19,7 +19,7 @@
 // through lib/password-rotation.ts (`?token=` + web cookie/CSRF header via
 // withDaemonFetch); the re-login is the same `loginToHost` every entry uses.
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { forwardRef, useEffect, useRef, useState } from 'react'
 import { loginToHost, type ConnectHost } from '@/stores/connect-host'
 import { useSingleFlight } from '@/lib/use-single-flight'
 import {
@@ -32,6 +32,7 @@ import {
   validateNewPassword,
   type PasswordPolicy,
 } from '@/lib/password-rotation'
+import { SignInButton, SignInField } from './sign-in-look'
 
 export interface PasswordRotationStepProps {
   /** The host to rotate on. `token` = the restricted session; `username`
@@ -56,18 +57,17 @@ export interface PasswordRotationStepProps {
   copy?: RotationCopy
 }
 
+// The overlay (the sign-in page) draws its fields and buttons through
+// sign-in-look, so Glass gets the shared ones; these are the extra classes.
 const CLS = {
   overlay: {
-    input:
-      'w-full px-2.5 py-1.5 text-[13px] bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)] disabled:opacity-60',
+    input: 'disabled:opacity-60',
     label: 'flex flex-col gap-1.5 text-[12px] text-[var(--color-text-secondary)]',
     lead: 'text-[12px] text-[var(--color-text-secondary)] leading-relaxed',
     hint: 'text-[11px] text-[var(--color-text-muted)]',
     error: 'text-[12px] text-[var(--color-status-error-soft)]',
-    primary:
-      'flex-1 px-4 py-1.5 text-[13px] text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 cursor-pointer disabled:opacity-60 disabled:cursor-progress',
-    secondary:
-      'px-4 py-1.5 text-[13px] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] cursor-pointer disabled:opacity-60',
+    primary: '',
+    secondary: '',
     gap: 'flex flex-col gap-3.5',
   },
   inline: {
@@ -85,6 +85,11 @@ const CLS = {
   },
 } as const
 
+/** The inline variant's field: a plain input with its classes. */
+const PlainField = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function PlainField(props, ref) {
+  return <input ref={ref} {...props} />
+})
+
 export function PasswordRotationStep({
   host,
   initialCurrentPassword = '',
@@ -94,6 +99,7 @@ export function PasswordRotationStep({
   copy = ROTATION_COPY,
 }: PasswordRotationStepProps): React.JSX.Element {
   const c = CLS[variant]
+  const Field = variant === 'overlay' ? SignInField : PlainField
   const [current, setCurrent] = useState(initialCurrentPassword)
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -201,7 +207,7 @@ export function PasswordRotationStep({
 
       <label className={c.label}>
         {copy.currentLabel}
-        <input
+        <Field
           ref={currentRef}
           type="password"
           value={current}
@@ -215,7 +221,7 @@ export function PasswordRotationStep({
       <div className="flex flex-col gap-1">
         <label className={c.label}>
           {copy.newLabel}
-          <input
+          <Field
             ref={nextRef}
             type="password"
             value={next}
@@ -233,7 +239,7 @@ export function PasswordRotationStep({
 
       <label className={c.label}>
         {copy.confirmLabel}
-        <input
+        <Field
           type="password"
           value={confirm}
           disabled={busy}
@@ -249,16 +255,29 @@ export function PasswordRotationStep({
         </div>
       )}
 
-      <div className="flex gap-2 mt-1">
-        <button type="submit" disabled={busy} className={c.primary}>
-          {busy ? 'Setting password…' : copy.submit}
-        </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel} disabled={busy} className={c.secondary}>
-            Cancel
+      {variant === 'overlay' ? (
+        <div className="flex gap-2 mt-1">
+          <SignInButton primary type="submit" disabled={busy}>
+            {busy ? 'Setting password…' : copy.submit}
+          </SignInButton>
+          {onCancel && (
+            <SignInButton onClick={onCancel} disabled={busy}>
+              Cancel
+            </SignInButton>
+          )}
+        </div>
+      ) : (
+        <div className="flex gap-2 mt-1">
+          <button type="submit" disabled={busy} className={c.primary}>
+            {busy ? 'Setting password…' : copy.submit}
           </button>
-        )}
-      </div>
+          {onCancel && (
+            <button type="button" onClick={onCancel} disabled={busy} className={c.secondary}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
     </form>
   )
 }

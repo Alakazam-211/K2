@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
-// Settings split: "Your profile on <another server>" from the profile
-// panel switches the window to that server the server picker's way
-// (`pickHost`), then opens Your profile there (the profile panel's Profile
-// page), once the window is connected there. The page waits as a small intent that only a
+// Settings split: "Open this server" from the profile panel (Server
+// Profiles, a server where this computer holds the owner key) switches the
+// window to that server the server picker's way (`pickHost`), then opens
+// Your profile there (the profile panel's Home Server page), once the window
+// is connected there. The page waits as a small intent that only a
 // click sets, that only that server's connection reads, and that is gone
 // after about 30 seconds.
 
@@ -13,12 +14,18 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
 vi.mock('./pages-computer', () => ({ COMPUTER_PAGES: [] }))
+// Every server answers as the owner key (an old server saved with its key).
+vi.mock('@/lib/daemon-cli', async (orig) => ({
+  ...(await orig<typeof import('@/lib/daemon-cli')>()),
+  daemonCliGet: vi.fn(async (_scope: unknown, route: string) => (route === 'auth/whoami' ? { owner: true, role: 'owner' } : {})),
+  daemonCliPost: vi.fn(async () => ({})),
+}))
 vi.mock('../sections/K2AccountCard', async (orig) => ({
   ...(await orig<typeof import('../sections/K2AccountCard')>()),
   K2AccountCard: () => <div data-testid="k2-account-stub" />,
 }))
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
 import ProfilePanel from './ProfilePanel'
@@ -114,7 +121,7 @@ describe('the intent', () => {
   })
 })
 
-describe('Server Profiles → Your profile on another server', () => {
+describe('Server Profiles → open another server where this computer holds the owner key', () => {
   let unhost: (() => void) | null = null
   afterEach(() => {
     unhost?.()
@@ -137,9 +144,12 @@ describe('Server Profiles → Your profile on another server', () => {
     useSettingsStore.setState({ openSettings: realOpenSettings, settingsOpen: false })
     openPanel()
     await screen.findByTestId('profile-panel-servers')
-    // The window's own server isn't a row: it is the Profile page.
-    expect(document.querySelector('[data-profile-server="local"]')).toBeNull()
-    act(() => void fireEvent.click(document.querySelector('[data-profile-server="h-alpha"]') as HTMLElement))
+    const row = document.querySelector('[data-profile-server="h-alpha"]') as HTMLElement
+    await waitFor(() => expect(row.getAttribute('data-profile-status')).not.toBe('loading'))
+    act(() => void fireEvent.click(row.querySelector('[data-profile-server-toggle]') as HTMLElement))
+    // Opening the row alone switches nothing.
+    expect(pickHost).not.toHaveBeenCalled()
+    act(() => void fireEvent.click(within(row).getByTestId('server-profile-open-server')))
     expect(calls.close).toHaveBeenCalledTimes(1)
     expect(pickHost).toHaveBeenCalledTimes(1)
     expect(pickHost).toHaveBeenCalledWith(alpha)

@@ -3,9 +3,9 @@
 // Settings split: the avatar and the profile panel sit behind the local
 // switch `k2.settings.profilePanel`. Off, the avatar opens today's profile
 // modal and nothing else. On, the avatar opens the profile panel straight on
-// its Profile page (no menu first): your rows on the window's server, by
-// role. Server Profiles holds the account and your other servers. A link to
-// Your profile from anywhere opens the same page. A profile confirm (a
+// its Home Server page (no menu first). Server Profiles holds every server,
+// the window's own included (its row opens to your rows there, by role), and
+// the account. A link to Your profile from anywhere opens Home Server. A profile confirm (a
 // phone's remove) shows in the panel and stays reachable. Esc closes the
 // panel, and focus goes back to the avatar.
 
@@ -23,7 +23,7 @@ vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), li
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
 vi.mock('@/lib/daemon-cli', async (orig) => ({
   ...(await orig<typeof import('@/lib/daemon-cli')>()),
-  daemonCliGet: vi.fn(async () => ({})),
+  daemonCliGet: vi.fn(async (_scope: unknown, route: string) => (route === 'auth/whoami' ? { username: 'sam', role: 'member' } : {})),
   daemonCliPost: vi.fn(async () => ({})),
 }))
 vi.mock('./admin-profile-api', async (orig) => ({
@@ -50,7 +50,8 @@ vi.mock('@/components/Presence/PersonColorPicker', async (orig) => ({
 vi.mock('@/components/Presence/PersonPictureControl', () => ({
   PersonPictureControl: () => <div data-testid="picture-stub" />,
 }))
-vi.mock('@/components/Presence/PresenceChip', () => ({
+vi.mock('@/components/Presence/PresenceChip', async (orig) => ({
+  ...(await orig<typeof import('@/components/Presence/PresenceChip')>()),
   PresenceChip: () => <span data-presence-chip="" />,
 }))
 vi.mock('@/lib/person-pictures', async (orig) => ({
@@ -157,6 +158,17 @@ async function openFromAvatar(): Promise<HTMLElement> {
   return screen.findByTestId('profile-panel')
 }
 
+/** Server Profiles, with the window's own server's row open. */
+async function openOwnRow(panel: HTMLElement): Promise<void> {
+  act(() => void fireEvent.click(panel.querySelector('[data-profile-nav="server-profiles"]') as HTMLElement))
+  const row = await waitFor(() => {
+    const r = panel.querySelector<HTMLElement>('[data-profile-server="local"]')
+    expect(r?.getAttribute('data-profile-status')).toBe('home')
+    return r as HTMLElement
+  })
+  act(() => void fireEvent.click(row.querySelector('[data-profile-server-toggle]') as HTMLElement))
+}
+
 beforeEach(() => {
   window.localStorage.clear()
   h.profile = null
@@ -209,10 +221,10 @@ describe('avatar with the profile panel switch on', () => {
     expect(computer.querySelector('[data-profile-group-hint]')?.textContent).toBe(COMPUTER_GROUP_LABEL.hint)
   })
 
-  it('Profile shows your rows on this server; a Member has no recent sign-ins', async () => {
+  it('Server Profiles: this server’s row opens to your rows here; a Member has no recent sign-ins', async () => {
     h.profile = Promise.resolve(MEMBER)
-    await openFromAvatar()
-    await screen.findByTestId('your-profile-card')
+    await openOwnRow(await openFromAvatar())
+    await screen.findByTestId('server-profile-card')
     expect(q('admin-profile-role')?.textContent).toBe('Member')
     for (const id of ['admin-profile-picture', 'admin-profile-color', 'admin-profile-first-name', 'admin-profile-phones']) {
       expect(q(id), id).not.toBeNull()
@@ -221,22 +233,23 @@ describe('avatar with the profile panel switch on', () => {
     expect(q('admin-profile-sign-ins')).toBeNull()
   })
 
-  it('an Owner sees recent sign-ins on Profile', async () => {
+  it('an Owner sees recent sign-ins in this server’s row', async () => {
     h.profile = Promise.resolve(OWNER_LOGIN)
-    await openFromAvatar()
-    await screen.findByTestId('your-profile-card')
+    await openOwnRow(await openFromAvatar())
+    await screen.findByTestId('server-profile-card')
     act(() => void fireEvent.click(screen.getByTestId('admin-profile-security-toggle')))
     expect(q('admin-profile-sign-ins')?.textContent).toContain('Recent sign-ins')
   })
 
-  it('Server Profiles, the second page, holds the account card and then your other servers', async () => {
+  it('Server Profiles, the second page, holds every server and then the account card', async () => {
     const panel = await openFromAvatar()
     act(() => void fireEvent.click(panel.querySelector('[data-profile-nav="server-profiles"]') as HTMLElement))
     const account = await screen.findByTestId('profile-panel-account')
     expect(account.contains(q('k2-account-stub'))).toBe(true)
     const servers = screen.getByTestId('profile-panel-servers')
-    expect(account.compareDocumentPosition(servers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(servers.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(Array.from(servers.querySelectorAll('[data-profile-server]')).map((r) => r.getAttribute('data-profile-server'))).toEqual([
+      'local',
       'h-alpha',
     ])
   })
@@ -272,6 +285,7 @@ describe('avatar with the profile panel switch on', () => {
   it('a phone’s remove asks in the panel, on top and reachable, and removes through the same route', async () => {
     h.profile = Promise.resolve(MEMBER)
     const panel = await openFromAvatar()
+    await openOwnRow(panel)
     const remove = await screen.findByText('Remove…')
     expect(panel.contains(remove)).toBe(true)
     act(() => void fireEvent.click(remove))

@@ -1,13 +1,13 @@
-// Profile panel → Profile: who you are on the window's server. The Your
-// profile page (sections/YourProfileSection), unchanged: the profile modal's
-// own rows in page mode, each with its own confirm and route.
+// Profile panel → Home Server, the page the avatar opens on: which server
+// is your home, and your profile there (pages/HomeServerPage). Your rows on
+// each server, password and phones included, are on Server Profiles.
 
-import { YourProfilePage } from '../../sections/YourProfileSection'
+import HomeServerPage from './HomeServerPage'
 
 export default function OwnProfilePage(): React.JSX.Element {
   return (
     <div data-testid="profile-panel-own">
-      <YourProfilePage />
+      <HomeServerPage />
     </div>
   )
 }

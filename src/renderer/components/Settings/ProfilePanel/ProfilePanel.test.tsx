@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
 // The profile panel: its pages come from the registry (one file per group).
-// The Profile group has two pages: Profile (who you are on the window's
-// server, where the panel opens) and Server Profiles (your account, and your
-// profile on your other servers). The foot links to the server's own
+// The Profile group has two pages: Home Server (your home server and your
+// profile there, where the panel opens) and Server Profiles (your profile on
+// every server, and your account). The foot links to the server's own
 // Settings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
+// No server answers here (each row's own tests are ServerProfiles.test.tsx).
+vi.mock('@/lib/daemon-cli', async (orig) => ({
+  ...(await orig<typeof import('@/lib/daemon-cli')>()),
+  daemonCliGet: vi.fn(() => new Promise(() => {})),
+  daemonCliPost: vi.fn(() => new Promise(() => {})),
+}))
 // A page added the way a later slice adds one: a line in pages-computer.ts
 // (its real pages have their own test, client-preferences.test.tsx).
 vi.mock('./pages-computer', () => ({
@@ -24,6 +30,7 @@ vi.mock('./pages-computer', () => ({
   ],
 }))
 // Profile's rows have their own tests (YourProfileSection.test.tsx).
+// Home Server has its own tests (ServerProfiles.test.tsx).
 vi.mock('./pages/OwnProfilePage', () => ({ default: () => <div data-testid="own-profile-stub" /> }))
 vi.mock('../sections/K2ConnectSection', async (orig) => ({
   ...(await orig<typeof import('../sections/K2ConnectSection')>()),
@@ -73,10 +80,10 @@ describe('profile panel registry', () => {
     expect(PROFILE_PANEL_GROUPS.find((g) => g.id === 'computer')?.hint).toBe(COMPUTER_GROUP_LABEL.hint)
   })
 
-  it('the Profile group has two pages, in order: Profile, then Server Profiles', () => {
+  it('the Profile group has two pages, in order: Home Server, then Server Profiles', () => {
     const profile = profilePanelNav()[0]
     expect(profile.pages.map((p) => [p.id, p.label])).toEqual([
-      ['profile', 'Profile'],
+      ['profile', 'Home Server'],
       ['server-profiles', 'Server Profiles'],
     ])
   })
@@ -94,14 +101,14 @@ describe('profile panel registry', () => {
 })
 
 describe('profile panel shell', () => {
-  it('is a modal dialog in the Settings shell, opening on Profile', async () => {
+  it('is a modal dialog in the Settings shell, opening on Home Server', async () => {
     open()
     const panel = screen.getByTestId('profile-panel')
     expect(panel.getAttribute('role')).toBe('dialog')
     expect(panel.getAttribute('aria-modal')).toBe('true')
     expect(panel.querySelector('[data-settings-shell]')).not.toBeNull()
     const navRows = Array.from(panel.querySelectorAll<HTMLElement>('[data-profile-group="profile"] [data-profile-nav]'))
-    expect(navRows.map((r) => r.textContent)).toEqual(['Profile', 'Server Profiles'])
+    expect(navRows.map((r) => r.textContent)).toEqual(['Home Server', 'Server Profiles'])
     expect(navRows[0].getAttribute('aria-current')).toBe('page')
     expect(document.activeElement).toBe(navRows[0])
     expect(await screen.findByTestId('own-profile-stub')).not.toBeNull()
@@ -140,7 +147,7 @@ describe('Server Profiles page', () => {
     open('server-profiles')
     const card = await screen.findByTestId('tunnel-account')
     expect(screen.getByTestId('profile-panel-account').contains(card)).toBe(true)
-    expect(screen.getByTestId('profile-panel-server-profiles').textContent).toContain('kept on this computer')
+    expect(screen.getByTestId('profile-panel-account').textContent).toContain('Kept on this computer')
     // Nobody is signed in (the keychain is empty here): the sign-in form.
     expect(card.querySelector('form[data-settings-id="k2-connect.account-login"]')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeNull()
@@ -157,28 +164,28 @@ describe('Server Profiles page', () => {
     expect(document.querySelector('[data-testid="tunnel-remote"]')).toBeNull()
   })
 
-  it('lists your profile on your other servers, after the account card, leaving out the window’s own', async () => {
+  it('lists every server, the window’s own included, before the account card', async () => {
     open('server-profiles')
     const group = await screen.findByTestId('profile-panel-servers')
-    expect(group.textContent).toContain('Your profile on your other servers')
-    expect(serverRows().map((r) => r.textContent)).toEqual(['Your profile on alpha→', 'Your profile on beta→'])
+    expect(serverRows().map((r) => r.getAttribute('data-profile-server'))).toEqual(['local', 'h-alpha', 'h-beta'])
+    expect(serverRows().map((r) => r.querySelector('[data-server-name]')?.textContent)).toEqual(['This computer', 'alpha', 'beta'])
     const account = screen.getByTestId('profile-panel-account')
-    expect(account.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(group.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('on a saved server’s window, this computer is listed and that server isn’t', async () => {
+  it('on a saved server’s window, this computer and that server are both listed', async () => {
     const alpha = { ...host('h-alpha', 'alpha'), token: 'sess' } as ConnectHost
     useConnectHostStore.setState({ hosts: [host('h-beta', 'beta'), alpha], activeHost: alpha })
     open('server-profiles')
     await screen.findByTestId('profile-panel-servers')
-    expect(serverRows().map((r) => r.getAttribute('data-profile-server'))).toEqual(['local', 'h-beta'])
+    expect(serverRows().map((r) => r.getAttribute('data-profile-server'))).toEqual(['local', 'h-alpha', 'h-beta'])
   })
 
-  it('with no other server saved, says so', async () => {
+  it('with only this computer, its row shows and nothing else', async () => {
     useConnectHostStore.setState({ hosts: [] })
     open('server-profiles')
-    expect(await screen.findByTestId('profile-panel-servers-empty')).not.toBeNull()
-    expect(serverRows()).toEqual([])
+    await screen.findByTestId('profile-panel-servers')
+    expect(serverRows().map((r) => r.getAttribute('data-profile-server'))).toEqual(['local'])
   })
 
   it('profileServerRows marks the window’s own server', () => {

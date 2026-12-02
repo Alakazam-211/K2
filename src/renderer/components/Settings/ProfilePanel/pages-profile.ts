@@ -1,8 +1,9 @@
 // Profile panel → Profile, two pages:
-//   - Profile: who you are on the window's server (the page the avatar opens
-//     on). It takes the cog's Your profile whole, so `openSettings('your-
-//     profile')` lands here and the cog no longer lists it.
-//   - Server Profiles: your account, and your profile on your other servers.
+//   - Home Server: which server is your home, and your profile there (the
+//     page the avatar opens on). It takes the cog's Your profile whole, so
+//     `openSettings('your-profile')` lands here and the cog no longer lists it.
+//   - Server Profiles: your profile on every server, each compared with home
+//     and synced from it, and your account.
 
 import { lazy } from 'react'
 import type { ProfilePanelPage } from './profile-panel-types'
@@ -12,7 +13,7 @@ export const PROFILE_PAGES: ProfilePanelPage[] = [
   {
     id: OWN_PROFILE_PAGE,
     group: 'profile',
-    label: 'Profile',
+    label: 'Home Server',
     page: lazy(() => import('./pages/OwnProfilePage')),
     takes: [{ section: 'your-profile' }],
   },

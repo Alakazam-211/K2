@@ -1,7 +1,7 @@
 // Your profile: who you are on the window's server (the Settings split,
-// behind the local switch `k2.settings.profilePanel`). It is the profile
-// panel's first page, Profile (ProfilePanel/pages/OwnProfilePage), where the
-// avatar opens the panel.
+// behind the local switch `k2.settings.profilePanel`). The profile panel no
+// longer mounts it: Server Profiles opens each server's row to the same
+// `LoadedProfile` (ProfilePanel/ServerProfileParts.tsx).
 //
 // It is the profile modal's own body (`LoadedProfile` in
 // TopBar/AdminProfileButton.tsx), imported, in page mode, read the same way
@@ -15,7 +15,7 @@
 //   - your phones (`PhonePairing`).
 //
 // The cog has no Your profile page. A link that still lands the cog there
-// (no avatar was mounted to take it) goes on to the panel's Profile with the
+// (no avatar was mounted to take it) goes on to the panel's Home Server with the
 // switch on, closing the cog, and to General otherwise.
 
 import { useEffect, useState } from 'react'

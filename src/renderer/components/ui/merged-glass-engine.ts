@@ -5,12 +5,11 @@
 //
 // - Thread view's floats (ThreadFloatMerge): the name's object (the plate)
 //   melts into the objects it comes close to.
-// - The Home | Server bar (TopBar/top-bar-merge.ts): the server picker
-//   melts into the page tabs beside it, and every glass piece in the bar
-//   shares the one frosted layer.
+// The Home | Server bar has its own engine on the same helpers
+// (TopBar/top-bar-merge-engine.ts): its layer follows the bar's swaps.
 //
 // Glass masks are drawn only while the pieces are still: while they move
-// (a window resize, a pane drag, the spec's own motion) each piece shows its
+// (a window resize, a pane drag) each piece shows its
 // own glass, and the masks follow MERGE_SETTLE_MS after it stops. A redraw
 // is shown only once its masks are decoded, and only if nothing newer came
 // since; the first is shown at once, so a view opens merged. Terminal's bar
@@ -58,7 +57,7 @@ export function shown(el: HTMLElement, r: DOMRect): boolean {
  *  straight onto mask-image later, and shows the layer unmasked for that
  *  frame (a flash of the whole region). Resolves anyway where decoding isn't
  *  available. */
-function decoded(url: string): Promise<void> {
+export function decoded(url: string): Promise<void> {
   if (typeof Image === 'undefined') return Promise.resolve()
   const img = new Image()
   img.src = url
@@ -80,12 +79,6 @@ export type MergePieces = { plate: MergePiece | null; pieces: MergePiece[] }
 export type MergeGeometry = MergePieces & { look: MergeLook; z: number }
 
 export interface MergeSpec {
-  /** How close (px) pieces come before they melt (Glass) or join
-   *  (Terminal). Default MERGE_K, the phone's. A function is read at every
-   *  look (a theme token), so a change shows on the next redraw. */
-  k?: number | ((root: HTMLElement) => number)
-  /** A window event that asks for a fresh look (a dev tool's redraw). */
-  redrawEvent?: string
   /** The element that carries MERGED_ATTR / JOINED_ATTR and holds the
    *  pieces. */
   host(root: HTMLElement): HTMLElement | null
@@ -94,21 +87,15 @@ export interface MergeSpec {
   /** Glass: which pieces the layer draws (the plate, if any, always is).
    *  None: each keeps its own glass. */
   glassPieces(g: MergeGeometry): number[]
-  /** Glass: the most of the layer's box the masks may cover. */
-  clip?(g: MergeGeometry, o: { root: HTMLElement; host: HTMLElement }): Box | null
   /** What to watch for size changes. */
   watch(host: HTMLElement): Iterable<Element>
   /** What in the host to watch for changes (objects coming and going). */
   mutations: MutationObserverInit
-  /** The pieces are moving in a way no size change shows (a transform
-   *  animation): treated as a resize, so masks wait until it stops. */
-  moving?(host: HTMLElement): boolean
 }
 
 /** Runs the layer under `root` (MergedGlass's DOM). Returns its cleanup. */
 export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void {
   const host = spec.host(root)
-  const kNow = (): number => (typeof spec.k === 'function' ? spec.k(root) : (spec.k ?? MERGE_K))
   if (!host || typeof ResizeObserver === 'undefined') return () => undefined
   const part = (name: string): HTMLElement => root.querySelector<HTMLElement>(`[data-k2-merge="${name}"]`)!
   const glass = part('glass')
@@ -150,7 +137,6 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const html = document.documentElement
     return JSON.stringify([
       g.look,
-      kNow(),
       html.getAttribute('data-palette'),
       g.z,
       window.devicePixelRatio,
@@ -169,7 +155,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const joinedBar = joinBar(
       g.plate.box,
       g.pieces.map((p) => p.box),
-      { k: kNow(), cut },
+      { k: MERGE_K, cut },
     )
     if (!joinedBar) {
       clear()
@@ -201,21 +187,11 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const cs = getComputedStyle(root)
     const edge = px(cs.getPropertyValue('--k2-merge-edge')) || 0.5
     const blur = px(cs.getPropertyValue('--k2-merge-shadow-blur'))
-    const K = kNow()
     const shadow: MergeShadow | null = blur > 0 ? { blur, y: px(cs.getPropertyValue('--k2-merge-shadow-y')) } : null
     const radius = (el: HTMLElement): number => px(getComputedStyle(el).borderTopLeftRadius)
     const drawnPieces = near.map((i) => g.pieces[i])
     const all = [...(g.plate ? [g.plate.box] : []), ...drawnPieces.map((p) => p.box)]
-    let region = boundsOf(all, maskPad(K, shadow))
-    const clip = spec.clip?.(g, { root, host })
-    if (clip) {
-      region = {
-        x0: Math.max(region.x0, Math.floor(clip.x0)),
-        y0: Math.max(region.y0, Math.floor(clip.y0)),
-        x1: Math.min(region.x1, Math.ceil(clip.x1)),
-        y1: Math.min(region.y1, Math.ceil(clip.y1)),
-      }
-    }
+    const region = boundsOf(all, maskPad(MERGE_K, shadow))
     const at = (b: Box): Box => ({ x0: b.x0 - region.x0, y0: b.y0 - region.y0, x1: b.x1 - region.x0, y1: b.y1 - region.y0 })
     const masks = renderMergeMasks({
       width: region.x1 - region.x0,
@@ -223,7 +199,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
       scale: g.z * (window.devicePixelRatio || 1),
       plate: g.plate ? shapeFromBox(at(g.plate.box), radius(g.plate.el)) : null,
       others: drawnPieces.map((p) => shapeFromBox(at(p.box), radius(p.el))),
-      k: K,
+      k: MERGE_K,
       edge,
       shadow,
     })
@@ -265,23 +241,8 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     })
   }
 
-  // Moving where no size change shows: own glass, and look again once it
-  // has had time to stop. Never a mask meanwhile.
-  const MOVING = 'moving'
-  const held = (): boolean => {
-    if (!spec.moving?.(host)) return false
-    clear()
-    lastKey = MOVING
-    // What's drawn after the motion waits for its masks (no flash).
-    drawn = true
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(draw, MERGE_SETTLE_MS)
-    return true
-  }
-
   function draw(): void {
     timer = null
-    if (held()) return
     generation += 1
     const g = measure()
     lastKey = keyOf(g)
@@ -294,7 +255,6 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
 
   const check = (): void => {
     frame = 0
-    if (held()) return
     const g = measure()
     const key = keyOf(g)
     if (key === lastKey) return
@@ -334,10 +294,8 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     attributes: true,
     attributeFilter: ['data-style', 'data-palette', 'data-frost', 'style'],
   })
-  if (spec.redrawEvent) window.addEventListener(spec.redrawEvent, schedule)
   schedule()
   return () => {
-    if (spec.redrawEvent) window.removeEventListener(spec.redrawEvent, schedule)
     if (frame) cancelAnimationFrame(frame)
     if (timer) clearTimeout(timer)
     ro.disconnect()

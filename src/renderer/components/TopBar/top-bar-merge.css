@@ -4,10 +4,10 @@
    "Merged and joined objects"); this file places them in the bar.
    - Glass: one frosted layer under the picker, the page tabs, the people
      bubble and the right cluster; the tabs melt into the picker and the
-     people with a slight neck each. The pieces
-     drop their own glass while it's drawn ([data-k2-merged]): while the bar
-     moves (a swap, a resize), with no canvas or in the solid fallback, each
-     keeps its own. The toggle's cards always keep theirs.
+     people with a slight neck each. The pieces drop their own glass while
+     it's drawn ([data-k2-merged]), through a swap too. With no canvas, in
+     the solid fallback, or while a resize reshapes it, each keeps its own.
+     The toggle's cards always keep theirs.
    - Terminal: the picker, the tabs and the people join into one segmented
      bar ([data-k2-joined]). */
 
@@ -24,15 +24,17 @@
   --k2-merge-shadow-y: 0px;
 }
 .top-bar-merge > [data-k2-merge] { position: absolute; display: none; overflow: visible; }
-.top-bar-merge > [data-k2-merge="glass"] > div {
+.top-bar-merge > :is([data-k2-merge="glass"], [data-k2-merge="leave"]) > div {
   position: absolute;
   inset: 0;
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
+  /* One mask image per stretch of glass, each placed and sized inline. */
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
 }
-.top-bar-merge > [data-k2-merge="glass"] > div[hidden] { display: none; }
+.top-bar-merge > :is([data-k2-merge="glass"], [data-k2-merge="leave"]) > div[hidden] { display: none; }
+/* The old shape on its way out of a swap: the frost's tint, no blur (a blur
+   must never animate in WebKit). Its rim and drop are the frost's own. */
+[data-k2-merge="leave-fill"] { background: var(--material-tint); }
 /* Veil: the frost's even edge along the merged outline (a 1px band in the
    edge colour, as the phone draws it), its lift under it, no light catch. */
 html[data-style="glass"][data-palette="veil"] .top-bar-merge:not([data-zen-root] *) {
@@ -65,6 +67,7 @@ html[data-style="glass"] [data-nav-people] > button:hover:not([data-zen-root] *)
 
 /* ── Glass ─────────────────────────────────────────────────────────────── */
 html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] .top-bar-merge > [data-k2-merge="glass"] { display: block; }
+html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] .top-bar-merge > [data-k2-merge="leave"]:not([hidden]) { display: block; }
 html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] [data-k2-merge-piece][data-material="frost"]:not([data-zen-root] *) {
   --material-tint: transparent;
   -webkit-backdrop-filter: none;

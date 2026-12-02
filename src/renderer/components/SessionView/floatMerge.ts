@@ -65,12 +65,25 @@ export function smin(a: number, b: number, k: number): number {
   return b + (a - b) * t - k * t * (1 - t)
 }
 
+/** The same smooth minimum with its own depth: within `k` (the same onset)
+ *  the shapes join, and `depth` is how far the neck pulls out where the two
+ *  are equally near (smin's own is k / 4). Written as Quilez's polynomial
+ *  form, min(a, b) - depth * h^2 with h = max(k - |a - b|, 0) / k, which is
+ *  smin exactly when depth is k / 4. */
+export function sminDepth(a: number, b: number, k: number, depth: number): number {
+  if (k <= 0) return Math.min(a, b)
+  const h = Math.max(k - Math.abs(a - b), 0) / k
+  return Math.min(a, b) - depth * h * h
+}
+
 /** The merged outline's distance at (x, y): the plate flows into the
- *  others; the others meet with a plain min. */
-export function mergedDistance(x: number, y: number, others: GlassShape[], plate: GlassShape | null, k = MERGE_K): number {
+ *  others; the others meet with a plain min. `depth`: the neck's own depth
+ *  (sminDepth); smin's when left out. */
+export function mergedDistance(x: number, y: number, others: GlassShape[], plate: GlassShape | null, k = MERGE_K, depth?: number): number {
   let d = Infinity
   for (const s of others) d = Math.min(d, sdBox(x, y, s))
-  return plate ? smin(sdBox(x, y, plate), d, k) : d
+  if (!plate) return d
+  return depth === undefined ? smin(sdBox(x, y, plate), d, k) : sminDepth(sdBox(x, y, plate), d, k, depth)
 }
 
 /** The gap between two boxes (0 when they touch or overlap). */
@@ -132,6 +145,8 @@ export type MergeMaskInput = {
   plate: GlassShape
   others: GlassShape[]
   k?: number
+  /** The neck's depth (sminDepth); smin's own when left out. */
+  depth?: number
   edge?: number
   shadow?: MergeShadow | null
 }
@@ -162,7 +177,7 @@ export function renderMergeMasks(o: Omit<MergeMaskInput, 'plate'> & { plate: Gla
   }
   const imgs = ctxs.map((c) => c.createImageData(cw, ch))
   const [fd, ed, sd, hd] = imgs.map((i) => i.data)
-  const dist = (x: number, y: number): number => mergedDistance(x, y, others, plate, k)
+  const dist = (x: number, y: number): number => mergedDistance(x, y, others, plate, k, o.depth)
   // Coverage of a device pixel whose centre is `d` CSS px outside the edge.
   const cov = (d: number): number => Math.max(0, Math.min(1, 0.5 - d * scale))
   // The shadow: a Gaussian falloff (logistic approximation) of the outline
@@ -388,4 +403,45 @@ export function chamferLoop(loop: Pt[], cut: number): Pt[] {
     out.push({ x: q.x - (inX / lin) * c, y: q.y - (inY / lin) * c }, { x: q.x + (outX / lout) * c, y: q.y + (outY / lout) * c })
   }
   return out
+}
+
+/** A merged outline (MergeMaskInput's shape part). */
+export type MergeOutline = { plate: GlassShape | null; others: GlassShape[]; k: number; depth?: number }
+
+/**
+ * The part of an outline that is going away: `keep`'s fill where `cut`'s
+ * isn't, both in the same space (`width` x `height` CSS px at `scale`), as
+ * a PNG data URL. Null where a canvas is missing. A shape changing to
+ * another fades only what leaves, so where the two overlap nothing is drawn
+ * twice.
+ */
+export function renderLeaveFill(o: { width: number; height: number; scale: number; keep: MergeOutline; cut: MergeOutline }): string | null {
+  if (typeof document === 'undefined' || o.width <= 0 || o.height <= 0) return null
+  const scale = Math.max(1, Math.min(MERGE_MAX_SCALE, o.scale))
+  const cw = Math.round(o.width * scale)
+  const ch = Math.round(o.height * scale)
+  const canvas = document.createElement('canvas')
+  let ctx: CanvasRenderingContext2D | null = null
+  try {
+    canvas.width = cw
+    canvas.height = ch
+    ctx = canvas.getContext('2d')
+  } catch {
+    return null
+  }
+  if (!ctx) return null
+  const img = ctx.createImageData(cw, ch)
+  const cov = (d: number): number => Math.max(0, Math.min(1, 0.5 - d * scale))
+  const at = (m: MergeOutline, x: number, y: number): number => mergedDistance(x, y, m.others, m.plate, m.k, m.depth)
+  for (let j = 0; j < ch; j++) {
+    const y = (j + 0.5) / scale
+    for (let i = 0; i < cw; i++) {
+      const x = (i + 0.5) / scale
+      const a = cov(at(o.keep, x, y))
+      if (a <= 0) continue
+      img.data[(j * cw + i) * 4 + 3] = a * (1 - cov(at(o.cut, x, y))) * 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  return canvas.toDataURL()
 }

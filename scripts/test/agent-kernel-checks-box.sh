@@ -647,7 +647,7 @@ b = {"agent_name": sys.argv[1], "cwd": sys.argv[2]}
 if len(sys.argv) > 3 and sys.argv[3]:
     b["command"] = sys.argv[3]
 print(json.dumps(b))' "$1" "$2" "${3:-}")" ;;
-    write) post /cli/sessions/v2/write "$(python3 -c 'import json,sys; print(json.dumps({"sessionId": sys.argv[1], "data": sys.argv[2] + "\r"}))' "$1" "$2")" ;;
+    write) post /cli/terminal/write "$(python3 -c 'import json,sys; print(json.dumps({"id": sys.argv[1], "message": sys.argv[2]}))' "$1" "$2")" ;; # types the line; the daemon sends Enter after it
     rm-out) rm -f "$1" ;;
     waitfile) # waitfile <path> <secs>
         end=$(( $(date +%s) + $2 ))

@@ -299,19 +299,26 @@ describe('the bar first, the page after', () => {
     expect(tabNames(root)).toEqual(['Agents', 'Projects', 'Tickets', 'Library', 'Org', 'Settings'])
     expect(root.querySelector('[data-nav-tab="agents"][data-selected]')).not.toBeNull()
     expect(page()).toBe('home')
-    // Not before the motion is running, however long that takes.
-    await frame()
-    await tick(100)
-    await frame()
+    // Not before the motion is running, however many frames that takes
+    // (short of the never-stuck fallback).
+    for (let i = 0; i < 3; i += 1) {
+      await frame()
+      await tick(100)
+    }
     expect(page()).toBe('home')
     // Running, but no frame drawn since: still not.
     await letReady()
+    await tick(40)
     expect(page()).toBe('home')
-    // Then: a frame, the cards cross, a frame on screen, the page.
-    for (let i = 0; i < 4; i += 1) {
-      await frame()
-      await tick(40)
-    }
+    // The frame after ready; then the cards cross (Glass: a tenth of 320 ms).
+    await frame()
+    await tick(40)
+    const toggle = toggleOf(root)
+    expect(toggle.getAttribute('data-nav-swap-front')).toBe('server')
+    // That crossing isn't on screen until the next frame: still not.
+    expect(page()).toBe('home')
+    await frame()
+    await tick(1)
     expect(page()).toBe('agents')
     unsub()
     expect(log.indexOf('animate')).toBeGreaterThanOrEqual(0)

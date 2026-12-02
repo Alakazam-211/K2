@@ -50,6 +50,7 @@ pub const LOGIN_ADMIN_WRITES: &[&str] = &[
     "/cli/heartbeat/fire",
     "/cli/heartbeat/launch",
     "/cli/heartbeat/set-session",
+    "/cli/heartbeat/restart",
     "/cli/heartbeat/schedule",
 ];
 

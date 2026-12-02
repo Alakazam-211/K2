@@ -6562,6 +6562,13 @@ async fn handle_one_request(
                 .await;
                 return DispatchOutcome::Done;
             }
+            // It changes the server's wake plan: people need Admin
+            // (0.46.20; the table row says the same).
+            if let Some(r) = login_below_admin(&query, state.token.as_str()) {
+                let _ = stream.read(&mut buf).await;
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let r = crate::rt::spawn_blocking(move || {
                 crate::heartbeat_routes::handle_apply_wake_scheduler(&body_bytes)

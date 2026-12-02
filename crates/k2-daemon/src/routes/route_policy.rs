@@ -1172,6 +1172,7 @@ mod tests {
             "/cli/domains/names/remove",
             "/cli/claude-auth/install-scheduler",
             "/cli/claude-auth/uninstall-scheduler",
+            "/cli/heartbeat/apply-wake-scheduler",
         ] {
             let r = lookup(p).unwrap_or_else(|| panic!("{p} is classified"));
             assert_eq!(r.post, Some(Floor::Admin), "{p}");

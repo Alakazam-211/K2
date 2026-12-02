@@ -708,7 +708,8 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/heartbeat/active-projects", Member),
     get("/cli/heartbeat/active-session", Member),
     post("/cli/heartbeat/add", Member),
-    post("/cli/heartbeat/apply-wake-scheduler", Member),
+    // The server's wake plan for heartbeats (0.46.20): Admin for people.
+    post("/cli/heartbeat/apply-wake-scheduler", Admin),
     post("/cli/heartbeat/archive", Member),
     // prd-heartbeat-when-v1: run a wake-when heartbeat's check now.
     post("/cli/heartbeat/check", Member),

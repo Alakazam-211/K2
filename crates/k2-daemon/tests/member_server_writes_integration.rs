@@ -148,6 +148,7 @@ fn server_wide_writes() -> Vec<(&'static str, &'static str)> {
         ("keepAwake", r#"{"keepAwake":{"mode":"always"}}"#),
         ("wakeScheduler", r#"{"wakeScheduler":{"wakeForHeartbeats":false}}"#),
         ("claudeAuthAutoRefresh", r#"{"claudeAuthAutoRefresh":true}"#),
+        ("mailDefaultDomain", r#"{"mailDefaultDomain":"member-writes.test"}"#),
     ]
 }
 
@@ -440,7 +441,11 @@ async fn the_claude_sign_in_scheduler_needs_an_admin() {
     let d = test_harness::start(OWNER_TOKEN).await;
     let port = d.port;
     let member = add_login("msw_sched_member", Role::Member);
-    for p in ["/cli/claude-auth/install-scheduler", "/cli/claude-auth/uninstall-scheduler"] {
+    for p in [
+        "/cli/claude-auth/install-scheduler",
+        "/cli/claude-auth/uninstall-scheduler",
+        "/cli/heartbeat/apply-wake-scheduler",
+    ] {
         let r = post(port, p, &member, "{}");
         assert_role_required_admin(&format!("{p} (member)"), &r);
     }

@@ -116,6 +116,8 @@ const REMOTE_ACCESS_KEYS: &[&str] = &[
     // The timer's settings (shown or hidden, time zone, memo), stored once
     // for everyone.
     "timer",
+    // The domain new agent mail addresses are made on.
+    "mailDefaultDomain",
 ];
 
 /// Keys inside an object setting that need the Owner or Admin role, as

@@ -404,6 +404,7 @@ fn a_member_login_is_refused_the_other_heartbeat_writes() {
         ("/cli/heartbeat/fire", vec![("name", t.as_str())]),
         ("/cli/heartbeat/launch", vec![("name", t.as_str())]),
         ("/cli/heartbeat/set-session", vec![("name", t.as_str()), ("mode", "auto")]),
+        ("/cli/heartbeat/restart", vec![("name", t.as_str())]),
         ("/cli/heartbeat/add", vec![("name", added.as_str()), ("frequency", "hourly")]),
         ("/cli/heartbeat/schedule", vec![("mode", "hourly"), ("schedule", HOURLY_SCHEDULE)]),
     ];
@@ -447,6 +448,12 @@ fn an_admin_login_and_the_owner_keep_the_other_heartbeat_writes() {
     );
     assert_eq!(s, "200 OK", "admin edit: {v}");
     assert_eq!(row(&comp, &t).expect("row").frequency, "daily");
+    // Restart reaches the handler for an Admin and the owner (no session to
+    // stop here, so the handler's own answer, never admin_only).
+    for actor in [Some(as_admin.as_str()), None] {
+        let (s, v) = call_path_as(actor, "/cli/heartbeat/restart", &[("project", comp.path.as_str()), ("name", t.as_str())]);
+        assert_ne!(v["error"]["code"], "admin_only", "{actor:?} restart: {s} {v}");
+    }
 
     let (s, v) = call_path_as(None, "/cli/heartbeat/archive", &[("project", comp.path.as_str()), ("name", t.as_str())]);
     assert_eq!(s, "200 OK", "owner archive: {v}");

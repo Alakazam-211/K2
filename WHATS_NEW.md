@@ -112,12 +112,6 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### For agents
 - `k2 study k5-move`: what changes when this computer switches to K5, and what to check in your own scripts.
 
-### Mail
-- `k2 mail messages --since 30d` on a linked IMAP inbox is accepted at every hour again (it was sometimes refused as longer than 30 days), and so is the date 30 days ago.
-
-### Desktop app
-- **Turning on one of an agent's permissions asks you to confirm it's you**: Touch ID on the server's own Mac, otherwise your sign-in password or the vault password, in the app and in the web client. The confirm says which agent and which permissions it turns on, and covers that change only. Turning on a permission for every agent on the server (managing DNS, adding connections, messages from agents on other servers, sending email) asks for the same confirm. Turning a permission off needs no confirm, except turning off an agent's folder fence.
-
 ### Logins
 - When no Owner of a Linux server can sign in, a person with root on the server can now set a new password for an Owner login: `sudo /usr/local/libexec/k2-root-helper reset-owner-password <login>` (`k2 users reset-owner-password <login>` prints it). It works only from your own login on the server, never from a process an agent started, and asks for the password itself. The new password is temporary, the login is signed out everywhere, the reset is in the access audit, and the owner sees a notice in the app and on a paired phone saying an administrator of this server reset their password. It needs the root helper from this release; an older helper says it is too old.
 - Owners and Admins can make a one-time password reset link for someone: `k2 users reset-link <login>`. An Owner can make one for an Admin, Member or Voice & Chat only login, an Admin for a Member or Voice & Chat only login, and there is never a link for an Owner login or a turned-off one. Making one asks for your own check first. The link works once, for 30 minutes, opens on the server's own sign-in address, and a new link cancels the older one. When it is used the person chooses their own password, is signed out everywhere and gets a notice, and both the maker and the person are in the access audit.
